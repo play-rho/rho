@@ -121,6 +121,26 @@ export const LIBS_COPY: Copy = {
       "the numeric protocol: the five traits every dense row implements (`Cell`, `Numeric`, `Integer`, `Real`, `Dtype`) and the checked division's error (`DivErr`).",
     "lib.tagline.kernels/markers":
       "the numeric stack's marker types: the two 8-bit float rows (`F8e4m3`, `F8e5m2`) and the two packed 4-bit weight blocks (`PackedI4`, `PackedU4`).",
+    "lib.tagline.kernels/convert":
+      "the storage-dtype conversions: the 8-bit float codecs (`decodeF8e4m3`, `encodeF8e4m3`, `decodeF8e5m2`, `encodeF8e5m2`), the half-float and bfloat buffers to and from `f32`, the 8-bit float buffers to and from `f32`, and the 4-bit nibble pack and unpack.",
+    "lib.tagline.kernels/ops":
+      "the generic one-dimensional kernels over the dtype protocol: the row dispatch helpers every other unit shares (the storage stride, the per-row comparisons, min/max and value functions), fill and copy, scale and axpy, the elementwise arithmetic family with its scalar-operand forms, and the unary/math family over `Slice[T.Store]` inputs and preallocated `*Into` outputs.",
+    "lib.tagline.kernels/reduce":
+      "the generic reductions over `Slice[T.Store]`: sum, product, min, max, argmin, argmax, count, any, all, mean, dot and the norms, with the fixed blocked reduction order and the sequential spellings.",
+    "lib.tagline.kernels/mask":
+      "the comparisons that produce a byte mask, the selection over a mask, and the mask reductions.",
+    "lib.tagline.kernels/broadcast":
+      "the broadcast-aware binary kernels: apply an elementwise binary operation over two strided operand views and a contiguous output, with fast paths for the contiguous, scalar, row and column stride patterns and a general strided fallback.",
+    "lib.tagline.kernels/smallint":
+      "the small-integer families over packed byte storage: the wrapping and saturating add/sub/mul, the widening to `i32` and the saturating narrowing back, the rounding average, the Q15 multiply and the ordering comparisons.",
+    "lib.tagline.kernels/matmul":
+      "the generic dense matrix multiply over the dtype protocol (every row of the dtype table) with leading dimensions, transpose flags and batched walks, plus the int8 and int16 dot products in their declared `i32` accumulation chains.",
+    "lib.tagline.kernels/convolve":
+      "the generic convolution kernels over the dtype protocol: the 2-D valid and same convolutions with documented stride and padding, and the FIR full convolution, over `Slice[T.Store]` inputs and preallocated outputs.",
+    "lib.tagline.kernels/quant":
+      "the quantization family: `f32`/`f16` (and the float compute rows) to int8, uint8, the 8-bit floats and the 4-bit blocks, with per-tensor and per-channel scales and zero points, symmetric and asymmetric, the stated round-to-nearest-ties-to-even rounding, and the dequantize kernels back.",
+    "lib.tagline.kernels/mixed":
+      "the mixed-precision matrix multiply and convolution over the narrow storage formats: `f16`, `bf16`, `f8e4m3`, `f8e5m2`, `i8` and `i16` storage with the wider accumulator and the input format stored back.",
     "lib.tagline.ndarray/core":
       "the ndarray package's shared spine: the shape rules, the flat index gates and the row-major walks, written once over shapes and generic cells.",
     "lib.tagline.ndarray/dense":
@@ -266,6 +286,26 @@ export const LIBS_COPY: Copy = {
       "数值协议：每个稠密行都实现的五个特征（`Cell`、`Numeric`、`Integer`、`Real`、`Dtype`），以及受检除法的错误（`DivErr`）。",
     "lib.tagline.kernels/markers":
       "数值栈的标记类型：两个 8 位浮点行（`F8e4m3`、`F8e5m2`）与两个打包的 4 位权重块（`PackedI4`、`PackedU4`）。",
+    "lib.tagline.kernels/convert":
+      "存储类型转换：8 位浮点编解码器、f16/bf16/f8 与 f32 之间的缓冲转换，以及 4 位半字节的打包与解包。",
+    "lib.tagline.kernels/ops":
+      "泛型一维内核：填充/复制、缩放/axpy、逐元素算术与标量形式、一元数学函数、激活函数、最小值/最大值与截断。",
+    "lib.tagline.kernels/reduce":
+      "泛型归约：分块固定顺序的求和/乘积/点积/范数/均值、顺序拼写，以及最小值/最大值/argmin/argmax/计数/any/all。",
+    "lib.tagline.kernels/mask":
+      "生成字节掩码的比较内核、标量比较形式、掩码选择以及掩码计数。",
+    "lib.tagline.kernels/broadcast":
+      "面向跨步操作数视图的广播二元内核：连续、标量、行/列及通用跨步行走。",
+    "lib.tagline.kernels/smallint":
+      "打包字节上的小整数族：回绕与饱和算术、扩宽与饱和收窄、平均值、Q15 乘法与排序。",
+    "lib.tagline.kernels/matmul":
+      "带主维、转置标志与批处理的泛型稠密矩阵乘法，以及 int8 与 int16 点积。",
+    "lib.tagline.kernels/convolve":
+      "泛型二维 valid、same 与跨步卷积以及 FIR 全卷积。",
+    "lib.tagline.kernels/quant":
+      "量化族：逐张量与逐通道的 int8/uint8 与 8 位浮点量化、4 位分块打包与解包，以及反量化内核。",
+    "lib.tagline.kernels/mixed":
+      "窄存储格式的混合精度矩阵乘法与卷积，宽累加并把输入格式存回。",
     "lib.tagline.ndarray/core":
       "ndarray 包的共享主干：形状规则、平坦索引门与行主遍历，以形状与泛型单元各写一次。",
     "lib.tagline.ndarray/dense":

@@ -1,0 +1,974 @@
+/// convert — the storage-dtype conversions: the 8-bit float codecs
+/// (`decodeF8e4m3`, `encodeF8e4m3`, `decodeF8e5m2`, `encodeF8e5m2`), the
+/// half-float and bfloat buffers to and from `f32`, the 8-bit float
+/// buffers to and from `f32`, and the 4-bit nibble pack and unpack.
+///
+/// THE ROUNDING LAWS. The 8-bit floats follow the OCP FP8 specification
+/// per format, the decode exact in both: `f8e4m3` has exponent bias 7,
+/// no infinities (the pattern `S.1111.111` is the only NaN, sign kept,
+/// no payload) and maximum finite 448; `f8e5m2` has exponent bias 15 and
+/// is IEEE-shaped (subnormals down to 2^-16, signed infinities, NaNs).
+/// Every encode rounds to nearest with ties to even; the 16-bit floats
+/// keep their standing law (`toF32()` exact, `fromF32` round to nearest
+/// with ties to even, overflow to an infinity of the sign, underflow
+/// through the subnormals to zero, a NaN input to the canonical quiet NaN
+/// with the sign kept). No fused relaxed-SIMD instruction is used: the
+/// scalar and the lane arms answer one bit pattern.
+///
+/// THE BUFFER KERNELS. Every `*Into` form reads one slice and writes a
+/// caller slice of the same length (an output longer than the input keeps
+/// its extra cells); the allocating wrappers allocate the exact output
+/// array and nothing else. Two lengths asked to agree answer
+/// `KerErr.LengthMismatch(want, got)`, a short output answers
+/// `KerErr.BufferTooSmall(need, have)`, a negative count
+/// `KerErr.NegativeDim(count)` — nothing is written on any refusal.
+/// Inputs are read-only; an output window over the input's own bytes is
+/// the caller's aliasing arrangement and is not defined for these
+/// conversions (the cell formats differ).
+///
+/// THE NIBBLE LAW. The packed 4-bit layouts pack low nibble first:
+/// element `2i` is byte `i`'s low nibble, element `2i + 1` its high
+/// nibble, and an odd count pads the last byte's high nibble with zero;
+/// the element count is the real count. Unpacking reads the nibbles back
+/// as bytes 0..15; packing takes each source byte's low four bits.
+///
+/// # Example
+///
+/// ```rho
+/// import "kernels/convert";
+///
+/// fn main() -> i32 {
+///   let src: Array[f16] = [f16.fromF32(1.5), f16.fromF32(-2.0)];
+///   match convert.f16ToF32(src[0..2]) {
+///     Ok(xs) => println("${xs[0]} ${xs[1]}"),
+///     Err(_) => println("refused"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `1.5 -2.0`.
+
+import "markers";
+import "vector";
+
+// ----------------------------------------------------- 8-bit float codecs --
+
+/// Decode one `f8e4m3` byte to its exact f32 value: exponent bias 7, the
+/// subnormal band `man * 2^-9`, the pattern `S.1111.111` the only NaN
+/// (the canonical quiet NaN of the target width, sign kept).
+///
+/// # Performance
+///
+/// - **Scalar** — the 8-bit codec is a bit-field decode (shift, mask,
+///   combine); the buffer kernels calling it walk the store loop, and
+///   the SIMD transcription of the codec belongs to the SIMD
+///   conversion slice.
+///
+/// # Params
+///
+/// - b: the stored `f8e4m3` pattern
+///
+/// # Returns
+///
+/// - the exact binary32 value of the pattern
+///
+/// # Panics
+///
+/// - never
+pub fn decodeF8e4m3(b: byte) -> f32 {
+  let bits = b as i32;
+  let sign = bits >> 7 & 1;
+  let exp = bits >> 3 & 15;
+  let man = bits & 7;
+  let mut pat = 0;
+  if exp == 0 {
+    if man != 0 {
+      let k = if man >= 4 { 2 } else { if man >= 2 { 1 } else { 0 } };
+      pat = 118 + k << 23 | man << 23 - k & 0x7FFFFF;
+    }
+  } else {
+    if exp == 15 && man == 7 {
+      pat = 0x7FC00000;
+    } else {
+      pat = exp + 120 << 23 | man << 20;
+    }
+  }
+  return f32.fromBits(pat | sign << 31);
+}
+
+/// Encode one f32 to its `f8e4m3` byte: round to nearest with ties to
+/// even, no infinities — a value beyond the maximum finite 448 answers
+/// the canonical NaN, underflow reaches zero through the subnormals.
+///
+/// # Performance
+///
+/// - **Scalar** — the codec is the bit-field round-to-nearest-even over
+///   the dropped mantissa bits; its buffer kernels walk this scalar arm
+///   (the lane transcription is measured by its own record).
+///
+/// # Params
+///
+/// - x: the binary32 value
+///
+/// # Returns
+///
+/// - the stored `f8e4m3` pattern
+///
+/// # Panics
+///
+/// - never
+pub fn encodeF8e4m3(x: f32) -> byte {
+  let word = x.toBits();
+  let sign = word >> 31 & 1;
+  let absBits = word & 0x7FFFFFFF;
+  let exp = absBits >> 23;
+  let mant = absBits & 0x7FFFFF;
+  let mut pat = 0;
+  if exp == 255 {
+    pat = 0x7F;
+  } else {
+    if exp >= 121 {
+      let q = mant >> 20;
+      let rem = mant & 0xFFFFF;
+      let mut q3 = q;
+      if rem > 0x80000 || rem == 0x80000 && q & 1 == 1 {
+        q3 += 1;
+      }
+      let mut e4 = exp - 120;
+      if q3 == 8 {
+        q3 = 0;
+        e4 += 1;
+      }
+      if e4 > 15 || e4 == 15 && q3 == 7 {
+        pat = 0x7F;
+      } else {
+        pat = e4 << 3 | q3;
+      }
+    } else {
+      if exp >= 117 {
+        let m = mant | 0x800000;
+        let sh = 141 - exp;
+        let q = m >> sh;
+        let rem = m & (1 << sh) - 1;
+        let half = 1 << sh - 1;
+        let mut qq = q;
+        if rem > half || rem == half && q & 1 == 1 {
+          qq += 1;
+        }
+        if qq >= 8 {
+          pat = 8;
+        } else {
+          pat = qq;
+        }
+      }
+    }
+  }
+  return ((pat | sign << 7) & 0xFF) as byte;
+}
+
+/// Decode one `f8e5m2` byte to its exact f32 value: exponent bias 15,
+/// IEEE-shaped — subnormals down to 2^-16, signed infinities, NaNs (the
+/// canonical quiet NaN of the target width, sign kept).
+///
+/// # Performance
+///
+/// - **Scalar** — the bit-field decode of the exchange-format byte; the
+///   buffer kernels walk this scalar arm.
+///
+/// # Params
+///
+/// - b: the stored `f8e5m2` pattern
+///
+/// # Returns
+///
+/// - the exact binary32 value of the pattern
+///
+/// # Panics
+///
+/// - never
+pub fn decodeF8e5m2(b: byte) -> f32 {
+  let bits = b as i32;
+  let sign = bits >> 7 & 1;
+  let exp = bits >> 2 & 31;
+  let man = bits & 3;
+  let mut pat = 0;
+  if exp == 0 {
+    if man != 0 {
+      let k = if man >= 2 { 1 } else { 0 };
+      pat = 111 + k << 23 | man << 23 - k & 0x7FFFFF;
+    }
+  } else {
+    if exp == 31 {
+      if man == 0 {
+        pat = 0x7F800000;
+      } else {
+        pat = 0x7FC00000;
+      }
+    } else {
+      pat = exp + 112 << 23 | man << 21;
+    }
+  }
+  return f32.fromBits(pat | sign << 31);
+}
+
+/// Encode one f32 to its `f8e5m2` byte: round to nearest with ties to
+/// even, IEEE-shaped — overflow answers an infinity of the sign,
+/// underflow reaches zero through the subnormals, a NaN answers the
+/// canonical quiet NaN, sign kept.
+///
+/// # Performance
+///
+/// - **Scalar** — the bit-field exchange-format rounding; the buffer
+///   kernels walk this scalar arm.
+///
+/// # Params
+///
+/// - x: the binary32 value
+///
+/// # Returns
+///
+/// - the stored `f8e5m2` pattern
+///
+/// # Panics
+///
+/// - never
+pub fn encodeF8e5m2(x: f32) -> byte {
+  let word = x.toBits();
+  let sign = word >> 31 & 1;
+  let absBits = word & 0x7FFFFFFF;
+  let exp = absBits >> 23;
+  let mant = absBits & 0x7FFFFF;
+  let mut pat = 0;
+  if exp == 255 {
+    if mant == 0 {
+      pat = 0x7C;
+    } else {
+      pat = 0x7E;
+    }
+  } else {
+    if exp >= 113 {
+      let q = mant >> 21;
+      let rem = mant & 0x1FFFFF;
+      let mut q2 = q;
+      if rem > 0x100000 || rem == 0x100000 && q & 1 == 1 {
+        q2 += 1;
+      }
+      let mut e5 = exp - 112;
+      if q2 == 4 {
+        q2 = 0;
+        e5 += 1;
+      }
+      if e5 > 30 {
+        pat = 0x7C;
+      } else {
+        pat = e5 << 2 | q2;
+      }
+    } else {
+      if exp >= 110 {
+        let m = mant | 0x800000;
+        let sh = 134 - exp;
+        let q = m >> sh;
+        let rem = m & (1 << sh) - 1;
+        let half = 1 << sh - 1;
+        let mut qq = q;
+        if rem > half || rem == half && q & 1 == 1 {
+          qq += 1;
+        }
+        if qq >= 4 {
+          pat = 4;
+        } else {
+          pat = qq;
+        }
+      }
+    }
+  }
+  return ((pat | sign << 7) & 0xFF) as byte;
+}
+
+// --------------------------------------------------- half float buffers --
+
+/// Convert an `f16` slice to an `f32` output: out[i] = src[i].toF32(),
+/// exact. Writes the input's cells; an output longer than the input keeps
+/// its extra cells. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the scalar conversion expands inline per cell through
+///   the compiler's half-float lowering; the lane transcription and its
+///   measured fraction of the memory copy are the lane-conversion
+///   slice's record.
+///
+/// # Params
+///
+/// - out: the output buffer, needs room for every input cell
+/// - src: the f16 input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(vector.KerErr.BufferTooSmall(need, have))` when
+///   the output is shorter than the input
+///
+/// # Panics
+///
+/// - never
+pub fn f16ToF32Into(mut out: Slice[f32], src: Slice[f16]) -> Result[unit, vector.KerErr] {
+  let n = src.len();
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i + 4 <= n {
+    out[i] = src[i].toF32();
+    out[i + 1] = src[i + 1].toF32();
+    out[i + 2] = src[i + 2].toF32();
+    out[i + 3] = src[i + 3].toF32();
+    i += 4;
+  }
+  while i < n {
+    out[i] = src[i].toF32();
+    i += 1;
+  }
+  Ok(())
+}
+
+/// A fresh `Array[f32]` holding the exact widening of `src`'s f16 cells.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating wrapper of `f16ToF32Into` (its class
+///   names the reason).
+///
+/// # Params
+///
+/// - src: the f16 input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[f32])` of `src.len()` cells
+///
+/// # Panics
+///
+/// - never
+pub fn f16ToF32(src: Slice[f16]) -> Result[Array[f32], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[f32] = Array.new(n, 0.0);
+  match {
+    f16ToF32Into(out[0..n], src)
+  } {
+    Ok(_) => Ok(out),
+    Err(e) => Err(e),
+  }
+}
+
+/// Convert an `f32` slice to an `f16` output: out[i] = f16.fromF32(src[i]),
+/// round to nearest with ties to even, overflow to an infinity of the
+/// sign, underflow through the subnormals to zero, NaN to the canonical
+/// quiet NaN. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the scalar conversion expands inline per cell through
+///   the compiler's half-float lowering (the lane transcription's record
+///   is the lane-conversion slice's).
+///
+/// # Params
+///
+/// - out: the output buffer, needs room for every input cell
+/// - src: the f32 input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(vector.KerErr.BufferTooSmall(need, have))`
+///
+/// # Panics
+///
+/// - never
+pub fn f32ToF16Into(mut out: Slice[f16], src: Slice[f32]) -> Result[unit, vector.KerErr] {
+  let n = src.len();
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i + 4 <= n {
+    out[i] = f16.fromF32(src[i]);
+    out[i + 1] = f16.fromF32(src[i + 1]);
+    out[i + 2] = f16.fromF32(src[i + 2]);
+    out[i + 3] = f16.fromF32(src[i + 3]);
+    i += 4;
+  }
+  while i < n {
+    out[i] = f16.fromF32(src[i]);
+    i += 1;
+  }
+  Ok(())
+}
+
+/// A fresh `Array[f16]` holding the rounded storage cells of `src`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating wrapper of `f32ToF16Into`.
+///
+/// # Params
+///
+/// - src: the f32 input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[f16])` of `src.len()` cells
+///
+/// # Panics
+///
+/// - never
+pub fn f32ToF16(src: Slice[f32]) -> Result[Array[f16], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[f16] = Array.new(n, f16.fromF32(0.0));
+  match {
+    f32ToF16Into(out[0..n], src)
+  } {
+    Ok(_) => Ok(out),
+    Err(e) => Err(e),
+  }
+}
+
+/// Convert a `bf16` slice to an `f32` output: out[i] = src[i].toF32(),
+/// exact. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the scalar conversion expands inline per cell through
+///   the compiler's half-float lowering.
+///
+/// # Params
+///
+/// - out: the output buffer, needs room for every input cell
+/// - src: the bf16 input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(vector.KerErr.BufferTooSmall(need, have))`
+///
+/// # Panics
+///
+/// - never
+pub fn bf16ToF32Into(mut out: Slice[f32], src: Slice[bf16]) -> Result[unit, vector.KerErr] {
+  let n = src.len();
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i + 4 <= n {
+    out[i] = src[i].toF32();
+    out[i + 1] = src[i + 1].toF32();
+    out[i + 2] = src[i + 2].toF32();
+    out[i + 3] = src[i + 3].toF32();
+    i += 4;
+  }
+  while i < n {
+    out[i] = src[i].toF32();
+    i += 1;
+  }
+  Ok(())
+}
+
+/// A fresh `Array[f32]` holding the exact widening of `src`'s bf16 cells.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating wrapper of `bf16ToF32Into`.
+///
+/// # Params
+///
+/// - src: the bf16 input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[f32])` of `src.len()` cells
+///
+/// # Panics
+///
+/// - never
+pub fn bf16ToF32(src: Slice[bf16]) -> Result[Array[f32], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[f32] = Array.new(n, 0.0);
+  match {
+    bf16ToF32Into(out[0..n], src)
+  } {
+    Ok(_) => Ok(out),
+    Err(e) => Err(e),
+  }
+}
+
+/// Convert an `f32` slice to a `bf16` output: out[i] =
+/// bf16.fromF32(src[i]), round to nearest with ties to even, overflow to
+/// an infinity of the sign, NaN to the canonical quiet NaN. Allocates
+/// nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the scalar conversion expands inline per cell through
+///   the compiler's half-float lowering.
+///
+/// # Params
+///
+/// - out: the output buffer, needs room for every input cell
+/// - src: the f32 input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(vector.KerErr.BufferTooSmall(need, have))`
+///
+/// # Panics
+///
+/// - never
+pub fn f32ToBf16Into(mut out: Slice[bf16], src: Slice[f32]) -> Result[unit, vector.KerErr] {
+  let n = src.len();
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i + 4 <= n {
+    out[i] = bf16.fromF32(src[i]);
+    out[i + 1] = bf16.fromF32(src[i + 1]);
+    out[i + 2] = bf16.fromF32(src[i + 2]);
+    out[i + 3] = bf16.fromF32(src[i + 3]);
+    i += 4;
+  }
+  while i < n {
+    out[i] = bf16.fromF32(src[i]);
+    i += 1;
+  }
+  Ok(())
+}
+
+/// A fresh `Array[bf16]` holding the rounded storage cells of `src`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating wrapper of `f32ToBf16Into`.
+///
+/// # Params
+///
+/// - src: the f32 input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[bf16])` of `src.len()` cells
+///
+/// # Panics
+///
+/// - never
+pub fn f32ToBf16(src: Slice[f32]) -> Result[Array[bf16], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[bf16] = Array.new(n, bf16.fromF32(0.0));
+  match {
+    f32ToBf16Into(out[0..n], src)
+  } {
+    Ok(_) => Ok(out),
+    Err(e) => Err(e),
+  }
+}
+
+// ------------------------------------------------ 8-bit float buffers --
+
+/// Convert `f8e4m3` bytes to an `f32` output: out[i] =
+/// decodeF8e4m3(src[i]), exact. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the store walk over the exact byte decode.
+///
+/// # Params
+///
+/// - out: the output buffer, needs room for every input byte
+/// - src: the `f8e4m3` bytes, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(vector.KerErr.BufferTooSmall(need, have))`
+///
+/// # Panics
+///
+/// - never
+pub fn f8e4m3ToF32Into(mut out: Slice[f32], src: Slice[byte]) -> Result[unit, vector.KerErr] {
+  let n = src.len();
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    out[i] = decodeF8e4m3(src[i]);
+    i += 1;
+  }
+  Ok(())
+}
+
+/// A fresh `Array[f32]` holding the exact decoding of `src`'s `f8e4m3`
+/// bytes.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating wrapper of `f8e4m3ToF32Into`.
+///
+/// # Params
+///
+/// - src: the `f8e4m3` bytes, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[f32])` of `src.len()` cells
+///
+/// # Panics
+///
+/// - never
+pub fn f8e4m3ToF32(src: Slice[byte]) -> Result[Array[f32], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[f32] = Array.new(n, 0.0);
+  match {
+    f8e4m3ToF32Into(out[0..n], src)
+  } {
+    Ok(_) => Ok(out),
+    Err(e) => Err(e),
+  }
+}
+
+/// Encode an `f32` slice to `f8e4m3` bytes: out[i] =
+/// encodeF8e4m3(src[i]), round to nearest with ties to even; a value
+/// past the format's range answers the canonical NaN (the saturating
+/// clamp is the quantization kernels' named contract). Allocates
+/// nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the store walk over the encode codec.
+///
+/// # Params
+///
+/// - out: the output byte buffer, needs room for every input cell
+/// - src: the f32 input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(vector.KerErr.BufferTooSmall(need, have))`
+///
+/// # Panics
+///
+/// - never
+pub fn f32ToF8e4m3Into(mut out: Slice[byte], src: Slice[f32]) -> Result[unit, vector.KerErr] {
+  let n = src.len();
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    out[i] = encodeF8e4m3(src[i]);
+    i += 1;
+  }
+  Ok(())
+}
+
+/// A fresh `Array[byte]` holding the `f8e4m3` encodings of `src`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating wrapper of `f32ToF8e4m3Into`.
+///
+/// # Params
+///
+/// - src: the f32 input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[byte])` of `src.len()` bytes
+///
+/// # Panics
+///
+/// - never
+pub fn f32ToF8e4m3(src: Slice[f32]) -> Result[Array[byte], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[byte] = Array.new(n, 0);
+  match {
+    f32ToF8e4m3Into(out[0..n], src)
+  } {
+    Ok(_) => Ok(out),
+    Err(e) => Err(e),
+  }
+}
+
+/// Convert `f8e5m2` bytes to an `f32` output: out[i] =
+/// decodeF8e5m2(src[i]), exact. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the store walk over the exact byte decode.
+///
+/// # Params
+///
+/// - out: the output buffer, needs room for every input byte
+/// - src: the `f8e5m2` bytes, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(vector.KerErr.BufferTooSmall(need, have))`
+///
+/// # Panics
+///
+/// - never
+pub fn f8e5m2ToF32Into(mut out: Slice[f32], src: Slice[byte]) -> Result[unit, vector.KerErr] {
+  let n = src.len();
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    out[i] = decodeF8e5m2(src[i]);
+    i += 1;
+  }
+  Ok(())
+}
+
+/// A fresh `Array[f32]` holding the exact decoding of `src`'s `f8e5m2`
+/// bytes.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating wrapper of `f8e5m2ToF32Into`.
+///
+/// # Params
+///
+/// - src: the `f8e5m2` bytes, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[f32])` of `src.len()` cells
+///
+/// # Panics
+///
+/// - never
+pub fn f8e5m2ToF32(src: Slice[byte]) -> Result[Array[f32], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[f32] = Array.new(n, 0.0);
+  match {
+    f8e5m2ToF32Into(out[0..n], src)
+  } {
+    Ok(_) => Ok(out),
+    Err(e) => Err(e),
+  }
+}
+
+/// Encode an `f32` slice to `f8e5m2` bytes: out[i] =
+/// encodeF8e5m2(src[i]), round to nearest with ties to even; overflow
+/// answers an infinity of the sign, a NaN the canonical quiet NaN.
+/// Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the store walk over the encode codec.
+///
+/// # Params
+///
+/// - out: the output byte buffer, needs room for every input cell
+/// - src: the f32 input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(vector.KerErr.BufferTooSmall(need, have))`
+///
+/// # Panics
+///
+/// - never
+pub fn f32ToF8e5m2Into(mut out: Slice[byte], src: Slice[f32]) -> Result[unit, vector.KerErr] {
+  let n = src.len();
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    out[i] = encodeF8e5m2(src[i]);
+    i += 1;
+  }
+  Ok(())
+}
+
+/// A fresh `Array[byte]` holding the `f8e5m2` encodings of `src`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating wrapper of `f32ToF8e5m2Into`.
+///
+/// # Params
+///
+/// - src: the f32 input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[byte])` of `src.len()` bytes
+///
+/// # Panics
+///
+/// - never
+pub fn f32ToF8e5m2(src: Slice[f32]) -> Result[Array[byte], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[byte] = Array.new(n, 0);
+  match {
+    f32ToF8e5m2Into(out[0..n], src)
+  } {
+    Ok(_) => Ok(out),
+    Err(e) => Err(e),
+  }
+}
+
+// ---------------------------------------------------- 4-bit nibble pack --
+
+/// Pack 4-bit values low nibble first: out[i >> 1]'s low nibble is
+/// src[2i], its high nibble src[2i + 1], an odd count's last high nibble
+/// zero. Each source byte contributes its low four bits. Allocates
+/// nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — one byte per two source cells, the scalar nibble walk.
+///
+/// # Params
+///
+/// - out: the packed output, needs room for `(src.len() + 1) / 2` bytes
+/// - src: the nibble values, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(vector.KerErr.BufferTooSmall(need, have))`
+///
+/// # Panics
+///
+/// - never
+pub fn packNibblesInto(mut out: Slice[byte], src: Slice[byte]) -> Result[unit, vector.KerErr] {
+  let n = src.len();
+  let need = (n + 1) / 2;
+  if out.len() < need {
+    return Err(vector.KerErr.BufferTooSmall(need, out.len()));
+  }
+  let mut i = 0;
+  while i < need {
+    let lo = src[i * 2] as i32 & 15;
+    let mut hi = 0;
+    if i * 2 + 1 < n {
+      hi = src[i * 2 + 1] as i32 & 15;
+    }
+    out[i] = (lo | hi << 4) as byte;
+    i += 1;
+  }
+  Ok(())
+}
+
+/// A fresh `Array[byte]` holding the packed nibbles of `src`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating wrapper of `packNibblesInto`.
+///
+/// # Params
+///
+/// - src: the nibble values, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[byte])` of `(src.len() + 1) / 2` bytes
+///
+/// # Panics
+///
+/// - never
+pub fn packNibbles(src: Slice[byte]) -> Result[Array[byte], vector.KerErr] {
+  let n = src.len();
+  let need = (n + 1) / 2;
+  let mut out: Array[byte] = Array.new(need, 0);
+  match {
+    packNibblesInto(out[0..need], src)
+  } {
+    Ok(_) => Ok(out),
+    Err(e) => Err(e),
+  }
+}
+
+/// Unpack `count` 4-bit values low nibble first: out[i] is src[i >> 1]'s
+/// low nibble for even i and its high nibble for odd i, as a byte
+/// 0..15. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — one byte per cell, the scalar nibble walk.
+///
+/// # Params
+///
+/// - out: the unpacked output, needs room for `count` cells
+/// - src: the packed bytes, read only
+/// - count: the real element count
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(vector.KerErr.NegativeDim(count))`,
+///   `Err(vector.KerErr.BufferTooSmall(need, have))` for a short output
+///   or a short packed input
+///
+/// # Panics
+///
+/// - never
+pub fn unpackNibblesInto(
+  mut out: Slice[byte],
+  src: Slice[byte],
+  count: i32,
+) -> Result[unit, vector.KerErr] {
+  if count < 0 {
+    return Err(vector.KerErr.NegativeDim(count));
+  }
+  if out.len() < count {
+    return Err(vector.KerErr.BufferTooSmall(count, out.len()));
+  }
+  let need = (count + 1) / 2;
+  if src.len() < need {
+    return Err(vector.KerErr.BufferTooSmall(need, src.len()));
+  }
+  let mut i = 0;
+  while i < count {
+    let b = src[i >> 1] as i32;
+    if i & 1 == 0 {
+      out[i] = (b & 15) as byte;
+    } else {
+      out[i] = (b >> 4 & 15) as byte;
+    }
+    i += 1;
+  }
+  Ok(())
+}
+
+/// A fresh `Array[byte]` holding `count` unpacked nibbles of `src`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating wrapper of `unpackNibblesInto`.
+///
+/// # Params
+///
+/// - src: the packed bytes, read only
+/// - count: the real element count
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[byte])` of `count` cells, or the
+///   `unpackNibblesInto` refusals
+///
+/// # Panics
+///
+/// - never
+pub fn unpackNibbles(src: Slice[byte], count: i32) -> Result[Array[byte], vector.KerErr] {
+  if count < 0 {
+    return Err(vector.KerErr.NegativeDim(count));
+  }
+  let mut out: Array[byte] = Array.new(count, 0);
+  match {
+    unpackNibblesInto(out[0..count], src, count)
+  } {
+    Ok(_) => Ok(out),
+    Err(e) => Err(e),
+  }
+}

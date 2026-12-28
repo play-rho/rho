@@ -693,3 +693,200 @@ describe("kernels acceleration contract: the pair law", () => {
     });
   }
 });
+
+
+// The generic surface sweep: the new units' kernels over the same
+// empty/singleton/odd/tail/bulk sizes with one checksum line per size,
+// compiled and run under the default build and features: [] — the pair
+// law's byte-identical answer holds for the whole generic surface too.
+const GENERIC_SWEEP_DRIVER = `import "kernels/ops";
+import "kernels/reduce";
+import "kernels/mask";
+import "kernels/broadcast";
+import "kernels/convert";
+import "kernels/smallint";
+import "kernels/matmul";
+import "kernels/convolve";
+import "kernels/quant";
+import "kernels/mixed";
+
+fn genericSweep(n: i32) -> string {
+  let a: Array[f64] = Array.new(n, 1.5);
+  let b: Array[f64] = Array.new(n, 2.0);
+  let mut o: Array[f64] = Array.new(n, 0.0);
+  let asl = a[0..n];
+  let bsl = b[0..n];
+  let osl = o[0..n];
+  let mut ok = 0;
+  match ops.addInto[f64](osl, asl, bsl) { Ok(_) => {}, Err(_) => { ok += 1; } }
+  match ops.mulInto[f64](osl, asl, bsl) { Ok(_) => {}, Err(_) => { ok += 1; } }
+  match ops.axpyInto[f64](osl, 2.0, asl, bsl) { Ok(_) => {}, Err(_) => { ok += 1; } }
+  match ops.expInto[f64](osl, asl) { Ok(_) => {}, Err(_) => { ok += 1; } }
+  let s1 = reduce.sum[f64](asl).unwrapOr(0.0);
+  let s2 = reduce.sumSequential[f64](asl).unwrapOr(0.0);
+  let s3 = reduce.dot[f64](asl, bsl).unwrapOr(0.0);
+  let s4 = reduce.norm2[f64](asl).unwrapOr(0.0);
+  let mut m = 0;
+  match mask.lt[f64](asl, bsl) {
+    Ok(ms) => {
+      let msl = ms[0..n];
+      m = mask.countMask(msl);
+      let sh: Array[i32] = [n];
+      let st: Array[i32] = [1];
+      let zt: Array[i32] = [0];
+      match broadcast.add[f64](asl, st, bsl, zt, sh) {
+        Ok(r) => {
+          let rsl = r[0..n];
+          if n > 0 && rsl.getUnchecked(n - 1) != bsl.getUnchecked(n - 1) + 2.0 { ok += 1; }
+        },
+        Err(_) => { ok += 1; },
+      }
+    },
+    Err(_) => { ok += 1; },
+  }
+  let h: Array[f16] = Array.new(n, f16.fromF32(1.25));
+  let hsl = h[0..n];
+  let hx = convert.f16ToF32(hsl).unwrapOr(Array.new());
+  let mut hs = 0.0;
+  let mut i = 0;
+  while i < hx.len() {
+    hs += hx[i] as f64;
+    i += 1;
+  }
+  let sb: Array[byte] = [250, 10, 255, 127];
+  let sbsl = sb[0..4];
+  let sat = smallint.satAdd[byte](sbsl, sbsl).unwrapOr(Array.new());
+  let sc: Array[f32] = Array.new(1, 0.0);
+  let scsl = sc[0..1];
+  let qx: Array[f32] = [0.0, 0.5, -0.25, 1.0];
+  let qxs = qx[0..4];
+  let mut qs = 0.0;
+  match quant.packI4Symmetric[f32](qxs, scsl, 4) {
+    Ok(pq) => {
+      let pqsl = pq[0..2];
+      match quant.dequantI4Symmetric(pqsl, scsl, 4, 4) {
+        Ok(dq) => {
+          let mut j = 0;
+          while j < 4 {
+            qs += dq[j] as f64;
+            j += 1;
+          }
+        },
+        Err(_) => { ok += 1; },
+      }
+    },
+    Err(_) => { ok += 1; },
+  }
+  let ma: Array[f64] = [1.0, 2.0, 3.0, 4.0];
+  let mb: Array[f64] = [5.0, 6.0, 7.0, 8.0];
+  let masl = ma[0..4];
+  let mbsl = mb[0..4];
+  let mc = matmul.gemm[f64](masl, mbsl, 2, 2, 2, 2, 2, 0, 0).unwrapOr(Array.new());
+  let cv = convolve.conv2dValid[f64](masl, mbsl, 2, 2, 2, 2).unwrapOr(Array.new());
+  let ta: Array[f64] = [1.0, 2.0];
+  let tb: Array[f64] = [5.0, 6.0];
+  let tasl = ta[0..2];
+  let tbsl = tb[0..2];
+  let fi = convolve.fir[f64](tasl, tbsl).unwrapOr(Array.new());
+  let mf = mixed.gemmF16(hsl, hsl, 1, n, 1, n, 1, 0, 0);
+  let mut mfl = 0;
+  match mf {
+    Ok(v) => { mfl = v.len(); },
+    Err(_) => { ok += 1; },
+  }
+  return "n=" + "\${n}" + " ok=" + "\${ok}" + " s=" + "\${s1}" + " se=" + "\${s2}" + " d=" + "\${s3}" + " n2=" + "\${s4}"
+    + " m=" + "\${m}" + " hs=" + "\${hs}" + " sat=" + "\${sat.len()}" + " qs=" + "\${qs}" + " g=" + "\${mc.len()}"
+    + " c=" + "\${cv.len()}" + " f=" + "\${fi.len()}" + " mf=" + "\${mfl}";
+}
+
+fn main() -> i32 {
+  let sizes: Array[i32] = [0, 1, 3, 7, 17];
+  let mut k = 0;
+  while k < sizes.len() {
+    println(genericSweep(sizes[k]));
+    k += 1;
+  }
+  0
+}
+`;
+
+async function runGenericSweep(build) {
+  const compiled = compileProject(GENERIC_SWEEP_DRIVER, {
+    path: join(root, "tools", "kern170-sweep.rho"),
+    resolve: resolveImport,
+    scopes: [{ dir: join(root, "tools"), dependencies: repoDependencyTable() }],
+    ...(build !== undefined ? { build } : {}),
+  });
+  assert.equal(
+    compiled.result.ok,
+    true,
+    `the generic sweep failed to compile:\n${compiled.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n")}`,
+  );
+  let stdout = "";
+  const instance = await instantiateRho(compiled.result.wasm.slice(), (t) => { stdout += t; });
+  const rc = Number(instance.exports.main());
+  const live = instance.exports.__rho_live_objects();
+  return { rc, live, stdout, ir: compiled.ir };
+}
+
+describe("kernels generic surface: both-builds agreement and the IR review", () => {
+  it("the generic surface prints the same bits under the default build and features: []", async () => {
+    const on = await runGenericSweep(undefined);
+    const off = await runGenericSweep({ features: [] });
+    assert.equal(on.rc, 0);
+    assert.equal(off.rc, 0);
+    assert.equal(on.live, 0);
+    assert.equal(off.live, 0);
+    assert.equal(on.stdout, off.stdout, "the scalar and simd builds must agree bit for bit");
+    assert.equal(on.stdout.trim().split("\n").length, 5);
+  });
+
+  it("the generic hot cores carry no per-element protocol call after monomorphization", async () => {
+    const driver = `import "kernels/ops";
+import "kernels/reduce";
+fn probe(n: i32) -> f64 {
+  let a: Array[f64] = Array.new(n, 1.0);
+  let b: Array[f64] = Array.new(n, 2.0);
+  let mut o: Array[f64] = Array.new(n, 0.0);
+  let asl = a[0..n];
+  let bsl = b[0..n];
+  let osl = o[0..n];
+  match ops.addInto[f64](osl, asl, bsl) { Ok(_) => {}, Err(_) => {} }
+  match ops.mulInto[f64](osl, asl, bsl) { Ok(_) => {}, Err(_) => {} }
+  return reduce.sum[f64](asl).unwrapOr(0.0);
+}
+fn main() -> i32 {
+  println("\${probe(8)}");
+  0
+}
+`;
+    const compiled = compileProject(driver, {
+      path: join(root, "tools", "kern170-ir.rho"),
+      resolve: resolveImport,
+      scopes: [{ dir: join(root, "tools"), dependencies: repoDependencyTable() }],
+    });
+    assert.equal(compiled.result.ok, true);
+    const ir = compiled.ir ?? compiled.result.ir;
+    const names = ir.funcs.map((f) => f.name);
+    for (const core of ["ops.addCoreT__f64", "ops.mulCoreT__f64", "reduce.sum__f64"]) {
+      const fn = ir.funcs.find((f) => f.name === core);
+      assert.ok(fn !== undefined, `${core} must lower (found ${names.filter((n) => n.includes("Core") || n.includes("sum__")).join(", ")})`);
+      const calls = [];
+      const walk = (instrs) => {
+        for (const ins of instrs) {
+          if (ins.k === "call") calls.push(ins.func);
+          if (ins.k === "if") { walk(ins.then); walk(ins.else); }
+          else if (ins.k === "while") { walk(ins.condInstrs); walk(ins.body); }
+          else if (ins.k === "blockScope") walk(ins.body);
+        }
+      };
+      walk(fn.body);
+      const protocol = calls.filter((c) => /__(loadScalar|storeScalar|loadWindow|storeWindow|loadVec|storeVec|widen|truncate|zeroStore)$/.test(c));
+      assert.deepEqual(
+        protocol,
+        [],
+        `${core} must carry no per-element protocol call — the monomorphized helpers inlined (calls: ${[...new Set(calls)].join(", ")})`,
+      );
+    }
+  });
+});

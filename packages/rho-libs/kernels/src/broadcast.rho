@@ -1,0 +1,1085 @@
+/// broadcast — the broadcast-aware binary kernels: apply an
+/// elementwise binary operation over two strided operand views and a
+/// contiguous output, with fast paths for the contiguous, scalar, row and
+/// column stride patterns and a general strided fallback.
+///
+/// THE STRIDED VIEW. An operand is its storage window plus one stride per
+/// logical axis, in cells (a stride of zero stretches the cell across its
+/// axis — a broadcast view — and a negative stride walks the axis
+/// backwards). The output is contiguous row-major over the shape's cells:
+/// the output cell at flat position `c` holds the operation of the two
+/// operands at the offsets their strides name. The shape's dimensions are
+/// non-negative; a zero dimension yields zero output cells and reads
+/// nothing.
+///
+/// THE FAST PATHS. Both operands contiguous over the shape delegates to
+/// the `ops` unit's accelerated kernel (the same shape, errors and
+/// guards). A scalar operand (every stride zero) or a rank-2 row/column
+/// pattern where one operand is constant along the inner axis walks the
+/// inner axis over the other operand's cells. Every other arrangement
+/// walks the general strided fallback, computing each cell's offsets by
+/// the shape's mixed-radix decomposition.
+///
+/// THE ERRORS. A shape dimension below zero answers
+/// `KerErr.NegativeDim(dim)`; a stride table whose length disagrees with
+/// the shape answers `KerErr.LengthMismatch(rank, strides)`. A stride and
+/// size whose offsets leave the operand's storage window answer
+/// `KerErr.ShapeMismatch(0, minOffset, 0)` for a negative offset and
+/// `KerErr.BufferTooSmall(need, have)` when the highest offset reaches
+/// past the window (in cells). An output shorter than the shape's cells
+/// answers `KerErr.BufferTooSmall(need, have)`; an operand whose slice
+/// length does not end on a cell boundary answers
+/// `KerErr.ShapeMismatch(0, stride, len)`. The integer division and
+/// remainder forms run their divisor scan over every output cell before
+/// the first write, answering `KerErr.DivZero(cell)` for the first
+/// offending flat output position; nothing is written on any refusal.
+///
+/// THE ALIASING. Each output cell is read from the operands before it is
+/// written, so the output window may be the same window as an operand of
+/// the same shape and strides (the exact in-place case).
+///
+/// # Example
+///
+/// ```rho
+/// import "kernels/broadcast";
+///
+/// fn main() -> i32 {
+///   let a: Array[f64] = [1.0, 2.0, 3.0];
+///   let b: Array[f64] = [10.0];
+///   let mut out: Array[f64] = Array.new(3, 0.0);
+///   let shape: Array[i32] = [3];
+///   let as1: Array[i32] = [1];
+///   let bs: Array[i32] = [0];
+///   match broadcast.addInto[f64](out[0..3], a[0..3], as1, b[0..1], bs, shape) {
+///     Ok(_) => println("${out[0]} ${out[2]}"),
+///     Err(_) => println("refused"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `11.0 13.0`.
+
+import "ops";
+import "protocol";
+import "vector";
+
+// --------------------------------------------------- shape validation --
+
+// The shape's cell count with the faces' shape rule: non-negative
+// dimensions and an i32 product.
+fn shapeCellsT(shape: Array[i32]) -> Result[i32, vector.KerErr] {
+  let mut cells = 1;
+  let mut k = 0;
+  while k < shape.len() {
+    let d = shape[k];
+    if d < 0 {
+      return Err(vector.KerErr.NegativeDim(d));
+    }
+    if d == 0 {
+      cells = 0;
+    } else {
+      if cells != 0 {
+        let next = cells * d;
+        if next / d != cells {
+          return Err(vector.KerErr.ShapeMismatch(k, cells, d));
+        }
+        cells = next;
+      }
+    }
+    k += 1;
+  }
+  return Ok(cells);
+}
+
+// One operand's stride window check: the stride table's length and the
+// window's coverage of every offset the strides name.
+fn checkOperandT[T: protocol.Dtype](
+  w: Slice[T.Store],
+  strides: Array[i32],
+  shape: Array[i32],
+  cells: i32,
+) -> Result[unit, vector.KerErr] {
+  let rank = shape.len();
+  if strides.len() != rank {
+    return Err(vector.KerErr.LengthMismatch(rank, strides.len()));
+  }
+  let sp = ops.cellStride[T]();
+  if w.len() % sp != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, sp, w.len()));
+  }
+  if cells <= 0 {
+    return Ok(());
+  }
+  let mut minOff = 0;
+  let mut maxOff = 0;
+  let mut k = 0;
+  while k < rank {
+    let d = shape[k];
+    if d > 0 {
+      let s = strides[k];
+      let last = (d - 1) * s;
+      if last < 0 {
+        minOff += last;
+      } else {
+        maxOff += last;
+      }
+    }
+    k += 1;
+  }
+  if minOff < 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, minOff, 0));
+  }
+  if maxOff >= w.len() / sp {
+    return Err(vector.KerErr.BufferTooSmall(maxOff + 1, w.len() / sp));
+  }
+  return Ok(());
+}
+
+// The shared validation of a strided call: both operands against the
+// shape, answering the output cell count.
+fn stridedCellsT[T: protocol.Dtype](
+  a: Slice[T.Store],
+  aStrides: Array[i32],
+  b: Slice[T.Store],
+  bStrides: Array[i32],
+  shape: Array[i32],
+) -> Result[i32, vector.KerErr] {
+  let cells = shapeCellsT(shape)?;
+  checkOperandT[T](a, aStrides, shape, cells)?;
+  checkOperandT[T](b, bStrides, shape, cells)?;
+  return Ok(cells);
+}
+
+// Whether the stride table walks the shape contiguously in row-major
+// order (dimensions of size one are stride-blind).
+fn isContigT(strides: Array[i32], shape: Array[i32]) -> bool {
+  let rank = shape.len();
+  let mut expected = 1;
+  let mut k = rank - 1;
+  while k >= 0 {
+    let d = shape[k];
+    if d > 1 {
+      if strides[k] != expected {
+        return false;
+      }
+    }
+    expected = expected * d;
+    k -= 1;
+  }
+  return true;
+}
+
+// Whether every stride is zero (a scalar stretched over the shape).
+fn isScalarStrides(strides: Array[i32]) -> bool {
+  let mut k = 0;
+  while k < strides.len() {
+    if strides[k] != 0 {
+      return false;
+    }
+    k += 1;
+  }
+  return true;
+}
+
+/// Elementwise strided addition: `out[c] = a[offA] + b[offB]` over the shape's cells in row-major flat order.
+///
+/// # Performance
+///
+/// - **Accelerated** — the contiguous fast path delegates to `ops.addInto`'s window arm; the scalar/row/column fast paths and the general strided fallback are scalar walks with the same per-cell operation and order.
+///
+/// # Params
+///
+/// - out: the contiguous output storage window
+/// - a: the left operand storage window, read only
+/// - aStrides: the left operand's stride per logical axis, in cells (zero stretches the cell)
+/// - b: the right operand storage window, read only
+/// - bStrides: the right operand's stride per logical axis, in cells
+/// - shape: the logical shape, outermost axis first
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, stride-window, length or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn addInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  aStrides: Array[i32],
+  b: Slice[T.Store],
+  bStrides: Array[i32],
+  shape: Array[i32],
+) -> Result[unit, vector.KerErr] {
+  let n = stridedCellsT[T](a, aStrides, b, bStrides, shape)?;
+  let sp = ops.cellStride[T]();
+  if out.len() % sp != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, sp, out.len()));
+  }
+  if out.len() < n * sp {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len() / sp));
+  }
+  if n == 0 {
+    return Ok(());
+  }
+  if isContigT(aStrides, shape) && isContigT(bStrides, shape) {
+    let mut r: Result[unit, vector.KerErr] = Ok(());
+    {
+      r = ops.addInto[T](out[0..n * sp], a[0..n * sp], b[0..n * sp]);
+    }
+    return r;
+  }
+  if isScalarStrides(aStrides) && isContigT(bStrides, shape) {
+    let av = T.loadScalar(a, 0);
+    let mut c = 0;
+    while c < n {
+      let bv = T.loadScalar(b, c);
+      let r = av + bv;
+      T.storeScalar(out, c, r);
+      c += 1;
+    }
+    return Ok(());
+  }
+  if isScalarStrides(bStrides) && isContigT(aStrides, shape) {
+    let bv = T.loadScalar(b, 0);
+    let mut c = 0;
+    while c < n {
+      let av = T.loadScalar(a, c);
+      let r = av + bv;
+      T.storeScalar(out, c, r);
+      c += 1;
+    }
+    return Ok(());
+  }
+  if shape.len() == 2 {
+    let rows = shape.getUnchecked(0);
+    let cols = shape.getUnchecked(1);
+    let aRow = aStrides.getUnchecked(0);
+    let aCol = aStrides.getUnchecked(1);
+    let bRow = bStrides.getUnchecked(0);
+    let bCol = bStrides.getUnchecked(1);
+    if aCol == 1 && bCol == 0 {
+      let mut r = 0;
+      while r < rows {
+        let bv = T.loadScalar(b, r * bRow);
+        let mut c = 0;
+        while c < cols {
+          let av = T.loadScalar(a, r * aRow + c);
+          let v = av + bv;
+          T.storeScalar(out, r * cols + c, v);
+          c += 1;
+        }
+        r += 1;
+      }
+      return Ok(());
+    }
+    if bCol == 1 && aCol == 0 {
+      let mut r = 0;
+      while r < rows {
+        let av = T.loadScalar(a, r * aRow);
+        let mut c = 0;
+        while c < cols {
+          let bv = T.loadScalar(b, r * bRow + c);
+          let v = av + bv;
+          T.storeScalar(out, r * cols + c, v);
+          c += 1;
+        }
+        r += 1;
+      }
+      return Ok(());
+    }
+  }
+  let rank = shape.len();
+  let mut c = 0;
+  while c < n {
+    let mut rem = c;
+    let mut offA = 0;
+    let mut offB = 0;
+    let mut k = rank - 1;
+    while k >= 0 {
+      let d = shape[k];
+      let idx = rem % d;
+      rem = rem / d;
+      offA += idx * aStrides[k];
+      offB += idx * bStrides[k];
+      k -= 1;
+    }
+    let av = T.loadScalar(a, offA);
+    let bv = T.loadScalar(b, offB);
+    let v = av + bv;
+    T.storeScalar(out, c, v);
+    c += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh contiguous `Array[T.Store]` holding the strided addition of the two operands over `shape`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `addInto`, whose contiguous fast path rides the window arm.
+///
+/// # Params
+///
+/// - a: the left operand storage window, read only
+/// - aStrides: the left operand's stride per logical axis, in cells
+/// - b: the right operand storage window, read only
+/// - bStrides: the right operand's stride per logical axis, in cells
+/// - shape: the logical shape, outermost axis first
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the shape's cells, or the refusals of `addInto`
+///
+/// # Panics
+///
+/// - never
+pub fn add[T: protocol.Dtype](
+  a: Slice[T.Store],
+  aStrides: Array[i32],
+  b: Slice[T.Store],
+  bStrides: Array[i32],
+  shape: Array[i32],
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = stridedCellsT[T](a, aStrides, b, bStrides, shape)?;
+  let sp = ops.cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match addInto[T](out[0..n * sp], a, aStrides, b, bStrides, shape) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise strided subtraction: `out[c] = a[offA] - b[offB]` over the shape's cells in row-major flat order.
+///
+/// # Performance
+///
+/// - **Accelerated** — the contiguous fast path delegates to `ops.subInto`'s window arm; the scalar/row/column fast paths and the general strided fallback are scalar walks with the same per-cell operation and order.
+///
+/// # Params
+///
+/// - out: the contiguous output storage window
+/// - a: the left operand storage window, read only
+/// - aStrides: the left operand's stride per logical axis, in cells (zero stretches the cell)
+/// - b: the right operand storage window, read only
+/// - bStrides: the right operand's stride per logical axis, in cells
+/// - shape: the logical shape, outermost axis first
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, stride-window, length or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn subInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  aStrides: Array[i32],
+  b: Slice[T.Store],
+  bStrides: Array[i32],
+  shape: Array[i32],
+) -> Result[unit, vector.KerErr] {
+  let n = stridedCellsT[T](a, aStrides, b, bStrides, shape)?;
+  let sp = ops.cellStride[T]();
+  if out.len() % sp != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, sp, out.len()));
+  }
+  if out.len() < n * sp {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len() / sp));
+  }
+  if n == 0 {
+    return Ok(());
+  }
+  if isContigT(aStrides, shape) && isContigT(bStrides, shape) {
+    let mut r: Result[unit, vector.KerErr] = Ok(());
+    {
+      r = ops.subInto[T](out[0..n * sp], a[0..n * sp], b[0..n * sp]);
+    }
+    return r;
+  }
+  if isScalarStrides(aStrides) && isContigT(bStrides, shape) {
+    let av = T.loadScalar(a, 0);
+    let mut c = 0;
+    while c < n {
+      let bv = T.loadScalar(b, c);
+      let r = av - bv;
+      T.storeScalar(out, c, r);
+      c += 1;
+    }
+    return Ok(());
+  }
+  if isScalarStrides(bStrides) && isContigT(aStrides, shape) {
+    let bv = T.loadScalar(b, 0);
+    let mut c = 0;
+    while c < n {
+      let av = T.loadScalar(a, c);
+      let r = av - bv;
+      T.storeScalar(out, c, r);
+      c += 1;
+    }
+    return Ok(());
+  }
+  if shape.len() == 2 {
+    let rows = shape.getUnchecked(0);
+    let cols = shape.getUnchecked(1);
+    let aRow = aStrides.getUnchecked(0);
+    let aCol = aStrides.getUnchecked(1);
+    let bRow = bStrides.getUnchecked(0);
+    let bCol = bStrides.getUnchecked(1);
+    if aCol == 1 && bCol == 0 {
+      let mut r = 0;
+      while r < rows {
+        let bv = T.loadScalar(b, r * bRow);
+        let mut c = 0;
+        while c < cols {
+          let av = T.loadScalar(a, r * aRow + c);
+          let v = av - bv;
+          T.storeScalar(out, r * cols + c, v);
+          c += 1;
+        }
+        r += 1;
+      }
+      return Ok(());
+    }
+    if bCol == 1 && aCol == 0 {
+      let mut r = 0;
+      while r < rows {
+        let av = T.loadScalar(a, r * aRow);
+        let mut c = 0;
+        while c < cols {
+          let bv = T.loadScalar(b, r * bRow + c);
+          let v = av - bv;
+          T.storeScalar(out, r * cols + c, v);
+          c += 1;
+        }
+        r += 1;
+      }
+      return Ok(());
+    }
+  }
+  let rank = shape.len();
+  let mut c = 0;
+  while c < n {
+    let mut rem = c;
+    let mut offA = 0;
+    let mut offB = 0;
+    let mut k = rank - 1;
+    while k >= 0 {
+      let d = shape[k];
+      let idx = rem % d;
+      rem = rem / d;
+      offA += idx * aStrides[k];
+      offB += idx * bStrides[k];
+      k -= 1;
+    }
+    let av = T.loadScalar(a, offA);
+    let bv = T.loadScalar(b, offB);
+    let v = av - bv;
+    T.storeScalar(out, c, v);
+    c += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh contiguous `Array[T.Store]` holding the strided subtraction of the two operands over `shape`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `subInto`, whose contiguous fast path rides the window arm.
+///
+/// # Params
+///
+/// - a: the left operand storage window, read only
+/// - aStrides: the left operand's stride per logical axis, in cells
+/// - b: the right operand storage window, read only
+/// - bStrides: the right operand's stride per logical axis, in cells
+/// - shape: the logical shape, outermost axis first
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the shape's cells, or the refusals of `subInto`
+///
+/// # Panics
+///
+/// - never
+pub fn sub[T: protocol.Dtype](
+  a: Slice[T.Store],
+  aStrides: Array[i32],
+  b: Slice[T.Store],
+  bStrides: Array[i32],
+  shape: Array[i32],
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = stridedCellsT[T](a, aStrides, b, bStrides, shape)?;
+  let sp = ops.cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match subInto[T](out[0..n * sp], a, aStrides, b, bStrides, shape) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise strided multiplication: `out[c] = a[offA] * b[offB]` over the shape's cells in row-major flat order.
+///
+/// # Performance
+///
+/// - **Accelerated** — the contiguous fast path delegates to `ops.mulInto`'s window arm; the scalar/row/column fast paths and the general strided fallback are scalar walks with the same per-cell operation and order.
+///
+/// # Params
+///
+/// - out: the contiguous output storage window
+/// - a: the left operand storage window, read only
+/// - aStrides: the left operand's stride per logical axis, in cells (zero stretches the cell)
+/// - b: the right operand storage window, read only
+/// - bStrides: the right operand's stride per logical axis, in cells
+/// - shape: the logical shape, outermost axis first
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, stride-window, length or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn mulInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  aStrides: Array[i32],
+  b: Slice[T.Store],
+  bStrides: Array[i32],
+  shape: Array[i32],
+) -> Result[unit, vector.KerErr] {
+  let n = stridedCellsT[T](a, aStrides, b, bStrides, shape)?;
+  let sp = ops.cellStride[T]();
+  if out.len() % sp != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, sp, out.len()));
+  }
+  if out.len() < n * sp {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len() / sp));
+  }
+  if n == 0 {
+    return Ok(());
+  }
+  if isContigT(aStrides, shape) && isContigT(bStrides, shape) {
+    let mut r: Result[unit, vector.KerErr] = Ok(());
+    {
+      r = ops.mulInto[T](out[0..n * sp], a[0..n * sp], b[0..n * sp]);
+    }
+    return r;
+  }
+  if isScalarStrides(aStrides) && isContigT(bStrides, shape) {
+    let av = T.loadScalar(a, 0);
+    let mut c = 0;
+    while c < n {
+      let bv = T.loadScalar(b, c);
+      let r = av * bv;
+      T.storeScalar(out, c, r);
+      c += 1;
+    }
+    return Ok(());
+  }
+  if isScalarStrides(bStrides) && isContigT(aStrides, shape) {
+    let bv = T.loadScalar(b, 0);
+    let mut c = 0;
+    while c < n {
+      let av = T.loadScalar(a, c);
+      let r = av * bv;
+      T.storeScalar(out, c, r);
+      c += 1;
+    }
+    return Ok(());
+  }
+  if shape.len() == 2 {
+    let rows = shape.getUnchecked(0);
+    let cols = shape.getUnchecked(1);
+    let aRow = aStrides.getUnchecked(0);
+    let aCol = aStrides.getUnchecked(1);
+    let bRow = bStrides.getUnchecked(0);
+    let bCol = bStrides.getUnchecked(1);
+    if aCol == 1 && bCol == 0 {
+      let mut r = 0;
+      while r < rows {
+        let bv = T.loadScalar(b, r * bRow);
+        let mut c = 0;
+        while c < cols {
+          let av = T.loadScalar(a, r * aRow + c);
+          let v = av * bv;
+          T.storeScalar(out, r * cols + c, v);
+          c += 1;
+        }
+        r += 1;
+      }
+      return Ok(());
+    }
+    if bCol == 1 && aCol == 0 {
+      let mut r = 0;
+      while r < rows {
+        let av = T.loadScalar(a, r * aRow);
+        let mut c = 0;
+        while c < cols {
+          let bv = T.loadScalar(b, r * bRow + c);
+          let v = av * bv;
+          T.storeScalar(out, r * cols + c, v);
+          c += 1;
+        }
+        r += 1;
+      }
+      return Ok(());
+    }
+  }
+  let rank = shape.len();
+  let mut c = 0;
+  while c < n {
+    let mut rem = c;
+    let mut offA = 0;
+    let mut offB = 0;
+    let mut k = rank - 1;
+    while k >= 0 {
+      let d = shape[k];
+      let idx = rem % d;
+      rem = rem / d;
+      offA += idx * aStrides[k];
+      offB += idx * bStrides[k];
+      k -= 1;
+    }
+    let av = T.loadScalar(a, offA);
+    let bv = T.loadScalar(b, offB);
+    let v = av * bv;
+    T.storeScalar(out, c, v);
+    c += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh contiguous `Array[T.Store]` holding the strided multiplication of the two operands over `shape`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `mulInto`, whose contiguous fast path rides the window arm.
+///
+/// # Params
+///
+/// - a: the left operand storage window, read only
+/// - aStrides: the left operand's stride per logical axis, in cells
+/// - b: the right operand storage window, read only
+/// - bStrides: the right operand's stride per logical axis, in cells
+/// - shape: the logical shape, outermost axis first
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the shape's cells, or the refusals of `mulInto`
+///
+/// # Panics
+///
+/// - never
+pub fn mul[T: protocol.Dtype](
+  a: Slice[T.Store],
+  aStrides: Array[i32],
+  b: Slice[T.Store],
+  bStrides: Array[i32],
+  shape: Array[i32],
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = stridedCellsT[T](a, aStrides, b, bStrides, shape)?;
+  let sp = ops.cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match mulInto[T](out[0..n * sp], a, aStrides, b, bStrides, shape) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise strided division: `out[c] = a[offA] / b[offB]` over the shape's cells in row-major flat order.
+///
+/// # Performance
+///
+/// - **Accelerated** — the contiguous fast path delegates to `ops.divInto`'s window arm; the scalar/row/column fast paths and the general strided fallback are scalar walks with the same per-cell operation and order.
+///
+/// # Params
+///
+/// - out: the contiguous output storage window
+/// - a: the left operand storage window, read only
+/// - aStrides: the left operand's stride per logical axis, in cells (zero stretches the cell)
+/// - b: the right operand storage window, read only
+/// - bStrides: the right operand's stride per logical axis, in cells
+/// - shape: the logical shape, outermost axis first
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, stride-window, length or buffer refusal, or `Err(KerErr.DivZero(cell))` answered before any write
+///
+/// # Panics
+///
+/// - never
+pub fn divInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  aStrides: Array[i32],
+  b: Slice[T.Store],
+  bStrides: Array[i32],
+  shape: Array[i32],
+) -> Result[unit, vector.KerErr] {
+  let n = stridedCellsT[T](a, aStrides, b, bStrides, shape)?;
+  let sp = ops.cellStride[T]();
+  if out.len() % sp != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, sp, out.len()));
+  }
+  if out.len() < n * sp {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len() / sp));
+  }
+  if n == 0 {
+    return Ok(());
+  }
+  if isContigT(aStrides, shape) && isContigT(bStrides, shape) {
+    let mut r: Result[unit, vector.KerErr] = Ok(());
+    {
+      r = ops.divInto[T](out[0..n * sp], a[0..n * sp], b[0..n * sp]);
+    }
+    return r;
+  }
+  if !ops.isFloatRow[T]() {
+    let rank = shape.len();
+    let mut g = 0;
+    while g < n {
+      let mut rem = g;
+      let mut offA = 0;
+      let mut offB = 0;
+      let mut k = rank - 1;
+      while k >= 0 {
+        let d = shape[k];
+        let idx = rem % d;
+        rem = rem / d;
+        offA += idx * aStrides[k];
+        offB += idx * bStrides[k];
+        k -= 1;
+      }
+      if ops.divBadT[T](T.loadScalar(a, offA), T.loadScalar(b, offB)) {
+        return Err(vector.KerErr.DivZero(g));
+      }
+      g += 1;
+    }
+  }
+  if isScalarStrides(aStrides) && isContigT(bStrides, shape) {
+    let av = T.loadScalar(a, 0);
+    let mut c = 0;
+    while c < n {
+      let bv = T.loadScalar(b, c);
+      let r = av / bv;
+      T.storeScalar(out, c, r);
+      c += 1;
+    }
+    return Ok(());
+  }
+  if isScalarStrides(bStrides) && isContigT(aStrides, shape) {
+    let bv = T.loadScalar(b, 0);
+    let mut c = 0;
+    while c < n {
+      let av = T.loadScalar(a, c);
+      let r = av / bv;
+      T.storeScalar(out, c, r);
+      c += 1;
+    }
+    return Ok(());
+  }
+  if shape.len() == 2 {
+    let rows = shape.getUnchecked(0);
+    let cols = shape.getUnchecked(1);
+    let aRow = aStrides.getUnchecked(0);
+    let aCol = aStrides.getUnchecked(1);
+    let bRow = bStrides.getUnchecked(0);
+    let bCol = bStrides.getUnchecked(1);
+    if aCol == 1 && bCol == 0 {
+      let mut r = 0;
+      while r < rows {
+        let bv = T.loadScalar(b, r * bRow);
+        let mut c = 0;
+        while c < cols {
+          let av = T.loadScalar(a, r * aRow + c);
+          let v = av / bv;
+          T.storeScalar(out, r * cols + c, v);
+          c += 1;
+        }
+        r += 1;
+      }
+      return Ok(());
+    }
+    if bCol == 1 && aCol == 0 {
+      let mut r = 0;
+      while r < rows {
+        let av = T.loadScalar(a, r * aRow);
+        let mut c = 0;
+        while c < cols {
+          let bv = T.loadScalar(b, r * bRow + c);
+          let v = av / bv;
+          T.storeScalar(out, r * cols + c, v);
+          c += 1;
+        }
+        r += 1;
+      }
+      return Ok(());
+    }
+  }
+  let rank = shape.len();
+  let mut c = 0;
+  while c < n {
+    let mut rem = c;
+    let mut offA = 0;
+    let mut offB = 0;
+    let mut k = rank - 1;
+    while k >= 0 {
+      let d = shape[k];
+      let idx = rem % d;
+      rem = rem / d;
+      offA += idx * aStrides[k];
+      offB += idx * bStrides[k];
+      k -= 1;
+    }
+    let av = T.loadScalar(a, offA);
+    let bv = T.loadScalar(b, offB);
+    let v = av / bv;
+    T.storeScalar(out, c, v);
+    c += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh contiguous `Array[T.Store]` holding the strided division of the two operands over `shape`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `divInto`, whose contiguous fast path rides the window arm.
+///
+/// # Params
+///
+/// - a: the left operand storage window, read only
+/// - aStrides: the left operand's stride per logical axis, in cells
+/// - b: the right operand storage window, read only
+/// - bStrides: the right operand's stride per logical axis, in cells
+/// - shape: the logical shape, outermost axis first
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the shape's cells, or the refusals of `divInto`
+///
+/// # Panics
+///
+/// - never
+pub fn div[T: protocol.Dtype](
+  a: Slice[T.Store],
+  aStrides: Array[i32],
+  b: Slice[T.Store],
+  bStrides: Array[i32],
+  shape: Array[i32],
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = stridedCellsT[T](a, aStrides, b, bStrides, shape)?;
+  let sp = ops.cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match divInto[T](out[0..n * sp], a, aStrides, b, bStrides, shape) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise strided remainder: `out[c] = a[offA] % b[offB]` over the shape's cells in row-major flat order.
+///
+/// # Performance
+///
+/// - **Accelerated** — the contiguous fast path delegates to `ops.remInto`'s window arm; the scalar/row/column fast paths and the general strided fallback are scalar walks with the same per-cell operation and order.
+///
+/// # Params
+///
+/// - out: the contiguous output storage window
+/// - a: the left operand storage window, read only
+/// - aStrides: the left operand's stride per logical axis, in cells (zero stretches the cell)
+/// - b: the right operand storage window, read only
+/// - bStrides: the right operand's stride per logical axis, in cells
+/// - shape: the logical shape, outermost axis first
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, stride-window, length or buffer refusal, or `Err(KerErr.DivZero(cell))` answered before any write
+///
+/// # Panics
+///
+/// - never
+pub fn remInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  aStrides: Array[i32],
+  b: Slice[T.Store],
+  bStrides: Array[i32],
+  shape: Array[i32],
+) -> Result[unit, vector.KerErr] {
+  let n = stridedCellsT[T](a, aStrides, b, bStrides, shape)?;
+  let sp = ops.cellStride[T]();
+  if out.len() % sp != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, sp, out.len()));
+  }
+  if out.len() < n * sp {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len() / sp));
+  }
+  if n == 0 {
+    return Ok(());
+  }
+  if isContigT(aStrides, shape) && isContigT(bStrides, shape) {
+    let mut r: Result[unit, vector.KerErr] = Ok(());
+    {
+      r = ops.remInto[T](out[0..n * sp], a[0..n * sp], b[0..n * sp]);
+    }
+    return r;
+  }
+  if !ops.isFloatRow[T]() {
+    let rank = shape.len();
+    let mut g = 0;
+    while g < n {
+      let mut rem = g;
+      let mut offB = 0;
+      let mut k = rank - 1;
+      while k >= 0 {
+        let d = shape[k];
+        let idx = rem % d;
+        rem = rem / d;
+        offB += idx * bStrides[k];
+        k -= 1;
+      }
+      if T.loadScalar(b, offB) as f64 == 0.0 {
+        return Err(vector.KerErr.DivZero(g));
+      }
+      g += 1;
+    }
+  }
+  if isScalarStrides(aStrides) && isContigT(bStrides, shape) {
+    let av = T.loadScalar(a, 0);
+    let mut c = 0;
+    while c < n {
+      let bv = T.loadScalar(b, c);
+      let r = ops.remT[T](av, bv);
+      T.storeScalar(out, c, r);
+      c += 1;
+    }
+    return Ok(());
+  }
+  if isScalarStrides(bStrides) && isContigT(aStrides, shape) {
+    let bv = T.loadScalar(b, 0);
+    let mut c = 0;
+    while c < n {
+      let av = T.loadScalar(a, c);
+      let r = ops.remT[T](av, bv);
+      T.storeScalar(out, c, r);
+      c += 1;
+    }
+    return Ok(());
+  }
+  if shape.len() == 2 {
+    let rows = shape.getUnchecked(0);
+    let cols = shape.getUnchecked(1);
+    let aRow = aStrides.getUnchecked(0);
+    let aCol = aStrides.getUnchecked(1);
+    let bRow = bStrides.getUnchecked(0);
+    let bCol = bStrides.getUnchecked(1);
+    if aCol == 1 && bCol == 0 {
+      let mut r = 0;
+      while r < rows {
+        let bv = T.loadScalar(b, r * bRow);
+        let mut c = 0;
+        while c < cols {
+          let av = T.loadScalar(a, r * aRow + c);
+          let v = ops.remT[T](av, bv);
+          T.storeScalar(out, r * cols + c, v);
+          c += 1;
+        }
+        r += 1;
+      }
+      return Ok(());
+    }
+    if bCol == 1 && aCol == 0 {
+      let mut r = 0;
+      while r < rows {
+        let av = T.loadScalar(a, r * aRow);
+        let mut c = 0;
+        while c < cols {
+          let bv = T.loadScalar(b, r * bRow + c);
+          let v = ops.remT[T](av, bv);
+          T.storeScalar(out, r * cols + c, v);
+          c += 1;
+        }
+        r += 1;
+      }
+      return Ok(());
+    }
+  }
+  let rank = shape.len();
+  let mut c = 0;
+  while c < n {
+    let mut rem = c;
+    let mut offA = 0;
+    let mut offB = 0;
+    let mut k = rank - 1;
+    while k >= 0 {
+      let d = shape[k];
+      let idx = rem % d;
+      rem = rem / d;
+      offA += idx * aStrides[k];
+      offB += idx * bStrides[k];
+      k -= 1;
+    }
+    let av = T.loadScalar(a, offA);
+    let bv = T.loadScalar(b, offB);
+    let v = ops.remT[T](av, bv);
+    T.storeScalar(out, c, v);
+    c += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh contiguous `Array[T.Store]` holding the strided remainder of the two operands over `shape`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `remInto`, whose contiguous fast path rides the window arm.
+///
+/// # Params
+///
+/// - a: the left operand storage window, read only
+/// - aStrides: the left operand's stride per logical axis, in cells
+/// - b: the right operand storage window, read only
+/// - bStrides: the right operand's stride per logical axis, in cells
+/// - shape: the logical shape, outermost axis first
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the shape's cells, or the refusals of `remInto`
+///
+/// # Panics
+///
+/// - never
+pub fn rem[T: protocol.Dtype](
+  a: Slice[T.Store],
+  aStrides: Array[i32],
+  b: Slice[T.Store],
+  bStrides: Array[i32],
+  shape: Array[i32],
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = stridedCellsT[T](a, aStrides, b, bStrides, shape)?;
+  let sp = ops.cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match remInto[T](out[0..n * sp], a, aStrides, b, bStrides, shape) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}

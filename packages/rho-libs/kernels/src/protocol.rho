@@ -147,6 +147,12 @@ pub trait Cell: Eq {
   const TAG: i32;
   fn load(buf: Array[Self.Store], i: i32) -> Self;
   fn store(mut buf: Array[Self.Store], i: i32, v: Self);
+  /// A zero storage cell of the row — the seed the generic allocating
+  /// kernels pass to `Array.new`; a user row overrides it with its own
+  /// zero cell.
+  fn zeroStore() -> Self.Store {
+    return unreachable("the cell type does not define a zero storage cell for generic allocation");
+  }
 }
 
 /// The arithmetic protocol: a supertrait union of `Add`, `Sub`, `Mul`,
@@ -269,186 +275,26 @@ pub trait Dtype: Cell {
   type Compute: Numeric;
   fn loadWindow(w: Slice[Self.Store], i: i32) -> Self.Compute.Vec;
   fn storeWindow(mut w: Slice[Self.Store], i: i32, v: Self.Compute.Vec);
+  /// One scalar cell read as the row's compute value, widened by the
+  /// row's rule (`i` is a cell index; the slice's storage length is in
+  /// store slots). The default casts the store value to the compute
+  /// type; the rows with widening override it.
+  fn loadScalar(w: Slice[Self.Store], i: i32) -> Self.Compute {
+    return w[i] as Self.Compute;
+  }
+
+  /// One scalar cell write from the row's compute value, narrowed by the
+  /// row's store rule; the default casts the value to the store type,
+  /// and the rows with widening override it.
+  fn storeScalar(mut w: Slice[Self.Store], i: i32, v: Self.Compute) {
+    w[i] = v as Self.Store;
+  }
 }
 
 // ---------------------------------------------------- the rows' impls ---
 
+import "convert";
 import "markers";
-
-// ------------------------------------------------- 8-bit float decode ---
-
-/// Decode one `f8e4m3` byte to its exact f32 value: exponent bias 7, the
-/// subnormal band `man * 2^-9`, the pattern `S.1111.111` the only NaN
-/// (the canonical quiet NaN of the target width, sign kept).
-fn decodeF8e4m3(b: byte) -> f32 {
-  let bits = b as i32;
-  let sign = bits >> 7 & 1;
-  let exp = bits >> 3 & 15;
-  let man = bits & 7;
-  let mut pat = 0;
-  if exp == 0 {
-    if man == 0 {
-      pat = 0;
-    } else {
-      pat = 118 << 23 | man - 1 << 20;
-    }
-  } else {
-    if exp == 15 && man == 7 {
-      pat = 0x7FC00000;
-    } else {
-      pat = exp + 120 << 23 | man << 20;
-    }
-  }
-  return f32.fromBits(pat | sign << 31);
-}
-
-/// Encode one f32 to its `f8e4m3` byte: round to nearest with ties to
-/// even, no infinities — a value beyond the maximum finite 448 answers the
-/// canonical NaN, underflow reaches zero through the subnormals.
-fn encodeF8e4m3(x: f32) -> byte {
-  let word = x.toBits();
-  let sign = word >> 31 & 1;
-  let absBits = word & 0x7FFFFFFF;
-  let exp = absBits >> 23;
-  let mant = absBits & 0x7FFFFF;
-  let mut pat = 0;
-  if exp >= 136 {
-    // Overflow and the specials: every value from 2^9 upward sits past the
-    // largest finite 448 once rounded (the band's own edge included), and
-    // an infinity or a NaN answers the one NaN pattern, sign kept.
-    pat = 0x7F;
-  } else {
-    if exp >= 121 {
-      // The normals, f8 exponent 1..15: the RNE add-trick over the 20
-      // dropped mantissa bits, a full 3-bit field carrying into the
-      // exponent, and the pattern past the maximum finite (the exponent
-      // past 15, or the skipped `S.1111.111`) answering the NaN.
-      let mut e8 = exp - 120;
-      let m = mant | 0x800000;
-      let sh = m >> 20;
-      let lsb = sh & 1;
-      let m2 = m + 0xFFFFF + lsb;
-      let mut man8 = m2 >> 20;
-      e8 = e8 + (man8 >> 3);
-      man8 = man8 & 7;
-      if e8 > 15 {
-        pat = 0x7F;
-      } else {
-        if e8 == 15 && man8 == 7 {
-          pat = 0x7F;
-        } else {
-          pat = e8 << 3 | man8;
-        }
-      }
-    } else {
-      if exp >= 117 {
-        // The subnormal band, exp field 117..120: the value's 24-bit
-        // significand rounds at the variable cut s = 141 - exp; a full
-        // subnormal (pattern 8) carries into the smallest normal and the
-        // plain or spells it.
-        let m = mant | 0x800000;
-        let s = 141 - exp;
-        let sh = m >> s;
-        let lsb = sh & 1;
-        let m2 = m + ((1 << s - 1) - 1) + lsb;
-        pat = m2 >> s;
-      }
-      // Below the band the answer is the zero pattern (the sign alone).
-    }
-  }
-  return ((pat | sign << 7) & 0xFF) as byte;
-}
-
-/// Decode one `f8e5m2` byte to its exact f32 value: exponent bias 15,
-/// IEEE-shaped — subnormals down to 2^-16, signed infinities, NaNs (the
-/// canonical quiet NaN of the target width, sign kept).
-fn decodeF8e5m2(b: byte) -> f32 {
-  let bits = b as i32;
-  let sign = bits >> 7 & 1;
-  let exp = bits >> 2 & 31;
-  let man = bits & 3;
-  let mut pat = 0;
-  if exp == 0 {
-    if man == 0 {
-      pat = 0;
-    } else {
-      pat = 110 << 23 | man - 1 << 21;
-    }
-  } else {
-    if exp == 31 {
-      if man == 0 {
-        pat = 0x7F800000;
-      } else {
-        pat = 0x7FC00000;
-      }
-    } else {
-      pat = exp + 112 << 23 | man << 21;
-    }
-  }
-  return f32.fromBits(pat | sign << 31);
-}
-
-/// Encode one f32 to its `f8e5m2` byte: round to nearest with ties to
-/// even, IEEE-shaped — overflow answers an infinity of the sign,
-/// underflow reaches zero through the subnormals, a NaN answers the
-/// canonical quiet NaN, sign kept.
-fn encodeF8e5m2(x: f32) -> byte {
-  let word = x.toBits();
-  let sign = word >> 31 & 1;
-  let absBits = word & 0x7FFFFFFF;
-  let exp = absBits >> 23;
-  let mant = absBits & 0x7FFFFF;
-  let mut pat = 0;
-  if exp == 255 {
-    // Infinity of the sign, or the canonical quiet NaN.
-    if mant == 0 {
-      pat = 0x7C;
-    } else {
-      pat = 0x7E;
-    }
-  } else {
-    if exp >= 143 {
-      // Overflow: every value from 2^16 upward rounds past the largest
-      // normal — an infinity of the sign.
-      pat = 0x7C;
-    } else {
-      if exp >= 113 {
-        // The normals, f8 exponent 1..30: the RNE add-trick over the 21
-        // dropped mantissa bits, a full 2-bit field carrying into the
-        // exponent, and the carry past exponent 30 answering the
-        // infinity.
-        let mut e5 = exp - 112;
-        let m = mant | 0x800000;
-        let sh = m >> 21;
-        let lsb = sh & 1;
-        let m2 = m + 0x1FFFFF + lsb;
-        let mut man4 = m2 >> 21;
-        e5 = e5 + (man4 >> 2);
-        man4 = man4 & 3;
-        if e5 > 30 {
-          pat = 0x7C;
-        } else {
-          pat = e5 << 2 | man4;
-        }
-      } else {
-        if exp >= 102 {
-          // The subnormal band, exp field 102..112: the value's 24-bit
-          // significand rounds at the variable cut s = 126 - exp; a full
-          // subnormal (pattern 4) carries into the smallest normal and
-          // the plain or spells it.
-          let m = mant | 0x800000;
-          let s = 126 - exp;
-          let sh = m >> s;
-          let lsb = sh & 1;
-          let m2 = m + ((1 << s - 1) - 1) + lsb;
-          pat = m2 >> s;
-        }
-        // Below the band the answer is the zero pattern (the sign alone).
-      }
-    }
-  }
-  return ((pat | sign << 7) & 0xFF) as byte;
-}
 
 // ------------------------------------------------------------- f64 row ---
 
@@ -466,6 +312,10 @@ impl Cell for f64 {
 
   fn store(mut buf: Array[f64], i: i32, v: f64) {
     buf[i] = v;
+  }
+
+  fn zeroStore() -> f64 {
+    return 0.0;
   }
 }
 
@@ -586,6 +436,14 @@ impl Dtype for f64 {
   fn storeWindow(mut w: Slice[f64], i: i32, v: F64x2) {
     return unreachable("the lane families require the simd build tier");
   }
+
+  fn loadScalar(w: Slice[f64], i: i32) -> f64 {
+    return w[i];
+  }
+
+  fn storeScalar(mut w: Slice[f64], i: i32, v: f64) {
+    w[i] = v;
+  }
 }
 
 // ------------------------------------------------------------- f32 row ---
@@ -604,6 +462,10 @@ impl Cell for f32 {
 
   fn store(mut buf: Array[f32], i: i32, v: f32) {
     buf[i] = v;
+  }
+
+  fn zeroStore() -> f32 {
+    return 0.0;
   }
 }
 
@@ -724,6 +586,14 @@ impl Dtype for f32 {
   fn storeWindow(mut w: Slice[f32], i: i32, v: F32x4) {
     return unreachable("the lane families require the simd build tier");
   }
+
+  fn loadScalar(w: Slice[f32], i: i32) -> f32 {
+    return w[i];
+  }
+
+  fn storeScalar(mut w: Slice[f32], i: i32, v: f32) {
+    w[i] = v;
+  }
 }
 
 // ------------------------------------------------------------- f16 row ---
@@ -742,6 +612,10 @@ impl Cell for f16 {
 
   fn store(mut buf: Array[f16], i: i32, v: f16) {
     buf[i] = v;
+  }
+
+  fn zeroStore() -> f16 {
+    return f16.fromF32(0.0);
   }
 }
 
@@ -774,6 +648,14 @@ impl Dtype for f16 {
   fn storeWindow(mut w: Slice[f16], i: i32, v: F32x4) {
     return unreachable("the lane families require the simd build tier");
   }
+
+  fn loadScalar(w: Slice[f16], i: i32) -> f32 {
+    return w[i].toF32();
+  }
+
+  fn storeScalar(mut w: Slice[f16], i: i32, v: f32) {
+    w[i] = f16.fromF32(v);
+  }
 }
 
 // ------------------------------------------------------------ bf16 row ---
@@ -792,6 +674,10 @@ impl Cell for bf16 {
 
   fn store(mut buf: Array[bf16], i: i32, v: bf16) {
     buf[i] = v;
+  }
+
+  fn zeroStore() -> bf16 {
+    return bf16.fromF32(0.0);
   }
 }
 
@@ -824,6 +710,14 @@ impl Dtype for bf16 {
   fn storeWindow(mut w: Slice[bf16], i: i32, v: F32x4) {
     return unreachable("the lane families require the simd build tier");
   }
+
+  fn loadScalar(w: Slice[bf16], i: i32) -> f32 {
+    return w[i].toF32();
+  }
+
+  fn storeScalar(mut w: Slice[bf16], i: i32, v: f32) {
+    w[i] = bf16.fromF32(v);
+  }
 }
 
 // ------------------------------------------------------- f8e4m3 row ---
@@ -850,6 +744,10 @@ impl Cell for markers.F8e4m3 {
   fn store(mut buf: Array[byte], i: i32, v: markers.F8e4m3) {
     buf.storeU8(i, v.bits);
   }
+
+  fn zeroStore() -> byte {
+    return 0byte;
+  }
 }
 
 /// `markers.F8e4m3` as a dtype: the storage-and-compute row for `markers.F8e4m3`.
@@ -858,10 +756,10 @@ impl Dtype for markers.F8e4m3 {
 
   #[cfg(simd)]
   fn loadWindow(w: Slice[byte], i: i32) -> F32x4 {
-    let v = F32x4.splat(decodeF8e4m3(w.loadU8Unchecked(i)));
-    let v1 = v.withLane(1, decodeF8e4m3(w.loadU8Unchecked(i + 1)));
-    let v2 = v1.withLane(2, decodeF8e4m3(w.loadU8Unchecked(i + 2)));
-    return v2.withLane(3, decodeF8e4m3(w.loadU8Unchecked(i + 3)));
+    let v = F32x4.splat(convert.decodeF8e4m3(w.loadU8Unchecked(i)));
+    let v1 = v.withLane(1, convert.decodeF8e4m3(w.loadU8Unchecked(i + 1)));
+    let v2 = v1.withLane(2, convert.decodeF8e4m3(w.loadU8Unchecked(i + 2)));
+    return v2.withLane(3, convert.decodeF8e4m3(w.loadU8Unchecked(i + 3)));
   }
 
   #[cfg(not(simd))]
@@ -871,15 +769,23 @@ impl Dtype for markers.F8e4m3 {
 
   #[cfg(simd)]
   fn storeWindow(mut w: Slice[byte], i: i32, v: F32x4) {
-    w.storeU8Unchecked(i, encodeF8e4m3(v.lane(0)));
-    w.storeU8Unchecked(i + 1, encodeF8e4m3(v.lane(1)));
-    w.storeU8Unchecked(i + 2, encodeF8e4m3(v.lane(2)));
-    w.storeU8Unchecked(i + 3, encodeF8e4m3(v.lane(3)));
+    w.storeU8Unchecked(i, convert.encodeF8e4m3(v.lane(0)));
+    w.storeU8Unchecked(i + 1, convert.encodeF8e4m3(v.lane(1)));
+    w.storeU8Unchecked(i + 2, convert.encodeF8e4m3(v.lane(2)));
+    w.storeU8Unchecked(i + 3, convert.encodeF8e4m3(v.lane(3)));
   }
 
   #[cfg(not(simd))]
   fn storeWindow(mut w: Slice[byte], i: i32, v: F32x4) {
     return unreachable("the lane families require the simd build tier");
+  }
+
+  fn loadScalar(w: Slice[byte], i: i32) -> f32 {
+    return convert.decodeF8e4m3(w.loadU8(i));
+  }
+
+  fn storeScalar(mut w: Slice[byte], i: i32, v: f32) {
+    w.storeU8(i, convert.encodeF8e4m3(v));
   }
 }
 
@@ -907,6 +813,10 @@ impl Cell for markers.F8e5m2 {
   fn store(mut buf: Array[byte], i: i32, v: markers.F8e5m2) {
     buf.storeU8(i, v.bits);
   }
+
+  fn zeroStore() -> byte {
+    return 0byte;
+  }
 }
 
 /// `markers.F8e5m2` as a dtype: the storage-and-compute row for `markers.F8e5m2`.
@@ -915,10 +825,10 @@ impl Dtype for markers.F8e5m2 {
 
   #[cfg(simd)]
   fn loadWindow(w: Slice[byte], i: i32) -> F32x4 {
-    let v = F32x4.splat(decodeF8e5m2(w.loadU8Unchecked(i)));
-    let v1 = v.withLane(1, decodeF8e5m2(w.loadU8Unchecked(i + 1)));
-    let v2 = v1.withLane(2, decodeF8e5m2(w.loadU8Unchecked(i + 2)));
-    return v2.withLane(3, decodeF8e5m2(w.loadU8Unchecked(i + 3)));
+    let v = F32x4.splat(convert.decodeF8e5m2(w.loadU8Unchecked(i)));
+    let v1 = v.withLane(1, convert.decodeF8e5m2(w.loadU8Unchecked(i + 1)));
+    let v2 = v1.withLane(2, convert.decodeF8e5m2(w.loadU8Unchecked(i + 2)));
+    return v2.withLane(3, convert.decodeF8e5m2(w.loadU8Unchecked(i + 3)));
   }
 
   #[cfg(not(simd))]
@@ -928,15 +838,23 @@ impl Dtype for markers.F8e5m2 {
 
   #[cfg(simd)]
   fn storeWindow(mut w: Slice[byte], i: i32, v: F32x4) {
-    w.storeU8Unchecked(i, encodeF8e5m2(v.lane(0)));
-    w.storeU8Unchecked(i + 1, encodeF8e5m2(v.lane(1)));
-    w.storeU8Unchecked(i + 2, encodeF8e5m2(v.lane(2)));
-    w.storeU8Unchecked(i + 3, encodeF8e5m2(v.lane(3)));
+    w.storeU8Unchecked(i, convert.encodeF8e5m2(v.lane(0)));
+    w.storeU8Unchecked(i + 1, convert.encodeF8e5m2(v.lane(1)));
+    w.storeU8Unchecked(i + 2, convert.encodeF8e5m2(v.lane(2)));
+    w.storeU8Unchecked(i + 3, convert.encodeF8e5m2(v.lane(3)));
   }
 
   #[cfg(not(simd))]
   fn storeWindow(mut w: Slice[byte], i: i32, v: F32x4) {
     return unreachable("the lane families require the simd build tier");
+  }
+
+  fn loadScalar(w: Slice[byte], i: i32) -> f32 {
+    return convert.decodeF8e5m2(w.loadU8(i));
+  }
+
+  fn storeScalar(mut w: Slice[byte], i: i32, v: f32) {
+    w.storeU8(i, convert.encodeF8e5m2(v));
   }
 }
 
@@ -956,6 +874,10 @@ impl Cell for i64 {
 
   fn store(mut buf: Array[i64], i: i32, v: i64) {
     buf[i] = v;
+  }
+
+  fn zeroStore() -> i64 {
+    return 0;
   }
 }
 
@@ -1090,6 +1012,14 @@ impl Dtype for i64 {
   fn storeWindow(mut w: Slice[i64], i: i32, v: I64x2) {
     return unreachable("the lane families require the simd build tier");
   }
+
+  fn loadScalar(w: Slice[i64], i: i32) -> i64 {
+    return w[i];
+  }
+
+  fn storeScalar(mut w: Slice[i64], i: i32, v: i64) {
+    w[i] = v;
+  }
 }
 
 // ------------------------------------------------------------- i32 row ---
@@ -1108,6 +1038,10 @@ impl Cell for i32 {
 
   fn store(mut buf: Array[i32], i: i32, v: i32) {
     buf[i] = v;
+  }
+
+  fn zeroStore() -> i32 {
+    return 0;
   }
 }
 
@@ -1242,6 +1176,14 @@ impl Dtype for i32 {
   fn storeWindow(mut w: Slice[i32], i: i32, v: I32x4) {
     return unreachable("the lane families require the simd build tier");
   }
+
+  fn loadScalar(w: Slice[i32], i: i32) -> i32 {
+    return w[i];
+  }
+
+  fn storeScalar(mut w: Slice[i32], i: i32, v: i32) {
+    w[i] = v;
+  }
 }
 
 // ------------------------------------------------------------- i16 row ---
@@ -1260,6 +1202,10 @@ impl Cell for i16 {
 
   fn store(mut buf: Array[byte], i: i32, v: i16) {
     buf.storeI16(i * 2, v);
+  }
+
+  fn zeroStore() -> byte {
+    return 0byte;
   }
 }
 
@@ -1289,6 +1235,14 @@ impl Dtype for i16 {
   fn storeWindow(mut w: Slice[byte], i: i32, v: I32x4) {
     return unreachable("the lane families require the simd build tier");
   }
+
+  fn loadScalar(w: Slice[byte], i: i32) -> i32 {
+    return w.loadI16(i * 2) as i32;
+  }
+
+  fn storeScalar(mut w: Slice[byte], i: i32, v: i32) {
+    w.storeI16(i * 2, v as i16);
+  }
 }
 
 // -------------------------------------------------------------- i8 row ---
@@ -1307,6 +1261,10 @@ impl Cell for i8 {
 
   fn store(mut buf: Array[byte], i: i32, v: i8) {
     buf.storeI8(i, v);
+  }
+
+  fn zeroStore() -> byte {
+    return 0byte;
   }
 }
 
@@ -1339,6 +1297,14 @@ impl Dtype for i8 {
   fn storeWindow(mut w: Slice[byte], i: i32, v: I32x4) {
     return unreachable("the lane families require the simd build tier");
   }
+
+  fn loadScalar(w: Slice[byte], i: i32) -> i32 {
+    return w.loadI8(i) as i32;
+  }
+
+  fn storeScalar(mut w: Slice[byte], i: i32, v: i32) {
+    w.storeI8(i, v as i8);
+  }
 }
 
 // ------------------------------------------------------------- u64 row ---
@@ -1357,6 +1323,10 @@ impl Cell for u64 {
 
   fn store(mut buf: Array[u64], i: i32, v: u64) {
     buf[i] = v;
+  }
+
+  fn zeroStore() -> u64 {
+    return 0;
   }
 }
 
@@ -1494,6 +1464,14 @@ impl Dtype for u64 {
   fn storeWindow(mut w: Slice[u64], i: i32, v: I64x2) {
     return unreachable("the lane families require the simd build tier");
   }
+
+  fn loadScalar(w: Slice[u64], i: i32) -> u64 {
+    return w[i];
+  }
+
+  fn storeScalar(mut w: Slice[u64], i: i32, v: u64) {
+    w[i] = v;
+  }
 }
 
 // ------------------------------------------------------------- u32 row ---
@@ -1512,6 +1490,10 @@ impl Cell for u32 {
 
   fn store(mut buf: Array[u32], i: i32, v: u32) {
     buf[i] = v;
+  }
+
+  fn zeroStore() -> u32 {
+    return 0;
   }
 }
 
@@ -1657,6 +1639,14 @@ impl Dtype for u32 {
   fn storeWindow(mut w: Slice[u32], i: i32, v: I32x4) {
     return unreachable("the lane families require the simd build tier");
   }
+
+  fn loadScalar(w: Slice[u32], i: i32) -> u32 {
+    return w[i];
+  }
+
+  fn storeScalar(mut w: Slice[u32], i: i32, v: u32) {
+    w[i] = v;
+  }
 }
 
 // ------------------------------------------------------------- u16 row ---
@@ -1675,6 +1665,10 @@ impl Cell for u16 {
 
   fn store(mut buf: Array[byte], i: i32, v: u16) {
     buf.storeU16(i * 2, v);
+  }
+
+  fn zeroStore() -> byte {
+    return 0byte;
   }
 }
 
@@ -1704,6 +1698,14 @@ impl Dtype for u16 {
   fn storeWindow(mut w: Slice[byte], i: i32, v: I32x4) {
     return unreachable("the lane families require the simd build tier");
   }
+
+  fn loadScalar(w: Slice[byte], i: i32) -> i32 {
+    return w.loadU16(i * 2) as i32;
+  }
+
+  fn storeScalar(mut w: Slice[byte], i: i32, v: i32) {
+    w.storeU16(i * 2, v as u16);
+  }
 }
 
 // ------------------------------------------------------------ byte row ---
@@ -1722,6 +1724,10 @@ impl Cell for byte {
 
   fn store(mut buf: Array[byte], i: i32, v: byte) {
     buf.storeU8(i, v);
+  }
+
+  fn zeroStore() -> byte {
+    return 0byte;
   }
 }
 
@@ -1753,6 +1759,14 @@ impl Dtype for byte {
   #[cfg(not(simd))]
   fn storeWindow(mut w: Slice[byte], i: i32, v: I32x4) {
     return unreachable("the lane families require the simd build tier");
+  }
+
+  fn loadScalar(w: Slice[byte], i: i32) -> i32 {
+    return w.loadU8(i) as i32;
+  }
+
+  fn storeScalar(mut w: Slice[byte], i: i32, v: i32) {
+    w.storeU8(i, v as byte);
   }
 }
 

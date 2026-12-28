@@ -1015,9 +1015,9 @@ describe("built website", () => {
     // top, and the numeric protocol's four library modules (kernels protocol
     // and markers, ndarray storage and array) joined beside it: doors
     // 91 → 96, unique 631 → 650, multi-file 94 → 99.
-    assert.equal(stdPayloads, 96, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 650, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 99, "the multi-file arrivals (the project cards + the ?std= projects)");
+    assert.equal(stdPayloads, 106, "one ?std= arrival per shipped std unit and importable library module");
+    assert.equal(whereOf.size, 670, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 109, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
   it("carries no work-log or status-diary sections", () => {
@@ -3116,7 +3116,7 @@ describe("built website", () => {
       libChunks.set(match[1], kb);
       libChunkTotal += kb;
     }
-    assert.equal(libChunks.size, 61, "every library module carries its own route chunk");
+    assert.equal(libChunks.size, 71, "every library module carries its own route chunk");
     assert.ok(
       libChunkTotal < 2300,
       `the library module chunks grew past their budget (${libChunkTotal.toFixed(2)})`,

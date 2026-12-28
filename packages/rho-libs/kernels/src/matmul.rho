@@ -1,0 +1,606 @@
+/// matmul — the generic dense matrix multiply over the dtype protocol
+/// (every row of the dtype table) with leading dimensions, transpose
+/// flags and batched walks, plus the int8 and int16 dot products in
+/// their declared `i32` accumulation chains.
+///
+/// THE LAYOUT. Row-major matrices with a leading dimension in cells:
+/// `a` is `m x k` at `a[i * lda + p]` (or the transpose when `transA` is
+/// 1: `a` is stored `k x m` at `a[p * lda + i]`), `b` is `k x n` at
+/// `b[p * ldb + j]` (or its transpose when `transB` is 1: `b` is stored
+/// `n x k` at `b[j * ldb + p]`), and `out` is `m x n` at
+/// `out[i * ldc + j]`. The flags are 0 (no transpose) or 1 (transpose);
+/// anything else answers `KerErr.ShapeMismatch(0, transA, transB)`.
+///
+/// THE ACCUMULATION. Each output cell accumulates its `k` products in
+/// `p` ascending order in the row's accumulator (`Acc`: the float rows in
+/// their own width, the `i32`/`u32` and narrow rows in `i64`, `i64`/`u64`
+/// wrapping in their width), then truncates to the compute type and
+/// stores by the row's store rule. `k == 0` writes the zero matrix. The
+/// scalar `p` walk is the contract; a four-column register block reuses
+/// each `a` load over four independent accumulators while every cell
+/// keeps its own `p`-ascending chain.
+///
+/// THE SHAPE RULE. Negative dimensions answer `KerErr.NegativeDim(dim)`;
+/// an operand window whose cells do not cover the shape's extents answers
+/// `KerErr.BufferTooSmall(need, have)` (in cells), bounded at the
+/// largest linear offset the layout names; a slice whose storage length
+/// does not end on a cell boundary answers
+/// `KerErr.ShapeMismatch(0, stride, len)`; a negative batch stride answers
+/// `KerErr.NegativeDim(stride)`.
+///
+/// THE ALIASING. `a` and `b` are read only and may be the same window.
+/// `out` must be a distinct window from both (a cell's accumulation runs
+/// while other cells of its row are still read from `a`); the caller
+/// keeps the output separate, the allocating twin always does.
+///
+/// # Example
+///
+/// ```rho
+/// import "kernels/matmul";
+///
+/// fn main() -> i32 {
+///   let a: Array[f32] = [1.0, 2.0, 3.0, 4.0];
+///   let b: Array[f32] = [5.0, 6.0, 7.0, 8.0];
+///   match matmul.gemm[f32](a[0..4], b[0..4], 2, 2, 2, 2, 2, 0, 0) {
+///     Ok(c) => println("${c[0]} ${c[1]} ${c[2]} ${c[3]}"),
+///     Err(_) => println("shape refused"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `19.0 22.0 43.0 50.0`.
+
+import "ops";
+import "protocol";
+import "vector";
+
+// The cell count of a window, refusing a malformed storage length.
+fn mmCellsT[T: protocol.Dtype](w: Slice[T.Store]) -> Result[i32, vector.KerErr] {
+  let sp = ops.cellStride[T]();
+  if w.len() % sp != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, sp, w.len()));
+  }
+  return Ok(w.len() / sp);
+}
+
+// One operand's largest linear offset for the shape, in cells.
+fn mmExtentT(rows: i32, cols: i32, ld: i32, trans: i32, aCells: i32) -> Result[unit, vector.KerErr] {
+  if trans != 0 && trans != 1 {
+    return Err(vector.KerErr.ShapeMismatch(0, trans, 1));
+  }
+  if ld < 0 {
+    return Err(vector.KerErr.NegativeDim(ld));
+  }
+  if rows <= 0 || cols <= 0 {
+    return Ok(());
+  }
+  let storedRows = if trans == 1 { cols } else { rows };
+  let storedCols = if trans == 1 { rows } else { cols };
+  let need = (storedRows - 1) * ld + storedCols;
+  if need > aCells {
+    return Err(vector.KerErr.BufferTooSmall(need, aCells));
+  }
+  return Ok(());
+}
+
+// The element offset of (r, c) in a stored matrix under its transpose
+// flag and leading dimension.
+fn mmOff(r: i32, c: i32, ld: i32, trans: i32) -> i32 {
+  if trans == 1 {
+    return c * ld + r;
+  }
+  return r * ld + c;
+}
+
+// The shared shape checks of one matrix multiply; answers the output
+// cell count m * n.
+fn mmShapeT(
+  outCells: i32,
+  aCells: i32,
+  bCells: i32,
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[i32, vector.KerErr] {
+  if m < 0 {
+    return Err(vector.KerErr.NegativeDim(m));
+  }
+  if n < 0 {
+    return Err(vector.KerErr.NegativeDim(n));
+  }
+  if k < 0 {
+    return Err(vector.KerErr.NegativeDim(k));
+  }
+  mmExtentT(m, k, lda, transA, aCells)?;
+  mmExtentT(k, n, ldb, transB, bCells)?;
+  if ldc < 0 {
+    return Err(vector.KerErr.NegativeDim(ldc));
+  }
+  if m > 0 && n > 0 {
+    let need = (m - 1) * ldc + n;
+    if need > outCells {
+      return Err(vector.KerErr.BufferTooSmall(need, outCells));
+    }
+  }
+  let mut total = m * n;
+  if m != 0 && total / m != n {
+    return Err(vector.KerErr.ShapeMismatch(0, m, n));
+  }
+  if total < 0 {
+    total = 0;
+  }
+  return Ok(total);
+}
+
+// One tile of the multiply: rows of the output over full columns, four
+// columns per register block with the p-ascending chain per cell.
+fn mmTileT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+  rowStart: i32,
+  rowEnd: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+  transA: i32,
+  transB: i32,
+  baseA: i32,
+  baseB: i32,
+  baseO: i32,
+) -> unit {
+  let mut i = rowStart;
+  while i < rowEnd {
+    let mut j = 0;
+    while j + 4 <= n {
+      let mut c0 = T.Compute.widen(T.Compute.zero());
+      let mut c1 = T.Compute.widen(T.Compute.zero());
+      let mut c2 = T.Compute.widen(T.Compute.zero());
+      let mut c3 = T.Compute.widen(T.Compute.zero());
+      let mut p = 0;
+      while p < k {
+        let av = T.Compute.widen(T.loadScalar(a, baseA + mmOff(i, p, lda, transA)));
+        c0 = c0 + av * T.Compute.widen(T.loadScalar(b, baseB + mmOff(p, j, ldb, transB)));
+        c1 = c1 + av * T.Compute.widen(T.loadScalar(b, baseB + mmOff(p, j + 1, ldb, transB)));
+        c2 = c2 + av * T.Compute.widen(T.loadScalar(b, baseB + mmOff(p, j + 2, ldb, transB)));
+        c3 = c3 + av * T.Compute.widen(T.loadScalar(b, baseB + mmOff(p, j + 3, ldb, transB)));
+        p += 1;
+      }
+      let orow = baseO + i * ldc + j;
+      T.storeScalar(out, orow, T.Compute.truncate(c0));
+      T.storeScalar(out, orow + 1, T.Compute.truncate(c1));
+      T.storeScalar(out, orow + 2, T.Compute.truncate(c2));
+      T.storeScalar(out, orow + 3, T.Compute.truncate(c3));
+      j += 4;
+    }
+    while j < n {
+      let mut c0 = T.Compute.widen(T.Compute.zero());
+      let mut p = 0;
+      while p < k {
+        let av = T.Compute.widen(T.loadScalar(a, baseA + mmOff(i, p, lda, transA)));
+        c0 = c0 + av * T.Compute.widen(T.loadScalar(b, baseB + mmOff(p, j, ldb, transB)));
+        p += 1;
+      }
+      T.storeScalar(out, baseO + i * ldc + j, T.Compute.truncate(c0));
+      j += 1;
+    }
+    i += 1;
+  }
+}
+
+/// Multiply `a` (m x k) by `b` (k x n) into `out` (m x n), row-major with
+/// leading dimensions in cells and optional transposes. Allocates nothing.
+/// `out` must be a distinct window from `a` and `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the four-column register block walks the scalar loads
+///   and stores with one p-ascending accumulator per column; every cell's
+///   accumulation order is the contract.
+///
+/// # Params
+///
+/// - out: the output storage window, at least `(m - 1) * ldc + n` cells
+/// - a: the left matrix window, read only
+/// - b: the right matrix window, read only
+/// - m: output rows
+/// - n: output columns
+/// - k: inner dimension
+/// - lda: the left matrix's leading dimension in cells
+/// - ldb: the right matrix's leading dimension in cells
+/// - ldc: the output's leading dimension in cells
+/// - transA: 0 for row-major `a`, 1 for transposed `a`
+/// - transB: 0 for row-major `b`, 1 for transposed `b`
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, extent or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn gemmInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[unit, vector.KerErr] {
+  let aCells = mmCellsT[T](a)?;
+  let bCells = mmCellsT[T](b)?;
+  let outCells = mmCellsT[T](out)?;
+  mmShapeT(outCells, aCells, bCells, m, n, k, lda, ldb, ldc, transA, transB)?;
+  if m > 0 && n > 0 {
+    mmTileT[T](out, a, b, 0, m, n, k, lda, ldb, ldc, transA, transB, 0, 0, 0);
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the `m x n` product of `a` and `b`
+/// with row stride `n`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `gemmInto`, whose class names
+///   the reason.
+///
+/// # Params
+///
+/// - a: the left matrix window, read only
+/// - b: the right matrix window, read only
+/// - m: output rows
+/// - n: output columns
+/// - k: inner dimension
+/// - lda: the left matrix's leading dimension in cells
+/// - ldb: the right matrix's leading dimension in cells
+/// - transA: 0 for row-major `a`, 1 for transposed `a`
+/// - transB: 0 for row-major `b`, 1 for transposed `b`
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of `m * n` cells, or the refusals of
+///   `gemmInto`
+///
+/// # Panics
+///
+/// - never
+pub fn gemm[T: protocol.Dtype](
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[Array[T.Store], vector.KerErr] {
+  let aCells = mmCellsT[T](a)?;
+  let bCells = mmCellsT[T](b)?;
+  if m < 0 {
+    return Err(vector.KerErr.NegativeDim(m));
+  }
+  if n < 0 {
+    return Err(vector.KerErr.NegativeDim(n));
+  }
+  if k < 0 {
+    return Err(vector.KerErr.NegativeDim(k));
+  }
+  mmExtentT(m, k, lda, transA, aCells)?;
+  mmExtentT(k, n, ldb, transB, bCells)?;
+  let mut total = m * n;
+  if m != 0 && total / m != n {
+    return Err(vector.KerErr.ShapeMismatch(0, m, n));
+  }
+  if m == 0 || n == 0 {
+    total = 0;
+  }
+  let sp = ops.cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(total * sp, T.zeroStore());
+  {
+    match gemmInto[T](out[0..total * sp], a, b, m, n, k, lda, ldb, n, transA, transB) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Batched matrix multiply: `batch` independent `m x n` products of the
+/// `m x k` and `k x n` matrices at consecutive cell offsets `strideA`,
+/// `strideB` and `strideOut` in the three windows. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — each batch item rides `gemmInto`'s scalar tile walk.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the left matrix batch window, read only
+/// - b: the right matrix batch window, read only
+/// - batch: the batch count
+/// - m: output rows of one product
+/// - n: output columns of one product
+/// - k: inner dimension
+/// - lda: the left matrix's leading dimension in cells
+/// - ldb: the right matrix's leading dimension in cells
+/// - ldc: the output's leading dimension in cells
+/// - transA: 0 for row-major `a`, 1 for transposed `a`
+/// - transB: 0 for row-major `b`, 1 for transposed `b`
+/// - strideA: cell offset between consecutive left matrices (non-negative)
+/// - strideB: cell offset between consecutive right matrices (non-negative)
+/// - strideOut: cell offset between consecutive outputs (non-negative)
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, batch-stride, extent or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn gemmBatchInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+  batch: i32,
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+  transA: i32,
+  transB: i32,
+  strideA: i32,
+  strideB: i32,
+  strideOut: i32,
+) -> Result[unit, vector.KerErr] {
+  if batch < 0 {
+    return Err(vector.KerErr.NegativeDim(batch));
+  }
+  if strideA < 0 {
+    return Err(vector.KerErr.NegativeDim(strideA));
+  }
+  if strideB < 0 {
+    return Err(vector.KerErr.NegativeDim(strideB));
+  }
+  if strideOut < 0 {
+    return Err(vector.KerErr.NegativeDim(strideOut));
+  }
+  let aCells = mmCellsT[T](a)?;
+  let bCells = mmCellsT[T](b)?;
+  let outCells = mmCellsT[T](out)?;
+  mmShapeT(outCells, aCells, bCells, m, n, k, lda, ldb, ldc, transA, transB)?;
+  if batch == 0 || m == 0 || n == 0 {
+    return Ok(());
+  }
+  // Per-batch coverage at the last batch item.
+  let last = batch - 1;
+  let aNeed = last * strideA + if transA == 1 { k } else { m } * lda;
+  let bNeed = last * strideB + if transB == 1 { n } else { k } * ldb;
+  let oNeed = last * strideOut + m * ldc;
+  if aNeed > aCells {
+    return Err(vector.KerErr.BufferTooSmall(aNeed, aCells));
+  }
+  if bNeed > bCells {
+    return Err(vector.KerErr.BufferTooSmall(bNeed, bCells));
+  }
+  if oNeed > outCells {
+    return Err(vector.KerErr.BufferTooSmall(oNeed, outCells));
+  }
+  let mut q = 0;
+  while q < batch {
+    mmTileT[T](
+      out,
+      a,
+      b,
+      0,
+      m,
+      n,
+      k,
+      lda,
+      ldb,
+      ldc,
+      transA,
+      transB,
+      q * strideA,
+      q * strideB,
+      q * strideOut,
+    );
+    q += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh contiguous `Array[T.Store]` holding the batched product of the
+/// two batch windows, `batch * m * n` cells with row stride `n` and batch
+/// stride `m * n`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `gemmBatchInto`, whose class
+///   names the reason.
+///
+/// # Params
+///
+/// - a: the left matrix batch window, read only
+/// - b: the right matrix batch window, read only
+/// - batch: the batch count
+/// - m: output rows of one product
+/// - n: output columns of one product
+/// - k: inner dimension
+/// - lda: the left matrix's leading dimension in cells
+/// - ldb: the right matrix's leading dimension in cells
+/// - transA: 0 for row-major `a`, 1 for transposed `a`
+/// - transB: 0 for row-major `b`, 1 for transposed `b`
+/// - strideA: cell offset between consecutive left matrices (non-negative)
+/// - strideB: cell offset between consecutive right matrices (non-negative)
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of `batch * m * n` cells, or the
+///   refusals of `gemmBatchInto`
+///
+/// # Panics
+///
+/// - never
+pub fn gemmBatch[T: protocol.Dtype](
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+  batch: i32,
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  transA: i32,
+  transB: i32,
+  strideA: i32,
+  strideB: i32,
+) -> Result[Array[T.Store], vector.KerErr] {
+  if batch < 0 {
+    return Err(vector.KerErr.NegativeDim(batch));
+  }
+  if m < 0 {
+    return Err(vector.KerErr.NegativeDim(m));
+  }
+  if n < 0 {
+    return Err(vector.KerErr.NegativeDim(n));
+  }
+  let aCells = mmCellsT[T](a)?;
+  let bCells = mmCellsT[T](b)?;
+  if k < 0 {
+    return Err(vector.KerErr.NegativeDim(k));
+  }
+  mmExtentT(m, k, lda, transA, aCells)?;
+  mmExtentT(k, n, ldb, transB, bCells)?;
+  let mut per = m * n;
+  if m != 0 && per / m != n {
+    return Err(vector.KerErr.ShapeMismatch(0, m, n));
+  }
+  if m == 0 || n == 0 {
+    per = 0;
+  }
+  let mut total = batch * per;
+  if batch != 0 && total / batch != per {
+    return Err(vector.KerErr.ShapeMismatch(batch, per, 0));
+  }
+  let sp = ops.cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(total * sp, T.zeroStore());
+  {
+    match gemmBatchInto[T](
+      out[0..total * sp],
+      a,
+      b,
+      batch,
+      m,
+      n,
+      k,
+      lda,
+      ldb,
+      n,
+      transA,
+      transB,
+      strideA,
+      strideB,
+      per,
+    ) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// The int8 dot product: two packed `i8` rows of `a.len()` bytes, each
+/// product summed in the declared wrapping `i32` chain (exact while the
+/// running bound holds).
+///
+/// # Performance
+///
+/// - **Scalar** — the i32 chain has no lane instruction; the unchecked
+///   scalar load walk is the contract.
+///
+/// # Params
+///
+/// - a: the left packed i8 row, read only
+/// - b: the right packed i8 row, read only
+///
+/// # Returns
+///
+/// - `Ok(the i32 sum)`, or `Err(KerErr.LengthMismatch(want, got))`
+///
+/// # Panics
+///
+/// - never
+pub fn dotI8(a: Slice[byte], b: Slice[byte]) -> Result[i32, vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  }
+  let mut acc = 0;
+  let mut i = 0;
+  while i < n {
+    acc = acc + a.loadI8Unchecked(i) as i32 * b.loadI8Unchecked(i) as i32;
+    i += 1;
+  }
+  return Ok(acc);
+}
+
+/// The int16 dot product: two packed little-endian `i16` rows of
+/// `a.len() / 2` cells, each product summed in the declared wrapping
+/// `i32` chain.
+///
+/// # Performance
+///
+/// - **Scalar** — the i32 chain has no lane instruction; the unchecked
+///   scalar load walk is the contract.
+///
+/// # Params
+///
+/// - a: the left packed i16 row, read only
+/// - b: the right packed i16 row, read only
+///
+/// # Returns
+///
+/// - `Ok(the i32 sum)`, or `Err(KerErr.ShapeMismatch(0, 2, len))` for a
+///   byte length that is not a whole number of multiple cells, or
+///   `Err(KerErr.LengthMismatch(want, got))`
+///
+/// # Panics
+///
+/// - never
+pub fn dotI16(a: Slice[byte], b: Slice[byte]) -> Result[i32, vector.KerErr] {
+  if a.len() % 2 != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, 2, a.len()));
+  }
+  if b.len() % 2 != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, 2, b.len()));
+  }
+  let n = a.len() / 2;
+  if b.len() / 2 != n {
+    return Err(vector.KerErr.LengthMismatch(n, b.len() / 2));
+  }
+  let mut acc = 0;
+  let mut i = 0;
+  while i < n {
+    acc = acc + a.loadI16Unchecked(i * 2) as i32 * b.loadI16Unchecked(i * 2) as i32;
+    i += 1;
+  }
+  return Ok(acc);
+}

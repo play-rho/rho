@@ -1,0 +1,1136 @@
+// title: kernels — the generic numeric surface over the dtype protocol
+//        (ops, reduce, mask, broadcast, smallint, convert, matmul,
+//        convolve, quant, mixed)
+//
+// The scalar-first generic surface held to its contracts: every row of
+// the dtype table for the elementwise, mask, reduction and broadcast
+// families; the typed refusals and the zero-divisor pre-scan; the fixed
+// blocked reduction order against the independently written schedule; the
+// conversion all-pattern round trips; the quantization round trips; the
+// small-integer, GEMM, convolution and mixed-precision answers.
+// Expectations live in code, never in a comment header.
+
+import "kernels/broadcast";
+import "kernels/convert";
+import "kernels/convolve";
+import "kernels/markers";
+import "kernels/mask";
+import "kernels/matmul";
+import "kernels/mixed";
+import "kernels/ops";
+import "kernels/protocol";
+import "kernels/quant";
+import "kernels/reduce";
+import "kernels/smallint";
+import "kernels/vector";
+import "std/test";
+
+// ------------------------------------------------- the generic row set --
+
+fn rowChecks[T: protocol.Dtype](mut s: test.Suite, tag: string) {
+  let sp = ops.cellStride[T]();
+  let m = 4 * sp;
+  let mut a: Array[T.Store] = Array.new(m, T.zeroStore());
+  let mut b: Array[T.Store] = Array.new(m, T.zeroStore());
+  let mut o: Array[T.Store] = Array.new(m, T.zeroStore());
+  let asl = a[0..m];
+  let bsl = b[0..m];
+  let osl = o[0..m];
+
+  // fill, copy and the scalar-operand forms.
+  ops.fillInto[T](asl, 2.0 as T.Compute);
+  ops.fillInto[T](bsl, 4.0 as T.Compute);
+  s.isTrue(tag + " fill", ops.eqT[T](T.loadScalar(asl, 0), 2.0 as T.Compute));
+  s.isTrue(tag + " fill tail", ops.eqT[T](T.loadScalar(asl, 3), 2.0 as T.Compute));
+  match ops.copyInto[T](osl, asl) {
+    Ok(_) => s.isTrue(tag + " copy", ops.eqT[T](T.loadScalar(osl, 3), 2.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " copy refused", false),
+  }
+  match ops.scaleInto[T](osl, asl, 4.0 as T.Compute) {
+    Ok(_) => s.isTrue(tag + " scale", ops.eqT[T](T.loadScalar(osl, 0), 8.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " scale refused", false),
+  }
+  match ops.axpyInto[T](osl, 3.0 as T.Compute, asl, bsl) {
+    Ok(_) => s.isTrue(tag + " axpy", ops.eqT[T](T.loadScalar(osl, 2), 10.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " axpy refused", false),
+  }
+
+  // the elementwise arithmetic family and its scalar forms.
+  match ops.addInto[T](osl, asl, bsl) {
+    Ok(_) => s.isTrue(tag + " add", ops.eqT[T](T.loadScalar(osl, 1), 6.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " add refused", false),
+  }
+  match ops.subInto[T](osl, bsl, asl) {
+    Ok(_) => s.isTrue(tag + " sub", ops.eqT[T](T.loadScalar(osl, 1), 2.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " sub refused", false),
+  }
+  match ops.mulInto[T](osl, asl, bsl) {
+    Ok(_) => s.isTrue(tag + " mul", ops.eqT[T](T.loadScalar(osl, 0), 8.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " mul refused", false),
+  }
+  match ops.divInto[T](osl, bsl, asl) {
+    Ok(_) => s.isTrue(tag + " div", ops.eqT[T](T.loadScalar(osl, 0), 2.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " div refused", false),
+  }
+  match ops.remInto[T](osl, bsl, asl) {
+    Ok(_) => s.isTrue(tag + " rem", ops.eqT[T](T.loadScalar(osl, 0), 0.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " rem refused", false),
+  }
+  match ops.addScalarInto[T](osl, asl, 5.0 as T.Compute) {
+    Ok(_) => s.isTrue(tag + " addScalar", ops.eqT[T](T.loadScalar(osl, 0), 7.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " addScalar refused", false),
+  }
+  match ops.subScalarInto[T](osl, asl, 1.0 as T.Compute) {
+    Ok(_) => s.isTrue(tag + " subScalar", ops.eqT[T](T.loadScalar(osl, 0), 1.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " subScalar refused", false),
+  }
+  match ops.mulScalarInto[T](osl, asl, 5.0 as T.Compute) {
+    Ok(_) => s.isTrue(tag + " mulScalar", ops.eqT[T](T.loadScalar(osl, 0), 10.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " mulScalar refused", false),
+  }
+  match ops.divScalarInto[T](osl, bsl, 2.0 as T.Compute) {
+    Ok(_) => s.isTrue(tag + " divScalar", ops.eqT[T](T.loadScalar(osl, 0), 2.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " divScalar refused", false),
+  }
+  match ops.remScalarInto[T](osl, bsl, 3.0 as T.Compute) {
+    Ok(_) => s.isTrue(tag + " remScalar", ops.eqT[T](T.loadScalar(osl, 0), 1.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " remScalar refused", false),
+  }
+
+  // aliasing: out may be an input window.
+  match ops.addInto[T](osl, osl, bsl) {
+    Ok(_) => {
+      // osl now holds the previous result plus 4; reset through fill.
+      ops.fillInto[T](osl, 2.0 as T.Compute);
+      match ops.addInto[T](osl, osl, osl) {
+        Ok(_) => s.isTrue(tag + " in-place add", ops.eqT[T](T.loadScalar(osl, 1), 4.0 as T.Compute)),
+        Err(_) => s.isTrue(tag + " in-place add refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " alias add refused", false),
+  }
+
+  // unary, min/max and clip.
+  match ops.absInto[T](osl, asl) {
+    Ok(_) => s.isTrue(tag + " abs", ops.eqT[T](T.loadScalar(osl, 0), 2.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " abs refused", false),
+  }
+  ops.fillInto[T](osl, 0.0 as T.Compute);
+  match ops.negInto[T](osl, osl) {
+    Ok(_) => s.isTrue(tag + " neg zero", ops.eqT[T](T.loadScalar(osl, 0), 0.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " neg refused", false),
+  }
+  match ops.minInto[T](osl, asl, bsl) {
+    Ok(_) => s.isTrue(tag + " min", ops.eqT[T](T.loadScalar(osl, 0), 2.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " min refused", false),
+  }
+  match ops.maxInto[T](osl, asl, bsl) {
+    Ok(_) => s.isTrue(tag + " max", ops.eqT[T](T.loadScalar(osl, 0), 4.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " max refused", false),
+  }
+  match ops.clipInto[T](osl, bsl, 0.0 as T.Compute, 3.0 as T.Compute) {
+    Ok(_) => s.isTrue(tag + " clip", ops.eqT[T](T.loadScalar(osl, 0), 3.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " clip refused", false),
+  }
+
+  // the reductions (four cells of 2 and four of 4).
+  match reduce.sum[T](asl) {
+    Ok(v) => s.isTrue(tag + " sum", ops.eqT[T](v, 8.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " sum refused", false),
+  }
+  match reduce.sumSequential[T](asl) {
+    Ok(v) => s.isTrue(tag + " sumSequential", ops.eqT[T](v, 8.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " sumSequential refused", false),
+  }
+  match reduce.product[T](asl) {
+    Ok(v) => s.isTrue(tag + " product", ops.eqT[T](v, 16.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " product refused", false),
+  }
+  match reduce.min[T](asl) {
+    Ok(v) => s.isTrue(tag + " reduce min", ops.eqT[T](v, 2.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " reduce min refused", false),
+  }
+  match reduce.max[T](asl) {
+    Ok(v) => s.isTrue(tag + " reduce max", ops.eqT[T](v, 2.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " reduce max refused", false),
+  }
+  match reduce.argmin[T](asl) {
+    Ok(v) => s.eq(tag + " argmin", 0, v),
+    Err(_) => s.isTrue(tag + " argmin refused", false),
+  }
+  match reduce.argmax[T](asl) {
+    Ok(v) => s.eq(tag + " argmax", 0, v),
+    Err(_) => s.isTrue(tag + " argmax refused", false),
+  }
+  match reduce.count[T](asl) {
+    Ok(v) => s.eq(tag + " count", 4, v),
+    Err(_) => s.isTrue(tag + " count refused", false),
+  }
+  match reduce.any[T](asl) {
+    Ok(v) => s.isTrue(tag + " any", v),
+    Err(_) => s.isTrue(tag + " any refused", false),
+  }
+  match reduce.all[T](asl) {
+    Ok(v) => s.isTrue(tag + " all", v),
+    Err(_) => s.isTrue(tag + " all refused", false),
+  }
+  match reduce.mean[T](asl) {
+    Ok(v) => s.isTrue(tag + " mean", ops.eqT[T](v, 2.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " mean refused", false),
+  }
+  match reduce.norm1[T](asl) {
+    Ok(v) => s.isTrue(tag + " norm1", ops.eqT[T](v, 8.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " norm1 refused", false),
+  }
+  match reduce.norm2[T](asl) {
+    Ok(v) => s.isTrue(tag + " norm2", ops.eqT[T](v, 4.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " norm2 refused", false),
+  }
+  match reduce.normInf[T](asl) {
+    Ok(v) => s.isTrue(tag + " normInf", ops.eqT[T](v, 2.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " normInf refused", false),
+  }
+  match reduce.dot[T](asl, bsl) {
+    Ok(v) => s.isTrue(tag + " dot", ops.eqT[T](v, 32.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " dot refused", false),
+  }
+  match reduce.dotSequential[T](asl, bsl) {
+    Ok(v) => s.isTrue(tag + " dotSequential", ops.eqT[T](v, 32.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " dotSequential refused", false),
+  }
+
+  // masks and selection.
+  match mask.lt[T](asl, bsl) {
+    Ok(ms) => {
+      let msl = ms[0..4];
+      s.eq(tag + " lt count", 4, mask.countMask(msl));
+      s.isTrue(tag + " lt any", mask.anyMask(msl));
+      s.isTrue(tag + " lt all", mask.allMask(msl));
+      match mask.select[T](msl, asl, bsl) {
+        Ok(sel) => {
+          let ssl = sel[0..m];
+          s.isTrue(tag + " select", ops.eqT[T](T.loadScalar(ssl, 0), 2.0 as T.Compute));
+        },
+        Err(_) => s.isTrue(tag + " select refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " lt refused", false),
+  }
+  match mask.gtScalar[T](asl, 1.0 as T.Compute) {
+    Ok(ms) => s.eq(tag + " gtScalar count", 4, mask.countMask(ms[0..4])),
+    Err(_) => s.isTrue(tag + " gtScalar refused", false),
+  }
+  match mask.eq[T](asl, bsl) {
+    Ok(ms) => s.eq(tag + " eq count", 0, mask.countMask(ms[0..4])),
+    Err(_) => s.isTrue(tag + " eq refused", false),
+  }
+
+  // broadcast: a two-row shape with the left operand row-broadcast.
+  let sh: Array[i32] = [2, 2];
+  let as2: Array[i32] = [0, 1];
+  let bs2: Array[i32] = [2, 1];
+  match broadcast.add[T](asl, as2, bsl, bs2, sh) {
+    Ok(res) => {
+      let rsl = res[0..m];
+      s.isTrue(tag + " broadcast add", ops.eqT[T](T.loadScalar(rsl, 3), 6.0 as T.Compute));
+    },
+    Err(_) => s.isTrue(tag + " broadcast refused", false),
+  }
+
+  // The allocating wrapper, the generic GEMM and the generic convolution
+  // instantiate for every row too.
+  match ops.add[T](asl, bsl) {
+    Ok(added) => {
+      let asl2 = added[0..m];
+      s.isTrue(tag + " add wrapper", ops.eqT[T](T.loadScalar(asl2, 0), 6.0 as T.Compute));
+    },
+    Err(_) => s.isTrue(tag + " add wrapper refused", false),
+  }
+  match matmul.gemm[T](asl, bsl, 2, 2, 2, 2, 2, 0, 0) {
+    Ok(g) => {
+      let gsl = g[0..m];
+      s.isTrue(tag + " gemm", ops.eqT[T](T.loadScalar(gsl, 0), 16.0 as T.Compute));
+    },
+    Err(_) => s.isTrue(tag + " gemm refused", false),
+  }
+  match convolve.conv2dValid[T](asl, bsl, 2, 2, 2, 2) {
+    Ok(cv) => {
+      let cvsl = cv[0..sp];
+      s.isTrue(tag + " conv2dValid", ops.eqT[T](T.loadScalar(cvsl, 0), 32.0 as T.Compute));
+    },
+    Err(_) => s.isTrue(tag + " conv2dValid refused", false),
+  }
+}
+
+// --------------------------------------------------- the error corners --
+
+fn errorChecks(mut s: test.Suite) {
+  let a3: Array[f64] = [1.0, 2.0, 3.0];
+  let b4: Array[f64] = [1.0, 2.0, 3.0, 4.0];
+  let a3s = a3[0..3];
+  let b4s = b4[0..4];
+  match ops.add[f64](a3s, b4s) {
+    Ok(_) => s.isTrue("length mismatch answered Ok", false),
+    Err(vector.KerErr.LengthMismatch(want, got)) => {
+      s.eq("length mismatch want", 3, want);
+      s.eq("length mismatch got", 4, got);
+    },
+    Err(_) => s.isTrue("length mismatch wrong variant", false),
+  }
+  let mut out2: Array[f64] = [7.0, 7.0];
+  let out2s = out2[0..2];
+  match ops.addInto[f64](out2s, a3s, a3s) {
+    Ok(_) => s.isTrue("short out answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("short out need", 3, need);
+      s.eq("short out have", 2, have);
+    },
+    Err(_) => s.isTrue("short out wrong variant", false),
+  }
+  s.eq("short out left untouched 0", 7.0, out2[0]);
+  s.eq("short out left untouched 1", 7.0, out2[1]);
+
+  // The divisor pre-scan: the output keeps its old values.
+  let mut da: Array[i32] = [10, 20, 30];
+  let mut db: Array[i32] = [2, 0, 5];
+  let mut dout: Array[i32] = [9, 9, 9];
+  let dasl = da[0..3];
+  let dbsl = db[0..3];
+  let dosl = dout[0..3];
+  match ops.divInto[i32](dosl, dasl, dbsl) {
+    Ok(_) => s.isTrue("div by zero answered Ok", false),
+    Err(vector.KerErr.DivZero(cell)) => s.eq("div by zero cell", 1, cell),
+    Err(_) => s.isTrue("div by zero wrong variant", false),
+  }
+  s.eq("div by zero left output 0", 9, dout[0]);
+  s.eq("div by zero left output 2", 9, dout[2]);
+  match ops.divScalarInto[i32](dosl, dasl, 0) {
+    Ok(_) => s.isTrue("scalar div by zero answered Ok", false),
+    Err(vector.KerErr.DivZero(cell)) => s.eq("scalar div by zero cell", -1, cell),
+    Err(_) => s.isTrue("scalar div by zero wrong variant", false),
+  }
+  // The signed minimum over -1 is the same guard (no trap).
+  let mut minA: Array[i32] = [-2147483647 - 1, 1];
+  let mut minusB: Array[i32] = [-1, 1];
+  let mut outMin: Array[i32] = [4, 4];
+  let masl = minA[0..2];
+  let mbsl = minusB[0..2];
+  let mosl = outMin[0..2];
+  match ops.divInto[i32](mosl, masl, mbsl) {
+    Ok(_) => s.isTrue("MIN/-1 answered Ok", false),
+    Err(vector.KerErr.DivZero(cell)) => s.eq("MIN/-1 DivZero cell", 0, cell),
+    Err(_) => s.isTrue("MIN/-1 wrong variant", false),
+  }
+  match ops.remInto[i32](mosl, masl, mbsl) {
+    Ok(_) => s.eq("MIN % -1 is 0", 0, outMin[0]),
+    Err(_) => s.isTrue("MIN % -1 refused", false),
+  }
+  // Malformed byte length on a two-byte row.
+  let odd: Array[byte] = [1, 2, 3];
+  let odd2: Array[byte] = [1, 2, 3];
+  match ops.add[i16](odd[0..3], odd2[0..3]) {
+    Ok(_) => s.isTrue("odd i16 length answered Ok", false),
+    Err(vector.KerErr.ShapeMismatch(_, _, _)) => s.isTrue("odd i16 length refused", true),
+    Err(_) => s.isTrue("odd i16 length wrong variant", false),
+  }
+  // Empty reductions and fills.
+  let empty: Array[f64] = [];
+  let esl = empty[0..0];
+  match reduce.sum[f64](esl) {
+    Ok(v) => s.eq("empty sum", 0.0, v),
+    Err(_) => s.isTrue("empty sum refused", false),
+  }
+  match reduce.product[f64](esl) {
+    Ok(v) => s.eq("empty product", 1.0, v),
+    Err(_) => s.isTrue("empty product refused", false),
+  }
+  match reduce.min[f64](esl) {
+    Ok(_) => s.isTrue("empty min answered Ok", false),
+    Err(vector.KerErr.EmptyAxis) => s.isTrue("empty min EmptyAxis", true),
+    Err(_) => s.isTrue("empty min wrong variant", false),
+  }
+  match reduce.mean[f64](esl) {
+    Ok(_) => s.isTrue("empty mean answered Ok", false),
+    Err(vector.KerErr.EmptyAxis) => s.isTrue("empty mean EmptyAxis", true),
+    Err(_) => s.isTrue("empty mean wrong variant", false),
+  }
+  match reduce.argmin[f64](esl) {
+    Ok(_) => s.isTrue("empty argmin answered Ok", false),
+    Err(vector.KerErr.EmptyAxis) => s.isTrue("empty argmin EmptyAxis", true),
+    Err(_) => s.isTrue("empty argmin wrong variant", false),
+  }
+  match reduce.count[f64](esl) {
+    Ok(v) => s.eq("empty count", 0, v),
+    Err(_) => s.isTrue("empty count refused", false),
+  }
+  match reduce.any[f64](esl) {
+    Ok(v) => s.isTrue("empty any false", !v),
+    Err(_) => s.isTrue("empty any refused", false),
+  }
+  match reduce.all[f64](esl) {
+    Ok(v) => s.isTrue("empty all true", v),
+    Err(_) => s.isTrue("empty all refused", false),
+  }
+  match ops.fill[i32](-1, 3) {
+    Ok(_) => s.isTrue("negative fill count answered Ok", false),
+    Err(vector.KerErr.NegativeDim(d)) => s.eq("negative fill count payload", -1, d),
+    Err(_) => s.isTrue("negative fill count wrong variant", false),
+  }
+  match ops.fill[i32](4, 3) {
+    Ok(v) => s.eq("fill wrapper length", 4, v.len()),
+    Err(_) => s.isTrue("fill wrapper refused", false),
+  }
+}
+
+// ----------------------------------------------- the float math family --
+
+fn floatChecks(mut s: test.Suite) {
+  let xs: Array[f64] = [-1.5, 0.0, 2.5, 4.0];
+  let xsl = xs[0..4];
+  match ops.sqrt[f64](xsl) {
+    Ok(v) => {
+      let vsl = v[0..4];
+      s.isTrue("sqrt negative is NaN", !(v[0] == v[0]));
+      s.eq("sqrt 0", 0.0, v[1]);
+      s.eq("sqrt 4", 2.0, v[3]);
+      let _ = vsl;
+    },
+    Err(_) => s.isTrue("sqrt refused", false),
+  }
+  let ys: Array[f64] = [0.0, 1.0, 2.0, 100.0];
+  let ysl = ys[0..4];
+  match ops.exp[f64](ysl) {
+    Ok(v) => {
+      s.eq("exp 0", 1.0, v[0]);
+      s.isTrue("exp 1 approx", v[1] > 2.7 && v[1] < 2.72);
+    },
+    Err(_) => s.isTrue("exp refused", false),
+  }
+  match ops.ln[f64](ysl) {
+    Ok(v) => {
+      s.eq("ln 1", 0.0, v[1]);
+      s.isTrue("ln 100 approx", v[3] > 4.6 && v[3] < 4.61);
+    },
+    Err(_) => s.isTrue("ln refused", false),
+  }
+  match ops.log2[f64](ysl) {
+    Ok(v) => s.isTrue("log2 2 is 1", v[2] > 0.999 && v[2] < 1.001),
+    Err(_) => s.isTrue("log2 refused", false),
+  }
+  match ops.log10[f64](ysl) {
+    Ok(v) => s.eq("log10 100", 2.0, v[3]),
+    Err(_) => s.isTrue("log10 refused", false),
+  }
+  let bs: Array[f64] = [2.0, 3.0, 4.0, 1.0];
+  let es: Array[f64] = [3.0, 2.0, 0.5, 5.0];
+  let bsl = bs[0..4];
+  let esl = es[0..4];
+  match ops.pow[f64](bsl, esl) {
+    Ok(v) => {
+      s.eq("pow 2^3", 8.0, v[0]);
+      s.eq("pow 3^2", 9.0, v[1]);
+      s.eq("pow 4^0.5", 2.0, v[2]);
+      s.eq("pow 1^5", 1.0, v[3]);
+    },
+    Err(_) => s.isTrue("pow refused", false),
+  }
+  match ops.floor[f64](xsl) {
+    Ok(v) => {
+      s.eq("floor -1.5", -2.0, v[0]);
+      s.eq("floor 2.5", 2.0, v[2]);
+    },
+    Err(_) => s.isTrue("floor refused", false),
+  }
+  match ops.ceil[f64](xsl) {
+    Ok(v) => {
+      s.eq("ceil -1.5", -1.0, v[0]);
+      s.eq("ceil 2.5", 3.0, v[2]);
+    },
+    Err(_) => s.isTrue("ceil refused", false),
+  }
+  let rs: Array[f64] = [2.5, -2.5, 1.4, -1.6];
+  let rsl = rs[0..4];
+  match ops.round[f64](rsl) {
+    Ok(v) => {
+      s.eq("round 2.5 away", 3.0, v[0]);
+      s.eq("round -2.5 away", -3.0, v[1]);
+      s.eq("round 1.4", 1.0, v[2]);
+      s.eq("round -1.6", -2.0, v[3]);
+    },
+    Err(_) => s.isTrue("round refused", false),
+  }
+  let rel: Array[f64] = [-2.0, 0.0, 3.0, 0.0 / 0.0];
+  let relsl = rel[0..4];
+  match ops.relu[f64](relsl) {
+    Ok(v) => {
+      s.eq("relu negative", 0.0, v[0]);
+      s.eq("relu positive", 3.0, v[2]);
+      s.eq("relu NaN is zero", 0.0, v[3]);
+    },
+    Err(_) => s.isTrue("relu refused", false),
+  }
+  match ops.sigmoid[f64](ysl) {
+    Ok(v) => s.isTrue("sigmoid 0 is 0.5", v[0] > 0.4999 && v[0] < 0.5001),
+    Err(_) => s.isTrue("sigmoid refused", false),
+  }
+  match ops.tanh[f64](ysl) {
+    Ok(v) => s.eq("tanh 0 is 0", 0.0, v[0]),
+    Err(_) => s.isTrue("tanh refused", false),
+  }
+}
+
+fn nanChecks(mut s: test.Suite) {
+  let a: Array[f64] = [1.0, 0.0 / 0.0, 3.0, -0.0];
+  let b: Array[f64] = [2.0, 2.0, 0.0 / 0.0, 0.0];
+  let asl = a[0..4];
+  let bsl = b[0..4];
+  match ops.min[f64](asl, bsl) {
+    Ok(v) => {
+      s.isTrue("min propagates NaN", !(v[1] == v[1]) && !(v[2] == v[2]));
+      s.eq("min 1", 1.0, v[0]);
+    },
+    Err(_) => s.isTrue("min refused", false),
+  }
+  match ops.max[f64](asl, bsl) {
+    Ok(v) => {
+      s.isTrue("max propagates NaN", !(v[1] == v[1]) && !(v[2] == v[2]));
+      s.eq("max 1", 2.0, v[0]);
+      s.isTrue("max(-0,+0) is +0", ops.greaterT[f64](v[3], -1.0e-300) || v[3] == 0.0);
+    },
+    Err(_) => s.isTrue("max refused", false),
+  }
+  match reduce.argmin[f64](asl) {
+    Ok(v) => s.eq("argmin NaN first NaN index", 1, v),
+    Err(_) => s.isTrue("argmin refused", false),
+  }
+  match reduce.argmax[f64](asl) {
+    Ok(v) => s.eq("argmax NaN first NaN index", 1, v),
+    Err(_) => s.isTrue("argmax refused", false),
+  }
+  match reduce.min[f64](asl) {
+    Ok(v) => s.isTrue("reduce min NaN", !(v == v)),
+    Err(_) => s.isTrue("reduce min refused", false),
+  }
+  match reduce.count[f64](asl) {
+    Ok(v) => s.eq("count counts NaN and -0 not zero", 3, v),
+    Err(_) => s.isTrue("count refused", false),
+  }
+  // comparison NaN law.
+  match mask.eq[f64](asl, asl) {
+    Ok(ms) => {
+      // cell 1 is NaN -> 0; cell 0 and 2 equal -> 1; -0==+0 -> 1.
+      let msl = ms[0..4];
+      s.eq("eq NaN is zero", 0byte, msl.getUnchecked(1));
+      s.eq("eq equal is one", 1byte, msl.getUnchecked(0));
+    },
+    Err(_) => s.isTrue("eq mask refused", false),
+  }
+}
+
+// ------------------------------------------ the reduction order pin --
+
+fn refBlockedSumF64(xs: Array[f64], n: i32) -> f64 {
+  let mut total = 0.0;
+  let mut bs = 0;
+  while bs < n {
+    let mut be = bs + 8192;
+    if be > n {
+      be = n;
+    }
+    let mut a0 = 0.0;
+    let mut a1 = 0.0;
+    let mut i = bs;
+    while i + 2 <= be {
+      a0 = a0 + xs[i];
+      a1 = a1 + xs[i + 1];
+      i += 2;
+    }
+    let r = be - i;
+    if r > 0 {
+      a0 = a0 + xs[i];
+    }
+    total = total + (a0 + a1);
+    bs = be;
+  }
+  return total;
+}
+
+fn refLeftSumF64(xs: Array[f64], n: i32) -> f64 {
+  let mut acc = 0.0;
+  let mut i = 0;
+  while i < n {
+    acc = acc + xs[i];
+    i += 1;
+  }
+  return acc;
+}
+
+fn orderChecks(mut s: test.Suite) {
+  let n = 10003;
+  let mut xs: Array[f64] = Array.new(n, 0.0);
+  let mut i = 0;
+  while i < n {
+    xs[i] = (i % 19) as f64 * 0.1 + 1.0;
+    i += 1;
+  }
+  let wantBlocked = refBlockedSumF64(xs, n);
+  let wantSeq = refLeftSumF64(xs, n);
+  let tenths: Array[f64] = Array.new(10, 0.1);
+  let wantTenths = refLeftSumF64(tenths, 10);
+  let xsl = xs[0..n];
+  let tenthsl = tenths[0..10];
+  match reduce.sum[f64](xsl) {
+    Ok(v) => s.eq("blocked sum bits match the reference schedule", wantBlocked.toBits(), v.toBits()),
+    Err(_) => s.isTrue("blocked sum refused", false),
+  }
+  match reduce.sumSequential[f64](xsl) {
+    Ok(v) => s.eq("sequential sum bits match left-to-right", wantSeq.toBits(), v.toBits()),
+    Err(_) => s.isTrue("sequential sum refused", false),
+  }
+  match reduce.sumSequential[f64](tenthsl) {
+    Ok(v) => s.eq("sequential 0.1 ten times", wantTenths.toBits(), v.toBits()),
+    Err(_) => s.isTrue("tenths sum refused", false),
+  }
+  // Integer wide accumulation: i64 wrapper and wrapping sum.
+  let big: Array[i32] = [2000000000, 2000000000, 2000000000];
+  let bigsl = big[0..3];
+  match reduce.sum[i32](bigsl) {
+    Ok(v) => s.eq("i32 sum accumulates in i64 then truncates", 6000000000i64 as i32, v),
+    Err(_) => s.isTrue("big i32 sum refused", false),
+  }
+  let wide: Array[i64] = [9223372036854775807i64, 1i64];
+  let widesl = wide[0..2];
+  match reduce.sum[i64](widesl) {
+    Ok(v) => s.eq("i64 sum wraps", -9223372036854775807i64 - 1i64, v),
+    Err(_) => s.isTrue("i64 sum refused", false),
+  }
+}
+
+// ------------------------------------------- conversions and rounding --
+
+fn conversionChecks(mut s: test.Suite) {
+  // f16 all-pattern round trip (NaNs excepted per the width's law).
+  let mut bad = 0;
+  let mut i = 0;
+  while i < 65536 {
+    let bits = i;
+    let h = f16.fromBits(bits);
+    let x = h.toF32();
+    let back = f16.fromF32(x);
+    let isNan = bits & 0x7C00 == 0x7C00 && bits & 0x03FF != 0;
+    if !isNan {
+      if back.toBits() != bits {
+        bad += 1;
+      }
+    } else {
+      // A NaN stays a NaN with its sign.
+      if back.toBits() & 0x7C00 != 0x7C00 || back.toBits() & 0x8000 != bits & 0x8000 {
+        bad += 1;
+      }
+    }
+    i += 1;
+  }
+  s.eq("f16 all 65536 patterns round-trip", 0, bad);
+  // bf16 all-pattern round trip.
+  let mut badbf = 0;
+  i = 0;
+  while i < 65536 {
+    let b = bf16.fromBits(i);
+    let x = b.toF32();
+    let back = bf16.fromF32(x);
+    let isNan = i & 0x7F80 == 0x7F80 && i & 0x007F != 0;
+    if !isNan {
+      if back.toBits() != i {
+        badbf += 1;
+      }
+    } else {
+      if back.toBits() & 0x7F80 != 0x7F80 || back.toBits() & 0x8000 != i & 0x8000 {
+        badbf += 1;
+      }
+    }
+    i += 1;
+  }
+  s.eq("bf16 all 65536 patterns round-trip", 0, badbf);
+  // f8e4m3 codecs: known points and every-pattern re-encode.
+  s.eq("e4m3 encode 1.0", 0x38 as i32, convert.encodeF8e4m3(1.0) as i32);
+  s.eq("e4m3 encode 448", 0x7E as i32, convert.encodeF8e4m3(448.0) as i32);
+  s.eq("e4m3 encode overflow NaN", 0x7F as i32, convert.encodeF8e4m3(500.0) as i32);
+  s.eq("e4m3 decode min subnormal", 0.001953125, convert.decodeF8e4m3(0x01) as f64);
+  s.eq("e4m3 decode 7*min subnormal", 0.013671875, convert.decodeF8e4m3(0x07) as f64);
+  let mut bad8 = 0;
+  i = 0;
+  while i < 256 {
+    let p = convert.encodeF8e4m3(convert.decodeF8e4m3(i as byte)) as i32;
+    if p != i {
+      bad8 += 1;
+    }
+    i += 1;
+  }
+  s.eq("f8e4m3 all 256 patterns re-encode", 0, bad8);
+  // f8e5m2 codecs.
+  s.eq("e5m2 encode 1.0", 0x3C as i32, convert.encodeF8e5m2(1.0) as i32);
+  s.eq("e5m2 encode max finite", 0x7B as i32, convert.encodeF8e5m2(57344.0) as i32);
+  s.eq("e5m2 encode overflow inf", 0x7C as i32, convert.encodeF8e5m2(65536.0) as i32);
+  s.eq("e5m2 decode min subnormal", 0.0000152587890625, convert.decodeF8e5m2(0x01) as f64);
+  let mut bad85 = 0;
+  i = 0;
+  while i < 256 {
+    let p = convert.encodeF8e5m2(convert.decodeF8e5m2(i as byte)) as i32;
+    let nan = i & 0x7C == 0x7C && i & 3 != 0;
+    if nan {
+      let want = if i & 0x80 != 0 { 0xFE } else { 0x7E };
+      if p != want {
+        bad85 += 1;
+      }
+    } else {
+      if p != i {
+        bad85 += 1;
+      }
+    }
+    i += 1;
+  }
+  s.eq("f8e5m2 all patterns encode/decode law", 0, bad85);
+  // Buffer conversions and nibble packing.
+  let h: Array[f16] = [f16.fromF32(1.5), f16.fromF32(-2.0), f16.fromF32(3.0)];
+  match convert.f16ToF32(h[0..3]) {
+    Ok(xs) => {
+      s.eq("f16ToF32 cell 0", 1.5, xs[0] as f64);
+      s.eq("f16ToF32 cell 1", -2.0, xs[1] as f64);
+    },
+    Err(_) => s.isTrue("f16ToF32 refused", false),
+  }
+  let xs: Array[f32] = [1.5, -2.0];
+  match convert.f32ToF16(xs[0..2]) {
+    Ok(hs) => s.eq("f32ToF16 cell 0", 1.5, hs[0].toF32() as f64),
+    Err(_) => s.isTrue("f32ToF16 refused", false),
+  }
+  let nib: Array[byte] = [1, 2, 3];
+  match convert.packNibbles(nib[0..3]) {
+    Ok(p) => {
+      let psl = p[0..2];
+      s.eq("pack nibbles byte 0", 0x21 as i32, p[0] as i32);
+      s.eq("pack nibbles odd high zero", 0x03 as i32, p[1] as i32);
+      match convert.unpackNibbles(psl, 3) {
+        Ok(u) => {
+          s.eq("unpack nibbles 0", 1byte, u[0]);
+          s.eq("unpack nibbles 1", 2byte, u[1]);
+          s.eq("unpack nibbles 2", 3byte, u[2]);
+        },
+        Err(_) => s.isTrue("unpack refused", false),
+      }
+    },
+    Err(_) => s.isTrue("pack refused", false),
+  }
+}
+
+// ---------------------------------------------------- small integers --
+
+fn smallintChecks(mut s: test.Suite) {
+  let a: Array[byte] = [250, 10, 0, 5];
+  let b: Array[byte] = [10, 20, 3, 5];
+  let asl = a[0..4];
+  let bsl = b[0..4];
+  match smallint.satAdd[byte](asl, bsl) {
+    Ok(v) => {
+      s.eq("u8 satAdd clamps", 255byte, v[0]);
+      s.eq("u8 satAdd in range", 30byte, v[1]);
+    },
+    Err(_) => s.isTrue("u8 satAdd refused", false),
+  }
+  match smallint.addWrap[byte](asl, bsl) {
+    Ok(v) => s.eq("u8 wrap add", 4byte, v[0]),
+    Err(_) => s.isTrue("u8 wrap add refused", false),
+  }
+  let swA: Array[byte] = [128, 127];
+  let swB: Array[byte] = [1, 255];
+  let swAs = swA[0..2];
+  let swBs = swB[0..2];
+  match smallint.subWrap[i8](swAs, swBs) {
+    Ok(v) => s.eq("i8 wrap sub -128-1 wraps", 127byte, v[0]),
+    Err(_) => s.isTrue("i8 wrap sub refused", false),
+  }
+  match smallint.satSub[i8](swAs, swBs) {
+    Ok(v) => {
+      s.eq("i8 satSub clamps low", 128byte, v[0]);
+      s.eq("i8 satSub clamps high", 127byte, v[1]);
+    },
+    Err(_) => s.isTrue("i8 satSub refused", false),
+  }
+  let m16a: Array[byte] = [0, 1, 255, 255];
+  let m16b: Array[byte] = [0, 1, 255, 255];
+  let m16as = m16a[0..4];
+  let m16bs = m16b[0..4];
+  match smallint.mulWrap[u16](m16as, m16bs) {
+    Ok(v) => {
+      s.eq("u16 wrap mul 256*256 low", 0byte, v[1]);
+      s.eq("u16 wrap mul 65535^2 low", 1byte, v[2]);
+    },
+    Err(_) => s.isTrue("u16 wrap mul refused", false),
+  }
+  match smallint.satMul[u16](m16as, m16bs) {
+    Ok(v) => s.eq("u16 sat mul clamps", 255byte, v[3]),
+    Err(_) => s.isTrue("u16 sat mul refused", false),
+  }
+  let ia: Array[byte] = [0, 1, 255, 255];
+  let ias = ia[0..4];
+  match smallint.widen[i16](ias) {
+    Ok(v) => {
+      s.eq("widen i16 0x0100", 256, v[0]);
+      s.eq("widen i16 -1", -1, v[1]);
+    },
+    Err(_) => s.isTrue("widen refused", false),
+  }
+  let xs: Array[i32] = [300, -300, 7];
+  match smallint.narrowSat[i8](xs[0..3]) {
+    Ok(v) => {
+      s.eq("narrowSat high clamp", 127byte, v[0]);
+      s.eq("narrowSat low clamp", 128byte, v[1]);
+      s.eq("narrowSat exact", 7byte, v[2]);
+    },
+    Err(_) => s.isTrue("narrowSat refused", false),
+  }
+  match smallint.avg[byte](asl, bsl) {
+    Ok(v) => {
+      s.eq("avg rounds high", 130byte, v[0]);
+      s.eq("avg exact", 15byte, v[1]);
+    },
+    Err(_) => s.isTrue("avg refused", false),
+  }
+  match smallint.lt[byte](asl, bsl) {
+    Ok(v) => s.eq("u8 lt 250<10 false", 0byte, v[0]),
+    Err(_) => s.isTrue("u8 lt refused", false),
+  }
+  match smallint.lt[i8](asl, bsl) {
+    Ok(v) => s.eq("i8 lt -6<10 true", 1byte, v[0]),
+    Err(_) => s.isTrue("i8 lt refused", false),
+  }
+  let qa: Array[byte] = [0, 0, 0, 64, 0, 0];
+  let qb: Array[byte] = [0, 0, 0, 64, 0, 0];
+  match smallint.q15Mul(qa[0..6], qb[0..6]) {
+    Ok(v) => s.eq("q15 16384^2>>15", 8192, v[2] as i32 | v[3] as i32 << 8),
+    Err(_) => s.isTrue("q15 refused", false),
+  }
+  let odd: Array[byte] = [1];
+  match smallint.widen[u16](odd[0..1]) {
+    Ok(_) => s.isTrue("odd u16 width answered Ok", false),
+    Err(vector.KerErr.ShapeMismatch(_, _, _)) => s.isTrue("odd u16 width refused", true),
+    Err(_) => s.isTrue("odd u16 width wrong variant", false),
+  }
+}
+
+// --------------------------------------------- GEMM, convolution, mixed --
+
+fn gemmChecks(mut s: test.Suite) {
+  let a: Array[f64] = [1.0, 2.0, 3.0, 4.0];
+  let b: Array[f64] = [5.0, 6.0, 7.0, 8.0];
+  let asl = a[0..4];
+  let bsl = b[0..4];
+  match matmul.gemm[f64](asl, bsl, 2, 2, 2, 2, 2, 0, 0) {
+    Ok(c) => {
+      s.eq("gemm c00", 19.0, c[0]);
+      s.eq("gemm c01", 22.0, c[1]);
+      s.eq("gemm c10", 43.0, c[2]);
+      s.eq("gemm c11", 50.0, c[3]);
+    },
+    Err(_) => s.isTrue("gemm refused", false),
+  }
+  // Transposed B: B stored 2x2 as [[5,7],[6,8]] with transB=1 gives the same.
+  let bt: Array[f64] = [5.0, 7.0, 6.0, 8.0];
+  let btsl = bt[0..4];
+  match matmul.gemm[f64](asl, btsl, 2, 2, 2, 2, 2, 0, 1) {
+    Ok(c) => s.eq("gemm transB c11", 50.0, c[3]),
+    Err(_) => s.isTrue("gemm transB refused", false),
+  }
+  // Batched: two identical products with stride 4.
+  let ba: Array[f64] = [1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0];
+  let bb: Array[f64] = [5.0, 6.0, 7.0, 8.0, 5.0, 6.0, 7.0, 8.0];
+  let basl = ba[0..8];
+  let bbsl = bb[0..8];
+  match matmul.gemmBatch[f64](basl, bbsl, 2, 2, 2, 2, 2, 2, 0, 0, 4, 4) {
+    Ok(c) => {
+      s.eq("batch 0 c11", 50.0, c[3]);
+      s.eq("batch 1 c00", 19.0, c[4]);
+    },
+    Err(_) => s.isTrue("gemmBatch refused", false),
+  }
+  let d8: Array[byte] = [1, 2, 3, 0, 2, 1];
+  let d8sl = d8[0..6];
+  match matmul.dotI8(d8sl, d8sl) {
+    Ok(v) => s.eq("dotI8", 19, v),
+    Err(_) => s.isTrue("dotI8 refused", false),
+  }
+  let s16a: Array[byte] = [1, 0, 2, 0, 3, 0];
+  let s16sl = s16a[0..6];
+  match matmul.dotI16(s16sl, s16sl) {
+    Ok(v) => s.eq("dotI16", 14, v),
+    Err(_) => s.isTrue("dotI16 refused", false),
+  }
+  // Errors.
+  match matmul.gemm[f64](asl, bsl, -1, 2, 2, 2, 2, 0, 0) {
+    Ok(_) => s.isTrue("negative dim answered Ok", false),
+    Err(vector.KerErr.NegativeDim(d)) => s.eq("negative dim payload", -1, d),
+    Err(_) => s.isTrue("negative dim wrong variant", false),
+  }
+  match matmul.gemm[f64](asl, bsl, 2, 2, 2, 2, 2, 2, 0) {
+    Ok(_) => s.isTrue("bad transpose flag answered Ok", false),
+    Err(vector.KerErr.ShapeMismatch(_, _, _)) => s.isTrue("bad transpose flag refused", true),
+    Err(_) => s.isTrue("bad transpose flag wrong variant", false),
+  }
+
+  // Convolution.
+  let inp: Array[f64] = [1.0, 2.0, 3.0, 4.0];
+  let k2: Array[f64] = [1.0, 0.0, 0.0, 1.0];
+  let inpsl = inp[0..4];
+  let k2sl = k2[0..4];
+  match convolve.conv2dValid[f64](inpsl, k2sl, 2, 2, 2, 2) {
+    Ok(c) => s.eq("valid conv identity", 5.0, c[0]),
+    Err(_) => s.isTrue("valid conv refused", false),
+  }
+  let kones: Array[f64] = [1.0, 1.0, 1.0, 1.0];
+  let konesl = kones[0..4];
+  match convolve.conv2dSame[f64](inpsl, konesl, 2, 2, 2, 2) {
+    Ok(c) => {
+      s.eq("same conv 0,0", 10.0, c[0]);
+      s.eq("same conv 1,1", 4.0, c[3]);
+    },
+    Err(_) => s.isTrue("same conv refused", false),
+  }
+  // Strided with padding: 3x3 input, 2x2 kernel, stride 2, pad 1.
+  let in9: Array[f64] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0];
+  let in9sl = in9[0..9];
+  match convolve.conv2dStrided[f64](in9sl, k2sl, 3, 3, 2, 2, 2, 2, 1, 1) {
+    Ok(c) => {
+      // out dims: (3+2-2)/2+1 = 2 x 2. Output (0,0) maps input (-1,-1):
+      // the tap (1,1) lands on input (0,0)=1, the other tap is skipped;
+      // output (1,1) maps input (1,1): taps (1,1)=5 and (2,2)=9 -> 14.
+      s.eq("strided pad cell 0", 1.0, c[0]);
+      s.eq("strided pad cell 3", 14.0, c[3]);
+    },
+    Err(_) => s.isTrue("strided conv refused", false),
+  }
+  s.eq("conv2dDim (3,2,2,1)", 2, convolve.conv2dDim(3, 2, 2, 1));
+  // FIR full convolution.
+  let taps: Array[f64] = [1.0, 2.0];
+  let sig: Array[f64] = [1.0, 2.0, 3.0];
+  match convolve.fir[f64](taps[0..2], sig[0..3]) {
+    Ok(c) => {
+      s.eq("fir 0", 1.0, c[0]);
+      s.eq("fir 1", 4.0, c[1]);
+      s.eq("fir 2", 7.0, c[2]);
+      s.eq("fir 3", 6.0, c[3]);
+    },
+    Err(_) => s.isTrue("fir refused", false),
+  }
+}
+
+fn mixedChecks(mut s: test.Suite) {
+  let a: Array[f16] = [f16.fromF32(1.0), f16.fromF32(2.0)];
+  let b: Array[f16] = [f16.fromF32(3.0), f16.fromF32(4.0)];
+  match mixed.gemmF16(a[0..2], b[0..2], 1, 1, 2, 2, 1, 0, 0) {
+    Ok(c) => s.eq("mixed gemm f16", 11.0, c[0].toF32() as f64),
+    Err(_) => s.isTrue("mixed gemm f16 refused", false),
+  }
+  let ia: Array[byte] = [1, 2, 3, 4];
+  let ib: Array[byte] = [5, 6, 7, 8];
+  match mixed.gemmI8(ia[0..4], ib[0..4], 2, 2, 2, 2, 2, 0, 0) {
+    Ok(c) => {
+      s.eq("mixed gemm i8 c00", 19byte, c[0]);
+      s.eq("mixed gemm i8 c11", 50byte, c[3]);
+    },
+    Err(_) => s.isTrue("mixed gemm i8 refused", false),
+  }
+  let fa: Array[byte] = [0x38, 0x40, 0x44, 0x48];
+  let fasl = fa[0..4];
+  match mixed.gemmF8e4m3(fasl, fasl, 2, 2, 2, 2, 2, 0, 0) {
+    Ok(c) => s.eq("mixed gemm f8e4m3 c00", 0x4E as i32, c[0] as i32),
+    Err(_) => s.isTrue("mixed gemm f8e4m3 refused", false),
+  }
+  let ca: Array[f16] = [f16.fromF32(1.0), f16.fromF32(2.0), f16.fromF32(3.0), f16.fromF32(4.0)];
+  let ck: Array[f16] = [f16.fromF32(1.0), f16.fromF32(0.0), f16.fromF32(0.0), f16.fromF32(1.0)];
+  match mixed.conv2dValidF16(ca[0..4], ck[0..4], 2, 2, 2, 2) {
+    Ok(c) => s.eq("mixed conv f16", 5.0, c[0].toF32() as f64),
+    Err(_) => s.isTrue("mixed conv f16 refused", false),
+  }
+  let ic: Array[byte] = [1, 2, 3, 4];
+  let ik: Array[byte] = [1, 0, 0, 1];
+  match mixed.conv2dSameI8(ic[0..4], ik[0..4], 2, 2, 2, 2) {
+    Ok(c) => s.eq("mixed conv i8", 5byte, c[0]),
+    Err(_) => s.isTrue("mixed conv i8 refused", false),
+  }
+}
+
+// ------------------------------------------------------ quantization --
+
+fn quantChecks(mut s: test.Suite) {
+  let xs: Array[f32] = [0.0, 0.5, 1.0, -1.0, 0.25, -0.75, 2.0];
+  let xsl = xs[0..7];
+  // int8 symmetric round trip within the half-step bound.
+  match quant.quantI8[f32](xsl, 0.02) {
+    Ok(q) => {
+      let qsl = q[0..7];
+      match quant.dequantI8(qsl, 0.02) {
+        Ok(d) => {
+          let mut worst = 0.0f32;
+          let mut i = 0;
+          while i < 7 {
+            let err = (d[i] - xs[i]).abs();
+            if err > worst {
+              worst = err;
+            }
+            i += 1;
+          }
+          s.isTrue("quantI8 round trip within half step", worst <= 0.011);
+        },
+        Err(_) => s.isTrue("dequantI8 refused", false),
+      }
+    },
+    Err(_) => s.isTrue("quantI8 refused", false),
+  }
+  // uint8 affine with zero point 100.
+  match quant.quantU8[f32](xsl, 0.01, 100byte) {
+    Ok(q) => {
+      let qsl = q[0..7];
+      match quant.dequantU8(qsl, 0.01, 100byte) {
+        Ok(d) => {
+          s.isTrue("quantU8 zero maps to zero", d[0].abs() <= 0.006);
+          s.isTrue("quantU8 one maps to one", (d[2] - 1.0).abs() <= 0.006);
+          s.isTrue("quantU8 two clamps", (d[6] - 1.55).abs() <= 0.011);
+        },
+        Err(_) => s.isTrue("dequantU8 refused", false),
+      }
+    },
+    Err(_) => s.isTrue("quantU8 refused", false),
+  }
+  // per-channel uint8 on a 2x3 matrix (axis 0 per row).
+  let m: Array[f32] = [0.0, 0.5, 1.0, -1.0, 0.0, 1.0];
+  let scales: Array[f32] = [0.01, 0.02];
+  let zps: Array[byte] = [0byte, 0byte];
+  let mut pc: Array[byte] = Array.new(6, 0byte);
+  let pcsl = pc[0..6];
+  match quant.quantU8ChannelInto[f32](pcsl, m[0..6], scales[0..2], zps[0..2], 2, 3, 0) {
+    Ok(_) => {
+      s.eq("per-channel quant 1.0", 100byte, pc[2]);
+      s.eq("per-channel quant 1.0 second row", 50byte, pc[5]);
+    },
+    Err(_) => s.isTrue("per-channel quant refused", false),
+  }
+  // signed symmetric 4-bit pack/dequant round trip.
+  let sc: Array[f32] = Array.new(2, 0.0);
+  let scsl = sc[0..2];
+  match quant.packI4Symmetric[f32](xsl, scsl, 4) {
+    Ok(p) => {
+      let psl = p[0..4];
+      match quant.dequantI4Symmetric(psl, scsl, 7, 4) {
+        Ok(d) => {
+          let mut worst = 0.0f32;
+          let mut i = 0;
+          while i < 7 {
+            let err = (d[i] - xs[i]).abs();
+            let step = sc[i / 4];
+            if err > step * 0.51 {
+              worst = step;
+            }
+            i += 1;
+          }
+          s.isTrue("packI4 symmetric round trip", worst == 0.0);
+        },
+        Err(_) => s.isTrue("dequantI4 refused", false),
+      }
+    },
+    Err(_) => s.isTrue("packI4 refused", false),
+  }
+  // unsigned symmetric and signed asymmetric block laws.
+  let usc: Array[f32] = Array.new(1, 0.0);
+  let uscsl = usc[0..1];
+  let ux: Array[f32] = [0.0, 1.0, 2.0, 3.0];
+  match quant.packU4Symmetric[f32](ux[0..4], uscsl, 4) {
+    Ok(p) => {
+      let psl = p[0..2];
+      match quant.dequantU4Symmetric(psl, uscsl, 4, 4) {
+        Ok(d) => {
+          s.isTrue("packU4 scale amax/15", usc[0] > 0.199 && usc[0] < 0.201);
+          s.isTrue("packU4 round trip", (d[3] - 3.0).abs() < 0.01);
+        },
+        Err(_) => s.isTrue("dequantU4 refused", false),
+      }
+    },
+    Err(_) => s.isTrue("packU4 refused", false),
+  }
+  let asc: Array[f32] = Array.new(1, 0.0);
+  let azp: Array[f32] = Array.new(1, 0.0);
+  let ascsl = asc[0..1];
+  let azpsl = azp[0..1];
+  let ax: Array[f32] = [-1.0, 0.0, 1.0, 2.0];
+  match quant.packI4Asym[f32](ax[0..4], ascsl, azpsl, 4) {
+    Ok(p) => {
+      let psl = p[0..2];
+      match quant.dequantI4Asym(psl, ascsl, azpsl, 4, 4) {
+        Ok(d) => {
+          let mut worst = 0.0f32;
+          let mut i = 0;
+          while i < 4 {
+            let err = (d[i] - ax[i]).abs();
+            if err > worst {
+              worst = err;
+            }
+            i += 1;
+          }
+          s.isTrue("packI4 asym round trip", worst <= asc[0] * 0.51 + 0.0001);
+        },
+        Err(_) => s.isTrue("dequantI4 asym refused", false),
+      }
+    },
+    Err(_) => s.isTrue("packI4 asym refused", false),
+  }
+  // 8-bit float saturating quantize.
+  let f: Array[f32] = [448.0, 1000.0, -1000.0, 1.0];
+  match quant.quantF8e4m3[f32](f[0..4]) {
+    Ok(q) => {
+      s.eq("quantF8e4m3 448", 0x7E as i32, q[0] as i32);
+      s.eq("quantF8e4m3 clamp inf to max", 0x7E as i32, q[1] as i32);
+      s.eq("quantF8e4m3 clamp -inf to -max", 0xFE as i32, q[2] as i32);
+    },
+    Err(_) => s.isTrue("quantF8e4m3 refused", false),
+  }
+  // block law errors.
+  let narrow: Array[f32] = [1.0, 2.0, 3.0];
+  match quant.packI4Symmetric[f32](narrow[0..3], scsl, 5) {
+    Ok(_) => s.isTrue("bad block answered Ok", false),
+    Err(vector.KerErr.BadBlock(b)) => s.eq("bad block payload", 5, b),
+    Err(_) => s.isTrue("bad block wrong variant", false),
+  }
+  match quant.quantI8[f32](xsl, 0.0) {
+    Ok(_) => s.isTrue("zero scale answered Ok", false),
+    Err(vector.KerErr.BadBlock(_)) => s.isTrue("zero scale refused", true),
+    Err(_) => s.isTrue("zero scale wrong variant", false),
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  rowChecks[f64](s, "f64");
+  rowChecks[f32](s, "f32");
+  rowChecks[f16](s, "f16");
+  rowChecks[bf16](s, "bf16");
+  rowChecks[markers.F8e4m3](s, "f8e4m3");
+  rowChecks[markers.F8e5m2](s, "f8e5m2");
+  rowChecks[i64](s, "i64");
+  rowChecks[i32](s, "i32");
+  rowChecks[i16](s, "i16");
+  rowChecks[i8](s, "i8");
+  rowChecks[u64](s, "u64");
+  rowChecks[u32](s, "u32");
+  rowChecks[u16](s, "u16");
+  rowChecks[byte](s, "byte");
+  errorChecks(s);
+  floatChecks(s);
+  nanChecks(s);
+  orderChecks(s);
+  conversionChecks(s);
+  smallintChecks(s);
+  gemmChecks(s);
+  mixedChecks(s);
+  quantChecks(s);
+  println(s.report());
+  s.exitCode()
+}

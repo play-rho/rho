@@ -552,8 +552,10 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
     // clone, a grown buffer) would be a real allocation. The enumerations
     // are answer boxes only: the form's own gate refusals and Ok, plus —
     // on the delegated widths — the folded kernels call's own Result
-    // layout, which the inliner merges into the caller's body; eight
-    // admits every measured shape while a stray ninth box still trips it.
+    // layout, which the inliner merges into the caller's body; ten
+    // admits every measured shape while a stray eleventh box still trips
+    // it (the KerErr row set crossed the inline-enum threshold at nine
+    // variants, adding the folded call's two boxed Err constructions).
     const intoFamily = [
       "addInto",
       "subInto",
@@ -579,7 +581,7 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
           `${unit}.${method} makes a real allocation — a temporary hid on the no-temporary path`,
         );
         assert.ok(
-          enums <= 8,
+          enums <= 10,
           `${unit}.${method} allocates beyond its answer boxes (${enums} enum allocations)`,
         );
       }
