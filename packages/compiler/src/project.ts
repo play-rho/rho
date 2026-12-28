@@ -2763,6 +2763,26 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
         rewriteExpr(entry.value, ctx, shadowed);
       }
       return;
+    case "RangeExpr":
+      // A range VALUE in expression position (the receiver of a range-method
+      // chain — `(0..bitLen(n)).rev()` in a for header — a let-bound range,
+      // a slice endpoint): both bounds are ordinary expression positions, so
+      // a bound calling this module's fn gains the prefix like any callee.
+      // The for header's own range iterable rewrites its endpoints at the
+      // statement, but an expression-position RangeExpr reached the default
+      // and its bounds kept the bare name — the merged checker read
+      // `bitLen` where only `w.bitLen` is registered (E0224) while the same
+      // module as the entry compiled clean.
+      if (expr.start !== undefined) rewriteExpr(expr.start, ctx, shadowed);
+      if (expr.end !== undefined) rewriteExpr(expr.end, ctx, shadowed);
+      return;
+    case "SliceExpr":
+      // The open-slice spelling's bounds are expression positions the same
+      // way (`xs[0..bitLen(n)]` — the endpoints computed): the same law the
+      // RangeExpr case states, and the same refusal when missed.
+      if (expr.start !== undefined) rewriteExpr(expr.start, ctx, shadowed);
+      if (expr.end !== undefined) rewriteExpr(expr.end, ctx, shadowed);
+      return;
     default:
       return; // literals and ErrorExpr bind nothing
   }

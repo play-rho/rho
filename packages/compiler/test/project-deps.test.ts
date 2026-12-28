@@ -742,3 +742,110 @@ describe("project imports: a dependency impl's associated bindings", () => {
     );
   });
 });
+
+describe("project imports: range and slice bounds in expression position", () => {
+  // A dependency module's own fn called inside a range VALUE or a slice's
+  // bounds — `(0..bitLen(a)).rev()` in a for header, a let-bound range, an
+  // `xs[0..span(n)]` endpoint — must rewrite its bounds like any callee, or
+  // the merged checker reads the bare name the merge prefixed away and
+  // refuses E0224 "undefined function 'bitLen'" while the same module as the
+  // entry compiles clean. The for header's own `for i in a..b` iterable
+  // rewrote its endpoints at the statement; the expression-position nodes
+  // (RangeExpr, SliceExpr) reached the rewrite's leaves.
+  const FN = "pub fn bitLen(n: i32) -> i32 { return n * 3; }";
+  const SCOPES: ProjectScope[] = [
+    { dir: "/proj", dependencies: [{ name: "lib", root: "/proj/vendor/lib" }] },
+    { dir: "/proj/vendor/lib", dependencies: [] },
+  ];
+  const compileLib = (lib: string, main: string) =>
+    compileProject(main, {
+      path: "/proj/src/main.rho",
+      resolve: files({ "/proj/src/main.rho": main, "/proj/vendor/lib/w.rho": lib }),
+      scopes: SCOPES,
+    });
+
+  it("a for header over a range-method chain with a computed bound compiles", async () => {
+    const lib = [
+      FN,
+      "pub fn walk(n: i32) -> i32 {",
+      "  let mut total = 0;",
+      "  for k in (0..bitLen(n)).rev() {",
+      "    total += k;",
+      "  }",
+      "  return total;",
+      "}",
+    ].join("\n");
+    const main = 'import "lib/w";\nfn main() -> i32 { return w.walk(4); }';
+    const project = compileLib(lib, main);
+    assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
+    const instance = await instantiateRho(project.result.wasm!.slice());
+    assert.equal((instance.exports.main as () => number)(), 66, "bitLen(4)=12: 0+..+11 descending");
+    assert.equal((instance.exports.__rho_live_objects as () => number)(), 0);
+  });
+
+  it("a let-bound range and a slice endpoint with computed bounds compile", async () => {
+    const lib = [
+      FN,
+      "pub fn probe(n: i32) -> i32 {",
+      "  let r = 0..bitLen(n);",
+      "  let mut total = 0;",
+      "  for k in r {",
+      "    total += k;",
+      "  }",
+      "  let mut xs: Array[i32] = Array.new();",
+      "  xs.push(1); xs.push(2); xs.push(3); xs.push(4);",
+      "  for v in xs[0..bitLen(n) - 8] {",
+      "    total += v;",
+      "  }",
+      "  return total;",
+      "}",
+    ].join("\n");
+    const main = 'import "lib/w";\nfn main() -> i32 { return w.probe(4); }';
+    const project = compileLib(lib, main);
+    assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
+    const instance = await instantiateRho(project.result.wasm!.slice());
+    assert.equal((instance.exports.main as () => number)(), 76, "0..12 sums 66, the slice adds 1+2+3+4");
+    assert.equal((instance.exports.__rho_live_objects as () => number)(), 0);
+  });
+
+  it("the same module as the project's entry compiles the header unchanged", () => {
+    const lib = [
+      FN,
+      "pub fn walk(n: i32) -> i32 {",
+      "  let mut total = 0;",
+      "  for k in (0..bitLen(n)).rev() {",
+      "    total += k;",
+      "  }",
+      "  return total;",
+      "}",
+    ].join("\n");
+    const project = compileProject(lib, {
+      path: "/proj/src/lib.rho",
+      resolve: files({ "/proj/src/lib.rho": lib }),
+      scopes: [{ dir: "/proj/src", dependencies: [] }],
+    });
+    assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
+  });
+
+  it("a range header calling a function the module does not declare still refuses", () => {
+    const lib = [
+      FN,
+      "pub fn walk(n: i32) -> i32 {",
+      "  let mut total = 0;",
+      "  for k in (0..ghost(n)).rev() {",
+      "    total += k;",
+      "  }",
+      "  return total;",
+      "}",
+    ].join("\n");
+    const main = 'import "lib/w";\nfn main() -> i32 { return w.walk(4); }';
+    expectProjectError(
+      main,
+      { "/proj/src/main.rho": main, "/proj/vendor/lib/w.rho": lib },
+      SCOPES,
+      "undefined function 'ghost'",
+      "/proj/src/main.rho",
+      "E0224",
+    );
+  });
+});
