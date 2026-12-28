@@ -5,6 +5,7 @@ import { Span } from "../span.js";
 import {
   ConstArgValue,
   constArgText,
+  EnumType,
   FnSignature,
   PrimType,
   RhoType,
@@ -23,9 +24,10 @@ import type { CheckerCtor } from "./core.js";
 import { walkBodyTypeExprs } from "./mono-helpers.js";
 import { moduleOfName } from "./records.js";
 import { tailNameIs } from "./records.js";
-import { OPERATOR_TRAIT_NAMES, indexNoTrapAnswer, writtenNoTrapAnswerShape } from "./trait-decls.js";
+import { OPERATOR_TRAIT_NAMES, indexNoTrapAnswer, isBinaryOperatorTrait, writtenNoTrapAnswerShape } from "./trait-decls.js";
 import { overloadMangledName } from "./overload-types.js";
 import { genericTraitMethodConformance } from "./trait-shape.js";
+import type { OperatorRhsEntry } from "./records.js";
 
 export function WithImpls<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
@@ -268,6 +270,33 @@ return class extends Base {
         this.error(`unknown trait '${decl.traitName}'`, decl.traitNameSpan ?? decl.span, "E0230");
         return;
       }
+      // The header's `Rhs` binding, on the binary operator traits: at most
+      // one type argument, and a written one validates against the block's
+      // parameters jointly with the declaration's bounds (the binding may
+      // name them — `impl[T] Mul[Vec2[T]] for A[T]` — and a never-called
+      // template still reports a bogus spelling honestly).
+      if (isBinaryOperatorTrait(traitDecl.name)) {
+        const traitArgs = decl.traitTypeArgs ?? [];
+        if (traitArgs.length > 1) {
+          this.error(
+            `trait '${traitDecl.name}' takes at most one type argument on the impl header — the right-hand operand type its associated 'Rhs' binds to: write 'impl[${params.join(", ")}] ${traitDecl.name}[<type>] for ${baseName}[${params.join(", ")}]' (omitting the list binds 'Rhs' to 'Self')`,
+            decl.traitNameSpan ?? decl.span,
+            "E0230",
+          );
+          return;
+        }
+        if (traitArgs.length === 1) {
+          const mergedBounds = [...(genericDecl.typeParamBounds ?? []), ...(blockBounds ?? [])];
+          const blockConstList = (decl.constParams ?? []).map((c) => c.name);
+          this.validateTypeExprInScope(
+            traitArgs[0]!,
+            params,
+            `the right-hand type of trait '${traitDecl.name}' on this impl block`,
+            mergedBounds,
+            blockConstList,
+          );
+        }
+      }
       // The associated bindings validate symbolically against the template's
       // own parameters (`type Item = U;`): completeness and name laws here,
       // the binding types materialized per instantiation like the method
@@ -372,22 +401,62 @@ return class extends Base {
       }
       // Coherence, template half: a second template of the same trait over
       // the same base never registers — two blanket impls would make every
-      // instantiation satisfy the trait twice (E0207, naming both).
+      // instantiation satisfy the trait twice (E0207, naming both). On the
+      // binary operator traits the key gains the `Rhs` binding: two
+      // templates whose WRITTEN bindings differ both register (each covers
+      // its binding for every instantiation); a coincidence refuses, and a
+      // written-vs-instantiated coincidence a structural compare cannot see
+      // refuses at the operator site, which names both headers.
       const byTrait = this.genericTraitImpls.get(baseName);
-      if (byTrait !== undefined && byTrait.has(traitDecl.name)) {
-        const prior = byTrait.get(traitDecl.name)!;
-        this.error(
-          `two impls of trait '${traitDecl.name}' for '${baseName}[${params.join(", ")}]' overlap — coherence: one trait has one impl per type; the template already registered at this impl makes every instantiation of '${baseName}' satisfy the trait`,
-          decl.span,
-          "E0207",
-          { data: { fix: "remove-impl" } },
-        );
-        this.noteOn(this.diagnostics[this.diagnostics.length - 1], prior.span, "the earlier template impl sits here");
-        return;
+      const priorEntries = byTrait?.get(traitDecl.name) ?? [];
+      if (priorEntries.length > 0) {
+        const myArgs = decl.traitTypeArgs ?? [];
+        const overlaps = (other: ImplDecl): boolean => {
+          if (!isBinaryOperatorTrait(traitDecl.name)) return true;
+          const theirArgs = other.traitTypeArgs ?? [];
+          if (theirArgs.length === 0 && myArgs.length === 0) return true;
+          if (theirArgs.length === 1 && myArgs.length === 1) {
+            return writtenTypeExprsEqual(theirArgs[0]!, myArgs[0]!);
+          }
+          return false;
+        };
+        const prior = priorEntries.find((e) => overlaps(e));
+        if (prior !== undefined) {
+          const bothUnnamed = (prior.traitTypeArgs?.length ?? 0) === 0 && myArgs.length === 0;
+          const diag = this.error(
+            bothUnnamed
+              ? `two impls of trait '${traitDecl.name}' for '${baseName}[${params.join(", ")}]' overlap — coherence: one trait has one impl per type; the template already registered at this impl makes every instantiation of '${baseName}' satisfy the trait`
+              : `two impls of trait '${traitDecl.name}' for '${baseName}[${params.join(", ")}]' bind 'Rhs' to the same type — coherence keys an impl by trait, type head and right-hand type: one binding has one impl per type; give one a different right-hand type (write it in the trait's type-argument list) or remove one`,
+            decl.span,
+            "E0207",
+            { data: { fix: "remove-impl" } },
+          );
+          this.noteOn(diag, prior.span, "the earlier template impl sits here");
+          return;
+        }
       }
-      const traitMap = byTrait ?? new Map<string, ImplDecl>();
-      traitMap.set(traitDecl.name, decl);
+      const traitMap = byTrait ?? new Map<string, ImplDecl[]>();
+      traitMap.set(traitDecl.name, [...priorEntries, decl]);
       this.genericTraitImpls.set(baseName, traitMap);
+      // The operator resolution's registry, template half: the entry keyed
+      // by the base name, carrying the written binding. The operator site
+      // resolves it per instance and matches the pair against it like a
+      // concrete entry.
+      if (isBinaryOperatorTrait(traitDecl.name)) {
+        const byTraitEntries = this.operatorRhsEntries.get(traitDecl.name) ?? new Map<string, OperatorRhsEntry[]>();
+        const list = byTraitEntries.get(baseName) ?? [];
+        list.push({
+          decl,
+          ...(decl.traitTypeArgs !== undefined && decl.traitTypeArgs.length > 0
+            ? { rhsExpr: decl.traitTypeArgs[0] }
+            : {}),
+          explicit: (decl.traitTypeArgs?.length ?? 0) > 0,
+          span: decl.span,
+          header: implBlockHeaderSpelling(decl, baseName),
+        });
+        byTraitEntries.set(baseName, list);
+        this.operatorRhsEntries.set(traitDecl.name, byTraitEntries);
+      }
       return;
     }
 
@@ -678,15 +747,30 @@ return class extends Base {
       this.collectTryFromImpl(decl);
       return;
     }
-    // Any other trait takes no type arguments on the impl header: a trait has
-    // no type parameters of its own, so `impl Wrap[X] for T` spells nothing.
+    // The impl header's trait type arguments. The ten binary operator traits
+    // take exactly one — the right-hand operand type the trait's associated
+    // `Rhs` binds to (`impl Mul[f64] for V`; omitting the list binds `Rhs` to
+    // `Self`). Every other trait takes none: a trait has no type parameters
+    // of its own, so `impl Wrap[X] for T` spells nothing (the From/TryFrom
+    // source-type headers dispatched above).
     if (decl.traitName !== undefined && (decl.traitTypeArgs?.length ?? 0) > 0) {
-      this.error(
-        `trait '${decl.traitName}' takes no type arguments on the impl header; only 'From[E]' and 'TryFrom[S]' name a source type there`,
-        decl.traitNameSpan ?? decl.span,
-        "E0230",
-      );
-      return;
+      if (isBinaryOperatorTrait(decl.traitName)) {
+        if (decl.traitTypeArgs!.length > 1) {
+          this.error(
+            `trait '${decl.traitName}' takes at most one type argument on the impl header — the right-hand operand type its associated 'Rhs' binds to: write 'impl ${decl.traitName}[<type>] for <the type>' (omitting the list binds 'Rhs' to 'Self')`,
+            decl.traitNameSpan ?? decl.span,
+            "E0230",
+          );
+          return;
+        }
+      } else {
+        this.error(
+          `trait '${decl.traitName}' takes no type arguments on the impl header — only the binary operator traits (Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr) name their right-hand operand type there, and only 'From[E]' and 'TryFrom[S]' name a source type`,
+          decl.traitNameSpan ?? decl.span,
+          "E0230",
+        );
+        return;
+      }
     }
     // `impl Drop for S`: the destructor hook's own header law (E0232). The
     // runtime's disposal walk calls the hook — no user call site dispatches
@@ -739,6 +823,27 @@ return class extends Base {
     //   (`impl Shape for Box[i32]` beside `impl Shape for Box[T]`) refuses
     //   the same way — the template already makes every instantiation
     //   satisfy the trait.
+    // The right-hand binding this impl makes, the coherence key's third
+    // component on the binary operator traits: the header's written type
+    // argument, or the implementing type itself for the un-named spelling
+    // (`Rhs` bound to `Self`). The bare `Self` argument spells the same
+    // binding the omission does, so the two spellings coincide. Computed
+    // here (the target has resolved) so both the coherence key and the
+    // method conformance below read one binding.
+    const rhsExplicit =
+      decl.traitName !== undefined &&
+      isBinaryOperatorTrait(decl.traitName) &&
+      (decl.traitTypeArgs?.length ?? 0) === 1;
+    let rhsBinding: RhoType | undefined;
+    if (rhsExplicit) {
+      const arg = decl.traitTypeArgs![0]!;
+      if (arg.kind === "NamedType" && arg.typeArgs.length === 0 && arg.name === "Self") {
+        rhsBinding = targetType;
+      } else {
+        rhsBinding = this.resolveTypeExpr(arg);
+        if (rhsBinding.kind === "error") return;
+      }
+    }
     const originModule = moduleTail(decl.originModule);
     if (decl.traitName === undefined) {
       const ownerModule = moduleOfName(tName);
@@ -760,23 +865,86 @@ return class extends Base {
         );
         return;
       }
-      const priorSpan = this.traitImpls.get(decl.traitName)?.get(tName);
-      if (priorSpan !== undefined) {
-        const diag = this.error(
-          `two impls of trait '${decl.traitName}' for '${tName}' overlap — coherence: one trait has one impl per type, so the second block never dispatches and the bound reads twice`,
-          decl.span,
-          "E0207",
-          { data: { fix: "remove-impl" } },
-        );
-        this.noteOn(diag, priorSpan, "the earlier impl of the same pair sits here");
-        return;
+      // The right-hand binding this impl makes, the coherence key's third
+      // component on the binary operator traits: the header's written type
+      // argument, or the implementing type itself for the un-named spelling
+      // (`Rhs` bound to `Self`). The bare `Self` argument spells the same
+      // binding the omission does, so the two spellings coincide.
+      if (isBinaryOperatorTrait(decl.traitName)) {
+        // Coherence on a binary operator trait keys by trait, implementing
+        // type and `Rhs` binding: two impls of one trait for one type are
+        // legal when their bindings differ and refuse when they coincide.
+        const binding = rhsExplicit ? rhsBinding! : targetType;
+        const entries = this.operatorRhsEntries.get(decl.traitName)?.get(tName) ?? [];
+        const prior = entries.find((e) => e.rhs !== undefined && typesEqual(e.rhs, binding));
+        if (prior !== undefined) {
+          const bothUnnamed = !prior.explicit && !rhsExplicit;
+          const diag = this.error(
+            bothUnnamed
+              ? `two impls of trait '${decl.traitName}' for '${tName}' overlap — coherence: one trait has one impl per type, so the second block never dispatches and the bound reads twice`
+              : `two impls of trait '${decl.traitName}' for '${tName}' bind 'Rhs' to the same type ('${typeName(binding)}') — coherence keys an impl by trait, type and right-hand type: one binding has one impl; give one a different right-hand type (write it in the trait's type-argument list, 'impl ${decl.traitName}[<type>] for ${tName}') or remove one`,
+            decl.span,
+            "E0207",
+            { data: { fix: "remove-impl" } },
+          );
+          this.noteOn(diag, prior.span, "the earlier impl of the same pair sits here");
+          return;
+        }
+      } else {
+        const priorSpan = this.traitImpls.get(decl.traitName)?.get(tName);
+        if (priorSpan !== undefined) {
+          const diag = this.error(
+            `two impls of trait '${decl.traitName}' for '${tName}' overlap — coherence: one trait has one impl per type, so the second block never dispatches and the bound reads twice`,
+            decl.span,
+            "E0207",
+            { data: { fix: "remove-impl" } },
+          );
+          this.noteOn(diag, priorSpan, "the earlier impl of the same pair sits here");
+          return;
+        }
       }
       const base = targetType.kind === "struct" || targetType.kind === "enum" ? targetType.def.genericBase : undefined;
       if (base !== undefined) {
-        const template = this.genericTraitImpls.get(base)?.get(decl.traitName);
-        if (template !== undefined) {
+        const templates = this.genericTraitImpls.get(base)?.get(decl.traitName) ?? [];
+        for (const template of templates) {
+          if (!isBinaryOperatorTrait(decl.traitName)) {
+            const diag = this.error(
+              `two impls of trait '${decl.traitName}' for '${tName}' overlap — coherence: the template 'impl ${decl.traitName} for ${base}[T]' already makes every instantiation of '${base}' satisfy the trait, and this concrete impl names one of them twice`,
+              decl.span,
+              "E0207",
+              { data: { fix: "remove-impl" } },
+            );
+            this.noteOn(diag, template.span, "the template impl sits here");
+            return;
+          }
+          // The template's binding, instantiated at this concrete target's
+          // arguments: the un-named spelling binds `Rhs` to the instance
+          // (this very target), the written one resolves under the
+          // instance's bindings. A coincidence is the overlap the law
+          // refuses; a difference is the second legal impl.
+          const templateArg = template.traitTypeArgs?.[0];
+          let templateRhs: RhoType = targetType;
+          if (templateArg !== undefined) {
+            const genericDecl = this.genericStructs.get(base) ?? this.genericEnums.get(base)!;
+            const instance = targetType as StructType | EnumType;
+            const prev = this.typeBindings;
+            const bindings = new Map<string, RhoType>();
+            (genericDecl.typeParams ?? []).forEach((p, i) => bindings.set(p, instance.def.typeArgs![i]!));
+            this.typeBindings = bindings;
+            try {
+              const resolved = this.resolveTypeExpr(templateArg);
+              if (resolved.kind !== "error") templateRhs = resolved;
+            } finally {
+              this.typeBindings = prev;
+            }
+          }
+          const binding = rhsExplicit ? rhsBinding! : targetType;
+          if (!typesEqual(templateRhs, binding)) continue;
+          const bothUnnamed = (template.traitTypeArgs?.length ?? 0) === 0 && !rhsExplicit;
           const diag = this.error(
-            `two impls of trait '${decl.traitName}' for '${tName}' overlap — coherence: the template 'impl ${decl.traitName} for ${base}[T]' already makes every instantiation of '${base}' satisfy the trait, and this concrete impl names one of them twice`,
+            bothUnnamed
+              ? `two impls of trait '${decl.traitName}' for '${tName}' overlap — coherence: the template 'impl ${decl.traitName} for ${base}[T]' already makes every instantiation of '${base}' satisfy the trait, and this concrete impl names one of them twice`
+              : `two impls of trait '${decl.traitName}' for '${tName}' bind 'Rhs' to the same type ('${typeName(binding)}') — coherence keys an impl by trait, type and right-hand type: the template ${implBlockHeaderSpelling(template, base)} already answers the pair; give one a different right-hand type or remove one`,
             decl.span,
             "E0207",
             { data: { fix: "remove-impl" } },
@@ -881,6 +1049,11 @@ return class extends Base {
     }
 
     const implementedNames = new Set<string>();
+    // The signatures this impl's methods registered under, by written name —
+    // the completeness loop reads the required method's signature here when
+    // the methods-table row went to another binding impl (the dot-call
+    // surface's single row).
+    const methodSigs = new Map<string, FnSignature>();
     const requiredNames = traitDecl !== undefined ? traitDecl.methods.map((req) => req.name) : [];
     for (const method of decl.methods) {
       this.lintName(method.name, method.nameSpan, "function");
@@ -1122,7 +1295,28 @@ return class extends Base {
         // field-wise in and out.
       }
       const primaryMangled = `${tName}__${method.name}`;
-      const mangled = primaryMangled;
+      // The binary operator traits' mangled key carries the impl's `Rhs`
+      // binding when the header spelled it (`V__mul$f64`) — two impls of one
+      // trait for one type never collide. The un-named spelling keeps the
+      // plain key every existing impl registered under; a same-binding pair
+      // already refused at the coherence key, and a suffixed key cannot
+      // collide with the plain one (the explicit spelling coinciding with
+      // the un-named binding is that same refused pair).
+      const isRhsTrait = traitDecl !== undefined && isBinaryOperatorTrait(traitDecl.name);
+      const mangled =
+        isRhsTrait && rhsExplicit
+          ? overloadMangledName(primaryMangled, [{ type: rhsBinding! }])
+          : primaryMangled;
+      // The dot-call surface's row: the type's `Self`-binding impl is the
+      // canonical reader (`a.mul(b)` resolves the un-named impl, exactly the
+      // surface a single impl has always had). An explicit-Rhs impl takes
+      // the row only when no entry registered before it — the operator
+      // itself resolves over the full binding set either way.
+      const rhsEntriesSoFar =
+        traitDecl !== undefined && isRhsTrait
+          ? this.operatorRhsEntries.get(traitDecl.name)?.get(tName) ?? []
+          : [];
+      const writesMethodRow = !isRhsTrait || !rhsExplicit || rhsEntriesSoFar.length === 0;
       // The iterator trait's adoption carve (the record's section 12): a
       // trait impl's member beside an inherent method of the same name is
       // the trait's — the impl's `next` registering while a plain method
@@ -1245,7 +1439,7 @@ return class extends Base {
       const sig: FnSignature = {
         name: indexOverloadJoin
           ? overloadMangledName(primaryMangled, params)
-          : primaryMangled,
+          : mangled,
         nameSpan: method.nameSpan,
         params,
         returnType,
@@ -1296,6 +1490,7 @@ return class extends Base {
       }
       this.functions.set(sig.name, sig);
       this.fnDecls.set(sig.name, method);
+      methodSigs.set(method.name, sig);
       // The adoption carve: the mangled slot already carried the inherent
       // method's fnOrder entry — the impl's member replaces its body in
       // place, never a second push (one mangled name lowers once). A fresh
@@ -1310,7 +1505,7 @@ return class extends Base {
         members.push(sig);
         byName.set(method.name, members);
         this.indexOverloads.set(tName, byName);
-      } else {
+      } else if (writesMethodRow) {
         typeMethods.set(method.name, sig);
       }
     }
@@ -1333,7 +1528,7 @@ return class extends Base {
           );
           continue;
         }
-        const implSig = typeMethods.get(req.name);
+        const implSig = typeMethods.get(req.name) ?? methodSigs.get(req.name);
         if (implSig === undefined && req.params[0]?.isSelf !== true) {
           // A receiverless requirement's member registered in the
           // receiverless table, not the methods table (no receiver to
@@ -1405,6 +1600,44 @@ return class extends Base {
             );
           }
         }
+      }
+      // The binary operator traits' conformance: the impl's method takes its
+      // right operand by the binding the header makes — the written type
+      // argument (`impl Mul[f64]`'s method takes `f64`), or the implementing
+      // type for the un-named spelling (the `Self` binding every existing
+      // operator impl spells). A mismatching parameter is the misbinding the
+      // header's own spelling refuses, with the two cures named.
+      if (isBinaryOperatorTrait(traitDecl.name)) {
+        const binding = rhsExplicit ? rhsBinding! : targetType;
+        for (const req of traitDecl.methods) {
+          const implSig = methodSigs.get(req.name);
+          const rhsParamType = implSig?.params[1]?.type;
+          if (rhsParamType === undefined || typesEqual(rhsParamType, binding)) continue;
+          this.error(
+            rhsExplicit
+              ? `method '${req.name}' takes its right operand by '${typeName(rhsParamType)}', but this impl's header binds 'Rhs' to '${typeName(binding)}' — the impl of a binary operator trait takes the right operand by the binding its header spells: take the parameter by '${typeName(binding)}', or change the header to 'impl ${decl.traitName}[${typeName(rhsParamType)}] for ${tName}'`
+              : `method '${req.name}' takes its right operand by '${typeName(rhsParamType)}', but this impl binds 'Rhs' to 'Self' — an impl that names no right-hand type in its header takes the right operand by the implementing type ('${typeName(binding)}'): take the parameter by '${typeName(binding)}', or spell the binding ('impl ${decl.traitName}[${typeName(rhsParamType)}] for ${tName}')`,
+            implSig!.nameSpan,
+            "E0230",
+          );
+        }
+        // The operator resolution's registry entry: one row per impl, keyed
+        // by trait and type, carrying the binding and the registered method
+        // key. `a op b` reads the rows to answer the operand pair — an
+        // exact `Rhs` match beats the un-named `Self` binding.
+        const reqSig = methodSigs.get(traitDecl.methods[0]!.name);
+        const byTrait = this.operatorRhsEntries.get(traitDecl.name) ?? new Map<string, OperatorRhsEntry[]>();
+        const list = byTrait.get(tName) ?? [];
+        list.push({
+          decl,
+          rhs: binding,
+          explicit: rhsExplicit,
+          ...(reqSig !== undefined ? { mangled: reqSig.name, returnType: reqSig.returnType } : {}),
+          span: decl.span,
+          header: implBlockHeaderSpelling(decl, tName),
+        });
+        byTrait.set(tName, list);
+        this.operatorRhsEntries.set(traitDecl.name, byTrait);
       }
     }
 
@@ -1625,8 +1858,10 @@ return class extends Base {
       if (found !== undefined) return found.nameSpan;
     }
     for (const template of this.genericTraitImpls.get(baseName)?.values() ?? []) {
-      const found: FnDecl | undefined = template.methods.find((m: FnDecl) => m.name === methodName);
-      if (found !== undefined) return found.nameSpan;
+      for (const entry of template) {
+        const found: FnDecl | undefined = entry.methods.find((m: FnDecl) => m.name === methodName);
+        if (found !== undefined) return found.nameSpan;
+      }
     }
     return undefined;
   }
@@ -2222,8 +2457,45 @@ export function implBlockHeaderSpelling(decl: ImplDecl, baseName: string): strin
   const target = decl.targetType.kind === "NamedType" ? decl.targetType.name : baseName;
   const args = decl.targetType.kind === "NamedType" ? decl.targetType.typeArgs.map((a) => (a.kind === "NamedType" ? a.name : "<...>")) : [];
   const list = decl.typeParams !== undefined && decl.typeParams.length > 0 ? `[${implBoundsText(decl.typeParamBounds)}]` : "";
-  const traitPart = decl.traitName !== undefined ? `${decl.traitName} for ` : "";
+  // The trait's written type arguments ride the header's spelling (`impl
+  // Mul[f64] for NdArray[T]` — the Rhs binding is part of the impl's
+  // identity); the From/TryFrom pair spell their source type the same way.
+  const traitArgs =
+    decl.traitTypeArgs !== undefined && decl.traitTypeArgs.length > 0
+      ? `[${decl.traitTypeArgs.map(formatTraitArgForNote).join(", ")}]`
+      : "";
+  const traitPart = decl.traitName !== undefined ? `${decl.traitName}${traitArgs} for ` : "";
   return `impl${list} ${traitPart}${target}[${args.join(", ")}]`;
+}
+
+/**
+ * The written form of a trait header's type argument, for the diagnostics
+ * (the templates' arguments may name the block's parameters).
+ */
+function formatTraitArgForNote(te: TypeExpr): string {
+  if (te.kind === "NamedType") {
+    return te.typeArgs.length > 0
+      ? `${te.name}[${te.typeArgs.map(formatTraitArgForNote).join(", ")}]`
+      : te.name;
+  }
+  if (te.kind === "ConstArgTypeExpr") return "<const>";
+  return "<type>";
+}
+
+/**
+ * The structural equality of two WRITTEN type expressions, the
+ * template-vs-template Rhs overlap test: two templates whose written
+ * bindings spell the same type (`Mul[f64]` and `Mul[f64]`) refuse at the
+ * second declaration, whatever the spans say. Name-structural only — the
+ * written forms the checker already validated in scope.
+ */
+function writtenTypeExprsEqual(a: TypeExpr, b: TypeExpr): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "NamedType" && b.kind === "NamedType") {
+    if (a.name !== b.name || a.typeArgs.length !== b.typeArgs.length) return false;
+    return a.typeArgs.every((arg, i) => writtenTypeExprsEqual(arg, b.typeArgs[i]!));
+  }
+  return false;
 }
 
 /** The bounds' diagnostic text (`T: Dtype + Show, U: Clone`); empty when none. */

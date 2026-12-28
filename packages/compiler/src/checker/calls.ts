@@ -682,11 +682,18 @@ return class extends Base {
     const def = concrete.kind === "struct" || concrete.kind === "enum" ? concrete.def : undefined;
     const base = def?.genericBase;
     if (base !== undefined) {
-      const template = this.genericTraitImpls.get(base)?.get(provider.traitName);
+      // Coherence admits several impls of one trait for one head (their
+      // Rhs bindings differ); the receiverless member materializes from the
+      // first template whose bounds the instance's arguments carry — the
+      // same gate hasTraitImpl walks, one candidate per binding.
+      const templates = this.genericTraitImpls.get(base)?.get(provider.traitName) ?? [];
+      const template = templates.find(
+        (t) =>
+          t.typeParamBounds === undefined || t.typeParamBounds.length === 0 ||
+          this.boundsCarriedByArgs(t.typeParamBounds, def?.typeArgs ?? [], this.genericParamsOf(base)),
+      );
       if (
-        template !== undefined &&
-        (template.typeParamBounds === undefined || template.typeParamBounds.length === 0 ||
-          this.boundsCarriedByArgs(template.typeParamBounds, def?.typeArgs ?? [], this.genericParamsOf(base)))
+        template !== undefined
       ) {
         const tmplMethod = template.methods.find((m) => m.name === member);
         if (tmplMethod !== undefined && (tmplMethod.typeParams?.length ?? 0) > 0) {
@@ -741,7 +748,12 @@ return class extends Base {
     if (base === undefined) return undefined;
     const args = def?.typeArgs;
     if (args === undefined) return undefined;
-    const template = this.genericTraitImpls.get(base)?.get(provider.traitName);
+    // Coherence admits several impls of one trait for one head (their Rhs
+    // bindings differ); the concrete receiverless member materializes from
+    // the first template declaring it whose bounds the instance's
+    // arguments carry.
+    const candidates = this.genericTraitImpls.get(base)?.get(provider.traitName) ?? [];
+    const template = candidates.find((t) => t.methods.some((m) => m.name === member));
     if (template === undefined) return undefined;
     const method = template.methods.find((m) => m.name === member);
     if (method === undefined || (method.typeParams?.length ?? 0) > 0) return undefined;

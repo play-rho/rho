@@ -28,6 +28,7 @@ import {
   Pattern,
   StringLitExpr,
   TryExpr,
+  TypeExpr,
   TypeParamBound,
   WhileStmt,
 } from "../ast.js";
@@ -488,6 +489,66 @@ export interface GenericImplEntry {
    * fixes the argument tuple's constant exactly.
    */
   fixedConst?: (ConstArgValue | undefined)[];
+}
+
+/**
+ * One binary operator trait impl's right-hand binding, the operator
+ * resolution's registry entry (`operatorRhsEntries`). A concrete impl's
+ * entry answers both halves eagerly (`rhs`, `mangled`); a generic template's
+ * entry carries the written binding and the block, and the operator site
+ * resolves `rhs` per instance before the pair match. `explicit` distinguishes
+ * the header-spelled binding (`impl Mul[f64] for V`) from the un-named
+ * impl's `Self` binding — the pair match reads an exact explicit match
+ * before the `Self` one.
+ */
+export interface OperatorRhsEntry {
+  /** The impl block the entry came from (the diagnostics' note target). */
+  decl: ImplDecl;
+  /**
+   * The concrete impl's resolved `Rhs` type (the header's type argument, or
+   * the implementing type itself for the un-named spelling). Undefined on a
+   * template entry: the binding resolves per instance (`rhsExpr` under the
+   * instance's bindings, or the instance itself when un-named).
+   */
+  rhs?: RhoType;
+  /** The template's written binding (`impl[T] Mul[Vec2[T]]`'s `Vec2[T]`). */
+  rhsExpr?: TypeExpr;
+  /** True when the impl header spelled the binding in the trait's type-argument list. */
+  explicit: boolean;
+  /** The concrete impl's registered method key (`V__mul`, `V__mul$f64`). */
+  mangled?: string;
+  /** The concrete impl method's answer (the trait law pins it to `Self`). */
+  returnType?: RhoType;
+  /** Where the impl sits — the note a refusal or an ambiguity attaches. */
+  span: Span;
+  /** The impl header's spelling (`impl Mul[f64] for NdArray[T]`), for the diagnostics. */
+  header: string;
+}
+
+/**
+ * One resolvable operator impl for a left-operand type, the pair
+ * resolution's candidate: the `Rhs` binding resolved at the left type (a
+ * concrete impl answers eagerly; a template's written binding resolves per
+ * instance), and the materialization that answers the registered method
+ * signature. Enumeration never materializes — the expected-type probe and
+ * the pair match read `rhs` alone — so a refusing site names the candidate
+ * bindings without compiling anything.
+ */
+export interface OperatorImplCandidate {
+  /** The impl's `Rhs` binding, resolved at the left operand's type. */
+  rhs: RhoType;
+  /** True when the header spelled the binding (the exact-match class). */
+  explicit: boolean;
+  /** The concrete impl's registered signature (undefined on a template). */
+  sig?: FnSignature;
+  /** The registered method key (undefined on a template). */
+  mangled?: string;
+  /** The impl header's spelling, for the diagnostics. */
+  header: string;
+  /** Where the impl sits — the note an ambiguity attaches. */
+  span: Span;
+  /** The method signature, materializing a template entry when needed. */
+  materialize(span: Span): FnSignature | undefined;
 }
 
 /**

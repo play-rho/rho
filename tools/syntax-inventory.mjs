@@ -522,6 +522,14 @@ export const SYNTAX_INVENTORY = [
     sections: ["Receiverless members", "Supertraits"],
   },
   {
+    file: "operator-rhs.rho",
+    group: "composite",
+    spellings: ["impl[T] Mul[f64] for Arr[T] { }", "impl[T] Mul for Arr[T] { }", "impl Mul[f64] for Reg { }"],
+    spec: ["operator right-hand types", "Rhs", "the right operand's type picks the binding"],
+    readme: [],
+    sections: ["Generics", "Operator right-hand types"],
+  },
+  {
     file: "const-generics.rho",
     group: "composite",
     spellings: [

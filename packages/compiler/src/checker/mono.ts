@@ -77,7 +77,7 @@ import {
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { implMethodShellOf } from "./impl-sig.js";
-import { indexNoTrapAnswer } from "./trait-decls.js";
+import { indexNoTrapAnswer, isBinaryOperatorTrait } from "./trait-decls.js";
 import { traitMethodSlotOf, traitMethodTemplateOf } from "./trait-template.js";
 import { mainStatusShape, resultMainShape } from "./coverage.js";
 import { TS_IDENTIFIER, TS_RESERVED } from "../dts.js";
@@ -533,8 +533,9 @@ return class extends Base {
     methodName: string,
     span: Span,
     wantTrait?: string,
+    wantRhs?: RhoType,
   ): FnSignature | undefined {
-    const template = traitMethodTemplateOf(this, instance, methodName, wantTrait);
+    const template = traitMethodTemplateOf(this, instance, methodName, wantTrait, wantRhs);
     if (template === undefined) return undefined;
     const { base, traitName, method, genericDecl, bindings, impl: templateImpl } = template;
     const traitConstBindings = new Map<string, ConstArgValue>();
@@ -547,7 +548,7 @@ return class extends Base {
       bindings.set(param, instance.def.typeArgs![i]!);
     });
 
-    const slot = traitMethodSlotOf(this, instance, traitName, methodName, method);
+    const slot = traitMethodSlotOf(this, instance, traitName, methodName, method, template.rhs, template.rhsExplicit);
     if (slot === undefined) return undefined;
     if (slot.taken) return slot.existing; // already materialized for this instance
     const { mangled, req, typeMethods } = slot;
@@ -611,6 +612,24 @@ return class extends Base {
         "E0230",
       );
     }
+    // The binary operator traits' conformance, per instance: the impl
+    // method takes its right operand by the binding the template's header
+    // makes — the written type argument resolved at this instance, or the
+    // instance itself for the un-named spelling. The same law the concrete
+    // collector judges at its declaration, judged here with concrete
+    // bindings (a parameter spelling a projection of the block's own
+    // parameters resolves per instance).
+    if (isBinaryOperatorTrait(traitName) && sig.params[1] !== undefined) {
+      if (!typesEqual(sig.params[1]!.type, template.rhs)) {
+        this.error(
+          template.rhsExplicit
+            ? `method '${methodName}' takes its right operand by '${typeName(sig.params[1]!.type)}', but the impl's header binds 'Rhs' to '${typeName(template.rhs)}' — the impl of a binary operator trait takes the right operand by the binding its header spells`
+            : `method '${methodName}' takes its right operand by '${typeName(sig.params[1]!.type)}', but this impl binds 'Rhs' to 'Self' ('${typeName(template.rhs)}') — an impl that names no right-hand type in its header takes the right operand by the implementing type`,
+          method.nameSpan,
+          "E0230",
+        );
+      }
+    }
 
     // The iterator adoption carve (traitMethodSlotOf's): a mangled slot
     // taken by an inherent `next` keeps its fnOrder position — the trait's
@@ -622,7 +641,12 @@ return class extends Base {
     if (!overwrite) {
       this.fnOrder.push(mangled);
     }
-    typeMethods.set(methodName, sig);
+    // The dot-call row: only the binding's canonical template writes it (the
+    // un-named `Self`-binding impl when one exists, else the first entry) —
+    // the operator itself resolves over the full binding set either way.
+    if (template.recordsMethodRow) {
+      typeMethods.set(methodName, sig);
+    }
     this.pendingInstances.push({
       mangled,
       decl: clone,
@@ -657,7 +681,7 @@ return class extends Base {
     const base = instance.def.genericBase;
     if (base === undefined || instance.def.typeArgs === undefined) return out;
     const traitName = wantTrait ?? "Index";
-    const impl = this.genericTraitImpls.get(base)?.get(traitName);
+    const impl = (this.genericTraitImpls.get(base)?.get(traitName) ?? [])[0];
     if (impl === undefined) return out;
     const members = impl.methods.filter((m) => m.name === methodName).slice(1);
     if (members.length === 0) return out;
@@ -2450,8 +2474,10 @@ return class extends Base {
     const bases = new Set<string>([...this.genericImpls.keys(), ...this.genericTraitImpls.keys()]);
     for (const base of bases) {
       const traitNames = new Map<string, string>();
-      for (const impl of this.genericTraitImpls.get(base)?.values() ?? []) {
-        for (const method of impl.methods) traitNames.set(method.name, impl.traitName ?? "trait");
+      for (const entries of this.genericTraitImpls.get(base)?.values() ?? []) {
+        for (const impl of entries) {
+          for (const method of impl.methods) traitNames.set(method.name, impl.traitName ?? "trait");
+        }
       }
       // A trait impl template covers every instance of the base, so its
       // method names collide with every inherent pattern's same-named

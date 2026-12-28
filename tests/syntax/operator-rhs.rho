@@ -1,0 +1,114 @@
+// title: operator right-hand types — the ten binary traits take the right operand's type
+
+import "std/test";
+
+// A dense-array-shaped pair over one generic type: the scalar binding rides
+// the trait's type argument on the impl header, the array binding the
+// un-named `Self` one. Two impls of `Mul` for `Arr[T]`, legal because their
+// `Rhs` bindings differ.
+struct Arr[T] {
+  data: Array[T],
+}
+
+impl[T] Mul[f64] for Arr[T] {
+  fn mul(self, other: f64) -> Arr[T] {
+    let mut out = Array.new[T]();
+    for x in self.data {
+      out.push(x * other);
+    }
+    return Arr[T] { data: out };
+  }
+}
+
+impl[T] Mul for Arr[T] {
+  fn mul(self, other: Arr[T]) -> Arr[T] {
+    let n = if self.data.len() < other.data.len() { self.data.len() } else { other.data.len() };
+    let mut out = Array.new[T]();
+    for i in 0..n {
+      out.push(self.data[i] * other.data[i]);
+    }
+    return Arr[T] { data: out };
+  }
+}
+
+// A concrete type carrying two bindings of one trait, the shift pair beside
+// them: the coherence key is (trait, type, Rhs), so four impls of four
+// (trait, binding) pairs coexist on one struct.
+struct Reg {
+  bits: i32,
+}
+
+impl Mul[f64] for Reg {
+  fn mul(self, other: f64) -> Reg {
+    return Reg { bits: self.bits + 1 };
+  }
+}
+
+impl Mul[Reg] for Reg {
+  fn mul(self, other: Reg) -> Reg {
+    return Reg { bits: self.bits * other.bits };
+  }
+}
+
+impl Shl[i32] for Reg {
+  fn shl(self, count: i32) -> Reg {
+    return Reg { bits: self.bits << count };
+  }
+}
+
+impl Shr[i32] for Reg {
+  fn shr(self, count: i32) -> Reg {
+    return Reg { bits: self.bits >> count };
+  }
+}
+
+// A bounded generic consumes the trait: the bound keeps its plain shape and
+// the operator inside resolves by the operand pair per instantiation.
+fn dot[T: Mul](a: Arr[T], b: Arr[T]) -> f64 {
+  let p = a * b;
+  let mut total = 0.0;
+  for x in p.data {
+    total += x;
+  }
+  return total;
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // Array-scalar and array-array through the two bindings of one type; an
+  // exact Rhs match beats the Self binding at every site.
+  let a: Arr[f64] = Arr { data: [1.0, 2.0, 3.0] };
+  let scaled = a * 2.0;
+  s.eq("array-scalar rides the scalar-Rhs binding", 3, scaled.data.len());
+  s.eq("the scalar binding computes per element", 6.0, scaled.data[2]);
+  let product = a * scaled;
+  s.eq("array-array rides the Self binding", 8.0, product.data[1]);
+  s.eq("a chain resolves each operator by its own pair", 8.0, (a * (a * 2.0)).data[1]);
+
+  // The compound form through each binding, the resolved impl answering the
+  // place's type.
+  let mut m = a;
+  m *= 3.0;
+  s.eq("compound through the scalar binding", 9.0, m.data[2]);
+  m *= product;
+  s.eq("compound through the Self binding", 162.0, m.data[2]);
+
+  // The concrete type's four impls: each operator resolves by its pair.
+  let r = Reg { bits: 6 };
+  s.eq("a scalar-Rhs impl on a concrete type", 7, (r * 1.5).bits);
+  s.eq("a Self-spelled Rhs binding beside the scalar one", 36, (r * r).bits);
+  s.eq("the shift traits carry their own bindings", 24, (r << 2).bits);
+  s.eq("both shift directions on one type", 3, (r << 2 >> 3).bits);
+
+  // The generic consumer: T: Mul admits the type carrying two bindings and
+  // the body resolves by the pair.
+  s.eq("a bounded generic resolves the pair per instantiation", 28.0, dot(a, scaled));
+
+  // The un-named spelling is the Self binding at the use site: a method
+  // value and the dot-call read the Self-binding impl's row.
+  s.eq("the dot-call reads the Self-binding impl's row", 8.0, a.mul(scaled).data[1]);
+
+  println(s.report());
+  s.exitCode()
+}

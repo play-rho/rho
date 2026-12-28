@@ -105,6 +105,47 @@ impl Add for Vec2 {
   diagnostic (`type 'V' has no impl of 'Add'; 'x += y' needs one`), as does an
   ordering operator on a type without `impl Cmp`.
 
+### Operator right-hand types
+
+The ten binary operator traits — `Add`, `Sub`, `Mul`, `Div`, `Rem`, `BitAnd`,
+`BitOr`, `BitXor`, `Shl`, `Shr` — carry an associated type `Rhs`, the right
+operand's type. An impl that does not name the binding binds `Rhs` to `Self`
+(the shape every same-type operator impl writes), and an impl that names it
+spells the binding in the trait's type-argument list on the impl header —
+the scalar operand of a numeric type rides it:
+
+```rho
+impl[T: Dtype] Mul[f64] for NdArray[T] {
+  fn mul(self, other: f64) -> NdArray[T] { ... }
+}
+```
+
+- Coherence keys an operator impl by trait, implementing type and `Rhs`
+  binding: two impls of one trait for one type are legal when their bindings
+  differ (`Mul[f64]` and the bare `Mul` over one array type) and refuse with
+  the overlap error when they coincide. Bounds never specialize — a bounded
+  impl block's law holds here unchanged, one impl per binding whatever the
+  block's bounds spell.
+- `a * b` resolves by BOTH operand types: the left operand's type picks the
+  trait's impl set for the type, and the right operand's type picks the
+  binding — an exact `Rhs` match beats the `Self` binding. No accepting impl
+  refuses naming the bindings the type's impls make. A compound assignment
+  `x *= y` resolves the same way, and the resolved impl answers `x`'s type
+  (the trait law pins every operator method's return to `Self`), so the
+  write-back is the place's own type whatever binding served the value.
+- The impl's method takes its right operand by the binding its header
+  spells: `impl Mul[f64] for V` takes `other: f64`, the un-named impl takes
+  `other: V`, and a mismatching parameter refuses naming both spellings.
+- `Eq` and `Cmp` keep their same-type law and carry no `Rhs` (both operands
+  one type, `bool` and `i32` answers), `Neg` is unary — a comparison that
+  answers a mask is an ordinary function, not an operator. The primitive law
+  is untouched: an operator trait is never implemented for a primitive, and
+  the traits keep their static-only form (the associated type keeps every
+  `dyn` out). A bound keeps its plain shape — `T: Add` admits every impl
+  binding the instantiation carries, and the bound position takes no type
+  argument (`T: Add[f64]` refuses at the parser); the right-hand-specific
+  algorithm is the generic impl block's to spell.
+
 ### Generics
 
 - `struct Pair[T]`, `enum Tree[T]` (recursion included) and `fn id[T](x: T) -> T` are

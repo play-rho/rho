@@ -173,6 +173,7 @@ describe("tree-sitter rho lockstep", () => {
       ["string interpolation with format spec", 'fn f(v: f64) -> string {\n  "${v:.2} and ${v:08}"\n}\n'],
       ["generics with bounds", 'struct Box[T: Draw + Hashable] {\n  item: T,\n}\ntrait Draw {\n  fn draw(self) -> string;\n}\n'],
       ["trait impl with type arguments", 'impl From[i32] for f64 {\n  fn from(v: i32) -> f64 {\n    v as f64\n  }\n}\n'],
+      ["operator impl with right-hand type argument", 'struct Arr[T] {\n  data: Array[T],\n}\nimpl[T] Mul[f64] for Arr[T] {\n  fn mul(self, other: f64) -> Arr[T] {\n    return Arr[T] { data: self.data };\n  }\n}\n'],
       ["value struct and dyn trait", 'value struct Pixel {\n  a: i32,\n}\nfn f(ps: Array[dyn Draw]) -> i32 {\n  ps.len()\n}\ntrait Draw {}\n'],
       ["labeled loops and break label", 'fn f() -> i32 {\n  outer: for i in 0..4 {\n    inner: while true {\n      break outer;\n    }\n  }\n  0\n}\n'],
       ["while let and if let", 'fn f() -> i32 {\n  let mut i = 0;\n  while let Some(c) = "ab".charAt(i) {\n    i += 1;\n  }\n  if let Some(v) = "ab".charAt(0) {\n    return v as i32;\n  }\n  0\n}\n'],

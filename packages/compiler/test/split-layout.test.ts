@@ -221,12 +221,11 @@ describe("the split packages' layout law", () => {
           // and the members' bound-carry resolution — the candidate gate's
           // pure predicate and the E0254 refusal beside it (2845 lines
           // measured on this union).
-          // +10 more (2846 → 2856): the receiverless-members landing grew
-          // checker/items.ts with the dyn why-voice's receiverless clause
-          // and the member-shape law's comment (2852 lines measured on this
-          // union).
-          lines <= 2856,
-          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2856; the monolith is reforming`,
+          // both landings grew the file: the receiverless why-voice's clause
+          // and the operator voice's first position in the dyn chain (2856 lines
+          // measured on this union).
+          lines <= 2861,
+          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2861; the monolith is reforming`,
         );
       }
     }

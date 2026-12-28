@@ -30,8 +30,9 @@ import {
   firstUnsupportedTupleElem,
   intFloatMixHint,
 } from "./int-literals.js";
-import { BINARY_OPERATOR_TRAITS, COMPOUND_BINARY_OP } from "./trait-decls.js";
+import { BINARY_OPERATOR_TRAITS, COMPOUND_BINARY_OP, OPERATOR_TRAIT_SPECS, isBinaryOperatorTrait } from "./trait-decls.js";
 import { SIMD_FAMILY_OPERATORS } from "./surfaces.js";
+import type { OperatorImplCandidate } from "./records.js";
 
 export function WithOperators<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
@@ -270,7 +271,11 @@ return class extends Base {
    * accept every compound operator, strings accept only `+=`, and a user
    * struct/enum with the matching operator-trait impl lowers the statement to
    * that impl call (the result is assigned back to the place, mirroring
-   * `x = x op y`).
+   * `x = x op y`). The compound form resolves by BOTH operands like the
+   * binary form — `x *= 2.0` rides the scalar-`Rhs` impl when one is
+   * registered — and the resolved impl answers the place's type (the trait
+   * law pins every operator method's return to `Self`), so the write-back is
+   * the place's own type whatever binding served the value.
    */
   checkCompoundAssign(stmt: AssignStmt, op: AssignOp, placeType: RhoType, valueType: RhoType, span: Span): void {
     if (op === "=" || placeType.kind === "error" || valueType.kind === "error") return;
@@ -284,20 +289,58 @@ return class extends Base {
       const binaryOp = COMPOUND_BINARY_OP[op]!;
       const dispatch = BINARY_OPERATOR_TRAITS[binaryOp]!;
       const tName = typeName(placeType);
-      const sig = this.resolveOperatorImpl(placeType, binaryOp, stmt.span);
-      if (sig === undefined) {
+      const candidates = this.operatorImplCandidates(placeType, dispatch.trait);
+      let sig: FnSignature | undefined;
+      if (candidates.length <= 1) {
+        // The one-impl law, unchanged: the impl's parameter type is the
+        // value's law, the value unifies against it.
+        sig = candidates.length === 1
+          ? candidates[0]!.materialize(stmt.span) ?? this.resolveOperatorImpl(placeType, binaryOp, stmt.span)
+          : this.resolveOperatorImpl(placeType, binaryOp, stmt.span);
+        if (sig === undefined) {
+          this.error(
+            `type '${tName}' has no impl of '${dispatch.trait}'; 'x ${op} y' needs one`,
+            stmt.span,
+            "E0230",
+          );
+          return;
+        }
+        const rhsParam = sig.params[1];
+        if (rhsParam !== undefined) {
+          this.unify(valueType, rhsParam.type, span, `right operand of '${op}'`);
+        }
+        this.compoundAssignCalls.set(stmt, sig.name);
+        return;
+      }
+      // The pair law: the value's type picks the impl — an exact explicit
+      // binding beats the un-named `Self` binding — and the resolved impl
+      // answers the place's type (every operator trait's method returns
+      // `Self`), which is what the write-back needs.
+      const explicitMatches = candidates.filter((c) => c.explicit && typesEqual(c.rhs, valueType));
+      const selfMatches = candidates.filter((c) => !c.explicit && typesEqual(c.rhs, valueType));
+      const matches = explicitMatches.length > 0 ? explicitMatches : selfMatches;
+      if (matches.length === 0) {
         this.error(
-          `type '${tName}' has no impl of '${dispatch.trait}'; 'x ${op} y' needs one`,
+          this.operatorPairRefusal(binaryOp, dispatch.trait, tName, valueType, candidates),
           stmt.span,
           "E0230",
         );
         return;
       }
-      // The impl method takes the right operand by the trait's declared type
-      // (`Self` throughout), so the value must match it exactly.
-      const rhsParam = sig.params[1];
-      if (rhsParam !== undefined) {
-        this.unify(valueType, rhsParam.type, span, `right operand of '${op}'`);
+      if (matches.length > 1) {
+        const diag = this.error(
+          `the operand pair ('${tName}', '${typeName(valueType)}') matches two impls of '${dispatch.trait}' for '${tName}' — '${matches[0]!.header}' and '${matches[1]!.header}' both bind 'Rhs' to '${typeName(valueType)}' for this instance, and the call cannot pick (equally specific) — give one a different right-hand type or remove one`,
+          stmt.span,
+          "E0207",
+          { data: { fix: "remove-impl" } },
+        );
+        this.noteOn(diag, matches[1]!.span, "the second impl of the same binding sits here");
+        return;
+      }
+      const chosen = matches[0]!;
+      sig = chosen.materialize(stmt.span);
+      if (sig === undefined || sig.traitName !== dispatch.trait) {
+        return;
       }
       this.compoundAssignCalls.set(stmt, sig.name);
       return;
@@ -352,11 +395,136 @@ return class extends Base {
       const r = recv as StructType | EnumType;
       sig = this.instantiateGenericMethod(r, dispatch.method, span);
       if (sig === undefined) {
-        sig = this.instantiateGenericTraitMethod(r, dispatch.method, span);
+        sig = this.instantiateGenericTraitMethod(r, dispatch.method, span, dispatch.trait);
       }
     }
     if (sig === undefined || sig.traitName !== dispatch.trait) return undefined;
     return sig;
+  }
+
+  /**
+   * The binary operator trait's impls for `recv`, one candidate per `Rhs`
+   * binding, resolved at the receiver's type. The enumeration never
+   * materializes: a concrete entry answers from the registry, a template
+   * entry resolves its written binding under the instance's bindings. The
+   * pair match (`a op b` resolves by left and right) reads the candidates;
+   * a single-candidate site keeps the expected-type pass byte-identical to
+   * the one-impl law every existing program rides.
+   */
+  operatorImplCandidates(recv: RhoType, traitName: string): OperatorImplCandidate[] {
+    if (!isBinaryOperatorTrait(traitName)) return [];
+    if (recv.kind !== "struct" && recv.kind !== "enum") return [];
+    const tName = typeName(recv);
+    const methodName = OPERATOR_TRAIT_SPECS.find((s) => s.trait === traitName)?.method ?? "";
+    const out: OperatorImplCandidate[] = [];
+    // The concrete impls: the registry's rows carry the resolved binding and
+    // the registered key.
+    const concrete = this.operatorRhsEntries.get(traitName)?.get(tName) ?? [];
+    for (const entry of concrete) {
+      if (entry.rhs === undefined) continue;
+      const sig = entry.mangled !== undefined ? this.functions.get(entry.mangled) : undefined;
+      out.push({
+        rhs: entry.rhs,
+        explicit: entry.explicit,
+        ...(sig !== undefined ? { sig } : {}),
+        ...(entry.mangled !== undefined ? { mangled: entry.mangled } : {}),
+        header: entry.header,
+        span: entry.span,
+        materialize: () => (entry.mangled !== undefined ? this.functions.get(entry.mangled) : undefined),
+      });
+    }
+    // The generic templates: the registry's rows keyed by the base name;
+    // the written binding resolves at this instance.
+    const base = (recv as StructType | EnumType).def.genericBase;
+    if (base !== undefined) {
+      const templates = this.operatorRhsEntries.get(traitName)?.get(base) ?? [];
+      for (const entry of templates) {
+        const r = recv as StructType | EnumType;
+        let rhs: RhoType = recv;
+        if (entry.rhsExpr !== undefined) {
+          const genericDecl = this.genericStructs.get(base) ?? this.genericEnums.get(base);
+          const params = genericDecl?.typeParams ?? [];
+          const prev = this.typeBindings;
+          const bindings = new Map<string, RhoType>();
+          (r.def.typeArgs ?? []).forEach((arg, i) => bindings.set(params[i] ?? `#${i}`, arg));
+          this.typeBindings = bindings;
+          try {
+            const resolved = this.resolveTypeExpr(entry.rhsExpr);
+            if (resolved.kind !== "error") rhs = resolved;
+          } finally {
+            this.typeBindings = prev;
+          }
+        }
+        out.push({
+          rhs,
+          explicit: entry.explicit,
+          header: entry.header,
+          span: entry.span,
+          materialize: (span: Span) => {
+            // The template's binding, resolved at this instance (an un-named
+            // template binds `Rhs` to the instance itself) — the `wantRhs`
+            // the shared template lookup matches against.
+            let wantRhs: RhoType = r;
+            if (entry.rhsExpr !== undefined) {
+              const genericDecl = this.genericStructs.get(base) ?? this.genericEnums.get(base);
+              const params = genericDecl?.typeParams ?? [];
+              const prev = this.typeBindings;
+              const bindings = new Map<string, RhoType>();
+              (r.def.typeArgs ?? []).forEach((arg, i) => bindings.set(params[i] ?? `#${i}`, arg));
+              this.typeBindings = bindings;
+              try {
+                const resolved = this.resolveTypeExpr(entry.rhsExpr);
+                if (resolved.kind === "error") return undefined;
+                wantRhs = resolved;
+              } finally {
+                this.typeBindings = prev;
+              }
+            }
+            return this.instantiateGenericTraitMethod(r, methodName, span, traitName, wantRhs);
+          },
+        });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * The refusal when no impl of the trait accepts the operand pair: the
+   * candidates' bindings are the pair's honest menu, each spelled the way
+   * the impl header spells it.
+   */
+  operatorPairRefusal(
+    op: BinaryOp,
+    traitName: string,
+    tName: string,
+    rightType: RhoType,
+    candidates: OperatorImplCandidate[],
+  ): string {
+    const bindings = candidates
+      .map((c) => (c.explicit ? `'${typeName(c.rhs)}'` : `'Self' ('${typeName(c.rhs)}')`))
+      .join(" and ");
+    return `no impl of '${traitName}' for '${tName}' accepts the operand pair ('${tName}', '${typeName(rightType)}') — the operator resolves by both operand types, and the trait's impls for this type bind 'Rhs' to ${bindings}: make the right operand one of those types, or write 'impl ${traitName}[${typeName(rightType)}] for ${tName}' beside them`;
+  }
+
+  /**
+   * The expected type a compound assignment's VALUE checks against, before
+   * `checkCompoundAssign` resolves the impl: the place's `Rhs`-binding impl
+   * spells it. A single impl answers its binding (the `Self`-binding impls
+   * answer the place's own type — today's law unchanged); several impls
+   * leave the value unchecked (the pair resolves by the value's own type);
+   * no impl keeps the place's type so the refusal teaches unchanged.
+   */
+  compoundValueExpected(placeType: RhoType, op: AssignOp): RhoType | undefined {
+    if (op === "<<=" || op === ">>=") return undefined;
+    if (op === "=") return placeType;
+    const binaryOp = COMPOUND_BINARY_OP[op];
+    if (binaryOp === undefined) return placeType;
+    if (placeType.kind !== "struct" && placeType.kind !== "enum") return placeType;
+    const dispatch = BINARY_OPERATOR_TRAITS[binaryOp]!;
+    const candidates = this.operatorImplCandidates(placeType, dispatch.trait);
+    if (candidates.length === 1) return candidates[0]!.rhs;
+    if (candidates.length === 0) return placeType;
+    return undefined;
   }
 
   /**
@@ -367,6 +535,13 @@ return class extends Base {
    * law, the compiler-provided structural walk is the impl, synthesized on
    * demand exactly as a Show printer is — a user impl declared anywhere in
    * the module registered before any body check, so it always wins.
+   *
+   * The pair law: `a op b` resolves by the left operand's type AND the right
+   * operand's type — an exact `Rhs` binding beats the un-named `Self`
+   * binding, and no accepting impl refuses naming the bindings the type's
+   * impls make. A single-candidate site keeps the expected-type pass
+   * (the right operand checks against the impl's parameter, literals and
+   * struct literals infer exactly as they always have).
    */
   checkOperatorBinary(
     expr: BinaryExpr,
@@ -376,24 +551,71 @@ return class extends Base {
   ): RhoType {
     const dispatch = BINARY_OPERATOR_TRAITS[op]!;
     const tName = typeName(leftType);
-    let sig = this.resolveOperatorImpl(leftType, op, expr.span);
+    const candidates = this.operatorImplCandidates(leftType, dispatch.trait);
+    let sig: FnSignature | undefined;
+    if (candidates.length === 0) {
+      sig = this.resolveOperatorImpl(leftType, op, expr.span);
+    } else if (candidates.length === 1) {
+      sig = candidates[0]!.materialize(expr.span) ?? this.resolveOperatorImpl(leftType, op, expr.span);
+    }
     if (
       sig === undefined &&
+      candidates.length === 0 &&
       (leftType.kind === "struct" || leftType.kind === "enum") &&
       (dispatch.trait === "Eq" || dispatch.trait === "Cmp")
     ) {
       const r = leftType as StructType | EnumType;
       sig = dispatch.trait === "Eq" ? this.ensureEqDefault(r, expr.span) : this.ensureCmpDefault(r, expr.span);
     }
-    if (sig === undefined) {
+    if (sig === undefined && candidates.length <= 1) {
       this.error(this.operatorRefusal(op, dispatch.trait, tName, leftType, expr.span), expr.span, "E0230");
       this.checkExpr(expr.right, undefined);
       return { kind: "error" };
     }
-    const rhsParam = sig.params[1];
-    const rightType = this.checkExpr(expr.right, rhsParam?.type);
-    if (rhsParam !== undefined) {
-      this.unify(rightType, rhsParam.type, expr.right.span, `right operand of '${op}'`);
+    if (candidates.length <= 1) {
+      // The one-impl law, unchanged: the right operand checks against the
+      // impl's parameter type and unifies.
+      const rhsParam = sig!.params[1];
+      const rightType = this.checkExpr(expr.right, rhsParam?.type);
+      if (rhsParam !== undefined) {
+        this.unify(rightType, rhsParam.type, expr.right.span, `right operand of '${op}'`);
+      }
+      this.operatorCalls.set(expr, sig!.name);
+      return sig!.returnType;
+    }
+    // The pair law: the right operand's type picks the impl — an exact
+    // explicit binding beats the un-named `Self` binding.
+    const rightType = this.checkExpr(expr.right, undefined);
+    if (rightType.kind === "error") return { kind: "error" };
+    const explicitMatches = candidates.filter((c) => c.explicit && typesEqual(c.rhs, rightType));
+    const selfMatches = candidates.filter((c) => !c.explicit && typesEqual(c.rhs, rightType));
+    const matches = explicitMatches.length > 0 ? explicitMatches : selfMatches;
+    if (matches.length === 0) {
+      this.error(
+        this.operatorPairRefusal(op, dispatch.trait, tName, rightType, candidates),
+        expr.span,
+        "E0230",
+      );
+      return { kind: "error" };
+    }
+    if (matches.length > 1) {
+      // Two impls whose bindings coincide for this pair (a written-vs-
+      // instantiated coincidence the declaration-time structural compare
+      // cannot see): the call cannot pick, and the coherence voice names
+      // both headers.
+      const diag = this.error(
+        `the operand pair ('${tName}', '${typeName(rightType)}') matches two impls of '${dispatch.trait}' for '${tName}' — '${matches[0]!.header}' and '${matches[1]!.header}' both bind 'Rhs' to '${typeName(rightType)}' for this instance, and the call cannot pick (equally specific) — give one a different right-hand type or remove one`,
+        expr.span,
+        "E0207",
+        { data: { fix: "remove-impl" } },
+      );
+      this.noteOn(diag, matches[1]!.span, "the second impl of the same binding sits here");
+      return { kind: "error" };
+    }
+    const chosen = matches[0]!;
+    sig = chosen.materialize(expr.span);
+    if (sig === undefined || sig.traitName !== dispatch.trait) {
+      return { kind: "error" };
     }
     this.operatorCalls.set(expr, sig.name);
     return sig.returnType;
