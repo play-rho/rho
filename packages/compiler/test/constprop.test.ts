@@ -5,10 +5,12 @@ import { performance } from "node:perf_hooks";
 import { churnReading, revalidateWallPin, skipOnLoadedMachine, skipOnSaturatedMachine, skipWallPin } from "./wall-pins.js";
 
 /**
- * Scalar constant folding/propagation + block-local GVN (constprop.ts). The
- * pass sits between inlining and bounds-check elision, so every pin here
- * runs the REAL pipeline: `compile` + IR inspection + execution. The pins
- * cover, per the pass's own header laws:
+ * Constant propagation + GVN (the constprop step — the legacy MIR pass
+ * today, the structured-SSA engine under `optPipeline: "oir"` as the
+ * owner's 2026-12-28 move lands). The pass sits between inlining and
+ * bounds-check elision, so every pin here runs the REAL pipeline:
+ * `compile` + IR inspection + execution. The pins cover, per the pass's
+ * own header laws:
  *
  * - exactness: every folded value is bit-for-bit what the emitted wasm
  *   instruction would answer (i32 wrap, i64 wrap, shift-count masking, the
@@ -19,14 +21,21 @@ import { churnReading, revalidateWallPin, skipOnLoadedMachine, skipOnSaturatedMa
  *   NaN or +-Infinity keep the instruction;
  * - casts mirror the emitter's convert table (trunc_sat, saturating
  *   float->byte, wrap masks, bit-preserving reinterpret);
- * - GVN-lite: a computation computed twice with identical operand values in
- *   one region computes once, and NOT across loop boundaries; a computation
- *   whose result feeds a `storeLocal` (a loop-counter step spell) is never
- *   rewritten — the downstream step gates match the `storeLocal <- binop`
- *   spell one producer deep;
+ * - GVN: a computation computed twice with identical operand values in one
+ *   scope computes once; a computation whose destination is a loop
+ *   carrier's hand-off (the induction step spell) is never rewritten — the
+ *   downstream step gates match the canonical update spelling;
  * - constants flow through inlining (literal returns and literal arguments),
  *   and the pass's bounded cleanup removes exactly the producers its own
  *   rewrites orphaned — the balance verifier re-checks every module here.
+ *
+ * The pins are spelled engine-agnostically on purpose: the fold-chain
+ * witnesses that assert a folded CONSTANT's presence give the constant a
+ * live reader (a `print` call), because the moved engine's orphan cleanup
+ * removes a write-only const whose every reader folded away too — the
+ * whole condition chain collapses to its folded answer — and the
+ * exactness witness needs a reader to survive into the IR under either
+ * engine.
  */
 
 /** Compile and run main, asserting a clean compile, RC balance and no leaks. */
@@ -203,10 +212,14 @@ describe("constprop: integer exactness (wrap, masks, shifts)", () => {
   if big == -2147483648 && wrapped == 0 { 7 } else { 0 }
 }`);
     assert.equal(value, 7);
-    // And the IR carries the folded constants, not the operations.
+    // The IR carries the folded constants, not the operations: the prints
+    // give the folded constants their readers (the condition chain alone
+    // folds to its answer and the orphan cleanup removes write-only consts).
     const result = compile(`fn main() -> i32 {
   let big = 2147483647 + 1;
   let wrapped = big * 2;
+  print(big);
+  print(wrapped);
   if big == -2147483648 && wrapped == 0 { 7 } else { 0 }
 }`);
     assert.equal(hasBinop(result.ir!, "main", "add", "i32"), false);
@@ -227,6 +240,8 @@ describe("constprop: integer exactness (wrap, masks, shifts)", () => {
     const result = compile(`fn main() -> i64 {
   let big = 9223372036854775807i64 + 1i64;
   let min = 0i64 - 9223372036854775807i64 - 1i64;
+  print(big);
+  print(min);
   if big == min { 42 } else { 0 }
 }`);
     assert.equal(hasBinop(result.ir!, "main", "add", "i64"), false, "i64 adds folded");
@@ -262,8 +277,11 @@ describe("constprop: integer exactness (wrap, masks, shifts)", () => {
 
 describe("constprop: float honesty and bit-exactness", () => {
   it("folds -1.0 * 0.0 to bit-exact -0.0", () => {
+    // The print is the -0.0 const's reader (the comparison chain below
+    // folds to its answer; the orphan cleanup removes write-only consts).
     const result = compile(`fn main() -> i32 {
   let x = -1.0 * 0.0;
+  print(x);
   if x == 0.0 { 1 } else { 0 }
 }`);
     assert.equal(result.ok, true);
@@ -317,8 +335,10 @@ describe("constprop: casts mirror the emitter's convert table", () => {
   if w == 232 && u == 255.0 && back == 1.5 { 12 } else { 0 }
 }`);
     assert.equal(value, 12);
+    // The print keeps the folded byte constant's reader.
     const result = compile(`fn main() -> i32 {
   let w = 1000 as byte;
+  print(w);
   if w == 232 { 1 } else { 0 }
 }`);
     assert.ok(intConsts(result.ir!, "main").includes(232), "1000 as byte folds to 232");
@@ -482,13 +502,20 @@ describe("constprop: block-local GVN", () => {
 }`), 56);
   });
 
-  it("GVN is block-local: identical sums on either side of a loop both stay", async () => {
-    // Two loops, each computing x * y: the computations sit in different
-    // regions, so both survive (constants would fold; these are opaque).
+  it("GVN is dominance-scoped: identical sums on either side of a loop both stay", async () => {
+    // Two sibling loops, each computing x * y over opaque values: the
+    // computations sit in scopes that do not dominate each other, so both
+    // survive — the second loop's body is not dominated by the first's,
+    // and neither can common into the other. (The operands are array
+    // reads on purpose: constant operands would take the folding path
+    // and the moved engine folds the whole product away.)
     let muls = 0;
     const result = compile(`fn main() -> i32 {
-  let mut x = 1;
-  let mut y = 2;
+  let mut a: Array[i32] = Array.new(2, 0);
+  a.set(0, 1);
+  a.set(1, 2);
+  let x = a.get(0);
+  let y = a.get(1);
   let mut s = 0;
   let mut i = 0;
   while i < 3 { s += x * y; i += 1; }

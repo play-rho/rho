@@ -22,13 +22,29 @@
  *     rounding, and a `reinterpret`-free build's only lawful NaN
  *     producers — division by zero and the math builtins).
  *
+ * The corpus runs over TWO AXES:
+ *
+ * - **The opt level, explicit**: `speed`, `size` and `none` — every
+ *   corpus program compiles at every level, not just the fixture's
+ *   slice. At `none` the OIR step stands down, so its bytes must equal
+ *   the legacy bytes exactly — a free extra assertion the gate carries.
+ * - **The SIMD surface, on and off**: `on` is the default build; `off`
+ *   compiles with `build: { features: [] }` — the baseline surface the
+ *   features tier law defines (project.ts's checker gate and the
+ *   vectorizer's by-capability refusal both read it). The off axis is
+ *   the loop passes' own regression net: the vectorizer stands down and
+ *   every loop still runs through the OIR-converted bodies. A program
+ *   that CALLS the SIMD surface refuses with E0300 under the off build;
+ *   both engines must refuse identically (the refusal is the surface
+ *   law, and a one-engine refusal is a divergence).
+ *
  * The corpus is every program the repo's own legs already exercise: the
  * byte-identity fixture's corpus (tools/byteidentity.mjs's enumeration —
  * the examples at every opt level, the vectorizer-active shape, the
  * tests corpora slice, the switch variants), the whole `examples/`
- * directory, and the `tests/examples/*.test.rho` pin suites. At
- * `--opt none` the OIR step stands down, so its bytes must equal the
- * legacy bytes exactly — a free extra assertion the gate carries.
+ * directory at every opt level, the `tests/examples/*.test.rho` pin
+ * suites at every opt level, and the dedicated parity pins at every opt
+ * level.
  *
  * The two legs are one engine (Node's WebAssembly) under two
  * pipelines — the gate that clears flips a configuration, not a code
@@ -36,18 +52,20 @@
  * (tools/oir-parity.test.mjs) drives over a representative subset and
  * the full-sweep runner:
  *
- *   node tools/oir-parity.mjs            # the whole corpus
- *   node tools/oir-parity.mjs <filter>   # one label substring, the way
- *                                        # wasmparity.mjs filters
+ *   node tools/oir-parity.mjs                          # the whole corpus, both axes
+ *   node tools/oir-parity.mjs <filter>                 # one label substring
+ *   node tools/oir-parity.mjs --record <path> [filter] # also write the A/B record
  *
  * The unfiltered run is the gate: the tally's divergences and compile
- * errors must be 0. The machine's load is recorded with the run (the
- * compile-twice legs are CPU-bound; on a saturated machine the WALLS
- * are meaningless but the verdicts are not — parity is bytes, never
- * time).
+ * errors must be 0. With `--record`, the run writes the A/B record the
+ * migration's evidence law names (lab/results/oir-parity-<date>.json:
+ * the engines, the corpus, the per-comparison verdicts and the tally).
+ * The machine's load is recorded with the run (the compile-twice legs
+ * are CPU-bound; on a saturated machine the WALLS are meaningless but
+ * the verdicts are not — parity is bytes, never time).
  */
 
-import { readFileSync, readdirSync, statSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { readFileSync, readdirSync, statSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -315,14 +333,16 @@ fn main() -> i32 {
 ];
 
 /** A standalone program compiled at one engine spelling: the CLI's
- * single-file compile shape, the wasmparity corpus's own. */
-function standalone(label, file, engine) {
+ * single-file compile shape, the wasmparity corpus's own. `extra` rides
+ * the axis runner (the SIMD-off build's features list). */
+function standalone(label, file, engine, extra) {
   const source = readFileSync(file, "utf8");
   const compiled = compileProject(source, {
     path: file,
     resolve: diskResolver(),
     scopes: [{ dir: dirname(file), dependencies: repoDependencyTable() }],
     ...(engine === "oir" ? { optPipeline: "oir" } : {}),
+    ...extra,
   });
   return {
     ok: compiled.result.ok === true,
@@ -334,7 +354,7 @@ function standalone(label, file, engine) {
 
 /** One `tests/examples/*.test.rho` suite compiled the way the
  * example-tests leg compiles them (the dependency-unit table). */
-function testSuite(label, file, engine) {
+function testSuite(label, file, engine, extra) {
   const source = readFileSync(file, "utf8");
   const compiled = compileProject(source, {
     path: file,
@@ -343,6 +363,7 @@ function testSuite(label, file, engine) {
     resolve: diskResolver(),
     dependencyUnits: ["test"],
     ...(engine === "oir" ? { optPipeline: "oir" } : {}),
+    ...extra,
   });
   return {
     ok: compiled.result.ok === true,
@@ -359,7 +380,7 @@ function testSuite(label, file, engine) {
  * the fixture's own programs — with the full result (not just the bytes)
  * so both engines' diagnostics and counters are visible.
  */
-function compileFixture(source, name, opts, engine) {
+function compileFixture(source, name, opts, engine, extra) {
   const compiled = compileProject(source, {
     path: join(ROOT, "examples", `${name}.rho`),
     modulePath: `corpus/${name}.rho`,
@@ -367,6 +388,7 @@ function compileFixture(source, name, opts, engine) {
     resolve: diskResolver(),
     ...opts,
     ...(engine === "oir" ? { optPipeline: "oir" } : {}),
+    ...extra,
   });
   return resultOf(compiled.result);
 }
@@ -390,22 +412,25 @@ const VEC_ZIP_SOURCE = `fn main() -> i32 {
 }`;
 
 /**
- * One corpus entry: `{ label, compile(engine) }` — the engine is
- * "legacy" (the default pipeline) or "oir". Compilation happens at most
- * once per engine per entry per run (the callers cache).
+ * One corpus entry: `{ label, compile(engine, extra) }` — the engine is
+ * "legacy" (the default pipeline) or "oir"; `extra` is the axis runner's
+ * build option (the SIMD-off axis's features list), never an engine or
+ * level override. Compilation happens at most once per axis per engine
+ * per entry per run (the caller caches nothing; each axis compiles its
+ * own modules).
  */
 function byteidentityEntries() {
   const entries = [];
   const push = (label, compile) => entries.push({ label, compile });
   for (const example of EXAMPLES) {
     for (const opt of ["speed", "size", "none"]) {
-      push(`fixture/examples/${example}@${opt}`, (engine) =>
-        compileFixture(exampleSource(example), example, { opt }, engine));
+      push(`fixture/examples/${example}@${opt}`, (engine, extra) =>
+        compileFixture(exampleSource(example), example, { opt }, engine, extra));
     }
   }
   for (const opt of ["speed", "size", "none"]) {
-    push(`fixture/inline/vec-zip@${opt}`, (engine) =>
-      compileFixture(VEC_ZIP_SOURCE, "vec-zip", { opt }, engine));
+    push(`fixture/inline/vec-zip@${opt}`, (engine, extra) =>
+      compileFixture(VEC_ZIP_SOURCE, "vec-zip", { opt }, engine, extra));
   }
   const testsDir = join(ROOT, "tests", "examples");
   const testScopes = [{ dir: testsDir, dependencies: repoDependencyTable() }];
@@ -415,7 +440,7 @@ function byteidentityEntries() {
     for (const opt of ["speed", "size", "none"]) {
       push(
         `fixture/tests/${file}@${opt}`,
-        (engine) => {
+        (engine, extra) => {
           const compiled = compileProject(source, {
             path,
             modulePath: `corpus/${file}`,
@@ -424,18 +449,19 @@ function byteidentityEntries() {
             dependencyUnits: ["test"],
             ...(opt === undefined ? {} : { opt }),
             ...(engine === "oir" ? { optPipeline: "oir" } : {}),
+            ...extra,
           });
           return resultOf(compiled.result);
         },
       );
     }
   }
-  push("fixture/examples/arc-dial@speed+ab-off", (engine) =>
-    compileFixture(exampleSource("arc-dial"), "arc-dial", { opt: "speed", ...ALL_AB_OFF }, engine));
-  push("fixture/examples/loops@speed+ab-off", (engine) =>
-    compileFixture(exampleSource("loops"), "loops", { opt: "speed", ...ALL_AB_OFF }, engine));
-  push("fixture/examples/fibonacci@none+tailcall-off", (engine) =>
-    compileFixture(exampleSource("fibonacci"), "fibonacci", { opt: "none", tailCallOpt: false }, engine));
+  push("fixture/examples/arc-dial@speed+ab-off", (engine, extra) =>
+    compileFixture(exampleSource("arc-dial"), "arc-dial", { opt: "speed", ...ALL_AB_OFF }, engine, extra));
+  push("fixture/examples/loops@speed+ab-off", (engine, extra) =>
+    compileFixture(exampleSource("loops"), "loops", { opt: "speed", ...ALL_AB_OFF }, engine, extra));
+  push("fixture/examples/fibonacci@none+tailcall-off", (engine, extra) =>
+    compileFixture(exampleSource("fibonacci"), "fibonacci", { opt: "none", tailCallOpt: false }, engine, extra));
   return entries;
 }
 
@@ -450,8 +476,11 @@ function resultOf(result) {
 
 /**
  * The whole differential corpus, in a stable order: the byte-identity
- * fixture's enumeration, then every `examples/*.rho`, then the
- * `tests/examples/*.test.rho` suites, then the dedicated pins.
+ * fixture's enumeration, then every `examples/*.rho` at every opt
+ * level, then the `tests/examples/*.test.rho` suites at every opt
+ * level, then the dedicated pins at every opt level. Each entry's label
+ * carries its level (`@speed` / `@size` / `@none`); the SIMD axis rides
+ * the comparison, not the label.
  */
 export function differentialCorpus() {
   const programs = [];
@@ -461,7 +490,12 @@ export function differentialCorpus() {
     if (name.endsWith(".rho")) {
       const file = join(examplesDir, name);
       if (statSync(file).isFile()) {
-        programs.push({ label: `examples/${name}`, compile: (engine) => standalone(`examples/${name}`, file, engine) });
+        for (const opt of ["speed", "size", "none"]) {
+          programs.push({
+            label: `examples/${name}@${opt}`,
+            compile: (engine, extra) => standalone(`examples/${name}`, file, engine, { opt, ...extra }),
+          });
+        }
       }
     }
   }
@@ -469,22 +503,31 @@ export function differentialCorpus() {
   for (const name of readdirSync(testsDir).sort()) {
     if (name.endsWith(".rho")) {
       const file = join(testsDir, name);
-      programs.push({ label: `tests/examples/${name}`, compile: (engine) => testSuite(name, file, engine) });
+      for (const opt of ["speed", "size", "none"]) {
+        programs.push({
+          label: `tests/examples/${name}@${opt}`,
+          compile: (engine, extra) => testSuite(name, file, engine, { opt, ...extra }),
+        });
+      }
     }
   }
   for (const pin of PINS) {
-    programs.push({
-      label: pin.label,
-      compile: (engine) => {
-        const compiled = compileProject(pin.source, {
-          path: join(ROOT, "tools", ".oir-parity-pin.rho"),
-          resolve: diskResolver(),
-          scopes: [{ dir: ROOT, dependencies: repoDependencyTable() }],
-          ...(engine === "oir" ? { optPipeline: "oir" } : {}),
-        });
-        return resultOf(compiled.result);
-      },
-    });
+    for (const opt of ["speed", "size", "none"]) {
+      programs.push({
+        label: `${pin.label}@${opt}`,
+        compile: (engine, extra) => {
+          const compiled = compileProject(pin.source, {
+            path: join(ROOT, "tools", ".oir-parity-pin.rho"),
+            resolve: diskResolver(),
+            scopes: [{ dir: ROOT, dependencies: repoDependencyTable() }],
+            opt,
+            ...(engine === "oir" ? { optPipeline: "oir" } : {}),
+            ...extra,
+          });
+          return resultOf(compiled.result);
+        },
+      });
+    }
   }
   return programs;
 }
@@ -577,42 +620,84 @@ function head(buf, at = 0) {
 }
 
 /**
- * One program through both pipelines. Verdict classes:
- *
- *   ok             — clean under both: statuses, both streams and the
- *                    exit leak count agree
- *   ok-trap        — both pipelines failed the run the same way; the
- *                    pre-failure stdout agrees bit-for-bit
- *   unbind-both    — both pipelines' modules declare an import set the
- *                    leg cannot bind (an extern the host does not carry)
- *                    — excluded, named, never counted green
- *   no-main        — a library unit: nothing to run (compile parity only)
- *   compile-error  — one pipeline failed to compile (a gate failure)
- *   divergence     — the parity failure; `kind` names the drift
+ * The SIMD-off axis's build options: the baseline surface — a build
+ * whose features list omits "simd" rejects every SIMD call at its site
+ * (the checker's E0300) and stands the vectorizer down by capability.
  */
-export async function parityEntry(entry) {
-  const legacy = entry.compile("legacy");
+const SIMD_OFF_BUILD = { build: { features: [] } };
+
+/** One diagnostic list's code sequence, for the refusal-agreement law. */
+function refusalCodes(diagnostics) {
+  return diagnostics.map((d) => `${d.code ?? d.severity}`).join(",");
+}
+
+/**
+ * One program through both pipelines on one SIMD axis (`"on"` — the
+ * default build — or `"off"` — the baseline surface). Verdict classes:
+ *
+ *   ok                — clean under both: statuses, both streams and the
+ *                       exit leak count agree
+ *   ok-trap           — both pipelines failed the run the same way; the
+ *                       pre-failure stdout agrees bit-for-bit
+ *   simd-refused-both — the off build refuses the program's SIMD calls
+ *                       (E0300) under BOTH engines identically — the
+ *                       surface law, named and excluded, never counted
+ *                       green silently
+ *   unbind-both       — both pipelines' modules declare an import set the
+ *                       leg cannot bind (an extern the host does not carry)
+ *                       — excluded, named, never counted green
+ *   no-main           — a library unit: nothing to run (compile parity only)
+ *   compile-error     — a pipeline failed to compile where the law does
+ *                       not name the refusal (a gate failure)
+ *   divergence        — the parity failure; `kind` names the drift
+ */
+export async function parityEntry(entry, simd = "on") {
+  const extra = simd === "off" ? SIMD_OFF_BUILD : undefined;
+  const compileOf = (engine) => entry.compile(engine, extra);
+  const legacy = compileOf("legacy");
   if (!legacy.ok) {
+    const oir = compileOf("oir");
+    const legacyCodes = refusalCodes(legacy.diagnostics);
+    const oirCodes = oir.ok ? "" : refusalCodes(oir.diagnostics);
+    if (!oir.ok && legacyCodes === oirCodes && legacyCodes.includes("E0300")) {
+      return {
+        label: entry.label,
+        simd,
+        class: "simd-refused-both",
+        detail: `the off build refuses the SIMD surface under both engines identically (${legacyCodes})`,
+      };
+    }
+    if (!oir.ok) {
+      return {
+        label: entry.label,
+        simd,
+        class: "compile-error",
+        detail: `both engines refuse, differently — legacy (${legacyCodes}) vs oir (${oirCodes})`,
+      };
+    }
     return {
       label: entry.label,
+      simd,
       class: "compile-error",
       detail: `legacy: ${legacy.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("; ").slice(0, 300)}`,
     };
   }
-  const oir = entry.compile("oir");
+  const oir = compileOf("oir");
   if (!oir.ok) {
     return {
       label: entry.label,
+      simd,
       class: "compile-error",
       detail: `oir: ${oir.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("; ").slice(0, 300)}`,
     };
   }
   // The none-level law: the OIR step stands down there, so the bytes are
-  // the legacy bytes exactly.
+  // the legacy bytes exactly — both SIMD axes.
   const level = /@none/.test(entry.label) ? "none" : undefined;
   if (level === "none" && hashWasm(legacy.wasm) !== hashWasm(oir.wasm)) {
     return {
       label: entry.label,
+      simd,
       class: "divergence",
       kind: "none-level-bytes",
       detail: "the OIR step stood down at the none level but the bytes moved",
@@ -620,15 +705,16 @@ export async function parityEntry(entry) {
   }
   const n1 = await nodeLeg(legacy.wasm);
   if (n1.ended === "no-main") {
-    return { label: entry.label, class: "no-main", detail: "excluded — the unit defines no main; compile parity only" };
+    return { label: entry.label, simd, class: "no-main", detail: "excluded — the unit defines no main; compile parity only" };
   }
   const n2 = await nodeLeg(oir.wasm);
   if (n1.ended === "unbind" || n2.ended === "unbind") {
     if (n1.ended === "unbind" && n2.ended === "unbind" && n1.error === n2.error) {
-      return { label: entry.label, class: "unbind-both", detail: `excluded — neither leg can bind the import set (${n1.error})` };
+      return { label: entry.label, simd, class: "unbind-both", detail: `excluded — neither leg can bind the import set (${n1.error})` };
     }
     return {
       label: entry.label,
+      simd,
       class: "divergence",
       kind: "unbind-drift",
       detail: `one pipeline's module binds and the other's does not (${n1.error ?? "bound"} vs ${n2.error ?? "bound"})`,
@@ -637,6 +723,7 @@ export async function parityEntry(entry) {
   if (n1.ended !== n2.ended) {
     return {
       label: entry.label,
+      simd,
       class: "divergence",
       kind: "ended-drift",
       detail: `legacy ${n1.ended} (${n1.error ?? ""}) vs oir ${n2.ended} (${n2.error ?? ""}); pre-failure stdout ${at(n1.stdout, n2.stdout)}`,
@@ -646,6 +733,7 @@ export async function parityEntry(entry) {
   if (outAt >= 0) {
     return {
       label: entry.label,
+      simd,
       class: "divergence",
       kind: "stdout-drift",
       detail: `stdout differs at byte ${outAt}: legacy ${head(n1.stdout, outAt)} vs oir ${head(n2.stdout, outAt)}`,
@@ -655,6 +743,7 @@ export async function parityEntry(entry) {
   if (errAt >= 0) {
     return {
       label: entry.label,
+      simd,
       class: "divergence",
       kind: "stderr-drift",
       detail: `stderr differs at byte ${errAt}: legacy ${head(n1.stderr, errAt)} vs oir ${head(n2.stderr, errAt)}`,
@@ -663,6 +752,7 @@ export async function parityEntry(entry) {
   if (n1.status !== n2.status) {
     return {
       label: entry.label,
+      simd,
       class: "divergence",
       kind: "status-drift",
       detail: `exit status ${n1.status} under legacy vs ${n2.status} under oir (stdout agrees, ${n1.stdout.length} bytes)`,
@@ -671,6 +761,7 @@ export async function parityEntry(entry) {
   if (n1.ended === "returned" && n1.live !== n2.live) {
     return {
       label: entry.label,
+      simd,
       class: "divergence",
       kind: "leak-drift",
       detail: `__rho_live_objects at exit: legacy ${n1.live} vs oir ${n2.live}`,
@@ -679,6 +770,7 @@ export async function parityEntry(entry) {
   if (n1.ended === "returned" && n1.live !== 0) {
     return {
       label: entry.label,
+      simd,
       class: "divergence",
       kind: "leak",
       detail: `both pipelines leak: ${n1.live} live object(s) at exit`,
@@ -687,6 +779,7 @@ export async function parityEntry(entry) {
   if (n1.ended === "returned") {
     return {
       label: entry.label,
+      simd,
       class: "ok",
       detail: `status ${n1.status}, stdout ${n1.stdout.length}B, stderr ${n1.stderr.length}B, live ${n1.live} — agree`,
       bytesDiffer: hashWasm(legacy.wasm) !== hashWasm(oir.wasm),
@@ -694,6 +787,7 @@ export async function parityEntry(entry) {
   }
   return {
     label: entry.label,
+    simd,
     class: "ok-trap",
     detail: `both pipelines failed the run (${n1.ended}${n1.error ? `: ${n1.error}` : ""}); pre-failure stdout agrees (${n1.stdout.length} bytes)`,
     bytesDiffer: hashWasm(legacy.wasm) !== hashWasm(oir.wasm),
@@ -706,56 +800,92 @@ function at(a, b) {
 }
 
 /**
- * Run the differential over `programs`, calling `onResult` per program.
- * Returns the tally: compared-green (ok + ok-trap), the exclusions, the
- * compile errors and the divergences, with the divergence kinds and the
- * byte-difference count broken out (an OIR pass that produced
- * byte-identical output everywhere would be suspect — the point is to
- * change bytes).
+ * Run the differential over `programs` across the SIMD axes (default
+ * both), calling `onResult` per comparison. Returns the tally: compared
+ * -green (ok + ok-trap), the exclusions, the compile errors and the
+ * divergences, with the divergence kinds and the byte-difference count
+ * broken out (an OIR pass that produced byte-identical output everywhere
+ * would be suspect — the point is to change bytes), plus every verdict
+ * row for the record writer.
  */
-export async function runDifferential(programs, onResult = undefined) {
+export async function runDifferential(programs, onResult = undefined, axes = ["on", "off"]) {
   const tally = {
-    total: programs.length,
+    total: programs.length * axes.length,
     ok: 0,
     okTrap: 0,
+    simdRefusedBoth: 0,
     unbindBoth: 0,
     noMain: 0,
     compileError: 0,
     diverged: 0,
     bytesDiffer: 0,
+    byAxis: {},
   };
   const kinds = {};
-  for (const entry of programs) {
-    const verdict = await parityEntry(entry);
-    if (verdict.class === "ok") tally.ok++;
-    else if (verdict.class === "ok-trap") tally.okTrap++;
-    else if (verdict.class === "unbind-both") tally.unbindBoth++;
-    else if (verdict.class === "no-main") tally.noMain++;
-    else if (verdict.class === "compile-error") tally.compileError++;
-    else {
-      tally.diverged++;
-      kinds[verdict.kind] = (kinds[verdict.kind] ?? 0) + 1;
+  const verdicts = [];
+  for (const simd of axes) {
+    const axisTally = {
+      comparisons: programs.length,
+      ok: 0,
+      "ok-trap": 0,
+      "simd-refused-both": 0,
+      "unbind-both": 0,
+      "no-main": 0,
+      "compile-error": 0,
+      divergence: 0,
+    };
+    tally.byAxis[simd] = axisTally;
+    for (const entry of programs) {
+      const verdict = await parityEntry(entry, simd);
+      verdicts.push(verdict);
+      if (verdict.class === "ok") tally.ok++;
+      else if (verdict.class === "ok-trap") tally.okTrap++;
+      else if (verdict.class === "simd-refused-both") tally.simdRefusedBoth++;
+      else if (verdict.class === "unbind-both") tally.unbindBoth++;
+      else if (verdict.class === "no-main") tally.noMain++;
+      else if (verdict.class === "compile-error") tally.compileError++;
+      else {
+        tally.diverged++;
+        kinds[verdict.kind] = (kinds[verdict.kind] ?? 0) + 1;
+      }
+      if (verdict.bytesDiffer) tally.bytesDiffer++;
+      axisTally[verdict.class]++;
+      onResult?.(verdict);
     }
-    if (verdict.bytesDiffer) tally.bytesDiffer++;
-    onResult?.(verdict);
   }
-  return { tally, kinds };
+  return { tally, kinds, verdicts };
 }
 
-/** The sweep's own main: the whole corpus, a per-divergence report, the gate. */
+/** The sweep's own main: the whole corpus over both axes, a
+ * per-divergence report, the gate, and — with `--record <path>` — the
+ * A/B record the migration's evidence law names. */
 export async function sweepMain(argv) {
-  const filter = argv[2];
+  const args = argv.slice(2);
+  let recordPath;
+  const rest = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--record") {
+      recordPath = args[++i];
+      if (!recordPath) {
+        console.error("oir-parity: --record needs a path");
+        process.exit(2);
+      }
+    } else {
+      rest.push(args[i]);
+    }
+  }
+  const filter = rest[0];
   const all = differentialCorpus();
   const programs = filter ? all.filter((p) => p.label.includes(filter)) : all;
   const load = await import("node:os");
+  const loadStart = load.loadavg();
   console.log(
-    `oir differential sweep — ${programs.length} of ${all.length} corpus programs, loadavg ${load
-      .loadavg()
+    `oir differential sweep — ${programs.length} corpus programs x 2 SIMD axes, loadavg ${loadStart
       .map((x) => x.toFixed(2))
       .join("/")}`,
   );
   const started = Date.now();
-  const { tally, kinds } = await runDifferential(programs, (verdict) => {
+  const { tally, kinds, verdicts } = await runDifferential(programs, (verdict) => {
     if (verdict.class === "ok") return; // the tally line speaks for the green
     const tag =
       verdict.class === "divergence"
@@ -763,17 +893,85 @@ export async function sweepMain(argv) {
         : verdict.class === "compile-error"
           ? "COMPILE"
           : "SKIP";
-    console.log(`${tag} ${verdict.label} [${verdict.class}${verdict.kind ? `/${verdict.kind}` : ""}] ${verdict.detail}`);
+    console.log(
+      `${tag} ${verdict.label} [${verdict.simd}/${verdict.class}${verdict.kind ? `/${verdict.kind}` : ""}] ${verdict.detail}`,
+    );
   });
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   console.log(
-    `oir-parity: ${tally.total} programs — ${tally.ok} parity ok, ${tally.okTrap} failed-under-both (pre-failure stdout agrees), ` +
+    `oir-parity: ${tally.total} comparisons (${programs.length} programs x on/off) — ${tally.ok} parity ok, ` +
+      `${tally.okTrap} failed-under-both (pre-failure stdout agrees), ${tally.simdRefusedBoth} simd-refused-under-both, ` +
       `${tally.unbindBoth} unbindable-under-both, ${tally.noMain} library units, ` +
       `${tally.compileError} compile errors, ${tally.diverged} divergences ` +
       `${Object.keys(kinds).length > 0 ? `(${Object.entries(kinds).map(([k, v]) => `${k} ${v}`).join(", ")})` : ""} — ` +
       `the OIR engine's bytes differ on ${tally.bytesDiffer} of the green entries — ${seconds}s`,
   );
-  process.exit(tally.diverged + tally.compileError > 0 ? 1 : 0);
+  const diverged = tally.diverged + tally.compileError > 0;
+  if (recordPath !== undefined) {
+    writeRecord(recordPath, { loadStart, loadEnd: load.loadavg(), all, programs, tally, kinds, verdicts, seconds, diverged }, load);
+  }
+  process.exit(diverged ? 1 : 0);
+}
+
+/** The A/B record: the engines, the corpus, the method, the machine and
+ * every verdict row — the schema the other lab/results records speak
+ * (date, what, adr, runner, method, machine, then the numbers). */
+function writeRecord(path, { loadStart, loadEnd, all, programs, tally, kinds, verdicts, seconds, diverged }, load) {
+  const record = {
+    date: new Date().toISOString().slice(0, 10),
+    what: "the oir differential gate's widened sweep: the corpus at every opt level (speed, size, none) with SIMD on and off, the structured-SSA pipeline vs the legacy oracle",
+    adr: "spec/internals/optimization-ir.md (decision 4, the differential gate; the owner's 2026-12-28 decision)",
+    runner: "node tools/oir-parity.mjs --record " + path,
+    verdict: diverged ? "RED — the gate broke" : "GREEN — every comparison agrees (or refuses identically under the named law)",
+    engines: {
+      legacy: "the default pipeline (CompileOptions.optPipeline unset, i.e. 'legacy') — the semantic oracle",
+      oir: "the structured-SSA pipeline (CompileOptions.optPipeline: 'oir') — the substrate under migration",
+    },
+    method: {
+      parity: "stdout bytes, stderr bytes, exit status, trap agreement (pre-failure stdout bit-for-bit), __rho_live_objects at exit; the float bit patterns ride the printed bytes (the printer is round-trip exact)",
+      axes: ["simd on: the default build", "simd off: build.features = [] — the baseline surface; the checker refuses every SIMD call (E0300) and the vectorizer stands down by capability"],
+      opt_levels: ["speed", "size", "none"],
+      none_law: "at the none level the OIR step stands down — its bytes must equal the legacy bytes exactly, both SIMD axes",
+      refusal_law: "an E0300 refusal under the off build must come from both engines with the same diagnostic codes; any other compile refusal is a gate failure",
+      exclusions: "unbind-both (an import set the host leg cannot bind) and no-main (library units) are named, never counted green silently",
+    },
+    machine: {
+      platform: `${load.platform()} ${load.arch()} ${load.release()}`,
+      node: process.version,
+      cpus: load.cpus().length,
+      loadavg_start: loadStart,
+      loadavg_end: loadEnd,
+      load_note: "the compile-twice legs are CPU-bound; on a saturated machine the walls are meaningless but the verdicts are not — parity is bytes, never time",
+    },
+    corpus: {
+      programs: programs.length,
+      of_catalog: all.length,
+      comparisons: tally.total,
+      by_prefix: Object.entries(
+        programs.reduce((acc, p) => {
+          const prefix = p.label.split("/")[0];
+          acc[prefix] = (acc[prefix] ?? 0) + 1;
+          return acc;
+        }, {}),
+      ).map(([prefix, n]) => `${prefix}: ${n}`),
+    },
+    tally: {
+      ...tally,
+      kinds,
+      seconds,
+    },
+    verdicts: verdicts.map((v) => ({
+      label: v.label,
+      simd: v.simd,
+      class: v.class,
+      ...(v.kind !== undefined ? { kind: v.kind } : {}),
+      ...(v.bytesDiffer !== undefined ? { bytes_differ: v.bytesDiffer } : {}),
+      detail: v.detail,
+    })),
+  };
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(record, null, 1) + "\n");
+  console.log(`oir-parity: record written to ${path} (${verdicts.length} verdict rows)`);
 }
 
 const ENTRY = fileURLToPath(import.meta.url);

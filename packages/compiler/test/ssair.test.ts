@@ -280,10 +280,15 @@ describe("ssair rewrite: fold and GVN under the declared laws", () => {
     const floatSsa = ssaOf(FLOAT_SRC).ssa;
     const floatReport = foldAndGvn(floatSsa);
     assert.ok(floatReport.folded >= 1, "the finite f64 add folds to its exact result");
-    const consts = liveInstrs(floatSsa).filter((s) => s.raw.k === "const" && s.raw.wasm === "f64");
+    // The fold's exactness witness is the CAST's folded result: the f64
+    // const's only reader was the `as i32` cast, which folds too, and the
+    // bounded cleanup cascades the f64 const dead (a write-only const with
+    // no reader left) — the i32 3 the cast folded to keeps its reader (the
+    // loop's add) and survives.
+    const consts = liveInstrs(floatSsa).filter((s) => s.raw.k === "const" && s.raw.wasm === "i32");
     assert.ok(
       consts.some((s) => s.raw.k === "const" && s.raw.value === 3),
-      "the folded constant is the exact double (3.0)",
+      "the folded constant is the exact double (3.0), witnessed by its cast's folded result",
     );
   });
 

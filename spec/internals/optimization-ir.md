@@ -31,6 +31,49 @@ pipeline, and 0.1.0 is precisely the point where the external contracts
 freeze — so the optimizer's evolution has to be planned instead of
 accidental. This record makes the plan binding.
 
+## Decided by the owner (2026-12-28)
+
+The owner decided the migration's class and shape on 2026-12-28: the
+optimizer moves onto this record's substrate **whole** — one release,
+every optimizing pass, each pass's legacy file deleted in the slice that
+moves it — and the item carrying the move is **blocking**. The group's
+rule classes an architecture defect whose deferral costs more later as
+blocking, not optimization room, and the item is that defect by this
+record's own evidence: the cures item 169 names (callee summaries,
+call-free regions, ranges, strides) are the substrate's natural
+analyses, and written on the legacy shape-matching IR they are one more
+recognizer each — another copy of "this function does not write this
+parameter" beside the ones the borrow passes already carry, and another
+spelling for the bounds proof to match.
+
+The owner first classed the item included — work scheduled inside the
+release, not ahead of it — then asked whether that state leaves passes
+behind and whether the move can be done in one go. It can: the substrate
+already builds every control shape the pipeline lowers (the loop tree
+and the block arguments landed; no function declines for a loop), the
+legacy surface the move replaces is seven files, and the half-migrated
+state is the one the step-2 A/B measured as a cliff — two pipelines, each
+new feature lowered twice, every pass proved twice. The earlier word is
+recorded because it was given, and superseded by this one. The laws the
+decision adds beside decision 4's order, and no dependent item re-opens
+them:
+
+1. **No slice flips a default.** The migration lands as one item whose
+   gate is the last slice; until that gate is green, `legacy` stays the
+   default and the byte-identity baseline exactly as decision 4 states,
+   and `--opt none` never changes.
+2. **A pass's legacy file is deleted in the slice that moves it.** The
+   side-by-side state lives in the differential gate — both engines
+   compile and run every corpus program — never in two live pass files:
+   when a move lands, the legacy pass's work is subsumed, its file goes,
+   and the pins that held its exactness move with it.
+3. **The facts land once, and the moved passes read them.** Decision 3's
+   declared analyses over the block-argument form — the callee
+   summaries, the call-free regions, the alias facts, the ranges on the
+   loop tree — stand behind one query interface; a pass's move replaces
+   its per-shape rescans with the queries, never keeps both beside each
+   other.
+
 ## Decision 1 — structured SSA with block arguments, region at a time
 
 The optimization IR (OIR) is **structured SSA with explicit block
@@ -298,15 +341,42 @@ scalar oracle both pipelines are debugged against.
 
 ## Status
 
-Accepted for the 0.1.x development cycle. Step 1's evidence of shape was
-the compiler test tree's spike; step 2's substrate and pass are
-productionized under `src/oir/` and registered in the pipeline behind the
-internal `optPipeline` configuration, with the differential gate
-(`tools/oir-parity.mjs`, fast leg `tools/oir-parity.test.mjs`) comparing
-the corpus under both engines — `legacy` stays the default and the
-byte-identity baseline until a gate clears. The step-2 surface converts
-straight-line, `if` and `blockScope` bodies only; a `while`-bearing
-function bails to the MIR pass until the loop passes migrate (steps
-3-6), per the round-1/round-2 A/B evidence the decision states. Steps 3
-and later are planned work gated the same way; `--opt none` remains the
-scalar oracle both engines are debugged against.
+Accepted for the 0.1.x development cycle, under the owner's 2026-12-28
+decision above: the optimizer moves whole, and the move is in flight.
+
+- **The substrate converts every function.** The loop surface is in:
+  `while` builds the loop tree and the block arguments over loop-bearing
+  bodies, `switch` models as the multi-way branch, the
+  break/continue/leave edges and the loop-carried borrowed receivers
+  convert, and no function declines for a loop — the pass-level loop
+  decline and the loop bail shapes are gone, and the bail census the
+  pipeline tallies names only the remaining function-level shapes (the
+  compiler suite's census pin holds that tally to the pinned set).
+- **The facts layer is landed.** `src/oir/facts.ts` computes the
+  declared analyses once per function behind one query interface — the
+  callee summaries (`paramWrites`, `paramBorrowable`), the call-free
+  regions, the alias facts, the contiguity shapes, the ranges and the
+  dominating-condition length relations — and the moved passes read the
+  queries instead of re-deriving per-shape recognizers.
+- **The pass moves are in flight in decision 4's order.** Each pass
+  lands behind the differential gate (`tools/oir-parity.mjs`, fast leg
+  `tools/oir-parity.test.mjs` — the corpus at every opt level, SIMD on
+  and off, compared under both engines; its A/B records live under
+  `lab/results/`) and deletes its legacy file in the same slice. The
+  step-2 engine's rewrites carry the moved constprop's own laws now —
+  the bounded orphan cleanup, the agreeing-join merge (a block argument
+  whose every incoming edge hands the same constant folds as that
+  constant; a spill-carried argument never does — the brk routing
+  writes the row after the hands), and the step-spell law's hand-off
+  protection — all gated by the differential sweep. The pipeline flip
+  itself (the constprop descriptor running the moved pass for every
+  engine, the legacy file deleted) is staged behind the bounds pass's
+  move: the moved spelling reads the loop carriers directly in the
+  access calls' index arguments, and the bounds elision's per-shape
+  producer chases do not yet follow (the elision loses on the loop
+  accesses the moved spelling feeds it) — closing that gap is the
+  bounds pass's move onto the facts interface, the migration's next
+  slice, after which the flip lands with the legacy file's deletion.
+  `legacy` stays the default and the byte-identity baseline until the
+  last slice's gate clears; `--opt none` remains the scalar oracle both
+  engines are debugged against.
