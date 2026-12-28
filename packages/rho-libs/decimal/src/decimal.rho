@@ -526,16 +526,12 @@ impl Dec {
     if self.neg && out.len() > self.scale {
       text += "-";
     }
-    let mut i = out.len();
-    while i > self.scale {
-      i -= 1;
+    for i in (self.scale + 1..out.len()).rev() {
       text += "${out[i]}";
     }
     if self.scale > 0 {
       text += ".";
-      i = self.scale;
-      while i > 0 {
-        i -= 1;
+      for i in (0..self.scale).rev() {
         text += "${out[i]}";
       }
     }
@@ -587,9 +583,7 @@ impl Dec {
       sign = "-";
     }
     let mut int = "";
-    let mut i = out.len();
-    while i > self.scale {
-      i -= 1;
+    for i in (self.scale + 1..out.len()).rev() {
       int += "${out[i]}";
       // A comma rides after every third digit counted from the units end,
       // never before the last (lowest) integer digit.
@@ -600,9 +594,7 @@ impl Dec {
     }
     let mut frac = "";
     if self.scale > 0 {
-      let mut j = self.scale;
-      while j > 0 {
-        j -= 1;
+      for j in (0..self.scale).rev() {
         frac += "${out[j]}";
       }
     }
@@ -737,9 +729,7 @@ fn fitDec(mut digs: Array[i32], mut neg: bool, mut scale: i32) -> Dec {
   // The limbs: a small multiply-add per digit, most significant first,
   // every intermediate below 2^34.
   let mut limbs: Array[i64] = Array.new();
-  let mut i = digs.len();
-  while i > 0 {
-    i -= 1;
+  for i in (0..digs.len()).rev() {
     let mut carry = digs[i] as i64;
     for j in 0..limbs.len() {
       let cur = limbs[j] * 10 + carry;
@@ -794,9 +784,7 @@ fn decDigits(d: Dec) -> Array[i32] {
     // One divmod-10 pass over the limbs: quotient overwrites, the
     // remainder is the next digit (least significant first).
     let mut rem: i64 = 0;
-    let mut i = limbs.len();
-    while i > 0 {
-      i -= 1;
+    for i in (0..limbs.len()).rev() {
       let cur = rem << 30 | limbs[i];
       limbs[i] = cur / 10;
       rem = cur % 10;
@@ -872,9 +860,7 @@ fn gtMax(digs: Array[i32]) -> bool {
   if len != 39 {
     return len > 39;
   }
-  let mut i = 39;
-  while i > 0 {
-    i -= 1;
+  for i in (0..39).rev() {
     if digs[i] != MAX_DIGITS[i] {
       return digs[i] > MAX_DIGITS[i];
     }
@@ -886,9 +872,7 @@ fn gtMax(digs: Array[i32]) -> bool {
 // array, the input untouched.
 fn reverseDigits(a: Array[i32]) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
-  let mut i = a.len();
-  while i > 0 {
-    i -= 1;
+  for i in (0..a.len()).rev() {
     out.push(a[i]);
   }
   out
@@ -965,9 +949,7 @@ fn cmpDigits(a: Array[i32], b: Array[i32]) -> i32 {
       1
     };
   }
-  let mut i = la;
-  while i > 0 {
-    i -= 1;
+  for i in (0..la).rev() {
     if a[i] != b[i] {
       return if a[i] < b[i] {
         0 - 1
@@ -1073,9 +1055,7 @@ fn mulDigits(a: Array[i32], b: Array[i32]) -> Array[i32] {
 fn longDivide(num: Array[i32], den: Array[i32]) -> (Array[i32], Array[i32]) {
   let mut rem: Array[i32] = Array.new();
   let mut q: Array[i32] = Array.new();
-  let mut i = num.len();
-  while i > 0 {
-    i -= 1;
+  for i in (0..num.len()).rev() {
     // rem = rem * 10 + the next digit (the new digit is the new low end).
     let mut shifted: Array[i32] = Array.new();
     shifted.push(num[i]);
@@ -1087,23 +1067,19 @@ fn longDivide(num: Array[i32], den: Array[i32]) -> (Array[i32], Array[i32]) {
       rem.pop();
     }
     // The largest trial digit 0..9 whose den*t fits under rem.
-    let mut k = 9;
     let mut found = 0;
-    while k > 0 {
+    for k in (1..=9).rev() {
       let t = mulSmall(den, k);
       if cmpDigits(t, rem) <= 0 {
         rem = subDigits(rem, t);
         found = k;
         break;
       }
-      k -= 1;
     }
     q.push(found);
   }
   let mut out: Array[i32] = Array.new();
-  let mut j = q.len();
-  while j > 0 {
-    j -= 1;
+  for j in (0..q.len()).rev() {
     out.push(q[j]);
   }
   while out.len() > 0 && out[out.len() - 1] == 0 {
@@ -1152,9 +1128,7 @@ fn digitsString(digs: Array[i32]) -> string {
     return "0";
   }
   let mut text = "";
-  let mut i = digs.len();
-  while i > 0 {
-    i -= 1;
+  for i in (0..digs.len()).rev() {
     text += "${digs[i]}";
   }
   text

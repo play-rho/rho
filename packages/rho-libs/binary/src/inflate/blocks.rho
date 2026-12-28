@@ -310,8 +310,7 @@ fn decodeSym(h: Huff, r0: BitR) -> (i32, BitR) {
   let mut code = 0;
   let mut first = 0;
   let mut index = 0;
-  let mut len = 1;
-  while len <= 15 {
+  for len in 1..=15 {
     if r.cnt == 0 {
       r = fill(r, 1);
       if r.bad {
@@ -328,7 +327,6 @@ fn decodeSym(h: Huff, r0: BitR) -> (i32, BitR) {
     }
     index += count;
     first = first + count << 1;
-    len += 1;
   }
   (-1, r)
 }

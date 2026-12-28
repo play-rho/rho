@@ -212,13 +212,11 @@ impl Deque[T] {
   /// Prints `3`, then `1 2`.
   pub fn toFrontArray(self) -> Array[T] {
     let mut out: Array[T] = Array.new();
-    let mut i = 0;
-    while i < self.len {
+    for i in 0..self.len {
       let cell = self.buf[(self.head + i) % self.buf.len()];
       if let Some(v) = cell.v {
         out.push(v);
       }
-      i += 1;
     }
     out
   }
@@ -421,13 +419,11 @@ impl Deque[T] {
     for _ in 0..2 * cap {
       buf.push(hole);
     }
-    let mut i2 = 0;
-    while i2 < self.len {
+    for i2 in 0..self.len {
       let cell = self.buf[(self.head + i2) % cap];
       if let Some(v) = cell.v {
         buf[i2] = Slot { v: Some(v) };
       }
-      i2 += 1;
     }
     self.buf = buf;
     self.head = 0;

@@ -100,10 +100,8 @@ pub fn fillRings(
     let ns = spansOf(rule, xs, dirs, nc, spans);
     // Paint each inside span half-open [xa, xb): a center exactly on xa
     // paints, one exactly on xb does not (THE FILL's seam law).
-    let mut s = 0;
-    while s < ns {
+    for s in 0..ns {
       painted += paintSpan(img, spans[s * 2], spans[s * 2 + 1], y, rr, gg, bb);
-      s += 1;
     }
     y += 1;
   }
@@ -140,14 +138,12 @@ pub fn fillRingsCov(mut mask: image.Mask, poly: Poly, rule: FillRule) -> Result[
       rowAcc[x] = 0.0;
     }
     // The four sub-scanlines: y + 1/8, 3/8, 5/8, 7/8 (THE COVERAGE).
-    let mut q = 0;
-    while q < 4 {
+    for q in 0..4 {
       let sy = y as f64 + (2 * q + 1) as f64 * 0.125;
       let nc = crossingsOf(edges, sy, xs, dirs);
       sortCrossings(xs, dirs, nc);
       let ns = spansOf(rule, xs, dirs, nc, spans);
-      let mut s = 0;
-      while s < ns {
+      for s in 0..ns {
         // The span [xa, xb) the rule walk answers is already the span's
         // own geometric interval (the same continuous space the edges
         // live in); pixel x covers [x, x+1) and accumulates the exact
@@ -166,8 +162,7 @@ pub fn fillRingsCov(mut mask: image.Mask, poly: Poly, rule: FillRule) -> Result[
           if x1c > mask.w {
             x1c = mask.w;
           }
-          let mut xi = x0;
-          while xi < x1c {
+          for xi in x0..x1c {
             let left = if xi as f64 > ga {
               xi as f64
             } else {
@@ -186,12 +181,9 @@ pub fn fillRingsCov(mut mask: image.Mask, poly: Poly, rule: FillRule) -> Result[
               ov = 1.0;
             }
             rowAcc[xi] += ov;
-            xi += 1;
           }
         }
-        s += 1;
       }
-      q += 1;
     }
     // Quantize the row: coverage = sum / 4, the byte round-half-up —
     // floor((sum * 255 + 2) / 4) — clamped for the law's cleanliness (the
@@ -242,8 +234,7 @@ fn polyEdges(poly: Poly) -> Result[Array[f64], GeomErr] {
       }
     };
     if ringEnd - ringStart >= 3 {
-      let mut i2 = ringStart;
-      while i2 < ringEnd {
+      for i2 in ringStart..ringEnd {
         let a = i2;
         let bpt = if i2 + 1 == ringEnd {
           ringStart
@@ -258,7 +249,6 @@ fn polyEdges(poly: Poly) -> Result[Array[f64], GeomErr] {
           edges.push(poly.xy[bpt * 2]);
           edges.push(y1);
         }
-        i2 += 1;
       }
     }
     if ringEnd > ringStart {
@@ -266,8 +256,7 @@ fn polyEdges(poly: Poly) -> Result[Array[f64], GeomErr] {
     }
   }
   if nPts - ringStart >= 3 {
-    let mut i2 = ringStart;
-    while i2 < nPts {
+    for i2 in ringStart..nPts {
       let a = i2;
       let bpt = if i2 + 1 == nPts {
         ringStart
@@ -282,7 +271,6 @@ fn polyEdges(poly: Poly) -> Result[Array[f64], GeomErr] {
         edges.push(poly.xy[bpt * 2]);
         edges.push(y1);
       }
-      i2 += 1;
     }
   }
   Ok(edges)
@@ -330,8 +318,7 @@ fn crossingsOf(edges: Array[f64], sy: f64, mut xs: Array[f64], mut dirs: Array[i
 // Insertion sort of the first `nc` crossings by x, stable — ties keep edge
 // order and every run sorts identically (THE FILL's sort law).
 fn sortCrossings(mut xs: Array[f64], mut dirs: Array[i32], nc: i32) {
-  let mut i3 = 1;
-  while i3 < nc {
+  for i3 in 1..nc {
     let xv = xs[i3];
     let dv = dirs[i3];
     let mut j = i3;
@@ -342,7 +329,6 @@ fn sortCrossings(mut xs: Array[f64], mut dirs: Array[i32], nc: i32) {
     }
     xs[j] = xv;
     dirs[j] = dv;
-    i3 += 1;
   }
 }
 
@@ -412,13 +398,11 @@ fn paintSpan(mut img: image.Image, xa: f64, xb: f64, y: i32, r: i32, g: i32, b: 
     return 0;
   }
   let row = y * img.width * 3;
-  let mut x = start;
-  while x <= end {
+  for x in start..=end {
     let at = row + x * 3;
     img.pixels[at] = r;
     img.pixels[at + 1] = g;
     img.pixels[at + 2] = b;
-    x += 1;
   }
   end - start + 1
 }

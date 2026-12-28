@@ -1347,10 +1347,8 @@ fn dpPass(t: Typeset, nodes: Array[i64], emergency: i64, lastResort: bool) -> Ar
             cur = r.prev;
           }
           let mut back: Array[i32] = Array.new();
-          let mut ci = chain.len() - 1;
-          while ci >= 0 {
+          for ci in (0..chain.len()).rev() {
             back.push(chain[ci]);
-            ci -= 1;
           }
           chain = back;
         }

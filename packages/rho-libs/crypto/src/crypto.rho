@@ -191,10 +191,8 @@ fn sha256Pad(b: Bytes) -> Bytes {
   while m.len() < total - 8 {
     m.push(0);
   }
-  let mut i = 0;
-  while i < 8 {
+  for i in 0..8 {
     m.push((bitLen >> (7 - i) * 8 & 0xFF) as i32);
-    i += 1;
   }
   m
 }
@@ -207,26 +205,20 @@ fn sha256Pad(b: Bytes) -> Bytes {
 fn sha256Digest(m: Bytes) -> Bytes {
   let mut h = H256_INIT.copyOf();
   let mut w: Array[i32] = Array.new();
-  let mut i = 0;
-  while i < 64 {
+  for _ in 0..64 {
     w.push(0);
-    i += 1;
   }
   let total = m.len();
   let mut base = 0;
   while base < total {
-    i = 0;
-    while i < 16 {
+    for i in 0..16 {
       let at = base + i * 4;
       w[i] = m[at] << 24 | m[at + 1] << 16 | m[at + 2] << 8 | m[at + 3] as i32;
-      i += 1;
     }
-    i = 16;
-    while i < 64 {
+    for i in 16..64 {
       let s0 = w[i - 15].rotr(7) ^ w[i - 15].rotr(18) ^ (w[i - 15] as u32 >> 3) as i32;
       let s1 = w[i - 2].rotr(17) ^ w[i - 2].rotr(19) ^ (w[i - 2] as u32 >> 10) as i32;
       w[i] = w[i - 16] + s0 + w[i - 7] + s1;
-      i += 1;
     }
     let mut a = h[0];
     let mut b = h[1];
@@ -236,8 +228,7 @@ fn sha256Digest(m: Bytes) -> Bytes {
     let mut f = h[5];
     let mut g = h[6];
     let mut hh = h[7];
-    i = 0;
-    while i < 64 {
+    for i in 0..64 {
       let s1 = e.rotr(6) ^ e.rotr(11) ^ e.rotr(25);
       let ch = e & f ^ (e ^ -1) & g;
       let t1 = hh + s1 + ch + K256_TABLE[i] + w[i];
@@ -252,7 +243,6 @@ fn sha256Digest(m: Bytes) -> Bytes {
       c = b;
       b = a;
       a = t1 + t2;
-      i += 1;
     }
     h[0] += a;
     h[1] += b;
@@ -420,15 +410,11 @@ fn sha512Pad(b: Bytes) -> Bytes {
   }
   // The reserved high eight bytes are zeros, the low eight carry the bit
   // count big-endian.
-  let mut i = 0;
-  while i < 8 {
+  for _ in 0..8 {
     m.push(0);
-    i += 1;
   }
-  i = 0;
-  while i < 8 {
+  for i in 0..8 {
     m.push((bitLen >> (7 - i) * 8 & 0xFF) as i32);
-    i += 1;
   }
   m
 }
@@ -439,16 +425,13 @@ fn sha512Pad(b: Bytes) -> Bytes {
 fn sha512Digest(m: Bytes) -> Bytes {
   let mut h = H512_INIT.copyOf();
   let mut w: Array[i64] = Array.new();
-  let mut i = 0;
-  while i < 80 {
+  for _ in 0..80 {
     w.push(0i64);
-    i += 1;
   }
   let total = m.len();
   let mut base = 0;
   while base < total {
-    i = 0;
-    while i < 16 {
+    for i in 0..16 {
       let at = base + i * 8;
       w[i] = m[at] as i64 << 56 | m[at + 1] as i64 << 48 | m[at + 2] as i64 << 40 |
         m[at + 3] as i64 << 32 |
@@ -456,14 +439,11 @@ fn sha512Digest(m: Bytes) -> Bytes {
         m[at + 5] as i64 << 16 |
         m[at + 6] as i64 << 8 |
         m[at + 7] as i64;
-      i += 1;
     }
-    i = 16;
-    while i < 80 {
+    for i in 16..80 {
       let s0 = w[i - 15].rotr(1) ^ w[i - 15].rotr(8) ^ (w[i - 15] as u64 >> 7) as i64;
       let s1 = w[i - 2].rotr(19) ^ w[i - 2].rotr(61) ^ (w[i - 2] as u64 >> 6) as i64;
       w[i] = w[i - 16] + s0 + w[i - 7] + s1;
-      i += 1;
     }
     let mut a = h[0];
     let mut b = h[1];
@@ -473,8 +453,7 @@ fn sha512Digest(m: Bytes) -> Bytes {
     let mut f = h[5];
     let mut g = h[6];
     let mut hh = h[7];
-    i = 0;
-    while i < 80 {
+    for i in 0..80 {
       let s1 = e.rotr(14) ^ e.rotr(18) ^ e.rotr(41);
       let ch = e & f ^ (e ^ -1i64) & g;
       let t1 = hh + s1 + ch + K512_TABLE[i] + w[i];
@@ -489,7 +468,6 @@ fn sha512Digest(m: Bytes) -> Bytes {
       c = b;
       b = a;
       a = t1 + t2;
-      i += 1;
     }
     h[0] += a;
     h[1] += b;
@@ -536,14 +514,12 @@ fn hmacKeyPad(key: Bytes, block: i32, hashOf: (Bytes) -> Bytes) -> Bytes {
     k = hashOf(k);
   }
   let mut kb: Bytes = Bytes.new(block);
-  let mut i = 0;
-  while i < block {
+  for i in 0..block {
     if i < k.len() {
       kb.push(k[i]);
     } else {
       kb.push(0);
     }
-    i += 1;
   }
   kb
 }
