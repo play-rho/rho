@@ -1,0 +1,236 @@
+{
+ "lane": "linalg-blocked",
+ "date": "2026-12-28",
+ "machine": {
+  "node": "v26.15.0",
+  "platform": "darwin arm64",
+  "cpus": 12,
+  "cpu": "Apple M4 Pro"
+ },
+ "load_note": "1-minute load average 69.98 at the run's start; only within-record ratios are claims, every absolute wall is provisional under its load",
+ "method": "lab/linalg-blocked-ab.mjs — the linalg unit's blocked LU (the GEMM-backed trailing update through kernels' gemm.matmulInto, panel width 64 from size 96) against its own unblocked walk (the same package source with the harness's tuning number LINALG_BLOCK_FROM re-spelled to 0). One driver per (arm, size): the fixed LCG fill, b = A·ones by the dense matmul, then passes rounds of luInto + luSolve, an in-driver scaled-residual check against the record's 100 eps max(m,n) bound, one checksum line (the xor of the answer's sampled bits). V8: one instance per arm held across the timed calls, min-of-3 interleaved rounds with a calibrationReading() between rounds, the per-pass wall. wasmtime: the same module at passes and at passes-1, the spawn compile in both walls, per-pass = (wall(passes) - wall(passes-1)) / (passes-1). Laws before the ratios: the in-driver residual bound on every arm at every size; each arm's checksum line byte-identical under V8 and wasmtime (deterministic per arm; the two arms differ from each other only where the GEMM's rounded block sum replaces the step-by-step chain — documented, not pinned); the unblocked arm bit-identical to the in-script JS reference twin of the walk (same LCG, same matmul order, same elimination order). The threshold row names the smallest size where the blocked arm's per-pass wall beats its own unblocked form and every larger size keeps the win.",
+ "sizes": [
+  32,
+  64,
+  96,
+  128,
+  256,
+  512,
+  1024
+ ],
+ "passesPerSize": {
+  "32": 8,
+  "64": 6,
+  "96": 4,
+  "128": 3,
+  "256": 2,
+  "512": 1,
+  "1024": 1
+ },
+ "v8": {
+  "32": {
+   "unblocked": 0.035,
+   "blocked": 0.038,
+   "ratio": 1.0797
+  },
+  "64": {
+   "unblocked": 0.155,
+   "blocked": 0.165,
+   "ratio": 1.0674
+  },
+  "96": {
+   "unblocked": 0.465,
+   "blocked": 0.399,
+   "ratio": 0.8571
+  },
+  "128": {
+   "unblocked": 1.07,
+   "blocked": 0.883,
+   "ratio": 0.8254
+  },
+  "256": {
+   "unblocked": 21.138,
+   "blocked": 4.499,
+   "ratio": 0.2128
+  },
+  "512": {
+   "unblocked": 201.879,
+   "blocked": 35.626,
+   "ratio": 0.1765
+  },
+  "1024": {
+   "unblocked": 2132.813,
+   "blocked": 178.777,
+   "ratio": 0.0838
+  }
+ },
+ "jsTwinParity": [
+  {
+   "n": 32,
+   "match": true,
+   "rhoXor": "1",
+   "jsXor": "1"
+  },
+  {
+   "n": 64,
+   "match": true,
+   "rhoXor": "9007199254740984",
+   "jsXor": "9007199254740984"
+  },
+  {
+   "n": 96,
+   "match": true,
+   "rhoXor": "9007199254740986",
+   "jsXor": "9007199254740986"
+  },
+  {
+   "n": 128,
+   "match": true,
+   "rhoXor": "9007199254740990",
+   "jsXor": "9007199254740990"
+  },
+  {
+   "n": 256,
+   "match": true,
+   "rhoXor": "11",
+   "jsXor": "11"
+  },
+  {
+   "n": 512,
+   "match": true,
+   "rhoXor": "6",
+   "jsXor": "6"
+  },
+  {
+   "n": 1024,
+   "match": true,
+   "rhoXor": "18",
+   "jsXor": "18"
+  }
+ ],
+ "calibration": [
+  {
+   "ratio": 1.088,
+   "counted": true
+  },
+  {
+   "ratio": 1.1,
+   "counted": true
+  },
+  {
+   "ratio": 1.087,
+   "counted": true
+  },
+  {
+   "ratio": 1.108,
+   "counted": true
+  },
+  {
+   "ratio": 1.137,
+   "counted": true
+  },
+  {
+   "ratio": 1.088,
+   "counted": true
+  },
+  {
+   "ratio": 1.096,
+   "counted": true
+  },
+  {
+   "ratio": 1.089,
+   "counted": true
+  },
+  {
+   "ratio": 1.088,
+   "counted": true
+  },
+  {
+   "ratio": 1.088,
+   "counted": true
+  },
+  {
+   "ratio": 1.13,
+   "counted": true
+  },
+  {
+   "ratio": 1.088,
+   "counted": true
+  },
+  {
+   "ratio": 1.099,
+   "counted": true
+  },
+  {
+   "ratio": 1.087,
+   "counted": true
+  },
+  {
+   "ratio": 1.136,
+   "counted": true
+  },
+  {
+   "ratio": 1.136,
+   "counted": true
+  },
+  {
+   "ratio": 1.137,
+   "counted": true
+  },
+  {
+   "ratio": 1.134,
+   "counted": true
+  },
+  {
+   "ratio": 1.094,
+   "counted": true
+  },
+  {
+   "ratio": 1.142,
+   "counted": true
+  },
+  {
+   "ratio": 1.043,
+   "counted": true
+  }
+ ],
+ "roundNotesCounted": 21,
+ "thresholdN": 96,
+ "wasmtime": {
+  "32": {
+   "unblocked": 0.116,
+   "blocked": 0.137,
+   "ratio": 1.181
+  },
+  "64": {
+   "unblocked": 0.355,
+   "blocked": 0.291,
+   "ratio": 0.8197
+  },
+  "96": {
+   "unblocked": 1.182,
+   "blocked": 0.492,
+   "ratio": 0.4162
+  },
+  "128": {
+   "unblocked": 2.796,
+   "blocked": 2.044,
+   "ratio": 0.731
+  },
+  "256": {
+   "unblocked": 14.584,
+   "blocked": 3.924,
+   "ratio": 0.2691
+  },
+  "512": {
+   "unblocked": 105.577,
+   "blocked": 23.676,
+   "ratio": 0.2243
+  },
+  "1024": {
+   "unblocked": 1154.608,
+   "blocked": 138.1,
+   "ratio": 0.1196
+  }
+ }
+}

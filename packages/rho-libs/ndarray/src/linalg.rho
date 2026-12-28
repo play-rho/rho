@@ -78,6 +78,7 @@
 
 import "dense";
 import "densef32";
+import "kernels/gemm";
 
 // ------------------------------------------------------------ errors --
 
@@ -362,14 +363,12 @@ fn luUnblocked(
   Ok(())
 }
 
-/// The unblocked LU's twin without the singular refusal — the determinant
-/// pass: the same partial-pivoting walk, but a pivot of exact zero ends
-/// the product honestly (`det` is zero — the whole remaining column is
-/// zero, so the triangular product is zero) and the walk answers the
-/// swap count and the diagonal product through the out-parameters' law:
-/// `detOut` takes the running product, `signOut` the running sign.
-/// A tolerance never enters: `det` makes no rank decision. Allocates
-/// nothing.
+/// The unblocked LU's twin without the singular refusal — the
+/// determinant pass: the same partial-pivoting walk, but a pivot of
+/// exact zero ends the product honestly (`det` is zero — the whole
+/// remaining column is zero, so the triangular product is zero) and the
+/// walk answers the signed diagonal product as its value. A tolerance
+/// never enters: `det` makes no rank decision. Allocates nothing.
 fn luProductWalk(mut a: Array[f64], m: i32, n: i32, mut piv: Array[i32]) -> f64 {
   let steps = if m < n { m } else { n };
   let mut prod = 1.0;
@@ -473,7 +472,13 @@ pub fn lu(a: dense.NdArray, tol: Option[f64] = None) -> Result[LuFac, LinErr] {
   let tolV = effTol(tol, infNorm(a.data, m, n), m, n);
   let work = copied(a.data);
   let mut piv: Array[i32] = Array.new(if m < n { m } else { n }, 0);
-  match luUnblocked(work, m, n, piv, tolV) {
+  let width = luBlockWidth(m, n);
+  let walked = if width > 0 {
+    luBlocked(work, m, n, piv, tolV, width)
+  } else {
+    luUnblocked(work, m, n, piv, tolV)
+  };
+  match walked {
     Ok(_) => {},
     Err(e) => return Err(e),
   }
@@ -513,7 +518,13 @@ pub fn luInto(mut a: dense.NdArray, tol: Option[f64] = None) -> Result[LuFac, Li
   let n = a.shape[1];
   let tolV = effTol(tol, infNorm(a.data, m, n), m, n);
   let mut piv: Array[i32] = Array.new(if m < n { m } else { n }, 0);
-  match luUnblocked(a.data, m, n, piv, tolV) {
+  let width = luBlockWidth(m, n);
+  let walked = if width > 0 {
+    luBlocked(a.data, m, n, piv, tolV, width)
+  } else {
+    luUnblocked(a.data, m, n, piv, tolV)
+  };
+  match walked {
     Ok(_) => {},
     Err(e) => return Err(e),
   }
@@ -786,6 +797,312 @@ fn luProductWalkF32(mut a: Array[f32], m: i32, n: i32, mut piv: Array[i32]) -> f
   prod * sign
 }
 
+// ------------------------------------------------- blocked LU (f64/f32) --
+
+// The two tuning numbers the A/B harness edits: lab/linalg-blocked-ab.mjs
+// re-spells LINALG_BLOCK to 0 for its unblocked arm (every operand rides
+// the unblocked walk through the same public surface) and times the
+// landed tree for the blocked arm. Everything else reads them through
+// luBlockWidth.
+fn LINALG_BLOCK() -> i32 {
+  64
+}
+
+// The block-width law, measured: `lab/results/linalg-blocked.json` holds
+// the A/B — the blocked-vs-unblocked comparison and the size where the
+// GEMM-backed trailing update starts winning. A square-ish operand at or
+// above the recorded threshold factors in blocks of the recorded width
+// (the panel through the unblocked forms, the trailing update through
+// the kernels' GEMM); below it the unblocked walk answers alone.
+fn luBlockWidth(m: i32, n: i32) -> i32 {
+  let small = if m < n { m } else { n };
+  if small >= 96 {
+    LINALG_BLOCK()
+  } else {
+    0
+  }
+}
+
+/// The blocked right-looking LU: `nb`-wide panels through the unblocked
+/// step forms (each panel step's row swap applies to the full rows, so
+/// the stored multipliers stay coherent), the panel's block solved
+/// against the trailing top rows by unit-lower forward substitution, and
+/// the trailing submatrix updated through the kernels' GEMM
+/// (`gemm.matmulInto` into a private block, subtracted back — the GEMM
+/// writes a product whole, so the update rides a temp block of
+/// `rows × cols` cells per panel). In exact arithmetic the walk is the
+/// unblocked algorithm; in IEEE arithmetic it differs from it only where
+/// the GEMM's rounded block sum replaces the step-by-step chain — one
+/// fixed bit pattern per input under every build and engine.
+///
+/// The singular law is the unblocked walk's, per panel step; a refusal
+/// leaves the partial factors of the steps before it. The temp block is
+/// the one allocation beside the answer's own.
+fn luBlocked(
+  mut a: Array[f64],
+  m: i32,
+  n: i32,
+  mut piv: Array[i32],
+  tol: f64,
+  nb: i32,
+) -> Result[unit, LinErr] {
+  let steps = if m < n { m } else { n };
+  let mut k = 0;
+  while k < steps {
+    let kk = if nb < steps - k { nb } else { steps - k };
+    // ---- The panel: the unblocked steps over columns k..k+kk, the row
+    // swaps full-width, the updates confined to the panel's own columns.
+    let mut t = k;
+    while t < k + kk {
+      let mut p = t;
+      let mut best = a[t * n + t].abs();
+      let mut i = t + 1;
+      while i < m {
+        let v = a[i * n + t].abs();
+        if v > best {
+          best = v;
+          p = i;
+        }
+        i += 1;
+      }
+      piv[t] = p;
+      if p != t {
+        let mut j = 0;
+        while j < n {
+          let tmp = a[t * n + j];
+          a[t * n + j] = a[p * n + j];
+          a[p * n + j] = tmp;
+          j += 1;
+        }
+      }
+      if best <= tol {
+        return Err(LinErr.Singular);
+      }
+      let pivot = a[t * n + t];
+      let mut i = t + 1;
+      while i < m {
+        a[i * n + t] = a[i * n + t] / pivot;
+        i += 1;
+      }
+      let mut j = t + 1;
+      while j < k + kk {
+        let mut i = t + 1;
+        while i < m {
+          a[i * n + j] = a[i * n + j] - a[i * n + t] * a[t * n + j];
+          i += 1;
+        }
+        j += 1;
+      }
+      t += 1;
+    }
+    let tEnd = k + kk;
+    // ---- The panel block against the trailing top rows: the unit-lower
+    // forward substitution over rows k..k+kk, columns k+kk..n.
+    if tEnd < n {
+      let mut i = k;
+      while i < tEnd {
+        let mut t = k;
+        while t < i {
+          let l = a[i * n + t];
+          if l != 0.0 {
+            let mut j = tEnd;
+            while j < n {
+              a[i * n + j] = a[i * n + j] - l * a[t * n + j];
+              j += 1;
+            }
+          }
+          t += 1;
+        }
+        i += 1;
+      }
+    }
+    // ---- The trailing update through the GEMM:
+    // A[tEnd..m][tEnd..n] -= A[tEnd..m][k..tEnd] · A[k..tEnd][tEnd..n].
+    if tEnd < n && tEnd < m {
+      let rows = m - tEnd;
+      let cols = n - tEnd;
+      let mut temp: Array[f64] = Array.new(rows * cols, 0.0);
+      match gemm.matmulInto(
+        temp,
+        luWindow(a, tEnd * n + k, rows, kk, n),
+        luWindow(a, k * n + tEnd, kk, cols, n),
+        rows,
+        kk,
+        cols,
+      ) {
+        Ok(_) => {},
+        Err(_) => {
+          // Unreachable: the gate above pins every dimension at least 1
+          // and the windows exactly their shapes' cells.
+          return Err(LinErr.NotFinite);
+        },
+      }
+      let mut i = 0;
+      while i < rows {
+        let base = i * cols;
+        let src = (tEnd + i) * n + tEnd;
+        let mut j = 0;
+        while j < cols {
+          a[src + j] = a[src + j] - temp[base + j];
+          j += 1;
+        }
+        i += 1;
+      }
+    }
+    k += kk;
+  }
+  Ok(())
+}
+
+// A read-only row-major window view of `src` as a fresh array of the
+// block's own cells: rows × cols copied from `base` with the source's
+// `ld` stride. The blocked walks copy their GEMM operands in and out —
+// the kernels' gemm spells contiguous row-major operands.
+fn luWindow(src: Array[f64], base: i32, rows: i32, cols: i32, ld: i32) -> Array[f64] {
+  let mut out: Array[f64] = Array.new(rows * cols, 0.0);
+  let mut i = 0;
+  while i < rows {
+    let srcBase = base + i * ld;
+    let dstBase = i * cols;
+    let mut j = 0;
+    while j < cols {
+      out[dstBase + j] = src[srcBase + j];
+      j += 1;
+    }
+    i += 1;
+  }
+  out
+}
+
+// The f32 twin of `luWindow`.
+fn luWindowF32(src: Array[f32], base: i32, rows: i32, cols: i32, ld: i32) -> Array[f32] {
+  let mut out: Array[f32] = Array.new(rows * cols, 0.0);
+  let mut i = 0;
+  while i < rows {
+    let srcBase = base + i * ld;
+    let dstBase = i * cols;
+    let mut j = 0;
+    while j < cols {
+      out[dstBase + j] = src[srcBase + j];
+      j += 1;
+    }
+    i += 1;
+  }
+  out
+}
+
+// The f32 twin of `luBlocked`: the same blocked right-looking walk, the
+// trailing update through `gemm.matmulIntoF32`.
+fn luBlockedF32(
+  mut a: Array[f32],
+  m: i32,
+  n: i32,
+  mut piv: Array[i32],
+  tol: f32,
+  nb: i32,
+) -> Result[unit, LinErr] {
+  let steps = if m < n { m } else { n };
+  let mut k = 0;
+  while k < steps {
+    let kk = if nb < steps - k { nb } else { steps - k };
+    let mut t = k;
+    while t < k + kk {
+      let mut p = t;
+      let mut best = a[t * n + t].abs();
+      let mut i = t + 1;
+      while i < m {
+        let v = a[i * n + t].abs();
+        if v > best {
+          best = v;
+          p = i;
+        }
+        i += 1;
+      }
+      piv[t] = p;
+      if p != t {
+        let mut j = 0;
+        while j < n {
+          let tmp = a[t * n + j];
+          a[t * n + j] = a[p * n + j];
+          a[p * n + j] = tmp;
+          j += 1;
+        }
+      }
+      if best <= tol {
+        return Err(LinErr.Singular);
+      }
+      let pivot = a[t * n + t];
+      let mut i = t + 1;
+      while i < m {
+        a[i * n + t] = a[i * n + t] / pivot;
+        i += 1;
+      }
+      let mut j = t + 1;
+      while j < k + kk {
+        let mut i = t + 1;
+        while i < m {
+          a[i * n + j] = a[i * n + j] - a[i * n + t] * a[t * n + j];
+          i += 1;
+        }
+        j += 1;
+      }
+      t += 1;
+    }
+    let tEnd = k + kk;
+    if tEnd < n {
+      let mut i = k;
+      while i < tEnd {
+        let mut t = k;
+        while t < i {
+          let l = a[i * n + t];
+          if l != 0.0 {
+            let mut j = tEnd;
+            while j < n {
+              a[i * n + j] = a[i * n + j] - l * a[t * n + j];
+              j += 1;
+            }
+          }
+          t += 1;
+        }
+        i += 1;
+      }
+    }
+    if tEnd < n && tEnd < m {
+      let rows = m - tEnd;
+      let cols = n - tEnd;
+      let mut temp: Array[f32] = Array.new(rows * cols, 0.0);
+      match gemm.matmulIntoF32(
+        temp,
+        luWindowF32(a, tEnd * n + k, rows, kk, n),
+        luWindowF32(a, k * n + tEnd, kk, cols, n),
+        rows,
+        kk,
+        cols,
+      ) {
+        Ok(_) => {},
+        Err(_) => {
+          // Unreachable: the gate above pins every dimension at least 1
+          // and the windows exactly their shapes' cells.
+          return Err(LinErr.NotFinite);
+        },
+      }
+      let mut i = 0;
+      while i < rows {
+        let base = i * cols;
+        let src = (tEnd + i) * n + tEnd;
+        let mut j = 0;
+        while j < cols {
+          a[src + j] = a[src + j] - temp[base + j];
+          j += 1;
+        }
+        i += 1;
+      }
+    }
+    k += kk;
+  }
+  Ok(())
+}
+
 // ---------------------------------------------------------- LU (f32) --
 
 /// The f32 twin of `lu`: the same factorization law, the singular
@@ -817,7 +1134,13 @@ pub fn luF32(a: densef32.NdArray, tol: Option[f64] = None) -> Result[LuFacF32, L
   let tolV = effTolF32(tol, infNormF32(a.data, m, n), m, n);
   let work = copiedF32(a.data);
   let mut piv: Array[i32] = Array.new(if m < n { m } else { n }, 0);
-  match luUnblockedF32(work, m, n, piv, tolV) {
+  let width = luBlockWidth(m, n);
+  let walked = if width > 0 {
+    luBlockedF32(work, m, n, piv, tolV, width)
+  } else {
+    luUnblockedF32(work, m, n, piv, tolV)
+  };
+  match walked {
     Ok(_) => {},
     Err(e) => return Err(e),
   }
@@ -852,7 +1175,13 @@ pub fn luIntoF32(mut a: densef32.NdArray, tol: Option[f64] = None) -> Result[LuF
   let n = a.shape[1];
   let tolV = effTolF32(tol, infNormF32(a.data, m, n), m, n);
   let mut piv: Array[i32] = Array.new(if m < n { m } else { n }, 0);
-  match luUnblockedF32(a.data, m, n, piv, tolV) {
+  let width = luBlockWidth(m, n);
+  let walked = if width > 0 {
+    luBlockedF32(a.data, m, n, piv, tolV, width)
+  } else {
+    luUnblockedF32(a.data, m, n, piv, tolV)
+  };
+  match walked {
     Ok(_) => {},
     Err(e) => return Err(e),
   }

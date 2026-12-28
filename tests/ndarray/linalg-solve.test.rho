@@ -627,12 +627,141 @@ fn f32Suite(mut s: test.Suite) {
   s.isTrue("f32 tolerance formula lands under 1", tolFormula32(w, 2, 2) < 1.0);
 }
 
+// ---------------------------------------------------------------- blocked --
+
+// The deterministic i32 LCG fill in [0, 1) — every arm and engine
+// generates the same cells from the same seed (the wrap law makes the
+// chain a pure function of the seed).
+fn lcgFill(mut cells: Array[f64], n: i32, diag: f64) -> unit {
+  let mut st: i32 = 42;
+  let mut i = 0;
+  while i < n {
+    let mut j = 0;
+    while j < n {
+      st = st * 1103515245 + 12345;
+      cells[i * n + j] = (st & 2147483647) as f64 / 2147483648.0;
+      j += 1;
+    }
+    cells[i * n + i] = cells[i * n + i] + diag;
+    i += 1;
+  }
+}
+
+// The f32 twin of `lcgFill`.
+fn lcgFill32(mut cells: Array[f32], n: i32, diag: f32) -> unit {
+  let mut st: i32 = 42;
+  let mut i = 0;
+  while i < n {
+    let mut j = 0;
+    while j < n {
+      st = st * 1103515245 + 12345;
+      cells[i * n + j] = (st & 2147483647) as f32 / 2147483648.0;
+      j += 1;
+    }
+    cells[i * n + i] = cells[i * n + i] + diag;
+    i += 1;
+  }
+}
+
+// The blocked path's pins: a diagonal-dominant 128x128 system factors
+// above the recorded block threshold (the GEMM-backed trailing update),
+// and its solve holds the record's residual bound at both widths. The
+// factor handle solves a second right-hand side through the same
+// factorization — the reuse door over the blocked factors.
+fn blockedSuite(mut s: test.Suite) {
+  let n = 128;
+  let mut cells: Array[f64] = Array.new(n * n, 0.0);
+  lcgFill(cells, n, n as f64);
+  let a = mat(cells, n, n);
+  let ones = mat(Array.new(n, 1.0), n, 1);
+  let b = match dense.matmul(a, ones) {
+    Ok(v) => v,
+    Err(_) => return,
+  };
+  match linalg.lu(a) {
+    Ok(f) => {
+      match linalg.luSolve(f, b) {
+        Ok(x) => {
+          residualOk(s, "blocked 128 solve", a, x, b);
+          let mut worst = 0.0;
+          let mut i = 0;
+          while i < n {
+            worst = worst.max((x.data[i] - 1.0).abs());
+            i += 1;
+          }
+          s.isTrue("blocked 128 answer near ones", worst < 1.0e-9);
+        },
+        Err(e) => s.isTrue("blocked 128 solve refused: ${linalg.errText(e)}", false),
+      }
+      // A second right-hand side through the same factorization.
+      let b2 = match dense.matmul(a, mat(Array.new(n, 2.0), n, 1)) {
+        Ok(v) => v,
+        Err(_) => return,
+      };
+      match linalg.luSolve(f, b2) {
+        Ok(x) => {
+          residualOk(s, "blocked 128 second rhs", a, x, b2);
+          let mut worst = 0.0;
+          let mut i = 0;
+          while i < n {
+            worst = worst.max((x.data[i] - 2.0).abs());
+            i += 1;
+          }
+          s.isTrue("blocked 128 second rhs near twos", worst < 1.0e-9);
+        },
+        Err(e) => s.isTrue("blocked 128 second rhs refused: ${linalg.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("blocked 128 lu refused: ${linalg.errText(e)}", false),
+  }
+  // The 96x96 system rides the threshold's blocked arm too (the width
+  // law's floor), and the in-place form factors the caller's buffer
+  // through the GEMM path — the residual reads the pristine copy, the
+  // shared handle reads the factors.
+  let n2 = 96;
+  let mut cells2: Array[f64] = Array.new(n2 * n2, 0.0);
+  lcgFill(cells2, n2, n2 as f64);
+  let pristine = mat(cells2, n2, n2);
+  let inplace = mat(cells2, n2, n2);
+  let observer = inplace;
+  match linalg.luInto(inplace) {
+    Ok(f) => {
+      cellsAre(s, "blocked 96 in-place factors the shared buffer", observer, f.lu.data);
+      let ones2 = mat(Array.new(n2, 1.0), n2, 1);
+      let b2 = match dense.matmul(pristine, ones2) {
+        Ok(v) => v,
+        Err(_) => return,
+      };
+      match linalg.luSolve(f, b2) {
+        Ok(x) => residualOk(s, "blocked 96 in-place solve", pristine, x, b2),
+        Err(e) => s.isTrue("blocked 96 in-place refused: ${linalg.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("blocked 96 in-place lu refused: ${linalg.errText(e)}", false),
+  }
+  // The f32 blocked path: the same diagonal-dominant 128x128 system, the
+  // record's residual bound at the f32 width.
+  let mut cells3: Array[f32] = Array.new(n * n, 0.0);
+  lcgFill32(cells3, n, n as f32);
+  let a3 = mat32(cells3, n, n);
+  let ones3 = mat32(Array.new(n, 1.0), n, 1);
+  let b3 = match densef32.matmul(a3, ones3) {
+    Ok(v) => v,
+    Err(_) => return,
+  };
+  match linalg.solveF32(a3, b3) {
+    Ok(x) => residualOk32(s, "f32 blocked 128 solve", a3, x, b3),
+    Err(e) => s.isTrue("f32 blocked 128 refused: ${linalg.errText(e)}", false),
+  }
+}
+
 // ------------------------------------------------------------------ main --
 
 fn main() -> i32 {
   let mut s = test.suite();
   f64Suite(s);
   f32Suite(s);
+  blockedSuite(s);
   println(s.report());
   return s.exitCode();
 }
