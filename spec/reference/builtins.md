@@ -965,6 +965,42 @@ fn andThen(f: fn(T) -> Result[R, E]) -> Result[R, E]
 
 `f(v)` when the value is `Ok(v)`, `Err(e)` propagated when it is `Err(e)` — the `?`-shaped chain as an expression.
 
+### `Range`
+
+The compiler-provided range value: four `i32` words — `start`, `end`, `step` and `flags` (the inclusive and unset-endpoint bits) — in a 16-byte value struct, resolvable without an import and never heap-allocated. Built by `a..b`, `a..=b` and the open forms; walked by `for`, brackets over a sized collection, or the methods `step`, `rev`, `len` and `next`.
+
+#### `step`
+
+```rho
+fn step(n: i32) -> Range
+```
+
+The same range with step `n`: the walk visits `start + k·n` (to the end for an exclusive span, through it when `n` divides an inclusive span). A negative `n` visits the positive twin's indices in descending order. A literal `0` or `i32`'s minimum refuses at compile time; a computed one raises the invariant trap at the walk.
+
+#### `rev`
+
+```rho
+fn rev() -> Range
+```
+
+The reversed walk: `step(-1)` on a step-1 range, the reversal of whatever step the range carries otherwise; applying `rev()` twice answers the original walk.
+
+#### `len`
+
+```rho
+fn len() -> i32
+```
+
+The visit count: `max(0, ceil((end - start) / step))` for a set exclusive span, `max(0, floor((end - start) / step) + 1)` for an inclusive one, and a reversed or negatively stepped range answers its positive twin's count. A computed unset endpoint or a count that does not fit `i32` raises the invariant trap.
+
+#### `next`
+
+```rho
+fn next() -> Option[i32]
+```
+
+The iterator pull `for` lowers to: `Some(v)` while the walk continues, `None` when it ends. A range value allocates nothing — the cursor rides the value's own flags word. The pull writes through the receiver (the cursor advances), so it answers only a mutable place.
+
 ### `Array`
 
 Growable contiguous heap-allocated array `Array[T]`. Two arrays compare equal with `==` element-wise (lengths equal, every element pair equal) when T itself supports equality — primitives (string by its bytes), Bytes bytewise, tuples and nested arrays recursively; struct/enum elements are refused, the tuple equality law's own boundary.

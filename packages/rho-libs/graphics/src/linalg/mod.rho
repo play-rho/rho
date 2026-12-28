@@ -42,8 +42,9 @@
 /// (`f32ToF16Bits` and twins — primitive and array receivers, the one
 /// surface the impl convention does not carry).
 ///
-/// THE OPERATOR LAW. The operator traits pin `Self x Self -> Self` (a
-/// language law), so `+` and `-` are componentwise, `*` COMPOSES (`m1 * m2`
+/// THE OPERATOR LAW. The operator traits pin the answer to `Self` and take
+/// their right operand by the binding the impl header spells (`Rhs`, `Self`
+/// when unnamed), so `+` and `-` are componentwise, `*` COMPOSES (`m1 * m2`
 /// chains transforms, `q1 * q2` is the Hamilton product — apply q2 first),
 /// and `v * s` is the scalar scale, the one mixed-shape `*` (the impl's
 /// operand slot carries the scalar itself). The products that change shape

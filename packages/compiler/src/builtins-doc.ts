@@ -143,6 +143,13 @@ export const RHO_BUILTIN_TYPES: readonly BuiltinTypeInfo[] = [
     documentation: "Result type representing either success `Ok(T)` or error `Err(E)`.",
   },
   {
+    name: "Range",
+    category: "builtin",
+    detail: "builtin type",
+    documentation:
+      "The compiler-provided range value: four `i32` words — `start`, `end`, `step` and `flags` (the inclusive and unset-endpoint bits) — in a 16-byte value struct, resolvable without an import and never heap-allocated. Built by `a..b`, `a..=b` and the open forms; walked by `for`, brackets over a sized collection, or the methods `step`, `rev`, `len` and `next`.",
+  },
+  {
     name: "Array",
     category: "builtin",
     detail: "builtin type",

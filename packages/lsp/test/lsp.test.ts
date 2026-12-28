@@ -994,6 +994,7 @@ describe("LSP completion", () => {
       "I8x16",
       "Option",
       "Result",
+      "Range",
       "Array",
       "[T; N]",
       "Map",
