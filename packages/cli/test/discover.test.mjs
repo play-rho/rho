@@ -75,24 +75,25 @@ describe("discoverRhoFiles", () => {
       }
     }));
 
-  it("a permission-refused directory is recorded with its errno, and the walk goes on", () =>
+  it("a permission-refused directory is recorded with its errno, and the walk goes on", (t) =>
     inScratch((dir) => {
       mkdirSync(join(dir, "locked", "inside"), { recursive: true });
       writeFileSync(join(dir, "locked", "inside", "x.rho"), "");
       writeFileSync(join(dir, "kept.rho"), "");
-      let observed = null;
-      try {
-        readdirSync(join(dir, "locked"));
-      } catch (err) {
-        observed = err;
-      }
-      if (observed === null) {
-        // Root reads through anything; the refusal law is pinned where the
-        // host refuses. Say so rather than pass silently.
-        return { skipped: "this host reads chmod-000 directories (root); the EACCES law needs a refusing host" };
-      }
       chmodSync(join(dir, "locked"), 0o000);
       try {
+        let refused = false;
+        try {
+          readdirSync(join(dir, "locked"));
+        } catch {
+          refused = true;
+        }
+        if (!refused) {
+          // Root reads through anything; the refusal law is pinned where the
+          // host refuses. A skip is a named line, never a silent pass.
+          t.skip("this host reads chmod-000 directories (root); the EACCES law needs a refusing host");
+          return;
+        }
         const walk = discoverRhoFiles(dir, ".rho");
         assert.deepEqual(walk.files, [join(dir, "kept.rho")], "the walk continues past the refused tree");
         assert.equal(walk.blocked.length, 1);
@@ -101,7 +102,6 @@ describe("discoverRhoFiles", () => {
       } finally {
         chmodSync(join(dir, "locked"), 0o755);
       }
-      return undefined;
     }));
 
   it("a root that cannot be read at all answers empty with nothing blocked (ENOENT)", () => {
