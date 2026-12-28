@@ -1,0 +1,946 @@
+/// mask — the comparisons that produce a byte mask, the selection over a
+/// mask, and the mask reductions.
+///
+/// THE MASK REPRESENTATION. A mask is a `Slice[byte]` of one byte per
+/// cell: `1` for true and `0` for false, the same encoding the protocol's
+/// `bool` cell row stores. The output mask of a comparison has one byte
+/// per input cell; an output slice longer than the cell count keeps its
+/// extra bytes. The `mask` row of a table is not a `Dtype` row, so the
+/// comparisons are generic over the input's `T: Dtype` and the mask is
+/// plain bytes.
+///
+/// THE COMPARISON RULE. Every comparison reads the cells in the compute
+/// type (the row's widening). The float rows follow IEEE: a NaN operand
+/// makes `eq`, `lt`, `le`, `gt` and `ge` all answer `0`; `-0.0` equals
+/// `+0.0`. The integer rows compare exactly (signed for the signed rows,
+/// unsigned for the unsigned rows).
+///
+/// THE SHAPE AND ERROR RULES. Two scalar inputs asked to agree answer
+/// `KerErr.LengthMismatch(want, got)` in cells; a slice whose storage
+/// length does not end on a cell boundary answers
+/// `KerErr.ShapeMismatch(0, stride, len)`; a mask output without room for
+/// every cell answers `KerErr.BufferTooSmall(need, have)` in bytes. Every
+/// refusal is answered before the first write.
+///
+/// THE SELECTION. `selectInto(out, mask, a, b)` writes `a[i]` where
+/// `mask[i]` is non-zero and `b[i]` otherwise (the `where` selection);
+/// `out` may be the same window as `a` or `b`, and a mask byte aliasing
+/// the output is read before that cell's write.
+///
+/// # Example
+///
+/// ```rho
+/// import "kernels/mask";
+///
+/// fn main() -> i32 {
+///   let a: Array[f32] = [1.0, 5.0, 3.0, 2.0];
+///   let s: f32 = 2.5;
+///   match mask.gtScalar[f32](a[0..4], s) {
+///     Ok(m) => println("${m[0]} ${m[1]} ${m[2]} ${m[3]}"),
+///     Err(_) => println("refused"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `0 1 1 0`.
+
+import "ops";
+import "protocol";
+import "vector";
+
+/// Elementwise equality comparison: mask[i] is `1` where `a[i] == b[i]` holds in the compute type and `0` otherwise. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the row comparison dispatches through the scalar tag helper; the result is one byte per cell written by the scalar store loop.
+///
+/// # Params
+///
+/// - out: the mask output window, one byte per input cell
+/// - a: the left input storage window, read only
+/// - b: the right input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.LengthMismatch(want, got))`, `Err(KerErr.BufferTooSmall(need, have))` in mask bytes, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn eqInto[T: protocol.Dtype](
+  mut out: Slice[byte],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = ops.binCells[T](a, b)?;
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    if ops.eqT[T](T.loadScalar(a, i), T.loadScalar(b, i)) {
+      out.setUnchecked(i, 1byte);
+    } else {
+      out.setUnchecked(i, 0byte);
+    }
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh mask array of the elementwise equality comparison `a == b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `eqInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the left input storage window, read only
+/// - b: the right input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[byte])` of the shared cells, or `Err(KerErr.LengthMismatch(want, got))`
+///
+/// # Panics
+///
+/// - never
+pub fn eq[T: protocol.Dtype](
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[Array[byte], vector.KerErr] {
+  let n = ops.binCells[T](a, b)?;
+  let mut out: Array[byte] = Array.new(n, 0byte);
+  {
+    match eqInto[T](out[0..n], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise equality comparison against a compute-typed scalar: mask[i] is `1` where `a[i] == s` holds and `0` otherwise. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the row comparison dispatches through the scalar tag helper; the result is one byte per cell written by the scalar store loop.
+///
+/// # Params
+///
+/// - out: the mask output window, one byte per input cell
+/// - a: the input storage window, read only
+/// - s: the scalar right operand
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))` in mask bytes, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn eqScalarInto[T: protocol.Dtype](
+  mut out: Slice[byte],
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[unit, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    if ops.eqT[T](T.loadScalar(a, i), s) {
+      out.setUnchecked(i, 1byte);
+    } else {
+      out.setUnchecked(i, 0byte);
+    }
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh mask array of the scalar equality comparison `a == s`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `eqScalarInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+/// - s: the scalar right operand
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[byte])` of the input's cells, or the malformed-length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn eqScalar[T: protocol.Dtype](
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[Array[byte], vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  let mut out: Array[byte] = Array.new(n, 0byte);
+  {
+    match eqScalarInto[T](out[0..n], a, s) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise less-than comparison: mask[i] is `1` where `a[i] < b[i]` holds in the compute type and `0` otherwise. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the row comparison dispatches through the scalar tag helper; the result is one byte per cell written by the scalar store loop.
+///
+/// # Params
+///
+/// - out: the mask output window, one byte per input cell
+/// - a: the left input storage window, read only
+/// - b: the right input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.LengthMismatch(want, got))`, `Err(KerErr.BufferTooSmall(need, have))` in mask bytes, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn ltInto[T: protocol.Dtype](
+  mut out: Slice[byte],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = ops.binCells[T](a, b)?;
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    if ops.lessT[T](T.loadScalar(a, i), T.loadScalar(b, i)) {
+      out.setUnchecked(i, 1byte);
+    } else {
+      out.setUnchecked(i, 0byte);
+    }
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh mask array of the elementwise less-than comparison `a < b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `ltInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the left input storage window, read only
+/// - b: the right input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[byte])` of the shared cells, or `Err(KerErr.LengthMismatch(want, got))`
+///
+/// # Panics
+///
+/// - never
+pub fn lt[T: protocol.Dtype](
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[Array[byte], vector.KerErr] {
+  let n = ops.binCells[T](a, b)?;
+  let mut out: Array[byte] = Array.new(n, 0byte);
+  {
+    match ltInto[T](out[0..n], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise less-than comparison against a compute-typed scalar: mask[i] is `1` where `a[i] < s` holds and `0` otherwise. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the row comparison dispatches through the scalar tag helper; the result is one byte per cell written by the scalar store loop.
+///
+/// # Params
+///
+/// - out: the mask output window, one byte per input cell
+/// - a: the input storage window, read only
+/// - s: the scalar right operand
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))` in mask bytes, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn ltScalarInto[T: protocol.Dtype](
+  mut out: Slice[byte],
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[unit, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    if ops.lessT[T](T.loadScalar(a, i), s) {
+      out.setUnchecked(i, 1byte);
+    } else {
+      out.setUnchecked(i, 0byte);
+    }
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh mask array of the scalar less-than comparison `a < s`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `ltScalarInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+/// - s: the scalar right operand
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[byte])` of the input's cells, or the malformed-length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn ltScalar[T: protocol.Dtype](
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[Array[byte], vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  let mut out: Array[byte] = Array.new(n, 0byte);
+  {
+    match ltScalarInto[T](out[0..n], a, s) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise less-or-equal comparison: mask[i] is `1` where `a[i] <= b[i]` holds in the compute type and `0` otherwise. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the row comparison dispatches through the scalar tag helper; the result is one byte per cell written by the scalar store loop.
+///
+/// # Params
+///
+/// - out: the mask output window, one byte per input cell
+/// - a: the left input storage window, read only
+/// - b: the right input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.LengthMismatch(want, got))`, `Err(KerErr.BufferTooSmall(need, have))` in mask bytes, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn leInto[T: protocol.Dtype](
+  mut out: Slice[byte],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = ops.binCells[T](a, b)?;
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    if ops.leT[T](T.loadScalar(a, i), T.loadScalar(b, i)) {
+      out.setUnchecked(i, 1byte);
+    } else {
+      out.setUnchecked(i, 0byte);
+    }
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh mask array of the elementwise less-or-equal comparison `a <= b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `leInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the left input storage window, read only
+/// - b: the right input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[byte])` of the shared cells, or `Err(KerErr.LengthMismatch(want, got))`
+///
+/// # Panics
+///
+/// - never
+pub fn le[T: protocol.Dtype](
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[Array[byte], vector.KerErr] {
+  let n = ops.binCells[T](a, b)?;
+  let mut out: Array[byte] = Array.new(n, 0byte);
+  {
+    match leInto[T](out[0..n], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise less-or-equal comparison against a compute-typed scalar: mask[i] is `1` where `a[i] <= s` holds and `0` otherwise. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the row comparison dispatches through the scalar tag helper; the result is one byte per cell written by the scalar store loop.
+///
+/// # Params
+///
+/// - out: the mask output window, one byte per input cell
+/// - a: the input storage window, read only
+/// - s: the scalar right operand
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))` in mask bytes, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn leScalarInto[T: protocol.Dtype](
+  mut out: Slice[byte],
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[unit, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    if ops.leT[T](T.loadScalar(a, i), s) {
+      out.setUnchecked(i, 1byte);
+    } else {
+      out.setUnchecked(i, 0byte);
+    }
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh mask array of the scalar less-or-equal comparison `a <= s`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `leScalarInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+/// - s: the scalar right operand
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[byte])` of the input's cells, or the malformed-length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn leScalar[T: protocol.Dtype](
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[Array[byte], vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  let mut out: Array[byte] = Array.new(n, 0byte);
+  {
+    match leScalarInto[T](out[0..n], a, s) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise greater-than comparison: mask[i] is `1` where `a[i] > b[i]` holds in the compute type and `0` otherwise. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the row comparison dispatches through the scalar tag helper; the result is one byte per cell written by the scalar store loop.
+///
+/// # Params
+///
+/// - out: the mask output window, one byte per input cell
+/// - a: the left input storage window, read only
+/// - b: the right input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.LengthMismatch(want, got))`, `Err(KerErr.BufferTooSmall(need, have))` in mask bytes, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn gtInto[T: protocol.Dtype](
+  mut out: Slice[byte],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = ops.binCells[T](a, b)?;
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    if ops.greaterT[T](T.loadScalar(a, i), T.loadScalar(b, i)) {
+      out.setUnchecked(i, 1byte);
+    } else {
+      out.setUnchecked(i, 0byte);
+    }
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh mask array of the elementwise greater-than comparison `a > b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `gtInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the left input storage window, read only
+/// - b: the right input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[byte])` of the shared cells, or `Err(KerErr.LengthMismatch(want, got))`
+///
+/// # Panics
+///
+/// - never
+pub fn gt[T: protocol.Dtype](
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[Array[byte], vector.KerErr] {
+  let n = ops.binCells[T](a, b)?;
+  let mut out: Array[byte] = Array.new(n, 0byte);
+  {
+    match gtInto[T](out[0..n], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise greater-than comparison against a compute-typed scalar: mask[i] is `1` where `a[i] > s` holds and `0` otherwise. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the row comparison dispatches through the scalar tag helper; the result is one byte per cell written by the scalar store loop.
+///
+/// # Params
+///
+/// - out: the mask output window, one byte per input cell
+/// - a: the input storage window, read only
+/// - s: the scalar right operand
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))` in mask bytes, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn gtScalarInto[T: protocol.Dtype](
+  mut out: Slice[byte],
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[unit, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    if ops.greaterT[T](T.loadScalar(a, i), s) {
+      out.setUnchecked(i, 1byte);
+    } else {
+      out.setUnchecked(i, 0byte);
+    }
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh mask array of the scalar greater-than comparison `a > s`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `gtScalarInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+/// - s: the scalar right operand
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[byte])` of the input's cells, or the malformed-length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn gtScalar[T: protocol.Dtype](
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[Array[byte], vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  let mut out: Array[byte] = Array.new(n, 0byte);
+  {
+    match gtScalarInto[T](out[0..n], a, s) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise greater-or-equal comparison: mask[i] is `1` where `a[i] >= b[i]` holds in the compute type and `0` otherwise. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the row comparison dispatches through the scalar tag helper; the result is one byte per cell written by the scalar store loop.
+///
+/// # Params
+///
+/// - out: the mask output window, one byte per input cell
+/// - a: the left input storage window, read only
+/// - b: the right input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.LengthMismatch(want, got))`, `Err(KerErr.BufferTooSmall(need, have))` in mask bytes, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn geInto[T: protocol.Dtype](
+  mut out: Slice[byte],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = ops.binCells[T](a, b)?;
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    if ops.geT[T](T.loadScalar(a, i), T.loadScalar(b, i)) {
+      out.setUnchecked(i, 1byte);
+    } else {
+      out.setUnchecked(i, 0byte);
+    }
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh mask array of the elementwise greater-or-equal comparison `a >= b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `geInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the left input storage window, read only
+/// - b: the right input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[byte])` of the shared cells, or `Err(KerErr.LengthMismatch(want, got))`
+///
+/// # Panics
+///
+/// - never
+pub fn ge[T: protocol.Dtype](
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[Array[byte], vector.KerErr] {
+  let n = ops.binCells[T](a, b)?;
+  let mut out: Array[byte] = Array.new(n, 0byte);
+  {
+    match geInto[T](out[0..n], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise greater-or-equal comparison against a compute-typed scalar: mask[i] is `1` where `a[i] >= s` holds and `0` otherwise. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the row comparison dispatches through the scalar tag helper; the result is one byte per cell written by the scalar store loop.
+///
+/// # Params
+///
+/// - out: the mask output window, one byte per input cell
+/// - a: the input storage window, read only
+/// - s: the scalar right operand
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))` in mask bytes, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn geScalarInto[T: protocol.Dtype](
+  mut out: Slice[byte],
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[unit, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    if ops.geT[T](T.loadScalar(a, i), s) {
+      out.setUnchecked(i, 1byte);
+    } else {
+      out.setUnchecked(i, 0byte);
+    }
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh mask array of the scalar greater-or-equal comparison `a >= s`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `geScalarInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+/// - s: the scalar right operand
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[byte])` of the input's cells, or the malformed-length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn geScalar[T: protocol.Dtype](
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[Array[byte], vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  let mut out: Array[byte] = Array.new(n, 0byte);
+  {
+    match geScalarInto[T](out[0..n], a, s) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// The selection over a mask: `out[i] = a[i]` where `mask[i]` is non-zero and `b[i]` otherwise. Allocates nothing; `out` may be the same window as `a` or `b`, and a mask byte aliasing the output bytes is read before that cell's write.
+///
+/// # Performance
+///
+/// - **Scalar** — the selection reads one mask byte and one cell per output cell through the row's scalar pair.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - mask: the byte mask, one byte per cell, read only
+/// - a: the true-branch input storage window, read only
+/// - b: the false-branch input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.LengthMismatch(want, got))` for disagreeing inputs or mask, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn selectInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  mask: Slice[byte],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = ops.binIntoShape[T](out, a, b)?;
+  if mask.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, mask.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    if mask.getUnchecked(i) != 0 {
+      T.storeScalar(out, i, T.loadScalar(a, i));
+    } else {
+      T.storeScalar(out, i, T.loadScalar(b, i));
+    }
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the selection over `mask` from `a` and `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `selectInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - mask: the byte mask, one byte per cell, read only
+/// - a: the true-branch input storage window, read only
+/// - b: the false-branch input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the shared cells, or the length refusals of `selectInto`
+///
+/// # Panics
+///
+/// - never
+pub fn select[T: protocol.Dtype](
+  mask: Slice[byte],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = ops.binCells[T](a, b)?;
+  if mask.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, mask.len()));
+  }
+  let sp = ops.cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match selectInto[T](out[0..n * sp], mask, a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// The number of non-zero mask bytes (the mask's true count). An empty mask answers zero.
+///
+/// # Performance
+///
+/// - **Scalar** — one byte load per cell.
+///
+/// # Params
+///
+/// - mask: the byte mask, read only
+///
+/// # Returns
+///
+/// - the number of non-zero bytes
+///
+/// # Panics
+///
+/// - never
+pub fn countMask(mask: Slice[byte]) -> i32 {
+  let mut c = 0;
+  let mut i = 0;
+  while i < mask.len() {
+    if mask.getUnchecked(i) != 0 {
+      c += 1;
+    }
+    i += 1;
+  }
+  return c;
+}
+
+/// Whether any mask byte is non-zero; an empty mask answers false.
+///
+/// # Performance
+///
+/// - **Scalar** — one byte load per cell, stopping at the first non-zero byte.
+///
+/// # Params
+///
+/// - mask: the byte mask, read only
+///
+/// # Returns
+///
+/// - `true` when a byte is non-zero
+///
+/// # Panics
+///
+/// - never
+pub fn anyMask(mask: Slice[byte]) -> bool {
+  let mut i = 0;
+  while i < mask.len() {
+    if mask.getUnchecked(i) != 0 {
+      return true;
+    }
+    i += 1;
+  }
+  return false;
+}
+
+/// Whether every mask byte is non-zero (vacuously true on an empty mask).
+///
+/// # Performance
+///
+/// - **Scalar** — one byte load per cell, stopping at the first zero byte.
+///
+/// # Params
+///
+/// - mask: the byte mask, read only
+///
+/// # Returns
+///
+/// - `true` when no byte is zero
+///
+/// # Panics
+///
+/// - never
+pub fn allMask(mask: Slice[byte]) -> bool {
+  let mut i = 0;
+  while i < mask.len() {
+    if mask.getUnchecked(i) == 0 {
+      return false;
+    }
+    i += 1;
+  }
+  return true;
+}

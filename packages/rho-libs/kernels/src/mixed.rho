@@ -1,0 +1,1488 @@
+/// mixed — the mixed-precision matrix multiply and convolution over the
+/// narrow storage formats: `f16`, `bf16`, `f8e4m3`, `f8e5m2`, `i8` and
+/// `i16` storage with the wider accumulator and the input format stored
+/// back.
+///
+/// THE ACCUMULATION AND STORE. The float storages (`f16`, `bf16`,
+/// `f8e4m3`, `f8e5m2`) accumulate every product in `f32` (the row's
+/// compute type) and store the answer once through the format's rounding
+/// rule (round to nearest with ties to even, overflow by the format's
+/// own rule); its storage rows are plain `Slice[f16]`, `Slice[bf16]` and
+/// `Slice[byte]` (the 8-bit float rows' bytes). The integer storages
+/// (`i8`, `i16`) accumulate in the declared `i32` chain and store the
+/// answer back truncated to the cell width; the kernel is a
+/// mixed-precision `i32`-chain product, never a silent promotion of the
+/// storage. The input format is stored back: the
+/// output window is the same storage type as the inputs.
+///
+/// THE SHAPES AND ERRORS. The GEMM leading dimensions, transpose flags,
+/// valid/same convolution shapes and their refusals are the generic
+/// `matmul` and `convolve` units' own (negative dimensions, shape and
+/// buffer refusals answered before any write). Each wrapper delegates the
+/// walk to the row-generic kernel with the concrete storage row, so the
+/// answers are the same bits the generic kernel gives that row.
+///
+/// # Example
+///
+/// ```rho
+/// import "kernels/mixed";
+///
+/// fn main() -> i32 {
+///   let a: Array[f16] = [f16.fromF32(1.0), f16.fromF32(2.0)];
+///   let b: Array[f16] = [f16.fromF32(3.0), f16.fromF32(4.0)];
+///   match mixed.gemmF16(a[0..2], b[0..2], 1, 1, 2, 2, 1, 0, 0) {
+///     Ok(c) => println("${c[0].toF32()}"),
+///     Err(_) => println("shape refused"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `11.0`.
+
+import "convolve";
+import "markers";
+import "matmul";
+import "ops";
+import "protocol";
+import "smallint";
+import "vector";
+
+/// Mixed-precision GEMM for `f16` storage: every product accumulates in `f32` and each output cell stores back in `f16`, with the generic GEMM leading dimensions and transpose flags.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - out: the output window
+/// - a: the left window, read only
+/// - b: the right window, read only
+/// - m: output rows
+/// - n: output columns
+/// - k: inner dimension
+/// - lda: left leading dimension in cells
+/// - ldb: right leading dimension in cells
+/// - ldc: output leading dimension in cells
+/// - transA: 0 or 1
+/// - transB: 0 or 1
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, extent or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn gemmF16Into(
+  mut out: Slice[f16],
+  a: Slice[f16],
+  b: Slice[f16],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[unit, vector.KerErr] {
+  return matmul.gemmInto[f16](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
+}
+
+/// A fresh `Array[f16]` holding the mixed-precision `f16` GEMM of `a` and `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - a: the left window, read only
+/// - b: the right window, read only
+/// - m: output rows
+/// - n: output columns
+/// - k: inner dimension
+/// - lda: left leading dimension in cells
+/// - ldb: right leading dimension in cells
+/// - transA: 0 or 1
+/// - transB: 0 or 1
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[{arr}])` of `m * n` cells, or the refusals of `gemm{suffix}Into`
+///
+/// # Panics
+///
+/// - never
+pub fn gemmF16(
+  a: Slice[f16],
+  b: Slice[f16],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[Array[f16], vector.KerErr] {
+  return matmul.gemm[f16](a, b, m, n, k, lda, ldb, transA, transB);
+}
+
+/// Mixed-precision valid 2-D convolution for `f16` storage: `f32` accumulation and `f16` storage back.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - out: the output window
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dValidF16Into(
+  mut out: Slice[f16],
+  input: Slice[f16],
+  kernel: Slice[f16],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[unit, vector.KerErr] {
+  return convolve.conv2dValidInto[f16](out, input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// A fresh `Array[f16]` holding the mixed-precision valid convolution of `f16` values.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[{arr}])` of the valid output, or the refusals of `conv2dValid{suffix}Into`
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dValidF16(
+  input: Slice[f16],
+  kernel: Slice[f16],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[Array[f16], vector.KerErr] {
+  return convolve.conv2dValid[f16](input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// Mixed-precision same 2-D convolution for `f16` storage: `f32` accumulation, `f16` storage back, the padded taps skipped.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - out: the output window
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dSameF16Into(
+  mut out: Slice[f16],
+  input: Slice[f16],
+  kernel: Slice[f16],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[unit, vector.KerErr] {
+  return convolve.conv2dSameInto[f16](out, input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// A fresh `Array[f16]` holding the mixed-precision same convolution of `f16` values.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[{arr}])` of `inRows * inCols` cells, or the refusals of `conv2dSame{suffix}Into`
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dSameF16(
+  input: Slice[f16],
+  kernel: Slice[f16],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[Array[f16], vector.KerErr] {
+  return convolve.conv2dSame[f16](input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// Mixed-precision GEMM for `bf16` storage: every product accumulates in `f32` and each output cell stores back in `bf16`, with the generic GEMM leading dimensions and transpose flags.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - out: the output window
+/// - a: the left window, read only
+/// - b: the right window, read only
+/// - m: output rows
+/// - n: output columns
+/// - k: inner dimension
+/// - lda: left leading dimension in cells
+/// - ldb: right leading dimension in cells
+/// - ldc: output leading dimension in cells
+/// - transA: 0 or 1
+/// - transB: 0 or 1
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, extent or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn gemmBf16Into(
+  mut out: Slice[bf16],
+  a: Slice[bf16],
+  b: Slice[bf16],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[unit, vector.KerErr] {
+  return matmul.gemmInto[bf16](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
+}
+
+/// A fresh `Array[bf16]` holding the mixed-precision `bf16` GEMM of `a` and `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - a: the left window, read only
+/// - b: the right window, read only
+/// - m: output rows
+/// - n: output columns
+/// - k: inner dimension
+/// - lda: left leading dimension in cells
+/// - ldb: right leading dimension in cells
+/// - transA: 0 or 1
+/// - transB: 0 or 1
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[{arr}])` of `m * n` cells, or the refusals of `gemm{suffix}Into`
+///
+/// # Panics
+///
+/// - never
+pub fn gemmBf16(
+  a: Slice[bf16],
+  b: Slice[bf16],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[Array[bf16], vector.KerErr] {
+  return matmul.gemm[bf16](a, b, m, n, k, lda, ldb, transA, transB);
+}
+
+/// Mixed-precision valid 2-D convolution for `bf16` storage: `f32` accumulation and `bf16` storage back.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - out: the output window
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dValidBf16Into(
+  mut out: Slice[bf16],
+  input: Slice[bf16],
+  kernel: Slice[bf16],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[unit, vector.KerErr] {
+  return convolve.conv2dValidInto[bf16](out, input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// A fresh `Array[bf16]` holding the mixed-precision valid convolution of `bf16` values.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[{arr}])` of the valid output, or the refusals of `conv2dValid{suffix}Into`
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dValidBf16(
+  input: Slice[bf16],
+  kernel: Slice[bf16],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[Array[bf16], vector.KerErr] {
+  return convolve.conv2dValid[bf16](input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// Mixed-precision same 2-D convolution for `bf16` storage: `f32` accumulation, `bf16` storage back, the padded taps skipped.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - out: the output window
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dSameBf16Into(
+  mut out: Slice[bf16],
+  input: Slice[bf16],
+  kernel: Slice[bf16],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[unit, vector.KerErr] {
+  return convolve.conv2dSameInto[bf16](out, input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// A fresh `Array[bf16]` holding the mixed-precision same convolution of `bf16` values.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[{arr}])` of `inRows * inCols` cells, or the refusals of `conv2dSame{suffix}Into`
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dSameBf16(
+  input: Slice[bf16],
+  kernel: Slice[bf16],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[Array[bf16], vector.KerErr] {
+  return convolve.conv2dSame[bf16](input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// Mixed-precision GEMM for `markers.F8e4m3` storage: every product accumulates in `f32` and each output cell stores back in `markers.F8e4m3`, with the generic GEMM leading dimensions and transpose flags.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - out: the output window
+/// - a: the left window, read only
+/// - b: the right window, read only
+/// - m: output rows
+/// - n: output columns
+/// - k: inner dimension
+/// - lda: left leading dimension in cells
+/// - ldb: right leading dimension in cells
+/// - ldc: output leading dimension in cells
+/// - transA: 0 or 1
+/// - transB: 0 or 1
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, extent or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn gemmF8e4m3Into(
+  mut out: Slice[byte],
+  a: Slice[byte],
+  b: Slice[byte],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[unit, vector.KerErr] {
+  return matmul.gemmInto[markers.F8e4m3](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
+}
+
+/// A fresh `Array[byte]` holding the mixed-precision `markers.F8e4m3` GEMM of `a` and `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - a: the left window, read only
+/// - b: the right window, read only
+/// - m: output rows
+/// - n: output columns
+/// - k: inner dimension
+/// - lda: left leading dimension in cells
+/// - ldb: right leading dimension in cells
+/// - transA: 0 or 1
+/// - transB: 0 or 1
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[{arr}])` of `m * n` cells, or the refusals of `gemm{suffix}Into`
+///
+/// # Panics
+///
+/// - never
+pub fn gemmF8e4m3(
+  a: Slice[byte],
+  b: Slice[byte],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[Array[byte], vector.KerErr] {
+  return matmul.gemm[markers.F8e4m3](a, b, m, n, k, lda, ldb, transA, transB);
+}
+
+/// Mixed-precision valid 2-D convolution for `markers.F8e4m3` storage: `f32` accumulation and `markers.F8e4m3` storage back.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - out: the output window
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dValidF8e4m3Into(
+  mut out: Slice[byte],
+  input: Slice[byte],
+  kernel: Slice[byte],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[unit, vector.KerErr] {
+  return convolve.conv2dValidInto[markers.F8e4m3](out, input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// A fresh `Array[byte]` holding the mixed-precision valid convolution of `markers.F8e4m3` values.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[{arr}])` of the valid output, or the refusals of `conv2dValid{suffix}Into`
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dValidF8e4m3(
+  input: Slice[byte],
+  kernel: Slice[byte],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[Array[byte], vector.KerErr] {
+  return convolve.conv2dValid[markers.F8e4m3](input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// Mixed-precision same 2-D convolution for `markers.F8e4m3` storage: `f32` accumulation, `markers.F8e4m3` storage back, the padded taps skipped.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - out: the output window
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dSameF8e4m3Into(
+  mut out: Slice[byte],
+  input: Slice[byte],
+  kernel: Slice[byte],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[unit, vector.KerErr] {
+  return convolve.conv2dSameInto[markers.F8e4m3](out, input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// A fresh `Array[byte]` holding the mixed-precision same convolution of `markers.F8e4m3` values.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[{arr}])` of `inRows * inCols` cells, or the refusals of `conv2dSame{suffix}Into`
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dSameF8e4m3(
+  input: Slice[byte],
+  kernel: Slice[byte],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[Array[byte], vector.KerErr] {
+  return convolve.conv2dSame[markers.F8e4m3](input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// Mixed-precision GEMM for `markers.F8e5m2` storage: every product accumulates in `f32` and each output cell stores back in `markers.F8e5m2`, with the generic GEMM leading dimensions and transpose flags.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - out: the output window
+/// - a: the left window, read only
+/// - b: the right window, read only
+/// - m: output rows
+/// - n: output columns
+/// - k: inner dimension
+/// - lda: left leading dimension in cells
+/// - ldb: right leading dimension in cells
+/// - ldc: output leading dimension in cells
+/// - transA: 0 or 1
+/// - transB: 0 or 1
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, extent or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn gemmF8e5m2Into(
+  mut out: Slice[byte],
+  a: Slice[byte],
+  b: Slice[byte],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[unit, vector.KerErr] {
+  return matmul.gemmInto[markers.F8e5m2](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
+}
+
+/// A fresh `Array[byte]` holding the mixed-precision `markers.F8e5m2` GEMM of `a` and `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - a: the left window, read only
+/// - b: the right window, read only
+/// - m: output rows
+/// - n: output columns
+/// - k: inner dimension
+/// - lda: left leading dimension in cells
+/// - ldb: right leading dimension in cells
+/// - transA: 0 or 1
+/// - transB: 0 or 1
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[{arr}])` of `m * n` cells, or the refusals of `gemm{suffix}Into`
+///
+/// # Panics
+///
+/// - never
+pub fn gemmF8e5m2(
+  a: Slice[byte],
+  b: Slice[byte],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[Array[byte], vector.KerErr] {
+  return matmul.gemm[markers.F8e5m2](a, b, m, n, k, lda, ldb, transA, transB);
+}
+
+/// Mixed-precision valid 2-D convolution for `markers.F8e5m2` storage: `f32` accumulation and `markers.F8e5m2` storage back.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - out: the output window
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dValidF8e5m2Into(
+  mut out: Slice[byte],
+  input: Slice[byte],
+  kernel: Slice[byte],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[unit, vector.KerErr] {
+  return convolve.conv2dValidInto[markers.F8e5m2](out, input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// A fresh `Array[byte]` holding the mixed-precision valid convolution of `markers.F8e5m2` values.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[{arr}])` of the valid output, or the refusals of `conv2dValid{suffix}Into`
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dValidF8e5m2(
+  input: Slice[byte],
+  kernel: Slice[byte],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[Array[byte], vector.KerErr] {
+  return convolve.conv2dValid[markers.F8e5m2](input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// Mixed-precision same 2-D convolution for `markers.F8e5m2` storage: `f32` accumulation, `markers.F8e5m2` storage back, the padded taps skipped.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - out: the output window
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dSameF8e5m2Into(
+  mut out: Slice[byte],
+  input: Slice[byte],
+  kernel: Slice[byte],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[unit, vector.KerErr] {
+  return convolve.conv2dSameInto[markers.F8e5m2](out, input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// A fresh `Array[byte]` holding the mixed-precision same convolution of `markers.F8e5m2` values.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[{arr}])` of `inRows * inCols` cells, or the refusals of `conv2dSame{suffix}Into`
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dSameF8e5m2(
+  input: Slice[byte],
+  kernel: Slice[byte],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[Array[byte], vector.KerErr] {
+  return convolve.conv2dSame[markers.F8e5m2](input, kernel, inRows, inCols, kRows, kCols);
+}
+
+// ----------------------------------------- integer mixed storage (i32) --
+
+fn mixExtent(rows: i32, cols: i32, ld: i32, trans: i32, cells: i32) -> Result[unit, vector.KerErr] {
+  if trans != 0 && trans != 1 {
+    return Err(vector.KerErr.ShapeMismatch(0, trans, 1));
+  }
+  if ld < 0 {
+    return Err(vector.KerErr.NegativeDim(ld));
+  }
+  if rows <= 0 || cols <= 0 {
+    return Ok(());
+  }
+  let sr = if trans == 1 { cols } else { rows };
+  let sc = if trans == 1 { rows } else { cols };
+  let need = (sr - 1) * ld + sc;
+  if need > cells {
+    return Err(vector.KerErr.BufferTooSmall(need, cells));
+  }
+  return Ok(());
+}
+
+fn mixOff(r: i32, c: i32, ld: i32, trans: i32) -> i32 {
+  if trans == 1 {
+    return c * ld + r;
+  }
+  return r * ld + c;
+}
+
+fn gemmSmallInto[T: smallint.SmallInt](
+  mut out: Slice[byte],
+  a: Slice[byte],
+  b: Slice[byte],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[unit, vector.KerErr] {
+  if m < 0 {
+    return Err(vector.KerErr.NegativeDim(m));
+  }
+  if n < 0 {
+    return Err(vector.KerErr.NegativeDim(n));
+  }
+  if k < 0 {
+    return Err(vector.KerErr.NegativeDim(k));
+  }
+  let w = T.BYTES;
+  if a.len() % w != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, w, a.len()));
+  }
+  if b.len() % w != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, w, b.len()));
+  }
+  if out.len() % w != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, w, out.len()));
+  }
+  mixExtent(m, k, lda, transA, a.len() / w)?;
+  mixExtent(k, n, ldb, transB, b.len() / w)?;
+  if ldc < 0 {
+    return Err(vector.KerErr.NegativeDim(ldc));
+  }
+  if m > 0 && n > 0 {
+    let need = (m - 1) * ldc + n;
+    if need > out.len() / w {
+      return Err(vector.KerErr.BufferTooSmall(need, out.len() / w));
+    }
+  }
+  let mut i = 0;
+  while i < m {
+    let mut j = 0;
+    while j < n {
+      let mut acc = 0;
+      let mut p = 0;
+      while p < k {
+        let av = T.loadSmall(a, mixOff(i, p, lda, transA));
+        let bv = T.loadSmall(b, mixOff(p, j, ldb, transB));
+        acc = acc + av * bv;
+        p += 1;
+      }
+      T.storeSmall(out, i * ldc + j, acc);
+      j += 1;
+    }
+    i += 1;
+  }
+  return Ok(());
+}
+
+fn gemmSmall[T: smallint.SmallInt](
+  a: Slice[byte],
+  b: Slice[byte],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[Array[byte], vector.KerErr] {
+  if m < 0 {
+    return Err(vector.KerErr.NegativeDim(m));
+  }
+  if n < 0 {
+    return Err(vector.KerErr.NegativeDim(n));
+  }
+  if k < 0 {
+    return Err(vector.KerErr.NegativeDim(k));
+  }
+  let w = T.BYTES;
+  if a.len() % w != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, w, a.len()));
+  }
+  if b.len() % w != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, w, b.len()));
+  }
+  mixExtent(m, k, lda, transA, a.len() / w)?;
+  mixExtent(k, n, ldb, transB, b.len() / w)?;
+  let total = if m <= 0 || n <= 0 { 0 } else { m * n };
+  let mut out: Array[byte] = Array.new(total * w, 0byte);
+  {
+    match gemmSmallInto[T](out[0..total * w], a, b, m, n, k, lda, ldb, n, transA, transB) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Mixed-precision GEMM for `i8` storage: the products accumulate in the declared `i32` chain and each output cell stores back as `i8`.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - out: the output window
+/// - a: the left window, read only
+/// - b: the right window, read only
+/// - m: output rows
+/// - n: output columns
+/// - k: inner dimension
+/// - lda: left leading dimension in cells
+/// - ldb: right leading dimension in cells
+/// - ldc: output leading dimension in cells
+/// - transA: 0 or 1
+/// - transB: 0 or 1
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, extent or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn gemmI8Into(
+  mut out: Slice[byte],
+  a: Slice[byte],
+  b: Slice[byte],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[unit, vector.KerErr] {
+  return gemmSmallInto[i8](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
+}
+
+/// A fresh packed `Array[byte]` holding the mixed-precision `i8` GEMM of `a` and `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - a: the left window, read only
+/// - b: the right window, read only
+/// - m: output rows
+/// - n: output columns
+/// - k: inner dimension
+/// - lda: left leading dimension in cells
+/// - ldb: right leading dimension in cells
+/// - transA: 0 or 1
+/// - transB: 0 or 1
+///
+/// # Returns
+///
+/// - `Ok(a fresh packed Array[byte])` of `m * n` cells, or the refusals of `gemm{suffix}Into`
+///
+/// # Panics
+///
+/// - never
+pub fn gemmI8(
+  a: Slice[byte],
+  b: Slice[byte],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[Array[byte], vector.KerErr] {
+  return gemmSmall[i8](a, b, m, n, k, lda, ldb, transA, transB);
+}
+
+/// Mixed-precision valid 2-D convolution for `i8` storage: `i32` accumulation and `i8` storage back.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - out: the output window
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dValidI8Into(
+  mut out: Slice[byte],
+  input: Slice[byte],
+  kernel: Slice[byte],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[unit, vector.KerErr] {
+  return convolve.conv2dValidInto[i8](out, input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// A fresh packed `Array[byte]` holding the mixed-precision valid convolution of `i8` values.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(a fresh packed Array[byte])` of the valid output, or the refusals of `conv2dValid{suffix}Into`
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dValidI8(
+  input: Slice[byte],
+  kernel: Slice[byte],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[Array[byte], vector.KerErr] {
+  return convolve.conv2dValid[i8](input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// Mixed-precision same 2-D convolution for `i8` storage: `i32` accumulation and `i8` storage back.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - out: the output window
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dSameI8Into(
+  mut out: Slice[byte],
+  input: Slice[byte],
+  kernel: Slice[byte],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[unit, vector.KerErr] {
+  return convolve.conv2dSameInto[i8](out, input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// A fresh packed `Array[byte]` holding the mixed-precision same convolution of `i8` values.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(a fresh packed Array[byte])` of `inRows * inCols` cells, or the refusals of `conv2dSame{suffix}Into`
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dSameI8(
+  input: Slice[byte],
+  kernel: Slice[byte],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[Array[byte], vector.KerErr] {
+  return convolve.conv2dSame[i8](input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// Mixed-precision GEMM for `i16` storage: the products accumulate in the declared `i32` chain and each output cell stores back as `i16`.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - out: the output window
+/// - a: the left window, read only
+/// - b: the right window, read only
+/// - m: output rows
+/// - n: output columns
+/// - k: inner dimension
+/// - lda: left leading dimension in cells
+/// - ldb: right leading dimension in cells
+/// - ldc: output leading dimension in cells
+/// - transA: 0 or 1
+/// - transB: 0 or 1
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, extent or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn gemmI16Into(
+  mut out: Slice[byte],
+  a: Slice[byte],
+  b: Slice[byte],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[unit, vector.KerErr] {
+  return gemmSmallInto[i16](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
+}
+
+/// A fresh packed `Array[byte]` holding the mixed-precision `i16` GEMM of `a` and `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - a: the left window, read only
+/// - b: the right window, read only
+/// - m: output rows
+/// - n: output columns
+/// - k: inner dimension
+/// - lda: left leading dimension in cells
+/// - ldb: right leading dimension in cells
+/// - transA: 0 or 1
+/// - transB: 0 or 1
+///
+/// # Returns
+///
+/// - `Ok(a fresh packed Array[byte])` of `m * n` cells, or the refusals of `gemm{suffix}Into`
+///
+/// # Panics
+///
+/// - never
+pub fn gemmI16(
+  a: Slice[byte],
+  b: Slice[byte],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[Array[byte], vector.KerErr] {
+  return gemmSmall[i16](a, b, m, n, k, lda, ldb, transA, transB);
+}
+
+/// Mixed-precision valid 2-D convolution for `i16` storage: `i32` accumulation and `i16` storage back.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - out: the output window
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dValidI16Into(
+  mut out: Slice[byte],
+  input: Slice[byte],
+  kernel: Slice[byte],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[unit, vector.KerErr] {
+  return convolve.conv2dValidInto[i16](out, input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// A fresh packed `Array[byte]` holding the mixed-precision valid convolution of `i16` values.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(a fresh packed Array[byte])` of the valid output, or the refusals of `conv2dValid{suffix}Into`
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dValidI16(
+  input: Slice[byte],
+  kernel: Slice[byte],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[Array[byte], vector.KerErr] {
+  return convolve.conv2dValid[i16](input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// Mixed-precision same 2-D convolution for `i16` storage: `i32` accumulation and `i16` storage back.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - out: the output window
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dSameI16Into(
+  mut out: Slice[byte],
+  input: Slice[byte],
+  kernel: Slice[byte],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[unit, vector.KerErr] {
+  return convolve.conv2dSameInto[i16](out, input, kernel, inRows, inCols, kRows, kCols);
+}
+
+/// A fresh packed `Array[byte]` holding the mixed-precision same convolution of `i16` values.
+///
+/// # Performance
+///
+/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+///
+/// # Params
+///
+/// - input: the input window, read only
+/// - kernel: the kernel window, read only
+/// - inRows: input rows
+/// - inCols: input columns
+/// - kRows: kernel rows
+/// - kCols: kernel columns
+///
+/// # Returns
+///
+/// - `Ok(a fresh packed Array[byte])` of `inRows * inCols` cells, or the refusals of `conv2dSame{suffix}Into`
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dSameI16(
+  input: Slice[byte],
+  kernel: Slice[byte],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[Array[byte], vector.KerErr] {
+  return convolve.conv2dSame[i16](input, kernel, inRows, inCols, kRows, kCols);
+}

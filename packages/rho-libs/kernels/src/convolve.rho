@@ -1,0 +1,647 @@
+/// convolve — the generic convolution kernels over the dtype protocol:
+/// the 2-D valid and same convolutions with documented stride and
+/// padding, and the FIR full convolution, over `Slice[T.Store]` inputs
+/// and preallocated outputs.
+///
+/// THE LAYOUT. A 2-D input is `inRows` rows of `inCols` cells, row-major;
+/// a kernel is `kRows x kCols` row-major; an output is `outRows x
+/// outCols` row-major. The strided convolution's output dims are
+/// `(inLen + 2 * pad - kLen) / stride + 1` when the padded span holds the
+/// kernel and `0` otherwise (a floor division); the valid convolution is
+/// stride 1 and no padding; the same convolution keeps the input's shape
+/// `inRows x inCols` and pads `(kRows - 1) / 2` on top and `(kCols - 1) /
+/// 2` on the left (the top-left lean for an even kernel), skipping every
+/// tap that falls outside the input.
+///
+/// THE ACCUMULATION. Each output cell sums its valid taps in row-major
+/// kernel order (kernel row ascending, then kernel column ascending) in
+/// the row's accumulator (`Acc`), starting from zero, one multiply then
+/// one add per tap, then truncates to the compute type and stores by the
+/// row's store rule. The skipped padded taps are never added, so a rim
+/// cell whose taps are all skipped answers `+0.0` (the zero-sign rule).
+/// The FIR's output cell `n` sums `taps[t] * signal[n - t]` over the
+/// valid taps in ascending `t` order, in the row's accumulator, with the
+/// same skip rule.
+///
+/// THE SHAPE RULE. Negative dimensions, a non-positive stride or a
+/// negative padding answer `KerErr.NegativeDim(dim)`; a slice whose
+/// storage length does not end on a cell boundary answers
+/// `KerErr.ShapeMismatch(0, stride, len)`; an input, kernel or output
+/// window that does not cover its shape's cells answers
+/// `KerErr.BufferTooSmall(need, have)` in cells. Every refusal is
+/// answered before the first write (the strided refusals happen in that
+/// order: input, then kernel, then output).
+///
+/// THE ALIASING. `input` and `kernel` are read only and may alias each
+/// other. `out` must be a distinct window from both (a cell's
+/// accumulation reads input rows other output cells still need); the
+/// allocating twins always output a fresh array.
+///
+/// # Example
+///
+/// ```rho
+/// import "kernels/convolve";
+///
+/// fn main() -> i32 {
+///   let input: Array[f32] = [1.0, 2.0, 3.0, 4.0];
+///   let kernel: Array[f32] = [1.0, 0.0, 0.0, 1.0];
+///   match convolve.conv2dValid[f32](input[0..4], kernel[0..4], 2, 2, 2, 2) {
+///     Ok(c) => println("${c[0]}"),
+///     Err(_) => println("shape refused"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `5.0` — the 2x2 identity kernel leaves the 2x2 input's top-left
+/// output cell at `1 * 1 + 2 * 0 + 3 * 0 + 4 * 1`.
+
+import "ops";
+import "protocol";
+import "vector";
+
+/// The output dimension of one axis for a strided convolution: the padded
+/// span holds the kernel when positive, else zero. A non-positive stride
+/// answers zero here (the strided calls refuse it).
+///
+/// # Performance
+///
+/// - **Scalar** — one arithmetic expression; a helper for callers that
+///   allocate the output themselves.
+///
+/// # Params
+///
+/// - inLen: the input's length on the axis
+/// - kLen: the kernel's length on the axis
+/// - stride: the axis stride (positive)
+/// - pad: the padding on each side
+///
+/// # Returns
+///
+/// - the output length on the axis (zero when the kernel does not fit or
+///   the stride is not positive)
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dDim(inLen: i32, kLen: i32, stride: i32, pad: i32) -> i32 {
+  if stride <= 0 {
+    return 0;
+  }
+  let span = inLen + 2 * pad - kLen;
+  if span < 0 {
+    return 0;
+  }
+  return span / stride + 1;
+}
+
+fn convCellsT[T: protocol.Dtype](w: Slice[T.Store]) -> Result[i32, vector.KerErr] {
+  let sp = ops.cellStride[T]();
+  if w.len() % sp != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, sp, w.len()));
+  }
+  return Ok(w.len() / sp);
+}
+
+fn convCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  input: Slice[T.Store],
+  kernel: Slice[T.Store],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+  outRows: i32,
+  outCols: i32,
+  strideRow: i32,
+  strideCol: i32,
+  padRow: i32,
+  padCol: i32,
+) -> unit {
+  let mut or = 0;
+  while or < outRows {
+    let mut oc = 0;
+    while oc < outCols {
+      let mut acc = T.Compute.widen(T.Compute.zero());
+      let mut kr = 0;
+      while kr < kRows {
+        let ir = or * strideRow - padRow + kr;
+        if ir >= 0 && ir < inRows {
+          let mut kc = 0;
+          while kc < kCols {
+            let ic = oc * strideCol - padCol + kc;
+            if ic >= 0 && ic < inCols {
+              let wv = T.Compute.widen(T.loadScalar(kernel, kr * kCols + kc));
+              let xv = T.Compute.widen(T.loadScalar(input, ir * inCols + ic));
+              acc = acc + wv * xv;
+            }
+            kc += 1;
+          }
+        }
+        kr += 1;
+      }
+      T.storeScalar(out, or * outCols + oc, T.Compute.truncate(acc));
+      oc += 1;
+    }
+    or += 1;
+  }
+}
+
+/// The strided 2-D convolution with explicit padding into the caller's
+/// output. The output dims are `conv2dDim(inRows, kRows, strideRow,
+/// padRow) x conv2dDim(inCols, kCols, strideCol, padCol)`. Allocates
+/// nothing; `out` must be a distinct window from `input` and `kernel`.
+///
+/// # Performance
+///
+/// - **Scalar** — the tap walk is the scalar multiply-add chain per
+///   output cell; the padded taps are skipped so the zero-sign answer
+///   stays `+0.0`.
+///
+/// # Params
+///
+/// - out: the output storage window, `outRows * outCols` cells
+/// - input: the input storage window, `inRows * inCols` cells, read only
+/// - kernel: the kernel storage window, `kRows * kCols` cells, read only
+/// - inRows: input rows; zero or positive
+/// - inCols: input columns (the row stride); zero or positive
+/// - kRows: kernel rows; zero or positive
+/// - kCols: kernel columns; zero or positive
+/// - strideRow: vertical stride; one or more
+/// - strideCol: horizontal stride; one or more
+/// - padRow: vertical padding on each side; zero or more
+/// - padCol: horizontal padding on each side; zero or more
+///
+/// # Returns
+///
+/// - `Ok(())`, or the negative-dimension, shape or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dStridedInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  input: Slice[T.Store],
+  kernel: Slice[T.Store],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+  strideRow: i32,
+  strideCol: i32,
+  padRow: i32,
+  padCol: i32,
+) -> Result[unit, vector.KerErr] {
+  if inRows < 0 {
+    return Err(vector.KerErr.NegativeDim(inRows));
+  }
+  if inCols < 0 {
+    return Err(vector.KerErr.NegativeDim(inCols));
+  }
+  if kRows < 0 {
+    return Err(vector.KerErr.NegativeDim(kRows));
+  }
+  if kCols < 0 {
+    return Err(vector.KerErr.NegativeDim(kCols));
+  }
+  if strideRow <= 0 {
+    return Err(vector.KerErr.NegativeDim(strideRow));
+  }
+  if strideCol <= 0 {
+    return Err(vector.KerErr.NegativeDim(strideCol));
+  }
+  if padRow < 0 {
+    return Err(vector.KerErr.NegativeDim(padRow));
+  }
+  if padCol < 0 {
+    return Err(vector.KerErr.NegativeDim(padCol));
+  }
+  let inCells = convCellsT[T](input)?;
+  let kCells = convCellsT[T](kernel)?;
+  let outCells = convCellsT[T](out)?;
+  if inCells < inRows * inCols {
+    return Err(vector.KerErr.BufferTooSmall(inRows * inCols, inCells));
+  }
+  if kCells < kRows * kCols {
+    return Err(vector.KerErr.BufferTooSmall(kRows * kCols, kCells));
+  }
+  let outRows = conv2dDim(inRows, kRows, strideRow, padRow);
+  let outCols = conv2dDim(inCols, kCols, strideCol, padCol);
+  if outCells < outRows * outCols {
+    return Err(vector.KerErr.BufferTooSmall(outRows * outCols, outCells));
+  }
+  if outRows > 0 && outCols > 0 {
+    convCoreT[T](
+      out,
+      input,
+      kernel,
+      inRows,
+      inCols,
+      kRows,
+      kCols,
+      outRows,
+      outCols,
+      strideRow,
+      strideCol,
+      padRow,
+      padCol,
+    );
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the strided 2-D convolution of
+/// `input` with `kernel` at `strideRow`/`strideCol` and `padRow`/`padCol`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `conv2dStridedInto`, whose
+///   class names the reason.
+///
+/// # Params
+///
+/// - input: the input storage window, read only
+/// - kernel: the kernel storage window, read only
+/// - inRows: input rows; zero or positive
+/// - inCols: input columns; zero or positive
+/// - kRows: kernel rows; zero or positive
+/// - kCols: kernel columns; zero or positive
+/// - strideRow: vertical stride; one or more
+/// - strideCol: horizontal stride; one or more
+/// - padRow: vertical padding on each side; zero or more
+/// - padCol: horizontal padding on each side; zero or more
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the output's cells, or the
+///   `conv2dStridedInto` refusals
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dStrided[T: protocol.Dtype](
+  input: Slice[T.Store],
+  kernel: Slice[T.Store],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+  strideRow: i32,
+  strideCol: i32,
+  padRow: i32,
+  padCol: i32,
+) -> Result[Array[T.Store], vector.KerErr] {
+  if inRows < 0 {
+    return Err(vector.KerErr.NegativeDim(inRows));
+  }
+  if inCols < 0 {
+    return Err(vector.KerErr.NegativeDim(inCols));
+  }
+  if kRows < 0 {
+    return Err(vector.KerErr.NegativeDim(kRows));
+  }
+  if kCols < 0 {
+    return Err(vector.KerErr.NegativeDim(kCols));
+  }
+  if strideRow <= 0 {
+    return Err(vector.KerErr.NegativeDim(strideRow));
+  }
+  if strideCol <= 0 {
+    return Err(vector.KerErr.NegativeDim(strideCol));
+  }
+  if padRow < 0 {
+    return Err(vector.KerErr.NegativeDim(padRow));
+  }
+  if padCol < 0 {
+    return Err(vector.KerErr.NegativeDim(padCol));
+  }
+  let outRows = conv2dDim(inRows, kRows, strideRow, padRow);
+  let outCols = conv2dDim(inCols, kCols, strideCol, padCol);
+  let sp = ops.cellStride[T]();
+  let total = outRows * outCols;
+  let mut out: Array[T.Store] = Array.new(total * sp, T.zeroStore());
+  {
+    match conv2dStridedInto[T](
+      out[0..total * sp],
+      input,
+      kernel,
+      inRows,
+      inCols,
+      kRows,
+      kCols,
+      strideRow,
+      strideCol,
+      padRow,
+      padCol,
+    ) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// The valid 2-D convolution (stride 1, no padding) into `out`: the
+/// output is `max(0, inRows - kRows + 1) x max(0, inCols - kCols + 1)`
+/// cells. Allocates nothing; `out` must be a distinct window from
+/// `input` and `kernel`.
+///
+/// # Performance
+///
+/// - **Scalar** — the scalar tap walk over the valid taps in kernel
+///   row-major order.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - input: the input storage window, read only
+/// - kernel: the kernel storage window, read only
+/// - inRows: input rows; zero or positive
+/// - inCols: input columns; zero or positive
+/// - kRows: kernel rows; zero or positive
+/// - kCols: kernel columns; zero or positive
+///
+/// # Returns
+///
+/// - `Ok(())`, or the negative-dimension, shape or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dValidInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  input: Slice[T.Store],
+  kernel: Slice[T.Store],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[unit, vector.KerErr] {
+  return conv2dStridedInto[T](out, input, kernel, inRows, inCols, kRows, kCols, 1, 1, 0, 0);
+}
+
+/// A fresh `Array[T.Store]` holding the valid 2-D convolution of `input`
+/// with `kernel`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `conv2dValidInto`, whose class
+///   names the reason.
+///
+/// # Params
+///
+/// - input: the input storage window, read only
+/// - kernel: the kernel storage window, read only
+/// - inRows: input rows; zero or positive
+/// - inCols: input columns; zero or positive
+/// - kRows: kernel rows; zero or positive
+/// - kCols: kernel columns; zero or positive
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the valid output's cells, or the
+///   refusals of `conv2dValidInto`
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dValid[T: protocol.Dtype](
+  input: Slice[T.Store],
+  kernel: Slice[T.Store],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[Array[T.Store], vector.KerErr] {
+  return conv2dStrided[T](input, kernel, inRows, inCols, kRows, kCols, 1, 1, 0, 0);
+}
+
+/// The same 2-D convolution into `out`: the output keeps the input's
+/// `inRows x inCols` shape, the kernel is padded `(kRows - 1) / 2` on top
+/// and `(kCols - 1) / 2` on the left (the top-left lean for an even
+/// kernel), and every tap outside the input is skipped. Allocates
+/// nothing; `out` must be a distinct window from `input` and `kernel`.
+///
+/// # Performance
+///
+/// - **Scalar** — the scalar skip-tap walk over every output cell.
+///
+/// # Params
+///
+/// - out: the output storage window, `inRows * inCols` cells
+/// - input: the input storage window, read only
+/// - kernel: the kernel storage window, read only
+/// - inRows: input rows; zero or positive
+/// - inCols: input columns; zero or positive
+/// - kRows: kernel rows; zero or positive
+/// - kCols: kernel columns; zero or positive
+///
+/// # Returns
+///
+/// - `Ok(())`, or the negative-dimension, shape or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dSameInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  input: Slice[T.Store],
+  kernel: Slice[T.Store],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[unit, vector.KerErr] {
+  if inRows < 0 {
+    return Err(vector.KerErr.NegativeDim(inRows));
+  }
+  if inCols < 0 {
+    return Err(vector.KerErr.NegativeDim(inCols));
+  }
+  if kRows < 0 {
+    return Err(vector.KerErr.NegativeDim(kRows));
+  }
+  if kCols < 0 {
+    return Err(vector.KerErr.NegativeDim(kCols));
+  }
+  let inCells = convCellsT[T](input)?;
+  let kCells = convCellsT[T](kernel)?;
+  let outCells = convCellsT[T](out)?;
+  if inCells < inRows * inCols {
+    return Err(vector.KerErr.BufferTooSmall(inRows * inCols, inCells));
+  }
+  if kCells < kRows * kCols {
+    return Err(vector.KerErr.BufferTooSmall(kRows * kCols, kCells));
+  }
+  if outCells < inRows * inCols {
+    return Err(vector.KerErr.BufferTooSmall(inRows * inCols, outCells));
+  }
+  if inRows > 0 && inCols > 0 {
+    convCoreT[T](
+      out,
+      input,
+      kernel,
+      inRows,
+      inCols,
+      kRows,
+      kCols,
+      inRows,
+      inCols,
+      1,
+      1,
+      (kRows - 1) / 2,
+      (kCols - 1) / 2,
+    );
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the same 2-D convolution of `input`
+/// with `kernel`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `conv2dSameInto`, whose class
+///   names the reason.
+///
+/// # Params
+///
+/// - input: the input storage window, read only
+/// - kernel: the kernel storage window, read only
+/// - inRows: input rows; zero or positive
+/// - inCols: input columns; zero or positive
+/// - kRows: kernel rows; zero or positive
+/// - kCols: kernel columns; zero or positive
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of `inRows * inCols` cells, or the
+///   `conv2dSameInto` refusals
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dSame[T: protocol.Dtype](
+  input: Slice[T.Store],
+  kernel: Slice[T.Store],
+  inRows: i32,
+  inCols: i32,
+  kRows: i32,
+  kCols: i32,
+) -> Result[Array[T.Store], vector.KerErr] {
+  if inRows < 0 {
+    return Err(vector.KerErr.NegativeDim(inRows));
+  }
+  if inCols < 0 {
+    return Err(vector.KerErr.NegativeDim(inCols));
+  }
+  if kRows < 0 {
+    return Err(vector.KerErr.NegativeDim(kRows));
+  }
+  if kCols < 0 {
+    return Err(vector.KerErr.NegativeDim(kCols));
+  }
+  let sp = ops.cellStride[T]();
+  let total = inRows * inCols;
+  let mut out: Array[T.Store] = Array.new(total * sp, T.zeroStore());
+  {
+    match conv2dSameInto[T](out[0..total * sp], input, kernel, inRows, inCols, kRows, kCols) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// The FIR full convolution into `out`: `taps.len() + signal.len() - 1`
+/// output cells, cell `n` summing `taps[t] * signal[n - t]` over the
+/// valid taps in ascending `t` order. Allocates nothing; `out` must be a
+/// distinct window from `taps` and `signal`.
+///
+/// # Performance
+///
+/// - **Scalar** — the direct skipping tap walk is the contract; the
+///   filter runs over every output cell without an intermediate pad.
+///
+/// # Params
+///
+/// - out: the output storage window, `taps + signal - 1` cells
+/// - taps: the FIR taps, read only
+/// - signal: the signal, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn firInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  taps: Slice[T.Store],
+  signal: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let nt = convCellsT[T](taps)?;
+  let ns = convCellsT[T](signal)?;
+  let no = convCellsT[T](out)?;
+  let outLen = if nt == 0 || ns == 0 { 0 } else { nt + ns - 1 };
+  if no < outLen {
+    return Err(vector.KerErr.BufferTooSmall(outLen, no));
+  }
+  let mut n = 0;
+  while n < outLen {
+    let mut acc = T.Compute.widen(T.Compute.zero());
+    let mut t = 0;
+    while t < nt {
+      let s = n - t;
+      if s >= 0 && s < ns {
+        let tv = T.Compute.widen(T.loadScalar(taps, t));
+        let sv = T.Compute.widen(T.loadScalar(signal, s));
+        acc = acc + tv * sv;
+      }
+      t += 1;
+    }
+    T.storeScalar(out, n, T.Compute.truncate(acc));
+    n += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the FIR full convolution of `taps`
+/// with `signal`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `firInto`, whose class names
+///   the reason.
+///
+/// # Params
+///
+/// - taps: the FIR taps, read only
+/// - signal: the signal, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of `taps + signal - 1` cells (empty
+///   when either is empty), or the shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn fir[T: protocol.Dtype](
+  taps: Slice[T.Store],
+  signal: Slice[T.Store],
+) -> Result[Array[T.Store], vector.KerErr] {
+  let nt = convCellsT[T](taps)?;
+  let ns = convCellsT[T](signal)?;
+  let outLen = if nt == 0 || ns == 0 { 0 } else { nt + ns - 1 };
+  let sp = ops.cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(outLen * sp, T.zeroStore());
+  {
+    match firInto[T](out[0..outLen * sp], taps, signal) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}

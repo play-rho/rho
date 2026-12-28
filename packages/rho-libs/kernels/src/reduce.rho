@@ -1,0 +1,887 @@
+/// reduce — the generic reductions over `Slice[T.Store]`: sum, product,
+/// min, max, argmin, argmax, count, any, all, mean, dot and the norms,
+/// with the fixed blocked reduction order and the sequential spellings.
+///
+/// THE REDUCTION ORDER. Every float reduction — sum, product, dot, the
+/// norms and mean — runs one blocked fixed-order algorithm: the cell range
+/// is cut into blocks of 8192 cells; inside a block, lane slot `j` (with
+/// `j` in `0..LANES`) accumulates the cells whose position in the block is
+/// congruent to `j` modulo the lane count, windows added left to right;
+/// the block closes by combining its lanes pairwise — `(l0 + l1) +
+/// (l2 + l3)` for four lanes and `l0 + l1` for two — and the block
+/// results are combined in block index order. The scalar and the SIMD
+/// builds run the same scalar per-lane schedule, so an answer depends on
+/// the cells and their count alone and is identical under every build and
+/// every engine. Integer reductions wrap associatively and keep the same
+/// block structure so a range-parallel split combines identically.
+///
+/// THE ACCUMULATORS. The accumulator is the protocol's `Acc` for the
+/// row: the float rows accumulate in their own width, the `i32`/`u32` and
+/// the narrow integer rows in `i64`, and `i64`/`u64` wrap in their own
+/// width. The result answers the row's compute type (`truncate` of the
+/// accumulator at the end) — the wide `intvector`-style spellings are the
+/// typed legacy units' own contracts.
+///
+/// THE EMPTY AND SPECIAL CASES. `sum`, `product`, `dot` and the norms
+/// answer their identity on an empty input (`0` for the sums and norms,
+/// `1` for the product); `min`, `max`, `argmin`, `argmax`, `mean` and
+/// `normInf` answer `KerErr.EmptyAxis`. A slice whose storage length does
+/// not end on a cell boundary answers `KerErr.ShapeMismatch(0, stride,
+/// len)`; two dot operands that disagree answer
+/// `KerErr.LengthMismatch(want, got)`. The float `min`/`max` follow the
+/// builtin NaN-propagating selection; `argmin`/`argmax` answer the lowest
+/// flat index on a tie, and a NaN row answers the first NaN's index for
+/// both.
+///
+/// THE SEQUENTIAL SPELLINGS. `sumSequential` and `dotSequential` are the
+/// strict left-to-right walks (one accumulator, cell 0 to cell n - 1);
+/// the blocked order is the contract of the unqualified names.
+///
+/// # Example
+///
+/// ```rho
+/// import "kernels/reduce";
+///
+/// fn main() -> i32 {
+///   let a: Array[f32] = [1.0, 2.0, 3.0, 4.0];
+///   match reduce.sum[f32](a[0..4]) {
+///     Ok(v) => println("${v} ${reduce.mean[f32](a[0..4]).unwrapOr(0.0)}"),
+///     Err(_) => println("refused"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `10.0 2.5`.
+
+import "ops";
+import "protocol";
+import "std/math";
+import "vector";
+
+// The fixed block size of the reduction order.
+const REDUCE_BLOCK: i32 = 8192;
+
+fn isNanRedT[T: protocol.Dtype](v: T.Compute) -> bool {
+  match T.TAG {
+    0 => {
+      return v as f64.isNaN();
+    },
+    1 => {
+      return v as f32.isNaN();
+    },
+    2 => {
+      return v as f32.isNaN();
+    },
+    3 => {
+      return v as f32.isNaN();
+    },
+    4 => {
+      return v as f32.isNaN();
+    },
+    5 => {
+      return v as f32.isNaN();
+    },
+    _ => {
+      return false;
+    },
+  }
+}
+
+// ---------------------------------------------------------- the exports --
+
+/// The sum of every cell, in the fixed blocked order (blocks of 8192,
+/// the per-lane scalar schedule in the row's accumulator, block results
+/// combined in index order), truncated to the row's compute type. An
+/// empty input answers zero.
+///
+/// # Performance
+///
+/// - **Scalar** — the blocked fixed-order lane schedule keeps one scalar
+///   accumulator per lane slot so the scalar and the SIMD builds share one
+///   answer; a lane-window accumulator cannot merge its lanes with the
+///   scalar tail slots without cross-family lane insertion.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(the sum)`, or `Err(KerErr.ShapeMismatch(0, stride, len))` for a
+///   malformed length
+///
+/// # Panics
+///
+/// - never
+pub fn sum[T: protocol.Dtype](a: Slice[T.Store]) -> Result[T.Compute, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  let lanes = T.Compute.LANES;
+  let mut total = T.Compute.widen(T.Compute.zero());
+  let mut bs = 0;
+  while bs < n {
+    let mut be = bs + REDUCE_BLOCK;
+    if be > n {
+      be = n;
+    }
+    let mut a0 = T.Compute.widen(T.Compute.zero());
+    let mut a1 = T.Compute.widen(T.Compute.zero());
+    let mut a2 = T.Compute.widen(T.Compute.zero());
+    let mut a3 = T.Compute.widen(T.Compute.zero());
+    let mut i = bs;
+    while i + lanes <= be {
+      a0 = a0 + T.Compute.widen(T.loadScalar(a, i));
+      a1 = a1 + T.Compute.widen(T.loadScalar(a, i + 1));
+      if lanes == 4 {
+        a2 = a2 + T.Compute.widen(T.loadScalar(a, i + 2));
+        a3 = a3 + T.Compute.widen(T.loadScalar(a, i + 3));
+      }
+      i += lanes;
+    }
+    let r = be - i;
+    let mut k = 0;
+    while k < r {
+      let w = T.Compute.widen(T.loadScalar(a, i + k));
+      if k == 0 {
+        a0 = a0 + w;
+      } else if k == 1 {
+        a1 = a1 + w;
+      } else {
+        a2 = a2 + w;
+      }
+      k += 1;
+    }
+    let mut block = a0 + a1;
+    if lanes == 4 {
+      block = a0 + a1 + (a2 + a3);
+    }
+    total = total + block;
+    bs = be;
+  }
+  return Ok(T.Compute.truncate(total));
+}
+
+/// The sum of every cell in the strict left-to-right order (one
+/// accumulator, cell 0 to cell n - 1) in the row's accumulator, truncated
+/// to the compute type. An empty input answers zero.
+///
+/// # Performance
+///
+/// - **Scalar** — the left-to-right walk is the contract; one
+///   accumulator over the cells.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(the left-to-right sum)`, or the malformed-length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn sumSequential[T: protocol.Dtype](a: Slice[T.Store]) -> Result[T.Compute, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  let mut acc = T.Compute.widen(T.Compute.zero());
+  let mut i = 0;
+  while i < n {
+    acc = acc + T.Compute.widen(T.loadScalar(a, i));
+    i += 1;
+  }
+  return Ok(T.Compute.truncate(acc));
+}
+
+/// The product of every cell in the fixed blocked order (the lane
+/// schedule with multiplication and the pairwise product closing), in the
+/// row's accumulator, truncated to the compute type. An empty input
+/// answers one.
+///
+/// # Performance
+///
+/// - **Scalar** — the blocked fixed-order lane schedule's scalar
+///   accumulators serve every build.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(the product)`, or the malformed-length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn product[T: protocol.Dtype](a: Slice[T.Store]) -> Result[T.Compute, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  let lanes = T.Compute.LANES;
+  let mut total = T.Compute.widen(T.Compute.one());
+  let mut bs = 0;
+  while bs < n {
+    let mut be = bs + REDUCE_BLOCK;
+    if be > n {
+      be = n;
+    }
+    let mut a0 = T.Compute.widen(T.Compute.one());
+    let mut a1 = T.Compute.widen(T.Compute.one());
+    let mut a2 = T.Compute.widen(T.Compute.one());
+    let mut a3 = T.Compute.widen(T.Compute.one());
+    let mut i = bs;
+    while i + lanes <= be {
+      a0 = a0 * T.Compute.widen(T.loadScalar(a, i));
+      a1 = a1 * T.Compute.widen(T.loadScalar(a, i + 1));
+      if lanes == 4 {
+        a2 = a2 * T.Compute.widen(T.loadScalar(a, i + 2));
+        a3 = a3 * T.Compute.widen(T.loadScalar(a, i + 3));
+      }
+      i += lanes;
+    }
+    let r = be - i;
+    let mut k = 0;
+    while k < r {
+      let w = T.Compute.widen(T.loadScalar(a, i + k));
+      if k == 0 {
+        a0 = a0 * w;
+      } else if k == 1 {
+        a1 = a1 * w;
+      } else {
+        a2 = a2 * w;
+      }
+      k += 1;
+    }
+    let mut block = a0 * a1;
+    if lanes == 4 {
+      block = a0 * a1 * (a2 * a3);
+    }
+    total = total * block;
+    bs = be;
+  }
+  return Ok(T.Compute.truncate(total));
+}
+
+/// The minimum cell under the row's rule: the float rows use the builtin
+/// NaN-propagating selection, the integer rows the exact ordering. An
+/// empty input answers `KerErr.EmptyAxis`.
+///
+/// # Performance
+///
+/// - **Scalar** — the selection dispatches the row's NaN and signed-zero
+///   rule through the scalar value helper.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(the minimum)`, `Err(KerErr.EmptyAxis)`, or the malformed-length
+///   refusal
+///
+/// # Panics
+///
+/// - never
+pub fn min[T: protocol.Dtype](a: Slice[T.Store]) -> Result[T.Compute, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  if n == 0 {
+    return Err(vector.KerErr.EmptyAxis);
+  }
+  let mut best = T.loadScalar(a, 0);
+  let mut i = 1;
+  while i < n {
+    best = ops.minT[T](best, T.loadScalar(a, i));
+    i += 1;
+  }
+  return Ok(best);
+}
+
+/// The maximum cell under the row's rule: the float rows use the builtin
+/// NaN-propagating selection, the integer rows the exact ordering. An
+/// empty input answers `KerErr.EmptyAxis`.
+///
+/// # Performance
+///
+/// - **Scalar** — the selection dispatches the row's NaN and signed-zero
+///   rule through the scalar value helper.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(the maximum)`, `Err(KerErr.EmptyAxis)`, or the malformed-length
+///   refusal
+///
+/// # Panics
+///
+/// - never
+pub fn max[T: protocol.Dtype](a: Slice[T.Store]) -> Result[T.Compute, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  if n == 0 {
+    return Err(vector.KerErr.EmptyAxis);
+  }
+  let mut best = T.loadScalar(a, 0);
+  let mut i = 1;
+  while i < n {
+    best = ops.maxT[T](best, T.loadScalar(a, i));
+    i += 1;
+  }
+  return Ok(best);
+}
+
+/// The flat index of the minimum cell: the lowest index on a tie, and the
+/// first NaN's index when the row holds one (a NaN is the minimum at
+/// once). An empty input answers `KerErr.EmptyAxis`.
+///
+/// # Performance
+///
+/// - **Scalar** — the scan is one row-ordered compare per cell; the
+///   lowest-index tie rule is the strict comparison.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(the minimum cell's flat index)`, `Err(KerErr.EmptyAxis)`, or the
+///   malformed-length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn argmin[T: protocol.Dtype](a: Slice[T.Store]) -> Result[i32, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  if n == 0 {
+    return Err(vector.KerErr.EmptyAxis);
+  }
+  let mut best = T.loadScalar(a, 0);
+  let mut idx = 0;
+  let mut foundNan = isNanRedT[T](best);
+  let mut i = 1;
+  while i < n {
+    let v = T.loadScalar(a, i);
+    if isNanRedT[T](v) {
+      if !foundNan {
+        foundNan = true;
+        best = v;
+        idx = i;
+      }
+    } else {
+      if !foundNan {
+        if ops.lessT[T](v, best) {
+          best = v;
+          idx = i;
+        }
+      }
+    }
+    i += 1;
+  }
+  return Ok(idx);
+}
+
+/// The flat index of the maximum cell: the lowest index on a tie, and
+/// the first NaN's index when the row holds one (a NaN is the maximum at
+/// once). An empty input answers `KerErr.EmptyAxis`.
+///
+/// # Performance
+///
+/// - **Scalar** — the scan is one row-ordered compare per cell; the
+///   lowest-index tie rule is the strict comparison.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(the maximum cell's flat index)`, `Err(KerErr.EmptyAxis)`, or the
+///   malformed-length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn argmax[T: protocol.Dtype](a: Slice[T.Store]) -> Result[i32, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  if n == 0 {
+    return Err(vector.KerErr.EmptyAxis);
+  }
+  let mut best = T.loadScalar(a, 0);
+  let mut idx = 0;
+  let mut foundNan = isNanRedT[T](best);
+  let mut i = 1;
+  while i < n {
+    let v = T.loadScalar(a, i);
+    if isNanRedT[T](v) {
+      if !foundNan {
+        foundNan = true;
+        best = v;
+        idx = i;
+      }
+    } else {
+      if !foundNan {
+        if ops.greaterT[T](v, best) {
+          best = v;
+          idx = i;
+        }
+      }
+    }
+    i += 1;
+  }
+  return Ok(idx);
+}
+
+/// The number of cells not equal to the row's zero: a NaN cell counts
+/// (a NaN never equals zero), a signed zero does not. An empty input
+/// answers zero.
+///
+/// # Performance
+///
+/// - **Scalar** — one row-ordered equality per cell.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(the count)`, or the malformed-length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn count[T: protocol.Dtype](a: Slice[T.Store]) -> Result[i32, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  let z = T.Compute.zero();
+  let mut c = 0;
+  let mut i = 0;
+  while i < n {
+    if !ops.eqT[T](T.loadScalar(a, i), z) {
+      c += 1;
+    }
+    i += 1;
+  }
+  return Ok(c);
+}
+
+/// Whether any cell is not equal to the row's zero. An empty input
+/// answers false.
+///
+/// # Performance
+///
+/// - **Scalar** — one row-ordered equality per cell, stopping at the
+///   first nonzero cell.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(true when a cell differs from zero)`, or the malformed-length
+///   refusal
+///
+/// # Panics
+///
+/// - never
+pub fn any[T: protocol.Dtype](a: Slice[T.Store]) -> Result[bool, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  let z = T.Compute.zero();
+  let mut i = 0;
+  while i < n {
+    if !ops.eqT[T](T.loadScalar(a, i), z) {
+      return Ok(true);
+    }
+    i += 1;
+  }
+  return Ok(false);
+}
+
+/// Whether every cell is not equal to the row's zero (vacuously true on
+/// an empty input).
+///
+/// # Performance
+///
+/// - **Scalar** — one row-ordered equality per cell, stopping at the
+///   first zero cell.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(true when no cell equals zero)`, or the malformed-length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn all[T: protocol.Dtype](a: Slice[T.Store]) -> Result[bool, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  let z = T.Compute.zero();
+  let mut i = 0;
+  while i < n {
+    if ops.eqT[T](T.loadScalar(a, i), z) {
+      return Ok(false);
+    }
+    i += 1;
+  }
+  return Ok(true);
+}
+
+/// The arithmetic mean: the blocked sum divided by the cell count, in the
+/// row's accumulator, truncated to the compute type. An empty input
+/// answers `KerErr.EmptyAxis`.
+///
+/// # Performance
+///
+/// - **Scalar** — the mean rides the blocked sum's scalar schedule and
+///   one division.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(the mean)`, `Err(KerErr.EmptyAxis)`, or the malformed-length
+///   refusal
+///
+/// # Panics
+///
+/// - never
+pub fn mean[T: protocol.Dtype](a: Slice[T.Store]) -> Result[T.Compute, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  if n == 0 {
+    return Err(vector.KerErr.EmptyAxis);
+  }
+  let lanes = T.Compute.LANES;
+  let mut total = T.Compute.widen(T.Compute.zero());
+  let mut bs = 0;
+  while bs < n {
+    let mut be = bs + REDUCE_BLOCK;
+    if be > n {
+      be = n;
+    }
+    let mut a0 = T.Compute.widen(T.Compute.zero());
+    let mut a1 = T.Compute.widen(T.Compute.zero());
+    let mut a2 = T.Compute.widen(T.Compute.zero());
+    let mut a3 = T.Compute.widen(T.Compute.zero());
+    let mut i = bs;
+    while i + lanes <= be {
+      a0 = a0 + T.Compute.widen(T.loadScalar(a, i));
+      a1 = a1 + T.Compute.widen(T.loadScalar(a, i + 1));
+      if lanes == 4 {
+        a2 = a2 + T.Compute.widen(T.loadScalar(a, i + 2));
+        a3 = a3 + T.Compute.widen(T.loadScalar(a, i + 3));
+      }
+      i += lanes;
+    }
+    let r = be - i;
+    let mut k = 0;
+    while k < r {
+      let w = T.Compute.widen(T.loadScalar(a, i + k));
+      if k == 0 {
+        a0 = a0 + w;
+      } else if k == 1 {
+        a1 = a1 + w;
+      } else {
+        a2 = a2 + w;
+      }
+      k += 1;
+    }
+    let mut block = a0 + a1;
+    if lanes == 4 {
+      block = a0 + a1 + (a2 + a3);
+    }
+    total = total + block;
+    bs = be;
+  }
+  let cnt = T.Compute.widen(n as f64 as T.Compute);
+  return Ok(T.Compute.truncate(total / cnt));
+}
+
+/// The dot product of two equal-length inputs in the fixed blocked order
+/// (the lane schedule sums the widened products; block results combine in
+/// index order), truncated to the compute type. Empty inputs answer zero.
+///
+/// # Performance
+///
+/// - **Scalar** — the blocked fixed-order lane schedule's scalar
+///   accumulators serve every build.
+///
+/// # Params
+///
+/// - a: the left input storage window, read only
+/// - b: the right input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(the dot product)`,
+///   `Err(KerErr.LengthMismatch(want, got))`, or the malformed-length
+///   refusal
+///
+/// # Panics
+///
+/// - never
+pub fn dot[T: protocol.Dtype](
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[T.Compute, vector.KerErr] {
+  let n = ops.binCells[T](a, b)?;
+  let lanes = T.Compute.LANES;
+  let mut total = T.Compute.widen(T.Compute.zero());
+  let mut bs = 0;
+  while bs < n {
+    let mut be = bs + REDUCE_BLOCK;
+    if be > n {
+      be = n;
+    }
+    let mut a0 = T.Compute.widen(T.Compute.zero());
+    let mut a1 = T.Compute.widen(T.Compute.zero());
+    let mut a2 = T.Compute.widen(T.Compute.zero());
+    let mut a3 = T.Compute.widen(T.Compute.zero());
+    let mut i = bs;
+    while i + lanes <= be {
+      a0 = a0 + T.Compute.widen(T.loadScalar(a, i)) * T.Compute.widen(T.loadScalar(b, i));
+      a1 = a1 + T.Compute.widen(T.loadScalar(a, i + 1)) * T.Compute.widen(T.loadScalar(b, i + 1));
+      if lanes == 4 {
+        a2 = a2 + T.Compute.widen(T.loadScalar(a, i + 2)) * T.Compute.widen(T.loadScalar(b, i + 2));
+        a3 = a3 + T.Compute.widen(T.loadScalar(a, i + 3)) * T.Compute.widen(T.loadScalar(b, i + 3));
+      }
+      i += lanes;
+    }
+    let r = be - i;
+    let mut k = 0;
+    while k < r {
+      let w = T.Compute.widen(T.loadScalar(a, i + k)) * T.Compute.widen(T.loadScalar(b, i + k));
+      if k == 0 {
+        a0 = a0 + w;
+      } else if k == 1 {
+        a1 = a1 + w;
+      } else {
+        a2 = a2 + w;
+      }
+      k += 1;
+    }
+    let mut block = a0 + a1;
+    if lanes == 4 {
+      block = a0 + a1 + (a2 + a3);
+    }
+    total = total + block;
+    bs = be;
+  }
+  return Ok(T.Compute.truncate(total));
+}
+
+/// The dot product in the strict left-to-right order (one accumulator,
+/// cell 0 to cell n - 1, one multiply then one add per cell).
+///
+/// # Performance
+///
+/// - **Scalar** — the left-to-right walk is the contract.
+///
+/// # Params
+///
+/// - a: the left input storage window, read only
+/// - b: the right input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(the left-to-right dot product)`,
+///   `Err(KerErr.LengthMismatch(want, got))`, or the malformed-length
+///   refusal
+///
+/// # Panics
+///
+/// - never
+pub fn dotSequential[T: protocol.Dtype](
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[T.Compute, vector.KerErr] {
+  let n = ops.binCells[T](a, b)?;
+  let mut acc = T.Compute.widen(T.Compute.zero());
+  let mut i = 0;
+  while i < n {
+    acc = acc + T.Compute.widen(T.loadScalar(a, i)) * T.Compute.widen(T.loadScalar(b, i));
+    i += 1;
+  }
+  return Ok(T.Compute.truncate(acc));
+}
+
+/// The L1 norm: the sum of the cells' absolute values in the fixed
+/// blocked order (the lane schedule over the absolute values), truncated
+/// to the compute type. An empty input answers zero.
+///
+/// # Performance
+///
+/// - **Scalar** — the absolute value has no generic lane operation; the
+///   blocked scalar lane schedule fixes the order under every build.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(the L1 norm)`, or the malformed-length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn norm1[T: protocol.Dtype](a: Slice[T.Store]) -> Result[T.Compute, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  let lanes = T.Compute.LANES;
+  let mut total = T.Compute.widen(T.Compute.zero());
+  let mut bs = 0;
+  while bs < n {
+    let mut be = bs + REDUCE_BLOCK;
+    if be > n {
+      be = n;
+    }
+    let mut a0 = T.Compute.widen(T.Compute.zero());
+    let mut a1 = T.Compute.widen(T.Compute.zero());
+    let mut a2 = T.Compute.widen(T.Compute.zero());
+    let mut a3 = T.Compute.widen(T.Compute.zero());
+    let mut i = bs;
+    while i + lanes <= be {
+      a0 = a0 + T.Compute.widen(ops.absT[T](T.loadScalar(a, i)));
+      a1 = a1 + T.Compute.widen(ops.absT[T](T.loadScalar(a, i + 1)));
+      if lanes == 4 {
+        a2 = a2 + T.Compute.widen(ops.absT[T](T.loadScalar(a, i + 2)));
+        a3 = a3 + T.Compute.widen(ops.absT[T](T.loadScalar(a, i + 3)));
+      }
+      i += lanes;
+    }
+    let r = be - i;
+    let mut k = 0;
+    while k < r {
+      let w = T.Compute.widen(ops.absT[T](T.loadScalar(a, i + k)));
+      if k == 0 {
+        a0 = a0 + w;
+      } else if k == 1 {
+        a1 = a1 + w;
+      } else {
+        a2 = a2 + w;
+      }
+      k += 1;
+    }
+    let mut block = a0 + a1;
+    if lanes == 4 {
+      block = a0 + a1 + (a2 + a3);
+    }
+    total = total + block;
+    bs = be;
+  }
+  return Ok(T.Compute.truncate(total));
+}
+
+/// The Euclidean norm: the square root of the fixed blocked sum of
+/// squares (the dot walk on the row against itself, accumulated in the
+/// row's accumulator and rooted in `f64`). An empty input answers zero.
+/// The integer rows compute the root in `f64` and cast back by the row's
+/// cast law.
+///
+/// # Performance
+///
+/// - **Scalar** — the blocked dot schedule's scalar lane accumulators
+///   serve every build.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(the Euclidean norm in the row's compute type)`, or the
+///   malformed-length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn norm2[T: protocol.Dtype](a: Slice[T.Store]) -> Result[T.Compute, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  let lanes = T.Compute.LANES;
+  let mut total = T.Compute.widen(T.Compute.zero());
+  let mut bs = 0;
+  while bs < n {
+    let mut be = bs + REDUCE_BLOCK;
+    if be > n {
+      be = n;
+    }
+    let mut a0 = T.Compute.widen(T.Compute.zero());
+    let mut a1 = T.Compute.widen(T.Compute.zero());
+    let mut a2 = T.Compute.widen(T.Compute.zero());
+    let mut a3 = T.Compute.widen(T.Compute.zero());
+    let mut i = bs;
+    while i + lanes <= be {
+      let p0 = T.Compute.widen(T.loadScalar(a, i));
+      let p1 = T.Compute.widen(T.loadScalar(a, i + 1));
+      a0 = a0 + p0 * p0;
+      a1 = a1 + p1 * p1;
+      if lanes == 4 {
+        let p2 = T.Compute.widen(T.loadScalar(a, i + 2));
+        let p3 = T.Compute.widen(T.loadScalar(a, i + 3));
+        a2 = a2 + p2 * p2;
+        a3 = a3 + p3 * p3;
+      }
+      i += lanes;
+    }
+    let r = be - i;
+    let mut k = 0;
+    while k < r {
+      let p = T.Compute.widen(T.loadScalar(a, i + k));
+      let w = p * p;
+      if k == 0 {
+        a0 = a0 + w;
+      } else if k == 1 {
+        a1 = a1 + w;
+      } else {
+        a2 = a2 + w;
+      }
+      k += 1;
+    }
+    let mut block = a0 + a1;
+    if lanes == 4 {
+      block = a0 + a1 + (a2 + a3);
+    }
+    total = total + block;
+    bs = be;
+  }
+  return Ok(math.sqrt(total as f64) as T.Compute);
+}
+
+/// The infinity norm: the largest absolute cell under the row's
+/// selection rule. An empty input answers `KerErr.EmptyAxis`.
+///
+/// # Performance
+///
+/// - **Scalar** — the absolute value and the NaN-propagating maximum
+///   dispatch per row in the scalar helper.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(the infinity norm)`, `Err(KerErr.EmptyAxis)`, or the
+///   malformed-length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn normInf[T: protocol.Dtype](a: Slice[T.Store]) -> Result[T.Compute, vector.KerErr] {
+  let n = ops.unaryCells[T](a)?;
+  if n == 0 {
+    return Err(vector.KerErr.EmptyAxis);
+  }
+  let mut best = ops.absT[T](T.loadScalar(a, 0));
+  let mut i = 1;
+  while i < n {
+    best = ops.maxT[T](best, ops.absT[T](T.loadScalar(a, i)));
+    i += 1;
+  }
+  return Ok(best);
+}

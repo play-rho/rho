@@ -1,0 +1,901 @@
+/// smallint — the small-integer families over packed byte storage: the
+/// wrapping and saturating add/sub/mul, the widening to `i32` and the
+/// saturating narrowing back, the rounding average, the Q15 multiply and
+/// the ordering comparisons.
+///
+/// THE PACKED CELLS. The small types are `i8` (signed 8-bit), `byte`
+/// (unsigned 8-bit), `i16` (signed 16-bit little-endian) and `u16`
+/// (unsigned 16-bit little-endian); a slice of packed cells is a
+/// `Slice[byte]` whose length is the cell count times the cell width
+/// (`1` for the 8-bit rows, `2` for the 16-bit rows). Every operation
+/// reads the cells widened to `i32` and writes them back truncated to the
+/// cell width (the wrapping store for the wrapping family, the clamped
+/// value for the saturating family).
+///
+/// THE TYPES. The `SmallInt` trait names the four rows (`i8`, `byte`,
+/// `i16`, `u16`) with their width and widening bounds; the function
+/// families are generic over it (`addWrap[i8]`, `satAdd[u16]`).
+///
+/// THE SHAPE RULE. A slice whose byte length does not end on a cell
+/// boundary answers `KerErr.ShapeMismatch(0, width, len)`; two inputs
+/// asked to agree answer `KerErr.LengthMismatch(want, got)` in cells; an
+/// output without room answers `KerErr.BufferTooSmall(need, have)` in
+/// cells. Every refusal is answered before the first write. Inputs are
+/// read only and outputs may alias an input of the same width (each cell
+/// is read before it is written).
+///
+/// # Example
+///
+/// ```rho
+/// import "kernels/smallint";
+///
+/// fn main() -> i32 {
+///   let a: Array[byte] = [250, 10];
+///   let b: Array[byte] = [10, 20];
+///   match smallint.satAdd[byte](a[0..2], b[0..2]) {
+///     Ok(v) => println("${v[0]} ${v[1]}"),
+///     Err(_) => println("refused"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `255 30`.
+
+import "vector";
+
+/// A small packed integer row: its cell width in bytes, its widened
+/// bounds and the widened load and wrapping store over a packed byte
+/// slice. Implemented for `i8`, `byte`, `i16` and `u16`.
+pub trait SmallInt {
+  const BYTES: i32;
+  const MIN: i32;
+  const MAX: i32;
+  fn loadSmall(w: Slice[byte], i: i32) -> i32;
+  fn storeSmall(mut w: Slice[byte], i: i32, v: i32);
+}
+
+/// `i8` as a small row: one byte, sign-extended.
+impl SmallInt for i8 {
+  const BYTES: i32 = 1;
+
+  const MIN: i32 = -128;
+
+  const MAX: i32 = 127;
+
+  fn loadSmall(w: Slice[byte], i: i32) -> i32 {
+    return w.loadI8(i) as i32;
+  }
+
+  fn storeSmall(mut w: Slice[byte], i: i32, v: i32) {
+    w.storeI8(i, v as i8);
+  }
+}
+
+/// `byte` as a small row: one byte, zero-extended.
+impl SmallInt for byte {
+  const BYTES: i32 = 1;
+
+  const MIN: i32 = 0;
+
+  const MAX: i32 = 255;
+
+  fn loadSmall(w: Slice[byte], i: i32) -> i32 {
+    return w.loadU8(i) as i32;
+  }
+
+  fn storeSmall(mut w: Slice[byte], i: i32, v: i32) {
+    w.storeU8(i, v as byte);
+  }
+}
+
+/// `i16` as a small row: two little-endian bytes, sign-extended.
+impl SmallInt for i16 {
+  const BYTES: i32 = 2;
+
+  const MIN: i32 = -32768;
+
+  const MAX: i32 = 32767;
+
+  fn loadSmall(w: Slice[byte], i: i32) -> i32 {
+    return w.loadI16(i * 2) as i32;
+  }
+
+  fn storeSmall(mut w: Slice[byte], i: i32, v: i32) {
+    w.storeI16(i * 2, v as i16);
+  }
+}
+
+/// `u16` as a small row: two little-endian bytes, zero-extended.
+impl SmallInt for u16 {
+  const BYTES: i32 = 2;
+
+  const MIN: i32 = 0;
+
+  const MAX: i32 = 65535;
+
+  fn loadSmall(w: Slice[byte], i: i32) -> i32 {
+    return w.loadU16(i * 2) as i32;
+  }
+
+  fn storeSmall(mut w: Slice[byte], i: i32, v: i32) {
+    w.storeU16(i * 2, v as u16);
+  }
+}
+
+// -------------------------------------------------------- shape guards --
+
+fn smallCells[T: SmallInt](w: Slice[byte]) -> Result[i32, vector.KerErr] {
+  let width = T.BYTES;
+  if w.len() % width != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, width, w.len()));
+  }
+  return Ok(w.len() / width);
+}
+
+fn smallBinCells[T: SmallInt](a: Slice[byte], b: Slice[byte]) -> Result[i32, vector.KerErr] {
+  let na = smallCells[T](a)?;
+  let nb = smallCells[T](b)?;
+  if na != nb {
+    return Err(vector.KerErr.LengthMismatch(na, nb));
+  }
+  return Ok(na);
+}
+
+fn smallIntoShape[T: SmallInt](
+  out: Slice[byte],
+  a: Slice[byte],
+  b: Slice[byte],
+) -> Result[i32, vector.KerErr] {
+  let n = smallBinCells[T](a, b)?;
+  if out.len() < n * T.BYTES {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len() / T.BYTES));
+  }
+  return Ok(n);
+}
+
+fn clampSmall[T: SmallInt](v: i64) -> i32 {
+  let lo = T.MIN as i64;
+  let hi = T.MAX as i64;
+  if v < lo {
+    return T.MIN;
+  }
+  if v > hi {
+    return T.MAX;
+  }
+  return v as i32;
+}
+
+/// Elementwise wrapping addition of two packed small rows, x + y in the widened i32 domain and stored wrapped to the cell width. Allocates nothing; `out` may be the same window as an input.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - out: the output byte window
+/// - a: the left packed input, read only
+/// - b: the right packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, length or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn addWrapInto[T: SmallInt](
+  mut out: Slice[byte],
+  a: Slice[byte],
+  b: Slice[byte],
+) -> Result[unit, vector.KerErr] {
+  let n = smallIntoShape[T](out, a, b)?;
+  let mut i = 0;
+  while i < n {
+    let x = T.loadSmall(a, i);
+    let y = T.loadSmall(b, i);
+    T.storeSmall(out, i, x + y);
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh packed `Array[byte]` holding the elementwise wrapping addition of `a` and `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - a: the left packed input, read only
+/// - b: the right packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh packed Array[byte])` of the shared cells, or the shape or length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn addWrap[T: SmallInt](a: Slice[byte], b: Slice[byte]) -> Result[Array[byte], vector.KerErr] {
+  let n = smallBinCells[T](a, b)?;
+  let mut out: Array[byte] = Array.new(n * T.BYTES, 0byte);
+  {
+    match addWrapInto[T](out[0..n * T.BYTES], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise wrapping subtraction of two packed small rows, x - y in the widened i32 domain and stored wrapped to the cell width. Allocates nothing; `out` may be the same window as an input.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - out: the output byte window
+/// - a: the left packed input, read only
+/// - b: the right packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, length or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn subWrapInto[T: SmallInt](
+  mut out: Slice[byte],
+  a: Slice[byte],
+  b: Slice[byte],
+) -> Result[unit, vector.KerErr] {
+  let n = smallIntoShape[T](out, a, b)?;
+  let mut i = 0;
+  while i < n {
+    let x = T.loadSmall(a, i);
+    let y = T.loadSmall(b, i);
+    T.storeSmall(out, i, x - y);
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh packed `Array[byte]` holding the elementwise wrapping subtraction of `a` and `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - a: the left packed input, read only
+/// - b: the right packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh packed Array[byte])` of the shared cells, or the shape or length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn subWrap[T: SmallInt](a: Slice[byte], b: Slice[byte]) -> Result[Array[byte], vector.KerErr] {
+  let n = smallBinCells[T](a, b)?;
+  let mut out: Array[byte] = Array.new(n * T.BYTES, 0byte);
+  {
+    match subWrapInto[T](out[0..n * T.BYTES], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise wrapping multiplication of two packed small rows, (x as i64 * y as i64) as i32 in the widened i32 domain and stored wrapped to the cell width. Allocates nothing; `out` may be the same window as an input.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - out: the output byte window
+/// - a: the left packed input, read only
+/// - b: the right packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, length or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn mulWrapInto[T: SmallInt](
+  mut out: Slice[byte],
+  a: Slice[byte],
+  b: Slice[byte],
+) -> Result[unit, vector.KerErr] {
+  let n = smallIntoShape[T](out, a, b)?;
+  let mut i = 0;
+  while i < n {
+    let x = T.loadSmall(a, i);
+    let y = T.loadSmall(b, i);
+    T.storeSmall(out, i, (x as i64 * y as i64) as i32);
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh packed `Array[byte]` holding the elementwise wrapping multiplication of `a` and `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - a: the left packed input, read only
+/// - b: the right packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh packed Array[byte])` of the shared cells, or the shape or length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn mulWrap[T: SmallInt](a: Slice[byte], b: Slice[byte]) -> Result[Array[byte], vector.KerErr] {
+  let n = smallBinCells[T](a, b)?;
+  let mut out: Array[byte] = Array.new(n * T.BYTES, 0byte);
+  {
+    match mulWrapInto[T](out[0..n * T.BYTES], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise saturating addition of two packed small rows, clampSmall[T](x as i64 + y as i64) in the widened i32 domain and stored wrapped to the cell width. Allocates nothing; `out` may be the same window as an input.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - out: the output byte window
+/// - a: the left packed input, read only
+/// - b: the right packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, length or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn satAddInto[T: SmallInt](
+  mut out: Slice[byte],
+  a: Slice[byte],
+  b: Slice[byte],
+) -> Result[unit, vector.KerErr] {
+  let n = smallIntoShape[T](out, a, b)?;
+  let mut i = 0;
+  while i < n {
+    let x = T.loadSmall(a, i);
+    let y = T.loadSmall(b, i);
+    T.storeSmall(out, i, clampSmall[T](x as i64 + y as i64));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh packed `Array[byte]` holding the elementwise saturating addition of `a` and `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - a: the left packed input, read only
+/// - b: the right packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh packed Array[byte])` of the shared cells, or the shape or length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn satAdd[T: SmallInt](a: Slice[byte], b: Slice[byte]) -> Result[Array[byte], vector.KerErr] {
+  let n = smallBinCells[T](a, b)?;
+  let mut out: Array[byte] = Array.new(n * T.BYTES, 0byte);
+  {
+    match satAddInto[T](out[0..n * T.BYTES], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise saturating subtraction of two packed small rows, clampSmall[T](x as i64 - y as i64) in the widened i32 domain and stored wrapped to the cell width. Allocates nothing; `out` may be the same window as an input.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - out: the output byte window
+/// - a: the left packed input, read only
+/// - b: the right packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, length or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn satSubInto[T: SmallInt](
+  mut out: Slice[byte],
+  a: Slice[byte],
+  b: Slice[byte],
+) -> Result[unit, vector.KerErr] {
+  let n = smallIntoShape[T](out, a, b)?;
+  let mut i = 0;
+  while i < n {
+    let x = T.loadSmall(a, i);
+    let y = T.loadSmall(b, i);
+    T.storeSmall(out, i, clampSmall[T](x as i64 - y as i64));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh packed `Array[byte]` holding the elementwise saturating subtraction of `a` and `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - a: the left packed input, read only
+/// - b: the right packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh packed Array[byte])` of the shared cells, or the shape or length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn satSub[T: SmallInt](a: Slice[byte], b: Slice[byte]) -> Result[Array[byte], vector.KerErr] {
+  let n = smallBinCells[T](a, b)?;
+  let mut out: Array[byte] = Array.new(n * T.BYTES, 0byte);
+  {
+    match satSubInto[T](out[0..n * T.BYTES], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise saturating multiplication of two packed small rows, clampSmall[T](x as i64 * y as i64) in the widened i32 domain and stored wrapped to the cell width. Allocates nothing; `out` may be the same window as an input.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - out: the output byte window
+/// - a: the left packed input, read only
+/// - b: the right packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, length or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn satMulInto[T: SmallInt](
+  mut out: Slice[byte],
+  a: Slice[byte],
+  b: Slice[byte],
+) -> Result[unit, vector.KerErr] {
+  let n = smallIntoShape[T](out, a, b)?;
+  let mut i = 0;
+  while i < n {
+    let x = T.loadSmall(a, i);
+    let y = T.loadSmall(b, i);
+    T.storeSmall(out, i, clampSmall[T](x as i64 * y as i64));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh packed `Array[byte]` holding the elementwise saturating multiplication of `a` and `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - a: the left packed input, read only
+/// - b: the right packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh packed Array[byte])` of the shared cells, or the shape or length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn satMul[T: SmallInt](a: Slice[byte], b: Slice[byte]) -> Result[Array[byte], vector.KerErr] {
+  let n = smallBinCells[T](a, b)?;
+  let mut out: Array[byte] = Array.new(n * T.BYTES, 0byte);
+  {
+    match satMulInto[T](out[0..n * T.BYTES], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise rounding average `(x + y + 1) >> 1` of two packed small rows, (x + y + 1) >> 1 in the widened i32 domain and stored wrapped to the cell width. Allocates nothing; `out` may be the same window as an input.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - out: the output byte window
+/// - a: the left packed input, read only
+/// - b: the right packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, length or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn avgInto[T: SmallInt](
+  mut out: Slice[byte],
+  a: Slice[byte],
+  b: Slice[byte],
+) -> Result[unit, vector.KerErr] {
+  let n = smallIntoShape[T](out, a, b)?;
+  let mut i = 0;
+  while i < n {
+    let x = T.loadSmall(a, i);
+    let y = T.loadSmall(b, i);
+    T.storeSmall(out, i, x + y + 1 >> 1);
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh packed `Array[byte]` holding the elementwise rounding average `(x + y + 1) >> 1` of `a` and `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - a: the left packed input, read only
+/// - b: the right packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh packed Array[byte])` of the shared cells, or the shape or length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn avg[T: SmallInt](a: Slice[byte], b: Slice[byte]) -> Result[Array[byte], vector.KerErr] {
+  let n = smallBinCells[T](a, b)?;
+  let mut out: Array[byte] = Array.new(n * T.BYTES, 0byte);
+  {
+    match avgInto[T](out[0..n * T.BYTES], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Widen packed small cells to `i32`: out[i] = the row's widened load (sign-extended for `i8`/`i16`, zero-extended for `byte`/`u16`). Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - out: the `i32` output window
+/// - src: the packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn widenInto[T: SmallInt](mut out: Slice[i32], src: Slice[byte]) -> Result[unit, vector.KerErr] {
+  let n = smallCells[T](src)?;
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    out.setUnchecked(i, T.loadSmall(src, i));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[i32]` holding the widened cells of `src`.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - src: the packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[i32])` of the cell count, or the shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn widen[T: SmallInt](src: Slice[byte]) -> Result[Array[i32], vector.KerErr] {
+  let n = smallCells[T](src)?;
+  let mut out: Array[i32] = Array.new(n, 0);
+  {
+    match widenInto[T](out[0..n], src) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Narrow `i32` cells to packed small cells with saturation: each value outside the row's bounds clamps to the bound, the rest stores wrapped at the cell width. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - out: the packed output window
+/// - src: the `i32` input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape or buffer refusal (need, have in cells)
+///
+/// # Panics
+///
+/// - never
+pub fn narrowSatInto[T: SmallInt](
+  mut out: Slice[byte],
+  src: Slice[i32],
+) -> Result[unit, vector.KerErr] {
+  let n = src.len();
+  if out.len() < n * T.BYTES {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len() / T.BYTES));
+  }
+  let mut i = 0;
+  while i < n {
+    T.storeSmall(out, i, clampSmall[T](src.getUnchecked(i) as i64));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh packed `Array[byte]` holding the saturating narrow of `src`.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - src: the `i32` input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh packed Array[byte])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn narrowSat[T: SmallInt](src: Slice[i32]) -> Result[Array[byte], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[byte] = Array.new(n * T.BYTES, 0byte);
+  {
+    match narrowSatInto[T](out[0..n * T.BYTES], src) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// The Q15 signed 16-bit multiply-accumulate: each cell pair is read as a little-endian signed 16-bit value, the product `(a * b + 16384) >> 15` is saturated to `[-32768, 32767]` and stored back. Allocates nothing; `out` may be the same window as an input.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - out: the packed output window, two bytes per cell
+/// - a: the left packed input, read only
+/// - b: the right packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, length or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn q15MulInto(
+  mut out: Slice[byte],
+  a: Slice[byte],
+  b: Slice[byte],
+) -> Result[unit, vector.KerErr] {
+  if a.len() % 2 != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, 2, a.len()));
+  }
+  if b.len() % 2 != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, 2, b.len()));
+  }
+  let n = a.len() / 2;
+  if b.len() / 2 != n {
+    return Err(vector.KerErr.LengthMismatch(n, b.len() / 2));
+  }
+  if out.len() < n * 2 {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len() / 2));
+  }
+  let mut i = 0;
+  while i < n {
+    let x = a.loadI16(i * 2) as i64;
+    let y = b.loadI16(i * 2) as i64;
+    let p = x * y + 16384 >> 15;
+    if p < -32768 {
+      out.storeI16(i * 2, -32768i16);
+    } else {
+      if p > 32767 {
+        out.storeI16(i * 2, 32767i16);
+      } else {
+        out.storeI16(i * 2, p as i16);
+      }
+    }
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh packed `Array[byte]` holding the Q15 multiply of `a` and `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - a: the left packed input, read only
+/// - b: the right packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh packed Array[byte])` of the shared cells, or the shape or length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn q15Mul(a: Slice[byte], b: Slice[byte]) -> Result[Array[byte], vector.KerErr] {
+  let n = smallBinCells[i16](a, b)?;
+  let mut out: Array[byte] = Array.new(n * 2, 0byte);
+  {
+    match q15MulInto(out[0..n * 2], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise signed/unsigned ordering of two packed small rows under the row's own sign (`i8`/`i16` signed, `byte`/`u16` unsigned): the mask byte is `1` where `a[i] < b[i]` and `0` otherwise. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - out: the byte mask output, one byte per cell
+/// - a: the left packed input, read only
+/// - b: the right packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape, length or buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn ltInto[T: SmallInt](
+  mut out: Slice[byte],
+  a: Slice[byte],
+  b: Slice[byte],
+) -> Result[unit, vector.KerErr] {
+  let n = smallBinCells[T](a, b)?;
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    if T.loadSmall(a, i) < T.loadSmall(b, i) {
+      out.setUnchecked(i, 1byte);
+    } else {
+      out.setUnchecked(i, 0byte);
+    }
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh byte mask holding the elementwise ordering `a[i] < b[i]` under the row's sign.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's widened load and store run one cell per step in the scalar loop.
+///
+/// # Params
+///
+/// - a: the left packed input, read only
+/// - b: the right packed input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[byte])` of the shared cells, or the shape or length refusal
+///
+/// # Panics
+///
+/// - never
+pub fn lt[T: SmallInt](a: Slice[byte], b: Slice[byte]) -> Result[Array[byte], vector.KerErr] {
+  let n = smallBinCells[T](a, b)?;
+  let mut out: Array[byte] = Array.new(n, 0byte);
+  {
+    match ltInto[T](out[0..n], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
