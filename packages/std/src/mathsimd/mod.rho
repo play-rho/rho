@@ -1,0 +1,348 @@
+/// mathsimd — the lane arm of std/math: the unit the numeric surface's
+/// design record names for the float functions' SIMD transcription (the
+/// scalar names stay std/math's own; the lane arm lives here, one
+/// function per scalar function per float lane family).
+///
+/// THE TRANSCRIPTION LAW. Every function here is the scalar algorithm's
+/// operations IN THE SCALAR'S ORDER, lifted to lanes — the F64x2 family
+/// directly (the `f64x2` sibling unit), the F32x4 family through the
+/// promote/demote seam spelled below. The identity of the two arms is
+/// pinned by sweeps over the committed reference tables (under
+/// tests/fixtures/mathsimd, generated once by the arbitrary-precision
+/// evaluator in lab/mathsimd-refgen.py — the suite verifies the tables'
+/// hashes and never regenerates them) and over seeded random grids; it is
+/// never claimed by construction.
+///
+/// THE NARROW FAMILY'S SEAM. An F32x4 input promotes its lanes to f64
+/// exactly (F64x2.promoteLowF32x4), the F64x2 transcription runs two
+/// lanes at a time, and the answers demote back
+/// (F32x4.demoteF64x2Zero). So the narrow arm's answer IS the scalar
+/// arm's answer demoted — bit-identical to `math.exp(x as f64) as f32`
+/// by construction and by sweep — and every arm shares one algorithm:
+/// no private copy of a math function exists anywhere in the tree.
+///
+/// NO FUSED RELAXED-SIMD INSTRUCTION anywhere in the unit: every
+/// operation is a baseline-SIMD instruction with the per-lane IEEE
+/// answer, so V8 and wasmtime agree bit for bit and the scalar
+/// comparison is exact.
+///
+/// THE CONTRACTS. Each function answers its scalar twin's domain and
+/// special values (the signed zeros, the infinities, NaN propagation),
+/// within the scalar contract's ulp bound demoted to binary32: the
+/// per-function rows live on the F64x2 transcriptions' docs and in the
+/// committed manifest (tests/fixtures/mathsimd/manifest.json — the
+/// domain, the special values, and the measured maximum error the
+/// reference sweeps realized). The functions the language already
+/// carries lane instructions for (`sqrt`) use the instruction directly;
+/// its correctly-rounded law is the scalar contract's own.
+///
+/// Deterministic behavior: everything here is the per-lane law of the
+/// wasm instructions — the float families' one reassociation caveat does
+/// not apply because no function here regroups an operation: the
+/// transcription spells the scalar's order lane-wide.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/mathsimd";
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // The lane arm answers the scalar arm bit for bit: exp over four
+///   // lanes equals the scalar exp demoted, element for element.
+///   let xs: Array[f32] = [0.0, 1.0, 2.0, 3.0];
+///   let e = mathsimd.expF32x4(xs.loadF32x4(0));
+///   let ok = e.lane(0) == math.exp(0.0) as f32
+///     && e.lane(1) == math.exp(1.0) as f32
+///     && e.lane(2) == math.exp(2.0) as f32
+///     && e.lane(3) == math.exp(3.0) as f32;
+///   println(ok);
+///   0
+/// }
+/// ```
+///
+/// Prints `true`.
+
+/// Per-lane exp over four f32 lanes — the promote/transcribe/demote seam:
+/// each lane's answer is the scalar arm's answer demoted (see the unit
+/// doc's seam law).
+#[cfg(simd)]
+pub fn expF32x4(xs: F32x4) -> F32x4 {
+  let lo = expF64x2(F64x2.promoteLowF32x4(xs));
+  let hi = expF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane ln over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law). The scalar domain rides along: the non-positive
+/// lanes answer -inf at zero and NaN below it, with the signed zeros.
+#[cfg(simd)]
+pub fn lnF32x4(xs: F32x4) -> F32x4 {
+  let lo = lnF64x2(F64x2.promoteLowF32x4(xs));
+  let hi = lnF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane log2 over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law). The scalar domain rides along: -inf at zero,
+/// NaN below it, the signed zeros kept.
+#[cfg(simd)]
+pub fn log2F32x4(xs: F32x4) -> F32x4 {
+  let lo = log2F64x2(F64x2.promoteLowF32x4(xs));
+  let hi = log2F64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane log10 over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law). The scalar domain rides along: -inf at zero,
+/// NaN below it, the signed zeros kept.
+#[cfg(simd)]
+pub fn log10F32x4(xs: F32x4) -> F32x4 {
+  let lo = log10F64x2(F64x2.promoteLowF32x4(xs));
+  let hi = log10F64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane log1p over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law). The scalar domain rides along: -inf at -1, NaN
+/// below it, the signed zeros kept.
+#[cfg(simd)]
+pub fn log1pF32x4(xs: F32x4) -> F32x4 {
+  let lo = log1pF64x2(F64x2.promoteLowF32x4(xs));
+  let hi = log1pF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane expm1 over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law). The scalar domain rides along: +/-0 at +/-0,
+/// -1 at -inf.
+#[cfg(simd)]
+pub fn expm1F32x4(xs: F32x4) -> F32x4 {
+  let lo = expm1F64x2(F64x2.promoteLowF32x4(xs));
+  let hi = expm1F64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane sin over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law), signed zeros and NaN propagation included.
+#[cfg(simd)]
+pub fn sinF32x4(xs: F32x4) -> F32x4 {
+  let lo = sinF64x2(F64x2.promoteLowF32x4(xs));
+  let hi = sinF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane cos over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law), the +/-1 rails at the infinities included.
+#[cfg(simd)]
+pub fn cosF32x4(xs: F32x4) -> F32x4 {
+  let lo = cosF64x2(F64x2.promoteLowF32x4(xs));
+  let hi = cosF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane tan over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law), signed zeros and NaN propagation included.
+#[cfg(simd)]
+pub fn tanF32x4(xs: F32x4) -> F32x4 {
+  let lo = tanF64x2(F64x2.promoteLowF32x4(xs));
+  let hi = tanF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane asin over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law). The scalar domain rides along: NaN past |x| > 1,
+/// the +/-pi/2 rails at +/-1, +/-0 at +/-0.
+#[cfg(simd)]
+pub fn asinF32x4(xs: F32x4) -> F32x4 {
+  let lo = asinF64x2(F64x2.promoteLowF32x4(xs));
+  let hi = asinF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane acos over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law). The scalar domain rides along: NaN past |x| > 1,
+/// 0 at 1, pi at -1, pi/2 at +/-0.
+#[cfg(simd)]
+pub fn acosF32x4(xs: F32x4) -> F32x4 {
+  let lo = acosF64x2(F64x2.promoteLowF32x4(xs));
+  let hi = acosF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane atan over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law), the +/-pi/2 rails at the infinities included.
+#[cfg(simd)]
+pub fn atanF32x4(xs: F32x4) -> F32x4 {
+  let lo = atanF64x2(F64x2.promoteLowF32x4(xs));
+  let hi = atanF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane sinh over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law), the sign-preserving zeros and infinities
+/// included.
+#[cfg(simd)]
+pub fn sinhF32x4(xs: F32x4) -> F32x4 {
+  let lo = sinhF64x2(F64x2.promoteLowF32x4(xs));
+  let hi = sinhF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane cosh over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law), 1 at +/-0 and +inf at +/-inf included.
+#[cfg(simd)]
+pub fn coshF32x4(xs: F32x4) -> F32x4 {
+  let lo = coshF64x2(F64x2.promoteLowF32x4(xs));
+  let hi = coshF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane tanh over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law), the +/-1 rails at the infinities included.
+#[cfg(simd)]
+pub fn tanhF32x4(xs: F32x4) -> F32x4 {
+  let lo = tanhF64x2(F64x2.promoteLowF32x4(xs));
+  let hi = tanhF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane cbrt over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law), odd in the signed-zero and infinity laws.
+#[cfg(simd)]
+pub fn cbrtF32x4(xs: F32x4) -> F32x4 {
+  let lo = cbrtF64x2(F64x2.promoteLowF32x4(xs));
+  let hi = cbrtF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane erf over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law), the +/-1 rails at the infinities included.
+#[cfg(simd)]
+pub fn erfF32x4(xs: F32x4) -> F32x4 {
+  let lo = erfF64x2(F64x2.promoteLowF32x4(xs));
+  let hi = erfF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane sigmoid over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law), 1/0 at the +/-inf rails included.
+#[cfg(simd)]
+pub fn sigmoidF32x4(xs: F32x4) -> F32x4 {
+  let lo = sigmoidF64x2(F64x2.promoteLowF32x4(xs));
+  let hi = sigmoidF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane correctly rounded square root — the wasm f32x4.sqrt
+/// instruction directly: correctly rounding the exact root of the f32
+/// input IS the scalar arm's answer demoted (the promote is exact and the
+/// f64 sqrt is correctly rounded), so the instruction keeps the two arms
+/// bit-identical with one instruction.
+#[cfg(simd)]
+pub fn sqrtF32x4(xs: F32x4) -> F32x4 {
+  xs.sqrt()
+}
+
+/// Per-lane pow over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law). The scalar IEEE zero-and-infinity table rides
+/// along quadrant by quadrant.
+#[cfg(simd)]
+pub fn powF32x4(xs: F32x4, ys: F32x4) -> F32x4 {
+  let xa = F64x2.promoteLowF32x4(xs);
+  let ya = F64x2.promoteLowF32x4(ys);
+  let xb = F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3)));
+  let yb = F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, ys.lane(2)).withLane(1, ys.lane(3)));
+  let lo = powF64x2(xa, ya);
+  let hi = powF64x2(xb, yb);
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane atan2 over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law). The scalar IEEE zero-and-infinity table rides
+/// along quadrant by quadrant.
+#[cfg(simd)]
+pub fn atan2F32x4(xs: F32x4, ys: F32x4) -> F32x4 {
+  let xa = F64x2.promoteLowF32x4(xs);
+  let ya = F64x2.promoteLowF32x4(ys);
+  let xb = F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3)));
+  let yb = F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, ys.lane(2)).withLane(1, ys.lane(3)));
+  let lo = atan2F64x2(xa, ya);
+  let hi = atan2F64x2(xb, yb);
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}
+
+/// Per-lane hypot over four f32 lanes — the promote/transcribe/demote
+/// seam: each lane's answer is the scalar arm's answer demoted (see the
+/// unit doc's seam law), +inf at either infinity included.
+#[cfg(simd)]
+pub fn hypotF32x4(xs: F32x4, ys: F32x4) -> F32x4 {
+  let xa = F64x2.promoteLowF32x4(xs);
+  let ya = F64x2.promoteLowF32x4(ys);
+  let xb = F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3)));
+  let yb = F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, ys.lane(2)).withLane(1, ys.lane(3)));
+  let lo = hypotF64x2(xa, ya);
+  let hi = hypotF64x2(xb, yb);
+  let r0 = F32x4.demoteF64x2Zero(lo);
+  let r1 = F32x4.demoteF64x2Zero(hi);
+  r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
+}

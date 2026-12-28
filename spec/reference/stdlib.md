@@ -220,6 +220,83 @@ under both builds and requires identical output. The routines:
   dependency chain is a different function, and the extract/replace
   emulation is the scalar loop with overhead — those walks stay scalar.
 
+## std/math and std/mathsimd — the float surface and the lane arm
+
+**The two arms and the law that joins them.** `std/math` carries the
+scalar float functions — the msun/fdlibm ports written in rho with no
+wasm intrinsics (only `f64 + - * /`, comparisons, and the integer/float
+casts), plus the additions the 2026-12 lane work brought:
+`log1p(x: f64) -> f64` (the two-part 1+x sum so small rows never
+cancel), `cbrt(x: f64) -> f64` (exact 2^(3q) reduction, a fitted cubic
+seed, four Newton passes, one Markstein correction over the exact
+residual), `hypot(a: f64, b: f64) -> f64` (exact power-of-two scaling so
+the final sqrt is single-rounded), `erf(x: f64) -> f64` (three
+polynomial branches on |x| — x·(1+PA(x²)) to 0.84375, `1 − (PB0 +
+u·PB(u))` with u = x − 1.046875 to 1.25, `1 − exp(−x²)·(PC0 + u·PC(u))`
+with u = (x − 3.625)·PC_SCALE to 6, exactly ±1 past 6), and
+`sigmoid(x: f64) -> f64` (t/(1+t) below zero so the negative tail keeps
+subnormal accuracy, 1/(1+exp(−x)) above). `std/mathsimd` (the numeric
+surface design record names the unit) is THE LANE ARM: one function per
+scalar float function per float lane family — `expF64x2(F64x2)`,
+`expF32x4(F32x4)`, and the same shape for sqrt, exp, ln, log2, log10,
+log1p, expm1, pow, sin, cos, tan, asin, acos, atan, atan2, sinh, cosh,
+tanh, cbrt, hypot, erf, sigmoid — each THE SCALAR ALGORITHM'S OPERATIONS
+IN THE SCALAR'S ORDER, lifted to lanes. No fused relaxed-SIMD
+instruction appears anywhere in the unit: every operation is a
+baseline-SIMD instruction with the per-lane IEEE answer, so V8 and
+wasmtime answer bit for bit the same and the scalar comparison is exact.
+The narrow family's seam is fixed: an F32x4 input promotes exactly
+(`F64x2.promoteLowF32x4`), the F64x2 transcription runs two lanes at a
+time, and the answers demote back (`F32x4.demoteF64x2Zero`) — the narrow
+arm's answer IS the scalar arm's answer demoted, bit-identical to
+`math.exp(x as f64) as f32` by sweep. `sqrtF64x2`/`sqrtF32x4` are the
+wasm sqrt instructions directly (correctly rounding the exact root is
+the scalar contract's own law, so the instruction and the scalar
+Newton+Markstein walk land on the same bits; the software walk finishes
+with an exact-neighbor comparison — twoProduct keeps r·r − x exact and
+the smaller residual wins, ties to even — because a Markstein delta can
+sit exactly on the rounding step's halfway point, where a single
+subtraction cannot carry the sub-ulp tail).
+
+**The committed reference tables.** `tests/fixtures/mathsimd` carries 44
+tables (22 functions, f64 and f32) of correctly rounded references
+generated ONCE by the arbitrary-precision evaluator in
+`lab/mathsimd-refgen.py` — Python stdlib decimal at 220 digits; pi via
+Machin's formula; trig and inverses via reduction + Taylor on the same
+decimal arithmetic; binary64 and binary32 correctly rounded (binary32
+straight from the decimal value, never through binary64) — with every
+table's SHA-256 in `manifest.json`. The suite verifies the hashes and
+never regenerates the tables; a planted edit breaks the hash census, a
+planted wrong scalar coefficient breaks the committed bound, and a
+planted wrong lane coefficient breaks the bit identity (each proof lives
+in tools/std-tests-mathsimd.test.mjs and has demonstrated teeth). The
+committed contracts — the per-function maximum error in ulps against the
+correctly rounded reference, on the committed tables — are:
+
+| function | f64 bound | f32 bound |
+|---|---|---|
+| sqrt, cbrt | 0 | 0 |
+| exp, ln, log1p, sin, cos, tan, asin, acos, atan, atan2, cosh, hypot, erf | 1 | 0 |
+| log10, expm1, sinh, tanh, sigmoid | 2 | 0 |
+| log2 | 3 | 0 |
+| pow (the composite path; integer-exponent rows are exact) | 624 | 0 |
+
+(the manifest is the source of truth row by row; every f32 bound is 0 —
+the demoted answer was bit-exact against the correctly rounded binary32
+reference on the committed grids). The pow row is the composite path's
+own law: its error grows with the product |y * ln(x)| — one rounding of
+that product perturbs the result relatively by the product — and the
+committed grid's worst row sits at a product near 670, where the
+amplification reaches ~624 ulps. The integer-exponent rows (the ladder,
+one rounding per multiply) and the special-case table are exact, and the
+host libm — whose pow reduces through log2 — is not the accuracy
+authority here; the committed correctly rounded tables are. The domains are the scalar domains
+the in-code docs spell: asin/acos close on [−1, 1] with the NaN past it,
+ln/log2/log10/log1p refuse the non-positive side with the IEEE signed
+zeroes and the −inf at zero (log1p at −1), pow/atan2 carry the full IEEE
+zero-and-infinity tables, erf/sigmoid answer ±1 and the 1/0 rails at the
+infinities, and every NaN operand propagates as NaN.
+
 ## std/wasm — the full refused-shapes enumeration
 
 The unit doc carries the reader law's summary; this section carries its
