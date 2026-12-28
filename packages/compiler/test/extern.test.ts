@@ -1807,3 +1807,251 @@ describe("extern: the extern-class member law (E0251)", () => {
     assert.ok(getter !== undefined && setter !== undefined, `imports: ${abi?.imports.map((i) => i.name).join(", ")}`);
   });
 });
+
+describe("extern: the extern-class member resolution matrix", () => {
+  const errorsOf = (source: string): { code: string; message: string }[] =>
+    check(source).diagnostics
+      .filter((d) => d.severity === "error")
+      .map((d) => ({ code: d.code ?? "", message: d.message }));
+
+  it("companion calls resolve the constructor and statics by name and arity", () => {
+    const noCtor = errorsOf(
+      ['extern "dom" class El {', "  get x() -> i32;", "}", "fn main() -> i32 { let e = El.new(); 0 }"].join("\n"),
+    );
+    assert.deepEqual(noCtor[0], {
+      code: "E0230",
+      message: "class 'El' declares no constructor — its companion surface is: (none)",
+    });
+    const noStatic = errorsOf(
+      ['extern "dom" class El {', "  new();", "  fn ping(self) -> i32;", "}", "fn main() -> i32 { let e = El.make(); 0 }"].join("\n"),
+    );
+    assert.deepEqual(noStatic[0], {
+      code: "E0230",
+      message: "class 'El' has no static 'make' — its companion surface is: new(0 args)",
+    });
+    const ctorArity = errorsOf(
+      ['extern "dom" class El {', "  new();", "  new(a: i32);", "}", "fn main() -> i32 { let e = El.new(1, 2); 0 }"].join("\n"),
+    );
+    assert.deepEqual(ctorArity[0], {
+      code: "E0230",
+      message: "class 'El' member 'new' takes 0, 1 argument(s), found 2 — overloads resolve by arity",
+    });
+    const staticArity = errorsOf(
+      [
+        'extern "dom" class El {',
+        "  new();",
+        "  static fn make() -> El;",
+        "  static fn make(n: i32) -> El;",
+        "}",
+        "fn main() -> i32 { let e = El.make(1, 2); 0 }",
+      ].join("\n"),
+    );
+    assert.deepEqual(staticArity[0], {
+      code: "E0230",
+      message: "class 'El' member 'make' takes 0, 1 argument(s), found 2 — overloads resolve by arity",
+    });
+    const ctorArg = errorsOf(
+      ['extern "dom" class El {', "  new(label: string);", "}", "fn main() -> i32 { let e = El.new(5); 0 }"].join("\n"),
+    );
+    assert.equal(ctorArg[0]?.code, "E0207");
+    assert.match(ctorArg[0]!.message, /argument 1 of 'El\.new': expected 'string', found 'i32'/);
+    const staticArg = errorsOf(
+      ['extern "dom" class El {', "  new();", "  static fn make(n: i32) -> El;", "}", 'fn main() -> i32 { let e = El.make("x"); 0 }'].join("\n"),
+    );
+    assert.equal(staticArg[0]?.code, "E0207");
+    assert.match(staticArg[0]!.message, /argument 1 of 'El\.make': expected 'i32', found 'string'/);
+  });
+
+  it("method calls resolve by name and arity and refuse getters, values and misses", () => {
+    const getterCall = errorsOf(
+      ['extern "dom" class El {', "  new();", "  get label() -> string;", "}", "fn main() -> i32 { let e = El.new(); let s = e.label(); 0 }"].join("\n"),
+    );
+    assert.deepEqual(getterCall[0], {
+      code: "E0230",
+      message: "'El.label' is a getter — read it as a property ('el.label'), not a call",
+    });
+    const noMethod = errorsOf(
+      [
+        'extern "dom" class El {',
+        "  new();",
+        "  fn ping(self) -> i32;",
+        "  get label() -> string;",
+        "  set label(v: string);",
+        "}",
+        "fn main() -> i32 { let e = El.new(); e.nope() }",
+      ].join("\n"),
+    );
+    assert.deepEqual(noMethod[0], {
+      code: "E0230",
+      message: "type 'El' has no method 'nope' — the declared surface is: ping(0), label (get), label (set)",
+    });
+    const noMethodNone = errorsOf(
+      ['extern "dom" class El {', "  new();", "}", "fn main() -> i32 { let e = El.new(); e.nope() }"].join("\n"),
+    );
+    assert.deepEqual(noMethodNone[0], {
+      code: "E0230",
+      message: "type 'El' has no method 'nope' — the declared surface is: (none)",
+    });
+    const methodArity = errorsOf(
+      [
+        'extern "dom" class El {',
+        "  new();",
+        "  fn put(self, s: string) -> i32;",
+        "  fn put(self, s: string, n: i32) -> i32;",
+        "}",
+        'fn main() -> i32 { let e = El.new(); e.put("a", 1, 2) }',
+      ].join("\n"),
+    );
+    assert.deepEqual(methodArity[0], {
+      code: "E0230",
+      message: "class 'El' method 'put' takes 1, 2 argument(s) beside the receiver, found 3 — overloads resolve by arity",
+    });
+    const methodArg = errorsOf(
+      ['extern "dom" class El {', "  new();", "  fn put(self, s: string) -> i32;", "}", "fn main() -> i32 { let e = El.new(); e.put(5) }"].join("\n"),
+    );
+    assert.equal(methodArg[0]?.code, "E0207");
+    assert.match(methodArg[0]!.message, /argument 1 of 'El\.put': expected 'string', found 'i32'/);
+    const methodValue = errorsOf(
+      ['extern "dom" class El {', "  new();", "  fn ping(self) -> i32;", "}", "fn main() -> i32 { let e = El.new(); let f = e.ping; 0 }"].join("\n"),
+    );
+    assert.deepEqual(methodValue[0], {
+      code: "E0230",
+      message: "method values are not supported for extern class members: 'ping' must be called, not referenced",
+    });
+  });
+
+  it("getter reads and setter writes resolve and refuse their own shapes", () => {
+    const noProp = errorsOf(
+      [
+        'extern "dom" class El {',
+        "  new();",
+        "  fn ping(self) -> i32;",
+        "  get label() -> string;",
+        "  set label(v: string);",
+        "}",
+        "fn main() -> i32 { let e = El.new(); let x = e.nope; 0 }",
+      ].join("\n"),
+    );
+    assert.deepEqual(noProp[0], {
+      code: "E0207",
+      message: "type 'El' has no property 'nope' — the declared surface is: ping(0), label (get), label (set)",
+    });
+    const noPropNone = errorsOf(
+      ['extern "dom" class El {', "  new();", "}", "fn main() -> i32 { let e = El.new(); let x = e.nope; 0 }"].join("\n"),
+    );
+    assert.deepEqual(noPropNone[0], {
+      code: "E0207",
+      message: "type 'El' has no property 'nope' — the declared surface is: (none)",
+    });
+    const readOnly = errorsOf(
+      ['extern "dom" class El {', "  new();", "  get label() -> string;", "}", 'fn main() -> i32 { let mut e = El.new(); e.label = "x"; 0 }'].join("\n"),
+    );
+    assert.deepEqual(readOnly[0], {
+      code: "E0251",
+      message: "'El.label' declares no setter — the property is read-only (the getter 'El__get_label' answers reads only)",
+    });
+    const noPropWrite = errorsOf(
+      ['extern "dom" class El {', "  new();", "  get label() -> string;", "  set label(v: string);", "}", 'fn main() -> i32 { let mut e = El.new(); e.nope = "x"; 0 }'].join("\n"),
+    );
+    assert.deepEqual(noPropWrite[0], {
+      code: "E0207",
+      message: "type 'El' has no property 'nope' to write — the declared surface is: label (get), label (set)",
+    });
+    const noPropWriteNone = errorsOf(
+      ['extern "dom" class El {', "  new();", "}", 'fn main() -> i32 { let mut e = El.new(); e.nope = "x"; 0 }'].join("\n"),
+    );
+    assert.deepEqual(noPropWriteNone[0], {
+      code: "E0207",
+      message: "type 'El' has no property 'nope' to write — the declared surface is: (none)",
+    });
+    const compoundProp = errorsOf(
+      [
+        'extern "dom" class El {',
+        "  new();",
+        "  get label() -> string;",
+        "  set label(v: string);",
+        "}",
+        'fn main() -> i32 { let mut e = El.new(); e.label += "x"; 0 }',
+      ].join("\n"),
+    );
+    assert.deepEqual(compoundProp[0], {
+      code: "E0251",
+      message: "cannot '+=' a property of 'El': the setter door writes whole values — read the property into a local first, then write it back",
+    });
+    const compoundUnknown = errorsOf(
+      ['extern "dom" class El {', "  new();", "}", "fn main() -> i32 { let mut e = El.new(); e.x += 1; 0 }"].join("\n"),
+    );
+    assert.deepEqual(compoundUnknown[0], {
+      code: "E0207",
+      message: "type 'El' has no property 'x' to write — the declared surface is: (none)",
+    });
+    const setterType = errorsOf(
+      ['extern "dom" class El {', "  new();", "  set n(v: i32);", "}", 'fn main() -> i32 { let mut e = El.new(); e.n = "x"; 0 }'].join("\n"),
+    );
+    assert.equal(setterType[0]?.code, "E0207");
+    assert.match(setterType[0]!.message, /assigning to property 'El\.n': expected 'i32', found 'string'/);
+    const cloneHandle = errorsOf(
+      [
+        'extern "dom" class El {',
+        "  new();",
+        "  get tag() -> string;",
+        "}",
+        "fn main() -> i32 { let a = El.new(); let b = a.clone(); 0 }",
+      ].join("\n"),
+    );
+    assert.deepEqual(cloneHandle[0], {
+      code: "E0304",
+      message:
+        "cannot clone a value of type 'El' — an extern handle is a capability (E0304): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members",
+    });
+  });
+
+  it("the full legal surface lowers one import per declared member shape", () => {
+    const result = compile(
+      [
+        'extern "dom" class El {',
+        "  new();",
+        "  new(label: string);",
+        "  static fn make() -> El;",
+        "  static fn make(n: i32) -> El;",
+        "  fn ping(self) -> i32;",
+        "  fn put(self, s: string) -> i32;",
+        "  fn put(self, s: string, n: i32) -> i32;",
+        "  get label() -> string;",
+        "  set label(v: string);",
+        "  get tag() -> string;",
+        "}",
+        "fn main() -> i32 {",
+        "  let mut a = El.new();",
+        '  let b = El.new("x");',
+        "  let c = El.make();",
+        "  let d = El.make(3);",
+        "  let p = a.ping();",
+        '  let q = b.put("s");',
+        '  let r = c.put("t", 2);',
+        "  let lab = d.label;",
+        '  a.label = lab + "!";',
+        "  let t = a.tag;",
+        "  p + q + r + t.len() + b.label.len()",
+        "}",
+      ].join("\n"),
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const abi = readRhoAbi(result.wasm!);
+    const names = new Set(abi?.imports.map((i) => i.name));
+    for (const expected of [
+      "El.new@0",
+      "El.new@1",
+      "El.make@0",
+      "El.make@1",
+      "El.ping",
+      "El.put@1",
+      "El.put@2",
+      "El.label",
+      "El.set_label",
+      "El.tag",
+    ]) {
+      assert.ok(names.has(expected), `missing import ${expected}; got ${[...names].join(", ")}`);
+    }
+  });
+});

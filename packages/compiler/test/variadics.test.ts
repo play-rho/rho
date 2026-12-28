@@ -604,3 +604,49 @@ fn main() -> i32 {
     );
   });
 });
+
+describe("variadics: spread-only calls with array and slice sources", () => {
+  it("iterates and stores spread sources from arrays and slices, leak-free", async () => {
+    const { out, ret } = await run(`fn total(rest: i32...) -> i32 {
+  let mut acc = 0;
+  for v in rest { acc += v; }
+  acc
+}
+fn store(rest: i32...) -> Array[i32] { rest }
+fn sumStr(rest: string...) -> i32 {
+  let mut acc = 0;
+  for s in rest { acc += s.len(); }
+  acc
+}
+fn storeStr(rest: string...) -> Array[string] { rest }
+fn main() -> i32 {
+  let xs: Array[i32] = [10, 20, 30];
+  let ys: Array[i32] = [1, 2, 3, 4];
+  let slice = ys[0..3];
+  if total(xs...) != 60 { return 1; }
+  if total(slice...) != 6 { return 2; }
+  if total(1, slice...) != 7 { return 3; }
+  let a = store(xs...);
+  if a.len() != 3 || a[1] != 20 { return 4; }
+  let b = store(slice...);
+  if b.len() != 3 || b[2] != 3 { return 5; }
+  let zs: Array[i32] = [4, 5, 6];
+  if store(zs[1..3]...).len() != 2 { return 6; }
+  let w: Array[string] = ["ab", "cd"];
+  if sumStr(w...) != 4 { return 7; }
+  let w2: Array[string] = ["ef", "gh"];
+  if sumStr(w2[0..1]...) != 2 { return 8; }
+  let sw = storeStr(w...);
+  if sw.len() != 2 || sw[1] != "cd" { return 9; }
+  let w3: Array[string] = ["ij", "kl"];
+  let sw2 = storeStr(w3[1..2]...);
+  if sw2.len() != 1 || sw2[0] != "kl" { return 10; }
+  print(total(xs...));
+  print(" ");
+  println(storeStr(w...).len());
+  0
+}`);
+    assert.equal(ret, 0);
+    assert.equal(out, "60 2\n");
+  });
+});

@@ -512,6 +512,117 @@ describe("async: the await state machine", () => {
     assert.deepEqual(order, ["probe 1", "probe 3", "probe 2"], "the continuation ran on the host's turn");
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
+
+  it("awaits in while bodies, assignments, bare statements and returns resume in order, leak-free", async () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "enum Fail { Bad }",
+      "async fn step(n: i32) -> Result[i32, Fail] { Ok(n) }",
+      "async fn wk(n: i32) -> i32 {",
+      "  let r = await work(n);",
+      "  match r { Ok(v) => v, Err(_) => 0 - 1 }",
+      "}",
+      "async fn loopSum(n: i32) -> i32 {",
+      "  let mut i = 0;",
+      "  let mut sum = 0;",
+      "  while i < n {",
+      "    let v = await wk(i);",
+      "    sum += v;",
+      "    i += 1;",
+      "  }",
+      "  sum",
+      "}",
+      "async fn assignChain(x: i32) -> i32 {",
+      "  let mut acc = 0;",
+      "  acc = await wk(x);",
+      "  let v = await wk(acc);",
+      "  acc = v + 1;",
+      "  acc",
+      "}",
+      "async fn tryAssign() -> Result[i32, Fail] {",
+      "  let mut acc = 0;",
+      "  acc = await step(3)?;",
+      "  Ok(acc + 1)",
+      "}",
+      "async fn retTop(n: i32) -> i32 {",
+      "  let v = await wk(n);",
+      "  return v + 1;",
+      "}",
+      "async fn bare() -> i32 {",
+      "  await wk(1);",
+      "  let x = 5;",
+      "  await wk(x);",
+      "  x",
+      "}",
+      "async fn driver() -> i32 {",
+      "  let a = await loopSum(3);",
+      "  let b = await assignChain(4);",
+      "  let c = await tryAssign();",
+      "  let cv = match c { Ok(v) => v, Err(_) => 0 - 1 };",
+      "  let d = await retTop(2);",
+      "  let e = await bare();",
+      '  println("vals ${a} ${b} ${cv} ${d} ${e}");',
+      "  a + b + cv + d + e",
+      "}",
+      "fn main() -> i32 {",
+      "  driver();",
+      "  0",
+      "}",
+    ].join("\n");
+    const run = await runAsync(source);
+    run.exit();
+    run.pump((job) => [job.args[0] as number, 0, 0, 0, 0], 100);
+    assert.equal(run.queue.length, 0, "every host turn resolved");
+    assert.equal(run.stdout.join(""), "vals 3 5 4 3 5\n");
+    assert.equal(run.live(), 0, "the leak check answers zero");
+  });
+
+  it("break and continue in await-carrying loops resume, leak-free", async () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "async fn wk(n: i32) -> i32 {",
+      "  let r = await work(n);",
+      "  match r { Ok(v) => v, Err(_) => 0 - 1 }",
+      "}",
+      "async fn forBreak() -> i32 {",
+      "  let mut sum = 0;",
+      "  for i in 0..6 {",
+      "    if i == 3 { break; }",
+      "    let v = await wk(i);",
+      "    sum += v;",
+      "  }",
+      "  sum",
+      "}",
+      "async fn whileControl() -> i32 {",
+      "  let mut sum = 0;",
+      "  let mut j = 0;",
+      "  while j < 6 {",
+      "    j += 1;",
+      "    if j == 2 { continue; }",
+      "    if j == 4 { break; }",
+      "    let v = await wk(j);",
+      "    sum += v * 10;",
+      "  }",
+      "  sum",
+      "}",
+      "async fn driver() -> i32 {",
+      "  let f = await forBreak();",
+      "  let g = await whileControl();",
+      '  println("fg ${f} ${g}");',
+      "  f + g",
+      "}",
+      "fn main() -> i32 {",
+      "  driver();",
+      "  0",
+      "}",
+    ].join("\n");
+    const run = await runAsync(source);
+    run.exit();
+    run.pump((job) => [job.args[0] as number, 0, 0, 0, 0], 100);
+    assert.equal(run.queue.length, 0, "every host turn resolved");
+    assert.equal(run.stdout.join(""), "fg 3 40\n");
+    assert.equal(run.live(), 0, "the leak check answers zero");
+  });
 });
 
 describe("async: the checked laws", () => {
@@ -1438,5 +1549,28 @@ describe("async: the exported Promise face", () => {
       "pub async fn a(n: i32) -> i32 { n }\npub async fn b() -> string { \"s\" }\npub async fn c() {}\nfn main() -> i32 { 0 }",
     );
     assert.equal(ok.ok, true, JSON.stringify(ok.diagnostics));
+  });
+
+  it("an await in a condition refuses with the statement-position law", () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "async fn one() -> i32 {",
+      "  if (await work(1)) == 0 {",
+      "    return 1;",
+      "  }",
+      "  0",
+      "}",
+      "fn main() -> i32 { 0 }",
+    ].join("\n");
+    const result = check(source);
+    assert.equal(result.ok, false);
+    const hit = result.diagnostics.find((d) => d.code === "E0252");
+    assert.ok(hit !== undefined, JSON.stringify(result.diagnostics.map((d) => d.message)));
+    assert.ok(
+      hit.message.includes(
+        "'await' fills a statement — it is legal as a whole 'let' initializer ('let x = await f();'), a whole expression statement ('await f();'), or a whole assignment right side ('x = await f();')",
+      ),
+      hit.message,
+    );
   });
 });

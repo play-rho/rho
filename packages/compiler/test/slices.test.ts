@@ -2633,3 +2633,147 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
     );
   });
 });
+
+describe("slices: element-kind corners", () => {
+  it("for v in slice walks value-struct, inline-enum and fixed-array elements", async () => {
+    const src = `
+      value struct V { a: i32, b: i32 }
+      enum E { A, B(i32) }
+      fn main() -> i32 {
+        let vs: Array[V] = [V { a: 1, b: 2 }, V { a: 3, b: 4 }, V { a: 5, b: 6 }];
+        let v = vs[0..3];
+        let mut vsum = 0;
+        for e in v { vsum += e.a * 10 + e.b; }
+        if vsum != 12 + 34 + 56 { return 1; }
+        let es: Array[E] = [E.A, E.B(5), E.B(7)];
+        let e = es[0..3];
+        let mut esum = 0;
+        for x in e {
+          match x {
+            E.A => { esum += 100; }
+            E.B(y) => { esum += y; }
+          }
+        }
+        if esum != 112 { return 2; }
+        let fs: Array[[i32; 2]] = [[1, 2], [3, 4], [5, 6]];
+        let f = fs[0..3];
+        let mut fsum = 0;
+        for p in f { fsum += p.0 * 10 + p.1; }
+        if fsum != 12 + 34 + 56 { return 3; }
+        0
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("for v in slice walks plain-struct elements, heap fields included", async () => {
+    const src = `
+      struct H { x: i32, y: i32 }
+      struct S { tag: string, n: i32 }
+      fn main() -> i32 {
+        let hs: Array[H] = [H { x: 1, y: 2 }, H { x: 3, y: 4 }, H { x: 5, y: 6 }];
+        let h = hs[0..3];
+        let mut hsum = 0;
+        for e in h { hsum += e.x * 10 + e.y; }
+        if hsum != 12 + 34 + 56 { return 1; }
+        let ss: Array[S] = [S { tag: "a", n: 1 }, S { tag: "b", n: 2 }, S { tag: "c", n: 3 }];
+        let s = ss[0..3];
+        let mut ssum = 0;
+        for e in s { ssum += e.n * 10 + e.tag.len(); }
+        if ssum != 11 + 21 + 31 { return 2; }
+        0
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("slice read, write and compound assign on plain-struct elements stay leak-free", async () => {
+    const src = `
+      struct H { x: i32, y: i32 }
+      impl Add for H {
+        fn add(self, other: H) -> H { H { x: self.x + other.x, y: self.y + other.y } }
+      }
+      struct S { tag: string, n: i32 }
+      impl Add for S {
+        fn add(self, other: S) -> S { S { tag: self.tag + other.tag, n: self.n + other.n } }
+      }
+      fn main() -> i32 {
+        let hs: Array[H] = [H { x: 1, y: 2 }, H { x: 3, y: 4 }, H { x: 5, y: 6 }];
+        let mut h = hs[0..3];
+        let r = h[1];
+        if r.x != 3 || r.y != 4 { return 1; }
+        h[0] = H { x: 10, y: 20 };
+        h[2] += H { x: 1, y: 2 };
+        let h0 = h[0];
+        let h2 = h[2];
+        if h0.x != 10 || h0.y != 20 || h2.x != 6 || h2.y != 8 { return 2; }
+        let mut inner = h[1..3];
+        let mut outer = inner[0..2];
+        outer[0] += H { x: 1, y: 1 };
+        if inner[0].x != 4 || h[1].y != 5 { return 3; }
+
+        let ss: Array[S] = [S { tag: "a", n: 1 }, S { tag: "b", n: 2 }, S { tag: "c", n: 3 }];
+        let mut s = ss[0..3];
+        let sr = s[1];
+        if sr.tag != "b" || sr.n != 2 { return 4; }
+        s[0] = S { tag: "x", n: 10 };
+        s[1] += S { tag: "y", n: 20 };
+        let s0 = s[0];
+        let s1 = s[1];
+        if s0.tag != "x" || s0.n != 10 || s1.tag != "by" || s1.n != 22 { return 5; }
+        let mut s2 = s[1..3];
+        let mut so = s2[0..1];
+        so[0] = S { tag: "z", n: 9 };
+        if s[1].tag != "z" || s2[1].n != 3 { return 6; }
+        0
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("slice reads and slice-of-slice walk group elements", async () => {
+    const src = `
+      value struct V { a: i32, b: i32 }
+      enum E { A, B(i32) }
+      fn main() -> i32 {
+        let vs: Array[V] = [V { a: 1, b: 2 }, V { a: 3, b: 4 }, V { a: 5, b: 6 }];
+        let v = vs[0..3];
+        let v1 = v[1];
+        if v1.a != 3 || v1.b != 4 { return 1; }
+        let vw = v[1..3];
+        let vw0 = vw[0];
+        if vw0.a != 3 || vw0.b != 4 { return 2; }
+
+        let es: Array[E] = [E.A, E.B(5), E.B(7)];
+        let e = es[0..3];
+        match e[1] {
+          E.A => { return 3; }
+          E.B(x) => { if x != 5 { return 4; } }
+        }
+        let ew = e[1..3];
+        match ew[1] {
+          E.A => { return 5; }
+          E.B(x) => { if x != 7 { return 6; } }
+        }
+
+        let fs: Array[[i32; 2]] = [[1, 2], [3, 4], [5, 6]];
+        let f = fs[0..3];
+        let f1 = f[1];
+        if f1.0 != 3 || f1.1 != 4 { return 7; }
+        let fw = f[1..3];
+        let fw0 = fw[0];
+        if fw0.0 != 3 || fw0.1 != 4 { return 8; }
+        0
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
+  });
+});
