@@ -7,13 +7,15 @@
 
 import {
   AssocConstraint,
+  AssocTypeDecl,
   ImplDecl,
+  PathExpr,
   TraitDecl,
   TypeExpr,
   TypeParamBound,
 } from "../ast.js";
 import { Span } from "../span.js";
-import { EnumType, RhoType, StructType, typeName, typesEqual } from "../types.js";
+import { EnumType, PrimType, RhoType, StructType, typeName, typesEqual } from "../types.js";
 import { ConstScalarValue } from "./records.js";
 import type { CheckerCtor } from "./core.js";
 import { isBinaryOperatorTrait } from "./trait-decls.js";
@@ -52,6 +54,29 @@ return class extends Base {
         continue;
       }
       seen.add(member.name);
+      // The member's bound list (`type Compute: Numeric;`): every bound
+      // names a trait, and the same trait twice is the duplicate voice the
+      // type parameter's bound list carries.
+      const boundSeen = new Set<string>();
+      for (const bound of member.bounds ?? []) {
+        if (!this.traits.has(bound.name)) {
+          this.error(
+            `unknown trait '${bound.name}' in the bound of associated type '${member.name}' of '${trait.name}'`,
+            bound.nameSpan,
+            "E0230",
+          );
+          continue;
+        }
+        if (boundSeen.has(bound.name)) {
+          this.error(
+            `duplicate trait '${bound.name}' in the bound of associated type '${member.name}' of '${trait.name}'`,
+            bound.nameSpan,
+            "E0230",
+          );
+          continue;
+        }
+        boundSeen.add(bound.name);
+      }
     }
     for (const member of trait.assocConsts ?? []) {
       // The const family takes the constant naming convention (the top-level
@@ -149,10 +174,15 @@ return class extends Base {
       if (member === "type") {
         // A TYPE binding: concrete impls resolve now; templates validate in
         // scope (the binding may name the template's parameters) and
-        // materialize at the instances.
+        // materialize at the instances. The member's bounds carry: the
+        // concrete binding's type implements each bound trait (the template
+        // case re-checks at every materialization, where the answer is
+        // concrete).
+        const memberDecl = traitDecl.assocTypes?.find((m) => m.name === binding.name);
         if (templateParams === undefined) {
           const bound = this.resolveTypeExpr((decl.assocTypes ?? []).find((b) => b.name === binding.name)!.type);
           if (bound.kind === "error") continue;
+          this.checkAssocTypeBindingBounds(memberDecl, bound, binding.name, binding.nameSpan);
           const table = this.assocTypeBindings.get(traitName) ?? new Map();
           this.assocTypeBindings.set(traitName, table);
           const byType = table.get(typeName(this.currentSelfType!)) ?? new Map();
@@ -313,8 +343,10 @@ return class extends Base {
    * concrete impl's stored type, or a template's binding materialized for
    * the current instance under the active `typeBindings`.
    */
-  resolveSelfAssocProjection(member: string, span: Span): RhoType | undefined {
+  resolveSelfAssocProjection(memberPath: string, span: Span): RhoType | undefined {
     if (this.currentSelfType === undefined) return undefined;
+    const hops = memberPath.split(".");
+    const member = hops[0]!;
     const selfName = typeName(this.currentSelfType);
     const context = this.assocTraitContext;
     let traitName: string | undefined = context;
@@ -358,8 +390,85 @@ return class extends Base {
       traitName = candidates[0]!;
     }
     const answered = this.materializeAssocType(traitName, member, this.currentSelfType, span);
-    if (answered !== undefined) this.recordAssocUse(traitName, member, span);
+    if (answered === undefined) return undefined;
+    this.recordAssocUse(traitName, member, span);
+    return this.continueProjectionChain(traitName, member, answered, hops.slice(1), span);
+  }
+
+  /**
+   * Walk the remaining hops of a projection chain: each hop names an
+   * associated type declared by one of the bounds the PREVIOUS hop's
+   * associated-type declaration carries (`type Compute: Numeric;` admits
+   * the `.Vec` of `Self.Compute.Vec`). One declaring bound per member, the
+   * binding materialized for the previous hop's concrete type; anything
+   * else refuses naming the shape.
+   */
+  continueProjectionChain(
+    fromTrait: string,
+    fromMember: string,
+    current: RhoType,
+    rest: string[],
+    span: Span,
+  ): RhoType | undefined {
+    let traitName = fromTrait;
+    let member = fromMember;
+    let answered = current;
+    for (const nextMember of rest) {
+      const decl = this.traits.get(traitName)?.assocTypes?.find((m) => m.name === member);
+      const boundTraits = (decl?.bounds ?? []).map((b) => b.name);
+      const declaring = boundTraits.filter(
+        (t) => this.assocMemberOf(this.traits.get(t) ?? EMPTY_TRAIT, nextMember) === "type",
+      );
+      if (declaring.length === 0) {
+        this.error(
+          boundTraits.length === 0
+            ? `the projection '${member}.${nextMember}' names no bound: the associated type '${member}' declares no trait bounds, so '${nextMember}' names nothing through it — write the bounds on the declaration ('type ${member}: <Trait>;') and read the members those traits declare`
+            : `no bound of associated type '${member}' declares an associated type '${nextMember}' — the projection reads the bounds the declaration carries (${boundTraits.map((t) => `'${t}'`).join(", ")})`,
+          span,
+          "E0230",
+        );
+        return undefined;
+      }
+      if (declaring.length > 1) {
+        this.error(
+          `the projection '${member}.${nextMember}' is ambiguous: bound traits ${declaring.map((t) => `'${t}'`).join(" and ")} each declare an associated type '${nextMember}'`,
+          span,
+          "E0230",
+        );
+        return undefined;
+      }
+      const nextTrait = declaring[0]!;
+      const next = this.materializeAssocType(nextTrait, nextMember, answered, span);
+      if (next === undefined) return undefined;
+      this.recordAssocUse(nextTrait, nextMember, span);
+      traitName = nextTrait;
+      member = nextMember;
+      answered = next;
+    }
     return answered;
+  }
+
+  /**
+   * The bounds an associated-type declaration carries, checked against the
+   * impl's binding: the binding's type implements each bound trait. The
+   * member's own bound list is the law (`type Compute: Numeric;` admits a
+   * binding only for a type whose Numeric impl exists).
+   */
+  checkAssocTypeBindingBounds(
+    memberDecl: AssocTypeDecl | undefined,
+    boundType: RhoType,
+    memberName: string,
+    span: Span,
+  ): void {
+    for (const bound of memberDecl?.bounds ?? []) {
+      if (this.traits.has(bound.name) && !this.hasTraitImpl(bound.name, boundType)) {
+        this.error(
+          `the binding of associated type '${memberName}' answers '${typeName(boundType)}', which does not implement '${bound.name}' — the member declares '${bound.name}' as a bound, so every binding carries it`,
+          span,
+          "E0230",
+        );
+      }
+    }
   }
 
   /**
@@ -386,12 +495,20 @@ return class extends Base {
     }
     // A type-parameter head: the bounds of the declaration being resolved
     // name the traits, and the active `typeBindings` holds the head's
-    // concrete argument.
+    // concrete argument. The tail may be a chain (`T.Compute.Vec`): the
+    // first hop reads the head's bounds, the rest walk the previous hop's
+    // own bound list.
     if (this.activeBounds === undefined || this.typeBindings === undefined) return undefined;
     const bound = this.activeBounds.find((b) => b.param === head);
     if (bound === undefined) return undefined;
-    const declaring = bound.traits.filter(
-      (t) => this.assocMemberOf(this.traits.get(t.name) ?? EMPTY_TRAIT, member) === "type",
+    const hops = member.split(".");
+    const first = hops[0]!;
+    // The bound's traits and their supertraits: every trait the bound
+    // reaches offers its members (`T.Store` under `[T: Dtype]` reads the
+    // Cell supertrait's member).
+    const closureTraits = this.boundTraitClosure(head);
+    const declaring = closureTraits.filter(
+      (t) => this.assocMemberOf(this.traits.get(t) ?? EMPTY_TRAIT, first) === "type",
     );
     const known = bound.traits.filter((t) => this.traits.has(t.name));
     if (declaring.length === 0) {
@@ -400,7 +517,7 @@ return class extends Base {
       // read naturally for a mistyped module path.
       if (known.length === 0) return undefined;
       this.error(
-        `no bound of '${head}' declares an associated type '${member}' — the bound traits (${bound.traits.map((t) => `'${t.name}'`).join(", ")}) declare their associated types on the trait body, and a projection reads one of those`,
+        `no bound of '${head}' declares an associated type '${first}' — the bound traits (${closureTraits.map((t) => `'${t}'`).join(", ")}) declare their associated types on the trait body, and a projection reads one of those`,
         te.span,
         "E0230",
       );
@@ -408,7 +525,7 @@ return class extends Base {
     }
     if (declaring.length > 1) {
       this.error(
-        `the projection '${te.name}' is ambiguous: bound traits ${declaring.map((t) => `'${t.name}'`).join(" and ")} each declare an associated type '${member}' — a bound may carry the member on one trait only, or constrain them apart with 'Iter[${member} = ...]'`,
+        `the projection '${te.name}' is ambiguous: bound traits ${declaring.map((t) => `'${t}'`).join(" and ")} each declare an associated type '${first}' — a bound may carry the member on one trait only, or constrain them apart with 'Iter[${first} = ...]'`,
         te.span,
         "E0230",
       );
@@ -425,17 +542,16 @@ return class extends Base {
       );
       return { kind: "error" };
     }
-    const answered = this.materializeAssocType(declaring[0]!.name, member, concrete, te.span);
-    if (answered !== undefined) {
-      // The member segment of the dotted spelling: the trailing identifier's
-      // own characters (the parser's token spans are exact).
-      this.recordAssocUse(
-        declaring[0]!.name,
-        member,
-        { start: te.span.end - member.length, end: te.span.end },
-      );
-    }
-    return answered;
+    const answered = this.materializeAssocType(declaring[0]!, first, concrete, te.span);
+    if (answered === undefined) return undefined;
+    // The member segment of the dotted spelling: the trailing identifier's
+    // own characters (the parser's token spans are exact).
+    this.recordAssocUse(
+      declaring[0]!,
+      first,
+      { start: te.span.end - first.length, end: te.span.end },
+    );
+    return this.continueProjectionChain(declaring[0]!, first, answered, hops.slice(1), te.span);
   }
 
   /**
@@ -526,6 +642,15 @@ return class extends Base {
     try {
       const bound = this.resolveTypeExpr(binding.type);
       if (bound.kind === "error") return undefined;
+      // The member's bounds carry at the materialization too: the template
+      // binding's answer is concrete here, so the bound check answers
+      // exactly like the concrete impl's collection does.
+      this.checkAssocTypeBindingBounds(
+        this.traits.get(traitName)?.assocTypes?.find((m) => m.name === member),
+        bound,
+        member,
+        span,
+      );
       const table = this.assocTypeBindings.get(traitName) ?? new Map();
       this.assocTypeBindings.set(traitName, table);
       const byType = table.get(key) ?? new Map();
@@ -555,13 +680,159 @@ return class extends Base {
   // ------------------------------------------------------------------
 
   /**
+   * The expression-position associated-const read (`T.TAG` written as a
+   * value, the tag-dispatch law): a two-segment path headed by a bound type
+   * parameter whose second segment names exactly one bound trait's
+   * associated const answers the const's folded compile-time value. The
+   * read resolves per instantiation — the instance body's check carries the
+   * head's concrete binding — and lands the value in `assocConstReads`,
+   * the side table the lowerer answers with the constant instruction and
+   * the match dispatch reads to select the one arm a literal-scrutinee
+   * match keeps.
+   *
+   * undefined answers "not this shape" (the head is no bound parameter —
+   * the enum-constructor probe keeps its resolution). When the head IS a
+   * bound parameter the shape owns the refusal: a const the bounds do not
+   * provide refuses with the bound voice, and an ambiguity refuses naming
+   * both declaring traits.
+   */
+  tryReadBoundConstPath(expr: PathExpr): RhoType | undefined {
+    const head = expr.segments[0]!;
+    const hops = expr.segments.slice(1);
+    if (hops.length > 2) return undefined;
+    const bound = this.activeBounds?.find((b) => b.param === head);
+    if (bound === undefined) return undefined;
+    // One hop (`T.TAG`): the const through the head's bounds, supertraits
+    // included. Two hops (`T.Compute.LANES`): the first hop names an
+    // associated TYPE of the head's bounds, the second a const of the
+    // bounds that type's declaration carries — the projection chain's
+    // expression-position face.
+    if (hops.length === 2) {
+      const hopMember = hops[0]!;
+      const hopTraits = this.boundTraitClosure(head).filter(
+        (t) => this.assocMemberOf(this.traits.get(t) ?? EMPTY_TRAIT, hopMember) === "type",
+      );
+      if (hopTraits.length !== 1) return undefined;
+      const concrete = this.typeBindings?.get(head);
+      if (concrete === undefined) return undefined;
+      const hopType = this.materializeAssocType(hopTraits[0]!, hopMember, concrete, expr.span);
+      if (hopType === undefined) return { kind: "error" };
+      const hopDecl = this.traits.get(hopTraits[0]!)?.assocTypes?.find((m) => m.name === hopMember);
+      const chainTraits = [...(hopDecl?.bounds ?? []).map((b) => b.name)];
+      for (const t of [...chainTraits]) {
+        for (const sup of this.supertraitClosure(t)) {
+          if (this.traits.has(sup) && !chainTraits.includes(sup)) chainTraits.push(sup);
+        }
+      }
+      const constMember = hops[1]!;
+      const declaring = chainTraits.filter(
+        (t) => this.assocMemberOf(this.traits.get(t) ?? EMPTY_TRAIT, constMember) === "const",
+      );
+      if (declaring.length === 0) {
+        this.error(
+          `no bound of '${hopMember}' declares an associated const '${constMember}' — the projection reads the bounds the declaration carries (${chainTraits.map((t) => `'${t}'`).join(", ")})`,
+          expr.span,
+          "E0230",
+        );
+        return { kind: "error" };
+      }
+      if (declaring.length > 1) {
+        this.error(
+          `the associated const '${constMember}' is ambiguous: bound traits ${declaring.map((t) => `'${t}'`).join(" and ")} each declare one`,
+          expr.span,
+          "E0230",
+        );
+        return { kind: "error" };
+      }
+      const traitName = declaring[0]!;
+      const value = this.assocConstValueFor(traitName, hopType, constMember, expr.span);
+      if (value === undefined) return { kind: "error" };
+      const declared = this.traits.get(traitName)?.assocConsts?.find((m) => m.name === constMember);
+      const readType = declared !== undefined ? this.resolveTypeExpr(declared.type) : undefined;
+      if (readType === undefined || readType.kind !== "prim") {
+        return { kind: "error" };
+      }
+      this.assocConstReads.set(expr, { value, typeName: readType.name });
+      return readType;
+    }
+    const member = hops[0]!;
+    const closureTraits = this.boundTraitClosure(head);
+    const declaring = closureTraits.filter(
+      (t) => this.assocMemberOf(this.traits.get(t) ?? EMPTY_TRAIT, member) === "const",
+    );
+    if (declaring.length === 0) {
+      this.error(
+        `type parameter '${head}' has no bound providing the associated const '${member}'; a const of a type parameter must come from one of its trait bounds`,
+        expr.span,
+        "E0230",
+      );
+      return { kind: "error" };
+    }
+    if (declaring.length > 1) {
+      this.error(
+        `the associated const '${member}' is ambiguous: bound traits ${declaring
+          .map((t) => `'${t}'`)
+          .join(" and ")} each declare one`,
+        expr.span,
+        "E0230",
+      );
+      return { kind: "error" };
+    }
+    const traitName = declaring[0]!;
+    // The declaration-time check (no active bindings): the read's TYPE
+    // answers here, and the value folds at the instantiation's own body
+    // check, where the head carries its row - a decl-time fold would read
+    // the unbound valve and refuse the length law's positive answer the
+    // real row carries.
+    if (this.typeBindings === undefined || this.typeBindings.get(head) === undefined) {
+      const declared0 = this.traits.get(traitName)?.assocConsts?.find((m) => m.name === member);
+      const rt0 = declared0 !== undefined ? this.resolveTypeExpr(declared0.type) : undefined;
+      if (rt0 === undefined || rt0.kind !== "prim") return { kind: "error" };
+      return rt0;
+    }
+    const value = this.assocConstValue(head, member, expr.span);
+    if (value === undefined) return { kind: "error" };
+    const declared = this.traits.get(traitName)?.assocConsts?.find((m) => m.name === member);
+    const readType = declared !== undefined ? this.resolveTypeExpr(declared.type) : undefined;
+    if (readType === undefined || readType.kind !== "prim") {
+      return { kind: "error" };
+    }
+    this.assocConstReads.set(expr, { value, typeName: readType.name });
+    return readType;
+  }
+
+  /**
+   * The const-argument spelling of the same read (`pick[T.TAG]`'s slot):
+   * undefined answers "not this shape / nothing to report" when the head is
+   * no bound parameter or no bound trait declares the const — the caller
+   * owns the refusal, exactly as `constArgSpellable`'s law spells. A bound
+   * head with a declaring trait resolves through `assocConstValue` (whose
+   * own voices cover the failures that remain) and answers the const's
+   * declared scalar family with the folded value.
+   */
+  assocConstConstArg(head: string, member: string, span: Span): { type: PrimType; value: number | bigint } | undefined {
+    const bound = this.activeBounds?.find((b) => b.param === head);
+    if (bound === undefined) return undefined;
+    const declaring = bound.traits.filter(
+      (t) => this.assocMemberOf(this.traits.get(t.name) ?? EMPTY_TRAIT, member) === "const",
+    );
+    if (declaring.length !== 1) return undefined;
+    const declared = this.traits.get(declaring[0]!.name)?.assocConsts?.find((m) => m.name === member);
+    const t = declared !== undefined ? this.resolveTypeExpr(declared.type) : undefined;
+    if (t === undefined || t.kind !== "prim") return undefined;
+    const value = this.assocConstValue(head, member, span);
+    if (value === undefined) return undefined;
+    return { type: t, value };
+  }
+
+  /**
    * The compile-time value of the associated const `Head.Member`: the same
    * resolution the type projection follows, folded once per (trait, type,
    * member) and cached in the binding. Only the integral scalar families
    * reach a use site (the fixed-array lengths), so a non-integer value
    * refuses at the site, naming the value's own type.
    */
-  assocConstValue(head: string, member: string, span: Span): number | undefined {
+  assocConstValue(head: string, member: string, span: Span, requireLength = false): number | undefined {
     let traitName: string | undefined;
     let concrete: RhoType | undefined;
     if (head === "Self") {
@@ -627,20 +898,21 @@ return class extends Base {
         );
         return undefined;
       }
-      const declaring = bound.traits.filter(
-        (t) => this.assocMemberOf(this.traits.get(t.name) ?? EMPTY_TRAIT, member) === "const",
+      const closureTraits = this.boundTraitClosure(head);
+      const declaring = closureTraits.filter(
+        (t) => this.assocMemberOf(this.traits.get(t) ?? EMPTY_TRAIT, member) === "const",
       );
       if (declaring.length !== 1) {
         this.error(
           declaring.length === 0
-            ? `no bound of '${head}' declares an associated const '${member}' — a fixed-array length reads a bound trait's const, and none of (${bound.traits.map((t) => `'${t.name}'`).join(", ")}) declares it`
-            : `the length '${head}.${member}' is ambiguous: bound traits ${declaring.map((t) => `'${t.name}'`).join(" and ")} each declare an associated const '${member}'`,
+            ? `no bound of '${head}' declares an associated const '${member}' — a fixed-array length reads a bound trait's const (a supertrait's included), and none of (${closureTraits.map((t) => `'${t}'`).join(", ")}) declares it`
+            : `the length '${head}.${member}' is ambiguous: bound traits ${declaring.map((t) => `'${t}'`).join(" and ")} each declare an associated const '${member}'`,
           span,
           "E0230",
         );
         return undefined;
       }
-      traitName = declaring[0]!.name;
+      traitName = declaring[0]!;
       concrete = this.typeBindings.get(head);
       if (concrete === undefined) {
         this.error(
@@ -651,10 +923,40 @@ return class extends Base {
         return undefined;
       }
     }
+    return this.assocConstValueFor(traitName!, concrete!, member, span, requireLength);
+  }
+
+  /**
+   * The bound traits a type parameter's bound reaches: the written traits
+   * first, then their transitive supertraits — every trait the bound
+   * offers its members to the projection reads, the same closure the
+   * receiverless calls walk.
+   */
+  boundTraitClosure(head: string): string[] {
+    const bound = this.activeBounds?.find((b) => b.param === head);
+    if (bound === undefined) return [];
+    const ordered: string[] = [];
+    for (const t of bound.traits) {
+      if (!this.traits.has(t.name)) continue; // reported at the declaration
+      if (!ordered.includes(t.name)) ordered.push(t.name);
+      for (const sup of this.supertraitClosure(t.name)) {
+        if (this.traits.has(sup) && !ordered.includes(sup)) ordered.push(sup);
+      }
+    }
+    return ordered;
+  }
+
+  /**
+   * The compile-time value of associated const `member` read through
+   * `traitName`'s impl for `concrete`: the resolution/fold core the
+   * head-based spellings share (the bound parameter `T.TAG`, the
+   * projection-chain hop `T.Compute.LANES`). Undefined after reporting.
+   */
+  assocConstValueFor(traitName: string, concrete: RhoType, member: string, span: Span, requireLength = false): number | undefined {
     const key = typeName(concrete);
     const concreteTable = this.assocConstBindings.get(traitName!)?.get(key)?.get(member);
     if (concreteTable !== undefined) {
-      const v = this.foldAssocConst(member, concreteTable, span);
+      const v = this.foldAssocConst(member, concreteTable, span, requireLength);
       if (v !== undefined) this.recordAssocUse(traitName!, member, span);
       return v;
     }
@@ -716,7 +1018,7 @@ return class extends Base {
     const byType = table.get(key) ?? new Map();
     if (!byType.has(member)) byType.set(member, entry);
     table.set(key, byType);
-    const v = this.foldAssocConst(member, entry, span);
+    const v = this.foldAssocConst(member, entry, span, requireLength);
     if (v !== undefined) this.recordAssocUse(traitName!, member, span);
     return v;
   }
@@ -732,8 +1034,9 @@ return class extends Base {
     member: string,
     entry: { type: RhoType; init: import("../ast.js").Expr; value?: ConstScalarValue },
     span: Span,
+    requireLength = false,
   ): number | undefined {
-    if (entry.value !== undefined) return this.assocIntValue(member, entry.value, span);
+    if (entry.value !== undefined) return this.assocIntValue(member, entry.value, span, requireLength);
     const outcome = foldConstInit(this, entry.init, entry.type);
     if (!outcome.ok) {
       if (!outcome.reported) {
@@ -755,23 +1058,32 @@ return class extends Base {
       );
       return undefined;
     }
-    return this.assocIntValue(member, entry.value, span);
+    return this.assocIntValue(member, entry.value, span, requireLength);
   }
 
-  /** The integer reading of a folded associated const at a length site. */
-  assocIntValue(member: string, value: ConstScalarValue, span: Span): number | undefined {
+  /**
+   * The integer reading of a folded associated const: at a length site the
+   * value must be a positive integer a fixed array can lay out; an
+   * expression-position / const-argument read (`T.TAG`) accepts any integer
+   * the declared type carries, zero and negative included.
+   */
+  assocIntValue(member: string, value: ConstScalarValue, span: Span, requireLength = true): number | undefined {
     if (value.k !== "int") {
       this.error(
-        `a fixed-array length needs an integer: associated const '${member}' folds to a non-integer value, and the length reads an integer binding`,
+        requireLength
+          ? `a fixed-array length needs an integer: associated const '${member}' folds to a non-integer value, and the length reads an integer binding`
+          : `the associated const '${member}' folds to a non-integer value '${value.k}' — a use reads the declared integer scalar`,
         span,
         "E0234",
       );
       return undefined;
     }
     const n = typeof value.value === "bigint" ? Number(value.value) : value.value;
-    if (!Number.isSafeInteger(n) || n <= 0) {
+    if (!Number.isSafeInteger(n) || (requireLength && n <= 0)) {
       this.error(
-        `the associated const '${member}' answers ${value.value}, which is not a legal fixed-array length — a length is a positive integer the machine's memory can lay out`,
+        requireLength
+          ? `the associated const '${member}' answers ${value.value}, which is not a legal fixed-array length — a length is a positive integer the machine's memory can lay out`
+          : `the associated const '${member}' answers ${value.value}, which does not fit a machine integer`,
         span,
         "E0234",
       );
@@ -876,7 +1188,7 @@ return class extends Base {
 
 }
 
-const EMPTY_TRAIT: TraitDecl = {
+export const EMPTY_TRAIT: TraitDecl = {
   kind: "TraitDecl",
   isPub: true,
   name: "<error>",

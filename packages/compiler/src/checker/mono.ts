@@ -822,8 +822,14 @@ return class extends Base {
 
     const prevBindings = this.typeBindings;
     const prevConstBindings = this.constBindings;
+    const prevBounds = this.activeBounds;
     this.typeBindings = bindings;
     if (constBindings !== undefined && constBindings.size > 0) this.constBindings = constBindings;
+    // The instance's parameter and return types resolve under the
+    // DECLARATION's bounds: a projection `T.Store` in a parameter type
+    // (`T.load(buf: Array[T.Store], ...)`, the protocol's own shape) reads
+    // the head's bounds on the declaration, not the caller's.
+    this.activeBounds = decl.typeParamBounds;
     const params: FnSignature["params"] = decl.params.map((param) => {
       let type = this.resolveTypeExpr(param.type);
       // The variadic rest row wraps to the gathered `Array[elem]` — the
@@ -843,6 +849,7 @@ return class extends Base {
     const returnType = decl.returnType
       ? this.resolveTypeExpr(decl.returnType)
       : this.ctx.unit;
+    this.activeBounds = prevBounds;
     // A slice return is legal on a generic function under the slice-return law —
     // each instance's body enforces the parameter rule like a plain fn's —
     // but never on a variadic one: the rest array is built at the call site
@@ -946,21 +953,42 @@ return class extends Base {
    * as they are met.
    */
   checkGenericFnCall(expr: CallExpr, decl: FnDecl, _expected: RhoType | undefined): RhoType {
-    // The call's signature resolution (argument expectations, the partial
-    // slot resolutions) reads the declaration's own bounds — a projection
-    // `T.Item` on a bounded parameter answers through them.
-    const prevBounds = this.activeBounds;
-    this.activeBounds = decl.typeParamBounds;
-    try {
-      return this.checkGenericFnCallInner(expr, decl, _expected);
-    } finally {
-      this.activeBounds = prevBounds;
-    }
+    // The written argument list resolves in the CALLER's scope first (a
+    // const-argument projection `T.TAG` names the caller's bounds — the
+    // tag-dispatch law's const-argument position), then the call's signature
+    // resolution (argument expectations, the partial slot resolutions) reads
+    // the declaration's own bounds — a projection `T.Item` on a bounded
+    // parameter answers through them.
+    return this.checkGenericFnCallInner(expr, decl, _expected);
   }
 
   checkGenericFnCallInner(expr: CallExpr, decl: FnDecl, _expected: RhoType | undefined): RhoType {
     const paramNames = decl.typeParams!;
     // The declaration's const parameters: never inferred, only pinned.
+    const constNames = this.constParamNameSet(decl);
+    // The written argument list resolves in the caller's scope (the bounds
+    // the caller's declaration carries — activeBounds here is untouched);
+    // the callee's own bounds take over for the signature resolution after.
+    const slots =
+      expr.typeArgs !== undefined
+        ? this.resolveTypeArgSlots(decl, expr.typeArgs, this.typeArgsSpan(expr), `the type arguments of '${decl.name}'`)
+        : undefined;
+    const prevBounds = this.activeBounds;
+    this.activeBounds = decl.typeParamBounds;
+    try {
+      return this.checkGenericFnCallAfterSlots(expr, decl, _expected, slots);
+    } finally {
+      this.activeBounds = prevBounds;
+    }
+  }
+
+  checkGenericFnCallAfterSlots(
+    expr: CallExpr,
+    decl: FnDecl,
+    _expected: RhoType | undefined,
+    slots: { args: RhoType[]; constArgs: (ConstArgValue | undefined)[] } | undefined,
+  ): RhoType {
+    const paramNames = decl.typeParams!;
     const constNames = this.constParamNameSet(decl);
     // The inference valves only read the TYPE parameters: a const parameter
     // is never inferred (its valve is the const one below), so it never
@@ -1003,7 +1031,8 @@ return class extends Base {
         for (const arg of expr.args) this.checkExpr(arg, undefined);
         return { kind: "error" };
       }
-      const slots = this.resolveTypeArgSlots(decl, expr.typeArgs, this.typeArgsSpan(expr), `the type arguments of '${decl.name}'`);
+      // The slots resolved in the caller's scope (see the caller of this
+      // function); a failed resolution stops the call here.
       if (slots === undefined) {
         for (const arg of expr.args) this.checkExpr(arg, undefined);
         return { kind: "error" };
@@ -1066,6 +1095,14 @@ return class extends Base {
     // binders only): the widening join reads it to convert the narrower
     // argument when a later, wider one lifts the binding.
     const binders = new Map<string, { expr: Expr; type: RhoType }>();
+    // A slice-returning generic door's argument reads are observing reads
+    // (the same law the plain call path wraps): the door takes the owner
+    // binding without moving or freeing it, so a binding already rooted at
+    // an outer scope's view may root this call's view too — a loop body is
+    // a scope per iteration. The decl's return annotation names the slice
+    // before inference runs.
+    const sliceReturnCall = decl.returnType !== undefined && typeExprMentionsAny(decl.returnType, ["Slice"]);
+    if (sliceReturnCall) this.sliceOwnerReadDepth++;
     for (let i = 0; i < allArgs.length; i++) {
       const arg = allArgs[i]!;
       const paramDecl = decl.params[i];
@@ -1139,6 +1176,7 @@ return class extends Base {
       const argType = this.checkExpr(arg, this.partialFnExpected(te, bindings));
       this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${decl.name}'`, undefined, arg, binders, constCtx);
     }
+    if (sliceReturnCall) this.sliceOwnerReadDepth--;
 
     for (const [name, bound] of bindings) {
       if (bound === undefined) {
@@ -1340,7 +1378,30 @@ return class extends Base {
       return;
     }
     if (te.typeArgs.length === 0) {
-      // Concrete declared type: ordinary equality.
+      // Concrete declared type: ordinary equality — a projection slot
+      // (`T.Store`) resolves against the call's made bindings first, the
+      // head's concrete argument read under the declaration's own bounds
+      // (already active here), exactly the descent answer.
+      const dot = te.name.indexOf(".");
+      if (
+        te.kind === "NamedType" &&
+        dot > 0 &&
+        bindings.has(te.name.slice(0, dot)) &&
+        bindings.get(te.name.slice(0, dot)) !== undefined
+      ) {
+        const made = new Map<string, RhoType>();
+        for (const [k, v] of bindings) {
+          if (v !== undefined) made.set(k, v);
+        }
+        const prev = this.typeBindings;
+        this.typeBindings = made;
+        try {
+          this.unify(actual, this.resolveTypeExpr(te), span, what);
+        } finally {
+          this.typeBindings = prev;
+        }
+        return;
+      }
       this.unify(actual, this.resolveTypeExpr(te), span, what);
       return;
     }
@@ -1513,6 +1574,30 @@ return class extends Base {
   ): RhoType | undefined {
     if (te.kind === "NamedType" && te.typeArgs.length === 0) {
       if (bindings.has(te.name)) return bindings.get(te.name) ?? undefined;
+      // A projection slot (`T.Store` inside `Array[T.Store]`): the head is a
+      // parameter the call's bindings carry, so the slot resolves against
+      // the made bindings — the head's concrete argument plus the bounds the
+      // declaration gives it. An unbound head leaves the slot undecided,
+      // exactly the unbound-parameter answer.
+      const dot = te.name.indexOf(".");
+      if (dot > 0) {
+        const head = te.name.slice(0, dot);
+        if (bindings.has(head)) {
+          if (bindings.get(head) === undefined) return undefined;
+          const made = new Map<string, RhoType>();
+          for (const [k, v] of bindings) {
+            if (v !== undefined) made.set(k, v);
+          }
+          const prev = this.typeBindings;
+          this.typeBindings = made;
+          try {
+            const whole = this.resolveTypeExpr(te);
+            return whole.kind === "error" ? undefined : whole;
+          } finally {
+            this.typeBindings = prev;
+          }
+        }
+      }
       return this.resolveTypeExpr(te);
     }
     if (te.kind === "UnitType" || te.kind === "DynTypeExpr" || te.kind === "ErrorType") {
@@ -2005,6 +2090,36 @@ return class extends Base {
     // individually addressable and the emitted imports keep a deterministic
     // order.
     let externOrdinal = 0;
+
+    // Collect impl blocks. Generic-target impls (`impl Pair[T]`) are recorded
+    // first, so concrete instantiations created while resolving the concrete
+    // impls below already see the generic impls' methods. Both passes run
+    // the dependency units' blocks before the entry's own: an entry impl
+    // whose requirement spells a projection through another impl's binding
+    // (`Self.Compute.Vec` against the protocol's per-row `Vec`) reads that
+    // binding at its own collection, and the merged order never decides
+    // whose projections answer.
+    const implItems = module.items.filter((item) => item.kind === "ImplDecl") as ImplDecl[];
+    const owned = implItems.filter((item) => item.originModule === "" || item.originModule === undefined);
+    const imported = implItems.filter((item) => item.originModule !== "" && item.originModule !== undefined);
+    const implOrder = [...imported, ...owned];
+    for (const item of implOrder) {
+      if (this.isFromJsonConversionImpl(item)) {
+        this.collectFromJsonImpl(item);
+        continue;
+      }
+      if (this.isGenericImplTarget(item)) {
+        this.collectGenericImplDecl(item);
+      }
+    }
+    for (const item of implOrder) {
+      if (this.isFromJsonConversionImpl(item) || this.isGenericImplTarget(item)) continue;
+      this.collectImplDecl(item);
+    }
+    // The ext blocks collect last: their uniqueness law reads the type's
+    // whole registered surface (the eager methods table, the concrete
+    // generic templates, the generic impl templates).
+
     for (const item of module.items) {
       if (item.kind === "ExternDecl") {
         this.collectExternSignature(item, externOrdinal++);
@@ -2441,28 +2556,6 @@ return class extends Base {
       this.fnDecls.set(decl.name, decl);
       this.fnOrder.push(decl.name);
     }
-
-    // Collect impl blocks. Generic-target impls (`impl Pair[T]`) are recorded
-    // first, so concrete instantiations created while resolving the concrete
-    // impls below already see the generic impls' methods.
-    for (const item of module.items) {
-      if (item.kind !== "ImplDecl") continue;
-      if (this.isFromJsonConversionImpl(item)) {
-        this.collectFromJsonImpl(item);
-        continue;
-      }
-      if (this.isGenericImplTarget(item)) {
-        this.collectGenericImplDecl(item);
-      }
-    }
-    for (const item of module.items) {
-      if (item.kind !== "ImplDecl") continue;
-      if (this.isFromJsonConversionImpl(item) || this.isGenericImplTarget(item)) continue;
-      this.collectImplDecl(item);
-    }
-    // The ext blocks collect last: their uniqueness law reads the type's
-    // whole registered surface (the eager methods table, the concrete
-    // generic templates, the generic impl templates).
     this.collectExtDecls(module);
 
     // A method name may not be declared twice for the same generic base IN

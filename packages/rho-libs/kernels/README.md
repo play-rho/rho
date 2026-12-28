@@ -11,9 +11,12 @@ over f64 with the taps-in-`a` shape its walk is built around), plus the
 byte-string window kernels over `Bytes` and `Slice[byte]` (`kernels/bytes`):
 the row fill/copy, the mod-256 row add behind the PNG defilter's Up filter,
 the RGB plane interleave/deinterleave pair and the saturating i32-to-byte
-pack. Pure rho; no host, no unsafe surface, no vector types in any public
-signature (the SIMD walks live inside the private cores, behind
-`#[cfg(simd)]`).
+pack, the numeric protocol (`kernels/protocol`: the five traits and one impl
+per row of the dtype table), the marker types (`kernels/markers`: the 8-bit
+float rows and the packed 4-bit weight blocks), and the shared numeric
+buffers (`kernels/shared`, the threads build's arena). Pure rho; no host, no
+unsafe surface, no vector types in any public signature (the SIMD walks live
+inside the private cores, behind `#[cfg(simd)]`).
 
 In a rho project, add the package by name: `rho add` records the route the
 imports spell in the manifest's `[dependencies]` and installs the package
@@ -50,6 +53,10 @@ live in the repository's
 | `kernels/intvector` | `i32` | the exact set; division checked, dot in `i64` |
 | `kernels/gemm` | `f64` / `f32` | row-major dense matmul, `matmul` / `matmulF32`; the cores' gated vector walk beside the scalar twin |
 | `kernels/conv` | `f32` / `f64` | the 2-D valid and same convolutions (`conv2dValidF32`, `conv2dSameF32` and their `*Into` forms) and the FIR full convolution (`convolveF64`); the gated vector walks beside the scalar twins, the same padding's taps skipped so the zero answers keep their sign |
+| `kernels/bytes` | `byte` | byte-string window kernels over `Bytes` and `Slice[byte]`: fill/copy, the mod-256 row add, the RGB plane interleave pair and the saturating i32-to-byte pack |
+| `kernels/shared` | threads build | the shared numeric buffers: the arena, generation-counted spans and the typed loads/stores and lane windows over shared memory |
+| `kernels/protocol` | every dtype row | the numeric protocol: `Cell`, `Numeric`, `Integer`, `Real` and `Dtype`, `DivErr`, the row tag names and one impl per row of the dtype table |
+| `kernels/markers` | `f8e4m3` / `f8e5m2` | the 8-bit float marker types and the packed 4-bit weight blocks (`PackedI4`, `PackedU4`) |
 
 ## Example
 

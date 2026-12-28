@@ -439,9 +439,11 @@ module.exports = grammar({
       ),
 
     // An associated type a trait requires (`type Item;`) — the impls bind
-    // it, the projections read the binding.
+    // it, the projections read the binding. A bound list after the name
+    // (`type Compute: Numeric;`) constrains every binding; the shape is the
+    // type parameter's bound list.
     associated_type: ($) =>
-      seq("type", field("name", $.identifier), ";"),
+      seq("type", field("name", $.identifier), optional(seq(":", field("bounds", $.trait_bounds))), ";"),
 
     // An associated const a trait requires (`const CAP: i32;`) — no value
     // in the trait body; the impls set it.

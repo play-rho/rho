@@ -560,6 +560,16 @@ export class Checker {
   readonly methodValues = new Map<FieldExpr, MethodValueInfo>();
   readonly variantCtorValues = new Map<PathExpr, VariantCtorValueInfo>();
   /**
+   * The expression-position associated-const reads (`T.TAG` as a value, the
+   * tag-dispatch law): the PathExpr nodes that resolved to a bound trait's
+   * associated const, carrying the const's folded compile-time value and its
+   * declared scalar type. The lowerer answers the node with the constant
+   * instruction the value spells (no load, no projection remains), and the
+   * match dispatch reads it to select the one arm a literal-scrutinee match
+   * keeps.
+   */
+  readonly assocConstReads = new Map<PathExpr, { value: number | bigint; typeName: string }>();
+  /**
    * The project's `From` conversion impls, keyed `typeName(F)\u0000typeName(E)`
    * and answered with the mangled `from` method the `?` operator calls when
    * its operand's error type differs from the enclosing function's, and the
@@ -1692,7 +1702,9 @@ export interface Checker {
     concrete: RhoType,
     span: Span,
   ): RhoType | undefined;
-  assocConstValue(head: string, member: string, span: Span): number | undefined;
+  assocConstValue(head: string, member: string, span: Span, requireLength?: boolean): number | undefined;
+  tryReadBoundConstPath(expr: PathExpr): RhoType | undefined;
+  assocConstConstArg(head: string, member: string, span: Span): { type: PrimType; value: number | bigint } | undefined;
   validateAssocConstraints(
     bounds: TypeParamBound[] | undefined,
     params: string[],
@@ -2133,7 +2145,9 @@ export interface Checker {
   checkCallExpr(expr: CallExpr, expected: RhoType | undefined): RhoType;
   checkCallExprResolved(expr: CallExpr, expected: RhoType | undefined): RhoType;
   tryCheckReceiverlessMemberCall(expr: CallExpr, path: PathExpr, _expected: RhoType | undefined): RhoType | undefined;
+  tryCheckProjectionMemberCall(expr: CallExpr, path: PathExpr, expected: RhoType | undefined): RhoType | undefined;
   boundMemberProvider(head: string, member: string): { traitName: string; req: TraitMethodSig } | undefined;
+  memberProviderInTraits(ordered: string[], member: string): { traitName: string; req: TraitMethodSig } | undefined;
   receiverlessMemberProviderInTraits(concrete: RhoType, member: string): { traitName: string; req: TraitMethodSig } | undefined;
   resolveRegisteredReceiverlessCall(
     expr: CallExpr,

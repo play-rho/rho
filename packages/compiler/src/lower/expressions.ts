@@ -247,6 +247,22 @@ return class extends Base {
           this.emitVariantCtorAlloc(ctorVal, dst, expr.span.start);
           return;
         }
+        // The expression-position associated-const read (`T.TAG`, the
+        // tag-dispatch law): the node answers its folded compile-time value
+        // — one constant instruction, no load, no projection remains.
+        const constRead = this.check.assocConstReads.get(expr);
+        if (constRead !== undefined) {
+          if (dst === undefined) return;
+          const wasm = wasmOf(this.typeOf(expr));
+          if (wasm === "none") return;
+          this.emit({
+            k: "const",
+            dst: dst.index,
+            wasm,
+            value: wasm === "i64" ? BigInt(constRead.value) : Number(constRead.value),
+          });
+          return;
+        }
         const info = this.check.enumCtors.get(expr);
         if (info === undefined || dst === undefined) return;
         this.emitAllocEnum(info, dst, [], expr.span.start);

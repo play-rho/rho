@@ -127,7 +127,7 @@ import { scanComments, type CommentToken } from "./lexer.js";
 import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
-import { SHARED_REGION_ORPHAN_MESSAGE, attributesSelect, buildTarget, enabledFeatures, firstFailingCfg } from "./capabilities.js";
+import { SHARED_REGION_ORPHAN_MESSAGE, attributesSelect, buildTarget, cfgSelectionFeatures, enabledFeatures, firstFailingCfg } from "./capabilities.js";
 import { makeSpan, Diagnostic, DiagnosticExtra, Span, makeError, makeWarning } from "./span.js";
 import { locateDiagnostic, moduleAtOffset } from "./host.js";
 
@@ -917,7 +917,7 @@ function loadModules(source: string, options: ProjectOptions): LoaderState {
     // `requires` contract still spells a tier alone — the parser refuses a
     // project name there — so a project name in this list never reaches a
     // recorded ABI feature).
-    features: [...enabledFeatures(options.build), ...(options.unitFeatures?.enabled ?? [])],
+    features: [...cfgSelectionFeatures(options.build), ...(options.unitFeatures?.enabled ?? [])],
     target: buildTarget(options.build),
     ...(options.unitFeatures !== undefined ? { unitFeatures: options.unitFeatures } : {}),
     cfgDropped: new Map<string, string>(),
@@ -2205,8 +2205,26 @@ function refuseNonPubUse(bound: string, item: string, ctx: RewriteContext, span:
 function rewriteTraitDecl(decl: TraitDecl, ctx: RewriteContext): void {
   // The supertrait list is a type position: an own-module trait gains the
   // module prefix, a qualified one resolves through the import map — the
-  // same walk an impl header's trait name takes.
-  for (const sup of decl.supertraits ?? []) rewriteTypeExpr(sup, ctx);
+  // same walk an impl header's trait name takes. A bare supertrait is a
+  // TRAIT, so the prefix rides the module's trait set (the type walk only
+  // prefixes this module's types).
+  for (const sup of decl.supertraits ?? []) {
+    rewriteTypeExpr(sup, ctx);
+    if (sup.kind === "NamedType" && !sup.name.includes(".") && ctx.mod.traits.has(sup.name) && ctx.mod.prefix !== "") {
+      sup.name = ctx.mod.prefix + sup.name;
+    }
+  }
+  // An associated type's bound list reads the same way: a bare bound names
+  // this module's trait (or an import's), and gains the prefix here.
+  for (const member of decl.assocTypes ?? []) {
+    for (const bound of member.bounds ?? []) {
+      if (!bound.name.includes(".") && ctx.mod.traits.has(bound.name) && ctx.mod.prefix !== "") {
+        bound.name = ctx.mod.prefix + bound.name;
+      } else if (bound.name.includes(".")) {
+        bound.name = rewriteQualifiedHead(bound.name, ctx, bound.nameSpan);
+      }
+    }
+  }
   for (const method of decl.methods) {
     for (const param of method.params) rewriteTypeExpr(param.type, ctx);
     if (method.returnType !== undefined) rewriteTypeExpr(method.returnType, ctx);
@@ -2220,6 +2238,24 @@ function rewriteTraitDecl(decl: TraitDecl, ctx: RewriteContext): void {
       rewriteBlock(method.body, ctx, shadowed);
     }
   }
+}
+
+/**
+ * The imported module whose trait table carries the bare name, for the
+ * impl header's own law: an impl of an IMPORTED trait spelled bare
+ * (`impl Cell for QRow` in a module that owns no Cell) keys its
+ * registration under the trait's merged name, and the merge prefixes it
+ * with the bound module's internal name — the same answer the qualified
+ * spelling rewrite produces. Undefined when no imported module owns the
+ * name (the fallback paths take over).
+ */
+function ownerImportForTrait(name: string, ctx: RewriteContext): string | undefined {
+  if (name.includes(".")) return undefined;
+  for (const [head, bound] of ctx.file.imports) {
+    const scope = ctx.pubSurfaces.get(bound);
+    if (scope !== undefined && scope.traits.has(name)) return bound;
+  }
+  return undefined;
 }
 
 function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
@@ -2245,8 +2281,21 @@ function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
     }
   }
   if (decl.traitName !== undefined) {
-    if (!decl.traitName.includes(".") && ctx.mod.traits.has(decl.traitName)) {
-      decl.traitName = ctx.mod.prefix + decl.traitName;
+    if (!decl.traitName.includes(".")) {
+      if (ctx.mod.traits.has(decl.traitName)) {
+        decl.traitName = ctx.mod.prefix + decl.traitName;
+      } else {
+        // The bare name of an IMPORTED trait: the owning import's bound
+        // prefixes it, exactly as the qualified spelling would — an impl
+        // of another module's trait spelled bare registers under the same
+        // merged name the trait's own module spells.
+        const owner = ownerImportForTrait(decl.traitName, ctx);
+        if (owner !== undefined) {
+          decl.traitName = `${owner}.${decl.traitName}`;
+        } else {
+          decl.traitName = rewriteQualifiedHead(decl.traitName, ctx, decl.traitNameSpan ?? decl.targetType.span);
+        }
+      }
     } else {
       decl.traitName = rewriteQualifiedHead(decl.traitName, ctx, decl.traitNameSpan ?? decl.targetType.span);
     }

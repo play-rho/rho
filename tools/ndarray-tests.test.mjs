@@ -1045,4 +1045,261 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
       }
     }
   });
+  it("the handle's views allocate exactly the handle (the IR pin)", async () => {
+    const { compileProject } = await import("../packages/compiler/dist/src/index.js");
+    const driver = [
+      'import "ndarray/array";',
+      'import "ndarray/storage";',
+      "",
+      "fn main() -> i32 {",
+      "  let r = array.from[f64]([1.0, 2.0, 3.0, 4.0], [2, 2]);",
+      "  match r {",
+      "    Err(_) => return 1,",
+      "    Ok(m) => {",
+      "      let t = array.transpose(m);",
+      "      let rv = match array.row(m, 0) { Ok(x) => x, Err(_) => return 2 };",
+      "      let cv = match array.col(m, 1) { Ok(x) => x, Err(_) => return 3 };",
+      "      let sq = array.squeeze(m);",
+      "      let rv2 = match array.ravel(m) { Ok(x) => x, Err(_) => return 4 };",
+      "      let b = match array.broadcastTo(m, [1, 2, 2]) { Ok(x) => x, Err(_) => return 5 };",
+      "      let w = match array.window(m, [0, 0], [1, 1]) { Ok(x) => x, Err(_) => return 6 };",
+      '      println("${t} ${rv} ${cv} ${sq} ${rv2} ${b} ${w}");',
+      "      return 0;",
+      "    }",
+      "  }",
+      "}",
+    ].join("\n");
+    const compiled = compileProject(driver, {
+      path: "handle-ir-driver.rho",
+      resolve: resolveImport,
+      scopes: [{ dir: TESTS_DIR.replace(/[/\\]+$/, ""), dependencies: repoDependencyTable() }],
+      dependencyUnits: ["main"],
+      });
+    assert.equal(compiled.result.ok, true, `the IR driver compiles: ${compiled.result.diagnostics.map((d) => d.message).join("; ")}`);
+    const ir = compiled.result.ir;
+    // The one allocation every view name makes is the handle: `like`, the
+    // frame builder, carries exactly one struct allocation and nothing
+    // else, and no view body allocates at all (their enumerations are the
+    // language's own answer envelopes where the name answers a Result).
+    const like = allocsIn(ir, (name) => name === "array.like__f64");
+    assert.equal(like.real, 1, `array.like__f64 makes ${like.real} real allocations — the handle is the one`);
+    assert.equal(like.enums, 0, `array.like__f64 allocates ${like.enums} enum boxes — it answers the handle bare`);
+    for (const view of ["transpose", "squeeze"]) {
+      const v = allocsIn(ir, (name) => name === `array.${view}__f64`);
+      assert.equal(v.real, 0, `array.${view}__f64 makes ${v.real} real allocations — the handle rides like`);
+      assert.equal(v.enums, 0, `array.${view}__f64 allocates ${v.enums} enum boxes — it answers the handle bare`);
+    }
+    for (const view of ["row", "col", "ravel"]) {
+      const v = allocsIn(ir, (name) => name === `array.${view}__f64`);
+      assert.equal(v.real, 0, `array.${view}__f64 makes ${v.real} real allocations — the handle rides like`);
+      // The enumerations are the language's own boxes: the Ok envelope and
+      // the typed refusals' payloads (a bad row, a strided ravel) — no
+      // copy a hidden cell walk could ride.
+      assert.ok(v.enums <= 8, `array.${view}__f64 allocates ${v.enums} enum boxes — the envelopes only`);
+    }
+    for (const view of ["broadcastTo", "window"]) {
+      const v = allocsIn(ir, (name) => name === `array.${view}__f64`);
+      assert.ok(v.real <= 1, `array.${view}__f64 makes ${v.real} real allocations — the handle is the one`);
+    }
+  });
+
+  it("no handle carries a value of its dtype parameter (the layout pin at two rows)", async () => {
+    const { compileProject } = await import("../packages/compiler/dist/src/index.js");
+    const driver = [
+      'import "ndarray/array";',
+      "",
+      "fn main() -> i32 {",
+      "  let a = match array.from[f64]([1.0, 2.0, 3.0, 4.0], [2, 2]) { Ok(v) => v, Err(_) => return 1 };",
+      "  let b = match array.from[i32]([1, 2, 3, 4], [2, 2]) { Ok(v) => v, Err(_) => return 2 };",
+      "  let x = array.get(a, [0, 1]);",
+      "  let y = array.get(b, [0, 1]);",
+      "  match x { Ok(v) => { let _ = v; }, Err(_) => return 3 }",
+      "  match y { Ok(v) => { let _ = v; }, Err(_) => return 4 }",
+      "  return 0;",
+      "}",
+    ].join("\n");
+    const compiled = compileProject(driver, {
+      path: "handle-layout-driver.rho",
+      resolve: resolveImport,
+      scopes: [{ dir: TESTS_DIR.replace(/[/\\]+$/, ""), dependencies: repoDependencyTable() }],
+      dependencyUnits: ["main"],
+      });
+    assert.equal(compiled.result.ok, true, `the layout driver compiles: ${compiled.result.diagnostics.map((d) => d.message).join("; ")}`);
+    const ir = compiled.result.ir;
+    const row = (name) => {
+      const s = ir.structs.find((d) => d.name === name);
+      assert.ok(s !== undefined, `the struct '${name}' is lowered`);
+      return s;
+    };
+    const fieldShapes = (s) =>
+      s.fields.map((f) => ({
+        name: f.name,
+        offset: f.offset,
+        size: f.size,
+        kind: f.type.kind,
+        prim: f.type.kind === "prim" ? f.type.name : undefined,
+      }));
+    const h64 = row("array.NdArray[f64]");
+    const h32 = row("array.NdArray[i32]");
+    // The handle's fields are the record's five, at identical offsets and
+    // sizes across the two rows: the dtype parameter never appears as a
+    // field value (a carried f64 vs i32 would change the layout).
+    assert.deepEqual(fieldShapes(h64), fieldShapes(h32), "the handle layout must not vary with its dtype row");
+    assert.deepEqual(
+      h64.fields.map((f) => f.name),
+      ["storage", "offset", "rank", "shapeInline", "stridesInline"],
+      "the handle carries the record's five fields and no dtype value",
+    );
+    assert.equal(h64.size, h32.size, "one handle size for every row");
+    assert.ok(
+      !h64.fields.some((f) => f.type.kind === "prim" && f.type.name === "f64"),
+      "no handle field is the f64 row's value type",
+    );
+    const b64 = row("storage.NdBuffer[f64]");
+    const b32 = row("storage.NdBuffer[i32]");
+    assert.deepEqual(
+      b64.fields.map((f) => f.name),
+      ["cells", "serial"],
+      "the owning buffer carries the cell array and the serial, nothing else",
+    );
+    assert.deepEqual(fieldShapes(b64).filter((f) => f.name === "serial"), fieldShapes(b32).filter((f) => f.name === "serial"));
+  });
+
+  it("the borrowing doors' scope law refuses the second root and the temporary buffer", async () => {
+    const { compileProject } = await import("../packages/compiler/dist/src/index.js");
+    const compile = (lines) =>
+      compileProject(lines.join("\n"), {
+        path: "handle-scope-driver.rho",
+        resolve: resolveImport,
+        scopes: [{ dir: TESTS_DIR.replace(/[/\\]+$/, ""), dependencies: repoDependencyTable() }],
+        dependencyUnits: ["main"],
+          });
+    // A second door call on one buffer binding in one straight-line scope.
+    const second = compile([
+      'import "ndarray/array";',
+      'import "ndarray/storage";',
+      "",
+      "fn main() -> i32 {",
+      "  let r = array.from[f64]([1.0, 2.0], [2]);",
+      "  match r {",
+      "    Err(_) => return 1,",
+      "    Ok(m) => {",
+      "      match m.storage {",
+      "        storage.NdStorage.Shared(_) => return 2,",
+      "        storage.NdStorage.Owning(buf) => {",
+      "          let a = array.asSlice(buf, m);",
+      "          let b = array.asSlice(buf, m);",
+      '          println("${a.len()} ${b.len()}");',
+      "          return 0;",
+      "        }",
+      "      }",
+      "    }",
+      "  }",
+      "}",
+    ]);
+    assert.equal(second.result.ok, false, "the second root view in one scope refuses");
+    assert.ok(
+      second.result.diagnostics.some((d) => d.code === "E0207"),
+      "the second root view names the one-root law (E0207)",
+    );
+    // A temporary buffer argument: the view would borrow a region that
+    // dies with the call.
+    const temp = compile([
+      'import "ndarray/array";',
+      'import "ndarray/storage";',
+      "",
+      "fn main() -> i32 {",
+      "  let r = array.from[f64]([1.0, 2.0], [2]);",
+      "  match r {",
+      "    Err(_) => return 1,",
+      "    Ok(m) => {",
+      "      let empty: Array[f64] = Array.new();",
+      "      let s = array.asSlice(storage.makeOwning[f64](empty), m);",
+      '      println("${s.len()}");',
+      "      return 0;",
+      "    }",
+      "  }",
+      "}",
+    ]);
+    assert.equal(temp.result.ok, false, "a temporary buffer argument refuses");
+    assert.ok(
+      temp.result.diagnostics.some((d) => d.code === "E0221"),
+      "the temporary buffer names the owning-snapshot law (E0221)",
+    );
+  });
+
+  it("the pin door answers both cfg(fixed-memory) arms and copies nothing", async () => {
+    const { compileProject: compilePin, instantiateRho: runPin } = await import("../packages/compiler/dist/src/index.js");
+    const driver = (pinned) =>
+      [
+        'import "ndarray/array";',
+        'import "ndarray/storage";',
+        'import "std/memory";',
+        "",
+        "fn main() -> i32 {",
+        "  let m = match array.from[f64]([1.0, 2.0, 3.0, 4.0], [2, 2]) {",
+        "    Ok(v) => v,",
+        "    Err(_) => return 1,",
+        "  };",
+        "  let before = memory.allocations();",
+        "  let res = array.pin(m);",
+        "  let after = memory.allocations();",
+        "  match res {",
+        pinned
+          ? [
+              "    Ok(cells) => {",
+              "      if after - before != 2 { return 2; }",
+              "      if cells.len() != 4 { return 3; }",
+              "      if cells[2] != 3.0 { return 4; }",
+              "      let mut pinned = cells;",
+              "      pinned[0] = 9.0;",
+              "      match array.get(m, [0, 0]) {",
+              "        Ok(v) => { if v != 9.0 { return 5; } }",
+              "        Err(_) => return 6,",
+              "      }",
+              "      return 0;",
+              "    }",
+              "    Err(_) => return 7,",
+            ].join("\n")
+          : [
+              "    Ok(_) => return 8,",
+              "    Err(e) => {",
+              "      if storage.errCode(e) != 14 { return 9; }",
+              "      return 0;",
+              "    }",
+            ].join("\n"),
+        "  }",
+        "}",
+      ].join("\n");
+    const runArm = async (enabled) => {
+      const compiled = compilePin(driver(enabled), {
+        path: "handle-pin-driver.rho",
+        resolve: resolveImport,
+        scopes: [{ dir: TESTS_DIR.replace(/[/\\]+$/, ""), dependencies: repoDependencyTable() }],
+        dependencyUnits: ["main"],
+        ...(enabled ? { build: { fixedMemory: true, initialPages: 16 } } : {}),
+      });
+      assert.equal(
+        compiled.result.ok,
+        true,
+        `the pin driver (fixed-memory ${enabled}) compiles: ${compiled.result.diagnostics.map((d) => d.message).join("; ")}`,
+      );
+      const instance = await runPin(compiled.result.wasm.slice(), () => {});
+      assert.equal(instance.exports.main(), 0, `the pin driver (fixed-memory ${enabled}) passes`);
+      assert.equal(
+        instance.exports.__rho_live_objects(),
+        0,
+        `the pin driver (fixed-memory ${enabled}) leaks nothing`,
+      );
+      return compiled.result.ir;
+    };
+    const fixedIr = await runArm(true);
+    await runArm(false);
+    // The fixed-memory arm hands out the buffer's own cells: the door's
+    // body makes no real allocation (its two enumerations are the language's
+    // Result boxes) and the write through the returned array reads back
+    // through the handle — the alias, not a copy.
+    const pinBody = allocsIn(fixedIr, (name) => name === "array.pin__f64");
+    assert.equal(pinBody.real, 0, "pin makes no real allocation — the cells are the buffer's own array");
+  });
 });

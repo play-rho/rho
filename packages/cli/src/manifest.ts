@@ -34,7 +34,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 // The manifest reader's compiler faces are the light entries only: reading
 // a manifest must never load the compile pipeline.
-import { BUILD_TARGETS, isWasiSettingName } from "@play-rho/compiler/capabilities";
+import { BUILD_TARGETS, CFG_MEMORY_FLAGS, isWasiSettingName } from "@play-rho/compiler/capabilities";
 import { isWasmFeatureName, WASM_FEATURES } from "@play-rho/compiler/features";
 import { rhoTsPrefix } from "@play-rho/compiler/host";
 import type { ProjectDependency, WasiSetting } from "@play-rho/compiler";
@@ -968,6 +968,11 @@ export function loadManifest(filePath: string): Manifest {
       if (key === "target") {
         throw new ManifestError(
           `${disp(filePath)}: '[features] target' is reserved — 'target' is the #[cfg(target(...))] selection's predicate word`,
+        );
+      }
+      if ((CFG_MEMORY_FLAGS as readonly string[]).includes(key)) {
+        throw new ManifestError(
+          `${disp(filePath)}: '[features] ${key}' is the build's memory flag name — the [features] table spells project features, a different vocabulary (the memory flag is [build].fixed-memory or the --fixed-memory build flag)`,
         );
       }
       if (seen.has(key)) {

@@ -117,6 +117,10 @@ export const LIBS_COPY: Copy = {
       "the convolution kernels: the 2-D valid and same convolutions over f32 matrices and the FIR full convolution over f64, written in rho.",
     "lib.tagline.kernels/shared":
       "the shared numeric buffers: bulk data resident in the threads build's shared memory region, allocated by the arena, read and written in place by workers and the host with no copy anywhere.",
+    "lib.tagline.kernels/protocol":
+      "the numeric protocol: the five traits every dense row implements (`Cell`, `Numeric`, `Integer`, `Real`, `Dtype`) and the checked division's error (`DivErr`).",
+    "lib.tagline.kernels/markers":
+      "the numeric stack's marker types: the two 8-bit float rows (`F8e4m3`, `F8e5m2`) and the two packed 4-bit weight blocks (`PackedI4`, `PackedU4`).",
     "lib.tagline.ndarray/core":
       "the ndarray package's shared spine: the shape rules, the flat index gates and the row-major walks, written once over shapes and generic cells.",
     "lib.tagline.ndarray/dense":
@@ -127,6 +131,10 @@ export const LIBS_COPY: Copy = {
       "the dense row-major ndarray over `Array[i32]`, written in rho on the kernels package's copies — the exact-integer twin.",
     "lib.tagline.ndarray/densei64":
       "the dense row-major ndarray over `Array[i64]`, written in rho — the wide-integer twin (its copy walks an ordinary loop: the kernels package ships no i64 copy kernel).",
+    "lib.tagline.ndarray/storage":
+      "the ndarray package's storage slot: the error vocabulary the typed errors name, the owning buffer, and the two-case storage enum the handle holds its cells through.",
+    "lib.tagline.ndarray/array":
+      "the ndarray package's handle: one struct over the storage slot with an element offset and the inline shape and stride tables, the view names that share the buffer in O(1), the borrowing accessors, the equality and clone laws, and the pin door.",
 
     "lib.tagline.graphics/image/histogram":
       "the image histograms: the 256-bin gray count and the per-channel RGB count.",
@@ -254,6 +262,10 @@ export const LIBS_COPY: Copy = {
       "卷积内核：f32 矩阵上的二维 valid 与 same 卷积及 f64 的 FIR 全卷积，用 rho 写成。",
     "lib.tagline.kernels/shared":
       "共享数值缓冲：批量数据驻留在线程构建的共享内存区上，由竞技场分配，worker 与宿主就地读写，任何地方都不拷贝。",
+    "lib.tagline.kernels/protocol":
+      "数值协议：每个稠密行都实现的五个特征（`Cell`、`Numeric`、`Integer`、`Real`、`Dtype`），以及受检除法的错误（`DivErr`）。",
+    "lib.tagline.kernels/markers":
+      "数值栈的标记类型：两个 8 位浮点行（`F8e4m3`、`F8e5m2`）与两个打包的 4 位权重块（`PackedI4`、`PackedU4`）。",
     "lib.tagline.ndarray/core":
       "ndarray 包的共享主干：形状规则、平坦索引门与行主遍历，以形状与泛型单元各写一次。",
     "lib.tagline.ndarray/dense":
@@ -264,6 +276,10 @@ export const LIBS_COPY: Copy = {
       "`Array[i32]` 上的稠密行主多维数组，架在 kernels 包的拷贝之上用 rho 写成——精确整数孪生。",
     "lib.tagline.ndarray/densei64":
       "`Array[i64]` 上的稠密行主多维数组，用 rho 写成——宽整数孪生（其拷贝走普通循环：kernels 包不附带 i64 拷贝内核）。",
+    "lib.tagline.ndarray/storage":
+      "ndarray 包的存储槽：类型化错误命名的错误词汇、持有缓冲，以及句柄借以保存其单元的两种情形的存储枚举。",
+    "lib.tagline.ndarray/array":
+      "ndarray 包的句柄：架在存储槽之上的一个结构体，带元素偏移与内联形状、步长表，以 O(1) 共享缓冲的视图名，借用访问器，相等与克隆法则，以及固定门。",
 
     "lib.tagline.graphics/image/histogram":
       "the image histograms: the 256-bin gray count and the per-channel RGB count.",

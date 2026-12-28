@@ -8,10 +8,11 @@ import {
   TypeExpr, CallExpr, Expr, FieldExpr, FnDecl, IdentExpr, PathExpr } from "../ast.js";
 import { mergeSpans, closestName, MAX_DIAGNOSTICS, Span } from "../span.js";
 import { statedRequires } from "../capabilities.js";
-import { FnSignature, RhoType, typeName } from "../types.js";
+import { FnSignature, isSlice, RhoType, typeName } from "../types.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { twoSegmentPathSpan } from "./naming-lints.js";
+import { EMPTY_TRAIT } from "./assoc.js";
 
 export function WithCalls<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
@@ -256,6 +257,17 @@ return class extends Base {
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
       }
+      // A receiverless member called through a projection chain
+      // (`T.Compute.zero()`, `T.Compute.sumVec(v)`): the head is a bound
+      // type parameter, the middle one of its bounds' associated types, and
+      // the tail a receiverless member the associated type's own bounds
+      // provide — the resolution reads the impl's member for the bound
+      // concrete Compute type, exactly the two-segment call's law one hop
+      // deeper.
+      if (path.segments.length === 3) {
+        const projectionCall = this.tryCheckProjectionMemberCall(expr, path, expected);
+        if (projectionCall !== undefined) return projectionCall;
+      }
       // `Option.None.unwrap(...)`: a constructor prefix under further dots
       // is a ctor value with a method walk over it — split, then answer
       // through the method-call machinery.
@@ -431,14 +443,26 @@ return class extends Base {
       if (fills !== undefined) this.defaultArgs.set(expr, fills);
     }
     const allArgs = fills !== undefined ? [...expr.args, ...fills] : expr.args;
+    // A slice-returning call's argument reads are observing reads of the
+    // region the returned view borrows: the door takes the owner binding
+    // without moving or freeing it, so a binding already rooted at an
+    // outer scope's root view may root this call's view too (the record's
+    // own voice: a loop body is a scope per iteration). The guard wraps
+    // exactly this call's argument checks and never crosses a closure.
+    const sliceReturnCall = isSlice(sig.returnType);
+    if (sliceReturnCall) this.sliceOwnerReadDepth++;
     const count = Math.min(allArgs.length, sig.params.length);
-    for (let i = 0; i < count; i++) {
-      const param = sig.params[i]!;
-      const argType = this.checkExpr(allArgs[i]!, param.type);
-      this.unify(argType, param.type, allArgs[i]!.span, `argument ${i + 1} of '${name}'`, allArgs[i]!);
-    }
-    for (let i = count; i < allArgs.length; i++) {
-      this.checkExpr(allArgs[i]!, undefined);
+    try {
+      for (let i = 0; i < count; i++) {
+        const param = sig.params[i]!;
+        const argType = this.checkExpr(allArgs[i]!, param.type);
+        this.unify(argType, param.type, allArgs[i]!.span, `argument ${i + 1} of '${name}'`, allArgs[i]!);
+      }
+      for (let i = count; i < allArgs.length; i++) {
+        this.checkExpr(allArgs[i]!, undefined);
+      }
+    } finally {
+      if (sliceReturnCall) this.sliceOwnerReadDepth--;
     }
     // The caller's half of the slice-return law: the result view's
     // owner scope rides the owner arguments, and the owner bindings freeze
@@ -509,6 +533,31 @@ return class extends Base {
     if (concrete !== undefined && concrete.kind !== "error") {
       return this.checkReceiverlessMemberThroughParam(expr, path, head, member, concrete);
     }
+    // `Self.member(...)` inside an impl method's body: the impl's own (and
+    // its supertraits') receiverless members through the Self type — the
+    // default-body shape (a default computes in its trait's other members)
+    // and a written body's same-call spelling. The provider walk reads the
+    // active trait's closure when an impl is being checked, else every
+    // trait the Self type implements.
+    if (head === "Self" && this.currentSelfType !== undefined) {
+      const providerTraits: string[] = [];
+      if (this.assocTraitContext !== undefined && this.traits.has(this.assocTraitContext)) {
+        providerTraits.push(this.assocTraitContext);
+        for (const sup of this.supertraitClosure(this.assocTraitContext)) {
+          if (this.traits.has(sup) && !providerTraits.includes(sup)) providerTraits.push(sup);
+        }
+      } else {
+        for (const [traitName, traitDecl] of this.traits) {
+          const req = traitDecl.methods.find((m) => m.name === member);
+          if (req !== undefined && req.params[0]?.isSelf !== true && this.hasTraitImpl(traitName, this.currentSelfType)) {
+            providerTraits.push(traitName);
+          }
+        }
+      }
+      if (providerTraits.length > 0) {
+        return this.checkReceiverlessMemberThroughParam(expr, path, "Self", member, this.currentSelfType, providerTraits);
+      }
+    }
     // A concrete type's head (`V.zero()`, `i32.zero()`): a receiverless
     // member is not callable on a concrete type in this release — the call
     // resolves through a bounded type parameter. The probe is conservative:
@@ -532,6 +581,60 @@ return class extends Base {
   }
 
   /**
+   * A receiverless member called through a projection chain
+   * (`T.Compute.zero()`, the protocol's generic kernel shape): the head is
+   * a bound type parameter, the middle segment one of its bounds'
+   * associated types, and the tail a receiverless member the associated
+   * type's own bound list provides. The hop resolves to the bound concrete
+   * Compute type and the resolution reads the impl's member for it — the
+   * two-segment call's law, one hop deeper. undefined answers "not this
+   * shape" for every other three-segment callee.
+   */
+  tryCheckProjectionMemberCall(expr: CallExpr, path: PathExpr, expected: RhoType | undefined): RhoType | undefined {
+    const head = path.segments[0]!;
+    const hopMember = path.segments[1]!;
+    const member = path.segments[2]!;
+    const bound = this.activeBounds?.find((b) => b.param === head);
+    if (bound === undefined) return undefined;
+    const closureTraits: string[] = [];
+    for (const t of bound.traits) {
+      if (!this.traits.has(t.name)) continue;
+      closureTraits.push(t.name);
+      for (const sup of this.supertraitClosure(t.name)) {
+        if (this.traits.has(sup) && !closureTraits.includes(sup)) closureTraits.push(sup);
+      }
+    }
+    const hopTraits = closureTraits.filter(
+      (t) => this.assocMemberOf(this.traits.get(t) ?? EMPTY_TRAIT, hopMember) === "type",
+    );
+    if (hopTraits.length !== 1) return undefined;
+    const concrete = this.typeBindings?.get(head);
+    if (concrete === undefined || concrete.kind === "error") return undefined;
+    const hopType = this.materializeAssocType(hopTraits[0]!, hopMember, concrete, expr.callee.span);
+    if (hopType === undefined || hopType.kind === "error") return { kind: "error" };
+    // The hop type's own bounds: the associated type's declaration carries
+    // them, supertraits included.
+    const hopDecl = this.traits.get(hopTraits[0]!)?.assocTypes?.find((m) => m.name === hopMember);
+    const providerTraits: string[] = [];
+    for (const b of hopDecl?.bounds ?? []) {
+      if (this.traits.has(b.name)) {
+        providerTraits.push(b.name);
+        for (const sup of this.supertraitClosure(b.name)) {
+          if (this.traits.has(sup) && !providerTraits.includes(sup)) providerTraits.push(sup);
+        }
+      }
+    }
+    if (providerTraits.length === 0) return undefined;
+    // A member no bound of the associated type provides keeps the static
+    // path's own refusal voice: fall through undefined (the record's
+    // "a static path through a projection stays refused" keeps its pin).
+    const provider = this.memberProviderInTraits(providerTraits, member);
+    if (provider === undefined) return undefined;
+    const projectionLabel = `${head}.${hopMember}`;
+    return this.checkReceiverlessMemberThroughParam(expr, path, projectionLabel, member, hopType, providerTraits);
+  }
+
+  /**
    * The resolution walk for a type-parameter head: the member is provided by
    * one of the parameter's bounds — the bound traits first, then their
    * transitive supertraits (the same closure the receiver calls' bound
@@ -548,6 +651,17 @@ return class extends Base {
       ordered.push(t.name);
       for (const sup of this.supertraitClosure(t.name)) ordered.push(sup);
     }
+    return this.memberProviderInTraits(ordered, member);
+  }
+
+  /**
+   * The provider walk over a KNOWN trait list: the first trait of the list
+   * (in order) whose requirement of this name exists. The projection-head
+   * call (`T.Compute.zero()`) walks the bounds the associated type's
+   * declaration carries — the same shape the type parameter's bound walk
+   * answers.
+   */
+  memberProviderInTraits(ordered: string[], member: string): { traitName: string; req: TraitMethodSig } | undefined {
     for (const traitName of ordered) {
       const req = this.traits.get(traitName)?.methods.find((m) => m.name === member);
       if (req !== undefined) return { traitName, req };
@@ -616,8 +730,12 @@ return class extends Base {
     head: string,
     member: string,
     concrete: RhoType,
+    providerTraits?: string[],
   ): RhoType | undefined {
-    const provider = this.boundMemberProvider(head, member);
+    const provider =
+      providerTraits !== undefined
+        ? this.memberProviderInTraits(providerTraits, member)
+        : this.boundMemberProvider(head, member);
     if (provider === undefined) {
       // The FromJson conversion keeps its own path (its member carries
       // parameters, and the conversion's resolution is the json surface's
@@ -631,7 +749,9 @@ return class extends Base {
           ? ` — '${member}' is a member of trait '${knownProvider}': add ': ${knownProvider}' to '${head}'`
           : "";
       this.error(
-        `type parameter '${head}' has no bound providing '${member}'; a member of a type parameter must come from one of its trait bounds${hint}`,
+        providerTraits !== undefined
+          ? `no bound of associated type '${providerTraits.length > 0 ? path.segments[1]! : head}' provides '${member}'; a member of a projection reads the bounds the associated type's declaration carries`
+          : `type parameter '${head}' has no bound providing '${member}'; a member of a type parameter must come from one of its trait bounds${hint}`,
         expr.callee.span,
         "E0230",
       );

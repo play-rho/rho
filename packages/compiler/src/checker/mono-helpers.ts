@@ -70,7 +70,11 @@ export function typeExprMentionsAny(te: TypeExpr, names: readonly string[]): boo
     return constArgExprMentionsAny(te.expr, names);
   }
   if (te.kind !== "NamedType") return false;
-  if (te.typeArgs.length === 0) return names.includes(te.name);
+  // The head names itself: a plain parameter (`T`) and a spelled plain
+  // type (`Slice`) match alike, so a `Slice[T.Store]` return annotation
+  // names `Slice` to the door-law probe. Existing callers pass type
+  // parameter names only, which a named plain type can never collide with.
+  if (names.includes(te.name)) return true;
   return te.typeArgs.some((arg) => typeExprMentionsAny(arg, names));
 }
 

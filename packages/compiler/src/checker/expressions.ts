@@ -746,6 +746,14 @@ return class extends Base {
         this.desugarStaticHead(expr);
         return this.checkFieldExpr(expr as unknown as FieldExpr);
       }
+      // The tag-dispatch law's expression-position read: a two-segment path
+      // headed by a bound type parameter whose second segment names exactly
+      // one bound trait's associated const (`T.TAG`) is that const's value —
+      // the checker folds it per instantiation and the lowerer answers the
+      // node with the constant instruction. The head is never an enum name,
+      // so this shape owns the refusal when the const does not resolve.
+      const constRead = this.tryReadBoundConstPath(expr);
+      if (constRead !== undefined) return constRead;
       // Under a fn-type expectation the variant resolves against the fn's
       // RETURN enum (the constructor's result type), not the fn type itself.
       const ctorExpected = expected !== undefined && expected.kind === "fn" ? expected.ret : expected;
@@ -791,6 +799,16 @@ return class extends Base {
         return { kind: "enum", def: info.def };
       }
       return { kind: "error" };
+    }
+    // The projection chain's expression-position const read
+    // (`T.Compute.LANES`): a three-segment path whose head is a bound type
+    // parameter, whose middle names one of its bounds' associated types,
+    // and whose tail a const of the bounds that type carries — the same
+    // fold the two-segment read answers, one hop deeper. The shape owns the
+    // refusal when the const does not resolve.
+    if (expr.segments.length === 3) {
+      const constRead = this.tryReadBoundConstPath(expr);
+      if (constRead !== undefined) return constRead;
     }
     // A constructor prefix under further dots (`Option.None.unwrap()`) is a
     // ctor value with an ordinary method walk over it — split and read as

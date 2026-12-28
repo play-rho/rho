@@ -419,6 +419,34 @@ export function enabledFeatures(build?: { features?: string[] }): readonly strin
 export const DEFAULT_FEATURES: readonly string[] = ["simd"];
 
 /**
+ * The build's memory flags as cfg selectors: the `fixed-memory` flag and
+ * the shared-memory build (the `threads` tier) are the two builds whose
+ * linear memory cannot detach a host view, and both select `fixed-memory`.
+ * The name is reserved: the manifest's `[features]` table may not declare
+ * it, and the parser admits it in every cfg vocabulary beside the wasm
+ * tiers.
+ */
+export const CFG_MEMORY_FLAGS = ["fixed-memory"] as const;
+
+/** True for a name the build's memory flags know. */
+export function isCfgMemoryFlagName(name: string): name is (typeof CFG_MEMORY_FLAGS)[number] {
+  return (CFG_MEMORY_FLAGS as readonly string[]).includes(name);
+}
+
+/**
+ * The selection set the `#[cfg]` law reads for one build: the enabled wasm
+ * tiers plus the enabled build memory flags. A build that spells no
+ * `features` list gets the default tier surface; a fixed-memory build and a
+ * shared-memory (`threads`) build select `fixed-memory`.
+ */
+export function cfgSelectionFeatures(build?: { features?: string[]; fixedMemory?: boolean }): readonly string[] {
+  const tiers = enabledFeatures(build);
+  const flags: string[] = [];
+  if (build?.fixedMemory === true || tiers.includes("threads")) flags.push("fixed-memory");
+  return [...tiers, ...flags];
+}
+
+/**
  * The build targets the conditional-compilation grammar names: `#[cfg(target(browser))]`
  * and its `not` twin select by the target the manifest's `[host].target`
  * spells. `wasm` is the plain engine target — every conforming wasm host,

@@ -920,6 +920,11 @@ describe("[features]: the project's own selection vocabulary", () => {
       assert.equal(target.status, 1, target.stderr);
       assert.match(target.stderr, /target' is reserved — 'target' is the #\[cfg\(target/);
 
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "bad"\nversion = "0.1.0"\n\n[features]\nfixed-memory = true\n');
+      const memoryFlag = rhoIn(project, "build");
+      assert.equal(memoryFlag.status, 1, memoryFlag.stderr);
+      assert.match(memoryFlag.stderr, /is the build's memory flag name/);
+
       writeFileSync(join(project, "rho.toml"), '[package]\nname = "bad"\nversion = "0.1.0"\n\n[features]\npng = "yes"\n');
       const nonBool = rhoIn(project, "build");
       assert.equal(nonBool.status, 1, nonBool.stderr);

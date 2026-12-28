@@ -1238,6 +1238,7 @@ return class extends Base {
           returnType,
           declSpan: method.span,
           isImplMethod: true,
+          implSelfType: targetType,
           traitName: traitDecl.name,
         };
         this.functions.set(mangled, sig);
@@ -1445,6 +1446,7 @@ return class extends Base {
         returnType,
         declSpan: method.span,
         isImplMethod: true,
+          implSelfType: targetType,
       };
       if (method.params[0]?.mutSelf === true) sig.mutSelf = true;
       if (traitDecl !== undefined) sig.traitName = traitDecl.name;
@@ -1910,6 +1912,7 @@ return class extends Base {
       returnType,
       declSpan: method.span,
       isImplMethod: true,
+          implSelfType: targetType,
     };
     if (method.params[0]?.mutSelf === true) sig.mutSelf = true;
     this.functions.set(mangled, sig);
@@ -2021,6 +2024,7 @@ return class extends Base {
       mutSelf: true,
       traitName: "Drop",
       isImplMethod: true,
+          implSelfType: targetType,
     };
     this.functions.set(mangled, sig);
     this.fnDecls.set(mangled, method);
@@ -2157,6 +2161,7 @@ return class extends Base {
       returnType: targetType,
       declSpan: method.span,
       isImplMethod: true,
+          implSelfType: targetType,
     };
     this.functions.set(mangled, sig);
     this.fnDecls.set(mangled, method);
@@ -2266,6 +2271,7 @@ return class extends Base {
       returnType,
       declSpan: method.span,
       isImplMethod: true,
+          implSelfType: targetType,
     };
     this.functions.set(mangled, sig);
     this.fnDecls.set(mangled, method);
@@ -2401,6 +2407,7 @@ return class extends Base {
       returnType,
       declSpan: method.span,
       isImplMethod: true,
+          implSelfType: targetType,
     };
     sig.traitName = prop.name;
     this.functions.set(mangled, sig);

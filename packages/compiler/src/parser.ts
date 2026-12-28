@@ -76,7 +76,7 @@ import {
   RECOVERY_NAME,
 } from "./ast.js";
 import { WASM_FEATURES } from "./features.js";
-import { BUILD_TARGETS } from "./capabilities.js";
+import { BUILD_TARGETS, CFG_MEMORY_FLAGS } from "./capabilities.js";
 import {
   Token,
   TokenKind,
@@ -907,7 +907,7 @@ class Parser {
           mergeSpans(nameTok.span, nameEnd),
         );
       }
-    } else if (word === "cfg" && !(WASM_FEATURES as readonly string[]).includes(name) && !(this.knownFeatures ?? []).includes(name)) {
+    } else if (word === "cfg" && !(WASM_FEATURES as readonly string[]).includes(name) && !(CFG_MEMORY_FLAGS as readonly string[]).includes(name) && !(this.knownFeatures ?? []).includes(name)) {
       // The cfg vocabulary is the tiers plus the project features the
       // manifest's [features] table declares; without a manifest context
       // (`knownFeatures` undefined) the message stays the tier table alone —
@@ -919,7 +919,7 @@ class Parser {
             : " — or a project feature declared in rho.toml's [features] table (the table names none yet)"
           : "";
       this.error(
-        `unknown capability name '${name}' — the conditional-compilation names are the build's feature set: ${WASM_FEATURES.join(", ")}${declared}`,
+        `unknown capability name '${name}' — the conditional-compilation names are the build's feature set: ${WASM_FEATURES.join(", ")}, the build's memory flags: ${CFG_MEMORY_FLAGS.join(", ")}${declared}`,
         mergeSpans(nameTok.span, nameEnd),
       );
     } else if (word === "requires" && !(WASM_FEATURES as readonly string[]).includes(name)) {
@@ -1819,6 +1819,31 @@ class Parser {
         const nameTok = this.expect("Ident", "associated type name");
         const name = nameTok?.text ?? RECOVERY_NAME;
         const nameSpan = nameTok?.span ?? kw.span;
+        // The bound list after the name (`type Compute: Numeric;`): every
+        // impl's binding must implement each bound trait, and the
+        // projection's own members (`Self.Compute.Vec`) resolve through the
+        // bounds the declaration carries. The shape is the type parameter's
+        // bound list — trait names, `+`-separated — and a binding's `=`
+        // keeps the impl-side spelling refusal below.
+        let bounds: { name: string; nameSpan: Span }[] | undefined;
+        if (this.eat("Colon")) {
+          bounds = [];
+          while (!this.at("Semi") && !this.at("RBrace") && !this.atEof()) {
+            const traitTok = this.expect("Ident", "trait name in the bound");
+            if (!traitTok) break;
+            let tName = traitTok.text;
+            let tSpan = traitTok.span;
+            while (this.at("Dot") && this.peek(1).kind === "Ident") {
+              this.advance();
+              const seg = this.expect("Ident", "trait name after '.' in bound");
+              if (!seg) break;
+              tName = `${tName}.${seg.text}`;
+              tSpan = mergeSpans(tSpan, seg.span);
+            }
+            bounds.push({ name: tName, nameSpan: tSpan });
+            if (!this.eat("Plus")) break;
+          }
+        }
         if (this.at("Eq")) {
           this.error(
             "an associated type in a trait body takes no default — every impl of the trait binds it: write 'type " + name + ";' here and 'type " + name + " = <the type>;' in the impl",
@@ -1835,6 +1860,7 @@ class Parser {
           kind: "AssocTypeDecl",
           name,
           nameSpan,
+          ...(bounds !== undefined ? { bounds } : {}),
           span: mergeSpans(kw.span, semi?.span ?? this.prev().span),
         });
         if (this.pos === before) this.advance();

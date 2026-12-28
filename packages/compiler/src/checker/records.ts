@@ -982,6 +982,14 @@ export interface CheckResult {
    */
   variantCtorValues: Map<PathExpr, VariantCtorValueInfo>;
   /**
+   * The expression-position associated-const reads (`T.TAG` as a value, the
+   * tag-dispatch law), keyed by the PathExpr node: the folded compile-time
+   * value and the const's declared scalar family. The lowerer answers the
+   * node with the constant instruction; the match dispatch reads it to
+   * select the one arm a literal-scrutinee match keeps.
+   */
+  assocConstReads: Map<PathExpr, { value: number | bigint; typeName: string }>;
+  /**
    * `let` bindings captured MUTABLY by a closure, mapped to the heap cell type
    * their value lives in. Both the enclosing function and every capturing
    * closure read and write the variable through that cell (see the boxed-local

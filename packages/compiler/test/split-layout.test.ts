@@ -228,9 +228,14 @@ describe("the split packages' layout law", () => {
           // with the compiler-provided Range's materialization arm beside the
           // TrapInfo precedent and the typeNameTaken gate's builtin clause —
           // the dispatch spine's structural additions, not new resolution
-          // logic (2867 lines measured on this union).
-          lines <= 2872,
-          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2872; the monolith is reforming`,
+          // logic.
+          // the numeric protocol's landing grew items.ts with the projection
+          // validation walk reading the bound's supertrait closure, the
+          // slice-call scope law's one-root refusal and the generic-callee
+          // instance drain's pending-instance walk; the union measures 2910
+          // lines, ceiling at 2915.
+          lines <= 2915,
+          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2915; the monolith is reforming`,
         );
       }
     }

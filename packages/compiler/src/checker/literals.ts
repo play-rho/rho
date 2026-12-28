@@ -104,6 +104,7 @@ return class extends Base {
           expr.repeat.countProj.head,
           expr.repeat.countProj.member,
           expr.repeat.countProj.memberSpan,
+          true,
         );
         this.checkExpr(expr.elems[0]!, undefined);
         if (n === undefined) return { kind: "error" };

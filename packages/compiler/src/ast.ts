@@ -408,13 +408,19 @@ export interface TraitMethodSig {
  * name is abstract in the trait's own signatures (bare `Item`, or the
  * `Self.Item` spelling) and every impl of the trait binds it exactly once
  * (`type Item = i32;`); a generic body bounded by the trait spells the
- * binding through the projection `T.Item` where `T: Trait`.
+ * binding through the projection `T.Item` where `T: Trait`. A bound list
+ * after the name (`type Compute: Numeric;`) constrains every binding: the
+ * impl's type must implement each bound trait, and the projection's own
+ * members (`Self.Compute.Vec`) resolve through the bounds the declaration
+ * carries.
  */
 export interface AssocTypeDecl {
   kind: "AssocTypeDecl";
   name: string;
   nameSpan: Span;
   span: Span;
+  /** The bound traits the member carries (`type Compute: Numeric;`). */
+  bounds?: { name: string; nameSpan: Span }[];
 }
 
 /**

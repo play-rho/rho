@@ -170,6 +170,22 @@ return class extends Base {
     dst: IrLocal | undefined,
     completedReturns = false,
   ): void {
+    // The tag-dispatch law's fold: a scrutinee that folds to a compile-time
+    // literal (an expression-position associated-const read — `T.TAG` — or a
+    // bare integer literal) selects its one arm here, at lowering time. The
+    // surviving arm's body lowers alone: no scrutinee evaluation, no
+    // dispatch chain, no comparison on the tag survives into the IR. A
+    // guard on the surviving arm keeps its evaluation and its rejection
+    // path (the carrier stays at its zero), exactly the shape the chain's
+    // guarded arm builds.
+    const folded = this.foldedScrutineeValue(scrutinee);
+    if (folded !== undefined) {
+      const survivor = this.foldSurvivor(arms, folded);
+      if (survivor !== undefined) {
+        this.lowerFoldedArm(survivor, dst, completedReturns);
+        return;
+      }
+    }
     const scrutType = this.typeOf(scrutinee);
     const scrutTemp = this.evalToTemp(scrutinee, "matchScrut");
     if (scrutTemp === undefined) return;
@@ -335,6 +351,87 @@ return class extends Base {
     if (pooled) this.endScalarTempPool();
 
     this.emitInstrs(failPath);
+  }
+
+  /**
+   * The compile-time value a match scrutinee folds to, when its shape is
+   * one the fold owns: an expression-position associated-const read (`T.TAG`
+   * — the checker recorded the folded value) or a bare integer literal.
+   * Both are side-effect-free reads, so skipping the scrutinee evaluation
+   * changes nothing but the dispatch that would have compared the value.
+   */
+  foldedScrutineeValue(scrutinee: Expr): number | bigint | undefined {
+    if (scrutinee.kind === "PathExpr") {
+      const read = this.check.assocConstReads.get(scrutinee);
+      return read !== undefined ? read.value : undefined;
+    }
+    if (scrutinee.kind === "IntLitExpr") return scrutinee.value;
+    return undefined;
+  }
+
+  /**
+   * The one arm a folded scrutinee keeps: an integer-literal pattern whose
+   * value equals the scrutinee's, else the terminating wildcard. The fold
+   * owns exactly the literal-chain shape: every arm is an integer-literal
+   * pattern, or the wildcard that ends the chain. Anything else — a range
+   * (`6..=9` can match the folded value), an or-, a binding, a structured
+   * pattern, a guard-carrying arm the chain must test in order — declines
+   * the fold and the match lowers on the chain path, correct for every
+   * shape. A `recovery` wildcard (the resolver's stand-in for a failed
+   * pattern) declines the same way: that arm matches only by recovery.
+   */
+  foldSurvivor(arms: MatchArm[], folded: number | bigint): MatchArm | undefined {
+    const foldedBig = BigInt(folded);
+    for (const arm of arms) {
+      const info = this.check.patternInfo.get(arm.pattern);
+      if (info === undefined || (info.kind === "wildcard" && info.recovery !== true)) {
+        return arm;
+      }
+      if (info.kind === "lit" && info.lit.kind === "IntLitExpr") {
+        if (info.lit.value === foldedBig) return arm;
+        continue;
+      }
+      return undefined;
+    }
+    return undefined;
+  }
+
+  /**
+   * Lower the fold's one surviving arm: the guard (when written) evaluates
+   * and gates the body, a value carrier is declared at its zero first and
+   * written by the body — the exact shapes the chain's arm emits, minus the
+   * scrutinee evaluation and the dispatch. Under `completedReturns` a
+   * non-diverging body ends in the explicit carrier return, the same
+   * completed-arm shape the chain spells.
+   */
+  lowerFoldedArm(arm: MatchArm, dst: IrLocal | undefined, completedReturns: boolean): void {
+    if (dst !== undefined) {
+      this.emit({ k: "declareLocal", local: dst.index });
+    }
+    this.pushScope();
+    if (arm.guard !== undefined && !isUnitType(this.typeOf(arm.guard))) {
+      const condTemp = this.evalToTemp(arm.guard, "armGuard");
+      if (condTemp !== undefined) {
+        const thenList: IrInstr[] = [];
+        this.intoList(thenList, () => this.emitArmBody(arm, dst));
+        this.emit({ k: "if", cond: condTemp.index, then: thenList, else: [] });
+        this.popScope();
+        if (completedReturns && dst !== undefined) {
+          this.emit({ k: "return", src: dst.index });
+        }
+        return;
+      }
+    } else if (arm.guard !== undefined) {
+      // A unit-typed guard (the checker already reported): run it for its
+      // effects, the body unconditionally — the chain's shape.
+      this.evalExpr(arm.guard, undefined);
+    }
+    this.emitArmBody(arm, dst);
+    this.popScope();
+    if (completedReturns && dst !== undefined) {
+      const diverges = arm.body.kind === "BlockExpr" && blockDiverges(arm.body);
+      if (!diverges) this.emit({ k: "return", src: dst.index });
+    }
   }
 
   /** Append a prebuilt instruction tail to the current emit list. */

@@ -2639,8 +2639,14 @@ return class extends Base {
     // set the type themselves around this call; the undefined guard keeps
     // their answer.)
     const prevSelf = this.currentSelfType;
-    if (this.currentSelfType === undefined && sig.isImplMethod === true && sig.params[0] !== undefined) {
-      this.currentSelfType = sig.params[0].type;
+    if (this.currentSelfType === undefined && sig.isImplMethod === true) {
+      // The impl's own target answers first (the registration records it):
+      // a receiverless default whose FIRST PARAMETER is not `Self`-typed
+      // (`saturatingFromF64(x: f64)`, the protocol's shape) must read the
+      // impl's type, never the first parameter's. The first-parameter
+      // reading stays the inherent-method fallback (the receiver law
+      // already answers it there).
+      this.currentSelfType = sig.implSelfType ?? (sig.params[0] !== undefined ? sig.params[0].type : undefined);
     }
     this.fnCtx = { sig, loopDepth: 0, labels: [], loopStack: [], modulePrefix: modulePrefixOf(sig.name) };
     // The slice-return law's seat: a slice-returning signature

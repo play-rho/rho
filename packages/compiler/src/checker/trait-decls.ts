@@ -132,11 +132,22 @@ export function primOperatorTraitSupport(trait: string, name: string): boolean {
     case "Neg":
       return PRIM_NUMERIC.has(name);
     case "Eq":
+      // The trait's law is the compare path's own: `==` is defined for every
+      // primitive leaf but `unit` and the v128 shapes — the storage-only
+      // scalars (`f16`, `bf16`) included, their compare the pattern compare
+      // the operator spelling lowers to. The narrower numeric list this row
+      // once rode disagreed with `canEq`'s prim rule and refused the half
+      // floats a bound the language's own operator admits.
       return (
         name !== "unit" &&
         name !== "v128" &&
         !SIMD_LANES_SET.has(name) &&
-        (PRIM_NUMERIC.has(name) || name === "bool" || name === "char" || name === "string")
+        (PRIM_NUMERIC.has(name) ||
+          name === "bool" ||
+          name === "char" ||
+          name === "string" ||
+          name === "f16" ||
+          name === "bf16")
       );
     case "Cmp":
       return PRIM_NUMERIC.has(name) || name === "char";
