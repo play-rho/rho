@@ -81,7 +81,7 @@ import { indexNoTrapAnswer, isBinaryOperatorTrait } from "./trait-decls.js";
 import { traitMethodSlotOf, traitMethodTemplateOf } from "./trait-template.js";
 import { mainStatusShape, resultMainShape } from "./coverage.js";
 import { TS_IDENTIFIER, TS_RESERVED } from "../dts.js";
-import { deepCloneAst, typeExprMentionsAny, walkBodyTypeExprs } from "./mono-helpers.js";
+import { deepCloneAst, typeExprMentions, typeExprMentionsAny, walkBodyTypeExprs } from "./mono-helpers.js";
 import { ZERO_SPAN, parseLinkInstantiationKey, resolveSpellingToType } from "./linkseed.js";
 import {
   RESERVED_EXPORT_NAMES,
@@ -1263,7 +1263,9 @@ return class extends Base {
       if (actual.kind !== "fn") {
         // Only resolve the declared type when it mentions no type parameter:
         // an unbound parameter cannot be resolved outside an instantiation.
-        if ([...bindings.keys()].some((name) => typeExprMentionsAny(te, [name]))) return;
+        for (const name of bindings.keys()) {
+          if (typeExprMentions(te, name)) return;
+        }
         this.unify(actual, this.resolveTypeExpr(te), span, what);
         return;
       }
@@ -1286,7 +1288,9 @@ return class extends Base {
       if (!(actual.kind === "struct" && actual.def.isTuple)) {
         // Only resolve when it mentions no type parameter (unbound type
         // parameters cannot resolve outside an instantiation).
-        if ([...bindings.keys()].some((name) => typeExprMentionsAny(te, [name]))) return;
+        for (const name of bindings.keys()) {
+          if (typeExprMentions(te, name)) return;
+        }
         this.unify(actual, this.resolveTypeExpr(te), span, what);
         return;
       }
@@ -1309,7 +1313,9 @@ return class extends Base {
       if (te.lengthExpr === undefined && !(fa !== undefined && fa.n === te.length)) {
         // Only resolve when it mentions no type parameter (unbound type
         // parameters cannot resolve outside an instantiation).
-        if ([...bindings.keys()].some((name) => typeExprMentionsAny(te, [name]))) return;
+        for (const name of bindings.keys()) {
+          if (typeExprMentions(te, name)) return;
+        }
         this.unify(actual, this.resolveTypeExpr(te), span, what);
         return;
       }
