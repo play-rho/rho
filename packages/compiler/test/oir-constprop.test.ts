@@ -1,5 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { check, compile, instantiateRho, lowerCheckedForTest, TRAP_KIND_DIV_FAULT, TRAP_RECORD_ADDR } from "../src/index.js";
 import { buildPipeline, pipelineConfigOf, runPassPipeline, type PassDescriptor } from "../src/pipeline.js";
 import { createPassDev, type PassDevController } from "../src/pipeline-dev.js";
@@ -622,6 +625,260 @@ fn main() -> i32 {
     assert.equal(r.same, true, "both engines answer identically");
     assert.equal(r.legLive, 0);
     assert.equal(r.oirLive, 0, "the borrowed view's carrier leaks nothing");
+  });
+});
+
+// -- the conversion census ----------------------------------------------------
+//
+// The census law (the optimizer record, decision 4 as amended by the
+// owner's 2026-12-28 decision): every function converts — no function
+// declines for a loop — and the bail tally the pipeline reports names
+// only the remaining function-level shapes, reason by reason. The
+// census corpus drives the REAL compile under the OIR engine and holds
+// the reported tally to these laws; a bail reason outside the pinned
+// remaining set fails the pin, so a new decline cannot hide inside an
+// aggregate count.
+
+/**
+ * The remaining bail set, reason by reason (form.ts is the source of the
+ * slugs; the pin mirrors them so a rename reds here):
+ *
+ * - `extern` — an extern declaration has no body. Never observed: the
+ *   pass driver skips an extern before the conversion is attempted; the
+ *   set keeps the name so the tally can never grow a second extern
+ *   spelling.
+ * - `extra-result` — a value-struct `mut self` writeback channel the
+ *   form does not model.
+ * - `pad-defers` — guarded defers (the unwind build's landing-pad
+ *   replays) reference the body from outside it.
+ * - `unmodeled-kind:<k>` — the modeled surface's escape for an
+ *   instruction kind a future lowering adds (the prefix form; the kind
+ *   rides the slug).
+ * - The join laws — a seal-time refusal: a slot joining defined and
+ *   undefined paths (`join-defined-undefined`), a loop join without its
+ *   header argument (`loop-join-no-header-arg`), a block argument
+ *   missing on an edge (`arg-missing-on-edge`).
+ *
+ * Everything else the construction can throw — the invariant slugs
+ * (`sealed-twice`, `read-before-write`, `slot-not-in-table`, the
+ * legalizer's shape errors) — is a bug in the construction, not a shape
+ * the conversion declines: the tally carrying one reds this pin exactly
+ * as a brand-new reason name does.
+ */
+const ALLOWED_REASONS: ReadonlySet<string> = new Set([
+  "extern",
+  "extra-result",
+  "pad-defers",
+  "join-defined-undefined",
+  "loop-join-no-header-arg",
+  "arg-missing-on-edge",
+]);
+
+function reasonAllowed(reason: string): boolean {
+  return ALLOWED_REASONS.has(reason) || reason.startsWith("unmodeled-kind:");
+}
+
+/** One census entry: the source, the compile options, and the tally the
+ * pin holds — `empty` (every function converts), an exact per-reason
+ * count, or just `allowed` (membership only, for a module whose bail
+ * count rides a lowering shape this pin does not pin). */
+interface CensusEntry {
+  label: string;
+  source: string;
+  opts?: { build?: { panic?: "unwind" } };
+  expect: "empty" | "allowed" | { reason: string; count: number };
+}
+
+const LOOP_CENSUS: CensusEntry[] = [
+  {
+    label: "plain while",
+    source: `fn main() -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  while i < 8 { s += i; i += 1; }
+  print(s);
+  0
+}`,
+    expect: "empty",
+  },
+  {
+    label: "nested while with break and continue",
+    source: `fn main() -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  while i < 10 {
+    let mut j = 0;
+    while j < 10 {
+      if j == 4 { break; }
+      if j % 2 == 0 { j += 1; continue; }
+      s += i * j;
+      j += 1;
+    }
+    if i == 7 { break; }
+    i += 1;
+  }
+  print(s);
+  0
+}`,
+    expect: "empty",
+  },
+  {
+    label: "loop-carried borrowed receiver (slice view reads)",
+    source: `fn sum(v: Slice[i32]) -> i32 {
+  let mut t = 0;
+  let mut i = 0;
+  let n = v.len();
+  while i < n { t += v[i]; i += 1; }
+  t
+}
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < 6 { a.push(i * i); i += 1; }
+  print(sum(a[1..4]));
+  0
+}`,
+    expect: "empty",
+  },
+  {
+    label: "match inside a loop body",
+    source: `enum Op { Add, Sub }
+fn main() -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  while i < 8 {
+    let op = if i % 2 == 0 { Op.Add } else { Op.Sub };
+    match op {
+      Op.Add => { s += i; }
+      Op.Sub => { s -= 1; }
+    }
+    i += 1;
+  }
+  print(s);
+  0
+}`,
+    expect: "empty",
+  },
+  {
+    // The ADR's named shapes beside the loop law: a value-struct mut-self
+    // writeback (the extra-result bail), guarded defers under the unwind
+    // build (the pad-defers bail), and an extern-bearing module (the
+    // extern is skipped, its body's functions still convert).
+    label: "value-struct mut self writeback",
+    source: `value struct V { a: i32, b: i32 }
+impl V {
+  fn bump(mut self, k: i32) -> V {
+    self.a += k;
+    self.b += k * 2;
+    self
+  }
+}
+fn main() -> i32 {
+  let mut v = V { a: 1, b: 2 };
+  v = v.bump(3);
+  let w = v.bump(1);
+  print(w.a * 100 + w.b);
+  0
+}`,
+    expect: { reason: "extra-result", count: 1 },
+  },
+  {
+    label: "guarded defer under the unwind build",
+    source: `fn main() -> i32 {
+  defer print("bye");
+  print("hi");
+  0
+}`,
+    opts: { build: { panic: "unwind" } },
+    expect: { reason: "pad-defers", count: 1 },
+  },
+  {
+    label: "extern declaration beside convertible bodies",
+    source: `extern "env" fn host(x: i32) -> i32;
+fn main() -> i32 {
+  print(host(3));
+  0
+}`,
+    expect: "empty",
+  },
+];
+
+describe("oir-constprop: the conversion census", () => {
+  /** The pipeline's own tally: the real compile under the OIR engine, the
+   * constProp counters the result rides. */
+  function tallyOf(entry: CensusEntry) {
+    const result = compile(entry.source, {
+      opt: "speed",
+      optPipeline: "oir",
+      ...entry.opts,
+    });
+    assert.equal(result.ok, true, `${entry.label}: ${JSON.stringify(result.diagnostics)}`);
+    const cp = result.constProp;
+    assert.ok(cp !== undefined, `${entry.label}: the pipeline recorded its constprop counters`);
+    assert.ok(cp.oirFuncs !== undefined && cp.bailedFuncs !== undefined && cp.bailReasons !== undefined,
+      `${entry.label}: the OIR engine's split and bail tally are present`);
+    return cp;
+  }
+
+  it("every loop-bearing census module converts: no bail reason at all", () => {
+    for (const entry of LOOP_CENSUS.slice(0, 4)) {
+      const cp = tallyOf(entry);
+      assert.equal(cp.bailedFuncs, 0, `${entry.label}: no function bails`);
+      assert.deepEqual(cp.bailReasons, {}, `${entry.label}: the tally is empty`);
+    }
+  });
+
+  it("the remaining bail set pins per reason: exact tallies", () => {
+    const extraResult = tallyOf(LOOP_CENSUS[4]!);
+    assert.deepEqual(extraResult.bailReasons, { "extra-result": 1 },
+      "the writeback method bails with extra-result, exactly once; main converted");
+    assert.equal(extraResult.oirFuncs, 1);
+    assert.equal(extraResult.bailedFuncs, 1);
+
+    const padDefers = tallyOf(LOOP_CENSUS[5]!);
+    assert.deepEqual(padDefers.bailReasons, { "pad-defers": 1 },
+      "the defer-bearing function bails with pad-defers, exactly once");
+    assert.equal(padDefers.oirFuncs, 0);
+    assert.equal(padDefers.bailedFuncs, 1);
+
+    const externModule = tallyOf(LOOP_CENSUS[6]!);
+    assert.deepEqual(externModule.bailReasons, {},
+      "the extern is skipped before the conversion, never bailed; main converted");
+    assert.equal(externModule.oirFuncs, 1);
+    assert.equal(externModule.bailedFuncs, 0);
+  });
+
+  it("every bail reason the census observes is in the pinned remaining set", () => {
+    // The law a new bail reason breaks: the tally may name only the set
+    // above (the unmodeled-kind prefix form included). Walk the whole
+    // census corpus and hold every observed key to it.
+    for (const entry of LOOP_CENSUS) {
+      const cp = tallyOf(entry);
+      for (const reason of Object.keys(cp.bailReasons!)) {
+        assert.ok(
+          reasonAllowed(reason),
+          `${entry.label}: bail reason '${reason}' is outside the pinned remaining set`,
+        );
+      }
+    }
+  });
+
+  it("every lab kernel converts: the tally is empty over the scalar kernels", () => {
+    // The census over real programs: the lab's kernels (json.rho excluded
+    // — it resolves imports only as a multi-file project, a shape the
+    // differential sweep covers). Every function converts; a bail reason
+    // of any spelling reds the pin.
+    const kernelDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../lab/kernels");
+    const kernels = ["codec", "f64mix", "fft", "fir", "fnv", "limiter", "luma", "mandel", "nndot", "resize"];
+    for (const kernel of kernels) {
+      const source = readFileSync(path.join(kernelDir, `${kernel}.rho`), "utf8");
+      const result = compile(source, { opt: "speed", optPipeline: "oir", path: `${kernel}.rho` });
+      assert.equal(result.ok, true, `${kernel}: ${JSON.stringify(result.diagnostics)}`);
+      const cp = result.constProp;
+      assert.ok(cp !== undefined && cp.bailReasons !== undefined, `${kernel}: the tally is present`);
+      assert.deepEqual(cp.bailReasons, {}, `${kernel}: every function converted`);
+      assert.equal(cp.bailedFuncs, 0, `${kernel}: no function bailed`);
+    }
   });
 });
 
