@@ -5,8 +5,9 @@ with `@play-rho/std` and the `@rho-libs` packages registered as project
 dependencies. Each `_api` driver exercises a unit's surface and prints its
 checks through `std/test`; the hostile and scale drivers hold the edge
 classes beside them. The documented examples' exact output is checked by
-the `tests/std-docs` suite, and the `kernels` and `ndarray` packages have
-their own driver trees under `tests/kernels` and `tests/ndarray`.
+the `tests/std-docs` suite, and the `kernels`, `ndarray` and `tensors`
+packages have their own driver trees under `tests/kernels`, `tests/ndarray`
+and `tests/tensors`.
 
 ## Library driver map
 
@@ -63,6 +64,16 @@ unit named beside it. Every path named below is a file in the tree.
 | `kernels/shared` | `tests/ndarray/handle.test.rho` (through the array handle) | — |
 | `kernels/protocol` | `tests/kernels/protocol.test.rho` | — |
 | `kernels/markers` | `tests/kernels/protocol.test.rho` | — |
+| `kernels/convert` | `tests/kernels/surface.test.rho` | — |
+| `kernels/ops` | `tests/kernels/surface.test.rho` | — |
+| `kernels/reduce` | `tests/kernels/surface.test.rho` | — |
+| `kernels/mask` | `tests/kernels/surface.test.rho` | — |
+| `kernels/broadcast` | `tests/kernels/surface.test.rho` | — |
+| `kernels/smallint` | `tests/kernels/surface.test.rho` | — |
+| `kernels/matmul` | `tests/kernels/surface.test.rho` | — |
+| `kernels/convolve` | `tests/kernels/surface.test.rho` | — |
+| `kernels/quant` | `tests/kernels/surface.test.rho` | — |
+| `kernels/mixed` | `tests/kernels/surface.test.rho` | — |
 | `ndarray/core` | `tests/ndarray/core.test.rho` (through the dense faces) | — |
 | `ndarray/dense` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/core.test.rho`, `tests/ndarray/errors.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/linalg.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/views.test.rho` | — |
 | `ndarray/densef32` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/core.test.rho`, `tests/ndarray/errors.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/linalg.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/views.test.rho` | — |
@@ -70,3 +81,4 @@ unit named beside it. Every path named below is a file in the tree.
 | `ndarray/densei64` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/core.test.rho`, `tests/ndarray/errors.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/linalg.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/views.test.rho` | — |
 | `ndarray/storage` | `tests/ndarray/handle.test.rho` | — |
 | `ndarray/array` | `tests/ndarray/handle.test.rho` | — |
+| `tensors/tensors` | `tests/tensors/doors.test.rho`, `tests/tensors/hostile.test.rho`, `tests/tensors/versions.test.rho` | — |
