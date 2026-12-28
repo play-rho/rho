@@ -337,3 +337,87 @@ describe("numerics: the gate reds on every planted arm substitution (live)", () 
     );
   });
 });
+
+describe("numerics: the cumulative rows' cross-engine law compares like with like", () => {
+  // The rows whose pass evolves its own state across passes (an
+  // accumulate or an in-place decay): their last pass's output — and so
+  // their checksum — is a function of the rep count. The harness's
+  // wasmtime leg otherwise scales the rep count up (repsFor), and the
+  // two legs would run different programs whose checksums legitimately
+  // differ: cmath.macIntoC128 answered -1738389456165011456 on V8 (400
+  // passes) against 8142367388797501440 under wasmtime (16000 passes)
+  // on 2026-12-29 — a protocol artifact both engines' modules are free
+  // of (lab/results/macinto-engines-2026-12-29.json). The named set
+  // must carry repsLocked so both legs run the SAME rep count.
+  const CUMULATIVE_ROW_IDS = [
+    "kernels/cmath.macIntoC128-f64",
+    "kernels/cmath.macIntoC64-f32",
+    "ndarray/numeric.mulScalarInto-f32",
+    "kernels/bytes.addInto-byte",
+  ];
+
+  it("every row whose pass evolves its state cumulatively carries repsLocked", async () => {
+    const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
+    for (const id of CUMULATIVE_ROW_IDS) {
+      const row = ROWS.find((r) => r.id === id);
+      assert.ok(row, `${id}: the census table spells no such row — the named cumulative set must match the table`);
+      assert.equal(
+        row.repsLocked,
+        true,
+        `${id}: its pass accumulates into its own state across passes, so its checksum is a function of the rep count — the row must carry repsLocked or the cross-engine law compares different programs`,
+      );
+    }
+  });
+
+  it("macIntoC128 answers bit-identical under both engines at equal reps, and the rep count moves the checksum (live)", async (t) => {
+    if (skipIfSaturated(t)) return;
+    const { compileDriver, plainDriverSource, clockedDriverSource, instantiateArmV8, runClockedWasmtime, parseCk, detectWasmtime } = await import(
+      new URL("../lab/numerics/harness.mjs", import.meta.url).href,
+    );
+    const wasmtimePresent = detectWasmtime();
+    if (!wasmtimePresent) {
+      t.skip("no wasmtime on PATH — the cross-engine pin's wasmtime leg skips, the V8 legs carry the pin (the sweep's skip law, named)");
+      return;
+    }
+    const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
+    const row = ROWS.find((r) => r.id === "kernels/cmath.macIntoC128-f64");
+    const shape = { n: 4096, bulk: true, leg: "both" };
+    const spell = (gen, cfg) =>
+      gen({
+        imports: row.driver.imports,
+        helper: row.driver.helper,
+        init: row.driver.init,
+        passBody: row.driver.libPass(shape),
+        sumLines: row.driver.sum(shape),
+      }).replace(/\$\{(\w+)\}/g, (whole, key) => (cfg[key] !== undefined ? String(cfg[key]) : whole));
+
+    // Equal reps: the two engines' modules are deterministic, so the
+    // checksums must be BYTE-identical — the law the gate reads.
+    const plain = compileDriver(spell(plainDriverSource, { reps: 400, n: 4096 }), "cross-engine-mac-v8", undefined);
+    const clocked = compileDriver(spell(clockedDriverSource, { reps: 400, n: 4096 }), "cross-engine-mac-wt", undefined);
+    const arm = await instantiateArmV8(plain);
+    arm.run();
+    const v8ck = parseCk(arm.lastLine());
+    const wt = runClockedWasmtime(["wasmtime", "run"], clocked, "cross-engine-mac-pin");
+    assert.equal(
+      String(v8ck),
+      String(wt.ck),
+      `the same driver at the same rep count answered V8 ${v8ck} vs wasmtime ${wt.ck} — an engine divergence is a bug, not a rounding story`,
+    );
+
+    // The mechanism the lock exists for: one more pass moves the
+    // accumulator, so a rep-count mismatch between the legs is visible
+    // in the checksum (the protocol artifact the 2026-12-29 gate red
+    // rode). The pin holds the dependence true so a future driver that
+    // stops accumulating cannot silently retire the lock's meaning.
+    const plusOne = compileDriver(spell(plainDriverSource, { reps: 401, n: 4096 }), "cross-engine-mac-plus-one", undefined);
+    const arm2 = await instantiateArmV8(plusOne);
+    arm2.run();
+    const v8ckPlusOne = parseCk(arm2.lastLine());
+    assert.notEqual(
+      String(v8ck),
+      String(v8ckPlusOne),
+      "the mac row's checksum is a function of the rep count on V8 alone — the accumulation the repsLocked law names died",
+    );
+  });
+});

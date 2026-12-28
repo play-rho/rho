@@ -181,7 +181,7 @@ function rhoHypot(a, b) {
  * second operand; `realOut` marks the magnitude/phase pair's real
  * output array.
  */
-function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = false, argFill, libCall, plainBody, jsStep, note, floors }) {
+function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = false, argFill, libCall, plainBody, jsStep, note, floors, repsLocked }) {
   const w = WIDTHS[width];
   const s = w.suffix;
   const zDecl = realOut
@@ -201,6 +201,7 @@ function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = 
     bound: "compute",
     floors: floors ?? ["parity", "acceleration"],
     smalls: false,
+    repsLocked: repsLocked ?? false,
     ...(note !== undefined ? { note } : {}),
     driver: {
       imports: ['import "kernels/cmath";', 'import "std/complex";', 'import "std/math";'],
@@ -467,6 +468,7 @@ for (const width of [F64, F32]) {
     width,
     into: true,
     withB: true,
+    repsLocked: true,
     libCall: `macInto${s}(zw, aw, bw)`,
     plainBody: (w2, at) => [
       "let mut i = 0;",
@@ -482,7 +484,7 @@ for (const width of [F64, F32]) {
         z[2 * i + 1] = w2.round(z[2 * i + 1] + p1);
       }
     },
-    note: `the complex${width === F64 ? "128" : "64"} multiply-accumulate (the accumulator refilled every pass)`,
+    note: `the complex${width === F64 ? "128" : "64"} multiply-accumulate (the accumulator refilled every pass); the pass accumulates into the accumulator across passes, so the checksum is a function of the rep count — the row's legs run the SAME rep count (repsLocked) and the cross-engine law compares like with like`,
   });
 
   cmathRow({
