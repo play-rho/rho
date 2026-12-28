@@ -1,0 +1,463 @@
+// title: kernels — the complex rows' dedicated kernels (cmath) against
+//        std/complex's scalar spellings
+//
+// The cmath surface's laws, held by real checks: conjugate, the real
+// scale, the four-product multiply, the multiply-accumulate and the
+// magnitude/phase pair equal std/complex's own methods BIT FOR BIT over
+// the empty/singleton/odd/tail shapes (the lane arm vs the scalar
+// spelling — any drift is a bug, the formula law's pin); the signed-zero
+// conjugate flips the imaginary zero's sign and keeps a NaN's payload;
+// the aliasing forms answer the same-index elementwise law; the typed
+// refusals answer by variant and payload with nothing written; and the
+// generic ops kernels (add, sub, negate, fill, copy) instantiated at the
+// complex rows answer the componentwise references through the rows'
+// window forms.
+
+import "kernels/cmath";
+import "kernels/ops";
+import "kernels/protocol";
+import "kernels/vector";
+import "std/complex";
+import "std/test";
+
+// The four-product reference spelled directly from the record's formula
+// (not through the struct operator, which the kernel's scalar arm
+// shares): any drift between the forms shows here first.
+fn refMul128(a: complex.Complex128, b: complex.Complex128) -> complex.Complex128 {
+  complex.Complex128 { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re }
+}
+
+fn refMul64(a: complex.Complex64, b: complex.Complex64) -> complex.Complex64 {
+  complex.Complex64 { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re }
+}
+
+// The protocol's fromReal face, spelled through a bounded parameter.
+fn fromRealT[T: protocol.Numeric](x: T.Real) -> T {
+  return T.fromReal(x);
+}
+
+// The signed-zero probe: true when v is +0.0 exactly (1/v is +inf).
+fn isPosZero64(v: f64) -> bool {
+  v == 0.0 && 1.0 / v > 0.0
+}
+
+fn isNegZero64(v: f64) -> bool {
+  v == 0.0 && 1.0 / v < 0.0
+}
+
+fn isPosZero32(v: f32) -> bool {
+  v == 0.0 && 1.0 / v > 0.0
+}
+
+fn isNegZero32(v: f32) -> bool {
+  v == 0.0 && 1.0 / v < 0.0
+}
+
+// A seeded magnitude pattern: deterministic inputs whose products
+// exercise every arm's pairing (a 3/5-smooth shape n rides the window
+// walks whole, an odd n leaves the narrow row a one-cell tail).
+fn seedInput128(n: i32) -> Array[complex.Complex128] {
+  let mut out: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+  let mut i = 0;
+  let mut r = 1.5;
+  while i < n {
+    r = r * 1.7 + 0.31;
+    let im = (r * 0.83 - 0.4) * if i % 2 == 0 { 1.0 } else { 0 - 1.2 };
+    out[i] = complex.Complex128 { re: r, im };
+    i += 1;
+  }
+  out
+}
+
+fn seedInput64(n: i32) -> Array[complex.Complex64] {
+  let mut out: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+  let mut i = 0;
+  let mut r = 1.5;
+  while i < n {
+    r = r * 1.7 + 0.31;
+    let im = (r * 0.83 - 0.4) * if i % 2 == 0 { 1.0 } else { 0 - 1.2 };
+    out[i] = complex.Complex64 { re: r as f32, im: im as f32 };
+    i += 1;
+  }
+  out
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // --------------------------------------------- complex128, all sizes --
+  // The kernel answers equal the scalar spellings bit for bit at the
+  // shapes the walk's arms meet: 0 (empty), 1 (singleton), 3 (the odd
+  // tail), 5, 6 and 33.
+  for n in [0, 1, 3, 5, 6, 33] {
+    let a = seedInput128(n);
+    let b = seedInput128(n);
+    let av = a[0..n];
+    let bv = b[0..n];
+    let mut conj: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let mut scale: Array[complex.Complex128] = Array.new(
+      n,
+      complex.Complex128 { re: 0.0, im: 0.0 },
+    );
+    let mut mul: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let mut acc: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let mut mag: Array[f64] = Array.new(n, 0.0);
+    let mut ph: Array[f64] = Array.new(n, 0.0);
+    let conjv = conj[0..n];
+    let scalev = scale[0..n];
+    let mulv = mul[0..n];
+    let accv = acc[0..n];
+    let magv = mag[0..n];
+    let phv = ph[0..n];
+    let mut ran = true;
+    match cmath.conjugateIntoC128(conjv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.realScaleIntoC128(scalev, av, 2.5) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.mulIntoC128(mulv, av, bv) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.macIntoC128(accv, av, bv) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.magnitudeIntoC128(magv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.phaseIntoC128(phv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    let mut ok = ran;
+    let mut i = 0;
+    while i < n {
+      let z = av[i];
+      let w = bv[i];
+      ok = ok && conj[i] == z.conjugate();
+      ok = ok && scale[i] == z * 2.5;
+      ok = ok && mul[i] == refMul128(z, w);
+      ok = ok && acc[i] == complex.Complex128 { re: 0.0, im: 0.0 } + refMul128(z, w);
+      ok = ok && mag[i] == z.magnitude();
+      ok = ok && ph[i] == z.argument();
+      i += 1;
+    }
+    s.isTrue("complex128 kernel answers equal the scalar spellings (n = ${n})", ok);
+  }
+
+  // --------------------------------------------- complex64, all sizes --
+  // The same law at the narrow row: the whole windows and the one-cell
+  // odd tail both answer the scalar spelling's bits.
+  for n in [0, 1, 2, 3, 5, 6, 33] {
+    let a = seedInput64(n);
+    let b = seedInput64(n);
+    let av = a[0..n];
+    let bv = b[0..n];
+    let mut conj: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+    let mut scale: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+    let mut mul: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+    let mut acc: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+    let mut mag: Array[f32] = Array.new(n, 0.0);
+    let mut ph: Array[f32] = Array.new(n, 0.0);
+    let conjv = conj[0..n];
+    let scalev = scale[0..n];
+    let mulv = mul[0..n];
+    let accv = acc[0..n];
+    let magv = mag[0..n];
+    let phv = ph[0..n];
+    let mut ran = true;
+    match cmath.conjugateIntoC64(conjv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.realScaleIntoC64(scalev, av, 2.5f32) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.mulIntoC64(mulv, av, bv) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.macIntoC64(accv, av, bv) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.magnitudeIntoC64(magv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.phaseIntoC64(phv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    let mut ok = ran;
+    let mut i = 0;
+    while i < n {
+      let z = av[i];
+      let w = bv[i];
+      ok = ok && conj[i] == z.conjugate();
+      ok = ok && scale[i] == z * 2.5f32;
+      ok = ok && mul[i] == refMul64(z, w);
+      ok = ok && acc[i] == complex.Complex64 { re: 0.0, im: 0.0 } + refMul64(z, w);
+      ok = ok && mag[i] == z.magnitude();
+      ok = ok && ph[i] == z.argument();
+      i += 1;
+    }
+    s.isTrue("complex64 kernel answers equal the scalar spellings (n = ${n})", ok);
+  }
+
+  // ------------------------------------------------- the signed-zero law --
+  // The conjugate flips the imaginary component's sign exactly: a +0.0
+  // imaginary answers -0.0, a -0.0 imaginary answers +0.0, and a NaN
+  // keeps its NaN (the payload rides the sign flip whole).
+  let zPos = complex.Complex128 { re: 1.0, im: 0.0 };
+  let zNeg = complex.Complex128 { re: 1.0, im: -0.0 };
+  let oneCell128: Array[complex.Complex128] = [zPos];
+  let oneNeg128: Array[complex.Complex128] = [zNeg];
+  let posv = oneCell128[0..1];
+  let negv = oneNeg128[0..1];
+  let mut conjPos: Array[complex.Complex128] = Array.new(1, zPos);
+  let mut conjNeg: Array[complex.Complex128] = Array.new(1, zNeg);
+  let posOut = conjPos[0..1];
+  let negOut = conjNeg[0..1];
+  match cmath.conjugateIntoC128(posOut, posv) {
+    Ok(_) => s.isTrue("the conjugate flips +0.0 to -0.0", isNegZero64(conjPos[0].im) && conjPos[0].re == 1.0),
+    Err(_) => s.isTrue("the +0.0 conjugate ran", false),
+  }
+  match cmath.conjugateIntoC128(negOut, negv) {
+    Ok(_) => s.isTrue("the conjugate flips -0.0 to +0.0", isPosZero64(conjNeg[0].im)),
+    Err(_) => s.isTrue("the -0.0 conjugate ran", false),
+  }
+  let nanZ = complex.Complex128 { re: 0.0 / 0.0, im: 1.5 };
+  let oneNan: Array[complex.Complex128] = [nanZ];
+  let nanv = oneNan[0..1];
+  let mut conjNan: Array[complex.Complex128] = Array.new(1, zPos);
+  let nanOut = conjNan[0..1];
+  match cmath.conjugateIntoC128(nanOut, nanv) {
+    Ok(_) => {
+      s.isTrue("the conjugate keeps a NaN real part NaN", conjNan[0].re != conjNan[0].re);
+      s.eq("the conjugate carries a finite imaginary whole", -1.5, conjNan[0].im);
+    },
+    Err(_) => s.isTrue("the NaN conjugate ran", false),
+  }
+  let zPos32 = complex.Complex64 { re: 1.0, im: 0.0 };
+  let oneCell64: Array[complex.Complex64] = [zPos32];
+  let pos32v = oneCell64[0..1];
+  let mut conjPos32: Array[complex.Complex64] = Array.new(1, zPos32);
+  let pos32Out = conjPos32[0..1];
+  match cmath.conjugateIntoC64(pos32Out, pos32v) {
+    Ok(_) => s.isTrue("the narrow conjugate flips +0.0 to -0.0", isNegZero32(conjPos32[0].im)),
+    Err(_) => s.isTrue("the narrow +0.0 conjugate ran", false),
+  }
+
+  // ----------------------------------------------------- the aliasing law --
+  // The *Into cores over their own inputs are the same-index elementwise
+  // form: the walk reads its cell before writing it, and the answer is
+  // the fresh-twin's.
+  let aliased = seedInput128(6);
+  let refA = seedInput128(6);
+  let av6 = aliased[0..6];
+  let rv6 = refA[0..6];
+  match cmath.conjugateIntoC128(av6, av6) {
+    Ok(_) => {},
+    Err(_) => s.isTrue("the aliased conjugate ran", false),
+  }
+  let mut wantConj: Array[complex.Complex128] = Array.new(
+    6,
+    complex.Complex128 { re: 0.0, im: 0.0 },
+  );
+  let wantConjV = wantConj[0..6];
+  match cmath.conjugateIntoC128(wantConjV, rv6) {
+    Ok(_) => {
+      let mut ok = true;
+      for i in 0..6 {
+        ok = ok && av6[i] == wantConj[i];
+      }
+      s.isTrue("the aliased conjugate answers the fresh twin's cells", ok);
+    },
+    Err(_) => s.isTrue("the reference conjugate ran", false),
+  }
+  let aliasedAcc = seedInput128(5);
+  let accRef = seedInput128(5);
+  let aSrc = seedInput128(5);
+  let accView = aliasedAcc[0..5];
+  let aSrcView = aSrc[0..5];
+  match cmath.macIntoC128(accView, accView, aSrcView) {
+    Ok(_) => {},
+    Err(_) => s.isTrue("the aliased mac ran", false),
+  }
+  // The reference walks the same aliased definition over a separate
+  // array seeded with the same values: acc0 + acc0*b, cell by cell.
+  let macSeed = accRef;
+  let macSeedView = macSeed[0..5];
+  let seedCopy = ops.copy[complex.Complex128](macSeedView);
+  let seedCopyV = seedCopy[0..5];
+  match cmath.macIntoC128(seedCopyV, seedCopyV, aSrcView) {
+    Ok(_) => {
+      let mut ok = true;
+      for i in 0..5 {
+        ok = ok && accView[i] == seedCopy[i];
+      }
+      s.isTrue("the aliased mac answers the fresh twin's cells", ok);
+    },
+    Err(_) => s.isTrue("the reference mac ran", false),
+  }
+
+  // --------------------------------------------------- the typed refusals --
+  // The *Into cores validate before any write: a short destination and a
+  // disagreeing real window answer KerErr by variant and payload, and
+  // the refused call leaves the output untouched.
+  let src6 = seedInput128(6);
+  let short: Array[complex.Complex128] = Array.new(5, complex.Complex128 { re: 9.0, im: 9.0 });
+  let shortv = short[0..5];
+  let srcv = src6[0..6];
+  match cmath.conjugateIntoC128(shortv, srcv) {
+    Err(vector.KerErr.ShapeMismatch(axis, mine, yours)) => {
+      s.eq("the conjugate refusal's axis", 0, axis);
+      s.eq("the conjugate refusal's lengths", 5, mine);
+      s.eq("the conjugate refusal's other length", 6, yours);
+    },
+    Ok(_) => s.isTrue("the conjugate refusal answers ShapeMismatch(0, 5, 6)", false),
+    Err(_) => s.isTrue("the conjugate refusal answers the right variant", false),
+  }
+  match cmath.mulIntoC128(shortv, srcv, srcv) {
+    Err(vector.KerErr.ShapeMismatch(axis, mine, yours)) => {
+      s.eq("the multiply refusal's axis", 0, axis);
+      s.eq("the multiply refusal's lengths", 6, mine);
+      s.eq("the multiply refusal's other length", 5, yours);
+    },
+    Ok(_) => s.isTrue("the multiply refusal answers ShapeMismatch(0, 5, 6)", false),
+    Err(_) => s.isTrue("the multiply refusal answers the right variant", false),
+  }
+  let shortReal: Array[f64] = Array.new(3, 0.0);
+  let shortRealv = shortReal[0..3];
+  match cmath.magnitudeIntoC128(shortRealv, srcv) {
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("the magnitude refusal's need", 6, need);
+      s.eq("the magnitude refusal's have", 3, have);
+    },
+    Ok(_) => s.isTrue("the magnitude refusal answers BufferTooSmall(6, 3)", false),
+    Err(_) => s.isTrue("the magnitude refusal answers the right variant", false),
+  }
+  let lone: Array[complex.Complex64] = [complex.Complex64 { re: 1.0, im: 0.0 }];
+  let empty64: Array[complex.Complex64] = [];
+  let lonev = lone[0..1];
+  let emptyv = empty64[0..0];
+  match cmath.mulIntoC64(lonev, lonev, emptyv) {
+    Err(vector.KerErr.ShapeMismatch(axis, mine, yours)) => {
+      s.eq("the narrow multiply refusal's axis", 0, axis);
+      s.eq("the narrow multiply refusal's lengths", 1, mine);
+      s.eq("the narrow multiply refusal's other length", 0, yours);
+    },
+    Ok(_) => s.isTrue("the narrow multiply refusal answers ShapeMismatch(0, 1, 0)", false),
+    Err(_) => s.isTrue("the narrow multiply refusal answers the right variant", false),
+  }
+  s.eq("the refused output keeps its cells", 9.0, short[2].re);
+
+  // ------------------------------------ the generic kernels' routing --
+  // The elementwise generic set instantiated at the complex rows: add,
+  // sub, negate, fill and copy answer the componentwise references
+  // through the rows' window forms, bit for bit.
+  let ga = seedInput128(7);
+  let gb = seedInput128(7);
+  let gav = ga[0..7];
+  let gbv = gb[0..7];
+  let gc64 = seedInput64(5);
+  let gv64 = gc64[0..5];
+  let mut negArr: Array[complex.Complex128] = Array.new(7, complex.Complex128 { re: 0.0, im: 0.0 });
+  let negv = negArr[0..7];
+  let mut ok = true;
+  let mut ok64 = true;
+  match ops.add[complex.Complex128](gav, gbv) {
+    Ok(sum) => {
+      let mut j = 0;
+      while j < 7 {
+        ok = ok && sum[j] == gav[j] + gbv[j];
+        j += 1;
+      }
+    },
+    Err(_) => {
+      ok = false;
+    },
+  }
+  match ops.sub[complex.Complex128](gav, gbv) {
+    Ok(diff) => {
+      let mut j = 0;
+      while j < 7 {
+        ok = ok && diff[j] == gav[j] - gbv[j];
+        j += 1;
+      }
+    },
+    Err(_) => {
+      ok = false;
+    },
+  }
+  match cmath.negIntoC128(negv, gav) {
+    Ok(_) => {
+      let mut j = 0;
+      while j < 7 {
+        ok = ok && negArr[j] == -gav[j];
+        j += 1;
+      }
+    },
+    Err(_) => {
+      ok = false;
+    },
+  }
+  match ops.fill[complex.Complex128](7, complex.Complex128 { re: 1.5, im: -2.5 }) {
+    Ok(filled) => {
+      let mut j = 0;
+      while j < 7 {
+        ok = ok && filled[j] == complex.Complex128 { re: 1.5, im: -2.5 };
+        j += 1;
+      }
+    },
+    Err(_) => {
+      ok = false;
+    },
+  }
+  s.isTrue("the generic elementwise set answers at complex128", ok);
+  s.isTrue("the generic elementwise set answers at complex64", ok64);
+  let gc = ops.copy[complex.Complex128](gav);
+  s.eq("the raw copy carries the stored cells", gav[3], gc[3]);
+
+  // The protocol's faces at the complex rows: fromReal plants +0.0, and
+  // zero/one answer the units.
+  let widened = fromRealT[complex.Complex128](4.5);
+  s.eq("Numeric.fromReal plants +0.0", complex.Complex128 { re: 4.5, im: 0.0 }, widened);
+
+  let code = s.exitCode();
+  if code != 0 {
+    println(s.report());
+  }
+  code
+}

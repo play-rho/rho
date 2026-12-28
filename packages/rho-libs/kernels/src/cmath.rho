@@ -1,0 +1,1448 @@
+/// cmath — the complex rows' dedicated kernels over `Array[Complex128]`
+/// and `Array[Complex64]`: conjugate, the real scale, the four-product
+/// multiply, the multiply-accumulate, and the magnitude/phase pair.
+///
+/// THE FORMULA LAW (the design record's complex rows, restated): the
+/// complex multiply and multiply-accumulate are dedicated kernels with
+/// the FOUR-PRODUCT form — `(ar*br - ai*bi, ar*bi + ai*br)`, four real
+/// multiplications and one addition per component, never the
+/// three-product Karatsuba spelling — and every kernel here is
+/// bit-identical between its scalar and lane arms: the lane arm runs the
+/// same operations in the same order per element, so any drift is a bug.
+/// The scalar arms call std/complex's own methods (the formulas' home);
+/// the magnitude and phase lane arms call std/mathsimd's transcriptions
+/// of std/math's hypot and atan2 (the transcription law: the scalar
+/// algorithm's operations in the scalar's order, so the narrow arm's
+/// promote/transcribe/demote seam answers the scalar spelling's bits).
+///
+/// THE LANE SHAPES. `complex128` maps one element per `F64x2` window
+/// (the lanes carry `(re, im)`); `complex64` maps two elements per
+/// `F32x4` (the lanes carry `(re0, im0, re1, im1)`, interleaved). The
+/// conjugate flips the imaginary lanes' sign bits through the bitcast
+/// bridge — the xor with the sign mask is the exact IEEE negation,
+/// payload and zero signs included, which the scalar `-im` spelling
+/// produces too. The multiply gathers the component pairings with the
+/// lane extracts/replaces (the family's shuffle operations) and
+/// multiplies full width: eight narrow products serve both elements of a
+/// `complex64` window at once.
+///
+/// THE ROUTING. The elementwise walks whose lane shapes the generic
+/// Dtype kernels already serve — add, subtract, negate, fill, copy, the
+/// elementwise scale by a compute value — ride `ops`' generic kernels
+/// instantiated at the complex rows (componentwise lane arithmetic is
+/// the complex answer there, bit for bit); this unit carries what needs
+/// a complex-shaped core. The dense-array family routes here through the
+/// one row-major layout.
+///
+/// THE REFUSALS. Every `*Into` core validates before its first write —
+/// the shape and buffer refusals are `KerErr` values naming the lengths,
+/// answered before any cell moves — and the allocating twins allocate
+/// the output array and nothing else. An aliasing `*Into` call (the
+/// output window the input's own) is the same-index elementwise form,
+/// legal; the walk reads its cell before writing it.
+///
+/// # Example
+///
+/// ```rho
+/// import "kernels/cmath";
+/// import "std/complex";
+///
+/// fn main() -> i32 {
+///   let a: Array[complex.Complex128] = [
+///     complex.Complex128 { re: 1.0, im: 2.0 },
+///     complex.Complex128 { re: 3.0, im: 4.0 },
+///   ];
+///   let b: Array[complex.Complex128] = [
+///     complex.Complex128 { re: 3.0, im: 4.0 },
+///     complex.Complex128 { re: 1.0, im: 2.0 },
+///   ];
+///   let av = a[0..2];
+///   let bv = b[0..2];
+///   match cmath.mulC128(av, bv) {
+///     Ok(p) => println("${p[0].re} ${p[0].im}"),
+///     Err(_) => println("shapes disagree"),
+///   }
+///   match cmath.magnitudeC128(av) {
+///     Ok(m) => println(m[1]),
+///     Err(_) => println("shapes disagree"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `-5 10` — the four-product product (1+2i)(3+4i) — and `5.0`,
+/// the modulus of 3+4i.
+
+import "std/complex";
+import "std/mathsimd";
+import "vector";
+
+// ------------------------------------------------------------ complex128 ---
+
+// The negation mask: both lanes' high bits — the xor is the exact IEEE
+// negation, payloads and zero signs included, which the scalar unary
+// `-` produces too.
+#[cfg(simd)]
+fn negMask128() -> I64x2 {
+  return I64x2.splat(-9223372036854775808i64);
+}
+
+#[cfg(simd)]
+fn negCore128(mut dst: Slice[complex.Complex128], src: Slice[complex.Complex128], n: i32) -> unit {
+  let mask = negMask128();
+  let mut i = 0;
+  while i < n {
+    let w = F64x2.splat(src[i].re).withLane(1, src[i].im);
+    let c = w.bits().asI64x2().xor(mask).bits().asF64x2();
+    dst[i] = complex.Complex128 { re: c.lane(0), im: c.lane(1) };
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn negCore128(mut dst: Slice[complex.Complex128], src: Slice[complex.Complex128], n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    dst[i] = -src[i];
+    i += 1;
+  }
+}
+
+// The conjugate mask: the high bit of the odd (imaginary) lane only —
+// the xor is the exact sign flip, NaN payloads and zero signs included.
+#[cfg(simd)]
+fn conjMask128() -> I64x2 {
+  return I64x2.splat(0).withLane(1, -9223372036854775808i64);
+}
+
+#[cfg(simd)]
+fn conjCore128(mut dst: Slice[complex.Complex128], src: Slice[complex.Complex128], n: i32) -> unit {
+  let mask = conjMask128();
+  let mut i = 0;
+  while i < n {
+    let w = F64x2.splat(src[i].re).withLane(1, src[i].im);
+    let c = w.bits().asI64x2().xor(mask).bits().asF64x2();
+    dst[i] = complex.Complex128 { re: c.lane(0), im: c.lane(1) };
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn conjCore128(mut dst: Slice[complex.Complex128], src: Slice[complex.Complex128], n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    dst[i] = src[i].conjugate();
+    i += 1;
+  }
+}
+
+// The four-product multiply over one `complex128` window: the products
+// in the struct operator's pairing, the additions in its order.
+#[cfg(simd)]
+fn mulWindow128(w: F64x2, v: F64x2) -> F64x2 {
+  let ar = w.lane(0);
+  let ai = w.lane(1);
+  let br = v.lane(0);
+  let bi = v.lane(1);
+  let re = ar * br - ai * bi;
+  let im = ar * bi + ai * br;
+  return F64x2.splat(re).withLane(1, im);
+}
+
+#[cfg(simd)]
+fn mulCore128(
+  mut dst: Slice[complex.Complex128],
+  a: Slice[complex.Complex128],
+  b: Slice[complex.Complex128],
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    let w = F64x2.splat(a[i].re).withLane(1, a[i].im);
+    let v = F64x2.splat(b[i].re).withLane(1, b[i].im);
+    let p = mulWindow128(w, v);
+    dst[i] = complex.Complex128 { re: p.lane(0), im: p.lane(1) };
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn mulCore128(
+  mut dst: Slice[complex.Complex128],
+  a: Slice[complex.Complex128],
+  b: Slice[complex.Complex128],
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    dst[i] = a[i] * b[i];
+    i += 1;
+  }
+}
+
+#[cfg(simd)]
+fn macCore128(
+  mut acc: Slice[complex.Complex128],
+  a: Slice[complex.Complex128],
+  b: Slice[complex.Complex128],
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    let w = F64x2.splat(a[i].re).withLane(1, a[i].im);
+    let v = F64x2.splat(b[i].re).withLane(1, b[i].im);
+    let q = F64x2.splat(acc[i].re).withLane(1, acc[i].im);
+    let p = mulWindow128(w, v) + q;
+    acc[i] = complex.Complex128 { re: p.lane(0), im: p.lane(1) };
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn macCore128(
+  mut acc: Slice[complex.Complex128],
+  a: Slice[complex.Complex128],
+  b: Slice[complex.Complex128],
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    acc[i] = acc[i] + a[i] * b[i];
+    i += 1;
+  }
+}
+
+#[cfg(simd)]
+fn magnitudeCore128(mut dst: Slice[f64], src: Slice[complex.Complex128], n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    let w = F64x2.splat(src[i].re).withLane(1, src[i].im);
+    // The lane transcription of std/math's hypot: splat the component
+    // pair, take lane 0's answer — the scalar method's bits.
+    let m = mathsimd.hypotF64x2(F64x2.splat(w.lane(0)), F64x2.splat(w.lane(1)));
+    dst[i] = m.lane(0);
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn magnitudeCore128(mut dst: Slice[f64], src: Slice[complex.Complex128], n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    dst[i] = src[i].magnitude();
+    i += 1;
+  }
+}
+
+#[cfg(simd)]
+fn phaseCore128(mut dst: Slice[f64], src: Slice[complex.Complex128], n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    let w = F64x2.splat(src[i].re).withLane(1, src[i].im);
+    // atan2(y, x) with y the imaginary lane — the scalar method's
+    // argument order, the lane transcription's bits.
+    let m = mathsimd.atan2F64x2(F64x2.splat(w.lane(1)), F64x2.splat(w.lane(0)));
+    dst[i] = m.lane(0);
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn phaseCore128(mut dst: Slice[f64], src: Slice[complex.Complex128], n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    dst[i] = src[i].argument();
+    i += 1;
+  }
+}
+
+// ------------------------------------------------------------- complex64 ---
+
+#[cfg(simd)]
+fn negCore64(mut dst: Slice[complex.Complex64], src: Slice[complex.Complex64], n: i32) -> unit {
+  let mask = I32x4.splat(-2147483648);
+  let mut i = 0;
+  while i + 2 <= n {
+    let w = F32x4.splat(src[i].re).withLane(1, src[i].im).withLane(2, src[i + 1].re).withLane(
+      3,
+      src[i + 1].im,
+    );
+    let c = w.bits().asI32x4().xor(mask).bits().asF32x4();
+    dst[i] = complex.Complex64 { re: c.lane(0), im: c.lane(1) };
+    dst[i + 1] = complex.Complex64 { re: c.lane(2), im: c.lane(3) };
+    i += 2;
+  }
+  while i < n {
+    dst[i] = -src[i];
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn negCore64(mut dst: Slice[complex.Complex64], src: Slice[complex.Complex64], n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    dst[i] = -src[i];
+    i += 1;
+  }
+}
+
+// The conjugate mask over the interleaved pair: the high bit of lanes 1
+// and 3 (both imaginary components).
+#[cfg(simd)]
+fn conjMask64() -> I32x4 {
+  return I32x4.splat(0).withLane(1, -2147483648).withLane(3, -2147483648);
+}
+
+#[cfg(simd)]
+fn conjCore64(mut dst: Slice[complex.Complex64], src: Slice[complex.Complex64], n: i32) -> unit {
+  let mask = conjMask64();
+  let mut i = 0;
+  while i + 2 <= n {
+    let w = F32x4.splat(src[i].re).withLane(1, src[i].im).withLane(2, src[i + 1].re).withLane(
+      3,
+      src[i + 1].im,
+    );
+    let c = w.bits().asI32x4().xor(mask).bits().asF32x4();
+    dst[i] = complex.Complex64 { re: c.lane(0), im: c.lane(1) };
+    dst[i + 1] = complex.Complex64 { re: c.lane(2), im: c.lane(3) };
+    i += 2;
+  }
+  while i < n {
+    dst[i] = src[i].conjugate();
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn conjCore64(mut dst: Slice[complex.Complex64], src: Slice[complex.Complex64], n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    dst[i] = src[i].conjugate();
+    i += 1;
+  }
+}
+
+// The four-product multiply over one `complex64` window (two elements,
+// interleaved): the gathers pair the components per element, the four
+// full-width products run once for both, and the component sums land in
+// the struct operator's order per element.
+#[cfg(simd)]
+fn mulWindow64(w: F32x4, v: F32x4) -> F32x4 {
+  let wv = F32x4.splat(w.lane(0)).withLane(1, w.lane(2)).withLane(2, w.lane(0)).withLane(
+    3,
+    w.lane(2),
+  );
+  let vv = F32x4.splat(v.lane(0)).withLane(1, v.lane(2)).withLane(2, v.lane(0)).withLane(
+    3,
+    v.lane(2),
+  );
+  let wi = F32x4.splat(w.lane(1)).withLane(1, w.lane(3)).withLane(2, w.lane(1)).withLane(
+    3,
+    w.lane(3),
+  );
+  let vi = F32x4.splat(v.lane(1)).withLane(1, v.lane(3)).withLane(2, v.lane(1)).withLane(
+    3,
+    v.lane(3),
+  );
+  let p1 = wv * vv;
+  let p2 = wi * vi;
+  let p3 = wv * vi;
+  let p4 = wi * vv;
+  let re = p1 - p2;
+  let im = p3 + p4;
+  return F32x4.splat(re.lane(0)).withLane(1, im.lane(0)).withLane(2, re.lane(1)).withLane(
+    3,
+    im.lane(1),
+  );
+}
+
+#[cfg(simd)]
+fn mulCore64(
+  mut dst: Slice[complex.Complex64],
+  a: Slice[complex.Complex64],
+  b: Slice[complex.Complex64],
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i + 2 <= n {
+    let w = F32x4.splat(a[i].re).withLane(1, a[i].im).withLane(2, a[i + 1].re).withLane(
+      3,
+      a[i + 1].im,
+    );
+    let v = F32x4.splat(b[i].re).withLane(1, b[i].im).withLane(2, b[i + 1].re).withLane(
+      3,
+      b[i + 1].im,
+    );
+    let p = mulWindow64(w, v);
+    dst[i] = complex.Complex64 { re: p.lane(0), im: p.lane(1) };
+    dst[i + 1] = complex.Complex64 { re: p.lane(2), im: p.lane(3) };
+    i += 2;
+  }
+  while i < n {
+    dst[i] = a[i] * b[i];
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn mulCore64(
+  mut dst: Slice[complex.Complex64],
+  a: Slice[complex.Complex64],
+  b: Slice[complex.Complex64],
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    dst[i] = a[i] * b[i];
+    i += 1;
+  }
+}
+
+#[cfg(simd)]
+fn macCore64(
+  mut acc: Slice[complex.Complex64],
+  a: Slice[complex.Complex64],
+  b: Slice[complex.Complex64],
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i + 2 <= n {
+    let w = F32x4.splat(a[i].re).withLane(1, a[i].im).withLane(2, a[i + 1].re).withLane(
+      3,
+      a[i + 1].im,
+    );
+    let v = F32x4.splat(b[i].re).withLane(1, b[i].im).withLane(2, b[i + 1].re).withLane(
+      3,
+      b[i + 1].im,
+    );
+    let q = F32x4.splat(acc[i].re).withLane(1, acc[i].im).withLane(2, acc[i + 1].re).withLane(
+      3,
+      acc[i + 1].im,
+    );
+    let p = mulWindow64(w, v) + q;
+    acc[i] = complex.Complex64 { re: p.lane(0), im: p.lane(1) };
+    acc[i + 1] = complex.Complex64 { re: p.lane(2), im: p.lane(3) };
+    i += 2;
+  }
+  while i < n {
+    acc[i] = acc[i] + a[i] * b[i];
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn macCore64(
+  mut acc: Slice[complex.Complex64],
+  a: Slice[complex.Complex64],
+  b: Slice[complex.Complex64],
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    acc[i] = acc[i] + a[i] * b[i];
+    i += 1;
+  }
+}
+
+#[cfg(simd)]
+fn magnitudeCore64(mut dst: Slice[f32], src: Slice[complex.Complex64], n: i32) -> unit {
+  let mut i = 0;
+  while i + 2 <= n {
+    let w = F32x4.splat(src[i].re).withLane(1, src[i].im).withLane(2, src[i + 1].re).withLane(
+      3,
+      src[i + 1].im,
+    );
+    let evens = F32x4.splat(w.lane(0)).withLane(1, w.lane(2));
+    let odds = F32x4.splat(w.lane(1)).withLane(1, w.lane(3));
+    // The narrow transcription's seam: promote, hypot in f64 per lane,
+    // demote once — the scalar method's route per element, lanes 0 and 1.
+    let m = mathsimd.hypotF32x4(evens, odds);
+    dst[i] = m.lane(0);
+    dst[i + 1] = m.lane(1);
+    i += 2;
+  }
+  while i < n {
+    dst[i] = src[i].magnitude();
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn magnitudeCore64(mut dst: Slice[f32], src: Slice[complex.Complex64], n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    dst[i] = src[i].magnitude();
+    i += 1;
+  }
+}
+
+#[cfg(simd)]
+fn phaseCore64(mut dst: Slice[f32], src: Slice[complex.Complex64], n: i32) -> unit {
+  let mut i = 0;
+  while i + 2 <= n {
+    let w = F32x4.splat(src[i].re).withLane(1, src[i].im).withLane(2, src[i + 1].re).withLane(
+      3,
+      src[i + 1].im,
+    );
+    let evens = F32x4.splat(w.lane(0)).withLane(1, w.lane(2));
+    let odds = F32x4.splat(w.lane(1)).withLane(1, w.lane(3));
+    // atan2(y, x) with y the imaginary lanes — the scalar method's
+    // argument order, the narrow transcription's bits.
+    let m = mathsimd.atan2F32x4(odds, evens);
+    dst[i] = m.lane(0);
+    dst[i + 1] = m.lane(1);
+    i += 2;
+  }
+  while i < n {
+    dst[i] = src[i].argument();
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn phaseCore64(mut dst: Slice[f32], src: Slice[complex.Complex64], n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    dst[i] = src[i].argument();
+    i += 1;
+  }
+}
+
+// ------------------------------------------------------------ the surface ---
+
+/// The unary shape: two windows of one length. Validation only; nothing
+/// is read or written.
+///
+/// # Returns
+///
+/// - `Ok(the shared element count)`, or the shape or buffer refusal
+///
+/// # Panics
+///
+/// - never
+fn unaryPair[T](dst: Slice[T], src: Slice[T]) -> Result[i32, vector.KerErr] {
+  let n = src.len();
+  if dst.len() != n {
+    return Err(vector.KerErr.ShapeMismatch(0, dst.len(), n));
+  }
+  return Ok(n);
+}
+
+/// The binary shape: three windows of one length (the accumulator's
+/// included). Validation only; nothing is read or written.
+///
+/// # Returns
+///
+/// - `Ok(the shared element count)`, or the shape refusal
+///
+/// # Panics
+///
+/// - never
+fn binaryPair[T](dst: Slice[T], a: Slice[T], b: Slice[T]) -> Result[i32, vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.ShapeMismatch(0, n, b.len()));
+  }
+  if dst.len() != n {
+    return Err(vector.KerErr.ShapeMismatch(0, n, dst.len()));
+  }
+  return Ok(n);
+}
+
+/// The real-output shape: the destination holds every source cell's
+/// modulus or phase. Validation only; nothing is read or written.
+///
+/// # Returns
+///
+/// - `Ok(the source element count)`, or the buffer refusal
+///
+/// # Panics
+///
+/// - never
+fn realPair[R](dst: Slice[R], n: i32) -> Result[i32, vector.KerErr] {
+  if dst.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, dst.len()));
+  }
+  return Ok(n);
+}
+
+// ------------------------------------------------- complex128 conjugate ---
+
+/// Elementwise negation of a `complex128` array: `dst[i] = -src[i]` — the IEEE sign flip on both components, zeros and NaN payloads included. Allocates nothing; `dst` may be the same window as `src`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks the `F64x2` windows, the negation an xor with the sign mask through the bitcast bridge; a `features = []` build answers with the scalar walk. The cells are identical under every build.
+///
+/// # Params
+///
+/// - dst: the output window, written
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn negIntoC128(
+  mut dst: Slice[complex.Complex128],
+  src: Slice[complex.Complex128],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryPair(dst, src)?;
+  negCore128(dst, src, n);
+  return Ok(());
+}
+
+/// A fresh `Array[Complex128]` holding `src`'s negations.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `negIntoC128`.
+///
+/// # Params
+///
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - the fresh array of the input's length
+///
+/// # Panics
+///
+/// - never
+pub fn negC128(src: Slice[complex.Complex128]) -> Result[Array[complex.Complex128], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+  {
+    negCore128(out[0..n], src, n);
+  }
+  return Ok(out);
+}
+
+/// Elementwise conjugation of a `complex128` array: `dst[i] = src[i].conjugate()`. Allocates nothing; `dst` may be the same window as `src`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks the `F64x2` windows, the
+///   conjugate an xor with the sign mask through the bitcast bridge (the
+///   exact sign flip, payloads and zero signs included); a
+///   `features = []` build answers with the scalar walk. The cells are
+///   identical under every build.
+///
+/// # Params
+///
+/// - dst: the output window, written
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(KerErr.ShapeMismatch(0, mine, yours))` when the lengths disagree
+///
+/// # Panics
+///
+/// - never
+pub fn conjugateIntoC128(
+  mut dst: Slice[complex.Complex128],
+  src: Slice[complex.Complex128],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryPair(dst, src)?;
+  conjCore128(dst, src, n);
+  return Ok(());
+}
+
+/// A fresh `Array[Complex128]` holding `src`'s conjugates.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `conjugateIntoC128`.
+///
+/// # Params
+///
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - the fresh array of the input's length
+///
+/// # Panics
+///
+/// - never
+pub fn conjugateC128(
+  src: Slice[complex.Complex128],
+) -> Result[Array[complex.Complex128], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+  {
+    conjCore128(out[0..n], src, n);
+  }
+  return Ok(out);
+}
+
+// -------------------------------------------------- complex128 real scale ---
+
+#[cfg(simd)]
+fn scaleCore128(
+  mut dst: Slice[complex.Complex128],
+  src: Slice[complex.Complex128],
+  k: f64,
+  n: i32,
+) -> unit {
+  let kv = F64x2.splat(k);
+  let mut i = 0;
+  while i < n {
+    let w = F64x2.splat(src[i].re).withLane(1, src[i].im);
+    let p = w * kv;
+    dst[i] = complex.Complex128 { re: p.lane(0), im: p.lane(1) };
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn scaleCore128(
+  mut dst: Slice[complex.Complex128],
+  src: Slice[complex.Complex128],
+  k: f64,
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    dst[i] = src[i] * k;
+    i += 1;
+  }
+}
+
+/// Elementwise real scale of a `complex128` array: `dst[i] = src[i] * k` — both components by the same f64, the IEEE product each. Allocates nothing; `dst` may be the same window as `src`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks the `F64x2` windows against the splatted scalar; a `features = []` build answers with the scalar walk. The cells are identical under every build.
+///
+/// # Params
+///
+/// - dst: the output window, written
+/// - src: the input window, read only
+/// - k: the real scale
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn realScaleIntoC128(
+  mut dst: Slice[complex.Complex128],
+  src: Slice[complex.Complex128],
+  k: f64,
+) -> Result[unit, vector.KerErr] {
+  let n = unaryPair(dst, src)?;
+  scaleCore128(dst, src, k, n);
+  return Ok(());
+}
+
+/// A fresh `Array[Complex128]` holding `src` scaled by the real `k`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `realScaleIntoC128`.
+///
+/// # Params
+///
+/// - src: the input window, read only
+/// - k: the real scale
+///
+/// # Returns
+///
+/// - the fresh array of the input's length
+///
+/// # Panics
+///
+/// - never
+pub fn realScaleC128(
+  src: Slice[complex.Complex128],
+  k: f64,
+) -> Result[Array[complex.Complex128], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+  {
+    scaleCore128(out[0..n], src, k, n);
+  }
+  return Ok(out);
+}
+
+// ----------------------------------------------------- complex128 multiply ---
+
+/// Elementwise complex multiply of two `complex128` arrays: `dst[i] = a[i] * b[i]`, the FOUR-PRODUCT form `(ar*br - ai*bi, ar*bi + ai*br)` — the lane arm runs these four products in this pairing, so scalar and lane answers agree bit for bit. Allocates nothing; `dst` may be the same window as `a` or `b`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks the `F64x2` windows through the four-product core; a `features = []` build answers with the scalar walk (the same four products through std/complex's operator). The cells are identical under every build.
+///
+/// # Params
+///
+/// - dst: the output window, written
+/// - a: the left input window, read only
+/// - b: the right input window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn mulIntoC128(
+  mut dst: Slice[complex.Complex128],
+  a: Slice[complex.Complex128],
+  b: Slice[complex.Complex128],
+) -> Result[unit, vector.KerErr] {
+  let n = binaryPair(dst, a, b)?;
+  mulCore128(dst, a, b, n);
+  return Ok(());
+}
+
+/// A fresh `Array[Complex128]` holding the elementwise complex products.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `mulIntoC128`.
+///
+/// # Params
+///
+/// - a: the left input window, read only
+/// - b: the right input window, read only
+///
+/// # Returns
+///
+/// - the fresh array of the inputs' length
+///
+/// # Panics
+///
+/// - never
+pub fn mulC128(
+  a: Slice[complex.Complex128],
+  b: Slice[complex.Complex128],
+) -> Result[Array[complex.Complex128], vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.ShapeMismatch(0, b.len(), n));
+  }
+  let mut out: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+  {
+    mulCore128(out[0..n], a, b, n);
+  }
+  return Ok(out);
+}
+
+/// Elementwise multiply-accumulate over `complex128`: `acc[i] = acc[i] + a[i] * b[i]` — the four-product product, then the complex addition, in that order. Allocates nothing; `acc` may be the same window as `a` or `b` (the same-index elementwise form).
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks the `F64x2` windows (the product window, then the lane add against the accumulator's window); a `features = []` build answers with the scalar walk. The cells are identical under every build.
+///
+/// # Params
+///
+/// - acc: the accumulator window, read and written
+/// - a: the left input window, read only
+/// - b: the right input window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn macIntoC128(
+  mut acc: Slice[complex.Complex128],
+  a: Slice[complex.Complex128],
+  b: Slice[complex.Complex128],
+) -> Result[unit, vector.KerErr] {
+  let n = binaryPair(acc, a, b)?;
+  macCore128(acc, a, b, n);
+  return Ok(());
+}
+
+/// A fresh `Array[Complex128]` zero accumulator accumulated with `a[i] * b[i]` — the elementwise complex product through the accumulate form.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `macIntoC128` (a zero accumulator, so the additions answer the products whole).
+///
+/// # Params
+///
+/// - a: the left input window, read only
+/// - b: the right input window, read only
+///
+/// # Returns
+///
+/// - the fresh array of the inputs' length
+///
+/// # Panics
+///
+/// - never
+pub fn macC128(
+  a: Slice[complex.Complex128],
+  b: Slice[complex.Complex128],
+) -> Result[Array[complex.Complex128], vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.ShapeMismatch(0, b.len(), n));
+  }
+  let mut out: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+  {
+    macCore128(out[0..n], a, b, n);
+  }
+  return Ok(out);
+}
+
+/// The per-cell modulus of a `complex128` array into a real f64 window: `dst[i] = src[i].magnitude()` — std/math's hypot on the components, the overflow-scaled form.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build rides std/mathsimd's hypot transcription per element; a `features = []` build answers with the scalar walk. The cells are identical under every build.
+///
+/// # Params
+///
+/// - dst: the real output window, written
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(KerErr.BufferTooSmall(need, have))` when `dst` is short
+///
+/// # Panics
+///
+/// - never
+pub fn magnitudeIntoC128(
+  mut dst: Slice[f64],
+  src: Slice[complex.Complex128],
+) -> Result[unit, vector.KerErr] {
+  let n = realPair(dst, src.len())?;
+  magnitudeCore128(dst, src, n);
+  return Ok(());
+}
+
+/// A fresh `Array[f64]` holding the per-cell moduli of `src`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `magnitudeIntoC128`.
+///
+/// # Params
+///
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - the fresh array of the input's length
+///
+/// # Panics
+///
+/// - never
+pub fn magnitudeC128(src: Slice[complex.Complex128]) -> Result[Array[f64], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[f64] = Array.new(n, 0.0);
+  {
+    magnitudeCore128(out[0..n], src, n);
+  }
+  return Ok(out);
+}
+
+/// The per-cell principal argument of a `complex128` array into a real f64 window: `dst[i] = src[i].argument()` — std/math's atan2(im, re), in `(-pi, pi]`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build rides std/mathsimd's atan2 transcription per element; a `features = []` build answers with the scalar walk. The cells are identical under every build.
+///
+/// # Params
+///
+/// - dst: the real output window, written
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn phaseIntoC128(
+  mut dst: Slice[f64],
+  src: Slice[complex.Complex128],
+) -> Result[unit, vector.KerErr] {
+  let n = realPair(dst, src.len())?;
+  phaseCore128(dst, src, n);
+  return Ok(());
+}
+
+/// A fresh `Array[f64]` holding the per-cell principal arguments of `src`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `phaseIntoC128`.
+///
+/// # Params
+///
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - the fresh array of the input's length
+///
+/// # Panics
+///
+/// - never
+pub fn phaseC128(src: Slice[complex.Complex128]) -> Result[Array[f64], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[f64] = Array.new(n, 0.0);
+  {
+    phaseCore128(out[0..n], src, n);
+  }
+  return Ok(out);
+}
+
+// ------------------------------------------------- complex64 conjugate ---
+
+/// Elementwise negation of a `complex64` array: `dst[i] = -src[i]` — the IEEE sign flip on both components. Allocates nothing; `dst` may be the same window as `src`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks the `F32x4` windows (two elements per window), the negation an xor with the sign mask; a `features = []` build answers with the scalar walk. The cells are identical under every build.
+///
+/// # Params
+///
+/// - dst: the output window, written
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn negIntoC64(
+  mut dst: Slice[complex.Complex64],
+  src: Slice[complex.Complex64],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryPair(dst, src)?;
+  negCore64(dst, src, n);
+  return Ok(());
+}
+
+/// A fresh `Array[Complex64]` holding `src`'s negations.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `negIntoC64`.
+///
+/// # Params
+///
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - the fresh array of the input's length
+///
+/// # Panics
+///
+/// - never
+pub fn negC64(src: Slice[complex.Complex64]) -> Result[Array[complex.Complex64], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+  {
+    negCore64(out[0..n], src, n);
+  }
+  return Ok(out);
+}
+
+/// Elementwise conjugation of a `complex64` array: `dst[i] = src[i].conjugate()`. Allocates nothing; `dst` may be the same window as `src`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks the `F32x4` windows (two elements per window), the conjugate an xor with the interleaved sign mask through the bitcast bridge; a `features = []` build answers with the scalar walk. The cells are identical under every build.
+///
+/// # Params
+///
+/// - dst: the output window, written
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn conjugateIntoC64(
+  mut dst: Slice[complex.Complex64],
+  src: Slice[complex.Complex64],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryPair(dst, src)?;
+  conjCore64(dst, src, n);
+  return Ok(());
+}
+
+/// A fresh `Array[Complex64]` holding `src`'s conjugates.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `conjugateIntoC64`.
+///
+/// # Params
+///
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - the fresh array of the input's length
+///
+/// # Panics
+///
+/// - never
+pub fn conjugateC64(
+  src: Slice[complex.Complex64],
+) -> Result[Array[complex.Complex64], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+  {
+    conjCore64(out[0..n], src, n);
+  }
+  return Ok(out);
+}
+
+// -------------------------------------------------- complex64 real scale ---
+
+#[cfg(simd)]
+fn scaleCore64(
+  mut dst: Slice[complex.Complex64],
+  src: Slice[complex.Complex64],
+  k: f32,
+  n: i32,
+) -> unit {
+  let kv = F32x4.splat(k);
+  let mut i = 0;
+  while i + 2 <= n {
+    let w = F32x4.splat(src[i].re).withLane(1, src[i].im).withLane(2, src[i + 1].re).withLane(
+      3,
+      src[i + 1].im,
+    );
+    let p = w * kv;
+    dst[i] = complex.Complex64 { re: p.lane(0), im: p.lane(1) };
+    dst[i + 1] = complex.Complex64 { re: p.lane(2), im: p.lane(3) };
+    i += 2;
+  }
+  while i < n {
+    dst[i] = src[i] * k;
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn scaleCore64(
+  mut dst: Slice[complex.Complex64],
+  src: Slice[complex.Complex64],
+  k: f32,
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    dst[i] = src[i] * k;
+    i += 1;
+  }
+}
+
+/// Elementwise real scale of a `complex64` array: `dst[i] = src[i] * k` — both components by the same f32. Allocates nothing; `dst` may be the same window as `src`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks the `F32x4` windows against the splatted scalar; a `features = []` build answers with the scalar walk. The cells are identical under every build.
+///
+/// # Params
+///
+/// - dst: the output window, written
+/// - src: the input window, read only
+/// - k: the real scale
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn realScaleIntoC64(
+  mut dst: Slice[complex.Complex64],
+  src: Slice[complex.Complex64],
+  k: f32,
+) -> Result[unit, vector.KerErr] {
+  let n = unaryPair(dst, src)?;
+  scaleCore64(dst, src, k, n);
+  return Ok(());
+}
+
+/// A fresh `Array[Complex64]` holding `src` scaled by the real `k`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `realScaleIntoC64`.
+///
+/// # Params
+///
+/// - src: the input window, read only
+/// - k: the real scale
+///
+/// # Returns
+///
+/// - the fresh array of the input's length
+///
+/// # Panics
+///
+/// - never
+pub fn realScaleC64(
+  src: Slice[complex.Complex64],
+  k: f32,
+) -> Result[Array[complex.Complex64], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+  {
+    scaleCore64(out[0..n], src, k, n);
+  }
+  return Ok(out);
+}
+
+// ----------------------------------------------------- complex64 multiply ---
+
+/// Elementwise complex multiply of two `complex64` arrays: `dst[i] = a[i] * b[i]`, the FOUR-PRODUCT form — the lane arm's eight full-width products pair the components exactly as the scalar operator's four products per element, so scalar and lane answers agree bit for bit. Allocates nothing; `dst` may be the same window as `a` or `b`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks the `F32x4` windows (two elements per window); a `features = []` build answers with the scalar walk. The cells are identical under every build.
+///
+/// # Params
+///
+/// - dst: the output window, written
+/// - a: the left input window, read only
+/// - b: the right input window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn mulIntoC64(
+  mut dst: Slice[complex.Complex64],
+  a: Slice[complex.Complex64],
+  b: Slice[complex.Complex64],
+) -> Result[unit, vector.KerErr] {
+  let n = binaryPair(dst, a, b)?;
+  mulCore64(dst, a, b, n);
+  return Ok(());
+}
+
+/// A fresh `Array[Complex64]` holding the elementwise complex products.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `mulIntoC64`.
+///
+/// # Params
+///
+/// - a: the left input window, read only
+/// - b: the right input window, read only
+///
+/// # Returns
+///
+/// - the fresh array of the inputs' length
+///
+/// # Panics
+///
+/// - never
+pub fn mulC64(
+  a: Slice[complex.Complex64],
+  b: Slice[complex.Complex64],
+) -> Result[Array[complex.Complex64], vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.ShapeMismatch(0, b.len(), n));
+  }
+  let mut out: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+  {
+    mulCore64(out[0..n], a, b, n);
+  }
+  return Ok(out);
+}
+
+/// Elementwise multiply-accumulate over `complex64`: `acc[i] = acc[i] + a[i] * b[i]` — the four-product product, then the complex addition, in that order. Allocates nothing; `acc` may be the same window as `a` or `b` (the same-index elementwise form).
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks the `F32x4` windows (the product window, then the lane add against the accumulator's window); a `features = []` build answers with the scalar walk. The cells are identical under every build.
+///
+/// # Params
+///
+/// - acc: the accumulator window, read and written
+/// - a: the left input window, read only
+/// - b: the right input window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn macIntoC64(
+  mut acc: Slice[complex.Complex64],
+  a: Slice[complex.Complex64],
+  b: Slice[complex.Complex64],
+) -> Result[unit, vector.KerErr] {
+  let n = binaryPair(acc, a, b)?;
+  macCore64(acc, a, b, n);
+  return Ok(());
+}
+
+/// A fresh `Array[Complex64]` zero accumulator accumulated with `a[i] * b[i]` — the elementwise complex product through the accumulate form.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `macIntoC64` (a zero accumulator, so the additions answer the products whole).
+///
+/// # Params
+///
+/// - a: the left input window, read only
+/// - b: the right input window, read only
+///
+/// # Returns
+///
+/// - the fresh array of the inputs' length
+///
+/// # Panics
+///
+/// - never
+pub fn macC64(
+  a: Slice[complex.Complex64],
+  b: Slice[complex.Complex64],
+) -> Result[Array[complex.Complex64], vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.ShapeMismatch(0, b.len(), n));
+  }
+  let mut out: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+  {
+    macCore64(out[0..n], a, b, n);
+  }
+  return Ok(out);
+}
+
+/// The per-cell modulus of a `complex64` array into a real f32 window: `dst[i] = src[i].magnitude()` — the promoted hypot, demoted once.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build rides std/mathsimd's narrow hypot transcription (the promote/transcribe/demote seam) per element; a `features = []` build answers with the scalar walk. The cells are identical under every build.
+///
+/// # Params
+///
+/// - dst: the real output window, written
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn magnitudeIntoC64(
+  mut dst: Slice[f32],
+  src: Slice[complex.Complex64],
+) -> Result[unit, vector.KerErr] {
+  let n = realPair(dst, src.len())?;
+  magnitudeCore64(dst, src, n);
+  return Ok(());
+}
+
+/// A fresh `Array[f32]` holding the per-cell moduli of `src`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `magnitudeIntoC64`.
+///
+/// # Params
+///
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - the fresh array of the input's length
+///
+/// # Panics
+///
+/// - never
+pub fn magnitudeC64(src: Slice[complex.Complex64]) -> Result[Array[f32], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[f32] = Array.new(n, 0.0);
+  {
+    magnitudeCore64(out[0..n], src, n);
+  }
+  return Ok(out);
+}
+
+/// The per-cell principal argument of a `complex64` array into a real f32 window: `dst[i] = src[i].argument()` — the promoted atan2(im, re), demoted once, in `(-pi, pi]`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build rides std/mathsimd's narrow atan2 transcription per element; a `features = []` build answers with the scalar walk. The cells are identical under every build.
+///
+/// # Params
+///
+/// - dst: the real output window, written
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the buffer refusal
+///
+/// # Panics
+///
+/// - never
+pub fn phaseIntoC64(
+  mut dst: Slice[f32],
+  src: Slice[complex.Complex64],
+) -> Result[unit, vector.KerErr] {
+  let n = realPair(dst, src.len())?;
+  phaseCore64(dst, src, n);
+  return Ok(());
+}
+
+/// A fresh `Array[f32]` holding the per-cell principal arguments of `src`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `phaseIntoC64`.
+///
+/// # Params
+///
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - the fresh array of the input's length
+///
+/// # Panics
+///
+/// - never
+pub fn phaseC64(src: Slice[complex.Complex64]) -> Result[Array[f32], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[f32] = Array.new(n, 0.0);
+  {
+    phaseCore64(out[0..n], src, n);
+  }
+  return Ok(out);
+}

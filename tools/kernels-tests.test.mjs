@@ -320,6 +320,21 @@ const PERF_CLASSES = {
     ],
     scalar: {},
   },
+  cmath: {
+    accelerated: [
+      "negIntoC128", "negC128",
+      "conjugateIntoC128", "conjugateC128",
+      "realScaleIntoC128", "realScaleC128",
+      "mulIntoC128", "mulC128", "macIntoC128", "macC128",
+      "magnitudeIntoC128", "magnitudeC128", "phaseIntoC128", "phaseC128",
+      "negIntoC64", "negC64",
+      "conjugateIntoC64", "conjugateC64",
+      "realScaleIntoC64", "realScaleC64",
+      "mulIntoC64", "mulC64", "macIntoC64", "macC64",
+      "magnitudeIntoC64", "magnitudeC64", "phaseIntoC64", "phaseC64",
+    ],
+    scalar: {},
+  },
 };
 
 /** The module roots the manifest names, under the package's src. */

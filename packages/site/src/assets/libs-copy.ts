@@ -141,6 +141,8 @@ export const LIBS_COPY: Copy = {
       "the quantization family: `f32`/`f16` (and the float compute rows) to int8, uint8, the 8-bit floats and the 4-bit blocks, with per-tensor and per-channel scales and zero points, symmetric and asymmetric, the stated round-to-nearest-ties-to-even rounding, and the dequantize kernels back.",
     "lib.tagline.kernels/mixed":
       "the mixed-precision matrix multiply and convolution over the narrow storage formats: `f16`, `bf16`, `f8e4m3`, `f8e5m2`, `i8` and `i16` storage with the wider accumulator and the input format stored back.",
+    "lib.tagline.kernels/cmath":
+      "the complex rows' dedicated kernels over `Array[Complex128]` and `Array[Complex64]`: conjugate, the real scale, the four-product multiply, the multiply-accumulate, and the magnitude/phase pair.",
     "lib.tagline.ndarray/core":
       "the ndarray package's shared spine: the shape rules, the flat index gates and the row-major walks, written once over shapes and generic cells.",
     "lib.tagline.ndarray/dense":
@@ -306,6 +308,8 @@ export const LIBS_COPY: Copy = {
       "量化族：逐张量与逐通道的 int8/uint8 与 8 位浮点量化、4 位分块打包与解包，以及反量化内核。",
     "lib.tagline.kernels/mixed":
       "窄存储格式的混合精度矩阵乘法与卷积，宽累加并把输入格式存回。",
+    "lib.tagline.kernels/cmath":
+      "复数行的专属内核：共轭、取负、实数缩放、四乘积复数乘法与乘加、模与辐角——标量与通道分支逐位一致。",
     "lib.tagline.ndarray/core":
       "ndarray 包的共享主干：形状规则、平坦索引门与行主遍历，以形状与泛型单元各写一次。",
     "lib.tagline.ndarray/dense":

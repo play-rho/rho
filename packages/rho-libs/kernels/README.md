@@ -21,7 +21,8 @@ dtype table: elementwise and math kernels (`kernels/ops`), reductions
 kernels (`kernels/broadcast`), small integers (`kernels/smallint`),
 storage conversions (`kernels/convert`), GEMM (`kernels/matmul`),
 convolutions (`kernels/convolve`), quantization (`kernels/quant`) and
-mixed precision (`kernels/mixed`). Pure rho; no host, no unsafe surface,
+mixed precision (`kernels/mixed`) and the complex rows' dedicated
+kernels (`kernels/cmath`). Pure rho; no host, no unsafe surface,
 no vector types in any public signature (the SIMD walks live inside the
 private cores, behind `#[cfg(simd)]`). The math kernels call `std/math`'s
 scalar routines.
@@ -76,6 +77,7 @@ live in the repository's
 | `kernels/convolve` | every dtype row | generic 2-D valid/same/strided convolution and the FIR full convolution |
 | `kernels/quant` | float rows | per-tensor/per-channel int8/uint8 and 8-bit float quantize/dequantize, 4-bit block pack/unpack |
 | `kernels/mixed` | f16/bf16/f8/i8/i16 storage | mixed-precision GEMM and 2-D convolution with wide accumulation and the input format stored back |
+| `kernels/cmath` | `complex128` / `complex64` | the complex rows' dedicated kernels: conjugate, negate, the real scale, the four-product multiply and multiply-accumulate, and the magnitude/phase pair, bit-identical between the scalar and lane arms |
 
 ## The generic surface contract
 

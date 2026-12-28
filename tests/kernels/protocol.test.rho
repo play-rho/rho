@@ -4,23 +4,25 @@
 //
 // The protocol surface held to the design record's laws by real checks.
 // THE ROW TALLY: the generic set instantiates at every dtype row the
-// record's table lands (tags 0..13), and the suite pins the SUM of the
-// rows' own `T.TAG` values to 0+1+...+13 = 91 — so a row that lands in
-// the protocol without an instantiation of this set leaves the sum short,
-// and an instantiation added without a landed row pushes it over: the
-// tally fails until the set and the table agree again. A NEW dtype added
-// by impls alone compiles (the local row at the bottom, written in this
-// suite — the type's own module — and running the same generic set), the
-// narrow rows decode through the window form to exact answers, the
-// accumulator edges stay exact in the compute domain (32,769 in i16's
-// i32 compute, 65,539 in u16's), the checked division and remainder name
-// the zero divisor and the MIN/-1 overflow, and the saturating chain
-// clamps at every integer row's own bounds. The arithmetic set never
-// instantiates over the mask row: bool implements Cell and nothing else,
-// and that absence is the tools leg's negative pin.
+// record's table lands (tags 0..15, the complex rows included), and the
+// suite pins the SUM of the rows' own `T.TAG` values to
+// 0+1+...+15 = 120 — so a row that lands in the protocol without an
+// instantiation of this set leaves the sum short, and an instantiation
+// added without a landed row pushes it over: the tally fails until the
+// set and the table agree again. A NEW dtype added by impls alone
+// compiles (the local row at the bottom, written in this suite — the
+// type's own module — and running the same generic set), the narrow rows
+// decode through the window form to exact answers, the accumulator edges
+// stay exact in the compute domain (32,769 in i16's i32 compute, 65,539
+// in u16's), the checked division and remainder name the zero divisor
+// and the MIN/-1 overflow, and the saturating chain clamps at every
+// integer row's own bounds. The arithmetic set never instantiates over
+// the mask row: bool implements Cell and nothing else, and that absence
+// is the tools leg's negative pin.
 
 import "kernels/markers";
 import "kernels/protocol";
+import "std/complex";
 import "std/test";
 
 // ------------------------------------------------- the generic test set --
@@ -123,15 +125,15 @@ fn main() -> i32 {
 /// build whose features list omits `simd`.
 fn scalarChecks(mut s: test.Suite) {
   // ------------------------------------------------------- the tally --
-  // The dtype table's landed rows — tags 0..13, the fourteen the record
-  // lists with impls today (the complex rows are reserved at 14/15 and the
-  // mask row at 16 is a Cell row, not a Dtype row). The table lists the
+  // The dtype table's landed rows — tags 0..15, the sixteen the record
+  // lists with impls today (the complex rows joined at 14/15; the mask
+  // row at 16 is a Cell row, not a Dtype row). The table lists the
   // rows; the instantiation list holds one T.TAG read per row, through
   // the const-tag face; the tally holds the two lists equal in length and
   // in value. A row added to the table without its instantiation leaves
   // the lists unequal, and the tally fails; an instantiation added without
   // the table's row pushes the same way.
-  let rowTable: Array[i32] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+  let rowTable: Array[i32] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
   let rowNames: Array[string] = [
     "f64",
     "f32",
@@ -147,6 +149,8 @@ fn scalarChecks(mut s: test.Suite) {
     "u32",
     "u16",
     "byte",
+    "complex128",
+    "complex64",
   ];
   let instTags: Array[i32] = [
     tagRow[f64](),
@@ -163,8 +167,10 @@ fn scalarChecks(mut s: test.Suite) {
     tagRow[u32](),
     tagRow[u16](),
     tagRow[byte](),
+    tagRow[complex.Complex128](),
+    tagRow[complex.Complex64](),
   ];
-  s.eq("the tally: the table lists the landed rows", 14, rowTable.len());
+  s.eq("the tally: the table lists the landed rows", 16, rowTable.len());
   s.eq("the tally: one instantiation per listed row", rowTable.len(), instTags.len());
   let mut tallyOk = true;
   for i in 0..rowTable.len() {
@@ -188,7 +194,7 @@ fn scalarChecks(mut s: test.Suite) {
   }
   s.eq("the tally: the instantiated tags sum to the table's", tableSum, instSum);
   s.eq("tagName spells the table's names", "f8e4m3", protocol.tagName(4));
-  s.eq("the reserved complex rows keep their names", "complex128", protocol.tagName(14));
+  s.eq("the complex rows keep their names", "complex64", protocol.tagName(15));
   s.eq("the mask row keeps its name", "bool", protocol.tagName(16));
   s.eq("an unlanded tag answers the unknown word", "<unknown>", protocol.tagName(99));
 
@@ -284,6 +290,33 @@ fn laneChecks(mut s: test.Suite) {
   s.eq("i16 window sum widens", 10, windowSumT[i16](xs[0..8], 4));
   let xus: Array[byte] = [255, 255, 1, 0, 1, 0, 1, 0];
   s.eq("u16 window sum widens", 65538, windowSumT[u16](xus[0..8], 4));
+
+  // The complex rows: the interleaved value-struct storage through the
+  // same generic walk — `complex128` one element per F64x2 window (the
+  // window IS the element, the sum the plain componentwise walk),
+  // `complex64` two elements per F32x4 window with the closing
+  // `l0 + l2` real, `l1 + l3` imaginary. The answers are the struct
+  // sums, exact at these magnitudes.
+  let z128: Array[complex.Complex128] = [
+    complex.Complex128 { re: 1.0, im: 2.0 },
+    complex.Complex128 { re: 3.0, im: 4.0 },
+  ];
+  s.eq(
+    "complex128 window sum is the componentwise walk",
+    complex.Complex128 { re: 4.0, im: 6.0 },
+    windowSumT[complex.Complex128](z128[0..2], 2),
+  );
+  let z64: Array[complex.Complex64] = [
+    complex.Complex64 { re: 1.0, im: 2.0 },
+    complex.Complex64 { re: 3.0, im: 4.0 },
+    complex.Complex64 { re: 5.0, im: 6.0 },
+    complex.Complex64 { re: 7.0, im: 8.0 },
+  ];
+  s.eq(
+    "complex64 window sum closes per the reduction order",
+    complex.Complex64 { re: 16.0, im: 20.0 },
+    windowSumT[complex.Complex64](z64[0..4], 4),
+  );
 
   // The accumulator edges: past the row's own width, exact in the
   // compute domain — i16's 32,769 and u16's 65,539, the record's own
