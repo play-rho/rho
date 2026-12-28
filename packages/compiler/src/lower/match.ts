@@ -1172,8 +1172,10 @@ return class extends Base {
       const bodyType = this.typeOf(arm.body);
       if (isUnitType(bodyType)) {
         this.evalExpr(arm.body, undefined);
-        // Zero of the destination slot's own type (see lowerValueBlock).
-        this.emit({ k: "const", dst: dst.index, wasm: dst.wasm === "none" ? "i32" : dst.wasm, value: 0 });
+        // Zero of the destination slot's own type (see lowerValueBlock) —
+        // `emitDeadZero` spells a group carrier's zero member by member, the
+        // placeholder `wasm` never naming a group slot's declared width.
+        this.emitDeadZero(dst, "arm.zero");
       } else if (arm.body.kind === "BlockExpr" && blockDiverges(arm.body)) {
         // The body always exits (return/break/continue), so it produces no
         // value: run it for its effects and leave the carrier untouched. The

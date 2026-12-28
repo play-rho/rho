@@ -2201,13 +2201,10 @@ return class extends Base {
       // initialized for the never-observed paths (a diverging loop's dead
       // reads, the RC state after the while), and a break's store overwrites
       // it (the zero's drop rides the store, the same law an if-branch's
-      // zeroed else arm follows).
-      this.emit({
-        k: "const",
-        dst: resultLocal.index,
-        wasm: resultLocal.wasm === "none" ? "i32" : resultLocal.wasm,
-        value: 0,
-      });
+      // zeroed else arm follows). A group carrier takes the zero member by
+      // member (`emitDeadZero`) — the placeholder `wasm` never names a group
+      // slot's declared width.
+      this.emitDeadZero(resultLocal, "loop.zero");
     }
 
     const condTemp = this.newTemp(BOOL_TYPE, "cond");
