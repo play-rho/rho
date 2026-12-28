@@ -1891,10 +1891,33 @@ describe("vec: the report names the decisions", () => {
   });
 
   it("a refused loop names its reason", () => {
-    // A parameter bound fires; a MULTI-WRITE bound local has no single
-    // producer, so no length fact can name its value and the length law
-    // refuses.
-    const reboundBound = `fn axpy(a: Array[f32], mut out: Array[f32], n: i32, s: f32) -> i32 {
+    // A bound written INSIDE its own loop subtree refuses (`body shape` — a
+    // loop that rebinds its bound would make the windowed trip and the
+    // tail's replay disagree); the stable-bound spellings (a parameter, a
+    // write-once local, an enclosing loop's induction variable) ride the
+    // min-bound law and fire below.
+    const reboundBound = `fn axpy(mut a: Array[f32], mut out: Array[f32], n: i32, s: f32) -> i32 {
+  let mut m = n;
+  let mut i = 0;
+  while i < m { out[i] = a[i] * s; m -= 1; i += 1; }
+  0
+}
+fn main() -> i32 { 0 }`;
+    assert.equal(remarkFor(remarksOf(reboundBound), "axpy").reason, "body shape");
+    assert.equal(remarkFor(remarksOf(intDivKernel), "divBy").reason, "integer division");
+    assert.equal(remarkFor(remarksOf(userCallKernel), "mapAll").reason, "unsupported call");
+    assert.equal(remarkFor(remarksOf(shiftKernel), "shl").reason, "shift count");
+    assert.equal(remarkFor(remarksOf(bytesSumKernel), "bytesTotal").reason, "unsupported op");
+    assert.equal(remarkFor(remarksOf(heapCopyKernel), "copyStrs").reason, "heap element");
+      });
+
+  it("a stable write-once bound fires under the min-bound law", () => {
+    // The 169adopt conjunct mechanism needs no length fact for the bound:
+    // the trip count is a stable scalar local and every receiver carries
+    // its own `i + step <= len(Y)` conjunct. A local assigned before the
+    // loop (`m = n`) is as stable as a parameter — the shape the old
+    // producer law refused fires here, conjuncts and tail as always.
+    const src = `fn axpy(mut a: Array[f32], mut out: Array[f32], n: i32, s: f32) -> i32 {
   let mut m = 0;
   m = n;
   let mut i = 0;
@@ -1902,13 +1925,14 @@ describe("vec: the report names the decisions", () => {
   0
 }
 fn main() -> i32 { 0 }`;
-    assert.equal(remarkFor(remarksOf(reboundBound), "axpy").reason, "bound is not a length");
-    assert.equal(remarkFor(remarksOf(intDivKernel), "divBy").reason, "integer division");
-    assert.equal(remarkFor(remarksOf(userCallKernel), "mapAll").reason, "unsupported call");
-    assert.equal(remarkFor(remarksOf(shiftKernel), "shl").reason, "shift count");
-    assert.equal(remarkFor(remarksOf(bytesSumKernel), "bytesTotal").reason, "unsupported op");
-    assert.equal(remarkFor(remarksOf(heapCopyKernel), "copyStrs").reason, "heap element");
-      });
+    const rem = remarkFor(remarksOf(src), "axpy");
+    assert.equal(rem.vectorized, true, `the stable write-once bound fires: ${JSON.stringify(rem)}`);
+    assert.equal(rem.width, 4);
+    const r = compileOk(src);
+    const lenReads = callNames(r.ir!).filter((nm) => /^rho_array_len(_unchecked)?(_b)?$/.test(nm)).length;
+    assert.equal(lenReads, 2, "one prelude len read per receiver (a and out)");
+    assert.equal(andsInFn(r.ir!, "axpy"), 2, "two widened conjuncts chained onto the bound");
+  });
 
   it("the debug build's overflow-stamped reduce refuses (trap parity)", () => {
     const src = `fn total(a: Array[i32]) -> i32 {
@@ -2067,6 +2091,127 @@ describe("vec: the exact-order reductions run", () => {
     assert.equal(lines[1], "xor=true");
     assert.equal(lines[2], "prod=true");
     assert.equal(lines[3], "min=true");
+  });
+});
+
+// -- the induction-bound reduction (the linalg walks' shape) -----------------
+
+describe("vec: the induction-bound reduction fires", () => {
+  // The family's one store-free reduction: an inner reduction whose bound is
+  // an enclosing loop's induction variable (`while t < j`), addressing with
+  // computed bases spelled inside the loop (`a[i * n + t]`, `a[j * n + t]`)
+  // — the chol walk's row reduction. The bound is only a trip count (each
+  // receiver's own widened conjunct carries its windows' range, the tail is
+  // the original checked loop), the bases hoist into prelude temps (THE
+  // COMPUTED BASE — every leaf is loop-stable, so the prelude's
+  // recomputation is the scalar's own value), and the chain reduces in the
+  // exact scalar order (width 2 over the 8-byte slots, the lane mul named
+  // beside the extract chain).
+  const cholReductKernel = (n: number) => `fn cholReduct(a: Array[f64], n: i32) -> f64 {
+  let mut acc = 0.0;
+  let mut i = 1;
+  while i < n {
+    let mut j = 1;
+    while j < n {
+      let mut s = a[i * n + j];
+      let mut t = 0;
+      while t < j {
+        s = s - a[i * n + t] * a[j * n + t];
+        t += 1;
+      }
+      acc = acc + s;
+      j += 1;
+    }
+    i += 1;
+  }
+  acc
+}
+fn main() -> i32 {
+  let n = ${n};
+  let mut a: Array[f64] = Array.new(n * n, 0.0);
+  let mut i = 0;
+  while i < n * n { a.set(i, ((i * 31) % 97) as f64 / 8.0); i += 1; }
+  let got = cholReduct(a, n);
+  // The scalar twin: the same chain through the access methods, whose
+  // calls keep every loop scalar — the bit-identity reference.
+  let mut want = 0.0;
+  let mut i2 = 1;
+  while i2 < n {
+    let mut j2 = 1;
+    while j2 < n {
+      let mut s2 = a.get(i2 * n + j2);
+      let mut t2 = 0;
+      while t2 < j2 {
+        s2 = s2 - a.get(i2 * n + t2) * a.get(j2 * n + t2);
+        t2 += 1;
+      }
+      want = want + s2;
+      j2 += 1;
+    }
+    i2 += 1;
+  }
+  if got == want { println("exact"); } else { println("MISMATCH"); }
+  0
+}`;
+
+  it("the row-reduction loop fires at width 2 reduce over two computed bases", () => {
+    const rems = remarksOf(cholReductKernel(32)).filter((r) => r.fn === "cholReduct");
+    const fired = rems.filter((r) => r.vectorized === true);
+    assert.equal(fired.length, 1, `exactly the t-loop fires: ${JSON.stringify(rems)}`);
+    assert.equal(fired[0]!.width, 2);
+    assert.equal(fired[0]!.shape, "reduce");
+    assert.ok(fired[0]!.family!.includes("f64x2_mul"), `family: ${fired[0]!.family}`);
+    // Two bases on one receiver (i*n and j*n) -> two min-bound conjuncts on
+    // `a`, each carrying its own window's range (store-free: no (write,
+    // read) pair exists to align).
+    const r = compileOk(cholReductKernel(32));
+    const lenReads = callNames(r.ir!).filter((nm) => /^rho_array_len(_unchecked)?(_b)?$/.test(nm)).length;
+    assert.equal(lenReads, 2, "one prelude len read per (receiver, base) pair");
+    const reduct = r.ir!.funcs.find((fn) => fn.name === "cholReduct");
+    assert.ok(reduct !== undefined);
+    assert.ok(andsInFn(r.ir!, "cholReduct") >= 2, "the widened conjuncts chain onto the main condition");
+    assert.ok(
+      simdNames(r.ir!).some((nm) => nm.includes("load_f64x2_unchecked")),
+      "the windowed main loop carries the f64x2 window loads",
+    );
+  });
+
+  it("the induction-bound reduction is bit-identical to the scalar order at every sweep size", async () => {
+    for (const n of [1, 2, 3, 5, 8, 15, 16, 17, 33, 64, 129]) {
+      const lines = await runMain(cholReductKernel(n));
+      assert.equal(lines[0], "exact", `n=${n}: ${lines[0]}`);
+    }
+  });
+
+  it("a bound written inside its own subtree keeps the scalar loop (the staying refusal)", () => {
+    // The cure's own guard: the bound law admits any scalar local whose
+    // writes sit OUTSIDE the loop subtree; a loop that rebinds its bound
+    // inside refuses (`body shape`) — the windowed trip and the tail's
+    // replay would disagree.
+    const src = `fn reduct(mut a: Array[f64], n: i32) -> f64 {
+  let mut acc = 0.0;
+  let mut i = 1;
+  while i < n {
+    let mut j = 1;
+    while j < n {
+      let mut s = a[i * n + j];
+      let mut t = 0;
+      while t < j {
+        s = s - a[i * n + t] * a[j * n + t];
+        t += 1;
+        if t == 2 { j -= 1; }
+      }
+      acc = acc + s;
+      j += 1;
+    }
+    i += 1;
+  }
+  acc
+}
+fn main() -> i32 { 0 }`;
+    const rem = remarkFor(remarksOf(src), "reduct");
+    assert.equal(rem.vectorized, false);
+    assert.equal(rem.reason, "body shape");
   });
 });
 

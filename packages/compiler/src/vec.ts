@@ -130,7 +130,10 @@
  * (`len(Y) >= end`) never covers an offset window: an offset receiver
  * always takes the widened conjunct, never the discharge. The bound itself
  * may be any stable scalar local rather than a length read — a parameter
- * (`while j < n`), a hoisted constant or product. No window then leans on
+ * (`while j < n`), a hoisted constant or product, an enclosing loop's
+ * induction variable (`while t < j`, the bound a sibling counter; its
+ * writes all sit outside this loop's subtree, which the subtree write
+ * scan refuses to allow inside). No window then leans on
  * `end == len(X)` for its range: every receiver — an exact-index counter
  * (base 0), an offset base, a slice view's own len word — takes its own
  * min-bound conjunct (`i + step <= len(Y)`, the offset law's widened form
@@ -729,6 +732,38 @@ type CountPlan =
  */
 type SiteBase = { kind: "exact" } | { kind: "local"; slot: number } | { kind: "const"; value: number };
 
+/**
+ * One node of a computed offset base (THE COMPUTED BASE): a write-once pure
+ * i32 binop the loop body spells on the way to an access index (`i * n`
+ * under `a[i * n + t]`), whose leaves are all loop-stable. The rewrite
+ * hoists the chain into fresh prelude temps and every window reads the
+ * temp the way it reads a hoisted base local. `dst` is a synthetic slot
+ * (negative, never colliding with a real local); the build allocates the
+ * real local and substitutes.
+ */
+type BaseChainNode = {
+  dst: number;
+  op: string;
+  wasm: "i32";
+  lhs: ChainOperand;
+  rhs: ChainOperand;
+};
+type ChainOperand =
+  | { kind: "slot"; slot: number }
+  | { kind: "const"; value: number | bigint; wasm: string }
+  | { kind: "node"; dst: number };
+
+/** Serialize a chain (for the structural dedup across sites) and walk it. */
+const chainKeyOf = (node: BaseChainNode, byDst: Map<number, BaseChainNode>): string => {
+  const side = (o: ChainOperand): string => {
+    if (o.kind === "slot") return `s${o.slot}`;
+    if (o.kind === "const") return `c${o.wasm}:${o.value}`;
+    const n = byDst.get(o.dst)!;
+    return `(${chainKeyOf(n, byDst)})`;
+  };
+  return `${node.op} ${side(node.lhs)} ${side(node.rhs)}`;
+};
+
 /** Whether two site bases name the same window phase. */
 function sameBase(a: SiteBase, b: SiteBase): boolean {
   if (a.kind !== b.kind) return false;
@@ -850,6 +885,15 @@ interface Plan {
    * slots plus the original loop re-based as the tail.
    */
   fix: number | undefined;
+  /**
+   * The computed offset bases (THE COMPUTED BASE): each entry is one
+   * distinct write-once binop chain the body spells on the way to an
+   * access index (`i * n` under `a[i * n + t]`), hoisted into a fresh
+   * prelude temp per entry. A site base whose `local` slot is negative
+   * names the entry by `dst`; the build computes the chains first and
+   * substitutes the temps before any base read.
+   */
+  baseChains: BaseChainNode[];
 }
 
 /** The loop's own source span: the first span any instruction in the loop's
@@ -1180,7 +1224,8 @@ function recognize(
   let fixBound: number | undefined;
   /**
    * The bound is a plain stable scalar local — a parameter, a hoisted
-   * constant or product — rather than a length read (THE PARAMETER BOUND).
+   * constant or product, or an enclosing loop's induction variable — rather
+   * than a length read (THE PARAMETER BOUND; the induction-bound widening).
    * The trip count is a runtime value the body's accesses are not tied to:
    * every kept receiver's window range comes from its own min-bound
    * conjunct (`i + step <= len(Y)`, the offset law's widened form when the
@@ -1209,13 +1254,16 @@ function recognize(
     // its trip count — every receiver's own min-bound conjunct carries its
     // windows' range, and the tail is the original checked loop. A
     // parameter or a write-once local of any other origin rides the same
-    // law. A multi-write bound (reassigned anywhere) has no single producer
-    // and stays refused.
+    // law. Any OTHER scalar local rides it too: the slot's value at loop
+    // entry is the trip count — an enclosing loop's induction variable (the
+    // reduction walks' `while t < j`, the bound a sibling counter) reads
+    // the same live slot the rewrite reads, and nothing may write it in
+    // the loop subtree (the subtree write scan below refuses that — a
+    // multi-write bound whose writes all sit outside the subtree is stable
+    // for exactly the loop's lifetime, which is all the trip count needs).
     const b = boundConstOf(end);
     if (b !== undefined && b >= 0 && b < NUM_LIMIT) {
       fixBound = b;
-    } else if (!endLocal.isParam && producerOfSlot(end) === undefined) {
-      return fail("bound is not a length");
     }
   }
 
@@ -1226,6 +1274,92 @@ function recognize(
   const loopWrites = new Set<number>();
   collectWrites([loop], loopWrites);
   if (loopWrites.has(end) && !endIsConst) return fail("body shape");
+
+  // THE COMPUTED BASE: an offset base the body spells inline (`i * n` under
+  // `a[i * n + t]` — the reduction walks' addressing) hoists into a fresh
+  // prelude temp the same way a spelled-before-the-loop base local rides
+  // its slot. The chain admission: a write-once pure i32 binop whose leaves
+  // are all loop-stable (a parameter, an out-of-subtree local, a constant),
+  // no division or remainder (trap parity: a chain's trap must stay
+  // per-iteration), no overflow-stamped op (the debug check stays with the
+  // loop). Exactness: every leaf reads the same value at the prelude as it
+  // would inside the loop — nothing in the subtree writes it — so the
+  // recomputed base is the scalar's own, bit for bit. Distinct chains dedup
+  // by structure across sites; each distinct chain materializes into one
+  // fresh prelude temp that every naming site's windows read.
+  type TplOperand =
+    | { kind: "slot"; slot: number }
+    | { kind: "const"; value: number | bigint; wasm: string }
+    | { kind: "node"; node: TplNode };
+  type TplNode = { dst: number; op: string; lhs: TplOperand; rhs: TplOperand };
+  const tplKeyOf = (o: TplOperand): string => {
+    if (o.kind === "slot") return `s${o.slot}`;
+    if (o.kind === "const") return `c${o.wasm}:${o.value}`;
+    return `(${o.node.op} ${tplKeyOf(o.node.lhs)} ${tplKeyOf(o.node.rhs)})`;
+  };
+  const templates = new Map<string, TplNode>();
+  let nextSynthetic = -1;
+  /** The body binops a planned chain replaces — the walk skips them (the
+   * prelude recomputes; the tail replays the original body verbatim). */
+  const chainInstrs = new Set<IrInstr>();
+  /** Every slot the instruction reads (the chain admission's order law). */
+  const readsOf = (ins: IrInstr): number[] => {
+    switch (ins.k) {
+      case "binop":
+        return [ins.lhs, ins.rhs];
+      case "unop":
+        return [ins.src];
+      case "call":
+        return ins.args ?? [];
+      case "loadLocal":
+      case "storeLocal":
+        return [ins.src];
+      case "declareLocal":
+        return ins.init !== undefined ? [ins.init] : [];
+      case "groupGet":
+        return [ins.src];
+      case "loadField":
+        return [ins.local];
+      default:
+        return [];
+    }
+  };
+  const chainOperandOf = (slot: number, depth: number): TplOperand | undefined => {
+    if (slot === k) return undefined; // the counter changes per iteration
+    const l = fn.locals[slot];
+    if (l === undefined || l.heap || l.wasm !== "i32") return undefined;
+    if (!loopWrites.has(slot)) return { kind: "slot", slot }; // loop-stable leaf
+    if (depth >= 4) return undefined;
+    if (nestedWrites.has(slot)) return undefined; // a nested construct writes it: no hoist
+    const w = bodyWriter.get(slot);
+    if (w === undefined || w.pos < 0) return undefined; // multi-write in the body: no hoist
+    // Order law: nothing in the body reads the slot before its write (the
+    // prelude recomputes the write's value; an earlier read would answer
+    // the pre-loop value the main loop no longer produces).
+    for (let p2 = 0; p2 < w.pos; p2++) {
+      if (readsOf(body[p2]!).includes(slot)) return undefined;
+    }
+    const p = w.instr;
+    // The lowering reads every operand through a loadLocal temp: a body
+    // write that copies a stable source is itself stable — the leaf rides
+    // the source (the prelude recomputes from it; the copy is skipped).
+    if (p.k === "loadLocal") return chainOperandOf(p.src, depth + 1);
+    if (p.k !== "binop" || p.wasm !== "i32") return undefined;
+    if (p.op === "div" || p.op === "rem") return undefined; // trap parity
+    if (isOverflowCheckedBinop(p)) return undefined; // the stamped check stays with the loop
+    const lhs = chainOperandOf(p.lhs, depth + 1);
+    if (lhs === undefined) return undefined;
+    const rhs = chainOperandOf(p.rhs, depth + 1);
+    if (rhs === undefined) return undefined;
+    const node: TplNode = { dst: 0, op: p.op, lhs, rhs };
+    const key = tplKeyOf({ kind: "node", node });
+    const existing = templates.get(key);
+    chainInstrs.add(p);
+    if (existing !== undefined) return { kind: "node", node: existing };
+    node.dst = nextSynthetic--;
+    templates.set(key, node);
+    return { kind: "node", node };
+  };
 
   // -- the counter: a non-negative constant start written before the loop,
   //    nothing between that can touch it (the unroll passes' hazard law).
@@ -1248,6 +1382,28 @@ function recognize(
   // -- the step: exactly +1, in the body's last flat position (the shape
   //    that makes the condition's range the body's counter range).
   const body = loop.body;
+  // The body-local flat writers (THE COMPUTED BASE's producer source): the
+  // global write-once map counts a temp slot's writes across the whole
+  // function, and the lowerer reuses expression temps (`i * n` spelled at
+  // two sites answers two slots or one recycled one), so a chain's in-body
+  // producer reads HERE: exactly one flat write, never written inside a
+  // nested construct of the body.
+  const bodyWriter = new Map<number, { instr: IrInstr; pos: number }>();
+  const nestedWrites = new Set<number>();
+  {
+    for (let p = 0; p < body.length; p++) {
+      const ins = body[p]!;
+      const w = writerOf(ins);
+      if (w === undefined) continue;
+      if (bodyWriter.has(w)) bodyWriter.set(w, { instr: ins, pos: -1 });
+      else bodyWriter.set(w, { instr: ins, pos: p });
+    }
+    for (const ins of body) {
+      if (ins.k === "while" || ins.k === "if" || ins.k === "switch" || ins.k === "blockScope") {
+        collectWrites([ins], nestedWrites);
+      }
+    }
+  }
   let kWrites = 0;
   let stepPos = -1;
   for (let p = 0; p < body.length; p++) {
@@ -1362,10 +1518,33 @@ function recognize(
   const siteBaseOf = (slot: number): { base: SiteBase; reason?: undefined } | { base?: undefined; reason: string } => {
     const r = resolveSlot(slot);
     if (r === k) return { base: { kind: "exact" } };
-    const p = producerOfSlot(r);
+    // The index add's producer: the global write-once map first, then the
+    // body-local flat writer — the lowerer recycles expression temps across
+    // the function, so an in-body `base + counter` spelled at two loops can
+    // share a slot whose global count exceeds one. The body-local read only
+    // fires when nothing in the body reads the slot before its write (the
+    // hoisted addressing replays the write's value).
+    let p = producerOfSlot(r);
+    if (p === undefined) {
+      const bw = bodyWriter.get(r);
+      if (bw !== undefined && bw.pos >= 0) {
+        let readBefore = false;
+        for (let p2 = 0; p2 < bw.pos; p2++) {
+          if (readsOf(body[p2]!).includes(r)) {
+            readBefore = true;
+            break;
+          }
+        }
+        if (!readBefore) p = bw.instr;
+      }
+    }
     if (p === undefined || p.k !== "binop" || p.op !== "add" || p.wasm !== "i32") {
       return { reason: "access index is not the counter" };
     }
+    // The index add is the site's own addressing (`base + counter`) — the
+    // rewrite re-emits it over the window images (recvIdxArgs); the body
+    // walk must not try to plan it as a lane op.
+    chainInstrs.add(p);
     const lhs = resolveSlot(p.lhs);
     const rhs = resolveSlot(p.rhs);
     let baseSide: number;
@@ -1404,7 +1583,16 @@ function recognize(
     const bl = fn.locals[baseSide];
     if (bl === undefined || bl.heap || bl.wasm !== "i32") return { reason: "offset base is not invariant" };
     if (baseSide === k || baseSide === end) return { reason: "offset base is not invariant" };
-    if (loopWrites.has(baseSide)) return { reason: "offset base is not invariant" };
+    if (loopWrites.has(baseSide)) {
+      // THE COMPUTED BASE: the base side is a write-once binop chain over
+      // loop-stable leaves — hoist it (the negative synthetic slot names the
+      // template; the build materializes the chains into fresh prelude
+      // temps and substitutes). Anything else written in the subtree stays
+      // refused — a base that changes per iteration has no hoisted value.
+      const chain = chainOperandOf(baseSide, 0);
+      if (chain === undefined || chain.kind !== "node") return { reason: "offset base is not invariant" };
+      return { base: { kind: "local", slot: chain.node.dst } };
+    }
     return { base: { kind: "local", slot: baseSide } };
   };
 
@@ -1418,6 +1606,10 @@ function recognize(
       recvBase.set(recv, base);
       return true;
     }
+    // A store-free body (the reduction) has no (write, read) pair to align
+    // — its sites may each carry their own base (the chol walk's `a[i*n+t]`
+    // and `a[j*n+t]`), every window's own conjunct carries its range.
+    if (reduce !== undefined) return true;
     return sameBase(prev, base);
   };
 
@@ -1641,6 +1833,16 @@ function recognize(
     sawFixSite = true;
     return "handled";
   };
+  // The chain pre-scan: every plain access site's index resolved before the
+  // walk, so the computed-base chains' binops (which the walk would
+  // otherwise meet before their site does) are already recorded and the
+  // walk skips them. Pure: the planning itself runs again at each site.
+  for (const ins of body) {
+    if (ins.k !== "call") continue;
+    if (flavorOfGet(ins) === undefined && flavorOfSet(ins) === undefined) continue;
+    if (sliceSiteOf(ins, false) !== undefined) continue; // slice sites ride their view words
+    siteBaseOf(ins.args[1]!);
+  }
   for (let p = 0; p < body.length; p++) {
     const ins = body[p]!;
     if (p === stepPos) continue;
@@ -1718,6 +1920,9 @@ function recognize(
       }
       case "binop":
       case "unop": {
+        // A computed-base chain node: the prelude recomputes it (THE
+        // COMPUTED BASE); the walk skips it like the slice plumbing.
+        if (ins.k === "binop" && chainInstrs.has(ins)) continue;
         // An op nobody consumes is dead pure computation — it stays scalar
         // in the tail; the main loop's dataflow carries only consumed values.
         // (The horizontal add itself is skipped above; every op it transitively
@@ -1968,6 +2173,7 @@ function recognize(
       minBound: [],
       discharged: 0,
       fix: fixBound,
+      baseChains: [],
       reduce:
         reduce === undefined
           ? undefined
@@ -2072,42 +2278,94 @@ function recognize(
   if (gapReason !== undefined) return fail(gapReason);
   const minBound: Plan["minBound"] = [];
   let discharged = 0;
-  for (const recv of receivers) {
-    // X's own proof — `end == len(X)` at loop entry — covers only its
-    // exact-index windows; an offset site on the bound's own receiver takes
-    // the widened conjunct like any other offset receiver.
-    if (recv === x && recvBase.get(recv)?.kind !== "local" && recvBase.get(recv)?.kind !== "const") continue;
-    // A slice view (a non-heap group local with recognized sites) hoists its
-    // own len word; a plain receiver hoists its carrier's len call.
-    const isView = sliceViews.has(recv) && (fn.locals[recv]?.heap) !== true;
-    if (isView) {
-      minBound.push({ local: recv, view: true, lenFunc: "rho_array_len" });
-      continue;
+  // The slice views ride the bound (no prelude of their own); the plain
+  // receivers take the min-bound entries per (receiver, base) pair — one
+  // base per receiver on the store shapes (noteSiteBase enforced it), and
+  // per distinct base on the store-free reductions (`a[i*n+t]` beside
+  // `a[j*n+t]`: two conjuncts on one receiver, each carrying its window's
+  // range).
+  for (const recv of sliceViews) {
+    if (recv === x) continue; // the bound view rides the loop's own end
+    minBound.push({ local: recv, view: true, lenFunc: "rho_array_len" });
+  }
+  {
+    const seenPair = new Set<string>();
+    const pairs: { recv: number; base: SiteBase | undefined }[] = [];
+    for (const load of vectors.values()) {
+      if (load.kind !== "load" || load.view !== undefined) continue;
+      const key = `${load.recv}:${JSON.stringify(load.base ?? null)}`;
+      if (seenPair.has(key)) continue;
+      seenPair.add(key);
+      pairs.push({ recv: load.recv, base: load.base });
     }
-    const base = recvBase.get(recv);
-    if (base !== undefined && base.kind !== "exact") {
-      // The offset windows' range law: `i + step <= len(Y) - base`, gated
-      // by `base >= 0` for a runtime base — no build proof or guard
-      // discharge covers `base + i + step`.
-      minBound.push({
-        local: recv,
-        view: false,
-        lenFunc: recvCarrier.get(recv) === "bytes" ? "rho_bytes_len" : "rho_array_len",
-        base,
-      });
-      continue;
+    for (const store of stores) {
+      if (store.view !== undefined) continue;
+      const key = `${store.recv}:${JSON.stringify(store.base ?? null)}`;
+      if (seenPair.has(key)) continue;
+      seenPair.add(key);
+      pairs.push({ recv: store.recv, base: store.base });
     }
-    // The guard discharge: a scanned-stretch guard proved `len(recv) >= end`
-    // at loop entry (the checked wrapper's own BufferTooSmall /
-    // LengthMismatch check), so the main condition's `i + step <= end`
-    // bounds this receiver's windows through the proven fact and the
-    // stretch's length stability — no prelude conjunct of its own.
-    if (guardFacts.get(recv) === true) {
-      discharged++;
-      continue;
+    for (const pair of pairs) {
+      const recv = pair.recv;
+      const base = pair.base;
+      // X's own proof — `end == len(X)` at loop entry — covers only its
+      // exact-index windows; an offset site on the bound's own receiver takes
+      // the widened conjunct like any other offset receiver.
+      if (recv === x && base === undefined) continue;
+      if (base !== undefined && base.kind !== "exact") {
+        // The offset windows' range law: `i + step <= len(Y) - base`, gated
+        // by `base >= 0` for a runtime base — no build proof or guard
+        // discharge covers `base + i + step`.
+        minBound.push({
+          local: recv,
+          view: false,
+          lenFunc: recvCarrier.get(recv) === "bytes" ? "rho_bytes_len" : "rho_array_len",
+          base,
+        });
+        continue;
+      }
+      // The guard discharge: a scanned-stretch guard proved `len(recv) >= end`
+      // at loop entry (the checked wrapper's own BufferTooSmall /
+      // LengthMismatch check), so the main condition's `i + step <= end`
+      // bounds this receiver's windows through the proven fact and the
+      // stretch's length stability — no prelude conjunct of its own.
+      if (guardFacts.get(recv) === true) {
+        discharged++;
+        continue;
+      }
+      if (x !== undefined && proveReceiver(fn, recv, x, producerOfSlot)) continue;
+      minBound.push({ local: recv, view: false, lenFunc: recvCarrier.get(recv) === "bytes" ? "rho_bytes_len" : "rho_array_len" });
     }
-    if (x !== undefined && proveReceiver(fn, recv, x, producerOfSlot)) continue;
-    minBound.push({ local: recv, view: false, lenFunc: recvCarrier.get(recv) === "bytes" ? "rho_bytes_len" : "rho_array_len" });
+  }
+
+  // The computed bases, materialized for the build: every distinct template
+  // (its `dst` is the synthetic slot the site bases carry) becomes one
+  // chain; children first, so the build can emit in list order.
+  const baseChains: BaseChainNode[] = [];
+  {
+    const emitted = new Set<number>();
+    const pending = [...templates.values()];
+    let progress = true;
+    while (pending.length > 0 && progress) {
+      progress = false;
+      for (let i = pending.length - 1; i >= 0; i--) {
+        const node = pending[i]!;
+        const ready = (o: TplOperand): boolean =>
+          o.kind !== "node" || emitted.has(o.node.dst);
+        if (!ready(node.lhs) || !ready(node.rhs)) continue;
+        pending.splice(i, 1);
+        progress = true;
+        const toOperand = (o: TplOperand): ChainOperand =>
+          o.kind === "slot"
+            ? { kind: "slot", slot: o.slot }
+            : o.kind === "const"
+              ? { kind: "const", value: o.value, wasm: o.wasm }
+              : { kind: "node", dst: o.node.dst };
+        emitted.add(node.dst);
+        baseChains.push({ dst: node.dst, op: node.op, wasm: "i32", lhs: toOperand(node.lhs), rhs: toOperand(node.rhs) });
+      }
+    }
+    if (pending.length > 0) return fail("offset base is not invariant"); // unreachable: chains are finite trees
   }
 
   return {
@@ -2128,6 +2386,7 @@ function recognize(
     minBound,
     discharged,
     fix: undefined,
+    baseChains,
     reduce:
       reduce === undefined
         ? undefined
@@ -2831,19 +3090,64 @@ function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
   if (plan.fix !== undefined) return buildFixRewrite(fn, plan);
   const { k, end, step, flavor, fam, vectors, stores, align, minBound, reduce } = plan;
   const lanes: SimdLanes = fam;
-  const loadName = `rho_simd_${flavor === "bytes" ? "bytes_" : ""}load_${lanes}_unchecked`;
-  const storeName = `rho_simd_${flavor === "bytes" ? "bytes_" : ""}store_${lanes}_unchecked`;
 
   const newLocal = (name: string, wasm: "i32" | "f32" | "f64" | "i64" | "v128"): number =>
     newTempLocal(fn, name, wasm);
+  const prelude: IrInstr[] = [];
+
+  // THE COMPUTED BASE materialization: one fresh temp per distinct chain
+  // (children emit first — the recognizer ordered the list so), computed at
+  // the very top of the prelude; every synthetic base slot then names its
+  // temp, and the substitution rewrites the plan's site bases in place
+  // before any of the readers below run. Exact because every leaf is
+  // loop-stable: the prelude's recomputation is the scalar's own value.
+  if (plan.baseChains.length > 0) {
+    const temps = new Map<number, number>();
+    for (const node of plan.baseChains) {
+      const t = newLocal("$vec.base", "i32");
+      temps.set(node.dst, t);
+    }
+    const operandOf = (o: ChainOperand, out: IrInstr[]): number => {
+      if (o.kind === "slot") return o.slot;
+      if (o.kind === "node") return temps.get(o.dst)!;
+      const cT = newLocal("$vec.basec", "i32");
+      out.push({ k: "const", dst: cT, wasm: "i32", value: o.value });
+      return cT;
+    };
+    for (const node of plan.baseChains) {
+      const t = temps.get(node.dst)!;
+      const lhs = operandOf(node.lhs, prelude);
+      const rhs = operandOf(node.rhs, prelude);
+      prelude.push({ k: "binop", dst: t, op: node.op as never, wasm: "i32", lhs, rhs });
+    }
+    const sub = (b: SiteBase): SiteBase => {
+      if (b.kind !== "local" || b.slot >= 0) return b;
+      const t = temps.get(b.slot);
+      if (t === undefined) return b;
+      return { kind: "local", slot: t };
+    };
+    for (const recv of minBound) {
+      if (recv.base !== undefined) recv.base = sub(recv.base) as typeof recv.base;
+    }
+    for (const s of stores) {
+      if (s.base !== undefined) s.base = sub(s.base);
+    }
+    for (const v of vectors.values()) {
+      if (v.kind === "load" && v.base !== undefined) v.base = sub(v.base);
+    }
+    for (const pair of align) {
+      pair.w = sub(pair.w);
+      pair.r = sub(pair.r);
+    }
+  }
+  const loadName = `rho_simd_${flavor === "bytes" ? "bytes_" : ""}load_${lanes}_unchecked`;
+  const storeName = `rho_simd_${flavor === "bytes" ? "bytes_" : ""}store_${lanes}_unchecked`;
 
   /** Attach a source span only when there is one (exactOptionalPropertyTypes). */
   const withSpan = (instr: IrInstr, span: { start: number; end: number } | undefined): IrInstr => {
     if (span === undefined) return instr;
     return { ...instr, span } as IrInstr;
   };
-
-  const prelude: IrInstr[] = [];
 
   // -- the window-alignment prelude: one conjunct per (write, read) pair,
   //    `(w - r) mod step == 0`, computed once here and ANDed into the main
