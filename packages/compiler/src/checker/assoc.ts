@@ -803,8 +803,53 @@ return class extends Base {
     const head = expr.segments[0]!;
     const hops = expr.segments.slice(1);
     if (hops.length > 2) return undefined;
+    // `Self.MEMBER` inside an impl body or a trait default body: the read
+    // resolves through the active trait context (or the one trait of the
+    // impl target declaring the const). Without that context `Self` names
+    // no type here and the ordinary paths speak.
+    if (head === "Self") {
+      if (this.currentSelfType === undefined && this.assocTraitContext === undefined) return undefined;
+      if (hops.length !== 1) return undefined;
+      const member = hops[0]!;
+      const resolved = this.resolveSelfConstTrait(member, expr.span);
+      if (resolved === undefined) return { kind: "error" };
+      const value = this.assocConstValueFor(resolved.traitName, resolved.concrete, member, expr.span);
+      if (value === undefined) return { kind: "error" };
+      const declared = this.traits.get(resolved.traitName)?.assocConsts?.find((m) => m.name === member);
+      const readType = declared !== undefined ? this.resolveTypeExpr(declared.type) : undefined;
+      if (readType === undefined || readType.kind !== "prim") return { kind: "error" };
+      this.assocConstReads.set(expr, { value, typeName: readType.name });
+      return readType;
+    }
     const bound = this.activeBounds?.find((b) => b.param === head);
-    if (bound === undefined) return undefined;
+    if (bound === undefined) {
+      // An unbounded type parameter of the generic instance: `T.TAG` and
+      // `T.Compute.LANES` are associated-const reads that lack their bound,
+      // so refuse with the bound voice — never the enum-constructor probe's
+      // `unknown enum 'T'`.
+      if (this.typeBindings?.has(head) === true) {
+        if (hops.length === 1) {
+          const member = hops[0]!;
+          const known = this.assocConstProviderAnywhere(member);
+          const hint = known !== undefined ? ` — '${member}' is an associated const of trait '${known}': add ': ${known}' to '${head}'` : "";
+          this.error(
+            `type parameter '${head}' has no bound providing the associated const '${member}'; a const of a type parameter must come from one of its trait bounds${hint}`,
+            expr.span,
+            "E0230",
+          );
+          return { kind: "error" };
+        }
+        if (hops.length === 2) {
+          this.error(
+            `the projection '${expr.segments.join(".")}' needs a bound: type parameter '${head}' names no trait, and a projection reads a bound trait's associated const — add ': <the trait>' to '${head}' on the declaration`,
+            expr.span,
+            "E0230",
+          );
+          return { kind: "error" };
+        }
+      }
+      return undefined;
+    }
     // One hop (`T.TAG`): the const through the head's bounds, supertraits
     // included. Two hops (`T.Compute.LANES`): the first hop names an
     // associated TYPE of the head's bounds, the second a const of the
@@ -928,6 +973,95 @@ return class extends Base {
   }
 
   /**
+   * The trait and implementing type a `Self.<member>` associated-const read
+   * resolves through: the active trait context when one is set (a
+   * supertrait's member included), otherwise the one trait declaring the
+   * const that the current `Self` type implements. Reports the refusals
+   * itself and answers undefined when the spelling names nothing.
+   */
+  resolveSelfConstTrait(member: string, span: Span): { traitName: string; concrete: RhoType } | undefined {
+    // Inside an impl body: the trait is the active context when one is
+    // set, otherwise the one trait declaring the const that the type
+    // implements. Outside an impl `Self` names no type, and the spelling
+    // refuses with the scope named.
+    if (this.currentSelfType === undefined && this.assocTraitContext === undefined) {
+      this.error(
+        `'Self.${member}' names nothing here — 'Self' resolves inside an impl block, and a plain function's body reads a bound trait's const through its own type parameter: write '[T: Buf]' on the declaration and 'T.${member}' at the site`,
+        span,
+        "E0230",
+      );
+      return undefined;
+    }
+    if (this.currentSelfType === undefined) {
+      // Under an active trait context but with no Self type to answer
+      // through — unreachable in a healthy compile; guarded honestly.
+      this.error(
+        `'Self.${member}' names no implementing type here — the projection reads the binding of the impl being checked`,
+        span,
+        "E0230",
+      );
+      return undefined;
+    }
+    const concrete = this.currentSelfType;
+    let traitName = this.assocTraitContext;
+    // The active trait context reaches its supertraits' members too:
+    // `Self.CAP` written in a subtrait's requirement or default over a
+    // supertrait declaring the const names that supertrait's binding.
+    if (
+      traitName !== undefined &&
+      this.traits.has(traitName) &&
+      this.assocMemberOf(this.traits.get(traitName)!, member) !== "const"
+    ) {
+      const supers = this.supertraitClosure(traitName).filter(
+        (t) => this.traits.has(t) && this.assocMemberOf(this.traits.get(t)!, member) === "const",
+      );
+      if (supers.length === 1) traitName = supers[0]!;
+      else if (supers.length > 1) {
+        this.error(
+          `'Self.${member}' is ambiguous: traits ${supers.map((t) => `'${t}'`).join(" and ")} each declare an associated const '${member}'`,
+          span,
+          "E0230",
+        );
+        return undefined;
+      }
+    }
+    if (traitName === undefined) {
+      const selfName = typeName(concrete);
+      const candidates: string[] = [];
+      for (const [trait, byType] of this.assocConstBindings) {
+        if (byType.has(selfName) && this.assocMemberOf(this.traits.get(trait)!, member) === "const") {
+          candidates.push(trait);
+        }
+      }
+      if (candidates.length === 1) traitName = candidates[0]!;
+      else {
+        this.error(
+          candidates.length === 0
+            ? `'Self.${member}' names no associated const of '${selfName}' — the projections resolve through a trait impl of the type that declares the member`
+            : `'Self.${member}' is ambiguous: traits ${candidates.map((t) => `'${t}'`).join(" and ")} each declare an associated const '${member}'`,
+          span,
+          "E0230",
+        );
+        return undefined;
+      }
+    }
+    return { traitName, concrete };
+  }
+
+  /**
+   * The trait whose associated-const declaration owns `member` anywhere in
+   * the trait table — the hint the unbound-parameter refusal names. Answers
+   * undefined when none or several declare it.
+   */
+  assocConstProviderAnywhere(member: string): string | undefined {
+    const found: string[] = [];
+    for (const [traitName, traitDecl] of this.traits) {
+      if ((traitDecl.assocConsts ?? []).some((m) => m.name === member)) found.push(traitName);
+    }
+    return found.length === 1 ? found[0] : undefined;
+  }
+
+  /**
    * The compile-time value of the associated const `Head.Member`: the same
    * resolution the type projection follows, folded once per (trait, type,
    * member) and cached in the binding. Only the integral scalar families
@@ -938,71 +1072,10 @@ return class extends Base {
     let traitName: string | undefined;
     let concrete: RhoType | undefined;
     if (head === "Self") {
-      // Inside an impl body: the trait is the active context when one is
-      // set, otherwise the one trait declaring the const that the type
-      // implements. Outside an impl `Self` names no type, and the spelling
-      // refuses with the scope named.
-      if (this.currentSelfType === undefined && this.assocTraitContext === undefined) {
-        this.error(
-          `'Self.${member}' names nothing here — 'Self' resolves inside an impl block, and a plain function's body reads a bound trait's const through its own type parameter: write '[T: Buf]' on the declaration and 'T.${member}' at the site`,
-          span,
-          "E0230",
-        );
-        return undefined;
-      }
-      if (this.currentSelfType === undefined) {
-        // Under an active trait context but with no Self type to answer
-        // through — unreachable in a healthy compile; guarded honestly.
-        this.error(
-          `'Self.${member}' names no implementing type here — the projection reads the binding of the impl being checked`,
-          span,
-          "E0230",
-        );
-        return undefined;
-      }
-      concrete = this.currentSelfType;
-      traitName = this.assocTraitContext;
-      // The active trait context reaches its supertraits' members too:
-      // `Self.CAP` written in a subtrait's requirement or default over a
-      // supertrait declaring the const names that supertrait's binding.
-      if (
-        traitName !== undefined &&
-        this.traits.has(traitName) &&
-        this.assocMemberOf(this.traits.get(traitName)!, member) !== "const"
-      ) {
-        const supers = this.supertraitClosure(traitName).filter(
-          (t) => this.traits.has(t) && this.assocMemberOf(this.traits.get(t)!, member) === "const",
-        );
-        if (supers.length === 1) traitName = supers[0]!;
-        else if (supers.length > 1) {
-          this.error(
-            `'Self.${member}' is ambiguous: traits ${supers.map((t) => `'${t}'`).join(" and ")} each declare an associated const '${member}'`,
-            span,
-            "E0230",
-          );
-          return undefined;
-        }
-      }
-      if (traitName === undefined) {
-        const selfName = typeName(concrete);
-        const candidates: string[] = [];
-        for (const [trait, byType] of this.assocConstBindings) {
-          if (byType.has(selfName) && this.assocMemberOf(this.traits.get(trait)!, member) === "const") {
-            candidates.push(trait);
-          }
-        }
-        if (candidates.length === 1) traitName = candidates[0]!;
-        else {
-          this.error(
-            candidates.length === 0
-              ? `'Self.${member}' names no associated const of '${selfName}' — the projections resolve through a trait impl of the type that declares the member`
-              : `'Self.${member}' is ambiguous: traits ${candidates.map((t) => `'${t}'`).join(" and ")} each declare an associated const '${member}'`,
-            span,
-            "E0230",
-          );
-          return undefined;
-        }
-      }
+      const resolved = this.resolveSelfConstTrait(member, span);
+      if (resolved === undefined) return undefined;
+      traitName = resolved.traitName;
+      concrete = resolved.concrete;
     } else {
       // A type-parameter head. Outside a generic instantiation (no active
       // bounds or bindings) — or under a head that is no bound parameter —
