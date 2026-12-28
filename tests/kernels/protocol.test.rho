@@ -14,8 +14,9 @@
 // narrow rows decode through the window form to exact answers, the
 // accumulator edges stay exact in the compute domain (32,769 in i16's
 // i32 compute, 65,539 in u16's), the checked division and remainder name
-// the zero divisor and the MIN/-1 overflow, and the saturating chain
-// clamps at every integer row's own bounds. The arithmetic set never
+// the zero divisor and the MIN/-1 overflow, the saturating mul saturates
+// at the signed minimum's corners, and the saturating chain clamps at
+// every integer row's own bounds. The arithmetic set never
 // instantiates over the mask row: bool implements Cell and nothing else,
 // and that absence is the tools leg's negative pin.
 
@@ -103,6 +104,52 @@ fn checkedCornerT[T: protocol.Integer](minV: T, negOne: T, one: T) -> i32 {
       }
     },
     Err(protocol.DivErr.DivZero) => {},
+  }
+  return score;
+}
+
+/// One saturating mul through the protocol face, one generic spelling
+/// for the concrete rows' corner checks.
+fn satMulT[T: protocol.Integer](a: T, b: T) -> T {
+  return T.saturatingMul(a, b);
+}
+
+/// The saturating mul at the signed minimum: the minimum's magnitude is
+/// one past the max and not representable in the row, so the magnitude
+/// guard's `absolute` wrapped there and never fired — min * 2 and
+/// min * min wrapped toward 0, min * -1 wrapped back to min. The cured
+/// default answers a minimum operand before the absolute: every product
+/// with it saturates to the sign's bound, min * 1 alone stays exact,
+/// and the mixed-sign boundary at half the minimum decides exact fit
+/// (min / 2 * 2 answers min itself, one below clamps to min) without
+/// ever forming the unrepresentable magnitude. Full score 255 at every
+/// signed row; the unsigned rows' minimum is zero and never reaches the
+/// branch.
+fn satMulCornerT[T: protocol.Integer](minV: T, maxV: T, negOne: T, two: T) -> i32 {
+  let mut score = 0;
+  if satMulT(minV, two) == minV {
+    score = score + 1;
+  }
+  if satMulT(two, minV) == minV {
+    score = score + 2;
+  }
+  if satMulT(minV, negOne) == maxV {
+    score = score + 4;
+  }
+  if satMulT(negOne, minV) == maxV {
+    score = score + 8;
+  }
+  if satMulT(minV, minV) == maxV {
+    score = score + 16;
+  }
+  if satMulT(minV, T.one()) == minV {
+    score = score + 32;
+  }
+  if satMulT(minV / two, two) == minV {
+    score = score + 64;
+  }
+  if satMulT(minV / two - T.one(), two) == minV {
+    score = score + 128;
   }
   return score;
 }
@@ -221,6 +268,32 @@ fn scalarChecks(mut s: test.Suite) {
     14,
     checkedCornerT[u64](0, 18446744073709551615u64, 1),
   );
+
+  // The saturating mul's MIN corners at the two signed rows (the narrow
+  // signed rows compute in i32 and ride the same answers): min * 2 and
+  // min * min clamp to min, min * -1 clamps to max, min * 1 stays min,
+  // and the mixed-sign boundary at half the minimum decides exact fit
+  // without forming the unrepresentable magnitude — the full score 255.
+  s.eq(
+    "i32's saturating mul MIN corners",
+    255,
+    satMulCornerT[i32](-2147483647 - 1, 2147483647, -1, 2),
+  );
+  s.eq(
+    "i64's saturating mul MIN corners",
+    255,
+    satMulCornerT[i64](-9223372036854775807 - 1, 9223372036854775807, -1, 2),
+  );
+
+  // The unsigned rows keep the plain clamp law: the maximum doubles onto
+  // the clamp and a small product passes through — the minimum branches
+  // never fire there, the unsigned minimum is zero.
+  s.eq(
+    "u32's saturating mul keeps the plain clamp",
+    4294967295u32,
+    satMulT[u32](4294967295u32, 2u32),
+  );
+  s.eq("u64's saturating mul passes through", 21u64, satMulT[u64](3u64, 7u64));
 
   // The mask row: bool's Cell face is scalar (bytes in, bool out).
   let mask: Array[byte] = [1, 0, 1, 1];
