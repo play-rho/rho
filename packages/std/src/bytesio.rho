@@ -145,9 +145,7 @@ pub fn skip(b: Bytes, pos: i32, n: i32) -> Result[i32, BioErr] {
 /// reading of the bytes. Callers validate `pos` and `n` first.
 pub fn loadLE(b: Bytes, pos: i32, n: i32) -> i64 {
   let mut v: i64 = 0;
-  let mut i = n;
-  while i > 0 {
-    i -= 1;
+  for i in (0..n).rev() {
     v = v << 8 | b[pos + i] as i64;
   }
   v

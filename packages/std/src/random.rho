@@ -709,8 +709,7 @@ impl Xo {
       a.push(x);
     }
     let mut cur = self;
-    let mut j = a.len() - 1;
-    while j >= 1 {
+    for j in (1..a.len()).rev() {
       let pick = cur.nextIntIn(0, j as i64);
       cur = pick.0;
       let k = pick.1 as i32;
@@ -718,7 +717,6 @@ impl Xo {
       let other = a[k];
       a[j] = other;
       a[k] = tmp;
-      j -= 1;
     }
     Shuffled { state: cur, items: a }
   }

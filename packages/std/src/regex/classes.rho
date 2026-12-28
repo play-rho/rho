@@ -78,10 +78,8 @@ fn normalizeRanges(ranges: Array[CharRange]) -> Array[CharRange] {
       at -= 1;
     }
     sorted.push(CharRange { lo: 0, hi: 0 });
-    let mut j = sorted.len() - 1;
-    while j > at {
+    for j in (at + 1..sorted.len()).rev() {
       sorted[j] = sorted[j - 1];
-      j -= 1;
     }
     sorted[at] = r;
   }
