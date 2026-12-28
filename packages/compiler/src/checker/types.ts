@@ -315,6 +315,11 @@ return class extends Base {
    */
   noteRedundantWideningCast(expr: Expr, slot: RhoType): void {
     if (expr.kind !== "CastExpr" || slot.kind !== "prim") return;
+    // A synthetic cast carries a zero-width span (the range walk's i64
+    // widening and the show printers' conversions are built, not written):
+    // it is no source spelling to warn about, and its offset 0 would fall
+    // inside the root module's span.
+    if (expr.span.start === expr.span.end) return;
     const inner = this.typeOf.get(expr.expr);
     if (inner === undefined || inner.kind !== "prim") return;
     const target = expr.targetType;
