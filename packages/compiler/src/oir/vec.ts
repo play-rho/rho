@@ -1,17 +1,17 @@
 /**
- * The element-wise loop vectorizer on the structured-SSA substrate — the
- * migration's last pass (spec/internals/optimization-ir.md, decision 4,
- * step 7). This module is the pass's
- * LEGALITY half moved onto the declared analyses; the op vocabulary and
- * the emission shapes it spells are the shared vectorizer law it reads
- * from `../vec.js` (the lane tables, the flavor/carrier classifiers, the
- * budgets, the window-call spellings), so both engines map body ops onto
- * exactly the same lane surface and refuse with exactly the same reason
- * texts.
+ * The element-wise loop vectorizer on the structured-SSA substrate —
+ * the pipeline's only vectorizer since the flip
+ * (spec/internals/optimization-ir.md, decision 4, step 7). This module is
+ * the pass's LEGALITY half moved onto the declared analyses; the op
+ * vocabulary and the emission shapes it spells are the shared vectorizer
+ * law it reads from `./mirvec.js` (the lane tables, the flavor/carrier
+ * classifiers, the budgets, the window-call spellings), so the proof and
+ * the emission map body ops onto exactly the same lane surface and refuse
+ * with exactly the same reason texts.
  *
  * THE SHAPE OF THE PASS. Per function: `lowerToOir` converts the body; a
- * function the conversion bails on takes the legacy vectorizer's own
- * module walk (`rewriteFunc`) — the ADR's all-or-nothing law, exactly one
+ * function the conversion bails on takes the MIR vectorizer's own
+ * per-function treatment (`mirvec.ts`) — the all-or-nothing law, exactly one
  * vectorizer per function, the same split the oir-constprop step spelled.
  * On the form, every `while` became a loop of the tree (no function
  * declines for a loop), and each loop is judged by the substrate queries:
@@ -153,7 +153,7 @@ import {
   type Flavor,
   type LaneFam,
   type VectorizeRemark,
-} from "../vec.js";
+} from "./mirvec.js";
 
 /* ------------------------------------------------------------------ */
 /* The plan                                                            */

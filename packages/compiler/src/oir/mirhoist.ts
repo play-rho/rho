@@ -119,9 +119,9 @@
  * parity and the RC balance are untouched.
  */
 
-import { IrFunc, IrInstr, IrLocal, IrModule } from "./ir.js";
-import { userFnNamesOf, type AnalysisCache } from "./analyses.js";
-import { walkInstrs, writerOf } from "./irwalk.js";
+import { IrFunc, IrInstr, IrLocal, IrModule } from "../ir.js";
+import { userFnNamesOf, type AnalysisCache } from "../analyses.js";
+import { walkInstrs, writerOf } from "../irwalk.js";
 
 /** Element-access helpers whose call can never write an object header. */
 const HEADER_NEUTRAL: ReadonlySet<string> = new Set(
@@ -428,14 +428,6 @@ function readsPtr(func: string): boolean {
   return !func.includes("_len");
 }
 
-export function hoistInvariantAccess(module: IrModule, analyses?: AnalysisCache): void {
-  // A user function sharing a helper's name would make the scan treat a
-  // mutating call as a header-neutral read; such a module is not hoisted.
-  const userFns = userFnNamesOf(module, analyses);
-  for (const fn of module.funcs) {
-    hoistInvariantAccessInFunc(fn, userFns);
-  }
-}
 
 /**
  * The pass's per-function treatment, exported for the OIR pass's bail

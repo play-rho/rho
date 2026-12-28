@@ -6,17 +6,14 @@
  * The invariant that shapes this driver — the one the pipeline's
  * configuration law rests on:
  *
- *   THE OIR PASS IS THE CONSTPROP STEP. When the pipeline runs with
- *   `optPipeline: "oir"`, this pass replaces the MIR constprop for every
- *   function it can model (lowerToOir → foldAndGvn → legalizeOir, the
- *   legalized body spliced back in place of the original), and a function
- *   whose conversion bails falls back to the MIR constprop pass's own
- *   per-function treatment INSIDE this pass — the legacy module walk never
- *   runs beside it. Exactly one constprop path touches any one function:
- *   the OIR rewrite for a modeled function, the MIR pass for a bailed
- *   one, never both. The legacy pipeline (the default `optPipeline:
- *   "legacy"`) runs the MIR pass alone and is byte-identical to the
- *   pipeline this record found.
+ *   THIS PASS IS THE PIPELINE'S CONSTPROP STEP — the only one since the
+ *   flip. Every function the substrate can model rides it whole
+ *   (lowerToOir → foldAndGvn → legalizeOir, the legalized body spliced
+ *   back in place of the original); a function whose conversion bails
+ *   falls back to the MIR constprop treatment INSIDE this pass
+ *   (`mirconstprop.ts`'s per-function walk). Exactly one constprop path
+ *   touches any one function: the substrate rewrite for a modeled
+ *   function, the MIR treatment for a bailed one, never both.
  *
  * The bail is the normal path for a body the substrate does not yet
  * model: the original body compiles unchanged through the MIR pass's
@@ -33,10 +30,41 @@
  */
 
 import type { IrModule } from "../ir.js";
-import { propagateConstantsInFunc, type ConstPropResult } from "../constprop.js";
+import { propagateConstantsInFunc } from "./mirconstprop.js";
 import { lowerToOir, OirBail } from "./form.js";
 import { foldAndGvn } from "./fold.js";
 import { legalizeOir } from "./legalize.js";
+
+/** The constprop step's counters: the result shape the compile result
+ * carries (the MIR treatment's own counts folded in — the pipeline's one
+ * constprop, whichever spelling a function took). */
+export interface ConstPropResult {
+  /** Operations replaced by a folded constant. */
+  folded: number;
+  /** Redundant computations rewritten to a copy of the first. */
+  cse: number;
+  /**
+   * Constant-table entries COPIED at control-flow splits and joins. The
+   * tables are shared copy-on-write across arms, so the arm splits copy
+   * none, whatever the arm count; the counter exists so a regression
+   * back to per-arm cloning is a visible, pinnable number instead of a
+   * silent wall change (the arm-count sharing pin reads it). The one
+   * deliberate copy the law keeps, the blockScope multi-exit snapshot's
+   * own-delta copy (childFrozen), lands here too — never proportional to
+   * an arm count, never hidden.
+   */
+  clonedEntries: number;
+  /**
+   * The conversion split: the functions whose conversion succeeded and
+   * the ones that bailed to the MIR treatment, with the per-reason bail
+   * tally (reason code -> function count — the census law: a shrinking
+   * bail set must not hide inside one aggregate number). The
+   * differential gate's census reads it.
+   */
+  oirFuncs?: number;
+  bailedFuncs?: number;
+  bailReasons?: Record<string, number>;
+}
 
 /** The pass's tally: the rewrite counts (OIR's and the bail fallback's
  * together, the shape the MIR result carries) plus the conversion split. */

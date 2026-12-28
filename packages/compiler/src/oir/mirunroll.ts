@@ -53,8 +53,8 @@
  * Deterministic like every pass: same IR in, same IR out.
  */
 
-import { IrFunc, IrInstr, IrModule } from "./ir.js";
-import { applyListEdits, writerOf, walkInstrs, scalarKind, collectWrites, readCount, type ListEdit } from "./irwalk.js";
+import { IrFunc, IrInstr, IrModule } from "../ir.js";
+import { applyListEdits, writerOf, walkInstrs, scalarKind, collectWrites, readCount, type ListEdit } from "../irwalk.js";
 
 /** Element-get base names the body's calls may have. */
 const GET_BASES: ReadonlySet<string> = new Set([
@@ -86,11 +86,6 @@ const MAX_FULL_TRIP = 64;
 /** Largest straight-line body the full unroll may emit, in IR instructions. */
 const MAX_FULL_INSTRS = 512;
 
-export function unrollCountingLoops(module: IrModule): void {
-  for (const fn of module.funcs) {
-    unrollCountingLoopsInFunc(fn);
-  }
-}
 
 /**
  * The pass's per-function treatment, exported for the OIR pass's bail

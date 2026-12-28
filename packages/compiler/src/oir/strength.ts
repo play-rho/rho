@@ -3,12 +3,11 @@
  * reduction, its PROOF on the structured-SSA form, its application on the
  * MIR body (spec/internals/optimization-ir.md, decision 4, step 5).
  *
- * The driver law is the hoist step's: THE OIR PASS IS THE STRENGTH STEP.
- * When the pipeline runs with `optPipeline: "oir"`, this pass replaces
- * the MIR strength's judgment for every function the substrate can model,
- * and a function the conversion bails on falls back to the MIR pass's own
- * per-function treatment — exactly one strength path touches any one
- * function. The application stays on MIR for the reason the hoist step's
+ * The driver law is the hoist step's: THIS PASS IS THE PIPELINE'S
+ * STRENGTH STEP — the only one since the flip. Every function the
+ * substrate can model rides it; a function the conversion bails on falls
+ * back to the MIR strength's own per-function treatment (`mirstrength.ts`)
+ * — exactly one strength path touches any one function. The application stays on MIR for the reason the hoist step's
  * header records in full: a post-insert body cannot take the
  * convert -> legalize round-trip (the legalizer's homing law plans
  * carrier drops through rc-insert, which has already run). The form is
@@ -59,7 +58,7 @@ import { lowerToOir, OirBail } from "./form.js";
 import type { OirFunc, OirInstr, OirValue } from "./form.js";
 import { loopTreeOf } from "./looptree.js";
 import type { OirLoop } from "./looptree.js";
-import { reduceInductionAddressesInFunc } from "../strength.js";
+import { reduceInductionAddressesInFunc } from "./mirstrength.js";
 
 /** The pass's tally: the rewrite counts plus the conversion split. */
 export interface OirStrengthResult {

@@ -5,7 +5,7 @@ import { compile, instantiateRho } from "../src/index.js";
 import { parse } from "../src/parser.js";
 import { checkModule } from "../src/checker.js";
 import { lowerModule } from "../src/lower.js";
-import { reduceInductionAddresses } from "../src/strength.js";
+import { oirReduceInductionAddresses } from "../src/oir/strength.js";
 import { pipelineConfigOf, runPassPipeline } from "../src/pipeline.js";
 import type { IrModule } from "../src/ir.js";
 import {
@@ -290,7 +290,7 @@ ${buildList(8)}
  * reads ~4x per 4x (linear band) and 136.4ms at the same point under the
  * same load; the bound keeps ~3.7x headroom over that loaded reading while
  * still breaching on the pre-fix family. This pin drives the pass directly
- * — the IR is built untimed, only `reduceInductionAddresses` is timed —
+ * — the IR is built untimed, only the strength step is timed —
  * because a whole-compile cadence pin on this shape reads the RC pass's
  * merge dataflow (an acquitted shape) and blames the wrong pass.
  */
@@ -335,15 +335,14 @@ describe("strength: the pass scales", () => {
         "tailrec",
         "inline",
         "devirt",
-        "constprop",
-        "bounds",
+        "oir-constprop",
+        "oir-bounds",
         "bulkfill",
         "bulkcopy",
         "presize",
-        "lcgunroll",
-        "unroll",
+        "oir-lcgunroll",
         "rc-insert",
-        "hoist",
+        "oir-hoist",
       ],
     });
     return ir;
@@ -357,13 +356,13 @@ describe("strength: the pass scales", () => {
   function timedPassMs(nLoops: number): number {
     const ir = buildStrengthInput(nLoops);
     const t0 = performance.now();
-    reduceInductionAddresses(ir);
+    oirReduceInductionAddresses(ir);
     return performance.now() - t0;
   }
 
   /** The churn probe's reference workload (a fixed pass run, fresh IR). */
   const passProbe = (): void => {
-    reduceInductionAddresses(buildStrengthInput(PROBE_LOOPS));
+    oirReduceInductionAddresses(buildStrengthInput(PROBE_LOOPS));
   };
 
   it("many array loops keep the pass far under the ceiling", (t) => {

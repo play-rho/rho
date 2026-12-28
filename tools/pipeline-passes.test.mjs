@@ -1,6 +1,7 @@
 /**
  * The per-pass owner/status table's drift pin (spec/internals/pipeline.md,
- * "The pass registry: owner and status" — item 169's status-table law).
+ * "The pass registry: owner and status" — item 169's status-table law,
+ * regenerated at the flip: one pipeline, no engine axis).
  *
  * The pipeline's pass registry (`PIPELINE_PASSES` in
  * packages/compiler/src/pipeline.ts) is the source of truth for what runs;
@@ -11,11 +12,13 @@
  *   added without its table row, or a row left behind by a rename, reds;
  * - each row's phase and dialect cells spell the descriptor's values;
  * - each row's engines cell agrees with the registry's own inclusion
- *   gates, evaluated at the speed level under both pipeline engines with
- *   the flag-gated passes' switches off: the vocabulary is the table's
- *   cell set ("both engines" / "legacy side" / "oir side" /
- *   "flag-gated"), and a pass whose prerequisites name the SIMD tier
- *   says so in the cell.
+ *   gates, evaluated with the switch-bearing passes' switches off (the
+ *   A/B bag's defaults): the vocabulary is the table's cell set
+ *   ("both levels" / "speed only" / "flag-gated"), and a pass whose
+ *   prerequisites name the SIMD tier says so in the cell. The migration's
+ *   engine cells ("legacy side" / "oir side") died with the flip — a
+ *   descriptor gated on anything but the level, the tier and the build
+ *   faces is a table drift the pin names.
  *
  * The owner and status columns are prose and stay hand-checked; the
  * columns this pin reads are the ones a descriptor carries in code.
@@ -43,18 +46,19 @@ const tableRows = tableText
 const compiler = await import(pathToFileURL(join(REPO, "packages/compiler/dist/src/pipeline.js")).href);
 const { PIPELINE_PASSES } = compiler;
 
-/** The engines cell the registry's own gates answer: the speed level
- * under both pipeline engines, the flag-gated switches off, the SIMD tier
- * on. Four classes, the table's vocabulary. */
+/** The engines cell the registry's own gates answer: the levels the
+ * pass runs at (the switch-bearing gates read the A/B bag's absent
+ * defaults, so a switch-bearing pass reads "flag-gated" exactly as the
+ * table's vocabulary spells), the SIMD tier on. Three classes, the
+ * table's vocabulary. */
 function enginesCellOf(pass) {
   const features = new Set(["simd"]);
-  const legacy = { level: "speed", optPipeline: "legacy", features };
-  const oir = { level: "speed", optPipeline: "oir", features };
-  const runsLegacy = pass.included ? pass.included(legacy) : true;
-  const runsOir = pass.included ? pass.included(oir) : true;
-  if (runsLegacy && runsOir) return "both engines";
-  if (runsLegacy) return "legacy side";
-  if (runsOir) return "oir side";
+  const speed = { level: "speed", features };
+  const size = { level: "size", features };
+  const runsSpeed = pass.included ? pass.included(speed) : true;
+  const runsSize = pass.included ? pass.included(size) : true;
+  if (runsSpeed && runsSize) return "both levels";
+  if (runsSpeed) return "speed only";
   return "flag-gated";
 }
 

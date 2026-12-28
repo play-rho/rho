@@ -322,7 +322,6 @@ export interface ProjectOptions {
    * its drivers. `--opt none` is unaffected at every spelling — the
    * scalar oracle both engines are debugged against.
    */
-  optPipeline?: "legacy" | "oir";
   /**
    * Internal switch for the interprocedural devirtualization pass (default
    * on): the callee whose provable arguments the caller-side facts carry is

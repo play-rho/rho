@@ -60,8 +60,8 @@
  * non-heap i32 computation.
  */
 
-import { IrFunc, IrInstr, IrModule } from "./ir.js";
-import { writerOf, walkInstrs, collectWrites } from "./irwalk.js";
+import { IrFunc, IrInstr, IrModule } from "../ir.js";
+import { writerOf, walkInstrs, collectWrites } from "../irwalk.js";
 
 /** Slot stride per element-access helper base name. */
 const STRIDE_OF: ReadonlyMap<string, number> = new Map([
@@ -125,11 +125,6 @@ interface Form {
 /** Numeric headroom for every constant that enters an emitted instruction. */
 const NUM_LIMIT = 1 << 30;
 
-export function reduceInductionAddresses(module: IrModule): void {
-  for (const fn of module.funcs) {
-    reduceInductionAddressesInFunc(fn);
-  }
-}
 
 /**
  * The pass's per-function treatment, exported for the OIR pass's bail

@@ -1,20 +1,29 @@
 /**
- * The optimizer migration's differential gate (spec/internals/
- * optimization-ir.md, decision 4): every corpus program compiles through
- * the real pipeline TWICE — once with the default `optPipeline: "legacy"`
- * engine and once with `optPipeline: "oir"` — and both modules run
- * in-process (the `rho run` engine path: the CLI's byte-exact WASI shim,
- * the built-in clock, main() called directly). The parity law is
- * semantic, not byte-identical — an OIR pass may produce different bytes
- * (its point is to) — so the gate compares:
+ * The differential gate (spec/internals/optimization-ir.md, decision 4
+ * and the flip decision): every corpus program compiles through the ONE
+ * pipeline — the structured-SSA substrate, the default since the flip —
+ * and its module runs in-process (the `rho run` engine path: the CLI's
+ * byte-exact WASI shim, the built-in clock, main() called directly),
+ * judged against the RECORDED oracle face: the legacy pipeline's
+ * observable outputs, saved by the pre-flip sweep's `--baseline-out`
+ * (lab/results/oir-baseline-2026-12-29.json) on the green run the
+ * record's amendment cites. After the flip there is no live legacy
+ * engine to race — the seven legacy pass files are gone — so parity
+ * rides the recorded oracle, and `--opt none` remains the live oracle
+ * in the older sense: at the none level no optimizing pass runs on
+ * either side of the record, so the flipped tree's none bytes must
+ * equal the baseline's none bytes EXACTLY (the module hash pins it).
+ * The gate compares:
  *
- *   - stdout bytes and stderr bytes,
+ *   - stdout bytes and stderr bytes (sha256 against the recorded row),
  *   - the exit status (main's low-byte relay),
- *   - trap behavior: a run that traps under one engine must trap under
- *     the other, with the stdout written before the failure agreeing
- *     bit-for-bit (the trap record's own bytes ride stderr),
+ *   - trap behavior: a run that traps must trap exactly where the
+ *     recorded oracle trapped, with the stdout written before the
+ *     failure agreeing bit-for-bit (the trap record's own bytes ride
+ *     stderr),
  *   - `__rho_live_objects()` at exit for every clean run — the leak
- *     check both engines must answer 0 to,
+ *     check the oracle answered 0 to and the flipped tree must answer 0
+ *     to,
  *   - the float answers as PRINTED bytes, which carry the bit patterns:
  *     the printer's spelling is round-trip exact, so an equal byte
  *     stream is an equal bit stream; the dedicated pins make the ADR's
@@ -22,37 +31,40 @@
  *     rounding, and a `reinterpret`-free build's only lawful NaN
  *     producers — division by zero and the math builtins).
  *
- * The corpus runs over TWO AXES:
+ * The corpus runs over TWO AXES (the baseline rows carry both):
  *
  * - **The opt level, explicit**: `speed`, `size` and `none` — every
  *   corpus program compiles at every level, not just the fixture's
- *   slice. At `none` the OIR step stands down, so its bytes must equal
- *   the legacy bytes exactly — a free extra assertion the gate carries.
+ *   slice. At `none` no optimizing pass runs on either side of the
+ *   record, so the flipped tree's bytes must equal the recorded bytes
+ *   EXACTLY — the module hash pins it, a free extra assertion the gate
+ *   carries.
  * - **The SIMD surface, on and off**: `on` is the default build; `off`
  *   compiles with `build: { features: [] }` — the baseline surface the
  *   features tier law defines (project.ts's checker gate and the
  *   vectorizer's by-capability refusal both read it). The off axis is
  *   the loop passes' own regression net: the vectorizer stands down and
- *   every loop still runs through the OIR-converted bodies. A program
- *   that CALLS the SIMD surface refuses with E0300 under the off build;
- *   both engines must refuse identically (the refusal is the surface
- *   law, and a one-engine refusal is a divergence).
+ *   every loop still runs through the substrate-converted bodies. A
+ *   program that CALLS the SIMD surface refuses with E0300 under the
+ *   off build; the flipped tree must refuse exactly as the recorded
+ *   oracle refused (the refusal is the surface law, and a drift in the
+ *   refusal is a divergence).
  *
  * The runs ride TWO ENGINES: Node's WebAssembly (the in-process leg,
  * the leak check included) and, when a `wasmtime` answers on PATH (or
  * `RHO_WASMTIME` names one), the reference runtime — the same
  * `wasmtime run` mirror the engine-parity sweep drives. The wasmtime
- * leg re-runs each pipeline's module and holds the same parity law the
- * in-process leg holds (stdout bytes, exit status, trap agreement);
+ * leg re-runs the module and holds the recorded face's law (stdout
+ * bytes, exit status, trap agreement);
  * `__rho_live_objects` is observable only in-process, so the leak check
- * rides the node leg alone. A module whose imports neither engine
- * binds (an extern the host does not carry) stays excluded, named.
+ * rides the node leg alone. A module whose imports the host does not
+ * bind stays excluded as the row names it.
  *
- * The gate also carries THE CENSUS: every corpus program's OIR-engine
- * compile must report zero declined functions — a bail reason of any
- * spelling is a `census-red` verdict, a gate failure by itself. The
- * conversion surface is the whole language the pipeline lowers; the
- * census is how a decline gets caught the day it appears.
+ * The gate also carries THE CENSUS: every corpus program's compile must
+ * report zero declined functions — a bail reason of any spelling is a
+ * `census-red` verdict, a gate failure by itself. The conversion
+ * surface is the whole language the pipeline lowers; the census is how
+ * a decline gets caught the day it appears.
  *
  * The corpus is every program the repo's own legs already exercise: the
  * byte-identity fixture's corpus (tools/byteidentity.mjs's enumeration —
@@ -65,9 +77,9 @@
  * This module is both the harness the fast leg (tools/oir-parity.test.mjs)
  * drives over a representative subset and the full-sweep runner:
  *
- *   node tools/oir-parity.mjs                          # the whole corpus, both axes, both engines
- *   node tools/oir-parity.mjs <filter>                 # one label substring
- *   node tools/oir-parity.mjs --record <path> [filter] # also write the A/B record
+ *   node tools/oir-parity.mjs --vs-baseline <rows>                     # the flipped tree vs the recorded oracle
+ *   node tools/oir-parity.mjs --vs-baseline <rows> <filter>            # one label substring
+ *   node tools/oir-parity.mjs --vs-baseline <rows> --record <path> [f] # also write the A/B record
  *
  * The unfiltered run is the gate: the tally's divergences, compile
  * errors and census reds must be 0. With `--record`, the run writes the
@@ -394,16 +406,16 @@ fn main() -> i32 {
   },
 ];
 
-/** A standalone program compiled at one engine spelling: the CLI's
+/** A standalone program compiled at one axis spelling: the CLI's
  * single-file compile shape, the wasmparity corpus's own. `extra` rides
- * the axis runner (the SIMD-off build's features list). */
-function standalone(label, file, engine, extra) {
+ * the axis runner (the SIMD-off build's features list) and the corpus
+ * walker's opt level. */
+function standalone(label, file, extra) {
   const source = readFileSync(file, "utf8");
   const compiled = compileProject(source, {
     path: file,
     resolve: diskResolver(),
     scopes: [{ dir: dirname(file), dependencies: repoDependencyTable() }],
-    ...(engine === "oir" ? { optPipeline: "oir" } : {}),
     ...extra,
   });
   return {
@@ -416,7 +428,7 @@ function standalone(label, file, engine, extra) {
 
 /** One `tests/examples/*.test.rho` suite compiled the way the
  * example-tests leg compiles them (the dependency-unit table). */
-function testSuite(label, file, engine, extra) {
+function testSuite(label, file, extra) {
   const source = readFileSync(file, "utf8");
   const compiled = compileProject(source, {
     path: file,
@@ -424,7 +436,6 @@ function testSuite(label, file, engine, extra) {
     scopes: [{ dir: join(ROOT, "tests", "examples"), dependencies: repoDependencyTable() }],
     resolve: diskResolver(),
     dependencyUnits: ["test"],
-    ...(engine === "oir" ? { optPipeline: "oir" } : {}),
     ...extra,
   });
   return {
@@ -442,14 +453,13 @@ function testSuite(label, file, engine, extra) {
  * the fixture's own programs — with the full result (not just the bytes)
  * so both engines' diagnostics and counters are visible.
  */
-function compileFixture(source, name, opts, engine, extra) {
+function compileFixture(source, name, opts, extra) {
   const compiled = compileProject(source, {
     path: join(ROOT, "examples", `${name}.rho`),
     modulePath: `corpus/${name}.rho`,
     scopes: stdScopes(),
     resolve: diskResolver(),
     ...opts,
-    ...(engine === "oir" ? { optPipeline: "oir" } : {}),
     ...extra,
   });
   return resultOf(compiled.result);
@@ -474,25 +484,24 @@ const VEC_ZIP_SOURCE = `fn main() -> i32 {
 }`;
 
 /**
- * One corpus entry: `{ label, compile(engine, extra) }` — the engine is
- * "legacy" (the default pipeline) or "oir"; `extra` is the axis runner's
- * build option (the SIMD-off axis's features list), never an engine or
- * level override. Compilation happens at most once per axis per engine
- * per entry per run (the caller caches nothing; each axis compiles its
- * own modules).
+ * One corpus entry: `{ label, compile(extra) }` — `extra` is the axis
+ * runner's build option (the SIMD-off axis's features list), never a
+ * level override. Compilation happens at most once per axis per entry
+ * per run (the caller caches nothing; each axis compiles its own
+ * modules).
  */
 function byteidentityEntries() {
   const entries = [];
   const push = (label, compile) => entries.push({ label, compile });
   for (const example of EXAMPLES) {
     for (const opt of ["speed", "size", "none"]) {
-      push(`fixture/examples/${example}@${opt}`, (engine, extra) =>
-        compileFixture(exampleSource(example), example, { opt }, engine, extra));
+      push(`fixture/examples/${example}@${opt}`, (extra) =>
+        compileFixture(exampleSource(example), example, { opt }, extra));
     }
   }
   for (const opt of ["speed", "size", "none"]) {
-    push(`fixture/inline/vec-zip@${opt}`, (engine, extra) =>
-      compileFixture(VEC_ZIP_SOURCE, "vec-zip", { opt }, engine, extra));
+    push(`fixture/inline/vec-zip@${opt}`, (extra) =>
+      compileFixture(VEC_ZIP_SOURCE, "vec-zip", { opt }, extra));
   }
   const testsDir = join(ROOT, "tests", "examples");
   const testScopes = [{ dir: testsDir, dependencies: repoDependencyTable() }];
@@ -502,7 +511,7 @@ function byteidentityEntries() {
     for (const opt of ["speed", "size", "none"]) {
       push(
         `fixture/tests/${file}@${opt}`,
-        (engine, extra) => {
+        (extra) => {
           const compiled = compileProject(source, {
             path,
             modulePath: `corpus/${file}`,
@@ -510,7 +519,6 @@ function byteidentityEntries() {
             resolve: diskResolver(),
             dependencyUnits: ["test"],
             ...(opt === undefined ? {} : { opt }),
-            ...(engine === "oir" ? { optPipeline: "oir" } : {}),
             ...extra,
           });
           return resultOf(compiled.result);
@@ -518,12 +526,12 @@ function byteidentityEntries() {
       );
     }
   }
-  push("fixture/examples/arc-dial@speed+ab-off", (engine, extra) =>
-    compileFixture(exampleSource("arc-dial"), "arc-dial", { opt: "speed", ...ALL_AB_OFF }, engine, extra));
-  push("fixture/examples/loops@speed+ab-off", (engine, extra) =>
-    compileFixture(exampleSource("loops"), "loops", { opt: "speed", ...ALL_AB_OFF }, engine, extra));
-  push("fixture/examples/fibonacci@none+tailcall-off", (engine, extra) =>
-    compileFixture(exampleSource("fibonacci"), "fibonacci", { opt: "none", tailCallOpt: false }, engine, extra));
+  push("fixture/examples/arc-dial@speed+ab-off", (extra) =>
+    compileFixture(exampleSource("arc-dial"), "arc-dial", { opt: "speed", ...ALL_AB_OFF }, extra));
+  push("fixture/examples/loops@speed+ab-off", (extra) =>
+    compileFixture(exampleSource("loops"), "loops", { opt: "speed", ...ALL_AB_OFF }, extra));
+  push("fixture/examples/fibonacci@none+tailcall-off", (extra) =>
+    compileFixture(exampleSource("fibonacci"), "fibonacci", { opt: "none", tailCallOpt: false }, extra));
   return entries;
 }
 
@@ -555,7 +563,7 @@ export function differentialCorpus() {
         for (const opt of ["speed", "size", "none"]) {
           programs.push({
             label: `examples/${name}@${opt}`,
-            compile: (engine, extra) => standalone(`examples/${name}`, file, engine, { opt, ...extra }),
+            compile: (extra) => standalone(`examples/${name}`, file, { opt, ...extra }),
           });
         }
       }
@@ -568,7 +576,7 @@ export function differentialCorpus() {
       for (const opt of ["speed", "size", "none"]) {
         programs.push({
           label: `tests/examples/${name}@${opt}`,
-          compile: (engine, extra) => testSuite(name, file, engine, { opt, ...extra }),
+          compile: (extra) => testSuite(name, file, { opt, ...extra }),
         });
       }
     }
@@ -580,7 +588,7 @@ export function differentialCorpus() {
       for (const opt of ["speed", "size", "none"]) {
         programs.push({
           label: `kernels/${name}@${opt}`,
-          compile: (engine, extra) => standalone(`kernels/${name}`, file, engine, { opt, ...extra }),
+          compile: (extra) => standalone(`kernels/${name}`, file, { opt, ...extra }),
         });
       }
     }
@@ -589,13 +597,12 @@ export function differentialCorpus() {
     for (const opt of ["speed", "size", "none"]) {
       programs.push({
         label: `${pin.label}@${opt}`,
-        compile: (engine, extra) => {
+        compile: (extra) => {
           const compiled = compileProject(pin.source, {
             path: join(ROOT, "tools", ".oir-parity-pin.rho"),
             resolve: diskResolver(),
             scopes: [{ dir: ROOT, dependencies: repoDependencyTable() }],
             opt,
-            ...(engine === "oir" ? { optPipeline: "oir" } : {}),
             ...extra,
           });
           return resultOf(compiled.result);
@@ -750,296 +757,299 @@ function shaOf(buf) {
  */
 // (the shape is documented at the write site in parityEntry)
 
-export async function parityEntry(entry, simd = "on", wasmtimeBin = undefined, sink = undefined) {
+/**
+ * One program through the flipped tree's single pipeline on one SIMD
+ * axis, judged against the recorded oracle face (`baseline` — the rows
+ * the pre-flip green sweep's `--baseline-out` wrote). Verdict classes:
+ *
+ *   ok                — clean: statuses, both streams and the exit leak
+ *                       count equal the recorded row's (the wasmtime leg
+ *                       agrees with the row's face, when both ran)
+ *   ok-trap           — the run fails exactly where the oracle failed,
+ *                       with the pre-failure stdout equal
+ *   simd-refused      — the off build refuses the program's SIMD calls
+ *                       with the recorded codes (the surface law)
+ *   unbind            — the module declares an import set the host does
+ *                       not carry, as the row records
+ *   no-main           — a library unit: nothing to run (compile parity
+ *                       against the row's class only)
+ *   baseline-miss     — the corpus moved under the baseline (a gate
+ *                       failure: re-record the baseline beside the change)
+ *   compile-error     — the flipped tree refuses where the oracle
+ *                       compiled, or refuses with different codes
+ *   census-red        — the compile declined at least one function (a
+ *                       gate failure by itself)
+ *   divergence        — the parity failure; `kind` names the drift
+ *
+ * The none level's row pins the module hash exactly (no optimizing pass
+ * runs on either side of the record). Every green row's compile wall is
+ * carried on the verdict — the flipped tree's compile-time line of the
+ * record joins it against the pre-flip record's legacy walls.
+ */
+export async function baselineEntry(entry, simd = "on", wasmtimeBin = undefined, baseline = undefined) {
   const extra = simd === "off" ? SIMD_OFF_BUILD : undefined;
-  const compileOf = (engine) => {
-    const t0 = performance.now();
-    const r = entry.compile(engine, extra);
-    return { r, ms: performance.now() - t0 };
-  };
-  const legacyC = compileOf("legacy");
-  const legacy = legacyC.r;
-  if (!legacy.ok) {
-    const oirC = compileOf("oir");
-    const oir = oirC.r;
-    const legacyCodes = refusalCodes(legacy.diagnostics);
-    const oirCodes = oir.ok ? "" : refusalCodes(oir.diagnostics);
-    if (!oir.ok && legacyCodes === oirCodes && legacyCodes.includes("E0300")) {
-      sink?.set(`${entry.label}|${simd}`, { class: "simd-refused-both", refusalCodes: legacyCodes });
+  const key = `${entry.label}|${simd}`;
+  const row = baseline?.rows[key];
+  const t0 = performance.now();
+  const r = entry.compile(extra);
+  const ms = performance.now() - t0;
+  if (row === undefined) {
+    return { label: entry.label, simd, class: "baseline-miss", detail: `no recorded oracle row for ${key} — the corpus moved under the baseline; re-record it beside the change` };
+  }
+  if (!r.ok) {
+    const codes = refusalCodes(r.diagnostics);
+    if (row.class === "simd-refused-both" && codes === row.refusalCodes) {
       return {
         label: entry.label,
         simd,
-        class: "simd-refused-both",
-        detail: `the off build refuses the SIMD surface under both engines identically (${legacyCodes})`,
-        legacyMs: legacyC.ms,
-        oirMs: oirC.ms,
+        class: "simd-refused",
+        detail: `the off build refuses the SIMD surface exactly as the oracle did (${codes})`,
+        compileMs: ms,
       };
     }
-    if (!oir.ok) {
+    if (row.class === "simd-refused-both") {
       return {
         label: entry.label,
         simd,
-        class: "compile-error",
-        detail: `both engines refuse, differently — legacy (${legacyCodes}) vs oir (${oirCodes})`,
-        legacyMs: legacyC.ms,
-        oirMs: oirC.ms,
+        class: "divergence",
+        kind: "refusal-codes-drift",
+        detail: `the off build refuses with ${codes}, the oracle refused with ${row.refusalCodes}`,
+        compileMs: ms,
       };
     }
     return {
       label: entry.label,
       simd,
       class: "compile-error",
-      detail: `legacy: ${legacy.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("; ").slice(0, 300)}`,
-      legacyMs: legacyC.ms,
-      oirMs: oirC.ms,
+      detail: `the flipped tree refuses where the oracle compiled: ${r.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("; ").slice(0, 300)}`,
+      compileMs: ms,
     };
   }
-  const oirC = compileOf("oir");
-  const oir = oirC.r;
-  if (!oir.ok) {
+  if (row.class === "compile-error" || row.class === "simd-refused-both") {
     return {
       label: entry.label,
       simd,
-      class: "compile-error",
-      detail: `oir: ${oir.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("; ").slice(0, 300)}`,
-      legacyMs: legacyC.ms,
-      oirMs: oirC.ms,
+      class: "divergence",
+      kind: "compile-face-drift",
+      detail: `the flipped tree compiles where the recorded oracle's face is '${row.class}'`,
+      compileMs: ms,
     };
   }
-  // The census: the OIR engine's compile declines no function — the bail
-  // tally of any spelling is a gate failure of its own, never a parity
-  // pass (a declined function rides the MIR pass and could drift from the
-  // converted ones without the differential ever seeing the seam).
-  const bailed = oir.counter?.bailedFuncs ?? 0;
-  const bailReasons = Object.entries(oir.counter?.bailReasons ?? {});
+  // The census: the compile declines no function — the bail tally of any
+  // spelling is a gate failure of its own, never a parity pass (a
+  // declined function rides the in-step MIR treatment and could drift
+  // from the converted ones without the differential ever seeing the
+  // seam).
+  const bailed = r.counter?.bailedFuncs ?? 0;
+  const bailReasons = Object.entries(r.counter?.bailReasons ?? {});
   if (bailed > 0 || bailReasons.length > 0) {
     return {
       label: entry.label,
       simd,
       class: "census-red",
-      detail: `the OIR engine declined ${bailed} function(s): ${bailReasons.map(([r, n]) => `${r} x${n}`).join(", ")}`,
-      legacyMs: legacyC.ms,
-      oirMs: oirC.ms,
+      detail: `the compile declined ${bailed} function(s): ${bailReasons.map(([rn, n]) => `${rn} x${n}`).join(", ")}`,
+      compileMs: ms,
     };
   }
-  // The none-level law: the OIR step stands down there, so the bytes are
-  // the legacy bytes exactly — both SIMD axes.
-  const level = /@none/.test(entry.label) ? "none" : undefined;
-  if (level === "none" && hashWasm(legacy.wasm) !== hashWasm(oir.wasm)) {
+  // The none level's byte law: no optimizing pass runs there on either
+  // side of the record — the bytes equal the recorded module exactly.
+  const hash = hashWasm(r.wasm);
+  if (/@none/.test(entry.label) && hash !== row.wasmSha) {
     return {
       label: entry.label,
       simd,
       class: "divergence",
       kind: "none-level-bytes",
-      detail: "the OIR step stood down at the none level but the bytes moved",
+      detail: "the none level's bytes moved off the recorded oracle's",
+      compileMs: ms,
     };
   }
-  const n1 = await nodeLeg(legacy.wasm);
-  if (n1.ended === "no-main") {
-    sink?.set(`${entry.label}|${simd}`, { class: "no-main" });
-    return { label: entry.label, simd, class: "no-main", detail: "excluded — the unit defines no main; compile parity only" };
-  }
-  const n2 = await nodeLeg(oir.wasm);
-  if (n1.ended === "unbind" || n2.ended === "unbind") {
-    if (n1.ended === "unbind" && n2.ended === "unbind" && n1.error === n2.error) {
-      sink?.set(`${entry.label}|${simd}`, { class: "unbind-both", unbindError: n1.error });
-      return { label: entry.label, simd, class: "unbind-both", detail: `excluded — neither leg can bind the import set (${n1.error})` };
+  const n = await nodeLeg(r.wasm);
+  if (row.class === "unbind-both") {
+    if (n.ended === "unbind" && n.error === row.unbindError) {
+      return { label: entry.label, simd, class: "unbind", detail: `excluded — the import set the host does not carry, as recorded (${n.error})` };
     }
     return {
       label: entry.label,
       simd,
       class: "divergence",
       kind: "unbind-drift",
-      detail: `one pipeline's module binds and the other's does not (${n1.error ?? "bound"} vs ${n2.error ?? "bound"})`,
-      legacyMs: legacyC.ms,
-      oirMs: oirC.ms,
+      detail: `the import-binding face moved off the record (${n.ended}${n.error ? `: ${n.error}` : ""} vs recorded '${row.unbindError}')`,
+      compileMs: ms,
     };
   }
-  if (n1.ended !== n2.ended) {
+  if (row.class === "no-main") {
+    if (n.ended === "no-main") {
+      return { label: entry.label, simd, class: "no-main", detail: "excluded — the unit defines no main; compile parity only, as recorded" };
+    }
+    return {
+      label: entry.label,
+      simd,
+      class: "divergence",
+      kind: "no-main-drift",
+      detail: `the unit grew a main the record does not carry (${n.ended})`,
+      compileMs: ms,
+    };
+  }
+  if (n.ended === "unbind") {
+    return {
+      label: entry.label,
+      simd,
+      class: "divergence",
+      kind: "unbind-drift",
+      detail: `the module stopped binding an import set the oracle bound (${n.error ?? "unbind"})`,
+      compileMs: ms,
+    };
+  }
+  if (n.ended === "no-main") {
+    return {
+      label: entry.label,
+      simd,
+      class: "divergence",
+      kind: "no-main-drift",
+      detail: "the unit lost its main",
+      compileMs: ms,
+    };
+  }
+  if (n.ended !== row.ended) {
     return {
       label: entry.label,
       simd,
       class: "divergence",
       kind: "ended-drift",
-      detail: `legacy ${n1.ended} (${n1.error ?? ""}) vs oir ${n2.ended} (${n2.error ?? ""}); pre-failure stdout ${at(n1.stdout, n2.stdout)}`,
-      legacyMs: legacyC.ms,
-      oirMs: oirC.ms,
+      detail: `ended ${n.ended} (${n.error ?? ""}) vs recorded '${row.ended}'${row.error ? ` (${row.error})` : ""}; pre-failure stdout ${at2(n.stdout, row)}`,
+      compileMs: ms,
     };
   }
-  const outAt = firstDiff(n1.stdout, n2.stdout);
-  if (outAt >= 0) {
+  const outSha = shaOf(n.stdout);
+  if (outSha !== row.stdoutSha) {
     return {
       label: entry.label,
       simd,
       class: "divergence",
       kind: "stdout-drift",
-      detail: `stdout differs at byte ${outAt}: legacy ${head(n1.stdout, outAt)} vs oir ${head(n2.stdout, outAt)}`,
-      legacyMs: legacyC.ms,
-      oirMs: oirC.ms,
+      detail: `stdout moved off the recorded oracle's (${n.stdout.length}B now, recorded digest ${row.stdoutSha.slice(0, 12)})`,
+      compileMs: ms,
     };
   }
-  const errAt = firstDiff(n1.stderr, n2.stderr);
-  if (errAt >= 0) {
+  const errSha = shaOf(n.stderr);
+  if (errSha !== row.stderrSha) {
     return {
       label: entry.label,
       simd,
       class: "divergence",
       kind: "stderr-drift",
-      detail: `stderr differs at byte ${errAt}: legacy ${head(n1.stderr, errAt)} vs oir ${head(n2.stderr, errAt)}`,
-      legacyMs: legacyC.ms,
-      oirMs: oirC.ms,
+      detail: "stderr moved off the recorded oracle's",
+      compileMs: ms,
     };
   }
-  if (n1.status !== n2.status) {
+  if (n.status !== row.status) {
     return {
       label: entry.label,
       simd,
       class: "divergence",
       kind: "status-drift",
-      detail: `exit status ${n1.status} under legacy vs ${n2.status} under oir (stdout agrees, ${n1.stdout.length} bytes)`,
-      legacyMs: legacyC.ms,
-      oirMs: oirC.ms,
+      detail: `exit status ${n.status} vs recorded ${row.status} (stdout agrees, ${n.stdout.length} bytes)`,
+      compileMs: ms,
     };
   }
-  if (n1.ended === "returned" && n1.live !== n2.live) {
+  if (n.ended === "returned" && n.live !== row.live) {
     return {
       label: entry.label,
       simd,
       class: "divergence",
       kind: "leak-drift",
-      detail: `__rho_live_objects at exit: legacy ${n1.live} vs oir ${n2.live}`,
-      legacyMs: legacyC.ms,
-      oirMs: oirC.ms,
+      detail: `__rho_live_objects at exit: ${n.live} vs recorded ${row.live}`,
+      compileMs: ms,
     };
   }
-  if (n1.ended === "returned" && n1.live !== 0) {
+  if (n.ended === "returned" && n.live !== 0) {
     return {
       label: entry.label,
       simd,
       class: "divergence",
       kind: "leak",
-      detail: `both pipelines leak: ${n1.live} live object(s) at exit`,
-      legacyMs: legacyC.ms,
-      oirMs: oirC.ms,
+      detail: `${n.live} live object(s) at exit — the leak law the oracle already held`,
+      compileMs: ms,
     };
   }
-  // The reference-runtime leg: the same two modules under `wasmtime run`
-  // (the engine-parity sweep's engine, mirrored). The live-object count is
-  // observable only in-process — the leak law rides the node leg alone;
-  // the wasmtime leg holds the rest of the parity law: stdout bytes,
-  // exit status and trap agreement. A module whose import set wasmtime
-  // does not serve (the host-clock or extern classes `rho run --wasmtime`
-  // refuses up front) stays out of this leg, named — the in-process
-  // verdict above already judged it.
+  // The reference-runtime leg: the module under `wasmtime run`, against
+  // the row's recorded face. The live-object count is observable only
+  // in-process — the leak law rides the node leg alone.
   let wasmtimeNote = "";
-  let w1, w2;
   if (wasmtimeBin !== undefined) {
-    const c1 = engineClass(legacy.wasm);
-    const c2 = engineClass(oir.wasm);
-    if (c1 !== c2) {
-      return {
-        label: entry.label,
-        simd,
-        class: "divergence",
-        kind: "wasmtime-class-drift",
-        detail: `the engine classification differs: legacy ${c1} vs oir ${c2}`,
-        legacyMs: legacyC.ms,
-        oirMs: oirC.ms,
-      };
-    }
-    if (c1 === "eligible") {
-      w1 = wasmtimeLeg(legacy.wasm, wasmtimeBin);
-      w2 = wasmtimeLeg(oir.wasm, wasmtimeBin);
-      if (w1.spawnError !== null || w2.spawnError !== null) {
-        wasmtimeNote = `; wasmtime unavailable (${w1.spawnError ?? w2.spawnError})`;
+    const c = engineClass(r.wasm);
+    if (c === "eligible" && row.wasmtime !== null && row.wasmtime !== undefined) {
+      const w = wasmtimeLeg(r.wasm, wasmtimeBin);
+      if (w.spawnError !== null) {
+        wasmtimeNote = `; wasmtime unavailable (${w.spawnError})`;
       } else {
-        const wOut = firstDiff(w1.stdout, w2.stdout);
-        const clean1 = w1.status === 0;
-        const clean2 = w2.status === 0;
-        if (clean1 !== clean2) {
+        const wOut = shaOf(w.stdout);
+        const clean = w.status === 0;
+        const cleanRow = row.wasmtime.status === 0;
+        if (clean !== cleanRow) {
           return {
             label: entry.label,
             simd,
             class: "divergence",
             kind: "wasmtime-ended-drift",
-            detail: `wasmtime: legacy exited ${w1.status}, oir exited ${w2.status}; pre-failure stdout ${at(w1.stdout, w2.stdout)}`,
-            legacyMs: legacyC.ms,
-            oirMs: oirC.ms,
+            detail: `wasmtime: exited ${w.status}, recorded ${row.wasmtime.status}; pre-failure stdout ${wOut === row.wasmtime.stdoutSha ? "agrees" : "differs"}`,
+            compileMs: ms,
           };
         }
-        if (wOut >= 0) {
+        if (wOut !== row.wasmtime.stdoutSha) {
           return {
             label: entry.label,
             simd,
             class: "divergence",
             kind: "wasmtime-stdout-drift",
-            detail: `wasmtime: stdout differs at byte ${wOut}: legacy ${head(w1.stdout, wOut)} vs oir ${head(w2.stdout, wOut)}`,
-            legacyMs: legacyC.ms,
-            oirMs: oirC.ms,
+            detail: `wasmtime: stdout moved off the recorded oracle's`,
+            compileMs: ms,
           };
         }
-        if (w1.status !== w2.status) {
-          // The documented boundary: wasmtime refuses proc_exit codes
-          // outside [0..126) with its own status — both modules hit it the
-          // same way (clean1 === clean2 above), so a status drift here is
-          // a real one.
+        if (w.status !== row.wasmtime.status) {
           return {
             label: entry.label,
             simd,
             class: "divergence",
             kind: "wasmtime-status-drift",
-            detail: `wasmtime: exit status ${w1.status} under legacy vs ${w2.status} under oir (stdout agrees, ${w1.stdout.length} bytes)`,
-            legacyMs: legacyC.ms,
-            oirMs: oirC.ms,
+            detail: `wasmtime: exit status ${w.status} vs recorded ${row.wasmtime.status} (stdout agrees, ${w.stdout.length} bytes)`,
+            compileMs: ms,
           };
         }
-        wasmtimeNote = `; wasmtime agrees (status ${w1.status}, stdout ${w1.stdout.length}B)`;
+        wasmtimeNote = `; wasmtime agrees (status ${w.status}, stdout ${w.stdout.length}B)`;
       }
+    } else if (row.wasmtime === null) {
+      wasmtimeNote = "; wasmtime excluded (the row carries no reference-runtime face)";
     } else {
-      wasmtimeNote = `; wasmtime excluded (${c1})`;
+      wasmtimeNote = `; wasmtime excluded (${c})`;
     }
   }
-  // The baseline row: the observable face BOTH engines just agreed on —
-  // the digests the flipped tree and its successors compare against. The
-  // wasmtime leg's face rides only when the leg ran (an eligible module
-  // and a wasmtime on PATH); its absence is the row's own `wasmtime:
-  // null`, never a silent skip of the law.
-  const face = {
-    class: n1.ended === "returned" ? "ok" : "ok-trap",
-    ended: n1.ended,
-    status: n1.status,
-    stdoutSha: shaOf(n1.stdout),
-    stderrSha: shaOf(n1.stderr),
-    live: n1.live,
-    ...(n1.error !== undefined ? { error: n1.error } : {}),
-    wasmSha: hashWasm(oir.wasm),
-    wasmShaLegacy: hashWasm(legacy.wasm),
-    wasmtime:
-      w1 !== undefined && w2 !== undefined && w1.spawnError === null && w2.spawnError === null
-        ? { status: w1.status, stdoutSha: shaOf(w1.stdout) }
-        : null,
-  };
-  sink?.set(`${entry.label}|${simd}`, face);
-  if (n1.ended === "returned") {
+  if (n.ended === "returned") {
     return {
       label: entry.label,
       simd,
       class: "ok",
-      detail: `status ${n1.status}, stdout ${n1.stdout.length}B, stderr ${n1.stderr.length}B, live ${n1.live} — agree${wasmtimeNote}`,
-      bytesDiffer: hashWasm(legacy.wasm) !== hashWasm(oir.wasm),
-      legacyMs: legacyC.ms,
-      oirMs: oirC.ms,
+      detail: `status ${n.status}, stdout ${n.stdout.length}B, stderr ${n.stderr.length}B, live ${n.live} — the recorded oracle's face, held${wasmtimeNote}`,
+      compileMs: ms,
+      bytesMoved: hash !== row.wasmSha,
     };
   }
   return {
     label: entry.label,
     simd,
     class: "ok-trap",
-    detail: `both pipelines failed the run (${n1.ended}${n1.error ? `: ${n1.error}` : ""}); pre-failure stdout agrees (${n1.stdout.length} bytes)${wasmtimeNote}`,
-    bytesDiffer: hashWasm(legacy.wasm) !== hashWasm(oir.wasm),
-    legacyMs: legacyC.ms,
-    oirMs: oirC.ms,
+    detail: `the run failed as the oracle did (${n.ended}${n.error ? `: ${n.error}` : ""}); pre-failure stdout agrees (${n.stdout.length} bytes)${wasmtimeNote}`,
+    compileMs: ms,
+    bytesMoved: hash !== row.wasmSha,
   };
+}
+
+/** The recorded-row cousin of `at`: where the live stdout first leaves
+ * the row's recorded digest — by length head only (the digest is the
+ * law; the head is for the human reading the red line). */
+function at2(buf, row) {
+  return `${buf.length}B (recorded digest ${row.stdoutSha.slice(0, 12)})`;
 }
 
 function at(a, b) {
@@ -1057,18 +1067,19 @@ function at(a, b) {
  * change bytes), plus every verdict row for the record writer and the
  * compile-time A/B the rows carry.
  */
-export async function runDifferential(programs, onResult = undefined, axes = ["on", "off"], wasmtimeBin = undefined, sink = undefined) {
+export async function runDifferential(programs, onResult = undefined, axes = ["on", "off"], wasmtimeBin = undefined, baseline = undefined) {
   const tally = {
     total: programs.length * axes.length,
     ok: 0,
     okTrap: 0,
-    simdRefusedBoth: 0,
-    unbindBoth: 0,
+    simdRefused: 0,
+    unbind: 0,
     noMain: 0,
     compileError: 0,
     censusRed: 0,
+    baselineMiss: 0,
     diverged: 0,
-    bytesDiffer: 0,
+    bytesMoved: 0,
     byAxis: {},
   };
   const kinds = {};
@@ -1078,76 +1089,36 @@ export async function runDifferential(programs, onResult = undefined, axes = ["o
       comparisons: programs.length,
       ok: 0,
       "ok-trap": 0,
-      "simd-refused-both": 0,
-      "unbind-both": 0,
+      "simd-refused": 0,
+      unbind: 0,
       "no-main": 0,
       "compile-error": 0,
       "census-red": 0,
+      "baseline-miss": 0,
       divergence: 0,
     };
     tally.byAxis[simd] = axisTally;
     for (const entry of programs) {
-      const verdict = await parityEntry(entry, simd, wasmtimeBin, sink);
+      const verdict = await baselineEntry(entry, simd, wasmtimeBin, baseline);
       verdicts.push(verdict);
       if (verdict.class === "ok") tally.ok++;
       else if (verdict.class === "ok-trap") tally.okTrap++;
-      else if (verdict.class === "simd-refused-both") tally.simdRefusedBoth++;
-      else if (verdict.class === "unbind-both") tally.unbindBoth++;
+      else if (verdict.class === "simd-refused") tally.simdRefused++;
+      else if (verdict.class === "unbind") tally.unbind++;
       else if (verdict.class === "no-main") tally.noMain++;
       else if (verdict.class === "compile-error") tally.compileError++;
       else if (verdict.class === "census-red") tally.censusRed++;
+      else if (verdict.class === "baseline-miss") tally.baselineMiss++;
       else {
         tally.diverged++;
         kinds[verdict.kind] = (kinds[verdict.kind] ?? 0) + 1;
       }
-      if (verdict.bytesDiffer) tally.bytesDiffer++;
+      if (verdict.bytesMoved) tally.bytesMoved++;
       axisTally[verdict.class]++;
       onResult?.(verdict);
     }
   }
   return { tally, kinds, verdicts };
-}
-
-/**
- * The compile-time A/B over the verdict rows: the whole-corpus legacy and
- * OIR compile walls (both SIMD axes ride the same compiles' timings — the
- * rows carry one timing pair per axis run), the aggregate ratio, and the
- * per-program worst. The margin is read only off a quiet machine (the
- * record's load note says so); on a saturated run the walls are noise and
- * the record says that too.
- */
-function compileAb(verdicts) {
-  const byProgram = new Map();
-  for (const v of verdicts) {
-    if (v.legacyMs === undefined || v.oirMs === undefined) continue;
-    // One row per program per axis; the program's wall is the sum over the
-    // axes (each axis compiles its own modules — the off build's bytes
-    // differ, its compile cost is its own).
-    const key = `${v.label}|${v.simd}`;
-    const cur = byProgram.get(key);
-    if (cur === undefined) byProgram.set(key, { label: v.label, simd: v.simd, legacyMs: v.legacyMs, oirMs: v.oirMs });
-    else {
-      cur.legacyMs += v.legacyMs;
-      cur.oirMs += v.oirMs;
-    }
-  }
-  const rows = [...byProgram.values()].map((r) => ({
-    ...r,
-    ratio: r.legacyMs > 0 ? r.oirMs / r.legacyMs : 0,
-  }));
-  rows.sort((a, b) => b.ratio - a.ratio);
-  const legacyTotal = rows.reduce((s, r) => s + r.legacyMs, 0);
-  const oirTotal = rows.reduce((s, r) => s + r.oirMs, 0);
-  return {
-    compared: rows.length,
-    ofComparisons: verdicts.filter((v) => v.legacyMs !== undefined).length,
-    legacyTotalMs: Math.round(legacyTotal),
-    oirTotalMs: Math.round(oirTotal),
-    wholeCorpusRatio: legacyTotal > 0 ? oirTotal / legacyTotal : 0,
-    worst: rows[0] === undefined ? undefined : { label: rows[0].label, simd: rows[0].simd, legacyMs: Math.round(rows[0].legacyMs), oirMs: Math.round(rows[0].oirMs), ratio: rows[0].ratio },
-    best: rows[rows.length - 1] === undefined ? undefined : { label: rows[rows.length - 1].label, simd: rows[rows.length - 1].simd, ratio: rows[rows.length - 1].ratio },
-    top10: rows.slice(0, 10).map((r) => ({ label: r.label, simd: r.simd, legacyMs: Math.round(r.legacyMs), oirMs: Math.round(r.oirMs), ratio: Math.round(r.ratio * 1000) / 1000 })),
-  };
 }
 
 /** The sweep's own main: the whole corpus over both axes, a
@@ -1156,7 +1127,7 @@ function compileAb(verdicts) {
 export async function sweepMain(argv) {
   const args = argv.slice(2);
   let recordPath;
-  let baselineOut;
+  let baselinePath;
   let noWasmtime = false;
   const rest = [];
   for (let i = 0; i < args.length; i++) {
@@ -1166,10 +1137,10 @@ export async function sweepMain(argv) {
         console.error("oir-parity: --record needs a path");
         process.exit(2);
       }
-    } else if (args[i] === "--baseline-out") {
-      baselineOut = args[++i];
-      if (!baselineOut) {
-        console.error("oir-parity: --baseline-out needs a path");
+    } else if (args[i] === "--vs-baseline") {
+      baselinePath = args[++i];
+      if (!baselinePath) {
+        console.error("oir-parity: --vs-baseline needs the recorded rows' path");
         process.exit(2);
       }
     } else if (args[i] === "--no-wasmtime") {
@@ -1178,28 +1149,31 @@ export async function sweepMain(argv) {
       rest.push(args[i]);
     }
   }
+  if (baselinePath === undefined) {
+    console.error(
+      "oir-parity: the gate rides the recorded oracle since the flip — pass --vs-baseline <lab/results/oir-baseline-*.json>",
+    );
+    process.exit(2);
+  }
   const filter = rest[0];
   const all = differentialCorpus();
   const programs = filter ? all.filter((p) => p.label.includes(filter)) : all;
   const wasmtimeBin = noWasmtime ? undefined : findWasmtime();
   const load = await import("node:os");
   const loadStart = load.loadavg();
+  const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
   console.log(
-    `oir differential sweep — ${programs.length} corpus programs x 2 SIMD axes, wasmtime ${wasmtimeBin ?? "absent"}, loadavg ${loadStart
+    `differential sweep (the flipped tree vs the recorded oracle, ${baselinePath}) — ${programs.length} corpus programs x 2 SIMD axes, wasmtime ${wasmtimeBin ?? "absent"}, loadavg ${loadStart
       .map((x) => x.toFixed(2))
       .join("/")}`,
   );
   const started = Date.now();
-  // The baseline sink: with `--baseline-out`, every green comparison's
-  // observable face lands here — the oracle's digests the flipped tree's
-  // gate (`--vs-baseline`) and its successors compare against.
-  const sink = baselineOut !== undefined ? new Map() : undefined;
   const { tally, kinds, verdicts } = await runDifferential(programs, (verdict) => {
     if (verdict.class === "ok") return; // the tally line speaks for the green
     const tag =
       verdict.class === "divergence"
         ? "RED"
-        : verdict.class === "compile-error"
+        : verdict.class === "compile-error" || verdict.class === "baseline-miss"
           ? "COMPILE"
           : verdict.class === "census-red"
             ? "CENSUS"
@@ -1207,94 +1181,107 @@ export async function sweepMain(argv) {
     console.log(
       `${tag} ${verdict.label} [${verdict.simd}/${verdict.class}${verdict.kind ? `/${verdict.kind}` : ""}] ${verdict.detail}`,
     );
-  }, ["on", "off"], wasmtimeBin);
+  }, ["on", "off"], wasmtimeBin, baseline);
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   console.log(
     `oir-parity: ${tally.total} comparisons (${programs.length} programs x on/off) — ${tally.ok} parity ok, ` +
-      `${tally.okTrap} failed-under-both (pre-failure stdout agrees), ${tally.simdRefusedBoth} simd-refused-under-both, ` +
-      `${tally.unbindBoth} unbindable-under-both, ${tally.noMain} library units, ` +
-      `${tally.compileError} compile errors, ${tally.censusRed} census reds, ${tally.diverged} divergences ` +
-      `${Object.keys(kinds).length > 0 ? `(${Object.entries(kinds).map(([k, v]) => `${k} ${v}`).join(", ")})` : ""} — ` +
-      `the OIR engine's bytes differ on ${tally.bytesDiffer} of the green entries — ${seconds}s`,
+      `${tally.okTrap} failed-as-recorded (pre-failure stdout agrees), ${tally.simdRefused} simd-refused-as-recorded, ` +
+      `${tally.unbind} unbindable-as-recorded, ${tally.noMain} library units, ` +
+      `${tally.compileError} compile errors, ${tally.censusRed} census reds, ${tally.baselineMiss} baseline misses, ` +
+      `${tally.diverged} divergences ` +
+      `${Object.keys(kinds).length > 0 ? `(${Object.entries(kinds).map(([k, v]) => `${k} x${v}`).join(", ")})` : ""} — ` +
+      `the bytes moved off the recorded module on ${tally.bytesMoved} green entries (the optimizer's own rewrites) — ${seconds}s`,
   );
-  const ab = compileAb(verdicts);
-  if (ab.compared > 0) {
+  const ab = compileAbFromBaseline(verdicts, baseline);
+  if (ab !== undefined) {
     console.log(
-      `oir-parity compile A/B: legacy ${ab.legacyTotalMs}ms vs oir ${ab.oirTotalMs}ms over ${ab.compared} program×axis compiles — ` +
-        `whole-corpus ratio ${ab.wholeCorpusRatio.toFixed(3)}x; worst ${ab.worst.label} [${ab.worst.simd}] ${ab.worst.ratio.toFixed(3)}x` +
+      `oir-parity compile time: the flipped tree ${ab.flippedTotalMs}ms vs the recorded legacy oracle's ${ab.legacyTotalMs}ms ` +
+        `over ${ab.compared} program×axis compiles — whole-corpus ratio ${ab.wholeCorpusRatio.toFixed(3)}x; ` +
+        `worst ${ab.worst.label} [${ab.worst.simd}] ${ab.worst.ratio.toFixed(3)}x` +
         `${wasmtimeBin === undefined ? " (wasmtime absent — the reference-runtime leg did not run)" : ""}`,
     );
   }
-  const diverged = tally.diverged + tally.compileError + tally.censusRed > 0;
-  // The A/B record is EVIDENCE: a red run writes it too (its verdict field
-  // names the break) — the record is how a red gets studied. The BASELINE
-  // is the oracle's face: a red run refuses to write one, because the
-  // flipped gate's law compares against the green oracle only.
+  const diverged = tally.diverged + tally.compileError + tally.censusRed + tally.baselineMiss > 0;
   if (recordPath !== undefined) {
-    writeRecord(recordPath, { loadStart, loadEnd: load.loadavg(), all, programs, tally, kinds, verdicts, seconds, diverged, ab, wasmtime: wasmtimeBin ?? "absent" }, load);
-  }
-  if (baselineOut !== undefined) {
-    if (diverged) {
-      console.error("oir-parity: refusing to write a baseline off a red run — the oracle's face is only the green run's");
-      process.exit(1);
-    }
-    writeBaseline(baselineOut, { sink, wasmtime: wasmtimeBin ?? "absent", programs });
-    console.log(`oir-parity: baseline written to ${baselineOut} (${sink.size} rows)`);
+    writeRecord(recordPath, { loadStart, loadEnd: load.loadavg(), all, programs, tally, kinds, verdicts, seconds, diverged, ab, wasmtime: wasmtimeBin ?? "absent", baselinePath }, load);
   }
   process.exit(diverged ? 1 : 0);
 }
 
 /**
- * The flip's baseline: the legacy oracle's observable face per corpus
- * program per SIMD axis, recorded off a GREEN two-engine sweep (a red
- * run refuses). The row is what the differential gate compares against
- * once the flip leaves one pipeline: stdout bytes (sha256), stderr
- * bytes, exit status, the trap shape, `__rho_live_objects` at exit, the
- * module hash (the none level's byte law pins it exactly), and the
- * wasmtime leg's face where the reference runtime ran. `class` names
- * the verdict the row carries: `ok`/`ok-trap` run, `simd-refused-both`
- * refuses (the codes recorded), `unbind-both` cannot bind, `no-main` is
- * a library unit.
+ * The compile-time line of the post-flip record: the flipped tree's own
+ * compile walls (the verdict rows carry them) against the pre-flip
+ * sweep's LEGACY walls, joined per (label, simd) off the pre-flip A/B
+ * record (`baseline.__abRecord` — the same sweep that wrote the baseline
+ * rows wrote the legacy/oir A/B record beside them, and the baseline
+ * names it). The margin is read only off a quiet machine (the record's
+ * load note says so); the walls are the only time the gate reads.
  */
-function writeBaseline(path, { sink, wasmtime, programs }) {
-  const record = {
-    date: new Date().toISOString().slice(0, 10),
-    what: "the differential gate's baseline: the legacy oracle's observable face (stdout/stderr digests, exit status, trap shape, __rho_live_objects, module hashes, the wasmtime leg where it ran) for every corpus program at every opt level on both SIMD axes, recorded off the green two-engine sweep the flip's gate cites",
-    adr: "spec/internals/optimization-ir.md (decision 4, the differential gate; the flip's law)",
-    runner: "node tools/oir-parity.mjs --record <green record> --baseline-out " + path,
-    engines_note: "recorded on the pre-flip tree: both engines agreed on every row (the gate's GREEN verdict), so either engine's face is the row; the flipped pipeline compares against these digests",
-    wasmtime,
-    programs: programs.length,
-    rows: Object.fromEntries([...sink.entries()].sort(([a], [b]) => (a < b ? -1 : 1))),
+function compileAbFromBaseline(verdicts, baseline) {
+  const abPath = baseline.__abRecord;
+  if (abPath === undefined) return undefined;
+  let legacy;
+  try {
+    legacy = JSON.parse(readFileSync(abPath, "utf8"));
+  } catch {
+    return undefined;
+  }
+  const legacyWalls = new Map();
+  for (const v of legacy.verdicts ?? []) {
+    if (v.legacy_ms === undefined) continue;
+    legacyWalls.set(`${v.label}|${v.simd}`, v.legacy_ms);
+  }
+  const rows = [];
+  for (const v of verdicts) {
+    const lm = legacyWalls.get(`${v.label}|${v.simd}`);
+    if (lm === undefined || v.compileMs === undefined) continue;
+    rows.push({ label: v.label, simd: v.simd, legacyMs: lm, flippedMs: v.compileMs });
+  }
+  if (rows.length === 0) return undefined;
+  rows.sort((a, b) => b.flippedMs / b.legacyMs - a.flippedMs / a.legacyMs);
+  const legacyTotal = rows.reduce((s, r) => s + r.legacyMs, 0);
+  const flippedTotal = rows.reduce((s, r) => s + r.flippedMs, 0);
+  return {
+    compared: rows.length,
+    legacyTotalMs: Math.round(legacyTotal),
+    flippedTotalMs: Math.round(flippedTotal),
+    wholeCorpusRatio: legacyTotal > 0 ? flippedTotal / legacyTotal : 0,
+    worst: { label: rows[0].label, simd: rows[0].simd, legacyMs: rows[0].legacyMs, flippedMs: Math.round(rows[0].flippedMs), ratio: rows[0].flippedMs / rows[0].legacyMs },
+    best: {
+      label: rows[rows.length - 1].label,
+      simd: rows[rows.length - 1].simd,
+      ratio: rows[rows.length - 1].flippedMs / rows[rows.length - 1].legacyMs,
+    },
+    top10: rows.slice(0, 10).map((r) => ({ label: r.label, simd: r.simd, legacyMs: r.legacyMs, flippedMs: Math.round(r.flippedMs), ratio: Math.round((r.flippedMs / r.legacyMs) * 1000) / 1000 })),
   };
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify(record, null, 1) + "\n");
 }
 
-/** The A/B record: the engines, the corpus, the method, the machine and
- * every verdict row — the schema the other lab/results records speak
- * (date, what, adr, runner, method, machine, then the numbers). */
-function writeRecord(path, { loadStart, loadEnd, all, programs, tally, kinds, verdicts, seconds, diverged, ab, wasmtime }, load) {
+
+/** The post-flip sweep's record: the flipped pipeline judged against the
+ * recorded legacy-oracle face — the schema the other lab/results records
+ * speak (date, what, adr, runner, method, machine, then the numbers). */
+function writeRecord(path, { loadStart, loadEnd, all, programs, tally, kinds, verdicts, seconds, diverged, ab, wasmtime, baselinePath }, load) {
   const record = {
     date: new Date().toISOString().slice(0, 10),
-    what: "the oir differential gate's widened sweep: the corpus at every opt level (speed, size, none) with SIMD on and off under Node's WebAssembly and wasmtime, the structured-SSA pipeline vs the legacy oracle, with the conversion census (zero declined functions) and the compile-time A/B",
-    adr: "spec/internals/optimization-ir.md (decision 4, the differential gate; the owner's 2026-12-28 decision)",
-    runner: "node tools/oir-parity.mjs --record " + path,
-    verdict: diverged ? "RED — the gate broke" : "GREEN — every comparison agrees (or refuses identically under the named law)",
-    engines: {
-      legacy: "the default pipeline (CompileOptions.optPipeline unset, i.e. 'legacy') — the semantic oracle",
-      oir: "the structured-SSA pipeline (CompileOptions.optPipeline: 'oir') — the substrate under migration",
+    what: "the differential gate's post-flip sweep: the single pipeline (the flip left one optimizer, on the structured-SSA substrate) over the whole corpus at every opt level (speed, size, none) with SIMD on and off under Node's WebAssembly and wasmtime, every observable output held to the RECORDED legacy-oracle face (lab/results/oir-baseline-*.json), with the conversion census (zero declined functions) and the compile-time margin against the recorded legacy walls",
+    adr: "spec/internals/optimization-ir.md (decision 4, the differential gate; the flip's law)",
+    runner: "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-29.json --record " + path,
+    verdict: diverged ? "RED — the gate broke" : "GREEN — every comparison agrees with the recorded oracle's face (or refuses identically under the named law)",
+    pipeline: {
+      the_pipeline: "one optimizer since the flip: the structured-SSA substrate's passes are the pipeline — the legacy pass files and the optPipeline engine switch are gone (the stale spellings refuse: tools/oir-flip pins, the CLI and manifest refusal pins)",
+      recorded_oracle: `the baseline rows recorded off the pre-flip tree's green two-engine sweep (${baselinePath}); both engines agreed on every row there, so the row is either engine's face`,
       wasmtime,
     },
     method: {
-      parity: "stdout bytes, stderr bytes, exit status, trap agreement (pre-failure stdout bit-for-bit), __rho_live_objects at exit (in-process only); the float bit patterns ride the printed bytes (the printer is round-trip exact)",
-      wasmtime_leg: "each pipeline's eligible module re-runs under `wasmtime run` (the engine-parity sweep's mirror); stdout bytes, exit status and trap agreement hold there too — __rho_live_objects is observable only in-process, so the leak law rides the node leg alone",
+      parity: "stdout bytes, stderr bytes, exit status, trap agreement (pre-failure stdout bit-for-bit), __rho_live_objects at exit (in-process only) — each held to the recorded row's digest, not to a live second engine",
+      wasmtime_leg: "each eligible module re-runs under `wasmtime run` and its face held to the recorded wasmtime row (status, stdout digest); __rho_live_objects is observable only in-process, so the leak law rides the node leg alone",
       axes: ["simd on: the default build", "simd off: build.features = [] — the baseline surface; the checker refuses every SIMD call (E0300) and the vectorizer stands down by capability"],
       opt_levels: ["speed", "size", "none"],
-      none_law: "at the none level the OIR step stands down — its bytes must equal the legacy bytes exactly, both SIMD axes",
-      refusal_law: "an E0300 refusal under the off build must come from both engines with the same diagnostic codes; any other compile refusal is a gate failure",
-      census_law: "every corpus program's OIR-engine compile reports zero declined functions — a bail reason of any spelling is a census-red verdict, a gate failure of its own",
-      exclusions: "unbind-both (an import set the host leg cannot bind) and no-main (library units) are named, never counted green silently; wasmtime skips the non-eligible classes (oom-hook, host-clock, extern) by the same classification rho run --wasmtime applies",
+      none_law: "at the none level no optimizing pass runs on either side of the record — the flipped tree's bytes must EQUAL the recorded module hash exactly, both SIMD axes",
+      refusal_law: "an E0300 refusal under the off build must carry the recorded diagnostic codes; any other compile refusal is a gate failure",
+      census_law: "every corpus program's compile reports zero declined functions — a bail reason of any spelling is a census-red verdict, a gate failure of its own (a declined function would ride its MIR treatment unwatched by the differential)",
+      exclusions: "unbind (an import set the host leg cannot bind, as recorded) and no-main (library units) are named, never counted green silently; wasmtime skips the non-eligible classes (oom-hook, host-clock, extern) by the same classification rho run --wasmtime applies",
+      oracle_note: "with the legacy pass files gone, --opt none remains the LIVE oracle the repo's own suites always had: its bytes were pinned exactly by the baseline record, and the optimizing levels' observable behavior is held to the recorded face",
     },
     machine: {
       platform: `${load.platform()} ${load.arch()} ${load.release()}`,
@@ -1302,7 +1289,7 @@ function writeRecord(path, { loadStart, loadEnd, all, programs, tally, kinds, ve
       cpus: load.cpus().length,
       loadavg_start: loadStart,
       loadavg_end: loadEnd,
-      load_note: "the compile-twice legs are CPU-bound; on a saturated machine the walls are meaningless but the verdicts are not — parity is bytes, never time; the compile A/B below is read off this run's load, and a quiet-machine retake names the margin",
+      load_note: "the verdicts are bytes, never time — a loaded machine cannot bend them; the compile margin below is read only off a quiet window (the recorded legacy walls come from the pre-flip sweep's own quiet retake)",
     },
     corpus: {
       programs: programs.length,
@@ -1321,17 +1308,17 @@ function writeRecord(path, { loadStart, loadEnd, all, programs, tally, kinds, ve
       kinds,
       seconds,
     },
-    compile_ab: {
+    compile_ab: ab === undefined ? "the recorded legacy walls' path is missing — no margin stated" : {
       ...ab,
-      note: "each program's wall is the sum over the SIMD axes (each axis compiles its own modules); the margin is stated against this run's load — a quiet-machine retake names the final margin the optimization record's amendment cites",
+      note: "the flipped tree's compile walls (this run, quiet window) against the pre-flip green sweep's LEGACY walls, joined per (label, simd) off the baseline's __abRecord; each program's wall is the sum over the SIMD axes",
     },
     verdicts: verdicts.map((v) => ({
       label: v.label,
       simd: v.simd,
       class: v.class,
       ...(v.kind !== undefined ? { kind: v.kind } : {}),
-      ...(v.bytesDiffer !== undefined ? { bytes_differ: v.bytesDiffer } : {}),
-      ...(v.legacyMs !== undefined ? { legacy_ms: Math.round(v.legacyMs), oir_ms: Math.round(v.oirMs) } : {}),
+      ...(v.compileMs !== undefined ? { compile_ms: Math.round(v.compileMs) } : {}),
+      ...(v.bytesMoved !== undefined ? { bytes_moved: v.bytesMoved } : {}),
       detail: v.detail,
     })),
   };

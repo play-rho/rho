@@ -11,7 +11,7 @@ import type { VectorizeRemark } from "../src/index.js";
  * pins drive the `oir-vectorize` descriptor through the MANAGER and hold:
  *
  * - the configuration law: the default (`legacy`) resolves the legacy
- *   `vectorize` pass and never the OIR one; the gated `optPipeline: "oir"`
+ *   pipeline's one vectorizer since the flip;
    * engine swaps the slot (exactly one vectorizer path per function); the
  *   `none` level stands both down;
  * - the firing law on the substrate: the counting loop the loop tree
@@ -121,42 +121,35 @@ async function runMain(source: string, opts?: Parameters<typeof compile>[1]): Pr
   return printed.split("\n");
 }
 
-const OIR: Parameters<typeof compile>[1] = { opt: "speed", optPipeline: "oir" };
+// The one pipeline: the substrate vectorizer runs by default since the
+// flip; the OIR spelling and the default spelling compile identically.
+const OIR: Parameters<typeof compile>[1] = { opt: "speed" };
 
 // -- the configuration law ------------------------------------------------
 
 describe("oir-vec: the configuration law", () => {
-  it("the default resolves the legacy vectorize and never the OIR one", () => {
+  it("the one pipeline resolves the substrate vectorizer exactly in the legacy slot", () => {
     const names = (cfg: ReturnType<typeof pipelineConfigOf>) => buildPipeline(cfg).map((p) => p.name);
-    assert.ok(names(pipelineConfigOf({ opt: "speed" })).includes("vectorize"));
-    assert.equal(names(pipelineConfigOf({ opt: "speed" })).includes("oir-vectorize"), false);
+    const speed = names(pipelineConfigOf({ opt: "speed" }));
+    assert.equal(speed.includes("vectorize"), false, "no legacy vectorizer remains");
+    assert.equal(speed.includes("oir-vectorize"), true);
+    // Exactly one vectorizer path, between the unswitch and the counting
+    // unroll — the slot the moved pass took over.
+    assert.ok(speed.indexOf("unswitch") < speed.indexOf("oir-vectorize"));
+    assert.ok(speed.indexOf("oir-vectorize") < speed.indexOf("oir-unroll"));
   });
 
-  it("the gated oir engine swaps the slot and keeps exactly one vectorizer", () => {
-    const names = (cfg: ReturnType<typeof pipelineConfigOf>) => buildPipeline(cfg).map((p) => p.name);
-    const legacy = names(pipelineConfigOf({ opt: "speed" }));
-    const oir = names(pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }));
-    assert.equal(oir.includes("vectorize"), false);
-    assert.equal(oir.includes("oir-vectorize"), true);
-    assert.ok(
-      Math.abs(oir.indexOf("oir-vectorize") - legacy.indexOf("vectorize")) === 0,
-      "the OIR step takes the vectorize slot in the resolved order",
-    );
-  });
-
-  it("the none level and the size level stand both engines down", () => {
+  it("the none level and the size level stand the step down", () => {
     const names = (cfg: ReturnType<typeof pipelineConfigOf>) => buildPipeline(cfg).map((p) => p.name);
     for (const opt of ["none", "size"] as const) {
-      assert.equal(names(pipelineConfigOf({ opt })).includes("vectorize"), false);
-      assert.equal(names(pipelineConfigOf({ opt, switches: { optPipeline: "oir" } })).includes("oir-vectorize"), false);
+      assert.equal(names(pipelineConfigOf({ opt })).includes("oir-vectorize"), false);
     }
   });
 
-  it("an off-tier build stands both engines down (the capability law)", () => {
+  it("an off-tier build stands the step down (the capability law)", () => {
     const names = (cfg: ReturnType<typeof pipelineConfigOf>) => buildPipeline(cfg).map((p) => p.name);
     const off = { build: { features: [] } };
-    assert.equal(names(pipelineConfigOf({ opt: "speed", ...off })).includes("vectorize"), false);
-    assert.equal(names(pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" }, ...off })).includes("oir-vectorize"), false);
+    assert.equal(names(pipelineConfigOf({ opt: "speed", ...off })).includes("oir-vectorize"), false);
   });
 });
 
@@ -684,7 +677,7 @@ fn main() -> i32 { 0 }`;
 
 describe("oir-vec: the unroll slots", () => {
   it("the LCG rewrite sits before the vectorizer and the counting unroll after it", () => {
-    const names = buildPipeline(pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } })).map((p) => p.name);
+    const names = buildPipeline(pipelineConfigOf({ opt: "speed" })).map((p) => p.name);
     const lcg = names.indexOf("oir-lcgunroll");
     const vec = names.indexOf("oir-vectorize");
     const unroll = names.indexOf("oir-unroll");

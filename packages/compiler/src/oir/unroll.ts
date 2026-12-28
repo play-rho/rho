@@ -4,12 +4,12 @@
  * structured-SSA form, their application on the MIR body (spec/internals/
  * optimization-ir.md, decision 4, step 6).
  *
- * The driver law is the hoist and strength steps': THE OIR PASS IS THE
- * UNROLL STEP. With `optPipeline: "oir"` this pass replaces the MIR
- * unroll's and the MIR LCG rewrite's recognition for every function the
- * substrate can model; a function the conversion bails on falls back to
- * each MIR pass's own per-function treatment — exactly one unroll path
- * touches any one function. The application stays on MIR (the hoist
+ * The driver law is the hoist and strength steps': THIS PASS IS THE
+ * PIPELINE'S UNROLL STEP (the counting-loop unroll and the LCG rewrite
+ * beside it) — the only one since the flip. Every function the substrate
+ * can model rides it; a function the conversion bails on falls back to
+ * each MIR pass's own per-function treatment (`mirunroll.ts`,
+ * `mirlcgunroll.ts`) — exactly one unroll path touches any one function. The application stays on MIR (the hoist
  * step's header carries the post-insert finding, and these rewrites'
  * outputs are whole-loop replacements the downstream MIR passes and the
  * emitter already read): the form is the pass's ANALYSIS substrate — the
@@ -74,8 +74,8 @@ import { lowerToOir, OirBail } from "./form.js";
 import type { OirFunc, OirInstr, OirValue } from "./form.js";
 import { loopTreeOf } from "./looptree.js";
 import type { OirLoop } from "./looptree.js";
-import { cloneInstr, cloneInto, unrollCountingLoopsInFunc } from "../unroll.js";
-import { unrollLcgRecurrencesInFunc } from "../lcgunroll.js";
+import { cloneInstr, cloneInto, unrollCountingLoopsInFunc } from "./mirunroll.js";
+import { unrollLcgRecurrencesInFunc } from "./mirlcgunroll.js";
 
 /** The pass's tally: the rewrite counts plus the conversion split. */
 export interface OirUnrollResult {

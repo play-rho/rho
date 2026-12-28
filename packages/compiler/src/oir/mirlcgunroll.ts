@@ -104,8 +104,8 @@
  * re-checks the balance like any other code.
  */
 
-import { IrFunc, IrInstr, IrLocal, IrModule } from "./ir.js";
-import { applyListEdits, writerOf, walkInstrs, type ListEdit } from "./irwalk.js";
+import { IrFunc, IrInstr, IrLocal, IrModule } from "../ir.js";
+import { applyListEdits, writerOf, walkInstrs, type ListEdit } from "../irwalk.js";
 
 /** Element-store base names the single call may have. */
 const STORE_BASES: ReadonlySet<string> = new Set([
@@ -233,11 +233,6 @@ function instrReads(instr: IrInstr): number[] {
   return reads;
 }
 
-export function unrollLcgRecurrences(module: IrModule): void {
-  for (const fn of module.funcs) {
-    unrollLcgRecurrencesInFunc(fn);
-  }
-}
 
 /**
  * The pass's per-function treatment, exported for the OIR pass's bail

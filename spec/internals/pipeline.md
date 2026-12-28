@@ -45,53 +45,52 @@ boundary (`spec/internals/abi.md`).
 Every optimizing pass is one entry in the pipeline's descriptor registry
 (`packages/compiler/src/pipeline.ts`'s `PIPELINE_PASSES` — the traces,
 dumps and remarks key on its stable names), and the differential gate
-(`tools/oir-parity.mjs`) compiles the whole corpus through BOTH pipeline
-engines (`optPipeline: "legacy"`, the default, and `"oir"`) at every opt
-level, SIMD on and off, holding every pass to: stdout and stderr bytes,
-the exit status, trap parity (a run that traps under one engine traps
-under the other, with the pre-trap stdout agreeing bit for bit and the
-record's own words riding stderr), `__rho_live_objects()` = 0 at every
-clean exit, and the printed float bit patterns (NaN payloads and `-0.0`
-included). The table below publishes each pass's owner — the record that
-states its laws — and its status; the pin (`tools/pipeline-passes.test.mjs`)
-holds the table to the registry: every descriptor appears exactly once, in
-registry order, with its phase and dialect spelled true and its engines
-cell agreeing with the registry's own inclusion gates (the vocabulary is
-the cell set below; a pass whose prerequisites name the SIMD tier says so).
+(`tools/oir-parity.mjs`) compiles the whole corpus through the ONE
+pipeline at every opt level, SIMD on and off, holding every pass to the
+RECORDED oracle face — the legacy pipeline's observable outputs, saved by
+the pre-flip sweep on the green run the optimization record's amendment
+cites (`lab/results/oir-baseline-2026-12-29.json`): stdout and stderr
+bytes, the exit status, trap parity (a run that traps traps exactly where
+the recorded oracle trapped, with the pre-trap stdout agreeing bit for
+bit), `__rho_live_objects()` = 0 at every clean exit, and the printed
+float bit patterns (NaN payloads and `-0.0` included). `--opt none`
+remains the live scalar oracle in the older sense: at the none level no
+optimizing pass runs on either side of the record, so the none bytes must
+equal the recorded module exactly. The table below publishes each pass's
+owner — the record that states its laws — and its status; the pin
+(`tools/pipeline-passes.test.mjs`) holds the table to the registry: every
+descriptor appears exactly once, in registry order, with its phase and
+dialect spelled true and its engines cell agreeing with the registry's
+own inclusion gates (the vocabulary is the cell set below; a pass whose
+prerequisites name the SIMD tier says so).
 
 | pass | phase | dialect | engines | owner (the pass's laws live here) | status |
 | --- | --- | --- | --- | --- | --- |
 | canonical-thunks | boundary | any | flag-gated | this page — the boundary splices the emitter's reachability walk reads | landed (the canonical-ABI flag's thunks) |
 | component-thunks | boundary | any | flag-gated | this page — the component boundary's thunks | landed (a component build only) |
 | tailrec | pre-insert | pre-insert | flag-gated | §Tail-recursion elimination (self and mutual) | landed (the tail-call tier's switch; §Tail calls to the engine carries the return_call tier) |
-| inline | pre-insert | pre-insert | both engines | this page — the small-callee splice; the abstraction-tax cure's records (`lab/results/taxes-cure2.json`) carry the monomorphized trait leaf's flat inline | landed; the leaf inline is the trait-call tax's cure, its switch default on |
-| devirt | pre-insert | pre-insert | both engines | §Interprocedural devirtualization (the intramodule devirtualizer) | landed |
+| inline | pre-insert | pre-insert | both levels | this page — the small-callee splice; the abstraction-tax cure's records (`lab/results/taxes-cure2.json`) carry the monomorphized trait leaf's flat inline | landed; the leaf inline is the trait-call tax's cure, its switch default on |
+| devirt | pre-insert | pre-insert | both levels | §Interprocedural devirtualization (the intramodule devirtualizer) | landed |
 | devirt-inter | pre-insert | pre-insert | flag-gated | §Interprocedural devirtualization (the cross-module sweep) | landed (its switch default off — an explicit opt-in) |
-| constprop | pre-insert | pre-insert | legacy side | §Constant folding and propagation; the OIR twin's record: Decision 4, step 2 | landed — stands down under `"oir"`, where `oir-constprop` takes the slot |
-| oir-constprop | pre-insert | pre-insert | oir side | `spec/internals/optimization-ir.md` Decision 4, step 2 (wired; the differential gate's step-2 A/B: `lab/results/oirgvn-round1.json`, `oirgvn-round2.json`) | migrated (step 2); a function the conversion bails on takes the MIR pass's own per-function treatment |
-| bounds | pre-insert | pre-insert | legacy side | the bounds-elision law — the whole-window proofs, the first-trapping-site law (§The optimization levels; the compound-condition rescans) | landed — stands down under `"oir"` |
-| oir-bounds | pre-insert | pre-insert | oir side | `spec/internals/optimization-ir.md` Decision 4, step 3 — the range/effect facts once, the one-time parameter-bound prelude preserving the first-trapping-site law, the corruption seam's mutation tests | migrated (step 3); the parameter-bound tax's cure rides it |
-| bulkfill | pre-insert | pre-insert | both engines | the bulk fill rewrite (the lowerer's fill shapes; §The pass widenings) | landed (the structured-SSA spelling beside the lowerer's form reverted; the pass itself stands) |
-| bulkcopy | pre-insert | pre-insert | both engines | the bulk copy rewrite (the lowerer's copy shapes) | landed |
-| presize | pre-insert | pre-insert | both engines | §The pass widenings — the fill pre-sizing | landed |
-| lcgunroll | pre-insert | pre-insert | legacy side | §The pass widenings — the LCG-recurrence unroll | landed — stands down under `"oir"` (no OIR twin yet; the growth pass awaits Decision 4, step 6's sweep) |
-| oir-unroll | pre-insert | pre-insert | oir side | `spec/internals/optimization-ir.md` Decision 4, step 6 — trip counts from the range analysis on the loop tree | migrated (step 6) for the counting-loop unroll; the LCG twin still legacy-side |
-| unswitch | pre-insert | pre-insert | both engines | §The pass widenings — loop unswitching | landed |
-| vectorize | pre-insert | pre-insert | legacy side (simd tier) | `lab/notes/typed-vectors.md`; the vectorizer's law stays narrow, every refusal reason named in the remarks record (`packages/compiler/test/vec-reasons.test.ts`) | landed — stands down under `"oir"` |
-| oir-vectorize | pre-insert | pre-insert | oir side (simd tier) | `spec/internals/optimization-ir.md` Decision 4, step 7 — legality from the declared analyses, the scalar fallback always emitted | migrated in shape; its consumption of the facts layer (dependence distance, alias, trip bounds) widens with item 184's slices |
-| unroll | pre-insert | pre-insert | legacy side | §The pass widenings — the 2x counting-loop unroll | landed — stands down under `"oir"` |
-| escape | pre-insert | pre-insert | both engines | `spec/internals/memory.md` — escape promotion dissolves non-escaping struct constructors into frame slots | landed |
-| rc-insert | insert | pre-insert | both engines | `spec/internals/memory.md` — the deterministic RC model, the strong and weak counts, the borrowed-receiver selection | landed |
-| hoist | post-insert | post-insert | legacy side | §The pass widenings — hoist stages A–C (the header-neutral allocations, the per-receiver alias identity) | landed — stands down under `"oir"` |
-| oir-hoist | post-insert | post-insert | oir side | `spec/internals/optimization-ir.md` Decision 4, step 4 — effect declarations in place of allow-lists, the alias fact on values | migrated (step 4) |
-| strength | post-insert | post-insert | legacy side | §The pass widenings — address strength reduction, the frozen-value law | landed — stands down under `"oir"` |
-| oir-strength | post-insert | post-insert | oir side | `spec/internals/optimization-ir.md` Decision 4, step 5 — induction variables as header block arguments, the frozen-value dataflow fact | migrated (step 5) |
-| coalesce | post-insert | post-insert | both engines | this page — the temp coalescing diet | landed |
+| oir-constprop | pre-insert | pre-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 2 (the step-2 A/B records: `lab/results/oirgvn-round1.json`, `oirgvn-round2.json`) | the pipeline's only constprop since the flip; a bailed function takes the MIR treatment inside the step (`oir/mirconstprop.ts`) |
+| oir-bounds | pre-insert | pre-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 3 — the range/effect facts once, the one-time parameter-bound prelude preserving the first-trapping-site law, the corruption seam's mutation tests | the pipeline's only bounds pass since the flip; the parameter-bound tax's cure rides it |
+| bulkfill | pre-insert | pre-insert | both levels | the bulk fill rewrite (the fill shapes; §The pass widenings) | landed (the structured-SSA spelling beside the lowerer's form reverted; the pass itself stands) |
+| bulkcopy | pre-insert | pre-insert | both levels | the bulk copy rewrite (the copy shapes) | landed |
+| presize | pre-insert | pre-insert | both levels | §The pass widenings — the fill pre-sizing | landed |
+| oir-lcgunroll | pre-insert | pre-insert | speed only | `spec/internals/optimization-ir.md` Decision 4, step 6 — the LCG-recurrence unroll's judgment on the form | the pipeline's only LCG pass since the flip (the growth window's first rewrite, before the unswitch and the vectorizer) |
+| unswitch | pre-insert | pre-insert | speed only | §The pass widenings — loop unswitching | landed |
+| oir-vectorize | pre-insert | pre-insert | speed only (simd tier) | `spec/internals/optimization-ir.md` Decision 4, step 7 — legality from the declared analyses (dependence distance, alias, trip bounds, THE COMPUTED BASE's hoisted chains), the scalar fallback always emitted | the pipeline's only vectorizer since the flip; the lane-vectier reduction fires on the substrate (the induction-bound store-free shape over computed bases) |
+| oir-unroll | pre-insert | pre-insert | speed only | `spec/internals/optimization-ir.md` Decision 4, step 6 — trip counts from the range analysis on the loop tree | the pipeline's only counting unroll since the flip (after the vectorizer — the slot order the vectier legs pin) |
+| escape | pre-insert | pre-insert | both levels | `spec/internals/memory.md` — escape promotion dissolves non-escaping struct constructors into frame slots | landed |
+| rc-insert | insert | pre-insert | both levels | `spec/internals/memory.md` — the deterministic RC model, the strong and weak counts, the borrowed-receiver selection | landed |
+| oir-hoist | post-insert | post-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 4 — effect declarations in place of allow-lists, the alias fact on values | the pipeline's only hoist since the flip |
+| oir-strength | post-insert | post-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 5 — induction variables as header block arguments, the frozen-value dataflow fact | the pipeline's only strength pass since the flip |
+| coalesce | post-insert | post-insert | both levels | this page — the temp coalescing diet | landed |
 | borrow-sandwich | post-insert | post-insert | flag-gated | `spec/internals/memory.md` — the borrow-sandwich rewrite over post-insert IR | landed (its switch default off) |
 | element-get-borrow | post-insert | post-insert | flag-gated | `spec/internals/memory.md` — the borrowed element get (the compound index form's borrowed sites) | landed (its switch default on where the shape qualifies) |
 | read-only-call | post-insert | post-insert | flag-gated | `spec/internals/memory.md` — the read-only-parameter machinery, an unknown callback counting as a write | landed (its switch default on); the callee summary the abstraction cures read |
 | read-only-params | post-insert | post-insert | flag-gated | `spec/internals/memory.md` — the write-once parameter summaries proved from the bodies they call | landed (its switch default on) |
-| rc-verify | verify | any | both engines | `spec/internals/memory.md` — the IR balance checker (read-only; the analysis cache survives it) | landed |
+| rc-verify | verify | any | both levels | `spec/internals/memory.md` — the IR balance checker (read-only; the analysis cache survives it) | landed |
 | unwind-pads | compose | post-insert | flag-gated | `spec/internals/memory.md` §Unwinding traps — the `panic = "unwind"` build's landing pads | landed (an unwind build only) |
 
 A renaming or a re-ownering edits this table beside the code in the same

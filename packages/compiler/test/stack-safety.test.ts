@@ -224,7 +224,7 @@ describe("bounds elision: deep match trees", () => {
     // fold/GVN move (slice 3a, the compile-time-critical leg), and the
     // pin widens with it.
     const source = loopMatchSource(7000);
-    const result = compile(source, { optPipeline: "oir" });
+    const result = compile(source);
     assert.equal(
       result.ok,
       true,
