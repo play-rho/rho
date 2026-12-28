@@ -1,0 +1,337 @@
+// title: ndarray — the generic numeric half: construction, elementwise,
+//        operators, masks, reductions, axis, matmul, sort, statistics,
+//        astype and the random constructors over the dtype rows
+//
+// The numeric surface held to its laws by real checks: the constructors
+// fill and reproduce from a seed, the elementwise family adds, multiplies
+// and broadcasts (the row+column join through the one expand copy), the
+// Into twins write the caller's buffer whole, the scalar forms answer per
+// the row's compute law, the operators unwrap the plan and trap on a
+// shape mismatch, the masks compare and count, the reductions keep the
+// kernels' blocked order on the flat spelling, the axis reductions
+// normalize the negative axis and answer keepdims, matmul promotes the
+// 1-D operands and serves a transposed view by its strided walk, sort and
+// argsort keep the stable order, searchsorted answers the lower bound,
+// the statistics interpolate the quantile law, astype narrows and
+// widens across rows, and the width-2 byte-stored row (i16) holds its
+// two-slots-per-cell buffer law end to end.
+
+import "ndarray/anyarray";
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/random";
+import "std/test";
+
+// --------------------------------------------------------------- helpers --
+
+fn build(cells: Array[f64], shape: Array[i32]) -> array.NdArray[f64] {
+  match array.fromElements[f64](cells, shape) {
+    Ok(v) => v,
+    Err(_) => fail(),
+  }
+}
+
+fn fail() -> array.NdArray[f64] {
+  match array.fromElements[f64]([0.0], [1]) {
+    Ok(v) => v,
+    Err(_) => fail(),
+  }
+}
+
+// ------------------------------------------------------------------ main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  let a = build([1.0, 2.0, 3.0, 4.0], [2, 2]);
+  let b = build([10.0, 20.0, 30.0, 40.0], [2, 2]);
+
+  // The elementwise family: the allocating forms and the scalar forms.
+  let c = match numeric.add(a, b) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("add", 22.0, c[0, 1]);
+  let m = match numeric.mul(a, b) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("mul", 40.0, m[0, 1]);
+  let sc = match numeric.addScalar(a, 10.0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("addScalar", 11.0, sc[0, 0]);
+  let dv = match numeric.divScalar(b, 10.0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("divScalar", 4.0, dv[1, 1]);
+  // The integer division's zero-divisor law: the typed refusal naming no
+  // written cell.
+  let ia = match array.fromElements[i32]([4, 2], [2]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.divScalar(ia, 0) {
+    Ok(_) => s.isTrue("div by zero refused", false),
+    Err(e) => s.eq("div by zero", 1, storage.errCode(e)),
+  }
+
+  // The broadcast join: a column plus a row, the one expand copy.
+  let row = match array.fromElements[f64]([1.0, 2.0], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let col = match array.fromElements[f64]([10.0, 20.0], [2, 1]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let bc = match numeric.add(col, row) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("broadcast cells", 4, array.len(bc));
+  s.eq("broadcast add", 22.0, bc[1, 1]);
+
+  // The Into twins: the caller's buffer written whole, nothing allocated
+  // behind the call (the allocation law the IR pin holds one level
+  // sharper).
+  let mut out = match array.zeros[f64]([2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.addInto(out, a, b) {
+    Ok(_) => s.isTrue("into ok", true),
+    Err(_) => s.isTrue("into refused", false),
+  }
+  s.eq("into cell", 44.0, out[1, 1]);
+  let c1 = match array.filled[f64](1.0, [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let mut out2 = match array.zeros[f64]([2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.mulAddInto(out2, a, b, c1) {
+    Ok(_) => s.isTrue("mulAdd ok", true),
+    Err(_) => s.isTrue("mulAdd refused", false),
+  }
+  s.eq("mulAdd cell", 161.0, out2[1, 1]);
+
+  // The operators: the plan unwrapped, the trap on a shape mismatch.
+  let op = a + b;
+  s.eq("operator add", 33.0, op[1, 0]);
+  let sub = b - a;
+  s.eq("operator sub", 36.0, sub[1, 1]);
+  let neg = -a;
+  s.eq("operator neg", -4.0, neg[1, 1]);
+
+  // The unary family through the kernels' cores.
+  let sq = match numeric.sqrt(a) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.isTrue("sqrt", (sq[0, 0] - 1.0).abs() < 1e-12);
+  let pw = match numeric.powScalar(a, 2.0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("powScalar", 16.0, pw[1, 1]);
+  let mn = match numeric.minimum(a, b) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("minimum", 3.0, mn[1, 0]);
+  let cl = match numeric.clip(a, 2.0, 3.0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("clip low", 2.0, cl[0, 0]);
+  s.eq("clip high", 3.0, cl[1, 1]);
+
+  // The masks: the comparisons answer the byte mask, the logical names
+  // count it.
+  let mask = match numeric.ltMask(a, b) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("mask cell", 1, if mask[0, 0] { 1 } else { 0 });
+  s.eq("anyOf", true, numeric.anyOf(mask));
+  s.eq("allOf", true, numeric.allOf(mask));
+  s.eq("countTrue", 4, numeric.countTrue(mask));
+  let picked = match numeric.select(mask, a, b) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("select", 1.0, picked[0, 0]);
+
+  // The reductions: the blocked fixed order on the flat spelling, the
+  // sequential spelling beside it.
+  match numeric.sum(a) {
+    Ok(v) => s.eq("sum", 10.0, v),
+    Err(_) => s.isTrue("sum ok", false),
+  }
+  match numeric.sumSequential(a) {
+    Ok(v) => s.eq("sumSequential", 10.0, v),
+    Err(_) => s.isTrue("sumSequential ok", false),
+  }
+  match numeric.min(a) {
+    Ok(v) => s.eq("min", 1.0, v),
+    Err(_) => s.isTrue("min ok", false),
+  }
+  match numeric.mean(a) {
+    Ok(v) => s.eq("mean", 2.5, v),
+    Err(_) => s.isTrue("mean ok", false),
+  }
+  match numeric.dot(row, row) {
+    Ok(v) => s.eq("dot", 5.0, v),
+    Err(_) => s.isTrue("dot ok", false),
+  }
+
+  // The axis reductions: the negative axis normalizes, keepdims grows
+  // the answer's shape back.
+  let sa = match numeric.sumAxis(b, 0, false) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("sumAxis", 40.0, sa[0]);
+  let sd = match numeric.sumAxis(b, 1, false) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("sumAxis keep off", 70.0, sd[1]);
+  let sk = match numeric.sumAxis(b, -1, true) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("sumAxis keepdims rank", 2, array.rank(sk));
+  match numeric.sumAxis(b, 5, false) {
+    Ok(_) => s.isTrue("bad axis refused", false),
+    Err(e) => s.eq("bad axis", 12, storage.errCode(e)),
+  }
+
+  // matmul: the rank-2 core, the transposed view served by its strided
+  // walk, the 1-D promotion.
+  let mm = match numeric.matmul(a, b) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("matmul", 150.0, mm[1, 0]);
+  let t = array.transpose(a);
+  let tmm = match numeric.matmul(t, b) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("transposed matmul", 140.0, tmm[0, 1]);
+  let mv = match numeric.matmul(row, a) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("matvec", 10.0, mv[1]);
+
+  // The strided views reduce by the stride walk: a transposed handle's
+  // sum reads the same cells.
+  match numeric.sum(t) {
+    Ok(v) => s.eq("strided sum", 10.0, v),
+    Err(_) => s.isTrue("strided sum ok", false),
+  }
+
+  // Sort, argsort, searchsorted: the stable order, the lower bound.
+  let unsorted = match array.fromElements[f64]([3.0, 1.0, 2.0], [3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let sorted = match numeric.sort(unsorted) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("sort", 2.0, sorted[1]);
+  let args = match numeric.argsort(unsorted) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("argsort", 1.0, args[0]);
+  let ss = match numeric.searchsorted(sorted, unsorted) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("searchsorted", 1.0, ss[2]);
+
+  // The statistics: the linear interpolation at the quantile, the
+  // spread.
+  match numeric.median(unsorted) {
+    Ok(v) => s.eq("median", 2.0, v),
+    Err(_) => s.isTrue("median ok", false),
+  }
+  match numeric.percentile(unsorted, 0.5) {
+    Ok(v) => s.eq("percentile", 2.0, v),
+    Err(_) => s.isTrue("percentile ok", false),
+  }
+  match numeric.std(unsorted) {
+    Ok(v) => s.isTrue("std", v > 0.0),
+    Err(_) => s.isTrue("std ok", false),
+  }
+
+  // astype: the narrowing and the widening cross the rows.
+  let ai = match array.fromElements[i32]([1, 2], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let af = match numeric.astype[i32, f64](ai) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("astype", 2.0, af[1]);
+
+  // The random constructors reproduce a buffer from a seed.
+  let rng1 = random.new(42);
+  let r1 = match numeric.rand[f64](rng1, [4]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let rng2 = random.new(42);
+  let r2 = match numeric.rand[f64](rng2, [4]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("rand reproduces", r1[2], r2[2]);
+  let rng3 = random.new(7);
+  let n1 = match numeric.randn[f64](rng3, [4]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let rng4 = random.new(7);
+  let n2 = match numeric.randn[f64](rng4, [4]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("randn reproduces", n1[0], n2[0]);
+
+  // The width-2 byte-stored row: two store slots per cell end to end —
+  // the construction's buffer, the bytes door's length, and the values
+  // back through the typed reads.
+  let w16 = match array.fromElements[i16]([100, -2], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let w16bytes = match array.toBytes(w16) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("i16 bytes", 4, w16bytes.len());
+  let back16 = match array.fromBytes[i16](w16bytes, [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("i16 roundtrip", -2, back16[1]);
+  let e16w = match anyarray.fromArray(w16) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("i16 erased bytes", 4, anyarray.toBytes(e16w).len());
+
+  println(s.report());
+  return s.exitCode();
+}

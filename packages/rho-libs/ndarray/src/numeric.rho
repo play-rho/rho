@@ -62,7 +62,7 @@ fn slotsOf[T: protocol.Dtype](n: i32) -> i32 {
 /// materializes, and the copy is the arm's documented cost. The window's
 /// life is the helper's own binding — one door per call, the slice scope
 /// law's shape.
-fn flatWindow[T: protocol.Dtype](a: array.NdArray[T]) -> Result[Array[T.Store], storage.NdError] {
+fn flatWindow[T: protocol.Cell](a: array.NdArray[T]) -> Result[Array[T.Store], storage.NdError] {
   let cells = array.cellsOf(a)?;
   let n = array.cellTotal(a);
   if n == 0 {
@@ -166,7 +166,7 @@ fn joinShapes(x: Array[i32], y: Array[i32]) -> Result[Array[i32], storage.NdErro
 
 /// The flat position of `idx` under the handle's tables, the joined
 /// shape's axes beyond the handle's rank acting as broadcast zeros.
-fn flatIndexUnder[T: protocol.Dtype](a: array.NdArray[T], idx: Array[i32], joined: Array[i32]) -> i32 {
+fn flatIndexUnder[T: protocol.Cell](a: array.NdArray[T], idx: Array[i32], joined: Array[i32]) -> i32 {
   let lead = joined.len() - a.rank;
   let mut off = a.offset;
   let mut k = 0;
@@ -1207,8 +1207,10 @@ pub fn zipMap[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T], f: (T
   let mut done = false;
   let mut w = 0;
   while !done {
-    let av = T.loadScalar(acw[flatIndexUnder(a, idx, joined)..flatIndexUnder(a, idx, joined) + 1], 0);
-    let bv = T.loadScalar(bc[flatIndexUnder(b, idx, joined)..flatIndexUnder(b, idx, joined) + 1], 0);
+    let af = flatIndexUnder(a, idx, joined);
+    let av = T.loadScalar(acw[af..af + 1], 0);
+    let bf = flatIndexUnder(b, idx, joined);
+    let bv = T.loadScalar(bc[bf..bf + 1], 0);
     T.storeScalar(owCellsw[(w) * slotW..(w) * slotW + 1], 0, f(av, bv));
     w += 1;
     let mut b2 = joined.len() - 1;
@@ -1413,6 +1415,9 @@ pub fn select[T: protocol.Dtype](mask: array.NdArray[bool], x: array.NdArray[T],
   }
   let oc = array.cellsOf(out)?;
   let ocw = oc[0..oc.len()];
+  let mcw = mc[0..mc.len()];
+  let xcw = xc[0..xc.len()];
+  let ycw = yc[0..yc.len()];
   let mut idx: Array[i32] = Array.new();
   let mut d = 0;
   while d < joined.len() {
@@ -1424,10 +1429,12 @@ pub fn select[T: protocol.Dtype](mask: array.NdArray[bool], x: array.NdArray[T],
   while !done {
     let mv = mc[flatIndexUnder(mask, idx, joined)] != 0;
     if mv {
-      let xv = T.loadScalar(xc[flatIndexUnder(x, idx, joined)..flatIndexUnder(x, idx, joined) + 1], 0);
+      let xf = flatIndexUnder(x, idx, joined);
+      let xv = T.loadScalar(xcw[xf..xf + 1], 0);
       T.storeScalar(ocw[(w) * slotW..(w) * slotW + 1], 0, xv);
     } else {
-      let yv = T.loadScalar(yc[flatIndexUnder(y, idx, joined)..flatIndexUnder(y, idx, joined) + 1], 0);
+      let yf = flatIndexUnder(y, idx, joined);
+      let yv = T.loadScalar(ycw[yf..yf + 1], 0);
       T.storeScalar(ocw[(w) * slotW..(w) * slotW + 1], 0, yv);
     }
     w += 1;
@@ -2347,8 +2354,10 @@ pub fn matmul[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Re
     return matvec[T](a, b);
   }
   if ra == 1 && rb == 2 {
-    let at = array.transpose(a);
-    return matvec[T](b, at);
+    // The row vector from the left: row·B[i] = sum_j row[j] * B[j][i],
+    // which is B-transposed times the row — matvec's strided corner
+    // serves the transposed view.
+    return matvec[T](array.transpose(b), a);
   }
   if ra >= 2 && rb >= 2 {
     return matmulRanked[T](a, b);
@@ -2388,7 +2397,7 @@ fn matvec[T: protocol.Dtype](a: array.NdArray[T], x: array.NdArray[T]) -> Result
   let outw = oc[out.offset..out.offset + m];
   match mmK.gemmInto[T](
     outw, aw, xc[0..k],
-    m, 1, k, if aInfo.transA >= 0 { aInfo.lda } else { k }, k, 1,
+    m, 1, k, if aInfo.transA >= 0 { aInfo.lda } else { k }, 1, 1,
     if aInfo.transA >= 0 { aInfo.transA } else { 0 }, 0,
   ) {
     Ok(_) => return Ok(out),

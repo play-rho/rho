@@ -1,0 +1,403 @@
+/// anyarray — the erased handle: one byte buffer with a shape and a dtype
+/// tag and no type parameter, for data whose dtype is known only at run
+/// time (a file's header, a host's message). The name, the tag encoding
+/// and the byte width each tag names are the kernels' protocol table's
+/// (the same encoding the tensor container writes; the handle implies no
+/// file format of its own). The cells ride the row's own little-endian
+/// byte law — the same encoding `toBytes`/`fromBytes` spell on the typed
+/// half — so `as[T]`'s checked-tag decode is the typed half's own
+/// `fromBytes`: one copy out of the erased buffer into the typed handle's
+/// store (the byte-stored rows' bytes are their own store, packed 1:1).
+/// Shape, strides, rank and the bytes in and out are all available
+/// without knowing the dtype; the views transpose and reshape in O(1)
+/// over the stride tables (reshape demands the contiguous window the
+/// row-major re-stride can name, `NotContiguous` otherwise).
+///
+/// THE TAG LAWS. `fromBytes` refuses a tag outside the table
+/// (`TagMismatch(tag, -1)` — the `-1` expected slot names "no such row")
+/// and a byte length disagreeing with `cells * widthOfTag(tag)`
+/// (`SizeMismatch(want, got)`); `as[T]` refuses a mismatched tag with
+/// the found and the expected tag in the payload, before any cell moves.
+
+import "array";
+import "kernels/protocol";
+import "storage";
+
+// ----------------------------------------------------------- the tags ---
+
+/// The row tags the erased handle stores, the kernels' protocol table's
+/// own constants: f64 0, f32 1, f16 2, bf16 3, f8e4m3 4, f8e5m2 5, i64 6,
+/// i32 7, i16 8, i8 9, u64 10, u32 11, u16 12, byte 13.
+pub fn tagOf[T: protocol.Dtype]() -> i32 {
+  return T.TAG;
+}
+
+/// The byte width one cell of `tag` occupies, the table's own widths; a
+/// tag outside the table answers 0 (and every door refuses it).
+pub fn widthOfTag(tag: i32) -> i32 {
+  match tag {
+    0 | 6 | 10 => return 8,
+    1 | 7 | 11 => return 4,
+    2 | 3 | 8 | 12 => return 2,
+    4 | 5 | 9 | 13 => return 1,
+    _ => return 0,
+  }
+}
+
+/// The tag's name, for the caller who only prints; an unknown tag names
+/// itself.
+pub fn tagName(tag: i32) -> string {
+  match tag {
+    0 => return "f64",
+    1 => return "f32",
+    2 => return "f16",
+    3 => return "bf16",
+    4 => return "f8e4m3",
+    5 => return "f8e5m2",
+    6 => return "i64",
+    7 => return "i32",
+    8 => return "i16",
+    9 => return "i8",
+    10 => return "u64",
+    11 => return "u32",
+    12 => return "u16",
+    13 => return "byte",
+    _ => return "tag ${tag}",
+  }
+}
+
+// --------------------------------------------------------- the handle ---
+
+/// The erased handle: the cells as one owned byte buffer (the row's own
+/// little-endian encoding, the same `toBytes` spells), the shape and the
+/// row-major strides, the cell offset of the window's first cell (views
+/// move it; the bytes door cuts the window's own run), the rank and the
+/// dtype tag. The rank cap is the surface-wide 8, every construction and
+/// every new-rank view refuses past it.
+pub struct AnyArray {
+  bytes: Array[byte],
+  offset: i32,
+  rank: i32,
+  shapeInline: [i32; 8],
+  stridesInline: [i32; 8],
+  tag: i32,
+}
+
+/// The window's cell count, the shape's product.
+pub fn len(a: AnyArray) -> i32 {
+  let mut n = 1;
+  let mut k = 0;
+  while k < a.rank {
+    n *= a.shapeInline[k];
+    k += 1;
+  }
+  return n;
+}
+
+/// The view's fresh frame over the same cells: a plain struct assigns by
+/// shared handle, so a view never edits its parent's tables in place.
+fn frameOf(a: AnyArray) -> AnyArray {
+  let mut out = AnyArray {
+    bytes: a.bytes,
+    offset: a.offset,
+    rank: a.rank,
+    shapeInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    tag: a.tag,
+  };
+  let mut k = 0;
+  while k < a.rank {
+    out.shapeInline[k] = a.shapeInline[k];
+    out.stridesInline[k] = a.stridesInline[k];
+    k += 1;
+  }
+  return out;
+}
+
+/// The dtype tag the handle was built with (or retagged to).
+pub fn dtype(a: AnyArray) -> i32 {
+  return a.tag;
+}
+
+/// The rank.
+pub fn rank(a: AnyArray) -> i32 {
+  return a.rank;
+}
+
+/// The axis length, negatives counting from the last axis; a position
+/// outside the axes is the `BadAxis` refusal.
+pub fn dim(a: AnyArray, axis: i32) -> Result[i32, storage.NdError] {
+  let mut ax = axis;
+  if ax < 0 {
+    ax += a.rank;
+  }
+  if ax < 0 || ax >= a.rank {
+    return Err(storage.NdError.BadAxis(axis));
+  }
+  return Ok(a.shapeInline[ax]);
+}
+
+/// The shape, a fresh array.
+pub fn shape(a: AnyArray) -> Array[i32] {
+  let mut out: Array[i32] = Array.new(a.rank, 0);
+  let mut k = 0;
+  while k < a.rank {
+    out[k] = a.shapeInline[k];
+    k += 1;
+  }
+  return out;
+}
+
+/// The row-major strides over the handle's own shape, a fresh array (the
+/// record's stride law: axis 0 steps over the product of the later axes).
+pub fn strides(a: AnyArray) -> Array[i32] {
+  let mut out: Array[i32] = Array.new(a.rank, 1);
+  let mut acc = 1;
+  let mut k = a.rank - 1;
+  while k >= 0 {
+    out[k] = acc;
+    acc *= a.shapeInline[k];
+    k -= 1;
+  }
+  return out;
+}
+
+/// Whether the window walks contiguous cells (the reshape door's gate).
+pub fn isContiguous(a: AnyArray) -> bool {
+  let n = len(a);
+  if n == 0 {
+    return true;
+  }
+  let mut acc = 1;
+  let mut k = a.rank - 1;
+  while k >= 0 {
+    if k == a.rank - 1 {
+      if a.stridesInline[k] != 1 {
+        return false;
+      }
+    } else if a.stridesInline[k] != acc {
+      return false;
+    }
+    acc *= a.shapeInline[k];
+    k -= 1;
+  }
+  return true;
+}
+
+// ------------------------------------------------------ construction ---
+
+/// The erased handle from bytes, a shape and the tag: one copy of the
+/// bytes in (the handle owns its buffer like any handle's), the shape
+/// held to the surface's laws (the rank cap, no negative axis, no
+/// overflowing product), the byte length held to `cells *
+/// widthOfTag(tag)`. The cell count is i64-checked against the product
+/// overflow the typed constructors answer.
+pub fn fromCellBytes(bytes: Array[byte], shapeList: Array[i32], tag: i32) -> Result[AnyArray, storage.NdError] {
+  if widthOfTag(tag) == 0 {
+    return Err(storage.NdError.TagMismatch(tag, -1));
+  }
+  if shapeList.len() > 8 {
+    return Err(storage.NdError.BadShape(shapeList.len(), 8));
+  }
+  let mut total: i64 = 1;
+  let mut k = 0;
+  while k < shapeList.len() {
+    if shapeList[k] < 0 {
+      return Err(storage.NdError.BadShape(k, shapeList[k]));
+    }
+    total *= shapeList[k] as i64;
+    if total > 2147483647 {
+      return Err(storage.NdError.BadShape(k, shapeList[k]));
+    }
+    k += 1;
+  }
+  let want = total * (widthOfTag(tag) as i64);
+  if bytes.len() as i64 != want {
+    return Err(storage.NdError.SizeMismatch(want as i32, bytes.len()));
+  }
+  let mut copied: Array[byte] = Array.new(bytes.len(), 0);
+  let mut i = 0;
+  while i < bytes.len() {
+    copied[i] = bytes[i];
+    i += 1;
+  }
+  let mut handle = AnyArray {
+    bytes: copied,
+    offset: 0,
+    rank: shapeList.len(),
+    shapeInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    tag: tag,
+  };
+  let mut acc = 1;
+  let mut d = shapeList.len() - 1;
+  while d >= 0 {
+    handle.shapeInline[d] = shapeList[d];
+    handle.stridesInline[d] = acc;
+    acc *= shapeList[d];
+    d -= 1;
+  }
+  return Ok(handle);
+}
+
+/// The erased handle over a typed array's bytes: the typed half's own
+/// `toBytes` feeds `fromBytes` — the same one copy in, the tag the row's.
+pub fn fromArray[T: protocol.Dtype](a: array.NdArray[T]) -> Result[AnyArray, storage.NdError] {
+  let cells = array.toBytes(a)?;
+  let flat = array.shape(a);
+  let built = fromCellBytes(cells, flat, T.TAG);
+  return built;
+}
+
+/// The window's bytes out, one copy: the window's own run (an offset from
+/// a view cuts its first cell's bytes).
+pub fn toBytes(a: AnyArray) -> Array[byte] {
+  let n = len(a);
+  let width = widthOfTag(a.tag);
+  let start = a.offset * width;
+  let mut out: Array[byte] = Array.new(n * width, 0);
+  let mut i = 0;
+  while i < n * width {
+    out[i] = a.bytes[start + i];
+    i += 1;
+  }
+  return out;
+}
+
+/// The typed answer: the tag checked first (`TagMismatch(found,
+/// expected)`, nothing moves on a refusal), then the decode through the
+/// typed half's own `fromBytes` — the row's store built from the erased
+/// bytes, the shape carried over. This is 0.1's one decode copy on a
+/// match; the zero-copy alias the record names needs a shared-storage
+/// bridge the checker's store-typed parameters do not yet spell.
+pub fn asArray[T: protocol.Dtype](a: AnyArray) -> Result[array.NdArray[T], storage.NdError] {
+  if a.tag != T.TAG {
+    return Err(storage.NdError.TagMismatch(a.tag, T.TAG));
+  }
+  return array.fromBytes[T](a.bytes, shape(a));
+}
+
+// ------------------------------------------------------------- views ---
+
+/// The transposing view: the strides reversed, the shape reversed, the
+/// offset and the bytes untouched — O(1), zero cells copied.
+pub fn transpose(a: AnyArray) -> AnyArray {
+  let mut out = frameOf(a);
+  let mut k = 0;
+  while k < a.rank {
+    out.shapeInline[k] = a.shapeInline[a.rank - 1 - k];
+    out.stridesInline[k] = a.stridesInline[a.rank - 1 - k];
+    k += 1;
+  }
+  return out;
+}
+
+/// The reshaping view: the same window re-strided row-major under
+/// `newShape` — the cell product must agree (`SizeMismatch` naming both
+/// counts) and the window must walk contiguous cells
+/// (`NotContiguous`; the typed half's copy twin `flatten` names the
+/// law), the rank held to the cap.
+pub fn reshape(a: AnyArray, newShape: Array[i32]) -> Result[AnyArray, storage.NdError] {
+  if newShape.len() > 8 {
+    return Err(storage.NdError.BadShape(newShape.len(), 8));
+  }
+  let mut want: i64 = 1;
+  let mut k = 0;
+  while k < newShape.len() {
+    if newShape[k] < 0 {
+      return Err(storage.NdError.BadShape(k, newShape[k]));
+    }
+    want *= newShape[k] as i64;
+    if want > 2147483647 {
+      return Err(storage.NdError.BadShape(k, newShape[k]));
+    }
+    k += 1;
+  }
+  if want != len(a) as i64 {
+    return Err(storage.NdError.SizeMismatch(want as i32, len(a)));
+  }
+  if !isContiguous(a) {
+    return Err(storage.NdError.NotContiguous);
+  }
+  let mut out = frameOf(a);
+  out.rank = newShape.len();
+  let mut acc = 1;
+  let mut d = newShape.len() - 1;
+  while d >= 0 {
+    out.shapeInline[d] = newShape[d];
+    out.stridesInline[d] = acc;
+    acc *= newShape[d];
+    d -= 1;
+  }
+  return Ok(out);
+}
+
+/// The rank-1 view over the whole window: contiguous windows re-stride in
+/// O(1); a strided window is the `NotContiguous` refusal (the typed
+/// half's `ravel` copies; here the copy twin is `toBytes`).
+pub fn flatten(a: AnyArray) -> Result[AnyArray, storage.NdError] {
+  let mut one: Array[i32] = Array.new(1, len(a));
+  let r = reshape(a, one);
+  return r;
+}
+
+/// The length-one axes dropped (a rank-0 answer for an all-length-one
+/// shape); the bytes untouched.
+pub fn squeeze(a: AnyArray) -> AnyArray {
+  let mut out = frameOf(a);
+  let mut kept = 0;
+  let mut k = 0;
+  while k < a.rank {
+    if a.shapeInline[k] != 1 {
+      out.shapeInline[kept] = a.shapeInline[k];
+      out.stridesInline[kept] = a.stridesInline[k];
+      kept += 1;
+    }
+    k += 1;
+  }
+  out.rank = kept;
+  return out;
+}
+
+/// The axes of length 1 inserted at the front: `expandDims(a, k)` ranks
+/// `a` up by `k`, the new axes carrying stride 0-length-1 entries the
+/// row-major law spells. Refuses past the cap.
+pub fn expandDims(a: AnyArray, k: i32) -> Result[AnyArray, storage.NdError] {
+  if a.rank + k > 8 {
+    return Err(storage.NdError.BadShape(a.rank + k, 8));
+  }
+  let mut out = frameOf(a);
+  let mut d = a.rank + k - 1;
+  let mut src = a.rank - 1;
+  let acc: Array[i32] = strides(a);
+  while d >= 0 {
+    if d >= k {
+      out.shapeInline[d] = a.shapeInline[src];
+      out.stridesInline[d] = acc[src];
+      src -= 1;
+    } else {
+      out.shapeInline[d] = 1;
+      out.stridesInline[d] = acc[0];
+    }
+    d -= 1;
+  }
+  out.rank = a.rank + k;
+  return Ok(out);
+}
+
+/// The display: the tag name and the shape, the caller's dtype-free
+/// summary line.
+pub fn show(a: AnyArray) -> string {
+  let mut line = tagName(a.tag);
+  line += "[";
+  let mut k = 0;
+  while k < a.rank {
+    if k > 0 {
+      line += ", ";
+    }
+    line += "${a.shapeInline[k]}";
+    k += 1;
+  }
+  line += "]";
+  return line;
+}
