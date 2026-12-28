@@ -794,6 +794,29 @@ describe("untyped closures infer from the body (no expected fn type)", () => {
     assert.match(errors[0]!.message, /closure parameter 'x' has nothing to pin its type/);
   });
 
+  it("an if-let binding shadows the parameter in the then branch (string outer, Bytes inner)", async () => {
+    const value = await runMain(`
+      fn main() -> i32 {
+        let maybe: Option[Bytes] = None;
+        let f = fn(x) => if let Some(x) = maybe { x.get(0) as i32 } else { x.len() };
+        f("abcd")
+      }
+    `);
+    assert.equal(value, 4);
+  });
+
+  it("the if-let shadowing is symmetric: Bytes outer, string inner", async () => {
+    const value = await runMain(`
+      fn main() -> i32 {
+        let maybe: Option[string] = None;
+        let b: Bytes = b"Abc";
+        let f = fn(x) => if let Some(x) = maybe { x.byteLen() } else { x.get(0) as i32 };
+        f(b)
+      }
+    `);
+    assert.equal(value, 65);
+  });
+
   it("an inferred light closure captures and runs leak-free across a returned chain", async () => {
     const value = await runMain(`
       fn make(base: i32) -> (i32) -> i32 {

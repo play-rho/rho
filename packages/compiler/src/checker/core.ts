@@ -700,6 +700,13 @@ export class Checker {
   /** Compound assignments lowered to an operator-trait call (see CheckResult). */
   readonly compoundAssignCalls = new Map<AssignStmt, string>();
   /**
+   * String `+=` assignments: the compound spelling of a string concatenation
+   * (`s += "x"`, `p.name += "x"`, `a[i] += "x"`), keyed by the checked
+   * statement. The real-time proof reads this set to refuse the allocation
+   * exactly as it refuses a binary `+` over strings.
+   */
+  readonly stringConcatAssigns = new Set<AssignStmt>();
+  /**
    * Overload-set call sites: the CallExpr resolved to the mangled function
    * name of the winning member (the first member's mangled name is the set's
    * plain name, so only calls that picked a later member differ from the

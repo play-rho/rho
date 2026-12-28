@@ -619,6 +619,9 @@ return class extends Base {
       switch (stmt.kind) {
         case "LetStmt":
           walkExpr(stmt.init);
+          // The early-exit block is part of the statement: a call or heap
+          // shape inside `else { ... }` is the body's own.
+          if (stmt.elseBlock !== undefined) walkExpr(stmt.elseBlock);
           return;
         case "AssignStmt": {
           const synthesized = this.userIndexAssignCalls.get(stmt);
@@ -640,6 +643,11 @@ return class extends Base {
             } else {
               push({ direct: false, span: stmt.span, what: "an operator impl call", target: opTarget, written: "an operator" });
             }
+          }
+          // `+=` on a string-typed place is a concatenation allocation, the
+          // compound spelling of the binary shape above.
+          if (this.stringConcatAssigns.has(stmt)) {
+            push({ direct: true, span: stmt.span, what: "a string concatenation" });
           }
           return;
         }
