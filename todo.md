@@ -104,51 +104,6 @@ the LSP's hover and completion for a range value, the statements reference,
 its site port and `docs/errors.md` are green and updated in the same
 landing.
 
-### 176. Operator traits take a right-hand type
-
-**Release class.** Blocking.
-
-**Why.** Every predefined binary operator trait spells its method with the
-right operand at `Self`, and coherence keys an impl by trait and
-implementing type. `a * 2.0` on an array of `f64` has no impl to write: the
-scalar operand is not the array's type, and a second impl of `Mul` for the
-same type is the overlap the checker refuses. Every array–scalar expression
-spells a method today, and the first release's numeric surface is where
-users learn whether `*` works.
-
-**Change.**
-
-- Each predefined binary operator trait (`Add`, `Sub`, `Mul`, `Div`, `Rem`,
-  `BitAnd`, `BitOr`, `BitXor`, `Shl`, `Shr`) gains an associated type
-  `Rhs`, bound to `Self` by an impl that does not name it, so every existing
-  impl and every existing `T: Add` bound is unchanged.
-- Coherence is keyed by trait, implementing type and `Rhs`: two impls of one
-  trait for one type are legal when their `Rhs` bindings differ and refuse
-  when they coincide.
-- `a op b` resolves by the left operand's type and the right operand's
-  type; a compound assignment `x op= y` requires the resolved impl to
-  answer the type of `x`. `Eq` and `Cmp` keep their law (both operands the
-  same type, `bool` and `i32` answers), so a comparison that answers a mask
-  is an ordinary function.
-- The left operand's law stays: an operator trait is never implemented for
-  a primitive, so `2.0 * a` has no spelling, and `dyn` stays out of the
-  operator traits.
-- An operator trait impl for a generic type may need a bound the type's
-  declaration does not carry — the dense array's operators exist for its
-  `Dtype` rows only — so it takes the bound on the block (a bounded impl block):
-  `impl[T: Dtype] Mul for NdArray[T]`.
-
-**Acceptance.** Operator programs under `tests/syntax/` compile and run: an
-array–scalar and an array–array `*` through two `Rhs` bindings of one
-type, the compound form through each, the coherence refusal of two impls
-with the same `Rhs` and its `docs/errors.md` page, and every existing
-operator impl and bounded generic unchanged. An IR/allocation pin shows an
-array–scalar operator chain allocates exactly the temporaries its spelled
-intermediates (one per binary operator) and nothing per element; the
-generics reference, its site port and `docs/errors.md` carry the law; the
-formatter round-trips the `Rhs` spelling and the LSP's hover names the
-resolved impl; the suite is green.
-
 ### 181. Shared numeric buffers: bulk data resident in the shared memory
 
 **Release class.** Blocking — the shared buffer is a published surface (the
@@ -1092,7 +1047,7 @@ faces — with the following complete 0.1 surface:
   ordering where the element has one — for every `Cell` row: every row of
   the dtype table and the mask row `bool`; a user type joins by its own
   `impl Cell for T`. The numeric operations (arithmetic, math, reductions,
-  linear algebra) and the operators of item 176 live in impl blocks bounded
+  linear algebra) and the operators live in impl blocks bounded
   `[T: Dtype]` (a bounded impl block), so they are refused for the mask row and for a
   user cell type that has no compute type, the missing bound named. Nothing
   in the public surface names a dtype's module: the per-dtype modules
@@ -1132,7 +1087,7 @@ faces — with the following complete 0.1 surface:
   is `NdArray[bool]`, item 168's `Cell` row: byte cells, selection and
   counting over its bytes); `map`/`zipMap` remain scalar-callback
   conveniences under item 167's callback law, never the named accelerated
-  path. Operators follow item 176: array–array and array–scalar `+ - * / %`,
+  path. Operators follow the Rhs law: array–array and array–scalar `+ - * / %`,
   unary `-` and the compound forms are infallible after validation and trap
   on a shape mismatch broadcasting cannot resolve (the trap record the entry
   names); the typed path is the function family answering `Result`;
