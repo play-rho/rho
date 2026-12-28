@@ -54,7 +54,7 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
-import { applyListEdits, writerOf, walkInstrs, scalarKind, collectWrites, type ListEdit } from "./irwalk.js";
+import { applyListEdits, writerOf, walkInstrs, scalarKind, collectWrites, readCount, type ListEdit } from "./irwalk.js";
 
 /** Element-get base names the body's calls may have. */
 const GET_BASES: ReadonlySet<string> = new Set([
@@ -258,6 +258,18 @@ function rewriteFunc(fn: IrFunc): void {
       k = cond[0]!.src;
       boundLocal = cond[1]!.src;
     } else if (
+      // The structured-SSA materializer's one-instruction direct-row compare
+      // (the legalization dissolves the loads; the compared slots ARE the
+      // counter and the bound rows).
+      cond.length === 1 &&
+      cond[0]!.k === "binop" &&
+      cond[0]!.op === "lt" &&
+      cond[0]!.wasm === "i32" &&
+      cond[0]!.lhs !== cond[0]!.rhs
+    ) {
+      k = cond[0]!.lhs;
+      boundLocal = cond[0]!.rhs;
+    } else if (
       cond.length === 2 &&
       cond[0]!.k === "const" &&
       cond[0]!.wasm === "i32" &&
@@ -279,7 +291,7 @@ function rewriteFunc(fn: IrFunc): void {
         boundConst = v;
       }
     }
-    if (k === undefined) return;
+    if (k === undefined) { return; }
     if (boundLocal !== undefined) {
       if (boundLocal === k) return;
       if (fn.locals[boundLocal] === undefined || fn.locals[boundLocal]!.heap || fn.locals[boundLocal]!.wasm !== "i32") return;
@@ -376,6 +388,10 @@ function rewriteFunc(fn: IrFunc): void {
       if (ins.k === "storeLocal" && ins.dst === k) {
         kWrites++;
         stepPos = p;
+      } else if (ins.k === "binop" && ins.dst === k) {
+        // The materializer's direct-store step spelling.
+        kWrites++;
+        stepPos = p;
       } else if (writerOf(ins) === k) {
         return; // a declare of the counter inside the body: not the shape
       }
@@ -399,8 +415,15 @@ function rewriteFunc(fn: IrFunc): void {
     ): { chain: Set<IrInstr>; body1: IrInstr[] } | undefined => {
       const cnt = useBodyView ? bodyCounts : counts;
       const prod = useBodyView ? bodyProducerOf : producerOf;
-      const stepWrite = body[stepPos] as Extract<IrInstr, { k: "storeLocal" }>;
-      const stepBin = cnt[stepWrite.src] === 1 ? prod.get(stepWrite.src)?.instr : undefined;
+      const stepIns = body[stepPos]!;
+      let stepBin: IrInstr | undefined;
+      if (stepIns.k === "storeLocal") {
+        stepBin = cnt[stepIns.src] === 1 ? prod.get(stepIns.src)?.instr : undefined;
+      } else if (stepIns.k === "binop") {
+        // The materializer's direct-store step spelling: the step binop
+        // writes the counter's slot itself, so it carries its own meaning.
+        stepBin = stepIns;
+      }
       if (stepBin?.k !== "binop" || stepBin.op !== "add" || stepBin.wasm !== "i32") {
         return undefined;
       }
@@ -415,8 +438,12 @@ function rewriteFunc(fn: IrFunc): void {
       // 2 once), so anything on the chain must belong to it — the chase stops
       // at the counter and at multi-write locals, and a chain instruction is
       // only kept if it is a removable scalar producer.
-      const chain = new Set<IrInstr>([stepWrite]);
-      const chase = new Set<number>([stepWrite.src]);
+      const chain = new Set<IrInstr>([stepIns]);
+      const chase = new Set<number>(
+        stepIns.k === "binop"
+          ? [stepIns.lhs, stepIns.rhs]
+          : [(stepIns as Extract<IrInstr, { k: "storeLocal" }>).src],
+      );
       while (chase.size > 0) {
         const node = chase.values().next().value as number;
         chase.delete(node);
@@ -442,7 +469,58 @@ function rewriteFunc(fn: IrFunc): void {
           chase.add(ins.rhs);
         }
       }
-      const body1 = body.filter((ins) => !chain.has(ins));
+      // The drop set's reader law. The legalized spelling's GVN pools
+      // constant rows across the whole function — the step's own `const 1`
+      // can be the same row a body instruction reads (`x & 1` masks ride
+      // the pooled row) — and such a row is written ONCE function-wide, so
+      // dropping its one writer would dangle every reader outside the
+      // chain. A member whose row is single-write function-wide and has a
+      // reader outside the chain therefore STAYS in body1 (the copies
+      // re-emit it, renamed per copy — the lowerer's per-statement consts
+      // made this case impossible, which is why the old drop-all law
+      // held), and every chain member a staying member reads stays with it
+      // (the re-emission needs its producer). A row written per-body — the
+      // unswitch's verbatim clones each carry their own writer — drops
+      // safely: the other bodies keep their own writers. The fixpoint runs
+      // to stability: stays can cascade.
+      const members: { instr: IrInstr; row: number }[] = [];
+      for (const member of chain) {
+        if (member === stepIns) continue;
+        const row = writerOf(member);
+        if (row === undefined) return undefined;
+        members.push({ instr: member, row });
+      }
+      const chainList = [...chain];
+      const stays = new Set<IrInstr>();
+      for (;;) {
+        let grew = false;
+        for (const { instr: m, row } of members) {
+          if (!stays.has(m)) {
+            // The reader law: a member whose row is single-write
+            // function-wide and read outside the chain stays (its one
+            // producer cannot vanish under foreign readers).
+            if (counts[row] === 1 && readCount(fn.body, row) > readCount(chainList, row)) {
+              stays.add(m);
+              grew = true;
+            }
+            continue;
+          }
+          // A staying member keeps its own chain producers: the re-emission
+          // needs them. Only staying members cascade — a non-staying
+          // member's operands drop with it.
+          const reads: number[] =
+            m.k === "loadLocal" ? [m.src] : m.k === "binop" ? [m.lhs, m.rhs] : [];
+          for (const r of reads) {
+            const hit = cnt[r] === 1 ? prod.get(r) : undefined;
+            if (hit !== undefined && chain.has(hit.instr) && hit.instr !== stepIns && !stays.has(hit.instr)) {
+              stays.add(hit.instr);
+              grew = true;
+            }
+          }
+        }
+        if (!grew) break;
+      }
+      const body1 = body.filter((ins) => !chain.has(ins) || stays.has(ins));
       if (body1.length < MIN_BODY) return undefined;
       return { chain, body1 };
     };

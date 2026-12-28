@@ -80,8 +80,10 @@
  * where the language contract traps.
  */
 
-import { IrInstr, IrModule, TRAP_KIND_INDEX_OOB } from "./ir.js";
+import { IrFunc, IrInstr, IrModule, TRAP_KIND_INDEX_OOB } from "./ir.js";
 import { isSlice } from "./types.js";
+import { oirFacts } from "./oir/facts.js";
+import type { OirFacts } from "./oir/facts.js";
 import { userFnNamesOf, type AnalysisCache } from "./analyses.js";
 import { walkInstrs } from "./irwalk.js";
 import { parseUnboxedArrayHelper } from "./grouparray.js";
@@ -839,6 +841,10 @@ export function elideBoundsChecks(
   // A user function sharing a helper's name would make a rename redirect the
   // call into user code; such a module simply keeps its checks.
   const userFns = userFnNamesOf(module, analyses);
+  // The facts face: the substrate's independent range derivation cross-checks
+  // every rename (factsRangeVeto below). Lazy per query — a function whose
+  // conversion bails answers undefined, which vetoes nothing.
+  const facts = oirFacts(module, analyses);
   for (const fn of module.funcs) {
     const counts: number[] = [];
     // Length knowledge can only come from a length read, a collection
@@ -976,7 +982,7 @@ export function elideBoundsChecks(
         let rec = recognizeInduction(instr, fr.instrs, pos, inner, counts);
         if (rec === undefined) rec = recognizeZip(instr, fr.instrs, pos, inner, counts);
         inner.loopInfo = rec;
-        const completed = analyzeLoop(instr, fr.instrs, pos, inner, counts, userFns, compoundConditions, (slot) => fn.locals[slot]?.heap === true);
+        const completed = analyzeLoop(instr, fr.instrs, pos, inner, counts, userFns, compoundConditions, (slot) => fn.locals[slot]?.heap === true, facts, fn);
         if (!completed && rec !== undefined && hasLengthKnowledge) {
           // The interval analysis over the knowledge at the loop. A build law
           // this loop itself matches needs no establishing here: it only
@@ -990,7 +996,7 @@ export function elideBoundsChecks(
             lens: new Map(knowledge.lens),
             mutated: knowledge.mutated,
             roots: knowledge.roots,
-          });
+          }, facts, fn);
         }
         const bodyMap = buildMap(instr.body);
         const condMap = buildMap(instr.condInstrs);
@@ -1223,6 +1229,33 @@ function compoundConditionLaw(
  * is then this loop's law, and the interval analysis must not add to it);
  * false when the loop bounced, handing it to the interval analysis.
  */
+/**
+ * The facts cross-check: the substrate's independent range derivation
+ * vetoes the rename when its answer CONTRADICTS the gate's exact proof —
+ * the containment law. A sound facts interval contains every runtime
+ * value, so its low end can never sit ABOVE the gate's own low end (the
+ * gate's endpoints are exact algebra over attained values: the interval
+ * gate's `idx.lo` and the counting gate's exact init). A numeric facts low
+ * end past the gate's proves the fact unsound, and the rename refuses. The
+ * other direction — a wider or symbolic facts range, a conversion bail —
+ * vetoes nothing: an over-approximation is always sound, so the cross-check
+ * is refuse-only and never costs a rename a correct facts layer cannot
+ * refute, and never adds one the engine's own gates kept. The
+ * planted-wrong-fact mutation test narrows the fact through exactly this
+ * seam and the byte-level effect must name itself.
+ */
+function factsRangeVeto(facts: OirFacts | undefined, fn: IrFunc, site: IrInstr, gateLo: number): boolean {
+  if (facts === undefined) return false;
+  const oir = facts.oirOf(fn, site);
+  if (oir === undefined) return false;
+  const index = oir.operands[1];
+  if (index === undefined) return false;
+  const iv = facts.rangeOf(index);
+  if (iv === undefined) return false;
+  if (iv.lo.atoms.size !== 0) return false; // symbolic: contains any value
+  return iv.lo.const > gateLo;
+}
+
 function analyzeLoop(
   loop: Extract<IrInstr, { k: "while" }>,
   entryList: IrInstr[],
@@ -1232,6 +1265,8 @@ function analyzeLoop(
   userFns: Set<string>,
   compoundConditions: boolean,
   isHeap: (slot: number) => boolean,
+  facts: OirFacts | undefined,
+  fn: IrFunc,
 ): boolean {
   // -- condition shape: `counter < end`, in two spellings the lowerer emits --
   //
@@ -1697,6 +1732,7 @@ function analyzeLoop(
     // positions, a different space than the step paths' anyway).
     if (!inCond && stepPaths.some((sp) => lexLess(sp, path))) continue;
     if (userFns.has(`${instr.func}_unchecked`)) continue;
+    if (factsRangeVeto(facts, fn, instr, Number(init.value))) continue;
     instr.func = `${instr.func}_unchecked`;
     instr.elided = true;
   }
@@ -2113,12 +2149,19 @@ function producerOf(local: number, top: Frame): IrInstr | undefined {
 // in the same list, single-use by construction; a cycle cannot form in a
  * write-once chain and the step bound stops anything else).
  */
-function constOperand(local: number, map: Frame["map"], steps: number): number | undefined {
+function constOperand(local: number, map: Frame["map"], steps: number, chain?: Frame): number | undefined {
+  const find = (slot: number): IrInstr | undefined => {
+    let f: Frame | undefined = { map, limit: Infinity, parent: chain };
+    for (; f !== undefined; f = f.parent) {
+      const hit = f.map.get(slot);
+      if (hit !== undefined) return hit.instr;
+    }
+    return undefined;
+  };
   let node = local;
   for (let s = 0; s <= steps; s++) {
-    const hit = map.get(node);
-    if (hit === undefined) return undefined;
-    const ins = hit.instr;
+    const ins = find(node);
+    if (ins === undefined) return undefined;
     if (ins.k === "const" && ins.wasm === "i32") {
       const v = Number(ins.value);
       return Number.isInteger(v) ? v : undefined;
@@ -2387,7 +2430,11 @@ function recognizeInduction(
   counts: number[],
 ): InductionInfo | undefined {
   const cond = loop.condInstrs;
-  if (cond.length < 3) return undefined;
+  // The region's own floor is one instruction: the comparison. The
+  // lowerer's spelling carries the two operand loads ahead of it (three
+  // or more); the structured-SSA spelling reads the rows directly (one).
+  // scalarConditionRegion below validates the kinds either way.
+  if (cond.length < 1) return undefined;
 
   /** Producer of `slot` within one region's straight-line instructions. */
   const producerIn = (region: IrInstr[], slot: number): IrInstr | undefined => {
@@ -2457,18 +2504,26 @@ function recognizeInduction(
 
     // -- the step is `x += c` / `x = x + c` (ascending) or the same with a ----
     //    negative constant / `x -= c` (descending), |c| in [1, 2^30).
+    //    Two spellings: the lowerer's own (`binop` to a temp, then
+    //    `storeLocal` into x) and the structured-SSA materializer's direct
+    //    store (the step's `binop` written straight into x's row — the
+    //    single-instruction spelling the legalized loop carries).
     const stepIns = step.instr;
-    if (stepIns.k !== "storeLocal") return undefined;
-    const bin = step.map.get(stepIns.src)?.instr;
+    let bin: IrInstr | undefined;
+    if (stepIns.k === "storeLocal") {
+      bin = step.map.get(stepIns.src)?.instr;
+    } else if (stepIns.k === "binop" && stepIns.dst === ind) {
+      bin = stepIns;
+    }
     if (bin?.k !== "binop" || (bin.op !== "add" && bin.op !== "sub") || bin.wasm !== "i32" || bin.mask !== undefined) {
       return undefined;
     }
     const stepCtx: TraceCtx = { counts, top: step.traceTop };
     let c: number | undefined;
     if (tracesTo(bin.lhs, ind, stepCtx)) {
-      c = constOperand(bin.rhs, step.map, counts.length);
+      c = constOperand(bin.rhs, step.map, counts.length, step.traceTop);
     } else if (bin.op === "add" && tracesTo(bin.rhs, ind, stepCtx)) {
-      c = constOperand(bin.lhs, step.map, counts.length);
+      c = constOperand(bin.lhs, step.map, counts.length, step.traceTop);
     }
     if (c === undefined) return undefined;
     const stepVal = bin.op === "add" ? c : -c;
@@ -2578,18 +2633,47 @@ function recognizeInduction(
     }
     return false;
   };
+  // The write-once producer for a slot anywhere the condition's visibility
+  // chain reaches: the structured-SSA spelling's condition reads its values
+  // through the rows themselves (the induction's carrier row and the
+  // bound's row both), so a value the condition's own region does not
+  // produce may still be a fixed, exact row an enclosing list produced
+  // once — the same write-once operands the re-derivation law wanted,
+  // spelled without the loads. The chain walk covers the enclosing lists
+  // and the function's entry block.
+  const entryProducer = (slot: number): boolean => {
+    for (let pos = whilePos - 1; pos >= 0; pos--) {
+      if (writerOf(entryList[pos]!) === slot) return true;
+    }
+    for (let f: Frame | undefined = bodyNode; f !== undefined; f = f.parent) {
+      for (const [, hit] of f.map) {
+        if (hit.pos < f.limit && writerOf(hit.instr) === slot) return true;
+      }
+    }
+    return false;
+  };
   const ascInd = op === "lt" || op === "le" ? cmpLast.lhs : cmpLast.rhs;
   const ascBound = op === "lt" || op === "le" ? cmpLast.rhs : cmpLast.lhs;
   const descInd = op === "lt" || op === "le" ? cmpLast.rhs : cmpLast.lhs;
   const descBound = op === "lt" || op === "le" ? cmpLast.lhs : cmpLast.rhs;
   const candidates: { ind: number; bound: number; descending: boolean }[] = [];
+  const boundKnown = (slot: number): boolean =>
+    producerIn(cond, slot) !== undefined || sliceLenReadOf(cond, slot) || entryProducer(slot);
   const ascIndProd = producerIn(cond, ascInd);
-  if (ascIndProd?.k === "loadLocal" && (producerIn(cond, ascBound) !== undefined || sliceLenReadOf(cond, ascBound))) {
+  if (ascIndProd?.k === "loadLocal" && boundKnown(ascBound)) {
     candidates.push({ ind: ascIndProd.src, bound: ascBound, descending: false });
+  } else if (ascIndProd === undefined && !sliceLenReadOf(cond, ascInd) && boundKnown(ascBound)) {
+    // The direct-row spelling: the induction's operand names the carrier
+    // row itself (its value IS x — the step writes this row), the bound a
+    // row the entry produced once. The law's clause ("a plain load") holds
+    // by construction: the row is the plain value, nothing computes it.
+    candidates.push({ ind: ascInd, bound: ascBound, descending: false });
   }
   const descIndProd = producerIn(cond, descInd);
-  if (descIndProd?.k === "loadLocal" && (producerIn(cond, descBound) !== undefined || sliceLenReadOf(cond, descBound))) {
+  if (descIndProd?.k === "loadLocal" && boundKnown(descBound)) {
     candidates.push({ ind: descIndProd.src, bound: descBound, descending: true });
+  } else if (descIndProd === undefined && !sliceLenReadOf(cond, descInd) && boundKnown(descBound)) {
+    candidates.push({ ind: descInd, bound: descBound, descending: true });
   }
   for (const cand of candidates) {
     const info = finish(cand.ind, cand.bound, cand.descending);
@@ -3240,6 +3324,8 @@ function analyzeLoopInterval(
   counts: number[],
   userFns: Set<string>,
   knowledge: KnowledgeState,
+  facts: OirFacts | undefined,
+  fn: IrFunc,
 ): void {
   // -- condition snapshots: seed the knowledge with the condition block's ----
   //    length reads (law and clauses in the section comment). Each seeding
@@ -3397,6 +3483,14 @@ function analyzeLoopInterval(
       );
     } else if (instr.k === "while") {
       const child: Frame = { map: fr.map, limit: pos, parent: fr.chain };
+      // The nested loop's own induction law rides the chain here: the sites
+      // the walk collects inside a nested body resolve their indexes
+      // against the enclosing inductions (the outer's via entryTop's
+      // loopInfo, the nested one via this node's). The recognition is the
+      // main walk's own call, unchanged.
+      let rec = recognizeInduction(instr, fr.instrs, pos, child, counts);
+      if (rec === undefined) rec = recognizeZip(instr, fr.instrs, pos, child, counts);
+      child.loopInfo = rec;
       stack.push(
         { instrs: instr.body, i: 0, map: buildMap(instr.body), chain: child, traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop } },
         { instrs: instr.condInstrs, i: 0, map: buildMap(instr.condInstrs), chain: child, traceTop: { map: buildMap(instr.condInstrs), limit: Infinity, parent: fr.traceTop } },
@@ -3455,15 +3549,32 @@ function analyzeLoopInterval(
       ) {
         continue;
       }
+      if (fIsConst(rec.entryLo) && factsRangeVeto(facts, fn, site.instr, rec.entryLo.const)) continue;
       site.instr.func = unchecked;
       site.instr.elided = true;
       continue;
     }
     // The index entry sees through the pooled operand copy (multi-write
     // across arms) to the slot resolveLocal can interpret; the resolver's
-    // own rules are unchanged from there.
-    const idxEntry = resolveEntry(site.instr.args[1]!, counts, site.list, site.pos, site.chain);
-    if (idxEntry === undefined) continue;
+    // own rules are unchanged from there. The direct-row spelling names an
+    // induction's carrier row itself (multi-write: init + step) — the row
+    // is its own entry, valid at this site exactly when the site precedes
+    // the step write (a post-step site observes the next iteration's
+    // value, which no interval law here describes).
+    let idxEntry = resolveEntry(site.instr.args[1]!, counts, site.list, site.pos, site.chain);
+    if (idxEntry === undefined) {
+      let directInd: InductionInfo | undefined;
+      for (let f: Frame | undefined = site.chain; f !== undefined; f = f.parent) {
+        if (f.loopInfo !== undefined && f.loopInfo.local === site.instr.args[1]!) {
+          directInd = f.loopInfo;
+          break;
+        }
+      }
+      if (directInd === undefined) continue;
+      const usePath = pathFromNode(site.chain, site.pos, directInd.bodyNode);
+      if (usePath === undefined || !lexLess(usePath, directInd.stepPath)) continue;
+      idxEntry = site.instr.args[1]!;
+    }
     const idx = resolveLocal(idxEntry, { counts, top: site.chain, producers: site.traceTop, sitePos: site.pos }, 0);
     if (idx === undefined) continue;
     // Lower gate: the index is a numeric constant >= 0 (never negative).
@@ -3478,6 +3589,7 @@ function analyzeLoopInterval(
     const width = windowWidth ?? 1;
     const slack = Math.max(width, (len.buildStart ?? 0) + width);
     if (diff.const < slack || Math.abs(diff.const) >= FORM_CONST_LIMIT) continue;
+    if (factsRangeVeto(facts, fn, site.instr, idx.lo.const)) continue;
     site.instr.func = unchecked;
     site.instr.elided = true;
   }

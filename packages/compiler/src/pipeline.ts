@@ -437,9 +437,13 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
         clonedEntries: result.clonedEntries,
         oirFuncs: result.oirFuncs,
         bailedFuncs: result.bailedFuncs,
+        bailReasons: result.bailReasons,
       };
+      const reasons = Object.entries(result.bailReasons)
+        .map(([k, v]) => `${k} ${v}`)
+        .join(", ");
       ctx.remark(
-        `oir: ${result.oirFuncs} function(s) converted, ${result.bailedFuncs} bailed to the MIR pass`,
+        `oir: ${result.oirFuncs} function(s) converted, ${result.bailedFuncs} bailed to the MIR pass${reasons.length > 0 ? ` (${reasons})` : ""}`,
       );
     },
   },
@@ -447,14 +451,14 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     name: "bounds",
     phase: "pre-insert",
     dialect: "pre-insert",
-    consumes: ["bounds-facts"],
+    consumes: ["bounds-facts", "oir-facts"],
     // Bounds elision runs before rc-insert: the shapes it matches are the
     // lowerer's, and rc-insert treats the renamed `*_unchecked` calls like
     // any other element access when picking borrowed variants. The compound
     // switch feeds the counting law's condition match (bounds.ts).
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
-      elideBoundsChecks(ctx.module, ctx.config.boundsCompoundOpt);
+      elideBoundsChecks(ctx.module, ctx.config.boundsCompoundOpt, ctx.analyses);
     },
   },
   {
@@ -673,9 +677,10 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // whole module at once (the parameter's ABI is shared, so the rewrite is
     // all-or-nothing per callee). The balance verifier re-checks the module
     // after it — a borrowed parameter is its existing borrowed-receiver law.
+    consumes: ["oir-facts"],
     included: (config) => levelRunsOptimizing(config) && config.readOnlyCallOpt,
     run: (ctx) => {
-      elideReadOnlyCallRetains(ctx.module);
+      elideReadOnlyCallRetains(ctx.module, ctx.analyses);
     },
   },
   {
@@ -690,9 +695,10 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // module at once). The balance verifier re-checks the module after it —
     // a `borrowArgs` call's "every heap argument holds a live reference"
     // law is its existing borrowed-arguments rule.
+    consumes: ["oir-facts"],
     included: (config) => levelRunsOptimizing(config) && config.readOnlyParamsOpt,
     run: (ctx) => {
-      elideReadOnlyParamRetains(ctx.module);
+      elideReadOnlyParamRetains(ctx.module, ctx.analyses);
     },
   },
   {

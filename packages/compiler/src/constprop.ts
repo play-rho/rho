@@ -178,10 +178,13 @@ export interface ConstPropResult {
    * The OIR engine's conversion split (oir/constprop.ts), present only
    * when the step ran under `optPipeline: "oir"`: the functions whose
    * conversion succeeded and the ones that bailed to this pass's own
-   * treatment. The differential gate's bail-rate census reads it.
+   * treatment, with the per-reason bail tally (reason code -> function
+   * count — the census law: a shrinking bail set must not hide inside
+   * one aggregate number). The differential gate's census reads it.
    */
   oirFuncs?: number;
   bailedFuncs?: number;
+  bailReasons?: Record<string, number>;
 }
 
 /**

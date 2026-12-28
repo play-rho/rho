@@ -312,8 +312,18 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     const loop = list[whilePos] as Extract<IrInstr, { k: "while" }>;
     const cond = loop.condInstrs;
     const cmp = cond[cond.length - 1]!;
+    // The condition's spellings: the lowerer's three-instruction form over
+    // fresh loads, the slice-len read (four instructions), and the
+    // structured-SSA materializer's one-instruction direct-row compare — the
+    // legalization dissolves the loads, so the counter and the bound ARE the
+    // compared slots.
+    const direct = cond.length === 1;
     const counterLoad = cond[0] as Extract<IrInstr, { k: "loadLocal" }>;
-    if (
+    if (direct) {
+      if (cmp.k !== "binop" || cmp.op !== "lt" || cmp.wasm !== "i32" || cmp.lhs === cmp.rhs) {
+        return;
+      }
+    } else if (
       cond.length !== 3 && cond.length !== 4 ||
       counterLoad.k !== "loadLocal" ||
       cmp.k !== "binop" ||
@@ -324,10 +334,12 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     ) {
       return;
     }
-    const counter = counterLoad.src;
+    const counter = direct ? cmp.lhs : counterLoad.src;
     let nLocal = -1;
     let nSlice = -1;
-    if (cond.length === 3) {
+    if (direct) {
+      nLocal = cmp.rhs;
+    } else if (cond.length === 3) {
       if (cond[1]!.k !== "loadLocal") return;
       nLocal = (cond[1] as Extract<IrInstr, { k: "loadLocal" }>).src;
     } else {
@@ -399,6 +411,7 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     let push: Extract<IrInstr, { k: "call" }> | undefined;
     let pushPos = -1;
     let stepWrites = 0;
+    let stepBinDirect: Extract<IrInstr, { k: "binop" }> | undefined;
     for (let bIdx = 0; bIdx < loop.body.length; bIdx++) {
       const b = loop.body[bIdx]!;
       if (b.k === "call") {
@@ -411,7 +424,16 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
         stepWrites++;
         continue;
       }
-      if (b.k === "storeLocal" && (b.dst === nLocal || b.dst === nSlice)) return; // a moving bound
+      if (b.k === "binop" && b.dst === counter) {
+        // The direct-store step spelling (the materializer writes the
+        // counter's slot in place). Its +1 meaning is priced below.
+        stepWrites++;
+        stepBinDirect = b;
+        continue;
+      }
+      // A moving bound: any write to it, either spelling.
+      const bw = writerOf(b);
+      if (bw !== undefined && (bw === nLocal || bw === nSlice)) return;
       if (!isScalarKind(b) && b.k !== "storeLocal") return; // nesting, control flow: refuse
       // Nothing heap-typed rides the computation: the element store writes a
       // raw slot, so every value and temp must be a plain scalar (this also
@@ -445,12 +467,22 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     const wantsTag = capNew !== "rho_bytes_new_cap";
     if (wantsTag !== (instr.args.length === 1)) return;
 
-    // The step's meaning: counter = counter + 1 through write-once temps.
-    const stepWrite = loop.body.find(
-      (b) => b.k === "storeLocal" && (b as { dst: number }).dst === counter,
-    ) as Extract<IrInstr, { k: "storeLocal" }>;
-    const bin = producerOf.get(stepWrite.src);
-    if (bin?.k !== "binop" || bin.op !== "add" || bin.wasm !== "i32") return;
+    // The step's meaning: counter = counter + 1 — the lowerer's spelling
+    // (a storeLocal of a write-once `counter + 1` temp) or the
+    // structured-SSA materializer's direct store (the binop writes the
+    // counter's slot itself, so its own operands carry the meaning).
+    let bin: { op: string; wasm: string; lhs: number; rhs: number } | undefined;
+    if (stepBinDirect !== undefined) {
+      bin = stepBinDirect;
+    } else {
+      const stepWrite = loop.body.find(
+        (b) => b.k === "storeLocal" && (b as { dst: number }).dst === counter,
+      ) as Extract<IrInstr, { k: "storeLocal" }>;
+      const prod = producerOf.get(stepWrite.src);
+      if (prod?.k !== "binop") return;
+      bin = prod;
+    }
+    if (bin.op !== "add" || bin.wasm !== "i32") return;
     const l = constOf(bin.lhs);
     const r = constOf(bin.rhs);
     const isOne = (x: { v: number | bigint; wasm: string } | undefined): x is { v: number; wasm: "i32" } =>

@@ -214,6 +214,7 @@ function bailCensus() {
   const scopes = [{ dir: corpusDir, dependencies: repoDependencyTable() }];
   let converted = 0;
   let bailed = 0;
+  const reasons = {};
   const entries = [];
   const collect = (dir, filter, label, extra) => {
     let files = [];
@@ -235,6 +236,9 @@ function bailCensus() {
         if (!r.result.ok) continue;
         converted += r.result.constProp?.oirFuncs ?? 0;
         bailed += r.result.constProp?.bailedFuncs ?? 0;
+        for (const [reason, n] of Object.entries(r.result.constProp?.bailReasons ?? {})) {
+          reasons[reason] = (reasons[reason] ?? 0) + n;
+        }
         entries.push({ label: `${label}/${f}`, oirFuncs: r.result.constProp?.oirFuncs ?? 0, bailedFuncs: r.result.constProp?.bailedFuncs ?? 0 });
       } catch {
         // A program the corpus itself classifies (unbindable imports and
@@ -248,9 +252,11 @@ function bailCensus() {
     converted,
     bailed,
     rate: converted + bailed > 0 ? bailed / (converted + bailed) : undefined,
+    reasons,
     entries,
   };
-  console.log(`bail census: ${converted} converted, ${bailed} bailed (${record.bailCensus.rate !== undefined ? `${(record.bailCensus.rate * 100).toFixed(1)}% bailed` : "n/a"} over examples)`);
+  const reasonLine = Object.entries(reasons).map(([r, n]) => `${r}=${n}`).join(", ") || "none";
+  console.log(`bail census: ${converted} converted, ${bailed} bailed (${record.bailCensus.rate !== undefined ? `${(record.bailCensus.rate * 100).toFixed(1)}% bailed` : "n/a"} over examples) — reasons: ${reasonLine}`);
 }
 
 const entries = [

@@ -21,23 +21,26 @@
  * The bail is the normal path for a body the substrate does not yet
  * model: the original body compiles unchanged through the MIR pass's
  * tables, and widening the modeled surface is exactly the record's
- * incremental plan. The conversion surface today is straight-line +
- * `if` + `blockScope`: a `while`-bearing function is declined before the
- * conversion is attempted (the surface law in the driver below) because
- * the downstream loop passes own the loop spelling until they migrate
- * onto this form — the ADR's steps 3-6 — and the step-2 A/B measured a
- * converted loop as a net loss (up to 30x on the fir kernel).
+ * incremental plan. The conversion surface is the whole instruction
+ * set materialized as opaque leaves (form.ts's leaf law) over
+ * `if`/`while`/`switch`/`blockScope` control with block arguments — NO
+ * function declines for a loop. What still bails is the function-level
+ * machinery the form cannot see (an extern has no body; the value-struct
+ * writeback rewrites returns; guarded defers reference the body from
+ * outside it) and the shapes the all-or-nothing join laws refuse. Every
+ * bail names its reason — the per-reason tally is the census (a
+ * shrinking bail set must not hide inside "no loop declines").
  */
 
 import type { IrModule } from "../ir.js";
 import { propagateConstantsInFunc, type ConstPropResult } from "../constprop.js";
-import { bodyBearsWhile, lowerToOir, OirBail } from "./form.js";
+import { lowerToOir, OirBail } from "./form.js";
 import { foldAndGvn } from "./fold.js";
 import { legalizeOir } from "./legalize.js";
 
 /** The pass's tally: the rewrite counts (OIR's and the bail fallback's
  * together, the shape the MIR result carries) plus the conversion split. */
-interface OirConstpropResult {
+export interface OirConstpropResult {
   /** Binops folded to constants (OIR's table and the bail fallback's). */
   folded: number;
   /** Redundant computations rewritten (OIR's commoning, the fallback's CSE). */
@@ -48,6 +51,10 @@ interface OirConstpropResult {
   oirFuncs: number;
   /** Functions whose conversion bailed (they took the MIR treatment). */
   bailedFuncs: number;
+  /** The per-reason bail tally (reason code -> function count). The
+   * census law: a bail set that only shrinks must not hide inside one
+   * aggregate number — every reason names itself. */
+  bailReasons: Record<string, number>;
 }
 
 /**
@@ -58,35 +65,17 @@ interface OirConstpropResult {
  * module in place; the counters are the caller's diagnostics.
  */
 export function oirConstprop(module: IrModule): OirConstpropResult {
-  const result: OirConstpropResult = { folded: 0, cse: 0, clonedEntries: 0, oirFuncs: 0, bailedFuncs: 0 };
+  const result: OirConstpropResult = {
+    folded: 0,
+    cse: 0,
+    clonedEntries: 0,
+    oirFuncs: 0,
+    bailedFuncs: 0,
+    bailReasons: {},
+  };
   const legacy: ConstPropResult = { folded: 0, cse: 0, clonedEntries: 0 };
   for (const fn of module.funcs) {
     if (fn.extern !== undefined) continue; // no body to walk
-    // The surface law, as measured by the step-2 A/B (lab/results/
-    // oirgvn-round1.json and -round2.json): the pass declines a
-    // `while`-bearing function. The loop is the one construct whose
-    // spelling the downstream passes OWN — the bounds elision, the
-    // pre-sizing rewrite, the LCG unroll, the counting-loop unroll, the
-    // hoist, the strength reduction and the vectorizer all match the
-    // lowerer's loop shape — and a legalized loop re-spells it (the
-    // block-argument carriers, the operands named directly on the
-    // compare, the copies where the lowerer's declares stood) into a
-    // shape those matchers refuse. A converted loop lost every
-    // downstream loop optimization on the round-1 A/B, up to 30x on the
-    // fir kernel: the conversion's GVN win is intrabody, the losses are
-    // the loop passes' whole payoff. Until the loop passes themselves
-    // read this form (the ADR's steps 3-6), the loop spelling belongs to
-    // them — the function takes the MIR pass's own treatment, byte for
-    // byte. Straight-line, `if` and `blockScope` bodies carry no such
-    // consumer; their GVN and fold rewrites are pure wins on the parity
-    // gate. (The construction itself still models the loop — the form's
-    // shape evidence and the steps it serves stand on that modeling;
-    // this decline is the pass's, not the form's.)
-    if (bodyBearsWhile(fn.body)) {
-      propagateConstantsInFunc(fn, legacy);
-      result.bailedFuncs++;
-      continue;
-    }
     let converted = false;
     try {
       const oir = lowerToOir(fn);
@@ -103,6 +92,7 @@ export function oirConstprop(module: IrModule): OirConstpropResult {
       // The all-or-nothing law: keep the original body and give the
       // function the MIR pass's own treatment — never a half-converted
       // shape, and never a second constprop walk over a converted one.
+      result.bailReasons[err.reason] = (result.bailReasons[err.reason] ?? 0) + 1;
     }
     if (!converted) {
       propagateConstantsInFunc(fn, legacy);

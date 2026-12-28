@@ -6,11 +6,17 @@
  * fresh slots appended to the local table with one store per incoming
  * edge, values become their defining instructions or slot references,
  * and the structured nesting re-materializes from the skeleton the
- * construction preserved — a `while` spells its header's condition
- * instructions and body chain, an `if` spells its two arms, a
- * `blockScope` its body, and every jump outside the structured
- * constructs' own entry edges spells its hand-off stores right where the
- * terminator stood.
+ * construction preserved — a `while` spells its condition region's
+ * instructions and body chain, an `if` spells its two arms, a `switch`
+ * its arms and fallback, a `blockScope` its body, and every jump outside
+ * the structured constructs' own entry edges spells its hand-off stores
+ * right where the terminator stood.
+ *
+ * The materializer runs on an explicit frame stack like the construction
+ * — the deep match chains make a recursive walk overflow — and the
+ * nested constructs' arrays are spawned as child jobs whose results the
+ * parent attaches when it resumes (a child always completes before the
+ * parent's next block, so the assembly order is the recursive order).
  *
  * The legalized body is ordinary MIR to everything downstream — rc-insert
  * and `verifyRcBalance` re-check it like any pass's output, and an OIR
@@ -20,7 +26,8 @@
 
 import type { IrInstr, IrLocal, IrFunc } from "../ir.js";
 import { OirBail } from "./form.js";
-import type { OirBlock, OirEdge, OirFunc, OirInstr, OirValue } from "./form.js";
+import type { OirBlock, OirEdge, OirEnter, OirFunc, OirInstr, OirValue } from "./form.js";
+import { loopTreeOf } from "./looptree.js";
 
 export interface LegalizedOirBody {
   body: IrInstr[];
@@ -47,7 +54,19 @@ export interface LegalizedOirBody {
  * update spelling (`i = i + 1` written straight into the slot the loop
  * condition reads), and on the naive spelling they all refuse — a
  * converted loop loses every downstream loop optimization without this
- * (the fir kernel's 30x measured exactly that). */
+ * (the fir kernel's 30x measured exactly that).
+ *
+ * The refinement is therefore scoped to exactly the rows those passes
+ * read: the rows the loop's own CONDITION names (the inductions). A
+ * carrier the condition never reads — an accumulator like fir's
+ * `acc = acc + product` — gains nothing from the direct store (no
+ * matcher reads it) and pays for it: the self-referencing update
+ * (`binop add dst:acc lhs:acc`) is a store-to-load chain the emitter's
+ * write-once fold cannot see through, so the unrolled copies pay a
+ * local.get/local.set pair per element where the naive spelling's
+ * fresh-temp-then-store folds onto the operand stack (the fir MAC loop
+ * measured x2.5 on the direct spelling). The accumulator keeps the
+ * naive spelling; the condition rows keep the canonical one. */
 export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFunc): LegalizedOirBody {
   const locals = func.locals.slice();
   const localOf = new Map<number, IrLocal>();
@@ -55,7 +74,7 @@ export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFun
   for (const v of oir.values) {
     if (v.kind !== "param") continue;
     const from = localOf.get(v.carriedSlot!);
-    if (from === undefined) throw new OirBail(`block argument slot ${v.carriedSlot} has no local table row`);
+    if (from === undefined) throw new OirBail("arg-no-local-row", `block argument slot ${v.carriedSlot} has no local table row`);
     // The fresh row copies the carried slot's type/heap facts, not its
     // ABI facts: a block argument is a compiler temporary the edges
     // store into, never a parameter (the `isParam` classifications the
@@ -64,9 +83,12 @@ export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFun
     // write-once, and an `isTemp` row here would let the cloning passes
     // (the unroller's per-copy temp renaming among them) treat the
     // carried storage as per-copy scratch and break the carry chain.
+    // The one ABI fact the row KEEPS is a borrowed-receiver mark: the
+    // carrier of a borrowed view is itself borrowed — rc-insert
+    // initializes the row to its borrowed state, the edge stores are
+    // non-owning rebinds, and the frame end releases nothing.
     locals.push({ ...from, index: v.slot, name: `oir$arg${v.id}`, isParam: false, isTemp: false });
   }
-  const body = matInstrs(oir, oir.entryChain);
   // Heap block-argument rows need their HOMING record before any edge
   // store. The edge stores are often the slot's first write, and when
   // the first write sits inside an if arm (or any nested frame) rc-insert
@@ -76,12 +98,66 @@ export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFun
   // region. A function-entry uninitialized declare homes every heap
   // argument in the function frame: zero runtime code, and the value
   // then lives exactly as long as its last use says.
-  const homes: IrInstr[] = [];
+  //
+  // The one refinement the converted loops demand: a carrier whose JOIN
+  // sits inside a loop's BODY chain is an iteration-local value — its
+  // every write happens inside the body, and the value dies with the
+  // iteration (the next iteration's arms store a fresh one before any
+  // read). Homed in the function frame, rc-insert's loop discipline
+  // never sees the second iteration's overwrite (the single body walk
+  // walks the join's stores with the loop-entry state, where the row is
+  // still uninit) and the per-iteration value leaks: the row is dropped
+  // once at the function end, never per iteration. Homing the row at the
+  // loop's BODY HEAD puts the declare inside the body's frame, so the
+  // frame-end drop releases each iteration's value and the re-home
+  // (a zero write) precedes the arms' fresh stores. A carrier whose join
+  // is the loop HEADER itself (a true loop-carried value: the enter and
+  // latch edges both store it) keeps the function-entry home — its
+  // lifetime is the function's, exactly the pre-loop binding the legacy
+  // spelling had. Condition-region joins keep it too: the cond re-runs
+  // per iteration, and a zeroing re-home there would break the carry.
+  const tree = loopTreeOf(oir);
+  const headerIds = new Set(tree.loops.map((l) => l.header.id));
+  const bodyHomes = new Map<number, IrInstr[]>();
+  const entryHomes: IrInstr[] = [];
   for (const v of oir.values) {
-    if (v.kind === "param" && v.heap) homes.push({ k: "declareLocal", local: v.slot });
+    if (v.kind !== "param" || !v.heap) continue;
+    const join = v.block;
+    // A loop HEADER's carrier is that loop's own carried value: the enter
+    // and latch edges both store it, its lifetime spans the iterations —
+    // the function-entry home (never an enclosing body frame: the frame's
+    // per-iteration drop would release the value the latch just carried).
+    if (headerIds.has(join.id)) {
+      entryHomes.push({ k: "declareLocal", local: v.slot });
+      continue;
+    }
+    // Innermost body frame containing the join (ascending set size — the
+    // nesting proxy): the loop whose single iteration the join runs in.
+    let home: OirBlock | undefined;
+    for (const [loop, ids] of tree.bodyFrameSets) {
+      if (ids.has(join.id)) {
+        home = loop.bodyHead;
+        break;
+      }
+    }
+    if (home !== undefined) {
+      const list = bodyHomes.get(home.id) ?? [];
+      list.push({ k: "declareLocal", local: v.slot });
+      bodyHomes.set(home.id, list);
+    } else {
+      entryHomes.push({ k: "declareLocal", local: v.slot });
+    }
   }
-  return { body: [...homes, ...body], locals };
+  homePrefix = bodyHomes;
+  const body = matChain(oir, oir.entryChain);
+  homePrefix = undefined;
+  return { body: [...entryHomes, ...body], locals };
 }
+
+/** The per-block homing prefixes the current materialization spells before
+ * a block's own instructions (the loop-body-head homes — see
+ * legalizeOir). Undefined outside a legalize call. */
+let homePrefix: Map<number, IrInstr[]> | undefined;
 
 /** The raw instruction kinds whose destination the direct store may
  * patch: the scalar producers the emitter spells with one destination
@@ -117,30 +193,113 @@ function patchableDst(raw: IrInstr): boolean {
  *   (a def from an outer block would have to move, and moving an
  *   instruction across anything is not a legalizer's business);
  * - no live instruction between the def and the edge WRITES the carried
- *   row. A read is not refused: after the redefinition the SSA env maps
- *   the carried slot to the def's own value, so a later read of the row
- *   is a read of the def — exactly what the legacy sequential spelling
- *   orders (`i = i + 1` written in place, the next statement reading the
- *   new value). A second write would reorder a store past a store.
+ *   row (a second write would reorder a store past a store) and none
+ *   READS it either. The read refusal is the GVN's doing made visible:
+ *   the commoning can move the hand-off's def IDENTITY to an earlier
+ *   instruction (the shift loop's `j - 1` hand-off commons against the
+ *   `a.get(j - 1)` index computation defined several instructions
+ *   earlier), and the patch follows the def — writing the carried row at
+ *   the def's position would reorder the carrier's write past the
+ *   instructions between it and the edge whose operands still name the
+ *   carried row for the OLD value (`a.set(j, ...)` reads j's row). A read
+ *   of the row by the def's own value is fine — the def's new readers
+ *   want exactly the patched row — so only foreign operands refuse.
  * The patch then retargets the value's slot: every later reader of the
  * value — the header's condition, the join's continuation, the other
  * operands reading it — already looks at that row, and the materializer
  * spells the def's destination from it. */
+/** The slots the loop's own condition region reads — the rows the
+ * downstream loop matchers read as the induction. Computed off the
+ * pre-loop hand-off's enter structure (the same skeleton the while
+ * emission walks); undefined when the edge's successor is not a loop
+ * header (only the enter edge's pred names the loop). */
+function condReadsOf(edge: OirEdge): Set<number> | undefined {
+  const pt = edge.succ.edgesIn.find((e) => e.flow === "enter")?.pred.term;
+  if (pt === null || pt === undefined || pt.k !== "jump" || pt.enter?.kind !== "while") {
+    return undefined;
+  }
+  const chain = pt.enter.condChain ?? [pt.enter.header];
+  const reads = new Set<number>();
+  for (const b of chain) {
+    for (const s of b.instrs) {
+      if (s.dead) continue;
+      for (const o of s.operands) reads.add(o.slot);
+    }
+  }
+  return reads;
+}
+
 function tryDirectStore(edge: OirEdge, p: OirValue, arg: OirValue): boolean {
   if (edge.flow !== "latch" && edge.flow !== "fall") return false;
   if (p.heap || arg.heap) return false;
+  // The condition-scoped law: only a row the loop's own condition names
+  // (the induction the matchers read) takes the direct store. The
+  // condition region's reads come off the pre-loop hand-off's enter
+  // structure — the same skeleton the while emission walks.
+  const condReads = condReadsOf(edge);
+  if (condReads === undefined || !condReads.has(p.slot)) return false;
   if (arg.kind !== "instr" || arg.instr === undefined || arg.instr.dead) return false;
   const def = arg.instr;
   if (def.block !== edge.pred) return false;
   if (!patchableDst(def.raw)) return false;
+  if (!handOffSpanClean(edge, p, arg, def)) return false;
+  arg.slot = p.slot;
+  return true;
+}
+
+/** The hand-off span law the early store and the direct store share: no
+ * live instruction between the def and the edge may write the carried row
+ * (a second write would reorder a store past a store) or READ it either —
+ * a foreign operand naming the row reads the OLD value, and both spellings
+ * make the new value visible earlier. The def's own value reading the row
+ * is fine — its new readers want exactly the new value. The edge's own
+ * hand-offs: another argument or a carrier spill naming the carried row
+ * refuses the same way. */
+function handOffSpanClean(edge: OirEdge, p: OirValue, arg: OirValue, def: OirInstr): boolean {
   const from = def.block.instrs.indexOf(def);
   for (let j = from + 1; j < def.block.instrs.length; j++) {
     const s = def.block.instrs[j]!;
     if (s.dead) continue;
     if (s.dst !== null && s.dst.slot === p.slot) return false;
+    if (s.dst2 !== undefined && s.dst2.slot === p.slot) return false;
+    for (const o of s.operands) {
+      if (o.slot === p.slot) return false;
+    }
   }
-  arg.slot = p.slot;
+  for (let i = 0; i < edge.succ.params.length; i++) {
+    const other = edge.args[i]!;
+    if (other !== arg && other.slot === p.slot) return false;
+  }
+  for (const s of edge.spill ?? []) {
+    if (s.src !== arg && s.src.slot === p.slot) return false;
+  }
   return true;
+}
+
+/** The early hand-off store: a non-condition carrier's hand-off whose
+ * value is a live scalar def IN THE HANDING BLOCK spells its edge store
+ * right after the def, in the block's own instruction stream, instead of
+ * at the edge. The same no-intervening-write/read law the direct store
+ * runs makes the move exact, and the spelling is the lowerer's own
+ * statement-order shape: the accumulator's write sits with its
+ * computation (`acc = acc + product` stores where the add is) and the
+ * loop's counter step stays the body's LAST instruction — the position
+ * the counting proof, the LCG rewrite, the counting-loop unroll and the
+ * pre-sizing rewrite all read. At the edge the store landed AFTER the
+ * step on every loop with an accumulator (the edge stores spell in
+ * argument order) and every one of those laws refused the loop.
+ * Heap carriers keep the edge store (rc-insert reads the carrier's
+ * write there, and the frame the store lands in is the store's homing
+ * frame — the def's block IS the edge's pred, so the frame is the same;
+ * the heap refusal keeps that contract explicit). */
+function tryEarlyStore(edge: OirEdge, p: OirValue, arg: OirValue): { def: OirInstr; store: IrInstr } | undefined {
+  if (edge.flow !== "latch" && edge.flow !== "fall") return undefined;
+  if (p.heap || arg.heap) return undefined;
+  if (arg.kind !== "instr" || arg.instr === undefined || arg.instr.dead) return undefined;
+  const def = arg.instr;
+  if (def.block !== edge.pred) return undefined;
+  if (!handOffSpanClean(edge, p, arg, def)) return undefined;
+  return { def, store: { k: "storeLocal", dst: p.slot, src: arg.slot, wasm: p.type } };
 }
 
 /** The slot stores one edge's hand-offs before its terminator: the
@@ -148,98 +307,235 @@ function tryDirectStore(edge: OirEdge, p: OirValue, arg: OirValue): boolean {
  * loop-exit values the brk path hands through the header's argument
  * rows — see the construction's exit routing in form.ts). A hand-off
  * the direct store took spells nothing (its value already lives in the
- * carried row). */
-function emitEdgeStores(edge: OirEdge, out: IrInstr[]): void {
+ * carried row), and an UNDEF hand-off — the declared-uninitialized
+ * slot's value, present in the env from its homing declare — stores
+ * nothing either: the store would read a row no path wrote, and the
+ * reads of the carrier row sit only where the checker's definite
+ * assignment guarantees the carried value was stored. */
+function emitEdgeStores(edge: OirEdge, out: IrInstr[], skipEarly?: Set<OirValue>): void {
   for (let i = 0; i < edge.succ.params.length; i++) {
     const p = edge.succ.params[i]!;
     const arg = edge.args[i]!;
     if (arg === p || arg.slot === p.slot) continue; // the identity hand-off stores nothing
+    if (arg.kind === "undef") continue; // the declared-uninit slot stores nothing
+    if (skipEarly?.has(arg)) continue; // the early store spelled it in the block's stream
     out.push({ k: "storeLocal", dst: p.slot, src: arg.slot, wasm: p.type });
   }
   for (const s of edge.spill ?? []) {
+    if (s.src.kind === "undef") continue;
     out.push({ k: "storeLocal", dst: s.dst.slot, src: s.src.slot, wasm: s.dst.type });
   }
 }
 
 /** Materialize one SSA instruction back to MIR: the original spelling
- * with the operand slots patched to the values' slots. */
+ * with the operand slots patched to the values' slots. Every modeled
+ * kind — the pure set the rewrites read AND every opaque leaf — spells
+ * here; the leaf's operands patch exactly the raw fields the
+ * construction read them from. */
 function matInstr(s: OirInstr): IrInstr | null {
   if (s.dead) return null;
   const raw = s.raw;
+  const op = (i: number): number => s.operands[i]!.slot;
   switch (raw.k) {
     case "binop":
-      return { ...raw, dst: s.dst!.slot, lhs: s.operands[0]!.slot, rhs: s.operands[1]!.slot };
+      return { ...raw, dst: s.dst!.slot, lhs: op(0), rhs: op(1) };
     case "unop":
     case "convert":
     case "convertInt":
     case "reinterpret":
     case "loadLocal":
-      return { ...raw, dst: s.dst === null ? raw.dst : s.dst.slot, src: s.operands[0]!.slot };
+      return { ...raw, dst: s.dst === null ? raw.dst : s.dst.slot, src: op(0) };
     case "dup":
-      return { ...raw, dst: s.dst!.slot, src: s.operands[0]!.slot };
+      return { ...raw, dst: s.dst!.slot, src: op(0) };
     case "storeLocal":
-      return { ...raw, dst: s.dst!.slot, src: s.operands[0]!.slot };
+      return { ...raw, dst: s.dst!.slot, src: op(0) };
     case "declareLocal":
       // The uninitialized spelling carries no init operand (the slot's
       // homing record); the initialized one is the move.
       return s.operands.length > 0
-        ? { ...raw, local: s.dst!.slot, init: s.operands[0]!.slot }
+        ? { ...raw, local: s.dst!.slot, init: op(0) }
         : { ...raw, local: s.dst!.slot };
     case "drop":
-      return { ...raw, local: s.operands[0]!.slot };
+      return { ...raw, local: op(0) };
     case "const":
+    case "constAddr":
+    case "loadStaticString":
       return { ...raw, dst: s.dst!.slot };
     case "call": {
       const patched = { ...raw, args: s.operands.map((o) => o.slot) };
       if (s.dst !== null) patched.dst = s.dst.slot;
+      if (s.dst2 !== undefined && raw.dst2 !== undefined) patched.dst2 = s.dst2.slot;
       return patched;
     }
+    case "callIndirect": {
+      const patched = { ...raw, callee: op(0), slot: op(1), args: s.operands.slice(2).map((o) => o.slot) };
+      if (s.dst !== null) patched.dst = s.dst.slot;
+      return patched;
+    }
+    case "concatN":
+      return { ...raw, dst: s.dst!.slot, pieces: s.operands.map((o) => o.slot) };
+    case "allocStruct":
+      return { ...raw, dst: s.dst!.slot, fields: raw.fields.map((f, i) => ({ ...f, src: op(i) })) };
+    case "allocEnum":
+      return { ...raw, dst: s.dst!.slot, payloads: raw.payloads.map((p, i) => ({ ...p, src: op(i) })) };
+    case "enumInit":
+      return { ...raw, dst: s.dst!.slot, payloads: raw.payloads.map((p, i) => ({ ...p, src: op(i) })) };
+    case "allocClosure":
+      return { ...raw, dst: s.dst!.slot, captures: raw.captures.map((c, i) => ({ ...c, src: op(i) })) };
+    case "allocDyn":
+      return { ...raw, dst: s.dst!.slot, payload: op(0) };
+    case "groupInit":
+      return { ...raw, dst: s.dst!.slot, fields: raw.fields.map((f, i) => ({ ...f, src: op(i) })) };
+    case "groupGet":
+      return { ...raw, dst: s.dst!.slot, src: op(0) };
+    case "groupSet":
+      return { ...raw, dst: s.dst!.slot, src: op(0) };
+    case "simdSplat":
+    case "simdExtractLane":
+      return { ...raw, dst: s.dst!.slot, src: op(0) };
+    case "simdReplaceLane":
+      return { ...raw, dst: s.dst!.slot, src: op(0), value: op(1) };
+    case "simdBitSelect":
+      return { ...raw, dst: s.dst!.slot, a: op(0), b: op(1), mask: op(2) };
+    case "simdShuffle":
+      return { ...raw, dst: s.dst!.slot, a: op(0), b: op(1) };
+    case "enumTag":
+      return { ...raw, dst: s.dst!.slot, local: op(0) };
+    case "loadField":
+    case "loadPayload":
+      return { ...raw, dst: s.dst!.slot, local: op(0) };
+    case "storeField":
+      return { ...raw, local: op(0), src: op(1) };
+    case "loadPacked":
+      return { ...raw, dst: s.dst!.slot, addr: op(0) };
+    case "storePacked":
+      return { ...raw, addr: op(0), src: op(1) };
+    case "dropField":
+      return { ...raw, local: op(0) };
+    case "closureKeepAlive":
+      return { ...raw, src: op(0) };
+    case "dupReg":
+      return { ...raw };
     default:
-      throw new OirBail(`legalize: unsupported instruction kind '${raw.k}'`);
+      throw new OirBail(`legalize-unmodeled:${raw.k}`, `legalize: unsupported instruction kind '${raw.k}'`);
   }
 }
 
-function matInstrs(oir: OirFunc, chain: OirBlock[]): IrInstr[] {
+/* The materializer's frames. One job = one block chain into one output
+ * array, walked block by block on an explicit stack; a term that spells
+ * a nested construct spawns the construct's arrays as child jobs and
+ * parks the node, assembling it when the children completed (the stack
+ * guarantees every child finished before the parent resumes). */
+interface MatJob {
+  blocks: OirBlock[];
+  idx: number;
+  out: IrInstr[];
+  /** The chain's LAST block spells its instructions but not its
+   * terminator — the condition region's own end (the `while` branch
+   * itself is the `while` node, never a nested spelling). */
+  skipLastTerm: boolean;
+  pending: { node: IrInstr; slot: (arr: IrInstr[]) => void } | null;
+}
+
+function matChain(oir: OirFunc, chain: OirBlock[]): IrInstr[] {
   const out: IrInstr[] = [];
-  for (const b of chain) matBlock(oir, b, out);
+  const stack: MatJob[] = [{ blocks: chain, idx: 0, out, skipLastTerm: false, pending: null }];
+  while (stack.length > 0) {
+    const fr = stack[stack.length - 1]!;
+    // A parked node assembles first: its children's chains completed and
+    // their arrays are full — the node lands in this job's own output
+    // before the next block's instructions.
+    if (fr.pending !== null) {
+      const p = fr.pending;
+      fr.pending = null;
+      p.slot(fr.out);
+      continue;
+    }
+    if (fr.idx >= fr.blocks.length) {
+      stack.pop();
+      continue;
+    }
+    const b = fr.blocks[fr.idx++]!;
+    const isLast = fr.idx === fr.blocks.length;
+    matBlockInto(oir, b, fr, isLast && fr.skipLastTerm, stack);
+  }
   return out;
 }
 
-function matBlock(oir: OirFunc, b: OirBlock, out: IrInstr[]): void {
+/** One block: the direct stores decided first (the patch retargets the
+ * defining instruction's own destination), the instructions spelled,
+ * then the terminator — terminal spellings land in the job's output,
+ * nested constructs spawn their child jobs and park the node. */
+function matBlockInto(
+  oir: OirFunc,
+  b: OirBlock,
+  fr: MatJob,
+  skipTerm: boolean,
+  stack: MatJob[],
+): void {
+  const out = fr.out;
   const t0 = b.term;
-  // The direct stores are decided before the block's instructions
-  // materialize: the patch retargets the defining instruction's own
-  // destination, and the instruction spells itself during the walk
-  // below.
+  /** This block's early hand-off stores: the defs whose edge store spells
+   * right after them in the block's own stream, and the args emitEdgeStores
+   * must skip. */
+  const early: { after: OirInstr; store: IrInstr }[] = [];
+  const earlyArgs = new Set<OirValue>();
   if (t0 !== null && t0.k === "jump" && (t0.edge.flow === "latch" || t0.edge.flow === "fall")) {
     for (let i = 0; i < t0.edge.succ.params.length; i++) {
       const p = t0.edge.succ.params[i]!;
       const arg = t0.edge.args[i]!;
       if (arg === p) continue;
-      tryDirectStore(t0.edge, p, arg);
+      if (tryDirectStore(t0.edge, p, arg)) continue;
+      const earlyHit = tryEarlyStore(t0.edge, p, arg);
+      if (earlyHit !== undefined) {
+        early.push({ after: earlyHit.def, store: earlyHit.store });
+        earlyArgs.add(arg);
+      }
     }
   }
+  // This block's homing prefix (the loop-body-head carriers): the declare
+  // spells before the block's own instructions, inside the body's frame.
+  const prefix = homePrefix?.get(b.id);
+  if (prefix !== undefined) out.push(...prefix);
   for (const s of b.instrs) {
     const m = matInstr(s);
     if (m !== null) out.push(m);
+    for (const e of early) {
+      if (e.after === s) out.push(e.store);
+    }
   }
-  const t = b.term;
-  if (t === null) return;
-  switch (t.k) {
+  if (t0 === null || skipTerm) return;
+  switch (t0.k) {
     case "jump": {
       // The structured constructs' entry edges store their hand-offs
-      // inside the construct's emission (emitWhile and the blockScope
-      // emission); every other edge stores right here.
-      if (t.enter === undefined) emitEdgeStores(t.edge, out);
-      if (t.enter?.kind === "while") {
-        emitWhile(oir, t.enter.header, out);
-      } else if (t.enter?.kind === "scope") {
-        out.push({ k: "blockScope", body: matInstrs(oir, t.enter.bodyChain) });
-      } else if (t.edge.flow === "brk") {
+      // inside the construct's emission (the while's carrier rows'
+      // initial values spell right before the node — once, not per
+      // iteration); every other edge stores right here.
+      if (t0.enter === undefined) emitEdgeStores(t0.edge, out, earlyArgs);
+      if (t0.enter?.kind === "while") {
+        emitEdgeStores(t0.edge, out);
+        const condOut: IrInstr[] = [];
+        const bodyOut: IrInstr[] = [];
+        const node = emitWhileNode(t0.enter, condOut, bodyOut);
+        fr.pending = { node, slot: (arr) => arr.push(node) };
+        stack.push({ blocks: t0.enter.bodyChain, idx: 0, out: bodyOut, skipLastTerm: false, pending: null });
+        stack.push({
+          blocks: t0.enter.condChain ?? [t0.enter.header],
+          idx: 0,
+          out: condOut,
+          skipLastTerm: true,
+          pending: null,
+        });
+      } else if (t0.enter?.kind === "scope") {
+        const bodyOut: IrInstr[] = [];
+        const node: IrInstr = { k: "blockScope", body: bodyOut };
+        fr.pending = { node, slot: (arr) => arr.push(node) };
+        stack.push({ blocks: t0.enter.bodyChain, idx: 0, out: bodyOut, skipLastTerm: false, pending: null });
+      } else if (t0.edge.flow === "brk") {
         out.push({ k: "brk" });
-      } else if (t.edge.flow === "continue") {
+      } else if (t0.edge.flow === "continue") {
         out.push({ k: "continue" });
-      } else if (t.edge.flow === "leave") {
+      } else if (t0.edge.flow === "leave") {
         out.push({ k: "leaveBlock" });
       }
       // "fall" and "latch" spell nothing: the structured flow continues
@@ -247,17 +543,44 @@ function matBlock(oir: OirFunc, b: OirBlock, out: IrInstr[]): void {
       return;
     }
     case "branch": {
-      if (t.shape !== "if") throw new OirBail("legalize: a loop condition branch outside its while emission");
-      out.push({
+      if (t0.shape === "while") {
+        // The loop's own branch: only the condition region's LAST block
+        // carries it, and that block's term is skipped (the `while` node
+        // is the spelling). Any other sighting is a broken skeleton.
+        throw new OirBail("legalize-while-branch", "legalize: a loop condition branch outside its while emission");
+      }
+      if (t0.shape === "switch") {
+        const caseOuts = t0.caseChains.map(() => [] as IrInstr[]);
+        const fbOut: IrInstr[] = [];
+        const node: IrInstr = {
+          k: "switch",
+          cond: t0.cond.slot,
+          base: t0.base,
+          cases: caseOuts.map((body) => ({ body })),
+          fallback: fbOut,
+        };
+        fr.pending = { node, slot: (arr) => arr.push(node) };
+        stack.push({ blocks: t0.fallbackChain, idx: 0, out: fbOut, skipLastTerm: false, pending: null });
+        for (let ci = t0.caseChains.length - 1; ci >= 0; ci--) {
+          stack.push({ blocks: t0.caseChains[ci]!, idx: 0, out: caseOuts[ci]!, skipLastTerm: false, pending: null });
+        }
+        return;
+      }
+      const thenOut: IrInstr[] = [];
+      const elseOut: IrInstr[] = [];
+      const node: IrInstr = {
         k: "if",
-        cond: t.cond.slot,
-        then: matInstrs(oir, t.thenChain!),
-        else: matInstrs(oir, t.elseChain!),
-      });
+        cond: t0.cond.slot,
+        then: thenOut,
+        else: elseOut,
+      };
+      fr.pending = { node, slot: (arr) => arr.push(node) };
+      stack.push({ blocks: t0.elseChain, idx: 0, out: elseOut, skipLastTerm: false, pending: null });
+      stack.push({ blocks: t0.thenChain, idx: 0, out: thenOut, skipLastTerm: false, pending: null });
       return;
     }
     case "return": {
-      out.push(t.val !== null ? { k: "return", src: t.val.slot } : { k: "return" });
+      out.push(t0.val !== null ? { k: "return", src: t0.val.slot } : { k: "return" });
       return;
     }
     case "unreachable": {
@@ -267,27 +590,20 @@ function matBlock(oir: OirFunc, b: OirBlock, out: IrInstr[]): void {
   }
 }
 
-function emitWhile(oir: OirFunc, header: OirBlock, out: IrInstr[]): void {
-  const term = header.term;
+/** The `while` node's skeleton: the condition region materializes into
+ * `condOut` (its last block's term — the loop's own branch — skipped),
+ * the body chain into `bodyOut`; the node lands in the parent's list
+ * after the enter edge's stores. */
+function emitWhileNode(enter: Extract<OirEnter, { kind: "while" }>, condOut: IrInstr[], bodyOut: IrInstr[]): IrInstr {
+  const branch = enter.branch ?? enter.header;
+  const term = branch.term;
   if (term === null || term.k !== "branch" || term.shape !== "while") {
-    throw new OirBail("legalize: a loop header without its condition branch");
+    throw new OirBail("legalize-loop-header", "legalize: a loop header without its condition branch");
   }
-  // The entry edge stores the block arguments' initial values; the
-  // condition reads them; the latch (inside the body) stores the
-  // back-edge values.
-  const preEdge = header.edgesIn.find((e) => e.flow === "enter")!;
-  emitEdgeStores(preEdge, out);
-  out.push({
+  return {
     k: "while",
-    condInstrs: header.instrs.map((s) => matInstr(s)).filter((m): m is IrInstr => m !== null),
+    condInstrs: condOut,
     cond: term.cond.slot,
-    body: matInstrs(oir, term.bodyChain!),
-  });
-  // The false edge spells NO stores here. Instructions after the `while`
-  // run on brk exits too, so a hand-off placed after the loop would
-  // clobber the break arms' own stores. A brk-bearing exit takes no
-  // block arguments at all — its values route through the loop's carrier
-  // slots, which the brk edges spill before their brk and the enter and
-  // latch edges already maintain — and a brk-free exit has a single
-  // inflow, so the seal never gave it arguments to store.
+    body: bodyOut,
+  };
 }

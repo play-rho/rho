@@ -18,7 +18,9 @@
  * stricter than the fold table: the order-sensitive float ops (`div`,
  * `fmin`, `fmax`, `copysign` — the NaN-payload law) never common, while
  * the deterministic ones (`add`/`sub`/`mul`, the comparisons) common
- * bit-exactly; shifts stay instructions (the masking law); integer
+ * bit-exactly; the shifts and rotates fold under wasm's own masked
+ * semantics (the MIR table's law — never fold-weaker than the MIR one on
+ * a converted function); integer
  * division and remainder stay instructions and never common (the trap
  * law — the MIR pass's block-local division CSE is not reproduced here
  * until the trap-path proof carries over). Widening the tables is the
@@ -36,12 +38,13 @@ import type { WasmVal } from "../types.js";
 import { replaceUses } from "./form.js";
 import type { OirBlock, OirFunc, OirInstr, OirValue } from "./form.js";
 
-/** The wrap-safe, trap-free binops the fold table takes. Division,
- * remainder and the shifts stay instructions (the trap law and the
- * masking law); a narrow-masked result stays an instruction (the byte
+/** The wrap-safe, trap-free binops the fold table takes — the shifts and
+ * rotates fold under wasm's masked semantics exactly (a GVN-commoned shift
+ * is pure, so it commons too). Division and remainder stay instructions
+ * (the trap law); a narrow-masked result stays an instruction (the byte
  * masking law). */
-const FOLDABLE_WRAP = new Set(["add", "sub", "mul", "and", "or", "xor"]);
-const FOLDABLE_CMP = new Set(["eq", "ne", "lt", "le", "gt", "ge"]);
+const FOLDABLE_WRAP = new Set(["add", "sub", "mul", "and", "or", "xor", "shl", "shr_s", "shr_u", "rotl", "rotr"]);
+const FOLDABLE_CMP = new Set(["eq", "ne", "lt", "le", "gt", "ge", "lt_u", "le_u", "gt_u", "ge_u"]);
 /** The float arith the MIR table folds under the finiteness law. */
 const FOLDABLE_FLOAT = new Set(["add", "sub", "mul", "div", "fmin", "fmax", "copysign"]);
 
@@ -74,6 +77,34 @@ function foldBinop(op: string, wasm: WasmVal, a: number | bigint, b: number | bi
         return x > y ? 1 : 0;
       case "ge":
         return x >= y ? 1 : 0;
+      // The shifts and rotates reproduce wasm's own masked semantics
+      // exactly (the MIR table's law — the OIR table must never be
+      // fold-weaker than the MIR one on a converted function); the
+      // unsigned ordering views read the bit patterns.
+      case "shl":
+        return Number(BigInt.asIntN(32, x << (y & 31n)));
+      case "shr_s":
+        return Number(BigInt.asIntN(32, x >> (y & 31n)));
+      case "shr_u":
+        return Number(BigInt.asIntN(32, BigInt.asUintN(32, x) >> (y & 31n)));
+      case "rotl": {
+        const n = y & 31n;
+        const u = BigInt.asUintN(32, x);
+        return Number(BigInt.asIntN(32, (u << n) | (u >> (32n - n))));
+      }
+      case "rotr": {
+        const n = y & 31n;
+        const u = BigInt.asUintN(32, x);
+        return Number(BigInt.asIntN(32, (u >> n) | (u << (32n - n))));
+      }
+      case "lt_u":
+        return BigInt.asUintN(32, x) < BigInt.asUintN(32, y) ? 1 : 0;
+      case "le_u":
+        return BigInt.asUintN(32, x) <= BigInt.asUintN(32, y) ? 1 : 0;
+      case "gt_u":
+        return BigInt.asUintN(32, x) > BigInt.asUintN(32, y) ? 1 : 0;
+      case "ge_u":
+        return BigInt.asUintN(32, x) >= BigInt.asUintN(32, y) ? 1 : 0;
       default:
         return undefined;
     }
@@ -106,6 +137,32 @@ function foldBinop(op: string, wasm: WasmVal, a: number | bigint, b: number | bi
         return x > y ? 1 : 0;
       case "ge":
         return x >= y ? 1 : 0;
+      // The 64-bit shifts/rotates and the unsigned views, exactly as the
+      // MIR table states them.
+      case "shl":
+        return BigInt.asIntN(64, x << (y & 63n));
+      case "shr_s":
+        return BigInt.asIntN(64, x >> (y & 63n));
+      case "shr_u":
+        return BigInt.asIntN(64, BigInt.asUintN(64, x) >> (y & 63n));
+      case "rotl": {
+        const n = y & 63n;
+        const u = BigInt.asUintN(64, x);
+        return BigInt.asIntN(64, (u << n) | (u >> (64n - n)));
+      }
+      case "rotr": {
+        const n = y & 63n;
+        const u = BigInt.asUintN(64, x);
+        return BigInt.asIntN(64, (u >> n) | (u << (64n - n)));
+      }
+      case "lt_u":
+        return BigInt.asUintN(64, x) < BigInt.asUintN(64, y) ? 1 : 0;
+      case "le_u":
+        return BigInt.asUintN(64, x) <= BigInt.asUintN(64, y) ? 1 : 0;
+      case "gt_u":
+        return BigInt.asUintN(64, x) > BigInt.asUintN(64, y) ? 1 : 0;
+      case "ge_u":
+        return BigInt.asUintN(64, x) >= BigInt.asUintN(64, y) ? 1 : 0;
       default:
         return undefined;
     }
@@ -253,59 +310,132 @@ export function foldAndGvn(oir: OirFunc): FoldGvnReport {
       report.folded++;
     }
   }
-  // Scoped GVN over the dominator tree: a value commoned from an outer
-  // scope dominates every inner scope by construction. The one boundary
-  // the walk keeps: a loop BODY's scopes do not inherit the header's
-  // own frame. The header's condition-defined values dominate the body
-  // in the SSA sense, but the downstream loop rewrites own the loop
-  // spelling — the counting-loop full unroll deletes the condition
-  // instructions outright — and a body instruction reading a
-  // condition-defined temp is a shape their contracts never held. Values
-  // defined BEFORE the loop still reach the body (the rewrites keep
-  // them); the header's frame is the one that stops.
-  const bodyChains = new Map<number, Set<number>>();
+  // Scoped GVN over the dominator tree, walked on an explicit frame
+  // stack (the deep match chains make a recursive walk overflow). A
+  // value commoned from an outer scope dominates every inner scope by
+  // construction. The one boundary the walk keeps: a loop BODY's scopes
+  // do not inherit ANY loop's condition region — the region's
+  // condition-defined values dominate the body in the SSA sense, but
+  // the downstream loop rewrites own the loop spelling — the
+  // counting-loop full unroll deletes the condition instructions
+  // outright — and a body instruction reading a condition-defined temp
+  // is a shape their contracts never held. Values defined BEFORE the
+  // loop still reach the body (the rewrites keep them); the region
+  // frames are the ones that stop. Each frame carries the set of block
+  // ids whose scopes it must skip, so the body's subtree — its nested
+  // blocks and its own nested loops' bodies included — never sees a
+  // region scope.
+  const regionOfBody = new Map<number, boolean>(); // body-chain child block id -> the descent excludes the regions
+  const allRegionIds = new Set<number>();
+  const collectRegion = (blocks: OirBlock[], into: Set<number>): void => {
+    for (const b of blocks) {
+      if (into.has(b.id)) continue;
+      into.add(b.id);
+      const t = b.term;
+      if (t === null) continue;
+      if (t.k === "branch") {
+        if (t.shape === "if") {
+          collectRegion(t.thenChain, into);
+          collectRegion(t.elseChain, into);
+        } else if (t.shape === "switch") {
+          for (const c of t.caseChains) collectRegion(c, into);
+          collectRegion(t.fallbackChain, into);
+        }
+        // A `while` inside a condition region contributes its whole
+        // region — a loop nested in a condition is still the region's
+        // own machinery.
+        else if (t.shape === "while") {
+          collectRegion(t.condChain, into);
+        }
+      } else if (t.k === "jump" && t.enter !== undefined) {
+        collectRegion(t.enter.bodyChain, into);
+      }
+    }
+  };
   for (const b of oir.blocks) {
     if (b.term !== null && b.term.k === "branch" && b.term.shape === "while") {
-      bodyChains.set(b.id, new Set(b.term.bodyChain?.map((x) => x.id) ?? []));
+      const region = new Set<number>();
+      collectRegion(b.term.condChain, region);
+      for (const id of region) allRegionIds.add(id);
+      for (const child of b.term.bodyChain) regionOfBody.set(child.id, true);
     }
   }
-  const scopes: Map<string, OirValue>[] = [];
+  interface GvnFrame {
+    block: OirBlock;
+    scope: Map<string, OirValue>;
+    childIdx: number;
+    /** Block ids whose scopes are invisible here — the loop regions
+     * every body subtree excludes. */
+    exclude: Set<number>;
+  }
+  const frames: GvnFrame[] = [];
   const lookup = (key: string): OirValue | undefined => {
-    for (let i = scopes.length - 1; i >= 0; i--) {
-      const hit = scopes[i]!.get(key);
+    const top = frames[frames.length - 1]!;
+    for (let i = frames.length - 1; i >= 0; i--) {
+      const fr = frames[i]!;
+      if (i < frames.length - 1 && top.exclude.has(fr.block.id)) continue;
+      const hit = fr.scope.get(key);
       if (hit !== undefined) return hit;
     }
     return undefined;
   };
-  const visit = (block: OirBlock): void => {
-    const scope = new Map<string, OirValue>();
-    scopes.push(scope);
-    for (const s of block.instrs) {
-      if (s.dead || s.dst === null) continue;
-      const key = pureKey(s);
-      if (key === undefined) continue;
-      const hit = lookup(key);
-      if (hit !== undefined) {
-        replaceUses(oir, s.dst, hit);
-        s.dead = true;
-        report.commoned++;
-        continue;
-      }
-      scope.set(key, s.dst);
+  // The materializer spells reads by SLOT (the value's slot names the row
+  // the defining instruction writes), so a representative is legal only
+  // while its row still holds its value. A row the MIR reused for a later
+  // def breaks that: commoning a loop site to an entry-block constant
+  // whose slot the entry block redefines afterwards would spell the loop's
+  // read at the reused row and read the wrong constant. The legacy pass's
+  // value-number check (`tables.get(hit.local) === hit.vnum`) guarded the
+  // same hazard; over the SSA form the equivalent, checked once per slot:
+  // a representative's row must have exactly one defining instruction in
+  // the whole function. Rows written several times by path-disjoint
+  // writers (the block-argument rows: one edge store per incoming edge)
+  // keep the discipline and stay eligible; GVN only ever records
+  // instruction values as representatives, never parameters.
+  const slotDefs = new Map<number, number>();
+  for (const b of oir.blocks) {
+    for (const s of b.instrs) {
+      if (s.dst === null) continue;
+      slotDefs.set(s.dst.slot, (slotDefs.get(s.dst.slot) ?? 0) + 1);
     }
-    const bodyChain = bodyChains.get(block.id);
-    for (const child of oir.domChildren.get(block.id) ?? []) {
-      if (bodyChain !== undefined && bodyChain.has(child.id)) {
-        // The loop body starts without the header's frame.
-        scopes.pop();
-        visit(child);
-        scopes.push(scope);
-      } else {
-        visit(child);
+  }
+  const repSafe = (hit: OirValue): boolean =>
+    hit.kind === "instr" && slotDefs.get(hit.slot) === 1;
+  frames.push({ block: oir.entry, scope: new Map(), childIdx: 0, exclude: new Set() });
+  while (frames.length > 0) {
+    const fr = frames[frames.length - 1]!;
+    if (fr.childIdx === 0) {
+      fr.childIdx = 1;
+      for (const s of fr.block.instrs) {
+        if (s.dead || s.dst === null) continue;
+        const key = pureKey(s);
+        if (key === undefined) continue;
+        const hit = lookup(key);
+        if (hit !== undefined) {
+          replaceUses(oir, s.dst, hit);
+          s.dead = true;
+          report.commoned++;
+          continue;
+        }
+        // A reused row cannot serve as a representative: record only a
+        // single-def site, so a later lookup never repoints a read at a
+        // row a redefinition may have taken in between.
+        if (repSafe(s.dst)) fr.scope.set(key, s.dst);
       }
+      continue;
     }
-    scopes.pop();
-  };
-  visit(oir.entry);
+    const children = oir.domChildren.get(fr.block.id) ?? [];
+    const ci = fr.childIdx - 1;
+    if (ci >= children.length) {
+      frames.pop();
+      continue;
+    }
+    fr.childIdx++;
+    const child = children[ci]!;
+    // The loop body starts without ANY loop region's frames; every
+    // other descent inherits the enclosing exclusions unchanged.
+    const exclude = regionOfBody.get(child.id) === true ? new Set<number>(allRegionIds) : fr.exclude;
+    frames.push({ block: child, scope: new Map(), childIdx: 0, exclude });
+  }
   return report;
 }
