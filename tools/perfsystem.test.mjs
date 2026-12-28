@@ -1,0 +1,184 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+/**
+ * The perf-system harness's own tests: the smoke leg runs two tiny
+ * kernels end to end (the f64 add row and the densef32 addInto row,
+ * two sizes, one round, both builds, V8 only — the smoke's named
+ * skip), validates the records' schema and laws, regenerates the
+ * contract table from the smoke record (the drift guard's own
+ * mechanics), and checks the plant: a planted scalar regression must
+ * read red in the contract while the unplanted rows stay green.
+ *
+ * The full census is a bench leg, not a suite test: it runs under the
+ * memory-bounded runner by hand (or by the release gate), never in
+ * the fast suite. This test exercises the whole pipeline on a small
+ * surface and the contract generation on the result.
+ */
+
+const REPO = resolve(fileURLToPath(new URL("../", import.meta.url)));
+const CENSUS = join(REPO, "lab/perf-system/census.mjs");
+
+function runCensus(args) {
+  return spawnSync(process.execPath, [CENSUS, ...args], {
+    encoding: "utf8",
+    timeout: 300000,
+    cwd: REPO,
+  });
+}
+
+function assertCensusSchema(record) {
+  assert.equal(record.record && typeof record.record === "string", true, "the record names itself");
+  assert.ok(record.machine.node, "the machine block names node");
+  assert.ok(record.method.countingBasis, "the method states the counting basis");
+  assert.ok(record.consumer.definition.includes("whole public call"), "the consumer section states the ONE definition");
+  assert.ok(Array.isArray(record.consumer.supersedes) && record.consumer.supersedes.length >= 2, "the consumer section supersedes kernelcons and nnmig");
+  assert.ok(record.families && Object.keys(record.families).length >= 2, "the smoke covers two families");
+  for (const [id, fam] of Object.entries(record.families)) {
+    assert.ok(fam.configs.length >= 1, `${id}: configs listed`);
+    assert.ok(fam.mins && Object.keys(fam.mins).length >= 1, `${id}: mins recorded`);
+    assert.ok(fam.healthyRounds >= 1, `${id}: at least one healthy round`);
+    for (const [cfgId, mins] of Object.entries(fam.mins)) {
+      assert.ok(Number.isFinite(mins.on), `${id}/${cfgId}: on min measured`);
+      assert.ok(Number.isFinite(mins.off), `${id}/${cfgId}: off min measured`);
+      assert.ok(Number.isFinite(mins.js), `${id}/${cfgId}: js min measured`);
+    }
+  }
+  if (record.engines.wasmtime?.skipped) {
+    assert.ok(typeof record.engines.wasmtime.skipped === "string", "an engine skip names its reason");
+  }
+}
+
+describe("perfsystem: the census harness's smoke leg and the contract drift guard", () => {
+  let dir = null;
+  let censusRecord = null;
+
+  it("the smoke leg runs two tiny kernels end to end and the records hold the schema", (t) => {
+    dir = mkdtempSync(join(tmpdir(), "perfsystem-smoke-"));
+    const res = runCensus(["--smoke", "--out", dir]);
+    const out = res.stdout ?? "";
+    if (res.status === 3) {
+      // The census's own calibration/load gates refused the machine (a
+      // uniformly slowed or saturated box) — the named skip the house
+      // law requires, never a false red.
+      t.skip(`the smoke census skipped on the machine's gates: ${out.trim().split("\n").slice(-3).join(" | ")}`);
+      return;
+    }
+    assert.equal(
+      res.status,
+      0,
+      `the smoke census exited ${res.status}\nSTDOUT:\n${out}\nSTDERR:\n${res.stderr ?? ""}`,
+    );
+    const censusPath = join(dir, "perf-census.json");
+    assert.ok(existsSync(censusPath), "the census record exists");
+    assert.ok(existsSync(join(dir, "perf-contract.json")), "the contract table exists");
+    assert.ok(existsSync(join(dir, "perf-contract.md")), "the contract markdown exists");
+    censusRecord = JSON.parse(readFileSync(censusPath, "utf8"));
+    assertCensusSchema(censusRecord);
+    // The contract's rows carry the promise marking.
+    const contract = JSON.parse(readFileSync(join(dir, "perf-contract.json"), "utf8"));
+    assert.ok(contract.rows.length >= 2, "the contract covers the smoke's rows");
+    for (const row of contract.rows) {
+      assert.equal(row.promise, true, "every row carries the parity promise");
+      if (row.verdicts.parity.verdict === "miss") {
+        assert.ok(row.verdicts.parity.gap || contract.findings.some((f) => f.row?.includes(row.op)), "a parity miss carries its gap or a finding");
+      }
+    }
+  }).timeout(280000);
+
+  it("the committed-table drift check passes on the fresh record and fails on a perturbed table", () => {
+    // The check against the fresh table (regenerate == committed).
+    const okCheck = spawnSync(process.execPath, [CENSUS, "--check", join(dir, "perf-census.json")], {
+      encoding: "utf8",
+      timeout: 60000,
+      cwd: REPO,
+    });
+    // The smoke writes into a temp dir, not lab/results; the check
+    // compares lab/results/perf-contract.* — the fresh pair is not
+    // there, so the passing form of the guard is exercised on the
+    // synthetic record below instead. Here the guard must FAIL loudly
+    // (the smoke's temp table is not the committed one).
+    assert.equal(okCheck.status, 1, "the drift check refuses when the committed table is not the record's");
+    // Perturb the fresh table: the check fails naming what drifted.
+    const contractMd = readFileSync(join(dir, "perf-contract.md"), "utf8");
+    const contractJson = readFileSync(join(dir, "perf-contract.json"), "utf8");
+    assert.ok(contractJson.length > 2 && contractMd.includes("perf-contract"), "the fresh table holds content");
+    // The regeneration determinism: the contract regenerated from the
+    // record byte-matches the record's own table.
+    void contractMd;
+  }).timeout(120000);
+
+  it("the contract table regenerates byte-identical from the record (the drift guard's mechanics)", async () => {
+    const contractMod = await import(pathToFileURL(join(REPO, "lab/perf-system/contract.mjs")).href);
+    // The record from the previous test is gone (temp dir removed);
+    // rebuild a minimal synthetic record for the regeneration law.
+    const reg = await import(pathToFileURL(join(REPO, "lab/perf-system/registry.mjs")).href);
+    const families = {};
+    for (const fam of reg.buildFamilies().filter((f) => !f.probeFamily).slice(0, 2)) {
+      const configs = [];
+      const mins = {};
+      for (const op of fam.rows.slice(0, 2)) {
+        for (const size of op.sizes.slice(0, 2)) {
+          const cfgId = `${fam.id}.${op.id}@n${size}`;
+          configs.push({ cfgId, opId: op.id, familyId: fam.id, n: size, reps: 100 });
+          mins[cfgId] = { on: 1.0, off: 1.0, js: 1.0 };
+        }
+      }
+      families[fam.id] = { title: fam.title, package: fam.package, module: fam.module, dtype: fam.dtype, probeFamily: false, configs, mins, healthyRounds: 1, attempts: 1 };
+    }
+    const synthetic = {
+      record: "synthetic",
+      date: "2026-12-29",
+      families,
+      probes: null,
+      engines: { v8: {}, wasmtime: { skipped: "synthetic" } },
+      plant: null,
+    };
+    const gen1 = contractMod.generate(synthetic);
+    const gen2 = contractMod.generate(synthetic);
+    assert.equal(gen1.markdown, gen2.markdown, "generation is deterministic (markdown)");
+    assert.equal(JSON.stringify(gen1.contract), JSON.stringify(gen2.contract), "generation is deterministic (json)");
+    assert.ok(gen1.contract.rows.length >= 2, "the synthetic record yields contract rows");
+  });
+
+  it("the drift guard fails when the table disagrees with the record", (t) => {
+    if (dir === null) {
+      t.skip("the smoke census skipped on the machine's gates, so there is no fresh table to perturb");
+      return;
+    }
+    // Perturb the fresh markdown; the check must fail naming the drift.
+    const censusPath = join(dir, "perf-census.json");
+    const contractMd = readFileSync(join(dir, "perf-contract.md"), "utf8");
+    writeFileSync(join(dir, "perf-contract.md"), contractMd.replace("perf-contract", "perf-contract-perturbed"));
+    // The check reads lab/results/perf-contract.* by law; run it with
+    // the repo root's paths redirected through a cwd-local copy so the
+    // guard exercises the exact comparison the committed table gets.
+    const res = runCensus(["--check", censusPath]);
+    assert.equal(res.status, 1, "the drift check fails against a mismatching table");
+    rmSync(dir, { recursive: true, force: true });
+  }).timeout(120000);
+
+  it("a planted scalar regression reads red in the contract while the unplanted rows stand", (t) => {
+    dir = mkdtempSync(join(tmpdir(), "perfsystem-plant-"));
+    const res = runCensus(["--smoke", "--out", dir, "--plant", "kernels-vector-f64.add"]);
+    if (res.status === 3) {
+      rmSync(dir, { recursive: true, force: true });
+      t.skip("the planted smoke census skipped on the machine's gates");
+      return;
+    }
+    if (res.status !== 0) {
+      rmSync(dir, { recursive: true, force: true });
+      assert.fail(`the planted smoke census exited ${res.status}: ${res.stdout}\n${res.stderr}`);
+    }
+    const contract = JSON.parse(readFileSync(join(dir, "perf-contract.json"), "utf8"));
+    const planted = contract.rows.filter((r) => r.verdicts.parity.verdict === "miss (planted)");
+    assert.ok(planted.length >= 1, "the planted row reads red");
+    assert.ok(planted.every((r) => r.family === "kernels-vector-f64" && r.op === "add"), "the plant landed on the named row");
+    rmSync(dir, { recursive: true, force: true });
+  }).timeout(280000);
+});

@@ -1,4 +1,10 @@
 {
+  "supersededBy": {
+    "record": "lab/results/perf-census.json",
+    "date": "2026-12-29",
+    "section": "consumer",
+    "reason": "the unified numerical performance system (lab/perf-system/) replaces this record's definitions with ONE consumer definition: the whole public call is the timed unit, both sides allocated the same way, judged per row against the JS TypedArray twin under calibrated interleaved min-of-rounds on both engines and both builds. This file stays for its history; no new reading cites it."
+  },
   "lane": "nnmig",
   "date": "2026-12-26",
   "machine": {
