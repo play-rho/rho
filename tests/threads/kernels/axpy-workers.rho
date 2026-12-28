@@ -63,6 +63,8 @@ const DB_GEN: i32 = 20;
 
 const DB_ARENA: i32 = 24;
 
+const DB_VERDICT0: i32 = 28;
+
 const REGION_TAIL: i32 = 256;
 
 const ARENA_BYTES: i32 = 1900000;
@@ -155,9 +157,12 @@ pub fn workerMain(workerId: i32) -> i32 {
       } else {
         // The arm's true worker face: the fixed contiguous split, the
         // typed cell doors over the worker's own slice, no copy anywhere.
-        match numeric.axpySharedWorker[f32](k, n, x, y, workers(), workerId) {
-          Ok(_) => {},
-          Err(e) => unreachable("the worker face refused: ${storage.errText(e)}"),
+        // WORKER-SAFE MEANS ALLOCATION-FREE: the face answers a verdict
+        // code (0 ran, 1 stale, 2 fit refused) and the code rides a
+        // region cell — never a heap object, never a string.
+        let verdict = numeric.axpySharedWorker[f32](k, n, x, y, workers(), workerId);
+        if verdict != 0 {
+          atomic.storeI32(db + DB_VERDICT0 + workerId * 4, verdict);
         }
       }
       parallel.arrive(workers());
@@ -201,6 +206,8 @@ fn main() -> i32 {
   atomic.storeI32(db + DB_Y, storage.spanBase(yp));
   atomic.storeI32(db + DB_GEN, storage.spanGeneration(xp));
   atomic.storeI32(db + DB_ARENA, storage.spanArena(xp));
+  atomic.storeI32(db + DB_VERDICT0, 0);
+  atomic.storeI32(db + DB_VERDICT0 + 4, 0);
 
   // The serial arm's answer over the serial pair.
   match numeric.axpyShared[f32](k, n, xs, ys) {
@@ -260,6 +267,12 @@ fn main() -> i32 {
   if mismatches > 0 {
     bad += 1;
     print("FAIL mismatches=${mismatches}");
+  }
+  let v0 = atomic.loadI32(db + DB_VERDICT0);
+  let v1 = atomic.loadI32(db + DB_VERDICT0 + 4);
+  if v0 != 0 || v1 != 0 {
+    bad += 1;
+    print("FAIL worker verdicts ${v0},${v1}");
   }
 
   // THE GATE PIN: below the threshold the driver must answer -1 (serial,

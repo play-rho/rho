@@ -1,0 +1,486 @@
+// The GEMM arm's pooled proof (gemm.matmulSharedF64 / matmulSharedF32 /
+// matmulSharedRowsF64 / matmulSharedRowsF32): one shared arena, the
+// product's spans resident in it, the pool computing the output ROWS
+// split by the fixed contiguous split while the heap core computes the
+// same product over the same words — the answers must match BIT for BIT,
+// whatever the scheduler did with the workers. The f64 and the f32 rows
+// both run; the small shape (4,096 output cells) answers -1 below the
+// arm's threshold and runs the serial walk — the gate pin.
+//
+// The protocol (the region's own layout; the arena rides the tail):
+//
+//   db+0   the mode word — 0 = the arm's true face, 1 = the REGRESSED
+//          twin (the k chain run DESCENDING — the association corruption
+//          the equality gate exists to catch); the tools harness
+//          rewrites regressed() to stage it
+//   db+4   the cell width of the round (8 = f64, 4 = f32)
+//   db+8   m   db+12  k   db+16  n (the shapes)
+//   db+20  out's base  db+24  a's base  db+28  b's base
+//   db+32  the spans' generation  db+36  the arena's base
+//   db+40 + id*4  each worker's recorded row start (the split's law)
+//
+// The workers read the words through atomic loads AFTER the publish, run
+// the arm's worker face over their rows, and arrive; main parks in the
+// driver's waitChunk until the round closes.
+//
+// The workers() constant must equal the --workers count the run passes:
+// main's arrival barrier sizes itself from it (the pool recipe's law).
+import "kernels/gemm";
+import "kernels/shared";
+import "kernels/vector";
+import "std/atomic";
+import "std/parallel";
+
+fn workers() -> i32 {
+  2
+}
+
+fn regressed() -> i32 {
+  0
+}
+
+fn mRows() -> i32 {
+  160
+}
+
+fn kCols() -> i32 {
+  96
+}
+
+fn nCols() -> i32 {
+  160
+}
+
+// The program's cells ride the data area std/parallel's coordination
+// block leaves; the arena starts REGION_TAIL bytes above it.
+const DB_MODE: i32 = 0;
+
+const DB_W: i32 = 4;
+
+const DB_M: i32 = 8;
+
+const DB_K: i32 = 12;
+
+const DB_N: i32 = 16;
+
+const DB_OUT: i32 = 20;
+
+const DB_A: i32 = 24;
+
+const DB_B: i32 = 28;
+
+const DB_GEN: i32 = 32;
+
+const DB_ARENA: i32 = 36;
+
+const DB_START0: i32 = 40;
+
+const DB_VERDICT0: i32 = 56;
+
+const REGION_TAIL: i32 = 256;
+
+const ARENA_BYTES: i32 = 1900000;
+
+const SMALL_M: i32 = 64;
+
+const SMALL_K: i32 = 32;
+
+const SMALL_N: i32 = 64;
+
+// One LCG step's f64 value in [-0.5, 0.5) — the fill every surface here
+// shares (the spans copy the heap arrays' words through the float
+// stores, so the words are identical by construction).
+fn fillArray(mut xs: Array[f64], n: i32, seed: i32) {
+  let one: f64 = 1.0;
+  let scale: f64 = one / 8388608.0;
+  let half: f64 = one / 2.0;
+  let mut state: i32 = seed;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    xs[i] = u as f64 * scale - half;
+    i += 1;
+  }
+}
+
+fn spanCopyF64(base: i32, xs: Array[f64], n: i32) {
+  let mut i = 0;
+  while i < n {
+    shared.storeF64(base + i * 8, xs[i]);
+    i += 1;
+  }
+}
+
+fn spanCopyF32(base: i32, xs: Array[f64], n: i32) {
+  let mut i = 0;
+  while i < n {
+    shared.storeF32(base + i * 4, xs[i] as f32);
+    i += 1;
+  }
+}
+
+fn allocSpan(arena: shared.SharedArena, byteLen: i32, what: string) -> shared.NdSpan {
+  let mut out = shared.NdSpan { base: 0, byteLen: 0, generation: 0, arena: 0 };
+  match arena.alloc(byteLen) {
+    Ok(s) => {
+      out = s;
+    },
+    Err(e) => unreachable("the arena holds ${what}: ${vector.errMsg(e)}"),
+  }
+  return out;
+}
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let db = parallel.dataBase();
+  let mut seen = 0;
+  let mut running = true;
+  while running {
+    let seq = parallel.waitGo(seen);
+    if seq < 0 {
+      running = false;
+    } else {
+      let mode = atomic.loadI32(db + DB_MODE);
+      let w = atomic.loadI32(db + DB_W);
+      let m = atomic.loadI32(db + DB_M);
+      let kk = atomic.loadI32(db + DB_K);
+      let n = atomic.loadI32(db + DB_N);
+      let arenaBase = atomic.loadI32(db + DB_ARENA);
+      let gen = atomic.loadI32(db + DB_GEN);
+      let out = shared.NdSpan {
+        base: atomic.loadI32(db + DB_OUT),
+        byteLen: m * n * w,
+        generation: gen,
+        arena: arenaBase,
+      };
+      let a = shared.NdSpan {
+        base: atomic.loadI32(db + DB_A),
+        byteLen: m * kk * w,
+        generation: gen,
+        arena: arenaBase,
+      };
+      let b = shared.NdSpan {
+        base: atomic.loadI32(db + DB_B),
+        byteLen: kk * n * w,
+        generation: gen,
+        arena: arenaBase,
+      };
+      let r0 = parallel.sliceStart(m, workers(), workerId);
+      let len = parallel.sliceLen(m, workers(), workerId);
+      atomic.storeI32(db + DB_START0 + workerId * 4, r0);
+      if mode == 2 {
+        // (unused mode slot — kept so the mode word stays one cell)
+      }
+      if mode == 1 {
+        // THE REGRESSED TWIN: the k chain run DESCENDING — the
+        // association corruption. The planted shape the equality gate
+        // exists to catch: main's bit-for-bit compare fails and the run
+        // exits nonzero.
+        let outBase = shared.spanBase(out);
+        let aBase = shared.spanBase(a);
+        let bBase = shared.spanBase(b);
+        let mut i = r0;
+        while i < r0 + len {
+          let aRow = aBase + i * kk * w;
+          let oRow = outBase + i * n * w;
+          let mut j = 0;
+          while j < n {
+            if w == 8 {
+              let mut acc: f64 = 0.0;
+              let mut p = kk - 1;
+              while p >= 0 {
+                acc = acc + shared.loadF64(aRow + p * 8) * shared.loadF64(bBase + (p * n + j) * 8);
+                p -= 1;
+              }
+              shared.storeF64(oRow + j * 8, acc);
+            } else {
+              let mut acc: f32 = 0.0;
+              let mut p = kk - 1;
+              while p >= 0 {
+                acc = acc + shared.loadF32(aRow + p * 4) * shared.loadF32(bBase + (p * n + j) * 4);
+                p -= 1;
+              }
+              shared.storeF32(oRow + j * 4, acc);
+            }
+            j += 1;
+          }
+          i += 1;
+        }
+      } else {
+        // The arm's true worker face: this worker's rows, the exact
+        // scalar chain THE ORDER spells, no copy anywhere. WORKER-SAFE
+        // MEANS ALLOCATION-FREE: the face answers a verdict code (0 ran,
+        // 1 stale) and the code rides a region cell — never a heap
+        // object, never a string.
+        let mut verdict = 0;
+        if w == 8 {
+          verdict = gemm.matmulSharedRowsF64(out, a, b, m, kk, n, r0, len);
+        } else {
+          verdict = gemm.matmulSharedRowsF32(out, a, b, m, kk, n, r0, len);
+        }
+        if verdict != 0 {
+          atomic.storeI32(db + DB_VERDICT0 + workerId * 4, verdict);
+        }
+      }
+      parallel.arrive(workers());
+      seen = seq;
+    }
+  }
+  0
+}
+
+fn roundF64(
+  db: i32,
+  outSpan: shared.NdSpan,
+  aSpan: shared.NdSpan,
+  bSpan: shared.NdSpan,
+  m: i32,
+  kk: i32,
+  n: i32,
+  w: i32,
+  seq: i32,
+) -> i32 {
+  atomic.storeI32(db + DB_W, 8);
+  atomic.storeI32(db + DB_M, m);
+  atomic.storeI32(db + DB_K, kk);
+  atomic.storeI32(db + DB_N, n);
+  atomic.storeI32(db + DB_OUT, shared.spanBase(outSpan));
+  atomic.storeI32(db + DB_A, shared.spanBase(aSpan));
+  atomic.storeI32(db + DB_B, shared.spanBase(bSpan));
+  atomic.storeI32(db + DB_GEN, shared.spanGeneration(outSpan));
+  let mut id = 0;
+  while id < 4 {
+    atomic.storeI32(db + DB_START0 + id * 4, -1);
+    atomic.storeI32(db + DB_VERDICT0 + id * 4, 0);
+    id += 1;
+  }
+  let mut published = -2;
+  match gemm.matmulSharedF64(outSpan, aSpan, bSpan, m, kk, n, workers(), seq) {
+    Ok(s) => {
+      published = s;
+    },
+    Err(e) => unreachable("the f64 driver refused: ${vector.errMsg(e)}"),
+  }
+  return published;
+}
+
+fn roundF32(
+  db: i32,
+  outSpan: shared.NdSpan,
+  aSpan: shared.NdSpan,
+  bSpan: shared.NdSpan,
+  m: i32,
+  kk: i32,
+  n: i32,
+  seq: i32,
+) -> i32 {
+  atomic.storeI32(db + DB_W, 4);
+  atomic.storeI32(db + DB_M, m);
+  atomic.storeI32(db + DB_K, kk);
+  atomic.storeI32(db + DB_N, n);
+  atomic.storeI32(db + DB_OUT, shared.spanBase(outSpan));
+  atomic.storeI32(db + DB_A, shared.spanBase(aSpan));
+  atomic.storeI32(db + DB_B, shared.spanBase(bSpan));
+  atomic.storeI32(db + DB_GEN, shared.spanGeneration(outSpan));
+  let mut id = 0;
+  while id < 4 {
+    atomic.storeI32(db + DB_START0 + id * 4, -1);
+    atomic.storeI32(db + DB_VERDICT0 + id * 4, 0);
+    id += 1;
+  }
+  let mut published = -2;
+  match gemm.matmulSharedF32(outSpan, aSpan, bSpan, m, kk, n, workers(), seq) {
+    Ok(s) => {
+      published = s;
+    },
+    Err(e) => unreachable("the f32 driver refused: ${vector.errMsg(e)}"),
+  }
+  return published;
+}
+
+fn main() -> i32 {
+  let w = workers();
+  let m = mRows();
+  let kk = kCols();
+  let n = nCols();
+  let db = parallel.dataBase();
+  let arena = shared.arenaInit(db + REGION_TAIL, ARENA_BYTES);
+  let mut bad = 0;
+  atomic.storeI32(db + DB_MODE, regressed());
+  atomic.storeI32(db + DB_ARENA, db + REGION_TAIL);
+
+  // The heap operands and their spans (the spans copy the heap words).
+  let aCells = m * kk;
+  let bCells = kk * n;
+  let outCells = m * n;
+  let mut ha: Array[f64] = Array.new(aCells, 0.0);
+  let mut hb: Array[f64] = Array.new(bCells, 0.0);
+  fillArray(ha, aCells, 123456789);
+  fillArray(hb, bCells, 765432109);
+  let spA = allocSpan(arena, aCells * 8, "a");
+  let spB = allocSpan(arena, bCells * 8, "b");
+  let spOut = allocSpan(arena, outCells * 8, "out");
+  spanCopyF64(shared.spanBase(spA), ha, aCells);
+  spanCopyF64(shared.spanBase(spB), hb, bCells);
+
+  // The heap reference (the ONE algorithm's heap face).
+  let mut heapOut: Array[f64] = Array.new(outCells, 0.0);
+  match gemm.matmulInto(heapOut, ha, hb, m, kk, n) {
+    Ok(_) => {},
+    Err(e) => {
+      print("FAIL heap gemm: ${vector.errMsg(e)}");
+      return 1;
+    },
+  }
+
+  // THE POOLED ROUND (f64): the driver publishes, the workers take their
+  // rows, the driver parks until the arrivals close the round.
+  let pub64 = roundF64(db, spOut, spA, spB, m, kk, n, w, 1);
+  if pub64 < 1 {
+    bad += 1;
+    print("FAIL the f64 round answered ${pub64}");
+  }
+  // The three answers must be one answer, bit for bit, every cell.
+  let outBase = shared.spanBase(spOut);
+  let mut mismatches = 0;
+  let mut i = 0;
+  while i < outCells {
+    let pooled = shared.loadF64(outBase + i * 8).toBits();
+    let heap = heapOut[i].toBits();
+    if pooled != heap {
+      if mismatches == 0 {
+        print("FAIL first f64 mismatch at ${i}: pooled ${pooled} heap ${heap}");
+      }
+      mismatches += 1;
+    }
+    i += 1;
+  }
+  if mismatches > 0 {
+    bad += 1;
+    print("FAIL f64 mismatches=${mismatches}");
+  }
+  // The split's law: worker 0 owns row 0, the last recorded start plus
+  // its length covers m.
+  let v0 = atomic.loadI32(db + DB_VERDICT0);
+  let v1 = atomic.loadI32(db + DB_VERDICT0 + 4);
+  if v0 != 0 || v1 != 0 {
+    bad += 1;
+    print("FAIL worker verdicts ${v0},${v1}");
+  }
+  let s0 = atomic.loadI32(db + DB_START0);
+  if s0 != 0 {
+    bad += 1;
+    print("FAIL the f64 split start ${s0}");
+  }
+  let sLast = atomic.loadI32(db + DB_START0 + (w - 1) * 4);
+  let lLast = parallel.sliceLen(m, w, w - 1);
+  if sLast + lLast != m {
+    bad += 1;
+    print("FAIL the f64 split cover ${sLast}+${lLast}");
+  }
+
+  // THE POOLED ROUND (f32): fresh spans, the f32 words of the same LCG.
+  let spA32 = allocSpan(arena, aCells * 4, "a32");
+  let spB32 = allocSpan(arena, bCells * 4, "b32");
+  let spOut32 = allocSpan(arena, outCells * 4, "out32");
+  spanCopyF32(shared.spanBase(spA32), ha, aCells);
+  spanCopyF32(shared.spanBase(spB32), hb, bCells);
+  let mut heapOut32: Array[f32] = Array.new(outCells, 0.0);
+  let mut ha32: Array[f32] = Array.new(aCells, 0.0);
+  let mut hb32: Array[f32] = Array.new(bCells, 0.0);
+  let mut ci = 0;
+  while ci < aCells {
+    ha32[ci] = ha[ci] as f32;
+    ci += 1;
+  }
+  ci = 0;
+  while ci < bCells {
+    hb32[ci] = hb[ci] as f32;
+    ci += 1;
+  }
+  match gemm.matmulIntoF32(heapOut32, ha32, hb32, m, kk, n) {
+    Ok(_) => {},
+    Err(e) => {
+      print("FAIL heap gemm f32: ${vector.errMsg(e)}");
+      return 1;
+    },
+  }
+  let pub32 = roundF32(db, spOut32, spA32, spB32, m, kk, n, 2);
+  if pub32 != 2 {
+    bad += 1;
+    print("FAIL the f32 round answered ${pub32}");
+  }
+  let outBase32 = shared.spanBase(spOut32);
+  let mut mismatches32 = 0;
+  i = 0;
+  while i < outCells {
+    let pooled = shared.loadF32(outBase32 + i * 4).toBits();
+    let heap = heapOut32[i].toBits();
+    if pooled != heap {
+      if mismatches32 == 0 {
+        print("FAIL first f32 mismatch at ${i}: pooled ${pooled} heap ${heap}");
+      }
+      mismatches32 += 1;
+    }
+    i += 1;
+  }
+  if mismatches32 > 0 {
+    bad += 1;
+    print("FAIL f32 mismatches=${mismatches32}");
+  }
+
+  // THE GATE PIN: the small shape answers -1 (serial, nothing published)
+  // and its out holds the heap core's product bit for bit.
+  let sm = SMALL_M;
+  let sk = SMALL_K;
+  let sn = SMALL_N;
+  let spAs = allocSpan(arena, sm * sk * 8, "as");
+  let spBs = allocSpan(arena, sk * sn * 8, "bs");
+  let spOuts = allocSpan(arena, sm * sn * 8, "outs");
+  let mut has: Array[f64] = Array.new(sm * sk, 0.0);
+  let mut hbs: Array[f64] = Array.new(sk * sn, 0.0);
+  fillArray(has, sm * sk, 24681357);
+  fillArray(hbs, sk * sn, 13572468);
+  spanCopyF64(shared.spanBase(spAs), has, sm * sk);
+  spanCopyF64(shared.spanBase(spBs), hbs, sk * sn);
+  let mut heapOutS: Array[f64] = Array.new(sm * sn, 0.0);
+  match gemm.matmulInto(heapOutS, has, hbs, sm, sk, sn) {
+    Ok(_) => {},
+    Err(e) => {
+      print("FAIL heap gemm small: ${vector.errMsg(e)}");
+      return 1;
+    },
+  }
+  match gemm.matmulSharedF64(spOuts, spAs, spBs, sm, sk, sn, w, 99) {
+    Ok(s) => {
+      if s != -1 {
+        bad += 1;
+        print("FAIL the gate published ${s} below the threshold");
+      }
+    },
+    Err(e) => {
+      bad += 1;
+      print("FAIL the small call refused: ${vector.errMsg(e)}");
+    },
+  }
+  let sBase = shared.spanBase(spOuts);
+  i = 0;
+  while i < sm * sn {
+    if shared.loadF64(sBase + i * 8).toBits() != heapOutS[i].toBits() {
+      bad += 1;
+      print("FAIL the small walk cell ${i}");
+      i = sm * sn;
+    }
+    i += 1;
+  }
+
+  parallel.shutdown();
+  if bad == 0 {
+    print("gemmpool=ok workers=${w} f64=f32=heap gate=serial-below split=0,${sLast}+${lLast}");
+    0
+  } else {
+    print("gemmpool=failed checks=${bad}");
+    1
+  }
+}
