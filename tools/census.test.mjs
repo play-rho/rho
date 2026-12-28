@@ -141,6 +141,11 @@ const LAWFUL_LANE_WORDS = new Set([
   // same lane sense as the unhyphenated "lane transcription" those notes
   // already carry — vectors, not work.
   "lane-conversion",
+  // The frozen-arm pins name "the lane-returning member shapes" and "the
+  // generic lane-returning frozen members": the compound says the member's
+  // result type is the row's lane family (F64x2) — the same vectors-not-work
+  // lane sense the list already carries.
+  "lane-returning",
 ]);
 
 const PATTERNS = [
