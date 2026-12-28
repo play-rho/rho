@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { check, compile, instantiateRho, lowerCheckedForTest, TRAP_KIND_DIV_FAULT, TRAP_RECORD_ADDR } from "../src/index.js";
+import { check, compile, emitWasm, instantiateRho, lowerCheckedForTest, TRAP_KIND_DIV_FAULT, TRAP_RECORD_ADDR } from "../src/index.js";
 import { buildPipeline, pipelineConfigOf, runPassPipeline, type PassDescriptor } from "../src/pipeline.js";
 import { createPassDev, type PassDevController } from "../src/pipeline-dev.js";
 import { verifyRcBalance } from "../src/rc.js";
@@ -1093,5 +1093,218 @@ describe("oir-constprop: a constant-zero divisor through the oir engine", () => 
     assert.equal(legacy!.index, 0, "the divisor's bits");
     assert.equal(legacy!.length, 42, "the dividend's bits");
     assert.ok(legacy!.offset > 0, "the division site's offset");
+  });
+});
+
+/**
+ * The twice-converted body's laws (the flip lane's differential gate found
+ * the composition: each substrate pass converts MIR -> structured SSA ->
+ * legalized MIR, and the SECOND conversion of an already-converted body
+ * mis-materialized what the first conversion's output spells
+ * differently from the lowerer). Two construction defects, each pinned at
+ * the real engine's observable face — legacy vs oir stdout equality:
+ *
+ * - The zero-init hand-off: the legalize skipped every `undef` hand-off
+ *   store, but the zero-init reads (a scalar slot read with no incoming
+ *   definition — the wasm local's zero-init law) produce undef values
+ *   whose meaning is "read the row itself". A hand-off spelling one must
+ *   spell the row copy; the skip turned the join's carrier into a zero
+ *   the first round-trip never spelled.
+ * - The dead walk's scope: a join no edge reached (a total match's
+ *   residual — the inliner spells the arms' scope with `leaveBlock`)
+ *   turned the read-synthesis mode on, and the builder-wide sticky flag
+ *   never turned it off when the walk resumed at the live scope
+ *   continuation — every later LIVE hand-off whose value had no env
+ *   entry spelled a skipped store. The flag is frame-scoped now.
+ */
+describe("oir-constprop: the twice-converted body's laws", () => {
+  /** The run faces of one source under both engines: legacy (the
+   * oracle) vs the oir pipeline (the substrate, twice-converted — the
+   * constprop and bounds steps each convert). */
+  const facesOf = async (source: string, opt: "size" | "speed" = "speed") => {
+    const runOf = async (opts: { optPipeline?: "oir" }) => {
+      const result = compile(source, { opt, ...opts });
+      assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+      let out = "";
+      const instance = await instantiateRho(result.wasm!.slice(), (t) => {
+        out += t;
+      });
+      const exit = (instance.exports["main"] as () => number)();
+      return { out, exit };
+    };
+    return { legacy: await runOf({}), oir: await runOf({ optPipeline: "oir" }) };
+  };
+
+  it("the zero-init read's hand-off across a join spells the row copy", async () => {
+    // The match-as-expression's flag protocol: the arm test's flag joins
+    // the result carrier across the residual if, and the result carrier
+    // joins the match value across the next — the second conversion's
+    // non-uniform-join recovery reads the first round-trip's carrier
+    // zero-init and hands the read across the match join. Pre-fix the
+    // second legalize skipped that hand-off and the program printed the
+    // wasm zero (a=0) where the oracle prints 10.
+    const SOURCE = `fn main() -> i32 {
+  let v = 1;
+  let a = match v {
+    1 => 10,
+    _ => 20,
+  };
+  print("a=\${a}");
+  0
+}`;
+    const { legacy, oir } = await facesOf(SOURCE);
+    assert.deepEqual(oir, legacy, "the twice-converted match expression answers identically");
+    assert.equal(legacy.out, "a=10");
+  });
+
+  it("the dead walk's scope ends at the live scope continuation", async () => {
+    // The match-expression's error arm interpolates an inlined helper
+    // whose body is a total match: the inliner spells the region as a
+    // blockScope, the total match's residual arm is `unreachable`, and
+    // the flag-if's matched arm leaves the scope — a join no edge
+    // reaches. Pre-fix the sticky dead-walk flag stayed on across the
+    // scope continuation and spelled every later live hand-off of the
+    // function as skipped; the printed count read the wasm zero.
+    const SOURCE = `enum Code {
+  One,
+  Two,
+}
+
+fn name(c: Code) -> string {
+  match c {
+    Code.One => "one",
+    Code.Two => "two",
+  }
+}
+
+fn pick(v: i32) -> Result[i32, i32] {
+  Ok(v * 7)
+}
+
+fn main() -> i32 {
+  let a = match pick(3) {
+    Ok(n) => n,
+    Err(_) => {
+      print("err \${name(Code.Two)}");
+      -1
+    },
+  };
+  print("a=\${a}");
+  0
+}`;
+    const { legacy, oir } = await facesOf(SOURCE);
+    assert.deepEqual(oir, legacy, "the twice-converted inlined total match answers identically");
+    assert.equal(legacy.out, "a=21");
+  });
+
+  it("the construction idempotence: convert(convert(fn)) answers as convert(fn)", async () => {
+    // The construction's own law at the observable face: driving the
+    // substrate pass TWICE over one module — the second drive converts
+    // the first drive's legalized bodies, the exact twice-converted
+    // composition — must answer identically to one drive and to the
+    // legacy oracle, leaks included. The slice covers the shapes the
+    // conversions re-spell: loop-carried scalars, a break's carrier
+    // routing, a switch join, a scope, a heap carrier across a loop, and
+    // the match-expression's flag protocol.
+    const SOURCES = [
+      `fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(64, 0);
+  let mut i = 0;
+  while i < 64 {
+    a.set(i, i * i);
+    i += 1;
+  }
+  let mut sum = 0;
+  for v in a {
+    sum += v;
+  }
+  print(sum);
+  0
+}`,
+      `fn main() -> i32 {
+  let mut found = 0;
+  let mut i = 0;
+  while i < 100 {
+    if i * i > 40 {
+      found = i;
+      break;
+    }
+    i += 1;
+  }
+  print("found=\${found}");
+  0
+}`,
+      `fn main() -> i32 {
+  let v = 2;
+  let a = match v {
+    1 => 10,
+    2 => 20,
+    _ => 30,
+  };
+  print("a=\${a}");
+  0
+}`,
+      `enum Op {
+  Add,
+  Sub,
+}
+
+fn eval(op: Op, x: i32, y: i32) -> i32 {
+  match op {
+    Op.Add => x + y,
+    Op.Sub => x - y,
+  }
+}
+
+fn main() -> i32 {
+  print(eval(Op.Sub, 9, 4));
+  0
+}`,
+      `fn main() -> i32 {
+  let mut s = "";
+  let mut i = 0;
+  while i < 4 {
+    s += "x\${i}";
+    i += 1;
+  }
+  print(s);
+  0
+}`,
+    ];
+    for (const source of SOURCES) {
+      const checked = check(source, { opt: "speed" });
+      assert.equal(checked.ok, true, JSON.stringify(checked.diagnostics));
+      const config = pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } });
+      // The once face: the ordinary substrate pipeline over the lowered
+      // module.
+      const irOnce = lowerCheckedForTest(checked);
+      const onceOutputs = runPassPipeline(irOnce, config);
+      assert.equal(onceOutputs.rcVerify?.ok, true, "the once-driven module's balance verifies");
+      // The twice face: the substrate pass driven TWICE over the lowered
+      // module before the pipeline — the second drive converts the first
+      // drive's legalized bodies, the exact twice-converted composition
+      // the pass composition spells — then the ordinary pipeline (whose
+      // own substrate drive is the construction applied once more).
+      const irTwice = lowerCheckedForTest(checked);
+      runPassPipeline(irTwice, config, undefined, undefined, { only: ["oir-constprop"] });
+      runPassPipeline(irTwice, config, undefined, undefined, { only: ["oir-constprop"] });
+      const twiceOutputs = runPassPipeline(irTwice, config);
+      assert.equal(twiceOutputs.rcVerify?.ok, true, "the twice-driven module's balance verifies");
+      const runOf = async (wasm: Uint8Array) => {
+        let out = "";
+        const instance = await instantiateRho(wasm.slice(), (t) => {
+          out += t;
+        });
+        const exit = (instance.exports["main"] as () => number)();
+        return { out, exit };
+      };
+      const legacy = compile(source, { opt: "speed" });
+      assert.equal(legacy.ok, true);
+      const oracle = await runOf(legacy.wasm!);
+      const once = await runOf(emitWasm(irOnce));
+      const twice = await runOf(emitWasm(irTwice));
+      assert.deepEqual(once, oracle, "the once-converted module answers as the oracle");
+      assert.deepEqual(twice, oracle, "the twice-converted module answers as the once-converted one");
+    }
   });
 });

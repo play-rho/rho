@@ -323,18 +323,30 @@ function tryEarlyStore(edge: OirEdge, p: OirValue, arg: OirValue): { def: OirIns
  * slot's value, present in the env from its homing declare — stores
  * nothing either: the store would read a row no path wrote, and the
  * reads of the carrier row sit only where the checker's definite
- * assignment guarantees the carried value was stored. */
+ * assignment guarantees the carried value was stored.
+ *
+ * The zero-init reads are the one undef whose hand-offs DO spell: their
+ * meaning is "read the row itself" (the wasm local's zero-init law — a
+ * scalar row holds the writing paths' stores and the zero on the paths
+ * that never wrote), so the hand-off spells the row copy and the join's
+ * continuation reads exactly that. Skipping the copy loses the row's
+ * content behind the join — the twice-converted bodies meet this shape
+ * where the first legalize's declared-uninit skips left a row stored on
+ * one incoming path only: the second conversion's non-uniform-join
+ * recovery reads it zero-init and hands the read across the next join,
+ * and an unmarked skip turned the hand-off into a zero the first
+ * round-trip never spelled. */
 function emitEdgeStores(edge: OirEdge, out: IrInstr[], skipEarly?: Set<OirValue>): void {
   for (let i = 0; i < edge.succ.params.length; i++) {
     const p = edge.succ.params[i]!;
     const arg = edge.args[i]!;
     if (arg === p || arg.slot === p.slot) continue; // the identity hand-off stores nothing
-    if (arg.kind === "undef") continue; // the declared-uninit slot stores nothing
+    if (arg.kind === "undef" && arg.zeroInit !== true) continue; // the declared-uninit slot stores nothing
     if (skipEarly?.has(arg)) continue; // the early store spelled it in the block's stream
     out.push({ k: "storeLocal", dst: p.slot, src: arg.slot, wasm: p.type });
   }
   for (const s of edge.spill ?? []) {
-    if (s.src.kind === "undef") continue;
+    if (s.src.kind === "undef" && s.src.zeroInit !== true) continue;
     out.push({ k: "storeLocal", dst: s.dst.slot, src: s.src.slot, wasm: s.dst.type });
   }
 }

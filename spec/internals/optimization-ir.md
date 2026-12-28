@@ -496,3 +496,63 @@ decision above: the optimizer moves whole, and the move is in flight.
   and it gates the flip: the differential gate's green run is the
   flip's own acceptance line, and the default stays `legacy` until a
   cure lands and the sweep reads green over the whole corpus.
+
+## Status — the cure slice (2026-12-29)
+
+- **The round-trip composition is cured, and the round-trip law is
+  idempotent over the construction's own output.** The reducer landed at
+  a two-arm match used as an expression (`let a = match v { 1 => 10, _
+  => 20 }` printing `a=0` under the substrate against `a=10` under the
+  oracle) and the mechanism split in three, all construction defects
+  spelled in `oir/form.ts` + `oir/legalize.ts`:
+  - The zero-init hand-off. `legalize`'s `emitEdgeStores` skipped every
+    `undef` hand-off store — the law written for the declared-
+    uninitialized slot's value, where skipping is right because no path
+    wrote the row. But the zero-init reads also produce `undef` values,
+    and their meaning is "read the row itself": the twice-converted
+    bodies meet them where the first legalize's declared-uninit skips
+    left a row stored on one incoming path only, the second conversion's
+    non-uniform-join recovery reads it zero-init, and the read hands
+    across the next join. The value now carries a `zeroInit` mark (only
+    the zero-init synthesis sets it — the declared-uninit declares leave
+    it off) and `emitEdgeStores` spells the row copy for a marked
+    hand-off, edge stores and brk spills alike.
+  - The read-synthesis law keys on the CURRENT BLOCK's structural
+    reachability, never on a walk-wide flag. The builder kept one sticky
+    dead-walk flag set whenever a join took no edge — a total match's
+    residual arm being `unreachable` beside the matched arm's
+    `leaveBlock` out of the inliner's blockScope, a shape the first
+    legalize's own output carries — and the flag stayed on across the
+    scope's live continuation: every later LIVE hand-off whose value had
+    no env entry spelled a skipped store (the dial's stroke counts and
+    the PNG round-trip answered 0/false while the mask painted right).
+    Reachability is exact where the flag was blunt: the entry starts
+    reachable, an edge from a reachable block marks the successor, and
+    the dead tail after a fully diverged construct — the fall-off
+    `return` of a total match's uninit carrier, the whole chain of joins
+    fed only by unreachable joins — synthesizes because its block has no
+    reachable inflow, while the scope's cont after a live body's leave
+    reads defined values.
+  - The zero-init read covers the declared-uninitialized scalar row. A
+    live read of a scalar row whose env holds the declare's undef was
+    refused (`read-before-write`) wherever the walk was live — the
+    poisoned walks had tolerated it, so the corpus's total-match
+    functions (`errText` and its audio kin) converted only through the
+    bug. The wasm-local law extends: a scalar declare materializes
+    nothing and the row holds the zero until a store writes it, so the
+    read is the zero-init read — synthesized marked, exactly like a read
+    with no env entry. A heap or group row's read before any write has
+    no defined meaning and still refuses (the record's bail law,
+    decision 1).
+  The pins live in `packages/compiler/test/oir-constprop.test.ts`'s
+  twice-converted describe (the two reduced witnesses — each verified
+  red against the pre-cure build — plus the construction idempotence
+  pin: the substrate pass driven twice over one module answers as the
+  once-driven one, RC balance included, over a slice of loop-carried,
+  break-routing, switch-join, scope and heap-carrier shapes). Gate
+  evidence: the full differential sweep green at every opt level and
+  SIMD axis under Node's WebAssembly and wasmtime — 0 divergences, 0
+  census reds over 1044 comparisons
+  (`lab/results/oir-parity-2026-12-29-cure.json`). The sweep's green run
+  is the flip's acceptance line; the flip itself (the default, the
+  legacy deletions, `optPipeline`) stays the flip lane's next slice.
