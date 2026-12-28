@@ -26,12 +26,15 @@ import {
  *    no region, no RC traffic.
  *
  * The pins:
- *  - the RATIO pins: each cured shape times at parity with its direct
- *    spelling (bar 1.5x, calibrated min-of-rounds with rotation; the
- *    pre-cure readings are 5.7x / 37x on this machine class, so the bar
- *    bites a refused cure and never an honest run). The A/B deltas and the
- *    wasmtime leg live in the records: lab/results/taxes-baseline.json,
- *    taxes-cure1.json, taxes-cure2.json, taken by lab/taxes-ab.mjs.
+ *  - the RATIO pins: each cured shape of the reference run times at parity
+ *    with its direct spelling (bar 1.5x, calibrated min-of-rounds with
+ *    rotation; the pre-cure readings are 5.7x / 3.0x / 37x / 1.5x on this
+ *    machine class, so the bar bites a refused cure and never an honest
+ *    run). The four shapes are the reference record's: the field-path
+ *    access read-write and read-only, the monomorphized trait call, and
+ *    the parameter-bound loop. The A/B deltas and the wasmtime leg live in
+ *    the records: lab/results/taxes-baseline.json, taxes-cure1.json,
+ *    taxes-cure2.json, taken by lab/taxes-ab.mjs.
  *  - the SWITCH pins (no walls): the cures' internal A/B switches
  *    (`fieldPathBindOpt`, `traitLeafInlineOpt`) are load-bearing — the off
  *    value compiles the pre-cure shape (the leaf call stays, the field
@@ -108,6 +111,123 @@ fn main() -> i32 {
   let mut k = 0;
   while k < n {
     ck = ck + (yv[k].toBits() as i64);
+    k += 1;
+  }
+  println("ck=\${ck}");
+  0
+}
+`;
+
+// The read-only field-path shapes: the accumulation resets per pass so
+// the checksum stays one pass's sum (reps-independent), matching the
+// reference record's fieldPathReadOnly reading.
+const FIELD_PATH_RO = `
+${FIELD_HELP}
+fn main() -> i32 {
+  let n = ${N};
+  let y = filled(n, 1.25);
+  let mut s: f32 = 0.0;
+  let mut r = 0;
+  while r < ${REPS} {
+    s = 0.0;
+    let mut i = 0;
+    while i < n {
+      s = s + y.data[i];
+      i += 1;
+    }
+    r += 1;
+  }
+  let ck: i64 = s.toBits() as i64;
+  println("ck=\${ck}");
+  0
+}
+`;
+
+const FIELD_LOCAL_RO = `
+${FIELD_HELP}
+fn main() -> i32 {
+  let n = ${N};
+  let y = filled(n, 1.25);
+  let mut yv = y.data;
+  let mut s: f32 = 0.0;
+  let mut r = 0;
+  while r < ${REPS} {
+    s = 0.0;
+    let mut i = 0;
+    while i < n {
+      s = s + yv[i];
+      i += 1;
+    }
+    r += 1;
+  }
+  let ck: i64 = s.toBits() as i64;
+  println("ck=\${ck}");
+  0
+}
+`;
+
+// The parameter-bound shapes: the bound rides a parameter (the elision
+// law's non-length shape — the cure's one-time min-length prelude proves
+// it) against the same loop bounded by y.len() (the length shape the
+// elision law reads directly).
+const PARAM_HELP = `
+fn axpyParam(mut y: Array[f32], x: Array[f32], alpha: f32, n: i32) {
+  let mut i = 0;
+  while i < n {
+    y[i] = y[i] + alpha * x[i];
+    i += 1;
+  }
+}
+
+fn axpyLen(mut y: Array[f32], x: Array[f32], alpha: f32) {
+  let n = y.len();
+  let mut i = 0;
+  while i < n {
+    y[i] = y[i] + alpha * x[i];
+    i += 1;
+  }
+}
+`;
+
+const PARAM_PARAM = `
+${PARAM_HELP}
+fn main() -> i32 {
+  let n = ${N};
+  let x: Array[f32] = Array.new(n, 0.5);
+  let mut y: Array[f32] = Array.new(n, 1.25);
+  let alpha: f32 = 1.25;
+  let mut r = 0;
+  while r < ${REPS} {
+    axpyParam(y, x, alpha, n);
+    r += 1;
+  }
+  let mut ck: i64 = 0;
+  let mut k = 0;
+  while k < n {
+    ck = ck + (y[k].toBits() as i64);
+    k += 1;
+  }
+  println("ck=\${ck}");
+  0
+}
+`;
+
+const PARAM_LEN = `
+${PARAM_HELP}
+fn main() -> i32 {
+  let n = ${N};
+  let x: Array[f32] = Array.new(n, 0.5);
+  let mut y: Array[f32] = Array.new(n, 1.25);
+  let alpha: f32 = 1.25;
+  let mut r = 0;
+  while r < ${REPS} {
+    axpyLen(y, x, alpha);
+    r += 1;
+  }
+  let mut ck: i64 = 0;
+  let mut k = 0;
+  while k < n {
+    ck = ck + (y[k].toBits() as i64);
     k += 1;
   }
   println("ck=\${ck}");
@@ -265,6 +385,46 @@ async function interleavedMinOfRounds(
 
 const PARITY_BAR = 1.5;
 
+/** One calibrated ratio pin, the house wall-pin law end to end: the
+ * checksum law first (one integer or no timing at all), the leak check on
+ * both arms, interleaved min-of-rounds with rotation under the churn gate,
+ * one re-measure on a breach, and the assert landing only on a clock
+ * re-validated quiet. A uniformly slowed machine skips the pin with the
+ * gate's named reason; a real regression reds exactly as on a quiet
+ * machine. */
+async function pinShapeRatio(
+  t: TestContext,
+  taxArm: TimedArm,
+  directArm: TimedArm,
+  law: { bar: number; preCure: string; failure: string },
+): Promise<void> {
+  assert.equal(taxArm.line(), directArm.line(), `${law.failure}: the tax arm must answer the direct arm's checksum`);
+  assert.equal(taxArm.liveObjects(), 0, `${law.failure}: the tax arm runs leak-free`);
+  assert.equal(directArm.liveObjects(), 0, `${law.failure}: the direct arm runs leak-free`);
+  const probe = () => {
+    taxArm.run();
+    directArm.run();
+  };
+  const first = await interleavedMinOfRounds(t, [taxArm, directArm], probe);
+  if (first === undefined) return; // the churn gate skipped
+  let ratio = first.mins[0]! / first.mins[1]!;
+  if (ratio > law.bar) {
+    // A breach re-measures once (the pre-cure family reads far above the
+    // bar, so noise never reaches it); the assert lands only on a clock
+    // re-validated quiet.
+    const again = await interleavedMinOfRounds(t, [taxArm, directArm], probe);
+    if (again === undefined) return;
+    if (revalidateWallPin(t, probe, Math.min(...first.readings[1]!), ...first.readings, ...again.readings)) return;
+    ratio = Math.min(first.mins[0]!, again.mins[0]!) / Math.min(first.mins[1]!, again.mins[1]!);
+  } else if (revalidateWallPin(t, probe, Math.min(...first.readings[1]!), ...first.readings)) {
+    return;
+  }
+  assert.ok(
+    ratio <= law.bar,
+    `${law.failure} reads ${ratio.toFixed(2)}x its direct spelling (bar ${law.bar}; the pre-cure family reads ${law.preCure} — lab/results/taxes-baseline.json)`,
+  );
+}
+
 describe("taxes: the cured shapes ride parity with their direct spellings", () => {
   it(
     "the field-path shape times with the local-binding spelling (the binding cure)",
@@ -273,34 +433,41 @@ describe("taxes: the cured shapes ride parity with their direct spellings", () =
       if (skipOnSaturatedMachine(t)) return;
       const fieldpath = await timedArm(FIELD_PATH_RW, "fieldpath");
       const local = await timedArm(FIELD_LOCAL_RW, "local");
-      // The checksum law first: one integer or no timing at all.
-      assert.equal(fieldpath.line(), local.line(), "the field-path arm must answer the local arm's checksum");
-      assert.equal(fieldpath.liveObjects(), 0, "the field-path arm runs leak-free");
-      assert.equal(local.liveObjects(), 0, "the local arm runs leak-free");
-      const probe = () => {
-        fieldpath.run();
-        local.run();
-      };
-      const first = await interleavedMinOfRounds(t, [fieldpath, local], probe);
-      if (first === undefined) return; // the churn gate skipped
-      const fpMin = first.mins[0]!;
-      const localMin = first.mins[1]!;
-      let ratio = fpMin / localMin;
-      if (ratio > PARITY_BAR) {
-        // A breach re-measures once (the pre-cure family reads 5.7x here,
-        // so noise never reaches the bar); the assert lands only on a
-        // clock re-validated quiet.
-        const again = await interleavedMinOfRounds(t, [fieldpath, local], probe);
-        if (again === undefined) return;
-        if (revalidateWallPin(t, probe, Math.min(...first.readings[1]!), ...first.readings, ...again.readings)) return;
-        ratio = Math.min(fpMin, again.mins[0]!) / Math.min(localMin, again.mins[1]!);
-      } else if (revalidateWallPin(t, probe, Math.min(...first.readings[1]!), ...first.readings)) {
-        return;
-      }
-      assert.ok(
-        ratio <= PARITY_BAR,
-        `the field-path shape reads ${ratio.toFixed(2)}x its local-binding spelling (bar ${PARITY_BAR}; the pre-cure family reads 5.7x — lab/results/taxes-baseline.json) — the loop-preheader binder has stopped binding this shape`,
-      );
+      await pinShapeRatio(t, fieldpath, local, {
+        bar: PARITY_BAR,
+        preCure: "5.7x",
+        failure: "the field-path shape — the loop-preheader binder has stopped binding this shape",
+      });
+    },
+  );
+
+  it(
+    "the read-only field-path shape times with the local-binding spelling (the binding cure)",
+    async (t) => {
+      if (skipOnLoadedMachine(t)) return;
+      if (skipOnSaturatedMachine(t)) return;
+      const fieldpath = await timedArm(FIELD_PATH_RO, "fieldpath");
+      const local = await timedArm(FIELD_LOCAL_RO, "local");
+      await pinShapeRatio(t, fieldpath, local, {
+        bar: PARITY_BAR,
+        preCure: "3.0x",
+        failure: "the read-only field-path shape — the loop-preheader binder has stopped binding this shape",
+      });
+    },
+  );
+
+  it(
+    "the parameter-bound shape times with the len-bounded spelling (the min-bound prelude)",
+    async (t) => {
+      if (skipOnLoadedMachine(t)) return;
+      if (skipOnSaturatedMachine(t)) return;
+      const param = await timedArm(PARAM_PARAM, "param");
+      const len = await timedArm(PARAM_LEN, "len");
+      await pinShapeRatio(t, param, len, {
+        bar: PARITY_BAR,
+        preCure: "1.5x",
+        failure: "the parameter-bound shape — the one-time min-length prelude has stopped proving this loop",
+      });
     },
   );
 
@@ -311,30 +478,11 @@ describe("taxes: the cured shapes ride parity with their direct spellings", () =
       if (skipOnSaturatedMachine(t)) return;
       const trait = await timedArm(TRAIT_CALL, "trait");
       const direct = await timedArm(TRAIT_DIRECT, "direct");
-      assert.equal(trait.line(), direct.line(), "the trait arm must answer the direct arm's checksum");
-      assert.equal(trait.liveObjects(), 0, "the trait arm runs leak-free");
-      assert.equal(direct.liveObjects(), 0, "the direct arm runs leak-free");
-      const probe = () => {
-        trait.run();
-        direct.run();
-      };
-      const first = await interleavedMinOfRounds(t, [trait, direct], probe);
-      if (first === undefined) return;
-      const traitMin = first.mins[0]!;
-      const directMin = first.mins[1]!;
-      let ratio = traitMin / directMin;
-      if (ratio > PARITY_BAR) {
-        const again = await interleavedMinOfRounds(t, [trait, direct], probe);
-        if (again === undefined) return;
-        if (revalidateWallPin(t, probe, Math.min(...first.readings[1]!), ...first.readings, ...again.readings)) return;
-        ratio = Math.min(traitMin, again.mins[0]!) / Math.min(directMin, again.mins[1]!);
-      } else if (revalidateWallPin(t, probe, Math.min(...first.readings[1]!), ...first.readings)) {
-        return;
-      }
-      assert.ok(
-        ratio <= PARITY_BAR,
-        `the trait-call shape reads ${ratio.toFixed(2)}x its direct spelling (bar ${PARITY_BAR}; the pre-cure family reads 37x — lab/results/taxes-baseline.json) — the flat-leaf inline has stopped folding this shape`,
-      );
+      await pinShapeRatio(t, trait, direct, {
+        bar: PARITY_BAR,
+        preCure: "37x",
+        failure: "the trait-call shape — the flat-leaf inline has stopped folding this shape",
+      });
     },
   );
 });
