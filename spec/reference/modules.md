@@ -225,6 +225,17 @@ project's; a dependency compiled into the build reads the root's
 vocabulary, and a manifest-less build (a single file with no `rho.toml`
 above it) keeps the tiers alone as the vocabulary.
 
+**The build's memory flags** are a fixed cfg vocabulary beside the tiers
+and project features: `#[cfg(fixed-memory)]` / `#[cfg(not(fixed-memory))]`
+selects on the build's memory shape. The selector is true in a
+`fixed-memory` build (the `[build] fixed-memory` key or the
+`--fixed-memory` flag) and in a shared-memory build (the `threads` tier,
+whose growth leaves existing views live at their length); it is false in a
+plain growing-memory build. The name is built in: it parses in every cfg
+vocabulary (no manifest declaration needed), a `[features]` table may not
+declare it (the two vocabularies stay distinct, like a tier's name), and
+`#[requires(fixed-memory)]` refuses as a tier contract.
+
 The same law selects by the build's **target**: `#[cfg(target(browser))]`,
 `#[cfg(target(node))]` and `#[cfg(target(wasm))]` (with the `not` twin,
 `#[cfg(not(target(browser)))]`) select by the target the manifest's

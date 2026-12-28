@@ -83,43 +83,6 @@ const TESTS_DIR = fileURLToPath(new URL("../tests/ndarray/", import.meta.url));
  * independence and their costs to the docs' words.
  */
 
-/**
- * The suite manifest's [features] table, read minimally: the declared
- * feature vocabulary the suites' cfg arms select against (the handle's
- * pin door spells `#[cfg(fixed-memory)]`, the manifest declares the
- * name). The CLI's manifest grammar owns the real table; this leg needs
- * only the names and their default states.
- */
-function manifestFeatures(dir) {
-  try {
-    const text = readFileSync(join(dir, "rho.toml"), "utf8");
-    const out = [];
-    let inFeatures = false;
-    for (const raw of text.split("\n")) {
-      const t = raw.trim();
-      if (t.startsWith("[")) {
-        inFeatures = t === "[features]";
-        continue;
-      }
-      if (!inFeatures || t === "" || t.startsWith("#")) continue;
-      const eq = t.indexOf("=");
-      if (eq > 0) out.push({ name: t.slice(0, eq).trim(), on: t.slice(eq + 1).trim() === "true" });
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-
-const SUITE_FEATURES = manifestFeatures(TESTS_DIR);
-const SUITE_UNIT_FEATURES =
-  SUITE_FEATURES.length > 0
-    ? {
-        declared: SUITE_FEATURES.map((f) => f.name),
-        enabled: SUITE_FEATURES.filter((f) => f.on).map((f) => f.name),
-      }
-    : undefined;
-
 function listTestFiles(dir) {
   return readdirSync(dir)
     .filter((name) => name.endsWith(".test.rho"))
@@ -136,7 +99,6 @@ async function runSuite(file) {
     resolve: resolveImport,
     scopes: [{ dir: suiteDir, dependencies: repoDependencyTable() }],
     dependencyUnits: ["test"],
-    ...(SUITE_UNIT_FEATURES !== undefined ? { unitFeatures: SUITE_UNIT_FEATURES } : {}),
   });
   assert.equal(
     compiled.result.ok,
@@ -194,7 +156,7 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
       assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
       const { format } = await import("../packages/compiler/dist/src/index.js");
       assert.equal(
-        format(source, SUITE_UNIT_FEATURES?.declared),
+        format(source),
         source,
         `${file}: test suites must be in canonical format`,
       );
@@ -1112,8 +1074,7 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
       resolve: resolveImport,
       scopes: [{ dir: TESTS_DIR.replace(/[/\\]+$/, ""), dependencies: repoDependencyTable() }],
       dependencyUnits: ["main"],
-      ...(SUITE_UNIT_FEATURES !== undefined ? { unitFeatures: SUITE_UNIT_FEATURES } : {}),
-    });
+      });
     assert.equal(compiled.result.ok, true, `the IR driver compiles: ${compiled.result.diagnostics.map((d) => d.message).join("; ")}`);
     const ir = compiled.result.ir;
     // The one allocation every view name makes is the handle: `like`, the
@@ -1162,8 +1123,7 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
       resolve: resolveImport,
       scopes: [{ dir: TESTS_DIR.replace(/[/\\]+$/, ""), dependencies: repoDependencyTable() }],
       dependencyUnits: ["main"],
-      ...(SUITE_UNIT_FEATURES !== undefined ? { unitFeatures: SUITE_UNIT_FEATURES } : {}),
-    });
+      });
     assert.equal(compiled.result.ok, true, `the layout driver compiles: ${compiled.result.diagnostics.map((d) => d.message).join("; ")}`);
     const ir = compiled.result.ir;
     const row = (name) => {
@@ -1213,8 +1173,7 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
         resolve: resolveImport,
         scopes: [{ dir: TESTS_DIR.replace(/[/\\]+$/, ""), dependencies: repoDependencyTable() }],
         dependencyUnits: ["main"],
-        ...(SUITE_UNIT_FEATURES !== undefined ? { unitFeatures: SUITE_UNIT_FEATURES } : {}),
-      });
+          });
     // A second door call on one buffer binding in one straight-line scope.
     const second = compile([
       'import "ndarray/array";',
@@ -1267,5 +1226,80 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
       temp.result.diagnostics.some((d) => d.code === "E0221"),
       "the temporary buffer names the owning-snapshot law (E0221)",
     );
+  });
+
+  it("the pin door answers both cfg(fixed-memory) arms and copies nothing", async () => {
+    const { compileProject: compilePin, instantiateRho: runPin } = await import("../packages/compiler/dist/src/index.js");
+    const driver = (pinned) =>
+      [
+        'import "ndarray/array";',
+        'import "ndarray/storage";',
+        'import "std/memory";',
+        "",
+        "fn main() -> i32 {",
+        "  let m = match array.from[f64]([1.0, 2.0, 3.0, 4.0], [2, 2]) {",
+        "    Ok(v) => v,",
+        "    Err(_) => return 1,",
+        "  };",
+        "  let before = memory.allocations();",
+        "  let res = array.pin(m);",
+        "  let after = memory.allocations();",
+        "  match res {",
+        pinned
+          ? [
+              "    Ok(cells) => {",
+              "      if after - before != 2 { return 2; }",
+              "      if cells.len() != 4 { return 3; }",
+              "      if cells[2] != 3.0 { return 4; }",
+              "      let mut pinned = cells;",
+              "      pinned[0] = 9.0;",
+              "      match array.get(m, [0, 0]) {",
+              "        Ok(v) => { if v != 9.0 { return 5; } }",
+              "        Err(_) => return 6,",
+              "      }",
+              "      return 0;",
+              "    }",
+              "    Err(_) => return 7,",
+            ].join("\n")
+          : [
+              "    Ok(_) => return 8,",
+              "    Err(e) => {",
+              "      if storage.errCode(e) != 14 { return 9; }",
+              "      return 0;",
+              "    }",
+            ].join("\n"),
+        "  }",
+        "}",
+      ].join("\n");
+    const runArm = async (enabled) => {
+      const compiled = compilePin(driver(enabled), {
+        path: "handle-pin-driver.rho",
+        resolve: resolveImport,
+        scopes: [{ dir: TESTS_DIR.replace(/[/\\]+$/, ""), dependencies: repoDependencyTable() }],
+        dependencyUnits: ["main"],
+        ...(enabled ? { build: { fixedMemory: true, initialPages: 16 } } : {}),
+      });
+      assert.equal(
+        compiled.result.ok,
+        true,
+        `the pin driver (fixed-memory ${enabled}) compiles: ${compiled.result.diagnostics.map((d) => d.message).join("; ")}`,
+      );
+      const instance = await runPin(compiled.result.wasm.slice(), () => {});
+      assert.equal(instance.exports.main(), 0, `the pin driver (fixed-memory ${enabled}) passes`);
+      assert.equal(
+        instance.exports.__rho_live_objects(),
+        0,
+        `the pin driver (fixed-memory ${enabled}) leaks nothing`,
+      );
+      return compiled.result.ir;
+    };
+    const fixedIr = await runArm(true);
+    await runArm(false);
+    // The fixed-memory arm hands out the buffer's own cells: the door's
+    // body makes no real allocation (its two enumerations are the language's
+    // Result boxes) and the write through the returned array reads back
+    // through the handle — the alias, not a copy.
+    const pinBody = allocsIn(fixedIr, (name) => name === "array.pin__f64");
+    assert.equal(pinBody.real, 0, "pin makes no real allocation — the cells are the buffer's own array");
   });
 });

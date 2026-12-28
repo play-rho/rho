@@ -13,13 +13,6 @@ version = "0.1.0"
 description = "The dense row-major ndarray: shape-checked construction from flat arrays, zeros/filled, bounds-checked get/set with a typed shape error, contiguous reshape/flatten, toArray/clone, equality and nested display, the elementwise family — add/sub/mul/div with scalar operand forms, map/zipMap, comparisons answering masks, and the no-temporary addInto/mulAddInto/scaleInPlace outputs — the scalar reductions sum/product/min/max/countTrue with per-function order, NaN and empty-input laws, the linear algebra dot/matmul and the norm/norm1/normInf norms riding the kernels' cores through the one row-major layout, the transposing copy, and the windows and broadcasting — window/row/col sub-array reads answering their own documented copies, broadcastShape's NumPy-shaped join law, broadcastTo and the four broadcast zips with their no-temporary BroadcastInto twins, over f64, f32, i32 and i64, layered on the kernels package, its f64/f32/i32 arithmetic riding the widened cores."
 license = "MIT"
 
-[features]
-# The pin door's build vocabulary: a build whose linear memory cannot
-# detach a host view (fixed-memory) compiles `pin`'s answering arm; the
-# default build (growing memory) compiles the refusing arm. The build
-# turns the feature on with `--features fixed-memory`.
-fixed-memory = false
-
 [dependencies]
 std = { package = "@play-rho/std", version = "^0.1.0" }
 kernels = { package = "@rho-libs/kernels", version = "^0.1.0" }

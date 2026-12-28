@@ -75,7 +75,7 @@ import {
   RECOVERY_NAME,
 } from "./ast.js";
 import { WASM_FEATURES } from "./features.js";
-import { BUILD_TARGETS } from "./capabilities.js";
+import { BUILD_TARGETS, CFG_MEMORY_FLAGS } from "./capabilities.js";
 import {
   Token,
   TokenKind,
@@ -883,7 +883,7 @@ class Parser {
           mergeSpans(nameTok.span, nameEnd),
         );
       }
-    } else if (word === "cfg" && !(WASM_FEATURES as readonly string[]).includes(name) && !(this.knownFeatures ?? []).includes(name)) {
+    } else if (word === "cfg" && !(WASM_FEATURES as readonly string[]).includes(name) && !(CFG_MEMORY_FLAGS as readonly string[]).includes(name) && !(this.knownFeatures ?? []).includes(name)) {
       // The cfg vocabulary is the tiers plus the project features the
       // manifest's [features] table declares; without a manifest context
       // (`knownFeatures` undefined) the message stays the tier table alone —
@@ -895,7 +895,7 @@ class Parser {
             : " — or a project feature declared in rho.toml's [features] table (the table names none yet)"
           : "";
       this.error(
-        `unknown capability name '${name}' — the conditional-compilation names are the build's feature set: ${WASM_FEATURES.join(", ")}${declared}`,
+        `unknown capability name '${name}' — the conditional-compilation names are the build's feature set: ${WASM_FEATURES.join(", ")}, the build's memory flags: ${CFG_MEMORY_FLAGS.join(", ")}${declared}`,
         mergeSpans(nameTok.span, nameEnd),
       );
     } else if (word === "requires" && !(WASM_FEATURES as readonly string[]).includes(name)) {

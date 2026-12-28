@@ -1630,7 +1630,7 @@ describe("slices: returns through the phase-2 parameter law", () => {
     expectError(
       "fn row(xs: Array[i32], w: i32, i: i32) -> Slice[i32] {\n  return xs[i * w..i * w + w];\n}\nfn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  xs.push(2);\n  let a = row(xs, 1, 0);\n  let b = row(xs, 1, 1);\n  return a.len() + b.len();\n}",
       "E0207",
-      "moved into a slice view",
+      "one binding yields one root view per straight-line scope",
     );
   });
 

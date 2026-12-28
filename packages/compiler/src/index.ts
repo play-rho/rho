@@ -19,7 +19,7 @@ import { simdSurfaceEnabled } from "./features.js";
 import { pipelineConfigOf, runPassPipeline, type PipelineOverrides } from "./pipeline.js";
 import type { UnwindPadResult } from "./unwind.js";
 import { passDevFromEnv, printPassDevReport } from "./pipeline-dev.js";
-import { attributesSelect, buildTarget, enabledFeatures, SHARED_REGION_ORPHAN_MESSAGE, firstFailingCfg } from "./capabilities.js";
+import { attributesSelect, buildTarget, cfgSelectionFeatures, enabledFeatures, SHARED_REGION_ORPHAN_MESSAGE, firstFailingCfg } from "./capabilities.js";
 import { Diagnostic, makeError, makeSpan, offsetToLineCol, Span } from "./span.js";
 import {
   IrModule,
@@ -264,7 +264,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     // The selection set joins the enabled project features, exactly the
     // project driver's law (a `requires` contract still spells a tier — the
     // parser refused a project name there).
-    const features = [...enabledFeatures(opts?.build), ...(opts?.unitFeatures?.enabled ?? [])];
+    const features = [...cfgSelectionFeatures(opts?.build), ...(opts?.unitFeatures?.enabled ?? [])];
     const target = buildTarget(opts?.build);
     const cfgDropped = new Map<string, string>();
     let fileRefused = false;
@@ -1584,7 +1584,7 @@ export { RHO_WEBGPU_NAMESPACE, WEBGPU_ENOENT, WEBGPU_EBUSY, WEBGPU_EBADF, WEBGPU
 export type { RecordedWebgpuCommand, WebgpuTranscript, WebgpuDevice, WebgpuDeviceMaker } from "./webgpu.js";
 export { WASM_FEATURES, isWasmFeatureName, wasmFeatureTier, wasmFeatureProbe, missingWasmFeatures, simdSurfaceEnabled, recordedWasmFeatures } from "./features.js";
 export type { VectorizeRemark, VectorizeReport } from "./vec.js";
-export { HOST_GROUP_NAMES, WASI_TIERS, isWasiTierName, wasiTierForFunction, WASI_SETTINGS, DEFAULT_WASI_SETTING, isWasiSettingName, wasiSettingAllows, isHostGroupName, hostGroupLabel, BUILD_POLICY_NAMES, ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, OPTIONAL_EXTERNS_POLICY, enabledFeatures, DEFAULT_FEATURES, BUILD_TARGETS, DEFAULT_BUILD_TARGET, isBuildTargetName, buildTarget, buildTargetPolicyName, BUILD_TARGET_POLICY_PREFIX, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
+export { HOST_GROUP_NAMES, WASI_TIERS, isWasiTierName, wasiTierForFunction, WASI_SETTINGS, DEFAULT_WASI_SETTING, isWasiSettingName, wasiSettingAllows, isHostGroupName, hostGroupLabel, BUILD_POLICY_NAMES, ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, OPTIONAL_EXTERNS_POLICY, enabledFeatures, cfgSelectionFeatures, CFG_MEMORY_FLAGS, DEFAULT_FEATURES, BUILD_TARGETS, DEFAULT_BUILD_TARGET, isBuildTargetName, buildTarget, buildTargetPolicyName, BUILD_TARGET_POLICY_PREFIX, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
 export type { HostGroupName, BuildPolicyName, WasiTierName, WasiSetting, BuildTargetName } from "./capabilities.js";
 export { SIMD_SURFACE_METHOD_NAMES } from "./checker.js";
 export type { WasmFeatureName, WasmFeatureTier } from "./features.js";

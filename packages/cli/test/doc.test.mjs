@@ -460,6 +460,42 @@ describe("rho doc: a project", () => {
     });
   });
 
+  it("documents a project whose source gates items on a declared [features] name", async () => {
+    await inScratch(async (dir) => {
+      const project = join(dir, "feat");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(
+        join(project, "rho.toml"),
+        ['[package]', 'name = "feat"', 'version = "0.1.0"', "", "[features]", "png = false", ""].join("\n"),
+      );
+      writeFileSync(
+        join(project, "src", "main.rho"),
+        [
+          "/// Decode a PNG.",
+          "#[cfg(png)]",
+          "pub fn decode_png(b: Bytes) -> i32 {",
+          "  b.len()",
+          "}",
+          "",
+          "/// The always-present reader.",
+          "pub fn rows() -> i32 {",
+          "  1",
+          "}",
+          "",
+          "fn main() -> i32 {",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const run = rhoIn(project, "doc");
+      assert.equal(run.status, 0, run.stderr);
+      assert.ok(run.stdout.includes("pub fn decode_png"), run.stdout);
+      assert.ok(run.stdout.includes("Decode a PNG."), run.stdout);
+      assert.ok(run.stdout.includes("pub fn rows() -> i32"), run.stdout);
+    });
+  });
+
   it("a library project's pub struct, enum, trait and const are all listed", async () => {
     await inScratch(async (dir) => {
       // A library project: no `main` anywhere — the documented surface is

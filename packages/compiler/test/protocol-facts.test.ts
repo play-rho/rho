@@ -407,3 +407,41 @@ describe("numeric protocol facts: the tag-dispatch fold and the IR pins", () => 
     }
   });
 });
+
+describe("the build's memory flags select the cfg arms", () => {
+  const source = `
+    #[cfg(fixed-memory)]
+    fn pick() -> i32 { 7 }
+    #[cfg(not(fixed-memory))]
+    fn pick() -> i32 { 9 }
+    fn main() -> i32 { pick() }
+  `;
+
+  it("parses fixed-memory with no manifest vocabulary and selects one arm per memory flag", async () => {
+    const plain = compile(source);
+    assert.equal(plain.ok, true, JSON.stringify(plain.diagnostics));
+    const plainMain = await instantiateRho(plain.wasm!.slice());
+    assert.equal(Number((plainMain.exports.main as () => number)()), 9, "the growing-memory build compiles the refusing arm");
+
+    const fixed = compile(source, { build: { fixedMemory: true, initialPages: 16 } });
+    assert.equal(fixed.ok, true, JSON.stringify(fixed.diagnostics));
+    const fixedMain = await instantiateRho(fixed.wasm!.slice());
+    assert.equal(Number((fixedMain.exports.main as () => number)()), 7, "the fixed-memory build compiles the answering arm");
+
+    const shared = compile(source, { build: { features: ["threads"] } });
+    assert.equal(shared.ok, true, JSON.stringify(shared.diagnostics));
+    const sharedPick = shared.ir!.funcs.find((f) => f.name === "pick");
+    assert.ok(sharedPick !== undefined, "pick lowers under the shared-memory build");
+    assert.ok(intConstsIn(sharedPick!.body).includes(7), "the shared-memory build selects the answering arm");
+    assert.ok(!intConstsIn(sharedPick!.body).includes(9), "the shared-memory build drops the refusing arm");
+  });
+
+  it("a memory flag name in requires refuses as a tier contract", () => {
+    const res = check("#[requires(fixed-memory)]\nfn f() -> i32 { 1 }\n");
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.diagnostics.some((d) => /requires states a wasm tier contract/.test(d.message)),
+      JSON.stringify(res.diagnostics.map((d) => d.message)),
+    );
+  });
+});

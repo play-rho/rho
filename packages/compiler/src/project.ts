@@ -127,7 +127,7 @@ import { scanComments, type CommentToken } from "./lexer.js";
 import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
-import { SHARED_REGION_ORPHAN_MESSAGE, attributesSelect, buildTarget, enabledFeatures, firstFailingCfg } from "./capabilities.js";
+import { SHARED_REGION_ORPHAN_MESSAGE, attributesSelect, buildTarget, cfgSelectionFeatures, enabledFeatures, firstFailingCfg } from "./capabilities.js";
 import { makeSpan, Diagnostic, DiagnosticExtra, Span, makeError, makeWarning } from "./span.js";
 import { locateDiagnostic, moduleAtOffset } from "./host.js";
 
@@ -917,7 +917,7 @@ function loadModules(source: string, options: ProjectOptions): LoaderState {
     // `requires` contract still spells a tier alone — the parser refuses a
     // project name there — so a project name in this list never reaches a
     // recorded ABI feature).
-    features: [...enabledFeatures(options.build), ...(options.unitFeatures?.enabled ?? [])],
+    features: [...cfgSelectionFeatures(options.build), ...(options.unitFeatures?.enabled ?? [])],
     target: buildTarget(options.build),
     ...(options.unitFeatures !== undefined ? { unitFeatures: options.unitFeatures } : {}),
     cfgDropped: new Map<string, string>(),

@@ -7,12 +7,6 @@
 name = "ndarray-pins"
 version = "0.1.0"
 
-[features]
-# The pin door's build vocabulary, declared so the suites' builds parse
-# the handle's cfg arms: the default build answers NotPinnable; a
-# `--features fixed-memory` build compiles the answering arm.
-fixed-memory = false
-
 [dependencies]
 std = { package = "@play-rho/std", version = "^0.1.0" }
 ndarray = { package = "@rho-libs/ndarray", version = "^0.1.0" }

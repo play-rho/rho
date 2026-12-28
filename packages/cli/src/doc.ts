@@ -381,6 +381,13 @@ export interface GenerateApiDocOptions {
    * Absent: `source` documents as the one file it is.
    */
   files?: ReadonlyArray<{ path: string; source: string }>;
+  /**
+   * The project features the manifest's `[features]` table declares, when
+   * the source lives in a project: they join the wasm tiers as the cfg
+   * vocabulary a `#[cfg(name)]` may name. Absent for a standalone source:
+   * the parser's tier-table law applies.
+   */
+  declaredFeatures?: readonly string[];
 }
 
 /**
@@ -400,7 +407,7 @@ export function generateApiDoc(source: string, opts: GenerateApiDocOptions = {})
   // passes see identical spans because both lex the identical text.
   const comments: CommentToken[] = [];
   tokenize(source, (comment) => comments.push(comment));
-  const parsed: { module: Module; diagnostics: Diagnostic[] } = parse(source);
+  const parsed: { module: Module; diagnostics: Diagnostic[] } = parse(source, opts.declaredFeatures);
 
   const doc = (start: number): string | undefined => attachedDocComment(source, comments, start);
 
@@ -582,7 +589,10 @@ function generateModuleDoc(
   };
   files.forEach((file, at) => {
     const name = file.path.split(/[\\/]/).pop() ?? file.path;
-    const doc = generateApiDoc(file.source, { name: stem });
+    const doc = generateApiDoc(file.source, {
+      name: stem,
+      ...(opts.declaredFeatures !== undefined ? { declaredFeatures: opts.declaredFeatures } : {}),
+    });
     if (at === 0 && doc.doc !== undefined) out.doc = doc.doc;
     out.diagnostics.push(...doc.diagnostics);
     for (const item of [...doc.functions, ...doc.structs, ...doc.enums, ...doc.traits, ...doc.consts, ...doc.impls]) {
@@ -1035,6 +1045,8 @@ export interface CapabilitiesUnit {
   name: string;
   /** The source text; parsed, never compiled. */
   source: string;
+  /** The project features the manifest's `[features]` table declares, when the unit lives in a project. */
+  declaredFeatures?: readonly string[];
 }
 
 /** One unit's inferred capability row: the wasm tiers and the host groups. */
@@ -1064,7 +1076,7 @@ export function inferUnitsCapabilities(units: CapabilitiesUnit[]): {
   const diagnostics: Diagnostic[] = [];
   const rows: UnitCapabilities[] = [];
   for (const unit of units) {
-    const parsed = parse(unit.source);
+    const parsed = parse(unit.source, unit.declaredFeatures);
     for (const d of parsed.diagnostics) diagnostics.push(d);
     const inferred = inferSourceCapabilities(parsed.module, SIMD_SURFACE_METHOD_NAMES);
     const declared = new Set(inferred.features);

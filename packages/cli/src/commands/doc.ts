@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import type { CapabilitiesUnit } from "../doc.js";
-import { entryPath, findManifest } from "../manifest.js";
+import { entryPath, findManifest, loadManifest } from "../manifest.js";
 import { isProjectInput, manifestFromInput, printDiagnostics, projectInput, readSource } from "./project.js";
 import { refuseWasmInput, isWasmPath } from "./wasm.js";
 import { USAGE_EXIT, displayPath, parseArgs, withManifestErrors } from "./shared.js";
@@ -41,6 +41,14 @@ export async function runDoc({ args, cmd }: CommandContext): Promise<void> {
     true,
   );
   const out = values.get("--out");
+  /** The declared cfg vocabulary of the manifest at `path`, when one parses there. */
+  const declaredFeaturesAt = (path: string): readonly string[] | undefined => {
+    try {
+      return loadManifest(path).features.map((feature) => feature.name);
+    } catch {
+      return undefined;
+    }
+  };
   let markdown: string;
   if (flags.has("--builtins") && flags.has("--capabilities")) {
     console.error("error: 'rho doc --builtins' and 'rho doc --capabilities' name different documents — spell one");
@@ -63,6 +71,7 @@ export async function runDoc({ args, cmd }: CommandContext): Promise<void> {
     // AST, never the checker.
     const units: CapabilitiesUnit[] = [];
     let listDir: string | undefined;
+    let declaredFeatures: readonly string[] | undefined;
     // Input order: a directory (project or plain unit tree) lists its
     // stems; anything else is one file. A manifest project lists its
     // `src/`; a plain directory of units (the std tree, a library folder)
@@ -79,6 +88,7 @@ export async function runDoc({ args, cmd }: CommandContext): Promise<void> {
       })();
     if (inputIsDir && (basename(input) === "rho.toml" || existsSync(join(input, "rho.toml")))) {
       const manifest = manifestFromInput(cmd, input);
+      declaredFeatures = manifest.features.map((feature) => feature.name);
       const src = join(manifest.dir, dirname(manifest.entry));
       // A program project lists its `src/`; a library package (rho.toml at
       // the package root, the sources beside it, no entry file) lists the
@@ -93,7 +103,11 @@ export async function runDoc({ args, cmd }: CommandContext): Promise<void> {
       // capability set the maximal source reading — the union over its
       // whole tree (the entry, the siblings, the sub-modules), exactly
       // the capability page's composite walk.
-      units.push({ name: basename(listDir), source: moduleTreeSource(listDir) });
+      units.push({
+        name: basename(listDir),
+        source: moduleTreeSource(listDir),
+        ...(declaredFeatures !== undefined ? { declaredFeatures } : {}),
+      });
     } else if (listDir !== undefined) {
       // One row per MODULE, either shape: the file modules (the `.rho`
       // stems) and the directory modules (the `x/` folders holding an
@@ -112,6 +126,7 @@ export async function runDoc({ args, cmd }: CommandContext): Promise<void> {
             existsSync(join(mod.path, "mod.rho"))
               ? moduleTreeSource(mod.path)
               : mod.files.map((f) => f.source).join("\n"),
+          ...(declaredFeatures !== undefined ? { declaredFeatures } : {}),
         });
       }
     } else {
@@ -165,15 +180,22 @@ export async function runDoc({ args, cmd }: CommandContext): Promise<void> {
       existsSync(join(dirname(dirManifest), manifestFromInput(cmd, input).entry));
     if (inputIsDir2 && dirModuleFiles !== undefined) {
       const files = dirModuleFiles;
+      const declaredFeatures = declaredFeaturesAt(
+        findManifest(resolve(process.cwd(), input)) ?? "",
+      );
       const module = generateApiDoc("", {
         name: basename(input),
         path: input,
         files,
+        ...(declaredFeatures !== undefined ? { declaredFeatures } : {}),
       });
       module.submodules = submodulesOf(input);
       if (module.diagnostics.length > 0) {
         for (const file of files) {
-          const perFile = generateApiDoc(file.source, { name: basename(input) });
+          const perFile = generateApiDoc(file.source, {
+            name: basename(input),
+            ...(declaredFeatures !== undefined ? { declaredFeatures } : {}),
+          });
           if (perFile.diagnostics.length > 0) {
             printDiagnostics(file.source, perFile.diagnostics, displayPath(file.path));
           }
@@ -184,6 +206,7 @@ export async function runDoc({ args, cmd }: CommandContext): Promise<void> {
       markdown = renderApiMarkdown(module);
     } else if (inputIsDir2 && !dirIsProject && modulesUnder(input).length > 0) {
       const mods = modulesUnder(input);
+      const declaredFeatures = declaredFeaturesAt(join(input, "rho.toml"));
       // The tree page's gate is the same clean parse the module page and
       // the capability list apply: every unit the walk read must parse,
       // and a refusal names the file at its own position — never a half
@@ -191,7 +214,10 @@ export async function runDoc({ args, cmd }: CommandContext): Promise<void> {
       // a real parse would have given.
       for (const mod of mods) {
         for (const file of mod.files) {
-          const parsed = generateApiDoc(file.source, { name: mod.name });
+          const parsed = generateApiDoc(file.source, {
+            name: mod.name,
+            ...(declaredFeatures !== undefined ? { declaredFeatures } : {}),
+          });
           if (parsed.diagnostics.length > 0) {
             printDiagnostics(file.source, parsed.diagnostics, displayPath(file.path));
             process.exit(1);
@@ -220,7 +246,13 @@ export async function runDoc({ args, cmd }: CommandContext): Promise<void> {
       name = stemOf(input);
       source = readSource(input);
     }
-    const module = generateApiDoc(source, { path: docPath, name });
+    const declaredFeatures =
+      manifest !== undefined ? manifest.features.map((feature) => feature.name) : undefined;
+    const module = generateApiDoc(source, {
+      path: docPath,
+      name,
+      ...(declaredFeatures !== undefined ? { declaredFeatures } : {}),
+    });
     if (module.diagnostics.length > 0) {
       printDiagnostics(source, module.diagnostics, docPath);
       process.exit(1);

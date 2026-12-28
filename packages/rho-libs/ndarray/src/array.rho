@@ -1066,6 +1066,16 @@ fn checkBuffer[T: protocol.Cell](buf: storage.NdBuffer[T], a: NdArray[T]) {
 
 // --------------------------------------------------------- the pin door ---
 
+#[cfg(fixed-memory)]
+fn pinAnswersCells() -> bool {
+  return true;
+}
+
+#[cfg(not(fixed-memory))]
+fn pinAnswersCells() -> bool {
+  return false;
+}
+
 /// The host's long-lived view over the handle's buffer, for a host that
 /// must hold the bytes across calls: the host owns the handle until the
 /// paired release, nothing can resize, move or free the buffer, and the
@@ -1074,22 +1084,14 @@ fn checkBuffer[T: protocol.Cell](buf: storage.NdBuffer[T], a: NdArray[T]) {
 /// cells; a build that can detach answers `NotPinnable` naming the build
 /// flag. Over a shared handle both arms answer the same error naming the
 /// shared-span law: the host reaches a shared span directly.
-#[cfg(fixed-memory)]
 pub fn pin[T: protocol.Cell](a: NdArray[T]) -> Result[Array[T.Store], storage.NdError] {
   let cells = cellsOf(a)?;
   match a.storage {
     storage.NdStorage.Shared(_) => return Err(storage.NdError.NotPinnable),
     storage.NdStorage.Owning(_) => {},
   }
-  return Ok(cells);
-}
-
-#[cfg(not(fixed-memory))]
-pub fn pin[T: protocol.Cell](a: NdArray[T]) -> Result[Array[T.Store], storage.NdError] {
-  let cells = cellsOf(a)?;
-  match a.storage {
-    storage.NdStorage.Shared(_) => return Err(storage.NdError.NotPinnable),
-    storage.NdStorage.Owning(_) => {},
+  if pinAnswersCells() {
+    return Ok(cells);
   }
   return Err(storage.NdError.NotPinnable);
 }
