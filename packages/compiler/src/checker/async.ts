@@ -113,110 +113,182 @@ export interface AwaitInfo {
 // AST helpers: the await walk and the spill census
 // ----------------------------------------------------------------------
 
-/** Whether the statement or expression's subtree names a legal await. */
-export function subtreeHasAwait(node: Stmt | Expr, legal: Set<AwaitExpr>): boolean {
-  let found = false;
-  const visitForIterable = (it: ForIterable): void => {
-    if (found) return;
-    if (it.kind === "expr") visitExpr(it.expr);
+/**
+ * Visit every `AwaitExpr` in a statement/expression subtree in source walk
+ * order (closures are separate functions and skipped). Returning `true` from
+ * the visitor stops the walk.
+ */
+export function walkSubtree(node: Stmt | Expr, visit: (e: AwaitExpr) => void | boolean): void {
+  let stopped = false;
+  const hit = (expr: Expr): void => {
+    if (!stopped) visitExpr(expr);
   };
-  const visitStmt = (stmt: Stmt): void => {
-    if (found) return;
-    switch (stmt.kind) {
-      case "LetStmt":
-        visitExpr(stmt.init);
-        // The early-exit binding: its else block is part of the statement.
-        if (stmt.elseBlock !== undefined) walkBlock(stmt.elseBlock);
-        break;
-      case "AssignStmt":
-        visitExpr(stmt.value);
-        break;
-      case "ExprStmt":
-        visitExpr(stmt.expr);
-        break;
-      case "ReturnStmt":
-        if (stmt.value !== undefined) visitExpr(stmt.value);
-        break;
-      case "WhileStmt":
-        visitExpr(stmt.cond);
-        walkBlock(stmt.body);
-        break;
-      case "ForStmt":
-        visitForIterable(stmt.iterable);
-        walkBlock(stmt.body);
-        break;
-      case "DeferStmt":
-        break;
+  const visitTarget = (target: import("../ast.js").AssignTarget): void => {
+    if (target.kind === "FieldTarget") hit(target.object);
+    else if (target.kind === "IndexTarget") {
+      hit(target.object);
+      for (const idx of target.indices) hit(idx);
+    }
+  };
+  const visitForIterable = (it: ForIterable): void => {
+    if (stopped) return;
+    if (it.kind === "expr") hit(it.expr);
+    else {
+      if (it.start !== undefined) hit(it.start);
+      if (it.end !== undefined) hit(it.end);
     }
   };
   const walkBlock = (block: BlockExpr): void => {
     for (const stmt of block.stmts) visitStmt(stmt);
-    if (block.tail !== undefined) visitExpr(block.tail);
+    if (block.tail !== undefined) hit(block.tail);
+  };
+  const visitStmt = (stmt: Stmt): void => {
+    if (stopped) return;
+    switch (stmt.kind) {
+      case "LetStmt":
+        hit(stmt.init);
+        if (stmt.elseBlock !== undefined) walkBlock(stmt.elseBlock);
+        break;
+      case "AssignStmt":
+        visitTarget(stmt.target);
+        hit(stmt.value);
+        break;
+      case "ExprStmt":
+        hit(stmt.expr);
+        break;
+      case "ReturnStmt":
+        if (stmt.value !== undefined) hit(stmt.value);
+        break;
+      case "WhileStmt":
+        hit(stmt.cond);
+        walkBlock(stmt.body);
+        break;
+      case "ForStmt":
+        visitForIterable(stmt.iterable);
+        if (stmt.second !== undefined) visitForIterable(stmt.second.iterable);
+        walkBlock(stmt.body);
+        break;
+      case "BreakStmt":
+        if (stmt.value !== undefined) hit(stmt.value);
+        break;
+      default:
+        break;
+    }
   };
   const visitExpr = (expr: Expr): void => {
-    if (found) return;
+    if (stopped) return;
     switch (expr.kind) {
-      case "AwaitExpr":
-        if (legal.has(expr)) found = true;
+      case "AwaitExpr": {
+        if (visit(expr) === true) stopped = true;
         break;
+      }
       case "TryExpr":
-        visitExpr(expr.expr);
+        hit(expr.expr);
         break;
       case "BlockExpr":
         walkBlock(expr);
         break;
       case "IfExpr":
-        visitExpr(expr.cond);
+        hit(expr.cond);
         walkBlock(expr.thenBranch);
         if (expr.elseBranch !== undefined) {
           if (expr.elseBranch.kind === "BlockExpr") walkBlock(expr.elseBranch);
-          else visitExpr(expr.elseBranch);
+          else hit(expr.elseBranch);
         }
         break;
       case "MatchExpr":
-        visitExpr(expr.scrutinee);
+        hit(expr.scrutinee);
         for (const arm of expr.arms) {
-          if (arm.guard !== undefined) visitExpr(arm.guard);
+          if (arm.guard !== undefined) hit(arm.guard);
           if (arm.body.kind === "BlockExpr") walkBlock(arm.body);
-          else visitExpr(arm.body);
+          else hit(arm.body);
         }
         break;
       case "LoopExpr":
         walkBlock(expr.body);
         break;
       case "CallExpr":
-        visitExpr(expr.callee);
-        for (const arg of expr.args) visitExpr(arg);
+        hit(expr.callee);
+        for (const arg of expr.args) hit(arg);
         break;
       case "UnaryExpr":
-        visitExpr(expr.operand);
+        hit(expr.operand);
         break;
       case "BinaryExpr":
-        visitExpr(expr.left);
-        visitExpr(expr.right);
+        hit(expr.left);
+        hit(expr.right);
         break;
       case "FieldExpr":
-        visitExpr(expr.object);
+        hit(expr.object);
         break;
       case "IndexExpr":
-        visitExpr(expr.object);
-        for (const idx of expr.indices) visitExpr(idx);
+        hit(expr.object);
+        for (const idx of expr.indices) hit(idx);
         break;
-      // A closure body is another function: its awaits never join this fn.
+      case "SliceExpr":
+        // lowerSliceExpr evaluates the bounds before the source view.
+        if (expr.start !== undefined) hit(expr.start);
+        if (expr.end !== undefined) hit(expr.end);
+        hit(expr.object);
+        break;
+      case "RangeExpr":
+        if (expr.start !== undefined) hit(expr.start);
+        if (expr.end !== undefined) hit(expr.end);
+        break;
+      case "CastExpr":
+        hit(expr.expr);
+        break;
+      case "StructLitExpr":
+        for (const field of expr.fields) hit(field.value);
+        if (expr.base !== undefined) hit(expr.base);
+        break;
+      case "TupleExpr":
+        for (const elem of expr.elems) hit(elem);
+        break;
+      case "ArrayLitExpr":
+        for (const elem of expr.elems) hit(elem);
+        break;
+      case "MapLitExpr":
+        for (const entry of expr.entries) {
+          hit(entry.key);
+          hit(entry.value);
+        }
+        break;
+      case "SetLitExpr":
+        for (const elem of expr.elems) hit(elem);
+        break;
+      case "InterpStringExpr":
+        for (const part of expr.parts) {
+          if (part.kind === "expr") hit(part.expr);
+        }
+        break;
+      case "SpreadExpr":
+        hit(expr.expr);
+        break;
       case "ClosureExpr":
+        // A closure body is another function: its awaits never join this fn.
         break;
       default:
         break;
     }
   };
-  // Every statement kind dispatches through visitStmt (the walk's own
-  // statement switch covers the await-bearing shapes); only an expression
-  // root goes through visitExpr.
   if (STMT_KINDS.has(node.kind)) {
     visitStmt(node as Stmt);
   } else {
     visitExpr(node as Expr);
   }
+}
+
+/** Whether the statement or expression's subtree names a legal await. */
+export function subtreeHasAwait(node: Stmt | Expr, legal: Set<AwaitExpr>): boolean {
+  let found = false;
+  walkSubtree(node, (expr) => {
+    if (legal.has(expr)) {
+      found = true;
+      return true;
+    }
+    return false;
+  });
   return found;
 }
 
@@ -236,94 +308,9 @@ const STMT_KINDS: ReadonlySet<string> = new Set([
 /** The statement/expr subtrees' legal await sites, walk order, closures excluded. */
 function awaitSitesOfBody(block: BlockExpr, legal: Set<AwaitExpr>): AwaitExpr[] {
   const out: AwaitExpr[] = [];
-  const visitExpr = (expr: Expr): void => {
-    switch (expr.kind) {
-      case "AwaitExpr":
-        if (legal.has(expr)) out.push(expr);
-        break;
-      case "TryExpr":
-        visitExpr(expr.expr);
-        break;
-      case "BlockExpr":
-        walkBlock(expr);
-        break;
-      case "IfExpr":
-        visitExpr(expr.cond);
-        walkBlock(expr.thenBranch);
-        if (expr.elseBranch !== undefined) {
-          if (expr.elseBranch.kind === "BlockExpr") walkBlock(expr.elseBranch);
-          else visitExpr(expr.elseBranch);
-        }
-        break;
-      case "MatchExpr":
-        visitExpr(expr.scrutinee);
-        for (const arm of expr.arms) {
-          if (arm.guard !== undefined) visitExpr(arm.guard);
-          if (arm.body.kind === "BlockExpr") walkBlock(arm.body);
-          else visitExpr(arm.body);
-        }
-        break;
-      case "LoopExpr":
-        walkBlock(expr.body);
-        break;
-      case "CallExpr":
-        visitExpr(expr.callee);
-        for (const arg of expr.args) visitExpr(arg);
-        break;
-      case "UnaryExpr":
-        visitExpr(expr.operand);
-        break;
-      case "BinaryExpr":
-        visitExpr(expr.left);
-        visitExpr(expr.right);
-        break;
-      case "FieldExpr":
-        visitExpr(expr.object);
-        break;
-      case "IndexExpr":
-        visitExpr(expr.object);
-        for (const idx of expr.indices) visitExpr(idx);
-        break;
-      case "ClosureExpr":
-        break;
-      default:
-        break;
-    }
-  };
-  const visitForIterable = (it: ForIterable): void => {
-    if (it.kind === "expr") visitExpr(it.expr);
-  };
-  const walkBlock = (block: BlockExpr): void => {
-    const visitStmt = (stmt: Stmt): void => {
-      switch (stmt.kind) {
-        case "LetStmt":
-          visitExpr(stmt.init);
-          break;
-        case "AssignStmt":
-          visitExpr(stmt.value);
-          break;
-        case "ExprStmt":
-          visitExpr(stmt.expr);
-          break;
-        case "ReturnStmt":
-          if (stmt.value !== undefined) visitExpr(stmt.value);
-          break;
-        case "WhileStmt":
-          visitExpr(stmt.cond);
-          walkBlock(stmt.body);
-          break;
-        case "ForStmt":
-          visitForIterable(stmt.iterable);
-          walkBlock(stmt.body);
-          break;
-        default:
-          break;
-      }
-    };
-    for (const stmt of block.stmts) visitStmt(stmt);
-    if (block.tail !== undefined) visitExpr(block.tail);
-  };
-  walkBlock(block);
+  walkSubtree(block, (expr) => {
+    if (legal.has(expr)) out.push(expr);
+  });
   return out;
 }
 
@@ -759,6 +746,12 @@ return class extends Base {
           break;
         }
         case "AssignStmt":
+          if (stmt.target.kind === "FieldTarget") {
+            walkExpr(stmt.target.object, inMatchArm, inLoopExpr);
+          } else if (stmt.target.kind === "IndexTarget") {
+            walkExpr(stmt.target.object, inMatchArm, inLoopExpr);
+            for (const idx of stmt.target.indices) walkExpr(idx, inMatchArm, inLoopExpr);
+          }
           walkExpr(stmt.value, inMatchArm, inLoopExpr);
           break;
         case "ExprStmt":
@@ -800,6 +793,15 @@ return class extends Base {
           if (stmt.second !== undefined && subtreeHasAwait(stmt, legal)) {
             refuseForm(stmt.span, "the zip 'for' (two sequences)", "loop one sequence and index the other");
           }
+          const walkForIterable = (it: ForIterable): void => {
+            if (it.kind === "expr") walkExpr(it.expr, inMatchArm, inLoopExpr);
+            else {
+              if (it.start !== undefined) walkExpr(it.start, inMatchArm, inLoopExpr);
+              if (it.end !== undefined) walkExpr(it.end, inMatchArm, inLoopExpr);
+            }
+          };
+          walkForIterable(stmt.iterable);
+          if (stmt.second !== undefined) walkForIterable(stmt.second.iterable);
           walkBlock(stmt.body, inMatchArm, inLoopExpr);
           if (subtreeHasAwait(stmt, legal)) {
             const iterable = stmt.iterable;
@@ -835,6 +837,13 @@ return class extends Base {
           walkBlock(expr, inMatchArm, inLoopExpr);
           break;
         case "IfExpr":
+          if (expr.letPattern !== undefined && subtreeHasAwait(expr, legal)) {
+            refuseForm(
+              expr.span,
+              "an 'await' under an 'if let'",
+              "bind the matched value to a plain 'let', spell the dispatch as 'if'/'else' over the tag, and await in the branches",
+            );
+          }
           walkExpr(expr.cond, inMatchArm, inLoopExpr);
           walkBlock(expr.thenBranch, inMatchArm, inLoopExpr);
           if (expr.elseBranch !== undefined) {
@@ -844,7 +853,19 @@ return class extends Base {
           if (subtreeHasAwaitInBranches(expr, legal)) ifNodes.push(expr);
           break;
         case "MatchExpr": {
+          walkExpr(expr.scrutinee, inMatchArm, inLoopExpr);
           for (const arm of expr.arms) {
+            if (arm.guard !== undefined) {
+              if (subtreeHasAwait(arm.guard, legal)) {
+                refuseForm(
+                  arm.guard.span,
+                  "an 'await' in a match guard",
+                  "evaluate the awaited expression into a binding before the match and test the binding in the guard",
+                );
+              } else {
+                walkExpr(arm.guard, inMatchArm, inLoopExpr);
+              }
+            }
             if (arm.body.kind === "BlockExpr") walkBlock(arm.body, true, inLoopExpr);
             else walkExpr(arm.body, true, inLoopExpr);
           }
@@ -886,6 +907,48 @@ return class extends Base {
         case "IndexExpr":
           walkExpr(expr.object, inMatchArm, inLoopExpr);
           for (const idx of expr.indices) walkExpr(idx, inMatchArm, inLoopExpr);
+          break;
+        case "SliceExpr":
+          if (expr.start !== undefined) walkExpr(expr.start, inMatchArm, inLoopExpr);
+          if (expr.end !== undefined) walkExpr(expr.end, inMatchArm, inLoopExpr);
+          walkExpr(expr.object, inMatchArm, inLoopExpr);
+          break;
+        case "RangeExpr":
+          if (expr.start !== undefined) walkExpr(expr.start, inMatchArm, inLoopExpr);
+          if (expr.end !== undefined) walkExpr(expr.end, inMatchArm, inLoopExpr);
+          break;
+        case "CastExpr":
+          walkExpr(expr.expr, inMatchArm, inLoopExpr);
+          break;
+        case "StructLitExpr":
+          for (const field of expr.fields) walkExpr(field.value, inMatchArm, inLoopExpr);
+          if (expr.base !== undefined) walkExpr(expr.base, inMatchArm, inLoopExpr);
+          break;
+        case "TupleExpr":
+          for (const elem of expr.elems) walkExpr(elem, inMatchArm, inLoopExpr);
+          break;
+        case "ArrayLitExpr":
+          for (const elem of expr.elems) walkExpr(elem, inMatchArm, inLoopExpr);
+          break;
+        case "MapLitExpr":
+          for (const entry of expr.entries) {
+            walkExpr(entry.key, inMatchArm, inLoopExpr);
+            walkExpr(entry.value, inMatchArm, inLoopExpr);
+          }
+          break;
+        case "SetLitExpr":
+          for (const elem of expr.elems) walkExpr(elem, inMatchArm, inLoopExpr);
+          break;
+        case "InterpStringExpr":
+          for (const part of expr.parts) {
+            if (part.kind === "expr") walkExpr(part.expr, inMatchArm, inLoopExpr);
+          }
+          break;
+        case "SpreadExpr":
+          walkExpr(expr.expr, inMatchArm, inLoopExpr);
+          break;
+        case "AwaitExpr":
+          walkExpr(expr.expr, inMatchArm, inLoopExpr);
           break;
         case "ClosureExpr":
           break;

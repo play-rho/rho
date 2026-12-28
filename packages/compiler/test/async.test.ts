@@ -956,6 +956,148 @@ describe("async: the await state machine", () => {
     assert.equal(run.stdout, "12 7 40 4 1 16 8 2 7 5 ab\n");
     assert.equal(run.live, 0, "the leak check answers zero");
   });
+
+  it("await-bearing expressions evaluate in every value position, leak-free", { timeout: 10_000 }, async () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "async fn w(n: i32) -> i32 {",
+      "  let r = await work(n);",
+      "  match r { Ok(v) => v, Err(_) => 0 }",
+      "}",
+      "fn take(x: i32) -> i32 { x + 1 }",
+      "struct S { x: i32, y: i32 }",
+      "impl S { fn get(self) -> i32 { self.x } }",
+      "async fn f(flag: bool) -> i32 {",
+      "  let r = await w(1);",
+      "  let a = take(if flag { let x = await w(r); x + 10 } else { 0 });",
+      "  let b = 100 + (if flag { let x = await w(r); x * 2 } else { 1 });",
+      "  let arr = [if flag { let x = await w(r); x } else { 0 }, 7];",
+      "  let st = S { x: if flag { let x = await w(r); x } else { 0 }, y: 4 };",
+      "  let tup = ((if flag { let x = await w(r); x } else { 0 }), 2);",
+      '  let map = { "a": (if flag { let x = await w(r); x } else { 0 }) };',
+      "  let idx = [10, 20, 30];",
+      "  let sel = idx[if flag { let x = await w(r); x } else { 0 }];",
+      '  let s = "v ${if flag { let y = await w(r); y } else { 0 }}";',
+      "  let fld = (if flag { let x = await w(r); S { x: x, y: 0 } } else { S { x: 0, y: 0 } }).x;",
+      "  let meth = (if flag { let x = await w(r); S { x: x, y: 0 } } else { S { x: 0, y: 0 } }).get();",
+      "  let m = match (if flag { let x = await w(r); x } else { 0 }) { 1 => 10, _ => 0 };",
+      "  let cl = ((if flag { let x = await w(r); x } else { 0 }) as i64) as i32;",
+      "  let neg = 0 - (if flag { let x = await w(r); x } else { 0 });",
+      "  let mut asn = 0;",
+      "  asn = if flag { let x = await w(r); x + 3 } else { 0 };",
+      "  let bl = take({ let x = await w(r); x + 1 });",
+      "  let bbox = if flag { let x = await w(r); x } else { 0 };",
+      "  let cond = if (if flag { let x = await w(r); x > 0 } else { false }) { 7 } else { 8 };",
+      "  let short = flag && (if flag { let x = await w(r); x > 0 } else { false });",
+      "  let shortv = if short { 11 } else { 22 };",
+      "  let scf = !flag && (if flag { let x = await w(r); x > 0 } else { false });",
+      "  let scfv = if scf { 99 } else { 22 };",
+      "  let base = S { x: 5, y: 6 };",
+      "  let upd = S { x: if flag { let x = await w(r); x + 40 } else { 0 }, ..base };",
+      "  let mut blk = 0;",
+      "  { let z = await w(r); blk = z + 4; };",
+      "  let opt: Option[i32] = Some(2);",
+      "  let iflet = if let Some(v) = (if flag { let x = await w(r); Some(x + 5) } else { Some(0) }) { v } else { 0 };",
+      '  println("${a} ${b} ${arr[0] + arr[1]} ${st.x + st.y} ${tup.0 + tup.1} ${map.len()} ${sel} ${s.len()} ${fld} ${meth} ${m} ${cl} ${neg} ${asn} ${bl} ${bbox} ${cond} ${shortv} ${scfv} ${upd.x + upd.y} ${blk} ${iflet}");',
+      "  a + b",
+      "}",
+      "async fn driver() -> i32 {",
+      "  let x = await f(true);",
+      "  x",
+      "}",
+      "fn main() -> i32 {",
+      "  driver();",
+      "  0",
+      "}",
+    ].join("\n");
+    const run = await runAsyncGuarded(source);
+    assert.equal(run.queueLeft, 0, "every host turn resolved");
+    assert.equal(
+      run.stdout,
+      "12 102 8 5 3 1 20 3 1 1 10 1 -1 4 3 1 7 11 22 47 5 6\n",
+    );
+    assert.equal(run.live, 0, "the leak check answers zero");
+  });
+
+  it("value expressions preserve evaluation order across an awaited operand", { timeout: 10_000 }, async () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "async fn w(n: i32) -> i32 {",
+      "  let r = await work(n);",
+      "  match r { Ok(v) => v, Err(_) => 0 }",
+      "}",
+      "fn take(x: i32) -> i32 { x + 1 }",
+      'fn g() -> i32 { println("g"); 10 }',
+      'fn h() -> i32 { println("h"); 20 }',
+      "async fn f() -> i32 {",
+      '  let r = g() + (if true { let a = await w(1); println("if"); a } else { 0 }) + h();',
+      '  let c = take(g()) + take(if true { let a = await w(1); println("if2"); a } else { 0 }) + take(h());',
+      '  println("${r} ${c}");',
+      "  r + c",
+      "}",
+      "async fn driver() -> i32 {",
+      "  let x = await f();",
+      "  x",
+      "}",
+      "fn main() -> i32 {",
+      "  driver();",
+      "  0",
+      "}",
+    ].join("\n");
+    const run = await runAsyncGuarded(source);
+    assert.equal(run.queueLeft, 0, "every host turn resolved");
+    assert.equal(run.stdout, "g\nif\nh\ng\nif2\nh\n31 34\n");
+    assert.equal(run.live, 0, "the leak check answers zero");
+  });
+
+  it("await-bearing expressions in loop headers and array loops resume, leak-free", { timeout: 10_000 }, async () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "async fn w(n: i32) -> i32 {",
+      "  let r = await work(n);",
+      "  match r { Ok(v) => v, Err(_) => 0 }",
+      "}",
+      "async fn f() -> i32 {",
+      "  let mut i = 0;",
+      "  while (if true { let a = await w(1); a > 0 } else { false }) {",
+      "    i += 1;",
+      "    if i > 1 { break; }",
+      "  }",
+      "  let mut s1 = 0;",
+      "  for x in (if true { let a = await w(1); [1, 2, 3] } else { [0] }) {",
+      "    let v = await w(x);",
+      "    s1 += v;",
+      "  }",
+      "  let mut s2 = 0;",
+      "  for x in 0..(if true { let a = await w(1); a + 2 } else { 0 }) {",
+      "    let v = await w(x);",
+      "    s2 += v;",
+      "  }",
+      "  let mut c = 0;",
+      "  let mut q = 0;",
+      "  outer: while (if true { let a = await w(1); a > 0 } else { false }) {",
+      "    c += 1;",
+      "    if c < 2 { continue outer; }",
+      "    q += c;",
+      "    break;",
+      "  }",
+      '  println("loops ${i} ${s1} ${s2} ${q}");',
+      "  i + s1 + s2 + q",
+      "}",
+      "async fn driver() -> i32 {",
+      "  let x = await f();",
+      "  x",
+      "}",
+      "fn main() -> i32 {",
+      "  driver();",
+      "  0",
+      "}",
+    ].join("\n");
+    const run = await runAsyncGuarded(source);
+    assert.equal(run.queueLeft, 0, "every host turn resolved");
+    assert.equal(run.stdout, "loops 2 6 3 2\n");
+    assert.equal(run.live, 0, "the leak check answers zero");
+  });
 });
 
 describe("async: the checked laws", () => {
@@ -1005,6 +1147,128 @@ describe("async: the checked laws", () => {
     assert.ok(
       result.diagnostics.some((d) => d.code === "E0252" && d.message.includes("match arm")),
       JSON.stringify(result.diagnostics),
+    );
+  });
+
+  it("a direct await in every value-expression position refuses with the statement-shape law", () => {
+    const header = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "struct S { x: i32 }",
+      "impl S { fn get(self) -> i32 { self.x } }",
+      "fn take(x: i32) -> i32 { x + 1 }",
+      "async fn f(flag: bool) -> i32 {",
+    ];
+    const footer = ["}", "fn main() -> i32 { 0 }"];
+    const bodies: [string, string[]][] = [
+      ["call argument", ["  let x = take(await work(1));", "  x"]],
+      ["binary operand", ["  let x = 1 + await work(1);", "  x"]],
+      ["array literal", ["  let xs = [await work(1), 2];", "  xs[0]"]],
+      ["struct literal", ["  let s = S { x: await work(1) };", "  s.x"]],
+      ["index expression", ["  let xs = [1, 2];", "  xs[await work(1)]"]],
+      ["if condition", ["  if await work(1) == 1 { 1 } else { 0 }"]],
+      ["method receiver", ["  let s = S { x: 1 };", "  (await work(1) as i32).abs()"]],
+      ["string interpolation", ['  let s = "${await work(1)}";', "  s.len()"]],
+      ["return value", ["  return await work(1);"]],
+      ["match scrutinee", ["  match await work(1) { 1 => 10, _ => 0 }"]],
+      ["cast operand", ["  (await work(1)) as i64 as i32"]],
+    ];
+    for (const [what, body] of bodies) {
+      const result = check([...header, ...body, ...footer].join("\n"));
+      assert.equal(result.ok, false, `${what}: expected a refusal`);
+      const hit = result.diagnostics.find((d) => d.code === "E0252");
+      assert.ok(hit !== undefined, `${what}: ${JSON.stringify(result.diagnostics)}`);
+      assert.ok(
+        hit.message.startsWith(
+          "'await' fills a statement — it is legal as a whole 'let' initializer ('let x = await f();'), a whole expression statement ('await f();'), or a whole assignment right side ('x = await f();'), each optionally under '?' ('await f()?')",
+        ),
+        `${what}: ${hit.message}`,
+      );
+    }
+  });
+
+  it("awaits under an if-let branch and in a match guard refuse with their named fixes", () => {
+    const ifLet = check([
+      'extern "host" async fn work(n: i32) -> i32;',
+      "async fn f() -> i32 {",
+      "  let o: Option[i32] = Some(3);",
+      "  if let Some(v) = o {",
+      "    let a = await work(v);",
+      "    a",
+      "  } else {",
+      "    0",
+      "  }",
+      "}",
+      "fn main() -> i32 { 0 }",
+    ].join("\n"));
+    assert.equal(ifLet.ok, false);
+    const ifLetHit = ifLet.diagnostics.find((d) => d.code === "E0252");
+    assert.ok(ifLetHit !== undefined, JSON.stringify(ifLet.diagnostics));
+    assert.equal(
+      ifLetHit.message,
+      "an 'await' under an 'if let' has no form inside an async fn yet — the state machine splits the body at each await, and an 'await' under an 'if let' splits it in ways the first cut does not lower; bind the matched value to a plain 'let', spell the dispatch as 'if'/'else' over the tag, and await in the branches",
+    );
+
+    const guard = check([
+      'extern "host" async fn work(n: i32) -> i32;',
+      "async fn f(flag: bool) -> i32 {",
+      "  let n = 1;",
+      "  match n {",
+      "    x if (if flag { let a = await work(1); a > 0 } else { false }) => x + 10,",
+      "    _ => 0,",
+      "  }",
+      "}",
+      "fn main() -> i32 { 0 }",
+    ].join("\n"));
+    assert.equal(guard.ok, false);
+    const guardHit = guard.diagnostics.find((d) => d.code === "E0252");
+    assert.ok(guardHit !== undefined, JSON.stringify(guard.diagnostics));
+    assert.equal(
+      guardHit.message,
+      "an 'await' in a match guard has no form inside an async fn yet — the state machine splits the body at each await, and an 'await' in a match guard splits it in ways the first cut does not lower; evaluate the awaited expression into a binding before the match and test the binding in the guard",
+    );
+  });
+
+  it("a nested await-bearing expression under an arm, a destructuring let or a loop still refuses by name", () => {
+    const arm = check([
+      'extern "host" async fn work(n: i32) -> i32;',
+      "async fn f(flag: bool) -> i32 {",
+      "  let n = 1;",
+      "  match n {",
+      "    1 => { let xs = [if flag { let a = await work(1); a } else { 0 }]; 0 }",
+      "    _ => 0,",
+      "  }",
+      "}",
+      "fn main() -> i32 { 0 }",
+    ].join("\n"));
+    assert.ok(
+      arm.diagnostics.some((d) => d.code === "E0252" && d.message.includes("match arm")),
+      JSON.stringify(arm.diagnostics),
+    );
+    const destructure = check([
+      'extern "host" async fn work(n: i32) -> i32;',
+      "async fn f(flag: bool) -> i32 {",
+      "  let (a, b) = if flag { let x = await work(1); (x, 2) } else { (0, 0) };",
+      "  a + b",
+      "}",
+      "fn main() -> i32 { 0 }",
+    ].join("\n"));
+    assert.ok(
+      destructure.diagnostics.some((d) => d.code === "E0252" && d.message.includes("destructuring 'let'")),
+      JSON.stringify(destructure.diagnostics),
+    );
+    const loop = check([
+      'extern "host" async fn work(n: i32) -> i32;',
+      "async fn f() -> i32 {",
+      "  loop {",
+      "    let a = await work(1);",
+      "    break a;",
+      "  }",
+      "}",
+      "fn main() -> i32 { 0 }",
+    ].join("\n"));
+    assert.ok(
+      loop.diagnostics.some((d) => d.code === "E0252" && d.message.includes("'loop' expression")),
+      JSON.stringify(loop.diagnostics),
     );
   });
 
