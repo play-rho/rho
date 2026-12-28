@@ -216,5 +216,37 @@ fn main() -> i32 {
   println(
     "${math.pow10(9) as i64 == 1000000000i64} ${math.pow10(18) as i64 == 1000000000000000000i64}",
   );
+  // math.log1p — the precision law the naive ln(1+x) loses (x small
+  // enough that 1+x rounds to 1 still answers x), and the domain edges:
+  // -1 answers -inf, anything below -1 NaN, the zeros themselves.
+  println(math.log1p(1e-17));
+  println(math.log1p(0 - 1.0));
+  println(math.log1p(0 - 2.0));
+  println(math.log1p(0.0));
+  println(math.log1p(0.0 / (0 - 1.0)));
+  // math.cbrt — the exact cubes, the oddness law, the seed binade's
+  // non-cube against the JS oracle's spelling.
+  println(math.cbrt(27.0));
+  println(math.cbrt(0 - 8.0));
+  println(math.cbrt(2.0));
+  // math.hypot — the exact triple, the rescale that survives 1e300
+  // without overflowing, the infinite argument that beats a NaN, and
+  // the signed zeros' +0.
+  println(math.hypot(3.0, 4.0));
+  println(math.hypot(1e300, 1e300));
+  println(math.hypot(1.0 / 0.0, 0.0 / 0.0));
+  println(math.hypot(0 - 0.0, 0 - 0.0));
+  // math.erf — the doc's committed values, the oddness law around them,
+  // and the guards: even 1 at the infinities, the signed zero, NaN.
+  println(math.erf(1.0));
+  println(math.erf(0 - 1.0));
+  println(math.erf(0.5));
+  println(math.erf(0 - 0.5));
+  println(math.erf(2.0));
+  println(math.erf(0 - 2.0));
+  println(math.erf(1.0 / 0.0));
+  println(math.erf(0 - 1.0 / 0.0));
+  println(math.erf(0.0 / (0 - 1.0)));
+  println(math.erf(0.0 / 0.0));
   0
 }
