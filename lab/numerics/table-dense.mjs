@@ -205,6 +205,7 @@ function denseInPlaceRow({ mod, ty, op, call, k, plainStep, jsStep, smalls, note
     bound: "memory",
     floors: ["parity"],
     smalls: smalls ?? false,
+    repsLocked: repsLocked ?? false,
     ...(note !== undefined ? { note } : {}),
     driver: {
       imports: [`import "ndarray/numeric";`, `import "ndarray/array";`],
@@ -549,6 +550,7 @@ denseInPlaceRow({
   op: "mulScalarInto",
   call: "numeric.mulScalarInto(a, a, 0.75)",
   k: 0.75,
+  repsLocked: true,
   plainStep: "out2[i] = out2[i] * 0.75;",
   jsStep: (v) => fr(v * 0.75),
   note: "the steady-state in-place scale through the aliased Into spelling (the output handle is the operand): the values decay along the same exact f32 chain on every arm; the pass evolves the array cumulatively, so the checksum is a function of the rep count — the row's legs run the SAME rep count and the cross-engine law compares like with like",

@@ -1,0 +1,32 @@
+{
+  "record": "macIntoC128's V8-vs-wasmtime checksum divergence — the cross-engine bit law never broke: the census's wasmtime leg ran the accumulating driver at 40x the rep count (16000 vs 400 passes), the two legs compared different programs, and both engines' modules answer bit-identically at equal reps",
+  "date": "2026-12-29",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpu": "Apple M4 Pro"
+  },
+  "flag": "the batch gate red on `kernels/cmath.macIntoC128-f64@n=4096: the cross-engine bit law fails — V8 ck=-1738389456165011456 vs wasmtime ck=8142367388797501440` (numerics-run.mjs's takeCensus, the wasmtime leg present); the divergence predates the 2026-12-29 merge wave — the hole was born with the like-with-like mechanism itself (cc2080e90, 2026-12-28, which locked bytes.addInto and densef32.scaleInPlace and missed the cmath mac rows)",
+  "diagnosis": {
+    "fill": "the census driver's fill is exact integers (a=(3,4), b=(1,2), z starts (1,1)); every product and sum is exact in f64, so no arm rounds anywhere and two IEEE-compliant engines must agree bit for bit on the same program",
+    "emission": "the compiled macCore128 carries no relaxed-simd op at all (wasm2wat: zero `relaxed` opcodes): mulWindow128 is f64x2.extract_lane x4, f64.mul x2 + f64.sub (the real part), f64.mul x2 + f64.add (the imaginary part), splat/replace_lane; the MAC is `call $cmath.mulWindow128` + `f64x2.add` — plain deterministic wasm",
+    "mechanism": "the into-driver's rep loop never resets the accumulator (macIntoC128 accumulates into z across passes), so the last pass's output is a function of the rep count; repsFor() scales the wasmtime leg's reps by 40 (400 -> 16000) unless the row carries repsLocked. V8's 400-pass accumulator cell reads (-1999, 4001); wasmtime's 16000-pass cell reads (-79999, 160001) — different values, different bit sums, zero engine nondeterminism",
+    "verification": [
+      "same driver, reps=400: V8 ck=-1738389456165011456, wasmtime ck=-1738389456165011456 (byte-identical)",
+      "same driver, reps=16000: V8 ck=8142367388797501440, wasmtime ck=8142367388797501440 (byte-identical; wasmtime's gate number is exactly the 16000-pass answer)",
+      "the two flagged checksums are precisely the two rep counts' answers — the engines never disagreed"
+    ]
+  },
+  "verdict": "(a)-family law gap, in the census harness — NOT relaxed-simd emission (none exists), NOT V8 constant folding (runtime values), NOT a -0/NaN-payload law (the exact-integer fill meets no rounding seam): the cross-engine law compares like with like only at equal rep counts, and the cmath mac rows are cumulative without repsLocked",
+  "cure": [
+    "lab/numerics/table-cmath.mjs: cmathRow accepts and forwards repsLocked; macIntoC128-f64 and macIntoC64-f32 carry repsLocked: true — both legs run the same rep count",
+    "lab/numerics/table-dense.mjs: denseInPlaceRow now forwards the repsLocked param cc2080e90 added to its signature but never forwarded (mulScalarInto ran unlocked despite the commit message's claim — its f32 decay self-stabilizes at 0.0 so the law held by luck); mulScalarInto passes repsLocked: true",
+    "lab/numerics/schema.mjs + numerics-run.mjs: the exactness law and the census method name the like-with-like clause (a cumulative pass makes the checksum a function of the rep count; such rows carry repsLocked; a rep-count mismatch between the legs is a protocol artifact, never an engine divergence)"
+  ],
+  "pins": [
+    "tools/numerics.test.mjs 'numerics: the cumulative rows' cross-engine law compares like with like': the named cumulative set (macIntoC128-f64, macIntoC64-f32, mulScalarInto-f32, addInto-byte) must carry repsLocked; and live: the macIntoC128 driver at reps=400 answers byte-identical checksums under V8 and wasmtime (equal), while reps=401 moves the V8 checksum (the rep-count dependence the lock exists for)",
+    "post-cure census legs under wasmtime (numerics-run.mjs --only, rounds=1, wasmtime-rounds=1): macIntoC128-f64@n=4096 ck=-1738389456165011456 with repsWt=400 (wasmtime leg agreed, exit 0); macIntoC64-f32@n=4096 ck=718316503040 (exit 0); numeric.mulScalarInto-f32@n=4096 ck=8192 (exit 0); bytes.addInto-byte@n=4096 ck=491520 (exit 0, the pre-existing lock unregressed)"
+  ],
+  "supersedes": [],
+  "reading": "the exactness law's cross-engine clause needed its like-with-like half spelled; the language's determinism promise holds — every rho module this census compiles answers the same bits under V8 and wasmtime when handed the same program"
+}
