@@ -843,6 +843,11 @@ export function elideBoundsChecks(
   module: IrModule,
   compoundConditions = true,
   analyses?: AnalysisCache,
+  /** The subset of functions the walk may touch (the oir pipeline's
+   * per-function fallback keys the legacy treatment to exactly the
+   * functions its conversion bailed on — the converted ones are done).
+   * Undefined walks every function, as always. */
+  only?: Set<IrFunc>,
 ): void {
   // A user function sharing a helper's name would make a rename redirect the
   // call into user code; such a module simply keeps its checks.
@@ -852,6 +857,7 @@ export function elideBoundsChecks(
   // conversion bails answers undefined, which vetoes nothing.
   const facts = oirFacts(module, analyses);
   for (const fn of module.funcs) {
+    if (only !== undefined && !only.has(fn)) continue;
     const counts: number[] = [];
     // Length knowledge can only come from a length read, a collection
     // allocation, or a slice view (whose len word is a groupGet on a
