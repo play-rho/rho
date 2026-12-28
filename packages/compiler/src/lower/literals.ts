@@ -63,7 +63,7 @@ import {
  arrayElemSuffix,
  arrayElemTag,
  isUnitType,
- slotSuffix,
+ mapValueSuffix,
  wideSlotSuffix,
 } from "./shared.js";
 import type { LowererCtor } from "./core.js";
@@ -1436,7 +1436,7 @@ return class extends Base {
         const vHeapFlag = this.emitConstI32(vHeap ? 1 : 0, "vHeap");
         this.emitLiteralCall(
           undefined,
-          `rho_map_set${slotSuffix(val)}_c`,
+          `rho_map_set${mapValueSuffix(val)}_c`,
           [recv.index, staged.clone.index, staged.h.index, staged.eq.index, value.index, vHeapFlag.index],
           [undefined, undefined, undefined, undefined, this.f32ArgConv(val), undefined],
         );
@@ -1448,7 +1448,7 @@ return class extends Base {
       const vHeapFlag = this.emitConstI32(vHeap ? 1 : 0, "vHeap");
       this.emitLiteralCall(
         undefined,
-        `rho_map_set${slotSuffix(val)}`,
+        `rho_map_set${mapValueSuffix(val)}`,
         [
           recv.index,
           ...keyArgs.args,
