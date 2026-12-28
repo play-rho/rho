@@ -2,7 +2,6 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { compile, instantiateRho, verifyRcBalance } from "../src/index.js";
 import type { IrFunc, IrLocal, IrModule } from "../src/index.js";
-};
 
 // The inlined-callee straddle: a `?` carrier (any let-bound match result) is
 // declared before its discrimination, and an inlined callee's early-exit
@@ -246,19 +245,21 @@ function heapLocal(index: number, name: string): IrLocal {
 }
 
 function scalarLocal(index: number, name: string): IrLocal {
-  return { index, name, type: { kind: "prim", name: "i32" }, wasm: "i32", heap: false, isParam: false, isTemp: false };
+  return { index, name, type: { kind: "prim", name: "i32", wasm: "i32", heap: false }, wasm: "i32", heap: false, isParam: false, isTemp: false };
 }
 
 function unitFn(name: string, locals: IrLocal[], body: IrFunc["body"]): IrModule {
   return {
     structs: [],
     enums: [],
+    stringPool: { bytes: new Uint8Array(0), entries: new Map() },
+    heapStart: 0,
     funcs: [
       {
         name,
         params: [],
         locals,
-        retType: { kind: "prim", name: "unit" },
+        retType: { kind: "prim", name: "unit", wasm: "none", heap: false },
         wasmRet: "none",
         body,
       },
