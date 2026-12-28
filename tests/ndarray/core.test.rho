@@ -16,6 +16,7 @@
 import "kernels/protocol";
 import "ndarray/array";
 import "ndarray/storage";
+import "std/complex";
 import "std/memory";
 import "std/test";
 
@@ -76,6 +77,13 @@ fn shapeIs(mut s: test.Suite, label: string, got: Array[i32], want: Array[i32]) 
 }
 
 // ----------------------------------------------------------------- main --
+
+// A computed zero: the zero-step slice refusal's spelling — the range
+// walk refuses a literal zero step at compile time, so the runtime
+// refusal rides a call's answer.
+fn zeroI() -> i32 {
+  return 0;
+}
 
 fn main() -> i32 {
   let mut s = test.suite();
@@ -384,6 +392,379 @@ fn main() -> i32 {
     Err(_) => return 1,
   };
   s.eq("i64 display", "[0, 0]", array.display(si64));
+
+  // -------------------------------------- the cell/store introspection --
+
+  // The store-slot reads: the protocol's own row law named once per row —
+  // one slot per cell on every whole-cell store, two on the packed narrow
+  // integers — and a run of n cells riding n slots each. The widths ride
+  // the row's own WIDTH.
+  s.eq("slotWidth f64", 1, array.slotWidth[f64]());
+  s.eq("slotWidth f32", 1, array.slotWidth[f32]());
+  s.eq("slotWidth i16", 2, array.slotWidth[i16]());
+  s.eq("slotWidth u16", 2, array.slotWidth[u16]());
+  s.eq("slotWidth byte", 1, array.slotWidth[byte]());
+  s.eq("slotWidth i32", 1, array.slotWidth[i32]());
+  s.eq("slotWidth bool", 1, array.slotWidth[bool]());
+  s.eq("slotWidth f16", 1, array.slotWidth[f16]());
+  s.eq("runSlots f64", 5, array.runSlots[f64](5));
+  s.eq("runSlots i16", 10, array.runSlots[i16](5));
+  s.eq("runSlots byte empty", 0, array.runSlots[byte](0));
+  let wA = match array.zeros[f64]([2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let wI = match array.zeros[i16]([2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth f64", 8, array.cellWidth[f64](wA));
+  s.eq("cellWidth i16", 2, array.cellWidth[i16](wI));
+  let wB = match array.maskFromBytes(Array.new(6, 1), [2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth bool", 1, array.cellWidth[bool](wB));
+  let wW = match array.zeros[complex.Complex128]([2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth complex128", 16, array.cellWidth[complex.Complex128](wW));
+  // cellTotal: the shape's row-major product, read off the handle's own
+  // tables — the views answer their window, a rank-0 handle one, an
+  // empty axis zero, and the product takes no part in the strides.
+  s.eq("cellTotal of the whole", 6, array.cellTotal(wA));
+  s.eq("cellTotal of the transpose view", 6, array.cellTotal(array.transpose(wA)));
+  s.eq("len is cellTotal", array.len(wA), array.cellTotal(wA));
+  let wRow = match array.row(wA, 1) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("cellTotal of a row view", 3, array.cellTotal(wRow));
+  let wZero = match array.zeros[f64]([]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("cellTotal of a rank-0 handle", 1, array.cellTotal(wZero));
+  let wEmpty = match array.zeros[f64]([0, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("cellTotal of an empty axis", 0, array.cellTotal(wEmpty));
+  // sameShape: the elementwise shape gate — rank then every dimension,
+  // the strides and the rows taking no part, and the gate answers across
+  // two rows of the dtype table.
+  let wSameI = match array.zeros[i32]([2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.isTrue("sameShape across the rows", array.sameShape(wA, wSameI));
+  s.isTrue("sameShape with itself", array.sameShape(wA, wA));
+  s.isTrue("sameShape refuses a rank difference", !array.sameShape(wA, wZero));
+  let wThree = match array.zeros[f64]([2, 3, 1]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.isTrue("sameShape refuses a rank-3", !array.sameShape(wA, wThree));
+  let wWide = match array.zeros[f64]([3, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.isTrue("sameShape refuses a swapped shape", !array.sameShape(wA, wWide));
+  let wEmptyI = match array.zeros[i16]([0, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.isTrue("sameShape over the empty shapes", array.sameShape(wEmpty, wEmptyI));
+
+  // ------------------------------------------ the fallback read family --
+
+  // The typed pair's fallback voice: the element where tryGet answers
+  // Some, the fallback where it answers None — the negative law
+  // (-1 the last cell along the axis) riding every arity, and the wrong
+  // rank answering None, never the trap.
+  let r1 = build[i32]([7, 8, 9], [3]);
+  s.eq("getOr1 hit", 7, array.getOr1(r1, 0, 0 - 1));
+  s.eq("getOr1 negative", 9, array.getOr1(r1, 0 - 1, 0 - 1));
+  s.eq("getOr1 miss", 0 - 1, array.getOr1(r1, 3, 0 - 1));
+  let r2 = build[i32]([0, 1, 2, 3, 4, 5], [2, 3]);
+  s.eq("getOr2 hit", 5, array.getOr2(r2, 1, 2, 0 - 1));
+  s.eq("getOr2 negatives", 4, array.getOr2(r2, 0 - 1, 0 - 2, 0 - 1));
+  s.eq("getOr2 miss", 0 - 1, array.getOr2(r2, 2, 0, 0 - 1));
+  s.eq("getOr2 rank miss", 0 - 1, array.getOr2(r1, 0, 0, 0 - 1));
+  let r3 = build[i32]([0, 1, 2, 3, 4, 5, 6, 7], [2, 2, 2]);
+  s.eq("getOr3 hit", 7, array.getOr3(r3, 1, 1, 1, 0 - 1));
+  s.eq("getOr3 negative", 3, array.getOr3(r3, 0, 0 - 1, 1, 0 - 1));
+  s.eq("getOr3 miss", 0 - 1, array.getOr3(r3, 0, 2, 0, 0 - 1));
+  let r4 = build[i32](
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
+    [2, 3, 2, 2],
+  );
+  s.eq("getOr4 hit", 22, array.getOr4(r4, 1, 2, 1, 0, 0 - 1));
+  s.eq("getOr4 negative", 20, array.getOr4(r4, 1, 0 - 1, 0, 0, 0 - 1));
+  s.eq("getOr4 miss", 0 - 1, array.getOr4(r4, 0, 0, 0, 2, 0 - 1));
+  match array.tryGet4(r4, 1, 2, 1, 0) {
+    Some(v) => s.eq("tryGet4 hit", 22, v),
+    None => s.isTrue("tryGet4 hit answered Some", false),
+  }
+  match array.tryGet4(r4, 0, 0, 0, 2) {
+    None => s.isTrue("tryGet4 miss answers None", true),
+    Some(_) => s.isTrue("tryGet4 miss answered Some", false),
+  }
+  match array.tryGet4(r4, 2, 0, 0, 0) {
+    None => s.isTrue("tryGet4 out of range answers None", true),
+    Some(_) => s.isTrue("tryGet4 out of range answered Some", false),
+  }
+  match array.tryGet4(r2, 0, 0, 0, 0) {
+    None => s.isTrue("tryGet4 over a rank-2 answers None", true),
+    Some(_) => s.isTrue("tryGet4 over a rank-2 answered Some", false),
+  }
+  match array.tryGet4(r4, 1, 0 - 1, 0, 0) {
+    Some(v) => s.eq("tryGet4 negative", 20, v),
+    None => s.isTrue("tryGet4 negative answered Some", false),
+  }
+
+  // ---------------------------------------------------- the axis walk --
+
+  // axisIter: the views along one axis, the axis dropped and the rest
+  // keeping their order; the offset moves by the axis's own stride. A
+  // bad axis (past the end, or past the far end under the negative law)
+  // refuses naming the axis as written.
+  let aw = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [3, 2]);
+  let mut it0 = match array.axisIter(aw, 0) {
+    Ok(x) => x,
+    Err(e) => {
+      s.isTrue("axisIter 0 answered Ok (${storage.errText(e)})", false);
+      return s.exitCode();
+    },
+  };
+  {
+    let mut k = 0;
+    let mut rowsOk = true;
+    let mut walking = true;
+    let mut endedNone = false;
+    let want = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+    while walking {
+      match it0.next() {
+        Some(v) => {
+          if array.rank(v) != 1 || array.cellTotal(v) != 2 {
+            rowsOk = false;
+          }
+          let xs = match array.toArray(v) {
+            Ok(t) => t,
+            Err(_) => return 1,
+          };
+          if xs.len() != 2 || xs[0] != want[k * 2] || xs[1] != want[k * 2 + 1] {
+            rowsOk = false;
+          }
+          k += 1;
+        },
+        None => {
+          endedNone = true;
+          walking = false;
+        },
+      }
+    }
+    s.eq("the axis-0 walk visits the three rows", 3, k);
+    s.isTrue("the axis-0 walk answers the rows in order, ending in None", rowsOk && endedNone);
+  }
+  let mut it1 = match array.axisIter(aw, 1) {
+    Ok(x) => x,
+    Err(_) => {
+      s.isTrue("axisIter 1 answered Ok", false);
+      return s.exitCode();
+    },
+  };
+  {
+    let mut k = 0;
+    let mut cols = 0.0;
+    let mut shapeOk = true;
+    let mut walking = true;
+    while walking {
+      match it1.next() {
+        Some(v) => {
+          if array.rank(v) != 1 || array.cellTotal(v) != 3 {
+            shapeOk = false;
+          }
+          let xs = match array.toArray(v) {
+            Ok(t) => t,
+            Err(_) => return 1,
+          };
+          cols += xs[0] + xs[1] + xs[2];
+          k += 1;
+        },
+        None => {
+          walking = false;
+        },
+      }
+    }
+    s.eq("the axis-1 walk visits the two columns", 2, k);
+    s.isTrue("the axis-1 view keeps the rest and answers the columns", shapeOk && cols == 21.0);
+  }
+  // The negative axis names the last one.
+  let mut itN = match array.axisIter(aw, 0 - 1) {
+    Ok(x) => x,
+    Err(_) => {
+      s.isTrue("axisIter -1 answered Ok", false);
+      return s.exitCode();
+    },
+  };
+  {
+    let mut k = 0;
+    let mut walking = true;
+    while walking {
+      match itN.next() {
+        Some(_) => {
+          k += 1;
+        },
+        None => {
+          walking = false;
+        },
+      }
+    }
+    s.eq("the negative axis walks the columns", 2, k);
+  }
+  match array.axisIter(aw, 2) {
+    Err(e) => match e {
+      storage.NdError.BadAxis(axis) => s.eq("axisIter past the end refuses naming it", 2, axis),
+      _ => s.isTrue("axisIter past the end: wrong variant", false),
+    },
+    Ok(_) => s.isTrue("axisIter past the end answered Ok", false),
+  }
+  match array.axisIter(aw, 0 - 3) {
+    Err(e) => match e {
+      storage.NdError.BadAxis(axis) => s.eq("axisIter past the far end refuses naming it", 0 - 3, axis),
+      _ => s.isTrue("axisIter past the far end: wrong variant", false),
+    },
+    Ok(_) => s.isTrue("axisIter past the far end answered Ok", false),
+  }
+  // The walk rides a strided view's own tables: the transposed handle's
+  // axis 0 walks its rows through the transposed strides.
+  let awT = array.transpose(aw);
+  let mut itT = match array.axisIter(awT, 0) {
+    Ok(x) => x,
+    Err(_) => {
+      s.isTrue("axisIter over the transpose answered Ok", false);
+      return s.exitCode();
+    },
+  };
+  {
+    let mut k = 0;
+    let mut colsOk = true;
+    let mut walking = true;
+    let want = [1.0, 3.0, 5.0, 2.0, 4.0, 6.0];
+    while walking {
+      match itT.next() {
+        Some(v) => {
+          let xs = match array.toArray(v) {
+            Ok(t) => t,
+            Err(_) => return 1,
+          };
+          if xs.len() != 3 || xs[0] != want[k * 3] || xs[1] != want[k * 3 + 1] ||
+            xs[2] != want[k * 3 + 2] {
+            colsOk = false;
+          }
+          k += 1;
+        },
+        None => {
+          walking = false;
+        },
+      }
+    }
+    s.eq("the transposed walk visits the two rows", 2, k);
+    s.isTrue("the transposed walk answers the columns", colsOk);
+  }
+
+  // -------------------------------------------------- the range slice --
+
+  // sliceRanges: one range per axis, the range law's own endpoints. The
+  // step rides per axis (the strides multiply), a negative step walks
+  // the axis reversed with its own first cell at the twin's top index,
+  // the inclusive end is visited, and a fresh handle comes back sharing
+  // the cells.
+  let sm = build[f64]([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0], [4, 3]);
+  match array.sliceRanges(sm, [0..4, 0..3]) {
+    Ok(v) => cellsMatch(s, "the whole-range slice answers the whole", v, [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0]),
+    Err(_) => s.isTrue("the whole-range slice refused", false),
+  }
+  match array.sliceRanges(sm, [(0..4).step(2), 0..3]) {
+    Ok(v) => {
+      shapeIs(s, "the stepped slice shape", array.shape(v), [2, 3]);
+      cellsMatch(s, "the stepped slice rows 0 and 2", v, [0.0, 1.0, 2.0, 6.0, 7.0, 8.0]);
+    },
+    Err(_) => s.isTrue("the stepped slice refused", false),
+  }
+  match array.sliceRanges(sm, [0..4, (0..3).step(2)]) {
+    Ok(v) => {
+      shapeIs(s, "the column-step slice shape", array.shape(v), [4, 2]);
+      cellsMatch(
+        s,
+        "the column-step slice cols 0 and 2",
+        v,
+        [0.0, 2.0, 3.0, 5.0, 6.0, 8.0, 9.0, 11.0],
+      );
+    },
+    Err(_) => s.isTrue("the column-step slice refused", false),
+  }
+  // The descending walk: the twin's indices reversed, the view's first
+  // cell at the top index.
+  match array.sliceRanges(sm, [0..4, (0..3).rev()]) {
+    Ok(v) => {
+      shapeIs(s, "the reversed slice shape", array.shape(v), [4, 3]);
+      cellsMatch(
+        s,
+        "the reversed slice walks the columns descending",
+        v,
+        [2.0, 1.0, 0.0, 5.0, 4.0, 3.0, 8.0, 7.0, 6.0, 11.0, 10.0, 9.0],
+      );
+    },
+    Err(_) => s.isTrue("the reversed slice refused", false),
+  }
+  // The inclusive end is visited; the negative start counts from the far
+  // end; a range with unset endpoints rides the axis's own bounds.
+  match array.sliceRanges(sm, [1..=2, 0..3]) {
+    Ok(v) => {
+      shapeIs(s, "the inclusive slice shape", array.shape(v), [2, 3]);
+      cellsMatch(s, "the inclusive slice rows 1 and 2", v, [3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
+    },
+    Err(_) => s.isTrue("the inclusive slice refused", false),
+  }
+  match array.sliceRanges(sm, [-2..4, 0..3]) {
+    Ok(v) => cellsMatch(s, "the negative-start slice rows 2 and 3", v, [6.0, 7.0, 8.0, 9.0, 10.0, 11.0]),
+    Err(_) => s.isTrue("the negative-start slice refused", false),
+  }
+  match array.sliceRanges(sm, [Range { start: 0, end: 0, step: 1, flags: 0 }, 0..3]) {
+    Ok(v) => cellsMatch(s, "the unset-endpoint slice rides the axis bounds", v, [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0]),
+    Err(_) => s.isTrue("the unset-endpoint slice refused", false),
+  }
+  // The refusals: a zero step is order-dependent and refuses naming the
+  // axis (the zero spelled through a call, the literal refusing at
+  // compile time), a foreign range list refuses the rank, a range off
+  // the axis refuses naming the axis.
+  match array.sliceRanges(sm, [(0..3).step(zeroI()), 0..3]) {
+    Err(e) => match e {
+      storage.NdError.ZeroStrideWrite(axis) => s.eq("the zero-step slice refuses naming the axis", 0, axis),
+      _ => s.isTrue("the zero-step slice: wrong variant", false),
+    },
+    Ok(_) => s.isTrue("the zero-step slice answered Ok", false),
+  }
+  match array.sliceRanges(sm, [0..4]) {
+    Err(e) => match e {
+      storage.NdError.RankMismatch(want, got) => {
+        s.eq("the short range list refuses the rank", 2, want);
+        s.eq("the short range list got", 1, got);
+      },
+      _ => s.isTrue("the short range list: wrong variant", false),
+    },
+    Ok(_) => s.isTrue("the short range list answered Ok", false),
+  }
+  match array.sliceRanges(sm, [0..9, 0..3]) {
+    Err(e) => match e {
+      storage.NdError.OutOfBounds(axis, _, _) => s.eq("the off-axis range refuses naming the axis", 0, axis),
+      _ => s.isTrue("the off-axis range: wrong variant", false),
+    },
+    Ok(_) => s.isTrue("the off-axis range answered Ok", false),
+  }
 
   // ------------------------------------------------- the allocation pin --
 

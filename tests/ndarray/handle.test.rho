@@ -20,8 +20,10 @@
 // slice scope law — one root view, re-slices beside it, a loop body a
 // scope per iteration.
 
+import "kernels/shared";
 import "ndarray/array";
 import "ndarray/storage";
+import "std/atomic";
 import "std/memory";
 import "std/test";
 
@@ -535,6 +537,11 @@ fn main() -> i32 {
     Ok(_) => s.isTrue("a rank-9 shared shape refuses", false),
   }
 
+  // --------------------------------- the buffer serial + the span doors --
+
+  bufferSerialChecks(s);
+  spanDoorChecks(s);
+
   // ------------------------------------- the borrowing doors' own pins --
   // The doors allocate nothing; the slice scope law's shapes compile and
   // read the right cells. The trap-voiced refusals (a non-contiguous
@@ -637,6 +644,154 @@ fn pinOwningChecksI32(mut s: test.Suite, im: array.NdArray[i32]) {
       s.eq("the i32 pinned cells are the buffer's own", 90, im[0, 0]);
     },
   }
+}
+
+// The shared span's typed cell doors (the threads build alone): the raw
+// elem*WIDTH load/store pair the handle's shared face and the span
+// kernels ride, over every Real row the doors serve. One arena at the
+// region's head hands out the spans; one 64-byte span carries all six
+// rows at element offsets laid out so no two widths share bytes, which
+// pins the element-offset stepping of every row's own WIDTH on the same
+// bytes. The doors carry no staleness gate of their own — the caller
+// owns it — so the stale-span law is pinned at the handle's typed
+// doors: after the arena reclaims the frame, the handle answers
+// SpanStale and never the new occupant's bytes, while the raw door
+// over the FRESH span answers its own cell.
+#[cfg(threads)]
+fn spanDoorChecks(mut s: test.Suite) {
+  let region = atomic.regionBase();
+  let arena = shared.arenaInit(region + 64, 16384 - 64);
+  let span = match arena.alloc(64) {
+    Ok(v) => storage.makeShared(v.base, v.byteLen, v.generation, v.arena),
+    Err(_) => {
+      s.isTrue("the span arena handed out 64 bytes", false);
+      return;
+    },
+  };
+  // f64 at elements 0 and 1 — the pair pins the eight-byte step.
+  array.spanCellStore[f64](span, 0, 1.5);
+  array.spanCellStore[f64](span, 1, 2.5);
+  s.eq("f64 load 0", 1.5, array.spanCellLoad[f64](span, 0));
+  s.eq("f64 load 1 (the elem law)", 2.5, array.spanCellLoad[f64](span, 1));
+  // f32 at element 4 (bytes 16..19): a value whose exact bits only the
+  // f32 load can answer back.
+  let f32v: f32 = 0.1f32;
+  array.spanCellStore[f32](span, 4, f32v);
+  let f32back: f32 = array.spanCellLoad[f32](span, 4);
+  s.isTrue("f32 round trip keeps the bits", f32back.toBits() == f32v.toBits());
+  // i64 at element 5 (bytes 40..47): the signed minimum.
+  let i64min: i64 = 0 - 9223372036854775807i64 - 1;
+  array.spanCellStore[i64](span, 5, i64min);
+  let i64back: i64 = array.spanCellLoad[i64](span, 5);
+  s.eq("i64 round trip", i64min, i64back);
+  // i32 at element 7 (bytes 28..31): the signed minimum.
+  let i32min: i32 = 0 - 2147483647 - 1;
+  array.spanCellStore[i32](span, 7, i32min);
+  let i32back: i32 = array.spanCellLoad[i32](span, 7);
+  s.eq("i32 round trip", i32min, i32back);
+  // u32 at element 8 (bytes 32..35): the full word rides the bit route.
+  let u32max: u32 = 4294967295;
+  array.spanCellStore[u32](span, 8, u32max);
+  let u32back: u32 = array.spanCellLoad[u32](span, 8);
+  s.eq("u32 round trip", u32max, u32back);
+  // u64 at element 6 (bytes 48..55): the wide word, same route.
+  let u64v: u64 = 1234567890123456789;
+  array.spanCellStore[u64](span, 6, u64v);
+  let u64back: u64 = array.spanCellLoad[u64](span, 6);
+  s.eq("u64 round trip", u64v, u64back);
+  // The neighbors' bytes took no part: element 1's f64 still reads 2.5
+  // after the four narrow writes beside it.
+  s.eq("the neighboring f64 took no part", 2.5, array.spanCellLoad[f64](span, 1));
+  // The handle's typed face meets the raw door over the same span: the
+  // shared handle reads what the raw store wrote, and its write lands
+  // where the raw load reads.
+  let mut sh = match array.fromShared[f64](span, [8]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("fromShared over the live span answered Ok (${storage.errText(e)})", false);
+      return;
+    },
+  };
+  match sh.sharedGetFlat(0) {
+    Ok(v) => s.eq("the handle reads the span's bytes", 1.5, v),
+    Err(e) => s.isTrue("the handle's shared read refused (${storage.errText(e)})", false),
+  }
+  match sh.sharedSetFlat(1, 9.5) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("the handle's shared write refused (${storage.errText(e)})", false),
+  }
+  s.eq("the write through the handle lands in the span", 9.5, array.spanCellLoad[f64](span, 1));
+  // The staleness law at the typed doors: the arena reclaims the frame,
+  // every span of it reads stale — the handle answers SpanStale, never
+  // a dangling access.
+  arena.reset();
+  match sh.sharedGetFlat(0) {
+    Err(e) => s.eq("the stale span's typed door refuses SpanStale", 15, storage.errCode(e)),
+    Ok(_) => s.isTrue("the stale span's typed door answered Ok", false),
+  }
+  match array.cellsOf(sh) {
+    Err(e) => s.eq("the stale cells door refuses SpanStale", 15, storage.errCode(e)),
+    Ok(_) => s.isTrue("the stale cells door answered Ok", false),
+  }
+  // A fresh hand-out lands over the old bytes with a fresh generation:
+  // the fresh span answers its own door, and the stale handle still
+  // refuses — the stale generation never names the new occupant.
+  let fresh = match arena.alloc(64) {
+    Ok(v) => storage.makeShared(v.base, v.byteLen, v.generation, v.arena),
+    Err(_) => {
+      s.isTrue("the reset arena handed out again", false);
+      return;
+    },
+  };
+  array.spanCellStore[f64](fresh, 0, 7.25);
+  s.eq("the fresh span answers its own door", 7.25, array.spanCellLoad[f64](fresh, 0));
+  match sh.sharedGetFlat(0) {
+    Err(e) => s.eq("the stale handle still refuses over the new occupant", 15, storage.errCode(e)),
+    Ok(_) => s.isTrue("the stale handle read the new occupant's bytes", false),
+  }
+}
+
+#[cfg(not(threads))]
+fn spanDoorChecks(mut s: test.Suite) {
+  // The span doors are the threads build's own face; nothing to pin in a
+  // build without the shared region.
+}
+
+// The buffer's birth serial: identity for sameBuffer, nothing else —
+// stable across the reads, shared by every handle over one buffer, and
+// distinct between two live buffers (the counter never reuses a value
+// while both live).
+fn bufferSerialChecks(mut s: test.Suite) {
+  let b1 = match array.from[f64]([1.0, 2.0], [2]) {
+    Ok(v) => v,
+    Err(_) => return,
+  };
+  let b2 = b1;
+  let b3 = match array.from[f64]([3.0, 4.0], [2]) {
+    Ok(v) => v,
+    Err(_) => return,
+  };
+  let s1 = match b1.storage {
+    storage.NdStorage.Shared(_) => return,
+    storage.NdStorage.Owning(buf) => storage.bufferSerial(buf),
+  };
+  let s1again = match b1.storage {
+    storage.NdStorage.Shared(_) => return,
+    storage.NdStorage.Owning(buf) => storage.bufferSerial(buf),
+  };
+  s.eq("the serial read is stable", s1, s1again);
+  let s2 = match b2.storage {
+    storage.NdStorage.Shared(_) => return,
+    storage.NdStorage.Owning(buf) => storage.bufferSerial(buf),
+  };
+  s.eq("the alias carries the same serial", s1, s2);
+  s.isTrue("the alias is the same buffer", array.sameBuffer(b1, b2));
+  let s3 = match b3.storage {
+    storage.NdStorage.Shared(_) => return,
+    storage.NdStorage.Owning(buf) => storage.bufferSerial(buf),
+  };
+  s.isTrue("two live buffers carry distinct serials", s1 != s3);
+  s.isTrue("sameBuffer disagrees across the buffers", !array.sameBuffer(b1, b3));
 }
 
 fn cellsMatchI32(mut s: test.Suite, label: string, m: array.NdArray[i32], want: Array[i32]) {
