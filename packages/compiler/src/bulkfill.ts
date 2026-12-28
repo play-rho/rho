@@ -54,7 +54,7 @@
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
 import { writeFactsOf, type AnalysisCache } from "./analyses.js";
-import { readCount, walkInstrs, writerOf } from "./irwalk.js";
+import { applyListEdits, readCount, walkInstrs, writerOf, type ListEdit } from "./irwalk.js";
 
 /** Allocation call -> the fill helper that replaces new + const-fill loop. */
 const FILL_NEW_OF: ReadonlyMap<string, string> = new Map([
@@ -191,12 +191,10 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
   };
   const jobs: Job[] = [];
 
-  walkInstrs(fn.body, (instr, list) => {
+  walkInstrs(fn.body, (instr, list, newArrPos) => {
     if (instr.k !== "call") return;
     const helper = FILL_NEW_OF.get(instr.func);
     if (helper === undefined || instr.dst === undefined) return;
-    const newArrPos = list.indexOf(instr);
-    if (newArrPos < 0) return;
     const stride = STRIDE_OF_HELPER.get(helper)!;
 
     // -- walk forward: the receiver's declare, the counter's init, the while.
@@ -348,10 +346,16 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     });
   });
 
-  // Apply per list from the back, so the recorded positions stay valid.
-  // Jobs never overlap: a fill region's span refuses every nested list shape,
-  // and jobs in different lists splice different arrays.
+  // Collect each job's edit in original indices, then compact each touched
+  // list once. Jobs never overlap: a fill region's span refuses every nested
+  // list shape, and jobs in different lists edit different arrays.
   jobs.sort((a, b) => (a.list === b.list ? b.from - a.from : 0));
+  const listEdits = new Map<IrInstr[], ListEdit[]>();
+  const editAt = (list: IrInstr[], edit: ListEdit): void => {
+    const edits = listEdits.get(list);
+    if (edits === undefined) listEdits.set(list, [edit]);
+    else edits.push(edit);
+  };
   for (const job of jobs) {
     // The helper takes the paint byte as an i32 (memory.fill reads its low 8
     // bits); the uniform check already proved every byte of the slot pattern
@@ -381,6 +385,7 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
       },
       { k: "declareLocal", local: job.recv, init: job.recvTemp },
     ];
-    job.list.splice(job.from, job.to - job.from + 1, ...replacement);
+    editAt(job.list, { pos: job.from, deleteCount: job.to - job.from + 1, insert: replacement });
   }
+  for (const [list, edits] of listEdits) applyListEdits(list, edits);
 }

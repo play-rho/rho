@@ -45,6 +45,7 @@ import {
   Param,
   PathExpr,
   Pattern,
+  RangeExpr,
   RangePat,
   ReturnStmt,
   SetLitExpr,
@@ -96,6 +97,8 @@ import {
   ConstScalarValue,
   GenericImplEntry,
   MethodTemplate,
+  OperatorImplCandidate,
+  OperatorRhsEntry,
   VariadicCallInfo, ExternClassInfo } from "./records.js";
 import {
   AssignmentFlow,
@@ -110,6 +113,7 @@ import {
   EnumCtorInfo,
   FnCallInfo,
   FnValueInfo,
+  ForIteratorRecord,
   KeyHelperSet,
   LoopBreakRecord,
   MethodValueInfo,
@@ -341,6 +345,15 @@ export interface PendingFnInstance {
    * type parameter type: parameter name -> type parameter name + bound traits.
    */
   paramBounds?: Map<string, { typeParam: string; traits: string[] }> | undefined;
+  /**
+   * The OWNER's merged bounds (an impl-materialized method's declaration
+   * bounds joined with the impl block's own): the drain activates them as
+   * the body's active bounds, so a projection on the owner's parameter
+   * (`T.Store`) resolves in the body even where no bare parameter carries
+   * it. Absent on a plain fn instance, whose declaration's own bounds are
+   * the whole set.
+   */
+  ownerBounds?: TypeParamBound[];
   /** Instantiation chain depth of this instance (runaway guard). */
   depth: number;
 }
@@ -413,6 +426,15 @@ export class Checker {
    * derive from the one recorded answer.
    */
   readonly viewCreations = new Map<CallExpr, RhoType>();
+  /**
+   * The trap-entry raise sites: every call whose resolved callee is
+   * entry-shaped (a `TrapKind` first parameter, three `i32` operand words,
+   * a unit answer — the std trap unit's `raise` is the sanctioned entry).
+   * The lowerer lowers such a call as the trap itself — the record fill
+   * inline at the call, the call site as the record's site word — never as
+   * a call to the entry function, whose body exists for the checking alone.
+   */
+  readonly trapRaises = new Set<CallExpr>();
   /**
    * Indexed reads `a[i]` resolved to their builtin element-read shape (the
    * same info a `a.get(i)` call would carry). Keyed by the IndexExpr node.
@@ -513,6 +535,16 @@ export class Checker {
    * second the second sequence's.
    */
   readonly forZipTypes = new Map<ForStmt, [RhoType, RhoType]>();
+  /**
+   * The iterator-loop lowering record, keyed by the ForStmt (see
+   * ForIteratorRecord): a plain `for` whose iterable's type implements the
+   * iterator trait carries one row — the impl's mangled `next`, the yielded
+   * `Item` type and the `Option[Item]` answer shape. The lowerer reads it to
+   * dispatch the seventh for shape (`lowerForOverIterator`); the zip form
+   * never takes an iterator (its sides refuse with the zip voice), so the
+   * plain form records the only rows.
+   */
+  readonly forIterators = new Map<ForStmt, ForIteratorRecord>();
   /** Declared i32 index binding of a `for i, v in items` header. */
   readonly forIndexNames = new Map<ForStmt, string>();
   readonly tryInfos = new Map<TryExpr, TryInfo>();
@@ -556,6 +588,15 @@ export class Checker {
    */
   readonly userIndexCalls = new Map<IndexExpr, CallExpr>();
   /**
+   * The range walk's own functions (`Range__next`, the synthesized iterator
+   * pull the record's range law provides): every lowering site that pulls
+   * one emits the walk-entry invariant check first (both endpoints set, the
+   * step not 0 and not i32's minimum — the invariant trap at the user's
+   * spelling), keyed here so the check rides the fn identity, not a call
+   * site.
+   */
+  readonly rangeWalkFns = new Set<string>();
+  /**
    * The `t[i] = v` / `t[i] op= v` writes that resolved to an `Index` impl's
    * `set` method: the synthesized method call whose argument list is
    * `[index, value]` for the plain form and `[index, read op value]` for the
@@ -563,6 +604,17 @@ export class Checker {
    * whole statement lowers as one call expression).
    */
   readonly userIndexAssignCalls = new Map<AssignStmt, CallExpr>();
+  /**
+   * The `impl Index` overload sets — the FURTHER `get`/`set` members an impl
+   * declares beside the trait's required single-index pair, keyed by the
+   * receiver type's `typeName` and the method name. Each member is a real
+   * method registered in `functions` under its overload-mangled key (the
+   * primary keeps `T__get`); a bracket list and the written method call
+   * resolve over primary-plus-extras by the ordinary overload rules, and a
+   * member answering `Result` or `Option` never registers (the impl-side
+   * refusal names the trait, the overload and the trap law).
+   */
+  readonly indexOverloads = new Map<string, Map<string, FnSignature[]>>();
   /**
    * The project's `FromJson` conversion impls — user-written ones only,
    * keyed by the target type's `typeName` and answered with the mangled
@@ -647,6 +699,13 @@ export class Checker {
   mainErrShow: string | undefined = undefined;
   /** Compound assignments lowered to an operator-trait call (see CheckResult). */
   readonly compoundAssignCalls = new Map<AssignStmt, string>();
+  /**
+   * String `+=` assignments: the compound spelling of a string concatenation
+   * (`s += "x"`, `p.name += "x"`, `a[i] += "x"`), keyed by the checked
+   * statement. The real-time proof reads this set to refuse the allocation
+   * exactly as it refuses a binary `+` over strings.
+   */
+  readonly stringConcatAssigns = new Set<AssignStmt>();
   /**
    * Overload-set call sites: the CallExpr resolved to the mangled function
    * name of the winning member (the first member's mangled name is the set's
@@ -744,11 +803,27 @@ export class Checker {
    */
   traitImpls = new Map<string, Map<string, Span>>();
   /**
-   * Generic trait impl templates: base type name -> trait name -> impl block
-   * (`impl Shape for Box[T]`). The impl is materialized per instantiation like
-   * a generic inherent impl method.
+   * Generic trait impl templates: base type name -> trait name -> the impl
+   * blocks (`impl Shape for Box[T]`). The array holds one entry per Rhs
+   * binding for the ten binary operator traits (coherence keys an impl by
+   * trait, type head and right-hand type, so `impl[T] Mul[f64] for A[T]` and
+   * `impl[T] Mul for A[T]` are two entries of one trait) and exactly one
+   * entry for every other trait. The impl is materialized per instantiation
+   * like a generic inherent impl method.
    */
-  genericTraitImpls = new Map<string, Map<string, ImplDecl>>();
+  genericTraitImpls = new Map<string, Map<string, ImplDecl[]>>();
+  /**
+   * The binary operator traits' right-hand bindings, the operator
+   * resolution's registry: trait name -> implementing type name -> one entry
+   * per impl, in registration order. A concrete impl's entry carries the
+   * resolved `Rhs` type and the mangled key its method registered under (the
+   * explicit bindings suffix the key, so two impls of one trait for one type
+   * never collide); a generic template's entry carries the written binding
+   * and the impl block, and the operator site resolves the binding per
+   * instance. `a op b` reads the table to answer the pair (left, right): an
+   * exact `Rhs` match beats the un-named `Self` binding.
+   */
+  operatorRhsEntries = new Map<string, Map<string, OperatorRhsEntry[]>>();
   /**
    * Extension blocks over a GENERIC type's parameter form, keyed by the
    * target's base name (`ext[T] List[T]` under `List`). The ext's parameters
@@ -780,6 +855,19 @@ export class Checker {
    * unchanged.
    */
   traitGenericMethods = new Map<string, Map<string, { decl: FnDecl; traitName: string }>>();
+  /**
+   * The receiverless members a concrete trait impl registers (`impl Numeric
+   * for i32 { fn zero() -> i32 }`), keyed by the target type's name then the
+   * member name, each entry carrying the trait and the member's mangled key.
+   * The table is deliberately NOT the methods table: instance dispatch and
+   * method values never see a receiverless member (there is no receiver to
+   * dispatch on), and the call through a bounded type parameter resolves
+   * here — the mangled member is a plain zero-parameter function, so the
+   * monomorphized call lowers as a direct call with no receiver argument.
+   * The name-keyed isolation also keeps method values and dyn vtables from
+   * reaching a member that has neither.
+   */
+  receiverlessMembers = new Map<string, Map<string, { decl: FnDecl; traitName: string; mangled: string }>>();
   /**
    * The ext methods already added to a type, keyed by the target's base
    * name then the method name: the uniqueness law's registry (an ext
@@ -973,7 +1061,7 @@ export class Checker {
   /** Names a type parameter may not take: primitives and built-in generics. */
   static readonly RESERVED_TYPE_NAMES: ReadonlySet<string> = new Set([
     "i32", "i64", "f32", "f64", "bool", "byte", "u32", "u64", "u16", "i8", "i16", "char", "string", "unit",
-    "Bytes", "Array", "Map", "Set", "Weak", "Option", "Result", "Self",
+    "Bytes", "Array", "Map", "Set", "Weak", "Option", "Result", "Self", "Range",
   ]);
 
   /** The limit after which recursive generic instantiation is reported as runaway. */
@@ -1567,6 +1655,8 @@ export interface Checker {
   ): void;
   validateTypeParamBounds(bounds: TypeParamBound[] | undefined, declName: string, params?: string[]): void;
   hasTraitImpl(trait: string, type: RhoType): boolean;
+  /** The record's shape-matched iterator trait, or undefined (see statements.ts). */
+  iteratorTraitOf(): { name: string; decl: TraitDecl } | undefined;
   isSupertraitOf(superName: string, traitName: string): boolean;
   resolveSupertraits(module: Module): void;
   supertraitClosure(traitName: string): string[];
@@ -1579,6 +1669,11 @@ export interface Checker {
     span: Span,
     declName: string,
   ): void;
+  /** The pure candidate-gate predicate: whether the arguments carry the bounds (no diagnostics). */
+  boundsCarriedByArgs(bounds: TypeParamBound[], args: RhoType[], params: readonly string[]): boolean;
+  builtinBoundHolds(trait: string, concrete: RhoType): boolean;
+  /** The E0254 voice: reports the missing bound and the block, answers whether it did. */
+  boundDroppedImplVoice(base: string, args: RhoType[], methodName: string, span: Span): boolean;
   validateTraitAssocMembers(trait: TraitDecl): void;
   assocMemberOf(trait: TraitDecl, member: string): "type" | "const" | undefined;
   collectImplAssocBindings(
@@ -1675,7 +1770,16 @@ export interface Checker {
     methodName: string,
     span: Span,
     wantTrait?: string,
+    wantRhs?: RhoType,
   ): FnSignature | undefined;
+  /** The further `get`/`set` overload members of an Index trait impl
+   * template, materialized per instance under their overload-mangled keys
+   * (the required member the trait path materializes stays the primary). */
+  instantiateIndexOverloadMembers(
+    instance: StructType | EnumType,
+    methodName: string,
+    wantTrait?: string,
+  ): FnSignature[];
   instantiateGenericFn(decl: FnDecl, bindings: Map<string, RhoType>, depth: number, constBindings?: Map<string, ConstArgValue>): FnSignature;
   processPendingInstances(): void;
   /** The const-generic machinery (checker/const-args.ts): the declared
@@ -1765,6 +1869,18 @@ export interface Checker {
     recvType: RhoType,
     template: MethodTemplate,
     expected: RhoType | undefined,
+  ): RhoType;
+  materializeReceiverlessMemberCall(
+    expr: CallExpr,
+    head: string,
+    concrete: RhoType,
+    traitName: string,
+    method: FnDecl,
+    req: TraitMethodSig,
+    ownerParams: string[],
+    ownerBindings: Map<string, RhoType>,
+    ownerMergedBounds: TypeParamBound[],
+    originLabel: string,
   ): RhoType;
   collectDropImpl(decl: ImplDecl): void;
   collectFromImpl(decl: ImplDecl): void;
@@ -1993,6 +2109,19 @@ export interface Checker {
   ): RhoType;
   checkCompoundAssign(stmt: AssignStmt, op: AssignOp, placeType: RhoType, valueType: RhoType, span: Span): void;
   resolveOperatorImpl(recv: RhoType, binaryOp: BinaryOp, span: Span): FnSignature | undefined;
+  /** The binary operator trait's impls for the receiver, one candidate per
+   * `Rhs` binding resolved at the receiver's type (never materializing). */
+  operatorImplCandidates(recv: RhoType, traitName: string): OperatorImplCandidate[];
+  /** The no-impl-for-pair refusal, naming the candidate bindings. */
+  operatorPairRefusal(
+    op: BinaryOp,
+    traitName: string,
+    tName: string,
+    rightType: RhoType,
+    candidates: OperatorImplCandidate[],
+  ): string;
+  /** The expected type a compound assignment's value checks against. */
+  compoundValueExpected(placeType: RhoType, op: AssignOp): RhoType | undefined;
   checkOperatorBinary(
     expr: BinaryExpr,
     leftType: RhoType,
@@ -2003,6 +2132,31 @@ export interface Checker {
   checkBinaryExpr(expr: BinaryExpr, expected: RhoType | undefined): RhoType;
   checkCallExpr(expr: CallExpr, expected: RhoType | undefined): RhoType;
   checkCallExprResolved(expr: CallExpr, expected: RhoType | undefined): RhoType;
+  tryCheckReceiverlessMemberCall(expr: CallExpr, path: PathExpr, _expected: RhoType | undefined): RhoType | undefined;
+  boundMemberProvider(head: string, member: string): { traitName: string; req: TraitMethodSig } | undefined;
+  receiverlessMemberProviderInTraits(concrete: RhoType, member: string): { traitName: string; req: TraitMethodSig } | undefined;
+  resolveRegisteredReceiverlessCall(
+    expr: CallExpr,
+    path: PathExpr,
+    head: string,
+    provider: { traitName: string; req: TraitMethodSig },
+    mangled: string,
+  ): RhoType;
+  checkReceiverlessMemberThroughParam(
+    expr: CallExpr,
+    path: PathExpr,
+    head: string,
+    member: string,
+    concrete: RhoType,
+  ): RhoType | undefined;
+  receiverlessMemberProviderAnywhere(member: string): string | undefined;
+  materializeTemplateReceiverlessMember(
+    expr: CallExpr,
+    head: string,
+    concrete: RhoType,
+    provider: { traitName: string; req: TraitMethodSig },
+    member: string,
+  ): RhoType | undefined;
   tryCheckFromJsonAssocCall(expr: CallExpr, path: PathExpr, _expected: RhoType | undefined): RhoType | undefined;
   plainCallArityMessage(name: string, sig: FnSignature, found: number): string;
   checkOverloadCall(expr: CallExpr, set: OverloadSet): RhoType;
@@ -2096,6 +2250,18 @@ export interface Checker {
     payloadType: RhoType,
     errType: RhoType | undefined,
   ): RhoType | undefined;
+  /** Whether the type is THE compiler-provided `Range` (the def identity). */
+  isRangeType(type: RhoType): boolean;
+  /** Whether the name is the compiler-provided surface's (the duplicate law's Range row). */
+  builtinTypeNameTaken(name: string): boolean;
+  /** The range value's check: the i32 endpoints, the open form's refusal (the record's range law). */
+  checkRangeExpr(expr: RangeExpr): RhoType;
+  /** The `Range` receiver's builtin method surface (len/step/rev, the Option precedent). */
+  checkRangeMethodCall(expr: CallExpr, methodName: string, recvType: StructType): RhoType | undefined;
+  /** The compiler-provided iterator record for a `Range` iterable, when no user impl answered. */
+  compilerRangeIterator(span: Span): { nextMangled: string; itemType: RhoType; optionType: RhoType } | undefined;
+  /** The synthesized Range method surface (step/rev/next), materialized on first naming. */
+  ensureRangeMethods(span: Span): void;
   refuseMutableFillValue(t: RhoType, span: Span): boolean;
   checkArrayElemLaws(elem: RhoType, span: Span): RhoType;
   checkArrayNewFilled(
@@ -2127,6 +2293,8 @@ export interface Checker {
   layoutConstAnswer(expr: CallExpr): number | undefined;
   typeArgsSpan(expr: CallExpr): Span;
   refuseTypedCallOnNonGeneric(expr: CallExpr, name: string): RhoType | undefined;
+  /** Whether the signature is a trap entry's shape (the std trap entry's law: a TrapKind, three operand words, unit). */
+  isTrapEntryShape(sig: FnSignature): boolean;
   checkTypedVariantCtor(expr: CallExpr, enumName: string, variantName: string): RhoType;
   checkEnumCtorCall(
     expr: CallExpr,

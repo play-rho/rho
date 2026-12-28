@@ -589,7 +589,11 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
   it("rejects a method without a self parameter at its call site", () => {
     expectDiag(
       "struct S {}\nimpl S { fn m() -> i32 { 1 } }\nfn main() -> i32 { S{}.m() }",
-      { message: "method 'm' must take 'self' as its first parameter", code: "E0230" },
+      {
+        message:
+          "method 'm' must take 'self' as its first parameter — an inherent impl's method is a method on the type, and a receiverless member belongs to a trait impl (the trait declares 'fn m(...)', and the call resolves through the bounded type parameter)",
+        code: "E0230",
+      },
     );
   });
 
@@ -826,23 +830,83 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
     });
   });
 
-  // The open-slice refusal's two arms: DotDot and DotDotEq each get their
-  // own wording naming the one legal shape.
-  it("E0100: open slice bounds are refused — both the '..' and '..=' arms", () => {
-    expectDiag("fn main() -> i32 { let a: Array[i32] = [1,2,3]; let s = a[..1]; let _ = s; 0 }", {
-      message:
-        "a slice takes exactly two bounds — write 'xs[start..end]'; open bounds ('xs[..end]', 'xs[start..]', 'xs[..]') are not part of the slice surface",
-      code: "E0100",
-      start: 58,
-      end: 60,
-    });
+  // The open slice forms (`xs[..1]`, `xs[0..]`, `xs[..]`) are legal sugar
+  // for the closed bounds; the '..=' spelling still refuses, in both arms
+  // (leading and trailing), naming the exclusive-end law.
+  it("E0100: '..=' has no slice reading — both the leading and trailing arms", () => {
     expectDiag("fn main() -> i32 { let a: Array[i32] = [1,2,3]; let s = a[..=1]; let _ = s; 0 }", {
       message:
-        "a slice takes exactly two bounds — write 'xs[start..end]' (exclusive end); open bounds are not part of the slice surface",
+        "'..=' has no slice reading — a slice's end is exclusive (the design record's slice law); write 'xs[start..end]' for the borrowing view",
       code: "E0100",
       start: 58,
       end: 61,
     });
+    expectDiag("fn main() -> i32 { let a: Array[i32] = [1,2,3]; let s = a[0..=1]; let _ = s; 0 }", {
+      message:
+        "'..=' has no slice reading — a slice's end is exclusive (the design record's slice law); write 'xs[start..end]' for the borrowing view, or ride an inclusive range value through the impl-Index overload surface with a binding",
+      code: "E0100",
+      start: 59,
+      end: 62,
+    });
+  });
+
+  // The range law's compile-time refusals: a literal unset endpoint has no
+  // sized reading as a value (E0207 naming the law), and the literal step
+  // zero / step minimum refuse where the walk would never move or overflow
+  // (E0230). The computed twins raise the invariant trap at the walk —
+  // pinned in range.test.ts.
+  it("E0207/E0230: the range law's literal refusals name the law", () => {
+    const unsetMsg =
+      "a range with an unset endpoint has no iteration and no length outside a sized bracket — write both bounds ('a..b' or 'a..=b') as a value, or slice a sized collection with the open form ('xs[a..]')";
+    expectDiag("fn main() -> i32 { let r = 0..; return 0; }", {
+      message: unsetMsg,
+      code: "E0207",
+    });
+    expectDiag("fn main() -> i32 { let r = ..5; return 0; }", {
+      message: unsetMsg,
+      code: "E0207",
+    });
+    expectDiag("fn main() -> i32 { let n = (0..).len(); return n; }", {
+      message: unsetMsg,
+      code: "E0207",
+    });
+    expectDiag("fn main() -> i32 { for x in 0.. { } return 0; }", {
+      message:
+        "a range with an unset endpoint has no iteration outside a sized bracket — write both bounds ('for x in a..b' or 'for x in a..=b')",
+      code: "E0207",
+    });
+    expectDiag("fn main() -> i32 { let r = (0..6).step(0); return 0; }", {
+      message:
+        "a step of zero is refused at compile time: the walk would never move (the design record's step law) — spell the step you mean; a computed zero raises the invariant trap at the walk",
+      code: "E0230",
+    });
+    expectDiag("fn main() -> i32 { let r = (0..6).step(-2147483648); return 0; }", {
+      message:
+        "a step of -2147483648 is refused at compile time: its negation would overflow the reversed walk (the design record's step law) — a computed minimum raises the invariant trap at the walk",
+      code: "E0230",
+    });
+  });
+
+  // The compiler-provided Range type: a user declaration of the name refuses
+  // as the duplicate it is, before any range value is written.
+  it("E0207: a user 'struct Range' refuses — the name is the compiler's", () => {
+    expectDiag("struct Range { x: i32 }\nfn main() -> i32 { return 0; }", {
+      message: "type 'Range' is already defined",
+      code: "E0207",
+    });
+  });
+
+  // A stepped range in a builtin bracket is not a slice: the refusal names
+  // the two-bound spelling, the for-walk and the impl-Index overload.
+  it("E0221: a stepped range as a builtin slice refuses naming the cures", () => {
+    expectDiag(
+      "fn main() -> i32 { let mut xs: Array[i32] = Array.new(); let s = xs[(0..4).step(2)]; let _ = s; return 0; }",
+      {
+        message:
+          "a range value does not take a builtin index reading on an Array — the borrowing view is the two-bound spelling ('xs[start..end]', the open ends 'xs[..end]', 'xs[start..]', 'xs[..]' included), a stepped or reversed walk spells 'for v in <the range>' over the indices, and a bracket that answers a range value is the impl-Index overload surface ('fn get(self, r: Range) -> Item')",
+        code: "E0221",
+      },
+    );
   });
 
   // The bare builtin variant constructors resolve by the expected type;

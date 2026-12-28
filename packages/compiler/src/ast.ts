@@ -323,6 +323,15 @@ export interface StructDecl {
   constParams?: ConstParamDecl[];
   /** Trait bounds of the type parameters; present when at least one is bounded. */
   typeParamBounds?: TypeParamBound[];
+  /**
+   * The `phantom` parameters (`struct W[T, phantom M]`), in written order:
+   * parameters marked `phantom` in the declaration's parameter list. The
+   * appearance check skips them — no field type names one by law, so no
+   * value could ever infer it — and every construction spells its type
+   * argument explicitly (the literal's argument list, or the annotation).
+   * Absent when the declaration marks none.
+   */
+  phantomParams?: string[];
   fields: StructField[];
   span: Span;
 }
@@ -353,6 +362,13 @@ export interface EnumDecl {
   constParams?: ConstParamDecl[];
   /** Trait bounds of the type parameters; present when at least one is bounded. */
   typeParamBounds?: TypeParamBound[];
+  /**
+   * The `phantom` parameters (`enum E[T, phantom M]`), in written order: the
+   * same law a struct's carries — no variant payload names one, and every
+   * construction spells its type argument explicitly. Absent when the
+   * declaration marks none.
+   */
+  phantomParams?: string[];
   variants: EnumVariant[];
   span: Span;
 }
@@ -478,12 +494,27 @@ export interface ImplDecl {
   kind: "ImplDecl";
   /** The `#[...]` attributes spelled directly above the declaration. */
   attributes?: Attribute[];
+  /**
+   * The block's own type parameters (`impl[T: Dtype] NdArray[T]`'s `[T: Dtype]`),
+   * type and `const` alike in written order. Present only on the bounded-impl
+   * spelling: the list names the target type's own parameters, in order, and
+   * the bounds it spells are ADDITIONAL to the declaration's — the block's
+   * members resolve only where an instance's type argument carries them.
+   */
+  typeParams?: string[];
+  /** The block's own `const` parameters (`impl[const N: i32] Row[N]`), in written order — see ConstParamDecl. */
+  constParams?: ConstParamDecl[];
+  /** Trait bounds spelled on the block's parameters; present when at least one is bounded. */
+  typeParamBounds?: TypeParamBound[];
   traitName?: string;
   traitNameSpan?: Span;
   /**
-   * Type arguments written on the trait name (`From[ParseErr]`'s `[ParseErr]`).
-   * Only the `From` conversion impl carries one; other traits take no
-   * type arguments on the impl header, so the checker refuses the spelling.
+   * Type arguments written on the trait name (`From[ParseErr]`'s `[ParseErr]`,
+   * `impl Mul[f64] for V`'s `[f64]`). The `From`/`TryFrom` conversions name
+   * their source type, and the ten binary operator traits name the
+   * right-hand operand type their associated `Rhs` binds to (omitting the
+   * list binds `Rhs` to `Self`); every other trait takes no type arguments
+   * on the impl header, so the checker refuses the spelling.
    */
   traitTypeArgs?: TypeExpr[];
   targetType: TypeExpr;
@@ -973,16 +1004,20 @@ export interface FieldTarget {
 }
 
 /**
- * An index-assignment target: `a[i] = v` (and the compound forms `a[i] += v`).
- * Sugar over the receiver's element write — for `Array[T]` it is exactly
- * `a.set(i, v)` and for `Bytes` exactly `b.set(i, v)`, with the same bounds
- * check and trap span; other types do not support index assignment and are
- * rejected by the checker.
+ * An index-assignment target: `a[i] = v` (and the compound forms `a[i] += v`),
+ * or a bracket list write `a[i, j] = v`. Sugar over the receiver's element
+ * write — for `Array[T]` the one-component form is exactly `a.set(i, v)` and
+ * for `Bytes` exactly `b.set(i, v)`, with the same bounds check and trap span;
+ * a list of two or more components lowers to the receiver's `set` (an
+ * `impl Index` overload) with the components and the written value as the
+ * call's arguments in written order. Other types do not support index
+ * assignment and are rejected by the checker.
  */
 export interface IndexTarget {
   kind: "IndexTarget";
   object: Expr;
-  index: Expr;
+  /** The bracket's index components, in written order (the value is not one of them). */
+  indices: Expr[];
   span: Span;
 }
 
@@ -1047,11 +1082,19 @@ export interface WhileStmt {
 }
 
 /**
- * What a `for` statement iterates: an integer range written only in the for
- * header (`a..b` exclusive, `a..=b` inclusive), or an Array[T] expression.
+ * What a `for` statement iterates. The `range` kind is the literal range
+ * spelling written in the header (`a..b` exclusive, `a..=b` inclusive) — the
+ * head spelling that keeps the specialized counter lowering (the record's
+ * builtin-sequence law); an open form there (`for x in a..`) carries
+ * `undefined` and refuses at the check naming the unset-endpoint law. The
+ * `expr` kind is every other iterable: an `Array[T]`/`Set`/`Map`/string/
+ * `Bytes` expression, or a range VALUE (the compiler-provided `Range`
+ * struct — a bound range, a stepped or reversed one), whose iteration rides
+ * the iterator shape (the loop owns the value, `next` pulls
+ * one `Option[Item]` per turn).
  */
 export type ForIterable =
-  | { kind: "range"; start: Expr; end: Expr; inclusive: boolean }
+  | { kind: "range"; start?: Expr; end?: Expr; inclusive: boolean; span: Span }
   | { kind: "expr"; expr: Expr };
 
 export interface ForStmt {
@@ -1191,6 +1234,7 @@ export type Expr =
   | FieldExpr
   | IndexExpr
   | SliceExpr
+  | RangeExpr
   | TryExpr
   | AwaitExpr
   | CastExpr
@@ -1426,15 +1470,19 @@ export interface FieldExpr {
 }
 
 /**
- * An indexed read: `a[i]`. Sugar over the receiver's element read — for
- * `Array[T]` it is exactly `a.get(i)` and for `Bytes` exactly `b.get(i)`
- * (same bounds check, same trap span); the checker rejects indexing on any
- * other type.
+ * An indexed read: `a[i]`, or a bracket index list `a[i, j]`. Sugar over the
+ * receiver's element read — for `Array[T]` the one-component form is exactly
+ * `a.get(i)` and for `Bytes` exactly `b.get(i)` (same bounds check, same trap
+ * span); a list of two or more components lowers to the receiver's `get` (an
+ * `impl Index` overload) with the components as the call's arguments in
+ * written order — no index array and no tuple is built, whatever the arity.
+ * The checker rejects indexing on any other type.
  */
 export interface IndexExpr {
   kind: "IndexExpr";
   object: Expr;
-  index: Expr;
+  /** The bracket's index components, in written order (arity 1 the common case). */
+  indices: Expr[];
   span: Span;
 }
 
@@ -1442,19 +1490,56 @@ export interface IndexExpr {
  * A slice view: `xs[start..end]`. Sugar over the receiver's borrowing window
  * — for an `Array[T]` binding it is a `Slice[T]` (a `Bytes` binding yields
  * `Slice[byte]`), at no allocation: the view is three scalar words (owner,
- * start, len) copied out of the source. Both bounds are required and
- * evaluated once; the range is checked at runtime (`0 <= start <= end <=`
- * the source's length) and out-of-range TRAPS with the element access's
- * kind-1 record — never clamps. The checker refuses every source but a
- * named binding of `Array[T]`, `Bytes` or `Slice[T]` (the view needs an
- * owner whose scope contains the slice's — slicing a binding of
- * `Array`/`Bytes` moves it, the move law).
+ * start, len) copied out of the source. A bound is evaluated once when
+ * written; the range is checked at runtime (`0 <= start <= end <=` the
+ * source's length) and out-of-range TRAPS with the element access's kind-1
+ * record — never clamps. The checker refuses every source but a named
+ * binding of `Array[T]`, `Bytes` or `Slice[T]` (the view needs an owner
+ * whose scope contains the slice's — slicing a binding of `Array`/`Bytes`
+ * moves it, the move law).
+ *
+ * An OPEN bound (`xs[..end]`, `xs[start..]`, `xs[..]`) is `undefined`: the
+ * design record's open-end law resolves it to `0` (start) or the source's
+ * length (end) before the borrowing walk — the desugaring rides the
+ * existing slice lowering (the start constant and the already-read length),
+ * so an open slice allocates nothing and lowers nothing new. `..=` has no
+ * slice reading anywhere (a slice's end is exclusive — the design record's
+ * slice law); the parser refuses it naming that law.
  */
 export interface SliceExpr {
   kind: "SliceExpr";
   object: Expr;
-  start: Expr;
-  end: Expr;
+  /** The lower bound, `undefined` when the open spelling left it unset. */
+  start?: Expr;
+  /** The upper bound, `undefined` when the open spelling left it unset. */
+  end?: Expr;
+  span: Span;
+}
+
+/**
+ * A range value: `a..b` (end exclusive) or `a..=b` (end inclusive) as an
+ * ordinary expression — the design record's range law. The value type is the
+ * compiler-provided `Range` struct (four `i32` words: start, end, step,
+ * flags), so the endpoints check as `i32` and the value rides every
+ * placement a value struct rides. `..` and `..=` bind looser than every
+ * operator in the statements reference's table and tighter than assignment:
+ * each endpoint parses at the loosest operator level, so `0..n - 1` is
+ * `0..(n - 1)` and `a == b..c == d` is `(a == b)..(c == d)` (a type error at
+ * the check, never a different grouping).
+ *
+ * An open form (`..b`, `a..`, `..`, `..=b`) leaves the side `undefined`:
+ * inside a bracket the slice reading consumes it before any value forms
+ * (the open-end sugar), and everywhere else the literal spelling is refused
+ * at compile time naming the law — outside a sized context a range with an
+ * unset endpoint has no iteration and no length.
+ */
+export interface RangeExpr {
+  kind: "RangeExpr";
+  /** The lower bound, `undefined` when the open spelling left it unset. */
+  start?: Expr;
+  /** The upper bound, `undefined` when the open spelling left it unset. */
+  end?: Expr;
+  inclusive: boolean;
   span: Span;
 }
 

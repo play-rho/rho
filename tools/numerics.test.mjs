@@ -1,0 +1,322 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import * as osMod from "node:os";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+/**
+ * The unified numerical harness's pins: the operation table's coverage
+ * against the packages' own perf-class manifest and exported surface,
+ * the committed records' schema and contract coherence, and the plant —
+ * the gate must red on every planted arm substitution, live.
+ *
+ * The full records are taken by `lab/numerics/numerics-run.mjs` under
+ * the memory-bounded runner (minutes; the coordinator's gates run it);
+ * these pins keep the harness honest between takes: the surface can't
+ * drift from the census rows, a committed record can't go stale against
+ * its own readings, and the plant can't stop breaching.
+ *
+ * The live plant pins judge ratios between arms measured interleaved in
+ * one process with the repo's calibration guard (a round past the burst
+ * bar is poisoned and never counted; the min rides every round's
+ * samples), and skip with the named reason when the 1-minute load
+ * average sits at or over the saturation bar — a bound that breaches on
+ * a loaded machine is a false red by construction.
+ */
+
+const FLOORS = {
+  parity: { value: 1.1, promise: true },
+  acceleration: { value: 2.5, promise: true, higherIsBetter: true },
+  memoryBound: { value: 2.0, promise: true },
+  rustBand: { value: 1.5, promise: false },
+  smallArray: { value: 15.0, promise: false },
+};
+
+/** The kernels package's perf-class manifest, read out of the tools
+ * leg's test (module -> accelerated list / scalar map). */
+function kernelsManifest() {
+  const src = readFileSync(join(root, "tools/kernels-tests.test.mjs"), "utf8");
+  const start = src.indexOf("const PERF_CLASSES = ");
+  const end = src.indexOf("\n};", start);
+  const literal = src.slice(start + "const PERF_CLASSES = ".length, end + 2);
+  // eslint-disable-next-line no-new-func
+  return new Function(`"use strict"; return (${literal});`)();
+}
+
+function skipIfSaturated(t) {
+  const load = osMod.loadavg()[0];
+  const bar = osMod.cpus().length * 10;
+  if (load >= bar) {
+    t.skip(`the 1-minute load average ${load.toFixed(2)} sits at or over the saturation bar ${bar} — the live plant pins skip (a saturated machine biases every wall the same way and kills runners)`);
+    return true;
+  }
+  return false;
+}
+
+describe("numerics: the operation table covers the numeric surface", () => {
+  it("every kernels operation the manifest declares is a census row, with the declared class", async () => {
+    const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
+    const manifest = kernelsManifest();
+    for (const [mod, { accelerated, scalar }] of Object.entries(manifest)) {
+      const dtypes = mod === "intvector" ? ["i32"] : mod === "bytes" ? ["byte"] : ["f64", "f32"];
+      for (const op of accelerated) {
+        const matches = ROWS.filter((r) => r.module === `kernels/${mod}` && dtypes.includes(r.dtype) && r.op === op);
+        assert.ok(
+          matches.length > 0,
+          `the manifest declares kernels/${mod}.${op} accelerated but the census table spells no row for it`,
+        );
+        for (const row of matches) {
+          assert.equal(
+            row.class,
+            "Accelerated",
+            `${row.id}: the manifest declares it accelerated but the row carries class ${row.class}`,
+          );
+        }
+      }
+      for (const [op] of Object.entries(scalar ?? {})) {
+        const matches = ROWS.filter(
+          (r) => r.module === `kernels/${mod}` && dtypes.includes(r.dtype) && (r.op === op || r.op === op.replace(/Into$/, "")),
+        );
+        assert.ok(
+          matches.length > 0,
+          `the manifest declares kernels/${mod}.${op} scalar but the census table spells no row for it`,
+        );
+        for (const row of matches) {
+          assert.equal(
+            row.class,
+            "Scalar",
+            `${row.id}: the manifest declares it scalar but the row carries class ${row.class}`,
+          );
+        }
+      }
+    }
+  });
+
+  it("the kernels surface's every module the package ships is in the table", async () => {
+    const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
+    for (const mod of ["kernels/vector", "kernels/vectorf32", "kernels/intvector", "kernels/bytes", "kernels/gemm", "kernels/conv"]) {
+      assert.ok(ROWS.some((r) => r.module === mod), `the census table spells no rows for ${mod}`);
+    }
+    assert.ok(ROWS.some((r) => r.family === "fft"), "the census table spells no FFT compute row");
+  });
+
+  it("every ndarray public path the parity promise names is a census row per face", async () => {
+    const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
+    for (const face of ["dense", "densef32", "densei32", "densei64"]) {
+      for (const op of ["add", "sum"]) {
+        assert.ok(
+          ROWS.some((r) => r.module === `ndarray/${face}` && r.op === op),
+          `the ndarray face ${face} carries no census row for ${op}`,
+        );
+      }
+    }
+    const f32Rows = ROWS.filter((r) => r.module === "ndarray/densef32").map((r) => r.op);
+    for (const op of ["add", "sum", "dot", "matmul", "addInto", "addBroadcast", "addBroadcastInto", "from", "scaleInPlace", "mulAddInto", "min", "mul"]) {
+      assert.ok(f32Rows.includes(op), `the densef32 face carries no census row for ${op}`);
+    }
+  });
+
+  it("the floor vocabulary is the schema's, and every row's floors are declared there", async () => {
+    const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
+    const { FLOORS: schemaFloors } = await import(new URL("../lab/numerics/schema.mjs", import.meta.url).href);
+    for (const [name, law] of Object.entries(schemaFloors)) {
+      assert.equal(law.value, FLOORS[name].value, `the schema floor ${name} drifted from the pin`);
+      assert.equal(!!law.promise, FLOORS[name].promise, `the schema floor ${name}'s promise class drifted`);
+    }
+    for (const row of ROWS) {
+      for (const f of row.floors ?? []) {
+        assert.ok(schemaFloors[f], `${row.id}: the floor ${f} is not in the schema's catalog`);
+      }
+      if (row.class === "Accelerated") {
+        assert.ok(
+          (row.floors ?? []).includes("acceleration") || (row.floors ?? []).includes("memoryBound"),
+          `${row.id}: an Accelerated row carries neither the acceleration floor nor the copy multiple`,
+        );
+      }
+    }
+  });
+});
+
+describe("numerics: the committed records are fresh and coherent", () => {
+  const censusPath = join(root, "lab/results/numerics-census.json");
+  const referencePath = join(root, "lab/results/numerics-reference.json");
+  const boundaryPath = join(root, "lab/results/numerics-boundary.json");
+
+  it("the records exist and carry the schema, the baselines' versions and a contract generated from the rows", () => {
+    for (const [path, kind] of [
+      [censusPath, "census"],
+      [referencePath, "reference"],
+      [boundaryPath, "boundary"],
+    ]) {
+      assert.ok(existsSync(path), `the ${kind} record is missing at ${path} — take it with lab/numerics/numerics-run.mjs`);
+      const record = JSON.parse(readFileSync(path, "utf8"));
+      assert.equal(record.schema, "rho-numerics/1", `${kind}: the schema name`);
+      assert.equal(record.record, kind, `${kind}: the record kind`);
+      assert.ok(record.baselines?.jsEngine?.version, `${kind}: the JS engine's version is named`);
+      assert.ok(record.baselines?.compiler, `${kind}: the compiler build is named`);
+      if (kind === "census") {
+        assert.ok(
+          record.baselines?.wasmtime?.version || record.baselines?.wasmtime?.present === false,
+          "census: the wasmtime baseline is named or its absence stated",
+        );
+        assert.ok(record.baselines?.rust, "census: the Rust baseline is named (present or absent, never faked)");
+        assert.ok(record.contract, "census: the contract block is generated");
+      }
+    }
+  });
+
+  it("the census's contract verdicts recompute from its own readings (the drift check)", () => {
+    const record = JSON.parse(readFileSync(censusPath, "utf8"));
+    const schemaFloors = record.floors;
+    for (const [id, row] of Object.entries(record.contract.table)) {
+      const verdicts = [];
+      for (const [key, f] of Object.entries(row.floors)) {
+        const law = schemaFloors[f.floor];
+        const holds = f.higherIsBetter ? f.ratio >= law.value : f.ratio <= law.value;
+        verdicts.push({ promise: law.promise, holds });
+      }
+      const verdict = verdicts.every((v) => !v.promise || v.holds) ? "promise-holds" : "promise-miss";
+      assert.equal(
+        row.verdict,
+        verdict,
+        `${id}: the stored verdict ${row.verdict} disagrees with the recomputed ${verdict} — the contract is stale; re-take the record`,
+      );
+    }
+    // The unfiled-miss law.
+    for (const [id, row] of Object.entries(record.contract.table)) {
+      for (const [key, f] of Object.entries(row.floors)) {
+        if (f.promise && f.verdict === "miss") {
+          assert.ok(
+            (f.gaps ?? []).length > 0,
+            `${id}:${key}: a promise floor misses with no gap filed — the finding class`,
+          );
+          for (const g of f.gaps ?? []) {
+            assert.ok(record.gapCatalog?.[g], `${id}:${key}: the gap ${g} is not in the catalog`);
+          }
+        }
+      }
+    }
+  });
+
+  it("every census row's surface key matches the operation table (the drift guard)", async () => {
+    const record = JSON.parse(readFileSync(censusPath, "utf8"));
+    const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
+    const tableIds = new Set(ROWS.map((r) => `${r.module}.${r.op}-${r.dtype}`));
+    const censusIds = new Set(Object.keys(record.rows));
+    for (const id of tableIds) {
+      assert.ok(censusIds.has(id), `the table declares ${id} but the census record carries no row for it — the record is stale against the surface`);
+    }
+    for (const id of censusIds) {
+      assert.ok(tableIds.has(id), `the census record carries ${id} but the table does not declare it`);
+    }
+  });
+
+  it("the reference record carries the three tax shapes with their tax readings", () => {
+    const record = JSON.parse(readFileSync(referencePath, "utf8"));
+    for (const shape of ["field-path-readwrite", "field-path-readonly", "mono-trait-call", "param-bound"]) {
+      assert.ok(record.shapes?.[shape], `the reference record carries no ${shape} shape`);
+      assert.ok(record.shapes[shape].v8?.minMs, `${shape}: no V8 reading`);
+    }
+    // The field-path tax is CURED (the lowering binds the path once per
+    // loop, lower/fieldbind.ts): the shape times at parity with its direct
+    // spelling on both engines, pinned at the parity bar. The two open
+    // taxes stay visible above parity until their cures land.
+    const parityBar = 1.1;
+    for (const tax of ["fieldPathReadWrite", "fieldPathReadOnly"]) {
+      assert.equal(typeof record.taxes?.[tax], "number", `the tax reading ${tax} is missing`);
+      assert.ok(
+        record.taxes[tax] <= parityBar,
+        `${tax}: the tax multiple reads ${record.taxes[tax]} — the field-path cure regressed above parity`,
+      );
+      const shape = tax === "fieldPathReadWrite" ? "field-path-readwrite" : "field-path-readonly";
+      const wt = record.shapes[shape].wasmtime?.minMs;
+      if (wt?.fieldpath !== undefined && wt?.local !== undefined) {
+        const wtRatio = wt.fieldpath / wt.local;
+        assert.ok(
+          wtRatio <= parityBar,
+          `${shape}: the wasmtime ratio reads ${wtRatio.toFixed(3)} — the field-path cure regressed above parity`,
+        );
+      }
+    }
+    for (const tax of ["monoTraitCall", "paramBound"]) {
+      assert.equal(typeof record.taxes?.[tax], "number", `the tax reading ${tax} is missing`);
+      assert.ok(record.taxes[tax] > 1, `${tax}: the tax multiple reads ${record.taxes[tax]} — the open tax should be visible above parity`);
+    }
+  });
+
+  it("the boundary record carries the copy and view directions, in and out, at a large size", () => {
+    const record = JSON.parse(readFileSync(boundaryPath, "utf8"));
+    const sizes = record.boundary?.sizes ?? {};
+    assert.ok(Object.keys(sizes).length >= 1, "the boundary record carries no sizes");
+    for (const [name, entry] of Object.entries(sizes)) {
+      for (const arm of ["in-copy", "in-view", "view-write", "out-copy", "out-view"]) {
+        assert.equal(typeof entry.arms?.[arm], "number", `${name}: the ${arm} arm is unmeasured`);
+      }
+      assert.ok(entry.size >= 4096, `${name}: the boundary size ${entry.size} is not a large array`);
+    }
+  });
+});
+
+describe("numerics: the gate reds on every planted arm substitution (live)", () => {
+  it("the scalar-for-accelerated plant collapses an accelerated row", async (t) => {
+    if (skipIfSaturated(t)) return;
+    const { armSources, takeV8 } = await import(new URL("../lab/numerics/harness.mjs", import.meta.url).href);
+    const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
+    const row = ROWS.find((r) => r.id === "kernels/vectorf32.axpyInto-f32");
+    const shape = { n: 4096 };
+    const cfg = { name: "plant-test-scalar", reps: 400, ...shape };
+    const arms = armSources(row, shape, "scalar-for-accelerated");
+    const v8 = await takeV8(cfg, { kernels: arms.kernelsArm, scalar: arms.scalarArm, js: { js: row.jsRun(cfg) } }, { rounds: 2, warmups: 2 });
+    // The speedup form the record's acceleration ratio keeps: the twin's
+    // time over the accelerated arm's. The planted pair is one binary
+    // twice, so the speedup reads ~1.0 — far under the 2.5 floor; a
+    // plant that failed to plant (the real SIMD walk in the label) reads
+    // well over it and reds the pin.
+    const gain = v8.minMs.scalar / v8.minMs.kernels;
+    assert.ok(
+      gain < FLOORS.acceleration.value,
+      `the planted row's accelerated arm read ${gain.toFixed(2)}x over its twin — the plant did not collapse the arm`,
+    );
+  });
+
+  it("the reverse plant collapses the twin the same way", async (t) => {
+    if (skipIfSaturated(t)) return;
+    const { armSources, takeV8 } = await import(new URL("../lab/numerics/harness.mjs", import.meta.url).href);
+    const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
+    const row = ROWS.find((r) => r.id === "kernels/vectorf32.axpyInto-f32");
+    const shape = { n: 4096 };
+    const cfg = { name: "plant-test-reverse", reps: 400, ...shape };
+    const arms = armSources(row, shape, "accelerated-for-scalar");
+    const v8 = await takeV8(cfg, { kernels: arms.kernelsArm, scalar: arms.scalarArm }, { rounds: 2, warmups: 2 });
+    const gain = v8.minMs.scalar / v8.minMs.kernels;
+    assert.ok(
+      gain < FLOORS.acceleration.value,
+      `the reverse-planted row read ${gain.toFixed(2)}x — the plant did not collapse the twin`,
+    );
+  });
+
+  it("the unplanted row holds its acceleration floor (the plant's contrast)", async (t) => {
+    if (skipIfSaturated(t)) return;
+    const { armSources, takeV8 } = await import(new URL("../lab/numerics/harness.mjs", import.meta.url).href);
+    const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
+    const row = ROWS.find((r) => r.id === "kernels/vectorf32.axpyInto-f32");
+    const shape = { n: 4096 };
+    const cfg = { name: "plant-test-clean", reps: 400, ...shape };
+    const arms = armSources(row, shape, undefined);
+    // The contrast needs the tiered SIMD walk: more warm-ups and a
+    // longer settle than the plants (whose two arms are the SAME binary
+    // by construction — the planted labels claim a 2.5x gain the
+    // identical binaries refute, immune to tier noise).
+    const v8 = await takeV8(cfg, { kernels: arms.kernelsArm, scalar: arms.scalarArm }, { rounds: 3, warmups: 6, settleMs: 500 });
+    // The contrast's speedup: the twin's time over the accelerated
+    // arm's — the healthy widened walk reads well over 1.3x.
+    const gain = v8.minMs.scalar / v8.minMs.kernels;
+    assert.ok(
+      gain >= 1.3,
+      `the unplanted axpy walk read ${gain.toFixed(2)}x over its SIMD-off twin — the accelerated arm died or the machine is loaded; see lab/results/numerics-census.json`,
+    );
+  });
+});

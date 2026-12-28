@@ -1,0 +1,189 @@
+// title: receiverless members — an identity of the implementing type, called through the type parameter
+
+import "std/test";
+
+// The protocol shape: a trait whose members spell no receiver at all —
+// `self` appears nowhere in the parameter list, with or without parameters.
+// The member is an identity or conversion of the implementing type itself,
+// and the impl spells it the same way.
+trait Made {
+  fn zero() -> Self;
+  fn lift(x: i32) -> Self;
+}
+
+// The one field both impls read, so a generic body can compare the two
+// families' answers.
+trait Reader {
+  fn read(self) -> i32;
+}
+
+struct V {
+  n: i32,
+}
+
+struct W {
+  m: i32,
+}
+
+impl Made for V {
+  fn zero() -> V {
+    return V { n: 0 };
+  }
+
+  fn lift(x: i32) -> V {
+    return V { n: x };
+  }
+}
+
+impl Reader for V {
+  fn read(self) -> i32 {
+    return self.n;
+  }
+}
+
+impl Made for W {
+  fn zero() -> W {
+    return W { m: 100 };
+  }
+
+  fn lift(x: i32) -> W {
+    return W { m: x * 3 };
+  }
+}
+
+impl Reader for W {
+  fn read(self) -> i32 {
+    return self.m;
+  }
+}
+
+// The call through a bounded type parameter: the member resolves to the
+// impl's member for the bound concrete type, per instantiation, and
+// monomorphizes to a direct call with no receiver argument.
+fn factory[T: Made + Reader](x: i32) -> i32 {
+  let z = T.zero();
+  let l = T.lift(x);
+  return z.read() + l.read();
+}
+
+// The two impls answer differently: each instantiation binds its own member.
+fn bothImpls() -> i32 {
+  return factory[V](2) + factory[W](2);
+}
+
+// A member whose parameters name associated types: the requirement spells
+// the projection, and the impl spells the projection or the concrete type —
+// the same member either way.
+trait Cell {
+  type Store;
+  fn load(buf: Array[Self.Store], i: i32) -> Self;
+}
+
+impl Cell for V {
+  type Store = i32;
+
+  fn load(buf: Array[Self.Store], i: i32) -> Self {
+    return V { n: buf[i] };
+  }
+}
+
+fn pick[T: Cell]() -> i32 {
+  let mut buf: Array[T.Store] = Array.new(2, 7);
+  let v = T.load(buf, 1);
+  return v.read();
+}
+
+// A supertrait's receiverless member reached through the subtrait's bound:
+// the closure every bound-backed resolution walks offers the member.
+trait Tag {
+  fn tag() -> i32;
+}
+
+trait Stamped: Tag {
+  fn stamp(self, x: i32) -> i32;
+}
+
+impl Tag for W {
+  fn tag() -> i32 {
+    return 42;
+  }
+}
+
+impl Stamped for W {
+  fn stamp(self, x: i32) -> i32 {
+    return self.m + x;
+  }
+}
+
+fn stamped[T: Stamped](x: T) -> i32 {
+  return T.tag() + x.stamp(2);
+}
+
+// A trait mixing both kinds: the receiver members keep their law untouched.
+trait Mixed {
+  fn base() -> Self;
+  fn bump(self, x: i32) -> Self;
+}
+
+impl Mixed for V {
+  fn base() -> V {
+    return V { n: 1 };
+  }
+
+  fn bump(self, x: i32) -> V {
+    return V { n: self.n + x };
+  }
+}
+
+fn mixed[T: Mixed + Reader](x: T) -> i32 {
+  let b = T.base();
+  return x.bump(2).read() + b.read();
+}
+
+// A generic template impl serves the member per instantiation, exactly like
+// a template's receiver methods: the member clones under the instance's
+// bindings and the call lowers as a direct call.
+struct Box2[T] {
+  v: T,
+}
+
+impl Made for Box2[i32] {
+  fn zero() -> Box2[i32] {
+    return Box2 { v: 9 };
+  }
+
+  fn lift(x: i32) -> Box2[i32] {
+    return Box2 { v: x + 1 };
+  }
+}
+
+impl Reader for Box2[i32] {
+  fn read(self) -> i32 {
+    return self.v;
+  }
+}
+
+fn boxFactory[T: Made + Reader](x: i32) -> i32 {
+  let z = T.zero();
+  let l = T.lift(x);
+  return z.read() + l.read();
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  s.eq("the generic factory reads both impls (V)", 2, factory[V](2));
+  s.eq("the generic factory reads both impls (W)", 106, factory[W](2));
+  s.eq("the two impls together", 108, bothImpls());
+
+  s.eq("the member whose parameter names an associated type", 7, pick[V]());
+
+  s.eq("the supertrait's member through the subtrait bound", 49, stamped[W](W { m: 5 }));
+
+  s.eq("the mixing trait keeps the receiver law", 5, mixed[V](V { n: 2 }));
+
+  s.eq("the template impl serves the member per instantiation", 14, boxFactory[Box2[i32]](4));
+
+  println(s.report());
+  s.exitCode()
+}

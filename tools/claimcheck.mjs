@@ -4832,9 +4832,9 @@ for (const [name, src, wantOut, wantRet] of P) {
   const src = [
     'import "lib";',
     "",
-    "struct Range { lo: Array[i32], hi: Array[i32] }",
+    "struct Bands { lo: Array[i32], hi: Array[i32] }",
     "enum Mark { Dot, Span(i32) }",
-    "const SPANS: Range = Range { lo: [1, 3, 5], hi: [2, 4, 6] };",
+    "const SPANS: Bands = Bands { lo: [1, 3, 5], hi: [2, 4, 6] };",
     "const PAIR: (i32, i32) = (7, 8);",
     "const MARK: Mark = Mark.Span(8);",
     "",
@@ -5779,6 +5779,123 @@ for (const [name, src, wantOut, wantRet] of P) {
   } else {
     green++;
     console.log("OK  " + name + " -> the flat wire carries the inline groups both directions (the member words the wire), the kind-13 door traps an out-of-range tag, the all-scalar Option crosses, the default wire refuses naming the flat cure, leak counter 0");
+  }
+}
+
+// LIBRARY TRAP ENTRY: the std trap unit's raise — the sanctioned door a
+// library raises a trap through. One probe per sentence of the claim: the
+// record carries the ABI's library kind, the three operand words in order
+// and the call site (the library kinds spend all three operand words, so
+// the site rides the message-pointer word and the message-length word
+// stays 0 — no message); the closed set is the type (an integer kind is a
+// type error); the entry has no first-class value (E0253); a computed kind
+// flows like any scalar argument; the trapped call leaks nothing.
+{
+  const name = "trap/library-entry-kinds";
+  const src = [
+    'import "std/trap" as trap;',
+    "",
+    "fn pick(flag: bool) -> TrapKind {",
+    "  if flag {",
+    "    return TrapKind.BufferChanged;",
+    "  }",
+    "  TrapKind.DenseIndexOob",
+    "}",
+    "",
+    "fn raiseShape() {",
+    "  trap.raise(TrapKind.UnsupportedShape, 2, 5, 9);",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  raiseShape();",
+    "  0",
+    "}",
+  ].join("\n");
+  const why = [];
+  const pc = compileProject(src, {
+    path: join(claimDir, "probe-trap-entry.rho"),
+    scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: STD_ROOT }] }],
+    resolve: diskResolver(),
+  });
+  if (!pc.result.ok) {
+    why.push("compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(pc.result.wasm.slice(), () => {});
+    let trapped = false;
+    try {
+      instance.exports.main();
+    } catch {
+      trapped = true;
+    }
+    if (!trapped) why.push("the entry's raise must trap");
+    else {
+      const view = new DataView(instance.exports.memory.buffer);
+      const kind = view.getUint32(TRAP_RECORD_ADDR, true);
+      if (kind !== 15) why.push("the shape kind " + kind + ", want 15");
+      if (view.getInt32(TRAP_RECORD_ADDR + 4, true) !== 2) why.push("operand a (axis) " + view.getInt32(TRAP_RECORD_ADDR + 4, true) + ", want 2");
+      if (view.getUint32(TRAP_RECORD_ADDR + 8, true) !== 5) why.push("operand b (lenA) " + view.getUint32(TRAP_RECORD_ADDR + 8, true) + ", want 5");
+      if (view.getUint32(TRAP_RECORD_ADDR + 12, true) !== 9) why.push("operand c (lenB) " + view.getUint32(TRAP_RECORD_ADDR + 12, true) + ", want 9");
+      const site = view.getUint32(TRAP_RECORD_ADDR + 16, true);
+      const raiseAt = src.indexOf("trap.raise");
+      if (site !== raiseAt) why.push("the call site " + site + ", want " + raiseAt + " (the site word)");
+      if (view.getUint32(TRAP_RECORD_ADDR + 20, true) !== 0) why.push("msgLen nonzero — a message is not part of the record");
+    }
+    if (instance.exports.__rho_live_objects() !== 0) why.push("the trapped call leaks");
+  }
+  // A computed kind flows: the same pipeline raising kind 17 (tag 3)
+  // through a function's answer, the packed word whole.
+  const src2full = [
+    'import "std/trap" as trap;',
+    "",
+    "fn pick(flag: bool) -> TrapKind {",
+    "  if flag {",
+    "    return TrapKind.BufferChanged;",
+    "  }",
+    "  TrapKind.DenseIndexOob",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let packed = 1 | (4 << 16);",
+    "  trap.raise(pick(false), 12, 10, packed);",
+    "  0",
+    "}",
+  ].join("\n");
+  const pc2 = compileProject(src2full, {
+    path: join(claimDir, "probe-trap-entry-computed.rho"),
+    scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: STD_ROOT }] }],
+    resolve: diskResolver(),
+  });
+  if (!pc2.result.ok) {
+    why.push("computed compile: " + (pc2.result.diagnostics[0] ? pc2.result.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(pc2.result.wasm.slice(), () => {});
+    try {
+      instance.exports.main();
+    } catch {}
+    const view = new DataView(instance.exports.memory.buffer);
+    if (view.getUint32(TRAP_RECORD_ADDR, true) !== 17) why.push("the computed dense-index kind " + view.getUint32(TRAP_RECORD_ADDR, true) + ", want 17");
+    if (view.getUint32(TRAP_RECORD_ADDR + 12, true) !== (1 | (4 << 16))) why.push("the packed axis|rank word " + view.getUint32(TRAP_RECORD_ADDR + 12, true) + ", want " + (1 | (4 << 16)));
+    if (instance.exports.__rho_live_objects() !== 0) why.push("the computed-raise call leaks");
+  }
+  // The closed set is the type; the entry has no first-class value.
+  const badKind = compile(
+    'fn myRaise(kind: TrapKind, a: i32, b: i32, c: i32) {}\nfn main() -> i32 {\n  myRaise(99, 0, 0, 0);\n  0\n}',
+    { path: "probe-trap-entry-badkind.rho" },
+  );
+  if (badKind.ok || !badKind.diagnostics.some((d) => /expected 'TrapKind'/.test(d.message))) {
+    why.push("an integer kind must refuse at the argument (the closed set is the type)");
+  }
+  const entrySrc = 'fn myRaise(kind: TrapKind, a: i32, b: i32, c: i32) {}\nfn main() -> i32 {\n  let f = myRaise;\n  0\n}';
+  const fnValue = compile(entrySrc, { path: "probe-trap-entry-fnvalue.rho" });
+  if (fnValue.ok || !fnValue.diagnostics.some((d) => d.code === "E0253")) {
+    why.push("taking an entry as a fn value must refuse with E0253");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " \u2014 " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the library entry's record names the kind (15), the operands (2, 5, 9) and the call site (the message-pointer word, msgLen 0), the computed kinds flow (17 with the packed axis|rank word), an integer kind refuses at the argument, a fn value refuses with E0253, the trapped calls leak 0");
   }
 }
 

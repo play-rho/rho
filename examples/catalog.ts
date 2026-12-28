@@ -165,6 +165,14 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     title: { en: "Trait bounds on generics", zh: "泛型上的 trait 约束" },
   },
   {
+    file: "projection-params.rho",
+    group: "types",
+    title: {
+      en: "Projection parameters and phantom parameters",
+      zh: "投影参数与 phantom 参数",
+    },
+  },
+  {
     file: "dynamic-dispatch.rho",
     group: "types",
     title: { en: "Dynamic dispatch with dyn Trait", zh: "dyn Trait 动态派发" },

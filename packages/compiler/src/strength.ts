@@ -88,6 +88,13 @@ const STRIDE_OF: ReadonlyMap<string, number> = new Map([
     [`rho_simd_bytes_store_${l}`, 1],
   ] as [string, number][]),
   ...["ext8x8_s", "ext8x8_u", "ext16x4_s", "ext16x4_u", "ext32x2_s", "ext32x2_u"].map((e) => [`rho_simd_bytes_load_${e}`, 1] as [string, number]),
+  // The typed scalar loads/stores over byte storage: the index IS the byte
+  // offset (stride 1), whatever the form's width — the address arithmetic is
+  // the bytes windows' own shape.
+  ...["i8", "u8", "i16", "u16", "i32", "u32", "i64", "f32", "f64"].flatMap((f) => [
+    [`rho_bytes_load_${f}`, 1],
+    [`rho_bytes_store_${f}`, 1],
+  ] as [string, number][]),
 ]);
 
 /** The slot stride of an element-access call, or undefined for other calls. */

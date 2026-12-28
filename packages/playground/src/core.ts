@@ -23,6 +23,11 @@ import {
   TRAP_KIND_OPTION_NONE,
   TRAP_KIND_RESULT_ERR,
   TRAP_KIND_INT_OVERFLOW,
+  TRAP_KIND_INVARIANT,
+  TRAP_KIND_UNSUPPORTED_SHAPE,
+  TRAP_KIND_BUFFER_CHANGED,
+  TRAP_KIND_DENSE_INDEX_OOB,
+  TRAP_KIND_LIBRARY_BASE,
   TRAP_KIND_NEG_LEN,
   TraceStackFrame,
 } from "@play-rho/compiler";
@@ -250,6 +255,26 @@ function describeTrap(
       // the family here — with the exit site resolved below like a trap's.
       what = "main returned Err";
       break;
+    case TRAP_KIND_INVARIANT:
+      // The library trap entry's invariant kind: the use's pair in the
+      // first two operand words, the third unused (0).
+      what = `library invariant failed (${index}, ${length})`;
+      break;
+    case TRAP_KIND_UNSUPPORTED_SHAPE:
+      // The entry's shape kind: the first offending axis and both lengths
+      // whole — the record names both shapes.
+      what = `unsupported shape (axis ${index}: ${length} vs ${offset})`;
+      break;
+    case TRAP_KIND_BUFFER_CHANGED:
+      // The entry's buffer-changed kind: the lengths the operation
+      // validated and the ones it found after the callback.
+      what = `buffer changed under a callback (expected ${index}, found ${length})`;
+      break;
+    case TRAP_KIND_DENSE_INDEX_OOB:
+      // The entry's dense-index kind: the offending index, that axis's
+      // length, and the axis and the rank packed in one word.
+      what = `dense index ${index} out of range (length ${length}, axis ${offset & 0xffff}, rank ${offset >>> 16})`;
+      break;
     default:
       return { text: fallback, frames: [] };
   }
@@ -277,9 +302,14 @@ function describeTrap(
     const at = offsetToLineCol(source, frame.offset);
     return `${at.line}:${at.col}`;
   });
+  // The LIBRARY kinds (14-17) spend all three operand words, so their trap
+  // site rides the record's message-pointer word — the same source offset
+  // the offset word carries for every other kind.
+  const site =
+    kind >= TRAP_KIND_LIBRARY_BASE ? view.getUint32(TRAP_RECORD_ADDR + 16, true) : offset;
   let text = what;
-  if (offset !== 0 && source !== undefined) {
-    const at = offsetToLineCol(source, offset);
+  if (site !== 0 && source !== undefined) {
+    const at = offsetToLineCol(source, site);
     text = `${what} at ${at.line}:${at.col}`;
   }
   if (traceLine !== undefined) {

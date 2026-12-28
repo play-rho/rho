@@ -200,8 +200,11 @@ describe("incremental lowering: the re-emitted set", () => {
       // plus the intrinsic module's wrappers (core.builtins imports
       // core.raw, and the wrappers are plain concrete functions, so the
       // lowering carries them beside the program's; the reach walk emits
-      // none of them — the emitted bytes stay the program's own).
-      assert.equal(cache.last?.stats.lowered, 35);
+      // none of them — the emitted bytes stay the program's own). The
+      // wrapper census moves when core.raw's does — the widened raw
+      // family (the half-word, float and lane-window load/store wrappers)
+      // brought it to 43.
+      assert.equal(cache.last?.stats.lowered, 43);
       compileOk({ ...v2.opts, reuse: cache });
       // The edit moves leaf, its caller, and main (the caller's caller). The
       // unrelated side module and the core hook replay.
@@ -249,7 +252,7 @@ describe("incremental lowering: the re-emitted set", () => {
       // the core hook, and the intrinsic module's wrappers, exactly the set
       // that lowered.
       assert.equal(coldFps, cache.last?.stats.lowered);
-      assert.equal(coldFps, 35);
+      assert.equal(coldFps, 43);
       compileOk({ ...v2.opts, reuse: cache });
       assert.equal(cache.last?.stats.fingerprintsComputed, 3, `the edit must fingerprint chain.leaf, chain.caller and main only; lowered ${JSON.stringify(cache.last?.names.lowered)}`);
       assert.equal(cache.last?.stats.fingerprintsComputed, cache.last?.stats.lowered);
@@ -514,13 +517,13 @@ fn main() -> i32 {
       const cache = new FunctionReuseCache();
       cache.collectNames();
       compileOk({ ...tree.opts, reuse: cache });
-      assert.equal(cache.last?.stats.lowered, 35);
+      assert.equal(cache.last?.stats.lowered, 43);
       // The unwind build allocates the defer pads and records the landing
       // pads in the LOWERING: the options key must move, or a flipped rebuild
       // would replay the abort-mode bodies.
       const panicOpts = { ...tree.opts, reuse: cache, build: { panic: "unwind" as const } };
       const warm = compileOk(panicOpts);
-      assert.equal(cache.last?.stats.lowered, 35);
+      assert.equal(cache.last?.stats.lowered, 43);
       const fresh = compileOk({ ...tree.opts, build: { panic: "unwind" as const } });
       assert.ok(Buffer.from(warm).equals(Buffer.from(fresh)));
     } finally {
@@ -536,11 +539,11 @@ describe("incremental lowering: the invalidation laws", () => {
       const cache = new FunctionReuseCache();
       cache.collectNames();
       compileOk({ ...tree.opts, reuse: cache });
-      assert.equal(cache.last?.stats.lowered, 35);
+      assert.equal(cache.last?.stats.lowered, 43);
       // The same sources under a changed lowering flag: the options key
       // moved, the cache dropped itself, and everything lowered again.
       compileOk({ ...tree.opts, reuse: cache, build: { debug: true } });
-      assert.equal(cache.last?.stats.lowered, 35);
+      assert.equal(cache.last?.stats.lowered, 43);
       // The options key itself answers a stable hash per flag set.
       assert.notEqual(reuseOptionsKey({}), reuseOptionsKey({ debug: true }));
       assert.equal(reuseOptionsKey({}), reuseOptionsKey({}));

@@ -971,6 +971,10 @@ class SccMapper {
           out.push({
             ...instr,
             ...(instr.dst !== undefined ? { dst: this.map.get(instr.dst)! } : {}),
+            // The value-struct writeback channel (`dst2`) is a callee local
+            // like any other: left unmapped it names the trampoline's slot
+            // of the same index, and the writeback lands there.
+            ...(instr.dst2 !== undefined ? { dst2: this.map.get(instr.dst2)! } : {}),
             args: instr.args.map((a) => this.map.get(a)!),
           });
           break;
@@ -1042,6 +1046,8 @@ function tryTransformScc(members: IrFunc[], moduleIndexOf: ReadonlyMap<string, n
 
   const nameList = members.map((m) => m.name);
   const names = new Set(nameList);
+  const nameIndex = new Map<string, number>();
+  for (let i = 0; i < nameList.length; i++) nameIndex.set(nameList[i]!, i);
 
   // The trampoline: union parameters in module order, then the selector.
   const h: IrFunc = {
@@ -1144,7 +1150,7 @@ function tryTransformScc(members: IrFunc[], moduleIndexOf: ReadonlyMap<string, n
       },
       moves: (call) => {
         const calleeSlots = slotOf.get(call.func)!;
-        const callee = members[nameList.indexOf(call.func)]!;
+        const callee = members[nameIndex.get(call.func)!]!;
         const out: IrInstr[] = [];
         let ai = 0;
         for (const p of callee.params) {
@@ -1159,7 +1165,7 @@ function tryTransformScc(members: IrFunc[], moduleIndexOf: ReadonlyMap<string, n
         }
         // The selector: a fresh temp holds the callee's member index.
         const selT = freshTemp(h, "$tco.sel", I32_TYPE, "i32", false);
-        out.push({ k: "const", dst: selT, wasm: "i32", value: nameList.indexOf(call.func) });
+        out.push({ k: "const", dst: selT, wasm: "i32", value: nameIndex.get(call.func)! });
         out.push({ k: "storeLocal", dst: modeIdx, src: selT, wasm: "i32" });
         return out;
       },

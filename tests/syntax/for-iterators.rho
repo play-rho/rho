@@ -1,0 +1,203 @@
+// title: for over an iterator — a type implementing the iterator trait pulls one value at a time
+
+import "std/iter";
+import "std/test";
+
+// The value-struct iterator: `mut self` writes the binding back, so the
+// loop's own copy advances in place.
+value struct CountUp {
+  n: i32,
+  limit: i32,
+}
+
+impl iter.Iterator for CountUp {
+  type Item = i32;
+
+  fn next(mut self) -> Option[i32] {
+    if self.n >= self.limit {
+      return None;
+    }
+    let v = self.n;
+    self.n = self.n + 1;
+    return Some(v);
+  }
+}
+
+// The reference-struct iterator: the cursor is a heap object the loop
+// borrows, and `next` writes its fields through the reference.
+struct Walk {
+  buf: Array[string],
+  at: i32,
+}
+
+impl iter.Iterator for Walk {
+  type Item = string;
+
+  fn next(mut self) -> Option[string] {
+    if self.at >= self.buf.len() {
+      return None;
+    }
+    let v = self.buf[self.at];
+    self.at = self.at + 1;
+    return Some(v);
+  }
+}
+
+// A generic iterator template: one impl serves every element type, and the
+// impl's Item names the type's own parameter.
+struct Steps[T] {
+  xs: Array[T],
+  at: i32,
+}
+
+impl iter.Iterator for Steps[T] {
+  type Item = T;
+
+  fn next(mut self) -> Option[T] {
+    if self.at >= self.xs.len() {
+      return None;
+    }
+    let v = self.xs[self.at];
+    self.at = self.at + 1;
+    return Some(v);
+  }
+}
+
+// A generic fn consumes ANY iterator through the bound: the loop variable
+// reads the bound's Item projection, per instantiation.
+fn drain[I: iter.Iterator](it: I) -> i32 {
+  let mut count = 0;
+  for v in it {
+    count += 1;
+  }
+  return count;
+}
+
+// A tuple Item destructures like every form's pair bind.
+struct Pairs {
+  ps: Array[(i32, string)],
+  at: i32,
+}
+
+impl iter.Iterator for Pairs {
+  type Item = (i32, string);
+
+  fn next(mut self) -> Option[(i32, string)] {
+    if self.at >= self.ps.len() {
+      return None;
+    }
+    let v = self.ps[self.at];
+    self.at = self.at + 1;
+    return Some(v);
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // The value-struct iterator yields every value once, in order.
+  let c = CountUp { n: 2, limit: 6 };
+  let mut order = 0;
+  let mut count = 0;
+  for v in c {
+    order = order * 10 + v;
+    count += 1;
+  }
+  s.eq("the value-struct iterator yields every value once in order", 2345, order);
+  s.eq("four pulls, the loop variable bound each round", 4, count);
+
+  // The reference-struct iterator walks its cursor through `for` too, and
+  // the yielded strings arrive as owned values, fresh per iteration.
+  let w = Walk { buf: ["alpha", "beta"], at: 0 };
+  let mut joined = "";
+  let mut rounds = 0;
+  for word in w {
+    joined += word;
+    rounds += 1;
+  }
+  s.eq("the reference-struct iterator yields its strings in order", "alphabeta", joined);
+  s.eq("two strings, two rounds", 2, rounds);
+
+  // break exits the loop; the iterator's remaining values go unpulled.
+  let c2 = CountUp { n: 0, limit: 100 };
+  let mut seen = 0;
+  for v in c2 {
+    if v == 3 {
+      break;
+    }
+    seen += 1;
+  }
+  s.eq("break leaves the loop after the third pull", 3, seen);
+
+  // continue skips to the next pull; every path back to the loop head
+  // advances the iterator exactly once.
+  let c3 = CountUp { n: 0, limit: 6 };
+  let mut odds = 0;
+  for v in c3 {
+    if v % 2 == 0 {
+      continue;
+    }
+    odds += v;
+  }
+  s.eq("continue pulls the next value and keeps the loop", 9, odds);
+
+  // A labelled outer loop containing an iterator for: the label's break and
+  // continue target the outer loop, and the inner iterator's remaining
+  // values go unpulled when the outer loop exits. The first round leaves
+  // through `continue outer` mid-iteration; the second reaches `break outer`
+  // at the inner iterator's third pull.
+  let mut picked = 0;
+  let mut outerRounds = 0;
+  outer: for i in 0..3 {
+    outerRounds += 1;
+    let c4 = CountUp { n: 0, limit: 50 };
+    for v in c4 {
+      if v == 1 && i == 0 {
+        continue outer;
+      }
+      if v == 2 {
+        break outer;
+      }
+      picked = picked * 10 + v;
+    }
+  }
+  s.eq("a labelled outer loop composes with the iterator for", 1, picked);
+  s.eq("the outer loop ran two rounds, the break ending the second", 2, outerRounds);
+
+  // A generic iterator template consumed from concrete code and from a
+  // generic fn: one impl, one bound, the Item read per instantiation.
+  let steps: Steps[i32] = Steps { xs: [7, 8, 9], at: 0 };
+  let mut stepSum = 0;
+  for v in steps {
+    stepSum += v;
+  }
+  s.eq("the generic template's Item binds the element", 24, stepSum);
+
+  let up = CountUp { n: 1, limit: 5 };
+  s.eq("a generic fn drives the iterator through its bound", 4, drain(up));
+
+  let words: Steps[string] = Steps { xs: ["x", "y"], at: 0 };
+  s.eq("the same template serves a second instantiation", 2, drain(words));
+
+  // The loop variable is a fresh immutable binding each round, like every
+  // for form; `for mut` relaxes the element binding the same way.
+  let c5 = CountUp { n: 5, limit: 8 };
+  let mut doubled = 0;
+  for mut v in c5 {
+    v = v * 2;
+    doubled += v;
+  }
+  s.eq("for mut keeps its binding law over an iterator", 36, doubled);
+
+  // A tuple Item destructures: the pattern's names bind the pair's fields
+  // fresh per round, the whole-tuple binding nowhere visible.
+  let p = Pairs { ps: [(1, "one"), (2, "two")], at: 0 };
+  let mut acc = 0;
+  for (n, name) in p {
+    acc += n + name.len();
+  }
+  s.eq("a tuple Item destructures like every form's pair bind", 9, acc);
+
+  println(s.report());
+  s.exitCode()
+}

@@ -9,6 +9,7 @@ import {
   TypeExpr,
 } from "../ast.js";
 import { Span } from "../span.js";
+import { RhoType } from "../types.js";
 import { typeExprMentionsAny } from "./mono-helpers.js";
 
 /**
@@ -57,6 +58,37 @@ export const OPERATOR_TRAIT_SPECS: { trait: string; method: string; ret: "Self" 
 ];
 
 export const OPERATOR_TRAIT_NAMES: ReadonlySet<string> = new Set(OPERATOR_TRAIT_SPECS.map((s) => s.trait));
+
+/**
+ * The ten binary operator traits — the ones whose right operand rides the
+ * trait's associated type `Rhs`. Every one carries `type Rhs;` in its
+ * synthesized declaration and spells its requirement's second parameter as
+ * that associated name (`fn mul(self, other: Rhs) -> Self`), so an impl
+ * binding `Rhs` away from `Self` (`impl[T: Dtype] Mul[f64] for NdArray[T]`,
+ * the type argument written on the trait name in the impl header) conforms
+ * with a scalar-taking method, and an impl that does not name the binding
+ * binds `Rhs` to `Self` — exactly the shape every existing operator impl
+ * writes. `Neg` is unary and `Eq`/`Cmp` keep their same-type law (both
+ * operands one type, `bool` and `i32` answers), so none of the three
+ * carries `Rhs`.
+ */
+export const BINARY_OPERATOR_TRAIT_NAMES: ReadonlySet<string> = new Set([
+  "Add",
+  "Sub",
+  "Mul",
+  "Div",
+  "Rem",
+  "BitAnd",
+  "BitOr",
+  "BitXor",
+  "Shl",
+  "Shr",
+]);
+
+/** Whether `trait` is one of the ten binary operator traits carrying `Rhs`. */
+export function isBinaryOperatorTrait(trait: string): boolean {
+  return BINARY_OPERATOR_TRAIT_NAMES.has(trait);
+}
 
 /**
  * Whether the compiler itself provides `trait` for the primitive `name` —
@@ -145,7 +177,23 @@ export function makeOperatorTraitDecl(spec: { trait: string; method: string; ret
     isSelf: true,
     span: zero,
   });
-  const params = spec.method === "neg" ? [selfParam("self")] : [selfParam("self"), selfParam("other")];
+  // The binary traits' right operand names the trait's associated type
+  // `Rhs` — the bare associated spelling resolves per impl against the
+  // binding the impl makes (the header's type argument, or the un-named
+  // impl's `Self`), the same law the Index trait's bare `Item` follows.
+  const rhsParam = (name: string): Param => ({
+    name,
+    nameSpan: zero,
+    type: { kind: "NamedType", name: "Rhs", typeArgs: [], span: zero },
+    isSelf: true,
+    span: zero,
+  });
+  const params =
+    spec.method === "neg"
+      ? [selfParam("self")]
+      : isBinaryOperatorTrait(spec.trait)
+        ? [selfParam("self"), rhsParam("other")]
+        : [selfParam("self"), selfParam("other")];
   const returnType: TypeExpr =
     spec.ret === "Self"
       ? { kind: "NamedType", name: "Self", typeArgs: [], span: zero }
@@ -157,7 +205,7 @@ export function makeOperatorTraitDecl(spec: { trait: string; method: string; ret
     returnType,
     span: zero,
   };
-  return {
+  const decl: TraitDecl = {
     kind: "TraitDecl",
     isPub: true,
     name: spec.trait,
@@ -165,6 +213,10 @@ export function makeOperatorTraitDecl(spec: { trait: string; method: string; ret
     methods: [method],
     span: zero,
   };
+  if (isBinaryOperatorTrait(spec.trait)) {
+    decl.assocTypes = [{ kind: "AssocTypeDecl", name: "Rhs", nameSpan: zero, span: zero }];
+  }
+  return decl;
 }
 
 /**
@@ -328,6 +380,21 @@ const SELF_ONLY: readonly string[] = ["Self"];
  * the built-ins do; a non-trapping read is an ordinary method the type's
  * author writes (`tryGet(i) -> Option[Item]`, `getOr(i, fallback)`), never an
  * index form.
+ *
+ * THE OVERLOAD LAW: an impl may declare further `get` and `set` members
+ * beside this required single-index pair — a bracket list (`t[i, j]`) and
+ * the written method call resolve over the impl's overload set by the
+ * ordinary overload rules (an exact match beats a member reachable only by
+ * widening; two widening-only members are the ambiguity; a list no member
+ * takes is refused at the call, naming the candidate signatures). The
+ * required pair keeps its law untouched; a further overload answers the
+ * type it declares and states its own failure law in its documentation —
+ * under one refusal that holds for every index form: no overload's answer
+ * is a `Result` or an `Option` (the impl is refused naming the trait, the
+ * overload and the trap law), and a read that may fail is an ordinary
+ * method. No index array and no tuple is built at any arity — the list's
+ * components ARE the call's arguments — and dispatch stays compile-time
+ * (`dyn Index` stays out with the rest).
  */
 export function makeIndexTraitDecl(): TraitDecl {
   const zero: Span = { start: 0, end: 0 };
@@ -377,6 +444,38 @@ export function makeIndexTraitDecl(): TraitDecl {
 }
 
 /**
+ * The trap answer a member's resolved return type would hand an index form:
+ * the family's display name (`Option` / `Result`) when the type is one of
+ * the two built-in enums, `undefined` otherwise. The impl-side refusal reads
+ * it — no overload of an index form answers `Result` or `Option` (the
+ * bracket's read is the trapping one), so the member is refused naming the
+ * trait, the overload and the trap law, and a read that may fail is an
+ * ordinary method the type's author writes under its own name.
+ */
+export function indexNoTrapAnswer(returnType: RhoType): "Option" | "Result" | undefined {
+  if (returnType.kind !== "enum") return undefined;
+  if (returnType.def.genericBase === "Option") return "Option";
+  if (returnType.def.genericBase === "Result") return "Result";
+  return undefined;
+}
+
+/**
+ * The written-shape half of the same refusal: a return TypeExpr that SPELLS
+ * `Option` or `Result` (either bare or under a module path's head name — the
+ * built-ins have no module path, so the bare name is the whole shape). The
+ * template impl's declaration reads this — its written member types resolve
+ * per instantiation, so the declaration judges the spelling it can see and
+ * the materialization judges the resolved answer.
+ */
+export function writtenNoTrapAnswerShape(returnType: TypeExpr): "Option" | "Result" | undefined {
+  if (returnType.kind !== "NamedType") return undefined;
+  const name = returnType.name;
+  if (name === "Option") return "Option";
+  if (name === "Result") return "Result";
+  return undefined;
+}
+
+/**
  * Whether a method's return type keeps the object form: Self-free anywhere,
  * or the one PLAIN `Self` spelling (the boxed result). `Array[Self]` and
  * friends name a shape the vtable entry cannot spell (the box holds one
@@ -406,10 +505,20 @@ function objectSafeReturnType(method: TraitMethodSig): boolean {
  * type parameters refuses the same way one more step up — a generic
  * signature is one vtable slot the box's every caller would have to pin,
  * and dispatch pins nothing at run time; the trait is reached through a
- * bound (the same law a generic fn's static-only form follows).
+ * bound (the same law a generic fn's static-only form follows). A trait
+ * carrying a RECEIVERLESS member refuses too: the member is a conversion or
+ * identity of the implementing type itself, resolved through the type
+ * parameter at compile time, and a vtable entry is a call on the boxed
+ * value — the dispatch has no value of its own to hang a receiverless
+ * member's resolution on.
  */
 export function canBeTraitObject(trait: TraitDecl): boolean {
   if ((trait.assocTypes?.length ?? 0) > 0 || (trait.assocConsts?.length ?? 0) > 0) return false;
+  // A receiverless member keeps its trait bound-only (the numeric protocol's
+  // law: dispatch on those traits stays compile-time). `self` spelled
+  // nowhere — zero parameters or parameters that are all the member's own —
+  // is the receiverless shape.
+  if (trait.methods.some((method) => method.params[0]?.isSelf !== true)) return false;
   return trait.methods.every(
     (method) =>
       // A requirement method with its own type parameters has no vtable

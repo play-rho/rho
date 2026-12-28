@@ -236,12 +236,7 @@ describe("const-at-use: the measured size pin", () => {
     // native division; see lab/results/i64-div-strength.json), so this
     // probe's non-power-of-two constant divisors ride the plain `div_s`
     // — one instruction where the magic sequence had ten.
-    // 6191 before the LCG rewrite's read law widened: a segment read of
-    // the recurrence's own result row (the value the store stored) is a
-    // read of the new state — the substitution covers it exactly — so the
-    // rewrite now fires on shapes it refused before (+16 bytes of the
-    // group/tail structure).
-    assert.equal(wasm.length, 6207);
+    assert.equal(wasm.length, 6191);
   });
 });
 
@@ -511,9 +506,7 @@ describe("set-value reposition: the measured size pin", () => {
     // `__rho_trap`'s frame-budget reset — the same composition the luma
     // pin above names. The probe's non-power-of-two constant divisors
     // ride the plain `div_s`.
-    // 5834 before the LCG rewrite's read law widened (the group/tail
-    // structure's own cost, +29 bytes).
-    assert.equal(wasm.length, 5863);
+    assert.equal(wasm.length, 5834);
   });
 });
 

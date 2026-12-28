@@ -108,6 +108,14 @@ function fixtureArg(spelled: string, subs: Record<string, string>): string {
     case "f32":
     case "f64":
       return "1.0";
+    case "i8":
+      return "1i8";
+    case "i16":
+      return "1i16";
+    case "u16":
+      return "1u16";
+    case "u32":
+      return "1u32";
     case "bool":
       return "true";
     case "string":

@@ -2,6 +2,7 @@
 
 import { BYTE_SLOT, F64_SLOT, HALF_SLOT, SlotWidth, WIDE_SLOT, WORD_SLOT } from "./collections.js";
 import { IrBinOp, IrFunc, IrInstr, isOverflowCheckedBinop } from "../../ir.js";
+import { ScalarMemForm, SCALAR_MEM_METHODS, scalarMemFormWidth } from "../../checker/surfaces.js";
 import { SimdLanes, groupTypeMembers, isGroupType } from "../../types.js";
 import { chainSpanNeutral, instrReadLocals, instrReadsLocal, isSaturatedByteCast, isInvertibleComparison, producerDst, writesLocal } from "./plan-chain.js";
 import { isPlainIntegerDivision } from "./traps.js";
@@ -62,6 +63,16 @@ type ElementAccessShape =
    * only — the proposal has no extended stores.
    */
   | { kind: "loadVext"; ext: "8x8_s" | "8x8_u" | "16x4_s" | "16x4_u" | "32x2_s" | "32x2_u"; window: number }
+  /**
+   * A typed scalar load/store over byte storage (`loadI32(off)` and twins
+   * on Bytes, Array[byte] and Slice[byte]): address = data + off (a BYTE
+   * offset, stride 1, every offset legal — the memarg alignment is a hint),
+   * the bounds check covers the form's whole width, and the access itself
+   * is exactly ONE wasm load or store instruction, sign- or zero-extending
+   * as the form's name says.
+   */
+  | { kind: "loadS"; form: ScalarMemForm }
+  | { kind: "storeS"; form: ScalarMemForm }
   /**
    * The threads tier's atomic inlines (std/atomic): one 0xFE-prefixed
    * instruction (or a bare `i32.const` for the region base) replacing the
@@ -183,6 +194,19 @@ export const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
     for (const ext of ["8x8_s", "8x8_u", "16x4_s", "16x4_u", "32x2_s", "32x2_u"] as const) {
       const base = `rho_simd_bytes_load_ext${ext}`;
       const shape: ElementAccessShape = { kind: "loadVext", ext, window: 8 };
+      entries.push([base, shape], [`${base}_b`, shape]);
+      entries.push([`${base}_unchecked`, shape], [`${base}_unchecked_b`, shape]);
+    }
+    // The typed scalar loads/stores over byte storage: same four-spelling
+    // law per helper (checked, borrowed, unchecked, unchecked-borrowed). One
+    // helper family serves all three carriers — `Bytes`, `Array[byte]` and a
+    // slice view's owner word share the +12 length / +20 data-pointer
+    // header — and every form is its own one wasm load/store at a byte
+    // offset (the slice sites arrive at the `_unchecked` spellings over
+    // (owner, start + off), the element access's own law).
+    for (const scalar of SCALAR_MEM_METHODS.values()) {
+      const base = `rho_bytes_${scalar.store ? "store" : "load"}_${scalar.form}`;
+      const shape: ElementAccessShape = scalar.store ? { kind: "storeS", form: scalar.form } : { kind: "loadS", form: scalar.form };
       entries.push([base, shape], [`${base}_b`, shape]);
       entries.push([`${base}_unchecked`, shape], [`${base}_unchecked_b`, shape]);
     }
@@ -852,6 +876,15 @@ export function planFunc(fn: IrFunc): FnPlan {
         // The extended loads: (recv, byteIndex) -> v128, the loadV arity —
         // the same receiver law, loads only.
         return clean(2) ? { shape, flag: undefined, dup: false, drop: owned, checked } : undefined;
+      // Typed scalar loads/stores over byte storage: (recv, byteOffset) ->
+      // scalar and (recv, byteOffset, value) -> unit, the loadV/storeV
+      // arities — the same receiver law, no heap flag, no dup/drop of
+      // elements, a load without a result slot fine (the check is the
+      // observable).
+      case "loadS":
+        return clean(2) ? { shape, flag: undefined, dup: false, drop: owned, checked } : undefined;
+      case "storeS":
+        return clean(3) ? { shape, flag: undefined, dup: false, drop: owned, checked } : undefined;
       // Atomic sites (std/atomic): raw scalar arguments only, no receiver,
       // no conversions, no heap flags, no dup/drop, no check. The arities
       // are the primitives' own: region base 0, load 1, store/rmw 2, poll
@@ -1009,6 +1042,22 @@ export function planFunc(fn: IrFunc): FnPlan {
   // would consume the inlined bytes wrongly). The
   // claim also takes the producer out of the pair walk below via `skipInstr`:
   // an instruction that never emits can never defer its set.
+  // Call argument positions are mapped once per call reader: a call carrying
+  // several const-at-use arguments would otherwise rescan its argument list
+  // for every inlined constant.
+  const callArgPositions = new WeakMap<IrInstr, Map<number, number>>();
+  const argPositionOf = (call: Extract<IrInstr, { k: "call" }>, local: number): number => {
+    let positions = callArgPositions.get(call);
+    if (positions === undefined) {
+      positions = new Map();
+      for (let i = 0; i < call.args.length; i++) {
+        const arg = call.args[i]!;
+        if (!positions.has(arg)) positions.set(arg, i);
+      }
+      callArgPositions.set(call, positions);
+    }
+    return positions.get(local) ?? -1;
+  };
   for (const instrs of lists) {
     for (const producer of instrs) {
       if (producer.k !== "const") continue;
@@ -1075,7 +1124,7 @@ export function planFunc(fn: IrFunc): FnPlan {
           ok = reader.src !== undefined && !isGroup(reader.src) && wasmOfHas(reader.src);
           break;
         case "call": {
-          const argAt = reader.args.indexOf(dst);
+          const argAt = argPositionOf(reader, dst);
           if (argAt < 0 || reader.argConv?.[argAt] !== undefined || isGroup(dst) || !wasmOfHas(dst)) break;
           // A checked element site reads its receiver and index through the
           // bounds check first; a push reads its value in two branches —

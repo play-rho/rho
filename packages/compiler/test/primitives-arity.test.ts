@@ -8,6 +8,7 @@ import {
   RHO_BUILTIN_METHODS,
   builtinSignatureArgCount,
 } from "../src/builtins-doc.js";
+import { SCALAR_MEM_METHODS } from "../src/checker/surfaces.js";
 import {
   ATOMIC_PRIMITIVES,
   MEMORY_STATS_PRIMITIVES,
@@ -62,8 +63,10 @@ interface Receiver {
 const RECEIVERS: Record<string, Receiver> = {
   string: { decls: `let r = "abc";`, tname: "string" },
   "Array[T]": { decls: `let mut r: Array[i32] = Array.new();`, tname: "Array[i32]" },
+  "Array[byte]": { decls: `let mut r: Array[byte] = Array.new();`, tname: "Array[byte]" },
   "[T; N]": { decls: `let r: [i32; 3] = [1, 2, 3];`, tname: "[i32; 3]" },
   "Slice[T]": { decls: `let a: Array[i32] = Array.new(); let mut r = a[0..0];`, tname: "Slice[i32]" },
+  "Slice[byte]": { decls: `let a: Array[byte] = Array.new(); let mut r = a[0..0];`, tname: "Slice[byte]" },
   Bytes: { decls: `let mut r: Bytes = Bytes.new();`, tname: "Bytes" },
   "Map[K, V]": { decls: `let mut r: Map[i32, i32] = Map.new();`, tname: "Map[i32, i32]" },
   "Set[T]": { decls: `let mut r: Set[i32] = Set.new();`, tname: "Set[i32]" },
@@ -73,6 +76,7 @@ const RECEIVERS: Record<string, Receiver> = {
   },
   "Option[T]": { decls: `let r = Some(1);`, tname: "Option[i32]" },
   "Result[T, E]": { decls: `let r = Ok(1);`, tname: "Result[i32, i32]" },
+  Range: { decls: `let mut r = 0..3;`, tname: "Range" },
   i32: { decls: `let r: i32 = 5;`, tname: "i32" },
   i64: { decls: `let r: i64 = 5;`, tname: "i64" },
   f32: { decls: `let r: f32 = 5.0;`, tname: "f32" },
@@ -97,6 +101,17 @@ function expectedMethodArity(
     case "Option[T]":
     case "Result[T, E]":
       return { message: `method '${method}' expects ${want} ${tail}`, code: "E0230" };
+    case "Range":
+      // step/len/rev answer through the range's own dispatch in the bare
+      // voice; the synthesized walk's `next` resolves through the ordinary
+      // mut-method registry and keeps the registry voice.
+      if (method === "next") {
+        return {
+          message: `method '${RECEIVERS[surface]!.tname}.${method}' expects ${want} ${tail}`,
+          code: "E0230",
+        };
+      }
+      return { message: `method '${method}' expects ${want} ${tail}`, code: "E0230" };
     case "i32":
     case "i64":
       if (method.startsWith("checked_")) {
@@ -110,6 +125,16 @@ function expectedMethodArity(
       }
       return { message: `float method '${method}' expects ${want} ${tail}`, code: "E0230" };
     default:
+      // The byte carriers' scalar loads/stores answer in their own dispatch
+      // voice (checkScalarMemMethodCall names the method, not the
+      // receiver.type spelling); the carriers' ordinary methods keep the
+      // registry voice.
+      if (
+        (surface === "Array[byte]" || surface === "Slice[byte]" || surface === "Bytes") &&
+        SCALAR_MEM_METHODS.has(method)
+      ) {
+        return { message: `Typed scalar method '${method}' expects ${want} ${tail}`, code: "E0230" };
+      }
       return { message: `method '${RECEIVERS[surface]!.tname}.${method}' expects ${want} ${tail}`, code: "E0230" };
   }
 }
@@ -412,10 +437,18 @@ const RAW_ARITY: readonly [string, number, Omit<Row, "name" | "arity" | "harness
   ["f32_from_bits", 1],
   ["raw_load32", 1],
   ["raw_load64", 1],
+  ["raw_load16", 1],
   ["raw_load8", 1],
+  ["raw_loadf32", 1],
+  ["raw_loadf64", 1],
+  ["raw_loadv128", 1],
   ["raw_store32", 2],
   ["raw_store64", 2],
+  ["raw_store16", 2],
   ["raw_store8", 2],
+  ["raw_storef32", 2],
+  ["raw_storef64", 2],
+  ["raw_storev128", 2],
   ["raw_mem_size", 0],
   ["raw_mem_grow", 1],
   ["raw_bytes_ptr", 1],

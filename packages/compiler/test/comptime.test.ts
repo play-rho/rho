@@ -1096,3 +1096,180 @@ fn main() -> i32 { 0 }`;
     assert.ok(named !== undefined, `expected the budget refusal naming 'B', got: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`);
   });
 });
+
+describe("comptime: the evaluator's data and control-flow shapes", () => {
+  it("tuple destructuring, struct field writes and struct update answer", async () => {
+    await expectMain(
+      `struct P { x: i32, y: i32 }
+fn build() -> i32 {
+  let mut acc = 0;
+  let (x, y) = (3, 4);
+  acc += x * 10 + y;
+  let (p, (q, r)) = (1, (2, 3));
+  acc += p + q + r;
+  let mut pt = P { x: 1, y: 2 };
+  pt.x = 5;
+  pt.y += 7;
+  let pt2 = P { x: 100, ..pt };
+  let pt3 = P { ..pt };
+  acc += pt2.x + pt2.y + pt.x + pt3.y;
+  let t = (5, 6);
+  acc += t.0 + t.1;
+  acc
+}
+const T: i32 = comptime build();
+fn main() -> i32 { T }`,
+      174,
+    );
+  });
+
+  it("enum constructors, match guards and if-let drive the evaluator's patterns", async () => {
+    await expectMain(
+      `enum E { A(i32), B, C(i32, i32) }
+enum G { X(i32), Y }
+fn build() -> i32 {
+  let mut acc = 0;
+  let e = E.C(8, 9);
+  acc += match e {
+    E.A(v) => v,
+    E.B => 100,
+    E.C(a, b) => a * 10 + b,
+  };
+  let eb = E.B;
+  acc += match eb { E.A(_) => 1000, E.B => 20, E.C(_, _) => 2000 };
+  let o: Option[i32] = Some(11);
+  if let Some(v) = o { acc += v; }
+  let n: Option[i32] = None;
+  if let Some(v) = n { acc += 1000; } else { acc += 30; }
+  let g = G.Y;
+  if let G.X(v) = g { acc += v; } else { acc += 5; }
+  let m = Some(7);
+  acc += match m { Some(v) if v > 5 => v * 100, Some(v) => v, None => 0 };
+  acc
+}
+const T: i32 = comptime build();
+fn main() -> i32 { T }`,
+      855,
+    );
+  });
+
+  it("for and while break/continue and nested calls answer", async () => {
+    await expectMain(
+      `fn double(n: i32) -> i32 { n * 2 }
+fn bump(n: i32) -> i32 { double(n) + 1 }
+fn nest(n: i32) -> i32 { bump(bump(n)) }
+fn build() -> i32 {
+  let mut acc = nest(1);
+  let mut s = 0;
+  for i in 0..10 {
+    if i == 3 { continue; }
+    if i == 8 { break; }
+    s += i;
+  }
+  acc += s;
+  let mut w = 0;
+  let mut i = 0;
+  while i < 6 {
+    i += 1;
+    if i % 2 == 0 { continue; }
+    if i > 4 { break; }
+    w += i;
+  }
+  acc += w;
+  acc
+}
+const T: i32 = comptime build();
+fn main() -> i32 { T }`,
+      36,
+    );
+  });
+
+  it("methods, mutating receivers, string methods and f64 arithmetic answer", async () => {
+    await expectMain(
+      `struct P { x: i32, y: i32 }
+value struct V { a: i32, b: i32 }
+impl V {
+  fn bump(mut self, k: i32) { self.a += k; self.b -= k; }
+  fn sum(self) -> i32 { self.a + self.b }
+}
+impl P {
+  fn bump(mut self, k: i32) { self.x += k; self.y += k; }
+  fn sum(self) -> i32 { self.x + self.y }
+}
+fn build() -> i32 {
+  let mut v = V { a: 10, b: 20 };
+  v.bump(3);
+  let mut p = P { x: 1, y: 2 };
+  p.bump(4);
+  let text = "aé" + "z";
+  let mut acc = v.sum() + p.sum();
+  acc += text.len() + text.charsCount();
+  if text.charAt(1) == Some('é') { acc += 100; }
+  if text.byteAt(0) == 97 { acc += 200; }
+  let cs = text.chars();
+  acc += cs.len();
+  if text == "aéz" { acc += 1; }
+  let f = 7.5;
+  let g = f * 2.0 - 1.5 / 0.5 + 4.0;
+  if g > 15.5 { acc += g as i32; }
+  let ch = 'A';
+  acc += (ch as i32) - 64;
+  acc
+}
+const T: i32 = comptime build();
+fn main() -> i32 { T }`,
+      369,
+    );
+  });
+
+  it("while let, defer and let-else refuse with their exact E0211 voices", () => {
+    expectDiags(
+      `fn build() -> i32 {
+  let mut i = 0;
+  while let Some(c) = "ab".charAt(i) {
+    i += 1;
+  }
+  i
+}
+const T: i32 = comptime build();
+fn main() -> i32 { 0 }`,
+      [
+        {
+          code: "E0211",
+          fragment:
+            "comptime evaluation of 'T' reached a `while let` loop, which the compile-time evaluator does not carry — spell the loop as `while` over a bool, or a `match` (E0211); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets",
+        },
+      ],
+    );
+    expectDiags(
+      `fn build() -> i32 {
+  defer println("x");
+  1
+}
+const T: i32 = comptime build();
+fn main() -> i32 { 0 }`,
+      [
+        {
+          code: "E0211",
+          fragment:
+            "comptime evaluation of 'T' reached a `defer`, which the compile-time evaluator does not carry — a comptime callee spells its cleanup where it happens (E0211); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets",
+        },
+      ],
+    );
+    expectDiags(
+      `fn build() -> i32 {
+  let Some(v) = Some(1) else { return 0; };
+  v
+}
+const T: i32 = comptime build();
+fn main() -> i32 { 0 }`,
+      [
+        {
+          code: "E0211",
+          fragment:
+            "comptime evaluation of 'T' reached a `let ... else` binding, which the compile-time evaluator does not carry — unwrap with a `match`, or compute the value directly (E0211); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets",
+        },
+      ],
+    );
+  });
+});

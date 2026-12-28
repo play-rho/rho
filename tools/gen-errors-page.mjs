@@ -27,6 +27,7 @@ import {
   DIAGNOSTIC_CODES,
   DIAGNOSTIC_BLOCKS,
   ERRORS_PAGE,
+  TRAP_LIBRARY_KINDS,
 } from "../packages/compiler/dist/src/index.js";
 
 /** The label the page prints for the reproducer's root file. */
@@ -141,6 +142,43 @@ export function renderErrorsPage() {
       ? "reserved — no codes allocated yet"
       : `allocated through the current set; the next family takes \`${block.next}\``;
     out.push(`| \`${block.prefix}xx\` | ${block.phase} | ${block.purpose} — ${state} |`);
+  }
+  out.push("");
+  out.push("## The library trap entry's kinds");
+  out.push("");
+  out.push(
+    "A trap is the language's one unrecoverable failure, and its kinds are the ABI's",
+    "runtime vocabulary (`spec/abi.md`, the trap record's table), not diagnostic codes:",
+    "they name what a RUNNING program hit, after the compile has already said yes. The",
+    "std trap entry — `import \"std/trap\";` then `trap.raise(kind, a, b, c)` — is the",
+    "sanctioned door a library raises one through: it takes a kind from the closed set",
+    "below and up to three integer operand words, and the call site IS the trap site.",
+    "A message is not part of the record: the rendered operands and the panic hook",
+    "speak. The library kinds spend all three operand words on their own, so their",
+    "site rides the record's message-pointer word and every host resolves it to",
+    "file:line:col the way it resolves any other kind's.",
+  );
+  out.push("");
+  out.push(
+    "**What a library raises through this door:** a caller's program bug of the class an",
+    "index form already is — a shape broadcasting cannot resolve, an arity the rank",
+    "refuses, a buffer that changed under the library's only defense. No return value",
+    "can answer such a failure honestly; the only correct behavior is to stop with a",
+    "record naming the caller's line.",
+  );
+  out.push("");
+  out.push(
+    "**What it never raises for:** input a caller can validate. A parse failure, a",
+    "missing file, a quantile outside its range — anything the caller could check ahead",
+    "of the call answers a typed error (a `Result` whose payload names the numbers),",
+    "because a typed error can be matched, retried and reported, while a trap ends the",
+    "run. A library that traps on validatable input steals the caller's recovery.",
+  );
+  out.push("");
+  out.push("| kind | `TrapKind` variant | the record's operand words | what raises it |");
+  out.push("|---|---|---|---|");
+  for (const kind of TRAP_LIBRARY_KINDS) {
+    out.push(`| ${kind.number} — ${kind.name} | \`${kind.variant}\` | ${kind.operands} | ${kind.use} |`);
   }
   out.push("");
   out.push("## The codes");

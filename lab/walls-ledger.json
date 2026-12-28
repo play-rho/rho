@@ -2970,6 +2970,67 @@
       "harness": "lab/bench-run.mjs",
       "reason": "gate 3's dated walls re-take over the driver's standard corpus on the post-memdiet/post-widelit/post-arraycure gate tree (the record's date field names its day) — single pass, no min-of-N, a re-take record never a pin, taken under sibling-lane load (loads 5-36) with the quiet re-take refused by name in the record (calibration 0.89x, load 4.90); the driver prints its table to stdout and commits no file of its own, so the row exists so the coverage law sees the committed capture, no re-take of its own",
       "note": "the bench corpus's three tiny kernels compile at 1.19/2.08/1.39 ms and run clean — far below where the compile levers act, so the flat walls are the expected reading; the loaded-era numbers are a floor, nothing here is promotable to a quiet band (the record's own scope note)"
+    },
+    {
+      "record": "libbytes-scalar-mem.json",
+      "kind": "ab-eras",
+      "harness": "lab/libbytes-scalar-mem-ab.mjs",
+      "engines": "rho on V8 (the four arms in one interleaved run, one instance per arm held across every timed call) and wasmtime (wasmtime run per arm, the arm's own two-pass spawn wall subtracted)",
+      "reason": "the four arms are one tree's spellings over two carriers (Bytes and the typed arrays, checked and Unchecked) in one interleaved run, not two commit eras — the era machinery has no second side to pin; the record's own method block carries the recipe, and the typed loads' landing re-ran the harness and re-takes the record",
+      "note": "the byte-storage scalar A/B; the GATED same-protection pair (Unchecked bytes over Unchecked words) lands inside the 1.8x calibration burst bar at every config on both engines, and the checked byte-offset pair rides as context (the three-arm signed bounds shape, no byte-offset elision in the bounds pass today) — only within-record ratios are claims"
+    },
+    {
+      "record": "sharedbuf-probe.json",
+      "kind": "dated-copy",
+      "harness": "lab/sharedbuf-probe/run.mjs",
+      "reason": "the design record's shared-memory section evidence, taken once (the record's date field names its day): the exactness fields are the claim (one shared buffer, two workers, disjoint spans, the host verifying all cells at the exported pointers, every leg bit-identical) and the leg walls ride their own run's calibration and churn checks — a one-shot probe, no re-take of its own",
+      "note": "the copying pool lands slower than serial on the memory-bound shape and the shared zero-copy path inside the serial wall; the six gaps it names are design-record material, not standing pins"
+    },
+    {
+      "record": "sharedbuf-arena.json",
+      "kind": "absolute",
+      "harness": "lab/sharedbuf-arena/run.mjs",
+      "engines": "rho on V8 (the CLI pool)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/sharedbuf-arena/run.mjs",
+          "--out",
+          "results/walls-retake/sharedbuf-arena.json"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/sharedbuf-arena.json",
+        "headlines": [
+          "legs.arena:niter1.ratio_vs_serial",
+          "legs.copy:niter1.ratio_vs_serial",
+          "legs.arena:niter1.ratio_vs_copy",
+          "legs.arena:niter32.ratio_vs_serial",
+          "legs.copy:niter32.ratio_vs_serial",
+          "legs.arena:niter32.ratio_vs_copy"
+        ]
+      },
+      "note": "the published shared-buffer surface's timing record (the arena leg rides kernels/shared's SharedArena, spans and typed family; the serial and copying legs are the probe's own committed sources): same shapes, same method, same ratio-only claim discipline as the probe's record beside it"
+    },
+    {
+      "record": "numerics-census.json",
+      "kind": "dated-copy",
+      "harness": "lab/numerics/numerics-run.mjs",
+      "reason": "the census record the harness re-takes with one command over the whole kernel and ndarray surface on both engines — the row exists so the coverage law sees the committed capture; the promise rows' verdicts are same-process ratios (the arms in one interleaved run) and the calibration and load blocks ride inside the record, so a re-take lands the same contract",
+      "note": "109 of 127 promise rows hold, all eighteen misses filed with the family counts (parameter-bounded checks, wrapper chains, vectorizer refusals, field-path access), the acceleration arms hold on both engines, and the unified consumer section replaces the kernelcons and nnmig definitions; the 2026-12-28 capture's one hold-count move from the capture before it (densef32.min-f32) flipped on that row's host JS baseline alone — the rho arms and every one of the 127 checksums are byte-identical across the two captures, and the field-path tax itself reads cured in the reference record while the harness's conservative attribution keeps naming it beside the wrapper chain on the two dense broadcast rows"
+    },
+    {
+      "record": "numerics-reference.json",
+      "kind": "dated-copy",
+      "harness": "lab/numerics/numerics-run.mjs",
+      "reason": "the reference-tax record (the three shapes: the field-path access, the monomorphized trait-method call with array arguments, the parameter-bounded loop against its direct spellings) — the A/B baseline every cure of those taxes is judged by, re-taken by the same one command",
+      "note": "the 2026-12-28 capture carries the field-path cure: 1.00x read-write and 1.02x read-only at parity on both engines (the loop-preheader field-path binding; the capture before it read 5.40x / 3.00x), every checksum byte-identical across the two captures; the monomorphized call 5.26x and the parameter-bounded loop 5.52x stay open — their cures are separate lanes"
+    },
+    {
+      "record": "numerics-boundary.json",
+      "kind": "dated-copy",
+      "harness": "lab/numerics/numerics-run.mjs",
+      "reason": "the host boundary record (a large array in and out by copy and by zero-copy view, both engines) — re-taken by the same one command; the crossing costs are the copy's own walls, nothing here is promotable",
+      "note": "at one million cells the in-copy and in-view crossings sit close (the bulk-set crossing is the small residual), the out-copy and out-view pair likewise, and the checksums are exact"
     }
   ]
 }

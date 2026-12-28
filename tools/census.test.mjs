@@ -15,9 +15,10 @@
  *    `lane-immediate`, `lane-index`, `lane-wide`, `lane-literal`,
  *    `lane-type`, `lane-family`, `lane-combining`, `lane-op`, `lane-run`,
  *    `lane-wise`, `lane-typed`, `lane-face`, `lane-extract`,
- *    `lane-local`, `lane-multiple`) and any `Xlane-` word the lookbehind already excludes
- *    (`plane-index`) name vectors, not work — a new lawful compound goes
- *    on this list in the same change that spells it.
+ *    `lane-local`, `lane-multiple`, `lane-window`) and any `Xlane-` word
+ *    the lookbehind already excludes (`plane-index`) name vectors, not
+ *    work — a new lawful compound goes on this list in the same change
+ *    that spells it.
  *  - The law's own words (`legacy`, `backward`, `deprecat`, `fallback`)
  *    name what the code refuses and stay out of the census; so do the
  *    narration words (`previously`, `used to`, `no longer`, `today`) —
@@ -115,6 +116,8 @@ const LAWFUL_LANE_WORDS = new Set([
   "lane-face",
   "lane-mappable",
   "lane-width",
+  "lane-window",
+  "lane-sequence",
   "lane-immediate",
   "lane-index",
   "lane-wide",
@@ -131,6 +134,7 @@ const LAWFUL_LANE_WORDS = new Set([
   "lane-extract",
   "lane-local",
   "lane-multiple",
+  "lane-window",
 ]);
 
 const PATTERNS = [

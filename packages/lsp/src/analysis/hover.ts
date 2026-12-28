@@ -438,6 +438,135 @@ const BRACE_BODY_OWNERS = new Set([
 // ---------------------------------------------------------------------------
 
 /**
+ * The bounded-impl header hover: the header line of an impl block that
+ * carries its own parameter list, when `offset` sits inside that header
+ * (from the `impl` word through the target type). Null for unbounded
+ * headers — their names answer through the ordinary type/trait hovers.
+ */
+function implHeaderHoverAt(doc: AnalysisDoc, offset: number, range: LspRange): Hover | null {
+  for (const item of doc.module.items) {
+    if (item.kind !== "ImplDecl") continue;
+    if (item.typeParams === undefined || item.typeParams.length === 0) continue;
+    const headerEnd = item.targetType.span.end;
+    if (offset < item.span.start || offset > headerEnd) continue;
+    const params = item.typeParams.map((p) => {
+      const c = item.constParams?.find((cc) => cc.name === p);
+      if (c !== undefined) return `const ${c.name}: ${formatTypeExpr(c.type)}`;
+      const bound = item.typeParamBounds?.find((b) => b.param === p);
+      if (bound === undefined) return p;
+      return `${p}: ${bound.traits.map((t) => t.name).join(" + ")}`;
+    });
+    const target = formatTypeExpr(item.targetType);
+    // The trait's written type arguments ride the header (`impl[T: Dtype]
+    // Mul[f64] for NdArray[T]` — the Rhs binding is part of the identity).
+    const traitArgs =
+      item.traitTypeArgs !== undefined && item.traitTypeArgs.length > 0
+        ? `[${item.traitTypeArgs.map(formatTypeExpr).join(", ")}]`
+        : "";
+    const traitPart = item.traitName !== undefined ? `${item.traitName}${traitArgs} for ` : "";
+    return {
+      contents: rhoMarkdown(`impl[${params.join(", ")}] ${traitPart}${target}`),
+      range,
+    };
+  }
+  return null;
+}
+
+/**
+ * The operator tokens whose hover names the resolved operator-trait impl
+ * (the operator token of a binary or unary expression, or a compound
+ * assignment's `op=`). The content spells the impl the checker resolved —
+ * header first (`impl Mul[f64] for NdArray[f64]`, the pair law's answer
+ * when a type carries several `Rhs` bindings), then the method line.
+ */
+const OPERATOR_HOVER_TOKEN_KINDS: ReadonlySet<string> = new Set([
+  "Plus", "Minus", "Star", "Slash", "Percent",
+  "EqEq", "BangEq", "Lt", "LtEq", "Gt", "GtEq",
+  "Amp", "Pipe", "Caret", "Shl", "Shr",
+  "PlusEq", "MinusEq", "StarEq", "SlashEq", "PercentEq",
+  "AmpEq", "PipeEq", "CaretEq", "ShlEq", "ShrEq",
+]);
+
+/**
+ * The impl header spelling (`Mul[f64] for NdArray[f64]`) of the impl block
+ * that contains `decl`'s span, or undefined when the fn sits outside one.
+ */
+function implHeaderOfFn(module: Compiler.Module, decl: FnDecl): string | undefined {
+  for (const item of module.items) {
+    if (item.kind !== "ImplDecl") continue;
+    if (item.span.start > decl.span.start || item.span.end < decl.span.end) continue;
+    const target = formatTypeExpr(item.targetType);
+    const traitArgs =
+      item.traitTypeArgs !== undefined && item.traitTypeArgs.length > 0
+        ? `[${item.traitTypeArgs.map(formatTypeExpr).join(", ")}]`
+        : "";
+    const blockParams =
+      item.typeParams !== undefined && item.typeParams.length > 0
+        ? `[${item.typeParams.join(", ")}]`
+        : "";
+    return item.traitName !== undefined
+      ? `${item.traitName}${traitArgs} for ${target}`
+      : `${target}${blockParams}`;
+  }
+  return undefined;
+}
+
+/**
+ * The operator hover: the resolved impl method behind a binary operator, a
+ * unary minus, or a compound assignment, when the checker recorded one for
+ * this site. Null everywhere else (primitives keep their machine ops — no
+ * hover pretends an impl answered).
+ */
+function operatorImplHoverAt(doc: AnalysisDoc, token: Token, range: LspRange): Hover | null {
+  if (doc.analysis === undefined) return null;
+  if (!OPERATOR_HOVER_TOKEN_KINDS.has(token.kind)) return null;
+  const compound = innermostAstNode(doc.module, token.span.start, new Set(["AssignStmt"])) as
+    | (Compiler.AssignStmt & { span: Compiler.Span })
+    | undefined;
+  if (
+    compound !== undefined &&
+    compound.op !== "=" &&
+    compound.value !== undefined &&
+    spanContainsInclusive({ start: compound.target.span.end, end: compound.value.span.start }, token.span.start)
+  ) {
+    const mangled = doc.analysis.compoundAssignCalls.get(compound as unknown as Compiler.AssignStmt);
+    if (mangled !== undefined) return implMethodHover(doc, mangled, range);
+  }
+  const binary = innermostAstNode(doc.module, token.span.start, new Set(["BinaryExpr"])) as
+    | (Compiler.BinaryExpr & { left: { span: Compiler.Span }; right: { span: Compiler.Span } })
+    | undefined;
+  if (
+    binary !== undefined &&
+    spanContainsInclusive({ start: binary.left.span.end, end: binary.right.span.start }, token.span.start)
+  ) {
+    const mangled = doc.analysis.operatorCalls.get(binary as unknown as Compiler.Expr);
+    if (mangled !== undefined) return implMethodHover(doc, mangled, range);
+  }
+  const unary = innermostAstNode(doc.module, token.span.start, new Set(["UnaryExpr"])) as
+    | (Compiler.UnaryExpr & { operand: { span: Compiler.Span } })
+    | undefined;
+  if (unary !== undefined && token.span.end <= unary.operand.span.start) {
+    const mangled = doc.analysis.operatorCalls.get(unary as unknown as Compiler.Expr);
+    if (mangled !== undefined) return implMethodHover(doc, mangled, range);
+  }
+  return null;
+}
+
+/** The impl method's hover lines: the header it belongs to, then the method. */
+function implMethodHover(doc: AnalysisDoc, mangled: string, range: LspRange): Hover | null {
+  const decl = doc.analysis?.fnDecls.get(mangled);
+  if (decl === undefined) return null;
+  const header = implHeaderOfFn(doc.module, decl);
+  const lines = fnHoverLines(decl.name, decl, doc.analysis);
+  return {
+    contents: rhoMarkdown(
+      header !== undefined ? `(impl ${header})\n${lines}` : lines,
+    ),
+    range,
+  };
+}
+
+/**
  * The signature lines a function name's hover shows: one line per overload
  * member when the name is an overload set, else the single signature. A
  * later member's own signature carries the mangled internal name, so every
@@ -477,6 +606,19 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
   const word = interp !== undefined ? doc.text.slice(interp.start, interp.end) : token.text;
   const range = spanToRange(doc.text, interp ?? token.span);
   const ctx = findAstContext(doc.module, offset);
+
+  // A bounded impl block's header (`impl[T: Dtype] NdArray[T]`): hovering
+  // anywhere in the header — the `impl` word, a parameter, a bound trait or
+  // the target — shows the block's header line, bounds spelled, the same
+  // truth the checker collects from it. Unbounded headers keep the
+  // name-based hovers (the type's or trait's own).
+  const implHeader = implHeaderHoverAt(doc, offset, range);
+  if (implHeader !== null) return implHeader;
+
+  // The operator's resolved impl (`a * b`, `-x`, `x *= y` on the operator
+  // token): the checker's resolution names the impl, header and method.
+  const operatorHover = operatorImplHoverAt(doc, token, range);
+  if (operatorHover !== null) return operatorHover;
 
   // A variant-as-fn-value path (`E2.A` where the expected type is the fn
   // type `(P) -> E2`): hover spells the constructor's fn type — the value the
@@ -834,6 +976,21 @@ function hoverFromContext(
     }
     case "fieldAccess": {
       const objType = doc.analysis?.typeOf.get(ctx.object);
+      // The compiler-provided Range's walk methods dominate its same-named
+      // fields: `r.step(2)` is the walk method's site (the record's method
+      // surface), while `r.step` without a call still reads the field. Every
+      // other receiver keeps the field-first law (the slice view's `len`
+      // reads as a plain group member — no runtime call — and hovers as the
+      // field even at a call site).
+      if (
+        objType !== undefined &&
+        objType.kind === "struct" &&
+        objType.def.name === "Range" &&
+        objType.def.value === true
+      ) {
+        const methodHover = methodHoverOf(doc, objType, ctx.field, range);
+        if (methodHover !== null) return methodHover;
+      }
       if (objType !== undefined && objType.kind === "struct") {
         const field = objType.def.fields.find((f) => f.name === ctx.field);
         if (field !== undefined) {

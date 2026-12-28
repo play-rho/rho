@@ -4,6 +4,7 @@ import {
   AssignStmt,
   IndexExpr,
   IndexTarget,
+  RangeExpr,
   SliceExpr,
 } from "../ast.js";
 import type { Span } from "../span.js";
@@ -12,6 +13,7 @@ import {
   IrInstr,
   IrLocal,
   TRAP_KIND_INDEX_OOB,
+  TRAP_KIND_INVARIANT,
 } from "../ir.js";
 import {
   FixArrayType,
@@ -42,6 +44,54 @@ export function WithIndexing<TBase extends LowererCtor>(Base: TBase) {
 return class extends Base {
 
   /**
+   * The walk-entry invariant check (the record's range law, the trap rows):
+   * the range value's walk raises the library invariant trap — kind 14, the
+   * std/trap entry's closed set — when the endpoints' flags say either is
+   * unset, or the step is zero, or the step is i32's minimum (its negation
+   * would overflow the reversed walk). Every site that pulls the walk emits
+   * this once before the first pull, the record carrying the range's flags
+   * word and step word and the site naming the user's spelling (the `for`
+   * header's iterable, the direct `next` call). A bad range never walks.
+   */
+  emitRangeWalkInvariantCheck(recv: IrLocal, span: Span): void {
+    const flagsT = this.newTemp(I32_TYPE, "rangeWalkFlags");
+    this.emit({ k: "groupGet", dst: flagsT.index, src: recv.index, member: 3, wasm: "i32" });
+    const stepT = this.newTemp(I32_TYPE, "rangeWalkStep");
+    this.emit({ k: "groupGet", dst: stepT.index, src: recv.index, member: 2, wasm: "i32" });
+    const maskT = this.newTemp(I32_TYPE, "rangeWalkMask");
+    this.emit({ k: "binop", dst: maskT.index, op: "and", wasm: "i32", lhs: flagsT.index, rhs: this.emitConstI32(3, "rangeWalkBits").index });
+    const unsetT = this.newTemp(I32_TYPE, "rangeWalkUnset");
+    this.emit({ k: "binop", dst: unsetT.index, op: "ne", wasm: "i32", lhs: maskT.index, rhs: this.emitConstI32(3, "rangeWalkSet").index });
+    const zeroT = this.newTemp(I32_TYPE, "rangeWalkZero");
+    this.emit({ k: "binop", dst: zeroT.index, op: "eq", wasm: "i32", lhs: stepT.index, rhs: this.emitConstI32(0, "rangeWalkZeroC").index });
+    const minT = this.newTemp(I32_TYPE, "rangeWalkMin");
+    this.emit({ k: "binop", dst: minT.index, op: "eq", wasm: "i32", lhs: stepT.index, rhs: this.emitConstI32(-2147483648, "rangeWalkMinC").index });
+    const badLow = this.newTemp(I32_TYPE, "rangeWalkBad1");
+    this.emit({ k: "binop", dst: badLow.index, op: "or", wasm: "i32", lhs: unsetT.index, rhs: zeroT.index });
+    const badT = this.newTemp(I32_TYPE, "rangeWalkBad");
+    this.emit({ k: "binop", dst: badT.index, op: "or", wasm: "i32", lhs: badLow.index, rhs: minT.index });
+    this.emit({
+      k: "if",
+      cond: badT.index,
+      then: [
+        {
+          k: "call",
+          func: "__rho_trap",
+          args: [
+            this.emitConstI32(TRAP_KIND_INVARIANT, "rangeWalk.kind").index,
+            flagsT.index,
+            stepT.index,
+            this.emitConstI32(0, "rangeWalk.noC").index,
+            this.emitConstI32(span.start, "rangeWalk.site").index,
+            this.emitConstI32(0, "rangeWalk.noMsg").index,
+          ],
+        },
+      ],
+      else: [],
+    });
+  }
+
+  /**
    * `xs[start..end]`: the borrowing view, assembled as three scalar words.
    * The bounds evaluate first, in written order (they may read the source
    * binding), then the source words: over an `Array`/`Bytes` binding the
@@ -63,17 +113,35 @@ return class extends Base {
     if (srcType.kind !== "array" && srcType.kind !== "bytes" && !isSlice(srcType)) {
       // Checker refused; evaluate for effect.
       this.evalExpr(expr.object, undefined);
-      this.evalExpr(expr.start, undefined);
-      this.evalExpr(expr.end, undefined);
+      if (expr.start !== undefined) this.evalExpr(expr.start, undefined);
+      if (expr.end !== undefined) this.evalExpr(expr.end, undefined);
       return;
     }
-    const startT = this.evalToTemp(expr.start, "sliceStart");
-    const endT = this.evalToTemp(expr.end, "sliceEnd");
-    if (startT === undefined || endT === undefined) return;
+    // The open bounds resolve before the walk (the record's open-end law):
+    // an unset start is the constant 0, an unset end the source's length —
+    // the length temp the lowering reads below anyway, so an open slice
+    // allocates nothing and lowers nothing the two-bound spelling would
+    // not.
+    let startT: IrLocal | undefined;
+    if (expr.start !== undefined) {
+      startT = this.evalToTemp(expr.start, "sliceStart");
+    } else {
+      startT = this.emitConstI32(0, "sliceOpenStart");
+    }
+    let endT: IrLocal | undefined;
+    if (expr.end !== undefined) {
+      endT = this.evalToTemp(expr.end, "sliceEnd");
+    }
+    if (startT === undefined) return;
 
     let ownerT: IrLocal | undefined;
     let srcLenT: IrLocal | undefined;
     let baseT: IrLocal | undefined; // a re-slice adds the source view's start
+    if (endT === undefined) {
+      // The open end: the source's length, read once below — the same word
+      // the bounds check consumes.
+      endT = this.newTemp(I32_TYPE, "sliceOpenEnd");
+    }
     if (isSlice(srcType)) {
       const src = this.evalToTemp(expr.object, "sliceSrc");
       if (src === undefined) return;
@@ -119,6 +187,13 @@ return class extends Base {
       // the object for effect and stop.
       this.evalExpr(expr.object, undefined);
       return;
+    }
+
+    // The open end resolves to the source's length here (one plain load of
+    // the word the bounds check consumes — nothing new for the two-bound
+    // spelling, nothing allocated).
+    if (expr.end === undefined && srcLenT !== undefined) {
+      this.emit({ k: "loadLocal", dst: endT!.index, src: srcLenT.index, wasm: "i32" });
     }
 
     // The bounds law, all signed compares so every boundary is exact:
@@ -178,6 +253,36 @@ return class extends Base {
   }
 
   /**
+   * The range VALUE: `a..b` / `a..=b` as an ordinary expression — the
+   * compiler-provided `Range` struct's four words assembled inline (the
+   * record's range law): start, end, step 1, and the flags word carrying
+   * the set bits (bit 0 start, bit 1 end, bit 2 inclusive — a closed
+   * literal spelling carries 3, or 7 inclusive). No allocation: the group
+   * is scalar locals the value-struct placements ride. The endpoints
+   * evaluate first, in written order; the checker refused the open forms
+   * (an open endpoint never lowers), so both are present here.
+   */
+  lowerRangeExpr(expr: RangeExpr, dst: IrLocal | undefined): void {
+    const rangeType = this.typeOf(expr);
+    // The open forms never lower (the check refused them); both are present.
+    if (expr.start === undefined || expr.end === undefined) return;
+    const startT = this.evalToTemp(expr.start, "rangeStart");
+    const endT = this.evalToTemp(expr.end, "rangeEnd");
+    if (startT === undefined || endT === undefined) return;
+    const target = dst !== undefined && dst.wasm !== "none" ? dst : this.newTemp(rangeType, "rangeVal");
+    this.emit({
+      k: "groupInit",
+      dst: target.index,
+      fields: [
+        { src: startT.index, wasm: "i32" },
+        { src: endT.index, wasm: "i32" },
+        { src: this.emitConstI32(1, "rangeStep1").index, wasm: "i32" },
+        { src: this.emitConstI32(expr.inclusive ? 7 : 3, "rangeFlags").index, wasm: "i32" },
+      ],
+    });
+  }
+
+  /**
    * `a[i]`: the exact builtin read the checker resolved the site to —
    * `array_get` for Array[T] (with the element's heap flag, like `a.get(i)`)
    * or `bytes_get` for Bytes. The whole `a[i]` expression's span rides the
@@ -193,6 +298,14 @@ return class extends Base {
     const userCall = this.check.userIndexCalls.get(expr);
     if (userCall !== undefined) {
       this.lowerCall(userCall, dst);
+      return;
+    }
+    // The builtin read is a ONE-component surface (the checker refuses a
+    // list on it) — the guard keeps the lowerer honest on recovery tapes.
+    const recvType = this.typeOf(expr.object);
+    if (expr.indices.length !== 1 && (isFixArray(recvType) || recvType.kind === "array" || recvType.kind === "bytes" || isSlice(recvType))) {
+      this.evalExpr(expr.object, undefined);
+      for (const idx of expr.indices) this.evalExpr(idx, undefined);
       return;
     }
     // Fixed-array read. A literal index in 0..N is the static path: plain
@@ -212,7 +325,8 @@ return class extends Base {
     const objType = this.typeOf(expr.object);
     if (isFixArray(objType)) {
       const fa = objType.def.fixArray!;
-      const literal = expr.index.kind === "IntLitExpr" ? Number(expr.index.value) : undefined;
+      const indexExpr = expr.indices[0]!;
+      const literal = indexExpr.kind === "IntLitExpr" ? Number(indexExpr.value) : undefined;
       if (literal !== undefined && literal >= 0 && literal < fa.n) {
         const obj = this.evalToTemp(expr.object, "idxRecv");
         if (obj === undefined) return;
@@ -249,16 +363,23 @@ return class extends Base {
       return;
     }
     const info = this.check.indexSites.get(expr);
-    const obj = this.evalToTemp(expr.object, "idxRecv");
-    const idx = this.evalToTemp(expr.index, "idxArg");
+    // A loop-bound field path (lower/fieldbind.ts): the receiver is the
+    // preheader binding's register — borrowed, read, never dup'd — and the
+    // element call rides it as a borrowed site, exactly the shape the access
+    // through a local binding of the field makes. Nothing evaluates here:
+    // the path walk ran once at the loop's preheader.
+    const boundRecv = this.boundFieldReceiverPath(expr.object);
+    const obj = boundRecv !== undefined ? boundRecv.local : this.evalToTemp(expr.object, "idxRecv");
+    const idx = this.evalToTemp(expr.indices[0]!, "idxArg");
     if (info === undefined || obj === undefined || idx === undefined) return;
     const args = [obj.index, idx.index];
+    const borrowRecv = boundRecv !== undefined;
     const call = (
       func: string,
       extra: number[],
       argConv?: (IrArgConv | undefined)[],
       resultConv?: IrArgConv,
-      borrowRecv?: boolean,
+      recvBorrowed?: boolean,
     ): void => {
       const instr: IrInstr =
         dst !== undefined && dst.wasm !== "none"
@@ -270,7 +391,7 @@ return class extends Base {
       if (resultConv !== undefined) {
         (instr as Extract<IrInstr, { k: "call" }>).resultConv = resultConv;
       }
-      if (borrowRecv === true) {
+      if (recvBorrowed === true || borrowRecv) {
         (instr as Extract<IrInstr, { k: "call" }>).borrowRecv = true;
       }
       (instr as Extract<IrInstr, { k: "call" }>).span = expr.span;
@@ -379,7 +500,7 @@ return class extends Base {
     const fa = objType.def.fixArray!;
     const place = this.resolveGroupMemoryPlace(expr.object);
     if (place === undefined) return;
-    const idx = this.evalToTemp(expr.index, "idxArg");
+    const idx = this.evalToTemp(expr.indices[0]!, "idxArg");
     if (idx === undefined) return;
     const off = this.emitConstI32(place.byteOffset, "fixOff");
     const len = this.emitConstI32(fa.n, "fixLen");
@@ -426,7 +547,7 @@ return class extends Base {
     const fa = objType.def.fixArray!;
     const binding = this.resolveGroupBindingPlace(expr.object);
     const recv = binding !== undefined ? binding.local : this.evalToTemp(expr.object, "idxRecv");
-    const idx = this.evalToTemp(expr.index, "idxArg");
+    const idx = this.evalToTemp(expr.indices[0]!, "idxArg");
     if (recv === undefined || idx === undefined) return;
     const start = binding !== undefined ? binding.start : 0;
     const all = valueStructMembers(objType.def);
@@ -606,7 +727,7 @@ return class extends Base {
     const elem = objType.def.slice.elem;
     const bytesView = isByteType(elem);
     const slice = this.evalToTemp(target.object, "idxRecv");
-    const idx = this.evalToTemp(target.index, "idxArg");
+    const idx = this.evalToTemp(target.indices[0]!, "idxArg");
     if (slice === undefined || idx === undefined) return;
     const trapSpan = target.span;
 
@@ -639,10 +760,18 @@ return class extends Base {
         this.emit(instrU);
         return;
       }
+      // A group element rides the get family's `_b` twin under borrowRecv:
+      // the owner word read out of the view is a kept reference (the view
+      // lends it, never owns a count), so the owned body's release would
+      // free the array under the live view — the first compound read then
+      // clobbered the element with the free-list link. Scalars keep the
+      // inline-expanded owned name under borrowRecv.
+      const groupElem = groupArrayLayout(elem) !== undefined;
+      const readName = `rho_array_get${arrayElemSuffix(elem)}_unchecked${groupElem ? "_b" : ""}`;
       const instr: IrInstr =
         dstLocal !== undefined
-          ? { k: "call", dst: dstLocal.index, func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }), resultConv: this.f32ResultConv(elem), span: trapSpan }
-          : { k: "call", func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }), span: trapSpan };
+          ? { k: "call", dst: dstLocal.index, func: readName, args: [owner.index, addr.index, heapFlag.index], borrowRecv: true, resultConv: this.f32ResultConv(elem), span: trapSpan }
+          : { k: "call", func: readName, args: [owner.index, addr.index, heapFlag.index], borrowRecv: true, span: trapSpan };
       this.emit(instr);
     };
     const write = (value: IrLocal, checked: boolean): void => {
@@ -663,9 +792,14 @@ return class extends Base {
         return;
       }
       const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
+      // The write takes the same borrowed twin: the owner word is lent by
+      // the view, so the owned set body's release freed the array after the
+      // write and the next read answered the free-list link (the mutation
+      // returned 20 instead of 1020).
+      const groupElem = groupArrayLayout(elem) !== undefined;
       this.emit({
         k: "call",
-        func: `rho_array_set${arrayElemSuffix(elem)}_unchecked`,
+        func: `rho_array_set${arrayElemSuffix(elem)}_unchecked${groupElem ? "_b" : ""}`,
         args: [owner.index, addr.index, value.index, heapFlag.index],
         argConv: [undefined, undefined, this.f32ArgConv(elem)],
         borrowRecv: true,
@@ -750,7 +884,15 @@ return class extends Base {
       this.lowerCall(userCall, undefined);
       return;
     }
+    // The builtin write is a ONE-component surface (the checker refuses a
+    // list on it) — the guard keeps the lowerer honest on recovery tapes.
     const objType = this.typeOf(target.object);
+    if (target.indices.length !== 1 && (objType.kind === "bytes" || isSlice(objType) || objType.kind === "array")) {
+      this.evalExpr(target.object, undefined);
+      for (const idx of target.indices) this.evalExpr(idx, undefined);
+      this.evalExpr(stmt.value, undefined);
+      return;
+    }
     if (objType.kind === "bytes") {
       this.lowerBytesIndexAssign(stmt, target);
       return;
@@ -762,16 +904,22 @@ return class extends Base {
     if (objType.kind !== "array") {
       // Checker rejected; evaluate for effect.
       this.evalExpr(target.object, undefined);
-      this.evalExpr(target.index, undefined);
+      for (const idx of target.indices) this.evalExpr(idx, undefined);
       this.evalExpr(stmt.value, undefined);
       return;
     }
     const elem = objType.elem;
-    const obj = this.evalToTemp(target.object, "idxRecv");
-    const idx = this.evalToTemp(target.index, "idxArg");
+    // A loop-bound field path (lower/fieldbind.ts): the receiver is the
+    // preheader binding's register and every access call rides it borrowed —
+    // the write the local binding's spelling makes, with no retain or
+    // release around the path walk.
+    const boundRecv = this.boundFieldReceiverPath(target.object);
+    const obj = boundRecv !== undefined ? boundRecv.local : this.evalToTemp(target.object, "idxRecv");
+    const idx = this.evalToTemp(target.indices[0]!, "idxArg");
     if (obj === undefined || idx === undefined) return;
     const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
     const trapSpan = target.span;
+    const boundBorrow = boundRecv !== undefined;
 
     if (stmt.op === "=") {
       const value = this.evalToTemp(stmt.value, "idxVal");
@@ -792,6 +940,7 @@ return class extends Base {
         func: `rho_array_set${arrayElemSuffix(elem)}`,
         args: [obj.index, idx.index, value.index, heapFlag.index],
         argConv: [undefined, undefined, this.f32ArgConv(elem)],
+        ...(boundBorrow ? { borrowRecv: true as const } : {}),
         span: trapSpan,
       });
       return;
@@ -854,6 +1003,7 @@ return class extends Base {
             k: "call",
             func: `rho_array_set${arrayElemSuffix(elem)}`,
             args: [obj.index, idx.index, result.index, heapFlag.index],
+            ...(boundBorrow ? { borrowRecv: true as const } : {}),
             span: trapSpan,
           });
         }
@@ -872,6 +1022,7 @@ return class extends Base {
           func: `rho_array_set${arrayElemSuffix(elem)}`,
           args: [obj.index, idx.index, result.index, heapFlag.index],
           argConv: [undefined, undefined, this.f32ArgConv(elem)],
+          ...(boundBorrow ? { borrowRecv: true as const } : {}),
           span: trapSpan,
         });
         return;
@@ -892,6 +1043,7 @@ return class extends Base {
           func: `rho_array_set${arrayElemSuffix(elem)}`,
           args: [obj.index, idx.index, result.index, heapFlag.index],
           argConv: [undefined, undefined, this.f32ArgConv(elem)],
+          ...(boundBorrow ? { borrowRecv: true as const } : {}),
           span: trapSpan,
         });
       }
@@ -926,6 +1078,7 @@ return class extends Base {
       func: `rho_array_set${arrayElemSuffix(elem)}`,
       args: [obj.index, idx.index, result.index, heapFlag.index],
       argConv: [undefined, undefined, this.f32ArgConv(elem)],
+      ...(boundBorrow ? { borrowRecv: true as const } : {}),
       span: trapSpan,
     });
   }
@@ -940,10 +1093,14 @@ return class extends Base {
    * reference to release: a Bytes element is a bare byte, not a pointer.
    */
   lowerBytesIndexAssign(stmt: AssignStmt, target: IndexTarget): void {
-    const obj = this.evalToTemp(target.object, "idxRecv");
-    const idx = this.evalToTemp(target.index, "idxArg");
+    // A loop-bound field path (lower/fieldbind.ts): the receiver is the
+    // preheader binding's register, the call rides it borrowed.
+    const boundRecv = this.boundFieldReceiverPath(target.object);
+    const obj = boundRecv !== undefined ? boundRecv.local : this.evalToTemp(target.object, "idxRecv");
+    const idx = this.evalToTemp(target.indices[0]!, "idxArg");
     if (obj === undefined || idx === undefined) return;
     const trapSpan = target.span;
+    const boundBorrow = boundRecv !== undefined;
 
     if (stmt.op === "=") {
       const value = this.evalToTemp(stmt.value, "idxVal");
@@ -952,6 +1109,7 @@ return class extends Base {
         k: "call",
         func: "rho_bytes_set",
         args: [obj.index, idx.index, value.index],
+        ...(boundBorrow ? { borrowRecv: true as const } : {}),
         span: trapSpan,
       });
       return;
@@ -985,6 +1143,7 @@ return class extends Base {
           k: "call",
           func: "rho_bytes_set",
           args: [obj.index, idx.index, result.index],
+          ...(boundBorrow ? { borrowRecv: true as const } : {}),
           span: trapSpan,
         });
         return;
@@ -1009,6 +1168,7 @@ return class extends Base {
       k: "call",
       func: "rho_bytes_set",
       args: [obj.index, idx.index, result.index],
+      ...(boundBorrow ? { borrowRecv: true as const } : {}),
       span: trapSpan,
     });
   }

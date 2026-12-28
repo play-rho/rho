@@ -533,7 +533,7 @@ describe("? with From conversion: the refusals and their voices", () => {
       }
       fn main() -> i32 { return 0; }
     `,
-      "trait 'Show' takes no type arguments on the impl header; only 'From[E]' and 'TryFrom[S]' name a source type there",
+      "trait 'Show' takes no type arguments on the impl header — only the binary operator traits (Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr) name their right-hand operand type there, and only 'From[E]' and 'TryFrom[S]' name a source type",
       "E0230",
     );
   });

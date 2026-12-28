@@ -31,7 +31,7 @@ impl Sub for Vec2[T] {
 /// The scalar scale: `v * s` multiplies both components by the same float.
 /// The operand slot carries `T`, not `Vec2[T]` — the one mixed-shape `*`
 /// the operator law allows (THE OPERATOR LAW in the module header).
-impl Mul for Vec2[T] {
+impl Mul[T] for Vec2[T] {
   fn mul(self, s: T) -> Vec2[T] {
     Vec2[T] { x: self.x * s, y: self.y * s }
   }
@@ -40,7 +40,7 @@ impl Mul for Vec2[T] {
 /// The scalar divide: `v / s` divides both components. A zero or
 /// subnormal divisor follows IEEE (inf/NaN components, deterministic) —
 /// the unit adds no threshold of its own here.
-impl Div for Vec2[T] {
+impl Div[T] for Vec2[T] {
   fn div(self, s: T) -> Vec2[T] {
     Vec2[T] { x: self.x / s, y: self.y / s }
   }
@@ -231,14 +231,14 @@ impl Sub for Vec3[T] {
 }
 
 /// The scalar scale: `v * s`.
-impl Mul for Vec3[T] {
+impl Mul[T] for Vec3[T] {
   fn mul(self, s: T) -> Vec3[T] {
     Vec3[T] { x: self.x * s, y: self.y * s, z: self.z * s }
   }
 }
 
 /// The scalar divide: `v / s`, IEEE on every component.
-impl Div for Vec3[T] {
+impl Div[T] for Vec3[T] {
   fn div(self, s: T) -> Vec3[T] {
     Vec3[T] { x: self.x / s, y: self.y / s, z: self.z / s }
   }
@@ -471,14 +471,14 @@ impl Sub for Vec4[T] {
 }
 
 /// The scalar scale: `v * s`.
-impl Mul for Vec4[T] {
+impl Mul[T] for Vec4[T] {
   fn mul(self, s: T) -> Vec4[T] {
     Vec4[T] { x: self.x * s, y: self.y * s, z: self.z * s, w: self.w * s }
   }
 }
 
 /// The scalar divide: `v / s`, IEEE on every component.
-impl Div for Vec4[T] {
+impl Div[T] for Vec4[T] {
   fn div(self, s: T) -> Vec4[T] {
     Vec4[T] { x: self.x / s, y: self.y / s, z: self.z / s, w: self.w / s }
   }

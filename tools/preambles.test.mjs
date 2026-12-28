@@ -71,7 +71,7 @@ describe("the charter's defined-behavior preamble", () => {
       Array.from({ length: kinds.length }, (_, i) => i + 1),
       "the trap table's kinds are a contiguous run from 1",
     );
-    const countWords = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen"];
+    const countWords = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
     assert.ok(
       states(charter, `${countWords[kinds.length - 1]} kinds and their operands`),
       `the preamble must state the table's kind count (${kinds.length})`,

@@ -789,7 +789,7 @@ export function collectIdentSpansInExpr(expr: Expr, text: string, out: Span[]): 
       return;
     case "IndexExpr":
       collectIdentSpansInExpr(expr.object, text, out);
-      collectIdentSpansInExpr(expr.index, text, out);
+      for (const idx of expr.indices) collectIdentSpansInExpr(idx, text, out);
       return;
     case "TryExpr":
     case "CastExpr":
@@ -907,7 +907,7 @@ function collectIdentSpansInStmt(stmt: Stmt, text: string, out: Span[]): void {
     case "ForStmt": {
       const iterable =
         stmt.iterable.kind === "range"
-          ? [stmt.iterable.start, stmt.iterable.end]
+          ? [stmt.iterable.start, stmt.iterable.end].filter((e) => e !== undefined)
           : [stmt.iterable.expr];
       if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
         collectIdentSpansInExpr(stmt.second.iterable.expr, text, out);
@@ -969,7 +969,7 @@ function collectInterpIdentSpans(module: Module, text: string): Span[] {
       case "ForStmt": {
         const iterable =
           stmt.iterable.kind === "range"
-            ? [stmt.iterable.start, stmt.iterable.end]
+            ? [stmt.iterable.start, stmt.iterable.end].filter((e) => e !== undefined)
             : [stmt.iterable.expr];
         if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
           iterable.push(stmt.second.iterable.expr);
@@ -1031,7 +1031,7 @@ function collectIdentSpansInExprShallow(
       return;
     case "IndexExpr":
       walkExpr(expr.object);
-      walkExpr(expr.index);
+      for (const idx of expr.indices) walkExpr(idx);
       return;
     case "TryExpr":
     case "CastExpr":
@@ -1129,7 +1129,7 @@ export function interpIdentSpanAt(module: Module, text: string, offset: number):
         return undefined;
       }
       case "IndexExpr":
-        return identAt(expr.object) ?? identAt(expr.index);
+        return identAt(expr.object) ?? expr.indices.map((idx) => identAt(idx)).find((n) => n !== undefined);
       case "TryExpr":
       case "CastExpr":
         return identAt(expr.expr);
@@ -1201,7 +1201,7 @@ export function interpIdentSpanAt(module: Module, text: string, offset: number):
       case "ForStmt": {
         const iterable =
           stmt.iterable.kind === "range"
-            ? [stmt.iterable.start, stmt.iterable.end]
+            ? [stmt.iterable.start, stmt.iterable.end].filter((e) => e !== undefined)
             : [stmt.iterable.expr];
         if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
           iterable.push(stmt.second.iterable.expr);

@@ -33,7 +33,7 @@ import { loadGateSkip } from "./load-gate.mjs";
 
 // The CLI legs compile through the proof project's declared routes; the
 // install rides the repo's node_modules.
-ensureStdInstall(["std"]);
+ensureStdInstall(["std", "kernels"]);
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const stdDir = join(rootDir, "packages", "std");
@@ -827,6 +827,74 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
 // moves this leg's expectations nowhere. Each iteration carries a hard
 // per-iteration timeout: a hung protocol fails its leg at the cap with the
 // timeout named, never a stuck suite.
+// ------------------------------------------------- shared arena proofs --
+
+// The kernels/shared arena's proofs (tests/threads/shared/: its manifest
+// declares the threads tier AND the region size, the kernels route the
+// arena imports live under, and the SIMD tier stays on beside the tier).
+// The arena proof and the widths proof run pool-free (main-only — the
+// lifetime, reuse, refusal and width laws are the owning thread's); the
+// workers proof rides the CLI pool (the probe's shape through the
+// published arena, two rounds, the host's write and read rules in
+// between). The proofs fold their checks into one accumulator and answer
+// nonzero themselves; these legs hold the run's status and its verdict
+// line, three rounds over the pool legs so a flaky verdict says so.
+describe("threads tier: the shared arena proofs (kernels/shared)", { skip: proofsLoadSkip }, () => {
+  const sharedDir = join(proofsDir, "shared");
+
+  it("the arena's lifetime, reuse and refusal laws hold (rho run)", (t) => {
+    for (let round = 0; round < 3; round++) {
+      const proof = runProof(["run", join(sharedDir, "arena.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`arena round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(run.stdout.includes("arena=ok"), `round ${round} stdout: ${run.stdout}`);
+    }
+  });
+
+  it("the shared span's scalar family and lane windows round-trip every width (rho run)", (t) => {
+    for (let round = 0; round < 3; round++) {
+      const proof = runProof(["run", join(sharedDir, "widths.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`widths round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(run.stdout.includes("widths=ok"), `round ${round} stdout: ${run.stdout}`);
+    }
+  });
+
+  it("two workers run the kernel over disjoint spans of one arena buffer, the host's rules in between (rho run --workers 2)", (t) => {
+    // tests/threads/shared/workers.rho: round 1's kernel answers y = x
+    // over the fixed contiguous split; the HOST writes x[0] between the
+    // rounds (while no worker holds the span); round 2 answers y[0] =
+    // 1000.0 and 2i elsewhere — the host write seen by the next run, the
+    // published span's values exactly the formula's, and the recorded
+    // starts 0,N/2 (one output range to exactly one worker). The
+    // workers park past the round flag and wake on its notify; the
+    // arrivals carry their own notify (a store alone never wakes a
+    // parked waiter — the draft that added without notifying parked main
+    // forever, the ordering law's lost-wake class in miniature).
+    for (let round = 0; round < 3; round++) {
+      const proof = runProof(["run", "--workers", "2", join(sharedDir, "workers.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`workers round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("workers=ok mismatches=0 hostwrite=seen split=0,256"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
+});
+
 describe("threads tier: the soak", { skip: proofsLoadSkip }, () => {
   it("the two park/wake drivers answer identical output across five iterations each", () => {
     // pattern-generation advances a generation only past both ready flags

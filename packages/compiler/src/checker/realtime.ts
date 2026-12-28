@@ -78,10 +78,18 @@ const CLEAN_BUILTIN_KINDS: ReadonlySet<BuiltinCallKind> = new Set([
   // the set: growing linear memory is exactly what the law forbids.
   "raw_load32",
   "raw_load64",
+  "raw_load16",
   "raw_load8",
+  "raw_loadf32",
+  "raw_loadf64",
+  "raw_loadv128",
   "raw_store32",
   "raw_store64",
+  "raw_store16",
   "raw_store8",
+  "raw_storef32",
+  "raw_storef64",
+  "raw_storev128",
   "raw_mem_size",
   "raw_bytes_ptr",
   "raw_trap",
@@ -499,7 +507,7 @@ return class extends Base {
             return;
           }
           walkExpr(expr.object);
-          walkExpr(expr.index);
+          for (const idx of expr.indices) walkExpr(idx);
           return;
         }
         case "SliceExpr": {
@@ -509,10 +517,14 @@ return class extends Base {
             return;
           }
           walkExpr(expr.object);
-          walkExpr(expr.start);
-          walkExpr(expr.end);
+          if (expr.start !== undefined) walkExpr(expr.start);
+          if (expr.end !== undefined) walkExpr(expr.end);
           return;
         }
+        case "RangeExpr":
+          if (expr.start !== undefined) walkExpr(expr.start);
+          if (expr.end !== undefined) walkExpr(expr.end);
+          return;
         case "TryExpr":
           push({ direct: true, span: expr.span, what: "a '?' propagation (builds the failure variant on the error path)" });
           walkExpr(expr.expr);
@@ -607,6 +619,9 @@ return class extends Base {
       switch (stmt.kind) {
         case "LetStmt":
           walkExpr(stmt.init);
+          // The early-exit block is part of the statement: a call or heap
+          // shape inside `else { ... }` is the body's own.
+          if (stmt.elseBlock !== undefined) walkExpr(stmt.elseBlock);
           return;
         case "AssignStmt": {
           const synthesized = this.userIndexAssignCalls.get(stmt);
@@ -617,7 +632,7 @@ return class extends Base {
           if (stmt.target.kind === "FieldTarget") walkExpr(stmt.target.object);
           if (stmt.target.kind === "IndexTarget") {
             walkExpr(stmt.target.object);
-            walkExpr(stmt.target.index);
+            for (const idx of stmt.target.indices) walkExpr(idx);
           }
           walkExpr(stmt.value);
           const opTarget = this.compoundAssignCalls.get(stmt);
@@ -628,6 +643,11 @@ return class extends Base {
             } else {
               push({ direct: false, span: stmt.span, what: "an operator impl call", target: opTarget, written: "an operator" });
             }
+          }
+          // `+=` on a string-typed place is a concatenation allocation, the
+          // compound spelling of the binary shape above.
+          if (this.stringConcatAssigns.has(stmt)) {
+            push({ direct: true, span: stmt.span, what: "a string concatenation" });
           }
           return;
         }
@@ -647,8 +667,8 @@ return class extends Base {
             return;
           }
           if (stmt.iterable.kind === "range") {
-            walkExpr(stmt.iterable.start);
-            walkExpr(stmt.iterable.end);
+            if (stmt.iterable.start !== undefined) walkExpr(stmt.iterable.start);
+            if (stmt.iterable.end !== undefined) walkExpr(stmt.iterable.end);
           } else {
             walkExpr(stmt.iterable.expr);
           }

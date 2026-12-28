@@ -136,8 +136,8 @@ function hintBlockLets(block: BlockExpr, doc: AnalysisDoc, out: InlayHint[]): vo
       hintBlockLets(stmt.body, doc, out);
     } else if (stmt.kind === "ForStmt") {
       if (stmt.iterable.kind === "range") {
-        hintExprAll(stmt.iterable.start, doc, out);
-        hintExprAll(stmt.iterable.end, doc, out);
+        if (stmt.iterable.start !== undefined) hintExprAll(stmt.iterable.start, doc, out);
+        if (stmt.iterable.end !== undefined) hintExprAll(stmt.iterable.end, doc, out);
       } else {
         hintExprAll(stmt.iterable.expr, doc, out);
       }
@@ -253,7 +253,9 @@ function hintCallsInStmt(stmt: Stmt, doc: AnalysisDoc, out: InlayHint[]): void {
       return;
     case "AssignStmt":
       if (stmt.target.kind !== "VarTarget") hintCallsInExpr(stmt.target.object, doc, out);
-      if (stmt.target.kind === "IndexTarget") hintCallsInExpr(stmt.target.index, doc, out);
+      if (stmt.target.kind === "IndexTarget") {
+        for (const idx of stmt.target.indices) hintCallsInExpr(idx, doc, out);
+      }
       hintCallsInExpr(stmt.value, doc, out);
       return;
     case "DeferStmt":
@@ -271,8 +273,8 @@ function hintCallsInStmt(stmt: Stmt, doc: AnalysisDoc, out: InlayHint[]): void {
       return;
     case "ForStmt":
       if (stmt.iterable.kind === "range") {
-        hintCallsInExpr(stmt.iterable.start, doc, out);
-        hintCallsInExpr(stmt.iterable.end, doc, out);
+        if (stmt.iterable.start !== undefined) hintCallsInExpr(stmt.iterable.start, doc, out);
+        if (stmt.iterable.end !== undefined) hintCallsInExpr(stmt.iterable.end, doc, out);
       } else {
         hintCallsInExpr(stmt.iterable.expr, doc, out);
       }
@@ -307,11 +309,15 @@ function hintCallsInExpr(expr: Expr, doc: AnalysisDoc, out: InlayHint[]): void {
       return;
     case "IndexExpr":
       hintCallsInExpr(expr.object, doc, out);
-      hintCallsInExpr(expr.index, doc, out);
+      for (const idx of expr.indices) hintCallsInExpr(idx, doc, out);
       return;
     case "SliceExpr":
       hintCallsInExpr(expr.object, doc, out);
-      hintCallsInExpr(expr.start, doc, out);
+      if (expr.start !== undefined) hintCallsInExpr(expr.start, doc, out);
+      if (expr.end !== undefined) hintCallsInExpr(expr.end, doc, out);
+      return;
+    case "RangeExpr":
+      if (expr.start !== undefined) hintCallsInExpr(expr.start, doc, out);
       if (expr.end !== undefined) hintCallsInExpr(expr.end, doc, out);
       return;
     case "TryExpr":

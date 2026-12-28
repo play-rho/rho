@@ -462,19 +462,38 @@ export interface DeferFrame {
 }
 
 export interface LoopCtx {
-  kind: "while" | "forRange" | "forArray" | "forTable" | "forString" | "forZip" | "forDynamic";
+  kind:
+    | "while"
+    | "forRange"
+    | "forArray"
+    | "forTable"
+    | "forString"
+    | "forZip"
+    | "forDynamic"
+    | "forIterator";
   /** forRange: the counter local; forArray: the index local. */
   cursor?: IrLocal | undefined;
   /**
-   * forDynamic only: the streaming walk's loop-carried slots —
-   * the bridge iterator (`dynamic__iter`'s answer, bound once), the step
-   * wrapper (`dynamic__next`'s { value, done } object, re-bound per step —
-   * the RC reinit law drops the previous wrapper at the re-bind), and the
-   * scalar done flag the condition reads.
+   * forDynamic and forIterator: the loop's iterator — the streaming walk's
+   * bridge (`dynamic__iter`'s answer) bound once, or the user iterator the
+   * loop owns as its `mut` binding (`next(mut self)` advances it in place).
    */
   iterator?: IrLocal | undefined;
+  /**
+   * forDynamic only: the step wrapper (`dynamic__next`'s { value, done }
+   * object, re-bound per step — the RC reinit law drops the previous wrapper
+   * at the re-bind) and the scalar done flag the condition reads.
+   */
   stepWrap?: IrLocal | undefined;
   doneLocal?: IrLocal | undefined;
+  /**
+   * forIterator only: the pull's answer (`Option[Item]`, re-bound per step by
+   * the same RC reinit law) and the mangled `next` the steps call. The
+   * condition reads the Option's tag against the `None` tag; the body binds
+   * the loop variable from the payload.
+   */
+  stepOpt?: IrLocal | undefined;
+  nextMangled?: string | undefined;
   /** forRange inclusive: the end bound, for the "last iteration" guard. */
   end?: IrLocal | undefined;
   inclusive?: boolean | undefined;
@@ -516,6 +535,14 @@ export interface LoopCtx {
    * and nothing outside the loop.
    */
   bodyFrame?: DeferFrame | undefined;
+  /**
+   * async fn steps only: the back-edge action a `continue` runs before
+   * branching — the state-word reset (and, for an async `for`, the cursor
+   * step and the header's one-shot flag clear) the natural loop bottom emits.
+   * The loop ctx keeps `kind: "while"` so the ordinary desugared-for step
+   * never runs over the wrong representation.
+   */
+  asyncBackEdge?: (() => void) | undefined;
 }
 
 /**

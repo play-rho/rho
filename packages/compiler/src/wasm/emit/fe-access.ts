@@ -1,6 +1,6 @@
 // FuncEmitter's inlined element access as a mixin fragment over funcemitter.ts's core.
 
-import { BLOCK_VOID, OP_CALL, OP_ELSE, OP_END, OP_F32_LOAD, OP_F32_STORE, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LOAD16_U, OP_I32_LOAD8_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_STORE16, OP_I32_STORE8, OP_IF, OP_I64_CONST, OP_I64_LOAD, OP_I64_STORE, OP_LOCAL_GET, OP_LOCAL_SET, OP_MEMORY_GROW, OP_MEMORY_SIZE, OP_PREFIX_0FD, OP_PREFIX_0FE, SUB_ATOMIC_I32_LOAD, SUB_ATOMIC_I32_LOAD16_U, SUB_ATOMIC_I32_LOAD8_U, SUB_ATOMIC_I32_RMW_ADD, SUB_ATOMIC_I32_RMW_AND, SUB_ATOMIC_I32_RMW_CMPXCHG, SUB_ATOMIC_I32_RMW_OR, SUB_ATOMIC_I32_RMW_SUB, SUB_ATOMIC_I32_RMW_XCHG, SUB_ATOMIC_I32_RMW_XOR, SUB_ATOMIC_I32_STORE, SUB_ATOMIC_I32_STORE16, SUB_ATOMIC_I32_STORE8, SUB_ATOMIC_I64_LOAD, SUB_ATOMIC_I64_RMW_ADD, SUB_ATOMIC_I64_RMW_AND, SUB_ATOMIC_I64_RMW_CMPXCHG, SUB_ATOMIC_I64_RMW_OR, SUB_ATOMIC_I64_RMW_SUB, SUB_ATOMIC_I64_RMW_XCHG, SUB_ATOMIC_I64_RMW_XOR, SUB_ATOMIC_I64_STORE, SUB_ATOMIC_NOTIFY, SUB_ATOMIC_WAIT32, SUB_ATOMIC_WAIT64, SUB_V128_LOAD, SUB_V128_LOAD16X4_S, SUB_V128_LOAD16X4_U, SUB_V128_LOAD32X2_S, SUB_V128_LOAD32X2_U, SUB_V128_LOAD8X8_S, SUB_V128_LOAD8X8_U, SUB_V128_STORE } from "./ops.js";
+import { BLOCK_VOID, OP_CALL, OP_ELSE, OP_END, OP_F32_LOAD, OP_F32_STORE, OP_F64_LOAD, OP_F64_STORE, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LOAD16_S, OP_I32_LOAD16_U, OP_I32_LOAD8_S, OP_I32_LOAD8_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_STORE16, OP_I32_STORE8, OP_IF, OP_I64_CONST, OP_I64_LOAD, OP_I64_STORE, OP_LOCAL_GET, OP_LOCAL_SET, OP_MEMORY_GROW, OP_MEMORY_SIZE, OP_PREFIX_0FD, OP_PREFIX_0FE, SUB_ATOMIC_I32_LOAD, SUB_ATOMIC_I32_LOAD16_U, SUB_ATOMIC_I32_LOAD8_U, SUB_ATOMIC_I32_RMW_ADD, SUB_ATOMIC_I32_RMW_AND, SUB_ATOMIC_I32_RMW_CMPXCHG, SUB_ATOMIC_I32_RMW_OR, SUB_ATOMIC_I32_RMW_SUB, SUB_ATOMIC_I32_RMW_XCHG, SUB_ATOMIC_I32_RMW_XOR, SUB_ATOMIC_I32_STORE, SUB_ATOMIC_I32_STORE16, SUB_ATOMIC_I32_STORE8, SUB_ATOMIC_I64_LOAD, SUB_ATOMIC_I64_RMW_ADD, SUB_ATOMIC_I64_RMW_AND, SUB_ATOMIC_I64_RMW_CMPXCHG, SUB_ATOMIC_I64_RMW_OR, SUB_ATOMIC_I64_RMW_SUB, SUB_ATOMIC_I64_RMW_XCHG, SUB_ATOMIC_I64_RMW_XOR, SUB_ATOMIC_I64_STORE, SUB_ATOMIC_NOTIFY, SUB_ATOMIC_WAIT32, SUB_ATOMIC_WAIT64, SUB_V128_LOAD, SUB_V128_LOAD16X4_S, SUB_V128_LOAD16X4_U, SUB_V128_LOAD32X2_S, SUB_V128_LOAD32X2_U, SUB_V128_LOAD8X8_S, SUB_V128_LOAD8X8_U, SUB_V128_STORE } from "./ops.js";
 import { FN_RHO_DROP, FN_RHO_DUP } from "./ordinals.js";
 import { FuncEmitterCtor } from "./funcemitter.js";
 import { InlineAccess, SLOT_OF } from "./plan.js";
@@ -10,7 +10,43 @@ import { concatShapeKey, concatShapeKinds } from "./reach.js";
 import { emitBoundsCheck, emitWindowBoundsCheck } from "./traps.js";
 import { emitSlotLoad, emitSlotStore } from "./collections.js";
 import { flattenWasmResults, groupTypeMembers } from "../../types.js";
+import { ScalarMemForm, scalarMemFormWidth } from "../../checker/surfaces.js";
 import { rt, sharedRegionEmit } from "./state.js";
+
+/**
+ * The typed scalar loads over byte storage: one wasm load per form, in
+ * (opcode, memarg align hint) pairs — the narrow forms widen exactly as
+ * their names say (i8/u8 → load8_s/load8_u, i16/u16 → load16_s/load16_u),
+ * the wide forms move the word. The align field is a HINT at the form's
+ * natural width, never a promise: the address is data + an arbitrary byte
+ * offset, and the hint never turns a placement into a trap.
+ */
+const SCALAR_LOAD_OF: Record<ScalarMemForm, [number, number]> = {
+  i8: [OP_I32_LOAD8_S, 0],
+  u8: [OP_I32_LOAD8_U, 0],
+  i16: [OP_I32_LOAD16_S, 1],
+  u16: [OP_I32_LOAD16_U, 1],
+  i32: [OP_I32_LOAD, 2],
+  u32: [OP_I32_LOAD, 2],
+  i64: [OP_I64_LOAD, 3],
+  f32: [OP_F32_LOAD, 2],
+  f64: [OP_F64_LOAD, 3],
+};
+
+/** The typed scalar stores: the same widths' store forms (the narrow stores
+ * write exactly the value's low bits — the wrapping narrow is the store's
+ * own law). */
+const SCALAR_STORE_OF: Record<ScalarMemForm, [number, number]> = {
+  i8: [OP_I32_STORE8, 0],
+  u8: [OP_I32_STORE8, 0],
+  i16: [OP_I32_STORE16, 1],
+  u16: [OP_I32_STORE16, 1],
+  i32: [OP_I32_STORE, 2],
+  u32: [OP_I32_STORE, 2],
+  i64: [OP_I64_STORE, 3],
+  f32: [OP_F32_STORE, 2],
+  f64: [OP_F64_STORE, 3],
+};
 
 /**
  * The raw memory inline (the intrinsic module's address group,
@@ -22,7 +58,7 @@ import { rt, sharedRegionEmit } from "./state.js";
  * only the emission.
  */
 type RawInlineOp =
-  | { op: "load" | "store"; width: "i32" | "i64" | "short" | "byte"; offset?: number }
+  | { op: "load" | "store"; width: "i32" | "i64" | "short" | "byte" | "f32" | "f64" | "v128"; offset?: number }
   | { op: "size" | "grow" };
 
 /**
@@ -36,10 +72,16 @@ export const RAW_INLINE: ReadonlyMap<string, RawInlineOp> = new Map([
   ["rho_raw_load64", { op: "load", width: "i64" }],
   ["rho_raw_load16", { op: "load", width: "short" }],
   ["rho_raw_load8", { op: "load", width: "byte" }],
+  ["rho_raw_loadf32", { op: "load", width: "f32" }],
+  ["rho_raw_loadf64", { op: "load", width: "f64" }],
+  ["rho_raw_loadv128", { op: "load", width: "v128" }],
   ["rho_raw_store32", { op: "store", width: "i32" }],
   ["rho_raw_store64", { op: "store", width: "i64" }],
   ["rho_raw_store16", { op: "store", width: "short" }],
   ["rho_raw_store8", { op: "store", width: "byte" }],
+  ["rho_raw_storef32", { op: "store", width: "f32" }],
+  ["rho_raw_storef64", { op: "store", width: "f64" }],
+  ["rho_raw_storev128", { op: "store", width: "v128" }],
   ["rho_raw_mem_size", { op: "size", width: "i32" }],
   ["rho_raw_mem_grow", { op: "grow", width: "i32" }],
   ["rho_raw_bytes_ptr", { op: "load", width: "i32", offset: 20 }],
@@ -239,6 +281,17 @@ return class extends Base {
           w.byte(OP_I32_LOAD16_U).u32(1).u32(at);
         } else if (op.width === "i64") {
           w.byte(OP_I64_LOAD).u32(3).u32(at);
+        } else if (op.width === "f32") {
+          w.byte(OP_F32_LOAD).u32(2).u32(at);
+        } else if (op.width === "f64") {
+          w.byte(OP_F64_LOAD).u32(3).u32(at);
+        } else if (op.width === "v128") {
+          // The 16-byte lane window's load: one v128.load whose memarg
+          // takes the natural 16-byte alignment hint (log2 = 4) — the
+          // arena's 16-aligned spans make a window at a span start
+          // aligned, and a plain load never traps on the hint.
+          this.usesV128 = true;
+          w.byte(OP_PREFIX_0FD).u32(SUB_V128_LOAD).u32(4).u32(at);
         } else {
           w.byte(OP_I32_LOAD).u32(2).u32(at);
         }
@@ -254,6 +307,15 @@ return class extends Base {
           w.byte(OP_I32_STORE16).u32(1).u32(0);
         } else if (op.width === "i64") {
           w.byte(OP_I64_STORE).u32(3).u32(0);
+        } else if (op.width === "f32") {
+          w.byte(OP_F32_STORE).u32(2).u32(0);
+        } else if (op.width === "f64") {
+          w.byte(OP_F64_STORE).u32(3).u32(0);
+        } else if (op.width === "v128") {
+          // The 16-byte lane window's store: one v128.store, the same
+          // natural alignment hint as the load half.
+          this.usesV128 = true;
+          w.byte(OP_PREFIX_0FD).u32(SUB_V128_STORE).u32(4).u32(0);
         } else {
           w.byte(OP_I32_STORE).u32(2).u32(0);
         }
@@ -458,6 +520,68 @@ return class extends Base {
       this.usesV128 = true;
       w.byte(OP_PREFIX_0FD).u32(extSub).u32(0).u32((instr.addrOffset ?? 0) >>> 0);
       if (dst !== undefined && !defer) w.byte(OP_LOCAL_SET).u32(dst);
+      if (owned) {
+        this.g(recv);
+        w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+        this.bumpCounters(2);
+        this.zeroIfHeap(instr.args[0]!);
+      }
+      return;
+    }
+
+    // The typed scalar loads/stores over byte storage: the form's width
+    // check, then data + off (a BYTE offset, stride 1 — the same push law
+    // as the extended loads' address), then exactly ONE wasm load or store
+    // instruction, sign- or zero-extending as the form's name says. The
+    // memarg alignment hints the form's natural width — a hint, never a
+    // promise: any byte offset is legal and lowers to this same one
+    // instruction wherever it lands.
+    if (shape.kind === "loadS" || shape.kind === "storeS") {
+      if (inline.checked) {
+        emitWindowBoundsCheck(w, idx, recv, instr.span?.start ?? 0, scalarMemFormWidth(shape.form), lenL);
+      }
+      const scalarAddr = (): void => {
+        if (addrL !== undefined) {
+          this.g(addrL);
+          return;
+        }
+        if (inline.addrNoIdx === true) {
+          if (ptrL !== undefined) {
+            this.g(ptrL);
+          } else {
+            this.g(recv);
+            w.byte(OP_I32_LOAD).u32(2).u32(20);
+          }
+          return;
+        }
+        if (!skipIdx) {
+          const idxUse = this.constAt(instr, instr.args[1]!);
+          if (idxUse !== undefined) this.emitConstBytes(idxUse.constInstr);
+          else this.g(idx);
+        }
+        if (ptrL !== undefined) {
+          this.g(ptrL);
+        } else {
+          this.g(recv);
+          w.byte(OP_I32_LOAD).u32(2).u32(20);
+        }
+        w.byte(OP_I32_ADD);
+      };
+      if (shape.kind === "loadS") {
+        scalarAddr();
+        const [op, align] = SCALAR_LOAD_OF[shape.form];
+        w.byte(op).u32(align).u32((instr.addrOffset ?? 0) >>> 0);
+        if (dst !== undefined && !defer) w.byte(OP_LOCAL_SET).u32(dst);
+      } else {
+        const value = this.wIdx(instr.args[2]!) ?? fail("value");
+        scalarAddr();
+        const byteValUse = this.constAt(instr, instr.args[2]!);
+        if (byteValUse !== undefined) this.emitConstBytes(byteValUse.constInstr);
+        else if (this.plan.rideValue.has(instr)) for (const member of this.plan.rideValue.get(instr)!) this.emitInstr(member);
+        else this.g(value);
+        const [op, align] = SCALAR_STORE_OF[shape.form];
+        w.byte(op).u32(align).u32((instr.addrOffset ?? 0) >>> 0);
+      }
       if (owned) {
         this.g(recv);
         w.byte(OP_CALL).u32(rt(FN_RHO_DROP));

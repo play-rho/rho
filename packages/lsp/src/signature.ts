@@ -93,7 +93,11 @@ function signaturesOfMethod(
         ? "slice"
         : type.def.fixArray !== undefined
           ? "fixarray"
-          : undefined
+          : // The compiler-provided Range value struct rides its own table —
+            // no impl block in the document answers the walk methods.
+            type.def.name === "Range" && type.def.value === true
+            ? "range"
+            : undefined
       : undefined;
   if (
     type.kind === "prim" ||

@@ -716,8 +716,7 @@ registry disagree, so the page cannot drift from the probes.
 - `slice/fieldpath-secondview-reject`
 - `slice/fieldpath-write-reject`
 - `slice/eq-noneq-elem-reject`
-- `slice/open-start-reject`
-- `slice/open-end-reject`
+- `slice/open-start-value`
 - `slice/bounds-float-reject`
 - `slice/bounds-string-reject`
 - `slice/string-source-reject`

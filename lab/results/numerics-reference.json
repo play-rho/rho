@@ -1,0 +1,436 @@
+{
+  "schema": "rho-numerics/1",
+  "record": "reference",
+  "supersedes": [
+    "the 2026-12-27 one-off reference run (one machine's reading that motivated the shapes; not a lab/results record)"
+  ],
+  "date": "2026-12-28",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpus": 12,
+    "cpu": "Apple M4 Pro"
+  },
+  "loadAverageAtStart": "5.83 11.45 10.66",
+  "method": "lab/numerics/reference.mjs — the three abstraction-tax shapes, re-taken on both engines under the unified harness: (1) the field-path tax (an element access through a struct field path in the loop against a local binding of the array, read-write and read-only), (2) the monomorphized-trait-call tax (a per-element call through a trait method with array arguments against direct access, the arrays bound to locals), (3) the parameter-bound tax (a loop bounded by a parameter against the same loop bounded by y.len()). Every shape carries its JS TypedArray twin, so the record also places each shape against the parity baseline. The arms ride the same rounds in one process (V8) or the same clocked-spawn protocol (wasmtime); the checksums are byte-identical across the arms per leg. The record is the A/B baseline every later compiler cure is judged by",
+  "laws": {
+    "timing": "calibrated interleaved min-of-rounds: warm-ups, then healthy rounds with the order rotated per round and one calibration reading between rounds; a round whose calibration ratio passes the 1.8 burst bar is named poisoned in the record while its samples still ride the min (a burst only ever inflates a side's wall). The wasmtime leg runs the same round structure over clocked in-module runs (the module reads the WASI preview1 monotonic clock around its rep loop and prints ms= ahead of the checksum), one spawned process per round",
+    "ratioForm": "a floor is judged by the ratio of the arms measured in the same process and the same rounds (V8) or the same clocked-spawn protocol (wasmtime), never by an absolute wall: a uniformly slowed machine moves both sides alike. Only within-record ratios are claims; every absolute wall is provisional under its load and the record carries the load average and the per-round calibration ratios beside the numbers",
+    "exactness": "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds — a divergence is a bug, not a rounding story — and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run"
+  },
+  "floors": {
+    "parity": {
+      "value": 1.1,
+      "promise": true
+    },
+    "acceleration": {
+      "value": 2.5,
+      "promise": true,
+      "higherIsBetter": true
+    },
+    "memoryBound": {
+      "value": 2,
+      "promise": true
+    },
+    "rustBand": {
+      "value": 1.5,
+      "promise": false
+    },
+    "smallArray": {
+      "value": 15,
+      "promise": false
+    }
+  },
+  "gapCatalog": {
+    "wrapper-chain": {
+      "law": "the library call's own overhead (the wrapper's shape checks, the boxed Result the *Into spelling answers, the moved-argument drop chain, a core call the inliner declined) is the measured cost — the row's library arm reads above its in-driver plain-loop twin of the same work on the same build",
+      "applies": "rows whose rho arms read above the plain-loop twin while the plain twin itself meets its baseline"
+    },
+    "field-path-access": {
+      "law": "an element access whose receiver is a struct field path inside a hot loop costs the measured multiple of the same access through a local binding of the array (the reference record measures the multiple) — the row's spelling (or the library internals it calls) indexes through field paths",
+      "applies": "high-level dense-array rows and consumer rows whose walks index through a field path"
+    },
+    "mono-trait-call": {
+      "law": "a per-element call through a monomized trait method with array arguments costs the measured multiple of direct access even with the arrays bound to locals (the reference record measures the multiple) — the row's spelling routes its element traffic through such calls",
+      "applies": "closure map/zipMap rows and generic-spine rows whose per-element work rides trait-method calls"
+    },
+    "param-bound-checks": {
+      "law": "a loop whose bound is a parameter keeps its per-element bounds checks where the elision law recognizes only a length-shaped bound — the row's walk is parameter-bounded",
+      "applies": "rows whose rho arms miss with the plain loop also missing and the walk bound a parameter names"
+    },
+    "vectorizer-refusal": {
+      "law": "the loop vectorizer refuses every shape through a handle (bound is not a length, body shape, unsupported call) — an Accelerated row whose SIMD arm reads at its scalar twin shows the walk did not widen",
+      "applies": "Accelerated rows whose simd/scalar reading sits at parity"
+    },
+    "host-boundary-copy": {
+      "law": "arrays cross the host boundary by copy today; a consumer that feeds a kernel from host-owned TypedArray bytes pays the crossing the view path would not",
+      "applies": "the boundary record's copy-vs-view rows and any row measured across the boundary"
+    }
+  },
+  "baselines": {
+    "compiler": "@play-rho/compiler workspace",
+    "jsEngine": {
+      "name": "V8 (Node)",
+      "version": "v26.15.0",
+      "flags": "default (no V8 flags; tier-up on; one instance per arm held across every timed call)"
+    },
+    "wasmtime": {
+      "version": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+      "flags": "wasmtime run (the clocked protocol)"
+    },
+    "rust": {
+      "toolchain": "cargo 1.92.0 (344c4567c 2025-10-21)",
+      "flags": "cargo build --release --offline; opt-level = 3, no fast-math (the mul+add chain stays two IEEE operations, no FMA), std-only crate (no crates.io dependencies)"
+    },
+    "sizes": "per row: the bulk set on both engines (elementwise 4096 and the 2050 tail; matmul 64^3 and 128^3; convolution 64^2 and 128^2; the FFT 4096 and 65536), the small/medium sweep (8, 16, 64, 128, 1000) and the 4095 tail on the V8 leg for the family representatives; the sub-4096 wasmtime rows are skipped as spawn-dominated and say so",
+    "exactness": "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds — a divergence is a bug, not a rounding story — and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run"
+  },
+  "shapes": {
+    "field-path-readwrite": {
+      "question": "an element access through a struct field path in the loop against the same access through a local binding",
+      "tax": "field-path",
+      "reps": 200,
+      "v8": {
+        "checksum": "ck=73652246675456",
+        "minMs": {
+          "fieldpath": 10.1188,
+          "local": 10.1027,
+          "js": 8.5536
+        },
+        "rounds": [
+          {
+            "ms": {
+              "local": 10.113917000000015,
+              "js": 8.553625000000011,
+              "fieldpath": 10.138042000000041
+            },
+            "cal": 0.993,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 8.78029099999992,
+              "fieldpath": 10.130125000000021,
+              "local": 10.133500000000026
+            },
+            "cal": 0.973,
+            "counted": true
+          },
+          {
+            "ms": {
+              "fieldpath": 10.118832999999995,
+              "local": 10.102708000000007,
+              "js": 8.777167000000077
+            },
+            "cal": 0.991,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 0.993,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 0.973,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 0.991,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ]
+      },
+      "wasmtime": {
+        "checksum": "ck=74196633780224",
+        "minMs": {
+          "fieldpath": 26.527,
+          "local": 26.409
+        },
+        "rounds": [
+          {
+            "ms": {
+              "fieldpath": 26.527167,
+              "local": 26.739167
+            },
+            "counted": true
+          },
+          {
+            "ms": {
+              "local": 26.408584,
+              "fieldpath": 26.576958
+            },
+            "counted": true
+          }
+        ],
+        "reps": 400
+      }
+    },
+    "field-path-readonly": {
+      "question": "a read-only access through a field path against a local binding (the accumulation reassigns per pass so the checksum stays reps-independent)",
+      "tax": "field-path",
+      "reps": 200,
+      "v8": {
+        "checksum": "ck=1201668096",
+        "minMs": {
+          "fieldpath": 8.1358,
+          "local": 7.99,
+          "js": 29.2283
+        },
+        "rounds": [
+          {
+            "ms": {
+              "local": 7.99004200000013,
+              "js": 29.86633299999994,
+              "fieldpath": 8.313540999999987
+            },
+            "cal": 0.989,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 29.22829200000001,
+              "fieldpath": 8.258000000000038,
+              "local": 8.01974999999993
+            },
+            "cal": 0.994,
+            "counted": true
+          },
+          {
+            "ms": {
+              "fieldpath": 8.135833000000048,
+              "local": 8.108042000000069,
+              "js": 29.89279099999999
+            },
+            "cal": 0.989,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 0.989,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 0.994,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 0.989,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ]
+      },
+      "wasmtime": {
+        "checksum": "ck=1201668096",
+        "minMs": {
+          "fieldpath": 14.884,
+          "local": 14.984
+        },
+        "rounds": [
+          {
+            "ms": {
+              "fieldpath": 14.884083,
+              "local": 15.118333
+            },
+            "counted": true
+          },
+          {
+            "ms": {
+              "local": 14.984458,
+              "fieldpath": 15.053375
+            },
+            "counted": true
+          }
+        ],
+        "reps": 400
+      }
+    },
+    "mono-trait-call": {
+      "question": "a per-element call through a monomorphized trait method with array arguments against direct access, the arrays bound to locals on both sides",
+      "tax": "mono-trait-call",
+      "reps": 200,
+      "v8": {
+        "checksum": "ck=73652246675456",
+        "minMs": {
+          "trait": 52.7376,
+          "direct": 10.0276,
+          "js": 8.694
+        },
+        "rounds": [
+          {
+            "ms": {
+              "direct": 10.027624999999716,
+              "js": 8.694041000000198,
+              "trait": 53.970458999999664
+            },
+            "cal": 1.056,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 8.780959000000166,
+              "trait": 53.391791999999896,
+              "direct": 10.112958000000162
+            },
+            "cal": 1.044,
+            "counted": true
+          },
+          {
+            "ms": {
+              "trait": 52.73762499999975,
+              "direct": 10.136209000000235,
+              "js": 8.77599999999984
+            },
+            "cal": 1.046,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 1.056,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.044,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.046,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ]
+      },
+      "wasmtime": {
+        "checksum": "ck=74196633780224",
+        "minMs": {
+          "trait": 296.646,
+          "direct": 26.441
+        },
+        "rounds": [
+          {
+            "ms": {
+              "trait": 296.645709,
+              "direct": 26.441333
+            },
+            "counted": true
+          },
+          {
+            "ms": {
+              "direct": 26.627333,
+              "trait": 297.154792
+            },
+            "counted": true
+          }
+        ],
+        "reps": 400
+      }
+    },
+    "param-bound": {
+      "question": "a loop whose bound is a parameter (the bounds checks stay) against the same loop bounded by y.len() (the elision law's length shape)",
+      "tax": "param-bound",
+      "reps": 200,
+      "v8": {
+        "checksum": "ck=73652246675456",
+        "minMs": {
+          "param": 9.8846,
+          "len": 1.792,
+          "js": 8.6804
+        },
+        "rounds": [
+          {
+            "ms": {
+              "len": 1.8280410000006668,
+              "js": 8.680374999999913,
+              "param": 9.884624999999687
+            },
+            "cal": 1.044,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 8.764415999999983,
+              "param": 10.148708000000624,
+              "len": 1.8456670000005033
+            },
+            "cal": 1.023,
+            "counted": true
+          },
+          {
+            "ms": {
+              "param": 10.056416999999783,
+              "len": 1.7920409999996991,
+              "js": 8.709917000000132
+            },
+            "cal": 1.036,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 1.044,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.023,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.036,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ]
+      },
+      "wasmtime": {
+        "checksum": "ck=74196633780224",
+        "minMs": {
+          "param": 26.634,
+          "len": 13.291
+        },
+        "rounds": [
+          {
+            "ms": {
+              "param": 26.6345,
+              "len": 13.29075
+            },
+            "counted": true
+          },
+          {
+            "ms": {
+              "len": 13.423958,
+              "param": 26.709541
+            },
+            "counted": true
+          }
+        ],
+        "reps": 400
+      }
+    }
+  },
+  "taxes": {
+    "fieldPathReadWrite": 1.0016,
+    "fieldPathReadOnly": 1.0182,
+    "monoTraitCall": 5.2592,
+    "paramBound": 5.516
+  }
+}

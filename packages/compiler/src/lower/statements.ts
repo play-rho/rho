@@ -14,6 +14,7 @@ import {
  FieldExpr,
  IndexExpr,
  IndexTarget,
+ IntLitExpr,
  LetStmt,
  LoopExpr,
  Stmt,
@@ -36,6 +37,7 @@ import {
   StructType,
   TYPE_TAG_OFFSET,
   WasmVal,
+  fieldAt,
   groupTypeMembers,
   isFixArray,
   isHeap,
@@ -134,7 +136,7 @@ return class extends Base {
       if (target.kind === "FieldTarget") this.captureDeferOperand(target.object, subst);
       if (target.kind === "IndexTarget") {
         this.captureDeferOperand(target.object, subst);
-        this.captureDeferOperand(target.index, subst);
+        for (const idx of target.indices) this.captureDeferOperand(idx, subst);
       }
       this.captureDeferOperand(inner.value, subst);
     }
@@ -231,7 +233,11 @@ return class extends Base {
     this.emitDefersForJump(targetCtx);
     const plain = !this.labeledJumpCrosses(stmt, ctx, target);
     if (plain) {
-      if (ctx !== undefined && ctx.kind !== "while") {
+      if (ctx?.asyncBackEdge !== undefined) {
+        // An async loop's back-edge: reset the state word (and step the
+        // async for's cursor) exactly as the natural loop bottom does.
+        ctx.asyncBackEdge();
+      } else if (ctx !== undefined && ctx.kind !== "while") {
         this.emitForStep(ctx);
       }
       this.emit({ k: "continue" });
@@ -489,6 +495,7 @@ return class extends Base {
 
   resolveTarget(
     target: AssignTarget,
+    writeHazard = false,
   ):
     | { kind: "local"; local: IrLocal }
     | { kind: "cell"; slot: CellSlot }
@@ -498,7 +505,7 @@ return class extends Base {
     | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType; fixDef: StructDef }
     | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: GroupArrayMember[]; safe: boolean; type: RhoType }
     | { kind: "viewField"; viewTemp: IrLocal; elem: RhoType; start: number; count: number }
-    | { kind: "elemBoxed"; recv: number; idx: IrLocal; elem: RhoType; field: FieldLayout; span: Span }
+    | { kind: "elemBoxed"; recv: number; idx: IrLocal; elem: RhoType; field: FieldLayout; span: Span; owned?: number }
     | undefined {
     if (target.kind === "VarTarget") {
       const entry = this.lookupEntry(target.name);
@@ -535,7 +542,7 @@ return class extends Base {
       if (viewTemp === undefined) return undefined;
       return { kind: "viewField", viewTemp, elem, start: span.start, count: span.count };
     }
-    const field = objType.def.fields.find((f) => f.name === target.field);
+    const field = fieldAt(objType.def, target.field);
     if (field === undefined) return undefined;
     // An unboxed-struct element's field place rides FIRST: the chain may
     // address the element's own fields or descend into an inline value-struct
@@ -543,8 +550,11 @@ return class extends Base {
     // struct, whose own memory place would evaluate the element into a twin
     // and store into the dying copy). The round-trip place keeps the write:
     // the element boxes once, the folded-offset write lands on the twin, the
-    // set decomposes it back.
-    const elemBoxed = this.resolveUnboxedElemFieldWrite(target);
+    // set decomposes it back. The write hazard (the borrowed-place window
+    // law) keeps the round-trip but roots it at an owned array temp — the
+    // ONLY sound hazard shape here, because the ordinary owned evaluation's
+    // read boxes a fresh twin whose write would die with it.
+    const elemBoxed = this.resolveUnboxedElemFieldWrite(target, writeHazard);
     if (elemBoxed !== undefined) return elemBoxed;
     // Writing through a VALUE STRUCT object: its members are wasm locals
     // (a group binding) or inline words of the containing heap object (a
@@ -577,7 +587,7 @@ return class extends Base {
       // member, whole group member, compound arithmetic or overload — at
       // the absolute offset, because it dispatches on the FIELD's own type
       // (the emitter expands a group-typed storeField member-wise).
-      const place = this.resolveGroupMemoryPlace(target.object);
+      const place = this.resolveGroupMemoryPlace(target.object, writeHazard);
       if (place !== undefined) {
         const subOffset = this.groupMemberByteOffset(objType.def, target.field);
         return {
@@ -590,7 +600,7 @@ return class extends Base {
       // (`heap.field[i].x = v`): the place is the helper family's.
       return this.resolveFixArrayRuntimeWrite(target);
     }
-    const objTemp = this.resolveBorrowedIndexedFieldObject(target.object);
+    const objTemp = this.resolveBorrowedIndexedFieldObject(target.object, writeHazard);
     if (objTemp !== undefined) return { kind: "field", objTemp, field };
     const owned = this.newTemp(objType, "place");
     this.evalExpr(target.object, owned);
@@ -609,9 +619,12 @@ return class extends Base {
    * record stages it, so an out-of-range box reports the indexing site.
    * A chain descending THROUGH a handle field answers undefined — the
    * ordinary owned evaluation handles it soundly, because the deeper write
-   * reaches shared pointee objects the element's handle word names.
+   * reaches shared pointee objects the element's handle word names. A write
+   * hazard (the value's window may free the chain — the borrowed-place
+   * window law) answers undefined too: the owned evaluation at the tail
+   * takes the write.
    */
-  resolveUnboxedElemFieldWrite(target: FieldTarget): { kind: "elemBoxed"; recv: number; idx: IrLocal; elem: RhoType; field: FieldLayout; span: Span } | undefined {
+  resolveUnboxedElemFieldWrite(target: FieldTarget, writeHazard = false): { kind: "elemBoxed"; recv: number; idx: IrLocal; elem: RhoType; field: FieldLayout; span: Span; owned?: number } | undefined {
     // Collect the chain steps from the target down to the root: field steps
     // only here (the literal fixed-array index spellings ride the IndexTarget
     // resolver, which collects its own outer step before calling the walk).
@@ -632,7 +645,7 @@ return class extends Base {
       break;
     }
     if (cursor.kind !== "IndexExpr") return undefined;
-    return this.resolveUnboxedElemPlaceWalk(cursor, collected);
+    return this.resolveUnboxedElemPlaceWalk(cursor, collected, writeHazard);
   }
 
   /**
@@ -640,19 +653,37 @@ return class extends Base {
    * above `root` (an index step over an unboxed-element array) is `collected`
    * — field steps and checker-proven literal fixed-array index steps. Folds
    * the target field's offset inside the BOXED twin and answers the
-   * round-trip place; undefined for every chain the twin law cannot carry.
+   * round-trip place; undefined for every chain the twin law cannot carry,
+   * and for a write hazard (the borrowed-place window law — the value's
+   * window may free the array between the walk and the set).
    */
   resolveUnboxedElemPlaceWalk(
     root: IndexExpr,
     collected: ({ kind: "field"; field: string } | { kind: "litIndex"; lit: number })[],
-  ): { kind: "elemBoxed"; recv: number; idx: IrLocal; elem: RhoType; field: FieldLayout; span: Span } | undefined {
+    writeHazard = false,
+  ): { kind: "elemBoxed"; recv: number; idx: IrLocal; elem: RhoType; field: FieldLayout; span: Span; owned?: number } | undefined {
     const objType = this.typeOf(root.object);
     if (objType.kind !== "array") return undefined;
     const ub = unboxedArrayElem(objType.elem);
     if (ub === undefined) return undefined;
-    const recv = this.evalBorrowedReceiver(root.object);
-    if (recv === undefined) return undefined;
-    const idx = this.evalToTemp(root.index, "elemPlaceIdx");
+    // The write hazard keeps the round-trip but roots it at an OWNED array:
+    // the chain's prefix evaluates once into a strong reference the value's
+    // window cannot release, the twin get/set borrow it, and the caller
+    // drops it after the set (`owned`). The ordinary owned evaluation is
+    // NOT the fallback here — its read boxes a fresh twin whose write dies
+    // with it, so the element would never see the value.
+    let recv: number | undefined;
+    let owned: number | undefined;
+    if (writeHazard) {
+      const ownedArr = this.fillOwnedPlace(root.object, objType, "elemWriteOwned");
+      if (ownedArr === undefined) return undefined;
+      recv = ownedArr.index;
+      owned = ownedArr.index;
+    } else {
+      recv = this.evalBorrowedReceiver(root.object);
+      if (recv === undefined) return undefined;
+    }
+    const idx = this.evalToTemp(root.indices[0]!, "elemPlaceIdx");
     if (idx === undefined) return undefined;
     // The field steps above the index step, addressed type outward-in. The
     // step directly on the element folds its BOXED def offset (the twin IS
@@ -683,7 +714,7 @@ return class extends Base {
         continue;
       }
       if (addressed.kind !== "struct") return undefined;
-      const field = addressed.def.fields.find((f) => f.name === step.field);
+      const field = fieldAt(addressed.def, step.field);
       if (field === undefined || field.size === 0) return undefined;
       // A heap-typed field keeps boxed semantics: only the TARGET field may
       // be one (the whole-field write releases the old word); a deeper chain
@@ -705,7 +736,7 @@ return class extends Base {
       }
     }
     if (targetField === undefined) return undefined;
-    return { kind: "elemBoxed", recv, idx, elem: objType.elem, field: { ...targetField, offset }, span: root.span };
+    return { kind: "elemBoxed", recv: recv!, idx, elem: objType.elem, field: { ...targetField, offset }, span: root.span, ...(owned !== undefined ? { owned } : {}) };
   }
 
   /**
@@ -720,7 +751,7 @@ return class extends Base {
    */
   lowerElemBoxedFieldWrite(
     stmt: AssignStmt,
-    r: { recv: number; idx: IrLocal; elem: RhoType; field: FieldLayout; span: Span },
+    r: { recv: number; idx: IrLocal; elem: RhoType; field: FieldLayout; span: Span; owned?: number },
   ): void {
     const ub = unboxedArrayElem(r.elem)!;
     const twin = this.newTemp(r.elem, "elemTwin");
@@ -743,17 +774,22 @@ return class extends Base {
       borrowRecv: true,
       span: r.span,
     });
+    // The window cure's owned array dies here, not at the frame's end.
+    if (r.owned !== undefined) this.emit({ k: "drop", local: r.owned });
   }
 
   /**
-   * The place object of a field write whose chain carries an indexed step:
-   * the borrowed element pointer (`items[0].n = v`'s write place), zero RC
-   * operations on the chain. Undefined — and the caller falls back to the
-   * ordinary owned evaluation — for every chain without a heap-Array index
-   * step (those keep their exact IR) or the lowerer cannot walk.
+   * The field-write place over an indexed chain whose element is a heap
+   * struct: the borrowed element pointer (`items[0].n = v`'s write place),
+   * zero RC operations on the chain. Undefined — and the caller falls back
+   * to the ordinary owned evaluation — for every chain without a heap-Array
+   * index step (those keep their exact IR), the lowerer cannot walk, or a
+   * write hazard (the borrowed-place window law: the value's window may
+   * free the element between the walk and the write).
    */
-  resolveBorrowedIndexedFieldObject(object: Expr): IrLocal | undefined {
+  resolveBorrowedIndexedFieldObject(object: Expr, writeHazard = false): IrLocal | undefined {
     if (!this.chainHasHeapIndexStep(object)) return undefined;
+    if (writeHazard) return undefined;
     return this.evalBorrowedIndexedPlace(object);
   }
 
@@ -777,11 +813,13 @@ return class extends Base {
     | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType; fixDef: StructDef }
     | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: GroupArrayMember[]; safe: boolean; type: RhoType }
     | { kind: "viewField"; viewTemp: IrLocal; elem: RhoType; start: number; count: number }
-    | { kind: "elemBoxed"; recv: number; idx: IrLocal; elem: RhoType; field: FieldLayout; span: Span }
+    | { kind: "elemBoxed"; recv: number; idx: IrLocal; elem: RhoType; field: FieldLayout; span: Span; owned?: number }
     | undefined {
     const objType = this.typeOf(target.object);
     if (!isFixArray(objType)) return undefined;
-    const literal = target.index.kind === "IntLitExpr" ? Number(target.index.value) : undefined;
+    const literal = target.indices.length === 1 && target.indices[0]!.kind === "IntLitExpr"
+      ? Number((target.indices[0]! as IntLitExpr).value)
+      : undefined;
     if (literal === undefined) {
       // The runtime paths the checker's law admitted: the member dispatch
       // over a group receiver, or the address family over a memory-backed
@@ -827,7 +865,10 @@ return class extends Base {
         }
         if (cursor.kind === "IndexExpr") {
           const innerType = this.typeOf(cursor.object);
-          const innerLit = cursor.index.kind === "IntLitExpr" ? Number(cursor.index.value) : undefined;
+          const innerLit =
+            cursor.indices.length === 1 && cursor.indices[0]!.kind === "IntLitExpr"
+              ? Number((cursor.indices[0]! as IntLitExpr).value)
+              : undefined;
           if (isFixArray(innerType) && innerLit !== undefined && innerLit >= 0 && innerLit < innerType.def.fixArray!.n) {
             below.push({ kind: "litIndex", lit: innerLit });
             cursor = cursor.object;
@@ -908,13 +949,16 @@ return class extends Base {
         return walk(expr.object);
       }
       if (expr.kind === "IndexExpr") {
-        const lit = expr.index.kind === "IntLitExpr" ? Number(expr.index.value) : undefined;
+        const lit =
+          expr.indices.length === 1 && expr.indices[0]!.kind === "IntLitExpr"
+            ? Number((expr.indices[0]! as IntLitExpr).value)
+            : undefined;
         if (lit !== undefined && lit >= 0) {
           steps.push({ kind: "index", lit });
           return walk(expr.object);
         }
         if (lit !== undefined) return undefined; // out of range: checker-rejected
-        return { recv: expr.object, idx: expr.index };
+        return { recv: expr.object, idx: expr.indices[0]! };
       }
       return null; // a binding or any other head: all static below
     };
@@ -923,14 +967,17 @@ return class extends Base {
       steps.push({ kind: "field", field: target.field });
       found = walk(target.object);
     } else if (target.kind === "IndexTarget") {
-      const lit = target.index.kind === "IntLitExpr" ? Number(target.index.value) : undefined;
+      const lit =
+        target.indices.length === 1 && target.indices[0]!.kind === "IntLitExpr"
+          ? Number((target.indices[0]! as IntLitExpr).value)
+          : undefined;
       if (lit !== undefined && lit >= 0) {
         steps.push({ kind: "index", lit });
         found = walk(target.object);
       } else if (lit !== undefined) {
         return undefined; // checker-rejected literal index
       } else {
-        found = { recv: target.object, idx: target.index };
+        found = { recv: target.object, idx: target.indices[0]! };
       }
     } else {
       return undefined;
@@ -980,7 +1027,7 @@ return class extends Base {
           offDelta += members[span.start]!.offset;
           slotBytes = members[span.start]!.size;
           memberDelta += span.start;
-          addressed = def.fields.find((f) => f.name === step.field)!.type;
+          addressed = fieldAt(def, step.field)!.type;
         } else {
           if (!isFixArray(addressed)) return undefined;
           const innerFa = addressed.def.fixArray!;
@@ -1353,8 +1400,9 @@ return class extends Base {
       // A constant index into a fixed array: the element IS a run of the
       // same binding's members, `span(index)` further in.
       const objType = this.typeOf(expr.object);
-      if (!isFixArray(objType)) return undefined;
-      const literal = expr.index.kind === "IntLitExpr" ? Number(expr.index.value) : undefined;
+      if (!isFixArray(objType) || expr.indices.length !== 1) return undefined;
+      const indexExpr = expr.indices[0]!;
+      const literal = indexExpr.kind === "IntLitExpr" ? Number(indexExpr.value) : undefined;
       if (literal === undefined || literal < 0 || literal >= objType.def.fixArray!.n) {
         return undefined;
       }
@@ -1384,14 +1432,15 @@ return class extends Base {
    * the base of the FIELD the target names (`line.a`'s first member), so
    * every step through a nested group adds its member-relative offset.
    */
-  resolveGroupMemoryPlace(expr: Expr): { base: IrLocal; byteOffset: number } | undefined {
+  resolveGroupMemoryPlace(expr: Expr, writeHazard = false): { base: IrLocal; byteOffset: number } | undefined {
     if (expr.kind === "IndexExpr") {
       // A constant index into a fixed-array field of a heap object: the
       // element's members sit `span(index)` members into the same bytes the
       // walk is already addressing.
       const objType = this.typeOf(expr.object);
-      if (!isFixArray(objType)) return undefined;
-      const literal = expr.index.kind === "IntLitExpr" ? Number(expr.index.value) : undefined;
+      if (!isFixArray(objType) || expr.indices.length !== 1) return undefined;
+      const indexExpr = expr.indices[0]!;
+      const literal = indexExpr.kind === "IntLitExpr" ? Number(indexExpr.value) : undefined;
       if (literal === undefined || literal < 0 || literal >= objType.def.fixArray!.n) {
         return undefined;
       }
@@ -1404,7 +1453,7 @@ return class extends Base {
     if (expr.kind !== "FieldExpr") return undefined;
     const objType = this.typeOf(expr.object);
     if (objType.kind !== "struct") return undefined;
-    const field = objType.def.fields.find((f) => f.name === expr.field);
+    const field = fieldAt(objType.def, expr.field);
     if (field === undefined) return undefined;
     if (isValueStruct(objType)) {
       // Another group step: recurse; this field's first member sits at the
@@ -1419,8 +1468,10 @@ return class extends Base {
     // the element pointer read with zero RC operations, the group members
     // written at their absolute offsets); otherwise the ordinary owned field
     // read (a heap struct field read dups its reference, so the temp owns
-    // its reference and the RC pass releases it at frame end).
-    const borrowed = this.resolveBorrowedIndexedFieldObject(expr.object);
+    // its reference and the RC pass releases it at frame end). The write
+    // hazard takes the owned read — the borrowed base would dangle if the
+    // value's window freed the chain.
+    const borrowed = writeHazard ? undefined : this.resolveBorrowedIndexedFieldObject(expr.object);
     if (borrowed !== undefined) return { base: borrowed, byteOffset: field.offset };
     const baseTemp = this.newTemp(objType, "place");
     this.evalExpr(expr.object, baseTemp);
@@ -1582,7 +1633,18 @@ return class extends Base {
         return;
       }
     }
-    const resolved = this.resolveTarget(stmt.target);
+    // The write hazard (the borrowed-place window law): a field-write place
+    // resolved through a borrowed read keeps that read only while nothing
+    // can free the chain — the value's evaluation is the window here, so a
+    // value that may run code against a capturable or named root takes the
+    // owned place instead. (The plain/compound INDEX writes took their owned
+    // receiver at lowerIndexAssign already; the fixed-array shapes resolve
+    // to bindings and inline words, which no window can free.)
+    const writeHazard =
+      stmt.target.kind === "FieldTarget"
+        ? this.placeWindowMayFree(stmt.target.object, [stmt.value])
+        : false;
+    const resolved = this.resolveTarget(stmt.target, writeHazard);
     if (resolved === undefined) {
       // Invalid target (compile already failed); evaluate for completeness.
       this.evalExpr(stmt.value, undefined);
@@ -2065,6 +2127,12 @@ return class extends Base {
     // devirtualization facts die before the condition is lowered (a use in the
     // condition must stay indirect when a later iteration may see a new value).
     this.killFactsAssignedIn(stmt.body);
+    // The field-path binder (lower/fieldbind.ts): paths the condition and
+    // body index through bind once into the preheader (the instructions this
+    // method emits before the `while` below), and every qualifying access in
+    // the loop lowers against the binding. The scan refuses every path the
+    // loop could move; refused paths keep the ordinary owned lowering.
+    this.bindLoopFieldPaths([stmt.cond], stmt.body);
     const condTemp = this.newTemp(BOOL_TYPE, "cond");
 
     const condInstrs: IrInstr[] = [];
@@ -2088,6 +2156,7 @@ return class extends Base {
     });
 
     this.unregisterLabelFlags(stmt);
+    this.unbindLoopFieldPaths();
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
   }
 
@@ -2155,6 +2224,7 @@ return class extends Base {
     this.registerLabelFlags(expr, jumpSites);
 
     const bodyInstrs: IrInstr[] = [];
+    this.bindLoopFieldPaths([], expr.body);
     this.intoList(bodyInstrs, () => {
       this.loopStack.push(ctx);
       this.lowerStmtBlock(expr.body);
@@ -2163,6 +2233,7 @@ return class extends Base {
     });
 
     this.unregisterLabelFlags(expr);
+    this.unbindLoopFieldPaths();
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
   }
 
@@ -2182,6 +2253,9 @@ return class extends Base {
     // the top of every iteration: any assignment inside the body is
     // loop-carried (the same law lowerWhile applies).
     this.killFactsAssignedIn(stmt.body);
+    // The field-path binder: same hook as the plain while — the matched
+    // expression and the body are the loop's repeated evaluation.
+    this.bindLoopFieldPaths([stmt.cond], stmt.body);
     const condTemp = this.newTemp(BOOL_TYPE, "cond");
 
     const condInstrs: IrInstr[] = [];
@@ -2244,6 +2318,7 @@ return class extends Base {
     });
 
     this.unregisterLabelFlags(stmt);
+    this.unbindLoopFieldPaths();
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
   }
 
@@ -2288,8 +2363,8 @@ return class extends Base {
           break;
         case "ForStmt":
           if (stmt.iterable.kind === "range") {
-            visitExpr(stmt.iterable.start);
-            visitExpr(stmt.iterable.end);
+            if (stmt.iterable.start !== undefined) visitExpr(stmt.iterable.start);
+            if (stmt.iterable.end !== undefined) visitExpr(stmt.iterable.end);
           } else {
             visitExpr(stmt.iterable.expr);
           }

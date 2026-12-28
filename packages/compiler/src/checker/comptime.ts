@@ -90,6 +90,7 @@ import {
   isHeap,
   isInlineEnum,
   isValueStruct,
+  structFieldIndex,
   typeName,
   typesEqual,
   wasmOf,
@@ -469,6 +470,11 @@ class ComptimeEngine {
     this.loopStack.push(stmt.label);
     try {
       if (stmt.iterable.kind === "range") {
+        if (stmt.iterable.start === undefined || stmt.iterable.end === undefined) {
+          // The open form never reaches the evaluator (the check refused
+          // it); the comptime walk answers no iterations for recovery.
+          return;
+        }
         const lo = this.intOf(this.evalExpr(stmt.iterable.start, env), stmt.iterable.start.span);
         const hi = this.intOf(this.evalExpr(stmt.iterable.end, env), stmt.iterable.end.span);
         const end = stmt.iterable.inclusive ? hi + 1n : hi;
@@ -524,9 +530,14 @@ class ComptimeEngine {
       place.write(this.assignValue(place.read(), stmt, env, undefined));
       return;
     }
-    // IndexTarget: `a[i] = v` — the element write over an array value.
+    // IndexTarget: `a[i] = v` — the element write over an array value. The
+    // same one-component law the read keeps (guarded honestly).
+    if (target.indices.length !== 1) {
+      throw new ComptimeAbort("an index list is not a constant expression", target.span);
+    }
     const seq = this.evalExpr(target.object, env);
-    const idx = this.intOf(this.evalExpr(target.index, env), target.index.span);
+    const indexExpr = target.indices[0]!;
+    const idx = this.intOf(this.evalExpr(indexExpr, env), indexExpr.span);
     const arr = this.arrayValueOf(seq, target.object.span);
     const i = this.indexInRange(arr, idx, target.span);
     arr.elems[i] = asConst(this.assignValue(arr.elems[i]!, stmt, env, undefined));
@@ -670,8 +681,16 @@ class ComptimeEngine {
       }
       case "IndexExpr": {
         const s = expr as IndexExpr;
+        // The builtin collections' index read is a ONE-component surface
+        // (a bracket list is the impl-Index overload surface, and a user
+        // overload call is not a constant); the checker refuses the list on
+        // a builtin before this evaluator sees it — guarded honestly.
+        if (s.indices.length !== 1) {
+          throw new ComptimeAbort("an index list is not a constant expression", s.span);
+        }
         const seq = this.evalExpr(s.object, env);
-        const idx = this.intOf(this.evalExpr(s.index, env), s.index.span);
+        const indexExpr = s.indices[0]!;
+        const idx = this.intOf(this.evalExpr(indexExpr, env), indexExpr.span);
         // A Bytes index read (`b[i]`) answers the ONE byte at the offset —
         // the same checked read `b.get(i)` lowers to (the checker records
         // both sites as bytes_get).
@@ -1694,7 +1713,7 @@ class ComptimeEngine {
 
   private fieldPlace(value: CVal, field: string, span: Span): { read(): CVal; write(v: CVal): void } {
     if (value.k === "struct") {
-      const idx = value.type.def.fields.findIndex((f) => f.name === field);
+      const idx = structFieldIndex(value.type.def, field);
       if (idx === -1) {
         // The numeric tuple spelling (`t.0`).
         const num = Number(field);

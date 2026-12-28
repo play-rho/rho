@@ -43,6 +43,21 @@ export function findBrowser() {
   return undefined;
 }
 
+/**
+ * Every CDP request here awaits a reply the browser owes. A wedged
+ * renderer never answers, and an unbounded await hangs the leg until the
+ * runner's own wall kills it — Engine matrix run 52118493214 rode the
+ * realhw scenarios leg into a full silent hour that way (a headless
+ * Chrome audio-service wedge on the deviceless runner; the same leg
+ * passed at runs 52076514904 and 52087455405, so the wedge is a transient
+ * of the runner's Chrome, not of the code). The deadline bounds every
+ * request: the longest legitimate call is a frame scenario's evaluate
+ * (minutes under SwiftShader on a 4-vcpu runner), so the bound sits well
+ * above it and far below the leg's 3600s wall — a wedge becomes a named
+ * failure the suite's relaunch-once law can answer, never a silent burn.
+ */
+const SEND_DEADLINE_MS = 300_000;
+
 class Connection {
   constructor(url) {
     this.socket = new WebSocket(url);
@@ -50,10 +65,26 @@ class Connection {
     this.pending = new Map();
     this.listeners = new Set();
     this.open = new Promise((resolve, reject) => {
-      this.socket.addEventListener("open", resolve, { once: true });
-      this.socket.addEventListener("error", () => reject(new Error("the DevTools connection failed")), {
-        once: true,
-      });
+      const timer = setTimeout(
+        () => reject(new Error(`the DevTools socket never opened within ${SEND_DEADLINE_MS / 1000}s`)),
+        SEND_DEADLINE_MS,
+      );
+      this.socket.addEventListener(
+        "open",
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true },
+      );
+      this.socket.addEventListener(
+        "error",
+        () => {
+          clearTimeout(timer);
+          reject(new Error("the DevTools connection failed"));
+        },
+        { once: true },
+      );
     });
     this.socket.addEventListener("message", (event) => {
       const message = JSON.parse(String(event.data));
@@ -84,7 +115,24 @@ class Connection {
       this.socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(
+          new Error(
+            `the DevTools request ${method} never answered within ${SEND_DEADLINE_MS / 1000}s — the renderer is wedged`,
+          ),
+        );
+      }, SEND_DEADLINE_MS);
+      this.pending.set(id, {
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
     });
   }
 }

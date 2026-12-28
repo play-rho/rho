@@ -435,6 +435,32 @@ section) —
   value's low eight bits — the same store `push` writes with. Two buffers compare
   equal with `==` exactly when their lengths match and every byte pair matches —
   bytewise, the hash tables' own key comparator.
+- **Typed scalar loads and stores over byte storage.** `Bytes`, `Array[byte]`
+  and a `Slice[byte]` view answer `loadI8`/`loadU8`/`loadI16`/`loadU16`/
+  `loadI32`/`loadU32`/`loadI64`/`loadF32`/`loadF64` and the `store` twins at a
+  BYTE offset — the numeric stack's byte-stored dtypes (int8, uint8, int16,
+  uint16, the 8-bit floats, the 4-bit formats) read and write their cells
+  through these instead of byte-shift assembly. The offset is a byte offset on
+  every carrier (on a `Slice[byte]` it names the first byte INSIDE the view;
+  the view's own length is the bound), the bytes are little-endian by the wasm
+  memory law, and every access lowers to exactly ONE wasm load or store
+  instruction — a buffer's data starts 8-aligned, so a typed array over a
+  whole buffer is aligned, and any byte offset is legal: the wasm memarg
+  alignment is a hint, never a promise, so the same one instruction serves the
+  offsets 0, 1, 3 and 7 alike. The whole width must fit the byte length
+  (`off + width <= len`); a width ending exactly at the last byte succeeds and
+  one crossing it traps with the index-out-of-bounds record naming the offset
+  and the length. The narrow forms widen exactly as their names say
+  (`loadI8` sign-extends, `loadU8` zero-extends into `byte`); each has an
+  `*Unchecked` twin — the same one instruction with no check — and the stores
+  demand a mutable receiver. The carriers refuse everywhere else: a word-wide
+  array's element slots are its element's own (`Array[i32]` has no `loadI32`),
+  and an element view answers only its own element's windows. No packed
+  `Array[i8]`, `Array[i16]` or `Array[u16]` joins the language — the narrow
+  scalar arrays keep their word-wide layout (four bytes per element slot), and
+  the numeric stack does not use them for storage: it stores those dtypes as
+  bytes. No 8-bit float scalar type joins either (`f8e4m3` and friends are
+  library marker types, not types of the language).
 
 ### The deep copy: `x.clone()`
 
@@ -713,6 +739,27 @@ ordinary method the type's author writes — `tryGet(i) -> Option[Item]`,
 keep the compiler's own surface: an `impl Index` for `Array[T]`, `Bytes`, the fixed
 arrays, the slice views, `Map`/`Set` (the lookup stays a lookup answering `Option`)
 or `string` refuses.
+
+A bracket may hold a comma-separated list of index expressions: `a[i, j]` reads and
+`a[i, j] = v` writes, the compound forms included (`a[i, j] += 1`). One component
+that is not a range keeps the single-index meaning exactly; a bracket holding one
+range value is the slice view's own form. Two or more components lower to a call of
+the receiver's `get` (a read) or `set` (a write) with the components as the call's
+arguments in written order — no index array and no tuple is built, whatever the
+arity. An `impl Index for T` may declare further `get` and `set` overloads beside
+the trait's required single-index pair; a list resolves against the impl's
+overloads by the ordinary overload rules — an exact match beats a member reachable
+only by widening, and two members reachable only by widening are the ambiguity.
+A list no overload takes is refused at the call, naming the candidate signatures
+(E0224, the calls-and-overloads family; the fix names the two ways out: give the
+arguments types one member takes, or declare the missing overload in the impl).
+The required single-index `get` keeps its law untouched: it answers `Item`, never
+an `Option`, and traps out of range. A further overload answers the type it
+declares and states its own failure law in its documentation, under one refusal
+that holds for every index form: no overload's answer is a `Result` or an `Option`
+— the impl is refused naming the trait, the overload and the trap law (E0255), and
+a read that may fail is an ordinary method. The list form dispatches at compile
+time like the single one, and `dyn Index` stays out of the language.
 
 Iterating a hash table visits its entries in slot order, i.e. hash-table order: that
 order is unspecified and may change between releases — `keys()`/`values()` and a

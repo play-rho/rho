@@ -105,6 +105,47 @@ impl Add for Vec2 {
   diagnostic (`type 'V' has no impl of 'Add'; 'x += y' needs one`), as does an
   ordering operator on a type without `impl Cmp`.
 
+### Operator right-hand types
+
+The ten binary operator traits — `Add`, `Sub`, `Mul`, `Div`, `Rem`, `BitAnd`,
+`BitOr`, `BitXor`, `Shl`, `Shr` — carry an associated type `Rhs`, the right
+operand's type. An impl that does not name the binding binds `Rhs` to `Self`
+(the shape every same-type operator impl writes), and an impl that names it
+spells the binding in the trait's type-argument list on the impl header —
+the scalar operand of a numeric type rides it:
+
+```rho
+impl[T: Dtype] Mul[f64] for NdArray[T] {
+  fn mul(self, other: f64) -> NdArray[T] { ... }
+}
+```
+
+- Coherence keys an operator impl by trait, implementing type and `Rhs`
+  binding: two impls of one trait for one type are legal when their bindings
+  differ (`Mul[f64]` and the bare `Mul` over one array type) and refuse with
+  the overlap error when they coincide. Bounds never specialize — a bounded
+  impl block's law holds here unchanged, one impl per binding whatever the
+  block's bounds spell.
+- `a * b` resolves by BOTH operand types: the left operand's type picks the
+  trait's impl set for the type, and the right operand's type picks the
+  binding — an exact `Rhs` match beats the `Self` binding. No accepting impl
+  refuses naming the bindings the type's impls make. A compound assignment
+  `x *= y` resolves the same way, and the resolved impl answers `x`'s type
+  (the trait law pins every operator method's return to `Self`), so the
+  write-back is the place's own type whatever binding served the value.
+- The impl's method takes its right operand by the binding its header
+  spells: `impl Mul[f64] for V` takes `other: f64`, the un-named impl takes
+  `other: V`, and a mismatching parameter refuses naming both spellings.
+- `Eq` and `Cmp` keep their same-type law and carry no `Rhs` (both operands
+  one type, `bool` and `i32` answers), `Neg` is unary — a comparison that
+  answers a mask is an ordinary function, not an operator. The primitive law
+  is untouched: an operator trait is never implemented for a primitive, and
+  the traits keep their static-only form (the associated type keeps every
+  `dyn` out). A bound keeps its plain shape — `T: Add` admits every impl
+  binding the instantiation carries, and the bound position takes no type
+  argument (`T: Add[f64]` refuses at the parser); the right-hand-specific
+  algorithm is the generic impl block's to spell.
+
 ### Generics
 
 - `struct Pair[T]`, `enum Tree[T]` (recursion included) and `fn id[T](x: T) -> T` are
@@ -139,6 +180,51 @@ modules section).
   Recursion that keeps
   instantiating new types is stopped by the checker at depth 64 with an error naming
   the type.
+
+### Projection parameters and phantom parameters
+
+- A generic struct's or enum's parameter must be determinable at every
+  construction: a field or variant payload type names it — directly, or through an
+  associated-type projection, which names its head (`data: Array[T.Store]` names
+  `T`), and the field resolves per instantiation like any other. A parameter no
+  member type names is refused at the declaration (E0225) unless the declaration
+  marks it `phantom`.
+- A `phantom` parameter (`struct Tagged[T, phantom M] { v: T }`) names no field
+  type by law, so no value could ever infer it: every construction spells its type
+  argument through the explicit list (`Tagged[i32, byte] { ... }`) or the
+  annotation (`let t: Tagged[string, i64] = ...`), and a construction that leaves
+  it to inference is refused at that site (E0225), naming the valve. The marker is
+  a struct's or an enum's parameter-list word — a fn, trait or impl block never
+  carries it.
+- A static path through a projection (`T.C.fromBits(...)`) stays refused: the
+  conversion is a trait method, reached through the type parameter, never through
+  the projected type.
+
+### Impl block bounds
+
+- An impl block may bound a type parameter the declaration leaves free —
+  `impl[T: Dtype] NdArray[T] { ... }` (inherent) and `impl[T: Dtype] Add for
+  NdArray[T]` (a trait impl) both parse. The declaration's own bounds still hold;
+  the block's are additional, and the block's parameter list names the type's own
+  parameters, in order, with the target spelled whole — a bounded block is a
+  template over every carrying instance, and fixing a subset of the parameters
+  keeps the unbounded spelling (`impl NdArray[i32, U]`).
+- A member of a bounded block — a method, an operator, a trait requirement — is a
+  candidate for an instance only where the instance's type argument carries the
+  block's bound. A call that does not carry it refuses naming the missing bound
+  and the block (E0254); the editor's completions hide the member the same way.
+- Coherence: at most one impl of one trait for one generic type head, whatever
+  its bounds — a bounded and an unbounded impl of one trait for the same head
+  overlap and refuse (E0207), as two bounded ones do; bounds never specialize.
+  Two inherent blocks on one type whose bounds differ may not declare the same
+  method name — blocks do not overload, so the second declaration refuses
+  (E0230), while two blocks whose bounds coincide refuse as the identical
+  patterns they are (E0207).
+- Inside the block the parameter carries every bound, the declaration's and the
+  block's — a projection (`T.Compute`), an operator and a method call on the
+  parameter resolve alike. Monomorphization stays per instantiation: a bounded
+  block's methods compile per carrying instance with no runtime test of the
+  bound, and a block whose bound no instantiation carries never materializes.
 
 ### Const generics
 
@@ -633,6 +719,39 @@ modules section).
   dispatch through a bound is the form; the mangled names and the call sites are
   the trait impl's, exactly like any other impl method's.
 
+### Receiverless members
+
+- A trait member may spell **no receiver at all**: `self` appears nowhere in its
+  parameter list — `trait Numeric { fn zero() -> Self; }`, with parameters the
+  trait's shape carries (`fn widen(x: Self) -> Self.Acc`, `fn load(buf:
+  Array[Self.Store], i: i32) -> Self`). The member is an identity or conversion of
+  the implementing type itself, and the impl spells the member the same way: the
+  signature resolves in the impl's own context, so `Self` and the trait's
+  associated members are legal in the impl's spelling (`fn load(buf:
+  Array[Self.Store], i: i32) -> Self` and the all-concrete spelling are the same
+  member). An inherent impl keeps the receiver law — a method on the type takes a
+  receiver — so a receiverless member belongs to a trait impl only.
+- The member is called **through the type parameter the bound hangs on**:
+  `fn f[T: Numeric]() { T.zero(); T.load(buffer, i); }`. The call resolves at
+  compile time to the impl's member for the bound concrete type exactly as a
+  trait method call on a receiver does, and monomorphizes to a direct call with
+  no receiver argument. Every trait the bound reaches offers its receiverless
+  members through the parameter — a supertrait's included (`trait Sub: Base`
+  answers `T.baseFn()` where `T: Sub`).
+- The member is **not callable on a concrete type** in 0.1.0: `i32.zero()` refuses
+  with the bound spelling named (`fn f[T: Numeric](...) { T.zero() }`), and a
+  value call on a receiverless member (`v.zero()`) refuses naming the call's
+  spelling through the type parameter. The mirror mismatch refuses too: a
+  receiver-taking member called through the type parameter (`T.widen(x)`) names
+  the value call it wants.
+- A trait may mix members with and without a receiver; a receiver member keeps
+  its law untouched (dispatch, mut agreement, method values). A receiverless
+  member has no method value and no dyn vtable entry — a trait carrying one
+  takes no trait-object form (`dyn N` rejects, E0230) and dispatch on it stays
+  compile-time. The member's parameters carry no defaults, like every trait
+  requirement's: the requirement is the fixed surface every impl and every
+  bound call matches.
+
 ### Dynamic dispatch: `dyn Trait`
 
 - `dyn Trait` is a first-class type whose values are trait objects: a heap box carrying a
@@ -691,7 +810,10 @@ modules section).
   vtable — one slot per trait method, in declaration order — covers the whole trait. A
   signature naming `Self` only in the receiver or as a plain boxed result is dyn-safe
   too (see above). A trait with a `Self` parameter or nested `Self` result, a trait
-  declaring associated members (`type Item;`, `const CAP: i32;`), and a trait with a
+  declaring associated members (`type Item;`, `const CAP: i32;`), a trait carrying a
+  receiverless member (the member's resolution is the type parameter's, and a vtable
+  entry is a call on the boxed value with nothing to hang it on — the receiverless
+  members' law above), and a trait with a
   requirement method declaring its own type parameters (a generic signature is one
   slot no single entry can spell — the trait-method-parameters law above) has no
   trait object form (`dyn Join`, `dyn View`, `dyn Make` are rejected) and is reached
@@ -709,9 +831,12 @@ modules section).
   Box[T]`), and a cycle (`trait A: B` requiring `trait B: A`) refuses at the declaration —
   no type could implement either.
 - The supertrait relation is what the object upcasts ride: a `dyn Shape` upcasts to
-  `dyn Described` (see the dyn chapter above). Bound checking stays per-trait — a bound
-  `T: Shape` answers with Shape's methods, not Described's; call the supertrait's methods
-  through the upcast.
+  `dyn Described` (see the dyn chapter above). A bound reaches its supertraits'
+  members too: `T: Shape` answers Shape's methods and every transitive
+  supertrait's — Described's methods resolve through the same bound, the closure
+  every bound-backed resolution walks (receiver calls and receiverless members
+  alike). A member no trait in the closure declares refuses naming the parameter
+  and the bound that would provide it.
 
 ### Default method bodies
 

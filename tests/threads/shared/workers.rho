@@ -1,0 +1,216 @@
+// The probe's shape through the published arena: ONE arena buffer, TWO
+// workers running one elementwise kernel over disjoint spans of it with
+// no copy anywhere, two rounds, the host's rules exercised in between.
+//
+// The protocol (the region's own layout; the arena rides the tail):
+//
+//   +16  the round flag — main publishes each round through the HANDOFF
+//        (store the round number FIRST, then notify both workers; a
+//        worker parked in the wait wakes on the notify, never on the
+//        store alone — the ordering law's load-bearing half, and the
+//        reason a run whose publisher drops the notify wedges both
+//        workers at their parks instead of finishing)
+//   +20  the arrival count — each worker adds one after its kernel and
+//        notifies the cell (the arrival is a handoff: a parked main
+//        wakes on the notify, never on the store alone); main resets it
+//        before each publish (the resets land before the publish, so a
+//        fresh round always counts into a zeroed cell, and main waits
+//        for BOTH arrivals of the round before it touches the spans)
+//   +32/+36/+40  the spans' words — x's base, y's base, the element
+//        count; the workers read them through atomic loads (the words
+//        are coordination, not payload)
+//   +48/+52  each worker's recorded output start — main holds the split
+//        to its law (the fixed contiguous split, one output range to
+//        exactly one worker)
+//
+// The rounds: round 1 runs y[i] = y[i] + x[i] over x filled 0..N and y
+// zeroed — y answers x. Between the rounds the HOST writes x[0] = 1000.0
+// through its span view (a host write made between worker runs, while no
+// worker holds the span). Round 2 runs the same kernel — y[0] answers
+// the host's write, every other cell answers 2i. Main verifies every
+// cell of y against the formula after the round-2 arrivals (a host read
+// made after the flags, the published span's values exactly the
+// formula's), and holds the split to one output range per worker.
+//
+// The plain-access law is the whole economy: the workers' kernels touch
+// DISJOINT output ranges with plain loads and stores (no atomic on the
+// data), and every cross-thread order the protocol relies on rides the
+// sequentially consistent flag pair. Main's spins ride std/atomic's
+// WATCHDOG, so a lost wake or a pool that never boots ends the run as a
+// named trap on stderr instead of hanging the suite.
+import "kernels/shared";
+import "kernels/vector";
+import "std/atomic";
+import "std/parallel";
+
+const REGION_BYTES: i32 = 16384;
+
+const ARENA_BASE: i32 = 64;
+
+const N: i32 = 512;
+
+const SPINS: i32 = 2000000000;
+
+// Wait until the arrival cell holds at least `target` (both workers of
+// the round reported): the re-checking park — poll on the value the
+// decision read, re-read after every wake — with the watchdog budget a
+// healthy round never spends. Waiting for ONE arrival instead of both
+// lets main publish the next round (and read the results) while a slow
+// worker is still mid-kernel — the run's own verification then races the
+// worker it was supposed to wait for.
+fn waitArrivals(base: i32, target: i32) {
+  let mut spins = 0;
+  let mut seen = atomic.loadI32(base + 20);
+  while seen < target {
+    if spins > SPINS {
+      eprintln("watchdog arrivals=${seen}/${target}");
+      unreachable("watchdog");
+    }
+    spins += 1;
+    atomic.pollI32(base + 20, seen);
+    seen = atomic.loadI32(base + 20);
+  }
+}
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let base = atomic.regionBase();
+  let mut seen = 0;
+  let mut round = 0;
+  while round < 2 {
+    // Park past the round the caller's blocking decision read: the
+    // generation-counter pattern re-checks after every park, so a
+    // spurious wake never releases a worker into a round twice.
+    let fresh = atomic.waitPastI32(base + 16, seen);
+    seen = fresh;
+    let xbase = atomic.loadI32(base + 32);
+    let ybase = atomic.loadI32(base + 36);
+    let n = atomic.loadI32(base + 40);
+    // The fixed contiguous split: worker 0 owns [0, n/2), worker 1 owns
+    // [n/2, n) — one output range to exactly one worker, whatever the
+    // interleaving. The recorded start is main's split proof.
+    let start = parallel.sliceStart(n, 2, workerId);
+    let end = start + parallel.sliceLen(n, 2, workerId);
+    atomic.storeI32(base + 48 + workerId * 4, start);
+    // The kernel over the worker's own range: plain loads and stores —
+    // the ranges are disjoint, the ordering law needs no atomic here.
+    let mut i = start;
+    while i < end {
+      let x = shared.loadF32(xbase + i * 4);
+      let y = shared.loadF32(ybase + i * 4);
+      shared.storeF32(ybase + i * 4, y + x);
+      i += 1;
+    }
+    // The arrival is a handoff: the add is the store, the notify is
+    // load-bearing — a parked main wakes on the notify, never on the
+    // store alone (the ordering law's whole point; a draft that added
+    // without notifying parked main forever, the lost-wake class the
+    // pattern exists to close).
+    let _ = atomic.addI32(base + 20, 1);
+    atomic.notifyI32(base + 20, 1);
+    round += 1;
+  }
+  0
+}
+
+fn main() -> i32 {
+  let base = atomic.regionBase();
+  let arena = shared.arenaInit(base + ARENA_BASE, REGION_BYTES - ARENA_BASE);
+  let mut bad = 0;
+  let mut xbase = 0;
+  let mut ybase = 0;
+
+  // The spans: one arena, two hand-outs, x then y — disjoint ranges of
+  // one arena buffer.
+  match arena.alloc(N * 4) {
+    Ok(s) => {
+      xbase = s.base;
+    },
+    Err(e) => unreachable("the arena holds x: ${vector.errMsg(e)}"),
+  }
+  match arena.alloc(N * 4) {
+    Ok(s) => {
+      ybase = s.base;
+    },
+    Err(e) => unreachable("the arena holds y: ${vector.errMsg(e)}"),
+  }
+  if ybase != xbase + N * 4 { bad += 1; print("FAIL the spans land adjacent"); }
+
+  // The fill: x[i] = i, y[i] = 0 — plain stores through the span's
+  // addresses, no worker reading yet (the round flag is still zero; the
+  // workers that booted are parked past it).
+  let mut i = 0;
+  while i < N {
+    shared.storeF32(xbase + i * 4, i as f32);
+    shared.storeF32(ybase + i * 4, 0.0);
+    i += 1;
+  }
+  // The spans' words go out before the round's publish (the workers read
+  // them only after the flag answers, the seq_cst order).
+  atomic.storeI32(base + 32, xbase);
+  atomic.storeI32(base + 36, ybase);
+  atomic.storeI32(base + 40, N);
+
+  // Round 1: reset the arrivals, publish the round through the handoff —
+  // store the round FIRST, then wake both workers.
+  atomic.storeI32(base + 20, 0);
+  atomic.handoffI32(base + 16, 1, 2);
+  waitArrivals(base, 2);
+
+  // THE HOST'S WRITE RULE: the host writes a span between worker runs,
+  // while no worker holds it (both workers arrived at round 1's end and
+  // are parked past the round they saw). x[0] becomes 1000.0; round 2's
+  // kernel reads it.
+  shared.storeF32(xbase + 0, 1000.0);
+
+  // Round 2: same publish shape.
+  atomic.storeI32(base + 20, 0);
+  atomic.handoffI32(base + 16, 2, 2);
+  waitArrivals(base, 2);
+
+  // THE HOST'S READ RULE: after the flags, the published span's values
+  // are exactly the formula's — y[0] = 1000.0 (the host write, seen by
+  // the next run), y[i] = 2i otherwise (the kernel ran twice over the
+  // y = x fill).
+  let mut mismatches = 0;
+  let mut firstBad = -1;
+  i = 0;
+  while i < N {
+    let want: f32 = if i == 0 { 1000.0 } else { (i * 2) as f32 };
+    let got = shared.loadF32(ybase + i * 4);
+    if got != want {
+      if firstBad < 0 { firstBad = i; }
+      mismatches += 1;
+    }
+    i += 1;
+  }
+  if mismatches != 0 {
+    bad += 1;
+    print("FAIL y mismatches=${mismatches} first=${firstBad}");
+  }
+
+  // The split's law: one output range to exactly one worker — the
+  // recorded starts are exactly the fixed contiguous split's (0, N/2).
+  let s0 = atomic.loadI32(base + 48);
+  let s1 = atomic.loadI32(base + 52);
+  if s0 != 0 || s1 != N / 2 {
+    bad += 1;
+    print("FAIL the split starts ${s0},${s1}");
+  }
+
+  // The host's door over the live span answers its base.
+  match arena.alloc(16) {
+    Ok(s) => {
+      if shared.spanView(s) != s.base { bad += 1; print("FAIL spanView answered a stale base"); }
+    },
+    Err(e) => unreachable("the arena holds a door span: ${vector.errMsg(e)}"),
+  }
+
+  if bad == 0 {
+    print("workers=ok mismatches=0 hostwrite=seen split=0,${N / 2}");
+    0
+  } else {
+    print("workers=failed checks=${bad}");
+    1
+  }
+}

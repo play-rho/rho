@@ -36,7 +36,8 @@
  *   families, `E0214`-`E0215` deferred init and match, `E0216`-`E0217` the
  *   mutability laws, `E0218`-`E0223` collections & value placement,
  *   `E0224`-`E0229` calls, inference & generics, `E0230`-`E0235` traits &
- *   impls, `E0236`-`E0252` the export/extern boundary surface. A new
+ *   impls, `E0236`-`E0252` the export/extern boundary surface, `E0254` the impl block bounds, `E0255` the
+ *   index overload surface. A new
  *   family appends at the block's tail (the next free number), so it joins
  *   its range only while the tail is that range's — the ranges state the
  *   present allocation, the append law keeps it gap-free.
@@ -492,9 +493,9 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "types & bindings (fallback)",
     summary:
-      "general type errors: mismatches, undefined names, casts, operators, comparisons, assignments, returns, loop labels, literal ranges, duplicate definitions — and the fallback for anything unmatched",
+      "general type errors: mismatches, undefined names, casts, operators, comparisons, assignments, returns, loop labels, literal ranges, duplicate definitions, the iterate law a for's iterable answers (the builtin sequences, or the iterator trait's `for`) — and the fallback for anything unmatched",
     cause:
-      "the program breaks a general type or binding rule no dedicated family owns — a value of one type flows into a slot of another, a name is not defined, a literal is out of range for its type, an assignment targets an immutable binding. Where the checker knows the root cause it attaches a NOTE (a second labeled span): the written annotation a mismatch came from, or the pattern whose dropped bindings a use reads through — a use of a name the pattern would have bound is marked downstream",
+      "the program breaks a general type or binding rule no dedicated family owns — a value of one type flows into a slot of another, a name is not defined, a literal is out of range for its type, an assignment targets an immutable binding, a for's iterable is neither a builtin sequence nor a type implementing the iterator trait (the refusal names the trait: an associated 'type Item' plus 'fn next(mut self) -> Option[Item]'), a zip side names a shape that form does not ride. Where the checker knows the root cause it attaches a NOTE (a second labeled span): the written annotation a mismatch came from, or the pattern whose dropped bindings a use reads through — a use of a name the pattern would have bound is marked downstream",
     fix: "read the message's found/expected pair and repair at the reported position — cast explicitly with `as`, define or import the missing name, or correct the value; a typo'd name carries a structured suggestion (the one close spelling) the tools rename to",
     example: "initializing 'x': expected 'i32', found 'string'",
     exampleNotes: [
@@ -797,10 +798,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "type inference",
     summary:
-      "the checker cannot pin a type parameter: a generic call's parameter appears in no argument, a generic struct literal's arguments are not derivable from its fields, a generic enum variant's arguments are not derivable from its payload, a generic declaration's parameter appears in no member type, a variadic call's rest element appears in no gathered argument (an empty tail infers nothing), or the arguments contradict each other (or an explicit type argument) mid-unification",
+      "the checker cannot pin a type parameter: a generic call's parameter appears in no argument, a generic struct literal's arguments are not derivable from its fields, a generic enum variant's arguments are not derivable from its payload, a generic declaration's parameter appears in no member type (a projection names its head — 'Array[T.Store]' names 'T' — and a 'phantom'-marked parameter is exempt by declaration), a variadic call's rest element appears in no gathered argument (an empty tail infers nothing), or the arguments contradict each other (or an explicit type argument) mid-unification",
     cause:
-      "inference binds each type parameter from the call's arguments (or a struct literal's fields, or an enum variant's payloads — a variadic call's rest element from every gathered argument); when a parameter never touches one of those, or two of them pin it to different types, the checker has no honest answer — the parameter appears only in the result, or the written arguments disagree",
-    fix: "pass the type argument explicitly at the call (`make[T](...)`) or annotate the binding; for a generic struct or enum give the annotation that mentions the type (`let p: Pair[i32] = ...`); make a declaration's parameter appear in at least one member type",
+      "inference binds each type parameter from the call's arguments (or a struct literal's fields, or an enum variant's payloads — a variadic call's rest element from every gathered argument); when a parameter never touches one of those, or two of them pin it to different types, the checker has no honest answer — the parameter appears only in the result, or the written arguments disagree; a declaration's parameter the fields never name (directly or through a projection's head) and no `phantom` mark excuses leaves every construction without a sample to infer it from",
+    fix: "pass the type argument explicitly at the call (`make[T](...)`) or annotate the binding; for a generic struct or enum give the annotation that mentions the type (`let p: Pair[i32] = ...`); make a declaration's parameter appear in at least one member type (a projection counts — 'data: Array[T.Store]' names 'T') or mark it 'phantom' in the parameter list and spell its type argument at every construction",
     example:
       "cannot infer type parameter 'T' at this call; pass it explicitly — write 'make[T](...)' — or annotate the arguments",
     repro: {
@@ -881,10 +882,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "traits, impls & methods",
     summary:
-      "trait declarations and bounds, impl conformance, dyn trait objects, method resolution, operator-overload impls, the synthesized deep copy",
+      "trait declarations and bounds, impl conformance, dyn trait objects, method resolution, the receiverless members (a member's impl spells the receiver shape its trait spells, and the call through a bounded type parameter resolves the impl's member — never a concrete type's), operator-overload impls, the synthesized deep copy",
     cause:
-      "a trait law breaks — an impl misses a required method or misfits its signature, a `dyn` object carries the wrong shape, a method (or operator overload) cannot resolve, a `.clone()` lands on a type the deep-copy law never covers (the receiver itself is a closure or function value, a `Weak`, a slice or a trait object, or a member of the receiver's shape refuses the walk — that refusal names the member and the two ways out: a user `impl Clone`, or another member type), or a reserved trait name is re-declared",
-    fix: "conform the impl to the trait: declare the missing methods with the trait's signatures, and keep the impl header's trait and target types plain",
+      "a trait law breaks — an impl misses a required method or misfits its signature (the receiver shape included: an impl hangs a receiver on a member its trait spells receiverless, or drops the receiver its trait spells), a `dyn` object carries the wrong shape (a trait carrying a receiverless member keeps its dispatch compile-time and takes no object form), a method (or operator overload) cannot resolve — including a receiverless member called on a concrete type or through a parameter no bound provides it, and a value call on a member that takes no receiver — a `.clone()` lands on a type the deep-copy law never covers (the receiver itself is a closure or function value, a `Weak`, a slice or a trait object, or a member of the receiver's shape refuses the walk — that refusal names the member and the two ways out: a user `impl Clone`, or another member type), or a reserved trait name is re-declared",
+    fix: "conform the impl to the trait: declare the missing methods with the trait's signatures, the receiver shape spelled exactly as the trait spells it, and keep the impl header's trait and target types plain; call a receiverless member through a bounded type parameter ('T.zero()'), never on a value or a concrete type",
     example: "missing method 'area' in impl 'Shape' for 'Circle'",
     repro: {
       source:
@@ -1276,6 +1277,60 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     repro: {
       source:
         'extern "host" async fn fetch(url: string) -> string;\nfn helper() -> i32 {\n  let n = await fetch("x").len;\n  0\n}\nfn main() -> i32 { 0 }',
+    },
+  },
+  {
+    code: "E0253",
+    name: "trap-entry-surface",
+    phase: "type checker",
+    family: "the trap entry's surface",
+    summary:
+      "a trap entry taken as a first-class fn value — a function whose shape is the trap entry's (a `TrapKind` first parameter, three `i32` operand words, a unit answer; the std trap unit's `raise` is the sanctioned spelling) named as a value instead of called",
+    cause:
+      "a trap entry's call lowers as the record fill itself: the kind word, the three operand words, and the CALL SITE as the record's site word — the call site is the trap site, the law that makes a library's trap as located as an index form's. A value could dispatch from anywhere, and a dispatch carries no call site to name: the record would lose its position, exactly the wrong-record shape the entry exists to cure. The direct call is the entry's one spelling, and it is always available",
+    fix:
+      "call the entry directly with a kind from the closed set and the three operand words — 'raise(TrapKind.InvariantFailed, a, b, c)' — so the record locates at that call; there is no value form to pass, store or return",
+    example:
+      "'myRaise' is a trap entry and has no first-class value — the record's site word is the trap's law, and a call through a fn value carries no call site to name; call it directly ('myRaise(kind, a, b, c)') so the record locates at that call",
+    repro: {
+      source:
+        'fn myRaise(kind: TrapKind, a: i32, b: i32, c: i32) {}\nfn main() -> i32 {\n  let f = myRaise;\n  0\n}',
+    },
+  },
+  {
+    code: "E0254",
+    name: "impl-bound-not-carried",
+    phase: "type checker",
+    family: "impl block bounds",
+    summary:
+      "a call, method or member of an impl block that declares its own bounds resolves only where the instance's type argument carries them: the call's argument implements none of the bound's traits (or binds a constrained associated type differently), so the block is no candidate for the instance; the refusal names the missing bound and the block",
+    cause:
+      "an impl block may bound a type parameter the declaration leaves free (`impl[T: Dtype] NdArray[T] { ... }`) — the declaration's own bounds still hold and the block's are additional, and a member of the block is a candidate for an instance only where the instance's argument carries the block's bound. A call whose argument does not carry it (no impl of the bounding trait for that argument) matches no declaring impl that resolves: bounds never specialize, so the bounded block and an unbounded one are distinct candidate sets joined only by the method-name law",
+    fix:
+      "implement the bound's trait for the argument type beside the block (the ordinary `impl Trait for Type`), or call the member on an instance that carries the bound; the coherence law keeps one impl of one trait per type head whatever its bounds, so the fix is an impl for the missing argument, never a second block",
+    example:
+      "the call's instance does not carry the bound the block needs: 'Cell' does not implement 'Dtype', so 'impl[T: Dtype] NdArray[T]' — which declares 'loadWindow' — is no candidate for this instance (its members resolve only where the type argument carries the block's bound); implement 'Dtype' for 'Cell' beside the block, or call a method of a block whose bound holds",
+    repro: {
+      source:
+        "trait Dtype {}\nstruct Cell {}\nstruct NdArray[T] { v: T }\nimpl[T: Dtype] NdArray[T] {\n  fn loadWindow(self) -> i32 { return 0; }\n}\nfn main() -> i32 {\n  let a = NdArray[Cell] { v: Cell {} };\n  return a.loadWindow();\n}",
+    },
+  },
+  {
+    code: "E0255",
+    name: "index-overload-trap-answer",
+    phase: "type checker",
+    family: "the index overload surface",
+    summary:
+      "an `impl Index` member whose answer is a `Result` or an `Option` — the one refusal that holds for every index form (the bracket's required `get`, its `set`, and every further `get`/`set` overload the impl declares beside the required pair)",
+    cause:
+      "`t[i]` is the trapping read: the trait's required `get` answers the associated `Item` and traps out of range, so the index surface exists to answer the element, never a maybe — an overload answering `Result` or `Option` would hand the bracket a failure shape the trap law refuses, and a read that may fail is an ordinary method the type's author writes under its own name (`tryGet(i) -> Option[Item]`, `getOr(i, fallback)`), never an index form",
+    fix:
+      "answer the overload with the element type it stores (or the value the impl computes) and spell the non-trapping read as an ordinary method under its own name — `tryGet(...) -> Option[...]` or `getOr(i, fallback)` — which the bracket never reaches",
+    example:
+      "an Index impl's 'get' cannot answer 'Option[i32]': no overload of an index form answers Option — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')",
+    repro: {
+      source:
+        "struct Grid { cells: Array[i32] }\nimpl Index for Grid {\n  type Item = i32;\n  fn get(self, i: i32) -> i32 { return self.cells[i]; }\n  fn set(mut self, i: i32, v: i32) { self.cells[i] = v; }\n  fn get(self, i: i32, j: i32) -> Option[i32] { return None; }\n}\nfn main() -> i32 { 0 }",
     },
   },
   {
@@ -1735,13 +1790,6 @@ export interface DiagnosticBlockInfo {
    * kept in the table so the census can pin the derivation.
    */
   next?: string;
-  /**
-   * Codes another branch allocated inside this open block, landing here
-   * with its merge: documented holes the numbering walks admit until the
-   * rows arrive. Data, not a walk special case — a merge deletes the
-   * entry once the codes' own rows sit in the registry.
-   */
-  reservedCodes?: readonly string[];
 }
 
 export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
@@ -1761,9 +1809,13 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
   {
     prefix: "E02",
     phase: "type checker, project driver",
+    // The merge-coordination holes: E0253 landed on master (the library trap
+    // entry) after this branch cut, and E0254 is the bounded-impl-block
+    // lane's in-flight allocation — both rows arrive with their merges and
+    // the entry deletes then.
     purpose:
-      "type checking and the project driver, one code per family in contiguous ranges that follow the pipeline: E0200-E0205 the project driver's families — the import naming law, unresolved and ambiguous imports, the file-spelling refusal, the binary dependency link surfaces, the import visibility law (the cross-module use of a non-pub declaration); E0206-E0213 the checker's modules & paths, the fallback voice (E0207 — general type, binding and statement errors), and the constants families — float literal fit, top-level constants, the build-time constant overrides, the comptime evaluation law, the const generic arguments, the layout constants' shape (sizeOf / alignOf / offsetOf asked off the law); E0214-E0215 the statement families — deferred init and match & patterns; E0216-E0217 the mutability laws — the one mutability law (writes through a binding) and the unboxed twin write law (the lost write through an unboxed-element array's boxed twin, by field or place write, through the `for` loop's bind, or through a mut-method call's receiver); E0218-E0223 collections & value placement — the Map/Set key-type law, value-type placements, fixed-array indexing, the slice laws, inline enums, and collection construction without type information; E0224-E0229 calls, inference & generics — calls & overloads, type inference, explicit type arguments, generic declarations & methods, closure inference, closures & captures; E0230-E0235 traits & impls — traits/impls & methods, the conversion impls, the drop hook, trait impl membership, associated types and consts, impl ownership & extension methods; E0236-E0252 the export/extern boundary surface — the export and extern boundaries, the #[export] attribute, export names, the export closure's privacy and boundary families, the [lib.instantiate] instantiation lists, the link door boundary, the real-time allocation law, the throws extern's wrap families (the double wrap, the optional dispatch and the unit return), the fn-value position and fn invoke set families, the worker export's module law, the extern class member law, and the async marks' laws",
-    next: "E0253",
+      "type checking and the project driver, one code per family in contiguous ranges that follow the pipeline: E0200-E0205 the project driver's families — the import naming law, unresolved and ambiguous imports, the file-spelling refusal, the binary dependency link surfaces, the import visibility law (the cross-module use of a non-pub declaration); E0206-E0213 the checker's modules & paths, the fallback voice (E0207 — general type, binding and statement errors), and the constants families — float literal fit, top-level constants, the build-time constant overrides, the comptime evaluation law, the const generic arguments, the layout constants' shape (sizeOf / alignOf / offsetOf asked off the law); E0214-E0215 the statement families — deferred init and match & patterns; E0216-E0217 the mutability laws — the one mutability law (writes through a binding) and the unboxed twin write law (the lost write through an unboxed-element array's boxed twin, by field or place write, through the `for` loop's bind, or through a mut-method call's receiver); E0218-E0223 collections & value placement — the Map/Set key-type law, value-type placements, fixed-array indexing, the slice laws, inline enums, and collection construction without type information; E0224-E0229 calls, inference & generics — calls & overloads, type inference, explicit type arguments, generic declarations & methods, closure inference, closures & captures; E0230-E0235 traits & impls — traits/impls & methods, the conversion impls, the drop hook, trait impl membership, associated types and consts, impl ownership & extension methods; E0236-E0252 the export/extern boundary surface — the export and extern boundaries, the #[export] attribute, export names, the export closure's privacy and boundary families, the [lib.instantiate] instantiation lists, the link door boundary, the real-time allocation law, the throws extern's wrap families (the double wrap, the optional dispatch and the unit return), the fn-value position and fn invoke set families, the worker export's module law, the extern class member law, the async marks' laws, and the trap entry's surface, E0254 the impl block bounds (the bounded impl's candidate gate — the refusal names the missing bound and the block), E0255 the index overload surface — the further get/set overloads an `impl Index` declares beside the trait's required pair and the one refusal that holds for every index form (no overload's answer is a `Result` or an `Option`)",
+    next: "E0256",
   },
   {
     prefix: "E03",
@@ -1792,6 +1844,60 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     purpose:
       "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the struct-reference-cycle lint, W0203 the checker's redundant-widening-cast lint, W0204 the checker's unknown-build-time-override warning, W0205 the worker export's discarded-output warning, W0206 the checker's unawaited-future warning, W0207 the qualified-builtin-constructor style lint, W0208-W0209 `rho lint`'s documentation-coverage lints, W0210 the manual-index-loop style hint (the block's one non-gating advisory), W0211 the manual-unwrap-or style lint, W0212-W0215 the language server's camelCase, discarded-result, float-equality and reference-cycle lints, W0216 the language server's too-large-document skip (the degrade law's one diagnostic), W0217 the driver's module-shadowing lint; append-only, so the next lint family takes the table's next code",
     next: "W0218",
+  },
+];
+
+/**
+ * The library trap entry's kinds — the registry's runtime half. The
+ * diagnostic codes above name COMPILE-time refusals; a trap is a RUNTIME
+ * failure, and its kinds are the ABI's (spec/abi.md, the trap record's
+ * table), numbered after the builtin thirteen. The std trap entry
+ * (`std/trap`'s `raise`) takes exactly these four — the closed set — and
+ * the generated errors page renders this table as the entry's own section,
+ * so the numbers, the operands and the entry's use law cannot drift from
+ * the page a `rho check` note links to.
+ */
+export interface TrapLibraryKindInfo {
+  /** The ABI kind number (the record's kind word). */
+  number: number;
+  /** The ABI row's name (the host renderers' words). */
+  name: string;
+  /** The `TrapKind` variant the std entry's closed set names it by. */
+  variant: string;
+  /** The three operand words the record carries, in record order. */
+  operands: string;
+  /** What raises it (the library law this kind serves). */
+  use: string;
+}
+
+export const TRAP_LIBRARY_KINDS: readonly TrapLibraryKindInfo[] = [
+  {
+    number: 14,
+    name: "library invariant failed",
+    variant: "TrapKind.InvariantFailed",
+    operands: "the use's pair (index, length); the third word 0",
+    use: "an internal invariant the library's own law pins — a stale shared span's hand-out counts, a bulk write through a zero stride's axis and requested cell count",
+  },
+  {
+    number: 15,
+    name: "library unsupported shape",
+    variant: "TrapKind.UnsupportedShape",
+    operands: "the axis, lenA, lenB — the first offending axis and both lengths whole",
+    use: "a shape the operation cannot serve: broadcasting cannot resolve, an erased handle's arity disagrees with its runtime rank",
+  },
+  {
+    number: 16,
+    name: "library buffer changed under a callback",
+    variant: "TrapKind.BufferChanged",
+    operands: "expectedLength, foundLength; the third word 0",
+    use: "an operation that ran a caller's closure re-read the buffer's length after the return and it disagrees with what it validated before the loop",
+  },
+  {
+    number: 17,
+    name: "library dense index out of range",
+    variant: "TrapKind.DenseIndexOob",
+    operands: "the index, the axis length, and the axis and the rank packed in one word (the axis in its low half, the rank in its high half)",
+    use: "the numeric surface's index law: a dense array's bracket read or write past its axis",
   },
 ];
 

@@ -54,7 +54,7 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
-import { writerOf, walkInstrs, scalarKind, collectWrites, readCount } from "./irwalk.js";
+import { applyListEdits, writerOf, walkInstrs, scalarKind, collectWrites, readCount, type ListEdit } from "./irwalk.js";
 
 /** Element-get base names the body's calls may have. */
 const GET_BASES: ReadonlySet<string> = new Set([
@@ -495,12 +495,19 @@ function rewriteFunc(fn: IrFunc): void {
       for (;;) {
         let grew = false;
         for (const { instr: m, row } of members) {
-          if (stays.has(m)) continue;
-          if (counts[row] === 1 && readCount(fn.body, row) > readCount(chainList, row)) {
-            stays.add(m);
-            grew = true;
+          if (!stays.has(m)) {
+            // The reader law: a member whose row is single-write
+            // function-wide and read outside the chain stays (its one
+            // producer cannot vanish under foreign readers).
+            if (counts[row] === 1 && readCount(fn.body, row) > readCount(chainList, row)) {
+              stays.add(m);
+              grew = true;
+            }
             continue;
           }
+          // A staying member keeps its own chain producers: the re-emission
+          // needs them. Only staying members cascade — a non-staying
+          // member's operands drop with it.
           const reads: number[] =
             m.k === "loadLocal" ? [m.src] : m.k === "binop" ? [m.lhs, m.rhs] : [];
           for (const r of reads) {
@@ -637,12 +644,21 @@ function rewriteFunc(fn: IrFunc): void {
     }
   }
 
-  // Apply back-to-front so the recorded positions stay valid.
+  // Apply back-to-front so the recorded positions stay valid; collect each
+  // job's edit in original indices and compact each list once instead of
+  // paying a splice shift per job.
   jobs.sort((x, y) => y.at - x.at);
+  const listEdits = new Map<IrInstr[], ListEdit[]>();
+  const editAt = (list: IrInstr[], edit: ListEdit): void => {
+    const edits = listEdits.get(list);
+    if (edits === undefined) listEdits.set(list, [edit]);
+    else edits.push(edit);
+  };
   for (const job of jobs) {
     const replacement = job.rewrite();
-    job.list.splice(job.at, 1, ...replacement);
+    editAt(job.list, { pos: job.at, deleteCount: 1, insert: replacement });
   }
+  for (const [list, edits] of listEdits) applyListEdits(list, edits);
 }
 
 /**

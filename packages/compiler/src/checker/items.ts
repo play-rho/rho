@@ -39,12 +39,13 @@ import {
   layoutStructFields,
   packedFieldTypeLegal,
   typeName,
+  typesEqual,
 } from "../types.js";
 import { unboxedStructLayout } from "../grouparray.js";
 import { boundaryAbiValue } from "../abi.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
-import { deepCloneAst, typeExprMentionsAny, walkBodyTypeExprs } from "./mono-helpers.js";
+import { deepCloneAst, typeExprMentionsParamDeep, walkBodyTypeExprs } from "./mono-helpers.js";
 import { moduleSuggestionClause, notATypeName } from "./names.js";
 import { inlineGroupNoun } from "./overload-types.js";
 import { SliceCarrier, ValueStructCarrier, moduleOfName, tailNameIs } from "./records.js";
@@ -181,25 +182,29 @@ return class extends Base {
       }
       for (const method of item.methods) {
         this.lintName(method.name, method.nameSpan, "function");
-        // The FromJson conversion form is the one trait surface whose method
-        // may take no `self`: it is `fromJson(v: Json) -> Result[X, JErr]`,
-        // a conversion function like `From`'s `from`, with the target type
-        // named by the impl header. The relaxation is shape-gated:
-        // a FromJson-named trait whose single method is named `fromJson`
-        // with a non-self first parameter is the conversion form; anything
-        // else keeps the ordinary trait law below.
+        // The FromJson conversion form is the json surface's associated
+        // conversion: a FromJson-named trait whose single method is named
+        // `fromJson` with a non-self first parameter is the conversion form
+        // (the target type named by the impl header). It keeps its own
+        // voices — the conversion takes no type parameters of its own, and
+        // the impl registers through the json surface's registry.
         const isFromJsonConversion =
           tailNameIs(item.name, "FromJson") &&
           item.methods.length === 1 &&
           method.name === "fromJson" &&
           method.params[0]?.isSelf !== true;
-        if (method.params[0]?.isSelf !== true && !isFromJsonConversion) {
-          this.error(
-            `trait method '${method.name}' must take 'self' as its first parameter`,
-            method.nameSpan,
-            "E0230",
-          );
-        }
+        // A trait member spells one of two shapes: the receiver form
+        // (`fn area(self, ...)`) every method has always taken, or — since
+        // the receiverless members opened — the receiverless form, `self`
+        // spelled nowhere (`fn zero()`, `fn widen(x: Self) -> Self.Acc`,
+        // `fn load(buf: Array[Self.Store], i: i32) -> Self`). The
+        // receiverless member is an identity or conversion of the
+        // implementing type itself, called through the type parameter the
+        // bound hangs on (`T.zero()`, `T.load(buffer, i)`); the impl spells
+        // the member the same way, and a member that takes a receiver keeps
+        // its law untouched. `Self` and the trait's associated members stay
+        // legal in the receiverless signature — the requirement resolves
+        // under the impl's context.
         // A requirement dispatches through one fixed signature (static and
         // dyn alike); the variadic parameter is the free function's trailing
         // shape only.
@@ -303,8 +308,12 @@ return class extends Base {
         }
         // A const parameter is exempt from the mention law: it is never
         // inferred, so nothing could determine it is not the valve the law
-        // answers — every instantiation spells it explicitly.
-        const inferable = item.typeParams!.filter((p) => !constList.includes(p));
+        // answers — every instantiation spells it explicitly. A `phantom`
+        // parameter is exempt the same way: no field type names it by
+        // declaration, and every construction spells its argument through
+        // the explicit list or the annotation.
+        const phantomNames = new Set(item.phantomParams ?? []);
+        const inferable = item.typeParams!.filter((p) => !constList.includes(p) && !phantomNames.has(p));
         this.requireParamsUsed(item.name, item.nameSpan, inferable, item.fields.map((f) => f.type), "field");
       } else if (item.kind === "EnumDecl" && this.isGenericDecl(item.typeParams)) {
         this.validateTypeParamBounds(item.typeParamBounds, item.name, item.typeParams ?? []);
@@ -321,7 +330,8 @@ return class extends Base {
             this.validateTypeExprInScope(payload, item.typeParams!, `payload of variant '${variant.name}' of enum '${item.name}'`, item.typeParamBounds, constList);
           }
         }
-        const inferable = item.typeParams!.filter((p) => !constList.includes(p));
+        const phantomNames = new Set(item.phantomParams ?? []);
+        const inferable = item.typeParams!.filter((p) => !constList.includes(p) && !phantomNames.has(p));
         this.requireParamsUsed(item.name, item.nameSpan, inferable, payloadTypes, "variant payload");
       }
     }
@@ -348,12 +358,12 @@ return class extends Base {
     return typeParams !== undefined && typeParams.length > 0;
   }
 
-  /** Whether `name` is taken by a registered type or a generic template. */
+  /** Whether `name` is taken: a registered type, a generic template, or the compiler-provided surface (a user `struct Range` refuses as the duplicate it is). */
   typeNameTaken(name: string): boolean {
     return (
       this.ctx.lookup(name) !== undefined ||
       this.genericStructs.has(name) ||
-      this.genericEnums.has(name)
+      this.genericEnums.has(name) || this.ctx.builtinTypeNameTaken(name)
     );
   }
 
@@ -750,9 +760,15 @@ return class extends Base {
   }
 
   /**
-   * Every type parameter of a generic struct/enum must appear in at least one
-   * field or variant payload type: otherwise no use site could ever determine
-   * it (there is no way to write it explicitly in this release).
+   * Every type parameter of a generic struct/enum must be determinable at
+   * each construction: either it appears in at least one field or variant
+   * payload type — named directly or through an associated-type projection
+   * (`data: Array[T.Store]` names `T`, the head of the dotted spelling) — or
+   * the declaration marks it `phantom` and every construction spells its
+   * type argument explicitly (the annotation list or the literal's argument
+   * list). The deep walker counts the projection; the phantom marker
+   * subtracts the parameter from this check at the call sites, and a value
+   * never infers a phantom (no field type names it, so no sample exists).
    */
   requireParamsUsed(
     name: string,
@@ -762,9 +778,9 @@ return class extends Base {
     what: string,
   ): void {
     for (const param of params) {
-      if (!memberTypes.some((te) => typeExprMentionsAny(te, [param]))) {
+      if (!memberTypes.some((te) => typeExprMentionsParamDeep(te, [param]))) {
         this.error(
-          `type parameter '${param}' does not appear in any ${what} type of '${name}', so it cannot be inferred; it must appear in at least one ${what} type`,
+          `type parameter '${param}' does not appear in any ${what} type of '${name}', so it cannot be inferred; name it in at least one ${what} type — a projection counts ('data: Array[${param}.Store]' names '${param}') — or declare it 'phantom ${param}' and spell its type argument at every construction`,
           nameSpan,
           "E0225",
         );
@@ -901,7 +917,19 @@ return class extends Base {
     if (type.kind === "struct" || type.kind === "enum") {
       const base = type.def.genericBase;
       if (base !== undefined) {
-        return this.genericTraitImpls.get(base)?.has(trait) ?? false;
+        const templates = this.genericTraitImpls.get(base)?.get(trait);
+        if (templates === undefined || templates.length === 0) return false;
+        // The candidate gate: a bounded template satisfies the trait only
+        // where the instance's type argument carries the template's bounds —
+        // bounds never specialize, and an impl block's members resolve only
+        // where the bound holds (any one covering template makes the bound
+        // hold; the binary operator traits' Rhs-keyed templates share the
+        // gate).
+        const params = this.genericStructs.get(base)?.typeParams ?? this.genericEnums.get(base)?.typeParams ?? [];
+        return templates.some((template) => {
+          if (template.typeParamBounds === undefined || template.typeParamBounds.length === 0) return true;
+          return this.boundsCarriedByArgs(template.typeParamBounds, type.def.typeArgs ?? [], params);
+        });
       }
     }
     return false;
@@ -1155,6 +1183,43 @@ return class extends Base {
     // holds at this instantiation exactly when the concrete argument's impl
     // binds `Item` as `i32`.
     this.checkAssocConstraintsSatisfied(bounds, bindings, span, declName);
+  }
+
+  /**
+   * The candidate gate's predicate: whether `args` (an instance's type
+   * arguments, in the declaration's parameter order) carry `bounds` — every
+   * bounding trait has an impl for the argument, and every bound's
+   * associated-type constraint holds as written. A non-concrete argument
+   * (an error, or a slot the enclosing declaration has not fixed) skips
+   * like `checkBoundsSatisfied`'s own law: the enclosing check verifies at
+   * the same site. This is the PURE half of `checkBoundsSatisfied` — no
+   * diagnostics, no materialization — for the match gate and the
+   * hasTraitImpl template branch, which must answer without reporting.
+   */
+  boundsCarriedByArgs(bounds: TypeParamBound[], args: RhoType[], params: readonly string[]): boolean {
+    for (const bound of bounds) {
+      const idx = params.indexOf(bound.param);
+      const concrete = idx >= 0 ? args[idx] : undefined;
+      if (concrete === undefined || concrete.kind === "error") continue;
+      for (const trait of bound.traits) {
+        if (!this.traits.has(trait.name)) continue; // reported at declaration
+        if (!this.hasTraitImpl(trait.name, concrete) && !this.builtinBoundHolds(trait.name, concrete)) {
+          return false;
+        }
+        // The bound's associated-type constraints (`T: Iter[Item = i32]`)
+        // hold exactly when the concrete impl binds the member as written.
+        const traitDecl = this.traits.get(trait.name)!;
+        for (const constraint of trait.assoc ?? []) {
+          if (this.assocMemberOf(traitDecl, constraint.name) !== "type") continue;
+          const actual = this.materializeAssocType(trait.name, constraint.name, concrete, constraint.nameSpan);
+          if (actual === undefined) continue; // reported at the projection
+          const required = this.resolveTypeExpr(constraint.type);
+          if (required.kind === "error") continue;
+          if (!typesEqual(actual, required)) return false;
+        }
+      }
+    }
+    return true;
   }
 
   /**
@@ -1610,8 +1675,29 @@ return class extends Base {
       return this.ctx.markDynamicUsed();
     }
     const found = this.ctx.lookup(typeExpr.name);
-    if (found === undefined) {
-      const message = this.notATypeNameRow(typeExpr.name);
+    if (found !== undefined) return found;
+    // The library trap entry's closed kind set (bare — the inline enum takes
+    // no type arguments): the compiler-provided enum materializes on first
+    // naming, the TrapInfo law — but only when no user declaration holds
+    // the name (a program's own `enum TrapKind` shadows it as an ordinary
+    // enum; the entry law reads the compiler's def by identity, so a
+    // shadowed spelling never becomes a trap entry). A trap entry's kind
+    // parameter is the spelling a program writes; the variants construct
+    // where a `TrapKind` is expected, and a call to an entry-shaped
+    // function lowers as the record fill itself (the std trap entry's law).
+    if (typeExpr.name === "TrapKind") {
+      return this.ctx.getOrCreateTrapKind();
+    }
+    // The compiler-provided `Range` (bare — the four-word value struct takes
+    // no type arguments, so a parameterized spelling fell through to the
+    // not-generic voice above): it materializes on first naming, the
+    // TrapInfo law. No shadow law to keep straight — the name is taken
+    // before any user declaration (a user `struct Range` refuses as the
+    // duplicate it is), so reaching here is always the builtin's spelling.
+    if (typeExpr.name === "Range") {
+      return this.ctx.getOrCreateRange();
+    }
+    const message = this.notATypeNameRow(typeExpr.name);
     this.error(
       message,
       typeExpr.span,
@@ -1620,9 +1706,7 @@ return class extends Base {
         ? { data: { fix: "rename", name: typeExpr.name } }
         : undefined,
     );
-      return { kind: "error" };
-    }
-    return found;
+    return { kind: "error" };
   }
 
   /**
@@ -1704,12 +1788,19 @@ return class extends Base {
         ...(traitDecl.assocConsts ?? []).map((m) => `const ${m.name}`),
       ];
       const genericMethods = traitDecl.methods.filter((m) => (m.typeParams?.length ?? 0) > 0);
-      const why = genericMethods.length > 0
-        ? `its method${genericMethods.length > 1 ? "s" : ""} ${genericMethods.map((m) => `'${m.name}'`).join(", ")} declare${genericMethods.length > 1 ? "" : "s"} type parameters of ${genericMethods.length > 1 ? "their" : "its"} own (${genericMethods.map((m) => `[${(m.typeParams ?? []).join(", ")}]`).join(", ")}), and a flat vtable cannot spell a generic signature — one slot would have to serve every call's binding, and dispatch pins nothing at run time`
-        : assocNames.length > 0
-          ? `its associated members (${assocNames.join(", ")}) are names only the implementing type's impl resolves, and a flat vtable needs every signature concrete`
-          : OPERATOR_TRAIT_NAMES.has(typeExpr.name)
-            ? `the operator traits declare their methods over 'Self', which only the implementing type resolves — they keep their static-only form`
+      const receiverlessMethods = traitDecl.methods.filter((m) => m.params[0]?.isSelf !== true);
+      // The operator traits answer in their own voice first (the receiver
+      // and the answer are `Self`, and the binary traits' `Rhs` binding is
+      // per-impl besides): the static-only statement is the one the bounds
+      // law points at.
+      const why = OPERATOR_TRAIT_NAMES.has(typeExpr.name)
+        ? `the operator traits declare their methods over 'Self', which only the implementing type resolves — they keep their static-only form; bound a type parameter with '[T: ${typeExpr.name}]' instead — 'dyn' is for traits whose signatures stay concrete`
+        : genericMethods.length > 0
+          ? `its method${genericMethods.length > 1 ? "s" : ""} ${genericMethods.map((m) => `'${m.name}'`).join(", ")} declare${genericMethods.length > 1 ? "" : "s"} type parameters of ${genericMethods.length > 1 ? "their" : "its"} own (${genericMethods.map((m) => `[${(m.typeParams ?? []).join(", ")}]`).join(", ")}), and a flat vtable cannot spell a generic signature — one slot would have to serve every call's binding, and dispatch pins nothing at run time`
+          : receiverlessMethods.length > 0
+            ? `its member${receiverlessMethods.length > 1 ? "s" : ""} ${receiverlessMethods.map((m) => `'${m.name}'`).join(", ")} take${receiverlessMethods.length > 1 ? "" : "s"} no receiver — the member is a conversion or identity of the implementing type itself, resolved through the type parameter at compile time ('T.${receiverlessMethods[0]!.name}(...)'), and a vtable entry is a call on the boxed value with no member resolution to hang it on`
+            : assocNames.length > 0
+              ? `its associated members (${assocNames.join(", ")}) are names only the implementing type's impl resolves, and a flat vtable needs every signature concrete`
             : `a method takes a 'Self' parameter (or returns a shape carrying it, like 'Array[Self]'), and a parameter's concrete type is only the implementing type's to give`;
       this.error(
         `'dyn ${typeExpr.name}' has no trait-object form: ${why}; bound a type parameter with '[T: ${typeExpr.name}]' instead — 'dyn' is for traits whose signatures stay concrete`,

@@ -462,6 +462,7 @@ fn main() {
         blocks: [
           { kind: "rho", card: { shape: "example", file: "generics.rho" } },
           { kind: "rho", card: { shape: "example", file: "trait-bounds.rho" } },
+          { kind: "rho", card: { shape: "example", file: "projection-params.rho", needs: ["std/test"] } },
         ],
       },
     ],
@@ -488,6 +489,7 @@ fn main() {
         blocks: [
           { kind: "p", key: "guide.collections.body" },
           { kind: "p", key: "guide.collections.body2" },
+          { kind: "p", key: "guide.collections.body2b" },
           { kind: "p", key: "guide.collections.body3" },
         ],
       },

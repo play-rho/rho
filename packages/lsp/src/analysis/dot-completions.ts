@@ -13,6 +13,7 @@ import {
   FIXARRAY_METHODS,
   hasConstructorSugar,
   I32_METHODS,
+  RANGE_METHODS,
   I64_METHODS,
   MAP_METHODS,
   OPTION_METHODS,
@@ -23,7 +24,8 @@ import {
   STRING_METHODS,
   type BuiltinMethodSpec,
 } from "@play-rho/compiler/builtins-doc";
-import type { BlockExpr, CheckResult, FnDecl, RhoType, TypeExpr } from "./compiler-types.js";
+import { traitMethodSignature } from "./completion.js";
+import type { BlockExpr, CheckResult, FnDecl, RhoType, TraitDecl, TypeExpr } from "./compiler-types.js";
 import {
   CompletionItemKind,
   constructorCompletionItems,
@@ -86,7 +88,9 @@ type ReceiverInfo =
   | { kind: "set"; typeArgs?: RhoType[] }
   | { kind: "map"; typeArgs?: RhoType[] }
   | { kind: "option"; typeArgs?: RhoType[] }
-  | { kind: "result"; typeArgs?: RhoType[] };
+  | { kind: "result"; typeArgs?: RhoType[] }
+  /** The compiler-provided Range value struct: the four inline fields plus the walk methods. */
+  | { kind: "range" };
 
 export function receiverOfRhoType(type: RhoType): ReceiverInfo | undefined {
   switch (type.kind) {
@@ -102,6 +106,9 @@ export function receiverOfRhoType(type: RhoType): ReceiverInfo | undefined {
       if (type.def.slice !== undefined) return { kind: "slice", elem: type.def.slice.elem };
       if (type.def.fixArray !== undefined) return { kind: "fixarray", elem: type.def.fixArray.elem };
       if (type.def.future !== undefined) return { kind: "struct", name: type.def.name, future: type.def.future };
+      // The compiler-provided Range rides its own surface — the walk methods
+      // are the compiler's (no impl block in the document answers them).
+      if (type.def.name === "Range" && type.def.value === true) return { kind: "range" };
       return { kind: "struct", name: type.def.name };
     case "enum":
       if (type.def.genericBase === "Option") return { kind: "option", typeArgs: type.def.typeArgs ?? [] };
@@ -171,6 +178,7 @@ function receiverFromLocal(doc: AnalysisDoc, dotOffset: number): ReceiverInfo | 
   if (text.startsWith("Option[")) return { kind: "option" };
   if (text.startsWith("Result[")) return { kind: "result" };
   if (text === "Bytes") return { kind: "bytes" };
+  if (text === "Range") return { kind: "range" };
   if (text === "string") return { kind: "string" };
   if (text === "f64") return { kind: "f64" };
   if (text === "f32") return { kind: "f32" };
@@ -306,6 +314,9 @@ function builtinMethodCompletions(receiver: ReceiverInfo): CompletionItem[] {
       typeParamNames = ["T", "E"];
       typeArgs = receiver.typeArgs;
       break;
+    case "range":
+      methods = RANGE_METHODS;
+      break;
     case "f64":
       methods = F64_METHODS;
       break;
@@ -377,8 +388,12 @@ function implMethodCompletions(doc: AnalysisDoc, typeName: string): CompletionIt
   const receiverArgs = typeArgsText(typeName);
   const items: CompletionItem[] = [];
   const seen = new Set<string>();
-  const pushMethod = (method: { name: string; params: { name: string; type: TypeExpr }[]; returnType?: TypeExpr; typeParams?: string[] }, paramNames: string[]): void => {
+  const pushMethod = (method: { name: string; params: { name: string; type: TypeExpr; isSelf?: boolean }[]; returnType?: TypeExpr; typeParams?: string[] }, paramNames: string[]): void => {
     if (method.name === "<error>" || seen.has(method.name)) return;
+    // The value receiver resolves only the receiver members: a receiverless
+    // member (`fn zero() -> Self`) answers through the type parameter alone
+    // (`T.zero()`), never on a value, so it stays out of this list.
+    if (method.params[0]?.isSelf !== true) return;
     seen.add(method.name);
     // `self` is the receiver: the shown signature starts at the first argument.
     const selfFirst = method.params[0]?.name === "self" ? 1 : 0;
@@ -412,6 +427,24 @@ function implMethodCompletions(doc: AnalysisDoc, typeName: string): CompletionIt
     if (item.targetType.kind !== "NamedType" || baseTypeName(item.targetType.name) !== targetName) {
       continue;
     }
+    // The candidate gate's editor mirror: a block that bounds the type's
+    // parameters lists its methods only where the receiver's type argument
+    // carries the bounds — the same truth the checker resolves at the call,
+    // where a dropped block's member refuses with the missing bound named.
+    if (
+      item.typeParams !== undefined &&
+      item.typeParams.length > 0 &&
+      item.typeParamBounds !== undefined &&
+      item.typeParamBounds.length > 0
+    ) {
+      const carries = item.typeParamBounds.every((bound) => {
+        const pos = item.typeParams!.indexOf(bound.param);
+        const arg = receiverArgs?.[pos];
+        if (arg === undefined) return false;
+        return bound.traits.every((t) => srcBoundHoldsFor(doc, t.name, arg));
+      });
+      if (!carries) continue;
+    }
     // The impl's own parameter names (`impl Pair[T]` -> `["T"]`): authored on
     // the target type's argument list, one plain name per parameter.
     const paramNames = item.targetType.typeArgs
@@ -420,6 +453,43 @@ function implMethodCompletions(doc: AnalysisDoc, typeName: string): CompletionIt
     for (const method of item.methods) pushMethod(method, paramNames);
   }
   return items;
+}
+
+/**
+ * The traits whose primitive answer the compiler itself provides: a bound
+ * naming one of these holds for a primitive argument no source impl spells
+ * (the operator and structural families).
+ */
+const SRC_BUILTIN_TRAIT_BASES = new Set([
+  "Eq", "Cmp", "Show", "Clone", "Add", "Sub", "Mul", "Div", "Rem", "Neg",
+  "BitAnd", "BitOr", "BitXor", "Shl", "Shr",
+]);
+
+const SRC_PRIMITIVES = new Set([
+  "i32", "i64", "u32", "u64", "i8", "i16", "u16", "byte", "f32", "f64", "bool", "char", "string",
+]);
+
+/**
+ * Whether the receiver's concrete argument carries a bound trait — the
+ * source-level mirror of the checker's hasTraitImpl: an impl of the trait
+ * targeting the argument (an exact concrete header, or the type's own
+ * all-bare template form) answers yes. The compiler's per-instantiation
+ * answer is the truth; this gate only hides what no visible impl could
+ * satisfy, so the compiler-provided families keep their primitives listed.
+ */
+function srcBoundHoldsFor(doc: AnalysisDoc, traitName: string, argText: string): boolean {
+  if (SRC_PRIMITIVES.has(argText) && SRC_BUILTIN_TRAIT_BASES.has(baseTypeName(traitName))) return true;
+  for (const item of doc.module.items) {
+    if (item.kind !== "ImplDecl" || item.traitName === undefined) continue;
+    if (item.traitName !== traitName) continue;
+    if (item.targetType.kind !== "NamedType") continue;
+    if (baseTypeName(item.targetType.name) !== baseTypeName(argText)) continue;
+    const args = item.targetType.typeArgs.map((a) => (a.kind === "NamedType" ? (a as { name: string }).name : ""));
+    const blockParams = item.typeParams ?? [];
+    const isTemplate = args.length > 0 && args.every((a, i) => a === blockParams[i]);
+    if (isTemplate || item.targetType.name === argText) return true;
+  }
+  return false;
 }
 
 /**
@@ -741,6 +811,70 @@ function fieldCompletionsOf(doc: AnalysisDoc, structName: string): CompletionIte
 }
 
 /**
+ * The receiverless members a bounded type parameter's bounds provide: the
+ * ident before the dot names the enclosing generic declaration's type
+ * parameter, and its bound traits — their supertraits included, read off
+ * the source module's own declarations — list the members that take no
+ * receiver. The call through the parameter (`T.zero()`, `T.load(buf, i)`)
+ * is the one spelling a receiverless member resolves, so the after-dot
+ * list is exactly that member set. Undefined when the ident names no
+ * bounded parameter of the enclosing declaration.
+ */
+function boundParamMemberCompletions(doc: AnalysisDoc, dotOffset: number): CompletionItem[] | undefined {
+  const receiverToken = findIdentBeforeOffset(doc.tokens, dotOffset);
+  if (receiverToken === undefined) return undefined;
+  const enclosingFn = findEnclosingFn(doc.module, dotOffset);
+  if (enclosingFn === undefined) return undefined;
+  const params = enclosingFn.typeParams ?? [];
+  if (!params.includes(receiverToken.text)) return undefined;
+  const bound = (enclosingFn.typeParamBounds ?? []).find((b) => b.param === receiverToken.text);
+  if (bound === undefined) return undefined;
+  // The bound traits and their transitive supertraits, in bound order, read
+  // off the module's own declarations — the same closure the checker's
+  // bound-backed resolutions walk.
+  const declared = new Map<string, TraitDecl>();
+  for (const item of doc.module.items) {
+    if (item.kind === "TraitDecl" && item.name !== "<error>") declared.set(item.name, item);
+  }
+  const ordered: TraitDecl[] = [];
+  const entered = new Set<string>();
+  const walk = (name: string): void => {
+    if (entered.has(name)) return;
+    entered.add(name);
+    const decl = declared.get(baseTypeName(name));
+    if (decl === undefined) return;
+    ordered.push(decl);
+    for (const sup of writtenSupertraits(decl)) walk(sup);
+  };
+  for (const t of bound.traits) walk(t.name);
+  const items: CompletionItem[] = [];
+  const seen = new Set<string>();
+  for (const trait of ordered) {
+    for (const method of trait.methods) {
+      // A receiverless member is the set: `self` spelled nowhere. A
+      // receiver member resolves on a value of the type, never through the
+      // parameter, so it stays out of this list.
+      if (method.params[0]?.isSelf === true) continue;
+      if (method.name === "<error>" || seen.has(method.name)) continue;
+      seen.add(method.name);
+      const detail = traitMethodSignature(method);
+      items.push({
+        label: method.name,
+        kind: CompletionItemKind.Method,
+        detail,
+        ...methodCallFields(detail),
+      });
+    }
+  }
+  return items.length > 0 ? items : undefined;
+}
+
+/** The written supertrait names of a source trait declaration. */
+function writtenSupertraits(trait: TraitDecl): string[] {
+  return (trait.supertraits ?? []).map((te) => (te as { name: string }).name);
+}
+
+/**
  * The error-recovery guess for a dot position whose receiver the analysis
  * cannot type: the identifier before the dot matches exactly ONE declared
  * type's name, case-insensitively — offer that type's member surface (the
@@ -814,6 +948,11 @@ export function dotCompletions(
     // constructor forms when no local shadows the name.
     const sugar = constructorCompletionsOnTypeName(doc, dotOffset);
     if (sugar !== undefined) return sugar;
+    // A bounded type parameter's head (`T.` inside the generic body): the
+    // bounds' receiverless members — supertraits included — are the member
+    // set the call through the parameter resolves.
+    const boundMembers = boundParamMemberCompletions(doc, dotOffset);
+    if (boundMembers !== undefined) return boundMembers;
     // Error recovery — the receiver could not be typed. An identifier that
     // is one declared type's name, case-insensitively, completes that type's
     // members: the one "did you mean this type" guess worth making. Anything
@@ -840,6 +979,27 @@ function dotCompletionsForReceiver(
   dotOffset: number,
   receiverIdentText: string | undefined,
 ): CompletionItem[] | undefined {
+  if (receiver.kind === "range") {
+    // The compiler-provided Range: the four inline fields and the walk
+    // methods, no impl block in the document answering any of it.
+    const fields: CompletionItem[] = [
+      { label: "start", kind: CompletionItemKind.Field, detail: ".start: i32" },
+      { label: "end", kind: CompletionItemKind.Field, detail: ".end: i32" },
+      { label: "step", kind: CompletionItemKind.Field, detail: ".step: i32" },
+      { label: "flags", kind: CompletionItemKind.Field, detail: ".flags: i32" },
+    ];
+    return defaultImplCompletions(
+      doc,
+      receiver,
+      withCallableModuleFns(
+        doc,
+        receiver,
+        [...fields, ...builtinMethodCompletions(receiver)],
+        dotOffset,
+        receiverIdentText,
+      ),
+    );
+  }
   if (receiver.kind === "struct") {
     // A future's frame fields are the state machine's own (the checker
     // refuses field access), and the type carries no impls: the member

@@ -242,6 +242,15 @@ export interface StructDef {
    * field list never changes after layout, so the memo never goes stale.
    */
   byName?: Map<string, number>;
+  /**
+   * Lazy byte-offset -> field memo over `fields`, built on first lookup by
+   * `fieldAtOffset`. The RC passes ask which field a `storeField` targets
+   * from the instruction's offset alone; the memo turns that per-store linear
+   * scan into an O(1) lookup on wide structs. First-occurrence semantics
+   * match `fields.find(f => f.offset === offset)`. The field list never
+   * changes after layout, so the memo never goes stale.
+   */
+  byOffset?: Map<number, FieldLayout>;
 }
 
 /** Storage of one payload slot inside an enum variant. */
@@ -321,6 +330,15 @@ export interface EnumDef {
   typeArgs?: RhoType[];
   /** The constant arguments of the instantiation — see StructDef.constArgs. */
   constArgs?: (ConstArgValue | undefined)[];
+  /**
+   * Lazy variant-name -> variant-index memo over `variants`, built on first
+   * lookup by `enumVariantIndex`. Variant patterns and constructors resolve
+   * by name; the memo turns the per-resolution linear scan into an O(1)
+   * lookup, so a match or constructor set over every variant is linear
+   * instead of quadratic. The variant list never changes after layout, so
+   * the memo never goes stale.
+   */
+  variantByName?: Map<string, number>;
 }
 
 /**
@@ -1652,6 +1670,57 @@ export function structFieldIndex(def: StructDef, name: string): number {
 }
 
 /**
+ * The first field named `name` in `def.fields`, or undefined when absent —
+ * the memoized form of `def.fields.find(f => f.name === name)` that every
+ * by-name field lookup outside struct literals routes through. Backed by
+ * `structFieldIndex`'s lazy `byName` memo, so a read/write over a wide struct
+ * is O(1) per access instead of a linear scan per field expression.
+ */
+export function fieldAt(def: StructDef, name: string): FieldLayout | undefined {
+  const index = structFieldIndex(def, name);
+  return index === -1 ? undefined : def.fields[index];
+}
+
+/**
+ * The first field at byte offset `offset` in `def.fields`, or undefined when
+ * absent — the memoized form of `def.fields.find(f => f.offset === offset)`
+ * behind the RC passes' per-store field question. Backed by the def's lazy
+ * `byOffset` memo: O(F) once, O(1) afterwards, so a store into a wide struct
+ * costs O(1) instead of a linear scan.
+ */
+export function fieldAtOffset(def: StructDef, offset: number): FieldLayout | undefined {
+  let byOffset = def.byOffset;
+  if (byOffset === undefined) {
+    byOffset = new Map<number, FieldLayout>();
+    for (const field of def.fields) {
+      if (!byOffset.has(field.offset)) byOffset.set(field.offset, field);
+    }
+    def.byOffset = byOffset;
+  }
+  return byOffset.get(offset);
+}
+
+/**
+ * Index of the first variant named `name` in `def.variants`, or -1 when
+ * absent — the same first-occurrence semantics as scanning with `findIndex`,
+ * backed by the def's lazy `variantByName` memo: O(V) once, O(1) afterwards,
+ * so a full-variant match or constructor set is linear instead of quadratic.
+ */
+export function enumVariantIndex(def: EnumDef, name: string): number {
+  let byName = def.variantByName;
+  if (byName === undefined) {
+    byName = new Map<string, number>();
+    for (let i = 0; i < def.variants.length; i++) {
+      const variantName = def.variants[i]!.name;
+      if (!byName.has(variantName)) byName.set(variantName, i);
+    }
+    def.variantByName = byName;
+  }
+  const index = byName.get(name);
+  return index === undefined ? -1 : index;
+}
+
+/**
  * Lay out enum variants. Layout: header (8) + type tag word (4) — which packs
  * the variant into its high half, `typeId | (variant << ENUM_VARIANT_SHIFT)`
  * — then the payload slots packed one after another from +12 (each aligned by
@@ -1801,6 +1870,7 @@ export class TypeContext {
    * composites are never memoized (see `isInternedTypeObject`).
    */
   private optionMemos = new Map<RhoType, EnumType>();
+  private trapKindType: EnumType | undefined = undefined;
   private resultMemos = new Map<RhoType, Map<RhoType, EnumType>>();
   private tupleMemos: TupleMemoNode = { kids: new Map<RhoType, TupleMemoNode>() };
   /** The extern handle declarations, in registration order. */
@@ -1956,6 +2026,48 @@ export class TypeContext {
     return this.prim("i8x16");
   }
 
+  /**
+   * The compiler-provided `Range` value struct (the design record's range
+   * law): four `i32` words — start, end, step, flags — `sizeOf(Range) ==
+   * 16`, no allocation, riding every value placement a value struct rides.
+   * Materialized on first naming (the TrapInfo law — the used-type law the
+   * dynamic handle keeps: a program that never names `Range` carries no
+   * def, no tag, no section growth), and the NAME is taken from the start
+   * (`builtinTypeNameTaken` — a user `struct Range` refuses as the
+   * duplicate it is). The fields carry the walk's whole state: bit 0 of
+   * `flags` says the start is set, bit 1 the end, bit 2 the end inclusive
+   * (the `..=` spelling); the walk's own cursor state rides bits 3
+   * (started) and 4 (exhausted). The accessor is the identity the range
+   * surfaces read — the def pointer, so a surface never confuses it with a
+   * user struct of the same spelling.
+   */
+  getOrCreateRange(): StructType {
+    const existing = this.named.get("Range");
+    if (existing !== undefined && existing.kind === "struct") return existing;
+    const zeroSpan: Span = { start: 0, end: 0 };
+    const t = this.defineStruct("Range", zeroSpan, [
+      { name: "start", type: this.prim("i32"), nameSpan: zeroSpan },
+      { name: "end", type: this.prim("i32"), nameSpan: zeroSpan },
+      { name: "step", type: this.prim("i32"), nameSpan: zeroSpan },
+      { name: "flags", type: this.prim("i32"), nameSpan: zeroSpan },
+    ]);
+    t.def.value = true;
+    t.def.exported = true;
+    return t;
+  }
+
+  /**
+   * The compiler-provided type names taken before any user declaration: a
+   * user `struct Range` refuses as the duplicate it is (the range law's
+   * compiler-provided surface). The def itself materializes on first
+   * naming (the used-type law), but the NAME is the builtin surface's from
+   * the start. TrapInfo and TrapKind are deliberately not here — their own
+   * laws let a program's declaration shadow the provided shape.
+   */
+  builtinTypeNameTaken(name: string): boolean {
+    return name === "Range";
+  }
+
   getOrCreateOption(inner: RhoType): EnumType {
     // Identity fast path in front of the spelling key below: the inner type
     // is usually an interned singleton (every prim is), so the dominant
@@ -2009,6 +2121,40 @@ export class TypeContext {
       { name: "offset", type: this.prim("i32"), nameSpan: zeroSpan },
       { name: "frames", type: { kind: "array", elem: this.prim("string") }, nameSpan: zeroSpan },
     ]);
+  }
+
+  /**
+   * The library trap entry's closed kind set, materialized on first need
+   * (the TrapKind law, the TrapInfo law's twin): a compiler-provided inline
+   * enum whose four variants name the ABI's library kinds — `InvariantFailed`
+   * (14), `UnsupportedShape` (15), `BufferChanged` (16), `DenseIndexOob`
+   * (17). A program names it in exactly one place: the first parameter of a
+   * trap entry (the std trap unit's `raise` is the sanctioned one), whose
+   * remaining parameters are three `i32` operand words and whose answer is
+   * unit. Every call to an entry-shaped function lowers as the trap itself —
+   * the call site is the record's site — so the kind value never crosses a
+   * frame: the enum exists for the type checking (a kind outside the closed
+   * set is a type error, the zero-cost spelling of "a small closed set"),
+   * and a computed kind is an ordinary inline-enum value flowing into the
+   * call like any scalar argument.
+   */
+  getOrCreateTrapKind(): EnumType {
+    // The compiler's own def rides a field, not the named table: a program
+    // declaring its own `enum TrapKind` overwrites the table's entry (its
+    // ordinary enum wins every user spelling), and the entry law must keep
+    // reading THE closed set — the identity the entry-shape predicate
+    // matches — never the shadow.
+    if (this.trapKindType !== undefined) {
+      return this.trapKindType;
+    }
+    const zeroSpan: Span = { start: 0, end: 0 };
+    this.trapKindType = this.defineEnum("TrapKind", zeroSpan, [
+      { name: "InvariantFailed", nameSpan: zeroSpan },
+      { name: "UnsupportedShape", nameSpan: zeroSpan },
+      { name: "BufferChanged", nameSpan: zeroSpan },
+      { name: "DenseIndexOob", nameSpan: zeroSpan },
+    ]);
+    return this.trapKindType;
   }
 
   /**

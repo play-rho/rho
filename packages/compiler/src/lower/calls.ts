@@ -1,12 +1,13 @@
 // The lowering pass, user function and method calls.
 
 import { CallExpr, Expr, FieldExpr, IdentExpr, IndexExpr, SpreadExpr } from "../ast.js";
-import { IrInstr, IrLocal, TRAP_KIND_INDEX_OOB } from "../ir.js";
+import { IrInstr, IrLocal, TRAP_KIND_INDEX_OOB, TRAP_KIND_INVARIANT } from "../ir.js";
 import { groupArrayLayout } from "../grouparray.js";
 import {
   FnSignature,
   RhoType,
   WasmVal,
+  fieldAt,
   groupTypeMembers,
   isHeap,
   isInlineEnum,
@@ -89,7 +90,15 @@ return class extends Base {
         // to borrow, and the owned fallback would mutate a twin whose death
         // loses the write.
         if (this.check.mutMethodCalls.has(expr)) {
-          const ubRecv = this.resolveUnboxedElemMutReceiver(recvExpr);
+          // The window law at the round-trip arm: the twin's get/set pair
+          // addresses the array through a borrowed chain, and code the
+          // arguments (or a chain index step) run may free that array
+          // between the walk and the set — the write would land in freed
+          // memory. The hazardous shapes evaluate the chain's prefix OWNED
+          // (the resolver answers `owned`) and the site drops it after the
+          // set; every other site keeps the borrowed walk byte for byte.
+          const recvWindowHazard = this.placeWindowMayFree(recvExpr, expr.args);
+          const ubRecv = this.resolveUnboxedElemMutReceiver(recvExpr, recvWindowHazard);
           if (ubRecv !== undefined) {
             const ub = unboxedArrayElem(ubRecv.elem)!;
             const twin = this.newTemp(ubRecv.elem, "mutRecvTwin");
@@ -145,6 +154,7 @@ return class extends Base {
               borrowRecv: true,
               span: expr.span,
             });
+            if (ubRecv.owned !== undefined) this.emit({ k: "drop", local: ubRecv.owned.index });
             return;
           }
         }
@@ -169,9 +179,26 @@ return class extends Base {
         // `borrowRecv`, so the site performs zero RC operations and the
         // callee never drops the receiver. The caller's binding stays fully
         // usable.
+        //
+        // THE WINDOW LAW: the borrowed reference is the owner chain's own,
+        // and the arguments evaluate AFTER the read — code they run may
+        // release that chain (a captured root reassigned through its cell,
+        // an argument handed the root itself, a chain index step that calls)
+        // and the call would write through a dangling pointer (deterministic
+        // RC frees the object under the site). Those shapes take the owned
+        // read instead: one dup at the walk, the call borrows the temp, one
+        // drop after the call — the same evaluation order, the object
+        // provably alive under the callee's hands. Every other site keeps
+        // the borrowed lowering byte for byte.
+        const recvWindowHazard =
+          this.check.mutMethodCalls.has(expr) || sig.boundarySelf === true
+            ? this.placeWindowMayFree(recvExpr, expr.args)
+            : false;
         const recvArg =
           this.check.mutMethodCalls.has(expr) || sig.boundarySelf === true
-            ? this.evalBorrowedReceiver(recvExpr)
+            ? recvWindowHazard
+              ? this.evalOwnedReceiver(recvExpr, sig.params[0]!.type)
+              : this.evalBorrowedReceiver(recvExpr)
             : undefined;
         if (recvArg !== undefined) {
           const args: number[] = [recvArg];
@@ -216,6 +243,10 @@ return class extends Base {
               span: expr.span,
             });
           }
+          // The window cure's release: the owned receiver temp dies here,
+          // not at the frame's end (a loop's every iteration must release
+          // its own dup).
+          if (recvWindowHazard) this.emit({ k: "drop", local: recvArg });
           return;
         }
         const args: number[] = [];
@@ -287,11 +318,32 @@ return class extends Base {
       const object = (expr.callee as FieldExpr).object;
       let recvTemp: IrLocal | undefined;
       let borrowed = false;
+      let ownedRecvDrop: number | undefined;
       if (dynCall.mutDispatch === true) {
-        const borrowedIdx = this.evalBorrowedReceiver(object);
+        // The same window law the mut-call receiver keeps: arguments and
+        // chain index steps may run code that releases the box's owner, so
+        // those shapes dispatch over an owned read of the box (the dup the
+        // window cannot release), dropped right after the dispatch.
+        const hazard = this.placeWindowMayFree(object, expr.args);
+        const borrowedIdx = hazard ? undefined : this.evalBorrowedReceiver(object);
         if (borrowedIdx !== undefined) {
           recvTemp = this.locals[borrowedIdx]!;
           borrowed = true;
+        } else {
+          // The owned fallback: the refused-walk shape (the frame-end
+          // release, the standing law) or the window-hazard shape (the dup
+          // fill, dropped HERE — a loop's every iteration must release its
+          // own dup).
+          if (hazard) {
+            recvTemp = this.fillOwnedPlace(object, this.typeOf(object), "dynRecv");
+          } else {
+            recvTemp = this.newTemp(this.typeOf(object), "dynRecv");
+            this.evalExpr(object, recvTemp);
+          }
+          if (dynCall.mutDispatch === true) {
+            borrowed = true;
+            if (hazard && recvTemp !== undefined) ownedRecvDrop = recvTemp.index;
+          }
         }
       }
       if (recvTemp === undefined) {
@@ -321,6 +373,7 @@ return class extends Base {
         this.evalExpr(expr.args[i]!, undefined);
       }
       this.emitCallIndirect(recvTemp, args, dynCall.paramTypes, dynCall.returnType, dst, dynCall.methodIndex, expr.span, borrowed);
+      if (ownedRecvDrop !== undefined) this.emit({ k: "drop", local: ownedRecvDrop });
       return;
     }
 
@@ -410,6 +463,14 @@ return class extends Base {
     // hoisted body. The object's lifetime is the fn value's own references'.
     const fnCall = this.check.fnCalls.get(expr);
     if (fnCall !== undefined) {
+      // The callee window law: the env reference is taken before the
+      // arguments evaluate, and code they run may reassign the callee
+      // binding (through its cell) and free the closure object under the
+      // borrowed read. Those shapes read the callee OWNED (one dup),
+      // dispatch over a borrowed view of the temp, and drop the temp after
+      // the call. Devirtualization skips: its fast path reads the frame
+      // local directly — the same borrowed shape the window forbids.
+      const calleeHazard = this.placeWindowMayFree(expr.callee, expr.args);
       // Devirtualization fast path: when the callee value is provably a
       // closure object allocated in this frame whose funcref slot never
       // changes (see devirtFacts), call the hoisted body directly with the
@@ -418,7 +479,7 @@ return class extends Base {
       // env reference is taken, matching the indirect path's order:
       // argument evaluation may move or kill the callee variable, but the
       // call already holds its own borrowed read.
-      const direct = expr.callee.kind === "IdentExpr" ? this.devirtTarget(expr.callee.name) : undefined;
+      const direct = !calleeHazard && expr.callee.kind === "IdentExpr" ? this.devirtTarget(expr.callee.name) : undefined;
       if (direct !== undefined) {
         const envArg = this.borrowedRead(direct.local, "fnenv");
         if (envArg !== undefined) {
@@ -441,7 +502,17 @@ return class extends Base {
           return;
         }
       }
-      const envArg = this.evalBorrowedFnCallee(expr.callee);
+      let envArg: IrLocal | undefined;
+      let ownedCalleeDrop: number | undefined;
+      if (calleeHazard) {
+        const owned = this.fillOwnedPlace(expr.callee, this.typeOf(expr.callee), "fncalleeOwn");
+        if (owned !== undefined) {
+          envArg = this.borrowedRead(owned, "fncalleeOwn");
+          if (envArg !== undefined) ownedCalleeDrop = owned.index;
+        }
+      } else {
+        envArg = this.evalBorrowedFnCallee(expr.callee);
+      }
       if (envArg !== undefined) {
         const args: number[] = [];
         const count = Math.min(expr.args.length, fnCall.paramTypes.length);
@@ -455,6 +526,7 @@ return class extends Base {
           this.evalExpr(expr.args[i]!, undefined);
         }
         this.emitCallIndirect(envArg, args, fnCall.paramTypes, fnCall.retType, dst, 0, expr.span, true);
+        if (ownedCalleeDrop !== undefined) this.emit({ k: "drop", local: ownedCalleeDrop });
         return;
       }
       // Ill-typed callee (compile already failed): evaluate for completeness.
@@ -476,6 +548,15 @@ return class extends Base {
     );
     if (sig === undefined) {
       for (const arg of expr.args) this.evalExpr(arg, undefined);
+      return;
+    }
+    // A trap entry's call (the std trap entry's law): the checker recorded
+    // the site after the ordinary call law ran, and the lowering here is the
+    // record fill itself — the kind word, the three operand words, the call
+    // site in the record's site word, no message. The call never emits: the
+    // entry function's body exists for the checking alone.
+    if (this.check.trapRaises.has(expr)) {
+      this.lowerTrapEntryRaise(expr, dst);
       return;
     }
     // The async extern's call shape (the explicit completion) has its own
@@ -706,8 +787,15 @@ return class extends Base {
    * receiver, its evaluated index temp and the element type — the facts the
    * get/set round-trip spells. Undefined for every other shape (the caller
    * keeps its own receiver laws).
+   *
+   * `wantOwned` is the window cure's shape: the chain's whole prefix
+   * (`terminalArray`) evaluates ONCE through the ordinary expression walk —
+   * a strong reference the argument window cannot release — the upper steps
+   * ride inside that walk, and the caller drops the temp after the set (the
+   * `owned` field). The evaluation order is the borrowed walk's own; only
+   * the RC story differs.
    */
-  resolveUnboxedElemMutReceiver(expr: Expr): { recv: number; idx: IrLocal; elem: RhoType } | undefined {
+  resolveUnboxedElemMutReceiver(expr: Expr, wantOwned = false): { recv: number; idx: IrLocal; elem: RhoType; owned?: IrLocal } | undefined {
     // Collect the chain steps down to the root, the borrowed walk's order.
     const steps: Expr[] = [];
     let object: Expr = expr;
@@ -738,7 +826,7 @@ return class extends Base {
     let terminalIndex: Expr;
     if (terminal.kind === "IndexExpr") {
       terminalArray = (terminal as IndexExpr).object;
-      terminalIndex = (terminal as IndexExpr).index;
+      terminalIndex = (terminal as IndexExpr).indices[0]!;
     } else {
       terminalArray = ((terminal as CallExpr).callee as FieldExpr).object;
       terminalIndex = (terminal as CallExpr).args[0]!;
@@ -746,6 +834,17 @@ return class extends Base {
     const objType = this.typeOf(terminalArray);
     if (objType.kind !== "array") return undefined;
     if (unboxedArrayElem(objType.elem) === undefined) return undefined;
+    // The window cure: the prefix evaluates owned, the terminal index
+    // follows it (the same user-code order the borrowed walk keeps — the
+    // index runs after the chain's hops), and the round-trip's get/set
+    // borrow the temp.
+    if (wantOwned) {
+      const ownedArr = this.fillOwnedPlace(terminalArray, objType, "mutRecvOwned");
+      if (ownedArr === undefined) return undefined;
+      const idx = this.evalToTemp(terminalIndex, "mutRecvIdx");
+      if (idx === undefined) return undefined;
+      return { recv: ownedArr.index, idx, elem: objType.elem, owned: ownedArr };
+    }
     // The root: a borrowed place with no index step of its own.
     const root = this.evalBorrowedReceiver(object);
     if (root === undefined) return undefined;
@@ -759,7 +858,7 @@ return class extends Base {
       if (step.kind === "FieldExpr") {
         const objType2 = this.typeOf((step as FieldExpr).object);
         if (objType2.kind !== "struct" || objType2.def.value === true) return undefined;
-        const field = objType2.def.fields.find((f) => f.name === (step as FieldExpr).field);
+        const field = fieldAt(objType2.def, (step as FieldExpr).field);
         if (field === undefined || field.size === 0 || !field.heap) return undefined;
         const temp = this.newTemp(field.type, "mutRecvStep");
         this.emit({
@@ -778,7 +877,7 @@ return class extends Base {
       const stepArray = stepIsGet
         ? ((step as CallExpr).callee as FieldExpr).object
         : (step as IndexExpr).object;
-      const stepIndex = stepIsGet ? (step as CallExpr).args[0]! : (step as IndexExpr).index;
+      const stepIndex = stepIsGet ? (step as CallExpr).args[0]! : (step as IndexExpr).indices[0]!;
       const elemType = this.typeOf(stepArray).kind === "array" ? (this.typeOf(stepArray) as { elem: RhoType }).elem : undefined;
       if (elemType === undefined || !isHeap(elemType)) return undefined;
       const ubStep = unboxedArrayElem(elemType);
@@ -805,6 +904,45 @@ return class extends Base {
     const idx = this.evalToTemp(terminalIndex, "mutRecvIdx");
     if (idx === undefined) return undefined;
     return { recv: current, idx, elem: objType.elem };
+  }
+
+  /**
+   * The trap entry's record fill (the std trap entry's law):
+   * `__rho_trap(kind, index, length, offset, msgPtr, msgLen)` with the kind
+   * word = the TrapKind tag plus the ABI's library base (14, ir.ts's
+   * TRAP_KIND_INVARIANT), the three operand words the caller wrote, the
+   * call's own span start in the record's site word, and a zero message
+   * length — a message is not part of the record; the trap hook and the
+   * rendered operands speak. The lowering never calls the entry function:
+   * its body exists for the type checking alone, and the reach walk drops
+   * it whole. The library kinds spend all three operand words, so the site
+   * moves to the message-pointer word (the record's own law — the host
+   * resolves it the way every other kind's offset resolves).
+   */
+  lowerTrapEntryRaise(expr: CallExpr, dst: IrLocal | undefined): void {
+    // The entry answers unit — a discarded position has nothing to lower
+    // past the trap itself (the checker refuses any other answer shape).
+    void dst;
+    const args: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const arg = expr.args[i]!;
+      const argTemp = this.newTemp(I32_TYPE, i === 0 ? "trapKind" : `trapArg${i}`);
+      this.evalExpr(arg, argTemp);
+      args.push(argTemp.index);
+    }
+    // The kind word: the closed set's tag (0-3) plus the ABI's library
+    // base — one add, the whole conversion the tag needs.
+    const base = this.emitConstI32(TRAP_KIND_INVARIANT, "trap.kindBase");
+    const kind = this.newTemp(I32_TYPE, "trapKindWord");
+    this.emit({ k: "binop", dst: kind.index, op: "add", wasm: "i32", lhs: args[0]!, rhs: base.index });
+    const site = this.emitConstI32(expr.span?.start ?? 0, "trap.site");
+    const noMsgLen = this.emitConstI32(0, "trap.noMsgLen");
+    this.emit({
+      k: "call",
+      func: "__rho_trap",
+      args: [kind.index, args[1]!, args[2]!, args[3]!, site.index, noMsgLen.index],
+      span: expr.span,
+    });
   }
 
   lowerHandleMemberCall(expr: CallExpr, sig: FnSignature, dst: IrLocal | undefined): void {
@@ -983,6 +1121,15 @@ return class extends Base {
       this.evalExpr(recvExpr, arg);
       for (const a of expr.args) this.evalExpr(a, undefined);
       return;
+    }
+
+    // The range walk's direct pull (`r.next()`, the record's iterator shape
+    // over the compiler-provided `Range`): the walk-entry invariants check
+    // at the call's own spelling before the walk advances — each call
+    // checks, so a step the caller wrote between pulls is caught at the
+    // next pull (the trap rows the loop site shares).
+    if (this.check.rangeWalkFns.has(sig.name)) {
+      this.emitRangeWalkInvariantCheck(argLocal, expr.span);
     }
 
     const args: number[] = [argLocal.index];

@@ -457,10 +457,12 @@ export function parseGroupArrayHelper(
   const rest = name.startsWith("rho_array_") ? name.slice("rho_array_".length) : undefined;
   if (rest === undefined) return undefined;
   let body = rest;
-  // The get family's borrowed twin (`_b`): the same body minus the receiver
-  // release — the scalar `_b` twins' law. Only `get` carries it (a read;
-  // push/pop/set keep their ownership stories). The `_b` marker strips
-  // first: the combined spelling is `..._unchecked_b`.
+  // The get/set borrowed twins (`_b`): the same body minus the receiver
+  // release — the scalar `_b` twins' law. A read or write through a slice
+  // view passes the view's owner word, which is a kept reference (the view
+  // owns no count), so the owned body's release would free the array under
+  // the live view. `new`/`push`/`pop` keep their ownership stories. The `_b`
+  // marker strips first: the combined spelling is `..._unchecked_b`.
   const borrowed = body.endsWith("_b");
   if (borrowed) body = body.slice(0, -"_b".length);
   const unchecked = body.endsWith("_unchecked");
@@ -479,7 +481,7 @@ export function parseGroupArrayHelper(
   const suffix = body.slice(matched.spelling.length);
   if (suffix === "") return undefined; // the scalar families carry no letter suffix
   const widths = parseGroupArraySuffix(suffix);
-  if (widths !== undefined) return { kind: head, widths, unchecked, borrowed: borrowed && head === "get" };
+  if (widths !== undefined) return { kind: head, widths, unchecked, borrowed: borrowed && (head === "get" || head === "set") };
   // The packed family: `p` + byte-width letters. The parse answers the
   // whole packed LAYOUT (offsets and stride derived from the letters) so
   // the body builder never re-derives it — the same law
@@ -491,7 +493,7 @@ export function parseGroupArrayHelper(
         kind: head,
         widths: layout.members.map((m) => m.wasm),
         unchecked,
-        borrowed: borrowed && head === "get",
+        borrowed: borrowed && (head === "get" || head === "set"),
         layout,
       };
     }

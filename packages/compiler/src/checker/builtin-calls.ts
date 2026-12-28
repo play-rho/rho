@@ -20,7 +20,7 @@ import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.
 import type { CheckerCtor } from "./core.js";
 import { staticStringLiteral } from "./diverges.js";
 import { unescapeStringLiteral } from "../lexer.js";
-import { valueStructFieldSpan } from "../types.js";
+import { structFieldIndex, valueStructFieldSpan } from "../types.js";
 import { ATOMIC_PRIMITIVES, RAW_PRIMITIVES } from "./naming-lints.js";
 import { BuiltinCallInfo } from "./records.js";
 import { SIMD_FAMILY_CONVERSIONS, SIMD_FAMILY_SPLATS, isSimdFamilyHead, simdFamilyHeadOf } from "./surfaces.js";
@@ -499,6 +499,10 @@ return class extends Base {
           return registered;
         }
       }
+      // The compiler-provided `Range` materializes on first naming (the
+      // TrapInfo law) — the name is taken before any user declaration, so a
+      // lookup miss here is always the builtin's spelling.
+      if (text === "Range") return this.ctx.getOrCreateRange();
       return undefined;
     };
     if (name === "offsetOf") {
@@ -561,7 +565,7 @@ return class extends Base {
       return undefined;
     }
     const fields = t.def.fields;
-    const fieldIndex = fields.findIndex((f) => f.name === fieldName);
+    const fieldIndex = structFieldIndex(t.def, fieldName);
     if (fieldIndex === -1) {
       const known = fields.map((f) => `'${f.name}'`).join(", ");
       this.error(
@@ -1051,6 +1055,53 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
         return this.ctx.i64;
       }
+      // The widened raw group: the half word zero-extends into the i32
+      // answered, the float widths answer the float type itself (the bits
+      // move — one f32.load/f64.load, no conversion step), and the lane
+      // window answers the raw vector (one v128.load). The float and
+      // window forms exist so a library over the shared memory lowers to
+      // ONE plain instruction per access, the same law the integer forms
+      // carry.
+      case "raw_load16": {
+        if (expr.args.length !== 1) {
+          this.error(`raw_load16 expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, "raw_load16 address");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.i32;
+      }
+      case "raw_loadf32": {
+        if (expr.args.length !== 1) {
+          this.error(`raw_loadf32 expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, "raw_loadf32 address");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.f32;
+      }
+      case "raw_loadf64": {
+        if (expr.args.length !== 1) {
+          this.error(`raw_loadf64 expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, "raw_loadf64 address");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.f64;
+      }
+      case "raw_loadv128": {
+        if (expr.args.length !== 1) {
+          this.error(`raw_loadv128 expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, "raw_loadv128 address");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.v128;
+      }
       // The WASI seam's address primitive: the payload address of a heap
       // byte buffer — how std/stream and std/fs aim the raw load/store
       // group at the scratch cells their iovecs and result cells live in.
@@ -1087,6 +1138,58 @@ return class extends Base {
         this.unify(at, this.ctx.i32, expr.args[0]!.span, "raw_store64 address");
         const v = this.checkExpr(expr.args[1]!, this.ctx.i64);
         this.unify(v, this.ctx.i64, expr.args[1]!.span, "raw_store64 value");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.unit;
+      }
+      // The widened store group: the half truncates the i32 operand, the
+      // float widths take the float value itself (one f32.store/f64.store,
+      // the bits moved), and the lane window takes the raw vector (one
+      // v128.store) — the load group's exact twins.
+      case "raw_store16": {
+        if (expr.args.length !== 2) {
+          this.error(`raw_store16 expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, "raw_store16 address");
+        const v = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        this.unify(v, this.ctx.i32, expr.args[1]!.span, "raw_store16 value");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.unit;
+      }
+      case "raw_storef32": {
+        if (expr.args.length !== 2) {
+          this.error(`raw_storef32 expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, "raw_storef32 address");
+        const v = this.checkExpr(expr.args[1]!, this.ctx.f32);
+        this.unify(v, this.ctx.f32, expr.args[1]!.span, "raw_storef32 value");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.unit;
+      }
+      case "raw_storef64": {
+        if (expr.args.length !== 2) {
+          this.error(`raw_storef64 expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, "raw_storef64 address");
+        const v = this.checkExpr(expr.args[1]!, this.ctx.f64);
+        this.unify(v, this.ctx.f64, expr.args[1]!.span, "raw_storef64 value");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.unit;
+      }
+      case "raw_storev128": {
+        if (expr.args.length !== 2) {
+          this.error(`raw_storev128 expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, "raw_storev128 address");
+        const v = this.checkExpr(expr.args[1]!, this.ctx.v128);
+        this.unify(v, this.ctx.v128, expr.args[1]!.span, "raw_storev128 value");
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
         return this.ctx.unit;
       }

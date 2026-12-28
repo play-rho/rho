@@ -1,0 +1,168 @@
+{
+  "date": "2026-12-27",
+  "machine": "Darwin arm64 12 cores",
+  "node": "v26.15.0",
+  "subject": "the PUBLISHED shared-buffer surface (kernels/shared's SharedArena, spans, and the typed scalar family) against the copying pool and the serial baseline — the probe's (lab/results/sharedbuf-probe.json) committed ratios are the model this record's table sits beside; the serial and copying legs are the probe's own committed sources, unchanged",
+  "method": "per variant: 1 untimed pilot (the functional leg: the printed checksum is held against the JS replica of the kernel's exact association — every shape must print the SAME checksum), then 3 warm-up spawns and 9 timed spawns of `rho run` on the prebuilt module (min reported), then a churn re-check of 3 spawns whose min must stay within 1.5x of the batch min; the timed unit includes one CLI process spawn, measured separately as spawn_baseline_ms — it cancels in the within-record ratios",
+  "calibration": {
+    "verdict": "healthy",
+    "observedMs": 8.014042000000018,
+    "referenceMs": 8,
+    "ratio": 1.0017552500000022
+  },
+  "load_1m": 8.29,
+  "load_15m": 12.53,
+  "quiet": false,
+  "load_note": "TAKEN UNDER LOAD — the ratios (ratio_vs_serial, ratio_vs_copy) are the only claims; re-take absolute walls on a quiet machine",
+  "spawn_baseline_ms": 74.38,
+  "exactness": {
+    "all_shapes_bit_exact": true,
+    "note": "serial (heap arrays, one thread), copying (std/parallel's copyIn/map/copyOut pool, 2 workers) and arena (SharedArena spans resident in the region, 2 workers, zero copy) print ONE checksum per (niter, rounds) — the JS replica's value, bit for bit; the arena leg's line is also bit-identical to the probe's shared leg's committed checksum"
+  },
+  "legs": {
+    "serial:niter1": {
+      "shape": "serial",
+      "niter": 1,
+      "rounds": 400,
+      "workers": 0,
+      "checksum": "433593880831709",
+      "checksum_matches": true,
+      "best_ms": 541.4768749999998,
+      "median_ms": 551.8322079999998,
+      "batch_ms": [
+        562.399,
+        541.477,
+        543.504,
+        546.354,
+        552.048,
+        590.283,
+        551.832,
+        544.748,
+        562.545
+      ],
+      "churn_re_min_ms": 541.2500419999997,
+      "churn_guard": "pass"
+    },
+    "copy:niter1": {
+      "shape": "copy",
+      "niter": 1,
+      "rounds": 400,
+      "workers": 2,
+      "checksum": "433593880831709",
+      "checksum_matches": true,
+      "best_ms": 2510.925540999997,
+      "median_ms": 3064.9795840000006,
+      "batch_ms": [
+        2971.326,
+        2630.933,
+        3090.67,
+        3064.98,
+        3180.534,
+        3309.182,
+        3131.962,
+        2564.535,
+        2510.926
+      ],
+      "churn_re_min_ms": 2389.2936250000057,
+      "churn_guard": "pass",
+      "ratio_vs_serial": 4.637
+    },
+    "arena:niter1": {
+      "shape": "arena",
+      "niter": 1,
+      "rounds": 400,
+      "workers": 2,
+      "checksum": "433593880831709",
+      "checksum_matches": true,
+      "best_ms": 498.48399999999674,
+      "median_ms": 515.7908749999988,
+      "batch_ms": [
+        498.484,
+        515.791,
+        511.85,
+        518.573,
+        501.01,
+        516.45,
+        518.822,
+        516.111,
+        515.052
+      ],
+      "churn_re_min_ms": 513.1721249999973,
+      "churn_guard": "pass",
+      "ratio_vs_serial": 0.921,
+      "ratio_vs_copy": 0.199
+    },
+    "serial:niter32": {
+      "shape": "serial",
+      "niter": 32,
+      "rounds": 24,
+      "workers": 0,
+      "checksum": "436031259175531",
+      "checksum_matches": true,
+      "best_ms": 303.1462080000056,
+      "median_ms": 304.73895799999445,
+      "batch_ms": [
+        304.455,
+        305.903,
+        303.392,
+        304.739,
+        305.462,
+        303.146,
+        305.499,
+        306.104,
+        303.537
+      ],
+      "churn_re_min_ms": 306.64608400000725,
+      "churn_guard": "pass"
+    },
+    "copy:niter32": {
+      "shape": "copy",
+      "niter": 32,
+      "rounds": 24,
+      "workers": 2,
+      "checksum": "436031259175531",
+      "checksum_matches": true,
+      "best_ms": 525.8514999999898,
+      "median_ms": 550.8037920000061,
+      "batch_ms": [
+        545.41,
+        525.851,
+        561.896,
+        540.031,
+        551.624,
+        550.804,
+        530.525,
+        593.117,
+        587.129
+      ],
+      "churn_re_min_ms": 518.6945419999975,
+      "churn_guard": "pass",
+      "ratio_vs_serial": 1.735
+    },
+    "arena:niter32": {
+      "shape": "arena",
+      "niter": 32,
+      "rounds": 24,
+      "workers": 2,
+      "checksum": "436031259175531",
+      "checksum_matches": true,
+      "best_ms": 285.34825000001,
+      "median_ms": 286.8088330000028,
+      "batch_ms": [
+        286.809,
+        288.255,
+        285.348,
+        288.715,
+        285.768,
+        287.388,
+        286.728,
+        286.751,
+        289.621
+      ],
+      "churn_re_min_ms": 286.71612499999173,
+      "churn_guard": "pass",
+      "ratio_vs_serial": 0.941,
+      "ratio_vs_copy": 0.543
+    }
+  }
+}

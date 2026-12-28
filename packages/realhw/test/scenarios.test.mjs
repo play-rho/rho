@@ -66,7 +66,14 @@ function recordSkip(record) {
 }
 
 describe("the platform scenarios' budgets (headless Chrome)", () => {
-  const spawnSkip = loadGateSkip();
+  // The skip-all close-path pin (tools/scenarios-skip.test.mjs) forces this
+  // named skip in a child run; the variable can only force the skip, never
+  // override the calibration guard's own verdict.
+  const forcedSkip =
+    process.env.RHO_REALHW_SCENARIOS_FORCE_SKIP === "1"
+      ? "forced skip — the skip-all close-path pin"
+      : false;
+  const spawnSkip = forcedSkip !== false ? forcedSkip : loadGateSkip();
   const executable = findBrowser();
   const skip =
     spawnSkip !== false
@@ -81,6 +88,61 @@ describe("the platform scenarios' budgets (headless Chrome)", () => {
   let page;
   let server;
   let url;
+
+  /**
+   * The wedge-class failure: the browser session or the renderer never
+   * answered. Engine matrix run 52118493214 rode exactly this into a full
+   * silent hour (a headless Chrome audio-service wedge on the deviceless
+   * runner; the same leg passed at 52076514904 and 52087455405, so the
+   * wedge is a transient of the runner's Chrome, not of the code). The
+   * harness's send deadline is what turns the class from a silent hang
+   * into these named errors. Assertion failures and page throws never
+   * ride this class — a real red relaunches nothing.
+   */
+  function isWedgeSessionFailure(error) {
+    return /never answered within|the DevTools socket never opened|the DevTools connection failed|the browser did not announce|the browser exited before it was ready|timed out loading|timed out waiting for/.test(
+      String(error?.message),
+    );
+  }
+
+  /** Launch the browser and open the scenario page. */
+  async function openSession() {
+    browser = await launchBrowser(executable);
+    page = await browser.open({ url });
+    await page.waitFor("window.rhoReal !== undefined");
+  }
+
+  /** Close the session; close() forces a wedged browser down when Browser.close is refused. */
+  async function closeSession() {
+    try {
+      await page?.close();
+    } catch {}
+    try {
+      await browser?.close();
+    } catch {}
+    browser = undefined;
+    page = undefined;
+  }
+
+  /**
+   * One relaunch per leg: a wedged session (the wedge class above) gets
+   * exactly one fresh browser and one re-run — the house's re-run-once
+   * law for spawn races — and a second wedge-class failure propagates
+   * named. A page throw or a failed assertion never relaunches.
+   */
+  async function withSessionRelaunch(run) {
+    try {
+      return await run();
+    } catch (error) {
+      if (!isWedgeSessionFailure(error)) throw error;
+      console.warn(
+        `the leg's browser session wedged (${error.message}) — relaunching the browser once and re-running the leg`,
+      );
+      await closeSession();
+      await openSession();
+      return await run();
+    }
+  }
 
   before(async function () {
     if (skip !== false) return;
@@ -100,15 +162,29 @@ describe("the platform scenarios' budgets (headless Chrome)", () => {
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     url = `http://127.0.0.1:${server.address().port}/`;
-    browser = await launchBrowser(executable);
-    page = await browser.open({ url });
-    await page.waitFor("window.rhoReal !== undefined");
+    try {
+      await openSession();
+    } catch (error) {
+      if (!isWedgeSessionFailure(error)) throw error;
+      console.warn(
+        `the scenario page's first session wedged (${error.message}) — relaunching the browser once`,
+      );
+      await closeSession();
+      await openSession();
+    }
   });
 
   after(async () => {
-    await page?.close();
-    await browser?.close();
-    await new Promise((resolve) => server?.close(resolve));
+    await closeSession();
+    // A skip-all run leaves before() an early return and `server` undefined:
+    // closing only what was opened is what lets the suite exit instead of
+    // awaiting a server that never listened (the skip-all leg used to hang
+    // to its wall timeout when this promised unconditionally).
+    if (server !== undefined) {
+      const listening = server;
+      server = undefined;
+      await new Promise((resolve) => listening.close(resolve));
+    }
   });
 
   /**
@@ -136,7 +212,11 @@ describe("the platform scenarios' budgets (headless Chrome)", () => {
     }
   }
 
-  it("scenario (a): a minute of audio callbacks with zero overruns — the offline engine and the worklet path", { skip }, async () => {
+  // Each browser leg rides the relaunch-once law: a wedged session (the
+  // wedge class above) gets exactly one fresh browser and one re-run, a
+  // second wedge-class failure propagates named, and a page throw or a
+  // failed assertion never relaunches.
+  it("scenario (a): a minute of audio callbacks with zero overruns — the offline engine and the worklet path", { skip }, () => withSessionRelaunch(async () => {
     const record = loadRecord();
     const audio = await runAudioOfflineEngine(page);
     const worklet = await runAudioWorklet(page);
@@ -171,9 +251,9 @@ describe("the platform scenarios' budgets (headless Chrome)", () => {
       "audio-worklet-overruns",
       "audio-worklet-realtime",
     ]);
-  });
+  }));
 
-  it("scenario (b): the target frame rate at 1080p over the recorded draw", { skip }, async () => {
+  it("scenario (b): the target frame rate at 1080p over the recorded draw", { skip }, () => withSessionRelaunch(async () => {
     const record = loadRecord();
     const submission = await runFramesScenario(page, DRAW_1080_SUBMISSION, "draw-1080-submission", [DRAW_SHAPE]);
     const flushed = await runFramesScenario(page, DRAW_1080_FLUSH, "draw-1080-flushed", [DRAW_SHAPE]);
@@ -193,9 +273,9 @@ describe("the platform scenarios' budgets (headless Chrome)", () => {
         flushedP50Ms: flushed.frame.p50Ms,
       },
     } }, ["draw-submission-frame", "draw-flushed-frame"]);
-  });
+  }));
 
-  it("scenario (c): a stable frame rate at 200000 particles on the CPU-side cull path", { skip }, async () => {
+  it("scenario (c): a stable frame rate at 200000 particles on the CPU-side cull path", { skip }, () => withSessionRelaunch(async () => {
     const record = loadRecord();
     const cull = await runFramesScenario(page, CULL_PATH, "cull-frames", []);
     const nodeCull = await nodeFramesOracle(compileScenario(CULL_PATH, "cull-frames"));
@@ -218,7 +298,7 @@ describe("the platform scenarios' budgets (headless Chrome)", () => {
         survivorsAgree: total === nodeTotal && !Number.isNaN(total),
       },
     } }, ["cull-frame", "cull-stable-cadence", "cull-survivors-agree"]);
-  });
+  }));
 
   it("the record's budget lines hold against the record's own measurement", { skip }, async function () {
     // The committed record is self-consistent: its budget lines, judged

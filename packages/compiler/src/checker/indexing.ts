@@ -22,6 +22,7 @@ import {
   PrimType,
   RhoType,
   StructType,
+  fieldAt,
   isFixArray,
   isSlice,
   typeName,
@@ -31,6 +32,13 @@ import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.
 import type { CheckerCtor } from "./core.js";
 import { deepCloneAst } from "./mono-helpers.js";
 import { looksLikeTypeName } from "./names.js";
+
+/**
+ * The object kinds whose index surface is the compiler's own: each takes ONE
+ * expression per bracket, so a component list on any of them refuses with the
+ * one-index law named (the overload surface is an `impl Index` type's own).
+ */
+const BUILTIN_INDEX_KINDS: ReadonlySet<string> = new Set(["array", "bytes", "slice"]);
 
 export function WithIndexing<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
@@ -208,9 +216,13 @@ return class extends Base {
     // spell `[expr]`), so the checker decides by resolution: the object
     // names a generic function, the single bracket entry names no binding
     // but resolves as a type — the typed fn reference. Anything else falls
-    // through to the ordinary index laws below.
-    const typedRef = this.tryTypedFnReference(expr);
-    if (typedRef !== undefined) return typedRef;
+    // through to the ordinary index laws below. The typed reference is a
+    // SINGLE-entry surface: a list is the index list, whatever the entries
+    // spell.
+    if (expr.indices.length === 1) {
+      const typedRef = this.tryTypedFnReference(expr);
+      if (typedRef !== undefined) return typedRef;
+    }
     // The index read is one of the observing reads a slice view's root still
     // allows (`b[i]` on the moved-from binding): the guard wraps only the
     // object's use check, and only here — index WRITES flow through
@@ -229,10 +241,32 @@ return class extends Base {
     if (objFrozen !== undefined) this.frozenNavDepth--;
     if (readGuard) this.sliceOwnerReadDepth--;
     if (objectType.kind === "error") {
-      this.checkExpr(expr.index, undefined);
+      for (const idx of expr.indices) this.checkExpr(idx, undefined);
       this.maybeTypeArgsHint(expr);
       return objectType;
     }
+    // The list law on the builtin surfaces: the compiler's own index surface
+    // takes ONE expression per bracket — a component list is the `impl Index`
+    // overload surface (the user path below), and a nested read chains the
+    // brackets (`grid[i][j]`). The dense numeric array's per-axis surface is
+    // the numeric design's own; nothing here answers a list for a built-in.
+    if (expr.indices.length > 1 && (isFixArray(objectType) || BUILTIN_INDEX_KINDS.has(objectType.kind))) {
+      const noun =
+        isFixArray(objectType)
+          ? "a fixed array"
+          : objectType.kind === "array"
+            ? "an Array"
+            : objectType.kind === "bytes"
+              ? "a Bytes buffer"
+              : "a slice view";
+      this.error(
+        `${noun} takes one index per bracket — write 'a[i]'; a nested read chains the brackets ('grid[i][j]'), and a comma list is the impl-Index overload surface`,
+        expr.span,
+      );
+      for (const idx of expr.indices) this.checkExpr(idx, undefined);
+      return { kind: "error" };
+    }
+    const index = expr.indices[0]!;
     // Fixed-array indexing: a compile-time integer literal in 0..N reads the
     // member directly (the static path — no check, no dispatch); an
     // out-of-range literal is a TYPE error (there is nothing for a runtime
@@ -247,34 +281,35 @@ return class extends Base {
     // the honest workarounds.
     if (isFixArray(objectType)) {
       const fa = objectType.def.fixArray!;
-      const literal = this.literalIndexValue(expr.index);
+      const literal = this.literalIndexValue(index);
       if (literal !== undefined) {
         if (literal < 0 || literal >= fa.n) {
           this.error(
             `fixed-array index ${literal} is out of range for '[${typeName(fa.elem)}; ${fa.n}]': valid indexes are 0..${fa.n - 1}, and the check is a compile-time law (E0220) — a literal the compiler can already judge never reaches a runtime trap`,
-            expr.index.span,
+            index.span,
             "E0220",
           );
-          this.checkExpr(expr.index, this.ctx.i32);
+          this.checkExpr(index, this.ctx.i32);
           return fa.elem;
         }
         // The static member path: the index never dispatches, but it is
         // still a checked i32 expression — the record the comptime
         // evaluator reads, and the law the runtime-index branch keeps.
-        const lit = this.checkExpr(expr.index, this.ctx.i32);
-        this.unify(lit, this.ctx.i32, expr.index.span, "Fixed-array index", expr.index);
+        const lit = this.checkExpr(index, this.ctx.i32);
+        this.unify(lit, this.ctx.i32, index.span, "Fixed-array index", index);
         return fa.elem;
       }
       if (this.fixArrayRuntimeIndexPath(expr.object, fa) === undefined) {
         this.error(
           `a runtime index on '[${typeName(fa.elem)}; ${fa.n}]' needs a receiver the compiler can address: a fixed-array field of a heap object ('box.data[i]') addresses by bounds check and arithmetic at any length, and a group of locals dispatches member-wise up to ${FIX_INDEX_SWITCH_MAX} elements — this receiver is a longer local group, so iterate it with 'for v in arr', move the data under a heap object, or copy it to a heap array with 'arr.toArray()'`,
-          expr.index.span,
+          index.span,
           "E0220",
         );
         return fa.elem;
       }
-      const it = this.checkExpr(expr.index, this.ctx.i32);
-      this.unify(it, this.ctx.i32, expr.index.span, "Fixed-array index", expr.index);
+      const it = this.checkExpr(index, this.ctx.i32);
+      if (this.refuseRangeIndexComponent(it, index, "a fixed array")) return { kind: "error" };
+      this.unify(it, this.ctx.i32, index.span, "Fixed-array index", index);
       this.indexSites.set(expr, {
         kind: "fix_get",
         isMethod: true,
@@ -284,14 +319,16 @@ return class extends Base {
       return fa.elem;
     }
     if (objectType.kind === "array") {
-      const it = this.checkExpr(expr.index, this.ctx.i32);
-      this.unify(it, this.ctx.i32, expr.index.span, "Array index", expr.index);
+      const it = this.checkExpr(index, this.ctx.i32);
+      if (this.refuseRangeIndexComponent(it, index, "an Array")) return { kind: "error" };
+      this.unify(it, this.ctx.i32, index.span, "Array index", index);
       this.indexSites.set(expr, { kind: "array_get", isMethod: true, typeArgs: [objectType.elem] });
       return objectType.elem;
     }
     if (objectType.kind === "bytes") {
-      const it = this.checkExpr(expr.index, this.ctx.i32);
-      this.unify(it, this.ctx.i32, expr.index.span, "Bytes index", expr.index);
+      const it = this.checkExpr(index, this.ctx.i32);
+      if (this.refuseRangeIndexComponent(it, index, "a Bytes buffer")) return { kind: "error" };
+      this.unify(it, this.ctx.i32, index.span, "Bytes index", index);
       this.indexSites.set(expr, { kind: "bytes_get", isMethod: true });
       // The index read answers `byte` like `get` and `for b in bytes` (the
       // element law — one element type across every read surface).
@@ -303,8 +340,9 @@ return class extends Base {
       // A `Slice[byte]` (over Bytes) yields its byte, like `for` over the
       // buffer does; a slice over Array[T] yields T (heap elements read as
       // fresh owning references through the owner, exactly like `a[i]`).
-      const it = this.checkExpr(expr.index, this.ctx.i32);
-      this.unify(it, this.ctx.i32, expr.index.span, "Slice index", expr.index);
+      const it = this.checkExpr(index, this.ctx.i32);
+      if (this.refuseRangeIndexComponent(it, index, "a slice view")) return { kind: "error" };
+      this.unify(it, this.ctx.i32, index.span, "Slice index", index);
       this.indexSites.set(expr, { kind: "slice_get", isMethod: true, typeArgs: [objectType.def.slice.elem] });
       return objectType.def.slice.elem;
     }
@@ -312,18 +350,26 @@ return class extends Base {
     // dispatched exactly like the written `t.get(i)` call — the site lowers
     // as the same mangled method call, the associated `Item` rides the
     // materialized signature's return type, and every law (arity, the
-    // observing-read context) runs through the ordinary method path. Tuples
-    // stay out: no impl can name one, so their read keeps the plain refusal.
+    // observing-read context) runs through the ordinary method path. A list
+    // (two or more components) carries the components as the call's
+    // arguments in written order — no index array and no tuple is built —
+    // and resolves over the impl's `get` overloads by the ordinary overload
+    // rules, inside the same method-call check. Tuples stay out: no impl can
+    // name one, so their read keeps the plain refusal.
     if (
       (objectType.kind === "struct" && objectType.def.isTuple !== true) ||
       objectType.kind === "enum" ||
       objectType.kind === "prim"
     ) {
-      const getSig = this.resolveIndexMethod(objectType, "get", expr.index.span);
+      const getSig = this.resolveIndexMethod(objectType, "get", index.span);
       if (getSig !== undefined) {
         return this.checkUserIndexCall(expr, getSig, objectType);
       }
     }
+    const listNote =
+      expr.indices.length > 1
+        ? "a bracket list is the impl-Index overload surface, and this type has no `Index` impl taking it; "
+        : "";
     const hint =
       objectType.kind === "map"
         ? "use m.get(k), which answers Option[V]"
@@ -336,8 +382,8 @@ return class extends Base {
                 objectType.kind === "enum")
               ? `write 'impl Index for ${typeName(objectType)}' with 'fn get(self, i: i32) -> Item' to index it`
               : "only Array[T] and Bytes values can be indexed";
-    this.error(`cannot index a value of type '${typeName(objectType)}'; ${hint}`, expr.object.span);
-    this.checkExpr(expr.index, undefined);
+    this.error(`cannot index a value of type '${typeName(objectType)}'; ${listNote}${hint}`, expr.object.span);
+    for (const idx of expr.indices) this.checkExpr(idx, undefined);
     this.maybeTypeArgsHint(expr);
     return { kind: "error" };
   }
@@ -365,7 +411,7 @@ return class extends Base {
     if (name === undefined || !this.genericFns.has(name)) return undefined;
     const decl = this.genericFns.get(name)!;
     if (decl.typeParams === undefined || decl.typeParams.length !== 1) return undefined;
-    const index = expr.index;
+    const index = expr.indices[0]!;
     if (index.kind !== "IdentExpr" && index.kind !== "PathExpr") return undefined;
     const te: TypeExpr =
       index.kind === "IdentExpr"
@@ -399,7 +445,8 @@ return class extends Base {
    * claiming the shape in front of us is one.
    */
   maybeTypeArgsHint(expr: IndexExpr): void {
-    const index = expr.index;
+    if (expr.indices.length !== 1) return;
+    const index = expr.indices[0]!;
     if (index.kind !== "IdentExpr" || !looksLikeTypeName(index.name)) return;
     const callee = expr.object.kind === "IdentExpr" ? expr.object.name : "the call";
     this.error(
@@ -410,14 +457,42 @@ return class extends Base {
   }
 
   /**
-   * The `Index` impl's `get`/`set` requirement for a receiver, materialized
-   * exactly the way `t.get(i)`/`t.set(i, v)` would resolve it: the concrete
-   * impl registers its mangled methods in the type's method table, and a
-   * generic trait impl template (`impl[X] Index for Grid[X]`) materializes
-   * per receiver through the trait path. Answers the signature only when the
-   * method carries the `Index` trait's own name — an inherent method or
-   * another trait's method of the same name is that trait's surface, not the
-   * index form (impl methods are not overloadable, so one name is one body).
+   * The bracket component that is a range VALUE, over a builtin index
+   * carrier (the record's range law, the slice-position row): the borrowing
+   * view takes the two-bound spelling alone — its bounds are the spelling's
+   * own expressions, step 1 and exclusive by grammar — and a range value's
+   * step and inclusivity are runtime words no builtin slice serves. The
+   * component refuses naming the cures: the two-bound spelling (open ends
+   * included) for the view, a `for` walk over the range for the stepped or
+   * reversed visit, and the impl-Index overload surface for a bracket that
+   * answers a range value. False when the component checked to anything
+   * else (the ordinary index law continues) or to an error (the component's
+   * own report already stands).
+   */
+  refuseRangeIndexComponent(it: RhoType, index: Expr, carrier: string): boolean {
+    if (it.kind === "error" || !this.isRangeType(it)) return false;
+    this.error(
+      `a range value does not take a builtin index reading on ${carrier} — the borrowing view is the two-bound spelling ('xs[start..end]', the open ends 'xs[..end]', 'xs[start..]', 'xs[..]' included), a stepped or reversed walk spells 'for v in <the range>' over the indices, and a bracket that answers a range value is the impl-Index overload surface ('fn get(self, r: Range) -> Item')`,
+      index.span,
+      "E0221",
+    );
+    return true;
+  }
+
+  /**
+   * The `Index` impl's required `get`/`set` member for a receiver,
+   * materialized exactly the way `t.get(i)`/`t.set(i, v)` would resolve it:
+   * the concrete impl registers its mangled methods in the type's method
+   * table, and a generic trait impl template (`impl[X] Index for Grid[X]`)
+   * materializes per receiver through the trait path. This is the OVERLOAD
+   * SET's primary — the trait's required member, which keeps its own law
+   * (`get` answers `Item`, never an `Option`, and traps out of range) — and
+   * the further `get`/`set` overloads the impl declares answer beside it
+   * (`indexOverloads` holds them; the method-call path resolves the set by
+   * the ordinary overload rules). Answers the signature only when the method
+   * carries the `Index` trait's own name — an inherent method or another
+   * trait's method of the same name is that trait's surface, not the index
+   * form.
    */
   resolveIndexMethod(
     recvType: StructType | EnumType | PrimType,
@@ -439,13 +514,18 @@ return class extends Base {
   /**
    * Check a user index read as the method call it IS: the site synthesizes
    * the `get` call (a cloned receiver — the original already checked here —
-   * and the index as the call's argument) and runs it through the ordinary
-   * method path, so every law the written `t.get(i)` obeys, the index form
-   * obeys: the index argument checks against the trait's `i32`, the receiver
-   * obeys the observing-read context, capability contracts and the static-
-   * dispatch bound law all run. The lowerer lowers the recorded call exactly
-   * as a written call lowers (borrowed or owning receiver, value-struct group
-   * ABI — the shapes the impl's own receiver spelling chooses).
+   * and the bracket's components as the call's arguments in written order)
+   * and runs it through the ordinary method path, so every law the written
+   * `t.get(...)` obeys, the index form obeys: the receiver obeys the
+   * observing-read context, capability contracts and the static-dispatch
+   * bound law all run, and a list resolves over the impl's `get` overloads
+   * by the ordinary overload rules (an exact match beats a member reachable
+   * only by widening; two widening-only members are the ambiguity) — the
+   * required single-index member keeps its law where it wins. No index array
+   * and no tuple is built at any arity: the components ARE the call's
+   * arguments. The lowerer lowers the recorded call exactly as a written
+   * call lowers (borrowed or owning receiver, value-struct group ABI — the
+   * shapes the impl's own receiver spelling chooses).
    */
   checkUserIndexCall(
     expr: IndexExpr,
@@ -458,10 +538,10 @@ return class extends Base {
         kind: "FieldExpr",
         object: deepCloneAst(expr.object),
         field: "get",
-        fieldSpan: expr.index.span,
-        span: expr.index.span,
+        fieldSpan: expr.indices[0]?.span ?? expr.span,
+        span: expr.indices[0]?.span ?? expr.span,
       },
-      args: [expr.index],
+      args: [...expr.indices],
       span: expr.span,
     };
     const itemType = this.checkMethodCallExpr(call, call.callee as FieldExpr, undefined);
@@ -474,15 +554,20 @@ return class extends Base {
    * call carries the whole statement: its receiver is a cloned copy of the
    * object expression (the original was already checked — the mut place law
    * and the frozen-region guard ran above — and the call path checks its own
-   * copy exactly like the written `t.set(i, v)` would), its first argument
-   * is the written index, and its second argument is the written value — or,
-   * for the compound form `t[i] op= v`, the read-compute expression the
-   * checker assembles here: the impl's own `get` call on the left of the
-   * statement's binary operator, the written value on its right, checked
-   * with the `Item` expectation so the operator's ordinary rule (the plain
-   * operator, an operator-trait impl, the shift-count freedom) decides
-   * whether the computation answers the `Item` the `set` stores. The lowerer
-   * lowers the recorded call, nothing else.
+   * copy exactly like the written `t.set(...)` would), its leading arguments
+   * are the written index components in written order, and its last argument
+   * is the written value — or, for the compound form `t[i, j] op= v`, the
+   * read-compute expression the checker assembles here: the impl's own `get`
+   * call over the same components on the left of the statement's binary
+   * operator, the written value on its right, checked with the `Item`
+   * expectation so the operator's ordinary rule (the plain operator, an
+   * operator-trait impl, the shift-count freedom) decides whether the
+   * computation answers the type the `set` stores. One read and one write:
+   * the compound form reads the components once (the get call) and writes
+   * once (the set call) — no index array and no tuple is built at any
+   * arity, and a list resolves over the impl's overloads by the ordinary
+   * overload rules inside the same method-call check. The lowerer lowers
+   * the recorded call, nothing else.
    */
   checkUserIndexAssign(
     stmt: AssignStmt,
@@ -491,9 +576,10 @@ return class extends Base {
   ): void {
     const target = stmt.target;
     if (target.kind !== "IndexTarget") return; // the dispatcher guarantees it
+    const firstSpan = target.indices[0]?.span ?? stmt.value.span;
     let valueArg: Expr = stmt.value;
     if (stmt.op !== "=") {
-      const getSig = this.resolveIndexMethod(recvType, "get", target.index.span);
+      const getSig = this.resolveIndexMethod(recvType, "get", firstSpan);
       if (getSig === undefined) {
         // The trait requires both methods, so a `set` with no `get` cannot
         // register; recovery keeps the statement checked for its value only.
@@ -506,10 +592,10 @@ return class extends Base {
           kind: "FieldExpr",
           object: deepCloneAst(target.object),
           field: "get",
-          fieldSpan: target.index.span,
-          span: target.index.span,
+          fieldSpan: firstSpan,
+          span: firstSpan,
         },
-        args: [deepCloneAst(target.index)],
+        args: target.indices.map((idx) => deepCloneAst(idx)),
         span: target.span,
       };
       valueArg = {
@@ -526,10 +612,10 @@ return class extends Base {
         kind: "FieldExpr",
         object: deepCloneAst(target.object),
         field: "set",
-        fieldSpan: target.index.span,
-        span: target.index.span,
+        fieldSpan: firstSpan,
+        span: firstSpan,
       },
-      args: [target.index, valueArg],
+      args: [...target.indices, valueArg],
       span: stmt.span,
     };
     this.checkMethodCallExpr(setCall, setCall.callee as FieldExpr, undefined);
@@ -594,14 +680,21 @@ return class extends Base {
   checkSliceExpr(expr: SliceExpr): RhoType {
     // The bounds check FIRST, in written order: they may read the source
     // binding (`xs[xs.len() - 2..xs.len()]`), and the move below silences it
-    // only for uses after the view is built.
-    const startType = this.checkExpr(expr.start, this.ctx.i32);
-    if (startType.kind !== "error") {
-      this.unify(startType, this.ctx.i32, expr.start.span, "Slice start bound", expr.start);
+    // only for uses after the view is built. An open bound (the record's
+    // open-end sugar) is absent here by design — the borrowing lowering
+    // resolves it to `0` (start) or the source's length (end) before the
+    // walk, at no allocation.
+    if (expr.start !== undefined) {
+      const startType = this.checkExpr(expr.start, this.ctx.i32);
+      if (startType.kind !== "error") {
+        this.unify(startType, this.ctx.i32, expr.start.span, "Slice start bound", expr.start);
+      }
     }
-    const endType = this.checkExpr(expr.end, this.ctx.i32);
-    if (endType.kind !== "error") {
-      this.unify(endType, this.ctx.i32, expr.end.span, "Slice end bound", expr.end);
+    if (expr.end !== undefined) {
+      const endType = this.checkExpr(expr.end, this.ctx.i32);
+      if (endType.kind !== "error") {
+        this.unify(endType, this.ctx.i32, expr.end.span, "Slice end bound", expr.end);
+      }
     }
 
     // The source: an ordinary read (deferred-assignment and moved-use errors
@@ -789,14 +882,16 @@ return class extends Base {
     const steps: string[] = [];
     let object = expr;
     while (object.kind === "FieldExpr") {
-      steps.unshift(object.field);
+      steps.push(object.field);
       object = object.object;
     }
+    steps.reverse();
     if (object.kind === "PathExpr") {
       // A parsed dot chain over a bare head is the same field walk: its
-      // segments after the head are the hops.
+      // segments after the head are the hops, placed ahead of the FieldExpr
+      // steps collected above (which are already in root-to-leaf order).
       const path = object as PathExpr;
-      for (let i = path.segments.length - 1; i >= 1; i--) steps.unshift(path.segments[i]!);
+      if (path.segments.length > 1) steps.unshift(...path.segments.slice(1));
       object = { kind: "IdentExpr", name: path.segments[0]!, span: path.span };
     }
     if (object.kind !== "IdentExpr" || steps.length === 0) return undefined;
@@ -807,11 +902,29 @@ return class extends Base {
       if (current.kind !== "struct" || current.def.value === true || current.def.fixArray !== undefined) {
         return undefined;
       }
-      const field = current.def.fields.find((f) => f.name === steps[i]);
+      const field = fieldAt(current.def, steps[i]!);
       if (field === undefined) return undefined;
       current = field.type;
     }
     return { root, rootName: object.name, steps, key: steps.join("."), finalType: current };
+  }
+
+  /**
+   * The root binding of a field-path expression, resolved without building
+   * the step list or key string `fieldPathInfo` produces. Both frozen-path
+   * checks consult the root's `sliceFrozenPaths` first: when the root carries
+   * no live view nothing can match, so the common field expression skips the
+   * path walk and key allocation entirely.
+   */
+  frozenRootOf(expr: Expr): LocalVar | undefined {
+    let object = expr;
+    while (object.kind === "FieldExpr") object = object.object;
+    if (object.kind === "PathExpr") {
+      const head = object.segments[0];
+      return head === undefined ? undefined : this.lookupLocal(head);
+    }
+    if (object.kind === "IdentExpr") return this.lookupLocal(object.name);
+    return undefined;
   }
 
   /**
@@ -832,6 +945,8 @@ return class extends Base {
       // Bare root: any live field-path view blocks the whole-object use.
       return root.sliceFrozenPaths.keys().next().value;
     }
+    const root = this.frozenRootOf(expr);
+    if (root === undefined || root.sliceFrozenPaths === undefined || root.sliceFrozenPaths.size === 0) return undefined;
     const info = this.fieldPathInfo(expr);
     if (info === undefined) return undefined;
     const frozen = info.root.sliceFrozenPaths;
@@ -852,12 +967,20 @@ return class extends Base {
    * (sibling slot).
    */
   frozenBlocksForTarget(object: Expr, field: string): string | undefined {
+    // The root bail: a root with no live view can match nothing, so the
+    // common write skips fieldPathInfo's walk and key string. A root that
+    // DOES carry views keeps the exact original root-resolution law (a
+    // failed path decomposition yields no root except for a bare binding).
+    const candidate = this.frozenRootOf(object);
+    if (candidate === undefined || candidate.sliceFrozenPaths === undefined || candidate.sliceFrozenPaths.size === 0) {
+      return undefined;
+    }
     const base = this.fieldPathInfo(object);
-    const fullKey = base === undefined ? field : `${base.key}.${field}`;
     const root = base !== undefined ? base.root : object.kind === "IdentExpr" ? this.lookupLocal(object.name) : undefined;
     if (root === undefined || root.sliceFrozenPaths === undefined || root.sliceFrozenPaths.size === 0) {
       return undefined;
     }
+    const fullKey = base === undefined ? field : `${base.key}.${field}`;
     for (const key of root.sliceFrozenPaths.keys()) {
       if (key === fullKey || key.startsWith(`${fullKey}.`)) return key;
     }

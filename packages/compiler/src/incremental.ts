@@ -329,6 +329,7 @@ function nodeMapSpecs(check: CheckResult): NodeMapSpec[] {
     { map: check.constUses, kind: "hash" },
     { map: check.localTypes, kind: "hash" },
     { map: check.forVarTypes, kind: "hash" },
+    { map: check.forIterators, kind: "hash" },
     { map: check.forZipTypes, kind: "hash" },
     { map: check.loopValueTypes, kind: "hash" },
     { map: check.enumCtors, kind: "hash" },

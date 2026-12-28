@@ -98,6 +98,7 @@
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
 import type { AnalysisCache } from "./analyses.js";
+import { applyListEdits, type ListEdit } from "./irwalk.js";
 import {
   allLists,
   allMentionsAreBorrow,
@@ -560,8 +561,8 @@ export function elideReadOnlyCallRetains(module: IrModule, analyses?: AnalysisCa
     for (const drop of drops) planCut(drop.list, drop.at);
   }
   for (const [list, idxs] of cuts) {
-    idxs.sort((a, b) => b - a);
-    for (const at of idxs) list.splice(at, 1);
+    const edits: ListEdit[] = idxs.map((pos) => ({ pos, deleteCount: 1 }));
+    applyListEdits(list, edits);
   }
 }
 
@@ -713,11 +714,11 @@ export function elideReadOnlyParamRetains(module: IrModule, analyses?: AnalysisC
   // one site can offer the same dup to several converted positions' scans
   // (defensively — the lowerer's write-once temps make one argument per
   // temp), so each planned index dedupes against its list's plan.
-  const cuts = new Map<IrInstr[], number[]>();
+  const cuts = new Map<IrInstr[], Set<number>>();
   const planCut = (list: IrInstr[], at: number): void => {
     const idxs = cuts.get(list);
-    if (idxs === undefined) cuts.set(list, [at]);
-    else if (!idxs.includes(at)) idxs.push(at);
+    if (idxs === undefined) cuts.set(list, new Set([at]));
+    else idxs.add(at);
   };
   for (const fn of bodies) {
     if (fn.exported === true || fn.name === "main") continue; // the ABI is the module's contract
@@ -845,7 +846,7 @@ export function elideReadOnlyParamRetains(module: IrModule, analyses?: AnalysisC
     for (const drop of drops) planCut(drop.list, drop.at);
   }
   for (const [list, idxs] of cuts) {
-    idxs.sort((a, b) => b - a);
-    for (const at of idxs) list.splice(at, 1);
+    const edits: ListEdit[] = [...idxs].map((pos) => ({ pos, deleteCount: 1 }));
+    applyListEdits(list, edits);
   }
 }

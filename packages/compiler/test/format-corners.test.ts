@@ -186,3 +186,58 @@ describe("formatter: printer corners", () => {
     );
   });
 });
+
+describe("formatter: let-else and defer shapes", () => {
+  it("formats the single-line let-else form intact at statement level", () => {
+    assertWellFormatted(
+      "fn f(o: Option[i32]) -> i32 {\n  let Some(v)=o else{return 1;};\n  v\n}\n",
+      "fn f(o: Option[i32]) -> i32 {\n  let Some(v) = o else { return 1; };\n  v\n}\n",
+    );
+    assertWellFormatted(
+      "fn f(o: Option[i32]) -> i32 {\n  let mut Some(v)=o else{return 1;};\n  v+=1;\n  v\n}\n",
+      "fn f(o: Option[i32]) -> i32 {\n  let mut Some(v) = o else { return 1; };\n  v += 1;\n  v\n}\n",
+    );
+  });
+
+  it("keeps a let-else flat inside a one-line if block, and breaks when the else block cannot fold", () => {
+    assertWellFormatted(
+      "fn f(o: Option[i32], c: bool) -> i32 {\n  if c{let Some(v)=o else{return 1;};v}else{0}\n}\n",
+      "fn f(o: Option[i32], c: bool) -> i32 {\n  if c { let Some(v) = o else { return 1; }; v } else { 0 }\n}\n",
+    );
+    assertWellFormatted(
+      "fn f(o: Option[i32], c: bool) -> i32 {\n  if c{let Some(v)=o else{match o{Some(x)=>{return x;}None=>{return 0;}}};v}else{0}\n}\n",
+      "fn f(o: Option[i32], c: bool) -> i32 {\n  if c {\n    let Some(v) = o else {\n      match o {\n        Some(x) => {\n          return x;\n        },\n        None => {\n          return 0;\n        },\n      }\n    };\n    v\n  } else {\n    0\n  }\n}\n",
+    );
+  });
+
+  it("keeps a multi-line let-else broken and places a comment inside its else block", () => {
+    assertWellFormatted(
+      "fn f(o: Option[i32]) -> i32 {\n  let Some(v)=o else{\n    return 1;\n  };\n  v\n}\n",
+      "fn f(o: Option[i32]) -> i32 {\n  let Some(v) = o else {\n    return 1;\n  };\n  v\n}\n",
+    );
+    assertWellFormatted(
+      "fn f(o: Option[i32]) -> i32 {\n  let Some(v)=o else{/* why */ return 1;};\n  v\n}\n",
+      "fn f(o: Option[i32]) -> i32 {\n  let Some(v) = o else {\n    /* why */\n    return 1;\n  };\n  v\n}\n",
+    );
+  });
+
+  it("formats defer call and assignment statements, flat inside one-line blocks too", () => {
+    assertWellFormatted(
+      "fn g() -> i32 { return 1; }\nfn main() -> i32 {\n  let mut x=0;\n  defer g();\n  defer x=5;\n  if x==0{defer g();}else{defer x=1;}\n  x\n}\n",
+      "fn g() -> i32 {\n  return 1;\n}\n\nfn main() -> i32 {\n  let mut x = 0;\n  defer g();\n  defer x = 5;\n  if x == 0 { defer g(); } else { defer x = 1; }\n  x\n}\n",
+    );
+  });
+
+  it("preserves comments around defer statements and stays idempotent", () => {
+    for (const src of [
+      "fn g() -> i32 {\n  return 1;\n}\nfn main() -> i32 {\n  defer g(); /* why */\n  0\n}\n",
+      "fn main() -> i32 {\n  let mut x = 0;\n  if x == 0 { defer g(); /* guard */ } else { defer x = 1; }\n  x\n}\nfn g() -> i32 { 1 }\n",
+    ]) {
+      const result = formatResult(src);
+      assert.deepEqual(result.diagnostics, []);
+      assert.equal(result.unplacedComments, 0);
+      assert.ok(result.text.includes("/* why */") || result.text.includes("/* guard */"));
+      assert.equal(format(result.text), result.text, "idempotent");
+    }
+  });
+});

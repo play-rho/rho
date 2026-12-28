@@ -22,6 +22,7 @@
  */
 
 const PREC = {
+  RANGE: 0,
   OR: 1,
   AND: 2,
   EQUALITY: 3,
@@ -74,10 +75,6 @@ module.exports = grammar({
     // arguments vs. an index on the same name. GLR keeps both alive and the
     // following token (`{` vs. anything else) decides.
     [$._simple_expression, $.struct_literal],
-    // `x: while ...` names a loop label; `x: 1` is a map entry or struct
-    // field. The compiler looks two tokens ahead; here GLR keeps both alive
-    // and the token after the colon decides.
-    [$.for_statement, $.while_statement, $.loop_statement, $._simple_expression],
     // `(A, B)` vs. `(A, B) -> R` — a tuple type and a function type share
     // their whole prefix; the arrow decides.
     [$.function_type_expression, $.tuple_type_expression],
@@ -108,6 +105,12 @@ module.exports = grammar({
     // `pat => return` — the identifier after `return` is its value, or the
     // next arm's pattern; the comma or `=>` decides.
     [$.return_arm_body],
+    // `fn(x) => a..b` — a closure body that IS a range: after the body's
+    // expression the `..` either extends that expression into a range
+    // (the closure body's own reading) or ends the closure and starts a
+    // range outside it. GLR holds both; the `..` continues inside the
+    // body because the closure rule expects nothing after its expression.
+    [$.range_expression, $.closure_expression],
     // `vector.Point { ... }` — a dotted chain before a brace is a
     // module-qualified struct literal's name or a field-expression tower
     // (a match scrutinee, an ordinary value). GLR keeps both alive and the
@@ -125,6 +128,13 @@ module.exports = grammar({
     // forks and the enclosing shape decides.
     [$.fixed_array_type_expression, $._simple_expression],
     [$.array_literal, $._simple_expression],
+    // A comma list inside brackets is both the index list (`a[i, j]`) and
+    // the type-argument list (`f[T, U]`) — GLR holds both alive, and the
+    // call's `(` after the `]` decides (the typed call's dynamic
+    // precedence is the compiler's own typed-call gate's precedence: a
+    // list that spells entries and sits before `(` reads as type
+    // arguments; without the `(` the index list stands).
+    [$.type_arguments, $.index_expression],
   ],
 
   rules: {
@@ -440,10 +450,14 @@ module.exports = grammar({
 
     // `impl Type { ... }` is an inherent impl; `impl Trait for Type { ... }`
     // implements a trait, and either side may carry type arguments
-    // (`impl From[InnerErr] for OuterErr`, `impl Draw for Tag[T]`).
+    // (`impl From[InnerErr] for OuterErr`, `impl Draw for Tag[T]`). The
+    // block may bound the type's parameters first
+    // (`impl[T: Dtype] NdArray[T] { ... }`) — the bracket list always
+    // begins the block's own parameters, never the target.
     impl_declaration: ($) =>
       seq(
         "impl",
+        optional($.type_parameters),
         choice(
           field("type", $._type_expression),
           seq(
@@ -592,6 +606,10 @@ module.exports = grammar({
     type_parameter: ($) =>
       choice(
         seq(
+          // The phantom marker (`struct W[T, phantom M]`): the contextual
+          // word before the parameter's name, legal in a struct's or an
+          // enum's list — the parser refuses it elsewhere.
+          optional("phantom"),
           field("name", $.identifier),
           optional(seq(":", field("bounds", $.trait_bounds))),
         ),
@@ -778,16 +796,22 @@ module.exports = grammar({
     // element bindings (the compiler refuses a range side; the grammar only
     // has to delimit the token run).
     for_statement: ($) =>
-      seq(
-        optional(seq(field("label", $.identifier), ":")),
-        "for",
-        // `for mut r in rows` — the one-mutability law's writable loop header.
-        optional("mut"),
-        field("binding", choice($.identifier, $.tuple_pattern, $.for_binding_pair)),
-        "in",
-        field("iterable", choice($._expression, $.range_expression)),
-        optional(seq(",", field("second_iterable", choice($._expression, $.range_expression)))),
-        field("body", $.block),
+      // One notch above the range seam (PREC.RANGE): after an open-ended
+      // iterable (`for x in 0..`) the `{` starts the body — it never parses
+      // as the range's end expression.
+      prec(
+        1,
+        seq(
+          optional(seq(field("label", $.identifier), ":")),
+          "for",
+          // `for mut r in rows` — the one-mutability law's writable loop header.
+          optional("mut"),
+          field("binding", choice($.identifier, $.tuple_pattern, $.for_binding_pair)),
+          "in",
+          field("iterable", $._expression),
+          optional(seq(",", field("second_iterable", $._expression))),
+          field("body", $.block),
+        ),
       ),
 
     // `for i, v in xs` — the index rides before the element — and the
@@ -800,10 +824,13 @@ module.exports = grammar({
       ),
 
     range_expression: ($) =>
-      seq(
-        field("start", $._expression),
-        choice("..", "..="),
-        field("end", $._expression),
+      prec.right(
+        PREC.RANGE,
+        seq(
+          optional(field("start", $._expression)),
+          choice("..", "..="),
+          optional(field("end", $._expression)),
+        ),
       ),
 
     while_statement: ($) =>
@@ -860,7 +887,13 @@ module.exports = grammar({
     // ---- Expressions ---------------------------------------------------------
 
     _expression: ($) =>
-      choice($._block_like_expression, $._simple_expression, $.unary_expression, $.binary_expression),
+      choice(
+        $._block_like_expression,
+        $._simple_expression,
+        $.unary_expression,
+        $.binary_expression,
+        $.range_expression,
+      ),
 
     _block_like_expression: ($) =>
       choice($.if_expression, $.match_expression, $.loop_expression, $.block),
@@ -1010,13 +1043,19 @@ module.exports = grammar({
       prec.left(PREC.CALL, seq(field("source", $._expression), "...")),
 
     // Explicit type arguments on a call head: `id[i32](5)`, `Map.new[K, V]()`.
+    // The dynamic precedence carries the typed-call gate's reading past the
+    // index list fork (see the conflicts entry) — when both interpretations
+    // complete, the call's `(` names the typed call.
     typed_call_expression: ($) =>
       prec(
         PREC.INDEX,
-        seq(
-          field("function", $._simple_expression),
-          field("type_arguments", $.type_arguments),
-          field("arguments", $.arguments),
+        prec.dynamic(
+          1,
+          seq(
+            field("function", $._simple_expression),
+            field("type_arguments", $.type_arguments),
+            field("arguments", $.arguments),
+          ),
         ),
       ),
 
@@ -1030,6 +1069,12 @@ module.exports = grammar({
         ),
       ),
 
+    // The bracket's index components: one is the common form, a
+    // comma-separated list (`a[i, j]`) rides the same node with the `index`
+    // field repeated — the components are the receiver's `get`/`set`
+    // overload call's arguments in written order. The slice's two-bounds
+    // shape keeps its own rule (a `..` after the first component is the
+    // slice's seam; a list and a slice never mix).
     index_expression: ($) =>
       prec.left(
         PREC.INDEX,
@@ -1037,6 +1082,7 @@ module.exports = grammar({
           field("object", $._simple_expression),
           "[",
           field("index", $._expression),
+          repeat(seq(",", field("index", $._expression))),
           "]",
         ),
       ),
@@ -1047,9 +1093,9 @@ module.exports = grammar({
         seq(
           field("object", $._simple_expression),
           "[",
-          field("start", $._expression),
-          choice("..", "..="),
-          field("end", $._expression),
+          optional(field("start", $._expression)),
+          "..",
+          optional(field("end", $._expression)),
           "]",
         ),
       ),

@@ -2826,3 +2826,68 @@ fn main() -> i32 {
     assert.equal(live, 0);
   });
 });
+
+describe("bounds: many-loop knowledge prefixes", () => {
+  // The generated-source shapes the interval analysis's prefix machinery is
+  // timed on: N sequential for-range loops (no length source at all — the
+  // no-length-knowledge guard skips the whole interval block) and N sequential
+  // build-law push loops (the prefix walk carries roots/lens across loops).
+  // These pin the shapes' exact semantics through the real pipeline; the
+  // pass-level scaling was re-measured over the same generators.
+  function forLoops(n: number): string {
+    const lines: string[] = [];
+    for (let k = 0; k < n; k++) lines.push(`  for k${k} in 0..10 { t = t + k${k}; }`);
+    return `fn main() -> i32 {\n  let mut t: i32 = 0;\n${lines.join("\n")}\n  return t;\n}\n`;
+  }
+
+  function pushLoops(n: number): string {
+    const lines: string[] = [];
+    for (let k = 0; k < n; k++) {
+      lines.push(
+        `  let mut a${k}: Array[i32] = Array.new();\n  let mut j${k}: i32 = 0;\n  while j${k} < 16 { a${k}.push(j${k} + 1); j${k} = j${k} + 1; }\n  t = t + a${k}.len();`,
+      );
+    }
+    return `fn main() -> i32 {\n  let mut t: i32 = 0;\n${lines.join("\n")}\n  return t;\n}\n`;
+  }
+
+  it("many array-free for loops compile and compute the exact checksum", async () => {
+    const n = 64;
+    const result = compile(forLoops(n));
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    assert.equal((instance.exports["main"] as () => number)(), 45 * n);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("many build-law push loops compile and compute the exact checksum", async () => {
+    const n = 32;
+    const result = compile(pushLoops(n));
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    assert.equal((instance.exports["main"] as () => number)(), 16 * n);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("the no-length-knowledge guard leaves mixed array-free and length-reading loops exact", async () => {
+    // A function that carries a length-reading build loop beside array-free
+    // loops must keep both laws: the guard only skips functions with no
+    // length source anywhere, and the array-free loops still run their own
+    // iteration counts.
+    const result = compile(`fn main() -> i32 {
+  let mut t: i32 = 0;
+  for k0 in 0..10 { t = t + k0; }
+  let mut a: Array[i32] = Array.new();
+  let mut j = 0;
+  while j < 16 { a.push(j + 1); j = j + 1; }
+  for v in a { t = t + v; }
+  return t;
+}`);
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    assert.equal((instance.exports["main"] as () => number)(), 45 + 136);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+});

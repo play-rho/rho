@@ -101,6 +101,40 @@ captures), E0005 (string escapes), E0100/E0207 (format specs); the registry
     array's `for` unrolls element-wise — and a third sequence is refused: walk it
     in a nested loop or through std/iter. The one `mut`
     (`for mut a, b in xs, ys`) relaxes both element bindings.
+  - For over an iterator: `for v in it` accepts any value whose type implements the
+    iterator trait — std/iter's `Iterator`, one associated `type Item` and one
+    requirement `fn next(mut self) -> Option[Item]`, the member set a type adopting
+    the trait declares in its impl — and pulls one value at a time: the loop lowers
+    to the `while let` form, the loop's scope owning the iterator as a `mut` binding
+    (every call advances it — a reference-struct iterator writes its cursor through
+    the reference, a value-struct iterator's `mut self` writes the loop's binding
+    back), the first pull running before the condition so the loop tests the answer's
+    tag, and one pull per path back to the loop head — a `continue` pulls the next
+    value exactly like a natural fall-through, so the iterator advances once per
+    iteration whichever way the body flows. The yielded value is bound fresh per
+    iteration (the loop variable owns the round's value alone), `for mut` relaxes the
+    element binding as on every form, and `break`, `continue` and loop labels keep
+    their law. An iterator yielding a value type and one yielding a reference type
+    (a string, a struct) both drive; an iterator yielding a view is refused by the
+    ordinary slice and scope laws, never relaxed for `for` — the trait's own
+    requirement signatures refuse slice returns at the impl (the E0221 family), and
+    a view rooted inside the iterator's fields refuses at the return site that would
+    let it outlive its owner. A generic body bounded by `T: Iterator` drives any
+    implementing type through the bound, the loop variable reading the bound's
+    `Item` projection per instantiation. The builtin sequences keep their
+    specialized lowering — no builtin type implements the iterator trait — and the
+    zip form is not extended to iterators: a zip side whose type implements the
+    trait refuses with the zip voice (an iterator pulls values with no index), and
+    the index bind (`for i, v in it`) refuses the same way the streaming dynamic
+    does — an iterator binds the element alone (E0215). A value iterator's struct
+    literal cannot sit in the iterable position (the parser reads the `{` as the
+    loop body's own): bind it (`let c = Counter { n: 0 }; for v in c`) or build it
+    in a call. The trait carries an associated member, so it has no `dyn` form —
+    dispatch stays compile-time. A type adopting the trait declares `next` in the
+    impl beside any inherent method of the same name: the inherent method neither
+    satisfies the trait nor collides with it, and the trait impl's member is the one
+    the trait reads — `for` and a written call through the bound dispatch it, and
+    the name `next` on the type resolves to it.
   - The loop variable is a fresh immutable binding per iteration. The
     header may relax it: `for mut x in xs` (and `for mut (k, v) in m`)
     declares the element bindings mutable, so the body may write through
@@ -235,6 +269,7 @@ Loosest binds lowest; each row binds tighter than the one above it:
 
 | Level | Operators |
 | --- | --- |
+| 0 | `..`, `..=` (the range seam — see Ranges) |
 | 1 | `\|\|` |
 | 2 | `&&` |
 | 3 | `==`, `!=` |
@@ -245,6 +280,10 @@ Loosest binds lowest; each row binds tighter than the one above it:
 | 8 | `<<`, `>>` |
 | 9 | `+`, `-` |
 | 10 | `*`, `/`, `%` |
+
+Prefix `!` and unary `-` sit above all of them. The range seam (level 0) is the one
+operator looser than `||`: assignment is looser still, so `r = 0..3` assigns the range
+value. The seam's own laws are the Ranges section's.
 
 Prefix `!` and unary `-` sit above all of them. The postfix casts `expr as Type` and
 `expr as? Type` bind tighter than every operator, including unary minus: `-1e21 as i32`
@@ -302,6 +341,67 @@ by zero traps at run time.
   the count itself never widens, so it may be any integer type regardless of the left
   operand, and an integer literal count keeps its own `i32` even next to an `i64`
   left operand.
+
+### Ranges
+
+One spelling, `..` (end exclusive) and `..=` (end inclusive), names one value:
+`0..5`, `0..=5`, and the open forms `..5`, `0..`, `..` and `..=5` whose missing
+endpoint is encoded in the value. `Range` is a compiler-provided value struct of
+four `i32` words — `start`, `end`, `step` and `flags` — resolvable without an
+import, `sizeOf(Range) == 16`, no allocation, riding every value placement a
+`value struct` rides; a user `struct Range` refuses as the duplicate it is. The
+flags word carries the unset-endpoint bits (bit 0 says the start is set, bit 1
+the end); an unset endpoint's word reads as 0 and is ignored until a law below
+gives it a reading. `r.step(n)` answers the same range with step `n`; `r.rev()`
+the reversed walk; `r.len()` the visit count.
+
+- **Precedence.** The seam binds looser than every operator in the table above
+  and tighter than assignment: each endpoint parses at the loosest operator
+  level, so `0..n - 1` is `0..(n - 1)` and `a == b..c == d` parses as
+  `(a == b)..(c == d)` — a type error at the check, never a different grouping.
+- **Unset endpoints.** In a bracket over a sized collection, an unset endpoint
+  resolves to `0` (start) or the collection's length (end) before any walk —
+  `xs[..2]`, `xs[1..]` and `xs[..]` are the closed spellings' sugar. Outside a
+  sized context a range with an unset endpoint has no iteration and no length:
+  the literal spellings (`for x in a..`, `(a..).len()`) refuse at compile time
+  naming the law, and a computed range whose flag says an endpoint is unset
+  raises the invariant trap at the iteration or the `len()` call.
+- **Step zero.** A step of zero is refused: a literal `step(0)` at compile time
+  naming the law, a computed zero by the invariant trap at the walk. The same
+  two voices refuse a step of `i32`'s minimum, whose negation would overflow the
+  reversed walk.
+- **Negative step.** A range with step `s < 0` visits exactly the indices its
+  positive twin `step(-s)` visits, in descending order: the first index is the
+  positive walk's last, each next one `|s|` smaller, down to the positive walk's
+  first. `r.rev()` is `r.step(-1)` on a step-1 range and the reversal of
+  whatever step the range carries otherwise; applying `rev()` twice answers the
+  original walk.
+- **Endpoint overflow.** An endpoint beyond the indexed dimension is the index
+  law's trap in a bracket, naming the endpoint and the length. The iterator
+  computes the next value only when the range's comparison says the walk
+  continues, so no in-range iteration ever computes past the end or overflows:
+  `for i in 0..=2147483647` iterates to the last value and stops.
+- **Inclusive with a step.** An inclusive range with step `s` visits
+  `start + k·s` for every `k` with `start + k·s <= end`; the end itself is
+  visited exactly when `s` divides `end - start` (`(0..=6).step(2)` visits
+  0, 2, 4, 6; `(0..=5).step(2)` visits 0, 2, 4).
+- **`len()`.** `len()` answers the visit count: for a set exclusive span
+  `max(0, ceil((end - start) / step))`, for an inclusive span
+  `max(0, floor((end - start) / step) + 1)`, and a reversed or negatively
+  stepped range answers its positive twin's count. An unset endpoint takes the
+  unset-endpoint law above.
+- **Slice position.** `xs[a..b]` keeps the borrowing-slice meaning and gains
+  the open ends as the sugar for `0` and the collection's length; `..=` is
+  refused there — a slice's end is exclusive. A stepped or inclusive range as a
+  slice of a builtin array, fixed array, buffer or slice refuses, naming the
+  collection method or the dense-array bracket that serves; on a type with
+  `impl Index`, a bracket component that is a range value resolves through the
+  overloads and answers what the overload declares (for the dense array, a
+  view — stepped, reversed and inclusive included).
+- **`for`.** `for x in r` accepts a range value as its iterable — the value
+  walks through the same iterator shape any collection impl serves, allocating
+  nothing — and a range pattern keeps its meaning. A computed range with an
+  unset endpoint takes the unset-endpoint law.
 
 ### Casts: `expr as Type`
 

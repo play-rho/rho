@@ -73,6 +73,36 @@ against the shipped `.d.ts` and refuses a mis-typed call; the exact program
 tsc accepts is the program Node runs; every call leaves
 `liveObjects() === 0`.
 
+### The view-life rules: how long a zero-copy view is yours to read
+
+A byte-buffer result crosses as a copied `Uint8Array` by default; under the
+manifest's `[web.views]` opt-in it crosses as a zero-copy view — the exact
+typed class over module memory — **valid until a call that may grow memory,
+host-owned until `release(view)`**. Read it as "until the next call into the
+module", and know every event that ends an ordinary view, because linear
+memory growing is only one of them:
+
+- **Linear memory grows** — a large parameter allocation, a grow the module
+  makes. The `ArrayBuffer` the view rode detaches (`byteLength` reads 0);
+  the glue re-wraps its own views over the grown memory, and a view handed
+  out after the call sits over the memory current at that call's end.
+- **A buffer's block moves when an alias grows it** — the module keeps a
+  `Bytes` and pushes through it across your calls. The buffer's payload
+  reallocates; the region your view names belongs to someone else, and the
+  bytes there are no longer yours to read.
+- **A freed block is reused by the next allocation of its class** — after
+  your `release(view)` the allocator takes the block back, and a host that
+  reads past `release` reads the next occupant's bytes.
+
+A module built with `fixed-memory` has removed the first class only; no
+view is durable for its sake. A host that must hold a buffer across calls
+takes the numeric handle's `pin()` — it answers the long-lived view
+over a buffer nothing can resize, move or free, in a build whose linear
+memory cannot detach it; in a plain growing-memory build it answers
+`NdError.NotPinnable`, naming the build flag (the ABI reference states the
+rule the glue implements; the numeric surface record, section 17, states it
+for the numeric stack).
+
 Every bundler consumes the installed package as a plain ESM dependency —
 no marker, no redirect: the import resolves through the package's ordinary
 `exports`, and the shipped entry IS the served flavor.
@@ -179,6 +209,58 @@ instance.exports.__rho_live_objects();      // 0 — the command ends clean
 The sample's command body is I/O-free (one source must build on the
 component face too, and that face refuses a WASI import); the status is
 the documented answer: 0 when every internal probe holds, 1 otherwise.
+
+## The shared memory's view: `spanView`
+
+A threads build (`[build].features = ["threads"]`) imports its linear
+memory as a SHARED memory and exports it — one `WebAssembly.Memory` whose
+`buffer` reads back as a `SharedArrayBuffer`, the same object every worker
+instance runs against. Bulk data resident in that memory has a published
+host view, `@rho-libs/kernels`' `shared` unit's `spanView`: the entry
+module spells the one-line wrapper the export is,
+
+```rho
+import "kernels/shared";
+
+pub fn spanView(span: shared.NdSpan) -> i32 {
+  shared.spanView(span)
+}
+```
+
+and names `[abi] canonical = "flat"` in the manifest, so the span crosses
+as its four scalar words (`base`, `byteLen`, `generation`, `arena`) — the
+raw exports call's own arity and the generated glue's plain-object
+argument name the same four fields. A live span answers its base address;
+a stale span (the arena handed the bytes out again; the refusal follows
+the `shared` unit's frame-base rule) answers **0** — the one refusal the
+raw word boundary can spell. The embedder cuts its typed array over the
+shared memory at the answered address with the span's byte length and the
+row's own typed-array class, and that view's bytes ARE the bytes the
+workers wrote — no wasm-side copy, no host-side copy
+(`tools/shared-arena.test.mjs` is the leg: every cell verified through a
+`Float32Array` over the buffer, in-process):
+
+```js
+const base = instance.exports.spanView(base_, byteLen_, generation_, arena_);
+if (base === 0) throw new Error("stale span");
+const view = new Float32Array(memory.buffer, base, byteLen / 4);
+```
+
+**The access rules are stated, not implied**: the host writes a span only
+while no worker runs on it, and reads what a worker published only after
+the publish-then-flag hand-off (the flag's notify included); any other
+host access while workers run is a data race, and this document names it
+as one. A host drops its view when it returns a span to the arena; a
+view kept over a reused span is memory, not a lease — it reads the new
+occupant's bytes. The arena's lifetime and reuse rules, the typed
+refusals and the ordering contract are the `shared` unit's own
+documentation and `spec/reference/atomics.md`'s shared-spans section.
+The engines that run the shared memory are the engine matrix's
+threads-yes rows; a plain wasmtime refuses the shared memory at
+instantiate, so the component and WASI command paths never carry one —
+the atomics-only copying fallback (std/parallel's pool) is the host
+shape for a refused engine, whose cost the committed timing record
+(`lab/results/sharedbuf-arena.json`) names beside the arena path's.
 
 ## The sample's own pins
 

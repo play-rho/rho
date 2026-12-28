@@ -38,6 +38,11 @@ import {
   TRAP_KIND_NEG_LEN,
   TRAP_KIND_MAP_MUTATED,
   TRAP_KIND_BOUNDARY_SPAN,
+  TRAP_KIND_INVARIANT,
+  TRAP_KIND_UNSUPPORTED_SHAPE,
+  TRAP_KIND_BUFFER_CHANGED,
+  TRAP_KIND_DENSE_INDEX_OOB,
+  TRAP_KIND_LIBRARY_BASE,
   TRACE_ENTRY_BYTES,
   TRACE_STACK_BASE,
   TRACE_STACK_COUNT,
@@ -1649,11 +1654,13 @@ export {
   errorsAnchor,
   errorsUrl,
   registryEntry,
+  TRAP_LIBRARY_KINDS,
 } from "./diagnostics.js";
 export type {
   DiagnosticCodeInfo,
   DiagnosticBlockInfo,
   DiagnosticRepro,
+  TrapLibraryKindInfo,
 } from "./diagnostics.js";
 export type * from "./ast.js";
 export type {
@@ -1703,6 +1710,11 @@ export {
   TRAP_KIND_MAP_MUTATED,
   MAP_MUTATED_TRAP_MESSAGE,
   TRAP_KIND_BOUNDARY_SPAN,
+  TRAP_KIND_INVARIANT,
+  TRAP_KIND_UNSUPPORTED_SHAPE,
+  TRAP_KIND_BUFFER_CHANGED,
+  TRAP_KIND_DENSE_INDEX_OOB,
+  TRAP_KIND_LIBRARY_BASE,
   TRAP_SOURCE_NAME,
   TRAP_SOURCE_NAME_CAPACITY,
   TRACE_STACK_BASE,

@@ -56,6 +56,7 @@ import {
   Param,
   Pattern,
   RangeEndpoint,
+  RangeExpr,
   ReturnStmt,
   SliceRest,
   Stmt,
@@ -218,6 +219,18 @@ const RESERVED_PINS: ReadonlyMap<TokenKind, { word: string; pin: string; what: s
   ["Derive", { word: "derive", pin: "a future '#[derive]' pin", what: "attribute '#[derive]'", example: "derived" }],
 ]);
 
+/**
+ * The builtin type spellings an impl block's parameter list refuses by name,
+ * at the parse: `impl [` always begins the block's own parameter list (an
+ * impl target is never a fixed-array type), so a bracket holding one of
+ * these is the near-miss — a stray bracket meant for the target — and the
+ * parser's teaching word fires here, never the checker's late shadow error.
+ */
+const IMPL_PARAM_TYPE_NEAR_MISS: ReadonlySet<string> = new Set([
+  "i32", "i64", "f32", "f64", "bool", "byte", "u32", "u64", "u16", "i8", "i16", "char", "string",
+  "Array", "Map", "Set", "Weak", "Option", "Result", "Bytes", "Slice",
+]);
+
 /** The reserved-word refusal the identifier expectations share, at `span`. */
 function reservedWordMessage(pin: { word: string; pin: string }): string {
   return `'${pin.word}' is a reserved word — reserved for ${pin.pin}`;
@@ -294,6 +307,29 @@ class Parser {
    */
   private static readonly MAX_SPEC_WIDTH = 1024;
   private static readonly MAX_SPEC_PREC = 27;
+
+  /**
+   * The for-header's iterable classification: a literal range spelling (the
+   * parser's RangeExpr node — both bounds written, or an open form whose
+   * unset side refuses at the check naming the unset-endpoint law) keeps the
+   * specialized counter lowering; every other expression is the collection/
+   * range-VALUE iterable (a `Range` value rides the iterator shape at the
+   * check). The zip sides classify through the same helper, so both sequences
+   * keep the one reading.
+   */
+  private static forIterableOf(expr: Expr): ForIterable {
+    if (expr.kind === "RangeExpr") {
+      const range = expr as RangeExpr;
+      return {
+        kind: "range",
+        ...(range.start !== undefined ? { start: range.start } : {}),
+        ...(range.end !== undefined ? { end: range.end } : {}),
+        inclusive: range.inclusive,
+        span: range.span,
+      };
+    }
+    return { kind: "expr", expr };
+  }
 
   private readonly tokens: Token[];
   private readonly diagnostics: Diagnostic[];
@@ -1202,7 +1238,7 @@ class Parser {
     const nameSpan = nameTok?.span ?? this.peek().span;
     // Type parameters are parsed for a clean `]` recovery but always rejected
     // by the checker: monomorphization has no host function to instantiate.
-    const typeParams = this.parseTypeParams();
+    const typeParams = this.parseTypeParams(false);
     const params = this.parseParamList();
 
     let returnType: TypeExpr | undefined;
@@ -1444,21 +1480,27 @@ class Parser {
    * Parse the `[T, U: Draw + Hashable]` type parameter list of a declaration.
    * Returns every parameter's bare name — the plain type parameters AND the
    * `const N: i32` value parameters, in written order — plus the const
-   * parameters' own declarations and, when at least one plain parameter
-   * carries a `: Trait (+ Trait)*` bound, the bounds as written. A `const`
-   * parameter takes no trait bound (its argument is a value the type system
-   * compares, never a type a trait impl satisfies); the `const` keyword and
-   * the `: Type` are its whole head.
+   * parameters' own declarations, the phantom parameters' names (the
+   * contextual `phantom` marker before a plain parameter's name), and, when
+   * at least one plain parameter carries a `: Trait (+ Trait)*` bound, the
+   * bounds as written. A `const` parameter takes no trait bound (its
+   * argument is a value the type system compares, never a type a trait impl
+   * satisfies); the `const` keyword and the `: Type` are its whole head. The
+   * `phantom` marker is legal only in a struct's or an enum's list — the one
+   * declaration family whose appearance law needs the escape — and refused
+   * with the teaching word everywhere else.
    */
-  private parseTypeParams(): {
+  private parseTypeParams(allowPhantom: boolean): {
     names: string[];
     constParams?: ConstParamDecl[];
     bounds?: TypeParamBound[];
+    phantoms?: string[];
   } | undefined {
     if (!this.eat("LBracket")) return undefined;
     const params: string[] = [];
     let constParams: ConstParamDecl[] | undefined;
     let bounds: TypeParamBound[] | undefined;
+    let phantoms: string[] | undefined;
     while (!this.at("RBracket") && !this.atEof()) {
       if (this.at("Const")) {
         this.advance(); // 'const'
@@ -1474,9 +1516,29 @@ class Parser {
         if (!this.eat("Comma")) break;
         continue;
       }
+      // The phantom marker: the contextual word `phantom` before a plain
+      // parameter's name (`struct W[T, phantom M]`). Read as a marker only
+      // when a name follows it — a parameter actually NAMED `phantom`
+      // (`struct W[phantom]`) parses as the name, exactly like every other
+      // contextual keyword in the grammar.
+      let phantom = false;
+      if (this.at("Ident") && this.peek().text === "phantom" && this.peek(1).kind === "Ident") {
+        if (!allowPhantom) {
+          this.error(
+            "the 'phantom' marker belongs to a struct's or an enum's parameter list — a parameter of a fn, a trait or an impl block needs no marker, because the appearance law never runs on it; drop 'phantom' here",
+            this.peek().span,
+          );
+        }
+        phantom = true;
+        this.advance(); // 'phantom'
+      }
       const tok = this.expect("Ident", "type parameter name");
       if (!tok) break;
       params.push(tok.text);
+      if (phantom) {
+        phantoms = phantoms ?? [];
+        phantoms.push(tok.text);
+      }
       if (this.eat("Colon")) {
         const traits: { name: string; nameSpan: Span; assoc?: AssocConstraint[] }[] = [];
         while (!this.at("RBracket") && !this.atEof()) {
@@ -1536,9 +1598,12 @@ class Parser {
       if (!this.eat("Comma")) break;
     }
     this.expect("RBracket", "']'");
-    const out: { names: string[]; constParams?: ConstParamDecl[]; bounds?: TypeParamBound[] } = { names: params };
+    const out: { names: string[]; constParams?: ConstParamDecl[]; bounds?: TypeParamBound[]; phantoms?: string[] } = {
+      names: params,
+    };
     if (constParams !== undefined) out.constParams = constParams;
     if (bounds !== undefined) out.bounds = bounds;
+    if (phantoms !== undefined) out.phantoms = phantoms;
     return out;
   }
 
@@ -1819,7 +1884,7 @@ class Parser {
       // count of its own — and the declaration-time laws (duplicates, const
       // parameters, bounds) live in the checker, the same split the impl
       // methods' own parameters follow.
-      const typeParams = this.parseTypeParams();
+      const typeParams = this.parseTypeParams(false);
       const params = this.parseParamList();
       let returnType: TypeExpr | undefined;
       if (this.eat("Arrow")) {
@@ -1887,6 +1952,23 @@ class Parser {
 
   private parseImplDecl(startSpan: Span, attributes: Attribute[]): ImplDecl {
     this.expect("Impl", "'impl'");
+    // The block's own parameter list (`impl[T: Dtype] NdArray[T]`): the
+    // bounded-impl spelling, the same grammar a struct's or an fn's list
+    // takes (bounds included). The bracket ALWAYS begins the list — an impl
+    // target can never legally be a fixed-array type — so a parameter that
+    // names a builtin type is the near-miss the parser teaches here, never a
+    // late shadow error from the checker.
+    const blockParams = this.parseTypeParams(false);
+    if (blockParams !== undefined) {
+      for (const name of blockParams.names) {
+        if (IMPL_PARAM_TYPE_NEAR_MISS.has(name)) {
+          this.error(
+            `type parameter '${name}' of the impl block shadows the type '${name}' — 'impl [' always begins the block's parameter list ('impl[T: Bound] Target[T]'), because an impl target is never a fixed-array type; the brackets never carry the target`,
+            this.peek().span,
+          );
+        }
+      }
+    }
     const firstType = this.parseTypeExpr();
     let traitName: string | undefined;
     let traitNameSpan: Span | undefined;
@@ -2037,6 +2119,11 @@ class Parser {
       methods,
       span: mergeSpans(startSpan, endSpan),
     };
+    if (blockParams !== undefined) {
+      decl.typeParams = blockParams.names;
+      if (blockParams.constParams !== undefined) decl.constParams = blockParams.constParams;
+      if (blockParams.bounds !== undefined) decl.typeParamBounds = blockParams.bounds;
+    }
     if (assocTypes.length > 0) decl.assocTypes = assocTypes;
     if (assocConsts.length > 0) decl.assocConsts = assocConsts;
     if (attributes.length > 0) decl.attributes = attributes;
@@ -2067,7 +2154,7 @@ class Parser {
     } else {
       this.error("expected 'ext' — the extension block spells 'ext' before its target type", this.peek().span);
     }
-    const typeParams = this.parseTypeParams();
+    const typeParams = this.parseTypeParams(false);
     const targetType = this.parseTypeExpr();
     this.expect("LBrace", "'{'");
     const methods: FnDecl[] = [];
@@ -2131,7 +2218,7 @@ class Parser {
     const nameTok = this.expect("Ident", "function name");
     const name = nameTok?.text ?? RECOVERY_NAME;
     const nameSpan = nameTok?.span ?? this.peek().span;
-    const typeParams = this.parseTypeParams();
+    const typeParams = this.parseTypeParams(false);
     const params = this.parseParamList();
 
     let returnType: TypeExpr | undefined;
@@ -2168,7 +2255,7 @@ class Parser {
     const nameTok = this.expect("Ident", "struct name");
     const name = nameTok?.text ?? RECOVERY_NAME;
     const nameSpan = nameTok?.span ?? this.peek().span;
-    const typeParams = this.parseTypeParams();
+    const typeParams = this.parseTypeParams(true);
 
     this.expect("LBrace", "'{'");
     const fields: StructField[] = [];
@@ -2219,6 +2306,7 @@ class Parser {
       decl.typeParams = typeParams.names;
       if (typeParams.constParams !== undefined) decl.constParams = typeParams.constParams;
       if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
+      if (typeParams.phantoms !== undefined) decl.phantomParams = typeParams.phantoms;
     }
     return decl;
   }
@@ -2228,7 +2316,7 @@ class Parser {
     const nameTok = this.expect("Ident", "enum name");
     const name = nameTok?.text ?? RECOVERY_NAME;
     const nameSpan = nameTok?.span ?? this.peek().span;
-    const typeParams = this.parseTypeParams();
+    const typeParams = this.parseTypeParams(true);
 
     this.expect("LBrace", "'{'");
     const variants: EnumVariant[] = [];
@@ -2295,6 +2383,7 @@ class Parser {
       decl.typeParams = typeParams.names;
       if (typeParams.constParams !== undefined) decl.constParams = typeParams.constParams;
       if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
+      if (typeParams.phantoms !== undefined) decl.phantomParams = typeParams.phantoms;
     }
     return decl;
   }
@@ -3091,7 +3180,7 @@ class Parser {
       };
     }
     if (expr.kind === "IndexExpr") {
-      return { kind: "IndexTarget", object: this.placeObject(expr.object), index: expr.index, span: expr.span };
+      return { kind: "IndexTarget", object: this.placeObject(expr.object), indices: expr.indices, span: expr.span };
     }
     this.error("invalid assignment target", expr.span);
     return undefined;
@@ -3415,14 +3504,17 @@ class Parser {
   /**
    * `for NAME in ITERABLE { BODY }` — or with the element's index bound
    * alongside it, `for I, NAME in ITERABLE { BODY }` (collection iterables
-   * only; the checker rejects the index form on ranges). ITERABLE is either a
-   * range (`a..b` exclusive or `a..=b` inclusive, allowed only here in the
-   * header) or an expression evaluating to an Array[T], Set[T], Map[K, V],
-   * string or Bytes. Ranges are not general expressions, so they never appear
-   * in the AST below a ForStmt header. A comma after the iterable spells the
-   * two-sequence zip form (`for a, b in xs, ys`): the header's two names
-   * re-read as the two element bindings, one per sequence, position-wise to
-   * the shorter side.
+   * only; the checker rejects the index form on ranges). ITERABLE is either
+   * the literal range spelling in the header (`a..b` exclusive or `a..=b`
+   * inclusive — the head spelling that keeps the specialized counter
+   * lowering; an open form like `for x in a..` carries the unset endpoint
+   * and refuses at the check) or an expression evaluating to an Array[T],
+   * Set[T], Map[K, V], string, Bytes — or a range VALUE (the
+   * compiler-provided `Range` struct: a bound range, a stepped or reversed
+   * one), whose iteration rides the iterator shape. A comma after the
+   * iterable spells the two-sequence zip form (`for a, b in xs, ys`): the
+   * header's two names re-read as the two element bindings, one per
+   * sequence, position-wise to the shorter side.
    */
   private parseForStmt(label?: { name: string; nameSpan: Span }): ForStmt {
     const start = this.advance().span; // 'for'
@@ -3477,17 +3569,27 @@ class Parser {
       const brace = this.peek();
       this.error(`expected an iterable after 'in', found ${this.tokenDesc(brace)}`, brace.span);
       iterable = { kind: "expr", expr: { kind: "ErrorExpr", span: brace.span } };
+    } else if (this.at("DotDot") || this.at("DotDotEq")) {
+      // The open-start spelling in the header (`for x in ..b`): the unset
+      // endpoint rides the head's range kind, and the check refuses it
+      // naming the unset-endpoint law (the same voice `for x in a..` gets
+      // from the general range check).
+      const opTok = this.advance();
+      let end: Expr | undefined;
+      if (!this.at("LBrace") && !this.atEof()) {
+        end = this.parseExpr(false, 1, false, false, true);
+      }
+      iterable = {
+        kind: "range",
+        ...(end !== undefined ? { end } : {}),
+        inclusive: opTok.kind === "DotDotEq",
+        span: opTok.span,
+      };
     } else {
       // Struct-literal syntax is off in the header, so `for x in items { }`
       // reads `items` as the iterable and `{ }` as the body.
       const first = this.parseExpr(false);
-      if (this.at("DotDot") || this.at("DotDotEq")) {
-        const opTok = this.advance();
-        const end = this.parseExpr(false);
-        iterable = { kind: "range", start: first, end, inclusive: opTok.kind === "DotDotEq" };
-      } else {
-        iterable = { kind: "expr", expr: first };
-      }
+      iterable = Parser.forIterableOf(first);
     }
 
     // The two-sequence zip form: `for a, b in xs, ys` binds the two names as
@@ -3516,17 +3618,7 @@ class Parser {
         );
       } else {
         const secondParsed = this.parseExpr(false);
-        if (this.at("DotDot") || this.at("DotDotEq")) {
-          const opTok = this.advance();
-          const end = this.parseExpr(false);
-          second = {
-            name: name,
-            nameSpan: nameSpan,
-            iterable: { kind: "range", start: secondParsed, end, inclusive: opTok.kind === "DotDotEq" },
-          };
-        } else {
-          second = { name: name, nameSpan: nameSpan, iterable: { kind: "expr", expr: secondParsed } };
-        }
+        second = { name: name, nameSpan: nameSpan, iterable: Parser.forIterableOf(secondParsed) };
         if (this.at("Comma")) {
           const third = this.advance();
           if (this.at("LBrace")) {
@@ -3735,6 +3827,7 @@ class Parser {
     minPrec = 1,
     allowBraceLit = allowStructLit,
     stmtHead = false,
+    noRange = false,
   ): Expr {
     if (!this.enterNesting(this.peek().span)) {
       return { kind: "ErrorExpr", span: this.peek().span };
@@ -3771,10 +3864,79 @@ class Parser {
       }
       this.depth -= folds;
 
+      // The range operator, the design record's precedence law: `..` and
+      // `..=` bind looser than every operator in the statements reference's
+      // table and tighter than assignment, and each endpoint parses at the
+      // loosest operator level — so `0..n - 1` is `0..(n - 1)` and
+      // `a == b..c == d` is `(a == b)..(c == d)` (a type error at the check,
+      // never a different grouping). The check fires only at the loosest
+      // level (minPrec <= 1): an operand-position parse (every binary right
+      // operand arrives at prec + 1 >= 2) leaves the `..` for the enclosing
+      // level, which is what makes the loosest binding hold. `noRange` marks
+      // the positions that consume the range spelling themselves — the
+      // bracket's component (whose `..` is the slice seam) and a range's own
+      // endpoints (a range has exactly two endpoints; a third is the pointed
+      // error the tail reports). The tail is its own method so this frame
+      // keeps the nesting guard's budget: the parenthesized recursion's
+      // frames stay exactly as wide as the guard assumed when it sized the
+      // 600-level budget against the JS stack.
+      if (!noRange && minPrec <= 1 && (this.at("DotDot") || this.at("DotDotEq"))) {
+        return this.parseRangeTail(left, allowStructLit, allowBraceLit);
+      }
+
       return left;
     } finally {
       this.leaveNesting();
     }
+  }
+
+  /**
+   * The range operator's own parse, in its own frame (see parseExpr's note):
+   * the endpoint parses at the loosest operator level with ranges disabled
+   * (a range has exactly two endpoints; a third `..` is the pointed error),
+   * and the open forms leave the missing side unset (the slice-bound sugar
+   * or the check's unset-endpoint refusal).
+   */
+  private parseRangeTail(left: Expr, allowStructLit: boolean, allowBraceLit: boolean): Expr {
+    const opTok = this.advance();
+    this.depth++;
+    if (this.depth > Parser.MAX_NESTING_DEPTH) {
+      this.reportDepthOverflow(opTok.span);
+      this.synchronizeDepthOverflow();
+      return left;
+    }
+    let end: Expr | undefined;
+    if (
+      !this.at("RBracket") &&
+      !this.at("RBrace") &&
+      !this.at("RParen") &&
+      !this.at("Comma") &&
+      !this.at("Semi") &&
+      !this.at("LBrace") &&
+      !this.atEof()
+    ) {
+      end = this.parseExpr(allowStructLit, 1, allowBraceLit, false, true);
+    }
+    this.depth--;
+    const range: Expr = {
+      kind: "RangeExpr",
+      start: left,
+      ...(end !== undefined ? { end } : {}),
+      inclusive: opTok.kind === "DotDotEq",
+      span: mergeSpans(left.span, (end ?? opTok).span),
+    };
+    // A range has exactly two endpoints: another `..` after the second one
+    // has no reading (`a..b..c`), so it refuses pointed instead of leaving
+    // the tail to a bare "missing semicolon" report.
+    if (this.at("DotDot") || this.at("DotDotEq")) {
+      this.error(
+        "a range has exactly two endpoints — write 'a..b' or 'a..=b'; nest the walks or use two ranges instead of chaining '..'",
+        this.peek().span,
+      );
+      this.advance();
+      this.parseExpr(allowStructLit, 1, allowBraceLit, false, true);
+    }
+    return range;
   }
 
   /** Reports the nesting diagnostic once, at the construct that overflowed. */
@@ -3790,6 +3952,31 @@ class Parser {
   }
 
   private parsePrefixExpr(allowStructLit: boolean, allowBraceLit: boolean, stmtHead = false): Expr {
+    if (this.at("DotDot") || this.at("DotDotEq")) {
+      // The open-start value spelling (`..b`, `..=b`): the unset start rides
+      // the RangeExpr, and the check's unset-endpoint law refuses it wherever
+      // no sized bracket supplies the reading. The pattern grammar is its own
+      // parse (RangePat), so this prefix fires in expression positions only.
+      const opTok = this.advance();
+      let end: Expr | undefined;
+      if (
+        !this.at("RBracket") &&
+        !this.at("RBrace") &&
+        !this.at("RParen") &&
+        !this.at("Comma") &&
+        !this.at("Semi") &&
+        !this.at("LBrace") &&
+        !this.atEof()
+      ) {
+        end = this.parseExpr(allowStructLit, 1, allowBraceLit, false, true);
+      }
+      return {
+        kind: "RangeExpr",
+        ...(end !== undefined ? { end } : {}),
+        inclusive: opTok.kind === "DotDotEq",
+        span: mergeSpans(opTok.span, (end ?? opTok).span),
+      };
+    }
     if (this.at("Comptime")) {
       // The compile-time evaluation prefix: `comptime f(args)`. The operand
       // is the prefix expression that follows — the postfix loop completes
@@ -3917,61 +4104,20 @@ class Parser {
       if (this.at("LBracket")) {
         this.advance();
         // Slicing: `xs[start..end]` — a DotDot inside the brackets makes the
-        // postfix a range view. The designed surface spells BOTH bounds; the
-        // open forms (`xs[..end]`, `xs[start..]`, `xs[..]`) are not part of
-        // it, so each is a pointed syntax error naming the one legal shape.
+        // postfix a range view. The design record's slice law admits the open
+        // ends as the sugar for `0` and the collection's length (`xs[..end]`,
+        // `xs[start..]`, `xs[..]`): each builds the same SliceExpr with the
+        // missing bound `undefined` (the checker and the borrowing lowering
+        // resolve it before any walk). `..=` has no slice reading anywhere —
+        // a slice's end is exclusive, the record's own law — so the literal
+        // spelling refuses pointed naming it (a range value with an
+        // inclusive end rides the impl-Index overload surface through a
+        // binding or a parenthesized value instead).
         if (this.at("DotDot") || this.at("DotDotEq")) {
           const opTok = this.advance();
-          this.error(
-            opTok.kind === "DotDotEq"
-              ? "a slice takes exactly two bounds — write 'xs[start..end]' (exclusive end); open bounds are not part of the slice surface"
-              : "a slice takes exactly two bounds — write 'xs[start..end]'; open bounds ('xs[..end]', 'xs[start..]', 'xs[..]') are not part of the slice surface",
-            opTok.span,
-          );
-          let depth = 1;
-          while (depth > 0 && !this.atEof()) {
-            const kind = this.advance().kind;
-            if (kind === "LBracket") depth++;
-            if (kind === "RBracket") depth--;
-          }
-          expr = { kind: "ErrorExpr", span: this.prev().span };
-          continue;
-        }
-        const index = this.parseExpr(true);
-        // A comma inside the brackets is one thing only: a leftover explicit
-        // type-argument list whose entries do not spell types (`f[1, 2](x)` —
-        // a list that does spell types is the typed-call gate above). Indexing
-        // takes a single index, so say what fits which reading and skip the
-        // rest.
-        if (this.at("Comma")) {
-          this.error(
-            "expected ']' after the index; brackets before a '(' read as explicit type arguments ('f[T](...)' — every entry a type), so a comma here is never an index; if this meant indexing, write one expression: 'a[i]'",
-            this.peek().span,
-          );
-          let depth = 1;
-          while (depth > 0 && !this.atEof()) {
-            const kind = this.advance().kind;
-            if (kind === "LBracket") depth++;
-            if (kind === "RBracket") depth--;
-          }
-          expr = { kind: "ErrorExpr", span: this.prev().span };
-          continue;
-        }
-        // `xs[a..b]`: the DotDot after the first bound turns the postfix into
-        // a slice. `..=` has no meaning here (the bounds law is a runtime
-        // trap, not a pattern range), so it is refused with the same pointed
-        // message as the open forms. A missing end bound after the `..`
-        // reports through the same message instead of a bare "expected
-        // expression", so every malformed range names the designed surface.
-        if (this.at("DotDot") || this.at("DotDotEq")) {
-          const opTok = this.advance();
-          // `..=` has no slice reading (the bounds law is a runtime trap on
-          // an exclusive end, not a pattern range), so it refuses here too.
-          if (opTok.kind === "DotDotEq" || this.at("RBracket") || this.at("DotDot") || this.at("DotDotEq")) {
+          if (opTok.kind === "DotDotEq") {
             this.error(
-              opTok.kind === "DotDotEq"
-                ? "a slice takes exactly two bounds — write 'xs[start..end]' (the end is always exclusive); '..=' belongs to range patterns, not slices"
-                : "a slice takes exactly two bounds — write 'xs[start..end]'; open bounds ('xs[..end]', 'xs[start..]', 'xs[..]') are not part of the slice surface",
+              "'..=' has no slice reading — a slice's end is exclusive (the design record's slice law); write 'xs[start..end]' for the borrowing view",
               opTok.span,
             );
             let depth = 1;
@@ -3983,13 +4129,158 @@ class Parser {
             expr = { kind: "ErrorExpr", span: this.prev().span };
             continue;
           }
-          const end = this.parseExpr(true);
+          // `xs[..end]` / `xs[..]`: the open start. A trailing `..=`-shaped
+          // tail after the empty start is the same exclusive-end refusal.
+          if (this.at("DotDot") || this.at("DotDotEq")) {
+            this.error(
+              this.at("DotDotEq")
+                ? "'..=' has no slice reading — a slice's end is exclusive (the design record's slice law); write 'xs[start..end]' for the borrowing view"
+                : "a slice takes exactly two bounds — write 'xs[start..end]' with the open ends as the sugar ('xs[..end]', 'xs[start..]', 'xs[..]')",
+              this.peek().span,
+            );
+            let depth = 1;
+            while (depth > 0 && !this.atEof()) {
+              const kind = this.advance().kind;
+              if (kind === "LBracket") depth++;
+              if (kind === "RBracket") depth--;
+            }
+            expr = { kind: "ErrorExpr", span: this.prev().span };
+            continue;
+          }
+          let openEnd: Expr | undefined;
+          if (!this.at("RBracket") && !this.atEof()) {
+            openEnd = this.parseExpr(true, 1, true, false, true);
+          }
+          const rBracket = this.expect("RBracket", "']' after the slice's bounds");
+          expr = {
+            kind: "SliceExpr",
+            object: expr,
+            ...(openEnd !== undefined ? { end: openEnd } : {}),
+            span: mergeSpans(expr.span, rBracket?.span ?? this.prev().span),
+          };
+          steps++;
+          this.depth++;
+          if (this.depth > Parser.MAX_NESTING_DEPTH) {
+            this.reportDepthOverflow(expr.span);
+            this.synchronizeDepthOverflow();
+            break;
+          }
+          continue;
+        }
+        // The bracket's component parse leaves the `..` seam for the postfix
+        // (`noRange`): `xs[a..b]` is the two-bound slice, not an index whose
+        // component is a range VALUE — the range-value reading belongs to
+        // the impl-Index overload surface, spelled with a bound value
+        // (`xs[r]`) or a parenthesized literal, and the checker resolves it
+        // there.
+        const index = this.parseExpr(true, 1, true, false, true);
+        // A comma inside the brackets continues the index list (`a[i, j]`,
+        // `a[i, j, k]`): the components ride the IndexExpr in written order,
+        // and the checker lowers a two-or-more list as the receiver's
+        // `get`/`set` call with the components as its arguments. The
+        // typed-call gate above runs FIRST exactly as before, so a bracket
+        // list whose entries spell types and sits directly before the call's
+        // `(` stays the explicit-type-argument reading (`f[T, U](x)`) — this
+        // loop parses only what that gate rewound.
+        const indices: Expr[] = [index];
+        while (this.at("Comma")) {
+          const comma = this.advance();
+          if (this.at("RBracket") || this.atEof()) {
+            this.error(
+              "an index list names one expression per component — write the next index after the ',' (no trailing comma: 'a[i, j]')",
+              comma.span,
+            );
+            let depth = 1;
+            while (depth > 0 && !this.atEof()) {
+              const kind = this.advance().kind;
+              if (kind === "LBracket") depth++;
+              if (kind === "RBracket") depth--;
+            }
+            expr = { kind: "ErrorExpr", span: this.prev().span };
+            continue;
+          }
+          indices.push(this.parseExpr(true, 1, true, false, true));
+          // The two-bounds slice reads ONE range in its own bracket — a list
+          // and a slice do not mix (`a[i, j..k]` is neither an index list nor
+          // a slice), so the `..` after a later component refuses with the
+          // slice surface named.
+          if (this.at("DotDot") || this.at("DotDotEq")) {
+            const opTok = this.advance();
+            this.error(
+              opTok.kind === "DotDotEq"
+                ? "'..=' has no slice reading — a slice's end is exclusive (the design record's slice law); a list and a slice do not mix, and an inclusive range value rides the impl-Index overload surface through a binding"
+                : "a slice takes exactly two bounds in its own bracket — write 'xs[start..end]'; an index list and a slice do not mix",
+              opTok.span,
+            );
+            let depth = 1;
+            while (depth > 0 && !this.atEof()) {
+              const kind = this.advance().kind;
+              if (kind === "LBracket") depth++;
+              if (kind === "RBracket") depth--;
+            }
+            expr = { kind: "ErrorExpr", span: this.prev().span };
+            continue;
+          }
+        }
+        // `xs[a..b]`: the DotDot after the first bound turns the postfix into
+        // a slice, the open end (`xs[start..]`) included. `..=` has no slice
+        // reading (the design record's slice law: a slice's end is
+        // exclusive), so it refuses pointed; a second `..` after the seam is
+        // the two-endpoint law's own refusal.
+        if (this.at("DotDot") || this.at("DotDotEq")) {
+          const opTok = this.advance();
+          if (opTok.kind === "DotDotEq") {
+            this.error(
+              "'..=' has no slice reading — a slice's end is exclusive (the design record's slice law); write 'xs[start..end]' for the borrowing view, or ride an inclusive range value through the impl-Index overload surface with a binding",
+              opTok.span,
+            );
+            let depth = 1;
+            while (depth > 0 && !this.atEof()) {
+              const kind = this.advance().kind;
+              if (kind === "LBracket") depth++;
+              if (kind === "RBracket") depth--;
+            }
+            expr = { kind: "ErrorExpr", span: this.prev().span };
+            continue;
+          }
+          if (this.at("DotDot") || this.at("DotDotEq")) {
+            this.error(
+              "a range has exactly two endpoints — write 'xs[start..end]'; the slice takes one '..' between its bounds",
+              this.peek().span,
+            );
+            let depth = 1;
+            while (depth > 0 && !this.atEof()) {
+              const kind = this.advance().kind;
+              if (kind === "LBracket") depth++;
+              if (kind === "RBracket") depth--;
+            }
+            expr = { kind: "ErrorExpr", span: this.prev().span };
+            continue;
+          }
+          let end: Expr | undefined;
+          if (!this.at("RBracket") && !this.atEof()) {
+            end = this.parseExpr(true, 1, true, false, true);
+          }
+          if (this.at("DotDot") || this.at("DotDotEq")) {
+            this.error(
+              "a range has exactly two endpoints — the slice takes one '..' between its bounds",
+              this.peek().span,
+            );
+            let depth = 1;
+            while (depth > 0 && !this.atEof()) {
+              const kind = this.advance().kind;
+              if (kind === "LBracket") depth++;
+              if (kind === "RBracket") depth--;
+            }
+            expr = { kind: "ErrorExpr", span: this.prev().span };
+            continue;
+          }
           const rBracket = this.expect("RBracket", "']' after the slice's end bound");
           expr = {
             kind: "SliceExpr",
             object: expr,
             start: index,
-            end,
+            ...(end !== undefined ? { end } : {}),
             span: mergeSpans(expr.span, rBracket?.span ?? this.prev().span),
           };
           steps++;
@@ -4005,7 +4296,7 @@ class Parser {
         expr = {
           kind: "IndexExpr",
           object: expr,
-          index,
+          indices,
           span: mergeSpans(expr.span, rBracket?.span ?? this.prev().span),
         };
         steps++;

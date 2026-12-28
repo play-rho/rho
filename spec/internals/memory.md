@@ -99,6 +99,20 @@ valid, so the instance is safe to call again — what may be half-changed is
 the program's LOGICAL state (an interrupted sort's permutation, a loop's
 progress), never the heap.
 
+**The record names the failure class, and the library kinds name theirs.**
+The record's kind word is the ABI's vocabulary (`spec/abi.md`, the trap
+record's table): kinds 1-13 are the compiler's own checked operations, and
+kinds 14-17 are the LIBRARY kinds — the closed set the std trap entry
+(`std/trap`'s `raise`) takes (14 the library invariant failed, 15 the
+unsupported shape, 16 the buffer changed under a callback, 17 the dense
+index out of range). The library kinds spend all three operand words on
+their own, so their trap site rides the record's message-pointer word with
+the message-length word staying 0 — a message is not part of the record;
+the rendered operands and the panic hook speak, and the site resolves to
+file:line:col the way every other kind's offset word does. The entry is
+for a caller's program bug of the class an index form already is; input a
+caller can validate is a typed error and never takes this door.
+
 **The leak is an upper bound the host can read.** Every export entry —
 `main` and every `pub fn` export, the same instance-entry set that resets
 the stack budget and the trace count — records the live-object count into

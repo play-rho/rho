@@ -130,6 +130,10 @@ function fixtureArg(spelled: string, subs: Record<string, string>): string {
   switch (t) {
     case "i32":
     case "byte":
+    case "i8":
+    case "i16":
+    case "u16":
+    case "u32":
       return "1";
     case "i64":
       return "1i64";

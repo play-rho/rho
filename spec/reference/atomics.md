@@ -89,6 +89,68 @@ an 8-aligned address. A misaligned wide cell traps in the engine with the
 located record naming the site — the region's immortal words are laid out
 by the program, and the alignment is part of laying them out.
 
+## The shared spans: plain access over the arena's bulk data
+
+The atomics are the region's COORDINATION surface. The region's BULK
+data — numeric buffers resident where workers and the host reach them —
+has its own surface, `@rho-libs/kernels`' `shared` unit, and its own
+access law:
+
+- **The arena.** `SharedArena` lays the arena over a range of the region
+  the caller chose and hands out spans of it: 16-aligned hand-outs
+  rounded to 16 bytes (a lane window at a span start takes the aligned
+  hint), a frame-reset lifetime (`reset()` reclaims every span at once;
+  the owning thread's call — a `SharedArena` handle is a heap object and
+  heap objects never cross a thread), no per-span free. A full data area
+  answers `KerErr.ArenaFull`; so does a hand-out at the counter's wrap
+  point.
+- **The reuse law.** The arena counts its hand-outs in a generation
+  counter that increases by one per hand-out and never reuses a value
+  (the counter is the region's lifetime count — a re-laid arena adopts
+  the cell it finds). `reset()` records the serial the reclaim passes as
+  the frame base, and a span is live iff its generation is past it: the
+  current frame's spans coexist (a bump hands out disjoint ranges),
+  every span of a reclaimed frame reads stale, and an access through a
+  stale span answers the typed refusal (`KerErr.SpanStale` at the
+  checked doors; `spanView`, the host door, answers 0) — never a
+  dangling access.
+- **The operations.** The spans' bytes move through the typed scalar
+  loads and stores over raw addresses (`kernels/shared`'s
+  `loadI8..loadF64`, `storeI8..storeF64`) and the 16-byte lane windows —
+  one PLAIN wasm load or store each, any byte offset, the float widths
+  moving the bits with no conversion step beside the memory access.
+  These are NOT atomics and need none: plain accesses to disjoint
+  ranges need no atomic, and the frame's spans are disjoint by
+  construction.
+- **The ordering law.** Plain is sound because every cross-worker
+  ordering a protocol relies on is carried by a sequentially consistent
+  flag pair: publish-then-flag — the data stores, THEN the flag store,
+  THEN the notify — and the notify is load-bearing (a store alone never
+  wakes a parked waiter; `tests/threads/pattern-lost-wake.rho` stages
+  the reversed order as a fast named watchdog trap). A reader that
+  observed the flag store observes every plain store the publisher made
+  before it, so the plain accesses BETWEEN two flags are ordered by the
+  flags' total order and none of them races. Plain accesses to
+  INTERSECTING ranges from two threads with no flag between them are a
+  data race, and nothing licenses one; two spans of one arena follow the
+  intersecting-address-ranges overlap law (a kernel whose input and
+  output spans intersect copies the read side first; a range-parallel
+  split gives one output range to exactly one worker).
+- **The host's door.** `spanView(span)` is the arena's export: a live
+  span answers its base address, a stale span answers 0. The host cuts
+  its typed array over the shared memory at the answered address (the
+  embedder recipe lives in `docs/hosts.md`), and the access rules are
+  stated there with it: the host writes a span only while no worker runs
+  on it, reads what a worker published only after the publish-then-flag
+  hand-off, and anything else is a data race.
+- **The engines.** The threads-yes rows of `docs/engine-matrix.md`'s
+  grid run every shape here (Node in-process, the Chromium and Firefox
+  families); a plain wasmtime refuses the shared memory at instantiate,
+  so a host on the refused side has no shared span at all — the
+  atomics-only copying fallback (std/parallel's pool) is the path whose
+  cost `lab/results/sharedbuf-arena.json`'s copying legs measure against
+  the arena path.
+
 ## Where the proofs live
 
 The orderings law's two-worker proof (`tests/threads/orderings.rho`, run by

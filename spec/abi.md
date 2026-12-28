@@ -577,6 +577,27 @@ operands and the message pointer/length pair:
 | 11 | Map/Set mutated during iteration | the recorded generation | the counter read | the loop's site | the fixed message "map changed during iteration" |
 | 12 | unbound optional extern | 0 | 0 | the call site | the message naming the extern: "unbound optional extern 'ns.name'" |
 | 13 | invalid boundary span | the span's start address | the refused byte length | the boundary declaration the crossing rode | 0 |
+| 14 | library invariant failed (the std trap entry's `TrapKind.InvariantFailed`) | the use's first operand | the use's second operand | the use's third operand (0 where the kind carries a pair) | the trap site's source offset (msgLen stays 0) |
+| 15 | library unsupported shape (`TrapKind.UnsupportedShape`) | the first offending axis | lenA: one shape's length along it | lenB: the other's | the trap site's source offset (msgLen stays 0) |
+| 16 | library buffer changed under a callback (`TrapKind.BufferChanged`) | the expected length | the found length | 0 | the trap site's source offset (msgLen stays 0) |
+| 17 | library dense index out of range (`TrapKind.DenseIndexOob`) | the offending index | the axis's length | the axis in its low half, the rank in its high half (both lossless below 65,536) | the trap site's source offset (msgLen stays 0) |
+
+The four LIBRARY kinds (14-17) are the closed set the std trap entry
+(`std/trap`'s `raise`) takes — the sanctioned door a library raises a trap
+through, for a caller's program bug of the class an index form already is
+(a shape broadcasting cannot resolve, an arity the rank refuses, a buffer
+that changed under a callback, a dense index past its axis). The entry
+carries no message — a message is not part of the record: the host's
+rendered operands and the panic hook speak — and since the kinds spend all
+three operand words on their own, their trap site moves to the
+message-pointer word (the message-length word stays 0); every host that
+renders a record resolves that word to file:line:col the same way it
+resolves the offset word of every other kind. The entry's call lowers as
+the record fill itself (the call never becomes a call), so a kind outside
+the closed set is a type error at the argument and the entry has no
+first-class value form (E0253): a dispatch could not name a site. Input a
+caller can validate never takes this door — that is a typed error
+(`docs/errors.md`, the entry's kinds section).
 
 The record is write-on-trap within a call: nothing resets it while a call
 runs, and the bytes survive the trap for the host to read — the trap
@@ -818,6 +839,20 @@ result reads back 4294967295 for the all-ones word, never -1, and the
 validation refuses the signed spelling on the way in. An i64 parameter
 accepts a safe integer number (inside the i64 range by construction) and
 the glue converts with `BigInt(v)` before anything crosses.
+
+**The value struct as a parameter, published.** The flat wire's
+value-struct expansion is the shared memory's host door: a threads build
+whose entry module spells `pub fn spanView(span: shared.NdSpan) -> i32`
+under `[abi] canonical = "flat"` exports the door at arity 4 — the span's
+own fields, one scalar word each — and answers a live span's base
+address in the shared linear memory (a stale span answers 0). The host
+cuts its typed array over the memory at the answered address; the
+access rules (write only while no worker runs on the span, read only
+after the publish-then-flag hand-off) are the `shared` unit's law,
+stated in `docs/hosts.md`'s door section. The door is why the value
+struct's flat expansion exists as a parameter form at an export — the
+words are the boundary's, no heap object crosses, and the glue's
+plain-object argument spells the same four fields.
 
 **The Result mode law.** An export's `Result` answers the throw law by
 default — the Err tag throws the `RhoError`, its `payload` the converted

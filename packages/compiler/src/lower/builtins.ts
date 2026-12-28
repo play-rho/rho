@@ -17,6 +17,7 @@ import {
   IrUnOp,
   OPTION_NONE_TRAP_MESSAGE,
   TRAP_KIND_ASSERT,
+  TRAP_KIND_INVARIANT,
   TRAP_KIND_OPTION_NONE,
 } from "../ir.js";
 import {
@@ -24,6 +25,7 @@ import {
   EnumType,
   RhoType,
   WasmVal,
+  fieldAt,
   isHeap,
   wasmOf,
 } from "../types.js";
@@ -40,7 +42,7 @@ import {
 } from "./shared.js";
 import type { LowererCtor } from "./core.js";
 import { emitHalfToF32, emitHalfFromF32 } from "./halffloat.js";
-import { SIMD_V128_METHODS, SimdOp } from "../checker/surfaces.js";
+import { SIMD_V128_METHODS, SimdOp, scalarMemFormWidth } from "../checker/surfaces.js";
 
 /**
  * The surface's camelCase SimdOp names and the IR's snake_case binop names
@@ -280,7 +282,7 @@ return class extends Base {
         let done = 1;
         for (const plan of this.check.asyncFrames.values()) {
           if (plan.valueStruct.def.typeId === (argType as { def: { typeId: number } }).def.typeId) {
-            const field = plan.valueStruct.def.fields.find((f) => f.name === "__state");
+            const field = fieldAt(plan.valueStruct.def, "__state");
             stateOffset = field !== undefined ? field.offset : -1;
             done = plan.awaits.length + 1;
             break;
@@ -488,10 +490,18 @@ return class extends Base {
       // below keeps the site well-formed when a value slot expected one.
       case "raw_load32":
       case "raw_load64":
+      case "raw_load16":
       case "raw_load8":
+      case "raw_loadf32":
+      case "raw_loadf64":
+      case "raw_loadv128":
       case "raw_store32":
       case "raw_store64":
+      case "raw_store16":
       case "raw_store8":
+      case "raw_storef32":
+      case "raw_storef64":
+      case "raw_storev128":
       case "raw_mem_size":
       case "raw_mem_grow":
       case "raw_bytes_ptr": {
@@ -887,6 +897,61 @@ return class extends Base {
         );
         return;
       }
+      // Typed scalar loads/stores over byte storage: runtime helper CALLS in
+      // the IR (the window shapes' own law), so every downstream pass —
+      // bounds elision, receiver borrowing, loop hoisting, address strength
+      // reduction — sees them through the ordinary call law. The emitter
+      // expands each site in place (the width's check + ONE wasm load/store),
+      // so no runtime body ever ships. All three carriers share the one
+      // helper family — the +12 length / +20 data-pointer header law Bytes,
+      // Array[byte] and a slice view's owner word all keep — and the slice
+      // site's own view check (`emitSliceWindowParts`, the view's length and
+      // the form's width) precedes the UNCHECKED helper over (owner,
+      // start + off) with a borrowed receiver, the element access's own law.
+      // Offsets stay BYTE offsets on every carrier: no stride multiplies —
+      // the access is the same one instruction wherever the width lands.
+      case "scalar_load": {
+        const args = evalArgs();
+        const form = info.scalarForm!;
+        const unchecked = info.simdOver === "array_unchecked" || info.simdOver === "bytes_unchecked" || info.simdOver === "slice_unchecked";
+        if (info.simdOver === "slice" || info.simdOver === "slice_unchecked") {
+          const width = scalarMemFormWidth(form);
+          const { owner, addr } = this.emitSliceWindowParts(args[0]!, args[1]!, expr.span, width, !unchecked);
+          const call: IrInstr =
+            dst !== undefined && dst.wasm !== "none"
+              ? { k: "call", dst: dst.index, func: `rho_bytes_load_${form}_unchecked`, args: [owner.index, addr.index], borrowRecv: true, span: expr.span }
+              : { k: "call", func: `rho_bytes_load_${form}_unchecked`, args: [owner.index, addr.index], borrowRecv: true, span: expr.span };
+          this.emit(call);
+          return;
+        }
+        emitCall(
+          `rho_bytes_load_${form}${unchecked ? "_unchecked" : ""}`,
+          [args[0]!.index, args[1]!.index],
+          undefined,
+          undefined,
+          expr.span,
+        );
+        return;
+      }
+      case "scalar_store": {
+        const args = evalArgs();
+        const form = info.scalarForm!;
+        const unchecked = info.simdOver === "array_unchecked" || info.simdOver === "bytes_unchecked" || info.simdOver === "slice_unchecked";
+        if (info.simdOver === "slice" || info.simdOver === "slice_unchecked") {
+          const width = scalarMemFormWidth(form);
+          const { owner, addr } = this.emitSliceWindowParts(args[0]!, args[1]!, expr.span, width, !unchecked);
+          this.emit({ k: "call", func: `rho_bytes_store_${form}_unchecked`, args: [owner.index, addr.index, args[2]!.index], borrowRecv: true, span: expr.span });
+          return;
+        }
+        emitCall(
+          `rho_bytes_store_${form}${unchecked ? "_unchecked" : ""}`,
+          [args[0]!.index, args[1]!.index, args[2]!.index],
+          undefined,
+          undefined,
+          expr.span,
+        );
+        return;
+      }
       // The classification methods answer bool from the IEEE categories, with
       // the laws pinned on FLOAT_CLASS_OPS in checker.ts: `isNaN` is f != f
       // (exact for every NaN payload, false for ±0); the other three compare
@@ -1189,6 +1254,168 @@ return class extends Base {
       //   arm, okOr's both arms, unwrapOr has none) is built with
       //   `emitAllocEnum`, the exact shape `?` emits, so allocation consumes
       //   its payload and the RC discipline needs no new IR.
+      // The range value's `len()` (the record's len law): the walk-entry
+      // invariants first — both endpoints set (flags bits 0 and 1), the step
+      // not zero and not i32's minimum — raising the library invariant trap
+      // (kind 14, the std/trap entry's closed set) at the call, the record
+      // carrying the range's flags word and step word. Then the visit count,
+      // computed in i64 end to end so no span arithmetic overflows: the
+      // exclusive span answers max(0, ceil((end-start)/|step|)), the
+      // inclusive one max(0, trunc((end-start)/|step|) + 1) — a negatively
+      // stepped range answers its positive twin's count (the record's
+      // negative-step law) — and a count past i32's range is the invariant
+      // trap too (the visit count does not fit the answer's words). The
+      // branchless forms keep every compare exact; the call allocates
+      // nothing.
+      case "range_len": {
+        const args = evalArgs();
+        if (dst === undefined || dst.wasm === "none") return;
+        const recv = args[0]!;
+        const member = (index: number, name: string): IrLocal => {
+          const t = this.newTemp(I32_TYPE, name);
+          this.emit({ k: "groupGet", dst: t.index, src: recv.index, member: index, wasm: "i32" });
+          return t;
+        };
+        const startT = member(0, "rangeLenStart");
+        const endT = member(1, "rangeLenEnd");
+        const stepT = member(2, "rangeLenStep");
+        const flagsT = member(3, "rangeLenFlags");
+
+        // The invariant row: unset endpoints, step zero, step i32 minimum.
+        const maskT = this.newTemp(I32_TYPE, "rangeLenMask");
+        this.emit({ k: "binop", dst: maskT.index, op: "and", wasm: "i32", lhs: flagsT.index, rhs: this.emitConstI32(3, "rangeLenBits").index });
+        const unsetT = this.newTemp(I32_TYPE, "rangeLenUnset");
+        this.emit({ k: "binop", dst: unsetT.index, op: "ne", wasm: "i32", lhs: maskT.index, rhs: this.emitConstI32(3, "rangeLenSet").index });
+        const zeroT = this.newTemp(I32_TYPE, "rangeLenZero");
+        this.emit({ k: "binop", dst: zeroT.index, op: "eq", wasm: "i32", lhs: stepT.index, rhs: this.emitConstI32(0, "rangeLenZero2").index });
+        const minT = this.newTemp(I32_TYPE, "rangeLenMin");
+        this.emit({ k: "binop", dst: minT.index, op: "eq", wasm: "i32", lhs: stepT.index, rhs: this.emitConstI32(-2147483648, "rangeLenMinC").index });
+        const badLow = this.newTemp(I32_TYPE, "rangeLenBad1");
+        this.emit({ k: "binop", dst: badLow.index, op: "or", wasm: "i32", lhs: unsetT.index, rhs: zeroT.index });
+        const badT = this.newTemp(I32_TYPE, "rangeLenBad");
+        this.emit({ k: "binop", dst: badT.index, op: "or", wasm: "i32", lhs: badLow.index, rhs: minT.index });
+        this.emit({
+          k: "if",
+          cond: badT.index,
+          then: [
+            {
+              k: "call",
+              func: "__rho_trap",
+              args: [
+                this.emitConstI32(TRAP_KIND_INVARIANT, "rangeLen.kind").index,
+                flagsT.index,
+                stepT.index,
+                this.emitConstI32(0, "rangeLen.noC").index,
+                this.emitConstI32(expr.span.start, "rangeLen.site").index,
+                this.emitConstI32(0, "rangeLen.noMsg").index,
+              ],
+            },
+          ],
+          else: [],
+        });
+
+        // The i64 math: |step| branchless (safe past the invariant row),
+        // the span, the two counts, the inclusive/exclusive select, the
+        // overflow row, the conversion.
+        const i32T: RhoType = { kind: "prim", name: "i32", wasm: "i32", heap: false };
+        const i64T: RhoType = { kind: "prim", name: "i64", wasm: "i64", heap: false };
+        const widen = (dst: IrLocal, src: IrLocal): void => {
+          this.emit({ k: "convert", dst: dst.index, src: src.index, from: i32T, to: i64T });
+        };
+        const narrow = (dst: IrLocal, src: IrLocal): void => {
+          this.emit({ k: "convert", dst: dst.index, src: src.index, from: i64T, to: i32T });
+        };
+        const step64 = this.newTemp(I64_TYPE, "rangeLenStep64");
+        widen(step64, stepT);
+        const signT = this.newTemp(I64_TYPE, "rangeLenSign");
+        this.emit({ k: "binop", dst: signT.index, op: "shr_s", wasm: "i64", lhs: step64.index, rhs: this.emitConstI64(63n, "rangeLenSh63").index });
+        const absX = this.newTemp(I64_TYPE, "rangeLenAbsX");
+        this.emit({ k: "binop", dst: absX.index, op: "xor", wasm: "i64", lhs: step64.index, rhs: signT.index });
+        const s64 = this.newTemp(I64_TYPE, "rangeLenS");
+        this.emit({ k: "binop", dst: s64.index, op: "sub", wasm: "i64", lhs: absX.index, rhs: signT.index });
+        const start64 = this.newTemp(I64_TYPE, "rangeLenStart64");
+        widen(start64, startT);
+        const end64 = this.newTemp(I64_TYPE, "rangeLenEnd64");
+        widen(end64, endT);
+        const span64 = this.newTemp(I64_TYPE, "rangeLenSpan");
+        this.emit({ k: "binop", dst: span64.index, op: "sub", wasm: "i64", lhs: end64.index, rhs: start64.index });
+
+        // Inclusive: trunc(span / s) + 1, clamped at 0.
+        const inclDiv = this.newTemp(I64_TYPE, "rangeLenInclDiv");
+        this.emit({ k: "binop", dst: inclDiv.index, op: "div", wasm: "i64", lhs: span64.index, rhs: s64.index });
+        const inclRaw = this.newTemp(I64_TYPE, "rangeLenInclRaw");
+        this.emit({ k: "binop", dst: inclRaw.index, op: "add", wasm: "i64", lhs: inclDiv.index, rhs: this.emitConstI64(1n, "rangeLenOne").index });
+        const inclPos = this.newTemp(I32_TYPE, "rangeLenInclPos");
+        this.emit({ k: "binop", dst: inclPos.index, op: "gt", wasm: "i64", lhs: inclRaw.index, rhs: this.emitConstI64(0n, "rangeLenZero64").index });
+        const inclKeep64 = this.newTemp(I64_TYPE, "rangeLenInclKeep");
+        widen(inclKeep64, inclPos);
+        const inclMask = this.newTemp(I64_TYPE, "rangeLenInclMask");
+        this.emit({ k: "binop", dst: inclMask.index, op: "sub", wasm: "i64", lhs: this.emitConstI64(0n, "rangeLenZero64b").index, rhs: inclKeep64.index });
+        const cIncl = this.newTemp(I64_TYPE, "rangeLenIncl");
+        this.emit({ k: "binop", dst: cIncl.index, op: "and", wasm: "i64", lhs: inclRaw.index, rhs: inclMask.index });
+
+        // Exclusive: span > 0 ? (span + s - 1) / s : 0.
+        const spanPos = this.newTemp(I32_TYPE, "rangeLenSpanPos");
+        this.emit({ k: "binop", dst: spanPos.index, op: "gt", wasm: "i64", lhs: span64.index, rhs: this.emitConstI64(0n, "rangeLenZero64c").index });
+        const spanKeep64 = this.newTemp(I64_TYPE, "rangeLenSpanKeep");
+        widen(spanKeep64, spanPos);
+        const spanMask = this.newTemp(I64_TYPE, "rangeLenSpanMask");
+        this.emit({ k: "binop", dst: spanMask.index, op: "sub", wasm: "i64", lhs: this.emitConstI64(0n, "rangeLenZero64d").index, rhs: spanKeep64.index });
+        const spanMinus = this.newTemp(I64_TYPE, "rangeLenSpanMinus");
+        this.emit({ k: "binop", dst: spanMinus.index, op: "add", wasm: "i64", lhs: span64.index, rhs: this.emitConstI64(-1n, "rangeLenNeg1").index });
+        const exclNum = this.newTemp(I64_TYPE, "rangeLenExclNum");
+        this.emit({ k: "binop", dst: exclNum.index, op: "add", wasm: "i64", lhs: spanMinus.index, rhs: s64.index });
+        const exclDiv = this.newTemp(I64_TYPE, "rangeLenExclDiv");
+        this.emit({ k: "binop", dst: exclDiv.index, op: "div", wasm: "i64", lhs: exclNum.index, rhs: s64.index });
+        const cExcl = this.newTemp(I64_TYPE, "rangeLenExcl");
+        this.emit({ k: "binop", dst: cExcl.index, op: "and", wasm: "i64", lhs: exclDiv.index, rhs: spanMask.index });
+
+        // The inclusive/exclusive select (flags bit 2).
+        const inclBit = this.newTemp(I32_TYPE, "rangeLenInclBit");
+        this.emit({ k: "binop", dst: inclBit.index, op: "shr_s", wasm: "i32", lhs: flagsT.index, rhs: this.emitConstI32(2, "rangeLenSh2").index });
+        this.emit({ k: "binop", dst: inclBit.index, op: "and", wasm: "i32", lhs: inclBit.index, rhs: this.emitConstI32(1, "rangeLenOne32").index });
+        const inclSel64 = this.newTemp(I64_TYPE, "rangeLenInclSel");
+        widen(inclSel64, inclBit);
+        const inclSelMask = this.newTemp(I64_TYPE, "rangeLenInclSelMask");
+        this.emit({ k: "binop", dst: inclSelMask.index, op: "sub", wasm: "i64", lhs: this.emitConstI64(0n, "rangeLenZero64e").index, rhs: inclSel64.index });
+        // The select: the all-ones mask keeps the INCLUSIVE count when bit 2
+        // is set, its complement keeps the exclusive one.
+        const notInclMask = this.newTemp(I64_TYPE, "rangeLenNotInclMask");
+        this.emit({ k: "binop", dst: notInclMask.index, op: "xor", wasm: "i64", lhs: inclSelMask.index, rhs: this.emitConstI64(-1n, "rangeLenAllOnes").index });
+        const exclSel = this.newTemp(I64_TYPE, "rangeLenExclSel");
+        this.emit({ k: "binop", dst: exclSel.index, op: "and", wasm: "i64", lhs: cExcl.index, rhs: notInclMask.index });
+        const posPart = this.newTemp(I64_TYPE, "rangeLenPosPart");
+        this.emit({ k: "binop", dst: posPart.index, op: "and", wasm: "i64", lhs: cIncl.index, rhs: inclSelMask.index });
+        const count64 = this.newTemp(I64_TYPE, "rangeLenCount");
+        this.emit({ k: "binop", dst: count64.index, op: "or", wasm: "i64", lhs: exclSel.index, rhs: posPart.index });
+
+        // The overflow row: a visit count past i32's range is the invariant
+        // trap (the same record, the same pair).
+        const overT = this.newTemp(I32_TYPE, "rangeLenOver");
+        this.emit({ k: "binop", dst: overT.index, op: "gt", wasm: "i64", lhs: count64.index, rhs: this.emitConstI64(2147483647n, "rangeLenMax32").index });
+        this.emit({
+          k: "if",
+          cond: overT.index,
+          then: [
+            {
+              k: "call",
+              func: "__rho_trap",
+              args: [
+                this.emitConstI32(TRAP_KIND_INVARIANT, "rangeLen.kindB").index,
+                flagsT.index,
+                stepT.index,
+                this.emitConstI32(0, "rangeLen.noCB").index,
+                this.emitConstI32(expr.span.start, "rangeLen.siteB").index,
+                this.emitConstI32(0, "rangeLen.noMsgB").index,
+              ],
+            },
+          ],
+          else: [],
+        });
+        narrow(dst, count64);
+        return;
+      }
+
       case "enum_method": {
         const args = evalArgs();
         if (dst === undefined || dst.wasm === "none") return;

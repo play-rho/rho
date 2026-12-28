@@ -750,7 +750,7 @@ function walkStmtBlocks(stmt: Stmt, visit: (block: BlockExpr) => void): void {
       if (stmt.target.kind === "FieldTarget") walkExprBlocks(stmt.target.object, visit);
       if (stmt.target.kind === "IndexTarget") {
         walkExprBlocks(stmt.target.object, visit);
-        walkExprBlocks(stmt.target.index, visit);
+        for (const idx of stmt.target.indices) walkExprBlocks(idx, visit);
       }
       walkExprBlocks(stmt.value, visit);
       return;
@@ -760,8 +760,8 @@ function walkStmtBlocks(stmt: Stmt, visit: (block: BlockExpr) => void): void {
       return;
     case "ForStmt":
       if (stmt.iterable.kind === "range") {
-        walkExprBlocks(stmt.iterable.start, visit);
-        walkExprBlocks(stmt.iterable.end, visit);
+        if (stmt.iterable.start !== undefined) walkExprBlocks(stmt.iterable.start, visit);
+        if (stmt.iterable.end !== undefined) walkExprBlocks(stmt.iterable.end, visit);
       } else {
         walkExprBlocks(stmt.iterable.expr, visit);
       }
@@ -800,12 +800,16 @@ function walkExprBlocks(expr: Expr, visit: (block: BlockExpr) => void): void {
       return;
     case "IndexExpr":
       walkExprBlocks(expr.object, visit);
-      walkExprBlocks(expr.index, visit);
+      for (const idx of expr.indices) walkExprBlocks(idx, visit);
       return;
     case "SliceExpr":
       walkExprBlocks(expr.object, visit);
-      walkExprBlocks(expr.start, visit);
-      walkExprBlocks(expr.end, visit);
+      if (expr.start !== undefined) walkExprBlocks(expr.start, visit);
+      if (expr.end !== undefined) walkExprBlocks(expr.end, visit);
+      return;
+    case "RangeExpr":
+      if (expr.start !== undefined) walkExprBlocks(expr.start, visit);
+      if (expr.end !== undefined) walkExprBlocks(expr.end, visit);
       return;
     case "TryExpr":
       walkExprBlocks(expr.expr, visit);
@@ -965,7 +969,7 @@ function walkFactsStmt(
         if (rootsAt(target.object, counter)) facts.counterWritten = true;
         facts.opaqueEffect = true;
         walkFactsExpr(target.object, counter, seq, facts, nested);
-        walkFactsExpr(target.index, counter, seq, facts, nested);
+        for (const idx of target.indices) walkFactsExpr(idx, counter, seq, facts, nested);
       }
       walkFactsExpr(stmt.value, counter, seq, facts, nested);
       return;
@@ -984,8 +988,8 @@ function walkFactsStmt(
     }
     case "ForStmt": {
       if (stmt.iterable.kind === "range") {
-        walkFactsExpr(stmt.iterable.start, counter, seq, facts, nested);
-        walkFactsExpr(stmt.iterable.end, counter, seq, facts, nested);
+        if (stmt.iterable.start !== undefined) walkFactsExpr(stmt.iterable.start, counter, seq, facts, nested);
+        if (stmt.iterable.end !== undefined) walkFactsExpr(stmt.iterable.end, counter, seq, facts, nested);
       } else {
         walkFactsExpr(stmt.iterable.expr, counter, seq, facts, nested);
       }
@@ -1038,8 +1042,9 @@ function walkFactsExpr(
 ): void {
   if (
     expr.kind === "IndexExpr" &&
+    expr.indices.length === 1 &&
     isBareName(expr.object, seq) &&
-    isBareName(expr.index, counter)
+    isBareName(expr.indices[0]!, counter)
   ) {
     // The shape's signature: the sequence read by the counter. Its pieces
     // are plain names, so nothing deeper to walk.
@@ -1071,13 +1076,17 @@ function walkFactsExpr(
       return;
     case "IndexExpr":
       walkFactsExpr(expr.object, counter, seq, facts, nested);
-      walkFactsExpr(expr.index, counter, seq, facts, nested);
+      for (const idx of expr.indices) walkFactsExpr(idx, counter, seq, facts, nested);
       return;
     case "SliceExpr":
       if (rootsAt(expr, seq)) facts.sequenceMemberTouched = true;
       walkFactsExpr(expr.object, counter, seq, facts, nested);
-      walkFactsExpr(expr.start, counter, seq, facts, nested);
-      walkFactsExpr(expr.end, counter, seq, facts, nested);
+      if (expr.start !== undefined) walkFactsExpr(expr.start, counter, seq, facts, nested);
+      if (expr.end !== undefined) walkFactsExpr(expr.end, counter, seq, facts, nested);
+      return;
+    case "RangeExpr":
+      if (expr.start !== undefined) walkFactsExpr(expr.start, counter, seq, facts, nested);
+      if (expr.end !== undefined) walkFactsExpr(expr.end, counter, seq, facts, nested);
       return;
     case "TryExpr":
       walkFactsExpr(expr.expr, counter, seq, facts, nested);
@@ -1184,7 +1193,7 @@ function stmtUsesCounter(stmt: Stmt, counter: string): boolean {
       }
       return (
         exprUsesCounter(target.object, counter) ||
-        exprUsesCounter(target.index, counter) ||
+        target.indices.some((idx) => exprUsesCounter(idx, counter)) ||
         exprUsesCounter(stmt.value, counter)
       );
     }
@@ -1198,7 +1207,7 @@ function stmtUsesCounter(stmt: Stmt, counter: string): boolean {
     case "ForStmt": {
       const pieces =
         stmt.iterable.kind === "range"
-          ? [stmt.iterable.start, stmt.iterable.end]
+          ? [stmt.iterable.start, stmt.iterable.end].filter((e) => e !== undefined)
           : [stmt.iterable.expr];
       if (pieces.some((expr) => exprUsesCounter(expr, counter))) return true;
       const binds = new Set<string>([stmt.name]);
@@ -1235,12 +1244,20 @@ function exprUsesCounter(expr: Expr, counter: string): boolean {
     case "FieldExpr":
       return exprUsesCounter(expr.object, counter);
     case "IndexExpr":
-      return exprUsesCounter(expr.object, counter) || exprUsesCounter(expr.index, counter);
+      return (
+        exprUsesCounter(expr.object, counter) ||
+        expr.indices.some((idx) => exprUsesCounter(idx, counter))
+      );
     case "SliceExpr":
       return (
         exprUsesCounter(expr.object, counter) ||
-        exprUsesCounter(expr.start, counter) ||
-        exprUsesCounter(expr.end, counter)
+        (expr.start !== undefined && exprUsesCounter(expr.start, counter)) ||
+        (expr.end !== undefined && exprUsesCounter(expr.end, counter))
+      );
+    case "RangeExpr":
+      return (
+        (expr.start !== undefined && exprUsesCounter(expr.start, counter)) ||
+        (expr.end !== undefined && exprUsesCounter(expr.end, counter))
       );
     case "TryExpr":
       return exprUsesCounter(expr.expr, counter);

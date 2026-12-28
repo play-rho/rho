@@ -352,11 +352,15 @@ export function collectCallsInExpr(expr: Expr, out: CallExpr[]): void {
       return;
     case "IndexExpr":
       collectCallsInExpr(expr.object, out);
-      collectCallsInExpr(expr.index, out);
+      for (const idx of expr.indices) collectCallsInExpr(idx, out);
       return;
     case "SliceExpr":
       collectCallsInExpr(expr.object, out);
-      collectCallsInExpr(expr.start, out);
+      if (expr.start !== undefined) collectCallsInExpr(expr.start, out);
+      if (expr.end !== undefined) collectCallsInExpr(expr.end, out);
+      return;
+    case "RangeExpr":
+      if (expr.start !== undefined) collectCallsInExpr(expr.start, out);
       if (expr.end !== undefined) collectCallsInExpr(expr.end, out);
       return;
     case "TryExpr":
@@ -423,7 +427,9 @@ export function collectCallsInStmt(stmt: Stmt, out: CallExpr[]): void {
       return;
     case "AssignStmt":
       if (stmt.target.kind !== "VarTarget") collectCallsInExpr(stmt.target.object, out);
-      if (stmt.target.kind === "IndexTarget") collectCallsInExpr(stmt.target.index, out);
+      if (stmt.target.kind === "IndexTarget") {
+        for (const idx of stmt.target.indices) collectCallsInExpr(idx, out);
+      }
       collectCallsInExpr(stmt.value, out);
       return;
     case "DeferStmt":
@@ -441,8 +447,8 @@ export function collectCallsInStmt(stmt: Stmt, out: CallExpr[]): void {
       return;
     case "ForStmt":
       if (stmt.iterable.kind === "range") {
-        collectCallsInExpr(stmt.iterable.start, out);
-        collectCallsInExpr(stmt.iterable.end, out);
+        if (stmt.iterable.start !== undefined) collectCallsInExpr(stmt.iterable.start, out);
+        if (stmt.iterable.end !== undefined) collectCallsInExpr(stmt.iterable.end, out);
       } else {
         collectCallsInExpr(stmt.iterable.expr, out);
       }

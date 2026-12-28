@@ -46,13 +46,14 @@ export function writerOf(instr: IrInstr): number | undefined {
   }
 }
 
-/** Walk every instruction with its containing list, nested flow included. */
-export function walkInstrs(instrs: IrInstr[], visit: (instr: IrInstr, list: IrInstr[]) => void): void {
+/** Walk every instruction with its containing list and index, nested flow included. */
+export function walkInstrs(instrs: IrInstr[], visit: (instr: IrInstr, list: IrInstr[], index: number) => void): void {
   const stack: IrInstr[][] = [instrs];
   while (stack.length > 0) {
     const list = stack.pop()!;
-    for (const instr of list) {
-      visit(instr, list);
+    for (let index = 0; index < list.length; index++) {
+      const instr = list[index]!;
+      visit(instr, list, index);
       // Each nested body pushed element by element, in list order — the pop
       // order (and so the visit order over nested bodies) is the walk's
       // contract — but no per-instruction array is built: a match-lowered
@@ -77,6 +78,43 @@ export function walkInstrs(instrs: IrInstr[], visit: (instr: IrInstr, list: IrIn
       }
     }
   }
+}
+
+/** One edit to an instruction list, expressed in the list's original indices. */
+export interface ListEdit {
+  /** Original index of the first instruction replaced or removed. */
+  pos: number;
+  /** Number of original instructions removed at pos (0 for a pure insertion). */
+  deleteCount: number;
+  /** Instructions inserted at pos in place of the removed run. */
+  insert?: IrInstr[];
+}
+
+/**
+ * Apply non-overlapping edits to `list` in one compaction pass, preserving
+ * the array identity (enclosing instructions reference the same list object).
+ * Edits are expressed in original indices, so a pass can collect every job's
+ * edits while its recognition still holds the lists untouched, then rewrite
+ * each list once instead of paying a splice shift per job (O(K x N) on a list
+ * with K jobs). Edits at distinct positions are the normal shape; an
+ * insertion at a position already being replaced belongs in that edit's
+ * insert array.
+ */
+export function applyListEdits(list: IrInstr[], edits: ListEdit[]): void {
+  if (edits.length === 0) return;
+  edits.sort((a, b) => a.pos - b.pos);
+  const next: IrInstr[] = [];
+  let cursor = 0;
+  for (const edit of edits) {
+    while (cursor < edit.pos) next.push(list[cursor++]!);
+    cursor += edit.deleteCount;
+    if (edit.insert !== undefined) {
+      for (const ins of edit.insert) next.push(ins);
+    }
+  }
+  while (cursor < list.length) next.push(list[cursor++]!);
+  list.length = next.length;
+  for (let i = 0; i < next.length; i++) list[i] = next[i]!;
 }
 
 /** Collect every local written anywhere inside the given instructions. */

@@ -842,8 +842,10 @@ ones do — and two inherent blocks on one type whose bounds differ may not
 declare the same method name (the second refuses; blocks do not
 overload). A bound an impl block adds resolves its members only where the
 instance's type argument carries it; the refusal names the missing bound
-and the block, and takes the diagnostics block's next free family code
-(`E0253`).
+and the block, and takes the diagnostics block's next free family code at
+its landing (the library trap entry's closed-set refusal landed first and
+took `E0253`; the missing-bound refusal takes the block's next free code
+then, `E0254` as of this amendment).
 
 **Testable form.** One generic source implements the arithmetic,
 reductions and GEMM for every compute row; the IR review shows no
@@ -1212,7 +1214,7 @@ table.
 
 **The `Scalar` review rule.** A classification is not a licence to be
 slow. Every `Scalar` classification carries its measured reason — the
-lane-sequence measurement that preferred the scalar arm, named per row —
+serial-sequence measurement that preferred the scalar arm, named per row —
 and its scalar arm is a production implementation held to the parity
 promise like any other (unrolled and blocked loops, hoisted checks, no
 hidden allocation). The census re-tests every classification; a row whose
@@ -1359,7 +1361,7 @@ answer `EmptyAxis` on a one-element axis.
 in `[0, 1)` per cell; `randn` draws `Rng.nextGauss`'s standard normal
 (Marsaglia's polar method, the pair's first value, the second dropped —
 the consumption a pure function of the seed); `randInt(lo, hi)` draws
-`Rng.nextInt`'s uniform integers over `[lo, hi)`. One draw per cell, in
+`Rng.nextIntIn`'s uniform integers over `[lo, hi)`. One draw per cell, in
 row-major order: a buffer's values depend on the seed and the shape alone.
 
 **Testable form.** Every routine has reference tests (exact small systems;

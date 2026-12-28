@@ -171,14 +171,140 @@ describe("user-defined generics: structs", () => {
       struct Unused[T] { v: i32 }
       fn main() -> i32 { return 0; }
       `,
-      "type parameter 'T' does not appear in any field type of 'Unused'",
+      "type parameter 'T' does not appear in any field type of 'Unused', so it cannot be inferred; name it in at least one field type — a projection counts ('data: Array[T.Store]' names 'T') — or declare it 'phantom T' and spell its type argument at every construction",
     );
     expectError(
       `
       enum Vacant[T] { Empty, Full(i32) }
       fn main() -> i32 { return 0; }
       `,
-      "type parameter 'T' does not appear in any variant payload type of 'Vacant'",
+      "type parameter 'T' does not appear in any variant payload type of 'Vacant', so it cannot be inferred; name it in at least one variant payload type",
+    );
+  });
+
+  it("runs a struct whose parameter is named only through an associated-type projection", async () => {
+    const { value, live } = await runMain(`
+      trait Cell {
+        type Store;
+      }
+
+      struct Scalar {
+        n: i32,
+      }
+
+      impl Cell for Scalar {
+        type Store = i32;
+      }
+
+      struct Wide {
+        n: i64,
+      }
+
+      impl Cell for Wide {
+        type Store = i64;
+      }
+
+      struct Row[T: Cell] { data: Array[T.Store] }
+
+      fn main() -> i32 {
+        let a: Row[Scalar] = Row { data: Array.new(4, 0) };
+        let b: Row[Wide] = Row { data: Array.new(2, 0) };
+        return a.data.len() + b.data.len();
+      }
+    `);
+    assert.equal(value, 6);
+    assert.equal(live, 0);
+  });
+
+  it("runs an enum whose payload names its parameter through a projection", async () => {
+    const { value, live } = await runMain(`
+      trait Cell {
+        type Store;
+      }
+
+      struct Scalar {
+        n: i32,
+      }
+
+      impl Cell for Scalar {
+        type Store = i32;
+      }
+
+      enum Bag[T: Cell] {
+        One(T),
+        Many(Array[T.Store]),
+      }
+
+      fn main() -> i32 {
+        let bag: Bag[Scalar] = Bag.Many(Array.new(3, 0));
+        return match bag {
+          Bag.Many(a) => a.len(),
+          Bag.One(_) => 1,
+        };
+      }
+    `);
+    assert.equal(value, 3);
+    assert.equal(live, 0);
+  });
+
+  it("runs a phantom parameter instantiated by the explicit list and by the annotation", async () => {
+    const { value, live } = await runMain(`
+      struct Tagged[T, phantom M] { v: T }
+
+      fn main() -> i32 {
+        let a = Tagged[i32, byte] { v: 5 };
+        let b: Tagged[i32, i64] = Tagged { v: 6 };
+        return a.v + b.v;
+      }
+    `);
+    assert.equal(value, 11);
+    assert.equal(live, 0);
+  });
+
+  it("refuses to infer a phantom parameter from a value", () => {
+    expectError(
+      `
+      struct Tagged[T, phantom M] { v: T }
+      fn main() -> i32 {
+        let a = Tagged { v: 5 };
+        return a.v;
+      }
+      `,
+      "cannot infer the type arguments of generic struct 'Tagged' from its fields",
+    );
+  });
+
+  it("keeps the phantom marker out of the parameter lists that never run the appearance law", () => {
+    expectError(
+      `
+      fn f[phantom T](x: i32) -> i32 { return x; }
+      fn main() -> i32 { return f(1); }
+      `,
+      "the 'phantom' marker belongs to a struct's or an enum's parameter list",
+    );
+    expectError(
+      `
+      ext[phantom T] Box[T] { fn peek(self) -> T { self.v } }
+      struct Box[T] { v: T }
+      fn main() -> i32 { return 0; }
+      `,
+      "the 'phantom' marker belongs to a struct's or an enum's parameter list",
+    );
+  });
+
+  it("refuses a static path through a projection", () => {
+    expectError(
+      `
+      struct C { v: i32 }
+      impl C { fn m(self) -> i32 { return self.v; } }
+      trait CellLike { type Store; }
+      impl CellLike for C { type Store = C; }
+      fn main() -> i32 {
+        let v = C.Store.m();
+        return v;
+      }
+      `,
+      "only calls to named functions, methods, or function values are supported",
     );
   });
 });

@@ -115,6 +115,8 @@ export const LIBS_COPY: Copy = {
       "the byte-string window kernels over `Bytes` and `Slice[byte]`, written in rho.",
     "lib.tagline.kernels/conv":
       "the convolution kernels: the 2-D valid and same convolutions over f32 matrices and the FIR full convolution over f64, written in rho.",
+    "lib.tagline.kernels/shared":
+      "the shared numeric buffers: bulk data resident in the threads build's shared memory region, allocated by the arena, read and written in place by workers and the host with no copy anywhere.",
     "lib.tagline.ndarray/core":
       "the ndarray package's shared spine: the shape rules, the flat index gates and the row-major walks, written once over shapes and generic cells.",
     "lib.tagline.ndarray/dense":
@@ -250,6 +252,8 @@ export const LIBS_COPY: Copy = {
       "`Bytes` 与 `Slice[byte]` 上的字节串窗口内核，用 rho 写成。",
     "lib.tagline.kernels/conv":
       "卷积内核：f32 矩阵上的二维 valid 与 same 卷积及 f64 的 FIR 全卷积，用 rho 写成。",
+    "lib.tagline.kernels/shared":
+      "共享数值缓冲：批量数据驻留在线程构建的共享内存区上，由竞技场分配，worker 与宿主就地读写，任何地方都不拷贝。",
     "lib.tagline.ndarray/core":
       "ndarray 包的共享主干：形状规则、平坦索引门与行主遍历，以形状与泛型单元各写一次。",
     "lib.tagline.ndarray/dense":

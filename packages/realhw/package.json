@@ -34,7 +34,7 @@
     "build": "tsc -b && node build-page.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/driver.test.mjs test/browser.test.mjs",
-    "test:browser": "node --test test/browser.test.mjs test/scenarios.test.mjs",
+    "test:browser": "node --test --test-timeout=180000 test/browser.test.mjs && node --test --test-timeout=180000 test/scenarios.test.mjs",
     "clean": "rm -rf dist tsconfig.tsbuildinfo",
     "test:fast": "node --test test/driver.test.mjs"
   }

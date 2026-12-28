@@ -14,6 +14,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { Worker } from "node:worker_threads";
 import { check, compile, instantiateRho, readRhoAbi } from "../src/index.js";
 
 /** The host group a recorded async host binds: each call captures its ticket. */
@@ -269,6 +270,90 @@ describe("async: the await state machine", () => {
     };
   }
 
+  /**
+   * Compile+run an identity-answer async probe inside a worker with a wall
+   * guard: a state machine that spins inside a resolve (an infinite loop in
+   * the resumed step) runs on the worker thread, so the timeout terminates
+   * it and fails the pin by name instead of wedging the suite.
+   */
+  async function runAsyncGuarded(
+    source: string,
+    timeoutMs = 5000,
+  ): Promise<{ stdout: string; queueLeft: number; live: number }> {
+    const workerSource = `
+      const { parentPort, workerData } = require("node:worker_threads");
+      (async () => {
+        try {
+          const { compile, instantiateRho } = await import(workerData.compilerUrl);
+          const result = compile(workerData.source);
+          if (!result.ok) throw new Error("compile failed: " + JSON.stringify(result.diagnostics));
+          if (result.rcVerify && !result.rcVerify.ok) {
+            throw new Error("RC balance failed: " + JSON.stringify(result.rcVerify));
+          }
+          const mod = new WebAssembly.Module(result.wasm.slice());
+          const hostImports = WebAssembly.Module.imports(mod).filter(
+            (i) => i.kind === "function" && i.module === "host",
+          );
+          const queue = [];
+          const group = {};
+          const stdout = [];
+          hostImports.forEach((imp, i) => {
+            group[imp.name] = (...args) => {
+              queue.push({ impIndex: i, args });
+              return 0;
+            };
+          });
+          const inst = await instantiateRho(result.wasm.slice(), (c) => stdout.push(c), () => null, {
+            imports: { host: group },
+          });
+          inst.exports.main();
+          let turns = 0;
+          while (queue.length > 0 && turns < 100) {
+            const job = queue.shift();
+            const answer = job.args.length > 0 ? job.args[0] : 0;
+            inst.exports["rho_async_resolve$" + job.impIndex](
+              job.args[job.args.length - 1],
+              1,
+              answer,
+              0,
+              0,
+              0,
+              0,
+            );
+            turns += 1;
+          }
+          parentPort.postMessage({
+            stdout: stdout.join(""),
+            queueLeft: queue.length,
+            live: inst.exports.__rho_live_objects(),
+          });
+        } catch (e) {
+          parentPort.postMessage({ error: String((e && e.stack) || e) });
+        }
+      })();
+    `;
+    const worker = new Worker(workerSource, {
+      eval: true,
+      workerData: { compilerUrl: new URL("../src/index.js", import.meta.url).href, source },
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await new Promise<{ stdout: string; queueLeft: number; live: number }>((resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`the async probe did not settle within ${timeoutMs}ms (the state machine hung)`));
+        }, timeoutMs);
+        worker.once("message", (msg: { stdout?: string; queueLeft?: number; live?: number; error?: string }) => {
+          if (msg.error !== undefined) reject(new Error(msg.error));
+          else resolve(msg as { stdout: string; queueLeft: number; live: number });
+        });
+        worker.once("error", (err) => reject(err));
+      });
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      await worker.terminate();
+    }
+  }
+
   it("three dependent host calls in a loop read as straight-line code and answer the callback version's output, leak-free", async () => {
     // The await spelling: the loop body's sequence reads top to bottom.
     const awaitVersion = [
@@ -511,6 +596,365 @@ describe("async: the await state machine", () => {
     (instance.exports["rho_async_resolve$0"] as (...a: number[]) => void)(queue[0]!.ticket, 1, 42, 0, 0, 0, 0, 0);
     assert.deepEqual(order, ["probe 1", "probe 3", "probe 2"], "the continuation ran on the host's turn");
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("awaits in while bodies, assignments, bare statements and returns resume in order, leak-free", async () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "enum Fail { Bad }",
+      "async fn step(n: i32) -> Result[i32, Fail] { Ok(n) }",
+      "async fn wk(n: i32) -> i32 {",
+      "  let r = await work(n);",
+      "  match r { Ok(v) => v, Err(_) => 0 - 1 }",
+      "}",
+      "async fn loopSum(n: i32) -> i32 {",
+      "  let mut i = 0;",
+      "  let mut sum = 0;",
+      "  while i < n {",
+      "    let v = await wk(i);",
+      "    sum += v;",
+      "    i += 1;",
+      "  }",
+      "  sum",
+      "}",
+      "async fn assignChain(x: i32) -> i32 {",
+      "  let mut acc = 0;",
+      "  acc = await wk(x);",
+      "  let v = await wk(acc);",
+      "  acc = v + 1;",
+      "  acc",
+      "}",
+      "async fn tryAssign() -> Result[i32, Fail] {",
+      "  let mut acc = 0;",
+      "  acc = await step(3)?;",
+      "  Ok(acc + 1)",
+      "}",
+      "async fn retTop(n: i32) -> i32 {",
+      "  let v = await wk(n);",
+      "  return v + 1;",
+      "}",
+      "async fn bare() -> i32 {",
+      "  await wk(1);",
+      "  let x = 5;",
+      "  await wk(x);",
+      "  x",
+      "}",
+      "async fn driver() -> i32 {",
+      "  let a = await loopSum(3);",
+      "  let b = await assignChain(4);",
+      "  let c = await tryAssign();",
+      "  let cv = match c { Ok(v) => v, Err(_) => 0 - 1 };",
+      "  let d = await retTop(2);",
+      "  let e = await bare();",
+      '  println("vals ${a} ${b} ${cv} ${d} ${e}");',
+      "  a + b + cv + d + e",
+      "}",
+      "fn main() -> i32 {",
+      "  driver();",
+      "  0",
+      "}",
+    ].join("\n");
+    const run = await runAsync(source);
+    run.exit();
+    run.pump((job) => [job.args[0] as number, 0, 0, 0, 0], 100);
+    assert.equal(run.queue.length, 0, "every host turn resolved");
+    assert.equal(run.stdout.join(""), "vals 3 5 4 3 5\n");
+    assert.equal(run.live(), 0, "the leak check answers zero");
+  });
+
+  it("break and continue in await-carrying loops resume, leak-free", async () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "async fn wk(n: i32) -> i32 {",
+      "  let r = await work(n);",
+      "  match r { Ok(v) => v, Err(_) => 0 - 1 }",
+      "}",
+      "async fn forBreak() -> i32 {",
+      "  let mut sum = 0;",
+      "  for i in 0..6 {",
+      "    if i == 3 { break; }",
+      "    let v = await wk(i);",
+      "    sum += v;",
+      "  }",
+      "  sum",
+      "}",
+      "async fn whileControl() -> i32 {",
+      "  let mut sum = 0;",
+      "  let mut j = 0;",
+      "  while j < 6 {",
+      "    j += 1;",
+      "    if j == 2 { continue; }",
+      "    if j == 4 { break; }",
+      "    let v = await wk(j);",
+      "    sum += v * 10;",
+      "  }",
+      "  sum",
+      "}",
+      "async fn driver() -> i32 {",
+      "  let f = await forBreak();",
+      "  let g = await whileControl();",
+      '  println("fg ${f} ${g}");',
+      "  f + g",
+      "}",
+      "fn main() -> i32 {",
+      "  driver();",
+      "  0",
+      "}",
+    ].join("\n");
+    const run = await runAsync(source);
+    run.exit();
+    run.pump((job) => [job.args[0] as number, 0, 0, 0, 0], 100);
+    assert.equal(run.queue.length, 0, "every host turn resolved");
+    assert.equal(run.stdout.join(""), "fg 3 40\n");
+    assert.equal(run.live(), 0, "the leak check answers zero");
+  });
+
+  it("await in statement and value if branches keeps one ordinal per site, leak-free", { timeout: 10_000 }, async () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "async fn w(n: i32) -> i32 {",
+      "  let r = await work(n);",
+      "  match r { Ok(v) => v, Err(_) => 0 - 1 }",
+      "}",
+      "async fn ping(flag: bool) -> i32 {",
+      "  if flag {",
+      "    await work(1);",
+      "  } else {",
+      "    await work(2);",
+      "  }",
+      "  0",
+      "}",
+      "async fn choose(flag: bool, n: i32) -> i32 {",
+      "  let mut out = 0 - 1;",
+      "  if flag {",
+      "    let v = await w(n);",
+      "    out = v;",
+      "  } else {",
+      "    let v = await w(0);",
+      "    out = v;",
+      "  }",
+      "  out",
+      "}",
+      "async fn seq(n: i32) -> i32 {",
+      "  let a = await w(n);",
+      "  if a == 2 {",
+      "    let c = await w(7);",
+      '    println("inner ${c}");',
+      "  }",
+      "  a",
+      "}",
+      "async fn valuePick(flag: bool) -> i32 {",
+      "  if flag {",
+      "    await w(1);",
+      "    10",
+      "  } else {",
+      "    20",
+      "  }",
+      "}",
+      "async fn valueLet(flag: bool) -> i32 {",
+      "  let x = if flag {",
+      "    let a = await w(2);",
+      "    100 + a",
+      "  } else {",
+      "    200",
+      "  };",
+      "  x",
+      "}",
+      "async fn driver() -> i32 {",
+      "  let p = await ping(true);",
+      "  let v1 = await valuePick(true);",
+      "  let v2 = await valuePick(false);",
+      "  let l1 = await valueLet(true);",
+      "  let l2 = await valueLet(false);",
+      "  let c1 = await choose(true, 3);",
+      "  let c2 = await choose(false, 4);",
+      "  let s = await seq(2);",
+      '  println("vals ${p} ${v1} ${v2} ${l1} ${l2} ${c1} ${c2} ${s}");',
+      "  p + v1 + v2 + l1 + l2 + c1 + c2 + s",
+      "}",
+      "fn main() -> i32 {",
+      "  driver();",
+      "  0",
+      "}",
+    ].join("\n");
+    const run = await runAsyncGuarded(source);
+    assert.equal(run.queueLeft, 0, "every host turn resolved");
+    assert.equal(run.stdout, "inner 7\nvals 0 10 20 102 200 3 0 2\n");
+    assert.equal(run.live, 0, "the leak check answers zero");
+  });
+
+  it("a return from nested control flow completes the async frame and its parent", { timeout: 10_000 }, async () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "async fn maybe(n: i32) -> i32 {",
+      "  if n == 0 {",
+      "    return 100;",
+      "  }",
+      "  let r = await work(n);",
+      "  match r { Ok(v) => v, Err(_) => 0 - 1 }",
+      "}",
+      "async fn early(limit: i32) -> i32 {",
+      "  let mut i = 0;",
+      "  while i < limit {",
+      "    if i == 3 { return 300; }",
+      "    let r = await work(i);",
+      "    match r { Ok(v) => { i += v + 1; } Err(_) => { i += 1; } }",
+      "  }",
+      "  return 900;",
+      "}",
+      "async fn driver() -> i32 {",
+      "  let a = await maybe(0);",
+      "  let b = await maybe(5);",
+      "  let e = await early(5);",
+      '  println("vals ${a} ${b} ${e}");',
+      "  a + b + e",
+      "}",
+      "fn main() -> i32 {",
+      "  driver();",
+      "  0",
+      "}",
+    ].join("\n");
+    const run = await runAsyncGuarded(source);
+    assert.equal(run.queueLeft, 0, "every host turn resolved");
+    assert.equal(run.stdout, "vals 100 5 300\n");
+    assert.equal(run.live, 0, "the leak check answers zero");
+  });
+
+  it("continue in an await-carrying for loop advances the cursor instead of hanging", { timeout: 10_000 }, async () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "async fn w(n: i32) -> i32 {",
+      "  let r = await work(n);",
+      "  match r { Ok(v) => v, Err(_) => 0 - 1 }",
+      "}",
+      "async fn skipBefore() -> i32 {",
+      "  let mut sum = 0;",
+      "  for i in 0..5 {",
+      "    if i == 2 { continue; }",
+      "    let v = await w(i);",
+      "    sum += v;",
+      "  }",
+      "  sum",
+      "}",
+      "async fn skipAfter() -> i32 {",
+      "  let mut sum = 0;",
+      "  for i in 0..5 {",
+      "    let v = await w(i);",
+      "    if v == 2 { continue; }",
+      "    sum += v;",
+      "  }",
+      "  sum",
+      "}",
+      "async fn driver() -> i32 {",
+      "  let a = await skipBefore();",
+      "  let b = await skipAfter();",
+      '  println("loops ${a} ${b}");',
+      "  a + b",
+      "}",
+      "fn main() -> i32 {",
+      "  driver();",
+      "  0",
+      "}",
+    ].join("\n");
+    const run = await runAsyncGuarded(source);
+    assert.equal(run.queueLeft, 0, "every host turn resolved");
+    assert.equal(run.stdout, "loops 8 8\n");
+    assert.equal(run.live, 0, "the leak check answers zero");
+  });
+
+  it("two await-carrying loops in one async fn resume in their own regions", { timeout: 10_000 }, async () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "async fn w(n: i32) -> i32 {",
+      "  let r = await work(n);",
+      "  match r { Ok(v) => v, Err(_) => 0 }",
+      "}",
+      "async fn twoFors() -> i32 {",
+      "  let mut sum = 0;",
+      "  for i in 0..3 {",
+      "    let v = await w(i);",
+      "    sum += v;",
+      "  }",
+      "  for j in 0..3 {",
+      "    let v = await w(j);",
+      "    sum += v;",
+      "  }",
+      "  sum",
+      "}",
+      "async fn forThenWhile() -> i32 {",
+      "  let mut sum = 0;",
+      "  for i in 0..3 {",
+      "    let v = await w(i);",
+      "    sum += v;",
+      "  }",
+      "  let mut k = 0;",
+      "  while k < 3 {",
+      "    let v = await w(k);",
+      "    sum += v;",
+      "    k += 1;",
+      "  }",
+      "  sum",
+      "}",
+      "async fn driver() -> i32 {",
+      "  let a = await twoFors();",
+      "  let b = await forThenWhile();",
+      '  println("sums ${a} ${b}");',
+      "  a + b",
+      "}",
+      "fn main() -> i32 {",
+      "  driver();",
+      "  0",
+      "}",
+    ].join("\n");
+    const run = await runAsyncGuarded(source);
+    assert.equal(run.queueLeft, 0, "every host turn resolved");
+    assert.equal(run.stdout, "sums 6 6\n");
+    assert.equal(run.live, 0, "the leak check answers zero");
+  });
+
+  it("compound assignments over an await apply their operators", { timeout: 10_000 }, async () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "async fn w(n: i32) -> i32 {",
+      "  let r = await work(n);",
+      "  match r { Ok(v) => v, Err(_) => 0 }",
+      "}",
+      'async fn suffix() -> string { "b" }',
+      "async fn compound() -> i32 {",
+      "  let mut x = 10;",
+      "  x += await w(2);",
+      "  let mut y = 10;",
+      "  y -= await w(3);",
+      "  let mut z = 10;",
+      "  z *= await w(4);",
+      "  let mut q = 20;",
+      "  q /= await w(5);",
+      "  let mut m = 21;",
+      "  m %= await w(4);",
+      "  let mut shl = 1;",
+      "  shl <<= await w(4);",
+      "  let mut shr = 32;",
+      "  shr >>= await w(2);",
+      "  let mut an = 6;",
+      "  an &= await w(3);",
+      "  let mut orv = 6;",
+      "  orv |= await w(1);",
+      "  let mut xr = 6;",
+      "  xr ^= await w(3);",
+      '  let mut st = "a";',
+      "  st += await suffix();",
+      '  println("${x} ${y} ${z} ${q} ${m} ${shl} ${shr} ${an} ${orv} ${xr} ${st}");',
+      "  x + y + z + q + m + shl + shr + an + orv + xr",
+      "}",
+      "fn main() -> i32 {",
+      "  compound();",
+      "  0",
+      "}",
+    ].join("\n");
+    const run = await runAsyncGuarded(source);
+    assert.equal(run.queueLeft, 0, "every host turn resolved");
+    assert.equal(run.stdout, "12 7 40 4 1 16 8 2 7 5 ab\n");
+    assert.equal(run.live, 0, "the leak check answers zero");
   });
 });
 
@@ -1438,5 +1882,28 @@ describe("async: the exported Promise face", () => {
       "pub async fn a(n: i32) -> i32 { n }\npub async fn b() -> string { \"s\" }\npub async fn c() {}\nfn main() -> i32 { 0 }",
     );
     assert.equal(ok.ok, true, JSON.stringify(ok.diagnostics));
+  });
+
+  it("an await in a condition refuses with the statement-position law", () => {
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "async fn one() -> i32 {",
+      "  if (await work(1)) == 0 {",
+      "    return 1;",
+      "  }",
+      "  0",
+      "}",
+      "fn main() -> i32 { 0 }",
+    ].join("\n");
+    const result = check(source);
+    assert.equal(result.ok, false);
+    const hit = result.diagnostics.find((d) => d.code === "E0252");
+    assert.ok(hit !== undefined, JSON.stringify(result.diagnostics.map((d) => d.message)));
+    assert.ok(
+      hit.message.includes(
+        "'await' fills a statement — it is legal as a whole 'let' initializer ('let x = await f();'), a whole expression statement ('await f();'), or a whole assignment right side ('x = await f();')",
+      ),
+      hit.message,
+    );
   });
 });

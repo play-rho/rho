@@ -32,6 +32,7 @@ import {
   MatchExpr,
   ReturnStmt,
   SetLitExpr,
+  RangeExpr,
   SliceExpr,
   Stmt,
   StructLitExpr,
@@ -905,6 +906,7 @@ export interface Lowerer {
   buildAsyncWatchExport(sig: FnSignature, ordinal: number): IrFunc;
   asyncPlan: import("../checker/async.js").AsyncFramePlan | undefined;
   awComplete(value: IrLocal | undefined): void;
+  walkAsyncReturn(stmt: import("../ast.js").ReturnStmt): void;
   lowerCast(expr: CastExpr, dst: IrLocal | undefined): void;
   emitConstI32(value: number, label: string): IrLocal;
   emitVtableSlotConst(slot: number, label: string): IrLocal;
@@ -923,6 +925,8 @@ export interface Lowerer {
   scalarAppendTarget(value: Expr): { func: string; expr: Expr } | undefined;
   lowerBuiltinCall(expr: CallExpr, info: BuiltinCallInfo, dst: IrLocal | undefined): void;
   lowerSliceExpr(expr: SliceExpr, dst: IrLocal | undefined): void;
+  lowerRangeExpr(expr: RangeExpr, dst: IrLocal | undefined): void;
+  emitRangeWalkInvariantCheck(recv: IrLocal, span: Span): void;
   lowerIndexExpr(expr: IndexExpr, dst: IrLocal | undefined): void;
   emitFixArrayMemoryRead(expr: IndexExpr, objType: FixArrayType, dst: IrLocal | undefined): void;
   emitFixArraySwitchRead(expr: IndexExpr, objType: FixArrayType, dst: IrLocal | undefined): void;
@@ -934,9 +938,23 @@ export interface Lowerer {
   lowerIndexAssign(stmt: AssignStmt, target: IndexTarget): void;
   lowerBytesIndexAssign(stmt: AssignStmt, target: IndexTarget): void;
   sliceReturnBorrowedArgs(sig: FnSignature, skipRecv: boolean): number[] | undefined;
+  // The field-path element-access binder (lower/fieldbind.ts): the loop
+  // preheader's `&place.field` bindings and the access sites' lookups. The
+  // maps key by the chain's identity (root local + hop names), so every
+  // spelling of one path shares one binding.
+  fieldPathBindScopes: Map<string, { local: IrLocal; root: IrLocal }>[];
+  bindLoopFieldPaths(extraExprs: Expr[], block: BlockExpr): void;
+  unbindLoopFieldPaths(): void;
+  boundFieldReceiverPath(recv: Expr): { local: IrLocal; root: IrLocal } | undefined;
+  rootNameOf(recv: Expr): string;
+  fieldPathChainKey(recv: Expr): string | undefined;
   lowerCall(expr: CallExpr, dst: IrLocal | undefined): void;
   lowerStructLit(expr: StructLitExpr, dst: IrLocal | undefined): void;
   evalBorrowedReceiver(expr: Expr): number | undefined;
+  placeWindowMayFree(recv: Expr, windows: Expr[]): boolean;
+  chainStepsMayCall(recv: Expr): boolean;
+  evalOwnedReceiver(expr: Expr, type: RhoType): number | undefined;
+  fillOwnedPlace(expr: Expr, type: RhoType, label: string): IrLocal | undefined;
   chainHasHeapIndexStep(expr: Expr): boolean;
   evalBorrowedIndexedPlace(expr: Expr): IrLocal | undefined;
   lowerValueStructLit(expr: StructLitExpr, type: StructType, dst: IrLocal): void;

@@ -155,6 +155,14 @@ export const SYNTAX_INVENTORY = [
     sections: [],
   },
   {
+    file: "range-values.rho",
+    group: "flow",
+    spellings: ["0..5", "0..=5", "r.step(2)", "r.rev()", "r.len()", "xs[r]"],
+    spec: ["range value", "sizeOf(Range) == 16", "positive twin", "resolvable without an import"],
+    readme: [],
+    sections: ["Ranges"],
+  },
+  {
     file: "for-collections.rho",
     group: "flow",
     spellings: ["for x in xs", "for (k, v) in map"],
@@ -174,6 +182,13 @@ export const SYNTAX_INVENTORY = [
     group: "flow",
     spellings: ["for a, b in xs, ys"],
     spec: ["zip form", "for a, b in xs, ys", "position-wise"],
+    sections: [],
+  },
+  {
+    file: "for-iterators.rho",
+    group: "flow",
+    spellings: ["for v in it"],
+    spec: ["for over an iterator", "iterator trait", "pulls one value at a time"],
     sections: [],
   },
   {
@@ -491,6 +506,38 @@ export const SYNTAX_INVENTORY = [
     sections: ["Generics"],
   },
   {
+    file: "projection-params.rho",
+    group: "composite",
+    spellings: ["struct Row[T: Cell] { data: Array[T.Store] }", "struct Tagged[T, phantom M] { }"],
+    spec: ["projection parameters", "phantom parameter", "Array[T.Store]"],
+    readme: [],
+    sections: ["Generics", "Projection parameters and phantom parameters"],
+  },
+  {
+    file: "impl-bounds.rho",
+    group: "composite",
+    spellings: ["impl[T: Fold] Grid[T] { }", "impl[T: Fold] Wrap for Box[T] { }"],
+    spec: ["impl block bounds", "impl[T: Dtype] NdArray[T]", "bounds never specialize"],
+    readme: [],
+    sections: ["Generics", "Impl block bounds"],
+  },
+  {
+    file: "receiverless-members.rho",
+    group: "composite",
+    spellings: ["trait Numeric { fn zero() -> Self; }", "T.zero()", "T.load(buffer, i)"],
+    spec: ["receiverless members", "fn zero() -> Self", "not callable on a concrete type"],
+    readme: [],
+    sections: ["Receiverless members", "Supertraits"],
+  },
+  {
+    file: "operator-rhs.rho",
+    group: "composite",
+    spellings: ["impl[T] Mul[f64] for Arr[T] { }", "impl[T] Mul for Arr[T] { }", "impl Mul[f64] for Reg { }"],
+    spec: ["operator right-hand types", "Rhs", "the right operand's type picks the binding"],
+    readme: [],
+    sections: ["Generics", "Operator right-hand types"],
+  },
+  {
     file: "const-generics.rho",
     group: "composite",
     spellings: [
@@ -582,12 +629,27 @@ export const SYNTAX_INVENTORY = [
     sections: ["Indexing sugar"],
   },
   {
+    file: "index-lists.rho",
+    group: "collections",
+    spellings: ["a[i, j]", "a[i, j] = v", "impl Index for Grid"],
+    spec: ["a[i, j]", "the ordinary overload rules", "no index array and no tuple", "naming the candidate signatures"],
+    sections: ["Indexing sugar"],
+  },
+  {
     file: "get-unchecked.rho",
     group: "collections",
     spellings: ["xs.getUnchecked(i)"],
     spec: ["getUnchecked"],
     readme: [],
     sections: ["Indexing sugar"],
+  },
+  {
+    file: "scalar-byte-loads.rho",
+    group: "collections",
+    spellings: ["b.loadI32(off)", "b.storeI32(off, v)", "b.loadI32Unchecked(k)"],
+    spec: ["Typed scalar loads and stores over byte storage", "little-endian by the wasm memory law", "one wasm load or store"],
+    readme: [],
+    sections: ["Built-in generic and collection types"],
   },
 
   // --- errors ----------------------------------------------------------

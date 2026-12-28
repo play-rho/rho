@@ -45,9 +45,9 @@ import {
   TryExpr,
   WhileStmt,
 } from "../ast.js";
-import { RhoType, WasmVal, isHeap, wasmOf } from "../types.js";
+import { RhoType, WasmVal, fieldAt, isHeap, wasmOf } from "../types.js";
 import type { IrFunc, IrInstr, IrLocal } from "../ir.js";
-import { BOOL_TYPE, I32_TYPE, LoopCtx, arrayElemSuffix, boundaryReachesUnboxedArray, unboxedArrayElem, unboxedHelperName } from "./shared.js";
+import { BOOL_TYPE, I32_TYPE, LoopCtx, arrayElemSuffix, boundaryReachesUnboxedArray, irOpForCompoundAssign, isStringType, narrowLawOf, unboxedArrayElem, unboxedHelperName } from "./shared.js";
 import { CLOSURE_FN_SLOT_OFFSET as CLOSURE_SLOT_OFFSET } from "../wasm/emit/ops.js";
 import { subtreeHasAwait } from "../checker/async.js";
 import type { AsyncFramePlan, AwaitSitePlan } from "../checker/async.js";
@@ -70,8 +70,9 @@ return class extends Base {
   asyncSpills = new Map<string, SpillEntry>();
   asyncSiteCounter = 0;
   asyncPathMax = 0;
+  /** Await node -> its one-based site ordinal in the current step's plan. */
+  asyncOrdinals = new Map<AwaitExpr, number>();
   asyncSkipSave = new Set<string>();
-  asyncLoopDepth = 0;
 
   /**
    * The bindings whose values EXIST as of the walk's current position (the
@@ -92,7 +93,7 @@ return class extends Base {
 
   /** A frame field's byte offset by name (the plan's def spells them). */
   asyncFieldOffset(plan: AsyncFramePlan, field: string): number {
-    const f = plan.valueStruct.def.fields.find((x) => x.name === field);
+    const f = fieldAt(plan.valueStruct.def, field);
     if (f === undefined) throw new Error(`internal: async frame field '${field}' missing`);
     return f.offset;
   }
@@ -599,10 +600,11 @@ return class extends Base {
     this.asyncPlan = plan;
     this.asyncFrame = frame;
     this.asyncSpills = new Map();
-    this.asyncSiteCounter = 0;
+    this.asyncOrdinals = new Map();
+    plan.awaits.forEach((site, i) => this.asyncOrdinals.set(site.expr, i + 1));
+    this.asyncSiteCounter = plan.awaits.length;
     this.asyncPathMax = 0;
     this.asyncSkipSave = new Set();
-    this.asyncLoopDepth = 0;
     // The parameters are bound from the start (the entry stored them; the
     // prologue restored them); every other binding joins when its walk point
     // initializes it.
@@ -994,6 +996,10 @@ return class extends Base {
     switch (stmt.kind) {
       case "LetStmt": {
         const letStmt = stmt as LetStmt;
+        if (letStmt.init.kind === "IfExpr" && subtreeHasAwait(letStmt.init, this.check.legalAwaits)) {
+          this.walkLetInitIf(letStmt);
+          return;
+        }
         if (subtreeHasAwait(stmt, this.check.legalAwaits)) {
           this.walkLetWithAwait(letStmt);
           return;
@@ -1003,6 +1009,10 @@ return class extends Base {
       }
       case "AssignStmt": {
         const assign = stmt as import("../ast.js").AssignStmt;
+        if (assign.value.kind === "IfExpr" && subtreeHasAwait(assign.value, this.check.legalAwaits)) {
+          this.walkAssignIf(assign);
+          return;
+        }
         if (assign.value.kind === "AwaitExpr" || (assign.value.kind === "TryExpr" && (assign.value as TryExpr).expr.kind === "AwaitExpr")) {
           this.walkAssignWithAwait(assign);
           return;
@@ -1046,10 +1056,10 @@ return class extends Base {
         this.awGuarded(() => this.lowerStmt(stmt));
         return;
       case "ContinueStmt":
-        if (this.asyncLoopDepth > 0) {
-          // The reset rides every back-edge path; a continue is one.
-          this.awStoreState(0);
-        }
+        // The state reset (and an async `for`'s cursor step) rides the loop
+        // context's async hook, which lowerContinue invokes for every
+        // back-edge — including a continue nested inside plain control flow
+        // the plain statement lowering walks.
         this.lowerStmt(stmt);
         return;
       default:
@@ -1147,24 +1157,140 @@ return class extends Base {
     this.lowerAwaitSite(awaitExpr, (delivered) => {
       if (underTry) {
         this.lowerAsyncTry(value as TryExpr, delivered, (unwrapped) => {
-          this.writeAwaitTarget(declared, unwrapped);
+          this.writeAwaitTarget(declared, unwrapped, assign);
         });
       } else {
-        this.writeAwaitTarget(declared, delivered);
+        this.writeAwaitTarget(declared, delivered, assign);
       }
     });
   }
 
-  writeAwaitTarget(declared: SpillEntry | undefined, value: IrLocal): void {
-    if (declared === undefined) return;
-    // The move: the delivered value's slot becomes the binding's.
-    this.emit({ k: "declareLocal", local: declared.local.index });
-    this.emit({
-      k: "storeLocal",
-      dst: declared.local.index,
-      src: value.index,
-      wasm: wasmOf(declared.type) as WasmVal,
+  /** `let x = if c { await f(); a } else { b };` — the value-bearing if initializer. */
+  walkLetInitIf(stmt: LetStmt): void {
+    const declared = this.asyncSpills.get(stmt.name);
+    const initIf = stmt.init as IfExpr;
+    if (declared === undefined) {
+      this.walkAsyncIfValue(initIf, (branchTail) => {
+        if (branchTail !== undefined) this.evalExpr(branchTail, undefined);
+      });
+      return;
+    }
+    this.walkAsyncIfValue(initIf, (branchTail) => {
+      if (branchTail === undefined) {
+        this.emit({ k: "declareLocal", local: declared.local.index });
+        return;
+      }
+      const temp = this.newTemp(declared.type, `init.${stmt.name}`);
+      this.evalExpr(branchTail, temp);
+      this.emit({ k: "declareLocal", local: declared.local.index, init: temp.index });
     });
+    this.declareInScope(stmt.name, declared.local as never);
+    this.asyncBound.add(stmt.name);
+    if (
+      this.asyncPlan!.movedSpillNodes.has(stmt) &&
+      !this.asyncPlan!.awaitMovedSpillNodes.has(stmt)
+    ) {
+      this.asyncSkipSave.add(stmt.name);
+    } else {
+      this.asyncSkipSave.delete(stmt.name);
+    }
+  }
+
+  /** `x = if c { await f(); a } else { b };` — the value-bearing assignment right side. */
+  walkAssignIf(assign: import("../ast.js").AssignStmt): void {
+    const target = assign.target as { kind: string; name?: string };
+    const declared = target.kind === "VarTarget" && target.name !== undefined ? this.awSpill(target.name) : undefined;
+    const ifExpr = assign.value as IfExpr;
+    if (declared === undefined) {
+      // A non-binding target has no async write shape yet; evaluate the
+      // branches for effect so the compile stays valid (the checker already
+      // refuses the unsupported target shapes on the await path).
+      this.walkAsyncIfValue(ifExpr, (branchTail) => {
+        if (branchTail !== undefined) this.evalExpr(branchTail, undefined);
+      });
+      return;
+    }
+    this.walkAsyncIfValue(ifExpr, (branchTail) => {
+      if (branchTail === undefined) return;
+      const temp = this.evalToTemp(branchTail, "rhs");
+      if (temp === undefined) return;
+      if (assign.op === "=") {
+        this.emit({ k: "storeLocal", dst: declared.local.index, src: temp.index, wasm: wasmOf(declared.type) as WasmVal });
+      } else {
+        this.writeCompoundTarget(declared, temp, assign);
+      }
+    });
+  }
+
+  writeAwaitTarget(declared: SpillEntry | undefined, value: IrLocal, assign: import("../ast.js").AssignStmt): void {
+    if (declared === undefined) return;
+    const local = declared.local;
+    if (assign.op === "=") {
+      // The move: the delivered value's slot becomes the binding's.
+      this.emit({ k: "declareLocal", local: local.index });
+      this.emit({
+        k: "storeLocal",
+        dst: local.index,
+        src: value.index,
+        wasm: wasmOf(declared.type) as WasmVal,
+      });
+      return;
+    }
+    this.writeCompoundTarget(declared, value, assign);
+  }
+
+  /**
+   * Apply a compound assignment's operator over the binding's current value
+   * and the produced right side — shared by the await and value-if walks. The
+   * walk must apply the operator instead of storing the right side raw
+   * (x += await w answered w instead of x + w).
+   */
+  writeCompoundTarget(declared: SpillEntry, value: IrLocal, assign: import("../ast.js").AssignStmt): void {
+    const local = declared.local;
+    if (declared.type.kind === "struct" || declared.type.kind === "enum") {
+      const method = this.check.compoundAssignCalls.get(assign);
+      if (method === undefined) {
+        this.discardTemp(value);
+        return;
+      }
+      const result = this.newTemp(declared.type, "assignOp");
+      this.emit({ k: "call", dst: result.index, func: method, args: [local.index, value.index] });
+      this.emit({ k: "storeLocal", dst: local.index, src: result.index, wasm: wasmOf(declared.type) as WasmVal });
+      return;
+    }
+    if (isStringType(declared.type) && assign.op === "+=") {
+      const joined = this.newTemp(declared.type, "appended");
+      this.emit({ k: "call", dst: joined.index, func: "rho_str_concat", args: [local.index, value.index] });
+      this.emit({ k: "storeLocal", dst: local.index, src: joined.index, wasm: wasmOf(declared.type) as WasmVal });
+      return;
+    }
+    const irOp = irOpForCompoundAssign(assign.op, declared.type);
+    if (irOp === undefined) {
+      this.discardTemp(value);
+      return;
+    }
+    const cur = this.readLocal(local, ".cur");
+    if (cur === undefined) {
+      this.discardTemp(value);
+      return;
+    }
+    let rhsOperand = value;
+    if (assign.op === "<<=" || assign.op === ">>=") {
+      rhsOperand = this.convertShiftCount(value, declared.type);
+    }
+    const result = this.newTemp(declared.type, "assignOp");
+    this.emit({
+      k: "binop",
+      dst: result.index,
+      op: irOp,
+      wasm: wasmOf(declared.type) as WasmVal,
+      lhs: cur.index,
+      rhs: rhsOperand.index,
+      ...(narrowLawOf(declared.type) !== undefined ? { mask: narrowLawOf(declared.type)! } : {}),
+      ...((assign.op === "/=" || assign.op === "%=") ? { span: assign.span } : {}),
+      ...(assign.op === "+=" || assign.op === "-=" || assign.op === "*=" ? this.debugArithSpan(declared.type, assign.span) : {}),
+    });
+    this.emit({ k: "storeLocal", dst: local.index, src: result.index, wasm: wasmOf(declared.type) as WasmVal });
   }
 
   /** `await e;` / `await e?;` as a statement — the answer (or its Ok value) discards. */
@@ -1185,6 +1311,23 @@ return class extends Base {
   /** The body's tail expression: the fn's answer, taken by the completion exit. */
   walkAsyncTail(tail: Expr): void {
     const retType = this.asyncPlan!.resultType;
+    if (tail.kind === "IfExpr" && subtreeHasAwait(tail, this.check.legalAwaits)) {
+      this.walkAsyncIfValue(tail as IfExpr, (branchTail) => {
+        if (wasmOf(retType) === "none") {
+          if (branchTail !== undefined) this.evalExpr(branchTail, undefined);
+          this.awComplete(undefined);
+          return;
+        }
+        if (branchTail === undefined) {
+          this.awComplete(undefined);
+          return;
+        }
+        const value = this.newTemp(retType, "tailValue");
+        this.evalExpr(branchTail, value);
+        this.awComplete(value);
+      });
+      return;
+    }
     if (wasmOf(retType) === "none") {
       this.evalExpr(tail, undefined);
       this.awComplete(undefined);
@@ -1219,7 +1362,14 @@ return class extends Base {
    * delivered value's consumer.
    */
   lowerAwaitSite(awaitExpr: AwaitExpr, consume: (value: IrLocal) => void): void {
-    const ordinal = ++this.asyncSiteCounter;
+    // One ordinal per await NODE: an await-carrying `if` walks its branches
+    // once for the dispatch arm and once for the fresh arm, and both walks
+    // must name the same frame field (the plan has one `__res$k` per node).
+    let ordinal = this.asyncOrdinals.get(awaitExpr);
+    if (ordinal === undefined) {
+      ordinal = ++this.asyncSiteCounter;
+      this.asyncOrdinals.set(awaitExpr, ordinal);
+    }
     const beforeMax = this.asyncPathMax;
     this.asyncPathMax = ordinal;
     const info = this.check.awaitInfos.get(awaitExpr);
@@ -1663,7 +1813,8 @@ return class extends Base {
       return;
     }
     const memoOff = this.awOffset(memo.field);
-    const endOrd = this.countSubtreeAwaits(expr);
+    const ordinals = this.subtreeAwaitOrdinals(expr);
+    const endOrd = ordinals.length > 0 ? Math.max(before, ...ordinals) : before;
     const state = this.awLoadState();
     const low = this.awConst(before);
     const high = this.awConst(endOrd);
@@ -1673,6 +1824,10 @@ return class extends Base {
     this.emit({ k: "binop", dst: below.index, op: "le", wasm: "i32", lhs: state.index, rhs: high.index });
     const inside = this.newTemp(BOOL_TYPE, "inside");
     this.emit({ k: "binop", dst: inside.index, op: "and", wasm: "i32", lhs: above.index, rhs: below.index });
+    // A resume point past this `if` (a later await) skips the whole construct:
+    // the fresh arm would otherwise re-evaluate the condition and re-run.
+    const pastIf = this.newTemp(BOOL_TYPE, "pastIf");
+    this.emit({ k: "binop", dst: pastIf.index, op: "gt", wasm: "i32", lhs: state.index, rhs: high.index });
 
     const dispatch: IrInstr[] = [];
     this.intoList(dispatch, () => {
@@ -1716,7 +1871,12 @@ return class extends Base {
       });
       this.emit({ k: "if", cond: condT.index, then: thenBody, else: elseBody });
     });
-    this.emit({ k: "if", cond: inside.index, then: dispatch, else: fresh });
+    this.emit({
+      k: "if",
+      cond: pastIf.index,
+      then: [],
+      else: [{ k: "if", cond: inside.index, then: dispatch, else: fresh }],
+    });
     this.asyncPathMax = Math.max(before, endOrd);
   }
 
@@ -1733,24 +1893,130 @@ return class extends Base {
       this.walkAwaitStatement(expr);
       return;
     }
-    if (expr.kind === "IfExpr" && this.countSubtreeAwaits(expr) > this.asyncPathMax - this.asyncPathMax) {
-      // An await-bearing nested if (statement-shaped) walks through the memo
-      // dispatch; a value-shaped one (a block tail with a value) lowers
-      // plain — the position law keeps awaits out of value positions.
+    if (expr.kind === "IfExpr" && subtreeHasAwait(expr, this.check.legalAwaits)) {
       if ((expr as IfExpr).thenBranch.tail === undefined) {
         this.walkIfStatement(expr as IfExpr);
-        return;
+      } else {
+        // A value-shaped nested if in a statement/loop-tail position: walk
+        // the value dispatch and discard the branch result.
+        this.walkAsyncIfValue(expr as IfExpr, (branchTail) => {
+          if (branchTail !== undefined) this.evalExpr(branchTail, undefined);
+        });
       }
+      return;
     }
     this.evalExpr(expr, undefined);
   }
 
-  /** The legal await sites an expression subtree carries. */
-  countSubtreeAwaits(root: Expr | Stmt): number {
-    let count = 0;
+  /**
+   * A value-position `if` whose branches carry awaits: the same memo dispatch
+   * as the statement walk, but each branch delivers its tail value through
+   * `deliver` instead of discarding it. Used for the fn tail, a `let`
+   * initializer, an assignment right side and a nested value-if tail.
+   */
+  walkAsyncIfValue(expr: IfExpr, deliver: (branchTail: Expr | undefined) => void): void {
+    const memo = this.asyncPlan!.condFields.find((c) => c.node === expr);
+    const before = this.asyncPathMax;
+    if (memo === undefined) {
+      this.awGuarded(() => {
+        if (expr.thenBranch.tail !== undefined) deliver(expr.thenBranch.tail);
+      });
+      return;
+    }
+    const memoOff = this.awOffset(memo.field);
+    const ordinals = this.subtreeAwaitOrdinals(expr);
+    const endOrd = ordinals.length > 0 ? Math.max(before, ...ordinals) : before;
+    const state = this.awLoadState();
+    const low = this.awConst(before);
+    const high = this.awConst(endOrd);
+    const above = this.newTemp(BOOL_TYPE, "above");
+    this.emit({ k: "binop", dst: above.index, op: "gt", wasm: "i32", lhs: state.index, rhs: low.index });
+    const below = this.newTemp(BOOL_TYPE, "below");
+    this.emit({ k: "binop", dst: below.index, op: "le", wasm: "i32", lhs: state.index, rhs: high.index });
+    const inside = this.newTemp(BOOL_TYPE, "inside");
+    this.emit({ k: "binop", dst: inside.index, op: "and", wasm: "i32", lhs: above.index, rhs: below.index });
+    const pastIf = this.newTemp(BOOL_TYPE, "pastIf");
+    this.emit({ k: "binop", dst: pastIf.index, op: "gt", wasm: "i32", lhs: state.index, rhs: high.index });
+
+    const emitBranches = (freshCond: boolean): void => {
+      let condTemp: IrLocal | undefined;
+      if (freshCond) {
+        condTemp = this.newTemp(BOOL_TYPE, "cond");
+        this.evalExpr(expr.cond, condTemp);
+        this.emit({ k: "storeField", local: this.asyncFrame!.index, offset: memoOff, wasm: "i32", src: condTemp.index });
+      }
+      const thenBody: IrInstr[] = [];
+      this.intoList(thenBody, () => {
+        this.asyncPathMax = before;
+        this.walkValueBranch(expr.thenBranch, deliver);
+      });
+      const elseBody: IrInstr[] = [];
+      this.intoList(elseBody, () => {
+        this.asyncPathMax = before;
+        this.walkValueElse(expr.elseBranch, deliver);
+      });
+      if (condTemp !== undefined) {
+        this.emit({ k: "if", cond: condTemp.index, then: thenBody, else: elseBody });
+      } else {
+        const memoV = this.newTemp(I32_TYPE, "memo");
+        this.emit({ k: "loadField", dst: memoV.index, local: this.asyncFrame!.index, offset: memoOff, wasm: "i32", heap: false });
+        const zero = this.awConst(0);
+        const chosen = this.newTemp(BOOL_TYPE, "then");
+        this.emit({ k: "binop", dst: chosen.index, op: "ne", wasm: "i32", lhs: memoV.index, rhs: zero.index });
+        this.emit({ k: "if", cond: chosen.index, then: thenBody, else: elseBody });
+      }
+    };
+
+    const dispatch: IrInstr[] = [];
+    this.intoList(dispatch, () => emitBranches(false));
+    const fresh: IrInstr[] = [];
+    this.intoList(fresh, () => emitBranches(true));
+    this.emit({
+      k: "if",
+      cond: pastIf.index,
+      then: [],
+      else: [{ k: "if", cond: inside.index, then: dispatch, else: fresh }],
+    });
+    this.asyncPathMax = Math.max(before, endOrd);
+  }
+
+  /** One branch block of a value-position `if`: statements walk normally, the tail delivers. */
+  walkValueBranch(block: BlockExpr, deliver: (branchTail: Expr | undefined) => void): void {
+    this.pushScope();
+    for (const stmt of block.stmts) this.walkAsyncStmt(stmt);
+    if (block.tail !== undefined) this.walkValueTail(block.tail, deliver);
+    else deliver(undefined);
+    this.popScope();
+  }
+
+  /** A value-position else branch: a block walks as a value branch, an else-if nests. */
+  walkValueElse(branch: BlockExpr | IfExpr | undefined, deliver: (branchTail: Expr | undefined) => void): void {
+    if (branch === undefined) {
+      deliver(undefined);
+      return;
+    }
+    if (branch.kind === "BlockExpr") {
+      this.walkValueBranch(branch as BlockExpr, deliver);
+      return;
+    }
+    this.walkValueTail(branch, deliver);
+  }
+
+  /** A value-position tail expression: an await-carrying `if` nests, other expressions deliver. */
+  walkValueTail(expr: Expr, deliver: (branchTail: Expr | undefined) => void): void {
+    if (expr.kind === "IfExpr" && subtreeHasAwait(expr, this.check.legalAwaits)) {
+      this.walkAsyncIfValue(expr as IfExpr, deliver);
+      return;
+    }
+    deliver(expr);
+  }
+
+  /** Every legal await site in a subtree, walk order. */
+  collectSubtreeAwaits(root: Expr | Stmt): AwaitExpr[] {
+    const out: AwaitExpr[] = [];
     const countIn = (node: Stmt | Expr): void => {
       if (node.kind === "AwaitExpr") {
-        if (this.check.legalAwaits.has(node as AwaitExpr)) count += 1;
+        if (this.check.legalAwaits.has(node as AwaitExpr)) out.push(node as AwaitExpr);
         return;
       }
       switch (node.kind) {
@@ -1793,7 +2059,22 @@ return class extends Base {
       }
     };
     countIn(root);
-    return count;
+    return out;
+  }
+
+  /** The legal await sites an expression subtree carries. */
+  countSubtreeAwaits(root: Expr | Stmt): number {
+    return this.collectSubtreeAwaits(root).length;
+  }
+
+  /** The plan ordinals of a subtree's await sites. */
+  subtreeAwaitOrdinals(root: Expr | Stmt): number[] {
+    const out: number[] = [];
+    for (const site of this.collectSubtreeAwaits(root)) {
+      const ordinal = this.asyncOrdinals.get(site);
+      if (ordinal !== undefined) out.push(ordinal);
+    }
+    return out;
   }
 
   /**
@@ -1804,16 +2085,29 @@ return class extends Base {
   walkWhile(stmt: WhileStmt): void {
     const plan = this.asyncPlan!;
     this.killFactsAssignedIn(stmt.body);
-    const low = this.asyncSiteCounter + 1;
+    const ordinals = this.subtreeAwaitOrdinals(stmt.body);
+    const low = ordinals.length > 0 ? Math.min(...ordinals) : this.asyncSiteCounter + 1;
     const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
     this.registerLabelFlags(stmt, jumpSites);
-    const high = low + this.countSubtreeAwaits(stmt.body) - 1;
+    const high = ordinals.length > 0 ? Math.max(...ordinals) : low - 1;
     const condT = this.newTemp(BOOL_TYPE, "cond");
-    const ctx: LoopCtx = { kind: "while", node: stmt };
-    this.asyncLoopDepth += 1;
+    const ctx: LoopCtx = {
+      kind: "while",
+      node: stmt,
+      asyncBackEdge: () => {
+        // A continue is a back-edge: the next iteration is fresh.
+        this.awStoreState(0);
+      },
+    };
     const bodyInstrs: IrInstr[] = [];
     this.intoList(bodyInstrs, () => {
       const state = this.awLoadState();
+      // A resume point past this loop's ordinals (a later await) skips the
+      // whole loop: it already finished before the suspension, and the
+      // fresh header would otherwise re-run it forever.
+      const pastLoop = this.newTemp(BOOL_TYPE, "pastLoop");
+      this.emit({ k: "binop", dst: pastLoop.index, op: "gt", wasm: "i32", lhs: state.index, rhs: this.awConst(high).index });
+      this.emit({ k: "if", cond: pastLoop.index, then: [{ k: "brk" }], else: [] });
       const above = this.newTemp(BOOL_TYPE, "r1");
       this.emit({ k: "binop", dst: above.index, op: "ge", wasm: "i32", lhs: state.index, rhs: this.awConst(low).index });
       const below = this.newTemp(BOOL_TYPE, "r2");
@@ -1833,10 +2127,13 @@ return class extends Base {
       this.pushScope();
       this.loopStack.push(ctx);
       const savedMax = this.asyncPathMax;
-      this.asyncPathMax = 0; // a fresh iteration re-walks every region
+      // The iteration's path prefix carries every await before the loop:
+      // statements before the body's first await run on a fresh pass and on
+      // a pass resuming an earlier wait, and skip only this loop's awaits.
+      this.asyncPathMax = low - 1;
       for (const inner of stmt.body.stmts) this.walkAsyncStmt(inner);
       if (stmt.body.tail !== undefined) this.walkNestedBlockExpr(stmt.body.tail);
-      this.asyncPathMax = savedMax;
+      this.asyncPathMax = Math.max(savedMax, high);
       this.loopStack.pop();
       this.popScope();
       this.emitLoopJumpExits(stmt, ctx, jumpSites);
@@ -1844,7 +2141,6 @@ return class extends Base {
       this.awStoreState(0);
     });
     this.unregisterLabelFlags(stmt);
-    this.asyncLoopDepth -= 1;
     // The re-entry is unconditional: the condition's real test lives in the
     // body's fresh header (whose false arm breaks), and every pass — the
     // first, a fresh iteration, a resume re-entering the header — comes
@@ -1879,10 +2175,11 @@ return class extends Base {
     const aux1Off = this.awOffset(loop.aux1);
 
     this.killFactsAssignedIn(stmt.body);
-    const low = this.asyncSiteCounter + 1;
+    const ordinals = this.subtreeAwaitOrdinals(stmt.body);
+    const low = ordinals.length > 0 ? Math.min(...ordinals) : this.asyncSiteCounter + 1;
     const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
     this.registerLabelFlags(stmt, jumpSites);
-    const high = low + this.countSubtreeAwaits(stmt.body) - 1;
+    const high = ordinals.length > 0 ? Math.max(...ordinals) : low - 1;
     const condT = this.newTemp(BOOL_TYPE, "cond");
     // The header's one-shot flag: the iterable's evaluation (a range's end
     // and start, a sequence object and its length) runs once per step
@@ -1892,11 +2189,28 @@ return class extends Base {
     // never the iterable's side effects.
     const firstHeader = this.newTemp(BOOL_TYPE, "firstHeader");
     this.emit({ k: "const", dst: firstHeader.index, wasm: "i32", value: 1 });
-    const ctx: LoopCtx = { kind: "while", node: stmt };
-    this.asyncLoopDepth += 1;
+    const ctx: LoopCtx = {
+      kind: "while",
+      node: stmt,
+      asyncBackEdge: () => {
+        // A continue is a back-edge: reset the state, clear the header's
+        // one-shot flag (a continue on the first iteration must not re-run
+        // the range setup and reset the cursor), and advance the cursor.
+        this.awStoreState(0);
+        const clear = this.awConst(0);
+        this.emit({ k: "storeLocal", dst: firstHeader.index, src: clear.index, wasm: "i32" });
+        this.emitForStepField(loop);
+      },
+    };
     const bodyInstrs: IrInstr[] = [];
     this.intoList(bodyInstrs, () => {
       const state = this.awLoadState();
+      // A resume point past this loop's ordinals (a later await, in this
+      // loop's successor) skips the loop: without the skip the fresh header
+      // re-ran the first loop before the second loop's resumption.
+      const pastLoop = this.newTemp(BOOL_TYPE, "pastLoop");
+      this.emit({ k: "binop", dst: pastLoop.index, op: "gt", wasm: "i32", lhs: state.index, rhs: this.awConst(high).index });
+      this.emit({ k: "if", cond: pastLoop.index, then: [{ k: "brk" }], else: [] });
       const above = this.newTemp(BOOL_TYPE, "r1");
       this.emit({ k: "binop", dst: above.index, op: "ge", wasm: "i32", lhs: state.index, rhs: this.awConst(low).index });
       const below = this.newTemp(BOOL_TYPE, "r2");
@@ -2009,10 +2323,10 @@ return class extends Base {
       this.declareInScope(stmt.name, spill.local as never);
       this.loopStack.push(ctx);
       const savedMax = this.asyncPathMax;
-      this.asyncPathMax = 0;
+      this.asyncPathMax = low - 1;
       for (const inner of stmt.body.stmts) this.walkAsyncStmt(inner);
       if (stmt.body.tail !== undefined) this.walkNestedBlockExpr(stmt.body.tail);
-      this.asyncPathMax = savedMax;
+      this.asyncPathMax = Math.max(savedMax, high);
       this.loopStack.pop();
       this.popScope();
       this.emitLoopJumpExits(stmt, ctx, jumpSites);
@@ -2027,7 +2341,6 @@ return class extends Base {
       this.emitForStepField(loop);
     });
     this.unregisterLabelFlags(stmt);
-    this.asyncLoopDepth -= 1;
     // The always-true back edge, for the same reason walkWhile's is: the
     // range/sequence condition's real test lives in the fresh header, whose
     // false arm breaks, and every pass re-enters through the top.

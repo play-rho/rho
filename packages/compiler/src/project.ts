@@ -2229,6 +2229,21 @@ function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
   // module's own `impl Pair` spell the same merged target), so the law's
   // evidence rides the declaration.
   decl.originModule = ctx.mod.prefix;
+  // The block's own bounds name this module's traits exactly like a fn's:
+  // the bounded-impl spelling's bounds are additional bounds the block
+  // resolves its members through, and an unqualified bound must gain the
+  // module prefix or it dangles after the merge (rewriteFnDecl's law).
+  if (ctx.mod.prefix !== "" && decl.typeParamBounds !== undefined) {
+    for (const bound of decl.typeParamBounds) {
+      for (const trait of bound.traits) {
+        if (!trait.name.includes(".") && ctx.mod.traits.has(trait.name)) {
+          trait.name = ctx.mod.prefix + trait.name;
+        } else {
+          trait.name = rewriteQualifiedHead(trait.name, ctx, trait.nameSpan);
+        }
+      }
+    }
+  }
   if (decl.traitName !== undefined) {
     if (!decl.traitName.includes(".") && ctx.mod.traits.has(decl.traitName)) {
       decl.traitName = ctx.mod.prefix + decl.traitName;
@@ -2413,7 +2428,7 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
       // like the field target's object, with the same rewrite law.
       if (stmt.target.kind === "IndexTarget") {
         rewriteExpr(stmt.target.object, ctx, shadowed);
-        rewriteExpr(stmt.target.index, ctx, shadowed);
+        for (const idx of stmt.target.indices) rewriteExpr(idx, ctx, shadowed);
       }
       rewriteExpr(stmt.value, ctx, shadowed);
       return;
@@ -2439,8 +2454,8 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
       return;
     case "ForStmt": {
       if (stmt.iterable.kind === "range") {
-        rewriteExpr(stmt.iterable.start, ctx, shadowed);
-        rewriteExpr(stmt.iterable.end, ctx, shadowed);
+        if (stmt.iterable.start !== undefined) rewriteExpr(stmt.iterable.start, ctx, shadowed);
+        if (stmt.iterable.end !== undefined) rewriteExpr(stmt.iterable.end, ctx, shadowed);
       } else {
         rewriteExpr(stmt.iterable.expr, ctx, shadowed);
       }
@@ -2535,7 +2550,7 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       // or the checker sees the unrewritten `lib.make` path and reports
       // "unknown enum 'lib'".
       rewriteExpr(expr.object, ctx, shadowed);
-      rewriteExpr(expr.index, ctx, shadowed);
+      for (const idx of expr.indices) rewriteExpr(idx, ctx, shadowed);
       return;
     case "FieldExpr":
       rewriteExpr(expr.object, ctx, shadowed);

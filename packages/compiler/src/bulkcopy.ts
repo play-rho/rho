@@ -78,7 +78,7 @@
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
 import { writeFactsOf, type AnalysisCache } from "./analyses.js";
-import { collectWrites, readCount, scalarKind, walkInstrs, writerOf } from "./irwalk.js";
+import { applyListEdits, collectWrites, readCount, scalarKind, walkInstrs, writerOf, type ListEdit } from "./irwalk.js";
 import { isSlice } from "./types.js";
 
 /** Byte-slot reads the pass may turn into one memory.copy source walk. */
@@ -276,7 +276,7 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
   };
   const jobs: Job[] = [];
 
-  walkInstrs(fn.body, (instr, list) => {
+  walkInstrs(fn.body, (instr, list, loopPos) => {
     if (instr.k !== "while") return;
     const loop = instr;
 
@@ -313,7 +313,7 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     //    write is deleted at apply time (the dead-outside law makes that
     //    inert); when the scan finds none, the shape refuses.
     let initPos = -1;
-    for (let p = list.indexOf(loop) - 1; p >= 0; p--) {
+    for (let p = loopPos - 1; p >= 0; p--) {
       const ins = list[p]!;
       if (writerOf(ins) === counter) {
         // declareLocal / storeLocal / loadLocal: the for-range spelling
@@ -447,7 +447,7 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
         val = next;
       }
       if (!filled) return;
-      jobs.push({ list, whilePos: list.indexOf(loop), initPos, kind: "fill", dst, src: -1, dOff: setForm, sOff: undefined, val, n: nLocal, nConst });
+      jobs.push({ list, whilePos: loopPos, initPos, kind: "fill", dst, src: -1, dOff: setForm, sOff: undefined, val, n: nLocal, nConst });
       return;
     }
 
@@ -472,13 +472,19 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     const src: Job["src"] = chasedSrc;
     const getForm = resolveForm(get.args[1]!, counter, inLoopWrites, 0, loop);
     if (getForm === undefined || getForm.coef !== 1) return;
-    jobs.push({ list, whilePos: list.indexOf(loop), initPos, kind: "copy", dst, src, dOff: setForm, sOff: getForm, val: -1, n: nLocal, nConst });
+    jobs.push({ list, whilePos: loopPos, initPos, kind: "copy", dst, src, dOff: setForm, sOff: getForm, val: -1, n: nLocal, nConst });
   });
 
-  // Apply per list from the back, so the recorded positions stay valid. Jobs
-  // never overlap: a rewritten region's body refuses every nested loop shape,
-  // and jobs in different lists splice different arrays.
+  // Collect each job's edits in original indices, then compact each touched
+  // list once. Jobs never overlap: a rewritten region's body refuses every
+  // nested loop shape, and jobs in different lists edit different arrays.
   jobs.sort((a, b) => (a.list === b.list ? b.whilePos - a.whilePos : 0));
+  const listEdits = new Map<IrInstr[], ListEdit[]>();
+  const editAt = (list: IrInstr[], edit: ListEdit): void => {
+    const edits = listEdits.get(list);
+    if (edits === undefined) listEdits.set(list, [edit]);
+    else edits.push(edit);
+  };
   for (const job of jobs) {
     const replacement: IrInstr[] = [];
     /** One fresh i32 temp holding `form`'s value at the call site. */
@@ -549,11 +555,12 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
         borrowArgs: true,
       });
     }
-    // Splice the loop out, then drop the counter's init write (its position
-    // precedes the loop's, so the loop's splice must go first).
-    job.list.splice(job.whilePos, 1, ...replacement);
-    if (job.initPos >= 0) job.list.splice(job.initPos, 1);
+    // Replace the loop and drop the counter's init write in one compaction
+    // per list; both positions are original-list indices.
+    editAt(job.list, { pos: job.whilePos, deleteCount: 1, insert: replacement });
+    if (job.initPos >= 0) editAt(job.list, { pos: job.initPos, deleteCount: 1 });
   }
+  for (const [list, edits] of listEdits) applyListEdits(list, edits);
 }
 
 /** Whether `instr` appears anywhere in the given instruction tree. */

@@ -28,6 +28,8 @@ import {
   Pattern,
   StringLitExpr,
   TryExpr,
+  TypeExpr,
+  TypeParamBound,
   WhileStmt,
 } from "../ast.js";
 import { Diagnostic, Span } from "../span.js";
@@ -52,6 +54,7 @@ import {
   FloatClassOp,
   FloatMathOp,
   IntBitOp,
+  ScalarMemForm,
   SimdOp,
 } from "./surfaces.js";
 
@@ -221,7 +224,8 @@ export interface BuiltinCallInfo {
     | "set_has"
     | "set_len"
     | "set_remove"
-    | "str_len"
+    | "range_len"
+  | "str_len"
     | "str_chars"
     | "str_char_at"
     | "str_chars_count"
@@ -241,6 +245,12 @@ export interface BuiltinCallInfo {
   | "simd_bridge"
   | "simd_load"
   | "simd_store"
+  // The typed scalar loads/stores over byte storage (Bytes, Array[byte],
+  // Slice[byte]): the lowering turns each into the `rho_bytes_load_*` /
+  // `rho_bytes_store_*` call the emit plan expands into its ONE wasm memory
+  // instruction at the site — the same in-place law the window shapes keep.
+  | "scalar_load"
+  | "scalar_store"
   // The threads tier's atomic primitives (std/atomic's vocabulary; the
   // lowering turns each into the `rho_atomic_*` call the emit plan expands
   // into its one wasm atomic instruction).
@@ -283,10 +293,18 @@ export interface BuiltinCallInfo {
   | "mem_stats_hist"
   | "raw_load32"
   | "raw_load64"
+  | "raw_load16"
   | "raw_load8"
+  | "raw_loadf32"
+  | "raw_loadf64"
+  | "raw_loadv128"
   | "raw_store32"
   | "raw_store64"
+  | "raw_store16"
   | "raw_store8"
+  | "raw_storef32"
+  | "raw_storef64"
+  | "raw_storev128"
   | "raw_mem_size"
   | "raw_mem_grow"
   | "raw_bytes_ptr"
@@ -379,6 +397,8 @@ export interface BuiltinCallInfo {
   simdExt?: "8x8_s" | "8x8_u" | "16x4_s" | "16x4_u" | "32x2_s" | "32x2_u";
   /** For simd_load / simd_store: the collection family the window loads from (`*_unchecked` = the escape hatch spelling). */
   simdOver?: "array" | "bytes" | "array_unchecked" | "bytes_unchecked" | "slice" | "slice_unchecked";
+  /** For scalar_load / scalar_store: which typed scalar form the call names (i8, u8, i16, u16, i32, u32, i64, f32, f64). */
+  scalarForm?: ScalarMemForm;
   /** For checked_arith: which checked method the call names (the `checked_` suffix). */
   arithOp?: CheckedArithOp;
   /** For int_bits: which bit intrinsic the call names. */
@@ -456,12 +476,80 @@ export interface GenericImplEntry {
   /** The resolved concrete type at a fixed position (`impl List[i32]`'s `i32`). */
   fixed: (RhoType | undefined)[];
   /**
+   * The block's own bounds (`impl[T: Dtype] NdArray[T]`'s `[T: Dtype]`) —
+   * additional to the declaration's. A bounded block is a candidate only
+   * where the instance's type argument carries the bounds: the match gate
+   * reads this, and the E0254 voice names the missing bound from it.
+   * Absent on an unbounded block.
+   */
+  bounds?: TypeParamBound[];
+  /**
    * The folded constant at a fixed CONST position (`impl Mat[3, 2]`'s `3`),
    * parallel to the params — `undefined` at every type position and at a
    * free const position. A const position matches by value: the pattern
    * fixes the argument tuple's constant exactly.
    */
   fixedConst?: (ConstArgValue | undefined)[];
+}
+
+/**
+ * One binary operator trait impl's right-hand binding, the operator
+ * resolution's registry entry (`operatorRhsEntries`). A concrete impl's
+ * entry answers both halves eagerly (`rhs`, `mangled`); a generic template's
+ * entry carries the written binding and the block, and the operator site
+ * resolves `rhs` per instance before the pair match. `explicit` distinguishes
+ * the header-spelled binding (`impl Mul[f64] for V`) from the un-named
+ * impl's `Self` binding — the pair match reads an exact explicit match
+ * before the `Self` one.
+ */
+export interface OperatorRhsEntry {
+  /** The impl block the entry came from (the diagnostics' note target). */
+  decl: ImplDecl;
+  /**
+   * The concrete impl's resolved `Rhs` type (the header's type argument, or
+   * the implementing type itself for the un-named spelling). Undefined on a
+   * template entry: the binding resolves per instance (`rhsExpr` under the
+   * instance's bindings, or the instance itself when un-named).
+   */
+  rhs?: RhoType;
+  /** The template's written binding (`impl[T] Mul[Vec2[T]]`'s `Vec2[T]`). */
+  rhsExpr?: TypeExpr;
+  /** True when the impl header spelled the binding in the trait's type-argument list. */
+  explicit: boolean;
+  /** The concrete impl's registered method key (`V__mul`, `V__mul$f64`). */
+  mangled?: string;
+  /** The concrete impl method's answer (the trait law pins it to `Self`). */
+  returnType?: RhoType;
+  /** Where the impl sits — the note a refusal or an ambiguity attaches. */
+  span: Span;
+  /** The impl header's spelling (`impl Mul[f64] for NdArray[T]`), for the diagnostics. */
+  header: string;
+}
+
+/**
+ * One resolvable operator impl for a left-operand type, the pair
+ * resolution's candidate: the `Rhs` binding resolved at the left type (a
+ * concrete impl answers eagerly; a template's written binding resolves per
+ * instance), and the materialization that answers the registered method
+ * signature. Enumeration never materializes — the expected-type probe and
+ * the pair match read `rhs` alone — so a refusing site names the candidate
+ * bindings without compiling anything.
+ */
+export interface OperatorImplCandidate {
+  /** The impl's `Rhs` binding, resolved at the left operand's type. */
+  rhs: RhoType;
+  /** True when the header spelled the binding (the exact-match class). */
+  explicit: boolean;
+  /** The concrete impl's registered signature (undefined on a template). */
+  sig?: FnSignature;
+  /** The registered method key (undefined on a template). */
+  mangled?: string;
+  /** The impl header's spelling, for the diagnostics. */
+  header: string;
+  /** Where the impl sits — the note an ambiguity attaches. */
+  span: Span;
+  /** The method signature, materializing a template entry when needed. */
+  materialize(span: Span): FnSignature | undefined;
 }
 
 /**
@@ -797,6 +885,12 @@ export interface CheckResult {
   localTypes: Map<LetStmt, RhoType>;
   /** Declared type of every for-loop variable. */
   forVarTypes: Map<ForStmt, RhoType>;
+  /**
+   * The iterator-loop lowering record (see the Checker's `forIterators`): a
+   * plain `for` whose iterable implements the iterator trait carries one row,
+   * keyed by the ForStmt. The zip form never takes one (its sides refuse).
+   */
+  forIterators: Map<ForStmt, ForIteratorRecord>;
   /** A zip form's two element types, keyed by the ForStmt (see forZipTypes). */
   forZipTypes: Map<ForStmt, [RhoType, RhoType]>;
   /**
@@ -828,10 +922,16 @@ export interface CheckResult {
   assocUses: readonly AssocUse[];
   /** The mut call sites whose receiver passed the place law (see the set). */
   mutMethodCalls: Set<CallExpr>;
+  /** The range walk's own functions: every pull site emits the walk-entry invariant check first (the record's trap rows). */
+  rangeWalkFns: Set<string>;
+  /** Whether the type is THE compiler-provided `Range` (the def identity, the range law's own). */
+  isRangeType: (type: RhoType) => boolean;
   /** Resolved builtin call info. */
   builtinCalls: Map<CallExpr, BuiltinCallInfo>;
   /** The packed-struct view creations resolved to their `View[S]` types, keyed by the call node (the lowering's bounds check and data-pointer word read the elem's packed layout through it). */
   viewCreations: Map<CallExpr, RhoType>;
+  /** The trap-entry raise sites whose calls lower as the record fill itself (the std trap entry's law). */
+  trapRaises: Set<CallExpr>;
   /** Indexed reads `a[i]` resolved to their element-read shape, keyed by node. */
   indexSites: Map<IndexExpr, BuiltinCallInfo>;
   /**
@@ -1177,6 +1277,25 @@ export interface LoopBreakRecord {
   valued: boolean;
   /** The loop expression's own expected type, guiding break-value inference. */
   expected: RhoType | undefined;
+}
+
+/**
+ * One iterator `for`'s lowering record: the plain `for` whose iterable's type
+ * implements the iterator trait (`spec/internals/numeric-surface.md` section
+ * 12 fixes the trait's name and member set). The checker resolves the impl's
+ * `next` — mangled, per the ordinary impl-method law — and the Option the
+ * pulls answer; the lowerer reads the row and lowers the `while let` shape.
+ * `optionType` is the impl's `next` return type (`Option[Item]`), from which
+ * the tag compare and the payload read derive; `itemType` is the yielded
+ * value's type, the loop variable's.
+ */
+export interface ForIteratorRecord {
+  /** The impl's `next` under its mangled name (a plain 1-receiver fn). */
+  nextMangled: string;
+  /** The yielded value's type: the impl's `Item` binding. */
+  itemType: RhoType;
+  /** The `next` answer: `Option[Item]`, the tag/payload shape the loop reads. */
+  optionType: RhoType;
 }
 
 /**

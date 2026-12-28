@@ -534,7 +534,7 @@ describe("built website", () => {
       // One linked card per guide stop's example card: every example card
       // links the playground, inline cards and project cards alike. Raise
       // when the guide teaches a new card.
-      "docs/guide/index.html": 50,
+      "docs/guide/index.html": 51,
       // One linked card per ported rho card: the three origins' ports plus
       // the after-the-port suite card. The source-language cards
       // (TypeScript, Rust, AssemblyScript) carry no Run button and no link.
@@ -563,7 +563,7 @@ describe("built website", () => {
       // clone and ext-methods showcases joined, so the gallery went
       // 98 → 100; season-scan and inline-particles joining the gallery's
       // two-audience catalog moved it to 102.
-      "docs/examples/index.html": 102,
+      "docs/examples/index.html": 103,
       "docs/interop/index.html": 3,
     };
 
@@ -766,7 +766,7 @@ describe("built website", () => {
     // example fences went 101 → 80).
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 80, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 81, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -1008,9 +1008,9 @@ describe("built website", () => {
     // single-file ?code= arrivals, the unique total at 622; season-scan and
     // inline-particles joined the gallery as two more single-file ?code=
     // arrivals, the unique total at 624.
-    assert.equal(stdPayloads, 89, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 624, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 92, "the multi-file arrivals (the project cards + the ?std= projects)");
+    assert.equal(stdPayloads, 91, "one ?std= arrival per shipped std unit and importable library module");
+    assert.equal(whereOf.size, 631, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 94, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
   it("carries no work-log or status-diary sections", () => {
@@ -3105,7 +3105,7 @@ describe("built website", () => {
       libChunks.set(match[1], kb);
       libChunkTotal += kb;
     }
-    assert.equal(libChunks.size, 56, "every library module carries its own route chunk");
+    assert.equal(libChunks.size, 57, "every library module carries its own route chunk");
     assert.ok(
       libChunkTotal < 2300,
       `the library module chunks grew past their budget (${libChunkTotal.toFixed(2)})`,
@@ -3566,7 +3566,7 @@ describe("website in a real browser", () => {
       // data-needs, and the interactive lesson card runs against its
       // pre-filled stdin form. Raise the count when the guide teaches a new
       // card.
-      assert.equal(report.cards.length, 50, "every guide card runs");
+      assert.equal(report.cards.length, 51, "every guide card runs");
       for (const card of report.cards) {
         assert.equal(card.state, "done", `${card.name}: ${card.output}`);
         // The documented result is the card's exact stdout (data-expect):
@@ -3785,13 +3785,13 @@ describe("website in a real browser", () => {
       }
       // The units: one card per unit, each card a relative link to the
       // unit's own generated page, and the language switch swaps the unit
-      // taglines on the cards. 41 units ship (std/future, the async face,
-      // joined); this leg is the pin that keeps the cards from drifting
-      // behind the shipped set.
+      // taglines on the cards. 42 units ship (std/future and the library
+      // trap entry among them); this leg is the pin that keeps the cards
+      // from drifting behind the shipped set.
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 41, "one card per std unit");
+      assert.equal(cards.length, 42, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3805,7 +3805,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 41, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 42, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -3954,11 +3954,11 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The generated body: one section per unit plus builtins (the static
       // suite pins the exact set); the translatable prose sits around the
-      // tables. 41 units ship (std/future joined), so 42 sections render
-      // with builtins.
+      // tables. 42 units ship (std/future and the library trap entry among
+      // them), so 43 sections render with builtins.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        42,
+        43,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -4005,11 +4005,10 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      // One unit-page link per unit section — @play-rho/std's 41 units
-      // (browseseam90's net joined, std/future the async face after them),
+      // One unit-page link per unit section — @play-rho/std's 42 units,
       // the same population the section-count pin above counts (builtins
       // ships none).
-      assert.equal(sourceLinks.length, 41, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 42, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",

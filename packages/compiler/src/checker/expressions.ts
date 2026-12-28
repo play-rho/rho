@@ -38,6 +38,7 @@ import {
   FnSignature,
   PrimType,
   RhoType,
+  enumVariantIndex,
   isFormattable,
   isHeap,
   isVecValue,
@@ -276,6 +277,9 @@ return class extends Base {
       case "SliceExpr":
         return this.checkSliceExpr(expr);
 
+      case "RangeExpr":
+        return this.checkRangeExpr(expr);
+
       case "TryExpr":
         return this.checkTryExpr(expr);
 
@@ -421,6 +425,20 @@ return class extends Base {
           `function '${expr.name}' is variadic and has no first-class type — call '${expr.name}' with arguments (every count at or above its ${fnSig.params.length - 1} fixed parameter(s) resolves at the call site)`,
           expr.span,
           "E0224",
+        );
+        return { kind: "error" };
+      }
+      // A trap entry has no first-class value either: a direct call lowers as
+      // the record fill itself, the call site the record's site word, while a
+      // value could dispatch from anywhere — a record with no site, exactly
+      // the wrong-record shape the entry exists to cure. The direct call stays
+      // legal (that is the entry's one spelling); only taking the value
+      // refuses (E0253).
+      if (this.isTrapEntryShape(fnSig)) {
+        this.error(
+          `'${expr.name}' is a trap entry and has no first-class value — the record's site word is the trap's law, and a call through a fn value carries no call site to name; call it directly ('${expr.name}(kind, a, b, c)') so the record locates at that call`,
+          expr.span,
+          "E0253",
         );
         return { kind: "error" };
       }
@@ -1242,7 +1260,7 @@ return class extends Base {
           expected.def.genericBase === enumName
         ) {
           const def = expected.def;
-          const index = def.variants.findIndex((v) => v.name === variantName);
+          const index = enumVariantIndex(def, variantName);
           if (index === -1) {
             this.error(this.noVariantMessage(def.name, variantName, def.variants), span);
             return undefined;
@@ -1266,7 +1284,7 @@ return class extends Base {
         expected.def.genericBase === enumName
       ) {
         const def = expected.def;
-        const index = def.variants.findIndex((v) => v.name === variantName);
+        const index = enumVariantIndex(def, variantName);
         if (index === -1) {
           this.error(this.noVariantMessage(def.name, variantName, def.variants), span);
           return undefined;
@@ -1284,12 +1302,26 @@ return class extends Base {
           enumName === "Option"
             ? this.ctx.getOrCreateOption(this.ctx.i32).def
             : this.ctx.getOrCreateResult(this.ctx.i32, this.ctx.i32).def;
-        const index = def.variants.findIndex((v) => v.name === variantName);
+        const index = enumVariantIndex(def, variantName);
         if (index === -1) {
           this.error(this.noVariantMessage(enumName, variantName, def.variants), span);
           return undefined;
         }
         return { def, variantIndex: index, payloadTypes: def.variants[index]!.payloads };
+      }
+      // The library trap entry's closed kind set: a bare variant spelling
+      // (`TrapKind.InvariantFailed` as a call's kind argument, no type
+      // annotation anywhere) materializes the compiler-provided enum on
+      // first naming — the TrapInfo law — so the closed set is complete at
+      // the argument, never a function of what the site annotated.
+      if (enumName === "TrapKind") {
+        const def = this.ctx.getOrCreateTrapKind().def;
+        const index = enumVariantIndex(def, variantName);
+        if (index === -1) {
+          this.error(this.noVariantMessage(enumName, variantName, def.variants), span);
+          return undefined;
+        }
+        return { def, variantIndex: index, payloadTypes: [] };
       }
       // The message names the enum (`unknown name 'sort'`, `'sort' is a
       // function, ...`), so the span underlines the enum's segments of the
@@ -1305,7 +1337,7 @@ return class extends Base {
       );
       return undefined;
     }
-    const index = type.def.variants.findIndex((v) => v.name === variantName);
+    const index = enumVariantIndex(type.def, variantName);
     if (index === -1) {
       this.error(this.noVariantMessage(enumName, variantName, type.def.variants), span);
       return undefined;

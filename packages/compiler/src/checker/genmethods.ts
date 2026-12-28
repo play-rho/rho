@@ -11,6 +11,8 @@ import {
   ExtDecl,
   FieldExpr,
   FnDecl,
+  TraitMethodSig,
+  TypeParamBound,
 } from "../ast.js";
 import { Span } from "../span.js";
 import {
@@ -29,6 +31,8 @@ import {
 import { Checker, FnContext } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { implMethodShellOf } from "./impl-sig.js";
+import { implBlockHeaderSpelling } from "./impls.js";
+import { isBinaryOperatorTrait } from "./trait-decls.js";
 import { traitMethodSlotOf, traitMethodTemplateOf } from "./trait-template.js";
 import { formatConstDefault } from "../format.js";
 import { deepCloneAst, typeExprMentionsAny } from "./mono-helpers.js";
@@ -52,6 +56,14 @@ return class extends Base {
   reportedAmbiguousImplCalls = new Set<string>();
 
   /**
+   * The bound-refusal sites already reported (E0254), keyed by (base,
+   * method, call-span) — the same dedup law the ambiguity set rides: the
+   * resolution probes share the registry, and a call site that walks into
+   * the no-method funnel twice must not read the missing bound twice.
+   */
+  reportedBoundRefusalCalls = new Set<string>();
+
+  /**
    * The inherent impls of `base` whose pattern matches the instance's
    * arguments, most specific first. A match: every free position is free
    * (the pattern leaves that parameter open) and every fixed position
@@ -72,8 +84,14 @@ return class extends Base {
     }`;
     const cached = this.genericImplMatchCache.get(cacheKey);
     if (cached !== undefined) return cached;
-    const matches = (this.genericImpls.get(base) ?? []).filter((entry: GenericImplEntry) =>
-      entry.free.every((f: boolean, i: number) => {
+    const params = this.genericParamsOf(base);
+    const matches = (this.genericImpls.get(base) ?? []).filter((entry: GenericImplEntry) => {
+      // The candidate gate: a block's own bounds hold only where the
+      // instance's type argument carries them — a bound-dropped block is no
+      // candidate at all (its methods never dispatch here; the E0254 voice
+      // names the missing bound at the call). Bounds never specialize.
+      if (entry.bounds !== undefined && !this.boundsCarriedByArgs(entry.bounds, args, params)) return false;
+      return entry.free.every((f: boolean, i: number) => {
         if (f) return true;
         // A fixed const position compares by VALUE (`impl Mat[3, 2]`
         // matches only the `Mat[3, 2]` instance); a fixed type position
@@ -81,8 +99,8 @@ return class extends Base {
         const c = entry.fixedConst?.[i];
         if (c !== undefined) return constArgs?.[i] !== undefined && constArgText(constArgs[i]!) === constArgText(c);
         return typesEqual(entry.fixed[i]!, args[i]!);
-      }),
-    );
+      });
+    });
     // Stable most-specific-first order: rank by fixed-position count, then
     // the fixed masks (a superset ranks before the subset it contains).
     const maskOf = (entry: GenericImplEntry): string => entry.free.map((f: boolean) => (f ? "0" : "1")).join("");
@@ -141,6 +159,80 @@ return class extends Base {
   /** The type's own parameter names, for the diagnostics' header spellings. */
   genericParamsOf(base: string): string[] {
     return (this.genericStructs.get(base) ?? this.genericEnums.get(base))?.typeParams ?? [];
+  }
+
+  /**
+   * The missing-bound refusal (E0254) for a call the resolution dropped:
+   * `base`'s impl tables carry a block that DECLARES `methodName`, whose
+   * pattern matches the instance's arguments, but whose own bounds the
+   * instance's type arguments do not carry. The refusal names the missing
+   * bound and the block (the record's law: a bound an impl block adds
+   * resolves its members only where the instance's type argument carries
+   * it). Answers true when it reported, so the caller keeps the ordinary
+   * no-method voice silent at this site. The dedup set rides the same law
+   * the ambiguity set does — one diagnostic per (base, method, call site).
+   */
+  boundDroppedImplVoice(base: string, args: RhoType[], methodName: string, span: Span): boolean {
+    const params = this.genericParamsOf(base);
+    const findMissing = (
+      bounds: TypeParamBound[],
+    ): { bound: TypeParamBound; traitName: string; argText: string } | undefined => {
+      for (const bound of bounds) {
+        const idx = params.indexOf(bound.param);
+        const concrete = idx >= 0 ? args[idx] : undefined;
+        if (concrete === undefined || concrete.kind === "error") continue;
+        for (const trait of bound.traits) {
+          if (!this.traits.has(trait.name)) continue;
+          if (!this.hasTraitImpl(trait.name, concrete) && !this.builtinBoundHolds(trait.name, concrete)) {
+            return { bound, traitName: trait.name, argText: typeName(concrete) };
+          }
+        }
+      }
+      return undefined;
+    };
+    let missing: { bound: TypeParamBound; traitName: string; argText: string } | undefined;
+    let blockSpelling: string | undefined;
+    // The inherent half: a pattern-matching block whose bounds drop out.
+    for (const entry of this.genericImpls.get(base) ?? []) {
+      if (entry.bounds === undefined || entry.bounds.length === 0) continue;
+      if (!entry.decl.methods.some((m: FnDecl) => m.name === methodName)) continue;
+      const patternMatches = entry.free.every((f: boolean, i: number) => {
+        if (f) return true;
+        return typesEqual(entry.fixed[i]!, args[i]!);
+      });
+      if (!patternMatches) continue;
+      if (this.boundsCarriedByArgs(entry.bounds, args, params)) continue;
+      missing = findMissing(entry.bounds);
+      blockSpelling = implBlockHeaderSpelling(entry.decl, base);
+      break;
+    }
+    // The trait template half: the first declaring template with uncarried
+    // bounds is the answer (the binary operator traits' Rhs-keyed
+    // templates share the walk).
+    if (missing === undefined) {
+      for (const [trait, entries] of this.genericTraitImpls.get(base) ?? []) {
+        for (const impl of entries) {
+          if (impl.typeParamBounds === undefined || impl.typeParamBounds.length === 0) continue;
+          if (!impl.methods.some((m: FnDecl) => m.name === methodName)) continue;
+          if (this.boundsCarriedByArgs(impl.typeParamBounds, args, params)) continue;
+          missing = findMissing(impl.typeParamBounds);
+          blockSpelling = implBlockHeaderSpelling(impl, base);
+          break;
+        }
+        void trait;
+        if (missing !== undefined) break;
+      }
+    }
+    if (missing === undefined || blockSpelling === undefined) return false;
+    const siteKey = `${base}\u0000${methodName}\u0000${span.start}\u0000${span.end}`;
+    if (this.reportedBoundRefusalCalls.has(siteKey)) return true;
+    this.reportedBoundRefusalCalls.add(siteKey);
+    this.error(
+      `the call's instance does not carry the bound the block needs: '${missing.argText}' does not implement '${missing.traitName}', so '${blockSpelling}' — which declares '${methodName}' — is no candidate for this instance (its members resolve only where the type argument carries the block's bound); implement '${missing.traitName}' for '${missing.argText}' beside the block, or call a method of a block whose bound holds`,
+      span,
+      "E0254",
+    );
+    return true;
   }
 
   /**
@@ -268,24 +360,31 @@ return class extends Base {
     // chance, and the collection's uniqueness law left one declaring impl
     // per name). The receiver binds the base's parameters; the call binds
     // the method's own; the trait's name rides every materialized signature.
-    for (const [traitName, implDecl] of this.genericTraitImpls.get(base) ?? []) {
-      const method: FnDecl | undefined = implDecl.methods.find((m) => m.name === methodName);
-      if (method === undefined || !this.isGenericDecl(method.typeParams)) continue;
-      const genericDecl = this.genericStructs.get(base) ?? this.genericEnums.get(base);
-      if (genericDecl === undefined || genericDecl.typeParams === undefined) continue;
-      const ownerBindings = new Map<string, RhoType>();
-      genericDecl.typeParams.forEach((param, i) => ownerBindings.set(param, args[i]!));
-      return {
-        method,
-        ownerParams: genericDecl.typeParams,
-        ownerBindings,
-        ownParams: method.typeParams ?? [],
-        instanceType: instance,
-        mangleBase: `${instance.def.name}__${methodName}`,
-        displayKey: displayTypeName(instance.def.name),
-        originLabel: `impl ${traitName} for ${base}[${genericDecl.typeParams.join(", ")}]`,
-        traitName,
-      };
+    for (const [traitName, entries] of this.genericTraitImpls.get(base) ?? []) {
+      for (const implDecl of entries) {
+        // The candidate gate: a bounded template's members resolve only where
+        // the instance's type argument carries the template's own bounds.
+        if (implDecl.typeParamBounds !== undefined && implDecl.typeParamBounds.length > 0) {
+          if (!this.boundsCarriedByArgs(implDecl.typeParamBounds, args, this.genericParamsOf(base))) continue;
+        }
+        const method: FnDecl | undefined = implDecl.methods.find((m) => m.name === methodName);
+        if (method === undefined || !this.isGenericDecl(method.typeParams)) continue;
+        const genericDecl = this.genericStructs.get(base) ?? this.genericEnums.get(base);
+        if (genericDecl === undefined || genericDecl.typeParams === undefined) continue;
+        const ownerBindings = new Map<string, RhoType>();
+        genericDecl.typeParams.forEach((param, i) => ownerBindings.set(param, args[i]!));
+        return {
+          method,
+          ownerParams: genericDecl.typeParams,
+          ownerBindings,
+          ownParams: method.typeParams ?? [],
+          instanceType: instance,
+          mangleBase: `${instance.def.name}__${methodName}`,
+          displayKey: displayTypeName(instance.def.name),
+          originLabel: `impl ${traitName} for ${base}[${genericDecl.typeParams.join(", ")}]`,
+          traitName,
+        };
+      }
     }
     // The ext blocks: every ext of the base matches every instantiation
     // (the header law keeps all parameters free), and the collection's
@@ -506,8 +605,14 @@ return class extends Base {
       this.methods.set(displayKey, typeMethods);
       const prevSelf = this.currentSelfType;
       const prevBindings = this.typeBindings;
+      const prevBounds = this.activeBounds;
       this.currentSelfType = instanceType;
       this.typeBindings = concrete;
+      // The owner's bounds activate around the signature's resolution: the
+      // template's parameter spellings may name the owner's associated
+      // types (`s: Array[T.Store]`), and inside the block the parameter
+      // carries every bound — the declaration's and the block's.
+      this.activeBounds = this.ownerBoundsOf(template).length > 0 ? this.ownerBoundsOf(template) : undefined;
       let clone: FnDecl;
       try {
         const params: FnSignature["params"] = method.params.map((param) => ({
@@ -535,6 +640,7 @@ return class extends Base {
       } finally {
         this.currentSelfType = prevSelf;
         this.typeBindings = prevBindings;
+        this.activeBounds = prevBounds;
       }
       this.functions.set(mangled, sig);
       this.fnDecls.set(mangled, clone);
@@ -542,9 +648,13 @@ return class extends Base {
       typeMethods.set(method.name, sig);
       // The bounds the instance's body sees: the owner's bounds (a bare
       // owner parameter keeps the owner's bound) joined with the method's
-      // own (a bare own parameter keeps its declared bound).
+      // own (a bare own parameter keeps its declared bound). The owner's
+      // merged set (the declaration's and the block's) rides the instance
+      // whole, so the drain's active bounds cover a projection spelled
+      // outside any bare parameter.
+      const ownerMerged = this.ownerBoundsOf(template);
       const mergedBounds = [
-        ...(this.ownerBoundsOf(template)),
+        ...ownerMerged,
         ...(method.typeParamBounds ?? []),
       ];
       this.pendingInstances.push({
@@ -553,6 +663,7 @@ return class extends Base {
         bindings: concrete,
         selfType: instanceType,
         paramBounds: this.bareParamBounds(method.params, [...ownerParams, ...ownParams], mergedBounds),
+        ...(ownerMerged.length > 0 ? { ownerBounds: ownerMerged } : {}),
         depth: this.instanceDepth + 1,
       });
     }
@@ -576,6 +687,243 @@ return class extends Base {
     return sig.returnType;
   }
 
+  /**
+   * Materialize and check a receiverless member call through a bounded type
+   * parameter (`T.zero()`, `T.load(buffer, i)`): the member is the impl's
+   * plain function of the concrete bound type, and the call site records the
+   * generic-call surface — the record whose lowering evaluates the written
+   * arguments directly against the callee's params, so a receiverless member
+   * call monomorphizes to one direct call with no receiver argument.
+   *
+   * `method` is the impl-side declaration (a template's member, resolved
+   * under `ownerBindings`; a concrete impl's member answers from its
+   * registered signature before this runs). `req` is the trait's requirement
+   * signature: a concrete requirement's return agreement re-checks here with
+   * the instance's bindings (the same per-instantiation law the receiver
+   * members' materializers run), while a requirement with type parameters of
+   * its own keeps the shape law's declaration-time verdict. A member with
+   * own parameters infers them from the arguments two-pass — exactly a
+   * generic method call's law minus the receiver.
+   */
+  materializeReceiverlessMemberCall(
+    expr: CallExpr,
+    head: string,
+    concrete: RhoType,
+    traitName: string,
+    method: FnDecl,
+    req: TraitMethodSig,
+    ownerParams: string[],
+    ownerBindings: Map<string, RhoType>,
+    ownerMergedBounds: TypeParamBound[],
+    originLabel: string,
+  ): RhoType {
+    const key = typeName(concrete);
+    const ownParams = method.typeParams ?? [];
+    const bindings = new Map<string, RhoType | undefined>(ownParams.map((p) => [p, undefined]));
+    for (const [k, v] of ownerBindings) bindings.set(k, v);
+
+    // Explicit type arguments pin their parameters up front, positionally
+    // over the member's own list — the same valve a generic method call
+    // carries.
+    let pinned: Set<string> | undefined;
+    if (expr.typeArgs !== undefined) {
+      if (expr.typeArgs.length > ownParams.length) {
+        this.error(
+          `the member '${key}.${method.name}' declares ${ownParams.length} type parameter(s), found ${expr.typeArgs.length} explicit type argument(s)`,
+          this.typeArgsSpan(expr),
+          "E0226",
+        );
+        for (const arg of expr.args) this.checkExpr(arg, undefined);
+        return { kind: "error" };
+      }
+      const resolved: RhoType[] = [];
+      let resolvedAll = true;
+      for (const te of expr.typeArgs) {
+        const t = this.resolveTypeExpr(te);
+        if (t.kind === "error") resolvedAll = false;
+        else resolved.push(t);
+      }
+      if (!resolvedAll) {
+        for (const arg of expr.args) this.checkExpr(arg, undefined);
+        return { kind: "error" };
+      }
+      pinned = new Set<string>();
+      ownParams.forEach((p, i) => {
+        if (i < resolved.length) {
+          bindings.set(p, resolved[i]!);
+          pinned!.add(p);
+        }
+      });
+    }
+
+    // A receiverless member spells its parameters whole: no receiver, no
+    // trailing defaults (a trait requirement refuses them), so the call's
+    // argument count is exact.
+    if (expr.args.length !== method.params.length) {
+      this.error(
+        `member '${traitName}.${method.name}' takes ${method.params.length} argument(s), found ${expr.args.length}`,
+        expr.span,
+        "E0230",
+      );
+    }
+    const unpinnedNames = ownParams.filter((p) => !pinned?.has(p));
+    const deferred: number[] = [];
+    const binders = new Map<string, { expr: Expr; type: RhoType }>();
+    for (let i = 0; i < expr.args.length; i++) {
+      const arg = expr.args[i]!;
+      const paramDecl = method.params[i];
+      const te = paramDecl?.type;
+      const mentions = te !== undefined && typeExprMentionsAny(te, ownParams);
+      const typelessCollection =
+        (arg.kind === "ArrayLitExpr" && arg.elems.length === 0) ||
+        (arg.kind === "MapLitExpr" && arg.entries.length === 0) ||
+        isTypelessCollectionCtor(arg);
+      if (mentions && ((arg.kind === "ClosureExpr" && arg.light !== undefined) || typelessCollection)) {
+        deferred.push(i);
+        continue;
+      }
+      let expectation: RhoType | undefined;
+      if (te !== undefined && !typeExprMentionsAny(te, unpinnedNames)) {
+        const prevBindings = this.typeBindings;
+        this.typeBindings = bindings as Map<string, RhoType>;
+        try {
+          expectation = this.resolveTypeExpr(te);
+        } finally {
+          this.typeBindings = prevBindings;
+        }
+      }
+      const argType = this.checkExpr(arg, expectation);
+      if (te !== undefined) {
+        this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${method.name}'`, pinned, arg, binders);
+      } else {
+        this.checkExpr(arg, undefined);
+      }
+    }
+    for (const i of deferred) {
+      const arg = expr.args[i]!;
+      const te = method.params[i]!.type!;
+      if (arg.kind !== "ClosureExpr") {
+        const argType = this.checkExpr(arg, this.resolveTypeExprPartial(te, bindings));
+        this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${method.name}'`, undefined, arg, binders);
+        continue;
+      }
+      const argType = this.checkExpr(arg, this.partialFnExpected(te, bindings));
+      this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${method.name}'`, undefined, arg, binders);
+    }
+
+    for (const name of ownParams) {
+      if (bindings.get(name) === undefined) {
+        this.error(
+          `cannot infer type parameter '${name}' at this call; pass it explicitly — write '${head}.${method.name}[${ownParams.join(", ")}](...)' — or annotate the arguments`,
+          expr.span,
+          "E0225",
+        );
+        bindings.set(name, this.ctx.i32);
+      }
+    }
+
+    // The member's own bounds re-check per call (`fn make[T: Show](...)`),
+    // the same law a generic call lives by.
+    const beforeBounds = this.diagnostics.length;
+    this.checkBoundsSatisfied(method.typeParamBounds, bindings as Map<string, RhoType>, expr.span, method.name);
+    if (this.diagnostics.length > beforeBounds) {
+      return { kind: "error" };
+    }
+
+    const concreteBindings = new Map<string, RhoType>(ownerBindings);
+    for (const name of ownParams) concreteBindings.set(name, bindings.get(name)!);
+    const mangledOwn = ownParams.map((p) => typeName(concreteBindings.get(p)!));
+    const mangled = `${key}__${method.name}${mangledOwn.length > 0 ? `__${mangledOwn.join("__")}` : ""}`;
+    if (mangled.length > Checker.MAX_MANGLED_NAME_LENGTH) {
+      this.error(
+        `generic instantiation is runaway: the instance name of '${method.name}' exceeds ${Checker.MAX_MANGLED_NAME_LENGTH} characters, so a generic type or function recurses without converging`,
+        expr.span,
+        "E0227",
+      );
+      return { kind: "error" };
+    }
+    const existing = this.materializedMethod(mangled, key, method.name, method.nameSpan);
+    let sig = existing;
+    if (sig === undefined) {
+      const prevSelf = this.currentSelfType;
+      const prevBindings = this.typeBindings;
+      const prevBounds = this.activeBounds;
+      this.currentSelfType = concrete;
+      this.typeBindings = concreteBindings;
+      // The owner's merged bounds activate around the signature's
+      // resolution: inside a bounded template's block the parameter carries
+      // every bound — the declaration's and the block's — so a projection
+      // spelled on the member's signature resolves per instance.
+      this.activeBounds = ownerMergedBounds.length > 0 ? ownerMergedBounds : undefined;
+      let clone: FnDecl;
+      try {
+        const params: FnSignature["params"] = method.params.map((param) => ({
+          name: param.name,
+          type: this.resolveTypeExpr(param.type),
+          nameSpan: param.nameSpan,
+          ...(param.mutBinding === true ? { mutBinding: true } : {}),
+        }));
+        const returnType = method.returnType ? this.resolveTypeExpr(method.returnType) : this.ctx.unit;
+        sig = {
+          name: mangled,
+          nameSpan: method.nameSpan,
+          params,
+          returnType,
+          declSpan: method.span,
+          isImplMethod: true,
+          traitName,
+        };
+        clone = deepCloneAst(method);
+        // A concrete requirement's return agreement re-checks here: the
+        // requirement resolves under the instance's bindings and the
+        // trait's associated-member context, exactly the receiver members'
+        // per-instantiation law. A requirement with its own parameters keeps
+        // the shape law's declaration-time verdict.
+        if ((req.typeParams?.length ?? 0) === 0) {
+          const reqRet = this.withAssocTraitContext(traitName, () =>
+            req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit,
+          );
+          this.refuseSliceReturnType(reqRet, req.returnType?.span ?? method.nameSpan, traitName);
+          if (!typesEqual(sig.returnType, reqRet)) {
+            this.error(
+              `member '${method.name}' of the impl '${originLabel}' returns '${typeName(sig.returnType)}', but trait '${traitName}' expects '${typeName(reqRet)}'`,
+              method.nameSpan,
+              "E0230",
+            );
+          }
+        }
+        this.refuseSliceReturnType(sig.returnType, method.returnType?.span ?? method.nameSpan, traitName);
+      } finally {
+        this.currentSelfType = prevSelf;
+        this.typeBindings = prevBindings;
+        this.activeBounds = prevBounds;
+      }
+      this.functions.set(mangled, sig);
+      this.fnDecls.set(mangled, clone);
+      this.fnOrder.push(mangled);
+      // The instance body's bounds: the owner's merged set joined with the
+      // member's own (a bare own parameter keeps its declared bound).
+      const mergedBounds = [...ownerMergedBounds, ...(method.typeParamBounds ?? [])];
+      this.pendingInstances.push({
+        mangled,
+        decl: clone,
+        bindings: concreteBindings,
+        selfType: concrete,
+        paramBounds: this.bareParamBounds(method.params, [...ownerParams, ...ownParams], mergedBounds),
+        ...(ownerMergedBounds.length > 0 ? { ownerBounds: ownerMergedBounds } : {}),
+        depth: this.instanceDepth + 1,
+      });
+    }
+    // The stated #[requires] contract on the resolved member (E0300, the
+    // same law a direct call lives by), then the generic-call record — the
+    // lowerer evaluates the written arguments directly against the member's
+    // params, so no receiver argument exists anywhere past this point.
+    this.requireCapabilities(sig.name, `${key}.${method.name}`, method.nameSpan, sig);
+    this.genericCalls.set(expr, sig.name);
+    this.recordSliceCallResult(expr, sig, expr.args, method.name);
+    return sig.returnType;
+  }
+
   /** The owning declaration's bounds, for the instance's merged bound set. */
   ownerBoundsOf(template: MethodTemplate): { param: string; traits: { name: string; nameSpan: Span }[] }[] {
     // A generic impl's bounds live on the type's declaration; an ext
@@ -586,6 +934,18 @@ return class extends Base {
     if (base !== undefined) {
       const decl = this.genericStructs.get(base) ?? this.genericEnums.get(base);
       if (decl !== undefined && decl.typeParams !== undefined && decl.typeParams.length === template.ownerParams.length) {
+        // The impl block's own bounds join: a bounded trait impl's
+        // parameter carries the declaration's and the block's, so the
+        // template's body resolves its projections and its operators per
+        // instance (the binary operator traits' Rhs-keyed templates share
+        // the walk — the entry that declares the method is the one whose
+        // bounds answer).
+        if (template.traitName !== undefined) {
+          const blocks = this.genericTraitImpls.get(base)?.get(template.traitName) ?? [];
+          const block =
+            blocks.find((b) => b.methods.some((m) => m.name === template.method.name)) ?? blocks[0];
+          return [...(decl.typeParamBounds ?? []), ...(block?.typeParamBounds ?? [])];
+        }
         return decl.typeParamBounds ?? [];
       }
       for (const ext of this.extImpls.get(base) ?? []) {
@@ -698,13 +1058,14 @@ return class extends Base {
     methodName: string,
     span: Span,
     wantTrait?: string,
+    wantRhs?: RhoType,
   ): FnSignature | undefined {
-    const template = traitMethodTemplateOf(this, instance, methodName, wantTrait);
+    const template = traitMethodTemplateOf(this, instance, methodName, wantTrait, wantRhs);
     if (template === undefined) return undefined;
     const { base, traitName, method, genericDecl, bindings } = template;
     genericDecl.typeParams!.forEach((param, i) => bindings.set(param, instance.def.typeArgs![i]!));
 
-    const slot = traitMethodSlotOf(this, instance, traitName, methodName, method);
+    const slot = traitMethodSlotOf(this, instance, traitName, methodName, method, template.rhs, template.rhsExplicit);
     if (slot === undefined) return undefined;
     if (slot.taken) return slot.existing; // already materialized for this instance
     const { mangled, req, typeMethods } = slot;
@@ -740,11 +1101,35 @@ return class extends Base {
         "E0230",
       );
     }
+    // The binary operator traits' conformance, per instance: the same law
+    // the monomorphization spelling judges (the two windows share
+    // trait-template.ts's lookup; this copy stays in lockstep even though
+    // the mixin order shadows it).
+    if (isBinaryOperatorTrait(traitName) && sig.params[1] !== undefined) {
+      if (!typesEqual(sig.params[1]!.type, template.rhs)) {
+        this.error(
+          template.rhsExplicit
+            ? `method '${methodName}' takes its right operand by '${typeName(sig.params[1]!.type)}', but the impl's header binds 'Rhs' to '${typeName(template.rhs)}' — the impl of a binary operator trait takes the right operand by the binding its header spells`
+            : `method '${methodName}' takes its right operand by '${typeName(sig.params[1]!.type)}', but this impl binds 'Rhs' to 'Self' ('${typeName(template.rhs)}') — an impl that names no right-hand type in its header takes the right operand by the implementing type`,
+          method.nameSpan,
+          "E0230",
+        );
+      }
+    }
 
+    // The iterator adoption carve (traitMethodSlotOf's): a mangled slot
+    // taken by an inherent `next` keeps its fnOrder position — the trait's
+    // member replaces the body in place, never a second push (one mangled
+    // name lowers once). A fresh key pushes as always.
+    const overwrite = this.functions.has(mangled);
     this.functions.set(mangled, sig);
     this.fnDecls.set(mangled, clone);
-    this.fnOrder.push(mangled);
-    typeMethods.set(methodName, sig);
+    if (!overwrite) {
+      this.fnOrder.push(mangled);
+    }
+    if (template.recordsMethodRow) {
+      typeMethods.set(methodName, sig);
+    }
     this.pendingInstances.push({
       mangled,
       decl: clone,

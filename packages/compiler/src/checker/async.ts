@@ -24,7 +24,7 @@ import {
   TryExpr,
 } from "../ast.js";
 import { Span } from "../span.js";
-import { RhoType, StructDef, StructType, layoutStructFields, typeName } from "../types.js";
+import { RhoType, StructDef, StructType, fieldAt, layoutStructFields, typeName } from "../types.js";
 import type { CheckerCtor } from "./core.js";
 
 /** One await site of an async fn, in walk order (site k = index k-1). */
@@ -200,7 +200,7 @@ export function subtreeHasAwait(node: Stmt | Expr, legal: Set<AwaitExpr>): boole
         break;
       case "IndexExpr":
         visitExpr(expr.object);
-        visitExpr(expr.index);
+        for (const idx of expr.indices) visitExpr(idx);
         break;
       // A closure body is another function: its awaits never join this fn.
       case "ClosureExpr":
@@ -282,7 +282,7 @@ function awaitSitesOfBody(block: BlockExpr, legal: Set<AwaitExpr>): AwaitExpr[] 
         break;
       case "IndexExpr":
         visitExpr(expr.object);
-        visitExpr(expr.index);
+        for (const idx of expr.indices) visitExpr(idx);
         break;
       case "ClosureExpr":
         break;
@@ -486,7 +486,7 @@ return class extends Base {
   /** The delivered type of a future operand: the frame's result field. */
   futureDeliveredType(frameType: RhoType): RhoType {
     const def = (frameType as StructType).def;
-    const field = def.fields.find((f) => f.name === "__result");
+    const field = fieldAt(def, "__result");
     return field !== undefined ? field.type : this.ctx.unit;
   }
 
@@ -885,7 +885,7 @@ return class extends Base {
           break;
         case "IndexExpr":
           walkExpr(expr.object, inMatchArm, inLoopExpr);
-          walkExpr(expr.index, inMatchArm, inLoopExpr);
+          for (const idx of expr.indices) walkExpr(idx, inMatchArm, inLoopExpr);
           break;
         case "ClosureExpr":
           break;

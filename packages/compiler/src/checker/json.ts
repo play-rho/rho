@@ -23,7 +23,7 @@ import {
   RhoType,
   StructType,
   typeName,
-  typesEqual, EnumDef, isVecValue } from "../types.js";
+  typesEqual, EnumDef, enumVariantIndex, fieldAt, isVecValue } from "../types.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { tailNameIs } from "./records.js";
@@ -161,8 +161,8 @@ return class extends Base {
     }
     const member = objP.elem;
     if (member.kind !== "struct" || member.def.fixArray !== undefined) return undefined;
-    const key = member.def.fields.find((f) => f.name === "key");
-    const val = member.def.fields.find((f) => f.name === "val");
+    const key = fieldAt(member.def, "key");
+    const val = fieldAt(member.def, "val");
     if (key?.type.kind !== "bytes" || val === undefined || !typesEqual(val.type, type)) return undefined;
     return type;
   }
@@ -171,8 +171,8 @@ return class extends Base {
   jerrShape(type: RhoType): StructType | undefined {
     if (type.kind !== "struct" || type.def.fixArray !== undefined) return undefined;
     if (type.def.fields.length !== 2) return undefined;
-    const msg = type.def.fields.find((f) => f.name === "msg");
-    const pos = type.def.fields.find((f) => f.name === "pos");
+    const msg = fieldAt(type.def, "msg");
+    const pos = fieldAt(type.def, "pos");
     if (msg?.type.kind !== "prim" || msg.type.name !== "string") return undefined;
     if (pos?.type.kind !== "prim" || pos.type.name !== "i32") return undefined;
     return type;
@@ -500,7 +500,7 @@ return class extends Base {
   /** The member struct of the Json shape's Obj payload (`json.Member`). */
   jsonMemberName(jsonType: RhoType): string {
     const enumType = jsonType as EnumType;
-    const obj = enumType.def.variants.find((v) => v.name === "Obj")!;
+    const obj = enumType.def.variants[enumVariantIndex(enumType.def, "Obj")]!;
     const arr = obj.payloads[0]! as ArrayType;
     return (arr.elem as StructType).def.name;
   }
@@ -862,7 +862,7 @@ return class extends Base {
                       ),
                     ),
                   ],
-                  { kind: "IndexExpr", object: jIdent("cs"), index: jInt(0), span: showZeroSpan() },
+                  { kind: "IndexExpr", object: jIdent("cs"), indices: [jInt(0)], span: showZeroSpan() },
                 ),
               ),
               jArm(jWildcardPat(), this.bailArm(pathParts, ["expected a character"], errName)),
@@ -942,7 +942,7 @@ return class extends Base {
     const elems: Expr[] = [];
     fields.forEach((f, i) => {
       const jsonBinding = `t${i}j`;
-      stmts.push(jLet(jsonBinding, { kind: "IndexExpr", object: jIdent("items"), index: jInt(i), span: showZeroSpan() }));
+      stmts.push(jLet(jsonBinding, { kind: "IndexExpr", object: jIdent("items"), indices: [jInt(i)], span: showZeroSpan() }));
       stmts.push(jLet(`t${i}`, this.decodeExpr(jIdent(jsonBinding), f.type, jsonName, errName, [...pathParts, "[", jInt(i), "]"])));
       elems.push(jIdent(`t${i}`));
     });
@@ -1034,7 +1034,7 @@ return class extends Base {
         const jsonBinding = `p${pi}j`;
         const valBinding = `p${pi}`;
         payloadIdents.push(valBinding);
-        stmts.push(jLet(jsonBinding, { kind: "IndexExpr", object: jIdent("vals"), index: jInt(pi), span: showZeroSpan() }));
+        stmts.push(jLet(jsonBinding, { kind: "IndexExpr", object: jIdent("vals"), indices: [jInt(pi)], span: showZeroSpan() }));
         stmts.push(jLet(valBinding, this.decodeExpr(jIdent(jsonBinding), p, jsonName, errName, [...pathParts, "values[", jInt(pi), "]"])));
       });
       return jIf(
@@ -1082,10 +1082,15 @@ return class extends Base {
     src: string,
   ): BlockExpr {
     const subject = jIdent(src);
-    // The Json tree itself and Bytes: identity (the tree rides through, the
-    // buffer rides as the string's own bytes).
-    if (typeName(type) === jsonName || type.kind === "bytes") {
+    // The Json tree itself: identity (the tree rides through unchanged).
+    if (typeName(type) === jsonName) {
       return jBlock([], this.resultOk(subject));
+    }
+    // Bytes decodes through the same `asStr` gate a nested Bytes member uses:
+    // the tree's Str payload owns the bytes, and anything else is the usual
+    // "expected a string" failure — never the tree itself wrapped as Ok.
+    if (type.kind === "bytes") {
+      return jBlock([], this.resultOk(this.decodeExpr(subject, type, jsonName, errName, [])));
     }
     if (type.kind === "array") {
       const elem = type.elem;
@@ -1102,7 +1107,7 @@ return class extends Base {
                 jWhile(
                   jBin("<", jIdent("i"), jMethod(jIdent("items"), "len", [])),
                   jBlock([
-                    jLet("ej", { kind: "IndexExpr", object: jIdent("items"), index: jIdent("i"), span: showZeroSpan() }),
+                    jLet("ej", { kind: "IndexExpr", object: jIdent("items"), indices: [jIdent("i")], span: showZeroSpan() }),
                     jLet("e", this.decodeExpr(jIdent("ej"), elem, jsonName, errName, this.elemPath([], "i"))),
                     jStmt(jMethod(jIdent("out"), "push", [jIdent("e")])),
                     {

@@ -110,12 +110,16 @@ return class extends Base {
           break;
         case "IndexExpr":
           visitExpr(expr.object);
-          visitExpr(expr.index);
+          for (const idx of expr.indices) visitExpr(idx);
           break;
         case "SliceExpr":
           visitExpr(expr.object);
-          visitExpr(expr.start);
-          visitExpr(expr.end);
+          if (expr.start !== undefined) visitExpr(expr.start);
+          if (expr.end !== undefined) visitExpr(expr.end);
+          break;
+        case "RangeExpr":
+          if (expr.start !== undefined) visitExpr(expr.start);
+          if (expr.end !== undefined) visitExpr(expr.end);
           break;
         case "TryExpr":
           visitExpr(expr.expr);
@@ -184,7 +188,9 @@ return class extends Base {
           break;
         case "AssignStmt":
           if (stmt.target.kind !== "VarTarget") visitExpr(stmt.target.object);
-          if (stmt.target.kind === "IndexTarget") visitExpr(stmt.target.index);
+          if (stmt.target.kind === "IndexTarget") {
+            for (const idx of stmt.target.indices) visitExpr(idx);
+          }
           visitExpr(stmt.value);
           break;
         case "ExprStmt":
@@ -394,7 +400,8 @@ return class extends Base {
       const flag = entry.cont;
       this.emitIfFlagSet(flag, () => {
         this.emitFlagClear(flag);
-        if (ctx.kind !== "while") this.emitForStep(ctx);
+        if (ctx.asyncBackEdge !== undefined) ctx.asyncBackEdge();
+        else if (ctx.kind !== "while") this.emitForStep(ctx);
         this.emit({ k: "continue" });
       });
     }
