@@ -3211,6 +3211,31 @@
       "harness": "lab/taxes-ab.mjs",
       "reason": "cure 2 judged: the monomorphized trait leaf's flat inline with borrowed array arguments (inline.ts) — the baseline state (leaf off) against the shipped state (both cures on) in one load window",
       "note": "the mono-trait-call shape is the cure's own judgment: the inline lands at parity with the direct spelling on V8; the wasmtime scalar-fallback band is stated in the record and held by the numerics pin's named bar"
+    },
+    {
+      "record": "threads-arms.json",
+      "kind": "absolute",
+      "harness": "lab/threads-arms/run.mjs",
+      "engines": "rho on V8 (one compile per ladder point, in-process instantiation against a shared WebAssembly.Memory, two node:worker_threads per timed leg — the CLI pool's shape in miniature); the serial twins and the shared-memory refusal line ride wasmtime",
+      "retake": {
+        "command": [
+          "node",
+          "lab/threads-arms/run.mjs",
+          "--out",
+          "{out}"
+        ],
+        "out": "results/walls-retake/threads-arms.json",
+        "headlines": [
+          "families.axpy.threshold_cells",
+          "families.sum.threshold_cells",
+          "families.gemm.threshold_cells",
+          "families.axpy.points[9].ratio_pooled_vs_serial",
+          "families.axpy.points[12].ratio_pooled_vs_serial",
+          "families.axpy.copy_rows[1].ratio_copyfree_vs_serial",
+          "families.sum.copy_rows[1].ratio_copyfree_vs_serial"
+        ]
+      },
+      "note": "the range-parallel arms' threshold lab (the shared numeric buffers' measured record): the serial / pooled copy-free / copying ladder over the shared arena for the elementwise, reduction and matmul arms, each wired threshold taken at its ladder crossing (elementwise 131072 cells, reduction 98304 cells, matmul 2304 output cells), the untimed checksum pilot holding the answer-equality law at every measured point, burst-poisoned rounds riding no min and load-masked points neither establishing nor blocking a crossing; the committed run's gemm ladder above 16384 cells reads load-masked, so the matmul copy_rows ride the record's two clean low points"
     }
   ]
 }
