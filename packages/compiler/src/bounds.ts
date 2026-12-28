@@ -2020,12 +2020,19 @@ function producerOf(local: number, top: Frame): IrInstr | undefined {
 // in the same list, single-use by construction; a cycle cannot form in a
  * write-once chain and the step bound stops anything else).
  */
-function constOperand(local: number, map: Frame["map"], steps: number): number | undefined {
+function constOperand(local: number, map: Frame["map"], steps: number, chain?: Frame): number | undefined {
+  const find = (slot: number): IrInstr | undefined => {
+    let f: Frame | undefined = { map, limit: Infinity, parent: chain };
+    for (; f !== undefined; f = f.parent) {
+      const hit = f.map.get(slot);
+      if (hit !== undefined) return hit.instr;
+    }
+    return undefined;
+  };
   let node = local;
   for (let s = 0; s <= steps; s++) {
-    const hit = map.get(node);
-    if (hit === undefined) return undefined;
-    const ins = hit.instr;
+    const ins = find(node);
+    if (ins === undefined) return undefined;
     if (ins.k === "const" && ins.wasm === "i32") {
       const v = Number(ins.value);
       return Number.isInteger(v) ? v : undefined;
@@ -2294,7 +2301,11 @@ function recognizeInduction(
   counts: number[],
 ): InductionInfo | undefined {
   const cond = loop.condInstrs;
-  if (cond.length < 3) return undefined;
+  // The region's own floor is one instruction: the comparison. The
+  // lowerer's spelling carries the two operand loads ahead of it (three
+  // or more); the structured-SSA spelling reads the rows directly (one).
+  // scalarConditionRegion below validates the kinds either way.
+  if (cond.length < 1) return undefined;
 
   /** Producer of `slot` within one region's straight-line instructions. */
   const producerIn = (region: IrInstr[], slot: number): IrInstr | undefined => {
@@ -2364,18 +2375,26 @@ function recognizeInduction(
 
     // -- the step is `x += c` / `x = x + c` (ascending) or the same with a ----
     //    negative constant / `x -= c` (descending), |c| in [1, 2^30).
+    //    Two spellings: the lowerer's own (`binop` to a temp, then
+    //    `storeLocal` into x) and the structured-SSA materializer's direct
+    //    store (the step's `binop` written straight into x's row — the
+    //    single-instruction spelling the legalized loop carries).
     const stepIns = step.instr;
-    if (stepIns.k !== "storeLocal") return undefined;
-    const bin = step.map.get(stepIns.src)?.instr;
+    let bin: IrInstr | undefined;
+    if (stepIns.k === "storeLocal") {
+      bin = step.map.get(stepIns.src)?.instr;
+    } else if (stepIns.k === "binop" && stepIns.dst === ind) {
+      bin = stepIns;
+    }
     if (bin?.k !== "binop" || (bin.op !== "add" && bin.op !== "sub") || bin.wasm !== "i32" || bin.mask !== undefined) {
       return undefined;
     }
     const stepCtx: TraceCtx = { counts, top: step.traceTop };
     let c: number | undefined;
     if (tracesTo(bin.lhs, ind, stepCtx)) {
-      c = constOperand(bin.rhs, step.map, counts.length);
+      c = constOperand(bin.rhs, step.map, counts.length, step.traceTop);
     } else if (bin.op === "add" && tracesTo(bin.rhs, ind, stepCtx)) {
-      c = constOperand(bin.lhs, step.map, counts.length);
+      c = constOperand(bin.lhs, step.map, counts.length, step.traceTop);
     }
     if (c === undefined) return undefined;
     const stepVal = bin.op === "add" ? c : -c;
@@ -2485,18 +2504,47 @@ function recognizeInduction(
     }
     return false;
   };
+  // The write-once producer for a slot anywhere the condition's visibility
+  // chain reaches: the structured-SSA spelling's condition reads its values
+  // through the rows themselves (the induction's carrier row and the
+  // bound's row both), so a value the condition's own region does not
+  // produce may still be a fixed, exact row an enclosing list produced
+  // once — the same write-once operands the re-derivation law wanted,
+  // spelled without the loads. The chain walk covers the enclosing lists
+  // and the function's entry block.
+  const entryProducer = (slot: number): boolean => {
+    for (let pos = whilePos - 1; pos >= 0; pos--) {
+      if (writerOf(entryList[pos]!) === slot) return true;
+    }
+    for (let f: Frame | undefined = bodyNode; f !== undefined; f = f.parent) {
+      for (const [, hit] of f.map) {
+        if (hit.pos < f.limit && writerOf(hit.instr) === slot) return true;
+      }
+    }
+    return false;
+  };
   const ascInd = op === "lt" || op === "le" ? cmpLast.lhs : cmpLast.rhs;
   const ascBound = op === "lt" || op === "le" ? cmpLast.rhs : cmpLast.lhs;
   const descInd = op === "lt" || op === "le" ? cmpLast.rhs : cmpLast.lhs;
   const descBound = op === "lt" || op === "le" ? cmpLast.lhs : cmpLast.rhs;
   const candidates: { ind: number; bound: number; descending: boolean }[] = [];
+  const boundKnown = (slot: number): boolean =>
+    producerIn(cond, slot) !== undefined || sliceLenReadOf(cond, slot) || entryProducer(slot);
   const ascIndProd = producerIn(cond, ascInd);
-  if (ascIndProd?.k === "loadLocal" && (producerIn(cond, ascBound) !== undefined || sliceLenReadOf(cond, ascBound))) {
+  if (ascIndProd?.k === "loadLocal" && boundKnown(ascBound)) {
     candidates.push({ ind: ascIndProd.src, bound: ascBound, descending: false });
+  } else if (ascIndProd === undefined && !sliceLenReadOf(cond, ascInd) && boundKnown(ascBound)) {
+    // The direct-row spelling: the induction's operand names the carrier
+    // row itself (its value IS x — the step writes this row), the bound a
+    // row the entry produced once. The law's clause ("a plain load") holds
+    // by construction: the row is the plain value, nothing computes it.
+    candidates.push({ ind: ascInd, bound: ascBound, descending: false });
   }
   const descIndProd = producerIn(cond, descInd);
-  if (descIndProd?.k === "loadLocal" && (producerIn(cond, descBound) !== undefined || sliceLenReadOf(cond, descBound))) {
+  if (descIndProd?.k === "loadLocal" && boundKnown(descBound)) {
     candidates.push({ ind: descIndProd.src, bound: descBound, descending: true });
+  } else if (descIndProd === undefined && !sliceLenReadOf(cond, descInd) && boundKnown(descBound)) {
+    candidates.push({ ind: descInd, bound: descBound, descending: true });
   }
   for (const cand of candidates) {
     const info = finish(cand.ind, cand.bound, cand.descending);
@@ -3319,6 +3367,14 @@ function analyzeLoopInterval(
       );
     } else if (instr.k === "while") {
       const child: Frame = { map: fr.map, limit: pos, parent: fr.chain };
+      // The nested loop's own induction law rides the chain here: the sites
+      // the walk collects inside a nested body resolve their indexes
+      // against the enclosing inductions (the outer's via entryTop's
+      // loopInfo, the nested one via this node's). The recognition is the
+      // main walk's own call, unchanged.
+      let rec = recognizeInduction(instr, fr.instrs, pos, child, counts);
+      if (rec === undefined) rec = recognizeZip(instr, fr.instrs, pos, child, counts);
+      child.loopInfo = rec;
       stack.push(
         { instrs: instr.body, i: 0, map: buildMap(instr.body), chain: child, traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop } },
         { instrs: instr.condInstrs, i: 0, map: buildMap(instr.condInstrs), chain: child, traceTop: { map: buildMap(instr.condInstrs), limit: Infinity, parent: fr.traceTop } },
@@ -3383,9 +3439,25 @@ function analyzeLoopInterval(
     }
     // The index entry sees through the pooled operand copy (multi-write
     // across arms) to the slot resolveLocal can interpret; the resolver's
-    // own rules are unchanged from there.
-    const idxEntry = resolveEntry(site.instr.args[1]!, counts, site.list, site.pos, site.chain);
-    if (idxEntry === undefined) continue;
+    // own rules are unchanged from there. The direct-row spelling names an
+    // induction's carrier row itself (multi-write: init + step) — the row
+    // is its own entry, valid at this site exactly when the site precedes
+    // the step write (a post-step site observes the next iteration's
+    // value, which no interval law here describes).
+    let idxEntry = resolveEntry(site.instr.args[1]!, counts, site.list, site.pos, site.chain);
+    if (idxEntry === undefined) {
+      let directInd: InductionInfo | undefined;
+      for (let f: Frame | undefined = site.chain; f !== undefined; f = f.parent) {
+        if (f.loopInfo !== undefined && f.loopInfo.local === site.instr.args[1]!) {
+          directInd = f.loopInfo;
+          break;
+        }
+      }
+      if (directInd === undefined) continue;
+      const usePath = pathFromNode(site.chain, site.pos, directInd.bodyNode);
+      if (usePath === undefined || !lexLess(usePath, directInd.stepPath)) continue;
+      idxEntry = site.instr.args[1]!;
+    }
     const idx = resolveLocal(idxEntry, { counts, top: site.chain, producers: site.traceTop, sitePos: site.pos }, 0);
     if (idx === undefined) continue;
     // Lower gate: the index is a numeric constant >= 0 (never negative).

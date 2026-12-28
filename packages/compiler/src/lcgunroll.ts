@@ -307,23 +307,37 @@ function rewriteFunc(fn: IrFunc): void {
     if (instr.k !== "while") return;
     const loop = instr;
 
-    // -- condition shape: exactly `i < n` over three instructions, the bound --
-    //    a plain load of a local that is not the counter.
+    // -- condition shape: exactly `i < n` — the lowerer's three-instruction
+    //    form over plain loads, or the structured-SSA materializer's
+    //    one-instruction direct-row compare (the legalization dissolves the
+    //    loads; the compared slots ARE the counter and the bound rows).
     const cond = loop.condInstrs;
+    let k: number;
+    let n: number;
     if (
-      cond.length !== 3 ||
-      cond[0]!.k !== "loadLocal" ||
-      cond[1]!.k !== "loadLocal" ||
-      cond[2]!.k !== "binop" ||
-      cond[2]!.op !== "lt" ||
-      cond[2]!.wasm !== "i32" ||
-      cond[2]!.lhs !== cond[0]!.dst ||
-      cond[2]!.rhs !== cond[1]!.dst
+      cond.length === 3 &&
+      cond[0]!.k === "loadLocal" &&
+      cond[1]!.k === "loadLocal" &&
+      cond[2]!.k === "binop" &&
+      cond[2]!.op === "lt" &&
+      cond[2]!.wasm === "i32" &&
+      cond[2]!.lhs === cond[0]!.dst &&
+      cond[2]!.rhs === cond[1]!.dst
     ) {
+      k = cond[0]!.src;
+      n = cond[1]!.src;
+    } else if (
+      cond.length === 1 &&
+      cond[0]!.k === "binop" &&
+      cond[0]!.op === "lt" &&
+      cond[0]!.wasm === "i32" &&
+      cond[0]!.lhs !== cond[0]!.rhs
+    ) {
+      k = cond[0]!.lhs;
+      n = cond[0]!.rhs;
+    } else {
       return;
     }
-    const k = cond[0]!.src;
-    const n = cond[1]!.src;
     if (n === k) return;
     if (fn.locals[n] === undefined || fn.locals[n]!.heap || fn.locals[n]!.wasm !== "i32") return;
 
@@ -346,14 +360,21 @@ function rewriteFunc(fn: IrFunc): void {
     const body = loop.body;
 
     // The counter's step: exactly one write to k, in the body's LAST
-    // position, `k + 1` through write-once temps.
+    // position, `k + 1` through write-once temps. The write is the lowerer's
+    // storeLocal of a step temp, or the materializer's direct store (the
+    // binop writes the counter's slot itself).
     let kWrites = 0;
     let stepPos = -1;
+    let stepDirect: Extract<IrInstr, { k: "binop" }> | undefined;
     for (let p = 0; p < body.length; p++) {
       const ins = body[p]!;
       if (ins.k === "storeLocal" && ins.dst === k) {
         kWrites++;
         stepPos = p;
+      } else if (ins.k === "binop" && ins.dst === k) {
+        kWrites++;
+        stepPos = p;
+        stepDirect = ins;
       } else if (writerOf(ins) === k) {
         return; // a declare of the counter inside the body: not the shape
       }
@@ -367,6 +388,8 @@ function rewriteFunc(fn: IrFunc): void {
     //    producer chain — the group replaces that chain with the advance
     //    sequence, so a foreign instruction there would be silently dropped.
     let stepAt = -1;
+    let headIsDirect = false;
+    let directAdd: Extract<IrInstr, { k: "binop" }> | undefined;
     for (let p = 0; p < body.length; p++) {
       const ins = body[p]!;
       if (ins.k === "storeLocal") {
@@ -374,17 +397,37 @@ function rewriteFunc(fn: IrFunc): void {
         break;
       }
     }
+    if (stepAt < 0) {
+      // The materializer's direct-store spelling: the recurrence's final add
+      // writes the state slot itself and the body carries NO storeLocal at
+      // all (every carrier the body computes took either the direct store
+      // or an early one). The first `binop add` is the head candidate; the
+      // shape checks below refuse it when it is not the recurrence (the
+      // same discipline the storeLocal scan's first-write law carries).
+      for (let p = 0; p < body.length; p++) {
+        const ins = body[p]!;
+        if (ins.k === "binop" && ins.op === "add" && ins.wasm === "i32") {
+          stepAt = p;
+          headIsDirect = true;
+          directAdd = ins;
+          break;
+        }
+      }
+    }
     if (stepAt < 0) return;
     const head = body[stepAt]!;
-    if (head.k !== "storeLocal") return;
-    const s = head.dst;
-    if (s === k || s === n) return;
+    const s = headIsDirect ? directAdd!.dst : head.k === "storeLocal" ? head.dst : -1;
+    if (s < 0 || s === k || s === n) return;
     if (fn.locals[s] === undefined || fn.locals[s]!.heap || fn.locals[s]!.wasm !== "i32") return;
     for (let p = stepAt + 1; p < body.length; p++) {
       if (writerOf(body[p]!) === s) return; // a second write: not the shape
     }
-    const sSrc = head.src;
-    const addIns = counts[sSrc] === 1 ? producerOf.get(sSrc)?.instr : undefined;
+    const sSrc = headIsDirect ? s : (head as Extract<IrInstr, { k: "storeLocal" }>).src;
+    const addIns = headIsDirect
+      ? directAdd!
+      : counts[sSrc] === 1
+        ? producerOf.get(sSrc)?.instr
+        : undefined;
     if (addIns?.k !== "binop" || addIns.op !== "add" || addIns.wasm !== "i32") return;
     const cAdd = constOf(addIns.rhs);
     if (cAdd === undefined) return;
@@ -404,12 +447,23 @@ function rewriteFunc(fn: IrFunc): void {
         }
       }
     }
-    if (a === undefined || sLoad === undefined || !tracesTo(sSrc, addIns.dst)) return;
+    if (a === undefined || sLoad === undefined) return;
+    if (!headIsDirect && !tracesTo(sSrc, addIns.dst)) return;
+    // The recurrence's result row: the value the store stored — the add's
+    // own destination for the lowerer's spelling, the carried slot itself
+    // for the direct store. A read of it after the store reads the NEW
+    // state exactly as a read of s does (the legalized spelling spells
+    // such reads through the recurrence's own temp: GVN commons the
+    // carrier's value to the defining row), so every law below that
+    // classifies a read of s classifies a read of it the same way.
+    const sNew = headIsDirect ? s : addIns.dst;
     {
-      // The step chain's locals: chase from the store's value through
-      // write-once producers, collecting every writer until the constants.
+      // The step chain's locals: chase from the recurrence's value through
+      // write-once producers, collecting every writer until the constants —
+      // from the store's source row (the lowerer's spelling) or from the
+      // head add's own operands (the direct store, whose head IS the add).
       const chain = new Set<number>();
-      const stack: number[] = [sSrc];
+      const stack: number[] = headIsDirect ? [addIns.lhs, addIns.rhs] : [sSrc];
       while (stack.length > 0) {
         const node = stack.pop()!;
         if (chain.has(node) || node === s) continue;
@@ -447,15 +501,24 @@ function rewriteFunc(fn: IrFunc): void {
     if (!STORE_BASES.has(base) || store.args.length < 3) return;
     if (!tracesTo(store.args[1]!, k)) return;
     // Between the store and the counter's step: the step's own temps only —
-    // a read of s there would see the group's base value where the original
-    // saw the stepped one.
+    // a read of s (or of the recurrence's result row, its same value) there
+    // would see the group's base value where the original saw the stepped
+    // one (any operand read, both spellings).
     for (let p = storePos + 1; p < stepPos; p++) {
-      const ins = body[p]!;
-      if (ins.k === "loadLocal" && ins.src === s) return;
+      for (const r of instrReads(body[p]!)) {
+        if (r === s || r === sNew) return;
+      }
     }
-    // The step is `k + 1` (either order) through write-once temps.
-    const stepWrite = body[stepPos] as Extract<IrInstr, { k: "storeLocal" }>;
-    const stepBin = counts[stepWrite.src] === 1 ? producerOf.get(stepWrite.src)?.instr : undefined;
+    // The step is `k + 1` (either order) through write-once temps — the
+    // lowerer's storeLocal of a step temp, or the materializer's direct
+    // store (the binop writes the counter's slot itself).
+    const stepIns = body[stepPos]!;
+    let stepBin: IrInstr | undefined;
+    if (stepIns.k === "storeLocal") {
+      stepBin = counts[stepIns.src] === 1 ? producerOf.get(stepIns.src)?.instr : undefined;
+    } else if (stepIns.k === "binop") {
+      stepBin = stepIns;
+    }
     if (stepBin?.k !== "binop" || stepBin.op !== "add" || stepBin.wasm !== "i32") return;
     const cl = constOf(stepBin.lhs);
     const cr = constOf(stepBin.rhs);
@@ -478,7 +541,8 @@ function rewriteFunc(fn: IrFunc): void {
     //    the region must belong to it or be the counter itself.
     const stepChain = new Set<number>();
     {
-      const stack: number[] = [stepWrite.src];
+      const stack: number[] =
+        stepIns.k === "binop" ? [stepIns.lhs, stepIns.rhs] : [(stepIns as Extract<IrInstr, { k: "storeLocal" }>).src];
       while (stack.length > 0) {
         const node = stack.pop()!;
         if (stepChain.has(node) || node === k) continue;
@@ -519,7 +583,7 @@ function rewriteFunc(fn: IrFunc): void {
       for (let p = stepAt + 1; p <= storePos; p++) {
         const ins = body[p]!;
         for (const r of instrReads(ins)) {
-          if (r === s || r === k) continue; // substituted per element
+          if (r === s || r === k || r === sNew) continue; // substituted per element
           if (renamePlan.has(r)) continue; // privatized earlier in this segment
           if (writtenSoFar.has(r)) continue; // shared local, re-written earlier in this same segment
           if (fn.locals[r]?.heap) continue; // heap read: verbatim traffic, the clones keep its relative order
@@ -555,9 +619,8 @@ function rewriteFunc(fn: IrFunc): void {
     }
 
     // -- the rewrite. ---------------------------------------------------------
-    jobs.push({ list, at: loopPos, rewrite: () => buildGrouped(loop, start, n, k, s, a, cAdd, body, stepAt, storePos, renamePlan, newLocal, fn.locals) });
+    jobs.push({ list, at: loopPos, rewrite: () => buildGrouped(loop, start, n, k, s, sNew, a, cAdd, body, stepAt, storePos, renamePlan, newLocal, fn.locals) });
   });
-
   // Apply back-to-front so the recorded positions stay valid.
   jobs.sort((x, y) => y.at - x.at);
   for (const job of jobs) {
@@ -585,6 +648,7 @@ function buildGrouped(
   n: number,
   k: number,
   s: number,
+  sNew: number,
   a: number,
   c: number,
   body: IrInstr[],
@@ -704,7 +768,10 @@ function buildGrouped(
     const sub = (l: number): number => {
       const hit = cloneMap.get(l);
       if (hit !== undefined) return hit;
-      if (l === s) return sSub;
+      // The carried state and the recurrence's result row read as the same
+      // value: the element's exact advance (the legalized spelling names
+      // the new state through the recurrence's own temp).
+      if (l === s || l === sNew) return sSub;
       if (l === k) return kSub;
       return l;
     };

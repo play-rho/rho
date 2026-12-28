@@ -514,7 +514,11 @@ function reduceFunc(fn: IrFunc): void {
     // included), the induction side a plain load, nothing else writing the
     // induction inside the condition.
     const cond = loop.condInstrs;
-    if (cond.length < 3) return;
+    // The lowerer's straight-line form (loads/consts feeding the compare) or
+    // the structured-SSA materializer's one-instruction direct-row compare —
+    // the legalization dissolves the loads, so the compared slot IS the
+    // induction's row.
+    if (cond.length < 3 && cond.length !== 1) return;
     for (let p = 0; p < cond.length; p++) {
       const ins = cond[p]!;
       if (ins.k !== "loadLocal" && ins.k !== "const" && ins.k !== "binop") return;
@@ -535,13 +539,17 @@ function reduceFunc(fn: IrFunc): void {
     const indSide = cmp.op === "lt" || cmp.op === "le" ? cmp.lhs : cmp.rhs;
     const boundSide = cmp.op === "lt" || cmp.op === "le" ? cmp.rhs : cmp.lhs;
     let ind = -1;
-    for (let p = 0; p < cond.length - 1; p++) {
-      const ins = cond[p]!;
-      if (writerOf(ins) === indSide) {
-        if (ins.k !== "loadLocal") return;
-        ind = ins.src;
+    if (cond.length === 1) {
+      ind = indSide;
+    } else {
+      for (let p = 0; p < cond.length - 1; p++) {
+        const ins = cond[p]!;
+        if (writerOf(ins) === indSide) {
+          if (ins.k !== "loadLocal") return;
+          ind = ins.src;
+        }
+        if (writerOf(ins) === boundSide) break;
       }
-      if (writerOf(ins) === boundSide) break;
     }
     if (ind < 0) return;
     for (let p = 0; p < cond.length - 1; p++) {
@@ -604,8 +612,15 @@ function reduceFunc(fn: IrFunc): void {
     }
     if (failed || stepList === undefined) return;
     const stepWrite = stepList[stepPos]!;
-    if (stepWrite.k !== "storeLocal") return;
-    const stepBin = counts[stepWrite.src] === 1 ? producers.get(stepWrite.src)?.instr : undefined;
+    // The step write is the lowerer's storeLocal of a step temp, or the
+    // structured-SSA materializer's direct store (the binop writes the
+    // induction's slot itself, so it carries its own meaning).
+    let stepBin: IrInstr | undefined;
+    if (stepWrite.k === "storeLocal") {
+      stepBin = counts[stepWrite.src] === 1 ? producers.get(stepWrite.src)?.instr : undefined;
+    } else if (stepWrite.k === "binop") {
+      stepBin = stepWrite;
+    }
     if (
       stepBin?.k !== "binop" ||
       (stepBin.op !== "add" && stepBin.op !== "sub") ||
