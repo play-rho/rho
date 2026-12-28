@@ -22,7 +22,7 @@
 ///
 /// THE SHAPE RULE. Negative dimensions answer `KerErr.NegativeDim(dim)`;
 /// an operand window whose cells do not cover the shape's extents answers
-/// `KerErr.BufferTooSmall(need, have)` (in cells), measured at the
+/// `KerErr.BufferTooSmall(need, have)` (in cells), bounded at the
 /// largest linear offset the layout names; a slice whose storage length
 /// does not end on a cell boundary answers
 /// `KerErr.ShapeMismatch(0, stride, len)`; a negative batch stride answers

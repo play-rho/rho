@@ -1,8 +1,8 @@
 /// array — the ndarray package's handle: one struct over the storage slot
 /// with an element offset and the inline shape and stride tables, the
 /// view names that share the buffer in O(1), the borrowing accessors, the
-/// equality and clone laws, and the pin door. The design record fixes the
-/// handle's fields, every name below, and the laws they carry.
+/// equality and clone rules, and the pin entry point. The design record
+/// fixes the handle's fields, every name below, and the rules they carry.
 ///
 /// THE FIELD LAW. The handle's fields are exactly the record's — the
 /// storage slot, the element offset, the rank and the two inline tables —

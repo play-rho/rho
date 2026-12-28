@@ -79,7 +79,7 @@ dependency (`binary`), and `nn` adds the kernels its exact-order sum shares
 | `@rho-libs/graphics` | The image and geometry kit: PNG/PPM and the RGBA toolkit, 2D geometry, 3D linear algebra, color spaces, fonts, the SVG subset, the design compositor, hyphenation, the TeX typesetting kernel, the PDF writer. | std, binary | `image`, `geom`, `linalg`, `color`, `font`, `svg`, `design`, `hyphen`, `tex`, `pdf`, `mesh` |
 | `@rho-libs/audio` | The audio and video kit: DSP primitives (FFT, filters, windows), the host audio graph surface, the WAV reader/writer, y4m video frames. | std | `audio`, `dsp`, `wav`, `video`, `blocks` |
 | `@rho-libs/web` | The host web surfaces through the extern groups: `rho_canvas`, `rho_webaudio`, `rho_serial`, `rho_midi` (the recorded device session, the SMF reader/writer beside it), `rho_webgl`, `rho_webcodecs`, `rho_webgpu` — each supplied by the host (a built-in recording in `rho run`, the site's real surfaces, or `--extern`), each with its replay contract. | std | `canvas`, `webaudio`, `serial`, `midi`, `webgl`, `webcodecs`, `webgpu` |
-| `@rho-libs/kernels` | The numeric kernels: fill/copy, map/zipMap, scale/axpy, elementwise add/sub/mul/div with scalar forms, exact reductions, dot and row-major dense matmul over contiguous arrays — explicit SIMD window arms under `#[cfg(simd)]` beside scalar fallbacks, per-operation performance classes (Accelerated / Scalar+reason) in the API docs, allocation-free `*Into` cores, typed shape errors; the byte-string window kernels; the shared numeric buffers; and the numeric protocol (`Cell`, `Numeric`, `Integer`, `Real`, `Dtype`) with one impl per dtype row plus the marker types (`F8e4m3`, `F8e5m2`, `PackedI4`, `PackedU4`). | std | `vector`, `vectorf32`, `intvector`, `bytes`, `gemm`, `conv`, `shared`, `protocol`, `markers` |
+| `@rho-libs/kernels` | The numeric kernels: the legacy typed vector/gemm/conv/byte/shared units, the numeric protocol (`Cell`, `Numeric`, `Integer`, `Real`, `Dtype`) with one impl per dtype row, the marker types, and the generic scalar-first surface over `Slice[T.Store]` with preallocated `*Into` outputs and allocating twins: elementwise and math kernels, masks and selection, broadcast-aware binary kernels, blocked fixed-order reductions with sequential spellings, small-integer families, storage conversions (FP8 codecs, f16/bf16/f8 buffers, 4-bit nibble pack), generic GEMM and convolutions, quantization and mixed-precision GEMM/convolution — explicit SIMD window arms under `#[cfg(simd)]` beside scalar fallbacks, per-operation performance classes in the API docs, typed `KerErr` refusals with the zero-divisor pre-scan, and `std/math` calls. | std | `vector`, `vectorf32`, `intvector`, `bytes`, `gemm`, `conv`, `shared`, `protocol`, `markers`, `convert`, `ops`, `reduce`, `mask`, `broadcast`, `smallint`, `matmul`, `convolve`, `quant`, `mixed` |
 | `@rho-libs/ndarray` | The dense row-major ndarray over f64/f32/i32/i64: shape-checked construction from flat arrays, bounds-checked `get`/`set` with the one typed shape error, contiguous `reshape`/`flatten`, `toArray`/`clone`, value equality and a nested display, the elementwise family with its no-temporary Into forms, the scalar reductions, `dot`/`matmul` and the norms, the transposing copy, and the windows and broadcasting — `window`/`row`/`col` reads answering their own documented copies, the NumPy-shaped broadcast join with `broadcastTo` and the zips plus their no-temporary Into twins — the f64/f32/i32 arithmetic rides the kernels package's widened cores, i64 and the walks the kernels do not ship are ordinary loops the vectorizer handles; beside the four faces, the shared storage slot and the `NdArray[T: Cell]` owning handle with O(1) views, borrowing accessors and the pin entry point. | std, kernels | `core`, `dense`, `densef32`, `densei32`, `densei64`, `storage`, `array` |
 | `@rho-libs/nn` | The neural-network kit: dense layers with ReLU/softmax, the training half (gradients, backward passes, optimizers), the SIMD-accelerated matmul. | std, kernels | `nn` |
 
@@ -175,6 +175,22 @@ operations, and a match on `T.TAG` folds to one arm per instantiation.
 The protocol compiles under both the `simd` tier and its absence — the
 the SIMD members carry a gated arm and a trap arm under
 `#[cfg(not(simd))]`, while the scalar answers stay identical.
+
+**The generic surface.** Beside the legacy typed units, the generic
+units (`convert`, `ops`, `reduce`, `mask`, `broadcast`, `smallint`,
+`matmul`, `convolve`, `quant`, `mixed`) accept borrowed
+`Slice[T.Store]` windows, write caller-provided `*Into` outputs, answer
+typed `KerErr` refusals (with the zero-divisor and signed-minimum-over--1
+pre-scan before any write) and state every public function's class in
+its doc: **Accelerated** for the SIMD window walks of the elementwise
+and fill cores, **Scalar** with the reason for the math, mask, strided,
+reduction and integer walks (the blocked reduction schedule keeps one
+scalar accumulator per vector slot so every build answers the same bits).
+The float reductions use blocks of 8192 cells and the pairwise closing
+order; `sumSequential` and `dotSequential` keep the strict left-to-right
+chain. The math kernels call `std/math`; the storage conversion kernels
+implement the OCP 8-bit float rounding and subnormal rules and the
+standing 16-bit float round-to-nearest-even rule.
 
 ## The ndarray design
 

@@ -62,8 +62,8 @@ import "vector";
 ///
 /// - **Scalar** — the 8-bit codec is a bit-field decode (shift, mask,
 ///   combine); the buffer kernels calling it walk the store loop, and
-///   the lane transcription of the codec is measured with the
-///   lane-conversion slice's record.
+///   the SIMD transcription of the codec belongs to the SIMD
+///   conversion slice.
 ///
 /// # Params
 ///

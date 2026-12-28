@@ -43,9 +43,10 @@
 /// import "kernels/reduce";
 ///
 /// fn main() -> i32 {
-///   let a: Array[f32] = [1.0, 2.0, 3.0, 4.0];
-///   match reduce.sum[f32](a[0..4]) {
-///     Ok(v) => println("${v} ${reduce.mean[f32](a[0..4]).unwrapOr(0.0)}"),
+///   let xs: Array[f32] = [1.0, 2.0, 3.0, 4.0];
+///   let xsl = xs[0..4];
+///   match reduce.sum[f32](xsl) {
+///     Ok(v) => println("${v} ${reduce.mean[f32](xsl).unwrapOr(0.0)}"),
 ///     Err(_) => println("refused"),
 ///   }
 ///   0

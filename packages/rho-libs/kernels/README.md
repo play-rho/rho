@@ -14,9 +14,17 @@ the RGB plane interleave/deinterleave pair and the saturating i32-to-byte
 pack, the numeric protocol (`kernels/protocol`: the five traits and one impl
 per row of the dtype table), the marker types (`kernels/markers`: the 8-bit
 float rows and the packed 4-bit weight blocks), and the shared numeric
-buffers (`kernels/shared`, the threads build's arena). Pure rho; no host, no
-unsafe surface, no vector types in any public signature (the SIMD walks live
-inside the private cores, behind `#[cfg(simd)]`).
+buffers (`kernels/shared`, the threads build's arena). Over the dtype
+protocol, the generic surface carries every family for every row of the
+dtype table: elementwise and math kernels (`kernels/ops`), reductions
+(`kernels/reduce`), byte masks and selection (`kernels/mask`), broadcast
+kernels (`kernels/broadcast`), small integers (`kernels/smallint`),
+storage conversions (`kernels/convert`), GEMM (`kernels/matmul`),
+convolutions (`kernels/convolve`), quantization (`kernels/quant`) and
+mixed precision (`kernels/mixed`). Pure rho; no host, no unsafe surface,
+no vector types in any public signature (the SIMD walks live inside the
+private cores, behind `#[cfg(simd)]`). The math kernels call `std/math`'s
+scalar routines.
 
 In a rho project, add the package by name: `rho add` records the route the
 imports spell in the manifest's `[dependencies]` and installs the package
@@ -34,8 +42,9 @@ kernels = { package = "@rho-libs/kernels", version = "^0.1.0" }
 
 `import "kernels/<module>";` then resolves under
 `node_modules/@rho-libs/kernels/` — npm installs, the compiler never
-fetches. The modules import only each other — no std, no host — and the
-package's version is the toolchain's one version. The generated API
+fetches. The modules import each other and `std/math` (where a kernel
+calls a math routine) — no host — and the package's version is the
+toolchain's one version. The generated API
 reference is on the
 [package page](https://play-rho.github.io/rho/libs/kernels/).
 
@@ -57,6 +66,42 @@ live in the repository's
 | `kernels/shared` | threads build | the shared numeric buffers: the arena, generation-counted spans and the typed loads/stores and vector lane windows over shared memory |
 | `kernels/protocol` | every dtype row | the numeric protocol: `Cell`, `Numeric`, `Integer`, `Real` and `Dtype`, `DivErr`, the row tag names and one impl per row of the dtype table |
 | `kernels/markers` | `f8e4m3` / `f8e5m2` | the 8-bit float marker types and the packed 4-bit weight blocks (`PackedI4`, `PackedU4`) |
+| `kernels/convert` | all rows | the 8-bit float codecs, the f16/bf16/f8 buffer conversions to and from f32, and the 4-bit nibble pack/unpack |
+| `kernels/ops` | every dtype row | row dispatch helpers; fill/copy, scale/axpy, add/sub/mul/div/rem and scalar forms with the zero-divisor pre-scan; unary math, activations, min/max and clip |
+| `kernels/reduce` | every dtype row | the blocked fixed-order sum/product/dot/norms/mean, the sequential sum/dot spellings, min/max/argmin/argmax/count/any/all |
+| `kernels/mask` | every dtype row | comparisons returning byte masks, scalar comparison forms, select, and the mask counts |
+| `kernels/broadcast` | every dtype row | strided binary kernels with contiguous, scalar, row/column and general strided walks |
+| `kernels/smallint` | i8 / byte / i16 / u16 | wrapping and saturating arithmetic, widening and saturating narrowing, average, Q15 multiply and ordering |
+| `kernels/matmul` | every dtype row | generic GEMM with leading dimensions, transpose flags and batching; int8/int16 dot products |
+| `kernels/convolve` | every dtype row | generic 2-D valid/same/strided convolution and the FIR full convolution |
+| `kernels/quant` | float rows | per-tensor/per-channel int8/uint8 and 8-bit float quantize/dequantize, 4-bit block pack/unpack |
+| `kernels/mixed` | f16/bf16/f8/i8/i16 storage | mixed-precision GEMM and 2-D convolution with wide accumulation and the input format stored back |
+
+## The generic surface contract
+
+Every public function in the generic units carries its performance class
+in its documentation: **Accelerated** (an explicit SIMD window walk under
+`#[cfg(simd)]` beside the scalar loop the `features = []` build answers
+with) or **Scalar** with the stated reason. The floors are the numeric
+surface record's: scalar parity at most 1.10x of the equivalent JS
+TypedArray loop on large inputs (`features = []`), acceleration at least
+2.5x over the same kernel's scalar twin (a memory-bound kernel within
+1.5x of the memory copy), storage conversions within 2.0x of the memory
+copy (SIMD arms within 1.5x), and mixed precision within 0.50x (int8),
+0.60x (int16/f8), 0.75x (f16/bf16) of the same-shape f32 kernel. The
+measured records live under the repository's `lab/results/`.
+
+The error vocabulary is one typed enum, `vector.KerErr`, shared by every
+unit: `LengthMismatch(want, got)` and `BufferTooSmall(need, have)` in
+cells, `ShapeMismatch(axis, mine, yours)` for a malformed storage length
+or stride table, `NegativeDim(dim)`, `DivZero(cell)` (the first zero
+divisor, or the signed minimum over -1 on `i32`/`i64`, found by a
+pre-scan before any write; `-1` for a scalar divider), `EmptyAxis`,
+`BadBlock(block)` and the arena refusals. Float division and remainder
+follow IEEE (`+Inf`, `NaN`, signed zero); the float reductions run the
+blocked fixed order (blocks of 8192 cells, the per-slot schedule in the vector family, block
+results combined in index order), so the answer depends on the cells and
+their count alone and not on the build or engine.
 
 ## Example
 

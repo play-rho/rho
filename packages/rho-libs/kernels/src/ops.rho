@@ -64,7 +64,7 @@
 ///   let a: Array[f32] = [1.0, 2.0, 3.0, 4.0];
 ///   let b: Array[f32] = [10.0, 20.0, 30.0, 40.0];
 ///   let mut out: Array[f32] = Array.new(4, 0.0);
-///   match ops.addInto(out[0..4], a[0..4], b[0..4]) {
+///   match ops.addInto[f32](out[0..4], a[0..4], b[0..4]) {
 ///     Ok(_) => println("${out[0]} ${out[3]}"),
 ///     Err(_) => println("refused"),
 ///   }
