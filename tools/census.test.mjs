@@ -135,6 +135,12 @@ const LAWFUL_LANE_WORDS = new Set([
   "lane-local",
   "lane-multiple",
   "lane-window",
+  // The kernels convert unit's Performance notes defer the SIMD arm's
+  // measurements to "the lane-conversion slice's record": the compound
+  // names the per-lane conversion (f8/f16 lanes transcribed to f32), the
+  // same lane sense as the unhyphenated "lane transcription" those notes
+  // already carry — vectors, not work.
+  "lane-conversion",
 ]);
 
 const PATTERNS = [
