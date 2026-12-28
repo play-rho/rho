@@ -1,0 +1,238 @@
+// title: ndarray — the mask family: the not-equal twins, where, and the
+//        logical walks
+//
+// The comparison-mask family held to its laws by real checks: `neMask`
+// and `neScalarMask` answer the cells that differ (the equality
+// predicate's negation, a NaN pair differing from everything, itself
+// included), broadcast like every mask; `where` is the selection family's
+// record name beside `select` (the mask picks x's or y's cell, the three
+// shapes' broadcast join); the logical walks (not/any/all/count) read the
+// mask's bytes; and the i64 row instantiates beside the f64 row. Every
+// refusal matches the elementwise family's variants.
+
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/test";
+
+// --------------------------------------------------------------- helpers --
+
+fn build(cells: Array[f64], shape: Array[i32]) -> array.NdArray[f64] {
+  match array.fromElements[f64](cells, shape) {
+    Ok(v) => v,
+    Err(_) => fail64(),
+  }
+}
+
+fn buildw(cells: Array[i64], shape: Array[i32]) -> array.NdArray[i64] {
+  match array.fromElements[i64](cells, shape) {
+    Ok(v) => v,
+    Err(_) => fail64w(),
+  }
+}
+
+fn fail64() -> array.NdArray[f64] {
+  match array.fromElements[f64]([0.0], [1]) {
+    Ok(v) => v,
+    Err(_) => fail64(),
+  }
+}
+
+fn fail64w() -> array.NdArray[i64] {
+  match array.fromElements[i64]([0], [1]) {
+    Ok(v) => v,
+    Err(_) => fail64w(),
+  }
+}
+
+// The mask's cells as `false`/`true` letters, one per cell in row-major
+// order — the answer the checks spell.
+fn maskText(m: array.NdArray[bool]) -> string {
+  let cells = match array.toArray(m) {
+    Ok(v) => v,
+    Err(_) => return "?",
+  };
+  let mut out = "";
+  for i in 0..cells.len() {
+    out += if cells[i] { "1" } else { "0" };
+  }
+  return out;
+}
+
+fn maskIs(mut s: test.Suite, label: string, m: array.NdArray[bool], want: string) {
+  let got = maskText(m);
+  s.eq(label, want, got);
+}
+
+// ----------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  let a = build([1.0, 2.0, 3.0, 4.0], [2, 2]);
+  let b = build([1.0, 9.0, 3.0, 8.0], [2, 2]);
+
+  // ----------------------------------------------------- the ne masks --
+  match numeric.neMask(a, b) {
+    Ok(m) => maskIs(s, "neMask cells", m, "0101"),
+    Err(e) => s.isTrue("neMask answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.neScalarMask(a, 3.0) {
+    Ok(m) => maskIs(s, "neScalarMask cells", m, "1101"),
+    Err(e) => s.isTrue("neScalarMask answered Ok (${storage.errText(e)})", false),
+  }
+  // The IEEE law: a NaN differs from everything, itself included — the
+  // ne masks answer true where the eq mask answers nothing.
+  let nanA = build([1.0, 0.0 / 0.0], [2]);
+  let nanB = build([1.0, 0.0 / 0.0], [2]);
+  match numeric.neMask(nanA, nanB) {
+    Ok(m) => maskIs(s, "neMask NaN pair differs", m, "01"),
+    Err(e) => s.isTrue("neMask NaN answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.eqMask(nanA, nanB) {
+    Ok(m) => maskIs(s, "eqMask NaN pair never equals", m, "10"),
+    Err(e) => s.isTrue("eqMask NaN answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.neScalarMask(nanA, 0.0 / 0.0) {
+    Ok(m) => maskIs(s, "neScalarMask against NaN", m, "11"),
+    Err(e) => s.isTrue("neScalarMask NaN answered Ok (${storage.errText(e)})", false),
+  }
+  // The broadcast join rides the same law as every mask.
+  let row = build([1.0, 9.0], [2]);
+  match numeric.neMask(a, row) {
+    Ok(m) => {
+      s.eq("neMask broadcast rank", 2, array.rank(m));
+      maskIs(s, "neMask broadcast cells", m, "0111");
+    },
+    Err(e) => s.isTrue("neMask broadcast answered Ok (${storage.errText(e)})", false),
+  }
+  // The masks answer fresh: writing through the mask never touches the
+  // operands.
+  let nm = match numeric.neMask(a, b) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match array.set(nm, [0, 0], false) {
+    Ok(_) => {},
+    Err(_) => return 1,
+  }
+  s.eq("the mask is fresh", 1.0, a[0, 0]);
+  // The shape refusal is the elementwise family's.
+  let wide = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  match numeric.neMask(a, wide) {
+    Err(storage.NdError.ShapeMismatch(d, mine, yours)) => {
+      s.eq("neMask refusal axis", 1, d);
+      s.eq("neMask refusal mine", 2, mine);
+      s.eq("neMask refusal yours", 3, yours);
+    },
+    _ => s.isTrue("neMask refusal: wrong variant", false),
+  }
+
+  // ---------------------------------------------------------- where --
+  let x = build([10.0, 20.0, 30.0, 40.0], [2, 2]);
+  let y = build([-1.0, -2.0, -3.0, -4.0], [2, 2]);
+  let mask = match numeric.gtScalarMask(a, 2.0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  maskIs(s, "the picked mask", mask, "0011");
+  match numeric.where(mask, x, y) {
+    Ok(m) => {
+      s.eq("where rank", 2, array.rank(m));
+      let cells = match array.toArray(m) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      let mut ok = cells.len() == 4 && cells[0] == -1.0 && cells[1] == -2.0 && cells[2] == 30.0 &&
+        cells[3] == 40.0;
+      s.isTrue("where cells", ok);
+    },
+    Err(e) => s.isTrue("where answered Ok (${storage.errText(e)})", false),
+  }
+  // where == select: the same answers through both names.
+  match numeric.select(mask, x, y) {
+    Ok(m) => {
+      let cells = match array.toArray(m) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue(
+        "select answers where's cells",
+        cells.len() == 4 && cells[2] == 30.0 && cells[3] == 40.0,
+      );
+    },
+    Err(e) => s.isTrue("select answered Ok (${storage.errText(e)})", false),
+  }
+  // The scalar spellings broadcast: a mask over a row and a column.
+  let colMask = match numeric.neScalarMask(build([1.0, 9.0], [2, 1]), 9.0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  maskIs(s, "the column mask", colMask, "10");
+  let xr = build([100.0, 200.0], [2]);
+  let yr = build([-100.0, -200.0], [2]);
+  match numeric.where(colMask, xr, yr) {
+    Ok(m) => {
+      s.eq("where broadcast rank", 2, array.rank(m));
+      let cells = match array.toArray(m) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue(
+        "where broadcast cells",
+        cells.len() == 4 && cells[0] == 100.0 && cells[1] == 200.0 && cells[2] == -100.0 &&
+          cells[3] == -200.0,
+      );
+    },
+    Err(e) => s.isTrue("where broadcast answered Ok (${storage.errText(e)})", false),
+  }
+
+  // ------------------------------------------------ the logical walks --
+  maskIs(s, "notMask flips", match numeric.notMask(mask) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, "1100");
+  s.eq("anyOf", true, numeric.anyOf(mask));
+  s.eq("allOf", false, numeric.allOf(mask));
+  s.eq("countTrue", 2, numeric.countTrue(mask));
+  let none = match numeric.ltMask(a, a) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("anyOf on an empty mask", false, numeric.anyOf(none));
+  s.eq("allOf on an all-true mask", true, numeric.allOf(match numeric.geMask(a, a) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }));
+  s.eq("countTrue on an empty mask", 0, numeric.countTrue(none));
+
+  // ------------------------------------------------------ the i64 row --
+  let w = buildw([1, 2, 3, 4], [2, 2]);
+  let w2 = buildw([1, 9, 3, 8], [2, 2]);
+  match numeric.neMask(w, w2) {
+    Ok(m) => maskIs(s, "i64 neMask cells", m, "0101"),
+    Err(e) => s.isTrue("i64 neMask answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.neScalarMask(w, 3) {
+    Ok(m) => maskIs(s, "i64 neScalarMask cells", m, "1101"),
+    Err(e) => s.isTrue("i64 neScalarMask answered Ok (${storage.errText(e)})", false),
+  }
+  let wx = buildw([10, 20, 30, 40], [2, 2]);
+  let wy = buildw([-1, -2, -3, -4], [2, 2]);
+  match numeric.where(mask, wx, wy) {
+    Ok(m) => {
+      let cells = match array.toArray(m) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue(
+        "i64 where cells",
+        cells.len() == 4 && cells[0] == -1 && cells[2] == 30 && cells[3] == 40,
+      );
+    },
+    Err(e) => s.isTrue("i64 where answered Ok (${storage.errText(e)})", false),
+  }
+
+  println(s.report());
+  return s.exitCode();
+}

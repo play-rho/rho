@@ -1,0 +1,320 @@
+// title: ndarray — the axis-aware sort, argsort and statistics
+//
+// The axis half of the sort and statistics surface held to its laws by
+// real checks: `sortAxis` sorts each axis window independently and leaves
+// the other axes' cells in place (the answer a fresh array of the
+// source's shape, a strided view sorting through the same walk),
+// `argsortAxis` answers the positions each sorted cell came from (ties
+// keeping their axis order); the statistics' axis names read each sorted
+// window by the contract's positions — linear interpolation at
+// `q·(n−1)`, lower and higher at the floor and ceiling, nearest choosing
+// the lower index on the exact half, midpoint the neighbors' mean — with
+// `medianAxis` the 0.5 percentile, `keepdims` holding the axis at length
+// 1, `BadQuantile` outside 0..1 and `EmptyAxis` on an empty axis; the
+// nan twins (var/std the population forms, product with the empty
+// product's one, argmin/argmax with the all-NaN row's `EmptyAxis`); and
+// the i64 row instantiates the exact methods beside the f64 row.
+
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/test";
+
+// --------------------------------------------------------------- helpers --
+
+fn build(cells: Array[f64], shape: Array[i32]) -> array.NdArray[f64] {
+  match array.fromElements[f64](cells, shape) {
+    Ok(v) => v,
+    Err(_) => fail64(),
+  }
+}
+
+fn buildw(cells: Array[i64], shape: Array[i32]) -> array.NdArray[i64] {
+  match array.fromElements[i64](cells, shape) {
+    Ok(v) => v,
+    Err(_) => fail64w(),
+  }
+}
+
+fn fail64() -> array.NdArray[f64] {
+  match array.fromElements[f64]([0.0], [1]) {
+    Ok(v) => v,
+    Err(_) => fail64(),
+  }
+}
+
+fn fail64w() -> array.NdArray[i64] {
+  match array.fromElements[i64]([0], [1]) {
+    Ok(v) => v,
+    Err(_) => fail64w(),
+  }
+}
+
+fn shapeIs(mut s: test.Suite, label: string, got: Array[i32], want: Array[i32]) {
+  if got.len() != want.len() {
+    s.eq("${label}: rank", want.len(), got.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..got.len() {
+    if got[i] != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+fn cellsMatch(mut s: test.Suite, label: string, m: array.NdArray[f64], want: Array[f64]) {
+  let xs = match array.toArray(m) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("${label}: toArray answered Ok (${storage.errText(e)})", false);
+      return;
+    },
+  };
+  if xs.len() != want.len() {
+    s.eq("${label}: len", want.len(), xs.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..xs.len() {
+    if xs[i] != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+fn cellsMatchw(mut s: test.Suite, label: string, m: array.NdArray[i64], want: Array[i64]) {
+  let xs = match array.toArray(m) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("${label}: toArray answered Ok (${storage.errText(e)})", false);
+      return;
+    },
+  };
+  if xs.len() != want.len() {
+    s.eq("${label}: len", want.len(), xs.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..xs.len() {
+    if xs[i] != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+fn scalarIs(mut s: test.Suite, label: string, got: Result[f64, storage.NdError], want: f64) {
+  match got {
+    Ok(v) => s.eq(label, want, v),
+    Err(e) => s.isTrue("${label}: answered Ok (${storage.errText(e)})", false),
+  }
+}
+
+// ----------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // -------------------------------------------------------- sortAxis --
+  let a32 = build([3.0, 1.0, 2.0, 6.0, 4.0, 5.0], [3, 2]);
+  match numeric.sortAxis(a32, 0) {
+    Ok(m) => {
+      shapeIs(s, "sortAxis keeps the shape", array.shape(m), [3, 2]);
+      // The axis-0 windows are the columns {3, 2, 4} and {1, 6, 5}.
+      cellsMatch(s, "sortAxis axis 0", m, [2.0, 1.0, 3.0, 5.0, 4.0, 6.0]);
+    },
+    Err(e) => s.isTrue("sortAxis axis 0 answered Ok (${storage.errText(e)})", false),
+  }
+  // The axis-1 windows are the rows {3, 1}, {2, 6} and {4, 5}.
+  match numeric.sortAxis(a32, 1) {
+    Ok(m) => cellsMatch(s, "sortAxis axis 1", m, [1.0, 3.0, 2.0, 6.0, 4.0, 5.0]),
+    Err(e) => s.isTrue("sortAxis axis 1 answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.sortAxis(a32, -1) {
+    Ok(m) => cellsMatch(s, "sortAxis axis -1", m, [1.0, 3.0, 2.0, 6.0, 4.0, 5.0]),
+    Err(e) => s.isTrue("sortAxis axis -1 answered Ok (${storage.errText(e)})", false),
+  }
+  // The answer is fresh; the source keeps its order.
+  s.eq("sortAxis leaves the source", 3.0, a32[0, 0]);
+  // Ties keep their axis order (the stable insertion).
+  let ties = build([2.0, 1.0, 2.0], [3]);
+  match numeric.sortAxis(ties, 0) {
+    Ok(m) => cellsMatch(s, "sortAxis stable ties", m, [1.0, 2.0, 2.0]),
+    Err(e) => s.isTrue("sortAxis ties answered Ok (${storage.errText(e)})", false),
+  }
+  // A strided view sorts through the same walk: the flipped window's
+  // windows come back ascending in the view's own order.
+  let fv = match array.flip(a32, 1) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.sortAxis(fv, 1) {
+    // The flipped rows {1, 3}, {6, 2}, {5, 4} sort in the view's own
+    // order; the answer is fresh (the copy law).
+    Ok(m) => cellsMatch(s, "sortAxis strided view", m, [1.0, 3.0, 2.0, 6.0, 4.0, 5.0]),
+    Err(e) => s.isTrue("sortAxis strided answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.sortAxis(a32, 5) {
+    Err(storage.NdError.BadAxis(ba)) => s.eq("sortAxis bad axis", 5, ba),
+    _ => s.isTrue("sortAxis bad axis: wrong variant", false),
+  }
+
+  // ------------------------------------------------------ argsortAxis --
+  match numeric.argsortAxis(a32, 0) {
+    // The columns' orders: {3, 2, 4} answers [1, 0, 2], {1, 6, 5}
+    // answers [0, 2, 1] — the flat cells interleave the two columns.
+    Ok(m) => cellsMatch(s, "argsortAxis axis 0", m, [1.0, 0.0, 0.0, 2.0, 2.0, 1.0]),
+    Err(e) => s.isTrue("argsortAxis axis 0 answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.argsortAxis(a32, 1) {
+    Ok(m) => cellsMatch(s, "argsortAxis axis 1", m, [1.0, 0.0, 0.0, 1.0, 0.0, 1.0]),
+    Err(e) => s.isTrue("argsortAxis axis 1 answered Ok (${storage.errText(e)})", false),
+  }
+  // The i64 row beside.
+  let w32 = buildw([3, 1, 2], [3]);
+  match numeric.sortAxis(w32, 0) {
+    Ok(m) => cellsMatchw(s, "i64 sortAxis", m, [1, 2, 3]),
+    Err(e) => s.isTrue("i64 sortAxis answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.argsortAxis(w32, 0) {
+    Ok(m) => cellsMatchw(s, "i64 argsortAxis", m, [1, 2, 0]),
+    Err(e) => s.isTrue("i64 argsortAxis answered Ok (${storage.errText(e)})", false),
+  }
+
+  // ------------------------------------------------- the axis statistics --
+  let q43 = build([3.0, 1.0, 4.0, 1.5, 5.0, 9.0, 2.0, 6.0, 5.0, 3.0, 5.0, 8.0], [4, 3]);
+  // Window columns along axis 0: {3, 1.5, 2, 5}, {1, 5, 6, 3}, {4, 9, 5,
+  // 8}; sorted: {1.5, 2, 3, 5}, {1, 3, 5, 6}, {4, 5, 8, 9}.
+  match numeric.medianAxis(q43, 0, false) {
+    Ok(m) => {
+      s.eq("medianAxis rank drops the axis", 1, array.rank(m));
+      cellsMatch(s, "medianAxis cells", m, [2.5, 5.0, 6.5]);
+    },
+    Err(e) => s.isTrue("medianAxis answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.medianAxis(q43, 0, true) {
+    Ok(m) => {
+      shapeIs(s, "medianAxis keepdims shape", array.shape(m), [1, 3]);
+      cellsMatch(s, "medianAxis keepdims cells", m, [2.5, 5.0, 6.5]);
+    },
+    Err(e) => s.isTrue("medianAxis keepdims answered Ok (${storage.errText(e)})", false),
+  }
+  // The linear position q*(n-1): over the sorted window rows
+  // {1, 3, 4}, {1.5, 5, 9}, {2, 5, 6}, {3, 5, 8}, q = 0.25 sits at 0.5 —
+  // between the first and second sorted cells.
+  match numeric.percentileAxis(q43, 0.25, 1, false) {
+    Ok(m) => cellsMatch(s, "percentileAxis linear", m, [2.0, 3.25, 3.5, 4.0]),
+    Err(e) => s.isTrue("percentileAxis linear answered Ok (${storage.errText(e)})", false),
+  }
+  // The named alternatives at q = 0.3 over the same windows: the
+  // position 0.6 picks the floor for lower and the ceiling for higher.
+  match numeric.percentileLowerAxis(q43, 0.3, 1, false) {
+    Ok(m) => cellsMatch(s, "percentileLowerAxis", m, [1.0, 1.5, 2.0, 3.0]),
+    Err(e) => s.isTrue("percentileLowerAxis answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.percentileHigherAxis(q43, 0.3, 1, false) {
+    Ok(m) => cellsMatch(s, "percentileHigherAxis", m, [3.0, 5.0, 5.0, 5.0]),
+    Err(e) => s.isTrue("percentileHigherAxis answered Ok (${storage.errText(e)})", false),
+  }
+  // The nearest's half rule: the exact half chooses the lower index.
+  // Axis 0's sorted windows: {1.5, 2, 3, 3}, {1, 5, 5, 6}, {4, 5, 8, 9};
+  // q = 0.5 sits at 1.5 — the lower index answers.
+  match numeric.percentileNearestAxis(q43, 0.5, 0, false) {
+    Ok(m) => cellsMatch(s, "percentileNearestAxis half to lower", m, [2.0, 5.0, 5.0]),
+    Err(e) => s.isTrue("percentileNearestAxis half answered Ok (${storage.errText(e)})", false),
+  }
+  // Above the half the ceiling answers: q = 0.7 over axis 1 sits at 1.4.
+  match numeric.percentileNearestAxis(q43, 0.7, 1, false) {
+    Ok(m) => cellsMatch(s, "percentileNearestAxis above half to higher", m, [3.0, 5.0, 5.0, 5.0]),
+    Err(e) => s.isTrue("percentileNearestAxis above half answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.percentileMidpointAxis(q43, 0.3, 1, false) {
+    Ok(m) => cellsMatch(s, "percentileMidpointAxis", m, [2.0, 3.25, 3.5, 4.0]),
+    Err(e) => s.isTrue("percentileMidpointAxis answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.quantileAxis(q43, 0.5, 1, false) {
+    Ok(m) => cellsMatch(s, "quantileAxis is the median", m, [3.0, 5.0, 5.0, 5.0]),
+    Err(e) => s.isTrue("quantileAxis answered Ok (${storage.errText(e)})", false),
+  }
+  // The flat nearest and midpoint twins beside the landed flat family.
+  let flat5 = build([4.0, 1.0, 3.0, 2.0, 5.0], [5]);
+  scalarIs(s, "percentileNearest below half", numeric.percentileNearest(flat5, 0.1), 1.0);
+  scalarIs(s, "percentileNearest at half to lower", numeric.percentileNearest(flat5, 0.5), 3.0);
+  scalarIs(s, "percentileNearest above half", numeric.percentileNearest(flat5, 0.3), 2.0);
+  scalarIs(s, "percentileMidpoint", numeric.percentileMidpoint(flat5, 0.5), 3.0);
+  scalarIs(s, "flat median is the axis median's flat twin", numeric.median(flat5), 3.0);
+  // The refusals: the quantile outside 0..1, the empty axis, the bad axis.
+  match numeric.percentileAxis(q43, 1.5, 0, false) {
+    Err(storage.NdError.BadQuantile(q)) => s.approx("BadQuantile payload", 1.5, q),
+    _ => s.isTrue("BadQuantile: wrong variant", false),
+  }
+  let noCells: Array[f64] = Array.new();
+  let empty = match array.fromElements[f64](noCells, [1, 0]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.medianAxis(empty, 1, false) {
+    Err(storage.NdError.EmptyAxis) => s.isTrue("EmptyAxis on an empty axis", true),
+    _ => s.isTrue("EmptyAxis: wrong variant", false),
+  }
+  match numeric.medianAxis(q43, 9, false) {
+    Err(storage.NdError.BadAxis(ba)) => s.eq("statistics bad axis", 9, ba),
+    _ => s.isTrue("statistics bad axis: wrong variant", false),
+  }
+  // A rank-1 axis answer without keepdims squeezes to rank 0.
+  match numeric.medianAxis(flat5, 0, false) {
+    Ok(m) => s.eq("medianAxis rank-1 answer squeezes", 0, array.rank(m)),
+    Err(e) => s.isTrue("medianAxis rank-1 answered Ok (${storage.errText(e)})", false),
+  }
+
+  // ------------------------------------------------------- the nan twins --
+  let nanRow = build([1.0, 0.0 / 0.0, 3.0], [3]);
+  scalarIs(s, "nanVar skips NaN", numeric.nanVar(nanRow), 1.0);
+  scalarIs(s, "nanStd skips NaN", numeric.nanStd(nanRow), 1.0);
+  scalarIs(s, "nanProduct skips NaN", numeric.nanProduct(nanRow), 3.0);
+  s.eq("nanArgmin skips NaN", 0, numeric.nanArgmin(nanRow).unwrapOr(-1));
+  s.eq("nanArgmax skips NaN", 2, numeric.nanArgmax(nanRow).unwrapOr(-1));
+  // The population forms: cells {2, 4} give mean 3 and variance 1.
+  let even = build([2.0, 4.0], [2]);
+  scalarIs(s, "nanVar is the population form", numeric.nanVar(even), 1.0);
+  scalarIs(s, "nanStd is the population form", numeric.nanStd(even), 1.0);
+  // An all-NaN row: var/std/product answer NaN and one, the arg twins
+  // name EmptyAxis.
+  let allNan = build([0.0 / 0.0, 0.0 / 0.0], [2]);
+  match numeric.nanVar(allNan) {
+    Ok(v) => s.isTrue("nanVar all-NaN answers NaN", v != v),
+    Err(_) => s.isTrue("nanVar all-NaN answered Ok", false),
+  }
+  match numeric.nanStd(allNan) {
+    Ok(v) => s.isTrue("nanStd all-NaN answers NaN", v != v),
+    Err(_) => s.isTrue("nanStd all-NaN answered Ok", false),
+  }
+  match numeric.nanProduct(allNan) {
+    Ok(v) => s.eq("nanProduct all-NaN answers one", 1.0, v),
+    Err(_) => s.isTrue("nanProduct all-NaN answered Ok", false),
+  }
+  match numeric.nanArgmin(allNan) {
+    Err(storage.NdError.EmptyAxis) => s.isTrue("nanArgmin all-NaN refuses", true),
+    _ => s.isTrue("nanArgmin all-NaN: wrong variant", false),
+  }
+  match numeric.nanArgmax(allNan) {
+    Err(storage.NdError.EmptyAxis) => s.isTrue("nanArgmax all-NaN refuses", true),
+    _ => s.isTrue("nanArgmax all-NaN: wrong variant", false),
+  }
+  // The i64 row's exact twins: no NaN in the row, the plain answers.
+  let wi = buildw([3, 1, 2], [3]);
+  match numeric.nanArgmin(wi) {
+    Ok(v) => s.eq("i64 nanArgmin", 1, v),
+    Err(_) => s.isTrue("i64 nanArgmin answered Ok", false),
+  }
+  match numeric.nanProduct(wi) {
+    Ok(v) => s.eq("i64 nanProduct", 6, v),
+    Err(_) => s.isTrue("i64 nanProduct answered Ok", false),
+  }
+
+  println(s.report());
+  return s.exitCode();
+}

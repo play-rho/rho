@@ -390,38 +390,7 @@ pub fn geT[T: protocol.Dtype](a: T.Compute, b: T.Compute) -> bool {
 ///
 /// - never
 pub fn eqT[T: protocol.Dtype](a: T.Compute, b: T.Compute) -> bool {
-  match T.TAG {
-    0 => {
-      return a as f64 == b as f64;
-    },
-    1 => {
-      return a as f32 == b as f32;
-    },
-    2 => {
-      return a as f32 == b as f32;
-    },
-    3 => {
-      return a as f32 == b as f32;
-    },
-    4 => {
-      return a as f32 == b as f32;
-    },
-    5 => {
-      return a as f32 == b as f32;
-    },
-    6 => {
-      return a as i64 == b as i64;
-    },
-    10 => {
-      return a as u64 == b as u64;
-    },
-    11 => {
-      return a as u32 == b as u32;
-    },
-    _ => {
-      return a as i32 == b as i32;
-    },
-  }
+  return T.eqCells(a, b);
 }
 
 /// The row's minimum with its NaN rule: the float rows answer the
@@ -1197,14 +1166,29 @@ fn mulCoreT[T: protocol.Dtype](
   b: Slice[T.Store],
   n: i32,
 ) -> unit {
-  let mut i = 0;
-  while i + T.Compute.LANES <= n {
-    T.storeWindow(out, i, T.loadWindow(a, i) * T.loadWindow(b, i));
-    i += T.Compute.LANES;
-  }
-  while i < n {
-    T.storeScalar(out, i, T.loadScalar(a, i) * T.loadScalar(b, i));
-    i += 1;
+  // The packed-cell rows (the complex rows, whose window carries a
+  // cell's real and imaginary words) multiply through the compute type's
+  // own `*` — the row's complex formula; a lane-wise window product
+  // would answer the components' product, a different law.
+  match T.TAG {
+    14 | 15 => {
+      let mut i = 0;
+      while i < n {
+        T.storeScalar(out, i, T.loadScalar(a, i) * T.loadScalar(b, i));
+        i += 1;
+      }
+    },
+    _ => {
+      let mut i = 0;
+      while i + T.Compute.LANES <= n {
+        T.storeWindow(out, i, T.loadWindow(a, i) * T.loadWindow(b, i));
+        i += T.Compute.LANES;
+      }
+      while i < n {
+        T.storeScalar(out, i, T.loadScalar(a, i) * T.loadScalar(b, i));
+        i += 1;
+      }
+    },
   }
 }
 
@@ -1323,14 +1307,15 @@ pub fn divInto[T: protocol.Dtype](
   b: Slice[T.Store],
 ) -> Result[unit, vector.KerErr] {
   let n = binIntoShape[T](out, a, b)?;
-  if !isFloatRow[T]() {
-    let mut i = 0;
-    while i < n {
-      if divBadT[T](T.loadScalar(a, i), T.loadScalar(b, i)) {
-        return Err(vector.KerErr.DivZero(i));
-      }
-      i += 1;
+  // The row's own refusal law asked per cell, before any write: the IEEE
+  // rows answer false for every divisor, the signed integer rows refuse
+  // the zero divisor and the MIN/-1 corner, the rest the zero divisor.
+  let mut i = 0;
+  while i < n {
+    if T.divRefusal(T.loadScalar(a, i), T.loadScalar(b, i)) {
+      return Err(vector.KerErr.DivZero(i));
     }
+    i += 1;
   }
   divCoreT[T](out, a, b, n);
   return Ok(());
@@ -1654,15 +1639,29 @@ fn mulScalarCoreT[T: protocol.Dtype](
   s: T.Compute,
   n: i32,
 ) -> unit {
-  let sv = T.Compute.splat(s);
-  let mut i = 0;
-  while i + T.Compute.LANES <= n {
-    T.storeWindow(out, i, T.loadWindow(a, i) * sv);
-    i += T.Compute.LANES;
-  }
-  while i < n {
-    T.storeScalar(out, i, T.loadScalar(a, i) * s);
-    i += 1;
+  // The packed-cell rows multiply through the compute type's own `*`
+  // (see `mulCoreT`): the splat's lane-wise window product would answer
+  // the components' product, a different law.
+  match T.TAG {
+    14 | 15 => {
+      let mut i = 0;
+      while i < n {
+        T.storeScalar(out, i, T.loadScalar(a, i) * s);
+        i += 1;
+      }
+    },
+    _ => {
+      let sv = T.Compute.splat(s);
+      let mut i = 0;
+      while i + T.Compute.LANES <= n {
+        T.storeWindow(out, i, T.loadWindow(a, i) * sv);
+        i += T.Compute.LANES;
+      }
+      while i < n {
+        T.storeScalar(out, i, T.loadScalar(a, i) * s);
+        i += 1;
+      }
+    },
   }
 }
 
@@ -1781,19 +1780,18 @@ pub fn divScalarInto[T: protocol.Dtype](
   s: T.Compute,
 ) -> Result[unit, vector.KerErr] {
   let n = unaryIntoShape[T](out, a)?;
-  if !isFloatRow[T]() {
-    if s as f64 == 0.0 {
-      return Err(vector.KerErr.DivZero(-1));
+  // The scalar refusal: a divisor the row's own law refuses anywhere
+  // answers `-1` (the scalar's slot in the payload), the per-cell corner
+  // scan after it. The IEEE rows' predicate answers false throughout.
+  if T.divRefusal(T.Compute.zero(), s) {
+    return Err(vector.KerErr.DivZero(-1));
+  }
+  let mut i = 0;
+  while i < n {
+    if T.divRefusal(T.loadScalar(a, i), s) {
+      return Err(vector.KerErr.DivZero(i));
     }
-    if isWideSignedRow[T]() {
-      let mut i = 0;
-      while i < n {
-        if divBadT[T](T.loadScalar(a, i), s) {
-          return Err(vector.KerErr.DivZero(i));
-        }
-        i += 1;
-      }
-    }
+    i += 1;
   }
   divScalarCoreT[T](out, a, s, n);
   return Ok(());
@@ -2114,20 +2112,6 @@ pub fn axpy[T: protocol.Dtype](
 
 // ------------------------------------------------------ value helpers --
 
-fn negValueT[T: protocol.Dtype](v: T.Compute) -> T.Compute {
-  match T.TAG {
-    10 => {
-      return (0u64 - v as u64) as T.Compute;
-    },
-    11 => {
-      return (0u32 - v as u32) as T.Compute;
-    },
-    _ => {
-      return -v;
-    },
-  }
-}
-
 fn sqrtValueT[T: protocol.Dtype](v: T.Compute) -> T.Compute {
   return math.sqrt(v as f64) as T.Compute;
 }
@@ -2226,7 +2210,7 @@ pub fn negInto[T: protocol.Dtype](
   let n = unaryIntoShape[T](out, a)?;
   let mut i = 0;
   while i < n {
-    T.storeScalar(out, i, negValueT[T](T.loadScalar(a, i)));
+    T.storeScalar(out, i, T.negated(T.loadScalar(a, i)));
     i += 1;
   }
   return Ok(());

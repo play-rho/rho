@@ -442,6 +442,21 @@ impl Cell for QRow {
 impl Dtype for QRow {
   type Compute = i32;
 
+  /// The row's division refusal: an i32 payload divides as i32 — zero
+  /// refuses, the row's own law.
+  fn divRefusal(a: i32, b: i32) -> bool {
+    return b == 0;
+  }
+
+  /// The row's byte codec: the i32 payload's four little-endian bytes.
+  fn storeCellBytes(mut bytes: Array[byte], off: i32, v: i32) {
+    bytes.storeI32(off, v);
+  }
+
+  fn loadCellBytes(bytes: Array[byte], off: i32) -> i32 {
+    return bytes.loadI32(off);
+  }
+
   #[cfg(simd)]
   fn loadWindow(w: Slice[i32], i: i32) -> I32x4 {
     return w.loadI32x4Unchecked(i);

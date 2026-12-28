@@ -27,7 +27,8 @@ import "storage";
 
 /// The row tags the erased handle stores, the kernels' protocol table's
 /// own constants: f64 0, f32 1, f16 2, bf16 3, f8e4m3 4, f8e5m2 5, i64 6,
-/// i32 7, i16 8, i8 9, u64 10, u32 11, u16 12, byte 13.
+/// i32 7, i16 8, i8 9, u64 10, u32 11, u16 12, byte 13, complex128 14,
+/// complex64 15, the mask row bool 16.
 pub fn tagOf[T: protocol.Dtype]() -> i32 {
   return T.TAG;
 }
@@ -37,9 +38,11 @@ pub fn tagOf[T: protocol.Dtype]() -> i32 {
 pub fn widthOfTag(tag: i32) -> i32 {
   match tag {
     0 | 6 | 10 => return 8,
+    14 => return 16,
+    15 => return 8,
     1 | 7 | 11 => return 4,
     2 | 3 | 8 | 12 => return 2,
-    4 | 5 | 9 | 13 => return 1,
+    4 | 5 | 9 | 13 | 16 => return 1,
     _ => return 0,
   }
 }
@@ -62,6 +65,9 @@ pub fn tagName(tag: i32) -> string {
     11 => return "u32",
     12 => return "u16",
     13 => return "byte",
+    14 => return "complex128",
+    15 => return "complex64",
+    16 => return "bool",
     _ => return "tag ${tag}",
   }
 }
