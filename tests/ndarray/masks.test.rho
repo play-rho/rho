@@ -89,9 +89,9 @@ fn main() -> i32 {
     Ok(m) => maskIs(s, "neMask NaN pair differs", m, "01"),
     Err(e) => s.isTrue("neMask NaN answered Ok (${storage.errText(e)})", false),
   }
-  match numeric.eqMask(nanA, nanB) {
-    Ok(m) => maskIs(s, "eqMask NaN pair never equals", m, "10"),
-    Err(e) => s.isTrue("eqMask NaN answered Ok (${storage.errText(e)})", false),
+  match numeric.eq(nanA, nanB) {
+    Ok(m) => maskIs(s, "eq NaN pair never equals", m, "10"),
+    Err(e) => s.isTrue("eq NaN answered Ok (${storage.errText(e)})", false),
   }
   match numeric.neScalarMask(nanA, 0.0 / 0.0) {
     Ok(m) => maskIs(s, "neScalarMask against NaN", m, "11"),
@@ -108,14 +108,11 @@ fn main() -> i32 {
   }
   // The masks answer fresh: writing through the mask never touches the
   // operands.
-  let nm = match numeric.neMask(a, b) {
+  let mut nm = match numeric.neMask(a, b) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  match array.set(nm, [0, 0], false) {
-    Ok(_) => {},
-    Err(_) => return 1,
-  }
+  nm[0, 0] = false;
   s.eq("the mask is fresh", 1.0, a[0, 0]);
   // The shape refusal is the elementwise family's.
   let wide = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
@@ -192,15 +189,15 @@ fn main() -> i32 {
     Ok(v) => v,
     Err(_) => return 1,
   }, "1100");
-  s.eq("anyOf", true, numeric.anyOf(mask));
-  s.eq("allOf", false, numeric.allOf(mask));
+  s.eq("any", true, numeric.any(mask));
+  s.eq("all", false, numeric.all(mask));
   s.eq("countTrue", 2, numeric.countTrue(mask));
-  let none = match numeric.ltMask(a, a) {
+  let none = match numeric.lt(a, a) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  s.eq("anyOf on an empty mask", false, numeric.anyOf(none));
-  s.eq("allOf on an all-true mask", true, numeric.allOf(match numeric.geMask(a, a) {
+  s.eq("any on an empty mask", false, numeric.any(none));
+  s.eq("all on an all-true mask", true, numeric.all(match numeric.ge(a, a) {
     Ok(v) => v,
     Err(_) => return 1,
   }));

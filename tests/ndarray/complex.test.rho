@@ -133,7 +133,7 @@ fn firstCell(
   got: Result[array.NdArray[complex.Complex128], storage.NdError],
 ) -> Result[complex.Complex128, storage.NdError] {
   match got {
-    Ok(m) => array.get(m, [0, 0]),
+    Ok(m) => Ok(m[0, 0]),
     Err(e) => Err(e),
   }
 }
@@ -147,7 +147,7 @@ fn main() -> i32 {
   let a = build([z(1.0, 2.0), z(3.0, 4.0), z(5.0, 6.0), z(7.0, 8.0)], [2, 2]);
   s.eq("fromElements rank", 2, array.rank(a));
   s.eq("fromElements dim", 2, array.shape(a)[1]);
-  scalarIs(s, "the [1,0] cell", array.get(a, [1, 0]), 5.0, 6.0);
+  scalarIs(s, "the [1,0] cell", Ok(a[1, 0]), 5.0, 6.0);
   let rows = match array.fromRows[complex.Complex128](
     [[z(1.0, 0.0), z(2.0, 0.0)], [z(3.0, 0.0), z(4.0, 0.0)]],
   ) {
@@ -157,41 +157,26 @@ fn main() -> i32 {
       return 1;
     },
   };
-  scalarIs(s, "fromRows [0,1]", array.get(rows, [0, 1]), 2.0, 0.0);
+  scalarIs(s, "fromRows [0,1]", Ok(rows[0, 1]), 2.0, 0.0);
   scalarIs(
     s,
     "filled",
-    array.get(array.filled[complex.Complex128](z(9.0, -1.0), [3]).unwrapOr(fail128()), [2]),
+    Ok(array.filled[complex.Complex128](z(9.0, -1.0), [3]).unwrapOr(fail128())[2]),
     9.0,
     -1.0,
   );
-  scalarIs(
-    s,
-    "zeros",
-    array.get(array.zeros[complex.Complex128]([2]).unwrapOr(fail128()), [1]),
-    0.0,
-    0.0,
-  );
-  scalarIs(
-    s,
-    "scalar rank 0",
-    array.get(array.scalar[complex.Complex128](z(4.0, 5.0)), []),
-    4.0,
-    5.0,
-  );
+  scalarIs(s, "zeros", Ok(array.zeros[complex.Complex128]([2]).unwrapOr(fail128())[1]), 0.0, 0.0);
+  scalarIs(s, "scalar rank 0", Ok(array.scalar[complex.Complex128](z(4.0, 5.0))[0]), 4.0, 5.0);
   let mut written = build([z(0.0, 0.0), z(0.0, 0.0)], [2]);
-  match array.set(written, [1], z(6.0, 7.0)) {
-    Ok(_) => {},
-    Err(e) => s.isTrue("set answered Ok (${storage.errText(e)})", false),
-  }
-  scalarIs(s, "set round trip", array.get(written, [1]), 6.0, 7.0);
+  written[1] = z(6.0, 7.0);
+  scalarIs(s, "set round trip", Ok(written[1]), 6.0, 7.0);
 
   // ------------------------------------------------------------- the views --
   // transpose reads across: [0,1] answers the source's [1,0].
   let at = array.transpose(a);
-  scalarIs(s, "transpose reads across", array.get(at, [0, 1]), 5.0, 6.0);
+  scalarIs(s, "transpose reads across", Ok(at[0, 1]), 5.0, 6.0);
   match array.flip(a, 1) {
-    Ok(f) => scalarIs(s, "flip axis 1", array.get(f, [0, 0]), 3.0, 4.0),
+    Ok(f) => scalarIs(s, "flip axis 1", Ok(f[0, 0]), 3.0, 4.0),
     Err(e) => s.isTrue("flip answered Ok (${storage.errText(e)})", false),
   }
 
@@ -210,15 +195,15 @@ fn main() -> i32 {
   // The NaN law: a NaN component never equals anything, itself included.
   let nanA = build([z(0.0 / 0.0, 1.0)], [1]);
   let nanB = build([z(0.0 / 0.0, 1.0)], [1]);
-  match numeric.eqMask(nanA, nanB) {
+  match numeric.eq(nanA, nanB) {
     Ok(m) => {
       let cells = match array.toArray(m) {
         Ok(v) => v,
         Err(_) => return 1,
       };
-      s.isTrue("eqMask NaN never equals", cells.len() == 1 && !cells[0]);
+      s.isTrue("eq NaN never equals", cells.len() == 1 && !cells[0]);
     },
-    Err(e) => s.isTrue("eqMask NaN answered Ok (${storage.errText(e)})", false),
+    Err(e) => s.isTrue("eq NaN answered Ok (${storage.errText(e)})", false),
   }
 
   // ------------------------------------------------------- the elementwise --
@@ -377,7 +362,7 @@ fn main() -> i32 {
     Err(e) => s.isTrue("row-matvec answered Ok (${storage.errText(e)})", false),
   }
   match numeric.matmul(v1, v1) {
-    Ok(m) => scalarIs(s, "dot via matmul rank 1", array.get(m, []), 5.0, 0.0),
+    Ok(m) => scalarIs(s, "dot via matmul rank 1", Ok(m[0]), 5.0, 0.0),
     Err(e) => s.isTrue("dot via matmul answered Ok (${storage.errText(e)})", false),
   }
 

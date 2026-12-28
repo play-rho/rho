@@ -224,23 +224,20 @@ const PROGRAMS = {
     ].join("\n"),
     stdout: "16\n",
   },
-  // ndarray: a 2x3 from six cells, reshaped to 3x2 — cell (2, 0) is the
+  // ndarray: a 2x3 from six elements, reshaped to 3x2 — cell (2, 0) is the
   // flat 5th cell, 5 (row-major: flat = 2 * 2 + 0 = 4). The declared route
   // is ndarray alone; the kernels dependency resolves through its own
   // manifest (the transitive leg).
   ndarray: {
-    module: "ndarray/dense",
+    module: "ndarray/array",
     program: [
-      'import "ndarray/dense";',
+      'import "ndarray/array";',
       "",
       "fn main() {",
-      "  match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {",
+      "  match array.fromElements([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {",
       "    Ok(a) => {",
-      "      match a.reshape([3, 2]) {",
-      "        Ok(b) => match b.get([2, 0]) {",
-      '          Ok(v) => println("${v as i32}"),',
-      '          Err(_) => println("get refused"),',
-      "        },",
+      "      match array.reshape(a, [3, 2]) {",
+      "        Ok(b) => println(\"${b[2, 0] as i32}\"),",
       '        Err(_) => println("reshape refused"),',
       "      }",
       "    },",

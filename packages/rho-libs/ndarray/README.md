@@ -3,39 +3,51 @@
 The dense row-major ndarray for rho: one generic handle, `NdArray[T]`,
 over the storage slot — every row of the kernels' dtype table
 (`f64`, `f32`, `f16`, `bf16`, `f8e4m3`, `f8e5m2`, `i64`, `i32`, `i16`,
-`i8`, `u64`, `u32`, `u16`, `byte`) plus the mask row `bool`, a user cell
-type joining by its own `impl Cell for T` — with the structural surface
-(`fromElements`/`from`/`zeros`/`filled`/`scalar`, the bounds-checked
-`get`/`set` pair, the typed `tryGet`/`getOr` reads, the O(1) views
-`transpose`/`reshape`/`row`/`col`/`window`/`slice`/`sliceRanges`,
-`take`/`put`, the `iter`/`rows`/`axisIter`/`windows` iterators, `toBytes`
-and `fromBytes`) for every cell row, and the numeric surface —
-construction (`ones`/`arange`/`linspace`/`eye`/`identity`/`diag`/
-`rand`/`randn`/`randInt`), `astype`, the elementwise family with
-broadcasting and its no-temporary `*Into` twins, the unary math and
-activations, `pow`/`minimum`/`maximum`/`clip`, the boolean mask family,
-the reductions (the blocked fixed order the kernels pin, with the
-sequential spellings beside them), the axis reductions with keepdims,
-`var`/`std`, `sort`/`argsort`/`searchsorted`/`unique`/`nonzero`,
-`dot`/`outer`/`trace`/`matmul` (1-D promotion, transposed views served
-by the strided walk, batched), and the statistics family — bounded
-`[T: Dtype]` so the mask row and compute-less user cells are refused
-with the missing bound named. The operators (`+ - * / %` and unary
-`-`) are impls on the handle for every numeric row. Beside them the
-erased handle `AnyArray`: one byte buffer, a shape and a dtype tag,
-built from bytes with one copy, `asArray[T]()` checked by the tag,
-the dtype-free shape/stride/bytes names for data whose row is known
-only at run time.
+`i8`, `u64`, `u32`, `u16`, `byte`, `complex128`, `complex64`) plus the
+mask row `bool`, a user cell type joining by its own `impl Cell for T`.
+The structural half — construction, the bracket indexing with its typed
+`tryGet`/`getOr` reads beside it, the O(1) views
+(`transpose`/`reshape`/`row`/`col`/`window`/`slice`/`sliceRanges`/`flip`/
+`roll`/`squeeze`/`expandDims`/`swapAxes`/`permuteAxes`/`broadcastTo`),
+gather/scatter (`take`/`put`), the shape surgery
+(`concat`/`stack`/`split`/`arraySplit`/`tile`/`repeat`/`fromRows`), the
+iterators, and the bytes doors — is bounded `[T: Cell]`, so it serves
+every row including the mask and the user's own cells. The numeric half
+is bounded `[T: Dtype]`: construction (`ones`/`arange`/`linspace`/
+`eye`/`identity`/`diag`/`rand`/`randn`/`randInt`), `astype`, the
+elementwise family — broadcasting built into the shape gate, with the
+no-temporary `*Into` twins — the unary math and activations,
+`pow`/`minimum`/`maximum`/`clip`, the boolean mask family, the
+reductions (the blocked fixed order the kernels pin, the sequential
+spellings beside them), the axis reductions with keepdims and negative
+axes, `var`/`std`, the median/percentile/quantile family and its
+NaN-skipping twins, `sort`/`argsort`/`searchsorted`/`unique`/
+`nonzero`/`flatnonzero`, `cumsum`/`cumprod` and their axis forms,
+`dot`/`outer`/`trace`/`norm`/`norm1`/`normInf`, `matmul` (1-D
+promotion, batching, strided views served by the strided walk), and
+`allClose`. The operators (`+ - * / %` and unary `-`) are impls on the
+handle for every numeric row. The mask row and a compute-less user cell
+are refused by the numeric half with the missing bound named — a
+compile-time refusal, not a run-time one.
 
-Layered on `@rho-libs/kernels`: the kernels' own cores serve every bulk
-path — the vector `*Into` family, the reduction folds, `dot`, the gemm,
-the mask compares — while the walks the kernels do not ship are ordinary
-loops the vectorizer handles. Views copy zero cells; the answers
-allocate their cells and their handle and no metadata object at any
-rank; every Into twin writes the caller's buffer whole. Pure rho; no
-host, no unsafe surface, no vector types in any signature.
+Layered on `@play-rho/std` and `@rho-libs/kernels`: the kernels' own
+cores serve every bulk path — the vector `*Into` family, the reduction
+folds, `dot`, the gemm, the mask compares — while the walks the kernels
+do not ship are ordinary loops the vectorizer handles. Views copy zero
+cells; a fresh answer allocates its cells and its handle and no
+metadata object at any rank; every Into twin writes the caller's buffer
+whole. Pure rho; no host, no unsafe surface, no vector types in any
+signature.
 
-Beside them the `ndarray/linalggeneric` module is the dense linear algebra, generic over `NdArray[T]`: the LU, Cholesky and Householder QR factorizations answering reusable factor handles with their in-place `*Into` forms, the solvers and least squares riding them, and the derived functions — inverse, determinant, rank, the condition estimate, the matrix power and the pivoted rank-revealing QR — over the two float rows and the two complex rows (the complex rows under the Hermitian convention).
+Beside them the `ndarray/linalggeneric` module is the dense linear
+algebra, generic over `NdArray[T]`: the LU, Cholesky and Householder QR
+factorizations answering reusable factor handles with their in-place
+`*Into` forms, the solvers and least squares riding them, and the
+derived functions — inverse, determinant, rank, the condition estimate,
+the matrix power and the pivoted rank-revealing QR — over the two float
+rows and the two complex rows (the complex rows under the Hermitian
+law). The `ndarray/fft` module is the mixed-radix FFT over the complex
+and real rows.
 
 In a rho project, add the package by name: `rho add` records the route the
 imports spell in the manifest's `[dependencies]` and installs the package
@@ -65,21 +77,26 @@ API reference is on the
 import "ndarray/array";
 
 fn main() -> i32 {
-  let a = match array.fromElements[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
+  let mut a = match array.fromElements([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
   println("${a}");
-  println("${a[1, 2]} ${array.len(a)} ${array.rank(a)}");
-  let t = array.transpose(a);
-  println("${t}");
+  a[1, 2] = 9.0;
+  println("${a[1, 2]} ${array.len(a)}");
+  let flat = match array.flatten(a) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  println("${flat} ${array.rank(flat)}");
   0
 }
 ```
 
-Prints `[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]`, then `6.0 6 2`, then the
-transposing view `[[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]]` — a view, zero
-cells copied.
+Prints `[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]` — the handle's nested text;
+then `9.0 6` — the bracket write landed and `len` is the cell count;
+then `[1.0, 2.0, 3.0, 4.0, 5.0, 9.0] 1` — the rank-1 flattening of the
+same cells.
 
 The numeric operations are free functions over the same handle, and the
 operators are impls:
@@ -159,354 +176,455 @@ repository's
 
 | module | rows | surface |
 | --- | --- | --- |
-| `ndarray/storage` | all `Cell` rows | the error vocabulary (`NdError`), the owning buffer (`NdBuffer`) and the two-case storage enum (`NdStorage`) |
-| `ndarray/array` | all `Cell` rows | the generic `NdArray[T: Cell]` handle: the structural surface — construction, the bounds-checked accesses, the typed reads, the O(1) views, slicing, gather/scatter, the iterators, the byte conversions, the `Show` display — over the storage slot |
-| `ndarray/numeric` | all `Dtype` rows | the numeric surface — the constructors, `astype`, the elementwise family with broadcasting and the no-temporary `*Into` twins, the unary math, the masks, the reductions and axis reductions, the statistics, sort/search, `matmul` — as free functions and the operator impls, bounded `[T: Dtype]` |
-| `ndarray/anyarray` | all `Dtype` rows | the erased `AnyArray`: bytes + shape + tag, the checked `asArray[T]`, the dtype-free names and views |
-| `ndarray/core` | — | the previous generation's shared shape spine (the per-width faces below still ride it) |
-| `ndarray/dense` | `f64` | the previous generation's f64 face, riding the same spine through the transition |
-| `ndarray/densef32` | `f32` | the same at f32 precision |
-| `ndarray/densei32` | `i32` | the same, exact integers |
-| `ndarray/densei64` | `i64` | the same, exact wide integers |
-| `ndarray/linrow` | `f64` + `f32` + `complex128` + `complex64` | the linear algebra row protocol: the modulus, the real part, the value built from an `f64`, the conjugate, the round-off unit, the zero and finite tests, the row-width square root and the Householder beta — one impl per served row, the per-row pieces the generic bodies instantiate |
-| `ndarray/linalggeneric` | `f64` + `f32` + `complex128` + `complex64` | the dense factorizations and solvers over `NdArray[T: linrow.Row]`: `lu`/`cholesky`/`qr`/`qrPivot` handles with their `*Into` in-place forms, `solve`, `solveLower`/`solveUpper`, `choSolve`, `qrSolve`, `lstSq`, `inv`, `det`, `rank`, `cond`, `matrixPower`, `isPositiveDefinite`, all `Result`-typed over `LinErr`; the complex rows under the Hermitian convention |
-| `ndarray/fft` | `complex128` / `complex64` / `f64` / `f32` | the mixed-radix FFT: forward and inverse, complex and real, radix 2, 3 and 5, plans and twiddle tables built once per length, the per-worker plan cache, unsupported lengths answered by `NdError.UnsupportedLength` |
+| `ndarray/storage` | all `Cell` rows | the error vocabulary (`NdError` with its `errText`/`errCode`), the owning buffer (`NdBuffer`) and the two-case storage enum (`NdStorage.Owning`/`Shared`) |
+| `ndarray/array` | all `Cell` rows | the generic `NdArray[T: Cell]` handle: construction, the bracket doors and the typed reads, the O(1) views, slicing, gather/scatter, the shape surgery, the iterators, the bytes doors, the pin entry point, the `Show` display, the operator impls' structural side |
+| `ndarray/numeric` | all `Dtype` rows | the numeric surface — the constructors, `astype`, the elementwise family with broadcasting in the shape gate and the no-temporary `*Into` twins, the unary math, the masks, the reductions and axis reductions, the median/quantile family and its NaN twins, sort/search, `dot`/`matmul`, `allClose` — as free functions and the operator impls, bounded `[T: Dtype]` |
+| `ndarray/anyarray` | all rows + the mask | the erased `AnyArray`: bytes + shape + tag under the kernels' protocol encoding, the checked `asArray[T]` and `asMask`, the dtype-free shape/stride/bytes names and O(1) views |
+| `ndarray/linalggeneric` | `f64` + `f32` + `complex128` + `complex64` | the dense factorizations and solvers over `NdArray[T: linrow.Row]`: `lu`/`cholesky`/`qr`/`qrPivot` handles with their `*Into` in-place forms, `solve`, `solveLower`/`solveUpper`, `choSolve`, `qrSolve`, `qrPivotSolve`, `lstSq`, `inv`, `det`, `rank`, `cond`, `matrixPower`, `isPositiveDefinite`, all `Result`-typed over `LinErr`; the complex rows under the Hermitian law |
+| `ndarray/fft` | `complex128` / `complex64` / `f64` / `f32` | the mixed-radix FFT: forward and inverse, complex and real, radix 2, 3 and 5, plans and twiddle tables built once per length, unsupported lengths answered by `NdError.UnsupportedLength` |
 
-Each module carries the same surface: `from`/`zeros`/`filled` constructors,
-the `NdArray` struct with `shape`/`rank`/`len`/`dim`/`get`/`set`/
-`reshape`/`flatten`/`toArray`, the `Clone` deep copy, value `==` (shape
-gate, then elementwise `==` — a float array holding a NaN is unequal to
-itself), the nested `show` display, and the one `NdErr` error — plus the
-elementwise family: `add`/`sub`/`mul`/`div` and `addScalar`/`subScalar`/
-`mulScalar`/`divScalar` (the integer `div`/`divScalar` answer `Result`,
-the float ones ride plain IEEE), `map`/`zipMap`, `eqMask`/`neMask`/`ltMask`/
-`leMask`/`gtMask`/`geMask` (a mask is an array of the operands' own width,
-each cell exactly 1 where the comparison holds and 0 where it does not),
-and the no-temporary forms `addInto`/`subInto`/`mulInto`/`divInto`,
-`addScalarInto`/`subScalarInto`/`mulScalarInto`/`divScalarInto`,
-`mulAddInto` and `scaleInPlace` — plus the reductions `sum`/`product`/
-`min`/`max`/`countTrue`, the linear algebra `dot`/`matmul` and the norms
-`norm`/`norm1`/`normInf`, and `transpose` — plus the windows
-`window`/`row`/`col` and the broadcasting family `broadcastShape`/
-`broadcastTo`, the four broadcast zips `addBroadcast`/`subBroadcast`/
-`mulBroadcast`/`divBroadcast`, and their no-temporary twins
-`addBroadcastInto`/`subBroadcastInto`/`mulBroadcastInto`/
-`divBroadcastInto`. The answers' widths at the
-integer modules follow the kernels' own convention: `densei32.sum`,
-`product`, `dot` and `norm1`/`normInf` answer i64 (the cells widen into
-the chain), `densei32.norm` answers f64; everything else answers the
-module's own element type.
+## The dtype table
 
-The four element faces share one spine: `ndarray/core` carries the
-element-type-independent machinery once — the checked construction
-rules (`validate`, `broadcastShape`, the join gates), the flat product
-arithmetic (`joinedCells`, `reversedShape`), the row-major walks
-(`transposeCore`, `windowCore`, `broadcastCopyCore`, `broadcastZipCore`)
-and the cell half-reads (`cellsEq`, `showFrom`) — written over shapes
-and generic cells, with the refusals carried in its own `ShapeErr` that
-each face maps onto its `NdErr` variant for variant at the boundary.
+One table names every row the package serves; the kernels' protocol
+carries it and the erased handle's tags are its own encoding (the same
+encoding the tensor container writes). `Store` is the cell's storage
+type, `slots` the storage-array entries one cell occupies (the packed
+narrow integers carry two byte slots per cell — `slotWidth`/`runSlots`
+are the sizing law), `Compute` the arithmetic width the numeric half
+computes in, `Acc` the reduction accumulator (the narrow rows reduce in
+their compute width; only the eight wide rows carry a wider
+accumulator).
 
-Beside the four element faces, `ndarray/storage` and `ndarray/array` are
-the shared storage substrate and the owning handle of the numeric design
-record (`spec/internals/numeric-surface.md`, sections 4–9 and 17): one
-handle struct over a two-case storage slot with inline shape and stride
-tables for rank 8 and below, O(1) views sharing the buffer with
-write-through aliasing, the buffer contract's two copies, value equality
-(rank, shape and cells; NaN unequal), the borrowing accessors under the
-slice scoping rule, and the pin entry point whose arm is selected by the build's
-memory flags (`fixed-memory` / shared memory — `#[cfg(fixed-memory)]`,
-never a project feature). The handle's structural surface is bounded by
-`Cell`, so the storage layer needs no arithmetic protocol.
-The generic walks monomorphize per width: the body a face instantiates
-is the per-type body the package has always run, so the layout, the
-walk order and the allocation shape of every documented path are
-unchanged. The type-specific rules stay in the faces: the arithmetic
-and its per-function orders, the division rule (IEEE at the float
-widths, `Err(NdErr.DivZero)` at the integer widths), the kernels
-delegations and the widths the kernels do not ship.
+| row | tag | bytes | store | slots | compute | accumulator |
+| --- | --- | --- | --- | --- | --- | --- |
+| `f64` | 0 | 8 | `f64` | 1 | `f64` | `f64` |
+| `f32` | 1 | 4 | `f32` | 1 | `f32` | `f32` |
+| `f16` | 2 | 2 | `f16` | 1 | `f32` | — |
+| `bf16` | 3 | 2 | `bf16` | 1 | `f32` | — |
+| `f8e4m3` | 4 | 1 | `byte` | 1 | `f32` | — |
+| `f8e5m2` | 5 | 1 | `byte` | 1 | `f32` | — |
+| `i64` | 6 | 8 | `i64` | 1 | `i64` | `i64` |
+| `i32` | 7 | 4 | `i32` | 1 | `i32` | `i64` |
+| `i16` | 8 | 2 | `byte` | 2 | `i32` | — |
+| `i8` | 9 | 1 | `byte` | 1 | `i32` | — |
+| `u64` | 10 | 8 | `u64` | 1 | `u64` | `u64` |
+| `u32` | 11 | 4 | `u32` | 1 | `u32` | `i64` |
+| `u16` | 12 | 2 | `byte` | 2 | `i32` | — |
+| `byte` | 13 | 1 | `byte` | 1 | `i32` | — |
+| `complex128` | 14 | 16 | `complex128` | 1 | `complex128` | `complex128` |
+| `complex64` | 15 | 8 | `complex64` | 1 | `complex64` | `complex64` |
+| `bool` (the mask row) | 16 | 1 | `byte` | 1 | — (no `Dtype` impl) | — |
+
+The mask row answers the structural surface and the mask family's own
+names; the numeric operations refuse it by the missing `Dtype` bound.
+A user cell joins the structural surface with its own
+`impl Cell for T` in the user's module — `Store`, `WIDTH`, `TAG`, the
+element-indexed `load`/`store`, and the two allocation faces: a
+`zeroStore` seed (the default refuses) and a `storeSlots` multiple (the
+default is one slot per cell; a cell wider than its store declares its
+own).
+
+## Handles, views, copies
+
+An `NdArray[T]` is a handle over a storage slot: an owning buffer, or a
+shared span. The shape and stride tables ride inline (rank 8 and below;
+a construction above the cap answers `BadShape`). Assignment shares the
+buffer — `let t = array.transpose(a);` is an O(1) view, zero cells
+copied — and writes through a view land in the shared buffer:
+
+```rho
+import "ndarray/array";
+
+fn main() -> i32 {
+  let mut a = match array.fromElements([1.0, 2.0, 3.0, 4.0], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let mut t = array.transpose(a);
+  t[0, 1] = 7.0;
+  println("${a} ${t}");
+  println("${array.isContiguous(a)} ${array.sameBuffer(a, t)}");
+  0
+}
+```
+
+Prints `[[1.0, 3.0], [2.0, 4.0]] [[1.0, 7.0], [2.0, 4.0]]` — one buffer
+read at two shapes; then `true true` — the base walks contiguous and
+the view shares it. A view's holder binds `let mut` when it writes. The
+copy twins are named for what they cost: `copy` and `reshapeCopy` and
+the `flatten`/`ravel` pair answer fresh arrays; `reshape` itself is the
+O(1) re-stride and refuses a window that does not walk contiguous
+cells (`NotContiguous`) — the copy twins are where a strided window
+goes when a fresh array is wanted. `toBytes`/`fromBytes` (and the mask
+row's `maskToBytes`/`maskFromBytes`) are the byte law: one copy out,
+one copy in, the row's own little-endian cell encoding. `sameBuffer`
+answers whether two handles ride one storage (the allocation serial's
+own identity), `pin` detaches a contiguous window's cells for the
+duration of a call in the pin-proof build (`NotPinnable` over a shared
+span or outside the build).
+
+## Indexing
+
+The bracket doors read and write one cell at every arity 1..8 —
+`a[i]`, `a[i, j]`, up to `a[i, j, k, l, m, n, o, p]` — bounds-checked
+against the handle's own shape, the index form trapping on an
+overshoot (a program error, like a list index out of range). The typed
+reads answer an `Option` instead — `tryGet1`..`tryGet4` are `None` past
+the axis, the fallback forms `getOr1`..`getOr4` answer the caller's
+value there — and the checked doors that carry numbers (`take`/`put`,
+the window family) name `OutOfBounds(axis, index, length)` in their
+`Result`, before anything moves. There is no index-array accessor in the
+surface — a program that holds its indices in an `Array[i32]` spells
+`take` (a fresh array of the gathered cells) or `put` (a fresh array
+with the cells replaced); the flat bracket walks the handle's own
+row-major order, so it reads a transposed or sliced view's cells at
+their view positions.
+
+```rho
+import "ndarray/array";
+
+fn main() -> i32 {
+  let mut a = match array.fromElements([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [3, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let t = array.transpose(a);
+  println("${t[0, 2]} ${t[1, 0]}");
+  match array.tryGet2(t, 3, 0) {
+    None => println("refused"),
+    Some(v) => println("${v}"),
+  }
+  match array.take(t, [4, 1]) {
+    Ok(p) => println("${p}"),
+    Err(_) => println("take refused"),
+  }
+  0
+}
+```
+
+Prints `5.0 2.0` — the transposed view read at its own positions (the
+base's `a[2, 0]` and `a[0, 1]`); then `refused` — the typed read is
+`None` past the axis; then `[4.0, 3.0]` — the gathered cells in the
+picked order. A view writes need the `mut` binding the handles section
+names; every door checks before it writes, so a refused call leaves the
+buffer exactly as it was.
 
 ## Elementwise operations
 
-The arithmetic reads like the math it spells: `dense.add(a, b)` is the
-readable convenience that answers a new array; `dense.addInto(c, a, b)`
-writes the same cells into `c`, the caller's own array, allocating
-nothing. The names mirror the kernels' surface beneath them, one layer
-down — and they are names by design, not operator spellings: the
-operator traits pin every impl's return to the type itself, so an
-arithmetic that answers a typed shape error cannot spell `+` without
-trapping instead. The fused form composes both registers:
-`mulAddInto(c, a, b, c)` is the `c = a * b + c` hot-loop line, one
-multiply then one add per cell, no temporary in sight. Comparisons
-answer masks — arrays of the operands' own width whose cells are
-exactly 1 (true) or 0 (false) — and a mask composes with the arithmetic:
-`dense.mul(a, m)` zeroes the masked cells.
+The arithmetic reads like the math it spells: `numeric.add(a, b)`
+answers a new array; `numeric.addInto(c, a, b)` writes the same cells
+into `c`, the caller's own array, allocating nothing. The names mirror
+the kernels' surface beneath them, one layer down — and they are names
+by design, not operator spellings: the operator traits pin every impl's
+return to the type itself, so an arithmetic that answers a typed shape
+error cannot spell `+` without trapping instead. The shapes broadcast:
+the operands' shapes join by the rule NumPy spells (ranks align from
+the right, a length-1 axis stretches), `out` must BE the joined shape,
+and an operand that does not already walk the joined shape expands into
+it once — the broadcast's one copy, the walk's documented cost. The
+fused forms compose registers: `mulAddInto(c, a, b, c)` is the
+`c = a * b + c` hot-loop line, `axpyInto(y, a, x, y)` the scaled sum,
+`scaleAddInto` its reverse reading. Comparisons answer masks — arrays
+of the mask row whose cells are exactly the true or the false cell —
+and a mask composes with the arithmetic: `numeric.mul(a, m)` zeroes the
+masked cells.
 
 ```rho
-import "ndarray/dense";
+import "ndarray/array";
+import "ndarray/numeric";
 
 fn main() -> i32 {
-  let a = match dense.from([1.0, 2.0, 3.0, 4.0], [2, 2]) {
+  let a = match array.fromElements([1.0, 2.0, 3.0, 4.0], [2, 2]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  let b = match dense.from([10.0, 20.0, 30.0, 40.0], [2, 2]) {
+  let b = match array.fromElements([10.0, 20.0, 30.0, 40.0], [2, 2]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  let mut c = match dense.zeros([2, 2]) {
+  let mut c = match array.zeros[f64]([2, 2]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  match dense.mulAddInto(c, a, b, c) {
+  match numeric.mulAddInto(c, a, b, c) {
     Ok(_) => println("${c}"),
     Err(_) => println("refused"),
   }
-  let d = match dense.from([1.0, 3.0, 2.0, 5.0], [2, 2]) {
+  let d = match array.fromElements([1.0, 3.0, 2.0, 5.0], [2, 2]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  match dense.ltMask(a, d) {
+  match numeric.lt(a, d) {
     Ok(m) => println("${m}"),
     Err(_) => println("refused"),
   }
-  match dense.addInto(c, a, b) {
+  match numeric.addInto(c, a, b) {
     Ok(_) => println("${c}"),
     Err(_) => println("refused"),
   }
-  dense.scaleInPlace(c, 2.0);
-  println("${c} ${c.len()}");
+  match numeric.mulScalarInto(c, c, 2.0) {
+    Ok(_) => println("${c} ${array.len(c)}"),
+    Err(_) => println("refused"),
+  }
   0
 }
 ```
 
 Prints `[[10.0, 40.0], [90.0, 160.0]]` — `c` was zero, so the fused form
-lands `a * b + c` in place; then `[[0.0, 1.0], [0.0, 1.0]]` — the mask's
-cells are exactly 1.0 where `a` is the smaller; then
+lands `a * b + c` in place; then `[[true, false], [false, true]]` — the
+mask is true exactly where `a` is the smaller; then
 `[[11.0, 22.0], [33.0, 44.0]]` — the sum written over `c`; then
 `[[22.0, 44.0], [66.0, 88.0]] 4` — scaled in place, four cells, no new
 array anywhere on the Into path.
 
-Every elementwise operation checks the shapes first: the operands need
-the same rank and the same every dimension, and the Into forms need `out`
-to match too — `SizeMismatch(want, got)` names the two cell counts, the
-refusal lands before any write, and the answers never trap. The tests
-compile and run the whole family against hand-computed references at all
-four widths (`tests/ndarray`), and the tools leg holds every no-temporary
-form to zero real allocations in the generated IR itself.
+Every elementwise operation checks the shapes first: the operands'
+shapes must broadcast and the Into forms need `out` to BE the joined
+shape — `ShapeMismatch`/`SizeMismatch` name the disagreement, the
+refusal lands before any write, and the answers never trap. Division
+keeps each row's own rule: the float rows answer infinities per IEEE at
+a zero divisor, the integer rows run the divisor pre-pass and refuse
+`DivZero(at)` naming the first offending cell — the `rem` family the
+same. The scalar twins (`addScalar`, `subScalar`, `mulScalar`,
+`divScalar`, `remScalar` and their Into forms) take the row's compute
+value on one side; `map`/`zipMap` take the caller's function over the
+row's compute type; the unary family is `neg`/`abs`/`sqrt`/`exp`/`ln`/
+`log2`/`log10`/`floor`/`ceil`/`round` plus the activations `relu`/
+`sigmoid`/`tanh`; `pow`/`powScalar`, `minimum`/`maximum` and `clip`
+round out the family. The tests compile and run the whole family
+against hand-computed references at every row (`tests/ndarray`), and
+the tools leg holds every no-temporary form to zero real allocations in
+the generated IR itself.
 
 ## Reductions
 
-The reductions read the array's own cells in one pass and answer a
-scalar — `dense.sum(a)` is kernels' own fold one layer down. Every float
-fold is THE order: cell 0 through cell n-1, one IEEE operation per cell
-onto the running value, so each answer is one fixed bit pattern for one
-array under every build. The NaN rule is the operation's own: a NaN cell
-turns the running value NaN (for `min`/`max`, the builtin's
-propagate-on-either-side rule, with the signed zeros ordering by sign).
-And there is no empty case anywhere: the checked shape keeps every array
-at least one cell, so a fold always has its first cell. `countTrue` counts
-the non-zero cells — over one of the six comparisons' masks, exactly the
-true cells; a NaN compares non-zero and counts, the signed zeros do not.
+The reductions read the array's cells in one pass — `numeric.sum(a)` is
+kernels' own fold one layer down. Every float fold is THE order: cell 0
+through cell n-1, one IEEE operation per cell onto the running value,
+so each answer is one fixed bit pattern for one array under every
+build. The sequential spellings (`sumSequential`, `dotSequential`) are
+beside them for the caller who wants the unblocked chain explicitly.
+The NaN rule is the operation's own: a NaN cell turns the running value
+NaN (for `min`/`max`, the builtin's propagate-on-either-side rule, with
+the signed zeros ordering by sign); the `nan*` twins (`nanSum`,
+`nanMean`, `nanMin`, `nanMax`, `nanProduct`, `nanArgmin`, `nanArgmax`,
+`nanVar`, `nanStd`, `nanMedian`) drop NaN cells instead, and an
+all-NaN window answers the NaN value through the operation's own law.
+`countTrue` counts the true cells of a mask. An empty axis answers the
+operation's identity where one exists (`sum` 0, `product` 1 — the
+axis forms answering the same-shaped empty) and `EmptyAxis` where the
+operation cannot define one (`min`, `max`, `mean`).
 
 ```rho
-import "ndarray/dense";
+import "ndarray/array";
+import "ndarray/numeric";
 
 fn main() -> i32 {
-  let a = match dense.from([1.0, 3.0, 5.0, 7.0, 9.0, 10.0], [2, 3]) {
+  let a = match array.fromElements([1.0, 3.0, 5.0, 7.0, 9.0, 10.0], [2, 3]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  println("${dense.sum(a)} ${dense.product(a)} ${dense.min(a)} ${dense.max(a)}");
-  let b = match dense.from([5.0, 2.0, 8.0, 2.0, 9.0, 12.0], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match dense.ltMask(a, b) {
-    Ok(m) => println("${m} ${dense.countTrue(m)}"),
-    Err(_) => println("refused"),
-  }
-  let v = match dense.from([3.0, 4.0], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  println("${dense.norm(v)} ${dense.norm1(a)} ${dense.normInf(a)}");
-  0
-}
-```
-
-Prints `35.0 9450.0 1.0 10.0` — the folds over the six cells; then
-`[[1.0, 0.0, 1.0], [0.0, 0.0, 1.0]] 3` — the mask is exactly 1 where `a`
-is the smaller, and `countTrue` counts its 1 cells; then `5.0 35.0 10.0`
-— the Euclidean norm of the 3-4-5 vector, the L1 and the infinity norms
-over `a`'s cells.
-
-## Linear algebra and transpose
-
-`dot` pairs the two arrays' cells by row-major position and rides the
-kernels' own multiply-add chain (`densei32.dot` answers the i64 chain,
-each pair's product formed at the cells' own width — the kernels' own
-shipped rule, stated in the docs; `densei64.dot` is the honest plain
-loop, the kernels shipping no i64 width). `matmul` takes rank-2 operands
-— `a` (m x k) times `b` (k x n), refusing with `RankMismatch(2, got)` or
-`SizeMismatch(aCols, bRows)` before any work — and rides the kernels'
-gemm at the float widths entered with the arrays' own flats (the stored
-row-major layout the kernel spells; no input copy — a call's whole
-allocation story is its answer), the module's own i-k-j loop at i32/i64,
-each output cell accumulating over k ascending. The norms fold the same
-flat order:
-`norm` is the Euclidean square root of the sum of squares, `norm1` the
-sum of absolute values, `normInf` the largest. And `transpose` answers a
-NEW array — the shape reversed, the cells transposed, one documented
-pass — because two ndarrays never share cells and the borrow model
-carries no strided view: the copy is the answer, and the round trip
-`transpose(transpose(a))` is `a` at every rank, exact.
-
-```rho
-import "ndarray/dense";
-
-fn main() -> i32 {
-  let a = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let b = match dense.from([7.0, 8.0, 9.0, 10.0, 11.0, 12.0], [3, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match dense.matmul(a, b) {
-    Ok(c) => println("${c}"),
-    Err(_) => println("refused"),
-  }
-  let x = match dense.from([1.0, 2.0, 3.0], [3]) {
-    Ok(y) => y,
-    Err(_) => return 1,
-  };
-  match dense.dot(x, x) {
+  match numeric.sum(a) {
     Ok(v) => println("${v}"),
     Err(_) => println("refused"),
   }
-  println("${dense.transpose(a)}");
+  let b = match array.fromElements([5.0, 2.0, 8.0, 2.0, 9.0, 12.0], [2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.lt(a, b) {
+    Ok(m) => println("${m} ${numeric.countTrue(m)}"),
+    Err(_) => println("refused"),
+  }
+  let v = match array.fromElements([3.0, 4.0], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let nv = match numeric.norm(v) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let n1 = match numeric.norm1(a) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let ni = match numeric.normInf(a) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  println("${nv} ${n1} ${ni}");
   0
 }
 ```
 
-Prints `[[58.0, 64.0], [139.0, 154.0]]` — the 2x3 by 3x2 product, each
-cell the k-ascending sum the kernels' gemm spells; then `14.0` — the
-vector's inner product with itself; then
-`[[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]]` — the transposing copy, shape
-`[3, 2]`, its own cells.
+Prints `35.0` — the fold over the six cells; then
+`[[true, false, true], [false, false, true]] 3` — the mask is true
+where `a` is the smaller, and `countTrue` counts its true cells; then
+`5.0 35.0 10.0` — the Euclidean norm of the 3-4-5 vector, the L1 and
+the infinity norms over `a`'s cells.
 
-The tests compile and run the whole slice-c surface against
-hand-computed references at all four widths (`tests/ndarray`): the exact
-integer products and their wrap corners held to the language's own
-arithmetic, the float order and NaN rules at both fold ends, the
-transpose round trips and its two-direction copy independence, and the
-i64 reduction battery through the runtime allocation counter with a zero
-delta. The tools leg holds every scalar reduction and `dot` to zero real
-allocations in the generated IR, every plain core to no allocation of
-any kind, and every slice-c function to its documented callees — a
-hidden cells copy would be a call the pin refuses.
+The axis family carries every reduction along one axis: negative axes
+count from the last (`-1` is the fastest axis), `keepdims` holds the
+rank with length-1 axes at the reduced positions, and the answers are
+fresh arrays. `sumAxis`/`productAxis`/`minAxis`/`maxAxis`/`meanAxis`/
+`varAxis`/`stdAxis`/`anyAxis`/`allAxis`/`argminAxis`/`argmaxAxis`/
+`countAxis` cover the fold family; `cumsumAxis`/`cumprodAxis` walk the
+running prefixes along an axis; the median family — `median`,
+`percentile` (and the `Lower`/`Higher`/`Nearest`/`Midpoint` variants),
+`quantile`, and the axis forms — sorts a copy per window and interpolates
+at the stated convention (`BadQuantile` outside 0..1). `var`/`std` and
+their `Sample` forms state the denominator in the name (the population
+forms over n, the sample forms over n−1). `allClose(a, b, rtol, atol)`
+is the tolerance law — `|a − b| ≤ atol + rtol·|b|` with the defaults
+`rtol = 1e-5`, `atol = 1e-8` as surface (`None` takes the default,
+`Some(t)` replaces it whole); a NaN pair answers false.
 
-## Windows and broadcasting
+## Linear algebra
 
-A window is a read of part of the array, and in this package it answers
-its own array. The language has one borrowing view — a slice, a flat
-window over an array you hold in a variable — and the type system keeps
-it that way on purpose: a slice cannot be stored in a struct, an
-`Option` or an array, so no array type can carry a view of another
-array's cells, and a strided view (a sub-matrix, a transposing view)
-has no representation at all. Rather than hide a copy behind a
-view-shaped name, the windows say what they cost: `window(a, start,
-size)` answers a NEW array holding the cells it read, `row(a, i)` and
-`col(a, j)` answer a rank-1 array per row or column, and every one is
-one documented pass with the independence on both sides — a write
-through the window never reaches the source, and a write through the
-source never reaches the window. The refusals are the package's own
-typed shape errors: a window list with the wrong length,
-an extent below 1, a start outside its dimension, an extent that
-overshoots — each names its numbers, and nothing a caller can pass
-traps.
-
-```rho
-import "ndarray/dense";
-
-fn main() -> i32 {
-  let a = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match dense.row(a, 1) {
-    Ok(r) => println("${r}"),
-    Err(_) => println("refused"),
-  }
-  match dense.col(a, 0) {
-    Ok(r) => println("${r}"),
-    Err(_) => println("refused"),
-  }
-  match dense.window(a, [0, 1], [2, 2]) {
-    Ok(w) => println("${w}"),
-    Err(_) => println("refused"),
-  }
-  match dense.window(a, [0, 2], [2, 2]) {
-    Ok(_) => println("ok"),
-    Err(dense.NdErr.OutOfBounds(dim, index, size)) => println("refused ${dim} ${index} ${size}"),
-    Err(_) => println("refused"),
-  }
-  0
-}
-```
-
-Prints `[4.0, 5.0, 6.0]` — the row as its own rank-1 array; then
-`[1.0, 4.0]` — the column read down its stride; then
-`[[2.0, 3.0], [5.0, 6.0]]` — the right-hand 2x2 block; then
-`refused 1 3 3` — the window that would reach past the last column,
-naming dimension 1, the last cell it asked for (3), and the dimension's
-size (3).
-
-Broadcasting is the shape rule that lets a (3, 1) meet a (1, 4). The
-ranks align from the right, a dimension of 1 stretches to its partner's
-size, equal dimensions hold, and anything else is a typed shape
-refusal — the same rule NumPy spells. `broadcastShape(aShape, bShape)`
-names the joined shape; the four broadcast zips `addBroadcast`/
-`subBroadcast`/`mulBroadcast`/`divBroadcast` answer the joined-shape
-array, each stretched cell computing from the operand cells it follows
-(0 along a stretched dimension); `broadcastTo(a, shape)` answers the
-array read at a bigger shape. And the no-temporary register carries
-over: `addBroadcastInto(out, a, b)` and its twins write the same cells
-into `out` — the caller's own array — allocating nothing, with the
-whole join gate checked before the first write. Division keeps each
-width's own rule: the floats answer infinities per IEEE at a zero
-divisor, the integers run the divisor pre-pass and refuse naming the
-first zero divisor's cell.
+`dot` pairs the two rank-1 arrays' cells by position and rides the
+kernels' multiply-add chain (a non-rank-1 operand answers
+`RankMismatch(1, got)`; the i32 row's `dot` answers the i64 chain, the
+kernels' own shipped rule). `outer` answers the rank-2 product of two
+vectors, `trace` the main-diagonal sum. `matmul` takes rank-2 operands —
+`a` (m x k) times `b` (k x n), refusing with `RankMismatch(2, got)` or
+`SizeMismatch(aCols, bRows)` before any work — and rides the kernels'
+gemm at the float widths entered with the arrays' own flats (no input
+copy — a call's whole allocation story is its answer). A rank-1 operand
+is promoted by the vector law: `m · v` answers the matrix-vector
+product, `v · m` the vector-matrix one, `v · w` the dot; batched
+operands ride the leading axes as a batch of matrices; a transposed
+view is served by the strided walk — the view's own strides, no
+re-striding copy. `matmulAs` computes in a promoted row and answers in
+another; `matmulMixed` serves the mixed float pairs.
 
 ```rho
-import "ndarray/dense";
+import "ndarray/array";
+import "ndarray/numeric";
 
 fn main() -> i32 {
-  let col = match dense.from([1.0, 2.0, 3.0], [3, 1]) {
+  let m = match array.fromElements([2.0, 1.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  let row = match dense.from([10.0, 20.0, 30.0, 40.0], [1, 4]) {
+  let n = match array.fromElements([7.0, 8.0, 9.0, 10.0, 11.0, 12.0], [3, 2]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  match dense.addBroadcast(col, row) {
+  match numeric.matmul(m, n) {
     Ok(c) => println("${c}"),
     Err(_) => println("refused"),
   }
-  let mut out = match dense.zeros([3, 4]) {
+  let x = match array.fromElements([1.0, 2.0, 3.0], [3]) {
+    Ok(y) => y,
+    Err(_) => return 1,
+  };
+  match numeric.dot(x, x) {
+    Ok(v) => println("${v}"),
+    Err(_) => println("refused"),
+  }
+  println("${array.transpose(m)}");
+  0
+}
+```
+
+Prints `[[56.0, 62.0], [139.0, 154.0]]` — the 2x3 by 3x2 product, each
+cell the k-ascending sum the kernels' gemm spells; then `14.0` — the
+vector's inner product with itself; then
+`[[2.0, 4.0], [1.0, 5.0], [3.0, 6.0]]` — the transposing view, shape
+`[3, 2]`, the same cells read at the reversed axes, zero cells copied
+and the round trip `array.transpose(array.transpose(a))` is `a`.
+
+## Windows, slices and broadcasting
+
+A window is a view: `window(a, start, size)`, `row(a, i)`, `col(a, j)`,
+`slice`, `sliceRanges`, `rowSlice` answer handles sharing the source's
+buffer at a sub-shape — O(1), zero cells copied, writes through the
+window landing in the source and writes through the source landing in
+the window (the handles section's aliasing law). The refusals are the
+package's own typed errors: a window list with the wrong length
+(`RankMismatch`), an extent below 1 or a start outside its dimension
+(`OutOfBounds`, rendered `index 2 out of bounds on axis 1 of length 3`
+by `storage.errText`) — each names its numbers, and nothing a caller
+can pass traps. `flip` reverses an axis in place as a view, `roll` rotates it,
+`take`/`put` are the copies (gather and scatter), and `maskedPick`/
+`pickWhere` select by a mask.
+
+```rho
+import "ndarray/array";
+import "ndarray/storage";
+
+fn main() -> i32 {
+  let mut a = match array.fromElements([10.0, 20.0, 30.0, 40.0, 50.0, 60.0], [2, 3]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  match dense.mulBroadcastInto(out, col, row) {
-    Ok(_) => println("${out} ${out.len()}"),
+  match array.row(a, 1) {
+    Ok(r) => println("${r}"),
     Err(_) => println("refused"),
   }
-  match dense.broadcastShape([3, 1], [1, 4]) {
-    Ok(shape) => println("${shape[0]} ${shape[1]}"),
+  match array.col(a, 0) {
+    Ok(r) => println("${r}"),
     Err(_) => println("refused"),
   }
+  match array.window(a, [0, 1], [2, 2]) {
+    Ok(w) => println("${w}"),
+    Err(_) => println("refused"),
+  }
+  match array.window(a, [0, 2], [2, 2]) {
+    Ok(_) => println("ok"),
+    Err(e) => println("refused ${storage.errText(e)}"),
+  }
+  0
+}
+```
+
+Prints `[40.0, 50.0, 60.0]` — the row as its own rank-1 view; then
+`[10.0, 40.0]` — the column read down its stride; then
+`[[20.0, 30.0], [50.0, 60.0]]` — the right-hand 2x2 block, still a view
+of `a`'s buffer; then `refused ndarray: index 2 out of bounds on axis 1 of
+length 3` — the window that would reach past the last column, naming
+the offending start (2), the axis (1), and the axis's length (3).
+
+Broadcasting is the shape rule that lets a (3, 1) meet a (1, 4), and it
+lives in the elementwise gate itself: `numeric.add(col, row)` answers
+the joined shape, each stretched cell computing from the operand cells
+it follows (0 along a stretched dimension), and the Into forms write
+the joined shape into `out` — `out` must BE the joined shape, the join
+gate checked before the first write. `array.broadcastTo(a, shape)` is
+the view: the same cells read at a bigger shape (`isBroadcast` names
+whether a handle rides stretched axes). Division keeps each row's own
+rule: the floats answer infinities per IEEE at a zero divisor, the
+integers refuse `DivZero` naming the first zero divisor's cell.
+
+```rho
+import "ndarray/array";
+import "ndarray/numeric";
+
+fn main() -> i32 {
+  let col = match array.fromElements([1.0, 2.0, 3.0], [3, 1]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let row = match array.fromElements([10.0, 20.0, 30.0, 40.0], [1, 4]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.add(col, row) {
+    Ok(c) => println("${c}"),
+    Err(_) => println("refused"),
+  }
+  let mut out = match array.zeros[f64]([3, 4]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.mulInto(out, col, row) {
+    Ok(_) => println("${out} ${array.len(out)}"),
+    Err(_) => println("refused"),
+  }
+  let stretched = match array.broadcastTo(row, [3, 4]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  println("${array.isBroadcast(stretched)} ${array.len(stretched)}");
   0
 }
 ```
@@ -516,19 +634,61 @@ Prints `[[11.0, 21.0, 31.0, 41.0], [12.0, 22.0, 32.0, 42.0],
 twelve cells, each one add; then `[[10.0, 20.0, 30.0, 40.0],
 [20.0, 40.0, 60.0, 80.0], [30.0, 60.0, 90.0, 120.0]] 12` — the outer
 product written straight into `out`, no new array anywhere on the Into
-path; then `3 4` — the joined shape the rule above names. Same-shape operands
-work too: the broadcast zips then answer what the plain `add` answers,
-and the plain forms stay the faster spelling, riding the kernels'
-widened cores.
+path; then `true 12` — the stretched view of the four-cell row.
 
-The tests compile and run the whole slice-d surface against
-hand-computed references at all four widths (`tests/ndarray`): the
-windows' cells and their independence both directions, the broadcast
-joins and stretches cell by cell, every refusal matched by variant and
-payload with the nothing-written proofs, the wrap and NaN corners, and
-the Into walk held to a rank-shaped cost — the tools leg's IR walker
-pins every `*BroadcastInto` form and every broadcast core to the same
-zero-real-allocation contract the rest of the family carries.
+## Sorting and selection
+
+`sort` answers a sorted copy, `argsort` the permutation that sorts —
+both deterministic: equal cells keep their row-major order (a stable
+merge), and a NaN sorts to the end of a float row. The axis forms
+`sortAxis`/`argsortAxis` sort each window along one axis (negative
+axes normalized, strided and offset views serving their own windows).
+`searchsorted` locates insertions in a sorted rank-1 array,
+`unique` answers the distinct cells in first-seen order, `nonzero`/
+`flatnonzero` name where the truth lives, and `take`/`put` gather and
+scatter by index lists (`OutOfBounds` naming the first offending
+index). The tests pin the tie orders, the NaN placement and the
+determinism across both engines.
+
+## Shape surgery
+
+`concat` joins along an existing axis, `stack` raises a new one,
+`split`/`arraySplit` cut one axis into pieces, `tile` repeats whole,
+`repeat` repeats each cell, `fromRows` builds from equal-length rows
+(`RaggedLiteral` names the ragged one), `squeeze` drops length-1 axes,
+`expandDims` inserts them, `swapAxes`/`permuteAxes` reorder axes as
+views, `reshapeCopy`/`flatten`/`ravel`/`copy` are the copies, and
+`iter`/`rows`/`axisIter`/`windows` walk the cells and the sub-views.
+Every rank moves through the cap-8 gate with the same `BadShape`
+refusal.
+
+## The erased handle
+
+`ndarray/anyarray` is the dtype-free face for data whose row is known
+only at run time — a file's header, a host's message. `AnyArray` holds
+one byte buffer, the shape and the row-major strides, the rank, and the
+dtype tag in the kernels' protocol encoding (the same encoding the
+tensor container writes; `widthOfTag`/`tagName` carry the table). The
+shape, strides, rank, cell count and bytes in and out are all available
+without knowing the dtype, and the views (`transpose`, `reshape`,
+`flatten`, `squeeze`, `expandDims`) are the same O(1) re-strides the
+typed half carries. `fromCellBytes(bytes, shape, tag)` copies the bytes
+in once and refuses an unknown tag, a shape law breach, or a byte
+length disagreeing with `cells * widthOfTag(tag)`; `fromArray` rides
+the typed half's own `toBytes`; `asArray[T]()` checks the tag first
+(`TagMismatch(found, expected)` before any cell moves), then decodes
+through the typed half's `fromBytes` — the row's checked decode. The
+honest copy classes: a whole contiguous window decodes in one copy, a
+window cut rides the bytes door first (two copies), and the zero-copy
+alias needs a shared-storage bridge the checker's store-typed
+parameters do not yet spell — the concrete handover door
+`array.owningBytes(bytes, shape, offset)` is where a byte-store owner
+hands its own array over with nothing copied (the byte-stored rows of
+the table: the f8 markers, the narrow integers, `byte`, and the mask
+row). `asMask` is the mask row's own door, decoding through the mask
+row's normalize law (any nonzero byte is the true cell). A strided
+erased window refuses `NotContiguous` where a decode needs a
+contiguous run — `flatten` or the bytes door cut one first.
 
 ## Dense linear algebra (`ndarray/linalggeneric`)
 
@@ -653,30 +813,83 @@ one column of solution out); then `5.0` — the determinant
 2·3 − 1·1. `rho test tests/ndarray` compiles and runs the suites that
 pin the whole surface.
 
-The tests compile and run the whole surface (`tests/ndarray/
-linalg-*.test.rho`): the exact small systems bit for bit at both float
-widths and at the complex width (the Hermitian dyadic factor, the
-compact form's beta, the `Qᴴ·Q = I` reconstruction, the
-blocked legs' residuals against the stated tolerances), the `P·A = L·U`
-and `Q·R` reconstructions, every typed refusal
-matched by variant and payload with the partial-state guarantee, the forced
-pivot swap and the growth-2 system, the Hilbert systems against the
-exact reference tables, the tolerance boundary one epsilon either way,
-the in-place buffer sharing with its strided windows (`*Into` through a
-transpose view writes the factor through the strides, a broadcast
-window refuses before any write) and the derived battery — rank,
-the condition estimate within its Hager factor, the matrix powers, the
-pivoted QR's rank reveal and permutation. The random-system battery
-(`linalg-solve`, `linalg-factor`, `linalg-derived`, `linalg-complex`)
-holds every solver's scaled residual on fixed-LCG systems with known
-solutions at both float widths and at the complex width, sizes on both
-sides of the blocked floors included. And `linalg-engines.test.rho`
-pins the deterministic bit pattern itself: each family folds its
-answer's sampled mantissa bits into one checksum and holds the literal,
-so the same compiled module prints byte-identical stdout under Node's
-WebAssembly engine and the external wasmtime (the parity sweep's fast
-subset carries it) and across the SIMD-off, fixed-memory and threads
-builds.
+## The error matrix
+
+One error type, `ndarray/storage`'s `NdError`, carried by every typed
+door in the package; `errText` renders the line, `errCode` the stable
+ordinal. Every refusal lands before any write — a refused call leaves
+the buffer exactly as it was.
+
+| variant | payloads | answers where |
+| --- | --- | --- |
+| `DivZero` | `(at)` the flat cell position | the integer `div`/`rem` families and the broadcast forms at a zero divisor |
+| `RankMismatch` | `(want, got)` | `dot` (rank 1), `matmul` (rank 2), a window/index list of the wrong length |
+| `BadShape` | `(position, value)` | a negative dimension, an overflowing product, a rank above the cap of 8 |
+| `OutOfBounds` | `(axis, index, length)` | the typed reads (`tryGet*`/`getOr*`), `take`/`put`, the window family's overshoot |
+| `SizeMismatch` | `(want, got)` | a length disagreeing with a shape's cell count (`from`/`fromBytes`, `concat` widths, `matmul` inner axes) |
+| `ShapeMismatch` | `(axis, mine, yours)` | a per-axis disagreement (`concat`'s outer axes, an Into `out` not the joined shape) |
+| `NotContiguous` | — | a view-only name over a strided window (`reshape`, the erased decode); the copy twin is named in prose |
+| `ZeroStrideWrite` | `(axis)` | a bulk write whose `out` carries a zero stride (order-dependent answers refused) |
+| `RaggedLiteral` | — | a nested literal with unequal lengths along one axis |
+| `TagMismatch` | `(stored, expected)` | the erased handle's tag checks (`asArray`, `asMask`, `fromCellBytes` on an unknown tag — expected `-1`) |
+| `EmptyAxis` | — | an axis of length zero where cells were required (`min`, `max`, `mean` over an empty axis) |
+| `BadAxis` | `(axis)` | an axis position outside `-rank..rank-1` |
+| `BadQuantile` | `(q)` | a quantile outside `0..1` |
+| `NotPinnable` | — | `pin` outside a pin-proof build or over a shared span |
+| `SpanStale` | — | a shared span's generation passed (its arena handed the block out again) |
+| `ArenaFull` | — | the shared arena has no room for the request |
+| `UnsupportedLength` | `(length)` | a length the operation refuses (the FFT's unsupported radices) |
+
+## What 0.1 does not promise
+
+The surface above is the whole 0.1 surface. Deliberately absent, each a
+named future direction rather than an oversight: `einsum` and
+`tensordot` (spell `matmul` over reshaped views, or an explicit axis
+loop); sparse, banded and structured storage (the handle is dense
+row-major only); eigenvalues, singular values and eigenvectors (the
+linalg layer serves factorizations and solvers; decompositions beyond
+LU/Cholesky/QR are not landed); masked arrays with a stored mask
+(the mask family composes explicit masks; no operation carries one
+implicitly); structured or object dtypes (a row is one `Cell` type;
+a user struct joins whole as a cell, not field-wise); a `base` link on
+a view (views share buffers by value law; there is no parent pointer
+and no refcount cycle); character or string arithmetic on an array
+(cells are `Cell` rows; strings are not a row); an index-array `get`/
+`set` accessor (the bracket doors and `take`/`put` are the spellings);
+GPU, JIT or host-format rides (the package compiles to standard
+WebAssembly and serves the same artifact on every host); and a
+zero-copy erased-to-typed alias (the checker's store-typed parameters
+do not yet spell the bridge — `array.owningBytes` is the zero-copy
+handover where a byte-store owner exists).
+
+## Performance classes
+
+Every bulk path rides the kernels' vector cores one layer down, and the
+package's own promise is parity-or-better against the naive loop a
+consumer could hand-roll, at or under the parity bar on both engines —
+the per-config verdicts and their method live in
+`lab/results/ndarray.json` (the A/B over the naive rho loop and naive
+JS on V8, and over naive rho on wasmtime). The generic surface's
+whole-program legs and their calibration are recorded in
+`lab/results/ndarray-generic-2026-12-28.json`. The allocation classes
+are laws, not measurements: a fresh answer allocates its cells and its
+handle and no metadata object at any rank; every Into twin, accessor
+and view construction is held to zero real allocations in the
+generated IR by the tools leg; the buffer law is the two copies (one
+in at construction, one out at the bytes doors). The linear algebra's
+blocked thresholds and their measured A/B live in
+`lab/results/linalg-blocked.json`, the exact references in
+`lab/results/linalg-reference.json`.
+
+## Tests
+
+`tests/ndarray/` compiles and runs the whole surface through the real
+compiler: the per-row bodies instantiating every row of the table, the
+user cell suite, the byte pins, the view and offset laws, the error
+matrix matched by variant and payload, the memory pins (the steady-state
+allocation counts and the leak-free exit), and the linalg batteries
+over the exact reference tables. The leg runs on both engines — V8 and
+wasmtime — through `tools/ndarray-tests.test.mjs`.
 
 ## Compatibility
 
@@ -685,7 +898,7 @@ library and the toolchain
 ([`@play-rho/cli`](https://www.npmjs.com/package/@play-rho/cli)) to the same
 release. The sources compile to standard WebAssembly and run on any engine —
 Node and the browsers included; the float and i32 arithmetic rides the
-shared [`@rho-libs/kernels`](https://www.npmjs.com/package/@rho-libs/kernels)
+shared [`@play-rho/kernels`](https://www.npmjs.com/package/@rho-libs/kernels)
 cores, which npm installs beside this package.
 
 ## License

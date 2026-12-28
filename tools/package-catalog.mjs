@@ -61,7 +61,7 @@ export const LIBRARIES = [
   { pkg: "web", modules: ["canvas", "webaudio", "serial", "midi", "webgl", "webcodecs", "webgpu"], depends: [] },
   { pkg: "nn", modules: ["nn"], depends: ["kernels"] },
   { pkg: "kernels", modules: ["vector", "vectorf32", "intvector", "bytes", "gemm", "conv", "shared", "protocol", "markers", "convert", "ops", "reduce", "mask", "broadcast", "smallint", "matmul", "convolve", "quant", "mixed", "cmath"], depends: [] },
-  { pkg: "ndarray", modules: ["core", "dense", "densef32", "densei32", "densei64", "storage", "array", "numeric", "anyarray", "fft", "linrow", "linalggeneric"], depends: ["kernels"] },
+  { pkg: "ndarray", modules: ["storage", "array", "numeric", "anyarray", "linalggeneric", "linrow", "fft"], depends: ["kernels"] },
   { pkg: "tensors", modules: ["tensors"], depends: ["kernels", "ndarray"] },
 ];
 

@@ -159,6 +159,15 @@ pub trait Cell: Eq {
   fn zeroStore() -> Self.Store {
     return unreachable("the cell type does not define a zero storage cell for generic allocation");
   }
+  /// The storage array's slot count a run of `count` cells occupies —
+  /// the sizing law the generic allocating doors hold their buffers to
+  /// (the dense-array handle's `runSlots` is this member's own face).
+  /// The default answers one slot per cell; a row whose cells pack
+  /// several storage slots (the table's two-slot narrow integers, a
+  /// user cell wider than its store) overrides with its own multiple.
+  fn storeSlots(count: i32) -> i32 {
+    return count;
+  }
 }
 
 /// The arithmetic protocol: a supertrait union of `Add`, `Sub`, `Mul`,
@@ -1394,6 +1403,10 @@ impl Cell for i16 {
   fn zeroStore() -> byte {
     return 0byte;
   }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count * 2;
+  }
 }
 
 /// `i16` as a dtype: the storage-and-compute row for `i16`.
@@ -1926,6 +1939,10 @@ impl Cell for u16 {
 
   fn zeroStore() -> byte {
     return 0byte;
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count * 2;
   }
 }
 
