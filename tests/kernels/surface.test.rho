@@ -608,6 +608,26 @@ fn orderChecks(mut s: test.Suite) {
 
 // ------------------------------------------- conversions and rounding --
 
+// 2^k as an exact f64, by doubling and halving — the spec formula's
+// exponent factor, exact for every exponent the 8-bit formats reach.
+fn pow2Ref(k: i32) -> f64 {
+  let mut r = 1.0;
+  if k >= 0 {
+    let mut i = 0;
+    while i < k {
+      r = r * 2.0;
+      i += 1;
+    }
+  } else {
+    let mut i = 0;
+    while i > k {
+      r = r / 2.0;
+      i -= 1;
+    }
+  }
+  return r;
+}
+
 fn conversionChecks(mut s: test.Suite) {
   // f16 all-pattern round trip (NaNs excepted per the width's law).
   let mut bad = 0;
@@ -690,6 +710,129 @@ fn conversionChecks(mut s: test.Suite) {
     i += 1;
   }
   s.eq("f8e5m2 all patterns encode/decode law", 0, bad85);
+  // The decode direction, every pattern against the OCP FP8 formula the
+  // spec spells (subnormal band, the exponent bias, the NaN and infinity
+  // patterns, the zero sign), bit-exact through toBits.
+  let mut badD4 = 0;
+  i = 0;
+  while i < 256 {
+    let sign = i >> 7 & 1;
+    let exp = i >> 3 & 15;
+    let man = i & 7;
+    let want: i32;
+    if exp == 15 && man == 7 {
+      want = 0x7FC00000 | sign << 31;
+    } else if exp == 0 {
+      let v = (man as f64 * pow2Ref(-9)) as f32;
+      want = v.toBits() | sign << 31;
+    } else {
+      let v = ((1.0 + man as f64 / 8.0) * pow2Ref(exp - 7)) as f32;
+      want = v.toBits() | sign << 31;
+    }
+    if convert.decodeF8e4m3(i as byte).toBits() != want {
+      badD4 += 1;
+    }
+    i += 1;
+  }
+  s.eq("f8e4m3 all 256 patterns decode to the spec values", 0, badD4);
+  let mut badD5 = 0;
+  i = 0;
+  while i < 256 {
+    let sign = i >> 7 & 1;
+    let exp = i >> 2 & 31;
+    let man = i & 3;
+    let want: i32;
+    if exp == 31 {
+      if man == 0 {
+        want = 0x7F800000 | sign << 31;
+      } else {
+        want = 0x7FC00000 | sign << 31;
+      }
+    } else if exp == 0 {
+      let v = (man as f64 * pow2Ref(-16)) as f32;
+      want = v.toBits() | sign << 31;
+    } else {
+      let v = ((1.0 + man as f64 / 4.0) * pow2Ref(exp - 15)) as f32;
+      want = v.toBits() | sign << 31;
+    }
+    if convert.decodeF8e5m2(i as byte).toBits() != want {
+      badD5 += 1;
+    }
+    i += 1;
+  }
+  s.eq("f8e5m2 all 256 patterns decode to the spec values", 0, badD5);
+  // The encode direction's sign law: negation moves the sign bit alone,
+  // across the subnormal band, the overflow edge and both NaN payloads.
+  let mut badSym = 0;
+  i = -100000;
+  while i <= 100000 {
+    let x = i as f32 * 0.25f32;
+    if convert.encodeF8e4m3(x) as i32 ^ convert.encodeF8e4m3(-x) as i32 != 0x80 {
+      badSym += 1;
+    }
+    if convert.encodeF8e5m2(x) as i32 ^ convert.encodeF8e5m2(-x) as i32 != 0x80 {
+      badSym += 1;
+    }
+    i += 7;
+  }
+  s.eq("the 8-bit encodes keep the sign bit alone", 0, badSym);
+  // The special values: the zeros' signs, the underflow through the
+  // subnormals, the infinities (e5m2 only), and the canonical NaN with
+  // the sign kept whatever the payload.
+  s.eq("e4m3 encode +0", 0x00 as i32, convert.encodeF8e4m3(0.0) as i32);
+  s.eq("e4m3 encode -0", 0x80 as i32, convert.encodeF8e4m3(-0.0) as i32);
+  s.eq("e5m2 encode +0", 0x00 as i32, convert.encodeF8e5m2(0.0) as i32);
+  s.eq("e5m2 encode -0", 0x80 as i32, convert.encodeF8e5m2(-0.0) as i32);
+  s.eq(
+    "e4m3 min subnormal rounds to zero",
+    0x00 as i32,
+    convert.encodeF8e4m3(f32.fromBits(1)) as i32,
+  );
+  s.eq(
+    "e5m2 min subnormal rounds to zero",
+    0x00 as i32,
+    convert.encodeF8e5m2(f32.fromBits(1)) as i32,
+  );
+  s.eq(
+    "e4m3 +inf answers the canonical NaN",
+    0x7F as i32,
+    convert.encodeF8e4m3(f32.fromBits(2139095040)) as i32,
+  );
+  s.eq(
+    "e4m3 -inf answers the signed NaN",
+    0xFF as i32,
+    convert.encodeF8e4m3(f32.fromBits(-8388608)) as i32,
+  );
+  s.eq(
+    "e5m2 +inf stays the infinity",
+    0x7C as i32,
+    convert.encodeF8e5m2(f32.fromBits(2139095040)) as i32,
+  );
+  s.eq(
+    "e5m2 -inf stays the signed infinity",
+    0xFC as i32,
+    convert.encodeF8e5m2(f32.fromBits(-8388608)) as i32,
+  );
+  s.eq(
+    "e4m3 a NaN payload answers the canonical NaN",
+    0x7F as i32,
+    convert.encodeF8e4m3(f32.fromBits(2143289345)) as i32,
+  );
+  s.eq(
+    "e4m3 a signed NaN payload keeps the sign",
+    0xFF as i32,
+    convert.encodeF8e4m3(f32.fromBits(-1)) as i32,
+  );
+  s.eq(
+    "e5m2 a NaN payload answers the canonical NaN",
+    0x7E as i32,
+    convert.encodeF8e5m2(f32.fromBits(2143289345)) as i32,
+  );
+  s.eq(
+    "e5m2 a signed NaN payload keeps the sign",
+    0xFE as i32,
+    convert.encodeF8e5m2(f32.fromBits(-1)) as i32,
+  );
   // Buffer conversions and nibble packing.
   let h: Array[f16] = [f16.fromF32(1.5), f16.fromF32(-2.0), f16.fromF32(3.0)];
   match convert.f16ToF32(h[0..3]) {
