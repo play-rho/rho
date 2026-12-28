@@ -1,4 +1,5 @@
-// title: ndarray — the nested-literal constructor and the scalar spelling
+// title: ndarray — the nested-literal constructor, the scalar spelling,
+//        and the arithmetic constructors' typed refusals
 //
 // The construction half of the record's layout bullet: `fromRows` reads
 // its rank from the nesting (two levels answer rank 2, the row-major cell
@@ -9,9 +10,15 @@
 // whole); and the rank-0 spelling is the named constructor `scalar`,
 // while every literal form answers the typed refusal for an empty shape
 // (`RankMismatch`) and for a shape and data length that disagree
-// (`SizeMismatch`).
+// (`SizeMismatch`). The arithmetic constructors answer their own typed
+// refusals: `arange` answers `BadShape` naming the negative count (zero
+// answering the empty rank-1 array), and `linspace` refuses `num` below
+// two with `UnsupportedLength` naming the length while its endpoint law
+// holds both ways (the endpoint included exactly when `endpoint` holds,
+// the descending span stepping through the same law).
 
 import "ndarray/array";
+import "ndarray/numeric";
 import "ndarray/storage";
 import "std/test";
 
@@ -179,6 +186,101 @@ fn main() -> i32 {
       s.eq("elements size mismatch got", 2, got);
     },
     _ => s.isTrue("elements size mismatch: wrong variant", false),
+  }
+
+  // --------------------------------------------------------- arange --
+  // The integers 0..n as a rank-1 row: the ascending walk, the zero
+  // count answering the empty rank-1 array, the negative count refused
+  // by `BadShape` naming the axis and the count.
+  let ar = match numeric.arange[f64](5) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("arange rank", 1, array.rank(ar));
+  s.eq("arange len", 5, array.len(ar));
+  let arCells = match array.toArray(ar) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let mut arOk = arCells.len() == 5;
+  for i in 0..arCells.len() {
+    if arCells[i] != i as f64 {
+      arOk = false;
+    }
+  }
+  s.isTrue("arange walks 0..n", arOk);
+  let ar0 = match numeric.arange[f64](0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("arange zero count rank", 1, array.rank(ar0));
+  s.eq("arange zero count len", 0, array.len(ar0));
+  match numeric.arange[f64](-3) {
+    Err(storage.NdError.BadShape(pos, value)) => {
+      s.eq("arange negative count axis", 0, pos);
+      s.eq("arange negative count value", -3, value);
+    },
+    _ => s.isTrue("arange negative count: wrong variant", false),
+  }
+
+  // ------------------------------------------------------- linspace --
+  // `num` evenly spaced samples over start..stop: the endpoint included
+  // exactly when `endpoint` holds, the descending span under the same
+  // law, and `num` below two refused with `UnsupportedLength` naming the
+  // length.
+  let lin = match numeric.linspace[f64](0.0, 1.0, 5, true) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("linspace len", 5, array.len(lin));
+  let linCells = match array.toArray(lin) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let linWant: Array[f64] = [0.0, 0.25, 0.5, 0.75, 1.0];
+  let mut linOk = linCells.len() == 5;
+  for i in 0..linCells.len() {
+    if (linCells[i] - linWant[i]).abs() > 1e-12 {
+      linOk = false;
+    }
+  }
+  s.isTrue("linspace endpoint included", linOk);
+  let linOpen = match numeric.linspace[f64](0.0, 1.0, 5, false) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let linOpenCells = match array.toArray(linOpen) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let linOpenWant: Array[f64] = [0.0, 0.2, 0.4, 0.6, 0.8];
+  let mut linOpenOk = linOpenCells.len() == 5;
+  for i in 0..linOpenCells.len() {
+    if (linOpenCells[i] - linOpenWant[i]).abs() > 1e-12 {
+      linOpenOk = false;
+    }
+  }
+  s.isTrue("linspace endpoint excluded", linOpenOk);
+  let linDown = match numeric.linspace[f64](2.0, 0.0, 3, true) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let linDownCells = match array.toArray(linDown) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.isTrue(
+    "linspace descends through the endpoint",
+    linDownCells.len() == 3 && linDownCells[0] == 2.0 && linDownCells[1] == 1.0 &&
+      linDownCells[2] == 0.0,
+  );
+  match numeric.linspace[f64](0.0, 1.0, 1, false) {
+    Err(storage.NdError.UnsupportedLength(n)) => s.eq("linspace num 1 refused", 1, n),
+    _ => s.isTrue("linspace num 1: wrong variant", false),
+  }
+  match numeric.linspace[f64](0.0, 1.0, 0, true) {
+    Err(storage.NdError.UnsupportedLength(n)) => s.eq("linspace num 0 refused", 0, n),
+    _ => s.isTrue("linspace num 0: wrong variant", false),
   }
 
   println(s.report());
