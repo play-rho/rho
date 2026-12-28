@@ -692,6 +692,59 @@ describe("kernels acceleration contract: the pair law", () => {
       assert.equal(live, 0, `${file}: leaked under features=[]`);
     });
   }
+
+  it("a frozen arm traps under features: [] and its simd twin answers under the default build", async () => {
+    // The pair-law member shape: a `#[cfg(simd)]` arm walking the lane
+    // family, a `#[cfg(not(simd))]` arm spelling `unreachable(...)` — the
+    // frozen arm the build without the feature answers with. The frozen
+    // arm's return type here is the scalar the caller reads, the shape
+    // the trap law covers (a lane-typed frozen arm cannot instantiate
+    // today — a recorded lowering bug, owned elsewhere).
+    const driver = `#[cfg(simd)]
+fn tier(x: f64) -> f64 {
+  let v = F64x2.splat(x);
+  return v.lane(0) + v.lane(1);
+}
+
+#[cfg(not(simd))]
+fn tier(x: f64) -> f64 {
+  return unreachable("the lane families require the simd build tier");
+}
+
+fn main() -> i32 {
+  let v = tier(1.0);
+  if v == 2.0 {
+    return 0;
+  }
+  return 1;
+}
+`;
+    const on = compileProject(driver, {
+      path: join(root, "tools", "kern-tier.rho"),
+      resolve: resolveImport,
+      scopes: [{ dir: join(root, "tools"), dependencies: repoDependencyTable() }],
+    });
+    assert.equal(on.result.ok, true, `the default build must compile: ${on.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; ")}`);
+    const onInstance = await instantiateRho(on.result.wasm.slice(), () => {});
+    assert.equal(Number(onInstance.exports.main()), 0, "the simd arm must answer the splat's sum");
+    const off = compileProject(driver, {
+      path: join(root, "tools", "kern-tier.rho"),
+      resolve: resolveImport,
+      scopes: [{ dir: join(root, "tools"), dependencies: repoDependencyTable() }],
+      build: { features: [] },
+    });
+    assert.equal(
+      off.result.ok,
+      true,
+      `the frozen build must compile (the frozen arm is the body):\n${off.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n")}`,
+    );
+    const offInstance = await instantiateRho(off.result.wasm.slice(), () => {});
+    assert.throws(
+      () => offInstance.exports.main(),
+      WebAssembly.RuntimeError,
+      "the frozen build must trap at the frozen arm, never answer",
+    );
+  });
 });
 
 
