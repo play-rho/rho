@@ -740,11 +740,15 @@ function buildMap(instrs: IrInstr[]): Frame["map"] {
  * instruction list — single-write by construction — so the flat map is the
  * whole story.
  */
-function constProducerOf(local: number, map: Frame["map"]): number | undefined {
-  const ins = map.get(local)?.instr;
-  if (ins === undefined || ins.k !== "const" || ins.wasm !== "i32") return undefined;
-  const v = Number(ins.value);
-  return Number.isInteger(v) ? v : undefined;
+function constProducerOf(local: number, map: Frame["map"], chain?: Frame): number | undefined {
+  for (let f: Frame | undefined = { map, limit: Infinity, parent: chain }; f !== undefined; f = f.parent) {
+    const ins = f.map.get(local)?.instr;
+    if (ins === undefined) continue;
+    if (ins.k !== "const" || ins.wasm !== "i32") return undefined;
+    const v = Number(ins.value);
+    return Number.isInteger(v) ? v : undefined;
+  }
+  return undefined;
 }
 
 /**
@@ -784,6 +788,7 @@ function matchSliceCheckGroup(
   instrs: IrInstr[],
   start: number,
   map: Frame["map"],
+  chain?: Frame,
 ): { end: number; idx: number; sharedNeg?: { dst: number; src: number } } | undefined {
   const head = instrs[start]!;
   if (head.k !== "groupGet" || head.member !== 2 || head.wasm !== "i32") return undefined;
@@ -832,17 +837,39 @@ function matchSliceCheckGroup(
     }
     if (ins.k !== "if") return undefined;
     if (idx === undefined || over === -1 || bad === -1) return undefined;
-    if (neg === -1 && sharedNeg === undefined) return undefined;
+    if (neg === -1 && sharedNeg === undefined) {
+      // The structured-SSA spelling's GVN-shared negative compare: the `or`
+      // reads an earlier group's `lt(idx, 0)` row DIRECTLY — no loadLocal
+      // hop (the moved constprop dissolved it). The producer lookup names
+      // the row; the deletion gate re-verifies the producer's shape (an lt
+      // over this idx with a zero rhs) and the fixpoint's read-outside law
+      // keeps any group whose deletion would strand the shared row.
+      const sharedRow = (cand: number): boolean => {
+        for (let f: Frame | undefined = { map, limit: Infinity, parent: chain }; f !== undefined; f = f.parent) {
+          const prod = f.map.get(cand)?.instr;
+          if (prod === undefined) continue;
+          return prod.k === "binop" && prod.op === "lt" && prod.wasm === "i32" && prod.lhs === idx && constProducerOf(prod.rhs, map, chain) === 0;
+        }
+        return false;
+      };
+      if (sharedRow(orLhs)) sharedNeg = { dst: orLhs, src: orLhs };
+      else if (sharedRow(orRhs)) sharedNeg = { dst: orRhs, src: orRhs };
+      else return undefined;
+    }
     const negSide = neg !== -1 ? neg : sharedNeg!.dst;
     if ((orLhs !== negSide || orRhs !== over) && (orLhs !== over || orRhs !== negSide)) return undefined;
-    if (ins.else.length !== 0 || ins.then.length !== 1) return undefined;
+    // Two trap-arm spellings: the lowerer's single trap call, and the
+    // structured-SSA materializer's trap call followed by `unreachable`
+    // (the diverging branch made explicit).
+    if (ins.else.length !== 0 || ins.then.length < 1 || ins.then.length > 2) return undefined;
+    if (ins.then.length === 2 && ins.then[1]!.k !== "unreachable") return undefined;
     const t = ins.then[0]!;
     if (t.k !== "call" || t.func !== "__rho_trap" || t.args.length !== 6) return undefined;
-    if (constProducerOf(t.args[0]!, map) !== TRAP_KIND_INDEX_OOB) return undefined;
+    if (constProducerOf(t.args[0]!, map, chain) !== TRAP_KIND_INDEX_OOB) return undefined;
     if (t.args[1] !== idx || t.args[2] !== lenT) return undefined;
-    if (map.get(t.args[3]!) === undefined || map.get(t.args[3]!)!.instr.k !== "const") return undefined;
-    if (constProducerOf(t.args[4]!, map) !== 0 || constProducerOf(t.args[5]!, map) !== 0) return undefined;
-    if (neg !== -1 && constProducerOf(negRhs, map) !== 0) return undefined;
+    if (constProducerOf(t.args[3]!, map, chain) === undefined) return undefined;
+    if (constProducerOf(t.args[4]!, map, chain) !== 0 || constProducerOf(t.args[5]!, map, chain) !== 0) return undefined;
+    if (neg !== -1 && constProducerOf(negRhs, map, chain) !== 0) return undefined;
     return sharedNeg !== undefined ? { end: j, idx, sharedNeg } : { end: j, idx };
   }
   return undefined;
@@ -1615,7 +1642,7 @@ function analyzeLoop(
         // lowering's check shape, this is an elision candidate — the gate
         // below decides by index identity and step position.
         if (tracesTo(instr.src, x, ctx)) {
-          const m = matchSliceCheckGroup(fr.instrs, pos, fr.map);
+          const m = matchSliceCheckGroup(fr.instrs, pos, fr.map, fr.top);
           if (m !== undefined) {
             sliceSites.push({ list: fr.instrs, start: pos, end: m.end, idx: m.idx, path: pathOf(fr, pos), top: fr.top, map: fr.map });
           }
@@ -1938,26 +1965,43 @@ function deleteSliceRuns(
     progressed = false;
     for (let k = pending.length - 1; k >= 0; k--) {
       const site = pending[k]!;
-      const m = matchSliceCheckGroup(site.list, site.start, site.map);
+      const m = matchSliceCheckGroup(site.list, site.start, site.map, site.top);
       if (m === undefined) continue;
       if (m.sharedNeg !== undefined) {
         const negProd = site.map.get(m.sharedNeg.src)?.instr;
         if (negProd?.k !== "binop" || negProd.op !== "lt" || negProd.wasm !== "i32") continue;
-        if (constProducerOf(negProd.rhs, site.map) !== 0) continue;
+        if (constProducerOf(negProd.rhs, site.map, site.top) !== 0) continue;
         if (!negLhsOk(negProd.lhs, site.top, site.map)) continue;
       }
       const end = m.end;
+      // The run's const writes may feed code the run does not own: the GVN
+      // commons one literal across the whole function, and the structured-SSA
+      // materializer re-emits the trap-kind const INSIDE the group (the
+      // lowerer's own spelling kept it there too when nothing else held the
+      // value). A const whose slot is read outside the run cannot delete —
+      // its write would strand the reader — but the const instruction itself
+      // is value-position-independent: KEEP it, delete the rest of the run.
+      const kept: IrInstr[] = [];
       const dsts = new Set<number>();
       for (let p = site.start; p <= end; p++) {
-        const d = runDstOf(site.list[p]!);
-        if (d !== undefined) dsts.add(d);
+        const ins = site.list[p]!;
+        const d = runDstOf(ins);
+        if (d === undefined) continue;
+        if (ins.k === "const" && readOutside(loop.body, site.list, site.start, end, new Set([d]))) {
+          kept.push(ins);
+          continue;
+        }
+        dsts.add(d);
       }
-      if (readOutside(loop.body, site.list, site.start, end, dsts)) continue;
+      const outside = readOutside(loop.body, site.list, site.start, end, dsts);
+      if (outside) continue;
       const count = end - site.start + 1;
-      site.list.splice(site.start, count);
+      if (kept.length === 0) site.list.splice(site.start, count);
+      else site.list.splice(site.start, count, ...kept);
+      const removed = count - kept.length;
       for (const other of pending) {
         if (other.list === site.list && other.start > site.start) {
-          other.start -= count;
+          other.start -= removed;
         }
       }
       pending.splice(k, 1);
@@ -4165,7 +4209,7 @@ function analyzeLoopInterval(
       // below decides by the index's interval at the site.
       const recvNode = trace(instr.src, { counts, top: fr.traceTop }, undefined, undefined).node;
       if (sliceRoots.has(recvNode)) {
-        const m = matchSliceCheckGroup(fr.instrs, pos, fr.map);
+        const m = matchSliceCheckGroup(fr.instrs, pos, fr.map, fr.traceTop);
         if (m !== undefined) {
           sliceSites.push({ list: fr.instrs, start: pos, end: m.end, idx: m.idx, root: recvNode, chain: fr.chain, traceTop: fr.traceTop, pos, map: fr.map });
           // The matched group is the check itself (a length word read, pure
