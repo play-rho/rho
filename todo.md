@@ -353,7 +353,7 @@ public surface, and a gate that did not run must not read as green.
   floor not measured holds the cut:
   - the promise of parity: a `features=[]` scalar kernel on large inputs is
   at most 1.10x a JS TypedArray loop of the same work — the parity bar
-  `lab/ndarray-ab.mjs` already judges by — and a high-level dense-array
+  the retired ndarray A/B harness already judged by — and a high-level dense-array
   call (an elementwise operation, a reduction, `matmul`) is at most the
   same 1.10x of the JS TypedArray loop that does the whole call's work,
   so the wrappers above a kernel are judged with it; recorded per engine

@@ -80,7 +80,7 @@ dependency (`binary`), and `nn` adds the kernels its exact-order sum shares
 | `@rho-libs/audio` | The audio and video kit: DSP primitives (FFT, filters, windows), the host audio graph surface, the WAV reader/writer, y4m video frames. | std | `audio`, `dsp`, `wav`, `video`, `blocks` |
 | `@rho-libs/web` | The host web surfaces through the extern groups: `rho_canvas`, `rho_webaudio`, `rho_serial`, `rho_midi` (the recorded device session, the SMF reader/writer beside it), `rho_webgl`, `rho_webcodecs`, `rho_webgpu` — each supplied by the host (a built-in recording in `rho run`, the site's real surfaces, or `--extern`), each with its replay contract. | std | `canvas`, `webaudio`, `serial`, `midi`, `webgl`, `webcodecs`, `webgpu` |
 | `@rho-libs/kernels` | The numeric kernels: the legacy typed vector/gemm/conv/byte/shared units, the numeric protocol (`Cell`, `Numeric`, `Integer`, `Real`, `Dtype`) with one impl per dtype row, the marker types, and the generic scalar-first surface over `Slice[T.Store]` with preallocated `*Into` outputs and allocating twins: elementwise and math kernels, masks and selection, broadcast-aware binary kernels, blocked fixed-order reductions with sequential spellings, small-integer families, storage conversions (FP8 codecs, f16/bf16/f8 buffers beside their lane arms — a stored lane group to one `F32x4` and back, bit-identical to the scalar codecs over every stored pattern, the dtype table's stored-only float rows widening through them in the protocol's window forms, 4-bit nibble pack), generic GEMM and convolutions, quantization and mixed-precision GEMM/convolution — explicit SIMD window arms under `#[cfg(simd)]` beside scalar fallbacks, per-operation performance classes in the API docs, typed `KerErr` refusals with the zero-divisor pre-scan, and `std/math` calls. | std | `vector`, `vectorf32`, `intvector`, `bytes`, `gemm`, `conv`, `shared`, `protocol`, `markers`, `convert`, `ops`, `reduce`, `mask`, `broadcast`, `smallint`, `matmul`, `convolve`, `quant`, `mixed` |
-| `@rho-libs/ndarray` | The dense row-major ndarray over f64/f32/i32/i64: shape-checked construction from flat arrays, bounds-checked `get`/`set` with the one typed shape error, contiguous `reshape`/`flatten`, `toArray`/`clone`, value equality and a nested display, the elementwise family with its no-temporary Into forms, the scalar reductions, `dot`/`matmul` and the norms, the transposing copy, and the windows and broadcasting — `window`/`row`/`col` reads answering their own documented copies, the NumPy-shaped broadcast join with `broadcastTo` and the zips plus their no-temporary Into twins — the f64/f32/i32 arithmetic rides the kernels package's widened cores, i64 and the walks the kernels do not ship are ordinary loops the vectorizer handles; beside the four faces, the shared storage slot and the `NdArray[T: Cell]` owning handle with O(1) views, borrowing accessors and the pin entry point; and the dense linear algebra unit: the LU (partial pivoting), Cholesky and Householder QR factorizations answering reusable handles with their `*Into` in-place forms, the solvers riding them (`solve`, the triangular pair, `choSolve`, `qrSolve`, `lstSq` with the reported rank), `inv`/`det`/`rank`/`cond` (the 1-norm estimator), `matrixPower` and the pivoted rank-revealing QR, all `Result`-typed over `LinErr` with the stated tolerances and accuracy bounds. | std, kernels | `core`, `dense`, `densef32`, `densei32`, `densei64`, `storage`, `array`, `linalg` |
+| `@rho-libs/ndarray` | The dense row-major ndarray, one generic `NdArray[T: Cell]` handle over the landed storage slot for every row of the kernels' dtype table (the Dtype rows, the mask row `bool` beside them; a user cell joins by its own `impl Cell for T`): the structural surface — shape-checked construction from flat arrays and nested literals, bounds-checked `get`/`set` with the typed `tryGet`/`getOr` reads, the O(1) views (`transpose`/`reshape`/`row`/`col`/`window`/`slice` — views copy zero cells and alias write-through), `toArray`/`copy`/`clone`, value equality and a nested display, the iterators, the bytes doors; the numeric surface bounded `[T: Dtype]` — the constructors and `astype`, the elementwise family with its no-temporary Into forms and the broadcast join spelled by the plain family, the scalar reductions in the kernels' blocked fixed order with the sequential spellings beside them, the axis reductions with keepdims, the statistics, sort/search, `dot`/`matmul` (1-D promotion, transposed views served by the strided walk, batched ranks) and the norms, and the operator impls beside the functions; the erased `AnyArray` (bytes + shape + tag, the checked `asArray[T]`, the dtype-free names); the mixed-radix FFT; and the dense linear algebra unit over `NdArray[T: linrow.Row]`: the LU (partial pivoting), Cholesky and Householder QR factorizations answering reusable handles with their `*Into` in-place forms, the solvers riding them (`solve`, the triangular pair, `choSolve`, `qrSolve`, `lstSq` with the reported rank), `inv`/`det`/`rank`/`cond` (the 1-norm estimator), `matrixPower` and the pivoted rank-revealing QR, all `Result`-typed over `LinErr` with the stated tolerances and accuracy bounds — the two float rows and the two complex rows under the Hermitian law. | std, kernels | `storage`, `array`, `numeric`, `anyarray`, `fft`, `linrow`, `linalggeneric` |
 | `@rho-libs/tensors` | The tensor container: one file format for arrays and quantized weights — the fixed little-endian header (the `RHOTNSR\0` magic, the 1.0 format version, the CRC-32 over everything after the checksum field), one self-describing record per tensor (the shared dtype tag encoding, the rank, the UTF-8 name, the element count, the row-major shape, the payload's offset and length, the quantization record), payloads at 8-aligned offsets with the 4-bit rows packed low nibble first — `writeTensor`/`readTensor` and `writeSet`/`readSet` over `Bytes` or an open file, views written in row-major order in one pass, and every hostile input answered by the typed error naming the field before any allocation sized by the file's own numbers. | std, kernels, ndarray | `tensors` |
 | `@rho-libs/nn` | The neural-network kit: dense layers with ReLU/softmax, the training half (gradients, backward passes, optimizers), the SIMD-accelerated matmul. | std, kernels | `nn` |
 
@@ -202,61 +202,68 @@ standing 16-bit float round-to-nearest-even rule.
 - **No hidden copies.** `get`/`set` are direct flat indexing — nothing
   copies on the accessor path (an allocation walk in the package's test
   wiring holds this). The operations that DO copy say so in their own
-  docs: `from` (the array owns its cells), `reshape`/`flatten` (a new array,
-  one documented pass), `toArray`, `clone`, and `shape` (the shape is the
-  array's own, so reading it answers a fresh array).
+  docs: `fromElements`/`from` (the array owns its cells),
+  `reshapeCopy` (the non-contiguous reshape's spelled twin), `flatten`
+  (a fresh contiguous rank-1 array, always copies, from any view),
+  `toArray`, `copy`/`clone`, `astype`, and `shape` (the shape is the
+  array's own, so reading it answers a fresh array). The view names
+  copy zero cells — see the views law below.
 - **Two elementwise registers.** The convenience forms — `add` through
   `divScalar`, `map`/`zipMap`, the six mask comparisons — answer a NEW
   array: readable expressions, one documented allocation per answer. The
   no-temporary forms — `addInto`/`subInto`/`mulInto`/`divInto` and their
-  scalar twins, the fused `mulAddInto(out, a, b, c)`, and
-  `scaleInPlace(a, k)` — write into the caller's own array and allocate
+  scalar twins, the fused `mulAddInto(out, a, b, c)`, and the axpy
+  family (`axpyInto`, `scaleAddInto`, the shared-arena `axpyShared`)
+  — write into the caller's own array and allocate
   nothing (the compiled test wiring walks the generated IR and pins zero
-  real allocations across the family). `out` may be the same array as any
-  input: every core reads each cell before it writes it, so
-  `mulAddInto(c, a, b, c)` is the exact `c = a * b + c` idiom and
-  `addInto(a, a, b)` is `a += b`.
+  real allocations across the family). Every core reads each cell
+  before it writes it, so `addInto(a, a, b)` is the exact `a += b` and
+  `out` may alias an input; the fused form composes over a distinct
+  accumulator, `mulAddInto(acc, a, b, bias)` the exact `acc = a * b +
+  bias`.
 - **Scalar reductions, one stated rule each.** `sum`, `product`, `min`,
   `max` and `countTrue` read the cells in one pass and answer a scalar —
-  nothing copies. Every float fold is the flat row-major order, cell 0
-  through cell n-1, one IEEE operation per cell, so each answer is one
-  fixed bit pattern under every build; a NaN cell poisons the fold; and
-  there is no empty case — the checked shape keeps every array at least
-  one cell, so a fold always has its first cell. The integer widths take the
-  wide faces: i32 `sum`/`product`/`norm`/`norm1`/`normInf` answer i64 or
-  f64 with the cells widened before any product or magnitude forms, and
-  i64's MIN magnitude corner answers the language's own abs wrap, stated
-  in the docs.
-- **The copy is the transpose.** `transpose` answers a NEW array — the
-  shape reversed, the cells transposed, one documented pass. Two
-  ndarrays never share cells and the borrow model carries no strided
-  view, so the copy IS the answer: a transpose hides nothing, and the
-  round trip is exact at every rank. `dot`/`matmul` ride the kernels'
-  own cores entered with the arrays' own flats — the stored row-major
-  layout, no input copy (at the widths the kernels ship none — i64 dot,
-  the integer gemms — the plain loop is the honest answer), and every
-  refuser checks its shape before any work.
-- **A window copies; a broadcast writes its own cells.** The same rule
-  shapes the windows and the broadcasting: a rho slice is a borrowed
-  flat window that cannot live inside a struct or an `Option`, so no
-  array type can carry a view — and a strided view (a sub-matrix, a
-  transposing view) has no representation at all. `window`, `row` and
-  `col` therefore answer NEW arrays in one documented pass, and a set
-  through either side never reaches the other. Broadcasting follows
-  NumPy's rule — ranks align from the right, a dimension of 1 stretches,
-  anything else is a typed shape refusal: `broadcastShape` names the
-  joined shape, `broadcastTo` answers a stretched copy, the four
-  broadcast zips answer joined-shape arrays, and the `*BroadcastInto`
-  twins write the same cells into the caller's own array, allocating
-  nothing. The walks read their sources strided and write their answers
-  in the flat row-major order, cell 0 through cell n-1 — one fixed
-  result under every build.
+  nothing copies. Every float fold is the kernels' blocked fixed order —
+  one answer for one length and its values in every build and at every
+  worker count — with the sequential spellings (`sumSequential`,
+  `dotSequential`) beside them; a NaN cell poisons the fold, and the
+  `nan`-prefixed twins are the skipping spellings where the propagation
+  differs. An empty axis answers the typed `EmptyAxis`, never a silent
+  identity. The folds answer the row's compute type — the dtype table's
+  own column (an `i16` sum is an `i32`, a stored-float row computes in
+  `f32`) — the accumulator law the kernels pin per row.
+- **The transpose is a view.** `transpose` answers its own handle over
+  the same cells — the shape reversed, the strides swapped, zero cells
+  copied — aliasing write-through both ways, and `transpose` twice is
+  the original layout, `==` to its source. `dot`/`matmul` ride the
+  kernels' own cores entered with the arrays' own windows — the stored
+  row-major layout, no input copy; a transposed view on either side is
+  served by the strided walk (the one documented materialization is the
+  non-contiguous corner a stride walk cannot spell), and every refuser
+  checks its shape before any work.
+- **A window is a view; a broadcast writes its own cells.** `window`,
+  `row`, `col`, `slice`/`sliceRanges`, `flip` and `ravel` answer their
+  own strided handles over the same buffer — zero cells copied, the
+  alias law riding both directions (a write through the view lands in
+  the source's cell, a write to the source shows in the view); the
+  language's borrowing accessors hand a loop's kernels windows under
+  the slice scoping rule. Broadcasting follows NumPy's rule — ranks
+  align from the right, a dimension of 1 stretches, anything else is a
+  typed shape refusal: the elementwise family joins through it
+  directly, each stretched cell computing from the operand cells it
+  follows (0 along a stretched dimension), the Into forms write the
+  joined shape into the caller's own array with the whole join gate
+  checked before the first write, and `broadcastTo` answers the array
+  read at a bigger shape. The walks read their sources strided and
+  write their answers in the flat row-major order, cell 0 through cell
+  n-1 — one fixed result under every build.
 - **Typed shape errors, no traps.** Every recoverable mistake — a shape of
   the wrong length, a zero or negative dimension, an index over its
   dimension, a cell-count disagreement, an elementwise shape mismatch —
-  answers `NdErr`, matched by variant and payload. Every two-array
-  operation gates the shapes first (same rank, same every dimension —
-  equal cell counts alone refuse `SizeMismatch(want, got)`), every Into
+  answers `storage.NdError`, matched by variant and payload; the index
+  forms are the language's own law (an out-of-range index form traps by
+  the index law) and the typed index path is `tryGet`/`getOr`. Every
+  two-array operation gates the join first, every Into
   form checks before its first write, and nothing a caller can pass traps.
   A zero integer divisor refuses as `DivZero(cell)` naming the first zero
   divisor's flat cell (or `-1` for a scalar divisor) before any write —
@@ -271,8 +278,8 @@ standing 16-bit float round-to-nearest-even rule.
   the package has no `std/simd` import and no `#[cfg(simd)]` branch: the
   kernels own the widening, so only speed moves between builds, never a
   shape, an error or a value.
-- **The shared storage substrate and the owning handle.** Beside the four
-  dense faces, `ndarray/storage` and `ndarray/array` land the design
+- **The storage substrate and the owning handle.** `ndarray/storage` and
+  `ndarray/array` land the design
   record's storage model (sections 4–9 and 17): one handle struct over a
   two-case storage slot (an owning heap buffer or a shared span) with an
   element offset, a rank and inline shape and stride tables for rank 8
@@ -281,12 +288,13 @@ standing 16-bit float round-to-nearest-even rule.
   accessors under the slice scoping rule, and the pin entry point selected by the
   build's memory flags (`fixed-memory` or the shared-memory build selects
   the answering arm; a growing-memory build answers `NotPinnable`). The
-  four dense faces keep their own surface and tests unchanged; the
-  storage/handle layer is the generic substrate the later numeric work
-  builds on.
+  handle is the package's one array type: the numeric half rides it
+  bounded `[T: Dtype]`, the structural surface bounded `Cell`, so the
+  mask row and a compute-less user cell keep the structural half and
+  are refused the arithmetic with the missing bound named.
 - **The factorizations answer objects; the numbers are stated.**
-  `ndarray/linalggeneric` is the numeric layer the substrate was
-  waiting for, generic over `NdArray[T: linrow.Row]` and instantiated
+  `ndarray/linalggeneric` is the factorization-and-solver layer over
+  that handle, generic over `NdArray[T: linrow.Row]` and instantiated
   per served row: the two float rows (`f64`, `f32`) and the two
   complex rows (`complex128`, `complex64`), the complex rows under the
   Hermitian convention (Cholesky reads `A = L·Lᴴ`, the adjoint notions

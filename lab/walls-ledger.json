@@ -2354,33 +2354,9 @@
     {
       "record": "matmul-churn.json",
       "kind": "absolute",
-      "harness": "lab/matmulchurn-ab.mjs",
+      "harness": "the retired matmul churn harness (not kept — it imported the dense faces the generic ndarray surface deleted)",
       "engines": "rho on V8 (the two arms are two checkouts compiled side by side in one Node process — the --baseline checkout's compiler, resolver and rho-libs sources against the current tree's; interleaved min-of-5 rounds with per-round calibration, byte-identical checksum lines across arms asserted before any timing counts, live objects 0 after every run; the i64 width rides the same driver as the no-change control)",
-      "retake": {
-        "command": [
-          "node",
-          "lab/matmulchurn-ab.mjs",
-          "--baseline",
-          "{eraPath:matmul-baseline}",
-          "--outDir",
-          "{out}"
-        ],
-        "eras": [
-          {
-            "name": "matmul-baseline",
-            "commit": "a21820aa1^"
-          }
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/",
-        "headlines": [
-          "allocationLeg.dense.countedAllocationsPerCall",
-          "configs.churn-f64-24x24.ratio",
-          "configs.churn-f32-24x24.ratio",
-          "configs.churn-i64-24x24.ratio"
-        ],
-        "setup": "the --baseline checkout is the pre-lever tree: a worktree of master before the matmul input-copy elision, with `pnpm install` and `pnpm build` run inside it (the era the {era:...} placeholder names); the harness needs both checkouts built, its own build step is the usual `pnpm build` on the current tree"
-      },
+      "reason": "the harness retired with the dense faces it imported — the recipe below cannot run against the consolidated surface; the record's own method block carries the two-checkout recipe (the --baseline era was a21820aa1^, the pre-lever tree with `pnpm install` and `pnpm build` inside it), and the landing record's numbers stand as taken",
       "note": "the perfopt rank-7 lever's landing record: dense/densef32 matmul's two toArray input copies elided (the arrays' own flats feed the kernels' gemm; answers byte-identical, allocation-only). The allocation leg holds the counted allocations per call at 10 pre -> 6 post at both float widths (the pre-side's compiled callee set spells `copied` beside gemm, the post side does not) and 4 -> 4 at the integer widths; the walls ride the 24x24 nn-churn shape at ~1.05x with the i64 control holding 1.00x, taken on a quiet clock (calibration ~1.0)."
     },
     {
@@ -2539,25 +2515,9 @@
     {
       "record": "ndarray.json",
       "kind": "absolute",
-      "harness": "lab/ndarray-ab.mjs",
+      "harness": "the retired ndarray A/B harness (not kept — it imported the dense faces the generic ndarray surface deleted)",
       "engines": "rho on V8 (one instance per arm, 3 warm-ups then min-of-ROUNDS interleaved rounds — the --rounds flag, 3 by default — the order rotated per round, one calibration kernel read between rounds, the naive-JS arm interleaved beside the rho arms) and wasmtime when on PATH (one process per spawn, min of --wasmtimeSpawns timed spawns per side, 5 by default; both engines ride the same module bytes, the cross-engine checksum law asserted before any timing counts)",
-      "retake": {
-        "command": [
-          "node",
-          "lab/ndarray-ab.mjs",
-          "--outDir",
-          "{out}"
-        ],
-        "out": "results/walls-retake/",
-        "headlines": [
-          "advertisedGains.holdsCount",
-          "advertisedGains.missCount",
-          "engines.v8.configs.nd-add-4096.ratios",
-          "engines.wasmtime.configs.nd-add-4096.ratios",
-          "engines.v8.configs.nd-matmul-64.ratios",
-          "engines.wasmtime.configs.nd-matmul-64.ratios"
-        ]
-      },
+      "reason": "the harness retired with the dense faces it imported — a re-take would compile against a surface that no longer exists; the record's own method block carries the recipe, and the generic surface's own dated record (ndarray-generic-2026-12-28.json) carries the later story",
       "note": "the ndarray library paths' A/B (the ndarray lane's landing record): every benchmarked library path — the allocating elementwise family, the no-temporary/Into family, the broadcast zips, the reductions, the matmul — against the naive rho loop a consumer could hand-roll and, on the V8 leg, a naive Float32Array arm; the record's advertisedGains block carries the per-config verdicts under its 1.10 parity bar on both engines, and the misses stay named beside them (the 64-cell rows' wrapper share, the broadcast stretch walk)"
     },
     {
