@@ -1,0 +1,66 @@
+{
+  "evaluator": "python3 stdlib decimal at 60 digits (Taylor trig, direct O(n^2) DFT), lab/fft-refgen.py",
+  "quick": false,
+  "bounds": {
+    "f64": 1e-12,
+    "f32": 0.00001
+  },
+  "norm": "max_k |got_k - ref_k| / max_k |ref_k|, the largest reference bin magnitude",
+  "exactWriter": "lab/fft-gen.mjs through the real pipeline (compileProject + instantiateRho)",
+  "notes": [
+    "inputs: one seeded sequence per length, defined in lab/fft-refgen.py, embedded by bit pattern",
+    "*.exact.txt carry the chosen algorithm's own outputs bit for bit; a drift is a bug, never a re-record",
+    "*.ref.txt carry the decimal references, parsed as doubles (the parse error rides orders of magnitude under the bounds)",
+    "the inverse transforms' exactness rides the forward tables and the conj-conj-scale identity; the record's real inverse round trip holds the same bound"
+  ],
+  "tables": {
+    "complex_f32.exact.txt": {
+      "sha256": "080f36ef00cd888a95d9ccf121a63cefd548583c49f0c3149743fb3c39df750e",
+      "rows": 17
+    },
+    "complex_f32.inputs.txt": {
+      "sha256": "343890c4b0f96821878925d163a4be86eb8ba486226b5ca0cde5b5bc5d2053c5",
+      "rows": 17
+    },
+    "complex_f32.ref.txt": {
+      "sha256": "06f061b00913224cc13dc7e390e0415aba7915f3a619f835021a68d9e770be69",
+      "rows": 17
+    },
+    "complex_f64.exact.txt": {
+      "sha256": "436ae781aab31351846bffb15f7fb05a1d71678d58e98eb56a556dd6f98062eb",
+      "rows": 55
+    },
+    "complex_f64.inputs.txt": {
+      "sha256": "cca67c7ef12dce1ca40205611b67485ba2f506f3219c96d84149f46be7def626",
+      "rows": 55
+    },
+    "complex_f64.ref.txt": {
+      "sha256": "0b3c5332629fa6feb33a05782751f7da0c9065508faadba9ce9db05e1a31d11c",
+      "rows": 55
+    },
+    "real_f32.exact.txt": {
+      "sha256": "6d3e4ef9e3676af069d464abc5eed24beff32f944a0283a6a9e6478085ee4736",
+      "rows": 8
+    },
+    "real_f32.inputs.txt": {
+      "sha256": "5df7922e2b095cd4e21602293cd230336c5811bc651bae8d26c2a520f446f89d",
+      "rows": 8
+    },
+    "real_f32.ref.txt": {
+      "sha256": "cfcce9d231ee20628eea2dd6e2f3216fa93bc1694a99967bb9be0df545088893",
+      "rows": 8
+    },
+    "real_f64.exact.txt": {
+      "sha256": "ed273f38167755a59554714ecdbc395dd248a386d62f5c8a394c5651d026c3f9",
+      "rows": 24
+    },
+    "real_f64.inputs.txt": {
+      "sha256": "2564402c03aa472f3acc8b0036c411eaf9a1644926a5d8d190b1d50457fc7165",
+      "rows": 24
+    },
+    "real_f64.ref.txt": {
+      "sha256": "24c1aa28df4a7c6a2657a7251aebb6a3f8a0c730cba7273844e98e22177f7869",
+      "rows": 24
+    }
+  }
+}

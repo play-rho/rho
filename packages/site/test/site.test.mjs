@@ -1017,10 +1017,12 @@ describe("built website", () => {
     // 91 → 96, unique 631 → 650, multi-file 94 → 99; std/complex joining
     // moved the units 42 → 43 and kernels/cmath the modules 19 → 20:
     // doors 107 → 108, unique 672 → 674 (the cmath door plus its page's
-    // moved fence payload), multi-file 110 → 111.
-    assert.equal(stdPayloads, 108, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 674, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 111, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // moved fence payload), multi-file 110 → 111; ndarray/fft joined the
+    // modules: doors 108 → 109, unique 674 → 676 (the fft door plus its
+    // page's moved fence payload), multi-file 111 → 112.
+    assert.equal(stdPayloads, 109, "one ?std= arrival per shipped std unit and importable library module");
+    assert.equal(whereOf.size, 676, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 112, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
   it("carries no work-log or status-diary sections", () => {
@@ -3119,7 +3121,7 @@ describe("built website", () => {
       libChunks.set(match[1], kb);
       libChunkTotal += kb;
     }
-    assert.equal(libChunks.size, 72, "every library module carries its own route chunk");
+    assert.equal(libChunks.size, 73, "every library module carries its own route chunk");
     assert.ok(
       libChunkTotal < 2300,
       `the library module chunks grew past their budget (${libChunkTotal.toFixed(2)})`,

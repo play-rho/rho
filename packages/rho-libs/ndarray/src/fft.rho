@@ -1,0 +1,1038 @@
+/// fft — the mixed-radix FFT: forward and inverse, complex and real, over
+/// the plain arrays the dense array's package serves (`Array[Complex128]`,
+/// `Array[Complex64]`, `Array[f64]`, `Array[f32]`), the numeric surface
+/// record's FFT contracts carried whole.
+///
+/// THE LENGTH LAW. A length whose only prime factors are 2, 3 and 5 is
+/// supported (the common audio and image frame lengths: 8, 16, 32, 64,
+/// 128, 256; 3, 9, 27; 5, 25; and every product of them); any other
+/// length answers `storage.NdError.UnsupportedLength` naming the length,
+/// never a trap. Zero and negative lengths refuse the same way. The real
+/// transforms take an even supported length (or 1, whose spectrum is the
+/// sample itself); an odd length above 1 refuses.
+///
+/// THE ALGORITHM (one algorithm, stated). The complex transforms run the
+/// iterative decimation-in-time Cooley-Tukey over the length's factor
+/// list in ascending order (all 2s, then all 3s, then all 5s): the input
+/// is permuted once by the mixed-radix digit reversal over that list,
+/// then each stage gathers its block's inputs at stride, multiplies them
+/// by the stage's twiddle table, and takes the direct r-point sum with
+/// the literal r-th roots of unity (r = 2, 3, 5, the butterflies below).
+/// Every complex product is std/complex's FOUR-PRODUCT multiply; the
+/// inverse transform conjugates the twiddle tables at build time and
+/// divides by n at the end, so `transformC128` with an inverse plan
+/// answers the unitary inverse and a forward-then-inverse round trip
+/// holds within the stated bound. ONE algorithm serves the scalar and
+/// SIMD builds bit-identically: the core spells no `#[cfg]` at all — the
+/// same instruction sequence runs under every build, and the engines'
+/// IEEE determinism answers the same bits.
+///
+/// THE REAL TRANSFORMS. `forwardR64` packs the even samples into the real
+/// components and the odd samples into the imaginary components of a
+/// half-length complex sequence, transforms it with the complex core,
+/// and untangles the spectrum with the `exp(-2*pi*i*k/n)` twiddle table
+/// into the n/2+1 non-redundant bins (bin 0 and bin n/2 real);
+/// `inverseR64` runs the same route backward (the untangle's inverse
+/// packing, the half-length inverse, the unpacking) and answers the n
+/// samples. The f32 twins ride the Complex64 core the same way.
+///
+/// THE PLAN AND THE TWIDDLES (the allocation law). The plan — the factor
+/// list, the digit-reversal permutation and every stage's twiddle table
+/// (the real plans, the half-length plan and the untangle table) — is
+/// built ONCE per length and direction and reused for any number of
+/// transforms: the `plan*` constructors build it, the transform functions
+/// take it whole. The twiddle factors are std/math's cos and sin at the
+/// exact stage angles, computed at plan-build time and never re-derived
+/// inside a transform.
+///
+/// THE PLAN CACHE AND THE THREADS LAW. The record's decision: one plan
+/// PER WORKER, never shared through a flag hand-off. `FftCache` is the
+/// cache: a caller-held object keyed by length, direction and
+/// real-or-complex that builds its plan on first use of a key and reuses
+/// it after. A heap object never crosses a thread, so each worker holds
+/// its own cache — one plan per worker by construction, the answers
+/// bit-identical at every worker count either way, because the plan is a
+/// pure function of its key.
+///
+/// THE BOUNDS. Against the committed arbitrary-precision reference
+/// tables (generated outside the tree; the suite verifies their hashes
+/// and never regenerates them) the transform holds **1e-12** relative
+/// error for `f64`/`complex128` and **1e-5** for `f32`/`complex64`,
+/// relative to the largest reference bin magnitude; the real transforms'
+/// inverse round trip holds the same bound.
+///
+/// # Example
+///
+/// ```rho
+/// import "ndarray/fft";
+/// import "std/complex";
+///
+/// fn main() -> i32 {
+///   let plan = match fft.planC128(4, false) {
+///     Ok(p) => p,
+///     Err(_) => {
+///       println("4 is always supported");
+///       return 1;
+///     },
+///   };
+///   let mut data: Array[complex.Complex128] = [
+///     complex.Complex128 { re: 1.0, im: 0.0 },
+///     complex.Complex128 { re: 1.0, im: 0.0 },
+///     complex.Complex128 { re: 1.0, im: 0.0 },
+///     complex.Complex128 { re: 1.0, im: 0.0 },
+///   ];
+///   match fft.transformC128(plan, data) {
+///     Ok(_) => println(data[1].re),
+///     Err(_) => println("the length matches the plan"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `0.0` — the DFT of the constant one is the impulse in bin 0,
+/// and every other bin answers zero.
+
+import "kernels/protocol";
+import "std/complex";
+import "std/math";
+import "std/omap";
+import "storage";
+
+// ============================================================ the plans ---
+
+/// The `complex128` transform's plan: the length, the direction, the
+/// ascending factor list, the digit-reversal permutation and one twiddle
+/// table per stage (stage k's table holds `(radix_k - 1) * m_k` entries,
+/// `m_k` the product of the factors before it, entry `(j*(radix-1) +
+/// (k-1))` carrying `exp(-2*pi*i*j*k/(radix*m))`, conjugated for the
+/// inverse). Build once with `planC128`; the fields are the plan's
+/// contract and no transform writes them.
+pub struct FftPlanC128 {
+  n: i32,
+  inverse: bool,
+  factors: Array[i32],
+  perm: Array[i32],
+  stages: Array[Array[complex.Complex128]],
+}
+
+/// The `complex64` transform's plan: `FftPlanC128`'s law narrowed to the
+/// row — the twiddle tables stored in `f32`, built from the same f64
+/// trigonometry with one final rounding per component.
+pub struct FftPlanC64 {
+  n: i32,
+  inverse: bool,
+  factors: Array[i32],
+  perm: Array[i32],
+  stages: Array[Array[complex.Complex64]],
+}
+
+/// The real f64 transform's plan: the half-length complex plan, the
+/// untangle twiddles `exp(-2*pi*i*k/n)` for `k` in `0..n/2+1` (conjugated
+/// for the inverse packing), and the length. `forwardR64` requires the
+/// forward direction, `inverseR64` the inverse.
+pub struct FftPlanR64 {
+  n: i32,
+  inverse: bool,
+  half: FftPlanC128,
+  w: Array[complex.Complex128],
+}
+
+/// The real f32 transform's plan: `FftPlanR64`'s law narrowed to the
+/// row.
+pub struct FftPlanR32 {
+  n: i32,
+  inverse: bool,
+  half: FftPlanC64,
+  w: Array[complex.Complex64],
+}
+
+// ------------------------------------------------------- the factor law ---
+
+// The ascending factor list: all 2s, then all 3s, then all 5s. Any other
+// prime factor — or a zero or negative length — answers
+// UnsupportedLength naming the length, the record's typed refusal.
+fn factorsOf128(n: i32) -> Result[Array[i32], storage.NdError] {
+  if n < 1 {
+    return Err(storage.NdError.UnsupportedLength(n));
+  }
+  let mut out: Array[i32] = Array.new();
+  let mut rest = n;
+  while rest % 2 == 0 {
+    out.push(2);
+    rest = rest / 2;
+  }
+  while rest % 3 == 0 {
+    out.push(3);
+    rest = rest / 3;
+  }
+  while rest % 5 == 0 {
+    out.push(5);
+    rest = rest / 5;
+  }
+  if rest != 1 {
+    return Err(storage.NdError.UnsupportedLength(n));
+  }
+  Ok(out)
+}
+
+// The mixed-radix digit reversal over the ascending factor list: digit i
+// (radix factors[i], least significant first) carries the weight of the
+// factors after it — the DIT permutation the stages read.
+fn digitReverse128(j: i32, factors: Array[i32], n: i32) -> i32 {
+  let mut v = j;
+  let mut rev = 0;
+  let mut weight = n;
+  let mut k = 0;
+  while k < factors.len() {
+    let radix = factors[k];
+    let d = v % radix;
+    v = v / radix;
+    weight = weight / radix;
+    rev += d * weight;
+    k += 1;
+  }
+  return rev;
+}
+
+// The identity permutation for the length-1 plan.
+fn identityPerm128(n: i32) -> Array[i32] {
+  let mut perm: Array[i32] = Array.new(n, 0);
+  let mut i = 0;
+  while i < n {
+    perm[i] = i;
+    i += 1;
+  }
+  perm
+}
+
+// One stage's twiddle table: entry (j*(radix-1) + (k-1)) carries
+// exp(-2*pi*i * j * k / (radix * m)) — the FORWARD table for both
+// directions: the inverse transform rides the conj-conj-scale identity
+// over the one butterfly set (see runCore128), so both plans store the
+// same tables and the direction is the run's.
+fn stageTable128(radix: i32, m: i32) -> Array[complex.Complex128] {
+  let mut t: Array[complex.Complex128] = Array.new(
+    (radix - 1) * m,
+    complex.Complex128 { re: 1.0, im: 0.0 },
+  );
+  let mut j = 0;
+  while j < m {
+    let mut k = 1;
+    while k < radix {
+      let ang = -2.0 * math.pi() * (j * k) as f64 / (radix * m) as f64;
+      t[j * (radix - 1) + (k - 1)] = complex.Complex128 { re: math.cos(ang), im: math.sin(ang) };
+      k += 1;
+    }
+    j += 1;
+  }
+  t
+}
+
+// The untangle table for the real transforms: exp(sign * 2*pi*i * k / n),
+// k in 0..n/2+1.
+fn untangleTable128(n: i32, inverse: bool) -> Array[complex.Complex128] {
+  let m = n / 2;
+  let mut t: Array[complex.Complex128] = Array.new(m + 1, complex.Complex128 { re: 1.0, im: 0.0 });
+  let mut k = 0;
+  while k <= m {
+    let ang = -2.0 * math.pi() * k as f64 / n as f64;
+    let re = math.cos(ang);
+    let im = if inverse { -math.sin(ang) } else { math.sin(ang) };
+    t[k] = complex.Complex128 { re, im };
+    k += 1;
+  }
+  t
+}
+
+// The f32 twiddle narrowing: the f64 trigonometry's components, one
+// final rounding each.
+fn narrow128(z: complex.Complex128) -> complex.Complex64 {
+  complex.Complex64 { re: z.re as f32, im: z.im as f32 }
+}
+
+// ==================================================== the plan builders ---
+
+/// The `complex128` plan for the length `n` and the direction: `inverse`
+/// false is the forward transform (twiddles `exp(-2*pi*i*t/n)`), true the
+/// inverse (the conjugated tables; the run applies the 1/n scale). A
+/// length with a prime factor outside 2, 3, 5 answers
+/// `NdError.UnsupportedLength(n)`.
+pub fn planC128(n: i32, inverse: bool) -> Result[FftPlanC128, storage.NdError] {
+  let factors = factorsOf128(n)?;
+  let mut perm: Array[i32] = Array.new(n, 0);
+  let mut i = 0;
+  while i < n {
+    perm[digitReverse128(i, factors, n)] = i;
+    i += 1;
+  }
+  let mut stages: Array[Array[complex.Complex128]] = Array.new();
+  let mut m = 1;
+  for radix in factors {
+    stages.push(stageTable128(radix, m));
+    m *= radix;
+  }
+  Ok(FftPlanC128 { n, inverse, factors, perm, stages })
+}
+
+/// The `complex64` plan: `planC128`'s law narrowed to the row (the
+/// twiddle components carried to `f32` at build time).
+pub fn planC64(n: i32, inverse: bool) -> Result[FftPlanC64, storage.NdError] {
+  let factors = factorsOf128(n)?;
+  let mut perm: Array[i32] = Array.new(n, 0);
+  let mut i = 0;
+  while i < n {
+    perm[digitReverse128(i, factors, n)] = i;
+    i += 1;
+  }
+  let mut stages: Array[Array[complex.Complex64]] = Array.new();
+  let mut m = 1;
+  for radix in factors {
+    let wide = stageTable128(radix, m);
+    let mut t: Array[complex.Complex64] = Array.new(
+      wide.len(),
+      complex.Complex64 { re: 0.0, im: 0.0 },
+    );
+    let mut j = 0;
+    while j < wide.len() {
+      t[j] = narrow128(wide[j]);
+      j += 1;
+    }
+    stages.push(t);
+    m *= radix;
+  }
+  Ok(FftPlanC64 { n, inverse, factors, perm, stages })
+}
+
+/// The real f64 plan for the even supported length `n` (or 1): the
+/// half-length complex plan and the untangle table. `inverse` selects
+/// the direction the matching run takes. An odd length above 1, or a
+/// length with a prime factor outside 2, 3, 5, answers
+/// `NdError.UnsupportedLength(n)`.
+pub fn planR64(n: i32, inverse: bool) -> Result[FftPlanR64, storage.NdError] {
+  if n < 1 {
+    return Err(storage.NdError.UnsupportedLength(n));
+  }
+  if n != 1 && n % 2 != 0 {
+    return Err(storage.NdError.UnsupportedLength(n));
+  }
+  let halfLen = n / 2;
+  let half = planC128(halfLen, inverse)?;
+  Ok(FftPlanR64 { n, inverse, half, w: untangleTable128(n, inverse) })
+}
+
+/// The real f32 plan: `planR64`'s law narrowed to the row.
+pub fn planR32(n: i32, inverse: bool) -> Result[FftPlanR32, storage.NdError] {
+  if n < 1 {
+    return Err(storage.NdError.UnsupportedLength(n));
+  }
+  if n != 1 && n % 2 != 0 {
+    return Err(storage.NdError.UnsupportedLength(n));
+  }
+  let halfLen = n / 2;
+  let half = planC64(halfLen, inverse)?;
+  let wide = untangleTable128(n, inverse);
+  let mut w: Array[complex.Complex64] = Array.new(
+    wide.len(),
+    complex.Complex64 { re: 0.0, im: 0.0 },
+  );
+  let mut k = 0;
+  while k < wide.len() {
+    w[k] = narrow128(wide[k]);
+    k += 1;
+  }
+  Ok(FftPlanR32 { n, inverse, half, w })
+}
+
+// ================================================= the complex128 core ---
+
+// The radix-3 butterfly: the direct three-point sum with the literal
+// third roots: y0 = t0+t1+t2, y1/y2 = t0 - (t1+t2)/2 ± i*(sqrt(3)/2)*(t1-t2)
+// spelled through the four-product multiplies by the constants.
+fn butterfly3T128(
+  t0: complex.Complex128,
+  t1: complex.Complex128,
+  t2: complex.Complex128,
+) -> (complex.Complex128, complex.Complex128, complex.Complex128) {
+  let w3i = complex.Complex128 {
+    re: 0.0,
+    im: -0.86602540378443864676372317075293618347140262690519,
+  };
+  let sum = t1 + t2;
+  let diff = t1 - t2;
+  let tilted = w3i * diff;
+  let y0 = t0 + sum;
+  let base = t0 - sum * complex.Complex128 { re: 0.5, im: 0.0 };
+  let y1 = base + tilted;
+  let y2 = base - tilted;
+  (y0, y1, y2)
+}
+
+// The radix-5 butterfly: the direct five-point sum with the literal
+// fifth roots w = exp(-2*pi*i/5) and w^2.
+fn butterfly5T128(
+  t0: complex.Complex128,
+  t1: complex.Complex128,
+  t2: complex.Complex128,
+  t3: complex.Complex128,
+  t4: complex.Complex128,
+) -> (complex.Complex128, complex.Complex128, complex.Complex128, complex.Complex128, complex.Complex128) {
+  let w = complex.Complex128 {
+    re: 0.30901699437494742410229341718281905886015458990288,
+    im: -0.95105651629515357211643933337938214340569863412575021,
+  };
+  let w2 = complex.Complex128 {
+    re: -0.80901699437494742410229341718281905886015458990288,
+    im: -0.58778525229247312916870595463907276859765243764314598,
+  };
+  let w3 = complex.Complex128 {
+    re: -0.80901699437494742410229341718281905886015458990288,
+    im: 0.58778525229247312916870595463907276859765243764314598,
+  };
+  let w4 = complex.Complex128 {
+    re: 0.30901699437494742410229341718281905886015458990288,
+    im: 0.95105651629515357211643933337938214340569863412575021,
+  };
+  let y0 = t0 + t1 + t2 + t3 + t4;
+  let y1 = t0 + w * t1 + w2 * t2 + w3 * t3 + w4 * t4;
+  let y2 = t0 + w2 * t1 + w4 * t2 + w * t3 + w3 * t4;
+  let y3 = t0 + w3 * t1 + w * t2 + w4 * t3 + w2 * t4;
+  let y4 = t0 + w4 * t1 + w3 * t2 + w2 * t3 + w * t4;
+  (y0, y1, y2, y3, y4)
+}
+
+// One stage in place: blocks of radix*m, each (j, k) input twiddled by
+// the stage table, then the direct radix-point sum written back.
+fn runStage128(
+  mut data: Array[complex.Complex128],
+  radix: i32,
+  m: i32,
+  table: Array[complex.Complex128],
+) -> unit {
+  let n = data.len();
+  let mut s = 0;
+  while s < n {
+    let mut j = 0;
+    while j < m {
+      let a = s + j;
+      if radix == 2 {
+        let t = data[a + m] * table[j];
+        let x0 = data[a];
+        data[a] = x0 + t;
+        data[a + m] = x0 - t;
+      } else {
+        if radix == 3 {
+          let t1 = data[a + m] * table[j * 2];
+          let t2 = data[a + 2 * m] * table[j * 2 + 1];
+          let y = butterfly3T128(data[a], t1, t2);
+          data[a] = y.0;
+          data[a + m] = y.1;
+          data[a + 2 * m] = y.2;
+        } else {
+          let t1 = data[a + m] * table[j * 4];
+          let t2 = data[a + 2 * m] * table[j * 4 + 1];
+          let t3 = data[a + 3 * m] * table[j * 4 + 2];
+          let t4 = data[a + 4 * m] * table[j * 4 + 3];
+          let y = butterfly5T128(data[a], t1, t2, t3, t4);
+          data[a] = y.0;
+          data[a + m] = y.1;
+          data[a + 2 * m] = y.2;
+          data[a + 3 * m] = y.3;
+          data[a + 4 * m] = y.4;
+        }
+      }
+      j += 1;
+    }
+    s += radix * m;
+  }
+  return;
+}
+
+// The complex128 transform core: permute once, run every stage. THE
+// INVERSE rides the identity `ifft(x) = conj(fft(conj(x)) / n)` — the
+// conjugations are exact sign flips and the butterflies stay the one
+// forward set, so both directions run the identical instruction
+// sequence over the identical tables and the scalar/SIMD bit law holds
+// by construction.
+fn runCore128(plan: FftPlanC128, mut data: Array[complex.Complex128]) -> unit {
+  let n = plan.n;
+  if plan.inverse {
+    let mut i = 0;
+    while i < n {
+      data[i] = data[i].conjugate();
+      i += 1;
+    }
+  }
+  let mut permuted: Array[complex.Complex128] = Array.new(
+    n,
+    complex.Complex128 { re: 0.0, im: 0.0 },
+  );
+  let mut i = 0;
+  while i < n {
+    permuted[plan.perm[i]] = data[i];
+    i += 1;
+  }
+  let mut k = 0;
+  while k < plan.stages.len() {
+    runStage128(permuted, plan.factors[k], stageSpan(plan.factors, k), plan.stages[k]);
+    k += 1;
+  }
+  let mut i = 0;
+  while i < n {
+    data[i] = permuted[i];
+    i += 1;
+  }
+  if plan.inverse {
+    let nf = n as f64;
+    let mut i = 0;
+    while i < n {
+      data[i] = complex.Complex128 { re: data[i].re / nf, im: -data[i].im / nf };
+      i += 1;
+    }
+  }
+  return;
+}
+
+// The product of the factors before stage k (the stage's sub-length m).
+fn stageSpan(factors: Array[i32], k: i32) -> i32 {
+  let mut m = 1;
+  let mut i = 0;
+  while i < k {
+    m *= factors[i];
+    i += 1;
+  }
+  m
+}
+
+// ================================================== the complex128 runs ---
+
+/// The complex transform in place over `data`, by the plan's direction:
+/// forward is `X[k] = sum_j x[j] * exp(-2*pi*i*j*k/n)`, inverse the
+/// conjugated sum with the 1/n scale. `data.len()` must equal the plan's
+/// length (`NdError.SizeMismatch(n, got)` otherwise) — a refused call
+/// writes nothing.
+pub fn transformC128(
+  plan: FftPlanC128,
+  mut data: Array[complex.Complex128],
+) -> Result[unit, storage.NdError] {
+  if data.len() != plan.n {
+    return Err(storage.NdError.SizeMismatch(plan.n, data.len()));
+  }
+  runCore128(plan, data);
+  Ok(())
+}
+
+// ================================================== the complex128 twins ---
+
+// The radix-3 butterfly in f32: butterfly3T128's law narrowed to the row
+// — the constants carried to f32, every product and sum in f32.
+fn butterfly3T64(
+  t0: complex.Complex64,
+  t1: complex.Complex64,
+  t2: complex.Complex64,
+) -> (complex.Complex64, complex.Complex64, complex.Complex64) {
+  let w3i = complex.Complex64 {
+    re: 0.0,
+    im: -0.86602540378443864676372317075293618347140262690519 as f32,
+  };
+  let sum = t1 + t2;
+  let diff = t1 - t2;
+  let tilted = w3i * diff;
+  let y0 = t0 + sum;
+  let base = t0 - sum * complex.Complex64 { re: 0.5, im: 0.0 };
+  let y1 = base + tilted;
+  let y2 = base - tilted;
+  (y0, y1, y2)
+}
+
+// The radix-5 butterfly in f32: butterfly5T128's law narrowed to the row.
+fn butterfly5T64(
+  t0: complex.Complex64,
+  t1: complex.Complex64,
+  t2: complex.Complex64,
+  t3: complex.Complex64,
+  t4: complex.Complex64,
+) -> (complex.Complex64, complex.Complex64, complex.Complex64, complex.Complex64, complex.Complex64) {
+  let w = complex.Complex64 {
+    re: 0.30901699437494742410229341718281905886015458990288 as f32,
+    im: -0.95105651629515357211643933337938214340569863412575021 as f32,
+  };
+  let w2 = complex.Complex64 {
+    re: -0.80901699437494742410229341718281905886015458990288 as f32,
+    im: -0.58778525229247312916870595463907276859765243764314598 as f32,
+  };
+  let w3 = complex.Complex64 {
+    re: -0.80901699437494742410229341718281905886015458990288 as f32,
+    im: 0.58778525229247312916870595463907276859765243764314598 as f32,
+  };
+  let w4 = complex.Complex64 {
+    re: 0.30901699437494742410229341718281905886015458990288 as f32,
+    im: 0.95105651629515357211643933337938214340569863412575021 as f32,
+  };
+  let y0 = t0 + t1 + t2 + t3 + t4;
+  let y1 = t0 + w * t1 + w2 * t2 + w3 * t3 + w4 * t4;
+  let y2 = t0 + w2 * t1 + w4 * t2 + w * t3 + w3 * t4;
+  let y3 = t0 + w3 * t1 + w * t2 + w4 * t3 + w2 * t4;
+  let y4 = t0 + w4 * t1 + w3 * t2 + w2 * t3 + w * t4;
+  (y0, y1, y2, y3, y4)
+}
+
+// One stage in place over the narrow row.
+fn runStage64(
+  mut data: Array[complex.Complex64],
+  radix: i32,
+  m: i32,
+  table: Array[complex.Complex64],
+) -> unit {
+  let n = data.len();
+  let mut s = 0;
+  while s < n {
+    let mut j = 0;
+    while j < m {
+      let a = s + j;
+      if radix == 2 {
+        let t = data[a + m] * table[j];
+        let x0 = data[a];
+        data[a] = x0 + t;
+        data[a + m] = x0 - t;
+      } else {
+        if radix == 3 {
+          let t1 = data[a + m] * table[j * 2];
+          let t2 = data[a + 2 * m] * table[j * 2 + 1];
+          let y = butterfly3T64(data[a], t1, t2);
+          data[a] = y.0;
+          data[a + m] = y.1;
+          data[a + 2 * m] = y.2;
+        } else {
+          let t1 = data[a + m] * table[j * 4];
+          let t2 = data[a + 2 * m] * table[j * 4 + 1];
+          let t3 = data[a + 3 * m] * table[j * 4 + 2];
+          let t4 = data[a + 4 * m] * table[j * 4 + 3];
+          let y = butterfly5T64(data[a], t1, t2, t3, t4);
+          data[a] = y.0;
+          data[a + m] = y.1;
+          data[a + 2 * m] = y.2;
+          data[a + 3 * m] = y.3;
+          data[a + 4 * m] = y.4;
+        }
+      }
+      j += 1;
+    }
+    s += radix * m;
+  }
+  return;
+}
+
+// The complex64 transform core: runCore128's law over the narrow row
+// (the same conj-conj-scale inverse identity).
+fn runCore64(plan: FftPlanC64, mut data: Array[complex.Complex64]) -> unit {
+  let n = plan.n;
+  if plan.inverse {
+    let mut i = 0;
+    while i < n {
+      data[i] = data[i].conjugate();
+      i += 1;
+    }
+  }
+  let mut permuted: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+  let mut i = 0;
+  while i < n {
+    permuted[plan.perm[i]] = data[i];
+    i += 1;
+  }
+  let mut k = 0;
+  while k < plan.stages.len() {
+    runStage64(permuted, plan.factors[k], stageSpan(plan.factors, k), plan.stages[k]);
+    k += 1;
+  }
+  let mut i = 0;
+  while i < n {
+    data[i] = permuted[i];
+    i += 1;
+  }
+  if plan.inverse {
+    let nf = n as f32;
+    let mut i = 0;
+    while i < n {
+      data[i] = complex.Complex64 { re: data[i].re / nf, im: -data[i].im / nf };
+      i += 1;
+    }
+  }
+  return;
+}
+
+/// The complex64 transform in place: `transformC128`'s law narrowed to
+/// the row (its own f32 bins, its own rounding, the same algorithm).
+pub fn transformC64(
+  plan: FftPlanC64,
+  mut data: Array[complex.Complex64],
+) -> Result[unit, storage.NdError] {
+  if data.len() != plan.n {
+    return Err(storage.NdError.SizeMismatch(plan.n, data.len()));
+  }
+  runCore64(plan, data);
+  Ok(())
+}
+
+// ================================================== the real f64 transforms ---
+
+/// The real forward transform: the n samples packed into the half-length
+/// complex sequence (even samples real, odd samples imaginary), the
+/// complex core, then the untangle into the `n/2 + 1` non-redundant
+/// bins. The plan must be a forward `planR64` of the input's length
+/// (`SizeMismatch` or the direction refusal otherwise); the answer
+/// allocates the fresh bin array and nothing else.
+pub fn forwardR64(
+  plan: FftPlanR64,
+  x: Array[f64],
+) -> Result[Array[complex.Complex128], storage.NdError] {
+  if plan.inverse {
+    return Err(storage.NdError.SizeMismatch(plan.n, -1));
+  }
+  if x.len() != plan.n {
+    return Err(storage.NdError.SizeMismatch(plan.n, x.len()));
+  }
+  let n = plan.n;
+  if n == 1 {
+    let mut one: Array[complex.Complex128] = Array.new(1, complex.Complex128 { re: 0.0, im: 0.0 });
+    one[0] = complex.Complex128 { re: x[0], im: 0.0 };
+    return Ok(one);
+  }
+  let m = n / 2;
+  let mut packed: Array[complex.Complex128] = Array.new(m, complex.Complex128 { re: 0.0, im: 0.0 });
+  let mut j = 0;
+  while j < m {
+    packed[j] = complex.Complex128 { re: x[2 * j], im: x[2 * j + 1] };
+    j += 1;
+  }
+  runCore128(plan.half, packed);
+  let mut out: Array[complex.Complex128] = Array.new(
+    m + 1,
+    complex.Complex128 { re: 0.0, im: 0.0 },
+  );
+  let half = complex.Complex128 { re: 0.5, im: 0.0 };
+  let negHalfI = complex.Complex128 { re: 0.0, im: -0.5 };
+  let mut k = 0;
+  while k <= m {
+    let mk = (m - k) % m;
+    let yk = packed[k % m];
+    let ymk = packed[mk];
+    let even = (yk + ymk.conjugate()) * half;
+    let odd = (yk - ymk.conjugate()) * negHalfI;
+    out[k] = even + plan.w[k] * odd;
+    k += 1;
+  }
+  Ok(out)
+}
+
+/// The real inverse transform: the `n/2 + 1` Hermitian spectrum bins
+/// packed back into the half-length complex sequence, the complex
+/// inverse core, the samples unpacked — the `forwardR64` route run
+/// backward, the round trip holding the stated bound. The plan must be
+/// an inverse `planR64` of the output's length.
+pub fn inverseR64(
+  plan: FftPlanR64,
+  z: Array[complex.Complex128],
+) -> Result[Array[f64], storage.NdError] {
+  if !plan.inverse {
+    return Err(storage.NdError.SizeMismatch(plan.n, -1));
+  }
+  if z.len() != plan.n / 2 + 1 {
+    return Err(storage.NdError.SizeMismatch(plan.n, z.len()));
+  }
+  let n = plan.n;
+  if n == 1 {
+    let mut one: Array[f64] = Array.new(1, 0.0);
+    one[0] = z[0].re;
+    return Ok(one);
+  }
+  let m = n / 2;
+  let mut packed: Array[complex.Complex128] = Array.new(m, complex.Complex128 { re: 0.0, im: 0.0 });
+  let half = complex.Complex128 { re: 0.5, im: 0.0 };
+  let halfI = complex.Complex128 { re: 0.0, im: 0.5 };
+  let mut k = 0;
+  while k < m {
+    let mk = (m - k) % m;
+    let zk = z[k];
+    let zmk = if k == 0 { z[m] } else { z[mk] };
+    let even = (zk + zmk.conjugate()) * half;
+    let odd = (zk - zmk.conjugate()) * halfI;
+    packed[k] = even + plan.w[k] * odd;
+    k += 1;
+  }
+  runCore128(plan.half, packed);
+  let mut out: Array[f64] = Array.new(n, 0.0);
+  let mut j = 0;
+  while j < m {
+    out[2 * j] = packed[j].re;
+    out[2 * j + 1] = packed[j].im;
+    j += 1;
+  }
+  Ok(out)
+}
+
+// ================================================== the real f32 transforms ---
+
+/// The real f32 forward transform: `forwardR64`'s law narrowed to the
+/// row (the Complex64 core, the f32 bins).
+pub fn forwardR32(
+  plan: FftPlanR32,
+  x: Array[f32],
+) -> Result[Array[complex.Complex64], storage.NdError] {
+  if plan.inverse {
+    return Err(storage.NdError.SizeMismatch(plan.n, -1));
+  }
+  if x.len() != plan.n {
+    return Err(storage.NdError.SizeMismatch(plan.n, x.len()));
+  }
+  let n = plan.n;
+  if n == 1 {
+    let mut one: Array[complex.Complex64] = Array.new(1, complex.Complex64 { re: 0.0, im: 0.0 });
+    one[0] = complex.Complex64 { re: x[0], im: 0.0 };
+    return Ok(one);
+  }
+  let m = n / 2;
+  let mut packed: Array[complex.Complex64] = Array.new(m, complex.Complex64 { re: 0.0, im: 0.0 });
+  let mut j = 0;
+  while j < m {
+    packed[j] = complex.Complex64 { re: x[2 * j], im: x[2 * j + 1] };
+    j += 1;
+  }
+  runCore64(plan.half, packed);
+  let mut out: Array[complex.Complex64] = Array.new(m + 1, complex.Complex64 { re: 0.0, im: 0.0 });
+  let half = complex.Complex64 { re: 0.5, im: 0.0 };
+  let negHalfI = complex.Complex64 { re: 0.0, im: -0.5 };
+  let mut k = 0;
+  while k <= m {
+    let mk = (m - k) % m;
+    let yk = packed[k % m];
+    let ymk = packed[mk];
+    let even = (yk + ymk.conjugate()) * half;
+    let odd = (yk - ymk.conjugate()) * negHalfI;
+    out[k] = even + plan.w[k] * odd;
+    k += 1;
+  }
+  Ok(out)
+}
+
+/// The real f32 inverse transform: `inverseR64`'s law narrowed to the
+/// row.
+pub fn inverseR32(
+  plan: FftPlanR32,
+  z: Array[complex.Complex64],
+) -> Result[Array[f32], storage.NdError] {
+  if !plan.inverse {
+    return Err(storage.NdError.SizeMismatch(plan.n, -1));
+  }
+  if z.len() != plan.n / 2 + 1 {
+    return Err(storage.NdError.SizeMismatch(plan.n, z.len()));
+  }
+  let n = plan.n;
+  if n == 1 {
+    let mut one: Array[f32] = Array.new(1, 0.0);
+    one[0] = z[0].re;
+    return Ok(one);
+  }
+  let m = n / 2;
+  let mut packed: Array[complex.Complex64] = Array.new(m, complex.Complex64 { re: 0.0, im: 0.0 });
+  let half = complex.Complex64 { re: 0.5, im: 0.0 };
+  let halfI = complex.Complex64 { re: 0.0, im: 0.5 };
+  let mut k = 0;
+  while k < m {
+    let mk = (m - k) % m;
+    let zk = z[k];
+    let zmk = if k == 0 { z[m] } else { z[mk] };
+    let even = (zk + zmk.conjugate()) * half;
+    let odd = (zk - zmk.conjugate()) * halfI;
+    packed[k] = even + plan.w[k] * odd;
+    k += 1;
+  }
+  runCore64(plan.half, packed);
+  let mut out: Array[f32] = Array.new(n, 0.0);
+  let mut j = 0;
+  while j < m {
+    out[2 * j] = packed[j].re;
+    out[2 * j + 1] = packed[j].im;
+    j += 1;
+  }
+  Ok(out)
+}
+
+// ========================================================= the plan cache ---
+
+/// The plan cache: keyed by length, direction and real-or-complex, one
+/// plan per key, built on first use and reused after. THE THREADS LAW:
+/// a heap object never crosses a thread, so each worker holds its own
+/// cache — one plan per worker by construction, never shared through a
+/// flag hand-off, the answers bit-identical at every worker count
+/// because the plan is a pure function of its key.
+pub struct FftCache {
+  c128: omap.Omap[i32, FftPlanC128],
+  c64: omap.Omap[i32, FftPlanC64],
+  r64: omap.Omap[i32, FftPlanR64],
+  r32: omap.Omap[i32, FftPlanR32],
+}
+
+/// A fresh, empty cache. Hold one per worker (or one per call site in a
+/// single-threaded program) and pass it to the cached transforms.
+pub fn newCache() -> FftCache {
+  let less = fn(a: i32, b: i32) -> bool {
+    a < b
+  };
+  FftCache {
+    c128: omap.new[i32, FftPlanC128](less),
+    c64: omap.new[i32, FftPlanC64](less),
+    r64: omap.new[i32, FftPlanR64](less),
+    r32: omap.new[i32, FftPlanR32](less),
+  }
+}
+
+// The cache key: length * 4 + direction * 2 + kind (complex 0, real 1).
+fn cacheKey(n: i32, inverse: bool, real: bool) -> i32 {
+  return n * 4 + if inverse { 2 } else { 0 } + if real { 1 } else { 0 };
+}
+
+/// The cached complex128 transform: the plan for (length, direction)
+/// built on first use, then `transformC128`. The refusal laws are the
+/// plan builder's and the transform's.
+pub fn cfft128(
+  mut cache: FftCache,
+  inverse: bool,
+  mut data: Array[complex.Complex128],
+) -> Result[unit, storage.NdError] {
+  let key = cacheKey(data.len(), inverse, false);
+  match cache.c128.get(key) {
+    Some(plan) => {
+      return transformC128(plan, data);
+    },
+    None => {},
+  }
+  let plan = planC128(data.len(), inverse)?;
+  cache.c128 = cache.c128.insert(key, plan);
+  match cache.c128.get(key) {
+    Some(p) => {
+      return transformC128(p, data);
+    },
+    None => {},
+  }
+  Err(storage.NdError.UnsupportedLength(data.len()))
+}
+
+/// The cached complex64 transform: `cfft128`'s law narrowed to the row.
+pub fn cfft64(
+  mut cache: FftCache,
+  inverse: bool,
+  mut data: Array[complex.Complex64],
+) -> Result[unit, storage.NdError] {
+  let key = cacheKey(data.len(), inverse, false);
+  match cache.c64.get(key) {
+    Some(plan) => {
+      return transformC64(plan, data);
+    },
+    None => {},
+  }
+  let plan = planC64(data.len(), inverse)?;
+  cache.c64 = cache.c64.insert(key, plan);
+  match cache.c64.get(key) {
+    Some(p) => {
+      return transformC64(p, data);
+    },
+    None => {},
+  }
+  Err(storage.NdError.UnsupportedLength(data.len()))
+}
+
+/// The cached real f64 forward transform: the forward plan built on
+/// first use, then `forwardR64`.
+pub fn rfft64(
+  mut cache: FftCache,
+  x: Array[f64],
+) -> Result[Array[complex.Complex128], storage.NdError] {
+  let key = cacheKey(x.len(), false, true);
+  match cache.r64.get(key) {
+    Some(plan) => {
+      return forwardR64(plan, x);
+    },
+    None => {},
+  }
+  let plan = planR64(x.len(), false)?;
+  cache.r64 = cache.r64.insert(key, plan);
+  match cache.r64.get(key) {
+    Some(p) => {
+      return forwardR64(p, x);
+    },
+    None => {},
+  }
+  Err(storage.NdError.UnsupportedLength(x.len()))
+}
+
+/// The cached real f64 inverse transform: the inverse plan built on
+/// first use, then `inverseR64`.
+pub fn irfft64(
+  mut cache: FftCache,
+  z: Array[complex.Complex128],
+) -> Result[Array[f64], storage.NdError] {
+  let key = cacheKey(2 * (z.len() - 1), true, true);
+  match cache.r64.get(key) {
+    Some(plan) => {
+      return inverseR64(plan, z);
+    },
+    None => {},
+  }
+  let plan = planR64(2 * (z.len() - 1), true)?;
+  cache.r64 = cache.r64.insert(key, plan);
+  match cache.r64.get(key) {
+    Some(p) => {
+      return inverseR64(p, z);
+    },
+    None => {},
+  }
+  Err(storage.NdError.UnsupportedLength(2 * (z.len() - 1)))
+}
+
+/// The cached real f32 forward transform: `rfft64`'s law narrowed to the
+/// row.
+pub fn rfft32(
+  mut cache: FftCache,
+  x: Array[f32],
+) -> Result[Array[complex.Complex64], storage.NdError] {
+  let key = cacheKey(x.len(), false, true);
+  match cache.r32.get(key) {
+    Some(plan) => {
+      return forwardR32(plan, x);
+    },
+    None => {},
+  }
+  let plan = planR32(x.len(), false)?;
+  cache.r32 = cache.r32.insert(key, plan);
+  match cache.r32.get(key) {
+    Some(p) => {
+      return forwardR32(p, x);
+    },
+    None => {},
+  }
+  Err(storage.NdError.UnsupportedLength(x.len()))
+}
+
+/// The cached real f32 inverse transform: `irfft64`'s law narrowed to
+/// the row.
+pub fn irfft32(
+  mut cache: FftCache,
+  z: Array[complex.Complex64],
+) -> Result[Array[f32], storage.NdError] {
+  let key = cacheKey(2 * (z.len() - 1), true, true);
+  match cache.r32.get(key) {
+    Some(plan) => {
+      return inverseR32(plan, z);
+    },
+    None => {},
+  }
+  let plan = planR32(2 * (z.len() - 1), true)?;
+  cache.r32 = cache.r32.insert(key, plan);
+  match cache.r32.get(key) {
+    Some(p) => {
+      return inverseR32(p, z);
+    },
+    None => {},
+  }
+  Err(storage.NdError.UnsupportedLength(2 * (z.len() - 1)))
+}
