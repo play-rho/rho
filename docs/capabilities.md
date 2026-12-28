@@ -200,6 +200,12 @@ declaring the package.
 | `densei64` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `storage` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
+### @rho-libs/tensors
+
+| Unit | pure | simd | relaxed-simd | threads | tail-call | exception-handling | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | midi | crypto | console | stream | env | process | debug | net | wasi-streams | wasi-fs | wasi-poll |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `tensors` | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+
 ## The columns
 
 - **pure** — no capability recorded: the unit instantiates from the empty import object. The capability test pins it: every unit marked pure here compiles under `features = []` and instantiates from `{}`.

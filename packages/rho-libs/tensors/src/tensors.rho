@@ -384,6 +384,9 @@ pub trait TensorCell: protocol.Cell {
 
 // ------------------------------------------------------------- f64 row ---
 
+/// The f64 row: the IEEE-754 bit pattern little-endian over eight bytes,
+/// one storage slot per cell — `toBits`/`fromBits` carry the pattern
+/// verbatim, NaN payload included.
 impl TensorCell for f64 {
   fn zeroSlot() -> f64 {
     return 0.0;
@@ -404,6 +407,8 @@ impl TensorCell for f64 {
 
 // ------------------------------------------------------------- f32 row ---
 
+/// The f32 row: the IEEE-754 bit pattern little-endian over four bytes,
+/// one storage slot per cell.
 impl TensorCell for f32 {
   fn zeroSlot() -> f32 {
     return 0.0f32;
@@ -424,6 +429,9 @@ impl TensorCell for f32 {
 
 // ------------------------------------------------------------- f16 row ---
 
+/// The f16 row: the half-precision bit pattern little-endian over two
+/// bytes, one storage slot per cell — the bits are masked to the low 16
+/// before the two bytes go out.
 impl TensorCell for f16 {
   fn zeroSlot() -> f16 {
     return f16.fromF32(0.0);
@@ -446,6 +454,8 @@ impl TensorCell for f16 {
 
 // ------------------------------------------------------------ bf16 row ---
 
+/// The bf16 row: the truncated-bfloat bit pattern little-endian over two
+/// bytes, one storage slot per cell.
 impl TensorCell for bf16 {
   fn zeroSlot() -> bf16 {
     return bf16.fromF32(0.0);
@@ -468,6 +478,9 @@ impl TensorCell for bf16 {
 
 // -------------------------------------------------------- the f8 rows ---
 
+/// The FP8 e4m3 row: the pattern's `bits` byte carried verbatim in and
+/// out — the byte is the whole cell's file form — one storage slot per
+/// cell.
 impl TensorCell for markers.F8e4m3 {
   fn zeroSlot() -> byte {
     return 0byte;
@@ -486,6 +499,9 @@ impl TensorCell for markers.F8e4m3 {
   }
 }
 
+/// The FP8 e5m2 row: the pattern's `bits` byte carried verbatim in and
+/// out — the byte is the whole cell's file form — one storage slot per
+/// cell.
 impl TensorCell for markers.F8e5m2 {
   fn zeroSlot() -> byte {
     return 0byte;
@@ -506,6 +522,8 @@ impl TensorCell for markers.F8e5m2 {
 
 // ---------------------------------------------------- the integer rows ---
 
+/// The i64 row: two's complement little-endian over eight bytes (the
+/// unsigned carry does the byte work), one storage slot per cell.
 impl TensorCell for i64 {
   fn zeroSlot() -> i64 {
     return 0;
@@ -524,6 +542,8 @@ impl TensorCell for i64 {
   }
 }
 
+/// The i32 row: two's complement little-endian over four bytes, one
+/// storage slot per cell.
 impl TensorCell for i32 {
   fn zeroSlot() -> i32 {
     return 0;
@@ -542,6 +562,8 @@ impl TensorCell for i32 {
   }
 }
 
+/// The i16 row: two's complement little-endian over two bytes — two
+/// storage slots per cell, the byte-window rows' slot law.
 impl TensorCell for i16 {
   fn zeroSlot() -> byte {
     return 0byte;
@@ -562,6 +584,8 @@ impl TensorCell for i16 {
   }
 }
 
+/// The i8 row: one byte, the read reinterpreted through the wrap cast,
+/// one storage slot per cell.
 impl TensorCell for i8 {
   fn zeroSlot() -> byte {
     return 0byte;
@@ -580,6 +604,8 @@ impl TensorCell for i8 {
   }
 }
 
+/// The u64 row: unsigned little-endian over eight bytes, one storage
+/// slot per cell.
 impl TensorCell for u64 {
   fn zeroSlot() -> u64 {
     return 0u64;
@@ -598,6 +624,8 @@ impl TensorCell for u64 {
   }
 }
 
+/// The u32 row: unsigned little-endian over four bytes, one storage
+/// slot per cell.
 impl TensorCell for u32 {
   fn zeroSlot() -> u32 {
     return 0u32;
@@ -616,6 +644,8 @@ impl TensorCell for u32 {
   }
 }
 
+/// The u16 row: unsigned little-endian over two bytes — two storage
+/// slots per cell, the byte-window rows' slot law.
 impl TensorCell for u16 {
   fn zeroSlot() -> byte {
     return 0byte;
@@ -636,6 +666,7 @@ impl TensorCell for u16 {
   }
 }
 
+/// The byte row: the byte itself, verbatim, one storage slot per cell.
 impl TensorCell for byte {
   fn zeroSlot() -> byte {
     return 0byte;
@@ -656,6 +687,8 @@ impl TensorCell for byte {
 
 // ------------------------------------------------------- the mask row ---
 
+/// The mask row: one byte per cell, stored 0 or 1, any non-zero byte
+/// reading true — one storage slot per cell.
 impl TensorCell for bool {
   fn zeroSlot() -> byte {
     return 0byte;
