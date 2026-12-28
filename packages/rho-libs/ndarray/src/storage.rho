@@ -6,8 +6,17 @@
 /// allocation serial, and nothing else) and the non-owning span of the
 /// shared memory (a `NdSpan` of the kernels' shared area). The owning case
 /// is the one every constructor today builds; the shared case compiles,
-/// validates its shape and byte length, and answers the typed error on
-/// every cell door until the threads arms' span doors land.
+/// validates its shape and byte length at `fromShared`, and carries the
+/// arena's lifetime law — every access checks the span's hand-out
+/// generation against the arena's frame base first, a stale span answering
+/// `SpanStale` at the typed doors (and the invariant trap at the trapping
+/// bracket doors), never a dangling access. The Real rows' cells read and
+/// write IN PLACE over a live span (`array.sharedGet`/`array.sharedSet`
+/// and their flat twins, through kernels/shared's typed loads and stores);
+/// the doors that need the cells as one `Array` — the copy-out doors, the
+/// bulk walks, the borrowing accessors, `pin` — answer `NotPinnable` over
+/// a live span, because the span's bytes belong to the arena and the
+/// workers may write them.
 ///
 /// THE SERIAL LAW. A buffer's `serial` is the allocation counter's value
 /// at the buffer's birth, read through `std/memory.allocations()` once per

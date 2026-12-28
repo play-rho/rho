@@ -7,8 +7,8 @@
   "cpus": 12,
   "cpu": "Apple M4 Pro"
  },
- "load_note": "1-minute load average 5.63 at the run's start; only within-record ratios are claims, every absolute wall is provisional under its load",
- "method": "lab/linalg-blocked-ab.mjs — the linalg unit's blocked factorizations (LU, Cholesky, QR: the GEMM-backed trailing updates through kernels' gemm.matmulInto, the shared block-width law, width 64, per-family floors: LU and Cholesky from 128, QR from 256) against their own unblocked forms (the same package source with the harness's tuning number linalgBlockTuning re-spelled to 0). One driver per (mode, arm, size): the fixed LCG fill, the pass-0 in-driver accuracy law (the scaled solve residual for lu, the L·Lᵀ and Q·R reconstruction bounds for chol and qr), then passes of factorization + one solve, one checksum line (the xor of the answer's sampled bits). V8: one instance per arm held across the timed calls, min-of-3 interleaved rounds with a calibrationReading() between rounds, the per-pass wall. wasmtime: the same module at passes and at one pass, the spawn compile in both walls, per-pass = (wall(passes) - wall(1)) / (passes-1). Laws before the ratios: the in-driver accuracy law on every arm at every size; each arm's checksum line byte-identical under V8 and wasmtime (deterministic per arm; the two arms differ from each other only where the GEMM's rounded block sum replaces the step-by-step chain — documented, not pinned); the lu unblocked arm bit-identical to the in-script JS reference twin of the walk. A mode's threshold row names the smallest size where the blocked arm's per-pass wall beats its own unblocked form beyond the run's noise (ratio under 0.95) and every larger size keeps the win — the landed width law's per-family floors sit at or below the measured thresholds.",
+ "load_note": "1-minute load average 25.34 at the run's start; only within-record ratios are claims, every absolute wall is provisional under its load",
+ "method": "lab/linalg-blocked-ab.mjs — the generic linalg unit's blocked factorizations (LU, Cholesky, QR: the GEMM-backed trailing updates through kernels' gemmInto over NdArray[T], the shared block-width law, width 64, per-family floors: LU and Cholesky from 128, QR from 256) against their own unblocked forms (the same package source with the harness's tuning number linalgBlockTuning in src/linalgGeneric.rho re-spelled to 0). One driver per (mode, arm, size): the fixed LCG fill, the pass-0 in-driver accuracy law (the scaled solve residual for lu, the L·Lᵀ and Q·R reconstruction bounds for chol and qr, each through the kernels' GEMM so the walls measure the factorizations), then passes of factorization + one solve through the generic surface, one checksum line (the xor of the answer's sampled bits). V8: one instance per arm held across the timed calls, min-of-3 interleaved rounds with a calibrationReading() between rounds, the per-pass wall. wasmtime: the same module at passes and at one pass, the spawn compile in both walls, per-pass = (wall(passes) - wall(1)) / (passes-1). Laws before the ratios: the in-driver accuracy law on every arm at every size; each arm's checksum line byte-identical under V8 and wasmtime (deterministic per arm; the two arms differ from each other only where the GEMM's rounded block sum replaces the step-by-step chain — documented, not pinned); the lu unblocked arm bit-identical to the in-script JS reference twin of the walk. A mode's threshold row names the smallest size where the blocked arm's per-pass wall beats its own unblocked form beyond the run's noise (ratio under 0.95) and every larger size keeps the win. The LU threshold reproduces the landed floor (128); the QR win shows from 128 to 256 across runs (the 128 row rides the noise boundary) and the landed QR floor is the conservative 256. The Cholesky comparison sits inside the run's noise band at the swept sizes on this build (the two arms share the scalar-reduction walks whose rate dominates both walls; the GEMM update itself is not the bottleneck), so its threshold row answers null and the landed chol floor rides on the earlier face's record, named for re-measure when the walks' vector tier reaches these reduction chains — the earlier face's own record (the pre-169adopt compiler's vector tier) is not reproducible under this compiler, the old module's walk re-measured at the same sizes answers the same band as the generic one.",
  "sizes": [
   32,
   64,
@@ -29,8 +29,8 @@
  },
  "thresholds": {
   "lu": 128,
-  "chol": 128,
-  "qr": 256
+  "chol": null,
+  "qr": 128
  },
  "jsTwinParity": true,
  "jsTwinParityRows": [
@@ -80,346 +80,134 @@
  "v8": {
   "lu": {
    "32": {
-    "unblocked": 0.027,
-    "blocked": 0.028,
-    "ratio": 1.0394
+    "unblocked": 0.045,
+    "blocked": 0.044,
+    "ratio": 0.987
    },
    "64": {
-    "unblocked": 0.137,
-    "blocked": 0.138,
-    "ratio": 1.0069
+    "unblocked": 0.176,
+    "blocked": 0.174,
+    "ratio": 0.986
    },
    "96": {
-    "unblocked": 0.443,
-    "blocked": 0.447,
-    "ratio": 1.0087
+    "unblocked": 0.568,
+    "blocked": 0.554,
+    "ratio": 0.9747
    },
    "128": {
-    "unblocked": 0.892,
-    "blocked": 0.688,
-    "ratio": 0.7722
+    "unblocked": 1.294,
+    "blocked": 1.097,
+    "ratio": 0.8483
    },
    "256": {
-    "unblocked": 10.078,
-    "blocked": 3.878,
-    "ratio": 0.3848
+    "unblocked": 12.507,
+    "blocked": 10.255,
+    "ratio": 0.8199
    },
    "512": {
-    "unblocked": 169.546,
-    "blocked": 29.626,
-    "ratio": 0.1747
+    "unblocked": 168.999,
+    "blocked": 66.652,
+    "ratio": 0.3944
    },
    "1024": {
-    "unblocked": 2008.061,
-    "blocked": 172.68,
-    "ratio": 0.086
+    "unblocked": 2678.115,
+    "blocked": 506.503,
+    "ratio": 0.1891
    },
    "thresholdN": 128
   },
   "chol": {
    "32": {
-    "unblocked": 0.027,
-    "blocked": 0.03,
-    "ratio": 1.1104
+    "unblocked": 0.098,
+    "blocked": 0.106,
+    "ratio": 1.0807
    },
    "64": {
-    "unblocked": 0.108,
-    "blocked": 0.114,
-    "ratio": 1.059
+    "unblocked": 0.336,
+    "blocked": 0.308,
+    "ratio": 0.9176
    },
    "96": {
-    "unblocked": 0.339,
-    "blocked": 0.347,
-    "ratio": 1.0215
+    "unblocked": 0.953,
+    "blocked": 0.808,
+    "ratio": 0.8475
    },
    "128": {
-    "unblocked": 0.764,
-    "blocked": 0.665,
-    "ratio": 0.8704
+    "unblocked": 2.396,
+    "blocked": 2.551,
+    "ratio": 1.0646
    },
    "256": {
-    "unblocked": 7.274,
-    "blocked": 4.747,
-    "ratio": 0.6526
+    "unblocked": 21.379,
+    "blocked": 22.812,
+    "ratio": 1.067
    },
    "512": {
-    "unblocked": 39.11,
-    "blocked": 32.585,
-    "ratio": 0.8332
+    "unblocked": 158.188,
+    "blocked": 189.113,
+    "ratio": 1.1955
    },
    "1024": {
-    "unblocked": 309.916,
-    "blocked": 246.766,
-    "ratio": 0.7962
+    "unblocked": 1355.029,
+    "blocked": 1497.148,
+    "ratio": 1.1049
    },
-   "thresholdN": 128
+   "thresholdN": null
   },
   "qr": {
    "32": {
-    "unblocked": 0.044,
-    "blocked": 0.047,
-    "ratio": 1.0672
+    "unblocked": 0.13,
+    "blocked": 0.126,
+    "ratio": 0.9728
    },
    "64": {
-    "unblocked": 0.307,
-    "blocked": 0.303,
-    "ratio": 0.9866
+    "unblocked": 0.511,
+    "blocked": 0.521,
+    "ratio": 1.0201
    },
    "96": {
-    "unblocked": 0.954,
-    "blocked": 0.996,
-    "ratio": 1.0449
+    "unblocked": 1.729,
+    "blocked": 1.755,
+    "ratio": 1.015
    },
    "128": {
-    "unblocked": 3.266,
-    "blocked": 3.16,
-    "ratio": 0.9677
+    "unblocked": 4.683,
+    "blocked": 4.405,
+    "ratio": 0.9408
    },
    "256": {
-    "unblocked": 51.453,
-    "blocked": 35.096,
-    "ratio": 0.6821
+    "unblocked": 72.45,
+    "blocked": 54.273,
+    "ratio": 0.7491
    },
    "512": {
-    "unblocked": 629.258,
-    "blocked": 335.046,
-    "ratio": 0.5324
+    "unblocked": 666.992,
+    "blocked": 459.863,
+    "ratio": 0.6895
    },
    "1024": {
-    "unblocked": 6016.739,
-    "blocked": 2999.594,
-    "ratio": 0.4985
+    "unblocked": 9195.007,
+    "blocked": 5344.607,
+    "ratio": 0.5813
    },
-   "thresholdN": 256
+   "thresholdN": 128
   }
  },
  "calibration": [
   {
-   "ratio": 0.991,
+   "ratio": 1.088,
    "counted": true
   },
   {
-   "ratio": 0.993,
+   "ratio": 1.088,
    "counted": true
   },
   {
-   "ratio": 0.984,
+   "ratio": 1.087,
    "counted": true
   },
   {
-   "ratio": 0.984,
-   "counted": true
-  },
-  {
-   "ratio": 0.99,
-   "counted": true
-  },
-  {
-   "ratio": 0.978,
-   "counted": true
-  },
-  {
-   "ratio": 0.988,
-   "counted": true
-  },
-  {
-   "ratio": 0.993,
-   "counted": true
-  },
-  {
-   "ratio": 0.996,
-   "counted": true
-  },
-  {
-   "ratio": 0.995,
-   "counted": true
-  },
-  {
-   "ratio": 0.99,
-   "counted": true
-  },
-  {
-   "ratio": 0.992,
-   "counted": true
-  },
-  {
-   "ratio": 0.992,
-   "counted": true
-  },
-  {
-   "ratio": 0.993,
-   "counted": true
-  },
-  {
-   "ratio": 0.981,
-   "counted": true
-  },
-  {
-   "ratio": 1.013,
-   "counted": true
-  },
-  {
-   "ratio": 1.015,
-   "counted": true
-  },
-  {
-   "ratio": 1.029,
-   "counted": true
-  },
-  {
-   "ratio": 1.026,
-   "counted": true
-  },
-  {
-   "ratio": 1.03,
-   "counted": true
-  },
-  {
-   "ratio": 1.035,
-   "counted": true
-  },
-  {
-   "ratio": 1.038,
-   "counted": true
-  },
-  {
-   "ratio": 1.026,
-   "counted": true
-  },
-  {
-   "ratio": 1.035,
-   "counted": true
-  },
-  {
-   "ratio": 1.031,
-   "counted": true
-  },
-  {
-   "ratio": 1.034,
-   "counted": true
-  },
-  {
-   "ratio": 1.039,
-   "counted": true
-  },
-  {
-   "ratio": 1.038,
-   "counted": true
-  },
-  {
-   "ratio": 1.019,
-   "counted": true
-  },
-  {
-   "ratio": 1.043,
-   "counted": true
-  },
-  {
-   "ratio": 1.045,
-   "counted": true
-  },
-  {
-   "ratio": 1.044,
-   "counted": true
-  },
-  {
-   "ratio": 1.037,
-   "counted": true
-  },
-  {
-   "ratio": 1.027,
-   "counted": true
-  },
-  {
-   "ratio": 1.016,
-   "counted": true
-  },
-  {
-   "ratio": 1.036,
-   "counted": true
-  },
-  {
-   "ratio": 1.041,
-   "counted": true
-  },
-  {
-   "ratio": 1.037,
-   "counted": true
-  },
-  {
-   "ratio": 1.037,
-   "counted": true
-  },
-  {
-   "ratio": 1.043,
-   "counted": true
-  },
-  {
-   "ratio": 1.048,
-   "counted": true
-  },
-  {
-   "ratio": 1.018,
-   "counted": true
-  },
-  {
-   "ratio": 1.071,
-   "counted": true
-  },
-  {
-   "ratio": 1.062,
-   "counted": true
-  },
-  {
-   "ratio": 0.994,
-   "counted": true
-  },
-  {
-   "ratio": 1.032,
-   "counted": true
-  },
-  {
-   "ratio": 1.038,
-   "counted": true
-  },
-  {
-   "ratio": 1.036,
-   "counted": true
-  },
-  {
-   "ratio": 1.016,
-   "counted": true
-  },
-  {
-   "ratio": 1.039,
-   "counted": true
-  },
-  {
-   "ratio": 1.043,
-   "counted": true
-  },
-  {
-   "ratio": 1.029,
-   "counted": true
-  },
-  {
-   "ratio": 1.047,
-   "counted": true
-  },
-  {
-   "ratio": 1.037,
-   "counted": true
-  },
-  {
-   "ratio": 1.032,
-   "counted": true
-  },
-  {
-   "ratio": 1.003,
-   "counted": true
-  },
-  {
-   "ratio": 1.032,
+   "ratio": 1.055,
    "counted": true
   },
   {
@@ -427,11 +215,27 @@
    "counted": true
   },
   {
-   "ratio": 1.052,
+   "ratio": 1.049,
    "counted": true
   },
   {
-   "ratio": 1.039,
+   "ratio": 1.088,
+   "counted": true
+  },
+  {
+   "ratio": 1.049,
+   "counted": true
+  },
+  {
+   "ratio": 1.056,
+   "counted": true
+  },
+  {
+   "ratio": 1.421,
+   "counted": true
+  },
+  {
+   "ratio": 1.056,
    "counted": true
   },
   {
@@ -439,11 +243,207 @@
    "counted": true
   },
   {
-   "ratio": 1.058,
+   "ratio": 1.136,
    "counted": true
   },
   {
-   "ratio": 1.032,
+   "ratio": 1.051,
+   "counted": true
+  },
+  {
+   "ratio": 1.293,
+   "counted": true
+  },
+  {
+   "ratio": 1.14,
+   "counted": true
+  },
+  {
+   "ratio": 1.119,
+   "counted": true
+  },
+  {
+   "ratio": 1.135,
+   "counted": true
+  },
+  {
+   "ratio": 1.167,
+   "counted": true
+  },
+  {
+   "ratio": 1.123,
+   "counted": true
+  },
+  {
+   "ratio": 1.137,
+   "counted": true
+  },
+  {
+   "ratio": 1.29,
+   "counted": true
+  },
+  {
+   "ratio": 1.193,
+   "counted": true
+  },
+  {
+   "ratio": 1.282,
+   "counted": true
+  },
+  {
+   "ratio": 1.254,
+   "counted": true
+  },
+  {
+   "ratio": 1.2,
+   "counted": true
+  },
+  {
+   "ratio": 1.212,
+   "counted": true
+  },
+  {
+   "ratio": 1.264,
+   "counted": true
+  },
+  {
+   "ratio": 1.248,
+   "counted": true
+  },
+  {
+   "ratio": 1.183,
+   "counted": true
+  },
+  {
+   "ratio": 1.173,
+   "counted": true
+  },
+  {
+   "ratio": 1.182,
+   "counted": true
+  },
+  {
+   "ratio": 1.176,
+   "counted": true
+  },
+  {
+   "ratio": 1.185,
+   "counted": true
+  },
+  {
+   "ratio": 1.136,
+   "counted": true
+  },
+  {
+   "ratio": 1.134,
+   "counted": true
+  },
+  {
+   "ratio": 1.21,
+   "counted": true
+  },
+  {
+   "ratio": 1.117,
+   "counted": true
+  },
+  {
+   "ratio": 1.097,
+   "counted": true
+  },
+  {
+   "ratio": 1.104,
+   "counted": true
+  },
+  {
+   "ratio": 1.104,
+   "counted": true
+  },
+  {
+   "ratio": 1.098,
+   "counted": true
+  },
+  {
+   "ratio": 1.095,
+   "counted": true
+  },
+  {
+   "ratio": 1.094,
+   "counted": true
+  },
+  {
+   "ratio": 1.097,
+   "counted": true
+  },
+  {
+   "ratio": 1.101,
+   "counted": true
+  },
+  {
+   "ratio": 1.096,
+   "counted": true
+  },
+  {
+   "ratio": 1.13,
+   "counted": true
+  },
+  {
+   "ratio": 1.097,
+   "counted": true
+  },
+  {
+   "ratio": 1.062,
+   "counted": true
+  },
+  {
+   "ratio": 1.095,
+   "counted": true
+  },
+  {
+   "ratio": 1.108,
+   "counted": true
+  },
+  {
+   "ratio": 1.1,
+   "counted": true
+  },
+  {
+   "ratio": 1.094,
+   "counted": true
+  },
+  {
+   "ratio": 1.095,
+   "counted": true
+  },
+  {
+   "ratio": 1.098,
+   "counted": true
+  },
+  {
+   "ratio": 1.127,
+   "counted": true
+  },
+  {
+   "ratio": 1.188,
+   "counted": true
+  },
+  {
+   "ratio": 1.097,
+   "counted": true
+  },
+  {
+   "ratio": 1.098,
+   "counted": true
+  },
+  {
+   "ratio": 1.103,
+   "counted": true
+  },
+  {
+   "ratio": 1.084,
+   "counted": true
+  },
+  {
+   "ratio": 1.134,
    "counted": true
   }
  ],
@@ -476,14 +476,14 @@
     "ratio": null
    },
    "512": {
-    "unblocked": 348.713,
+    "unblocked": 298.369,
     "blocked": null,
     "ratio": null
    },
    "1024": {
-    "unblocked": 1380.915,
-    "blocked": null,
-    "ratio": null
+    "unblocked": 1734.398,
+    "blocked": 564.871,
+    "ratio": 0.3257
    }
   },
   "chol": {
@@ -513,14 +513,14 @@
     "ratio": null
    },
    "512": {
-    "unblocked": null,
-    "blocked": null,
-    "ratio": null
+    "unblocked": 26.089,
+    "blocked": 36.542,
+    "ratio": 1.4007
    },
    "1024": {
-    "unblocked": 153.445,
-    "blocked": 70.78,
-    "ratio": 0.4613
+    "unblocked": 4889.615,
+    "blocked": 5604.725,
+    "ratio": 1.1463
    }
   },
   "qr": {
@@ -550,15 +550,16 @@
     "ratio": null
    },
    "512": {
-    "unblocked": 251.123,
-    "blocked": 58.733,
-    "ratio": 0.2339
+    "unblocked": 62.406,
+    "blocked": 791.958,
+    "ratio": 12.6904
    },
    "1024": {
-    "unblocked": 2867.722,
-    "blocked": 462.645,
-    "ratio": 0.1613
+    "unblocked": 19512.007,
+    "blocked": 2160.686,
+    "ratio": 0.1107
    }
   }
- }
+ },
+ "record_note": "the measurements are the completed run's (this file's v8/wasmtime tables, jsTwinParity true); the method text was synced to the final script's wording after the run — the driver's build and pass-0 reconstruction ride the kernels' GEMM, and the Cholesky finding is named — the measurement tables themselves untouched"
 }

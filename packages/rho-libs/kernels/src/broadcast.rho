@@ -796,7 +796,7 @@ pub fn divInto[T: protocol.Dtype](
     let mut offB = 0;
     let mut g = 0;
     while g < n {
-      if ops.divBadT[T](T.loadScalar(a, offA), T.loadScalar(b, offB)) {
+      if T.divRefusal(T.loadScalar(a, offA), T.loadScalar(b, offB)) {
         return Err(vector.KerErr.DivZero(g));
       }
       let mut k = rank - 1;

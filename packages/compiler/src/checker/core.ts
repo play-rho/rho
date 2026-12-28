@@ -137,6 +137,13 @@ export interface LocalVar {
   /** Unique id, keying captures and once-only diagnostics per binding. */
   id: number;
   /**
+   * The written name, kept past the scope's pop: the diagnostics that name
+   * a root owner after its block ended still speak the binding's spelling
+   * (the live-scope probe in `nameOfLocal` answers only while the declaring
+   * scope is on the stack).
+   */
+  name?: string;
+  /**
    * True after a closure captured this struct/enum variable by move — or a
    * slice view was taken of this `Array`/`Bytes` binding (the slice's move
    * law, `movedKind` names which). The object's ownership stays where it was
@@ -1752,6 +1759,18 @@ export interface Checker {
   refuseSlicePlacement(t: RhoType, span: Span, carrier: SliceCarrier): boolean;
   refuseSliceReturnType(t: RhoType, span: Span, traitName?: string): void;
   sliceViewInfo(expr: Expr): { scope: number; roots: LocalVar[] } | undefined;
+  /**
+   * The slice-value escape law, at one slice-typed composite value crossing
+   * out of the block that owns its root (an if/else join, an `if let` join, a
+   * match join, a bare block expression's value): the value's view chain must
+   * root at bindings of the receiving scope or shallower — the block's own
+   * bindings die when the expression ends, and the view holds no reference of
+   * its own, so a deeper-rooted value borrows a region already dropped. The
+   * law refuses (E0221, the message naming the owning block, the escape and
+   * the borrow law) and answers `error` so the enclosing join stays silent.
+   * A legal value passes through unchanged.
+   */
+  refuseSliceValueEscape(expr: Expr, type: RhoType, span: Span, construct: string): RhoType;
   enforceSliceReturnLaw(value: Expr, span: Span): void;
   recordSliceCallResult(expr: CallExpr, sig: FnSignature, allArgs: Expr[], displayName?: string): void;
   ownerRootBinding(expr: Expr): LocalVar | undefined;

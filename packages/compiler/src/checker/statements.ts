@@ -306,8 +306,11 @@ return class extends Base {
     // re-slice or copy through it compares against the ROOT owner's scope
     // (the outlives law holds through the whole view chain, not just one
     // hop). A fresh `let` never refuses here: the declaring scope contains
-    // the statement, and the source's owner scope contains the declaring
-    // scope by name visibility.
+    // the statement, and any value-channel crossing inside the initializer
+    // (an if/else value, a match value, a bare block, a loop break handing
+    // a deeper-rooted view outward) already refused at the expression
+    // itself — `refuseSliceValueEscape` and the break-value law — so the
+    // recorded owner scope is never deeper than this binding's own.
     if (isSlice(bindingType)) {
       const declared = this.lookupLocalInCurrentScope(stmt.name);
       const info = this.sliceViewInfo(stmt.init);
@@ -2529,6 +2532,15 @@ return class extends Base {
     }
     const valueDiagsBefore = this.diagnostics.length;
     const valueType = this.checkExpr(stmt.value, record.expected);
+    // The break-value escape law: a slice-typed break value rooted at a
+    // binding of the loop body (or deeper) escapes the body's scope — the
+    // iteration's blocks end before the loop's value is observed, and the
+    // view holds no reference of its own, so the loop's value would borrow
+    // a region already dropped. The law compares against the loop
+    // expression's own scope — the depth `loopScopes` recorded when the
+    // loop was entered (the enclosing scope the body sits one inside of).
+    // Only a valued bare break reaches here (a labeled break carries no
+    // value), and its target is the innermost loop — the stack's last entry.
     // A lone identifier that resolves to nothing speaks in the label voice:
     // the parse resolved it as the value (no enclosing loop carries the
     // name), so a typo'd label surfaces as an undefined variable — re-voice
@@ -2543,6 +2555,25 @@ return class extends Base {
         `'break' label '${stmt.value.name}' names no enclosing loop; write the label before a 'while', 'loop' or 'for' as 'label: while ...' to target it — a lone identifier that names no label is the value the break hands out`;
     }
     const valueErrored = this.diagnostics.length > valueDiagsBefore;
+    if (!valueErrored && isSlice(valueType) && this.loopScopes.length > 0) {
+      const info = this.sliceViewInfo(stmt.value);
+      const loopScope = this.loopScopes[this.loopScopes.length - 1]!;
+      if (info === undefined || info.scope > loopScope) {
+        const law =
+          "a slice borrows the owner's buffer, and the borrow may not outlive the owner's scope";
+        const who =
+          info !== undefined && info.roots.length > 0
+            ? ` the view roots at ${info.roots.map((r) => `'${this.nameOfLocal(r)}'`).join(", ")},`
+            : "";
+        this.error(
+          `cannot hand this slice value out of the loop:${who} the binding lives in the loop body's own scope, the body ends with the iteration, and the view holds no reference of its own — the loop's value would borrow a region already dropped (E0221: ${law}). Make one root slice before the loop and break a re-slice of it, or declare the owner binding outside the loop`,
+          stmt.value.span,
+          "E0221",
+        );
+        record.joinType = { kind: "error" };
+        return;
+      }
+    }
     if (record.joinType === undefined) {
       // A break value that already reported its own refusal poisons the
       // join: the loop answers `error`, so the enclosing position's own

@@ -252,7 +252,7 @@ function unitFn(name: string, locals: IrLocal[], body: IrFunc["body"]): IrModule
   return {
     structs: [],
     enums: [],
-    stringPool: { bytes: new Uint8Array(), entries: new Map() },
+    stringPool: { bytes: new Uint8Array(0), entries: new Map() },
     heapStart: 0,
     funcs: [
       {

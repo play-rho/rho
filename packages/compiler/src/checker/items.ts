@@ -2219,58 +2219,6 @@ return class extends Base {
   }
 
   /**
-   * The owner information of a slice-valued expression — the resolver the
-   * whole slice-return law shares. A slice expr reads its recorded root (direct
-   * and field-path views set it; re-slices inherit), a slice-typed binding
-   * reads its own inherited pair, a slice-valued call result reads the
-   * call's recorded scope, and an `if` value resolves BOTH arms (the roots
-   * unite; the scope is the more restrictive). Undefined means the chain's
-   * owner is unknown — the shape the return law refuses ("cannot prove the
-   * view's root owner").
-   */
-  sliceViewInfo(expr: Expr): { scope: number; roots: LocalVar[] } | undefined {
-    if (expr.kind === "SliceExpr") {
-      const scope = this.sliceOwnerScopes.get(expr);
-      if (scope === undefined) return undefined;
-      return { scope, roots: this.sliceRootOwners.get(expr) ?? [] };
-    }
-    if (expr.kind === "IdentExpr") {
-      const local = this.lookupLocal(expr.name);
-      if (local === undefined || !isSlice(local.type)) return undefined;
-      return {
-        scope: local.sliceOwnerScope ?? local.scopeIndex,
-        roots: local.sliceRootOwners ?? [],
-      };
-    }
-    if (expr.kind === "CallExpr") {
-      const info = this.sliceCallInfos.get(expr);
-      if (info === undefined) return undefined;
-      return { scope: info.scope, roots: info.roots };
-    }
-    if (expr.kind === "IfExpr" && expr.letPattern === undefined) {
-      const thenTail = expr.thenBranch.tail;
-      if (thenTail === undefined) return undefined;
-      const a = this.sliceViewInfo(thenTail);
-      if (a === undefined) return undefined;
-      // The else arm is a block OR a chained `else if` — recurse into the
-      // chain the same way.
-      const b =
-        expr.elseBranch === undefined
-          ? undefined
-          : expr.elseBranch.kind === "IfExpr"
-            ? this.sliceViewInfo(expr.elseBranch)
-            : expr.elseBranch.tail !== undefined
-              ? this.sliceViewInfo(expr.elseBranch.tail)
-              : undefined;
-      if (b === undefined) return undefined;
-      const roots = [...a.roots];
-      for (const r of b.roots) if (!roots.includes(r)) roots.push(r);
-      return { scope: Math.max(a.scope, b.scope), roots };
-    }
-    return undefined;
-  }
-
-  /**
    * The slice-return law, at one return site (`return e;` or the
    * function body's tail): the slice value leaving the function must root
    * at one of the returning function's PARAMETERS. The view chain's root
@@ -2503,16 +2451,6 @@ return class extends Base {
     return undefined;
   }
 
-  /** A local's written name, for diagnostics that name a root owner. */
-  nameOfLocal(local: LocalVar): string {
-    // The scope maps key by name; a linear probe is fine for a diagnostic.
-    for (const scope of this.scope) {
-      for (const [name, local2] of scope) {
-        if (local2 === local) return name;
-      }
-    }
-    return "?";
-  }
 
   /**
    * The eligibility law for one field of a `value struct`: the field's type

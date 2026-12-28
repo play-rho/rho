@@ -1,0 +1,189 @@
+// title: ndarray — the nested-literal constructor and the scalar spelling
+//
+// The construction half of the record's layout bullet: `fromRows` reads
+// its rank from the nesting (two levels answer rank 2, the row-major cell
+// order follows the rows), answers `RaggedLiteral` for rows of unequal
+// length before any copy lands, takes the empty literal as rank 1 of
+// length 0 and the one-empty-row literal as `[1, 0]`; the built array
+// owns its cells (a later write into the literal's row arrays leaves it
+// whole); and the rank-0 spelling is the named constructor `scalar`,
+// while every literal form answers the typed refusal for an empty shape
+// (`RankMismatch`) and for a shape and data length that disagree
+// (`SizeMismatch`).
+
+import "ndarray/array";
+import "ndarray/storage";
+import "std/test";
+
+// --------------------------------------------------------------- helpers --
+
+fn shapeIs(mut s: test.Suite, label: string, got: Array[i32], want: Array[i32]) {
+  if got.len() != want.len() {
+    s.eq("${label}: rank", want.len(), got.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..got.len() {
+    if got[i] != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+// ----------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // -------------------------------------------------------- fromRows --
+  let m = match array.fromRows[f64]([[1.0, 2.0], [3.0, 4.0]]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("fromRows rank", 2, array.rank(m));
+  shapeIs(s, "fromRows shape", array.shape(m), [2, 2]);
+  s.eq("fromRows stride law", 2, array.strides(m)[0]);
+  s.eq("fromRows cell [0,0]", 1.0, m[0, 0]);
+  s.eq("fromRows cell [0,1]", 2.0, m[0, 1]);
+  s.eq("fromRows cell [1,0]", 3.0, m[1, 0]);
+  s.eq("fromRows cell [1,1]", 4.0, m[1, 1]);
+  s.eq("fromRows len", 4, array.len(m));
+  s.eq("fromRows contiguous", true, array.isContiguous(m));
+
+  // The rectangular spelling with three columns.
+  let w = match array.fromRows[f64]([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  shapeIs(s, "fromRows rectangle shape", array.shape(w), [2, 3]);
+  s.eq("fromRows rectangle cell", 6.0, w[1, 2]);
+
+  // Ragged rows refuse before any copy: the unequal row is the typed
+  // answer, nothing else.
+  match array.fromRows[f64]([[1.0, 2.0], [3.0]]) {
+    Err(storage.NdError.RaggedLiteral) => s.isTrue("ragged rows refused", true),
+    _ => s.isTrue("ragged rows refused: wrong variant", false),
+  }
+  match array.fromRows[f64]([[1.0], [2.0, 3.0], [4.0]]) {
+    Err(storage.NdError.RaggedLiteral) => s.isTrue("ragged middle row refused", true),
+    _ => s.isTrue("ragged middle row refused: wrong variant", false),
+  }
+
+  // The empty literal: rank 1 of length 0.
+  let emptyRows: Array[Array[f64]] = Array.new();
+  match array.fromRows[f64](emptyRows) {
+    Ok(e) => {
+      s.eq("empty literal rank", 1, array.rank(e));
+      shapeIs(s, "empty literal shape", array.shape(e), [0]);
+      s.eq("empty literal len", 0, array.len(e));
+      s.eq("empty literal has an empty axis", true, array.hasEmptyAxis(e));
+      let cells = match array.toArray(e) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.eq("empty literal toArray", 0, cells.len());
+    },
+    Err(_) => s.isTrue("empty literal answered Ok", false),
+  }
+  // One empty row: rank 2 with a zero-length axis.
+  match array.fromRows[f64]([[]]) {
+    Ok(e) => {
+      s.eq("one empty row rank", 2, array.rank(e));
+      shapeIs(s, "one empty row shape", array.shape(e), [1, 0]);
+    },
+    Err(_) => s.isTrue("one empty row answered Ok", false),
+  }
+
+  // The copy-in law: the built array owns its cells; a later write into
+  // the literal's row arrays leaves it whole.
+  let mut r0: Array[f64] = [1.0, 2.0];
+  let r1: Array[f64] = [3.0, 4.0];
+  let mut lit: Array[Array[f64]] = [r0, r1];
+  let owned = match array.fromRows[f64](lit) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  r0[0] = 99.0;
+  lit[0] = r1;
+  s.eq("fromRows owns its cells", 1.0, owned[0, 0]);
+  s.eq("fromRows row rebind is invisible", 3.0, owned[1, 0]);
+
+  // The i32 row instantiates beside the f64 row.
+  let mi = match array.fromRows[i32]([[1, 2], [3, 4]]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("i32 fromRows rank", 2, array.rank(mi));
+  s.eq("i32 fromRows cell", 3, mi[1, 0]);
+  match array.fromRows[i32]([[1], [2, 3]]) {
+    Err(storage.NdError.RaggedLiteral) => s.isTrue("i32 ragged refused", true),
+    _ => s.isTrue("i32 ragged refused: wrong variant", false),
+  }
+
+  // ---------------------------------------------------------- scalar --
+  let sc = array.scalar[f64](7.5);
+  s.eq("scalar rank", 0, array.rank(sc));
+  shapeIs(s, "scalar shape", array.shape(sc), []);
+  s.eq("scalar len", 1, array.len(sc));
+  s.eq("scalar strides", 0, array.strides(sc).len());
+  s.eq("scalar contiguous", true, array.isContiguous(sc));
+  let scCells = match array.toArray(sc) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("scalar toArray", 1, scCells.len());
+  s.eq("scalar cell value", 7.5, scCells[0]);
+  match array.get(sc, []) {
+    Ok(v) => s.eq("scalar get", 7.5, v),
+    Err(e) => s.isTrue("scalar get answered Ok (${storage.errText(e)})", false),
+  }
+  // The rank-0 array equals only itself.
+  let scAgain = array.scalar[f64](7.5);
+  let scOther = array.scalar[f64](1.0);
+  s.eq("scalar equality", true, sc == scAgain);
+  s.eq("scalar inequality", false, sc == scOther);
+  // The mask row's scalar is a rank-0 handle too.
+  let m0 = array.scalar[bool](true);
+  s.eq("mask scalar rank", 0, array.rank(m0));
+
+  // ---------------------------- the literal forms' rank-0 shape law --
+  // The empty shape list carries exactly one cell (the empty product);
+  // the named rank-0 constructor is `scalar`, and a literal whose data
+  // disagrees with the one-cell rank-0 shape answers the typed
+  // SizeMismatch.
+  let emptyShape: Array[i32] = Array.new();
+  match array.fromElements[f64]([1.0, 2.0], emptyShape) {
+    Err(storage.NdError.SizeMismatch(want, got)) => {
+      s.eq("the rank-0 shape's cell count", 1, want);
+      s.eq("the rank-0 shape's data", 2, got);
+    },
+    _ => s.isTrue("the rank-0 shape: wrong variant", false),
+  }
+  match array.from[f64]([1.0, 2.0], emptyShape) {
+    Err(storage.NdError.SizeMismatch(want, got)) => {
+      s.eq("from rank-0 shape want", 1, want);
+      s.eq("from rank-0 shape got", 2, got);
+    },
+    _ => s.isTrue("from rank-0 shape: wrong variant", false),
+  }
+  // The cells-and-shape disagreement at any rank is the typed
+  // SizeMismatch.
+  match array.from[f64]([1.0, 2.0], [3]) {
+    Err(storage.NdError.SizeMismatch(want, got)) => {
+      s.eq("size mismatch want", 3, want);
+      s.eq("size mismatch got", 2, got);
+    },
+    _ => s.isTrue("size mismatch: wrong variant", false),
+  }
+  match array.fromElements[f64]([1.0, 2.0], [3]) {
+    Err(storage.NdError.SizeMismatch(want, got)) => {
+      s.eq("elements size mismatch want", 3, want);
+      s.eq("elements size mismatch got", 2, got);
+    },
+    _ => s.isTrue("elements size mismatch: wrong variant", false),
+  }
+
+  println(s.report());
+  return s.exitCode();
+}
