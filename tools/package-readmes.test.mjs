@@ -1343,6 +1343,7 @@ describe("the @rho-libs package READMEs: the examples compile, run and print wha
     { pkg: "rho-libs/ndarray", marker: "dense.dot(x, x)", stdout: "[[58.0, 64.0], [139.0, 154.0]]\n14.0\n[[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]]\n" },
     { pkg: "rho-libs/ndarray", marker: "dense.window(a, [0, 1], [2, 2])", stdout: "[4.0, 5.0, 6.0]\n[1.0, 4.0]\n[[2.0, 3.0], [5.0, 6.0]]\nrefused 1 3 3\n" },
     { pkg: "rho-libs/ndarray", marker: "dense.mulBroadcastInto(out, col, row)", stdout: "[[11.0, 21.0, 31.0, 41.0], [12.0, 22.0, 32.0, 42.0], [13.0, 23.0, 33.0, 43.0]]\n[[10.0, 20.0, 30.0, 40.0], [20.0, 40.0, 60.0, 80.0], [30.0, 60.0, 90.0, 120.0]] 12\n3 4\n" },
+    { pkg: "rho-libs/ndarray", marker: "linalg.solve(a, b)", stdout: "[[1.0], [3.0]]\n5.0\n" },
   ];
 
   const resolveImport = diskResolver();
