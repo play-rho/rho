@@ -128,6 +128,17 @@ export function constIntLeaf(type: PrimType, value: number | bigint): ConstScala
 }
 
 /**
+ * Normalize one float leaf to its type's host reading: f32 rounds to binary32
+ * (`Math.fround`) — every f32 literal and operation rounds once, the wasm
+ * semantics — while f64 is the double itself. Shared with the comptime
+ * evaluator (checker/comptime.ts), whose float leaves and results follow the
+ * same law.
+ */
+export function constFloatLeaf(type: PrimType, value: number): ConstScalarValue {
+  return { k: "float", type, value: type.name === "f32" ? Math.fround(value) : value };
+}
+
+/**
  * The numeric `as` cast over a folded scalar, with the runtime's own
  * semantics: int→int wraps to the target width (two's complement, the
  * narrow families read their signed/unsigned law), float→int saturates
@@ -262,7 +273,7 @@ export function foldConstInit(c: ConstFoldCtx, expr: Expr, expected: RhoType): C
       if (v.k === "int") {
         return { ok: true, value: constIntLeaf(v.type, -v.value) };
       }
-      if (v.k === "float") return { ok: true, value: { k: "float", type: v.type, value: -v.value } };
+      if (v.k === "float") return { ok: true, value: constFloatLeaf(v.type, -v.value) };
       return CONST_FOLD_REFUSED;
     }
     case "BinaryExpr": {
@@ -398,9 +409,14 @@ export function foldConstInit(c: ConstFoldCtx, expr: Expr, expected: RhoType): C
 function constScalarLeaf(c: ConstFoldCtx, expr: Expr, type: PrimType): ConstScalarValue {
   switch (expr.kind) {
     case "IntLitExpr":
+      // An unsuffixed integer literal adapted to a float context (the
+      // checker's literal law typed it f32/f64) holds a float leaf, the same
+      // value the runtime lowering emits — never an int leaf wearing a float
+      // type, which no arithmetic family could fold.
+      if (type.name === "f32" || type.name === "f64") return constFloatLeaf(type, Number(expr.value));
       return constIntLeaf(type, expr.value);
     case "FloatLitExpr":
-      return { k: "float", type, value: expr.value };
+      return constFloatLeaf(type, expr.value);
     case "BoolLitExpr":
       return { k: "bool", type, value: expr.value };
     case "CharLitExpr":
@@ -427,16 +443,17 @@ export function constScalarInitValue(c: ConstFoldCtx, init: Expr, type: RhoType)
     if (inner.k === "int") {
       return constIntLeaf(type, typeof inner.value === "bigint" ? -inner.value : -inner.value);
     }
-    if (inner.k === "float") return { k: "float", type, value: -inner.value };
+    if (inner.k === "float") return constFloatLeaf(type, -inner.value);
     return undefined;
   }
   switch (init.kind) {
     case "IntLitExpr":
+      if (type.name === "f32" || type.name === "f64") return constFloatLeaf(type, Number(init.value));
       if (constIntFamily(type.name) === undefined) return undefined;
       return constIntLeaf(type, init.value);
     case "FloatLitExpr":
       if (type.name !== "f32" && type.name !== "f64") return undefined;
-      return { k: "float", type, value: init.value };
+      return constFloatLeaf(type, init.value);
     case "BoolLitExpr":
       if (type.name !== "bool") return undefined;
       return { k: "bool", type, value: init.value };
@@ -465,12 +482,15 @@ function foldConstBinary(c: ConstFoldCtx, expr: BinaryExpr, left: ConstValue, ri
   if (left.k === "float" && right.k === "float") {
     const a = left.value;
     const b = right.value;
+    // constFloatLeaf rounds each f32 operation once (the wasm semantics),
+    // so a chain like `(16777216.0f32 + 1.0f32) + 1.0f32` folds to the
+    // runtime's bits instead of rounding once at the end.
     switch (op) {
-      case "+": return { ok: true, value: { k: "float", type, value: a + b } };
-      case "-": return { ok: true, value: { k: "float", type, value: a - b } };
-      case "*": return { ok: true, value: { k: "float", type, value: a * b } };
-      case "/": return { ok: true, value: { k: "float", type, value: a / b } };
-      case "%": return { ok: true, value: { k: "float", type, value: a % b } };
+      case "+": return { ok: true, value: constFloatLeaf(type, a + b) };
+      case "-": return { ok: true, value: constFloatLeaf(type, a - b) };
+      case "*": return { ok: true, value: constFloatLeaf(type, a * b) };
+      case "/": return { ok: true, value: constFloatLeaf(type, a / b) };
+      case "%": return { ok: true, value: constFloatLeaf(type, a % b) };
       default: return CONST_FOLD_REFUSED;
     }
   }

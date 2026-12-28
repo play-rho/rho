@@ -424,6 +424,70 @@ describe("consts: the constant law's refusals, exactly worded", () => {
   });
 });
 
+describe("consts: constant expressions match the runtime lowering bit for bit", () => {
+  async function runBits(source: string): Promise<string> {
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
+    let stdout = "";
+    const instance = await instantiateRho(result.wasm!.slice(), (chunk, fd) => {
+      if (fd === 1) stdout += chunk;
+    });
+    (instance.exports["main"] as () => unknown)();
+    return stdout.trim();
+  }
+
+  it("an unsuffixed integer literal adapted to a float folds as that float", async () => {
+    const cases: Array<[string, string, string]> = [
+      // [declared type, expression, expected bit string]
+      ["f64", "7 / 2", "4615063718147915776"], // 3.5
+      ["f64", "3 + 4", "4619567317775286272"], // 7.0
+      ["f64", "3 * 1.0", "4613937818241073152"], // 3.0
+      ["f64", "2.0 + 3", "4617315517961601024"], // 5.0
+      ["f32", "7 / 2", "1080033280"], // 3.5f32
+      ["f32", "3 * 1.0", "1077936128"], // 3.0f32
+    ];
+    for (const [ty, expr, bits] of cases) {
+      const folded = await runBits(
+        `const C: ${ty} = ${expr};\nfn main() -> i32 { println(C.toBits() as i64); 0 }\n`,
+      );
+      const runtime = await runBits(
+        `fn main() -> i32 { let c: ${ty} = ${expr}; println(c.toBits() as i64); 0 }\n`,
+      );
+      assert.equal(folded, bits, `${ty} const ${expr}: folded bits`);
+      assert.equal(folded, runtime, `${ty} const ${expr}: folded equals runtime`);
+    }
+  });
+
+  it("a constant expression reads an adapted literal constant as a float", async () => {
+    const folded = await runBits(
+      "const A: f64 = 3;\nconst B: f64 = A * 2;\nfn main() -> i32 { println(B.toBits() as i64); 0 }\n",
+    );
+    const runtime = await runBits(
+      "fn main() -> i32 { let a: f64 = 3; let b: f64 = a * 2; println(b.toBits() as i64); 0 }\n",
+    );
+    assert.equal(folded, "4618441417868443648");
+    assert.equal(folded, runtime, "folded equals runtime");
+  });
+
+  it("f32 arithmetic rounds every operation, not once at emission", async () => {
+    const cases: Array<[string, string]> = [
+      ["1.1f32 + 2.2f32", "1079194420"],
+      ["(0.1f32 + 0.2f32) * 3.0f32", "1063675495"],
+      ["(16777216.0f32 + 1.0f32) + 1.0f32", "1266679808"],
+    ];
+    for (const [expr, bits] of cases) {
+      const folded = await runBits(
+        `const C: f32 = ${expr};\nfn main() -> i32 { println(C.toBits() as i64); 0 }\n`,
+      );
+      const runtime = await runBits(
+        `fn main() -> i32 { let c: f32 = ${expr}; println(c.toBits() as i64); 0 }\n`,
+      );
+      assert.equal(folded, bits, `f32 const ${expr}: folded bits`);
+      assert.equal(folded, runtime, `f32 const ${expr}: folded equals runtime`);
+    }
+  });
+});
+
 describe("consts: modules read aggregate constants", () => {
   const rootDir = join(import.meta.dirname, "../../../..");
 

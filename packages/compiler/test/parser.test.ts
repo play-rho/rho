@@ -82,6 +82,36 @@ describe("parser", () => {
     assert.equal((shl.right as BinaryExpr).op, "+");
   });
 
+  it("binds a postfix method chain tighter than a binary operator", () => {
+    // The documented law: `y / a.splat(2.0).ne(b)` is `y / (a.splat(2.0).ne(b))`,
+    // never `(y / a.splat(2.0)).ne(b)` — the receiver's parentheses are what
+    // spell the second tree. Both spellings parse clean; the law fixes which.
+    const bare = parse(
+      `fn f(y: F64x2) -> F64x2 { y / F64x2.splat(2.0).ne(F64x2.splat(0.0)) }`,
+    );
+    assert.equal(bare.diagnostics.length, 0, JSON.stringify(bare.diagnostics));
+    const bareTail = (bare.module.items[0] as FnDecl).body.tail as BinaryExpr;
+    assert.equal(bareTail.op, "/");
+    assert.equal((bareTail.left as any).kind, "IdentExpr");
+    const bareRight = bareTail.right as any;
+    assert.equal(bareRight.kind, "CallExpr");
+    assert.equal(bareRight.callee.kind, "FieldExpr");
+    assert.equal(bareRight.callee.field, "ne");
+    assert.equal(bareRight.callee.object.kind, "CallExpr");
+
+    const parens = parse(
+      `fn f(y: F64x2) -> F64x2 { (y / F64x2.splat(2.0)).ne(F64x2.splat(0.0)) }`,
+    );
+    assert.equal(parens.diagnostics.length, 0, JSON.stringify(parens.diagnostics));
+    const parenTail = (parens.module.items[0] as FnDecl).body.tail as any;
+    assert.equal(parenTail.kind, "CallExpr");
+    assert.equal(parenTail.callee.kind, "FieldExpr");
+    assert.equal(parenTail.callee.field, "ne");
+    const receiver = parenTail.callee.object;
+    assert.equal(receiver.kind, "BinaryExpr");
+    assert.equal(receiver.op, "/");
+  });
+
   it("parses comparisons tighter than bitwise operators", () => {
     // a & 2 == 2 groups as (a & 2) == 2 because & binds tighter than ==.
     const src = `fn main() -> bool { 3 & 2 == 2 && 1 | 2 > 1 }`;

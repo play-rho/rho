@@ -106,7 +106,7 @@ import type {
   VariadicCallInfo,
 } from "./records.js";
 import { CheckerCtor } from "./core.js";
-import { constFoldCast, constIntLeaf, constScalarInitValue, foldConstInit } from "./const-fold.js";
+import { constFloatLeaf, constFoldCast, constIntLeaf, constScalarInitValue, foldConstInit } from "./const-fold.js";
 import type { ConstFoldCtx } from "./const-fold.js";
 
 /** The comptime family's diagnostic code: every refusal the evaluation law makes. */
@@ -558,11 +558,14 @@ class ComptimeEngine {
     switch (expr.kind) {
       case "IntLitExpr": {
         const type = this.primOf(expr, "an integer literal");
+        // An unsuffixed integer literal adapted to a float context carries a
+        // float leaf, exactly like the constant initializer fold's leaf.
+        if (type.name === "f32" || type.name === "f64") return constFloatLeaf(type, Number((expr as IntLitExpr).value));
         return constIntLeaf(type, (expr as IntLitExpr).value);
       }
       case "FloatLitExpr": {
         const type = this.primOf(expr, "a float literal");
-        return { k: "float", type, value: (expr as FloatLitExpr).value };
+        return constFloatLeaf(type, (expr as FloatLitExpr).value);
       }
       case "BoolLitExpr":
         return { k: "bool", type: BOOL, value: (expr as BoolLitExpr).value };
@@ -625,7 +628,7 @@ class ComptimeEngine {
         const operand = this.evalExpr(s.operand, env);
         if (s.op === "!") return { k: "bool", type: BOOL, value: !this.boolOf(operand, s.operand.span) };
         if (operand.k === "int") return constIntLeaf(operand.type, negate(operand.value));
-        if (operand.k === "float") return { k: "float", type: operand.type, value: -operand.value };
+        if (operand.k === "float") return constFloatLeaf(operand.type, -operand.value);
         throw new ComptimeAbort("applied unary '-' to a value that is not a number", s.span);
       }
       case "BinaryExpr": {
@@ -1466,8 +1469,14 @@ class ComptimeEngine {
       case "lit": {
         const lit = info.lit;
         const litType = info.type;
-        if (lit.kind === "IntLitExpr") return this.valuesEqual(value, constIntLeaf(litType.kind === "prim" ? litType : I32, lit.value));
-        if (lit.kind === "FloatLitExpr") return this.valuesEqual(value, { k: "float", type: litType.kind === "prim" ? litType : F64, value: lit.value });
+        if (lit.kind === "IntLitExpr") {
+          const type = litType.kind === "prim" ? litType : I32;
+          if (type.name === "f32" || type.name === "f64") {
+            return this.valuesEqual(value, constFloatLeaf(type, Number(lit.value)));
+          }
+          return this.valuesEqual(value, constIntLeaf(type, lit.value));
+        }
+        if (lit.kind === "FloatLitExpr") return this.valuesEqual(value, constFloatLeaf(litType.kind === "prim" ? litType : F64, lit.value));
         if (lit.kind === "BoolLitExpr") return this.valuesEqual(value, { k: "bool", type: BOOL, value: lit.value });
         if (lit.kind === "CharLitExpr") return this.valuesEqual(value, { k: "char", type: CHAR, value: lit.value });
         return this.valuesEqual(value, { k: "string", type: STRING, value: (lit as StringLitExpr).value });
@@ -1895,10 +1904,13 @@ class ComptimeEngine {
       );
     }
     if (declared.kind === "prim") {
-      if (raw.k === "int" || raw.k === "char") return constIntLeaf(declared, raw.value);
-      if (raw.k === "float") {
-        return { k: "float", type: declared, value: declared.name === "f32" ? Math.fround(raw.value) : raw.value };
+      if (raw.k === "int" || raw.k === "char") {
+        if (raw.k === "int" && (declared.name === "f32" || declared.name === "f64")) {
+          return constFloatLeaf(declared, Number(raw.value));
+        }
+        return constIntLeaf(declared, raw.value);
       }
+      if (raw.k === "float") return constFloatLeaf(declared, raw.value);
       if (raw.k === "bool" && declared.name === "bool") return value;
       if (raw.k === "string" && declared.name === "string") return value;
       throw new ComptimeAbort(
