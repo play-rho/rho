@@ -317,6 +317,11 @@ pub fn from[T: protocol.Cell](
   cells: Array[T.Store],
   shape: Array[i32],
 ) -> Result[NdArray[T], storage.NdError] {
+  if shape.len() == 0 {
+    // The rank-0 spelling is the named constructor `scalar`, never a
+    // literal: the empty shape list refuses.
+    return Err(storage.NdError.RankMismatch(1, 0));
+  }
   if !rankInCap(shape.len()) {
     return Err(storage.NdError.BadShape(shape.len(), 8));
   }
@@ -339,6 +344,11 @@ pub fn from[T: protocol.Cell](
 /// broadcast view may take — here at construction, where the buffer is
 /// the library's own.
 pub fn filled[T: protocol.Cell](v: T, shape: Array[i32]) -> Result[NdArray[T], storage.NdError] {
+  if shape.len() == 0 {
+    // The rank-0 spelling is the named constructor `scalar`, never a
+    // shape list of no axes.
+    return Err(storage.NdError.RankMismatch(1, 0));
+  }
   if !rankInCap(shape.len()) {
     return Err(storage.NdError.BadShape(shape.len(), 8));
   }
@@ -1034,6 +1044,517 @@ pub fn copy[T: protocol.Cell](a: NdArray[T]) -> Result[NdArray[T], storage.NdErr
   return materialize(a, shape(a));
 }
 
+// ------------------------------------------- concatenation and repeats ---
+// The copy names of the record's shape table: `concat`/`stack` join,
+// `tile`/`repeat`/`roll` repeat and turn, each answering a fresh
+// contiguous owning array — the cells and the handle, and nothing else.
+// Every arm reads its sources in their own row-major order through
+// `materialize` (a strided view materializes first — the copy is the
+// arm's documented cost) and writes each destination cell once.
+
+/// Build a handle over a fresh owning buffer copied once from a nested
+/// array literal: the rank read from the nesting — two levels answer rank
+/// 2. The rows are checked for equal length BEFORE any copy, and rows of
+/// unequal length answer `RaggedLiteral` naming nothing else; the empty
+/// literal is rank 1 of length 0; the rank-0 spelling is the named
+/// constructor `scalar`, never a literal. The buffer law's one copy in.
+pub fn fromRows[T: protocol.Cell](rows: Array[Array[T]]) -> Result[NdArray[T], storage.NdError] {
+  let rowCount = rows.len();
+  if rowCount == 0 {
+    // The empty literal: rank 1 of length 0.
+    let mut emptyShape: Array[i32] = Array.new();
+    emptyShape.push(0);
+    return Ok(owningFrame[T](Array.new(), 1, emptyShape));
+  }
+  let width = rows[0].len();
+  let mut r = 0;
+  while r < rowCount {
+    if rows[r].len() != width {
+      return Err(storage.NdError.RaggedLiteral);
+    }
+    r += 1;
+  }
+  let mut shape: Array[i32] = Array.new();
+  shape.push(rowCount);
+  shape.push(width);
+  let n = cellCount(shape)?;
+  let mut buf: Array[T.Store] = Array.new(runSlots[T](n), T.zeroStore());
+  let mut w = 0;
+  r = 0;
+  while r < rowCount {
+    let mut c = 0;
+    while c < width {
+      T.store(buf, w, rows[r][c]);
+      w += 1;
+      c += 1;
+    }
+    r += 1;
+  }
+  return Ok(owningFrame[T](buf, shape.len(), shape));
+}
+
+/// A fresh array along an existing axis: the parts' other dimensions must
+/// match (`ShapeMismatch` naming the axis-side pair), the ranks must
+/// match (`RankMismatch`), the axis must name one of the parts' axes
+/// (`BadAxis`), and the running cell count must stay within i32
+/// (`BadShape`). Always copies; a strided part materializes first.
+pub fn concat[T: protocol.Cell](list: Array[NdArray[T]], axis: i32) -> Result[NdArray[T], storage.NdError] {
+  if list.len() == 0 {
+    return Err(storage.NdError.RankMismatch(1, 0));
+  }
+  let first = list[0];
+  let mut ax = axis;
+  if ax < 0 {
+    ax += first.rank;
+  }
+  if ax < 0 || ax >= first.rank {
+    return Err(storage.NdError.BadAxis(axis));
+  }
+  let mut k = 0;
+  while k < list.len() {
+    let p = list[k];
+    if p.rank != first.rank {
+      return Err(storage.NdError.RankMismatch(first.rank, p.rank));
+    }
+    let mut d = 0;
+    while d < first.rank {
+      if d != ax && p.shapeInline[d] != first.shapeInline[d] {
+        return Err(storage.NdError.ShapeMismatch(d, first.shapeInline[d], p.shapeInline[d]));
+      }
+      d += 1;
+    }
+    k += 1;
+  }
+  let mut outShape: Array[i32] = Array.new();
+  let mut d = 0;
+  while d < first.rank {
+    if d == ax {
+      let mut sum = 0;
+      k = 0;
+      while k < list.len() {
+        sum += list[k].shapeInline[ax];
+        k += 1;
+      }
+      outShape.push(sum);
+    } else {
+      outShape.push(first.shapeInline[d]);
+    }
+    d += 1;
+  }
+  let n = cellCount(outShape)?;
+  let mut buf: Array[T.Store] = Array.new(runSlots[T](n), T.zeroStore());
+  let outStrides = contiguousOf(outShape);
+  k = 0;
+  let mut axisBase = 0;
+  while k < list.len() {
+    let part = match materialize(list[k], shape(list[k])) {
+      Ok(v) => v,
+      Err(e) => return Err(e),
+    };
+    let pc = cellsOf(part)?;
+    let pn = cellTotal(part);
+    let pShape = shape(part);
+    if ax == pShape.len() - 1 {
+      // The last-axis arm: each part row is one contiguous run of
+      // `outShape[ax]`-stride output cells, and the part's rows enumerate
+      // the output's outer indices in the same row-major order — the run
+      // lands at the row's start plus the part's axis base.
+      let rowLen = pShape[ax];
+      let rows = if pShape.len() == 1 { 1 } else { pn / rowLen };
+      let mut i = 0;
+      while i < rows {
+        let dst = i * outShape[ax] + axisBase;
+        let mut j = 0;
+        while j < rowLen {
+          buf[dst + j] = pc[i * rowLen + j];
+          j += 1;
+        }
+        i += 1;
+      }
+    } else {
+      // The general arm: decompose each part cell against the output
+      // strides with the axis position shifted by the part's base.
+      let mut idx: Array[i32] = Array.new(pShape.len(), 0);
+      let mut done = false;
+      let mut wi = 0;
+      while !done {
+        let mut of = 0;
+        let mut dd = 0;
+        while dd < pShape.len() {
+          let i = if dd == ax { idx[dd] + axisBase } else { idx[dd] };
+          of += i * outStrides[dd];
+          dd += 1;
+        }
+        buf[of] = pc[wi];
+        wi += 1;
+        let mut b2 = pShape.len() - 1;
+        done = true;
+        while b2 >= 0 {
+          idx[b2] += 1;
+          if idx[b2] < pShape[b2] {
+            done = false;
+            break;
+          }
+          idx[b2] = 0;
+          b2 -= 1;
+        }
+      }
+    }
+    axisBase += pShape[ax];
+    k += 1;
+  }
+  return Ok(owningFrame[T](buf, outShape.len(), outShape));
+}
+
+/// A fresh array with one new axis: the parts' shapes must match exactly
+/// (`RankMismatch` for a rank, `ShapeMismatch` naming the first differing
+/// dimension), the new-axis position must sit in `0..rank+1` counting
+/// negative from the far end (`BadAxis`), the new rank within the cap
+/// (`BadShape` carrying the rank and the cap). Always copies.
+pub fn stack[T: protocol.Cell](list: Array[NdArray[T]], axis: i32) -> Result[NdArray[T], storage.NdError] {
+  if list.len() == 0 {
+    return Err(storage.NdError.RankMismatch(1, 0));
+  }
+  let first = list[0];
+  if !rankInCap(first.rank + 1) {
+    return Err(storage.NdError.BadShape(first.rank + 1, 8));
+  }
+  let mut ax = axis;
+  if ax < 0 {
+    ax += first.rank + 1;
+  }
+  if ax < 0 || ax > first.rank {
+    return Err(storage.NdError.BadAxis(axis));
+  }
+  let mut k = 0;
+  while k < list.len() {
+    let p = list[k];
+    if p.rank != first.rank {
+      return Err(storage.NdError.RankMismatch(first.rank, p.rank));
+    }
+    let mut d = 0;
+    while d < first.rank {
+      if p.shapeInline[d] != first.shapeInline[d] {
+        return Err(storage.NdError.ShapeMismatch(d, first.shapeInline[d], p.shapeInline[d]));
+      }
+      d += 1;
+    }
+    k += 1;
+  }
+  let mut outShape: Array[i32] = Array.new();
+  let mut d = 0;
+  while d <= first.rank {
+    if d == ax {
+      outShape.push(list.len());
+    } else {
+      outShape.push(first.shapeInline[if d > ax { d - 1 } else { d }]);
+    }
+    d += 1;
+  }
+  let n = cellCount(outShape)?;
+  let mut buf: Array[T.Store] = Array.new(runSlots[T](n), T.zeroStore());
+  let outStrides = contiguousOf(outShape);
+  k = 0;
+  while k < list.len() {
+    let part = match materialize(list[k], shape(list[k])) {
+      Ok(v) => v,
+      Err(e) => return Err(e),
+    };
+    let pc = cellsOf(part)?;
+    let pn = cellTotal(part);
+    let pShape = shape(part);
+    if ax == 0 {
+      // The leading-axis arm: each part is one contiguous block of the
+      // output, the blocks in part order.
+      let mut i = 0;
+      while i < pn {
+        buf[k * pn + i] = pc[i];
+        i += 1;
+      }
+    } else {
+      // The general arm: decompose each part cell against the output
+      // strides with the new axis held at the part's position.
+      let mut idx: Array[i32] = Array.new(pShape.len(), 0);
+      let mut done = false;
+      let mut wi = 0;
+      while !done {
+        let mut of = 0;
+        let mut dd = 0;
+        while dd < pShape.len() {
+          let outAx = if dd >= ax { dd + 1 } else { dd };
+          of += idx[dd] * outStrides[outAx];
+          dd += 1;
+        }
+        buf[of + k * outStrides[ax]] = pc[wi];
+        wi += 1;
+        let mut b2 = pShape.len() - 1;
+        done = true;
+        while b2 >= 0 {
+          idx[b2] += 1;
+          if idx[b2] < pShape[b2] {
+            done = false;
+            break;
+          }
+          idx[b2] = 0;
+          b2 -= 1;
+        }
+      }
+    }
+    k += 1;
+  }
+  return Ok(owningFrame[T](buf, outShape.len(), outShape));
+}
+
+/// The views between the cuts along one axis: each answer shares the
+/// handle's buffer, O(1) per part, zero cells copied. The cuts run in
+/// ascending order (`BadShape` naming the position and the offending cut
+/// otherwise) within `0..dim` (`OutOfBounds` naming the axis, the cut and
+/// the length); the parts between them carry the source's shape with the
+/// axis's extent replaced — a cut repeated with its neighbor answers a
+/// part of length zero. A bad axis answers `BadAxis`.
+pub fn split[T: protocol.Cell](a: NdArray[T], at: Array[i32], axis: i32) -> Result[Array[NdArray[T]], storage.NdError] {
+  if a.rank < 1 {
+    return Err(storage.NdError.BadAxis(0));
+  }
+  let mut ax = axis;
+  if ax < 0 {
+    ax += a.rank;
+  }
+  if ax < 0 || ax >= a.rank {
+    return Err(storage.NdError.BadAxis(axis));
+  }
+  let dim = a.shapeInline[ax];
+  let mut prev = 0;
+  let mut k = 0;
+  while k < at.len() {
+    let c = at[k];
+    if c < prev {
+      return Err(storage.NdError.BadShape(k, c));
+    }
+    if c > dim {
+      return Err(storage.NdError.OutOfBounds(ax, c, dim));
+    }
+    prev = c;
+    k += 1;
+  }
+  return splitViews[T](a, ax, at);
+}
+
+/// As `split`, with near-equal parts: `parts` must be positive
+/// (`BadShape` naming the position and the value), the first
+/// `dim % parts` parts carry one more cell than the rest, and a `parts`
+/// above the axis's length answers trailing parts of length zero. The
+/// answers are views, exactly `split`'s.
+pub fn arraySplit[T: protocol.Cell](a: NdArray[T], parts: i32, axis: i32) -> Result[Array[NdArray[T]], storage.NdError] {
+  if a.rank < 1 {
+    return Err(storage.NdError.BadAxis(0));
+  }
+  let mut ax = axis;
+  if ax < 0 {
+    ax += a.rank;
+  }
+  if ax < 0 || ax >= a.rank {
+    return Err(storage.NdError.BadAxis(axis));
+  }
+  if parts < 1 {
+    return Err(storage.NdError.BadShape(0, parts));
+  }
+  let dim = a.shapeInline[ax];
+  let base = dim / parts;
+  let extra = dim % parts;
+  let mut at: Array[i32] = Array.new();
+  let mut cut = 0;
+  let mut k = 0;
+  while k < parts {
+    cut += base + (if k < extra { 1 } else { 0 });
+    if k < parts - 1 {
+      at.push(cut);
+    }
+    k += 1;
+  }
+  return splitViews[T](a, ax, at);
+}
+
+/// The cut list's views: part `k` runs from its cut to the next's, the
+/// last to the axis's length. The tables move the offset along the axis's
+/// stride and replace the axis's extent — the buffer, the strides and the
+/// other extents are the source's own.
+fn splitViews[T: protocol.Cell](a: NdArray[T], ax: i32, at: Array[i32]) -> Result[Array[NdArray[T]], storage.NdError] {
+  let dim = a.shapeInline[ax];
+  let mut parts: Array[NdArray[T]] = Array.new();
+  let mut start = 0;
+  let mut k = 0;
+  while k <= at.len() {
+    let end = if k < at.len() { at[k] } else { dim };
+    let mut h = like(a);
+    h.offset = a.offset + start * a.stridesInline[ax];
+    h.shapeInline[ax] = end - start;
+    parts.push(h);
+    start = end;
+    k += 1;
+  }
+  return Ok(parts);
+}
+
+/// The whole array repeated per axis: `reps` carries one multiplier per
+/// axis (`RankMismatch` otherwise), each at least 1 (`BadShape` naming
+/// the position and the value), and the output's every axis is the
+/// source's times its multiplier. Always copies; a strided source
+/// materializes first.
+pub fn tile[T: protocol.Cell](a: NdArray[T], reps: Array[i32]) -> Result[NdArray[T], storage.NdError] {
+  if reps.len() != a.rank {
+    return Err(storage.NdError.RankMismatch(a.rank, reps.len()));
+  }
+  let mut k = 0;
+  while k < reps.len() {
+    if reps[k] < 1 {
+      return Err(storage.NdError.BadShape(k, reps[k]));
+    }
+    k += 1;
+  }
+  let srcShape = shape(a);
+  let src = match materialize(a, srcShape) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let sc = cellsOf(src)?;
+  let mut outShape: Array[i32] = Array.new();
+  let mut d = 0;
+  while d < a.rank {
+    outShape.push(srcShape[d] * reps[d]);
+    d += 1;
+  }
+  let n = cellCount(outShape)?;
+  let mut buf: Array[T.Store] = Array.new(runSlots[T](n), T.zeroStore());
+  let srcStrides = contiguousOf(srcShape);
+  let outStrides = contiguousOf(outShape);
+  let mut idx: Array[i32] = Array.new(a.rank, 0);
+  let mut done = false;
+  let mut wi = 0;
+  while !done {
+    let mut sf = 0;
+    let mut dd = 0;
+    while dd < a.rank {
+      sf += (idx[dd] % srcShape[dd]) * srcStrides[dd];
+      dd += 1;
+    }
+    buf[wi] = sc[sf];
+    wi += 1;
+    let mut b2 = a.rank - 1;
+    done = true;
+    while b2 >= 0 {
+      idx[b2] += 1;
+      if idx[b2] < outShape[b2] {
+        done = false;
+        break;
+      }
+      idx[b2] = 0;
+      b2 -= 1;
+    }
+  }
+  return Ok(owningFrame[T](buf, outShape.len(), outShape));
+}
+
+/// Each element repeated `n` times, as a fresh rank-1 array in the
+/// handle's row-major order: `n` at least 0 (`BadShape` naming the
+/// position and the value), `n` zero answering the rank-1 length-0
+/// array. Always copies.
+pub fn repeat[T: protocol.Cell](a: NdArray[T], n: i32) -> Result[NdArray[T], storage.NdError] {
+  if n < 0 {
+    return Err(storage.NdError.BadShape(0, n));
+  }
+  let mut one: Array[i32] = Array.new();
+  one.push(cellTotal(a));
+  let src = match materialize(a, one) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let sc = cellsOf(src)?;
+  let cells = cellTotal(a);
+  let total = cells * n;
+  let mut buf: Array[T.Store] = Array.new(runSlots[T](total), T.zeroStore());
+  let mut i = 0;
+  while i < cells {
+    let mut j = 0;
+    while j < n {
+      buf[i * n + j] = sc[i];
+      j += 1;
+    }
+    i += 1;
+  }
+  let mut shape: Array[i32] = Array.new();
+  shape.push(total);
+  return Ok(owningFrame[T](buf, shape.len(), shape));
+}
+
+/// Cells shifted with wraparound along one axis, as a fresh contiguous
+/// array of the source's shape: a shift past the axis's length wraps
+/// (`shift % dim`, negative counting from the far end), a bad axis
+/// answers `BadAxis`. Always copies; a strided source materializes first.
+pub fn roll[T: protocol.Cell](a: NdArray[T], shift: i32, axis: i32) -> Result[NdArray[T], storage.NdError] {
+  if a.rank < 1 {
+    return Err(storage.NdError.BadAxis(0));
+  }
+  let mut ax = axis;
+  if ax < 0 {
+    ax += a.rank;
+  }
+  if ax < 0 || ax >= a.rank {
+    return Err(storage.NdError.BadAxis(axis));
+  }
+  let srcShape = shape(a);
+  let src = match materialize(a, srcShape) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let sc = cellsOf(src)?;
+  let dim = srcShape[ax];
+  let n = cellTotal(a);
+  if dim == 0 {
+    return Ok(src);
+  }
+  let mut s = shift % dim;
+  if s < 0 {
+    s += dim;
+  }
+  let mut buf: Array[T.Store] = Array.new(runSlots[T](n), T.zeroStore());
+  let srcStrides = contiguousOf(srcShape);
+  let mut idx: Array[i32] = Array.new(a.rank, 0);
+  let mut done = false;
+  let mut wi = 0;
+  while !done {
+    let mut sf = 0;
+    let mut dd = 0;
+    while dd < a.rank {
+      let i = if dd == ax {
+        let mut si = idx[dd] - s;
+        if si < 0 {
+          si += dim;
+        }
+        si
+      } else {
+        idx[dd]
+      };
+      sf += i * srcStrides[dd];
+      dd += 1;
+    }
+    buf[wi] = sc[sf];
+    wi += 1;
+    let mut b2 = a.rank - 1;
+    done = true;
+    while b2 >= 0 {
+      idx[b2] += 1;
+      if idx[b2] < srcShape[b2] {
+        done = false;
+        break;
+      }
+      idx[b2] = 0;
+      b2 -= 1;
+    }
+  }
+  return Ok(owningFrame[T](buf, srcShape.len(), srcShape));
+}
+
 /// The cells as the element array, one copy out, in the handle's own
 /// row-major order (a fresh array — the caller owns it).
 pub fn toArray[T: protocol.Cell](a: NdArray[T]) -> Result[Array[T], storage.NdError] {
@@ -1392,6 +1913,11 @@ pub fn scalar[T: protocol.Cell](v: T) -> NdArray[T] {
 /// byte-stored rows widen their zero bytes, the mask row answers false).
 /// The shape refusals are `from`'s.
 pub fn zeros[T: protocol.Cell](shape: Array[i32]) -> Result[NdArray[T], storage.NdError] {
+  if shape.len() == 0 {
+    // The rank-0 spelling is the named constructor `scalar`, never a
+    // shape list of no axes.
+    return Err(storage.NdError.RankMismatch(1, 0));
+  }
   if !rankInCap(shape.len()) {
     return Err(storage.NdError.BadShape(shape.len(), 8));
   }
@@ -1415,6 +1941,11 @@ pub fn fromElements[T: protocol.Cell](
   elems: Array[T],
   shape: Array[i32],
 ) -> Result[NdArray[T], storage.NdError] {
+  if shape.len() == 0 {
+    // The rank-0 spelling is the named constructor `scalar`, never a
+    // literal: the empty shape list refuses.
+    return Err(storage.NdError.RankMismatch(1, 0));
+  }
   if !rankInCap(shape.len()) {
     return Err(storage.NdError.BadShape(shape.len(), 8));
   }

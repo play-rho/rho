@@ -2194,6 +2194,12 @@ impl Cell for bool {
 
   const TAG: i32 = 16;
 
+  /// The mask row's zero storage cell: byte 0, which the row's own load
+  /// law reads back as false.
+  fn zeroStore() -> byte {
+    return 0;
+  }
+
   fn load(buf: Array[byte], i: i32) -> bool {
     return buf.loadU8(i) != 0;
   }
