@@ -2171,10 +2171,18 @@ return class extends Base {
     // own collection — the load order interleaves siblings, so it must
     // never decide whose impls answer. Stable, and the root's blocks rank
     // last (the imports-first law).
-    const implOrder = [...imported, ...owned];
-    if (this.implCollectionOrder !== undefined) {
-      implOrder.sort((a, b) => this.implCollectionRank(a) - this.implCollectionRank(b));
-    }
+    // The imported blocks sort DEPENDENCY-FIRST by the load's completion
+    // rank (Module.moduleCompleteOrder; the merged order is pre-order
+    // ENTRY): an impl header's bound check reads the full impl registry at
+    // concrete arguments, so a dependency's impls register first. The
+    // ambient implCollectionOrder path does not reach every entry point —
+    // the smoke drivers' kernels+ndarray+complex ordering refused with
+    // E0230 until the sort rode the module's own completion rank.
+    const rankOf = (item: ImplDecl): number => {
+      const o = item.originModule ?? "";
+      return module.moduleCompleteOrder?.get(o.endsWith(".") ? o.slice(0, -1) : o) ?? Number.MAX_SAFE_INTEGER;
+    };
+    const implOrder = [...imported].sort((a, b) => rankOf(a) - rankOf(b)).concat(owned);
     for (const item of implOrder) {
       if (this.isFromJsonConversionImpl(item)) {
         this.collectFromJsonImpl(item);
