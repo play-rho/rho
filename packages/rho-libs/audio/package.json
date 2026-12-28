@@ -24,7 +24,8 @@
   "sideEffects": false,
   "dependencies": {
     "@play-rho/std": "workspace:^",
-    "@rho-libs/kernels": "workspace:^"
+    "@rho-libs/kernels": "workspace:^",
+    "@rho-libs/ndarray": "workspace:^"
   },
   "scripts": {
     "prepack": "pnpm --filter @rho-libs/audio... run build"

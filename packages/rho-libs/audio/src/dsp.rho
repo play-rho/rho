@@ -10,29 +10,34 @@
 /// magnitude, hann, convolve and the biquad's `apply` allocate fresh
 /// outputs).
 ///
-/// THE SIZE LAW. fft/ifft are the iterative radix-2 Cooley-Tukey: the
-/// length must be a power of two (1 counts, as 2^0). A length that is not,
+/// THE SIZE LAW. fft/ifft route through the dense array package's
+/// mixed-radix FFT unit (`ndarray/fft` — the one FFT in the tree), and
+/// the audio surface keeps its own power-of-two size law: the length
+/// must be a power of two (1 counts, as 2^0). A length that is not,
 /// or a re/im pair of different lengths, is a `DspErr` answered BEFORE any
 /// element is touched — a rejected call leaves the arrays exactly as they
 /// were — and never a trap.
 ///
-/// THE TWIDDLES. One table of exp(-i*2*pi*k/n) (k < n/2) is built per call
-/// from std/math's cos/sin, and every stage of every size reads it at the
-/// stride n/len — so bin k's phase error stays at the trigonometry's own
-/// few-ulp bound instead of accumulating along a recurrence.
+/// THE TWIDDLES AND THE PLAN. The transforms ride the shared unit's plans:
+/// each call packs the parallel re/im pair into one interleaved
+/// `Array[complex.Complex128]`, builds the unit's plan for the call (the
+/// twiddle tables built once per length, the mixed-radix digit reversal,
+/// the record's FFT contracts — its own doc carries the algorithm), and
+/// scatters the spectrum back into the caller's arrays. The audio layer's
+/// power-of-two law sits inside the unit's supported lengths, so the
+/// plan build cannot refuse what `checkPair` admitted; the unit's typed
+/// refusal stays the law for lengths the audio layer never reaches.
 ///
 /// THE SIMD WALKS. The direct convolution — the FIR — rides the shared
-/// kernels conv core now (the migration note above `convolve` and its
+/// kernels conv core (the migration note above `convolve` and its
 /// doc spell the call; the kernel's own doc carries the walk and the
 /// zero-sign law, and the bit-exactness pin holds the migrated call to
-/// the naive walk's bytes). The FFT stays scalar for a different reason
-/// than it once stated: its
-/// butterflies gather each complex operand from TWO arrays (re[b] and
-/// im[b] are separate Array[f64] elements), so no window load feeds a
-/// butterfly — building the lane pair per operand is the extract/replace
-/// emulation, the scalar loop with overhead, and the twiddle index
-/// changes per butterfly anyway (t = k2 * stride). Magnitude stays scalar
-/// for the same gather reason; the biquad is additionally a dependency
+/// the naive walk's bytes). The FFT rides the shared unit too, and its
+/// core spells no `#[cfg]` at all — one algorithm serves the scalar and
+/// SIMD builds bit-identically, which is why the migration costs no
+/// build pair here. Magnitude stays scalar for the gather reason its
+/// neighbors state: each cell gathers its operand from TWO arrays. The
+/// biquad is additionally a dependency
 /// chain one sample deep — a lane split would need four independent
 /// signals to be a different function. (The coalescer removes v128 temp
 /// locals and adds no lane types; an f32 FFT would be a DIFFERENT numeric
@@ -56,7 +61,7 @@
 /// import "audio/dsp";
 ///
 /// fn main() -> Result[i32, string] {
-///   // fft transforms IN PLACE (radix-2, power-of-two length): a real
+///   // fft transforms IN PLACE (power-of-two length): a real
 ///   // one-cycle sine carries magnitude 2 in bin 1 and its mirrored
 ///   // bin 3. ifft is the inverse — the samples come back bit-exact.
 ///   let re: Array[f64] = [0.0, 1.0, 0.0, 0.0 - 1.0];
@@ -82,8 +87,18 @@
 // tools/capabilities.test.mjs's identical-results law), and the consumer
 // record that holds the migrated path against the hand arm it replaced
 // is lab/results/kernelsconv.json.
+//
+// The FFT made the same journey (the record's one-FFT law: the audio
+// library's private FFT is replaced by the dense array package's
+// mixed-radix unit). `ndarray/fft` binds the name `fft`, this unit's own
+// pub fn spells the same name, so the import rides the alias `spect` —
+// the routing below spells its calls through it. The unit's core carries
+// no `#[cfg]`: one algorithm serves every build, and the transform the
+// caller sees is the unit's contract, not this module's re-spelling.
 
 import "kernels/conv";
+import "ndarray/fft" as spect;
+import "std/complex";
 import "std/math";
 
 /// A dsp failure: a short message naming it (the arguments are values, so
@@ -113,61 +128,30 @@ fn isPow2(n: i32) -> bool {
   n >= 1 && n & n - 1 == 0
 }
 
-// The shared kernel: bit-reversal permutation, then log2(n) butterfly
-// stages over the twiddle table. sign +1 is the forward transform
-// (twiddles exp(-i*2*pi*k/n)), sign -1 the conjugate (the inverse, before
-// the 1/n scale). The caller has already validated the sizes.
-fn runFft(mut re: Array[f64], mut im: Array[f64], sign: i32) {
+// The shared route into the dense array package's FFT unit: pack the
+// parallel re/im pair into one interleaved complex128 array, transform
+// through the unit's plan (its twiddle tables built once for the call —
+// `inverse` chooses the conjugated tables and the 1/n scale, so ifft
+// carries no second scaling loop), scatter the spectrum back. The
+// caller has already validated the sizes; a power of two is inside the
+// unit's supported lengths, so the plan build answers here and the
+// refusal arm names the impossible instead of taking it.
+fn runFft(mut re: Array[f64], mut im: Array[f64], inverse: bool) -> Result[unit, DspErr] {
   let n = re.len();
-  let half = n / 2;
-  let step = sign as f64 * -2.0 * math.acos(-1.0) / n as f64;
-  let mut twRe: Array[f64] = Array.new();
-  let mut twIm: Array[f64] = Array.new();
-  for k in 0..half {
-    let ang = step * k as f64;
-    twRe.push(math.cos(ang));
-    twIm.push(math.sin(ang));
+  let mut data: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+  for i, rv in re {
+    data[i] = complex.Complex128 { re: rv, im: im[i] };
   }
-  let mut j = 0;
-  for i in 1..n {
-    let mut bit = n >> 1;
-    while j & bit != 0 {
-      j ^= bit;
-      bit = bit >> 1;
-    }
-    j ^= bit;
-    if i < j {
-      let tr = re[i];
-      re.set(i, re[j]);
-      re.set(j, tr);
-      let ti = im[i];
-      im.set(i, im[j]);
-      im.set(j, ti);
-    }
+  let plan = match spect.planC128(n, inverse) {
+    Ok(p) => p,
+    Err(_) => return fail("the transform length is not supported"),
+  };
+  spect.transformC128(plan, data);
+  for i, rv in re {
+    re.set(i, data[i].re);
+    im.set(i, data[i].im);
   }
-  let mut len = 2;
-  while len <= n {
-    let stride = n / len;
-    let halfLen = len / 2;
-    let mut start = 0;
-    while start < n {
-      for k2 in 0..halfLen {
-        let t = k2 * stride;
-        let wr = twRe[t];
-        let wi = twIm[t];
-        let a = start + k2;
-        let b = a + halfLen;
-        let tr = re[b] * wr - im[b] * wi;
-        let ti = re[b] * wi + im[b] * wr;
-        re.set(b, re[a] - tr);
-        im.set(b, im[a] - ti);
-        re.set(a, re[a] + tr);
-        im.set(a, im[a] + ti);
-      }
-      start += len;
-    }
-    len = len << 1;
-  }
+  Ok(())
 }
 
 // The shared size validation for the in-place transforms: equal lengths,
@@ -192,22 +176,16 @@ fn checkPair(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
 /// Prints `2` (bin 1's magnitude), `0`, then `0 1 0 -1` — the samples come back bit-exact.
 pub fn fft(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
   checkPair(re, im)?;
-  runFft(re, im, 1);
-  Ok(())
+  runFft(re, im, false)
 }
 
-/// The inverse DFT, in place: the same kernel over conjugated twiddles
-/// with the 1/n scale applied, so ifft(fft(x)) is x again within
-/// rounding. Same size law and untouched-on-error guarantee as fft.
+/// The inverse DFT, in place: the unit's inverse plan — conjugated
+/// twiddles with the 1/n scale the unit applies — so ifft(fft(x)) is x
+/// again within rounding. Same size law and untouched-on-error guarantee
+/// as fft.
 pub fn ifft(mut re: Array[f64], mut im: Array[f64]) -> Result[unit, DspErr] {
   checkPair(re, im)?;
-  runFft(re, im, -1);
-  let n = re.len() as f64;
-  for i, _ in re {
-    re.set(i, re[i] / n);
-    im.set(i, im[i] / n);
-  }
-  Ok(())
+  runFft(re, im, true)
 }
 
 /// The symmetric Hann window, w[k] = 0.5 * (1 - cos(2*pi*k / (n - 1))):

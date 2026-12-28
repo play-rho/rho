@@ -47,7 +47,8 @@ back bit-exact.
 ## Modules
 
 - `audio/dsp` — the analysis and processing primitives over `Array[f64]`:
-  the FFT, the filters, the windows.
+  the FFT (routed through `@rho-libs/ndarray`'s mixed-radix unit — the one
+  FFT in the tree), the filters, the windows.
 - `audio/audio` — mixing, gain, metering, resampling, structure and tone
   generation.
 - `audio/wav` — the WAV container, read and written.
