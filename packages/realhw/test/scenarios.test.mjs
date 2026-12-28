@@ -66,7 +66,14 @@ function recordSkip(record) {
 }
 
 describe("the platform scenarios' budgets (headless Chrome)", () => {
-  const spawnSkip = loadGateSkip();
+  // The skip-all close-path pin (tools/scenarios-skip.test.mjs) forces this
+  // named skip in a child run; the variable can only force the skip, never
+  // override the calibration guard's own verdict.
+  const forcedSkip =
+    process.env.RHO_REALHW_SCENARIOS_FORCE_SKIP === "1"
+      ? "forced skip — the skip-all close-path pin"
+      : false;
+  const spawnSkip = forcedSkip !== false ? forcedSkip : loadGateSkip();
   const executable = findBrowser();
   const skip =
     spawnSkip !== false
@@ -169,7 +176,15 @@ describe("the platform scenarios' budgets (headless Chrome)", () => {
 
   after(async () => {
     await closeSession();
-    await new Promise((resolve) => server?.close(resolve));
+    // A skip-all run leaves before() an early return and `server` undefined:
+    // closing only what was opened is what lets the suite exit instead of
+    // awaiting a server that never listened (the skip-all leg used to hang
+    // to its wall timeout when this promised unconditionally).
+    if (server !== undefined) {
+      const listening = server;
+      server = undefined;
+      await new Promise((resolve) => listening.close(resolve));
+    }
   });
 
   /**
