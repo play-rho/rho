@@ -192,6 +192,43 @@ fn main() -> i32 { return f[S](S { n: 5 }); }`,
     assert.equal(value, 15);
   });
 
+  it("a two-level supertrait chain resolves a receiverless member through the grandparent trait", async () => {
+    const { value } = await runMain(
+      `
+trait A { fn aa() -> i32; }
+trait B: A { fn bb() -> i32; }
+trait C: B { fn cc() -> i32; }
+struct S { n: i32 }
+impl A for S { fn aa() -> i32 { return 7; } }
+impl B for S { fn bb() -> i32 { return 8; } }
+impl C for S { fn cc() -> i32 { return 9; } }
+fn f[T: C](x: T) -> i32 { return T.aa(); }
+fn main() -> i32 { return f[S](S { n: 1 }); }`,
+    );
+    assert.equal(value, 7);
+  });
+
+  it("a receiverless member resolves through a bound inside a generic-struct method", async () => {
+    const { value } = await runMain(
+      `
+trait Zero { fn zero() -> Self; fn val(self) -> i32; }
+struct V { n: i32 }
+impl Zero for V {
+  fn zero() -> V { return V { n: 6 }; }
+  fn val(self) -> i32 { return self.n; }
+}
+struct Holder[T] { inner: T }
+impl[T: Zero] Holder[T] {
+  fn getZero(self) -> i32 { return T.zero().val(); }
+}
+fn main() -> i32 {
+  let h: Holder[V] = Holder { inner: V { n: 1 } };
+  return h.getZero();
+}`,
+    );
+    assert.equal(value, 6);
+  });
+
   it("a template impl's receiverless member materializes per instantiation", async () => {
     const { value } = await runMain(
       `

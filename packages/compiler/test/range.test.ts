@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { compile, instantiateRho, TRAP_RECORD_ADDR, check, formatResult, parse } from "../src/index.js";
-import type { IrModule } from "../src/ir.js";
+import type { IrInstr, IrModule } from "../src/ir.js";
 
 /**
  * The range law's pins: the compiler-provided Range value struct's layout,
@@ -202,6 +202,89 @@ describe("range values: the invariant trap at the computed edges", () => {
     assert.equal(rec.kind, 14);
     assert.equal(rec.w1, 7, "the flags word: start and end set, inclusive");
     assert.equal(rec.w2, 1);
+  });
+
+  it("a start-unset flags word traps at the walk with (flags, step)", async () => {
+    const rec = await trapRecordOf(
+      "fn main() -> i32 { let mut r = 0..4; r.flags = 2; let mut n = 0; for v in r { n += 1; } return n; }",
+    );
+    assert.equal(rec.kind, 14, "the invariant trap");
+    assert.equal(rec.w1, 2, "the flags word: end set, start unset");
+    assert.equal(rec.w2, 1, "the step word");
+  });
+
+  it("an end-unset flags word traps at the walk with (flags, step)", async () => {
+    const rec = await trapRecordOf(
+      "fn main() -> i32 { let mut r = 0..4; r.flags = 1; let mut n = 0; for v in r { n += 1; } return n; }",
+    );
+    assert.equal(rec.kind, 14, "the invariant trap");
+    assert.equal(rec.w1, 1, "the flags word: start set, end unset");
+    assert.equal(rec.w2, 1, "the step word");
+  });
+
+  it("a len() whose span starts at i32's minimum traps at the walk", async () => {
+    const rec = await trapRecordOf("fn main() -> i32 { return (-2147483648..0).len(); }");
+    assert.equal(rec.kind, 14);
+    assert.equal(rec.w1, 3, "the flags word: start and end set");
+    assert.equal(rec.w2, 1, "the step word");
+  });
+});
+
+describe("range values: the inclusive walk's successor guard", () => {
+  it("the inclusive range's counter loop guards the increment with an equality break", () => {
+    // The termination pin without the 2^31-visit run: the counter loop's
+    // equality guard against the end bound fires before the i32 increment,
+    // so the step at i32's maximum never wraps negative and the walk stops.
+    const compiled = compile(
+      "fn main() -> i32 { let mut n: i64 = 0; for v in 0..=2147483647 { n += 1; } return n as i32; }",
+      { path: "range-termination.rho" },
+    );
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+    assert.ok(compiled.ir !== undefined);
+    const main = compiled.ir.funcs.find((f) => f.name === "main");
+    assert.ok(main !== undefined, "main must lower");
+    const endConst = main.body.find(
+      (i): i is Extract<IrInstr, { k: "const" }> => i.k === "const" && Number(i.value) === 2147483647,
+    );
+    assert.ok(endConst !== undefined, "the inclusive end bound lowers as a constant local");
+    const loop = main.body.find((i): i is Extract<IrInstr, { k: "while" }> => i.k === "while");
+    assert.ok(loop !== undefined, "the range walk lowers as a while");
+    const cond = loop.condInstrs.find(
+      (i): i is Extract<IrInstr, { k: "binop" }> => i.k === "binop",
+    );
+    assert.ok(cond !== undefined);
+    assert.equal(cond.op, "le", "the header tests the counter against the end");
+    assert.equal(cond.rhs, endConst.dst);
+    const guardIdx = loop.body.findIndex(
+      (i) => i.k === "if" && i.then.length === 1 && i.then[0]!.k === "brk",
+    );
+    assert.ok(guardIdx > 0, "the inclusive step carries its equality-break guard");
+    const guard = loop.body[guardIdx - 1] as Extract<IrInstr, { k: "binop" }>;
+    assert.equal(guard.k, "binop");
+    assert.equal(guard.op, "eq", "the guard compares the counter against the bound");
+    assert.equal(guard.rhs, endConst.dst);
+    assert.equal(guard.lhs, cond.lhs, "the guard reads the loop's own counter");
+    const breakIf = loop.body[guardIdx] as Extract<IrInstr, { k: "if" }>;
+    assert.equal(breakIf.k, "if");
+    assert.equal(breakIf.cond, guard.dst, "the break rides the equality's answer");
+    const step = loop.body
+      .slice(guardIdx + 1)
+      .find(
+        (i): i is Extract<IrInstr, { k: "binop" }> =>
+          i.k === "binop" && i.op === "add" && i.lhs === guard.lhs,
+      );
+    assert.ok(step !== undefined, "the counter increment follows the guard");
+    assert.equal(step.wasm, "i32", "the counter is the i32 word");
+    const one = loop.body.find(
+      (i): i is Extract<IrInstr, { k: "const" }> =>
+        i.k === "const" && i.dst === step.rhs && Number(i.value) === 1,
+    );
+    assert.ok(one !== undefined, "the increment is by one");
+    const store = loop.body.find(
+      (i): i is Extract<IrInstr, { k: "storeLocal" }> =>
+        i.k === "storeLocal" && i.src === step.dst && i.dst === guard.lhs,
+    );
+    assert.ok(store !== undefined, "the step writes the counter back");
   });
 });
 

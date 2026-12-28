@@ -887,6 +887,30 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
     });
   });
 
+  // The chained range law: a third endpoint has no reading in a value range
+  // or in a slice bracket, and the parser refuses at the second `..`.
+  it("E0100: a chained range refuses at the second '..' — the value tail and both slice arms", () => {
+    expectDiag("fn main() -> i32 { for v in 0..2..4 { } return 0; }", {
+      message:
+        "a range has exactly two endpoints — write 'a..b' or 'a..=b'; nest the walks or use two ranges instead of chaining '..'",
+      code: "E0100",
+      start: 32,
+      end: 34,
+    });
+    expectDiag("fn main() -> i32 { let a: Array[i32] = [1,2,3]; let s = a[0..1..2]; let _ = s; 0 }", {
+      message: "a range has exactly two endpoints — the slice takes one '..' between its bounds",
+      code: "E0100",
+      start: 62,
+      end: 64,
+    });
+    expectDiag("fn main() -> i32 { let a: Array[i32] = [1,2,3]; let s = a[0.. ..2]; let _ = s; 0 }", {
+      message: "a range has exactly two endpoints — write 'xs[start..end]'; the slice takes one '..' between its bounds",
+      code: "E0100",
+      start: 62,
+      end: 64,
+    });
+  });
+
   // The compiler-provided Range type: a user declaration of the name refuses
   // as the duplicate it is, before any range value is written.
   it("E0207: a user 'struct Range' refuses — the name is the compiler's", () => {

@@ -143,6 +143,18 @@ impl iter.Iterator for CountUp {
   }
 }`;
 
+const USER_RANGE_ITER = `
+import "std/iter";
+impl iter.Iterator for Range {
+  type Item = i32;
+  fn next(mut self) -> Option[i32] {
+    if self.start >= self.end { return None; }
+    let v = self.start * 10;
+    self.start = self.start + 1;
+    return Some(v);
+  }
+}`;
+
 const REF_ITER = `
 import "std/iter";
 struct Walker { buf: Array[string], at: i32 }
@@ -328,6 +340,43 @@ fn main() -> i32 {
     // The trait's member is the trait's: the loop pulls x10 (30+20+10), the
     // written call dispatches the same member (20+10).
     assert.equal(value, 6030);
+    assert.equal(live, 0);
+  });
+
+  it("a user impl Iterator for Range wins for a range binding (the hasTraitImpl carve)", async () => {
+    const { value, live } = await runProject(
+      `${USER_RANGE_ITER}
+fn main() -> i32 {
+  let r = 0..3;
+  let mut sum = 0;
+  for w in r {
+    sum += w;
+  }
+  return sum;
+}
+`,
+      { "std/iter.rho": STD_ITER },
+    );
+    // The trait impl's next yields start * 10: 0 + 10 + 20 = 30.
+    assert.equal(value, 30, "the user impl's next drives the range binding's loop");
+    assert.equal(live, 0);
+  });
+
+  it("a literal range header stays the builtin counter loop beside a user impl Iterator for Range", async () => {
+    const { value, live } = await runProject(
+      `${USER_RANGE_ITER}
+fn main() -> i32 {
+  let mut sum = 0;
+  for v in 0..4 {
+    sum += v;
+  }
+  return sum;
+}
+`,
+      { "std/iter.rho": STD_ITER },
+    );
+    // The header spelling takes the builtin counter loop: 0 + 1 + 2 + 3 = 6.
+    assert.equal(value, 6, "the literal range header keeps the builtin counter loop (the adoption carve)");
     assert.equal(live, 0);
   });
 });
