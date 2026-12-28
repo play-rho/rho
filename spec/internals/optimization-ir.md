@@ -438,3 +438,61 @@ decision above: the optimizer moves whole, and the move is in flight.
   corpus shapes — scalar / legacy-vec / oir-vec, V8 and wasmtime, stdout
   bit-equality enforced, compile-time recorded
   (`lab/results/oirvec-vecslice.json`).
+
+## Status — the flip lane's port slice (2026-12-29)
+
+- **The vectorizer's lane-vectier capability is on the substrate.** The
+  induction-bound store-free reduction and THE COMPUTED BASE (an offset
+  base the body spells inline — `i * n` under `a[i * n + t]`, the
+  reduction walks' addressing — admitted as a write-once pure i32 chain
+  whose leaves are loop-stable, hoisted into one fresh prelude temp per
+  distinct chain) now fire identically under the `oir` engine and the
+  legacy oracle, with the range law per (receiver, base) pair — one
+  conjunct per distinct chain on one receiver (`a[i*n+t]` beside
+  `a[j*n+t]`). The chain's node defs join the site's plumbing set, so
+  the body walk never plans them as window ops. Pinned by the
+  substrate-side legs (`packages/compiler/test/oir-vec.test.ts`, the
+  induction-bound reduction suite: the width-2 `f64x2_mul` reduce over
+  two computed bases, the bit-identity sweep at 11 sizes, the staying
+  refusal).
+- **The unroll slots match the legacy order.** The moved unroll ran both
+  shapes at the LCG slot — BEFORE the vectorizer — so every counting
+  loop the unroll took reached the vectorizer re-spelled at step 2 and
+  the vector tier declined (`step is not +1`) across the board; the
+  step-2 A/B's cliff shape, silent because the differential gate
+  compares semantics, never performance. The split puts `oir-lcgunroll`
+  at the `lcgunroll` slot (the growth window's first rewrite, before
+  the unswitch and the vectorizer) and `oir-unroll` at the `unroll`
+  slot (after the vectorizer), each judging only its own shape, each
+  bailing to its own MIR treatment — the slots and the order the
+  legacy pipeline spelled, pinned by the unroll-slot leg.
+- **The flip itself is blocked, and the item stays open.** The full
+  differential sweep on the port slice reads RED — 108 divergences
+  (stdout-drift 100, ended-drift 8) over 1044 comparisons at every opt
+  level and SIMD axis under Node's WebAssembly and wasmtime
+  (`lab/results/oir-parity-2026-12-29-flip-port.json`, the same
+  fingerprint as the reverted lane-ssa184b's gate). The isolation
+  matrix, by stubbing one pass at a time on `examples/arc-dial.rho` and
+  `examples/compress.rho` at the `size` level: the full substrate
+  pipeline answers wrong (`dial ring covered 0 pixels`,
+  `round-trip=false`); `--opt none` answers right; stubbing
+  `oir-constprop` alone answers right; stubbing `oir-bounds` alone
+  answers right; stubbing either one ALONE leaves the other's
+  round-trip running and answers right; both round-trips running — even with every bounds proof route
+  disabled (the renames, the prelude, the counting window, the
+  dominating condition, the fixed arrays, the slice groups each
+  refused) — still answers wrong. So the defect is the COMPOSITION of
+  the two legalize round-trips (`oir/constprop.ts`'s and
+  `oir/bounds.ts`'s — a body legalized twice re-materializes
+  wrong), not any single proof: none of the moved passes' own tests
+  caught it (each drives one step), and the narrowed sweeps the
+  earlier lanes ran (942 comparisons) never met these programs. The
+  bounds proofs are exonerated as the trigger; the bulk rewrites, the
+  pre-size pass, the hoist, the strength reduction, the coalescer and
+  the borrow rewrites are exonerated too (stubbing each keeps the
+  wrong answer). The cure belongs to the construction's own law
+  (decision 2: `legalize` is `lower`'s inverse plus the rewrites — a
+  twice-legalized body must be semantically the once-legalized one),
+  and it gates the flip: the differential gate's green run is the
+  flip's own acceptance line, and the default stays `legacy` until a
+  cure lands and the sweep reads green over the whole corpus.

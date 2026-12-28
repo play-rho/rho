@@ -81,6 +81,31 @@ function callNames(ir: IrModule): string[] {
   return out;
 }
 
+/** Every std/simd window call name in the module. */
+function simdNames(ir: IrModule): string[] {
+  return callNames(ir).filter((n) => n.startsWith("rho_simd_"));
+}
+
+/** Every `and` binop in one function (the conjunct chain's glue). */
+function andsInFn(ir: IrModule, fnName: string): number {
+  let n = 0;
+  const walk = (instrs: IrInstr[]): void => {
+    for (const ins of instrs) {
+      if (ins.k === "binop" && ins.op === "and" && ins.wasm === "i32") n += 1;
+      else if (ins.k === "if") {
+        walk(ins.then);
+        walk(ins.else);
+      } else if (ins.k === "while") {
+        walk(ins.condInstrs);
+        walk(ins.body);
+      } else if (ins.k === "blockScope") walk(ins.body);
+    }
+  };
+  const f = ir.funcs.find((fn) => fn.name === fnName);
+  if (f !== undefined) walk(f.body);
+  return n;
+}
+
 /** Compile, run main(), assert exit 0 and zero leaks; return the printed
  * lines. */
 async function runMain(source: string, opts?: Parameters<typeof compile>[1]): Promise<string[]> {
@@ -530,5 +555,141 @@ describe("oir-vec: the report is a diagnostic surface only", () => {
     const reported = await runMain(src, { ...OIR, vectorizeReport: true });
     const unreported = await runMain(src, OIR);
     assert.deepEqual(reported, unreported);
+  });
+});
+
+// -- the induction-bound reduction on the substrate (the lane-vectier
+//    capability, pinned on the form's engine) ----------------------------
+
+describe("oir-vec: the induction-bound reduction fires", () => {
+  // The family's one store-free reduction: an inner reduction whose bound
+  // is an enclosing loop's induction variable (`while t < j`), addressing
+  // with computed bases spelled inside the loop (`a[i * n + t]`,
+  // `a[j * n + t]`) — the chol walk's row reduction. THE COMPUTED BASE
+  // hoists the body-spelled chains into fresh prelude temps (every leaf
+  // loop-stable, so the prelude's recomputation is the scalar's own
+  // value), the per-(receiver, base) range law emits one conjunct per
+  // distinct chain, and the chain reduces in the exact scalar order
+  // (width 2 over the 8-byte slots, the lane mul named beside the extract
+  // chain). The unroll slots matter here: the counting unroll sits AFTER
+  // the vectorizer, so the candidate loop still steps +1 when the
+  // counting law reads it.
+  const cholReductKernel = (n: number) => `fn cholReduct(a: Array[f64], n: i32) -> f64 {
+  let mut acc = 0.0;
+  let mut i = 1;
+  while i < n {
+    let mut j = 1;
+    while j < n {
+      let mut s = a[i * n + j];
+      let mut t = 0;
+      while t < j {
+        s = s - a[i * n + t] * a[j * n + t];
+        t += 1;
+      }
+      acc = acc + s;
+      j += 1;
+    }
+    i += 1;
+  }
+  acc
+}
+fn main() -> i32 {
+  let n = ${n};
+  let mut a: Array[f64] = Array.new(n * n, 0.0);
+  let mut i = 0;
+  while i < n * n { a.set(i, ((i * 31) % 97) as f64 / 8.0); i += 1; }
+  let got = cholReduct(a, n);
+  // The scalar twin: the same chain through the access methods, whose
+  // calls keep every loop scalar — the bit-identity reference.
+  let mut want = 0.0;
+  let mut i2 = 1;
+  while i2 < n {
+    let mut j2 = 1;
+    while j2 < n {
+      let mut s2 = a.get(i2 * n + j2);
+      let mut t2 = 0;
+      while t2 < j2 {
+        s2 = s2 - a.get(i2 * n + t2) * a.get(j2 * n + t2);
+        t2 += 1;
+      }
+      want = want + s2;
+      j2 += 1;
+    }
+    i2 += 1;
+  }
+  if got == want { println("exact"); } else { println("MISMATCH"); }
+  0
+}`;
+
+  it("the row-reduction loop fires at width 2 reduce over two computed bases", () => {
+    const rems = remarksOf(cholReductKernel(32), OIR).filter((r) => r.fn === "cholReduct");
+    const fired = rems.filter((r) => r.vectorized === true);
+    assert.equal(fired.length, 1, `exactly the t-loop fires: ${JSON.stringify(rems)}`);
+    assert.equal(fired[0]!.width, 2);
+    assert.equal(fired[0]!.shape, "reduce");
+    assert.ok(fired[0]!.family!.includes("f64x2_mul"), `family: ${fired[0]!.family}`);
+    // Two bases on one receiver (i*n and j*n) -> two min-bound conjuncts on
+    // `a`, each carrying its own window's range (store-free: no (write,
+    // read) pair exists to align).
+    const r = compileOk(cholReductKernel(32), OIR);
+    const lenReads = callNames(r.ir!).filter((nm) => /^rho_array_len(_unchecked)?(_b)?$/.test(nm)).length;
+    assert.ok(lenReads >= 2, `one prelude len read per (receiver, base) pair, found ${lenReads}`);
+    assert.ok(andsInFn(r.ir!, "cholReduct") >= 2, "the widened conjuncts chain onto the main condition");
+    assert.ok(
+      simdNames(r.ir!).some((nm) => nm.includes("load_f64x2_unchecked")),
+      "the windowed main loop carries the f64x2 window loads",
+    );
+  });
+
+  it("the induction-bound reduction is bit-identical to the scalar order at every sweep size", async () => {
+    for (const n of [1, 2, 3, 5, 8, 15, 16, 17, 33, 64, 129]) {
+      const lines = await runMain(cholReductKernel(n), OIR);
+      assert.equal(lines[0], "exact", `n=${n}: ${lines[0]}`);
+    }
+  });
+
+  it("a bound written inside its own subtree keeps the scalar loop (the staying refusal)", () => {
+    // The cure's own guard: the bound law admits any scalar local whose
+    // writes sit OUTSIDE the loop subtree; a loop that rebinds its bound
+    // inside refuses (`body shape`) — the windowed trip and the tail's
+    // replay would disagree.
+    const src = `fn reduct(mut a: Array[f64], n: i32) -> f64 {
+  let mut acc = 0.0;
+  let mut i = 1;
+  while i < n {
+    let mut j = 1;
+    while j < n {
+      let mut s = a[i * n + j];
+      let mut t = 0;
+      while t < j {
+        s = s - a[i * n + t] * a[j * n + t];
+        t += 1;
+        if t == 2 { j -= 1; }
+      }
+      acc = acc + s;
+      j += 1;
+    }
+    i += 1;
+  }
+  acc
+}
+fn main() -> i32 { 0 }`;
+    const rem = remarkFor(remarksOf(src, OIR), "reduct");
+    assert.equal(rem.vectorized, false);
+    assert.equal(rem.reason, "body shape");
+  });
+});
+
+// -- the unroll slots (the order the counting law reads) -------------------
+
+describe("oir-vec: the unroll slots", () => {
+  it("the LCG rewrite sits before the vectorizer and the counting unroll after it", () => {
+    const names = buildPipeline(pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } })).map((p) => p.name);
+    const lcg = names.indexOf("oir-lcgunroll");
+    const vec = names.indexOf("oir-vectorize");
+    const unroll = names.indexOf("oir-unroll");
+    assert.ok(lcg >= 0 && vec >= 0 && unroll >= 0, `all three growth steps resolve: ${names.join(", ")}`);
+    assert.ok(lcg < vec, "the LCG rewrite precedes the vectorizer (the growth window's first rewrite)");
+    assert.ok(vec < unroll, "the counting unroll follows the vectorizer — a candidate loop must still step +1 when the counting law reads it");
   });
 });

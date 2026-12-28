@@ -82,6 +82,7 @@
  */
 
 import { readFileSync, readdirSync, statSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -735,7 +736,21 @@ function refusalCodes(diagnostics) {
  * `oirMs`) — the compile-time A/B the record summarizes; the verdicts
  * themselves are bytes, never time.
  */
-export async function parityEntry(entry, simd = "on", wasmtimeBin = undefined) {
+/** Hex sha256 of one byte buffer (the baseline rows' digest). */
+function shaOf(buf) {
+  return createHash("sha256").update(buf).digest("hex");
+}
+
+/**
+ * One row of the flip's baseline (the oracle's observable face for one
+ * corpus program on one SIMD axis): the run digests both the migrated
+ * tree and its successors compare against. Recorded by the two-engine
+ * sweep with `--baseline-out`; consumed by the single-pipeline gate's
+ * `--vs-baseline` mode after the flip.
+ */
+// (the shape is documented at the write site in parityEntry)
+
+export async function parityEntry(entry, simd = "on", wasmtimeBin = undefined, sink = undefined) {
   const extra = simd === "off" ? SIMD_OFF_BUILD : undefined;
   const compileOf = (engine) => {
     const t0 = performance.now();
@@ -750,6 +765,7 @@ export async function parityEntry(entry, simd = "on", wasmtimeBin = undefined) {
     const legacyCodes = refusalCodes(legacy.diagnostics);
     const oirCodes = oir.ok ? "" : refusalCodes(oir.diagnostics);
     if (!oir.ok && legacyCodes === oirCodes && legacyCodes.includes("E0300")) {
+      sink?.set(`${entry.label}|${simd}`, { class: "simd-refused-both", refusalCodes: legacyCodes });
       return {
         label: entry.label,
         simd,
@@ -820,11 +836,13 @@ export async function parityEntry(entry, simd = "on", wasmtimeBin = undefined) {
   }
   const n1 = await nodeLeg(legacy.wasm);
   if (n1.ended === "no-main") {
+    sink?.set(`${entry.label}|${simd}`, { class: "no-main" });
     return { label: entry.label, simd, class: "no-main", detail: "excluded — the unit defines no main; compile parity only" };
   }
   const n2 = await nodeLeg(oir.wasm);
   if (n1.ended === "unbind" || n2.ended === "unbind") {
     if (n1.ended === "unbind" && n2.ended === "unbind" && n1.error === n2.error) {
+      sink?.set(`${entry.label}|${simd}`, { class: "unbind-both", unbindError: n1.error });
       return { label: entry.label, simd, class: "unbind-both", detail: `excluded — neither leg can bind the import set (${n1.error})` };
     }
     return {
@@ -914,6 +932,7 @@ export async function parityEntry(entry, simd = "on", wasmtimeBin = undefined) {
   // refuses up front) stays out of this leg, named — the in-process
   // verdict above already judged it.
   let wasmtimeNote = "";
+  let w1, w2;
   if (wasmtimeBin !== undefined) {
     const c1 = engineClass(legacy.wasm);
     const c2 = engineClass(oir.wasm);
@@ -929,8 +948,8 @@ export async function parityEntry(entry, simd = "on", wasmtimeBin = undefined) {
       };
     }
     if (c1 === "eligible") {
-      const w1 = wasmtimeLeg(legacy.wasm, wasmtimeBin);
-      const w2 = wasmtimeLeg(oir.wasm, wasmtimeBin);
+      w1 = wasmtimeLeg(legacy.wasm, wasmtimeBin);
+      w2 = wasmtimeLeg(oir.wasm, wasmtimeBin);
       if (w1.spawnError !== null || w2.spawnError !== null) {
         wasmtimeNote = `; wasmtime unavailable (${w1.spawnError ?? w2.spawnError})`;
       } else {
@@ -980,6 +999,27 @@ export async function parityEntry(entry, simd = "on", wasmtimeBin = undefined) {
       wasmtimeNote = `; wasmtime excluded (${c1})`;
     }
   }
+  // The baseline row: the observable face BOTH engines just agreed on —
+  // the digests the flipped tree and its successors compare against. The
+  // wasmtime leg's face rides only when the leg ran (an eligible module
+  // and a wasmtime on PATH); its absence is the row's own `wasmtime:
+  // null`, never a silent skip of the law.
+  const face = {
+    class: n1.ended === "returned" ? "ok" : "ok-trap",
+    ended: n1.ended,
+    status: n1.status,
+    stdoutSha: shaOf(n1.stdout),
+    stderrSha: shaOf(n1.stderr),
+    live: n1.live,
+    ...(n1.error !== undefined ? { error: n1.error } : {}),
+    wasmSha: hashWasm(oir.wasm),
+    wasmShaLegacy: hashWasm(legacy.wasm),
+    wasmtime:
+      w1 !== undefined && w2 !== undefined && w1.spawnError === null && w2.spawnError === null
+        ? { status: w1.status, stdoutSha: shaOf(w1.stdout) }
+        : null,
+  };
+  sink?.set(`${entry.label}|${simd}`, face);
   if (n1.ended === "returned") {
     return {
       label: entry.label,
@@ -1017,7 +1057,7 @@ function at(a, b) {
  * change bytes), plus every verdict row for the record writer and the
  * compile-time A/B the rows carry.
  */
-export async function runDifferential(programs, onResult = undefined, axes = ["on", "off"], wasmtimeBin = undefined) {
+export async function runDifferential(programs, onResult = undefined, axes = ["on", "off"], wasmtimeBin = undefined, sink = undefined) {
   const tally = {
     total: programs.length * axes.length,
     ok: 0,
@@ -1047,7 +1087,7 @@ export async function runDifferential(programs, onResult = undefined, axes = ["o
     };
     tally.byAxis[simd] = axisTally;
     for (const entry of programs) {
-      const verdict = await parityEntry(entry, simd, wasmtimeBin);
+      const verdict = await parityEntry(entry, simd, wasmtimeBin, sink);
       verdicts.push(verdict);
       if (verdict.class === "ok") tally.ok++;
       else if (verdict.class === "ok-trap") tally.okTrap++;
@@ -1116,6 +1156,7 @@ function compileAb(verdicts) {
 export async function sweepMain(argv) {
   const args = argv.slice(2);
   let recordPath;
+  let baselineOut;
   let noWasmtime = false;
   const rest = [];
   for (let i = 0; i < args.length; i++) {
@@ -1123,6 +1164,12 @@ export async function sweepMain(argv) {
       recordPath = args[++i];
       if (!recordPath) {
         console.error("oir-parity: --record needs a path");
+        process.exit(2);
+      }
+    } else if (args[i] === "--baseline-out") {
+      baselineOut = args[++i];
+      if (!baselineOut) {
+        console.error("oir-parity: --baseline-out needs a path");
         process.exit(2);
       }
     } else if (args[i] === "--no-wasmtime") {
@@ -1143,6 +1190,10 @@ export async function sweepMain(argv) {
       .join("/")}`,
   );
   const started = Date.now();
+  // The baseline sink: with `--baseline-out`, every green comparison's
+  // observable face lands here — the oracle's digests the flipped tree's
+  // gate (`--vs-baseline`) and its successors compare against.
+  const sink = baselineOut !== undefined ? new Map() : undefined;
   const { tally, kinds, verdicts } = await runDifferential(programs, (verdict) => {
     if (verdict.class === "ok") return; // the tally line speaks for the green
     const tag =
@@ -1175,10 +1226,49 @@ export async function sweepMain(argv) {
     );
   }
   const diverged = tally.diverged + tally.compileError + tally.censusRed > 0;
+  // The A/B record is EVIDENCE: a red run writes it too (its verdict field
+  // names the break) — the record is how a red gets studied. The BASELINE
+  // is the oracle's face: a red run refuses to write one, because the
+  // flipped gate's law compares against the green oracle only.
   if (recordPath !== undefined) {
     writeRecord(recordPath, { loadStart, loadEnd: load.loadavg(), all, programs, tally, kinds, verdicts, seconds, diverged, ab, wasmtime: wasmtimeBin ?? "absent" }, load);
   }
+  if (baselineOut !== undefined) {
+    if (diverged) {
+      console.error("oir-parity: refusing to write a baseline off a red run — the oracle's face is only the green run's");
+      process.exit(1);
+    }
+    writeBaseline(baselineOut, { sink, wasmtime: wasmtimeBin ?? "absent", programs });
+    console.log(`oir-parity: baseline written to ${baselineOut} (${sink.size} rows)`);
+  }
   process.exit(diverged ? 1 : 0);
+}
+
+/**
+ * The flip's baseline: the legacy oracle's observable face per corpus
+ * program per SIMD axis, recorded off a GREEN two-engine sweep (a red
+ * run refuses). The row is what the differential gate compares against
+ * once the flip leaves one pipeline: stdout bytes (sha256), stderr
+ * bytes, exit status, the trap shape, `__rho_live_objects` at exit, the
+ * module hash (the none level's byte law pins it exactly), and the
+ * wasmtime leg's face where the reference runtime ran. `class` names
+ * the verdict the row carries: `ok`/`ok-trap` run, `simd-refused-both`
+ * refuses (the codes recorded), `unbind-both` cannot bind, `no-main` is
+ * a library unit.
+ */
+function writeBaseline(path, { sink, wasmtime, programs }) {
+  const record = {
+    date: new Date().toISOString().slice(0, 10),
+    what: "the differential gate's baseline: the legacy oracle's observable face (stdout/stderr digests, exit status, trap shape, __rho_live_objects, module hashes, the wasmtime leg where it ran) for every corpus program at every opt level on both SIMD axes, recorded off the green two-engine sweep the flip's gate cites",
+    adr: "spec/internals/optimization-ir.md (decision 4, the differential gate; the flip's law)",
+    runner: "node tools/oir-parity.mjs --record <green record> --baseline-out " + path,
+    engines_note: "recorded on the pre-flip tree: both engines agreed on every row (the gate's GREEN verdict), so either engine's face is the row; the flipped pipeline compares against these digests",
+    wasmtime,
+    programs: programs.length,
+    rows: Object.fromEntries([...sink.entries()].sort(([a], [b]) => (a < b ? -1 : 1))),
+  };
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(record, null, 1) + "\n");
 }
 
 /** The A/B record: the engines, the corpus, the method, the machine and
