@@ -14,6 +14,7 @@ import { Module } from "./ast.js";
 import type { RhoType } from "./types.js";
 import type { WasiSetting } from "./capabilities.js";
 import { Checker } from "./checker/core.js";
+import { hoistAsyncAwaits } from "./await-hoist.js";
 import { CheckResult } from "./checker/records.js";
 import { DIAGNOSTIC_LIMIT_CODE, Diagnostic, diagnosticLimitNote } from "./span.js";
 import { WithEnv } from "./checker/env.js";
@@ -247,6 +248,10 @@ export function checkModule(
     canonicalFlat?: boolean;
   },
 ): CheckResult {
+  // The await position law's value-expression hoister: lift every legal
+  // await-bearing value expression into the enclosing block's statement
+  // shapes before the checker and the async walker see the body.
+  hoistAsyncAwaits(module);
   const checker = new CheckerFull(opts);
   checker.diagnostics.push(...parseDiagnostics);
 

@@ -758,7 +758,7 @@ ok, answer)` and the glue's pending map keys the settle; a lying
 module's ordinal names nothing and the glue no-ops (the map's miss law),
 and a hostile ticket cannot settle another Promise's slot (the ticket
 the glue generated is its own key). The Promise-face set (scalars,
-string, unit — E0304 names it) keeps every answer one boundary word: no
+string, unit — E0252 names it) keeps every answer one boundary word: no
 composite crosses the done call, no shape the host's Promise cannot
 carry natively.
 
