@@ -2202,8 +2202,11 @@ fn maskScalarEqNew[T: protocol.Dtype](
   if n == 0 {
     return Ok(out);
   }
-  let ac = array.cellsOf(a)?;
-  let acw = ac[0..ac.len()];
+  // The walk rides the flat window — the handle's ELEMENT order, the
+  // same walk the non-scalar mask paths spell — never the buffer's own
+  // run, which a strided view (a transpose, a flip) holds in a different
+  // order than the handle reads.
+  let acw = aCells[0..aCells.len()];
   let mut owCells = array.cellsOf(out)?;
   let mut i = 0;
   while i < n {
@@ -2244,8 +2247,9 @@ fn maskScalarOrdNew[T: protocol.Dtype](
   if n == 0 {
     return Ok(out);
   }
-  let ac = array.cellsOf(a)?;
-  let acw = ac[0..ac.len()];
+  // The element-order window, for the same law the equality twin spells:
+  // the mask's positions follow the handle's own walk, not the buffer's.
+  let acw = aCells[0..aCells.len()];
   let mut owCells = array.cellsOf(out)?;
   let mut i = 0;
   while i < n {

@@ -32,6 +32,22 @@ fn build(cells: Array[f64], shape: Array[i32]) -> array.NdArray[f64] {
   }
 }
 
+/// The mask's cells in the handle's element order, as bits — the answer
+/// spell the scalar-mask pins read.
+fn maskBits(m: array.NdArray[bool]) -> string {
+  let flat = match array.toArray(m) {
+    Ok(v) => v,
+    Err(_) => return "?",
+  };
+  let mut out = "";
+  let mut i = 0;
+  while i < flat.len() {
+    out = out + if flat[i] { "1" } else { "0" };
+    i += 1;
+  }
+  return out;
+}
+
 fn fail() -> array.NdArray[f64] {
   match array.fromElements[f64]([0.0], [1]) {
     Ok(v) => v,
@@ -368,6 +384,40 @@ fn main() -> i32 {
   match numeric.nanMean(ramp) {
     Ok(v) => s.eq("nanMean clean row", 2.0, v),
     Err(_) => s.isTrue("nanMean clean ok", false),
+  }
+
+  // The scalar comparison masks ride the handle's ELEMENT walk: over a
+  // strided view (the transpose, the flipped axis) the mask's positions
+  // follow the handle's own order, not the buffer's run. The matrix
+  // [1,2,3;4,5,6] transposes to the element sequence 1,4,2,5,3,6, so
+  // `> 2` answers 010111 there (the buffer's run would spell 001111) and
+  // the flipped rows spell 100111; the contiguous handle answers the
+  // same mask it always has.
+  let grid = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  match numeric.gtScalarMask(grid, 2.0) {
+    Ok(v) => s.eq("gtScalarMask contiguous", "001111", maskBits(v)),
+    Err(_) => s.isTrue("gtScalarMask contiguous ok", false),
+  }
+  let tg = array.transpose(grid);
+  match numeric.gtScalarMask(tg, 2.0) {
+    Ok(v) => s.eq("gtScalarMask over the transpose", "010111", maskBits(v)),
+    Err(_) => s.isTrue("gtScalarMask transpose ok", false),
+  }
+  match numeric.eqScalarMask(tg, 3.0) {
+    Ok(v) => s.eq("eqScalarMask over the transpose", "000010", maskBits(v)),
+    Err(_) => s.isTrue("eqScalarMask transpose ok", false),
+  }
+  match numeric.ltScalarMask(tg, 4.0) {
+    Ok(v) => s.eq("ltScalarMask over the transpose", "101010", maskBits(v)),
+    Err(_) => s.isTrue("ltScalarMask transpose ok", false),
+  }
+  let fl = match array.flip(grid, 1) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.gtScalarMask(fl, 2.0) {
+    Ok(v) => s.eq("gtScalarMask over the flip", "100111", maskBits(v)),
+    Err(_) => s.isTrue("gtScalarMask flip ok", false),
   }
 
   // matmul: the rank-2 core, the transposed view served by its strided
