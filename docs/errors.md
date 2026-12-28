@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver, one code per family in contiguous ranges that follow the pipeline: E0200-E0205 the project driver's families — the import naming law, unresolved and ambiguous imports, the file-spelling refusal, the binary dependency link surfaces, the import visibility law (the cross-module use of a non-pub declaration); E0206-E0213 the checker's modules & paths, the fallback voice (E0207 — general type, binding and statement errors), and the constants families — float literal fit, top-level constants, the build-time constant overrides, the comptime evaluation law, the const generic arguments, the layout constants' shape (sizeOf / alignOf / offsetOf asked off the law); E0214-E0215 the statement families — deferred init and match & patterns; E0216-E0217 the mutability laws — the one mutability law (writes through a binding) and the unboxed twin write law (the lost write through an unboxed-element array's boxed twin, by field or place write, through the `for` loop's bind, or through a mut-method call's receiver); E0218-E0223 collections & value placement — the Map/Set key-type law, value-type placements, fixed-array indexing, the slice laws, inline enums, and collection construction without type information; E0224-E0229 calls, inference & generics — calls & overloads, type inference, explicit type arguments, generic declarations & methods, closure inference, closures & captures; E0230-E0235 traits & impls — traits/impls & methods, the conversion impls, the drop hook, trait impl membership, associated types and consts, impl ownership & extension methods; E0236-E0252 the export/extern boundary surface — the export and extern boundaries, the #[export] attribute, export names, the export closure's privacy and boundary families, the [lib.instantiate] instantiation lists, the link door boundary, the real-time allocation law, the throws extern's wrap families (the double wrap, the optional dispatch and the unit return), the fn-value position and fn invoke set families, the worker export's module law, the extern class member law, the async marks' laws, E0253 the trap entry's surface, E0254 the impl block bounds (the bounded impl's candidate gate — the refusal names the missing bound and the block), E0255 the index overload surface — the further get/set overloads an `impl Index` declares beside the trait's required pair and the one refusal that holds for every index form (no overload's answer is a `Result` or an `Option`) — allocated through the current set; the next family takes `E0256` |
+| `E02xx` | type checker, project driver | type checking and the project driver, one code per family in contiguous ranges that follow the pipeline: E0200-E0205 the project driver's families — the import naming law, unresolved and ambiguous imports, the file-spelling refusal, the binary dependency link surfaces, the import visibility law (the cross-module use of a non-pub declaration); E0206-E0213 the checker's modules & paths, the fallback voice (E0207 — general type, binding and statement errors), and the constants families — float literal fit, top-level constants, the build-time constant overrides, the comptime evaluation law, the const generic arguments, the layout constants' shape (sizeOf / alignOf / offsetOf asked off the law); E0214-E0215 the statement families — deferred init and match & patterns; E0216-E0217 the mutability laws — the one mutability law (writes through a binding) and the unboxed twin write law (the lost write through an unboxed-element array's boxed twin, by field or place write, through the `for` loop's bind, or through a mut-method call's receiver); E0218-E0223 collections & value placement — the Map/Set key-type law, value-type placements, fixed-array indexing, the slice laws, inline enums, and collection construction without type information; E0224-E0229 calls, inference & generics — calls & overloads, type inference, explicit type arguments, generic declarations & methods, closure inference, closures & captures; E0230-E0235 traits & impls — traits/impls & methods, the conversion impls, the drop hook, trait impl membership, associated types and consts, impl ownership & extension methods; E0236-E0252 the export/extern boundary surface — the export and extern boundaries, the #[export] attribute, export names, the export closure's privacy and boundary families, the [lib.instantiate] instantiation lists, the link door boundary, the real-time allocation law, the throws extern's wrap families (the double wrap, the optional dispatch and the unit return), the fn-value position and fn invoke set families, the worker export's module law, the extern class member law, the async marks' laws, E0253 the trap entry's surface, E0254 the impl block bounds (the bounded impl's candidate gate — the refusal names the missing bound and the block), E0255 the index overload surface — the further get/set overloads an `impl Index` declares beside the trait's required pair and the one refusal that holds for every index form (no overload's answer is a `Result` or an `Option`), E0256 the ambiguous imported trait family (a bare imported trait name two or more imports declare) — append-only, so the next family takes the block's next code — allocated through the current set; the next family takes `E0257` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (E0300 the build feature gates family — the disabled-feature refusal, E0301 the panic hook's intrinsic-module-only registration, E0302 the host surface's wasi-tier gate, E0303 the target-arm coverage family, E0304 the handle capability law, E0305 the shared region's build contract) and the next capability or feature family takes the table's next code — allocated through the current set; the next family takes `E0306` |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E0902` |
@@ -2267,6 +2267,38 @@ fn main() -> i32 { 0 }
 
 ```text
 main.rho:6:35: error[E0255]: an Index impl's 'get' cannot answer 'Option[i32]': no overload of an index form answers Option — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')
+```
+
+<a id="E0256"></a>
+
+### E0256 — ambiguous-imported-trait
+
+`E0256` · project driver · ambiguous imported traits
+
+a bare imported trait name an impl header spells (`impl Tr for Local`) is declared by two or more of the file's imported modules — the project driver refuses the ambiguity instead of letting one import win silently, naming every module that owns the name and the qualified spelling that picks one
+
+**Cause.** two different modules the file imports each declare a pub trait of the same bare name, so `impl Tr for Local` names no single trait — the trait the impl conforms to and registers under would depend on import order, not on the source's meaning
+
+**Fix.** spell the trait with its module qualifier — `impl a.Tr for Local` or `impl b.Tr for Local` — so the impl names exactly one imported trait
+
+**Example message.**
+
+```text
+bare trait 'Tr' is ambiguous: the imported modules 'a' and 'b' each declare a pub trait 'Tr' — spell the trait with its module qualifier ('a.Tr' or 'b.Tr') so the impl names one trait
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+import "a";
+import "b";
+struct Local { v: i32 }
+impl Tr for Local { fn a(self) -> i32 { return self.v; } }
+fn main() -> i32 { return 0; }
+```
+
+```text
+main.rho:4:6: error[E0256]: bare trait 'Tr' is ambiguous: the imported modules 'a' and 'b' each declare a pub trait 'Tr' — spell the trait with its module qualifier ('a.Tr' or 'b.Tr') so the impl names one trait
 ```
 
 <a id="E0300"></a>

@@ -174,10 +174,10 @@ return class extends Base {
     // literal (an expression-position associated-const read — `T.TAG` — or a
     // bare integer literal) selects its one arm here, at lowering time. The
     // surviving arm's body lowers alone: no scrutinee evaluation, no
-    // dispatch chain, no comparison on the tag survives into the IR. A
-    // guard on the surviving arm keeps its evaluation and its rejection
-    // path (the carrier stays at its zero), exactly the shape the chain's
-    // guarded arm builds.
+    // dispatch chain, no comparison on the tag survives into the IR. A chain
+    // that carries a guard anywhere the fold would traverse declines the
+    // fold (`foldSurvivor`): only an unguarded survivor lowers alone, so
+    // every guarded match keeps its dispatch chain and its fallback path.
     const folded = this.foldedScrutineeValue(scrutinee);
     if (folded !== undefined) {
       const survivor = this.foldSurvivor(arms, folded);
@@ -375,14 +375,18 @@ return class extends Base {
    * owns exactly the literal-chain shape: every arm is an integer-literal
    * pattern, or the wildcard that ends the chain. Anything else — a range
    * (`6..=9` can match the folded value), an or-, a binding, a structured
-   * pattern, a guard-carrying arm the chain must test in order — declines
-   * the fold and the match lowers on the chain path, correct for every
-   * shape. A `recovery` wildcard (the resolver's stand-in for a failed
+   * pattern — declines the fold and the match lowers on the chain path,
+   * correct for every shape. A guard-carrying arm the fold would traverse
+   * declines the same way: whether the guarded arm's body or the next arm's
+   * runs is a runtime decision, and a fold that selected one arm would drop
+   * the fallback the false guard reaches. The chain path tests each guard in
+   * order. A `recovery` wildcard (the resolver's stand-in for a failed
    * pattern) declines the same way: that arm matches only by recovery.
    */
   foldSurvivor(arms: MatchArm[], folded: number | bigint): MatchArm | undefined {
     const foldedBig = BigInt(folded);
     for (const arm of arms) {
+      if (arm.guard !== undefined) return undefined;
       const info = this.check.patternInfo.get(arm.pattern);
       if (info === undefined || (info.kind === "wildcard" && info.recovery !== true)) {
         return arm;
@@ -397,10 +401,11 @@ return class extends Base {
   }
 
   /**
-   * Lower the fold's one surviving arm: the guard (when written) evaluates
-   * and gates the body, a value carrier is declared at its zero first and
-   * written by the body — the exact shapes the chain's arm emits, minus the
-   * scrutinee evaluation and the dispatch. Under `completedReturns` a
+   * Lower the fold's one surviving arm: a value carrier is declared at its
+   * zero first and written by the body — the exact shapes the chain's arm
+   * emits, minus the scrutinee evaluation and the dispatch. The survivor is
+   * unguarded by construction (`foldSurvivor` declines any chain carrying a
+   * guard), so the body runs unconditionally. Under `completedReturns` a
    * non-diverging body ends in the explicit carrier return, the same
    * completed-arm shape the chain spells.
    */
@@ -409,23 +414,6 @@ return class extends Base {
       this.emit({ k: "declareLocal", local: dst.index });
     }
     this.pushScope();
-    if (arm.guard !== undefined && !isUnitType(this.typeOf(arm.guard))) {
-      const condTemp = this.evalToTemp(arm.guard, "armGuard");
-      if (condTemp !== undefined) {
-        const thenList: IrInstr[] = [];
-        this.intoList(thenList, () => this.emitArmBody(arm, dst));
-        this.emit({ k: "if", cond: condTemp.index, then: thenList, else: [] });
-        this.popScope();
-        if (completedReturns && dst !== undefined) {
-          this.emit({ k: "return", src: dst.index });
-        }
-        return;
-      }
-    } else if (arm.guard !== undefined) {
-      // A unit-typed guard (the checker already reported): run it for its
-      // effects, the body unconditionally — the chain's shape.
-      this.evalExpr(arm.guard, undefined);
-    }
     this.emitArmBody(arm, dst);
     this.popScope();
     if (completedReturns && dst !== undefined) {

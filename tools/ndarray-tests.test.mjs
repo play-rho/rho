@@ -1331,3 +1331,213 @@ describe("ndarray test suites under the other builds", () => {
     }
   }
 });
+
+describe("the borrowing doors inside generic bodies (the pending-drain cure)", () => {
+  const compileDriver = async (source, path = "handle-generic-slice-driver.rho") => {
+    const { compileProject } = await import("../packages/compiler/dist/src/index.js");
+    return compileProject(source, {
+      path,
+      resolve: resolveImport,
+      scopes: [{ dir: TESTS_DIR.replace(/[/\\]+$/, ""), dependencies: repoDependencyTable() }],
+      dependencyUnits: ["main"],
+    });
+  };
+  const runDriver = async (source, path) => {
+    const compiled = await compileDriver(source, path);
+    assert.equal(
+      compiled.result.ok,
+      true,
+      `compile failed: ${compiled.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; ")}`,
+    );
+    const { instantiateRho } = await import("../packages/compiler/dist/src/index.js");
+    const instance = await instantiateRho(compiled.result.wasm.slice(), () => {});
+    const ret = instance.exports.main();
+    const live = instance.exports.__rho_live_objects();
+    return { ret, live };
+  };
+
+  it("a generic function calling array.asSlice compiles and runs", async () => {
+    const { ret, live } = await runDriver(
+      [
+        'import "ndarray/array";',
+        'import "ndarray/storage";',
+        'import "kernels/protocol";',
+        "",
+        "fn first[T: protocol.Cell](buf: storage.NdBuffer[T], a: array.NdArray[T]) -> i32 {",
+        "  let s = array.asSlice(buf, a);",
+        "  return s.len();",
+        "}",
+        "fn main() -> i32 {",
+        "  let r = array.from[f64]([1.0, 2.0], [2]);",
+        "  match r {",
+        "    Err(_) => return 1,",
+        "    Ok(m) => {",
+        "      match m.storage {",
+        "        storage.NdStorage.Shared(_) => return 2,",
+        "        storage.NdStorage.Owning(buf) => return first[f64](buf, m),",
+        "      }",
+        "    },",
+        "  }",
+        "}",
+      ].join("\n"),
+    );
+    assert.equal(ret, 2);
+    assert.equal(live, 0);
+  });
+
+  it("a generic function returning Slice[T.Store] through array.asSlice compiles and runs", async () => {
+    const { ret, live } = await runDriver(
+      [
+        'import "ndarray/array";',
+        'import "ndarray/storage";',
+        'import "kernels/protocol";',
+        "",
+        "fn tail[T: protocol.Cell](buf: storage.NdBuffer[T], a: array.NdArray[T]) -> Slice[T.Store] {",
+        "  return array.asSlice(buf, a);",
+        "}",
+        "fn main() -> i32 {",
+        "  let r = array.from[f64]([1.0, 2.0], [2]);",
+        "  match r {",
+        "    Err(_) => return 1,",
+        "    Ok(m) => {",
+        "      match m.storage {",
+        "        storage.NdStorage.Shared(_) => return 2,",
+        "        storage.NdStorage.Owning(buf) => {",
+        "          let s = tail[f64](buf, m);",
+        "          return s.len() * 10 + (s[1] as i32);",
+        "        },",
+        "      }",
+        "    },",
+        "  }",
+        "}",
+      ].join("\n"),
+    );
+    assert.equal(ret, 22);
+    assert.equal(live, 0);
+  });
+
+  it("a generic asSlice caller compiles whether the direct asSlice user checks before or after it", async () => {
+    const program = (directAfterMain) =>
+      [
+        'import "ndarray/array";',
+        'import "ndarray/storage";',
+        'import "kernels/protocol";',
+        "",
+        ...(directAfterMain
+          ? []
+          : [
+              "fn direct(buf: storage.NdBuffer[f64], a: array.NdArray[f64]) -> i32 {",
+              "  let s = array.asSlice(buf, a);",
+              "  return s.len();",
+              "}",
+              "",
+            ]),
+        "fn first[T: protocol.Cell](buf: storage.NdBuffer[T], a: array.NdArray[T]) -> i32 {",
+        "  let s = array.asSlice(buf, a);",
+        "  return s.len();",
+        "}",
+        "",
+        "fn main() -> i32 {",
+        "  let r1 = array.from[f64]([1.0, 2.0], [2]);",
+        "  let a = match r1 {",
+        "    Err(_) => return 1,",
+        "    Ok(m) => m,",
+        "  };",
+        "  let r2 = array.from[f64]([3.0, 4.0, 5.0], [3]);",
+        "  let b = match r2 {",
+        "    Err(_) => return 1,",
+        "    Ok(m) => m,",
+        "  };",
+        "  let n1 = match a.storage {",
+        "    storage.NdStorage.Shared(_) => 0,",
+        "    storage.NdStorage.Owning(buf) => direct(buf, a),",
+        "  };",
+        "  let n2 = match b.storage {",
+        "    storage.NdStorage.Shared(_) => 0,",
+        "    storage.NdStorage.Owning(buf) => first[f64](buf, b),",
+        "  };",
+        "  return n1 * 10 + n2;",
+        "}",
+        ...(directAfterMain
+          ? [
+              "",
+              "fn direct(buf: storage.NdBuffer[f64], a: array.NdArray[f64]) -> i32 {",
+              "  let s = array.asSlice(buf, a);",
+              "  return s.len();",
+              "}",
+            ]
+          : []),
+      ].join("\n");
+    for (const directAfterMain of [false, true]) {
+      const { ret, live } = await runDriver(
+        program(directAfterMain),
+        directAfterMain ? "handle-generic-slice-after.rho" : "handle-generic-slice-before.rho",
+      );
+      assert.equal(ret, 23, `direct asSlice checked ${directAfterMain ? "after" : "before"} the generic caller`);
+      assert.equal(live, 0);
+    }
+  });
+
+  it("two asSlice calls over one binding in a generic body still refuse E0207", async () => {
+    const compiled = await compileDriver(
+      [
+        'import "ndarray/array";',
+        'import "ndarray/storage";',
+        'import "kernels/protocol";',
+        "",
+        "fn two[T: protocol.Cell](buf: storage.NdBuffer[T], a: array.NdArray[T]) -> i32 {",
+        "  let s = array.asSlice(buf, a);",
+        "  let t = array.asSlice(buf, a);",
+        "  return s.len() + t.len();",
+        "}",
+        "fn main() -> i32 {",
+        "  let r = array.from[f64]([1.0, 2.0], [2]);",
+        "  match r {",
+        "    Err(_) => return 1,",
+        "    Ok(m) => match m.storage {",
+        "      storage.NdStorage.Shared(_) => return 2,",
+        "      storage.NdStorage.Owning(buf) => return two[f64](buf, m),",
+        "    },",
+        "  }",
+        "}",
+      ].join("\n"),
+      "handle-generic-slice-two.rho",
+    );
+    assert.equal(compiled.result.ok, false, "two root views over one buffer refuse");
+    assert.ok(
+      compiled.result.diagnostics.some(
+        (d) => d.code === "E0207" && d.message.includes("one binding yields one root view"),
+      ),
+      JSON.stringify(compiled.result.diagnostics.map((d) => [d.code, d.message])),
+    );
+  });
+
+  it("a temporary buffer in a generic asSlice caller still refuses E0221", async () => {
+    const compiled = await compileDriver(
+      [
+        'import "ndarray/array";',
+        'import "ndarray/storage";',
+        'import "kernels/protocol";',
+        "",
+        "fn temp[T: protocol.Cell](a: array.NdArray[T]) -> i32 {",
+        "  let empty: Array[T.Store] = Array.new();",
+        "  let s = array.asSlice(storage.makeOwning[T](empty), a);",
+        "  return s.len();",
+        "}",
+        "fn main() -> i32 {",
+        "  let r = array.from[f64]([1.0, 2.0], [2]);",
+        "  match r {",
+        "    Err(_) => return 1,",
+        "    Ok(m) => return temp[f64](m),",
+        "  }",
+        "}",
+      ].join("\n"),
+      "handle-generic-slice-temp.rho",
+    );
+    assert.equal(compiled.result.ok, false, "a temporary buffer argument refuses");
+    assert.ok(
+      compiled.result.diagnostics.some((d) => d.code === "E0221"),
+      JSON.stringify(compiled.result.diagnostics.map((d) => [d.code, d.message])),
+    );
+  });
+});

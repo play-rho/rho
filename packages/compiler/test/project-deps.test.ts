@@ -533,3 +533,81 @@ describe("one package resolved through two install roots", () => {
     assert.equal(run.live, 0, "the run leaks nothing");
   });
 });
+
+
+describe("project imports: an ambiguous bare imported trait (the E0256 cure)", () => {
+  const A = "pub trait Tr { fn a(self) -> i32; }";
+  const B = "pub trait Tr { fn b(self) -> i32; }";
+  const compile = (main: string, filesMap: Record<string, string>) =>
+    compileProject(main, {
+      path: "/proj/src/main.rho",
+      resolve: files(filesMap),
+      scopes: [{ dir: "/proj/src", dependencies: [] }],
+    });
+  const ambiguousMain = (imports: string, implTrait = "Tr", method = "a") =>
+    [
+      imports,
+      "struct Local { v: i32 }",
+      `impl ${implTrait} for Local { fn ${method}(self) -> i32 { return self.v; } }`,
+      "fn main() -> i32 { return 0; }",
+    ].join("\n");
+
+  it("a bare imported trait two imports declare refuses the same way in both import orders", () => {
+    const map = {
+      "/proj/src/a.rho": A,
+      "/proj/src/b.rho": B,
+    };
+    const first = compile(ambiguousMain('import "a";\nimport "b";'), {
+      ...map,
+      "/proj/src/main.rho": ambiguousMain('import "a";\nimport "b";'),
+    });
+    const second = compile(ambiguousMain('import "b";\nimport "a";'), {
+      ...map,
+      "/proj/src/main.rho": ambiguousMain('import "b";\nimport "a";'),
+    });
+    for (const result of [first, second]) {
+      assert.equal(result.result.ok, false, "the bare ambiguous trait refuses");
+      const errors = result.result.diagnostics.filter((d) => d.severity === "error");
+      const hit = errors.find((d) => d.code === "E0256");
+      assert.ok(hit !== undefined, JSON.stringify(errors.map((d) => [d.code, d.message])));
+      assert.equal(
+        hit.message,
+        "bare trait 'Tr' is ambiguous: the imported modules 'a' and 'b' each declare a pub trait 'Tr' — spell the trait with its module qualifier ('a.Tr' or 'b.Tr') so the impl names one trait",
+      );
+      // The ambiguity is the one root cause: no E0233 cascade blaming a
+      // silently chosen import's requirements.
+      assert.ok(
+        !errors.some((d) => d.code === "E0233" || d.code === "E0230"),
+        JSON.stringify(errors.map((d) => [d.code, d.message])),
+      );
+    }
+    assert.deepEqual(
+      first.result.diagnostics.map((d) => [d.code, d.message]),
+      second.result.diagnostics.map((d) => [d.code, d.message]),
+      "both import orders produce the same refusal",
+    );
+  });
+
+  it("the qualified spelling picks either imported trait in either import order", () => {
+    for (const order of ['import "a";\nimport "b";', 'import "b";\nimport "a";']) {
+      for (const [trait, method] of [["a.Tr", "a"], ["b.Tr", "b"]] as const) {
+        const main = ambiguousMain(order, trait, method);
+        const result = compile(main, {
+          "/proj/src/main.rho": main,
+          "/proj/src/a.rho": A,
+          "/proj/src/b.rho": B,
+        });
+        assert.equal(result.result.ok, true, JSON.stringify(result.result.diagnostics));
+      }
+    }
+  });
+
+  it("a single imported module owning the bare trait name still binds without ambiguity", () => {
+    const main = ambiguousMain('import "a";');
+    const result = compile(main, {
+      "/proj/src/main.rho": main,
+      "/proj/src/a.rho": A,
+    });
+    assert.equal(result.result.ok, true, JSON.stringify(result.result.diagnostics));
+  });
+});

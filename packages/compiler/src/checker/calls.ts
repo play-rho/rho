@@ -625,11 +625,26 @@ return class extends Base {
       }
     }
     if (providerTraits.length === 0) return undefined;
-    // A member no bound of the associated type provides keeps the static
-    // path's own refusal voice: fall through undefined (the record's
-    // "a static path through a projection stays refused" keeps its pin).
     const provider = this.memberProviderInTraits(providerTraits, member);
-    if (provider === undefined) return undefined;
+    if (provider === undefined) {
+      // The projection names a known associated type whose declared bounds
+      // simply do not provide this member: name the missing member and the
+      // bounds the declaration carries — never the generic static-path
+      // refusal (the record's "a static path through a projection stays
+      // refused" pin still holds for an associated type with no bounds).
+      const knownProvider = this.receiverlessMemberProviderAnywhere(member);
+      const hint =
+        knownProvider !== undefined && !providerTraits.includes(knownProvider)
+          ? ` — '${member}' is a member of trait '${knownProvider}': the associated type's declaration must carry a bound that provides it`
+          : "";
+      this.error(
+        `no bound of associated type '${hopMember}' provides '${member}'; a member of a projection reads the bounds the associated type's declaration carries${hint}`,
+        expr.callee.span,
+        "E0230",
+      );
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return { kind: "error" };
+    }
     const projectionLabel = `${head}.${hopMember}`;
     return this.checkReceiverlessMemberThroughParam(expr, path, projectionLabel, member, hopType, providerTraits);
   }

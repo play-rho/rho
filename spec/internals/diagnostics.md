@@ -37,7 +37,7 @@ The allocation policy:
   in contiguous ranges that follow the compile pipeline — the project driver's
   families first (resolution answers before bodies check), then the checker's —
   and within a range they keep first-declaration order; a new family appends at
-  the block's tail. The checker block is fully allocated through `E0255`.
+  the block's tail. The checker block is fully allocated through `E0256`.
   `E0200`–`E0205` the project driver's families: the import naming law,
   unresolved and ambiguous imports (the candidate law's two refusals), E0203 the
   import file spellings family (the `.rho` extension refused in an import — an
@@ -137,7 +137,11 @@ The allocation policy:
   further `get`/`set` overloads an `impl Index` declares beside the trait's
   required pair, resolved by the ordinary overload rules, and the one refusal
   that holds for every index form — no overload's answer is a `Result` or an
-  `Option`, the impl refused naming the trait, the overload and the trap law).
+  `Option`, the impl refused naming the trait, the overload and the trap law),
+  and `E0256` the ambiguous imported trait family (a bare imported trait name
+  an impl header spells when two or more imported modules each declare a pub
+  trait of that name — the project driver refuses the ambiguity, naming every
+  module that owns the name and the qualified spelling that picks one).
   The capability block runs through
   `E0305` (E0300 the build feature gates family (a use of a capability the
   build's feature list does not provide), E0301 the panic hook's registration family (a
@@ -299,6 +303,7 @@ The allocation policy:
 | `E0253` | type checker | the trap entry's surface | a trap entry taken as a first-class fn value — a function whose shape is the trap entry's (a `TrapKind` first parameter, three `i32` operand words, a unit answer; the std trap unit's `raise` is the sanctioned spelling) named as a value instead of called: a direct call lowers as the record fill itself with the call site as the record's site word, and a dispatch through a value carries no call site to name; call the entry directly (`raise(TrapKind.InvariantFailed, a, b, c)`) so the record locates at that call |
 | `E0254` | type checker | impl block bounds | a call, method or member of an impl block that declares its own bounds resolves only where the instance's type argument carries them: the call's argument implements none of the bound's traits (or binds a constrained associated type differently), so the block is no candidate for the instance; bounds never specialize, and the refusal names the missing bound and the block: implement the bound's trait for the argument type beside the block, or call the member on an instance that carries the bound |
 | `E0255` | type checker | the index overload surface | an `impl Index` member whose answer is a `Result` or an `Option` — the one refusal that holds for every index form (the bracket's required `get`, its `set`, and every further `get`/`set` overload the impl declares beside the required pair). `t[i]` is the trapping read: the required `get` answers the trait's `Item` and traps out of range, and a read that may fail is an ordinary method the type's author writes under its own name (`tryGet(i) -> Option[Item]`, `getOr(i, fallback)`); answer the overload with the element type it stores, or spell the non-trapping read as an ordinary method |
+| `E0256` | project driver | ambiguous imported traits | a bare imported trait name an impl header spells (`impl Tr for Local`) when two or more imported modules each declare a pub trait of that name; `impl Tr` would conform to whichever import won, so the driver refuses naming the modules and the qualified spelling (`impl a.Tr for Local`) that picks one |
 | `E0300` | type checker | build feature gates | a use of a capability the build's `[build].features` list does not provide: the SIMD builtin surface under a list omitting `simd` refuses every SIMD call at its site, the atomic builtin surface under a list omitting `threads` refuses every `atomic_*` call at its site, and a stated `#[requires(...)]` contract refuses at its use — a call, a first-class fn or method value, a constant read — a type item's at its declaration, a module's `#![requires(...)]` at the attribute; the message names the feature and the flag. A `cfg`'d-out name is NOT here: it is the ordinary undefined-name error (E0224/E0230) naming the variant |
 | `E0301` | type checker | the panic hook's registration surface | a `setPanicHook` registration in a compile that carries no `core/raw` intrinsic module — the bare single-file path, whose module set has no composite and therefore no fire path for the trap body to dispatch; every project build carries the module (a single file only when it imports `"core/raw"`), so the fix is to move the sources into a project (a `rho.toml` naming the files), import `"core/raw"` in the lone file, or drop the registration |
 | `E0302` | type checker | the host surface's wasi-tier gate | a use or declaration whose WASI tier the build's `[host] wasi` setting withholds: `print`/`println`/`eprint`/`eprintln` and `readLine` lower to the streams tier (the `fd_write`/`fd_read` imports), a status-returning `main`'s `_start` wrapper imports `proc_exit` (the same tier), and a `wasi_snapshot_preview1` extern declaration is the import need itself — the file functions (`path_*`, the remaining `fd_*`) are the fs tier, declared in exactly std/fs; the refusal names the setting and the raise-to spellings (`none | streams | fs | full`, the default `full` offering every tier) |

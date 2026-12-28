@@ -582,7 +582,10 @@ pub fn row[T: protocol.Cell](a: NdArray[T], i: i32) -> Result[NdArray[T], storag
 /// offset moves along the last axis. A bad `j` answers the typed error.
 pub fn col[T: protocol.Cell](a: NdArray[T], j: i32) -> Result[NdArray[T], storage.NdError] {
   if a.rank < 1 {
-    return Err(storage.NdError.BadAxis(a.rank - 1));
+    // Rank 0 has no axes: the payload names the first axis position like
+    // `row`'s twin refusal — never `rank - 1`, which on rank 0 spells -1
+    // and the error text would read "axis -1 is outside the axes".
+    return Err(storage.NdError.BadAxis(0));
   }
   let last = a.rank - 1;
   let mut jj = j;

@@ -445,3 +445,112 @@ describe("the build's memory flags select the cfg arms", () => {
     );
   });
 });
+
+describe("numeric protocol facts: the tag-dispatch fold with guards", () => {
+  it("a guarded literal arm over a folded T.TAG falls through to the fallback when false", async () => {
+    const { value, live } = await runMain(`
+      trait Tagged { const TAG: i32; }
+      struct A { n: i32 }
+      struct B { m: i32 }
+      impl Tagged for A { const TAG: i32 = 7; }
+      impl Tagged for B { const TAG: i32 = 9; }
+      fn pickLit[T: Tagged](gate: bool) -> i32 {
+        return match T.TAG {
+          7 if gate => 100,
+          _ => 200,
+        };
+      }
+      fn pickNext[T: Tagged](gate: bool) -> i32 {
+        return match T.TAG {
+          7 if gate => 100,
+          7 => 150,
+          _ => 200,
+        };
+      }
+      fn main() -> i32 {
+        let t = 1 > 0;
+        // A true: 100; A false: fallback 200; next false: 150; B false: 200.
+        return pickLit[A](!t) + pickLit[A](t) * 10 + pickNext[A](!t) * 100 + pickLit[B](!t) * 1000;
+      }
+    `);
+    // 200 + 1000 + 15000 + 200000 = 216200.
+    assert.equal(Number(value), 216200);
+    assert.equal(live, 0);
+  });
+
+  it("a guarded wildcard arm over a folded T.TAG keeps both guard outcomes", async () => {
+    const { value, live } = await runMain(`
+      trait Tagged { const TAG: i32; }
+      struct A { n: i32 }
+      impl Tagged for A { const TAG: i32 = 7; }
+      fn pickWild[T: Tagged](gate: bool) -> i32 {
+        return match T.TAG {
+          _ if gate => 300,
+          _ => 400,
+        };
+      }
+      fn main() -> i32 {
+        let t = 1 > 0;
+        return pickWild[A](!t) + pickWild[A](t) * 10;
+      }
+    `);
+    assert.equal(Number(value), 3400);
+    assert.equal(live, 0);
+  });
+
+  it("a guarded literal arm over T.Compute.LANES falls through to the fallback when false", async () => {
+    const { value, live } = await runMain(`
+      trait Op {
+        const LANES: i32;
+      }
+      trait Dt {
+        type Compute: Op;
+      }
+      struct Row { n: i32 }
+      impl Op for i32 { const LANES: i32 = 4; }
+      impl Dt for Row { type Compute = i32; }
+      fn pickLanes[T: Dt](gate: bool) -> i32 {
+        return match T.Compute.LANES {
+          4 if gate => 10,
+          _ => 20,
+        };
+      }
+      fn main() -> i32 {
+        let t = 1 > 0;
+        return pickLanes[Row](!t) + pickLanes[Row](t) * 10;
+      }
+    `);
+    assert.equal(Number(value), 120);
+    assert.equal(live, 0);
+  });
+
+  it("range and or patterns over a folded T.TAG lower on the chain path correctly", async () => {
+    const { value, live } = await runMain(`
+      trait Tagged { const TAG: i32; }
+      struct A { n: i32 }
+      struct B { m: i32 }
+      impl Tagged for A { const TAG: i32 = 7; }
+      impl Tagged for B { const TAG: i32 = 1; }
+      fn pickRange[T: Tagged]() -> i32 {
+        return match T.TAG {
+          0..=3 => 5,
+          4..=9 => 6,
+          _ => 9,
+        };
+      }
+      fn pickOr[T: Tagged]() -> i32 {
+        return match T.TAG {
+          0 | 1 => 20,
+          7 | 8 => 30,
+          _ => 40,
+        };
+      }
+      fn main() -> i32 {
+        return pickRange[A]() + pickRange[B]() * 10 + pickOr[A]() * 100 + pickOr[B]() * 1000;
+      }
+    `);
+    // 6 + 50 + 3000 + 20000 = 23056.
+    assert.equal(Number(value), 23056);
+    assert.equal(live, 0);
+  });
+});

@@ -664,3 +664,124 @@ describe("the audit's named stragglers beside the assoc surface", () => {
     );
   });
 });
+
+describe("the 2026 audit cure: deep projection chains in declaration types", () => {
+  it("a two-deep projection chain resolves in parameter, return and struct-field positions", async () => {
+    await runMain(
+      `
+      trait Cell { type Store; }
+      trait Numeric {
+        type Acc;
+        type Real;
+        type Vec;
+        const LANES: i32;
+      }
+      trait Dtype: Cell {
+        type Compute: Numeric;
+      }
+      struct Row { n: i32 }
+      impl Cell for Row { type Store = i32; }
+      impl Numeric for i32 {
+        type Acc = i64;
+        type Real = i32;
+        type Vec = i32;
+        const LANES: i32 = 4;
+      }
+      impl Dtype for Row { type Compute = i32; }
+      struct Holder[T: Dtype] { v: T.Compute.Vec, r: T.Compute.Real }
+      fn pass[T: Dtype](x: T.Compute.Vec, y: T.Compute.Real) -> T.Compute.Vec {
+        return x + y + T.Compute.LANES;
+      }
+      fn main() -> i32 {
+        let h = Holder[Row] { v: 2, r: 3 };
+        return pass[Row](h.v, h.r);
+      }
+    `,
+      9n,
+    );
+  });
+
+  it("refuses a two-deep chain whose second hop no bound of the associated type declares", () => {
+    const src =
+      "trait Numeric { type Real; const LANES: i32; }\ntrait Dtype { type Compute: Numeric; }\nfn f[T: Dtype](x: T.Compute.Nope) -> i32 { return 0; }\nfn main() -> i32 { return 0; }";
+    expectDiag(src, {
+      message:
+        "no bound of associated type 'Compute' declares an associated type 'Nope' — the projection reads the bounds the declaration carries ('Numeric')",
+      code: "E0207",
+      start: src.indexOf("T.Compute.Nope"),
+      end: src.indexOf("T.Compute.Nope") + "T.Compute.Nope".length,
+    });
+  });
+
+  it("refuses a two-deep chain over an unbounded parameter, naming the missing bound", () => {
+    const src =
+      "fn f[T](x: T.Compute.Vec) -> i32 { return 0; }\nfn main() -> i32 { return 0; }";
+    expectDiag(src, {
+      message:
+        "the projection 'T.Compute.Vec' needs a bound: type parameter 'T' names no trait, and a projection reads a bound trait's associated type — add ': <the trait>' to 'T' on the declaration",
+      code: "E0207",
+      start: src.indexOf("T.Compute.Vec"),
+      end: src.indexOf("T.Compute.Vec") + "T.Compute.Vec".length,
+    });
+  });
+
+});
+
+describe("the 2026 audit cure: associated-member diagnostics", () => {
+  it("an unbounded parameter reading T.TAG names the missing bound and the declaring trait", () => {
+    const src =
+      "trait Tagged { const TAG: i32; }\nfn f[T]() -> i32 { return T.TAG; }\nfn main() -> i32 { return f[i32](); }";
+    expectDiag(src, {
+      message:
+        "type parameter 'T' has no bound providing the associated const 'TAG'; a const of a type parameter must come from one of its trait bounds — 'TAG' is an associated const of trait 'Tagged': add ': Tagged' to 'T'",
+      code: "E0230",
+      start: src.indexOf("T.TAG"),
+      end: src.indexOf("T.TAG") + "T.TAG".length,
+    });
+    // With no trait anywhere declaring TAG the refusal keeps the bound voice
+    // without a misleading hint.
+    const bare =
+      "fn f[T]() -> i32 { return T.TAG; }\nfn main() -> i32 { return f[i32](); }";
+    expectDiag(bare, {
+      message:
+        "type parameter 'T' has no bound providing the associated const 'TAG'; a const of a type parameter must come from one of its trait bounds",
+      code: "E0230",
+      start: bare.indexOf("T.TAG"),
+      end: bare.indexOf("T.TAG") + "T.TAG".length,
+    });
+  });
+
+  it("Self.TAG in a trait default body resolves through each impl's binding", async () => {
+    await runMain(
+      `
+      trait Tagged {
+        const TAG: i32;
+        fn tag() -> i32 { return Self.TAG; }
+      }
+      struct A { v: i32 }
+      struct B { v: i32 }
+      impl Tagged for A { const TAG: i32 = 7; }
+      impl Tagged for B { const TAG: i32 = 9; }
+      fn call[T: Tagged]() -> i32 { return T.tag(); }
+      fn main() -> i32 {
+        return call[A]() + call[B]() * 10;
+      }
+    `,
+      97n,
+    );
+  });
+
+  it("a missing member on a projection's associated type names the bound, not the call fallback", () => {
+    const src =
+      "trait Numeric { type Real; const LANES: i32; }\ntrait RealT { fn toF64(x: Self) -> f64; }\ntrait Dtype { type Compute: Numeric; }\nstruct Row { n: i32 }\nimpl Numeric for f64 { type Real = f64; const LANES: i32 = 2; }\nimpl Dtype for Row { type Compute = f64; }\nfn f[T: Dtype](x: T.Compute) -> i32 { return T.Compute.toF64(x) as i32; }\nfn main() -> i32 { return f[Row](1.0); }";
+    expectDiag(src, {
+      message:
+        "no bound of associated type 'Compute' provides 'toF64'; a member of a projection reads the bounds the associated type's declaration carries — 'toF64' is a member of trait 'RealT': the associated type's declaration must carry a bound that provides it",
+      code: "E0230",
+      // The refusal spans the callee path — the member call site — never
+      // the argument list.
+      start: src.indexOf("T.Compute.toF64"),
+      end: src.indexOf("T.Compute.toF64") + "T.Compute.toF64".length,
+    });
+  });
+});

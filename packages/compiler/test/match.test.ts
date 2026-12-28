@@ -2969,3 +2969,31 @@ describe("match: duplicate binding names inside one pattern", () => {
     assert.equal(liveObjects, 0);
   });
 });
+
+describe("match: guards on a literal scrutinee (the fold decline)", () => {
+  it("a false guard on a matching literal falls through to the next arm", async () => {
+    const source = `
+      fn pick(gate: bool) -> i32 {
+        return match 0 {
+          0 if gate => 100,
+          0 => 150,
+          _ => 200,
+        };
+      }
+      fn pickWild(gate: bool) -> i32 {
+        return match 0 {
+          _ if gate => 300,
+          _ => 400,
+        };
+      }
+      fn main() -> i32 {
+        let t = 1 > 0;
+        return pick(!t) + pick(t) * 10 + pickWild(!t) * 100 + pickWild(t) * 1000;
+      }
+    `;
+    const { value, liveObjects } = await runMain(source);
+    // 150 + 1000 + 40000 + 300000 = 341150.
+    assert.equal(value, 341150);
+    assert.equal(liveObjects, 0);
+  });
+});

@@ -2836,3 +2836,97 @@ describe("slices: element-kind corners", () => {
     assert.equal(liveObjects, 0);
   });
 });
+
+
+describe("generic slice-returning callees inside generic bodies (the pending-drain law)", () => {
+  // A generic body calling a generic slice-returning function used to
+  // re-enter the pending-instance drain from `recordSliceCallResult` and
+  // overflow the JS stack: the nested drain started from the head of the
+  // queue and re-checked the instance whose body was on the stack. The
+  // queue's per-entry in-flight marks make the drain re-entrant; these pins
+  // hold the compile-and-run shapes and the order independence.
+  it("a generic function calling a generic slice-returning function compiles and runs", async () => {
+    const source = `
+      fn sliceOf[T](xs: Array[T]) -> Slice[T] { return xs[0..xs.len()]; }
+      fn first[T](xs: Array[T]) -> i32 {
+        let s = sliceOf(xs);
+        return s.len();
+      }
+      fn main() -> i32 {
+        let xs: Array[i32] = Array.new(3, 4);
+        return first(xs);
+      }
+    `;
+    const { ret, liveObjects } = await run(source);
+    assert.equal(ret, 3);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a generic wrapper returning Slice[T] through another generic slice-returning callee compiles and runs", async () => {
+    const source = `
+      fn tail[T](xs: Array[T]) -> Slice[T] { return xs[1..xs.len()]; }
+      fn wrapper[T](xs: Array[T]) -> Slice[T] { return tail(xs); }
+      fn main() -> i32 {
+        let xs: Array[i32] = Array.new(4, 7);
+        let s = wrapper(xs);
+        return s.len() * 10 + s[0];
+      }
+    `;
+    const { ret, liveObjects } = await run(source);
+    assert.equal(ret, 37);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("the generic caller and callee declaration order does not matter", async () => {
+    const callerFirst = `
+      fn main() -> i32 {
+        let xs: Array[i32] = Array.new(3, 5);
+        return first(xs);
+      }
+      fn first[T](xs: Array[T]) -> i32 {
+        let s = sliceOf(xs);
+        return s.len();
+      }
+      fn sliceOf[T](xs: Array[T]) -> Slice[T] { return xs[0..xs.len()]; }
+    `;
+    const calleeLast = `
+      fn sliceOf[T](xs: Array[T]) -> Slice[T] { return xs[0..xs.len()]; }
+      fn first[T](xs: Array[T]) -> i32 {
+        let s = sliceOf(xs);
+        return s.len();
+      }
+      fn main() -> i32 {
+        let xs: Array[i32] = Array.new(3, 5);
+        return first(xs);
+      }
+    `;
+    for (const source of [callerFirst, calleeLast]) {
+      const { ret, liveObjects } = await run(source);
+      assert.equal(ret, 3);
+      assert.equal(liveObjects, 0);
+    }
+  });
+
+  it("two slice calls on one binding inside a generic body still refuse E0207", () => {
+    const source = `
+      fn sliceOf[T](xs: Array[T]) -> Slice[T] { return xs[0..xs.len()]; }
+      fn two[T](xs: Array[T]) -> i32 {
+        let a = sliceOf(xs);
+        let b = sliceOf(xs);
+        return a.len() + b.len();
+      }
+      fn main() -> i32 {
+        let xs: Array[i32] = Array.new(3, 4);
+        return two(xs);
+      }
+    `;
+    const compiled = compile(source, { path: "t-generic-slice-two.rho" });
+    assert.equal(compiled.ok, false, "two root views over one binding refuse");
+    assert.ok(
+      compiled.diagnostics.some(
+        (d) => d.code === "E0207" && d.message.includes("one binding yields one root view"),
+      ),
+      JSON.stringify(compiled.diagnostics.map((d) => [d.code, d.message])),
+    );
+  });
+});
