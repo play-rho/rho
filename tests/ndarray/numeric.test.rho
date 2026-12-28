@@ -467,6 +467,65 @@ fn main() -> i32 {
   };
   s.eq("randn reproduces", n1[0], n2[0]);
 
+  // randInt: uniform integers over lo..hi through the row's store law,
+  // one draw per cell in row-major order — a seed reproduces the buffer,
+  // every draw sits in [lo, hi), an empty or inverted range refuses
+  // BadShape, and both the f64 and the i32 rows instantiate the walk.
+  let rngI1 = random.new(42);
+  let i1 = match numeric.randInt[f64](rngI1, 1, 10, [8]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let rngI2 = random.new(42);
+  let i2 = match numeric.randInt[f64](rngI2, 1, 10, [8]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let mut randIntOk = true;
+  let mut k = 0;
+  while k < 8 {
+    if i1[k] != i2[k] {
+      randIntOk = false;
+    }
+    if i1[k] < 1.0 || i1[k] >= 10.0 {
+      randIntOk = false;
+    }
+    k += 1;
+  }
+  s.isTrue("randInt reproduces and stays in [lo, hi)", randIntOk);
+  let rngI3 = random.new(42);
+  let i3 = match numeric.randInt[i32](rngI3, 1, 10, [8]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("randInt i32 row rides the same stream", i1[3], i3[3] as f64);
+  let mut i32Ok = true;
+  let mut k2 = 0;
+  while k2 < 8 {
+    if i3[k2] < 1 || i3[k2] >= 10 {
+      i32Ok = false;
+    }
+    k2 += 1;
+  }
+  s.isTrue("randInt i32 row stays in [lo, hi)", i32Ok);
+  match numeric.randInt[i32](random.new(1), 5, 5, [2]) {
+    Ok(_) => s.isTrue("randInt empty range refused", false),
+    Err(storage.NdError.BadShape(axis, value)) => {
+      s.eq("randInt empty range axis", 0, axis);
+      s.eq("randInt empty range value", 5, value);
+    },
+    Err(_) => s.isTrue("randInt empty range: wrong variant", false),
+  }
+  let badShape: Array[i32] = [2, -1];
+  match numeric.randInt[i32](random.new(1), 1, 10, badShape) {
+    Ok(_) => s.isTrue("randInt negative dim refused", false),
+    Err(storage.NdError.BadShape(axis, value)) => {
+      s.eq("randInt negative dim axis", 1, axis);
+      s.eq("randInt negative dim value", -1, value);
+    },
+    Err(_) => s.isTrue("randInt negative dim: wrong variant", false),
+  }
+
   // The width-2 byte-stored row: two store slots per cell end to end —
   // the construction's buffer, the bytes door's length, and the values
   // back through the typed reads.

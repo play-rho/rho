@@ -474,7 +474,7 @@ pub fn randn[T: protocol.Dtype](
   return Ok(answerOf[T](cells, shape));
 }
 
-/// `shape` filled with uniform integers over `lo..hi` (`Rng.nextIntIn`,
+/// `shape` filled with uniform integers over `lo..hi` (`Rng.nextInt`,
 /// one draw per cell in row-major order); an empty range answers the
 /// typed error.
 pub fn randInt[T: protocol.Dtype](
@@ -504,8 +504,11 @@ pub fn randInt[T: protocol.Dtype](
     let mut w = cells[0..total];
     let mut i = 0;
     while i < total {
-      let draw = rng.nextIntIn(lo, hi);
-      T.storeScalar(w, i, draw as f64);
+      // `Rng.nextInt` spells [lo, hi] with both bounds included; the
+      // constructor's law is the half-open `lo..hi`, and the empty-range
+      // refusal above guarantees `hi - 1` never inverts.
+      let draw = rng.nextInt(lo, hi - 1);
+      T.storeScalar(w, i, draw as f64 as T.Compute);
       i += 1;
     }
   }
