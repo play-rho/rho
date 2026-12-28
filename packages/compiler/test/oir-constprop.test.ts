@@ -647,8 +647,6 @@ fn main() -> i32 {
  *   pass driver skips an extern before the conversion is attempted; the
  *   set keeps the name so the tally can never grow a second extern
  *   spelling.
- * - `extra-result` — a value-struct `mut self` writeback channel the
- *   form does not model.
  * - `pad-defers` — guarded defers (the unwind build's landing-pad
  *   replays) reference the body from outside it.
  * - `unmodeled-kind:<k>` — the modeled surface's escape for an
@@ -660,14 +658,20 @@ fn main() -> i32 {
  *   missing on an edge (`arg-missing-on-edge`).
  *
  * Everything else the construction can throw — the invariant slugs
- * (`sealed-twice`, `read-before-write`, `slot-not-in-table`, the
- * legalizer's shape errors) — is a bug in the construction, not a shape
- * the conversion declines: the tally carrying one reds this pin exactly
- * as a brand-new reason name does.
+ * (`sealed-twice`, `read-before-write`, `read-undefined`,
+ * `slot-not-in-table`, the legalizer's shape errors) — is a bug in the
+ * construction, not a shape the conversion declines: the tally carrying
+ * one reds this pin exactly as a brand-new reason name does. The shapes
+ * that used to decline and no longer do (the value-struct `mut self`
+ * writeback channel — the emitter reads the self row off the local table
+ * at every return site, so the channel lives outside the body — the
+ * labeled break/continue flag's zero-init read, the dead tail after a
+ * total match, the dead back-edge hand-off of a body-local row) are
+ * modeled, and the census over the whole corpus holds zero declines:
+ * the differential gate's census-red law is that pin at full width.
  */
 const ALLOWED_REASONS: ReadonlySet<string> = new Set([
   "extern",
-  "extra-result",
   "pad-defers",
   "join-defined-undefined",
   "loop-join-no-header-arg",
@@ -761,9 +765,11 @@ fn main() -> i32 {
   },
   {
     // The ADR's named shapes beside the loop law: a value-struct mut-self
-    // writeback (the extra-result bail), guarded defers under the unwind
-    // build (the pad-defers bail), and an extern-bearing module (the
-    // extern is skipped, its body's functions still convert).
+    // writeback (modeled — the emitter reads the self row off the local
+    // table at every return site, so the channel lives outside the body
+    // and the conversion owns the function), guarded defers under the
+    // unwind build (the pad-defers bail), and an extern-bearing module
+    // (the extern is skipped, its body's functions still convert).
     label: "value-struct mut self writeback",
     source: `value struct V { a: i32, b: i32 }
 impl V {
@@ -780,7 +786,7 @@ fn main() -> i32 {
   print(w.a * 100 + w.b);
   0
 }`,
-    expect: { reason: "extra-result", count: 1 },
+    expect: "empty",
   },
   {
     label: "guarded defer under the unwind build",
@@ -829,11 +835,11 @@ describe("oir-constprop: the conversion census", () => {
   });
 
   it("the remaining bail set pins per reason: exact tallies", () => {
-    const extraResult = tallyOf(LOOP_CENSUS[4]!);
-    assert.deepEqual(extraResult.bailReasons, { "extra-result": 1 },
-      "the writeback method bails with extra-result, exactly once; main converted");
-    assert.equal(extraResult.oirFuncs, 1);
-    assert.equal(extraResult.bailedFuncs, 1);
+    const writeback = tallyOf(LOOP_CENSUS[4]!);
+    assert.deepEqual(writeback.bailReasons, {},
+      "the value-struct writeback method converts — the extra-results channel lives outside the body");
+    assert.equal(writeback.oirFuncs, 2);
+    assert.equal(writeback.bailedFuncs, 0);
 
     const padDefers = tallyOf(LOOP_CENSUS[5]!);
     assert.deepEqual(padDefers.bailReasons, { "pad-defers": 1 },
@@ -867,7 +873,11 @@ describe("oir-constprop: the conversion census", () => {
     // The census over real programs: the lab's kernels (json.rho excluded
     // — it resolves imports only as a multi-file project, a shape the
     // differential sweep covers). Every function converts; a bail reason
-    // of any spelling reds the pin.
+    // of any spelling reds the pin. The wider census — every example, the
+    // tests/examples suites, the SIMD kernels — rides the differential
+    // gate (tools/oir-parity.mjs's census-red verdicts over the whole
+    // corpus at every opt level and SIMD axis; its fast leg's census test
+    // compiles the whole corpus under the OIR engine in-suite).
     const kernelDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../lab/kernels");
     const kernels = ["codec", "f64mix", "fft", "fir", "fnv", "limiter", "luma", "mandel", "nndot", "resize"];
     for (const kernel of kernels) {
