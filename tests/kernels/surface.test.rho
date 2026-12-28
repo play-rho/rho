@@ -1413,6 +1413,247 @@ fn quantChecks(mut s: test.Suite) {
   }
 }
 
+// ------------------------------------------ the lane arms' bit identity --
+
+// The conversions unit's lane kernels held to the scalar spellings over
+// every stored pattern of every stored-only float format, widened from
+// the scalar pairs' acceptance to the lane arms: every pattern decodes to
+// the scalar bits lane-wide and re-encodes to itself (the NaNs to the
+// canonical quiet NaN, sign kept), and the encoders answer the scalar
+// bytes over a seeded f32 word sweep plus the exponent/mantissa band
+// edges. Under `features = []` the lane kernels do not exist and this
+// check block compiles away — the suite's stdout stays identical under
+// both builds.
+#[cfg(simd)]
+fn laneConversionChecks(mut s: test.Suite) {
+  // f16: all 65536 patterns, decode and re-encode.
+  let mut badDec = 0;
+  let mut badEnc = 0;
+  let mut i = 0;
+  while i < 65536 {
+    let h = I32x4.splat(i);
+    let xb = convert.decodeF16Lanes(h).bits().asI32x4();
+    let want = f16.fromBits(i).toF32();
+    if xb.lane(0) != want.toBits() || xb.lane(1) != want.toBits() || xb.lane(2) != want.toBits() ||
+      xb.lane(3) != want.toBits() {
+      badDec += 1;
+    }
+    let back = convert.encodeF16Lanes(convert.decodeF16Lanes(h));
+    let isNan = i & 0x7C00 == 0x7C00 && i & 0x3FF != 0;
+    let ok = if isNan {
+      let w = back.lane(0);
+      w & 0x7C00 == 0x7C00 && w & 0x8000 == i & 0x8000
+    } else {
+      back.lane(0) == i
+    };
+    if !ok {
+      badEnc += 1;
+    }
+    i += 1;
+  }
+  s.eq("f16 lane decode over all 65536 patterns is the scalar widening", 0, badDec);
+  s.eq("f16 lane re-encode over all 65536 patterns is the stored pattern", 0, badEnc);
+  // bf16: all 65536 patterns, decode and re-encode.
+  let mut badBDec = 0;
+  let mut badBEnc = 0;
+  i = 0;
+  while i < 65536 {
+    let h = I32x4.splat(i);
+    let xb = convert.decodeBf16Lanes(h).bits().asI32x4();
+    let want = bf16.fromBits(i).toF32();
+    if xb.lane(0) != want.toBits() || xb.lane(1) != want.toBits() || xb.lane(2) != want.toBits() ||
+      xb.lane(3) != want.toBits() {
+      badBDec += 1;
+    }
+    let back = convert.encodeBf16Lanes(convert.decodeBf16Lanes(h));
+    let isNan = i & 0x7F80 == 0x7F80 && i & 0x7F != 0;
+    let ok = if isNan {
+      let w = back.lane(0);
+      w & 0x7F80 == 0x7F80 && w & 0x8000 == i & 0x8000
+    } else {
+      back.lane(0) == i
+    };
+    if !ok {
+      badBEnc += 1;
+    }
+    i += 1;
+  }
+  s.eq("bf16 lane decode over all 65536 patterns is the scalar widening", 0, badBDec);
+  s.eq("bf16 lane re-encode over all 65536 patterns is the stored pattern", 0, badBEnc);
+  // f8e4m3: all 256 patterns, decode and re-encode identity.
+  let mut bad4 = 0;
+  i = 0;
+  while i < 256 {
+    let p = I32x4.splat(i);
+    let xb = convert.decodeF8e4m3Lanes(p).bits().asI32x4();
+    let want = convert.decodeF8e4m3(i as byte);
+    if xb.lane(0) != want.toBits() || xb.lane(3) != want.toBits() {
+      bad4 += 1;
+    }
+    if convert.encodeF8e4m3Lanes(convert.decodeF8e4m3Lanes(p)).lane(0) != i {
+      bad4 += 1;
+    }
+    i += 1;
+  }
+  s.eq("f8e4m3 lane arms over all 256 patterns are the scalar codecs", 0, bad4);
+  // f8e5m2: all 256 patterns, the NaN canonicalization the format's law.
+  let mut bad5 = 0;
+  i = 0;
+  while i < 256 {
+    let p = I32x4.splat(i);
+    let xb = convert.decodeF8e5m2Lanes(p).bits().asI32x4();
+    let want = convert.decodeF8e5m2(i as byte);
+    if xb.lane(0) != want.toBits() || xb.lane(3) != want.toBits() {
+      bad5 += 1;
+    }
+    let back = convert.encodeF8e5m2Lanes(convert.decodeF8e5m2Lanes(p)).lane(0);
+    let nan = i & 0x7C == 0x7C && i & 3 != 0;
+    let wantB = if nan {
+      if i & 0x80 != 0 {
+        0xFE
+      } else {
+        0x7E
+      }
+    } else {
+      i
+    };
+    if back != wantB {
+      bad5 += 1;
+    }
+    i += 1;
+  }
+  s.eq("f8e5m2 lane arms over all 256 patterns are the scalar codecs", 0, bad5);
+  // The encode direction over arbitrary f32 words: a seeded sweep plus
+  // the exponent/mantissa band edges, each word through all four lane
+  // encoders against the scalar spellings.
+  let mut badSweep = 0;
+  let mut seed: i32 = 7000;
+  let mut k = 0;
+  while k < 4096 {
+    seed = seed * 1664525 + 1013904223;
+    let word = seed >> 8 & 8388607 | seed << 24 & 2147483648u32 as i32;
+    let x = f32.fromBits(word);
+    let v = F32x4.splat(x);
+    if convert.encodeF16Lanes(v).lane(0) != f16.fromF32(x).toBits() {
+      badSweep += 1;
+    }
+    if convert.encodeBf16Lanes(v).lane(0) != bf16.fromF32(x).toBits() {
+      badSweep += 1;
+    }
+    if convert.encodeF8e4m3Lanes(v).lane(0) != convert.encodeF8e4m3(x) as i32 {
+      badSweep += 1;
+    }
+    if convert.encodeF8e5m2Lanes(v).lane(0) != convert.encodeF8e5m2(x) as i32 {
+      badSweep += 1;
+    }
+    k += 1;
+  }
+  let mut e = 0;
+  while e < 256 {
+    let mut mm = 0;
+    while mm < 8 {
+      let x = f32.fromBits(e << 23 | mm * 33554432 | e * 37 & 127);
+      let v = F32x4.splat(x);
+      if convert.encodeF16Lanes(v).lane(0) != f16.fromF32(x).toBits() {
+        badSweep += 1;
+      }
+      if convert.encodeBf16Lanes(v).lane(0) != bf16.fromF32(x).toBits() {
+        badSweep += 1;
+      }
+      if convert.encodeF8e4m3Lanes(v).lane(0) != convert.encodeF8e4m3(x) as i32 {
+        badSweep += 1;
+      }
+      if convert.encodeF8e5m2Lanes(v).lane(0) != convert.encodeF8e5m2(x) as i32 {
+        badSweep += 1;
+      }
+      mm += 1;
+    }
+    e += 1;
+  }
+  s.eq("the lane encoders answer the scalar codecs over the f32 sweeps", 0, badSweep);
+  // The buffer walks' two arms: a seeded buffer converted through the
+  // lane-armed walk matches the scalar codecs cell for cell (the
+  // allocation-free walk, odd tail included).
+  let mut hs: Array[f32] = Array.new(1027, 0.0);
+  let mut seedH: i32 = 424242;
+  let mut j = 0;
+  while j < 1027 {
+    seedH = seedH * 1664525 + 1013904223;
+    hs[j] = f32.fromBits(seedH);
+    j += 1;
+  }
+  let hsl = hs[0..1027];
+  let h16 = convert.f32ToF16(hsl).unwrapOr(Array.new());
+  let back16 = convert.f16ToF32(h16[0..1027]).unwrapOr(Array.new());
+  let mut badBuf = 0;
+  j = 0;
+  while j < 1027 {
+    if back16[j].toBits() != f16.fromF32(hs[j]).toF32().toBits() {
+      badBuf += 1;
+    }
+    j += 1;
+  }
+  s.eq("the f16 buffer lane walk rounds to the scalar cells", 0, badBuf);
+  let b16 = convert.f32ToBf16(hsl).unwrapOr(Array.new());
+  let backB = convert.bf16ToF32(b16[0..1027]).unwrapOr(Array.new());
+  let mut badBufB = 0;
+  j = 0;
+  while j < 1027 {
+    if backB[j].toBits() != bf16.fromF32(hs[j]).toF32().toBits() {
+      badBufB += 1;
+    }
+    j += 1;
+  }
+  s.eq("the bf16 buffer lane walk widens to the scalar cells", 0, badBufB);
+  let mut bytes4: Array[byte] = Array.new(1027, 0byte);
+  let mut seed4: i32 = 777;
+  j = 0;
+  while j < 1027 {
+    seed4 = seed4 * 1664525 + 1013904223;
+    bytes4[j] = (seed4 >> 16 & 255) as i32 as byte;
+    j += 1;
+  }
+  let b4sl = bytes4[0..1027];
+  let dec4 = convert.f8e4m3ToF32(b4sl).unwrapOr(Array.new());
+  let enc4 = convert.f32ToF8e4m3(dec4[0..1027]).unwrapOr(Array.new());
+  let mut badBuf4 = 0;
+  j = 0;
+  while j < 1027 {
+    if enc4[j] != bytes4[j] {
+      badBuf4 += 1;
+    }
+    j += 1;
+  }
+  s.eq("the f8e4m3 buffer lane walk re-encodes every stored byte", 0, badBuf4);
+  let dec5 = convert.f8e5m2ToF32(b4sl).unwrapOr(Array.new());
+  let enc5 = convert.f32ToF8e5m2(dec5[0..1027]).unwrapOr(Array.new());
+  let mut badBuf5 = 0;
+  j = 0;
+  while j < 1027 {
+    let src = bytes4[j] as i32;
+    let nan = src & 0x7C == 0x7C && src & 3 != 0;
+    let want = if nan {
+      if src & 0x80 != 0 {
+        0xFE
+      } else {
+        0x7E
+      }
+    } else {
+      src
+    };
+    if enc5[j] as i32 != want {
+      badBuf5 += 1;
+    }
+    j += 1;
+  }
+  s.eq("the f8e5m2 buffer lane walk follows the format's NaN law", 0, badBuf5);
+}
+
+#[cfg(not(simd))]
+fn laneConversionChecks(mut s: test.Suite) {
+  let _ = s;
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
   rowChecks[f64](s, "f64");
@@ -1434,6 +1675,7 @@ fn main() -> i32 {
   nanChecks(s);
   orderChecks(s);
   conversionChecks(s);
+  laneConversionChecks(s);
   smallintChecks(s);
   gemmChecks(s);
   mixedChecks(s);

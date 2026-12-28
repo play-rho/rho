@@ -73,12 +73,12 @@
 /// windows (one instruction each), the narrow integer rows widen through
 /// the typed extended loads (`load16x4S`' sign-extended i32 lanes for
 /// `i16`, the zero-extended twin for `u16`, the four typed scalar loads
-/// for the 8-bit rows), the stored-only float rows convert per cell
-/// through the row's own conversion law (the half floats' standing
-/// scalar law; the 8-bit floats' OCP FP8 decode exact in both, the
-/// encode rounding to nearest with ties to even per format — the private
-/// decode/encode helpers beside the impls, the conversions unit's lane
-/// arms landing beside them). Every store narrows by the row's store law
+/// for the 8-bit rows), and the stored-only float rows widen through the
+/// conversions unit's lane arms (`convert.decodeF16Lanes` and its three
+/// siblings — the stored lane group converted to one `F32x4`, bit
+/// identical to the scalar law applied cell by cell over every stored
+/// pattern, the window's store narrowing through the lane encoders by
+/// the same law). Every store narrows by the row's store law
 /// — the store window truncates to the cell width for the integer rows
 /// and applies the row's float rounding law for the float rows (the
 /// wrapping narrow is the language's cast). The caller proves the window
@@ -625,10 +625,10 @@ impl Dtype for f16 {
 
   #[cfg(simd)]
   fn loadWindow(w: Slice[f16], i: i32) -> F32x4 {
-    let v = F32x4.splat(w[i].toF32());
-    let v1 = v.withLane(1, w[i + 1].toF32());
-    let v2 = v1.withLane(2, w[i + 2].toF32());
-    return v2.withLane(3, w[i + 3].toF32());
+    let h = I32x4.splat(w.getUnchecked(i).toBits());
+    let h1 = h.withLane(1, w.getUnchecked(i + 1).toBits());
+    let h2 = h1.withLane(2, w.getUnchecked(i + 2).toBits());
+    return convert.decodeF16Lanes(h2.withLane(3, w.getUnchecked(i + 3).toBits()));
   }
 
   #[cfg(not(simd))]
@@ -638,10 +638,11 @@ impl Dtype for f16 {
 
   #[cfg(simd)]
   fn storeWindow(mut w: Slice[f16], i: i32, v: F32x4) {
-    w[i] = f16.fromF32(v.lane(0));
-    w[i + 1] = f16.fromF32(v.lane(1));
-    w[i + 2] = f16.fromF32(v.lane(2));
-    w[i + 3] = f16.fromF32(v.lane(3));
+    let pats = convert.encodeF16Lanes(v);
+    w.setUnchecked(i, f16.fromBits(pats.lane(0)));
+    w.setUnchecked(i + 1, f16.fromBits(pats.lane(1)));
+    w.setUnchecked(i + 2, f16.fromBits(pats.lane(2)));
+    w.setUnchecked(i + 3, f16.fromBits(pats.lane(3)));
   }
 
   #[cfg(not(simd))]
@@ -687,10 +688,10 @@ impl Dtype for bf16 {
 
   #[cfg(simd)]
   fn loadWindow(w: Slice[bf16], i: i32) -> F32x4 {
-    let v = F32x4.splat(w[i].toF32());
-    let v1 = v.withLane(1, w[i + 1].toF32());
-    let v2 = v1.withLane(2, w[i + 2].toF32());
-    return v2.withLane(3, w[i + 3].toF32());
+    let h = I32x4.splat(w.getUnchecked(i).toBits());
+    let h1 = h.withLane(1, w.getUnchecked(i + 1).toBits());
+    let h2 = h1.withLane(2, w.getUnchecked(i + 2).toBits());
+    return convert.decodeBf16Lanes(h2.withLane(3, w.getUnchecked(i + 3).toBits()));
   }
 
   #[cfg(not(simd))]
@@ -700,10 +701,11 @@ impl Dtype for bf16 {
 
   #[cfg(simd)]
   fn storeWindow(mut w: Slice[bf16], i: i32, v: F32x4) {
-    w[i] = bf16.fromF32(v.lane(0));
-    w[i + 1] = bf16.fromF32(v.lane(1));
-    w[i + 2] = bf16.fromF32(v.lane(2));
-    w[i + 3] = bf16.fromF32(v.lane(3));
+    let pats = convert.encodeBf16Lanes(v);
+    w.setUnchecked(i, bf16.fromBits(pats.lane(0)));
+    w.setUnchecked(i + 1, bf16.fromBits(pats.lane(1)));
+    w.setUnchecked(i + 2, bf16.fromBits(pats.lane(2)));
+    w.setUnchecked(i + 3, bf16.fromBits(pats.lane(3)));
   }
 
   #[cfg(not(simd))]
@@ -756,10 +758,10 @@ impl Dtype for markers.F8e4m3 {
 
   #[cfg(simd)]
   fn loadWindow(w: Slice[byte], i: i32) -> F32x4 {
-    let v = F32x4.splat(convert.decodeF8e4m3(w.loadU8Unchecked(i)));
-    let v1 = v.withLane(1, convert.decodeF8e4m3(w.loadU8Unchecked(i + 1)));
-    let v2 = v1.withLane(2, convert.decodeF8e4m3(w.loadU8Unchecked(i + 2)));
-    return v2.withLane(3, convert.decodeF8e4m3(w.loadU8Unchecked(i + 3)));
+    let p = I32x4.splat(w.loadU8Unchecked(i) as i32);
+    let p1 = p.withLane(1, w.loadU8Unchecked(i + 1) as i32);
+    let p2 = p1.withLane(2, w.loadU8Unchecked(i + 2) as i32);
+    return convert.decodeF8e4m3Lanes(p2.withLane(3, w.loadU8Unchecked(i + 3) as i32));
   }
 
   #[cfg(not(simd))]
@@ -769,10 +771,11 @@ impl Dtype for markers.F8e4m3 {
 
   #[cfg(simd)]
   fn storeWindow(mut w: Slice[byte], i: i32, v: F32x4) {
-    w.storeU8Unchecked(i, convert.encodeF8e4m3(v.lane(0)));
-    w.storeU8Unchecked(i + 1, convert.encodeF8e4m3(v.lane(1)));
-    w.storeU8Unchecked(i + 2, convert.encodeF8e4m3(v.lane(2)));
-    w.storeU8Unchecked(i + 3, convert.encodeF8e4m3(v.lane(3)));
+    let pats = convert.encodeF8e4m3Lanes(v);
+    w.storeU8Unchecked(i, pats.lane(0) as byte);
+    w.storeU8Unchecked(i + 1, pats.lane(1) as byte);
+    w.storeU8Unchecked(i + 2, pats.lane(2) as byte);
+    w.storeU8Unchecked(i + 3, pats.lane(3) as byte);
   }
 
   #[cfg(not(simd))]
@@ -825,10 +828,10 @@ impl Dtype for markers.F8e5m2 {
 
   #[cfg(simd)]
   fn loadWindow(w: Slice[byte], i: i32) -> F32x4 {
-    let v = F32x4.splat(convert.decodeF8e5m2(w.loadU8Unchecked(i)));
-    let v1 = v.withLane(1, convert.decodeF8e5m2(w.loadU8Unchecked(i + 1)));
-    let v2 = v1.withLane(2, convert.decodeF8e5m2(w.loadU8Unchecked(i + 2)));
-    return v2.withLane(3, convert.decodeF8e5m2(w.loadU8Unchecked(i + 3)));
+    let p = I32x4.splat(w.loadU8Unchecked(i) as i32);
+    let p1 = p.withLane(1, w.loadU8Unchecked(i + 1) as i32);
+    let p2 = p1.withLane(2, w.loadU8Unchecked(i + 2) as i32);
+    return convert.decodeF8e5m2Lanes(p2.withLane(3, w.loadU8Unchecked(i + 3) as i32));
   }
 
   #[cfg(not(simd))]
@@ -838,10 +841,11 @@ impl Dtype for markers.F8e5m2 {
 
   #[cfg(simd)]
   fn storeWindow(mut w: Slice[byte], i: i32, v: F32x4) {
-    w.storeU8Unchecked(i, convert.encodeF8e5m2(v.lane(0)));
-    w.storeU8Unchecked(i + 1, convert.encodeF8e5m2(v.lane(1)));
-    w.storeU8Unchecked(i + 2, convert.encodeF8e5m2(v.lane(2)));
-    w.storeU8Unchecked(i + 3, convert.encodeF8e5m2(v.lane(3)));
+    let pats = convert.encodeF8e5m2Lanes(v);
+    w.storeU8Unchecked(i, pats.lane(0) as byte);
+    w.storeU8Unchecked(i + 1, pats.lane(1) as byte);
+    w.storeU8Unchecked(i + 2, pats.lane(2) as byte);
+    w.storeU8Unchecked(i + 3, pats.lane(3) as byte);
   }
 
   #[cfg(not(simd))]
