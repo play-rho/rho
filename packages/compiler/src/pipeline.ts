@@ -55,6 +55,7 @@ import { propagateConstants } from "./constprop.js";
 import { oirConstprop } from "./oir/constprop.js";
 import { oirHoistInvariantAccess } from "./oir/hoist.js";
 import { oirReduceInductionAddresses } from "./oir/strength.js";
+import { oirUnrollLoops } from "./oir/unroll.js";
 import { insertRc, verifyRcBalance, type RcVerifyResult } from "./rc.js";
 import {
   elideBorrowSandwiches,
@@ -515,9 +516,29 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // The growth passes (the LCG rewrite, the unswitch, the vectorizer, the
     // counting-loop unroll) are the size level's casualties: each duplicates
     // code for speed, so a size build runs without them.
-    included: (config) => levelRunsGrowth(config),
+    included: (config) => levelRunsGrowth(config) && config.optPipeline !== "oir",
     run: (ctx) => {
       unrollLcgRecurrences(ctx.module);
+    },
+  },
+  {
+    name: "oir-unroll",
+    phase: "pre-insert",
+    rewritesControlFlow: true,
+    dialect: "pre-insert",
+    // The optimizer ADR's migration step 6: the counting-loop 2x/full
+    // unroll and the LCG recurrence rewrite beside it, with their
+    // recognition on the structured-SSA form (the counter is a header
+    // block argument; the trip reads off the bound value; the clone laws
+    // answer by use enumeration). Same driver law as the other moved
+    // passes: per function, the proof on the form, the rewrite applied to
+    // the MIR body in the legacy builders' exact shapes, and a bail takes
+    // the MIR passes' own treatments (the pipeline's order preserved).
+    // Registered at the LCG rewrite's slot — the growth window's first
+    // rewrite — and the default configuration ("legacy") never includes it.
+    included: (config) => levelRunsGrowth(config) && config.optPipeline === "oir",
+    run: (ctx) => {
+      oirUnrollLoops(ctx.module);
     },
   },
   {
@@ -570,7 +591,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // rewrite): the two body copies are ordinary code to rc-insert, and the
     // hoist, strength-reduction and coalescing passes annotate and fold each
     // copy independently afterwards.
-    included: (config) => levelRunsGrowth(config),
+    included: (config) => levelRunsGrowth(config) && config.optPipeline !== "oir",
     run: (ctx) => {
       unrollCountingLoops(ctx.module);
     },

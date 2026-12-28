@@ -88,8 +88,18 @@ const MAX_FULL_INSTRS = 512;
 
 export function unrollCountingLoops(module: IrModule): void {
   for (const fn of module.funcs) {
-    rewriteFunc(fn);
+    unrollCountingLoopsInFunc(fn);
   }
+}
+
+/**
+ * The pass's per-function treatment, exported for the OIR pass's bail
+ * fallback (oir/unroll.ts): a function whose conversion bails takes this
+ * body unchanged — exactly one unroll path touches any one function, the
+ * same law the constprop step's fallback spells.
+ */
+export function unrollCountingLoopsInFunc(fn: IrFunc): void {
+  rewriteFunc(fn);
 }
 
 function rewriteFunc(fn: IrFunc): void {
@@ -668,7 +678,7 @@ function rewriteFunc(fn: IrFunc): void {
  * then rewrites the original (and any other clone of it), which is exactly
  * the aliasing that once desynchronized the tail loop's receivers here.
  */
-function cloneInstr(instr: IrInstr): IrInstr {
+export function cloneInstr(instr: IrInstr): IrInstr {
   const out = { ...instr } as IrInstr;
   if (out.k === "call") {
     out.args = [...out.args];
@@ -710,7 +720,7 @@ function cloneInstr(instr: IrInstr): IrInstr {
  * A fresh local mirroring an existing one's type descriptor (temps only —
  * non-temp writes are the accumulators and pass through unchanged).
  */
-function cloneLocalOf(fn: IrFunc, orig: number): number {
+export function cloneLocalOf(fn: IrFunc, orig: number): number {
   const desc = fn.locals[orig]!;
   const index = fn.locals.length;
   fn.locals.push({ ...desc, index, isParam: false });
@@ -723,7 +733,7 @@ function cloneLocalOf(fn: IrFunc, orig: number): number {
  * receivers and the bound pass through), then a fresh local for the
  * instruction's own write position when it is a temp.
  */
-function cloneInto(
+export function cloneInto(
   fn: IrFunc,
   source: IrInstr[],
   kSub: number | undefined,

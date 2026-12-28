@@ -235,8 +235,18 @@ function instrReads(instr: IrInstr): number[] {
 
 export function unrollLcgRecurrences(module: IrModule): void {
   for (const fn of module.funcs) {
-    rewriteFunc(fn);
+    unrollLcgRecurrencesInFunc(fn);
   }
+}
+
+/**
+ * The pass's per-function treatment, exported for the OIR pass's bail
+ * fallback (oir/unroll.ts): a function whose conversion bails takes this
+ * body unchanged — exactly one unroll path touches any one function, the
+ * same law the constprop step's fallback spells.
+ */
+export function unrollLcgRecurrencesInFunc(fn: IrFunc): void {
+  rewriteFunc(fn);
 }
 
 function rewriteFunc(fn: IrFunc): void {
