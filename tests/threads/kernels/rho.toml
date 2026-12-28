@@ -1,0 +1,21 @@
+# The range-parallel arms' proofs (tools/threads.test.mjs's arms legs):
+# the threads builds of the kernels' and the dense array's bulk operations
+# over the shared arena — GEMM's row split, the elementwise axpy split, and
+# the blocked fixed-order reduction — run at the pool and held to the
+# serial answers bit for bit. The manifest declares the tier AND the region
+# size (the proofs' spans need bulk room the default 4096 bytes cannot
+# hold), the kernels and ndarray routes the arms' imports live under, and
+# the SIMD tier stays on beside the tier (the default surface) — spelling
+# the features list replaces the default, so both tiers are named.
+[package]
+name = "threads-arms-proofs"
+version = "0.1.0"
+
+[build]
+features = ["threads", "simd"]
+shared-region-bytes = 2097152
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }
+kernels = { package = "@rho-libs/kernels", version = "^0.1.0" }
+ndarray = { package = "@rho-libs/ndarray", version = "^0.1.0" }
