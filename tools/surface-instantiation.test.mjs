@@ -82,6 +82,16 @@ const SKIPS = {
   // implementor, not a placeholder expression
   "binary/io.overReader":
     "dyn traits.Reader parameter needs a hand-written implementor",
+  // the buffer-coherence doors: `checkBuffer` raises on a placeholder
+  // pair whose buffer is not the handle's own backing store — the
+  // mismatched-argument refusal working as designed; the compile pin
+  // keeps every name
+  "ndarray/array.asSlice":
+    "placeholder buffer is not the handle's backing store — checkBuffer raises InvariantFailed at run",
+  "ndarray/array.rowSlice":
+    "placeholder buffer is not the handle's backing store — checkBuffer raises InvariantFailed at run",
+  "ndarray/array.windowSlice":
+    "placeholder buffer is not the handle's backing store — checkBuffer raises InvariantFailed at run",
 };
 
 // ------------------------------------------------------- cfg selection ----
@@ -130,6 +140,20 @@ function cleanSource(src) {
         i++;
       }
       out += '"';
+      i++;
+    } else if (c === "'") {
+      // the char literal: a quote CHARACTER (`'"'`, the XML
+      // attribute-quote test) opens a fake string in a scanner that only
+      // knows strings, and every brace between it and the next real
+      // quote vanishes from the walk — the impl blocks after it never
+      // close
+      out += "'";
+      i++;
+      while (i < n && src[i] !== "'") {
+        if (src[i] === "\\") i++;
+        i++;
+      }
+      out += "'";
       i++;
     } else if (c === "/" && src[i + 1] === "/") {
       while (i < n && src[i] !== "\n") i++;
@@ -1121,6 +1145,14 @@ class Synthesizer {
             continue;
           }
           receiverVar = recv.expr;
+          // a mut-method constructor writes through the caller's object:
+          // the synthesized value rebinds into a mutable place, the same
+          // shape the entry-level receiver wrap spells
+          if (parseParams(cand.params).some((p) => p.isMutSelf)) {
+            const mutVar = this.fresh("mutv");
+            this.lets.push(`  let mut ${mutVar} = ${receiverVar};`);
+            receiverVar = mutVar;
+          }
           const call = this.callOf(
             cand,
             merged,
@@ -1207,23 +1239,33 @@ class Synthesizer {
    */
   bindConstructor(callText, retText, depth, targetName) {
     const binding = this.fresh("v");
-    if (/^Result\[/s.test(retText.trim())) {
-      const res = retText.trim().match(/^Result\[\s*([^,]+?)\s*,/s);
-      const inner = res ? res[1].trim() : "";
-      const arr = inner.match(/^Array\[(.+?)\]\s*$/s);
-      const yieldsArray =
-        arr && targetName && simpleName(arr[1]) === targetName;
-      const elemBinding = yieldsArray ? this.fresh("v") : null;
+    // the yield may wrap the target in a Result (unwrap through the arm —
+    // the placeholder arguments may refuse at run; the driver exits 0
+    // through `Err` and the later calls ride the next run driver) or in an
+    // ARRAY of it (the only constructor of `Event` is the track's event
+    // list — the receiver is its first element)
+    const trim = retText.trim();
+    let inner = trim;
+    let unwraps = false;
+    const res = trim.match(/^Result\[\s*([^,]+?)\s*,/s);
+    if (res) {
+      inner = res[1].trim();
+      unwraps = true;
+    }
+    const arr = inner.match(/^Array\[(.+?)\]\s*$/s);
+    const yieldsArray = arr && targetName && simpleName(arr[1]) === targetName;
+    if (unwraps) {
       this.lets.push(`  let ${binding} = match ${callText} {`);
       this.lets.push(`    Ok(v) => v,`);
       this.lets.push(`    Err(_) => return 0`);
       this.lets.push(`  };`);
-      if (yieldsArray) {
-        this.lets.push(`  let ${elemBinding} = ${binding}[0];`);
-        return { expr: elemBinding, reason: null };
-      }
     } else {
       this.lets.push(`  let ${binding} = ${callText};`);
+    }
+    if (yieldsArray) {
+      const elemBinding = this.fresh("v");
+      this.lets.push(`  let ${elemBinding} = ${binding}[0];`);
+      return { expr: elemBinding, reason: null };
     }
     return { expr: binding, reason: null };
   }
@@ -1425,12 +1467,30 @@ async function compileDriver(source) {
   return { ok: true, wasm: compiled.result.wasm };
 }
 
-/** Instantiate and run one driver; stdout markers ride a trap's error. */
-async function runDriver(wasm) {
-  const log = { text: "" };
-  const instance = await instantiateRho(wasm.slice(), (chunk, fd) => {
-    if (fd === 1) log.text += chunk;
-  });
+/**
+ * Instantiate one driver. A module whose import graph carries the
+ * preview1 file system throws RhoFsUnavailable in this leg's plain host
+ * — the error is tagged `fsTier` so the run loop can gate the whole
+ * module on the host capability (the compile pin keeps every name).
+ */
+async function instantiateDriver(wasm, log) {
+  try {
+    return await instantiateRho(wasm.slice(), (chunk, fd) => {
+      if (fd === 1) log.text += chunk;
+    });
+  } catch (err) {
+    // the plain host provides no preview1 file system and no browser-tier
+    // host APIs (`rho_canvas`, `rho_webgl`, ...) — a module whose import
+    // graph carries either gates on the host, never a per-fn red
+    if (/RhoFsUnavailable|Import #\d+ "rho_/.test(String(err))) {
+      err.fsTier = true;
+    }
+    throw err;
+  }
+}
+
+/** Run one instantiated driver; stdout markers ride a trap's error. */
+async function runDriver(instance, log) {
   try {
     instance.exports.main();
   } catch (err) {
@@ -1614,12 +1674,9 @@ if (
           if (!s.reason) {
             instantiated.push(s);
             tally.inst += 1;
-            if (listed) {
-              // a listed skip whose fn now synthesizes: the entry is stale
-              unlisted.push(
-                `${entry.key} is listed as a skip but now synthesizes — drop the entry`,
-              );
-            }
+            // a listed entry whose fn synthesizes is a RUN-trap skip by
+            // design — staleness (the fn ran clean) is adjudicated in the
+            // run loop, where the trap either happens or it does not
             continue;
           }
           tally.skip += 1;
@@ -1651,6 +1708,7 @@ if (
         }
         const compileFailures = [];
         const runTraps = [];
+        const fsGated = [];
         for (const unitKey of [...byUnit.keys()].sort()) {
           const [pkg, unit] = unitKey.split("/");
           const mod = mods.find((m) => m.pkg === pkg && m.unit === unit);
@@ -1724,11 +1782,35 @@ if (
           // names is expected (placeholder arguments refuse at run); the
           // name leaves the run driver — the compile driver keeps it — and
           // the rerun proceeds. An UNLISTED trap reds: it is either a new
-          // finding or a name the skip list must declare deliberately.
+          // finding or a name the skip list must declare deliberately. An
+          // instantiate-time RhoFsUnavailable gates the whole module on the
+          // host's file system — a derived category beside the cfg-drops,
+          // never a red. A LISTED name that rode a clean run never trapped:
+          // its skip entry is stale and the drift law reds it.
           let alive = all;
+          const cleanRunNames = [];
           for (let round = 0; round <= all.length; round++) {
+            const log = { text: "" };
+            let instance;
             try {
-              await runDriver(compiled.wasm);
+              instance = await instantiateDriver(compiled.wasm, log);
+            } catch (err) {
+              if (err.fsTier) {
+                fsGated.push(
+                  `${unitKey} — the import graph carries the preview1 file system; ${alive.length} names compile-pinned, the run gates on the host`,
+                );
+                break;
+              }
+              runTraps.push(
+                `${unitKey}: instantiate threw — ${String(err).slice(0, 120)}`,
+              );
+              break;
+            }
+            try {
+              await runDriver(instance, log);
+              for (const st of alive) {
+                if (SKIPS[st.entry.key]) cleanRunNames.push(st.entry.key);
+              }
               break; // exit 0 — this module's run is clean
             } catch (err) {
               const key = lastMarker(err.markerLog || "");
@@ -1744,7 +1826,7 @@ if (
                 );
                 break;
               }
-              alive = alive.filter((s) => s.entry.key !== key);
+              alive = alive.filter((st) => st.entry.key !== key);
               if (alive.length === 0) break;
               const nextSource = assembleDriver(mod, alive, mods);
               compiled = await compileDriver(nextSource);
@@ -1755,6 +1837,11 @@ if (
                 break;
               }
             }
+          }
+          for (const staleRun of cleanRunNames) {
+            runTraps.push(
+              `${staleRun} is listed as a run-trap skip but ran clean this calibration — drop the entry`,
+            );
           }
         }
         assert.deepEqual(
@@ -1789,13 +1876,17 @@ if (
           console.log(
             `surface TOTAL: instantiated ${total.inst}, cfg-dropped ${total.cfg}, named-skip ${total.skip}, total ${total.total}`,
           );
+          for (const g of fsGated) console.log(`run-gated ${g}`);
         }
       },
     );
 
-    it("the seven names the coverage wave found never-compiled instantiate today", async () => {
+    it("the nine names the coverage waves found never-compiled instantiate today", async () => {
       // The wave's own finds, pinned by name: each drives through the real
-      // compiler in a dedicated per-function driver.
+      // compiler in a dedicated per-function driver. The first seven are
+      // the December wave's; eye and zipMap are the two this leg itself
+      // caught (the alias's missing turbofish, the walk's missing root
+      // slice) — cured on this lane, the run pins ride tests/ndarray.
       const wave = [
         "randInt",
         "nanMean",
@@ -1804,6 +1895,8 @@ if (
         "scaleAddInto",
         "trace",
         "matmulMixed",
+        "eye",
+        "zipMap",
       ];
       const { mods, index } = scanAll();
       const mod = mods.find((m) => m.pkg === "ndarray" && m.unit === "numeric");

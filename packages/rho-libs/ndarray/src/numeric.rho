@@ -378,7 +378,7 @@ pub fn identity[T: protocol.Dtype](n: i32) -> Result[array.NdArray[T], storage.N
 /// the square form. The rectangular and offset forms are refused by
 /// absence (the README lists them).
 pub fn eye[T: protocol.Dtype](n: i32) -> Result[array.NdArray[T], storage.NdError] {
-  return identity(n);
+  return identity[T](n);
 }
 
 /// A square matrix with `diagonal`'s cells on its diagonal, the row's
@@ -2026,6 +2026,7 @@ pub fn zipMap[T: protocol.Dtype](
   let ac = array.cellsOf(a)?;
   let acw = ac[0..ac.len()];
   let bc = array.cellsOf(b)?;
+  let bcw = bc[0..bc.len()];
   let owCells = array.cellsOf(out)?;
   let owCellsw = owCells[0..owCells.len()];
   let n = cellTotalOf(joined);
@@ -2044,7 +2045,7 @@ pub fn zipMap[T: protocol.Dtype](
     let af = flatIndexUnder(a, idx, joined);
     let av = T.loadScalar(acw[af..af + 1], 0);
     let bf = flatIndexUnder(b, idx, joined);
-    let bv = T.loadScalar(bc[bf..bf + 1], 0);
+    let bv = T.loadScalar(bcw[bf..bf + 1], 0);
     T.storeScalar(owCellsw[w * slotW..w * slotW + 1], 0, f(av, bv));
     w += 1;
     let mut b2 = joined.len() - 1;
