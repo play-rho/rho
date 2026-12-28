@@ -233,6 +233,42 @@ describe("memwatch run: bounds one command tree", () => {
     }
   });
 
+  test("a status read that loses the race against the process's exit answers None, not a crash", () => {
+    // The sampler reads /proc/<pid>/status for pids it has only just
+    // listed; on a busy host the process can exit between the listing and
+    // the read, and the read then answers ESRCH (ProcessLookupError), not
+    // ENOENT (FileNotFoundError). Only ENOENT was mapped to "gone", so the
+    // watch daemon's unguarded per-pid query died on the ESRCH —
+    // unhandled SamplerError, exit 1, the coordination suite with it (CI
+    // run 52189785041, node 24). The mapping lives in
+    // _status_read_answer, a pure function of the read's outcome, so this
+    // pin runs on every host, macOS included.
+    const answer = (raiseLine) =>
+      spawnSync(python, ["-I", "-c", [
+        "import sys",
+        "sys.path.insert(0, sys.argv[1])",
+        "import memwatch",
+        `def read(): raise ${raiseLine}`,
+        "try:",
+        "    answer = memwatch._status_read_answer(read, 4321)",
+        "    print('None' if answer is None else answer)",
+        "except memwatch.SamplerError as exc:",
+        "    print(f'SamplerError: {exc}')",
+      ].join("\n"), fileURLToPath(new URL(".", import.meta.url))], { encoding: "utf8" });
+    const cases = [
+      ["a read answering ENOENT", "FileNotFoundError(2, 'No such file or directory')", "None\n"],
+      ["a read answering ESRCH", "ProcessLookupError(3, 'No such process')", "None\n"],
+      ["a task caught mid-exit", "ValueError('invalid literal for int()')", "None\n"],
+      ["a host that hides the process", "PermissionError(13, 'Permission denied')",
+        "SamplerError: cannot read /proc/4321/status: [Errno 13] Permission denied\n"],
+    ];
+    for (const [label, raiseLine, expected] of cases) {
+      const r = answer(raiseLine);
+      assert.equal(r.status, 0, `${label}: ${r.stderr}`);
+      assert.equal(r.stdout, expected, label);
+    }
+  });
+
   test("an observed zero-footprint live process (a zombie child) is not treated as hidden", () => {
     // A child that exits while its parent never reaps stays in the tree
     // as a zombie: readable, alive by signal 0, resident zero. The
