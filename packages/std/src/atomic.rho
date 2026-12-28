@@ -116,14 +116,14 @@
 /// from two threads with no flag between them are a data race, and
 /// nothing licenses one; two spans whose ranges intersect follow the
 /// intersecting-address-ranges overlap law (a kernel whose input and
-/// output ranges intersect copies the read side first — `ndarray`'s
-/// `numeric.axpyShared` states the contract — and a range-parallel split
-/// gives one output range to exactly one worker). The ndarray handles
-/// over a shared span carry the same laws: the Real rows' cells read and
-/// write IN PLACE through the bounded doors (`array.sharedGet`/
-/// `array.sharedSet`, staleness-checked), the copy-out doors, the
-/// borrowing accessors and `pin` answer the typed refusal over a live
-/// span.
+/// output ranges intersect copies the read side first — the ndarray
+/// package's elementwise threads arm states the contract — and a
+/// range-parallel split gives one output range to exactly one worker).
+/// The ndarray handles over a shared span carry the same laws: the Real
+/// rows' cells read and write IN PLACE through the bounded doors (the
+/// sharedGet / sharedSet pair, staleness-checked), the copy-out doors,
+/// the borrowing accessors and `pin` answer the typed refusal over a
+/// live span.
 ///
 /// THE HOST'S DOOR AND ITS RULES. `shared.spanView(span)` is the
 /// published host door: the entry module spells the one-line wrapper the

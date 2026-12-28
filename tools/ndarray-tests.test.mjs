@@ -720,7 +720,10 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
 describe("ndarray test suites under the other builds", () => {
   const variants = [
     ["features: []", { features: [] }],
-    ["the fixed-memory build", { fixedMemory: true, initialPages: 32 }],
+    // The fixed ceiling still cannot grow — the page count is the
+    // harness's own headroom (the linalg suites' operand matrices and the
+    // complex rows' working storage), not a pin.
+    ["the fixed-memory build", { fixedMemory: true, initialPages: 128 }],
     ["the threads build", { features: ["threads"] }],
   ];
 

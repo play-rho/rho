@@ -106,6 +106,22 @@ blocked fixed order (blocks of 8192 cells, the per-slot schedule in the vector f
 results combined in index order), so the answer depends on the cells and
 their count alone and not on the build or engine.
 
+The threads arms ride the same record discipline: the float reduction
+(`reduce.sumShared*`) and the dense matmul (`gemm.matmulShared*`) run
+copy-free over `kernels/shared` arena spans above their measured
+thresholds — the driver runs the serial walk below, publishes one chunk
+to the pool above, and the fixed contiguous split gives one output range
+to exactly one worker. The thresholds are the measured record's
+(`lab/results/threads-arms.json`, `lab/threads-arms/` the harness; a
+change lands as a record amendment with its measured record, per the
+numeric-surface spec's policy), the pooled answers equal the serial
+answers bit for bit at one, two and four workers
+(`tests/threads/kernels/` through `tools/threads.test.mjs`), and the
+record's copy-free / copying / serial comparison rows name why the
+thresholds exist: the copying pool's two passes erase the second core
+for any kernel that is not compute-heavy, while the pooled arms read
+well under serial at the record's large shapes.
+
 ## Example
 
 ```rho

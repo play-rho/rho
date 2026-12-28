@@ -1268,13 +1268,22 @@ the tie and NaN laws of `argmin`/`argmax` are pinned.
 A range-parallel arm splits a fixed range per worker and runs over a
 shared buffer without copying; the off build keeps the serial arm, and so
 does every call below the arm's threshold. The thresholds, in cells, as
-the record's initial policy — each arm carries a measured threshold
+the measured record names them — each arm carries a measured threshold
 recorded under the performance system per engine, and a change lands as a
 record amendment with its measured record:
 
-- elementwise and reduction arms: **16384 cells**;
-- matmul arms: **16384 output cells**;
+- elementwise arm: **131072 cells** (the record's per-call crossing on
+  the record machine);
+- reduction arm: **98304 cells**;
+- matmul arms: **2304 output cells** (the record's crossing names the
+  row size the ladder measures — row 48 at the square shapes);
 - FFT: **16384 points**.
+
+The measured record behind the policy is `lab/results/threads-arms.json`
+(`lab/threads-arms/` is its harness): per arm, the serial / pooled /
+copying ladder per engine, the crossing named where the ladder carries
+one (the record names the ladder's shape whatever it answers), and the
+copy-free / copying / serial comparison at the record shapes.
 
 Their answers follow the blocked fixed order of section 19, so they equal
 the serial answers bit for bit at every worker count. A range-parallel
@@ -1282,9 +1291,11 @@ split gives one output range to exactly one worker, whatever its inputs.
 Below the threshold the parallel arm is never slower than the serial one.
 The thresholds exist because the copying alternative erases the second
 core: the shared-memory probe measured the copying pool at two workers
-**3.75x slower** than serial on a memory-bound saxpy while the shared
-zero-copy path ran **0.86x** of serial, and 1.59x slower against 0.91x on
-the compute-bound shape (`lab/results/sharedbuf-probe.json`) — the shared
+**4.90x slower** than serial on a memory-bound saxpy while the shared
+zero-copy path ran **0.84x** of serial, and on the compute-bound shape
+the pool's two passes amortize to break-even (0.93x, the leg's churn
+guard named it unstable that take) against the shared path's **0.76x**
+(`lab/results/sharedbuf-probe.json`) — the shared
 path is the only one that keeps the second core, and an arm without a
 measured threshold would fall back to copying exactly where copying
 loses.
@@ -1612,10 +1623,11 @@ documentation names it as one.
 
 **The measured record.** The probe's ratios carry the design's why: on
 the memory-bound shape (saxpy, one iteration) the serial arm is the
-baseline, the copying pool at two workers ran **3.75x slower** than
-serial, and the shared zero-copy path ran **0.86x** of serial — 0.23x of
-the pool; on the compute-bound shape (32 iterations) the pool ran 1.59x
-slower and the shared path 0.91x. The copying pool erases the second core
+baseline, the copying pool at two workers ran **4.90x slower** than
+serial, and the shared zero-copy path ran **0.84x** of serial — 0.17x of
+the pool; on the compute-bound shape (32 iterations) the pool's two
+passes amortize to break-even (0.93x, the leg's churn guard named it
+unstable that take) and the shared path ran 0.76x. The copying pool erases the second core
 for any kernel that is not compute-heavy; the shared path is the only one
 that keeps it, which is why the threads arms of section 20 run over
 shared buffers and why their thresholds exist. The ratios are

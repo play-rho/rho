@@ -607,11 +607,11 @@ complex rows included). The thresholds are measured, not guessed —
 `lab/results/linalg-blocked.json` records the blocked-vs-unblocked A/B
 per family on this surface (the harness re-spells the one tuning
 number `linalgBlockTuning` in `src/linalgGeneric.rho` to 0 for its
-unblocked arm): the LU floor sits at its measured threshold (n = 128;
-block width 64; below the floor a routine is the unblocked walk
-itself), the QR win shows from n = 128 to 256 across runs — the 128
-row rides the noise boundary — and the landed QR floor is the
-conservative 256. The Cholesky A/B's two arms share the
+unblocked arm): the LU floor sits at its measured threshold (below the
+floor a routine is the unblocked walk itself), the QR win shows across
+the measured range with one row riding the noise boundary, and the
+landed QR floor is the conservative choice — the record names the
+numbers. The Cholesky A/B's two arms share the
 scalar-reduction walks whose rate dominates both walls on this build —
 the GEMM update itself is not the bottleneck — so the measured
 comparison sits inside the run's noise band and the chol floor keeps
@@ -664,6 +664,31 @@ exact reference tables, the tolerance boundary one epsilon either way,
 the in-place buffer sharing, and the derived battery — rank,
 the condition estimate within its Hager factor, the matrix powers, the
 pivoted QR's rank reveal and permutation.
+
+## The threads arm
+
+`numeric.axpyShared*` is the package's range-parallel elementwise arm:
+over a `kernels/shared` arena's spans the workers read `x` and write `y`
+in place in the shared memory region — no copy anywhere — with the fixed
+contiguous split giving one output range to exactly one worker
+(`docs/threads.md` is the tier's reference; the `spec/reference/stdlib.md`
+threads section is the arena's law). The arm answers bit for bit what
+the serial walk answers, pinned at one, two and four workers
+(`tests/threads/kernels/axpy-workers.rho` through
+`tools/threads.test.mjs`), and a calibrated ratio pin
+(`tools/threads-arm-gate.test.mjs`) reds when a regression drops the
+split or grows a copy.
+
+The driver runs the serial walk below its threshold and publishes one
+chunk to the pool at or above it. The threshold is the measured record's
+(`lab/results/threads-arms.json`, `lab/threads-arms/` the harness): on
+the record machine the per-call crossing sits at 131072 cells — below it
+the publish/park/wake round trip costs more than the walk — with the
+pooled arm reading 0.84x of serial at 262144 cells and 0.70x at the
+ladder's top, while the copying pool's copy-in/copy-out alternative runs
+orders of magnitude slower at the same shapes (the record's comparison
+rows). A change to the constant lands as a record amendment with its
+measured record, per the numeric-surface spec's policy.
 
 ## Compatibility
 
