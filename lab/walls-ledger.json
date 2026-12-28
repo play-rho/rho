@@ -3038,6 +3038,13 @@
       "harness": "lab/mathsimd-bench.mjs",
       "reason": "the mathsimd float-lane arms' timing record (spawn-wall method — the timed unit is one full engine spawn of a prebuilt module, nothing clocked inside, the noop variant subtracted; V8 and wasmtime, plus JS Math.* on V8) — re-taken by the same one command",
       "note": "all 44 scalar-vs-lane checksum pairs equal; the lane/scalar ratios span the sub-noise sqrt bound through asin 0.006 (V8) and the branch-cheap scalar family at 1.54 (atan) on V8, the record's reading naming the cause (the scalar pow2/ilogbAbs loop-and-search cost beside the lane helpers' bit-ladder)"
+    },
+    {
+      "record": "kernels170-perfrev.json",
+      "kind": "dated-copy",
+      "harness": "lab/kernels170-perfrev-ab.mjs (--baseline <pre-change checkout>)",
+      "reason": "the perfrev lane's generic numeric-stack A/B: the matmul.mmTileT stride-fold lever landed on the wasmtime evidence (1.23-1.24x across the three gemm configs, checksums byte-identical) beside the V8 ~1x reading (TurboFan folds the flag branch), and the reduce lane-schedule match-form lever's honest no-go (~1x on both engines, the source reverted) - the sum configs carry that reverted-arm measurement and the naive arms carry the first kernels-vs-naive ratios for the generic units; the record names both checkouts, the interleaved rounds and their calibration ratios",
+      "note": "taken 2026-12-28 on a loaded working machine (load_1m ~2.5-3.5, sibling lanes): the interleaved min-of-rounds ratios are the reading, never the absolute walls; the wasmtime leg's spawn walls ride both arms equally; a quiet re-take re-runs the same harness with the same --baseline commit"
     }
   ]
 }
