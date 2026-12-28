@@ -240,4 +240,54 @@ describe("formatter: let-else and defer shapes", () => {
       assert.equal(format(result.text), result.text, "idempotent");
     }
   });
+
+  it("reads a nested block comment as one comment: the inner closer does not close it", () => {
+    // `/* outer /* inner */ still outer */` is ONE comment — rho's block
+    // comments nest — so `still outer` is comment text, not code, and the
+    // file after the comment formats as usual. Losing the nesting would
+    // surface `still outer */` as a parse error here.
+    assertWellFormatted(
+      "/* outer /* inner */ still outer */\nfn main() -> i32 {\n  0\n}\n",
+      "/* outer /* inner */ still outer */\nfn main() -> i32 {\n  0\n}\n",
+    );
+  });
+
+  it("keeps a comment wedged inside an interpolation, verbatim and placeable", () => {
+    // The interpolation is one token to the printer: a comment inside it
+    // has a slot (the token's own spelling), so the file formats in place
+    // — never the untouched fallback the expression-interior comments take.
+    assertWellFormatted(
+      'fn main() -> i32 {\n  let x = 5;\n  println("${x /* here */}");\n  0\n}\n',
+      'fn main() -> i32 {\n  let x = 5;\n  println("${x /* here */}");\n  0\n}\n',
+    );
+  });
+
+  it("returns the source untouched with unplacedComments for the token-adjacent slots no other table names", () => {
+    // The same never-lose fallback the adversarial table in format.test.ts
+    // pins, at the three positions it does not name: a struct literal's
+    // trailing gap, a fn parameter's trailing slot, and a `?` chain's
+    // interior. Each must come back byte-exact with the count reported —
+    // the formatter has no slot for the comment, so the WHOLE file is
+    // left alone rather than losing it.
+    const unplaceable: [string, string][] = [
+      [
+        "trailing after a struct literal's last field",
+        "struct P { x: i32 }\nfn f(p: P) -> i32 {\n  let q = P { x: p.x, /* gap */ };\n  q.x\n}\n",
+      ],
+      [
+        "trailing after a fn parameter's type",
+        "fn f(a: i32 /* the left */, b: i32) -> i32 {\n  a + b\n}\n",
+      ],
+      [
+        "between a `?` and the next one",
+        "fn f(r: Result[i32, string]) -> Result[i32, string] {\n  let v = r? /* mid */?;\n  Ok(v)\n}\n",
+      ],
+    ];
+    for (const [name, source] of unplaceable) {
+      const result = formatResult(source);
+      assert.equal(result.text, source, `${name}: the file must come back untouched`);
+      assert.equal(result.unplacedComments, 1, `${name}: the unplaceable comment must be reported`);
+      assert.equal(format(result.text), result.text, `${name}: the untouched source is idempotent`);
+    }
+  });
 });

@@ -1,0 +1,361 @@
+// binary's typed errors, matched by VARIANT — the hostile sweeps count
+// refusals, so a Truncated/Overlong swap would pass them; this driver
+// constructs each refusal deliberately and names the tag it answers with.
+// binary/io's three IoErr rows (Truncated, OutOfRange, NegativeLength)
+// with their asking positions and the legal boundaries beside them
+// (seeking exactly to the end, the exhausted cursor's Ok(None));
+// binary/codec's four CdcErr rows (Truncated at a varint's first byte,
+// Overlong at the ten-byte budget and its legal tenth byte, BadTag at the
+// field-id window's two ends, BadFrame at the stuffing, the checksum and
+// the short trailer); binary/protocol's three ProtErr rows with the
+// sequence-number reuse the settle and expiry free for sending again.
+import "binary/codec";
+import "binary/io";
+import "binary/protocol";
+import "std/hex";
+
+// The variant's own name — the matchable law display text cannot serve.
+fn itag(e: io.IoErr) -> string {
+  match e {
+    io.IoErr.Truncated(p) => "Truncated(${p})",
+    io.IoErr.OutOfRange(p) => "OutOfRange(${p})",
+    io.IoErr.NegativeLength(p) => "NegativeLength(${p})",
+  }
+}
+
+fn ctag(e: codec.CdcErr) -> string {
+  match e {
+    codec.CdcErr.Truncated(p) => "Truncated(${p})",
+    codec.CdcErr.Overlong(p) => "Overlong(${p})",
+    codec.CdcErr.BadTag(why, p) => "BadTag(${why}@${p})",
+    codec.CdcErr.BadFrame(why, p) => "BadFrame(${why}@${p})",
+  }
+}
+
+fn ptag(e: protocol.ProtErr) -> string {
+  match e {
+    protocol.ProtErr.DuplicateSeq(s) => "DuplicateSeq(${s})",
+    protocol.ProtErr.UnknownSeq(s) => "UnknownSeq(${s})",
+    protocol.ProtErr.BadTimeout(t) => "BadTimeout(${t})",
+  }
+}
+
+fn bs(xs: Array[i32]) -> Bytes {
+  let mut b = Bytes.new();
+  for x in xs {
+    b.push(x);
+  }
+  b
+}
+
+fn main() -> i32 {
+  // ---- binary/io: the three IoErr rows ----
+
+  // Truncated at the asking position: the byte past the end, a read
+  // wider than what is left, and a delimiter that never arrives.
+  let mut r1 = io.overBytes(bs([0xAB]));
+  match r1.readByte() {
+    Ok(v) => println("b1=${v}"),
+    Err(e) => println("b1 ERR ${itag(e)}"),
+  }
+  match r1.readByte() {
+    Err(e) => println("b2=${itag(e)} ${io.errMsg(e)}"),
+    Ok(_) => println("b2 BAD"),
+  }
+  let mut r2 = io.overBytes(bs([1, 2]));
+  match r2.read(3) {
+    Err(e) => println("b3=${itag(e)}"),
+    Ok(_) => println("b3 BAD"),
+  }
+  let mut r3 = io.overBytes(bs([10, 20]));
+  match r3.readUntil(0) {
+    Err(e) => println("b4=${itag(e)}"),
+    Ok(_) => println("b4 BAD"),
+  }
+  // The legal boundary beside them: a read of exactly the rest, the
+  // exhausted cursor's clean None, the delimiter that does arrive.
+  let mut r4 = io.overBytes(bs([1, 2]));
+  match r4.read(2) {
+    Ok(Some(b)) => println("b5=${b.len()}:${b[1]}"),
+    Ok(None) => println("b5 BAD"),
+    Err(e) => println("b5 ERR ${itag(e)}"),
+  }
+  let mut r5 = io.overBytes(bs([1]));
+  let _ = r5.readByte();
+  match r5.read(1) {
+    Ok(None) => println("b6=None"),
+    _ => println("b6 BAD"),
+  }
+  let mut r6 = io.overBytes(bs([10, 0, 20]));
+  match r6.readUntil(0) {
+    Ok(b) => println("b7=${b.len()}:${hex.encode(b, false)}"),
+    Err(e) => println("b7 ERR ${itag(e)}"),
+  }
+
+  // NegativeLength at the asking position: a negative read and a
+  // negative skip — caller bugs, not source states.
+  let mut r7 = io.overBytes(bs([1, 2, 3]));
+  match r7.read(0 - 1) {
+    Err(e) => println("b8=${itag(e)}"),
+    Ok(_) => println("b8 BAD"),
+  }
+  let mut r8 = io.overBytes(bs([1, 2, 3]));
+  match r8.skip(0 - 2) {
+    Err(e) => println("b9=${itag(e)}"),
+    Ok(_) => println("b9 BAD"),
+  }
+  // OutOfRange: a seek before the start and past the readable window;
+  // seeking exactly TO the end is the legal exhausted cursor.
+  let mut r9 = io.overBytes(bs([1, 2, 3]));
+  match r9.seek(0 - 1) {
+    Err(e) => println("b10=${itag(e)}"),
+    Ok(_) => println("b10 BAD"),
+  }
+  let mut r10 = io.overBytes(bs([1, 2, 3]));
+  match r10.seek(4) {
+    Err(e) => println("b11=${itag(e)}"),
+    Ok(_) => println("b11 BAD"),
+  }
+  let mut r11 = io.overBytes(bs([1, 2, 3]));
+  match r11.seek(3) {
+    Ok(p) => println("b12=${p}"),
+    Err(e) => println("b12 ERR ${itag(e)}"),
+  }
+  match r11.read(1) {
+    Ok(None) => println("b13=None"),
+    _ => println("b13 BAD"),
+  }
+  // skip past the end is Truncated at the asking position; skip in range
+  // lands the cursor.
+  let mut r12 = io.overBytes(bs([1, 2, 3]));
+  match r12.skip(5) {
+    Err(e) => println("b14=${itag(e)}"),
+    Ok(_) => println("b14 BAD"),
+  }
+  let mut r13 = io.overBytes(bs([1, 2, 3]));
+  match r13.skip(2) {
+    Ok(p) => println("b15=${p}"),
+    Err(e) => println("b15 ERR ${itag(e)}"),
+  }
+
+  // ---- binary/codec: the four CdcErr rows ----
+
+  // Truncated at the VARINT'S FIRST byte, wherever the reader stopped:
+  // the lone continuation byte, the length cut out of a LEN payload.
+  let mut d1 = codec.decoder(io.overBytes(bs([0x80])));
+  match d1.uvarint() {
+    Err(e) => println("c1=${ctag(e)} ${codec.errMsg(e)}"),
+    Ok(_) => println("c1 BAD"),
+  }
+  // The legal neighbors: the single-byte zero and the two-byte 128.
+  let mut d2 = codec.decoder(io.overBytes(bs([0x00])));
+  match d2.uvarint() {
+    Ok(v) => println("c2=${v}"),
+    Err(e) => println("c2 ERR ${ctag(e)}"),
+  }
+  let mut d3 = codec.decoder(io.overBytes(bs([0x80, 0x01])));
+  match d3.uvarint() {
+    Ok(v) => println("c3=${v}"),
+    Err(e) => println("c3 ERR ${ctag(e)}"),
+  }
+
+  // Overlong at the varint's first byte: the tenth byte carrying value
+  // bits past bit 63, and the eleventh byte arriving at all.
+  let mut d4 = codec.decoder(
+    io.overBytes(bs([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0xFF])),
+  );
+  match d4.uvarint() {
+    Err(e) => println("c4=${ctag(e)}"),
+    Ok(_) => println("c4 BAD"),
+  }
+  let mut d5 = codec.decoder(
+    io.overBytes(bs([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])),
+  );
+  match d5.uvarint() {
+    Err(e) => println("c5=${ctag(e)}"),
+    Ok(_) => println("c5 BAD"),
+  }
+  // The legal boundary: the tenth byte carrying ONLY bit 63 is the
+  // all-ones-63 value, exactly ten bytes.
+  let mut d6 = codec.decoder(
+    io.overBytes(bs([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01])),
+  );
+  match d6.uvarint() {
+    Ok(v) => println("c6=${v}"),
+    Err(e) => println("c6 ERR ${ctag(e)}"),
+  }
+  // The signed twin: the tenth byte must be pure sign (0x7F), else
+  // Overlong at the first byte.
+  let mut d7 = codec.decoder(
+    io.overBytes(bs([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x40])),
+  );
+  match d7.svarint() {
+    Err(e) => println("c7=${ctag(e)}"),
+    Ok(_) => println("c7 BAD"),
+  }
+  let mut d8 = codec.decoder(
+    io.overBytes(bs([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x7F])),
+  );
+  match d8.svarint() {
+    Ok(v) => println("c8=${v}"),
+    Err(e) => println("c8 ERR ${ctag(e)}"),
+  }
+
+  // BadTag at the field-id window's two ends and the refused wire types;
+  // the legal ends beside them (id 1, and FIELD_MAX itself).
+  let mut d9 = codec.decoder(io.overBytes(bs([0x00])));
+  match d9.tag() {
+    Err(e) => println("c9=${ctag(e)}"),
+    Ok(_) => println("c9 BAD"),
+  }
+  let mut d10 = codec.decoder(io.overBytes(bs([0x0B])));
+  match d10.tag() {
+    Err(e) => println("c10=${ctag(e)}"),
+    Ok(_) => println("c10 BAD"),
+  }
+  let mut d11 = codec.decoder(io.overBytes(bs([0x0F])));
+  match d11.tag() {
+    Err(e) => println("c11=${ctag(e)}"),
+    Ok(_) => println("c11 BAD"),
+  }
+  // One past the window: field id 2^29, key (2^29)<<3 = 2^32.
+  let mut d12 = codec.decoder(io.overBytes(bs([0x80, 0x80, 0x80, 0x80, 0x10])));
+  match d12.tag() {
+    Err(e) => println("c12=${ctag(e)}"),
+    Ok(_) => println("c12 BAD"),
+  }
+  // The window's top: FIELD_MAX (2^29-1) on wire 5, key 0xFFFFFFFD.
+  let mut d13 = codec.decoder(io.overBytes(bs([0xFD, 0xFF, 0xFF, 0xFF, 0x0F])));
+  match d13.tag() {
+    Ok(Some(f)) => println("c13=${f.id}:${f.wire}"),
+    Ok(None) => println("c13 BAD"),
+    Err(e) => println("c13 ERR ${ctag(e)}"),
+  }
+  // The window's floor: field id 1 on wire 0.
+  let mut d14 = codec.decoder(io.overBytes(bs([0x08])));
+  match d14.tag() {
+    Ok(Some(f)) => println("c14=${f.id}:${f.wire}"),
+    Ok(None) => println("c14 BAD"),
+    Err(e) => println("c14 ERR ${ctag(e)}"),
+  }
+  // The encoder refuses the id window: field 0 and the id past it. A
+  // refused WIRE type it writes as asked — the wire check is the
+  // decoder's `tag`, which the read-back below pins.
+  let mut e1 = codec.encoder();
+  match e1.writeTag(0, 0) {
+    Err(e) => println("c15=${ctag(e)}"),
+    Ok(_) => println("c15 BAD"),
+  }
+  let mut e2 = codec.encoder();
+  match e2.writeTag(536870912, 0) {
+    Err(e) => println("c16=${ctag(e)}"),
+    Ok(_) => println("c16 BAD"),
+  }
+  let mut e3 = codec.encoder();
+  let _ = e3.writeTag(1, 6);
+  let mut d18 = codec.decoder(io.overBytes(e3.intoBytes()));
+  match d18.tag() {
+    Err(e) => println("c16b=${ctag(e)}"),
+    Ok(_) => println("c16b BAD"),
+  }
+  // The clean end: tag over an exhausted reader answers None, and a
+  // wrong-field expect names what it found.
+  let mut d15 = codec.decoder(io.overBytes(bs([])));
+  match d15.tag() {
+    Ok(None) => println("c17=None"),
+    _ => println("c17 BAD"),
+  }
+  let mut d16 = codec.decoder(io.overBytes(bs([0x08, 0x2A])));
+  match d16.uvarintField(2) {
+    Err(e) => println("c18=${ctag(e)}"),
+    Ok(_) => println("c18 BAD"),
+  }
+  let mut d17 = codec.decoder(io.overBytes(bs([0x08, 0x2A])));
+  match d17.uvarintField(1) {
+    Ok(v) => println("c19=${v}"),
+    Err(e) => println("c19 ERR ${ctag(e)}"),
+  }
+
+  // BadFrame: the missing delimiter, the stuffed zero, the overrun, the
+  // short checksum, the checksum mismatch — each at its position — and
+  // the exact round trips beside them.
+  match codec.cobsUnframe(bs([0x01, 0x41])) {
+    Err(e) => println("c20=${ctag(e)}"),
+    Ok(_) => println("c20 BAD"),
+  }
+  match codec.cobsUnframe(bs([0x01, 0x00, 0x00])) {
+    Err(e) => println("c21=${ctag(e)}"),
+    Ok(_) => println("c21 BAD"),
+  }
+  match codec.cobsUnframe(bs([0xFF, 0x41, 0x00])) {
+    Err(e) => println("c22=${ctag(e)}"),
+    Ok(_) => println("c22 BAD"),
+  }
+  match codec.unframeCrc32(codec.cobsFrame(bs([1, 2]))) {
+    Err(e) => println("c23=${ctag(e)}"),
+    Ok(_) => println("c23 BAD"),
+  }
+  let good = codec.frameCrc32(bs([7, 0, 9]));
+  match codec.unframeCrc32(good) {
+    Ok(p) => println("c24=${p.len()}:${p[0]}"),
+    Err(e) => println("c24 ERR ${ctag(e)}"),
+  }
+  // A flipped payload byte under the same framing: the checksum names
+  // the lie at the trailer's first byte.
+  let mut bad = codec.frameCrc32(bs([7, 0, 9]));
+  bad.set(1, 8);
+  match codec.unframeCrc32(bad) {
+    Err(e) => println("c25=${ctag(e)}"),
+    Ok(_) => println("c25 BAD"),
+  }
+
+  // ---- binary/protocol: the three ProtErr rows ----
+
+  // BadTimeout: a negative ttl, and the empty name.
+  let mut t1 = protocol.table();
+  match t1.send(1, "a", 0, 0 - 5) {
+    Err(e) => println("p1=${ptag(e)} ${protocol.errMsg(e)}"),
+    Ok(_) => println("p1 BAD"),
+  }
+  let mut t2 = protocol.table();
+  match t2.send(1, "", 0, 10) {
+    Err(e) => println("p2=${ptag(e)}"),
+    Ok(_) => println("p2 BAD"),
+  }
+  // DuplicateSeq: two outstanding requests on one number.
+  let mut t3 = protocol.table();
+  let _ = t3.send(1, "a", 0, 10);
+  match t3.send(1, "a", 0, 10) {
+    Err(e) => println("p3=${ptag(e)}"),
+    Ok(_) => println("p3 BAD"),
+  }
+  // UnknownSeq: a settle for a number never sent, and the double settle.
+  match t3.settle(99, bs([1])) {
+    Err(e) => println("p4=${ptag(e)}"),
+    Ok(_) => println("p4 BAD"),
+  }
+  let _ = t3.settle(1, bs([1]));
+  match t3.settle(1, bs([1])) {
+    Err(e) => println("p5=${ptag(e)}"),
+    Ok(_) => println("p5 BAD"),
+  }
+  // The reuse law beside them: after the settle the number is free
+  // again, and after the expiry the tick frees it too.
+  match t3.send(1, "a", 0, 10) {
+    Ok(_) => println("p6=ok"),
+    Err(e) => println("p6 ERR ${ptag(e)}"),
+  }
+  let mut t4 = protocol.table();
+  let _ = t4.send(7, "g", 0, 5);
+  let expired = t4.tick(5);
+  println("p7=${expired.len()}:${t4.pending()}");
+  match t4.settle(7, bs([1])) {
+    Err(e) => println("p8=${ptag(e)}"),
+    Ok(_) => println("p8 BAD"),
+  }
+  match t4.send(7, "g", 5, 5) {
+    Ok(_) => println("p9=ok"),
+    Err(e) => println("p9 ERR ${ptag(e)}"),
+  }
+  0
+}

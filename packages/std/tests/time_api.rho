@@ -46,6 +46,28 @@ fn main() -> i32 {
   println("mo=${time.daysInMonth(2024, 2)},${time.daysInMonth(2023, 2)},${time.daysInMonth(2000, 2)},${time.daysInMonth(1900, 2)},${time.daysInMonth(2400, 2)},${time.daysInMonth(2026, 4)},${time.daysInMonth(2026, 12)},${time.daysInMonth(2026, 13)},${time.daysInMonth(2026, 0)}");
   // Day 0 and the neighbors.
   println("d0=${civilOf(0)} ${civilOf(-1)} ${civilOf(86399)} ${civilOf(86400)}");
+  // The floor split's pre-epoch law: dayAndWall(-1) keeps the day at -1
+  // and carries the wall to 86399 — the same floor semantics the civil
+  // view shows — and toUnixSeconds reads every civilUtc back, the
+  // negative instants included.
+  let dwNeg = time.dayAndWall(0 - 1);
+  println("dwNeg=${dwNeg.0}:${dwNeg.1}");
+  let dwEnd = time.dayAndWall(86399);
+  println("dwEnd=${dwEnd.0}:${dwEnd.1}");
+  let mut invBad = 0;
+  let mut s: i64 = 0 - 5000000000;
+  while s <= 5000000000 {
+    let c = time.civilUtc(s);
+    if c.toUnixSeconds() != s {
+      invBad += 1;
+    }
+    s += 77777777;
+  }
+  println("invRt bad=${invBad}");
+  // The padded spellings at the pre-epoch boundary: single-digit fields
+  // carry their zeros, formatCivil joins the halves with the space.
+  let early = time.civilUtc(0 - 1);
+  println("early=${early.formatDate()} ${early.formatTimeOfDay()} ${early.formatCivil()}");
   // Extreme years through the day conversions, both directions.
   println("y0=${civilOf(time.daysFromCivil(0, 3, 1) * 86400)}");
   println("y1900=${civilOf(time.daysFromCivil(1900, 1, 1) * 86400)}");
