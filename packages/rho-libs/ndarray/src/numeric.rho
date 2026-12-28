@@ -277,13 +277,20 @@ pub fn ones[T: protocol.Dtype](shape: Array[i32]) -> Result[array.NdArray[T], st
 }
 
 /// The integers `0..n` as a rank-1 array of the row: the compute values
-/// narrowed by the row's store law.
+/// narrowed by the row's store law. The count ceiling is the shape law's
+/// own i32 range applied to the answer's byte run — a count whose cells
+/// leave that range refuses `BadShape` naming the axis and the count,
+/// before any allocation (the allocator's own failure is a trap, never a
+/// typed answer).
 pub fn arange[T: protocol.Dtype](n: i32) -> Result[array.NdArray[T], storage.NdError] {
   let slotW = match T.TAG {
     8 | 12 => 2,
     _ => 1,
   };
   if n < 0 {
+    return Err(storage.NdError.BadShape(0, n));
+  }
+  if n as i64 * T.WIDTH as i64 > 2147483647i64 {
     return Err(storage.NdError.BadShape(0, n));
   }
   let slotN4 = match T.TAG {
@@ -293,9 +300,11 @@ pub fn arange[T: protocol.Dtype](n: i32) -> Result[array.NdArray[T], storage.NdE
   let mut cells: Array[T.Store] = Array.new(slotN4, T.zeroStore());
   {
     let mut w = cells[0..n * slotW];
+    let mut v = T.Compute.zero();
     let mut i = 0;
     while i < n {
-      T.storeScalar(w, i, i as f64);
+      T.storeScalar(w, i, v);
+      v = v + T.Compute.one();
       i += 1;
     }
   }
@@ -474,7 +483,7 @@ pub fn randn[T: protocol.Dtype](
   return Ok(answerOf[T](cells, shape));
 }
 
-/// `shape` filled with uniform integers over `lo..hi` (`Rng.nextIntIn`,
+/// `shape` filled with uniform integers over `lo..hi` (`Rng.nextInt`,
 /// one draw per cell in row-major order); an empty range answers the
 /// typed error.
 pub fn randInt[T: protocol.Dtype](
@@ -504,8 +513,11 @@ pub fn randInt[T: protocol.Dtype](
     let mut w = cells[0..total];
     let mut i = 0;
     while i < total {
-      let draw = rng.nextIntIn(lo, hi);
-      T.storeScalar(w, i, draw as f64);
+      // `Rng.nextInt` spells [lo, hi] with both bounds included; the
+      // constructor's law is the half-open `lo..hi`, and the empty-range
+      // refusal above guarantees `hi - 1` never inverts.
+      let draw = rng.nextInt(lo, hi - 1);
+      T.storeScalar(w, i, draw as f64 as T.Compute);
       i += 1;
     }
   }
@@ -2190,8 +2202,11 @@ fn maskScalarEqNew[T: protocol.Dtype](
   if n == 0 {
     return Ok(out);
   }
-  let ac = array.cellsOf(a)?;
-  let acw = ac[0..ac.len()];
+  // The walk rides the flat window — the handle's ELEMENT order, the
+  // same walk the non-scalar mask paths spell — never the buffer's own
+  // run, which a strided view (a transpose, a flip) holds in a different
+  // order than the handle reads.
+  let acw = aCells[0..aCells.len()];
   let mut owCells = array.cellsOf(out)?;
   let mut i = 0;
   while i < n {
@@ -2232,8 +2247,9 @@ fn maskScalarOrdNew[T: protocol.Dtype](
   if n == 0 {
     return Ok(out);
   }
-  let ac = array.cellsOf(a)?;
-  let acw = ac[0..ac.len()];
+  // The element-order window, for the same law the equality twin spells:
+  // the mask's positions follow the handle's own walk, not the buffer's.
+  let acw = aCells[0..aCells.len()];
   let mut owCells = array.cellsOf(out)?;
   let mut i = 0;
   while i < n {
@@ -2762,13 +2778,13 @@ fn axisReduce[T: protocol.Dtype](
         1 => {
           acc = acc * v;
         },
-        2 | 3 => {
+        2 | 3 | 9 | 10 => {
           if !accSet {
             best = v;
             bestAt = axisPos;
             accSet = true;
           } else {
-            let take = if which == 2 {
+            let take = if which == 2 || which == 9 {
               opsK.lessT[T](v, best) || isNanVal[T](v) && !isNanVal[T](best)
             } else {
               opsK.greaterT[T](v, best) || isNanVal[T](v) && !isNanVal[T](best)
@@ -2784,8 +2800,7 @@ fn axisReduce[T: protocol.Dtype](
           count += 1;
         },
         5 | 6 => {
-          let d = v as f64;
-          acc = acc + d * d;
+          acc = acc + v;
           count += 1;
         },
         7 => {
@@ -2806,7 +2821,30 @@ fn axisReduce[T: protocol.Dtype](
       }
       axisPos += 1;
     }
-    writeAxisAnswer[T](ocw, oi, slotW, acc, best, bestAt, count, anyHit, allHit, which);
+    if which == 5 || which == 6 {
+      // The variance walk is the flat `var`'s two-pass law: the window's
+      // mean first (the arm-4 sum over the window's length), then the
+      // squared deviations in f64, over the window's length. The raw
+      // squares never answer — a window's spread is around its own mean.
+      let n = count as f64 as T.Compute;
+      let m = acc / n;
+      let mut sq = 0.0;
+      let mut pass = 0;
+      while pass < a.shapeInline[ax] {
+        let v = axisCellAt[T](a, cells, ocw, oi, ax, pass, keepdims);
+        let d = (v - m) as f64;
+        sq = sq + d * d;
+        pass += 1;
+      }
+      let variance = sq / count as f64;
+      if which == 5 {
+        T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, variance as T.Compute);
+      } else {
+        T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, math.sqrt(variance) as T.Compute);
+      }
+    } else {
+      writeAxisAnswer[T](ocw, oi, slotW, acc, best, bestAt, count, anyHit, allHit, which);
+    }
     oi += 1;
   }
   return Ok(out);
@@ -2917,15 +2955,8 @@ fn writeAxisAnswer[T: protocol.Dtype](
       let n = count as f64 as T.Compute;
       T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, acc / n);
     },
-    5 | 6 => {
-      let n = count as f64 as T.Compute;
-      let variance = acc / n;
-      if which == 5 {
-        T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, variance);
-      } else {
-        T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, math.sqrt(variance as f64) as T.Compute);
-      }
-    },
+    // The variance arms never reach here — `axisReduce` serves 5 and 6
+    // itself, the two-pass walk around the window's own mean.
     7 => {
       T.storeScalar(
         ocw[oi * slotW..oi * slotW + 1],
@@ -2940,11 +2971,17 @@ fn writeAxisAnswer[T: protocol.Dtype](
         if allHit { T.Compute.one() } else { T.Compute.zero() },
       );
     },
-    9 => {
-      T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, bestAt as f64);
+    // The argmin/argmax arms answer the winning axis POSITION — the
+    // selection arm ran for them (9 and 10 share 2 and 3's walk), the
+    // lowest position on a tie, the first NaN's position when one is
+    // in the window. Both these arms and the count arm spell the
+    // position/count through the row's compute cast — the bare f64
+    // spelling would pin the whole axis family to the f64 row.
+    9 | 10 => {
+      T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, bestAt as f64 as T.Compute);
     },
     _ => {
-      T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, count as f64);
+      T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, count as f64 as T.Compute);
     },
   }
 }
@@ -4104,7 +4141,7 @@ pub fn nanMean[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, stor
   let mut count = 0;
   let mut i = 0;
   while i < n {
-    let v = T.loadScalar(cells[i * slotW..i * slotW + 1], 0);
+    let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
     if !isNanVal[T](v) {
       acc = acc + v;
       count += 1;
@@ -4134,7 +4171,7 @@ pub fn nanMin[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, stora
   let mut best = T.Compute.zero();
   let mut i = 0;
   while i < n {
-    let v = T.loadScalar(cells[i * slotW..i * slotW + 1], 0);
+    let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
     if !isNanVal[T](v) {
       if !accSet || opsK.lessT[T](v, best) {
         best = v;
@@ -4166,7 +4203,7 @@ pub fn nanMax[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, stora
   let mut best = T.Compute.zero();
   let mut i = 0;
   while i < n {
-    let v = T.loadScalar(cells[i * slotW..i * slotW + 1], 0);
+    let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
     if !isNanVal[T](v) {
       if !accSet || opsK.greaterT[T](v, best) {
         best = v;
