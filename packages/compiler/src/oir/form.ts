@@ -37,15 +37,22 @@
  *   folds to `-0.0`; a NaN operand never folds through) and the
  *   order-sensitive float ops (`div`, `fmin`, `fmax`, `copysign`) never
  *   common (the NaN-payload law keeps every float answer bit-for-bit).
- * - Bails: conversion is all-or-nothing per function. An unsupported
- *   instruction kind, a slot read with no incoming definition, a control
- *   shape outside `if`/`while`/`blockScope`/`break`/`continue`/`return`,
- *   a loop condition that carries nested control, or a loop-carried
- *   borrowed receiver throws `OirBail` and the caller keeps the original
- *   body. No partial conversion ever reaches legalization. (The
- *   production pass declines `while`-bearing functions before attempting
- *   the conversion at all — the step-2 surface law at `oirConstprop`,
- *   a pass-level decision, not a form-level one.)
+ * - Bails: conversion is all-or-nothing per function. The remaining
+ *   refusals are the function-level machinery the form cannot see (an
+ *   extern has no body; the guarded-defer replays reference the body
+ *   from outside it) and the invariant laws (a slot read with no
+ *   incoming definition on a heap or group row — a plain scalar row's
+ *   read is the wasm local's zero-init, modeled; a block argument
+ *   missing on an edge; a loop join without its header argument; an
+ *   instruction kind the modeled surface does not carry). Everything
+ *   else the language lowers — `if`/`while`/`switch`/`blockScope` with
+ *   block arguments, the break/continue/leave edges, the loop-carried
+ *   borrowed receivers, a condition region's nested control, the
+ *   value-struct `mut self` writeback channel, the labeled
+ *   break/continue flag protocol, the dead tail after a fully diverged
+ *   construct — converts, and no function declines for any of it (the
+ *   census over the whole corpus holds zero declines, any reason). No
+ *   partial conversion ever reaches legalization.
  *
  * Round-trip law: `legalizeOir(lowerToOir(fn))` re-materializes a
  * structured MIR body that answers identically — same stdout, same exit,
@@ -415,12 +422,108 @@ class Builder {
     return l;
   }
 
+  /**
+   * The walk is spelling DEAD code: every path into the current chain
+   * diverged (each arm of a construct returned, broke out or trapped), so
+   * nothing here executes and the lowerer's residual spelling may read
+   * slots the arms consumed — the tail drop of a scrutinee dup after a
+   * total match, the return of a result carrier no arm wrote. A read in
+   * this state synthesizes an undefined value (or tolerates the declared-
+   * uninitialized one) instead of refusing the function: the read never
+   * runs, and the legalizer re-spells the raw instruction verbatim either
+   * way, so the materialized body is the body the lowerer spelled. The
+   * flag is sticky — control never returns from dead code — and live
+   * reads (before any construct fully diverged) still refuse exactly as
+   * the record's bail law states.
+   */
+  private deadWalk = false;
+
   /** Read a slot through the environment — the def-use edge. */
   readSlot(slot: number): OirValue {
     const v = this.env.get(slot);
-    if (v === undefined) throw new OirBail("read-undefined", `slot ${slot} read with no incoming definition`);
-    if (v.kind === "undef") throw new OirBail("read-before-write", `slot ${slot} read before any write`);
+    if (v === undefined) {
+      if (this.deadWalk) return this.deadValue(slot);
+      // The wasm local's zero-init read. A scalar row's slot starts every
+      // execution at the wasm zero — the lowerer's labeled break/continue
+      // flag spells its `flag != 0` test before the flag's first store and
+      // relies on exactly that — so a read with no incoming definition on
+      // a plain scalar row is well-defined, not a refused shape. The value
+      // node is an undefined one (never folded, never commoned, unique per
+      // read): the construction proves no write precedes the read on this
+      // path, but a loop's next iteration may carry a row the one-walk env
+      // does not model, and the materialized code reads the row itself, so
+      // the node's only job is to keep the fold and the GVN from assuming
+      // the zero. A heap or group row's read before any write has no
+      // defined meaning — that read still refuses the function (the
+      // record's bail law, decision 1).
+      const l = this.slotTypes.get(slot);
+      if (l !== undefined && !l.heap && groupTypeMembers(l.type) === undefined) {
+        return this.deadValue(slot);
+      }
+      throw new OirBail("read-undefined", `slot ${slot} read with no incoming definition`);
+    }
+    if (v.kind === "undef") {
+      if (this.deadWalk) {
+        this.cellSlots.add(slot);
+        return v;
+      }
+      throw new OirBail("read-before-write", `slot ${slot} read before any write`);
+    }
     return v;
+  }
+
+  /**
+   * The cell-semantic slots: every slot a read synthesized as undefined.
+   * Such a read spells the row itself — and the row's writes dissolve
+   * when they are plain scalar plumbing, so a dissolved write to a cell
+   * slot must materialize again or the row the read spells holds nothing
+   * (the flag protocol's `flag = 1` before the labeled break, the reset
+   * before the brk). `materializeCellWrites` runs once after the walk.
+   */
+  private cellSlots = new Set<number>();
+
+  /** The dissolved scalar writes, recorded for the cell fixup: every
+   * `loadLocal`/`storeLocal`/`declareLocal` the walk dissolved into a
+   * value edge, with the position it would have occupied. */
+  private dissolvedWrites: { raw: IrInstr; dst: number; value: OirValue; block: OirBlock; at: number }[] = [];
+
+  /** A fresh undefined value for one slot, in the current (dead) block. A
+   * fresh value per read: two dead reads never common, and neither ever
+   * carries a def the fold could fold through. The slot joins the cell
+   * set — its dissolved writes materialize after the walk. */
+  private deadValue(slot: number): OirValue {
+    const l = this.slotType(slot);
+    this.cellSlots.add(slot);
+    return this.newValue(this.cur, slot, l.wasm === "none" ? "i32" : l.wasm, l.heap, "undef");
+  }
+
+  /** The cell fixup: re-materialize every dissolved write to a slot some
+   * read synthesized as undefined. The instruction lands at the exact
+   * position the dissolve occupied (the walk's stream order), spelling
+   * the original raw with the form's own operand patch — the row the
+   * synthesized reads spell now holds what the original body's stores
+   * put there, on every path that runs them. Per block the insertions
+   * apply newest position first, so the recorded indices stay valid. */
+  materializeCellWrites(): void {
+    const chosen = this.dissolvedWrites
+      .filter((rec) => this.cellSlots.has(rec.dst))
+      .sort((a, b) => a.block.id - b.block.id || b.at - a.at);
+    for (const rec of chosen) {
+      const l = this.slotTypes.get(rec.dst);
+      if (l === undefined) continue; // unreachable: the dissolve checked the row
+      const dst = this.newValue(rec.block, rec.dst, l.wasm === "none" ? "i32" : l.wasm, l.heap, "instr");
+      const s: OirInstr = {
+        id: this.iid++,
+        k: rec.raw.k,
+        raw: rec.raw,
+        operands: [rec.value],
+        dst,
+        block: rec.block,
+        dead: false,
+      };
+      dst.instr = s;
+      rec.block.instrs.splice(rec.at, 0, s);
+    }
   }
 
   /** A block argument for `slot`, living in a fresh MIR slot. */
@@ -543,7 +646,10 @@ class Builder {
           // Every arm's flow left the construct (a `return` in each): the
           // join is unreachable and takes no block arguments, but the walk
           // past it still reads slots — the merged arm-end env keeps those
-          // reads on defined values.
+          // reads on defined values, and the reads it cannot keep (the
+          // arms consumed the slot) ride the dead walk's synthesis: the
+          // lowerer's residual tail never executes.
+          this.deadWalk = true;
           this.sealDiverged(after.join, after.armEnds);
           this.closed = false;
           this.env = new Map(after.join.envOut ?? after.envAt);
@@ -558,6 +664,10 @@ class Builder {
         this.cur = after.join;
         this.chain = after.chain;
         if (after.join.edgesIn.length === 0) {
+          // Every case's flow left the construct: the join is unreachable
+          // (see the ifJoin note — the dead walk takes the residual
+          // reads).
+          this.deadWalk = true;
           this.sealDiverged(after.join, after.armEnds);
           this.closed = false;
           this.env = new Map(after.join.envOut ?? after.headEnv);
@@ -580,6 +690,10 @@ class Builder {
         this.chain = after.savedChain;
         this.closed = false;
         this.seal();
+        // A continuation no edge reached (the body's every path left) is
+        // the dead walk's third door: the lowerer's residual spelling
+        // after the scope reads slots the body consumed.
+        if (after.cont.edgesIn.length === 0) this.deadWalk = true;
         this.env = new Map(after.cont.envOut ?? this.env);
         return;
       }
@@ -755,7 +869,11 @@ class Builder {
           push([src], v);
           this.env.set(raw.dst, v);
         } else {
-          // Scalar plumbing dissolves: the read IS the value.
+          // Scalar plumbing dissolves: the read IS the value. The write
+          // itself is recorded for the cell fixup — a slot some read
+          // synthesized as undefined gets its stores back (see
+          // materializeCellWrites).
+          this.dissolvedWrites.push({ raw, dst: raw.dst, value: src, block: this.cur, at: this.cur.instrs.length });
           this.env.set(raw.dst, src);
         }
         return;
@@ -787,6 +905,9 @@ class Builder {
           this.env.set(raw.local, v);
           consume(raw.init);
         } else {
+          // The scalar declaration dissolves; the write is recorded for
+          // the cell fixup, like every dissolved scalar write.
+          this.dissolvedWrites.push({ raw, dst: raw.local, value: src, block: this.cur, at: this.cur.instrs.length });
           this.env.set(raw.local, src);
         }
         return;
@@ -811,6 +932,10 @@ class Builder {
           push([src], v);
           this.env.set(raw.dst, v);
         } else {
+          // The scalar store dissolves; the write is recorded for the cell
+          // fixup (a slot some read synthesized as undefined gets its
+          // stores back — the flag protocol's rows among them).
+          this.dissolvedWrites.push({ raw, dst: raw.dst, value: src, block: this.cur, at: this.cur.instrs.length });
           this.env.set(raw.dst, src);
         }
         return;
@@ -1290,11 +1415,24 @@ class Builder {
         out.set(slot, p);
         continue;
       }
-      // Missing on some edge, present on the others: keep the common
-      // value; disagreement with a missing edge is a read of a
-      // never-defined slot on one path — refuse it.
-      if (!agree) throw new OirBail("join-defined-undefined", `slot ${slot} joins defined and undefined paths`);
-      out.set(slot, present[0]!);
+      // Missing on some edge, present on the others: the slot's value is
+      // not uniform across the incoming paths, and spelling a hand-off
+      // would need a value the missing edge does not have. The slot
+      // leaves the join's env, and the continuation's reads re-derive it:
+      // a scalar row's read with no incoming definition is the wasm
+      // local's zero-init read (the flag protocol the lowerer spells —
+      // `flag != 0` before the flag's first store — relies on exactly
+      // that), modeled as an undefined value node the fold and the GVN
+      // never assume; the materialized instruction reads the row itself,
+      // which holds the writing paths' stores and the zero on the paths
+      // that never wrote it — exactly the MIR semantics. A heap or group
+      // row's read after this join refuses at the read (the record's
+      // bail law, decision 1 — a use-after-consume shape the MIR itself
+      // could not spell soundly). Keeping the present value here instead
+      // would bind the continuation's reads — and so the fold — to a
+      // value the missing path never holds: the labeled-break flag's
+      // post-loop test would fold against the break arm's store.
+      continue;
     }
     this.fillArgs(block);
     block.envOut = out;
@@ -1323,7 +1461,26 @@ class Builder {
       const agree = present.every((v) => v.id === present[0]!.id);
       if (!missing && agree) out.set(slot, present[0]!);
       else if (!missing) throw new OirBail("loop-join-no-header-arg", `slot ${slot} joins a loop without a header argument`);
-      else if (!agree) throw new OirBail("join-defined-undefined", `slot ${slot} joins defined and undefined paths`);
+      else if (!agree) {
+        // A slot with no header argument whose back edges carry differing
+        // values, some edge none: the hand-off is dead in the value graph.
+        // Header arguments are pre-created only for slots the entry env
+        // holds, and only reads bound to an argument consume a hand-off —
+        // no read of this slot did (the condition region's reads run on
+        // the entry env plus the arguments: a scalar read with no
+        // definition there synthesized the zero-init node and spells the
+        // row itself, a heap or group read refused at the condition walk
+        // before the body ever built; the body's reads bound inside the
+        // body walk, to their own defs or to the same synthesis). The
+        // runtime value flows anyway: the materialized row reads hold
+        // whatever the body's stores left, iteration over iteration,
+        // exactly as the original body's row did. Dropping the hand-off
+        // declines nothing — refusing here would decline a shape whose
+        // extra back-edge values no value-graph node ever reads (the
+        // lowerer's per-arm spellings of a body-local row, each
+        // iteration's def distinct).
+        continue;
+      }
       else out.set(slot, present[0]!);
     }
     this.fillArgs(header);
@@ -1381,11 +1538,19 @@ function leafOperandSlots(raw: IrInstr): number[] {
  * body and runs it through the ordinary (legacy) treatment. */
 export function lowerToOir(func: Pick<IrFunc, "params" | "locals" | "body"> & Partial<Pick<IrFunc, "extern" | "extraResult" | "padDefers">>): OirFunc {
   // The function-level guards: shapes whose out-of-body machinery the
-  // conversion cannot see. An extern has no body; the extra-results
-  // channel rewrites returns; the guarded-defer replays reference body
-  // slots from outside the body (the dissolution would strand them).
+  // conversion cannot see. An extern has no body; the guarded-defer
+  // replays reference body slots from outside the body (the dissolution
+  // would strand them). The extra-results channel (the value-struct
+  // `mut self` writeback) IS modeled: the channel lives outside the body
+  // entirely — the emitter reads the self row's words at every return
+  // site it spells, off the row the local table already carries — and the
+  // construction materializes every group-row store verbatim, so the
+  // legalized body keeps the row's final members exactly as the lowerer
+  // spelled them. The return term carries the declared result's value;
+  // the row itself is never dissolved, never a block argument's source of
+  // truth (group rows materialize), and the fold touches only scalar
+  // producers the row's stores do not depend on.
   if (func.extern !== undefined) throw new OirBail("extern", "an extern declaration has no body");
-  if (func.extraResult !== undefined) throw new OirBail("extra-result", "a value-struct writeback the form does not model");
   if (func.padDefers !== undefined) throw new OirBail("pad-defers", "guarded defers reference the body from outside it");
   const slotTypes = new Map<number, IrLocal>();
   let maxSlot = -1;
@@ -1399,6 +1564,11 @@ export function lowerToOir(func: Pick<IrFunc, "params" | "locals" | "body"> & Pa
     b.env.set(p.index, v);
   }
   b.run(func.body);
+  // The cell fixup, before anything reads the form: the slots some read
+  // synthesized as undefined are mutable cells in the MIR's own semantics,
+  // and their dissolved writes materialize again so the rows the reads
+  // spell hold what the original stores put there.
+  b.materializeCellWrites();
   // A fall-off tail is the unit function's own spelling: the original
   // body ends without a `return` (the emitter's epilogue does the
   // returning), so the last open block keeps NO terminator — the

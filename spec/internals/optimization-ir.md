@@ -349,19 +349,47 @@ decision above: the optimizer moves whole, and the move is in flight.
   bodies, `switch` models as the multi-way branch, the
   break/continue/leave edges and the loop-carried borrowed receivers
   convert, and no function declines for a loop — the pass-level loop
-  decline and the loop bail shapes are gone, and the bail census the
-  pipeline tallies names only the remaining function-level shapes (the
-  compiler suite's census pin holds that tally to the pinned set).
+  decline and the loop bail shapes are gone. The census is zero declines
+  over the whole corpus, any reason: the value-struct `mut self`
+  writeback channel converts (the emitter reads the self row off the
+  local table at every return site, so the channel lives outside the
+  body and the construction materializes every group-row store
+  verbatim); a plain scalar row's read with no incoming definition is
+  the wasm local's zero-init read (the labeled break/continue flag's
+  `flag != 0` test before the flag's first store relies on exactly
+  that), modeled as an undefined value node the fold and the GVN never
+  assume, with every dissolved write to such a slot re-materialized at
+  its position (the cell fixup — the row the synthesized reads spell
+  must hold what the original stores put there); the dead tail after a
+  fully diverged construct (the total match's residual drop/return
+  spelling) synthesizes its reads instead of refusing; and a join whose
+  slot is not uniform across the incoming paths drops the slot from the
+  join's env — the continuation's reads re-derive it (the zero-init read
+  for a scalar row, the record's read-time refusal for the rest),
+  because keeping the present edge's value bound the continuation's
+  reads — and so the fold — to a value the missing path never holds.
+  The bail census the pipeline tallies
+  names only the lawful function-level shapes (the guarded-defer
+  replays; an extern is skipped, never bailed), and the census is a
+  gate of its own: the differential sweep's `census-red` verdict fails
+  the gate on a decline of any spelling over the whole corpus at every
+  opt level and SIMD axis, and the compiler suite's census pin holds
+  the tally to the pinned set.
 - **The facts layer is landed.** `src/oir/facts.ts` computes the
   declared analyses once per function behind one query interface — the
   callee summaries (`paramWrites`, `paramBorrowable`), the call-free
   regions, the alias facts, the contiguity shapes, the ranges and the
   dominating-condition length relations — and the moved passes read the
-  queries instead of re-deriving per-shape recognizers.
+  queries instead of re-deriving per-shape recognizers. The four
+  `rcborrow` escape summaries are already replaced by it (the two
+  read-only rewrites read `paramBorrowable` and `paramDropsOf` through
+  the analysis cache), and `bounds` reads the identity bridge and the
+  ranges; the bounds pass's per-shape rescans go with its own move.
 - **The pass moves are in flight in decision 4's order.** Each pass
   lands behind the differential gate (`tools/oir-parity.mjs`, fast leg
   `tools/oir-parity.test.mjs` — the corpus at every opt level, SIMD on
-  and off, compared under both engines; its A/B records live under
+  and off, under Node's WebAssembly and wasmtime, with the census-red
+  law and the compile-time A/B in the record; the records live under
   `lab/results/`) and deletes its legacy file in the same slice. The
   step-2 engine's rewrites carry the moved constprop's own laws now —
   the bounded orphan cleanup, the agreeing-join merge (a block argument
