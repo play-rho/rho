@@ -86,6 +86,14 @@ return class extends Base {
       // cast under the widening (`narrow as byte` feeding an i32 slot) is a
       // wrap the slot's direct widening would skip — the same flip-back the
       // dyn upcast's evaluation applies.
+      //
+      // This hook and the written `x as T` lower to the same instruction
+      // stream — the operand into a temp, one convert into the destination —
+      // so the two spellings' modules are byte-different only where the
+      // emitter embeds source coordinates (the trace frames and the
+      // stack-budget trap record carry their site's span start), and those
+      // differ because the spellings occupy different text. No observable
+      // behavior rides the difference.
       const saved = this.check.typeOf.get(expr);
       this.check.typeOf.set(expr, widening.from);
       this.evalExpr(expr, srcTemp, completedReturns);
