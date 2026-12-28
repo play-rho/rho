@@ -3123,9 +3123,13 @@ describe("built website", () => {
     // per-chunk ceilings for the heaviest, and the small frames' own pins.
     // The count pin below is the structural law (one chunk per module),
     // not a byte budget: a module joining moves it by design. The count
-    // re-measures 76 → 72 once the retired ndarray faces' pages leave the
-    // sources — a fresh build only routes the seven-module set, so the
-    // five faces' chunks stopped emitting with them.
+    // rode the same missed reunion the doors' total rode — the pushed
+    // builds measured 74 while the pin still read 73 (linalg's own page
+    // chunk riding the reunion) — and the catalog reconciliation moved it
+    // 73 → 76 (linalg's page beside ndarray's numeric and anyarray),
+    // then re-measures 76 → 72 once the retired ndarray faces' pages
+    // leave the sources — a fresh build only routes the seven-module set,
+    // so the five faces' chunks stopped emitting with them.
     const libChunks = new Map();
     let libChunkTotal = 0;
     for (const name of readdirSync(assets)) {
