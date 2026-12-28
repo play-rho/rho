@@ -39,64 +39,6 @@ function listTestFiles(dir) {
 
 const resolveImport = diskResolver();
 
-async function runSuite(file) {
-  const source = readFileSync(join(TESTS_DIR, file), "utf8");
-  const compiled = compileProject(source, {
-    path: join(TESTS_DIR, file),
-    resolve: resolveImport,
-    scopes: [{ dir: TESTS_DIR.replace(/[/\\]+$/, ""), dependencies: repoDependencyTable() }],
-  });
-  assert.equal(
-    compiled.result.ok,
-    true,
-    `compile failed:\n${compiled.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
-  );
-  let stdout = "";
-  const decoder = new TextDecoder();
-  const fsHost = wasiByteImports((chunk, fd) => {
-    if (fd === 1) stdout += decoder.decode(chunk);
-  }, undefined, { root: TESTS_DIR.replace(/[/\\]+$/, "") });
-  const instance = await instantiateRho(
-    compiled.result.wasm.slice(),
-    (chunk, fd) => {
-      if (fd === 1) stdout += decoder.decode(chunk);
-    },
-    undefined,
-    { imports: fsHost.imports },
-  );
-  fsHost.attach(instance);
-  const result = instance.exports.main();
-  const live = instance.exports.__rho_live_objects();
-  return { source, result, live, stdout };
-}
-
-/** The allocation walk over the compiled IR. `kind` selects what counts:
- * `sized` counts the sized allocator's calls and every heap struct — the
- * allocations whose size could ride the file's own numbers; `any` adds the
- * enum carriers (a returned Result's Err box is the language's enum
- * layout, the same precedent the kernels pin records). */
-function allocsIn(ir, matcher, kind = "any") {
-  let allocs = 0;
-  const walk = (instrs) => {
-    for (const ins of instrs) {
-      if (ins.k === "call" && ins.func === "rho_alloc") allocs += 1;
-      if (ins.k === "allocStruct") allocs += 1;
-      if (kind === "any" && ins.k === "allocEnum") allocs += 1;
-      if (ins.k === "if") {
-        walk(ins.then);
-        walk(ins.else);
-      } else if (ins.k === "while") {
-        walk(ins.condInstrs);
-        walk(ins.body);
-      } else if (ins.k === "blockScope") walk(ins.body);
-    }
-  };
-  for (const f of ir.funcs) {
-    if (matcher(f.name)) walk(f.body);
-  }
-  return allocs;
-}
-
 // The validation pass and its callees: pure arithmetic over the file's
 // bytes — the reader answers every hostile case before allocating.
 const VALIDATION = /^tensors\.(validateCore|validateTensorBody|crc32From|u8At|u16At|u32At|u64At)$/;
@@ -167,6 +109,68 @@ fn main() -> i32 {
 }
 `;
 
+async function runSuite(file) {
+  const source = readFileSync(join(TESTS_DIR, file), "utf8");
+  const compiled = compileProject(source, {
+    path: join(TESTS_DIR, file),
+    resolve: resolveImport,
+    scopes: [{ dir: TESTS_DIR.replace(/[/\\]+$/, ""), dependencies: repoDependencyTable() }],
+  });
+  assert.equal(
+    compiled.result.ok,
+    true,
+    `compile failed:\n${compiled.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+  );
+  let stdout = "";
+  const decoder = new TextDecoder();
+  const fsHost = wasiByteImports((chunk, fd) => {
+    if (fd === 1) stdout += decoder.decode(chunk);
+  }, undefined, { root: TESTS_DIR.replace(/[/\\]+$/, "") });
+  const instance = await instantiateRho(
+    compiled.result.wasm.slice(),
+    (chunk, fd) => {
+      if (fd === 1) stdout += decoder.decode(chunk);
+    },
+    undefined,
+    { imports: fsHost.imports },
+  );
+  fsHost.attach(instance);
+  const result = instance.exports.main();
+  const live = instance.exports.__rho_live_objects();
+  return { source, result, live, stdout };
+}
+
+/** The allocation walk over the compiled IR. `kind` selects what counts:
+ * `sized` counts the sized allocator's calls and every heap struct — the
+ * allocations whose size could ride the file's own numbers; `any` adds the
+ * enum carriers (a returned Result's Err box is the language's enum
+ * layout, the same precedent the kernels pin records). */
+function allocsIn(ir, matcher, kind = "any") {
+  let allocs = 0;
+  const walk = (instrs) => {
+    for (const ins of instrs) {
+      if (ins.k === "call" && ins.func === "rho_alloc") allocs += 1;
+      if (ins.k === "allocStruct") allocs += 1;
+      if (kind === "any" && ins.k === "allocEnum") allocs += 1;
+      if (ins.k === "if") {
+        walk(ins.then);
+        walk(ins.else);
+      } else if (ins.k === "while") {
+        walk(ins.condInstrs);
+        walk(ins.body);
+      } else if (ins.k === "blockScope") walk(ins.body);
+    }
+  };
+  for (const f of ir.funcs) {
+    if (matcher(f.name)) walk(f.body);
+  }
+  return allocs;
+}
+
+// The validation pass and its callees: pure arithmetic over the file's
+// bytes — the reader answers every hostile case before allocating.
+
+
 describe("tensors test suites (tests/tensors/*.test.rho)", () => {
   const files = listTestFiles(TESTS_DIR);
 
@@ -186,5 +190,31 @@ describe("tensors test suites (tests/tensors/*.test.rho)", () => {
       );
     });
   }
+
+  it("the validation pass allocates nothing (the no-allocation-before-validation IR pin)", async () => {
+    const compiled = compileProject(PIN_DRIVER, {
+      path: "/tensors-pin/probe.rho",
+      resolve: resolveImport,
+      scopes: [{ dir: "/tensors-pin", dependencies: repoDependencyTable() }],
+    });
+    assert.equal(
+      compiled.result.ok,
+      true,
+      `the pin driver failed to compile:\n${compiled.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n")}`,
+    );
+    const ir = compiled.ir ?? compiled.result.ir;
+    const sized = allocsIn(ir, (name) => VALIDATION.test(name), "sized");
+    assert.equal(
+      sized,
+      0,
+      `the validation pass makes a sized allocation — a hostile file could drive an allocation before its refusal (${sized} sized allocation instructions)`,
+    );
+    const walkAllocs = allocsIn(ir, (name) => WALKS.test(name), "any");
+    assert.equal(
+      walkAllocs,
+      0,
+      `a walk allocates — a view write built an intermediate buffer (${walkAllocs} allocation instructions)`,
+    );
+  });
 
 });
