@@ -798,8 +798,14 @@ return class extends Base {
 
     const prevBindings = this.typeBindings;
     const prevConstBindings = this.constBindings;
+    const prevBounds = this.activeBounds;
     this.typeBindings = bindings;
     if (constBindings !== undefined && constBindings.size > 0) this.constBindings = constBindings;
+    // The instance's parameter and return types resolve under the
+    // DECLARATION's bounds: a projection `T.Store` in a parameter type
+    // (`T.load(buf: Array[T.Store], ...)`, the protocol's own shape) reads
+    // the head's bounds on the declaration, not the caller's.
+    this.activeBounds = decl.typeParamBounds;
     const params: FnSignature["params"] = decl.params.map((param) => {
       let type = this.resolveTypeExpr(param.type);
       // The variadic rest row wraps to the gathered `Array[elem]` — the
@@ -819,6 +825,7 @@ return class extends Base {
     const returnType = decl.returnType
       ? this.resolveTypeExpr(decl.returnType)
       : this.ctx.unit;
+    this.activeBounds = prevBounds;
     // A slice return is legal on a generic function under the slice-return law —
     // each instance's body enforces the parameter rule like a plain fn's —
     // but never on a variadic one: the rest array is built at the call site
@@ -1338,7 +1345,30 @@ return class extends Base {
       return;
     }
     if (te.typeArgs.length === 0) {
-      // Concrete declared type: ordinary equality.
+      // Concrete declared type: ordinary equality — a projection slot
+      // (`T.Store`) resolves against the call's made bindings first, the
+      // head's concrete argument read under the declaration's own bounds
+      // (already active here), exactly the descent answer.
+      const dot = te.name.indexOf(".");
+      if (
+        te.kind === "NamedType" &&
+        dot > 0 &&
+        bindings.has(te.name.slice(0, dot)) &&
+        bindings.get(te.name.slice(0, dot)) !== undefined
+      ) {
+        const made = new Map<string, RhoType>();
+        for (const [k, v] of bindings) {
+          if (v !== undefined) made.set(k, v);
+        }
+        const prev = this.typeBindings;
+        this.typeBindings = made;
+        try {
+          this.unify(actual, this.resolveTypeExpr(te), span, what);
+        } finally {
+          this.typeBindings = prev;
+        }
+        return;
+      }
       this.unify(actual, this.resolveTypeExpr(te), span, what);
       return;
     }
@@ -1511,6 +1541,30 @@ return class extends Base {
   ): RhoType | undefined {
     if (te.kind === "NamedType" && te.typeArgs.length === 0) {
       if (bindings.has(te.name)) return bindings.get(te.name) ?? undefined;
+      // A projection slot (`T.Store` inside `Array[T.Store]`): the head is a
+      // parameter the call's bindings carry, so the slot resolves against
+      // the made bindings — the head's concrete argument plus the bounds the
+      // declaration gives it. An unbound head leaves the slot undecided,
+      // exactly the unbound-parameter answer.
+      const dot = te.name.indexOf(".");
+      if (dot > 0) {
+        const head = te.name.slice(0, dot);
+        if (bindings.has(head)) {
+          if (bindings.get(head) === undefined) return undefined;
+          const made = new Map<string, RhoType>();
+          for (const [k, v] of bindings) {
+            if (v !== undefined) made.set(k, v);
+          }
+          const prev = this.typeBindings;
+          this.typeBindings = made;
+          try {
+            const whole = this.resolveTypeExpr(te);
+            return whole.kind === "error" ? undefined : whole;
+          } finally {
+            this.typeBindings = prev;
+          }
+        }
+      }
       return this.resolveTypeExpr(te);
     }
     if (te.kind === "UnitType" || te.kind === "DynTypeExpr" || te.kind === "ErrorType") {
