@@ -2375,7 +2375,24 @@ return class extends Base {
    */
   recordSliceCallResult(expr: CallExpr, sig: FnSignature, allArgs: Expr[], displayName?: string): void {
     if (!isSlice(sig.returnType)) return;
-    const ownerIdxs = sig.sliceReturnOwnerParams;
+    let ownerIdxs = sig.sliceReturnOwnerParams;
+    if (ownerIdxs === undefined && this.pendingInstances.some((p) => p.mangled === sig.name)) {
+      // A generic callee's body checks after its caller's — the instance
+      // queue drains at module end by default. The owner set is the
+      // declaration-level fact the caller's law reads, and the instance
+      // signature IS the object the caller resolved, so draining the
+      // queue here lands the set on it directly. The caller's own frame
+      // survives the drain: its fnCtx and parameter-bounds seat are saved
+      // around it (a body check swaps and clears both), and the drain's
+      // own scopes balance, so the caller's remaining body checks see
+      // exactly the state they left.
+      const savedFnCtx = this.fnCtx;
+      const savedBounds = this.bareParamBoundsById;
+      this.processPendingInstances();
+      this.fnCtx = savedFnCtx;
+      this.bareParamBoundsById = savedBounds;
+      ownerIdxs = sig.sliceReturnOwnerParams;
+    }
     const fallback = ownerIdxs === undefined;
     let scope = 0;
     let sawOwner = false;
@@ -2452,6 +2469,20 @@ return class extends Base {
               const createdScope = this.scope.length - 1;
               undoFrame.push(undo);
               this.sliceMoveHolds.set(root.id, { scope: createdScope, undo });
+            }
+          } else {
+            // Already rooted: the same straight-line scope's second root
+            // view is the one-root law's refusal (re-slice the first view);
+            // a DEEPER scope is a new scope — a loop body is a scope per
+            // iteration, a block its own — and the call roots there under
+            // the outer hold, whose undo still ends the outer view's life.
+            const hold = this.sliceMoveHolds.get(root.id);
+            if (hold === undefined || hold.scope === this.scope.length - 1) {
+              this.error(
+                `one binding yields one root view per straight-line scope: '${this.nameOfLocal(root)}' already roots a slice view here — re-slice that view ('s[a..b]') instead, or take the next view in a nested scope (a loop body is a scope per iteration)`,
+                arg.span,
+                "E0207",
+              );
             }
           }
         }

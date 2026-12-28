@@ -1071,6 +1071,14 @@ return class extends Base {
     // binders only): the widening join reads it to convert the narrower
     // argument when a later, wider one lifts the binding.
     const binders = new Map<string, { expr: Expr; type: RhoType }>();
+    // A slice-returning generic door's argument reads are observing reads
+    // (the same law the plain call path wraps): the door takes the owner
+    // binding without moving or freeing it, so a binding already rooted at
+    // an outer scope's view may root this call's view too — a loop body is
+    // a scope per iteration. The decl's return annotation names the slice
+    // before inference runs.
+    const sliceReturnCall = decl.returnType !== undefined && typeExprMentionsAny(decl.returnType, ["Slice"]);
+    if (sliceReturnCall) this.sliceOwnerReadDepth++;
     for (let i = 0; i < allArgs.length; i++) {
       const arg = allArgs[i]!;
       const paramDecl = decl.params[i];
@@ -1144,6 +1152,7 @@ return class extends Base {
       const argType = this.checkExpr(arg, this.partialFnExpected(te, bindings));
       this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${decl.name}'`, undefined, arg, binders, constCtx);
     }
+    if (sliceReturnCall) this.sliceOwnerReadDepth--;
 
     for (const [name, bound] of bindings) {
       if (bound === undefined) {

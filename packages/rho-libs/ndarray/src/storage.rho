@@ -1,0 +1,210 @@
+/// storage — the ndarray package's storage slot: the error vocabulary the
+/// typed errors name, the owning buffer, and the two-case storage enum the
+/// handle holds its cells through. The design record fixes every name and
+/// law here: the storage type has exactly two cases, both published
+/// surface — the owning heap buffer (a `NdBuffer` carrying the cells, the
+/// allocation serial, and nothing else) and the non-owning span of the
+/// shared memory (a `NdSpan` of the kernels' shared area). The owning case
+/// is the one every constructor today builds; the shared case compiles,
+/// validates its shape and byte length, and answers the typed error on
+/// every cell door until the threads arms' span doors land.
+///
+/// THE SERIAL LAW. A buffer's `serial` is the allocation counter's value
+/// at the buffer's birth, read through `std/memory.allocations()` once per
+/// construction: identity for `sameBuffer`, and nothing else. No surface
+/// reads it besides that name, and the counter keeps running — two dead
+/// buffers' serials may coincide across a whole program, which is why the
+/// law bounds the predicate to handles live in one scope.
+
+import "kernels/protocol";
+import "std/memory";
+
+// ------------------------------------------------------------- errors ---
+
+/// The typed errors the whole package answers, one enum: every variant the
+/// design record's error matrix fixes, carried by the storage slot so
+/// every module of the package matches the same vocabulary. Payloads are
+/// the record's: the failing axis, the offending value, the lengths.
+pub enum NdError {
+  /// A division or reduction hit a zero divisor: `(at)` the flat cell
+  /// position. Nothing was written.
+  DivZero(i32),
+  /// A shape list or index list carries the wrong length: `(want, got)`.
+  RankMismatch(i32, i32),
+  /// A shape breaks its law — a negative dimension, an overflowing
+  /// product, or a rank above the surface-wide cap of 8 (the rank and the
+  /// cap in the two slots): `(position, value)`.
+  BadShape(i32, i32),
+  /// An index overshoots an axis: `(axis, index, length)`.
+  OutOfBounds(i32, i32, i32),
+  /// A length disagrees with the shape's cell count (or a shared span's
+  /// byte length with the cells it must hold): `(want, got)`.
+  SizeMismatch(i32, i32),
+  /// A per-axis disagreement: `(axis, mine, yours)`.
+  ShapeMismatch(i32, i32, i32),
+  /// A view-only name was refused because the handle's window does not
+  /// walk contiguous cells; the copy twin is named in prose.
+  NotContiguous,
+  /// A bulk write refused because a zero stride would make the answer
+  /// depend on the write order: `(axis)` the offending axis.
+  ZeroStrideWrite(i32),
+  /// A nested literal arrives with unequal lengths along one axis.
+  RaggedLiteral,
+  /// A stored tag disagrees with the cell's row: `(stored, expected)`.
+  TagMismatch(i32, i32),
+  /// An operation met an axis of length zero where cells were required.
+  EmptyAxis,
+  /// An axis position is outside `-rank..rank-1`: `(axis)`.
+  BadAxis(i32),
+  /// A quantile sits outside `0..1`: `(q)`.
+  BadQuantile(f64),
+  /// A door refused because the build or the storage case cannot offer
+  /// it: `pin` outside a detach-proof build, a borrowing accessor or
+  /// cell door over a shared handle, `pin` over a shared handle.
+  NotPinnable,
+  /// A shared span's generation has passed: its arena handed the block
+  /// out again. No cell was read or written.
+  SpanStale,
+  /// The shared arena has no room for the request.
+  ArenaFull,
+  /// A length the operation refuses: `(length)`.
+  UnsupportedLength(i32),
+}
+
+/// The error's line, for the caller who only prints: a stable ordinal per
+/// variant, in the enum's own order, with the payloads dropped. The full
+/// rendering rides `errText`.
+pub fn errCode(e: NdError) -> i32 {
+  match e {
+    NdError.DivZero(_) => return 1,
+    NdError.RankMismatch(_, _) => return 2,
+    NdError.BadShape(_, _) => return 3,
+    NdError.OutOfBounds(_, _, _) => return 4,
+    NdError.SizeMismatch(_, _) => return 5,
+    NdError.ShapeMismatch(_, _, _) => return 6,
+    NdError.NotContiguous => return 7,
+    NdError.ZeroStrideWrite(_) => return 8,
+    NdError.RaggedLiteral => return 9,
+    NdError.TagMismatch(_, _) => return 10,
+    NdError.EmptyAxis => return 11,
+    NdError.BadAxis(_) => return 12,
+    NdError.BadQuantile(_) => return 13,
+    NdError.NotPinnable => return 14,
+    NdError.SpanStale => return 15,
+    NdError.ArenaFull => return 16,
+    NdError.UnsupportedLength(_) => return 17,
+  }
+}
+
+/// The error's text: one line per variant, the payloads spelled inside
+/// the brackets.
+pub fn errText(e: NdError) -> string {
+  match e {
+    NdError.DivZero(at) => return "ndarray: division by zero at cell ${at}",
+    NdError.RankMismatch(want, got) => return "ndarray: expected rank ${want}, got ${got}",
+    NdError.BadShape(pos, value) => return "ndarray: bad shape at ${pos}: ${value}",
+    NdError.OutOfBounds(axis, index, len) => return "ndarray: index ${index} out of bounds on axis ${axis} of length ${len}",
+    NdError.SizeMismatch(want, got) => return "ndarray: expected ${want} cells, got ${got}",
+    NdError.ShapeMismatch(axis, mine, yours) => return "ndarray: axis ${axis} length ${yours} does not match ${mine}",
+    NdError.NotContiguous => return "ndarray: the window does not walk contiguous cells; use the copy twin",
+    NdError.ZeroStrideWrite(axis) => return "ndarray: bulk write through a zero stride on axis ${axis}",
+    NdError.RaggedLiteral => return "ndarray: nested literal has unequal lengths along one axis",
+    NdError.TagMismatch(stored, expected) => return "ndarray: stored tag ${stored} does not match the expected ${expected}",
+    NdError.EmptyAxis => return "ndarray: empty axis where cells were required",
+    NdError.BadAxis(axis) => return "ndarray: axis ${axis} is outside the axes",
+    NdError.BadQuantile(q) => return "ndarray: quantile ${q} outside 0..1",
+    NdError.NotPinnable => return "ndarray: this build or storage case cannot hand out the cells",
+    NdError.SpanStale => return "ndarray: the shared span has been handed out again",
+    NdError.ArenaFull => return "ndarray: the shared arena is full",
+    NdError.UnsupportedLength(n) => return "ndarray: unsupported length ${n}",
+  }
+}
+
+// ----------------------------------------------------------- the slot ---
+
+/// The owning heap buffer: the cells (an array of the row's store type —
+/// the plain rows' own element type, a byte-stored row's packed bytes),
+/// the allocation serial at the buffer's birth, and nothing else. The
+/// fields are the storage slot's documented members — the record fixes
+/// them — but the handle's doors are how callers reach them.
+pub struct NdBuffer[T: protocol.Cell] {
+  /// The cells: one store value per cell, row-major from the buffer's
+  /// first cell. Never resized or moved while a handle over it lives.
+  cells: Array[T.Store],
+  /// The allocation counter's value when the buffer was born: identity
+  /// for `sameBuffer`, read once, never compared to anything else.
+  serial: i64,
+}
+
+/// The owning buffer at its birth: the cells handed over, the serial
+/// read here — the serial law lives in this one place, so no constructor
+/// elsewhere can read the counter at the wrong moment.
+pub fn makeOwning[T: protocol.Cell](cells: Array[T.Store]) -> NdBuffer[T] {
+  return NdBuffer[T] { cells: cells, serial: memory.allocations() };
+}
+
+/// The buffer's cells, for the handle's doors. The cells are never
+/// resized or moved through this door — the buffer law's own face.
+pub fn bufferCells[T: protocol.Cell](buf: NdBuffer[T]) -> Array[T.Store] {
+  return buf.cells;
+}
+
+/// The buffer's birth serial: identity for `sameBuffer`, nothing else.
+pub fn bufferSerial[T: protocol.Cell](buf: NdBuffer[T]) -> i64 {
+  return buf.serial;
+}
+
+/// The shared memory's span, the storage slot's own value: the arena's
+/// state-block base, the span's first byte's address and byte length,
+/// and the hand-out count the span was handed at — the record's four
+/// words, carried by value (no reference count, copied by assignment).
+/// The kernels' shared arena hands out its own span values under the
+/// threads build; this type is the storage slot's name for the same
+/// four words, so the two cases of `NdStorage` compile under every
+/// build.
+pub value struct NdSpan {
+  base: i32,
+  byteLen: i32,
+  generation: i32,
+  arena: i32,
+}
+
+/// The span at its hand-out: the four words as the shared arena names
+/// them.
+pub fn makeShared(base: i32, byteLen: i32, generation: i32, arena: i32) -> NdSpan {
+  return NdSpan { base: base, byteLen: byteLen, generation: generation, arena: arena };
+}
+
+/// The span's first byte's address.
+pub fn spanBase(span: NdSpan) -> i32 {
+  return span.base;
+}
+
+/// The span's byte length.
+pub fn spanLen(span: NdSpan) -> i32 {
+  return span.byteLen;
+}
+
+/// The hand-out count the span was handed at.
+pub fn spanGeneration(span: NdSpan) -> i32 {
+  return span.generation;
+}
+
+/// The span's arena's state-block base.
+pub fn spanArena(span: NdSpan) -> i32 {
+  return span.arena;
+}
+
+/// The storage slot the handle holds its cells through: the owning heap
+/// buffer, or the non-owning span of the shared memory. Both cases are
+/// surface from the start; the owning case is what every constructor
+/// builds today.
+pub enum NdStorage[T: protocol.Cell] {
+  /// An owning heap buffer: the handles over it share it, assignment
+  /// retains, and the buffer lives while any handle does.
+  Owning(NdBuffer[T]),
+  /// A span of the shared memory: the arena's law owns the bytes, the
+  /// handle only names them. The cell doors answer the typed error until
+  /// the threads arms' span doors land.
+  Shared(NdSpan),
+}

@@ -117,7 +117,6 @@
 ///
 /// Prints `10 byte`.
 
-
 // ---------------------------------------------------------------- errors ---
 
 /// The checked division's error: the zero divisor at publication (the
@@ -164,12 +163,12 @@ pub trait Cell: Eq {
 /// reduction order's closing shape.
 pub trait Numeric: Add, Sub, Mul, Div, Neg {
   type Acc;
-  fn widen(x: Self) -> Self.Acc;
-  fn truncate(x: Self.Acc) -> Self;
   type Real;
-  fn fromReal(x: Self.Real) -> Self;
   type Vec;
   const LANES: i32;
+  fn widen(x: Self) -> Self.Acc;
+  fn truncate(x: Self.Acc) -> Self;
+  fn fromReal(x: Self.Real) -> Self;
   fn zero() -> Self;
   fn one() -> Self;
   fn splat(x: Self) -> Self.Vec;
@@ -243,7 +242,7 @@ pub trait Integer: Real, Rem, BitAnd, BitOr, BitXor, Shl, Shr {
     if a == zero || b == zero { return zero; }
     let aa = Self.absolute(a);
     let ab = Self.absolute(b);
-    let positiveProduct = (a > zero) == (b > zero);
+    let positiveProduct = a > zero == b > zero;
     let bound = if positiveProduct { hi } else { lo };
     if aa > Self.absolute(bound) / ab {
       return bound;
@@ -282,24 +281,24 @@ import "markers";
 /// (the canonical quiet NaN of the target width, sign kept).
 fn decodeF8e4m3(b: byte) -> f32 {
   let bits = b as i32;
-  let sign = (bits >> 7) & 1;
-  let exp = (bits >> 3) & 15;
+  let sign = bits >> 7 & 1;
+  let exp = bits >> 3 & 15;
   let man = bits & 7;
   let mut pat = 0;
   if exp == 0 {
     if man == 0 {
       pat = 0;
     } else {
-      pat = (118 << 23) | ((man - 1) << 20);
+      pat = 118 << 23 | man - 1 << 20;
     }
   } else {
     if exp == 15 && man == 7 {
       pat = 0x7FC00000;
     } else {
-      pat = ((exp + 120) << 23) | (man << 20);
+      pat = exp + 120 << 23 | man << 20;
     }
   }
-  return f32.fromBits(pat | (sign << 31));
+  return f32.fromBits(pat | sign << 31);
 }
 
 /// Encode one f32 to its `f8e4m3` byte: round to nearest with ties to
@@ -307,7 +306,7 @@ fn decodeF8e4m3(b: byte) -> f32 {
 /// canonical NaN, underflow reaches zero through the subnormals.
 fn encodeF8e4m3(x: f32) -> byte {
   let word = x.toBits();
-  let sign = (word >> 31) & 1;
+  let sign = word >> 31 & 1;
   let absBits = word & 0x7FFFFFFF;
   let exp = absBits >> 23;
   let mant = absBits & 0x7FFFFF;
@@ -327,7 +326,7 @@ fn encodeF8e4m3(x: f32) -> byte {
       let m = mant | 0x800000;
       let sh = m >> 20;
       let lsb = sh & 1;
-      let m2 = (m + 0xFFFFF) + lsb;
+      let m2 = m + 0xFFFFF + lsb;
       let mut man8 = m2 >> 20;
       e8 = e8 + (man8 >> 3);
       man8 = man8 & 7;
@@ -337,7 +336,7 @@ fn encodeF8e4m3(x: f32) -> byte {
         if e8 == 15 && man8 == 7 {
           pat = 0x7F;
         } else {
-          pat = (e8 << 3) | man8;
+          pat = e8 << 3 | man8;
         }
       }
     } else {
@@ -350,13 +349,13 @@ fn encodeF8e4m3(x: f32) -> byte {
         let s = 141 - exp;
         let sh = m >> s;
         let lsb = sh & 1;
-        let m2 = (m + ((1 << (s - 1)) - 1)) + lsb;
+        let m2 = m + ((1 << s - 1) - 1) + lsb;
         pat = m2 >> s;
       }
       // Below the band the answer is the zero pattern (the sign alone).
     }
   }
-  return ((pat | (sign << 7)) & 0xFF) as byte;
+  return ((pat | sign << 7) & 0xFF) as byte;
 }
 
 /// Decode one `f8e5m2` byte to its exact f32 value: exponent bias 15,
@@ -364,15 +363,15 @@ fn encodeF8e4m3(x: f32) -> byte {
 /// canonical quiet NaN of the target width, sign kept).
 fn decodeF8e5m2(b: byte) -> f32 {
   let bits = b as i32;
-  let sign = (bits >> 7) & 1;
-  let exp = (bits >> 2) & 31;
+  let sign = bits >> 7 & 1;
+  let exp = bits >> 2 & 31;
   let man = bits & 3;
   let mut pat = 0;
   if exp == 0 {
     if man == 0 {
       pat = 0;
     } else {
-      pat = (110 << 23) | ((man - 1) << 21);
+      pat = 110 << 23 | man - 1 << 21;
     }
   } else {
     if exp == 31 {
@@ -382,10 +381,10 @@ fn decodeF8e5m2(b: byte) -> f32 {
         pat = 0x7FC00000;
       }
     } else {
-      pat = ((exp + 112) << 23) | (man << 21);
+      pat = exp + 112 << 23 | man << 21;
     }
   }
-  return f32.fromBits(pat | (sign << 31));
+  return f32.fromBits(pat | sign << 31);
 }
 
 /// Encode one f32 to its `f8e5m2` byte: round to nearest with ties to
@@ -394,7 +393,7 @@ fn decodeF8e5m2(b: byte) -> f32 {
 /// canonical quiet NaN, sign kept.
 fn encodeF8e5m2(x: f32) -> byte {
   let word = x.toBits();
-  let sign = (word >> 31) & 1;
+  let sign = word >> 31 & 1;
   let absBits = word & 0x7FFFFFFF;
   let exp = absBits >> 23;
   let mant = absBits & 0x7FFFFF;
@@ -421,14 +420,14 @@ fn encodeF8e5m2(x: f32) -> byte {
         let m = mant | 0x800000;
         let sh = m >> 21;
         let lsb = sh & 1;
-        let m2 = (m + 0x1FFFFF) + lsb;
+        let m2 = m + 0x1FFFFF + lsb;
         let mut man4 = m2 >> 21;
         e5 = e5 + (man4 >> 2);
         man4 = man4 & 3;
         if e5 > 30 {
           pat = 0x7C;
         } else {
-          pat = (e5 << 2) | man4;
+          pat = e5 << 2 | man4;
         }
       } else {
         if exp >= 102 {
@@ -440,114 +439,240 @@ fn encodeF8e5m2(x: f32) -> byte {
           let s = 126 - exp;
           let sh = m >> s;
           let lsb = sh & 1;
-          let m2 = (m + ((1 << (s - 1)) - 1)) + lsb;
+          let m2 = m + ((1 << s - 1) - 1) + lsb;
           pat = m2 >> s;
         }
         // Below the band the answer is the zero pattern (the sign alone).
       }
     }
   }
-  return ((pat | (sign << 7)) & 0xFF) as byte;
+  return ((pat | sign << 7) & 0xFF) as byte;
 }
 
 // ------------------------------------------------------------- f64 row ---
 
 impl Cell for f64 {
   type Store = f64;
+
   const WIDTH: i32 = 8;
+
   const TAG: i32 = 0;
-  fn load(buf: Array[f64], i: i32) -> f64 { return buf[i]; }
-  fn store(mut buf: Array[f64], i: i32, v: f64) { buf[i] = v; }
+
+  fn load(buf: Array[f64], i: i32) -> f64 {
+    return buf[i];
+  }
+
+  fn store(mut buf: Array[f64], i: i32, v: f64) {
+    buf[i] = v;
+  }
 }
 
 impl Numeric for f64 {
   type Acc = f64;
-  fn widen(x: f64) -> f64 { return x; }
-  fn truncate(x: f64) -> f64 { return x; }
+
   type Real = f64;
-  fn fromReal(x: f64) -> f64 { return x; }
+
   type Vec = F64x2;
+
   const LANES: i32 = 2;
-  fn zero() -> f64 { return 0.0; }
-  fn one() -> f64 { return 1.0; }
-  fn splat(x: f64) -> F64x2 { return F64x2.splat(x); }
-  fn loadVec(a: Array[f64], i: i32) -> F64x2 { return a.loadF64x2Unchecked(i); }
-  fn storeVec(mut a: Array[f64], i: i32, v: F64x2) { a.storeF64x2Unchecked(i, v); }
-  fn sumVec(v: F64x2) -> f64 { return v.lane(0) + v.lane(1); }
+
+  fn widen(x: f64) -> f64 {
+    return x;
+  }
+
+  fn truncate(x: f64) -> f64 {
+    return x;
+  }
+
+  fn fromReal(x: f64) -> f64 {
+    return x;
+  }
+
+  fn zero() -> f64 {
+    return 0.0;
+  }
+
+  fn one() -> f64 {
+    return 1.0;
+  }
+
+  fn splat(x: f64) -> F64x2 {
+    return F64x2.splat(x);
+  }
+
+  fn loadVec(a: Array[f64], i: i32) -> F64x2 {
+    return a.loadF64x2Unchecked(i);
+  }
+
+  fn storeVec(mut a: Array[f64], i: i32, v: F64x2) {
+    a.storeF64x2Unchecked(i, v);
+  }
+
+  fn sumVec(v: F64x2) -> f64 {
+    return v.lane(0) + v.lane(1);
+  }
 }
 
 impl Real for f64 {
-  fn minimum(a: f64, b: f64) -> f64 { return a.min(b); }
-  fn maximum(a: f64, b: f64) -> f64 { return a.max(b); }
-  fn absolute(x: f64) -> f64 { return x.abs(); }
-  fn toF64(x: f64) -> f64 { return x; }
-  fn fromF64(x: f64) -> f64 { return x; }
+  fn minimum(a: f64, b: f64) -> f64 {
+    return a.min(b);
+  }
+
+  fn maximum(a: f64, b: f64) -> f64 {
+    return a.max(b);
+  }
+
+  fn absolute(x: f64) -> f64 {
+    return x.abs();
+  }
+
+  fn toF64(x: f64) -> f64 {
+    return x;
+  }
+
+  fn fromF64(x: f64) -> f64 {
+    return x;
+  }
 }
 
 impl Dtype for f64 {
   type Compute = f64;
-  fn loadWindow(w: Slice[f64], i: i32) -> F64x2 { return w.loadF64x2Unchecked(i); }
-  fn storeWindow(mut w: Slice[f64], i: i32, v: F64x2) { w.storeF64x2Unchecked(i, v); }
+
+  fn loadWindow(w: Slice[f64], i: i32) -> F64x2 {
+    return w.loadF64x2Unchecked(i);
+  }
+
+  fn storeWindow(mut w: Slice[f64], i: i32, v: F64x2) {
+    w.storeF64x2Unchecked(i, v);
+  }
 }
 
 // ------------------------------------------------------------- f32 row ---
 
 impl Cell for f32 {
   type Store = f32;
+
   const WIDTH: i32 = 4;
+
   const TAG: i32 = 1;
-  fn load(buf: Array[f32], i: i32) -> f32 { return buf[i]; }
-  fn store(mut buf: Array[f32], i: i32, v: f32) { buf[i] = v; }
+
+  fn load(buf: Array[f32], i: i32) -> f32 {
+    return buf[i];
+  }
+
+  fn store(mut buf: Array[f32], i: i32, v: f32) {
+    buf[i] = v;
+  }
 }
 
 impl Numeric for f32 {
   type Acc = f32;
-  fn widen(x: f32) -> f32 { return x; }
-  fn truncate(x: f32) -> f32 { return x; }
+
   type Real = f32;
-  fn fromReal(x: f32) -> f32 { return x; }
+
   type Vec = F32x4;
+
   const LANES: i32 = 4;
-  fn zero() -> f32 { return 0.0; }
-  fn one() -> f32 { return 1.0; }
-  fn splat(x: f32) -> F32x4 { return F32x4.splat(x); }
-  fn loadVec(a: Array[f32], i: i32) -> F32x4 { return a.loadF32x4Unchecked(i); }
-  fn storeVec(mut a: Array[f32], i: i32, v: F32x4) { a.storeF32x4Unchecked(i, v); }
-  fn sumVec(v: F32x4) -> f32 { return (v.lane(0) + v.lane(1)) + (v.lane(2) + v.lane(3)); }
+
+  fn widen(x: f32) -> f32 {
+    return x;
+  }
+
+  fn truncate(x: f32) -> f32 {
+    return x;
+  }
+
+  fn fromReal(x: f32) -> f32 {
+    return x;
+  }
+
+  fn zero() -> f32 {
+    return 0.0;
+  }
+
+  fn one() -> f32 {
+    return 1.0;
+  }
+
+  fn splat(x: f32) -> F32x4 {
+    return F32x4.splat(x);
+  }
+
+  fn loadVec(a: Array[f32], i: i32) -> F32x4 {
+    return a.loadF32x4Unchecked(i);
+  }
+
+  fn storeVec(mut a: Array[f32], i: i32, v: F32x4) {
+    a.storeF32x4Unchecked(i, v);
+  }
+
+  fn sumVec(v: F32x4) -> f32 {
+    return v.lane(0) + v.lane(1) + (v.lane(2) + v.lane(3));
+  }
 }
 
 impl Real for f32 {
-  fn minimum(a: f32, b: f32) -> f32 { return a.min(b); }
-  fn maximum(a: f32, b: f32) -> f32 { return a.max(b); }
-  fn absolute(x: f32) -> f32 { return x.abs(); }
-  fn toF64(x: f32) -> f64 { return x as f64; }
-  fn fromF64(x: f64) -> f32 { return x as f32; }
+  fn minimum(a: f32, b: f32) -> f32 {
+    return a.min(b);
+  }
+
+  fn maximum(a: f32, b: f32) -> f32 {
+    return a.max(b);
+  }
+
+  fn absolute(x: f32) -> f32 {
+    return x.abs();
+  }
+
+  fn toF64(x: f32) -> f64 {
+    return x as f64;
+  }
+
+  fn fromF64(x: f64) -> f32 {
+    return x as f32;
+  }
 }
 
 impl Dtype for f32 {
   type Compute = f32;
-  fn loadWindow(w: Slice[f32], i: i32) -> F32x4 { return w.loadF32x4Unchecked(i); }
-  fn storeWindow(mut w: Slice[f32], i: i32, v: F32x4) { w.storeF32x4Unchecked(i, v); }
+
+  fn loadWindow(w: Slice[f32], i: i32) -> F32x4 {
+    return w.loadF32x4Unchecked(i);
+  }
+
+  fn storeWindow(mut w: Slice[f32], i: i32, v: F32x4) {
+    w.storeF32x4Unchecked(i, v);
+  }
 }
 
 // ------------------------------------------------------------- f16 row ---
 
 impl Cell for f16 {
   type Store = f16;
+
   const WIDTH: i32 = 2;
+
   const TAG: i32 = 2;
-  fn load(buf: Array[f16], i: i32) -> f16 { return buf[i]; }
-  fn store(mut buf: Array[f16], i: i32, v: f16) { buf[i] = v; }
+
+  fn load(buf: Array[f16], i: i32) -> f16 {
+    return buf[i];
+  }
+
+  fn store(mut buf: Array[f16], i: i32, v: f16) {
+    buf[i] = v;
+  }
 }
 
 impl Dtype for f16 {
   type Compute = f32;
+
   fn loadWindow(w: Slice[f16], i: i32) -> F32x4 {
     let v = F32x4.splat(w[i].toF32());
     let v1 = v.withLane(1, w[i + 1].toF32());
     let v2 = v1.withLane(2, w[i + 2].toF32());
     return v2.withLane(3, w[i + 3].toF32());
   }
+
   fn storeWindow(mut w: Slice[f16], i: i32, v: F32x4) {
     w[i] = f16.fromF32(v.lane(0));
     w[i + 1] = f16.fromF32(v.lane(1));
@@ -560,20 +685,30 @@ impl Dtype for f16 {
 
 impl Cell for bf16 {
   type Store = bf16;
+
   const WIDTH: i32 = 2;
+
   const TAG: i32 = 3;
-  fn load(buf: Array[bf16], i: i32) -> bf16 { return buf[i]; }
-  fn store(mut buf: Array[bf16], i: i32, v: bf16) { buf[i] = v; }
+
+  fn load(buf: Array[bf16], i: i32) -> bf16 {
+    return buf[i];
+  }
+
+  fn store(mut buf: Array[bf16], i: i32, v: bf16) {
+    buf[i] = v;
+  }
 }
 
 impl Dtype for bf16 {
   type Compute = f32;
+
   fn loadWindow(w: Slice[bf16], i: i32) -> F32x4 {
     let v = F32x4.splat(w[i].toF32());
     let v1 = v.withLane(1, w[i + 1].toF32());
     let v2 = v1.withLane(2, w[i + 2].toF32());
     return v2.withLane(3, w[i + 3].toF32());
   }
+
   fn storeWindow(mut w: Slice[bf16], i: i32, v: F32x4) {
     w[i] = bf16.fromF32(v.lane(0));
     w[i + 1] = bf16.fromF32(v.lane(1));
@@ -585,16 +720,22 @@ impl Dtype for bf16 {
 // ------------------------------------------------------- f8e4m3 row ---
 
 impl Eq for markers.F8e4m3 {
-  fn eq(self, other: markers.F8e4m3) -> bool { return self.bits == other.bits; }
+  fn eq(self, other: markers.F8e4m3) -> bool {
+    return self.bits == other.bits;
+  }
 }
 
 impl Cell for markers.F8e4m3 {
   type Store = byte;
+
   const WIDTH: i32 = 1;
+
   const TAG: i32 = 4;
+
   fn load(buf: Array[byte], i: i32) -> markers.F8e4m3 {
     return markers.F8e4m3 { bits: buf.loadU8(i) };
   }
+
   fn store(mut buf: Array[byte], i: i32, v: markers.F8e4m3) {
     buf.storeU8(i, v.bits);
   }
@@ -602,12 +743,14 @@ impl Cell for markers.F8e4m3 {
 
 impl Dtype for markers.F8e4m3 {
   type Compute = f32;
+
   fn loadWindow(w: Slice[byte], i: i32) -> F32x4 {
     let v = F32x4.splat(decodeF8e4m3(w.loadU8Unchecked(i)));
     let v1 = v.withLane(1, decodeF8e4m3(w.loadU8Unchecked(i + 1)));
     let v2 = v1.withLane(2, decodeF8e4m3(w.loadU8Unchecked(i + 2)));
     return v2.withLane(3, decodeF8e4m3(w.loadU8Unchecked(i + 3)));
   }
+
   fn storeWindow(mut w: Slice[byte], i: i32, v: F32x4) {
     w.storeU8Unchecked(i, encodeF8e4m3(v.lane(0)));
     w.storeU8Unchecked(i + 1, encodeF8e4m3(v.lane(1)));
@@ -619,16 +762,22 @@ impl Dtype for markers.F8e4m3 {
 // ------------------------------------------------------- f8e5m2 row ---
 
 impl Eq for markers.F8e5m2 {
-  fn eq(self, other: markers.F8e5m2) -> bool { return self.bits == other.bits; }
+  fn eq(self, other: markers.F8e5m2) -> bool {
+    return self.bits == other.bits;
+  }
 }
 
 impl Cell for markers.F8e5m2 {
   type Store = byte;
+
   const WIDTH: i32 = 1;
+
   const TAG: i32 = 5;
+
   fn load(buf: Array[byte], i: i32) -> markers.F8e5m2 {
     return markers.F8e5m2 { bits: buf.loadU8(i) };
   }
+
   fn store(mut buf: Array[byte], i: i32, v: markers.F8e5m2) {
     buf.storeU8(i, v.bits);
   }
@@ -636,12 +785,14 @@ impl Cell for markers.F8e5m2 {
 
 impl Dtype for markers.F8e5m2 {
   type Compute = f32;
+
   fn loadWindow(w: Slice[byte], i: i32) -> F32x4 {
     let v = F32x4.splat(decodeF8e5m2(w.loadU8Unchecked(i)));
     let v1 = v.withLane(1, decodeF8e5m2(w.loadU8Unchecked(i + 1)));
     let v2 = v1.withLane(2, decodeF8e5m2(w.loadU8Unchecked(i + 2)));
     return v2.withLane(3, decodeF8e5m2(w.loadU8Unchecked(i + 3)));
   }
+
   fn storeWindow(mut w: Slice[byte], i: i32, v: F32x4) {
     w.storeU8Unchecked(i, encodeF8e5m2(v.lane(0)));
     w.storeU8Unchecked(i + 1, encodeF8e5m2(v.lane(1)));
@@ -654,34 +805,86 @@ impl Dtype for markers.F8e5m2 {
 
 impl Cell for i64 {
   type Store = i64;
+
   const WIDTH: i32 = 8;
+
   const TAG: i32 = 6;
-  fn load(buf: Array[i64], i: i32) -> i64 { return buf[i]; }
-  fn store(mut buf: Array[i64], i: i32, v: i64) { buf[i] = v; }
+
+  fn load(buf: Array[i64], i: i32) -> i64 {
+    return buf[i];
+  }
+
+  fn store(mut buf: Array[i64], i: i32, v: i64) {
+    buf[i] = v;
+  }
 }
 
 impl Numeric for i64 {
   type Acc = i64;
-  fn widen(x: i64) -> i64 { return x; }
-  fn truncate(x: i64) -> i64 { return x; }
+
   type Real = i64;
-  fn fromReal(x: i64) -> i64 { return x; }
+
   type Vec = I64x2;
+
   const LANES: i32 = 2;
-  fn zero() -> i64 { return 0; }
-  fn one() -> i64 { return 1; }
-  fn splat(x: i64) -> I64x2 { return I64x2.splat(x); }
-  fn loadVec(a: Array[i64], i: i32) -> I64x2 { return a.loadI64x2Unchecked(i); }
-  fn storeVec(mut a: Array[i64], i: i32, v: I64x2) { a.storeI64x2Unchecked(i, v); }
-  fn sumVec(v: I64x2) -> i64 { return v.lane(0) + v.lane(1); }
+
+  fn widen(x: i64) -> i64 {
+    return x;
+  }
+
+  fn truncate(x: i64) -> i64 {
+    return x;
+  }
+
+  fn fromReal(x: i64) -> i64 {
+    return x;
+  }
+
+  fn zero() -> i64 {
+    return 0;
+  }
+
+  fn one() -> i64 {
+    return 1;
+  }
+
+  fn splat(x: i64) -> I64x2 {
+    return I64x2.splat(x);
+  }
+
+  fn loadVec(a: Array[i64], i: i32) -> I64x2 {
+    return a.loadI64x2Unchecked(i);
+  }
+
+  fn storeVec(mut a: Array[i64], i: i32, v: I64x2) {
+    a.storeI64x2Unchecked(i, v);
+  }
+
+  fn sumVec(v: I64x2) -> i64 {
+    return v.lane(0) + v.lane(1);
+  }
 }
 
 impl Real for i64 {
-  fn minimum(a: i64, b: i64) -> i64 { return if a < b { a } else { b }; }
-  fn maximum(a: i64, b: i64) -> i64 { return if a > b { a } else { b }; }
-  fn absolute(x: i64) -> i64 { return if x < 0 { -x } else { x }; }
-  fn toF64(x: i64) -> f64 { return x as f64; }
-  fn fromF64(x: f64) -> i64 { return x as i64; }
+  fn minimum(a: i64, b: i64) -> i64 {
+    return if a < b { a } else { b };
+  }
+
+  fn maximum(a: i64, b: i64) -> i64 {
+    return if a > b { a } else { b };
+  }
+
+  fn absolute(x: i64) -> i64 {
+    return if x < 0 { -x } else { x };
+  }
+
+  fn toF64(x: i64) -> f64 {
+    return x as f64;
+  }
+
+  fn fromF64(x: f64) -> i64 {
+    return x as i64;
+  }
 }
 
 impl Integer for i64 {
@@ -690,6 +893,7 @@ impl Integer for i64 {
     if a == -9223372036854775808 && b == -1 { return Err(DivErr.DivZero); }
     return Ok(a / b);
   }
+
   fn remChecked(a: i64, b: i64) -> Result[i64, protocol.DivErr] {
     if b == 0 { return Err(DivErr.DivZero); }
     return Ok(a % b);
@@ -698,42 +902,100 @@ impl Integer for i64 {
 
 impl Dtype for i64 {
   type Compute = i64;
-  fn loadWindow(w: Slice[i64], i: i32) -> I64x2 { return w.loadI64x2Unchecked(i); }
-  fn storeWindow(mut w: Slice[i64], i: i32, v: I64x2) { w.storeI64x2Unchecked(i, v); }
+
+  fn loadWindow(w: Slice[i64], i: i32) -> I64x2 {
+    return w.loadI64x2Unchecked(i);
+  }
+
+  fn storeWindow(mut w: Slice[i64], i: i32, v: I64x2) {
+    w.storeI64x2Unchecked(i, v);
+  }
 }
 
 // ------------------------------------------------------------- i32 row ---
 
 impl Cell for i32 {
   type Store = i32;
+
   const WIDTH: i32 = 4;
+
   const TAG: i32 = 7;
-  fn load(buf: Array[i32], i: i32) -> i32 { return buf[i]; }
-  fn store(mut buf: Array[i32], i: i32, v: i32) { buf[i] = v; }
+
+  fn load(buf: Array[i32], i: i32) -> i32 {
+    return buf[i];
+  }
+
+  fn store(mut buf: Array[i32], i: i32, v: i32) {
+    buf[i] = v;
+  }
 }
 
 impl Numeric for i32 {
   type Acc = i64;
-  fn widen(x: i32) -> i64 { return x as i64; }
-  fn truncate(x: i64) -> i32 { return x as i32; }
+
   type Real = i32;
-  fn fromReal(x: i32) -> i32 { return x; }
+
   type Vec = I32x4;
+
   const LANES: i32 = 4;
-  fn zero() -> i32 { return 0; }
-  fn one() -> i32 { return 1; }
-  fn splat(x: i32) -> I32x4 { return I32x4.splat(x); }
-  fn loadVec(a: Array[i32], i: i32) -> I32x4 { return a.loadI32x4Unchecked(i); }
-  fn storeVec(mut a: Array[i32], i: i32, v: I32x4) { a.storeI32x4Unchecked(i, v); }
-  fn sumVec(v: I32x4) -> i32 { return (v.lane(0) + v.lane(1)) + (v.lane(2) + v.lane(3)); }
+
+  fn widen(x: i32) -> i64 {
+    return x as i64;
+  }
+
+  fn truncate(x: i64) -> i32 {
+    return x as i32;
+  }
+
+  fn fromReal(x: i32) -> i32 {
+    return x;
+  }
+
+  fn zero() -> i32 {
+    return 0;
+  }
+
+  fn one() -> i32 {
+    return 1;
+  }
+
+  fn splat(x: i32) -> I32x4 {
+    return I32x4.splat(x);
+  }
+
+  fn loadVec(a: Array[i32], i: i32) -> I32x4 {
+    return a.loadI32x4Unchecked(i);
+  }
+
+  fn storeVec(mut a: Array[i32], i: i32, v: I32x4) {
+    a.storeI32x4Unchecked(i, v);
+  }
+
+  fn sumVec(v: I32x4) -> i32 {
+    return v.lane(0) + v.lane(1) + (v.lane(2) + v.lane(3));
+  }
 }
 
 impl Real for i32 {
-  fn minimum(a: i32, b: i32) -> i32 { return if a < b { a } else { b }; }
-  fn maximum(a: i32, b: i32) -> i32 { return if a > b { a } else { b }; }
-  fn absolute(x: i32) -> i32 { return if x < 0 { -x } else { x }; }
-  fn toF64(x: i32) -> f64 { return x as f64; }
-  fn fromF64(x: f64) -> i32 { return x as i32; }
+  fn minimum(a: i32, b: i32) -> i32 {
+    return if a < b { a } else { b };
+  }
+
+  fn maximum(a: i32, b: i32) -> i32 {
+    return if a > b { a } else { b };
+  }
+
+  fn absolute(x: i32) -> i32 {
+    return if x < 0 { -x } else { x };
+  }
+
+  fn toF64(x: i32) -> f64 {
+    return x as f64;
+  }
+
+  fn fromF64(x: f64) -> i32 {
+    return x as i32;
+  }
 }
 
 impl Integer for i32 {
@@ -742,6 +1004,7 @@ impl Integer for i32 {
     if a == -2147483648 && b == -1 { return Err(DivErr.DivZero); }
     return Ok(a / b);
   }
+
   fn remChecked(a: i32, b: i32) -> Result[i32, protocol.DivErr] {
     if b == 0 { return Err(DivErr.DivZero); }
     return Ok(a % b);
@@ -750,25 +1013,41 @@ impl Integer for i32 {
 
 impl Dtype for i32 {
   type Compute = i32;
-  fn loadWindow(w: Slice[i32], i: i32) -> I32x4 { return w.loadI32x4Unchecked(i); }
-  fn storeWindow(mut w: Slice[i32], i: i32, v: I32x4) { w.storeI32x4Unchecked(i, v); }
+
+  fn loadWindow(w: Slice[i32], i: i32) -> I32x4 {
+    return w.loadI32x4Unchecked(i);
+  }
+
+  fn storeWindow(mut w: Slice[i32], i: i32, v: I32x4) {
+    w.storeI32x4Unchecked(i, v);
+  }
 }
 
 // ------------------------------------------------------------- i16 row ---
 
 impl Cell for i16 {
   type Store = byte;
+
   const WIDTH: i32 = 2;
+
   const TAG: i32 = 8;
-  fn load(buf: Array[byte], i: i32) -> i16 { return buf.loadI16(i * 2); }
-  fn store(mut buf: Array[byte], i: i32, v: i16) { buf.storeI16(i * 2, v); }
+
+  fn load(buf: Array[byte], i: i32) -> i16 {
+    return buf.loadI16(i * 2);
+  }
+
+  fn store(mut buf: Array[byte], i: i32, v: i16) {
+    buf.storeI16(i * 2, v);
+  }
 }
 
 impl Dtype for i16 {
   type Compute = i32;
+
   fn loadWindow(w: Slice[byte], i: i32) -> I32x4 {
     return w.load16x4SUnchecked(i * 2);
   }
+
   fn storeWindow(mut w: Slice[byte], i: i32, v: I32x4) {
     w.storeI16Unchecked(i * 2, v.lane(0) as i16);
     w.storeI16Unchecked(i * 2 + 2, v.lane(1) as i16);
@@ -781,20 +1060,30 @@ impl Dtype for i16 {
 
 impl Cell for i8 {
   type Store = byte;
+
   const WIDTH: i32 = 1;
+
   const TAG: i32 = 9;
-  fn load(buf: Array[byte], i: i32) -> i8 { return buf.loadI8(i); }
-  fn store(mut buf: Array[byte], i: i32, v: i8) { buf.storeI8(i, v); }
+
+  fn load(buf: Array[byte], i: i32) -> i8 {
+    return buf.loadI8(i);
+  }
+
+  fn store(mut buf: Array[byte], i: i32, v: i8) {
+    buf.storeI8(i, v);
+  }
 }
 
 impl Dtype for i8 {
   type Compute = i32;
+
   fn loadWindow(w: Slice[byte], i: i32) -> I32x4 {
     let v = I32x4.splat(w.loadI8Unchecked(i) as i32);
     let v1 = v.withLane(1, w.loadI8Unchecked(i + 1) as i32);
     let v2 = v1.withLane(2, w.loadI8Unchecked(i + 2) as i32);
     return v2.withLane(3, w.loadI8Unchecked(i + 3) as i32);
   }
+
   fn storeWindow(mut w: Slice[byte], i: i32, v: I32x4) {
     w.storeI8Unchecked(i, v.lane(0) as i8);
     w.storeI8Unchecked(i + 1, v.lane(1) as i8);
@@ -807,40 +1096,88 @@ impl Dtype for i8 {
 
 impl Cell for u64 {
   type Store = u64;
+
   const WIDTH: i32 = 8;
+
   const TAG: i32 = 10;
-  fn load(buf: Array[u64], i: i32) -> u64 { return buf[i]; }
-  fn store(mut buf: Array[u64], i: i32, v: u64) { buf[i] = v; }
+
+  fn load(buf: Array[u64], i: i32) -> u64 {
+    return buf[i];
+  }
+
+  fn store(mut buf: Array[u64], i: i32, v: u64) {
+    buf[i] = v;
+  }
 }
 
 impl Numeric for u64 {
   type Acc = u64;
-  fn widen(x: u64) -> u64 { return x; }
-  fn truncate(x: u64) -> u64 { return x; }
+
   type Real = u64;
-  fn fromReal(x: u64) -> u64 { return x; }
+
   type Vec = I64x2;
+
   const LANES: i32 = 2;
-  fn zero() -> u64 { return 0; }
-  fn one() -> u64 { return 1; }
-  fn splat(x: u64) -> I64x2 { return I64x2.splat(x as i64); }
+
+  fn widen(x: u64) -> u64 {
+    return x;
+  }
+
+  fn truncate(x: u64) -> u64 {
+    return x;
+  }
+
+  fn fromReal(x: u64) -> u64 {
+    return x;
+  }
+
+  fn zero() -> u64 {
+    return 0;
+  }
+
+  fn one() -> u64 {
+    return 1;
+  }
+
+  fn splat(x: u64) -> I64x2 {
+    return I64x2.splat(x as i64);
+  }
+
   fn loadVec(a: Array[u64], i: i32) -> I64x2 {
     let v = I64x2.splat(a[i] as i64);
     return v.withLane(1, a[i + 1] as i64);
   }
+
   fn storeVec(mut a: Array[u64], i: i32, v: I64x2) {
     a[i] = v.lane(0) as u64;
     a[i + 1] = v.lane(1) as u64;
   }
-  fn sumVec(v: I64x2) -> u64 { return (v.lane(0) as u64) + (v.lane(1) as u64); }
+
+  fn sumVec(v: I64x2) -> u64 {
+    return v.lane(0) as u64 + v.lane(1) as u64;
+  }
 }
 
 impl Real for u64 {
-  fn minimum(a: u64, b: u64) -> u64 { return if a < b { a } else { b }; }
-  fn maximum(a: u64, b: u64) -> u64 { return if a > b { a } else { b }; }
-  fn absolute(x: u64) -> u64 { return x; }
-  fn toF64(x: u64) -> f64 { return x as f64; }
-  fn fromF64(x: f64) -> u64 { return x as u64; }
+  fn minimum(a: u64, b: u64) -> u64 {
+    return if a < b { a } else { b };
+  }
+
+  fn maximum(a: u64, b: u64) -> u64 {
+    return if a > b { a } else { b };
+  }
+
+  fn absolute(x: u64) -> u64 {
+    return x;
+  }
+
+  fn toF64(x: u64) -> f64 {
+    return x as f64;
+  }
+
+  fn fromF64(x: f64) -> u64 {
+    return x as u64;
+  }
 }
 
 impl Integer for u64 {
@@ -848,6 +1185,7 @@ impl Integer for u64 {
     if b == 0 { return Err(DivErr.DivZero); }
     return Ok(a / b);
   }
+
   fn remChecked(a: u64, b: u64) -> Result[u64, protocol.DivErr] {
     if b == 0 { return Err(DivErr.DivZero); }
     return Ok(a % b);
@@ -856,10 +1194,12 @@ impl Integer for u64 {
 
 impl Dtype for u64 {
   type Compute = u64;
+
   fn loadWindow(w: Slice[u64], i: i32) -> I64x2 {
     let v = I64x2.splat(w[i] as i64);
     return v.withLane(1, w[i + 1] as i64);
   }
+
   fn storeWindow(mut w: Slice[u64], i: i32, v: I64x2) {
     w[i] = v.lane(0) as u64;
     w[i + 1] = v.lane(1) as u64;
@@ -870,46 +1210,92 @@ impl Dtype for u64 {
 
 impl Cell for u32 {
   type Store = u32;
+
   const WIDTH: i32 = 4;
+
   const TAG: i32 = 11;
-  fn load(buf: Array[u32], i: i32) -> u32 { return buf[i]; }
-  fn store(mut buf: Array[u32], i: i32, v: u32) { buf[i] = v; }
+
+  fn load(buf: Array[u32], i: i32) -> u32 {
+    return buf[i];
+  }
+
+  fn store(mut buf: Array[u32], i: i32, v: u32) {
+    buf[i] = v;
+  }
 }
 
 impl Numeric for u32 {
   type Acc = i64;
-  fn widen(x: u32) -> i64 { return x as i64; }
-  fn truncate(x: i64) -> u32 { return x as u32; }
+
   type Real = u32;
-  fn fromReal(x: u32) -> u32 { return x; }
+
   type Vec = I32x4;
+
   const LANES: i32 = 4;
-  fn zero() -> u32 { return 0; }
-  fn one() -> u32 { return 1; }
-  fn splat(x: u32) -> I32x4 { return I32x4.splat(x as i32); }
+
+  fn widen(x: u32) -> i64 {
+    return x as i64;
+  }
+
+  fn truncate(x: i64) -> u32 {
+    return x as u32;
+  }
+
+  fn fromReal(x: u32) -> u32 {
+    return x;
+  }
+
+  fn zero() -> u32 {
+    return 0;
+  }
+
+  fn one() -> u32 {
+    return 1;
+  }
+
+  fn splat(x: u32) -> I32x4 {
+    return I32x4.splat(x as i32);
+  }
+
   fn loadVec(a: Array[u32], i: i32) -> I32x4 {
     let v = I32x4.splat(a[i] as i32);
     let v1 = v.withLane(1, a[i + 1] as i32);
     let v2 = v1.withLane(2, a[i + 2] as i32);
     return v2.withLane(3, a[i + 3] as i32);
   }
+
   fn storeVec(mut a: Array[u32], i: i32, v: I32x4) {
     a[i] = v.lane(0) as u32;
     a[i + 1] = v.lane(1) as u32;
     a[i + 2] = v.lane(2) as u32;
     a[i + 3] = v.lane(3) as u32;
   }
+
   fn sumVec(v: I32x4) -> u32 {
-    return ((v.lane(0) as u32) + (v.lane(1) as u32)) + ((v.lane(2) as u32) + (v.lane(3) as u32));
+    return v.lane(0) as u32 + v.lane(1) as u32 + (v.lane(2) as u32 + v.lane(3) as u32);
   }
 }
 
 impl Real for u32 {
-  fn minimum(a: u32, b: u32) -> u32 { return if a < b { a } else { b }; }
-  fn maximum(a: u32, b: u32) -> u32 { return if a > b { a } else { b }; }
-  fn absolute(x: u32) -> u32 { return x; }
-  fn toF64(x: u32) -> f64 { return x as f64; }
-  fn fromF64(x: f64) -> u32 { return x as u32; }
+  fn minimum(a: u32, b: u32) -> u32 {
+    return if a < b { a } else { b };
+  }
+
+  fn maximum(a: u32, b: u32) -> u32 {
+    return if a > b { a } else { b };
+  }
+
+  fn absolute(x: u32) -> u32 {
+    return x;
+  }
+
+  fn toF64(x: u32) -> f64 {
+    return x as f64;
+  }
+
+  fn fromF64(x: f64) -> u32 {
+    return x as u32;
+  }
 }
 
 impl Integer for u32 {
@@ -917,6 +1303,7 @@ impl Integer for u32 {
     if b == 0 { return Err(DivErr.DivZero); }
     return Ok(a / b);
   }
+
   fn remChecked(a: u32, b: u32) -> Result[u32, protocol.DivErr] {
     if b == 0 { return Err(DivErr.DivZero); }
     return Ok(a % b);
@@ -925,12 +1312,14 @@ impl Integer for u32 {
 
 impl Dtype for u32 {
   type Compute = u32;
+
   fn loadWindow(w: Slice[u32], i: i32) -> I32x4 {
     let v = I32x4.splat(w[i] as i32);
     let v1 = v.withLane(1, w[i + 1] as i32);
     let v2 = v1.withLane(2, w[i + 2] as i32);
     return v2.withLane(3, w[i + 3] as i32);
   }
+
   fn storeWindow(mut w: Slice[u32], i: i32, v: I32x4) {
     w[i] = v.lane(0) as u32;
     w[i + 1] = v.lane(1) as u32;
@@ -943,17 +1332,27 @@ impl Dtype for u32 {
 
 impl Cell for u16 {
   type Store = byte;
+
   const WIDTH: i32 = 2;
+
   const TAG: i32 = 12;
-  fn load(buf: Array[byte], i: i32) -> u16 { return buf.loadU16(i * 2); }
-  fn store(mut buf: Array[byte], i: i32, v: u16) { buf.storeU16(i * 2, v); }
+
+  fn load(buf: Array[byte], i: i32) -> u16 {
+    return buf.loadU16(i * 2);
+  }
+
+  fn store(mut buf: Array[byte], i: i32, v: u16) {
+    buf.storeU16(i * 2, v);
+  }
 }
 
 impl Dtype for u16 {
   type Compute = i32;
+
   fn loadWindow(w: Slice[byte], i: i32) -> I32x4 {
     return w.load16x4UUnchecked(i * 2);
   }
+
   fn storeWindow(mut w: Slice[byte], i: i32, v: I32x4) {
     w.storeU16Unchecked(i * 2, v.lane(0) as u16);
     w.storeU16Unchecked(i * 2 + 2, v.lane(1) as u16);
@@ -966,20 +1365,30 @@ impl Dtype for u16 {
 
 impl Cell for byte {
   type Store = byte;
+
   const WIDTH: i32 = 1;
+
   const TAG: i32 = 13;
-  fn load(buf: Array[byte], i: i32) -> byte { return buf.loadU8(i); }
-  fn store(mut buf: Array[byte], i: i32, v: byte) { buf.storeU8(i, v); }
+
+  fn load(buf: Array[byte], i: i32) -> byte {
+    return buf.loadU8(i);
+  }
+
+  fn store(mut buf: Array[byte], i: i32, v: byte) {
+    buf.storeU8(i, v);
+  }
 }
 
 impl Dtype for byte {
   type Compute = i32;
+
   fn loadWindow(w: Slice[byte], i: i32) -> I32x4 {
     let v = I32x4.splat(w.loadU8Unchecked(i) as i32);
     let v1 = v.withLane(1, w.loadU8Unchecked(i + 1) as i32);
     let v2 = v1.withLane(2, w.loadU8Unchecked(i + 2) as i32);
     return v2.withLane(3, w.loadU8Unchecked(i + 3) as i32);
   }
+
   fn storeWindow(mut w: Slice[byte], i: i32, v: I32x4) {
     w.storeU8Unchecked(i, v.lane(0) as byte);
     w.storeU8Unchecked(i + 1, v.lane(1) as byte);
@@ -997,9 +1406,15 @@ impl Dtype for byte {
 /// the missing compute-type bound, named.
 impl Cell for bool {
   type Store = byte;
+
   const WIDTH: i32 = 1;
+
   const TAG: i32 = 16;
-  fn load(buf: Array[byte], i: i32) -> bool { return buf.loadU8(i) != 0; }
+
+  fn load(buf: Array[byte], i: i32) -> bool {
+    return buf.loadU8(i) != 0;
+  }
+
   fn store(mut buf: Array[byte], i: i32, v: bool) {
     if v {
       buf.storeU8(i, 1);

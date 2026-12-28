@@ -1,0 +1,1214 @@
+/// array — the ndarray package's handle: one struct over the storage slot
+/// with an element offset and the inline shape and stride tables, the
+/// view names that share the buffer in O(1), the borrowing accessors, the
+/// equality and clone laws, and the pin door. The design record fixes the
+/// handle's fields, every name below, and the laws they carry.
+///
+/// THE FIELD LAW. The handle's fields are exactly the record's — the
+/// storage slot, the element offset, the rank and the two inline tables —
+/// and none is documented surface: the buffer is reached through the
+/// names below, the offset counts elements from the buffer's first cell,
+/// and the tables are inline for the surface-wide rank cap of 8. A
+/// construction whose rank exceeds the cap answers `BadShape` carrying
+/// the rank and the cap; no rank-9 buffer exists to view or to store, so
+/// the storage slot carries no metadata case and a view costs exactly one
+/// allocation — the handle — at any rank it can carry.
+///
+/// THE ALIAS LAW. A write through any handle over a buffer is visible
+/// through every other handle over it; copy-on-write is not offered;
+/// aliasing is never absent. A view name returns a view and a copy name
+/// copies — nothing copies behind a view name. View creation is O(1) in
+/// cells: no cell buffer is allocated or copied, and no metadata object
+/// either.
+///
+/// THE BUFFER LAW. A handle's buffer is owned by the handles over it and
+/// by nothing else: `from` and `filled` copy once in, `toArray` copies
+/// once out, no operation resizes or moves a live buffer, and the pin
+/// door hands the cells only to a build whose linear memory cannot detach
+/// them. Those copies are the price of the borrowing windows' and the
+/// pinned view's validity — valid for as long as their root lives, with
+/// nothing to check.
+///
+/// THE SHARED CASE. A handle over `NdStorage.Shared` compiles, validates
+/// its shape and byte length at construction, and answers `sameBuffer`
+/// over base, offset and length — but every cell door (reads, writes,
+/// copies, the borrowing accessors, `pin`) answers the typed error naming
+/// the law: the span's bytes belong to the arena, the workers may write
+/// them, and the span's typed doors are the threads arms' to land. A
+/// stale span answers `SpanStale`; a live one answers `NotPinnable`.
+
+import "storage";
+import "kernels/shared";
+import "std/memory";
+import "std/trap";
+
+// -------------------------------------------------------- the handle ---
+
+/// The dense array's handle, the record's exact fields. No field is
+/// documented surface: build with `from`/`filled`/`fromShared`, reach the
+/// cells through the names below, and hold views in plain `let` bindings
+/// — the binding's mutability is the write gate (`let` reads,
+/// `let mut` writes).
+pub struct NdArray[T: protocol.Cell] {
+  storage: storage.NdStorage[T],
+  offset: i32,
+  rank: i32,
+  shapeInline: [i32; 8],
+  stridesInline: [i32; 8],
+}
+
+/// The one internal constructor: copy a rank's worth of shape and stride
+/// entries into the inline tables and answer the handle. No allocation
+/// beside the handle itself — every view name rides this.
+fn frame[T: protocol.Cell](
+  storage: storage.NdStorage[T],
+  offset: i32,
+  rank: i32,
+  shape: Array[i32],
+  strides: Array[i32],
+) -> NdArray[T] {
+  let mut h = NdArray[T] {
+    storage: storage,
+    offset: offset,
+    rank: rank,
+    shapeInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
+  };
+  let mut k = 0;
+  while k < rank {
+    h.shapeInline[k] = shape[k];
+    h.stridesInline[k] = strides[k];
+    k += 1;
+  }
+  return h;
+}
+
+/// The frame's inline form: the caller's shape table, fresh contiguous
+/// strides computed straight into the tables. The owning constructors
+/// ride this after the buffer is built.
+fn owningFrame[T: protocol.Cell](cells: Array[T.Store], rank: i32, shape: Array[i32]) -> NdArray[T] {
+  let mut h = NdArray[T] {
+    storage: storage.NdStorage.Owning(storage.makeOwning[T](cells)),
+    offset: 0,
+    rank: rank,
+    shapeInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
+  };
+  let mut acc = 1;
+  let mut k = rank - 1;
+  while k >= 0 {
+    h.stridesInline[k] = acc;
+    acc *= shape[k];
+    k -= 1;
+  }
+  k = 0;
+  while k < rank {
+    h.shapeInline[k] = shape[k];
+    k += 1;
+  }
+  return h;
+}
+
+// ------------------------------------------------------------ helpers ---
+
+/// The cell count of a shape, overflow-checked: a negative dimension or
+/// a product past i32 answers `BadShape` naming the position and the
+/// value. The caller's array is only read.
+fn cellCount(shape: Array[i32]) -> Result[i32, storage.NdError] {
+  let mut n = 1;
+  let mut k = 0;
+  while k < shape.len() {
+    let d = shape[k];
+    if d < 0 {
+      return Err(storage.NdError.BadShape(k, d));
+    }
+    if d != 0 {
+      let next = n * d;
+      if d != 0 && next / d != n {
+        return Err(storage.NdError.BadShape(k, n));
+      }
+      n = next;
+    }
+    k += 1;
+  }
+  return Ok(n);
+}
+
+/// The rank cap, surface-wide.
+fn rankInCap(rank: i32) -> bool {
+  return rank >= 0 && rank <= 8;
+}
+
+/// The flat offset of an index list under the handle's tables, with the
+/// negative-from-the-far-end law the index form carries: `-1` names the
+/// last cell along its axis, `-n - 1` refuses. Reads the inline fields;
+/// allocates nothing.
+fn flatOf[T: protocol.Cell](a: NdArray[T], indices: Array[i32]) -> Result[i32, storage.NdError] {
+  if indices.len() != a.rank {
+    return Err(storage.NdError.RankMismatch(a.rank, indices.len()));
+  }
+  let mut off = 0;
+  let mut k = 0;
+  while k < a.rank {
+    let mut ix = indices[k];
+    if ix < 0 {
+      ix += a.shapeInline[k];
+    }
+    if ix < 0 || ix >= a.shapeInline[k] {
+      return Err(storage.NdError.OutOfBounds(k, indices[k], a.shapeInline[k]));
+    }
+    off += ix * a.stridesInline[k];
+    k += 1;
+  }
+  return Ok(off);
+}
+
+/// A fresh handle over the same storage and offset with the tables
+/// copied: the one allocation every view name makes. Struct assignment
+/// aliases — the view names never edit the handle they were given.
+fn like[T: protocol.Cell](a: NdArray[T]) -> NdArray[T] {
+  let mut h = NdArray[T] {
+    storage: a.storage,
+    offset: a.offset,
+    rank: a.rank,
+    shapeInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
+  };
+  let mut k = 0;
+  while k < a.rank {
+    h.shapeInline[k] = a.shapeInline[k];
+    h.stridesInline[k] = a.stridesInline[k];
+    k += 1;
+  }
+  return h;
+}
+
+/// The handle's cells when they can be reached: the owning case's array,
+/// or the typed refusal for the shared case (a stale span names the
+/// staleness, a live one names the span law). Allocates nothing.
+#[cfg(threads)]
+fn cellsOf[T: protocol.Cell](a: NdArray[T]) -> Result[Array[T.Store], storage.NdError] {
+  match a.storage {
+    storage.NdStorage.Owning(buf) => return Ok(storage.bufferCells(buf)),
+    storage.NdStorage.Shared(span) => {
+      if !shared.spanLiveWords(storage.spanArena(span), storage.spanGeneration(span)) {
+        return Err(storage.NdError.SpanStale);
+      }
+      return Err(storage.NdError.NotPinnable);
+    }
+  }
+}
+
+#[cfg(not(threads))]
+fn cellsOf[T: protocol.Cell](a: NdArray[T]) -> Result[Array[T.Store], storage.NdError] {
+  match a.storage {
+    storage.NdStorage.Owning(buf) => return Ok(storage.bufferCells(buf)),
+    storage.NdStorage.Shared(_) => return Err(storage.NdError.NotPinnable),
+  }
+}
+
+/// Whether any axis of the handle carries a zero stride.
+fn hasZeroStride[T: protocol.Cell](a: NdArray[T]) -> bool {
+  let mut k = 0;
+  while k < a.rank {
+    if a.stridesInline[k] == 0 {
+      return true;
+    }
+    k += 1;
+  }
+  return false;
+}
+
+/// Whether the handle's window walks contiguous cells: the row-major
+/// canonical strides (the last axis one cell, each axis its tail's cell
+/// count). Reads the inline fields; allocates nothing.
+pub fn isContiguous[T: protocol.Cell](a: NdArray[T]) -> bool {
+  let mut k = a.rank - 1;
+  let mut acc = 1;
+  while k >= 0 {
+    if a.stridesInline[k] != acc {
+      return false;
+    }
+    acc *= a.shapeInline[k];
+    k -= 1;
+  }
+  return true;
+}
+
+/// The handle's cell count: the shape's row-major product, read off the
+/// inline tables.
+fn cellTotal[T: protocol.Cell](a: NdArray[T]) -> i32 {
+  let mut n = 1;
+  let mut k = 0;
+  while k < a.rank {
+    n *= a.shapeInline[k];
+    k += 1;
+  }
+  return n;
+}
+
+/// Whether any axis of the handle has length zero.
+fn hasEmptyAxis[T: protocol.Cell](a: NdArray[T]) -> bool {
+  let mut k = 0;
+  while k < a.rank {
+    if a.shapeInline[k] == 0 {
+      return true;
+    }
+    k += 1;
+  }
+  return false;
+}
+
+// -------------------------------------------------------- constructors ---
+
+/// Build a handle over a fresh owning buffer copied once from the cells:
+/// the buffer law's copy in. The cells arrive in the row's STORE type —
+/// the plain rows' own element array, a byte-stored row's packed bytes.
+/// A rank above the cap of 8, a negative dimension or an overflowing
+/// product answers `BadShape`; a shape whose cell count disagrees with
+/// the data answers `SizeMismatch`. Allocates the cell copy and the
+/// handle, and nothing else.
+pub fn from[T: protocol.Cell](cells: Array[T.Store], shape: Array[i32]) -> Result[NdArray[T], storage.NdError] {
+  if !rankInCap(shape.len()) {
+    return Err(storage.NdError.BadShape(shape.len(), 8));
+  }
+  let n = cellCount(shape)?;
+  if n != cells.len() {
+    return Err(storage.NdError.SizeMismatch(n, cells.len()));
+  }
+  let mut buf: Array[T.Store] = Array.new();
+  let mut i = 0;
+  while i < n {
+    buf.push(cells[i]);
+    i += 1;
+  }
+  return Ok(owningFrame[T](buf, shape.len(), shape));
+}
+
+/// Build a handle over a fresh owning buffer of `shape` filled with `v`:
+/// the constant fill the zero-stride law names the one bulk write a
+/// broadcast view may take — here at construction, where the buffer is
+/// the library's own.
+pub fn filled[T: protocol.Cell](v: T, shape: Array[i32]) -> Result[NdArray[T], storage.NdError] {
+  if !rankInCap(shape.len()) {
+    return Err(storage.NdError.BadShape(shape.len(), 8));
+  }
+  let n = cellCount(shape)?;
+  let mut buf: Array[T.Store] = Array.new();
+  let mut i = 0;
+  while i < n {
+    buf.push(v);
+    i += 1;
+  }
+  return Ok(owningFrame[T](buf, shape.len(), shape));
+}
+
+/// Build a handle over a shared span: one buffer with a shape, its bytes
+/// the shared arena handed out. The span's byte length must equal the
+/// shape's cell count times the cell width (`SizeMismatch` naming both);
+/// the handle's lifetime is the arena's law. The cell doors answer the
+/// typed error — see the module's shared-case note.
+pub fn fromShared[T: protocol.Cell](span: storage.NdSpan, shape: Array[i32]) -> Result[NdArray[T], storage.NdError] {
+  if !rankInCap(shape.len()) {
+    return Err(storage.NdError.BadShape(shape.len(), 8));
+  }
+  let n = cellCount(shape)?;
+  if storage.spanLen(span) != n * T.WIDTH {
+    return Err(storage.NdError.SizeMismatch(n * T.WIDTH, storage.spanLen(span)));
+  }
+  return Ok(frame(storage.NdStorage.Shared(span), 0, shape.len(), shape, contiguousOf(shape)));
+}
+
+/// The canonical contiguous strides of a shape, row-major, as a fresh
+/// array: construction-side only — the view names compute strides
+/// straight into their inline tables and allocate nothing.
+fn contiguousOf(shape: Array[i32]) -> Array[i32] {
+  let mut s: Array[i32] = Array.new();
+  let mut acc = 1;
+  let mut k = shape.len() - 1;
+  while k >= 0 {
+    s.insert(0, acc);
+    acc *= shape[k];
+    k -= 1;
+  }
+  return s;
+}
+
+// ------------------------------------------------------------- readers ---
+
+/// The handle's rank: the axis count the inline tables carry.
+pub fn rank[T: protocol.Cell](a: NdArray[T]) -> i32 {
+  return a.rank;
+}
+
+/// The handle's shape, one length per axis, row-major order (a fresh
+/// array — the caller owns it).
+pub fn shape[T: protocol.Cell](a: NdArray[T]) -> Array[i32] {
+  let mut out: Array[i32] = Array.new();
+  let mut k = 0;
+  while k < a.rank {
+    out.push(a.shapeInline[k]);
+    k += 1;
+  }
+  return out;
+}
+
+/// The handle's strides, in elements, per axis (a fresh array — the
+/// caller owns it). A zero stride is the broadcast law's, a negative one
+/// the reversal's.
+pub fn strides[T: protocol.Cell](a: NdArray[T]) -> Array[i32] {
+  let mut out: Array[i32] = Array.new();
+  let mut k = 0;
+  while k < a.rank {
+    out.push(a.stridesInline[k]);
+    k += 1;
+  }
+  return out;
+}
+
+/// The length along one axis, negative counting from the far end
+/// (`-1` is the last axis). A position outside `-rank..rank-1` answers
+/// the typed error.
+pub fn dim[T: protocol.Cell](a: NdArray[T], axis: i32) -> Result[i32, storage.NdError] {
+  let mut ax = axis;
+  if ax < 0 {
+    ax += a.rank;
+  }
+  if ax < 0 || ax >= a.rank {
+    return Err(storage.NdError.BadAxis(axis));
+  }
+  return Ok(a.shapeInline[ax]);
+}
+
+/// The handle's cell count: the shape's row-major product.
+pub fn len[T: protocol.Cell](a: NdArray[T]) -> i32 {
+  return cellTotal(a);
+}
+
+/// Whether the handle walks a zero stride on any axis (a broadcast view):
+/// readable everywhere, bulk-writable only by the constant fill.
+pub fn isBroadcast[T: protocol.Cell](a: NdArray[T]) -> bool {
+  return hasZeroStride(a);
+}
+
+// ------------------------------------------------------ cell access ---
+
+/// The typed read at an index list: the negative-from-the-far-end law per
+/// axis, out of range the typed error naming the axis, the index and the
+/// length.
+pub fn get[T: protocol.Cell](a: NdArray[T], indices: Array[i32]) -> Result[T, storage.NdError] {
+  let cells = cellsOf(a)?;
+  let off = flatOf(a, indices)?;
+  return Ok(T.load(cells, a.offset + off));
+}
+
+/// The typed write at an index list through a writable binding: the same
+/// law the read carries. A write through any handle is visible through
+/// every handle over the buffer — the alias law.
+pub fn set[T: protocol.Cell](mut a: NdArray[T], indices: Array[i32], v: T) -> Result[unit, storage.NdError] {
+  let cells = cellsOf(a)?;
+  let off = flatOf(a, indices)?;
+  T.store(cells, a.offset + off, v);
+  return Ok(());
+}
+
+/// The constant fill: every cell receives the same value. The one bulk
+/// write a broadcast view may take — every repeated cell receives the
+/// same value, so the answer cannot depend on the write order.
+pub fn fill[T: protocol.Cell](mut a: NdArray[T], v: T) -> Result[unit, storage.NdError] {
+  let cells = cellsOf(a)?;
+  if cellTotal(a) == 0 {
+    return Ok(());
+  }
+  let mut idx: Array[i32] = Array.new();
+  let mut k = 0;
+  while k < a.rank {
+    idx.push(0);
+    k += 1;
+  }
+  if a.rank == 0 {
+    T.store(cells, a.offset, v);
+    return Ok(());
+  }
+  let mut done = false;
+  while !done {
+    let mut off = a.offset;
+    let mut ax = 0;
+    while ax < a.rank {
+      off += idx[ax] * a.stridesInline[ax];
+      ax += 1;
+    }
+    T.store(cells, off, v);
+    let mut w = a.rank - 1;
+    done = true;
+    while w >= 0 {
+      if a.shapeInline[w] <= 0 {
+        w -= 1;
+        continue;
+      }
+      idx[w] += 1;
+      if idx[w] < a.shapeInline[w] {
+        done = false;
+        break;
+      }
+      idx[w] = 0;
+      w -= 1;
+    }
+  }
+  return Ok(());
+}
+
+/// Copy `src`'s cells into `a` through a writable binding: the
+/// same-index elementwise form (defined cell by cell). Shapes must match
+/// exactly; a zero stride on any of `a`'s axes would make the answer
+/// depend on the write order, so it refuses with `ZeroStrideWrite`
+/// naming the axis.
+pub fn assign[T: protocol.Cell](mut a: NdArray[T], src: NdArray[T]) -> Result[unit, storage.NdError] {
+  if a.rank != src.rank {
+    return Err(storage.NdError.RankMismatch(a.rank, src.rank));
+  }
+  let mut k = 0;
+  while k < a.rank {
+    if a.shapeInline[k] != src.shapeInline[k] {
+      return Err(storage.NdError.ShapeMismatch(k, a.shapeInline[k], src.shapeInline[k]));
+    }
+    k += 1;
+  }
+  if hasZeroStride(a) {
+    let mut zb = 0;
+    while zb < a.rank {
+      if a.stridesInline[zb] == 0 {
+        return Err(storage.NdError.ZeroStrideWrite(zb));
+      }
+      zb += 1;
+    }
+  }
+  if cellTotal(a) == 0 {
+    return Ok(());
+  }
+  let cells = cellsOf(a)?;
+  let srcCells = cellsOf(src)?;
+  let mut idx: Array[i32] = Array.new();
+  k = 0;
+  while k < a.rank {
+    idx.push(0);
+    k += 1;
+  }
+  if a.rank == 0 {
+    T.store(cells, a.offset, T.load(srcCells, src.offset));
+    return Ok(());
+  }
+  let mut done = false;
+  while !done {
+    let mut offA = a.offset;
+    let mut offS = src.offset;
+    let mut ax = 0;
+    while ax < a.rank {
+      offA += idx[ax] * a.stridesInline[ax];
+      offS += idx[ax] * src.stridesInline[ax];
+      ax += 1;
+    }
+    T.store(cells, offA, T.load(srcCells, offS));
+    let mut w = a.rank - 1;
+    done = true;
+    while w >= 0 {
+      if a.shapeInline[w] <= 0 {
+        w -= 1;
+        continue;
+      }
+      idx[w] += 1;
+      if idx[w] < a.shapeInline[w] {
+        done = false;
+        break;
+      }
+      idx[w] = 0;
+      w -= 1;
+    }
+  }
+  return Ok(());
+}
+
+// --------------------------------------------------------------- views ---
+// Every name below answers in O(1) and allocates exactly one object —
+// the handle: the storage slot moves over untouched, the tables are
+// rewritten inline, and no scratch array exists. The allocation pin runs
+// over this block.
+
+/// One row as a rank-(rank−1) view sharing the buffer: the offset moves
+/// along the first axis, the tables drop it. A bad `i` answers the typed
+/// error.
+pub fn row[T: protocol.Cell](a: NdArray[T], i: i32) -> Result[NdArray[T], storage.NdError] {
+  if a.rank < 1 {
+    return Err(storage.NdError.BadAxis(0));
+  }
+  let mut r = i;
+  if r < 0 {
+    r += a.shapeInline[0];
+  }
+  if r < 0 || r >= a.shapeInline[0] {
+    return Err(storage.NdError.OutOfBounds(0, i, a.shapeInline[0]));
+  }
+  let mut h = like(a);
+  h.offset = a.offset + r * a.stridesInline[0];
+  h.rank = a.rank - 1;
+  let mut k = 1;
+  while k < a.rank {
+    h.shapeInline[k - 1] = a.shapeInline[k];
+    h.stridesInline[k - 1] = a.stridesInline[k];
+    k += 1;
+  }
+  return Ok(h);
+}
+
+/// One column as a rank-1 view whose one axis walks the first axis's
+/// stride (the record's law: stride `shape[0]` on its one axis); the
+/// offset moves along the last axis. A bad `j` answers the typed error.
+pub fn col[T: protocol.Cell](a: NdArray[T], j: i32) -> Result[NdArray[T], storage.NdError] {
+  if a.rank < 1 {
+    return Err(storage.NdError.BadAxis(a.rank - 1));
+  }
+  let last = a.rank - 1;
+  let mut jj = j;
+  if jj < 0 {
+    jj += a.shapeInline[last];
+  }
+  if jj < 0 || jj >= a.shapeInline[last] {
+    return Err(storage.NdError.OutOfBounds(last, j, a.shapeInline[last]));
+  }
+  let mut h = like(a);
+  h.offset = a.offset + jj * a.stridesInline[last];
+  h.rank = 1;
+  h.shapeInline[0] = a.shapeInline[0];
+  h.stridesInline[0] = a.stridesInline[0];
+  return Ok(h);
+}
+
+/// All axes reversed, O(1), never copies.
+pub fn transpose[T: protocol.Cell](a: NdArray[T]) -> NdArray[T] {
+  let mut h = like(a);
+  let mut lo = 0;
+  let mut hi = a.rank - 1;
+  while lo < hi {
+    let s = a.shapeInline[lo];
+    let t = a.stridesInline[lo];
+    h.shapeInline[lo] = a.shapeInline[hi];
+    h.stridesInline[lo] = a.stridesInline[hi];
+    h.shapeInline[hi] = s;
+    h.stridesInline[hi] = t;
+    lo += 1;
+    hi -= 1;
+  }
+  return h;
+}
+
+/// The axes permuted as given (a permutation of `0..rank`); a list of the
+/// wrong length answers `RankMismatch`, a member outside the axes or
+/// repeated answers `BadAxis`. The caller's list is only read.
+pub fn permuteAxes[T: protocol.Cell](a: NdArray[T], axes: Array[i32]) -> Result[NdArray[T], storage.NdError] {
+  if axes.len() != a.rank {
+    return Err(storage.NdError.RankMismatch(a.rank, axes.len()));
+  }
+  let mut k = 0;
+  while k < axes.len() {
+    let ax = axes[k];
+    if ax < 0 || ax >= a.rank {
+      return Err(storage.NdError.BadAxis(ax));
+    }
+    let mut s = 0;
+    while s < k {
+      if axes[s] == ax {
+        return Err(storage.NdError.BadAxis(ax));
+      }
+      s += 1;
+    }
+    k += 1;
+  }
+  let mut h = like(a);
+  k = 0;
+  while k < axes.len() {
+    h.shapeInline[k] = a.shapeInline[axes[k]];
+    h.stridesInline[k] = a.stridesInline[axes[k]];
+    k += 1;
+  }
+  return Ok(h);
+}
+
+/// Two axes exchanged; a bad axis answers the typed error.
+pub fn swapAxes[T: protocol.Cell](a: NdArray[T], i: i32, j: i32) -> Result[NdArray[T], storage.NdError] {
+  if i < 0 || i >= a.rank {
+    return Err(storage.NdError.BadAxis(i));
+  }
+  if j < 0 || j >= a.rank {
+    return Err(storage.NdError.BadAxis(j));
+  }
+  let mut h = like(a);
+  h.shapeInline[i] = a.shapeInline[j];
+  h.stridesInline[i] = a.stridesInline[j];
+  h.shapeInline[j] = a.shapeInline[i];
+  h.stridesInline[j] = a.stridesInline[i];
+  return Ok(h);
+}
+
+/// Zero strides where the shape stretches: the broadcasting law's view
+/// form. A shape the broadcasting law cannot resolve — aligned from the
+/// trailing axis, each axis pair equal or the handle's one, the handle's
+/// missing leading axes acting as 1 — answers `ShapeMismatch` naming the
+/// first offending axis and both lengths; a rank above the cap answers
+/// `BadShape` carrying the rank and the cap.
+pub fn broadcastTo[T: protocol.Cell](a: NdArray[T], shape: Array[i32]) -> Result[NdArray[T], storage.NdError] {
+  if !rankInCap(shape.len()) {
+    return Err(storage.NdError.BadShape(shape.len(), 8));
+  }
+  if shape.len() < a.rank {
+    return Err(storage.NdError.ShapeMismatch(0, shape.len(), a.rank));
+  }
+  let lead = shape.len() - a.rank;
+  let mut h = NdArray[T] {
+    storage: a.storage,
+    offset: a.offset,
+    rank: shape.len(),
+    shapeInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
+  };
+  let mut k = 0;
+  while k < lead {
+    h.shapeInline[k] = shape[k];
+    h.stridesInline[k] = 0;
+    k += 1;
+  }
+  let mut ax = a.rank - 1;
+  while ax >= 0 {
+    let t = lead + ax;
+    let mine = a.shapeInline[ax];
+    let want = shape[t];
+    if want == mine {
+      h.shapeInline[t] = want;
+      h.stridesInline[t] = a.stridesInline[ax];
+    } else {
+      if mine == 1 {
+        h.shapeInline[t] = want;
+        h.stridesInline[t] = 0;
+      } else {
+        return Err(storage.NdError.ShapeMismatch(t, want, mine));
+      }
+    }
+    ax -= 1;
+  }
+  return Ok(h);
+}
+
+/// All size-1 axes removed, O(1).
+pub fn squeeze[T: protocol.Cell](a: NdArray[T]) -> NdArray[T] {
+  let mut h = like(a);
+  let mut w = 0;
+  let mut k = 0;
+  while k < a.rank {
+    if a.shapeInline[k] != 1 {
+      h.shapeInline[w] = a.shapeInline[k];
+      h.stridesInline[w] = a.stridesInline[k];
+      w += 1;
+    }
+    k += 1;
+  }
+  h.rank = w;
+  return h;
+}
+
+/// One size-1 axis inserted at `axis` (`0..rank`); a bad position or a
+/// rank that would pass the cap answers the typed error.
+pub fn expandDims[T: protocol.Cell](a: NdArray[T], axis: i32) -> Result[NdArray[T], storage.NdError] {
+  if axis < 0 || axis > a.rank {
+    return Err(storage.NdError.BadAxis(axis));
+  }
+  if a.rank + 1 > 8 {
+    return Err(storage.NdError.BadShape(a.rank + 1, 8));
+  }
+  let mut h = like(a);
+  let mut k = a.rank;
+  while k > axis {
+    h.shapeInline[k] = a.shapeInline[k - 1];
+    h.stridesInline[k] = a.stridesInline[k - 1];
+    k -= 1;
+  }
+  h.shapeInline[axis] = 1;
+  h.stridesInline[axis] = 0;
+  h.rank = a.rank + 1;
+  return Ok(h);
+}
+
+/// The sub-shape at `start` carrying `size` cells per axis: the tables
+/// keep their strides, the offset moves to `start`. A list of the wrong
+/// length answers `RankMismatch`; an out-of-range start or size answers
+/// the typed error naming the axis, the index and the length. The
+/// caller's lists are only read.
+pub fn window[T: protocol.Cell](a: NdArray[T], start: Array[i32], size: Array[i32]) -> Result[NdArray[T], storage.NdError] {
+  if start.len() != a.rank || size.len() != a.rank {
+    return Err(storage.NdError.RankMismatch(a.rank, start.len()));
+  }
+  let mut off = a.offset;
+  let mut k = 0;
+  while k < a.rank {
+    let mut s = start[k];
+    if s < 0 {
+      s += a.shapeInline[k];
+    }
+    if s < 0 || s >= a.shapeInline[k] {
+      return Err(storage.NdError.OutOfBounds(k, start[k], a.shapeInline[k]));
+    }
+    if size[k] < 0 || s + size[k] > a.shapeInline[k] {
+      return Err(storage.NdError.OutOfBounds(k, size[k], a.shapeInline[k]));
+    }
+    off += s * a.stridesInline[k];
+    k += 1;
+  }
+  let mut h = like(a);
+  h.offset = off;
+  k = 0;
+  while k < a.rank {
+    h.shapeInline[k] = size[k];
+    k += 1;
+  }
+  return Ok(h);
+}
+
+/// That axis's stride negated: the reversal view. A bad axis answers the
+/// typed error.
+pub fn flip[T: protocol.Cell](a: NdArray[T], axis: i32) -> Result[NdArray[T], storage.NdError] {
+  if axis < 0 || axis >= a.rank {
+    return Err(storage.NdError.BadAxis(axis));
+  }
+  let mut h = like(a);
+  h.offset = a.offset + (a.shapeInline[axis] - 1) * a.stridesInline[axis];
+  h.stridesInline[axis] = -a.stridesInline[axis];
+  return Ok(h);
+}
+
+/// A view when the handle is contiguous, `NotContiguous` naming
+/// `reshapeCopy` otherwise; the new shape's cell count must equal the
+/// old's, its rank the cap. The tables recompute for the new shape, the
+/// offset unchanged — still exactly one allocation.
+pub fn reshape[T: protocol.Cell](a: NdArray[T], shape: Array[i32]) -> Result[NdArray[T], storage.NdError] {
+  if !rankInCap(shape.len()) {
+    return Err(storage.NdError.BadShape(shape.len(), 8));
+  }
+  let n = cellCount(shape)?;
+  if n != cellTotal(a) {
+    return Err(storage.NdError.SizeMismatch(n, cellTotal(a)));
+  }
+  if !isContiguous(a) {
+    return Err(storage.NdError.NotContiguous);
+  }
+  let mut h = like(a);
+  h.rank = shape.len();
+  let mut acc = 1;
+  let mut k = shape.len() - 1;
+  while k >= 0 {
+    h.stridesInline[k] = acc;
+    acc *= shape[k];
+    k -= 1;
+  }
+  k = 0;
+  while k < shape.len() {
+    h.shapeInline[k] = shape[k];
+    k += 1;
+  }
+  return Ok(h);
+}
+
+/// The materializer every copy name rides: walk the handle's cells in its
+/// own row-major order into a fresh buffer and answer a contiguous
+/// owning handle over the given shape. One cell buffer, one handle, and
+/// the O(rank) index scratch — the documented copy cost.
+fn materialize[T: protocol.Cell](a: NdArray[T], shape: Array[i32]) -> Result[NdArray[T], storage.NdError] {
+  let cells = cellsOf(a)?;
+  let n = cellTotal(a);
+  let mut buf: Array[T.Store] = Array.new();
+  if a.rank == 0 {
+    buf.push(T.load(cells, a.offset));
+  } else {
+    if hasEmptyAxis(a) {
+      return Ok(owningFrame[T](buf, shape.len(), shape));
+    }
+    if isContiguous(a) {
+      let mut i = 0;
+      while i < n {
+        buf.push(T.load(cells, a.offset + i));
+        i += 1;
+      }
+    } else {
+      let mut idx: Array[i32] = Array.new();
+      let mut k = 0;
+      while k < a.rank {
+        idx.push(0);
+        k += 1;
+      }
+      let mut done = false;
+      while !done {
+        let mut off = a.offset;
+        let mut ax = 0;
+        while ax < a.rank {
+          off += idx[ax] * a.stridesInline[ax];
+          ax += 1;
+        }
+        buf.push(T.load(cells, off));
+        let mut w = a.rank - 1;
+        done = true;
+        while w >= 0 {
+          if a.shapeInline[w] <= 0 {
+            w -= 1;
+            continue;
+          }
+          idx[w] += 1;
+          if idx[w] < a.shapeInline[w] {
+            done = false;
+            break;
+          }
+          idx[w] = 0;
+          w -= 1;
+        }
+      }
+    }
+  }
+  return Ok(owningFrame[T](buf, shape.len(), shape));
+}
+
+/// A fresh contiguous array of the new shape, cells copied in row-major
+/// order, from any input view — the copy twin the view form names.
+pub fn reshapeCopy[T: protocol.Cell](a: NdArray[T], shape: Array[i32]) -> Result[NdArray[T], storage.NdError] {
+  if !rankInCap(shape.len()) {
+    return Err(storage.NdError.BadShape(shape.len(), 8));
+  }
+  let n = cellCount(shape)?;
+  if n != cellTotal(a) {
+    return Err(storage.NdError.SizeMismatch(n, cellTotal(a)));
+  }
+  return materialize(a, shape);
+}
+
+/// The whole handle as a rank-1 view; non-contiguous answers
+/// `NotContiguous` naming `flatten`. Still exactly one allocation.
+pub fn ravel[T: protocol.Cell](a: NdArray[T]) -> Result[NdArray[T], storage.NdError] {
+  if !isContiguous(a) {
+    return Err(storage.NdError.NotContiguous);
+  }
+  let mut h = like(a);
+  h.rank = 1;
+  h.shapeInline[0] = cellTotal(a);
+  h.stridesInline[0] = 1;
+  return Ok(h);
+}
+
+/// A fresh contiguous rank-1 array, always copies — from any view.
+pub fn flatten[T: protocol.Cell](a: NdArray[T]) -> Result[NdArray[T], storage.NdError] {
+  let mut one: Array[i32] = Array.new();
+  one.push(cellTotal(a));
+  return materialize(a, one);
+}
+
+/// An independent array of the same shape (the clone law's named form):
+/// always copies, from any view.
+pub fn copy[T: protocol.Cell](a: NdArray[T]) -> Result[NdArray[T], storage.NdError] {
+  return materialize(a, shape(a));
+}
+
+/// The cells as the element array, one copy out, in the handle's own
+/// row-major order (a fresh array — the caller owns it).
+pub fn toArray[T: protocol.Cell](a: NdArray[T]) -> Result[Array[T], storage.NdError] {
+  let cells = cellsOf(a)?;
+  let mut out: Array[T] = Array.new();
+  if a.rank == 0 {
+    out.push(T.load(cells, a.offset));
+    return Ok(out);
+  }
+  if hasEmptyAxis(a) {
+    return Ok(out);
+  }
+  let n = cellTotal(a);
+  if isContiguous(a) {
+    let mut i = 0;
+    while i < n {
+      out.push(T.load(cells, a.offset + i));
+      i += 1;
+    }
+    return Ok(out);
+  }
+  let mut idx: Array[i32] = Array.new();
+  let mut k = 0;
+  while k < a.rank {
+    idx.push(0);
+    k += 1;
+  }
+  let mut done = false;
+  while !done {
+    let mut off = a.offset;
+    let mut ax = 0;
+    while ax < a.rank {
+      off += idx[ax] * a.stridesInline[ax];
+      ax += 1;
+    }
+    out.push(T.load(cells, off));
+    let mut w = a.rank - 1;
+    done = true;
+    while w >= 0 {
+      if a.shapeInline[w] <= 0 {
+        w -= 1;
+        continue;
+      }
+      idx[w] += 1;
+      if idx[w] < a.shapeInline[w] {
+        done = false;
+        break;
+      }
+      idx[w] = 0;
+      w -= 1;
+    }
+  }
+  return Ok(out);
+}
+
+// ------------------------------------------------- the borrowing doors ---
+// The door for a loop that hands rows to kernels. The buffer parameter is
+// the slice law's root: the caller reaches it through the storage match
+// (the storage type is surface — `NdStorage.Owning(buf)` names the
+// buffer, `NdStorage.Shared(_)` is the arm where the typed refusal
+// belongs, because workers may write the span and the threads arms are
+// its door), and the slice's life is that binding's scope. The laws at
+// every call site are the slice scope law's own: one door call per
+// buffer binding in a straight-line scope, a loop body a scope per
+// iteration, no temporary buffer — and the door allocates nothing. The
+// guard refusals raise the invariant trap, the first operand carrying
+// the refused law's error ordinal (7 = NotContiguous, 10 = buffer
+// mismatch, 4 = out of bounds): a non-contiguous window or a foreign
+// buffer handed to a kernel is the buffer law's own breakage, not an
+// answerable question.
+
+/// The whole contiguous run as a borrowing slice: allocates nothing, the
+/// buffer binding keeps the cells alive. Contiguity required — a
+/// non-contiguous handle raises the trap naming `NotContiguous` (the
+/// copy twin `flatten` is the cure); a buffer other than the handle's
+/// own raises the trap naming the mismatch.
+pub fn asSlice[T: protocol.Cell](buf: storage.NdBuffer[T], a: NdArray[T]) -> Slice[T.Store] {
+  checkBuffer(buf, a);
+  if !isContiguous(a) {
+    trap.raise(TrapKind.InvariantFailed, storage.errCode(storage.NdError.NotContiguous), a.rank, 0);
+  }
+  let n = cellTotal(a);
+  return buf.cells[a.offset .. a.offset + n];
+}
+
+/// One contiguous row as a borrowing slice: the row's own axes must walk
+/// canonical contiguous cells. The same laws `asSlice` carries; a bad
+/// `i` raises the trap naming the bound.
+pub fn rowSlice[T: protocol.Cell](buf: storage.NdBuffer[T], a: NdArray[T], i: i32) -> Slice[T.Store] {
+  checkBuffer(buf, a);
+  if a.rank < 1 {
+    trap.raise(TrapKind.InvariantFailed, storage.errCode(storage.NdError.BadAxis(0)), a.rank, 0);
+  }
+  let mut acc = 1;
+  let mut k = a.rank - 1;
+  let mut ok = true;
+  while k >= 1 {
+    if a.stridesInline[k] != acc {
+      ok = false;
+    }
+    acc *= a.shapeInline[k];
+    k -= 1;
+  }
+  if !ok {
+    trap.raise(TrapKind.InvariantFailed, storage.errCode(storage.NdError.NotContiguous), a.rank - 1, 0);
+  }
+  let mut r = i;
+  if r < 0 {
+    r += a.shapeInline[0];
+  }
+  if r < 0 || r >= a.shapeInline[0] {
+    trap.raise(TrapKind.InvariantFailed, storage.errCode(storage.NdError.OutOfBounds(0, i, a.shapeInline[0])), a.rank, 0);
+  }
+  let off = a.offset + r * a.stridesInline[0];
+  return buf.cells[off .. off + acc];
+}
+
+/// A contiguous window of the flat run as a borrowing slice: the same
+/// laws, the run's `start..start+len` cells; an out-of-range window
+/// raises the trap naming the bound.
+pub fn windowSlice[T: protocol.Cell](buf: storage.NdBuffer[T], a: NdArray[T], start: i32, sliceLen: i32) -> Slice[T.Store] {
+  checkBuffer(buf, a);
+  if !isContiguous(a) {
+    trap.raise(TrapKind.InvariantFailed, storage.errCode(storage.NdError.NotContiguous), a.rank, 0);
+  }
+  let n = cellTotal(a);
+  if start < 0 || sliceLen < 0 || start + sliceLen > n {
+    trap.raise(TrapKind.InvariantFailed, storage.errCode(storage.NdError.OutOfBounds(0, start, n)), a.rank, 0);
+  }
+  return buf.cells[a.offset + start .. a.offset + start + sliceLen];
+}
+
+/// The door's own guard: the buffer must be the handle's own. A mismatch
+/// raises the invariant trap carrying the `TagMismatch` ordinal — the
+/// caller's match arm that produced a foreign buffer is the bug the
+/// buffer law names.
+fn checkBuffer[T: protocol.Cell](buf: storage.NdBuffer[T], a: NdArray[T]) {
+  match a.storage {
+    storage.NdStorage.Owning(own) => {
+      if storage.bufferSerial(own) != storage.bufferSerial(buf) {
+        trap.raise(TrapKind.InvariantFailed, storage.errCode(storage.NdError.TagMismatch(0, 0)), a.rank, 0);
+      }
+    }
+    storage.NdStorage.Shared(_) => {
+      trap.raise(TrapKind.InvariantFailed, storage.errCode(storage.NdError.NotPinnable), a.rank, 0);
+    }
+  }
+}
+
+// --------------------------------------------------------- the pin door ---
+
+/// The host's long-lived view over the handle's buffer, for a host that
+/// must hold the bytes across calls: the host owns the handle until the
+/// paired release, nothing can resize, move or free the buffer, and the
+/// door copies nothing. Two arms under the cfg law — the build whose
+/// linear memory cannot detach the view (`fixed-memory`) answers the
+/// cells; a build that can detach answers `NotPinnable` naming the build
+/// flag. Over a shared handle both arms answer the same error naming the
+/// shared-span law: the host reaches a shared span directly.
+#[cfg(fixed-memory)]
+pub fn pin[T: protocol.Cell](a: NdArray[T]) -> Result[Array[T.Store], storage.NdError] {
+  let cells = cellsOf(a)?;
+  match a.storage {
+    storage.NdStorage.Shared(_) => return Err(storage.NdError.NotPinnable),
+    storage.NdStorage.Owning(_) => {},
+  }
+  return Ok(cells);
+}
+
+#[cfg(not(fixed-memory))]
+pub fn pin[T: protocol.Cell](a: NdArray[T]) -> Result[Array[T.Store], storage.NdError] {
+  let cells = cellsOf(a)?;
+  match a.storage {
+    storage.NdStorage.Shared(_) => return Err(storage.NdError.NotPinnable),
+    storage.NdStorage.Owning(_) => {},
+  }
+  return Err(storage.NdError.NotPinnable);
+}
+
+// ------------------------------------------------------ identity + eq ---
+
+/// Whether the two handles read and write the same buffer: equal
+/// allocation serials over the owning case; base, offset and length over
+/// the shared case. Never walks cells — the serial exists for identity
+/// only, and no surface reads it besides this name.
+pub fn sameBuffer[T: protocol.Cell](a: NdArray[T], b: NdArray[T]) -> bool {
+  match a.storage {
+    storage.NdStorage.Owning(bufA) => {
+      match b.storage {
+        storage.NdStorage.Owning(bufB) => return storage.bufferSerial(bufA) == storage.bufferSerial(bufB),
+        storage.NdStorage.Shared(_) => return false,
+      }
+    }
+    storage.NdStorage.Shared(spanA) => {
+      match b.storage {
+        storage.NdStorage.Shared(spanB) => {
+          return storage.spanBase(spanA) == storage.spanBase(spanB)
+            && a.offset == b.offset
+            && storage.spanLen(spanA) == storage.spanLen(spanB)
+            && storage.spanArena(spanA) == storage.spanArena(spanB);
+        }
+        storage.NdStorage.Owning(_) => return false,
+      }
+    }
+  }
+}
+
+/// Value equality: equal rank and shape first, then every cell equal by
+/// the element's own `==` (a NaN never equals, itself included — the IEEE
+/// law). Offsets and strides take no part, and no private field does — a
+/// pinned and an unpinned handle over equal cells are equal. The
+/// comparison walks the cells: O(cells), the documented cost. No ordering
+/// is written for the handle, so `<` refuses as it does for every
+/// unordered type. A handle whose cells cannot be reached (the shared
+/// case's typed refusals) never compares equal.
+impl[T: protocol.Cell] Eq for NdArray[T] {
+  fn eq(self, other: NdArray[T]) -> bool {
+    if self.rank != other.rank {
+      return false;
+    }
+    let mut k = 0;
+    while k < self.rank {
+      if self.shapeInline[k] != other.shapeInline[k] {
+        return false;
+      }
+      k += 1;
+    }
+    let selfCells = match cellsOf(self) {
+      Ok(c) => c,
+      Err(_) => return false,
+    };
+    let otherCells = match cellsOf(other) {
+      Ok(c) => c,
+      Err(_) => return false,
+    };
+    if cellTotal(self) == 0 {
+      return true;
+    }
+    if self.rank == 0 {
+      let a = T.load(selfCells, self.offset);
+      let b = T.load(otherCells, other.offset);
+      return a == b;
+    }
+    let mut idx: Array[i32] = Array.new();
+    let mut kk = 0;
+    while kk < self.rank {
+      idx.push(0);
+      kk += 1;
+    }
+    let mut done = false;
+    while !done {
+      let mut oa = self.offset;
+      let mut ob = other.offset;
+      let mut ax = 0;
+      while ax < self.rank {
+        oa += idx[ax] * self.stridesInline[ax];
+        ob += idx[ax] * other.stridesInline[ax];
+        ax += 1;
+      }
+      let a = T.load(selfCells, oa);
+      let b = T.load(otherCells, ob);
+      if !(a == b) {
+        return false;
+      }
+      let mut w = self.rank - 1;
+      done = true;
+      while w >= 0 {
+        if self.shapeInline[w] <= 0 {
+          w -= 1;
+          continue;
+        }
+        idx[w] += 1;
+        if idx[w] < self.shapeInline[w] {
+          done = false;
+          break;
+        }
+        idx[w] = 0;
+        w -= 1;
+      }
+    }
+    return true;
+  }
+}
+
+/// The clone law: an independent copy of the same shape — the viewed
+/// cells materialized in row-major order, a fresh buffer (never "the
+/// buffer"). One user `impl Clone` bounded by the cell protocol, the
+/// language's clone law unchanged. A dead span cannot materialize: the
+/// invariant trap names the law (the buffer cannot have died while a
+/// handle over it lives).
+impl[T: protocol.Cell] Clone for NdArray[T] {
+  fn clone(self) -> NdArray[T] {
+    match materialize(self, shape(self)) {
+      Ok(v) => return v,
+      Err(e) => {
+        trap.raise(TrapKind.InvariantFailed, storage.errCode(e), self.rank, 0);
+        return self;
+      }
+    }
+  }
+}

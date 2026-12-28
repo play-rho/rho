@@ -234,6 +234,42 @@ pub fn spanIsLive(span: NdSpan) -> bool {
   span.generation > atomic.loadI32(span.arena + 16)
 }
 
+/// The same liveness check over a span carried as words — the state
+/// block's base and the span's hand-out generation — for a caller whose
+/// storage slot names the span's own value type. The predicate is
+/// `spanIsLive`'s, word for word.
+#[cfg(threads)]
+pub fn spanLiveWords(arenaBase: i32, generation: i32) -> bool {
+  return generation > atomic.loadI32(arenaBase + 16);
+}
+
+/// The span's first byte's address, for the identity law the array
+/// package's `sameBuffer` carries (base, offset and length over the
+/// shared case).
+#[cfg(threads)]
+pub fn spanBase(span: NdSpan) -> i32 {
+  return span.base;
+}
+
+/// The span's byte length — the length the caller asked for, reserved
+/// rounded up to a multiple of 16.
+#[cfg(threads)]
+pub fn spanLen(span: NdSpan) -> i32 {
+  return span.byteLen;
+}
+
+/// The span's arena's base address: two spans of one arena answer equal.
+#[cfg(threads)]
+pub fn spanArena(span: NdSpan) -> i32 {
+  return span.arena;
+}
+
+/// The hand-out count the span was handed at — the staleness word.
+#[cfg(threads)]
+pub fn spanGeneration(span: NdSpan) -> i32 {
+  return span.generation;
+}
+
 // ------------------------------------------------------------ arena --
 
 /// The shared arena's handle: one address word — the state block's base —

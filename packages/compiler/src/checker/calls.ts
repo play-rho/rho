@@ -8,7 +8,7 @@ import {
   TypeExpr, CallExpr, Expr, FieldExpr, FnDecl, IdentExpr, PathExpr } from "../ast.js";
 import { mergeSpans, closestName, MAX_DIAGNOSTICS, Span } from "../span.js";
 import { statedRequires } from "../capabilities.js";
-import { FnSignature, RhoType, typeName } from "../types.js";
+import { FnSignature, isSlice, RhoType, typeName } from "../types.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { twoSegmentPathSpan } from "./naming-lints.js";
@@ -443,14 +443,26 @@ return class extends Base {
       if (fills !== undefined) this.defaultArgs.set(expr, fills);
     }
     const allArgs = fills !== undefined ? [...expr.args, ...fills] : expr.args;
+    // A slice-returning call's argument reads are observing reads of the
+    // region the returned view borrows: the door takes the owner binding
+    // without moving or freeing it, so a binding already rooted at an
+    // outer scope's root view may root this call's view too (the record's
+    // own voice: a loop body is a scope per iteration). The guard wraps
+    // exactly this call's argument checks and never crosses a closure.
+    const sliceReturnCall = isSlice(sig.returnType);
+    if (sliceReturnCall) this.sliceOwnerReadDepth++;
     const count = Math.min(allArgs.length, sig.params.length);
-    for (let i = 0; i < count; i++) {
-      const param = sig.params[i]!;
-      const argType = this.checkExpr(allArgs[i]!, param.type);
-      this.unify(argType, param.type, allArgs[i]!.span, `argument ${i + 1} of '${name}'`, allArgs[i]!);
-    }
-    for (let i = count; i < allArgs.length; i++) {
-      this.checkExpr(allArgs[i]!, undefined);
+    try {
+      for (let i = 0; i < count; i++) {
+        const param = sig.params[i]!;
+        const argType = this.checkExpr(allArgs[i]!, param.type);
+        this.unify(argType, param.type, allArgs[i]!.span, `argument ${i + 1} of '${name}'`, allArgs[i]!);
+      }
+      for (let i = count; i < allArgs.length; i++) {
+        this.checkExpr(allArgs[i]!, undefined);
+      }
+    } finally {
+      if (sliceReturnCall) this.sliceOwnerReadDepth--;
     }
     // The caller's half of the slice-return law: the result view's
     // owner scope rides the owner arguments, and the owner bindings freeze
