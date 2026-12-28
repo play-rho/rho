@@ -6,6 +6,7 @@
  *        [--wasmtimeRounds 3] [--families a,b] [--ops x,y] [--skipWasmtime]
  *        [--smoke] [--plant <cfg-substring>] [--out <dir>]
  *        [--contractOnly <record.json>] [--check <record.json>]
+ *        [--verdict <record.json>] [--plant <cfg-substring>]
  *
  * What one run answers, in order:
  *
@@ -32,6 +33,18 @@
  *    measurements (perf-contract.json + perf-contract.md), with every
  *    promise row marked by the group's rule and every promise miss
  *    either carrying its gap tag or filed as a finding.
+ *
+ * The verdict mode (`--verdict <record.json>`) is the consumption side
+ * of all of it and the release gate's path: it loads a committed
+ * record, regenerates the contract from it (never from the committed
+ * table files), judges the promise rows by the group's rule, and
+ * prints one tally line the gate's verify reads. No measurement, no
+ * machine gate, no compiler build — the record on disk is the whole
+ * input — so the gate could not run only when the record cannot be
+ * read, and that reads red, never green. With `--plant <cfg-substring>`
+ * the named readings' scalar arm scales 1.5x in memory before the
+ * judgment: the planted breach the gate must turn red (the proof rides
+ * in tools/release-gates.test.mjs).
  *
  * Everything a lane launches runs under the memory-bounded runner:
  *   python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 \
@@ -70,6 +83,7 @@ const args = parseArgs({
     out: { type: "string", default: join(REPO, "lab/results") },
     contractOnly: { type: "string", default: "" },
     check: { type: "string", default: "" },
+    verdict: { type: "string", default: "" },
     resume: { type: "string", default: "" },
     wasmtimeOnly: { type: "string", default: "" },
   },
@@ -88,6 +102,43 @@ const OUT = resolve(args.values.out);
 // reach it.
 const wasmCache = new Map();
 const loadStart = osMod.loadavg();
+
+// --verdict: the promise floors judged from a committed record — the
+// release gate's verdict path. It sits before the compiler import on
+// purpose: the record on disk is the whole input, so the mode needs no
+// built tree, no measurement and no machine gate (the calibration and
+// saturation refusals below guard readings, not judgments over
+// committed ones). The output ends in ONE tally line the gate's verify
+// reads — `PROMISE rows=<n> pass=<p> miss=<m> unmeasured=<u>
+// findings=<f>` — with a `promise-miss`/`promise-unmeasured` line per
+// missed floor naming its row. Exit 0 whenever the tally prints (the
+// tally is the truth; the gate is the judge), 1 when the record cannot
+// be read: an unrun gate is red, never green.
+if (args.values.verdict) {
+  const { generate, judgePromises } = await import(pathToFileURL(join(LAB, "contract.mjs")).href);
+  const recordPath = resolve(args.values.verdict);
+  let record;
+  try {
+    record = JSON.parse(readFileSync(recordPath, "utf8"));
+  } catch (e) {
+    process.stdout.write(`VERDICT-UNREADABLE: the census record cannot be read at ${recordPath} (${e.message}) — an unrun gate is red, never green\n`);
+    process.exit(1);
+  }
+  if (!record.families || Object.keys(record.families).length === 0) {
+    process.stdout.write(`VERDICT-UNREADABLE: the record at ${recordPath} carries no families — an unrun gate is red, never green\n`);
+    process.exit(1);
+  }
+  if (args.values.plant) {
+    const rows = applyPlant(record, args.values.plant);
+    log(`plant: '${args.values.plant}' scaled ${rows} reading(s)' scalar arm 1.5x in memory (nothing written to disk)`);
+  }
+  const judged = generate(record);
+  const v = judgePromises(judged.contract.rows);
+  log(`verdict: ${recordPath} (measured ${record.date ?? "unknown date"}, ${Object.keys(record.families).length} families)`);
+  for (const line of v.lines) log(line);
+  log(`PROMISE rows=${judged.contract.rows.length} pass=${v.pass.length} miss=${v.miss.length} unmeasured=${v.unmeasured.length} findings=${(judged.contract.findings ?? []).length}`);
+  process.exit(0);
+}
 
 const compiler = await import(pathToFileURL(join(REPO, "packages/compiler/dist/src/index.js")).href);
 const { diskResolver } = await import(pathToFileURL(join(REPO, "tools/import-resolver.mjs")).href);
@@ -511,19 +562,8 @@ if (!args.values.skipWasmtime && !SMOKE) {
 if (args.values.plant) {
   // One switch forces a named row's scalar arm slower in the record —
   // the planted breach the gate must read red.
-  const needle = args.values.plant;
-  let planted = 0;
-  for (const fam of Object.values(record.families)) {
-    for (const [cfgId, mins] of Object.entries(fam.mins ?? {})) {
-      if (cfgId.includes(needle) && Number.isFinite(mins.off)) {
-        mins.off = mins.off * 1.5;
-        mins.planted = true;
-        planted += 1;
-      }
-    }
-  }
-  record.plant = { needle, rows: planted, note: "the named rows' scalar arm is scaled 1.5x in this record — the contract must read them red" };
-  log(`  planted breach on ${planted} rows matching '${needle}'`);
+  const planted = applyPlant(record, args.values.plant);
+  log(`  planted breach on ${planted} rows matching '${args.values.plant}'`);
 }
 
 // ------------------------------------------------------------ host boundary --
@@ -568,4 +608,27 @@ function writeContractFiles(dir, regenerated) {
   writeFileSync(join(dir, "perf-contract.md"), regenerated.markdown);
   log(`wrote ${join(dir, "perf-contract.json")}`);
   log(`wrote ${join(dir, "perf-contract.md")}`);
+}
+
+/** The plant: scale a named config's scalar-arm reading 1.5x in the
+ * record and mark it — the planted breach the gate must read red. The
+ * needle is a cfgId substring, so one spelling (the named kernel at one
+ * size) plants exactly; the whole-census mode passes a family-wide
+ * needle when it wants the band. Nothing is written to disk: the
+ * verdict mode applies this to the loaded record in memory, and the
+ * full-census mode applies it to the measured record before the final
+ * write. Returns the count of planted readings. */
+function applyPlant(record, needle) {
+  let planted = 0;
+  for (const fam of Object.values(record.families)) {
+    for (const [cfgId, mins] of Object.entries(fam.mins ?? {})) {
+      if (cfgId.includes(needle) && Number.isFinite(mins.off)) {
+        mins.off = mins.off * 1.5;
+        mins.planted = true;
+        planted += 1;
+      }
+    }
+  }
+  record.plant = { needle, rows: planted, note: "the named rows' scalar arm is scaled 1.5x in this record — the contract must read them red" };
+  return planted;
 }

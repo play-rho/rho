@@ -355,6 +355,62 @@ export function generate(record) {
   return { contract, markdown: renderMarkdown(contract) };
 }
 
+/**
+ * The promise judgment over generated contract rows: the two promise
+ * floors hold the cut, so a row stands only when its parity verdict
+ * reads pass and — for a row whose declaration promises a gain — its
+ * gain verdict reads pass too. Every row lands in exactly one bucket:
+ * "pass", "miss" (a promised floor read miss) or "unmeasured" (a
+ * promised floor had no reading — the gate that consumes this never
+ * skips a row, so unmeasured is a failure state, not a skip). The
+ * returned lines name every missed floor per row (the failure text the
+ * release gate enumerates); planted rows carry the harness's
+ * `miss (planted)` mark so a planted breach names itself.
+ */
+export function judgePromises(rows) {
+  const pass = [];
+  const miss = [];
+  const unmeasured = [];
+  const lines = [];
+  for (const r of rows) {
+    const where = `${r.family}/${r.op} bulk n=${r.bulk}`;
+    const parity = r.verdicts.parity;
+    const gain = r.verdicts.gain;
+    const rowMisses = [];
+    const rowUnmeasured = [];
+    // Floor 1 (promise): the features=[] scalar arm against the JS
+    // TypedArray twin.
+    if (parity.verdict === "pass") {
+      // holds
+    } else if (parity.verdict.startsWith("unmeasured") || parity.value === null || !Number.isFinite(parity.value)) {
+      rowUnmeasured.push(`promise-unmeasured ${where}: parity has no reading (the JS twin's round is missing)`);
+    } else {
+      rowMisses.push(`promise-miss ${where}: parity ${parity.value.toFixed(3)}x against the ${parity.bar}x bar — ${parity.verdict}`);
+    }
+    // Floor 2 (promise): an accelerated row's gain over its own twin,
+    // or the memory copy per byte for the memory-bound band.
+    if (r.promiseGain) {
+      if (gain.verdict.startsWith("pass")) {
+        // holds
+      } else if (gain.verdict.startsWith("unmeasured") || gain.verdict.startsWith("n/a")) {
+        rowUnmeasured.push(`promise-unmeasured ${where}: the gain floor has no reading (${gain.verdict})`);
+      } else {
+        rowMisses.push(`promise-miss-gain ${where}: gain ${gain.verdict}`);
+      }
+    }
+    if (rowMisses.length > 0) {
+      miss.push(r);
+      lines.push(...rowMisses);
+    } else if (rowUnmeasured.length > 0) {
+      unmeasured.push(r);
+      lines.push(...rowUnmeasured);
+    } else {
+      pass.push(r);
+    }
+  }
+  return { pass, miss, unmeasured, lines };
+}
+
 function bestProbeSize(probes, name, size) {
   const sizes = Object.keys(probes[name] ?? {}).map(Number).sort((a, b) => a - b);
   if (sizes.length === 0) return null;
