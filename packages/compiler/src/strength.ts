@@ -127,8 +127,18 @@ const NUM_LIMIT = 1 << 30;
 
 export function reduceInductionAddresses(module: IrModule): void {
   for (const fn of module.funcs) {
-    reduceFunc(fn);
+    reduceInductionAddressesInFunc(fn);
   }
+}
+
+/**
+ * The pass's per-function treatment, exported for the OIR pass's bail
+ * fallback (oir/strength.ts): a function whose conversion bails takes
+ * this body unchanged — exactly one strength path touches any one
+ * function, the same law the constprop step's fallback spells.
+ */
+export function reduceInductionAddressesInFunc(fn: IrFunc): void {
+  reduceFunc(fn);
 }
 
 function reduceFunc(fn: IrFunc): void {

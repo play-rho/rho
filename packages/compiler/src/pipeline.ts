@@ -54,6 +54,7 @@ import { presizeComputedFills } from "./presize.js";
 import { propagateConstants } from "./constprop.js";
 import { oirConstprop } from "./oir/constprop.js";
 import { oirHoistInvariantAccess } from "./oir/hoist.js";
+import { oirReduceInductionAddresses } from "./oir/strength.js";
 import { insertRc, verifyRcBalance, type RcVerifyResult } from "./rc.js";
 import {
   elideBorrowSandwiches,
@@ -650,6 +651,25 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     included: (config) => levelRunsOptimizing(config) && config.optPipeline !== "oir",
     run: (ctx) => {
       reduceInductionAddresses(ctx.module);
+    },
+  },
+  {
+    name: "oir-strength",
+    phase: "post-insert",
+    dialect: "post-insert",
+    // The optimizer ADR's migration step 5: induction-variable strength
+    // reduction with its judgment on the structured-SSA form (the
+    // induction is a header block argument with a uniform affine latch
+    // step; the frozen-value law dissolves into SSA identity). Same
+    // driver law as oir-hoist: per function, the proof on the form, the
+    // rewrite on the MIR body (a post-insert body is never re-legalized),
+    // and a bail takes the MIR pass's own treatment. Registered directly
+    // after the MIR strength so the stable phase sort lands it in exactly
+    // the slot it replaces; the default configuration ("legacy") never
+    // includes it.
+    included: (config) => levelRunsOptimizing(config) && config.optPipeline === "oir",
+    run: (ctx) => {
+      oirReduceInductionAddresses(ctx.module);
     },
   },
   {
