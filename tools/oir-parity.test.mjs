@@ -132,9 +132,9 @@ describe("the differential gate (fast subset vs the recorded oracle)", () => {
   it("the baseline covers every subset label on both axes", { skip: baselineSkip }, () => {
     const rows = baseline.rows ?? {};
     const missing = [...SUBSET, ...PIN_LABELS].flatMap((label) =>
-      ["on", "off"].filter((simd) => rows[`${label}|${simd}`] === undefined ? [`${label}|${simd}`] : []),
+      ["on", "off"].filter((simd) => rows[`${label}|${simd}`] === undefined).map((simd) => `${label}|${simd}`),
     );
-    assert.deepEqual(missing, [], "baseline rows must track the corpus — re-record the baseline after a rename");
+    assert.equal(missing.length, 0, `baseline rows must track the corpus — missing: ${JSON.stringify(missing)}`);
   });
 
   for (const label of SUBSET) {

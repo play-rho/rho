@@ -589,12 +589,18 @@ decision above: the optimizer moves whole, and the move is in flight.
   comparisons with 0 divergences and 0 census reds (the cure slice's
   record, `lab/results/oir-parity-2026-12-29-cure.json`); the flip's own
   sweep and its verdicts live in the dated record beside the baseline.
-- **The compile-time margin.** The quiet-window A/B joins the flipped
-  tree's compile walls against the pre-flip green sweep's LEGACY walls
-  per (label, SIMD axis); the margin and the per-program worst are named
-  in the flip sweep's record (`compile_ab`), read off the recorded load
-  window. The loaded first sweep's 1.559x does not count — its loadavg
-  ran 54 to 12 across the legs and the record says so.
+- **The compile-time margin.** The A/B joins the flipped tree's compile
+  walls against the pre-flip green sweep's LEGACY walls per (label, SIMD
+  axis) (`compile_ab` in `lab/results/oir-parity-2026-12-29-flip-vs-baseline.json`,
+  joined off the baseline's `__abRecord`). The recorded retakes ran on a
+  LOADED machine (the 1-minute average rode 10-13 throughout, an
+  unrelated project holding cores): the whole-corpus ratio reads 1.555x,
+  1.563x and 1.599x across the three retakes, the per-program worst
+  2.3x-4.4x. Those numbers state the loaded bound, not the margin — the
+  acceptance line names a margin read off a quiet window, and the quiet
+  retake is open until the machine rests. (The loaded first sweep's
+  1.559x was already rejected for this reason; the retakes repeat the
+  finding with the load named in each record.)
 - **The three-tax line holds through the moved passes.** Item 169's
   shapes re-measured on the flipped tree against the pre-flip tree
   (best-of-5, minimum across interleaved rounds, 65536-element f32

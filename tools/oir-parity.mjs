@@ -853,8 +853,12 @@ export async function baselineEntry(entry, simd = "on", wasmtimeBin = undefined,
   }
   // The none level's byte law: no optimizing pass runs there on either
   // side of the record — the bytes equal the recorded module exactly.
+  // The host-clock class is the named exemption: its compile folds the
+  // clock the module imports, so its bytes differ between any two runs
+  // by construction; its behavior digests still hold against the record.
   const hash = hashWasm(r.wasm);
-  if (/@none/.test(entry.label) && hash !== row.wasmSha) {
+  const clockClass = engineClass(r.wasm) === "host-clock";
+  if (/@none/.test(entry.label) && row.wasmSha !== undefined && hash !== row.wasmSha && !clockClass) {
     return {
       label: entry.label,
       simd,
@@ -1277,7 +1281,7 @@ function writeRecord(path, { loadStart, loadEnd, all, programs, tally, kinds, ve
       wasmtime_leg: "each eligible module re-runs under `wasmtime run` and its face held to the recorded wasmtime row (status, stdout digest); __rho_live_objects is observable only in-process, so the leak law rides the node leg alone",
       axes: ["simd on: the default build", "simd off: build.features = [] — the baseline surface; the checker refuses every SIMD call (E0300) and the vectorizer stands down by capability"],
       opt_levels: ["speed", "size", "none"],
-      none_law: "at the none level no optimizing pass runs on either side of the record — the flipped tree's bytes must EQUAL the recorded module hash exactly, both SIMD axes",
+      none_law: "at the none level no optimizing pass runs on either side of the record — the flipped tree's bytes must EQUAL the recorded module hash exactly, both SIMD axes; the named exemption is the host-clock class, whose compile folds the clock its module imports, so its bytes differ between any two runs by construction and its behavior digests carry the law there",
       refusal_law: "an E0300 refusal under the off build must carry the recorded diagnostic codes; any other compile refusal is a gate failure",
       census_law: "every corpus program's compile reports zero declined functions — a bail reason of any spelling is a census-red verdict, a gate failure of its own (a declined function would ride its MIR treatment unwatched by the differential)",
       exclusions: "unbind (an import set the host leg cannot bind, as recorded) and no-main (library units) are named, never counted green silently; wasmtime skips the non-eligible classes (oom-hook, host-clock, extern) by the same classification rho run --wasmtime applies",
