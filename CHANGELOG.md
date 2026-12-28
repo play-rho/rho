@@ -11,6 +11,10 @@ each change arrived — the per-landing history lives in the commit log.
 
 ## [Unreleased]
 
+### Fixed
+
+- **@rho-libs/ndarray — the sort family's NaN law now holds.** `sort`, `argsort`, `sortAxis`, `argsortAxis` and the percentile family's sort walk (the flat and axis forms, the `Lower`/`Higher`/`Nearest`/`Midpoint` variants included) place NaN at the end of a float row (or window) with the ordered cells keeping their stable order — the README's documented law, which the previous walk silently missed when a NaN sat ahead of an unordered cell. `unique` answers the distinct cells in ascending order with a NaN tail answering one NaN; `median`/`percentile`/`quantile` and their axis forms propagate NaN (a NaN window answers the window's NaN, the folds' own rule — `nanMedian` beside it for the skipping reading); `searchsorted` places a NaN target at the NaN tail. The new `tests/ndarray/math.test.rho` suite pins the whole law beside the `rem` family, the unary math family, `axpyInto`, the `%` and compound operator spellings at the real rows, and the sliding-window iterator; the tools leg walks the kernels' generic `*CoreT` cores at zero real allocations and pins the operator's unresolved-shape trap (kind 15, axis and both lengths) and the bracket's dense-index trap (kind 17, index, axis length, axis|rank packed) to the trap record.
+
 ## [0.1.0] - <PUBLICATION-DATE>
 
 The first language release. This entry describes the language and its tools

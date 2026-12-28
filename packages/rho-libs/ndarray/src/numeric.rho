@@ -3212,12 +3212,17 @@ fn sortedValues[T: protocol.Dtype](
   }
   // The insertion sort over the flat cells: the checker-safe spelling
   // (no generic fn values); stable, the class the README names Scalar.
+  // The comparison is the family's NaN-last total order (lessCell), not
+  // the raw IEEE greater-than: a NaN key parks where it stands and every
+  // later ordered cell walks before it, so a NaN sorts to the end of a
+  // float row with its flat order kept — the law the sort family's pins
+  // hold, the same order the argsort walk already spells.
   let n = vals.len();
   let mut i = 1;
   while i < n {
     let key = vals[i];
     let mut j = i - 1;
-    while j >= 0 && opsK.greaterT[T](vals[j], key) {
+    while j >= 0 && lessCell[T](key, vals[j]) {
       vals[j + 1] = vals[j];
       j -= 1;
     }
@@ -3427,13 +3432,28 @@ pub fn searchsorted[T: protocol.Dtype](
       let v = T.loadScalar(vcw[k * slotW..k * slotW + 1], 0);
       let mut lo = 0;
       let mut hi = sn;
-      while lo < hi {
-        let mid = (lo + hi) / 2;
-        let mv = T.loadScalar(scw[mid * slotW..mid * slotW + 1], 0);
-        if lessCell[T](mv, v) {
-          lo = mid + 1;
-        } else {
-          hi = mid;
+      if isNanVal[T](v) {
+        // A NaN target inserts at the NaN tail: the family's sort parks
+        // NaN at the end, so the answer is the first NaN cell's position,
+        // or the length when the sorted array holds none.
+        lo = sn;
+        let mut p = 0;
+        while p < sn {
+          if isNanVal[T](T.loadScalar(scw[p * slotW..p * slotW + 1], 0)) {
+            lo = p;
+            break;
+          }
+          p += 1;
+        }
+      } else {
+        while lo < hi {
+          let mid = (lo + hi) / 2;
+          let mv = T.loadScalar(scw[mid * slotW..mid * slotW + 1], 0);
+          if lessCell[T](mv, v) {
+            lo = mid + 1;
+          } else {
+            hi = mid;
+          }
         }
       }
       T.storeScalar(ow, k, lo as f64 as T.Compute);
@@ -3446,7 +3466,9 @@ pub fn searchsorted[T: protocol.Dtype](
 }
 
 /// The distinct cells of the flat order, first occurrences kept: a fresh
-/// rank-1 array in ascending order (the sorted unique).
+/// rank-1 array in ascending order (the sorted unique). A NaN cell sorts
+/// to the end and the NaN tail answers one NaN — the sorted-unique
+/// reading of the equal cells, the family's NaN placement kept.
 pub fn unique[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
   let vals = sortedValues[T](a)?;
   let mut cells: Array[T.Store] = Array.new();
@@ -3454,11 +3476,18 @@ pub fn unique[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T]
     let mut w = cells;
     let mut prevSet = false;
     let mut prev = T.Compute.zero();
+    let mut nanKept = false;
     let mut i = 0;
     while i < vals.len() {
-      if !prevSet || !opsK.eqT[T](prev, vals[i]) {
-        cells.push(vals[i] as T.Store);
-        prev = vals[i];
+      let v = vals[i];
+      if isNanVal[T](v) {
+        if !nanKept {
+          cells.push(v as T.Store);
+          nanKept = true;
+        }
+      } else if !prevSet || !opsK.eqT[T](prev, v) {
+        cells.push(v as T.Store);
+        prev = v;
         prevSet = true;
       }
       i += 1;
@@ -4038,8 +4067,11 @@ pub fn median[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, stora
 /// The q-th percentile through the sort: linear interpolation by default
 /// — the position `q·(n−1)` on the sorted cells, the answer between the
 /// floor and ceiling neighbors. A quantile outside `0.0..=1.0` answers
-/// `BadQuantile`; an empty array `EmptyAxis`. The named alternatives are
-/// `percentileLower` and `percentileHigher` beside this one.
+/// `BadQuantile`; an empty array `EmptyAxis`; a NaN cell propagates (the
+/// folds' own rule — the sorted window's last cell is a NaN exactly when
+/// the window holds one, and the window's NaN is the answer). The named
+/// alternatives are `percentileLower` and `percentileHigher` beside this
+/// one.
 pub fn percentile[T: protocol.Dtype](
   a: array.NdArray[T],
   q: f64,
@@ -4049,6 +4081,9 @@ pub fn percentile[T: protocol.Dtype](
   }
   let vals = sortedValues[T](a)?;
   let n = vals.len();
+  if isNanVal[T](vals[n - 1]) {
+    return Ok(vals[n - 1]);
+  }
   let pos = q * (n - 1) as f64;
   let lo = pos.floor() as i32;
   let hi = pos.ceil() as i32;
@@ -4061,7 +4096,8 @@ pub fn percentile[T: protocol.Dtype](
   return Ok(lv + (hv - lv) * frac);
 }
 
-/// The lower twin: the sorted cell at the floor of `q·(n−1)`.
+/// The lower twin: the sorted cell at the floor of `q·(n−1)`; a NaN
+/// cell propagates (the percentile family's own rule).
 pub fn percentileLower[T: protocol.Dtype](
   a: array.NdArray[T],
   q: f64,
@@ -4071,11 +4107,15 @@ pub fn percentileLower[T: protocol.Dtype](
   }
   let vals = sortedValues[T](a)?;
   let n = vals.len();
+  if isNanVal[T](vals[n - 1]) {
+    return Ok(vals[n - 1]);
+  }
   let lo = (q * (n - 1) as f64).floor() as i32;
   return Ok(vals[lo]);
 }
 
-/// The higher twin: the sorted cell at the ceiling of `q·(n−1)`.
+/// The higher twin: the sorted cell at the ceiling of `q·(n−1)`; a NaN
+/// cell propagates (the percentile family's own rule).
 pub fn percentileHigher[T: protocol.Dtype](
   a: array.NdArray[T],
   q: f64,
@@ -4085,6 +4125,9 @@ pub fn percentileHigher[T: protocol.Dtype](
   }
   let vals = sortedValues[T](a)?;
   let n = vals.len();
+  if isNanVal[T](vals[n - 1]) {
+    return Ok(vals[n - 1]);
+  }
   let hi = (q * (n - 1) as f64).ceil() as i32;
   return Ok(vals[hi]);
 }
@@ -4285,13 +4328,14 @@ fn windowBaseAt[T: protocol.Dtype](
 
 fn sortedAxisValues[T: protocol.Dtype](mut vals: Array[T.Compute]) {
   // The stable insertion sort over one axis window: the same walk the
-  // flat sort spells, applied per window.
+  // flat sort spells, applied per window — the NaN-last total order
+  // (lessCell) included, so a NaN window cell sorts to the window's end.
   let n = vals.len();
   let mut i = 1;
   while i < n {
     let key = vals[i];
     let mut j = i - 1;
-    while j >= 0 && opsK.greaterT[T](vals[j], key) {
+    while j >= 0 && lessCell[T](key, vals[j]) {
       vals[j + 1] = vals[j];
       j -= 1;
     }
@@ -4499,6 +4543,13 @@ fn axisQuantile[T: protocol.Dtype](
       p += 1;
     }
     sortedAxisValues[T](vals);
+    // A window holding a NaN answers the window's NaN (the folds' own
+    // propagation rule; the NaN-last sort parks it at the window's end).
+    if isNanVal[T](vals[dim - 1]) {
+      T.storeScalar(ocw[ob..ob + 1], 0, vals[dim - 1] as f64 as T.Compute);
+      oi += 1;
+      continue;
+    }
     let mut sorted: Array[f64] = Array.new();
     p = 0;
     while p < dim {
@@ -4598,6 +4649,9 @@ pub fn percentileNearest[T: protocol.Dtype](
   }
   let vals = sortedValues[T](a)?;
   let n = vals.len();
+  if isNanVal[T](vals[n - 1]) {
+    return Ok(vals[n - 1]);
+  }
   let pos = q * (n - 1) as f64;
   let lo = pos.floor() as i32;
   let hi = pos.ceil() as i32;
@@ -4615,6 +4669,9 @@ pub fn percentileMidpoint[T: protocol.Dtype](
   }
   let vals = sortedValues[T](a)?;
   let n = vals.len();
+  if isNanVal[T](vals[n - 1]) {
+    return Ok(vals[n - 1]);
+  }
   let pos = q * (n - 1) as f64;
   let lo = pos.floor() as i32;
   let hi = pos.ceil() as i32;

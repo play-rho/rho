@@ -471,7 +471,9 @@ fresh arrays. `sumAxis`/`productAxis`/`minAxis`/`maxAxis`/`meanAxis`/
 running prefixes along an axis; the median family — `median`,
 `percentile` (and the `Lower`/`Higher`/`Nearest`/`Midpoint` variants),
 `quantile`, and the axis forms — sorts a copy per window and interpolates
-at the stated convention (`BadQuantile` outside 0..1). `var`/`std` and
+at the stated convention (`BadQuantile` outside 0..1); a NaN cell in the
+window answers NaN — the folds' own propagation rule, the `nanMedian`
+twin beside it for the skipping reading. `var`/`std` and
 their `Sample` forms state the denominator in the name (the population
 forms over n, the sample forms over n−1). `allClose(a, b, rtol, atol)`
 is the tolerance rule — `|a − b| ≤ atol + rtol·|b|` with the defaults
@@ -640,15 +642,18 @@ path; then `true 12` — the stretched view of the four-cell row.
 
 `sort` answers a sorted copy, `argsort` the permutation that sorts —
 both deterministic: equal cells keep their row-major order (a stable
-merge), and a NaN sorts to the end of a float row. The axis forms
-`sortAxis`/`argsortAxis` sort each window along one axis (negative
-axes normalized, strided and offset views serving their own windows).
-`searchsorted` locates insertions in a sorted rank-1 array,
-`unique` answers the distinct cells in first-seen order, `nonzero`/
-`flatnonzero` name where the truth lives, and `take`/`put` gather and
-scatter by index lists (`OutOfBounds` naming the first offending
-index). The tests pin the tie orders, the NaN placement and the
-determinism across both engines.
+insertion walk), and a NaN sorts to the end of a float row with its own
+flat order kept. The axis forms `sortAxis`/`argsortAxis` sort each
+window along one axis (negative axes normalized, strided and offset
+views serving their own windows, the NaN placement per window).
+`searchsorted` locates insertions in a sorted rank-1 array — a NaN
+target inserts at the NaN tail (the array's length when it holds none,
+the first NaN cell's position when it does). `unique` answers the
+distinct cells in ascending order — the sorted unique — with a NaN tail
+answering one NaN; `nonzero`/`flatnonzero` name where the truth lives,
+and `take`/`put` gather and scatter by index lists (`OutOfBounds`
+naming the first offending index). The tests pin the tie orders, the
+NaN placement and the determinism across both engines.
 
 ## Shape surgery
 

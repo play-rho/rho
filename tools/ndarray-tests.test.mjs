@@ -425,6 +425,32 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
         `${name} allocates ${enums} enum boxes — beyond its answer boxes`,
       );
     }
+
+    // The kernels' generic cores beneath the family: every `*CoreT`
+    // monomorphization the driver's rows instantiated walks the same
+    // zero-real-allocation law one layer down — the Into wrappers'
+    // no-temporary promise is only as good as the core it calls. A
+    // hidden copy in a core body would serve every row at once, so the
+    // pin holds at every spelling present; at least one must remain to
+    // walk, and a vanished set is a red, never a silent pass.
+    const coreBodies = ir.funcs.filter((f) => /CoreT__[A-Za-z0-9.]+$/.test(f.name));
+    assert.ok(
+      coreBodies.length >= 4,
+      `the generic cores' monomorphizations are gone — only ${coreBodies.length} spellings remain to walk`,
+    );
+    for (const body of coreBodies) {
+      const { real, enums } = allocsIn(ir, (x) => x === body.name);
+      assert.equal(
+        real,
+        0,
+        `${body.name} makes ${real} real allocations — a temporary hid in the kernels' generic core`,
+      );
+      assert.equal(
+        enums,
+        0,
+        `${body.name} allocates ${enums} enum boxes — the core answers bare`,
+      );
+    }
   });
 
   it("the numeric operations refuse the mask row (the missing compute-type bound)", async () => {
@@ -454,6 +480,96 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
       false,
       "the mask row's numeric refusal compiles — the missing compute-type bound broke",
     );
+  });
+
+  it("the operator and the index form trap with the record's kinds and operands", async () => {
+    // The operators are infallible only after validation: a shape the
+    // broadcast cannot resolve is a program error — the language's
+    // library trap kind 15, the offending axis and both lengths in the
+    // record's operand words — and the bracket index past its axis is
+    // kind 17, the index, the axis length, and the axis and rank packed
+    // one word. The typed paths answer Result; these are the spellings
+    // the surface names program errors, and the record is the contract.
+    const {
+      compileProject,
+      instantiateRho,
+      TRAP_RECORD_ADDR,
+      TRAP_KIND_UNSUPPORTED_SHAPE,
+      TRAP_KIND_DENSE_INDEX_OOB,
+    } = await import("../packages/compiler/dist/src/index.js");
+    const compile = (lines) =>
+      compileProject(lines.join("\n"), {
+        path: "trap-driver.rho",
+        resolve: resolveImport,
+        scopes: [{ dir: TESTS_DIR.replace(/[/\\]+$/, ""), dependencies: repoDependencyTable() }],
+        dependencyUnits: ["main"],
+      });
+    const raise = async (lines) => {
+      const compiled = compile(lines);
+      assert.equal(
+        compiled.result.ok,
+        true,
+        `the trap driver compiles: ${compiled.result.diagnostics.map((d) => d.message).join("; ")}`,
+      );
+      const instance = await instantiateRho(compiled.result.wasm.slice(), () => {});
+      try {
+        instance.exports.main();
+        assert.fail("the driver never returns — the trap is the point");
+      } catch {
+        // The trap is the point.
+      }
+      const view = new DataView(instance.exports.memory.buffer);
+      return {
+        kind: view.getUint32(TRAP_RECORD_ADDR, true),
+        index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
+        length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
+        offset: view.getUint32(TRAP_RECORD_ADDR + 12, true),
+      };
+    };
+
+    // The `+` operator on [2,3] against [3,2]: the broadcast's first
+    // offending axis carries the operands' own lengths.
+    const op = await raise([
+      'import "ndarray/array";',
+      'import "ndarray/numeric";',
+      "",
+      "fn main() -> i32 {",
+      "  let a = match array.fromElements[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let b = match array.fromElements[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [3, 2]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 2,",
+      "  };",
+      "  let c = a + b;",
+      '  println("${c}");',
+      "  return 0;",
+      "}",
+    ]);
+    assert.equal(op.kind, TRAP_KIND_UNSUPPORTED_SHAPE, "the operator's trap is the shape kind");
+    assert.equal(op.index, 0, "the first offending axis");
+    assert.equal(op.length, 2, "the left operand's axis length");
+    assert.equal(op.offset, 3, "the right operand's axis length");
+
+    // The bracket write past the last axis: kind 17, the index, the
+    // axis's length, the axis and the rank packed one word.
+    const idx = await raise([
+      'import "ndarray/array";',
+      "",
+      "fn main() -> i32 {",
+      "  let mut a = match array.fromElements[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  a[1, 5] = 9.0;",
+      "  return 0;",
+      "}",
+    ]);
+    assert.equal(idx.kind, TRAP_KIND_DENSE_INDEX_OOB, "the bracket's trap is the dense-index kind");
+    assert.equal(idx.index, 5, "the offending index");
+    assert.equal(idx.length, 3, "the axis's length");
+    assert.equal(idx.offset, 1 | (2 << 16), "the axis in the low half, the rank in the high half");
   });
 
   it("the handle's views allocate exactly the handle (the IR pin)", async () => {
