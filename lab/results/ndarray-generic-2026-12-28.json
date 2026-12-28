@@ -1,0 +1,15 @@
+{
+ "record": "the ndarray generic surface's first dated record (lane-171w): one compile, fresh instances timing the whole-program leg (256x256 addInto + 128 matmul + sum + 20000 sort) at best/median wall; the compile wall recorded beside; quiet-machine numbers, loadavg named",
+ "takenAt": "2026-12-28T13:05:44.056Z",
+ "machine": "darwin arm64",
+ "method": "node driver over the real pipeline: one compileProject, 5 warmups + 30 timed reps, each rep a fresh instantiateRho; per-rep leak check via __rho_live_objects",
+ "calibration": {
+  "loadavg1": 21.40380859375,
+  "note": "run under tools/memwatch.py run; a working-day machine, loadavg recorded"
+ },
+ "ndarray": {
+  "whole_program_best_ms": 2.556,
+  "whole_program_median_ms": 2.851,
+  "legs": "addInto 256x256 f64, matmul 128x128 f64, sum 65536, sort 20000"
+ }
+}

@@ -3080,6 +3080,25 @@
       "harness": "lab/kernels179-laneconv-ab.mjs (--baseline <pre-change checkout>)",
       "reason": "the stored-only float rows' lane arms A/B: the conversions unit's eight `*Lanes` kernels and the buffer walks' two arms (the simd walk moving four cells per step through the lane kernels against the pre-change scalar walks) read 1.5-2.54x on the decodes and 1.86-7.41x on the encodes across the four formats on V8 (wasmtime 1.61-8.17x), the 8-bit float encodes the deepest (the scalar codecs' branch ladders gone); the mixed-precision f16 GEMM's own tile (the b quad decoded as one lane group, the output quad narrowed once at the store) reads 1.64x on V8 and 2.06x on wasmtime at the 64-cube; every conversion config sits under the memory copy of the same bytes it moves, and the checksum lines are byte-identical across the pre/post pair on every config",
       "note": "taken 2026-12-28 on a loaded working machine (load_1m ~7.9 at the start, ~6.9 at the end, sibling lanes riding the whole run): the interleaved min-of-rounds ratios are the reading, never the absolute walls; every config 5/5 healthy rounds with calibration 0.98-1.24 named per round; the wasmtime leg's spawn walls ride both arms equally; a quiet re-take re-runs the same harness with the same --baseline commit"
+    },
+    {
+      "record": "ndarray-generic-2026-12-28.json",
+      "kind": "dated-copy",
+      "harness": "lab/try/ndbench-run.mjs driver over the real pipeline (one compile, fresh instantiateRho per rep, 5 warmups + 30 timed reps, per-rep leak check)",
+      "engines": "rho on V8",
+      "retake": {
+        "command": [
+          "node",
+          "lab/try/ndbench-run.mjs"
+        ],
+        "cwd": "repo",
+        "out": "results/ndarray-generic-2026-12-28.json",
+        "headlines": [
+          "ndarray.whole_program_best_ms",
+          "ndarray.whole_program_median_ms"
+        ]
+      },
+      "note": "the ndarray generic surface's whole-program leg (256x256 addInto + 128 matmul + sum + 20000 sort) at its first landing; taken under tools/memwatch.py run on a loaded working-day machine (loadavg in the record), a loaded-era floor, nothing promotable to a quiet band"
     }
   ]
 }

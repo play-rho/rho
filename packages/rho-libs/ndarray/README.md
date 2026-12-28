@@ -1,27 +1,41 @@
 # @rho-libs/ndarray
 
-The dense row-major ndarray for rho: shape-checked numeric arrays over flat
-`Array[f64]` / `Array[f32]` / `Array[i32]` / `Array[i64]` storage —
-construction with a checked shape, bounds-checked `get`/`set`, contiguous
-`reshape`/`flatten`, `toArray`/`clone`, value equality, a nested display,
-the elementwise operations — `add`/`sub`/`mul`/`div` with scalar operand
-forms, `map`/`zipMap`, comparisons answering masks, and the no-temporary
-`*Into`/`mulAddInto`/`scaleInPlace` forms — the scalar reductions
-(`sum`/`product`/`min`/`max`/`countTrue`), the linear algebra
-(`dot`, `matmul`, the `norm`/`norm1`/`normInf` norms), the transposing
-copy, and the windows and broadcasting — `window`/`row`/`col` sub-array
-reads, `broadcastTo` and the broadcast zips with their no-temporary
-`*BroadcastInto` twins. Beside the array faces, the `ndarray/linalg`
-module is the dense linear algebra: the LU, Cholesky and Householder QR
-factorizations answering reusable factor handles with their in-place
-`*Into` forms, the solvers and least squares riding them, and the
-derived functions — inverse, determinant, rank, the condition estimate,
-the matrix power and the pivoted rank-revealing QR — at both float
-widths. Layered on `@rho-libs/kernels`: the f64/f32/i32
-arithmetic rides its widened cores — the vector `*Into` family, the
-reduction folds, `dot` and the gemm — while i64 and the walks the
-kernels do not ship are ordinary loops the vectorizer handles. Pure
-rho; no host, no unsafe surface, no vector types in any signature.
+The dense row-major ndarray for rho: one generic handle, `NdArray[T]`,
+over the landed storage slot — every row of the kernels' dtype table
+(`f64`, `f32`, `f16`, `bf16`, `f8e4m3`, `f8e5m2`, `i64`, `i32`, `i16`,
+`i8`, `u64`, `u32`, `u16`, `byte`) plus the mask row `bool`, a user cell
+type joining by its own `impl Cell for T` — with the structural surface
+(`fromElements`/`from`/`zeros`/`filled`/`scalar`, the bounds-checked
+`get`/`set` doors, the typed `tryGet`/`getOr` reads, the O(1) views
+`transpose`/`reshape`/`row`/`col`/`window`/`slice`/`sliceRanges`,
+`take`/`put`, the `iter`/`rows`/`axisIter`/`windows` iterators, `toBytes`
+and `fromBytes`) for every cell row, and the numeric surface —
+construction (`ones`/`arange`/`linspace`/`eye`/`identity`/`diag`/
+`rand`/`randn`/`randInt`), `astype`, the elementwise family with
+broadcasting and its no-temporary `*Into` twins, the unary math and
+activations, `pow`/`minimum`/`maximum`/`clip`, the boolean mask family,
+the reductions (the blocked fixed order the kernels pin, with the
+sequential spellings beside them), the axis reductions with keepdims,
+`var`/`std`, `sort`/`argsort`/`searchsorted`/`unique`/`nonzero`,
+`dot`/`outer`/`trace`/`matmul` (1-D promotion, transposed views served
+by the strided walk, batched), and the statistics family — bounded
+`[T: Dtype]` so the mask row and compute-less user cells are refused
+with the missing bound named. The operators (`+ - * / %` and unary
+`-`) are impls on the handle for every numeric row. Beside them the
+erased handle `AnyArray`: one byte buffer, a shape and a dtype tag,
+built from bytes with one copy, `asArray[T]()` checked by the tag,
+the dtype-free shape/stride/bytes names for data whose row is known
+only at run time.
+
+Layered on `@rho-libs/kernels`: the kernels' own cores serve every bulk
+path — the vector `*Into` family, the reduction folds, `dot`, the gemm,
+the mask compares — while the walks the kernels do not ship are ordinary
+loops the vectorizer handles. Views copy zero cells; the answers
+allocate their cells and their handle and no metadata object at any
+rank; every Into twin writes the caller's buffer whole. Pure rho; no
+host, no unsafe surface, no vector types in any signature.
+
+Beside them the `ndarray/linalg` module is the dense linear algebra: the LU, Cholesky and Householder QR factorizations answering reusable factor handles with their in-place `*Into` forms, the solvers and least squares riding them, and the derived functions — inverse, determinant, rank, the condition estimate, the matrix power and the pivoted rank-revealing QR — at both float widths.
 
 In a rho project, add the package by name: `rho add` records the route the
 imports spell in the manifest's `[dependencies]` and installs the package
@@ -48,26 +62,93 @@ API reference is on the
 ## Example
 
 ```rho
-import "ndarray/dense";
+import "ndarray/array";
 
 fn main() -> i32 {
-  let mut a = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
+  let a = match array.fromElements[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
   println("${a}");
-  match a.set([1, 2], 9.0) {
-    Ok(_) => println("${a.get([1, 2]).unwrapOr(0.0)} ${a.len()}"),
-    Err(_) => println("refused"),
-  }
-  let flat = a.flatten();
-  println("${flat} ${flat.rank()}");
+  println("${a[1, 2]} ${array.len(a)} ${array.rank(a)}");
+  let t = array.transpose(a);
+  println("${t}");
   0
 }
 ```
 
-Prints `[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]`, then `9.0 6`, then
-`[1.0, 2.0, 3.0, 4.0, 5.0, 9.0] 1`.
+Prints `[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]`, then `6.0 6 2`, then the
+transposing view `[[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]]` — a view, zero
+cells copied.
+
+The numeric operations are free functions over the same handle, and the
+operators are impls:
+
+```rho
+import "ndarray/array";
+import "ndarray/numeric";
+
+fn main() -> i32 {
+  let a = match array.fromElements[f64]([1.0, 2.0, 3.0, 4.0], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let b = match array.fromElements[f64]([10.0, 20.0, 30.0, 40.0], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let c = match numeric.matmul(a, b) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  println("${c}");
+  let sa = match numeric.sumAxis(b, 0, false) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  println("${sa} ${array.len(sa)}");
+  match numeric.sum(a) {
+    Ok(v) => println("${v}"),
+    Err(_) => return 1,
+  }
+  0
+}
+```
+
+Prints `[[70.0, 100.0], [150.0, 220.0]]`, then `[40.0, 60.0] 2`, then
+`10.0`.
+
+The erased handle carries a row it learns at run time:
+
+```rho
+import "ndarray/array";
+import "ndarray/anyarray";
+
+fn main() -> i32 {
+  let a = match array.fromElements[i32]([1, 2, 3, 4], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let e = match anyarray.fromArray(a) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  println("${anyarray.show(e)} tag ${anyarray.dtype(e)}");
+  let back = match anyarray.asArray[i32](e) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  println("${back[1, 0]}");
+  match anyarray.asArray[f64](e) {
+    Ok(_) => println("accepted"),
+    Err(_) => println("refused"),
+  }
+  0
+}
+```
+
+Prints `i32[2, 2] tag 7`, then `3`, then `refused` — the wrong tag
+answers `TagMismatch(found, expected)` and nothing moves.
 
 The package's design notes — the canonical order, the copy rules and
 the typed-error contract each operation keeps — live in the
@@ -76,16 +157,18 @@ repository's
 
 ## The modules
 
-| module | element | surface |
+| module | rows | surface |
 | --- | --- | --- |
-| `ndarray/core` | — | no array surface: the shared shape spine |
-| `ndarray/dense` | `f64` | the full set plus `NdErr` |
-| `ndarray/densef32` | `f32` | the same set at f32 precision |
-| `ndarray/densei32` | `i32` | the same set, exact integers |
-| `ndarray/densei64` | `i64` | the same set, exact wide integers |
 | `ndarray/storage` | all `Cell` rows | the error vocabulary (`NdError`), the owning buffer (`NdBuffer`) and the two-case storage enum (`NdStorage`) |
-| `ndarray/array` | all `Cell` rows | the single `NdArray[T: Cell]` handle over the storage slot, its O(1) views, the borrowing accessors, the pin entry point, equality and clone |
-| `ndarray/linalg` | `f64` + `f32` | the dense factorizations and solvers over the `dense`/`densef32` faces: `lu`/`cholesky`/`qr`/`qrPivot` handles with their `*Into` in-place forms, `solve`, `solveLower`/`solveUpper`, `choSolve`, `qrSolve`, `lstSq`, `inv`, `det`, `rank`, `cond`, `matrixPower`, `isPositiveDefinite`, all `Result`-typed over `LinErr` |
+| `ndarray/array` | all `Cell` rows | the generic `NdArray[T: Cell]` handle: the structural surface — construction, the bounds-checked doors, the typed reads, the O(1) views, slicing, gather/scatter, the iterators, the bytes doors, the `Show` display — over the storage slot |
+| `ndarray/numeric` | all `Dtype` rows | the numeric surface — the constructors, `astype`, the elementwise family with broadcasting and the no-temporary `*Into` twins, the unary math, the masks, the reductions and axis reductions, the statistics, sort/search, `matmul` — as free functions and the operator impls, bounded `[T: Dtype]` |
+| `ndarray/anyarray` | all `Dtype` rows | the erased `AnyArray`: bytes + shape + tag, the checked `asArray[T]`, the dtype-free names and views |
+| `ndarray/core` | — | the previous generation's shared shape spine (the per-width faces below still ride it) |
+| `ndarray/dense` | `f64` | the previous generation's f64 face, riding the same spine through the transition |
+| `ndarray/densef32` | `f32` | the same at f32 precision |
+| `ndarray/densei32` | `i32` | the same, exact integers |
+| `ndarray/densei64` | `i64` | the same, exact wide integers |
+| `ndarray/linalg` | `f64` + `f32` | the dense factorizations and solvers over the `f64`/`f32` rows: `lu`/`cholesky`/`qr`/`qrPivot` handles with their `*Into` in-place forms, `solve`, `solveLower`/`solveUpper`, `choSolve`, `qrSolve`, `lstSq`, `inv`, `det`, `rank`, `cond`, `matrixPower`, `isPositiveDefinite`, all `Result`-typed over `LinErr` |
 
 Each module carries the same surface: `from`/`zeros`/`filled` constructors,
 the `NdArray` struct with `shape`/`rank`/`len`/`dim`/`get`/`set`/

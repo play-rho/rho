@@ -1048,6 +1048,147 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
       }
     }
   });
+  it("the generic surface's accessors and Into family allocate nothing a copy could hide in (the IR pin)", async () => {
+    const { compileProject } = await import("../packages/compiler/dist/src/index.js");
+    // The driver exercises the generic surface's doors once each at the
+    // f64 row and the width-2 byte-stored row (i16), so the compiled
+    // bodies are the ones the law names.
+    const driver = [
+      'import "ndarray/array";',
+      'import "ndarray/numeric";',
+      "",
+      "fn main() -> i32 {",
+      "  let a = match array.fromElements[f64]([1.0, 2.0, 3.0, 4.0], [2, 2]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let b = match array.fromElements[f64]([10.0, 20.0, 30.0, 40.0], [2, 2]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      '  let mut w16 = match array.fromElements[i16]([1, 2, 3, 4], [2, 2]) {',
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      '  let mut w16b = match array.fromElements[i16]([4, 3, 2, 1], [2, 2]) {',
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  match array.set(a, [1, 1], 9.0) {",
+      "    Ok(_) => {},",
+      "    Err(_) => return 1,",
+      "  }",
+      "  let v = match array.get(a, [0, 1]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let r = array.rank(a);",
+      "  let n = array.len(a);",
+      "  let d = match array.dim(a, 1) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let mut out = match array.zeros[f64]([2, 2]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  match numeric.addInto(out, a, b) {",
+      "    Ok(_) => {},",
+      "    Err(_) => return 1,",
+      "  }",
+      "  match numeric.subInto(out, a, b) {",
+      "    Ok(_) => {},",
+      "    Err(_) => return 1,",
+      "  }",
+      "  match numeric.mulInto(out, a, b) {",
+      "    Ok(_) => {},",
+      "    Err(_) => return 1,",
+      "  }",
+      "  match numeric.mulAddInto(out, a, b, out) {",
+      "    Ok(_) => {},",
+      "    Err(_) => return 1,",
+      "  }",
+      "  match numeric.addScalarInto(out, a, 1.0) {",
+      "    Ok(_) => {},",
+      "    Err(_) => return 1,",
+      "  }",
+      "  let sv: i16 = 7;",
+      "  match array.set(w16, [0, 0], sv) {",
+      "    Ok(_) => {},",
+      "    Err(_) => return 1,",
+      "  }",
+      "  let v16 = match array.get(w16, [1, 0]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let mut out16 = match array.zeros[i16]([2, 2]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  match numeric.addInto(out16, w16, w16b) {",
+      "    Ok(_) => {},",
+      "    Err(_) => return 1,",
+      "  }",
+      '  println("${v} ${r} ${n} ${d} ${v16} ${out[1, 0]} ${out16[0, 1]}");',
+      "  return 0;",
+      "}",
+      "",
+    ].join("\n");
+    const compiled = compileProject(driver, {
+      path: "generic-ir-driver.rho",
+      resolve: resolveImport,
+      scopes: [{ dir: TESTS_DIR.replace(/[/\\]+$/, ""), dependencies: repoDependencyTable() }],
+      dependencyUnits: ["main"],
+    });
+    assert.equal(
+      compiled.result.ok,
+      true,
+      `the generic IR driver compiles: ${compiled.result.diagnostics.map((x) => x.message).join("; ")}`,
+    );
+    const ir = compiled.result.ir;
+    // The Into family: zero real allocations at both rows — the writes
+    // land in the caller's buffer through the kernels' own bodies, and a
+    // hidden copy (a cells clone, a shape clone) would be a real one.
+    // The enumerations are the language's answer boxes (the gates' Ok and
+    // the folded kernels' Result), bounded at the measured shapes.
+    for (const name of [
+      "numeric.addInto__f64",
+      "numeric.subInto__f64",
+      "numeric.mulInto__f64",
+      "numeric.mulAddInto__f64",
+      "numeric.addScalarInto__f64",
+      "numeric.addInto__i16",
+    ]) {
+      const { real, enums } = allocsIn(ir, (x) => x === name);
+      assert.equal(
+        real,
+        0,
+        `${name} makes ${real} real allocations — a temporary hid on the no-temporary path`,
+      );
+      assert.ok(
+        enums <= 6,
+        `${name} allocates ${enums} enum boxes — beyond its answer boxes`,
+      );
+    }
+    // The accessor doors: the cell read and the write are direct indexed
+    // accesses over the handle's tables at both rows — no real
+    // allocation a copy could ride, the enumerations the Result boxes
+    // alone. The answer-free reads allocate nothing of any kind.
+    for (const name of ["array.get__f64", "array.set__f64", "array.get__i16", "array.set__i16"]) {
+      const { real, enums } = allocsIn(ir, (x) => x === name);
+      assert.equal(real, 0, `${name} makes ${real} real allocations — the accessor law broke`);
+      assert.ok(enums <= 8, `${name} allocates ${enums} enum boxes — the envelopes only`);
+    }
+    for (const name of ["array.rank__f64", "array.cellTotal__f64", "array.rank__i16", "array.cellTotal__i16"]) {
+      const { real, enums } = allocsIn(ir, (x) => x === name);
+      assert.equal(
+        real + enums,
+        0,
+        `${name} allocates (${real} real, ${enums} enum) — the answer-free law broke`,
+      );
+    }
+  });
+
   it("the handle's views allocate exactly the handle (the IR pin)", async () => {
     const { compileProject } = await import("../packages/compiler/dist/src/index.js");
     const driver = [

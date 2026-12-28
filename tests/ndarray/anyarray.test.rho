@@ -1,0 +1,190 @@
+// title: ndarray — the erased handle: the tag laws, the bytes in and out,
+//        the dtype-free shape names, the O(1) views, the checked as[T]
+//
+// The AnyArray surface held to its laws by real checks: the tag table's
+// names and widths, fromCellBytes's one copy in with the shape and byte
+// length refusals by variant and payload, the dtype-free rank/len/dim
+// (the negative-axis law) and shape/strides names, the bytes out cutting
+// the window's own run, the checked as[T] refusing a wrong tag with the
+// found and expected tags and answering the typed handle on a match, the
+// views transpose/reshape/squeeze/expandDims building their own frames
+// over the shared cells (a view never bends its parent's tables), and
+// the width-2 byte-stored row (i16) riding the same bytes law at two
+// slots per cell.
+
+import "ndarray/anyarray";
+import "ndarray/array";
+import "ndarray/storage";
+import "std/test";
+
+// ------------------------------------------------------------------ main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // The tag table: the row tags and the byte width each names.
+  s.eq("tag f64", 0, anyarray.tagOf[f64]());
+  s.eq("tag i32", 7, anyarray.tagOf[i32]());
+  s.eq("tag i16", 8, anyarray.tagOf[i16]());
+  s.eq("width f64", 8, anyarray.widthOfTag(0));
+  s.eq("width i32", 4, anyarray.widthOfTag(7));
+  s.eq("width i16", 2, anyarray.widthOfTag(8));
+  s.eq("width byte", 1, anyarray.widthOfTag(13));
+  s.eq("width unknown", 0, anyarray.widthOfTag(99));
+  s.eq("name", "f64", anyarray.tagName(0));
+
+  // The erased handle from a typed array: one copy in, the row's tag.
+  let a = match array.fromElements[f64]([1.0, 2.0, 3.0, 4.0], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let ea = match anyarray.fromArray(a) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("dtype", 0, anyarray.dtype(ea));
+  s.eq("rank", 2, anyarray.rank(ea));
+  s.eq("len", 4, anyarray.len(ea));
+  match anyarray.dim(ea, -1) {
+    Ok(d) => s.eq("dim -1", 2, d),
+    Err(_) => s.isTrue("dim ok", false),
+  }
+  match anyarray.dim(ea, 5) {
+    Ok(_) => s.isTrue("dim refused", false),
+    Err(e) => s.eq("dim bad axis", 12, storage.errCode(e)),
+  }
+
+  // The bytes out and back in: the round trip through the same encoding.
+  let bytes = anyarray.toBytes(ea);
+  s.eq("bytes len", 32, bytes.len());
+  let eb = match anyarray.fromCellBytes(bytes, [2, 2], anyarray.tagOf[f64]()) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("rebuild tag", 0, anyarray.dtype(eb));
+  let back = match anyarray.asArray[f64](eb) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let v = match array.get(back, [1, 0]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("roundtrip", 3.0, v);
+
+  // The checked as[T]: a wrong tag refuses with the found and the
+  // expected tags in the payload, nothing moves.
+  match anyarray.asArray[i32](eb) {
+    Ok(_) => s.isTrue("mismatch refused", false),
+    Err(storage.NdError.TagMismatch(found, expected)) => {
+      s.eq("found tag", 0, found);
+      s.eq("expected tag", 7, expected);
+    },
+    Err(_) => s.isTrue("mismatch variant", false),
+  }
+
+  // The construction refusals: a tag outside the table, a byte length
+  // disagreeing with the cells times the width, a bad shape.
+  match anyarray.fromCellBytes(bytes, [2, 2], 99) {
+    Ok(_) => s.isTrue("unknown tag refused", false),
+    Err(storage.NdError.TagMismatch(stored, expected)) => {
+      s.eq("stored tag", 99, stored);
+      s.eq("no such row", -1, expected);
+    },
+    Err(_) => s.isTrue("unknown tag variant", false),
+  }
+  let short: Array[byte] = Array.new(3, 0);
+  match anyarray.fromCellBytes(short, [2, 2], anyarray.tagOf[f64]()) {
+    Ok(_) => s.isTrue("short bytes refused", false),
+    Err(e) => s.eq("short bytes", 5, storage.errCode(e)),
+  }
+  match anyarray.fromCellBytes(bytes, [2, 9], anyarray.tagOf[f64]()) {
+    Ok(_) => s.isTrue("long shape refused", false),
+    Err(e) => s.eq("long shape", 5, storage.errCode(e)),
+  }
+  match anyarray.fromCellBytes(bytes, [2, -1], anyarray.tagOf[f64]()) {
+    Ok(_) => s.isTrue("negative shape refused", false),
+    Err(e) => s.eq("negative shape", 3, storage.errCode(e)),
+  }
+
+  // The i32 row: its own width end to end, negatives riding the bytes.
+  let ai = match array.fromElements[i32]([7, -2], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let ei = match anyarray.fromArray(ai) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("tag i32 handle", 7, anyarray.dtype(ei));
+  s.eq("i32 bytes", 8, anyarray.toBytes(ei).len());
+  let backi = match anyarray.asArray[i32](ei) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let vi = match array.get(backi, [1]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("i32 roundtrip", -2, vi);
+
+  // The views: transpose, reshape, squeeze, expandDims — each its own
+  // frame over the shared cells, the parent's tables untouched.
+  let t = anyarray.transpose(ea);
+  match anyarray.dim(t, 0) {
+    Ok(d) => s.eq("transpose dim", 2, d),
+    Err(_) => s.isTrue("transpose dim ok", false),
+  }
+  s.eq("transpose bytes", 32, anyarray.toBytes(t).len());
+  s.eq("parent rank kept", 2, anyarray.rank(ea));
+  let rb = match anyarray.reshape(eb, [4]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("reshape rank", 1, anyarray.rank(rb));
+  s.eq("reshape cells", 4, anyarray.len(rb));
+  match anyarray.reshape(eb, [3]) {
+    Ok(_) => s.isTrue("reshape mismatch refused", false),
+    Err(e) => s.eq("reshape mismatch", 5, storage.errCode(e)),
+  }
+  match anyarray.reshape(t, [4]) {
+    Ok(_) => s.isTrue("strided reshape refused", false),
+    Err(e) => s.eq("strided reshape", 7, storage.errCode(e)),
+  }
+  let one = match anyarray.fromCellBytes(bytes, [2, 1, 2], anyarray.tagOf[f64]()) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let sq = anyarray.squeeze(one);
+  s.eq("squeeze rank", 2, anyarray.rank(sq));
+  let ex = match anyarray.expandDims(eb, 1) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("expand rank", 3, anyarray.rank(ex));
+  s.eq("show", "f64[2, 2]", anyarray.show(ea));
+
+  // The width-2 byte-stored row: two slots per cell through the erased
+  // bytes law.
+  let w16 = match array.fromElements[i16]([100, -2], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let e16 = match anyarray.fromArray(w16) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("i16 bytes", 4, anyarray.toBytes(e16).len());
+  let back16 = match anyarray.asArray[i16](e16) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let v16 = match array.get(back16, [0]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("i16 roundtrip", 100, v16);
+
+  println(s.report());
+  return s.exitCode();
+}
