@@ -1374,15 +1374,20 @@ const AXPY_SHARED_CELLS: i32 = 16384;
 /// and written in place through the spans' typed cell doors, no copy
 /// anywhere. The pool's coordination is the caller's (`workerMain`'s
 /// waitGo/arrive loop, std/parallel's documented recipe): this face runs
-/// ONE published chunk. Worker-safe: allocation-free after validation —
-/// the spans must be LIVE (`SpanStale` otherwise, nothing written) and
-/// `n` cells of the row's width must fit both spans' requested byte
-/// lengths (`SizeMismatch`), one atomic liveness load per span, then
-/// plain loads and stores over two DISJOINT output slices (the ordering
-/// law needs no atomic on the data). A negative `n` or a slice past the
-/// split answers the empty walk. The formula is `axpyShared`'s word for
-/// word, so a pooled answer is the serial answer bit for bit whatever
-/// the worker count.
+/// ONE published chunk.
+///
+/// WORKER-SAFE MEANS ALLOCATION-FREE. A worker body receives raw words
+/// and must not touch the heap — the allocator and every RC header are
+/// the owning thread's (the shared-memory section's law), so this face
+/// answers a VERDICT CODE, never an enum: `0` the slice ran, `1` a span
+/// was stale (nothing written), `2` the fit refused (nothing written).
+/// The spans must be LIVE and `n` cells of the row's width must fit both
+/// spans' requested byte lengths — one atomic liveness load per span,
+/// then plain loads and stores over two DISJOINT output slices (the
+/// ordering law needs no atomic on the data). A negative `n` or a slice
+/// past the split answers the empty walk. The formula is `axpyShared`'s
+/// word for word, so a pooled answer is the serial answer bit for bit
+/// whatever the worker count.
 #[cfg(threads)]
 pub fn axpySharedWorker[T: protocol.Cell + protocol.Real](
   k: T,
@@ -1391,24 +1396,21 @@ pub fn axpySharedWorker[T: protocol.Cell + protocol.Real](
   y: storage.NdSpan,
   workers: i32,
   workerId: i32,
-) -> Result[unit, storage.NdError] {
+) -> i32 {
   if n <= 0 {
-    return Ok(());
+    return 0;
   }
   if !shared.spanLiveWords(storage.spanArena(x), storage.spanGeneration(x)) {
-    return Err(storage.NdError.SpanStale);
+    return 1;
   }
   if !shared.spanLiveWords(storage.spanArena(y), storage.spanGeneration(y)) {
-    return Err(storage.NdError.SpanStale);
+    return 1;
   }
   let want = n as i64 * T.WIDTH as i64;
   let xLen = storage.spanLen(x) as i64;
   let yLen = storage.spanLen(y) as i64;
   if want > xLen || want > yLen {
-    let have = if xLen < yLen { xLen } else { yLen };
-    let wantI = if want > 2147483647i64 { 2147483647 } else { want as i32 };
-    let haveI = if have > 2147483647i64 { 2147483647 } else { have as i32 };
-    return Err(storage.NdError.SizeMismatch(wantI, haveI));
+    return 2;
   }
   let start = parallel.sliceStart(n, workers, workerId);
   let end = start + parallel.sliceLen(n, workers, workerId);
@@ -1419,7 +1421,7 @@ pub fn axpySharedWorker[T: protocol.Cell + protocol.Real](
     array.spanCellStore[T](y, i, yv + k * xv);
     i += 1;
   }
-  return Ok(());
+  return 0;
 }
 
 /// The elementwise kernel's pooled driver — the owning thread's call.
