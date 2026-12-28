@@ -111,7 +111,17 @@ fn checkedCornerT[T: protocol.Integer](minV: T, negOne: T, one: T) -> i32 {
 
 fn main() -> i32 {
   let mut s = test.suite();
+  scalarChecks(s);
+  laneChecks(s);
+  println(s.report());
+  s.exitCode()
+}
 
+/// The scalar checks of the protocol: the row tally, the integer laws
+/// (saturating chains and checked corners, scalar on every row), the
+/// mask row, and the const-tag reads — every one of them works in a
+/// build whose features list omits `simd`.
+fn scalarChecks(mut s: test.Suite) {
   // ------------------------------------------------------- the tally --
   // The dtype table's landed rows — tags 0..13, the fourteen the record
   // lists with impls today (the complex rows are reserved at 14/15 and the
@@ -182,6 +192,21 @@ fn main() -> i32 {
   s.eq("the mask row keeps its name", "bool", protocol.tagName(16));
   s.eq("an unlanded tag answers the unknown word", "<unknown>", protocol.tagName(99));
 
+  // The mask row: bool's Cell face is scalar (bytes in, bool out).
+  let mask: Array[byte] = [1, 0, 1, 1];
+  s.eq("the mask row's tag", 16, tagRow[bool]());
+  s.isTrue("the mask loads true", loadCellT[bool](mask, 0) == true);
+  s.isTrue("the mask loads false as false", loadCellT[bool](mask, 1) == false);
+  s.eq("the local row carries its own tag", 42, tagRow[QRow]());
+}
+
+/// The lane-family checks: the generic window sum at every row, the
+/// accumulator edges, the FP8 decode sums and the local row through the
+/// generic set. A build whose features list omits `simd` has no lane
+/// values: the protocol's lane members compile to the `unreachable` trap
+/// there, so the window checks run in the simd build alone.
+#[cfg(simd)]
+fn laneChecks(mut s: test.Suite) {
   // -------------------------------------- the generic set, every row --
   // The float rows: exact sums, the NaN law, the -0.0 answer.
   let xf: Array[f64] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
@@ -275,19 +300,10 @@ fn main() -> i32 {
   // protocol edit. The generic set instantiates over it and runs.
   let qcells: Array[i32] = [3, 4, 5, 6];
   s.eq("the local row runs the generic set", 18, windowSumT[QRow](qcells[0..4], 4));
-  s.eq("the local row carries its own tag", 42, tagRow[QRow]());
-
-  // ----------------------------------------------- the mask row's law --
-  // bool stores and loads through the cell protocol's own face (one byte
-  // a cell, the non-zero-ness law), and carries tag 16.
-  let mask: Array[byte] = [1, 0, 1, 1];
-  s.eq("the mask row's tag", 16, tagRow[bool]());
-  s.isTrue("the mask loads true", loadCellT[bool](mask, 0) == true);
-  s.isTrue("the mask loads false as false", loadCellT[bool](mask, 1) == false);
-
-  println(s.report());
-  s.exitCode()
 }
+
+#[cfg(not(simd))]
+fn laneChecks(s: test.Suite) {}
 
 /// The suite's own row: one i32 payload, tag 42 — outside the record's
 /// table, the unlanded tag's unknown word in tagName.
@@ -320,11 +336,23 @@ impl Cell for QRow {
 impl Dtype for QRow {
   type Compute = i32;
 
+  #[cfg(simd)]
   fn loadWindow(w: Slice[i32], i: i32) -> I32x4 {
     return w.loadI32x4Unchecked(i);
   }
 
+  #[cfg(not(simd))]
+  fn loadWindow(w: Slice[i32], i: i32) -> I32x4 {
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  #[cfg(simd)]
   fn storeWindow(mut w: Slice[i32], i: i32, v: I32x4) {
     w.storeI32x4Unchecked(i, v);
+  }
+
+  #[cfg(not(simd))]
+  fn storeWindow(mut w: Slice[i32], i: i32, v: I32x4) {
+    return unreachable("the lane families require the simd build tier");
   }
 }
