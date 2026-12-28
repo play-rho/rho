@@ -1341,3 +1341,150 @@ fn main() -> i32 { 0 }`,
     );
   });
 });
+
+describe("comptime: the range-method headers", () => {
+  // The for header spelled over a range VALUE — `(a..b).rev()`,
+  // `(a..=b).step(k)`, chains, or the parenthesized plain range — walks in
+  // the evaluator exactly as the runtime's Range walk walks (the peel
+  // comptime.ts's execRangeHeader carries: the layers apply in evaluation
+  // order, `step(n)` sets the step, `rev()` negates it; the descent visits
+  // the ascending twin's indices in reverse, floored at the start). Before
+  // the cure every such header aborted E0211 naming the RangeExpr it
+  // carries, while the literal range iterable `for n in 0..256` evaluated.
+  // Each positive pin computes the same walk at comptime and at runtime and
+  // holds the two answers equal — the walk law is the runtime's.
+
+  /** One source: the same header walks at comptime (`CT`) and at runtime; main answers CT when they agree, 1 when they differ. */
+  const twin = (header: string): string => `fn walk(n: i32) -> i32 {
+  let mut acc = 0;
+  for i in ${header} { acc = acc * 10 + i; }
+  return acc;
+}
+const CT: i32 = comptime walk(8);
+fn main() -> i32 {
+  if CT != walk(8) { return 1; }
+  return CT;
+}`;
+
+  it("the reversed walk answers the runtime's order", async () => {
+    await expectMain(twin("(0..n).rev()"), 76543210);
+  });
+
+  it("the inclusive reversed walk answers the runtime's order", async () => {
+    await expectMain(twin("(0..=n).rev()"), 876543210);
+  });
+
+  it("a step before a rev descends the stepped indices", async () => {
+    await expectMain(twin("(0..n).step(3).rev()"), 630);
+  });
+
+  it("a rev before a step sets the step ascending", async () => {
+    await expectMain(twin("(0..n).rev().step(3)"), 36);
+  });
+
+  it("a negative step descends like the reversed twin", async () => {
+    await expectMain(twin("(0..n).step(-3)"), 630);
+  });
+
+  it("a non-starting descending walk visits nothing", async () => {
+    // 0..1 descends to its single index; the twin with lo > hi is empty and
+    // the digits stay 0 on both faces.
+    await expectMain(twin("(n - 1..1).rev()"), 0);
+  });
+
+  it("step twice takes the last spelling; rev twice restores the walk", async () => {
+    await expectMain(twin("(0..n).step(2).step(3)"), 36);
+    await expectMain(twin("(0..n).rev().rev()"), 1234567);
+  });
+
+  it("a mid-start reversed walk floors at the start", async () => {
+    await expectMain(twin("(2..n).rev()"), 765432);
+  });
+
+  it("the parenthesized plain range iterates like the header form", async () => {
+    await expectMain(twin("(0..n)"), 1234567);
+  });
+
+  it("computed bounds evaluate through the callee's calls", async () => {
+    await expectMain(
+      `fn half(n: i32) -> i32 { n / 2 }
+fn walk(n: i32) -> i32 {
+  let mut acc = 0;
+  for i in (0..half(n) + 2).rev() { acc = acc * 10 + i; }
+  return acc;
+}
+const CT: i32 = comptime walk(8);
+fn main() -> i32 {
+  if CT != walk(8) { return 1; }
+  return CT;
+}`,
+      543210,
+    );
+  });
+
+  it("break and continue ride the walk", async () => {
+    await expectMain(
+      `fn walk(n: i32) -> i32 {
+  let mut acc = 0;
+  for i in (0..n).rev() {
+    if i == 4 { continue; }
+    if i == 2 { break; }
+    acc += i;
+  }
+  return acc;
+}
+const CT: i32 = comptime walk(8);
+fn main() -> i32 {
+  if CT != walk(8) { return 1; }
+  return CT;
+}`,
+      21, // 7+6+5+3: 4 skipped, the walk stops before 2
+    );
+  });
+
+  it("a computed step of zero refuses naming the walk's trap law", () => {
+    expectDiags(
+      `fn zero(n: i32) -> i32 { n - n }
+fn walk(n: i32) -> i32 {
+  let mut acc = 0;
+  for i in (0..n).step(zero(n)) { acc += i; }
+  return acc;
+}
+const T: i32 = comptime walk(4);
+fn main() -> i32 { T }`,
+      [{ code: "E0211", fragment: "a computed step of zero in a range header" }],
+    );
+  });
+
+  it("a rev method on a non-range receiver iterates as a sequence, not the walk", async () => {
+    // The peel conserves: the base is not a range literal, so the header
+    // evaluates as an ordinary method call and iterates its array answer.
+    await expectMain(
+      `struct Deck { cards: Array[i32] }
+impl Deck {
+  fn rev(self) -> Array[i32] {
+    let mut out: Array[i32] = Array.new();
+    let n = self.cards.len();
+    let mut i = n;
+    while i > 0 {
+      i -= 1;
+      out.push(self.cards[i]);
+    }
+    out
+  }
+}
+fn pick() -> i32 {
+  let d = Deck { cards: [1, 2, 3] };
+  let mut acc = 0;
+  for c in d.rev() { acc = acc * 10 + c; }
+  acc
+}
+const CT: i32 = comptime pick();
+fn main() -> i32 {
+  if CT != pick() { return 1; }
+  return CT;
+}`,
+      321,
+    );
+  });
+});
