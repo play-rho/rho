@@ -1,5 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import type { TestContext } from "node:test";
+import { performance } from "node:perf_hooks";
 import {
   compile,
   instantiateRho,
@@ -10,6 +12,16 @@ import {
   TRAP_RECORD_ADDR,
 } from "../src/index.js";
 import type { IrFunc, IrInstr, IrModule } from "../src/index.js";
+import {
+  churnReading,
+  compileInflatedOverAnchor,
+  compileInflationSkipMessage,
+  revalidateWallPin,
+  skipOnLoadedMachine,
+  skipOnReloadedMachine,
+  skipOnSaturatedMachine,
+  skipWallPin,
+} from "./wall-pins.js";
 
 /** Compile (TCO on unless overridden), run main(), and leak-check. */
 async function runMain(
@@ -1111,5 +1123,168 @@ describe("tailrec: mutual recursion (IR shape + limits)", () => {
       }
     `);
     assert.equal(value, 10 * 1, "p(51) is 1 — odd depth lands on q's base case");
+  });
+});
+
+/**
+ * An N-member mutual chain: f_i tail-calls f_(i+1) (wrapping to f0), the
+ * shape of a generated dispatch loop / state machine.
+ */
+function chainScc(n: number): string {
+  const parts: string[] = [];
+  for (let i = 0; i < n; i++) {
+    parts.push(`fn f${i}(x: i32) -> i32 { if x > 0 { return f${(i + 1) % n}(x - 1); } return x + ${i}; }`);
+  }
+  parts.push("fn main() -> i32 { return f0(100000); }");
+  return parts.join("\n");
+}
+
+describe("tailrec: component fuse bound (MAX_SCC_FUSE_MEMBERS)", () => {
+  it("fuses a component at the bound: 64 members become wrappers over one trampoline", () => {
+    const { ir, transformed } = tcoIr(chainScc(64));
+    assert.equal(transformed.length, 64, "every member of an at-the-bound component transforms");
+    const trampolines = ir.funcs.filter((f) => f.name.startsWith("$tco$"));
+    assert.equal(trampolines.length, 1, "exactly one trampoline");
+  });
+
+  it("declines above the bound deterministically: plain cross-calls, no trampoline", () => {
+    // The decline is a constant comparison in the pass, so identical input
+    // always takes the same path. The members keep plain recursion (the
+    // same depth-bound honest wall as every other disqualification) — each
+    // has no self-call, so the per-function path below leaves them alone.
+    const { ir, transformed } = tcoIr(chainScc(65));
+    assert.deepEqual(transformed, [], "an over-the-bound component declines");
+    assert.equal(ir.funcs.some((f) => f.name.startsWith("$tco$")), false, "no trampoline");
+    const f0 = ir.funcs.find((f) => f.name === "f0")!;
+    assert.equal(selfCalls(f0.body, "f1"), 1, "the cross-call stays a call");
+  });
+
+  it("a component at the bound still runs deep in constant stack, leak-free", async () => {
+    // 100000 hops wrap 1562.5 times around the 64-member cycle; the hop
+    // count mod 64 is 32, so the base case answers from f32.
+    const { value } = await runMain(chainScc(64), { build: { stackBudget: 16384 } });
+    assert.equal(value, 32);
+  });
+
+  it("a run past the stack limit through an over-the-bound component traps (never misexecutes)", async () => {
+    const result = compile(chainScc(65), { build: { stackBudget: 16384 } });
+    assert.equal(result.ok, true);
+    assert.ok(result.rcVerify?.ok, "the fallback keeps RC balance");
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    assert.throws(() => (instance.exports["main"] as () => unknown)(), /unreachable|RuntimeError/);
+    const memory = instance.exports["memory"] as WebAssembly.Memory;
+    const view = new DataView(memory.buffer);
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR, true), TRAP_KIND_STACK, "the trap is the stack-budget check");
+    assert.equal(view.getInt32(TRAP_RECORD_ADDR + 4, true), 16384, "the configured budget");
+    assert.ok(view.getUint32(TRAP_RECORD_ADDR + 8, true) > 0 && view.getUint32(TRAP_RECORD_ADDR + 8, true) <= 16384, "the charged bytes fit the budget");
+  });
+});
+
+/**
+ * The compile-scaling cadence for the mutual-chain shape, in the wall-pin
+ * idiom of scaling.test.ts: an N-member SCC once fused into one trampoline
+ * produced N x N instructions of entry-wrapper seeds (measured 168k / 656k
+ * / 2.59M IR instructions at N=400/800/1600 — four times per doubling),
+ * which every later pass and the emitter then walked. With the fuse bound
+ * the component declines and the shape compiles in linear-ish module work.
+ * Measured at the default opt level on the reference machine, quiet
+ * (2026-12-29): 6.3x compile time for 4x the size after the cure; the
+ * unfused shape read 13.7x and 5.5s for the large compile. The bound sits
+ * at 10x — the same ratio limit the other compile-scaling pins carry —
+ * plus a 2s flat ceiling, both of which the unfused shape breaches and
+ * the cured shape passes with headroom.
+ *
+ * The wall-pin law applies in full: the calibration gate, the saturation
+ * re-read, the churn probe and the compile anchor open the leg; the rounds
+ * alternate sizes so a load spike hits both; the min of each set decides;
+ * the clock re-validates immediately before the assertions and a breach
+ * takes one more alternating round on a re-validated quiet clock before it
+ * throws.
+ */
+const CHAIN_PROBE_SOURCE = chainScc(400);
+
+/**
+ * The gate probe's quiet anchor: chainScc(400) compiles in ~38ms at the
+ * default opt level on the reference machine class (2026-12-29,
+ * best-of-three warm), carrying ~1.5x headroom. When the machine class or
+ * the compiler moves this number, re-measure and update this one line,
+ * exactly like scaling.test.ts's PROBE_QUIET_ANCHOR_MS.
+ */
+const CHAIN_PROBE_QUIET_ANCHOR_MS = 60;
+
+/** The compile anchor's guard factor: the same house factor scaling.test.ts rides. */
+const CHAIN_PROBE_INFLATION_FACTOR = 3;
+
+const CHAIN_BASE = 400;
+const CHAIN_SCALE_FACTOR = 4;
+const CHAIN_RATIO_LIMIT = 10;
+const CHAIN_RATIO_SLACK_MS = 50;
+const CHAIN_CEILING_MS = 2_000;
+const CHAIN_ROUNDS = 3;
+
+type ChainGate = { skipped: true } | { skipped: false; probeMinMs: number };
+
+function chainProbe(): void {
+  const r = compile(CHAIN_PROBE_SOURCE);
+  assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
+}
+
+/** The wall gate, in scaling.test.ts's order, over the chain probe workload. */
+function chainWallGate(t: TestContext): ChainGate {
+  if (skipOnLoadedMachine(t)) return { skipped: true };
+  if (skipOnSaturatedMachine(t)) return { skipped: true };
+  chainProbe();
+  const reading = churnReading(chainProbe);
+  if (skipWallPin(t, reading)) return { skipped: true };
+  if (compileInflatedOverAnchor(CHAIN_PROBE_QUIET_ANCHOR_MS, CHAIN_PROBE_INFLATION_FACTOR, reading.min)) {
+    t.skip(compileInflationSkipMessage(CHAIN_PROBE_QUIET_ANCHOR_MS, CHAIN_PROBE_INFLATION_FACTOR, reading.min));
+    return { skipped: true };
+  }
+  return { skipped: false, probeMinMs: reading.min };
+}
+
+function timedChainCompileMs(source: string): number {
+  const start = performance.now();
+  const result = compile(source);
+  const ms = performance.now() - start;
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.ok(result.wasm !== undefined);
+  return ms;
+}
+
+describe("tailrec: compile scaling cadence", () => {
+  it("a mutual-tail-call chain scales without a quadratic blowup", (t) => {
+    const gate = chainWallGate(t);
+    if (gate.skipped) return;
+    const small = chainScc(CHAIN_BASE);
+    const large = chainScc(CHAIN_BASE * CHAIN_SCALE_FACTOR);
+    // Warm up JIT and module caches once per size before timing anything.
+    timedChainCompileMs(small);
+    timedChainCompileMs(large);
+    const smallTimes: number[] = [];
+    const largeTimes: number[] = [];
+    for (let i = 0; i < CHAIN_ROUNDS; i++) {
+      // Alternate so a load spike hits both sizes, not just one.
+      smallTimes.push(timedChainCompileMs(small));
+      largeTimes.push(timedChainCompileMs(large));
+    }
+    // The min of each set: load inflates readings, never deflates them.
+    const mins = () => ({ smallMs: Math.min(...smallTimes), largeMs: Math.min(...largeTimes) });
+    let { smallMs, largeMs } = mins();
+    if (revalidateWallPin(t, chainProbe, gate.probeMinMs, smallTimes, largeTimes)) return;
+    const overLimit = () => largeMs >= CHAIN_CEILING_MS || largeMs > CHAIN_RATIO_LIMIT * smallMs + CHAIN_RATIO_SLACK_MS;
+    if (overLimit()) {
+      // One more alternating round on a re-validated quiet clock, then the
+      // bounds throw on the min across rounds.
+      smallTimes.push(timedChainCompileMs(small));
+      largeTimes.push(timedChainCompileMs(large));
+      if (skipOnReloadedMachine(t)) return;
+      ({ smallMs, largeMs } = mins());
+    }
+    assert.ok(largeMs < CHAIN_CEILING_MS, `the ${CHAIN_BASE * CHAIN_SCALE_FACTOR}-member chain compiled in ${largeMs.toFixed(0)}ms, over the ${CHAIN_CEILING_MS}ms ceiling`);
+    assert.ok(
+      largeMs <= CHAIN_RATIO_LIMIT * smallMs + CHAIN_RATIO_SLACK_MS,
+      `compiling ${CHAIN_BASE * CHAIN_SCALE_FACTOR} chain members took ${largeMs.toFixed(0)}ms vs ${smallMs.toFixed(0)}ms at ${CHAIN_BASE} — that is ${(largeMs / smallMs).toFixed(1)}x for ${CHAIN_SCALE_FACTOR}x the size; the SCC fuse went quadratic again`,
+    );
   });
 });

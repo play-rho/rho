@@ -1000,13 +1000,13 @@ fn main() -> i32 {
           // The source's cell (i, j) sits at the flat slot the view's
           // (j, i) maps to — the factor writes through the strides, so
           // the backing buffer reads the factor transposed.
-          match array.get(a4, [i, j]) {
-            Ok(c) => {
+          match array.tryGet2(a4, i, j) {
+            Some(c) => {
               if c != wantL[j * 4 + i] {
                 ok = false;
               }
             },
-            Err(_) => {
+            None => {
               ok = false;
             },
           }

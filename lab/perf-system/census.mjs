@@ -86,6 +86,9 @@ const args = parseArgs({
     verdict: { type: "string", default: "" },
     resume: { type: "string", default: "" },
     wasmtimeOnly: { type: "string", default: "" },
+    rustRef: { type: "boolean", default: false },
+    rustOnly: { type: "string", default: "" },
+    rustWasm: { type: "string", default: "" },
   },
 });
 
@@ -152,6 +155,7 @@ const { familyDriverSource, parseDriverStdout } = await import(pathToFileURL(joi
 const timing = await import(pathToFileURL(join(LAB, "timing.mjs")).href);
 const contract = await import(pathToFileURL(join(LAB, "contract.mjs")).href);
 const hostbound = await import(pathToFileURL(join(LAB, "hostbound.mjs")).href);
+const rustarms = await import(pathToFileURL(join(LAB, "rustarms.mjs")).href);
 
 const compileScope = [{ dir: "/perf-system", dependencies: repoDependencyTable() }];
 
@@ -250,6 +254,38 @@ if (args.values.wasmtimeOnly) {
   const regenerated = contract.generate(rec);
   writeContractFiles(OUT, regenerated);
   log(`wasmtime rows committed into ${recordPath}`);
+  process.exit(0);
+}
+
+// --rustOnly: the Rust reference phase alone against a committed census
+// record — the compute-heavy rows' floor-3 band measured from the
+// prebuilt lab/rust module WITHOUT re-taking any rho reading (the
+// committed V8/wasmtime readings stay exactly as they are; the phase
+// only adds each family's `rust` block and regenerates the contract).
+// The band's floor is judged per row in the contract's reference
+// column from this data; rows the module carries no arm for keep their
+// `reference pending` state.
+if (args.values.rustOnly) {
+  const recordPath = resolve(args.values.rustOnly);
+  const rec = JSON.parse(readFileSync(recordPath, "utf8"));
+  const rust = rustarms.loadRustArms(args.values.rustWasm || undefined);
+  if (!rust) {
+    process.stdout.write("SKIP: the prebuilt Rust reference module is missing — build lab/rust first (cargo build --release --offline --target wasm32-unknown-unknown); rows keep reference pending\n");
+    process.exit(3);
+  }
+  const cal = calibrationReading();
+  if (cal.verdict !== "healthy") {
+    process.stdout.write(`SKIP: the calibration kernel read ${cal.observedMs.toFixed(1)}ms against the ${cal.referenceMs.toFixed(1)}ms quiet anchor (ratio ${cal.ratio.toFixed(2)}x) — the rust phase refuses a misbiased window like every other\n`);
+    process.exit(3);
+  }
+  const allFamilies = buildFamilies().filter((f) => !f.probeFamily && rec.families[f.id]);
+  log(`rust reference phase for ${allFamilies.length} families (${rust.path}, sha256 ${rust.sha256.slice(0, 16)}...)`);
+  const phase = await runRustReferencePhase(rec, allFamilies, rust, { rounds: ROUNDS, warmups: WARMUPS, log });
+  rec.rust = phase.recordBlock;
+  writeFileSync(recordPath, `${JSON.stringify(rec, null, 2)}\n`);
+  const regenerated = contract.generate(rec);
+  writeContractFiles(OUT, regenerated);
+  log(`rust reference rows committed into ${recordPath} (${phase.measured} rows, ${phase.absent} rows keep reference pending)`);
   process.exit(0);
 }
 
@@ -557,6 +593,31 @@ if (!args.values.skipWasmtime && !SMOKE) {
   record.engines.wasmtime = SMOKE ? { skipped: "smoke mode" } : { skipped: "--skipWasmtime" };
 }
 
+// ------------------------------------------------------------ rust reference --
+
+// The compute-heavy band's floor-3 reference (GEMM, convolution, the
+// mixed-precision GEMM, the FFT, the dense factorizations/solves),
+// timed from the prebuilt lab/rust module under the same calibrated
+// interleaved min-of-rounds law. Every mapped row is verified against
+// its JS twin's checksum FIRST (the divergence-is-a-bug law the other
+// arms keep); a row the module carries no arm for keeps its
+// `reference pending` contract state.
+if (args.values.rustRef && !SMOKE) {
+  const rust = rustarms.loadRustArms(args.values.rustWasm || undefined);
+  if (!rust) {
+    record.rust = {
+      skipped: "the prebuilt Rust reference module is missing",
+      reason: "floor 3's band needs the prebuilt lab/rust module (cargo build --release --offline --target wasm32-unknown-unknown, or refresh lab/rust/prebuilt/lab-kernels.wasm); the compute-heavy rows keep reference pending",
+    };
+    log("  rust reference: SKIP — the prebuilt lab/rust module is missing (rows keep reference pending)");
+  } else {
+    log(`census: rust reference phase (${ROUNDS} rounds, ${rust.path.split("/").pop()} sha256 ${rust.sha256.slice(0, 16)}...)`);
+    const phase = await runRustReferencePhase(record, families, rust, { rounds: ROUNDS, warmups: WARMUPS, log });
+    record.rust = phase.recordBlock;
+    log(`  rust reference: ${phase.measured} rows measured, ${phase.absent} rows keep reference pending`);
+  }
+}
+
 // ------------------------------------------------------------ plant --
 
 if (args.values.plant) {
@@ -608,6 +669,62 @@ function writeContractFiles(dir, regenerated) {
   writeFileSync(join(dir, "perf-contract.md"), regenerated.markdown);
   log(`wrote ${join(dir, "perf-contract.json")}`);
   log(`wrote ${join(dir, "perf-contract.md")}`);
+}
+
+/** The Rust reference phase over one record and a family list: verify
+ * every mapped row's checksum against its JS twin (throw on a
+ * divergence — a bug, never a rounding story), then take the
+ * calibrated interleaved min-of-rounds per row. Answers the per-family
+ * `rust` blocks and the record-level block (module provenance + the
+ * phase's method note). Rows without a mapped arm are counted absent —
+ * their contract state stays `reference pending`. */
+async function runRustReferencePhase(record, familyList, rust, { rounds, warmups, log }) {
+  let measured = 0;
+  let absent = 0;
+  const recordBlock = {
+    module: {
+      name: "lab-kernels (the lab/rust crate's wasm32-unknown-unknown release build)",
+      path: rust.path,
+      sha256: rust.sha256,
+    },
+    method: `the export call alone is the timed unit (performance.now around it, the JS arm's clock), ${warmups} warm-up passes then min-of-${rounds} interleaved rounds, one calibrationReading between rounds, a round past the ${rustarms.CALIBRATION_BURST_FACTOR} burst bar poisoned and retried up to two extra passes; every row's checksum verified against its JS twin at the 1e-6 relative law BEFORE timing (bit-identical expected on every family but the FFT, whose twiddles ride Rust's libm)`,
+    rounds,
+    warmups,
+    families: {},
+  };
+  for (const family of familyList) {
+    const rows = rustarms.rustArmRows([family]);
+    if (rows.length === 0) continue;
+    log(`  ${family.id}: rust reference (${rows.length} readings)`);
+    const mins = {};
+    const notes = {};
+    let healthy = 0;
+    let attempts = 0;
+    for (const row of rows) {
+      const op = family.rows.find((r) => r.id === row.op);
+      // The law first: the arm's values against the JS twin's.
+      const v = rustarms.verifyRow(rust, op, row);
+      if (v.skipped) {
+        absent += 1;
+        log(`    ${row.cfgId}: no rust arm — reference pending`);
+        continue;
+      }
+      if (!v.ok) {
+        throw new Error(`${row.cfgId}: the Rust reference disagrees with its JS twin: ${JSON.stringify(v.failures)} — a divergence is a bug, not a rounding story`);
+      }
+      const m = rustarms.measureRow({ rust, op, row, rounds, warmups, calibrate: calibration, log });
+      mins[row.cfgId] = { ms: m.ms, rounds: m.rounds, healthyRounds: m.healthyRounds, attempts: m.attempts };
+      notes[row.cfgId] = m.note;
+      healthy = Math.max(healthy, m.healthyRounds);
+      attempts = Math.max(attempts, m.attempts);
+      measured += 1;
+    }
+    if (Object.keys(mins).length > 0) {
+      record.families[family.id].rust = { mins, notes, healthyRounds: healthy, attempts };
+      recordBlock.families[family.id] = Object.keys(mins).length;
+    }
+  }
+  return { recordBlock, measured, absent };
 }
 
 /** The plant: scale a named config's scalar-arm reading 1.5x in the

@@ -186,7 +186,7 @@ export function generate(record) {
       // the census's families block is not carried per op; the
       // contract reads the registry live (the drift guard pins the
       // record against the same registry the drivers came from).
-      const decl = DECLARED.get(`${familyId}/${opId}`) ?? { opClass: "elementwise", accelerated: false, memoryBound: false, allocating: false };
+      const decl = declaredFor(familyId, opId);
       const isComputeHeavy = COMPUTE_HEAVY.has(decl.opClass);
 
       const offMs = mins.off;
@@ -256,9 +256,27 @@ export function generate(record) {
         }
       }
 
-      // Floor 3: the Rust-wasm band (compute-heavy rows, pending).
+      // Floor 3: the Rust-wasm band (compute-heavy rows). A record that
+      // carries the prebuilt lab/rust phase's readings judges the row's
+      // whole call against its reference arm at the 1.5x bar (the
+      // release gate's existing law value); without them the row stays
+      // reference pending — the band is never claimed where the record
+      // has no measured reference.
       let referenceNote = "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)";
-      if (isComputeHeavy) referenceNote = "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record";
+      let referenceValue = null;
+      let referenceVerdict = null;
+      let rustMs;
+      if (isComputeHeavy) {
+        const rustReading = fam.rust?.mins?.[bulkId];
+        if (rustReading && Number.isFinite(rustReading.ms) && Number.isFinite(offMs) && offMs > 0) {
+          rustMs = rustReading.ms;
+          referenceValue = offMs / rustReading.ms;
+          referenceVerdict = referenceValue <= 1.5 ? "pass" : "miss";
+          referenceNote = `${referenceValue.toFixed(3)}x ${referenceVerdict} against the 1.5x bar (the SIMD-off arm over the prebuilt lab/rust reference)`;
+        } else {
+          referenceNote = "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record";
+        }
+      }
 
       // Floor 6: the storage conversions (no promise).
       let conversionVerdict = "n/a";
@@ -328,8 +346,9 @@ export function generate(record) {
           conversion: { verdict: conversionVerdict },
           mixed: { verdict: mixedVerdict },
           reference: referenceNote,
+          ...(referenceValue !== null ? { referenceBar: 1.5, referenceValue, referenceVerdict } : {}),
         },
-        ms: { off: offMs, on: onMs, js: jsMs, wasmtimeOff: wt?.off, wasmtimeOn: wt?.on },
+        ms: { off: offMs, on: onMs, js: jsMs, wasmtimeOff: wt?.off, wasmtimeOn: wt?.on, ...(rustMs !== undefined ? { rust: rustMs } : {}) },
       });
     }
   }
@@ -437,7 +456,13 @@ function renderMarkdown(contract) {
     if (r.verdicts.smallArray.verdict !== "n/a") other.push(`small: ${r.verdicts.smallArray.verdict}`);
     if (r.verdicts.conversion.verdict !== "n/a") other.push(`conv: ${r.verdicts.conversion.verdict}`);
     if (r.verdicts.mixed.verdict !== "n/a") other.push(`mixed: ${r.verdicts.mixed.verdict}`);
-    const verdict = r.computeHeavy ? "reference pending (Rust band)" : r.verdicts.parity.verdict === "pass" && (!r.declared.accelerated || r.verdicts.gain.verdict.startsWith("pass")) ? "promise rows met" : "see columns";
+    const verdict = r.computeHeavy
+      ? r.verdicts.referenceValue !== undefined
+        ? `${r.verdicts.referenceValue.toFixed(3)}x ${r.verdicts.referenceVerdict} (rust band)`
+        : "reference pending (Rust band)"
+      : r.verdicts.parity.verdict === "pass" && (!r.declared.accelerated || r.verdicts.gain.verdict.startsWith("pass"))
+        ? "promise rows met"
+        : "see columns";
     lines.push(`| ${r.family} | ${r.op} | ${r.dtype} | ${r.class} | ${r.bulk} | ${parity} | ${gain} | ${gainWT} | ${r.verdicts.smallArray.verdict === "n/a" ? "n/a" : r.verdicts.smallArray.verdict} | ${other.join("; ") || "n/a"} | ${verdict} |`);
   }
   lines.push("");
@@ -467,7 +492,24 @@ function renderMarkdown(contract) {
 
 /** The declared classes, read from the registry the drivers came from
  * (the census record carries the readings; the contract carries the
- * declarations — the drift guard pins the two together). */
+ * declarations — the drift guard pins the two together).
+ *
+ * The registry's family ids are the surface's CURRENT spellings; a record
+ * taken before a mechanical renaming still judges by the same declarations.
+ * The consolidated ndarray's adoption renamed three families without
+ * touching the operations (the four dense faces became the generic
+ * modules): the alias table bridges a record's pre-adoption family id to
+ * the registry's current one, and the one operation the consolidation
+ * renamed (the in-place scale is the generic face's mulScalarInto — same
+ * class, same flags). A renaming that is NOT mechanical — a family whose
+ * operations changed — must not land here; it is a record change: re-take
+ * the census and regenerate the table. */
+const FAMILY_ALIASES = new Map([
+  ["ndarray-dense-f64", "ndarray-numeric-f64"],
+  ["ndarray-densef32-f32", "ndarray-numeric-f32"],
+  ["ndarray-linalg-f64", "ndarray-linalggeneric-f64"],
+]);
+const OP_ALIASES = new Map([["ndarray-dense-f64/scaleInPlace", "mulScalarInto"]]);
 import { buildFamilies } from "./registry.mjs";
 const DECLARED = (() => {
   const map = new Map();
@@ -478,3 +520,22 @@ const DECLARED = (() => {
   }
   return map;
 })();
+function declaredFor(familyId, opId) {
+  const direct = DECLARED.get(`${familyId}/${opId}`);
+  if (direct) return direct;
+  const famAlias = FAMILY_ALIASES.get(familyId);
+  if (famAlias) {
+    const viaFam = DECLARED.get(`${famAlias}/${opId}`);
+    if (viaFam) return viaFam;
+  }
+  const opAlias = OP_ALIASES.get(`${familyId}/${opId}`);
+  if (opAlias) {
+    const viaOp = DECLARED.get(`${familyId}/${opAlias}`);
+    if (viaOp) return viaOp;
+    if (famAlias) {
+      const viaBoth = DECLARED.get(`${famAlias}/${opAlias}`);
+      if (viaBoth) return viaBoth;
+    }
+  }
+  return { opClass: "elementwise", accelerated: false, memoryBound: false, allocating: false };
+}

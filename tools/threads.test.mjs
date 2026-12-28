@@ -940,6 +940,87 @@ describe("threads tier: the ndarray handles over the shared arena", { skip: proo
   });
 });
 
+// The range-parallel arms' proofs (tests/threads/kernels/: its manifest
+// declares the threads tier AND the region size the arms' spans need, the
+// kernels and ndarray routes the arms' imports live under, and the SIMD
+// tier stays on beside the tier). The three pooled proofs demand two
+// workers — the arrival barrier sizes itself from the program's workers()
+// constant, so a bare run parks main in the driver's waitChunk forever
+// (the 120s ceiling kills it, the run failing, never hanging the suite) —
+// and ride `rho run --workers 2`, each held to its pinned verdict line:
+// the pooled answer, the serial answer and the heap kernel's answer must
+// be one answer bit for bit, and the gate must answer -1 below the arm's
+// threshold. one-worker.rho drives the worker faces directly on the main
+// instance (the one-worker split is the whole range) and runs pool-free.
+// Three rounds over every leg so a flaky verdict says so.
+describe("threads tier: the range-parallel arms' proofs (kernels)", { skip: proofsLoadSkip }, () => {
+  const kernelsDir = join(proofsDir, "kernels");
+
+  it("the elementwise axpy arm's pooled round matches the serial and heap answers bit for bit (rho run --workers 2)", (t) => {
+    for (let round = 0; round < 3; round++) {
+      const proof = runProof(["run", "--workers", "2", join(kernelsDir, "axpy-workers.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`arms axpy round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("axpypool=ok workers=2 mismatches=0 heap=match gate=serial-below"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
+
+  it("the GEMM arm's pooled rows match the heap core bit for bit at both widths, the row split recorded (rho run --workers 2)", (t) => {
+    for (let round = 0; round < 3; round++) {
+      const proof = runProof(["run", "--workers", "2", join(kernelsDir, "gemm-workers.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`arms gemm round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("gemmpool=ok workers=2 f64=f32=heap gate=serial-below split=0,80+80"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
+
+  it("the blocked reduction arm's pooled rounds fold to the heap sums bit for bit at both widths (rho run --workers 2)", (t) => {
+    for (let round = 0; round < 3; round++) {
+      const proof = runProof(["run", "--workers", "2", join(kernelsDir, "reduce-workers.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`arms reduce round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("reducepool=ok workers=2 f64=f32=heap gate=serial-below"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
+
+  it("the arms' worker faces at one worker answer the serial faces bit for bit (rho run)", (t) => {
+    for (let round = 0; round < 3; round++) {
+      const proof = runProof(["run", join(kernelsDir, "one-worker.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`arms one-worker round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("workers1=ok axpy=match sum=match gemm=match"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
+});
+
 describe("threads tier: the soak", { skip: proofsLoadSkip }, () => {
   it("the two park/wake drivers answer identical output across five iterations each", () => {
     // pattern-generation advances a generation only past both ready flags

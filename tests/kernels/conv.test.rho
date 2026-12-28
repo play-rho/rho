@@ -11,6 +11,7 @@
 // nothing written.
 
 import "kernels/conv";
+import "kernels/mixed";
 import "kernels/vector";
 import "std/test";
 
@@ -220,6 +221,519 @@ fn checkFir(mut s: test.Suite, na: i32, nb: i32, seed: i32) {
     }
   }
   s.isTrue("fir ${na}x${nb} matches the naive walk", ok);
+}
+
+// ---------------------------------- the narrow float rows' convolution --
+// The bf16/f16 half of the conv surface: the mixed-precision wrappers
+// ride the row-generic walk — f32 products of the decoded cells in
+// ascending kernel order, one store back through the row's own rounding.
+// The reference spells exactly that chain over the stored cells, so the
+// answers pin bit for bit per row: the f16 and bf16 stores round
+// (round-to-nearest, ties to even), and the rim's zero-sign law answers
+// +0 through the row's store too.
+
+fn sameBitsF16(a: f16, b: f16) -> bool {
+  return a.toBits() == b.toBits();
+}
+
+fn sameBitsBf16(a: bf16, b: bf16) -> bool {
+  return a.toBits() == b.toBits();
+}
+
+fn isPosZeroF16(v: f16) -> bool {
+  let w = v.toF32();
+  return w == 0.0 && 1.0 / w > 0.0;
+}
+
+fn isPosZeroBf16(v: bf16) -> bool {
+  let w = v.toF32();
+  return w == 0.0 && 1.0 / w > 0.0;
+}
+
+// The seeded narrow rows: the LCG's f32 draw stored once through the
+// row's rounding — the stored cell is what every decode reads.
+fn fillLcgF16(mut a: Array[f16], n: i32, seed: i32) {
+  let mut state = seed;
+  for i in 0..n {
+    state = state * 1664525 + 1013904223;
+    a[i] = f16.fromF32((state >> 8 & 65535) as f32 / 32768.0 - 1.0);
+  }
+}
+
+fn fillLcgBf16(mut a: Array[bf16], n: i32, seed: i32) {
+  let mut state = seed;
+  for i in 0..n {
+    state = state * 1664525 + 1013904223;
+    a[i] = bf16.fromF32((state >> 8 & 65535) as f32 / 32768.0 - 1.0);
+  }
+}
+
+// The valid reference: the f32 chain over the STORED cells, kernel row
+// then column ascending, one store back through the row's rounding.
+fn naiveValidF16(inp: Slice[f16], rows: i32, cols: i32, ker: Slice[f16], k: i32) -> Array[f16] {
+  let h = rows - k + 1;
+  let w = cols - k + 1;
+  let mut out: Array[f16] = Array.new(h * w, f16.fromF32(0.0));
+  for y in 0..h {
+    for x in 0..w {
+      let mut acc: f32 = 0.0;
+      for ky in 0..k {
+        let ib = (y + ky) * cols + x;
+        let kb = ky * k;
+        for kx in 0..k {
+          acc += ker[kb + kx].toF32() * inp[ib + kx].toF32();
+        }
+      }
+      out[y * w + x] = f16.fromF32(acc);
+    }
+  }
+  out
+}
+
+fn naiveValidBf16(inp: Slice[bf16], rows: i32, cols: i32, ker: Slice[bf16], k: i32) -> Array[bf16] {
+  let h = rows - k + 1;
+  let w = cols - k + 1;
+  let mut out: Array[bf16] = Array.new(h * w, bf16.fromF32(0.0));
+  for y in 0..h {
+    for x in 0..w {
+      let mut acc: f32 = 0.0;
+      for ky in 0..k {
+        let ib = (y + ky) * cols + x;
+        let kb = ky * k;
+        for kx in 0..k {
+          acc += ker[kb + kx].toF32() * inp[ib + kx].toF32();
+        }
+      }
+      out[y * w + x] = bf16.fromF32(acc);
+    }
+  }
+  out
+}
+
+// The same reference: the padded taps skipped, the pad the primitive's
+// own (k - 1) / 2.
+fn naiveSameF16(inp: Slice[f16], rows: i32, cols: i32, ker: Slice[f16], k: i32) -> Array[f16] {
+  let pad = (k - 1) / 2;
+  let mut out: Array[f16] = Array.new(rows * cols, f16.fromF32(0.0));
+  for y in 0..rows {
+    for x in 0..cols {
+      let mut acc: f32 = 0.0;
+      for ky in 0..k {
+        let sy = y + ky - pad;
+        if sy >= 0 && sy < rows {
+          let ib = sy * cols;
+          let kb = ky * k;
+          for kx in 0..k {
+            let sx = x + kx - pad;
+            if sx >= 0 && sx < cols {
+              acc += ker[kb + kx].toF32() * inp[ib + sx].toF32();
+            }
+          }
+        }
+      }
+      out[y * cols + x] = f16.fromF32(acc);
+    }
+  }
+  out
+}
+
+fn naiveSameBf16(inp: Slice[bf16], rows: i32, cols: i32, ker: Slice[bf16], k: i32) -> Array[bf16] {
+  let pad = (k - 1) / 2;
+  let mut out: Array[bf16] = Array.new(rows * cols, bf16.fromF32(0.0));
+  for y in 0..rows {
+    for x in 0..cols {
+      let mut acc: f32 = 0.0;
+      for ky in 0..k {
+        let sy = y + ky - pad;
+        if sy >= 0 && sy < rows {
+          let ib = sy * cols;
+          let kb = ky * k;
+          for kx in 0..k {
+            let sx = x + kx - pad;
+            if sx >= 0 && sx < cols {
+              acc += ker[kb + kx].toF32() * inp[ib + sx].toF32();
+            }
+          }
+        }
+      }
+      out[y * cols + x] = bf16.fromF32(acc);
+    }
+  }
+  out
+}
+
+// One valid shape per narrow row: both entry points against the
+// reference bit for bit, the Into form writing a prefilled buffer.
+fn checkValidF16(mut s: test.Suite, rows: i32, cols: i32, k: i32) {
+  let inp: Array[f16] = Array.new(rows * cols, f16.fromF32(0.0));
+  let ker: Array[f16] = Array.new(k * k, f16.fromF32(0.0));
+  fillLcgF16(inp, rows * cols, 150000 + rows * 53 + cols * 29);
+  fillLcgF16(ker, k * k, 850000 + k * 71);
+  let inV = inp[0..rows * cols];
+  let kerV = ker[0..k * k];
+  let want = naiveValidF16(inV, rows, cols, kerV, k);
+  let h = rows - k + 1;
+  let w = cols - k + 1;
+  match mixed.conv2dValidF16(inV, kerV, rows, cols, k, k) {
+    Ok(got) => {
+      let mut ok = want.len() == got.len();
+      if ok {
+        for i in 0..want.len() {
+          if !sameBitsF16(want[i], got[i]) {
+            ok = false;
+          }
+        }
+      }
+      s.isTrue("validF16 ${rows}x${cols} k${k} matches the f32 chain", ok);
+    },
+    Err(e) => s.isTrue("validF16 ${rows}x${cols} k${k} refused: ${vector.errMsg(e)}", false),
+  }
+  let mut out: Array[f16] = Array.new(h * w, f16.fromF32(9.0));
+  match mixed.conv2dValidF16Into(out[0..h * w], inV, kerV, rows, cols, k, k) {
+    Ok(_) => {
+      let mut ok = true;
+      for i in 0..want.len() {
+        if !sameBitsF16(want[i], out[i]) {
+          ok = false;
+        }
+      }
+      s.isTrue("validIntoF16 ${rows}x${cols} k${k} matches the f32 chain", ok);
+    },
+    Err(_) => s.isTrue("validIntoF16 ${rows}x${cols} k${k} refused", false),
+  }
+}
+
+fn checkValidBf16(mut s: test.Suite, rows: i32, cols: i32, k: i32) {
+  let inp: Array[bf16] = Array.new(rows * cols, bf16.fromF32(0.0));
+  let ker: Array[bf16] = Array.new(k * k, bf16.fromF32(0.0));
+  fillLcgBf16(inp, rows * cols, 250000 + rows * 61 + cols * 23);
+  fillLcgBf16(ker, k * k, 750000 + k * 37);
+  let inV = inp[0..rows * cols];
+  let kerV = ker[0..k * k];
+  let want = naiveValidBf16(inV, rows, cols, kerV, k);
+  let h = rows - k + 1;
+  let w = cols - k + 1;
+  match mixed.conv2dValidBf16(inV, kerV, rows, cols, k, k) {
+    Ok(got) => {
+      let mut ok = want.len() == got.len();
+      if ok {
+        for i in 0..want.len() {
+          if !sameBitsBf16(want[i], got[i]) {
+            ok = false;
+          }
+        }
+      }
+      s.isTrue("validBf16 ${rows}x${cols} k${k} matches the f32 chain", ok);
+    },
+    Err(e) => s.isTrue("validBf16 ${rows}x${cols} k${k} refused: ${vector.errMsg(e)}", false),
+  }
+  let mut out: Array[bf16] = Array.new(h * w, bf16.fromF32(9.0));
+  match mixed.conv2dValidBf16Into(out[0..h * w], inV, kerV, rows, cols, k, k) {
+    Ok(_) => {
+      let mut ok = true;
+      for i in 0..want.len() {
+        if !sameBitsBf16(want[i], out[i]) {
+          ok = false;
+        }
+      }
+      s.isTrue("validIntoBf16 ${rows}x${cols} k${k} matches the f32 chain", ok);
+    },
+    Err(_) => s.isTrue("validIntoBf16 ${rows}x${cols} k${k} refused", false),
+  }
+}
+
+// One same shape per narrow row against the skip-tap reference.
+fn checkSameF16(mut s: test.Suite, rows: i32, cols: i32, k: i32) {
+  let inp: Array[f16] = Array.new(rows * cols, f16.fromF32(0.0));
+  let ker: Array[f16] = Array.new(k * k, f16.fromF32(0.0));
+  fillLcgF16(inp, rows * cols, 350000 + rows * 47 + cols * 19);
+  fillLcgF16(ker, k * k, 650000 + k * 83);
+  let inV = inp[0..rows * cols];
+  let kerV = ker[0..k * k];
+  let want = naiveSameF16(inV, rows, cols, kerV, k);
+  match mixed.conv2dSameF16(inV, kerV, rows, cols, k, k) {
+    Ok(got) => {
+      let mut ok = want.len() == got.len();
+      if ok {
+        for i in 0..want.len() {
+          if !sameBitsF16(want[i], got[i]) {
+            ok = false;
+          }
+        }
+      }
+      s.isTrue("sameF16 ${rows}x${cols} k${k} matches the skip-tap walk", ok);
+    },
+    Err(e) => s.isTrue("sameF16 ${rows}x${cols} k${k} refused: ${vector.errMsg(e)}", false),
+  }
+  let mut out: Array[f16] = Array.new(rows * cols, f16.fromF32(9.0));
+  match mixed.conv2dSameF16Into(out[0..rows * cols], inV, kerV, rows, cols, k, k) {
+    Ok(_) => {
+      let mut ok = true;
+      for i in 0..want.len() {
+        if !sameBitsF16(want[i], out[i]) {
+          ok = false;
+        }
+      }
+      s.isTrue("sameIntoF16 ${rows}x${cols} k${k} matches the skip-tap walk", ok);
+    },
+    Err(_) => s.isTrue("sameIntoF16 ${rows}x${cols} k${k} refused", false),
+  }
+}
+
+fn checkSameBf16(mut s: test.Suite, rows: i32, cols: i32, k: i32) {
+  let inp: Array[bf16] = Array.new(rows * cols, bf16.fromF32(0.0));
+  let ker: Array[bf16] = Array.new(k * k, bf16.fromF32(0.0));
+  fillLcgBf16(inp, rows * cols, 450000 + rows * 41 + cols * 31);
+  fillLcgBf16(ker, k * k, 550000 + k * 59);
+  let inV = inp[0..rows * cols];
+  let kerV = ker[0..k * k];
+  let want = naiveSameBf16(inV, rows, cols, kerV, k);
+  match mixed.conv2dSameBf16(inV, kerV, rows, cols, k, k) {
+    Ok(got) => {
+      let mut ok = want.len() == got.len();
+      if ok {
+        for i in 0..want.len() {
+          if !sameBitsBf16(want[i], got[i]) {
+            ok = false;
+          }
+        }
+      }
+      s.isTrue("sameBf16 ${rows}x${cols} k${k} matches the skip-tap walk", ok);
+    },
+    Err(e) => s.isTrue("sameBf16 ${rows}x${cols} k${k} refused: ${vector.errMsg(e)}", false),
+  }
+  let mut out: Array[bf16] = Array.new(rows * cols, bf16.fromF32(9.0));
+  match mixed.conv2dSameBf16Into(out[0..rows * cols], inV, kerV, rows, cols, k, k) {
+    Ok(_) => {
+      let mut ok = true;
+      for i in 0..want.len() {
+        if !sameBitsBf16(want[i], out[i]) {
+          ok = false;
+        }
+      }
+      s.isTrue("sameIntoBf16 ${rows}x${cols} k${k} matches the skip-tap walk", ok);
+    },
+    Err(_) => s.isTrue("sameIntoBf16 ${rows}x${cols} k${k} refused", false),
+  }
+}
+
+fn narrowConvChecks(mut s: test.Suite) {
+  // The identity kernel passes the grid through whole: the exact small
+  // integers ride both narrow rows' stores untouched.
+  let grid16f: Array[f32] = [
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    7.0,
+    8.0,
+    9.0,
+    10.0,
+    11.0,
+    12.0,
+    13.0,
+    14.0,
+    15.0,
+    16.0,
+  ];
+  let mut gridF16: Array[f16] = Array.new(16, f16.fromF32(0.0));
+  let mut gridBf16: Array[bf16] = Array.new(16, bf16.fromF32(0.0));
+  for i in 0..16 {
+    gridF16[i] = f16.fromF32(grid16f[i]);
+    gridBf16[i] = bf16.fromF32(grid16f[i]);
+  }
+  let gridF16v = gridF16[0..16];
+  let eyeF16: Array[f16] = [
+    f16.fromF32(0.0),
+    f16.fromF32(0.0),
+    f16.fromF32(0.0),
+    f16.fromF32(0.0),
+    f16.fromF32(1.0),
+    f16.fromF32(0.0),
+    f16.fromF32(0.0),
+    f16.fromF32(0.0),
+    f16.fromF32(0.0),
+  ];
+  let gridBf16v = gridBf16[0..16];
+  let eyeBf16: Array[bf16] = [
+    bf16.fromF32(0.0),
+    bf16.fromF32(0.0),
+    bf16.fromF32(0.0),
+    bf16.fromF32(0.0),
+    bf16.fromF32(1.0),
+    bf16.fromF32(0.0),
+    bf16.fromF32(0.0),
+    bf16.fromF32(0.0),
+    bf16.fromF32(0.0),
+  ];
+  match mixed.conv2dValidF16(gridF16v, eyeF16[0..9], 4, 4, 3, 3) {
+    Ok(c) => {
+      // The valid window of a 4x4 under a 3x3 center tap is the inner
+      // 2x2: 6, 7, 10, 11.
+      let want: Array[f32] = [6.0, 7.0, 10.0, 11.0];
+      let mut ok = c.len() == 4;
+      if ok {
+        for i in 0..4 {
+          ok = ok && c[i].toF32() == want[i];
+        }
+      }
+      s.isTrue("validF16 identity keeps the inner 2x2", ok);
+    },
+    Err(_) => s.isTrue("validF16 identity refused", false),
+  }
+  match mixed.conv2dSameBf16(gridBf16v, eyeBf16[0..9], 4, 4, 3, 3) {
+    Ok(c) => {
+      let mut ok = c.len() == 16;
+      if ok {
+        for i in 0..16 {
+          ok = ok && sameBitsBf16(gridBf16[i], c[i]);
+        }
+      }
+      s.isTrue("sameBf16 identity passes the grid through", ok);
+    },
+    Err(_) => s.isTrue("sameBf16 identity refused", false),
+  }
+  // The hand-computed 2x2: [[1,2],[3,4]] with the identity 2x2 kernel
+  // answers [[5]] through both rows' stores.
+  let g22F: Array[f16] = [f16.fromF32(1.0), f16.fromF32(2.0), f16.fromF32(3.0), f16.fromF32(4.0)];
+  let k22F: Array[f16] = [f16.fromF32(1.0), f16.fromF32(0.0), f16.fromF32(0.0), f16.fromF32(1.0)];
+  match mixed.conv2dValidF16(g22F[0..4], k22F[0..4], 2, 2, 2, 2) {
+    Ok(c) => {
+      s.eq("validF16 hand cell len", 1, c.len());
+      s.eq("validF16 hand cell", 5.0, c[0].toF32() as f64);
+    },
+    Err(_) => s.isTrue("validF16 hand cell refused", false),
+  }
+  let g22B: Array[bf16] = [
+    bf16.fromF32(1.0),
+    bf16.fromF32(2.0),
+    bf16.fromF32(3.0),
+    bf16.fromF32(4.0),
+  ];
+  let k22B: Array[bf16] = [
+    bf16.fromF32(1.0),
+    bf16.fromF32(0.0),
+    bf16.fromF32(0.0),
+    bf16.fromF32(1.0),
+  ];
+  match mixed.conv2dValidBf16(g22B[0..4], k22B[0..4], 2, 2, 2, 2) {
+    Ok(c) => {
+      s.eq("validBf16 hand cell len", 1, c.len());
+      s.eq("validBf16 hand cell", 5.0, c[0].toF32() as f64);
+    },
+    Err(_) => s.isTrue("validBf16 hand cell refused", false),
+  }
+  // The shape sweep: tiny, square, the vector walk's tail widths, the
+  // rim-heavy small grid, and one even-kernel same shape (the top-left
+  // lean) per row.
+  checkValidF16(s, 2, 2, 1);
+  checkValidF16(s, 5, 6, 3);
+  checkValidF16(s, 9, 9, 7);
+  checkValidF16(s, 19, 34, 3);
+  checkValidF16(s, 13, 13, 7);
+  checkSameF16(s, 4, 5, 3);
+  checkSameF16(s, 6, 6, 5);
+  checkSameF16(s, 8, 9, 4);
+  checkSameF16(s, 16, 16, 5);
+  checkValidBf16(s, 2, 2, 1);
+  checkValidBf16(s, 5, 6, 3);
+  checkValidBf16(s, 9, 9, 7);
+  checkValidBf16(s, 19, 34, 3);
+  checkValidBf16(s, 13, 13, 7);
+  checkSameBf16(s, 4, 5, 3);
+  checkSameBf16(s, 6, 6, 5);
+  checkSameBf16(s, 8, 9, 4);
+  checkSameBf16(s, 16, 16, 5);
+  // The zero-sign law on the rim through the narrow stores: a negative
+  // kernel over a zero input answers +0 on every cell, corners included.
+  let zerosF: Array[f16] = Array.new(25, f16.fromF32(0.0));
+  let negKF: Array[f16] = [
+    f16.fromF32(0 - 1.0),
+    f16.fromF32(0 - 2.0),
+    f16.fromF32(0 - 3.0),
+    f16.fromF32(0 - 4.0),
+    f16.fromF32(0 - 5.0),
+    f16.fromF32(0 - 6.0),
+    f16.fromF32(0 - 7.0),
+    f16.fromF32(0 - 8.0),
+    f16.fromF32(0 - 9.0),
+  ];
+  match mixed.conv2dSameF16(zerosF[0..25], negKF[0..9], 5, 5, 3, 3) {
+    Ok(c) => {
+      let mut plus = true;
+      for i in 0..c.len() {
+        if !isPosZeroF16(c[i]) {
+          plus = false;
+        }
+      }
+      s.isTrue("sameF16 rim zero-sign all +0", plus);
+    },
+    Err(_) => s.isTrue("sameF16 rim zero-sign refused", false),
+  }
+  let zerosB: Array[bf16] = Array.new(25, bf16.fromF32(0.0));
+  let negKB: Array[bf16] = [
+    bf16.fromF32(0 - 1.0),
+    bf16.fromF32(0 - 2.0),
+    bf16.fromF32(0 - 3.0),
+    bf16.fromF32(0 - 4.0),
+    bf16.fromF32(0 - 5.0),
+    bf16.fromF32(0 - 6.0),
+    bf16.fromF32(0 - 7.0),
+    bf16.fromF32(0 - 8.0),
+    bf16.fromF32(0 - 9.0),
+  ];
+  match mixed.conv2dSameBf16(zerosB[0..25], negKB[0..9], 5, 5, 3, 3) {
+    Ok(c) => {
+      let mut plus = true;
+      for i in 0..c.len() {
+        if !isPosZeroBf16(c[i]) {
+          plus = false;
+        }
+      }
+      s.isTrue("sameBf16 rim zero-sign all +0", plus);
+    },
+    Err(_) => s.isTrue("sameBf16 rim zero-sign refused", false),
+  }
+  // The typed refusals: a negative dimension and a short input, by
+  // variant and payload, nothing written.
+  let okIn: Array[f16] = Array.new(16, f16.fromF32(1.0));
+  let okKer: Array[f16] = Array.new(9, f16.fromF32(1.0));
+  let mut okOut: Array[f16] = Array.new(16, f16.fromF32(7.0));
+  let okInV = okIn[0..16];
+  let okKerV = okKer[0..9];
+  let okOutV = okOut[0..16];
+  match mixed.conv2dValidF16Into(okOutV, okInV, okKerV, -2, 4, 3, 3) {
+    Err(vector.KerErr.NegativeDim(d)) => s.eq("f16 negative rows payload", -2, d),
+    _ => s.isTrue("f16 negative rows refused", false),
+  }
+  let shortIn: Array[f16] = Array.new(15, f16.fromF32(1.0));
+  match mixed.conv2dValidF16Into(okOutV, shortIn[0..15], okKerV, 4, 4, 3, 3) {
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("f16 short input payload", 16, need);
+      s.eq("f16 short input have", 15, have);
+    },
+    _ => s.isTrue("f16 short input refused", false),
+  }
+  let okInB: Array[bf16] = Array.new(16, bf16.fromF32(1.0));
+  let okKerB: Array[bf16] = Array.new(9, bf16.fromF32(1.0));
+  let mut okOutB: Array[bf16] = Array.new(16, bf16.fromF32(7.0));
+  let okInBV = okInB[0..16];
+  let okKerBV = okKerB[0..9];
+  let okOutBV = okOutB[0..16];
+  match mixed.conv2dValidBf16Into(okOutBV, okInBV, okKerBV, -2, 4, 3, 3) {
+    Err(vector.KerErr.NegativeDim(d)) => s.eq("bf16 negative rows payload", -2, d),
+    _ => s.isTrue("bf16 negative rows refused", false),
+  }
+  let shortInB: Array[bf16] = Array.new(15, bf16.fromF32(1.0));
+  match mixed.conv2dValidBf16Into(okOutBV, shortInB[0..15], okKerBV, 4, 4, 3, 3) {
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("bf16 short input payload", 16, need);
+      s.eq("bf16 short input have", 15, have);
+    },
+    _ => s.isTrue("bf16 short input refused", false),
+  }
 }
 
 fn main() -> i32 {
@@ -459,6 +973,8 @@ fn main() -> i32 {
   s.approx("cancel [0]", 1.0, cancel[0], 0, 0.0);
   s.isTrue("cancel [1] +0", isPosZero64(cancel[1]));
   s.approx("cancel [2]", 0.0 - 1.0, cancel[2], 0, 0.0);
+
+  narrowConvChecks(s);
 
   let code = s.exitCode();
   if code != 0 {

@@ -8,6 +8,8 @@
 //! Built for `wasm32-unknown-unknown` with `cargo build --release
 //! --offline`; the exports instantiate with an empty import object.
 
+mod perfref;
+
 /// Mandelbrot escape counts, f64. Checksum: the integer sum of every
 /// pixel's escape iteration count (exact).
 #[no_mangle]

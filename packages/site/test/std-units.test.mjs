@@ -41,6 +41,10 @@ const UNITS = new Map([
   ],
   ["graphics/geom.rho", "pub fn area() -> i32 {\n  6\n}\n"],
   ["binary/inflate.rho", "pub fn inflate() -> i32 {\n  7\n}\n"],
+  // A module whose own import names the compiler's reserved `core/raw`
+  // spelling bare (kernels/shared's shape) — the fetch must answer it
+  // inside the tier walk, never name `<pkg>/core/raw.rho`.
+  ["kernels/shared.rho", 'import "core/raw";\n\npub fn park() -> i32 {\n  8\n}\n'],
 ]);
 
 let requested = [];
@@ -229,6 +233,17 @@ describe("fetchStdUnit: the @rho-libs tier", () => {
       "json.rho",
       "parse.rho",
     ]);
+  });
+
+  it("a bare core/raw reached through a package tier fetches nothing (the compiler carries it)", async () => {
+    const files = new Map([["main.rho", ""]]);
+    await fetchStdUnit("kernels/shared", files);
+    assert.ok(files.has("kernels/shared.rho"), "the module registers under its package path");
+    assert.deepEqual(
+      requested,
+      ["kernels/shared.rho"],
+      "core/raw rides the compiler's own build — the walk names no `<pkg>/core/raw.rho`",
+    );
   });
 
   it("a library misspelling reports a plain failure, no std suggestions", async () => {

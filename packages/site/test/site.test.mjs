@@ -1019,16 +1019,21 @@ describe("built website", () => {
     // doors 107 → 108, unique 672 → 674 (the cmath door plus its page's
     // moved fence payload), multi-file 110 → 111; ndarray/fft joined the
     // modules: doors 108 → 109, unique 674 → 676 (the fft door plus its
-    // page's moved fence payload), multi-file 111 → 112; the lane-183
+    // page's moved fence payload), multi-file 111 → 112; a later lane
     // merge reunited linalg's door with its pins missed (the pin read 109
     // while the build measured 110), and the catalog reconciliation put
     // the site's module set back on the disk's — ndarray's numeric and
     // anyarray units joined the documented surface beside it: doors
     // 109 → 112, unique 676 → 679 (the three doors; neither new module
-    // carries doc fences), multi-file 112 → 115.
-    assert.equal(stdPayloads, 112, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 679, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 115, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // carries doc fences), multi-file 112 → 115. The consolidation's
+    // aftermath re-measures the totals on the disk's own module set: the
+    // arithmetic above counted doors the retired faces' pages carried,
+    // and a fresh build — only the seven-module set is routed — answers
+    // doors 112 → 108 (44 std units + 64 importable library modules),
+    // unique 679 → 671, multi-file 115 → 111.
+    assert.equal(stdPayloads, 108, "one ?std= arrival per shipped std unit and importable library module");
+    assert.equal(whereOf.size, 671, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 111, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
   it("carries no work-log or status-diary sections", () => {
@@ -3117,7 +3122,10 @@ describe("built website", () => {
     // (the packages' reference costs what publishing it costs),
     // per-chunk ceilings for the heaviest, and the small frames' own pins.
     // The count pin below is the structural law (one chunk per module),
-    // not a byte budget: a module joining moves it by design.
+    // not a byte budget: a module joining moves it by design. The count
+    // re-measures 76 → 72 once the retired ndarray faces' pages leave the
+    // sources — a fresh build only routes the seven-module set, so the
+    // five faces' chunks stopped emitting with them.
     const libChunks = new Map();
     let libChunkTotal = 0;
     for (const name of readdirSync(assets)) {
@@ -3127,7 +3135,7 @@ describe("built website", () => {
       libChunks.set(match[1], kb);
       libChunkTotal += kb;
     }
-    assert.equal(libChunks.size, 76, "every library module carries its own route chunk");
+    assert.equal(libChunks.size, 72, "every library module carries its own route chunk");
     assert.ok(
       // Measures 1402.72 with numeric and anyarray's chunks in.
       libChunkTotal < 2900,

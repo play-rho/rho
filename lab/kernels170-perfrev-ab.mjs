@@ -19,7 +19,9 @@
  *      reverted per the no-churn law; the sum configs carry that
  *      measurement with the baseline spelling on both arms.
  *
- * The harness is lab/matmulchurn-ab.mjs's two-checkout pattern: --baseline
+ * The harness is the retired matmul churn harness's two-checkout pattern
+ * (that script is not kept — it imported the deleted dense faces):
+ * --baseline
  * names the pre-change checkout; each arm compiles the SAME driver through
  * its own repo-relative resolver and its own compiler dist, in one Node
  * process, interleaved per round so both arms sample the same load window.
