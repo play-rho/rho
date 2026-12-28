@@ -13,6 +13,8 @@
 // static method lookup, found after the type's own surface misses, and
 // a call on the concrete instance infers `T` from the receiver.
 import "collections/deque";
+import "std/iter";
+import "std/text";
 
 // A manifest entry: the kind and its load in grams.
 struct Item {
@@ -34,14 +36,7 @@ ext[T] deque.Deque[T] {
   // fills from the default at the call site.
   pub fn report(self, show: (T) -> string, sep: string = " | ") -> string {
     let items = self.toFrontArray();
-    let mut line = "";
-    for i in 0..items.len() {
-      if i > 0 {
-        line += sep;
-      }
-      line += show(items[i]);
-    }
-    line
+    text.join(items.map(show), sep)
   }
 
   // The heaviest item under the caller's own measure: the queue has no

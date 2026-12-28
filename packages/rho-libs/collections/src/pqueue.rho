@@ -1,5 +1,10 @@
 /// pqueue — a binary min-heap priority queue over an Array, written in rho.
 ///
+/// THE SURFACE CENSUS. The heap's own operations live on the type — `len`,
+/// `isEmpty`, `peek`, `push` and `pop` are `impl Heap` methods (the
+/// mutators take `mut self`). The constructor `new` stays free: it takes
+/// the caller's ordering and builds the empty heap.
+///
 /// ORDER. The comparison is the caller's predicate closure `less(a, b)`
 /// (true exactly when `a` orders strictly before `b`), std/sort's closure
 /// style; it is stored in the heap value at construction, so every later

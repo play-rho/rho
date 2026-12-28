@@ -4,6 +4,13 @@
 /// contained (no sibling imports); the stream it answers is the whole
 /// product.
 ///
+/// THE SURFACE CENSUS. The tokenizer's own operations live on the type:
+/// `next`, `recoveries` and `pos` are `impl Tokenizer` methods, and `overStr`
+/// stays free — it builds a tokenizer over a string, with no tokenizer to
+/// ask yet. `Tok` is the eight-variant token enum, `Attr` the open tag's
+/// attribute record it carries, and `Recovery` the positioned note
+/// `recoveries` answers; the token and recovery types carry no methods.
+///
 /// WHY LENIENT. Web work meets XML and HTML constantly, and real input is
 /// truncated, misnested, half-escaped. A refusing lexer answers "no"; this
 /// tokenizer answers "here is what the input said, and here is everything

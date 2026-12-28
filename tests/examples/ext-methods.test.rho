@@ -7,7 +7,9 @@
 // The checks hold the example's board to the exact lines and answers.
 
 import "collections/deque";
+import "std/iter";
 import "std/test";
+import "std/text";
 
 // --- ext-methods.rho: the example's own walk, replicated ---
 
@@ -19,14 +21,7 @@ struct Item {
 ext[T] deque.Deque[T] {
   pub fn report(self, show: (T) -> string, sep: string = " | ") -> string {
     let items = self.toFrontArray();
-    let mut line = "";
-    for i in 0..items.len() {
-      if i > 0 {
-        line += sep;
-      }
-      line += show(items[i]);
-    }
-    line
+    text.join(items.map(show), sep)
   }
 
   pub fn heaviest(self, weight: (T) -> i32) -> Option[T] {

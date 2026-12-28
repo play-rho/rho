@@ -1,5 +1,10 @@
-// The compressor's first half: the stored-block writers, the LZ77
-// matcher, the bit writer and the canonical code tables.
+/// The compressor's first half: the stored-block writers, the LZ77
+/// matcher, the bit writer and the canonical code tables.
+///
+/// THE SURFACE CENSUS. The public operations are `zlibCompressStored`,
+/// `gzipCompressStored` and `deflateStoreRaw` — total free functions from
+/// `Bytes` to `Bytes`, so no declared type carries them. The LZ77 matcher,
+/// bit writer and canonical code tables are module-private helpers.
 
 import "std/bytesio";
 import "std/hash";

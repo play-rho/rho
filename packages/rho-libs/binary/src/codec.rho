@@ -4,6 +4,20 @@
 /// std/hash's `crc32Bytes`, and a protocol decoder does no index
 /// arithmetic.
 ///
+/// THE SURFACE CENSUS. The cursor halves live on their types: `impl
+/// Encoder` carries `intoBytes`, `len`, `rawUvarint`, `rawSvarint`,
+/// `rawFixed32`, `rawFixed64`, `writeTag`, `varint`, `svarint`, `fixed32`,
+/// `fixed64`, `bytes` and `text`; `impl Decoder` carries `position`,
+/// `remaining`, `exhausted`, `uvarint`, `svarint`, `fixed32`, `fixed64`,
+/// `bytes`, `tag`, `skipField`, `uvarintField`, `svarintField`,
+/// `fixed32Field`, `fixed64Field` and `bytesField`. The builders `encoder`
+/// and `decoder` stay free (an empty cursor has no receiver to ask yet), as
+/// do the error companions `errMsg`/`errPos` and the whole-buffer helpers
+/// `uvarintLen`, `cobsEncode`, `cobsFrame`, `cobsUnframe`, `frameCrc32` and
+/// `unframeCrc32` — their subject is std's `Bytes`. `Field` is the decoded
+/// tag record, `impl From[io.IoErr]` carries the reader's failure across,
+/// and `WIRE_VARINT`/`WIRE_LEN` are the public wire constants.
+///
 /// THE SCHEME. Four small, documented choices — the wire law this unit
 /// encodes and decodes:
 ///

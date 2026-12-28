@@ -1,5 +1,11 @@
 /// deque — double-ended queue as a ring buffer over an Array, written in rho.
 ///
+/// THE SURFACE CENSUS. The deque's own operations live on the type — `len`,
+/// `isEmpty`, `capacity`, `toFrontArray`, `front`, `back`, `pushFront`,
+/// `pushBack`, `popFront` and `popBack` are `impl Deque` methods (the
+/// mutators take `mut self`). The constructors `new` and `from` stay free:
+/// they build a deque from no receiver or a plain array.
+///
 /// LAYOUT. One backing array `buf` of `Slot[T]` cells; `head` is the index
 /// of the front element and `len` the element count. The back lives at
 /// `(head + len) mod cap` where `cap = buf.len()`; both ends walk the array

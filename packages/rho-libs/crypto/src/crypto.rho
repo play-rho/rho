@@ -1,6 +1,13 @@
 /// crypto — SHA-256 and SHA-512, their HMACs, and the constant-time byte
 /// compare, written in rho.
 ///
+/// THE SURFACE CENSUS. The unit declares no type of its own: every
+/// operation is a free function over `Bytes` or `string` — `sha256`,
+/// `sha256Str`, `sha512`, `sha512Str`, `hmacSha256`, `hmacSha256Str`,
+/// `hmacSha512`, `hmacSha512Str` and `ctEqual`. Those are the builtin value
+/// types, so no module type carries a receiver and no method surface exists
+/// here.
+///
 /// THE HONEST LAW. Pure rho means exactly what it says: this unit is NOT
 /// constant-memory (the padded message, the key blocks and the schedule
 /// arrays are ordinary heap values, and their sizes track the input), NOT

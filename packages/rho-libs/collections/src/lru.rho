@@ -3,6 +3,13 @@
 /// but not worth keeping forever. Written in rho; the hash table is the
 /// builtin `Map`, the policy is this unit's.
 ///
+/// THE SURFACE CENSUS. The cache's own operations live on the type — `len`,
+/// `isEmpty`, `capacity`, `isLru`, `get`, `peek`, `has`, `put`, `remove`,
+/// `clear` and `pairs` are `impl Cache` methods (the mutators take
+/// `mut self`). The constructors `newLru` and `newLfu` stay free: they
+/// build an empty cache under a policy. `Cell` is the entry record and
+/// carries no methods.
+///
 /// THE POLICIES. `lru.newLru[V](cap)` builds the LEAST-RECENTLY-USED
 /// cache: every use (a get hit, a put) re-stamps the entry, and eviction
 /// takes the smallest stamp — the entry untouched longest. `lru.newLfu[V](cap)`

@@ -31,30 +31,40 @@ export function deepCloneAst<T>(value: T): T {
  * position (a const slot's argument, a fixed-array length expression): the
  * literals carry none, the names read one, the operators descend.
  */
-function constArgExprMentionsAny(expr: unknown, names: readonly string[]): boolean {
+function constArgExprMentions(expr: unknown, name: string): boolean {
   if (expr === null || typeof expr !== "object") return false;
   const e = expr as { kind?: string; name?: string; segments?: string[]; operand?: unknown; left?: unknown; right?: unknown };
   switch (e.kind) {
     case "IdentExpr":
-      return names.includes(e.name!);
+      return e.name === name;
     case "PathExpr":
-      return e.segments!.some((seg) => names.includes(seg));
+      return e.segments!.includes(name);
     case "UnaryExpr":
-      return constArgExprMentionsAny(e.operand, names);
+      return constArgExprMentions(e.operand, name);
     case "BinaryExpr":
-      return constArgExprMentionsAny(e.left, names) || constArgExprMentionsAny(e.right, names);
+      return constArgExprMentions(e.left, name) || constArgExprMentions(e.right, name);
     default:
       return false;
   }
 }
 
-/** Whether a type expression mentions any of the given type parameter names. */
-export function typeExprMentionsAny(te: TypeExpr, names: readonly string[]): boolean {
+/**
+ * Whether a type expression mentions a single type parameter name. The
+ * name-in-a-list spelling below delegates here, so the inference guards can
+ * iterate their bindings without materializing an array per candidate.
+ */
+export function typeExprMentions(te: TypeExpr, name: string): boolean {
   if (te.kind === "FnTypeExpr") {
-    return te.params.some((p) => typeExprMentionsAny(p, names)) || typeExprMentionsAny(te.ret, names);
+    for (const p of te.params) {
+      if (typeExprMentions(p, name)) return true;
+    }
+    return typeExprMentions(te.ret, name);
   }
   if (te.kind === "TupleTypeExpr") {
-    return te.elems.some((e) => typeExprMentionsAny(e, names));
+    for (const e of te.elems) {
+      if (typeExprMentions(e, name)) return true;
+    }
+    return false;
   }
   if (te.kind === "ArrayTypeExpr") {
     // A constant-expression length (`[f64; N]`, `[f64; SIZE * 2]`) mentions
@@ -63,19 +73,37 @@ export function typeExprMentionsAny(te: TypeExpr, names: readonly string[]): boo
     // dotted spelling never carried — a `[f32; T.CAP]` length has never
     // counted as a mention, and the associated-const law does not need it
     // to).
-    if (te.lengthExpr !== undefined && constArgExprMentionsAny(te.lengthExpr, names)) return true;
-    return typeExprMentionsAny(te.elem, names);
+    if (te.lengthExpr !== undefined && constArgExprMentions(te.lengthExpr, name)) return true;
+    return typeExprMentions(te.elem, name);
   }
   if (te.kind === "ConstArgTypeExpr") {
-    return constArgExprMentionsAny(te.expr, names);
+    return constArgExprMentions(te.expr, name);
   }
   if (te.kind !== "NamedType") return false;
   // The head names itself: a plain parameter (`T`) and a spelled plain
   // type (`Slice`) match alike, so a `Slice[T.Store]` return annotation
   // names `Slice` to the door-law probe. Existing callers pass type
   // parameter names only, which a named plain type can never collide with.
-  if (names.includes(te.name)) return true;
-  return te.typeArgs.some((arg) => typeExprMentionsAny(arg, names));
+  if (te.name === name) return true;
+  for (const arg of te.typeArgs) {
+    if (typeExprMentions(arg, name)) return true;
+  }
+  return false;
+}
+
+function constArgExprMentionsAny(expr: unknown, names: readonly string[]): boolean {
+  for (const name of names) {
+    if (constArgExprMentions(expr, name)) return true;
+  }
+  return false;
+}
+
+/** Whether a type expression mentions any of the given type parameter names. */
+export function typeExprMentionsAny(te: TypeExpr, names: readonly string[]): boolean {
+  for (const name of names) {
+    if (typeExprMentions(te, name)) return true;
+  }
+  return false;
 }
 
 /**

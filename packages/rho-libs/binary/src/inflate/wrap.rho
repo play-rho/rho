@@ -1,5 +1,10 @@
-// The container wrappers: the zlib and gzip headers and trailers over
-// the raw decoder.
+/// The container wrappers: the zlib and gzip headers and trailers over
+/// the raw decoder.
+///
+/// THE SURFACE CENSUS. `inflateZlib` and `inflateGzip` are the public
+/// operations: each validates its container and delegates to the raw
+/// decoder, a free function from `Bytes` to `Result[Bytes, InflateErr]`,
+/// so no declared type owns it. The header-field helper is module-private.
 
 import "std/hash";
 

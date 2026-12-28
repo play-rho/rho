@@ -9,6 +9,17 @@
 /// program-owned buffer of bytes — with this module naming no host surface
 /// of its own.
 ///
+/// THE SURFACE CENSUS. The cursors carry their own operations — `impl
+/// Reader` holds `position`, `remaining`, `exhausted`, `read`, `readAll`,
+/// `readUntil`, `readByte`, `readI8`, the little- and big-endian readers
+/// (`readU16LE`/`readU16BE` through `readI64LE`/`readI64BE`), `skip` and
+/// `seek`; `impl Writer` holds `writeByte`, `writeI8`, the endian writers
+/// (`writeU16LE`/`writeU16BE` through `writeI64LE`/`writeI64BE`),
+/// `writeBytes`, `writeStr`, `len` and `intoBytes`. The source factories
+/// `overBytes`, `overArray`, `overFill` and `overReader` and the empty
+/// `writer()` stay free — they build a cursor and have no cursor to ask
+/// yet — and `errMsg`/`errPos` stay free as the error companions.
+///
 /// THE CURSOR AS AN OBJECT. std/bytesio's readers answer `(value, pos)` and
 /// the caller threads the `pos` by hand; every decoder in the tree grew its
 /// own position variable for it. Here the position lives IN the reader: the

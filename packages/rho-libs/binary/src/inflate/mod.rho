@@ -1,5 +1,16 @@
 /// inflate — the complete DEFLATE codec, written in rho.
 ///
+/// THE SURFACE CENSUS. The unit declares one type, `InflateErr`, the
+/// positioned refusal record, and it carries no methods. Every operation is
+/// a free function over `Bytes`: the decoders `inflateRaw`, `inflateZlib`
+/// and `inflateGzip`, and the encoders `deflateRaw`, `deflateFixedRaw`,
+/// `deflateDynamicRaw`, `deflateStoreRaw`, `zlibCompress`,
+/// `zlibCompressStored`, `gzipCompress` and `gzipCompressStored` take
+/// their subject as a `Bytes` buffer — std's type — so no receiver type
+/// owns them. The sibling files split the blocks, the wrappers and the
+/// compressor halves; this entry keeps the shared error record and bit
+/// reader.
+///
 /// THE DECODER. The raw DEFLATE core (RFC 1951) handles all three block
 /// types: stored (BTYPE 00), fixed-Huffman (01) and dynamic-Huffman (10).
 /// Huffman tables are canonical, decoded with the count/offset method of
