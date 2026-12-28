@@ -247,6 +247,27 @@ fn main() -> i32 {
   };
   let sq = array.squeeze(ex);
   shapeIs(s, "expandDims then squeeze round-trips", array.shape(sq), [2, 3]);
+  match array.expandDims(m, 1) {
+    Err(e) => s.isTrue("expandDims at 1 answered Ok (${storage.errText(e)})", false),
+    Ok(mid) => {
+      shapeIs(s, "expandDims at 1 shape", array.shape(mid), [2, 1, 3]);
+      shapeIs(s, "expandDims at 1 strides", array.strides(mid), [3, 0, 1]);
+      s.eq("expandDims keeps the cells", 6, array.len(mid));
+      shapeIs(s, "squeeze of the middle axis round-trips", array.shape(array.squeeze(mid)), [2, 3]);
+    },
+  }
+  // The far end is legal: axis == rank appends the size-1 axis.
+  match array.expandDims(m, 2) {
+    Err(e) => s.isTrue("expandDims at the rank answered Ok (${storage.errText(e)})", false),
+    Ok(end) => {
+      shapeIs(s, "expandDims at the rank shape", array.shape(end), [2, 3, 1]);
+      shapeIs(s, "expandDims at the rank strides", array.strides(end), [3, 1, 0]);
+    },
+  }
+  match array.expandDims(m, -1) {
+    Err(e) => s.eq("a negative expandDims position refuses BadAxis", 12, storage.errCode(e)),
+    Ok(_) => s.isTrue("a negative expandDims position refuses", false),
+  }
   match array.expandDims(m, 3) {
     Err(e) => s.eq("a bad expandDims position refuses BadAxis", 12, storage.errCode(e)),
     Ok(_) => s.isTrue("a bad expandDims position refuses", false),
