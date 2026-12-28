@@ -1,6 +1,7 @@
 /// bigint — arbitrary-precision non-negative integers as 30-bit limbs,
 /// written in rho. This is the engine std/fmt's exact fixed-point float
-/// rounding runs on (and the same shape std/parse's float parser carries).
+/// rounding, std/parse's float parser and std/json's exact decimal
+/// conversion run on.
 ///
 /// REPRESENTATION. A bignum is a plain `Array[i64]`, LITTLE-ENDIAN: limb 0
 /// holds bits 0..29, limb i holds bits 30i..30i+29 — every limb is masked
@@ -33,10 +34,10 @@
 /// size, and the seeded grid in tools/std-tests-fmt-parse.test.mjs checks them against
 /// JS BigInt on magnitudes far past 2^64.
 ///
-/// The tree-shaking note: std/fmt reaches only some of these functions,
-/// and each one below only references what it needs, so a program that
-/// formats but never parses decimal bignums pays nothing for the parser
-/// (and vice versa).
+/// The tree-shaking note: std/fmt, std/parse and std/json each reach only
+/// the functions their float paths need, and each one below only references
+/// what it needs, so a program that formats but never parses decimal
+/// bignums pays nothing for the parser (and vice versa).
 ///
 /// # Example
 ///
@@ -77,6 +78,39 @@ pub fn fromI64(v: i64) -> Array[i64] {
     rest = rest >> 30;
   }
   a
+}
+
+/// The magnitude whose decimal digits are `digits`, most significant
+/// first, each a value 0..9. An entry above 9 yields None, and the empty
+/// digit array is None too (the same no-digits law `fromDecimalString`
+/// carries); leading zeros are fine and change nothing ("007" is 7).
+pub fn fromDigits(digits: Array[byte]) -> Option[Array[i64]] {
+  if digits.len() == 0 {
+    return None;
+  }
+  let mut a: Array[i64] = Array.new();
+  let mut i = 0;
+  while i < digits.len() {
+    // Up to nine digits per step: 10^cnt < 2^30, so each chunk is one
+    // exact in-place small multiply-add.
+    let mut v: i64 = 0;
+    let mut cnt = 0;
+    while i < digits.len() && cnt < 9 {
+      let d = digits[i];
+      if d > 9 {
+        return None;
+      }
+      v = v * 10 + d;
+      i += 1;
+      cnt += 1;
+    }
+    let mut p: i64 = 1;
+    for _ in 0..cnt {
+      p = p * 10;
+    }
+    mulSmallAddInPlace(a, p, v);
+  }
+  Some(a)
 }
 
 /// The magnitude whose decimal spelling is `s` (ASCII digits only, the
@@ -127,6 +161,43 @@ pub fn toDecimalString(a: Array[i64]) -> string {
     } else {
       out += pad9(chunks[i]);
     }
+  }
+  out
+}
+
+/// The value as decimal digit values, most significant first, each 0..9,
+/// no leading zeros ("0" is the one-digit zero). The digit-array twin of
+/// `toDecimalString`: repeated division by 10^9, one limb-pass per chunk.
+pub fn toDigits(a: Array[i64]) -> Array[byte] {
+  if a.len() == 0 {
+    let mut z: Array[byte] = Array.new();
+    z.push(0);
+    return z;
+  }
+  let mut work = shl(a, 0);
+  let mut rev: Array[byte] = Array.new(); // least significant first
+  while work.len() > 0 {
+    let dm = divmodSmall(work, 1000000000);
+    work = dm.0;
+    let mut r = dm.1;
+    if work.len() == 0 {
+      // The top chunk carries its own digits, no leading-zero pad.
+      while r > 0 {
+        rev.push((r % 10) as byte);
+        r = r / 10;
+      }
+    } else {
+      for _ in 0..9 {
+        rev.push((r % 10) as byte);
+        r = r / 10;
+      }
+    }
+  }
+  let mut out: Array[byte] = Array.new();
+  let mut i = rev.len();
+  while i > 0 {
+    i -= 1;
+    out.push(rev[i]);
   }
   out
 }

@@ -1,6 +1,8 @@
 // The serializer: canonical text from the parsed tree, floats through
 // the shortest round-trip form.
 
+import "bigint";
+
 // ----------------------------------------------------------- serializer --
 
 fn pushChar(mut out: Bytes, c: char) {
@@ -191,8 +193,8 @@ fn writeFloat(x: f64, out: Bytes) {
   let mut found = false;
   while !found && p <= 400 {
     // candidate = round_even(ax * 10^p) = round_even(m * 5^p * 2^(e2 + p))
-    let scaled = bigMul(bigFromI64(m), bigPow5(p));
-    let nBig = roundRatio(scaled, bigOne(), -(e2 + p));
+    let scaled = bigint.mul(bigint.fromI64(m), bigPow5(p));
+    let nBig = roundRatio(scaled, bigint.fromI64(1), -(e2 + p));
     let cand = stripDecimal(nBig, p);
     let check = exactDecimalToDouble(cand.digits, cand.e10, false);
     if check == ax {
@@ -205,7 +207,7 @@ fn writeFloat(x: f64, out: Bytes) {
   }
   if !found {
     // Unreachable: some p <= 400 always round-trips; keep total coverage.
-    d = bigToDecimal(bigFromI64(m));
+    d = bigint.toDigits(bigint.fromI64(m));
     e10 = e2;
   }
   if neg {
@@ -222,20 +224,20 @@ struct DecimalForm {
 // Value = digits * 10^e10 with no trailing-zero padding: N * 10^-p with
 // factors of ten folded away.
 fn stripDecimal(nBig: Array[i64], p: i32) -> DecimalForm {
-  if bigIsZero(nBig) {
+  if nBig.len() == 0 {
     let mut z: Array[byte] = Array.new();
     z.push(0);
     return DecimalForm { digits: z, e10: 0 };
   }
-  let mut cur = nBig;
+  // The decimal digits carry no leading zeros; trailing zeros fold into
+  // the exponent one place each.
+  let mut digits = bigint.toDigits(nBig);
   let mut exp = p;
-  let mut dm = bigDivmodSmall(cur, 10);
-  while dm.r == 0 && !bigIsZero(dm.q) {
-    cur = dm.q;
+  while digits.len() > 1 && digits[digits.len() - 1] == 0 {
+    digits.pop();
     exp -= 1;
-    dm = bigDivmodSmall(cur, 10);
   }
-  DecimalForm { digits: bigToDecimal(cur), e10: -exp }
+  DecimalForm { digits: digits, e10: -exp }
 }
 
 // Emit digits (most significant first) with exponent e10, no exponent

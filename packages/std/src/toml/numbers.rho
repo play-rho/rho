@@ -7,6 +7,7 @@
 import "hex";
 import "parse";
 import "text";
+import "time";
 
 // One scanned number or datetime: the position past the token (the
 // cursor's three words), the error, and the value.
@@ -359,7 +360,7 @@ fn scanDatetime(b: Bytes, mut c: Cur, n: i32, start: i32) -> NumTok {
     return numErr(c, 20);
   }
   let (p5, day) = twoDigits(b, p4, n);
-  if day < 1 || day > daysInMonth(yearOf(b, c), month) {
+  if day < 1 || day > time.daysInMonth(yearOf(b, c), month) {
     return numErr(c, 22);
   }
   c = p5;
@@ -380,23 +381,6 @@ fn yearOf(b: Bytes, c: Cur) -> i32 {
   let y3 = (b.getUnchecked(c.i + 2) as i32 - 0x30) * 10;
   let y4 = b.getUnchecked(c.i + 3) as i32 - 0x30;
   y1 + y2 + y3 + y4
-}
-
-fn daysInMonth(year: i32, month: i32) -> i32 {
-  if month == 2 {
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    if leap {
-      29
-    } else {
-      28
-    }
-  } else {
-    if month == 4 || month == 6 || month == 9 || month == 11 {
-      30
-    } else {
-      31
-    }
-  }
 }
 
 // The optional `T time offset` tail of a date. Answers the cursor and 0

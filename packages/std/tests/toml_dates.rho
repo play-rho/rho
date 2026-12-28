@@ -1,0 +1,31 @@
+// std/toml datetime validation through std/time's daysInMonth: the month
+// lengths, the leap-century rule (1900 and 2100 not leap, 2000 leap), and
+// the day-past-month-length refusals.
+import "std/toml";
+
+fn doc(s: string) -> string {
+  match toml.parse(s.intoBytes()) {
+    Ok(_) => "ok",
+    Err(e) => "ERR ${e.errMsg()}@${e.errLine()}:${e.errCol()}",
+  }
+}
+
+fn main() -> i32 {
+  // The 4-100-400 leap rule on February: 2000 is leap, 1900 and 2100 are
+  // not, and a plain common year refuses the 29th.
+  println("feb-2000=${doc("d = 2000-02-29\n")}");
+  println("feb-1900=${doc("d = 1900-02-29\n")}");
+  println("feb-2100=${doc("d = 2100-02-29\n")}");
+  println("feb-2024=${doc("d = 2024-02-29\n")}");
+  println("feb-2026=${doc("d = 2026-02-29\n")}");
+  // Thirty-day months refuse the 31st; February refuses the 30th.
+  println("apr-31=${doc("d = 2026-04-31\n")}");
+  println("jun-31=${doc("d = 2026-06-31\n")}");
+  println("sep-31=${doc("d = 2026-09-31\n")}");
+  println("nov-31=${doc("d = 2026-11-31\n")}");
+  println("feb-30=${doc("d = 2026-02-30\n")}");
+  // A 31-day month and a leap-day date both stand.
+  println("jan-31=${doc("d = 2026-01-31\n")}");
+  println("dec-31=${doc("d = 2026-12-31\n")}");
+  0
+}

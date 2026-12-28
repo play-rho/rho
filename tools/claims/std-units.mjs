@@ -568,6 +568,26 @@ fn main() -> i32 {
     Some(v) => { if v != 2432902008176640000 { return 18; } },
     None => { return 19; },
   }
+  // fromDigits / toDigits round-trip 2^100's 31 digits, and a digit past
+  // 9 or the empty array answers None.
+  let pow100 = bigint.pow2(100);
+  let ds = bigint.toDigits(pow100);
+  if ds.len() != 31 || ds[0] != 1 || ds[30] != 6 { return 21; }
+  match bigint.fromDigits(ds) {
+    Some(v) => { if bigint.compare(v, pow100) != 0 { return 22; } },
+    None => { return 23; },
+  }
+  let mut badDigit: Array[byte] = Array.new();
+  badDigit.push(10);
+  match bigint.fromDigits(badDigit) {
+    Some(_) => { return 24; },
+    None => {},
+  }
+  let emptyDigits: Array[byte] = Array.new();
+  match bigint.fromDigits(emptyDigits) {
+    Some(_) => { return 25; },
+    None => {},
+  }
   // Churn: 200 doublings ride to 2^200 — beyond any machine word, still
   // exact — and the run ends leak-free.
   let mut acc = one;

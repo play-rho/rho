@@ -536,6 +536,29 @@ gatedDescribe("std/toml — the unit's API law", () => {
     const out = await driverLines("toml_api.rho");
     assert.equal(out, TOML_API_OUT);
   });
+
+  it("datetime validation answers the shared month-length and leap-century law (1900, 2000, 2100)", async () => {
+    const out = await driverLines("toml_dates.rho");
+    const refused = "ERR day out of range for month@1:5";
+    assert.equal(
+      out,
+      [
+        "feb-2000=ok",
+        `feb-1900=${refused}`,
+        `feb-2100=${refused}`,
+        "feb-2024=ok",
+        `feb-2026=${refused}`,
+        `apr-31=${refused}`,
+        `jun-31=${refused}`,
+        `sep-31=${refused}`,
+        `nov-31=${refused}`,
+        `feb-30=${refused}`,
+        "jan-31=ok",
+        "dec-31=ok",
+        "",
+      ].join("\n"),
+    );
+  });
 });
 
 // The .d.ts law: a library whose surface rides std/toml compiles through

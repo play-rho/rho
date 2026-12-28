@@ -86,6 +86,16 @@ gatedDescribe("std/bigint", () => {
     expected.push("i64 9223372036854775807", "i64 123456789", "i64 9223372036854775807");
     expected.push("none", "none"); // 2^63, 2^64: out of range
     expected.push("i64 0", "i64 4294967296");
+    // fromDigits / toDigits: chunk padding (10^36 + 1), a full 39-digit
+    // magnitude, zero, leading zeros, and the rejection law.
+    expected.push(
+      `digits=${(10n ** 36n + 1n).toString()}`,
+      `digits2=${big("123456789012345678901234567890123456789").toString()}`,
+      "digitszero=0",
+      "digitlead=12",
+      "none",
+      "none",
+    );
     // compare.
     expected.push(
       "0",
