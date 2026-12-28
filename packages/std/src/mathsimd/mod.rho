@@ -69,7 +69,9 @@
 #[cfg(simd)]
 pub fn expF32x4(xs: F32x4) -> F32x4 {
   let lo = expF64x2(F64x2.promoteLowF32x4(xs));
-  let hi = expF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let hi = expF64x2(
+    F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))),
+  );
   let r0 = F32x4.demoteF64x2Zero(lo);
   let r1 = F32x4.demoteF64x2Zero(hi);
   r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
@@ -82,7 +84,9 @@ pub fn expF32x4(xs: F32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn lnF32x4(xs: F32x4) -> F32x4 {
   let lo = lnF64x2(F64x2.promoteLowF32x4(xs));
-  let hi = lnF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let hi = lnF64x2(
+    F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))),
+  );
   let r0 = F32x4.demoteF64x2Zero(lo);
   let r1 = F32x4.demoteF64x2Zero(hi);
   r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
@@ -95,7 +99,9 @@ pub fn lnF32x4(xs: F32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn log2F32x4(xs: F32x4) -> F32x4 {
   let lo = log2F64x2(F64x2.promoteLowF32x4(xs));
-  let hi = log2F64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let hi = log2F64x2(
+    F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))),
+  );
   let r0 = F32x4.demoteF64x2Zero(lo);
   let r1 = F32x4.demoteF64x2Zero(hi);
   r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
@@ -108,7 +114,9 @@ pub fn log2F32x4(xs: F32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn log10F32x4(xs: F32x4) -> F32x4 {
   let lo = log10F64x2(F64x2.promoteLowF32x4(xs));
-  let hi = log10F64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let hi = log10F64x2(
+    F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))),
+  );
   let r0 = F32x4.demoteF64x2Zero(lo);
   let r1 = F32x4.demoteF64x2Zero(hi);
   r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
@@ -121,7 +129,9 @@ pub fn log10F32x4(xs: F32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn log1pF32x4(xs: F32x4) -> F32x4 {
   let lo = log1pF64x2(F64x2.promoteLowF32x4(xs));
-  let hi = log1pF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let hi = log1pF64x2(
+    F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))),
+  );
   let r0 = F32x4.demoteF64x2Zero(lo);
   let r1 = F32x4.demoteF64x2Zero(hi);
   r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
@@ -134,7 +144,9 @@ pub fn log1pF32x4(xs: F32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn expm1F32x4(xs: F32x4) -> F32x4 {
   let lo = expm1F64x2(F64x2.promoteLowF32x4(xs));
-  let hi = expm1F64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let hi = expm1F64x2(
+    F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))),
+  );
   let r0 = F32x4.demoteF64x2Zero(lo);
   let r1 = F32x4.demoteF64x2Zero(hi);
   r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
@@ -146,7 +158,9 @@ pub fn expm1F32x4(xs: F32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn sinF32x4(xs: F32x4) -> F32x4 {
   let lo = sinF64x2(F64x2.promoteLowF32x4(xs));
-  let hi = sinF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let hi = sinF64x2(
+    F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))),
+  );
   let r0 = F32x4.demoteF64x2Zero(lo);
   let r1 = F32x4.demoteF64x2Zero(hi);
   r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
@@ -158,7 +172,9 @@ pub fn sinF32x4(xs: F32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn cosF32x4(xs: F32x4) -> F32x4 {
   let lo = cosF64x2(F64x2.promoteLowF32x4(xs));
-  let hi = cosF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let hi = cosF64x2(
+    F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))),
+  );
   let r0 = F32x4.demoteF64x2Zero(lo);
   let r1 = F32x4.demoteF64x2Zero(hi);
   r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
@@ -170,7 +186,9 @@ pub fn cosF32x4(xs: F32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn tanF32x4(xs: F32x4) -> F32x4 {
   let lo = tanF64x2(F64x2.promoteLowF32x4(xs));
-  let hi = tanF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let hi = tanF64x2(
+    F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))),
+  );
   let r0 = F32x4.demoteF64x2Zero(lo);
   let r1 = F32x4.demoteF64x2Zero(hi);
   r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
@@ -183,7 +201,9 @@ pub fn tanF32x4(xs: F32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn asinF32x4(xs: F32x4) -> F32x4 {
   let lo = asinF64x2(F64x2.promoteLowF32x4(xs));
-  let hi = asinF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let hi = asinF64x2(
+    F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))),
+  );
   let r0 = F32x4.demoteF64x2Zero(lo);
   let r1 = F32x4.demoteF64x2Zero(hi);
   r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
@@ -196,7 +216,9 @@ pub fn asinF32x4(xs: F32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn acosF32x4(xs: F32x4) -> F32x4 {
   let lo = acosF64x2(F64x2.promoteLowF32x4(xs));
-  let hi = acosF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let hi = acosF64x2(
+    F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))),
+  );
   let r0 = F32x4.demoteF64x2Zero(lo);
   let r1 = F32x4.demoteF64x2Zero(hi);
   r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
@@ -208,7 +230,9 @@ pub fn acosF32x4(xs: F32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn atanF32x4(xs: F32x4) -> F32x4 {
   let lo = atanF64x2(F64x2.promoteLowF32x4(xs));
-  let hi = atanF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let hi = atanF64x2(
+    F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))),
+  );
   let r0 = F32x4.demoteF64x2Zero(lo);
   let r1 = F32x4.demoteF64x2Zero(hi);
   r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
@@ -221,7 +245,9 @@ pub fn atanF32x4(xs: F32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn sinhF32x4(xs: F32x4) -> F32x4 {
   let lo = sinhF64x2(F64x2.promoteLowF32x4(xs));
-  let hi = sinhF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let hi = sinhF64x2(
+    F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))),
+  );
   let r0 = F32x4.demoteF64x2Zero(lo);
   let r1 = F32x4.demoteF64x2Zero(hi);
   r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
@@ -233,7 +259,9 @@ pub fn sinhF32x4(xs: F32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn coshF32x4(xs: F32x4) -> F32x4 {
   let lo = coshF64x2(F64x2.promoteLowF32x4(xs));
-  let hi = coshF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let hi = coshF64x2(
+    F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))),
+  );
   let r0 = F32x4.demoteF64x2Zero(lo);
   let r1 = F32x4.demoteF64x2Zero(hi);
   r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
@@ -245,7 +273,9 @@ pub fn coshF32x4(xs: F32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn tanhF32x4(xs: F32x4) -> F32x4 {
   let lo = tanhF64x2(F64x2.promoteLowF32x4(xs));
-  let hi = tanhF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let hi = tanhF64x2(
+    F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))),
+  );
   let r0 = F32x4.demoteF64x2Zero(lo);
   let r1 = F32x4.demoteF64x2Zero(hi);
   r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
@@ -257,7 +287,9 @@ pub fn tanhF32x4(xs: F32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn cbrtF32x4(xs: F32x4) -> F32x4 {
   let lo = cbrtF64x2(F64x2.promoteLowF32x4(xs));
-  let hi = cbrtF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let hi = cbrtF64x2(
+    F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))),
+  );
   let r0 = F32x4.demoteF64x2Zero(lo);
   let r1 = F32x4.demoteF64x2Zero(hi);
   r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
@@ -269,7 +301,9 @@ pub fn cbrtF32x4(xs: F32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn erfF32x4(xs: F32x4) -> F32x4 {
   let lo = erfF64x2(F64x2.promoteLowF32x4(xs));
-  let hi = erfF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let hi = erfF64x2(
+    F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))),
+  );
   let r0 = F32x4.demoteF64x2Zero(lo);
   let r1 = F32x4.demoteF64x2Zero(hi);
   r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))
@@ -281,7 +315,9 @@ pub fn erfF32x4(xs: F32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn sigmoidF32x4(xs: F32x4) -> F32x4 {
   let lo = sigmoidF64x2(F64x2.promoteLowF32x4(xs));
-  let hi = sigmoidF64x2(F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))));
+  let hi = sigmoidF64x2(
+    F64x2.promoteLowF32x4(F32x4.splat(0.0).withLane(0, xs.lane(2)).withLane(1, xs.lane(3))),
+  );
   let r0 = F32x4.demoteF64x2Zero(lo);
   let r1 = F32x4.demoteF64x2Zero(hi);
   r0.withLane(2, r1.lane(0)).withLane(3, r1.lane(1))

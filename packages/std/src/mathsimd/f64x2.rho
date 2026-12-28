@@ -42,7 +42,6 @@ fn laneWords(ax: F64x2) -> I32x4 {
 // Swizzle pattern: the words in lanes 1 and 3 move to lanes 0 and 1 (the
 // convertLow conversions read the low half only).
 #[cfg(simd)]
-
 #[cfg(simd)]
 fn maskAnd(a: F64x2, b: F64x2) -> F64x2 {
   a.bits().asI64x2().and(b.bits().asI64x2()).bits().asF64x2()
@@ -62,7 +61,7 @@ fn maskNot(a: F64x2) -> F64x2 {
 // way the scalar's `x < 0.0 || isNegZero(x)` pair reads the sign.
 #[cfg(simd)]
 fn laneIsNeg(v: F64x2) -> F64x2 {
-  (v.bits().asI64x2().shrS(63)).ne(I64x2.splat(0)).bits().asF64x2()
+  v.bits().asI64x2().shrS(63).ne(I64x2.splat(0)).bits().asF64x2()
 }
 
 // n mod 2 == 1 on exact-integer lanes.
@@ -173,8 +172,7 @@ fn lanePow2(k: F64x2) -> F64x2 {
   let b1 = (sA * F64x2.splat(0.5)).floor() - (sA * F64x2.splat(0.25)).floor() -
     (sA * F64x2.splat(0.25)).floor();
   let b2 = (sA * F64x2.splat(0.25)).floor();
-  let pos = acc *
-    F64x2.splat(2.0).select(F64x2.splat(1.0), b0.eq(F64x2.splat(1.0))) *
+  let pos = acc * F64x2.splat(2.0).select(F64x2.splat(1.0), b0.eq(F64x2.splat(1.0))) *
     F64x2.splat(4.0).select(F64x2.splat(1.0), b1.eq(F64x2.splat(1.0))) *
     F64x2.splat(8.0).select(F64x2.splat(1.0), b2.eq(F64x2.splat(1.0)));
   // Negative part: 2^kB = 16^(-mN) * 2^(-sN) through the descending
@@ -230,8 +228,7 @@ fn lanePow2(k: F64x2) -> F64x2 {
   let b1 = (sN * F64x2.splat(0.5)).floor() - (sN * F64x2.splat(0.25)).floor() -
     (sN * F64x2.splat(0.25)).floor();
   let b2 = (sN * F64x2.splat(0.25)).floor();
-  let neg = accN *
-    F64x2.splat(0.5).select(F64x2.splat(1.0), b0.eq(F64x2.splat(1.0))) *
+  let neg = accN * F64x2.splat(0.5).select(F64x2.splat(1.0), b0.eq(F64x2.splat(1.0))) *
     F64x2.splat(0.25).select(F64x2.splat(1.0), b1.eq(F64x2.splat(1.0))) *
     F64x2.splat(0.125).select(F64x2.splat(1.0), b2.eq(F64x2.splat(1.0)));
   pos * neg
@@ -280,7 +277,10 @@ pub fn expF64x2(v: F64x2) -> F64x2 {
   let ax = v.abs();
   let over = v.gt(F64x2.splat(7.09782712893383973096e2));
   let under = v.lt(F64x2.splat(-7.45133219101941108420e2));
-  let bigMask = maskOr(maskOr(over, under), maskOr(v.eq(F64x2.splat(1.0 / 0.0)), v.eq(F64x2.splat(-1.0 / 0.0))));
+  let bigMask = maskOr(
+    maskOr(over, under),
+    maskOr(v.eq(F64x2.splat(1.0 / 0.0)), v.eq(F64x2.splat(-1.0 / 0.0))),
+  );
   let bigAns = F64x2.splat(1.0 / 0.0).select(F64x2.splat(0.0).select(v, under), over);
   let xsb = F64x2.splat(1.0).select(F64x2.splat(0.0), laneIsNeg(v));
   let pathBig = ax.gt(F64x2.splat(3.46573591232299749176e-1));
@@ -404,7 +404,10 @@ pub fn lnF64x2(x: F64x2) -> F64x2 {
           w * (F64x2.splat(1.818357216161805012e-1) + w * F64x2.splat(1.479819860511658591e-1))));
   let bigR = t2 + t1;
   let hfsq = F64x2.splat(0.5) * f * f;
-  let band = maskAnd(f.ge(F64x2.splat(0.38051414489746093750)), f.le(F64x2.splat(0.42005157470703125)));
+  let band = maskAnd(
+    f.ge(F64x2.splat(0.38051414489746093750)),
+    f.le(F64x2.splat(0.42005157470703125)),
+  );
   let bandAns = (f - (hfsq - s * (hfsq + bigR))).select(
     k * ln2hi - (hfsq - (s * (hfsq + bigR) + k * ln2lo) - f),
     kZero,
@@ -451,7 +454,7 @@ pub fn log10F64x2(x: F64x2) -> F64x2 {
   let t = r * F64x2.splat(4.34294481878168880939e-1);
   let small = parts.0 * F64x2.splat(3.69423907715893078616e-13) +
     r * F64x2.splat(2.50829467116452752298e-11);
-  let mut core = (big + t) + small;
+  let mut core = big + t + small;
   core = F64x2.splat(0.0 / 0.0).select(core, negMask);
   core = F64x2.splat(-1.0 / 0.0).select(core, zeroMask);
   core = x.select(core, infMask);
@@ -468,7 +471,7 @@ pub fn log1pF64x2(x: F64x2) -> F64x2 {
   let uhi = F64x2.splat(1.0) + x;
   let negOne = uhi.eq(F64x2.splat(0.0));
   let below = uhi.lt(F64x2.splat(0.0));
-  let ulo = (F64x2.splat(1.0) - uhi) + x;
+  let ulo = F64x2.splat(1.0) - uhi + x;
   let t = ulo / uhi;
   let mut core = lnF64x2(uhi) + (t - t * t * F64x2.splat(0.5));
   core = F64x2.splat(-1.0 / 0.0).select(core, negOne);
@@ -565,8 +568,7 @@ fn laneSinKernel(x: F64x2, y: F64x2, iyOne: F64x2) -> F64x2 {
   let w = z * z;
   let r = F64x2.splat(8.33333333332248946124e-3) +
     z * (F64x2.splat(-1.98412698298579493134e-4) + z * F64x2.splat(2.75573137070700676789e-6)) +
-    z * w *
-      (F64x2.splat(-2.50507602534068634195e-8) + z * F64x2.splat(1.58969099521155010221e-10));
+    z * w * (F64x2.splat(-2.50507602534068634195e-8) + z * F64x2.splat(1.58969099521155010221e-10));
   let v = z * x;
   let iy0 = x + v * (F64x2.splat(-1.66666666666666324348e-1) + z * r);
   let iy1 = x -
@@ -656,13 +658,13 @@ fn laneReduce(x: F64x2) -> (F64x2, F64x2, F64x2) {
   let small = ax.le(F64x2.splat(7.85398483276367076478e-1));
   let y = x * F64x2.splat(0.6366197723675814);
   let xPos = x.ge(F64x2.splat(0.0));
-  let nf = ((y + F64x2.splat(0.5)).floor()).select(-((-y) + F64x2.splat(0.5)).floor(), xPos);
+  let nf = (y + F64x2.splat(0.5)).floor().select(-(-y + F64x2.splat(0.5)).floor(), xPos);
   let r1 = x - nf * F64x2.splat(1.57079632679415226448);
   let r2 = r1 - nf * F64x2.splat(7.44293515708704944700e-13);
   let r3 = r2 - nf * F64x2.splat(6.123233932053594e-17);
   let r4 = r3 - nf * F64x2.splat(6.368317178484799e-25);
   let r = r4 - nf * F64x2.splat(-1.4973849048591698e-33);
-  let tail = (r2 - r3 - nf * F64x2.splat(6.123233932053594e-17)) +
+  let tail = r2 - r3 - nf * F64x2.splat(6.123233932053594e-17) +
     (r3 - r4 - nf * F64x2.splat(6.368317178484799e-25)) +
     (r4 - r - nf * F64x2.splat(-1.4973849048591698e-33));
   let nn = F64x2.splat(0.0).select(nf, small);
@@ -837,8 +839,7 @@ fn laneAsinQS(t: F64x2) -> F64x2 {
   F64x2.splat(-2.40339491173441421878) +
     t *
       (F64x2.splat(2.02094576023350569471) +
-        t *
-          (F64x2.splat(-6.88283971605453293030e-1) + t * F64x2.splat(7.70381505559019352791e-2)))
+        t * (F64x2.splat(-6.88283971605453293030e-1) + t * F64x2.splat(7.70381505559019352791e-2)))
 }
 
 /// Per-lane asin — the scalar asin: |x| > 1 is NaN, asin(±1) = ±pi/2, the
@@ -849,7 +850,8 @@ pub fn asinF64x2(x: F64x2) -> F64x2 {
   let ax = x.abs();
   let atOne = ax.eq(F64x2.splat(1.0));
   let beyond = ax.ge(F64x2.splat(1.0));
-  let oneAns = x * F64x2.splat(1.57079632679489655800) + x * F64x2.splat(6.12323399573676603587e-17);
+  let oneAns = x * F64x2.splat(1.57079632679489655800) +
+    x * F64x2.splat(6.12323399573676603587e-17);
   let small = ax.lt(F64x2.splat(0.5));
   let tiny = ax.lt(F64x2.splat(1.49011611938476562500e-8));
   let t = x * x;
@@ -889,7 +891,8 @@ pub fn acosF64x2(x: F64x2) -> F64x2 {
   let atOne = ax.eq(F64x2.splat(1.0));
   let beyond = ax.ge(F64x2.splat(1.0));
   let oneAns = F64x2.splat(0.0).select(
-    F64x2.splat(3.14159265358979311600) + F64x2.splat(2.0) * F64x2.splat(6.12323399573676603587e-17),
+    F64x2.splat(3.14159265358979311600) +
+      F64x2.splat(2.0) * F64x2.splat(6.12323399573676603587e-17),
     x.gt(F64x2.splat(0.0)),
   );
   let small = ax.lt(F64x2.splat(0.5));
@@ -985,7 +988,10 @@ pub fn atan2F64x2(y: F64x2, x: F64x2) -> F64x2 {
   let gen1 = -z;
   let gen2 = F64x2.splat(3.14159265358979311600) - (z - F64x2.splat(1.22464679914735320717e-16));
   let gen3 = z - F64x2.splat(1.22464679914735320717e-16) - F64x2.splat(3.14159265358979311600);
-  let gen = gen3.select(gen2.select(gen1.select(gen0, m.eq(F64x2.splat(1.0))), m.eq(F64x2.splat(2.0))), m.eq(F64x2.splat(3.0)));
+  let gen = gen3.select(
+    gen2.select(gen1.select(gen0, m.eq(F64x2.splat(1.0))), m.eq(F64x2.splat(2.0))),
+    m.eq(F64x2.splat(3.0)),
+  );
   let mut core = gen;
   core = zBigAns.select(core, kBig);
   core = yInfAns.select(core, maskAnd(maskNot(xInf), yInf));
@@ -1107,7 +1113,7 @@ pub fn cbrtF64x2(x: F64x2) -> F64x2 {
   y = (F64x2.splat(2.0) * y + m / (y * y)) / F64x2.splat(3.0);
   let sq = laneTwoProduct(y, y);
   let cu = laneTwoProduct(sq.0, y);
-  let resid = (cu.0 - m) + (cu.1 + y * sq.1);
+  let resid = cu.0 - m + (cu.1 + y * sq.1);
   let dy = resid / (F64x2.splat(3.0) * (y * y));
   y = y - dy;
   let out = y * lanePow2(q);
@@ -1156,7 +1162,10 @@ pub fn hypotF64x2(a: F64x2, b: F64x2) -> F64x2 {
   let mut out = core;
   out = F64x2.splat(0.0).select(out, bothZero);
   out = F64x2.splat(1.0 / 0.0).select(out, maskOr(infA, infB));
-  out = F64x2.splat(0.0 / 0.0).select(out, maskAnd(maskOr(nanA, nanB), maskNot(maskOr(infA, infB))));
+  out = F64x2.splat(0.0 / 0.0).select(
+    out,
+    maskAnd(maskOr(nanA, nanB), maskNot(maskOr(infA, infB))),
+  );
   out
 }
 

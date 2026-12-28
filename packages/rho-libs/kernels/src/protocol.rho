@@ -452,6 +452,7 @@ fn encodeF8e5m2(x: f32) -> byte {
 
 // ------------------------------------------------------------- f64 row ---
 
+/// `f64` as a cell: the eight-byte IEEE double, tag 0.
 impl Cell for f64 {
   type Store = f64;
 
@@ -468,6 +469,7 @@ impl Cell for f64 {
   }
 }
 
+/// `f64` as a compute type: the numeric protocol row for `f64`.
 impl Numeric for f64 {
   type Acc = f64;
 
@@ -538,6 +540,7 @@ impl Numeric for f64 {
   }
 }
 
+/// `f64` as a real: the ordered numeric row for `f64`.
 impl Real for f64 {
   fn minimum(a: f64, b: f64) -> f64 {
     return a.min(b);
@@ -560,6 +563,7 @@ impl Real for f64 {
   }
 }
 
+/// `f64` as a dtype: the storage-and-compute row for `f64`.
 impl Dtype for f64 {
   type Compute = f64;
 
@@ -586,6 +590,7 @@ impl Dtype for f64 {
 
 // ------------------------------------------------------------- f32 row ---
 
+/// `f32` as a cell: the four-byte IEEE single, tag 1.
 impl Cell for f32 {
   type Store = f32;
 
@@ -602,6 +607,7 @@ impl Cell for f32 {
   }
 }
 
+/// `f32` as a compute type: the numeric protocol row for `f32`.
 impl Numeric for f32 {
   type Acc = f32;
 
@@ -672,6 +678,7 @@ impl Numeric for f32 {
   }
 }
 
+/// `f32` as a real: the ordered numeric row for `f32`.
 impl Real for f32 {
   fn minimum(a: f32, b: f32) -> f32 {
     return a.min(b);
@@ -694,6 +701,7 @@ impl Real for f32 {
   }
 }
 
+/// `f32` as a dtype: the storage-and-compute row for `f32`.
 impl Dtype for f32 {
   type Compute = f32;
 
@@ -720,6 +728,7 @@ impl Dtype for f32 {
 
 // ------------------------------------------------------------- f16 row ---
 
+/// `f16` as a cell: the two-byte half float, tag 2.
 impl Cell for f16 {
   type Store = f16;
 
@@ -736,6 +745,7 @@ impl Cell for f16 {
   }
 }
 
+/// `f16` as a dtype: the storage-and-compute row for `f16`.
 impl Dtype for f16 {
   type Compute = f32;
 
@@ -768,6 +778,7 @@ impl Dtype for f16 {
 
 // ------------------------------------------------------------ bf16 row ---
 
+/// `bf16` as a cell: the two-byte bfloat, tag 3.
 impl Cell for bf16 {
   type Store = bf16;
 
@@ -784,6 +795,7 @@ impl Cell for bf16 {
   }
 }
 
+/// `bf16` as a dtype: the storage-and-compute row for `bf16`.
 impl Dtype for bf16 {
   type Compute = f32;
 
@@ -816,12 +828,14 @@ impl Dtype for bf16 {
 
 // ------------------------------------------------------- f8e4m3 row ---
 
+/// `F8e4m3` equality: bitwise on the stored byte.
 impl Eq for markers.F8e4m3 {
   fn eq(self, other: markers.F8e4m3) -> bool {
     return self.bits == other.bits;
   }
 }
 
+/// `markers.F8e4m3` as a cell: the byte-stored 8-bit float e4m3, tag 4.
 impl Cell for markers.F8e4m3 {
   type Store = byte;
 
@@ -838,6 +852,7 @@ impl Cell for markers.F8e4m3 {
   }
 }
 
+/// `markers.F8e4m3` as a dtype: the storage-and-compute row for `markers.F8e4m3`.
 impl Dtype for markers.F8e4m3 {
   type Compute = f32;
 
@@ -870,12 +885,14 @@ impl Dtype for markers.F8e4m3 {
 
 // ------------------------------------------------------- f8e5m2 row ---
 
+/// `F8e5m2` equality: bitwise on the stored byte.
 impl Eq for markers.F8e5m2 {
   fn eq(self, other: markers.F8e5m2) -> bool {
     return self.bits == other.bits;
   }
 }
 
+/// `markers.F8e5m2` as a cell: the byte-stored 8-bit float e5m2, tag 5.
 impl Cell for markers.F8e5m2 {
   type Store = byte;
 
@@ -892,6 +909,7 @@ impl Cell for markers.F8e5m2 {
   }
 }
 
+/// `markers.F8e5m2` as a dtype: the storage-and-compute row for `markers.F8e5m2`.
 impl Dtype for markers.F8e5m2 {
   type Compute = f32;
 
@@ -924,6 +942,7 @@ impl Dtype for markers.F8e5m2 {
 
 // ------------------------------------------------------------- i64 row ---
 
+/// `i64` as a cell: the eight-byte signed integer, tag 6.
 impl Cell for i64 {
   type Store = i64;
 
@@ -940,6 +959,7 @@ impl Cell for i64 {
   }
 }
 
+/// `i64` as a compute type: the numeric protocol row for `i64`.
 impl Numeric for i64 {
   type Acc = i64;
 
@@ -1010,6 +1030,7 @@ impl Numeric for i64 {
   }
 }
 
+/// `i64` as a real: the ordered numeric row for `i64`.
 impl Real for i64 {
   fn minimum(a: i64, b: i64) -> i64 {
     return if a < b { a } else { b };
@@ -1032,6 +1053,7 @@ impl Real for i64 {
   }
 }
 
+/// `i64` as an integer: the checked and saturating row for `i64`.
 impl Integer for i64 {
   fn divChecked(a: i64, b: i64) -> Result[i64, protocol.DivErr] {
     if b == 0 { return Err(DivErr.DivZero); }
@@ -1045,6 +1067,7 @@ impl Integer for i64 {
   }
 }
 
+/// `i64` as a dtype: the storage-and-compute row for `i64`.
 impl Dtype for i64 {
   type Compute = i64;
 
@@ -1071,6 +1094,7 @@ impl Dtype for i64 {
 
 // ------------------------------------------------------------- i32 row ---
 
+/// `i32` as a cell: the four-byte signed integer, tag 7.
 impl Cell for i32 {
   type Store = i32;
 
@@ -1087,6 +1111,7 @@ impl Cell for i32 {
   }
 }
 
+/// `i32` as a compute type: the numeric protocol row for `i32`.
 impl Numeric for i32 {
   type Acc = i64;
 
@@ -1157,6 +1182,7 @@ impl Numeric for i32 {
   }
 }
 
+/// `i32` as a real: the ordered numeric row for `i32`.
 impl Real for i32 {
   fn minimum(a: i32, b: i32) -> i32 {
     return if a < b { a } else { b };
@@ -1179,6 +1205,7 @@ impl Real for i32 {
   }
 }
 
+/// `i32` as an integer: the checked and saturating row for `i32`.
 impl Integer for i32 {
   fn divChecked(a: i32, b: i32) -> Result[i32, protocol.DivErr] {
     if b == 0 { return Err(DivErr.DivZero); }
@@ -1192,6 +1219,7 @@ impl Integer for i32 {
   }
 }
 
+/// `i32` as a dtype: the storage-and-compute row for `i32`.
 impl Dtype for i32 {
   type Compute = i32;
 
@@ -1218,6 +1246,7 @@ impl Dtype for i32 {
 
 // ------------------------------------------------------------- i16 row ---
 
+/// `i16` as a cell: the two-byte signed integer, tag 8.
 impl Cell for i16 {
   type Store = byte;
 
@@ -1234,6 +1263,7 @@ impl Cell for i16 {
   }
 }
 
+/// `i16` as a dtype: the storage-and-compute row for `i16`.
 impl Dtype for i16 {
   type Compute = i32;
 
@@ -1263,6 +1293,7 @@ impl Dtype for i16 {
 
 // -------------------------------------------------------------- i8 row ---
 
+/// `i8` as a cell: the one-byte signed integer, tag 9.
 impl Cell for i8 {
   type Store = byte;
 
@@ -1279,6 +1310,7 @@ impl Cell for i8 {
   }
 }
 
+/// `i8` as a dtype: the storage-and-compute row for `i8`.
 impl Dtype for i8 {
   type Compute = i32;
 
@@ -1311,6 +1343,7 @@ impl Dtype for i8 {
 
 // ------------------------------------------------------------- u64 row ---
 
+/// `u64` as a cell: the eight-byte unsigned integer, tag 10.
 impl Cell for u64 {
   type Store = u64;
 
@@ -1327,6 +1360,7 @@ impl Cell for u64 {
   }
 }
 
+/// `u64` as a compute type: the numeric protocol row for `u64`.
 impl Numeric for u64 {
   type Acc = u64;
 
@@ -1399,6 +1433,7 @@ impl Numeric for u64 {
   }
 }
 
+/// `u64` as a real: the ordered numeric row for `u64`.
 impl Real for u64 {
   fn minimum(a: u64, b: u64) -> u64 {
     return if a < b { a } else { b };
@@ -1421,6 +1456,7 @@ impl Real for u64 {
   }
 }
 
+/// `u64` as an integer: the checked and saturating row for `u64`.
 impl Integer for u64 {
   fn divChecked(a: u64, b: u64) -> Result[u64, protocol.DivErr] {
     if b == 0 { return Err(DivErr.DivZero); }
@@ -1433,6 +1469,7 @@ impl Integer for u64 {
   }
 }
 
+/// `u64` as a dtype: the storage-and-compute row for `u64`.
 impl Dtype for u64 {
   type Compute = u64;
 
@@ -1461,6 +1498,7 @@ impl Dtype for u64 {
 
 // ------------------------------------------------------------- u32 row ---
 
+/// `u32` as a cell: the four-byte unsigned integer, tag 11.
 impl Cell for u32 {
   type Store = u32;
 
@@ -1477,6 +1515,7 @@ impl Cell for u32 {
   }
 }
 
+/// `u32` as a compute type: the numeric protocol row for `u32`.
 impl Numeric for u32 {
   type Acc = i64;
 
@@ -1553,6 +1592,7 @@ impl Numeric for u32 {
   }
 }
 
+/// `u32` as a real: the ordered numeric row for `u32`.
 impl Real for u32 {
   fn minimum(a: u32, b: u32) -> u32 {
     return if a < b { a } else { b };
@@ -1575,6 +1615,7 @@ impl Real for u32 {
   }
 }
 
+/// `u32` as an integer: the checked and saturating row for `u32`.
 impl Integer for u32 {
   fn divChecked(a: u32, b: u32) -> Result[u32, protocol.DivErr] {
     if b == 0 { return Err(DivErr.DivZero); }
@@ -1587,6 +1628,7 @@ impl Integer for u32 {
   }
 }
 
+/// `u32` as a dtype: the storage-and-compute row for `u32`.
 impl Dtype for u32 {
   type Compute = u32;
 
@@ -1619,6 +1661,7 @@ impl Dtype for u32 {
 
 // ------------------------------------------------------------- u16 row ---
 
+/// `u16` as a cell: the two-byte unsigned integer, tag 12.
 impl Cell for u16 {
   type Store = byte;
 
@@ -1635,6 +1678,7 @@ impl Cell for u16 {
   }
 }
 
+/// `u16` as a dtype: the storage-and-compute row for `u16`.
 impl Dtype for u16 {
   type Compute = i32;
 
@@ -1664,6 +1708,7 @@ impl Dtype for u16 {
 
 // ------------------------------------------------------------ byte row ---
 
+/// `byte` as a cell: the one-byte raw byte, tag 13.
 impl Cell for byte {
   type Store = byte;
 
@@ -1680,6 +1725,7 @@ impl Cell for byte {
   }
 }
 
+/// `byte` as a dtype: the storage-and-compute row for `byte`.
 impl Dtype for byte {
   type Compute = i32;
 

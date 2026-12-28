@@ -134,7 +134,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.ndarray/storage":
       "the ndarray package's storage slot: the error vocabulary the typed errors name, the owning buffer, and the two-case storage enum the handle holds its cells through.",
     "lib.tagline.ndarray/array":
-      "the ndarray package's handle: one struct over the storage slot with an element offset and the inline shape and stride tables, the view names that share the buffer in O(1), the borrowing accessors, the equality and clone laws, and the pin door.",
+      "the ndarray package's handle: one struct over the storage slot with an element offset and the inline shape and stride tables, the view names that share the buffer in O(1), the borrowing accessors, the equality and clone rules, and the pin entry point.",
 
     "lib.tagline.graphics/image/histogram":
       "the image histograms: the 256-bin gray count and the per-channel RGB count.",
@@ -279,7 +279,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.ndarray/storage":
       "ndarray 包的存储槽：类型化错误命名的错误词汇、持有缓冲，以及句柄借以保存其单元的两种情形的存储枚举。",
     "lib.tagline.ndarray/array":
-      "ndarray 包的句柄：架在存储槽之上的一个结构体，带元素偏移与内联形状、步长表，以 O(1) 共享缓冲的视图名，借用访问器，相等与克隆法则，以及固定门。",
+      "ndarray 包的句柄：架在存储槽之上的一个结构体，带元素偏移与内联形状、步长表，以 O(1) 共享缓冲的视图名，借用访问器，相等与克隆规则，以及固定入口。",
 
     "lib.tagline.graphics/image/histogram":
       "the image histograms: the 256-bin gray count and the per-channel RGB count.",

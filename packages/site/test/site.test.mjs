@@ -1012,11 +1012,12 @@ describe("built website", () => {
     // ?code= arrivals, the unique total at 622; season-scan and
     // inline-particles joined the gallery as two more single-file ?code=
     // arrivals, the unique total at 624; the mathsimd unit page joined on
-    // top (its door, panel and cross-links: doors 91 → 92, unique 631 → 643,
-    // multi-file 94 → 95).
-    assert.equal(stdPayloads, 92, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 643, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 95, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // top, and the numeric protocol's four library modules (kernels protocol
+    // and markers, ndarray storage and array) joined beside it: doors
+    // 91 → 96, unique 631 → 650, multi-file 94 → 99.
+    assert.equal(stdPayloads, 96, "one ?std= arrival per shipped std unit and importable library module");
+    assert.equal(whereOf.size, 650, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 99, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
   it("carries no work-log or status-diary sections", () => {
