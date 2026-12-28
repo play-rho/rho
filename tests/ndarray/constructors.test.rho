@@ -147,26 +147,28 @@ fn main() -> i32 {
   let m0 = array.scalar[bool](true);
   s.eq("mask scalar rank", 0, array.rank(m0));
 
-  // --------------------------------- the literal forms' rank-0 refusal --
+  // ---------------------------- the literal forms' rank-0 shape law --
+  // The empty shape list carries exactly one cell (the empty product);
+  // the named rank-0 constructor is `scalar`, and a literal whose data
+  // disagrees with the one-cell rank-0 shape answers the typed
+  // SizeMismatch.
   let emptyShape: Array[i32] = Array.new();
-  match array.from[f64]([1.0], emptyShape) {
-    Err(storage.NdError.RankMismatch(want, got)) => {
-      s.eq("from empty shape want", 1, want);
-      s.eq("from empty shape got", 0, got);
+  match array.fromElements[f64]([1.0, 2.0], emptyShape) {
+    Err(storage.NdError.SizeMismatch(want, got)) => {
+      s.eq("the rank-0 shape's cell count", 1, want);
+      s.eq("the rank-0 shape's data", 2, got);
     },
-    _ => s.isTrue("from empty shape: wrong variant", false),
+    _ => s.isTrue("the rank-0 shape: wrong variant", false),
   }
-  match array.fromElements[f64]([1.0], emptyShape) {
-    Err(storage.NdError.RankMismatch(want, got)) => {
-      s.eq("fromElements empty shape want", 1, want);
-      s.eq("fromElements empty shape got", 0, got);
+  match array.from[f64]([1.0, 2.0], emptyShape) {
+    Err(storage.NdError.SizeMismatch(want, got)) => {
+      s.eq("from rank-0 shape want", 1, want);
+      s.eq("from rank-0 shape got", 2, got);
     },
-    _ => s.isTrue("fromElements empty shape: wrong variant", false),
+    _ => s.isTrue("from rank-0 shape: wrong variant", false),
   }
-  // The shape-based constructors (zeros, filled) are not literals: the
-  // record names only the data spellings' refusal, and the rank-0 array
-  // rides the named scalar constructor beside them.
-  // The cells-and-shape disagreement is the typed SizeMismatch.
+  // The cells-and-shape disagreement at any rank is the typed
+  // SizeMismatch.
   match array.from[f64]([1.0, 2.0], [3]) {
     Err(storage.NdError.SizeMismatch(want, got)) => {
       s.eq("size mismatch want", 3, want);

@@ -310,6 +310,12 @@ pub trait Dtype: Cell {
   /// complex rows included), so the elementwise division arms stay one
   /// generic body.
   fn divRefusal(a: Self.Compute, b: Self.Compute) -> bool;
+  /// The row's cell equality in the compute width: the compute type's
+  /// own `Eq` (the complex rows answer componentwise, a NaN component
+  /// never equal). The masks' and the scalar walks' shared predicate.
+  fn eqCells(a: Self.Compute, b: Self.Compute) -> bool {
+    return a == b;
+  }
   fn loadWindow(w: Slice[Self.Store], i: i32) -> Self.Compute.Vec;
   fn storeWindow(mut w: Slice[Self.Store], i: i32, v: Self.Compute.Vec);
   /// One scalar cell read as the row's compute value, widened by the
@@ -339,6 +345,14 @@ pub trait Dtype: Cell {
   /// One cell read back from its little-endian byte encoding at byte
   /// offset `off` — the inverse of `storeCellBytes` by the same law.
   fn loadCellBytes(bytes: Array[byte], off: i32) -> Self.Compute;
+
+  /// The row's negation law: the cell's additive inverse. The default is
+  /// the IEEE/signed `-`; the unsigned rows override it with their
+  /// wrapping form (the one place the operator's bits differ from `-`,
+  /// whose negation of an unsigned value cannot spell).
+  fn negated(v: Self.Compute) -> Self.Compute {
+    return -v;
+  }
 }
 
 // ---------------------------------------------------- the rows' impls ---
@@ -1646,6 +1660,12 @@ impl Integer for u64 {
 impl Dtype for u64 {
   type Compute = u64;
 
+  /// The unsigned row's wrapping negation: `0 - v` in the row's own
+  /// wrapping arithmetic, the bits the operator's `-` cannot spell.
+  fn negated(v: u64) -> u64 {
+    return 0u64 - v;
+  }
+
   /// `u64`'s byte codec: the bit pattern little-endian, eight bytes.
   fn storeCellBytes(mut bytes: Array[byte], off: i32, v: u64) {
     bytes.storeI64(off, v as i64);
@@ -1830,6 +1850,12 @@ impl Integer for u32 {
 /// `u32` as a dtype: the storage-and-compute row for `u32`.
 impl Dtype for u32 {
   type Compute = u32;
+
+  /// The unsigned row's wrapping negation: `0 - v` in the row's own
+  /// wrapping arithmetic.
+  fn negated(v: u32) -> u32 {
+    return 0u32 - v;
+  }
 
   /// `u32`'s byte codec: the bit pattern little-endian, four bytes.
   fn storeCellBytes(mut bytes: Array[byte], off: i32, v: u32) {
@@ -2149,10 +2175,7 @@ impl Dtype for complex.Complex128 {
   }
 
   fn loadCellBytes(bytes: Array[byte], off: i32) -> complex.Complex128 {
-    return complex.Complex128 {
-      re: bytes.loadF64(off),
-      im: bytes.loadF64(off + 8),
-    };
+    return complex.Complex128 { re: bytes.loadF64(off), im: bytes.loadF64(off + 8) };
   }
 
   /// The IEEE law: the quotient of a division by zero is the infinite or
@@ -2312,10 +2335,7 @@ impl Dtype for complex.Complex64 {
   }
 
   fn loadCellBytes(bytes: Array[byte], off: i32) -> complex.Complex64 {
-    return complex.Complex64 {
-      re: bytes.loadF32(off),
-      im: bytes.loadF32(off + 4),
-    };
+    return complex.Complex64 { re: bytes.loadF32(off), im: bytes.loadF32(off + 4) };
   }
 
   /// The IEEE law: the quotient of a division by zero is the infinite or
