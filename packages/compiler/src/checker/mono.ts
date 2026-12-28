@@ -2111,6 +2111,22 @@ return class extends Base {
     // order.
     let externOrdinal = 0;
 
+    // The compiler-provided JsError materializes on first need (the
+    // TrapInfo law), and the extern signatures that mint it collect AFTER
+    // the impl blocks — so a module spelling `impl From[JsError]` beside the
+    // async or throws extern it belongs to would resolve the name before
+    // anything minted it. Pre-mint from the extern marks the module carries:
+    // the same condition collectExternSignature would hit on its own pass.
+    if (
+      module.items.some(
+        (item) =>
+          item.kind === "ExternDecl" &&
+          ((item as ExternDecl).async === true || (item as ExternDecl).throws === true),
+      )
+    ) {
+      this.ctx.getOrCreateJsError();
+    }
+
     // Collect impl blocks. Generic-target impls (`impl Pair[T]`) are recorded
     // first, so concrete instantiations created while resolving the concrete
     // impls below already see the generic impls' methods. Both passes run

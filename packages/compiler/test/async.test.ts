@@ -2170,4 +2170,27 @@ describe("async: the exported Promise face", () => {
       hit.message,
     );
   });
+
+  it("an impl From[JsError] compiles beside the async extern that mints JsError", () => {
+    // JsError materializes on first need; the impl collection runs before
+    // the extern signatures, so the pre-mint from the extern marks keeps a
+    // module spelling `impl From[JsError]` beside its async extern
+    // resolving — the same program the fuzz async generator writes.
+    const source = [
+      'extern "host" async fn work(n: i32) -> i32;',
+      "enum Fail { Bad }",
+      "impl From[JsError] for Fail {",
+      "  fn from(e: JsError) -> Fail {",
+      "    Fail.Bad",
+      "  }",
+      "}",
+      "async fn go(n: i32) -> i32 {",
+      "  let x = await work(n);",
+      "  0",
+      "}",
+      "fn main() -> i32 { 0 }",
+    ].join("\n");
+    const result = check(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
+  });
 });
