@@ -538,13 +538,13 @@ fn main() -> i32 {
       while i < 3 {
         let mut j = 0;
         while j < 3 {
-          match array.get(lu3, [i, j]) {
-            Ok(c) => {
+          match array.tryGet2(lu3, i, j) {
+            Some(c) => {
               if c != wantLU[j * 3 + i] {
                 ok = false;
               }
             },
-            Err(_) => {
+            None => {
               ok = false;
             },
           }

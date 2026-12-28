@@ -760,23 +760,23 @@ fn main() -> i32 {
       // rides below, U = [[4, 2−2i],[0, 4]] — and the source's cell
       // (i, j) reads the factor's (j, i), the write through the view's
       // strides.
-      match array.get(luC2, [0, 1]) {
-        Ok(c) => {
+      match array.tryGet2(luC2, 0, 1) {
+        Some(c) => {
           if !(c.re == 0.5 && c.im == 0.5) {
             ok = false;
           }
         },
-        Err(_) => {
+        None => {
           ok = false;
         },
       }
-      match array.get(luC2, [1, 0]) {
-        Ok(c) => {
+      match array.tryGet2(luC2, 1, 0) {
+        Some(c) => {
           if !(c.re == 2.0 && c.im == -2.0) {
             ok = false;
           }
         },
-        Err(_) => {
+        None => {
           ok = false;
         },
       }
