@@ -1,6 +1,6 @@
 # The 24k-instance cadence pin's CI red — measurement record
 
-The lane-scaling investigation of the CI red on the merged line: the
+The investigation of the CI red on the merged line: the
 `manyInstances(8000)` ceiling pin (`test/scaling.test.ts`, "tens of
 thousands of monomorphized instances stay under the ceiling", flat
 5,000ms) reported a 5,693ms compile with every clock guard green.
@@ -29,9 +29,9 @@ lines ("monomorphized instances stay", "24000-instance compile took"):
 | 51919465316 08:16 | master, pre-pipeline-merge | node 24 | SKIP — kernel 26.6ms, 3.3x |
 | 51930899742 10:00 | master, post-merge | node 24 | SKIP — kernel 22.8ms, 2.9x |
 | 51932678926 10:18 | master, post-merge | node 24 | SKIP — kernel 27.3ms, 3.4x |
-| 51941958737 11:44 | lane-ci118 PR | node 24 | SKIP — kernel 26.4ms, 3.3x |
-| 51948914950 13:15 | lane-ci118 PR | node 24 | RAN — passed, test wall 4,938.9ms |
-| 51948914950 13:15 | lane-ci118 PR | node 26 | RAN — passed, test wall 5,175.8ms |
+| 51941958737 11:44 | the scaling-cure pull request | node 24 | SKIP — kernel 26.4ms, 3.3x |
+| 51948914950 13:15 | the scaling-cure pull request | node 24 | RAN — passed, test wall 4,938.9ms |
+| 51948914950 13:15 | the scaling-cure pull request | node 26 | RAN — passed, test wall 5,175.8ms |
 | 51948942760 12:48 | release tag build | node 24 | SKIP — kernel 26.6ms, 3.3x |
 
 Findings:
@@ -51,8 +51,8 @@ Findings:
    1.7-1.9x the reference machine's cost. The 5,000ms ceiling therefore
    holds ~2.2x headroom there (the bullet below says what that does).
 3. No log line carrying the reported "24000-instance compile took 5693ms"
-   appears in any run log grepped above; the number comes from the lane
-   report, not from a log this sweep could find.
+   appears in any run log grepped above; the number comes from the report
+   that filed the red, not from a log this sweep could find.
 4. The pin's own files (`scaling.test.ts`, `wall-pins.ts`,
    `src/calibration.ts`) did not change across the window
    (`3eeb76d6e..master` touches none of them — the last pin-law change is

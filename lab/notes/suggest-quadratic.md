@@ -37,7 +37,7 @@ all 4000 sites scanned — compute-then-cap.
 ## The record
 
 `lab/results/suggest-quadratic-ab.json` — paired interleaved A/B, the pre-fix
-compiler (built from `master` a4091c253 into a scratch tree) and the lane
+compiler (built from `master` a4091c253 into a scratch tree) and the fixed
 compiler driven in one process, all legs alternating, min-of-5. Headline shape
 (2000 functions, 4000 miss sites):
 
