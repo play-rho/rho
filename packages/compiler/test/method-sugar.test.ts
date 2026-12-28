@@ -306,6 +306,77 @@ describe("method sugar over imported units", () => {
     );
   });
 
+  it("two units' trait impls resolve deterministically: each method name is unique per type", async () => {
+    const greetA = `pub trait Alpha {
+  fn greet(self) -> i32;
+}
+impl Alpha for i32 {
+  fn greet(self) -> i32 {
+    return self + 100;
+  }
+}`;
+    const doubleB = `pub trait Beta {
+  fn doubleUp(self) -> i32;
+}
+impl Beta for i32 {
+  fn doubleUp(self) -> i32 {
+    return self * 2;
+  }
+}`;
+    const main = (imports: string) => `
+      ${imports}
+      fn main() -> i32 {
+        let x: i32 = 5;
+        return x.greet() + x.doubleUp();
+      }
+    `;
+    // The method name is unique per type, so each call answers exactly one
+    // impl — whatever order the imports come in.
+    const ab = await runProject(main(`import "a";\nimport "b";`), {
+      "a.rho": greetA,
+      "b.rho": doubleB,
+    });
+    assert.equal(ab.value, 115);
+    assert.equal(ab.live, 0);
+    const ba = await runProject(main(`import "b";\nimport "a";`), {
+      "a.rho": greetA,
+      "b.rho": doubleB,
+    });
+    assert.equal(ba.value, 115);
+    assert.equal(ba.live, 0);
+  });
+
+  it("two units claiming the same method name on one type refuse — impl methods are not overloadable across units", () => {
+    const greetA = `pub trait Alpha {
+  fn greet(self) -> i32;
+}
+impl Alpha for i32 {
+  fn greet(self) -> i32 {
+    return self + 100;
+  }
+}`;
+    const greetB = `pub trait Beta {
+  fn greet(self) -> i32;
+}
+impl Beta for i32 {
+  fn greet(self) -> i32 {
+    return self * 2;
+  }
+}`;
+    expectProjectError(
+      `
+      import "a";
+      import "b";
+      fn main() -> i32 {
+        let x: i32 = 5;
+        return x.greet();
+      }
+      `,
+      { "a.rho": greetA, "b.rho": greetB },
+      ["E0230", "method 'greet' is already defined on 'i32'", "impl methods are not overloadable"],
+    );
+  });
+
   it("the no-candidate error names the qualified call of the unit that provides it", () => {
     expectProjectError(
       `
