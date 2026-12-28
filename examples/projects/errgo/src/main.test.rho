@@ -42,13 +42,10 @@ fn summarize(r: Result[i32, net.NetErr]) -> string {
 
 fn sortWith(xs: Array[string], cmp: (string, string) -> i32) -> Array[string] {
   let mut out: Array[string] = Array.new();
-  let mut i = 0;
-  while i < xs.len() {
-    out.push(xs.get(i));
-    i += 1;
+  for x in xs {
+    out.push(x);
   }
-  let mut k = 1;
-  while k < out.len() {
+  for k in 1..out.len() {
     let mut j = k;
     while j > 0 && cmp(out.get(j - 1), out.get(j)) > 0 {
       let tmp = out.get(j - 1);
@@ -56,7 +53,6 @@ fn sortWith(xs: Array[string], cmp: (string, string) -> i32) -> Array[string] {
       out.set(j, tmp);
       j -= 1;
     }
-    k += 1;
   }
   return out;
 }

@@ -519,10 +519,8 @@ fn sliceWalks() -> (i32, string) {
     while k < sectors {
       if sums.get(k) > limit {
         let mut win = tape[k * sector..(k + 1) * sector];
-        let mut p = 0;
-        while p < win.len() {
+        for p in 0..win.len() {
           win[p] = quiet;
-          p += 1;
         }
         repainted += 1;
       }
@@ -546,10 +544,8 @@ fn sliceWalks() -> (i32, string) {
   let mut tailSum = 0;
   {
     let grown = buf[0..buf.len()];
-    let mut p = n - 4;
-    while p < grown.len() {
+    for p in n - 4..grown.len() {
       tailSum += grown[p];
-      p += 1;
     }
   }
 

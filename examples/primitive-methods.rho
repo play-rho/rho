@@ -46,12 +46,10 @@ fn diagonal(a: f64, b: f64) -> f64 {
 // if-chain.
 fn cutList(panels: Array[(f64, f64)]) -> f64 {
   let mut total = 0.0;
-  let mut i = 0;
-  while i < panels.len() {
+  for i in 0..panels.len() {
     let (a, b) = panels.get(i);
     let diag = diagonal(a, b);
     total += diag.nearest() + diag.min(b);
-    i += 1;
   }
   total
 }

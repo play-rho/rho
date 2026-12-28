@@ -662,7 +662,7 @@ pub fn u32At(data: Bytes, index: i32) -> i32 {
   if at < 0 || at + 4 > data.len() {
     0
   } else {
-    data.get(at) as i32 | data.get(at + 1) << 8 | data.get(at + 2) << 16 | data.get(at + 3) << 24
+    data.loadU32(at) as i32
   }
 }
 

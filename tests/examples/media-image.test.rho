@@ -307,10 +307,8 @@ fn videoWrite() -> (i32, string) {
 
 fn heartSum(img: image.Image) -> i64 {
   let mut s: i64 = 0;
-  let mut i = 0;
-  while i < img.pixels.len() {
+  for i in 0..img.pixels.len() {
     s += img.pixels[i];
-    i += 1;
   }
   s
 }
@@ -413,10 +411,8 @@ fn heartSvg() -> (i32, string) {
 
 fn dialSum(img: image.Image) -> i64 {
   let mut s: i64 = 0;
-  let mut i = 0;
-  while i < img.pixels.len() {
+  for i in 0..img.pixels.len() {
     s += img.pixels[i];
-    i += 1;
   }
   s
 }

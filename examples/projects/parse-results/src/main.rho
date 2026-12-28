@@ -23,8 +23,7 @@ pub fn parseSetting(raw: string) -> Result[i32, SettingErr] {
   if raw.len() == 0 {
     return Err(SettingErr.NotANumber(raw));
   }
-  let mut i = 0;
-  while i < raw.len() {
+  for i in 0..raw.len() {
     let ok = match raw.charAt(i) {
       Some(c) => c >= '0' && c <= '9',
       None => false,
@@ -32,14 +31,11 @@ pub fn parseSetting(raw: string) -> Result[i32, SettingErr] {
     if !ok {
       return Err(SettingErr.NotANumber(raw));
     }
-    i += 1;
   }
   let mut n = 0;
-  let mut j = 0;
-  while j < raw.len() {
+  for j in 0..raw.len() {
     let c = raw.charAt(j).unwrapOr('0');
     n = n * 10 + (c as i32 - '0' as i32);
-    j += 1;
   }
   if n > 65535 {
     return Err(SettingErr.OutOfRange(n));
@@ -51,8 +47,7 @@ pub fn parseSetting(raw: string) -> Result[i32, SettingErr] {
 // them on the JavaScript side.
 fn main() {
   let inputs: Array[string] = ["8080", "8a", "99999"];
-  let mut i = 0;
-  while i < inputs.len() {
+  for i in 0..inputs.len() {
     match parseSetting(inputs.get(i)) {
       Ok(n) => println("${inputs.get(i)} -> ok ${n}"),
       Err(e) => match e {
@@ -60,6 +55,5 @@ fn main() {
         SettingErr.OutOfRange(n) => println("${n} -> err out-of-range"),
       },
     }
-    i += 1;
   }
 }

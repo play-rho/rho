@@ -283,15 +283,13 @@ impl Bitset {
   /// `self & ~b` as a NEW set: the bits of `self` that `b` lacks.
   pub fn difference(self, b: Bitset) -> Bitset {
     let mut words: Array[i64] = Array.new();
-    let mut i = 0;
-    while i < self.words.len() {
+    for i in 0..self.words.len() {
       let bv: i64 = if i < b.words.len() {
         b.words[i]
       } else {
         0
       };
       words.push(self.words[i] & (bv ^ -1i64));
-      i += 1;
     }
     let mut out = Bitset { words };
     out.trim();
@@ -317,8 +315,7 @@ impl Bitset {
   /// pipelines), so this keeps the simple loop.
   pub fn bits(self) -> Array[i32] {
     let mut out: Array[i32] = Array.new();
-    let mut w = 0;
-    while w < self.words.len() {
+    for w in 0..self.words.len() {
       let word = self.words[w];
       if word != 0 {
         let mut bit = 0;
@@ -328,7 +325,6 @@ impl Bitset {
           }
         }
       }
-      w += 1;
     }
     out
   }

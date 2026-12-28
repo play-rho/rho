@@ -264,12 +264,10 @@ pub fn argmax(v: Array[f32]) -> Result[i32, NnErr] {
     return emptyI("empty input");
   }
   let mut best = 0;
-  let mut i = 1;
-  while i < v.len() {
+  for i in 1..v.len() {
     if v[i] > v[best] {
       best = i;
     }
-    i += 1;
   }
   Ok(best)
 }

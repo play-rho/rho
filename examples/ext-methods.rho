@@ -35,13 +35,11 @@ ext[T] deque.Deque[T] {
   pub fn report(self, show: (T) -> string, sep: string = " | ") -> string {
     let items = self.toFrontArray();
     let mut line = "";
-    let mut i = 0;
-    while i < items.len() {
+    for i in 0..items.len() {
       if i > 0 {
         line += sep;
       }
       line += show(items[i]);
-      i += 1;
     }
     line
   }

@@ -706,10 +706,8 @@ pub fn strokePath(img: image.Image, d: string, s: SvgStroke) -> Result[i32, SvgE
   }
   // PASS 2: paint.
   let mut total = 0;
-  let mut p = 0;
-  while p < outlines.len() {
+  for p in 0..outlines.len() {
     total += img.fillRings(outlines.get(p), geom.FillRule.Nonzero, s.r, s.g, s.b)?;
-    p += 1;
   }
   Ok(total)
 }

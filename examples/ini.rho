@@ -25,12 +25,10 @@ fn secName(src: Bytes, plan: ini.IniPlan, s: i32) -> string {
 // section's items, comparing raw key bytes.
 fn lookup(src: Bytes, plan: ini.IniPlan, s: i32, want: Bytes) -> Bytes {
   let items = plan.secItems[s];
-  let mut k = 0;
-  while k < items.len() {
+  for k in 0..items.len() {
     if ini.keyBytes(src, plan, s, k) == want {
       return ini.valueBytes(src, plan, s, k);
     }
-    k += 1;
   }
   "".intoBytes()
 }
@@ -39,10 +37,8 @@ fn lookup(src: Bytes, plan: ini.IniPlan, s: i32, want: Bytes) -> Bytes {
 // prints and a failure code carry the rest.
 fn show(src: Bytes, plan: ini.IniPlan) {
   let mut names = secName(src, plan, 0);
-  let mut s = 1;
-  while s < plan.secItems.len() {
+  for s in 1..plan.secItems.len() {
     names += ", ${secName(src, plan, s)}";
-    s += 1;
   }
   println("sections: ${names}");
 

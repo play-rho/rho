@@ -28,10 +28,8 @@ fn dayAt(d: i32) -> Day {
 
 fn forecast(days: i32) -> Array[Day] {
   let mut out: Array[Day] = Array.new();
-  let mut d = 0;
-  while d < days {
+  for d in 0..days {
     out.push(dayAt(d));
-    d += 1;
   }
   out
 }

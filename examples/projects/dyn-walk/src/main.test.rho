@@ -34,16 +34,12 @@ fn catalog() -> Array[Shelf] {
 
 fn gross(shelves: Array[Shelf]) -> i32 {
   let mut total = 0;
-  let mut s = 0;
-  while s < shelves.len() {
+  for s in 0..shelves.len() {
     let items = shelves.get(s).items;
-    let mut i = 0;
-    while i < items.len() {
+    for i in 0..items.len() {
       let item = items.get(i);
       total += item.price * item.qty;
-      i += 1;
     }
-    s += 1;
   }
   total
 }
