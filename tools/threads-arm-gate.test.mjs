@@ -46,6 +46,7 @@ import { diskResolver, stdScopes } from "./import-resolver.mjs";
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const DRIVER = join(rootDir, "lab", "threads-arms", "axpy.rho");
+const WATCHDOG = join(rootDir, "lab", "threads-arms", "watchdog.mjs");
 const WORKER_GLUE = new URL("./hostview-worker.mjs", new URL("file://" + join(rootDir, "lab", "sharedbuf-probe") + "/"));
 
 /** The churn probe's spread bar and the burst bar (kernels-perf's own). */
@@ -133,10 +134,19 @@ async function bootDriver() {
   }
   const boots = await Promise.all(pool.map((p) => p.booted));
   if (boots.some((b) => b === null)) throw new Error("a worker exited before booting");
-  return { memory, instance, pool, db: Number(instance.exports.dbBase()) };
+  const db = Number(instance.exports.dbBase());
+  // The lab's hang watchdog rides every gate run: benchRun parks the main
+  // thread inside the wasm wait, so no timer on it can bound a wedge —
+  // the worker-side watcher polls the region's sequence cell and
+  // force-exits the process with the protocol dump on stderr when the
+  // seq freezes for 10s (the run.mjs diagnosis lane; a wedge is a named
+  // failure with evidence, never a suite-hanging silent hang).
+  const watchdog = new Worker(WATCHDOG, { workerData: { memory, db } });
+  return { memory, instance, pool, watchdog, db };
 }
 
 async function dropPool(p) {
+  if (p.watchdog) await p.watchdog.terminate();
   for (const m of p.pool) await m.w.terminate();
 }
 
