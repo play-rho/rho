@@ -30,7 +30,7 @@ unit named beside it. Every path named below is a file in the tree.
 | `decimal/decimal` | `packages/std/tests/decimal.rho` | `tests/std-docs/numeric.test.rho` |
 | `csv/csv` | `packages/std/tests/csv_api.rho`, `packages/std/tests/malformed_api.rho` | `tests/std-docs/codec.test.rho` |
 | `ini/ini` | `packages/std/tests/ini_api.rho`, `packages/std/tests/malformed_api.rho` | `tests/std-docs/codec.test.rho` |
-| `xml/xml` | `packages/std/tests/xml_api.rho`, `packages/std/tests/xml_hostile.rho` | `tests/std-docs/services.test.rho` |
+| `xml/xml` | `packages/std/tests/xml_api.rho`, `packages/std/tests/xml_hostile.rho`, `packages/std/tests/xml_iter.rho` | `tests/std-docs/services.test.rho` |
 | `graphics/image` | `packages/std/tests/design_api.rho`, `packages/std/tests/font_api.rho`, `packages/std/tests/geom_api.rho`, `packages/std/tests/image_api.rho`, `packages/std/tests/image_resample_api.rho`, `packages/std/tests/image_scale_api.rho`, `packages/std/tests/image_tone_api.rho`, `packages/std/tests/svg_api.rho`, `packages/std/tests/yuv_simd_api.rho` | `tests/std-docs/media.test.rho` |
 | `graphics/geom` | `packages/std/tests/design_api.rho`, `packages/std/tests/font_api.rho`, `packages/std/tests/geom_api.rho`, `packages/std/tests/svg_api.rho`, `packages/std/tests/tex_api.rho` | `tests/std-docs/graphics.test.rho`, `tests/std-docs/media.test.rho` |
 | `graphics/linalg` | `packages/std/tests/gfx_cpu_api.rho`, `packages/std/tests/linalg.rho` | `tests/std-docs/numeric.test.rho` |
