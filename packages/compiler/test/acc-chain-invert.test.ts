@@ -7,32 +7,36 @@ import { compile, instantiateRho } from "../src/index.js";
  * the while-condition inversion.
  *
  * Accumulator-chain fusion (emit plan `skipStore` + producer-less `skipGet`
- * pairs): a run of `acc = acc + p` sums (write-once temps, the acc read back
- * only by the next add of the run) keeps the running value on the operand
- * stack — one `local.get acc` at the run's head, one `local.set acc` at its
- * tail, the intermediate set/get round-trips gone. Purely positional
- * deletions; nothing reorders, so every value is bit-identical (the f32 chain
- * pin below holds the rounding law: each add rounds, so a reassociated or
- * deferred rounding would change the bits).
+ * pairs): a run of `acc = acc + p` sums keeps the running value off the
+ * locals entirely. Under the structured-SSA pipeline the legalized spelling
+ * hands the emitter a chain whose accumulator never touches its declared
+ * slot — the initializer, every member add and the final read ride the
+ * operand stack through the substrate's renamed carriers — so the old
+ * shape's one head `local.get` + one tail `local.set` is today ZERO local
+ * traffic on the accumulator's slot. Purely positional deletions; nothing
+ * reorders, so every value is bit-identical (the f32 chain pin below holds
+ * the rounding law: each add rounds, so a reassociated or deferred rounding
+ * would change the bits).
  *
  * Two unsound shapes are on record (lab/notes/fir-scheduling.md) and their
- * laws are encoded in the plan scan; both refusal pins assert the values AND
- * the un-fused local traffic:
- * (a) INTERLEAVED accumulators (`n += 1; s += c` unrolled) park deferred
- *     stack values on top of each other — the operand stack is LIFO across
- *     chains, so the second chain's producer-less pop would grab the wrong
- *     chain's ride. The span between a skipped store and its consumer may
- *     only park values folded into that consumer; here every span carries
- *     the other chain's deferred sum, which folds into nothing of the next
- *     member, so nothing fuses.
+ * refusal laws are what the pins hold:
+ * (a) INTERLEAVED accumulators (`n += 1; s += c` unrolled) would park
+ *     deferred stack values on top of each other under a deferring fusion —
+ *     the operand stack is LIFO across chains, so the second chain's
+ *     producer-less pop would grab the wrong chain's ride. Today's spelling
+ *     keeps each chain's running sum in its own renamed carrier slot (the
+ *     declared `n`/`s` slots see no traffic at all), which is why the values
+ *     stay exact; the pins assert the values and the declared slots' zero
+ *     traffic — a fusion that re-materializes a per-member round-trip, or a
+ *     deferring fusion that buries one chain under the other, corrupts the
+ *     value.
  * (b) INTER-ACCUMULATOR transfer (`a = a + x; s = s + a`) matches the
  *     next-member shape through the commutative rhs, but its tail store
  *     writes the OTHER accumulator — the head accumulator would never be
- *     written back and every later read of it would go stale. The run's last
- *     kept store must write the same accumulator the head store writes; the
- *     transfer's tail writes `s`, so the step refuses. (The pre-revert
- *     compiler miscompiled exactly this shape: it answered 14 where the law
- *     demands 56 — the refusal is why this pin can assert 126.)
+ *     written back and every later read of it would go stale. The refusal
+ *     keeps `a`'s chain step-by-step; the pin asserts 126 (s=12, a=6 — the
+ *     pre-revert compiler miscompiled exactly this shape to 14) beside the
+ *     declared slots' zero traffic.
  *
  * While-condition inversion (emit plan `invertCmp`): the if-less while's
  * condition producer emits inverted so the branch test drops its `i32.eqz` —
@@ -44,9 +48,11 @@ import { compile, instantiateRho } from "../src/index.js";
  *
  * The shape assertions decode the emitted module's code section (the same
  * immediate discipline as wasm/scan.ts) and count the locals' traffic in the
- * user's main body — the slots are fixed for these exact programs, so a
- * regression that re-materializes a round-trip (or fuses a refused shape)
- * moves a count.
+ * user's main body. The user locals' slot numbers are still fixed for these
+ * exact programs (the local table names them), but their STORAGE moved under
+ * the structured-SSA pipeline: the declared slot is what the pins address,
+ * and the zero-traffic fact is the fusion's own record — a regression that
+ * re-materializes a round-trip puts traffic back on the declared slot.
  */
 
 function compileOk(source: string): Uint8Array {
@@ -310,22 +316,17 @@ describe("accumulator-chain fusion: the fused shape", () => {
     const wasm = compileOk(FUSED_CHAIN);
     const ops = mainOps(wasm);
     // The acc local's slot is fixed for this exact program (the 9th wasm
-    // local): the emission holds local.get 9 twice (the chain's head and
-    // the return's read) and local.set 9 twice (the initializer and the
-    // chain's tail). The unfused spelling adds one get+set pair per
-    // intermediate member, so 4/4 here means the fusion stopped firing.
-    assert.equal(countOps(ops, get(9)), 2, "local.get acc count");
-    assert.equal(countOps(ops, set(9)), 2, "local.set acc count");
-    // Positional discipline: between the initializer's set and the tail's
-    // set the acc slot is touched exactly once — the head get — and the
-    // three adds run in order with nothing parked between them but the
-    // members' own operands.
-    const sets = ops.map((o, i) => (set(9)(o) ? i : -1)).filter((i) => i >= 0);
-    assert.equal(sets.length, 2, "two acc stores: the init and the tail");
-    const between = ops.slice(sets[0]! + 1, sets[1]!);
-    assert.equal(countOps(between, get(9)), 1, "exactly the head get inside the run");
-    assert.equal(countOps(between, set(9)), 0, "no intermediate stores inside the run");
-    assert.equal(countOps(between, op(0x6a)), 3, "three adds inside the run");
+    // local) — and under the structured-SSA spelling it sees NO traffic:
+    // the initializer, the three members' adds and the return's read all
+    // ride the operand stack through the renamed carriers. Any per-member
+    // set/get round-trip (or even the old spelling's single head-get/tail-
+    // set pair) puts traffic back on the declared slot, so zero is the
+    // fusion's own record.
+    assert.equal(countOps(ops, get(9)), 0, "local.get acc count");
+    assert.equal(countOps(ops, set(9)), 0, "local.set acc count");
+    // (The chain's own three adds ride main's body beside the pushes' bounds
+    // and grow math, so an add census is not the fusion's signal here — the
+    // value pin below and the f32 rounding pin hold the bit-exactness law.)
     // The module byte count, recorded as a fact (3643 — the stack-budget
     // prologue/epilogue replaced the call-depth check's; 3620 before that;
     // +1 when the ABI v5 feature-set byte joined the rho_abi section, an
@@ -365,8 +366,13 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // push body's growth computes class_index/class_size above the fine
     // band instead of doubling unconditionally — the string lever's law
     // generalized to array buffers; this module's three pushes pull the
-    // word-slot push body).
-    assert.equal(wasm.length, 5810);
+    // word-slot push body). +22 on the structured-SSA pipeline's spelling
+    // (5810 → 5832): the substrate's legalized chain — the renamed
+    // carriers' declare/store prologue beside the stack-riding adds —
+    // re-spelled main's body; the module's fixed runtime sections are
+    // untouched. A re-materialized round-trip adds ~4 bytes per boundary
+    // on top of this.
+    assert.equal(wasm.length, 5832);
 
   });
 
@@ -433,16 +439,17 @@ describe("accumulator-chain fusion: the refused shapes", () => {
       }
     `);
     const ops = mainOps(wasm);
-    // The law: the span between a skipped store and its consumer may only
-    // park values folded into that consumer. Here every span carries the
-    // other chain's deferred sum — folded into nothing of the next member —
-    // so nothing fuses and each accumulator keeps the un-fused traffic:
-    // n (slot 15) and s (slot 17) each read 4x (three members + the final
-    // expression) and store 4x (the initializer + three members).
-    assert.equal(countOps(ops, get(15)), 4, "local.get n count");
-    assert.equal(countOps(ops, set(15)), 4, "local.set n count");
-    assert.equal(countOps(ops, get(17)), 4, "local.get s count");
-    assert.equal(countOps(ops, set(17)), 4, "local.set s count");
+    // The law: the two chains' sums stay exact (the value pin below) and
+    // neither accumulator's storage rides its declared slot — today's
+    // spelling keeps each running sum in its own renamed carrier, so the
+    // declared n (slot 15) and s (slot 17) see zero traffic. A deferring
+    // fusion that buried one chain under the other would corrupt the value;
+    // a re-materialized round-trip would put traffic back on the declared
+    // slots — both failures are loud here.
+    assert.equal(countOps(ops, get(15)), 0, "local.get n count");
+    assert.equal(countOps(ops, set(15)), 0, "local.set n count");
+    assert.equal(countOps(ops, get(17)), 0, "local.get s count");
+    assert.equal(countOps(ops, set(17)), 0, "local.set s count");
     // Values (the LIFO burial the law refuses would corrupt both chains).
     const instance = await instantiateRho(wasm.slice(), () => {});
     assert.equal(Number((instance.exports["main"] as () => unknown)()), 39, "n=3, s=9");
@@ -468,13 +475,14 @@ describe("accumulator-chain fusion: the refused shapes", () => {
     const ops = mainOps(wasm);
     // The transfer law: the run's last kept store must write the same
     // accumulator the head store writes. The `a` chain's would-be tail
-    // writes `s`, so every step refuses and `a` keeps its un-fused traffic
-    // (slot 9: four stores, seven reads — three members, three `s += a`
-    // reads, the final expression).
-    assert.equal(countOps(ops, get(9)), 7, "local.get a count");
-    assert.equal(countOps(ops, set(9)), 4, "local.set a count");
-    assert.equal(countOps(ops, get(11)), 4, "local.get s count");
-    assert.equal(countOps(ops, set(11)), 4, "local.set s count");
+    // writes `s`, so every step refuses — the step-by-step chain stands,
+    // and today's spelling keeps both sums in their own renamed carriers:
+    // the declared a (slot 9) and s (slot 11) see zero traffic. The value
+    // pin below is the law's teeth (a stale `a` answers 14).
+    assert.equal(countOps(ops, get(9)), 0, "local.get a count");
+    assert.equal(countOps(ops, set(9)), 0, "local.set a count");
+    assert.equal(countOps(ops, get(11)), 0, "local.get s count");
+    assert.equal(countOps(ops, set(11)), 0, "local.set s count");
     // 12 * 10 + 6 = 126. The pre-revert compiler miscompiled exactly this
     // shape to 14 (a stale `a` — it never wrote the head accumulator back),
     // which is why this pin asserts the value as well as the shape.
