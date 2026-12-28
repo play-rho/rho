@@ -433,6 +433,18 @@ export function hoistInvariantAccess(module: IrModule, analyses?: AnalysisCache)
   // mutating call as a header-neutral read; such a module is not hoisted.
   const userFns = userFnNamesOf(module, analyses);
   for (const fn of module.funcs) {
+    hoistInvariantAccessInFunc(fn, userFns);
+  }
+}
+
+/**
+ * The pass's per-function treatment, exported for the OIR pass's bail
+ * fallback (oir/hoist.ts): a function whose conversion bails takes this
+ * body unchanged — exactly one hoist path touches any one function, the
+ * same law the constprop step's fallback spells.
+ */
+export function hoistInvariantAccessInFunc(fn: IrFunc, userFns: Set<string>): void {
+  {
     // The write counts and producers the stage-C alias chase follows (the
     // same write-once walk the unroll and unswitch passes run per function).
     const counts: number[] = [];

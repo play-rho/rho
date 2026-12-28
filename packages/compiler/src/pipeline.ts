@@ -53,6 +53,7 @@ import { unrollLcgRecurrences } from "./lcgunroll.js";
 import { presizeComputedFills } from "./presize.js";
 import { propagateConstants } from "./constprop.js";
 import { oirConstprop } from "./oir/constprop.js";
+import { oirHoistInvariantAccess } from "./oir/hoist.js";
 import { insertRc, verifyRcBalance, type RcVerifyResult } from "./rc.js";
 import {
   elideBorrowSandwiches,
@@ -612,9 +613,31 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // before the balance verifier, which re-checks the module including the
     // hoists' two plain non-heap field loads per receiver.
     consumes: ["user-fn-names"],
-    included: (config) => levelRunsOptimizing(config),
+    included: (config) => levelRunsOptimizing(config) && config.optPipeline !== "oir",
     run: (ctx) => {
       hoistInvariantAccess(ctx.module, ctx.analyses);
+    },
+  },
+  {
+    name: "oir-hoist",
+    phase: "post-insert",
+    dialect: "post-insert",
+    consumes: ["user-fn-names"],
+    // The optimizer ADR's migration step 4 (spec/internals/
+    // optimization-ir.md): the hoist's JUDGMENT on the structured-SSA
+    // form. Per function: lowerToOir (the form is the analysis substrate
+    // — a post-insert body is never re-legalized, the homing law's drop
+    // planning belongs to rc-insert, which has already run), the proof
+    // computed over the value graph and the facts queries, and the
+    // rewrite applied to the MIR body in the shapes rc-insert already
+    // saw. A function the conversion bails on takes the MIR hoist's own
+    // per-function treatment — the all-or-nothing law, exactly one hoist
+    // path per function. Registered directly after the MIR hoist so the
+    // stable phase sort lands it in exactly the slot it replaces; the
+    // default configuration ("legacy") never includes it.
+    included: (config) => levelRunsOptimizing(config) && config.optPipeline === "oir",
+    run: (ctx) => {
+      oirHoistInvariantAccess(ctx.module, ctx.analyses);
     },
   },
   {
@@ -624,7 +647,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // Strength reduction reads the hoist's annotations as its loop
     // qualification and adds only plain non-heap i32 computation, so the
     // same verifier re-check covers it.
-    included: (config) => levelRunsOptimizing(config),
+    included: (config) => levelRunsOptimizing(config) && config.optPipeline !== "oir",
     run: (ctx) => {
       reduceInductionAddresses(ctx.module);
     },
