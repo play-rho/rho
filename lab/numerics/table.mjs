@@ -1,11 +1,12 @@
 /**
- * The operation table, part 1 of 3: the kernels vector families — every
+ * The operation table, part 1 of 4: the kernels vector families — every
  * public operation of kernels/vector (f64), kernels/vectorf32 (f32) and
- * kernels/intvector (i32), one census row each, classes as the packages'
- * perf-class manifest states them. `table-media.mjs` adds the bytes,
+ * kernels/intvector (i32), one census row each, classes as the
+ * packages' perf-class manifest states them. `table-media.mjs` adds the bytes,
  * gemm, convolution and FFT rows; `table-dense.mjs` the ndarray rows;
- * this module composes the full ROWS export and re-exports the shared
- * base (no import cycles: every part imports `table-base.mjs`).
+ * `table-cmath.mjs` the complex rows' kernels; this module composes the
+ * full ROWS export and re-exports the shared base (no import cycles:
+ * every part imports `table-base.mjs`).
  *
  * THE ARMS a row takes per config are spelled in `table-base.mjs`'s
  * header; the floors per row are the harness's declarations: the two
@@ -727,8 +728,10 @@ function floatClosures({ module, prefix, ty, smalls }) {
 floatClosures({ module: "kernels/vector", prefix: "vector", ty: F64, smalls: false });
 floatClosures({ module: "kernels/vectorf32", prefix: "vectorf32", ty: F32, smalls: false });
 
-// The media (bytes/gemm/conv/fft) and dense (ndarray) rows register
-// into the shared ROWS registry by their import's side effects; this
-// import composes the full table and the module re-exports the base.
+// The media (bytes/gemm/conv/fft), dense (ndarray) and cmath (the
+// complex rows' kernels) rows register into the shared ROWS registry by
+// their import's side effects; this import composes the full table and
+// the module re-exports the base.
 import "./table-media.mjs";
 import "./table-dense.mjs";
+import "./table-cmath.mjs";
