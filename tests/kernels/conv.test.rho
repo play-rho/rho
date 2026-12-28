@@ -11,6 +11,7 @@
 // nothing written.
 
 import "kernels/conv";
+import "kernels/convolve";
 import "kernels/mixed";
 import "kernels/vector";
 import "std/test";
@@ -736,6 +737,324 @@ fn narrowConvChecks(mut s: test.Suite) {
   }
 }
 
+// ------------------------------------- the Into forms' store routes --
+
+// The generic convolve Into twins and the narrow rows' mixed twins:
+// every Into form writes the allocating twin's answer bit for bit (or
+// byte for byte) into a pre-built out handle, the offset window writes
+// through its own base, and the refusals answer by variant and payload
+// with nothing written.
+fn intoConvChecks(mut s: test.Suite) {
+  // The generic f64 rows: the identity kernel's known answers on the
+  // header grid, beside the twins.
+  let grid9: Array[f64] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0];
+  let grid9W = grid9[0..9];
+  let eye9: Array[f64] = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+  let eye9W = eye9[0..9];
+  let k2: Array[f64] = [1.0, 0.0, 0.0, 1.0];
+  let k2W = k2[0..4];
+  // A 3x3 input under the 3x3 kernel answers a single valid cell.
+  match convolve.conv2dValid[f64](grid9W, eye9W, 3, 3, 3, 3) {
+    Ok(want) => {
+      let mut out: Array[f64] = Array.new(2, 9.5);
+      let outW = out[0..1];
+      match convolve.conv2dValidInto[f64](outW, grid9W, eye9W, 3, 3, 3, 3) {
+        Ok(_) => {
+          s.isTrue("validInto f64 matches the twin", sameBits64(want[0], out[0]));
+          s.approx("validInto identity center", 5.0, out[0], 0, 0.0);
+          s.approx("validInto extra cell keeps its value", 9.5, out[1], 0, 0.0);
+        },
+        Err(_) => s.isTrue("validInto f64 refused", false),
+      }
+      // The offset window writes through its own base; the guards are
+      // spelled by index reads.
+      let mut big: Array[f64] = Array.new(4, 9.5);
+      let bigW = big[2..3];
+      match convolve.conv2dValidInto[f64](bigW, grid9W, eye9W, 3, 3, 3, 3) {
+        Ok(_) => {
+          s.isTrue("validInto offset window matches the twin", sameBits64(want[0], bigW[0]));
+          s.approx("validInto offset guard", 9.5, big[0], 0, 0.0);
+          s.approx("validInto offset guard (tail)", 9.5, big[3], 0, 0.0);
+        },
+        Err(_) => s.isTrue("validInto offset refused", false),
+      }
+    },
+    Err(_) => s.isTrue("valid f64 twin refused", false),
+  }
+  match convolve.conv2dSame[f64](grid9W, eye9W, 3, 3, 3, 3) {
+    Ok(want) => {
+      let mut out: Array[f64] = Array.new(9, 9.5);
+      let outW = out[0..9];
+      match convolve.conv2dSameInto[f64](outW, grid9W, eye9W, 3, 3, 3, 3) {
+        Ok(_) => {
+          let mut ok = true;
+          for i in 0..9 {
+            if !sameBits64(want[i], out[i]) {
+              ok = false;
+            }
+          }
+          s.isTrue("sameInto f64 matches the twin", ok);
+          s.approx("sameInto identity passes through", 5.0, out[4], 0, 0.0);
+        },
+        Err(_) => s.isTrue("sameInto f64 refused", false),
+      }
+    },
+    Err(_) => s.isTrue("same f64 twin refused", false),
+  }
+  // The strided spelling: stride 2, pad 1 over the 3x3 grid with the
+  // diagonal kernel — the surface's own pinned cells beside the twin.
+  match convolve.conv2dStrided[f64](grid9W, k2W, 3, 3, 2, 2, 2, 2, 1, 1) {
+    Ok(want) => {
+      let mut out: Array[f64] = Array.new(4, 9.5);
+      let outW = out[0..4];
+      match convolve.conv2dStridedInto[f64](outW, grid9W, k2W, 3, 3, 2, 2, 2, 2, 1, 1) {
+        Ok(_) => {
+          let mut ok = true;
+          for i in 0..4 {
+            if !sameBits64(want[i], out[i]) {
+              ok = false;
+            }
+          }
+          s.isTrue("stridedInto f64 matches the twin", ok);
+          s.approx("stridedInto cell 0", 1.0, out[0], 0, 0.0);
+          s.approx("stridedInto cell 3", 14.0, out[3], 0, 0.0);
+        },
+        Err(_) => s.isTrue("stridedInto f64 refused", false),
+      }
+    },
+    Err(_) => s.isTrue("strided f64 twin refused", false),
+  }
+  // The refusals: a zero stride names itself; a short out names its
+  // payloads and writes nothing.
+  let mut zeroOut: Array[f64] = Array.new(4, 9.5);
+  let zeroW = zeroOut[0..4];
+  match convolve.conv2dStridedInto[f64](zeroW, grid9W, k2W, 3, 3, 2, 2, 0, 2, 1, 1) {
+    Ok(_) => s.isTrue("zero stride answered Ok", false),
+    Err(vector.KerErr.NegativeDim(d)) => s.eq("zero stride payload", 0, d),
+    Err(_) => s.isTrue("zero stride wrong variant", false),
+  }
+  // The empty out is the short one for the single-cell answer.
+  let noCells: Array[f64] = Array.new(0, 0.0);
+  let shortW = noCells[0..0];
+  match convolve.conv2dValidInto[f64](shortW, grid9W, eye9W, 3, 3, 3, 3) {
+    Ok(_) => s.isTrue("validInto empty out answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("validInto empty out need", 1, need);
+      s.eq("validInto empty out have", 0, have);
+    },
+    Err(_) => s.isTrue("validInto empty out wrong variant", false),
+  }
+
+  // The narrow mixed rows: the identity kernel passes the 4x4 grid
+  // through whole, every Into answer byte-equal to its twin's, the
+  // extras keeping their sentinels.
+  let mut cells: Array[i32] = Array.new(16, 0);
+  for i in 0..16 {
+    cells[i] = i + 1;
+  }
+  let mut gridF8: Array[byte] = Array.new(16, 0);
+  let mut gridF85: Array[byte] = Array.new(16, 0);
+  let mut gridI8: Array[byte] = Array.new(16, 0);
+  let mut gridI16: Array[byte] = Array.new(32, 0);
+  for i in 0..16 {
+    gridF8[i] = cells[i] as byte;
+    gridF85[i] = cells[i] as byte;
+    gridI8[i] = cells[i] as byte;
+    gridI16[i * 2] = cells[i] as byte;
+  }
+  // Each row's identity kernel carries the row's own encoding of 1.0
+  // at the center tap: the e4m3 byte 0x38, the e5m2 byte 0x3C, the
+  // integer rows the value 1, the i16 row packed as its two bytes.
+  let eyeF8: Array[byte] = [0, 0, 0, 0, 0x38, 0, 0, 0, 0];
+  let eyeF85: Array[byte] = [0, 0, 0, 0, 0x3C, 0, 0, 0, 0];
+  let eyeI8: Array[byte] = [0, 0, 0, 0, 1, 0, 0, 0, 0];
+  let eyeI16: Array[byte] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  let gridF8W = gridF8[0..16];
+  let gridF85W = gridF85[0..16];
+  let gridI8W = gridI8[0..16];
+  let gridI16W = gridI16[0..32];
+  let eyeF8W = eyeF8[0..9];
+  let eyeF85W = eyeF85[0..9];
+  let eyeI8W = eyeI8[0..9];
+  let eyeI16W = eyeI16[0..18];
+
+  match mixed.conv2dValidF8e4m3(gridF8W, eyeF8W, 4, 4, 3, 3) {
+    Ok(want) => {
+      let mut out: Array[byte] = Array.new(5, 0xEE);
+      let outW = out[0..4];
+      match mixed.conv2dValidF8e4m3Into(outW, gridF8W, eyeF8W, 4, 4, 3, 3) {
+        Ok(_) => {
+          let mut ok = true;
+          for i in 0..4 {
+            if want[i] != out[i] {
+              ok = false;
+            }
+          }
+          s.isTrue("validF8e4m3Into matches the twin", ok);
+          s.eq("validF8e4m3Into passes the pattern byte", 6, out[0] as i32);
+          s.isTrue("validF8e4m3Into extras keep", out[4] == 0xEE);
+        },
+        Err(_) => s.isTrue("validF8e4m3Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("validF8e4m3 twin refused", false),
+  }
+  match mixed.conv2dSameF8e4m3(gridF8W, eyeF8W, 4, 4, 3, 3) {
+    Ok(want) => {
+      let mut out: Array[byte] = Array.new(17, 0xEE);
+      let outW = out[0..16];
+      match mixed.conv2dSameF8e4m3Into(outW, gridF8W, eyeF8W, 4, 4, 3, 3) {
+        Ok(_) => {
+          let mut ok = true;
+          for i in 0..16 {
+            if want[i] != out[i] {
+              ok = false;
+            }
+          }
+          s.isTrue("sameF8e4m3Into matches the twin", ok);
+          s.eq("sameF8e4m3Into passes the pattern byte", 6, out[5] as i32);
+          s.isTrue("sameF8e4m3Into extras keep", out[16] == 0xEE);
+        },
+        Err(_) => s.isTrue("sameF8e4m3Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("sameF8e4m3 twin refused", false),
+  }
+  match mixed.conv2dValidF8e5m2(gridF85W, eyeF85W, 4, 4, 3, 3) {
+    Ok(want) => {
+      let mut out: Array[byte] = Array.new(4, 0xEE);
+      let outW = out[0..4];
+      match mixed.conv2dValidF8e5m2Into(outW, gridF85W, eyeF85W, 4, 4, 3, 3) {
+        Ok(_) => {
+          let mut ok = true;
+          for i in 0..4 {
+            if want[i] != out[i] {
+              ok = false;
+            }
+          }
+          s.isTrue("validF8e5m2Into matches the twin", ok);
+        },
+        Err(_) => s.isTrue("validF8e5m2Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("validF8e5m2 twin refused", false),
+  }
+  match mixed.conv2dSameF8e5m2(gridF85W, eyeF85W, 4, 4, 3, 3) {
+    Ok(want) => {
+      let mut out: Array[byte] = Array.new(16, 0xEE);
+      let outW = out[0..16];
+      match mixed.conv2dSameF8e5m2Into(outW, gridF85W, eyeF85W, 4, 4, 3, 3) {
+        Ok(_) => {
+          let mut ok = true;
+          for i in 0..16 {
+            if want[i] != out[i] {
+              ok = false;
+            }
+          }
+          s.isTrue("sameF8e5m2Into matches the twin", ok);
+        },
+        Err(_) => s.isTrue("sameF8e5m2Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("sameF8e5m2 twin refused", false),
+  }
+  match mixed.conv2dValidI8(gridI8W, eyeI8W, 4, 4, 3, 3) {
+    Ok(want) => {
+      let mut out: Array[byte] = Array.new(4, 0xEE);
+      let outW = out[0..4];
+      match mixed.conv2dValidI8Into(outW, gridI8W, eyeI8W, 4, 4, 3, 3) {
+        Ok(_) => {
+          let mut ok = true;
+          for i in 0..4 {
+            if want[i] != out[i] {
+              ok = false;
+            }
+          }
+          s.isTrue("validI8Into matches the twin", ok);
+          s.eq("validI8Into passes the center cell", 6, out[0] as i32);
+        },
+        Err(_) => s.isTrue("validI8Into refused", false),
+      }
+      // The negative-dimension refusal names the offender, nothing
+      // written.
+      let mut negOut: Array[byte] = Array.new(4, 0xEE);
+      let negW = negOut[0..4];
+      match mixed.conv2dValidI8Into(negW, gridI8W, eyeI8W, -2, 4, 3, 3) {
+        Ok(_) => s.isTrue("validI8Into negative rows answered Ok", false),
+        Err(vector.KerErr.NegativeDim(d)) => s.eq("validI8Into negative rows payload", -2, d),
+        Err(_) => s.isTrue("validI8Into negative rows wrong variant", false),
+      }
+      s.isTrue("validI8Into negative rows wrote nothing", negOut[0] == 0xEE && negOut[3] == 0xEE);
+    },
+    Err(_) => s.isTrue("validI8 twin refused", false),
+  }
+  match mixed.conv2dSameI8(gridI8W, eyeI8W, 4, 4, 3, 3) {
+    Ok(want) => {
+      let mut out: Array[byte] = Array.new(16, 0xEE);
+      let outW = out[0..16];
+      match mixed.conv2dSameI8Into(outW, gridI8W, eyeI8W, 4, 4, 3, 3) {
+        Ok(_) => {
+          let mut ok = true;
+          for i in 0..16 {
+            if want[i] != out[i] {
+              ok = false;
+            }
+          }
+          s.isTrue("sameI8Into matches the twin", ok);
+          s.eq("sameI8Into passes the center cell", 6, out[5] as i32);
+        },
+        Err(_) => s.isTrue("sameI8Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("sameI8 twin refused", false),
+  }
+  // The i16 rows store packed two-byte cells: the out windows are the
+  // full cell counts doubled.
+  match mixed.conv2dValidI16(gridI16W, eyeI16W, 4, 4, 3, 3) {
+    Ok(want) => {
+      let mut out: Array[byte] = Array.new(9, 0xEE);
+      let outW = out[0..8];
+      match mixed.conv2dValidI16Into(outW, gridI16W, eyeI16W, 4, 4, 3, 3) {
+        Ok(_) => {
+          let mut ok = true;
+          for i in 0..8 {
+            if want[i] != out[i] {
+              ok = false;
+            }
+          }
+          s.isTrue("validI16Into matches the twin", ok);
+          s.eq("validI16Into passes the center cell", 6, out[0] as i32);
+          s.eq("validI16Into the cell's high byte", 0, out[1] as i32);
+          s.isTrue("validI16Into extras keep", out[8] == 0xEE);
+        },
+        Err(_) => s.isTrue("validI16Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("validI16 twin refused", false),
+  }
+  match mixed.conv2dSameI16(gridI16W, eyeI16W, 4, 4, 3, 3) {
+    Ok(want) => {
+      let mut out: Array[byte] = Array.new(33, 0xEE);
+      let outW = out[0..32];
+      match mixed.conv2dSameI16Into(outW, gridI16W, eyeI16W, 4, 4, 3, 3) {
+        Ok(_) => {
+          let mut ok = true;
+          for i in 0..32 {
+            if want[i] != out[i] {
+              ok = false;
+            }
+          }
+          s.isTrue("sameI16Into matches the twin", ok);
+          s.eq("sameI16Into passes the center cell", 6, out[10] as i32);
+          s.isTrue("sameI16Into extras keep", out[32] == 0xEE);
+        },
+        Err(_) => s.isTrue("sameI16Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("sameI16 twin refused", false),
+  }
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -975,6 +1294,7 @@ fn main() -> i32 {
   s.approx("cancel [2]", 0.0 - 1.0, cancel[2], 0, 0.0);
 
   narrowConvChecks(s);
+  intoConvChecks(s);
 
   let code = s.exitCode();
   if code != 0 {
