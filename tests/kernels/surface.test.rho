@@ -236,6 +236,30 @@ fn rowChecks[T: protocol.Dtype](mut s: test.Suite, tag: string) {
     },
     Err(_) => s.isTrue(tag + " broadcast refused", false),
   }
+
+  // The allocating wrapper, the generic GEMM and the generic convolution
+  // instantiate for every row too.
+  match ops.add[T](asl, bsl) {
+    Ok(added) => {
+      let asl2 = added[0..m];
+      s.isTrue(tag + " add wrapper", ops.eqT[T](T.loadScalar(asl2, 0), 6.0 as T.Compute));
+    },
+    Err(_) => s.isTrue(tag + " add wrapper refused", false),
+  }
+  match matmul.gemm[T](asl, bsl, 2, 2, 2, 2, 2, 0, 0) {
+    Ok(g) => {
+      let gsl = g[0..m];
+      s.isTrue(tag + " gemm", ops.eqT[T](T.loadScalar(gsl, 0), 16.0 as T.Compute));
+    },
+    Err(_) => s.isTrue(tag + " gemm refused", false),
+  }
+  match convolve.conv2dValid[T](asl, bsl, 2, 2, 2, 2) {
+    Ok(cv) => {
+      let cvsl = cv[0..sp];
+      s.isTrue(tag + " conv2dValid", ops.eqT[T](T.loadScalar(cvsl, 0), 32.0 as T.Compute));
+    },
+    Err(_) => s.isTrue(tag + " conv2dValid refused", false),
+  }
 }
 
 // --------------------------------------------------- the error corners --
