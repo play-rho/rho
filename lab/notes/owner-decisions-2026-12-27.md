@@ -11,18 +11,18 @@ The 0.1.0 cleanliness bar reads: all evolution debris gone. This sweep
 walked the debris the tree still carries — the dead-file sweep's open
 findings, process prose that describes landed work as pending, the
 notes-to-self marker census — and compiled the decision list. It is the
-companion to `lab/notes/dead-file-sweep-2026-12.md`, which holds the
-method and the full dead-public-surface census this note only summarizes.
+dead-file sweep's companion record: §1 triages the sweep's open findings,
+and §5b and §5c carry the sweep's decisions and its dead-public-surface
+census, summarized here.
 
 ## 1. The dead-file sweep, triaged three days later
 
-The sweep's apply landed whole: every commit its "Applied" section names
-is an ancestor of master (each verified with `git merge-base
---is-ancestor`, 2026-12-27).
+The sweep's apply landed whole: every commit it named is an ancestor of
+master (each verified with `git merge-base --is-ancestor`, 2026-12-27).
 
 - **The two mechanically dead files are gone.** `tools/esbuild-examples.mjs`
   and `tools/examples-modules.d.ts` were deleted in `ff5fec38c`; the
-  tree answers the note's re-proof greps with that decision record alone.
+  tree answers the sweep's re-proof greps with that decision record alone.
 - **Both broken references are cured** (`c70153f61`): the mem audit's
   real-workload leg rides `bigint-counting.rho` (the byte-identical rename),
   and the cliboot A/B's fmt leg points at `greet.rho` with the guard
@@ -57,20 +57,21 @@ machinery elsewhere (the ledger's own cleanup rows, the acceptance
 ledger's evidence legs, the sweep's documented-stale cluster) are history
 by design and stay.
 
-**The owner-decision files all still exist** (each re-verified present,
-2026-12-27). The sweep's eleven-row, fourteen-file class, with this
+**The owner-decision rows**, each re-verified present 2026-12-27 — the
+two rows whose notes have since left the tree carry the decision itself
+here. The sweep's eleven-row, fourteen-file class, with this
 sweep's recommendation and cost per row:
 
 | File(s) | Class | Recommendation | Cost |
 |---|---|---|---|
-| `lab/notes/fuzz-round-2026-12-26.md`, `-fuzz3.md` | week-old campaign notes; findings ride commit messages | keep through the cut; the post-cut notesdiet takes the class (its own precedent is the earlier purge) | zero |
+| the fuzz-round campaign notes (`fuzz-round`, its `-fuzz3` follow-up) | week-old campaign notes; findings ride commit messages | keep through the cut; the post-cut notesdiet takes the class (its own precedent is the earlier purge) | zero |
 | `lab/notes/walls-retake-2026-12-26-partial.md` | the honest-stop record | keep until the quiet re-take (ledger row O6) lands; delete in that commit | zero |
 | `lab/results/perfcompile2.json` | A/B record, zero refs, non-timing class | keep — results are the lab record; deletion costs provenance, buys nothing | zero |
 | `lab/results/tree-shaking-strpool-reach.json` | reach census, zero refs | keep, same reason | zero |
 | `lab/scaling-phase-report.mjs` | manual summarizer, usage in its header | keep — zero references is the normal state of a manual lab tool | zero |
 | `lab/component-lift-recycle.mjs` | the pinned result's only re-take recipe | keep — deleting it orphans the pin's re-take path | zero |
 | `lab/probes-archive/ab-wasmtime.mjs` | archive coherence | keep — pruning inside a cited archive breaks the unit | zero |
-| `docs/website-decision.md` | the site assessment's decision note | keep until the owner review consumes it; archive-with-the-ledger candidate at the cut | zero |
+| the website decision (§5a below) | the site assessment's decision record | keep until the owner review consumes it; archive-with-the-ledger candidate at the cut | zero |
 | `tests/nnmig/` (3 files) | landed lane's acceptance fixture, run by nothing | the sharpest row: the repo's own law is that a feature is working only when a test runs it, and this fixture runs nowhere. Either wire it into a test glob (one line in a tools test) or delete it and keep the lab record as provenance — the owner's word | one line, or `git rm` |
 | `demo/electron/pnpm-lock.yaml` | standalone-package install pin | keep | zero |
 | `demo/interop/npm-interop/*/package-lock.json` (3) | offline legs' integrity pins, regenerated per install | keep — deletion costs reproducibility | zero |
@@ -110,10 +111,10 @@ docs pages, the retired examples). Every hit, triaged:
 | Site | What it says | Verdict and cure |
 |---|---|---|
 | `lab/notes/typed-vectors.md:103` | the vectorizer "in flight on a work lane" | **stale — cure now.** The vectorizer landed 2026-12-26 (the typed-SIMD slice; ledger row I7's record). One-line revoice to the landed fact. The note is alive — three compiler tests cite it. |
-| `lab/notes/quality-census-2026-12.md:395` | cure pointer names `docs/libraries.md` | **stale — cure now.** That file was deleted by the docs relocation; the sentence's own alternative (the pack README, or the site's publishing page) survives. One-line re-point. The note is a named keeper of the docs-redesign census. |
-| `lab/notes/quality-census-2026-12.md:16` | "In flight, deliberately not audited" | **stale, low value.** The named surfaces landed since. Optional dated parenthetical: "(landed since; audit them in the next census)". |
-| `lab/notes/examples-audit-2026-12.md:12,194,320,325` | `simd-lanes.rho` "in flight (raw-SIMD lane)" | **stale, one line.** The example exists in the catalog now. One status line at the note head; the rest is the before-state record and stays. |
-| `docs/website-decision.md:101-131,225` | the red browser-leg specimen (4 of 111) | **cured since.** The tagline sync and the four count pins landed post-assessment (`2c0c7729d`). Nothing needed; the maintainer banner already marks the note a dated observation — optionally one "(cured since)" word. |
+| the quality census's pack-docs cure pointer | cure pointer names `docs/libraries.md` | **stale — cure now.** That file was deleted by the docs relocation; the sentence's own alternative (the pack README, or the site's publishing page) survives. One-line re-point. The census note is a named keeper of the docs-redesign census. |
+| the quality census's in-flight header line | "In flight, deliberately not audited" | **stale, low value.** The named surfaces landed since. Optional dated parenthetical: "(landed since; audit them in the next census)". |
+| the examples audit's `simd-lanes.rho` status lines | `simd-lanes.rho` "in flight (raw-SIMD lane)" | **stale, one line.** The example exists in the catalog now. One status line at the note head; the rest is the before-state record and stays. |
+| the website decision's red browser-leg specimen rows | the red browser-leg specimen (4 of 111) | **cured since.** The tagline sync and the four count pins landed post-assessment (`2c0c7729d`). Nothing needed; the maintainer banner already marks the note a dated observation — optionally one "(cured since)" word. |
 | `spec/abi.md:11-12,108,169,218,358` | the *in flight* notes | **keep — not debris.** The chapter header documents the device ("names the delta in a short *in flight* note"); each note states its delta honestly (post-release reading rules await the first release; the emitter's tables stay truth until core ships in rho; the layouts chapter's writer rides the layout slices). |
 | `docs/release-gates.md:60`, ledger rows V4/V5/C4/V7, `lab/notes/release-prep-2026-12.md:88-93` | the changelog marker mentions | **keep — the convention's readers, current by design.** The fork about the convention itself is decision (e) below. |
 | `lab/notes/lsp-retention.md:389` | "the pin corpus lands before the cut" | **keep.** The open debt the ledger's D5 row owns; sentence and debt retire together when the corpus lands. |
@@ -144,10 +145,10 @@ both, so the line costs nothing today.
 
 ### (a) The website: keep
 
-The assessment note exists and carries the recommendation:
-`docs/website-decision.md` (written against master at `e2422634f`,
-2026-12-27, on a loaded machine so its timings are ceilings). Its verdict:
-**keep for 0.1.0** — nothing is published, the README still carries the
+The website decision stands in this ledger: the site assessment, made
+against master at `e2422634f`, 2026-12-27, on a loaded machine so its
+timings are ceilings. The verdict: **keep for 0.1.0** — nothing is
+published, the README still carries the
 build-from-source caveat, so the Pages site is the only way anyone outside
 the repository can run rho; the measured recurring cost is ~41 s per
 working loop (9.6 s incremental build + 9.7 s typecheck + 7.6 s fast legs
@@ -170,9 +171,9 @@ specimen (a language landing drifted the copy layers past four merges
 because only the slow leg could see it) is an argument for the pins, not
 against the site — and the specimen was cured post-assessment
 (`2c0c7729d`), 111/111 green in a real browser. One amendment this sweep
-adds: the note's re-weigh trigger ("npm publication lands") should become
-a named row at the cut, not a memory — otherwise the simplify review the
-note schedules has no owner watching for its trigger.
+adds: the assessment's re-weigh trigger ("npm publication lands") should
+become a named row at the cut, not a memory — otherwise the simplify
+review the assessment schedules has no owner watching for its trigger.
 
 Cost of keep: ~41 s per loop, the 4-minute browser leg inside
 `test:all`, the Pages workflow per master push. Cost of simplify-now: the
@@ -192,8 +193,9 @@ decision rather than a habit. Cost: five minutes plus one owner word.
 
 ### (c) The dead public surface
 
-The census lives in the sweep note (its "Dead public surface — REPORT
-ONLY" section): 1,024 exported symbols across `packages/std/src` and
+The census (the sweep's dead-public-surface findings, summarized here and
+re-provable at any deletion time by the per-name grep the sweep ran):
+1,024 exported symbols across `packages/std/src` and
 `packages/rho-libs/*/src` scanned, **102 with no rho call site anywhere,
 46 of them zero-mention**. This tree still carries the same 152 rho
 source files, but 143 commits have landed since the sweep and the raw
@@ -204,7 +206,7 @@ zero-mention names (`webgl.CULL_FACE`, `webgl.STENCIL_BUFFER_BIT`,
 `webgpu.MAX_WORKGROUPS_PER_DIMENSION`, `binary.codec.WIRE_FIXED64`,
 `midi/smf.metaTimeSignature`, `webcodecs.pixelFormat`,
 `std/wasm.AbiValue`, `random.Gauss2`) — all still mention-free outside
-the defining module and the sweep note itself.
+the defining module and this note's census summary above.
 
 Recommendation per group:
 
@@ -243,7 +245,7 @@ this exploits closes at publication: before npm, the public surface can
 shrink for free; after, every removal is a semver-breaking act under the
 0.x law and the 102 names become permanent API. Cost: one session —
 re-run the census, apply per name, the compiler and std suites green
-(~2 min fast suite) — and the sweep note's re-proof command is the
+(~2 min fast suite) — and the sweep's re-proof command is the
 checklist for every name.
 
 ### (d) SECURITY.md flip timing
@@ -320,7 +322,7 @@ the intended workflow, not an extra one.
 | Renumber plan predates the apply's landing | `git log -1 --format=%ci 884866c44` | 2026-12-26 10:21 +0800 |
 | Owner-decision files present | `ls` over the sweep's eleven-row table | all present |
 | Release-prep note uncited | `grep -rn "release-prep-2026-12"` over tracked text files | self only |
-| Dead-symbol spot check | `grep -rlw <name>` for 8 sampled names | defining module + the sweep note only |
+| Dead-symbol spot check | `grep -rlw <name>` for 8 sampled names | defining module + the sweep's census record only |
 | Pub-surface recount | `grep -rhE "^pub " packages/std/src packages/rho-libs/*/src --include="*.rho" \| wc -l` | 1,786 (std 895, libraries 891; 152 files, unchanged since the sweep) |
 | Stale-prose greps | the §3 vocabulary over `docs/ spec/ packages/*/README.md lab/notes/` | every hit triaged above; "will land" zero |
 | Marker census | `grep -rnw` per marker — the census's two banned shouters plus XXX and HACK — over `packages/*/src` and tree-wide | zero, zero, zero, zero |
