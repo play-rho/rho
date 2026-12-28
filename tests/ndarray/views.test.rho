@@ -1,77 +1,58 @@
 // title: ndarray — the windows answer their own cells, one documented pass
 //
-// The slice-d window surface: `window` at rank 2 and rank 3 held to
-// hand-computed cells, the full-extent window reading back as the source,
-// `row`/`col` at rank 2 with their strided and contiguous reads, the copy
-// independence proven in both directions at every width, the singleton
-// and one-cell-window corners, the i32 and i64 verbatim corners (a
-// copied cell is the copied bit pattern — the wrap-wide values ride
-// along unchanged), and every refusal matched by variant and payload —
-// the window's three gates (rank, extent, bounds) and the row/col gates,
-// each proven to leave the source untouched.
+// The generic surface's window family: `window` at rank 2 and rank 3
+// held to hand-computed cells, the full-extent window reading back as
+// the source, `row`/`col` at rank 2 with their strided and contiguous
+// reads, the alias law riding both directions at every width (a write
+// through the view lands in the source's cell, a write to the source
+// shows in the view — views copy zero cells), the zero-size window and
+// the negative start the far-end law admits, the singleton and
+// one-cell-window corners, the i32 and i64 verbatim corners (a viewed
+// cell is the bit pattern — the wrap-wide values ride along unchanged),
+// and every refusal matched by variant and payload. The O(1) allocation
+// law, the stride tables and the borrowing doors ride handle.test.rho.
 
-import "ndarray/dense";
-import "ndarray/densef32";
-import "ndarray/densei32";
-import "ndarray/densei64";
+import "kernels/protocol";
+import "ndarray/array";
+import "ndarray/storage";
 import "std/test";
 
 // ---------------------------------------------------------------- helpers --
 
-fn cellsMatch64(mut s: test.Suite, label: string, a: dense.NdArray, want: Array[f64]) {
-  let t = a.toArray();
-  if t.len() != want.len() {
-    s.eq("${label}: len", want.len(), t.len());
-    return;
+fn failCell[T: protocol.Cell]() -> array.NdArray[T] {
+  match array.zeros[T]([1]) {
+    Ok(z) => z,
+    Err(_) => failCell[T](),
   }
-  let mut ok = true;
-  for i in 0..t.len() {
-    if t[i] != want[i] {
-      ok = false;
-    }
-  }
-  s.isTrue(label, ok);
 }
 
-fn cellsMatch32(mut s: test.Suite, label: string, a: densef32.NdArray, want: Array[f32]) {
-  let t = a.toArray();
-  if t.len() != want.len() {
-    s.eq("${label}: len", want.len(), t.len());
-    return;
+fn build[T: protocol.Cell](cells: Array[T], shape: Array[i32]) -> array.NdArray[T] {
+  match array.fromElements[T](cells, shape) {
+    Ok(v) => v,
+    Err(_) => failCell[T](),
   }
-  let mut ok = true;
-  for i in 0..t.len() {
-    if t[i] != want[i] {
-      ok = false;
-    }
-  }
-  s.isTrue(label, ok);
 }
 
-fn cellsMatchI32(mut s: test.Suite, label: string, a: densei32.NdArray, want: Array[i32]) {
-  let t = a.toArray();
-  if t.len() != want.len() {
-    s.eq("${label}: len", want.len(), t.len());
+fn cellsMatch[T: protocol.Cell](
+  mut s: test.Suite,
+  label: string,
+  a: array.NdArray[T],
+  want: Array[T],
+) {
+  let xs = match array.toArray(a) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("${label}: toArray answered Ok (${storage.errText(e)})", false);
+      return;
+    },
+  };
+  if xs.len() != want.len() {
+    s.eq("${label}: len", want.len(), xs.len());
     return;
   }
   let mut ok = true;
-  for i in 0..t.len() {
-    if t[i] != want[i] {
-      ok = false;
-    }
-  }
-  s.isTrue(label, ok);
-}
-
-fn cellsMatchI64(mut s: test.Suite, label: string, a: densei64.NdArray, want: Array[i64]) {
-  let t = a.toArray();
-  if t.len() != want.len() {
-    s.eq("${label}: len", want.len(), t.len());
-    return;
-  }
-  let mut ok = true;
-  for i in 0..t.len() {
-    if t[i] != want[i] {
+  for i in 0..xs.len() {
+    if !(xs[i] == want[i]) {
       ok = false;
     }
   }
@@ -99,232 +80,244 @@ fn main() -> i32 {
 
   // ------------------------------------------------------------- f64 --
 
-  let a23 = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
+  let a23 = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
 
   // The rank-2 windows, hand-computed.
-  match dense.window(a23, [1, 0], [1, 2]) {
+  match array.window(a23, [1, 0], [1, 2]) {
     Ok(w) => {
-      shapeIs(s, "f64 window shape", w.shape(), [1, 2]);
-      cellsMatch64(s, "f64 window cells", w, [4.0, 5.0]);
+      shapeIs(s, "f64 window shape", array.shape(w), [1, 2]);
+      cellsMatch[f64](s, "f64 window cells", w, [4.0, 5.0]);
     },
     Err(_) => s.isTrue("f64 window answered Ok", false),
   }
-  match dense.window(a23, [0, 1], [2, 2]) {
-    Ok(w) => cellsMatch64(s, "f64 window right block", w, [2.0, 3.0, 5.0, 6.0]),
+  match array.window(a23, [0, 1], [2, 2]) {
+    Ok(w) => cellsMatch[f64](s, "f64 window right block", w, [2.0, 3.0, 5.0, 6.0]),
     Err(_) => s.isTrue("f64 window right block answered Ok", false),
   }
   // The full extent at the origin reads back as the source — shape and
   // cells, value equality through the package's own law.
-  match dense.window(a23, [0, 0], [2, 3]) {
+  match array.window(a23, [0, 0], [2, 3]) {
     Ok(w) => s.isTrue("f64 window full extent is the source", w == a23),
     Err(_) => s.isTrue("f64 window full extent answered Ok", false),
   }
-  // The one-cell window.
-  match dense.window(a23, [1, 2], [1, 1]) {
+  // The zero-size window: the empty view the shape law admits.
+  match array.window(a23, [0, 0], [0, 3]) {
     Ok(w) => {
-      shapeIs(s, "f64 one-cell window shape", w.shape(), [1, 1]);
-      cellsMatch64(s, "f64 one-cell window cell", w, [6.0]);
+      shapeIs(s, "f64 zero-size window shape", array.shape(w), [0, 3]);
+      s.eq("f64 zero-size window len", 0, array.len(w));
+    },
+    Err(_) => s.isTrue("f64 zero-size window answered Ok", false),
+  }
+  // The one-cell window.
+  match array.window(a23, [1, 2], [1, 1]) {
+    Ok(w) => {
+      shapeIs(s, "f64 one-cell window shape", array.shape(w), [1, 1]);
+      cellsMatch[f64](s, "f64 one-cell window cell", w, [6.0]);
     },
     Err(_) => s.isTrue("f64 one-cell window answered Ok", false),
   }
 
   // Rank 3: answer cell [i, j, k] holds source cell [1 + i, j, 1 + k] —
   // the source's flats 5 and 7, values 6.0 and 8.0.
-  let c222 = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], [2, 2, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.window(c222, [1, 0, 1], [1, 2, 1]) {
+  let c222 = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], [2, 2, 2]);
+  match array.window(c222, [1, 0, 1], [1, 2, 1]) {
     Ok(w) => {
-      shapeIs(s, "f64 rank-3 window shape", w.shape(), [1, 2, 1]);
-      cellsMatch64(s, "f64 rank-3 window cells", w, [6.0, 8.0]);
+      shapeIs(s, "f64 rank-3 window shape", array.shape(w), [1, 2, 1]);
+      cellsMatch[f64](s, "f64 rank-3 window cells", w, [6.0, 8.0]);
     },
     Err(_) => s.isTrue("f64 rank-3 window answered Ok", false),
   }
 
-  // The copy independence, both directions.
-  match dense.window(a23, [0, 0], [1, 2]) {
+  // The alias law, both directions: a write through the window lands in
+  // the source's cell; a write to the source shows in the window.
+  match array.window(a23, [0, 0], [1, 2]) {
     Ok(w) => {
       let mut wMut = w;
-      match wMut.set([0, 1], 99.0) {
+      match array.set(wMut, [0, 1], 99.0) {
         Ok(_) => {},
         Err(_) => s.isTrue("f64 window set answered Ok", false),
       }
-      cellsMatch64(s, "f64 window set keeps the source", a23, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
-      cellsMatch64(s, "f64 window keeps its own cells", wMut, [1.0, 99.0]);
+      cellsMatch[f64](
+        s,
+        "f64 window set lands in the source",
+        a23,
+        [1.0, 99.0, 3.0, 4.0, 5.0, 6.0],
+      );
+      cellsMatch[f64](s, "f64 window reads its own cells", wMut, [1.0, 99.0]);
+      match array.set(a23, [0, 1], 2.0) {
+        Ok(_) => {},
+        Err(_) => s.isTrue("f64 source restore answered Ok", false),
+      }
+      cellsMatch[f64](s, "f64 window sees the source move", wMut, [1.0, 2.0]);
     },
-    Err(_) => s.isTrue("f64 window independence answered Ok", false),
+    Err(_) => s.isTrue("f64 window alias answered Ok", false),
   }
-  let mut srcMut = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
+  let srcMut = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  let wSnap = match array.window(srcMut, [1, 0], [1, 3]) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  let wSnap = match dense.window(srcMut, [1, 0], [1, 3]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match srcMut.set([1, 1], 42.0) {
+  match array.set(srcMut, [1, 1], 42.0) {
     Ok(_) => {},
     Err(_) => s.isTrue("f64 source set answered Ok", false),
   }
-  cellsMatch64(s, "f64 source set keeps the window", wSnap, [4.0, 5.0, 6.0]);
+  cellsMatch[f64](s, "f64 the window reads the source's move", wSnap, [4.0, 42.0, 6.0]);
+  match array.set(srcMut, [1, 1], 5.0) {
+    Ok(_) => {},
+    Err(_) => s.isTrue("f64 source restore answered Ok", false),
+  }
 
-  // The window refusals: rank, extent, bounds — each by variant and
-  // payload, the source untouched.
-  match dense.window(a23, [0], [2, 3]) {
+  // The window refusals: rank, bounds — each by variant and payload,
+  // the source untouched.
+  match array.window(a23, [0], [2, 3]) {
     Ok(_) => s.isTrue("f64 window start rank answered Err", false),
-    Err(dense.NdErr.RankMismatch(want, got)) => {
+    Err(storage.NdError.RankMismatch(want, got)) => {
       s.eq("f64 window start rank want", 2, want);
       s.eq("f64 window start rank got", 1, got);
     },
     Err(_) => s.isTrue("f64 window start rank: wrong variant", false),
   }
-  match dense.window(a23, [0, 0], [2]) {
+  match array.window(a23, [0, 0], [2]) {
     Ok(_) => s.isTrue("f64 window size rank answered Err", false),
-    Err(dense.NdErr.RankMismatch(want, got)) => {
+    Err(storage.NdError.RankMismatch(want, got)) => {
       s.eq("f64 window size rank want", 2, want);
       s.eq("f64 window size rank got", 1, got);
     },
     Err(_) => s.isTrue("f64 window size rank: wrong variant", false),
   }
-  match dense.window(a23, [0, 0], [0, 3]) {
-    Ok(_) => s.isTrue("f64 window zero extent answered Err", false),
-    Err(dense.NdErr.BadShape(dim, value)) => {
-      s.eq("f64 window zero extent dim", 0, dim);
-      s.eq("f64 window zero extent value", 0, value);
-    },
-    Err(_) => s.isTrue("f64 window zero extent: wrong variant", false),
-  }
-  match dense.window(a23, [0, 0], [2, -1]) {
+  match array.window(a23, [0, 0], [2, -1]) {
     Ok(_) => s.isTrue("f64 window negative extent answered Err", false),
-    Err(dense.NdErr.BadShape(dim, value)) => {
+    Err(storage.NdError.OutOfBounds(dim, index, size)) => {
       s.eq("f64 window negative extent dim", 1, dim);
-      s.eq("f64 window negative extent value", -1, value);
+      s.eq("f64 window negative extent index", -1, index);
+      s.eq("f64 window negative extent size", 3, size);
     },
     Err(_) => s.isTrue("f64 window negative extent: wrong variant", false),
   }
-  match dense.window(a23, [-1, 0], [1, 3]) {
-    Ok(_) => s.isTrue("f64 window negative start answered Err", false),
-    Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eq("f64 window negative start dim", 0, dim);
-      s.eq("f64 window negative start index", -1, index);
-      s.eq("f64 window negative start size", 2, size);
-    },
-    Err(_) => s.isTrue("f64 window negative start: wrong variant", false),
+  // The far-end start the negative law admits: [-1, 0] names the last
+  // row.
+  match array.window(a23, [-1, 0], [1, 3]) {
+    Ok(w) => cellsMatch[f64](s, "f64 window far-end start", w, [4.0, 5.0, 6.0]),
+    Err(_) => s.isTrue("f64 window far-end start answered Ok", false),
   }
-  match dense.window(a23, [2, 0], [1, 3]) {
+  match array.window(a23, [2, 0], [1, 3]) {
     Ok(_) => s.isTrue("f64 window start overshoot answered Err", false),
-    Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
+    Err(storage.NdError.OutOfBounds(dim, index, size)) => {
       s.eq("f64 window start overshoot dim", 0, dim);
       s.eq("f64 window start overshoot index", 2, index);
       s.eq("f64 window start overshoot size", 2, size);
     },
     Err(_) => s.isTrue("f64 window start overshoot: wrong variant", false),
   }
-  match dense.window(a23, [0, 2], [2, 2]) {
+  match array.window(a23, [0, 2], [2, 2]) {
     Ok(_) => s.isTrue("f64 window extent overshoot answered Err", false),
-    Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
+    Err(storage.NdError.OutOfBounds(dim, index, size)) => {
       s.eq("f64 window extent overshoot dim", 1, dim);
-      s.eq("f64 window extent overshoot index", 3, index);
+      s.eq("f64 window extent overshoot index", 2, index);
       s.eq("f64 window extent overshoot size", 3, size);
     },
     Err(_) => s.isTrue("f64 window extent overshoot: wrong variant", false),
   }
-  cellsMatch64(s, "f64 window refusals left the source", a23, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+  cellsMatch[f64](s, "f64 window refusals left the source", a23, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
 
   // row and col: the rank-2 reads, hand-computed.
-  match dense.row(a23, 0) {
+  match array.row(a23, 0) {
     Ok(r) => {
-      shapeIs(s, "f64 row 0 shape", r.shape(), [3]);
-      cellsMatch64(s, "f64 row 0 cells", r, [1.0, 2.0, 3.0]);
+      shapeIs(s, "f64 row 0 shape", array.shape(r), [3]);
+      cellsMatch[f64](s, "f64 row 0 cells", r, [1.0, 2.0, 3.0]);
     },
     Err(_) => s.isTrue("f64 row 0 answered Ok", false),
   }
-  match dense.row(a23, 1) {
-    Ok(r) => cellsMatch64(s, "f64 row 1 cells", r, [4.0, 5.0, 6.0]),
+  match array.row(a23, 1) {
+    Ok(r) => cellsMatch[f64](s, "f64 row 1 cells", r, [4.0, 5.0, 6.0]),
     Err(_) => s.isTrue("f64 row 1 answered Ok", false),
   }
-  match dense.col(a23, 0) {
+  // The negative law reads the far row.
+  match array.row(a23, -1) {
+    Ok(r) => cellsMatch[f64](s, "f64 row -1 reads the far row", r, [4.0, 5.0, 6.0]),
+    Err(_) => s.isTrue("f64 row -1 answered Ok", false),
+  }
+  match array.col(a23, 0) {
     Ok(r) => {
-      shapeIs(s, "f64 col 0 shape", r.shape(), [2]);
-      cellsMatch64(s, "f64 col 0 cells", r, [1.0, 4.0]);
+      shapeIs(s, "f64 col 0 shape", array.shape(r), [2]);
+      cellsMatch[f64](s, "f64 col 0 cells", r, [1.0, 4.0]);
     },
     Err(_) => s.isTrue("f64 col 0 answered Ok", false),
   }
-  match dense.col(a23, 2) {
-    Ok(r) => cellsMatch64(s, "f64 col 2 cells", r, [3.0, 6.0]),
+  match array.col(a23, 2) {
+    Ok(r) => cellsMatch[f64](s, "f64 col 2 cells", r, [3.0, 6.0]),
     Err(_) => s.isTrue("f64 col 2 answered Ok", false),
   }
-  // The row/col independence, both directions.
-  match dense.row(a23, 1) {
+  // The row/col alias, both directions.
+  match array.row(a23, 1) {
     Ok(r) => {
-      let mut rMut = r;
-      match rMut.set([0], -4.0) {
+      match array.set(r, [0], -4.0) {
         Ok(_) => {},
         Err(_) => s.isTrue("f64 row set answered Ok", false),
       }
-      cellsMatch64(s, "f64 row set keeps the source", a23, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+      cellsMatch[f64](s, "f64 row set lands in the source", a23, [1.0, 2.0, 3.0, -4.0, 5.0, 6.0]);
+      match array.set(a23, [1, 0], 4.0) {
+        Ok(_) => {},
+        Err(_) => s.isTrue("f64 row source restore answered Ok", false),
+      }
+      cellsMatch[f64](s, "f64 row reads the source's move", r, [4.0, 5.0, 6.0]);
     },
-    Err(_) => s.isTrue("f64 row independence answered Ok", false),
+    Err(_) => s.isTrue("f64 row alias answered Ok", false),
   }
-  let mut colSrc = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
+  let colSrc = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  let colSnap = match array.col(colSrc, 1) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  let colSnap = match dense.col(colSrc, 1) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match colSrc.set([0, 1], 42.0) {
+  match array.set(colSrc, [0, 1], 42.0) {
     Ok(_) => {},
     Err(_) => s.isTrue("f64 col source set answered Ok", false),
   }
-  cellsMatch64(s, "f64 col keeps its own cells", colSnap, [2.0, 5.0]);
-  // The row/col refusals.
-  let x3 = match dense.from([1.0, 2.0, 3.0], [3]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.row(x3, 0) {
-    Ok(_) => s.isTrue("f64 row rank-1 answered Err", false),
-    Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eq("f64 row rank want", 2, want);
-      s.eq("f64 row rank got", 1, got);
-    },
-    Err(_) => s.isTrue("f64 row rank-1: wrong variant", false),
+  cellsMatch[f64](s, "f64 col reads the source's move", colSnap, [42.0, 5.0]);
+  match array.set(colSrc, [0, 1], 2.0) {
+    Ok(_) => {},
+    Err(_) => s.isTrue("f64 col restore answered Ok", false),
   }
-  match dense.col(x3, 0) {
-    Ok(_) => s.isTrue("f64 col rank-1 answered Err", false),
-    Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eq("f64 col rank want", 2, want);
-      s.eq("f64 col rank got", 1, got);
+  // The row/col refusals: a rank-1 array's row is its rank-0 view (the
+  // rank-(rank−1) law), col has no column axis to drop and names it;
+  // the overshoots name their axis, index and length.
+  let x3 = build[f64]([1.0, 2.0, 3.0], [3]);
+  match array.row(x3, 0) {
+    Ok(r0) => {
+      s.eq("the rank-1 row is the rank-0 view", 0, array.rank(r0));
+      s.eq("the rank-0 row reads its cell", 1.0, match array.get(r0, []) {
+        Ok(v) => v,
+        Err(_) => 0.0,
+      });
     },
+    Err(_) => s.isTrue("f64 row rank-1 answered Ok", false),
+  }
+  match array.row(x3, 5) {
+    Ok(_) => s.isTrue("f64 row rank-1 overshoot answered Err", false),
+    Err(storage.NdError.OutOfBounds(dim, index, size)) => {
+      s.eq("f64 row rank-1 overshoot dim", 0, dim);
+      s.eq("f64 row rank-1 overshoot index", 5, index);
+      s.eq("f64 row rank-1 overshoot size", 3, size);
+    },
+    Err(_) => s.isTrue("f64 row rank-1 overshoot: wrong variant", false),
+  }
+  match array.col(x3, 0) {
+    Ok(_) => s.isTrue("f64 col rank-1 answered Err", false),
+    Err(storage.NdError.BadAxis(axis)) => s.eq("f64 col rank-1 names axis 1", 1, axis),
     Err(_) => s.isTrue("f64 col rank-1: wrong variant", false),
   }
-  match dense.row(a23, 2) {
+  match array.row(a23, 2) {
     Ok(_) => s.isTrue("f64 row overshoot answered Err", false),
-    Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
+    Err(storage.NdError.OutOfBounds(dim, index, size)) => {
       s.eq("f64 row overshoot dim", 0, dim);
       s.eq("f64 row overshoot index", 2, index);
       s.eq("f64 row overshoot size", 2, size);
     },
     Err(_) => s.isTrue("f64 row overshoot: wrong variant", false),
   }
-  match dense.row(a23, -1) {
-    Ok(_) => s.isTrue("f64 row negative answered Err", false),
-    Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eq("f64 row negative dim", 0, dim);
-      s.eq("f64 row negative index", -1, index);
-      s.eq("f64 row negative size", 2, size);
-    },
-    Err(_) => s.isTrue("f64 row negative: wrong variant", false),
-  }
-  match dense.col(a23, 3) {
+  match array.col(a23, 3) {
     Ok(_) => s.isTrue("f64 col overshoot answered Err", false),
-    Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
+    Err(storage.NdError.OutOfBounds(dim, index, size)) => {
       s.eq("f64 col overshoot dim", 1, dim);
       s.eq("f64 col overshoot index", 3, index);
       s.eq("f64 col overshoot size", 3, size);
@@ -333,208 +326,194 @@ fn main() -> i32 {
   }
 
   // The singleton: the 1x1 array's window, row and col.
-  let s11 = match dense.from([7.0], [1, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.window(s11, [0, 0], [1, 1]) {
+  let s11 = build[f64]([7.0], [1, 1]);
+  match array.window(s11, [0, 0], [1, 1]) {
     Ok(w) => s.isTrue("f64 singleton window", w == s11),
     Err(_) => s.isTrue("f64 singleton window answered Ok", false),
   }
-  match dense.row(s11, 0) {
-    Ok(r) => cellsMatch64(s, "f64 singleton row", r, [7.0]),
+  match array.row(s11, 0) {
+    Ok(r) => cellsMatch[f64](s, "f64 singleton row", r, [7.0]),
     Err(_) => s.isTrue("f64 singleton row answered Ok", false),
   }
-  match dense.col(s11, 0) {
-    Ok(r) => cellsMatch64(s, "f64 singleton col", r, [7.0]),
+  match array.col(s11, 0) {
+    Ok(r) => cellsMatch[f64](s, "f64 singleton col", r, [7.0]),
     Err(_) => s.isTrue("f64 singleton col answered Ok", false),
   }
 
   // ------------------------------------------------------------- f32 --
 
-  let a2332 = match densef32.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densef32.window(a2332, [0, 1], [2, 2]) {
+  let a2332 = build[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  match array.window(a2332, [0, 1], [2, 2]) {
     Ok(w) => {
-      shapeIs(s, "f32 window shape", w.shape(), [2, 2]);
-      cellsMatch32(s, "f32 window cells", w, [2.0, 3.0, 5.0, 6.0]);
+      shapeIs(s, "f32 window shape", array.shape(w), [2, 2]);
+      cellsMatch[f32](s, "f32 window cells", w, [2.0, 3.0, 5.0, 6.0]);
     },
     Err(_) => s.isTrue("f32 window answered Ok", false),
   }
   // The full-row window reads the same cells the row answers — the
   // window keeps rank 2, the row answers rank 1.
-  match densef32.window(a2332, [1, 0], [1, 3]) {
-    Ok(w) => cellsMatch32(s, "f32 window full row cells", w, [4.0, 5.0, 6.0]),
+  match array.window(a2332, [1, 0], [1, 3]) {
+    Ok(w) => cellsMatch[f32](s, "f32 window full row cells", w, [4.0, 5.0, 6.0]),
     Err(_) => s.isTrue("f32 window row answered Ok", false),
   }
-  match densef32.col(a2332, 1) {
-    Ok(r) => cellsMatch32(s, "f32 col cells", r, [2.0, 5.0]),
+  match array.col(a2332, 1) {
+    Ok(r) => cellsMatch[f32](s, "f32 col cells", r, [2.0, 5.0]),
     Err(_) => s.isTrue("f32 col answered Ok", false),
   }
-  match densef32.row(a2332, 5) {
+  match array.row(a2332, 5) {
     Ok(_) => s.isTrue("f32 row overshoot answered Err", false),
-    Err(densef32.NdErr.OutOfBounds(dim, index, size)) => {
+    Err(storage.NdError.OutOfBounds(dim, index, size)) => {
       s.eq("f32 row overshoot dim", 0, dim);
       s.eq("f32 row overshoot index", 5, index);
       s.eq("f32 row overshoot size", 2, size);
     },
     Err(_) => s.isTrue("f32 row overshoot: wrong variant", false),
   }
-  match densef32.window(a2332, [0, 0], [2]) {
+  match array.window(a2332, [0, 0], [2]) {
     Ok(_) => s.isTrue("f32 window size rank answered Err", false),
-    Err(densef32.NdErr.RankMismatch(want, got)) => {
+    Err(storage.NdError.RankMismatch(want, got)) => {
       s.eq("f32 window size rank want", 2, want);
       s.eq("f32 window size rank got", 1, got);
     },
     Err(_) => s.isTrue("f32 window size rank: wrong variant", false),
   }
-  // The independence, one direction pinned: a set through the window
-  // never reaches the source.
-  match densef32.window(a2332, [0, 0], [2, 3]) {
+  // The alias, one direction pinned at this width.
+  match array.window(a2332, [0, 0], [2, 3]) {
     Ok(w) => {
-      let mut wMut = w;
-      match wMut.set([1, 2], -6.0) {
+      let neg32: f32 = -6.0;
+      match array.set(w, [1, 2], neg32) {
         Ok(_) => {},
         Err(_) => s.isTrue("f32 window set answered Ok", false),
       }
-      cellsMatch32(s, "f32 window set keeps the source", a2332, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+      cellsMatch[f32](
+        s,
+        "f32 window set lands in the source",
+        a2332,
+        [1.0, 2.0, 3.0, 4.0, 5.0, -6.0],
+      );
     },
-    Err(_) => s.isTrue("f32 window independence answered Ok", false),
+    Err(_) => s.isTrue("f32 window alias answered Ok", false),
   }
 
   // ------------------------------------------------------------- i32 --
 
-  let a22i = match densei32.from([1, 2, 3, 4], [2, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei32.window(a22i, [0, 1], [2, 1]) {
+  let a22i = build[i32]([1, 2, 3, 4], [2, 2]);
+  match array.window(a22i, [0, 1], [2, 1]) {
     Ok(w) => {
-      shapeIs(s, "i32 window shape", w.shape(), [2, 1]);
-      cellsMatchI32(s, "i32 window cells", w, [2, 4]);
+      shapeIs(s, "i32 window shape", array.shape(w), [2, 1]);
+      cellsMatch[i32](s, "i32 window cells", w, [2, 4]);
     },
     Err(_) => s.isTrue("i32 window answered Ok", false),
   }
-  match densei32.row(a22i, 1) {
-    Ok(r) => cellsMatchI32(s, "i32 row cells", r, [3, 4]),
+  match array.row(a22i, 1) {
+    Ok(r) => cellsMatch[i32](s, "i32 row cells", r, [3, 4]),
     Err(_) => s.isTrue("i32 row answered Ok", false),
   }
-  match densei32.col(a22i, 0) {
-    Ok(r) => cellsMatchI32(s, "i32 col cells", r, [1, 3]),
+  match array.col(a22i, 0) {
+    Ok(r) => cellsMatch[i32](s, "i32 col cells", r, [1, 3]),
     Err(_) => s.isTrue("i32 col answered Ok", false),
   }
-  // The verbatim corner: a copied cell is the copied bit pattern. The
+  // The verbatim corner: a viewed cell is the copied bit pattern. The
   // MIN cell and the wrap-wide 65536 ride the window unchanged — the
-  // language's own arithmetic would wrap a product of them, the copy
+  // language's own arithmetic would wrap a product of them, the view
   // does not touch them.
-  let mini = match densei32.from([-2147483648, 65536], [2, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei32.window(mini, [0, 0], [2, 1]) {
-    Ok(w) => cellsMatchI32(s, "i32 window verbatim corner", w, [-2147483648, 65536]),
+  let mini = build[i32]([-2147483648, 65536], [2, 1]);
+  match array.window(mini, [0, 0], [2, 1]) {
+    Ok(w) => cellsMatch[i32](s, "i32 window verbatim corner", w, [-2147483648, 65536]),
     Err(_) => s.isTrue("i32 window verbatim answered Ok", false),
   }
-  match densei32.col(mini, 0) {
-    Ok(r) => cellsMatchI32(s, "i32 col verbatim corner", r, [-2147483648, 65536]),
+  match array.col(mini, 0) {
+    Ok(r) => cellsMatch[i32](s, "i32 col verbatim corner", r, [-2147483648, 65536]),
     Err(_) => s.isTrue("i32 col verbatim answered Ok", false),
   }
-  // The refusal and the independence.
-  match densei32.window(a22i, [0, 2], [2, 1]) {
+  // The refusal and the zero-size window.
+  match array.window(a22i, [0, 2], [2, 1]) {
     Ok(_) => s.isTrue("i32 window overshoot answered Err", false),
-    Err(densei32.NdErr.OutOfBounds(dim, index, size)) => {
+    Err(storage.NdError.OutOfBounds(dim, index, size)) => {
       s.eq("i32 window overshoot dim", 1, dim);
       s.eq("i32 window overshoot index", 2, index);
       s.eq("i32 window overshoot size", 2, size);
     },
     Err(_) => s.isTrue("i32 window overshoot: wrong variant", false),
   }
-  match densei32.window(a22i, [0, 0], [1, 0]) {
-    Ok(_) => s.isTrue("i32 window zero extent answered Err", false),
-    Err(densei32.NdErr.BadShape(dim, value)) => {
-      s.eq("i32 window zero extent dim", 1, dim);
-      s.eq("i32 window zero extent value", 0, value);
-    },
-    Err(_) => s.isTrue("i32 window zero extent: wrong variant", false),
+  match array.window(a22i, [0, 0], [1, 0]) {
+    Ok(w) => s.eq("i32 zero-size window builds", 0, array.len(w)),
+    Err(_) => s.isTrue("i32 zero-size window answered Ok", false),
   }
-  match densei32.window(a22i, [0, 0], [2, 2]) {
+  // The alias.
+  match array.window(a22i, [0, 0], [2, 2]) {
     Ok(w) => {
-      let mut wMut = w;
-      match wMut.set([1, 1], -4) {
+      match array.set(w, [1, 1], -4) {
         Ok(_) => {},
         Err(_) => s.isTrue("i32 window set answered Ok", false),
       }
-      cellsMatchI32(s, "i32 window set keeps the source", a22i, [1, 2, 3, 4]);
+      cellsMatch[i32](s, "i32 window set lands in the source", a22i, [1, 2, 3, -4]);
+      match array.set(a22i, [1, 1], 4) {
+        Ok(_) => {},
+        Err(_) => s.isTrue("i32 source restore answered Ok", false),
+      }
     },
-    Err(_) => s.isTrue("i32 window independence answered Ok", false),
+    Err(_) => s.isTrue("i32 window alias answered Ok", false),
   }
 
   // ------------------------------------------------------------- i64 --
 
-  let a22w = match densei64.from([1, 2, 3, 4], [2, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei64.window(a22w, [1, 0], [1, 2]) {
+  let a22w = build[i64]([1, 2, 3, 4], [2, 2]);
+  match array.window(a22w, [1, 0], [1, 2]) {
     Ok(w) => {
-      shapeIs(s, "i64 window shape", w.shape(), [1, 2]);
-      cellsMatchI64(s, "i64 window cells", w, [3, 4]);
+      shapeIs(s, "i64 window shape", array.shape(w), [1, 2]);
+      cellsMatch[i64](s, "i64 window cells", w, [3, 4]);
     },
     Err(_) => s.isTrue("i64 window answered Ok", false),
   }
   // The wide corner: 4294967296 rides the window and the row verbatim.
-  let wide = match densei64.from([4294967296, 0 - 3], [2, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei64.window(wide, [0, 0], [2, 1]) {
-    Ok(w) => cellsMatchI64(s, "i64 window wide corner", w, [4294967296, 0 - 3]),
+  let wide = build[i64]([4294967296, 0 - 3], [2, 1]);
+  match array.window(wide, [0, 0], [2, 1]) {
+    Ok(w) => cellsMatch[i64](s, "i64 window wide corner", w, [4294967296, 0 - 3]),
     Err(_) => s.isTrue("i64 window wide answered Ok", false),
   }
-  match densei64.row(wide, 1) {
-    Ok(r) => cellsMatchI64(s, "i64 row wide corner", r, [0 - 3]),
+  match array.row(wide, 1) {
+    Ok(r) => cellsMatch[i64](s, "i64 row wide corner", r, [0 - 3]),
     Err(_) => s.isTrue("i64 row wide answered Ok", false),
   }
-  match densei64.col(a22w, 1) {
-    Ok(r) => cellsMatchI64(s, "i64 col cells", r, [2, 4]),
+  match array.col(a22w, 1) {
+    Ok(r) => cellsMatch[i64](s, "i64 col cells", r, [2, 4]),
     Err(_) => s.isTrue("i64 col answered Ok", false),
   }
-  match densei64.window(a22w, [2, 0], [1, 2]) {
+  match array.window(a22w, [2, 0], [1, 2]) {
     Ok(_) => s.isTrue("i64 window start overshoot answered Err", false),
-    Err(densei64.NdErr.OutOfBounds(dim, index, size)) => {
+    Err(storage.NdError.OutOfBounds(dim, index, size)) => {
       s.eq("i64 window start overshoot dim", 0, dim);
       s.eq("i64 window start overshoot index", 2, index);
       s.eq("i64 window start overshoot size", 2, size);
     },
     Err(_) => s.isTrue("i64 window start overshoot: wrong variant", false),
   }
-  // The independence, both directions at the wide width.
-  match densei64.window(a22w, [0, 0], [1, 1]) {
+  // The alias, both directions at the wide width.
+  match array.window(a22w, [0, 0], [1, 1]) {
     Ok(w) => {
-      let mut wMut = w;
-      match wMut.set([0, 0], 99) {
+      match array.set(w, [0, 0], 99) {
         Ok(_) => {},
         Err(_) => s.isTrue("i64 window set answered Ok", false),
       }
-      cellsMatchI64(s, "i64 window set keeps the source", a22w, [1, 2, 3, 4]);
+      cellsMatch[i64](s, "i64 window set lands in the source", a22w, [99, 2, 3, 4]);
+      match array.set(a22w, [0, 0], 1) {
+        Ok(_) => {},
+        Err(_) => s.isTrue("i64 source restore answered Ok", false),
+      }
     },
-    Err(_) => s.isTrue("i64 window independence answered Ok", false),
+    Err(_) => s.isTrue("i64 window alias answered Ok", false),
   }
-  let mut wSrc = match densei64.from([1, 2, 3, 4], [2, 2]) {
+  let wSrc = build[i64]([1, 2, 3, 4], [2, 2]);
+  let wSnap = match array.row(wSrc, 0) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  let wSnap = match densei64.row(wSrc, 0) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match wSrc.set([0, 0], 42) {
+  match array.set(wSrc, [0, 0], 42) {
     Ok(_) => {},
     Err(_) => s.isTrue("i64 row source set answered Ok", false),
   }
-  cellsMatchI64(s, "i64 row keeps its own cells", wSnap, [1, 2]);
+  cellsMatch[i64](s, "i64 row reads the source's move", wSnap, [42, 2]);
 
   println(s.report());
   s.exitCode()
