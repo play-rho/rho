@@ -17,9 +17,11 @@ tools/fuzz-quarantine/
 tools/coverage-v8/
 
 # The memwatch budget registry: `run` publishes per-pid records here for the
-# command's lifetime so a patrolling `watch` daemon defers to named budgets.
-# Runtime state of this checkout, never content of the repository.
-tools/.memwatch-registry/
+# command's lifetime so a patrolling `watch` daemon defers to named budgets —
+# beside the script in a checkout's tools/ and, when a lane overrides
+# $RHO_MEMWATCH_REGISTRY to its own root, at the checkout root.  Runtime
+# state of a checkout, never content of the repository.
+.memwatch-registry/
 
 # Release artifacts produced by vsce and pnpm pack
 *.vsix

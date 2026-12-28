@@ -12,12 +12,16 @@ memory ceiling is killed with SIGKILL immediately.
   memwatch.py watch [options]
       A daemon for commands that were started without the runner.  It
       watches same-user processes whose working directory is a rho
-      checkout (the main tree and every registered git worktree by
-      default) and kills any tool process or process group over budget.
-      Commands started through `run` are held to their own budgets
-      instead: `run` publishes them under its pid in the checkout's
-      tools/.memwatch-registry/ (override with $RHO_MEMWATCH_REGISTRY)
-      for the command's lifetime, and the daemon defers to a registered
+      checkout — the main tree, the worktree folders inside and beside
+      it, and every registered git worktree, re-discovered while it
+      patrols so lanes can come and go underneath it — and kills any
+      tool process or process group over budget.  Commands started
+      through `run` are held to their own budgets instead: `run`
+      publishes them under its pid in the checkout's
+      tools/.memwatch-registry/ or in the checkout-root
+      .memwatch-registry/ a lane's $RHO_MEMWATCH_REGISTRY names, for
+      the command's lifetime, and the daemon consults every discovered
+      checkout's registry in both shapes and defers to a registered
       tree — the run's own watchdog stays the only enforcer — falling
       back to these defaults for unregistered processes, stale records
       and unreadable registries.  Unregistered prey is judged only after
@@ -397,14 +401,17 @@ def _registry_dir() -> Path:
 
 def _registry_dirs(roots: list[str]) -> list[str]:
     """Every registry a `watch` consults: each watched checkout's own
-    registry (a run records beside the script it ran) plus the override,
-    deduplicated."""
+    registries in both shapes — the tools/ directory its `run` records
+    beside the script, and the checkout root a lane's
+    $RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry names (the worktree
+    lane the daemon used to miss) — plus the override, deduplicated."""
     candidates: list[str] = []
     override = os.environ.get(REGISTRY_ENV)
     if override:
         candidates.append(override)
     for root in roots:
         candidates.append(os.path.join(root, "tools", REGISTRY_DIRNAME))
+        candidates.append(os.path.join(root, REGISTRY_DIRNAME))
     dirs: list[str] = []
     for candidate in candidates:
         real = os.path.realpath(candidate)
@@ -859,23 +866,100 @@ def run_command(args, record_path: Path | None = None) -> int:
 
 # --------------------------------------------------------------- watch mode --
 
+# The checkout set a daemon patrols is re-discovered at least this often,
+# and within a sweep of any lane joining or leaving a scanned directory
+# (see _dir_marks).  A cadence is the backstop for everything the marks
+# cannot see — git-registered worktrees parked outside the scanned
+# folders change through git's own bookkeeping; the sweep-time stat cost
+# of the marks keeps the common case immediate.
+WATCH_RESCAN_INTERVAL_S = 10.0
 
-def _default_roots() -> list[str]:
+
+def _scan_dirs(explicit: list[str] | None) -> list[Path]:
+    """The directories whose own members the checkout scan enumerates:
+    the named roots when --root anchors the watch (a lane parks one
+    level down), otherwise the repo's worktree folders — the one inside
+    the repo and the one beside it — plus the main checkout's
+    .git/worktrees bookkeeping, whose mtime tells that a registered
+    worktree joined, moved or left wherever it parked.  Their mtimes are
+    the cheap per-sweep tell; see _dir_marks."""
+    if explicit is not None:
+        return [Path(root) for root in explicit]
     repo = Path(__file__).resolve().parent.parent
-    candidates: list[Path] = [repo]
-    worktrees = repo.parent / "worktrees"
-    if worktrees.is_dir():
-        candidates.append(worktrees)
+    dirs = [repo.parent / "worktrees", repo / "worktrees"]
+    git_dir = repo / ".git"
+    if git_dir.is_dir():
+        dirs.append(git_dir)
+        dirs.append(git_dir / "worktrees")
+    return dirs
+
+
+def _dir_marks(dirs: list[Path]) -> dict[str, int]:
+    """Each scanned directory's mtime in ns, when it exists.  Comparing
+    one snapshot to the next is the per-sweep tell that a worktree lane
+    appeared or went, so the checkout scan re-runs within a sweep of the
+    change instead of at the next cadence tick — a lane that publishes
+    its record the moment it exists must be discovered before the
+    daemon's settle judges its wrapper unregistered.  A directory that
+    cannot be stat'ed marks nothing; the rescan refreshes both the marks
+    and the roots, so a stable change converges instead of looping."""
+    marks: dict[str, int] = {}
+    for path in dirs:
+        real = os.path.realpath(str(path))
+        try:
+            marks[real] = os.stat(real).st_mtime_ns
+        except OSError:
+            continue
+    return marks
+
+
+def _git_worktree_paths(repo: Path) -> list[Path]:
+    """Worktree checkout paths `git worktree list --porcelain` names,
+    wherever they park — lanes live in the worktrees folders inside and
+    beside the repo and anywhere else a lane chose.  A missing or
+    failing git answers an empty list and the folder scans still carry
+    the common layouts; a locked worktree lists like any other, and a
+    deleted one fails the existence filter in _watch_roots."""
     try:
         out = subprocess.run(
             ["git", "-C", str(repo), "worktree", "list", "--porcelain"],
             capture_output=True, text=True, timeout=3, check=False,
         ).stdout
-        for line in out.splitlines():
-            if line.startswith("worktree "):
-                candidates.append(Path(line[len("worktree "):]))
     except (OSError, subprocess.SubprocessError):
-        pass
+        return []
+    return [Path(line[len("worktree "):]) for line in out.splitlines() if line.startswith("worktree ")]
+
+
+def _watch_roots(explicit: list[str] | None) -> list[str]:
+    """The checkout directories to patrol right now.
+
+    Without an explicit --root list: this repo, every first-level
+    directory of its worktree folders, and every path `git worktree
+    list` names.  With one: the named roots plus the checkout folders
+    directly inside them.  The scan re-runs while the daemon patrols
+    (WATCH_RESCAN_INTERVAL_S, or sooner when a scanned directory's
+    members change), so a worktree lane created after the daemon
+    started is watched and its registry consulted.  Only existing
+    directories return — a deleted worktree drops out until it is
+    back, and a scan that finds nothing changes nothing."""
+    if explicit is not None:
+        candidates: list[Path] = [Path(root) for root in explicit]
+        for root in explicit:
+            try:
+                candidates.extend(p for p in sorted(Path(root).iterdir()) if p.is_dir())
+            except OSError:
+                continue
+    else:
+        repo = Path(__file__).resolve().parent.parent
+        candidates = [repo]
+        for container in (repo.parent / "worktrees", repo / "worktrees"):
+            if container.is_dir():
+                candidates.append(container)
+                try:
+                    candidates.extend(p for p in sorted(container.iterdir()) if p.is_dir())
+                except OSError:
+                    continue
+        candidates.extend(_git_worktree_paths(repo))
     roots: list[str] = []
     for path in candidates:
         real = os.path.realpath(str(path))
@@ -921,7 +1005,9 @@ def watch(args) -> int:
     tree_limit = args.tree_mib * MIB
     interval = args.interval
     settle = args.settle
-    roots = [os.path.realpath(str(p)) for p in args.root] if args.root else _default_roots()
+    explicit = [str(p) for p in args.root] if args.root else None
+    scan_dirs = _scan_dirs(explicit)
+    roots = _watch_roots(explicit)
     if not roots:
         print("memwatch: no existing roots to watch", file=sys.stderr)
         return EXIT_WATCHER
@@ -945,6 +1031,8 @@ def watch(args) -> int:
         f"watching roots={','.join(roots)} processLimit={_mib(process_limit)} treeLimit={_mib(tree_limit)} "
         f"interval={interval:g}s settle={settle:g}s self={os.getpid()} registries={','.join(_registry_dirs(roots)) or 'none'}"
     )
+    marks = _dir_marks(scan_dirs)
+    next_scan = time.monotonic() + WATCH_RESCAN_INTERVAL_S
     recent: dict[int, float] = {}
     deferred: dict[str, float] = {}
     # When each pid was first seen as prey (eligible and unregistered).
@@ -952,6 +1040,20 @@ def watch(args) -> int:
     broken_sweeps = 0
     while _stop_signal is None:
         started = time.monotonic()
+        if started >= next_scan or _dir_marks(scan_dirs) != marks:
+            fresh = _watch_roots(explicit)
+            if fresh and set(fresh) != set(roots):
+                added = sorted(set(fresh) - set(roots))
+                removed = sorted(set(roots) - set(fresh))
+                log(
+                    "worktrees changed"
+                    + (f" joined={','.join(added)}" if added else "")
+                    + (f" left={','.join(removed)}" if removed else "")
+                )
+            if fresh:
+                roots = fresh
+            marks = _dir_marks(scan_dirs)
+            next_scan = started + WATCH_RESCAN_INTERVAL_S
         try:
             pids = sampler.all_pids()
         except SamplerError as exc:
@@ -1211,16 +1313,21 @@ def main(argv: list[str] | None = None) -> int:
         help="guard already-running commands in rho checkouts",
         description=(
             "Patrol same-user tool processes whose cwd is a rho checkout and"
-            " SIGKILL the ones over these budgets.  A command tree started through"
-            " `run` is exempt: its registry record (tools/.memwatch-registry/ or"
-            " $RHO_MEMWATCH_REGISTRY) names its own budgets, its run watchdog is"
-            " already enforcing them, and this daemon stays its hand — logging"
-            ' "held" instead of "KILLED".  Only unregistered tool processes face'
-            " these defaults; dead pids, expired wall deadlines and corrupt or"
-            " unreadable records all fall back to them."
+            " SIGKILL the ones over these budgets.  The checkout set — the repo,"
+            " its worktree folders and every registered git worktree — is"
+            " re-discovered while the daemon runs, so a worktree lane created"
+            " after startup is watched and its registry honored within a rescan."
+            "  A command tree started through `run` is exempt: its registry"
+            " record (tools/.memwatch-registry/ or the checkout-root"
+            " .memwatch-registry/ a lane's $RHO_MEMWATCH_REGISTRY names) holds"
+            " its own budgets, its run watchdog is already enforcing them, and"
+            " this daemon stays its hand — logging \"held\" instead of"
+            ' "KILLED".  Only unregistered tool processes face these defaults;'
+            " dead pids, expired wall deadlines and corrupt or unreadable"
+            " records all fall back to them."
         ),
     )
-    daemon.add_argument("--root", action="append", help="watch commands whose cwd is under this directory (repeatable; default: all rho worktrees)")
+    daemon.add_argument("--root", action="append", help="watch commands whose cwd is under this directory, together with the checkout folders directly inside it (repeatable; default: the repo, its worktree folders and every registered git worktree, re-scanned as lanes come and go)")
     daemon.add_argument("--process-mib", type=_positive_int, default=DEFAULT_PROCESS_MIB, help="per-process ceiling (default %(default)s MiB)")
     daemon.add_argument("--tree-mib", type=_positive_int, default=DEFAULT_TREE_MIB, help="process-group ceiling (default %(default)s MiB)")
     daemon.add_argument("--interval", type=_positive_float, default=DEFAULT_INTERVAL, help="sampling interval in seconds (default %(default)s)")
