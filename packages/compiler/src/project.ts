@@ -3299,8 +3299,12 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
   }
 
   const rootAst = rootInfo.ast;
+  const moduleCompleteOrder = new Map<string, number>();
+  for (const record of state.moduleOrder) {
+    moduleCompleteOrder.set(record.name, record.completeOrder);
+  }
   return {
-    module: { kind: "Module", items: mergedItems, span: rootAst.span },
+    module: { kind: "Module", items: mergedItems, span: rootAst.span, moduleCompleteOrder },
     rootModule: rootAst,
   };
 }
