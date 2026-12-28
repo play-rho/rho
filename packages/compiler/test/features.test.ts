@@ -287,6 +287,26 @@ describe("feature tiers: the off build is the scalar build", () => {
 
   /** Whether any byte of the module is the SIMD opcode prefix (0xFD). */
   const carriesSimdByte = (wasm: Uint8Array): boolean => wasm.includes(0xfd);
+  /** Whether the lowered IR uses any v128 lane type or instruction — the
+   * structural form of the off-build law (a raw 0xFD byte can appear inside
+   * an instruction's immediate without being a SIMD opcode). */
+  const carriesV128 = (ir: NonNullable<ReturnType<typeof compile>["ir"]>): boolean => {
+    for (const fn of ir.funcs) {
+      if (fn.locals.some((l) => l.wasm === "v128")) return true;
+      const stack = [fn.body];
+      while (stack.length > 0) {
+        for (const ins of stack.pop()!) {
+          const rec = ins as unknown as Record<string, unknown>;
+          if (rec.wasm === "v128" || rec.lanes !== undefined) return true;
+          if (ins.k === "if") stack.push(ins.then, ins.else);
+          else if (ins.k === "while") stack.push(ins.condInstrs, ins.body);
+          else if (ins.k === "switch") stack.push(...ins.cases.map((c) => c.body), ins.fallback);
+          else if (ins.k === "blockScope") stack.push(ins.body);
+        }
+      }
+    }
+    return false;
+  };
 
   it("an ordinary scalar program compiles byte-identically under features = [] and records nothing", () => {
     // The features list is a gate, not a codegen input: a program that
@@ -313,7 +333,7 @@ describe("feature tiers: the off build is the scalar build", () => {
     }
   });
 
-  it("a vectorizable loop stays scalar in the off build: no v128 byte, no recorded tier, the same answer", async () => {
+  it("a vectorizable loop stays scalar in the off build: no v128, no recorded tier, the same answer", async () => {
     const vectorized = compile(VECTORIZABLE);
     const scalar = compile(VECTORIZABLE, { build: { features: [] } });
     assert.equal(vectorized.ok && scalar.ok, true);
@@ -322,7 +342,8 @@ describe("feature tiers: the off build is the scalar build", () => {
     assert.deepEqual(readRhoAbi(vectorized.wasm!)!.features, ["simd"], "the default build vectorizes");
     assert.ok(carriesSimdByte(vectorized.wasm!), "the vectorized module carries the SIMD opcode prefix");
     assert.deepEqual(readRhoAbi(scalar.wasm!)!.features, [], "the off build records no tier");
-    assert.equal(carriesSimdByte(scalar.wasm!), false, "the off build carries no SIMD opcode byte");
+    assert.equal(carriesV128(vectorized.ir!), true, "the vectorized IR carries v128 lanes");
+    assert.equal(carriesV128(scalar.ir!), false, "the off build's IR carries no v128 lane type or instruction");
     assert.notDeepEqual(scalar.wasm, vectorized.wasm, "the two builds differ exactly where the vectorizer fired");
     // And the scalar module answers what the vectorized one answers.
     const runOff = await runMain(VECTORIZABLE, { build: { features: [] } });

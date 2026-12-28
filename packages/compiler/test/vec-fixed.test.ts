@@ -626,7 +626,11 @@ describe("vec-fixed: the refusals name the law", () => {
     assert.equal(rem.reason, "body shape");
   });
 
-  it("a parameter-bound dispatch loop keeps the length law's refusal", () => {
+  it("a parameter-bound fixed-array dispatch loop refuses (the trip count is compile-time only)", () => {
+    // A fixed-array window is assembled at compile time from the dispatch
+    // range; a runtime parameter bound cannot carry it, and the parameter
+    // bound's min-bound conjuncts speak only for memory-backed receivers,
+    // so the dispatch sites refuse as a body shape.
     const src = `fn kernel(mut d: [f32; 16], a: [f32; 16], n: i32) {
   let mut i = 0;
   while i < n {
@@ -643,7 +647,7 @@ fn main() -> i32 {
 `;
     const rem = remarkFor(remarksOf(src), "kernel");
     assert.equal(rem.vectorized, false);
-    assert.equal(rem.reason, "bound is not a length");
+    assert.equal(rem.reason, "body shape");
   });
 
   // THE HONEST NO-GO (the coverage extension's owed lever, recorded not skipped): the two

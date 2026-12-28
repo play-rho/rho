@@ -733,3 +733,126 @@ describe("inline: the interaction guards", () => {
     );
   });
 });
+
+/**
+ * The numeric stack's dtype shape (item 169's second tax): a per-element
+ * call through a monomorphized trait method with array arguments
+ * (`d.store(y, i, d.load(x, i) + ...)`) used to keep its call at about
+ * 2.3 ns per element — the order of a call that did not inline. The cure:
+ * the trait leaf with array arguments inlines at its borrowed-receiver
+ * site, its parameters substituting the caller's own slots (the flat leaf
+ * path — no frame, no region), and rc-insert's borrowed-receiver selection
+ * moves the access helpers onto the borrowed reads. The hot loop then
+ * carries only what the direct spelling carries: the runtime access
+ * helpers over borrowed receivers, no leaf call, no RC traffic.
+ */
+describe("inline: the monomorphized trait leaf rides the borrowed ABI", () => {
+  const traitProgram = `
+trait Dtype {
+  fn load(mut self, a: Array[f32], i: i32) -> f32;
+  fn store(mut self, mut a: Array[f32], i: i32, v: f32);
+}
+
+struct F32D {
+  pad: i32,
+}
+
+impl Dtype for F32D {
+  fn load(mut self, a: Array[f32], i: i32) -> f32 {
+    return a[i];
+  }
+
+  fn store(mut self, mut a: Array[f32], i: i32, v: f32) {
+    a[i] = v;
+  }
+}
+
+fn axpyD[Dt: Dtype](mut y: Array[f32], x: Array[f32], alpha: f32, n: i32, mut d: Dt) {
+  let mut i = 0;
+  while i < n {
+    d.store(y, i, d.load(y, i) + alpha * d.load(x, i));
+    i += 1;
+  }
+}
+
+fn main() -> i32 {
+  let n = 1024;
+  let x: Array[f32] = Array.new(n, 0.5);
+  let mut y: Array[f32] = Array.new(n, 1.25);
+  let alpha: f32 = 1.25;
+  let d = F32D { pad: 0 };
+  axpyD(y, x, alpha, n, d);
+  let mut ck: i64 = 0;
+  let mut i = 0;
+  while i < n {
+    ck = ck + (y[i].toBits() as i64);
+    i += 1;
+  }
+  (ck % 97) as i32
+}`;
+
+  it("the instance's hot loops carry no leaf call, no region and no RC traffic — only the borrowed access helpers", () => {
+    const r = compile(traitProgram);
+    assert.equal(r.ok, true, `compile failed: ${JSON.stringify(r.diagnostics, null, 2)}`);
+    assert.ok(r.rcVerify?.ok, "the shipped balance verifier holds");
+    const ir = r.ir!;
+    const instance = fnByName(ir, "axpyD__F32D");
+    assert.equal(callsTo(instance, "F32D__load"), 0, "the load leaf folded: no call anywhere in the instance");
+    assert.equal(callsTo(instance, "F32D__store"), 0, "the store leaf folded: no call anywhere in the instance");
+    assert.equal(regionCount(instance), 0, "the flat leaf path splices no blockScope region");
+    // Inside every loop: no dup/drop (no RC traffic), and every call is a
+    // runtime access or window helper taken on a borrowed receiver.
+    const loopBodies: IrInstr[][] = [];
+    walkOrdered(instance.body, (instr) => {
+      if (instr.k === "while") loopBodies.push(instr.condInstrs, instr.body);
+    });
+    assert.ok(loopBodies.length >= 1, "the instance carries its hot loop");
+    for (const list of loopBodies) {
+      walkOrdered(list, (instr) => {
+        assert.ok(instr.k !== "dup" && instr.k !== "drop", `no RC traffic in the hot loop: ${instr.k}`);
+        if (instr.k === "call") {
+          assert.equal(instr.borrowRecv, true, `the loop's helper ${instr.func} rides the borrowed ABI`);
+          assert.ok(
+            /^(rho_(array|bytes)_(get|set|len)|rho_simd_)/.test(instr.func),
+            `the loop's call is a runtime access or window helper, not a leaf: ${instr.func}`,
+          );
+        }
+      });
+    }
+  });
+
+  it("the trait spelling answers what the direct spelling answers, leak-free", async () => {
+    const direct = `
+fn axpyDirect(mut y: Array[f32], x: Array[f32], alpha: f32, n: i32) {
+  let mut i = 0;
+  while i < n {
+    y[i] = y[i] + alpha * x[i];
+    i += 1;
+  }
+}
+
+fn checksum(y: Array[f32], n: i32) -> i32 {
+  let mut ck: i64 = 0;
+  let mut i = 0;
+  while i < n {
+    ck = ck + (y[i].toBits() as i64);
+    i += 1;
+  }
+  (ck % 97) as i32
+}
+
+fn main() -> i32 {
+  let n = 1024;
+  let x: Array[f32] = Array.new(n, 0.5);
+  let mut y: Array[f32] = Array.new(n, 1.25);
+  axpyDirect(y, x, 1.25, n);
+  checksum(y, n)
+}`;
+    const trait = traitProgram;
+    const a = await runMain(trait);
+    const b = await runMain(direct);
+    assert.equal(a.value, b.value, "the trait spelling answers the direct spelling's checksum");
+    assert.equal(a.live, 0, "the trait spelling runs leak-free");
+    assert.equal(b.live, 0, "the direct spelling runs leak-free");
+  });
+});

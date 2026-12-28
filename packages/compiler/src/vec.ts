@@ -130,15 +130,18 @@
  * (`len(Y) >= end`) never covers an offset window: an offset receiver
  * always takes the widened conjunct, never the discharge. The bound itself
  * may be any stable scalar local rather than a length read — a parameter
- * (`while j < n`), a hoisted constant or product — when EVERY site carries
- * an offset base: no window then leans on `end == len(X)` for its range,
- * each receiver's own conjunct carries it, and the bound is only the trip
- * count (both the main loop's `i + step <= end` and the tail's `i < end`
- * read the same live local; nothing the rewrite emits writes it and the
- * loop subtree may not either — the counter's start stays a non-negative
- * constant either way). A loop with an exact-index site or a slice view
- * still needs the length law and refuses (`bound is not a length`), exactly
- * as before.
+ * (`while j < n`), a hoisted constant or product. No window then leans on
+ * `end == len(X)` for its range: every receiver — an exact-index counter
+ * (base 0), an offset base, a slice view's own len word — takes its own
+ * min-bound conjunct (`i + step <= len(Y)`, the offset law's widened form
+ * when a base is present), preluded once and ANDed into the main
+ * condition, and the bound is only the trip count (both the main loop's
+ * `i + step <= end` and the tail's `i < end` read the same live local;
+ * nothing the rewrite emits writes it and the loop subtree may not either —
+ * the counter's start stays a non-negative constant either way). A trip a
+ * conjunct cuts short hands the rest to the tail, the original loop with
+ * its own checks, so a non-length bound traps exactly where the scalar
+ * loop would have trapped.
  *
  * THE ALIGNMENT LAW. Loads and stores whose window phases differ — one
  * exact against one offset, or two different bases — can overlap across
@@ -1178,14 +1181,12 @@ function recognize(
   /**
    * The bound is a plain stable scalar local — a parameter, a hoisted
    * constant or product — rather than a length read (THE PARAMETER BOUND).
-   * Tentative here: the body walk classifies the sites first, and the law
-   * confirms only when every plain site carries an offset base (no window
-   * leans on `end == len(X)` then — each receiver's own widened conjunct
-   * carries its range). An exact-index site or a slice view keeps the old
-   * refusal, and a loop whose body refuses for its own reasons keeps
-   * naming that reason.
+   * The trip count is a runtime value the body's accesses are not tied to:
+   * every kept receiver's window range comes from its own min-bound
+   * conjunct (`i + step <= len(Y)`, the offset law's widened form when the
+   * sites carry a base), preluded and ANDed into the main condition. A
+   * loop whose body refuses for its own reasons keeps naming that reason.
    */
-  let paramBound = false;
   if (lenCall !== undefined) {
     if (lenCall.args.length !== 1) return fail("bound is not a length");
     const lenMatch = /^rho_(array|bytes)_len(_unchecked)?(_b)?$/.exec(lenCall.func);
@@ -1201,17 +1202,20 @@ function recognize(
   } else if (sliceView !== undefined) {
     x = sliceView;
   } else {
-    // A constant bound is the fixed-array shape's trip count (every
-    // receiver's length rides its type; the dispatch range law below does
-    // the proving). A parameter or a write-once local of any other origin:
-    // only the all-offset law can take it. A multi-write bound (reassigned
-    // anywhere) has no single producer and stays refused.
+    // A constant bound takes one of two laws by its body: the fixed-array
+    // dispatch shape measures its trip against the dispatch range (the fix
+    // path below), while a plain memory-backed body (array/Bytes/slice
+    // loads and stores) rides the parameter-bound law with the constant as
+    // its trip count — every receiver's own min-bound conjunct carries its
+    // windows' range, and the tail is the original checked loop. A
+    // parameter or a write-once local of any other origin rides the same
+    // law. A multi-write bound (reassigned anywhere) has no single producer
+    // and stays refused.
     const b = boundConstOf(end);
     if (b !== undefined && b >= 0 && b < NUM_LIMIT) {
       fixBound = b;
-    } else {
-      if (!endLocal.isParam && producerOfSlot(end) === undefined) return fail("bound is not a length");
-      paramBound = true;
+    } else if (!endLocal.isParam && producerOfSlot(end) === undefined) {
+      return fail("bound is not a length");
     }
   }
 
@@ -1529,6 +1533,14 @@ function recognize(
         node = p.init;
         continue;
       }
+      if (p.k === "storeLocal") {
+        // A write-once scalar copy (an inlined leaf's result carrier, a
+        // scalar temp): the plan lives under the slot's source.
+        const dst = fn.locals[node];
+        if (dst === undefined || dst.heap) return undefined;
+        node = p.src;
+        continue;
+      }
       return undefined;
     }
     return undefined;
@@ -1653,7 +1665,7 @@ function recognize(
             sawSet = true;
             const value = vectorOperandOf(ins.args[2]!, fn, vectors, setFlavor!, famSeen ?? defaultFamOf(setFlavor!), loop, producerOfSlot, chaseToPlan);
             if (value === undefined) return fail("operand shape");
-            stores.push({ recv: -1, view: sliceSite.view, value: ins.args[2]!, span: ins.span, carrier: sliceSite.bytesCarrier ? "bytes" : "array" });
+            stores.push({ recv: -1, view: sliceSite.view, value, span: ins.span, carrier: sliceSite.bytesCarrier ? "bytes" : "array" });
             continue;
           }
         }
@@ -1687,7 +1699,7 @@ function recognize(
           stores.push({
             recv,
             view: undefined,
-            value: ins.args[2]!,
+            value,
             span: ins.span,
             carrier: carrierOf(ins),
             ...(site.base.kind === "exact" ? {} : { base: site.base }),
@@ -1791,6 +1803,19 @@ function recognize(
         break; // plumbing (the for-range lowering declares the loop variable
         // per iteration — a fresh copy of the counter, no cross-iteration
         // state); each reader's operand walk validates its own chain
+      case "storeLocal": {
+        // A write-once copy into a scalar temp (an inlined leaf's result
+        // carrier): its only producer is this store and every reader chases
+        // it; the windowed main loop re-emits the value directly. A scalar
+        // local declared before the loop is multi-write (its declaration is
+        // a writer) and a parameter's assignment has no declaration, so both
+        // refuse — loop-carried state keeps its check.
+        const dl = fn.locals[ins.dst];
+        if (dl === undefined || dl.heap || dl.isParam) return fail("body shape");
+        if (ins.dst === k || ins.dst === end) return fail("body shape");
+        if (producerOfSlot(ins.dst) !== ins) return fail("body shape");
+        break;
+      }
       case "convert":
       case "convertInt":
       case "reinterpret":
@@ -1874,18 +1899,13 @@ function recognize(
   // plain receiver cannot alias — while a view lives the checker freezes
   // its owner, so no other spelling of the body can reach the owner.
   if (sliceViews.size > 1) return fail("alias");
-  // Did any plain site ride the exact counter? (The parameter-bound law
-  // reads this: its bound is only a trip count, so every window must carry
-  // its own range proof — the offset conjunct — and an exact-index site's
-  // range proof is `end == len(X)`, which a non-length bound cannot give.)
-  let sawExactSite = false;
-  for (const load of vectors.values()) {
-    if (load.kind === "load" && load.view === undefined && load.base === undefined) sawExactSite = true;
-  }
-  for (const store of stores) {
-    if (store.view === undefined && store.base === undefined) sawExactSite = true;
-  }
-  if (paramBound && (sawExactSite || sliceViews.size > 0)) return fail("bound is not a length");
+  // The parameter bound is only a trip count: no window can lean on
+  // `end == len(X)`, so EVERY receiver — whatever index form its sites
+  // spell (the exact counter, an offset base, a slice view) — takes the
+  // min-bound law's own widened conjunct `i + step <= len(Y)`, read once
+  // into the prelude and ANDed into the main condition. The tail is the
+  // original loop with its own checks, so a trip the conjuncts cut short
+  // traps exactly where the scalar loop would have trapped.
 
   // -- THE FIXED-ARRAY WINDOWS, confirmed: the compile-time bound plus a
   //    body of frame-slot dispatch sites is the full-widening candidate.
@@ -1899,14 +1919,13 @@ function recognize(
   //    fallback refuses (`trap parity` — the widened code has no trap to
   //    keep parity with), and a trip shorter than one window has nothing to
   //    widen (`size budget`).
-  if (fixBound !== undefined) {
+  if (fixBound !== undefined && sawFixSite) {
     for (const v of vectors.values()) {
       if (v.kind === "load") return fail("body shape");
     }
     for (const s of stores) {
       if (s.fix === undefined) return fail("body shape");
     }
-    if (!sawFixSite) return fail("body shape");
     const consumed = new Set<number>();
     if (reduce !== undefined) consumed.add(reduce.root);
     for (const [slot, v] of vectors) {
@@ -2193,7 +2212,7 @@ function consumedInBody(dst: number, body: IrInstr[], stepPos: number): boolean 
               ? ins.init !== undefined
                 ? [ins.init]
                 : []
-              : ins.k === "storeLocal"
+              : ins.k === "storeLocal" || ins.k === "loadLocal"
                 ? [ins.src]
                 : ins.k === "switch"
                   ? switchNestedReads(ins)
@@ -2246,9 +2265,28 @@ function vectorOperandOf(
   producerOfSlot: (slot: number) => IrInstr | undefined,
   chase: (slot: number) => number | undefined,
 ): number | undefined {
-  const chased = chase(slot);
-  if (chased !== undefined) return chased;
-  const p = producerOfSlot(slot);
+  // Unwrap single-write scalar copies (an inlined leaf's parameter binding,
+  // a lowered temp) to the effective producer; the plan still lands under
+  // the requested slot.
+  let node = slot;
+  let p: IrInstr | undefined;
+  for (let d = 0; d < 8; d++) {
+    const chased = chase(node);
+    if (chased !== undefined) return chased;
+    p = producerOfSlot(node);
+    if (p === undefined) return undefined;
+    if (p.k === "storeLocal") {
+      const dl = fn.locals[p.dst];
+      if (dl === undefined || dl.heap) return undefined;
+      node = p.src;
+      continue;
+    }
+    if (p.k === "declareLocal" && p.init !== undefined) {
+      node = p.init;
+      continue;
+    }
+    break;
+  }
   if (p === undefined) return undefined;
   if (p.k === "const") {
     if (flavor === "bytes") {
@@ -2652,6 +2690,18 @@ function gapClean(
             // collection's length word: reads move no length, no RC.
             if (ins.heap === false) break;
             return "unsupported call";
+          case "allocStruct":
+          case "allocEnum":
+          case "allocClosure":
+          case "allocDyn":
+          case "concatN":
+          case "groupInit":
+            // A fresh value built in the stretch: it allocates its own object
+            // (or builds a value group) and reads its operands without
+            // touching any existing collection's length; only the write of
+            // its own destination could endanger a candidate slot.
+            if (candidates.has(ins.dst)) return "bounds";
+            break;
           case "storeLocal":
             if (candidates.has(ins.dst)) return "bounds";
             break;
