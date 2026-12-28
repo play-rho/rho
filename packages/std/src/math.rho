@@ -390,7 +390,7 @@ fn sqrtFinish(x: f64, r: f64) -> (f64, f64, bool) {
   if mag2 > mag {
     return (r, resid, false);
   }
-  if (loBits(step) & 1) == 0 {
+  if loBits(step) & 1 == 0 {
     return (step, resid2, true);
   }
   (r, resid, true)
@@ -481,7 +481,7 @@ pub fn sqrt(x: f64) -> f64 {
     } else {
       c + pow2(eo - 52)
     };
-    if (loBits(other) & 1) == 0 {
+    if loBits(other) & 1 == 0 {
       return other;
     }
     return c;
@@ -1039,8 +1039,7 @@ fn reduce(x: f64) -> (i32, f64, f64) {
   let r3 = r2 - nf * 6.123233932053594e-17;
   let r4 = r3 - nf * 6.368317178484799e-25;
   let r = r4 - nf * -1.4973849048591698e-33;
-  let tail = (r2 - r3 - nf * 6.123233932053594e-17) +
-    (r3 - r4 - nf * 6.368317178484799e-25) +
+  let tail = r2 - r3 - nf * 6.123233932053594e-17 + (r3 - r4 - nf * 6.368317178484799e-25) +
     (r4 - r - nf * -1.4973849048591698e-33);
   (n, r, tail)
 }
@@ -1654,7 +1653,7 @@ pub fn log1p(x: f64) -> f64 {
   if uhi < 0.0 {
     return 0.0 / 0.0;
   }
-  let ulo = (1.0 - uhi) + x;
+  let ulo = 1.0 - uhi + x;
   let t = ulo / uhi;
   ln(uhi) + (t - t * t * 0.5)
 }
@@ -1712,7 +1711,7 @@ pub fn cbrt(x: f64) -> f64 {
   y = (2.0 * y + m / (y * y)) / 3.0;
   let sq = twoProduct(y, y);
   let cu = twoProduct(sq.0, y);
-  let resid = (cu.0 - m) + (cu.1 + y * sq.1);
+  let resid = cu.0 - m + (cu.1 + y * sq.1);
   let dy = resid / (3.0 * (y * y));
   y = y - dy;
   let out = y * pow2(q);
@@ -1890,58 +1889,58 @@ fn erfAbs(ax: f64) -> f64 {
     return 1.0 - erfc;
   }
   let u = (ax - 3.625) * 0.42105263157894735;
-    let c0 = -0.09209936299801684;
-    let c1 = 0.05481001252037127;
-    let c2 = -0.03174534524538333;
-    let c3 = 0.017927572575684957;
-    let c4 = -0.009887357154078272;
-    let c5 = 0.0053329161775211254;
-    let c6 = -0.0028165138859189147;
-    let c7 = 0.0014581391572577916;
-    let c8 = -0.0007407186032281968;
-    let c9 = 0.00036953727869249017;
-    let c10 = -0.00018120283607411827;
-    let c11 = 8.740189427580575e-5;
-    let c12 = -4.1492023370574236e-5;
-    let c13 = 1.937918358485084e-5;
-    let c14 = -8.926270738575121e-6;
-    let c15 = 4.097223917506072e-6;
-    let c16 = -1.8387574762071468e-6;
-    let c17 = 7.502966910945888e-7;
-    let c18 = -3.2463550981002045e-7;
-    let c19 = 2.017032048261252e-7;
-    let c20 = -8.774230710348426e-8;
-    let c21 = -1.9069196296637193e-9;
-    let c22 = 1.446990846103079e-9;
-    let c23 = 1.3547898137986197e-8;
-    let c24 = -5.62080024725144e-9;
-    let pc = c24;
-    let pc = c23 + u * pc;
-    let pc = c22 + u * pc;
-    let pc = c21 + u * pc;
-    let pc = c20 + u * pc;
-    let pc = c19 + u * pc;
-    let pc = c18 + u * pc;
-    let pc = c17 + u * pc;
-    let pc = c16 + u * pc;
-    let pc = c15 + u * pc;
-    let pc = c14 + u * pc;
-    let pc = c13 + u * pc;
-    let pc = c12 + u * pc;
-    let pc = c11 + u * pc;
-    let pc = c10 + u * pc;
-    let pc = c9 + u * pc;
-    let pc = c8 + u * pc;
-    let pc = c7 + u * pc;
-    let pc = c6 + u * pc;
-    let pc = c5 + u * pc;
-    let pc = c4 + u * pc;
-    let pc = c3 + u * pc;
-    let pc = c2 + u * pc;
-    let pc = c1 + u * pc;
-    let pc = c0 + u * pc;
-    let bracket = 0.15028972247426936 + u * pc;
-    1.0 - exp(-(ax * ax)) * bracket
+  let c0 = -0.09209936299801684;
+  let c1 = 0.05481001252037127;
+  let c2 = -0.03174534524538333;
+  let c3 = 0.017927572575684957;
+  let c4 = -0.009887357154078272;
+  let c5 = 0.0053329161775211254;
+  let c6 = -0.0028165138859189147;
+  let c7 = 0.0014581391572577916;
+  let c8 = -0.0007407186032281968;
+  let c9 = 0.00036953727869249017;
+  let c10 = -0.00018120283607411827;
+  let c11 = 8.740189427580575e-5;
+  let c12 = -4.1492023370574236e-5;
+  let c13 = 1.937918358485084e-5;
+  let c14 = -8.926270738575121e-6;
+  let c15 = 4.097223917506072e-6;
+  let c16 = -1.8387574762071468e-6;
+  let c17 = 7.502966910945888e-7;
+  let c18 = -3.2463550981002045e-7;
+  let c19 = 2.017032048261252e-7;
+  let c20 = -8.774230710348426e-8;
+  let c21 = -1.9069196296637193e-9;
+  let c22 = 1.446990846103079e-9;
+  let c23 = 1.3547898137986197e-8;
+  let c24 = -5.62080024725144e-9;
+  let pc = c24;
+  let pc = c23 + u * pc;
+  let pc = c22 + u * pc;
+  let pc = c21 + u * pc;
+  let pc = c20 + u * pc;
+  let pc = c19 + u * pc;
+  let pc = c18 + u * pc;
+  let pc = c17 + u * pc;
+  let pc = c16 + u * pc;
+  let pc = c15 + u * pc;
+  let pc = c14 + u * pc;
+  let pc = c13 + u * pc;
+  let pc = c12 + u * pc;
+  let pc = c11 + u * pc;
+  let pc = c10 + u * pc;
+  let pc = c9 + u * pc;
+  let pc = c8 + u * pc;
+  let pc = c7 + u * pc;
+  let pc = c6 + u * pc;
+  let pc = c5 + u * pc;
+  let pc = c4 + u * pc;
+  let pc = c3 + u * pc;
+  let pc = c2 + u * pc;
+  let pc = c1 + u * pc;
+  let pc = c0 + u * pc;
+  let bracket = 0.15028972247426936 + u * pc;
+  1.0 - exp(-(ax * ax)) * bracket
 }
 
 // ----------------------------------------------------------- sigmoid --
