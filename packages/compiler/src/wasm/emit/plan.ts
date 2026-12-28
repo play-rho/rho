@@ -1898,6 +1898,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       // const/copy instrs around it. Anything reading c before the if would
       // see the pre-fold value; anything touching x or c otherwise refuses.
       const x = conv.src;
+      const orig = conv.dst;
       let c = conv.dst;
       let k = i + 1;
       for (; k < instrs.length && k <= i + 5; k++) {
@@ -1905,6 +1906,14 @@ export function planFunc(fn: IrFunc): FnPlan {
         if (mid.k === "binop") break;
         if (mid.k === "declareLocal" && mid.init === c) {
           c = mid.local;
+          continue;
+        }
+        // The legalized spelling's binding store: the carrier's init is a
+        // plain `storeLocal dst:c2 src:c` (the copy the construction kept
+        // where the lowerer spelled a declare-with-init). It bridges the
+        // same way — the row becomes the idiom's binding either way.
+        if (mid.k === "storeLocal" && mid.src === c) {
+          c = mid.dst;
           continue;
         }
         if (mid.k !== "const" && mid.k !== "loadLocal") break;
@@ -1919,16 +1928,36 @@ export function planFunc(fn: IrFunc): FnPlan {
         lt.lhs !== x ||
         lt.mask !== undefined ||
         (writes[lt.rhs] ?? 0) !== 1 ||
-        (reads[lt.rhs] ?? 0) !== 1
+        // The legalized spelling's GVN pools the zero constant across the
+        // function (elided accesses' flag arguments ride the same row), so
+        // the zero's own read-once law the lowerer's per-statement consts
+        // implied cannot hold; the fold keeps such a row emitted (its other
+        // readers need it) and skips it only when this comparison is its
+        // only reader. The comparison's RESULT must be single-read either
+        // way: the skipped if is its consumer, and a second reader would
+        // dangle.
+        (reads[lt.dst] ?? 0) !== 1
       ) {
         continue;
       }
       const zero = producerOf.get(lt.rhs);
       if (zero === undefined || zero.k !== "const" || zero.wasm !== "i32" || Number(zero.value) !== 0) continue;
-      // The if: the comparison's only reader, empty else, and a then-branch
-      // of exactly [const 2^32, add <c> + <2^32>, storeLocal c <- sum].
+      // The if: the comparison's only reader, and a then-branch of exactly
+      // [const 2^32, add <c> + <2^32>, storeLocal B <- sum]. The else is
+      // either empty (the lowerer's binding already holds the value — the
+      // declare-with-init copy the chase followed) or exactly
+      // [storeLocal B <- <c>] (the legalized spelling's carrier: the
+      // construction dissolved the copy, so both arms store the binding
+      // row and the fold redirects its single reader instead).
       const br = instrs[k + 1];
-      const a0 = br !== undefined && br.k === "if" && br.cond === lt.dst && br.else.length === 0 && br.then.length === 3 ? br.then : undefined;
+      const elseOk =
+        br !== undefined &&
+        br.k === "if" &&
+        (br.else.length === 0 ||
+          (br.else.length === 1 &&
+            br.else[0]!.k === "storeLocal" &&
+            (br.else[0]!.src === c || br.else[0]!.src === orig)));
+      const a0 = elseOk && br.then.length === 3 ? br.then : undefined;
       if (a0 === undefined) continue;
       const addC = a0[0]!;
       const add = a0[1]!;
@@ -1942,18 +1971,55 @@ export function planFunc(fn: IrFunc): FnPlan {
         add.k !== "binop" ||
         add.op !== "add" ||
         add.wasm !== "i64" ||
-        (add.lhs !== c && add.rhs !== c) ||
+        // The pre-arm value rides the conversion's own row in the legalized
+        // spelling (the arms read the OLD value's row, not the binding's):
+        // both rows hold the same value at the arm, so either is the idiom's.
+        (add.lhs !== c && add.lhs !== orig && add.rhs !== c && add.rhs !== orig) ||
         (add.lhs !== addC.dst && add.rhs !== addC.dst) ||
         store.k !== "storeLocal" ||
-        store.dst !== c ||
+        // The merge store's target is the binding row: the chase's `c` when
+        // a copy instruction bridged (the lowerer's declare-with-init), or
+        // the carrier row the arms store directly (the legalized spelling —
+        // the redirect below ties its single reader to the convert).
         store.src !== add.dst
       ) {
         continue;
       }
       plan.zeroExt.add(conv);
-      plan.skipInstr.add(zero);
+      if ((reads[lt.rhs] ?? 0) <= 1) plan.skipInstr.add(zero);
       plan.skipInstr.add(lt);
       plan.skipInstr.add(br!);
+      if (store.dst !== c) {
+        // The legalized spelling's binding: a plain carrier row both arms
+        // store, with no copy instruction left to bridge the fold. The
+        // binding must have exactly one reader — a binop operand — and the
+        // convert's zero-extended value rides the operand stack into it
+        // (the convert's own store folds away). Everything between the
+        // convert and the reader is skipped by this same fold, so the ride
+        // crosses no frame.
+        const binding = store.dst;
+        if ((reads[binding] ?? 0) !== 1) continue;
+        let merge = -1;
+        for (let j = k + 2; j < instrs.length; j++) {
+          const mid = instrs[j]!;
+          if (mid.k === "binop" && (mid.lhs === binding || mid.rhs === binding)) {
+            merge = j;
+            break;
+          }
+          if (instrReadsLocal(mid, binding) || writesLocal(mid, binding)) break;
+        }
+        if (merge < 0) continue;
+        const consumer = instrs[merge]!;
+        if (consumer.k !== "binop") continue;
+        const second = consumer.rhs === binding;
+        plan.deferSet.add(conv);
+        let pairs = plan.skipGet.get(consumer);
+        if (pairs === undefined) {
+          pairs = [];
+          plan.skipGet.set(consumer, pairs);
+        }
+        pairs.push({ producer: conv, local: binding, second });
+      }
     }
   }
 

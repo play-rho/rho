@@ -54,7 +54,19 @@ export interface LegalizedOirBody {
  * update spelling (`i = i + 1` written straight into the slot the loop
  * condition reads), and on the naive spelling they all refuse — a
  * converted loop loses every downstream loop optimization without this
- * (the fir kernel's 30x measured exactly that). */
+ * (the fir kernel's 30x measured exactly that).
+ *
+ * The refinement is therefore scoped to exactly the rows those passes
+ * read: the rows the loop's own CONDITION names (the inductions). A
+ * carrier the condition never reads — an accumulator like fir's
+ * `acc = acc + product` — gains nothing from the direct store (no
+ * matcher reads it) and pays for it: the self-referencing update
+ * (`binop add dst:acc lhs:acc`) is a store-to-load chain the emitter's
+ * write-once fold cannot see through, so the unrolled copies pay a
+ * local.get/local.set pair per element where the naive spelling's
+ * fresh-temp-then-store folds onto the operand stack (the fir MAC loop
+ * measured x2.5 on the direct spelling). The accumulator keeps the
+ * naive spelling; the condition rows keep the canonical one. */
 export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFunc): LegalizedOirBody {
   const locals = func.locals.slice();
   const localOf = new Map<number, IrLocal>();
@@ -105,11 +117,20 @@ export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFun
   // spelling had. Condition-region joins keep it too: the cond re-runs
   // per iteration, and a zeroing re-home there would break the carry.
   const tree = loopTreeOf(oir);
+  const headerIds = new Set(tree.loops.map((l) => l.header.id));
   const bodyHomes = new Map<number, IrInstr[]>();
   const entryHomes: IrInstr[] = [];
   for (const v of oir.values) {
     if (v.kind !== "param" || !v.heap) continue;
     const join = v.block;
+    // A loop HEADER's carrier is that loop's own carried value: the enter
+    // and latch edges both store it, its lifetime spans the iterations —
+    // the function-entry home (never an enclosing body frame: the frame's
+    // per-iteration drop would release the value the latch just carried).
+    if (headerIds.has(join.id)) {
+      entryHomes.push({ k: "declareLocal", local: v.slot });
+      continue;
+    }
     // Innermost body frame containing the join (ascending set size — the
     // nesting proxy): the loop whose single iteration the join runs in.
     let home: OirBlock | undefined;
@@ -187,13 +208,54 @@ function patchableDst(raw: IrInstr): boolean {
  * value — the header's condition, the join's continuation, the other
  * operands reading it — already looks at that row, and the materializer
  * spells the def's destination from it. */
+/** The slots the loop's own condition region reads — the rows the
+ * downstream loop matchers read as the induction. Computed off the
+ * pre-loop hand-off's enter structure (the same skeleton the while
+ * emission walks); undefined when the edge's successor is not a loop
+ * header (only the enter edge's pred names the loop). */
+function condReadsOf(edge: OirEdge): Set<number> | undefined {
+  const pt = edge.succ.edgesIn.find((e) => e.flow === "enter")?.pred.term;
+  if (pt === null || pt === undefined || pt.k !== "jump" || pt.enter?.kind !== "while") {
+    return undefined;
+  }
+  const chain = pt.enter.condChain ?? [pt.enter.header];
+  const reads = new Set<number>();
+  for (const b of chain) {
+    for (const s of b.instrs) {
+      if (s.dead) continue;
+      for (const o of s.operands) reads.add(o.slot);
+    }
+  }
+  return reads;
+}
+
 function tryDirectStore(edge: OirEdge, p: OirValue, arg: OirValue): boolean {
   if (edge.flow !== "latch" && edge.flow !== "fall") return false;
   if (p.heap || arg.heap) return false;
+  // The condition-scoped law: only a row the loop's own condition names
+  // (the induction the matchers read) takes the direct store. The
+  // condition region's reads come off the pre-loop hand-off's enter
+  // structure — the same skeleton the while emission walks.
+  const condReads = condReadsOf(edge);
+  if (condReads === undefined || !condReads.has(p.slot)) return false;
   if (arg.kind !== "instr" || arg.instr === undefined || arg.instr.dead) return false;
   const def = arg.instr;
   if (def.block !== edge.pred) return false;
   if (!patchableDst(def.raw)) return false;
+  if (!handOffSpanClean(edge, p, arg, def)) return false;
+  arg.slot = p.slot;
+  return true;
+}
+
+/** The hand-off span law the early store and the direct store share: no
+ * live instruction between the def and the edge may write the carried row
+ * (a second write would reorder a store past a store) or READ it either —
+ * a foreign operand naming the row reads the OLD value, and both spellings
+ * make the new value visible earlier. The def's own value reading the row
+ * is fine — its new readers want exactly the new value. The edge's own
+ * hand-offs: another argument or a carrier spill naming the carried row
+ * refuses the same way. */
+function handOffSpanClean(edge: OirEdge, p: OirValue, arg: OirValue, def: OirInstr): boolean {
   const from = def.block.instrs.indexOf(def);
   for (let j = from + 1; j < def.block.instrs.length; j++) {
     const s = def.block.instrs[j]!;
@@ -204,8 +266,6 @@ function tryDirectStore(edge: OirEdge, p: OirValue, arg: OirValue): boolean {
       if (o.slot === p.slot) return false;
     }
   }
-  // The edge's own hand-offs: another argument or a carrier spill naming
-  // the carried row reads the OLD value — the patch would reorder past it.
   for (let i = 0; i < edge.succ.params.length; i++) {
     const other = edge.args[i]!;
     if (other !== arg && other.slot === p.slot) return false;
@@ -213,8 +273,33 @@ function tryDirectStore(edge: OirEdge, p: OirValue, arg: OirValue): boolean {
   for (const s of edge.spill ?? []) {
     if (s.src !== arg && s.src.slot === p.slot) return false;
   }
-  arg.slot = p.slot;
   return true;
+}
+
+/** The early hand-off store: a non-condition carrier's hand-off whose
+ * value is a live scalar def IN THE HANDING BLOCK spells its edge store
+ * right after the def, in the block's own instruction stream, instead of
+ * at the edge. The same no-intervening-write/read law the direct store
+ * runs makes the move exact, and the spelling is the lowerer's own
+ * statement-order shape: the accumulator's write sits with its
+ * computation (`acc = acc + product` stores where the add is) and the
+ * loop's counter step stays the body's LAST instruction — the position
+ * the counting proof, the LCG rewrite, the counting-loop unroll and the
+ * pre-sizing rewrite all read. At the edge the store landed AFTER the
+ * step on every loop with an accumulator (the edge stores spell in
+ * argument order) and every one of those laws refused the loop.
+ * Heap carriers keep the edge store (rc-insert reads the carrier's
+ * write there, and the frame the store lands in is the store's homing
+ * frame — the def's block IS the edge's pred, so the frame is the same;
+ * the heap refusal keeps that contract explicit). */
+function tryEarlyStore(edge: OirEdge, p: OirValue, arg: OirValue): { def: OirInstr; store: IrInstr } | undefined {
+  if (edge.flow !== "latch" && edge.flow !== "fall") return undefined;
+  if (p.heap || arg.heap) return undefined;
+  if (arg.kind !== "instr" || arg.instr === undefined || arg.instr.dead) return undefined;
+  const def = arg.instr;
+  if (def.block !== edge.pred) return undefined;
+  if (!handOffSpanClean(edge, p, arg, def)) return undefined;
+  return { def, store: { k: "storeLocal", dst: p.slot, src: arg.slot, wasm: p.type } };
 }
 
 /** The slot stores one edge's hand-offs before its terminator: the
@@ -227,12 +312,13 @@ function tryDirectStore(edge: OirEdge, p: OirValue, arg: OirValue): boolean {
  * nothing either: the store would read a row no path wrote, and the
  * reads of the carrier row sit only where the checker's definite
  * assignment guarantees the carried value was stored. */
-function emitEdgeStores(edge: OirEdge, out: IrInstr[]): void {
+function emitEdgeStores(edge: OirEdge, out: IrInstr[], skipEarly?: Set<OirValue>): void {
   for (let i = 0; i < edge.succ.params.length; i++) {
     const p = edge.succ.params[i]!;
     const arg = edge.args[i]!;
     if (arg === p || arg.slot === p.slot) continue; // the identity hand-off stores nothing
     if (arg.kind === "undef") continue; // the declared-uninit slot stores nothing
+    if (skipEarly?.has(arg)) continue; // the early store spelled it in the block's stream
     out.push({ k: "storeLocal", dst: p.slot, src: arg.slot, wasm: p.type });
   }
   for (const s of edge.spill ?? []) {
@@ -389,12 +475,22 @@ function matBlockInto(
 ): void {
   const out = fr.out;
   const t0 = b.term;
+  /** This block's early hand-off stores: the defs whose edge store spells
+   * right after them in the block's own stream, and the args emitEdgeStores
+   * must skip. */
+  const early: { after: OirInstr; store: IrInstr }[] = [];
+  const earlyArgs = new Set<OirValue>();
   if (t0 !== null && t0.k === "jump" && (t0.edge.flow === "latch" || t0.edge.flow === "fall")) {
     for (let i = 0; i < t0.edge.succ.params.length; i++) {
       const p = t0.edge.succ.params[i]!;
       const arg = t0.edge.args[i]!;
       if (arg === p) continue;
-      tryDirectStore(t0.edge, p, arg);
+      if (tryDirectStore(t0.edge, p, arg)) continue;
+      const earlyHit = tryEarlyStore(t0.edge, p, arg);
+      if (earlyHit !== undefined) {
+        early.push({ after: earlyHit.def, store: earlyHit.store });
+        earlyArgs.add(arg);
+      }
     }
   }
   // This block's homing prefix (the loop-body-head carriers): the declare
@@ -404,6 +500,9 @@ function matBlockInto(
   for (const s of b.instrs) {
     const m = matInstr(s);
     if (m !== null) out.push(m);
+    for (const e of early) {
+      if (e.after === s) out.push(e.store);
+    }
   }
   if (t0 === null || skipTerm) return;
   switch (t0.k) {
@@ -412,7 +511,7 @@ function matBlockInto(
       // inside the construct's emission (the while's carrier rows'
       // initial values spell right before the node — once, not per
       // iteration); every other edge stores right here.
-      if (t0.enter === undefined) emitEdgeStores(t0.edge, out);
+      if (t0.enter === undefined) emitEdgeStores(t0.edge, out, earlyArgs);
       if (t0.enter?.kind === "while") {
         emitEdgeStores(t0.edge, out);
         const condOut: IrInstr[] = [];
