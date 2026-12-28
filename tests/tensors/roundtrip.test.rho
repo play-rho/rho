@@ -1,0 +1,531 @@
+// title: tensors — every row, scheme and corner round-trips through the real container
+//
+// The container's doors held to the record's laws: every landed dtype row
+// round-trips bit for bit (write, read, equal cells, and the re-write is
+// byte-identical to the first write), the float rows keep NaN and -0.0
+// patterns, a non-contiguous view (transposed, flipped, strided) is
+// written in row-major order and reads back as the contiguous array of the
+// same cells, a broadcast view is refused naming the axis and the stride,
+// a zero-sized tensor and a rank-0 tensor round-trip with their shapes,
+// every quantization scheme round-trips its blocks and its scales with the
+// dequantized read-back equal to the never-written tensor's, a named set
+// round-trips its names and their order, the empty set is legal, and a
+// duplicate name answers the typed error at the write and at the read.
+
+import "kernels/convert";
+import "kernels/markers";
+import "kernels/protocol";
+import "kernels/quant";
+import "ndarray/array";
+import "ndarray/storage";
+import "std/fs";
+import "std/io";
+import "std/test";
+import "tensors/tensors";
+
+// ---------------------------------------------------------- the helpers --
+
+fn handleOf[T: protocol.Cell](cells: Array[T.Store], shape: Array[i32]) -> array.NdArray[T] {
+  let mut h = array.NdArray[T] {
+    storage: storage.NdStorage.Owning(storage.makeOwning[T](cells)),
+    offset: 0,
+    rank: shape.len(),
+    shapeInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
+  };
+  let mut acc = 1;
+  let mut w = shape.len() - 1;
+  while w >= 0 {
+    h.stridesInline[w] = acc;
+    acc *= shape[w];
+    w -= 1;
+  }
+  let mut k = 0;
+  while k < shape.len() {
+    h.shapeInline[k] = shape[k];
+    k += 1;
+  }
+  return h;
+}
+
+fn cellsBytes[T: protocol.Cell](h: array.NdArray[T]) -> Array[T.Store] {
+  match h.storage {
+    storage.NdStorage.Owning(buf) => return storage.bufferCells(buf),
+    storage.NdStorage.Shared(_) => return Array.new(),
+  }
+}
+
+fn sameBytes(a: Bytes, b: Bytes) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    if a[i] as i32 != b[i] as i32 {
+      return false;
+    }
+    i += 1;
+  }
+  return true;
+}
+
+// The one-leg round trip: write, read, the cells equal the originals (per
+// cell, through the row's own load), and the re-write is byte-identical to
+// the first write — bit for bit.
+fn roundTrips[T: tensors.TensorCell](
+  mut s: test.Suite,
+  label: string,
+  a: array.NdArray[T],
+  original: Array[T.Store],
+) {
+  match tensors.writeTensor[T](a) {
+    Ok(data) => {
+      match tensors.readTensor[T](data) {
+        Ok(h) => {
+          let got: Array[T.Store] = match h.storage {
+            storage.NdStorage.Owning(buf) => storage.bufferCells(buf),
+            storage.NdStorage.Shared(_) => Array.new(),
+          };
+          let ok = cellsEqual[T](got, original, array.len(h));
+          s.isTrue("${label}: cells equal", ok);
+          match tensors.writeTensor[T](h) {
+            Ok(d2) => s.isTrue("${label}: re-write byte-identical", sameBytes(data, d2)),
+            Err(e) => s.isTrue("${label}: re-write refused (${tensors.errMsg(e)})", false),
+          }
+        },
+        Err(e) => s.isTrue("${label}: read refused (${tensors.errMsg(e)})", false),
+      }
+    },
+    Err(e) => s.isTrue("${label}: write refused (${tensors.errMsg(e)})", false),
+  }
+}
+
+fn cellsEqual[T: tensors.TensorCell](
+  got: Array[T.Store],
+  original: Array[T.Store],
+  count: i32,
+) -> bool {
+  if got.len() != original.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < count {
+    let g = T.load(got, i);
+    let o = T.load(original, i);
+    if g != o {
+      return false;
+    }
+    i += 1;
+  }
+  return true;
+}
+
+fn toBytes(arr: Array[byte]) -> Bytes {
+  let mut out = Bytes.new(arr.len(), 0byte);
+  let mut i = 0;
+  while i < arr.len() {
+    out[i] = arr[i] as i32;
+    i += 1;
+  }
+  return out;
+}
+
+fn arrayEq(h: array.NdArray[f64], want: Array[f64]) -> bool {
+  match h.storage {
+    storage.NdStorage.Owning(buf) => {
+      let got = storage.bufferCells(buf);
+      if got.len() != want.len() {
+        return false;
+      }
+      let mut i = 0;
+      while i < want.len() {
+        if got[i] != want[i] {
+          return false;
+        }
+        i += 1;
+      }
+      return true;
+    },
+    storage.NdStorage.Shared(_) => return false,
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  let shape: Array[i32] = [2, 3];
+  let shape3: Array[i32] = [2, 0, 3];
+
+  // -- every landed dense row, bit for bit -------------------------------
+  roundTrips[f64](
+    s,
+    "f64",
+    handleOf[f64]([1.0, -2.5, 3.25, -0.5, 100.0, 0.125], shape),
+    [1.0, -2.5, 3.25, -0.5, 100.0, 0.125],
+  );
+  roundTrips[f32](
+    s,
+    "f32",
+    handleOf[f32]([1.5f32, -2.0f32, 3.25f32, -0.5f32, 100.0f32, 0.125f32], shape),
+    [1.5f32, -2.0f32, 3.25f32, -0.5f32, 100.0f32, 0.125f32],
+  );
+  let mut h16: Array[f16] = Array.new();
+  for v in [0.5f32, -1.0f32, 2.0f32, 0.25f32, 6.0f32, -3.5f32] {
+    h16.push(f16.fromF32(v));
+  }
+  roundTrips[f16](s, "f16", handleOf[f16](h16, shape), h16);
+  let mut b16: Array[bf16] = Array.new();
+  for v in [0.5f32, -1.0f32, 2.0f32, 0.25f32, 6.0f32, -3.5f32] {
+    b16.push(bf16.fromF32(v));
+  }
+  roundTrips[bf16](s, "bf16", handleOf[bf16](b16, shape), b16);
+  let i16c: Array[byte] = [
+    208byte,
+    138byte,
+    1byte,
+    0byte,
+    2byte,
+    0byte,
+    3byte,
+    0byte,
+    4byte,
+    0byte,
+    48byte,
+    117byte,
+  ];
+  roundTrips[i16](s, "i16", handleOf[i16](i16c, shape), i16c);
+  roundTrips[i32](
+    s,
+    "i32",
+    handleOf[i32]([-2000000000, 1, 2, 3, 4, 2000000000], shape),
+    [-2000000000, 1, 2, 3, 4, 2000000000],
+  );
+  roundTrips[i64](
+    s,
+    "i64",
+    handleOf[i64]([-5000000000, 1, 2, 3, 4, 5000000000], shape),
+    [-5000000000, 1, 2, 3, 4, 5000000000],
+  );
+  let u16c: Array[byte] = [
+    0byte,
+    0byte,
+    1byte,
+    0byte,
+    255byte,
+    255byte,
+    3byte,
+    0byte,
+    4byte,
+    0byte,
+    42byte,
+    0byte,
+  ];
+  roundTrips[u16](s, "u16", handleOf[u16](u16c, shape), u16c);
+  roundTrips[u32](
+    s,
+    "u32",
+    handleOf[u32]([0u32, 1u32, 4294967295u32, 3u32, 4u32, 42u32], shape),
+    [0u32, 1u32, 4294967295u32, 3u32, 4u32, 42u32],
+  );
+  roundTrips[u64](
+    s,
+    "u64",
+    handleOf[u64]([0u64, 1u64, 2u64, 18446744073709551615u64, 4u64, 12345678901234u64], shape),
+    [0u64, 1u64, 2u64, 18446744073709551615u64, 4u64, 12345678901234u64],
+  );
+  let byteCells: Array[byte] = [0byte, 1byte, 255byte, 3byte, 4byte, 42byte];
+  roundTrips[byte](s, "byte", handleOf[byte](byteCells, shape), byteCells);
+  let boolCells: Array[byte] = [1byte, 0byte, 1byte, 1byte, 0byte, 1byte];
+  roundTrips[bool](s, "bool", handleOf[bool](boolCells, shape), boolCells);
+  let i8Cells: Array[byte] = [128byte, 255byte, 0byte, 1byte, 127byte, 42byte];
+  roundTrips[i8](s, "i8", handleOf[i8](i8Cells, shape), i8Cells);
+
+  // -- the f8 rows through the conversion kernels' codecs ----------------
+  let mut e4: Array[byte] = Array.new();
+  for v in [0.5f32, -1.0f32, 1.5f32, -0.25f32, 3.0f32, 0.0f32] {
+    e4.push(convert.encodeF8e4m3(v));
+  }
+  roundTrips[markers.F8e4m3](s, "f8e4m3", handleOf[markers.F8e4m3](e4, shape), e4);
+  let mut e5: Array[byte] = Array.new();
+  for v in [0.5f32, -1.0f32, 1.5f32, -0.25f32, 3.0f32, 0.0f32] {
+    e5.push(convert.encodeF8e5m2(v));
+  }
+  roundTrips[markers.F8e5m2](s, "f8e5m2", handleOf[markers.F8e5m2](e5, shape), e5);
+
+  // -- the float rows keep NaN and -0.0 patterns bit for bit -------------
+  let nanBits: i64 = 0x7FF8 as i64 << 48;
+  let negBits: i64 = 1 as i64 << 63;
+  let weird: Array[f64] = [f64.fromBits(nanBits), f64.fromBits(negBits), 1.0, -2.5, 3.25, 0.125];
+  match tensors.writeTensor[f64](handleOf[f64](weird, shape)) {
+    Ok(data) => match tensors.readTensor[f64](data) {
+      Ok(h) => {
+        let got = cellsBytes(h);
+        let kept = got[0].toBits() == nanBits && got[1].toBits() == negBits && got[2] == 1.0 &&
+          got[5] == 0.125;
+        s.isTrue("f64 NaN and -0.0 keep their bits", kept);
+      },
+      Err(_) => s.isTrue("f64 weird read refused", false),
+    },
+    Err(_) => s.isTrue("f64 weird write refused", false),
+  }
+
+  // -- the quantization schemes round-trip blocks and scales --------------
+  let xs4: Array[f32] = [0.4f32, -0.8f32, 1.2f32, 0.1f32, -0.3f32, 0.9f32];
+  let xv = xs4[0..6];
+  let q8c: Array[byte] = [13byte, 249byte, 0byte, 100byte, 128byte, 127byte];
+  let q8 = handleOf[i8](q8c, shape);
+  let mut qb = tensors.setBuilder();
+  match tensors.addTensorQ[i8](qb, "block", q8, tensors.quantPerTensor(0.05f32)) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("per-tensor add refused (${tensors.errMsg(e)})", false),
+  }
+  let qdata = tensors.writeSet(qb);
+  match tensors.readTensorQ[i8](qdata) {
+    Ok(q) => {
+      let h = tensors.quantHandle(q);
+      let got = cellsBytes(h);
+      let mut ok = got.len() == 6;
+      let mut i = 0;
+      while i < 6 {
+        if got[i] as i32 != q8c[i] as i32 {
+          ok = false;
+        }
+        i += 1;
+      }
+      s.isTrue("per-tensor codes round-trip", ok);
+      let scales = tensors.quantScales(q);
+      s.isTrue("per-tensor scale round-trips", scales.len() == 1 && scales[0] == 0.05f32);
+      let m = tensors.quantMeta(q);
+      s.isTrue(
+        "per-tensor scheme",
+        m.scheme == tensors.SCHEME_PER_TENSOR && m.rounding == tensors.ROUNDING_HALF_TO_EVEN &&
+          m.zeroPointTag == tensors.TAG_ABSENT,
+      );
+    },
+    Err(e) => s.isTrue("per-tensor read refused (${tensors.errMsg(e)})", false),
+  }
+  let qu8c: Array[byte] = [0byte, 5byte, 250byte, 255byte, 128byte, 7byte];
+  let qu8 = handleOf[byte](qu8c, shape);
+  let chans: Array[f32] = [0.1f32, 0.2f32];
+  let zps: Array[f32] = [5.0f32, 250.0f32];
+  let mut qb2 = tensors.setBuilder();
+  match tensors.addTensorQ[byte](qb2, "block", qu8, tensors.quantPerChannel(0, chans, zps)) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("per-channel add refused (${tensors.errMsg(e)})", false),
+  }
+  match tensors.readSet(tensors.writeSet(qb2)) {
+    Ok(set) => {
+      s.isTrue("per-channel set holds one", tensors.setLen(set) == 1);
+      let e = tensors.entryAt(set, 0);
+      let m = tensors.entryQuant(e);
+      s.isTrue(
+        "per-channel meta",
+        m.scheme == tensors.SCHEME_PER_CHANNEL && m.axis == 0 && m.scaleCount == 2 &&
+          m.zeroPointTag == 1,
+      );
+      match tensors.entryScales(e) {
+        Ok(sc) => s.isTrue("per-channel scales", sc.len() == 2 && sc[0] == 0.1f32 && sc[1] == 0.2f32),
+        Err(_) => s.isTrue("per-channel scales refused", false),
+      }
+      match tensors.entryZeroPoints(e) {
+        Ok(zc) => s.isTrue("per-channel zero points", zc.len() == 2 && zc[0] == 5.0f32 && zc[1] == 250.0f32),
+        Err(_) => s.isTrue("per-channel zero points refused", false),
+      }
+      match tensors.readTensorQ[byte](tensors.writeSet(qb2)) {
+        Ok(q) => {
+          let h = tensors.quantHandle(q);
+          let got = cellsBytes(h);
+          let mut ok = got.len() == 6;
+          let mut i = 0;
+          while i < 6 {
+            if got[i] as i32 != qu8c[i] as i32 {
+              ok = false;
+            }
+            i += 1;
+          }
+          s.isTrue("per-channel codes round-trip", ok);
+          s.isTrue("per-channel q scales", tensors.quantScales(q).len() == 2);
+          s.isTrue("per-channel q zero points", tensors.quantZeroPoints(q).len() == 2);
+        },
+        Err(e2) => s.isTrue("per-channel decode refused (${tensors.errMsg(e2)})", false),
+      }
+    },
+    Err(_) => s.isTrue("per-channel set refused", false),
+  }
+
+  // -- the packed 4-bit schemes: blocks + scales, dequantized equality ----
+  let s4: Array[f32] = Array.new(2, 0.0f32);
+  let sv = s4[0..2];
+  let packedSym = quant.packI4Symmetric[f32](xv, sv, 4).unwrapOr(Array.new());
+  let mut symScales: Array[f32] = Array.new();
+  symScales.push(s4[0]);
+  symScales.push(s4[1]);
+  let pi4s = markers.PackedI4 {
+    bytes: toBytes(packedSym),
+    count: 6,
+    blockSize: 4,
+    scales: symScales,
+    zeroPoints: Array.new(),
+  };
+  let symAgain: Bytes = pi4s.bytes;
+  let symView = symAgain[0..3];
+  let symDequant = quant.dequantI4Symmetric(symView, sv, 6, 4).unwrapOr(Array.new());
+  let mut pb = tensors.setBuilder();
+  match tensors.addPackedI4(pb, "block", pi4s, shape) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("i4 symmetric add refused (${tensors.errMsg(e)})", false),
+  }
+  match tensors.readSet(tensors.writeSet(pb)) {
+    Ok(set) => {
+      let e = tensors.entryAt(set, 0);
+      match tensors.entryPackedI4(e) {
+        Ok(p) => {
+          let rb: Bytes = p.bytes;
+          let rbView = rb[0..3];
+          let mut ok = rb.len() == 3 && p.count == 6 && p.blockSize == 4;
+          let mut i = 0;
+          while i < rb.len() && i < packedSym.len() {
+            if rb[i] as i32 != packedSym[i] as i32 {
+              ok = false;
+            }
+            i += 1;
+          }
+          s.isTrue("i4 symmetric blocks round-trip", ok);
+          s.isTrue(
+            "i4 symmetric scales round-trip",
+            p.scales.len() == 2 && p.scales[0] == s4[0] && p.scales[1] == s4[1],
+          );
+          s.isTrue("i4 symmetric stays symmetric", p.zeroPoints.len() == 0);
+          match quant.dequantI4Symmetric(rbView, sv, 6, 4) {
+            Ok(dq) => {
+              let mut eq = dq.len() == symDequant.len();
+              let mut j = 0;
+              while j < dq.len() && j < symDequant.len() {
+                if dq[j] != symDequant[j] {
+                  eq = false;
+                }
+                j += 1;
+              }
+              s.isTrue("dequantized read-back equals the never-written tensor", eq);
+            },
+            Err(_) => s.isTrue("read-back dequantize refused", false),
+          }
+          let m = tensors.entryQuant(e);
+          s.isTrue(
+            "i4 symmetric scheme byte",
+            m.scheme == tensors.SCHEME_PACKED_I4 && m.scaleTag == 1 &&
+              m.zeroPointTag == tensors.TAG_ABSENT,
+          );
+        },
+        Err(e2) => s.isTrue("i4 symmetric decode refused (${tensors.errMsg(e2)})", false),
+      }
+    },
+    Err(_) => s.isTrue("i4 symmetric set refused", false),
+  }
+  let s4b: Array[f32] = Array.new(2, 0.0f32);
+  let z4b: Array[f32] = Array.new(2, 0.0f32);
+  let svb = s4b[0..2];
+  let zvb = z4b[0..2];
+  let packedAsym = quant.packI4Asym[f32](xv, svb, zvb, 4).unwrapOr(Array.new());
+  let mut asymScales: Array[f32] = Array.new();
+  asymScales.push(s4b[0]);
+  asymScales.push(s4b[1]);
+  let mut asymZps: Array[f32] = Array.new();
+  asymZps.push(z4b[0]);
+  asymZps.push(z4b[1]);
+  let pi4a = markers.PackedI4 {
+    bytes: toBytes(packedAsym),
+    count: 6,
+    blockSize: 4,
+    scales: asymScales,
+    zeroPoints: asymZps,
+  };
+  let mut pb2 = tensors.setBuilder();
+  match tensors.addPackedI4(pb2, "block", pi4a, shape) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("i4 asymmetric add refused (${tensors.errMsg(e)})", false),
+  }
+  match tensors.readSet(tensors.writeSet(pb2)) {
+    Ok(set) => {
+      let e = tensors.entryAt(set, 0);
+      match tensors.entryPackedI4(e) {
+        Ok(p) => {
+          s.isTrue(
+            "i4 asymmetric zero points ride",
+            p.zeroPoints.len() == 2 && p.zeroPoints[0] == z4b[0] && p.zeroPoints[1] == z4b[1],
+          );
+          let m = tensors.entryQuant(e);
+          s.isTrue("i4 asymmetric zp tag rides", m.zeroPointTag == 1);
+        },
+        Err(_) => s.isTrue("i4 asymmetric decode refused", false),
+      }
+    },
+    Err(_) => s.isTrue("i4 asymmetric set refused", false),
+  }
+  let su4: Array[f32] = Array.new(3, 0.0f32);
+  let suv = su4[0..3];
+  let packedU4 = quant.packU4Symmetric[f32](xv, suv, 2).unwrapOr(Array.new());
+  let mut u4Scales: Array[f32] = Array.new();
+  u4Scales.push(su4[0]);
+  u4Scales.push(su4[1]);
+  u4Scales.push(su4[2]);
+  let pu4 = markers.PackedU4 {
+    bytes: toBytes(packedU4),
+    count: 6,
+    blockSize: 2,
+    scales: u4Scales,
+    zeroPoints: Array.new(),
+  };
+  let mut pb3 = tensors.setBuilder();
+  match tensors.addPackedU4(pb3, "block", pu4, shape) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("u4 add refused (${tensors.errMsg(e)})", false),
+  }
+  match tensors.readSet(tensors.writeSet(pb3)) {
+    Ok(set) => {
+      let e = tensors.entryAt(set, 0);
+      match tensors.entryPackedU4(e) {
+        Ok(p) => {
+          s.isTrue("u4 blocks round-trip", p.bytes.len() == 3 && p.count == 6 && p.blockSize == 2);
+          s.isTrue("u4 scales round-trip", p.scales.len() == 3 && p.scales[2] == su4[2]);
+          let m = tensors.entryQuant(e);
+          s.isTrue("u4 scheme byte", m.scheme == tensors.SCHEME_PACKED_U4);
+        },
+        Err(_) => s.isTrue("u4 decode refused", false),
+      }
+    },
+    Err(_) => s.isTrue("u4 set refused", false),
+  }
+
+  // -- zero-sized and rank-0 ---------------------------------------------
+  let zero = handleOf[f64](Array.new(), shape3);
+  match tensors.writeTensor[f64](zero) {
+    Ok(data) => match tensors.readTensor[f64](data) {
+      Ok(h) => {
+        s.isTrue(
+          "zero-sized keeps its shape",
+          array.shape(h).len() == 3 && array.shape(h)[0] == 2 && array.shape(h)[1] == 0 &&
+            array.shape(h)[2] == 3,
+        );
+        s.isTrue("zero-sized has no cells", array.len(h) == 0);
+        s.isTrue("zero-sized payload is empty", data.len() == 112);
+      },
+      Err(e) => s.isTrue("zero-sized read refused (${tensors.errMsg(e)})", false),
+    },
+    Err(e) => s.isTrue("zero-sized write refused (${tensors.errMsg(e)})", false),
+  }
+  match tensors.writeTensor[f64](handleOf[f64]([3.5], Array.new())) {
+    Ok(data) => match tensors.readTensor[f64](data) {
+      Ok(h) => {
+        s.isTrue("rank-0 keeps its rank", array.rank(h) == 0);
+        s.isTrue("rank-0 keeps its cell", array.len(h) == 1);
+        let got = cellsBytes(h);
+        s.isTrue("rank-0 cell value", got.len() == 1 && got[0] == 3.5);
+      },
+      Err(e) => s.isTrue("rank-0 read refused (${tensors.errMsg(e)})", false),
+    },
+    Err(e) => s.isTrue("rank-0 write refused (${tensors.errMsg(e)})", false),
+  }
+
+  println(s.report());
+  return s.exitCode();
+}

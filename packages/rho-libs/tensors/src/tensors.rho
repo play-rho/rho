@@ -1,0 +1,2027 @@
+/// tensors — the tensor container: one file format for arrays and
+/// quantized weights, owned by this unit and nothing else. The design
+/// record (spec/internals/numeric-surface.md section 22) fixes the layout
+/// byte for byte; every numeric package that persists a buffer or a weight
+/// goes through these doors.
+///
+/// THE LAYOUT. Little-endian by the wasm memory law. A file opens with the
+/// fixed header: the 8-byte magic `RHOTNSR\0`, the format version (a
+/// `u16` major, then a `u16` minor; 0.1.0 writes 1.0), the checksum — the
+/// CRC-32 (the reflected 0xEDB88320 form, init and final xor
+/// `0xFFFFFFFF`) of everything after the checksum field: the header's
+/// remaining bytes, every record, and every payload — and the tensor count
+/// (`u32`). One self-describing record follows per tensor: a kind byte (1
+/// = tensor), a `u64` byte length, then the record's bytes. The tensor
+/// record carries the dtype tag (one byte, the same tags section 10's
+/// table defines once), the rank (one byte, at most the handle's cap of
+/// 8), the name (a `u8`-prefixed UTF-8 string), the element count (`u32`),
+/// the shape (`rank` × `u32`, row-major dims), the payload's offset and
+/// length (`u64` each), and the quantization record: the scheme (`u8`: 0
+/// none, 1 per-tensor, 2 per-channel, 3 packed-int4-signed, 4
+/// packed-int4-unsigned), the axis (`i32`), the block size (`u32`), the
+/// scale and zero-point dtype tags (`u8` each, 255 absent), their payload
+/// offsets and lengths (`u64` each), their count (`u32`), and the rounding
+/// law's name (a `u8`: 0 = half to even, the only member at publication;
+/// members append). The quantization block is part of every record — a
+/// dense tensor writes scheme 0 with both dtype tags absent — so a record
+/// has one fixed shape a reader can skip whole. Each payload begins at an
+/// 8-aligned offset (zero padding before it). The 4-bit payloads pack low
+/// nibble first: element `2i` is byte `i`'s low nibble, element `2i + 1`
+/// its high nibble, an odd count pads the last byte's high nibble with
+/// zero. The payload bytes are the cells in row-major order, whatever the
+/// dtype; a scale payload is the scale cells in their dtype's little-endian
+/// form, one per tensor, per channel or per block.
+///
+/// THE DOORS. `writeTensor`/`readTensor` for one array and the
+/// `SetBuilder` + `writeSet`/`readSet` pair for a named collection, each
+/// over `Bytes` and over an open file of `std/fs`. A set keeps its written
+/// order and reads back in it; an empty set is legal; a second tensor of a
+/// name already in the set answers the typed error naming the name, at the
+/// write and at the read. A contiguous handle's cells are copied once; a
+/// non-contiguous view is walked in row-major order and written as it is
+/// read — the same one pass, no intermediate buffer — so a reversed view
+/// stores reversed and reads back as the contiguous array of the same
+/// cells. A view with a zero stride is refused naming the axis and the
+/// stride; `copy` is the caller's way to materialize a broadcast view. A
+/// zero-sized tensor writes a payload of length zero and reads back with
+/// its shape; a rank-0 tensor writes a one-element payload. A reader
+/// always answers a contiguous handle. Quantized weights round-trip as
+/// their packed blocks (`PackedI4`, `PackedU4`) with their scales; the
+/// 8-bit schemes ride the code row's own handle (`readTensorQ` answers the
+/// codes and the quantization record).
+///
+/// UNTRUSTED INPUT. A reader treats every byte as hostile: a truncated
+/// file, a wrong magic, an unknown version, an unknown dtype tag, a length
+/// or offset that overflows or leaves the file, a shape whose product
+/// disagrees with the element count, a rank above the handle's cap, and a
+/// checksum mismatch each answer the typed error naming the field, before
+/// any allocation sized by the file's own numbers; a reader never traps on
+/// a file. The validation pass is pure arithmetic over the byte count and
+/// the record frames — it allocates nothing (the IR pin in
+/// tools/tensors-tests.test.mjs holds it).
+///
+/// VERSIONS. The version is a major and a minor number. A reader refuses a
+/// higher major with the typed error naming both numbers. A higher minor
+/// is read: a minor version may only append new record kinds after the
+/// known ones (each self-describing with its length, skipped whole) and
+/// add new dtype tags — a tensor of a tag this reader does not know is
+/// refused with the typed error naming the tag. A writer never writes a
+/// major above its own.
+///
+/// NOT PROMISED. Interoperability with any outside format — safetensors,
+/// ONNX, GGUF, NumPy's `.npy`/`.npz` — is refused by absence: this unit
+/// reads and writes its own container and nothing else. The external
+/// cross-check is a one-way test of the plain rows' encodings against
+/// committed `.npy` files, not a reader. A compressed payload is not a
+/// 0.1.0 record kind. The complex rows (tags 14, 15) are named in the
+/// dtype table but their value structs have not landed; the codec impls
+/// cover the landed rows, and the complex rows join as the minor addition
+/// the version policy spells.
+
+import "kernels/markers";
+import "kernels/protocol";
+import "ndarray/array";
+import "ndarray/storage";
+import "std/fs";
+import "std/io";
+
+// ------------------------------------------------------------ constants --
+
+/// The format's major version: a reader refuses a higher one, and a writer
+/// never writes above it.
+pub const FORMAT_MAJOR: i32 = 1;
+
+/// The format's minor version: 0.1.0 writes 1.0.
+pub const FORMAT_MINOR: i32 = 0;
+
+/// The one record kind 0.1.0 writes; a later minor may only append kinds
+/// after it, each skipped whole by its length.
+pub const REC_TENSOR: i32 = 1;
+
+/// The quantization schemes, the record's fixed enumeration.
+pub const SCHEME_NONE: i32 = 0;
+
+pub const SCHEME_PER_TENSOR: i32 = 1;
+
+pub const SCHEME_PER_CHANNEL: i32 = 2;
+
+pub const SCHEME_PACKED_I4: i32 = 3;
+
+pub const SCHEME_PACKED_U4: i32 = 4;
+
+/// The rounding-law enumeration: 0 is round to nearest, ties to even —
+/// the only member at publication; members append.
+pub const ROUNDING_HALF_TO_EVEN: i32 = 0;
+
+/// The absent dtype tag: the scale or zero-point field's "not carried".
+pub const TAG_ABSENT: i32 = 255;
+
+/// The header's byte count: magic 8, version 2 + 2, checksum 4, count 4.
+pub const HEADER_BYTES: i32 = 20;
+
+/// The quantization block's byte count inside a record body (scheme 1,
+/// axis 4, block 4, two dtype tags 1 + 1, four u64 offset/length fields
+/// 32, count 4, rounding 1).
+const QUANT_BYTES: i32 = 48;
+
+/// The record frame's byte count: the kind byte plus the `u64` length.
+const REC_FRAME_BYTES: i32 = 9;
+
+// The field ids the refusals name: `Truncated` and `OutOfBounds` carry
+// one, so a hostile file answers with the field that failed, matched by
+// const.
+pub const FLD_MAGIC: i32 = 0;
+
+pub const FLD_VERSION: i32 = 1;
+
+pub const FLD_CHECKSUM: i32 = 2;
+
+pub const FLD_COUNT: i32 = 3;
+
+pub const FLD_RECORD: i32 = 4;
+
+pub const FLD_TAG: i32 = 5;
+
+pub const FLD_RANK: i32 = 6;
+
+pub const FLD_NAME: i32 = 7;
+
+pub const FLD_ELEMENT_COUNT: i32 = 8;
+
+pub const FLD_SHAPE: i32 = 9;
+
+pub const FLD_PAYLOAD: i32 = 10;
+
+pub const FLD_SCHEME: i32 = 11;
+
+pub const FLD_AXIS: i32 = 12;
+
+pub const FLD_BLOCK: i32 = 13;
+
+pub const FLD_SCALE: i32 = 14;
+
+pub const FLD_ZERO_POINT: i32 = 15;
+
+pub const FLD_ROUNDING: i32 = 16;
+
+// --------------------------------------------------------------- errors --
+
+/// One refused file or write, the field it names carried where the field
+/// is the message. Every read refusal answers before the first allocation
+/// sized by the file's own numbers, and nothing was read out of a refused
+/// file.
+pub enum TensorsErr {
+  /// The magic is not `RHOTNSR\0`.
+  BadMagic,
+  /// The file's format version carries a major this reader does not read
+  /// (a higher one, or the never-published 0): `(major, minor)` — both
+  /// numbers named.
+  Version(i32, i32),
+  /// The file ends inside the named field: `(field)` — one of the
+  /// `FLD_*` consts.
+  Truncated(i32),
+  /// A dtype tag no landed row carries, met in a record or a scale field:
+  /// `(tag)`.
+  UnknownTag(i32),
+  /// A record kind this reader does not know, met where a tensor record
+  /// was required: `(kind)`. A set reader never refuses an unknown kind —
+  /// the version policy skips it by its length; this is the single-tensor
+  /// reader's answer when the file holds no tensor it can read.
+  UnknownRecord(i32),
+  /// A length or offset overflows or leaves the file: `(field, value,
+  /// limit)` — the field's const, the value read, the file's own bound.
+  OutOfBounds(i32, i64, i64),
+  /// The shape's product disagrees with the element count:
+  /// `(product, count)`.
+  CountMismatch(i64, i32),
+  /// A record's rank exceeds the handle's cap of 8: `(rank)`.
+  RankTooHigh(i32),
+  /// The CRC-32 over everything after the checksum field does not match
+  /// the header's stored value.
+  Checksum,
+  /// A set holds a second tensor of a name already in it: `(name)` — the
+  /// write and the read answer the same variant.
+  DuplicateName(string),
+  /// A write met a zero stride (a broadcast view): `(axis, stride)` —
+  /// `copy` is the caller's way to materialize the view first.
+  ZeroStride(i32, i32),
+  /// A write met the shared-span storage case: the span's bytes belong to
+  /// the arena and its typed doors are the threads arms' to land.
+  SharedSpan,
+  /// A name is longer than the `u8` prefix names or its bytes do not
+  /// decode as UTF-8.
+  BadName,
+  /// A quantization scheme outside the record's enumeration: `(scheme)`.
+  UnknownScheme(i32),
+  /// A rounding law outside the enumeration: `(law)`.
+  UnknownRounding(i32),
+  /// A payload's length disagrees with the element count and the row
+  /// width — `(want, got)` in bytes — or a quantization block's internal
+  /// law broke, `want` then carrying the field's const and `got` the
+  /// disagreeing value.
+  PayloadMismatch(i64, i64),
+  /// The record's dtype tag disagrees with the reader's row:
+  /// `(found, expected)` — the same shape the erased handle's checked
+  /// cast answers.
+  TagMismatch(i32, i32),
+  /// The record's quantization scheme is not one this reader takes:
+  /// `(scheme)` — the dense reader over a quantized record, the quantized
+  /// reader over a dense one, the packed reader over anything else.
+  SchemeMismatch(i32),
+  /// The file holds a count of tensor records where exactly one was
+  /// required: `(count)`.
+  NotSingleton(i32),
+  /// A block size the 4-bit scheme refuses (not a positive multiple of
+  /// 2, or past the element count): `(blockSize)`.
+  BadBlock(i32),
+  /// An element count or payload the handle cannot carry (past i32's
+  /// range): `(value)`.
+  TooLarge(i64),
+  /// The file door's host call failed: the `std/io` error itself.
+  Io(io.IoError),
+}
+
+/// The failure's short text — display only; match the variants.
+pub fn errMsg(e: TensorsErr) -> string {
+  match e {
+    TensorsErr.BadMagic => "bad magic",
+    TensorsErr.Version(maj, min) => "format version ${maj}.${min} refused",
+    TensorsErr.Truncated(f) => "truncated: field ${f}",
+    TensorsErr.UnknownTag(t) => "unknown dtype tag ${t}",
+    TensorsErr.UnknownRecord(k) => "unknown record kind ${k}",
+    TensorsErr.OutOfBounds(f, v, l) => "field ${f} value ${v} leaves ${l}",
+    TensorsErr.CountMismatch(p, c) => "shape product ${p} vs count ${c}",
+    TensorsErr.RankTooHigh(r) => "rank ${r} above the cap of 8",
+    TensorsErr.Checksum => "checksum mismatch",
+    TensorsErr.DuplicateName(n) => "duplicate name ${n}",
+    TensorsErr.ZeroStride(ax, s) => "zero stride ${s} on axis ${ax}",
+    TensorsErr.SharedSpan => "shared-span storage",
+    TensorsErr.BadName => "bad name",
+    TensorsErr.UnknownScheme(s) => "unknown scheme ${s}",
+    TensorsErr.UnknownRounding(r) => "unknown rounding law ${r}",
+    TensorsErr.PayloadMismatch(w, g) => "payload ${g}, want ${w}",
+    TensorsErr.TagMismatch(f, w) => "tag ${f}, expected ${w}",
+    TensorsErr.SchemeMismatch(s) => "scheme ${s} not taken here",
+    TensorsErr.NotSingleton(c) => "file holds ${c} tensors, one required",
+    TensorsErr.BadBlock(b) => "bad block size ${b}",
+    TensorsErr.TooLarge(v) => "value ${v} past the handle's range",
+    TensorsErr.Io(e) => "io: ${io.errMsg(e)}",
+  }
+}
+
+// ------------------------------------------------------------------ crc --
+
+// The CRC-32 table, the reflected 0xEDB88320 form, built at compile time
+// and carried as the module's own pool constant — every digest call reads
+// the one table instead of rebuilding it, and the digest allocates nothing
+// at run time (the same shape std/hash spells for its own table).
+const CRC_TABLE: Array[u32] = comptime crcTableBuild();
+
+fn crcTableBuild() -> Array[u32] {
+  let mut table: Array[u32] = Array.new();
+  let mut n = 0;
+  while n < 256 {
+    let mut c = n as u32;
+    let mut k = 0;
+    while k < 8 {
+      if c & 1u32 == 1u32 {
+        c = c >> 1 ^ 0xEDB88320u32;
+      } else {
+        c = c >> 1;
+      }
+      k += 1;
+    }
+    table.push(c);
+    n += 1;
+  }
+  table
+}
+
+/// The CRC-32 (the reflected 0xEDB88320 form, init and final xor
+/// `0xFFFFFFFF`) over `b`'s bytes from `from` to the end — the checksum's
+/// coverage law: the header's remaining bytes, every record, every
+/// payload. Allocates nothing.
+pub fn crc32From(b: Bytes, from: i32) -> i32 {
+  let mut crc: u32 = 0xFFFFFFFFu32;
+  let n = b.len();
+  let mut i = from;
+  while i < n {
+    crc = CRC_TABLE[((crc ^ b[i] as u32) & 0xFFu32) as i32] ^ crc >> 8;
+    i += 1;
+  }
+  return (crc ^ 0xFFFFFFFFu32) as i32;
+}
+
+// ------------------------------------------------------- little-endian --
+
+// The fixed-width readers over a file's bytes; the caller proves the read
+// inside the buffer. Each allocates nothing.
+fn u8At(b: Bytes, at: i32) -> i32 {
+  return b[at] as i32;
+}
+
+fn u16At(b: Bytes, at: i32) -> i32 {
+  return b[at] as i32 | b[at + 1] as i32 << 8;
+}
+
+fn u32At(b: Bytes, at: i32) -> i32 {
+  return b[at] as i32 | b[at + 1] as i32 << 8 | b[at + 2] as i32 << 16 | b[at + 3] as i32 << 24;
+}
+
+fn u64At(b: Bytes, at: i32) -> i64 {
+  let lo = u32At(b, at) as i64 & 0xFFFFFFFF;
+  let hi = u32At(b, at + 4) as i64 & 0xFFFFFFFF;
+  return lo | hi << 32;
+}
+
+fn putU16(mut b: Bytes, at: i32, v: i32) {
+  b[at] = v & 0xFF;
+  b[at + 1] = v >> 8 & 0xFF;
+}
+
+fn putU32(mut b: Bytes, at: i32, v: i32) {
+  b[at] = v & 0xFF;
+  b[at + 1] = v >> 8 & 0xFF;
+  b[at + 2] = v >> 16 & 0xFF;
+  b[at + 3] = v >> 24 & 0xFF;
+}
+
+fn putU64(mut b: Bytes, at: i32, v: i64) {
+  putU32(b, at, (v & 0xFFFFFFFF) as i32);
+  putU32(b, at + 4, (v >> 32 & 0xFFFFFFFF) as i32);
+}
+
+fn align8(pos: i64) -> i64 {
+  return pos + 7 & -8;
+}
+
+// ------------------------------------------------- the per-row codec ----
+
+/// The container's codec protocol: one impl per landed dtype row beside
+/// the row's `Cell` impl, carrying the row's little-endian byte form over
+/// a file's bytes. `Self` is the row's cell type, `Store` its storage type
+/// — the trait exists so the generic doors can move one cell between its
+/// typed storage and the payload's bytes, seed the decode array without
+/// the row's own `zeroStore` (the mask row does not carry one), and size
+/// the storage array in the row's own slot law.
+pub trait TensorCell: protocol.Cell {
+  /// A zero storage slot of the row — the decode array's seed.
+  fn zeroSlot() -> Self.Store;
+
+  /// The storage array's slot count for `count` cells (one slot per cell
+  /// for every row whose `Store` is the cell itself or a two-byte packed
+  /// scalar; `count` times the width for the byte-stored rows).
+  fn storeSlots(count: i32) -> i32;
+
+  /// Write the cell's stored bytes, little-endian, into `out` at byte
+  /// offset `at`; the caller proved the `WIDTH` bytes land inside.
+  fn storeLE(v: Self, mut out: Bytes, at: i32);
+
+  /// Read the cell's stored bytes, little-endian, from `src` at byte
+  /// offset `at`; the caller proved `at + Self.WIDTH` inside `src`.
+  fn loadLE(src: Bytes, at: i32) -> Self;
+}
+
+// ------------------------------------------------------------- f64 row ---
+
+impl TensorCell for f64 {
+  fn zeroSlot() -> f64 {
+    return 0.0;
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count;
+  }
+
+  fn storeLE(v: f64, mut out: Bytes, at: i32) {
+    putU64(out, at, v.toBits());
+  }
+
+  fn loadLE(src: Bytes, at: i32) -> f64 {
+    return f64.fromBits(u64At(src, at));
+  }
+}
+
+// ------------------------------------------------------------- f32 row ---
+
+impl TensorCell for f32 {
+  fn zeroSlot() -> f32 {
+    return 0.0f32;
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count;
+  }
+
+  fn storeLE(v: f32, mut out: Bytes, at: i32) {
+    putU32(out, at, v.toBits());
+  }
+
+  fn loadLE(src: Bytes, at: i32) -> f32 {
+    return f32.fromBits(u32At(src, at));
+  }
+}
+
+// ------------------------------------------------------------- f16 row ---
+
+impl TensorCell for f16 {
+  fn zeroSlot() -> f16 {
+    return f16.fromF32(0.0);
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count;
+  }
+
+  fn storeLE(v: f16, mut out: Bytes, at: i32) {
+    let bits = v.toBits() & 0xFFFF;
+    out[at] = bits & 0xFF;
+    out[at + 1] = bits >> 8 & 0xFF;
+  }
+
+  fn loadLE(src: Bytes, at: i32) -> f16 {
+    return f16.fromBits(u16At(src, at) & 0xFFFF);
+  }
+}
+
+// ------------------------------------------------------------ bf16 row ---
+
+impl TensorCell for bf16 {
+  fn zeroSlot() -> bf16 {
+    return bf16.fromF32(0.0);
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count;
+  }
+
+  fn storeLE(v: bf16, mut out: Bytes, at: i32) {
+    let bits = v.toBits() & 0xFFFF;
+    out[at] = bits & 0xFF;
+    out[at + 1] = bits >> 8 & 0xFF;
+  }
+
+  fn loadLE(src: Bytes, at: i32) -> bf16 {
+    return bf16.fromBits(u16At(src, at) & 0xFFFF);
+  }
+}
+
+// -------------------------------------------------------- the f8 rows ---
+
+impl TensorCell for markers.F8e4m3 {
+  fn zeroSlot() -> byte {
+    return 0byte;
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count;
+  }
+
+  fn storeLE(v: markers.F8e4m3, mut out: Bytes, at: i32) {
+    out[at] = v.bits as i32;
+  }
+
+  fn loadLE(src: Bytes, at: i32) -> markers.F8e4m3 {
+    return markers.F8e4m3 { bits: src[at] };
+  }
+}
+
+impl TensorCell for markers.F8e5m2 {
+  fn zeroSlot() -> byte {
+    return 0byte;
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count;
+  }
+
+  fn storeLE(v: markers.F8e5m2, mut out: Bytes, at: i32) {
+    out[at] = v.bits as i32;
+  }
+
+  fn loadLE(src: Bytes, at: i32) -> markers.F8e5m2 {
+    return markers.F8e5m2 { bits: src[at] };
+  }
+}
+
+// ---------------------------------------------------- the integer rows ---
+
+impl TensorCell for i64 {
+  fn zeroSlot() -> i64 {
+    return 0;
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count;
+  }
+
+  fn storeLE(v: i64, mut out: Bytes, at: i32) {
+    putU64(out, at, v);
+  }
+
+  fn loadLE(src: Bytes, at: i32) -> i64 {
+    return u64At(src, at);
+  }
+}
+
+impl TensorCell for i32 {
+  fn zeroSlot() -> i32 {
+    return 0;
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count;
+  }
+
+  fn storeLE(v: i32, mut out: Bytes, at: i32) {
+    putU32(out, at, v);
+  }
+
+  fn loadLE(src: Bytes, at: i32) -> i32 {
+    return u32At(src, at);
+  }
+}
+
+impl TensorCell for i16 {
+  fn zeroSlot() -> byte {
+    return 0byte;
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count * 2;
+  }
+
+  fn storeLE(v: i16, mut out: Bytes, at: i32) {
+    let w = v as i32 & 0xFFFF;
+    out[at] = w & 0xFF;
+    out[at + 1] = w >> 8 & 0xFF;
+  }
+
+  fn loadLE(src: Bytes, at: i32) -> i16 {
+    return u16At(src, at) as i16;
+  }
+}
+
+impl TensorCell for i8 {
+  fn zeroSlot() -> byte {
+    return 0byte;
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count;
+  }
+
+  fn storeLE(v: i8, mut out: Bytes, at: i32) {
+    out[at] = v as i32 & 0xFF;
+  }
+
+  fn loadLE(src: Bytes, at: i32) -> i8 {
+    return (u8At(src, at) & 0xFF) as i8;
+  }
+}
+
+impl TensorCell for u64 {
+  fn zeroSlot() -> u64 {
+    return 0u64;
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count;
+  }
+
+  fn storeLE(v: u64, mut out: Bytes, at: i32) {
+    putU64(out, at, v as i64);
+  }
+
+  fn loadLE(src: Bytes, at: i32) -> u64 {
+    return u64At(src, at) as u64;
+  }
+}
+
+impl TensorCell for u32 {
+  fn zeroSlot() -> u32 {
+    return 0u32;
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count;
+  }
+
+  fn storeLE(v: u32, mut out: Bytes, at: i32) {
+    putU32(out, at, v as i32);
+  }
+
+  fn loadLE(src: Bytes, at: i32) -> u32 {
+    return u32At(src, at) as u32;
+  }
+}
+
+impl TensorCell for u16 {
+  fn zeroSlot() -> byte {
+    return 0byte;
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count * 2;
+  }
+
+  fn storeLE(v: u16, mut out: Bytes, at: i32) {
+    let w = v as i32 & 0xFFFF;
+    out[at] = w & 0xFF;
+    out[at + 1] = w >> 8 & 0xFF;
+  }
+
+  fn loadLE(src: Bytes, at: i32) -> u16 {
+    return u16At(src, at) as u16;
+  }
+}
+
+impl TensorCell for byte {
+  fn zeroSlot() -> byte {
+    return 0byte;
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count;
+  }
+
+  fn storeLE(v: byte, mut out: Bytes, at: i32) {
+    out[at] = v as i32;
+  }
+
+  fn loadLE(src: Bytes, at: i32) -> byte {
+    return src[at];
+  }
+}
+
+// ------------------------------------------------------- the mask row ---
+
+impl TensorCell for bool {
+  fn zeroSlot() -> byte {
+    return 0byte;
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count;
+  }
+
+  fn storeLE(v: bool, mut out: Bytes, at: i32) {
+    if v {
+      out[at] = 1;
+    } else {
+      out[at] = 0;
+    }
+  }
+
+  fn loadLE(src: Bytes, at: i32) -> bool {
+    return src[at] as i32 != 0;
+  }
+}
+
+// --------------------------------------- the answer handle's builder ----
+
+// The contiguous handle every reader answers: built over the storage
+// layer's own owning buffer — the storage slots are the row's own slot law
+// (`storeSlots`), the strides the row-major canonical ones. `array.from`
+// is not used here: its cells law counts one slot per cell, the byte
+// window rows store their width in slots, and the ndarray package is
+// another lane's surface. The record's shape and count were validated
+// before this runs; the cap and the dims are re-checked here regardless.
+fn contiguousHandle[T: TensorCell](
+  cells: Array[T.Store],
+  shape: Array[i32],
+) -> Result[array.NdArray[T], TensorsErr] {
+  if shape.len() > 8 {
+    return Err(TensorsErr.RankTooHigh(shape.len()));
+  }
+  let mut product: i64 = 1;
+  let mut k = 0;
+  while k < shape.len() {
+    let d = shape[k];
+    if d < 0 {
+      return Err(TensorsErr.CountMismatch(product, d));
+    }
+    if product > 2147483647 {
+      return Err(TensorsErr.TooLarge(product));
+    }
+    product *= d as i64;
+    k += 1;
+  }
+  if cells.len() != T.storeSlots(product as i32) {
+    return Err(TensorsErr.CountMismatch(product, cells.len()));
+  }
+  let rank = shape.len();
+  let mut h = array.NdArray[T] {
+    storage: storage.NdStorage.Owning(storage.makeOwning[T](cells)),
+    offset: 0,
+    rank: rank,
+    shapeInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
+  };
+  let mut acc = 1;
+  let mut w = rank - 1;
+  while w >= 0 {
+    h.stridesInline[w] = acc;
+    acc *= shape[w];
+    w -= 1;
+  }
+  k = 0;
+  while k < rank {
+    h.shapeInline[k] = shape[k];
+    k += 1;
+  }
+  return Ok(h);
+}
+
+// ------------------------------------------------- the one-pass walkers --
+
+/// The cell walk's bare core: the handle's record fields read directly,
+/// an odometer over the inline tables, one `T.load` per cell, its bytes
+/// stored at the running offset of the file's own payload region. The one
+/// pass, no intermediate buffer — the IR pin holds every monomorphized
+/// form allocation-free.
+fn appendCellsCore[T: TensorCell](
+  a: array.NdArray[T],
+  cells: Array[T.Store],
+  mut out: Bytes,
+  at: i32,
+) {
+  let mut cur = at;
+  if a.rank == 0 {
+    let v = T.load(cells, a.offset);
+    T.storeLE(v, out, cur);
+    return;
+  }
+  let mut idx: [i32; 8] = [0, 0, 0, 0, 0, 0, 0, 0];
+  let mut done = false;
+  while !done {
+    let mut off = a.offset;
+    let mut ax = 0;
+    while ax < a.rank {
+      off += idx[ax] * a.stridesInline[ax];
+      ax += 1;
+    }
+    let v = T.load(cells, off);
+    T.storeLE(v, out, cur);
+    cur += T.WIDTH;
+    let mut w = a.rank - 1;
+    done = true;
+    while w >= 0 {
+      idx[w] += 1;
+      if idx[w] < a.shapeInline[w] {
+        done = false;
+        break;
+      }
+      idx[w] = 0;
+      w -= 1;
+    }
+  }
+}
+
+/// The packed-block walk's bare core: the packed bytes copied into `out`
+/// at `at`, low nibble first as the kernels packed them. Allocates
+/// nothing.
+fn appendPackedCore(src: Bytes, mut out: Bytes, at: i32, n: i32) {
+  let mut i = 0;
+  while i < n {
+    out[at + i] = src[i] as i32;
+    i += 1;
+  }
+}
+
+/// The scale payload's encode: the f32 cells little-endian. Small metadata
+/// only — the tensor's own payload never rides this.
+fn encodeF32s(xs: Array[f32]) -> Bytes {
+  let n = xs.len();
+  let mut out = Bytes.new(n * 4, 0byte);
+  let mut i = 0;
+  while i < n {
+    putU32(out, i * 4, xs[i].toBits());
+    i += 1;
+  }
+  return out;
+}
+
+/// The scale payload's decode: the f32 cells little-endian.
+fn decodeF32s(src: Bytes, at: i32, count: i32) -> Array[f32] {
+  let mut out: Array[f32] = Array.new(count, 0.0f32);
+  let mut i = 0;
+  while i < count {
+    out[i] = f32.fromBits(u32At(src, at + i * 4));
+    i += 1;
+  }
+  return out;
+}
+
+// ------------------------------------------------- the write-side types --
+
+/// The write side's quantization spec: the scheme (1 per-tensor, 2
+/// per-channel, 3 packed-int4-signed, 4 packed-int4-unsigned — the
+/// `SCHEME_*` consts), the per-channel axis, the 4-bit block size, the
+/// scales and zero points (empty zero points is the symmetric law), and
+/// the rounding law (0 is the only member at publication). Scales ride the
+/// file as f32 cells — the only scale dtype 0.1.0 writes.
+pub struct QuantSpec {
+  scheme: i32,
+  axis: i32,
+  blockSize: i32,
+  scales: Array[f32],
+  zeroPoints: Array[f32],
+  rounding: i32,
+}
+
+/// The per-tensor spec: one scale, no zero points (symmetric).
+pub fn quantPerTensor(scale: f32) -> QuantSpec {
+  let mut xs: Array[f32] = Array.new();
+  xs.push(scale);
+  return QuantSpec {
+    scheme: SCHEME_PER_TENSOR,
+    axis: 0,
+    blockSize: 0,
+    scales: xs,
+    zeroPoints: Array.new(),
+    rounding: ROUNDING_HALF_TO_EVEN,
+  };
+}
+
+/// The per-channel spec: one scale (and zero point for the asymmetric
+/// rows) per channel along `axis`; empty zero points is symmetric.
+pub fn quantPerChannel(axis: i32, scales: Array[f32], zeroPoints: Array[f32]) -> QuantSpec {
+  return QuantSpec {
+    scheme: SCHEME_PER_CHANNEL,
+    axis: axis,
+    blockSize: 0,
+    scales: scales,
+    zeroPoints: zeroPoints,
+    rounding: ROUNDING_HALF_TO_EVEN,
+  };
+}
+
+/// The packed 4-bit spec: the block size, the per-block scales, and the
+/// zero points (empty for the symmetric schemes, present for the
+/// asymmetric signed one).
+pub fn quantI4(blockSize: i32, scales: Array[f32], zeroPoints: Array[f32]) -> QuantSpec {
+  return QuantSpec {
+    scheme: SCHEME_PACKED_I4,
+    axis: 0,
+    blockSize: blockSize,
+    scales: scales,
+    zeroPoints: zeroPoints,
+    rounding: ROUNDING_HALF_TO_EVEN,
+  };
+}
+
+/// The packed unsigned 4-bit spec: the block size and the per-block
+/// scales; the zero points stay empty (the unsigned symmetric law).
+pub fn quantU4(blockSize: i32, scales: Array[f32]) -> QuantSpec {
+  return QuantSpec {
+    scheme: SCHEME_PACKED_U4,
+    axis: 0,
+    blockSize: blockSize,
+    scales: scales,
+    zeroPoints: Array.new(),
+    rounding: ROUNDING_HALF_TO_EVEN,
+  };
+}
+
+// One planned record: the record's every field plus the payload's source
+// (the walk). The walk is the one pass over the handle's cells — built at
+// add time over the concrete row, stored type-erased, called once at
+// emission straight into the file's own buffer at the payload's offset.
+struct Plan {
+  name: string,
+  tag: i32,
+  shape: Array[i32],
+  count: i32,
+  payloadLen: i32,
+  scheme: i32,
+  axis: i32,
+  blockSize: i32,
+  scaleTag: i32,
+  zeroPointTag: i32,
+  scaleCount: i32,
+  rounding: i32,
+  scales: Bytes,
+  zeroPoints: Bytes,
+  walk: (Bytes, i32) -> unit,
+}
+
+/// The named collection's builder: add tensors in the written order, then
+/// `writeSet` emits the file. A second tensor of a name already in the
+/// set is refused here, naming the name.
+pub struct SetBuilder {
+  names: Map[string, i32],
+  plans: Array[Plan],
+}
+
+/// A fresh empty builder.
+pub fn setBuilder() -> SetBuilder {
+  return SetBuilder { names: Map.new(), plans: Array.new() };
+}
+
+// The shared add path: the name's duplicate check and length law, the
+// plan pushed in the written order.
+fn addPlan(mut b: SetBuilder, plan: Plan) -> Result[unit, TensorsErr] {
+  if plan.name.intoBytes().len() > 255 {
+    return Err(TensorsErr.BadName);
+  }
+  if b.names.has(plan.name) {
+    return Err(TensorsErr.DuplicateName(plan.name));
+  }
+  b.names.set(plan.name, 1);
+  b.plans.push(plan);
+  return Ok(());
+}
+
+// The handle add's checks: the storage case and the zero-stride law,
+// answered before the plan exists.
+fn cellsOfHandle[T: TensorCell](a: array.NdArray[T]) -> Result[Array[T.Store], TensorsErr] {
+  match a.storage {
+    storage.NdStorage.Owning(buf) => return Ok(storage.bufferCells(buf)),
+    storage.NdStorage.Shared(_) => return Err(TensorsErr.SharedSpan),
+  }
+}
+
+// The broadcast law: a zero stride expands its axis's cells into a file
+// larger than the view's own storage, so a view carrying cells refuses
+// naming the axis and the stride. A zero-sized tensor (a zero-length axis
+// puts zeros on the strides before it) has no cells to expand — the walk
+// writes nothing — and is written with its payload of length zero.
+fn strideCheck(aRank: i32, strides: [i32; 8], count: i32) -> Result[unit, TensorsErr] {
+  if count == 0 {
+    return Ok(());
+  }
+  let mut k = 0;
+  while k < aRank {
+    if strides[k] == 0 {
+      return Err(TensorsErr.ZeroStride(k, strides[k]));
+    }
+    k += 1;
+  }
+  return Ok(());
+}
+
+/// Add one tensor under `name` (the empty name legal): the dense, scheme-0
+/// record. A broadcast view is refused naming the axis and the stride; the
+/// shared-span case is refused naming the law; a second tensor of `name`
+/// is refused naming the name.
+pub fn addTensor[T: TensorCell](
+  mut b: SetBuilder,
+  name: string,
+  a: array.NdArray[T],
+) -> Result[unit, TensorsErr] {
+  let cells = cellsOfHandle(a)?;
+  let count = array.len(a);
+  strideCheck(a.rank, a.stridesInline, count)?;
+  let payloadLen = count * T.WIDTH;
+  if payloadLen < 0 {
+    return Err(TensorsErr.TooLarge(count as i64));
+  }
+  let plan = Plan {
+    name: name,
+    tag: T.TAG,
+    shape: array.shape(a),
+    count: count,
+    payloadLen: payloadLen,
+    scheme: SCHEME_NONE,
+    axis: 0,
+    blockSize: 0,
+    scaleTag: TAG_ABSENT,
+    zeroPointTag: TAG_ABSENT,
+    scaleCount: 0,
+    rounding: ROUNDING_HALF_TO_EVEN,
+    scales: Bytes.new(),
+    zeroPoints: Bytes.new(),
+    walk: fn(mut out: Bytes, at: i32) -> unit {
+      appendCellsCore[T](a, cells, out, at);
+    },
+  };
+  return addPlan(b, plan);
+}
+
+/// Add one quantized 8-bit tensor under `name`: the record carries the
+/// code row's own handle (an `i8` row for the signed codes, `byte` for the
+/// unsigned, an f8 row for the float codes) plus the quantization block.
+/// The per-tensor spec carries exactly one scale; the per-channel spec one
+/// per channel along its axis, in range.
+pub fn addTensorQ[T: TensorCell](
+  mut b: SetBuilder,
+  name: string,
+  a: array.NdArray[T],
+  q: QuantSpec,
+) -> Result[unit, TensorsErr] {
+  if q.scheme != SCHEME_PER_TENSOR && q.scheme != SCHEME_PER_CHANNEL {
+    return Err(TensorsErr.UnknownScheme(q.scheme));
+  }
+  if q.rounding != ROUNDING_HALF_TO_EVEN {
+    return Err(TensorsErr.UnknownRounding(q.rounding));
+  }
+  if q.scheme == SCHEME_PER_TENSOR && q.scales.len() != 1 {
+    return Err(TensorsErr.PayloadMismatch(1, q.scales.len() as i64));
+  }
+  if q.scheme == SCHEME_PER_CHANNEL {
+    match array.dim(a, q.axis) {
+      Err(_) => return Err(TensorsErr.PayloadMismatch(FLD_AXIS as i64, q.axis as i64)),
+      Ok(d) => {
+        if d != q.scales.len() {
+          return Err(TensorsErr.PayloadMismatch(d as i64, q.scales.len() as i64));
+        }
+      },
+    }
+  }
+  let cells = cellsOfHandle(a)?;
+  let count = array.len(a);
+  strideCheck(a.rank, a.stridesInline, count)?;
+  let payloadLen = count * T.WIDTH;
+  if payloadLen < 0 {
+    return Err(TensorsErr.TooLarge(count as i64));
+  }
+  let plan = Plan {
+    name: name,
+    tag: T.TAG,
+    shape: array.shape(a),
+    count: count,
+    payloadLen: payloadLen,
+    scheme: q.scheme,
+    axis: q.axis,
+    blockSize: 0,
+    scaleTag: 1,
+    zeroPointTag: if q.zeroPoints.len() > 0 { 1 } else { TAG_ABSENT },
+    scaleCount: q.scales.len(),
+    rounding: q.rounding,
+    scales: encodeF32s(q.scales),
+    zeroPoints: encodeF32s(q.zeroPoints),
+    walk: fn(mut out: Bytes, at: i32) -> unit {
+      appendCellsCore[T](a, cells, out, at);
+    },
+  };
+  return addPlan(b, plan);
+}
+
+/// Add one packed signed 4-bit block set under `name` (scheme 3): the
+/// payload is the packed bytes, low nibble first; the scales ride as f32,
+/// one per block; the zero points ride when the asymmetric law carried
+/// them, absent (the symmetric law) when empty. The shape's product must
+/// equal the block's element count.
+pub fn addPackedI4(
+  mut b: SetBuilder,
+  name: string,
+  p: markers.PackedI4,
+  shape: Array[i32],
+) -> Result[unit, TensorsErr] {
+  let packed = (p.count + 1) / 2;
+  if p.bytes.len() != packed {
+    return Err(TensorsErr.PayloadMismatch(packed as i64, p.bytes.len() as i64));
+  }
+  let product = productOf(shape)?;
+  if product != p.count as i64 {
+    return Err(TensorsErr.CountMismatch(product, p.count));
+  }
+  if p.blockSize < 2 || p.blockSize & 1 == 1 || p.blockSize > p.count {
+    return Err(TensorsErr.BadBlock(p.blockSize));
+  }
+  let plan = Plan {
+    name: name,
+    tag: 13,
+    shape: shape,
+    count: p.count,
+    payloadLen: packed,
+    scheme: SCHEME_PACKED_I4,
+    axis: 0,
+    blockSize: p.blockSize,
+    scaleTag: 1,
+    zeroPointTag: if p.zeroPoints.len() > 0 { 1 } else { TAG_ABSENT },
+    scaleCount: p.scales.len(),
+    rounding: ROUNDING_HALF_TO_EVEN,
+    scales: encodeF32s(p.scales),
+    zeroPoints: encodeF32s(p.zeroPoints),
+    walk: fn(mut out: Bytes, at: i32) -> unit {
+      appendPackedCore(p.bytes, out, at, packed);
+    },
+  };
+  return addPlan(b, plan);
+}
+
+/// Add one packed unsigned 4-bit block set under `name` (scheme 4): the
+/// same law as the signed scheme, no zero points.
+pub fn addPackedU4(
+  mut b: SetBuilder,
+  name: string,
+  p: markers.PackedU4,
+  shape: Array[i32],
+) -> Result[unit, TensorsErr] {
+  let packed = (p.count + 1) / 2;
+  if p.bytes.len() != packed {
+    return Err(TensorsErr.PayloadMismatch(packed as i64, p.bytes.len() as i64));
+  }
+  let product = productOf(shape)?;
+  if product != p.count as i64 {
+    return Err(TensorsErr.CountMismatch(product, p.count));
+  }
+  if p.blockSize < 2 || p.blockSize & 1 == 1 || p.blockSize > p.count {
+    return Err(TensorsErr.BadBlock(p.blockSize));
+  }
+  let plan = Plan {
+    name: name,
+    tag: 13,
+    shape: shape,
+    count: p.count,
+    payloadLen: packed,
+    scheme: SCHEME_PACKED_U4,
+    axis: 0,
+    blockSize: p.blockSize,
+    scaleTag: 1,
+    zeroPointTag: TAG_ABSENT,
+    scaleCount: p.scales.len(),
+    rounding: ROUNDING_HALF_TO_EVEN,
+    scales: encodeF32s(p.scales),
+    zeroPoints: Bytes.new(),
+    walk: fn(mut out: Bytes, at: i32) -> unit {
+      appendPackedCore(p.bytes, out, at, packed);
+    },
+  };
+  return addPlan(b, plan);
+}
+
+// The shape's product, i64, capped at i32's range (a product past it
+// answers TooLarge — no handle could carry it).
+fn productOf(shape: Array[i32]) -> Result[i64, TensorsErr] {
+  let mut n: i64 = 1;
+  let mut k = 0;
+  while k < shape.len() {
+    let d = shape[k];
+    if d < 0 {
+      return Err(TensorsErr.CountMismatch(n, d));
+    }
+    if n > 2147483647 {
+      return Err(TensorsErr.TooLarge(n));
+    }
+    n *= d as i64;
+    k += 1;
+  }
+  if n > 2147483647 {
+    return Err(TensorsErr.TooLarge(n));
+  }
+  return Ok(n);
+}
+
+// One record body's byte count: tag 1 + rank 1 + name 1+len + count 4 +
+// shape 4*rank + offset/length 16 + the quantization block 48.
+fn bodyLenOf(nameBytes: i32, rank: i32) -> i32 {
+  return 1 + 1 + 1 + nameBytes + 4 + 4 * rank + 8 + 8 + QUANT_BYTES;
+}
+
+/// Emit the builder's set: the header, the records (offsets computed
+/// arithmetically — no cell is read to size them), then one walk per
+/// tensor straight into the file's own buffer, each payload at its
+/// 8-aligned offset. The buffer is allocated once, sized by the plans'
+/// arithmetic; the padding between payloads is its zero fill.
+pub fn writeSet(mut b: SetBuilder) -> Bytes {
+  let n = b.plans.len();
+  // Pass 1: the records' sizes and the payload region's start.
+  let mut pos: i64 = HEADER_BYTES as i64;
+  let mut nameLens: Array[i32] = Array.new();
+  let mut bodyLens: Array[i32] = Array.new();
+  let mut nameBytes: Array[Bytes] = Array.new();
+  let mut k = 0;
+  while k < n {
+    let nb = b.plans[k].name.intoBytes();
+    let body = bodyLenOf(nb.len(), b.plans[k].shape.len());
+    nameLens.push(nb.len());
+    bodyLens.push(body);
+    nameBytes.push(nb);
+    pos += (REC_FRAME_BYTES + body) as i64;
+    k += 1;
+  }
+  // Pass 2: the payloads' offsets — tensor, scales, zero points, in that
+  // order per record, each payload 8-aligned.
+  let mut payloadAt: Array[i32] = Array.new();
+  let mut scaleAt: Array[i32] = Array.new();
+  let mut zpAt: Array[i32] = Array.new();
+  k = 0;
+  while k < n {
+    let p = b.plans[k];
+    let at = align8(pos);
+    payloadAt.push(at as i32);
+    pos = at + p.payloadLen as i64;
+    if p.scales.len() > 0 {
+      let sAt = align8(pos);
+      scaleAt.push(sAt as i32);
+      pos = sAt + p.scales.len() as i64;
+    } else {
+      scaleAt.push(0);
+    }
+    if p.zeroPoints.len() > 0 {
+      let zAt = align8(pos);
+      zpAt.push(zAt as i32);
+      pos = zAt + p.zeroPoints.len() as i64;
+    } else {
+      zpAt.push(0);
+    }
+    k += 1;
+  }
+  let total = pos as i32;
+  let mut out = Bytes.new(total, 0byte);
+  // The header.
+  out[0] = 82;
+  out[1] = 72;
+  out[2] = 79;
+  out[3] = 84;
+  out[4] = 78;
+  out[5] = 83;
+  out[6] = 82;
+  out[7] = 0;
+  putU16(out, 8, FORMAT_MAJOR);
+  putU16(out, 10, FORMAT_MINOR);
+  putU32(out, 12, 0);
+  putU32(out, 16, n);
+  // The records.
+  let mut rp: i32 = HEADER_BYTES;
+  k = 0;
+  while k < n {
+    let p = b.plans[k];
+    out[rp] = REC_TENSOR;
+    putU64(out, rp + 1, bodyLens[k] as i64);
+    let mut q = rp + REC_FRAME_BYTES;
+    out[q] = p.tag;
+    q += 1;
+    out[q] = p.shape.len();
+    q += 1;
+    let nb = nameBytes[k];
+    out[q] = nb.len();
+    q += 1;
+    let mut j = 0;
+    while j < nameLens[k] {
+      out[q + j] = nb[j] as i32;
+      j += 1;
+    }
+    q += nameLens[k];
+    putU32(out, q, p.count);
+    q += 4;
+    j = 0;
+    while j < p.shape.len() {
+      putU32(out, q + j * 4, p.shape[j]);
+      j += 1;
+    }
+    q += 4 * p.shape.len();
+    putU64(out, q, payloadAt[k] as i64);
+    putU64(out, q + 8, p.payloadLen as i64);
+    q += 16;
+    out[q] = p.scheme;
+    q += 1;
+    putU32(out, q, p.axis);
+    q += 4;
+    putU32(out, q, p.blockSize);
+    q += 4;
+    out[q] = p.scaleTag;
+    q += 1;
+    out[q] = p.zeroPointTag;
+    q += 1;
+    putU64(out, q, scaleAt[k] as i64);
+    putU64(out, q + 8, p.scales.len() as i64);
+    q += 16;
+    putU64(out, q, zpAt[k] as i64);
+    putU64(out, q + 8, p.zeroPoints.len() as i64);
+    q += 16;
+    putU32(out, q, p.scaleCount);
+    q += 4;
+    out[q] = p.rounding;
+    rp += REC_FRAME_BYTES + bodyLens[k];
+    k += 1;
+  }
+  // The payloads: one walk per tensor, straight into this buffer.
+  k = 0;
+  while k < n {
+    let p = b.plans[k];
+    if p.payloadLen > 0 {
+      p.walk(out, payloadAt[k]);
+    }
+    let mut j = 0;
+    while j < p.scales.len() {
+      out[scaleAt[k] + j] = p.scales[j] as i32;
+      j += 1;
+    }
+    j = 0;
+    while j < p.zeroPoints.len() {
+      out[zpAt[k] + j] = p.zeroPoints[j] as i32;
+      j += 1;
+    }
+    k += 1;
+  }
+  // The checksum: everything after the checksum field.
+  putU32(out, 12, crc32From(out, 16));
+  return out;
+}
+
+/// Write one tensor as a single-tensor file under the empty name — the
+/// `readTensor` door's exact counterpart. A broadcast view answers the
+/// typed error naming the stride; the shared-span case answers naming the
+/// law.
+pub fn writeTensor[T: TensorCell](a: array.NdArray[T]) -> Result[Bytes, TensorsErr] {
+  let mut b = setBuilder();
+  addTensor[T](b, "", a)?;
+  return Ok(writeSet(b));
+}
+
+/// Write one tensor under a name, as a single-tensor file.
+pub fn writeTensorNamed[T: TensorCell](
+  a: array.NdArray[T],
+  name: string,
+) -> Result[Bytes, TensorsErr] {
+  let mut b = setBuilder();
+  addTensor[T](b, name, a)?;
+  return Ok(writeSet(b));
+}
+
+// ------------------------------------------- the reader-side structures --
+
+/// The record's quantization block as read: the scheme (`SCHEME_*`), the
+/// per-channel axis, the 4-bit block size, the scale and zero-point dtype
+/// tags (255 absent), their payload's absolute offsets and lengths in the
+/// file's bytes, their count, and the rounding law.
+pub struct QuantMeta {
+  scheme: i32,
+  axis: i32,
+  blockSize: i32,
+  scaleTag: i32,
+  zeroPointTag: i32,
+  scaleAt: i32,
+  scaleLen: i32,
+  zeroPointAt: i32,
+  zeroPointLen: i32,
+  scaleCount: i32,
+  rounding: i32,
+}
+
+/// One tensor record as read: the name, the dtype tag (the shared tag
+/// encoding), the shape, the element count, the payload's absolute range
+/// in `data`, the quantization block, and the file's own bytes. The typed
+/// decoders (`entryTensor`, `entryPackedI4`, `entryPackedU4`) read the
+/// payload through it.
+pub struct TensorEntry {
+  name: string,
+  tag: i32,
+  shape: Array[i32],
+  count: i32,
+  payloadAt: i32,
+  payloadLen: i32,
+  quant: QuantMeta,
+  data: Bytes,
+}
+
+/// A named collection as read: the records in their written order, the
+/// unknown kinds of a higher minor already skipped by their length.
+pub struct TensorSet {
+  entries: Array[TensorEntry],
+}
+
+/// The set's entry count.
+pub fn setLen(s: TensorSet) -> i32 {
+  return s.entries.len();
+}
+
+/// The entry at `i`, in the written order.
+pub fn entryAt(s: TensorSet, i: i32) -> TensorEntry {
+  return s.entries[i];
+}
+
+/// The entry's name.
+pub fn entryName(e: TensorEntry) -> string {
+  return e.name;
+}
+
+/// The entry's dtype tag.
+pub fn entryTag(e: TensorEntry) -> i32 {
+  return e.tag;
+}
+
+/// The entry's shape, row-major dims (a fresh array — the caller owns it).
+pub fn entryShape(e: TensorEntry) -> Array[i32] {
+  let mut out: Array[i32] = Array.new();
+  let mut k = 0;
+  while k < e.shape.len() {
+    out.push(e.shape[k]);
+    k += 1;
+  }
+  return out;
+}
+
+/// The entry's element count.
+pub fn entryCount(e: TensorEntry) -> i32 {
+  return e.count;
+}
+
+/// The entry's quantization block as read.
+pub fn entryQuant(e: TensorEntry) -> QuantMeta {
+  return e.quant;
+}
+
+/// The quantization scheme const of an entry's block, spelled out for the
+/// match arms: `SCHEME_NONE`, `SCHEME_PER_TENSOR`, `SCHEME_PER_CHANNEL`,
+/// `SCHEME_PACKED_I4`, `SCHEME_PACKED_U4`.
+pub fn entryScheme(e: TensorEntry) -> i32 {
+  return e.quant.scheme;
+}
+
+// The name's decode: the bytes copied into a fresh buffer (at most 255),
+// then the strict UTF-8 decode — an invalid sequence is the typed refusal.
+fn decodeName(data: Bytes, at: i32, n: i32) -> Result[string, TensorsErr] {
+  let mut buf = Bytes.new(n, 0byte);
+  let mut i = 0;
+  while i < n {
+    buf[i] = data[at + i] as i32;
+    i += 1;
+  }
+  match string.fromBytes(buf) {
+    Some(s) => return Ok(s),
+    None => return Err(TensorsErr.BadName),
+  }
+}
+
+// -------------------------------------------------------- validation ----
+
+// The validation pass: every hostile answer, pure arithmetic over the
+// byte count and the record frames — it allocates nothing, so every
+// refusal lands before any allocation sized by the file's own numbers
+// (the IR pin holds the whole function and the CRC it calls).
+fn validateCore(data: Bytes) -> Result[unit, TensorsErr] {
+  let len = data.len();
+  if len < 8 {
+    return Err(TensorsErr.Truncated(FLD_MAGIC));
+  }
+  if data[0] != 82byte || data[1] != 72byte || data[2] != 79byte || data[3] != 84byte ||
+    data[4] != 78byte ||
+    data[5] != 83byte ||
+    data[6] != 82byte ||
+    data[7] != 0byte {
+    return Err(TensorsErr.BadMagic);
+  }
+  if len < 12 {
+    return Err(TensorsErr.Truncated(FLD_VERSION));
+  }
+  let major = u16At(data, 8);
+  let minor = u16At(data, 10);
+  if major != FORMAT_MAJOR {
+    return Err(TensorsErr.Version(major, minor));
+  }
+  if len < 16 {
+    return Err(TensorsErr.Truncated(FLD_CHECKSUM));
+  }
+  let stored = u32At(data, 12);
+  let computed = crc32From(data, 16);
+  if stored != computed {
+    return Err(TensorsErr.Checksum);
+  }
+  if len < HEADER_BYTES {
+    return Err(TensorsErr.Truncated(FLD_COUNT));
+  }
+  let count = u32At(data, 16);
+  if count < 0 {
+    return Err(TensorsErr.TooLarge(count as i64));
+  }
+  let mut pos: i32 = HEADER_BYTES;
+  let mut k = 0;
+  while k < count {
+    if pos + 1 > len {
+      return Err(TensorsErr.Truncated(FLD_RECORD));
+    }
+    let kind = u8At(data, pos);
+    if pos + REC_FRAME_BYTES > len {
+      return Err(TensorsErr.Truncated(FLD_RECORD));
+    }
+    let recLen = u64At(data, pos + 1);
+    let bodyRoom = len - pos - REC_FRAME_BYTES;
+    if recLen < 0 || recLen > bodyRoom as i64 {
+      return Err(TensorsErr.OutOfBounds(FLD_RECORD, recLen, bodyRoom as i64));
+    }
+    let bodyEnd = pos + REC_FRAME_BYTES + recLen as i32;
+    if kind == REC_TENSOR {
+      match validateTensorBody(data, pos + REC_FRAME_BYTES, bodyEnd) {
+        Err(e) => return Err(e),
+        Ok(_) => {},
+      }
+    }
+    pos = bodyEnd;
+    k += 1;
+  }
+  return Ok(());
+}
+
+// One tensor record body's fields, every read bounds-checked against the
+// body's own end (which the frame walk proved inside the file). Allocates
+// nothing.
+fn validateTensorBody(data: Bytes, from: i32, end: i32) -> Result[unit, TensorsErr] {
+  let len = data.len();
+  let mut p = from;
+  if p + 1 > end {
+    return Err(TensorsErr.Truncated(FLD_TAG));
+  }
+  let tag = u8At(data, p);
+  if !tagKnown(tag) {
+    return Err(TensorsErr.UnknownTag(tag));
+  }
+  p += 1;
+  if p + 1 > end {
+    return Err(TensorsErr.Truncated(FLD_RANK));
+  }
+  let rank = u8At(data, p);
+  if rank > 8 {
+    return Err(TensorsErr.RankTooHigh(rank));
+  }
+  p += 1;
+  if p + 1 > end {
+    return Err(TensorsErr.Truncated(FLD_NAME));
+  }
+  let nameLen = u8At(data, p);
+  p += 1;
+  if p + nameLen > end {
+    return Err(TensorsErr.Truncated(FLD_NAME));
+  }
+  p += nameLen;
+  if p + 4 > end {
+    return Err(TensorsErr.Truncated(FLD_ELEMENT_COUNT));
+  }
+  let count = u32At(data, p);
+  if count < 0 {
+    return Err(TensorsErr.TooLarge(count as u32 as i64));
+  }
+  p += 4;
+  if p + 4 * rank > end {
+    return Err(TensorsErr.Truncated(FLD_SHAPE));
+  }
+  let mut product: i64 = 1;
+  let mut k = 0;
+  while k < rank {
+    let d = u32At(data, p + k * 4);
+    if d < 0 {
+      return Err(TensorsErr.TooLarge(d as i64));
+    }
+    if product > 2147483647 {
+      return Err(TensorsErr.CountMismatch(product, count));
+    }
+    product *= d as i64;
+    k += 1;
+  }
+  if product != count as i64 {
+    return Err(TensorsErr.CountMismatch(product, count));
+  }
+  p += 4 * rank;
+  if p + 8 > end {
+    return Err(TensorsErr.Truncated(FLD_PAYLOAD));
+  }
+  let off = u64At(data, p);
+  if off < 0 || off > len as i64 {
+    return Err(TensorsErr.OutOfBounds(FLD_PAYLOAD, off, len as i64));
+  }
+  let plen = u64At(data, p + 8);
+  if plen < 0 || plen > len as i64 - off {
+    return Err(TensorsErr.OutOfBounds(FLD_PAYLOAD, off + plen, len as i64));
+  }
+  p += 16;
+  if p + QUANT_BYTES > end {
+    return Err(TensorsErr.Truncated(FLD_SCHEME));
+  }
+  let scheme = u8At(data, p);
+  if scheme > 4 {
+    return Err(TensorsErr.UnknownScheme(scheme));
+  }
+  let axis = u32At(data, p + 1);
+  let blockSize = u32At(data, p + 5);
+  let scaleTag = u8At(data, p + 9);
+  let zpTag = u8At(data, p + 10);
+  let sOff = u64At(data, p + 11);
+  let sLen = u64At(data, p + 19);
+  let zOff = u64At(data, p + 27);
+  let zLen = u64At(data, p + 35);
+  let sCount = u32At(data, p + 43);
+  let rounding = u8At(data, p + 47);
+  if rounding > ROUNDING_HALF_TO_EVEN {
+    return Err(TensorsErr.UnknownRounding(rounding));
+  }
+  if scaleTag != TAG_ABSENT && scaleTag != 1 {
+    return Err(TensorsErr.UnknownTag(scaleTag));
+  }
+  if zpTag != TAG_ABSENT && zpTag != 1 {
+    return Err(TensorsErr.UnknownTag(zpTag));
+  }
+  if scheme == SCHEME_NONE {
+    if scaleTag != TAG_ABSENT || zpTag != TAG_ABSENT || sLen != 0 || zLen != 0 || sCount != 0 {
+      return Err(TensorsErr.PayloadMismatch(FLD_SCALE as i64, sLen));
+    }
+  } else {
+    if scaleTag == TAG_ABSENT {
+      return Err(TensorsErr.PayloadMismatch(FLD_SCALE as i64, -1));
+    }
+    if sCount < 0 {
+      return Err(TensorsErr.TooLarge(sCount as i64));
+    }
+    if sLen != sCount as i64 * 4 {
+      return Err(TensorsErr.PayloadMismatch(sCount as i64 * 4, sLen));
+    }
+    if sOff < 0 || sOff > len as i64 {
+      return Err(TensorsErr.OutOfBounds(FLD_SCALE, sOff, len as i64));
+    }
+    if sLen > len as i64 - sOff {
+      return Err(TensorsErr.OutOfBounds(FLD_SCALE, sOff + sLen, len as i64));
+    }
+    if zpTag != TAG_ABSENT {
+      if zLen != sCount as i64 * 4 {
+        return Err(TensorsErr.PayloadMismatch(sCount as i64 * 4, zLen));
+      }
+      if zOff < 0 || zOff > len as i64 {
+        return Err(TensorsErr.OutOfBounds(FLD_ZERO_POINT, zOff, len as i64));
+      }
+      if zLen > len as i64 - zOff {
+        return Err(TensorsErr.OutOfBounds(FLD_ZERO_POINT, zOff + zLen, len as i64));
+      }
+    }
+  }
+  if scheme == SCHEME_PER_CHANNEL {
+    if axis < 0 || rank > 0 && axis >= rank {
+      return Err(TensorsErr.PayloadMismatch(FLD_AXIS as i64, axis as i64));
+    }
+  }
+  if scheme == SCHEME_PACKED_I4 || scheme == SCHEME_PACKED_U4 {
+    if blockSize < 2 || blockSize & 1 == 1 || blockSize > count {
+      return Err(TensorsErr.BadBlock(blockSize));
+    }
+    if plen != ((count + 1) / 2) as i64 {
+      return Err(TensorsErr.PayloadMismatch(((count + 1) / 2) as i64, plen));
+    }
+    let blocks = (count + blockSize - 1) / blockSize;
+    if sCount != blocks {
+      return Err(TensorsErr.PayloadMismatch(blocks as i64, sCount as i64));
+    }
+  }
+  return Ok(());
+}
+
+// Whether the tag names a landed row (the codec impls above).
+fn tagKnown(tag: i32) -> bool {
+  return tag >= 0 && tag <= 13 || tag == 16;
+}
+
+// ------------------------------------------------------ the record walk --
+
+// One tensor entry's fields, decoded (validation passed already). The
+// name's strict UTF-8 decode answers `BadName`.
+fn readTensorEntry(data: Bytes, from: i32) -> Result[TensorEntry, TensorsErr] {
+  let mut p = from;
+  let tag = u8At(data, p);
+  p += 1;
+  let rank = u8At(data, p);
+  p += 1;
+  let nameLen = u8At(data, p);
+  p += 1;
+  let name = decodeName(data, p, nameLen)?;
+  p += nameLen;
+  let count = u32At(data, p);
+  p += 4;
+  let mut shape: Array[i32] = Array.new();
+  let mut k = 0;
+  while k < rank {
+    shape.push(u32At(data, p + k * 4));
+    k += 1;
+  }
+  p += 4 * rank;
+  let off = u64At(data, p) as i32;
+  let plen = u64At(data, p + 8) as i32;
+  p += 16;
+  let scheme = u8At(data, p);
+  let axis = u32At(data, p + 1);
+  let blockSize = u32At(data, p + 5);
+  let scaleTag = u8At(data, p + 9);
+  let zpTag = u8At(data, p + 10);
+  let sOff = u64At(data, p + 11) as i32;
+  let sLen = u64At(data, p + 19) as i32;
+  let zOff = u64At(data, p + 27) as i32;
+  let zLen = u64At(data, p + 35) as i32;
+  let sCount = u32At(data, p + 43);
+  let rounding = u8At(data, p + 47);
+  return Ok(
+    TensorEntry {
+      name: name,
+      tag: tag,
+      shape: shape,
+      count: count,
+      payloadAt: off,
+      payloadLen: plen,
+      quant: QuantMeta {
+        scheme: scheme,
+        axis: axis,
+        blockSize: blockSize,
+        scaleTag: scaleTag,
+        zeroPointTag: zpTag,
+        scaleAt: sOff,
+        scaleLen: sLen,
+        zeroPointAt: zOff,
+        zeroPointLen: zLen,
+        scaleCount: sCount,
+        rounding: rounding,
+      },
+      data: data,
+    },
+  );
+}
+
+// The build phase's record walk: validation has passed, so the frames are
+// trusted within the file's bounds; this pass decodes the tensor entries
+// (the unknown kinds of a higher minor were skipped by their length).
+fn walkRecords(data: Bytes) -> Result[Array[TensorEntry], TensorsErr] {
+  let mut out: Array[TensorEntry] = Array.new();
+  let count = u32At(data, 16);
+  let mut pos: i32 = HEADER_BYTES;
+  let mut k = 0;
+  while k < count {
+    let kind = u8At(data, pos);
+    let recLen = u64At(data, pos + 1);
+    let bodyEnd = pos + REC_FRAME_BYTES + recLen as i32;
+    if kind == REC_TENSOR {
+      out.push(readTensorEntry(data, pos + REC_FRAME_BYTES)?);
+    }
+    pos = bodyEnd;
+    k += 1;
+  }
+  return Ok(out);
+}
+
+// The payload's bytes, copied out of the file into a fresh buffer.
+fn payloadBytes(e: TensorEntry) -> Bytes {
+  let mut out = Bytes.new(e.payloadLen, 0byte);
+  let mut i = 0;
+  while i < e.payloadLen {
+    out[i] = e.data[e.payloadAt + i] as i32;
+    i += 1;
+  }
+  return out;
+}
+
+// The typed decode shared by the dense doors: the payload's cells into the
+// row's storage array, one `loadLE`/`store` pair per cell, then the
+// contiguous handle. The tag and scheme checks are the callers'.
+fn decodeDense[T: TensorCell](e: TensorEntry) -> Result[array.NdArray[T], TensorsErr] {
+  let cells = payloadBytes(e);
+  let n = e.count;
+  let mut store: Array[T.Store] = Array.new(T.storeSlots(n), T.zeroSlot());
+  let mut i = 0;
+  while i < n {
+    T.store(store, i, T.loadLE(cells, i * T.WIDTH));
+    i += 1;
+  }
+  return contiguousHandle[T](store, e.shape);
+}
+
+// ------------------------------------------------------------ the doors --
+
+/// Read one array from a single-tensor file: the file must hold exactly
+/// one tensor record (more answers `NotSingleton` naming the count, none
+/// answers `UnknownRecord` naming the kind it met — an unknown kind of a
+/// higher minor among the known ones is skipped), the record must be dense
+/// (`SchemeMismatch` otherwise) and its tag must be the reader's row
+/// (`TagMismatch` naming found and expected). The answer is a contiguous
+/// handle.
+pub fn readTensor[T: TensorCell](data: Bytes) -> Result[array.NdArray[T], TensorsErr] {
+  validateCore(data)?;
+  let count = u32At(data, 16);
+  let mut pos: i32 = HEADER_BYTES;
+  let mut tensors = 0;
+  let mut firstUnknown = -1;
+  let mut theAt = -1;
+  let mut k = 0;
+  while k < count {
+    let kind = u8At(data, pos);
+    let recLen = u64At(data, pos + 1);
+    let bodyEnd = pos + REC_FRAME_BYTES + recLen as i32;
+    if kind == REC_TENSOR {
+      tensors += 1;
+      theAt = pos + REC_FRAME_BYTES;
+    } else if firstUnknown < 0 {
+      firstUnknown = kind;
+    }
+    pos = bodyEnd;
+    k += 1;
+  }
+  if tensors > 1 {
+    return Err(TensorsErr.NotSingleton(tensors));
+  }
+  if tensors == 0 {
+    if firstUnknown >= 0 {
+      return Err(TensorsErr.UnknownRecord(firstUnknown));
+    }
+    return Err(TensorsErr.NotSingleton(0));
+  }
+  let e = readTensorEntry(data, theAt)?;
+  if e.quant.scheme != SCHEME_NONE {
+    return Err(TensorsErr.SchemeMismatch(e.quant.scheme));
+  }
+  if e.tag != T.TAG {
+    return Err(TensorsErr.TagMismatch(e.tag, T.TAG));
+  }
+  return decodeDense[T](e);
+}
+
+/// The typed decode of one entry: the record must be dense
+/// (`SchemeMismatch` naming the scheme) and its tag the reader's row
+/// (`TagMismatch` naming found and expected); the answer is a contiguous
+/// handle built once over the decoded cells.
+pub fn entryTensor[T: TensorCell](e: TensorEntry) -> Result[array.NdArray[T], TensorsErr] {
+  if e.quant.scheme != SCHEME_NONE {
+    return Err(TensorsErr.SchemeMismatch(e.quant.scheme));
+  }
+  if e.tag != T.TAG {
+    return Err(TensorsErr.TagMismatch(e.tag, T.TAG));
+  }
+  return decodeDense[T](e);
+}
+
+/// Read a named collection: the records in their written order, a higher
+/// minor's unknown kinds skipped by their length, an empty set legal. A
+/// duplicate name answers the typed error naming the name.
+pub fn readSet(data: Bytes) -> Result[TensorSet, TensorsErr] {
+  validateCore(data)?;
+  let entries = walkRecords(data)?;
+  let mut seen: Map[string, i32] = Map.new();
+  let mut k = 0;
+  while k < entries.len() {
+    let name = entries[k].name;
+    if seen.has(name) {
+      return Err(TensorsErr.DuplicateName(name));
+    }
+    seen.set(name, 1);
+    k += 1;
+  }
+  return Ok(TensorSet { entries: entries });
+}
+
+/// The entry's scale payload, decoded to f32 (the only scale dtype 0.1.0
+/// writes; an absent payload answers an empty array).
+pub fn entryScales(e: TensorEntry) -> Result[Array[f32], TensorsErr] {
+  if e.quant.scaleTag == TAG_ABSENT {
+    return Ok(Array.new());
+  }
+  if e.quant.scaleTag != 1 {
+    return Err(TensorsErr.UnknownTag(e.quant.scaleTag));
+  }
+  return Ok(decodeF32s(e.data, e.quant.scaleAt, e.quant.scaleCount));
+}
+
+/// The entry's zero-point payload, decoded to f32; absent stays empty.
+pub fn entryZeroPoints(e: TensorEntry) -> Result[Array[f32], TensorsErr] {
+  if e.quant.zeroPointTag == TAG_ABSENT {
+    return Ok(Array.new());
+  }
+  if e.quant.zeroPointTag != 1 {
+    return Err(TensorsErr.UnknownTag(e.quant.zeroPointTag));
+  }
+  return Ok(decodeF32s(e.data, e.quant.zeroPointAt, e.quant.scaleCount));
+}
+
+/// The entry as a packed signed 4-bit block set (scheme 3): the packed
+/// bytes, the element count, the block size and the per-block scales, the
+/// zero points when the asymmetric law carried them. Another scheme
+/// answers `SchemeMismatch` naming it.
+pub fn entryPackedI4(e: TensorEntry) -> Result[markers.PackedI4, TensorsErr] {
+  if e.quant.scheme != SCHEME_PACKED_I4 {
+    return Err(TensorsErr.SchemeMismatch(e.quant.scheme));
+  }
+  let scales = entryScales(e)?;
+  let zps = entryZeroPoints(e)?;
+  return Ok(
+    markers.PackedI4 {
+      bytes: payloadBytes(e),
+      count: e.count,
+      blockSize: e.quant.blockSize,
+      scales: scales,
+      zeroPoints: zps,
+    },
+  );
+}
+
+/// The entry as a packed unsigned 4-bit block set (scheme 4).
+pub fn entryPackedU4(e: TensorEntry) -> Result[markers.PackedU4, TensorsErr] {
+  if e.quant.scheme != SCHEME_PACKED_U4 {
+    return Err(TensorsErr.SchemeMismatch(e.quant.scheme));
+  }
+  let scales = entryScales(e)?;
+  return Ok(
+    markers.PackedU4 {
+      bytes: payloadBytes(e),
+      count: e.count,
+      blockSize: e.quant.blockSize,
+      scales: scales,
+      zeroPoints: Array.new(),
+    },
+  );
+}
+
+/// A quantized 8-bit record's dense answer: the code row's handle plus the
+/// quantization block and its decoded scales and zero points. The scheme
+/// must be per-tensor or per-channel (`SchemeMismatch` otherwise) and the
+/// tag the reader's row (`TagMismatch`).
+pub struct QuantDense[T: protocol.Cell] {
+  a: array.NdArray[T],
+  quant: QuantMeta,
+  scales: Array[f32],
+  zeroPoints: Array[f32],
+}
+
+/// The quantized dense read: the codes, the quantization block and the
+/// scales/zero points decoded.
+pub fn readTensorQ[T: TensorCell](data: Bytes) -> Result[QuantDense[T], TensorsErr] {
+  validateCore(data)?;
+  let count = u32At(data, 16);
+  let mut pos: i32 = HEADER_BYTES;
+  let mut tensors = 0;
+  let mut theAt = -1;
+  let mut k = 0;
+  while k < count {
+    let kind = u8At(data, pos);
+    let recLen = u64At(data, pos + 1);
+    let bodyEnd = pos + REC_FRAME_BYTES + recLen as i32;
+    if kind == REC_TENSOR {
+      tensors += 1;
+      theAt = pos + REC_FRAME_BYTES;
+    }
+    pos = bodyEnd;
+    k += 1;
+  }
+  if tensors != 1 {
+    return Err(TensorsErr.NotSingleton(tensors));
+  }
+  let e = readTensorEntry(data, theAt)?;
+  if e.quant.scheme != SCHEME_PER_TENSOR && e.quant.scheme != SCHEME_PER_CHANNEL {
+    return Err(TensorsErr.SchemeMismatch(e.quant.scheme));
+  }
+  if e.tag != T.TAG {
+    return Err(TensorsErr.TagMismatch(e.tag, T.TAG));
+  }
+  let a = decodeDense[T](e)?;
+  let scales = entryScales(e)?;
+  let zps = entryZeroPoints(e)?;
+  return Ok(QuantDense[T] { a: a, quant: e.quant, scales: scales, zeroPoints: zps });
+}
+
+/// The quantized dense read's handle (the codes).
+pub fn quantHandle[T: TensorCell](q: QuantDense[T]) -> array.NdArray[T] {
+  return q.a;
+}
+
+/// The quantized dense read's quantization block.
+pub fn quantMeta[T: TensorCell](q: QuantDense[T]) -> QuantMeta {
+  return q.quant;
+}
+
+/// The quantized dense read's decoded scales.
+pub fn quantScales[T: TensorCell](q: QuantDense[T]) -> Array[f32] {
+  return q.scales;
+}
+
+/// The quantized dense read's decoded zero points (empty when absent).
+pub fn quantZeroPoints[T: TensorCell](q: QuantDense[T]) -> Array[f32] {
+  return q.zeroPoints;
+}
+
+/// Write one tensor to an open file under `name`: the same bytes the
+/// `Bytes` door answers, through the file's own writes.
+pub fn writeTensorTo[T: TensorCell](
+  mut f: fs.File,
+  a: array.NdArray[T],
+  name: string,
+) -> Result[unit, TensorsErr] {
+  let data = writeTensorNamed[T](a, name)?;
+  match io.writeAll[fs.File](f, data) {
+    Ok(_) => return Ok(()),
+    Err(e) => return Err(TensorsErr.Io(e)),
+  }
+}
+
+/// Write a whole set to an open file.
+pub fn writeSetTo(mut f: fs.File, b: SetBuilder) -> Result[unit, TensorsErr] {
+  let data = writeSet(b);
+  match io.writeAll[fs.File](f, data) {
+    Ok(_) => return Ok(()),
+    Err(e) => return Err(TensorsErr.Io(e)),
+  }
+}
+
+/// Read one array from an open file: the file's bytes through the
+/// `readTensor` law.
+pub fn readTensorFrom[T: TensorCell](
+  mut f: fs.File,
+  max: i32,
+) -> Result[array.NdArray[T], TensorsErr] {
+  let data = match io.readAll[fs.File](f, max) {
+    Ok(b) => b,
+    Err(e) => return Err(TensorsErr.Io(e)),
+  };
+  return readTensor[T](data);
+}
+
+/// Read a named collection from an open file.
+pub fn readSetFrom(mut f: fs.File, max: i32) -> Result[TensorSet, TensorsErr] {
+  let data = match io.readAll[fs.File](f, max) {
+    Ok(b) => b,
+    Err(e) => return Err(TensorsErr.Io(e)),
+  };
+  return readSet(data);
+}
