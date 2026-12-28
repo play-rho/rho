@@ -44,11 +44,13 @@ const resolveImport = diskResolver();
 const VALIDATION =
   /^tensors\.(validateCore|validateTensorBody|crc32From|tagWidthOf|u8At|u16At|u32At|u64At)$/;
 
-// The one-pass walks: the cell walk over every landed row and the packed
-// walk — no intermediate buffer on a non-contiguous view.
-const WALKS = /^tensors\.(appendCellsCore__|appendPackedCore$)/;
+// The one-pass walks: the cell walk over every landed row, the packed
+// walk, and the erased-handle walk — no intermediate buffer on a
+// non-contiguous view, whichever half wrote it.
+const WALKS = /^tensors\.(appendCellsCore__|appendPackedCore$|appendAnyCore$|copyAnyCell$)/;
 
-const PIN_DRIVER = `import "ndarray/array";
+const PIN_DRIVER = `import "ndarray/anyarray";
+import "ndarray/array";
 import "ndarray/storage";
 import "kernels/markers";
 import "kernels/quant";
@@ -103,6 +105,26 @@ fn main() -> i32 {
   match tensors.readTensor[f64](data) {
     Ok(h) => {
       let _ = tensors.writeTensor[f64](h);
+    },
+    Err(_) => {},
+  }
+  match anyarray.fromArray[f64](a) {
+    Ok(anyA) => {
+      let _ = tensors.addAnyTensor(b, "any", anyA);
+      let anyData = tensors.writeAnyTensor(anyA);
+      let _ = tensors.readAnyTensor(tensors.writeSet(b));
+      match anyData {
+        Ok(d) => {
+          let _ = tensors.readAnyTensor(d);
+        },
+        Err(_) => {},
+      }
+    },
+    Err(_) => {},
+  }
+  match anyarray.fromArray[f64](array.transpose(a)) {
+    Ok(anyV) => {
+      let _ = tensors.writeAnyTensor(anyV);
     },
     Err(_) => {},
   }

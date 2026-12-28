@@ -50,6 +50,17 @@
 /// 8-bit schemes ride the code row's own handle (`readTensorQ` answers the
 /// codes and the quantization record).
 ///
+/// THE ERASED-HANDLE DOORS. `addAnyTensor`/`writeAnyTensor`/`readAnyTensor`
+/// carry an array whose dtype is known only at run time — the erased
+/// `AnyArray` handle of item 171 — through the same container: the tag is
+/// checked against the shared encoding's Dtype rows (0..15; the mask row
+/// 16 rides the typed doors), the write walks the handle's window in
+/// row-major order — one pass over its bytes, no intermediate buffer, a
+/// broadcast's zero stride refused naming the axis — and the read answers
+/// a contiguous handle over the payload's bytes, one copy each way. The
+/// typed half closes the round trip through `as[T]` when the dtype is
+/// known; a tag outside the door's rows names the tag.
+///
 /// UNTRUSTED INPUT. A reader treats every byte as hostile: a truncated
 /// file, a wrong magic, an unknown version, an unknown dtype tag, a length
 /// or offset that overflows or leaves the file, a shape whose product
@@ -77,6 +88,7 @@
 
 import "kernels/markers";
 import "kernels/protocol";
+import "ndarray/anyarray";
 import "ndarray/array";
 import "ndarray/storage";
 import "std/complex";
@@ -873,6 +885,53 @@ fn appendPackedCore(src: Bytes, mut out: Bytes, at: i32, n: i32) {
   }
 }
 
+/// One erased-handle cell's bytes, copied whole: the row's little-endian
+/// cell form moves verbatim, whatever the row. Allocates nothing.
+fn copyAnyCell(src: Array[byte], from: i32, mut out: Bytes, at: i32, width: i32) {
+  let mut k = 0;
+  while k < width {
+    out[at + k] = src[from + k] as i32;
+    k += 1;
+  }
+}
+
+/// The erased-handle walk's bare core: the handle's record fields read
+/// directly, an odometer over the inline tables, `width` bytes per cell
+/// copied from the handle's own buffer at the running offset — the same
+/// one pass over a view's row-major order the typed walk spells, no
+/// intermediate buffer. Allocates nothing.
+fn appendAnyCore(a: anyarray.AnyArray, mut out: Bytes, at: i32) {
+  let width = tagWidthOf(a.tag);
+  let mut cur = at;
+  if a.rank == 0 {
+    copyAnyCell(a.bytes, a.offset * width, out, cur, width);
+    return;
+  }
+  let mut idx: [i32; 8] = [0, 0, 0, 0, 0, 0, 0, 0];
+  let mut done = false;
+  while !done {
+    let mut cell = a.offset;
+    let mut ax = 0;
+    while ax < a.rank {
+      cell += idx[ax] * a.stridesInline[ax];
+      ax += 1;
+    }
+    copyAnyCell(a.bytes, cell * width, out, cur, width);
+    cur += width;
+    let mut w = a.rank - 1;
+    done = true;
+    while w >= 0 {
+      idx[w] += 1;
+      if idx[w] < a.shapeInline[w] {
+        done = false;
+        break;
+      }
+      idx[w] = 0;
+      w -= 1;
+    }
+  }
+}
+
 /// The scale payload's encode: the f32 cells little-endian. Small metadata
 /// only — the tensor's own payload never rides this.
 fn encodeF32s(xs: Array[f32]) -> Bytes {
@@ -1078,6 +1137,52 @@ pub fn addTensor[T: TensorCell](
     zeroPoints: Bytes.new(),
     walk: fn(mut out: Bytes, at: i32) -> unit {
       appendCellsCore[T](a, cells, out, at);
+    },
+  };
+  return addPlan(b, plan);
+}
+
+/// Add one erased-handle tensor under `name`: the dense, scheme-0 record
+/// for an array whose dtype is known only at run time. The tag must be one
+/// of the shared encoding's Dtype rows 0..15 (the mask row 16 rides the
+/// typed doors) — a tag outside them names the tag. A broadcast view's
+/// zero stride is refused naming the axis and the stride; a non-contiguous
+/// view is walked in row-major order at the write, one pass; the shared
+/// span does not arise (the erased handle owns its bytes) and a second
+/// tensor of `name` is refused naming the name.
+pub fn addAnyTensor(
+  mut b: SetBuilder,
+  name: string,
+  a: anyarray.AnyArray,
+) -> Result[unit, TensorsErr] {
+  let tag = a.tag;
+  if tag > 15 {
+    return Err(TensorsErr.UnknownTag(tag));
+  }
+  let width = tagWidthOf(tag);
+  let count = anyarray.len(a);
+  strideCheck(a.rank, a.stridesInline, count)?;
+  let payloadLen = count * width;
+  if payloadLen < 0 {
+    return Err(TensorsErr.TooLarge(count as i64));
+  }
+  let plan = Plan {
+    name: name,
+    tag: tag,
+    shape: anyarray.shape(a),
+    count: count,
+    payloadLen: payloadLen,
+    scheme: SCHEME_NONE,
+    axis: 0,
+    blockSize: 0,
+    scaleTag: TAG_ABSENT,
+    zeroPointTag: TAG_ABSENT,
+    scaleCount: 0,
+    rounding: ROUNDING_HALF_TO_EVEN,
+    scales: Bytes.new(),
+    zeroPoints: Bytes.new(),
+    walk: fn(mut out: Bytes, at: i32) -> unit {
+      appendAnyCore(a, out, at);
     },
   };
   return addPlan(b, plan);
@@ -1417,6 +1522,24 @@ pub fn writeTensorNamed[T: TensorCell](
   return Ok(writeSet(b));
 }
 
+/// Write one erased-handle tensor as a single-tensor file under the empty
+/// name — the `readAnyTensor` door's exact counterpart. The tag must be
+/// one of the shared encoding's Dtype rows 0..15 (`UnknownTag` naming it
+/// otherwise); a broadcast view's zero stride answers the typed error
+/// naming the axis and the stride.
+pub fn writeAnyTensor(a: anyarray.AnyArray) -> Result[Bytes, TensorsErr] {
+  let mut b = setBuilder();
+  addAnyTensor(b, "", a)?;
+  return Ok(writeSet(b));
+}
+
+/// Write one erased-handle tensor under a name, as a single-tensor file.
+pub fn writeAnyTensorNamed(a: anyarray.AnyArray, name: string) -> Result[Bytes, TensorsErr] {
+  let mut b = setBuilder();
+  addAnyTensor(b, name, a)?;
+  return Ok(writeSet(b));
+}
+
 // ------------------------------------------- the reader-side structures --
 
 /// The record's quantization block as read: the scheme (`SCHEME_*`), the
@@ -1695,8 +1818,8 @@ fn validateTensorBody(data: Bytes, from: i32, end: i32) -> Result[unit, TensorsE
     // The dense payload law: the payload carries exactly the element
     // count times the row's cell width — a length that disagrees is the
     // typed refusal, answered here before any reader-sized allocation.
-    if plen != count as i64 * (tagWidthOf(tag) as i64) {
-      return Err(TensorsErr.PayloadMismatch(count as i64 * (tagWidthOf(tag) as i64), plen));
+    if plen != count as i64 * tagWidthOf(tag) as i64 {
+      return Err(TensorsErr.PayloadMismatch(count as i64 * tagWidthOf(tag) as i64, plen));
     }
   } else {
     if scaleTag == TAG_ABSENT {
@@ -1880,15 +2003,13 @@ fn decodeDense[T: TensorCell](e: TensorEntry) -> Result[array.NdArray[T], Tensor
 
 // ------------------------------------------------------------ the doors --
 
-/// Read one array from a single-tensor file: the file must hold exactly
-/// one tensor record (more answers `NotSingleton` naming the count, none
-/// answers `UnknownRecord` naming the kind it met — an unknown kind of a
-/// higher minor among the known ones is skipped), the record must be dense
-/// (`SchemeMismatch` otherwise) and its tag must be the reader's row
-/// (`TagMismatch` naming found and expected). The answer is a contiguous
-/// handle.
-pub fn readTensor[T: TensorCell](data: Bytes) -> Result[array.NdArray[T], TensorsErr] {
-  validateCore(data)?;
+// The single-tensor record walk shared by the one-answer doors: the file
+// must hold exactly one tensor record — more answers `NotSingleton` naming
+// the count, none answers `UnknownRecord` naming the kind it met (an
+// unknown kind of a higher minor among the known ones is skipped), none at
+// all answers `NotSingleton(0)`. Validation has passed; the walk decodes
+// the one entry.
+fn soleEntry(data: Bytes) -> Result[TensorEntry, TensorsErr] {
   let count = u32At(data, 16);
   let mut pos: i32 = HEADER_BYTES;
   let mut tensors = 0;
@@ -1917,7 +2038,19 @@ pub fn readTensor[T: TensorCell](data: Bytes) -> Result[array.NdArray[T], Tensor
     }
     return Err(TensorsErr.NotSingleton(0));
   }
-  let e = readTensorEntry(data, theAt)?;
+  return readTensorEntry(data, theAt);
+}
+
+/// Read one array from a single-tensor file: the file must hold exactly
+/// one tensor record (more answers `NotSingleton` naming the count, none
+/// answers `UnknownRecord` naming the kind it met — an unknown kind of a
+/// higher minor among the known ones is skipped), the record must be dense
+/// (`SchemeMismatch` otherwise) and its tag must be the reader's row
+/// (`TagMismatch` naming found and expected). The answer is a contiguous
+/// handle.
+pub fn readTensor[T: TensorCell](data: Bytes) -> Result[array.NdArray[T], TensorsErr] {
+  validateCore(data)?;
+  let e = soleEntry(data)?;
   if e.quant.scheme != SCHEME_NONE {
     return Err(TensorsErr.SchemeMismatch(e.quant.scheme));
   }
@@ -1939,6 +2072,73 @@ pub fn entryTensor[T: TensorCell](e: TensorEntry) -> Result[array.NdArray[T], Te
     return Err(TensorsErr.TagMismatch(e.tag, T.TAG));
   }
   return decodeDense[T](e);
+}
+
+// The erased handle's frame, built over the copied bytes directly — the
+// ndarray package's own constructors carry the row slot laws the container
+// does not need (the byte-stored rows' bytes are their own store); the
+// row-major strides are the canonical ones, the offset zero: a reader
+// always answers a contiguous window.
+fn anyHandle(bytes: Array[byte], shape: Array[i32], tag: i32) -> anyarray.AnyArray {
+  let mut h = anyarray.AnyArray {
+    bytes: bytes,
+    offset: 0,
+    rank: shape.len(),
+    shapeInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    tag: tag,
+  };
+  let mut acc = 1;
+  let mut w = shape.len() - 1;
+  while w >= 0 {
+    h.stridesInline[w] = acc;
+    acc *= shape[w];
+    w -= 1;
+  }
+  let mut k = 0;
+  while k < shape.len() {
+    h.shapeInline[k] = shape[k];
+    k += 1;
+  }
+  return h;
+}
+
+/// The erased decode of one entry — the run-time-tag half of the door law:
+/// the record must be dense (`SchemeMismatch` naming the scheme) and its
+/// tag one of the shared encoding's Dtype rows 0..15 (`UnknownTag` naming
+/// it otherwise; the mask row 16 rides the typed doors). The answer is a
+/// contiguous handle over the payload's bytes — the cells in the row's own
+/// little-endian form, one copy out of the file — the tag, the shape and
+/// the bytes available without knowing the dtype; `asArray[T]` closes the
+/// round trip when it is.
+pub fn entryAnyTensor(e: TensorEntry) -> Result[anyarray.AnyArray, TensorsErr] {
+  if e.quant.scheme != SCHEME_NONE {
+    return Err(TensorsErr.SchemeMismatch(e.quant.scheme));
+  }
+  if e.tag > 15 {
+    return Err(TensorsErr.UnknownTag(e.tag));
+  }
+  let width = tagWidthOf(e.tag);
+  let n = e.count * width;
+  let mut bytes: Array[byte] = Array.new(n, 0byte);
+  let mut i = 0;
+  while i < n {
+    bytes[i] = e.data[e.payloadAt + i];
+    i += 1;
+  }
+  return Ok(anyHandle(bytes, e.shape, e.tag));
+}
+
+/// Read one array whose dtype is known only at run time from a
+/// single-tensor file: the `soleEntry` walk (exactly one tensor record,
+/// `NotSingleton`/`UnknownRecord` otherwise) and the erased decode. The
+/// answer is a contiguous `AnyArray` over the payload's bytes; the typed
+/// half's `as[T]`, the checked `asArray[T]` of the erased handle, names a
+/// wrong row with the found and the expected tag.
+pub fn readAnyTensor(data: Bytes) -> Result[anyarray.AnyArray, TensorsErr] {
+  validateCore(data)?;
+  let e = soleEntry(data)?;
+  return entryAnyTensor(e);
 }
 
 /// Read a named collection: the records in their written order, a higher

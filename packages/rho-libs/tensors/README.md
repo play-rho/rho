@@ -110,6 +110,18 @@ quantized weights round-trip as their packed blocks (`PackedI4`,
 `PackedU4`) with their scales; the 8-bit schemes ride the code row's own
 handle (`addTensorQ`, `readTensorQ`).
 
+An array whose dtype is known only at run time goes through the erased
+handle: `addAnyTensor`/`writeAnyTensor` (and `writeAnyTensorNamed`) take
+an `AnyArray` whose tag is checked against the shared encoding's Dtype
+rows, the read answers `readAnyTensor` — a contiguous handle over the
+payload's bytes — and a set entry decodes through `entryAnyTensor`. The
+write walks the handle's window in row-major order, one pass over its
+bytes; the read is one copy out of the file; the wrong tag names the tag.
+The typed half closes the round trip through the handle's checked
+`asArray[T]` when the dtype is known; the mask row (`bool`, tag 16) is a
+`Cell` row and not a dtype — a mask tensor rides the typed doors, and the
+erased-handle doors refuse it naming the tag.
+
 ## Untrusted input
 
 A reader treats every byte as hostile. A truncated file, a wrong magic, an
@@ -188,6 +200,10 @@ Refused by absence — no function exists:
   the complex rows' encodings are pinned by their golden round trips.
 - **A compressed payload** is not a 0.1.0 record kind; a later minor may
   add it as a new record kind this reader skips by length.
-- **Erased-handle reads** (`AnyArray` for a dtype known only at run time)
-  ride the erased handle's own item; the typed doors here carry the
-  statically known rows.
+- **The file doors of the erased-handle pair** — the `AnyArray` doors run
+  over `Bytes`; a file goes through `std/fs`'s own read into `Bytes` first
+  (the typed doors carry the direct file spellings). The erased handle's
+  own width table (item 171's `widthOfTag`) carries the Dtype rows it
+  carries; the container's table already spells every row, and the two
+  complex rows reach the typed `as[T]` decode when the ndarray lane's byte
+  doors adopt them.
