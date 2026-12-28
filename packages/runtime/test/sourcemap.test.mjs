@@ -173,4 +173,74 @@ describe("source maps: the host translation", () => {
     const bad = JSON.stringify({ version: 3, sources: ["s"], names: [], mappings: "AAAA,*,AAA" });
     assert.throws(() => parseWasmSourceMap(bad), /non-VLQ character/);
   });
+
+  it("negative VLQ deltas decode signed: the source index and the line step back", () => {
+    // (0,0,0,0) then (5,1,3,4) then (9,0,0,0): the third mapping steps
+    // back to source 0 line 0 column 0 — the DELTAS -1/-3/-4 ride the
+    // signed VLQ form (a producer may interleave files, so the sign
+    // form is part of the dialect).
+    const m = JSON.stringify({
+      version: 3,
+      sources: ["src/a.rho", "src/b.rho"],
+      names: [],
+      mappings: encode([[0, 0, 0, 0], [5, 1, 3, 4], [9, 0, 0, 0]]),
+    });
+    const table = parseWasmSourceMap(m);
+    assert.deepEqual(table.frames, [
+      { offset: 0, source: 0, line: 0, column: 0 },
+      { offset: 5, source: 1, line: 3, column: 4 },
+      { offset: 9, source: 0, line: 0, column: 0 },
+    ]);
+    // The stepped-back mapping answers its own location.
+    assert.equal(
+      topWasmFrameLocation("    at f (wasm://wasm/x:wasm-function[1]:0x9)", table),
+      "src/a.rho:1:1",
+    );
+  });
+
+  it("an empty mappings string — and a line-breaks-only one — parse to the empty table", () => {
+    const empty = parseWasmSourceMap(JSON.stringify({ version: 3, sources: ["s"], names: [], mappings: "" }));
+    assert.deepEqual(empty.frames, []);
+    const breaks = parseWasmSourceMap(JSON.stringify({ version: 3, sources: ["s"], names: [], mappings: ";;;" }));
+    assert.deepEqual(breaks.frames, []);
+    // An empty table maps nothing: the stack passes through whole.
+    const stack = "    at boom (wasm://wasm/ab12:wasm-function[21]:0x27)";
+    assert.equal(translateWasmStack(stack, empty), stack);
+    assert.equal(topWasmFrameLocation(stack, empty), undefined);
+  });
+
+  it("a wide offset rides the multi-character VLQ form, and the frame at it maps", () => {
+    // 100000 needs four continuation groups — the widest shape a real
+    // module's offsets take.
+    const m = JSON.stringify({
+      version: 3,
+      sources: ["src/big.rho"],
+      names: [],
+      mappings: encode([[100000, 0, 12, 7]]),
+    });
+    const table = parseWasmSourceMap(m);
+    assert.deepEqual(table.frames, [{ offset: 100000, source: 0, line: 12, column: 7 }]);
+    const stack = "    at f (wasm://wasm/x:wasm-function[3]:0x186a0)";
+    assert.equal(topWasmFrameLocation(stack, table), "src/big.rho:13:8");
+    assert.match(translateWasmStack(stack, table), /at f \(src\/big\.rho:13:8\)/);
+  });
+
+  it("a frame the engine spelled without a usable offset passes through, and a stack with no wasm frames answers undefined", () => {
+    const table = parseWasmSourceMap(MAP);
+    // The frame regex needs `wasm-function[N]:0xHEX` — a location whose
+    // offset is not hex (and one with no offset at all) never matches, so
+    // the rewrite leaves the engine's spelling alone, whatever else maps.
+    const odd = [
+      "RuntimeError: unreachable",
+      "    at boom (wasm://wasm/ab12:wasm-function[21]:0xzz)",
+      "    at go (wasm://wasm/ab12)",
+      "    at main (node:internal/main/runScript:42:7)",
+    ].join("\n");
+    assert.equal(translateWasmStack(odd, table), odd);
+    // A JS-only stack has no wasm frame to walk: undefined, not a throw.
+    assert.equal(
+      topWasmFrameLocation("Error: boom\n    at go (glue.js:237:14)\n    at run (node:internal/main:1:1)", table),
+      undefined,
+    );
+  });
 });
