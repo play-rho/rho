@@ -301,6 +301,15 @@ pub trait Integer: Real, Rem, BitAnd, BitOr, BitXor, Shl, Shr {
 /// trailing window is the caller's own scalar tail.
 pub trait Dtype: Cell {
   type Compute: Numeric;
+  /// The row's division-refusal law, one predicate asked before any
+  /// write: whether `a div b` must answer `KerErr.DivZero`. The IEEE
+  /// rows answer false (their division is IEEE — an infinite or NaN
+  /// quotient, never a refusal); the signed integer rows refuse a zero
+  /// divisor and the `MIN / -1` corner; every other row refuses a zero
+  /// divisor. The predicate spells for every row of the table (the
+  /// complex rows included), so the elementwise division arms stay one
+  /// generic body.
+  fn divRefusal(a: Self.Compute, b: Self.Compute) -> bool;
   fn loadWindow(w: Slice[Self.Store], i: i32) -> Self.Compute.Vec;
   fn storeWindow(mut w: Slice[Self.Store], i: i32, v: Self.Compute.Vec);
   /// One scalar cell read as the row's compute value, widened by the
@@ -445,6 +454,12 @@ impl Real for f64 {
 /// `f64` as a dtype: the storage-and-compute row for `f64`.
 impl Dtype for f64 {
   type Compute = f64;
+
+  /// The IEEE law: the division is IEEE, so no divisor refuses — an
+  /// infinite or NaN quotient answers, never `DivZero`.
+  fn divRefusal(a: f64, b: f64) -> bool {
+    return false;
+  }
 
   #[cfg(simd)]
   fn loadWindow(w: Slice[f64], i: i32) -> F64x2 {
@@ -596,6 +611,11 @@ impl Real for f32 {
 impl Dtype for f32 {
   type Compute = f32;
 
+  /// The IEEE law: the division is IEEE, so no divisor refuses.
+  fn divRefusal(a: f32, b: f32) -> bool {
+    return false;
+  }
+
   #[cfg(simd)]
   fn loadWindow(w: Slice[f32], i: i32) -> F32x4 {
     return w.loadF32x4Unchecked(i);
@@ -651,6 +671,11 @@ impl Cell for f16 {
 /// `f16` as a dtype: the storage-and-compute row for `f16`.
 impl Dtype for f16 {
   type Compute = f32;
+
+  /// The IEEE store law: the compute division is IEEE, no divisor refuses.
+  fn divRefusal(a: f32, b: f32) -> bool {
+    return false;
+  }
 
   #[cfg(simd)]
   fn loadWindow(w: Slice[f16], i: i32) -> F32x4 {
@@ -714,6 +739,11 @@ impl Cell for bf16 {
 /// `bf16` as a dtype: the storage-and-compute row for `bf16`.
 impl Dtype for bf16 {
   type Compute = f32;
+
+  /// The IEEE store law: the compute division is IEEE, no divisor refuses.
+  fn divRefusal(a: f32, b: f32) -> bool {
+    return false;
+  }
 
   #[cfg(simd)]
   fn loadWindow(w: Slice[bf16], i: i32) -> F32x4 {
@@ -785,6 +815,11 @@ impl Cell for markers.F8e4m3 {
 impl Dtype for markers.F8e4m3 {
   type Compute = f32;
 
+  /// The IEEE store law: the compute division is IEEE, no divisor refuses.
+  fn divRefusal(a: f32, b: f32) -> bool {
+    return false;
+  }
+
   #[cfg(simd)]
   fn loadWindow(w: Slice[byte], i: i32) -> F32x4 {
     let p = I32x4.splat(w.loadU8Unchecked(i) as i32);
@@ -854,6 +889,11 @@ impl Cell for markers.F8e5m2 {
 /// `markers.F8e5m2` as a dtype: the storage-and-compute row for `markers.F8e5m2`.
 impl Dtype for markers.F8e5m2 {
   type Compute = f32;
+
+  /// The IEEE store law: the compute division is IEEE, no divisor refuses.
+  fn divRefusal(a: f32, b: f32) -> bool {
+    return false;
+  }
 
   #[cfg(simd)]
   fn loadWindow(w: Slice[byte], i: i32) -> F32x4 {
@@ -1026,6 +1066,12 @@ impl Integer for i64 {
 impl Dtype for i64 {
   type Compute = i64;
 
+  /// The signed row's law: a zero divisor refuses, and so does the
+  /// `MIN / -1` corner whose quotient overflows the width.
+  fn divRefusal(a: i64, b: i64) -> bool {
+    return b == 0 || a == -9223372036854775807i64 - 1 && b == -1;
+  }
+
   #[cfg(simd)]
   fn loadWindow(w: Slice[i64], i: i32) -> I64x2 {
     return w.loadI64x2Unchecked(i);
@@ -1190,6 +1236,12 @@ impl Integer for i32 {
 impl Dtype for i32 {
   type Compute = i32;
 
+  /// The signed row's law: a zero divisor refuses, and so does the
+  /// `MIN / -1` corner whose quotient overflows the width.
+  fn divRefusal(a: i32, b: i32) -> bool {
+    return b == 0 || a == -2147483647 - 1 && b == -1;
+  }
+
   #[cfg(simd)]
   fn loadWindow(w: Slice[i32], i: i32) -> I32x4 {
     return w.loadI32x4Unchecked(i);
@@ -1245,6 +1297,11 @@ impl Cell for i16 {
 /// `i16` as a dtype: the storage-and-compute row for `i16`.
 impl Dtype for i16 {
   type Compute = i32;
+
+  /// The narrow row computes in i32: a zero divisor refuses; the MIN/-1 corner cannot overflow the compute width from this row's cells.
+  fn divRefusal(a: i32, b: i32) -> bool {
+    return b == 0;
+  }
 
   #[cfg(simd)]
   fn loadWindow(w: Slice[byte], i: i32) -> I32x4 {
@@ -1304,6 +1361,11 @@ impl Cell for i8 {
 /// `i8` as a dtype: the storage-and-compute row for `i8`.
 impl Dtype for i8 {
   type Compute = i32;
+
+  /// The narrow row computes in i32: a zero divisor refuses.
+  fn divRefusal(a: i32, b: i32) -> bool {
+    return b == 0;
+  }
 
   #[cfg(simd)]
   fn loadWindow(w: Slice[byte], i: i32) -> I32x4 {
@@ -1476,6 +1538,11 @@ impl Integer for u64 {
 impl Dtype for u64 {
   type Compute = u64;
 
+  /// The unsigned row's law: a zero divisor refuses.
+  fn divRefusal(a: u64, b: u64) -> bool {
+    return b == 0;
+  }
+
   #[cfg(simd)]
   fn loadWindow(w: Slice[u64], i: i32) -> I64x2 {
     let v = I64x2.splat(w[i] as i64);
@@ -1647,6 +1714,11 @@ impl Integer for u32 {
 impl Dtype for u32 {
   type Compute = u32;
 
+  /// The unsigned row's law: a zero divisor refuses.
+  fn divRefusal(a: u32, b: u32) -> bool {
+    return b == 0;
+  }
+
   #[cfg(simd)]
   fn loadWindow(w: Slice[u32], i: i32) -> I32x4 {
     let v = I32x4.splat(w[i] as i32);
@@ -1709,6 +1781,11 @@ impl Cell for u16 {
 impl Dtype for u16 {
   type Compute = i32;
 
+  /// The narrow row computes in i32: a zero divisor refuses.
+  fn divRefusal(a: i32, b: i32) -> bool {
+    return b == 0;
+  }
+
   #[cfg(simd)]
   fn loadWindow(w: Slice[byte], i: i32) -> I32x4 {
     return w.load16x4UUnchecked(i * 2);
@@ -1767,6 +1844,11 @@ impl Cell for byte {
 /// `byte` as a dtype: the storage-and-compute row for `byte`.
 impl Dtype for byte {
   type Compute = i32;
+
+  /// The narrow row computes in i32: a zero divisor refuses.
+  fn divRefusal(a: i32, b: i32) -> bool {
+    return b == 0;
+  }
 
   #[cfg(simd)]
   fn loadWindow(w: Slice[byte], i: i32) -> I32x4 {
@@ -1912,6 +1994,12 @@ impl Numeric for complex.Complex128 {
 impl Dtype for complex.Complex128 {
   type Compute = complex.Complex128;
 
+  /// The IEEE law: the quotient of a division by zero is the infinite or
+  /// NaN complex value, never a refusal.
+  fn divRefusal(a: complex.Complex128, b: complex.Complex128) -> bool {
+    return false;
+  }
+
   #[cfg(simd)]
   fn loadWindow(w: Slice[complex.Complex128], i: i32) -> F64x2 {
     return F64x2.splat(w[i].re).withLane(1, w[i].im);
@@ -2052,6 +2140,12 @@ impl Numeric for complex.Complex64 {
 /// shuffles.
 impl Dtype for complex.Complex64 {
   type Compute = complex.Complex64;
+
+  /// The IEEE law: the quotient of a division by zero is the infinite or
+  /// NaN complex value, never a refusal.
+  fn divRefusal(a: complex.Complex64, b: complex.Complex64) -> bool {
+    return false;
+  }
 
   #[cfg(simd)]
   fn loadWindow(w: Slice[complex.Complex64], i: i32) -> F32x4 {

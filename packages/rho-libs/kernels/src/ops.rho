@@ -1323,14 +1323,15 @@ pub fn divInto[T: protocol.Dtype](
   b: Slice[T.Store],
 ) -> Result[unit, vector.KerErr] {
   let n = binIntoShape[T](out, a, b)?;
-  if !isFloatRow[T]() {
-    let mut i = 0;
-    while i < n {
-      if divBadT[T](T.loadScalar(a, i), T.loadScalar(b, i)) {
-        return Err(vector.KerErr.DivZero(i));
-      }
-      i += 1;
+  // The row's own refusal law asked per cell, before any write: the IEEE
+  // rows answer false for every divisor, the signed integer rows refuse
+  // the zero divisor and the MIN/-1 corner, the rest the zero divisor.
+  let mut i = 0;
+  while i < n {
+    if T.divRefusal(T.loadScalar(a, i), T.loadScalar(b, i)) {
+      return Err(vector.KerErr.DivZero(i));
     }
+    i += 1;
   }
   divCoreT[T](out, a, b, n);
   return Ok(());
@@ -1781,19 +1782,18 @@ pub fn divScalarInto[T: protocol.Dtype](
   s: T.Compute,
 ) -> Result[unit, vector.KerErr] {
   let n = unaryIntoShape[T](out, a)?;
-  if !isFloatRow[T]() {
-    if s as f64 == 0.0 {
-      return Err(vector.KerErr.DivZero(-1));
+  // The scalar refusal: a divisor the row's own law refuses anywhere
+  // answers `-1` (the scalar's slot in the payload), the per-cell corner
+  // scan after it. The IEEE rows' predicate answers false throughout.
+  if T.divRefusal(T.Compute.zero(), s) {
+    return Err(vector.KerErr.DivZero(-1));
+  }
+  let mut i = 0;
+  while i < n {
+    if T.divRefusal(T.loadScalar(a, i), s) {
+      return Err(vector.KerErr.DivZero(i));
     }
-    if isWideSignedRow[T]() {
-      let mut i = 0;
-      while i < n {
-        if divBadT[T](T.loadScalar(a, i), s) {
-          return Err(vector.KerErr.DivZero(i));
-        }
-        i += 1;
-      }
-    }
+    i += 1;
   }
   divScalarCoreT[T](out, a, s, n);
   return Ok(());
