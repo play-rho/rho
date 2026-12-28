@@ -25,6 +25,15 @@ export interface Module {
   attributes?: Attribute[];
   items: Item[];
   span: Span;
+  /**
+   * The load's completion order, per module internal name: a dependency
+   * module's rank sits below its importer's (a DFS post-order). A checker
+   * phase that must read one module's tables before another module's items
+   * — the impl collection's dependency-first law — sorts by this, never by
+   * the merged item order (pre-order entry: an importer precedes its own
+   * imports there).
+   */
+  moduleCompleteOrder?: Map<string, number>;
 }
 
 /**

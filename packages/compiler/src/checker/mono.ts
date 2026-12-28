@@ -2166,7 +2166,15 @@ return class extends Base {
     const implItems = module.items.filter((item) => item.kind === "ImplDecl") as ImplDecl[];
     const owned = implItems.filter((item) => item.originModule === "" || item.originModule === undefined);
     const imported = implItems.filter((item) => item.originModule !== "" && item.originModule !== undefined);
-    const implOrder = [...imported, ...owned];
+    // The imported blocks sort DEPENDENCY-FIRST by the load's completion
+    // rank (Module.moduleCompleteOrder; the merged order is pre-order
+    // ENTRY): an impl header's bound check reads the full impl registry at
+    // concrete arguments, so a dependency's impls register first.
+    const rankOf = (item: ImplDecl): number => {
+      const o = item.originModule ?? "";
+      return module.moduleCompleteOrder?.get(o.endsWith(".") ? o.slice(0, -1) : o) ?? Number.MAX_SAFE_INTEGER;
+    };
+    const implOrder = [...imported].sort((a, b) => rankOf(a) - rankOf(b)).concat(owned);
     for (const item of implOrder) {
       if (this.isFromJsonConversionImpl(item)) {
         this.collectFromJsonImpl(item);
