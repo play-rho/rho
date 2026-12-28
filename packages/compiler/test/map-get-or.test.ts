@@ -353,3 +353,122 @@ describe("Map.getOr: the method-sugar law", () => {
     assert.equal((instance.exports.__rho_live_objects as () => number)(), 0);
   });
 });
+
+describe("Map.getOrInit: the lazy build-and-store twin", () => {
+  it("answers a hit without running the build, and builds and stores once on a miss", async () => {
+    const src = `
+      fn main() -> i32 {
+        let mut runs = 0;
+        let mut m: Map[i32, i32] = Map.new();
+        m.set(7, 42);
+        let hit = m.getOrInit(7, fn() -> i32 { runs += 1; return 99; });
+        if hit != 42 || runs != 0 { return 1; }
+        let miss = m.getOrInit(8, fn() -> i32 { runs += 1; return 99; });
+        if miss != 99 || runs != 1 { return 2; }
+        if m.get(8).unwrapOr(0) != 99 { return 3; }
+        let again = m.getOrInit(8, fn() -> i32 { runs += 1; return -1; });
+        if again != 99 || runs != 1 || m.len() != 2 { return 4; }
+        // A second distinct miss builds its own stored entry once.
+        let third = m.getOrInit(9, fn() -> i32 { runs += 1; return 7; });
+        if third != 7 || runs != 2 || m.len() != 3 { return 5; }
+        runs
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 2);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("moves heap keys and heap values through the miss arm leak-free", async () => {
+    const src = `
+      fn main() -> i32 {
+        let mut runs = 0;
+        let mut m: Map[string, string] = Map.new();
+        let a = m.getOrInit("a", fn() -> string { runs += 1; return "first"; });
+        let b = m.getOrInit("b", fn() -> string { runs += 1; return "second"; });
+        let a2 = m.getOrInit("a", fn() -> string { runs += 1; return "third"; });
+        if a != "first" || b != "second" || a2 != "first" { return 1; }
+        if runs != 2 || m.len() != 2 { return 2; }
+        // A Bytes key hashes by content; the built string value stays intact.
+        let mut bm: Map[Bytes, string] = Map.new();
+        let mut k = Bytes.new();
+        k.push(1);
+        k.push(2);
+        let built = bm.getOrInit(k, fn() -> string { runs += 1; return "bytes"; });
+        if built != "bytes" || runs != 3 || bm.len() != 1 { return 3; }
+        // The hit over content-equal bytes does not build again.
+        let mut probe = Bytes.new();
+        probe.push(1);
+        probe.push(2);
+        if bm.getOrInit(probe, fn() -> string { runs += 1; return "nope"; }) != "bytes" { return 4; }
+        if runs != 3 { return 5; }
+        runs
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 3);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("handles tuple keys with a heap member and wide or f32 values", async () => {
+    const src = `
+      fn main() -> i32 {
+        let mut runs = 0;
+        let mut tm: Map[(i32, string), i32] = Map.new();
+        let a = tm.getOrInit((1, "x"), fn() -> i32 { runs += 1; return 10; });
+        let b = tm.getOrInit((1, "x"), fn() -> i32 { runs += 1; return 20; });
+        if a != 10 || b != 10 || runs != 1 || tm.len() != 1 { return 1; }
+        let c = tm.getOrInit((2, "y"), fn() -> i32 { runs += 1; return 30; });
+        if c != 30 || runs != 2 || tm.len() != 2 { return 2; }
+        let mut ts: Map[(i32, string), string] = Map.new();
+        let s1 = ts.getOrInit((2, "y"), fn() -> string { runs += 1; return "built"; });
+        let s2 = ts.getOrInit((2, "y"), fn() -> string { runs += 1; return "other"; });
+        if s1 != "built" || s2 != "built" || runs != 3 { return 3; }
+        let mut fm: Map[string, f64] = Map.new();
+        if fm.getOrInit("pi", fn() -> f64 { return 3.5; }) != 3.5 { return 4; }
+        if fm.getOrInit("pi", fn() -> f64 { return 0.0; }) != 3.5 { return 5; }
+        let mut f32m: Map[string, f32] = Map.new();
+        if f32m.getOrInit("h", fn() -> f32 { return 1.5f32; }) != 1.5f32 { return 6; }
+        if f32m.getOrInit("h", fn() -> f32 { return 0.0f32; }) != 1.5f32 { return 7; }
+        let mut f32t: Map[(i32, string), f32] = Map.new();
+        if f32t.getOrInit((1, "a"), fn() -> f32 { return 2.5f32; }) != 2.5f32 { return 8; }
+        if f32t.getOrInit((1, "a"), fn() -> f32 { return 0.0f32; }) != 2.5f32 { return 9; }
+        let mut im: Map[i32, i64] = Map.new();
+        if im.getOrInit(1, fn() -> i64 { return 5000000000i64; }) != 5000000000i64 { return 10; }
+        if im.getOrInit(1, fn() -> i64 { return 1i64; }) != 5000000000i64 { return 11; }
+        0
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("stores a heap struct value and builds each key once inside a loop", async () => {
+    const src = `
+      struct P { a: i32, b: i32 }
+      fn main() -> i32 {
+        let mut runs = 0;
+        let mut pm: Map[i32, P] = Map.new();
+        let p = pm.getOrInit(1, fn() -> P { return P { a: 3, b: 4 }; });
+        if p.a != 3 || p.b != 4 { return 1; }
+        let q = pm.getOrInit(1, fn() -> P { return P { a: 0, b: 0 }; });
+        if q.a != 3 || q.b != 4 || pm.len() != 1 { return 2; }
+        let mut lm: Map[string, string] = Map.new();
+        let mut i = 0;
+        while i < 50 {
+          let k = "k-\${i % 5}";
+          let v = lm.getOrInit(k, fn() -> string { return "v"; });
+          if v != "v" { return 3; }
+          i += 1;
+        }
+        if lm.len() != 5 { return 4; }
+        if lm.getOrInit("k-0", fn() -> string { return "x"; }) != "v" { return 5; }
+        0
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
+  });
+});

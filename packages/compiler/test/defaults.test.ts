@@ -493,3 +493,74 @@ fn main() -> i32 {
     );
   });
 });
+
+describe("default parameter values: receiver shapes", () => {
+  it("a value-struct mut receiver fills the omitted default and writes back", async () => {
+    await runMain(
+      `
+      value struct V { a: i32, b: i32 }
+      impl V {
+        fn bump(mut self, k: i32 = 2) {
+          self.a += k;
+          self.b += k;
+        }
+      }
+      fn main() -> i32 {
+        let mut v = V { a: 10, b: 20 };
+        v.bump();
+        v.bump(5);
+        if v.a != 17 || v.b != 27 { return 1; }
+        v.a * 100 + v.b
+      }
+    `,
+      1727,
+    );
+  });
+
+  it("an unboxed heap-struct array element receiver fills the omitted default", async () => {
+    await runMain(
+      `
+      struct H { x: i32, y: i32 }
+      impl H {
+        fn bump(mut self, k: i32 = 3) {
+          self.x += k;
+          self.y += k * 2;
+        }
+        fn get(self, k: i32 = 1) -> i32 {
+          self.x * k + self.y
+        }
+      }
+      fn main() -> i32 {
+        let mut hs: Array[H] = [H { x: 1, y: 2 }, H { x: 3, y: 4 }];
+        hs[0].bump();
+        if hs[0].x != 4 || hs[0].y != 8 { return 1; }
+        hs[0].bump(10);
+        if hs[0].x != 14 || hs[0].y != 28 { return 2; }
+        if hs[1].get() != 7 || hs[1].get(2) != 10 { return 3; }
+        hs[0].get() + hs[1].get()
+      }
+    `,
+      49,
+    );
+  });
+
+  it("a generic struct's method fills the omitted default at the call site", async () => {
+    await runMain(
+      `
+      struct Box[T] { v: T }
+      impl Box[T] {
+        fn pick(self, fallback: T, n: i32 = 1) -> T {
+          if n > 0 { fallback } else { self.v }
+        }
+      }
+      fn main() -> i32 {
+        let b = Box[i32] { v: 9 };
+        if b.pick(4) != 4 { return 1; }
+        if b.pick(4, 0) != 9 { return 2; }
+        0
+      }
+    `,
+      0,
+    );
+  });
+});
