@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -247,10 +248,30 @@ describe("tensors test suites (tests/tensors/*.test.rho)", () => {
     );
     assert.ok(golden.length >= 24, `expected the golden files, found ${golden.length}`);
     const npy = readdirSync(join(TESTS_DIR, "fixtures", "npy")).filter((f) => f.endsWith(".npy"));
-    assert.ok(npy.length >= 12, `expected the .npy cross-check files, found ${npy.length}`);
-    for (const f of npy) {
-      const sums = readFileSync(join(TESTS_DIR, "fixtures", "npy", "SHA256SUMS"), "utf8");
-      assert.ok(sums.includes(`  ${f}`), `the .npy manifest must record ${f}`);
+    assert.ok(npy.length >= 14, `expected the .npy cross-check files, found ${npy.length}`);
+    // Both manifests are hash-verified here, never regenerated: the golden
+    // census and the outside cross-check files must be byte for byte what
+    // they were written as (lab/tensors-npy-gen.py writes the .npy side).
+    for (const [dir, names] of [
+      ["golden", golden],
+      ["npy", npy],
+    ]) {
+      const sums = readFileSync(join(TESTS_DIR, "fixtures", dir, "SHA256SUMS"), "utf8")
+        .split("\n")
+        .filter((line) => line.trim() !== "")
+        .map((line) => {
+          const [hash, name] = line.split(/\s+/);
+          return [name, hash];
+        });
+      const byName = new Map(sums);
+      for (const f of names) {
+        const recorded = byName.get(f);
+        assert.ok(recorded, `the ${dir} manifest must record ${f}`);
+        const actual = createHash("sha256")
+          .update(readFileSync(join(TESTS_DIR, "fixtures", dir, f)))
+          .digest("hex");
+        assert.equal(actual, recorded, `the ${dir} fixture ${f} must match its recorded sha256`);
+      }
     }
   });
 });

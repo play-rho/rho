@@ -183,6 +183,32 @@ fn main() -> i32 {
     Ok(set) => s.isTrue("empty set reads empty", tensors.setLen(set) == 0),
     Err(_) => s.isTrue("empty set read refused", false),
   }
+
+  // -- UTF-8 names round-trip byte-exact, keeping their written order ----
+  let mut ub = tensors.setBuilder();
+  match tensors.addTensor[f64](ub, "layer/权重", handleOf[f64]([1.0], [1])) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("UTF-8 add 1 refused (${tensors.errMsg(e)})", false),
+  }
+  match tensors.addTensor[f64](ub, "αβγ", handleOf[f64]([2.0], [1])) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("UTF-8 add 2 refused (${tensors.errMsg(e)})", false),
+  }
+  match tensors.addTensor[f64](ub, "🚀-embed", handleOf[f64]([3.0], [1])) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("UTF-8 add 3 refused (${tensors.errMsg(e)})", false),
+  }
+  match tensors.readSet(tensors.writeSet(ub)) {
+    Ok(set) => {
+      s.isTrue(
+        "UTF-8 names round-trip in order",
+        tensors.setLen(set) == 3 && tensors.entryName(tensors.entryAt(set, 0)) == "layer/权重" &&
+          tensors.entryName(tensors.entryAt(set, 1)) == "αβγ" &&
+          tensors.entryName(tensors.entryAt(set, 2)) == "🚀-embed",
+      );
+    },
+    Err(e) => s.isTrue("UTF-8 set read refused (${tensors.errMsg(e)})", false),
+  }
   match tensors.readTensor[f64](tensors.writeSet(bs)) {
     Ok(_) => s.isTrue("two-record file must refuse readTensor", false),
     Err(e) => match e {
