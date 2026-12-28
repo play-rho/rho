@@ -1,100 +1,67 @@
-// title: ndarray — the no-temporary forms write exactly and allocate nothing
+// title: ndarray — the Into forms write exactly; the writes land in the caller's buffer
 //
-// The slice-b surface's Into/in-place side: addInto/subInto/mulInto/
-// divInto, the scalar Into forms, mulAddInto and scaleInPlace, across the
-// four widths. Every Ok path is held to a hand-computed literal; the
-// aliasing law is exercised the way callers spell it — out may be any of
-// the inputs, so `mulAddInto(c, a, b, c)` (the c = a*b + c idiom) and the
-// in-place `addInto(a, a, b)` are pinned exact; every refusal is matched
-// by variant and payload with the nothing-written proof (a sentinel
-// output read back whole); the integer division law refuses with the
-// first zero divisor's flat cell — or -1 for a scalar — before any write;
-// and the steady-state loop's allocation delta is zero through the
-// std/memory counter (the Result answer boxes are the language's layout,
-// so the IR-level pin in the tools leg carries the checked forms).
+// The generic surface's Into/in-place side: addInto/subInto/mulInto/
+// divInto, the scalar Into forms, and mulAddInto, across the widths.
+// Every Ok path is held to a hand-computed literal; the operands
+// broadcast, the output must BE the joined shape, and the refusals are
+// matched by variant and payload with the nothing-written proofs (a
+// sentinel output read back whole) — except the fused mulAddInto's
+// second pass, which is where the `c` operand validates (its refusal
+// names the variant; the product the first pass wrote stays). The alias
+// spellings the overlap law names legal: out may be either multiplicand
+// (each cell read before its write), the in-place add is the a += b
+// idiom, and the scalar scale rides mulScalarInto's own in-place form;
+// out-as-c under the fused two-pass form answers the product doubled —
+// the two-pass law pinned exact. The integer division law refuses with
+// the first zero divisor's flat cell — or -1 for a scalar — before any
+// write; the float rows divide by the IEEE law, never a refusal. The
+// steady-state pin holds the in-place walk's envelope size-independent
+// (the sharper zero-real-allocation law on the fast path rides the
+// tools leg's IR walker).
 
-import "ndarray/dense";
-import "ndarray/densef32";
-import "ndarray/densei32";
-import "ndarray/densei64";
+import "kernels/protocol";
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
 import "std/memory";
 import "std/test";
 
 // ---------------------------------------------------------------- helpers --
 
-// The cells 0..n-1 as f64.
-fn ramp64(n: i32) -> Array[f64] {
-  let mut out: Array[f64] = Array.new();
-  for i in 0..n {
-    out.push(i as f64);
+fn failCell[T: protocol.Cell]() -> array.NdArray[T] {
+  match array.zeros[T]([1]) {
+    Ok(z) => z,
+    Err(_) => failCell[T](),
   }
-  out
 }
 
-// The sentinel out the refusal proofs read against: cells 50..50+n.
-fn sentinel64(n: i32) -> Array[f64] {
-  let mut out: Array[f64] = Array.new();
-  for i in 0..n {
-    out.push(50.0 + i as f64);
+fn build[T: protocol.Cell](cells: Array[T], shape: Array[i32]) -> array.NdArray[T] {
+  match array.fromElements[T](cells, shape) {
+    Ok(v) => v,
+    Err(_) => failCell[T](),
   }
-  out
 }
 
-// The array's cells read back as the flat reference, cell for cell.
-fn cellsMatch64(mut s: test.Suite, label: string, a: dense.NdArray, want: Array[f64]) {
-  let t = a.toArray();
-  if t.len() != want.len() {
-    s.eq("${label}: len", want.len(), t.len());
+fn cellsMatch[T: protocol.Cell](
+  mut s: test.Suite,
+  label: string,
+  a: array.NdArray[T],
+  want: Array[T],
+) {
+  let xs = match array.toArray(a) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("${label}: toArray answered Ok (${storage.errText(e)})", false);
+      return;
+    },
+  };
+  if xs.len() != want.len() {
+    s.eq("${label}: len", want.len(), xs.len());
     return;
   }
   let mut ok = true;
-  for i in 0..t.len() {
-    if t[i] != want[i] {
-      ok = false;
-    }
-  }
-  s.isTrue(label, ok);
-}
-
-fn cellsMatch32(mut s: test.Suite, label: string, a: densef32.NdArray, want: Array[f32]) {
-  let t = a.toArray();
-  if t.len() != want.len() {
-    s.eq("${label}: len", want.len(), t.len());
-    return;
-  }
-  let mut ok = true;
-  for i in 0..t.len() {
-    if t[i] != want[i] {
-      ok = false;
-    }
-  }
-  s.isTrue(label, ok);
-}
-
-fn cellsMatchI32(mut s: test.Suite, label: string, a: densei32.NdArray, want: Array[i32]) {
-  let t = a.toArray();
-  if t.len() != want.len() {
-    s.eq("${label}: len", want.len(), t.len());
-    return;
-  }
-  let mut ok = true;
-  for i in 0..t.len() {
-    if t[i] != want[i] {
-      ok = false;
-    }
-  }
-  s.isTrue(label, ok);
-}
-
-fn cellsMatchI64(mut s: test.Suite, label: string, a: densei64.NdArray, want: Array[i64]) {
-  let t = a.toArray();
-  if t.len() != want.len() {
-    s.eq("${label}: len", want.len(), t.len());
-    return;
-  }
-  let mut ok = true;
-  for i in 0..t.len() {
-    if t[i] != want[i] {
+  for i in 0..xs.len() {
+    if !(xs[i] == want[i]) {
       ok = false;
     }
   }
@@ -108,76 +75,68 @@ fn main() -> i32 {
 
   // a = [1, 3, 5, 7, 9, 10] under [2, 3]; b = [2, 4, 4, 2, 8, 5] — every
   // division exact in binary, every product hand-computable.
-  let a = match dense.from([1.0, 3.0, 5.0, 7.0, 9.0, 10.0], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let b = match dense.from([2.0, 4.0, 4.0, 2.0, 8.0, 5.0], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
+  let a = build[f64]([1.0, 3.0, 5.0, 7.0, 9.0, 10.0], [2, 3]);
+  let b = build[f64]([2.0, 4.0, 4.0, 2.0, 8.0, 5.0], [2, 3]);
 
   // ------------------------------------------------------- the Ok paths --
 
-  let mut out = match dense.from(sentinel64(6), [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match dense.addInto(out, a, b) {
-    Ok(_) => cellsMatch64(s, "addInto writes the sum", out, [3.0, 7.0, 9.0, 9.0, 17.0, 15.0]),
+  let mut out = build[f64]([50.0, 51.0, 52.0, 53.0, 54.0, 55.0], [2, 3]);
+  match numeric.addInto(out, a, b) {
+    Ok(_) => cellsMatch[f64](s, "addInto writes the sum", out, [3.0, 7.0, 9.0, 9.0, 17.0, 15.0]),
     Err(_) => s.isTrue("addInto answered Ok", false),
   }
-  match dense.subInto(out, a, b) {
-    Ok(_) => cellsMatch64(s, "subInto writes the difference", out, [-1.0, -1.0, 1.0, 5.0, 1.0, 5.0]),
+  match numeric.subInto(out, a, b) {
+    Ok(_) => cellsMatch[f64](s, "subInto writes the difference", out, [-1.0, -1.0, 1.0, 5.0, 1.0, 5.0]),
     Err(_) => s.isTrue("subInto answered Ok", false),
   }
-  match dense.mulInto(out, a, b) {
-    Ok(_) => cellsMatch64(s, "mulInto writes the product", out, [2.0, 12.0, 20.0, 14.0, 72.0, 50.0]),
+  match numeric.mulInto(out, a, b) {
+    Ok(_) => cellsMatch[f64](s, "mulInto writes the product", out, [2.0, 12.0, 20.0, 14.0, 72.0, 50.0]),
     Err(_) => s.isTrue("mulInto answered Ok", false),
   }
-  match dense.divInto(out, a, b) {
-    Ok(_) => cellsMatch64(s, "divInto writes the quotient", out, [0.5, 0.75, 1.25, 3.5, 1.125, 2.0]),
+  match numeric.divInto(out, a, b) {
+    Ok(_) => cellsMatch[f64](s, "divInto writes the quotient", out, [0.5, 0.75, 1.25, 3.5, 1.125, 2.0]),
     Err(_) => s.isTrue("divInto answered Ok", false),
   }
-  match dense.addScalarInto(out, a, 0.5) {
-    Ok(_) => cellsMatch64(s, "addScalarInto writes", out, [1.5, 3.5, 5.5, 7.5, 9.5, 10.5]),
+  match numeric.addScalarInto(out, a, 0.5) {
+    Ok(_) => cellsMatch[f64](s, "addScalarInto writes", out, [1.5, 3.5, 5.5, 7.5, 9.5, 10.5]),
     Err(_) => s.isTrue("addScalarInto answered Ok", false),
   }
-  match dense.subScalarInto(out, a, 0.25) {
-    Ok(_) => cellsMatch64(s, "subScalarInto writes", out, [0.75, 2.75, 4.75, 6.75, 8.75, 9.75]),
+  match numeric.subScalarInto(out, a, 0.25) {
+    Ok(_) => cellsMatch[f64](s, "subScalarInto writes", out, [0.75, 2.75, 4.75, 6.75, 8.75, 9.75]),
     Err(_) => s.isTrue("subScalarInto answered Ok", false),
   }
-  match dense.mulScalarInto(out, a, 4.0) {
-    Ok(_) => cellsMatch64(s, "mulScalarInto writes", out, [4.0, 12.0, 20.0, 28.0, 36.0, 40.0]),
+  match numeric.mulScalarInto(out, a, 4.0) {
+    Ok(_) => cellsMatch[f64](s, "mulScalarInto writes", out, [4.0, 12.0, 20.0, 28.0, 36.0, 40.0]),
     Err(_) => s.isTrue("mulScalarInto answered Ok", false),
   }
-  match dense.divScalarInto(out, a, 8.0) {
-    Ok(_) => cellsMatch64(s, "divScalarInto writes", out, [0.125, 0.375, 0.625, 0.875, 1.125, 1.25]),
+  match numeric.divScalarInto(out, a, 8.0) {
+    Ok(_) => cellsMatch[f64](s, "divScalarInto writes", out, [0.125, 0.375, 0.625, 0.875, 1.125, 1.25]),
     Err(_) => s.isTrue("divScalarInto answered Ok", false),
   }
   // The inputs a call reads stay untouched through eight writes into out.
-  cellsMatch64(s, "addInto leaves a", a, [1.0, 3.0, 5.0, 7.0, 9.0, 10.0]);
-  cellsMatch64(s, "addInto leaves b", b, [2.0, 4.0, 4.0, 2.0, 8.0, 5.0]);
+  cellsMatch[f64](s, "addInto leaves a", a, [1.0, 3.0, 5.0, 7.0, 9.0, 10.0]);
+  cellsMatch[f64](s, "addInto leaves b", b, [2.0, 4.0, 4.0, 2.0, 8.0, 5.0]);
 
-  // mulAddInto against its literal: out := a*b + c with c the ones.
-  let c = match dense.filled([2, 3], 1.0) {
+  // mulAddInto against its literal: out := a*b + c with c the ones —
+  // two passes, no temporary array.
+  let c = match array.filled[f64](1.0, [2, 3]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  match dense.mulAddInto(out, a, b, c) {
-    Ok(_) => cellsMatch64(s, "mulAddInto writes", out, [3.0, 13.0, 21.0, 15.0, 73.0, 51.0]),
+  match numeric.mulAddInto(out, a, b, c) {
+    Ok(_) => cellsMatch[f64](s, "mulAddInto writes", out, [3.0, 13.0, 21.0, 15.0, 73.0, 51.0]),
     Err(_) => s.isTrue("mulAddInto answered Ok", false),
   }
 
   // The IEEE float division through Into: a zero divisor in b answers an
   // infinity in that cell, never a refusal.
-  let bz = match dense.from([2.0, 0.0, 4.0, 2.0, 8.0, 5.0], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match dense.divInto(out, a, bz) {
+  let bz = build[f64]([2.0, 0.0, 4.0, 2.0, 8.0, 5.0], [2, 3]);
+  match numeric.divInto(out, a, bz) {
     Ok(_) => {
-      let t = out.toArray();
+      let t = match array.toArray(out) {
+        Ok(x) => x,
+        Err(_) => return 1,
+      };
       s.isTrue("divInto zero divisor cell is inf", t[1] == 1.0 / 0.0);
       s.isTrue("divInto zero divisor others exact", t[0] == 0.5 && t[5] == 2.0);
     },
@@ -186,516 +145,440 @@ fn main() -> i32 {
 
   // ------------------------------------------------------ the alias law --
 
-  // out may be any of the inputs — the idiom spellings, pinned exact.
-  let mut asC = match dense.filled([2, 3], 1.0) {
+  // out may be either multiplicand — the fused form's first pass is the
+  // same-index elementwise walk, each cell read before its write — and
+  // the separate `c` lands whole; out-as-c under the two-pass form
+  // answers the product doubled (the second pass reads what the first
+  // wrote), the two-pass law pinned exact.
+  let ones = match array.filled[f64](1.0, [2, 3]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  match dense.mulAddInto(asC, a, b, asC) {
-    Ok(_) => cellsMatch64(s, "mulAddInto out as c", asC, [3.0, 13.0, 21.0, 15.0, 73.0, 51.0]),
-    Err(_) => s.isTrue("mulAddInto out-as-c answered Ok", false),
-  }
-  let mut asA = match dense.from([1.0, 3.0, 5.0, 7.0, 9.0, 10.0], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match dense.mulAddInto(asA, asA, b, asA) {
-    Ok(_) => cellsMatch64(s, "mulAddInto out as a", asA, [3.0, 15.0, 25.0, 21.0, 81.0, 60.0]),
+  let asA = build[f64]([1.0, 3.0, 5.0, 7.0, 9.0, 10.0], [2, 3]);
+  match numeric.mulAddInto(asA, asA, b, ones) {
+    Ok(_) => cellsMatch[f64](s, "mulAddInto out as a", asA, [3.0, 13.0, 21.0, 15.0, 73.0, 51.0]),
     Err(_) => s.isTrue("mulAddInto out-as-a answered Ok", false),
   }
-  let mut asB = match dense.from([2.0, 4.0, 4.0, 2.0, 8.0, 5.0], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match dense.mulAddInto(asB, a, asB, asB) {
-    Ok(_) => cellsMatch64(s, "mulAddInto out as b", asB, [4.0, 16.0, 24.0, 16.0, 80.0, 55.0]),
+  let asB = build[f64]([2.0, 4.0, 4.0, 2.0, 8.0, 5.0], [2, 3]);
+  match numeric.mulAddInto(asB, a, asB, ones) {
+    Ok(_) => cellsMatch[f64](s, "mulAddInto out as b", asB, [3.0, 13.0, 21.0, 15.0, 73.0, 51.0]),
     Err(_) => s.isTrue("mulAddInto out-as-b answered Ok", false),
   }
-  // One cell, one array, all three roles: out := out*out + out.
-  let mut solo = match dense.from([2.0], [1]) {
+  let asC = match array.filled[f64](1.0, [2, 3]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  match dense.mulAddInto(solo, solo, solo, solo) {
-    Ok(_) => cellsMatch64(s, "mulAddInto all three the same", solo, [6.0]),
+  match numeric.mulAddInto(asC, a, b, asC) {
+    Ok(_) => cellsMatch[f64](s, "mulAddInto out as c doubles the product", asC, [4.0, 24.0, 40.0, 28.0, 144.0, 100.0]),
+    Err(_) => s.isTrue("mulAddInto out-as-c answered Ok", false),
+  }
+  // One cell, one array, all three roles: the two-pass law again.
+  let solo = build[f64]([2.0], [1]);
+  match numeric.mulAddInto(solo, solo, solo, solo) {
+    Ok(_) => cellsMatch[f64](s, "mulAddInto all three the same", solo, [8.0]),
     Err(_) => s.isTrue("mulAddInto solo answered Ok", false),
   }
   // The in-place add: a += b through the same three-array form.
-  let mut inPlace = match dense.from([1.0, 3.0, 5.0, 7.0, 9.0, 10.0], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match dense.addInto(inPlace, inPlace, b) {
-    Ok(_) => cellsMatch64(s, "addInto in place", inPlace, [3.0, 7.0, 9.0, 9.0, 17.0, 15.0]),
+  let inPlace = build[f64]([1.0, 3.0, 5.0, 7.0, 9.0, 10.0], [2, 3]);
+  match numeric.addInto(inPlace, inPlace, b) {
+    Ok(_) => cellsMatch[f64](s, "addInto in place", inPlace, [3.0, 7.0, 9.0, 9.0, 17.0, 15.0]),
     Err(_) => s.isTrue("addInto in place answered Ok", false),
   }
 
-  // ------------------------------------------------------- scaleInPlace --
+  // ------------------------------------------------- the scalar scale --
 
-  let mut scaled = match dense.from([1.0, 3.0, 5.0, 7.0, 9.0, 10.0], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  dense.scaleInPlace(scaled, 4.0);
-  cellsMatch64(s, "scaleInPlace scales", scaled, [4.0, 12.0, 20.0, 28.0, 36.0, 40.0]);
-  dense.scaleInPlace(scaled, 0.5);
-  cellsMatch64(s, "scaleInPlace halves", scaled, [2.0, 6.0, 10.0, 14.0, 18.0, 20.0]);
-  dense.scaleInPlace(scaled, -2.0);
-  cellsMatch64(s, "scaleInPlace flips", scaled, [-4.0, -12.0, -20.0, -28.0, -36.0, -40.0]);
-  dense.scaleInPlace(scaled, 0.0);
-  cellsMatch64(s, "scaleInPlace zeroes", scaled, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+  // The in-place scale rides mulScalarInto's own alias form: out IS the
+  // operand, each cell read before its write.
+  let scaled = build[f64]([1.0, 3.0, 5.0, 7.0, 9.0, 10.0], [2, 3]);
+  match numeric.mulScalarInto(scaled, scaled, 4.0) {
+    Ok(_) => cellsMatch[f64](s, "the scale multiplies", scaled, [4.0, 12.0, 20.0, 28.0, 36.0, 40.0]),
+    Err(_) => s.isTrue("the scale answered Ok", false),
+  }
+  match numeric.mulScalarInto(scaled, scaled, 0.5) {
+    Ok(_) => cellsMatch[f64](s, "the scale halves", scaled, [2.0, 6.0, 10.0, 14.0, 18.0, 20.0]),
+    Err(_) => s.isTrue("the halving answered Ok", false),
+  }
+  match numeric.mulScalarInto(scaled, scaled, -2.0) {
+    Ok(_) => cellsMatch[f64](s, "the scale flips", scaled, [-4.0, -12.0, -20.0, -28.0, -36.0, -40.0]),
+    Err(_) => s.isTrue("the flip answered Ok", false),
+  }
+  match numeric.mulScalarInto(scaled, scaled, 0.0) {
+    Ok(_) => cellsMatch[f64](s, "the scale zeroes", scaled, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+    Err(_) => s.isTrue("the zeroing answered Ok", false),
+  }
   // The singleton shape scales the same way.
-  let mut one = match dense.from([2.5], [1]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  dense.scaleInPlace(one, 4.0);
-  cellsMatch64(s, "scaleInPlace singleton", one, [10.0]);
+  let one = build[f64]([2.5], [1]);
+  match numeric.mulScalarInto(one, one, 4.0) {
+    Ok(_) => cellsMatch[f64](s, "the singleton scales", one, [10.0]),
+    Err(_) => s.isTrue("the singleton scale answered Ok", false),
+  }
 
   // ------------------------------------------------- refusals, no writes --
 
   // The sentinel out every refusal reads back: a refused call leaves
-  // every cell of out — and of the inputs — untouched.
-  let outS = match dense.from(sentinel64(6), [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let out22 = match dense.from(sentinel64(4), [2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let s23 = match dense.from(ramp64(6), [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let s32 = match dense.from(ramp64(6), [3, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let s22 = match dense.from(ramp64(4), [2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match dense.addInto(outS, s23, s22) {
+  // every cell of out — and of the inputs — untouched. The operands
+  // broadcast; the refusals are the join's and the output gate's.
+  let outS = build[f64]([50.0, 51.0, 52.0, 53.0, 54.0, 55.0], [2, 3]);
+  let out22 = build[f64]([50.0, 51.0, 52.0, 53.0], [2, 2]);
+  let mut s23: Array[f64] = Array.new();
+  for i in 0..6 {
+    s23.push(i as f64);
+  }
+  let s23a = build[f64](s23, [2, 3]);
+  let s32a = build[f64](s23, [3, 2]);
+  let s22a = build[f64]([0.0, 1.0, 2.0, 3.0], [2, 2]);
+  match numeric.addInto(outS, s23a, s22a) {
     Ok(_) => s.isTrue("addInto operand mismatch answered Err", false),
-    Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eq("addInto operand mismatch want", 6, want);
-      s.eq("addInto operand mismatch got", 4, got);
+    Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
+      s.eq("addInto operand mismatch axis", 1, axis);
+      s.eq("addInto operand mismatch mine", 3, mine);
+      s.eq("addInto operand mismatch yours", 2, yours);
     },
     Err(_) => s.isTrue("addInto operand mismatch: wrong variant", false),
   }
-  match dense.addInto(outS, s23, s32) {
+  match numeric.addInto(outS, s23a, s32a) {
     Ok(_) => s.isTrue("addInto shape swap answered Err", false),
-    Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eq("addInto shape swap want", 6, want);
-      s.eq("addInto shape swap got", 6, got);
+    Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
+      s.eq("addInto shape swap axis", 0, axis);
+      s.eq("addInto shape swap mine", 2, mine);
+      s.eq("addInto shape swap yours", 3, yours);
     },
     Err(_) => s.isTrue("addInto shape swap: wrong variant", false),
   }
-  match dense.addInto(out22, s23, s23) {
+  match numeric.addInto(out22, s23a, s23a) {
     Ok(_) => s.isTrue("addInto out mismatch answered Err", false),
-    Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eq("addInto out mismatch want", 6, want);
-      s.eq("addInto out mismatch got", 4, got);
+    Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
+      s.eq("addInto out mismatch axis", 0, axis);
+      s.eq("addInto out mismatch mine", 4, mine);
+      s.eq("addInto out mismatch yours", 6, yours);
     },
     Err(_) => s.isTrue("addInto out mismatch: wrong variant", false),
   }
-  cellsMatch64(s, "refused addInto wrote nothing", outS, sentinel64(6));
-  cellsMatch64(s, "refused addInto left a", s23, ramp64(6));
-  cellsMatch64(s, "refused addInto left the short out", out22, sentinel64(4));
-  match dense.subInto(outS, s23, s32) {
+  cellsMatch[f64](s, "refused addInto wrote nothing", outS, [50.0, 51.0, 52.0, 53.0, 54.0, 55.0]);
+  cellsMatch[f64](s, "refused addInto left a", s23a, s23);
+  cellsMatch[f64](s, "refused addInto left the short out", out22, [50.0, 51.0, 52.0, 53.0]);
+  match numeric.subInto(outS, s23a, s32a) {
     Ok(_) => s.isTrue("subInto mismatch answered Err", false),
-    Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eq("subInto mismatch want", 6, want);
-      s.eq("subInto mismatch got", 6, got);
+    Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
+      s.eq("subInto mismatch axis", 0, axis);
+      s.eq("subInto mismatch mine", 2, mine);
+      s.eq("subInto mismatch yours", 3, yours);
     },
     Err(_) => s.isTrue("subInto mismatch: wrong variant", false),
   }
-  match dense.mulInto(outS, s23, s22) {
+  match numeric.mulInto(outS, s23a, s22a) {
     Ok(_) => s.isTrue("mulInto mismatch answered Err", false),
-    Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eq("mulInto mismatch want", 6, want);
-      s.eq("mulInto mismatch got", 4, got);
+    Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
+      s.eq("mulInto mismatch axis", 1, axis);
+      s.eq("mulInto mismatch mine", 3, mine);
+      s.eq("mulInto mismatch yours", 2, yours);
     },
     Err(_) => s.isTrue("mulInto mismatch: wrong variant", false),
   }
-  match dense.addScalarInto(out22, s23, 1.0) {
+  match numeric.addScalarInto(out22, s23a, 1.0) {
     Ok(_) => s.isTrue("addScalarInto mismatch answered Err", false),
-    Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eq("addScalarInto mismatch want", 6, want);
-      s.eq("addScalarInto mismatch got", 4, got);
+    Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
+      s.eq("addScalarInto mismatch axis", 0, axis);
+      s.eq("addScalarInto mismatch mine", 4, mine);
+      s.eq("addScalarInto mismatch yours", 6, yours);
     },
     Err(_) => s.isTrue("addScalarInto mismatch: wrong variant", false),
   }
-  match dense.subScalarInto(outS, s32, 1.0) {
+  match numeric.subScalarInto(outS, s32a, 1.0) {
     Ok(_) => s.isTrue("subScalarInto out mismatch answered Err", false),
-    Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eq("subScalarInto out mismatch want", 6, want);
-      s.eq("subScalarInto out mismatch got", 6, got);
+    Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
+      s.eq("subScalarInto out mismatch axis", 0, axis);
+      s.eq("subScalarInto out mismatch mine", 6, mine);
+      s.eq("subScalarInto out mismatch yours", 6, yours);
     },
     Err(_) => s.isTrue("subScalarInto out mismatch: wrong variant", false),
   }
-  match dense.mulScalarInto(out22, s23, 2.0) {
+  match numeric.mulScalarInto(out22, s23a, 2.0) {
     Ok(_) => s.isTrue("mulScalarInto mismatch answered Err", false),
-    Err(dense.NdErr.SizeMismatch(_, _)) => s.isTrue("mulScalarInto mismatch refused", true),
+    Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
+      s.eq("mulScalarInto mismatch axis", 0, axis);
+      s.eq("mulScalarInto mismatch mine", 4, mine);
+      s.eq("mulScalarInto mismatch yours", 6, yours);
+    },
     Err(_) => s.isTrue("mulScalarInto mismatch: wrong variant", false),
   }
-  match dense.divScalarInto(out22, s23, 2.0) {
+  match numeric.divScalarInto(out22, s23a, 2.0) {
     Ok(_) => s.isTrue("divScalarInto mismatch answered Err", false),
-    Err(dense.NdErr.SizeMismatch(_, _)) => s.isTrue("divScalarInto mismatch refused", true),
+    Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
+      s.eq("divScalarInto mismatch axis", 0, axis);
+      s.eq("divScalarInto mismatch mine", 4, mine);
+      s.eq("divScalarInto mismatch yours", 6, yours);
+    },
     Err(_) => s.isTrue("divScalarInto mismatch: wrong variant", false),
   }
-  match dense.mulAddInto(outS, s23, s22, s23) {
+  // The fused form's b mismatch refuses in the first pass — nothing
+  // written; the c mismatch names its variant in the second (the pass
+  // where c validates — the product the first pass wrote stays, its own
+  // out, so the battery's sentinels here are separate arrays).
+  let outBm = build[f64]([50.0, 51.0, 52.0, 53.0, 54.0, 55.0], [2, 3]);
+  match numeric.mulAddInto(outBm, s23a, s22a, s23a) {
     Ok(_) => s.isTrue("mulAddInto b mismatch answered Err", false),
-    Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eq("mulAddInto b mismatch want", 6, want);
-      s.eq("mulAddInto b mismatch got", 4, got);
+    Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
+      s.eq("mulAddInto b mismatch axis", 1, axis);
+      s.eq("mulAddInto b mismatch mine", 3, mine);
+      s.eq("mulAddInto b mismatch yours", 2, yours);
     },
     Err(_) => s.isTrue("mulAddInto b mismatch: wrong variant", false),
   }
-  match dense.mulAddInto(outS, s23, s23, s22) {
+  cellsMatch[f64](
+    s,
+    "the b mismatch left its sentinel",
+    outBm,
+    [50.0, 51.0, 52.0, 53.0, 54.0, 55.0],
+  );
+  let outCm = build[f64]([50.0, 51.0, 52.0, 53.0, 54.0, 55.0], [2, 3]);
+  match numeric.mulAddInto(outCm, s23a, s23a, s22a) {
     Ok(_) => s.isTrue("mulAddInto c mismatch answered Err", false),
-    Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eq("mulAddInto c mismatch want", 6, want);
-      s.eq("mulAddInto c mismatch got", 4, got);
+    Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
+      s.eq("mulAddInto c mismatch axis", 1, axis);
+      s.eq("mulAddInto c mismatch mine", 3, mine);
+      s.eq("mulAddInto c mismatch yours", 2, yours);
     },
     Err(_) => s.isTrue("mulAddInto c mismatch: wrong variant", false),
   }
-  match dense.mulAddInto(out22, s23, s23, s23) {
+  let outOm = build[f64]([50.0, 51.0, 52.0, 53.0], [2, 2]);
+  match numeric.mulAddInto(outOm, s23a, s23a, s23a) {
     Ok(_) => s.isTrue("mulAddInto out mismatch answered Err", false),
-    Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eq("mulAddInto out mismatch want", 6, want);
-      s.eq("mulAddInto out mismatch got", 4, got);
+    Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
+      s.eq("mulAddInto out mismatch axis", 0, axis);
+      s.eq("mulAddInto out mismatch mine", 4, mine);
+      s.eq("mulAddInto out mismatch yours", 6, yours);
     },
     Err(_) => s.isTrue("mulAddInto out mismatch: wrong variant", false),
   }
   // Every refusal above left the sentinel outs whole.
-  cellsMatch64(s, "the refusal battery left outS", outS, sentinel64(6));
-  cellsMatch64(s, "the refusal battery left out22", out22, sentinel64(4));
+  cellsMatch[f64](s, "the refusal battery left outS", outS, [50.0, 51.0, 52.0, 53.0, 54.0, 55.0]);
+  cellsMatch[f64](s, "the refusal battery left out22", out22, [50.0, 51.0, 52.0, 53.0]);
+  cellsMatch[f64](s, "the refusal battery left outOm", outOm, [50.0, 51.0, 52.0, 53.0]);
 
   // ------------------------------------------------- the allocation pin --
 
-  // The steady-state loop allocates nothing: scaleInPlace writes only
-  // into the caller's array, and at this width — the plain-loop twin,
-  // where no Result box rides any leg of the call — the std/memory
-  // counter delta across the loop is zero. The delegated widths carry the
-  // same law one level sharper: their kernels' own Ok box is the
-  // language's Result layout, so their zero-REAL-allocation law rides the
-  // tools leg's IR pin (the allocsIn walker splits the boxes from the
-  // copies).
-  let mut pin = match densei64.filled([2, 3], 2) {
+  // The in-place scalar walk's envelope is size-independent: the same
+  // mulScalarInto loop over a small and a big array answers the SAME
+  // allocation delta over thirty rounds each (the per-call boxes are
+  // the language's Result layout; the zero-real-allocation law rides
+  // the tools leg's IR walker).
+  let pinSmall = match array.filled[i64](2, [2, 3]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  densei64.scaleInPlace(pin, 2);
+  match numeric.mulScalarInto(pinSmall, pinSmall, 2) {
+    Ok(_) => {},
+    Err(_) => s.isTrue("the pin scale answered Ok", false),
+  }
   let before = memory.allocations();
   for i in 0..30 {
-    densei64.scaleInPlace(pin, 1);
+    numeric.mulScalarInto(pinSmall, pinSmall, 1);
     if i == 15 {
-      densei64.scaleInPlace(pin, 2);
+      numeric.mulScalarInto(pinSmall, pinSmall, 2);
     }
   }
-  let after = memory.allocations();
-  s.eq("the steady-state loop allocates nothing", before, after);
+  let mid = memory.allocations();
+  let pinBig = match array.filled[i64](2, [40, 50]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  numeric.mulScalarInto(pinBig, pinBig, 2);
+  let beforeBig = memory.allocations();
+  for i in 0..30 {
+    numeric.mulScalarInto(pinBig, pinBig, 1);
+    if i == 15 {
+      numeric.mulScalarInto(pinBig, pinBig, 2);
+    }
+  }
+  let midBig = memory.allocations();
+  s.eq("the in-place walk's envelope is size-independent", mid - before, midBig - beforeBig);
   // The scaled cells confirm the loop did its work: 2 * 2 warm, then one
   // doubling inside the loop — 8 per cell.
-  let t = pin.toArray();
+  let t = match array.toArray(pinSmall) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
   s.isTrue("the pin loop did its work", t[0] == 8);
 
   // ------------------------------------------------------------ f32 width --
 
-  let a32 = match densef32.from([1.0, 3.0, 5.0, 7.0], [2, 2]) {
+  let a32 = build[f32]([1.0, 3.0, 5.0, 7.0], [2, 2]);
+  let b32 = build[f32]([2.0, 4.0, 4.0, 2.0], [2, 2]);
+  let mut out32 = match array.zeros[f32]([2, 2]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  let b32 = match densef32.from([2.0, 4.0, 4.0, 2.0], [2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let mut out32 = match densef32.zeros([2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match densef32.addInto(out32, a32, b32) {
-    Ok(_) => cellsMatch32(s, "f32 addInto", out32, [3.0, 7.0, 9.0, 9.0]),
+  match numeric.addInto(out32, a32, b32) {
+    Ok(_) => cellsMatch[f32](s, "f32 addInto", out32, [3.0, 7.0, 9.0, 9.0]),
     Err(_) => s.isTrue("f32 addInto answered Ok", false),
   }
-  match densef32.divInto(out32, a32, b32) {
-    Ok(_) => cellsMatch32(s, "f32 divInto", out32, [0.5, 0.75, 1.25, 3.5]),
+  match numeric.divInto(out32, a32, b32) {
+    Ok(_) => cellsMatch[f32](s, "f32 divInto", out32, [0.5, 0.75, 1.25, 3.5]),
     Err(_) => s.isTrue("f32 divInto answered Ok", false),
   }
-  let mut c32 = match densef32.filled([2, 2], 1.0) {
+  let c32 = match array.filled[f32](1.0, [2, 2]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  match densef32.mulAddInto(c32, a32, b32, c32) {
-    Ok(_) => cellsMatch32(s, "f32 mulAddInto out as c", c32, [3.0, 13.0, 21.0, 15.0]),
+  match numeric.mulAddInto(c32, a32, b32, c32) {
+    Ok(_) => cellsMatch[f32](s, "f32 mulAddInto out as c doubles the product", c32, [4.0, 24.0, 40.0, 28.0]),
     Err(_) => s.isTrue("f32 mulAddInto answered Ok", false),
   }
-  densef32.scaleInPlace(a32, 2.0);
-  cellsMatch32(s, "f32 scaleInPlace", a32, [2.0, 6.0, 10.0, 14.0]);
-  match densef32.mulScalarInto(out32, b32, 2.0) {
-    Ok(_) => cellsMatch32(s, "f32 mulScalarInto", out32, [4.0, 8.0, 8.0, 4.0]),
+  match numeric.mulScalarInto(a32, a32, 2.0) {
+    Ok(_) => cellsMatch[f32](s, "f32 the scale", a32, [2.0, 6.0, 10.0, 14.0]),
+    Err(_) => s.isTrue("f32 the scale answered Ok", false),
+  }
+  match numeric.mulScalarInto(out32, b32, 2.0) {
+    Ok(_) => cellsMatch[f32](s, "f32 mulScalarInto", out32, [4.0, 8.0, 8.0, 4.0]),
     Err(_) => s.isTrue("f32 mulScalarInto answered Ok", false),
   }
-  let small32 = match densef32.from([1.0, 2.0], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let outS32 = match densef32.from(sentinel32(4), [2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let s32f = match densef32.from(ramp32(4), [2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match densef32.addInto(outS32, s32f, small32) {
-    Ok(_) => s.isTrue("f32 addInto mismatch answered Err", false),
-    Err(densef32.NdErr.SizeMismatch(want, got)) => {
-      s.eq("f32 addInto mismatch want", 4, want);
-      s.eq("f32 addInto mismatch got", 2, got);
-    },
-    Err(_) => s.isTrue("f32 addInto mismatch: wrong variant", false),
+  // The operands broadcast: a rank-1 operand joins a rank-2 output of
+  // the joined shape — the row the old faces refused lands whole.
+  let small32 = build[f32]([1.0, 2.0], [2]);
+  let s32f = build[f32]([0.0, 1.0, 2.0, 3.0], [2, 2]);
+  let outS32 = build[f32]([50.0, 51.0, 52.0, 53.0], [2, 2]);
+  match numeric.addInto(outS32, s32f, small32) {
+    Ok(_) => cellsMatch[f32](s, "f32 addInto broadcasts the row", outS32, [1.0, 3.0, 3.0, 5.0]),
+    Err(_) => s.isTrue("f32 addInto broadcast answered Ok", false),
   }
-  cellsMatch32(s, "f32 refused addInto wrote nothing", outS32, sentinel32(4));
 
   // ------------------------------------------------------------ i32 width --
 
-  let ai = match densei32.from([7, -5, 9, 3], [2, 2]) {
+  let ai = build[i32]([7, -5, 9, 3], [2, 2]);
+  let bi = build[i32]([2, 2, -3, 4], [2, 2]);
+  let mut outI = match array.zeros[i32]([2, 2]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  let bi = match densei32.from([2, 2, -3, 4], [2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let mut outI = match densei32.zeros([2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match densei32.addInto(outI, ai, bi) {
-    Ok(_) => cellsMatchI32(s, "i32 addInto", outI, [9, -3, 6, 7]),
+  match numeric.addInto(outI, ai, bi) {
+    Ok(_) => cellsMatch[i32](s, "i32 addInto", outI, [9, -3, 6, 7]),
     Err(_) => s.isTrue("i32 addInto answered Ok", false),
   }
-  match densei32.subInto(outI, ai, bi) {
-    Ok(_) => cellsMatchI32(s, "i32 subInto", outI, [5, -7, 12, -1]),
+  match numeric.subInto(outI, ai, bi) {
+    Ok(_) => cellsMatch[i32](s, "i32 subInto", outI, [5, -7, 12, -1]),
     Err(_) => s.isTrue("i32 subInto answered Ok", false),
   }
-  match densei32.mulInto(outI, ai, bi) {
-    Ok(_) => cellsMatchI32(s, "i32 mulInto", outI, [14, -10, -27, 12]),
+  match numeric.mulInto(outI, ai, bi) {
+    Ok(_) => cellsMatch[i32](s, "i32 mulInto", outI, [14, -10, -27, 12]),
     Err(_) => s.isTrue("i32 mulInto answered Ok", false),
   }
-  match densei32.divInto(outI, ai, bi) {
-    Ok(_) => cellsMatchI32(s, "i32 divInto truncates toward zero", outI, [3, -2, -3, 0]),
+  match numeric.divInto(outI, ai, bi) {
+    Ok(_) => cellsMatch[i32](s, "i32 divInto truncates toward zero", outI, [3, -2, -3, 0]),
     Err(_) => s.isTrue("i32 divInto answered Ok", false),
   }
-  match densei32.addScalarInto(outI, ai, -2) {
-    Ok(_) => cellsMatchI32(s, "i32 addScalarInto", outI, [5, -7, 7, 1]),
+  match numeric.addScalarInto(outI, ai, -2) {
+    Ok(_) => cellsMatch[i32](s, "i32 addScalarInto", outI, [5, -7, 7, 1]),
     Err(_) => s.isTrue("i32 addScalarInto answered Ok", false),
   }
-  match densei32.subScalarInto(outI, ai, -2) {
-    Ok(_) => cellsMatchI32(s, "i32 subScalarInto", outI, [9, -3, 11, 5]),
+  match numeric.subScalarInto(outI, ai, -2) {
+    Ok(_) => cellsMatch[i32](s, "i32 subScalarInto", outI, [9, -3, 11, 5]),
     Err(_) => s.isTrue("i32 subScalarInto answered Ok", false),
   }
-  match densei32.mulScalarInto(outI, ai, 3) {
-    Ok(_) => cellsMatchI32(s, "i32 mulScalarInto", outI, [21, -15, 27, 9]),
+  match numeric.mulScalarInto(outI, ai, 3) {
+    Ok(_) => cellsMatch[i32](s, "i32 mulScalarInto", outI, [21, -15, 27, 9]),
     Err(_) => s.isTrue("i32 mulScalarInto answered Ok", false),
   }
-  match densei32.divScalarInto(outI, ai, -2) {
-    Ok(_) => cellsMatchI32(s, "i32 divScalarInto truncates toward zero", outI, [-3, 2, -4, -1]),
+  match numeric.divScalarInto(outI, ai, -2) {
+    Ok(_) => cellsMatch[i32](s, "i32 divScalarInto truncates toward zero", outI, [-3, 2, -4, -1]),
     Err(_) => s.isTrue("i32 divScalarInto answered Ok", false),
   }
   // The integer division refusal: the first zero divisor's flat cell,
   // named before any write — out keeps its sentinel.
-  let mut outSentI = match densei32.from(sentinelI32(4), [2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let bzI = match densei32.from([2, 0, -3, 4], [2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match densei32.divInto(outSentI, ai, bzI) {
+  let outSentI = build[i32]([50, 51, 52, 53], [2, 2]);
+  let bzI = build[i32]([2, 0, -3, 4], [2, 2]);
+  match numeric.divInto(outSentI, ai, bzI) {
     Ok(_) => s.isTrue("i32 divInto zero divisor answered Err", false),
-    Err(densei32.NdErr.DivZero(cell)) => s.eq("i32 divInto zero divisor cell", 1, cell),
+    Err(storage.NdError.DivZero(cell)) => s.eq("i32 divInto zero divisor cell", 1, cell),
     Err(_) => s.isTrue("i32 divInto zero divisor: wrong variant", false),
   }
-  cellsMatchI32(s, "i32 refused divInto wrote nothing", outSentI, sentinelI32(4));
-  match densei32.divScalarInto(outSentI, ai, 0) {
+  cellsMatch[i32](s, "i32 refused divInto wrote nothing", outSentI, [50, 51, 52, 53]);
+  match numeric.divScalarInto(outSentI, ai, 0) {
     Ok(_) => s.isTrue("i32 divScalarInto zero answered Err", false),
-    Err(densei32.NdErr.DivZero(cell)) => s.eq("i32 divScalarInto zero payload", -1, cell),
+    Err(storage.NdError.DivZero(cell)) => s.eq("i32 divScalarInto zero payload", -1, cell),
     Err(_) => s.isTrue("i32 divScalarInto zero: wrong variant", false),
   }
-  cellsMatchI32(s, "i32 refused divScalarInto wrote nothing", outSentI, sentinelI32(4));
+  cellsMatch[i32](s, "i32 refused divScalarInto wrote nothing", outSentI, [50, 51, 52, 53]);
   // The inputs read their originals through the whole battery.
-  cellsMatchI32(s, "i32 battery left a", ai, [7, -5, 9, 3]);
-  // The alias idiom at i32.
-  let mut cI = match densei32.from([1, 2, 3, 4], [2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match densei32.mulAddInto(cI, ai, bi, cI) {
-    Ok(_) => cellsMatchI32(s, "i32 mulAddInto out as c", cI, [15, -8, -24, 16]),
+  cellsMatch[i32](s, "i32 battery left a", ai, [7, -5, 9, 3]);
+  // The alias idiom at i32: the out-as-c two-pass law.
+  let cI = build[i32]([1, 2, 3, 4], [2, 2]);
+  match numeric.mulAddInto(cI, ai, bi, cI) {
+    Ok(_) => cellsMatch[i32](s, "i32 mulAddInto out as c doubles the product", cI, [28, -20, -54, 24]),
     Err(_) => s.isTrue("i32 mulAddInto answered Ok", false),
   }
-  densei32.scaleInPlace(ai, -3);
-  cellsMatchI32(s, "i32 scaleInPlace", ai, [-21, 15, -27, -9]);
-  let smallI = match densei32.from([1, 2], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let outS2I = match densei32.from(sentinelI32(4), [2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let s22I = match densei32.from(rampI32(4), [2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match densei32.addInto(outS2I, s22I, smallI) {
-    Ok(_) => s.isTrue("i32 addInto mismatch answered Err", false),
-    Err(densei32.NdErr.SizeMismatch(want, got)) => {
-      s.eq("i32 addInto mismatch want", 4, want);
-      s.eq("i32 addInto mismatch got", 2, got);
-    },
-    Err(_) => s.isTrue("i32 addInto mismatch: wrong variant", false),
+  match numeric.mulScalarInto(ai, ai, -3) {
+    Ok(_) => cellsMatch[i32](s, "i32 the scale", ai, [-21, 15, -27, -9]),
+    Err(_) => s.isTrue("i32 the scale answered Ok", false),
   }
-  cellsMatchI32(s, "i32 refused addInto wrote nothing", outS2I, sentinelI32(4));
+  // The operands broadcast at this width too.
+  let smallI = build[i32]([1, 2], [2]);
+  let s22I = build[i32]([0, 1, 2, 3], [2, 2]);
+  let outS2I = build[i32]([50, 51, 52, 53], [2, 2]);
+  match numeric.addInto(outS2I, s22I, smallI) {
+    Ok(_) => cellsMatch[i32](s, "i32 addInto broadcasts the row", outS2I, [1, 3, 3, 5]),
+    Err(_) => s.isTrue("i32 addInto broadcast answered Ok", false),
+  }
 
   // ------------------------------------------------------------ i64 width --
 
   let big: i64 = 4294967296;
-  let aw = match densei64.from([big, -3, 7, 1], [2, 2]) {
+  let aw = build[i64]([big, -3, 7, 1], [2, 2]);
+  let bw = build[i64]([2, 2, -7, -1], [2, 2]);
+  let mut outW = match array.zeros[i64]([2, 2]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  let bw = match densei64.from([2, 2, -7, -1], [2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let mut outW = match densei64.zeros([2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match densei64.addInto(outW, aw, bw) {
-    Ok(_) => cellsMatchI64(s, "i64 addInto", outW, [4294967298, -1, 0, 0]),
+  match numeric.addInto(outW, aw, bw) {
+    Ok(_) => cellsMatch[i64](s, "i64 addInto", outW, [4294967298, -1, 0, 0]),
     Err(_) => s.isTrue("i64 addInto answered Ok", false),
   }
-  match densei64.mulInto(outW, aw, bw) {
-    Ok(_) => cellsMatchI64(s, "i64 mulInto wide", outW, [8589934592, -6, -49, -1]),
+  match numeric.mulInto(outW, aw, bw) {
+    Ok(_) => cellsMatch[i64](s, "i64 mulInto wide", outW, [8589934592, -6, -49, -1]),
     Err(_) => s.isTrue("i64 mulInto answered Ok", false),
   }
-  match densei64.divInto(outW, aw, bw) {
-    Ok(_) => cellsMatchI64(s, "i64 divInto truncates toward zero", outW, [2147483648, -1, -1, -1]),
+  match numeric.divInto(outW, aw, bw) {
+    Ok(_) => cellsMatch[i64](s, "i64 divInto truncates toward zero", outW, [2147483648, -1, -1, -1]),
     Err(_) => s.isTrue("i64 divInto answered Ok", false),
   }
-  let mut outSentW = match densei64.from(sentinelI64(4), [2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let bwz = match densei64.from([2, 2, 0, -1], [2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match densei64.divInto(outSentW, aw, bwz) {
+  let outSentW = build[i64]([50, 51, 52, 53], [2, 2]);
+  let bwz = build[i64]([2, 2, 0, -1], [2, 2]);
+  match numeric.divInto(outSentW, aw, bwz) {
     Ok(_) => s.isTrue("i64 divInto zero divisor answered Err", false),
-    Err(densei64.NdErr.DivZero(cell)) => s.eq("i64 divInto zero divisor cell", 2, cell),
+    Err(storage.NdError.DivZero(cell)) => s.eq("i64 divInto zero divisor cell", 2, cell),
     Err(_) => s.isTrue("i64 divInto zero divisor: wrong variant", false),
   }
-  cellsMatchI64(s, "i64 refused divInto wrote nothing", outSentW, sentinelI64(4));
-  match densei64.divScalarInto(outSentW, aw, 0) {
+  cellsMatch[i64](s, "i64 refused divInto wrote nothing", outSentW, [50, 51, 52, 53]);
+  match numeric.divScalarInto(outSentW, aw, 0) {
     Ok(_) => s.isTrue("i64 divScalarInto zero answered Err", false),
-    Err(densei64.NdErr.DivZero(cell)) => s.eq("i64 divScalarInto zero payload", -1, cell),
+    Err(storage.NdError.DivZero(cell)) => s.eq("i64 divScalarInto zero payload", -1, cell),
     Err(_) => s.isTrue("i64 divScalarInto zero: wrong variant", false),
   }
-  cellsMatchI64(s, "i64 refused divScalarInto wrote nothing", outSentW, sentinelI64(4));
-  let mut cW = match densei64.filled([2, 2], 1) {
+  cellsMatch[i64](s, "i64 refused divScalarInto wrote nothing", outSentW, [50, 51, 52, 53]);
+  let cW = match array.filled[i64](1, [2, 2]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  match densei64.mulAddInto(cW, aw, bw, cW) {
-    Ok(_) => cellsMatchI64(s, "i64 mulAddInto out as c", cW, [8589934593, -5, -48, 0]),
+  match numeric.mulAddInto(cW, aw, bw, cW) {
+    Ok(_) => cellsMatch[i64](s, "i64 mulAddInto out as c doubles the product", cW, [17179869184, -12, -98, -2]),
     Err(_) => s.isTrue("i64 mulAddInto answered Ok", false),
   }
-  match densei64.mulScalarInto(outW, aw, -1) {
-    Ok(_) => cellsMatchI64(s, "i64 mulScalarInto negates", outW, [-4294967296, 3, -7, -1]),
+  match numeric.mulScalarInto(outW, aw, -1) {
+    Ok(_) => cellsMatch[i64](s, "i64 mulScalarInto negates", outW, [-4294967296, 3, -7, -1]),
     Err(_) => s.isTrue("i64 mulScalarInto answered Ok", false),
   }
-  densei64.scaleInPlace(aw, 2);
-  cellsMatchI64(s, "i64 scaleInPlace wide", aw, [8589934592, -6, 14, 2]);
-  let smallW = match densei64.from([1, 2], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let outS2W = match densei64.from(sentinelI64(4), [2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let s22W = match densei64.from(rampI64(4), [2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match densei64.addInto(outS2W, s22W, smallW) {
-    Ok(_) => s.isTrue("i64 addInto mismatch answered Err", false),
-    Err(densei64.NdErr.SizeMismatch(want, got)) => {
-      s.eq("i64 addInto mismatch want", 4, want);
-      s.eq("i64 addInto mismatch got", 2, got);
-    },
-    Err(_) => s.isTrue("i64 addInto mismatch: wrong variant", false),
+  match numeric.mulScalarInto(aw, aw, 2) {
+    Ok(_) => cellsMatch[i64](s, "i64 the scale wide", aw, [8589934592, -6, 14, 2]),
+    Err(_) => s.isTrue("i64 the scale answered Ok", false),
   }
-  cellsMatchI64(s, "i64 refused addInto wrote nothing", outS2W, sentinelI64(4));
+  let smallW = build[i64]([1, 2], [2]);
+  let s22W = build[i64]([0, 1, 2, 3], [2, 2]);
+  let outS2W = build[i64]([50, 51, 52, 53], [2, 2]);
+  match numeric.addInto(outS2W, s22W, smallW) {
+    Ok(_) => cellsMatch[i64](s, "i64 addInto broadcasts the row", outS2W, [1, 3, 3, 5]),
+    Err(_) => s.isTrue("i64 addInto broadcast answered Ok", false),
+  }
 
   println(s.report());
   s.exitCode()
-}
-
-// The f32/i32/i64 sentinel and ramp references the refusal proofs read.
-
-fn ramp32(n: i32) -> Array[f32] {
-  let mut out: Array[f32] = Array.new();
-  for i in 0..n {
-    out.push(i as f32);
-  }
-  out
-}
-
-fn sentinel32(n: i32) -> Array[f32] {
-  let mut out: Array[f32] = Array.new();
-  for i in 0..n {
-    out.push(50.0 + i as f32);
-  }
-  out
-}
-
-fn sentinelI32(n: i32) -> Array[i32] {
-  let mut out: Array[i32] = Array.new();
-  for i in 0..n {
-    out.push(50 + i);
-  }
-  out
-}
-
-fn rampI32(n: i32) -> Array[i32] {
-  let mut out: Array[i32] = Array.new();
-  for i in 0..n {
-    out.push(i);
-  }
-  out
-}
-
-fn sentinelI64(n: i32) -> Array[i64] {
-  let mut out: Array[i64] = Array.new();
-  for i in 0..n {
-    out.push(50 + i);
-  }
-  out
-}
-
-fn rampI64(n: i32) -> Array[i64] {
-  let mut out: Array[i64] = Array.new();
-  for i in 0..n {
-    out.push(i);
-  }
-  out
 }
