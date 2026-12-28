@@ -1367,7 +1367,7 @@ impl[T: protocol.Cell] Clone for NdArray[T] {
 }
 
 // ==================================================== the 0.1 surface ====
-// The structural half of item 171's surface: construction, the byte doors,
+// The handle's structural half: construction, the byte doors,
 // the fixed-arity index doors and the typed read pair, the slicing view,
 // take/put (the integer-array gather/scatter pair), the mask selection, the
 // iteration family, and the display. Everything below is generic over the

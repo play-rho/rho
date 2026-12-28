@@ -735,7 +735,7 @@ describe("inline: the interaction guards", () => {
 });
 
 /**
- * The numeric stack's dtype shape (item 169's second tax): a per-element
+ * The numeric stack's dtype shape: a per-element
  * call through a monomorphized trait method with array arguments
  * (`d.store(y, i, d.load(x, i) + ...)`) used to keep its call at about
  * 2.3 ns per element — the order of a call that did not inline. The cure:
