@@ -17,8 +17,13 @@
 /// guards). A scalar operand (every stride zero) or a rank-2 row/column
 /// pattern where one operand is constant along the inner axis walks the
 /// inner axis over the other operand's cells. Every other arrangement
-/// walks the general strided fallback, computing each cell's offsets by
-/// the shape's mixed-radix decomposition.
+/// walks the general strided fallback as an odometer: per-axis index
+/// counters step and carry like an odometer's digits while the two
+/// offsets accumulate the same stride steps, so a cell costs one add per
+/// axis instead of a per-cell mixed-radix decomposition, and the offsets
+/// are the same integers the decomposition spells on every cell (each
+/// step's intermediate is itself a valid in-window offset, so the i32
+/// arithmetic is exact).
 ///
 /// THE ERRORS. A shape dimension below zero answers
 /// `KerErr.NegativeDim(dim)`; a stride table whose length disagrees with
@@ -290,25 +295,41 @@ pub fn addInto[T: protocol.Dtype](
       return Ok(());
     }
   }
+  // The general strided walk rides an odometer over the shape's axes:
+  // the innermost axis steps every cell and a wrap zeros its axis and
+  // carries outward, while the two offsets accumulate the same stride
+  // steps — one add per axis per cell instead of the per-cell
+  // mixed-radix decomposition's div/mod and re-accumulation. The operand
+  // checks above bound every offset inside its window and every step's
+  // intermediate is itself a valid in-window offset (the advanced
+  // offset, or the axis-zeroed offset before the carry's step), so each
+  // update is exact i32 arithmetic and the offsets are the
+  // decomposition's own integers on every cell.
   let rank = shape.len();
+  let mut idx: Array[i32] = Array.new(rank, 0);
+  let mut offA = 0;
+  let mut offB = 0;
   let mut c = 0;
   while c < n {
-    let mut rem = c;
-    let mut offA = 0;
-    let mut offB = 0;
-    let mut k = rank - 1;
-    while k >= 0 {
-      let d = shape[k];
-      let idx = rem % d;
-      rem = rem / d;
-      offA += idx * aStrides[k];
-      offB += idx * bStrides[k];
-      k -= 1;
-    }
     let av = T.loadScalar(a, offA);
     let bv = T.loadScalar(b, offB);
     let v = av + bv;
     T.storeScalar(out, c, v);
+    let mut k = rank - 1;
+    while k >= 0 {
+      let d = shape[k];
+      let next = idx[k] + 1;
+      if next < d {
+        idx[k] = next;
+        offA = offA + aStrides[k];
+        offB = offB + bStrides[k];
+        break;
+      }
+      idx[k] = 0;
+      offA = offA - (d - 1) * aStrides[k];
+      offB = offB - (d - 1) * bStrides[k];
+      k -= 1;
+    }
     c += 1;
   }
   return Ok(());
@@ -462,25 +483,34 @@ pub fn subInto[T: protocol.Dtype](
       return Ok(());
     }
   }
+  // The general strided walk: the odometer addInto's fallback names (the
+  // offsets accumulate the stride steps, exact i32 — the answers are the
+  // decomposition's own integers).
   let rank = shape.len();
+  let mut idx: Array[i32] = Array.new(rank, 0);
+  let mut offA = 0;
+  let mut offB = 0;
   let mut c = 0;
   while c < n {
-    let mut rem = c;
-    let mut offA = 0;
-    let mut offB = 0;
-    let mut k = rank - 1;
-    while k >= 0 {
-      let d = shape[k];
-      let idx = rem % d;
-      rem = rem / d;
-      offA += idx * aStrides[k];
-      offB += idx * bStrides[k];
-      k -= 1;
-    }
     let av = T.loadScalar(a, offA);
     let bv = T.loadScalar(b, offB);
     let v = av - bv;
     T.storeScalar(out, c, v);
+    let mut k = rank - 1;
+    while k >= 0 {
+      let d = shape[k];
+      let next = idx[k] + 1;
+      if next < d {
+        idx[k] = next;
+        offA = offA + aStrides[k];
+        offB = offB + bStrides[k];
+        break;
+      }
+      idx[k] = 0;
+      offA = offA - (d - 1) * aStrides[k];
+      offB = offB - (d - 1) * bStrides[k];
+      k -= 1;
+    }
     c += 1;
   }
   return Ok(());
@@ -634,25 +664,34 @@ pub fn mulInto[T: protocol.Dtype](
       return Ok(());
     }
   }
+  // The general strided walk: the odometer addInto's fallback names (the
+  // offsets accumulate the stride steps, exact i32 — the answers are the
+  // decomposition's own integers).
   let rank = shape.len();
+  let mut idx: Array[i32] = Array.new(rank, 0);
+  let mut offA = 0;
+  let mut offB = 0;
   let mut c = 0;
   while c < n {
-    let mut rem = c;
-    let mut offA = 0;
-    let mut offB = 0;
-    let mut k = rank - 1;
-    while k >= 0 {
-      let d = shape[k];
-      let idx = rem % d;
-      rem = rem / d;
-      offA += idx * aStrides[k];
-      offB += idx * bStrides[k];
-      k -= 1;
-    }
     let av = T.loadScalar(a, offA);
     let bv = T.loadScalar(b, offB);
     let v = av * bv;
     T.storeScalar(out, c, v);
+    let mut k = rank - 1;
+    while k >= 0 {
+      let d = shape[k];
+      let next = idx[k] + 1;
+      if next < d {
+        idx[k] = next;
+        offA = offA + aStrides[k];
+        offB = offB + bStrides[k];
+        break;
+      }
+      idx[k] = 0;
+      offA = offA - (d - 1) * aStrides[k];
+      offB = offB - (d - 1) * bStrides[k];
+      k -= 1;
+    }
     c += 1;
   }
   return Ok(());
@@ -747,23 +786,33 @@ pub fn divInto[T: protocol.Dtype](
     return r;
   }
   if !ops.isFloatRow[T]() {
+    // The divisor pre-scan over every output cell completes before the
+    // first write (the nothing-written-on-refusal law), riding the same
+    // odometer the write walk rides — no cell's offsets cost a
+    // decomposition here either.
     let rank = shape.len();
+    let mut idx: Array[i32] = Array.new(rank, 0);
+    let mut offA = 0;
+    let mut offB = 0;
     let mut g = 0;
     while g < n {
-      let mut rem = g;
-      let mut offA = 0;
-      let mut offB = 0;
+      if ops.divBadT[T](T.loadScalar(a, offA), T.loadScalar(b, offB)) {
+        return Err(vector.KerErr.DivZero(g));
+      }
       let mut k = rank - 1;
       while k >= 0 {
         let d = shape[k];
-        let idx = rem % d;
-        rem = rem / d;
-        offA += idx * aStrides[k];
-        offB += idx * bStrides[k];
+        let next = idx[k] + 1;
+        if next < d {
+          idx[k] = next;
+          offA = offA + aStrides[k];
+          offB = offB + bStrides[k];
+          break;
+        }
+        idx[k] = 0;
+        offA = offA - (d - 1) * aStrides[k];
+        offB = offB - (d - 1) * bStrides[k];
         k -= 1;
-      }
-      if ops.divBadT[T](T.loadScalar(a, offA), T.loadScalar(b, offB)) {
-        return Err(vector.KerErr.DivZero(g));
       }
       g += 1;
     }
@@ -828,25 +877,35 @@ pub fn divInto[T: protocol.Dtype](
       return Ok(());
     }
   }
+  // The general strided walk: the odometer addInto's fallback names (the
+  // offsets accumulate the stride steps, exact i32 — the answers are the
+  // decomposition's own integers). The divisor pre-scan above finished
+  // before this walk's first write.
   let rank = shape.len();
+  let mut idx: Array[i32] = Array.new(rank, 0);
+  let mut offA = 0;
+  let mut offB = 0;
   let mut c = 0;
   while c < n {
-    let mut rem = c;
-    let mut offA = 0;
-    let mut offB = 0;
-    let mut k = rank - 1;
-    while k >= 0 {
-      let d = shape[k];
-      let idx = rem % d;
-      rem = rem / d;
-      offA += idx * aStrides[k];
-      offB += idx * bStrides[k];
-      k -= 1;
-    }
     let av = T.loadScalar(a, offA);
     let bv = T.loadScalar(b, offB);
     let v = av / bv;
     T.storeScalar(out, c, v);
+    let mut k = rank - 1;
+    while k >= 0 {
+      let d = shape[k];
+      let next = idx[k] + 1;
+      if next < d {
+        idx[k] = next;
+        offA = offA + aStrides[k];
+        offB = offB + bStrides[k];
+        break;
+      }
+      idx[k] = 0;
+      offA = offA - (d - 1) * aStrides[k];
+      offB = offB - (d - 1) * bStrides[k];
+      k -= 1;
+    }
     c += 1;
   }
   return Ok(());
@@ -941,21 +1000,30 @@ pub fn remInto[T: protocol.Dtype](
     return r;
   }
   if !ops.isFloatRow[T]() {
+    // The divisor pre-scan over every output cell completes before the
+    // first write (the nothing-written-on-refusal law), riding the same
+    // odometer the write walk rides — no cell's offsets cost a
+    // decomposition here either.
     let rank = shape.len();
+    let mut idx: Array[i32] = Array.new(rank, 0);
+    let mut offB = 0;
     let mut g = 0;
     while g < n {
-      let mut rem = g;
-      let mut offB = 0;
+      if T.loadScalar(b, offB) as f64 == 0.0 {
+        return Err(vector.KerErr.DivZero(g));
+      }
       let mut k = rank - 1;
       while k >= 0 {
         let d = shape[k];
-        let idx = rem % d;
-        rem = rem / d;
-        offB += idx * bStrides[k];
+        let next = idx[k] + 1;
+        if next < d {
+          idx[k] = next;
+          offB = offB + bStrides[k];
+          break;
+        }
+        idx[k] = 0;
+        offB = offB - (d - 1) * bStrides[k];
         k -= 1;
-      }
-      if T.loadScalar(b, offB) as f64 == 0.0 {
-        return Err(vector.KerErr.DivZero(g));
       }
       g += 1;
     }
@@ -1020,25 +1088,35 @@ pub fn remInto[T: protocol.Dtype](
       return Ok(());
     }
   }
+  // The general strided walk: the odometer addInto's fallback names (the
+  // offsets accumulate the stride steps, exact i32 — the answers are the
+  // decomposition's own integers). The divisor pre-scan above finished
+  // before this walk's first write.
   let rank = shape.len();
+  let mut idx: Array[i32] = Array.new(rank, 0);
+  let mut offA = 0;
+  let mut offB = 0;
   let mut c = 0;
   while c < n {
-    let mut rem = c;
-    let mut offA = 0;
-    let mut offB = 0;
-    let mut k = rank - 1;
-    while k >= 0 {
-      let d = shape[k];
-      let idx = rem % d;
-      rem = rem / d;
-      offA += idx * aStrides[k];
-      offB += idx * bStrides[k];
-      k -= 1;
-    }
     let av = T.loadScalar(a, offA);
     let bv = T.loadScalar(b, offB);
     let v = ops.remT[T](av, bv);
     T.storeScalar(out, c, v);
+    let mut k = rank - 1;
+    while k >= 0 {
+      let d = shape[k];
+      let next = idx[k] + 1;
+      if next < d {
+        idx[k] = next;
+        offA = offA + aStrides[k];
+        offB = offB + bStrides[k];
+        break;
+      }
+      idx[k] = 0;
+      offA = offA - (d - 1) * aStrides[k];
+      offB = offB - (d - 1) * bStrides[k];
+      k -= 1;
+    }
     c += 1;
   }
   return Ok(());

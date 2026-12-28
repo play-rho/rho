@@ -941,13 +941,6 @@ fn mixExtent(rows: i32, cols: i32, ld: i32, trans: i32, cells: i32) -> Result[un
   return Ok(());
 }
 
-fn mixOff(r: i32, c: i32, ld: i32, trans: i32) -> i32 {
-  if trans == 1 {
-    return c * ld + r;
-  }
-  return r * ld + c;
-}
-
 fn gemmSmallInto[T: smallint.SmallInt](
   mut out: Slice[byte],
   a: Slice[byte],
@@ -991,19 +984,55 @@ fn gemmSmallInto[T: smallint.SmallInt](
       return Err(vector.KerErr.BufferTooSmall(need, out.len() / w));
     }
   }
+  // The tile: rows over four-column blocks (mmTileT's shape), the
+  // transpose flags folded into two strides per operand before the walks
+  // so the offsets are the same integers `mixOff` spelled with the flag
+  // branch hoisted out of the p walk, and one `a` load amortized over
+  // four output columns. Every output cell keeps its own p-ascending
+  // accumulator chain — the answers are the single-accumulator walk's
+  // integers exactly.
+  let aRowStride = if transA == 1 { 1 } else { lda };
+  let aColStride = if transA == 1 { lda } else { 1 };
+  let bRowStride = if transB == 1 { 1 } else { ldb };
+  let bColStride = if transB == 1 { ldb } else { 1 };
   let mut i = 0;
   while i < m {
+    let aRow = i * aRowStride;
+    let oRow = i * ldc;
     let mut j = 0;
+    while j + 4 <= n {
+      let bCol = j * bColStride;
+      let mut c0 = 0;
+      let mut c1 = 0;
+      let mut c2 = 0;
+      let mut c3 = 0;
+      let mut p = 0;
+      while p < k {
+        let av = T.loadSmall(a, aRow + p * aColStride);
+        let bv0 = T.loadSmall(b, bCol + p * bRowStride);
+        c0 = c0 + av * bv0;
+        c1 = c1 + av * T.loadSmall(b, bCol + bColStride + p * bRowStride);
+        c2 = c2 + av * T.loadSmall(b, bCol + 2 * bColStride + p * bRowStride);
+        c3 = c3 + av * T.loadSmall(b, bCol + 3 * bColStride + p * bRowStride);
+        p += 1;
+      }
+      T.storeSmall(out, oRow + j, c0);
+      T.storeSmall(out, oRow + j + 1, c1);
+      T.storeSmall(out, oRow + j + 2, c2);
+      T.storeSmall(out, oRow + j + 3, c3);
+      j += 4;
+    }
     while j < n {
+      let bCol = j * bColStride;
       let mut acc = 0;
       let mut p = 0;
       while p < k {
-        let av = T.loadSmall(a, mixOff(i, p, lda, transA));
-        let bv = T.loadSmall(b, mixOff(p, j, ldb, transB));
+        let av = T.loadSmall(a, aRow + p * aColStride);
+        let bv = T.loadSmall(b, bCol + p * bRowStride);
         acc = acc + av * bv;
         p += 1;
       }
-      T.storeSmall(out, i * ldc + j, acc);
+      T.storeSmall(out, oRow + j, acc);
       j += 1;
     }
     i += 1;
@@ -1055,7 +1084,7 @@ fn gemmSmall[T: smallint.SmallInt](
 ///
 /// # Performance
 ///
-/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+/// - **Scalar** — the mixed-precision wrapper rides the small-integer row's four-column register block: the flags fold into per-operand strides, one `a` load serves four columns, and every cell keeps its own p-ascending `i32` chain with the format's widening loads and truncating stores.
 ///
 /// # Params
 ///
@@ -1098,7 +1127,7 @@ pub fn gemmI8Into(
 ///
 /// # Performance
 ///
-/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+/// - **Scalar** — the allocating layer of `gemmI8Into`, whose class names the reason.
 ///
 /// # Params
 ///
@@ -1273,7 +1302,7 @@ pub fn conv2dSameI8(
 ///
 /// # Performance
 ///
-/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+/// - **Scalar** — the mixed-precision wrapper rides the small-integer row's four-column register block: the flags fold into per-operand strides, one `a` load serves four columns, and every cell keeps its own p-ascending `i32` chain with the format's widening loads and truncating stores.
 ///
 /// # Params
 ///
@@ -1316,7 +1345,7 @@ pub fn gemmI16Into(
 ///
 /// # Performance
 ///
-/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+/// - **Scalar** — the allocating layer of `gemmI16Into`, whose class names the reason.
 ///
 /// # Params
 ///
