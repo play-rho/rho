@@ -198,7 +198,11 @@ pub fn isContiguous(a: AnyArray) -> bool {
 /// overflowing product), the byte length held to `cells *
 /// widthOfTag(tag)`. The cell count is i64-checked against the product
 /// overflow the typed constructors answer.
-pub fn fromCellBytes(bytes: Array[byte], shapeList: Array[i32], tag: i32) -> Result[AnyArray, storage.NdError] {
+pub fn fromCellBytes(
+  bytes: Array[byte],
+  shapeList: Array[i32],
+  tag: i32,
+) -> Result[AnyArray, storage.NdError] {
   if widthOfTag(tag) == 0 {
     return Err(storage.NdError.TagMismatch(tag, -1));
   }
@@ -217,7 +221,7 @@ pub fn fromCellBytes(bytes: Array[byte], shapeList: Array[i32], tag: i32) -> Res
     }
     k += 1;
   }
-  let want = total * (widthOfTag(tag) as i64);
+  let want = total * widthOfTag(tag) as i64;
   if bytes.len() as i64 != want {
     return Err(storage.NdError.SizeMismatch(want as i32, bytes.len()));
   }
