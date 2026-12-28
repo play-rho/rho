@@ -266,6 +266,69 @@ fn main() -> i32 {
     Err(_) => s.isTrue("varAxis-vs-var ramp ok", false),
   }
 
+  // The axis argmin/argmax answer the winning axis POSITION — the flat
+  // argmin/argmax tie and NaN law spelled per window: the lowest position
+  // on a tie (first wins), the first NaN's position when the window
+  // holds one. Windows whose extreme does not sit at index 0 are the
+  // proof the selection runs at all.
+  let sel = match array.fromElements[f64]([3.0, 1.0, 2.0, 1.0, 5.0, 2.0], [2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.argminAxis(sel, 1, false) {
+    Ok(v) => {
+      s.eq("argminAxis row 0", 1.0, v[0]);
+      s.eq("argminAxis row 1", 0.0, v[1]);
+    },
+    Err(_) => s.isTrue("argminAxis ok", false),
+  }
+  match numeric.argmaxAxis(sel, 1, false) {
+    Ok(v) => {
+      s.eq("argmaxAxis row 0", 0.0, v[0]);
+      s.eq("argmaxAxis row 1", 1.0, v[1]);
+    },
+    Err(_) => s.isTrue("argmaxAxis ok", false),
+  }
+  let ties = match array.fromElements[f64]([2.0, 2.0, 2.0], [3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.argminAxis(ties, 0, false) {
+    Ok(v) => s.eq("argminAxis tie is lowest", 0.0, v[0]),
+    Err(_) => s.isTrue("argminAxis tie ok", false),
+  }
+  match numeric.argmaxAxis(ties, 0, false) {
+    Ok(v) => s.eq("argmaxAxis tie is lowest", 0.0, v[0]),
+    Err(_) => s.isTrue("argmaxAxis tie ok", false),
+  }
+  let nanWin = match array.fromElements[f64]([1.0, 0.0 / 0.0, 3.0, 1.0, 2.0, 0.0 / 0.0], [2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.argminAxis(nanWin, 1, false) {
+    Ok(v) => {
+      s.eq("argminAxis names the first NaN", 1.0, v[0]);
+      s.eq("argminAxis names the later NaN", 2.0, v[1]);
+    },
+    Err(_) => s.isTrue("argminAxis NaN ok", false),
+  }
+  match numeric.argmaxAxis(nanWin, 1, false) {
+    Ok(v) => {
+      s.eq("argmaxAxis names the first NaN", 1.0, v[0]);
+      s.eq("argmaxAxis names the later NaN", 2.0, v[1]);
+    },
+    Err(_) => s.isTrue("argmaxAxis NaN ok", false),
+  }
+  match numeric.argminAxis(sel, 1, true) {
+    Ok(v) => {
+      let asShape = array.shape(v);
+      s.eq("argminAxis keepdims dim0", 2, asShape[0]);
+      s.eq("argminAxis keepdims dim1", 1, asShape[1]);
+      s.eq("argminAxis keepdims cell", 1.0, v[0, 0]);
+    },
+    Err(_) => s.isTrue("argminAxis keepdims ok", false),
+  }
+
   // matmul: the rank-2 core, the transposed view served by its strided
   // walk, the 1-D promotion.
   let mm = match numeric.matmul(a, b) {

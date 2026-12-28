@@ -2762,13 +2762,13 @@ fn axisReduce[T: protocol.Dtype](
         1 => {
           acc = acc * v;
         },
-        2 | 3 => {
+        2 | 3 | 9 | 10 => {
           if !accSet {
             best = v;
             bestAt = axisPos;
             accSet = true;
           } else {
-            let take = if which == 2 {
+            let take = if which == 2 || which == 9 {
               opsK.lessT[T](v, best) || isNanVal[T](v) && !isNanVal[T](best)
             } else {
               opsK.greaterT[T](v, best) || isNanVal[T](v) && !isNanVal[T](best)
@@ -2955,7 +2955,11 @@ fn writeAxisAnswer[T: protocol.Dtype](
         if allHit { T.Compute.one() } else { T.Compute.zero() },
       );
     },
-    9 => {
+    // The argmin/argmax arms answer the winning axis POSITION — the
+    // selection arm ran for them (9 and 10 share 2 and 3's walk), the
+    // lowest position on a tie, the first NaN's position when one is
+    // in the window.
+    9 | 10 => {
       T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, bestAt as f64);
     },
     _ => {
