@@ -534,7 +534,7 @@ describe("built website", () => {
       // One linked card per guide stop's example card: every example card
       // links the playground, inline cards and project cards alike. Raise
       // when the guide teaches a new card.
-      "docs/guide/index.html": 50,
+      "docs/guide/index.html": 51,
       // One linked card per ported rho card: the three origins' ports plus
       // the after-the-port suite card. The source-language cards
       // (TypeScript, Rust, AssemblyScript) carry no Run button and no link.
@@ -563,7 +563,7 @@ describe("built website", () => {
       // clone and ext-methods showcases joined, so the gallery went
       // 98 → 100; season-scan and inline-particles joining the gallery's
       // two-audience catalog moved it to 102.
-      "docs/examples/index.html": 102,
+      "docs/examples/index.html": 103,
       "docs/interop/index.html": 3,
     };
 
@@ -766,7 +766,7 @@ describe("built website", () => {
     // example fences went 101 → 80).
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 80, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 81, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -1008,9 +1008,9 @@ describe("built website", () => {
     // single-file ?code= arrivals, the unique total at 622; season-scan and
     // inline-particles joined the gallery as two more single-file ?code=
     // arrivals, the unique total at 624.
-    assert.equal(stdPayloads, 89, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 624, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 92, "the multi-file arrivals (the project cards + the ?std= projects)");
+    assert.equal(stdPayloads, 91, "one ?std= arrival per shipped std unit and importable library module");
+    assert.equal(whereOf.size, 631, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 94, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
   it("carries no work-log or status-diary sections", () => {
@@ -3105,7 +3105,7 @@ describe("built website", () => {
       libChunks.set(match[1], kb);
       libChunkTotal += kb;
     }
-    assert.equal(libChunks.size, 56, "every library module carries its own route chunk");
+    assert.equal(libChunks.size, 57, "every library module carries its own route chunk");
     assert.ok(
       libChunkTotal < 2300,
       `the library module chunks grew past their budget (${libChunkTotal.toFixed(2)})`,
@@ -3566,7 +3566,7 @@ describe("website in a real browser", () => {
       // data-needs, and the interactive lesson card runs against its
       // pre-filled stdin form. Raise the count when the guide teaches a new
       // card.
-      assert.equal(report.cards.length, 50, "every guide card runs");
+      assert.equal(report.cards.length, 51, "every guide card runs");
       for (const card of report.cards) {
         assert.equal(card.state, "done", `${card.name}: ${card.output}`);
         // The documented result is the card's exact stdout (data-expect):
@@ -3805,7 +3805,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 41, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 42, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }

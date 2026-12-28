@@ -51,7 +51,7 @@ function libPackageOf(unit: string): string | undefined {
 export const STD_UNITS: ReadonlyArray<string> = [
   "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "error", "fmt", "fs", "hash",
   "future", "hex", "io", "iter", "json", "log", "math", "memory", "net", "omap", "parallel", "parse", "process", "props", "random", "regex", "securerandom", "simd",
-  "sort", "stream", "test", "text", "time", "toml", "trap", "unicode", "wasm",
+  "sort", "stream", "test", "text", "time", "trap", "toml", "unicode", "wasm",
 ];
 
 /** Levenshtein distance, small strings only: the suggestion search's metric. */
