@@ -1008,6 +1008,136 @@ fn gemmChecks(mut s: test.Suite) {
     Ok(v) => s.eq("dotI16", 14, v),
     Err(_) => s.isTrue("dotI16 refused", false),
   }
+
+  // The Into store routes: gemmInto beside the allocating twin bit for
+  // bit over the header shape and the transposed spellings, a strided
+  // out window writing through its own leading dimension with the
+  // guard columns kept, and the k=0 zero write with padded extras.
+  match matmul.gemm[f64](asl, bsl, 2, 2, 2, 2, 2, 0, 0) {
+    Ok(want) => {
+      let mut out: Array[f64] = [0.0, 0.0, 0.0, 0.0];
+      let outS = out[0..4];
+      match matmul.gemmInto[f64](outS, asl, bsl, 2, 2, 2, 2, 2, 2, 0, 0) {
+        Ok(_) => {
+          let mut ok = true;
+          for i in 0..4 {
+            if want[i].toBits() != out[i].toBits() {
+              ok = false;
+            }
+          }
+          s.isTrue("gemmInto matches the twin bit for bit", ok);
+          s.approx("gemmInto c00", 19.0, out[0], 0, 0.0);
+          s.approx("gemmInto c11", 50.0, out[3], 0, 0.0);
+        },
+        Err(_) => s.isTrue("gemmInto refused", false),
+      }
+      // The transposed B spelling through the same route.
+      let mut outT: Array[f64] = [0.0, 0.0, 0.0, 0.0];
+      let outTS = outT[0..4];
+      match matmul.gemmInto[f64](outTS, asl, btsl, 2, 2, 2, 2, 2, 2, 0, 1) {
+        Ok(_) => s.approx("gemmInto transB c11", 50.0, outT[3], 0, 0.0),
+        Err(_) => s.isTrue("gemmInto transB refused", false),
+      }
+      // The strided out window: ldc = 3 writes every row through its
+      // own base and the guard column keeps its value.
+      let mut strided: Array[f64] = [9.5, 9.5, 9.5, 9.5, 9.5, 9.5];
+      let stridedS = strided[0..6];
+      match matmul.gemmInto[f64](stridedS, asl, bsl, 2, 2, 2, 2, 2, 3, 0, 0) {
+        Ok(_) => {
+          s.approx("gemmInto strided c00", 19.0, strided[0], 0, 0.0);
+          s.approx("gemmInto strided c01", 22.0, strided[1], 0, 0.0);
+          s.approx("gemmInto strided row guard", 9.5, strided[2], 0, 0.0);
+          s.approx("gemmInto strided c10", 43.0, strided[3], 0, 0.0);
+          s.approx("gemmInto strided c11", 50.0, strided[4], 0, 0.0);
+          s.approx("gemmInto strided tail guard", 9.5, strided[5], 0, 0.0);
+        },
+        Err(_) => s.isTrue("gemmInto strided refused", false),
+      }
+      // The k=0 empty sum writes the zero matrix; padded extras keep.
+      let mut padded: Array[f64] = [9.5, 9.5, 9.5, 9.5, 9.5];
+      let paddedS = padded[0..5];
+      match matmul.gemmInto[f64](paddedS, asl, bsl, 2, 2, 0, 2, 2, 2, 0, 0) {
+        Ok(_) => {
+          s.approx("gemmInto k0 zero cell", 0.0, padded[0], 0, 0.0);
+          s.approx("gemmInto k0 zero cell (3)", 0.0, padded[3], 0, 0.0);
+          s.approx("gemmInto k0 extras keep", 9.5, padded[4], 0, 0.0);
+        },
+        Err(_) => s.isTrue("gemmInto k0 refused", false),
+      }
+      // The short out refusal names its payloads and writes nothing.
+      let mut tight: Array[f64] = [0.0, 0.0, 0.0];
+      let tightS = tight[0..3];
+      match matmul.gemmInto[f64](tightS, asl, bsl, 2, 2, 2, 2, 2, 2, 0, 0) {
+        Ok(_) => s.isTrue("gemmInto short out answered Ok", false),
+        Err(vector.KerErr.BufferTooSmall(need, have)) => {
+          s.eq("gemmInto short out need", 4, need);
+          s.eq("gemmInto short out have", 3, have);
+        },
+        Err(_) => s.isTrue("gemmInto short out wrong variant", false),
+      }
+      s.approx("gemmInto short out wrote nothing", 0.0, tight[0], 0, 0.0);
+    },
+    Err(_) => s.isTrue("gemm twin refused", false),
+  }
+
+  // The batched Into form beside the allocating twin: two identical
+  // batches with stride 4, the batch-0 no-op, the negative stride
+  // refusal naming the offender, and the batch coverage refusal.
+  match matmul.gemmBatch[f64](basl, bbsl, 2, 2, 2, 2, 2, 2, 0, 0, 4, 4) {
+    Ok(want) => {
+      let mut out: Array[f64] = Array.new(8, 0.0);
+      let outS = out[0..8];
+      match matmul.gemmBatchInto[f64](outS, basl, bbsl, 2, 2, 2, 2, 2, 2, 2, 0, 0, 4, 4, 4) {
+        Ok(_) => {
+          let mut ok = true;
+          for i in 0..8 {
+            if want[i].toBits() != out[i].toBits() {
+              ok = false;
+            }
+          }
+          s.isTrue("gemmBatchInto matches the twin bit for bit", ok);
+          s.approx("gemmBatchInto batch 1 c11", 50.0, out[7], 0, 0.0);
+        },
+        Err(_) => s.isTrue("gemmBatchInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("gemmBatch twin refused", false),
+  }
+  let mut zero: Array[f64] = [7.5, 7.5, 7.5, 7.5];
+  let zeroS = zero[0..4];
+  match matmul.gemmBatchInto[f64](zeroS, basl, bbsl, 0, 2, 2, 2, 2, 2, 2, 0, 0, 4, 4, 4) {
+    Ok(_) => s.approx("gemmBatchInto batch 0 writes nothing", 7.5, zero[0], 0, 0.0),
+    Err(_) => s.isTrue("gemmBatchInto batch 0 refused", false),
+  }
+  let mut negStride: Array[f64] = Array.new(8, 0.0);
+  let negStrideS = negStride[0..8];
+  match matmul.gemmBatchInto[f64](negStrideS, basl, bbsl, 2, 2, 2, 2, 2, 2, 2, 0, 0, -1, 4, 4) {
+    Ok(_) => s.isTrue("negative stride answered Ok", false),
+    Err(vector.KerErr.NegativeDim(d)) => s.eq("negative stride payload", -1, d),
+    Err(_) => s.isTrue("negative stride wrong variant", false),
+  }
+  let mut shortBatch: Array[f64] = Array.new(6, 0.0);
+  let shortBatchS = shortBatch[0..6];
+  match matmul.gemmBatchInto[f64](shortBatchS, basl, bbsl, 2, 2, 2, 2, 2, 2, 2, 0, 0, 4, 4, 4) {
+    Ok(_) => s.isTrue("gemmBatchInto short out answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("gemmBatchInto short out need", 8, need);
+      s.eq("gemmBatchInto short out have", 6, have);
+    },
+    Err(_) => s.isTrue("gemmBatchInto short out wrong variant", false),
+  }
+  // The batched output coverage refusal rides the last batch item.
+  let mut halfBatch: Array[f64] = Array.new(7, 0.0);
+  let halfBatchS = halfBatch[0..7];
+  match matmul.gemmBatchInto[f64](halfBatchS, basl, bbsl, 2, 2, 2, 2, 2, 2, 2, 0, 0, 4, 4, 4) {
+    Ok(_) => s.isTrue("gemmBatchInto batch coverage answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("gemmBatchInto batch coverage need", 8, need);
+      s.eq("gemmBatchInto batch coverage have", 7, have);
+    },
+    Err(_) => s.isTrue("gemmBatchInto batch coverage wrong variant", false),
+  }
+
   // Errors.
   match matmul.gemm[f64](asl, bsl, -1, 2, 2, 2, 2, 0, 0) {
     Ok(_) => s.isTrue("negative dim answered Ok", false),
@@ -1100,6 +1230,171 @@ fn mixedChecks(mut s: test.Suite) {
     Ok(c) => s.eq("mixed conv i8", 5byte, c[0]),
     Err(_) => s.isTrue("mixed conv i8 refused", false),
   }
+
+  // The mixed Into store routes: every mixed gemm writes the twin's
+  // answer bit for bit into a pre-built out handle with the extras
+  // keeping their values.
+  let ha2: Array[f16] = [f16.fromF32(1.0), f16.fromF32(2.0)];
+  let hb2: Array[f16] = [f16.fromF32(3.0), f16.fromF32(4.0)];
+  let haW = ha2[0..2];
+  let hbW = hb2[0..2];
+  match mixed.gemmF16(haW, hbW, 1, 1, 2, 2, 1, 0, 0) {
+    Ok(want) => {
+      let mut out: Array[f16] = Array.new(2, f16.fromF32(9.0));
+      let outW = out[0..1];
+      match mixed.gemmF16Into(outW, haW, hbW, 1, 1, 2, 2, 1, 1, 0, 0) {
+        Ok(_) => {
+          s.eq("gemmF16Into matches the twin", want[0].toBits(), out[0].toBits());
+          s.eq("gemmF16Into c00", 11.0, out[0].toF32() as f64);
+          s.eq("gemmF16Into extras keep", f16.fromF32(9.0).toBits(), out[1].toBits());
+        },
+        Err(_) => s.isTrue("gemmF16Into refused", false),
+      }
+      // The generic mixed spelling answers the concrete one's bits.
+      let mut outM: Array[f16] = Array.new(1, f16.fromF32(9.0));
+      let outMW = outM[0..1];
+      match mixed.gemmMixedInto[f16](outMW, haW, hbW, 1, 1, 2, 2, 1, 1, 0, 0) {
+        Ok(_) => s.eq("gemmMixedInto[f16] matches gemmF16Into", out[0].toBits(), outM[0].toBits()),
+        Err(_) => s.isTrue("gemmMixedInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("gemmF16 twin refused", false),
+  }
+  let ba2: Array[bf16] = [bf16.fromF32(1.0), bf16.fromF32(2.0)];
+  let bb2: Array[bf16] = [bf16.fromF32(3.0), bf16.fromF32(4.0)];
+  let baW = ba2[0..2];
+  let bbW = bb2[0..2];
+  match mixed.gemmBf16(baW, bbW, 1, 1, 2, 2, 1, 0, 0) {
+    Ok(want) => {
+      let mut out: Array[bf16] = Array.new(2, bf16.fromF32(9.0));
+      let outW = out[0..1];
+      match mixed.gemmBf16Into(outW, baW, bbW, 1, 1, 2, 2, 1, 1, 0, 0) {
+        Ok(_) => {
+          s.eq("gemmBf16Into matches the twin", want[0].toBits(), out[0].toBits());
+          s.eq("gemmBf16Into c00", 11.0, out[0].toF32() as f64);
+        },
+        Err(_) => s.isTrue("gemmBf16Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("gemmBf16 twin refused", false),
+  }
+  let fa8: Array[byte] = [0x38, 0x40, 0x44, 0x48];
+  let fa8W = fa8[0..4];
+  match mixed.gemmF8e4m3(fa8W, fa8W, 2, 2, 2, 2, 2, 0, 0) {
+    Ok(want) => {
+      let mut out: Array[byte] = Array.new(5, 0x00);
+      let outW = out[0..4];
+      match mixed.gemmF8e4m3Into(outW, fa8W, fa8W, 2, 2, 2, 2, 2, 2, 0, 0) {
+        Ok(_) => {
+          let mut ok = true;
+          for i in 0..4 {
+            if want[i] != out[i] {
+              ok = false;
+            }
+          }
+          s.isTrue("gemmF8e4m3Into matches the twin", ok);
+          s.eq("gemmF8e4m3Into c00", 0x4E as i32, out[0] as i32);
+          s.isTrue("gemmF8e4m3Into extras keep", out[4] == 0x00);
+        },
+        Err(_) => s.isTrue("gemmF8e4m3Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("gemmF8e4m3 twin refused", false),
+  }
+  let fa85: Array[byte] = [0x3C, 0x40, 0x44, 0x48];
+  let fa85W = fa85[0..4];
+  match mixed.gemmF8e5m2(fa85W, fa85W, 2, 2, 2, 2, 2, 0, 0) {
+    Ok(want) => {
+      let mut out: Array[byte] = Array.new(4, 0x00);
+      let outW = out[0..4];
+      match mixed.gemmF8e5m2Into(outW, fa85W, fa85W, 2, 2, 2, 2, 2, 2, 0, 0) {
+        Ok(_) => {
+          let mut ok = true;
+          for i in 0..4 {
+            if want[i] != out[i] {
+              ok = false;
+            }
+          }
+          s.isTrue("gemmF8e5m2Into matches the twin", ok);
+        },
+        Err(_) => s.isTrue("gemmF8e5m2Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("gemmF8e5m2 twin refused", false),
+  }
+  let ia8: Array[byte] = [1, 2, 3, 4];
+  let ib8: Array[byte] = [5, 6, 7, 8];
+  let ia8W = ia8[0..4];
+  let ib8W = ib8[0..4];
+  match mixed.gemmI8(ia8W, ib8W, 2, 2, 2, 2, 2, 0, 0) {
+    Ok(want) => {
+      let mut out: Array[byte] = Array.new(4, 0xEE);
+      let outW = out[0..4];
+      match mixed.gemmI8Into(outW, ia8W, ib8W, 2, 2, 2, 2, 2, 2, 0, 0) {
+        Ok(_) => {
+          let mut ok = true;
+          for i in 0..4 {
+            if want[i] != out[i] {
+              ok = false;
+            }
+          }
+          s.isTrue("gemmI8Into matches the twin", ok);
+          s.eq("gemmI8Into c00", 19byte, out[0]);
+          s.eq("gemmI8Into c11", 50byte, out[3]);
+        },
+        Err(_) => s.isTrue("gemmI8Into refused", false),
+      }
+      // The short out refusal names its payloads and writes nothing.
+      let mut tight: Array[byte] = Array.new(3, 0xEE);
+      let tightW = tight[0..3];
+      match mixed.gemmI8Into(tightW, ia8W, ib8W, 2, 2, 2, 2, 2, 2, 0, 0) {
+        Ok(_) => s.isTrue("gemmI8Into short out answered Ok", false),
+        Err(vector.KerErr.BufferTooSmall(need, have)) => {
+          s.eq("gemmI8Into short out need", 4, need);
+          s.eq("gemmI8Into short out have", 3, have);
+        },
+        Err(_) => s.isTrue("gemmI8Into short out wrong variant", false),
+      }
+      s.eq("gemmI8Into short out wrote nothing", 0xEE, tight[0]);
+    },
+    Err(_) => s.isTrue("gemmI8 twin refused", false),
+  }
+  let ia16: Array[byte] = [1, 0, 2, 0, 3, 0, 4, 0];
+  let ib16: Array[byte] = [5, 0, 6, 0, 7, 0, 8, 0];
+  let ia16W = ia16[0..8];
+  let ib16W = ib16[0..8];
+  // The i16 rows store packed two-byte cells: the out window is the
+  // full m * n * 2 bytes.
+  match mixed.gemmI16(ia16W, ib16W, 2, 2, 2, 2, 2, 0, 0) {
+    Ok(want) => {
+      let mut out: Array[byte] = Array.new(8, 0xEE);
+      let outW = out[0..8];
+      match mixed.gemmI16Into(outW, ia16W, ib16W, 2, 2, 2, 2, 2, 2, 0, 0) {
+        Ok(_) => {
+          let mut ok = true;
+          for i in 0..8 {
+            if want[i] != out[i] {
+              ok = false;
+            }
+          }
+          s.isTrue("gemmI16Into matches the twin", ok);
+          s.eq("gemmI16Into c00 low byte", 19byte, out[0]);
+          s.eq("gemmI16Into c00 high byte", 0byte, out[1]);
+        },
+        Err(_) => s.isTrue("gemmI16Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("gemmI16 twin refused", false),
+  }
+  // A bad transpose flag refuses without writing.
+  let mut flagOut: Array[f16] = Array.new(1, f16.fromF32(9.0));
+  let flagW = flagOut[0..1];
+  match mixed.gemmF16Into(flagW, haW, hbW, 1, 1, 2, 2, 1, 1, 2, 0) {
+    Ok(_) => s.isTrue("gemmF16Into bad flag answered Ok", false),
+    Err(vector.KerErr.ShapeMismatch(_, _, _)) => s.isTrue("gemmF16Into bad flag refused", true),
+    Err(_) => s.isTrue("gemmF16Into bad flag wrong variant", false),
+  }
+  s.eq("gemmF16Into bad flag wrote nothing", f16.fromF32(9.0).toBits(), flagOut[0].toBits());
 }
 
 // ------------------------------------------------------ quantization --
