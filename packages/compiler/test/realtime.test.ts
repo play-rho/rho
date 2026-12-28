@@ -229,6 +229,103 @@ fn main() -> i32 { 0 }
       [],
     );
   });
+
+  it("dirty: a let-else else block's allocating call refuses; the clean let-else passes", () => {
+    const dirty = realtimeRefusals(
+      `fn build() -> i32 {
+  let mut xs: Array[i32] = Array.new();
+  xs.push(1);
+  xs.len()
+}
+#[real_time]
+fn probe(o: Option[i32]) -> i32 {
+  let Some(v) = o else { return build(); };
+  v
+}
+fn main() -> i32 { 0 }
+`,
+    );
+    assert.equal(dirty.length, 1, JSON.stringify(dirty));
+    assert.equal(dirty[0]!.code, "E0244");
+    assert.match(dirty[0]!.message, /this call to 'build' reaches 'build', which builds an 'Array\.new' call/);
+
+    assert.deepEqual(
+      realtimeRefusals(
+        `#[real_time]
+fn probe(o: Option[i32]) -> i32 {
+  let Some(v) = o else { return 0; };
+  v
+}
+fn main() -> i32 { 0 }
+`,
+      ),
+      [],
+      "a let-else whose else block only returns a scalar is clean",
+    );
+  });
+
+  it("dirty: string += on a local, a field and an index refuses as a concatenation", () => {
+    const local = realtimeRefusals(
+      `#[real_time]
+fn probe(mut s: string) -> i32 {
+  s += "xyz";
+  s.len()
+}
+fn main() -> i32 { 0 }
+`,
+    );
+    assert.equal(local.length, 1, JSON.stringify(local));
+    assert.equal(local[0]!.code, "E0244");
+    assert.match(local[0]!.message, /its own body builds a string concatenation/);
+
+    const field = realtimeRefusals(
+      `struct P { name: string }
+#[real_time]
+fn probe(mut p: P) -> i32 {
+  p.name += "x";
+  p.name.len()
+}
+fn main() -> i32 { 0 }
+`,
+    );
+    assert.equal(field.length, 1, JSON.stringify(field));
+    assert.equal(field[0]!.code, "E0244");
+    assert.match(field[0]!.message, /its own body builds a string concatenation/);
+
+    const index = realtimeRefusals(
+      `#[real_time]
+fn probe(mut a: Array[string]) -> i32 {
+  a[0] += "x";
+  a[0].len()
+}
+fn main() -> i32 { 0 }
+`,
+    );
+    assert.equal(index.length, 1, JSON.stringify(index));
+    assert.equal(index[0]!.code, "E0244");
+    assert.match(index[0]!.message, /its own body builds a string concatenation/);
+  });
+
+  it("clean: tuple, range, loop-expression and inline let-else shapes stay accepted", () => {
+    assert.deepEqual(
+      realtimeRefusals(
+        `#[real_time]
+fn probe(n: i32) -> i32 {
+  let (a, b) = (n, n + 1);
+  let mut sum = 0;
+  for i in 0..n {
+    sum += i;
+  }
+  let v = loop { break a + b; };
+  let Some(w) = Some(1) else { return 0; };
+  sum + v + w
+}
+fn main() -> i32 { 0 }
+`,
+      ),
+      [],
+    );
+  });
 });
 
 describe("real_time: the mark's own grammar and reach", () => {

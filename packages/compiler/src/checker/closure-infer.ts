@@ -364,7 +364,11 @@ return class extends Base {
       case "IfExpr": {
         const node = expr as IfExpr;
         this.walkClosureParamUses(node.cond, bare, shadowed);
-        this.walkBranchBlock(node.thenBranch, bare, shadowed);
+        // The `if let` pattern's bindings shadow the bare parameter names in
+        // the then branch only; the else branch runs without them.
+        const inner = new Set(shadowed);
+        if (node.letPattern !== undefined) this.rawPatternNames(node.letPattern, inner);
+        this.walkBranchBlock(node.thenBranch, bare, inner);
         if (node.elseBranch !== undefined) {
           this.walkClosureParamUses(node.elseBranch, bare, shadowed);
         }
@@ -653,7 +657,15 @@ return class extends Base {
       case "IfExpr": {
         const node = expr as IfExpr;
         if (this.mentionsClosureParam(node.cond, bare, shadowed)) return true;
-        if (this.blockMentions(node.thenBranch, bare, shadowed)) return true;
+        // The `if let` pattern's bindings shadow the bare parameter names in
+        // the then branch only; the else branch runs without them.
+        let thenShadowed: ReadonlySet<string> = shadowed;
+        if (node.letPattern !== undefined) {
+          const inner = new Set(shadowed);
+          this.rawPatternNames(node.letPattern, inner);
+          thenShadowed = inner;
+        }
+        if (this.blockMentions(node.thenBranch, bare, thenShadowed)) return true;
         return (
           node.elseBranch !== undefined && this.mentionsClosureParam(node.elseBranch, bare, shadowed)
         );

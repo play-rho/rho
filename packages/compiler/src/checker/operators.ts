@@ -357,6 +357,9 @@ return class extends Base {
       return;
     }
     if (op === "+=" && placeType.kind === "prim" && placeType.name === "string") {
+      // `+=` on a string place is a concatenation allocation; the real-time
+      // proof reads this record at the statement site.
+      this.stringConcatAssigns.add(stmt);
       // A char appends directly (the interpolation's scalar-append helper
       // takes it); a string rides the plain concat; anything else points at
       // the two spellings that work.

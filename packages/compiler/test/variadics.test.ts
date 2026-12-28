@@ -279,6 +279,172 @@ fn main() -> i32 { let s = "ab"; f(s...) }`);
     assert.equal(live2, 0, `the storing run leaked ${live2} object(s)`);
   });
 
+  it("rest escaping through an if keeps the owned array; the return-rest form does not alias", async () => {
+    const { out } = await run(`fn f(rest: i32...) -> i32 {
+      let mut arr: Array[i32] = [9];
+      if rest.len() > 0 { arr = rest; }
+      arr.push(99);
+      arr.len()
+    }
+    fn pick(rest: i32...) -> Array[i32] {
+      if rest.len() > 0 { return rest; }
+      [9]
+    }
+    fn main() -> i32 {
+      let a: Array[i32] = [4, 5];
+      let n = f(a...);
+      print(n);
+      print(" ");
+      print(a.len());
+      let mut r = pick(a...);
+      r[0] = 33;
+      print(" ");
+      print(r[0]);
+      print(" ");
+      println(a[0]);
+      0
+    }`);
+    assert.equal(out, "3 2 33 4\n");
+  });
+
+  it("rest escaping through a match arm block keeps the owned array", async () => {
+    const { out } = await run(`fn f(rest: i32...) -> i32 {
+      let mut arr: Array[i32] = [9];
+      match rest.len() {
+        0 => {}
+        _ => { arr = rest; }
+      }
+      arr.push(99);
+      arr.len()
+    }
+    fn main() -> i32 {
+      let a: Array[i32] = [4, 5];
+      let n = f(a...);
+      print(n);
+      print(" ");
+      println(a.len());
+      0
+    }`);
+    assert.equal(out, "3 2\n");
+  });
+
+  it("rest escaping through a block keeps the owned array (no E0900)", async () => {
+    const { out } = await run(`fn f(rest: i32...) -> Array[i32] { { rest } }
+    fn main() -> i32 {
+      let a: Array[i32] = [4, 5];
+      let mut r = f(a...);
+      r[0] = 33;
+      print(r[0]);
+      print(" ");
+      print(r.len());
+      print(" ");
+      println(a[0]);
+      0
+    }`);
+    assert.equal(out, "33 2 4\n");
+  });
+
+  it("rest escaping through a loop body keeps the owned array", async () => {
+    const { out } = await run(`fn f(rest: i32...) -> i32 {
+      let mut arr: Array[i32] = [9];
+      loop {
+        arr = rest;
+        break;
+      }
+      arr.push(99);
+      arr.len()
+    }
+    fn main() -> i32 {
+      let a: Array[i32] = [4, 5];
+      let n = f(a...);
+      print(n);
+      print(" ");
+      println(a.len());
+      0
+    }`);
+    assert.equal(out, "3 2\n");
+  });
+
+  it("rest escaping through a let-else block keeps the owned array", async () => {
+    const { out } = await run(`fn f(rest: i32...) -> i32 {
+      let mut arr: Array[i32] = [9];
+      let Some(0) = Some(1) else {
+        arr = rest;
+        arr.push(99);
+        return arr.len();
+      };
+      0
+    }
+    fn main() -> i32 {
+      let a: Array[i32] = [4, 5];
+      let n = f(a...);
+      print(n);
+      print(" ");
+      println(a.len());
+      0
+    }`);
+    assert.equal(out, "3 2\n");
+  });
+
+  it("the non-escaping control-flow shapes still ride the slice view (zero allocations)", async () => {
+    const source = `fn fIf(rest: i32...) -> i32 {
+      let mut acc = 0;
+      if rest.len() > 0 { acc = rest[0]; }
+      acc
+    }
+    fn fMatch(rest: i32...) -> i32 {
+      match 1 {
+        _ => { rest[0] }
+      }
+    }
+    fn fBlock(rest: i32...) -> i32 {
+      { rest[0] }
+    }
+    fn fLoop(rest: i32...) -> i32 {
+      let mut acc = 0;
+      loop {
+        if rest.len() > 0 { acc = rest[0]; }
+        break;
+      }
+      acc
+    }
+    fn fLetElse(rest: i32...) -> i32 {
+      let mut acc = 0;
+      let Some(v) = Some(rest[0]) else { return rest.len(); };
+      acc = v;
+      acc
+    }
+    fn main() -> i32 {
+      let xs: Array[i32] = [7];
+      let mut total = 0;
+      let mut i = 0;
+      while i < 1000 {
+        total += fIf(xs...) + fMatch(xs...) + fBlock(xs...) + fLoop(xs...) + fLetElse(xs...);
+        i += 1;
+      }
+      println(total);
+      0
+    }`;
+    const result = compile(source, { build: { allocLog: true } });
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("\n"));
+    assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+    let out = "";
+    const instance = await instantiateRho(result.wasm!.slice(), (text) => {
+      out += text;
+    });
+    (instance.exports["main"] as () => unknown)();
+    assert.equal(out, "35000\n");
+    const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+    const used = view.getUint32(ALLOC_LOG_STATE_ADDR + 8, true);
+    const tombs = view.getUint32(ALLOC_LOG_STATE_ADDR + 12, true);
+    // Only the `[7]` literal allocates and dies; the thousand spread-only
+    // calls through every control-flow shape build nothing.
+    assert.equal(used, 0, `live entries at exit: ${used}`);
+    assert.equal(tombs, 1, `total allocations filed: ${tombs}`);
+    const live = (instance.exports["__rho_live_objects"] as () => number)();
+    assert.equal(live, 0);
+  });
+
   it("the exported form: the ABI marks the variadic exports; the raw row keeps the array, the glue spells the rest", async () => {
     const source = `#[export]
     pub fn total(a: i32, rest: i32...) -> i32 {

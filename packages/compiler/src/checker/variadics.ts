@@ -57,6 +57,7 @@ function childExprs(e: Expr): Expr[] {
     case "RangeExpr":
       return [...[e.start, e.end].filter((x) => x !== undefined)];
     case "TryExpr":
+    case "AwaitExpr":
     case "CastExpr":
       return [e.expr];
     case "StructLitExpr":
@@ -70,11 +71,11 @@ function childExprs(e: Expr): Expr[] {
     case "SetLitExpr":
       return [...e.elems];
     case "IfExpr":
-      return [e.cond, ...(e.elseBranch !== undefined && e.elseBranch.kind === "IfExpr" ? [e.elseBranch] : [])];
+      return [e.cond, e.thenBranch, ...(e.elseBranch !== undefined ? [e.elseBranch] : [])];
     case "MatchExpr":
       return [e.scrutinee, ...e.arms.flatMap((arm) => [...(arm.guard !== undefined ? [arm.guard] : []), arm.body])];
     case "LoopExpr":
-      return [];
+      return [e.body];
     case "InterpStringExpr":
       return e.parts.flatMap((part) => (part.kind === "expr" ? [part.expr] : []));
     case "SpreadExpr":
@@ -203,7 +204,12 @@ return class extends Base {
     const walkStmt = (stmt: Stmt, inClosure: boolean): boolean => {
       switch (stmt.kind) {
         case "LetStmt":
-          return walkExpr(stmt.init, inClosure);
+          // The early-exit block is part of the statement: a rest mention
+          // there is a use of the array like any other.
+          return (
+            walkExpr(stmt.init, inClosure) ||
+            (stmt.elseBlock !== undefined && walkBlock(stmt.elseBlock, inClosure))
+          );
         case "AssignStmt": {
           // The write-through forms: `rest[i] = v` and the compound assigns.
           if (!inClosure && stmt.target.kind === "IndexTarget" && isRest(stmt.target.object)) {
@@ -212,9 +218,16 @@ return class extends Base {
               walkExpr(stmt.value, inClosure)
             );
           }
-          return (
-            walkExpr(stmt.target as unknown as Expr, inClosure) || walkExpr(stmt.value, inClosure)
-          );
+          // Every other target still evaluates its receiver (and index
+          // expressions): a rest mention anywhere in them escapes.
+          const targetBanned =
+            stmt.target.kind === "FieldTarget"
+              ? walkExpr(stmt.target.object, inClosure)
+              : stmt.target.kind === "IndexTarget"
+                ? walkExpr(stmt.target.object, inClosure) ||
+                  stmt.target.indices.some((idx) => walkExpr(idx, inClosure))
+                : false;
+          return targetBanned || walkExpr(stmt.value, inClosure);
         }
         case "WhileStmt":
           return walkExpr(stmt.cond, inClosure) || walkBlock(stmt.body, inClosure);
@@ -303,6 +316,19 @@ return class extends Base {
             if (typeExprNamesRest(p.type, rest.name)) return true;
           }
           return walkBlock(e.body, true);
+        case "BlockExpr":
+          return walkBlock(e, inClosure);
+        case "IfExpr":
+          // Every branch body is walked: `if let`'s pattern bindings stay
+          // conservative (a mention of the same name still counts as escaped),
+          // since the owning form is the sound direction.
+          return (
+            walkExpr(e.cond, inClosure) ||
+            walkBlock(e.thenBranch, inClosure) ||
+            (e.elseBranch !== undefined && walkExpr(e.elseBranch, inClosure))
+          );
+        case "LoopExpr":
+          return walkBlock(e.body, inClosure);
         case "SpreadExpr":
           return walkExpr(e.expr, inClosure);
         default:
