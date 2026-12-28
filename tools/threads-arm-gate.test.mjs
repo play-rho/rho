@@ -1,6 +1,6 @@
 // The threads arms' calibrated gate — the ratio-pin detector for the
-// range-parallel arms' regression classes (item 189's gate: a planted
-// regression in an arm fails a calibrated, skip-on-load pin). The pin
+// range-parallel arms' regression classes (the arms' calibrated gate: a
+// planted regression in an arm fails a calibrated, skip-on-load pin). The pin
 // covers the ELEMENTWISE arm (numeric.axpyShared*): it compiles the
 // threshold lab's own driver module (lab/threads-arms/axpy.rho, the size
 // const rewritten — the fir.rho convention), boots the pool in miniature

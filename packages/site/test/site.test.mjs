@@ -1019,7 +1019,7 @@ describe("built website", () => {
     // doors 107 → 108, unique 672 → 674 (the cmath door plus its page's
     // moved fence payload), multi-file 110 → 111; ndarray/fft joined the
     // modules: doors 108 → 109, unique 674 → 676 (the fft door plus its
-    // page's moved fence payload), multi-file 111 → 112; the lane-183
+    // page's moved fence payload), multi-file 111 → 112; a later lane
     // merge reunited linalg's door with its pins missed (the pin read 109
     // while the build measured 110), and the catalog reconciliation put
     // the site's module set back on the disk's — ndarray's numeric and
