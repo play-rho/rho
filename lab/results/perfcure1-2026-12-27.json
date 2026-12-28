@@ -1,5 +1,5 @@
 {
-  "record": "perfcure1 checker-side levers A/B: the five checker hot-path levers of perf-survey-2026-12-27 findings 1/3/4/5/6 (real-time proof gate, lintName predicate ordering, Option/Result/tuple synthesis memos, noteLocalUse empty-stack early exit, typesEqual pointer fast path), each measured as a marginal interleaved pair plus one cumulative pair through lab/lexparse-ab.mjs's interleaved windows",
+  "record": "perfcure1 checker-side levers A/B: the five checker hot-path levers (real-time proof gate, lintName predicate ordering, Option/Result/tuple synthesis memos, noteLocalUse empty-stack early exit, typesEqual pointer fast path), each measured as a marginal interleaved pair plus one cumulative pair through lab/lexparse-ab.mjs's interleaved windows",
   "date": "2026-12-27",
   "base": "master tip 42e6f7292 (worktree snapshot of the built compiler dist), each lever's dist snapshotted after its commit",
   "commits": {
