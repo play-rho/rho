@@ -89,19 +89,21 @@ const PIN_LABELS = [
   "pin/i64-relay-and-print@speed",
   "pin/if-join-block-args@speed",
   "pin/loop-carry-and-continue@speed",
+  "pin/labeled-break-flag-protocol@speed",
   "pin/trap-oob-after-print@speed",
   "pin/trap-div-zero@speed",
   "pin/blockscope-and-nested-if@speed",
 ];
 
 describe("oir differential gate (fast subset, both engines)", () => {
-  it("the corpus exists and covers all four program sources", () => {
+  it("the corpus exists and covers all five program sources", () => {
     if (loadSkip !== false) return assert.ok(true, loadSkip);
-    assert.ok(corpus.length >= 150, `expected the full corpus (>= 150 programs), found ${corpus.length}`);
+    assert.ok(corpus.length >= 280, `expected the full corpus (>= 280 programs), found ${corpus.length}`);
     for (const [prefix, floor] of [
       ["fixture/", 60],
       ["examples/", 80],
       ["tests/examples/", 15],
+      ["kernels/", 30],
       ["pin/", 10],
     ]) {
       const n = corpus.filter((p) => p.label.startsWith(prefix)).length;
@@ -146,18 +148,27 @@ describe("oir differential gate (fast subset, both engines)", () => {
 
   it("the modeled shapes' bytes differ (an OIR pass that changed nothing would be suspect)", async () => {
     if (loadSkip !== false) return assert.ok(true, loadSkip);
-    // The canary points at an entry where the rewrite demonstrably fires
-    // under the surface law the step-2 A/B forced: the straight-line
-    // cast/convert chains' cross-block fold and GVN (casts-and-bytes has
-    // no loop, so the conversion owns it). The loop-shaped canary the pin
-    // first carried (bigint-counting's i64 counting loops) now bails to
-    // the MIR pass byte for byte — the ADR's amended step 2 declines
-    // while-bearing bodies until the loop passes migrate — and the loops
-    // fixture legalizes back byte-identical, which the sweep records as
-    // fact.
-    const verdict = await parityEntry(entryOf("examples/casts-and-bytes.rho@speed"));
+    // The canary points at an entry where the rewrite demonstrably fires:
+    // the loop-shaped one the pin carries now that the substrate converts
+    // every function — bigint-counting's i64 counting loops fold and
+    // common through the OIR form (the loop bodies ride the same value
+    // graph), so the rewrite's bytes differ from the legacy oracle's.
+    const verdict = await parityEntry(entryOf("examples/bigint-counting.rho@speed"));
     assert.equal(verdict.class, "ok");
     assert.equal(verdict.bytesDiffer, true, "the OIR engine's point is to change bytes where it fires");
+  });
+
+  it("the census rides the fast leg: no subset program declines conversion", async () => {
+    if (loadSkip !== false) return assert.ok(true, loadSkip);
+    // The census law in miniature: every comparison the fast leg runs
+    // already compiles under the OIR engine — a census-red verdict (a
+    // declined function, any reason) is a gate failure of its own, never
+    // a parity pass. The whole-corpus census is the sweep's own tally
+    // (census-red counts beside the divergences and the compile errors).
+    for (const label of SUBSET) {
+      const verdict = await parityEntry(entryOf(label));
+      assert.notEqual(verdict.class, "census-red", `${label}: ${verdict.detail}`);
+    }
   });
 });
 
@@ -190,5 +201,38 @@ describe("oir differential gate (the SIMD-off axis)", () => {
     assert.equal(verdict.class, "simd-refused-both", `the off build's E0300 refusal is the surface law: ${verdict.class} ${verdict.detail}`);
     const suiteVerdict = await parityEntry(entryOf("tests/examples/numbers-bits.test.rho@speed"), "off");
     assert.equal(suiteVerdict.class, "simd-refused-both", `the raw-intrinsic suite refuses the same way: ${suiteVerdict.class}`);
+  });
+});
+
+describe("oir conversion census (the whole corpus, compile-only)", () => {
+  // The census law at full width: every program the differential corpus
+  // carries compiles under the OIR engine and declines NO function — the
+  // bail tally of any spelling reds with its program and reason. A
+  // declined function rides the MIR pass and could drift from the
+  // converted ones without the differential ever seeing the seam, so the
+  // census is its own gate leg, beside the parity the sweep judges. The
+  // leg is compile-only (one engine, one level — the full sweep re-checks
+  // the census at every level and SIMD axis, with the record to name it);
+  // on a saturated machine it skips with the load gate like the
+  // compiles-twice legs above.
+  it("no function declines conversion, for any reason, over the whole corpus", async () => {
+    if (loadSkip !== false) return assert.ok(true, loadSkip);
+    const declines = [];
+    let compiled = 0;
+    for (const entry of corpus) {
+      const result = entry.compile("oir", undefined);
+      if (!result.ok) continue; // a refusing program (E0300 under the off build, a project-only unit) is the sweep's own law
+      compiled++;
+      const bailed = result.counter?.bailedFuncs ?? 0;
+      const reasons = Object.entries(result.counter?.bailReasons ?? {});
+      if (bailed > 0 || reasons.length > 0) {
+        declines.push(`${entry.label}: ${bailed} bailed (${reasons.map(([r, n]) => `${r} x${n}`).join(", ")})`);
+      }
+    }
+    assert.ok(
+      compiled >= 250,
+      `the census compiled ${compiled} corpus programs — expected the whole corpus (>= 250); a compile regression narrows the census`,
+    );
+    assert.deepEqual(declines, [], "every function of every corpus program must convert — a decline is a construction bug, not a shape");
   });
 });
