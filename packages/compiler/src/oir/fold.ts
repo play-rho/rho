@@ -18,7 +18,9 @@
  * stricter than the fold table: the order-sensitive float ops (`div`,
  * `fmin`, `fmax`, `copysign` — the NaN-payload law) never common, while
  * the deterministic ones (`add`/`sub`/`mul`, the comparisons) common
- * bit-exactly; shifts stay instructions (the masking law); integer
+ * bit-exactly; the shifts and rotates fold under wasm's own masked
+ * semantics (the MIR table's law — never fold-weaker than the MIR one on
+ * a converted function); integer
  * division and remainder stay instructions and never common (the trap
  * law — the MIR pass's block-local division CSE is not reproduced here
  * until the trap-path proof carries over). Widening the tables is the
@@ -36,12 +38,13 @@ import type { WasmVal } from "../types.js";
 import { replaceUses } from "./form.js";
 import type { OirBlock, OirFunc, OirInstr, OirValue } from "./form.js";
 
-/** The wrap-safe, trap-free binops the fold table takes. Division,
- * remainder and the shifts stay instructions (the trap law and the
- * masking law); a narrow-masked result stays an instruction (the byte
+/** The wrap-safe, trap-free binops the fold table takes — the shifts and
+ * rotates fold under wasm's masked semantics exactly (a GVN-commoned shift
+ * is pure, so it commons too). Division and remainder stay instructions
+ * (the trap law); a narrow-masked result stays an instruction (the byte
  * masking law). */
-const FOLDABLE_WRAP = new Set(["add", "sub", "mul", "and", "or", "xor"]);
-const FOLDABLE_CMP = new Set(["eq", "ne", "lt", "le", "gt", "ge"]);
+const FOLDABLE_WRAP = new Set(["add", "sub", "mul", "and", "or", "xor", "shl", "shr_s", "shr_u", "rotl", "rotr"]);
+const FOLDABLE_CMP = new Set(["eq", "ne", "lt", "le", "gt", "ge", "lt_u", "le_u", "gt_u", "ge_u"]);
 /** The float arith the MIR table folds under the finiteness law. */
 const FOLDABLE_FLOAT = new Set(["add", "sub", "mul", "div", "fmin", "fmax", "copysign"]);
 
@@ -74,6 +77,34 @@ function foldBinop(op: string, wasm: WasmVal, a: number | bigint, b: number | bi
         return x > y ? 1 : 0;
       case "ge":
         return x >= y ? 1 : 0;
+      // The shifts and rotates reproduce wasm's own masked semantics
+      // exactly (the MIR table's law — the OIR table must never be
+      // fold-weaker than the MIR one on a converted function); the
+      // unsigned ordering views read the bit patterns.
+      case "shl":
+        return Number(BigInt.asIntN(32, x << (y & 31n)));
+      case "shr_s":
+        return Number(BigInt.asIntN(32, x >> (y & 31n)));
+      case "shr_u":
+        return Number(BigInt.asIntN(32, BigInt.asUintN(32, x) >> (y & 31n)));
+      case "rotl": {
+        const n = y & 31n;
+        const u = BigInt.asUintN(32, x);
+        return Number(BigInt.asIntN(32, (u << n) | (u >> (32n - n))));
+      }
+      case "rotr": {
+        const n = y & 31n;
+        const u = BigInt.asUintN(32, x);
+        return Number(BigInt.asIntN(32, (u >> n) | (u << (32n - n))));
+      }
+      case "lt_u":
+        return BigInt.asUintN(32, x) < BigInt.asUintN(32, y) ? 1 : 0;
+      case "le_u":
+        return BigInt.asUintN(32, x) <= BigInt.asUintN(32, y) ? 1 : 0;
+      case "gt_u":
+        return BigInt.asUintN(32, x) > BigInt.asUintN(32, y) ? 1 : 0;
+      case "ge_u":
+        return BigInt.asUintN(32, x) >= BigInt.asUintN(32, y) ? 1 : 0;
       default:
         return undefined;
     }
@@ -106,6 +137,32 @@ function foldBinop(op: string, wasm: WasmVal, a: number | bigint, b: number | bi
         return x > y ? 1 : 0;
       case "ge":
         return x >= y ? 1 : 0;
+      // The 64-bit shifts/rotates and the unsigned views, exactly as the
+      // MIR table states them.
+      case "shl":
+        return BigInt.asIntN(64, x << (y & 63n));
+      case "shr_s":
+        return BigInt.asIntN(64, x >> (y & 63n));
+      case "shr_u":
+        return BigInt.asIntN(64, BigInt.asUintN(64, x) >> (y & 63n));
+      case "rotl": {
+        const n = y & 63n;
+        const u = BigInt.asUintN(64, x);
+        return BigInt.asIntN(64, (u << n) | (u >> (64n - n)));
+      }
+      case "rotr": {
+        const n = y & 63n;
+        const u = BigInt.asUintN(64, x);
+        return BigInt.asIntN(64, (u >> n) | (u << (64n - n)));
+      }
+      case "lt_u":
+        return BigInt.asUintN(64, x) < BigInt.asUintN(64, y) ? 1 : 0;
+      case "le_u":
+        return BigInt.asUintN(64, x) <= BigInt.asUintN(64, y) ? 1 : 0;
+      case "gt_u":
+        return BigInt.asUintN(64, x) > BigInt.asUintN(64, y) ? 1 : 0;
+      case "ge_u":
+        return BigInt.asUintN(64, x) >= BigInt.asUintN(64, y) ? 1 : 0;
       default:
         return undefined;
     }
