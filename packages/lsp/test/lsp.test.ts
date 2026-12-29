@@ -1198,6 +1198,67 @@ describe("LSP documentSymbol", () => {
       ["area"],
     );
   });
+
+  it("carries the outline entries no other symbol test asserts: the extern fn, the const and the trait's member signatures", () => {
+    const h = createHarness();
+    const source = [
+      'extern "env" fn host(n: i32) -> i32;',
+      'extern "env" class Dom {',
+      "  new();",
+      "  fn size(self) -> i32;",
+      "}",
+      "",
+      "const CAP: i32 = 8;",
+      "",
+      "trait Draw {",
+      "  fn area(self) -> Item;",
+      "}",
+      "",
+      "struct B { v: i32 }",
+      "",
+      "impl Draw for B {",
+      "  fn area(self) -> i32 { 0 }",
+      "}",
+    ].join("\n");
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: "file:///workspace/outline-extras.rho",
+        languageId: "rho",
+        version: 1,
+        text: source,
+      },
+    });
+
+    const symbols = h.request("textDocument/documentSymbol", {
+      textDocument: { uri: "file:///workspace/outline-extras.rho" },
+    }).result as DocumentSymbol[];
+
+    // The extern fn is an outline entry like any fn, its detail carrying
+    // the namespace; the const carries its initializer.
+    const host = symbols.find((s) => s.name === "host");
+    assert.ok(
+      host !== undefined,
+      `the extern fn is outlined: ${symbols.map((s) => s.name).join(", ")}`,
+    );
+    assert.equal(host.kind, SymbolKind.Function);
+    assert.equal(host.detail, 'extern "env" fn host(n: i32) -> i32');
+
+    const cap = symbols.find((s) => s.name === "CAP");
+    assert.ok(cap !== undefined);
+    assert.equal(cap.kind, SymbolKind.Constant);
+    assert.equal(cap.detail, "const CAP: i32 = 8");
+
+    // The trait's outline entry spells its member signatures: the method
+    // detail is the declaration's own parameter and return spellings, the
+    // receiver rendered with its Self type.
+    const draw = symbols.find((s) => s.name === "Draw" && s.kind === SymbolKind.Interface);
+    assert.ok(draw !== undefined);
+    assert.equal(draw.detail, "trait");
+    assert.deepEqual(
+      draw.children?.map((child) => [child.name, child.kind, child.detail]),
+      [["area", SymbolKind.Method, "(self: Self) -> Item"]],
+    );
+  });
 });
 
 // A document exercising the whole current language: generic declarations with
