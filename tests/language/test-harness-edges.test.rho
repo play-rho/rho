@@ -1,0 +1,106 @@
+// title: std/test — the ulp-distance helper's whole edge grid
+//
+// In-code pins for the float-nearness helpers' laws: `ulpDiff64` answers
+// the sign-magnitude ulp distance of two finite f64 words (adjacent
+// doubles one apart, the two zeros zero apart, cross-sign pairs the sum
+// of their magnitudes), `None` the moment either operand is NaN, and the
+// honest cross-sign sum saturating at the i64 maximum exactly where the
+// magnitudes' sum overflows — the largest finite pair's distance reads
+// the saturation while the same magnitude against the smallest subnormal
+// still reads the honest answer. `approxF64` rides the same distance with
+// its own law: NaN never passes, `==` passes (the equal infinities
+// included), a finite-versus-infinity pair never passes, the absolute
+// tolerance answers before the ulp walk, and the knob decides the rest.
+
+import "std/test";
+
+/// One distance row: the helper's answer unwrapped beside the want, with
+/// the None arm a failing check of its own.
+fn ulpIs(mut s: test.Suite, label: string, a: f64, b: f64, want: i64) {
+  match test.ulpDiff64(a, b) {
+    Some(d) => s.eq(label, want, d),
+    None => s.isTrue("${label}: answered a distance", false),
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ------------------------------------------ the same-sign distances --
+  ulpIs(s, "equal doubles sit zero ulps apart", 1.0, 1.0, 0);
+  ulpIs(s, "the next double is one ulp up", 1.0, 1.0000000000000002, 1);
+  ulpIs(s, "the distance reads either direction", 1.0000000000000002, 1.0, 1);
+  ulpIs(s, "the two zeros sit zero ulps apart", 0.0, -1.0 * 0.0, 0);
+  ulpIs(s, "a negative pair reads its magnitude distance", -1.0, -1.0000000000000002, 1);
+  ulpIs(s, "the subnormal spine counts ones", 5.0e-324, 1.0e-323, 1);
+
+  // ------------------------------------------ the cross-sign distances --
+  // Across the sign boundary the magnitudes add: the ones' magnitudes are
+  // both 0x3FF0000000000000, and their sum answers whole.
+  ulpIs(s, "minus one to plus one adds the magnitudes", -1.0, 1.0, 9214364837600034816i64);
+  ulpIs(s, "the smallest subnormals add one and one", 5.0e-324, -5.0e-324, 2);
+
+  // ------------------------------------------------------- the NaN law --
+  let nan = 0.0 / 0.0;
+  s.isTrue("a NaN left operand answers None", test.ulpDiff64(nan, 1.0).isNone());
+  s.isTrue("a NaN right operand answers None", test.ulpDiff64(1.0, nan).isNone());
+  s.isTrue("two NaNs answer None", test.ulpDiff64(nan, nan).isNone());
+  s.isTrue(
+    "an infinite operand still answers a distance",
+    !test.ulpDiff64(1.0 / 0.0, 1.0).isNone(),
+  );
+
+  // --------------------------------- the cross-sign saturation boundary --
+  // The two largest finite magnitudes sum past the i64 maximum, so the
+  // honest distance cannot exist: the answer saturates at the maximum.
+  // Take the same magnitude against the smallest subnormal and the honest
+  // sum survives — one ulp of headroom is the boundary.
+  let maxFinite = 1.7976931348623157e308;
+  ulpIs(s, "the largest cross-sign pair saturates", maxFinite, -maxFinite, 9223372036854775807i64);
+  ulpIs(
+    s,
+    "the largest magnitude against the smallest subnormal stays honest",
+    maxFinite,
+    -5.0e-324,
+    9218868437227405312i64,
+  );
+  ulpIs(
+    s,
+    "the two infinities saturate across the signs",
+    1.0 / 0.0,
+    -1.0 / 0.0,
+    9223372036854775807i64,
+  );
+  ulpIs(s, "the two infinities sit zero apart on one sign", 1.0 / 0.0, 1.0 / 0.0, 0);
+
+  // ---------------------------------------------- approxF64's own law --
+  s.isTrue("approx answers NaN on neither side", !test.approxF64(nan, 1.0, 4, 0.0));
+  s.isTrue("approx answers NaN on either side", !test.approxF64(1.0, nan, 4, 0.0));
+  s.isTrue("approx passes equality", test.approxF64(1.0, 1.0, 4, 0.0));
+  s.isTrue(
+    "approx passes the equal infinities by ==",
+    test.approxF64(1.0 / 0.0, 1.0 / 0.0, 4, 0.0),
+  );
+  s.isTrue(
+    "approx refuses a finite pair against an infinity",
+    !test.approxF64(1.0 / 0.0, maxFinite, 4, 0.0),
+  );
+  s.isTrue(
+    "approx answers the opposite-signed infinity too",
+    !test.approxF64(1.0 / 0.0, -1.0 / 0.0, 4, 0.0),
+  );
+  s.isTrue("the absolute tolerance answers before the ulp walk", test.approxF64(1.0, 1.5, 0, 0.5));
+  s.isTrue(
+    "a distance past the tolerance falls through to the ulp knob",
+    !test.approxF64(1.0, 1.5, 0, 0.499999),
+  );
+  s.isTrue("four ulps admit the next double", test.approxF64(-1.0, -1.0000000000000002, 4, 0.0));
+  s.isTrue(
+    "the cross-sign near-zero pair passes at four ulps",
+    test.approxF64(0.0, -5.0e-324, 4, 0.0),
+  );
+  s.isTrue("the knob of zero refuses it", !test.approxF64(0.0, -5.0e-324, 0, 0.0));
+
+  println(s.report());
+  s.exitCode()
+}

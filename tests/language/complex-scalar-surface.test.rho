@@ -1,0 +1,285 @@
+// title: std/complex — the scalar surface's arithmetic doors, both rows
+//
+// In-code pins for the complex rows' scalar laws the other suites do not
+// carry: Complex128's subtraction, negation's zero signs, the real scale
+// and real divide doors (a zero divisor answers the infinities, never a
+// trap), Smith's division (the exact quotients on both scaling branches,
+// the overflow-safe and underflow-safe answers where the naive form loses,
+// the zero and infinite divisors), Eq's NaN and signed-zero law, the
+// conjugate's sign flip on a zero, the constructors' planted zero signs,
+// the polar pair and its round trip — and the Complex64 row's whole
+// surface, whose magnitude and argument ride the promoted-then-demoted
+// route one final rounding wide of the f64 answers.
+
+import "std/complex";
+import "std/math";
+import "std/test";
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ------------------------------------------- Complex128: add and sub --
+  let a = complex.Complex128 { re: 1.5, im: 2.5 };
+  let b = complex.Complex128 { re: 0.25, im: -0.75 };
+  let sum = a + b;
+  s.eq("add answers componentwise re", 1.75, sum.re);
+  s.eq("add answers componentwise im", 1.75, sum.im);
+  let diff = a - b;
+  s.eq("sub answers componentwise re", 1.25, diff.re);
+  s.eq("sub answers componentwise im", 3.25, diff.im);
+  let flip = b - a;
+  s.eq("sub is the exact reverse re", -1.25, flip.re);
+  s.eq("sub is the exact reverse im", -3.25, flip.im);
+
+  // --------------------------------------------- Complex128: the mul form --
+  // The four-product form's rounding is the law: this pair's imaginary
+  // product rounds through the sum 2^53 + 3, which lands on 2^53 + 4
+  // (ties to even) — a three-product Karatsuba spelling computes the
+  // imaginary part through (ar+ai)*(br+bi), where the 1 in ar+ai rounds
+  // away first, and answers 2^53 - 1 instead.
+  let big = complex.Complex128 { re: 9007199254740992.0, im: 1.0 };
+  let small = complex.Complex128 { re: 3.0, im: 1.0 };
+  let m = big * small;
+  s.eq("mul keeps the four-product real lane", 27021597764222976.0, m.re);
+  s.eq("mul keeps the four-product imaginary lane", 9007199254740996.0, m.im);
+
+  // ------------------------------------------------- Complex128: neg --
+  let neg = -complex.Complex128 { re: 3.0, im: -4.0 };
+  s.eq("neg flips the real component", -3.0, neg.re);
+  s.eq("neg flips the imaginary component", 4.0, neg.im);
+  let negZero = -complex.Complex128 { re: 0.0, im: 0.0 };
+  s.eq(
+    "neg of the plus zeros is the minus-zero pair",
+    -9223372036854775807i64 - 1,
+    negZero.re.toBits(),
+  );
+  s.eq(
+    "neg plants the minus zero in the imaginary lane too",
+    -9223372036854775807i64 - 1,
+    negZero.im.toBits(),
+  );
+  let negCarrier = -complex.Complex128 { re: 1.0, im: -1.0 * 0.0 };
+  s.eq("neg of a minus-zero imaginary lane is the plus zero", 0i64, negCarrier.im.toBits());
+
+  // --------------------------------- Complex128: the real scale and divide --
+  let scaled = complex.Complex128 { re: 3.0, im: -4.0 } * 2.5;
+  s.eq("the real scale hits both components", 7.5, scaled.re);
+  s.eq("the real scale keeps the imaginary sign", -10.0, scaled.im);
+  let scaledZero = complex.Complex128 { re: -1.0, im: -4.0 } * 0.0;
+  s.eq("a zero scale plants the signed zeros", -9223372036854775807i64 - 1, scaledZero.re.toBits());
+  s.eq(
+    "the zero scale's imaginary zero keeps the sign",
+    -9223372036854775807i64 - 1,
+    scaledZero.im.toBits(),
+  );
+  let halved = complex.Complex128 { re: 3.0, im: -4.0 } / 2.0;
+  s.eq("the real divide answers both components", 1.5, halved.re);
+  s.eq("the real divide keeps the imaginary sign", -2.0, halved.im);
+  let overZero = complex.Complex128 { re: 3.0, im: -4.0 } / 0.0;
+  s.eq("a zero real divisor answers the infinity", 1.0 / 0.0, overZero.re);
+  s.eq("the zero divisor's imaginary sign rides into the answer", -1.0 / 0.0, overZero.im);
+  let nanOverZero = complex.Complex128 { re: 0.0, im: 0.0 } / 0.0;
+  s.isTrue(
+    "zero over a zero real divisor answers NaN, and the run continues",
+    nanOverZero.re != nanOverZero.re,
+  );
+  s.isTrue("the imaginary lane answers NaN the same way", nanOverZero.im != nanOverZero.im);
+
+  // ------------------------------------- Complex128: Smith's division laws --
+  // The |br| >= |bi| branch: (7+i)/(2+i) is exactly (3,-1).
+  let q1 = complex.Complex128 { re: 7.0, im: 1.0 } / complex.Complex128 { re: 2.0, im: 1.0 };
+  s.eq("smith's scaled branch answers the exact quotient re", 3.0, q1.re);
+  s.eq("smith's scaled branch answers the exact quotient im", -1.0, q1.im);
+  // The symmetric branch (|br| < |bi|): (3+4i)/(1+2i) is (11-2i)/5 —
+  // 2.2 - 0.4i.
+  let q2 = complex.Complex128 { re: 3.0, im: 4.0 } / complex.Complex128 { re: 1.0, im: 2.0 };
+  s.eq("smith's symmetric branch answers 2.2", 2.2, q2.re);
+  s.eq("smith's symmetric branch answers -0.4", -0.4, q2.im);
+  // The overflow-safe scaling: at the 1e200 binade the naive denominator
+  // (squares) reaches 1e400 and dies to an infinity, while the scaled form
+  // answers the exact (1, 1); the underflow side dies to a zero the same
+  // way, and the scaled form answers the exact (1, 0).
+  let qBig = complex.Complex128 { re: 1.0e200, im: 1.0e200 } /
+    complex.Complex128 { re: 1.0e200, im: 2.0e-200 };
+  s.eq("the scaling keeps 1e200-magnitude quotients exact re", 1.0, qBig.re);
+  s.eq("the scaling keeps 1e200-magnitude quotients exact im", 1.0, qBig.im);
+  let qTiny = complex.Complex128 { re: 1.0e-200, im: 1.0e-200 } /
+    complex.Complex128 { re: 1.0e-200, im: 1.0e-200 };
+  s.eq("the scaling survives the subnormal-scale quotient re", 1.0, qTiny.re);
+  s.eq("the scaling survives the subnormal-scale quotient im", 0.0, qTiny.im);
+  // A zero divisor follows the IEEE law of the components (NaN) and never
+  // traps; an infinite divisor answers the zero pair.
+  let qZero = complex.Complex128 { re: 1.0, im: 2.0 } / complex.Complex128 { re: 0.0, im: 0.0 };
+  s.isTrue("a zero complex divisor answers NaN components, never a trap", qZero.re != qZero.re);
+  s.isTrue("the zero divisor's imaginary lane answers NaN too", qZero.im != qZero.im);
+  let qInf = complex.Complex128 { re: 1.0, im: 2.0 } /
+    complex.Complex128 { re: 1.0 / 0.0, im: 0.0 };
+  s.eq("an infinite real divisor answers zero re", 0.0, qInf.re);
+  s.eq("an infinite real divisor answers zero im", 0.0, qInf.im);
+
+  // ----------------------------------------------- Complex128: Eq and NaN --
+  let z = complex.Complex128 { re: 1.0, im: 2.0 };
+  let same = complex.Complex128 { re: 1.0, im: 2.0 };
+  s.isTrue("equal components compare equal", z == same);
+  s.isTrue("a different pair compares unequal", !(z == complex.Complex128 { re: 1.0, im: 2.5 }));
+  let carrier = complex.Complex128 { re: 0.0 / 0.0, im: 1.0 };
+  s.isTrue("a NaN component refuses even its own value", !(carrier == carrier));
+  s.isTrue("the NaN carrier's inequality is the law", carrier != carrier);
+  let plusZero = complex.Complex128 { re: 0.0, im: 0.0 };
+  let minusZero = complex.Complex128 { re: 0.0, im: -1.0 * 0.0 };
+  s.isTrue("the two zeros compare equal by IEEE", plusZero == minusZero);
+
+  // ---------------------------------------- Complex128: conjugate and zero --
+  let conjZero = complex.Complex128 { re: 1.0, im: 0.0 }.conjugate();
+  s.eq("the conjugate carries the real part", 1.0, conjZero.re);
+  s.eq(
+    "the conjugate's sign flip answers the minus zero",
+    -9223372036854775807i64 - 1,
+    conjZero.im.toBits(),
+  );
+  let conjTwice = complex.Complex128 { re: 3.0, im: -4.0 }.conjugate().conjugate();
+  s.isTrue(
+    "the conjugate is its own inverse",
+    conjTwice == complex.Complex128 { re: 3.0, im: -4.0 },
+  );
+
+  // --------------------------------- Complex128: constructors and the polar --
+  let fromReal = complex.fromReal128(4.5);
+  s.eq("fromReal plants the real component", 4.5, fromReal.re);
+  s.eq("fromReal plants the plus zero in the imaginary slot", 0i64, fromReal.im.toBits());
+  let fromPolarAxis = complex.fromPolar128(5.0, 0.0);
+  s.eq("the polar constructor's axis point keeps rho", 5.0, fromPolarAxis.re);
+  s.eq("the axis point's imaginary part is the plus zero", 0i64, fromPolarAxis.im.toBits());
+  let rotated = complex.fromPolar128(-2.0, 0.0);
+  s.eq("a negative rho answers the rotated point", -2.0, rotated.re);
+  s.eq(
+    "the rotation carries into the imaginary zero's sign",
+    -9223372036854775807i64 - 1,
+    rotated.im.toBits(),
+  );
+  let halfPi = complex.fromPolar128(1.0, math.pi() / 2.0);
+  s.isTrue("the quarter-turn point sits on the imaginary axis", halfPi.re * halfPi.re < 1.0e-30);
+  s.approx("the quarter-turn's height is one", 1.0, halfPi.im, 4, 0.0);
+  let polar = z.toPolar();
+  s.eq("toPolar answers the magnitude first", 2.23606797749979, polar.0);
+  s.eq("toPolar answers the principal argument second", 1.1071487177940904, polar.1);
+  let round = complex.fromPolar128(polar.0, polar.1);
+  s.approx("the polar round trip returns the point", 1.0, round.re, 4, 0.0);
+  s.approx("the round trip's imaginary part rides the same angle", 2.0, round.im, 4, 0.0);
+  let bigMag = complex.Complex128 { re: 1.0e300, im: 0.0 }.magnitude();
+  s.eq("the modulus survives the 1e300 binade whole", 1.0e300, bigMag);
+
+  // ================================================== the Complex64 row ==
+  let a64 = complex.Complex64 { re: 1.5f32, im: 2.5f32 };
+  let b64 = complex.Complex64 { re: 0.25f32, im: -0.75f32 };
+  let sum64 = a64 + b64;
+  s.eq("f32 add answers componentwise re", 1.75f32, sum64.re);
+  s.eq("f32 add answers componentwise im", 1.75f32, sum64.im);
+  let diff64 = a64 - b64;
+  s.eq("f32 sub answers componentwise re", 1.25f32, diff64.re);
+  s.eq("f32 sub answers componentwise im", 3.25f32, diff64.im);
+
+  let m64 = complex.Complex64 { re: 3.0f32, im: 4.0f32 } *
+    complex.Complex64 { re: 5.0f32, im: -2.0f32 };
+  s.eq("f32 mul keeps the four-product form re", 23.0f32, m64.re);
+  s.eq("f32 mul keeps the four-product form im", 14.0f32, m64.im);
+
+  let neg64 = -complex.Complex64 { re: 3.0f32, im: -4.0f32 };
+  s.eq("f32 neg flips the real component", -3.0f32, neg64.re);
+  s.eq("f32 neg flips the imaginary component", 4.0f32, neg64.im);
+
+  let scaled64 = complex.Complex64 { re: 3.0f32, im: -4.0f32 } * 2.0f32;
+  s.eq("the f32 real scale hits both components", 6.0f32, scaled64.re);
+  s.eq("the f32 real scale keeps the imaginary sign", -8.0f32, scaled64.im);
+  let halved64 = complex.Complex64 { re: 3.0f32, im: -4.0f32 } / 2.0f32;
+  s.eq("the f32 real divide answers both components", 1.5f32, halved64.re);
+  s.eq("the f32 real divide keeps the imaginary sign", -2.0f32, halved64.im);
+  let overZero64 = complex.Complex64 { re: 3.0f32, im: -4.0f32 } / 0.0f32;
+  s.isTrue("a zero f32 divisor answers the real infinity", overZero64.re == 1.0f32 / 0.0f32);
+  s.isTrue(
+    "the f32 zero divisor's imaginary sign rides into the answer",
+    overZero64.im == -1.0f32 / 0.0f32,
+  );
+
+  // Smith's division at the row's width: the exact quotient on both
+  // scaling branches, and the overflow-safe pair whose naive denominator
+  // (1e76 in the squares) dies to an infinity while the scaled form
+  // answers the exact (1, 0).
+  let q64 = complex.Complex64 { re: 7.0f32, im: 1.0f32 } /
+    complex.Complex64 { re: 2.0f32, im: 1.0f32 };
+  s.eq("f32 division answers the exact quotient re", 3.0f32, q64.re);
+  s.eq("f32 division answers the exact quotient im", -1.0f32, q64.im);
+  let qSym64 = complex.Complex64 { re: 3.0f32, im: 4.0f32 } /
+    complex.Complex64 { re: 1.0f32, im: 2.0f32 };
+  s.eq("f32 division's symmetric branch answers 2.2", 2.2f32, qSym64.re);
+  s.eq("f32 division's symmetric branch answers -0.4", -0.4f32, qSym64.im);
+  let qBig64 = complex.Complex64 { re: 1.0e38f32, im: 1.0e38f32 } /
+    complex.Complex64 { re: 1.0e38f32, im: 1.0e38f32 };
+  s.eq("the f32 scaling keeps the 1e38 quotient exact re", 1.0f32, qBig64.re);
+  s.eq("the f32 scaling keeps the 1e38 quotient exact im", 0.0f32, qBig64.im);
+  let qZero64 = complex.Complex64 { re: 1.0f32, im: 2.0f32 } /
+    complex.Complex64 { re: 0.0f32, im: 0.0f32 };
+  s.isTrue("a zero complex divisor at f32 answers NaN, never a trap", qZero64.re != qZero64.re);
+  s.isTrue("the f32 zero divisor poisons the imaginary lane too", qZero64.im != qZero64.im);
+
+  // The promoted-then-demoted magnitude: the f32 squares of the 1e38 pair
+  // overflow to an infinity, the f64 hypot under the method answers the
+  // finite binade's own value with one final rounding; at the subnormal
+  // scale the f32 squares underflow to zero, the promotion keeps the
+  // answer. The two wants are the exact f32 values of the route, pinned
+  // by their bits.
+  let big64 = complex.Complex64 { re: 1.0e38f32, im: 1.0e38f32 };
+  s.eq(
+    "the promoted modulus keeps the 1e38 binade finite",
+    1.4142135230892728e38f32.toBits(),
+    big64.magnitude().toBits(),
+  );
+  let tiny64 = complex.Complex64 { re: 1.0e-40f32, im: 1.0e-40f32 };
+  s.eq(
+    "the promoted modulus survives the subnormal scale",
+    1.4142044231812486e-40f32.toBits(),
+    tiny64.magnitude().toBits(),
+  );
+  let triple64 = complex.Complex64 { re: 3.0f32, im: 4.0f32 };
+  s.eq("the 3-4 pair's modulus is exactly five", 5.0f32, triple64.magnitude());
+  let negOne64 = complex.Complex64 { re: -1.0f32, im: 0.0f32 };
+  s.eq(
+    "the negative real axis' argument is pi at the row's width",
+    1078530011,
+    negOne64.argument().toBits(),
+  );
+  let polar64 = triple64.toPolar();
+  s.eq("the f32 toPolar answers the magnitude first", 5.0f32, polar64.0);
+  s.eq("the f32 toPolar answers the demoted argument second", 1064133432, polar64.1.toBits());
+
+  let conjZero64 = complex.Complex64 { re: 1.0f32, im: 0.0f32 }.conjugate();
+  s.eq("the f32 conjugate's sign flip answers the minus zero", -2147483648, conjZero64.im.toBits());
+  let carrier64 = complex.Complex64 { re: 0.0f32 / 0.0f32, im: 1.0f32 };
+  s.isTrue("a f32 NaN component refuses even its own value", !(carrier64 == carrier64));
+  let plusZero64 = complex.Complex64 { re: 0.0f32, im: 0.0f32 };
+  let minusZero64 = complex.Complex64 { re: 0.0f32, im: -1.0f32 * 0.0f32 };
+  s.isTrue("the f32 zeros compare equal by IEEE", plusZero64 == minusZero64);
+
+  let fromReal64 = complex.fromReal64(4.5f32);
+  s.eq("fromReal plants the f32 real component", 4.5f32, fromReal64.re);
+  s.eq("fromReal plants the plus zero in the f32 imaginary slot", 0, fromReal64.im.toBits());
+  let fromPolarAxis64 = complex.fromPolar64(5.0f32, 0.0f32);
+  s.eq("the f32 polar constructor's axis point keeps rho", 5.0f32, fromPolarAxis64.re);
+  s.eq("the f32 axis point's imaginary part is the plus zero", 0, fromPolarAxis64.im.toBits());
+  let rotated64 = complex.fromPolar64(-2.0f32, 0.0f32);
+  s.eq("a negative f32 rho answers the rotated point", -2.0f32, rotated64.re);
+  s.eq(
+    "the f32 rotation carries into the imaginary zero's sign",
+    -2147483648,
+    rotated64.im.toBits(),
+  );
+  let quarter64 = complex.fromPolar64(1.0f32, (math.pi() / 2.0) as f32);
+  s.isTrue(
+    "the f32 quarter-turn sits on the imaginary axis",
+    quarter64.re * quarter64.re < 1.0e-12f32,
+  );
+  s.approx("the f32 quarter-turn's height is one", 1.0, quarter64.im as f64, 4, 0.0);
+
+  println(s.report());
+  s.exitCode()
+}

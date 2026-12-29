@@ -580,6 +580,177 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
     assert.equal(idx.offset, 1 | (2 << 16), "the axis in the low half, the rank in the high half");
   });
 
+  it("the borrowing slice doors and the flat index trap with the record's kinds and operands", async () => {
+    // The slice doors (asSlice, rowSlice, windowSlice) raise the invariant
+    // kind with the refused law's error ordinal in the first operand word
+    // and the handle's rank in the second — a non-contiguous window names
+    // NotContiguous, an out-of-range window or row names its bounds, a
+    // row door over a rank-0 handle names BadAxis. The flat index form is
+    // the dense-index kind over the whole run: the flat position as
+    // written, the run's length, and axis 0 with the rank packed high.
+    // The handle suite carries the doors' happy shapes; these are the
+    // records their trap-voiced refusals answer.
+    const {
+      compileProject,
+      instantiateRho,
+      TRAP_RECORD_ADDR,
+      TRAP_KIND_INVARIANT,
+      TRAP_KIND_DENSE_INDEX_OOB,
+    } = await import("../packages/compiler/dist/src/index.js");
+    const compile = (lines) =>
+      compileProject(lines.join("\n"), {
+        path: "trap-driver.rho",
+        resolve: resolveImport,
+        scopes: [{ dir: TESTS_DIR.replace(/[/\\]+$/, ""), dependencies: repoDependencyTable() }],
+        dependencyUnits: ["main"],
+      });
+    const raise = async (lines) => {
+      const compiled = compile(lines);
+      assert.equal(
+        compiled.result.ok,
+        true,
+        `the trap driver compiles: ${compiled.result.diagnostics.map((d) => d.message).join("; ")}`,
+      );
+      const instance = await instantiateRho(compiled.result.wasm.slice(), () => {});
+      try {
+        instance.exports.main();
+        assert.fail("the driver never returns — the trap is the point");
+      } catch {
+        // The trap is the point.
+      }
+      const view = new DataView(instance.exports.memory.buffer);
+      return {
+        kind: view.getUint32(TRAP_RECORD_ADDR, true),
+        index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
+        length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
+        offset: view.getUint32(TRAP_RECORD_ADDR + 12, true),
+      };
+    };
+    const twoByThree = [
+      'import "ndarray/array";',
+      'import "ndarray/storage";',
+      "",
+      "fn main() -> i32 {",
+      "  let a = match array.fromElements[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let t = array.transpose(a);",
+      "  match t.storage {",
+      "    storage.NdStorage.Owning(buf) => {",
+      "      DoorCall",
+      "    },",
+      "    storage.NdStorage.Shared(_) => return 2,",
+      "  }",
+      "  return 0;",
+      "}",
+    ];
+
+    // asSlice over the transposed window: the view's strides are swapped,
+    // so the door refuses naming NotContiguous (7) with the rank (2).
+    const notContiguous = await raise(
+      twoByThree.map((l) => (l === "      DoorCall" ? "      let s = array.asSlice(buf, t);" : l)),
+    );
+    assert.equal(notContiguous.kind, TRAP_KIND_INVARIANT, "the door's refusal is the invariant kind");
+    assert.equal(notContiguous.index, 7, "the ordinal names NotContiguous");
+    assert.equal(notContiguous.length, 2, "the handle's rank rides the second word");
+    assert.equal(notContiguous.offset, 0, "the pair kind's third word stays 0");
+
+    // windowSlice past the run's end over the contiguous handle: the
+    // window law names its bounds (start 4 against 6 cells) with the rank
+    // beside — the transposed shape never reaches this law, its door
+    // refuses contiguity first.
+    const contiguous = [
+      'import "ndarray/array";',
+      'import "ndarray/storage";',
+      "",
+      "fn main() -> i32 {",
+      "  let a = match array.fromElements[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  match a.storage {",
+      "    storage.NdStorage.Owning(buf) => {",
+      "      DoorCall",
+      "    },",
+      "    storage.NdStorage.Shared(_) => return 2,",
+      "  }",
+      "  return 0;",
+      "}",
+    ];
+    const badWindow = await raise(
+      contiguous.map((l) => (l === "      DoorCall" ? "      let s = array.windowSlice(buf, a, 4, 3);" : l)),
+    );
+    assert.equal(badWindow.kind, TRAP_KIND_INVARIANT, "the window door's refusal is the invariant kind");
+    assert.equal(badWindow.index, 4, "the ordinal names OutOfBounds");
+    assert.equal(badWindow.length, 2, "the handle's rank rides the second word");
+    assert.equal(badWindow.offset, 0, "the pair kind's third word stays 0");
+
+    // rowSlice over the rank-0 scalar: no rows exist to name, the door
+    // refuses naming BadAxis (12) with the rank (0) beside.
+    const badAxis = await raise([
+      'import "ndarray/array";',
+      'import "ndarray/storage";',
+      "",
+      "fn main() -> i32 {",
+      "  let sc = array.scalar[f64](7.5);",
+      "  match sc.storage {",
+      "    storage.NdStorage.Owning(buf) => {",
+      "      let s = array.rowSlice(buf, sc, 0);",
+      "      let _ = s;",
+      "    },",
+      "    storage.NdStorage.Shared(_) => return 2,",
+      "  }",
+      "  return 0;",
+      "}",
+    ]);
+    assert.equal(badAxis.kind, TRAP_KIND_INVARIANT, "the rank-0 row door's refusal is the invariant kind");
+    assert.equal(badAxis.index, 12, "the ordinal names BadAxis");
+    assert.equal(badAxis.length, 0, "the rank-0 handle's rank is zero");
+    assert.equal(badAxis.offset, 0, "the pair kind's third word stays 0");
+
+    // rowSlice with a row past the last axis and one from the far end past
+    // the head: both refuse at the bounds law, and the invariant record
+    // carries the error ordinal (the payloads drop), so both name
+    // OutOfBounds (4) with the rank beside — the negative spelling never
+    // wraps into a valid row.
+    const badRow = await raise(
+      contiguous.map((l) =>
+        l === "      DoorCall" ? "      let s = array.rowSlice(buf, a, 2);" : l,
+      ),
+    );
+    assert.equal(badRow.kind, TRAP_KIND_INVARIANT, "the out-of-range row's refusal is the invariant kind");
+    assert.equal(badRow.index, 4, "the ordinal names OutOfBounds");
+    assert.equal(badRow.length, 2, "the handle's rank rides the second word");
+    const negativeRow = await raise(
+      contiguous.map((l) => (l === "      DoorCall" ? "      let s = array.rowSlice(buf, a, -4);" : l)),
+    );
+    assert.equal(negativeRow.kind, TRAP_KIND_INVARIANT, "the far-past-head row's refusal is the invariant kind");
+    assert.equal(negativeRow.index, 4, "the far-past-head row names the same bounds ordinal");
+    assert.equal(negativeRow.length, 2, "the handle's rank rides the second word");
+
+    // The flat index form over the rank-2 handle: the dense-index kind
+    // names the flat position as written, the run's whole length, and
+    // axis 0 with the rank packed high.
+    const flatOob = await raise([
+      'import "ndarray/array";',
+      "",
+      "fn main() -> i32 {",
+      "  let a = match array.fromElements[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let v = a[7];",
+      "  let _ = v;",
+      "  return 0;",
+      "}",
+    ]);
+    assert.equal(flatOob.kind, TRAP_KIND_DENSE_INDEX_OOB, "the flat read's trap is the dense-index kind");
+    assert.equal(flatOob.index, 7, "the flat position as written");
+    assert.equal(flatOob.length, 6, "the run's whole length");
+    assert.equal(flatOob.offset, 0 | (2 << 16), "axis 0 with the rank in the high half");
+  });
+
   it("the handle's views allocate exactly the handle (the IR pin)", async () => {
     const { compileProject } = await import("../packages/compiler/dist/src/index.js");
     const driver = [
