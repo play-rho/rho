@@ -10,7 +10,7 @@
  * one per instance, and the drop walk's per-type dispatch branches (the
  * runtime vtable rows the registry feeds) merge with them.
  *
- * The before/after sides ride one worktree: the before side is the lane's
+ * The before/after sides ride one worktree: the before side is the
  * commit at packages/compiler/src/types.ts without the content key (the
  * nominal-name keys), measured with the change stashed; the after side is
  * the committed tree. Bytes are the primary metric and are
@@ -68,7 +68,7 @@ if (!once.ok) {
 const bytes = once.wasm.length;
 
 // The compile wall: interleaved is meaningless for one side — the sides
-// were measured on their own trees during the lane's work; this script
+// were measured on their own trees during the lever's work; this script
 // re-measures the committed tree it rides and the record carries both
 // sides' numbers with their observed loads named.
 const wallSamples = [];
@@ -100,12 +100,12 @@ const record = {
   fixture: "same-layout generic instantiations captured by closures (see this file's fixture())",
   after_bytes: bytes,
   before_bytes: 404391,
-  before_note: "the lane's tree at the lever-4 commit (85a99472) with types.ts's content keys stashed",
+  before_note: "the tree at the lever-4 commit (85a99472) with types.ts's content keys stashed",
   delta_bytes: bytes - 404391,
   delta_pct: Number((((bytes - 404391) / 404391) * 100).toFixed(2)),
   after_compile_ms_best: Number(bestWall.toFixed(1)),
   before_compile_ms_best: 417,
-  load_note: `after-side wall taken at load 1m ${osMod.loadavg()[0].toFixed(1)}; the before-side wall at load 1m 148-195 (the external ffmpeg load riding the lane) — walls under this load are floors, the byte counts are exact`,
+  load_note: `after-side wall taken at load 1m ${osMod.loadavg()[0].toFixed(1)}; the before-side wall at load 1m 148-195 (the external ffmpeg load riding the machine) — walls under this load are floors, the byte counts are exact`,
   wall_samples_ms: wallSamples.map((x) => Number(x.toFixed(1))),
   verdict:
     `content-keyed interning keeps same-layout instantiations to one registry row: ` +

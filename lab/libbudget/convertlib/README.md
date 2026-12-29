@@ -36,7 +36,7 @@ both fresh every run.
 ## Measured consumer experience
 
 <!-- generated:libbudget begin -->
-Every number here is generated from the lane's committed record (`lab/results/libbudget.json`, 2026-12-24) — never hand-written; regenerate with `node lab/libbudget.mjs --readme`. LOADED-MACHINE NUMBERS — the quiet gate refused (calibration 0.99x, load 3.69 >= 1.5); the run proceeded under the lab's loaded-era recipe (mins across interleaved rounds under the churn guard) and these walls are provisional floors; the walls-ledger row re-takes this record on a quiet machine
+Every number here is generated from the committed record (`lab/results/libbudget.json`, 2026-12-24) — never hand-written; regenerate with `node lab/libbudget.mjs --readme`. LOADED-MACHINE NUMBERS — the quiet gate refused (calibration 0.99x, load 3.69 >= 1.5); the run proceeded under the lab's loaded-era recipe (mins across interleaved rounds under the churn guard) and these walls are provisional floors; the walls-ledger row re-takes this record on a quiet machine
 
 Sizes (measured facts, not targets — the project does not chase byte sizes):
 
@@ -87,9 +87,9 @@ Levers (A/B, measured; every byte column above is a fact, not a target):
 Soft budgets ride the record's `budgets` block (the record's own measured floors x named multipliers — provisional until the walls-ledger re-take supplies quiet numbers; a quiet machine can only answer faster, so a loaded floor with headroom is a valid upper budget, and the gate re-derives nothing: it checks these); `node lab/libbudget.mjs --gate` is the regression gate and asserts them only on a quiet, calibrated machine.
 <!-- generated:libbudget end -->
 
-The section above is generated from the lane's committed record — never
+The section above is generated from the committed record — never
 hand-written. Regenerate it with `node lab/libbudget.mjs --readme`; the
-lane's test pins the committed section to the committed record. The soft
+test pins the committed section to the committed record. The soft
 budgets the record derives ride its `budgets` block, and
 `node lab/libbudget.mjs --gate` is the regression gate: it asserts the
 budgets only on a quiet, calibrated machine (the fixed-kernel calibration

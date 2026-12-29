@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * The perfcure2 lane's A/B: the front-end comment dedup (the parse's own
+ * The perfcure2 A/B: the front-end comment dedup (the parse's own
  * comment stream feeding the doc attach and the comment-reading lints) and
  * the static string pool's byte-exact representation, interleaved, one
- * process — the lab/lexparse-ab.mjs pattern over the lane's own legs.
+ * process — the lab/lexparse-ab.mjs pattern over its own legs.
  *
  *   node --expose-gc lab/perfcure2-ab.mjs --ref <before-sha> --ref <after-sha> [--rounds N] [--out file.json]
  *
@@ -309,7 +309,7 @@ for (const b of builds) {
 
 const verdict = {
   method: {
-    harness: "lab/perfcure2-ab.mjs (the lane's own legs over lexparse-ab's method)",
+    harness: "lab/perfcure2-ab.mjs (its own legs over lexparse-ab's method)",
     legs: "project = examples/parallel-filter.rho through buildProject with the repo std scopes (a project build); singlefile = check() over a generated importless doc-heavy file (the playground-keystroke path, the single-file doc attach twin); lints = check() with lints:{all:true} over a generated file dense with redundant widening casts and unwrapOr matches (both comment-reading lint twins voiced; the leg self-checks the lints stay voiced); poolmem = gc, then peak heapUsed sampled across lowerModule + emitWasm of a program embedding a ~1 MB const string (the pool container's allocation delta; not a wall leg)",
     interleaving: "all arms in one process (import(url#tag) per build), every round runs every leg of every arm, the arm order alternates per round, repsPerRound timed reads per leg per round; the mins are the quiet-gap estimators under the sibling jobs' bursty churn",
     countingBasis: "minMs/p27Ms over the recorded roundsMs (wall legs) and minPeakMB over rounds (poolmem); the verdict rests on each arm's calibration kernel (uniform inflation poisons every ratio; bursty churn cancels in interleaved mins); a leg whose probe inflates past factor 3 over its quiet band names itself poisoned in ratios.<leg>",

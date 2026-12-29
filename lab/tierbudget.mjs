@@ -47,7 +47,7 @@
  * tie-in compiles the element-wise loop the auto-vectorizer fires on scalar
  * versus vectorized and reports what the pass does to the containing
  * function's emitted body size (its PURPOSE is machine-code quality, the
- * same currency this whole lane trades in).
+ * same currency this whole survey trades in).
  *
  * Method: every timed leg runs its configs interleaved round-robin, min of
  * N rounds (>= 10) with re-check rounds whose min must stay within 1.5x the

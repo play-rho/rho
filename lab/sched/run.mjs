@@ -248,7 +248,7 @@ for (const v of variants) {
     throw new Error(`'${v.name}' answered a different checksum — the hand schedule is not bit-identical`);
   }
 }
-console.log(`checksum (full lane, all variants identical): ${fullOut.trim()}`);
+console.log(`checksum (full schedule, all variants identical): ${fullOut.trim()}`);
 console.log(`checksum (fill-share isolate): ${outputs.get("fill-share").trim()}`);
 
 const schedBytes = variants.map((v) => `${v.name}: ${v.bytes} (base ${base.wasm.length}, delta ${v.bytes - base.wasm.length})`);

@@ -475,7 +475,7 @@ const record = {
     saturationBar,
     note: bothTrusted
       ? "calibration within the trust band on both ends — re-take basis"
-      : "the after-run calibration breached the trust band on this loaded lane machine — walls re-take owed before quoting absolute walls; the record's claims are the within-record ratios",
+      : "the after-run calibration breached the trust band on this loaded shared machine — walls re-take owed before quoting absolute walls; the record's claims are the within-record ratios",
   },
   kernels: v8,
   wasmtime: wt,

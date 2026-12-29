@@ -39,7 +39,7 @@
  * sweep the op entries name; the sub-4095 sizes ride the V8 leg only (a
  * wasmtime run that small is spawn-dominated, and the row says so).
  *
- * Load discipline (the shared machine runs ~9 lanes right now): the A/B
+ * Load discipline (the shared machine runs ~9 concurrent jobs right now): the A/B
  * arms run interleaved in one process (V8) or back-to-back per round
  * (wasmtime) so both sides sample the same load window; every absolute
  * wall is provisional under its load and the record carries the load
@@ -847,7 +847,7 @@ for (const config of runConfigs) {
     for (let w = 0; w < WARMUPS; w++) a.run();
   }
   // A short settle: V8's wasm tier-up compiles on a background thread, and
-  // a machine carrying ~9 lanes starves it — the rounds' min-of only helps
+  // a machine carrying ~9 concurrent jobs starves it — the rounds' min-of only helps
   // if one round ran tiered, so give the compiler a wall-time slice first.
   await new Promise((r) => setTimeout(r, 150));
   const names = Object.keys(arms);

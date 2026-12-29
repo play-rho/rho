@@ -2,9 +2,9 @@
 /**
  * The pass-widenings A/B (lab/results/widenings.json): one block
  * per widening on its kernel, the era compilers per the strascii pattern —
- * one process loads the BASE compiler dist (master at the lane's merge;
+ * one process loads the BASE compiler dist (master at the merge;
  * the --base path names the commit) and the POST
- * compiler dist (this lane), then alternates work between them so both
+ * compiler dist (this tree), then alternates work between them so both
  * sides share the machine's load window.
  *
  * Legs:
@@ -19,9 +19,9 @@
  *   subtracted;
  * - the reference kernels: byte parity + interleaved walls — the
  *   banked-verdict control. The parity set is luma/fnv/mandel, the kernels
- *   the whole lane provably does not touch (any byte drift throws: the
+ *   the levers provably do not touch (any byte drift throws: the
  *   control's value is that identical bytes can only answer identical
- *   walls). fir moved under the lane — the vec reduction claims its tap
+ *   walls). fir moved under the vectorizer — the vec reduction claims its tap
  *   loop (acc = acc + coeff*sample is the reduction shape; the extracts
  *   keep the scalar association, so the printed checksum is identical by
  *   law) — so fir rides the measured leg instead: output parity asserted,
@@ -279,7 +279,7 @@ if (WASMTIME !== null) {
 
 // -- leg 3: the reference kernels — byte parity + interleaved walls -----------
 
-// The parity control is the kernels the whole lane provably does not touch;
+// The parity control is the kernels the levers provably do not touch;
 // fir (the vec reduction's tap loop) rides the measured leg below it.
 const REFS = ["luma", "fnv", "mandel"].map((name) => join(REPO, "lab/kernels", `${name}.rho`));
 const parity = [];

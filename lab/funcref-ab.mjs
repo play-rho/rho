@@ -19,7 +19,7 @@
  *  - Node/V8 instantiates the flavor natively (no flag);
  *  - plain `wasmtime run` refuses it (function-references off by default);
  *    `wasmtime -W function-references=y run` accepts it — and the ABI's
- *    native recipe pins the plain invocation, which is why this lane lands
+ *    native recipe pins the plain invocation, which is why this lever lands
  *    the measurement + design instead of the emitter change.
  *
  * Validity law (mirrors lab/nocap-survey.mjs): per run, the checksum result
@@ -57,7 +57,7 @@ const N = 200_000; // SORT elements (matches nocap-survey.mjs)
 const ARG_N = 10_000_000; // ARG iterations (matches nocap-survey.mjs)
 const SORT_CALLS = Math.round(N * Math.log2(N));
 
-// --- Kernels: verbatim the nocap-survey shapes this lane targets ------------
+// --- Kernels: verbatim the nocap-survey shapes this harness targets ------------
 
 const SORT_HEAD = (sortName, extraParams, callee) => `
 fn ${sortName}(a: Array[i64]${extraParams}) -> Array[i64] {
@@ -1086,7 +1086,7 @@ async function main() {
         "whole-process wall of `wasmtime run <module.wasm>` (baseline) and `wasmtime -W function-references=y run <module.wasm>` (flavor), min-of-15 interleaved rounds after 3 warm-ups — the ABI's native recipe pins the plain invocation with no flags, so the baseline column is the contract flavor and the flag column is what a function-references wouldmtime would run",
       validity: [
         "stdout bytes, exit status and stderr equal across flavors per kernel per round (asserted; a checksum whose low byte sits outside wasmtime's accepted proc_exit window lands in the documented crash-class — both flavors identically)",
-        "the flavor module under the PLAIN invocation is refused (the probe above names the error) — the reason this lane lands the measurement + design, not the emitter change",
+        "the flavor module under the PLAIN invocation is refused (the probe above names the error) — the reason this lever lands the measurement + design, not the emitter change",
       ],
     },
   };

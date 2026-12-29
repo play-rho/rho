@@ -492,7 +492,7 @@
       ]
     },
     "nn-sum-4096": {
-      "reason": "THE ADOPTION: the vector stat the lane moves — the unit's for-in f32 sum against the kernels sum call (the same left-to-right order, so the same bits); the tie is what lands nn.sum on kernels/vectorf32.sum",
+      "reason": "THE ADOPTION: the vector stat the lever moves — the unit's for-in f32 sum against the kernels sum call (the same left-to-right order, so the same bits); the tie is what lands nn.sum on kernels/vectorf32.sum",
       "checksum": "1024000.0",
       "reps": 200,
       "minMs": {

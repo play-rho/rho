@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The consumer-migration A/B (lab/results/kernelcons.json) — the lane that
+ * The consumer-migration A/B (lab/results/kernelcons.json) — the effort that
  * moves @rho-libs/audio, @rho-libs/graphics and @rho-libs/nn onto
  * @rho-libs/kernels primitives: every candidate site's OLD consumer loop
  * (spelled verbatim from the unit it lives in, as the units' own
@@ -573,7 +573,7 @@ const CONFIGS = [
   {
     name: "nn-sum-4096",
     reason:
-      "THE ADOPTION: the vector stat the lane moves — the unit's for-in f32 sum against the kernels sum call (the same left-to-right order, so the same bits); the tie is what lands nn.sum on kernels/vectorf32.sum",
+      "THE ADOPTION: the vector stat the lever moves — the unit's for-in f32 sum against the kernels sum call (the same left-to-right order, so the same bits); the tie is what lands nn.sum on kernels/vectorf32.sum",
     reps: 200,
     pair: false,
     sides: {
