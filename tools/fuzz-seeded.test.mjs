@@ -38,11 +38,14 @@
  * boundary with the breaches named in the summary, a seed only counts
  * executed when its run
  * completed under the child budget, mut's wall timeout stays the expected
- * non-terminating-mutant abandonment (not a quarantine), and a missing
- * watchdog refuses the run outright (exit 125) instead of falling back to
- * an unbounded thread. The real-script leg replays the wide-literal
- * incident seed under the real watchdog where one is landed, and skips
- * with a named reason where it is not.
+ * non-terminating-mutant abandonment (not a quarantine), a child killed by
+ * the harness's own cap — the "watchdog hung?" stall the 2026-12-30
+ * campaign hit under load — preserves its per-child watchdog log beside the
+ * program dump with the red line naming it (the green window preserves
+ * nothing), and a missing watchdog refuses the run outright (exit 125)
+ * instead of falling back to an unbounded thread. The real-script leg
+ * replays the wide-literal incident seed under the real watchdog where one
+ * is landed, and skips with a named reason where it is not.
  */
 
 import { describe, it, after } from "node:test";
@@ -57,6 +60,11 @@ import { compile, parse, formatResult, instantiateRho } from "../packages/compil
 const FUZZ = fileURLToPath(new URL("./fuzz.mjs", import.meta.url));
 const SEEDS_DIR = fileURLToPath(new URL("./fuzz-seeds/", import.meta.url));
 const QUARANTINE_DIR = fileURLToPath(new URL("./fuzz-quarantine/", import.meta.url));
+// The live dump area (gitignored scratch): the stall-path legs read the
+// evidence the harness preserves there and clean up after themselves.
+const FAIL_DIR = fileURLToPath(new URL("./fuzz-fail/", import.meta.url));
+const preservedWatchdogLogs = () =>
+  existsSync(FAIL_DIR) ? readdirSync(FAIL_DIR).filter((n) => n.endsWith(".watchdog.log")) : [];
 
 // ---------- the watchdog stub ----------
 // The harness runs every executable generated program under the memory
@@ -74,11 +82,22 @@ writeFileSync(STUB, `#!/usr/bin/env python3
 exit status normally, 137 for a memory kill, 124 for a wall timeout.
 FUZZ_STUB_BREACH=memory|timeout simulates the watchdog's verdict instead of
 running the command (the KILLED line carries the peak the harness parses
-into the quarantine record); FUZZ_STUB_COUNT counts every spawn so a test
-can pin that a killed child is never re-spawned."""
+into the quarantine record); FUZZ_STUB_BREACH=hang is the stall synthesis —
+a watchdog that writes its event log (the same --log contract the real
+runner speaks) and then never comes back, so only the harness's own cap can
+end the child; FUZZ_STUB_BREACH=logwrite writes a normal exit event to the
+log and runs the command, exercising the green path's read-and-remove;
+FUZZ_STUB_COUNT counts every spawn so a test can pin that a killed child is
+never re-spawned."""
 import os
 import subprocess
 import sys
+
+def write_log(argv, line):
+    i = argv.index("--log") if "--log" in argv else -1
+    if i >= 0:
+        with open(argv[i + 1], "a", encoding="utf-8") as f:
+            f.write(line + "\\n")
 
 def main():
     argv = sys.argv[1:]
@@ -89,6 +108,13 @@ def main():
         with open(count, "a", encoding="utf-8") as f:
             f.write("spawn\\n")
     breach = os.environ.get("FUZZ_STUB_BREACH", "")
+    if breach == "hang":
+        write_log(argv, "[memwatch stub] start pid=1 processLimit=512.0MiB treeLimit=512.0MiB interval=0.02s")
+        import time
+        time.sleep(600)
+        return 0
+    if breach == "logwrite":
+        write_log(argv, "[memwatch stub] command exited code=0 elapsed=0.01s peakProcess=42.0MiB peakTree=42.0MiB")
     if breach in ("memory", "timeout"):
         peak = os.environ.get("FUZZ_STUB_PEAK", "612.5")
         limit = os.environ.get("FUZZ_STUB_LIMIT", "512.0")
@@ -561,6 +587,45 @@ describe("the fuzz harness's bounded children", () => {
     assert.equal(spawns, Number(abandoned[1]), "every killed mutant's child spawned exactly once");
     assert.equal(existsSync(QUARANTINE_DIR), false, "no quarantine records for mut timeouts");
     clearQuarantine();
+  });
+
+  it("the green path reads and removes the per-child watchdog log — nothing is preserved", () => {
+    // The logwrite stub speaks the real runner's --log contract, so the
+    // close handler actually has a log to read; a green window must leave
+    // no preserved copy in the fail dir — preservation is the stall path's
+    // alone, and the green cleanup stays as it always was.
+    for (const name of preservedWatchdogLogs()) rmSync(join(FAIL_DIR, name), { force: true });
+    const run = fuzzWithEnv({ RHO_MEMWATCH: STUB, FUZZ_STUB_BREACH: "logwrite" }, "--seeds", "1", "--mode", "stress");
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.deepEqual(preservedWatchdogLogs(), [], "a green window never preserves a watchdog log");
+  });
+
+  it("a child killed at the harness cap preserves its watchdog log beside the program dump", function () {
+    // The stall synthesis: a watchdog that never comes back. The cap is
+    // max(2x wall, wall+10) — with --run-seconds 1 it fires at 11s, so this
+    // leg costs eleven seconds, the price of pinning that a stall reproduces
+    // its own evidence (the 2026-12-30 campaign's stall legs lost theirs:
+    // the per-child log rode a temp dir the process wiped at exit).
+    for (const name of preservedWatchdogLogs()) rmSync(join(FAIL_DIR, name), { force: true });
+    const run = fuzzWithEnv(
+      { RHO_MEMWATCH: STUB, FUZZ_STUB_BREACH: "hang" },
+      "--seeds", "1", "--mode", "stress", "--run-seconds", "1",
+    );
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stderr, /watchdog hung\?/);
+    const named = run.stderr.match(/the child's watchdog log is preserved at (.+watchdog\.log)/);
+    assert.ok(named !== null, `the red line must name the preserved log: ${run.stderr}`);
+    assert.ok(existsSync(named[1]), "the preserved watchdog log exists on disk");
+    const text = readFileSync(named[1], "utf8");
+    // The log carries the events the watchdog wrote before it stalled —
+    // here the stub's start line naming its budgets; an absent or empty log
+    // is preserved too, as the named proof no event was ever written.
+    assert.match(text, /memwatch stub\] start pid=1 processLimit=512\.0MiB/);
+    assert.match(text, /the harness cap \(11s\) SIGKILLed seed 1's bounded child \(mode=stress\)/);
+    assert.ok(existsSync(join(FAIL_DIR, "stress-1.rho")), "the program dump sits beside the preserved log");
+    // The evidence is durable scratch; the leg cleans up after itself.
+    rmSync(named[1], { force: true });
+    rmSync(join(FAIL_DIR, "stress-1.rho"), { force: true });
   });
 
   it("a missing watchdog refuses the run outright instead of falling back to an unbounded thread", () => {

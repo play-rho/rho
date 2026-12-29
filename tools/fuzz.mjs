@@ -5967,6 +5967,34 @@ function watchdogLogFile() {
 }
 
 /**
+ * The stall path's evidence: a child SIGKILLed by this cap — the "watchdog
+ * hung?" red — never reaches the close handler's classification, so the
+ * per-child watchdog log (a temp file the process wipes at exit) is the only
+ * record of what the watchdog saw before it stopped answering, and the
+ * program dump alone cannot carry it. Copy the log into the fail dir beside
+ * the program dump — an absent or empty log is preserved too, as the named
+ * proof the watchdog never wrote an event — and let the red line point at
+ * the file. The green path's read-and-remove at close stays untouched.
+ * Returns the preserved path, or null when even the copy failed (the red
+ * line then names no file rather than lying about one).
+ */
+function preserveWatchdogLog(ctx, wlog, capSeconds) {
+  try {
+    mkdirSync(failDir, { recursive: true });
+    const dest = join(failDir, `${ctx.mode}-${ctx.seed}.watchdog.log`);
+    let events = "";
+    try { events = readFileSync(wlog, "utf8"); } catch {}
+    const header = `the harness cap (${capSeconds}s) SIGKILLed seed ${ctx.seed}'s bounded child (mode=${ctx.mode}) before the watchdog classified it — the stall path's evidence, preserved ${new Date().toISOString()}\n`;
+    writeFileSync(dest, header + (events !== ""
+      ? events
+      : "(the watchdog log was absent or empty when the cap fired — it never wrote an event)\n"));
+    return dest;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Runs one compiled module in a child process under the memory watchdog:
  * a hard per-process resident budget (--run-mib, the 2 GiB law) and a wall
  * timeout (--run-seconds; mut keeps its own 1.2 s) wrap the whole run
@@ -6018,8 +6046,12 @@ function guardedRun(wasm, contract, ctx) {
     const capTimer = setTimeout(() => {
       if (settled) return;
       settled = true;
+      // The close handler never classifies this child (it was killed, not
+      // finished), so preserve its watchdog log first — a stall reproduces
+      // its own evidence instead of leaving the temp dir to the exit wipe.
+      const preserved = preserveWatchdogLog(ctx, wlog, capMs / 1000);
       child.kill("SIGKILL");
-      resolve({ failed: `the bounded child did not return within ${capMs / 1000}s (watchdog hung?)` });
+      resolve({ failed: `the bounded child did not return within ${capMs / 1000}s (watchdog hung?)${preserved === null ? "" : `; the child's watchdog log is preserved at ${preserved}`}` });
     }, capMs);
     const finish = (result) => {
       if (settled) return;
