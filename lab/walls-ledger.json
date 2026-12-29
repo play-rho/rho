@@ -3021,6 +3021,45 @@
    "harness": "node lab/perf2-profiles-summary.mjs",
    "reason": "the compile-profile sweep's summarized evidence: six compile shapes' self-time trees (the top non-boundary site the RcVerifier's fold, the boundary facts.ts sites paramWritesFixed/throughWriteScan reported not edited, the form.js PEnv machinery and the 6-11% GC share named) and four committed-shape compute kernels' host-vs-wasm buckets (83.1-94.6% wasm, host shim <=0.22%, no JS-side copy/convert/allocation wall; the json kernel's in-module rho_drop at 31.2% the one runtime finding worth a record of its own) — raw captures live in the gitignored lab/profiles/perf2, re-taken by the drivers' own commands (lab/perf2-compile-prof.mjs, lab/perf2-run-prof.mjs)",
    "note": "row exists so the coverage law sees the file; no independent re-take"
+  },
+  {
+   "record": "perf3-awaithoist-ab.json",
+   "kind": "ab-eras",
+   "harness": "lab/perf3-compile-ab.mjs (kept; the record is the harness's own output, its method block spells the recipe a re-take rebuilds: --ref both arms, 12 alternating rounds, min-of-rounds over six legs)",
+   "engines": "rho on V8, both arms in one interleaved process (import per build), every round runs every leg of every arm",
+   "reason": "the round's verdict is committed with the perf3 merge and the lever's corpus face is the no-win bracket the legs only frame (they carry no async fn or 80 async fns, the gate's win class sits between), so an independent re-take re-measures the same bracket; the arms are materializable commits (9efa430ea vs 5862b30b2) and the harness is the re-take recipe if the bracket ever needs re-measuring",
+   "note": "the await-hoister's collectNames gate A/B: valid window, byte-identical wasm, min-form ratios 0.90-1.06 — no regression, no corpus-visible win; the function-level witness is the record's micro-probe (hoistAsyncAwaits x200 on imgkit's root module 28.0 ms -> 0.1 ms), the keystroke checker path's free win"
+  },
+  {
+   "record": "perf3-combined-ab.json",
+   "kind": "ab-eras",
+   "harness": "lab/perf3-compile-ab.mjs (kept; the record is the harness's own output, its method block spells the recipe a re-take rebuilds: --ref the base commit against the built dist, 14 alternating rounds, min-of-rounds over six legs)",
+   "engines": "rho on V8, both arms in one interleaved process (import per build), every round runs every leg of every arm",
+   "reason": "the cure side rode the working tree's built dist at recording time (ref:1f663e198 vs dist:packages/compiler/dist) and the round landed as the perf3 merge, so the era pairing a re-take needs has no second commit to name; the landed state is every later tree's baseline and the harness's method block spells the recipe",
+   "note": "the three cures together (await-hoist gate, facts sweep memoization, inline walker stack splicing): valid window at load 13.8->14.5 (the quietest of the round), byte-identical wasm — kernel-json 1.143, kernels-conv 1.083, imgkit 1.062, nn-train 1.141, arc-dial 1.115, async-hoist 1.031 — a 3-14% whole-compile improvement from memoization and allocation removal alone"
+  },
+  {
+   "record": "perf3-factssweep-ab.json",
+   "kind": "ab-eras",
+   "harness": "lab/perf3-compile-ab.mjs (kept; the record is the harness's own output, its method block spells the recipe a re-take rebuilds: --ref both arms, 12 alternating rounds, min-of-rounds over five legs)",
+   "engines": "rho on V8, both arms in one interleaved process (import per build), every round runs every leg of every arm",
+   "reason": "both arms are materializable commits (1f663e198 vs 9efa430ea) and the harness is kept, but the round's verdict is committed with the perf3 merge and the lever is pure memoization whose byte-identity the record witnesses across the arms on every leg — a re-take re-measures a landed state the whole corpus compiles against every suite run",
+   "note": "facts.ts's paramWritesFixed/throughWriteScan memoization A/B: valid window, byte-identical wasm across the arms on every leg; min-form ratios 1.02-1.12 with the p27 estimator riding 0.97-1.06 — a consistent 2-12% on the facts-heavy legs at a load-18 window (bursty churn cancels in the interleaved mins)"
+  },
+  {
+   "record": "perf3-inlinewalks-ab.json",
+   "kind": "ab-eras",
+   "harness": "lab/perf3-compile-ab.mjs (kept; the record is the harness's own output, its method block spells the recipe a re-take rebuilds: --ref both arms, 12 alternating rounds, min-of-rounds over six legs)",
+   "engines": "rho on V8, both arms in one interleaved process (import per build), every round runs every leg of every arm",
+   "reason": "both arms are materializable commits (a25cf1e7f vs 17805a961) and the harness is kept, but the round's verdict is committed with the perf3 merge and the lever is allocation removal whose byte-identity the record witnesses — a re-take re-measures a landed state the whole corpus compiles against every suite run",
+   "note": "inline.ts's walker stack-splicing A/B (instrCount, carriesStepSites, mentionsInBody, callSiteAllowance, the edge builder, analyzeCalleeShape): valid window at a churny load 57->16, byte-identical wasm; min-form ratios 1.03-1.05 on the five inlining-heavy legs and 0.98 on kernel-json (the leg with the least inlining) — the consistent 2-4% the allocation removal buys"
+  },
+  {
+   "record": "perf3-profiles.json",
+   "kind": "dated-copy",
+   "harness": "node lab/perf3-profiles-summary.mjs",
+   "reason": "the third performance round's summarized evidence: the 13-entry compile-profile sweep's self-time trees (the inliner's walks and the facts sweep's sites the three cures answer, form.js's PEnv machinery the substrate owns, the GC share named) and the committed-shape runtime profiles' host-vs-wasm buckets (fft 89.4% / resize 95.0% / nndot-simd 84.6% wasm, the residual the profiled window's compile and driver setup, the warm calls 100% wasm) — raw captures live in the gitignored lab/profiles/perf3, re-taken by the drivers' own commands (lab/perf3-compile-prof.mjs, lab/perf3-run-prof.mjs)",
+   "note": "row exists so the coverage law sees the file; no independent re-take"
   }
  ]
 }
