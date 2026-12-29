@@ -1,0 +1,427 @@
+// title: ndarray — the astype conversion matrix over the real rows
+//
+// The conversion kernels instantiated for EVERY ordered pair of the real
+// rows of the dtype table (the fourteen rows that compute in the scalar
+// cast table's types; the complex rows' conversion joins through the
+// non-scalar From bridge, recorded as its own future direction): a
+// two-cell source of 1 and 0 rides i32 into the source row, the source
+// row into the target row, and the target row back out through f64,
+// answering the 1 and the 0 exactly at every step — every row's codec
+// traversed from every row, the fresh answer carrying the source's
+// shape and rank. Beside the matrix the narrowing laws at hand-computed
+// pairs: the integer rows' truncation and wrapping store, the f64 to
+// f32 rounding, the unsigned byte store's wrap, the sign-extension
+// back, the per-row cell width the dtype table names, and the copy law
+// (a later write into the answer never bends the source).
+
+import "kernels/markers";
+import "kernels/protocol";
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/test";
+
+// --------------------------------------------------------------- helpers --
+
+// One ordered pair: 1 and 0 cross from the source row into the target
+// row and read back through the f64 row exactly, the shape and rank
+// riding whole.
+fn pairLaw[T: protocol.Dtype, U: protocol.Dtype](mut s: test.Suite, label: string) {
+  let src = match array.fromElements[i32]([1, 0], [2]) {
+    Ok(v) => v,
+    Err(_) => {
+      s.isTrue(label + ": the source answered Ok", false);
+      return;
+    },
+  };
+  let inT = match numeric.astype[i32, T](src) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue(
+        label + ": astype into the source row answered Ok (" + storage.errText(e) + ")",
+        false,
+      );
+      return;
+    },
+  };
+  let inU = match numeric.astype[T, U](inT) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue(label + ": astype answered Ok (" + storage.errText(e) + ")", false);
+      return;
+    },
+  };
+  let read = match numeric.astype[U, f64](inU) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue(label + ": the read-back answered Ok (" + storage.errText(e) + ")", false);
+      return;
+    },
+  };
+  s.eq(label + " carries the one", 1.0, read[0]);
+  s.eq(label + " carries the zero", 0.0, read[1]);
+  s.eq(label + " keeps the rank", 1, array.rank(inU));
+  s.eq(label + " keeps the length", 2, array.len(inU));
+  let shape = array.shape(inU);
+  s.eq(label + " keeps the axis", 2, shape[0]);
+}
+
+fn readBack[T: protocol.Dtype](a: array.NdArray[T]) -> Array[f64] {
+  let f = match numeric.astype[T, f64](a) {
+    Ok(v) => v,
+    Err(_) => {
+      let empty: Array[f64] = Array.new();
+      return empty;
+    },
+  };
+  return match array.toArray(f) {
+    Ok(v) => v,
+    Err(_) => {
+      let empty: Array[f64] = Array.new();
+      return empty;
+    },
+  };
+}
+
+// ----------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ------------------------------------------------- the pair matrix --
+  pairLaw[f64, f64](s, "f64>f64");
+  pairLaw[f64, f32](s, "f64>f32");
+  pairLaw[f64, f16](s, "f64>f16");
+  pairLaw[f64, bf16](s, "f64>bf16");
+  pairLaw[f64, markers.F8e4m3](s, "f64>F8e4m3");
+  pairLaw[f64, markers.F8e5m2](s, "f64>F8e5m2");
+  pairLaw[f64, i64](s, "f64>i64");
+  pairLaw[f64, i32](s, "f64>i32");
+  pairLaw[f64, i16](s, "f64>i16");
+  pairLaw[f64, i8](s, "f64>i8");
+  pairLaw[f64, u64](s, "f64>u64");
+  pairLaw[f64, u32](s, "f64>u32");
+  pairLaw[f64, u16](s, "f64>u16");
+  pairLaw[f64, byte](s, "f64>byte");
+  pairLaw[f32, f64](s, "f32>f64");
+  pairLaw[f32, f32](s, "f32>f32");
+  pairLaw[f32, f16](s, "f32>f16");
+  pairLaw[f32, bf16](s, "f32>bf16");
+  pairLaw[f32, markers.F8e4m3](s, "f32>F8e4m3");
+  pairLaw[f32, markers.F8e5m2](s, "f32>F8e5m2");
+  pairLaw[f32, i64](s, "f32>i64");
+  pairLaw[f32, i32](s, "f32>i32");
+  pairLaw[f32, i16](s, "f32>i16");
+  pairLaw[f32, i8](s, "f32>i8");
+  pairLaw[f32, u64](s, "f32>u64");
+  pairLaw[f32, u32](s, "f32>u32");
+  pairLaw[f32, u16](s, "f32>u16");
+  pairLaw[f32, byte](s, "f32>byte");
+  pairLaw[f16, f64](s, "f16>f64");
+  pairLaw[f16, f32](s, "f16>f32");
+  pairLaw[f16, f16](s, "f16>f16");
+  pairLaw[f16, bf16](s, "f16>bf16");
+  pairLaw[f16, markers.F8e4m3](s, "f16>F8e4m3");
+  pairLaw[f16, markers.F8e5m2](s, "f16>F8e5m2");
+  pairLaw[f16, i64](s, "f16>i64");
+  pairLaw[f16, i32](s, "f16>i32");
+  pairLaw[f16, i16](s, "f16>i16");
+  pairLaw[f16, i8](s, "f16>i8");
+  pairLaw[f16, u64](s, "f16>u64");
+  pairLaw[f16, u32](s, "f16>u32");
+  pairLaw[f16, u16](s, "f16>u16");
+  pairLaw[f16, byte](s, "f16>byte");
+  pairLaw[bf16, f64](s, "bf16>f64");
+  pairLaw[bf16, f32](s, "bf16>f32");
+  pairLaw[bf16, f16](s, "bf16>f16");
+  pairLaw[bf16, bf16](s, "bf16>bf16");
+  pairLaw[bf16, markers.F8e4m3](s, "bf16>F8e4m3");
+  pairLaw[bf16, markers.F8e5m2](s, "bf16>F8e5m2");
+  pairLaw[bf16, i64](s, "bf16>i64");
+  pairLaw[bf16, i32](s, "bf16>i32");
+  pairLaw[bf16, i16](s, "bf16>i16");
+  pairLaw[bf16, i8](s, "bf16>i8");
+  pairLaw[bf16, u64](s, "bf16>u64");
+  pairLaw[bf16, u32](s, "bf16>u32");
+  pairLaw[bf16, u16](s, "bf16>u16");
+  pairLaw[bf16, byte](s, "bf16>byte");
+  pairLaw[markers.F8e4m3, f64](s, "F8e4m3>f64");
+  pairLaw[markers.F8e4m3, f32](s, "F8e4m3>f32");
+  pairLaw[markers.F8e4m3, f16](s, "F8e4m3>f16");
+  pairLaw[markers.F8e4m3, bf16](s, "F8e4m3>bf16");
+  pairLaw[markers.F8e4m3, markers.F8e4m3](s, "F8e4m3>F8e4m3");
+  pairLaw[markers.F8e4m3, markers.F8e5m2](s, "F8e4m3>F8e5m2");
+  pairLaw[markers.F8e4m3, i64](s, "F8e4m3>i64");
+  pairLaw[markers.F8e4m3, i32](s, "F8e4m3>i32");
+  pairLaw[markers.F8e4m3, i16](s, "F8e4m3>i16");
+  pairLaw[markers.F8e4m3, i8](s, "F8e4m3>i8");
+  pairLaw[markers.F8e4m3, u64](s, "F8e4m3>u64");
+  pairLaw[markers.F8e4m3, u32](s, "F8e4m3>u32");
+  pairLaw[markers.F8e4m3, u16](s, "F8e4m3>u16");
+  pairLaw[markers.F8e4m3, byte](s, "F8e4m3>byte");
+  pairLaw[markers.F8e5m2, f64](s, "F8e5m2>f64");
+  pairLaw[markers.F8e5m2, f32](s, "F8e5m2>f32");
+  pairLaw[markers.F8e5m2, f16](s, "F8e5m2>f16");
+  pairLaw[markers.F8e5m2, bf16](s, "F8e5m2>bf16");
+  pairLaw[markers.F8e5m2, markers.F8e4m3](s, "F8e5m2>F8e4m3");
+  pairLaw[markers.F8e5m2, markers.F8e5m2](s, "F8e5m2>F8e5m2");
+  pairLaw[markers.F8e5m2, i64](s, "F8e5m2>i64");
+  pairLaw[markers.F8e5m2, i32](s, "F8e5m2>i32");
+  pairLaw[markers.F8e5m2, i16](s, "F8e5m2>i16");
+  pairLaw[markers.F8e5m2, i8](s, "F8e5m2>i8");
+  pairLaw[markers.F8e5m2, u64](s, "F8e5m2>u64");
+  pairLaw[markers.F8e5m2, u32](s, "F8e5m2>u32");
+  pairLaw[markers.F8e5m2, u16](s, "F8e5m2>u16");
+  pairLaw[markers.F8e5m2, byte](s, "F8e5m2>byte");
+  pairLaw[i64, f64](s, "i64>f64");
+  pairLaw[i64, f32](s, "i64>f32");
+  pairLaw[i64, f16](s, "i64>f16");
+  pairLaw[i64, bf16](s, "i64>bf16");
+  pairLaw[i64, markers.F8e4m3](s, "i64>F8e4m3");
+  pairLaw[i64, markers.F8e5m2](s, "i64>F8e5m2");
+  pairLaw[i64, i64](s, "i64>i64");
+  pairLaw[i64, i32](s, "i64>i32");
+  pairLaw[i64, i16](s, "i64>i16");
+  pairLaw[i64, i8](s, "i64>i8");
+  pairLaw[i64, u64](s, "i64>u64");
+  pairLaw[i64, u32](s, "i64>u32");
+  pairLaw[i64, u16](s, "i64>u16");
+  pairLaw[i64, byte](s, "i64>byte");
+  pairLaw[i32, f64](s, "i32>f64");
+  pairLaw[i32, f32](s, "i32>f32");
+  pairLaw[i32, f16](s, "i32>f16");
+  pairLaw[i32, bf16](s, "i32>bf16");
+  pairLaw[i32, markers.F8e4m3](s, "i32>F8e4m3");
+  pairLaw[i32, markers.F8e5m2](s, "i32>F8e5m2");
+  pairLaw[i32, i64](s, "i32>i64");
+  pairLaw[i32, i32](s, "i32>i32");
+  pairLaw[i32, i16](s, "i32>i16");
+  pairLaw[i32, i8](s, "i32>i8");
+  pairLaw[i32, u64](s, "i32>u64");
+  pairLaw[i32, u32](s, "i32>u32");
+  pairLaw[i32, u16](s, "i32>u16");
+  pairLaw[i32, byte](s, "i32>byte");
+  pairLaw[i16, f64](s, "i16>f64");
+  pairLaw[i16, f32](s, "i16>f32");
+  pairLaw[i16, f16](s, "i16>f16");
+  pairLaw[i16, bf16](s, "i16>bf16");
+  pairLaw[i16, markers.F8e4m3](s, "i16>F8e4m3");
+  pairLaw[i16, markers.F8e5m2](s, "i16>F8e5m2");
+  pairLaw[i16, i64](s, "i16>i64");
+  pairLaw[i16, i32](s, "i16>i32");
+  pairLaw[i16, i16](s, "i16>i16");
+  pairLaw[i16, i8](s, "i16>i8");
+  pairLaw[i16, u64](s, "i16>u64");
+  pairLaw[i16, u32](s, "i16>u32");
+  pairLaw[i16, u16](s, "i16>u16");
+  pairLaw[i16, byte](s, "i16>byte");
+  pairLaw[i8, f64](s, "i8>f64");
+  pairLaw[i8, f32](s, "i8>f32");
+  pairLaw[i8, f16](s, "i8>f16");
+  pairLaw[i8, bf16](s, "i8>bf16");
+  pairLaw[i8, markers.F8e4m3](s, "i8>F8e4m3");
+  pairLaw[i8, markers.F8e5m2](s, "i8>F8e5m2");
+  pairLaw[i8, i64](s, "i8>i64");
+  pairLaw[i8, i32](s, "i8>i32");
+  pairLaw[i8, i16](s, "i8>i16");
+  pairLaw[i8, i8](s, "i8>i8");
+  pairLaw[i8, u64](s, "i8>u64");
+  pairLaw[i8, u32](s, "i8>u32");
+  pairLaw[i8, u16](s, "i8>u16");
+  pairLaw[i8, byte](s, "i8>byte");
+  pairLaw[u64, f64](s, "u64>f64");
+  pairLaw[u64, f32](s, "u64>f32");
+  pairLaw[u64, f16](s, "u64>f16");
+  pairLaw[u64, bf16](s, "u64>bf16");
+  pairLaw[u64, markers.F8e4m3](s, "u64>F8e4m3");
+  pairLaw[u64, markers.F8e5m2](s, "u64>F8e5m2");
+  pairLaw[u64, i64](s, "u64>i64");
+  pairLaw[u64, i32](s, "u64>i32");
+  pairLaw[u64, i16](s, "u64>i16");
+  pairLaw[u64, i8](s, "u64>i8");
+  pairLaw[u64, u64](s, "u64>u64");
+  pairLaw[u64, u32](s, "u64>u32");
+  pairLaw[u64, u16](s, "u64>u16");
+  pairLaw[u64, byte](s, "u64>byte");
+  pairLaw[u32, f64](s, "u32>f64");
+  pairLaw[u32, f32](s, "u32>f32");
+  pairLaw[u32, f16](s, "u32>f16");
+  pairLaw[u32, bf16](s, "u32>bf16");
+  pairLaw[u32, markers.F8e4m3](s, "u32>F8e4m3");
+  pairLaw[u32, markers.F8e5m2](s, "u32>F8e5m2");
+  pairLaw[u32, i64](s, "u32>i64");
+  pairLaw[u32, i32](s, "u32>i32");
+  pairLaw[u32, i16](s, "u32>i16");
+  pairLaw[u32, i8](s, "u32>i8");
+  pairLaw[u32, u64](s, "u32>u64");
+  pairLaw[u32, u32](s, "u32>u32");
+  pairLaw[u32, u16](s, "u32>u16");
+  pairLaw[u32, byte](s, "u32>byte");
+  pairLaw[u16, f64](s, "u16>f64");
+  pairLaw[u16, f32](s, "u16>f32");
+  pairLaw[u16, f16](s, "u16>f16");
+  pairLaw[u16, bf16](s, "u16>bf16");
+  pairLaw[u16, markers.F8e4m3](s, "u16>F8e4m3");
+  pairLaw[u16, markers.F8e5m2](s, "u16>F8e5m2");
+  pairLaw[u16, i64](s, "u16>i64");
+  pairLaw[u16, i32](s, "u16>i32");
+  pairLaw[u16, i16](s, "u16>i16");
+  pairLaw[u16, i8](s, "u16>i8");
+  pairLaw[u16, u64](s, "u16>u64");
+  pairLaw[u16, u32](s, "u16>u32");
+  pairLaw[u16, u16](s, "u16>u16");
+  pairLaw[u16, byte](s, "u16>byte");
+  pairLaw[byte, f64](s, "byte>f64");
+  pairLaw[byte, f32](s, "byte>f32");
+  pairLaw[byte, f16](s, "byte>f16");
+  pairLaw[byte, bf16](s, "byte>bf16");
+  pairLaw[byte, markers.F8e4m3](s, "byte>F8e4m3");
+  pairLaw[byte, markers.F8e5m2](s, "byte>F8e5m2");
+  pairLaw[byte, i64](s, "byte>i64");
+  pairLaw[byte, i32](s, "byte>i32");
+  pairLaw[byte, i16](s, "byte>i16");
+  pairLaw[byte, i8](s, "byte>i8");
+  pairLaw[byte, u64](s, "byte>u64");
+  pairLaw[byte, u32](s, "byte>u32");
+  pairLaw[byte, u16](s, "byte>u16");
+  pairLaw[byte, byte](s, "byte>byte");
+  // ------------------------------------------------ the narrowing laws --
+  // Every pin reads back through the f64 row, the suite's one value type
+  // for the numbers.
+  let real = match array.fromElements[f64]([2.9, 0.1, 40000.0, -1.0], [4]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let toI32 = match numeric.astype[f64, i32](real) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let i32Back = readBack[i32](toI32);
+  s.eq("f64 to i32 truncates toward zero", 2.0, i32Back[0]);
+  s.eq("f64 to i32 truncates the fraction", 0.0, i32Back[1]);
+  let toI16 = match numeric.astype[f64, i16](real) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let i16Back = readBack[i16](toI16);
+  s.eq("f64 to i16 wraps the out-of-range cell", -25536.0, i16Back[2]);
+  s.eq("f64 to i16 keeps the negative cell", -1.0, i16Back[3]);
+  let toByte = match numeric.astype[f64, byte](real) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let byteBack = readBack[byte](toByte);
+  s.eq("f64 to byte wraps the out-of-range cell", 64.0, byteBack[2]);
+  s.eq("f64 to byte wraps -1", 255.0, byteBack[3]);
+  let toF32 = match numeric.astype[f64, f32](real) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let f32Back = readBack[f32](toF32);
+  s.isTrue("f64 to f32 rounds to the nearest f32", f32Back[1] > 0.0999 && f32Back[1] < 0.1001);
+  let toU64 = match numeric.astype[f64, u64](real) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let u64Back = readBack[u64](toU64);
+  s.eq("f64 to u64 truncates", 2.0, u64Back[0]);
+  let negU = match array.fromElements[f64]([-1.0, 0.0], [2]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let toU32 = match numeric.astype[f64, u32](negU) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let u32Back = readBack[u32](toU32);
+  s.eq("f64 to u32 saturates the negative cell at zero", 0.0, u32Back[0]);
+
+  // The copy law: the answer owns its cells; a later write into the
+  // answer never bends the source.
+  let src = match array.fromElements[i32]([7, 8], [2]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let mut copy = match numeric.astype[i32, f64](src) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  copy[0] = 99.0;
+  s.eq("the copy law keeps the source", 7, src[0]);
+  s.eq("the copy law's answer moved", 99.0, copy[0]);
+
+  // The cell width per row: the dtype table's bytes.
+  let one = match array.fromElements[f64]([1.0], [1]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth f64", 8, array.cellWidth(one));
+  let one32 = match numeric.astype[f64, f32](one) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth f32", 4, array.cellWidth(one32));
+  let one16 = match numeric.astype[f64, f16](one) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth f16", 2, array.cellWidth(one16));
+  let oneB = match numeric.astype[f64, bf16](one) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth bf16", 2, array.cellWidth(oneB));
+  let one4 = match numeric.astype[f64, markers.F8e4m3](one) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth f8e4m3", 1, array.cellWidth(one4));
+  let one5 = match numeric.astype[f64, markers.F8e5m2](one) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth f8e5m2", 1, array.cellWidth(one5));
+  let oneI64 = match numeric.astype[f64, i64](one) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth i64", 8, array.cellWidth(oneI64));
+  let oneI32 = match numeric.astype[f64, i32](one) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth i32", 4, array.cellWidth(oneI32));
+  let oneI16 = match numeric.astype[f64, i16](one) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth i16", 2, array.cellWidth(oneI16));
+  let oneI8 = match numeric.astype[f64, i8](one) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth i8", 1, array.cellWidth(oneI8));
+  let oneU64 = match numeric.astype[f64, u64](one) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth u64", 8, array.cellWidth(oneU64));
+  let oneU32 = match numeric.astype[f64, u32](one) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth u32", 4, array.cellWidth(oneU32));
+  let oneU16 = match numeric.astype[f64, u16](one) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth u16", 2, array.cellWidth(oneU16));
+  let oneBy = match numeric.astype[f64, byte](one) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth byte", 1, array.cellWidth(oneBy));
+
+  println(s.report());
+  return s.exitCode();
+}

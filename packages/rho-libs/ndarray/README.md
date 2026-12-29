@@ -227,7 +227,10 @@ own).
 ## Handles, views, copies
 
 An `NdArray[T]` is a handle over a storage slot: an owning buffer, or a
-shared span. The shape and stride tables ride inline (rank 8 and below;
+shared span (`fromShared(span, shape)` builds the shared case — the
+arena's own hand-out, its lifetime the arena's law; `spanOf` carries a
+kernels' span into the storage slot's own value under the threads
+build). The shape and stride tables ride inline (rank 8 and below;
 a construction above the cap answers `BadShape`). Assignment shares the
 buffer — `let t = array.transpose(a);` is an O(1) view, zero cells
 copied — and writes through a view land in the shared buffer:
@@ -259,9 +262,16 @@ goes when a fresh array is wanted. `toBytes`/`fromBytes` (and the mask
 row's `maskToBytes`/`maskFromBytes`) are the byte access: one copy out,
 one copy in, the row's own little-endian cell encoding. `sameBuffer`
 answers whether two handles ride one storage (the allocation serial's
-own identity), `pin` detaches a contiguous window's cells for the
-duration of a call in the pin-proof build (`NotPinnable` over a shared
-span or outside the build).
+own identity), `sameShape` the shape equality, `fill` the constant bulk
+write into a handle the caller owns, `pin` detaches a contiguous
+window's cells for the duration of a call in the pin-proof build
+(`NotPinnable` over a shared span or outside the build), and the
+borrowing accessors hand a loop's kernels the cells as slices —
+`asSlice` over a buffer, `rowSlice`/`windowSlice` over a handle's
+window — the compile-checked scope law refusing a second root or a
+temporary. The sizing helpers are `slotWidth`/`runSlots` (the store
+slots a run of cells occupies) and `cellWidth` (the row's byte width);
+`cellTotal` and `hasEmptyAxis` read the shape's story.
 
 ## Indexing
 
@@ -324,9 +334,13 @@ and an operand that does not already walk the joined shape expands into
 it once — the broadcast's one copy, the walk's documented cost. The
 fused forms compose registers: `mulAddInto(c, a, b, c)` is the
 `c = a * b + c` hot-loop line, `axpyInto(y, a, x, y)` the scaled sum,
-`scaleAddInto` its reverse reading. Comparisons answer masks — arrays
-of the mask row whose cells are exactly the true or the false cell —
-and a mask composes with the arithmetic: `numeric.mul(a, m)` zeroes the
+`scaleAddInto` its reverse reading — and the threads build carries the
+shared-span face of the axpy family beside them (`axpyShared` and its
+worker/pooled arms over a live arena span, the span cells written in
+place). Comparisons answer masks — arrays of the mask row whose cells
+are exactly the true or the false cell: `eq`/`neMask`/`lt`/`le`/`gt`/
+`ge` between two arrays, the `*ScalarMask` twins beside them — and a
+mask composes with the arithmetic: `numeric.mul(a, m)` zeroes the
 masked cells.
 
 ```rho
@@ -408,7 +422,8 @@ NaN (for `min`/`max`, the builtin's propagate-on-either-side rule, with
 the signed zeros ordering by sign); the `nan*` twins (`nanSum`,
 `nanMean`, `nanMin`, `nanMax`, `nanProduct`, `nanArgmin`, `nanArgmax`,
 `nanVar`, `nanStd`, `nanMedian`) drop NaN cells instead, and an
-all-NaN window answers the NaN value through the operation's own rule.
+all-NaN window answers the NaN value through the operation's own rule;
+`anyNan` answers whether the row holds a NaN cell at all.
 `countTrue` counts the true cells of a mask. An empty axis answers the
 operation's identity where one exists (`sum` 0, `product` 1 — the
 axis forms answering the same-shaped empty) and `EmptyAxis` where the
@@ -469,16 +484,24 @@ fresh arrays. `sumAxis`/`productAxis`/`minAxis`/`maxAxis`/`meanAxis`/
 `varAxis`/`stdAxis`/`anyAxis`/`allAxis`/`argminAxis`/`argmaxAxis`/
 `countAxis` cover the fold family; `cumsumAxis`/`cumprodAxis` walk the
 running prefixes along an axis; the median family — `median`,
-`percentile` (and the `Lower`/`Higher`/`Nearest`/`Midpoint` variants),
-`quantile`, and the axis forms — sorts a copy per window and interpolates
-at the stated convention (`BadQuantile` outside 0..1); a NaN cell in the
-window answers NaN — the folds' own propagation rule, the `nanMedian`
-twin beside it for the skipping reading. `var`/`std` and
-their `Sample` forms state the denominator in the name (the population
-forms over n, the sample forms over n−1). `allClose(a, b, rtol, atol)`
-is the tolerance rule — `|a − b| ≤ atol + rtol·|b|` with the defaults
-`rtol = 1e-5`, `atol = 1e-8` as surface (`None` takes the default,
-`Some(t)` replaces it whole); a NaN pair answers false.
+`percentile` (and the exact `percentileLower`/`percentileHigher`/
+`percentileNearest` beside the interpolating `percentileMidpoint`),
+`quantile`, and the axis forms — sorts a copy per window and
+interpolates at the stated convention (`BadQuantile` outside 0..1).
+The interpolating family answers the float row — `median`/`percentile`/
+`quantile`/`percentileMidpoint` answer `f64` and their axis forms
+answer `NdArray[f64]`, so an integer window's interpolated median is
+the exact half rather than the row's cast truncation (the
+interpolation law's own rule) — and the exact variants answer the
+row's own compute. A NaN cell in the window answers NaN — the folds'
+own propagation rule, the `nanMedian` twin (and `nanMedianAxis`)
+beside it for the skipping reading. `var`/`std` and their
+`varSample`/`stdSample` forms state the denominator in the name (the
+population forms over n, the sample forms over n−1).
+`allClose(a, b, rtol, atol)` is the tolerance rule —
+`|a − b| ≤ atol + rtol·|b|` with the defaults `rtol = 1e-5`,
+`atol = 1e-8` as surface (`None` takes the default, `Some(t)`
+replaces it whole); a NaN pair answers false.
 
 ## Linear algebra
 

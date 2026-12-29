@@ -329,9 +329,12 @@ pub fn hasEmptyAxis[T: protocol.Cell](a: NdArray[T]) -> bool {
 /// the buffer law's copy in. The cells arrive in the row's STORE type —
 /// the plain rows' own element array, a byte-stored row's packed bytes.
 /// A rank above the cap of 8, a negative dimension or an overflowing
-/// product answers `BadShape`; a shape whose cell count disagrees with
-/// the data answers `SizeMismatch`. Allocates the cell copy and the
-/// handle, and nothing else.
+/// product answers `BadShape`; a data length disagreeing with the
+/// shape's store — `runSlots(n)` slots, the plain rows' n elements, the
+/// width-2 packed rows' 2n byte slots — answers `SizeMismatch` naming
+/// both. Allocates the cell copy and the handle, and nothing else. The
+/// word-wide packing door beside this one is `fromElements`: it takes
+/// the element type's own array and packs it through the store law.
 pub fn from[T: protocol.Cell](
   cells: Array[T.Store],
   shape: Array[i32],
@@ -340,10 +343,10 @@ pub fn from[T: protocol.Cell](
     return Err(storage.NdError.BadShape(shape.len(), 8));
   }
   let n = cellCount(shape)?;
-  if n != cells.len() {
-    return Err(storage.NdError.SizeMismatch(n, cells.len()));
-  }
   let slots = runSlots[T](n);
+  if slots != cells.len() {
+    return Err(storage.NdError.SizeMismatch(slots, cells.len()));
+  }
   let mut buf: Array[T.Store] = Array.new(slots, T.zeroStore());
   let mut i = 0;
   while i < slots {
