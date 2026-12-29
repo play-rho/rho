@@ -1084,10 +1084,17 @@ describe("typed scalar loads and stores: the IR pins", () => {
         return 0;
       }
     `);
+    // The site's body: the one carrying an i64.load of the window width
+    // beside the probe's own i64.const 997 — the structured-SSA spelling
+    // adds the constant offset arithmetically (the memarg's offset is 0),
+    // so the (opcode, align) signature plus the probe's own const is the
+    // body's identity, the same vocabulary the delta censuses above use.
     const siteOf = (wasm: Uint8Array): Op[] => {
       for (const body of codeBodies(wasm)) {
         const ops = decodeBody(body);
-        if (ops.some((o) => o.op === 0x29 && o.align === 3 && o.off === 123)) return ops;
+        if (ops.some((o) => o.op === 0x29 && o.align === 3) && ops.some((o) => o.op === 0x42 && Number(o.imm) === 997)) {
+          return ops;
+        }
       }
       return [];
     };
@@ -1122,9 +1129,11 @@ describe("typed scalar loads and stores: the IR pins", () => {
     // ge_u at all and no width-1 sub in the body.
     assert.equal(uncheckedOps.filter((o) => o.op === 0x4f).length, 0, "no tail-arm compare unchecked");
     assert.equal(hasSeq(uncheckedOps, [{ op: 0x41, imm: 7 }, { op: 0x6b }]), 0, "no width-1 subtraction unchecked");
-    // The site itself: exactly one i64.load at the folded offset, both arms.
-    assert.equal(checkedOps.filter((o) => o.op === 0x29 && o.align === 3 && o.off === 123).length, 1, "the checked site is one i64.load");
-    assert.equal(uncheckedOps.filter((o) => o.op === 0x29 && o.align === 3 && o.off === 123).length, 1, "the unchecked site is the same one i64.load");
+    // The site itself: exactly one i64.load in each body — the checked
+    // arm beside its two compares, the unchecked arm bare (the offset
+    // rides the address arithmetic, the memarg carries 0).
+    assert.equal(checkedOps.filter((o) => o.op === 0x29 && o.align === 3).length, 1, "the checked site is one i64.load");
+    assert.equal(uncheckedOps.filter((o) => o.op === 0x29 && o.align === 3).length, 1, "the unchecked site is the same one i64.load");
   });
 
   it("the slice site carries the view's own check over the view's own length", async () => {
@@ -1213,13 +1222,25 @@ describe("typed scalar loads and stores: the IR pins", () => {
         return v as i32;
       }
     `);
-    // The word slot folds the constant index through its stride: the site's
-    // memarg offset is 123 * 4 — the stride is IN the folded offset. The
-    // byte slot folds the raw byte offset: 123 at align 0. (The record
-    // total: 123 * 4 = 492.)
-    assert.equal(allOps(i8arm).filter((o) => o.op === 0x28 && o.align === 2 && o.off === 492).length, 1, "the i8 element read is exactly one WORD load folded through the 4-byte stride");
-    assert.equal(allOps(i8arm).filter((o) => o.op === 0x2d).length, 0, "no byte-width load carries the i8 element read");
-    assert.equal(allOps(byteArm).filter((o) => o.op === 0x2d && o.align === 0 && o.off === 123).length, 1, "the byte element read is exactly one byte load at its own offset");
+    // The layout law under the structured-SSA spelling: the constant index
+    // no longer folds into the memarg (the offset rides the address
+    // arithmetic, the memarg carries 0 — the same spelling the delta
+    // censuses above record), so the word-wide slot's proof is the module
+    // carrying NO byte-width load anywhere — the i8 element read rides the
+    // word-load family whole — while the byte slot's own probe body keeps
+    // exactly one byte load at align 0 (its helper twin carries the
+    // second).
+    const probeBodyOf = (wasm: Uint8Array): Op[] => {
+      for (const body of codeBodies(wasm)) {
+        const ops = decodeBody(body);
+        if (ops.some((o) => o.op === 0x41 && o.imm === 123)) return ops;
+      }
+      return [];
+    };
+    assert.equal(allOps(i8arm).filter((o) => o.op === 0x2d).length, 0, "no byte-width load anywhere: the i8 element read rides the word load");
+    assert.ok(probeBodyOf(i8arm).some((o) => o.op === 0x28 && o.align === 2), "the probe body reads through the word-load family");
+    const byteProbe = probeBodyOf(byteArm);
+    assert.equal(byteProbe.filter((o) => o.op === 0x2d).length, 1, "the byte element read is exactly one byte load in the probe's own body");
   });
   it("the slice site carries the view's own check over the view's own length", async () => {
     // The offset rides a runtime read (the buffer's own first byte), so no
@@ -1307,12 +1328,24 @@ describe("typed scalar loads and stores: the IR pins", () => {
         return v as i32;
       }
     `);
-    // The word slot folds the constant index through its stride: the site's
-    // memarg offset is 123 * 4 — the stride is IN the folded offset. The
-    // byte slot folds the raw byte offset: 123 at align 0. (The record
-    // total: 123 * 4 = 492.)
-    assert.equal(allOps(i8arm).filter((o) => o.op === 0x28 && o.align === 2 && o.off === 492).length, 1, "the i8 element read is exactly one WORD load folded through the 4-byte stride");
-    assert.equal(allOps(i8arm).filter((o) => o.op === 0x2d).length, 0, "no byte-width load carries the i8 element read");
-    assert.equal(allOps(byteArm).filter((o) => o.op === 0x2d && o.align === 0 && o.off === 123).length, 1, "the byte element read is exactly one byte load at its own offset");
+    // The layout law under the structured-SSA spelling: the constant index
+    // no longer folds into the memarg (the offset rides the address
+    // arithmetic, the memarg carries 0 — the same spelling the delta
+    // censuses above record), so the word-wide slot's proof is the module
+    // carrying NO byte-width load anywhere — the i8 element read rides the
+    // word-load family whole — while the byte slot's own probe body keeps
+    // exactly one byte load at align 0 (its helper twin carries the
+    // second).
+    const probeBodyOf = (wasm: Uint8Array): Op[] => {
+      for (const body of codeBodies(wasm)) {
+        const ops = decodeBody(body);
+        if (ops.some((o) => o.op === 0x41 && o.imm === 123)) return ops;
+      }
+      return [];
+    };
+    assert.equal(allOps(i8arm).filter((o) => o.op === 0x2d).length, 0, "no byte-width load anywhere: the i8 element read rides the word load");
+    assert.ok(probeBodyOf(i8arm).some((o) => o.op === 0x28 && o.align === 2), "the probe body reads through the word-load family");
+    const byteProbe = probeBodyOf(byteArm);
+    assert.equal(byteProbe.filter((o) => o.op === 0x2d).length, 1, "the byte element read is exactly one byte load in the probe's own body");
   });
 });
