@@ -21,19 +21,20 @@ import type { IrModule } from "../src/ir.js";
  * spelled bound (`while i < s.len()`, the interval law over the len-word
  * condition snapshot) deletes the groups whole under the substrate — the
  * condition-spelled describe below holds at zero. The gap-spelled bound
- * (`let n = s.len(); while i < n`) is the named residue of the substrate
- * move (spec/internals/optimization-ir.md, the flip slice's capability
- * accounting: the snapshotted-length `while` bound class — the facts
- * layer's length tie reads the condition's bound side directly and does
- * not yet chase the snapshot local's def to its len word). For those
- * shapes the check groups stay and the loop runs checked — the program
- * compiles, answers exactly, stays leak-free and RC-balanced, and the
- * differential gate holds the observable face corpus-wide — so the
- * gap-spelled pins assert today's counts honestly (one trap per surviving
- * check group) with the residue named, the behavioral pins beside them
- * unchanged. The computed-bound interval shape (`i < v.len() - 1`) rides
- * the same accounting on the interval side (the arithmetic over the
- * len-word atom does not fold into the entry interval yet).
+ * (`let n = s.len(); while i < n`) elides under the whole-window law's
+ * accounting: the tie chases the snapshot's def through the copies to the
+ * view's len word, the stability stretch starts at the length read's own
+ * instruction (whatever ran before the snapshot cannot move the length
+ * after it — the view creation's prefix is exactly what the snapshot
+ * exists to skip), and where the loop-header plumbing carries the bound
+ * through its own parameter the route-B one-time prelude proves the
+ * window against the view's len word, spelling the first out-of-range
+ * trap once outside the loop. The elided shape is zero in-loop traps, the
+ * `_unchecked` renames, and the exact runs — the gap-spelled describe
+ * holds it, the refusal twins (the rebound view, the foreign index, the
+ * post-step sites) keep their checks beside it. The computed-bound
+ * interval shape (`i < v.len() - 1`) rides the same accounting on the
+ * interval side.
  */
 
 /** __rho_trap calls inside `while` bodies of the module (loop-borne checks). */
@@ -129,14 +130,17 @@ const SETUP = `fn main() -> i32 {
   let mut i = 0;
 `;
 
-describe("slice bounds: the gap-spelled bound keeps its checks today (the named residue), the runs stay exact", () => {
-  it("a gap-spelled user while keeps its check group and computes the same values", async () => {
-    // The snapshotted-length residue: the facts layer's length tie reads
-    // the condition's bound side directly and does not chase the snapshot
-    // local `n` to its len word, so the counting law declines and the
-    // check group stays — one loop-borne trap. The unchecked twin is the
-    // lowering's own spelling beside the surviving check. The condition-
-    // spelled twin below (the interval law) deletes the same loop's group.
+describe("slice bounds: the gap-spelled bound elides under the whole-window law (the snapshot's own window), the runs stay exact", () => {
+  it("a gap-spelled user while deletes its check group and computes the same values", async () => {
+    // The whole-window law cures the old snapshotted-length residue: the
+    // tie chases the snapshot `n` through the copies to the view's len
+    // word, and the stability stretch starts at the length read's own
+    // instruction — the view creation's prefix (the pushes, the slice run)
+    // is exactly what the snapshot exists to skip. The loop-header
+    // plumbing carries the bound through its own parameter, so the proof
+    // rides the one-time prelude: the check group deletes, the access
+    // renames, and the chain spells the first out-of-range trap once
+    // outside the loop.
     const src = `${SETUP
     }  let mut acc = 0;
   while i < n {
@@ -147,7 +151,7 @@ describe("slice bounds: the gap-spelled bound keeps its checks today (the named 
 }
 `;
     const ir = compileOk(src);
-    assert.equal(loopTrapCalls(ir), 1, "the surviving check group: one loop-borne trap (the residue)");
+    assert.equal(loopTrapCalls(ir), 0, "the check group deleted: no loop-borne trap");
     assert.ok(allCalls(ir).some((n) => n.startsWith("rho_array_get_unchecked")), "the unchecked twin the lowering emitted");
     const r = await run(src);
     assert.equal(r.ret, 9, "3 + 1 + 4 + 1");
@@ -155,9 +159,11 @@ describe("slice bounds: the gap-spelled bound keeps its checks today (the named 
     assert.equal(r.live, 0);
   });
 
-  it("a write site keeps both check groups and the write lands", async () => {
-    // Two surviving check groups (read + write) under the snapshotted-
-    // length residue; the writes stay visible through the owner array.
+  it("a write site deletes both check groups and the write lands", async () => {
+    // Both groups (read + write) delete under the same snapshot window:
+    // the one-time prelude proves the loop's whole range against the
+    // view's len word, and the writes stay visible through the owner
+    // array.
     const src = `${SETUP
     }  while i < n {
     s[i] = s[i] + 10;
@@ -167,15 +173,15 @@ describe("slice bounds: the gap-spelled bound keeps its checks today (the named 
 }
 `;
     const ir = compileOk(src);
-    assert.equal(loopTrapCalls(ir), 2, "read and write check groups stay (the residue)");
+    assert.equal(loopTrapCalls(ir), 0, "read and write check groups deleted");
     const r = await run(src);
     assert.equal(r.ret, 13011, "the writes are visible through the owner array");
     assert.equal(r.live, 0);
   });
 
-  it("the GVN-shared shape keeps all three groups and computes the same values", async () => {
-    // Three surviving check groups (the write and the two reads) under the
-    // residue; the run answers the doubled-window checksum exactly.
+  it("the GVN-shared shape deletes all three groups and computes the same values", async () => {
+    // All three groups (the write and the two reads) delete under the one
+    // prelude; the run answers the doubled-window checksum exactly.
     const src = `${SETUP
     }  let mut acc = 0;
   while i < n {
@@ -187,7 +193,7 @@ describe("slice bounds: the gap-spelled bound keeps its checks today (the named 
 }
 `;
     const ir = compileOk(src);
-    assert.equal(loopTrapCalls(ir), 3, "all three check groups stay (the residue)");
+    assert.equal(loopTrapCalls(ir), 0, "all three check groups deleted");
     const r = await run(src);
     assert.equal(r.ret, 186, "doubled window 6+2+8+2 = 18, x10 + the doubled s[0]=6");
     assert.equal(r.live, 0);
@@ -236,14 +242,15 @@ fn main() -> i32 {
     assert.equal(r.live, 0);
   });
 
-  it("a foreign call taking the view keeps the loop checked under the residue and answers exactly", async () => {
-    // The snapshotted-length residue keeps this gap-spelled loop checked
-    // (one surviving check group), foreign call or not. The soundness
-    // contrast the old pin named still holds in law: a view's words are
-    // function-local copies — a callee receives copies, cannot write back
-    // (returns are refused) and cannot change the window — so the shape
-    // stays provable in principle; the interval-law twin at the bottom of
-    // the file pins the same contrast where the proof fires today.
+  it("a foreign call taking the view elides under the snapshot window and answers exactly", async () => {
+    // A view's words are function-local copies: a callee receives copies,
+    // cannot write back (returns are refused) and cannot change the
+    // window, so the foreign call inside the loop never joined the
+    // stability stretch — and under the whole-window law the snapshot tie
+    // now proves the loop outright. The check group deletes, the access
+    // renames, the one-time chain spells the trap; the interval-law twin
+    // at the bottom of the file pins the same contrast where the loop
+    // bound is the condition spelling.
     const src = `fn take(v: Slice[i32]) -> i32 {
   let mut t = 0;
   for x in v { t += x; }
@@ -259,16 +266,16 @@ ${SETUP}
 }
 `;
     const ir = compileOk(src);
-    assert.equal(loopTrapCalls(ir), 1, "the surviving check group (the residue), foreign call notwithstanding");
+    assert.equal(loopTrapCalls(ir), 0, "the check group deleted, foreign call notwithstanding");
     const r = await run(src);
     assert.equal(r.ret, 45, "each iteration: s[i] + 9 summed over 3,1,4,1");
     assert.equal(r.live, 0);
   });
 
-  it("a byte view and an i64 view keep their gap-spelled checks (the residue) and answer exactly", async () => {
-    // Both slot helpers' views ride the same snapshotted-length residue:
-    // the gap-spelled bound's check group stays (one loop-borne trap
-    // each), and the runs answer exactly, leak-free.
+  it("a byte view and an i64 view delete their gap-spelled checks and answer exactly", async () => {
+    // Both slot helpers' views ride the same snapshot window: the
+    // gap-spelled bound's check group deletes (the one-time chain spells
+    // the trap outside the loop), and the runs answer exactly, leak-free.
     const bytes = `fn main() -> i32 {
   let mut b = Bytes.new();
   b.push(10); b.push(20); b.push(30);
@@ -283,7 +290,7 @@ ${SETUP}
   acc
 }
 `;
-    assert.equal(loopTrapCalls(compileOk(bytes)), 1, "the byte view's surviving check group (the residue)");
+    assert.equal(loopTrapCalls(compileOk(bytes)), 0, "the byte view's check group deleted");
     const rb = await run(bytes);
     assert.equal(rb.ret, 60);
     assert.equal(rb.live, 0);
@@ -302,16 +309,17 @@ ${SETUP}
   acc
 }
 `;
-    assert.equal(loopTrapCalls(compileOk(wide)), 1, "the i64 view's surviving check group (the residue)");
+    assert.equal(loopTrapCalls(compileOk(wide)), 0, "the i64 view's check group deleted");
     const rw = await run(wide);
     assert.equal(rw.ret, 6n);
     assert.equal(rw.live, 0);
   });
 
-  it("a nested loop's site keeps its check under the residue and computes the same values", async () => {
-    // The outer proof the old pin named (the outer counter bounds the
-    // nested site) is the same snapshotted-length tie the residue covers;
-    // the site stays checked today and the run answers exactly.
+  it("a nested loop's site elides under the outer snapshot window and computes the same values", async () => {
+    // The contributing-chase law: the site's index composes over the OUTER
+    // loop's induction only — the inner counter never contributes — so the
+    // outer snapshot tie governs the nested site outright and the check
+    // deletes. The run answers exactly.
     const src = `${SETUP
     }  let mut acc = 0;
   let mut j = 0;
@@ -326,7 +334,7 @@ ${SETUP}
 }
 `;
     const ir = compileOk(src);
-    assert.equal(loopTrapCalls(ir), 1, "the surviving check group (the residue)");
+    assert.equal(loopTrapCalls(ir), 0, "the check group deleted under the outer proof");
     const r = await run(src);
     assert.equal(r.ret, 602, "s[0] twice (inner runs only while j < 2), x100 with j at 2");
     assert.equal(r.live, 0);
@@ -513,10 +521,13 @@ fn main() -> i32 {
     assert.equal(r.live, 0);
   });
 
-  it("a second view's sites keep their checks while the bound view's elide", async () => {
-    // Only the bound view's len word is proven; the copy target's own word
-    // is a different value the proof does not read, so its check group
-    // stays (and the copy still runs checked).
+  it("the mixed window elides the second view's sites through the one-time chain", async () => {
+    // The mixed window: the loop's condition ties the bound view's len
+    // word (route A governs w's own sites outright), and the copy target's
+    // sites ride the one-time chain spelled once against that tie — the
+    // chain compares the second view's len word against the tie before the
+    // loop, so every site on both views renames and no loop-borne trap
+    // remains. The in-range copy answers exactly, leak-free.
     const src = `fn main() -> i32 {
   let mut a: Array[i32] = Array.new();
   a.push(3); a.push(1); a.push(4); a.push(1);
@@ -533,11 +544,41 @@ fn main() -> i32 {
 }
 `;
     const ir = compileOk(src);
-    assert.ok(loopTrapCalls(ir) > 0, "the untracked view's checks remain");
-    assert.ok(allCalls(ir).some((n) => n.startsWith("rho_array_get_unchecked")), "the bound view's read elided");
+    assert.equal(loopTrapCalls(ir), 0, "no loop-borne trap on either view");
+    const calls = allCalls(ir);
+    assert.ok(calls.some((n) => n.startsWith("rho_array_get_unchecked")), "the bound view's read elided");
+    assert.ok(calls.some((n) => n.startsWith("__rho_trap")), "the one-time chain's trap spells outside the loop");
     const r = await run(src);
-    assert.equal(r.ret, 3001, "the copy landed checked");
+    assert.equal(r.ret, 3001, "the copy landed unchecked and exact");
     assert.equal(r.live, 0);
+  });
+
+  it("the mixed window's chain keeps the first out-of-range trap exact", async () => {
+    // The first-trapping-site law the chain must preserve: with the copy
+    // target shorter than the tie, the checked spelling runs the in-range
+    // iterations and traps at the second view's own site (t[2], its length
+    // 2) — the chain spells exactly that record before the loop.
+    const src = `fn main() -> i32 {
+  let mut a: Array[i32] = Array.new();
+  a.push(3); a.push(1); a.push(4); a.push(1);
+  let mut b: Array[i32] = Array.new();
+  b.push(0); b.push(0);
+  let w = a[0..4];
+  let mut t = b[0..2];
+  let mut i = 0;
+  while i < w.len() {
+    t[i] = w[i];
+    i += 1;
+  }
+  0
+}
+`;
+    compileOk(src);
+    const r = await run(src);
+    assert.equal(r.trapped, true, "the shortened second view traps");
+    assert.equal(r.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(r.index, 2);
+    assert.equal(r.length, 2);
   });
 });
 

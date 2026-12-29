@@ -109,6 +109,31 @@
  * instructions; the copies are mutually exclusive, so each source statement
  * still executes — and still counts — exactly once per iteration.
  *
+ * THE FRESH-ROW LAW. The sharing above is for write-before-read SCRATCH
+ * only. Every HEAP row the loop body declares (`declareLocal` inside the
+ * body or the condition instrs — a binding like the accumulated `out`, an
+ * inner loop's homed carrier) is remapped to a fresh row per copy: the
+ * copies are SIBLING SCOPES at rc-insert's walk, and a scope's row is
+ * homed in the frame that was current at its declare — the lowerer never
+ * declares one row in two sibling scopes, and nothing downstream may
+ * assume it. rc-insert's frame-end drops release each iteration's value
+ * through the row's home frame; with the row shared, the FIRST copy's walk
+ * homes it and the second copy's declare finds the slot already homed, so
+ * the second copy's loop frame never lists the row and its per-iteration
+ * release is lost — one leaked object per iteration of the second copy
+ * (the fresh-row cure's own regression pin holds live == 0). The copies
+ * stay semantically exact under the remap: a body-declared row's value
+ * never escapes the iteration (the loop-carried state rides the rows
+ * declared BEFORE the loop, which the remap never touches), so the two
+ * copies' rows are independently owned storage for mutually exclusive
+ * executions. The rows' table entries clone verbatim (type, heap-ness and
+ * a loop-header carrier's `carrierOf` annotation included — the annotation
+ * names the carried user binding, which the remap does not touch, and the
+ * RC pass's overwrite law treats both copies' carriers as one chain whose
+ * mutually exclusive halves hold null when not executing). Scalar rows
+ * keep the shared-slot law: no RC traffic rides them, and each copy writes
+ * before it reads.
+ *
  * Deterministic like every pass: same IR in, same IR out.
  */
 
@@ -219,45 +244,181 @@ function chainReadsOf(instr: IrInstr, local: number): number {
 }
 
 /**
+ * Local-row fields per FLAT instruction kind: the fields that name local
+ * slots and remap through the fresh-row map. Kinds absent here either carry
+ * no local operand (`brk`, `continue`, `leaveBlock`, `unreachable`) or are
+ * the nested containers with explicit cases in `deepCloneInstr`. Immediate
+ * fields that NAME a slot number but not a local row — `loadPayload.slot`
+ * (the member slot), `groupGet.member` / `dstMember`, `groupSet.member`,
+ * `enumInit.tag`, `simdReplaceLane.lane`, `switch.base` (the tag constant)
+ * — stay untouched, the same split the inliner's wholesale remap draws.
+ */
+const ROW_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  const: ["dst"],
+  loadStaticString: ["dst"],
+  constAddr: ["dst"],
+  loadLocal: ["dst", "src"],
+  storeLocal: ["dst", "src"],
+  dup: ["dst", "src"],
+  dupReg: ["reg"],
+  binop: ["dst", "lhs", "rhs"],
+  unop: ["dst", "src"],
+  simdSplat: ["dst", "src"],
+  simdExtractLane: ["dst", "src"],
+  simdReplaceLane: ["dst", "src", "value"],
+  simdBitSelect: ["dst", "a", "b", "mask"],
+  simdShuffle: ["dst", "a", "b"],
+  convert: ["dst", "src"],
+  reinterpret: ["dst", "src"],
+  convertInt: ["dst", "src"],
+  enumTag: ["dst", "local"],
+  loadField: ["dst", "local"],
+  loadPayload: ["dst", "local"],
+  storeField: ["local", "src"],
+  drop: ["local"],
+  dropField: ["local"],
+  declareLocal: ["local", "init"],
+  closureKeepAlive: ["src"],
+  groupGet: ["dst", "src"],
+  groupSet: ["dst", "src"],
+  loadPacked: ["dst", "addr"],
+  storePacked: ["addr", "src"],
+  allocStruct: ["dst"],
+  allocEnum: ["dst"],
+  enumInit: ["dst"],
+  allocClosure: ["dst"],
+  allocDyn: ["dst"],
+  groupInit: ["dst"],
+};
+
+/**
  * A clone of one IR instruction with every ARRAY field freshly copied and
  * every nested control body recursively cloned — the disjoint-copies law.
  * A shallow clone shares `args` / arm lists / nested loop bodies between
  * the two specialized copies, and the first pass that rewrites a field of
  * one copy's instruction would then rewrite the other's.
+ *
+ * `map` (the fresh-row remap, undefined for the row-sharing clones) shifts
+ * every local-row field through the map: the flat kinds' listed fields, the
+ * call/callIndirect argument lists, the aggregate payloads' source slots,
+ * and the nested containers' bodies recursively. An optional field (`call.dst`,
+ * `return.src`, `declareLocal.init`) remaps only when present — the numeric
+ * guard keeps the absent case untouched.
  */
-function deepCloneInstr(instr: IrInstr): IrInstr {
+function deepCloneInstr(instr: IrInstr, map?: ReadonlyMap<number, number>): IrInstr {
   const out = { ...instr } as IrInstr;
+  if (map !== undefined) {
+    const fields = ROW_FIELDS[out.k];
+    if (fields !== undefined) {
+      const record = out as unknown as Record<string, unknown>;
+      for (const f of fields) {
+        const v = record[f];
+        if (typeof v === "number") record[f] = map.get(v) ?? v;
+      }
+    }
+  }
   if (out.k === "call") {
-    out.args = [...out.args];
+    out.args = out.args.map((a) => (map !== undefined ? (map.get(a) ?? a) : a));
+    if (map !== undefined && out.dst !== undefined) out.dst = map.get(out.dst) ?? out.dst;
     if (out.argConv !== undefined) out.argConv = [...out.argConv];
     if (out.resultBorrowsArg !== undefined) out.resultBorrowsArg = [...out.resultBorrowsArg];
   } else if (out.k === "callIndirect") {
-    out.args = [...out.args];
+    out.args = out.args.map((a) => (map !== undefined ? (map.get(a) ?? a) : a));
+    if (map !== undefined) {
+      out.callee = map.get(out.callee) ?? out.callee;
+      out.slot = map.get(out.slot) ?? out.slot;
+      if (out.dst !== undefined) out.dst = map.get(out.dst) ?? out.dst;
+    }
   } else if (out.k === "concatN") {
-    out.pieces = [...out.pieces];
+    out.pieces = out.pieces.map((p) => (map !== undefined ? (map.get(p) ?? p) : p));
   } else if (out.k === "allocStruct") {
-    out.fields = out.fields.map((f) => ({ ...f }));
+    out.fields = out.fields.map((f) => ({
+      ...f,
+      ...(map !== undefined ? { src: map.get(f.src) ?? f.src } : {}),
+    }));
   } else if (out.k === "allocEnum") {
-    out.payloads = out.payloads.map((p) => ({ ...p }));
+    out.payloads = out.payloads.map((p) => ({
+      ...p,
+      ...(map !== undefined ? { src: map.get(p.src) ?? p.src } : {}),
+    }));
   } else if (out.k === "enumInit") {
-    out.payloads = out.payloads.map((p) => ({ ...p }));
+    out.payloads = out.payloads.map((p) => ({
+      ...p,
+      ...(map !== undefined ? { src: map.get(p.src) ?? p.src } : {}),
+    }));
   } else if (out.k === "allocClosure") {
-    out.captures = out.captures.map((c) => ({ ...c }));
+    out.captures = out.captures.map((c) => ({
+      ...c,
+      ...(map !== undefined ? { src: map.get(c.src) ?? c.src } : {}),
+    }));
+  } else if (out.k === "allocDyn") {
+    if (map !== undefined) out.payload = map.get(out.payload) ?? out.payload;
   } else if (out.k === "groupInit") {
-    out.fields = out.fields.map((f) => ({ ...f }));
+    out.fields = out.fields.map((f) => ({
+      ...f,
+      ...(map !== undefined ? { src: map.get(f.src) ?? f.src } : {}),
+    }));
   } else if (out.k === "if") {
-    out.then = out.then.map(deepCloneInstr);
-    out.else = out.else.map(deepCloneInstr);
+    out.then = out.then.map((i) => deepCloneInstr(i, map));
+    out.else = out.else.map((i) => deepCloneInstr(i, map));
   } else if (out.k === "switch") {
-    out.cases = out.cases.map((c) => ({ body: c.body.map(deepCloneInstr) }));
-    out.fallback = out.fallback.map(deepCloneInstr);
+    out.cases = out.cases.map((c) => ({ body: c.body.map((i) => deepCloneInstr(i, map)) }));
+    out.fallback = out.fallback.map((i) => deepCloneInstr(i, map));
   } else if (out.k === "while") {
-    out.condInstrs = out.condInstrs.map(deepCloneInstr);
-    out.body = out.body.map(deepCloneInstr);
+    out.condInstrs = out.condInstrs.map((i) => deepCloneInstr(i, map));
+    out.body = out.body.map((i) => deepCloneInstr(i, map));
   } else if (out.k === "blockScope") {
-    out.body = out.body.map(deepCloneInstr);
+    out.body = out.body.map((i) => deepCloneInstr(i, map));
+  } else if (out.k === "return") {
+    if (map !== undefined && out.src !== undefined) out.src = map.get(out.src) ?? out.src;
   }
   return out;
+}
+
+/**
+ * The heap rows the given instruction lists declare, in first-mention order
+ * (deterministic body order). Scalar rows stay off the list — they carry no
+ * RC traffic and keep the shared-slot law — and a row with no table entry
+ * (defensive; every declare names a minted row) is skipped.
+ */
+function declaredHeapRows(fn: IrFunc, lists: IrInstr[][]): number[] {
+  const rows: number[] = [];
+  const seen = new Set<number>();
+  for (const list of lists) {
+    walkInstrs(list, (instr) => {
+      if (instr.k !== "declareLocal") return;
+      if (seen.has(instr.local)) return;
+      const desc = fn.locals[instr.local];
+      if (desc === undefined || !desc.heap) return;
+      seen.add(instr.local);
+      rows.push(instr.local);
+    });
+  }
+  return rows;
+}
+
+/**
+ * One fresh table row per listed row, mapped old -> new: the clone keeps the
+ * row's type/heap facts verbatim (a loop-header carrier's `carrierOf`
+ * annotation included — it names the carried user binding, which the remap
+ * never touches), drops any parameter marking, and suffixes the debug name
+ * so a dump names the copy. The rows append in listed order, so repeated
+ * mints across candidates stay deterministic.
+ */
+function mintRowCopies(fn: IrFunc, rows: number[], suffix: string): Map<number, number> {
+  const map = new Map<number, number>();
+  for (const row of rows) {
+    const from = fn.locals[row]!;
+    const index = fn.locals.length;
+    fn.locals.push({
+      ...from,
+      index,
+      isParam: false,
+      ...(from.name !== undefined ? { name: `${from.name}${suffix}` } : {}),
+    });
+    map.set(row, index);
+  }
+  return map;
 }
 
 /** Every instruction in the given list and every nested body: the budget's unit. */
@@ -591,7 +752,7 @@ function rewriteFunc(fn: IrFunc): void {
       depth,
       pos: loopPos,
       list,
-      build: () => buildReplacement(loop, candidate),
+      build: () => buildReplacement(fn, loop, candidate),
     });
   };
 
@@ -773,8 +934,16 @@ function findCandidate(fn: IrFunc, loop: Extract<IrInstr, { k: "while" }>): Cand
  * instructions deleted and the candidate `if` replaced by its taken arm's
  * clone. Every pair of copy instructions is disjoint, so a later pass's
  * rewrite of one copy never touches the other.
+ *
+ * The fresh-row law (see the module comment): each copy remaps the heap
+ * rows its body declares onto rows it alone owns. The row collection runs
+ * at BUILD time — apply order — because an inner rewrite applied first may
+ * have minted fresh rows this copy must then clone per copy too. A body
+ * that declares no heap row (the common shape) builds with no map at all:
+ * the clone is byte-identical to the pre-fresh-row spelling.
  */
 function buildReplacement(
+  fn: IrFunc,
   loop: Extract<IrInstr, { k: "while" }>,
   candidate: Candidate,
 ): IrInstr[] {
@@ -785,32 +954,36 @@ function buildReplacement(
   const ifPos = loop.body.indexOf(ifNode);
   if (ifPos < 0) return [loop]; // unreachable: the candidate came from this body
 
-  const specializedBody = (arm: IrInstr[]): IrInstr[] => {
+  const declared = declaredHeapRows(fn, [loop.condInstrs, loop.body]);
+  const thenMap = declared.length > 0 ? mintRowCopies(fn, declared, ".us1") : undefined;
+  const elseMap = declared.length > 0 ? mintRowCopies(fn, declared, ".us2") : undefined;
+
+  const specializedBody = (arm: IrInstr[], map: ReadonlyMap<number, number> | undefined): IrInstr[] => {
     const out: IrInstr[] = [];
     for (let p = 0; p < loop.body.length; p++) {
       const ins = loop.body[p]!;
       if (chainSet.has(ins)) continue;
       if (p === ifPos) {
-        for (const armInstr of arm) out.push(deepCloneInstr(armInstr));
+        for (const armInstr of arm) out.push(deepCloneInstr(armInstr, map));
         continue;
       }
-      out.push(deepCloneInstr(ins));
+      out.push(deepCloneInstr(ins, map));
     }
     return out;
   };
 
   const thenLoop: IrInstr = {
     k: "while",
-    condInstrs: loop.condInstrs.map(deepCloneInstr),
+    condInstrs: loop.condInstrs.map((i) => deepCloneInstr(i, thenMap)),
     cond: loop.cond,
-    body: specializedBody(ifNode.then),
+    body: specializedBody(ifNode.then, thenMap),
   };
   const elseLoop: IrInstr = {
     k: "while",
-    condInstrs: loop.condInstrs.map(deepCloneInstr),
+    condInstrs: loop.condInstrs.map((i) => deepCloneInstr(i, elseMap)),
     cond: loop.cond,
-    body: specializedBody(ifNode.else),
+    body: specializedBody(ifNode.else, elseMap),
   };
   const guard: IrInstr = { k: "if", cond, then: [thenLoop], else: [elseLoop] };
-  return [...chain.map(deepCloneInstr), guard];
+  return [...chain.map((i) => deepCloneInstr(i)), guard];
 }

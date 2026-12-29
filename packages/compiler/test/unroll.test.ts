@@ -520,6 +520,95 @@ fn main() -> i32 {
   });
 });
 
+describe("unroll: the size level's full-only face", () => {
+  // The slot runs at every optimizing level; the size level keeps only the
+  // straight-line full unroll — the face whose replacement is at or under
+  // the rolled form's own spelling, so the corpus's size leg (the size
+  // level compiles no larger than speed) holds with it running. The growth
+  // faces stand down there: the 2x group + verbatim tail duplicates the
+  // body, so a runtime-bound loop (no trip) takes no rewrite at size at
+  // all, and the oversize-trip refusal stays an ordinary loop instead of
+  // falling to the group.
+  const sized = (source: string) => compile(source, { opt: "size", path: "test-unroll-size.rho" });
+
+  it("a constant-trip loop dissolves at size exactly as at speed (the shrink face runs)", async () => {
+    const tiny = `fn main() -> i32 {
+  let taps = 8;
+  let mut s: i32 = 0;
+  let mut k = 0;
+  while k < taps {
+    s = s + k;
+    k += 1;
+  }
+  println("\${s}");
+  s
+}`;
+    const atSize = sized(tiny);
+    assert.equal(atSize.ok, true, JSON.stringify(atSize.diagnostics));
+    assert.ok(atSize.ir);
+    assert.equal(whileCount(atSize.ir), 0, "the full unroll dissolves the loop at size too");
+    const atSpeed = compile(tiny, { path: "test-unroll-size-speed.rho" });
+    assert.equal(atSpeed.ok, true, JSON.stringify(atSpeed.diagnostics));
+    assert.ok(atSize.wasm);
+    assert.ok(atSpeed.wasm);
+    assert.ok(atSize.wasm.length <= atSpeed.wasm.length, "size compiles the dissolved loop no larger than speed");
+  });
+
+  it("a runtime-bound loop keeps its shape at size (the 2x growth face stands down)", async () => {
+    const runtime = `fn run(n: i32) -> i32 {
+  let mut s: i32 = 0;
+  let mut k = 0;
+  while k < n {
+    s = s + k;
+    k += 1;
+  }
+  s
+}
+fn main() -> i32 {
+  println("\${run(10)}");
+  0
+}`;
+    const atSize = sized(runtime);
+    assert.equal(atSize.ok, true, JSON.stringify(atSize.diagnostics));
+    assert.ok(atSize.ir);
+    assert.equal(whileCount(atSize.ir), 1, "no trip, no rewrite: the verbatim loop remains at size");
+    const atSpeed = compile(runtime, { path: "test-unroll-size-2x.rho" });
+    assert.equal(atSpeed.ok, true, JSON.stringify(atSpeed.diagnostics));
+    assert.ok(atSize.wasm);
+    assert.ok(atSpeed.wasm);
+    assert.ok(atSize.wasm.length < atSpeed.wasm.length, "the 2x group duplicates at speed alone; size stays under it");
+  });
+
+  it("the oversize-trip refusal at size stays an ordinary loop (no group fallback)", async () => {
+    // Trip 65 refuses the full unroll at every level; at speed the 2x
+    // group + tail take over (two whiles), at size the loop stands verbatim.
+    const tiny = (taps: number): string => `fn main() -> i32 {
+  let taps = ${taps};
+  let mut s: i32 = 0;
+  let mut k = 0;
+  while k < taps {
+    s = s + 1;
+    k += 1;
+  }
+  println("\${s}");
+  0
+}`;
+    const atSize = sized(tiny(65));
+    assert.equal(atSize.ok, true, JSON.stringify(atSize.diagnostics));
+    assert.ok(atSize.ir);
+    assert.equal(whileCount(atSize.ir), 1, "size: the refusal leaves the loop verbatim, no group + tail pair");
+    const { printed, live } = await (async () => {
+      let out = "";
+      const instance = await instantiateRho(atSize.wasm!.slice(), (t) => { out += t; });
+      (instance.exports["main"] as () => void)();
+      const liveNow = (instance.exports["__rho_live_objects"] as () => number)();
+      return { printed: out.split("\n"), live: liveNow };
+    })();
+    assert.equal(live, 0, "leaked objects");
+    assert.equal(printed[0], "65");
+  });
+});
+
 describe("fold: static constant-index sites", () => {
   it("constant-index gets and sets run exactly (checked sites keep their check)", async () => {
     const { printed, live } = await runMain(`fn main() -> i32 {

@@ -1,0 +1,117 @@
+// title: language — std/io's readLine EOF family and the buffer edges
+//
+// In-code pins for the in-memory reader surfaces at their end-of-input
+// and boundary edges: the free readLine's EOF family over a cursor (the
+// trailing line without its newline answering Some, the CRLF pair
+// stripped, a bare CR at the end riding as content, a CR before a
+// non-newline kept mid-line, the clean end answering None — never an
+// empty line, the first-newline stream answering the empty line, an
+// invalid byte decoding lossily to U+FFFD), readLines' trailing-line row,
+// readAll's over-limit refusal naming the limit as the position, and the
+// slice/buffer constructors' boundary laws (an exact window, the empty
+// windows at the length and the zero count, a negative buffer count
+// answering empty). Every check runs through the optimized pipeline and
+// the suite's exit status is the verdict.
+
+import "std/io";
+import "std/test";
+
+fn lineOf(r: Result[Option[string], io.IoError]) -> string {
+  match r {
+    Ok(None) => "<none>",
+    Ok(Some(l)) => l,
+    Err(e) => "<err ${io.errMsg(e)}>",
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ---- the EOF family: every shape the end of input can take
+  s.eq(
+    "a trailing line without its newline answers Some of the line",
+    "gamma",
+    lineOf(io.readLine(io.bytesCursor("gamma".intoBytes()))),
+  );
+  s.eq(
+    "a CRLF pair strips both bytes",
+    "a",
+    lineOf(io.readLine(io.bytesCursor("a\r\nb".intoBytes()))),
+  );
+  s.eq(
+    "a bare CR at the end rides as line content",
+    "x\r",
+    lineOf(io.readLine(io.bytesCursor("x\r".intoBytes()))),
+  );
+  s.eq(
+    "a CR before a non-newline stays mid-line",
+    "x\r y",
+    lineOf(io.readLine(io.bytesCursor("x\r y".intoBytes()))),
+  );
+  s.isTrue(
+    "the clean end answers None, never an empty line",
+    match io.readLine(io.bytesCursor("".intoBytes())) {
+      Ok(None) => true,
+      _ => false,
+    },
+  );
+  s.eq(
+    "a first-newline stream answers the empty line",
+    "",
+    lineOf(io.readLine(io.bytesCursor("\n".intoBytes()))),
+  );
+  // The lossy decode: one invalid byte renders U+FFFD, the rest of the
+  // line survives.
+  let mut raw = io.buffer(4);
+  raw.set(0, 0x68);
+  raw.set(1, 0x69);
+  raw.set(2, 0xFF);
+  raw.set(3, 0x21);
+  s.eq(
+    "an invalid byte decodes lossily to U+FFFD",
+    "hi�!",
+    lineOf(io.readLine(io.bytesCursor(raw))),
+  );
+  // The next line after a CRLF split: the second line's content is whole.
+  let mut split = io.bytesCursor("a\r\nb".intoBytes());
+  let _ = io.readLine(split);
+  s.eq("the line after a CRLF split reads whole", "b", lineOf(io.readLine(split)));
+
+  // ---- readLines' trailing-line row: the last line without its newline
+  // still lands, and the list stops at the clean end.
+  match io.readLines(io.bytesCursor("a\nb".intoBytes())) {
+    Ok(ls) => {
+      s.eq("readLines counts the trailing line", 2, ls.len());
+      s.eq("readLines' trailing line is whole", "b", ls[1]);
+    },
+    Err(_) => s.isTrue("readLines over a clean stream never refuses", false),
+  }
+
+  // ---- readAll's over-limit law: the limit named as the position.
+  let over = io.readAll(io.bytesCursor("abcdef".intoBytes()), 3);
+  match over {
+    Err(e) => {
+      s.eq("readAll past the limit refuses with the io message", "io error", io.errMsg(e));
+      s.eq("readAll's refusal names the limit as the position", 3, io.errPos(e));
+    },
+    Ok(_) => s.isTrue("readAll past the limit must refuse", false),
+  }
+  // A stream at the limit exactly reads whole.
+  match io.readAll(io.bytesCursor("abc".intoBytes()), 3) {
+    Ok(b) => s.eq("readAll at the limit exactly reads whole", 3, b.len()),
+    Err(_) => s.isTrue("readAll at the limit must not refuse", false),
+  }
+
+  // ---- the slice and buffer constructors at their boundaries.
+  let b = "abcdef".intoBytes();
+  let win = io.slice(b, 4, 2);
+  s.eq("an exact window copies its bytes", 2, win.len());
+  s.eq("the window's first byte is the fifth", 0x65, win[0] as i32);
+  s.eq("the zero-count window at the length is empty", 0, io.slice(b, 6, 0).len());
+  s.eq("the zero-count window mid-buffer is empty", 0, io.slice(b, 2, 0).len());
+  s.eq("a negative buffer count answers the empty buffer", 0, io.buffer(0 - 3).len());
+  s.eq("the zero buffer is empty", 0, io.buffer(0).len());
+
+  println(s.report());
+  s.exitCode()
+}

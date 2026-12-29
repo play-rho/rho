@@ -82,7 +82,7 @@ prerequisites name the SIMD tier says so).
 | oir-lcgunroll | pre-insert | pre-insert | speed only | `spec/internals/optimization-ir.md` Decision 4, step 6 — the LCG-recurrence unroll's judgment on the form | the pipeline's LCG-recurrence unroll (the growth window's first rewrite, before the unswitch and the vectorizer) |
 | unswitch | pre-insert | pre-insert | speed only | §The pass widenings — loop unswitching | landed |
 | oir-vectorize | pre-insert | pre-insert | speed only (simd tier) | `spec/internals/optimization-ir.md` Decision 4, step 7 — legality from the declared analyses (dependence distance, alias, trip bounds, THE COMPUTED BASE's hoisted chains), the scalar fallback always emitted | the pipeline's vectorizer; the induction-bound store-free reduction fires on the substrate (over computed bases) |
-| oir-unroll | pre-insert | pre-insert | speed only | `spec/internals/optimization-ir.md` Decision 4, step 6 — trip counts from the range analysis on the loop tree | the pipeline's counting unroll (after the vectorizer — the slot order the unroll-slot pins hold) |
+| oir-unroll | pre-insert | pre-insert | both levels (size keeps the full-only face) | `spec/internals/optimization-ir.md` Decision 4, step 6 — trip counts from the range analysis on the loop tree | the pipeline's counting unroll (after the vectorizer — the slot order the unroll-slot pins hold); the 2x group stands down at size |
 | escape | pre-insert | pre-insert | both levels | `spec/internals/memory.md` — escape promotion dissolves non-escaping struct constructors into frame slots | landed |
 | rc-insert | insert | pre-insert | both levels | `spec/internals/memory.md` — the deterministic RC model, the strong and weak counts, the borrowed-receiver selection | landed |
 | oir-hoist | post-insert | post-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 4 — effect declarations in place of allow-lists, the alias fact on values | the pipeline's loop hoist |
@@ -127,7 +127,7 @@ row claims it.
 | 2 | `oir-bounds` | `packages/compiler/src/oir/bounds.ts` | `paramWrites`, `mayAlias`, `rangeOf`, `inductionOf`, `lenRecvOf`, `boundedByLen`, `formOf`, `formDeclineOf`, `oirFacts`; declared analyses: `bounds-facts`, `oir-facts` | Bounds and range elision over the structured-SSA form — the pipeline's only bounds step since the flip (spec/internals/optimization-ir.md, decision 4, step 3). | runs at every optimizing level; a bail takes the per-function MIR treatment (`oir/mirbounds.ts`) |
 | 3 | `oir-lcgunroll` | `packages/compiler/src/oir/unroll.ts` | — | The optimization IR's unroll pass: the counting-loop 2x/full unroll and the loop-carried recurrence (LCG) rewrite beside it, their PROOF on the structured-SSA form, their application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 6). | runs at the speed level; a bail takes the per-function MIR treatment (`oir/mirlcgunroll.ts`) |
 | 4 | `oir-vectorize` | `packages/compiler/src/oir/vec.ts` | — | The element-wise loop vectorizer on the structured-SSA substrate — the pipeline's only vectorizer since the flip (spec/internals/optimization-ir.md, decision 4, step 7). | runs at the speed level on the SIMD tier; a bail takes the per-function MIR treatment (`oir/mirvec.ts`) |
-| 5 | `oir-unroll` | `packages/compiler/src/oir/unroll.ts` | — | The optimization IR's unroll pass: the counting-loop 2x/full unroll and the loop-carried recurrence (LCG) rewrite beside it, their PROOF on the structured-SSA form, their application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 6). | runs at the speed level; a bail takes the per-function MIR treatment (`oir/mirunroll.ts`) |
+| 5 | `oir-unroll` | `packages/compiler/src/oir/unroll.ts` | — | The optimization IR's unroll pass: the counting-loop 2x/full unroll and the loop-carried recurrence (LCG) rewrite beside it, their PROOF on the structured-SSA form, their application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 6). | runs at every optimizing level; a bail takes the per-function MIR treatment (`oir/mirunroll.ts`) |
 | 6 | `oir-hoist` | `packages/compiler/src/oir/hoist.ts` | `paramWrites`, `mayAlias`, `oirFacts`; declared analyses: `user-fn-names` | The optimization IR's hoist pass: loop-invariant header-word hoisting, its PROOF on the structured-SSA form, its application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 4). | runs at every optimizing level; a bail takes the per-function MIR treatment (`oir/mirhoist.ts`) |
 | 7 | `oir-strength` | `packages/compiler/src/oir/strength.ts` | — | The optimization IR's strength pass: induction-variable strength reduction, its PROOF on the structured-SSA form, its application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 5). | runs at every optimizing level; a bail takes the per-function MIR treatment (`oir/mirstrength.ts`) |
 
@@ -154,6 +154,13 @@ only by amending the record with its own evidence.
   down (the LCG rewrite, the unswitch, the vectorizer, the counting-loop
   2x unroll) and the inline budgets halve (`inlineFunctions`'s
   `budgetScale`), so the module's bytes shrink or hold on the corpus leg.
+  The counting unroll's slot still runs at the size level in its
+  full-only face: the straight-line full unroll replaces the loop's
+  scaffolding, condition and per-iteration step with the copies and the
+  one-time exit store, so it is a shrink face inside the same admission
+  window (constant trip, the emission budget) — the corpus's size leg
+  holds with it running, and the growth faces (the 2x group + verbatim
+  tail, the LCG group) stand down there.
 - **`none`** — only the semantically required shape: the lowering, the
   tail-recursion rewrite (the language's constant-stack recursion law —
   deep tail recursion must run at every level, and at `none` the loop is

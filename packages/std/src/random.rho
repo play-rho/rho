@@ -64,9 +64,11 @@
 ///   multiply-shift method with rejection — no modulo bias anywhere. The
 ///   range law: `lo <= hi` gives lo <= v <= hi; a range where `lo > hi`
 ///   (empty or inverted) returns `lo` with the state unchanged — never a
-///   trap. A span wider than i64 (hi - lo + 1 overflowing) wraps negative
-///   and takes the same `lo` exit. The rejection derivation is
-///   spec/reference/stdlib.md's std/random section.
+///   trap. A span whose count `hi - lo + 1` would overflow the signed
+///   width (at or past the 2^63 span, the full i64 range included) takes
+///   the same `lo` exit with the state unchanged — the overflow is
+///   detected before any arithmetic that could trap, in every build. The
+///   rejection derivation is spec/reference/stdlib.md's std/random section.
 ///
 /// DISTRIBUTIONS. The non-uniform shapes the generator's callers need,
 /// built on `nextF64` / `nextIntIn` and std/math's correctly-rounded
@@ -591,7 +593,10 @@ impl Xo {
   // documented exit, never a trap.
   /// A uniform value in [lo, hi], both bounds included, unbiased by
   /// Lemire's rejection method. An empty or inverted range returns `lo`
-  /// with the state unchanged — never a trap.
+  /// with the state unchanged — never a trap; so does a span whose count
+  /// `hi - lo + 1` would overflow the signed width (the family at and past
+  /// the 2^63 span, the full i64 range included) — the module header's
+  /// `lo` exit, the state frozen exactly as the inverted range leaves it.
   ///
   /// # Example
   ///
@@ -613,6 +618,18 @@ impl Xo {
   /// Prints `5`, then `7` — the inverted range answers `lo` with the state untouched.
   pub fn nextIntIn(self, lo: i64, hi: i64) -> (Xo, i64) {
     if lo > hi {
+      return (self, lo);
+    }
+    // The overflowing-span row of the range law (the module header's
+    // `lo` exit): a count `hi - lo + 1` at or past 2^63 does not fit the
+    // signed width, and Lemire's threshold arithmetic below is a signed-r
+    // method — so this family takes the same `lo` exit with the state
+    // frozen, exactly like the inverted range. The test is the wrap made
+    // trap-free: `MAX + lo` cannot overflow for `lo <= 0`, and `hi >= MAX + lo`
+    // holds exactly when the count would wrap (the `lo == 0, hi == MAX` row
+    // included), so the subtraction below stays inside [1, MAX] and the
+    // debug builds' overflow checks never fire here either.
+    if lo <= 0 && hi >= 0 && hi >= 9223372036854775807i64 + lo {
       return (self, lo);
     }
     let r = hi - lo + 1i64;

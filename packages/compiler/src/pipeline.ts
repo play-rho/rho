@@ -656,10 +656,15 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // afterwards. Recognition on the structured-SSA form (the counter is
     // a header block argument; the trip reads off the bound value; the
     // clone laws answer by use enumeration); a bail takes the MIR
-    // treatment's own per-function work (oir/mirunroll.ts).
-    included: (config) => levelRunsGrowth(config),
+    // treatment's own per-function work (oir/mirunroll.ts). The slot
+    // runs at every optimizing level: the size level passes fullOnly —
+    // the straight-line full unroll REPLACES the loop scaffolding, so
+    // its spelling is at or under the rolled form's and the corpus's
+    // size leg holds, while the growth faces (the 2x group + verbatim
+    // tail, which duplicates the body) stand down there.
+    included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
-      const result = oirCountingUnrollLoops(ctx.module);
+      const result = oirCountingUnrollLoops(ctx.module, ctx.config.level === "size");
       recordCensus(ctx.outputs, "oir-unroll", {
         oirFuncs: result.oirFuncs,
         bailedFuncs: result.bailedFuncs,

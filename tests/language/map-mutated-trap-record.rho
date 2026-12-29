@@ -1,0 +1,129 @@
+// title: the one-mutability fail-fast law's trap records
+//
+// A fixture, not a suite: the tools/language-tests leg compiles this file,
+// calls each exported function, and reads the fixed trap record out of the
+// instance's memory after every trap. The law it holds: a for loop over a
+// Map or Set records the table's modification counter at entry and traps
+// with the map-changed record (kind 11) when the body structurally mutates
+// the table — an insert of a new key, a removal of a present key, an add
+// of a new element, a removal of a present element — the record's index
+// naming the recorded generation and its length naming the counter the
+// check read; while the operations the law excuses (a re-set of a present
+// key, a re-add of a present element, a removal of an absent key, every
+// read, and any mutation after the walk finished) never trip the loop and
+// the walk completes with its whole sum. A trap ends the run, so the
+// trapping calls cannot sit inside a suite — the exported-fixture shape is
+// the same one tests/examples/trap-record.rho carries.
+
+// ---- the trapping rows: a structural mutation inside the walk body
+pub fn mapInsertDuringWalk() -> i32 {
+  let mut m: Map[string, i32] = Map.new();
+  m.set("a", 1);
+  m.set("b", 2);
+  let mut n = 0;
+  for kv in m {
+    n += kv.1;
+    if kv.1 == 1 {
+      m.set("c", 3);
+    }
+  }
+  n
+}
+
+pub fn mapRemoveDuringWalk() -> i32 {
+  let mut m: Map[string, i32] = Map.new();
+  m.set("a", 1);
+  m.set("b", 2);
+  let mut n = 0;
+  for kv in m {
+    n += kv.1;
+    if kv.1 == 1 {
+      let _ = m.remove("b");
+    }
+  }
+  n
+}
+
+pub fn setAddDuringWalk() -> i32 {
+  let mut st: Set[string] = Set.new();
+  st.add("a");
+  st.add("b");
+  let mut n = 0;
+  for x in st {
+    n += x.len();
+    if x == "a" {
+      let _ = st.add("c");
+    }
+  }
+  n
+}
+
+pub fn setRemoveDuringWalk() -> i32 {
+  let mut st: Set[string] = Set.new();
+  st.add("aa");
+  st.add("bb");
+  let mut n = 0;
+  for x in st {
+    n += x.len();
+    if x == "aa" {
+      let _ = st.remove("bb");
+    }
+  }
+  n
+}
+
+// ---- the excused rows: the operations the law excuses never trip the
+// walk, and the walk completes with its whole sum.
+pub fn mapReSetDuringWalk() -> i32 {
+  let mut m: Map[string, i32] = Map.new();
+  m.set("a", 1);
+  m.set("b", 2);
+  let mut n = 0;
+  for kv in m {
+    n += kv.1;
+    if kv.1 == 1 {
+      m.set("a", 9);
+    }
+  }
+  n
+}
+
+pub fn mapRemoveAbsentDuringWalk() -> i32 {
+  let mut m: Map[string, i32] = Map.new();
+  m.set("a", 1);
+  m.set("b", 2);
+  let mut n = 0;
+  for kv in m {
+    n += kv.1;
+    if kv.1 == 1 {
+      let _ = m.remove("zz");
+    }
+  }
+  n
+}
+
+pub fn setAddExistingDuringWalk() -> i32 {
+  let mut st: Set[string] = Set.new();
+  st.add("a");
+  st.add("b");
+  let mut n = 0;
+  for x in st {
+    n += x.len();
+    if x == "a" {
+      let _ = st.add("a");
+    }
+  }
+  n
+}
+
+pub fn mutateAfterWalk() -> i32 {
+  let mut m: Map[string, i32] = Map.new();
+  m.set("a", 1);
+  m.set("b", 2);
+  let mut n = 0;
+  for kv in m {
+    n += kv.1;
+  }
+  m.set("c", 3);
+  n + m.len()
+}

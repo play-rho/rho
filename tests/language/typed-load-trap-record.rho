@@ -1,0 +1,163 @@
+// title: the typed scalar loads and stores' trap records at the end of the buffer
+//
+// A fixture, not a suite: the tools/language-tests leg compiles this file,
+// calls each exported function, and reads the fixed trap record (kind,
+// index, length) out of the instance's memory after every trap. The law it
+// holds: every one of the eighteen typed scalar accesses traps with the
+// index-out-of-bounds record when its width crosses the buffer's end, the
+// record's index naming the byte offset and the record's length naming the
+// buffer's length; and every width ending exactly at the last byte still
+// answers — the boundary-exact rows beside the traps. A trap ends the run,
+// so a trapping call can never sit inside a suite; the exported-fixture
+// shape is the same one tests/examples/trap-record.rho carries, with the
+// whole family driving the record's fields per width.
+
+// ---- the trapping rows: one exported function per access, each over a
+// 16-byte buffer, each offset one byte past the width's last legal byte.
+pub fn trapLoadI8() -> i8 {
+  let mut b = Bytes.new(16, 7);
+  b.loadI8(16)
+}
+
+pub fn trapLoadU8() -> byte {
+  let mut b = Bytes.new(16, 7);
+  b.loadU8(16)
+}
+
+pub fn trapLoadI16() -> i16 {
+  let mut b = Bytes.new(16, 7);
+  b.loadI16(15)
+}
+
+pub fn trapLoadU16() -> u16 {
+  let mut b = Bytes.new(16, 7);
+  b.loadU16(15)
+}
+
+pub fn trapLoadI32() -> i32 {
+  let mut b = Bytes.new(16, 7);
+  b.loadI32(13)
+}
+
+pub fn trapLoadU32() -> u32 {
+  let mut b = Bytes.new(16, 7);
+  b.loadU32(13)
+}
+
+pub fn trapLoadI64() -> i64 {
+  let mut b = Bytes.new(16, 7);
+  b.loadI64(9)
+}
+
+pub fn trapLoadF32() -> f32 {
+  let mut b = Bytes.new(16, 7);
+  b.loadF32(13)
+}
+
+pub fn trapLoadF64() -> f64 {
+  let mut b = Bytes.new(16, 7);
+  b.loadF64(9)
+}
+
+pub fn trapStoreI8() {
+  let mut b = Bytes.new(16, 7);
+  b.storeI8(16, 1)
+}
+
+pub fn trapStoreU8() {
+  let mut b = Bytes.new(16, 7);
+  b.storeU8(16, 1)
+}
+
+pub fn trapStoreI16() {
+  let mut b = Bytes.new(16, 7);
+  b.storeI16(15, 1)
+}
+
+pub fn trapStoreU16() {
+  let mut b = Bytes.new(16, 7);
+  b.storeU16(15, 1)
+}
+
+pub fn trapStoreI32() {
+  let mut b = Bytes.new(16, 7);
+  b.storeI32(13, 1)
+}
+
+pub fn trapStoreU32() {
+  let mut b = Bytes.new(16, 7);
+  b.storeU32(13, 1)
+}
+
+pub fn trapStoreI64() {
+  let mut b = Bytes.new(16, 7);
+  b.storeI64(9, 1i64)
+}
+
+pub fn trapStoreF32() {
+  let mut b = Bytes.new(16, 7);
+  b.storeF32(13, 1.0 as f32)
+}
+
+pub fn trapStoreF64() {
+  let mut b = Bytes.new(16, 7);
+  b.storeF64(9, 1.0)
+}
+
+// ---- the boundary-exact rows: every width ending exactly at the last
+// byte answers, and each store's bytes read back through the matching
+// load. The fill byte 7 makes every load's answer a known constant.
+pub fn cleanLoadI8At15() -> i8 {
+  let mut b = Bytes.new(16, 7);
+  b.loadI8(15)
+}
+
+pub fn cleanLoadU8At15() -> byte {
+  let mut b = Bytes.new(16, 7);
+  b.loadU8(15)
+}
+
+pub fn cleanLoadI16At14() -> i16 {
+  let mut b = Bytes.new(16, 7);
+  b.loadI16(14)
+}
+
+pub fn cleanLoadI32At12() -> i32 {
+  let mut b = Bytes.new(16, 7);
+  b.loadI32(12)
+}
+
+pub fn cleanLoadI64At8() -> i64 {
+  let mut b = Bytes.new(16, 7);
+  b.loadI64(8)
+}
+
+pub fn cleanLoadF32At12() -> f32 {
+  let mut b = Bytes.new(16, 7);
+  b.storeF32(12, 0.5 as f32);
+  b.loadF32(12)
+}
+
+pub fn cleanLoadF64At8() -> f64 {
+  let mut b = Bytes.new(16, 7);
+  b.storeF64(8, 1.5);
+  b.loadF64(8)
+}
+
+pub fn cleanStoreI16At14() -> i16 {
+  let mut b = Bytes.new(16, 7);
+  b.storeI16(14, 0 - 2);
+  b.loadI16(14)
+}
+
+pub fn cleanStoreU8At15() -> byte {
+  let mut b = Bytes.new(16, 7);
+  b.storeU8(15, 154);
+  b.loadU8(15)
+}
+
+pub fn cleanStoreI64At8() -> i64 {
+  let mut b = Bytes.new(16, 7);
+  b.storeI64(8, 5000000000i64);
+  b.loadI64(8)
+}
