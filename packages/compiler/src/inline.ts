@@ -210,6 +210,25 @@ export function declaredLocalSlots(fn: IrFunc): number {
   return slots;
 }
 
+/**
+ * The declared slot count over a table the emitter would spell, the same
+ * accounting `declaredLocalSlots` runs over an adopted function: non-param
+ * rows only, zero for a `none` row, one per scalar member for a group. The
+ * OIR adoptions (the legalized-body splices in constprop and bounds) gate
+ * on this over the table they are about to install — the whole-table
+ * replacement's size scales with the body's SSA values, so a huge body can
+ * push the emitted function past the engine's locals ceiling where the
+ * bounded additions the headroom reserves never would.
+ */
+export function declaredSlotsOfRows(rows: readonly IrLocal[]): number {
+  let slots = 0;
+  for (const local of rows) {
+    if (local.isParam) continue;
+    slots += localSlotWidth(local);
+  }
+  return slots;
+}
+
 export interface InlineResult {
   /** Call sites rewritten, summed over all iterations. */
   sites: number;

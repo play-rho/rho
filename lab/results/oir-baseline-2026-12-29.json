@@ -1,4 +1,10 @@
 {
+ "supersededBy": {
+  "record": "lab/results/oir-baseline-2026-12-29-cures.json",
+  "date": "2026-12-29",
+  "section": "every corpus program's recorded face at every opt level on both SIMD axes",
+  "reason": "the recorded face follows the tree: after this file's take, the day's backend cures (the form conversion's persistent environment, the materializer's edge-store and heapness cures, the seal's delete-marker propagation, the env bridge's reverse index) and the facts-precision change (the callee summary's alias closure, the facts gate's measured cap) legitimately moved the recorded module hashes on 65 none-level rows and the pinned speed-level row, every observable output agreeing. This file stays for its history; the gate's successors read the successor's face."
+ },
  "date": "2026-12-29",
  "what": "the differential gate's baseline: the one pipeline's observable face (stdout/stderr digests, exit status, trap shape, __rho_live_objects, module hashes, the wasmtime leg where it ran) for every corpus program at every opt level on both SIMD axes, recorded off a green sweep (a red run refuses to write)",
  "adr": "spec/internals/optimization-ir.md (the flip decision; the recorded-face gate)",

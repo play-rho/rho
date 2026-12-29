@@ -51,3 +51,42 @@ one request-line item that never matched a commit.
 - The never-returning filler's dead-zero cure is folded into the
   zeros-and-fills entry rather than standing alone (same law, same cure
   shape).
+- The environment-bridge index cure joins the pathological-shapes entry
+  without a wall ratio on purpose: its committed record
+  (`lab/results/vecidx-ab.json`) shows the removed scan's wall share
+  swinging with the machine's concurrent load (three repetitions reading
+  0.86–1.62x on the vectorize window, the standard set at noise), so the
+  entry names the removed work and the byte-identity the record proves
+  instead.
+
+## The second sweep — the landings after the first sweep's merge
+
+The first sweep's entries stood in [Unreleased]; the merges that reached
+the tip after it were re-judged for reader visibility against their own
+merge commits. Everything user-visible landed as an entry: the facts
+gate's cap raise with its decline-with-reason law, the ndarray sort
+family's merge walk with its committed record's ratios, the seal-marker
+and environment-bridge compile cures folded into the pathological-shapes
+entry, the ext-method second-instantiation cure, and the bounds checks'
+parameter-write protection. What stayed out, and why:
+
+- **The documentation-redesign planning merge** — the map the ready cut
+  executes; a planning note only, and no reader-visible surface change
+  rides it. The ready cut's own visible landings take their entries when
+  they land.
+- **The negative-and-edge-pins merge** — pins over surfaces that already
+  landed; every refusal it holds byte-exact was already byte-exact. No
+  behavior change.
+- **The ready-prep merge and the record-provenance commit** — record
+  re-homes, prose re-voices, retired measurement harnesses deleted, one
+  record's provenance re-pointed; the facts a reader gets are unchanged.
+- **The adoption-audit merge** — predates this sweep's cut (it merged
+  before the first sweep read through the devirtualizer journal), and its
+  waves are byte-identical re-spellings of library internals; no
+  reader-visible change either way.
+- **The first sweep's own merge** — the changelog is the artifact, not a
+  change to document.
+- **The omap insert cure** — no merge on the tip matches one. The census
+  keeps `omapInsert`'s copy-per-insert array rebuild by design (the
+  persistent-map law: the old map stays valid). If a cure lands later it
+  takes its own entry with its committed record.

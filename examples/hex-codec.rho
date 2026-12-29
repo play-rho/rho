@@ -29,8 +29,8 @@ fn main() {
   // The encoder is arithmetic all the way down: digitVal maps a
   // character CODE to its nibble (either case, -1 for anything else),
   // digitChar maps a nibble back to the exact code encode emits.
-  let aCode = "a".chars()[0] as i32;
-  let gCode = "G".chars()[0] as i32;
+  let aCode = 'a' as i32;
+  let gCode = 'G' as i32;
   println("digitVal('a')=${hex.digitVal(aCode)} digitVal('G')=${hex.digitVal(gCode)} digitChar(10,upper)=${hex.digitChar(10, true)} ('A')");
 
   // The strict half: one bad character fails the whole text, and the

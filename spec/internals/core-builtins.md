@@ -204,10 +204,10 @@ One method at a time, with the std suite green on both sides:
   project whose dependency table is empty compiles and runs arrays, maps
   and sets exactly because of this (the CLI's
   `packages/cli/test/std-declared.test.mjs` pins the acceptance leg).
-- **Byte invisibility** — until the flip, the module changes no emitted
-  byte. The append-last composite position, the all-generic surface and
-  the tree-shake are what keep the pins untouched; the drift pin keeps the
-  embedded copy honest.
+- **Byte invisibility** — while nothing dispatches into the module, it
+  changes no emitted byte: the append-last composite position, the
+  all-generic surface and the tree-shake keep the pins untouched, and
+  the drift pin keeps the embedded copy honest.
 - **Two homes** — the builtin methods stay the user surface; the rho
   source states what they compute. `std/checked.rho`'s seam is the
   precedent; this document is the census that says which home each method

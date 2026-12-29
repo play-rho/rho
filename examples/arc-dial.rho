@@ -175,12 +175,12 @@ fn main() {
   println("12 ticks ${tickPixels} pixels, gauge sweep ${gaugePixels} pixels, needle ${needlePixels} pixels");
   println("arc endpoints land exactly on their declared points: ${endpointsExact}");
   // The mask prints itself: 32x16 cells of 2x4 pixels, the first
-  // non-field pixel in each cell names the symbol.
-  let mut row = 0;
-  while row < 16 {
+  // non-field pixel in each cell names the symbol. The cell grid is a
+  // range-for pair; the pixel probes keep their whiles — each stops at
+  // the first non-field pixel, and that early exit is the shape.
+  for row in 0..16 {
     let mut line = "";
-    let mut col = 0;
-    while col < 32 {
+    for col in 0..32 {
       let mut ch = ".";
       let mut px = 0;
       while px < 2 && ch == "." {
@@ -210,10 +210,8 @@ fn main() {
         px += 1;
       }
       line += ch;
-      col += 1;
     }
     println(line);
-    row += 1;
   }
   let sum = imgSum(canvas);
   println("canvas ${w}x${h}, image sum ${sum}");

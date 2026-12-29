@@ -16,7 +16,7 @@
  *    shape) and `embeddedSourceMapUrl` built base64 with per-group `out +=`
  *    (now a pre-sized byte buffer + chunked `String.fromCharCode`).
  *
- * Same verdict order as lab/constprop-cow-corpus-ab.mjs:
+ * Same verdict order as the constprop-cow corpus record (lab/results/constprop-cow-corpus.json):
  * 1. byte identity — per entry, each side rides its OWN complete dist tree
  *    (the pristine build snapshot at lab/.perfhot-old-dist vs the working
  *    tree's build) through the shipped `compile` (plain and sourcemap-
@@ -245,7 +245,7 @@ const sourcemapCounted = {
   new: await sourcemapTwin(NEW_DIST, "new"),
 };
 
-// ---------- the corpus (compspeed-profile.mjs's, verbatim, + three
+// ---------- the corpus (the compile-speed profile corpus, verbatim, + three
 // ---------- generated fixtures for the cures' own shapes) -------------------
 
 import { repoDependencyTable } from "../tools/package-catalog.mjs";
@@ -1046,7 +1046,7 @@ const record = {
   oldSource:
     "lab/.perfhot-old-dist (the pristine build of 80a117a7a; the two dist trees differ only in the four cured modules and their .d.ts)",
   newSource: "packages/compiler/src (the working tree at the record's commit)",
-  corpus: `${entries.length} entries (compspeed-profile.mjs's corpus + gen/flow-loops, gen/rc-moves, gen/extern-calls)`,
+  corpus: `${entries.length} entries (the compile-speed profile corpus + gen/flow-loops, gen/rc-moves, gen/extern-calls)`,
   byteIdenticalAll: allWasmSame,
   sourcemapByteIdenticalAll: allMapsSame,
   diagnosticsIdenticalAll: allDiagsSame,

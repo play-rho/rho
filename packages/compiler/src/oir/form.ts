@@ -1505,7 +1505,16 @@ class Builder {
         return;
       }
       case "const": {
-        const v = this.newValue(this.cur, raw.dst, raw.wasm, false, "instr");
+        // The value carries its ROW's heapness: a heap row's const is the
+        // null value the row's type names (the trampoline wrappers' $tco.seed
+        // temps). The flag is the consume model's own — the call consumes its
+        // heap arguments, so a heap const passed twice must refuse the GVN
+        // commoning that would fold three null seeds into one consumed slot
+        // (the row model then reads one row consumed three times at the call
+        // — the use-after-move the balance verifier throws on). A scalar
+        // const stays non-heap and commons as before.
+        const l = this.slotType(raw.dst);
+        const v = this.newValue(this.cur, raw.dst, raw.wasm, l.heap, "instr");
         push([], v);
         this.envWrite(raw.dst, v);
         return;

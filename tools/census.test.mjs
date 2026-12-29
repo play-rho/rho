@@ -135,7 +135,7 @@ const LAWFUL_LANE_WORDS = new Set([
   "lane-local",
   "lane-multiple",
   "lane-window",
-  // The kernels' lane-conversion A/B harness (lab/kernels179-laneconv-ab.mjs)
+  // The kernels' lane-conversion A/B record (lab/results/kernels179-laneconv.json)
   // names the per-lane conversion it measures (f8/f16 lanes transcribed to
   // f32), the same lane sense as the unhyphenated "lane transcription" the
   // kernels' ops unit Performance notes carry — vectors, not work.

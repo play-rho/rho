@@ -82,15 +82,13 @@ fn run() -> i32 {
   let mut total: i64 = 0;
   let mut bad = 0;
   let mut replay = 20260101;
-  let mut got = 0;
-  while got < ITEMS {
+  for _ in 0..ITEMS {
     let v = queue.pop();
     replay = replay * 1664525 + 1013904223;
     if v != stage2(replay) {
       bad += 1;
     }
     total += v as i64;
-    got += 1;
   }
   let drained = queue.len();
   println("pipeline=ok items=${ITEMS} cap=${CAP} empty=${drained} total=${total}");

@@ -11,7 +11,7 @@
  *
  * Legs, both real code in one process:
  *   old — master's analysisJob.ts (git show), transpiled beside the built
- *         dist so its relative imports resolve (the compspeed-ab pattern);
+ *         dist so its relative imports resolve (the transpiled-snapshot-beside-the-dist pattern);
  *   new — the built analysisJob.js.
  *
  * Each leg runs the server's exact dispatch shape for its era: the old leg
@@ -476,7 +476,7 @@ const record = {
   },
   method: [
     "The worker-mode analysis round is measured as the bytes its two postMessage payloads clone (v8 serialize — the structured-clone wire format) plus the heap the server retains for the revived state, over a root importing five std units (31 files, 0.89 MB of closure text) with a second open buffer that does not move.",
-    "Legs: master's analysisJob.ts (git show, transpiled beside the built dist so its imports resolve — the compspeed-ab pattern) driving the old dispatch shape (the whole file universe posted per attempt, the full checker tables and the imported groups' source copies carried back) against the built analysisJob.js driving the new shape (a revalidated delta posted per the server's universeDelta law — implemented here for the fixture, whose disk files never move, so a warmed thread's steady keystroke posts only the moved root buffer — and the query-surface state carried back).",
+    "Legs: master's analysisJob.ts (git show, transpiled beside the built dist so its imports resolve — the transpiled-snapshot-beside-the-dist pattern) driving the old dispatch shape (the whole file universe posted per attempt, the full checker tables and the imported groups' source copies carried back) against the built analysisJob.js driving the new shape (a revalidated delta posted per the server's universeDelta law — implemented here for the fixture, whose disk files never move, so a warmed thread's steady keystroke posts only the moved root buffer — and the query-surface state carried back).",
     "The fingerprint check pins the legs to equal published diagnostics, groups, module shape and table sizes before any measurement. Retention holds 6 roots' revived states exactly as the server retains them, gc'd, in both leg orders, averaged. The wall leg runs full rounds (post + analysis + answer + revive) as interleaved pairs, each leg at its production post shape (the old whole-universe every round, the new delta against one warmed mirror); the median paired ratio is the verdict, absolute walls under load are floors.",
   ].join(" "),
   fixture: "tmp project: 6 roots importing std/json + std/text + std/toml + std/iter + std/math + util.rho (31-file closure)",

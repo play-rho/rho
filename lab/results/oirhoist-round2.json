@@ -2,7 +2,7 @@
  "date": "2026-12-28",
  "what": "the OIR hoist (the hoist step's judgment on the structured-SSA form) vs the legacy MIR hoist on loop-heavy programs",
  "adr": "spec/internals/optimization-ir.md (decision 4, step 4; the owner's 2026-12-28 decision)",
- "runner": "node lab/oirhoist-ab.mjs --out lab/results/oirhoist-round2.json [--compare <round1.json>]",
+ "runner": "node <the retired oirhoist A/B harness> --out lab/results/oirhoist-round2.json [--compare <round1.json>]",
  "method": {
   "rounds": 7,
   "reps_per_leg": 9,

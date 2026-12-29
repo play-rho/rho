@@ -75,7 +75,7 @@
   },
   "findingLocalsCeiling": {
     "fact": "a straight-line body past ~16600 statements declares more than 50000 locals and the emitted module refuses at instantiate time (V8's 50000-declared-locals ceiling; inline.ts's doc names the same engine limit for splices). The scalar family's slot cost is ~3 locals per statement; the runnable window above the old cap is bounded for slot-heavy bodies, which is why the pin family uses a slot-light shape (calls cost 1 local each)",
-    "disposition": "pre-existing emitter/engine property, unchanged by the cure"
+    "disposition": "cured by the adoption gate this record's ceilingInteraction section documents: the wholesale table replacements decline past the inliner's ceiling; a source-spelled frame the LOWERER hands over past the engine limit remains outside every gate (the inliner's doc names the same gap)"
   },
   "decision": {
     "constant": 131072,
@@ -88,6 +88,43 @@
     ],
     "pin": "packages/compiler/test/bounds.test.ts 'bounds: the substrate size gate' — a ~20000-instruction body (loop first, 20000 non-inlinable calls after it) elides its bare-counter loop past the old bound, runs to the right value, and its prelude keeps the exact first-trapping-site record (kind 1, index 32, length 32) identical to its small twin's"
   },
+
+  "ceilingInteraction": {
+    "trigger": "master's std/omap grid leg (`mirrors a seeded 2000-operation insert/remove/get grid against a JS Map with sorted keys`) failed at instantiate after the cap raise: `Compiling function \"main\" failed: local count too large @+48231` (V8's 50000 declared-locals ceiling; compile reports ok, only the host sees the refusal)",
+    "mechanism": {
+      "perPassMainLocals": {
+        "tailrec": 19750,
+        "inline": 38628,
+        "devirt-inter": 41308,
+        "oir-constprop": 43974,
+        "oir-bounds": 47083
+      },
+      "story": "the inliner splices ~2000 showOpt bodies plus the snapshot loops into main (38628 rows, ~42.7k flattened slots \u2014 under the inliner's own 45000-slot ceiling); constprop has no substrate gate and its legalizeOir adoption replaced the table wholesale (+2666 rows); the cap raise then admitted main (42715 bounds-time instructions) to the bounds treatment, whose legalizeOir adoption replaced the table again (+3109 rows) \u2014 47083 rows, 52103 flattened slots, past the engine ceiling. The flattening (one wasm slot per group-typed row's scalar member) is what turns 47083 rows into 52103 slots. The two legalizeOir adoptions are the only wholesale table replacements in the pipeline; the unroll/strength/hoist slots splice in place under their own bounded budgets (the headroom's named spenders).",
+      "atTheOldCap": "main (42715 instructions > 16384) was declined at bounds \u2014 the table stopped at 43974 rows (~48.7k flattened slots, under the engine ceiling) and the module instantiated; the raise moved the crossing point past the ceiling instead"
+    },
+    "cure": {
+      "law": "every OIR adoption that replaces a function's local table (the constprop and bounds legalizeOir splices) computes the adopted table's declared slot count (non-param rows, one per scalar member for a group row \u2014 the same accounting the emitter's locals section and the inliner's splice gate run) and declines the adoption with the named reason substrate-locals-ceiling when it crosses INLINE_LOCALS_CEILING (the inliner's own ENGINE_MAX_FUNCTION_LOCALS 50000 minus POST_INLINE_LOCALS_HEADROOM 5000); the constructed form is discarded untouched, the function keeps its pre-substrate table, and the MIR treatment owns it \u2014 per-function, deterministic, never a full-module fallback",
+      "sites": [
+        "packages/compiler/src/oir/constprop.ts (the gate throws the named OirBail inside the conversion's own try \u2014 the all-or-nothing machinery records it)",
+        "packages/compiler/src/oir/bounds.ts (the gate records the reason and hands the function to the legacy pass)",
+        "packages/compiler/src/pipeline.ts (the oir-bounds remark now carries the bail reasons \u2014 the observability gap the record's cliff note named closes)",
+        "packages/compiler/src/inline.ts (declaredSlotsOfRows exported beside declaredLocalSlots \u2014 one slot-width law)"
+      ],
+      "whyThisCeiling": "the inliner's ceiling already reserves 5000 slots for the bounded post-treatment additions (unroll, vectorize, strength, bulk \u2014 'a few hundred, a few thousand worst case'); the wholesale replacement obeys the same reservation, so the emitted function keeps the same margin the inliner's gate guarantees",
+      "measuredOutcome": "on the omap grid driver both adoptions decline: main keeps its post-inline table (41308 rows, 44999 flattened slots \u2014 one under the adoption ceiling, 5001 under the engine), the module instantiates and runs, and the leg greens 50/50 with the named reason visible in CompileResult.constProp.bailReasons and in both passes' remarks"
+    },
+    "verification": {
+      "omapLeg": "tools/std-tests-core.test.mjs 50/50 (the failing leg green)",
+      "examplesLeg": "tools/examples.test.mjs 172/172",
+      "packagesLeg": "tools/packages.test.mjs 8/8",
+      "twinDrift": "tools/twin-drift.test.mjs 4/4",
+      "docExamples": "tools/doc-examples.test.mjs 491/491",
+      "compilerNeighborhood": "the 13-file oir set and the 11-file rewrite set: the failure sets byte-identical with and without the gate against the clean 1ab3f6c84 tip (11 + 16 pre-existing reds this branch already carries); the gate's own pin packages/compiler/test/oir-locals-ceiling.test.ts passes (compile + named decline + instantiate)",
+      "preExistingReds": "std/regex and the slice/view/elision reds fail identically on the clean tip \u2014 this branch's known 130-case set, not this lane's"
+    },
+    "pin": "packages/compiler/test/oir-locals-ceiling.test.ts \u2014 the generated 2000-operation std/omap grid driver compiled through the real project pipeline: the constprop adoption declines with substrate-locals-ceiling naming main, the module instantiates, no live objects"
+  }
+,
   "caveats": [
     "the machine rode concurrent lane load; absolute walls carry that label — the cap-on vs cap-off deltas are same-load A/B per cell, and the decision rests on the deltas and the slope, not the absolute walls",
     "peak process MiB is the whole compile's; the substrate's own share is the column delta at the same size (no memory blow-up observed: +155..417 MiB at 16k-131k, +220 MiB at 262k)",

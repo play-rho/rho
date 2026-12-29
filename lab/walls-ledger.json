@@ -580,37 +580,15 @@
     {
       "record": "compspeed-before.json",
       "kind": "ab-eras",
-      "harness": "lab/compspeed-ab.mjs",
+      "harness": "the retired compile-speed A/B harness (not kept — it compiled against the pre-flip dist pass emissions, which no longer emit)",
       "engines": "compile-time only (no wasm run): the coalesce pass over the stack-safety generator's IR, alternating sides",
-      "retake": {
-        "command": [
-          "node",
-          "lab/compspeed-ab.mjs"
-        ],
-        "cwd": "repo",
-        "captureStdout": true,
-        "out": "results/walls-retake/compspeed-run.txt",
-        "eras": [
-          {
-            "name": "coalesce-old",
-            "commit": "773407a3^"
-          }
-        ],
-        "prep": [
-          {
-            "fromEra": "coalesce-old",
-            "from": "packages/compiler/dist/src/coalesce.js",
-            "to": "/tmp/coalesce.js.orig"
-          }
-        ],
-        "headlines": []
-      },
+      "reason": "the harness retired with the pre-flip dist pass emissions it compiled against — the era recipe lives in the record's method block (the old side was the coalesce-era tree at 773407a3^, built in its own checkout), and the record's numbers stand as taken",
       "note": "the coalesce veto-query rewrite's compile-speed A/B (the 696x hot-input fix landed at 773407a3); the harness prints to stdout and the committed records were hand-assembled from it, so the quiet re-take captures the run and the record reassembly is the operator's step; the old-side dist file is copied beside the current dist exactly as the original run did"
     },
     {
       "record": "compspeed-after.json",
       "kind": "ab-eras",
-      "harness": "lab/compspeed-ab.mjs",
+      "harness": "the retired compile-speed A/B harness (not kept — it compiled against the pre-flip dist pass emissions, which no longer emit)",
       "reason": "one run serves both sides (old/new print together); refreshed by the compspeed-before row's captured run",
       "note": "row exists so the coverage law sees the file"
     },
@@ -1328,7 +1306,7 @@
     {
       "record": "complexity-survey-2026-12-23.json",
       "kind": "absolute",
-      "harness": "lab/memsurvey/stress.mjs (the per-candidate back-to-back N=200/N=2000 stress pairs; lab/memsurvey/widen-judge.mjs the judge probe)",
+      "harness": "lab/memsurvey/stress.mjs (the per-candidate back-to-back N=200/N=2000 stress pairs; the retired widen-judge probe the judge step)",
       "reason": "one-shot complexity audit: the numbers are the audit's before/after stress exponents and the acquittal walk's verdicts, produced by an inspection-plus-measurement process rather than a re-takeable harness; the next audit writes its own dated survey file",
       "note": "the memsurvey lane's toolchain audit (six quadratic sites fixed, the acquittal walk over the merged landings); the timings it carries are the stress pairs' measured exponents, not wall baselines"
     },
@@ -1381,51 +1359,17 @@
     {
       "record": "constprop-cow.json",
       "kind": "ab-eras",
-      "harness": "lab/constprop-cow-ab.mjs",
+      "harness": "the retired constprop-cow A/B harness (not kept — it compiled against the pre-flip dist pass emissions, which no longer emit)",
       "engines": "rho compile on V8 (both sides interleaved, min of 5; the old side compiles from the recorded oldRev era, the new side from the working tree)",
-      "retake": {
-        "command": [
-          "node",
-          "lab/constprop-cow-ab.mjs",
-          "--json",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/constprop-cow.json",
-        "headlines": [
-          "clonedEntries.oldCopiedAtSplits",
-          "clonedEntries.newCopiedAtSplits",
-          "wasmShaOld",
-          "wasmShaNew",
-          "walls.old.minMs",
-          "walls.new.minMs"
-        ]
-      },
+      "reason": "the harness retired with the pre-flip dist pass emissions it compiled against — the record's method block carries the one-process A/B recipe (the old sides are the pre-lever snapshots beside the built sources), and the record's numbers stand as taken",
       "note": "the constprop per-arm constant-table sharing A/B over the 20000-arm match shape: the load-fair reading is the clone counts (24,738,176 entries copied at splits on the flat walk vs 0 under the layered-sharing law — load-independent, deterministic); the walls ride min-of-5 interleaved legs with the load average named in the record (1555.1 ms vs 612.7 ms, ratio 0.394, at loadavg 51.8 on 12 cores); byteIdentical true pins the sharing law (same wasm sha both sides). The quiet re-take is owed the next time the machine sits under its saturation bar."
     },
     {
       "record": "constprop-cow-corpus.json",
       "kind": "ab-eras",
-      "harness": "lab/constprop-cow-corpus-ab.mjs",
+      "harness": "the retired constprop-cow corpus A/B harness (not kept — it compiled against the pre-flip dist pass emissions, which no longer emit)",
       "engines": "rho compile on V8 (the corpus's 24 fixtures interleaved old-then-new, 3 rounds; the old side compiles from the recorded oldRev era, the new side from the working tree)",
-      "retake": {
-        "command": [
-          "node",
-          "lab/constprop-cow-corpus-ab.mjs",
-          "--json",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/constprop-cow-corpus.json",
-        "headlines": [
-          "walls.genMatch20000.ratioNewOverOldMin",
-          "walls.genMatch20000.ratioNewOverOldMedian",
-          "walls.corpusWithoutMatch20000.medianOfRatioMin",
-          "walls.corpusWithoutMatch20000.worstRatioMin",
-          "clonedEntries.oldCopiedAtSplitsTotal",
-          "clonedEntries.newCopiedAtSplitsTotal"
-        ]
-      },
+      "reason": "the harness retired with the pre-flip dist pass emissions it compiled against — the record's method block carries the corpus A/B recipe, and the record's numbers stand as taken",
       "note": "the constprop per-arm-table copy-on-write verified corpus-wide (the single-fixture record constprop-cow.json holds the original pair): the load-fair reading stays the clone counts (26,764,203 entries copied at splits across the 24-fixture corpus on the flat walk vs 18,508 residual under the sharing law — load-independent, deterministic; countsAgreeAll and byteIdenticalAll true, the old rev pinned by hash 59ca9d9c because merge-base now names the new code); the walls rode 3 interleaved rounds at loadavg 5.4 on 12 cores with ~10 lanes running (the load caveat is named in the record): gen/match-20000 ratio 0.426 min / 0.452 median, the corpus median-of-ratio 0.817, showcase/mathpaper the one named regression at 1.139 min. The quiet re-take is owed the next time the machine sits under its saturation bar."
     },
     {
@@ -1763,34 +1707,9 @@
     {
       "record": "strength-rescan-ab.json",
       "kind": "ab-eras",
-      "harness": "lab/strength-rescan-ab.mjs",
+      "harness": "the retired strength-rescan A/B harness (not kept — it compiled against the pre-flip dist pass emissions, which no longer emit)",
       "engines": "rho compiler A/B on V8 in one process (the pre-fix pass and the cured pass run side by side on identically built IRs; inputs built outside every timed window, gc() before each timed run)",
-      "retake": {
-        "eras": [
-          {
-            "name": "strength-pre",
-            "commit": "eb8c5440c"
-          }
-        ],
-        "prep": [
-          {
-            "fromEra": "strength-pre",
-            "from": "packages/compiler/dist/src/strength.js",
-            "to": "packages/compiler/dist/src/strength-old.js"
-          }
-        ],
-        "command": [
-          "node",
-          "--expose-gc",
-          "lab/strength-rescan-ab.mjs",
-          "--rounds",
-          "6"
-        ],
-        "cwd": "repo",
-        "captureStdout": true,
-        "out": "results/walls-retake/strength-rescan-payload.json",
-        "headlines": []
-      },
+      "reason": "the harness retired with the pre-flip dist pass emissions it compiled against — the record's method block carries the stress-recipe pairs and the 4x-step sweep (the old side is the saved strength-old.js from the eb8c5440c tree), and the record's numbers stand as taken",
       "note": "the strength pass's per-site rescan cure's A/B (b52976688, lane perfstrength: DCE victims mark-and-compact once per touched list, the driver walk hands processLoop its own index, the domination span finds its start write by a bounded backward walk, register placements record during the walk and land in one rebuild per touched list): the record's method says ratios only, never absolutes — the exploratory scans saw load swing 6 to 115 and every verdict is a within-process interleaved pair, so the retake rides the committed driver; the era materializes eb8c5440c — the cure rides strength.ts only, so the era dist's built strength.js is the pristine pre-fix pass verbatim — and the prep copy lands it at dist/src/strength-old.js (the driver header's own regeneration recipe); the recipe-pairs run (--rounds 6, the committed recipe's rounds) is the captured command, the sweep re-run (--sweep --rounds 4) is the companion leg and the payload-to-record assembly the operator's step (the opcodes precedent); the differential corpus's byte identity exits the driver 1 on any mismatch, the payload's gc field names whether --expose-gc rode (the row carries it where the driver's usage line writes it, between node and the script path, and the harness replays the line verbatim under its own node — the gc() before each timed run is the committed recipe, never optional at retake time), and the scaling pin rides packages/compiler/test/strength.test.ts (the record's pin.home)"
     },
     {
@@ -2105,26 +2024,9 @@
     {
       "record": "rc-dropwalk.json",
       "kind": "ab-eras",
-      "harness": "lab/rc-dropwalk-ab.mjs",
+      "harness": "the retired rc-dropwalk A/B harness (not kept — it compiled against the pre-flip dist pass emissions, which no longer emit)",
       "engines": "rho compiler A/B on V8 in one process (the pre-cure pass rides the pristine dist copy rc-base.js beside the cured rc.js; every kernel compiles whole on both sides per round, sides alternating, the calibration kernel read per round, byte identity asserted per kernel per round and across the differential corpus)",
-      "retake": {
-        "command": [
-          "node",
-          "lab/rc-dropwalk-ab.mjs",
-          "--rounds",
-          "6",
-          "--json",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/rc-dropwalk.json",
-        "headlines": [
-          "kernels.big-match@20000.part2Ratio",
-          "kernels.big-match@20000.wholeRatio",
-          "kernels.loop-match@20000.wholeRatio",
-          "differential"
-        ]
-      },
+      "reason": "the harness retired with the pre-flip dist pass emissions it compiled against — the record's method block carries the interleaved-rounds recipe (the old side is the pre-cure rc-base.js beside the cured rc.js), and the record's numbers stand as taken",
       "eras": [
         {
           "name": "rc-base",
@@ -2196,27 +2098,9 @@
     {
       "record": "emitalloc.json",
       "kind": "ab-eras",
-      "harness": "lab/emitalloc-ab.mjs",
+      "harness": "the retired emitalloc A/B harness (not kept — it compiled against the pre-flip dist pass emissions, which no longer emit)",
       "engines": "rho compiler A/B on V8 in one process (the pre-lever pass pair rides the pristine dist snapshots constprop-base.js and the emit-base tree beside the built sources; every kernel compiles whole on both sides per round, sides alternating, the calibration kernel read per round, byte identity asserted per kernel per round and across the differential corpus)",
-      "retake": {
-        "command": [
-          "node",
-          "lab/emitalloc-ab.mjs",
-          "--rounds",
-          "5",
-          "--json",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/emitalloc.json",
-        "headlines": [
-          "kernels.big-match@20000.part2Ratio",
-          "kernels.big-match@20000.wholeRatio",
-          "kernels.loop-match@20000.wholeRatio",
-          "kernels.imgkit.wholeRatio",
-          "differential"
-        ]
-      },
+      "reason": "the harness retired with the pre-flip dist pass emissions it compiled against — the record's method block carries the interleaved-rounds recipe over the two pass pairs, and the record's numbers stand as taken",
       "eras": [
         {
           "name": "emitalloc-base",
@@ -2257,26 +2141,9 @@
     {
       "record": "constprop-flatten.json",
       "kind": "ab-eras",
-      "harness": "lab/constprop-flatten-ab.mjs",
+      "harness": "the retired constprop-flatten A/B harness (not kept — it compiled against the pre-flip dist pass emissions, which no longer emit)",
       "engines": "rho compiler A/B on V8 in one process (the pre-lever pass snapshot dist/src/constprop-base.js beside the built sources; every kernel compiles whole on both sides per round, sides alternating, the calibration kernel read per round, byte identity asserted per pair and across the differential corpus)",
-      "retake": {
-        "command": [
-          "node",
-          "lab/constprop-flatten-ab.mjs",
-          "--rounds",
-          "5",
-          "--json",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/constprop-flatten.json",
-        "headlines": [
-          "kernels.big-match@20000.passRatio",
-          "kernels.big-match@20000.wholeRatio",
-          "kernels.loop-match@20000.passRatio",
-          "calWorstRatio"
-        ]
-      },
+      "reason": "the harness retired with the pre-flip dist pass emissions it compiled against — the record's method block carries the interleaved-rounds recipe (the base side is the constprop-base.js snapshot beside the built sources), and the record's numbers stand as taken",
       "note": "the constprop chain-flatten lever's REFUTATION record: answer-exact through the differential corpus, the compiler suite and claimcheck, and 5.7-7.0x slower on the pass window of the deep-match shapes it targets (17.0M entries folded, ~508 per flattened layer — the COW tables sit at BLOCKING_TABLE_CAP exactly there), so the lever re-enters the per-arm clone storm the copy-on-write lever removed; the code is reverted, the harness header spells the base-snapshot regeneration, and the note carries the three exactness fixes (full-chain fold, split-parent-relative fresh, set()'s live-map re-read) plus the mass-bounded variant's recorded-not-taken verdict"
     },
     {
@@ -2721,7 +2588,7 @@
     {
       "record": "oirgvn-round1.json",
       "kind": "ab-eras",
-      "harness": "lab/oirgvn-ab.mjs",
+      "harness": "the retired oirgvn A/B harness (not kept — it armed the optPipeline engine gate the flip removed)",
       "engines": "rho on V8 (in-process, the rho run engine path: a fresh instantiate per leg, one warm-up call, then min/median of 21 timed main() calls) and wasmtime 40.0.0 (min-of-7 spawns per side); per program the legacy pipeline against the same tree optPipeline:\"oir\" build, the compile wall sampled separately, the load averages recorded at every leg's boundary",
       "reason": "the loaded-era counterfactual the surface law cites — its machine block names the saturation (loadavg 69-95 on 12 cores) and its own recipe defers the verdict to a second round; the round-2 record is the quiet-era run that supersedes it, so this row exists so the coverage law sees the file and no re-take of its own",
       "note": "the step-2 A/B's first round: the fir 30x / luma 3.4x in-process regressions that pinned the mechanism (the oir-legalized loop spelling is a shape the downstream loop passes' matchers refuse) and forced the pass-level surface law — the record the ADR's step 2 names"
@@ -2729,26 +2596,15 @@
     {
       "record": "oirgvn-round2.json",
       "kind": "ab-eras",
-      "harness": "lab/oirgvn-ab.mjs",
+      "harness": "the retired oirgvn A/B harness (not kept — it armed the optPipeline engine gate the flip removed)",
       "engines": "rho on V8 (in-process, the rho run engine path: a fresh instantiate per leg, one warm-up call, then min/median of 21 timed main() calls) and wasmtime (min-of-7 spawns per side); per program the legacy pipeline against the same tree optPipeline:\"oir\" build, the compile wall sampled separately, the load averages recorded at every leg's boundary",
-      "retake": {
-        "command": [
-          "node",
-          "lab/oirgvn-ab.mjs",
-          "--out",
-          "results/walls-retake/oirgvn-round2.json",
-          "--compare",
-          "results/oirgvn-round2.json"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/oirgvn-round2.json"
-      },
+      "reason": "the harness retired with the flip it measured (the optPipeline engine gate it arms is gone from the compiler surface) — the record's method block carries the interleaved compile-and-run recipe, and the record's numbers stand as taken",
       "note": "the step-2 A/B's post-surface-law record: the pass declines while-bearing functions (the ADR's amended step 2), so the loop-heavy set compiles byte-identically on all 9 programs and every ratio is the same-bytes noise floor, not a rewrite verdict; the census split moves from round 1's 7316/4743 to 6132/6427 (51.2% bailed). The run rode loadavg 34->22 (1-min), above the quiet bar — the drift discipline names it and the stability leg carries the twin below"
     },
     {
       "record": "oirgvn-round2b.json",
       "kind": "ab-eras",
-      "harness": "lab/oirgvn-ab.mjs",
+      "harness": "the retired oirgvn A/B harness (not kept — it armed the optPipeline engine gate the flip removed)",
       "engines": "rho on V8 (in-process, the rho run engine path: a fresh instantiate per leg, one warm-up call, then min/median of 21 timed main() calls) and wasmtime (min-of-7 spawns per side); per program the legacy pipeline against the same tree optPipeline:\"oir\" build",
       "reason": "the same-era stability twin of oirgvn-round2.json (run minutes later at loadavg 20->28, the --compare leg naming the twin drift 178% worst — both rounds above the quiet bar, so the wall numbers are facts, not verdicts); the load-bearing claims are structural and identical across the twins: byte-identical on 9 of 9, the census split equal, the compile walls equal; no re-take of its own",
       "note": "row exists so the coverage law sees the file; the structural claims read off the twin, never the absolute walls"
@@ -2811,7 +2667,7 @@
     {
       "record": "perfcure3-2026-12-27.json",
       "kind": "ab-eras",
-      "harness": "lever 1's per-pass walls ride lab/compspeed-profile.mjs's per-phase table (min-of-3); lever 2's interleaved A/B was the lane's inline /tmp harness (the lab/lexparse-ab.mjs pattern) and was not kept",
+      "harness": "lever 1's per-pass walls ride the compile-speed profiler's per-phase table (the tool since retired; min-of-3); lever 2's interleaved A/B was the lane's inline /tmp harness (the lab/lexparse-ab.mjs pattern) and was not kept",
       "engines": "rho on V8 — lever 1 as min-of-3 per-pass walls on the lowered-match width ladder, lever 2 as after/before min-of-7 interleaved phase ratios in one process with arm order alternating per round; the 24-entry compspeed corpus's wasm sha256 byte identity is the exactness witness",
       "reason": "1e305a1c6's two levers (the constprop Layer.constGet numeric fast path and the resolveLocal everBound guard ending the lowered-match quadratic; the emit planner's and coalesce's per-function fact tables moving from number-keyed Maps to dense arrays): lever 2's A/B harness was never committed and lever 1's 64000 rows rode load the record itself names as context rather than claim, so the row keeps the coverage law's hand on the record without a re-take plan; the recipe a re-take rebuilds is spelled in the record's method block",
       "note": "row exists so the coverage law sees the file; the growth-per-doubling ladder, the interleaved phase ratios and the byte-identity witness live in the record's own blocks"
@@ -2819,7 +2675,7 @@
     {
       "record": "perfbounds-2026-12-27.json",
       "kind": "ab-eras",
-      "harness": "the counting legs rode the lane's scratch instrumented copy of packages/compiler/src/bounds.ts (trace() chain-loop iteration and memo counters) driven by a scratch mirror of lab/compspeed-profile.mjs's phasedCompile — both removed after the record, the perfcure3 lane's pattern; the corpus witness rides lab/compspeed-profile.mjs --json per-entry wasm sha256",
+      "harness": "the counting legs rode the lane's scratch instrumented copy of packages/compiler/src/bounds.ts (trace() chain-loop iteration and memo counters) driven by a scratch mirror of the compile-speed profiler's phasedCompile — both removed after the record, the perfcure3 lane's pattern; the corpus witness rides the compile-speed profiler's --json per-entry wasm sha256 (the tool since retired)",
       "engines": "rho on V8 — the count basis (the claim) is instrumented trace() chain-loop iterations per compile of the lowered-match loop fixture at widths 8000/16000/32000, three in-process compiles per width, totals/3, load-independent; the walls block is min-of-3 same-session context at 1-minute load ~6-75, load-contextualized, never a claim; the 24-entry compspeed corpus's wasm sha256 byte identity is the exactness witness",
       "reason": "a4e042c16's bounds trace() chain-lookup memo (the perfcure3 follow-up quadratic cure): the counting harness was never committed — the instrumented copy and the ladder driver were lane scratch, removed after the record, their recipe spelled in the record's method block — and the walls rows are the loaded session's context rather than claims, so the row keeps the coverage law's hand on the record without a re-take plan",
       "note": "row exists so the coverage law sees the file; the engagement analysis (why the per-visited-frame write engages where the reverted start-frame memo never did), the counts ladder with the perfcure3 crosscheck, the load-contextualized walls and the 24/24 byte-identity witness live in the record's own blocks"
@@ -2827,69 +2683,25 @@
     {
       "record": "perfmem-compile-rss.json",
       "kind": "absolute",
-      "harness": "lab/perfmem-rss.mjs",
+      "harness": "the retired perfmem RSS harness (not kept — it compiled against the pre-flip dist pass emissions, which no longer emit)",
       "engines": "rho on V8, one fresh child per corpus entry plus the whole-corpus single process, all through the real pipeline; the RSS/pages/bytes columns are exact and load-insensitive (the claim), the wall ms ride for sanity only",
-      "retake": {
-        "command": [
-          "node",
-          "lab/perfmem-rss.mjs",
-          "--json",
-          "results/walls-retake/perfmem-compile-rss.json",
-          "--legs",
-          "entry,total,wasm"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/perfmem-compile-rss.json",
-        "headlines": [
-          "legs.total.maxRss",
-          "legs.entry.rows[0].maxRss"
-        ]
-      },
+      "reason": "the harness retired with the pre-flip dist pass emissions it compiled against — the record's method block carries the child-process RSS recipe, and the record's numbers stand as taken",
       "note": "the compile-phase occupancy record: the worst single entry (gen/match-20000) peaks at 402.7 MiB and the whole 24-entry corpus in one process at 420.9 MiB, the post-gc retained heap growing 22.5 MiB across the session (the cache/retention channel, no runaway growth); the exact per-phase attribution rides every entry row"
     },
     {
       "record": "perfmem-heapprofile.json",
       "kind": "absolute",
-      "harness": "lab/perfmem-rss.mjs",
+      "harness": "the retired perfmem RSS harness (not kept — it compiled against the pre-flip dist pass emissions, which no longer emit)",
       "engines": "node --heap-prof (16 KiB sampling interval requested) over the real pipeline, one child per entry, the profile leg's summarizer (lab/perfmem-heapprofile-sum.mjs's exported summarizeProfile)",
-      "retake": {
-        "command": [
-          "node",
-          "lab/perfmem-rss.mjs",
-          "--json",
-          "results/walls-retake/perfmem-heapprofile.json",
-          "--legs",
-          "profile"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/perfmem-heapprofile.json",
-        "headlines": [
-          "legs.profile.rows[0].totalSampledBytes"
-        ]
-      },
+      "reason": "the harness retired with the pre-flip dist pass emissions it compiled against — the record's method block carries the heap-profile recipe, and the record's numbers stand as taken",
       "note": "the qualitative attribution record, not totals: the sampling heap profiler under-samples the lowering's tight allocation loops (the sample stream skews to process startup — the std-source decode and the ESM module compile), so the sampled-byte columns say where samples land and the exact occupancy answers live in perfmem-compile-rss.json"
     },
     {
       "record": "templabels-ab.json",
       "kind": "absolute",
-      "harness": "lab/perfmem-rss.mjs",
+      "harness": "the retired perfmem RSS harness (not kept — it compiled against the pre-flip dist pass emissions, which no longer emit)",
       "engines": "rho on V8, both sides riding ONE compiler through lowerModule's tempLabels lab switch (the same shape strengthDivRem serves the i64-division record), interleaved on/off per entry, one fresh child per side; every measured pair's wasm sha256 asserted identical (the labels never enter the bytes)",
-      "retake": {
-        "command": [
-          "node",
-          "lab/perfmem-rss.mjs",
-          "--json",
-          "results/walls-retake/templabels-ab.json",
-          "--legs",
-          "ab"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/templabels-ab.json",
-        "headlines": [
-          "legs.ab.rows[0].lowerRetainedDeltaBytes",
-          "legs.ab.rows[0].on.lowerRetainedHeapUsed"
-        ]
-      },
+      "reason": "the harness retired with the pre-flip dist pass emissions it compiled against — the record's method block carries the one-compiler A/B recipe, and the record's numbers stand as taken",
       "note": "the temp-labels lever's occupancy A/B: the label strings cost 43.70 MiB of live heap summed over the corpus, dominated by gen/match-20000 at 18.87 MiB — what a debug-instrumented compile pays; a release build never mints them (the verdict names the release-path readers that do not exist), and the bytes never move (24 pairs byte-identical)"
     },
     {
@@ -3002,14 +2814,14 @@
     {
       "record": "kernels170-perfrev.json",
       "kind": "dated-copy",
-      "harness": "lab/kernels170-perfrev-ab.mjs (--baseline <pre-change checkout>)",
+      "harness": "the retired kernels170 perfrev A/B harness (--baseline <pre-change checkout>; not kept — the two-checkout recipe lives in the record's method block)",
       "reason": "the generic numeric-stack A/B: the matmul.mmTileT stride-fold lever landed on the wasmtime evidence (1.23-1.24x across the three gemm configs, checksums byte-identical) beside the V8 ~1x reading (TurboFan folds the flag branch), and the reduce match-form lever's honest no-go (~1x on both engines, the source reverted) - the sum configs carry that reverted-arm measurement and the naive arms carry the first kernels-vs-naive ratios for the generic units; the record names both checkouts, the interleaved rounds and their calibration ratios",
       "note": "taken 2026-12-28 on a loaded working machine (load_1m ~2.5-3.5, sibling lanes): the interleaved min-of-rounds ratios are the reading, never the absolute walls; the wasmtime leg's spawn walls ride both arms equally; a quiet re-take re-runs the same harness with the same --baseline commit"
     },
     {
       "record": "kernels170-perfrev2.json",
       "kind": "dated-copy",
-      "harness": "lab/kernels170-perfrev2-ab.mjs (--baseline <pre-change checkout>)",
+      "harness": "the retired kernels170 perfrev2 A/B harness (--baseline <pre-change checkout>; not kept — the two-checkout recipe lives in the record's method block)",
       "reason": "the perfrev2 lane's A/B for the two medium restructures the first perfrev survey left report-only: the broadcast general-strided fallback's odometer walk (the per-cell mixed-radix decomposition gone; the div/rem integer pre-scans ride the same odometer and still complete before any write; the fast paths untouched) lands at 1.30-2.06x on V8 and 1.26-1.82x on wasmtime across the four broadcast configs, the deeper the rank the bigger the win, and the mixed i8/i16 GEMM's four-column register block (mmTileT's shape, the flags folded into per-operand strides) lands at 1.72-1.79x on V8 and 1.48-1.74x on wasmtime; the checksum lines are byte-identical across every arm and the naive arms pin the old algorithms' own cost beside each lever",
       "note": "taken 2026-12-28 in a falling-load window (load_1m 3.2 at the start, 2.6 at the end; the machine still carries sibling lanes) with every config 5/5 healthy rounds and calibration 0.97-1.05; ratios reproduce across three runs of the harness within a hundredth; the wasmtime leg's spawn walls ride both arms equally; a quiet re-take re-runs the same harness with the same --baseline commit"
     },
@@ -3037,7 +2849,7 @@
     {
       "record": "kernels179-laneconv.json",
       "kind": "dated-copy",
-      "harness": "lab/kernels179-laneconv-ab.mjs (--baseline <pre-change checkout>)",
+      "harness": "the retired kernels179 lane-conversion A/B harness (--baseline <pre-change checkout>; not kept — the two-checkout recipe lives in the record's method block)",
       "reason": "the stored-only float rows' lane arms A/B: the conversions unit's eight `*Lanes` kernels and the buffer walks' two arms (the simd walk moving four cells per step through the lane kernels against the pre-change scalar walks) read 1.5-2.54x on the decodes and 1.86-7.41x on the encodes across the four formats on V8 (wasmtime 1.61-8.17x), the 8-bit float encodes the deepest (the scalar codecs' branch ladders gone); the mixed-precision f16 GEMM's own tile (the b quad decoded as one lane group, the output quad narrowed once at the store) reads 1.64x on V8 and 2.06x on wasmtime at the 64-cube; every conversion config sits under the memory copy of the same bytes it moves, and the checksum lines are byte-identical across the pre/post pair on every config",
       "note": "taken 2026-12-28 on a loaded working machine (load_1m ~7.9 at the start, ~6.9 at the end, sibling lanes riding the whole run): the interleaved min-of-rounds ratios are the reading, never the absolute walls; every config 5/5 healthy rounds with calibration 0.98-1.24 named per round; the wasmtime leg's spawn walls ride both arms equally; a quiet re-take re-runs the same harness with the same --baseline commit"
     },
@@ -3070,8 +2882,8 @@
     {
       "record": "oir-bounds-ab.json",
       "kind": "ab-eras",
-      "harness": "lab/oir-bounds-ab.mjs",
-      "reason": "the structured-SSA bounds pass's A/B: the checked spelling under the legacy pipeline vs the proven window under optPipeline 'oir' — the two sides are one tree's two pipeline spellings judged in one interleaved run, so the row documents the comparison; a re-take is the same driver under the memory-bounded runner",
+      "harness": "the retired oir-bounds A/B harness (not kept — it armed the optPipeline engine gate the flip removed)",
+      "reason": "the structured-SSA bounds pass's A/B: the checked spelling under the legacy pipeline vs the proven window under optPipeline 'oir' — the two sides are one tree's two pipeline spellings judged in one interleaved run, so the row documents the comparison; the driver retired with the flip it measured (the engine gate it arms is gone), and the record's numbers stand as taken",
       "note": "GREEN: every kernel answers identically (the elision never moves an answer), the per-element check leaves the loop body on the proven shapes, and the compile-time cost of the proof is recorded beside the win"
     },
     {
@@ -3091,49 +2903,49 @@
     {
       "record": "oirhoist-round1.json",
       "kind": "dated-copy",
-      "harness": "lab/oirhoist-ab.mjs",
-      "reason": "the OIR hoist step's A/B round record (the structured-SSA judgment vs the legacy MIR hoist on loop-heavy programs) — the two sides are one tree's two pipeline spellings; re-taken by the named driver, round2 judging round1 with --compare",
+      "harness": "the retired oirhoist A/B harness (not kept — it armed the optPipeline engine gate the flip removed)",
+      "reason": "the OIR hoist step's A/B round record (the structured-SSA judgment vs the legacy MIR hoist on loop-heavy programs) — the two sides are one tree's two pipeline spellings; round2 judged round1 with --compare — the driver retired with the flip it measured, and the numbers stand as taken",
       "note": "8 programs, all 8 byte-differing (the hoist demonstrably fires), zero stdout drift, the run ratios split 4/4 around 1.0 — the rewrite is performance-neutral on this shape set, as the ADR's step expected"
     },
     {
       "record": "oirhoist-round2.json",
       "kind": "dated-copy",
-      "harness": "lab/oirhoist-ab.mjs",
-      "reason": "the hoist A/B's second round (the same driver re-run with --compare round1) — a dated confirmation record, not a fresh lever",
+      "harness": "the retired oirhoist A/B harness (not kept — it armed the optPipeline engine gate the flip removed)",
+      "reason": "the hoist A/B's second round (the same driver — since retired with the flip it measured — re-run with --compare round1) — a dated confirmation record, not a fresh lever",
       "note": "8 programs, 8 byte-differing, zero drift, ratios 3/5 — round1's neutrality holds"
     },
     {
       "record": "oirstrength-round1.json",
       "kind": "dated-copy",
-      "harness": "lab/oirstrength-ab.mjs",
-      "reason": "the OIR strength-reduction step's A/B round record (the induction judgment on the structured-SSA form vs the legacy MIR pass) — the two sides are one tree's two pipeline spellings; re-taken by the named driver, round2 judging round1",
+      "harness": "the retired oirstrength A/B harness (not kept — it armed the optPipeline engine gate the flip removed)",
+      "reason": "the OIR strength-reduction step's A/B round record (the induction judgment on the structured-SSA form vs the legacy MIR pass) — the two sides are one tree's two pipeline spellings; round2 judged round1 — the driver retired with the flip it measured, and the numbers stand as taken",
       "note": "8 programs, all 8 byte-differing, zero stdout drift, ratios 3/5 around 1.0"
     },
     {
       "record": "oirstrength-round2.json",
       "kind": "dated-copy",
-      "harness": "lab/oirstrength-ab.mjs",
-      "reason": "the strength A/B's second round (the same driver re-run with --compare round1) — a dated confirmation record",
+      "harness": "the retired oirstrength A/B harness (not kept — it armed the optPipeline engine gate the flip removed)",
+      "reason": "the strength A/B's second round (the same driver — since retired with the flip it measured — re-run with --compare round1) — a dated confirmation record",
       "note": "8 programs, 8 byte-differing, zero drift, ratios 6/2 — the spread stays inside the load band the rounds' machine blocks name"
     },
     {
       "record": "oirunroll-round1.json",
       "kind": "dated-copy",
-      "harness": "lab/oirunroll-ab.mjs",
-      "reason": "the OIR unroll steps' A/B round record (the counting-loop and LCG judgments on the structured-SSA form vs the legacy MIR unrolls) — the two sides are one tree's two pipeline spellings; re-taken by the named driver, round2 judging round1",
+      "harness": "the retired oirunroll A/B harness (not kept — it armed the optPipeline engine gate the flip removed)",
+      "reason": "the OIR unroll steps' A/B round record (the counting-loop and LCG judgments on the structured-SSA form vs the legacy MIR unrolls) — the two sides are one tree's two pipeline spellings; round2 judged round1 — the driver retired with the flip it measured, and the numbers stand as taken",
       "note": "10 programs (the examples whose while counts the pipelines decide differently plus the kernels as controls), all 10 byte-differing, 9 with a differing unroll count, zero stdout drift, ratios 5/5"
     },
     {
       "record": "oirunroll-round2.json",
       "kind": "dated-copy",
-      "harness": "lab/oirunroll-ab.mjs",
-      "reason": "the unroll A/B's second round (the same driver re-run with --compare round1) — a dated confirmation record",
+      "harness": "the retired oirunroll A/B harness (not kept — it armed the optPipeline engine gate the flip removed)",
+      "reason": "the unroll A/B's second round (the same driver — since retired with the flip it measured — re-run with --compare round1) — a dated confirmation record",
       "note": "10 programs, 10 byte-differing, 9 unroll-count differences, zero drift, ratios 3/7 — round1's reading holds"
     },
     {
       "record": "oirvec-vecslice.json",
       "kind": "ab-eras",
-      "harness": "lab/oirvec-ab.mjs",
+      "harness": "the retired oirvec A/B harness (not kept — it armed the optPipeline engine gate the flip removed)",
       "reason": "the substrate vectorizer's A/B: three arms over the SIMD corpus shapes (the scalar stand-down, the legacy pipeline's vectorizer, optPipeline 'oir''s structured-SSA vectorizer) plus the compile-time cost of the substrate pass — the arms are one tree's three pipeline spellings in one interleaved run, judged also under wasmtime 40",
       "note": "the checksums agree across all three arms on every shape; the per-shape min walls and the compile ratios the record carries are the vectorizer tuning's input, named in the optimization record's amendment"
     },
@@ -3198,6 +3010,62 @@
       "note": "the 2026-12-29 landing capture: 118 promise rows hold, 52 promise misses each gap-filed under the catalog's predicates (0 unfiled findings), every bulk entry carrying both engines' readings; the contract, the four README comparison blocks and the gate verdict all regenerate from this one record"
     },
     {
+      "record": "form-env-penv.json",
+      "kind": "dated-copy",
+      "harness": "lab/formenv-ab.mjs",
+      "reason": "the conversion persistent-environment cure's A/B record (the lane-formperf merge's own measurement): interleaved min-of-rounds compile walls per program on both arms, the cured loop-heavy shapes named beside the corpus geomean, both engines' parity zero divergences and the in-script witness byte-identical — re-taken by the one command in the script field; the only walls inside are compile walls, load-labeled by the record's machine block",
+      "note": "row exists so the coverage law sees the file; no independent re-take"
+    },
+    {
+      "record": "oir-parity-2026-12-29-pre-flip-green.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs",
+      "reason": "the differential gate's pre-flip widened sweep record (the corpus at every opt level, SIMD on and off, both engines, the structured-SSA pipeline against the legacy oracle) — the GREEN run the flip was judged by, re-taken by the one command in the runner field; parity is bytes, so the only walls inside are the compile A/B's, load-labeled by the record's machine block",
+      "note": "GREEN: every comparison agrees (or refuses identically under the named law)"
+    },
+    {
+      "record": "oir-parity-2026-12-29-flip-gate.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs",
+      "reason": "the differential gate's widened sweep record at the flip gate itself — re-taken by the one command in the runner field; parity is bytes, so the only walls inside are the compile A/B's, load-labeled by the record's machine block",
+      "note": "RED: the gate broke at this take — the run the flip's own history names; the green re-takes beside carry the cure"
+    },
+    {
+      "record": "oir-parity-2026-12-29-flip-port.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs",
+      "reason": "the differential gate's widened sweep record over the port lane's tree — re-taken by the one command in the runner field; parity is bytes, so the only walls inside are the compile A/B's, load-labeled by the record's machine block",
+      "note": "RED: the gate broke at this take — the port lane's named history; the green re-takes beside carry the cure"
+    },
+    {
+      "record": "oir-parity-2026-12-29-flip-vs-baseline.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs",
+      "reason": "the differential gate's post-flip sweep record: the single pipeline over the whole corpus at every opt level, both SIMD axes, both engines, every observable output held to the RECORDED legacy-oracle face (lab/results/oir-baseline-2026-12-29.json), with the conversion census and the compile-time margin against the recorded legacy walls — re-taken by the one command in the runner field",
+      "note": "GREEN: every comparison agrees with the recorded oracle's face (or refuses identically under the named law)"
+    },
+    {
+      "record": "oir-parity-2026-12-29-margin.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs",
+      "reason": "the differential gate's post-flip margin sweep record (the same vs-baseline law as the flip-vs-baseline row, taken under a heavier load — the record's machine block names load averages past 39) — re-taken by the one command in the runner field",
+      "note": "RED: the gate broke at this take under the named load; the recheck row beside carries the quiet re-run's green"
+    },
+    {
+      "record": "oir-parity-2026-12-29-recheck.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs",
+      "reason": "the differential gate's post-flip recheck sweep record (the same vs-baseline law re-run to re-read the margin under a named heavy load) — re-taken by the one command in the runner field",
+      "note": "GREEN: every comparison agrees with the recorded oracle's face (or refuses identically under the named law)"
+    },
+    {
+      "record": "oir-parity-2026-12-29-taxes-cure.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs",
+      "reason": "the differential gate's post-flip sweep record over the abstraction-taxes cure's tree (the same vs-baseline law, the cure's own take) — re-taken by the one command in the runner field; parity is bytes, so the only walls inside are the compile A/B's, load-labeled by the record's machine block",
+      "note": "RED: the gate broke at this take — the cure's named history; the recheck row beside carries the green re-run"
+    },
+    {
       "record": "sortfamily-ab.json",
       "kind": "absolute",
       "harness": "lab/sortfamily-ab.mjs",
@@ -3218,6 +3086,48 @@
         ]
       },
       "note": "the ndarray sort family's O(n^2)-to-merge cure's A/B (numeric.rho's sortedValues, argsort, sortedAxisValues and argsortAxis — the stable bottom-up merge over the 24-wide primed runs): the flat rows' new/old min-of-rounds ratios are the headline (0.002-0.124 across sort and argsort at 1000/20500/100000, f64 and i32, the 1000-cell rows the highest where the fixed fill rides the run), the 2-axis strided rows (250x200 flipped, sortAxis and argsortAxis over the view's own strides) 0.472-0.531 — the window gather/store and the fresh answer's share of the wall; the order-law and leak pins ride tests/ndarray/sort-axis.test.rho, green on both sides of the lever"
+    },
+    {
+      "record": "devirt-inter-counts-ab.json",
+      "kind": "dated-copy",
+      "harness": "the record's own two-build A/B (the before and after compiler builds under the memory-bounded runner; the synthetic-shape generator was the lane's /tmp work, never committed as a harness)",
+      "reason": "the devirt-inter read-count journal cure's cost-shape record: the Walker's per-while read-count map copies cured by the consume journal (countsLogLocal/countsLogPrev/countsWindows, the while case's countsMark + undo-to-mark restore, the last-scheduled restore closing the window) — the before build's 4772/15896/67792/388050 ms ladder across 500/1000/2000/4000 loops against the after build's 497/994/2273/6261 ms, the interleaved leg's ratio form and the corpus at noise, bytes identical — no committed harness script re-takes it; the row exists so the coverage law sees the file",
+      "note": "row exists so the coverage law sees the file; no independent re-take"
+    },
+    {
+      "record": "soakmem-seal-markers.json",
+      "kind": "dated-copy",
+      "harness": "node lab/soakmem-probe.mjs",
+      "reason": "the deep-match soak wall's diagnosis and cure record: the compile-time memory wall on the 20000-arm match pins traced to the OIR construction's seal recording ENV_DELETED markers for fork-absent dead slots whose resolved chunks grew with the arm position, the cure dropping the base-absent markers (read-identical) and exposing the vectorizer's recursive while-site walk behind it (cure commit 14dfb5f86, packages/compiler/src/oir/form.ts's seal and sealPrecreated) — the runner field names the lane's budget spelling; the row exists so the coverage law sees the file",
+      "note": "row exists so the coverage law sees the file; no independent re-take"
+    },
+    {
+      "record": "vecidx-ab.json",
+      "kind": "dated-copy",
+      "harness": "node lab/vecidx-ab.mjs",
+      "reason": "the vectorizer's env-bridge fallback-lookup cure's A/B record: PEnv.firstSlotOfValue names the one slot the linear scan named, built once per env node and memoized beside flat() — one process carrying both implementations (the pristine pre-cure pass and the cured pass on identically built pre-vectorize IRs), the removed work the miss-times-env-size scan (20.8M entry visits at the synthetic k=4000 shape, 4.6-4.8x per step on the cost ladder), the differential 10/10 byte-identical modules with deep-equal remark streams, and the honest verdict that the removed work is memory-bandwidth-bound so its wall share swings with concurrent load — re-taken by the harness's own command",
+      "note": "row exists so the coverage law sees the file; no independent re-take"
+    },
+    {
+      "record": "facts-cap-curve.json",
+      "kind": "dated-copy",
+      "harness": "node lab/factscap-curve.mjs",
+      "reason": "the substrate facts gate's cost-curve record that sizes the cap move (16384 -> 131072 instructions): the bisected cliff at exactly 16385 where 16384 renames to the unchecked helper with its one-time prelude, the construction reading near-linear through 262144 instructions across the straight-line, match-heavy and env-heavy families (form 17 to 377 ms, the bounds pass at most half a second against seven-second compiles, no knee anywhere in range), the sensitivity rows and the two named platform walls (the vectorizer's own recursion depth, V8's declared-locals ceiling at instantiate) — re-taken by the harness's own command",
+      "note": "row exists so the coverage law sees the file; no independent re-take"
+    },
+    {
+      "record": "rcverif-copies.json",
+      "kind": "dated-copy",
+      "harness": "node lab/rcverif-copies-ab.mjs",
+      "reason": "the RcVerifier's branch-fold copy cure's A/B record (compile-side profile lane-perf2): the fold self-time site the --cpu-prof sweep named at 5.41% of a mathpaper compile and 5.23% of kernels-into (plus rebind and the copy-driven GC share) loses the provably-dead snapshot copies — the if/switch heads' copy-then-rebind-over-identical-content, the ifThen fold's two extra copies and redundant rebind, the switchArm fold's dance — every fold's final map contents the old form's, the differential byte-identical (29/29 module hashes on the base corpus, the six-entry gate re-checked inside the harness against the recorded base hashes), the verifier leg reading 0.52-0.71x across three agreeing runs and the whole-pipeline leg 0.90-0.99x (kernels-into the steadiest at 0.892/0.904/0.907; imgkit oscillating around parity at 0.968/1.017/1.023 — its verifier share is the smallest), interleaved min-of-7 with calibration healthy throughout — re-taken by the harness's own command",
+      "note": "row exists so the coverage law sees the file; no independent re-take"
+    },
+    {
+      "record": "perf2-profiles.json",
+      "kind": "dated-copy",
+      "harness": "node lab/perf2-profiles-summary.mjs",
+      "reason": "the lane-perf2 profile sweep's summarized evidence: six compile shapes' self-time trees (the top non-boundary site the RcVerifier's fold, the boundary facts.ts sites paramWritesFixed/throughWriteScan reported not edited, the form.js PEnv machinery and the 6-11% GC share named) and four committed-shape compute kernels' host-vs-wasm buckets (83.1-94.6% wasm, host shim <=0.22%, no JS-side copy/convert/allocation wall; the json kernel's in-module rho_drop at 31.2% the one runtime finding worth a lane of its own) — raw captures live in the gitignored lab/profiles/perf2, re-taken by the drivers' own commands (lab/perf2-compile-prof.mjs, lab/perf2-run-prof.mjs)",
+      "note": "row exists so the coverage law sees the file; no independent re-take"
     }
   ]
 }

@@ -22,18 +22,8 @@
 // no tokens or records, and the parsers skip them).
 pub fn readAllLines() -> Array[string] {
   let mut lines: Array[string] = Array.new();
-  let mut done = false;
-  while done == false {
-    let line = match readLine() {
-      Some(l) => l,
-      None => {
-        done = true;
-        ""
-      },
-    };
-    if done == false {
-      lines.push(line);
-    }
+  while let Some(line) = readLine() {
+    lines.push(line);
   }
   lines
 }

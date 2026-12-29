@@ -1,7 +1,7 @@
 {
  "oldRev": "59ca9d9c91c57388b14dd4e485fe20ea41c0e54f",
  "newSource": "packages/compiler/src/constprop.ts (the working tree at the record's commit)",
- "corpus": "24 entries (compspeed-profile.mjs's corpus)",
+ "corpus": "24 entries (the compile-speed profile corpus)",
  "byteIdenticalAll": true,
  "clonedEntries": {
   "oldCopiedAtSplitsTotal": 26764203,

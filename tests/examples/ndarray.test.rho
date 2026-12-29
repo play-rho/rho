@@ -1,0 +1,122 @@
+// title: examples — the cooling plate's Laplace stencil through ndarray
+//
+// In-code pins for the ndarray example: the suite replicates the plate's
+// construction, its Jacobi sweeps and its printed picture, and holds the
+// exact sweep count and every printed line the example answers. The
+// computation is a pure function of its grid — the folds ride the fixed
+// order, the stencil is plain f64 arithmetic — so the pinned lines are
+// the same on any host.
+
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/fmt";
+import "std/test";
+
+// --- heat-plate.rho: the plate's construction, sweeps and picture ---
+
+// One table column: the example's own width-six, one-decimal cell.
+fn cellCol() -> fmt.Spec {
+  return fmt.Spec { width: 6, prec: 1, ..fmt.spec() };
+}
+
+// One row of the picture, built the way the example prints it.
+fn rowText(row: array.NdArray[f64]) -> string {
+  let col = cellCol();
+  let mut out = "";
+  for j in 0..array.len(row) {
+    out += fmt.f64(row[j], col);
+  }
+  return out;
+}
+
+// The picture: one line per row view, each line newline-terminated, so
+// the joined text is the example's stdout for a printPlate call.
+fn picture(plate: array.NdArray[f64]) -> Result[string, storage.NdError] {
+  let mut out = "";
+  for row in array.axisIter(plate, 0)? {
+    out += rowText(row);
+    out += "\n";
+  }
+  return Ok(out);
+}
+
+// The example's exact run: the initial and settled pictures, the
+// summary lines between them, and main's Ok value, built the same way.
+fn plateRun() -> (i32, string) {
+  let h = 6;
+  let w = 9;
+  let mut plate = match array.filled(20.0, [h, w]) {
+    Ok(x) => x,
+    Err(_) => return (-1, ""),
+  };
+  let mut j = 0;
+  while j < w {
+    plate[0, j] = 100.0;
+    plate[h - 1, j] = 0.0;
+    j += 1;
+  }
+  let start = match picture(plate) {
+    Ok(x) => x,
+    Err(_) => return (-1, ""),
+  };
+  let stepCol = fmt.Spec { width: 6, prec: 2, ..fmt.spec() };
+  let mut sweeps = 0;
+  let mut delta = 100.0;
+  while delta > 0.1 {
+    let mut next = match array.copy(plate) {
+      Ok(x) => x,
+      Err(_) => return (-1, ""),
+    };
+    let mut i = 1;
+    while i < h - 1 {
+      j = 1;
+      while j < w - 1 {
+        next[i, j] = 0.25 * (plate[i - 1, j] + plate[i + 1, j] + plate[i, j - 1] + plate[i, j + 1]);
+        j += 1;
+      }
+      i += 1;
+    }
+    let diff = match numeric.sub(next, plate) {
+      Ok(x) => x,
+      Err(_) => return (-1, ""),
+    };
+    let absDiff = match numeric.abs(diff) {
+      Ok(x) => x,
+      Err(_) => return (-1, ""),
+    };
+    delta = match numeric.max(absDiff) {
+      Ok(x) => x,
+      Err(_) => return (-1, ""),
+    };
+    sweeps += 1;
+    plate = next;
+  }
+  let interior = plate[1..h - 1, 1..w - 1];
+  let mean = match numeric.mean(interior) {
+    Ok(x) => x,
+    Err(_) => return (-1, ""),
+  };
+  let mut out = "the plate at the start, burner edge first:\n";
+  out += start;
+  out += "settled after ${sweeps} sweeps, the largest last step ${fmt.f64(delta, stepCol)}\n";
+  out += "the interior window holds ${array.len(interior)} cells, its mean ${fmt.f64(mean, stepCol)}\n";
+  out += "the settled plate, burner edge first:\n";
+  let settled = match picture(plate) {
+    Ok(x) => x,
+    Err(_) => return (-1, ""),
+  };
+  out += settled;
+  return (sweeps, out);
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  let (sweeps, lines) = plateRun();
+  s.eq("heat-plate: the grid settles in 28 sweeps", 28, sweeps);
+  s.eq("heat-plate: printed lines", "the plate at the start, burner edge first:\n 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0\n  20.0  20.0  20.0  20.0  20.0  20.0  20.0  20.0  20.0\n  20.0  20.0  20.0  20.0  20.0  20.0  20.0  20.0  20.0\n  20.0  20.0  20.0  20.0  20.0  20.0  20.0  20.0  20.0\n  20.0  20.0  20.0  20.0  20.0  20.0  20.0  20.0  20.0\n   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0\nsettled after 28 sweeps, the largest last step   0.09\nthe interior window holds 28 cells, its mean  40.05\nthe settled plate, burner edge first:\n 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0\n  20.0  56.7  69.4  74.0  75.2  74.0  69.4  56.7  20.0\n  20.0  37.3  47.1  51.7  53.0  51.7  47.1  37.3  20.0\n  20.0  25.7  30.2  32.8  33.7  32.8  30.2  25.7  20.0\n  20.0  15.2  15.3  16.1  16.4  16.1  15.3  15.2  20.0\n   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0\n", lines);
+
+  println(s.report());
+  s.exitCode()
+}

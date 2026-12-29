@@ -1,11 +1,14 @@
 # kernels — the @rho-libs/kernels A/B record
 
-source: lab/results/kernels.json (sha256 255044186aa747e5, record date
+source: lab/results/kernels.json (sha256 7905c56de370ec98, record date
 2026-12-26) — this note's numbers table is generated from that record, and
 `tools/doc-drift.test.mjs` fails when the record re-takes and the marker or
 the table lags. The authority for every ratio below is the record; if this
 line's hash does not match the file, re-read the table from the record
-before citing the note.
+before citing the note. The record now carries a supersededBy header
+(`lab/results/numerics-census.json`, the unified numerical performance
+system's kernel-family rows): the readings below are the retired record's
+history, and a current kernel-family reading comes from the census.
 
 The package: the numeric kernels — fill/copy, map/zipMap, scale/axpy, the
 elementwise arithmetic with scalar forms, the exact reductions, dot and

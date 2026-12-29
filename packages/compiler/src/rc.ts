@@ -2752,13 +2752,14 @@ export class RcVerifier {
         }
 
         case "if": {
-          // walkBranch protocol: save this list's entry state, rebind
-          // this.state to the branch's clone, walk the branch, then copy the
-          // branch's exit state out and restore the saved state. The branches
-          // run as child frames; both entry states are taken at the `if`.
+          // walkBranch protocol: save this list's entry state, walk the
+          // branch against this.state (the fold copies the branch's exit
+          // state out and restores the saved state). The then branch walks
+          // against this.state itself: its content and insertion order are
+          // already the branch's starting state (the entry snapshot was taken
+          // from the same map one line above), so the old form's second copy
+          // + rebind installed identical entries and is dropped.
           const entryState = new Map(this.state);
-          const thenState = new Map(this.state);
-          this.rebind(thenState);
           stack.push({
             instrs: instr.then,
             i: 0,
@@ -2804,11 +2805,13 @@ export class RcVerifier {
 
         case "switch": {
           // The `if`'s walkBranch discipline over N+1 exclusive branches:
-          // each arm walks against its own clone of the switch's entry state,
-          // one arm per child frame, chained by the resume handler.
+          // each arm walks against the switch's entry state, one arm per
+          // child frame, chained by the resume handler (the fold rebinds
+          // the saved entry snapshot between arms). The first arm walks
+          // against this.state itself — its content and insertion order are
+          // already the arm's starting state, so the old form's copy +
+          // rebind installed identical entries and is dropped.
           const entryState = new Map(this.state);
-          const armState = new Map(entryState);
-          this.rebind(armState);
           const arms = [...instr.cases.map((c) => c.body), instr.fallback];
           stack.push({
             instrs: arms[0]!,
@@ -2910,10 +2913,14 @@ export class RcVerifier {
     switch (job.kind) {
       case "ifThen": {
         const thenState = new Map(this.state);
+        // The else branch walks against the entry state: rebind the saved
+        // snapshot into this.state and hand the SAME snapshot through (it is
+        // a read-only copy — every later use rebinds or reads it, never
+        // mutates). The previous form copied it twice more (elseState,
+        // savedState) and rebound one copy back over identical content; the
+        // final map contents are byte-for-byte the old form's, without the
+        // per-fold O(slots) copies.
         this.rebind(job.savedState);
-        const elseState = new Map(this.state);
-        const savedState = new Map(this.state);
-        this.rebind(elseState);
         stack.push({
           instrs: job.instr.else,
           i: 0,
@@ -2924,7 +2931,7 @@ export class RcVerifier {
           onDone: {
             kind: "ifElse",
             instr: job.instr,
-            savedState,
+            savedState: job.savedState,
             thenRes: res,
             thenState,
           },
@@ -2934,9 +2941,13 @@ export class RcVerifier {
 
       case "ifElse": {
         const elseState = new Map(this.state);
-        this.rebind(job.savedState);
 
         if (job.thenRes.terminated && res.terminated) {
+          // The entry state stays the walk's answer here: every later fold
+          // reads this.state only through an explicit overwrite (a clear +
+          // copy, or a terminated chain no diagnostic reads), so the restore
+          // rides this branch alone.
+          this.rebind(job.savedState);
           parent.terminated = true;
           // The hard-end mark propagates only when BOTH arms ended hard:
           // a soft termination (a brk or a continue) lands at a live
@@ -2950,6 +2961,9 @@ export class RcVerifier {
           for (const [k, v] of job.thenState) this.state.set(k, v);
         } else {
           // The union walked directly (see mergeStates): no Set, no spreads.
+          // The entry state the old pre-branch rebind installed is wholly
+          // overwritten here and on the two single-terminated paths above,
+          // so the restore moves out of their way.
           this.state.clear();
           for (const key of job.thenState.keys()) {
             this.state.set(key, mergeSlotState(job.thenState.get(key), elseState.get(key)));
@@ -3073,9 +3087,11 @@ export class RcVerifier {
         done.push({ terminated: res.terminated, hardEnd: res.hardEnd, state: exitState });
         const arms = job.arms;
         if (job.arm + 1 < arms.length) {
+          // The next arm walks against the entry state: one rebind from the
+          // saved snapshot installs it (content and insertion order). The old
+          // form copied the rebound map and rebound the copy back — identical
+          // entries — and the copy is dropped.
           this.rebind(job.entryState);
-          const armState = new Map(this.state);
-          this.rebind(armState);
           stack.push({
             instrs: arms[job.arm + 1]!,
             i: 0,
@@ -3087,9 +3103,13 @@ export class RcVerifier {
           });
           return;
         }
-        this.rebind(job.entryState);
         const live = done.filter((d) => !d.terminated);
         if (live.length === 0) {
+          // No arm lived: the switch's successor is unreachable and the walk
+          // resumes from the entry state — the one fold whose answer reads
+          // this.state (through a terminated chain only explicit overwrites
+          // follow), so the entry restore rides this branch.
+          this.rebind(job.entryState);
           parent.terminated = true;
           // Every arm ended: the tail after the switch is dead only when
           // every arm ended hard (a brk or a continue lands somewhere live).

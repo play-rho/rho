@@ -9,7 +9,7 @@
  * compiled twice by this compiler — the len-bound spelling (the counting
  * shape the pass fires on) against the const-bound spelling (refused, stays
  * scalar) — so both sides re-run on the current tree era-free. The method is
- * lab/constprop-flatten-ab.mjs's interleaved rounds: kernels timed whole per
+ * the constprop-flatten record's interleaved rounds: kernels timed whole per
  * side per round, the side order alternating per round, the fixed-kernel
  * calibration read per round with the 1-minute load beside it (the machine
  * runs many agent lanes concurrently; only within-record ratios are claims

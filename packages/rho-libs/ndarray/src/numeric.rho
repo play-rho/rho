@@ -3209,9 +3209,9 @@ fn lessCell[T: protocol.Dtype](x: T.Compute, y: T.Compute) -> bool {
 // one — and a wider body insertion-sorts its aligned width runs first,
 // then merges from that width, so the doubling passes start at the
 // primed runs instead of width 1. The passes merge into one aux window
-// and copy it back: O(n log n) where the insertion walk was O(n²)
-// (measured 2026-12-29, lab/results/sortfamily-ab.json — the probe's
-// ratio table). The threshold is the house hybrid's own (std/json's
+// and copy it back: O(n log n) where the insertion walk was O(n²) — the
+// A/B record lab/results/sortfamily-ab.json carries the probe's ratio
+// table. The threshold is the house hybrid's own (std/json's
 // sortMembersInPlace keeps insertion for the first 24 members the same
 // way, lab/notes/stdalg-census.md).
 

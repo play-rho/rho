@@ -731,16 +731,17 @@ describe("tailrec: depth proof", () => {
     assert.ok(result.ir, "compile exposes the final IR");
     const count = result.ir!.funcs.find((f) => f.name === "count");
     assert.ok(count, "count is in the module");
-    // The legalized spelling carries the entry carrier hand-offs before the
-    // loop node; the loop IS the body's only while.
-    assert.equal(count.body.filter((i) => i.k === "while").length, 1, "emitted body is a loop");
+    // The converted body carries the carried rows' home stores before the
+    // loop (the persistent environment spells its prelude first), so the
+    // loop is asserted by count rather than at position 0.
+    assert.equal(count.body.filter((s) => s.k === "while").length, 1, "emitted body is a loop");
     assert.equal(selfCalls(count.body, "count"), 0, "no recursive call is emitted");
 
     const off = compile(COUNT_1M, { tailCallOpt: false });
     assert.equal(off.ok, true);
     const offCount = off.ir!.funcs.find((f) => f.name === "count");
     assert.ok(offCount, "count is in the module");
-    assert.notEqual(offCount.body[0]?.k, "while", "with the pass off, the body is not a loop");
+    assert.ok(!offCount.body.some((s) => s.k === "while"), "with the pass off, the body is not a loop");
     assert.equal(selfCalls(offCount.body, "count"), 1, "with the pass off, the recursive call remains");
   });
 });
@@ -1037,9 +1038,10 @@ describe("tailrec: mutual recursion (IR shape + limits)", () => {
     const trampolines = ir.funcs.filter((f) => f.name.startsWith("$tco$"));
     assert.equal(trampolines.length, 1, "exactly one trampoline for the pair");
     const t = trampolines[0]!;
-    // The legalized spelling carries the entry hand-offs before the loop
-    // node; the trampoline body is ONE wrapper loop.
-    assert.equal(t.body.filter((i) => i.k === "while").length, 1, "the trampoline body is one wrapper loop");
+    // The trampoline's body spells the carried rows' home stores before the
+    // loop (the persistent environment's prelude), so the loop is asserted
+    // by count rather than at position 0.
+    assert.equal(t.body.filter((s) => s.k === "while").length, 1, "the trampoline body is one wrapper loop");
     assert.equal(t.params.length, 5, "ping's two slots, pong's two slots, the selector");
     assert.ok(t.params.every((p) => p.isParam), "the union slots and selector are parameters");
     assert.equal(selfCalls(t.body, "ping"), 0, "no member call survives inside the loop");
