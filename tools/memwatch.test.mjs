@@ -480,13 +480,23 @@ describe("memwatch run: bounds one command tree", () => {
 describe("memwatch watch: catches commands started without the runner", () => {
   test("kills a runaway whose cwd is inside a watched checkout, then stops cleanly", async () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-memwatch-watch-"));
+    const ownReg = mkdtempSync(join(tmpdir(), "rho-memwatch-watchreg-"));
     let watcher = null;
     let hog = null;
     let watcherExit = null;
     try {
+      // The daemon's registry set must not inherit the suite's
+      // $RHO_MEMWATCH_REGISTRY: under the scripted suite this whole test
+      // file runs inside an outer `run`'s tree, and the coordination law
+      // shields every descendant of a live registered run's root — an
+      // inherited override let this daemon read the outer run's record and
+      // hold the hog forever (the test waits on a hog that never dies, the
+      // hog grows unbounded, and the outer runner kills the whole batch at
+      // its budget). The empty registry of its own keeps the judgment
+      // local, the isolation every coordination test below spells.
       watcher = spawn(python, [
         script, "watch", "--root", dir, "--process-mib", "48", "--tree-mib", "256", "--interval", "0.02",
-      ], { stdio: ["ignore", "ignore", "pipe"] });
+      ], { env: { ...process.env, RHO_MEMWATCH_REGISTRY: ownReg }, stdio: ["ignore", "ignore", "pipe"] });
       let log = "";
       watcher.stderr.setEncoding("utf8");
       watcher.stderr.on("data", (chunk) => { log += chunk; });
@@ -519,6 +529,7 @@ describe("memwatch watch: catches commands started without the runner", () => {
       if (hog && hog.exitCode === null && hog.signalCode === null) hog.kill("SIGKILL");
       if (watcher && watcherExit === null) watcher.kill("SIGKILL");
       rmSync(dir, { recursive: true, force: true });
+      rmSync(ownReg, { recursive: true, force: true });
     }
   });
 });
