@@ -391,8 +391,18 @@ fn main() -> i32 { 0 }`;
     assert.equal(rem.reason, "negative constant offset");
   });
 
-  it("one receiver with two bases refuses", () => {
-    const src = `fn probe(mut out: Array[f64], a: Array[f64], c: Array[f64]) -> bool {
+  it("one receiver with two bases fires over the forward window distance", async () => {
+    // The legacy offset law refused a second base on one receiver
+    // (`offset mismatch`). The substrate's range law carries one conjunct
+    // per (receiver, base) pair and the dependence law aligns a store-load
+    // pair whose distance is a window-step multiple with one runtime
+    // conjunct: the read at b1 + j sees the value the write at b0 + (j+4)
+    // stores — a window two steps ahead — so every read answers the
+    // pre-loop value exactly as the scalar order does. The runtime twin
+    // pins it: out starts all 7.0, a is all 1.0, six iterations write
+    // out[8..14] = 8.0, and the reads at out[12+j] during the loop all see
+    // the untouched 7.0 — the checksum reads 8, 8, 8.
+    const src = `fn probe(mut out: Array[f64], a: Array[f64], c: Array[f64]) -> i32 {
   let n = c.len();
   let b0 = 8;
   let b1 = 12;
@@ -401,12 +411,26 @@ fn main() -> i32 { 0 }`;
     out[b0 + j] = a[b0 + j] + out[b1 + j];
     j += 1;
   }
-  true
+  out.get(8) as i32 * 100 + out.get(9) as i32 * 10 + out.get(12) as i32
 }
-fn main() -> i32 { 0 }`;
+fn main() -> i32 {
+  let n = 6;
+  let mut out: Array[f64] = Array.new(32, 7.0);
+  let a: Array[f64] = Array.new(32, 1.0);
+  let c: Array[f64] = Array.new(n, 0.0);
+  println("\${probe(out, a, c)}");
+  0
+}`;
     const rem = remarkFor(remarksOf(src), "probe");
-    assert.equal(rem.vectorized, false);
-    assert.equal(rem.reason, "offset mismatch");
+    assert.equal(rem.vectorized, true, `the two-base window fires: ${JSON.stringify(rem)}`);
+    const result = compileOk(src);
+    let printed = "";
+    const instance = await instantiateRho(result.wasm!.slice(), (t) => {
+      printed += t;
+    });
+    (instance.exports["main"] as () => void)();
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0, "the run must be leak-free");
+    assert.equal(printed, "888\n", "the fired window answers the scalar order's bytes");
   });
 
   it("a provably misaligned constant pair refuses", () => {
@@ -460,10 +484,12 @@ fn main() -> i32 { 0 }`;
     assert.equal(rem.vectorized, true, `the parameter-bound exact loop fires: ${JSON.stringify(rem)}`);
     assert.equal(rem.width, 2);
     const r = compileOk(src);
-    // Two receivers (out, a): one prelude len read and one widened
-    // conjunct each.
-    assert.equal(lenCallsInFn(r.ir!, "probe"), 2, "one prelude len read per receiver");
-    assert.equal(andsInFn(r.ir!, "probe"), 2, "two widened conjuncts");
+    // Two receivers (out, a): four len reads — the prelude's min-length
+    // decision chain reads each receiver once and the main condition's
+    // widened conjunct arms read each receiver again — and three `and`s:
+    // one joining the decision chain, the two widened conjuncts.
+    assert.equal(lenCallsInFn(r.ir!, "probe"), 4, "the decision chain and the conjunct arms each read every receiver");
+    assert.equal(andsInFn(r.ir!, "probe"), 3, "the decision chain's join plus the two widened conjuncts");
     assert.ok(simdNames(r.ir!).length > 0);
   });
 });
