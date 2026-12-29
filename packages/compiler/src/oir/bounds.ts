@@ -37,20 +37,28 @@
  *   loop whose bound the analysis cannot tie to a length gains
  *   `t = recv.len(); if t <_s bound { trap }` before the loop, proving
  *   every bare-counter access in range, and the per-element checks
- *   rename away. The trap preserves the EXACT first-trapping-site law:
- *   when the bound exceeds a receiver's length, the checked spelling
- *   runs iterations `0..len-1` — all invisible (the qualifying body
- *   holds nothing but element accesses, length reads and scalar
- *   arithmetic: no other call, no brk, no return, no continue, no
- *   conditional access, the seed exactly 0, the step exactly +1) — and
- *   traps at the FIRST out-of-range access, whose record for a bare
- *   counter is `(kind 1, len, len, that access's span, 0, 0)`. The
- *   prelude spells that record: one receiver gets one compare and one
- *   trap; two receivers get the min-length decision chain the checked
- *   spelling's execution order implies (the smaller length traps first, a
- *   tie breaks to the body-first access, every record naming its own
+ *   rename away. The loop's own range is the loop tree's: a nonnegative
+ *   CONSTANT seed `s` rides beside the bound (`for i in s..n`, the
+ *   `let mut i = s; while i < n` spelling — the equivalent range the
+ *   induction law states), and the chain then names `max(s, len)` as the
+ *   first out-of-range index. The trap preserves the EXACT
+ *   first-trapping-site law: when the bound exceeds a receiver's length,
+ *   the checked spelling runs the in-range iterations — all invisible
+ *   (the qualifying body holds nothing but element accesses, length
+ *   reads and scalar arithmetic: no other call, no brk, no return, no
+ *   continue, no conditional access, the step exactly +1) — and traps at
+ *   the FIRST out-of-range access, whose record for a bare counter
+ *   seeded at 0 is `(kind 1, len, len, that access's span, 0, 0)` (seed
+ *   `s`: the index word is `max(s, len)`). The prelude spells that
+ *   record: one receiver gets one compare and one trap (a positive seed
+ *   spells the two-compare decision, seed-vs-length then the bound); two
+ *   receivers get the min-length decision chain the checked spelling's
+ *   execution order implies (the smaller length traps first, a tie
+ *   breaks to the body-first access, every record naming its own
  *   receiver's length word and span — a slice's word rides the member-2
- *   `groupGet`, an array's the `rho_array_len` call).
+ *   `groupGet`, an array's the `rho_array_len` call); a positive seed
+ *   with two receivers refuses (the maxima's ordering is a decision tree
+ *   the chain does not spell — the checks stay).
  * - **The dominating-condition proof** (route C): outside any contributing
  *   induction, a dominating `if index < len(recv)` condition (the same
  *   query `facts.boundedByLen` answers) plus a numeric nonnegative low
@@ -890,14 +898,23 @@ function analyzeAndRewrite(
         boundSlot = boundRoot.slot;
       }
     }
-    // The seed: exactly zero (numeric both ends).
+    // The seed: the range the loop tree states, numeric both ends and
+    // nonnegative — zero is the bare counting loop; a positive constant
+    // seed `s` is the equivalent range (`for i in s..n`), whose trap the
+    // chain spells exactly (the first out-of-range index is `max(s, len)`).
+    // A negative seed refuses: the checked spelling's first access traps
+    // on the negative index, a record the length-vs-bound chain cannot
+    // name. A non-numeric seed refuses (the seed's row read at the splice
+    // point would have to join the splice-point law — conservative).
     const enterArg = loop.enterEdge.args[rec.index];
     if (enterArg === undefined) return undefined;
     const seedRange = rangeForm(enterArg);
     if (seedRange === undefined) return undefined;
     const seedLo = formNumeric(seedRange.lo);
     const seedHi = formNumeric(seedRange.hi);
-    if (seedLo !== 0 || seedHi !== 0) return undefined;
+    if (seedLo === undefined || seedHi === undefined || seedHi !== seedLo) return undefined;
+    if (seedLo < 0 || seedLo > I32_MAX) return undefined;
+    const seedConst = seedLo;
     // The condition's own affine offset must be zero (the bare `i < n`
     // spelling) — the trap record's index word is then the length itself.
     if (rec.offset !== 0) return undefined;
@@ -1010,9 +1027,14 @@ function analyzeAndRewrite(
       });
     }
     checks.sort((a, b) => a.order - b.order);
+    // A positive seed's exact chain names `max(seed, len)` per receiver;
+    // across two receivers the checked spelling's first trap orders those
+    // maxima, a decision tree this chain does not spell — refuse and keep
+    // the checks (the conservative direction is always sound).
+    if (seedConst > 0 && checks.length > 1) return undefined;
     const term = loop.branch.term;
     if (term === null || term.k !== "branch" || term.shape !== "while") return undefined;
-    return { condSlot: term.cond.slot, strict: rec.strict, checks };
+    return { condSlot: term.cond.slot, strict: rec.strict, seedConst, checks };
   };
 
   /** The span the check group's trap spells (the access's own site). */
@@ -1520,6 +1542,12 @@ interface PreludeSpec {
    * bounds when `len <= bound` (the inclusive loop runs iteration
    * `bound`, where the index equals the length). */
   strict: boolean;
+  /** The induction's constant seed — the range the loop tree states. Zero
+   * spells the bare-counter chain (one compare, the first out-of-range
+   * index is the length itself); a positive seed `s` spells the
+   * two-compare chain that names `max(s, len)` as the first out-of-range
+   * index, exactly what the checked spelling traps on. */
+  seedConst: number;
   checks: PreludeCheck[];
 }
 
@@ -1697,9 +1725,12 @@ function spellPrelude(spec: PreludeSpec, fresh: (name: string) => number): IrIns
     }
     return check.boundSlot!;
   };
-  // The trap arm for one receiver: (kind 1, len, len, span, 0, 0) — the
-  // checked spelling's own record for a bare counter seeded at 0.
-  const trapArm = (tL: number, check: PreludeCheck): IrInstr[] => {
+  // The trap arm for one receiver: (kind 1, index, len, span, 0, 0) — the
+  // checked spelling's own record. A bare counter seeded at 0 traps with
+  // the index word the length itself; a positive seed `s` traps with
+  // `max(s, len)` — the seed when the walk starts past the length, the
+  // length otherwise.
+  const trapArm = (tI: number, tL: number, check: PreludeCheck): IrInstr[] => {
     const k1 = fresh("kind");
     const kS = fresh("span");
     const z0 = fresh("zero");
@@ -1707,16 +1738,42 @@ function spellPrelude(spec: PreludeSpec, fresh: (name: string) => number): IrIns
       { k: "const", dst: k1, wasm: "i32", value: TRAP_KIND_INDEX_OOB },
       { k: "const", dst: kS, wasm: "i32", value: check.spanStart },
       { k: "const", dst: z0, wasm: "i32", value: 0 },
-      { k: "call", func: "__rho_trap", args: [k1, tL, tL, kS, z0, z0] },
+      { k: "call", func: "__rho_trap", args: [k1, tI, tL, kS, z0, z0] },
     ];
   };
   const cmpOp = spec.strict ? "lt" : "le";
   if (spec.checks.length === 1) {
     const { tL, check } = lens[0]!;
     const tB = boundOf(check);
+    if (spec.seedConst > 0) {
+      // The equivalent range `s..bound` (or `s..=bound`): the checked
+      // spelling's first out-of-range access is at `max(s, len)`, so the
+      // chain decides exactly that — when the length sits below the seed
+      // the first access itself is out of range (record index = the
+      // seed); otherwise the walk reaches the length (record index = the
+      // length). Both trap conditions ride the bound compare's own shape,
+      // and the seed-vs-length branch never traps unless the bound
+      // compare holds, so an empty range (`bound <= max(s, len)`) never
+      // traps — exactly the checked spelling's answer.
+      const tS = fresh("seed");
+      out.push({ k: "const", dst: tS, wasm: "i32", value: spec.seedConst });
+      const tLs = fresh("cmpLs");
+      out.push({ k: "binop", dst: tLs, op: "lt", wasm: "i32", lhs: tL, rhs: tS });
+      const tC = fresh("cmpSeed");
+      out.push({ k: "binop", dst: tC, op: cmpOp, wasm: "i32", lhs: tS, rhs: tB });
+      const tC2 = fresh("cmp");
+      out.push({ k: "binop", dst: tC2, op: cmpOp, wasm: "i32", lhs: tL, rhs: tB });
+      out.push({
+        k: "if",
+        cond: tLs,
+        then: [{ k: "if", cond: tC, then: trapArm(tS, tL, check), else: [] }],
+        else: [{ k: "if", cond: tC2, then: trapArm(tL, tL, check), else: [] }],
+      });
+      return out;
+    }
     const tC = fresh("cmp");
     out.push({ k: "binop", dst: tC, op: cmpOp, wasm: "i32", lhs: tL, rhs: tB });
-    out.push({ k: "if", cond: tC, then: trapArm(tL, check), else: [] });
+    out.push({ k: "if", cond: tC, then: trapArm(tL, tL, check), else: [] });
     return out;
   }
   // Two receivers: the decision chain the checked spelling's execution
@@ -1737,11 +1794,11 @@ function spellPrelude(spec: PreludeSpec, fresh: (name: string) => number): IrIns
   const bothArm = (): IrInstr[] => {
     const d1 = fresh("lt");
     const d2 = fresh("gt");
-    const innerTie = trapArm(a.tL, { ...a.check, spanStart: tieSpan });
+    const innerTie = trapArm(a.tL, a.tL, { ...a.check, spanStart: tieSpan });
     return [
       { k: "binop", dst: d1, op: "lt", wasm: "i32", lhs: a.tL, rhs: b.tL },
       { k: "binop", dst: d2, op: "gt", wasm: "i32", lhs: a.tL, rhs: b.tL },
-      { k: "if", cond: d1, then: trapArm(a.tL, a.check), else: [{ k: "if", cond: d2, then: trapArm(b.tL, b.check), else: innerTie }] },
+      { k: "if", cond: d1, then: trapArm(a.tL, a.tL, a.check), else: [{ k: "if", cond: d2, then: trapArm(b.tL, b.tL, b.check), else: innerTie }] },
     ];
   };
   out.push({
@@ -1749,7 +1806,7 @@ function spellPrelude(spec: PreludeSpec, fresh: (name: string) => number): IrIns
     cond: cBoth,
     then: bothArm(),
     else: [
-      { k: "if", cond: cA, then: trapArm(a.tL, a.check), else: [{ k: "if", cond: cB, then: trapArm(b.tL, b.check), else: [] }] },
+      { k: "if", cond: cA, then: trapArm(a.tL, a.tL, a.check), else: [{ k: "if", cond: cB, then: trapArm(b.tL, b.tL, b.check), else: [] }] },
     ],
   });
   return out;
