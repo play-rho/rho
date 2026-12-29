@@ -6,6 +6,7 @@ import { ScalarMemForm, SCALAR_MEM_METHODS, scalarMemFormWidth } from "../../che
 import { SimdLanes, groupTypeMembers, isGroupType } from "../../types.js";
 import { chainSpanNeutral, instrReadLocals, instrReadsLocal, isSaturatedByteCast, isInvertibleComparison, producerDst, writesLocal } from "./plan-chain.js";
 import { isPlainIntegerDivision } from "./traps.js";
+import { debugStepEmit, smEmit } from "./state.js";
 
 // ---------------------------------------------------------------------------
 // Inlined element access.
@@ -536,6 +537,20 @@ const READER_INDEX_MIN_LIST = 24;
  * read exactly once, by the very next instruction, to fold).
  */
 export function planFunc(fn: IrFunc): FnPlan {
+  /**
+   * The statement marker a source-map build stamps (the `smStmt` call)
+   * emits no bytes when the step hook is absent — the stamp is the whole
+   * instruction (fe-instr's call case records the mapping and returns).
+   * The ride folds read this when they check byte adjacency: the marker
+   * sits between a producer and its consumer without putting a byte there.
+   * A build with the step hook attached (the marker carries its own
+   * expansion) emits bytes and ends the scan.
+   */
+  const emitsNoBytes = (instr: IrInstr): boolean =>
+    smEmit &&
+    instr.k === "call" &&
+    instr.smStmt !== undefined &&
+    (instr.debugStep === undefined || debugStepEmit === undefined);
   const plan: FnPlan = {
     elementInline: new Map(),
     skipInstr: new Set(),
@@ -1641,6 +1656,10 @@ export function planFunc(fn: IrFunc): FnPlan {
           if (mid.k === "loadLocal" && (mid.src === dst || deferredLocals.has(mid.src))) break;
           continue;
         }
+        // A byte-free statement marker (the source-map build's `smStmt`
+        // stamp, no step hook) is as stack-neutral as the consts above: the
+        // emitted bytes stay adjacent, so the ride's window crosses it.
+        if (emitsNoBytes(mid)) continue;
         // An instruction that READS dst is the natural consumer: stop here
         // (a link must not consume the value it was supposed to carry past).
         if (instrReadsLocal(mid, dst)) break;
@@ -1910,7 +1929,17 @@ export function planFunc(fn: IrFunc): FnPlan {
       if ((plan.skipGet.get(consumer) ?? NO_SKIP_GET).some((e) => e.local === operand)) continue;
       if (consumer.k === "storeLocal" && plan.skipStore.has(consumer)) continue;
       if (plan.skipInstr.has(consumer)) continue;
-      const producer = instrs[i]!;
+      // The producer scan crosses the byte-free statement markers: a
+      // source-map build stamps `smStmt` marker calls at the boundaries, and
+      // without the step hook each emits NOTHING (the stamp is the whole
+      // instruction) — the value is on the operand stack exactly between the
+      // two EMITTED instructions, so byte adjacency survives the marker and
+      // the ride folds the same shape the plain build rides. Any
+      // byte-emitting instruction still ends the scan.
+      let p = i;
+      while (p >= 0 && emitsNoBytes(instrs[p]!)) p--;
+      if (p < 0) continue;
+      const producer = instrs[p]!;
       if (producerDst(producer) !== operand) continue;
       if (isSaturatedByteCast(producer)) continue;
       if (plan.deferSet.has(producer) || plan.skipInstr.has(producer) || plan.pairFold.has(producer)) continue;
