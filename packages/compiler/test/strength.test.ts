@@ -82,16 +82,13 @@ ${buildList(8)}
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const sites = siteInstrs(result.ir!);
-    // The snapshotted-length residue keeps the site checked (`let n =
-    // a.len()` is the bound shape the facts layer's length tie does not
-    // chase yet — the flip slice's named residue class), so no `_unchecked`
-    // rename feeds the register the way the legacy spelling fed it; the
-    // counting-loop unroll declines with the checks in the body and the
-    // loop stands whole with its one site. The substrate's strength pass
-    // still registers the site's address — the register rides the checked
-    // get, the per-iteration bump law unchanged.
+    // The snapshotted-length window renames now: the stability stretch
+    // starts at the snapshot's own length read, so the build calls before
+    // `let n = a.len()` never join it, the site renames to its `_unchecked`
+    // twin, and the strength register rides the unchecked site — the
+    // per-iteration bump law unchanged.
     assert.equal(sites.length, 1);
-    assert.ok(!sites[0]!.func.includes("_unchecked"), `the site stays checked (the residue): ${JSON.stringify(sites)}`);
+    assert.ok(sites[0]!.func.includes("_unchecked"), `the site renames under the snapshot window: ${JSON.stringify(sites)}`);
     assert.ok(sites[0]!.addr, "the one site carries its address register");
   });
 
@@ -106,12 +103,10 @@ ${buildList(8)}
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const sites = siteInstrs(result.ir!);
-    // The same residue as the manual counting loop: the implicit read stays
-    // checked (the for-in's cursor/len spelling rides the snapshotted-
-    // length tie the substrate does not chase yet), the unroll declines,
-    // and the loop stands whole — one site, the register on it.
+    // The same window as the manual counting loop: the implicit read
+    // renames, the loop stands whole, one site, the register on it.
     assert.equal(sites.length, 1);
-    assert.ok(!sites[0]!.func.includes("_unchecked"), `the site stays checked (the residue): ${JSON.stringify(sites)}`);
+    assert.ok(sites[0]!.func.includes("_unchecked"), `the implicit read renames under the snapshot window: ${JSON.stringify(sites)}`);
     assert.ok(sites[0]!.addr, "the one site carries its address register");
   });
 
