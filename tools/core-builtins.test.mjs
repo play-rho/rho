@@ -94,8 +94,8 @@ describe("core.builtins — the builtin method surface in rho (packages/core/bui
 
   it("the suite computes what the doc comments state, leak-free, without std", async () => {
     // One namespace: the module's source, then the suite's — the shape the
-    // dispatch flip will call through, and the reason the suite needs no
-    // import (the functions are module-internal until the flip).
+    // dispatch flip calls through, and the reason the suite needs no
+    // import (the functions are module-internal).
     // The declared path is the module's own: the raw bootstrap vocabulary
     // the module's source spells (raw.load32, raw.stringFrom, raw.callHook)
     // resolves through the `core/raw` import the module itself spells —
