@@ -1,7 +1,7 @@
 // The arms harness's hang watchdog (run.mjs spawns it when
 // RHO_ARMS_WATCHDOG is set): polls the region's sequence cell; frozen
 // for 10s, it dumps the protocol cells to stderr and force-exits — the
-// diagnosis lane for a wasm-level deadlock the synchronously-blocked
+// diagnosis harness for a wasm-level deadlock the synchronously-blocked
 // main thread cannot report itself.
 import { workerData } from "node:worker_threads";
 

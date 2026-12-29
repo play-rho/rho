@@ -19,7 +19,7 @@
  * The user law this record keeps: the pass is a RUN-PERFORMANCE lever. The
  * record frames run speed and instantiability only — module byte counts are
  * not a result here and appear nowhere, because a size win is not this
- * lane's goal and must never be reported as one. If the pass only shrank
+ * lever's goal and must never be reported as one. If the pass only shrank
  * bytes and did not help speed, the honest reading below would say so.
  *
  * Timing: min-of-25 interleaved rounds after 3 warm-ups in-process on V8
@@ -29,7 +29,7 @@
  * min); min-of-25 interleaved `new WebAssembly.Module()` compilations for
  * the instantiability leg; min-of-15 interleaved whole-process `wasmtime
  * run` spawns after 1 warm-up with per-round stdout/exit/stderr equality.
- * The machine runs several parallel agent lanes — absolute walls are
+ * The machine runs several sibling jobs — absolute walls are
  * provisional under the recorded load, and the within-record ratios are the
  * claims. The wasmtime leg's ratios carry each spawn's startup, so they are
  * the conservative bound; the V8 leg's kernel-only ratios are the reading.
@@ -395,7 +395,7 @@ const record = {
     model: osMod.cpus()[0]?.model,
     load_1m_start: Math.round(load0[0] * 100) / 100,
     load_1m_end: Math.round(load1[0] * 100) / 100,
-    note: "measured on a shared machine carrying several parallel agent lanes; absolute walls are provisional, the within-record ratios are the claims (the flavors alternate inside every round)",
+    note: "measured on a shared machine carrying several sibling jobs; absolute walls are provisional, the within-record ratios are the claims (the flavors alternate inside every round)",
   },
   wasmopt: { binary: WASMOPT.path, via: WASMOPT.via, version: WASMOPT.version, invocation: "--all-features --debuginfo -O{2,3}" },
   sizes: "SMALL parameter sets (the lab's own small configs) so the whole-spawn wasmtime leg stays affordable; the ratios are size-agnostic",
@@ -419,7 +419,7 @@ const record = {
   validity:
     "stdout equality across flavors per run (V8) and per round (wasmtime); live objects == 0 per in-process run; WebAssembly.validate on every optimized flavor; the churn_ok flags are the validity instrument, load_note carries the load",
   reading:
-    "the ratios are optimized/plain per kernel per engine; 1.0 is parity. RUN-PERFORMANCE FRAMING ONLY: the record carries no module byte counts — a size win is not this lane's goal and is never reported as one. If wasm-opt only shrank bytes here and did not help speed, the honest answer is the ratios at or above 1.0.",
+    "the ratios are optimized/plain per kernel per engine; 1.0 is parity. RUN-PERFORMANCE FRAMING ONLY: the record carries no module byte counts — a size win is not this lever's goal and is never reported as one. If wasm-opt only shrank bytes here and did not help speed, the honest answer is the ratios at or above 1.0.",
 };
 
 const outPath = join(args.values.outDir, "wasmopt.json");

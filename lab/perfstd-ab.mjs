@@ -1,11 +1,11 @@
 /**
- * Interleaved A/B for the lib-perf lane's three unit rewrites
+ * Interleaved A/B for the three library-unit rewrites
  * (lab/results/lib-cursors.json): binary/protocol's pending-request table
  * indexed by the seq -> slot map, xml/xml's tokenizer riding the byte
  * cursor, and std/iter's lazy windows walk appending and snapshotting.
  *
  * The two legs are two CHECKOUTS measured by one and the same CLI: the
- * base side is a detached worktree at the lane's base commit with the
+ * base side is a detached worktree at the base commit with the
  * bench fixture copied in and its own minimal node_modules links, so the
  * package routes resolve that tree's library sources; the lane side is
  * this tree. One fixture text (lab/perfstd-bench), one compiler binary
@@ -240,10 +240,10 @@ const record = {
   base: { commit: baseCommit, root: BASE_ROOT },
   lane: { commit: laneCommit, cli: "packages/cli/dist/cli.js — the one binary both legs ride" },
   method:
-    "The lane's three unit rewrites, A/B'd through the repo's own bench guard: one fixture text " +
+    "The three unit rewrites, A/B'd through the repo's own bench guard: one fixture text " +
     "(lab/perfstd-bench — the protocol session mix, one token walk over a generated document, one fused " +
     "filter→map→windows chain) compiled per leg from that leg's own checkout (the base side is a detached " +
-    "worktree at the lane's base commit with the fixture copied in and node_modules links pointing into it; " +
+    "worktree at the base commit with the fixture copied in and node_modules links pointing into it; " +
     "the lane side is this tree), both legs driven by this tree's CLI so the compiler is held constant and " +
     "the library sources are the only variable. rho bench holds every kernel to its warm-up plus 5 timed " +
     "rounds of 5 batches (std/bench's monotonic clock, one pair per batch), and the driver runs whole " +

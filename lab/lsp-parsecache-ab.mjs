@@ -59,7 +59,7 @@ const ROOT_DIR = pathResolve(dirname(fileURLToPath(import.meta.url)), "..");
 const LSP_DIST = join(ROOT_DIR, "packages/lsp/dist/src");
 
 // The old leg's source: the pre-supply analysis job, pinned by ref (the
-// composite the lane started from) and overridable for a retake.
+// composite this tree started from) and overridable for a retake.
 const OLD_REF = (() => {
   const flag = process.argv.indexOf("--old-ref");
   return flag !== -1 && process.argv[flag + 1] !== undefined ? process.argv[flag + 1] : "806e49a24";

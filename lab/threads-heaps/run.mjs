@@ -302,7 +302,7 @@ const record = {
   quiet,
   load_note: quiet
     ? "taken inside the recipe's quiet window (calibration healthy, load < 1.5)"
-    : "TAKEN UNDER LOAD — the ten-lane machine was busy (load named above, calibration reading named above); " +
+    : "TAKEN UNDER LOAD — the machine was busy with ten concurrent jobs (load named above, calibration reading named above); " +
         "the ONLY claims this record makes are the within-record ratio fields, and a quiet re-take " +
         "should precede quoting any absolute wall",
   spawn_baseline_ms: Math.round(spawnBaseline * 1000) / 1000,

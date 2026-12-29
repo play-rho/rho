@@ -250,7 +250,7 @@ instruction association. Verdicts:
   stayed with the dedicated probe below (the numbers did not ask for
   it), not a silent workaround.
 
-The record was taken under load (the ten-lane machine; the record's
+The record was taken under load (a machine carrying ten concurrent jobs; the record's
 `load_note` names the load and the calibration reading) — its own law is
 that the within-record `ratio_vs_serial` fields are the only claims, and
 the walls ledger row carries the quiet re-take plan.

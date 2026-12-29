@@ -8,7 +8,7 @@
   "platform": "darwin arm64",
   "model": "Apple M4 Pro",
   "load_1m": 49.5,
-  "load_note": "parallel agent lanes share this machine; pages are deterministic (allocation shape) and are the claims, walls are interleaved best-of-7 sanity only"
+  "load_note": "sibling jobs share this machine; pages are deterministic (allocation shape) and are the claims, walls are interleaved best-of-7 sanity only"
  },
  "method": "each kernel compiled and run through both compilers in one process, sides interleaved per round; every run asserts leak-freedom (__rho_live_objects() == 0) and identical return values; pages = memory.buffer.byteLength delta around main(), asserted deterministic across a second pass; the boundary sweep reads the final block's class byte-exactly through the free lists (FREE_HEADS at 3712, the white-box route of packages/compiler/test/str-grow-to-class.test.ts) because the page channel quantizes sub-MB chains; the std kernels compile through the builtin std dependency route (the std sources compile into the module, so the growth law rides inside std/text's own join and repeat loops)",
  "kernels": {

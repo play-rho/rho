@@ -8,8 +8,8 @@
  * sample the same machine-load window, with the compiler's fixed
  * calibration kernel (packages/compiler/src/calibration.ts) interleaved
  * per round so the record carries the machine's own misbias reading beside
- * every number. Only within-record ratios are claims: the machine runs
- * many lanes concurrently and every absolute wall is provisional under its
+ * every number. Only within-record ratios are claims: the machine carries
+ * many concurrent jobs and every absolute wall is provisional under its
  * load.
  *
  * One instance PER ARM, held across every timed call (a fresh instance
@@ -45,7 +45,7 @@
  * the f64 sum/dot stayed scalar when the record was first taken) and the
  * closure map (a call in the body refuses) — each carrying its measured
  * ratio and its reason. gemm was the record's strided-offset no-go; the
- * offset windows (the perfwin lane) widened matmulInto's inner j walk and
+ * offset windows widened matmulInto's inner j walk and
  * the config is a go now. One measured surprise the record keeps: on V8
  * the widened core does not beat
  * the scalar arm or the unguarded naive loop at these sizes — V8's own
@@ -564,7 +564,7 @@ const CONFIGS = [
   },
   {
     name: "gemm-24x24x24",
-    reason: "GO (the offset windows, the perfwin lane): matmulInto's inner j walk carries offset windows (out[oBase + j] += v * b[bBase + j]) over the parameter bound n — the offset admission widened it: loop-invariant bases, the per-receiver widened conjuncts (i + step <= len(Y) - base, gated by base >= 0), the runtime alignment guard ((oBase - bBase) mod 2 == 0 — true at every (i, p) here since n = 24 is even), and the stretch's dimension and product-form length guards now skipping their exit arms; the naive side's inner walk keeps its stride-24 p access (p * 24 + j — a counter multiple, refused this slice) so it stays scalar",
+    reason: "GO (the offset windows): matmulInto's inner j walk carries offset windows (out[oBase + j] += v * b[bBase + j]) over the parameter bound n — the offset admission widened it: loop-invariant bases, the per-receiver widened conjuncts (i + step <= len(Y) - base, gated by base >= 0), the runtime alignment guard ((oBase - bBase) mod 2 == 0 — true at every (i, p) here since n = 24 is even), and the stretch's dimension and product-form length guards now skipping their exit arms; the naive side's inner walk keeps its stride-24 p access (p * 24 + j — a counter multiple, refused this slice) so it stays scalar",
     reps: 60,
     sides: {
       kernels: [

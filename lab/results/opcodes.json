@@ -8,7 +8,7 @@
     "platform": "darwin arm64",
     "model": "Apple M4 Pro",
     "load_1m": 24.9,
-    "load_note": "parallel agent lanes share this machine; every claim below is an instruction/byte CENSUS (deterministic decode of the emitted module's code section), not a wall \u2014 the wallMs columns are interleaved sanity only, recorded with their run-to-run spread, and carry no claim"
+    "load_note": "sibling jobs share this machine; every claim below is an instruction/byte CENSUS (deterministic decode of the emitted module's code section), not a wall \u2014 the wallMs columns are interleaved sanity only, recorded with their run-to-run spread, and carry no claim"
   },
   "method": "each kernel compiled through the same compiler in one process; every module's code section decoded op-by-op (the scanner's immediate discipline: LEB consts and memargs, lane immediates, br_table label vectors, v128.const's sixteen raw payload bytes, i8x16.shuffle's sixteen lane bytes, the 0xFE atomic space) and the family's sub-opcodes counted; every family row's twins run through instantiateRho and answer the same stdout byte-for-byte (each pair is bit-identical by std/simd's per-lane laws: the integer families wrap/clamp like the scalar ops of the lane width, the f64 row keeps the IEEE op order, the dot row's values stay in the range where the pair sums fit i32); the emit/run pins live in packages/compiler/test/instruction-coverage.test.ts and the wrappers' flatten/leak pins in simd.test.ts",
   "kernels": {

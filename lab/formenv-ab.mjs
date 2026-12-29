@@ -10,7 +10,7 @@
  * Arms: AFTER is this worktree's own packages/compiler/dist (the cure:
  * oir/form.ts's persistent environment — the conversion's quadratic
  * env-copying cured by structural sharing). BEFORE is another worktree's
- * built dist at the cure's parent commit, named with --before (the lane
+ * built dist at the cure's parent commit, named with --before (the era
  * convention: ../formperf-base holds the detached parent). Each arm loads
  * its own module graph (`import(url#tag)`), so both arms run inside one
  * heap and one machine window; the resolver and the dependency table are

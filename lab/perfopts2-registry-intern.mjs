@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 /**
- * The core type registry's intern at scale (the optsurvey's row 7, lane
- * perfopts2): the survey called the intern a "bounded linear" scan — one
+ * The core type registry's intern at scale (the optsurvey's row 7): the survey called the intern a "bounded linear" scan — one
  * linear pass over the registered shapes per registration
  * (packages/compiler/src/wasm/emit/module.ts's emitted
  * `__rho_core_register_type` body, the fixed 2048-entry region of

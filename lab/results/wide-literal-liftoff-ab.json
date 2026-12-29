@@ -147,6 +147,6 @@
   "claimcheck": {
     "lit/map-literal-eq-builtin": "the CODE-EQ twin law (byte-equal lengths, <=120 differing bytes) moved deliberately: the hoisted trio declares three fewer locals than the twin and re-encodes every later local index - measured 885 differing bytes over the shared prefix and an 8-byte length delta; the probe gains maxLenDelta (32) and a 1200-byte window with the mover named, and the run law (same result, both leak-free) still pins the insert behavior",
     "sugar/set-literal-eq-add-chain": "holds within the old budgets (same length, 78 differing bytes)",
-    "coverage": "the unfiltered run could not complete under this sandbox's concurrent-lane load (external SIGKILL at probe 528 and 641 in two attempts, no memwatch kill line - the environment boundary, the same one that kills constprop/match/scale-tier identically on the base compiler); every probe family is verified RED=0 post-cure: the 641-probe and 528-probe prefixes plus filtered runs over the 41 never-observed families, all GREEN with RED=0"
+    "coverage": "the unfiltered run could not complete under this sandbox's concurrent-job load (external SIGKILL at probe 528 and 641 in two attempts, no memwatch kill line - the environment boundary, the same one that kills constprop/match/scale-tier identically on the base compiler); every probe family is verified RED=0 post-cure: the 641-probe and 528-probe prefixes plus filtered runs over the 41 never-observed families, all GREEN with RED=0"
   }
 }

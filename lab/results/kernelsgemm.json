@@ -188,7 +188,7 @@
         "chunk": "chunk 1 (load 10.42 20.77 29.51)"
       },
       "gemm-f32-64": {
-        "reason": "medium, and the kernelcons nn-matmul-64 shape: 64x64x64 f32 \u2014 the measured 6.12x regression the lane closes",
+        "reason": "medium, and the kernelcons nn-matmul-64 shape: 64x64x64 f32 \u2014 the measured 6.12x regression the lever closes",
         "checksum": "40.0",
         "reps": 200,
         "minMs": {
@@ -1296,7 +1296,7 @@
         "chunk": "chunk 1 (load 10.42 20.77 29.51)"
       },
       "gemm-f32-64": {
-        "reason": "medium, and the kernelcons nn-matmul-64 shape: 64x64x64 f32 \u2014 the measured 6.12x regression the lane closes",
+        "reason": "medium, and the kernelcons nn-matmul-64 shape: 64x64x64 f32 \u2014 the measured 6.12x regression the lever closes",
         "checksum": "40.0",
         "repsWt": {
           "gemm": 2500,

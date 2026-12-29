@@ -6,7 +6,7 @@
     "model": "Apple M4 Pro",
     "load_1m_start": 8.2,
     "load_1m_end": 8.2,
-    "note": "measured on a shared machine carrying several parallel agent lanes; absolute walls are provisional, the within-record ratios are the claims (the flavors alternate inside every round)"
+    "note": "measured on a shared machine carrying several sibling jobs; absolute walls are provisional, the within-record ratios are the claims (the flavors alternate inside every round)"
   },
   "wasmopt": {
     "binary": "wasm-opt",

@@ -26,7 +26,7 @@
  },
  "change": {
   "surface": "packages/compiler/src/constprop.ts only for lever 1: RESOLUTION_PIN_LAYERS (4) bounds pinLocal/pinConst to the nearest layers passed, nearest first; the law-3 paragraphs now state the bounded form. packages/compiler/src/wasm/emit/plan.ts only for lever 2: NO_SKIP_GET/NO_CONST_USE shared empty entries, READER_INDEX_MIN_LIST (24) with a firstReaderOf that scans short lists and indexes long ones on demand, and the pair-width sets hoisted from per-planFunc constructions to module constants",
-  "rc_ts_untouched": "the rc pass's bulk-drop walk from the prior lane is not touched; the rc phase's own allocation profile was left for a later lane"
+  "rc_ts_untouched": "the rc pass's bulk-drop walk from the earlier lever is not touched; the rc phase's own allocation profile was left for a later effort"
  },
  "gates": {
   "byte_identity": "the retired emitalloc A/B harness compiles the differential corpus (both match shapes, deep-return scopes, many-functions, wide-struct, imgkit, heart-svg) through both pass pairs in one process and exits 1 on any byte mismatch — ALL EQUAL; the timing legs re-assert per-kernel per-round identity; every kernel's emitWasm output is unchanged on every side of every round",

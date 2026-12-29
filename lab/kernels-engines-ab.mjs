@@ -39,7 +39,7 @@
  * sweep the op entries name; the sub-4095 sizes ride the V8 leg only (a
  * wasmtime run that small is spawn-dominated, and the row says so).
  *
- * Load discipline (the shared machine runs ~9 lanes right now): the A/B
+ * Load discipline (the shared machine runs ~9 concurrent jobs right now): the A/B
  * arms run interleaved in one process (V8) or back-to-back per round
  * (wasmtime) so both sides sample the same load window; every absolute
  * wall is provisional under its load and the record carries the load
@@ -785,7 +785,7 @@ const record = {
     `lab/kernels-engines-ab.mjs — every operation the harness covers, three ways on both engines: (A) the package call under the default build (the explicit #[cfg(simd)] window arm) against the SAME driver compiled with features: [] (the #[cfg(not(simd))] scalar arm — the declared minimum speedup, \`declaredMinSpeedup\`, beside its measured \`kernels on/off\` reading); (B) against the unguarded in-driver plain loop the auto-vectorizer is free to widen (the \`kernels vs naive\` reading beside \`declaredParity\`); (C) against the hand-written domain arm — the explicit window walk an expert spells in-driver (the nn/dsp spelling), the \`kernels vs hand\` reading; the hand arm needs the tier by construction and carries no off side. The Scalar-class rows carry (A)+(B) with their documented ~1.0x reading and the reason; no acceleration is claimed for them. One timed run = one main() call = the fixed fill + reps passes + one checksum line, spelled identically everywhere; the bit-exactness law holds first (byte-identical stdout across sides AND builds — a divergence is a bug, not a rounding story) and live objects 0 after every V8 run. V8 leg: one instance per arm held across every timed call, ${WARMUPS} warm-ups, min-of-${ROUNDS} interleaved healthy rounds (order rotated per round), one calibrationReading() between rounds, a round past the 1.8 burst bar poisoned and never counted. wasmtime leg: the same drivers in a clocked spelling — the module reads the WASI preview1 monotonic clock (clock_time_get through std's raw seam; rho's own rho_clock namespace is a rho-host binding plain wasmtime does not carry) around its rep loop and prints ms=<delta> ahead of the checksum cells, so the measurement is the RUN — the seconds-long process spawn of a loaded machine never enters the reading. One spawnSync wasmtime process per measurement, min-of-${WASMTIME_ROUNDS} rounds under the same calibration guard, the checksum law comparing the lines' non-ms tails across sides and builds. Sizes: 4096-element bulk per operation plus the 16/37/4095 sweep rows the op entries name; the sub-4095 sizes ride the V8 leg only (a wasmtime run that small is spawn-dominated — the row's engineNote says so). Only within-record ratios are claims; every absolute wall is provisional under its load`,
   methodNote:
     "the floors (`declaredMinSpeedup`) and parity bounds (`declaredParity`) are the DECLARED minimums stated for the Accelerated classes — the perf gate (tools/kernels-perf.test.mjs) pins the two headline floors against regressions — and every measured ratio sits beside its declaration as the reading, whatever it lands at. The hand arm (C) is spelled from the same lane-family surfaces the package's arms use, so (C) is the what-an-expert-writes baseline, not a different algorithm. The sub-4095 rows exist to show the wrapper-dominated small-size shape: at 16/37 cells the wrapper's shape checks and the call dominate, so an accelerated row's on/off reading decays toward parity and its vs-naive and vs-hand columns name the wrapper's own cost against those wrapper-free in-driver walks — the bulk rows are where the classes pay",
-  loadCaveat: `the machine carries ~9 concurrent lanes right now — the A/B arms run interleaved in one process (V8) or back-to-back per round (wasmtime) so both sides sample the same load window, and the ratios are the reading, never the absolute walls. Load average at start ${loadStart.map((v) => v.toFixed(2)).join(" ")} against the saturation bar ${osMod.cpus().length * 10} (calibration.ts's SATURATION_LOADAVG_PER_CORE x cores); each config carries its per-round calibration ratios beside the numbers`,
+  loadCaveat: `the machine carries ~9 concurrent jobs right now — the A/B arms run interleaved in one process (V8) or back-to-back per round (wasmtime) so both sides sample the same load window, and the ratios are the reading, never the absolute walls. Load average at start ${loadStart.map((v) => v.toFixed(2)).join(" ")} against the saturation bar ${osMod.cpus().length * 10} (calibration.ts's SATURATION_LOADAVG_PER_CORE x cores); each config carries its per-round calibration ratios beside the numbers`,
   wasmtimeVersion: null,
   burstNotes: [],
   configs: {},
@@ -847,7 +847,7 @@ for (const config of runConfigs) {
     for (let w = 0; w < WARMUPS; w++) a.run();
   }
   // A short settle: V8's wasm tier-up compiles on a background thread, and
-  // a machine carrying ~9 lanes starves it — the rounds' min-of only helps
+  // a machine carrying ~9 concurrent jobs starves it — the rounds' min-of only helps
   // if one round ran tiered, so give the compiler a wall-time slice first.
   await new Promise((r) => setTimeout(r, 150));
   const names = Object.keys(arms);

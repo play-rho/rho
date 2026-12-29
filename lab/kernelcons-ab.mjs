@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The consumer-migration A/B (lab/results/kernelcons.json) — the lane that
+ * The consumer-migration A/B (lab/results/kernelcons.json) — the effort that
  * moves @rho-libs/audio, @rho-libs/graphics and @rho-libs/nn onto
  * @rho-libs/kernels primitives: every candidate site's OLD consumer loop
  * (spelled verbatim from the unit it lives in, as the units' own
@@ -56,7 +56,7 @@ const args = parseArgs({
     rounds: { type: "string", default: "3" },
     outDir: { type: "string", default: join(REPO, "lab/results") },
     // The re-take filter: `--only nn-add-4096,nn-add-2050` runs a subset of
-    // the configs (comma-separated name substrings) so a lane refreshing the
+    // the configs (comma-separated name substrings) so a re-take refreshing the
     // rows its work touched can re-take just those, and `--merge-into
     // kernelcons.json` splices the subset back into the taken record —
     // every number in the merged file stays this harness's own output, the
@@ -573,7 +573,7 @@ const CONFIGS = [
   {
     name: "nn-sum-4096",
     reason:
-      "THE ADOPTION: the vector stat the lane moves — the unit's for-in f32 sum against the kernels sum call (the same left-to-right order, so the same bits); the tie is what lands nn.sum on kernels/vectorf32.sum",
+      "THE ADOPTION: the vector stat the lever moves — the unit's for-in f32 sum against the kernels sum call (the same left-to-right order, so the same bits); the tie is what lands nn.sum on kernels/vectorf32.sum",
     reps: 200,
     pair: false,
     sides: {
@@ -697,7 +697,7 @@ function buildNoGos(configs) {
     {
       site: "audio/dsp convolve (the FIR)",
       reason:
-        "no kernels primitive expresses a convolution — the FIR is a sliding-window accumulation over overlapping reads, not a whole-array elementwise form, dot or gemm; and dsp's #[cfg(simd)] arm is a measured win the scalar cores cannot hold (lab/results/simd-library.json: fir 0.210x of its scalar twin; the kernels cores' own fresh three-way re-take is the kernels-engines lane's, pending at this record's writing), so a kernels migration would both change no shape and pay several times the wall. The pair and its bit-exactness pin stay untouched",
+        "no kernels primitive expresses a convolution — the FIR is a sliding-window accumulation over overlapping reads, not a whole-array elementwise form, dot or gemm; and dsp's #[cfg(simd)] arm is a measured win the scalar cores cannot hold (lab/results/simd-library.json: fir 0.210x of its scalar twin; the kernels cores' own fresh three-way re-take is the kernels-engines re-take, pending at this record's writing), so a kernels migration would both change no shape and pay several times the wall. The pair and its bit-exactness pin stay untouched",
     },
     {
       site: "audio/resample (Clip.resample)",
@@ -721,7 +721,7 @@ function buildNoGos(configs) {
           configs["nn-matmul-64"].minMs["old/on"],
         )}ms while the kernels call needs ${fmtMs(configs["nn-matmul-64"].minMs["kernels/on"])}ms; ${
           matmul.text
-        }. The migration landed: the gemm-shaped hands moved onto the kernels call with their identical-results pins (the boundary register dropped the entry), and the post-migration consumer record is lab/results/numerics-census.json's consumer section — this row stands as the walk-level A/B the decision rode. The kernel-side context this row's fresh numbers ride beside: lab/results/kernelsgemm.json (the gemm155 lane's three-way record — nn's hand arm, the plain loop and the SIMD-off baseline, both engines across the sizes; re-taken by the kernelsbytes lane's batch on the same build) and the kernels-engines lane's whole-kernels three-way re-take, lab/results/kernels-engines.json, pending at this record's writing — no kernels number is cited above`,
+        }. The migration landed: the gemm-shaped hands moved onto the kernels call with their identical-results pins (the boundary register dropped the entry), and the post-migration consumer record is lab/results/numerics-census.json's consumer section — this row stands as the walk-level A/B the decision rode. The kernel-side context this row's fresh numbers ride beside: lab/results/kernelsgemm.json (gemm155's three-way record — nn's hand arm, the plain loop and the SIMD-off baseline, both engines across the sizes; re-taken by the kernelsbytes batch on the same build) and the kernels-engines whole-kernels three-way re-take, lab/results/kernels-engines.json, pending at this record's writing — no kernels number is cited above`,
     },
     {
       site: "nn/elementwise add/sub/hadamard/scale — MIGRATED",
@@ -761,7 +761,7 @@ function buildNoGos(configs) {
     {
       site: "nn/elementwise activations and vector stats beyond sum",
       reason:
-        "no kernels form holds the laws: relu's strict-> branch and maxpool's tie law have no primitive (f32x4Max's wasm law is not the strict law), sigmoid/tanh/softmax are f64 transcendental chains rounded once on store (a closure in a kernels map measured parity at best — the map-closure row's fresh re-take is the kernels-engines lane's, pending at this record's writing: lab/results/kernels-engines.json — and softmax's row max/sum are reductions over row windows), argmax's first-index tie law has no kernels spelling, mse is one fused diff-square-reduce, mean rides sum and moves with it. Untouched",
+        "no kernels form holds the laws: relu's strict-> branch and maxpool's tie law have no primitive (f32x4Max's wasm law is not the strict law), sigmoid/tanh/softmax are f64 transcendental chains rounded once on store (a closure in a kernels map measured parity at best — the map-closure row's fresh re-take is the kernels-engines re-take, pending at this record's writing: lab/results/kernels-engines.json — and softmax's row max/sum are reductions over row windows), argmax's first-index tie law has no kernels spelling, mse is one fused diff-square-reduce, mean rides sum and moves with it. Untouched",
     },
   ];
 }

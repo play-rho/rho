@@ -17,7 +17,7 @@
  *         the two checker files, copied before the cure was compiled in).
  *
  * The pre-fix tree's regeneration recipe (dist/ is untracked, so a clean
- * build wipes it): from the lane with the cure in the working tree,
+ * build wipes it): with the cure in the working tree,
  * `git stash push -- packages/compiler/src/checker/core.ts
  * packages/compiler/src/checker/genmethods.ts`, `pnpm --filter
  * @play-rho/compiler build`, `cp -r packages/compiler/dist
@@ -399,7 +399,7 @@ for (const item of diagCorpus()) {
 
 // --------------------------------------------------------------- A/B leg --
 
-// The machine may carry parallel load (concurrent lanes compile and test),
+// The machine may carry parallel load (concurrent jobs compile and test),
 // so the estimator is the interleaving itself: every attempt compiles the
 // kernel through both trees back to back, the order alternates per attempt,
 // and each attempt's ratio (old/new) is load-robust — uniform inflation

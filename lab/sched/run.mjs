@@ -248,7 +248,7 @@ for (const v of variants) {
     throw new Error(`'${v.name}' answered a different checksum — the hand schedule is not bit-identical`);
   }
 }
-console.log(`checksum (full lane, all variants identical): ${fullOut.trim()}`);
+console.log(`checksum (full schedule, all variants identical): ${fullOut.trim()}`);
 console.log(`checksum (fill-share isolate): ${outputs.get("fill-share").trim()}`);
 
 const schedBytes = variants.map((v) => `${v.name}: ${v.bytes} (base ${base.wasm.length}, delta ${v.bytes - base.wasm.length})`);
@@ -466,7 +466,7 @@ const record = {
   verdict: go ? "GO" : "NO-GO",
   best_variant: best.name,
   best_median_ratio: best.median,
-  checksum_full_lane: fullOut.trim(),
+  checksum_full_schedule: fullOut.trim(),
   checksum_fill_share: outputs.get("fill-share").trim(),
   module_bytes: Object.fromEntries(MODULES.map((m) => [m.name, m.bytes])),
   walls,
@@ -476,7 +476,7 @@ const record = {
   loadavg_start: Math.round(loadStart * 100) / 100,
   loadavg_end: Math.round(os.loadavg()[0] * 100) / 100,
   load_note:
-    "the machine runs under parallel load (parallel lane agents; ffmpeg baseline) — absolute walls are not claims, the within-round paired ratios are; each round's calibration ratio and 1-minute load average are recorded beside. If the round-ratio spread makes the median untrustworthy, the record names walls re-take owed (the repo's existing owed re-take).",
+    "the machine runs under parallel load (sibling jobs; ffmpeg baseline) — absolute walls are not claims, the within-round paired ratios are; each round's calibration ratio and 1-minute load average are recorded beside. If the round-ratio spread makes the median untrustworthy, the record names walls re-take owed (the repo's existing owed re-take).",
 };
 const outPath = resolve(REPO, "lab", args.values.out);
 mkdirSync(dirname(outPath), { recursive: true });

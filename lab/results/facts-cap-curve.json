@@ -1,6 +1,6 @@
 {
   "date": "2026-12-29",
-  "machine": "12-core M-series (arm64), 24 GiB RAM, macOS; measured under concurrent lane load (1-minute loadavg 9-14 during the sweeps)",
+  "machine": "12-core M-series (arm64), 24 GiB RAM, macOS; measured under concurrent job load (1-minute loadavg 9-14 during the sweeps)",
   "protocol": "one cell per memwatch run (8192 MiB process / 12288 MiB tree named in advance, one cell at a time); per cell min-of-N over in-process timers; the cap-on and cap-off columns ran back-to-back so both sides see the same load; script lab/factscap-curve.mjs, built dist, patch-the-dist-constant procedure documented in its header",
   "question": "the facts layer's SUBSTRATE_INSTR_CAP (16384) refuses the structured-SSA substrate to any function above it, and every facts query answers conservatively there — a big function silently loses the facts-only elision routes. Is the cap a measured cost knee or legacy paranoia, and what should the constant be?",
   "cliff": {
@@ -120,14 +120,14 @@
       "twinDrift": "tools/twin-drift.test.mjs 4/4",
       "docExamples": "tools/doc-examples.test.mjs 491/491",
       "compilerNeighborhood": "the 13-file oir set and the 11-file rewrite set: the failure sets byte-identical with and without the gate against the clean 1ab3f6c84 tip (11 + 16 pre-existing reds this branch already carries); the gate's own pin packages/compiler/test/oir-locals-ceiling.test.ts passes (compile + named decline + instantiate)",
-      "preExistingReds": "std/regex and the slice/view/elision reds fail identically on the clean tip \u2014 this branch's known 130-case set, not this lane's"
+      "preExistingReds": "std/regex and the slice/view/elision reds fail identically on the clean tip \u2014 this branch's known 130-case set, not this record's"
     },
     "pin": "packages/compiler/test/oir-locals-ceiling.test.ts \u2014 the generated 2000-operation std/omap grid driver compiled through the real project pipeline: the constprop adoption declines with substrate-locals-ceiling naming main, the module instantiates, no live objects"
   }
 ,
   "caveats": [
-    "the machine rode concurrent lane load; absolute walls carry that label — the cap-on vs cap-off deltas are same-load A/B per cell, and the decision rests on the deltas and the slope, not the absolute walls",
+    "the machine rode concurrent job load; absolute walls carry that label — the cap-on vs cap-off deltas are same-load A/B per cell, and the decision rests on the deltas and the slope, not the absolute walls",
     "peak process MiB is the whole compile's; the substrate's own share is the column delta at the same size (no memory blow-up observed: +155..417 MiB at 16k-131k, +220 MiB at 262k)",
-    "master's tip (3d3f73632) carries a pre-existing red set in the oir rewrite suites (the length-tied counting-rename path fails 41 tests); the failure sets are byte-identical with and without the cure, and the cure's own pins pass — the reds belong to the merge that broke the rename path, not to this lane"
+    "master's tip (3d3f73632) carries a pre-existing red set in the oir rewrite suites (the length-tied counting-rename path fails 41 tests); the failure sets are byte-identical with and without the cure, and the cure's own pins pass — the reds belong to the merge that broke the rename path, not to this lever"
   ]
 }

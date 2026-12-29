@@ -8,7 +8,7 @@
     "baseCompiler": "built from the same tree BEFORE the change, snapshotted at /tmp/rcvlen-base/dist",
     "postCompiler": "built after, packages/compiler/dist"
   },
-  "machine": "M-series arm64 darwin, 12 cores; machine UNDER PARALLEL LOAD the whole session (10 agents; loadavg windows 44-143 on the captures, quiet bar 1.5) — every wall number here is provisional and the ratios (interleaved same-process, or same-window best-of) are the verdict, per the house convention",
+  "machine": "M-series arm64 darwin, 12 cores; machine UNDER PARALLEL LOAD the whole session (10 concurrent jobs; loadavg windows 44-143 on the captures, quiet bar 1.5) — every wall number here is provisional and the ratios (interleaved same-process, or same-window best-of) are the verdict, per the house convention",
   "engines": {
     "v8": "Node 26.15.0 in-process WebAssembly.instantiate",
     "wasmtime": "wasmtime 40.0.0 CLI spawns (-W unknown-imports-trap --invoke main), floor-subtracted"

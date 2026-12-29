@@ -93,7 +93,7 @@ Measured final-IR traffic (whole module, dup/drop counts without → with;
 untouched everywhere: a heap field COPY out of a surviving container is a
 real copy (moving it out would need the dying-container move, below).
 
-Wall A/B (10 parallel lanes on the machine; legs interleaved per round with
+Wall A/B (10 concurrent jobs on the machine; legs interleaved per round with
 rebuilds between, so both sides sample the same load; min-of-9 per leg,
 min-of-mins across 5 rounds; sizes dialed up so RC work is a visible fraction
 of the wall):

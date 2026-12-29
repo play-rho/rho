@@ -12,7 +12,7 @@
  * the constprop-flatten record's interleaved rounds: kernels timed whole per
  * side per round, the side order alternating per round, the fixed-kernel
  * calibration read per round with the 1-minute load beside it (the machine
- * runs many agent lanes concurrently; only within-record ratios are claims
+ * runs many concurrent jobs; only within-record ratios are claims
  * and absolute walls are floors). The claimed reading is the min-of-rounds
  * simd/scalar ratio per kernel, plus the kernel-only ratio by subtracting a
  * zero-rep base timed as a third interleaved side (fill + checksum + loop
@@ -539,7 +539,7 @@ const record = {
   kernel: "vec-coverage",
   date: new Date().toISOString().slice(0, 10),
   machine: `${osMod.cpus()[0]?.model ?? "unknown"} x ${osMod.cpus().length}`,
-  method: `lab/vec-coverage-ab.mjs — the vec-autovec A/B over the vectorizer's coverage: the same kernel compiled twice by this compiler (the len-bound spelling the pass fires on against the computed-count spelling it refuses), ${ROUNDS} interleaved rounds per config with the side order alternating and the fixed-kernel calibration read per round (the machine runs many agent lanes concurrently — only within-record min-of-rounds ratios are claims, absolute walls are floors); the zero-rep base (fill + checksum + loop entry) rides as a third interleaved side and the kernel-only ratio subtracts it; stdout bit-equality and live-objects==0 enforced per run; every kernel's SIMD-off build compiles clean with no window call`,
+  method: `lab/vec-coverage-ab.mjs — the vec-autovec A/B over the vectorizer's coverage: the same kernel compiled twice by this compiler (the len-bound spelling the pass fires on against the computed-count spelling it refuses), ${ROUNDS} interleaved rounds per config with the side order alternating and the fixed-kernel calibration read per round (the machine runs many concurrent jobs — only within-record min-of-rounds ratios are claims, absolute walls are floors); the zero-rep base (fill + checksum + loop entry) rides as a third interleaved side and the kernel-only ratio subtracts it; stdout bit-equality and live-objects==0 enforced per run; every kernel's SIMD-off build compiles clean with no window call`,
   calibration: {
     before: calibrationBefore,
     after: calibrationAfter,

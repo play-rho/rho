@@ -12,7 +12,7 @@
   "load_1m": 26.45,
   "load_15m": 76.44,
   "quiet": false,
-  "load_note": "TAKEN UNDER LOAD — the ten-lane machine was busy (load named above, calibration reading named above); the ONLY claims this record makes are the within-record ratio fields, and a quiet re-take should precede quoting any absolute wall",
+  "load_note": "TAKEN UNDER LOAD — the machine was busy with ten concurrent jobs (load named above, calibration reading named above); the ONLY claims this record makes are the within-record ratio fields, and a quiet re-take should precede quoting any absolute wall",
   "spawn_baseline_ms": 98.889,
   "exactness": {
     "all_variants_bit_exact_vs_replica": true,

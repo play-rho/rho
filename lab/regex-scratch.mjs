@@ -5,7 +5,7 @@
  * public call versus the Scratch carried on the Regex (compile builds it
  * once; every public call reuses it).
  *
- * The channel is allocation counts, never walls: the lanes share the
+ * The channel is allocation counts, never walls: sibling jobs share the
  * machine, and the churn shape the finding names (a fresh prog-x-slots
  * caps build plus five more arrays per isMatch/find/findAll) is exactly
  * what std/memory's allocator counters see, deterministically and

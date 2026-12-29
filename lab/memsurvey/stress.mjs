@@ -1,6 +1,6 @@
-// The complexity survey's stress driver (2026-12-23 lane).
+// The complexity survey's stress driver (2026-12-23).
 //
-// The machine is deliberately loaded (9 agents), so no wall-clock absolutes
+// The machine is deliberately loaded (9 concurrent jobs), so no wall-clock absolutes
 // are recorded here — only RELATIVE measurements: each candidate runs its two
 // input sizes back-to-back under the same load, and the verdict reads the
 // time RATIO between them (a quadratic site shows ratio >= 5x per 10x input;
@@ -75,7 +75,7 @@ function ratioRow(candidate, small, large) {
     ratioPer10x: Math.round((large.ms / small.ms) * 100) / 100,
     verdict:
       large.ms / small.ms >= 5 ? "SUPERLINEAR (quadratic candidate)" : "linear-band",
-    loadNote: "machine heavily loaded (9 agents); ratio of back-to-back runs, never an absolute",
+    loadNote: "machine heavily loaded (9 concurrent jobs); ratio of back-to-back runs, never an absolute",
   });
 }
 

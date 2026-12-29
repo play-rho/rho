@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * The link byte-assembly A/B (the optsurvey's row 6, lane perfopts2):
+ * The link byte-assembly A/B (the optsurvey's row 6):
  * `pruneLinkedModule` (packages/compiler/src/link.ts) assembles the
  * rewritten module through JS number[] builders pushed one byte at a time
  * (`out`/`codeOut`/`dataOut`/`abiOut`) and pays a final `new Uint8Array(out)`
  * copy. This probe A/Bs that shape against the dist's current
- * implementation (master's number[] shape BEFORE the lane's rewrite, the
+ * implementation (master's number[] shape BEFORE the rewrite, the
  * ByteWriter shape AFTER), on the survey's own workload shapes:
  *
  * - `forty` — the acceptance corpus exactly (packages/cli/test/link.test.mjs's
@@ -26,7 +26,7 @@
  *    processes: the smallest `--max-old-space-size` (1 MB granularity) the
  *    prune completes under, per side per case — a heap cap either holds or
  *    throws RangeError, no wall clock in the measurement.
- * 2b. HEAP DELTA (`--heap`, the linkwriter lane's tip re-run channel): each
+ * 2b. HEAP DELTA (`--heap`, the linkwriter tip's re-run channel): each
  *    side runs in an `--expose-gc` child that samples
  *    `process.memoryUsage().heapUsed` immediately around the prune call,
  *    `gc()` before every run, the min AND max delta over the runs recorded.
@@ -42,7 +42,7 @@
  *         [--heap-runs 9] [--provenance <text>]
  *
  * `--stage` tags the record (the before run happened on master's dist, the
- * after run on the lane's ByteWriter dist); both records merge into the
+ * after run on the changed ByteWriter dist); both records merge into the
  * canonical lab/results/linkbuf-ab.json. `--bisect` runs the child-process
  * heap bisection and `--heap` the heapUsed-delta children (both off by
  * default so a rerun is cheap). `--provenance` names the tree the run

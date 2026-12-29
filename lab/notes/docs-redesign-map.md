@@ -36,8 +36,7 @@ serves, named once:
   (§3.2 below).
 
 This file is census-clean by construction: it names files and laws, never
-a working-list item number, and it writes "the docsredesign lane" for its
-own branch so the census's work-lane pattern cannot read it.
+a working-list item number and never a work lane.
 
 ---
 
@@ -430,8 +429,8 @@ doc-drift's kernels leg, together with the note it pins (§3.1).
 
 ### 3.6 Order of operations (every drift pin green through the sequence)
 
-Precondition: the fleet's in-flight lanes have landed or the owner
-abandoned them; `pnpm build && pnpm test` green on master. (The cleanup
+Precondition: the in-flight work has landed or the owner
+abandoned it; `pnpm build && pnpm test` green on master. (The cleanup
 inventory owns the fleet list; two of its premises have already changed
 on master — the numerics consolidation landed, so the perf-system
 deletions it deferred are already done — and the readiness ledger's
@@ -535,7 +534,7 @@ re-applies as a diff. The patterns are the value:
    hashes, loads, ratios and verdicts untouched, and the harness method
    strings matched to their committed records so a re-run cannot regress
    the voice. Adopted: every re-voice in §3.2 touches only the voice;
-   no measured number, config shape or method changes on this lane.
+   no measured number, config shape or method changes in this redesign.
 4. **`1cb09a8c5` (on master) — the de-numbering wave.** Retired
    working-list numbers left tracked file names and every live pointer
    in ONE commit, because the repo's pointer-police (the walls ledger's

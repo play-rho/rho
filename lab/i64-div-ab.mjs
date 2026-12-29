@@ -181,8 +181,8 @@ const record = {
     `one compiler, the reduction's own off switch (strengthDivRemOpt: false) both sides; the legs interleave ` +
     `inside every round and the whole A/B repeats ${rounds} rounds, min across rounds the honest floor; every ` +
     `run's stdout must equal its opposite side's byte for byte (identity), and the wasm byte counts ride per ` +
-    `side. The pre-verdict runs (the magic multiply-high reduction ON, measured on the lane before its ` +
-    `removal) carried load 1m 117-195 — the external ffmpeg load riding the lane, named here; the ratios that ` +
+    `side. The pre-verdict runs (the magic multiply-high reduction ON, measured before its ` +
+    `removal) carried load 1m 117-195 — the external ffmpeg load riding the machine, named here; the ratios that ` +
     `decided the verdict cleared the noise by wide margins (2x-class), and the keep-or-remove line below is ` +
     `the item's law: kept only where it wins.`,
   kernels_builtin: results,
@@ -191,9 +191,9 @@ const record = {
   // non-power-of-two kernel now rides the native div on BOTH sides (the
   // switch's on side refuses them), so those rows read 1x by construction.
   // The PRE-verdict deciding numbers (the magic reduction ON vs the native
-  // OFF, measured on the lane before the removal) ride below.
+  // OFF, measured before the removal) ride below.
   pre_verdict_builtin: {
-    note: "the deciding runs, magic multiply-high reduction ON vs native OFF, min of 11 interleaved rounds, load 1m 117-195 named (the external ffmpeg load riding the lane); the 2x-class ratios clear that load's noise",
+    note: "the deciding runs, magic multiply-high reduction ON vs native OFF, min of 11 interleaved rounds, load 1m 117-195 named (the external ffmpeg load riding the machine); the 2x-class ratios clear that load's noise",
     "i64-div7-chained": { native_off_ms: 3.6, reduced_on_ms: 7.2, ratio: 2.01 },
     "i64-div7-throughput": { native_off_ms: 2.4, reduced_on_ms: 4.6, ratio: 1.94 },
     "i64-div8-chained": { native_off_ms: 3.1, reduced_on_ms: 3.1, ratio: 1.0 },

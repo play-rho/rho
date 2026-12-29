@@ -103,7 +103,7 @@ here):
 <the existing intro paragraph, with the preamble sentence rewritten to the
 shipped form>
 
-### Highlights            (ten bullets; a landing lane adds its bullet here)
+### Highlights            (ten bullets; each landing adds its bullet here)
 ### Language
 ### Std and libraries
 ### Toolchain and CLI
@@ -127,12 +127,12 @@ tree (the same commit that carries this note's branch). What moved and why:
   holds three (the engine-matrix composite; npm-first installation and
   end-user documentation; the website assessment). The header sentence now
   names all three and states that rows for the two new ones join the ledger
-  when the lanes landing them name what they owe the release — no gating
+  when the work landing them names what it owes the release — no gating
   judgment was made here. The website decision is on record
   ("Keep the website for 0.1.0"); the owner review its acceptance names
   is still the owner's.
 - **The engine-matrix composite row (I1) stays pending-lane in the ledger**
-  — the lane carrying it was still in flight at this writing. Marked
+  — the work carrying it was still in flight at this writing. Marked
   in-flight in this note, not flipped in the ledger: the row turns green
   when that merge lands and its evidence command passes.
 - **Re-run and re-entered with fresh dates**: the metadata gate (8 checks),
@@ -172,7 +172,7 @@ runbooks), `CONTRIBUTING.md` (the maintainer tarball rehearsal), the release
 workflow's header (the mechanized steps) and the readiness ledger (the
 per-row evidence). Each stage names the command that proves it.
 
-**Stage 0 — the tree.** Work on `master` after the lanes drain. The version
+**Stage 0 — the tree.** Work on `master` after the in-flight work lands. The version
 is already 0.1.0 everywhere (§1) — verify with
 `node --test tools/versions.test.mjs` (the metadata gate). Nothing bumps.
 
@@ -247,7 +247,7 @@ quiet-machine walls re-take before quoting performance numbers publicly.
 4. **The freeze gate's 14-day rule is flagged legacy by its own row** and
    awaits the first-release review (the ledger's owner row O7's list) — the
    runbook above executes it as-is; retiring or keeping it is the owner's.
-5. **The engine-matrix composite is in flight** (another lane carries it;
+5. **The engine-matrix composite is in flight** (another effort carries it;
    the ledger's I1 row stays pending-lane). The gates do not depend on it;
    the Firefox matrix cells publish from its first green run.
 6. **CONTRIBUTING's ten-tarball recipe covers 10 of 25 public packages by

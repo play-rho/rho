@@ -623,7 +623,7 @@
       ]
     },
     "gemm-24x24x24": {
-      "reason": "GO (the offset windows, the perfwin lane): matmulInto's inner j walk carries offset windows (out[oBase + j] += v * b[bBase + j]) over the parameter bound n \u2014 the offset admission widened it: loop-invariant bases, the per-receiver widened conjuncts (i + step <= len(Y) - base, gated by base >= 0), the runtime alignment guard ((oBase - bBase) mod 2 == 0 \u2014 true at every (i, p) here since n = 24 is even), and the stretch's dimension and product-form length guards now skipping their exit arms; the naive side's inner walk keeps its stride-24 p access (p * 24 + j \u2014 a counter multiple, refused this slice) so it stays scalar",
+      "reason": "GO (the offset windows): matmulInto's inner j walk carries offset windows (out[oBase + j] += v * b[bBase + j]) over the parameter bound n \u2014 the offset admission widened it: loop-invariant bases, the per-receiver widened conjuncts (i + step <= len(Y) - base, gated by base >= 0), the runtime alignment guard ((oBase - bBase) mod 2 == 0 \u2014 true at every (i, p) here since n = 24 is even), and the stretch's dimension and product-form length guards now skipping their exit arms; the naive side's inner walk keeps its stride-24 p access (p * 24 + j \u2014 a counter multiple, refused this slice) so it stays scalar",
       "checksum": "24.0",
       "reps": 60,
       "minMs": {

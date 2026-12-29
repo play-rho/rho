@@ -77,7 +77,7 @@ export function kernelByName(name) {
 }
 
 /**
- * The compute-kernel lane (the compute-kernel measurement row): the browser-compute
+ * The compute-kernel runner (the compute-kernel measurement row): the browser-compute
  * shapes the four numeric kernels above don't cover — FFT, image resize and
  * JSON parsing. Each exists twice over the same algorithm and the same
  * deterministic input generation (`lab/kernels/<name>.rho` and `.mjs`; no

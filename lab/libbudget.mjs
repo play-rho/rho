@@ -1,12 +1,12 @@
 /**
- * The library-experience lane: what a JS/TS consumer pays to load and call
+ * The library-experience survey: what a JS/TS consumer pays to load and call
  * a rho npm library, measured on the sample conversion library under
  * `lab/libbudget/convertlib/` (built with `rho build --lib`, the dynamic
  * shape — the artifact set the tree ships today; a standalone packaging
  * shape is not in this tree yet, and the record notes that state).
  * Committed record: `results/libbudget.json`.
  *
- * The lane's quantities, each the consumer's own experience:
+ * The record's quantities, each the consumer's own experience:
  *
  * - sizes — the artifact set's bytes, recorded as measured FACTS. The
  *   project does not chase byte sizes: no lever here targets a byte
@@ -59,7 +59,7 @@
  *
  * The sample library's README quotes this record: the measured section is
  * generated from the record (never hand-written) by `--readme`, and the
- * lane's test pins the committed README to the committed record.
+ * test pins the committed README to the committed record.
  *
  * Usage:
  *   pnpm build && node lab/libbudget.mjs                  # measure, write results/libbudget.json, regenerate the README's numbers
@@ -90,7 +90,7 @@ export const QUIET_LOADAVG_1M = 1.5;
 /** A quiet core answers within a few percent round to round; 1.5x is churn. */
 export const CHURN_FACTOR = 1.5;
 
-/** The calibration band this lane's dead-run guard borrows (calibration.ts). */
+/** The calibration band the dead-run guard borrows (calibration.ts). */
 const CALIBRATION_LOAD_FACTOR = 2.5;
 
 // --- The sample library's fixed shapes ---------------------------------------
@@ -122,7 +122,7 @@ const SHAPES = [
 
 /**
  * The lab's deterministic byte generator — the same 32-bit LCG the four
- * kernels and the compute lane use (`state = state * 1664525 + 1013904223`,
+ * kernels and the compute runner use (`state = state * 1664525 + 1013904223`,
  * bytes `(state >> 16) & 0xFF`), spelled with Math.imul so every host
  * lands the same bits; `(x >> 16) & 0xFF` equals `(x >>> 16) & 0xFF`
  * because the mask reads bits 16..23 either way.
@@ -183,7 +183,7 @@ export function gateDecision({ calibration, loadavg1m, force = false }) {
       message:
         `machine not quiet (calibration ${calibration.ratio.toFixed(2)}x — the fixed kernel read ` +
         `${calibration.observedMs.toFixed(1)}ms against its ${calibration.referenceMs.toFixed(1)}ms quiet reference, ` +
-        `over the ${CALIBRATION_LOAD_FACTOR}x band) — a uniformly slow clock biases every wall this lane reads, ` +
+        `over the ${CALIBRATION_LOAD_FACTOR}x band) — a uniformly slow clock biases every wall this gate reads, ` +
         `so nothing is measured or asserted and nothing was written; no flag forces past this guard ` +
         `(if this machine class is genuinely slower, re-measure CALIBRATION_REFERENCE_MS in the compiler's calibration.ts)`,
     };
@@ -195,7 +195,7 @@ export function gateDecision({ calibration, loadavg1m, force = false }) {
     message:
       `machine not quiet (calibration ${calibration.ratio.toFixed(2)}x, load ${loadavg1m.toFixed(2)})` +
       ` — the quiet bar is calibration inside its ${CALIBRATION_LOAD_FACTOR}x band AND load < ${QUIET_LOADAVG_1M.toFixed(2)}` +
-      ` (notes/wall-measurement-recipe.md); this lane asserts wall-clock only on a quiet machine, ` +
+      ` (notes/wall-measurement-recipe.md); this gate asserts wall-clock only on a quiet machine, ` +
       `so it skips here by name and nothing was written; --force forces past the load bar, never past the calibration band`,
   };
 }
@@ -213,7 +213,7 @@ async function readGate(force) {
  * `churn` re-check rounds whose min must stay within CHURN_FACTOR of the
  * batch min (background load only ever inflates a reading, so the min is
  * the estimator and the re-check is the guard). The verdict is recorded
- * beside every wall this lane writes.
+ * beside every wall this harness writes.
  */
 function timedRounds(run, { warmup = 3, rounds = 9, churn = 3 } = {}) {
   for (let i = 0; i < warmup; i++) run();
@@ -325,7 +325,7 @@ async function buildCoreModule(work) {
  * The single-file bundle variant: the package's own glue with its
  * sibling-file loader tail replaced by an embedded-base64 reader — the
  * shape an inlining bundler produces. String surgery on the generated
- * tail, whose shape this lane pins; a drift fails the run loudly.
+ * tail, whose shape this record pins; a drift fails the run loudly.
  */
 function buildEmbeddedGlue(glueText, wasmBytes, outPath) {
   const tailStart = glueText.indexOf("async function __rhoLoadPackageBytes(url) {");
@@ -896,7 +896,7 @@ async function nodeKernelLeg(pkgDir, { rounds = 9 } = {}) {
  */
 async function measure({ out, force }) {
   // The dead-run guard: a uniformly slow calibration clock biases every
-  // wall this lane reads, so the run refuses on one and no flag carries
+  // wall this gate reads, so the run refuses on one and no flag carries
   // it past. A merely busy machine is the loaded-era recipe's case: the
   // run proceeds, records the refusal reading in the gate section, and
   // labels its numbers in load_note (the walls-ledger re-take replaces
@@ -1546,7 +1546,7 @@ export function readmeNumbers(record) {
   const L = [];
   const c = record.cold_start;
   const k = record.kernel;
-  L.push(`Every number here is generated from the lane's committed record (\`lab/results/${record.date ? "libbudget" : "libbudget"}.json\`, ${record.date}) — never hand-written; regenerate with \`node lab/libbudget.mjs --readme\`. ${record.load_note}`);
+  L.push(`Every number here is generated from the committed record (\`lab/results/${record.date ? "libbudget" : "libbudget"}.json\`, ${record.date}) — never hand-written; regenerate with \`node lab/libbudget.mjs --readme\`. ${record.load_note}`);
   L.push("");
   L.push("Sizes (measured facts, not targets — the project does not chase byte sizes):");
   L.push("");
@@ -1600,7 +1600,7 @@ export function readmeNumbers(record) {
   return L.join("\n");
 }
 
-/** Replace the README's generated section (between the lane's markers). */
+/** Replace the README's generated section (between its markers). */
 export function regenerateReadme(readmeText, section) {
   const begin = "<!-- generated:libbudget begin -->";
   const end = "<!-- generated:libbudget end -->";
@@ -1697,8 +1697,8 @@ async function main() {
   }
 }
 
-// The lane's script is also a library of its pure pieces (the gate
-// decision, the budget verdicts, the README generation) — the lane's test
+// The script is also a library of its pure pieces (the gate
+// decision, the budget verdicts, the README generation) — the test
 // imports them, so the run starts only when this file IS the entry point.
 const isMain = process.argv[1] !== undefined && pathToFileURL(process.argv[1]).href === import.meta.url;
 if (isMain) await main();

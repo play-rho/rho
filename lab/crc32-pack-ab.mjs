@@ -26,7 +26,7 @@
  *              generated multi-MB project, stdout identical per pair.
  *
  * The OLD side is the pristine build of the pre-change tree snapshotted at
- * lab/.packcrc-old-dist (untracked, gitignored); the lane's only runtime
+ * lab/.packcrc-old-dist (untracked, gitignored); the only runtime
  * change on this path is zip.ts, so the era dist rides the current tree's
  * compiler/runtime unchanged. To rebuild the snapshot: build the tree
  * before editing zip.ts and copy packages/cli/{dist,std,rho-libs} over the

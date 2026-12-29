@@ -176,7 +176,7 @@ that produced the bars.
 Three facts the first runs surfaced, each one the guard law doing its job:
 
 1. **A FLAG must be re-measured quiet before believing — observed, not
-   hypothetical.** The first full run rode loadavg ~55 (other lanes on
+   hypothetical.** The first full run rode loadavg ~55 (other jobs on
    the machine) and flagged `compute/json` at 2.16x its bar (fresh
    66.18ms vs bar 30.67ms, the fresh churn guard green); the quiet
    re-run (calibration 1.00x, load 20.8→15.8) measured the same kernel
