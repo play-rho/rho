@@ -333,7 +333,16 @@ return class extends Base {
           ownerBindings,
           ownParams: method.typeParams ?? [],
           instanceType: instance,
-          mangleBase: `${inst.base}__${methodName}`,
+          // The mangled base carries the receiver's CONCRETE spelling, not
+          // the bare container name: one body per distinct instantiation
+          // means the owner bindings ride the key, exactly as a generic
+          // struct's own methods ride `instance.def.name` (`Array[i32]__map`
+          // and `Array[string]__map` are two instances, never one — a bare
+          // `Array__map` keyed the second call onto the first's body and
+          // type-checked the call site against a signature whose element
+          // type belonged to the other instantiation, so the compiled reads
+          // strode by the wrong element).
+          mangleBase: `${typeName(instance)}__${methodName}`,
           displayKey: typeName(instance),
           originLabel: `ext[${(ext.typeParams ?? []).join(", ")}] ${inst.base}[${(ext.typeParams ?? []).join(", ")}]`,
         };
@@ -1140,7 +1149,12 @@ return class extends Base {
     });
 
     const key = typeName(instance);
-    const mangled = `${base}__${methodName}`;
+    // The mangled name rides the receiver's CONCRETE spelling, exactly as
+    // the generic materialization's does: `Array[i32]__second` and
+    // `Array[string]__second` are two bodies — a bare `Array__second`
+    // returned the first instantiation's signature to the second call site
+    // and the reads ran under the wrong element type.
+    const mangled = `${key}__${methodName}`;
     const existing = this.materializedMethod(mangled, key, methodName, method.nameSpan);
     if (existing !== undefined) return existing;
 
