@@ -90,3 +90,56 @@ parameter-write protection. What stayed out, and why:
   keeps `omapInsert`'s copy-per-insert array rebuild by design (the
   persistent-map law: the old map stays valid). If a cure lands later it
   takes its own entry with its committed record.
+
+## The third sweep — the landings after the second sweep's merge
+
+Every landing on the tip after the second sweep's merge was re-judged
+against its own merge commit. Landed as entries: the bounds window
+proofs' widening (the zip mixed window, the mirrored descending window,
+the non-zero constant seed, the stability walk's start at the length
+read, the step law restored — one Changed entry naming which loops
+compile without per-element checks and which keep them), the loop
+taxes' cures (the field-path binding and the generic-leaf borrow inline,
+one Changed entry over the committed taxes record), the disposal walk's
+jump table (Changed, over its A/B record), the orphan prune's dead
+integer division, the flat-boundary tag mint, the escape chain's false
+E0900 and the regex emitter's depth cost (Fixed), and the cooling-plate
+showcase (Added; the catalog's science group). The none oracle's
+narrow-cast cure entered itself at its own merge and is not duplicated.
+What stayed out, and why:
+
+- **The verifier snapshots cure** — compile-side only: the whole
+  pipeline rides 0.90–1.02x across its agreeing runs (noise) with every
+  module hash identical and the diagnostics deep-equal, and the
+  verifier's internal leg has no reader-statable wall. Nothing a reader
+  gets.
+- **The vectorizer's remark honesty** — the false `vectorized` remark
+  rode the emission-bail path, unreachable while the pass's plan
+  invariants hold, so no artifact a build emits ever carried the lie;
+  the refusal reasons' new run legs are test-only. No reader-observable
+  change.
+- **The differential-gate oracle re-takes and the differential matrix**
+  — recorded faces re-taken at a moved tree (the base retake, the
+  OIR-parity re-take, the parity successor face, the 349-program
+  matrix), internal tooling and evidence; the facts a reader gets are
+  unchanged.
+- **The 2000-seed campaign's findings file and the harness evidence
+  preservation** — internal tooling and records; the campaign's two
+  compiler findings cure at root inside the bounds entry, and the
+  campaign's own class tally rides the harness.
+- **The examples' freshness pass** — twenty showcased files re-spelled
+  to the current forms and four showcase gaps closed inside existing
+  examples, every showcased feature its own entry already carries; no
+  new surface. The cooling-plate example that closes the ndarray gap
+  takes its own Added entry.
+- **The measurement legs** — the numerical census's stated-absence law,
+  the census threads leg, the range-parallel arms' staged legs and the
+  generated pass table: tooling, records and internal pages.
+- **The sourcemap planner's marker-call crossing** — planner internals
+  with no reader-statable behavior change; parked inside the same merge
+  that carried the orphan-prune cure.
+- **The voice waves and record re-homes** — the four cut-prep merges,
+  the re-voice merge, the byte-identity fixture re-takes, the
+  walls-ledger rows, the schema note fix and the recorded-faces halves
+  of the health merge: records and prose; the facts a reader gets are
+  unchanged.
