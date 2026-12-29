@@ -2942,6 +2942,21 @@ export class RcVerifier {
               this.state.set(k, mergeSlotState(v, this.state.get(k)));
             }
           }
+          return;
+        }
+        if (res.terminated) {
+          // The body's every path left through a terminator — a `return`, a
+          // trapping call's `unreachable` term, a loop jump: no `br` to the
+          // continuation ever fires, so control never lands after the block
+          // and the enclosing frame terminates too (the same law the
+          // always-terminating loop body carries above). The residual tail
+          // the lowerer spells after the scope — a dead match arm's carrier
+          // reads — is unreachable code: the walked map keeps its reads
+          // unrefused, exactly the always-terminating loop's entry-state
+          // restore. Without this branch a trap-ended scope (an arm whose
+          // `dead` helper traps before its carrier store) refused the
+          // residual's carrier read as consumed-before-initialization.
+          parent.terminated = true;
         }
         return;
       }
