@@ -1,0 +1,726 @@
+{
+ "schema": "rho-numcure/1",
+ "record": "numcure-cmath",
+ "date": "2026-12-30",
+ "machine": "localhost arm64 Apple M4 Pro 12 cores",
+ "loadAverageAtStart": "3.87 6.84 10.78",
+ "baselines": {
+  "compiler": "@play-rho/compiler workspace",
+  "wasmtime": {
+   "version": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)",
+   "flags": "wasmtime run (the census's clocked protocol)"
+  }
+ },
+ "method": "lab/numcure-ab.mjs with the two kernels states identical (the same tree twice) \u2014 an honest both-build reading of the cmath family's acceleration pair per row per engine, interleaved rotated rounds, min of rounds, the calibration guard between rounds. The wasmtime legs ride the runner's corrected clock seam: the census's clockedDriverSource assembles the 64-bit WASI monotonic timestamp as high * 2^32 + (low as i64), the low word SIGN-extended, so every arm whose clocked run crosses 2^31 ns of process time assembles a negative timestamp and prints a negative ms (measured: rawT0=111792, rawT1=-2124650504, the low word 2170316792 \u2014 the magnitude and packInto scalar arms all read negative in the census and in the pilots, 20 of 20 long spawns negative in the probe). The runner masks the low word to its unsigned width; the readings below are the census protocol's own, corrected. The census re-take needs the same one-line cure in lab/numerics/harness.mjs (read-only for this lane).",
+ "rows": {
+  "kernels/cmath.magnitudeIntoC128-f64": {
+   "shape": "n=4096",
+   "v8": {
+    "reps": 400,
+    "checksum": "ck=4611686018427387904",
+    "minMs": {
+     "old-kernels": 40.7962,
+     "new-kernels": 40.4553,
+     "old-scalar": 1279.7642,
+     "new-scalar": 1275.9334
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 40.79616699999997,
+       "new-kernels": 41.020500000000084,
+       "old-scalar": 1295.291166,
+       "new-scalar": 1275.9333750000005
+      },
+      "calibration": {
+       "ratio": 1.0008542499999749,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "new-kernels": 40.455291999999645,
+       "old-scalar": 1279.764166,
+       "new-scalar": 1281.3001249999998,
+       "old-kernels": 40.93724999999904
+      },
+      "calibration": {
+       "ratio": 0.9138384999999971,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "old-scalar": 1286.4550839999993,
+       "new-scalar": 1282.6066250000003,
+       "old-kernels": 40.92566699999952,
+       "new-kernels": 40.91045900000063
+      },
+      "calibration": {
+       "ratio": 0.9881771249999929,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 400,
+    "checksum": "ck=4611686018427387904",
+    "minMs": {
+     "old-kernels": 45.082,
+     "new-kernels": 44.648,
+     "old-scalar": 2211.084,
+     "new-scalar": 2199.546
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 45.4765,
+       "new-kernels": 45.720208,
+       "old-scalar": 2222.081875,
+       "new-scalar": 2199.545667
+      }
+     },
+     {
+      "ms": {
+       "new-kernels": 44.648208,
+       "old-scalar": 2211.084167,
+       "new-scalar": 2216.083792,
+       "old-kernels": 45.08175
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "v8": {
+     "acceleration": 31.5393
+    },
+    "wasmtime": {
+     "acceleration": 49.2642
+    }
+   },
+   "verdict": "acceleration holds on both engines (the census's wasmtime miss was the clock seam)"
+  },
+  "kernels/cmath.magnitudeIntoC64-f32": {
+   "shape": "n=4096",
+   "v8": {
+    "reps": 400,
+    "checksum": "ck=4440996184064",
+    "minMs": {
+     "old-kernels": 41.6459,
+     "new-kernels": 40.865,
+     "old-scalar": 1295.9176,
+     "new-scalar": 1297.9447
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 41.64587499999834,
+       "new-kernels": 42.15770799999882,
+       "old-scalar": 1309.1930410000023,
+       "new-scalar": 1297.944707999999
+      },
+      "calibration": {
+       "ratio": 0.9668593749997854,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "new-kernels": 40.86504200000127,
+       "old-scalar": 1295.9175829999986,
+       "new-scalar": 1309.7249999999985,
+       "old-kernels": 41.67250000000058
+      },
+      "calibration": {
+       "ratio": 1.0406041250003,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "old-scalar": 1308.3011249999981,
+       "new-scalar": 1303.835665999999,
+       "old-kernels": 41.87854200000584,
+       "new-kernels": 41.83400000000256
+      },
+      "calibration": {
+       "ratio": 1.011666625000089,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 400,
+    "checksum": "ck=4440996184064",
+    "minMs": {
+     "old-kernels": 49.88,
+     "new-kernels": 48.609,
+     "old-scalar": 2245.498,
+     "new-scalar": 2226.237
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 50.2135,
+       "new-kernels": 48.609458,
+       "old-scalar": 2245.498,
+       "new-scalar": 2226.237375
+      }
+     },
+     {
+      "ms": {
+       "new-kernels": 51.180791,
+       "old-scalar": 2249.879333,
+       "new-scalar": 2252.038959,
+       "old-kernels": 49.880209
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "v8": {
+     "acceleration": 31.7618
+    },
+    "wasmtime": {
+     "acceleration": 45.7989
+    }
+   },
+   "verdict": "acceleration holds on both engines (the census's wasmtime miss was the clock seam)"
+  },
+  "kernels/cmath.magnitudeC128-f64": {
+   "shape": "n=4096",
+   "v8": {
+    "reps": 400,
+    "checksum": "ck=4611686018427387904",
+    "minMs": {
+     "old-kernels": 41.4678,
+     "new-kernels": 41.4089,
+     "old-scalar": 1309.7115,
+     "new-scalar": 1304.2717
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 41.488916000000245,
+       "new-kernels": 41.40887500000008,
+       "old-scalar": 1311.5701249999997,
+       "new-scalar": 1317.5907500000003
+      },
+      "calibration": {
+       "ratio": 0.9947552500000256,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "new-kernels": 41.89391700000033,
+       "old-scalar": 1309.711542,
+       "new-scalar": 1304.2717499999999,
+       "old-kernels": 41.82462499999929
+      },
+      "calibration": {
+       "ratio": 0.9987761250000631,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "old-scalar": 1318.1343749999996,
+       "new-scalar": 1318.8256659999988,
+       "old-kernels": 41.46783300000061,
+       "new-kernels": 41.47595900000124
+      },
+      "calibration": {
+       "ratio": 1.0019322499999817,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 400,
+    "checksum": "ck=4611686018427387904",
+    "minMs": {
+     "old-kernels": 46.282,
+     "new-kernels": 45.823,
+     "old-scalar": 2250.873,
+     "new-scalar": 2246.061
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 46.281583,
+       "new-kernels": 46.916042,
+       "old-scalar": 2250.873292,
+       "new-scalar": 2246.061375
+      }
+     },
+     {
+      "ms": {
+       "new-kernels": 45.822541,
+       "old-scalar": 2262.337417,
+       "new-scalar": 2254.072458,
+       "old-kernels": 46.725791
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "v8": {
+     "acceleration": 31.4974
+    },
+    "wasmtime": {
+     "acceleration": 49.016
+    }
+   },
+   "verdict": "acceleration holds on both engines (the census's wasmtime miss was the clock seam)"
+  },
+  "kernels/cmath.phaseIntoC128-f64": {
+   "shape": "n=4096",
+   "v8": {
+    "reps": 400,
+    "checksum": "ck=-7917410315110612992",
+    "minMs": {
+     "old-kernels": 72.6898,
+     "new-kernels": 72.3993,
+     "old-scalar": 13.2823,
+     "new-scalar": 13.3084
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 72.9900000000016,
+       "new-kernels": 72.39929100000154,
+       "old-scalar": 13.686125000000175,
+       "new-scalar": 13.731166999998095
+      },
+      "calibration": {
+       "ratio": 1.005937499999618,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "new-kernels": 72.76537500000268,
+       "old-scalar": 13.28229199999987,
+       "new-scalar": 13.308415999999852,
+       "old-kernels": 72.91249999999854
+      },
+      "calibration": {
+       "ratio": 1.0272394999997232,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "old-scalar": 14.17754199999763,
+       "new-scalar": 13.443167000001267,
+       "old-kernels": 72.68983300000036,
+       "new-kernels": 72.76258400000006
+      },
+      "calibration": {
+       "ratio": 1.025760375000118,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 400,
+    "checksum": "ck=-7917410315110612992",
+    "minMs": {
+     "old-kernels": 71.984,
+     "new-kernels": 72.481,
+     "old-scalar": 11.788,
+     "new-scalar": 11.635
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 71.984375,
+       "new-kernels": 72.602375,
+       "old-scalar": 11.787625,
+       "new-scalar": 11.738292
+      }
+     },
+     {
+      "ms": {
+       "new-kernels": 72.481167,
+       "old-scalar": 12.04025,
+       "new-scalar": 11.635209,
+       "old-kernels": 72.919375
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "v8": {
+     "acceleration": 0.1838
+    },
+    "wasmtime": {
+     "acceleration": 0.1605
+    }
+   },
+   "verdict": "genuinely misses on both engines (the transcription law's own cost)"
+  },
+  "kernels/cmath.phaseC128-f64": {
+   "shape": "n=4096",
+   "v8": {
+    "reps": 400,
+    "checksum": "ck=-7917410315110612992",
+    "minMs": {
+     "old-kernels": 73.5464,
+     "new-kernels": 73.6211,
+     "old-scalar": 13.8925,
+     "new-scalar": 14.038
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 74.04750000000058,
+       "new-kernels": 73.62108400000216,
+       "old-scalar": 14.164749999999913,
+       "new-scalar": 14.09100000000035
+      },
+      "calibration": {
+       "ratio": 1.0264896250000675,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "new-kernels": 74.05879100000311,
+       "old-scalar": 14.088707999999315,
+       "new-scalar": 14.037958000000799,
+       "old-kernels": 73.72958400000061
+      },
+      "calibration": {
+       "ratio": 1.0355363749999924,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "old-scalar": 13.89245800000208,
+       "new-scalar": 14.167083000000275,
+       "old-kernels": 73.54641599999741,
+       "new-kernels": 74.23241599999892
+      },
+      "calibration": {
+       "ratio": 1.0413281249998363,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 400,
+    "checksum": "ck=-7917410315110612992",
+    "minMs": {
+     "old-kernels": 73.562,
+     "new-kernels": 73.707,
+     "old-scalar": 12.213,
+     "new-scalar": 12.326
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 73.810542,
+       "new-kernels": 73.707334,
+       "old-scalar": 12.213208,
+       "new-scalar": 12.427083
+      }
+     },
+     {
+      "ms": {
+       "new-kernels": 74.495083,
+       "old-scalar": 12.270459,
+       "new-scalar": 12.325916,
+       "old-kernels": 73.56175
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "v8": {
+     "acceleration": 0.1907
+    },
+    "wasmtime": {
+     "acceleration": 0.1672
+    }
+   },
+   "verdict": "genuinely misses on both engines (the transcription law's own cost)"
+  },
+  "kernels/cmath.magnitudeC64-f32": {
+   "shape": "n=4096",
+   "v8": {
+    "reps": 400,
+    "checksum": "ck=4440996184064",
+    "minMs": {
+     "old-kernels": 41.916,
+     "new-kernels": 41.9154,
+     "old-scalar": 1305.9958,
+     "new-scalar": 1306.8787
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 41.98999999999796,
+       "new-kernels": 41.99475000000166,
+       "old-scalar": 1319.858583000001,
+       "new-scalar": 1311.6439999999966
+      },
+      "calibration": {
+       "ratio": 1.0387968750001164,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "new-kernels": 41.91541699999652,
+       "old-scalar": 1305.9958330000009,
+       "new-scalar": 1307.0509999999995,
+       "old-kernels": 41.985458000002836
+      },
+      "calibration": {
+       "ratio": 1.0311406249993524,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "old-scalar": 1306.9449170000007,
+       "new-scalar": 1306.8787080000038,
+       "old-kernels": 41.91595799999777,
+       "new-kernels": 42.01391699999658
+      },
+      "calibration": {
+       "ratio": 1.0215365000003658,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 400,
+    "checksum": "ck=4440996184064",
+    "minMs": {
+     "old-kernels": 49.502,
+     "new-kernels": 49.105,
+     "old-scalar": 2234.061,
+     "new-scalar": 2215.063
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 49.659542,
+       "new-kernels": 49.357875,
+       "old-scalar": 2234.061125,
+       "new-scalar": 2215.062667
+      }
+     },
+     {
+      "ms": {
+       "new-kernels": 49.10525,
+       "old-scalar": 2251.436583,
+       "new-scalar": 2234.479292,
+       "old-kernels": 49.502291
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "v8": {
+     "acceleration": 31.179
+    },
+    "wasmtime": {
+     "acceleration": 45.1087
+    }
+   },
+   "verdict": "acceleration holds on both engines (the census's wasmtime miss was the clock seam)"
+  },
+  "kernels/cmath.phaseIntoC64-f32": {
+   "shape": "n=4096",
+   "v8": {
+    "reps": 400,
+    "checksum": "ck=4348939448320",
+    "minMs": {
+     "old-kernels": 73.164,
+     "new-kernels": 73.26,
+     "old-scalar": 13.1413,
+     "new-scalar": 13.2937
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 73.5399999999936,
+       "new-kernels": 73.33829100000003,
+       "old-scalar": 13.448624999997264,
+       "new-scalar": 13.431165999994846
+      },
+      "calibration": {
+       "ratio": 1.0237812499999563,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "new-kernels": 73.26004199999443,
+       "old-scalar": 13.141332999999577,
+       "new-scalar": 13.360541000001831,
+       "old-kernels": 73.49412500000471
+      },
+      "calibration": {
+       "ratio": 1.0293958750007732,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "old-scalar": 13.309124999999767,
+       "new-scalar": 13.293666999998095,
+       "old-kernels": 73.16404099999636,
+       "new-kernels": 73.59304200000042
+      },
+      "calibration": {
+       "ratio": 1.0261614999999438,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 400,
+    "checksum": "ck=4348939448320",
+    "minMs": {
+     "old-kernels": 73.986,
+     "new-kernels": 74.002,
+     "old-scalar": 11.582,
+     "new-scalar": 11.702
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 74.158,
+       "new-kernels": 74.376625,
+       "old-scalar": 11.581625,
+       "new-scalar": 11.737083
+      }
+     },
+     {
+      "ms": {
+       "new-kernels": 74.002417,
+       "old-scalar": 12.112,
+       "new-scalar": 11.702125,
+       "old-kernels": 73.985541
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "v8": {
+     "acceleration": 0.1815
+    },
+    "wasmtime": {
+     "acceleration": 0.1581
+    }
+   },
+   "verdict": "genuinely misses on both engines (the transcription law's own cost)"
+  },
+  "kernels/cmath.phaseC64-f32": {
+   "shape": "n=4096",
+   "v8": {
+    "reps": 400,
+    "checksum": "ck=4348939448320",
+    "minMs": {
+     "old-kernels": 74.5249,
+     "new-kernels": 74.4963,
+     "old-scalar": 14.2289,
+     "new-scalar": 13.9131
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 74.71850000000268,
+       "new-kernels": 74.8347500000018,
+       "old-scalar": 14.799375000002328,
+       "new-scalar": 14.03612499999872
+      },
+      "calibration": {
+       "ratio": 1.0274166250001144,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "new-kernels": 74.65762499999983,
+       "old-scalar": 14.238124999996217,
+       "new-scalar": 14.372957999999926,
+       "old-kernels": 74.72970799999894
+      },
+      "calibration": {
+       "ratio": 1.0365261249999094,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "old-scalar": 14.228917000000365,
+       "new-scalar": 13.913124999999127,
+       "old-kernels": 74.5248750000028,
+       "new-kernels": 74.49633399999584
+      },
+      "calibration": {
+       "ratio": 1.0076197500002309,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 400,
+    "checksum": "ck=4348939448320",
+    "minMs": {
+     "old-kernels": 74.296,
+     "new-kernels": 74.974,
+     "old-scalar": 12.21,
+     "new-scalar": 12.673
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 74.29575,
+       "new-kernels": 75.22825,
+       "old-scalar": 12.292834,
+       "new-scalar": 12.673209
+      }
+     },
+     {
+      "ms": {
+       "new-kernels": 74.973541,
+       "old-scalar": 12.210084,
+       "new-scalar": 13.53125,
+       "old-kernels": 74.425666
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "v8": {
+     "acceleration": 0.1868
+    },
+    "wasmtime": {
+     "acceleration": 0.169
+    }
+   },
+   "verdict": "genuinely misses on both engines (the transcription law's own cost)"
+  }
+ },
+ "findings": [
+  "The four magnitude rows' acceleration floors HOLD on both engines once the clock seam is corrected: 31.2x-31.5x on V8, 45.1x-49.0x on wasmtime (the census's wasmtime legs read negative \u2014 the clock seam, not a kernel fact; the V8 legs held all along at 17.7-23.7x in the committed record, 31.2-31.5x here). No cure needed; the wasmtime verdicts below are the honest readings the re-take should carry.",
+  "The four phase rows genuinely miss on both engines (0.158x-0.191x): the lane transcription calls mathsimd's atan2 transcription \u2014 bit-identity pins it to the scalar algorithm's operations in the scalar's order \u2014 and the transcription is ~5.5x slower per element than std/math's atan2. The C64 arm already computes two elements per call (the interleaved lane shape) and still reads 0.16-0.19x, so the honest best case is measured, not hypothetical. Unreachable under the transcription law.",
+  "The sixteen elementwise rows (neg/conjugate/realScale/mul/mac, C128 and C64, Into and allocating) are unreachable under the language's current lane surface: both arms run at L1 bandwidth (the Into rows' scalar and kernels arms read 0.92x-1.04x of each other \u2014 1.44ms vs 1.56ms per pass at n=4096, ~2.6 cycles per 16-byte element), the C128 lane window holds ONE complex element so per-element window assembly (splat + withLane + two lane extracts + the struct store) costs more than the op itself, and the C64 window's two-element amortization is eaten by the same assembly. The missing primitive is a whole-window load/store over struct-element arrays (a raw array-address primitive beside raw.bytesPtr, or typed window loads at struct row widths) \u2014 with it, mul/mac reach ~2x honestly; without it the 2.5x bar has no honest spelling. The rows stay miss with their filed gaps."
+ ]
+}

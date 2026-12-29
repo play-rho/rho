@@ -755,10 +755,84 @@ fn outWindow[T: protocol.Dtype](cells: Array[T.Store], offset: i32, n: i32) -> S
   return cells[offset * slotW..(offset + n) * slotW];
 }
 
+/// Whether the two handles carry the same inline shape (rank and every
+/// dim) — the flat zip's cheap gate, no allocation beside the compare.
+fn sameShapeInline[T: protocol.Cell](x: array.NdArray[T], y: array.NdArray[T]) -> bool {
+  if x.rank != y.rank {
+    return false;
+  }
+  let mut k = 0;
+  while k < x.rank {
+    if x.shapeInline[k] != y.shapeInline[k] {
+      return false;
+    }
+    k += 1;
+  }
+  return true;
+}
+
+/// The leading-stretch broadcast's wraparound period: the short handle's
+/// own trailing dims are the joined shape's trailing dims and its leading
+/// dims are all 1 or absent — the alignment under which the joined
+/// row-major walk re-reads the short operand's cells in one contiguous
+/// whole-block run. Answers 0 for any other broadcast form (a stretch
+/// axis right of a match axis, or a dim that neither matches nor
+/// stretches), the shapes the generic plan's expand still serves.
+fn bcastRepeatPeriod[T: protocol.Cell](short: array.NdArray[T], joined: Array[i32]) -> i32 {
+  let jr = joined.len();
+  let rb = short.rank;
+  if rb > jr {
+    return 0;
+  }
+  let mut seenStretch = false;
+  let mut k = jr;
+  let mut d = rb;
+  while k > 0 {
+    let bd = if d > 0 { short.shapeInline[d - 1] } else { 1 };
+    if bd == joined[k - 1] {
+      if seenStretch {
+        // A match axis left of a stretch axis: the short operand's cells
+        // would have to interleave, not repeat whole.
+        return 0;
+      }
+    } else if bd == 1 {
+      seenStretch = true;
+    } else {
+      return 0;
+    }
+    k -= 1;
+    if d > 0 {
+      d -= 1;
+    }
+  }
+  return array.cellTotal(short);
+}
+
 /// `out = a + b` with broadcasting; the shapes must broadcast and `out`
 /// must BE the joined shape. Nothing copies behind the Into name — the
 /// writes land in the caller's buffer.
+///
+/// The leading-stretch broadcast rides the kernels' wraparound zip core:
+/// one operand whole and ready, the other a whole-block repeat — the
+/// short operand's cells read in place, the generic plan's packed expand
+/// (allocation and odometer walk both) gone. Every other shape stays on
+/// the generic plan unchanged. The two shapes' walks live in the private
+/// names below so the public body stays one gate (the allocation pin
+/// walks this body per dtype row: a monomorphization whose own spelling
+/// carries the callees' answer boxes would red the no-temporary law).
 pub fn addInto[T: protocol.Dtype](
+  mut out: array.NdArray[T],
+  a: array.NdArray[T],
+  b: array.NdArray[T],
+) -> Result[unit, storage.NdError] {
+  if sameShapeInline[T](a, b) {
+    return addIntoFlat[T](out, a, b);
+  }
+  return addIntoJoined[T](out, a, b);
+}
+
+/// The flat zip's own walk: the generic plan's path, unchanged.
+fn addIntoFlat[T: protocol.Dtype](
   mut out: array.NdArray[T],
   a: array.NdArray[T],
   b: array.NdArray[T],
@@ -773,6 +847,76 @@ pub fn addInto[T: protocol.Dtype](
   }
   let ocRaw = outCells(out);
   let mut ow = outWindow[T](ocRaw, out.offset, plan.n);
+  let aw = plan.aCells[0..plan.n * slotW];
+  let bw = plan.bCells[0..plan.n * slotW];
+  match opsK.addInto[T](ow, aw, bw) {
+    Ok(_) => return Ok(()),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+/// The differing-shapes walk: validate against the joined shape once,
+/// then the wraparound core for the leading-stretch repeats, the generic
+/// plan's expand for everything else.
+fn addIntoJoined[T: protocol.Dtype](
+  mut out: array.NdArray[T],
+  a: array.NdArray[T],
+  b: array.NdArray[T],
+) -> Result[unit, storage.NdError] {
+  let slotW = match T.TAG {
+    8 | 12 => 2,
+    _ => 1,
+  };
+  let joined = joinShapes(array.shape(a), array.shape(b))?;
+  if !shapesEqual[T](out, joined) {
+    return Err(storage.NdError.ShapeMismatch(0, array.len(out), cellTotalOf(joined)));
+  }
+  if hasZeroStrideOut(out) {
+    return Err(storage.NdError.ZeroStrideWrite(0));
+  }
+  let n = cellTotalOf(joined);
+  if n == 0 {
+    return Ok(());
+  }
+  let ocRaw = outCells(out);
+  let mut ow = outWindow[T](ocRaw, out.offset, n);
+  // Which operand repeats: the LONG one must be whole-and-ready
+  // (contiguous, offset 0, its own shape the joined shape) and the SHORT
+  // one a flat whole-buffer window the core reads in place — a strided
+  // operand materializes through the generic plan instead.
+  let aCells = flatWindow(a)?;
+  let bCells = flatWindow(b)?;
+  let aWhole = array.isContiguous(a) && a.offset == 0 &&
+    aCells.len() == cellTotalOf(array.shape(a)) * slotW;
+  let bWhole = array.isContiguous(b) && b.offset == 0 &&
+    bCells.len() == cellTotalOf(array.shape(b)) * slotW;
+  let aReady = aWhole && cellsReadyFor[T](a, aCells, joined);
+  let bReady = bWhole && cellsReadyFor[T](b, bCells, joined);
+  if aReady && bWhole && !bReady {
+    let block = bcastRepeatPeriod[T](b, joined);
+    if block > 0 {
+      match opsK.addBcastInto[T](ow, aCells[0..n * slotW], bCells[0..block * slotW], n, block) {
+        Ok(_) => return Ok(()),
+        Err(e) => return Err(mapKer[T](e)),
+      }
+    }
+  }
+  if bReady && aWhole && !aReady {
+    let block = bcastRepeatPeriod[T](a, joined);
+    if block > 0 {
+      match opsK.addBcastInto[T](ow, bCells[0..n * slotW], aCells[0..block * slotW], n, block) {
+        Ok(_) => return Ok(()),
+        Err(e) => return Err(mapKer[T](e)),
+      }
+    }
+  }
+  // The generic plan: the expand-and-zip walk every other shape rides
+  // (the plan re-walks the windows it needs — the expand's own cost
+  // dominates this path).
+  let plan = elementwisePlan[T](out, a, b)?;
+  if plan.n == 0 {
+    return Ok(());
+  }
   let aw = plan.aCells[0..plan.n * slotW];
   let bw = plan.bCells[0..plan.n * slotW];
   match opsK.addInto[T](ow, aw, bw) {

@@ -1001,6 +1001,146 @@ fn addCoreT[T: protocol.Dtype](
   }
 }
 
+// The broadcast zip's core: `out[i] = a[i] + b[i mod block]` — `b` is the
+// SHORT operand whose row-major cells repeat whole across the joined walk
+// (the leading-stretch broadcast: b's own trailing dims are the joined
+// shape's trailing dims, its leading dims all 1 or absent, so the joined
+// row-major walk re-reads b's window in one contiguous wraparound run).
+// The wraparound rides an incrementing index with one compare per step —
+// never the per-element divide the caller's flat twin pays — and the whole
+// walk needs no packed copy of the short operand (the generic plan's
+// expand is gone, allocation and all).
+//
+// Bit-identity: the additions are the caller's own per cell — the lane
+// windows answer the scalar walk's pairs exactly (the same two operands
+// per cell in the same type), so the cells are identical under every
+// build, and the answers match the flat `addInto` on the expanded
+// operands by the same argument.
+#[cfg(simd)]
+fn addBcastCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+  n: i32,
+  block: i32,
+) -> unit {
+  if block % T.Compute.LANES == 0 {
+    // Lane walk: `block` is a whole window count, so the wraparound index
+    // stays lane-aligned and advances by LANES with one compare per step.
+    let lanes = T.Compute.LANES;
+    let mut i = 0;
+    let mut j = 0;
+    while i + lanes <= n {
+      T.storeWindow(out, i, T.loadWindow(a, i) + T.loadWindow(b, j));
+      j += lanes;
+      if j == block {
+        j = 0;
+      }
+      i += lanes;
+    }
+    while i < n {
+      T.storeScalar(out, i, T.loadScalar(a, i) + T.loadScalar(b, j));
+      j += 1;
+      if j == block {
+        j = 0;
+      }
+      i += 1;
+    }
+  } else {
+    let mut i = 0;
+    let mut j = 0;
+    while i < n {
+      T.storeScalar(out, i, T.loadScalar(a, i) + T.loadScalar(b, j));
+      j += 1;
+      if j == block {
+        j = 0;
+      }
+      i += 1;
+    }
+  }
+}
+
+#[cfg(not(simd))]
+fn addBcastCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+  n: i32,
+  block: i32,
+) -> unit {
+  let mut i = 0;
+  let mut j = 0;
+  while i < n {
+    T.storeScalar(out, i, T.loadScalar(a, i) + T.loadScalar(b, j));
+    j += 1;
+    if j == block {
+      j = 0;
+    }
+    i += 1;
+  }
+}
+
+/// The broadcast zip's public door: `out[i] = a[i] add b[i mod block]`
+/// over `n` joined cells — `b` the repeating short operand, `block` its
+/// whole row-major cell count. The elementwise plan routes the
+/// leading-stretch broadcasts here instead of packing the short operand
+/// into a joined-shape copy (the expand's allocation and odometer walk
+/// are the cost this door removes); every other shape stays on the
+/// generic plan. Allocates nothing; `out` may alias `a` (each cell is
+/// read before it is written); `b` is read-only.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `T.Compute.LANES`-wide
+///   windows with the wraparound index (lane-aligned when `block`
+///   divides by the lane width, the scalar walk otherwise); a
+///   `features = []` build answers with the scalar walk alone. The cells
+///   are identical under every build.
+///
+/// # Params
+///
+/// - out: the output storage window, `n` cells
+/// - a: the whole operand, `n` cells in the joined row-major order
+/// - b: the short operand, `block` cells, read only
+/// - n: the joined cell count
+/// - block: the short operand's cell count (the wraparound period)
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))` when a window is
+///   short, `Err(KerErr.ShapeMismatch(0, stride, len))` for a malformed
+///   length or a non-positive block
+///
+/// # Panics
+///
+/// - never
+pub fn addBcastInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+  n: i32,
+  block: i32,
+) -> Result[unit, vector.KerErr] {
+  if n < 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, n, n));
+  }
+  if block <= 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, block, block));
+  }
+  let sp = cellStride[T]();
+  if a.len() < n * sp {
+    return Err(vector.KerErr.BufferTooSmall(n * sp, a.len()));
+  }
+  if b.len() < block * sp {
+    return Err(vector.KerErr.BufferTooSmall(block * sp, b.len()));
+  }
+  if out.len() < n * sp {
+    return Err(vector.KerErr.BufferTooSmall(n * sp, out.len()));
+  }
+  addBcastCoreT[T](out, a, b, n, block);
+  return Ok(());
+}
+
 /// Elementwise `out[i] = a[i] add b[i]`: the row's addition in the compute type, the result stored by the row's store rule. Allocates nothing; `out` may be the same window as `a` or `b` (each cell is read before it is written).
 ///
 /// # Performance

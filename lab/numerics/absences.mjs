@@ -31,6 +31,7 @@ export const KERNELS_ABSENCES = {
       "divBadT", "remT", "unaryCells", "unaryIntoShape", "binCells", "binIntoShape",
       "fillInto", "fill", "copyInto", "copy",
       "addInto", "add", "subInto", "sub", "mulInto", "mul", "divInto", "div", "remInto", "rem",
+      "addBcastInto",
       "addScalarInto", "addScalar", "subScalarInto", "subScalar", "mulScalarInto", "mulScalar",
       "divScalarInto", "divScalar", "remScalarInto", "remScalar",
       "scaleInto", "scale", "axpyInto", "axpy",
