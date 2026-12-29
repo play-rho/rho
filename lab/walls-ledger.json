@@ -2717,7 +2717,7 @@
       "record": "bench-run-2026-12-27-gate3.json",
       "kind": "dated-copy",
       "harness": "lab/bench-run.mjs",
-      "reason": "gate 3's dated walls re-take over the driver's standard corpus on the post-memdiet/post-widelit/post-arraycure gate tree (the record's date field names its day) — single pass, no min-of-N, a re-take record never a pin, taken under sibling-lane load (loads 5-36) with the quiet re-take refused by name in the record (calibration 0.89x, load 4.90); the driver prints its table to stdout and commits no file of its own, so the row exists so the coverage law sees the committed capture, no re-take of its own",
+      "reason": "gate 3's dated walls re-take over the driver's standard corpus on the post-memdiet/post-widelit/post-arraycure gate tree (the record's date field names its day) — single pass, no min-of-N, a re-take record never a pin, taken under sibling jobs' load (loads 5-36) with the quiet re-take refused by name in the record (calibration 0.89x, load 4.90); the driver prints its table to stdout and commits no file of its own, so the row exists so the coverage law sees the committed capture, no re-take of its own",
       "note": "the bench corpus's three tiny kernels compile at 1.19/2.08/1.39 ms and run clean — far below where the compile levers act, so the flat walls are the expected reading; the loaded-era numbers are a floor, nothing here is promotable to a quiet band (the record's own scope note)"
     },
     {

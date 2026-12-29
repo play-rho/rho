@@ -2,7 +2,7 @@
 /**
  * Static closures A/B: the non-capturing closure creation's allocation and
  * wall cost, off vs on (`EmitOptions.staticClosures`), across two compiler
- * eras — the lane's build and a master-era build at a detached worktree — so
+ * eras — the lever's build and a master-era build at a detached worktree — so
  * the off builds cross-check era-neutral and the on builds isolate the
  * lever's effect. Kernels (the survey shapes from lab/nocap-survey.mjs, each
  * churning NON-capturing closures — the shape the lever targets):
@@ -19,8 +19,8 @@
  * builds are byte-identical (asserted once per kernel, the off-build law).
  * Timing: min-of-25 interleaved rounds after 3 warm-ups, rounds 26-33 the
  * churn guard — all four legs alternate inside every round, so the ratios
- * are same-load comparable regardless of the machine's parallel lanes.
- * The counters leg reports the allocation totals off vs on (lane era) and
+ * are same-load comparable regardless of the machine's parallel work.
+ * The counters leg reports the allocation totals off vs on (the lever era) and
  * the per-kernel compile times.
  *
  * Usage: pnpm build && node lab/static-closures-ab.mjs
@@ -206,7 +206,7 @@ const KERNELS = [
 ];
 
 const record = {
-  record: "static closures A/B: the non-capturing creation's allocation and wall cost, off vs on, lane era vs master era",
+  record: "static closures A/B: the non-capturing creation's allocation and wall cost, off vs on, the lever era vs the master era",
   date: new Date().toISOString().slice(0, 10),
   machine: {
     node: process.version,
@@ -214,7 +214,7 @@ const record = {
     os: `${osMod.type()} ${osMod.arch()} ${osMod.release()}`,
     load_1m_start: Math.round(osMod.loadavg()[0] * 100) / 100,
     load_label:
-      "measured while parallel agent lanes run on this machine — all four legs alternate inside every timed round, so only the within-record ratios are claims",
+      "measured while sibling jobs run on this machine — all four legs alternate inside every timed round, so only the within-record ratios are claims",
   },
   method: {
     timing: "min-of-25 interleaved rounds after 3 warm-ups; rounds 26-33 the churn guard (re-min within 1.5x of the batch min)",
@@ -223,7 +223,7 @@ const record = {
       "live objects == 0 after every run (asserted)",
       "the two eras' off builds are byte-identical per kernel (asserted once)",
     ],
-    allocations: "EmitOptions.counters builds: the per-function allocation words summed over one main() run, lane era",
+    allocations: "EmitOptions.counters builds: the per-function allocation words summed over one main() run, the lever era",
   },
   kernels: {},
   walls: {},

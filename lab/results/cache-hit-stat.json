@@ -1,7 +1,7 @@
 {
  "date": "2026-12-24",
  "lever": "the compile-cache hit path re-read and re-hashed the whole import closure per lookup — readHit did per recorded unit readFileSync + UTF-8 decode + sha256 on every lookup, amplified by the declaration pass whose per-unit standalone compiles each re-validated their overlapping std closure. The cure records, beside each file unit's content hash, the (mtimeMs, size, ctimeMs) stat the entry write verified against the content; a lookup whose fresh stat still matches trusts the unit without reading or hashing it and serves its text lazily, and every other shape falls to the full content hash, the exact law the cache always answered by. The ctime leg keeps the identity unforgable: mtime and size are userland-settable, so a same-size edit under a restored mtime would reproduce the pair a plain mtime+size key serves stale on — the kernel moves ctime on every write or metadata change and no userland call sets it",
- "base": "the content-hash-only lookup law, measured as the pristine cli build of master 6f5ba5b1c (the merged master this lane rides; the lane's only source changes are cache.ts and cli.ts) at lab/.cachestat-old-dist, ridden in this same process beside the tree's build",
+ "base": "the content-hash-only lookup law, measured as the pristine cli build of master 6f5ba5b1c (the merged master this work rides; the work's only source changes are cache.ts and cli.ts) at lab/.cachestat-old-dist, ridden in this same process beside the tree's build",
  "post": "the stat fast path at the lane tree: verified (mtimeMs, size, ctimeMs) side-records + lazily-materialized served sources",
  "machine": {
   "node": "v26.15.0",

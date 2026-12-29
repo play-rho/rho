@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Interleaved A/B for the run-path levers (the rtperf lane: the runtime/host
+ * Interleaved A/B for the run-path levers (the runtime/host
  * side's hot path — what a user pays per `rho run` beyond compilation).
  *
  * The three levers the A/B rides, all behavior-preserving on the program
@@ -17,7 +17,7 @@
  *
  * The two sides are two complete binaries, not two flags:
  *
- *   before — a snapshot of the lane's base commit's `packages/{compiler,cli}`
+ *   before — a snapshot of the base commit's `packages/{compiler,cli}`
  *            dist trees (RHO_RTPERF_BEFORE_ROOT, a worktree built at the
  *            base commit), resolved through its own node_modules;
  *   after  — the live worktree's built dist.
@@ -86,7 +86,7 @@ const BEFORE_CLI = path.join(BEFORE_ROOT, "packages/cli/dist/cli.js");
 // The measurement project: the two programs (greet, fib30) with the std
 // dependency symlinked to THIS tree (the same sources both sides compile
 // against), and the shared `.rho-cache` the warm runs ride. A scratch copy
-// keeps the lanes' own projects untouched; the copy is rebuilt fresh so the
+// keeps the other sessions' projects untouched; the copy is rebuilt fresh so the
 // cache holds exactly one entry per program.
 const PROJECT = mkdtempSync(path.join(os.tmpdir(), "rho-rtperf-proj-"));
 const STDLIB = path.join(ROOT, "packages/std");
@@ -348,7 +348,7 @@ const verdict = {
   date: new Date().toISOString(),
   basis:
     "warm `rho run` walls, two complete binaries interleaved per round with a rotating first side; " +
-    "the before side is the lane's base commit (78d094917) built into its own snapshot, the after side " +
+    "the before side is the base commit (78d094917) built into its own snapshot, the after side " +
     "is this worktree's dist; one shared .rho-cache (the compiler identity is content-identical, " +
     "harness-verified), so a cache hit serves both; walls are load-inflated and only the interleaved " +
     "ratios are the verdict; every round opens with the compiler's calibration kernel and the window " +

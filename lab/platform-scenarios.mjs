@@ -1021,7 +1021,7 @@ export function buildRecord({ executablePath, measured }) {
       "The Node oracles run the same wasm over the same engines; the checksum and visible-total answers must agree. Every run ends leak-free.",
     loadAverageAtStart: os.loadavg().map((x) => x.toFixed(2)).join(" "),
     loadCaveat:
-      "the parallel-agent loaded machine; the recorded numbers rode a busy 1-minute load average and still held every budget with headroom — the ratios (realtime multiples, frames per second against the 60 fps target) are the reading, and the budget assertion re-checks the band before it runs",
+      "the loaded working-day machine shared with sibling jobs; the recorded numbers rode a busy 1-minute load average and still held every budget with headroom — the ratios (realtime multiples, frames per second against the 60 fps target) are the reading, and the budget assertion re-checks the band before it runs",
     budgetBand: `the wall budgets assert when the calibration is healthy and the 1-minute load average sits under ${BUDGET_LOAD_BAR} — the assert band, not this record's own load (named above): every number here held its budget at the load it rode`,
     webgpuAdapter: measured.webgpuAdapter,
     scenarios: measured.scenarios,

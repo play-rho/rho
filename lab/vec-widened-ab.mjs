@@ -453,7 +453,7 @@ const wt = wasmtimeLeg(ALL);
 const saturationBar = SATURATION_LOADAVG_PER_CORE * osMod.cpus().length;
 const trusted = (c) => c !== undefined && c.verdict === "healthy" && Math.max(c.ratio, 1 / c.ratio) <= 1.25;
 const bothTrusted = trusted(calibrationBefore) && trusted(calibrationAfter);
-const loadNote = `parallel agent lanes share this machine (load 1m before ${load1mBefore.toFixed(1)}, after ${load1mAfter.toFixed(1)}, saturation bar ${saturationBar}); every claim below is a within-record ratio; the absolute walls are provisional under their load${bothTrusted ? "" : " — the after-run calibration ratio breached the trust band, so the record names walls re-take owed instead of claiming absolutes (the interleaved ratios stand: both sides sampled the same load window)"}`;
+const loadNote = `sibling jobs share this machine (load 1m before ${load1mBefore.toFixed(1)}, after ${load1mAfter.toFixed(1)}, saturation bar ${saturationBar}); every claim below is a within-record ratio; the absolute walls are provisional under their load${bothTrusted ? "" : " — the after-run calibration ratio breached the trust band, so the record names walls re-take owed instead of claiming absolutes (the interleaved ratios stand: both sides sampled the same load window)"}`;
 
 const record = {
   record: "vec-widened A/B: the auto-vectorizer's widened ops (the vectorizer's remainder) — the shifts and the rounding family the pass maps onto the lane instructions",

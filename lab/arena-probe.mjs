@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Arena prize probe (lab/results/arena-probe.json) — the memory-layout row,
- * "arena scopes that reset per frame". This is the PROBE the lane law asks
+ * "arena scopes that reset per frame". This is the PROBE the survey asks
  * for before any lever is built: what does escaping-but-frame-bounded
  * allocation (a game frame's collections, strings and maps) cost through
  * today's pipeline, and what would the same frames cost over a bump
@@ -329,7 +329,7 @@ const record = {
   machine: {
     node: process.version,
     cpu: `${osMod.cpus()[0].model} (darwin arm64)`,
-    load_note: "Parallel agent lanes run on this machine. The legs interleave inside every round (3 warm-ups, min-of-12, an 8-round churn re-check at 1.5x), so all legs of a family sample the same load window; only within-record ratios are claims and every absolute wall is provisional under the load. The traffic numbers are exact counter reads and load-independent.",
+    load_note: "Sibling jobs run on this machine. The legs interleave inside every round (3 warm-ups, min-of-12, an 8-round churn re-check at 1.5x), so all legs of a family sample the same load window; only within-record ratios are claims and every absolute wall is provisional under the load. The traffic numbers are exact counter reads and load-independent.",
     loadavg_start: load0.map((n) => Math.round(n * 100) / 100),
     loadavg_mid: load1.map((n) => Math.round(n * 100) / 100),
     loadavg_end: load2.map((n) => Math.round(n * 100) / 100),

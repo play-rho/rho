@@ -869,7 +869,7 @@ for (const config of runConfigs) {
     roundMs.push({ times, cal: Number(cal.ratio.toFixed(2)), poisoned });
     calibrations.push({ ratio: Number(cal.ratio.toFixed(2)), verdict: cal.verdict, counted: !poisoned });
     if (poisoned) {
-      // a sibling lane's compile burst just misread the clock — give it a
+      // a sibling job's compile burst just misread the clock — give it a
       // beat to pass before burning another full round
       await new Promise((r) => setTimeout(r, 250));
       continue;

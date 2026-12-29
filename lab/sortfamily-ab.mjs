@@ -8,7 +8,7 @@
  * There is no compiler flag behind this lever, so both sides ride ONE
  * compiler build (this tree's packages/compiler dist) over TWO library
  * trees: the OLD side compiles the probe against the base checkout's
- * numeric.rho (master at the lane's base commit, its git HEAD recorded
+ * numeric.rho (master at the base commit, its git HEAD recorded
  * into the record), the NEW side against this tree's cure. The probe
  * program — the fill, the ops, the checksum — is byte-identical for both
  * sides; the library sources are the only variable.
@@ -75,7 +75,7 @@ function gitHead(repo) {
   }
 }
 
-/** Whether the OLD side's numeric.rho sort region matches the lane base's own. */
+/** Whether the OLD side's numeric.rho sort region matches the base commit's own. */
 function numericRhoNote(repo, base) {
   try {
     const diff = execFileSync(
@@ -85,10 +85,10 @@ function numericRhoNote(repo, base) {
     );
     const touched = /mergeValueRun|mergeSortValues|mergeIndexRun|mergeSortIndices|insertionSort|sortedValues|sortedAxisValues/.test(diff);
     return touched
-      ? `the sort region's text is touched between the lane base ${base} and the recorded HEAD — the recorded run is not the base commit's sort walk`
-      : `the four sort sites' region is unchanged between the lane base ${base} and the recorded HEAD (the sort walk the OLD side compiles is the base commit's own)`;
+      ? `the sort region's text is touched between the base commit ${base} and the recorded HEAD — the recorded run is not the base commit's sort walk`
+      : `the four sort sites' region is unchanged between the base commit ${base} and the recorded HEAD (the sort walk the OLD side compiles is the base commit's own)`;
   } catch {
-    return `the git diff against the lane base ${base} could not be read — judge the recorded HEAD yourself`;
+    return `the git diff against the base commit ${base} could not be read — judge the recorded HEAD yourself`;
   }
 }
 
@@ -317,10 +317,10 @@ const record = {
     platform: `${osMod.platform()} ${osMod.arch()}`,
     model: osMod.cpus()[0]?.model ?? "unknown",
     cpus: osMod.cpus().length,
-    ram: "24 GiB, shared with sibling agent lanes",
+    ram: "24 GiB, shared with sibling jobs",
     load_1m_start: round3(load1mStart),
     load_1m_end: round3(osMod.loadavg()[0]),
-    load_note: "parallel agent lanes share this machine; absolute walls are provisional, the within-row ratios (same interleaved window) are the claims",
+    load_note: "sibling jobs share this machine; absolute walls are provisional, the within-row ratios (same interleaved window) are the claims",
   },
   protocol: { warmups: 3, rounds, interleave: "per row per round: old then new", reduction: "min across rounds per side, ratio = new_min/old_min" },
   identity_all_rows: identities,

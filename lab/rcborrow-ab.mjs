@@ -379,7 +379,7 @@ const record = {
     model: osMod.cpus()[0]?.model,
     load_1m_start: Math.round(load0[0] * 100) / 100,
     load_1m_end: Math.round(load1[0] * 100) / 100,
-    load_note: "parallel agent lanes share this machine; absolute walls are provisional, the within-record ratios (same interleaved window) are the claims",
+    load_note: "sibling jobs share this machine; absolute walls are provisional, the within-record ratios (same interleaved window) are the claims",
   },
   switch: "compile(source, { lever: false }) keeps rc-insert's full read discipline (the lever is borrowSandwichOpt or readOnlyCallOpt per kernel); the default build runs both passes (the off-build pins ride packages/compiler/test/rcborrow.test.ts and mut-methods.test.ts)",
   static_traffic_final_ir: {

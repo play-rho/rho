@@ -277,7 +277,7 @@ try {
   record.loadAverageAtStart = loadStart.map((v) => v.toFixed(2)).join(" ");
   record.loadAverageAtEnd = osMod.loadavg().map((v) => v.toFixed(2)).join(" ");
   record.loadCaveat =
-    "the parallel-agent working-day machine; the interleaved min-of-rounds ratios are the reading, never the absolute walls — each shape's four sides share one round window, and the base-sanity ratio (the unchanged per-pixel baselines under both trees) is the noise floor the reading carries beside it";
+    "the working-day machine shared with sibling jobs; the interleaved min-of-rounds ratios are the reading, never the absolute walls — each shape's four sides share one round window, and the base-sanity ratio (the unchanged per-pixel baselines under both trees) is the noise floor the reading carries beside it";
   const outPath = join(args.values.outDir, "gfxmig.json");
   writeFileSync(outPath, `${JSON.stringify(record, null, 2)}\n`);
   console.log(`wrote ${outPath}`);

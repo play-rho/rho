@@ -26,7 +26,7 @@
  * byte-identical across the whole session and every exit must be 0: a hit
  * answers what a fresh compile answers.
  *
- * The machine carries parallel agent lanes, so only the ratios and the
+ * The machine is shared with sibling jobs, so only the ratios and the
  * interleaved shape are the verdict — never an absolute wall. Load averages
  * are sampled between rounds and recorded beside the numbers.
  */
@@ -150,14 +150,14 @@ const load = rounds.map((r) => r.loadavg1m);
 const record = {
   date: "2026-12-24",
   lever:
-    "optsurvey-2026-12-24 finding 3: rho run compiled fresh every invocation (project and file mode) while .rho-cache/ served the build paths; a plain run now rides rhoCachedProjectCompile under the build paths' own key law (mode 'run' in the key), the routing landed at 94872c200 and this lane verified it, extended its pins and recorded the measurement",
-  base: "the compile-fresh-every-run shape, measured in-binary as `rho run --no-cache` (a fresh compile with no cache read or write — exactly the pre-cache run's work shape; the pre-94872c200 spelling differs only in not having the flag), at this tree (46ca66a88 + the lane's pins)",
+    "optsurvey-2026-12-24 finding 3: rho run compiled fresh every invocation (project and file mode) while .rho-cache/ served the build paths; a plain run now rides rhoCachedProjectCompile under the build paths' own key law (mode 'run' in the key), the routing landed at 94872c200 and this work verified it, extended its pins and recorded the measurement",
+  base: "the compile-fresh-every-run shape, measured in-binary as `rho run --no-cache` (a fresh compile with no cache read or write — exactly the pre-cache run's work shape; the pre-94872c200 spelling differs only in not having the flag), at this tree (46ca66a88 + the follow-up pins)",
   post: "the warm hit at the same tree: `rho run` with the unchanged tree's entry present",
   machine: {
     node: process.version,
     cpu: `${os.cpus()[0].model} (darwin arm64)`,
     load_note:
-      "Parallel agent lanes share this machine (~10 concurrent), so every wall here is inflated and the load varies between rounds. Only the ratios and the interleaved shape are the verdict, never an absolute wall; the deterministic hit evidence is the verbose channel, recorded from the timed runs themselves.",
+      "Sibling jobs share this machine (~10 concurrent), so every wall here is inflated and the load varies between rounds. Only the ratios and the interleaved shape are the verdict, never an absolute wall; the deterministic hit evidence is the verbose channel, recorded from the timed runs themselves.",
     loadavg_1m_samples: load,
     loadavg_1m_median: median(load),
   },

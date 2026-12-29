@@ -5,7 +5,7 @@
   "machine": {
     "node": "v26.15.0",
     "cpu": "Apple M4 Pro (darwin arm64)",
-    "load_note": "Parallel agent lanes run on this machine. The legs interleave inside every round (3 warm-ups, min-of-12, an 8-round churn re-check at 1.5x), so all legs of a family sample the same load window; only within-record ratios are claims and every absolute wall is provisional under the load. The traffic numbers are exact counter reads and load-independent.",
+    "load_note": "Sibling jobs run on this machine. The legs interleave inside every round (3 warm-ups, min-of-12, an 8-round churn re-check at 1.5x), so all legs of a family sample the same load window; only within-record ratios are claims and every absolute wall is provisional under the load. The traffic numbers are exact counter reads and load-independent.",
     "loadavg_start": [
       49.11,
       55.72,

@@ -1,10 +1,10 @@
 {
  "date": "2026-12-26",
- "machine": "M4 Pro (macOS, arm64), 10 lanes concurrent — walls provisional, ratios within-record only",
+ "machine": "M4 Pro (macOS, arm64), 10 concurrent jobs — walls provisional, ratios within-record only",
  "node": "v26.15.0",
  "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
  "wasmtime_startup_ms": 8.148,
- "method": "lab/vec-ab.mjs --mode=offset — the offset windows' recognizer legs + A/B (the perfwin lane): ONE scalar source per config — the windowed walk over a loop-invariant base (axpy/add/dot offsets at n+8 in 2M-cell arrays; the gemm i-k-j inner walk c[oBase+j] += v * b[bBase+j] over a parameter bound at n=512) — compiled twice by this compiler, the default build (the offset admission fires) against the features:[] build (the tier off, the plain scalar loop); the compile-side recognizer legs assert the differential (window calls on the fired arm, none under the off build, and the misaligned-const-pair and rebound-base refusals carry none and name their reason); V8: 3 warm-ups, min-of-25 interleaved rounds + 8-round churn re-check, live-objects==0 per run, stdout bit-equality enforced (same source both arms — a divergence is the pass breaking exactness); wasmtime: min-of-9 interleaved spawns; a zero-rep base (off-build fill + checksum only) timed as a third interleaved side gives the kernel-only ratio",
+ "method": "lab/vec-ab.mjs --mode=offset — the offset windows' recognizer legs + A/B: ONE scalar source per config — the windowed walk over a loop-invariant base (axpy/add/dot offsets at n+8 in 2M-cell arrays; the gemm i-k-j inner walk c[oBase+j] += v * b[bBase+j] over a parameter bound at n=512) — compiled twice by this compiler, the default build (the offset admission fires) against the features:[] build (the tier off, the plain scalar loop); the compile-side recognizer legs assert the differential (window calls on the fired arm, none under the off build, and the misaligned-const-pair and rebound-base refusals carry none and name their reason); V8: 3 warm-ups, min-of-25 interleaved rounds + 8-round churn re-check, live-objects==0 per run, stdout bit-equality enforced (same source both arms — a divergence is the pass breaking exactness); wasmtime: min-of-9 interleaved spawns; a zero-rep base (off-build fill + checksum only) timed as a third interleaved side gives the kernel-only ratio",
  "load_note": "loadavg start 132.83/109.41/88.67 end 67.38/98.69/93.10",
  "configs": {
   "axpyf64-2m": {

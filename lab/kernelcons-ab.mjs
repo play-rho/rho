@@ -780,7 +780,7 @@ const record = {
   loadCaveat:
     "the working-day machine; the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
   // The record's own sources: what every number and every no-go row cites,
-  // taken at this run's time — the pending lanes' records are named by
+  // taken at this run's time — the still-pending records are named by
   // their paths, never substituted with stale numbers.
   sources: {
     "configs (this record)":

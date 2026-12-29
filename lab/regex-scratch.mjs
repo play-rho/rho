@@ -138,7 +138,7 @@ const record = {
     node: process.version,
     cpu: `${os.cpus()[0]?.model ?? "unknown"} (${os.platform()} ${os.arch()})`,
     load_note:
-      "Parallel agent lanes share this machine. The channel is allocation counts, so load " +
+      "Sibling jobs share this machine. The channel is allocation counts, so load " +
       "cannot move a number: the counters are exact heap-object tallies from the runtime's " +
       "allocator, identical on a quiet machine and a loaded one. No wall clocks are recorded.",
     loadavg: os.loadavg().map((x) => Math.round(x * 100) / 100),

@@ -1117,6 +1117,6 @@
    "name": "dspmap-f64-8",
    "ratio": 0.159
   },
-  "reading": "min-of-rounds simd/scalar per config (same source, both arms; a ratio below 1.0 is the widening winning); absolute walls are floors under the sibling lanes' load"
+  "reading": "min-of-rounds simd/scalar per config (same source, both arms; a ratio below 1.0 is the widening winning); absolute walls are floors under the sibling jobs' load"
  }
 }

@@ -126,7 +126,7 @@ const record = {
       json: "~1 MiB generated document through std/json + walk, 87 calls x ~45 ms",
       "nndot-simd": "i16x8-lane dot over 65536-element Bytes windows, 4663 calls x ~0.2 ms",
     },
-    load: "the machine rode concurrent lanes (1-min load average 5-9 across the session; every absolute is provisional, the shares are within-profile)",
+    load: "the machine carried sibling jobs (1-min load average 5-9 across the session; every absolute is provisional, the shares are within-profile)",
   },
   machine: { cores: os.cpus().length },
   compile,

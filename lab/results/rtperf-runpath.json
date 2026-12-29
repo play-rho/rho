@@ -2,7 +2,7 @@
  "record": "rtperf-runpath",
  "harness": "lab/rtperf-ab.mjs",
  "date": "2026-12-26T19:29:38.921Z",
- "basis": "warm `rho run` walls, two complete binaries interleaved per round with a rotating first side; the before side is the lane's base commit (78d094917) built into its own snapshot, the after side is this worktree's dist; one shared .rho-cache (the compiler identity is content-identical, harness-verified), so a cache hit serves both; walls are load-inflated and only the interleaved ratios are the verdict; every round opens with the compiler's calibration kernel and the window is valid only at ratio <= 2.5",
+ "basis": "warm `rho run` walls, two complete binaries interleaved per round with a rotating first side; the before side is the base commit (78d094917) built into its own snapshot, the after side is this worktree's dist; one shared .rho-cache (the compiler identity is content-identical, harness-verified), so a cache hit serves both; walls are load-inflated and only the interleaved ratios are the verdict; every round opens with the compiler's calibration kernel and the window is valid only at ratio <= 2.5",
  "levers": [
   "externs-from.ts loads the TypeScript parser on use (was: every command's bootstrap)",
   "the compile cache's compiler-build identity answers from a stat-attested record (was: full re-hash per process)",
