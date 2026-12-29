@@ -54,6 +54,16 @@ import type { VectorizeRemark } from "../src/index.js";
  * `bound receiver is unstable` — the one row whose refusal no source
  * spelling reaches any more (the registry's note carries its law).
  * vec-guard and vec-offset pin `body shape` too.
+ *
+ * One string retired with the substrate move: `guard is not a length
+ * proof` belonged to the legacy stretch-guard admission, which the OIR
+ * walk does not carry — the range law emits its per-receiver conjunct
+ * instead and never scans the early-return guards, so no
+ * default-pipeline source spelling names it any more. The string
+ * survives in the legacy walk inside the vectorizer step (the
+ * conversion-bail fallback's own scan, `oir/mirvec.ts`); the shapes that
+ * used to name it are re-voiced in vec-guard as the firing pins they now
+ * are.
  */
 
 /** Compile and assert ok, returning the full result. */
@@ -450,7 +460,7 @@ const VOCABULARY: ReadonlyArray<{ reason: string; pinnedIn: string | null; note?
   { reason: "not a counting loop", pinnedIn: "vec-reasons.test.js" },
   { reason: "offset alignment", pinnedIn: "vec-offset.test.js" },
   { reason: "offset base is not invariant", pinnedIn: "vec-offset.test.js" },
-  { reason: "offset mismatch", pinnedIn: "vec-offset.test.js" },
+  { reason: "offset mismatch", pinnedIn: null, note: "the refusal site survives in the legacy walk only (oir/mirvec.ts, the conversion-bail fallback): the substrate's range law carries one conjunct per (receiver, base) pair and the dependence law aligns a store-load pair whose distance is a window-step multiple, so the one-receiver-two-bases shape the legacy law refused fires under the substrate (vec-offset's runtime twin pins the fired window's exactness); no default-pipeline spelling reaches the refusal today" },
   { reason: "operand shape", pinnedIn: "vec-reasons.test.js" },
   { reason: "reassociation", pinnedIn: "vec-reasons.test.js" },
   { reason: "shift count", pinnedIn: "vec.test.js" },

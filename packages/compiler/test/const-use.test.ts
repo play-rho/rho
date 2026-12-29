@@ -517,8 +517,13 @@ describe("set-value reposition: the measured size pin", () => {
     // value pins above hold it), and settled at 5956 once the disposal
     // walk's dispatch became a dense jump table (-18: the registered
     // layouts' compare-and-branch ladder left rho_drop, one arm per
-    // present tag).
-    assert.equal(wasm.length, 5956);
+    // present tag). The escape pass's carrier hand-off chain then shaved
+    // 28 more (5956 → 5928 on the composite the two cures share): the
+    // fill and get loops' receiver hand-offs register as whole-value
+    // moves — the head stores delete, the bindings expand into per-slot
+    // copies, and seven per-access chain links leave, the pin's own
+    // ~4-bytes-per-link arithmetic.
+    assert.equal(wasm.length, 5928);
   });
 });
 

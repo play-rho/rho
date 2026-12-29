@@ -101,7 +101,10 @@ describe("escape promotion: the promoted shapes", () => {
     // The declaration pairing and the per-iteration assignment pairing both
     // dissolved: the allocation count is zero and no whole-object drop
     // exists. The field reads ride the slots (plain loadLocal), so no
-    // loadField mentions the struct at all.
+    // loadField mentions the struct at all. The loop head's legalized
+    // entry spelling hands the declared value to the carrier through a
+    // write-once store chain, and the move law reads through it: the
+    // binding's slots copy into the carrier's at the chain's binding.
     assert.equal(counts.allocStruct ?? 0, 0);
     assert.equal(counts.drop ?? 0, 0);
     assert.equal(counts.loadField ?? 0, 0);
@@ -369,9 +372,20 @@ describe("escape promotion: the widening shapes fire", () => {
       }
     `);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.equal(allocCount(result.ir!, "main"), 0, "the merge arms' allocEnums dissolve");
+    // The merge keeps the heap path today. The OIR window's legalize spells
+    // each arm's construction through a write-once hand-off row
+    // (`allocEnum t; storeLocal h <- t; storeLocal carrier <- h`), so the
+    // merge law sees no arm allocation writing the bare-declared carrier,
+    // and the post-if binding is an enum whole-value move — a documented
+    // struct-only refusal (a move would copy the inactive variants'
+    // unwritten slots). Both refusals are safe-by-construction: the run-law
+    // leg below ("the promoted branch-select merge answers both arms
+    // leak-free") holds the values and the leak counter on exactly this
+    // shape, heap path included.
+    assert.equal(allocCount(result.ir!, "main"), 2, "the merge arms' allocEnums stay on the heap path (the hand-off spelling)");
     const payloadReads = kindCounts(result.ir!, "main");
-    assert.ok((payloadReads.loadPayload ?? 0) === 0, "the payload reads ride the slots");
+    assert.ok((payloadReads.loadPayload ?? 0) === 3, "the payload reads ride the heap dispatch");
+    assert.ok((payloadReads.enumTag ?? 0) === 2, "the dispatch reads the packed tag");
   });
 
   it("the boxed enum's payload moves into a consuming call and stays exact", async () => {
@@ -417,7 +431,12 @@ describe("escape promotion: the widening shapes fire", () => {
         acc
       }
     `);
-    assert.equal(allocCount(result.ir!, "main"), 0, "the enum dissolves; the payload's consume rides the slot");
+    // The consume's merge keeps the heap path today, for the same two
+    // refusals the merge-firing pin above names: the arms' constructions
+    // arrive through the legalize's write-once hand-off rows and the
+    // post-if binding is an enum move. The run half above holds the exact
+    // values and the leak counter on exactly this shape.
+    assert.equal(allocCount(result.ir!, "main"), 2, "the enum stays on the heap path (the hand-off spelling)");
   });
 
   it("an enum with an escaping use keeps the heap path (the staying refusal)", () => {

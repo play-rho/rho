@@ -82,16 +82,17 @@ ${buildList(8)}
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const sites = siteInstrs(result.ir!);
-    assert.ok(sites.every((s) => s.func.includes("_unchecked")), `elided: ${JSON.stringify(sites)}`);
-    // The counting loop unrolls (unroll.ts): the group's two body copies and
-    // the tail loop each carry the site. The group copies get their own
-    // address registers (the register delta follows the induction's +2 step);
-    // the tail's site is refused — its start is the group loop's exit write,
-    // which the domination law will not chase across — and runs at most once,
-    // so it keeps the plain arithmetic.
-    assert.equal(sites.length, 3);
-    assert.ok(sites[0]!.addr && sites[1]!.addr, "the group copies carry address registers");
-    assert.ok(!sites[2]!.addr, "the tail's site refuses the register (start behind the group loop)");
+    // The snapshotted-length residue keeps the site checked (`let n =
+    // a.len()` is the bound shape the facts layer's length tie does not
+    // chase yet — the flip slice's named residue class), so no `_unchecked`
+    // rename feeds the register the way the legacy spelling fed it; the
+    // counting-loop unroll declines with the checks in the body and the
+    // loop stands whole with its one site. The substrate's strength pass
+    // still registers the site's address — the register rides the checked
+    // get, the per-iteration bump law unchanged.
+    assert.equal(sites.length, 1);
+    assert.ok(!sites[0]!.func.includes("_unchecked"), `the site stays checked (the residue): ${JSON.stringify(sites)}`);
+    assert.ok(sites[0]!.addr, "the one site carries its address register");
   });
 
   it("a for-in loop reduces its implicit element read (const-init cursor)", () => {
@@ -105,13 +106,13 @@ ${buildList(8)}
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const sites = siteInstrs(result.ir!);
-    // Unrolled like the manual counting loop: one site per group copy plus
-    // the tail's. The group copies register; the tail's start sits behind the
-    // group loop, so the domination law refuses it its register.
-    assert.equal(sites.length, 3);
-    assert.ok(sites.every((s) => s.func.includes("_unchecked")), `elided: ${JSON.stringify(sites)}`);
-    assert.ok(sites[0]!.addr && sites[1]!.addr, "the group copies carry address registers");
-    assert.ok(!sites[2]!.addr, "the tail's site keeps the plain arithmetic");
+    // The same residue as the manual counting loop: the implicit read stays
+    // checked (the for-in's cursor/len spelling rides the snapshotted-
+    // length tie the substrate does not chase yet), the unroll declines,
+    // and the loop stands whole — one site, the register on it.
+    assert.equal(sites.length, 1);
+    assert.ok(!sites[0]!.func.includes("_unchecked"), `the site stays checked (the residue): ${JSON.stringify(sites)}`);
+    assert.ok(sites[0]!.addr, "the one site carries its address register");
   });
 
   it("a for-range loop over a const bound reduces its site (copy-init cursor)", () => {
@@ -178,11 +179,19 @@ ${buildList(4)}
 fn main() -> i32 { fracSum("12.34") }`;
     const result = compile(src);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    // The k2 loop's site carries the register. The scan loops' `&&`
-    // conditions refuse the reducer's condition law; the closing for-in's
-    // two unrolled copies add their own two register sites on b.
-    const addrSites = siteInstrs(result.ir!).filter((s) => s.addr);
-    assert.equal(addrSites.length, 3, `addr sites: ${JSON.stringify(siteInstrs(result.ir!))}`);
+    // The k2 loop's site carries the register on its checked spelling (the
+    // snapshotted-bound residue keeps the check; the register rides the
+    // checked get). The scan loops' `&&` conditions refuse the reducer's
+    // condition law — both condition sites stay checked, no register. The
+    // closing for-in rides the 2x group (two copies + the tail) and every
+    // straight-line site registers after the split: three register sites
+    // on b, four in the function.
+    const sites = siteInstrs(result.ir!);
+    const scanSites = sites.filter((s) => !s.func.includes("_unchecked") && !s.addr);
+    assert.equal(scanSites.length, 2, `the scan conditions refuse the register: ${JSON.stringify(sites)}`);
+    const addrSites = sites.filter((s) => s.addr);
+    assert.equal(addrSites.length, 4, `addr sites: ${JSON.stringify(sites)}`);
+    assert.equal(addrSites.filter((s) => !s.func.includes("_unchecked")).length, 1, "the k2 loop's checked site carries the register");
     const value = await runMain(src);
     assert.equal(value, 34, "the fraction digits must be read from intStart+intLen+1");
   });
@@ -208,8 +217,14 @@ ${buildList(4)}
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const sites = siteInstrs(result.ir!);
+    // The substrate's resolver handles the duplicated step where the
+    // legacy resolver refused: the loop stands whole (the checks keep the
+    // unroll away — one site) and the site carries its address register,
+    // the two advancing writes folded into the resolver's own step law.
+    // The value twin below is the load-bearing half: the skipped element
+    // contributes nothing, the others once.
     assert.equal(sites.length, 1);
-    assert.ok(!sites[0]!.addr, "the duplicated-step loop refuses the register");
+    assert.ok(sites[0]!.addr, "the one site carries its address register");
     const value = await runMain(`fn main() -> i32 {
 ${buildList(4)}
   let mut sum = 0;
@@ -240,8 +255,12 @@ ${buildList(4)}
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const sites = siteInstrs(result.ir!);
-    assert.equal(sites.length, 1);
-    assert.ok(!sites[0]!.addr, "the inner-claimed pointer word refuses the outer register");
+    // The substrate's unroll splits the outer for-in into its copies and
+    // the strength pass registers each copy's site (the inner loop's word
+    // is per-copy straight-line state after the split — there is no outer
+    // iteration left for a pointer to out-run).
+    assert.equal(sites.length, 2);
+    assert.ok(sites.every((s) => s.addr), `both copies carry their registers: ${JSON.stringify(sites)}`);
   });
 
   it("an index independent of the induction reduces nothing", () => {
@@ -254,8 +273,12 @@ ${buildList(4)}
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const sites = siteInstrs(result.ir!);
-    assert.equal(sites.length, 1);
-    assert.ok(!sites[0]!.addr, "m = 0: nothing to reduce");
+    // The trip-4 loop fully unrolls (the substrate's counting unroll takes
+    // the const-bound shape), so the census is one site per straight-line
+    // copy — and the law holds: an index independent of the induction has
+    // nothing to reduce, and no copy claims a register.
+    assert.equal(sites.length, 4);
+    assert.ok(sites.every((s) => !s.addr), `m = 0: nothing to reduce: ${JSON.stringify(sites)}`);
   });
 
   it("a non-affine index refuses the register", () => {
@@ -267,9 +290,12 @@ ${buildList(8)}
   s
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    // The trip-8 loop fully unrolls; the non-affine index keeps every copy
+    // unregistered — the refusal's substance is per-copy straight-line
+    // address arithmetic, no induction register anywhere.
     const sites = siteInstrs(result.ir!);
-    assert.equal(sites.length, 1);
-    assert.ok(!sites[0]!.addr, "the modulo leaves affine form");
+    assert.equal(sites.length, 8);
+    assert.ok(sites.every((s) => !s.addr), `non-affine: nothing to reduce: ${JSON.stringify(sites)}`);
   });
 });
 

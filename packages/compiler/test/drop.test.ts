@@ -721,18 +721,20 @@ describe("drop hooks: the byte-identity law", () => {
   // (structs 6906 → 6910, weak 5465 → 5469) and +22 to strings (9065 →
   // 9087, whose string branch rides the walk's re-spelled tail); trivial
   // holds byte-for-byte — the mover is the walk, not the prologue. Hashes
-  // recomputed on the composite with that mover named.
-  // The jump-table dispatch is the newest mover, and it pays bytes back:
-  // rho_drop's per-death compare chain became a br_table over the type tag
-  // (the registered layouts mint dense ids from 16; one arm per present
-  // tag, the default arm abandons via objSize 0), so the chain's
-  // compare-and-branch ladder leaves and each walk-carrying pin shrinks by
-  // its registered-layout count — structs 6910 → 6889 (two registered
-  // layouts), weak 5469 → 5450 (one), strings 9087 → 9070. trivial holds
-  // byte-for-byte: its walk carries no registered layouts, and the
-  // thirteen builtin arms' table costs exactly what the thirteen compare
-  // branches cost. Hashes recomputed on the composite with that mover
-  // named.
+  // recomputed on the composite with that mover named. The hoist alias
+  // judge's widening (the fresh-birth chase's copy hops and the alias
+  // keys' type conjunct) moved strings +20 (9087 → 9107, whose keys
+  // loop's map reads now carry the hoisted header words the judge no
+  // longer poisons — the loop's accumulator roots at a static string and
+  // the alias keys keep it off the map receivers); trivial, structs and
+  // weak hold there (no qualifying loop shape). The jump-table dispatch
+  // is the next mover, and it pays bytes back: rho_drop's per-death
+  // compare chain became a br_table over the type tag (the registered
+  // layouts mint dense ids from 16; one arm per present tag, the default
+  // arm abandons via objSize 0), so the chain's compare-and-branch
+  // ladder leaves and each walk-carrying pin shrinks by its
+  // registered-layout count. Both movers ride this composite; hashes
+  // recomputed on it with both named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "d4131ba933163931b17f0ac8bc88f0bf56e2d14a3a046564c22d126e633446db" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
@@ -782,7 +784,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 9070, sha256: "dd5a281726f1315334ef168730c4ad851ed1ccbe76b3d5f09270ce434a7c668f" },
+`, bytes: 9090, sha256: "afd139a8aa9addab6689f955240d33f0411f7ed0acf67c94c34c8f7e4d573827" },
   ];
 
   for (const pin of PINS) {

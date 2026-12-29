@@ -42,6 +42,45 @@ async function runMain(source: string): Promise<{ value: unknown; liveObjects: n
 
 describe("bounds-check elision edges", () => {
   it("a proven loop with a nested scalar while still elides, through the while arm", async () => {
+    // The elision walk descends the inner loop's condition and body through
+    // its `while` arm: the inner scalar loop does not break the counting
+    // proof, and the access inside it renames. The array builds through the
+    // fill constructor — the pre-loop `push` spelling keeps its check today
+    // (the refusing twin below): the snapshot-bound stability window sweeps
+    // the whole entry block between the bound's def and the loop, and the
+    // header-writing pushes ride inside it (the documented snapshot-bound
+    // residue — the window is conservative, never wrong).
+    const src = `
+      fn main() -> i32 {
+        let a: Array[i32] = Array.new(3, 5);
+        let mut sum = 0;
+        for i in 0..a.len() {
+          let mut j = 0;
+          while j < 2 {
+            sum += a.get(i);
+            j += 1;
+          }
+        }
+        sum
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
+    const names = callsOf(result.ir!.funcs.find((fn) => fn.name === "main")!);
+    assert.ok(names.includes("rho_array_get_unchecked_b"), `get elided: ${names.join(",")}`);
+    assert.ok(!names.includes("rho_array_get") && !names.includes("rho_array_get_b"), "no checked get left");
+    // The nested loop must not have broken the proof: the values are exact.
+    const { value, liveObjects } = await runMain(src);
+    assert.equal(value, 30); // (5 + 5 + 5) * 2
+    assert.equal(liveObjects, 0);
+  });
+
+  it("header-writing calls before the loop keep the check (the snapshot-bound window)", async () => {
+    // The same nested shape with the pushes spelling: the loop's bound is
+    // the len snapshot's carrier, whose def block holds the pushes too, so
+    // the stability window (conservatively) includes them and keeps the
+    // check. The refusal is the window being wide, never the proof being
+    // wrong — the values are exact on the heap path.
     const src = `
       fn main() -> i32 {
         let mut a: Array[i32] = Array.new();
@@ -62,24 +101,29 @@ describe("bounds-check elision edges", () => {
     const result = compile(src);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
     const names = callsOf(result.ir!.funcs.find((fn) => fn.name === "main")!);
-    assert.ok(names.includes("rho_array_get_unchecked_b"), `get elided: ${names.join(",")}`);
-    assert.ok(!names.includes("rho_array_get") && !names.includes("rho_array_get_b"), "no checked get left");
-    // The nested loop must not have broken the proof: the values are exact.
+    assert.ok(!names.some((c) => c.includes("_unchecked")), `nothing elided: ${names.join(",")}`);
     const { value, liveObjects } = await runMain(src);
     assert.equal(value, 120); // (10 + 20 + 30) * 2
     assert.equal(liveObjects, 0);
   });
 
-  it("a length local written twice never carries the proof", async () => {
+  it("a length local written again after the loop still carries the proof", async () => {
+    // The write-once refusal was an artifact of slot-imprecise reasoning:
+    // on the form, the loop condition's bound IS the len load's value, so
+    // a later assignment to the local writes a different value and the
+    // proof holds. The loop is branchy (the `if` arm), so the vectorizer
+    // declines it and the elision is the observable rename. A write that
+    // makes the loop-entry value NOT the len load still refuses — the
+    // merging twin below.
     const src = `
       fn main() -> i32 {
-        let mut a: Array[i32] = Array.new();
-        a.push(7);
-        a.push(8);
+        let a: Array[i32] = Array.new(2, 7);
         let mut n = a.len();
         let mut sum = 0;
         for i in 0..n {
-          sum += a.get(i);
+          if a.get(i) > 1 {
+            sum += a.get(i);
+          }
         }
         n = 0;
         sum
@@ -88,24 +132,55 @@ describe("bounds-check elision edges", () => {
     const result = compile(src);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
     const names = callsOf(result.ir!.funcs.find((fn) => fn.name === "main")!);
-    // The second write to `n` breaks the write-once rule, so the access
-    // keeps its bounds check even though the loop shape otherwise matches.
+    assert.ok(names.includes("rho_array_get_unchecked_b"), `get elided: ${names.join(",")}`);
+    const { value, liveObjects } = await runMain(src);
+    assert.equal(value, 14);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a length local whose entry value is a merge never carries the proof", async () => {
+    // The refusal the write-once rule was chasing: a loop bound whose entry
+    // value is NOT provably the receiver's length — here a merge of the len
+    // load and a constant — keeps every check. The values are exact.
+    const src = `
+      fn main() -> i32 {
+        let a: Array[i32] = Array.new(2, 7);
+        let mut n = a.len();
+        let c = 1;
+        if c > 0 {
+          n = 1;
+        }
+        let mut sum = 0;
+        for i in 0..n {
+          if a.get(i) > 1 {
+            sum += a.get(i);
+          }
+        }
+        sum
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
+    const names = callsOf(result.ir!.funcs.find((fn) => fn.name === "main")!);
     assert.ok(!names.some((c) => c.includes("_unchecked")), `nothing elided: ${names.join(",")}`);
     const { value, liveObjects } = await runMain(src);
-    assert.equal(value, 15);
+    assert.equal(value, 7);
     assert.equal(liveObjects, 0);
   });
 
   it("a length local written once before the loop still carries the proof", async () => {
+    // The branchy loop body (the `if` arm) declines the vectorizer, so the
+    // elision rename is the observable; the plain-body twin of this shape
+    // rides the vectorizer's own window spelling (its sum loop pins it).
     const src = `
       fn main() -> i32 {
-        let mut a: Array[i32] = Array.new();
-        a.push(7);
-        a.push(8);
+        let a: Array[i32] = Array.new(2, 7);
         let n = a.len();
         let mut sum = 0;
         for i in 0..n {
-          sum += a.get(i);
+          if a.get(i) > 1 {
+            sum += a.get(i);
+          }
         }
         sum
       }
@@ -115,6 +190,6 @@ describe("bounds-check elision edges", () => {
     const names = callsOf(result.ir!.funcs.find((fn) => fn.name === "main")!);
     assert.ok(names.includes("rho_array_get_unchecked_b"), `get elided: ${names.join(",")}`);
     const { value } = await runMain(src);
-    assert.equal(value, 15);
+    assert.equal(value, 14);
   });
 });

@@ -478,6 +478,28 @@ function analyzeAndRewrite(
 ): PreludeSpec[] {
   const tree = loopTreeOf(oir);
   const preludes = new Map<number, PreludeSpec>();
+  // The legalized body's while nodes, keyed by their condition slot — the
+  // splice-point law's match key (the prelude's own spec key).
+  const mirWhileByCond = new Map<number, IrInstr>();
+  {
+    const stack: IrInstr[][] = [fn.body];
+    while (stack.length > 0) {
+      const list = stack.pop()!;
+      for (const ins of list) {
+        if (ins.k === "while") {
+          mirWhileByCond.set(ins.cond, ins);
+          stack.push(ins.condInstrs, ins.body);
+        } else if (ins.k === "if") {
+          stack.push(ins.then, ins.else);
+        } else if (ins.k === "switch") {
+          for (const c of ins.cases) stack.push(c.body);
+          stack.push(ins.fallback);
+        } else if (ins.k === "blockScope") {
+          stack.push(ins.body);
+        }
+      }
+    }
+  }
 
   // The per-loop records, computed lazily once.
   const inductionByLoop = new Map<OirLoop, FactsInduction | undefined>();
@@ -1285,6 +1307,20 @@ function analyzeAndRewrite(
       if (!lengthStable(contributors.map((c) => c.loop), [], rowSlots, boundBlock, sink)) return false;
     }
     if (factsLo !== undefined && factsLo > lo) return false;
+    // The splice-point law: a prelude-carried group's checks may delete
+    // only when the prelude CAN spell — every receiver row holds its
+    // loop-entry value before the loop. A body-homed carrier (the
+    // guarded-rebind join's spelling) initializes inside the body's arms,
+    // so its prelude read would spell against a fresh row (the RC balance
+    // verifier's dup-before-init); the group keeps its checks. The
+    // len-word-gated groups (no prelude) splice nothing and stay.
+    if (prelude !== undefined) {
+      const mirWhile = mirWhileByCond.get(prelude.condSlot);
+      if (mirWhile === undefined) return false;
+      for (const c of prelude.checks) {
+        if (!rowWrittenBefore(fn, mirWhile, c.recvSlot)) return false;
+      }
+    }
     deletableGroups.add(group.branchBlock);
     return true;
   };
@@ -1434,6 +1470,72 @@ interface PreludeCheck {
  * condition names one def and each def one slot, so a slot names at most
  * one loop (a collision refuses every spec — never a wrong insertion).
  */
+/** Whether one row is WRITTEN anywhere on the execution path before one
+ * `while` node: the prefixes of every list containing it, root first —
+ * a write in a sibling arm or a past loop's body never dominates the
+ * node, and the walk counts only what the prefixes spell. A write is
+ * any producer's own dst row (the def's value identity: the row the
+ * hoist's plan pins for an instruction value IS its defining
+ * instruction's dst, so the def preceding the node in domination order
+ * answers yes) plus a declare-with-init; a bare declare writes nothing.
+ * The pre-loop splices (this pass's check-group prelude, the hoist's
+ * header reads) read their receiver rows at the splice point, and a
+ * BODY-homed carrier — the guarded-rebind join's spelling, whose
+ * carrier initializes inside the body's arms — has a fresh row there.
+ * Reading it would spell the splice against a zero (the shape the RC
+ * balance verifier refuses as dup-before-init), so the splicers ask
+ * this first and stand down. */
+export function rowWrittenBefore(fn: IrFunc, whileNode: IrInstr, row: number): boolean {
+  // A parameter row is initialized by the calling ABI before any body
+  // instruction runs — the walk finds no store for it and would wrongly
+  // refuse.
+  if (fn.locals.find((l) => l.index === row)?.isParam) return true;
+  const body = fn.body;
+  const writes = (list: IrInstr[], from: number, to: number): boolean => {
+    for (let i = from; i < to; i++) {
+      const ins = list[i]!;
+      // Every producer kind writes its own dst row (binop, dup, loadField,
+      // const, the call's optional result, ... storeLocal included); a
+      // declare with an init consumes the init into the row, a bare declare
+      // writes nothing.
+      const d = (ins as { dst?: unknown }).dst;
+      if (typeof d === "number" && d === row) return true;
+      if (ins.k === "declareLocal" && ins.local === row && ins.init !== undefined) return true;
+    }
+    return false;
+  };
+  const walk = (list: IrInstr[], path: { list: IrInstr[]; at: number }[]): boolean => {
+    for (let i = 0; i < list.length; i++) {
+      const instr = list[i]!;
+      if (instr === whileNode) {
+        for (const f of path) {
+          if (writes(f.list, 0, f.at)) return true;
+        }
+        return writes(list, 0, i);
+      }
+      if (instr.k === "if") {
+        if (walk(instr.then, [...path, { list, at: i }])) return true;
+        if (walk(instr.else, [...path, { list, at: i }])) return true;
+      } else if (instr.k === "while") {
+        if (walk(instr.condInstrs, [...path, { list, at: i }])) return true;
+        if (walk(instr.body, [...path, { list, at: i }])) return true;
+      } else if (instr.k === "switch") {
+        // Arms are exclusive: only the arm holding the node is on its path,
+        // and a sibling arm's writes never dominate it — the descent treats
+        // each arm as its own walk with the same prefix frame.
+        for (const c of instr.cases) {
+          if (walk(c.body, [...path, { list, at: i }])) return true;
+        }
+        if (walk(instr.fallback, [...path, { list, at: i }])) return true;
+      } else if (instr.k === "blockScope") {
+        if (walk(instr.body, [...path, { list, at: i }])) return true;
+      }
+    }
+    return false;
+  };
+  return walk(body, []);
+}
+
 function insertPreludes(fn: IrFunc, specs: PreludeSpec[]): number {
   if (specs.length === 0) return 0;
   const byCondSlot = new Map<number, PreludeSpec>();
@@ -1467,7 +1569,12 @@ function insertPreludes(fn: IrFunc, specs: PreludeSpec[]): number {
       const instr = list[i]!;
       if (instr.k === "while") {
         const spec = byCondSlot.get(instr.cond);
-        if (spec !== undefined) {
+        // The splice-point law: the prelude reads the receivers before the
+        // loop, so every one of them must already hold its loop-entry value
+        // there. A body-homed carrier (the guarded-rebind join's spelling)
+        // initializes inside the body; its prelude stands down and the
+        // checks stay in-loop.
+        if (spec !== undefined && spec.checks.every((c) => rowWrittenBefore(fn, instr, c.recvSlot))) {
           const pre = spellPrelude(spec, fresh);
           list.splice(i, 0, ...pre);
           i += pre.length;

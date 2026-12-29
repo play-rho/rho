@@ -455,9 +455,13 @@ fn main() -> i32 {
 }`);
     assert.equal(live, 0, "leaked objects");
     assert.deepEqual(printed.slice(0, 2), ["288", "0"]);
-    // WHITE-BOX PIN for the fallback's shape: the runtime-bound tap loop
-    // keeps the 2x group + verbatim tail (2 whiles) beside the refused fill
-    // loop (1 while) — 3 whiles total in the module.
+    // WHITE-BOX PIN: under the substrate the runtime-bound tap loop is the
+    // vectorizer's i32x4 reduce (main + tail) — the reduce shape answers a
+    // runtime bound through its own mask — and the inliner splices run
+    // into main, its copy vectorizing too: the module holds 5 whiles (the
+    // refused fill loop, the run body's pair, the inlined copy's pair).
+    // The 2x fallback's own law keeps its live pin at the trip guard's
+    // boundary (trip 65 keeps the group + tail pair).
     const checked = compile(`fn run(a: Array[i32], n: i32) -> i32 {
   let mut acc = 0;
   let mut k = 0;
@@ -479,7 +483,7 @@ fn main() -> i32 {
 }`, { path: "test-unroll-2x.rho" });
     assert.equal(checked.ok, true, JSON.stringify(checked.diagnostics));
     assert.ok(checked.ir);
-    assert.equal(whileCount(checked.ir), 3);
+    assert.equal(whileCount(checked.ir), 5, "fill (1) + run's reduce pair (2) + the inlined copy's pair (2)");
   });
 
   it("the counter rides a value-struct member write inside the unrolled copies", async () => {
