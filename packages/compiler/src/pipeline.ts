@@ -198,6 +198,37 @@ interface PassOutputs {
   rcVerify?: RcVerifyResult;
   /** The unwind build's landing pads, when the compose pass ran. */
   unwindPads?: UnwindPadResult;
+  /** The substrate conversion census, grown by every substrate pass that ran. */
+  bailCensus?: BailCensus;
+}
+
+/** One substrate pass's conversion split: the functions whose judgment ran
+ * on the structured-SSA form and the ones that bailed to the MIR treatment,
+ * with every distinct bail reason and its count — the census law: a bail
+ * set that only shrinks must not hide inside one aggregate number, every
+ * reason names itself. */
+export interface BailCensusEntry {
+  /** Functions whose judgment ran on the form. */
+  oirFuncs: number;
+  /** Functions whose conversion bailed (they took the MIR treatment). */
+  bailedFuncs: number;
+  /** The per-reason bail tally (reason code -> function count). */
+  bailReasons: Record<string, number>;
+}
+
+/** The substrate migration's census, keyed by the pass's stable name. A
+ * pass that stood down (the growth passes at the size level, the
+ * vectorizer off the SIMD tier) records no entry; the none level records
+ * no census at all. The conversion law the census serves: NO function
+ * declines conversion for a loop — the loop-shaped reasons read zero, and
+ * every remaining reason is a named function-level shape. */
+export type BailCensus = Record<string, BailCensusEntry>;
+
+/** Record one substrate pass's split in the census bag (the pass's own
+ * tally verbatim; the drivers already name every reason). */
+function recordCensus(outputs: PassOutputs, pass: string, entry: BailCensusEntry): void {
+  if (outputs.bailCensus === undefined) outputs.bailCensus = {};
+  outputs.bailCensus[pass] = entry;
 }
 
 /**
@@ -418,6 +449,11 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
         bailedFuncs: result.bailedFuncs,
         bailReasons: result.bailReasons,
       };
+      recordCensus(ctx.outputs, "oir-constprop", {
+        oirFuncs: result.oirFuncs,
+        bailedFuncs: result.bailedFuncs,
+        bailReasons: result.bailReasons,
+      });
       const reasons = Object.entries(result.bailReasons)
         .map(([k, v]) => `${k} ${v}`)
         .join(", ");
@@ -452,6 +488,11 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
       const result = oirBoundsElision(ctx.module, ctx.analyses, ctx.config.boundsCompoundOpt);
+      recordCensus(ctx.outputs, "oir-bounds", {
+        oirFuncs: result.oirFuncs,
+        bailedFuncs: result.bailedFuncs,
+        bailReasons: result.bailReasons,
+      });
       const boundsReasons = Object.entries(result.bailReasons)
         .map(([k, v]) => `${k} ${v}`)
         .join(", ");
@@ -524,7 +565,12 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // duplicates code for speed, so a size build runs without them.
     included: (config) => levelRunsGrowth(config),
     run: (ctx) => {
-      oirLcgUnrollLoops(ctx.module);
+      const result = oirLcgUnrollLoops(ctx.module);
+      recordCensus(ctx.outputs, "oir-lcgunroll", {
+        oirFuncs: result.oirFuncs,
+        bailedFuncs: result.bailedFuncs,
+        bailReasons: result.bailReasons,
+      });
     },
   },
   {
@@ -569,7 +615,12 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     included: (config) =>
       levelRunsGrowth(config) && config.features.has("simd"),
     run: (ctx) => {
-      vectorizeOnOir(ctx.module, ctx.config.vectorizeRemarks);
+      const vecCensus = vectorizeOnOir(ctx.module, ctx.config.vectorizeRemarks);
+      recordCensus(ctx.outputs, "oir-vectorize", {
+        oirFuncs: vecCensus.oirFuncs,
+        bailedFuncs: vecCensus.bailedFuncs,
+        bailReasons: vecCensus.bailReasons,
+      });
       if (ctx.config.vectorizeRemarks !== undefined) {
         const vectorized = ctx.config.vectorizeRemarks.filter((r) => r.vectorized).length;
         ctx.remark(
@@ -598,7 +649,12 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // treatment's own per-function work (oir/mirunroll.ts).
     included: (config) => levelRunsGrowth(config),
     run: (ctx) => {
-      oirCountingUnrollLoops(ctx.module);
+      const result = oirCountingUnrollLoops(ctx.module);
+      recordCensus(ctx.outputs, "oir-unroll", {
+        oirFuncs: result.oirFuncs,
+        bailedFuncs: result.bailedFuncs,
+        bailReasons: result.bailReasons,
+      });
     },
   },
   {
@@ -652,7 +708,12 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // all-or-nothing law, exactly one hoist path per function.
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
-      oirHoistInvariantAccess(ctx.module, ctx.analyses);
+      const result = oirHoistInvariantAccess(ctx.module, ctx.analyses);
+      recordCensus(ctx.outputs, "oir-hoist", {
+        oirFuncs: result.oirFuncs,
+        bailedFuncs: result.bailedFuncs,
+        bailReasons: result.bailReasons,
+      });
     },
   },
   {
@@ -671,7 +732,12 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // and a bail takes the MIR treatment's own work (oir/mirstrength.ts).
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
-      oirReduceInductionAddresses(ctx.module);
+      const result = oirReduceInductionAddresses(ctx.module);
+      recordCensus(ctx.outputs, "oir-strength", {
+        oirFuncs: result.oirFuncs,
+        bailedFuncs: result.bailedFuncs,
+        bailReasons: result.bailReasons,
+      });
     },
   },
   {
