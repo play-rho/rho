@@ -167,7 +167,7 @@ const editedSource = before.replace("let mut acc = x * 2;", "let mut acc = x * 3
 writeFileSync(edited, editedSource);
 
 // Each side rebuilds TWICE, interleaved (off, on, off, on), and the record
-// takes the per-side MINIMUM wall: a bursty machine (the shared lane box)
+// takes the per-side MINIMUM wall: a bursty machine (the shared box)
 // inflates individual legs unevenly, and the min is the load-fairest read
 // two interleaved legs can give. Byte identity and the counters assert on
 // BOTH rounds; the counters reported are the min round's.

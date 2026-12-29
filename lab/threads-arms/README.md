@@ -1,12 +1,11 @@
 # The range-parallel arms' threshold lab
 
-The measured record item 189 names: **per arm — the elementwise axpy
+The committed record `lab/results/threads-arms.json` names: **per arm — the elementwise axpy
 (f32, `numeric.axpyShared*`), the float reduction (f64,
 `reduce.sumShared*`), the dense matmul (f64, `gemm.matmulShared*`) — the
 serial / pooled / copying ladder over the shared arena, the wired
 thresholds' measured record, and the copy-free / copying / serial
-comparison at the record shapes.** The committed record is
-`lab/results/threads-arms.json`.
+comparison at the record shapes.**
 
 ## The legs
 

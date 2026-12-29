@@ -1,6 +1,6 @@
 // title: strmap — Map[string, i32] fill, hit lookups and miss lookups
 
-/// The string-hash lane's micro kernel (todo 20's Layout row): fill a
+/// The string-hash micro kernel: fill a
 /// Map[string, i32] built from the starter capacity with generated string
 /// keys, look every key up, then probe n absent keys. The checksum sums the
 /// hit values in key order and counts the misses — both independent of the

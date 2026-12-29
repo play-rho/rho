@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The string-hash A/B measurement (todo 20's Layout row): the strmap kernel —
+ * The string-hash A/B measurement: the strmap kernel —
  * fill a Map[string, i32] with 60k generated string keys, 60k hit lookups,
  * 60k miss lookups — compiled once by the BASE compiler (master as of
  * BEFORE_COMMIT, the word-at-a-time FNV-1a slot hash with the per-slot
@@ -67,7 +67,7 @@ try {
 
 const SIDES = [
   { name: "before", compiler: beforeCompiler, commit: BEFORE_COMMIT, hash: "word-at-a-time FNV-1a, per-slot probe" },
-  { name: "after", compiler: afterCompiler, commit: "lane-strhash20", hash: "eight-bytes-a-step xxhash64-style, control-byte group scan" },
+  { name: "after", compiler: afterCompiler, commit: "the working tree with the eight-bytes-a-step hash change", hash: "eight-bytes-a-step xxhash64-style, control-byte group scan" },
 ];
 
 const compiled = new Map();

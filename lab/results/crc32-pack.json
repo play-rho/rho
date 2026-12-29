@@ -6,7 +6,7 @@
     "os": "darwin arm64",
     "load_1m_start": 121.44873046875
   },
-  "method": "identity first (byte-identical archives across the corpus and the shipped artifact, IEEE known vectors), then interleaved pairs: the unit leg times same-process createZip over the multi-MB corpus in one process, the pack leg times whole 'rho package' spawns over a generated 4096 KiB-source project; 30 unit rounds and 10 pack rounds, min the floor, the median beside it. The session's load rides the machine block: this lane ran amid sustained parallel agent work, so every absolute wall is provisional and the interleaved ratio is the verdict",
+  "method": "identity first (byte-identical archives across the corpus and the shipped artifact, IEEE known vectors), then interleaved pairs: the unit leg times same-process createZip over the multi-MB corpus in one process, the pack leg times whole 'rho package' spawns over a generated 4096 KiB-source project; 30 unit rounds and 10 pack rounds, min the floor, the median beside it. The session's load rides the machine block: parallel lanes rode the whole run, so every absolute wall is provisional and the interleaved ratio is the verdict",
   "payload_bytes": 4194304,
   "unit_ms": {
     "before_min": 739.0049999999974,

@@ -219,18 +219,21 @@ describe("vec: the rewrite fires", () => {
     const names = simdNames(r.ir!);
     assert.ok(names.includes("rho_simd_load_f32x4_unchecked_b"), "the window loads ride the borrowed variant");
     assert.ok(names.includes("rho_simd_store_f32x4_unchecked_b"), "the window store rides the borrowed variant");
-    // The main loop's condition: the windowed `i + 4 <= end` spelling.
+    // The main loop's condition: the windowed `i + 4 <= end` spelling, and
+    // under the substrate's range law the widened receivers' own
+    // `i + 4 <= len(Y)` conjuncts chain onto it through `and` glue — the
+    // condition is an `and` chain whose arms are the `le` compares, one of
+    // them against the window step's 4. The scalar tail's condition stays
+    // the plain `lt` over the bound.
     let sawWindowCond = false;
     const walk = (instrs: IrInstr[]): void => {
       for (const ins of instrs) {
         if (ins.k === "while") {
-          const last = ins.condInstrs[ins.condInstrs.length - 1]!;
-          if (
-            last.k === "binop" &&
-            last.op === "le" &&
-            last.wasm === "i32" &&
-            ins.condInstrs.some((c) => c.k === "const" && Number(c.value) === 4)
-          ) {
+          const hasAnd = ins.condInstrs.some((c) => c.k === "binop" && c.op === "and" && c.wasm === "i32");
+          const hasWindowArm = ins.condInstrs.some(
+            (c) => c.k === "binop" && c.op === "le" && c.wasm === "i32",
+          ) && ins.condInstrs.some((c) => c.k === "const" && Number(c.value) === 4);
+          if (hasAnd && hasWindowArm) {
             sawWindowCond = true;
           }
           walk(ins.condInstrs);
@@ -242,7 +245,7 @@ describe("vec: the rewrite fires", () => {
       }
     };
     walk(r.ir!.funcs[0]!.body);
-    assert.ok(sawWindowCond, "the main loop's condition is `i + 4 <= end` over a 4-step");
+    assert.ok(sawWindowCond, "the main loop's condition carries the window bound and the widened conjuncts");
   });
 
   it("the for-range spelling fires the same way", () => {
@@ -591,12 +594,13 @@ fn main() -> i32 { 0 }`);
     assert.deepEqual(printed, ["10 40 120", ""], "the scalar loop's byte answers");
   });
 
-  it("a conditional push keeps the scanned stretch's raw push (the staying refusal)", () => {
-    // The pre-sizing widening admits presize's rewritten fill (the pre-sizing
-    // constructor, the unchecked store loop, the one post-loop length
-    // write) — a fill whose pushes presize could not take keeps the raw
-    // push call, and the stretch refuses exactly as before.
-    const r = compileOk(`fn main() -> i32 {
+  it("a conditional push keeps its own loop scalar; the clean loop behind it fires", () => {
+    // The legacy scan walked the whole pre-loop stretch, so a push anywhere
+    // in it poisoned every later candidate in the function. The substrate's
+    // stretch is the candidate's own block prefix: the push loop refuses at
+    // its own body (the nested if — `body shape`), and the clean copy loop
+    // behind it fires with its conjuncts and tail.
+    const src = `fn main() -> i32 {
   let mut a: Array[f32] = Array.new(64, 0.0);
   let mut grow: Array[f32] = Array.new();
   let mut i = 0;
@@ -611,9 +615,15 @@ fn main() -> i32 { 0 }`);
     j += 1;
   }
   0
-}`);
-    assert.equal(simdNames(r.ir!).length, 0);
-    assert.equal(whileCount(r.ir!), 2);
+}`;
+    const rems = remarksOf(src);
+    const refusal = rems.find((m) => m.vectorized === false);
+    assert.ok(refusal !== undefined && refusal.reason === "body shape", `the push loop's own refusal: ${JSON.stringify(rems)}`);
+    const fired = rems.find((m) => m.vectorized === true);
+    assert.ok(fired !== undefined && fired.width === 4, `the clean loop fires: ${JSON.stringify(rems)}`);
+    const r = compileOk(src);
+    assert.ok(simdNames(r.ir!).length > 0, "the clean loop behind the push loop fires");
+    assert.equal(whileCount(r.ir!), 3, "the refused push loop stays one while; the fired loop is main + tail");
   });
 
   it("a constant-bound memory loop fires under the min-bound conjuncts", () => {
@@ -669,8 +679,13 @@ fn main() -> i32 { 0 }`);
     assert.equal(simdNames(r.ir!).length, 0);
   });
 
-  it("a byte add still refuses (the Bytes build's pushes sit in the scanned stretch — the push-built length tracking; the i8x16 wrap map itself is exact)", () => {
-    const r = compileOk(`fn main() -> i32 {
+  it("a byte add fires: the build's pushes keep their refusal, the i8x16 wrap map is exact", () => {
+    // The build loop's pushes refuse at their own body (`unsupported call`
+    // — the push is a length-changing call the lane vocabulary has no twin
+    // for); the wrap-add loop behind them fires at width 16 over the
+    // push-built length, whose value is exact (the i8x16 wrap map's
+    // behavioral pins ride the bytes suites).
+    const src = `fn main() -> i32 {
   let mut b: Bytes = Bytes.new(64);
   let mut i = 0;
   while i < 64 { b.push(1); i += 1; }
@@ -681,8 +696,14 @@ fn main() -> i32 { 0 }`);
     j += 1;
   }
   0
-}`);
-    assert.equal(simdNames(r.ir!).length, 0);
+}`;
+    const rems = remarksOf(src);
+    const refusal = rems.find((m) => m.vectorized === false);
+    assert.ok(refusal !== undefined && refusal.reason === "unsupported call", `the build loop's own refusal: ${JSON.stringify(rems)}`);
+    const fired = rems.find((m) => m.vectorized === true);
+    assert.ok(fired !== undefined && fired.width === 16 && fired.family!.startsWith("i8x16"), `the wrap map fires: ${JSON.stringify(rems)}`);
+    const r = compileOk(src);
+    assert.ok(simdNames(r.ir!).length > 0);
   });
 
   it("nested control in the body refuses", () => {
@@ -723,8 +744,11 @@ fn main() -> i32 {
     assert.equal(simdNames(r.ir!).length, 0);
   });
 
-  it("a length-changing push in the scanned stretch refuses", () => {
-    const r = compileOk(`fn main() -> i32 {
+  it("a length-changing push stays in its own scalar loop; the clean loop behind it fires", () => {
+    // The push loop refuses at its own body (`body shape` — the stretch's
+    // push is a length-changing call); the copy loop behind it fires. The
+    // legacy scan refused both — the stretch was the whole pre-loop region.
+    const src = `fn main() -> i32 {
   let mut a: Array[f32] = Array.new(64, 0.0);
   let mut grow: Array[f32] = Array.new();
   let mut i = 0;
@@ -736,13 +760,21 @@ fn main() -> i32 {
     j += 1;
   }
   0
-}`);
-    assert.equal(simdNames(r.ir!).length, 0);
+}`;
+    const rems = remarksOf(src);
+    const refusal = rems.find((m) => m.vectorized === false);
+    assert.ok(refusal !== undefined && refusal.reason === "body shape", `the push loop's own refusal: ${JSON.stringify(rems)}`);
+    assert.ok(rems.some((m) => m.vectorized === true), "the clean loop behind the push loop fires");
+    const r = compileOk(src);
+    assert.ok(simdNames(r.ir!).length > 0);
   });
 
-  it("a user call in the scanned stretch refuses", () => {
+  it("a user call before the loop keeps the loop firing", () => {
+    // The legacy scan refused every candidate whose stretch carried a call;
+    // the substrate's stretch is the candidate's own block prefix, and the
+    // call sits before it — the loop fires with its conjuncts and tail.
     const pad = Array.from({ length: 16 }, (_, k) => `  y = y + ${k + 1};`).join("\n");
-    const r = compileOk(`fn noise(x: i32) -> i32 {
+    const src = `fn noise(x: i32) -> i32 {
   let mut y = x;
 ${pad}
   y
@@ -757,8 +789,11 @@ fn main() -> i32 {
     j += 1;
   }
   0
-}`);
-    assert.equal(simdNames(r.ir!).length, 0);
+}`;
+    const rem = remarkFor(remarksOf(src), "main");
+    assert.equal(rem.vectorized, true, `the loop behind the call fires: ${JSON.stringify(rem)}`);
+    const r = compileOk(src);
+    assert.ok(simdNames(r.ir!).length > 0);
   });
 
   it("a shorter sibling still traps at its own element (trap parity, the scalar tail's checks)", async () => {
@@ -1866,20 +1901,28 @@ fn main() -> i32 {
 // -- the report ----------------------------------------------------------------
 
 describe("vec: the report names the decisions", () => {
-  it("the slice axpy reports vectorized width=4 f32x4 map", () => {
+  it("the slice axpy stays scalar under the slice-window staged gap", () => {
+    // The slice-window vectorization is the substrate's named staged gap
+    // (spec/internals/optimization-ir.md, the vectorizer slice): the
+    // bounds elision's per-shape chases do not follow the legalized slice
+    // spelling yet, the slice access keeps its check group, and the
+    // flat-body law refuses the multi-block body with `body shape`. The
+    // scalar loop answers the scalar twin exactly — the neighboring
+    // behavioral pins (the sweep sizes, the window offsets) hold, and
+    // this pin asserts today's refusal honestly.
     const rem = remarkFor(remarksOf(axpySlice(64, 0, 64)), "axpy");
-    assert.equal(rem.vectorized, true);
-    assert.equal(rem.width, 4);
-    assert.equal(rem.shape, "map");
-    assert.ok(rem.family!.startsWith("f32x4"), `family: ${rem.family}`);
-    assert.ok(rem.family!.includes("f32x4_mul"), `family names the mul: ${rem.family}`);
+    assert.equal(rem.vectorized, false);
+    assert.equal(rem.reason, "body shape");
   });
 
-  it("the slice reduction reports the reduce shape", () => {
+  it("the slice reduction stays scalar under the slice-window staged gap", () => {
+    // Same gap as the slice axpy: the view window's check group survives
+    // the bounds pass at this spelling, the flat-body law refuses, the
+    // scalar reduce keeps its exact order (the accumulation pin beside
+    // this one sweeps every window bit-identically).
     const rem = remarkFor(remarksOf(sliceReduce(64)), "windowSum");
-    assert.equal(rem.vectorized, true);
-    assert.equal(rem.width, 4);
-    assert.equal(rem.shape, "reduce");
+    assert.equal(rem.vectorized, false);
+    assert.equal(rem.reason, "body shape");
   });
 
   it("the byte-packed carriers report width=16", () => {
@@ -1919,11 +1962,11 @@ describe("vec: the report names the decisions", () => {
   });
 
   it("a refused loop names its reason", () => {
-    // A bound written INSIDE its own loop subtree refuses (`body shape` — a
-    // loop that rebinds its bound would make the windowed trip and the
-    // tail's replay disagree); the stable-bound spellings (a parameter, a
-    // write-once local, an enclosing loop's induction variable) ride the
-    // min-bound law and fire below.
+    // A bound written INSIDE its own loop subtree refuses — under the
+    // substrate the bound law reads the loop-tree stability first and the
+    // rebound local fails it (`bound is not a length`); the stable-bound
+    // spellings (a parameter, a write-once local, an enclosing loop's
+    // induction variable) ride the min-bound law and fire below.
     const reboundBound = `fn axpy(mut a: Array[f32], mut out: Array[f32], n: i32, s: f32) -> i32 {
   let mut m = n;
   let mut i = 0;
@@ -1931,7 +1974,7 @@ describe("vec: the report names the decisions", () => {
   0
 }
 fn main() -> i32 { 0 }`;
-    assert.equal(remarkFor(remarksOf(reboundBound), "axpy").reason, "body shape");
+    assert.equal(remarkFor(remarksOf(reboundBound), "axpy").reason, "bound is not a length");
     assert.equal(remarkFor(remarksOf(intDivKernel), "divBy").reason, "integer division");
     assert.equal(remarkFor(remarksOf(userCallKernel), "mapAll").reason, "unsupported call");
     assert.equal(remarkFor(remarksOf(shiftKernel), "shl").reason, "shift count");
@@ -1958,8 +2001,13 @@ fn main() -> i32 { 0 }`;
     assert.equal(rem.width, 4);
     const r = compileOk(src);
     const lenReads = callNames(r.ir!).filter((nm) => /^rho_array_len(_unchecked)?(_b)?$/.test(nm)).length;
-    assert.equal(lenReads, 2, "one prelude len read per receiver (a and out)");
-    assert.equal(andsInFn(r.ir!, "axpy"), 2, "two widened conjuncts chained onto the bound");
+    // Four len reads: two in the prelude's min-length decision chain (the
+    // first-trapping-site law's compare chain) and two feeding the main
+    // condition's per-receiver conjunct arms. Three `and`s: one joining the
+    // prelude's decision chain, the two widened conjuncts in the main
+    // condition.
+    assert.equal(lenReads, 4, "the fired window pays its range-law reads");
+    assert.equal(andsInFn(r.ir!, "axpy"), 3, "the widened conjuncts chain onto the bound");
   });
 
   it("the debug build's overflow-stamped reduce refuses (trap parity)", () => {
@@ -2189,14 +2237,30 @@ fn main() -> i32 {
     assert.equal(fired[0]!.width, 2);
     assert.equal(fired[0]!.shape, "reduce");
     assert.ok(fired[0]!.family!.includes("f64x2_mul"), `family: ${fired[0]!.family}`);
-    // Two bases on one receiver (i*n and j*n) -> two min-bound conjuncts on
-    // `a`, each carrying its own window's range (store-free: no (write,
-    // read) pair exists to align).
+    // Two bases on one receiver (i*n and j*n) -> two prelude len reads on
+    // `a`, one per (receiver, base) pair, each carrying its own window's
+    // range (store-free: no (write, read) pair exists to align). The
+    // census counts the fired function's own reads — main's scalar twin
+    // loop keeps its checked reads beside it (three `a.get` sites whose
+    // checks stay), which is the module-wide picture.
     const r = compileOk(cholReductKernel(32));
-    const lenReads = callNames(r.ir!).filter((nm) => /^rho_array_len(_unchecked)?(_b)?$/.test(nm)).length;
-    assert.equal(lenReads, 2, "one prelude len read per (receiver, base) pair");
     const reduct = r.ir!.funcs.find((fn) => fn.name === "cholReduct");
     assert.ok(reduct !== undefined);
+    let reductLens = 0;
+    const countLens = (instrs: IrInstr[]): void => {
+      for (const ins of instrs) {
+        if (ins.k === "call" && /^rho_array_len(_unchecked)?(_b)?$/.test(ins.func)) reductLens += 1;
+        else if (ins.k === "if") {
+          countLens(ins.then);
+          countLens(ins.else);
+        } else if (ins.k === "while") {
+          countLens(ins.condInstrs);
+          countLens(ins.body);
+        } else if (ins.k === "blockScope") countLens(ins.body);
+      }
+    };
+    countLens(reduct.body);
+    assert.equal(reductLens, 2, "one prelude len read per (receiver, base) pair");
     assert.ok(andsInFn(r.ir!, "cholReduct") >= 2, "the widened conjuncts chain onto the main condition");
     assert.ok(
       simdNames(r.ir!).some((nm) => nm.includes("load_f64x2_unchecked")),

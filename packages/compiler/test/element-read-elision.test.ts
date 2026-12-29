@@ -136,19 +136,32 @@ describe("indexed-element read elision: the promoted shapes", () => {
   });
 
   it("the checked get (an opaque index keeps the bounds check) promotes the same way", () => {
+    // The index must stay genuinely opaque: a small helper inlines away
+    // (its body folds, the range analysis proves the index, and the get
+    // renames to the unchecked spelling — the elision twin's shape), so
+    // the index comes from a callee past the inliner's budget (three
+    // loops) whose result carries no range. The bounds check survives and
+    // the promotion still rides the checked spelling.
     const src = `
       struct P { x: i32, y: i32 }
       impl Drop for P {
         fn drop(mut self) {}
       }
-      fn idx(j: i32) -> i32 { j }
+      fn opaque(j: i32) -> i32 {
+        let mut t = 0;
+        let mut i = 0;
+        while i < 8 { t += i * j; i += 1; }
+        while i < 16 { t += i + j; i += 1; }
+        while i < 24 { t += i - j; i += 1; }
+        t / 64
+      }
       fn main() -> i32 {
         let mut ps: Array[P] = [];
         let mut i = 0;
         while i < 8 { ps.push(P { x: i, y: i * 2 }); i += 1; }
         let mut t = 0;
         let mut j = 0;
-        while j < 8 { t += ps[idx(j)].x + ps[idx(j)].y; j += 1; }
+        while j < 8 { t += ps[opaque(j)].x + ps[opaque(j)].y; j += 1; }
         t
       }
     `;

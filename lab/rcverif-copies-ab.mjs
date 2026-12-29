@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * The RcVerifier branch-fold copy A/B (lab/results/rcverif-copies.json) —
- * lane-perf2's measured cure record.
+ * the compile-side profile sweep's measured cure record.
  *
  * The compile-side --cpu-prof sweep on master 988d2a0e4 named the
  * RcVerifier's fold (`resumeChild`, dist rc.js:2629) as the top
@@ -293,7 +293,7 @@ const record = {
   date: new Date().toISOString().slice(0, 10),
   record:
     "rcverif-copies — the RcVerifier's branch folds copied their slot-state snapshots three times over and rebound copies back over identical content (the `if`/`switch` heads and the ifThen/switchArm folds); the cure walks the branches against this.state itself, hands the read-only entry snapshot through, and moves the entry restores into the one branch whose answer reads the state — every fold's final map contents are the old form's, the modules come out sha256-identical, and the verifier's fold (the compile-side profile's top non-boundary self-time site: 5.41% of a mathpaper compile, 5.23% of kernels-into, plus rebind and the copy-driven GC) loses the dead copies",
-  base: { rev: "988d2a0e4", note: "master at the lane's branch point; old side = git show 988d2a0e4:packages/compiler/src/rc.ts through the overlay tsc build (lab/.rcverif-old)" },
+  base: { rev: "988d2a0e4", note: "master at the branch point; old side = git show 988d2a0e4:packages/compiler/src/rc.ts through the overlay tsc build (lab/.rcverif-old)" },
   method: {
     rounds: ROUNDS,
     interleaved: "order rotated per round, calibrationReading() between rounds, min per side",

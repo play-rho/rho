@@ -1,5 +1,4 @@
 {
-  "lane": "gfxmig",
   "date": "2026-12-26",
   "machine": {
     "node": "v26.15.0",
@@ -7,7 +6,7 @@
     "cpus": 12,
     "cpu": "Apple M4 Pro"
   },
-  "method": "lab/gfxmig-ab.mjs — the graphics leg's end-to-end A/B (the consumer migration): the migrated tree (the migration branch) against the SAME shapes compiled from the base commit a904c8f71's graphics package (materialized fresh per run with `git archive a904c8f71 -- packages/rho-libs/graphics | tar`; std/binary/kernels shared — only the graphics package differs). Every side compiled by this repo's built compiler from the same driver source; four sides per shape (migrated/master x default build/features:[]) run interleaved in one process. Counting basis: one instance per side (the tier-up room), one timed run = one main() = the driver's fixed fill + reps + one checksum line; the checksum line must be byte-identical across all four sides (the bit-exactness law through the real pipeline) and __rho_live_objects() 0 after every run; 30 interleaved warm calls, min-of-9 interleaved rounds (order rotated per round), a 3-round churn re-check (re-min within 1.5x of the batch min). Taken on the loaded working-day machine shared with sibling jobs; only within-record ratios are claims, every absolute wall is provisional under its load. The adoption decision's primitive-level rows ride lab/results/kernelsbytes.json; this record adds the end-to-end deltas (the composition's glue overhead) and the chain-core miss the boundary register keeps",
+  "method": "lab/gfxmig-ab.mjs — the graphics leg's end-to-end A/B (the consumer migration): the migrated tree against the SAME shapes compiled from the base commit a904c8f71's graphics package (materialized fresh per run with `git archive a904c8f71 -- packages/rho-libs/graphics | tar`; std/binary/kernels shared — only the graphics package differs). Every side compiled by this repo's built compiler from the same driver source; four sides per shape (migrated/master x default build/features:[]) run interleaved in one process. Counting basis: one instance per side (the tier-up room), one timed run = one main() = the driver's fixed fill + reps + one checksum line; the checksum line must be byte-identical across all four sides (the bit-exactness law through the real pipeline) and __rho_live_objects() 0 after every run; 30 interleaved warm calls, min-of-9 interleaved rounds (order rotated per round), a 3-round churn re-check (re-min within 1.5x of the batch min). Taken on the loaded working-day machine shared with sibling jobs; only within-record ratios are claims, every absolute wall is provisional under its load. The adoption decision's primitive-level rows ride lab/results/numerics-census.json's bytes rows; this record adds the end-to-end deltas (the composition's glue overhead) and the chain-core miss the boundary register keeps",
   "shapes": {
     "png-decode-4097x96-up": {
       "shape": "decode a real image: 4097x96 gray, Up-filtered, whole decodePng (inflate + the copy/add row pair + the RGB expansion)",
@@ -172,5 +171,5 @@
   },
   "loadAverageAtStart": "10.68 16.06 18.06",
   "loadAverageAtEnd": "10.10 15.76 17.93",
-  "loadCaveat": "the parallel-agent working-day machine; the interleaved min-of-rounds ratios are the reading, never the absolute walls — each shape's four sides share one round window, and the base-sanity ratio (the unchanged per-pixel baselines under both trees) is the noise floor the reading carries beside it"
+  "loadCaveat": "the working-day machine shared with sibling jobs; the interleaved min-of-rounds ratios are the reading, never the absolute walls — each shape's four sides share one round window, and the base-sanity ratio (the unchanged per-pixel baselines under both trees) is the noise floor the reading carries beside it"
 }

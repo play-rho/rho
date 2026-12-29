@@ -13,9 +13,33 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile, instantiateRho, readRhoAbi, TRAP_RECORD_ADDR, TRAP_KIND_BOUNDARY_SPAN } from "../src/index.js";
+import { compile, check, instantiateRho, lowerModule, readRhoAbi, TRAP_RECORD_ADDR, TRAP_KIND_BOUNDARY_SPAN } from "../src/index.js";
+import { injectCanonicalThunks } from "../src/canonical.js";
+import type { IrModule } from "../src/ir.js";
 
 const FLAT = { canonical: "flat" as const };
+
+/**
+ * The tag registry the disposal walk reads: every def whose typeId names a
+ * registered layout (structs and enums, the cells, the handles, the closure
+ * layouts) plus the unboxed-array shapes' tags. The mint in canonical.ts
+ * must draw from this same registry — a tag any entry here holds is taken.
+ */
+function tagHolders(ir: IrModule): Map<number, string[]> {
+  const holders = new Map<number, string[]>();
+  const hold = (tag: number, who: string): void => {
+    const names = holders.get(tag);
+    if (names === undefined) holders.set(tag, [who]);
+    else names.push(who);
+  };
+  for (const s of ir.structs) hold(s.typeId, s.name ?? "struct");
+  for (const e of ir.enums) hold(e.typeId, e.name ?? "enum");
+  for (const c of ir.cells ?? []) hold(c.typeId, `cell:${c.name ?? "?"}`);
+  for (const h of ir.handles ?? []) hold(h.typeId, `handle:${h.name ?? "?"}`);
+  for (const c of ir.closures ?? []) hold(c.typeId, "closure");
+  for (const shape of ir.unboxedArrays ?? []) hold(shape.tag, "unboxed-array");
+  return holders;
+}
 
 /** The trap record's reading shape (the six words' first four). */
 interface TrapRecord {
@@ -278,5 +302,61 @@ fn main() -> i32 { 0 }`);
       expect += i + 1;
     }
     assert.equal((e.total as (p: number) => number)(ptr), expect, "the pointer wire crosses");
+  });
+});
+
+describe("canonical-flat: the tag mint", () => {
+  it("a minted wire carrier takes a tag no registered layout already holds", () => {
+    // The flat Point source: the synthesis mints the return group beside
+    // the ordinary defs, and the mint once re-issued Point's own tag (the
+    // watermark seeded at the largest TAKEN tag and handed it out first —
+    // Point=16 and the minted make::ret=16), a duplicate the disposal
+    // walk's table then had to defend against. The mint draws from the
+    // registry the walk reads and hands out the next FREE tag instead.
+    const checked = check(POINT_SOURCE);
+    assert.equal(checked.ok, true, JSON.stringify(checked.diagnostics));
+    const ir = lowerModule(checked);
+    const before = tagHolders(ir);
+    const maxBefore = Math.max(...before.keys());
+    const count = injectCanonicalThunks(ir, "flat", new Map());
+    assert.equal(count, 2, "both flat exports take doors (make's result, swapx's param)");
+    const after = tagHolders(ir);
+    for (const [tag, names] of after) {
+      assert.equal(names.length, 1, `tag ${tag} is held by ${names.join(", ")}`);
+    }
+    // The minted group rode the registry past the pre-existing defs: one
+    // mint (make's flat result), at the first free tag.
+    assert.equal(after.size, before.size + 1, "one layout joined the registry");
+    assert.ok(after.has(maxBefore + 1), `the minted carrier took tag ${maxBefore + 1}`);
+  });
+
+  it("two exports minting carriers take distinct, ascending tags", () => {
+    const src = `pub struct Point { x: i32, y: i64 }
+#[export]
+pub fn make(x: i32, y: i64) -> Point {
+  Point { x: x, y: y }
+}
+#[export]
+pub fn alt(x: i32, y: i64) -> Point {
+  Point { x: x, y: y }
+}
+fn main() -> i32 { 0 }`;
+    const checked = check(src);
+    assert.equal(checked.ok, true, JSON.stringify(checked.diagnostics));
+    const ir = lowerModule(checked);
+    const maxBefore = Math.max(...tagHolders(ir).keys());
+    injectCanonicalThunks(ir, "flat", new Map());
+    const after = tagHolders(ir);
+    for (const [tag, names] of after) {
+      assert.equal(names.length, 1, `tag ${tag} is held by ${names.join(", ")}`);
+    }
+    // Dense and ascending from the registry's high-water mark: the mint is
+    // a pure function of the source, so the same module compiles to the
+    // same tags everywhere.
+    assert.deepEqual(
+      [...after.keys()].filter((t) => t > maxBefore).sort((a, b) => a - b),
+      [maxBefore + 1, maxBefore + 2],
+      "the two carriers minted the next free tags in export order",
+    );
   });
 });

@@ -9,8 +9,8 @@
  * allocate-then-read shapes and proves the refused shapes untouched.
  *
  * The A/B is era-compilers, exactly the unswitch/strascii pattern: the same
- * kernels compiled by the fork-base compiler (--base) and by this lane's
- * compiler (--post), run interleaved so both sides share the machine's load
+ * kernels compiled by the fork-base compiler (--base) and by the tree's
+ * own compiler (--post), run interleaved so both sides share the machine's load
  * window. Three kernels are REFUSAL CONTROLS: every constructor in them
  * escapes (an enum pushed into an array, a struct pushed into an array) or
  * no constructor exists at all (the arithmetic control), so the pass must

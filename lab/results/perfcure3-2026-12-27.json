@@ -1,11 +1,11 @@
 {
  "record": "perfcure3 constprop-absence-guards A/B: the two O(1) absence proofs in constprop's Layer resolution (numeric vnums can never name a constant; never-value-numbered locals are bound on no layer) against the full-chain walks they replace, measured on the lowered-match width ladder (count basis: instrumented layer-visit and resolve-call counts, plus pass walls min-of-3 at recorded load) and on the 24-entry compspeed corpus (byte-identity witness: every entry's wasm sha256 held through every landed state); a second lever, the emit planner's and coalesce's per-function fact tables moving from number-keyed Maps to dense arrays over the local-index space, measured as same-window interleaved phase ratios (lab/.. inline harness /tmp pattern of lab/lexparse-ab.mjs, arm order alternating per round, min-of-7)",
  "date": "2026-12-27",
- "base": "the ready line at 852770461 (worktree /Users/ning/Developer/play-rho/worktrees/perf, branch lane-perf)",
+ "base": "the ready line at 852770461 (worktree snapshot of the built dist)",
  "machine": {
   "node": "v26.15.0",
   "model": "Apple M4 Pro (darwin arm64), 14 cores",
-  "load_note": "Parallel agent lanes share this machine; the session rode load 2-90 across the day (1-minute averages recorded per window below). The width ladder's 8000/16000/32000 rows ran at load ~2.3 (quiet); its 64000 rows rode 12-90 depending on the run and are load-contextualized, not claimed. The interleaved windows ran at load ~5.3 with one calibration spike (a 148.1 ms kernel against a 19-25 ms band — that round's pair counts for nothing and the mins absorb it). Ratios are within-window only; no absolute wall is a claim."
+  "load_note": "Sibling jobs shared this machine; the session rode load 2-90 across the day (1-minute averages recorded per window below). The width ladder's 8000/16000/32000 rows ran at load ~2.3 (quiet); its 64000 rows rode 12-90 depending on the run and are load-contextualized, not claimed. The interleaved windows ran at load ~5.3 with one calibration spike (a 148.1 ms kernel against a 19-25 ms band — that round's pair counts for nothing and the mins absorb it). Ratios are within-window only; no absolute wall is a claim."
  },
  "lever1": {
   "name": "constprop O(1) absence proofs (packages/compiler/src/constprop.ts: Layer.constGet numeric fast path, Layer.resolveLocal everBound guard, laws 5's statement in the Layer doc)",
@@ -34,7 +34,7 @@
   }
  },
  "walls": {
-  "basis": "per-pass walls, min-of-3, ms; the 8000/16000/32000 rows ran at 1-minute load ~2.3 (quiet); the 64000 row ran at ~12 and is context, not a claim; never a pin assertion while lanes run",
+  "basis": "per-pass walls, min-of-3, ms; the 8000/16000/32000 rows ran at 1-minute load ~2.3 (quiet); the 64000 row ran at ~12 and is context, not a claim; never a pin assertion while concurrent jobs run",
   "constprop_pass": {
    "width_8000": { "before": 42, "after": 27 },
    "width_16000": { "before": 124, "after": 73 },
@@ -63,11 +63,11 @@
   "pass": 238,
   "fail": 0,
   "peakMib": 746.7,
-  "note": "stack-safety.test.js's two deep-match elision pins fail IDENTICALLY on the untouched base tree (files at HEAD, this worktree) and on the main repo checkout's dist — a pre-existing red on the ready line this lane inherits, not a cure regression; its suite is fast-suite-excluded, the corpus byte-identity covers the same generator's shape, and the failing assertion (200 unchecked gets expected, 0 present, the gets riding rho_array_get_b instead) reproduces at HEAD bit-for-bit"
+  "note": "stack-safety.test.js's two deep-match elision pins fail IDENTICALLY on the untouched base tree (files at HEAD, this worktree) and on the main repo checkout's dist — a pre-existing red on the ready line this session inherits, not a cure regression; its suite is fast-suite-excluded, the corpus byte-identity covers the same generator's shape, and the failing assertion (200 unchecked gets expected, 0 present, the gets riding rho_array_get_b instead) reproduces at HEAD bit-for-bit"
  },
  "notes": [
   "the cure's shape-specific win: whole-compile walls at width 32000 dropped ~1.3x in the same-window fixture probes (1612 ms -> 1221 ms min-of-3 at load ~2.3-12); on the real-code corpus the constprop phase is ~12% of compile and the win is inside the noise there — the honest claim is the scaling cure, not a corpus-wide speedup",
-  "the bounds pass was investigated to the same depth: its quadratic (trace()'s per-site receiver probes walking the per-arm frame chains) got a fully sound, byte-identical terminal-frame memo — reverted because the pass's remaining hot walks ride per-invocation rebuilt chains whose terminal objects are never shared, so the memo never engaged (frameVisits identical before/after at every width, 632k/2.5M/10.2M); engaging it needs a list-topology-keyed memo, a design this lane declines to land under load and time pressure — recorded as the follow-up",
+  "the bounds pass was investigated to the same depth: its quadratic (trace()'s per-site receiver probes walking the per-arm frame chains) got a fully sound, byte-identical terminal-frame memo — reverted because the pass's remaining hot walks ride per-invocation rebuilt chains whose terminal objects are never shared, so the memo never engaged (frameVisits identical before/after at every width, 632k/2.5M/10.2M); engaging it needs a list-topology-keyed memo, a design the effort declines to land under load and time pressure — recorded as the follow-up",
   "emit's remaining growth on the match ladder (55->103->274->642 ms) rides planFunc's remaining Maps (skipGet/constUse/rideValue keyed by IrInstr — object-keyed, not arrayable) and the emitter's own byte assembly; not claimed as cured",
   "std/*.rho algorithm audit found no new quadratic: the string-append law holds in the audited hot paths (bytesio, json/write, regex scratch, text builders all use the amortizing += / single-rebind forms after the idiomsweep), and the two structural debts (parse's mini bigint engine, json/bignum's delegation wrapper) are scheduled post-0.1.0 by the duplication record — left untouched per the mission"
  ]

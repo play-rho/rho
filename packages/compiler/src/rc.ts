@@ -1153,7 +1153,16 @@ class RcInserter {
           return -1; // control flow between the read and the call: keep the dup
         }
         if (instr.k === "blockScope") {
-          if (scan(instr.body, 0, instr.body.length) === -1) return -1;
+          // The region's own leaveBlock is its structural terminator, not
+          // control flow between the read and the call: execution resumes
+          // at the outer position this scan continues from, so the window
+          // walk descends into the body minus that terminator. (Without
+          // this, every inlined region sitting between a receiver read and
+          // its consuming call — the inliner's argument-evaluation spelling
+          // — bailed to the owned path through no fault of the shape.)
+          const last = instr.body[instr.body.length - 1];
+          const bodyEnd = last !== undefined && last.k === "leaveBlock" ? instr.body.length - 1 : instr.body.length;
+          if (scan(instr.body, 0, bodyEnd) === -1) return -1;
           continue;
         }
         if (instrMentions(instr, recvTmp)) return -1;
@@ -1882,6 +1891,17 @@ class RcInserter {
         }
 
         case "declareLocal": {
+          // The init's state decides the binding's: an OWNED init (the
+          // ordinary `let yv = y.data` — the read's dup fills the row) makes
+          // an owned binding; a BORROWED init (the field-path binder's
+          // preheader binding, lower/fieldbind.ts — the row is initialized
+          // by the borrowed field read) makes a borrowed VIEW. The view's
+          // law is the borrowed parameter's: no frame-end drop (the row
+          // holds no reference of its own), alive at exit by design, and the
+          // object's lifetime is the owner chain's — the binder's scan
+          // proved that chain frozen across the loop before it bound.
+          const initState =
+            instr.init !== undefined ? (state.get(instr.init) ?? "uninit") : undefined;
           if (instr.init !== undefined) {
             this.consumeSlot(instr.init, state);
           }
@@ -1894,7 +1914,10 @@ class RcInserter {
             if (!this.homeHas(instr.local)) {
               this.setHome(instr.local);
             }
-            state.set(instr.local, instr.init !== undefined ? "owned" : "uninit");
+            state.set(
+              instr.local,
+              instr.init !== undefined ? (initState === "borrowed" ? "borrowed" : "owned") : "uninit",
+            );
           }
           out.push(instr);
           break;
@@ -2600,12 +2623,18 @@ export class RcVerifier {
         }
 
         case "declareLocal": {
+          // The mirror of the inserter's law: an owned init makes an owned
+          // binding; a borrowed init (the field-path binder's preheader
+          // binding) makes a borrowed view — balanced alive at exit, no drop
+          // expected, the same accounting a borrowed parameter rides.
+          const initState =
+            instr.init !== undefined ? (this.state.get(instr.init) ?? "uninit") : undefined;
           if (instr.init !== undefined) {
             this.consumeSlot(instr.init);
           }
           if (this.isHeapSlot(instr.local)) {
             if (instr.init !== undefined) {
-              this.state.set(instr.local, "owned");
+              this.state.set(instr.local, initState === "borrowed" ? "borrowed" : "owned");
             } else {
               const s = this.state.get(instr.local) ?? "uninit";
               if (s === "owned") {
@@ -2748,8 +2777,9 @@ export class RcVerifier {
           // state out and restores the saved state). The then branch walks
           // against this.state itself: its content and insertion order are
           // already the branch's starting state (the entry snapshot was taken
-          // from the same map one line above), so the old form's second copy
-          // + rebind installed identical entries and is dropped.
+          // from the same map one line above), so a second copy + rebind
+          // would install identical entries — the walk rides this.state
+          // without one.
           const entryState = new Map(this.state);
           stack.push({
             instrs: instr.then,
@@ -2800,8 +2830,9 @@ export class RcVerifier {
           // child frame, chained by the resume handler (the fold rebinds
           // the saved entry snapshot between arms). The first arm walks
           // against this.state itself — its content and insertion order are
-          // already the arm's starting state, so the old form's copy +
-          // rebind installed identical entries and is dropped.
+          // already the arm's starting state, so a copy + rebind would
+          // install identical entries — the walk rides this.state without
+          // one.
           const entryState = new Map(this.state);
           const arms = [...instr.cases.map((c) => c.body), instr.fallback];
           stack.push({
@@ -2907,10 +2938,9 @@ export class RcVerifier {
         // The else branch walks against the entry state: rebind the saved
         // snapshot into this.state and hand the SAME snapshot through (it is
         // a read-only copy — every later use rebinds or reads it, never
-        // mutates). The previous form copied it twice more (elseState,
-        // savedState) and rebound one copy back over identical content; the
-        // final map contents are byte-for-byte the old form's, without the
-        // per-fold O(slots) copies.
+        // mutates). Handing it through is content-neutral — the final map
+        // contents are byte-for-byte what re-copying the snapshot at each
+        // step would produce — without the per-fold O(slots) copies.
         this.rebind(job.savedState);
         stack.push({
           instrs: job.instr.else,

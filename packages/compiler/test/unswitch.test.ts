@@ -4,6 +4,18 @@ import { compile, instantiateRho, run } from "../src/index.js";
 import type { IrModule, IrInstr } from "../src/ir.js";
 
 /** Every `while` instruction left in the compiled module's IR. */
+/** The `if` nodes at the function bodies' top level (depth 0) — the
+ * hoisted unswitch branch's fingerprint beside the lowering's own guard. */
+function topLevelIfCount(ir: IrModule): number {
+  let n = 0;
+  for (const f of ir.funcs) {
+    for (const ins of f.body) {
+      if (ins.k === "if") n += 1;
+    }
+  }
+  return n;
+}
+
 function whileCount(ir: IrModule): number {
   let n = 0;
   const walk = (instrs: IrInstr[]): void => {
@@ -121,7 +133,13 @@ describe("unswitch: the rewrite fires", () => {
     assert.equal(printed[0], "20");
     const checked = compile(src, { path: "test-unswitch-chain.rho" });
     assert.ok(checked.ir);
-    assert.equal(whileCount(checked.ir), 2);
+    // WHITE-BOX PIN: the pair fired and each copy's thin trip-10 body then
+    // full-unrolled under the counting unroll (the substrate composition:
+    // the unswitch slot runs before the vectorizer and the unroll slot
+    // after it) — no `while` survives anywhere, and the hoisted guard is
+    // one of main's two top-level `if`s beside the fill's trap guard.
+    assert.equal(whileCount(checked.ir), 0, "the copies straight-lined");
+    assert.equal(topLevelIfCount(checked.ir), 2, "the hoisted branch sits beside the trap guard");
   });
 
   it("both arms' checksums match a hand-rolled model at the negative guard", async () => {
@@ -147,7 +165,12 @@ describe("unswitch: the trip law", () => {
   it("trip 2 is the firing boundary", async () => {
     const checked = compile(guardKernel(2, true, 1), { path: "test-unswitch-trip2.rho" });
     assert.ok(checked.ir);
-    assert.equal(whileCount(checked.ir), 2);
+    // The pair fires at trip 2 (trip 1 refuses above); each copy's thin
+    // 2-trip body then full-unrolls under the counting unroll — the same
+    // substrate composition the chain pin names — so no `while` survives
+    // and the hoisted guard is the second top-level `if`.
+    assert.equal(whileCount(checked.ir), 0, "the pair fired and straight-lined");
+    assert.equal(topLevelIfCount(checked.ir), 2, "the hoisted branch sits beside the trap guard");
     const { printed, live } = await runMain(guardKernel(2, true, 1));
     assert.equal(live, 0, "leaked objects");
     // 0*7 + 1*7 = 7

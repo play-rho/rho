@@ -7,7 +7,7 @@
 //
 // Zero arguments answers with the full table; `--gaps` prints only the
 // zero-reference names grouped by source file. Exits 1 when a gap
-// exists, 0 when every Into form is referenced (so a lane can gate on
+// exists, 0 when every Into form is referenced (so a re-take can gate on
 // it), and always prints the tallies either way.
 
 import { readdirSync, readFileSync } from "node:fs";

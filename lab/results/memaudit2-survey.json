@@ -1,6 +1,6 @@
 {
  "date": "2026-12-25",
- "tree": "lane-auditmem on master a14f509ec (the worker-jobs cure and the small MEDs of this audit ride the same lane; their own record is lsp-workerjobs.json)",
+ "tree": "master a14f509ec (the worker-jobs cure and the small MEDs of this audit ride the same tree; their own record is lsp-workerjobs.json)",
  "machine": {
   "node": "v26.15.0",
   "cpu": "Apple M4 Pro",
@@ -9,7 +9,7 @@
   "load_1m_start": 17.1,
   "load_1m_end": 155.8
  },
- "loadNote": "the audit window rode a working day: other lanes' node processes drove the 1-minute load average from 17 to 155.8 (the saturation bar is 120 = 10x12), while the fixed-kernel calibration read its quiet band the whole time (8.03 ms against its 8.0 ms reference, ratio 1.0 at loadavg 155.8 — the darwin corner the walls-ledger names: uniform same-priority saturation the kernel cannot see, the load bar is the guard). The heap metrics this record stands behind are load-insensitive (gc'd heapUsed, /usr/bin/time max RSS, byte counts); the few wall numbers it names are context, never verdicts. Per the audit's discipline the browser heap leg was skipped, named: attributing page-heap growth under saturated load is not honest measurement, and the static analysis names every holder.",
+ "loadNote": "the audit window rode a working day: other jobs' node processes drove the 1-minute load average from 17 to 155.8 (the saturation bar is 120 = 10x12), while the fixed-kernel calibration read its quiet band the whole time (8.03 ms against its 8.0 ms reference, ratio 1.0 at loadavg 155.8 — the darwin corner the walls-ledger names: uniform same-priority saturation the kernel cannot see, the load bar is the guard). The heap metrics this record stands behind are load-insensitive (gc'd heapUsed, /usr/bin/time max RSS, byte counts); the few wall numbers it names are context, never verdicts. Per the audit's discipline the browser heap leg was skipped, named: attributing page-heap growth under saturated load is not honest measurement, and the static analysis names every holder.",
  "audits": [
   {
    "audit": "compiler peak memory per compile",
@@ -39,7 +39,7 @@
   {
    "audit": "LSP steady-state (50 documents open/modify/close)",
    "method": "one server, worker analysis on, 50 documents of one project over the 31-file std closure; 8 cycles of open all, edit each twice, close all; heapUsed after gc at every close",
-   "found": "the heap after every close climbed linearly: 39.8 -> 53.7 MB over 8 cycles (~1.98 MB/cycle, no plateau) with every document closed — one workerJobs entry per worker `need` round, never dropped (the run re-registers under a new seq without deleting the old). The snapshot retainer walk names it: string(document text) <- [text] job handle <- [~internal] Map.table <- .workerJobs on LspServer. The handle carries the dispatch text, the universe seeds and the promise — the mass the leak accrues. Fixed on this lane (lsp-workerjobs.json).",
+   "found": "the heap after every close climbed linearly: 39.8 -> 53.7 MB over 8 cycles (~1.98 MB/cycle, no plateau) with every document closed — one workerJobs entry per worker `need` round, never dropped (the run re-registers under a new seq without deleting the old). The snapshot retainer walk names it: string(document text) <- [text] job handle <- [~internal] Map.table <- .workerJobs on LspServer. The handle carries the dispatch text, the universe seeds and the promise — the mass the leak accrues. Fixed on this effort's own record (lsp-workerjobs.json).",
    "fixed_too": "analysisGenerations (uri -> counter) held one entry per uri ever dispatched for the session's whole life; it now dies with the document's close, the same law the memo's lifetime states — its only readers are the in-flight publish guards, and a missing entry suppresses exactly as a superseded one would",
    "after_series": { "cycle_0": 37.72, "cycle_1": 37.74, "cycle_4": 36.7, "cycle_7": 36.72 },
    "rss_note": "with 50 documents edited simultaneously the worker thread's heap peaks near 2.0 GB RSS (per-root analysis graphs held concurrently, proportional to open documents by construction — the merged program is the root's own closure), and the pages do not return to the OS after close (V8 keeps the reservation); the js heap drops with the graphs. This is the known per-open-document cost, not a leak: it scales with what is open, not with what ever was.",
@@ -52,7 +52,7 @@
   },
   {
    "audit": "complexity spots (project graphs, completion, rename, document stores)",
-   "method": "inspection plus the load shapes: the loader's module identity and file map are Map-keyed (O(1) per import), cycle detection rides the load stack (depth = import depth), mergeModules is one pass over the loaded files; the LSP's dependents walk iterates the memo (capped 256) with O(1) snapshot membership; rename/references are request-shaped with the candidateChecks memo rows behind them (capped 256); the completion auto-import tier reads its per-tree-version index (the first audit's cure, verified holding); the uri-keyed stores now evict on close (analysisMemo, importedPublishers pre-existing; analysisGenerations this lane)",
+   "method": "inspection plus the load shapes: the loader's module identity and file map are Map-keyed (O(1) per import), cycle detection rides the load stack (depth = import depth), mergeModules is one pass over the loaded files; the LSP's dependents walk iterates the memo (capped 256) with O(1) snapshot membership; rename/references are request-shaped with the candidateChecks memo rows behind them (capped 256); the completion auto-import tier reads its per-tree-version index (the first audit's cure, verified holding); the uri-keyed stores now evict on close (analysisMemo, importedPublishers pre-existing; analysisGenerations this effort)",
    "med_documented": "reverseImporterCandidates reads candidate files raw (one readFileSync per candidate per request) instead of the mtime-validated projectFileTextCache the checks use — intentional at the call site (the pre-filter must not count reads into onProjectFileRead, whose counter the candidate check's cache law interprets), request-shaped and bounded by the directory's file count; left as it is",
    "verdict": "no new quadratic or worse site found; the bounded tables are all bounded."
   },

@@ -8,7 +8,7 @@
     "(b) length-window prefilter in closestName — DL distance >= |len(a)-len(b)|, so a candidate whose length differs from the written name by more than the best distance so far can neither win nor tie and skips the DP walk; the window starts at the acceptance law's own ceiling and tightens as better candidates arrive; provably lossless",
     "(c) direct map iterables — the unresolved-call site and suggestIdentifiers hand closestName the name tables' iterables (now a variadic parameter walked in argument order) instead of materializing a fresh ~N-element array per miss site"
   ],
-  "method": "Paired interleaved harness (one node process, both dists imported): the pre-fix compiler built from master a4091c253 in a scratch tree, the post-fix compiler from the lane tree; every leg alternates inside each round so all legs sample the same load window; min of 5 rounds per leg after one warm-up round per leg; check() legs time parse+check only (the phase that carries the lever — a typo module fails its check and never reaches emit, so the whole-pipeline typo leg is check-dominated), compile() legs the whole pipeline. The harness asserts identity live: both builds record identical first-100 diagnostics on the typo module (severity, message, span, code, suggestion) and both pass the clean twin. Shape: N declared functions (computeValue0..N), one distinctly-named helper (averageOfSamples), M miss sites calling a one-transposition typo of it (averageOfSampels — a unique winner, no tie); the clean twin spells every call correctly and is the ratio denominator.",
+  "method": "Paired interleaved harness (one node process, both dists imported): the pre-fix compiler built from master a4091c253 in a scratch tree, the post-fix compiler from the changed tree; every leg alternates inside each round so all legs sample the same load window; min of 5 rounds per leg after one warm-up round per leg; check() legs time parse+check only (the phase that carries the lever — a typo module fails its check and never reaches emit, so the whole-pipeline typo leg is check-dominated), compile() legs the whole pipeline. The harness asserts identity live: both builds record identical first-100 diagnostics on the typo module (severity, message, span, code, suggestion) and both pass the clean twin. Shape: N declared functions (computeValue0..N), one distinctly-named helper (averageOfSamples), M miss sites calling a one-transposition typo of it (averageOfSampels — a unique winner, no tie); the clean twin spells every call correctly and is the ratio denominator.",
   "machine": {
     "node": "v26.15.0",
     "v8": "14.6.202.34-node.58",
@@ -16,7 +16,7 @@
     "cores": 12,
     "os": "darwin arm64 25.2.0"
   },
-  "load_note": "parallel agent lanes share the machine (loadavg 1m/5m/15m ~10/17-22/26-29 at run end); absolutes are provisional — the within-record ratios of legs interleaved in one window are the claims; rounds were tight (no visible spread) on every leg",
+  "load_note": "sibling jobs share the machine (loadavg 1m/5m/15m ~10/17-22/26-29 at run end); absolutes are provisional — the within-record ratios of legs interleaved in one window are the claims; rounds were tight (no visible spread) on every leg",
   "check_phase": {
     "note": "check(source) wall, min of 5 interleaved rounds; typo/clean is the shape's ratio",
     "n500_m1000": {

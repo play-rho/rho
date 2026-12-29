@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The std-algorithms census measurements (lane-stdalg): three growth-curve
+ * The std-algorithms census measurements: three growth-curve
  * kernels over std hot paths, each generated per size from one template and
  * compiled by the built compiler.
  *
@@ -448,9 +448,9 @@ const iniRows = INISEC_SIZES.map((s, i) => {
   };
 });
 
-console.log("lane-stdalg census kernels — jsort + inisec (fixed), wide (examined and kept)");
+console.log("std-algorithms census kernels — jsort + inisec (fixed), wide (examined and kept)");
 console.log(
-  `Node ${process.version}; load average ${loadAtGate} at gate, ${loadAtEnd} at end (the house quiet-window threshold is 1.5; this run rode the ~4-parallel-agent loaded machine, so the walls carry the loud-machine caveat and the ratios are the fair reading).`,
+  `Node ${process.version}; load average ${loadAtGate} at gate, ${loadAtEnd} at end (the house quiet-window threshold is 1.5; this run shared the machine with ~4 parallel lanes riding the whole run, so the walls carry the loud-machine caveat and the ratios are the fair reading).`,
 );
 console.log("");
 for (const r of jsortRows) {
@@ -484,7 +484,7 @@ const payload = {
     loadAverageAtGate: loadAtGate,
     loadAverageAtEnd: loadAtEnd,
     loadCaveat:
-      "the ~4-parallel-agent loaded machine; interleaved passes with best-of per program keep the ratios the fairest reading, and the byte/page/live columns are exact and load-independent",
+      "the loaded machine with ~4 concurrent jobs riding the whole run; interleaved passes with best-of per program keep the ratios the fairest reading, and the byte/page/live columns are exact and load-independent",
   },
   jsort: {
     kernel: "std/json parse, 16 objects x M reverse-ordered members, accessed back through memberAt/get with an in-code strict-ascending law check",

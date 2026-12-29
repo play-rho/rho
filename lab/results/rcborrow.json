@@ -9,7 +9,7 @@
     "model": "Apple M4 Pro",
     "load_1m_start": 140.48,
     "load_1m_end": 214.37,
-    "load_note": "parallel agent lanes share this machine; absolute walls are provisional, the within-record ratios (same interleaved window) are the claims"
+    "load_note": "sibling jobs share this machine; absolute walls are provisional, the within-record ratios (same interleaved window) are the claims"
   },
   "switch": "compile(source, { lever: false }) keeps rc-insert's full read discipline (the lever is borrowSandwichOpt or readOnlyCallOpt per kernel); the default build runs both passes (the off-build pins ride packages/compiler/test/rcborrow.test.ts and mut-methods.test.ts)",
   "verification": "2026-12-22, on the tree past the master merge (aggregate constants, diagnostics families, leak-fail default): `node lab/rcborrow-ab.mjs --smoke` reproduced every kernel's dup/drop counts exactly on both sides — the module bytes moved only by the const pool (report@4M off 4521->4710, on 4463->4652; json@8MiB off 57982->58226, on 57234->57478), never by this pass. The walls above stand as recorded (load-noted); re-run the harness on a quiet machine for fresh ratios",

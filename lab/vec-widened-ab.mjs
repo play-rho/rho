@@ -28,7 +28,7 @@
  * each config's kernel-only ratio by subtraction. The calibration (the
  * fixed-kernel reading, before and after the run, with the 1-minute load
  * average) rides every wall: only within-record ratios are claims — the
- * machine runs many agent lanes concurrently.
+ * machine runs many concurrent jobs.
  *
  * Usage: pnpm build && node lab/vec-widened-ab.mjs [--out-dir lab/results]
  *        (--smoke compiles and checks every config without timing or writing)
@@ -453,7 +453,7 @@ const wt = wasmtimeLeg(ALL);
 const saturationBar = SATURATION_LOADAVG_PER_CORE * osMod.cpus().length;
 const trusted = (c) => c !== undefined && c.verdict === "healthy" && Math.max(c.ratio, 1 / c.ratio) <= 1.25;
 const bothTrusted = trusted(calibrationBefore) && trusted(calibrationAfter);
-const loadNote = `parallel agent lanes share this machine (load 1m before ${load1mBefore.toFixed(1)}, after ${load1mAfter.toFixed(1)}, saturation bar ${saturationBar}); every claim below is a within-record ratio; the absolute walls are provisional under their load${bothTrusted ? "" : " — the after-run calibration ratio breached the trust band, so the record names walls re-take owed instead of claiming absolutes (the interleaved ratios stand: both sides sampled the same load window)"}`;
+const loadNote = `sibling jobs share this machine (load 1m before ${load1mBefore.toFixed(1)}, after ${load1mAfter.toFixed(1)}, saturation bar ${saturationBar}); every claim below is a within-record ratio; the absolute walls are provisional under their load${bothTrusted ? "" : " — the after-run calibration ratio breached the trust band, so the record names walls re-take owed instead of claiming absolutes (the interleaved ratios stand: both sides sampled the same load window)"}`;
 
 const record = {
   record: "vec-widened A/B: the auto-vectorizer's widened ops (the vectorizer's remainder) — the shifts and the rounding family the pass maps onto the lane instructions",
@@ -475,7 +475,7 @@ const record = {
     saturationBar,
     note: bothTrusted
       ? "calibration within the trust band on both ends — re-take basis"
-      : "the after-run calibration breached the trust band on this loaded lane machine — walls re-take owed before quoting absolute walls; the record's claims are the within-record ratios",
+      : "the after-run calibration breached the trust band on this loaded shared machine — walls re-take owed before quoting absolute walls; the record's claims are the within-record ratios",
   },
   kernels: v8,
   wasmtime: wt,

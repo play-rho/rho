@@ -57,8 +57,9 @@
 /// and no cfg pair of its own on any of those paths. The vector forms are
 /// bit-identical to the scalar ones for EVERY input, NaN payloads and
 /// signed zeros included: the width comes from independent outputs, never
-/// from reassociating one sum. The consumer record lab/results/nnmig.json
-/// holds the migrated paths against the hand arms they replaced. What
+/// from reassociating one sum. The consumer section of
+/// lab/results/numerics-census.json holds the migrated paths against the
+/// hand arms they replaced. What
 /// stays in this unit, on purpose: the conv2d pair's strided-window walks
 /// (no kernels primitive expresses a stencil — each lane carries its own
 /// output cell through the same f32 operations in the same order as the

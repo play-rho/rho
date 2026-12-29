@@ -220,16 +220,15 @@ under both builds and requires identical output. The routines:
   bit of a partial sum that can never be -0.0, so the arms agree bit for
   bit on EVERY input. The speed has a shape law: the arm slides the
   second argument, so the FIR shape (taps first, the long signal second)
-  is where it wins — 4.3x in lab/results/simd-library.json — and a call
-  whose first array is the longer one pays the padded traffic (the
-  record's fir-reversed row is the honest no-go).
+  is where it wins, and a call whose first array is the longer one pays
+  the padded traffic — the same bits, several times the scalar's wall
+  (the reversed shape is the honest no-go).
 - audio/audio `resample` — the linear-interpolation resampler: f64x2
   lanes carry each frame's position, truncation, fraction and blend
   through the scalar loop's own multiply-then-divide, cast, subtract /
   multiply / add, demote and clamp; the gather of the two source frames
-  and the hold-last tail stay scalar. Bit-identical on every input; 1.3x
-  in the record (the f64 divide per frame is the loop's floor, and the
-  lanes halve it).
+  and the hold-last tail stay scalar. Bit-identical on every input; the
+  f64 divide per frame is the loop's floor, and the lanes halve it.
 - graphics/image `yuvFromRgbImage` / `rgbFromYuvImage` — the BT.601
   image converts: byte lanes from `load8x8U` + one byte `shuffle` per
   channel, the dot widening them to i32 lanes exactly (`I32x4.dotI16x8S`
@@ -239,7 +238,7 @@ under both builds and requires identical output. The routines:
   over the I32x4 lanes with the weights the per-pixel doc spells.
   Integer ops wrap
   identically in any association, so the arms agree bit for bit on every
-  image; 12x in the record.
+  image; the byte-window stages carry the conversion's win.
 - The families the library does NOT reach, and why: the i16x8 audio
   curves no hot scalar routine walks (the mixer's gain rides f32, the
   limiter's envelope is a one-pole dependency chain — the biquad is

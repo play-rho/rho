@@ -47,10 +47,9 @@ import { repoDependencyTable } from "./package-catalog.mjs";
  *    machine loaded. Ratios from the interleaved windows are the claim; no
  *    absolute wall is ever asserted.
  *
- * The full three-way records (the window walk against the plain naive byte
- * loop and the SIMD-off baseline, both engines, the size sweep including
- * the tail shapes) live in lab/results/kernelsbytes.json, measured by
- * lab/kernelsbytes-ab.mjs.
+ * The measured readings (the window walk against the plain naive byte
+ * loop and the SIMD-off baseline, both engines) live in the numerics
+ * census's bytes rows (lab/results/numerics-census.json).
  */
 
 const TESTS_DIR = fileURLToPath(new URL("../tests/kernels/", import.meta.url));
@@ -353,7 +352,7 @@ describe("kernelsbytes: the byte-string window kernels (kernels/bytes)", () => {
         }
         assert.ok(
           speedup >= gate.min,
-          `the window walk answered ${speedup.toFixed(3)}x over the scalar arm against the declared minimum ${gate.min}x (min on ${mins.on.toFixed(3)}ms, min off ${mins.off.toFixed(3)}ms, ${poisonedRounds} poisoned calibration windows) — the window arm is dead or slower than its scalar twin; see lab/results/kernelsbytes.json for the recorded run`,
+          `the window walk answered ${speedup.toFixed(3)}x over the scalar arm against the declared minimum ${gate.min}x (min on ${mins.on.toFixed(3)}ms, min off ${mins.off.toFixed(3)}ms, ${poisonedRounds} poisoned calibration windows) — the window arm is dead or slower than its scalar twin; see the numerics census's bytes rows for the recorded readings`,
         );
       }
       assert.ok(

@@ -333,7 +333,8 @@ function timedCompileMs(source: string): number {
  * a breach that survives quiet re-measures is neither, and throws.
  *
  * One re-measure round is the minimum the min estimator needs, not the
- * whole answer: on the CI runner class (see lab/notes/scaling-cadence-ci-red.md)
+ * whole answer: on the CI runner class (the burst residual's measured
+ * history lives in wall-pins.ts's header)
  * the ceiling's headroom over the class's quiet cost is ~2.2x, the leg runs
  * test files in parallel, and a same-priority contention burst lasting tens
  * of seconds spans the measurement AND the first re-measure with the same

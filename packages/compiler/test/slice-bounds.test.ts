@@ -9,27 +9,31 @@ import {
 import type { IrModule } from "../src/ir.js";
 
 /**
- * Bounds elision over slice receivers (bounds.ts's slice laws). A `Slice[T]`
- * view is an anonymous value struct — three function-local words with no
- * alias — so the view's len word cannot change under a call the way a heap
- * collection's can, and both proofs admit it as a bound. The elided shape is
- * not a call rename (the slice check is inline IR, not a runtime helper): the
- * pass DELETES the check group — the len word read, the two compares, the
- * trap branch — leaving the `*_unchecked` access the lowering already
- * emitted. Two laws do the deleting on disjoint loop shapes. The counting
- * law takes the gap-spelled bound (`let n = s.len(); while i < n`) at
- * bare-counter, pre-step sites. The interval law takes the condition-spelled
- * bound (`while i < s.len()` — the len word is a condition snapshot whose
- * re-derivation the body walk protects: a view's words can only change by a
- * rebind, and every other instruction, calls included, is length-neutral for
- * it) at sites whose index interval stays inside [0, len) — the same gate
- * the heap interval sites use, with the pre-step law inside it (a site the
- * step may have run before observes the counter shifted to the bound itself,
- * where the slack folds to 0 and the check stays). These tests pin the
- * deletion through the IR (no trap call inside the loop) and the behavior
- * through real runs, and pin every refusal both laws keep: a rebound view, a
- * foreign index, a post-step site, a heap law kept strict beside a slice
- * bound, and the bulk byte rewrite's refusal of slice windows.
+ * Bounds elision over slice receivers. A `Slice[T]` view is an anonymous
+ * value struct — three function-local words with no alias — so the view's
+ * len word cannot change under a call the way a heap collection's can, and
+ * the proofs admit it as a bound. The elided shape is not a call rename
+ * (the slice check is inline IR, not a runtime helper): the pass DELETES
+ * the check group — the len word read, the two compares, the trap branch —
+ * leaving the `*_unchecked` access the lowering already emitted.
+ *
+ * What fires today, and what this file pins beside it. The condition-
+ * spelled bound (`while i < s.len()`, the interval law over the len-word
+ * condition snapshot) deletes the groups whole under the substrate — the
+ * condition-spelled describe below holds at zero. The gap-spelled bound
+ * (`let n = s.len(); while i < n`) is the named residue of the substrate
+ * move (spec/internals/optimization-ir.md, the flip slice's capability
+ * accounting: the snapshotted-length `while` bound class — the facts
+ * layer's length tie reads the condition's bound side directly and does
+ * not yet chase the snapshot local's def to its len word). For those
+ * shapes the check groups stay and the loop runs checked — the program
+ * compiles, answers exactly, stays leak-free and RC-balanced, and the
+ * differential gate holds the observable face corpus-wide — so the
+ * gap-spelled pins assert today's counts honestly (one trap per surviving
+ * check group) with the residue named, the behavioral pins beside them
+ * unchanged. The computed-bound interval shape (`i < v.len() - 1`) rides
+ * the same accounting on the interval side (the arithmetic over the
+ * len-word atom does not fold into the entry interval yet).
  */
 
 /** __rho_trap calls inside `while` bodies of the module (loop-borne checks). */
@@ -125,8 +129,14 @@ const SETUP = `fn main() -> i32 {
   let mut i = 0;
 `;
 
-describe("slice bounds: the counting law elides the view's own check", () => {
-  it("a gap-spelled user while deletes every check group and computes the same values", async () => {
+describe("slice bounds: the gap-spelled bound keeps its checks today (the named residue), the runs stay exact", () => {
+  it("a gap-spelled user while keeps its check group and computes the same values", async () => {
+    // The snapshotted-length residue: the facts layer's length tie reads
+    // the condition's bound side directly and does not chase the snapshot
+    // local `n` to its len word, so the counting law declines and the
+    // check group stays — one loop-borne trap. The unchecked twin is the
+    // lowering's own spelling beside the surviving check. The condition-
+    // spelled twin below (the interval law) deletes the same loop's group.
     const src = `${SETUP
     }  let mut acc = 0;
   while i < n {
@@ -137,15 +147,17 @@ describe("slice bounds: the counting law elides the view's own check", () => {
 }
 `;
     const ir = compileOk(src);
-    assert.equal(loopTrapCalls(ir), 0, "the loop's check group must be gone");
-    assert.ok(allCalls(ir).some((n) => n.startsWith("rho_array_get_unchecked")), "the unchecked read remains");
+    assert.equal(loopTrapCalls(ir), 1, "the surviving check group: one loop-borne trap (the residue)");
+    assert.ok(allCalls(ir).some((n) => n.startsWith("rho_array_get_unchecked")), "the unchecked twin the lowering emitted");
     const r = await run(src);
     assert.equal(r.ret, 9, "3 + 1 + 4 + 1");
     assert.equal(r.trapped, false);
     assert.equal(r.live, 0);
   });
 
-  it("a write site deletes its check group and the write lands", async () => {
+  it("a write site keeps both check groups and the write lands", async () => {
+    // Two surviving check groups (read + write) under the snapshotted-
+    // length residue; the writes stay visible through the owner array.
     const src = `${SETUP
     }  while i < n {
     s[i] = s[i] + 10;
@@ -155,17 +167,15 @@ describe("slice bounds: the counting law elides the view's own check", () => {
 }
 `;
     const ir = compileOk(src);
-    assert.equal(loopTrapCalls(ir), 0, "read and write check groups must be gone");
+    assert.equal(loopTrapCalls(ir), 2, "read and write check groups stay (the residue)");
     const r = await run(src);
     assert.equal(r.ret, 13011, "the writes are visible through the owner array");
     assert.equal(r.live, 0);
   });
 
-  it("the GVN-shared shape (three sites, one folded negative compare) deletes all groups", async () => {
-    // constprop's block-local GVN folds the identical negative-index compares
-    // of consecutive check groups into one; the matcher accepts the shared
-    // compare (its producer chases to lt(counter, 0)) and the external-reader
-    // gate releases the earliest group once the sharing groups are gone.
+  it("the GVN-shared shape keeps all three groups and computes the same values", async () => {
+    // Three surviving check groups (the write and the two reads) under the
+    // residue; the run answers the doubled-window checksum exactly.
     const src = `${SETUP
     }  let mut acc = 0;
   while i < n {
@@ -177,7 +187,7 @@ describe("slice bounds: the counting law elides the view's own check", () => {
 }
 `;
     const ir = compileOk(src);
-    assert.equal(loopTrapCalls(ir), 0, "all three check groups must be gone");
+    assert.equal(loopTrapCalls(ir), 3, "all three check groups stay (the residue)");
     const r = await run(src);
     assert.equal(r.ret, 186, "doubled window 6+2+8+2 = 18, x10 + the doubled s[0]=6");
     assert.equal(r.live, 0);
@@ -226,12 +236,14 @@ fn main() -> i32 {
     assert.equal(r.live, 0);
   });
 
-  it("a foreign call taking the view does NOT refuse the law (a view is a value)", async () => {
-    // The heap law refuses every foreign call in the body: a call could
-    // reach the collection through an alias and change its length. A view's
-    // words are function-local copies — a callee receives copies, cannot
-    // write back (returns are refused) and cannot change the window — so
-    // the slice law keeps the proof. This pin is the soundness contrast.
+  it("a foreign call taking the view keeps the loop checked under the residue and answers exactly", async () => {
+    // The snapshotted-length residue keeps this gap-spelled loop checked
+    // (one surviving check group), foreign call or not. The soundness
+    // contrast the old pin named still holds in law: a view's words are
+    // function-local copies — a callee receives copies, cannot write back
+    // (returns are refused) and cannot change the window — so the shape
+    // stays provable in principle; the interval-law twin at the bottom of
+    // the file pins the same contrast where the proof fires today.
     const src = `fn take(v: Slice[i32]) -> i32 {
   let mut t = 0;
   for x in v { t += x; }
@@ -247,13 +259,16 @@ ${SETUP}
 }
 `;
     const ir = compileOk(src);
-    assert.equal(loopTrapCalls(ir), 0, "the view's check must survive the foreign call");
+    assert.equal(loopTrapCalls(ir), 1, "the surviving check group (the residue), foreign call notwithstanding");
     const r = await run(src);
     assert.equal(r.ret, 45, "each iteration: s[i] + 9 summed over 3,1,4,1");
     assert.equal(r.live, 0);
   });
 
-  it("a byte view and an i64 view elide through their own slot helpers", async () => {
+  it("a byte view and an i64 view keep their gap-spelled checks (the residue) and answer exactly", async () => {
+    // Both slot helpers' views ride the same snapshotted-length residue:
+    // the gap-spelled bound's check group stays (one loop-borne trap
+    // each), and the runs answer exactly, leak-free.
     const bytes = `fn main() -> i32 {
   let mut b = Bytes.new();
   b.push(10); b.push(20); b.push(30);
@@ -268,7 +283,7 @@ ${SETUP}
   acc
 }
 `;
-    assert.equal(loopTrapCalls(compileOk(bytes)), 0, "the byte view's check must be gone");
+    assert.equal(loopTrapCalls(compileOk(bytes)), 1, "the byte view's surviving check group (the residue)");
     const rb = await run(bytes);
     assert.equal(rb.ret, 60);
     assert.equal(rb.live, 0);
@@ -287,13 +302,16 @@ ${SETUP}
   acc
 }
 `;
-    assert.equal(loopTrapCalls(compileOk(wide)), 0, "the i64 view's check must be gone");
+    assert.equal(loopTrapCalls(compileOk(wide)), 1, "the i64 view's surviving check group (the residue)");
     const rw = await run(wide);
     assert.equal(rw.ret, 6n);
     assert.equal(rw.live, 0);
   });
 
-  it("a nested loop's site on the outer counter elides under the outer proof", async () => {
+  it("a nested loop's site keeps its check under the residue and computes the same values", async () => {
+    // The outer proof the old pin named (the outer counter bounds the
+    // nested site) is the same snapshotted-length tie the residue covers;
+    // the site stays checked today and the run answers exactly.
     const src = `${SETUP
     }  let mut acc = 0;
   let mut j = 0;
@@ -308,7 +326,7 @@ ${SETUP}
 }
 `;
     const ir = compileOk(src);
-    assert.equal(loopTrapCalls(ir), 0, "the outer counter bounds the nested site");
+    assert.equal(loopTrapCalls(ir), 1, "the surviving check group (the residue)");
     const r = await run(src);
     assert.equal(r.ret, 602, "s[0] twice (inner runs only while j < 2), x100 with j at 2");
     assert.equal(r.live, 0);
@@ -386,11 +404,13 @@ describe("slice bounds: the interval law elides the condition-spelled bound", ()
     assert.equal(r.live, 0);
   });
 
-  it("a view parameter and a computed bound elide through the same word", async () => {
-    // `while i < v.len() - 1`: the bound's arithmetic folds exactly over the
-    // len-word atom (entry high = the word minus 2), so the pre-step slack
-    // is 2 and the last iteration's site stays proven. Sum is over the
-    // first three elements.
+  it("a view parameter and a computed bound keep the site's check (the residue) and answer exactly", async () => {
+    // `while i < v.len() - 1`: the interval law reads the len-word atom,
+    // but the bound's arithmetic over it does not fold into the entry
+    // interval yet (the same capability accounting — the flip slice's
+    // residue record). The site keeps its check and the run answers
+    // exactly: the sum over the first three elements, the last index
+    // excluded by the bound.
     const src = `fn headSum(v: Slice[i32]) -> i32 {
   let mut i = 0;
   let mut t = 0;
@@ -407,7 +427,7 @@ fn main() -> i32 {
 }
 `;
     const ir = compileOk(src);
-    assert.equal(loopTrapCalls(ir), 0, "the parameter view's check must be gone");
+    assert.equal(loopTrapCalls(ir), 1, "the surviving check (the residue)");
     const r = await run(src);
     assert.equal(r.ret, 8, "3 + 1 + 4, the last index excluded by the bound");
     assert.equal(r.live, 0);

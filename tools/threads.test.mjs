@@ -15,7 +15,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1025,6 +1025,91 @@ describe("threads tier: the range-parallel arms' proofs (kernels)", { skip: proo
       );
     }
   });
+});
+
+// The arms' staged legs (the same proofs, staged). A program cannot
+// discover its pool size at runtime, so the four-worker legs stage a copy
+// with the workers() const rewritten — the fir.rho size-function
+// convention, the same shape the lab harnesses rewrite — and run it under
+// `rho run --workers 4`. The planted-shape legs stage each proof with
+// regressed() flipped to 1: the proof's worker body then runs the
+// REGRESSED twin (the corruption the arm's equality law refuses — the add
+// where the multiply belongs, the k chain run descending, per-worker
+// partials instead of per-block) and the run MUST fail nonzero with its
+// mismatch named — the planted detector of the doc-drift pattern, proving
+// the gate fires on the arm's regression classes. Every staged leg rides
+// the load gate and the dead-run re-run law like the proofs above.
+describe("threads tier: the range-parallel arms' staged legs (kernels)", { skip: proofsLoadSkip }, () => {
+  const armsDir = join(proofsDir, "kernels");
+  const ARMS_MANIFEST = join(armsDir, "rho.toml");
+
+  /** One staged proof: the committed source with its const functions
+   * rewritten, in a temp project carrying the arms manifest and the
+   * repo's std/kernels/ndarray checkouts (the CLI's nearest-node_modules
+   * dependency walk answers from here). The caller removes the stage. */
+  function stageProof(proofPath, { workers, regressed } = {}) {
+    let src = readFileSync(proofPath, "utf8");
+    const setFn = (name, value) => {
+      const re = new RegExp(`fn ${name}\\(\\) -> i32 \\{\\n  \\d+\\n\\}`);
+      if (!re.test(src)) throw new Error(`stageProof: the ${name}() const shape moved in ${proofPath}`);
+      src = src.replace(re, `fn ${name}() -> i32 {\n  ${value}\n}`);
+    };
+    if (workers !== undefined) setFn("workers", workers);
+    if (regressed !== undefined) setFn("regressed", regressed);
+    const dir = mkdtempSync(join(tmpdir(), "rho-arms-proof-"));
+    copyFileSync(ARMS_MANIFEST, join(dir, "rho.toml"));
+    writeFileSync(join(dir, "prog.rho"), src);
+    for (const [scope, route, checkout] of [
+      ["@play-rho", "std", join(rootDir, "packages", "std")],
+      ["@rho-libs", "kernels", join(rootDir, "packages", "rho-libs", "kernels")],
+      ["@rho-libs", "ndarray", join(rootDir, "packages", "rho-libs", "ndarray")],
+    ]) {
+      mkdirSync(join(dir, "node_modules", scope), { recursive: true });
+      symlinkSync(checkout, join(dir, "node_modules", scope, route), "dir");
+    }
+    return { dir, path: join(dir, "prog.rho") };
+  }
+
+  for (const [proof, verdictLine] of [
+    ["axpy-workers.rho", "axpypool=ok"],
+    ["gemm-workers.rho", "gemmpool=ok"],
+    ["reduce-workers.rho", "reducepool=ok"],
+  ]) {
+    it(`${proof}: the pooled answer holds at four workers (staged, rho run --workers 4)`, (t) => {
+      const stage = stageProof(join(armsDir, proof), { workers: 4 });
+      try {
+        const proof_ = runProof(["run", "--workers", "4", stage.path]);
+        if (proof_.dead) {
+          t.skip(deadRunSkipReason(`${proof} workers=4`, proof_.attempts));
+          return;
+        }
+        const run = proof_.run;
+        assert.equal(run.status, 0, `workers=4 failed: ${run.stderr}`);
+        assert.ok(run.stdout.includes(`${verdictLine} workers=4`), `workers=4 stdout: ${run.stdout}`);
+      } finally {
+        rmSync(stage.dir, { recursive: true, force: true });
+      }
+    });
+
+    it(`${proof}: a planted regression in the arm fails the run (staged regressed twin)`, (t) => {
+      // The proof's regressed twin is the arm's own corruption spelled
+      // inline (the worker body's mode-1 branch). The staged run MUST
+      // exit nonzero with the mismatch named — the equality gate fires.
+      const stage = stageProof(join(armsDir, proof), { regressed: 1 });
+      try {
+        const proof_ = runProof(["run", "--workers", "2", stage.path]);
+        if (proof_.dead) {
+          t.skip(deadRunSkipReason(`${proof} regressed`, proof_.attempts));
+          return;
+        }
+        const run = proof_.run;
+        assert.notEqual(run.status, 0, `the regressed run must fail: stdout ${run.stdout}`);
+        assert.ok(run.stdout.includes("FAIL") || run.stderr.includes("FAIL"), `the mismatch must be named: stdout ${run.stdout}`);
+      } finally {
+        rmSync(stage.dir, { recursive: true, force: true });
+      }
+    });
+  }
 });
 
 describe("threads tier: the soak", { skip: proofsLoadSkip }, () => {

@@ -255,8 +255,22 @@ describe("range values: the inclusive walk's successor guard", () => {
     assert.ok(cond !== undefined);
     assert.equal(cond.op, "le", "the header tests the counter against the end");
     assert.equal(cond.rhs, endConst.dst);
+    // The break arm's spelling rode the structured-SSA flip (the substrate's
+    // legalize re-spells the loop body's writeback store into BOTH of the
+    // body's exits — the break arm and the fall-through — so the arm now
+    // opens with the body's own stores before the brk). The law the pin
+    // holds is the termination one: the arm is stores-then-brk (never the
+    // counter's increment — the wrap-capable step must stay after the arm),
+    // the guard compares the counter against the end bound, and the
+    // guard-firing iteration's body effect PERSISTS (the runtime companion
+    // below answers 11 for 0..=10, which only the arm's own store can
+    // produce).
     const guardIdx = loop.body.findIndex(
-      (i) => i.k === "if" && i.then.length === 1 && i.then[0]!.k === "brk",
+      (i) =>
+        i.k === "if" &&
+        i.then.length >= 1 &&
+        i.then[i.then.length - 1]!.k === "brk" &&
+        i.then.every((t) => t.k === "storeLocal" || t.k === "brk"),
     );
     assert.ok(guardIdx > 0, "the inclusive step carries its equality-break guard");
     const guard = loop.body[guardIdx - 1] as Extract<IrInstr, { k: "binop" }>;
@@ -280,11 +294,31 @@ describe("range values: the inclusive walk's successor guard", () => {
         i.k === "const" && i.dst === step.rhs && Number(i.value) === 1,
     );
     assert.ok(one !== undefined, "the increment is by one");
-    const store = loop.body.find(
-      (i): i is Extract<IrInstr, { k: "storeLocal" }> =>
-        i.k === "storeLocal" && i.src === step.dst && i.dst === guard.lhs,
+    // The counter's writeback, both spellings the pipeline produces: the MIR
+    // one stores the step's answer back into the counter's slot; the
+    // structured-SSA legalize coalesces the copy, so the increment itself
+    // writes the counter's row (step.dst === guard.lhs, the lhs's own row).
+    const storeBack =
+      step.dst === guard.lhs ||
+      loop.body.some(
+        (i): i is Extract<IrInstr, { k: "storeLocal" }> =>
+          i.k === "storeLocal" && i.src === step.dst && i.dst === guard.lhs,
+      );
+    assert.ok(storeBack, "the step writes the counter back");
+  });
+
+  it("the guard-firing iteration's body effect persists (0..=10 answers 11)", async () => {
+    // The termination guard's own run, small enough to execute: the walk's
+    // last iteration is the one the equality break fires in, and the body's
+    // writeback store rides the break arm (the substrate's spelling since
+    // the structured-SSA flip) — so the body's effect on that iteration must
+    // still land. 11 is only the break arm's store answering; a spelling
+    // that dropped the arm's store would answer 10.
+    const { ret, liveObjects } = await run(
+      "fn main() -> i32 { let mut n: i64 = 0; for v in 0..=10 { n += 1; } return n as i32; }",
     );
-    assert.ok(store !== undefined, "the step writes the counter back");
+    assert.equal(ret, 11);
+    assert.equal(liveObjects, 0);
   });
 });
 

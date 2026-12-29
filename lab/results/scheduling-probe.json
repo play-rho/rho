@@ -7,7 +7,7 @@
   "verdict": "NO-GO",
   "best_variant": "sched-d2",
   "best_median_ratio": 0.9998,
-  "checksum_full_lane": "checksum 4483884111405158",
+  "checksum_full_schedule": "checksum 4483884111405158",
   "checksum_fill_share": "checksum 4456217542001095",
   "module_bytes": {
     "base": 7753,
@@ -1060,5 +1060,5 @@
       "loadavg1m": 146.39
     }
   ],
-  "load_note": "the machine runs under parallel load (parallel lane agents; ffmpeg baseline) — absolute walls are not claims, the within-round paired ratios are; each round's calibration ratio and 1-minute load average are recorded beside. If the round-ratio spread makes the median untrustworthy, the record names walls re-take owed (the repo's existing owed re-take)."
+  "load_note": "the machine runs under parallel load (sibling jobs; ffmpeg baseline) — absolute walls are not claims, the within-round paired ratios are; each round's calibration ratio and 1-minute load average are recorded beside. If the round-ratio spread makes the median untrustworthy, the record names walls re-take owed (the repo's existing owed re-take)."
 }

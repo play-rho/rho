@@ -7,7 +7,7 @@
   },
   "record": "perf-rustref \u2014 the compute-heavy band's Rust-wasm reference: kernels built, verified, and wired; no contract verdict stamped",
   "date": "2026-12-29",
-  "scope": "item 173's compute-heavy band (GEMM, convolution, the quantized and mixed-precision GEMM, the FFT, the dense factorizations and solves): the Rust-wasm reference arms the contract's floor 3 judges against. This record names the toolchain, the crate state, the exactness law, and the verification; it does NOT measure rho and does NOT stamp any verdict \u2014 every contract row still reads `reference pending` in the committed perf-census record until the post-flip matrix wave times the band.",
+  "scope": "the contract's compute-heavy band (GEMM, convolution, the quantized and mixed-precision GEMM, the FFT, the dense factorizations and solves): the Rust-wasm reference arms the contract's floor 3 judges against. This record names the toolchain, the crate state, the exactness law, and the verification; it does NOT measure rho and does NOT stamp any verdict \u2014 every contract row still reads `reference pending` in the committed perf-census record until the post-flip matrix wave times the band.",
   "toolchain": {
     "rustc": "rustc 1.92.0 (ded5c06cf 2025-12-08)",
     "cargo": "cargo 1.92.0 (344c4567c 2025-10-21)",
@@ -44,7 +44,7 @@
       "fir / conv2d valid+same f32": "wide f64 accumulation over the taps in ascending order with one round-to-f32 at the store, exactly the census row's law; bit-identical expected and pinned bit-for-bit against a naive walk over LCG inputs.",
       "mixed-precision GEMM f16/bf16": "decode, f32 multiply-accumulate per step (no fusion), RNE encode at the store; the codecs are bit-for-bit transcriptions of the compiler's inline lowering (packages/compiler/src/lower/halffloat.ts). Bit-identical expected.",
       "FFT complex128": "iterative radix-2 Cooley-Tukey; the twiddle tables come from Rust's libm cos/sin, which may differ from V8's Math.cos/sin by an ulp \u2014 the one deliberate numeric difference, covered by the row's tolerance (the census fft rows already ride the tolerance, never bit identity). The LCG fill re-seeds from the row's seed every rep, the census row's own counting basis.",
-      "LU (partial pivot) / Cholesky / QR f64": "the census twins' operation order spelled in Rust (pivot on strict >, back substitution in reverse row order); IEEE divide and sqrt are exactly rounded, so bit-identical expected. QR is Householder without column pivoting over a tall panel \u2014 no census row this wave; carried for the band's factorization/solve rows (item 188's surface)."
+      "LU (partial pivot) / Cholesky / QR f64": "the census twins' operation order spelled in Rust (pivot on strict >, back substitution in reverse row order); IEEE divide and sqrt are exactly rounded, so bit-identical expected. QR is Householder without column pivoting over a tall panel \u2014 no census row this wave; carried for the band's factorization/solve rows (the linalg surface)."
     }
   },
   "kernels": [
@@ -124,7 +124,7 @@
       "export": "rk_qr_solve_f64",
       "work": "Householder QR (tall, no column pivoting) + triangular least-squares solve",
       "rows": [
-        "(no census row this wave \u2014 carried for the band's item-188 rows)"
+        "(no census row this wave \u2014 carried for the band's linalg rows)"
       ]
     },
     {
@@ -185,22 +185,22 @@
       ]
     },
     {
-      "finding": "tools/perfsystem.test.mjs's smoke leg fails to compile the ndarray-numeric-f32 family at this tree's master tip (e01398672) WITHOUT this lane's changes \u2014 verified by stashing: 'complex.Complex128 does not implement protocol.Cell' against array.NdArray/storage.NdStorage, the ndarray generic face's complex support drifted against the compiler's protocol bounds in the merge wave. Pre-existing; the census-smoke surface belongs to the matrix lane's re-take, not this lane.",
+      "finding": "tools/perfsystem.test.mjs's smoke leg fails to compile the ndarray-numeric-f32 family at this tree's master tip (e01398672) WITHOUT this record's changes \u2014 verified by stashing: 'complex.Complex128 does not implement protocol.Cell' against array.NdArray/storage.NdStorage, the ndarray generic face's complex support drifted against the compiler's protocol bounds in the merge wave. Pre-existing; the census-smoke surface belongs to the engine-matrix re-take, not this record.",
       "severity": "pre-existing red on the touched test file, reported not fixed"
     },
     {
       "finding": "The committed perf-census record's family ids (ndarray-dense-f64, ndarray-densef32-f32, ndarray-linalg-f64) predate the registry's consolidated ids (ndarray-numeric-f64, ndarray-numeric-f32, ndarray-linalggeneric-f64) \u2014 the pre-existing drift the census --check already reports at master tip. The rust phase keys its per-config readings by the ids the record itself carries (its configs' cfgIds), so a --rustOnly pass over the committed record leaves the renamed families' rows reference pending; the post-flip matrix re-take writes both under the current ids and aligns them exactly. The arm table answers under both spellings.",
-      "severity": "pre-existing record drift, named for the matrix lane"
+      "severity": "pre-existing record drift, named for the engine-matrix work"
     },
     {
       "finding": "The census's compute-heavy class set (matmul, convolution, fft, linalg, mixed-gemm) carries no quantized-GEMM row: kernels/quant's surface this wave is elementwise quantize/dequantize (memory-bound, judged against JS and the copy floor per the record's own per-row statement), and no rho quantized-GEMM kernel exists to reference. The band's 'quantized GEMM' clause therefore has no like-for-like row this wave \u2014 the record says so per row, as the contract's rule requires.",
-      "severity": "scope note for the matrix lane"
+      "severity": "scope note for the engine-matrix work"
     }
   ],
   "remainsForTheMatrixLane": [
     "time the band: --rustRef inside the post-flip full census (or --rustOnly against the re-taken record) \u2014 29 readings, minutes",
     "read the floor-3 verdicts the contract then renders per row (the 1.5x bar is the release gate's existing law value); no verdict is stamped here and the committed record is untouched",
-    "add census rows for the carried surfaces if the band's scope grows (QR/solve rows for item 188's linalg face; a quantized GEMM if kernels ships one)",
+    "add census rows for the carried surfaces if the band's scope grows (QR/solve rows for the band's linalg face; a quantized GEMM if kernels ships one)",
     "re-take the byte-identity-sensitive fixtures the fix to jsarms' f16 codec could not touch (none this wave: the committed record was not regenerated)"
   ]
 }

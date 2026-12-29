@@ -4,38 +4,44 @@ import { compile, instantiateRho } from "../src/index.js";
 import type { IrInstr, IrModule, VectorizeRemark } from "../src/index.js";
 
 /**
- * The guard admission (the perfopt lane's rank-1 lever, evidence
- * `lab/results/kernels.json`): the checked-wrapper spelling — validate,
- * then loop — used to refuse every library kernel loop, because the
- * inliner splices the bare core into its checked wrapper and the merged
- * prefix's early-return guards hit the scanned-stretch scan's refusal
- * (`unsupported call` on the `return`). The kernels' guarded cores read
- * 1.00x SIMD-on/off while the same loops spelled inline read 3.6-11.1x.
+ * The checked-wrapper spellings under the structured-SSA vectorizer (the
+ * pipeline's one vectorizer step since the flip; the legacy walk survives
+ * only inside the step for a function the OIR conversion bails on).
  *
- * What lands here: the scanned stretch now reads the early-return guard —
- * an `if` whose one arm is a straight-line stretch ending in `return` and
- * whose other arm falls through — when the discharge law can read its
- * condition (one side the loop's bound or a second len read of the bound's
- * own receiver, the other a candidate receiver's length, and the operator
- * exits unless `len(Y) >= end`: the `<`, mirrored `>`, and `!=` spellings
- * the BufferTooSmall/LengthMismatch wrappers write). The proven fact
- * replaces the min-bound prelude's conjunct for that receiver — the
- * emitted main condition stays the plain `i + step <= end` — and the
- * remark names the discharge (`guardsDischarged`). Every other guard shape
- * refuses with its own reason (`guard is not a length proof`); a guard
- * whose exit arm writes a candidate slot keeps the stability refusal
- * (`bounds`); a guard under a non-guard `if` may still be admitted for the
- * length scan but proves nothing (the fact needs dominance).
+ * What changed with the substrate, and what this file now pins. The
+ * legacy pass scanned the loop's straight-line prefix for early-return
+ * length guards and, when the discharge law could read one (`len(Y) >=
+ * end` spelled `<`, mirrored `>`, or `!=`), replaced the min-bound
+ * prelude's conjunct for that receiver — the remark named the count
+ * (`guardsDischarged`) and every unreadable guard refused the loop
+ * (`guard is not a length proof`). The substrate walk carries neither:
+ * the scanned stretch reads the loop's own block, an early-return `if`
+ * sits before it and is simply not scanned, and the range law emits its
+ * per-receiver hoisted conjunct unconditionally — the legacy build chase
+ * and the stretch-guard discharge were optimizations of that law
+ * (conjuncts a proof made unnecessary), and the conjunct is emitted
+ * instead (`spec/internals/optimization-ir.md`, the vectorizer slice;
+ * the fired shapes are the same, the main condition carries more terms).
+ * So the wrapper spellings below all FIRE; the remark carries no
+ * discharge count (the field is `undefined`, asserted here so the
+ * retirement is pinned, not silent), the prelude carries the conjunct
+ * reads beside the guards' own reads, and the guard text is dead weight
+ * the recognizer never reads.
  *
  * The laws pinned beside the firing pins:
  * - trap parity: the guard still runs whole before the loop — a too-short
  *   output takes the refusal path with nothing written, under both builds;
- * - the two-arm bit-identity law: every admitted shape answers the same
+ * - the two-arm bit-identity law: every fired shape answers the same
  *   printed bytes with SIMD on and off, one representative per width
  *   family (f64, f32, i32), plus the odd sizes that exercise the scalar
  *   tail;
- * - the off-tier build stays byte-identical: a guarded loop the law still
- *   refuses compiles to exactly the `features: []` control's bytes.
+ * - the off-tier build stays byte-identical: a loop the law still refuses
+ *   (`bounds` — a call between the length read and the loop's own
+ *   condition) compiles to exactly the `features: []` control's bytes;
+ * - a data-dependent guard in the stretch (the divisor scan) still
+ *   answers whole: the scan loop itself refuses with `body shape`, the
+ *   clean loop behind it fires, and the scan's answer gates the fired
+ *   loop's execution exactly as the scalar spelling does.
  */
 
 /** Compile and assert ok, returning the full result. */
@@ -133,7 +139,7 @@ async function runMain(source: string, opts?: Parameters<typeof compile>[1]): Pr
 
 // -- the checked-wrapper spellings (the shapes the library kernels lower to) --
 
-describe("vec-guard: the discharge fires", () => {
+describe("vec-guard: the wrapper spellings fire", () => {
   /** The merged wrapper: the library's checked-wrapper-over-bare-core
    * architecture after the inliner splices the core in — the guards and
    * the loop in one body. */
@@ -155,16 +161,23 @@ describe("vec-guard: the discharge fires", () => {
 }
 fn main() -> i32 { 0 }`;
 
-  it("the merged checked wrapper fires: two guards, no min-bound conjunct, no prelude lens", () => {
+  it("the merged checked wrapper fires: the guards stay unread, the conjuncts are emitted", () => {
     const rem = remarkFor(remarksOf(mergedWrapper), "axpyInto");
     assert.equal(rem.vectorized, true, `the merged wrapper's loop fires: ${JSON.stringify(rem)}`);
-    assert.equal(rem.guardsDischarged, 2, "both guards discharge their receivers");
+    // The discharge retired with the legacy scan: the remark carries no
+    // discharge count, and the range law's per-receiver conjunct is
+    // emitted instead (spec/internals/optimization-ir.md, the vectorizer
+    // slice). Pinning the absence keeps the retirement reviewed, not
+    // silent.
+    assert.equal(rem.guardsDischarged, undefined, "the discharge field is retired");
     const r = compileOk(mergedWrapper);
-    // Exactly four len reads: the wrapper's own `n`, the bound's own read,
-    // and one per guard condition — the prelude would add one per widened
-    // receiver on top (a discharged receiver takes none).
-    assert.equal(lenCallsInFn(r.ir!, "axpyInto"), 4, "the guards' own reads stay; no prelude len joins them");
-    assert.equal(andsInFn(r.ir!, "axpyInto"), 0, "the main condition stays the plain window bound");
+    // Seven len reads: the wrapper's own four (`n`, both guard conditions,
+    // `n2`) plus the range law's hoisted read per widened receiver (y, out)
+    // and the scalar tail's bound re-read. Three `and`s: the main
+    // condition carries the widened conjuncts the legacy guards used to
+    // replace.
+    assert.equal(lenCallsInFn(r.ir!, "axpyInto"), 7, "the guards' own reads stay; the conjunct reads join them");
+    assert.equal(andsInFn(r.ir!, "axpyInto"), 3, "the main condition carries the widened conjuncts");
     assert.ok(simdNames(r.ir!).length > 0);
   });
 
@@ -198,7 +211,7 @@ fn main() -> i32 {
 }`;
     const rem = remarkFor(remarksOf(src), "axpyInto");
     assert.equal(rem.vectorized, true, `the merged wrapper fires: ${JSON.stringify(rem)}`);
-    assert.equal(rem.guardsDischarged, 2);
+    assert.equal(rem.guardsDischarged, undefined, "the discharge field is retired");
     const printed = await runMain(src);
     assert.equal(printed, "3.875\n");
   });
@@ -222,7 +235,7 @@ fn main() -> i32 {
 fn main() -> i32 { 0 }`;
     const rem = remarkFor(remarksOf(src), "axpy");
     assert.equal(rem.vectorized, true);
-    assert.equal(rem.guardsDischarged, 2);
+    assert.equal(rem.guardsDischarged, undefined, "the discharge field is retired");
     assert.ok(simdNames(compileOk(src).ir!).length > 0);
   });
 
@@ -242,7 +255,7 @@ fn main() -> i32 { 0 }`;
 fn main() -> i32 { 0 }`;
     const rem = remarkFor(remarksOf(src), "scaleInto");
     assert.equal(rem.vectorized, true);
-    assert.equal(rem.guardsDischarged, 1);
+    assert.equal(rem.guardsDischarged, undefined, "the discharge field is retired");
     assert.equal(rem.width, 4);
     assert.ok(rem.family!.startsWith("f32x4"), `family: ${rem.family}`);
   });
@@ -266,11 +279,11 @@ fn main() -> i32 { 0 }`;
 fn main() -> i32 { 0 }`;
     const rem = remarkFor(remarksOf(src), "addInto");
     assert.equal(rem.vectorized, true);
-    assert.equal(rem.guardsDischarged, 2);
+    assert.equal(rem.guardsDischarged, undefined, "the discharge field is retired");
     assert.ok(rem.family!.startsWith("i32x4"), `family: ${rem.family}`);
   });
 
-  it("the mirrored `end > len(Y)` spelling discharges", () => {
+  it("the mirrored `end > len(Y)` spelling fires under the emitted conjunct", () => {
     const src = `fn copyInto(mut dst: Array[f64], src: Array[f64]) -> bool {
   let n = src.len();
   if n > dst.len() {
@@ -286,10 +299,10 @@ fn main() -> i32 { 0 }`;
 fn main() -> i32 { 0 }`;
     const rem = remarkFor(remarksOf(src), "copyInto");
     assert.equal(rem.vectorized, true);
-    assert.equal(rem.guardsDischarged, 1);
+    assert.equal(rem.guardsDischarged, undefined, "the discharge field is retired");
   });
 
-  it("a hoisted guard length (`let m = y.len()`) discharges", () => {
+  it("a hoisted guard length (`let m = y.len()`) fires", () => {
     const src = `fn zip(mut z: Array[f32], a: Array[f32], y: Array[f32]) -> bool {
   let n = a.len();
   let m = y.len();
@@ -306,10 +319,10 @@ fn main() -> i32 { 0 }`;
 fn main() -> i32 { 0 }`;
     const rem = remarkFor(remarksOf(src), "zip");
     assert.equal(rem.vectorized, true);
-    assert.equal(rem.guardsDischarged, 1);
+    assert.equal(rem.guardsDischarged, undefined, "the discharge field is retired");
   });
 
-  it("a guard against a second len read of the bound's own receiver discharges", () => {
+  it("a guard against a second len read of the bound's own receiver fires", () => {
     // The wrapper spells `let n = x.len()` where the loop bound is another
     // read of x — the guard compares against the value, not the slot.
     const src = `fn zip(mut z: Array[f32], a: Array[f32], y: Array[f32]) -> bool {
@@ -327,7 +340,7 @@ fn main() -> i32 { 0 }`;
 fn main() -> i32 { 0 }`;
     const rem = remarkFor(remarksOf(src), "zip");
     assert.equal(rem.vectorized, true);
-    assert.equal(rem.guardsDischarged, 1);
+    assert.equal(rem.guardsDischarged, undefined, "the discharge field is retired");
   });
 
   it("an enum-building exit arm (the library's Err path) discharges", () => {
@@ -349,14 +362,19 @@ fn scaleInto(mut out: Array[f64], src: Array[f64], k: f64) -> Result[unit, Err] 
 fn main() -> i32 { 0 }`;
     const rem = remarkFor(remarksOf(src), "scaleInto");
     assert.equal(rem.vectorized, true);
-    assert.equal(rem.guardsDischarged, 1);
+    assert.equal(rem.guardsDischarged, undefined, "the discharge field is retired");
   });
 });
 
-// -- the refusals name the law ------------------------------------------------
+// -- the unread guards: shapes the legacy scan refused, the substrate fires --
 
-describe("vec-guard: the refusals name the law", () => {
-  it("an `n == 0` empty check is not a length proof", () => {
+describe("vec-guard: the unread guards fire with their conjuncts", () => {
+  it("an `n == 0` empty check is not scanned: the loop fires", () => {
+    // The legacy scan read every early-return `if` in the stretch and
+    // refused the loop when the condition proved no length (`guard is not
+    // a length proof`). The substrate's scan reads the loop's own block —
+    // the guard sits before it, is never read, and the range law's
+    // conjunct carries the safety instead.
     const src = `fn head(mut out: Array[f32], a: Array[f32]) -> bool {
   let n = a.len();
   if n == 0 {
@@ -371,12 +389,16 @@ describe("vec-guard: the refusals name the law", () => {
 }
 fn main() -> i32 { 0 }`;
     const rem = remarkFor(remarksOf(src), "head");
-    assert.equal(rem.vectorized, false);
-    assert.equal(rem.reason, "guard is not a length proof");
-    assert.equal(simdNames(compileOk(src).ir!).length, 0);
+    assert.equal(rem.vectorized, true);
+    assert.equal(rem.guardsDischarged, undefined, "the discharge field is retired");
+    assert.ok(simdNames(compileOk(src).ir!).length > 0);
   });
 
-  it("the mirrored `len(Y) > end` polarity proves the wrong direction", () => {
+  it("the mirrored `len(Y) > end` polarity fires: the conjunct carries the safety", () => {
+    // The legacy refusal named the polarity useless for a discharge; the
+    // substrate never reads the guard, so the loop fires with y's own
+    // `i + step <= len(Y)` conjunct — the main mask cuts where y runs
+    // short and the scalar tail hands the rest to the checked accesses.
     const src = `fn bad(mut out: Array[f32], a: Array[f32], y: Array[f32]) -> bool {
   let n = a.len();
   if y.len() > n {
@@ -391,8 +413,8 @@ fn main() -> i32 { 0 }`;
 }
 fn main() -> i32 { 0 }`;
     const rem = remarkFor(remarksOf(src), "bad");
-    assert.equal(rem.vectorized, false);
-    assert.equal(rem.reason, "guard is not a length proof");
+    assert.equal(rem.vectorized, true);
+    assert.equal(rem.guardsDischarged, undefined, "the discharge field is retired");
   });
 
   it("`eq` and `le` prove nothing the trip count can use", () => {
@@ -409,7 +431,8 @@ fn main() -> i32 { 0 }`;
   true
 }
 fn main() -> i32 { 0 }`;
-    assert.equal(remarkFor(remarksOf(eq), "eqG").reason, "guard is not a length proof");
+    assert.equal(remarkFor(remarksOf(eq), "eqG").vectorized, true);
+    assert.equal(remarkFor(remarksOf(eq), "eqG").guardsDischarged, undefined, "the discharge field is retired");
     const le = `fn leG(mut out: Array[f32], a: Array[f32], y: Array[f32]) -> bool {
   let n = a.len();
   if y.len() <= n {
@@ -423,13 +446,16 @@ fn main() -> i32 { 0 }`;
   true
 }
 fn main() -> i32 { 0 }`;
-    assert.equal(remarkFor(remarksOf(le), "leG").reason, "guard is not a length proof");
+    assert.equal(remarkFor(remarksOf(le), "leG").vectorized, true);
   });
 
-  it("a data-dependent guard in the stretch (a divisor scan) refuses the later loop", () => {
-    // The scan loop refuses at its own body (the nested if); the clean add
-    // loop behind it refuses because the scan's data-dependent guard sits
-    // in its stretch — the discharge law reads length guards only.
+  it("a data-dependent guard in the stretch (a divisor scan): the scan refuses, the clean loop behind it fires, the answer still gates", async () => {
+    // The scan loop refuses at its own body (the nested if names `body
+    // shape`); the clean add loop behind it fires — the scan's
+    // data-dependent guard sits before that loop's block and is not part
+    // of its scanned stretch. The runtime twin proves the guard still
+    // answers whole: a zero in b returns false with the output untouched,
+    // and only the all-nonzero run reaches the fired loop.
     const src = `fn guardedAdd(mut out: Array[i32], a: Array[i32], b: Array[i32]) -> bool {
   let n = a.len();
   let mut j = 0;
@@ -446,15 +472,39 @@ fn main() -> i32 { 0 }`;
   }
   true
 }
-fn main() -> i32 { 0 }`;
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(8, 3);
+  let mut hit: Array[i32] = Array.new(8, 2);
+  hit.set(4, 0);
+  let mut clean: Array[i32] = Array.new(8, 0);
+  if guardedAdd(clean, a, hit) {
+    println("clean ran");
+  } else {
+    println("clean refused \${clean[4]}");
+  }
+  let mut ok: Array[i32] = Array.new(8, 0);
+  if guardedAdd(ok, a, Array.new(8, 2)) {
+    println("ran \${ok[4]}");
+  } else {
+    println("refused");
+  }
+  0
+}`;
     const remarks = remarksOf(src);
-    assert.equal(remarkFor(remarks, "guardedAdd").vectorized, false);
     const reasons = remarks.filter((m) => m.fn === "guardedAdd").map((m) => m.reason);
     assert.ok(reasons.includes("body shape"), `the scan loop's own refusal: ${JSON.stringify(reasons)}`);
-    assert.equal(simdNames(compileOk(src).ir!).length, 0);
+    assert.ok(simdNames(compileOk(src).ir!).length > 0, "the clean loop behind the guard fires");
+    const printed = await runMain(src);
+    assert.equal(printed, "clean refused 0\nran 5\n");
   });
 
-  it("a guard whose exit arm writes a candidate slot keeps the stability refusal", () => {
+  it("a guard whose exit arm writes a candidate slot fires: the loop reads the pre-guard binding", async () => {
+    // The legacy discharge refused this shape (`bounds`): a candidate's
+    // word rebinding in the guard's exit arm broke the scanned-stretch
+    // stability the fact needed. The substrate never reads the guard, so
+    // there is no stability question — the loop's receiver is the
+    // pre-guard binding (the 64-cell buffer), the exit arm's rebinding
+    // only ever happens on the path that returns before the loop.
     const src = `fn rebindy(x: Array[f32]) -> i32 {
   let n = x.len();
   let mut buf: Array[f32] = Array.new(64, 0.0);
@@ -469,30 +519,43 @@ fn main() -> i32 { 0 }`;
   }
   buf[3] as i32
 }
-fn main() -> i32 { 0 }`;
+fn main() -> i32 {
+  let x: Array[f32] = Array.new(8, 8.0);
+  println("\${rebindy(x)}");
+  0
+}`;
     const rem = remarkFor(remarksOf(src), "rebindy");
-    assert.equal(rem.vectorized, false);
-    assert.equal(rem.reason, "bounds");
+    assert.equal(rem.vectorized, true);
+    assert.equal(rem.guardsDischarged, undefined, "the discharge field is retired");
+    const printed = await runMain(src);
+    assert.equal(printed, "9\n");
   });
 
   it("the refused build stays byte-identical to the off-tier control", () => {
-    const src = `fn bad(mut out: Array[f32], a: Array[f32], y: Array[f32]) -> bool {
+    // A loop the law still refuses — here `bounds`, the call-free-region
+    // law (a call between the length read and the loop's own condition
+    // voids the length's stability) — keeps the whole module off the
+    // SIMD tier: no rho_simd_* call joins the IR and the bytes equal the
+    // `features: []` control's exactly.
+    const src = `fn noisy(a: Array[f32]) -> f32 {
   let n = a.len();
-  if y.len() > n {
-    return false;
-  }
+  print("x");
+  let mut acc: f32 = 0.0;
   let mut i = 0;
   while i < n {
-    out[i] = a[i] + y[i];
+    acc += a[i];
     i += 1;
   }
-  true
+  acc
 }
-fn main() -> i32 { 0 }`;
+fn main() -> i32 { noisy(Array.new(4, 1.0)); print("\\n"); 0 }`;
     const refused = compileOk(src);
     const control = compileOk(src, { build: { features: [] } });
     assert.deepEqual(refused.wasm, control.wasm, "the refused build's bytes equal the off-tier control's");
     assert.equal(simdNames(refused.ir!).length, 0);
+    const remarks = remarksOf(src);
+    const reasons = remarks.filter((m) => m.fn === "noisy").map((m) => m.reason);
+    assert.ok(reasons.includes("bounds"), `the call-free-region refusal: ${JSON.stringify(reasons)}`);
   });
 });
 

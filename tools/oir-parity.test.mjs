@@ -6,10 +6,12 @@
  * flip-era green sweep, re-taken as the tree moved: after the counting
  * cures legitimately moved the none-level RC spelling, after the
  * day's backend cures and the facts-precision change legitimately
- * moved the recorded module hashes, and after the residue cures moved
- * the last bailing functions onto the substrate — every observable
- * output agreeing, the module hashes following — the predecessor file
- * carries the supersededBy header; the file's `what` block names the
+ * moved the recorded module hashes, after the lowering cures re-spelled
+ * every compilable module's bytes while the edited examples moved their
+ * printed lines, and after the residue cures moved the last bailing
+ * functions onto the substrate — every observable output agreeing, the
+ * module hashes following — the predecessor file carries the
+ * supersededBy header; the file's `what` block names the
  * recording run), judged on stdout bytes,
  * stderr bytes, exit status, trap behavior and the exit leak count —
  * never on wall-clock. The full sweep over every corpus program (the

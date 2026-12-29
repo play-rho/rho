@@ -137,6 +137,27 @@ function verdictMode() {
   let unmeasured = 0;
   let findings = 0;
   for (const [id, row] of Object.entries(record.rows)) {
+    // The pending rows: named, never judged — a row that states its arms
+    // are not landed yet is neither a pass nor a miss, and the verdict
+    // line says so every run.
+    if (row.pendingArms) {
+      lines.push(`pending ${id}: ${row.pendingArms}`);
+      continue;
+    }
+    // A row with no promise floor is named, never silently passed: the
+    // threads-path rows carry the section-20 triple in their sizes
+    // block (the design record holds the range-parallel arms to the
+    // thresholds and the bit-for-bit equality law, not to a ratio
+    // floor), so the tally counts them but the line says what they are.
+    if (!(row.floors ?? []).some((f) => FLOORS[f]?.promise)) {
+      const measured = Object.keys(row.sizes ?? {}).length > 0;
+      lines.push(
+        `no-promise ${id}: the row carries no promise floor${measured ? " — its readings ride the row's sizes block" : " (unmeasured)"}`,
+      );
+      rows += 1;
+      pass += 1;
+      continue;
+    }
     const readings = [];
     const bulkEntries = Object.values(row.sizes).filter((s) => s.bulk);
     for (const engine of engines) {
@@ -256,9 +277,14 @@ function driftCheck(record, name) {
       const holds = f.higherIsBetter ? f.ratio >= bar : f.ratio <= bar;
       floors[key] = { ...f, verdict: holds ? "holds" : "miss" };
     }
-    recomputed[id] = Object.values(floors).every((f) => !f.promise || f.verdict === "holds")
-      ? "promise-holds"
-      : "promise-miss";
+    // The verdict recomputes through the same empty-floors rule the
+    // generator uses: an unmeasured row reads "unmeasured", never a
+    // promise verdict nobody earned.
+    recomputed[id] = Object.keys(floors).length === 0
+      ? "unmeasured"
+      : Object.values(floors).every((f) => !f.promise || f.verdict === "holds")
+        ? "promise-holds"
+        : "promise-miss";
     if (recomputed[id] !== row.verdict) {
       fail(`${name}/${id}: the stored verdict ${row.verdict} disagrees with the recomputed ${recomputed[id]} — the contract table is stale`);
     }

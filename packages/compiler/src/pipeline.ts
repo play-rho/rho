@@ -131,6 +131,16 @@ interface PipelineConfig {
    */
   traitLeafInlineOpt: boolean;
   /**
+   * The plain-site leaf borrow's switch (default on): inline.ts's
+   * facts-summaried admission that splices a monomorphized generic (or
+   * plain) leaf with heap arguments flat at its plain call sites — no
+   * frame, no region, no per-element retain/release (the generic-leaf
+   * tax's cure; numeric-surface.md §4's callee summaries). The off value
+   * exists for the generic-leaf tax's A/B records (lab/taxes-ab.mjs), so
+   * both sides of the tax ride one compiler.
+   */
+  leafBorrowInlineOpt: boolean;
+  /**
    * The feature tiers the build carries (features.ts): the prerequisite
    * names a descriptor's `requires` names ("simd" among them). An included
    * pass with an unsatisfied prerequisite is a configuration error — the
@@ -370,7 +380,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // function).
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
-      inlineFunctions(ctx.module, ctx.config.level === "size" ? 0.5 : 1, ctx.config.traitLeafInlineOpt);
+      inlineFunctions(ctx.module, ctx.config.level === "size" ? 0.5 : 1, ctx.config.traitLeafInlineOpt, ctx.config.leafBorrowInlineOpt);
     },
   },
   {
@@ -413,7 +423,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     included: (config) => levelRunsOptimizing(config) && config.devirtInterOpt,
     run: (ctx) => {
       devirtualizeAcrossCalls(ctx.module, ctx.config.level === "size" ? 0.5 : 1);
-      inlineFunctions(ctx.module, ctx.config.level === "size" ? 0.5 : 1, ctx.config.traitLeafInlineOpt);
+      inlineFunctions(ctx.module, ctx.config.level === "size" ? 0.5 : 1, ctx.config.traitLeafInlineOpt, ctx.config.leafBorrowInlineOpt);
     },
   },
   {
@@ -1075,6 +1085,13 @@ export interface PipelineOverrides {
    * trait-call tax's A/B baseline records.
    */
   traitLeafInlineOpt?: boolean;
+  /**
+   * The plain-site leaf borrow (inline.ts): the off value refuses the
+   * facts-summaried admission, so every plain-call leaf site with heap
+   * arguments keeps the region path's argument transfer — the pre-cure
+   * shape the generic-leaf tax's A/B baseline records.
+   */
+  leafBorrowInlineOpt?: boolean;
 }
 
 /**
@@ -1101,6 +1118,7 @@ export function pipelineConfigOf(opts: PipelineOptions | undefined): PipelineCon
     devirtInterOpt: switches?.devirtInterOpt !== false,
     fieldPathBindOpt: switches?.fieldPathBindOpt !== false,
     traitLeafInlineOpt: switches?.traitLeafInlineOpt !== false,
+    leafBorrowInlineOpt: switches?.leafBorrowInlineOpt !== false,
     features,
     ...(build?.canonical === "flat" ? { canonical: "flat" as const } : {}),
     ...(build?.component === true &&

@@ -6,7 +6,7 @@
     "engine": "node V8 (wasmtime not exercised; the iterlazy precedent)",
     "loadAverageAtGate": "20.16",
     "loadAverageAtEnd": "19.50",
-    "loadCaveat": "the ~4-parallel-agent loaded machine; interleaved passes with best-of per program keep the ratios the fairest reading, and the byte/page/live columns are exact and load-independent"
+    "loadCaveat": "the loaded machine with ~4 concurrent jobs riding the whole run; interleaved passes with best-of per program keep the ratios the fairest reading, and the byte/page/live columns are exact and load-independent"
   },
   "jsort": {
     "kernel": "std/json parse, 16 objects x M reverse-ordered members, accessed back through memberAt/get with an in-code strict-ascending law check",

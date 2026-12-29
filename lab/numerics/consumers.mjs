@@ -22,9 +22,9 @@
  * cost the consumer anything).
  *
  * The section lives inside the census record (one schema, one consumer
- * definition); the older records under `lab/results/kernelcons*` and
- * `lab/results/nnmig.json` stay as history and are superseded — see
- * `lab/numerics/README.md`.
+ * definition); the older records' divergent shapes (`lab/results/kernelcons*`,
+ * `lab/results/nnmig.json`) are retired — see `lab/numerics/README.md`'s
+ * supersession.
  */
 
 import { performance } from "node:perf_hooks";

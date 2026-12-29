@@ -11,7 +11,7 @@
  * The two sides of the A/B are two complete binaries, not two flags:
  *
  *   before — a snapshot of the pre-change `packages/{cli,compiler}/dist`
- *            trees (this lane's base commit), resolved through a shadow
+ *            trees (the base commit), resolved through a shadow
  *            `node_modules` so the snapshot compiler answers the snapshot
  *            CLI's imports;
  *   after  — the live worktree's built dist.
@@ -33,7 +33,7 @@
  * check/fmt/build/dts/doc/test on scratch copies) runs once under the same
  * identity law before the timed rounds; any difference aborts the driver.
  *
- * The machine carries parallel agent lanes, so every wall is inflated and
+ * The machine carries parallel lanes, so every wall is inflated and
  * the load varies between rounds. Only the ratios and the interleaved
  * shape are the verdict, never an absolute wall; load averages are sampled
  * per round and recorded beside the numbers.
@@ -315,13 +315,13 @@ const record = {
     "rhoCacheLookup beside rhoCachedProjectCompile), a run's bypassing shapes and its trap report. " +
     "rho --version, --help, --explain, the warm cache arms and every error/usage path stay off the " +
     "pipeline entirely; the `rho test` worker lane inherits the shape through cli.js.",
-  base: "the pre-change binaries, snapshotted at this lane's base (master fb9249fd3) into the before root and resolved through a shadow node_modules, measured in the same session as the post-change binaries",
+  base: "the pre-change binaries, snapshotted at the pre-change commit (master fb9249fd3) into the before root and resolved through a shadow node_modules, measured in the same session as the post-change binaries",
   post: "the live worktree's built dist",
   machine: {
     node: process.version,
     cpu: `${os.cpus()[0].model} (darwin arm64)`,
     load_note:
-      "Parallel agent lanes share this machine, so every wall here is inflated and the load varies " +
+      "Parallel lanes share this machine, so every wall here is inflated and the load varies " +
       "between rounds (the per-round 1-minute load average is recorded below; this session ran well " +
       "above the repo's quiet band). Only the ratios and the interleaved shape are the verdict, " +
       "never an absolute wall; the deterministic evidence is the behavior-identity battery and the " +

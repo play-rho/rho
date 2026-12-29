@@ -16,8 +16,8 @@
 // `rho run` process on a prebuilt module: the compile is out of the timed
 // unit; the process spawn (~100 ms, measured separately as spawn_baseline)
 // is inside it and cancels in the within-record ratios, which are the ONLY
-// claims this record makes — the ten-lane machine is rarely quiet, so the
-// record names its load and the calibration and leaves absolute walls to a
+// claims this record makes — the machine carrying ten concurrent jobs is
+// rarely quiet, so the record names its load and the calibration and leaves absolute walls to a
 // quiet re-take (the ledger row's retake plan).
 //
 // Exactness legs, all through the real pipeline and pool:
@@ -372,7 +372,7 @@ const record = {
   quiet,
   load_note: quiet
     ? "taken inside the recipe's quiet window (calibration healthy, load < 1.5)"
-    : "TAKEN UNDER LOAD — the ten-lane machine was busy (load named above, calibration reading named above); " +
+    : "TAKEN UNDER LOAD — the machine was busy with ten concurrent jobs (load named above, calibration reading named above); " +
         "the ONLY claims this record makes are the within-record ratio_vs_serial fields, and a quiet re-take " +
         "should precede quoting any absolute wall",
   spawn_baseline_ms: Math.round(spawnBaseline * 1000) / 1000,

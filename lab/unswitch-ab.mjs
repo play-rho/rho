@@ -12,7 +12,7 @@
  *
  * The A/B is era-compilers, exactly the strascii pattern: the same kernel
  * compiled by the fork-base compiler (--base, master d1a31d1b, no pass)
- * and by this lane's compiler (--post, the unswitch pass), run
+ * and by this tree's compiler (--post, the unswitch pass), run
  * interleaved so both sides share the machine's load window. The control
  * kernel is the same loop without the guard branch — both compilers must
  * produce byte-identical modules for it, and its ratio is the harness's
@@ -340,14 +340,14 @@ const wt = await wasmtimeLeg();
 const load1 = osMod.loadavg();
 
 const record = {
-  record: "loop unswitching A/B: the guard-from-data strided-accumulation kernel, era compilers (fork base d1a31d1b without the pass vs this lane with it)",
+  record: "loop unswitching A/B: the guard-from-data strided-accumulation kernel, era compilers (the fork base d1a31d1b without the pass vs the tree with it)",
   date: new Date().toISOString(),
   machine: {
     platform: `${osMod.platform()} ${osMod.arch()}`,
     model: osMod.cpus()[0]?.model,
     load_1m_start: Math.round(load0[0] * 100) / 100,
     load_1m_end: Math.round(load1[0] * 100) / 100,
-    note: "measured on a shared machine carrying ~5 parallel agent lanes; absolute walls are provisional, the within-record ratios are the claims (the flavors alternate inside every round)",
+    note: "measured on a shared machine carrying ~5 sibling jobs; absolute walls are provisional, the within-record ratios are the claims (the flavors alternate inside every round)",
   },
   compilers: {
     base: args.values.base,

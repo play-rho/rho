@@ -100,10 +100,6 @@ const SKIP_FILES = new Set([
   // must spell the patterns to state its own finding — the same reason
   // the prose audit's self-test joins the list above.
   join(REPO, "lab", "notes", "owner-decisions-2026-12-27.md"),
-  // The scaling-cadence CI-red record is the scaling lane's investigation
-  // note: the branch spellings it sweeps from the CI logs are the data the
-  // verdict rides, not the vocabulary the census polices.
-  join(REPO, "lab", "notes", "scaling-cadence-ci-red.md"),
 ]);
 
 // The work-lane spellings the sweep already named lawful — every one a

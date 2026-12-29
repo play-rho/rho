@@ -1,11 +1,11 @@
 {
   "date": "2026-12-24",
   "lever": "the core type registry intern (`__rho_core_register_type`, wasm/emit/module.ts) moves from an append-order linear scan to the repo's slot-hash/probe law: the slot is the structural hash's two halves folded with one xor under the 2048-slot mask, the probe steps forward with a wrap, the entry's id word doubles as the occupancy mark, the advance joins before every branch back to the loop head, and the loop head refuses once every slot has been tested — the documented capacity wall at the same fill level (2048 shapes, count == CORE_REGISTRY_MAX_ENTRIES), with a held shape still answering its id there",
-  "base": "lane base f26a83e1c (the linear-scan intern), built outside the repo from `git archive` into /tmp/regbase; the lane build is the same tree plus this lever",
+  "base": "the base commit f26a83e1c (the linear-scan intern), built outside the repo from `git archive` into /tmp/regbase; the change build is the same tree plus this lever",
   "machine": {
     "node": "v26.15.0",
     "cpu": "Apple M4 Pro (darwin arm64)",
-    "load_note": "Parallel agent lanes run on this machine; load_1m read 20-54 across the two recorded windows (the quiet bar is 1.5), so every wall is provisional under the load. The legs interleave inside each round (fresh instance per leg, base and new sampling the same window), so only within-record ratios are claims; the count channel is exact and load-independent."
+    "load_note": "Sibling jobs ran on this machine; load_1m read 20-54 across the two recorded windows (the quiet bar is 1.5), so every wall is provisional under the load. The legs interleave inside each round (fresh instance per leg, base and new sampling the same window), so only within-record ratios are claims; the count channel is exact and load-independent."
   },
   "method": "Two channels. Count: an exact simulation of both intern bodies over the same region layout (40960 + i*12, count cell at 40956), counting one entry check per loop iteration — the old scan's per-entry visit and the probe's per-slot test; the workload is the fill (2048 distinct splitmix64 hashes into an empty region) and the re-ask (the same hashes against the filled region, hits only). Wall: the real provider modules compiled by each build (`pub fn anchor() -> i32 { 7 }`, coreProvider+library), instantiated fresh per leg, timing the 2048-call loop, min-of-9 interleaved rounds, two recorded windows.",
   "count_channel": {
@@ -26,7 +26,7 @@
     "verdict": "3.2-4.5x on a chain that fills the registry to the wall; the absolute saving is ~1-2 ms per maximal chain and the wall itself is a documented refusal no real chain reaches (the survey's ranking holds — this is a hygiene lever, not a user-visible win)"
   },
   "byte_identity": {
-    "method": "the same sources compiled by the base build and the lane build, compared byte-for-byte",
+    "method": "the same sources compiled by the base build and the change build, compared byte-for-byte",
     "static_program": "identical (the registry body rides only the coreProvider build)",
     "core_provider": "identical everywhere except the code section's size LEB (the code section grew by the new body's 17 bytes: 146 -> 163) and the registry body's own bytes; all 236 other bodies are byte-identical; the sections after the code section are content-identical under the 17-byte shift",
     "ids": "the 2048-fill id sequence is identical on both builds (ids 16..2063 in first-registration order, sum 2128896, xor 0), as are the identity export pair, the wall refusal (0), and duplicate-at-wall answers; a reverse-order fill mints the same ids on both"

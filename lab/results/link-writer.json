@@ -2,7 +2,7 @@
  "machine": {
   "takenAt": "2026-12-24T10:30:51.058Z",
   "stage": "after-tip",
-  "provenance": "the link-writer branch at 2d3675159 — the ByteWriter prune was already merged to master (906755f31, the perfopts2 branch, A/B record lab/results/linkbuf-ab.json); this record re-verifies byte identity at the tip and re-takes the heap A/B, the BEFORE side being the committed counter-instrumented verbatim copy of master 18a215630's number[] implementation",
+  "provenance": "master 2d3675159 — the ByteWriter prune was already merged to master (906755f31, A/B record lab/results/linkbuf-ab.json); this record re-verifies byte identity at the tip and re-takes the heap A/B, the BEFORE side being the committed counter-instrumented verbatim copy of master 18a215630's number[] implementation",
   "node": "v26.15.0",
   "platform": "darwin arm64",
   "cpuModel": "Apple M4 Pro",

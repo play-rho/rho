@@ -1,5 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { check, compile, instantiateRho } from "../src/index.js";
 
 /**
@@ -319,5 +323,172 @@ describe("the widening lattice and the literal law over the narrow widths", () =
       }
     `);
     assert.equal(ok.ok, true, JSON.stringify(ok.diagnostics));
+  });
+});
+
+/**
+ * The float -> narrow cast through every position, at every opt level, on
+ * both engines. This is the differential matrix's filed red closed
+ * (lab/results/diffmatrix-2026-12-30.json, tests/language/int-widths.test.rho
+ * function #51 at opt none, both simd axes): the emit plan's stack-shape
+ * folds refused the float->byte saturation as a deferred producer (its clamp
+ * uses `dst` as scratch and ends with the value IN the local — nothing rides
+ * the operand stack) but missed the i8/i16/u16 rows, so a cast feeding a
+ * local store lost its consumer's read and the module failed BOTH engines'
+ * validation ("not enough arguments on the stack for local.set"). The plan's
+ * refusal guard now covers every saturated row; these pins hold each
+ * (source width, target, position) shape to a valid module carrying the
+ * documented values — truncation toward zero, saturation at the target's
+ * bounds, NaN to 0 — compiled and run at none, size and speed, the same
+ * module's bytes run under wasmtime when it is on PATH.
+ */
+describe("the float -> narrow cast through every position compiles valid at every opt level", () => {
+  const OPTS = ["none", "size", "speed"] as const;
+  type Opt = (typeof OPTS)[number];
+
+  const compileAt = (source: string, opt: Opt) => {
+    const result = compile(source, { opt });
+    assert.equal(result.ok, true, `compile failed at ${opt}: ${JSON.stringify(result.diagnostics, null, 2)}`);
+    assert.ok(result.rcVerify?.ok, `RC verify failed at ${opt}: ${JSON.stringify(result.rcVerify)}`);
+    return result;
+  };
+
+  const runI32At = async (source: string, opt: Opt): Promise<number> => {
+    const result = compileAt(source, opt);
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    return Number((instance.exports["main"] as () => bigint)());
+  };
+
+  // The matrix's reference engine: run the SAME module under wasmtime and
+  // answer its exit status — main's own answer through `proc_exit`, so the
+  // expected status is the expected value (0 for the shape matrix's all-
+  // checks-passed mains, the pinned value itself for the minimized pair).
+  // The WASI surface is the engine's own, so a run needs no host plumbing.
+  let wasmtimeBin: string | undefined;
+  try {
+    if (spawnSync("wasmtime", ["--version"], { stdio: "ignore" }).status === 0) wasmtimeBin = "wasmtime";
+  } catch {
+    // absent — the V8 legs carry the values, the matrix names the engine law
+  }
+  const runWasmtime = (result: ReturnType<typeof compile>, expected: number, label: string): number | undefined => {
+    if (wasmtimeBin === undefined) return undefined;
+    const dir = mkdtempSync(join(tmpdir(), "rho-narrow-cast-"));
+    const file = join(dir, "module.wasm");
+    writeFileSync(file, result.wasm!.slice());
+    try {
+      const proc = spawnSync(wasmtimeBin, ["run", file], { encoding: "utf8", timeout: 60_000 });
+      assert.equal(
+        proc.status,
+        expected,
+        `wasmtime answered ${proc.status}, expected ${expected} (${label}):\n${proc.stderr}`,
+      );
+      return proc.status;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  // The runtime-opaque accumulator: a loop the optimizer cannot see through,
+  // so size and speed keep the real conversion (the constant spellings fold
+  // away and would exercise nothing).
+  const ACC = `
+    fn acc(v: f64, add: f64, n: i32) -> f64 {
+      let mut a = v;
+      let mut i = 0;
+      while i < n { a = a + add; i = i + 1; }
+      a
+    }
+    fn accf(v: f32, add: f32, n: i32) -> f32 {
+      let mut a = v;
+      let mut i = 0;
+      while i < n { a = a + add; i = i + 1; }
+      a
+    }
+    fn nan64() -> f64 { let z = 0.0; z / z }
+    fn nan32() -> f32 { let z = 0.0f32; z / z }
+  `;
+
+  const TARGETS = [
+    { name: "i8", pos: "3", neg: "-4", sat: "127" },
+    { name: "i16", pos: "3", neg: "-4", sat: "32767" },
+    { name: "u16", pos: "3", neg: "0", sat: "65535" },
+    { name: "byte", pos: "3", neg: "0", sat: "255" },
+  ] as const;
+
+  // One program per (target, position): the position is HOW the cast's
+  // result reaches its consumer — the shapes the plan's folds read. The
+  // checked corners: 1.5 + 3 * 0.5 = 3.0 truncates to 3; -5.9 + 3 * 0.5 =
+  // -4.4 truncates toward zero to -4 (the unsigned pair clamps to 0);
+  // 1e30 saturates at the target's bound; NaN answers 0.
+  const POSITION = {
+    typedLocal: (t: string) =>
+      `fn conv(v: f64) -> ${t} { let a = acc(v, 0.5, 3); let x: ${t} = a as ${t}; x }
+       fn convf(v: f32) -> ${t} { let a = accf(v, 0.5f32, 3); let x: ${t} = a as ${t}; x }`,
+    assign: (t: string) =>
+      `fn conv(v: f64) -> ${t} { let mut x: ${t} = 0; x = acc(v, 0.5, 3) as ${t}; x }
+       fn convf(v: f32) -> ${t} { let mut x: ${t} = 0; x = accf(v, 0.5f32, 3) as ${t}; x }`,
+    ret: (t: string) =>
+      `fn conv(v: f64) -> ${t} { acc(v, 0.5, 3) as ${t} }
+       fn convf(v: f32) -> ${t} { accf(v, 0.5f32, 3) as ${t} }`,
+    param: (t: string) =>
+      `fn conv(v: f64) -> i32 { take(acc(v, 0.5, 3) as ${t}) }
+       fn convf(v: f32) -> i32 { take(accf(v, 0.5f32, 3) as ${t}) }
+       fn take(w: ${t}) -> i32 { w }`,
+  } as const;
+
+  for (const target of TARGETS) {
+    for (const [shape, mk] of Object.entries(POSITION)) {
+      it(`f64/f32 -> ${target.name} through a ${shape} position: valid and exact at every opt level, both engines`, async () => {
+        const source = `${ACC}
+          ${mk(target.name)}
+          fn main() -> i32 {
+            if conv(1.5) != ${target.pos} { return 1; }
+            if conv(-5.9) != ${target.neg} { return 2; }
+            if conv(1e30) != ${target.sat} { return 3; }
+            if conv(nan64()) != 0 { return 4; }
+            if convf(1.5f32) != ${target.pos} { return 5; }
+            if convf(-5.9f32) != ${target.neg} { return 6; }
+            if convf(1e30f32) != ${target.sat} { return 7; }
+            if convf(nan32()) != 0 { return 8; }
+            return 0;
+          }
+        `;
+        for (const opt of OPTS) {
+          const result = compileAt(source, opt);
+          const instance = await instantiateRho(result.wasm!.slice(), () => {});
+          const status = Number((instance.exports["main"] as () => bigint)());
+          assert.equal(status, 0, `${opt}: main answered ${status} (1/2/3/4 = the f64 pos/neg/sat/NaN row, 5..8 the f32 row)`);
+          runWasmtime(result, 0, `${target.name} ${shape} ${opt}`);
+        }
+      });
+    }
+  }
+
+  it("the differential matrix's minimized program: valid and exact at every opt level, both engines", async () => {
+    // The record's program, verbatim: the cast feeds a typed local the
+    // function never reads — the exact shape the fold claimed.
+    const discarded = "fn main() -> i32 { let x: u16 = 1.5 as u16; 0 }";
+    const valueRead = "fn main() -> i32 { let x: u16 = 1.5 as u16; x as i32 }";
+    for (const opt of OPTS) {
+      assert.equal(await runI32At(discarded, opt), 0, `discarded: ${opt}`);
+      assert.equal(await runI32At(valueRead, opt), 1, `value read: ${opt}`);
+      const discardedResult = compileAt(discarded, opt);
+      runWasmtime(discardedResult, 0, `minimized discarded ${opt}`);
+      const valueResult = compileAt(valueRead, opt);
+      runWasmtime(valueResult, 1, `minimized value ${opt}`);
+    }
+    // The i8 and i16 targets in the same position (the record's class rows).
+    assert.equal(
+      await runI32At("fn main() -> i32 { let x: i8 = 1.5 as i8; x as i32 }", "none"),
+      1,
+    );
+    assert.equal(
+      await runI32At("fn main() -> i32 { let x: i16 = 1.5 as i16; x as i32 }", "none"),
+      1,
+    );
+    assert.equal(
+      await runI32At("fn main() -> i32 { let x: byte = 1.5 as byte; x as i32 }", "none"),
+      1,
+    );
   });
 });

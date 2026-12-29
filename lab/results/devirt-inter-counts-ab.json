@@ -7,17 +7,17 @@
   "node": "v26.15.0",
   "platform": "darwin arm64",
   "model": "Apple M4 Pro",
-  "ram": "24 GiB, shared with sibling agent lanes",
+  "ram": "24 GiB, shared with sibling jobs",
   "load_1m_start": "10.12",
   "load_1m_end": "33.01",
-  "load_note": "parallel agent lanes share this machine and the 1-minute load climbed 10 -> 33 across this run (visible in round 2's inflated before-side pathological walls, 43.9 s vs 16.7 s in round 0); absolute walls are provisional, the within-record ratios (same interleaved window) are the claims"
+  "load_note": "sibling jobs share this machine and the 1-minute load climbed 10 -> 33 across this run (visible in round 2's inflated before-side pathological walls, 43.9 s vs 16.7 s in round 0); absolute walls are provisional, the within-record ratios (same interleaved window) are the claims"
  },
  "behavior_law": "pure cost cure: devirt decisions must not change and do not change \u2014 the remaining map's values at every point of the walk are identical (the journal replays each mutation's previous count in reverse; `consume` is the only other mutator and is unchanged), so the drop-at-zero timing every provable/kill/fold decision reads is identical. Proven by bytes, not argued: the full byteidentity corpus (66 entries, every recorded opt level and switch variant) compiles hash-identical from the before and after builds, and every timed run of the interleaved leg compared its before/after wasm bytes (0 violations in 3 rounds).",
  "byte_identity": {
   "corpus_entries_compared": 66,
   "differing_entries": 0,
   "harness_violations": 0,
-  "fixture_note": "tools/byteidentity-fixture.json currently reds on this tree with 17 moved hashes \u2014 and the PRISTINE before build moves the exact same 17 (word-frequency and sort-once at all levels including none, where the devirt pass never runs; mlp-xor/arc-dial size legs; tests/collections.test.rho and tests/ml-random.test.rho at all levels; arc-dial ab-off). The failure pre-dates this lane and is unrelated to it; the before-vs-after comparison over the same corpus is this record's identity evidence. Not regenerated here \u2014 a fixture rewrite is a deliberate act outside this cure."
+  "fixture_note": "tools/byteidentity-fixture.json currently reds on this tree with 17 moved hashes \u2014 and the PRISTINE before build moves the exact same 17 (word-frequency and sort-once at all levels including none, where the devirt pass never runs; mlp-xor/arc-dial size legs; tests/collections.test.rho and tests/ml-random.test.rho at all levels; arc-dial ab-off). The failure pre-dates this cure and is unrelated to it; the before-vs-after comparison over the same corpus is this record's identity evidence. Not regenerated here \u2014 a fixture rewrite is a deliberate act outside this cure."
  },
  "cost_shape": {
   "shape": "one function, L while loops x 25 fresh locals each, compiled at speed",

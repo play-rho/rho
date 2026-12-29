@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Compute-kernel lane runner (the compute-kernel measurement row): measures the three
+ * Compute-kernel runner (the compute-kernel measurement row): measures the three
  * compute kernels — fft, resize, json — in the two implementations and
  * writes the record to `lab/results/compute-baseline.json`, printing a
  * human table on stdout. The four-kernel baseline (`lab/run.mjs` and
  * `results/baseline.json`) is left alone: that file feeds the site, the
- * regression goldens and the Rust/prebuilt artifacts, and this lane adds no
+ * regression goldens and the Rust/prebuilt artifacts, and this runner adds no
  * Rust column.
  *
  * Per kernel it measures:
@@ -179,7 +179,7 @@ function formatTable(headers, rows, alignments) {
 async function main() {
   const wasmtimeVersion = detect("wasmtime", ["--version"]);
 
-  console.log("rho compute-kernel lane");
+  console.log("rho compute-kernel runner");
   console.log(`Node ${process.version} (V8 ${process.versions.v8}), ${os.cpus()[0].model}`);
   console.log(`wasmtime: ${wasmtimeVersion ?? "not found on PATH (column skipped)"}`);
   console.log(

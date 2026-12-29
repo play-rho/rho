@@ -145,6 +145,15 @@
  *   so a surviving container honestly copies and a dying one moves, both
  *   balanced. The whole container as a consume still refuses: a
  *   reference to the dissolved object cannot exist.
+ * - **The carrier hand-off chain**: a loop head's legalized spelling hands
+ *   a value to its carrier through write-once store rows
+ *   (`storeLocal t <- binding; storeLocal carrier <- t`), and clause 2
+ *   reads a whole-value copy where the hand-unrolled body had the pairing
+ *   alone. The move law reads through the chain — when the head's source
+ *   qualifies and the chain's one binding lands in a qualifying struct
+ *   target, the chain registers as a move (per-slot copies at the binding,
+ *   the head store deleted, the temp untracked). Struct targets only;
+ *   everything else refuses into the heap path unchanged.
  *
  * Position: after the loop rewrites (unroll/unswitch clone whole bodies and
  * every clone is re-qualified here on its own merits) and the inliner (whose
@@ -783,6 +792,133 @@ function promoteFunc(fn: IrFunc): void {
   // mention is the binding of another local — collected here, judged in 3b.
   const moves: { temp: number; home: number; binding: IrInstr; target: number }[] = [];
   const moveTempsSeen = new Set<number>();
+  // The carrier hand-off chains. The OIR window's legalize writes a loop
+  // head's block-argument rows back through write-once store chains
+  // (`storeLocal t <- binding; storeLocal carrier <- t`), so a loop-carried
+  // carrier's entry value reaches it through a temp the lowerer never
+  // emitted — and clause 2, which reads the binding's mentions, sees a
+  // whole-value copy where the hand-unrolled body had the pairing alone.
+  // The move law reads through the chain: when the head store's source is
+  // a qualified struct candidate, the temp is write-once with exactly one
+  // further mention, and that mention binds a target whose own shape
+  // qualifies (the same clauses the temp move in 3b applies — heap struct,
+  // not a param, the same struct def, never a merge carrier), the chain
+  // registers as a move. The mirror expands the binding into per-slot
+  // copies from the source's slots and deletes the head store; the temp
+  // ends untracked. Struct candidates only, like every move: an enum's
+  // whole-value copy would carry the inactive variants' unwritten slots.
+  // A chain the target side cannot qualify leaves nothing registered and
+  // the mention walk refuses exactly as it did before this walk existed.
+  const chainHeadStores = new Set<IrInstr>();
+  const chainMoveTemps = new Set<number>();
+  if (promoted.length > 0) {
+    // One indexed walk over the mentions: per local, how often it is
+    // mentioned at all, and the one binding that reads it as a plain
+    // whole-value source (a storeLocal/declareLocal source is rc-insert's
+    // move spelling; anything else leaves the map empty).
+    const mentionCount = new Map<number, number>();
+    const mentionInstrs = new Map<number, IrInstr[]>();
+    const bindingAsSource = new Map<number, { instr: IrInstr; target: number }>();
+    for (const list of lists) {
+      for (const instr of list) {
+        // A bare declareLocal homes a slot and mentions no value, so it is
+        // not a mention here (the hand-off temps arrive bare-declared).
+        if (instr.k === "declareLocal" && instr.init === undefined) continue;
+        for (const local of mentionedLocals(instr)) {
+          mentionCount.set(local, (mentionCount.get(local) ?? 0) + 1);
+          {
+            const all = mentionInstrs.get(local);
+            if (all === undefined) mentionInstrs.set(local, [instr]);
+            else all.push(instr);
+          }
+          if (instr.k === "storeLocal" && instr.src === local) {
+            bindingAsSource.set(local, { instr, target: instr.dst });
+          } else if (instr.k === "declareLocal" && instr.init === local) {
+            bindingAsSource.set(local, { instr, target: instr.local });
+          }
+        }
+      }
+    }
+    for (const list of lists) {
+      for (const head of list) {
+        if (head.k !== "storeLocal") continue;
+        const source = promotedByHome.get(head.src);
+        if (source === undefined || source.kind !== "struct" || source.merge !== undefined) continue;
+        const temp = head.dst;
+        if (temp === head.src) continue;
+        if ((writeCounts.get(temp) ?? 0) !== 1) continue; // write-once hand-off only
+        if ((mentionCount.get(temp) ?? 0) !== 2) continue; // the head + one binding
+        // The source dies at the head: every mention of the source is its
+        // own homing declare or the head store itself. A surviving source
+        // (the two-argument call that reads the receiver again after the
+        // hand-off) keeps a later slot read that a consumed binding would
+        // strand — and when the budget's live gate refuses the move, the
+        // head store keeps rc-insert's consuming move spelling while the
+        // judge's walk already excused it, so the verifier reads the later
+        // slot load as use-after-move (E0900). The homing declare rides
+        // before the head on every path, so both live paths are sound:
+        // deleted, nothing reads the source again; kept, the consuming
+        // store pairs with a dead source exactly as the temp move's own
+        // refusal always has.
+        {
+          const srcMentions = mentionInstrs.get(head.src);
+          let survives = false;
+          if (srcMentions !== undefined) {
+            for (const m of srcMentions) {
+              if (m === head) continue;
+              if (m.k === "declareLocal" && m.local === head.src) continue;
+              survives = true;
+              break;
+            }
+          }
+          if (survives) continue;
+        }
+        const chained = bindingAsSource.get(temp);
+        if (chained === undefined || chained.instr === head) continue;
+        const target = chained.target;
+        if (target === head.src) continue;
+        const tl = fn.locals[target];
+        const sl = fn.locals[head.src];
+        if (
+          tl === undefined || tl.heap !== true || tl.isParam || tl.type.kind !== "struct" ||
+          sl === undefined || sl.type.kind !== "struct" ||
+          (sl.type as StructType).def.typeId !== (tl.type as StructType).def.typeId
+        ) {
+          continue;
+        }
+        const existing = promotedByHome.get(target);
+        if (existing !== undefined) {
+          // A carrier that already qualified on its own pairings (the
+          // loop-carried churn: the per-iteration store pairs inside the
+          // body): the binding joins its writes, so the mention walk reads
+          // it as the move it is and the mirror expands it into the
+          // per-slot copies.
+          if (existing.kind !== "struct" || existing.merge !== undefined) continue;
+          existing.writes.add(chained.instr);
+        } else {
+          const movePromoted: Promoted = {
+            home: target,
+            kind: "struct",
+            layouts: source.layouts,
+            enumLayout: undefined,
+            slots: undefined,
+            writes: new Set([chained.instr]),
+            allocs: new Set(),
+            kinds: new Map(),
+            bareDeclares: new Set(),
+            readTemps: new Set(),
+            merge: undefined,
+          };
+          promoted.push(movePromoted);
+          promotedByHome.set(target, movePromoted);
+          ok.add(target);
+        }
+        moves.push({ temp, home: head.src, binding: chained.instr, target });
+        chainHeadStores.add(head);
+        chainMoveTemps.add(temp);
+      }
+    }
+  }
   const judgeMentions = (): void => {
     tempWriteCount.clear();
     for (const list of lists) {
@@ -828,6 +964,12 @@ function promoteFunc(fn: IrFunc): void {
             readsByHome.set(home, temps);
             continue;
           }
+          // The carrier hand-off's head store (`storeLocal t <- home`): the
+          // chain registered as a move before this walk, so the mention is
+          // the move's source side — the mirror deletes the store and the
+          // binding's expansion copies the slots. An unregistered store
+          // reaches the field-access judgment below and refuses as before.
+          if (chainHeadStores.has(instr)) continue;
           if (mentionIsFieldAccess(instr, home, p.kind)) continue;
           ok.delete(home);
         }
@@ -1204,8 +1346,16 @@ function promoteFunc(fn: IrFunc): void {
   }
   const liveTempHomes = new Map<number, number>();
   const liveMoveTemps = new Map<number, { home: number; target: number }>();
+  // The chain-head temps whose head store deletes: gated on the budgeted
+  // live set (both endpoints — the budget fixpoint keeps them in lockstep),
+  // not merely on ok — a move the ceiling refused keeps its heap-path
+  // spelling byte-identical, head store and binding both.
+  const liveChainTemps = new Set<number>();
   for (const move of moves) {
-    if (ok.has(move.home)) liveMoveTemps.set(move.temp, { home: move.home, target: move.target });
+    if (ok.has(move.home) && liveHomes.has(move.home) && liveHomes.has(move.target)) {
+      liveMoveTemps.set(move.temp, { home: move.home, target: move.target });
+      if (chainMoveTemps.has(move.temp)) liveChainTemps.add(move.temp);
+    }
   }
   for (const p of live) {
     for (const temp of p.readTemps) liveTempHomes.set(temp, p.home);
@@ -1213,6 +1363,14 @@ function promoteFunc(fn: IrFunc): void {
   const rewriteMentions = (list: IrInstr[]): void => {
     for (let i = 0; i < list.length; i++) {
       const instr = list[i]!;
+      if (instr.k === "declareLocal" && instr.init === undefined && liveChainTemps.has(instr.local)) {
+        // The hand-off temp's own bare declare: the chain's head store and
+        // binding both rewrite away, so the homing declare deletes with
+        // them (the temp is untracked — its locals entry keeps, valueless).
+        list.splice(i, 1);
+        i -= 1;
+        continue;
+      }
       if (instr.k === "declareLocal" && instr.init === undefined && slotOf.has(instr.local)) {
         // The binding's bare deferred declaration: mirror it with bare slot
         // declarations at the same position, so rc-insert homes the slots in
@@ -1313,6 +1471,15 @@ function promoteFunc(fn: IrFunc): void {
         i += copies.length - 1;
         continue;
       }
+      if (instr.k === "storeLocal" && liveChainTemps.has(instr.dst)) {
+        // The carrier hand-off's head store: the temp's value reached the
+        // target's slots through the binding's expansion (the move case
+        // below reads the source's slots), so the chain deletes and the
+        // temp ends untracked — the same fate as a dispatch copy temp.
+        list.splice(i, 1);
+        i -= 1;
+        continue;
+      }
       if (instr.k === "storeLocal" && liveMoveTemps.has(instr.src)) {
         // The store spelling of the same binding: per-slot plain loads, for
         // the same move-vs-copy reason.
@@ -1388,6 +1555,14 @@ function promoteFunc(fn: IrFunc): void {
   for (const p of live) {
     watched.set(p.home, { p, temp: false });
     for (const temp of p.readTemps) watched.set(temp, { p, temp: true });
+  }
+  // A live hand-off chain's temp must end untracked too: its head store
+  // deleted and its binding expanded into the slot copies, no mention of
+  // it survives anywhere.
+  for (const move of moves) {
+    if (liveChainTemps.has(move.temp)) {
+      watched.set(move.temp, { p: promotedByHome.get(move.home)!, temp: true });
+    }
   }
   for (const list of allLists(fn)) {
     for (const instr of list) {

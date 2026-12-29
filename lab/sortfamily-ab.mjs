@@ -8,7 +8,7 @@
  * There is no compiler flag behind this lever, so both sides ride ONE
  * compiler build (this tree's packages/compiler dist) over TWO library
  * trees: the OLD side compiles the probe against the base checkout's
- * numeric.rho (master at the lane's base commit, its git HEAD recorded
+ * numeric.rho (master at the base commit, its git HEAD recorded
  * into the record), the NEW side against this tree's cure. The probe
  * program — the fill, the ops, the checksum — is byte-identical for both
  * sides; the library sources are the only variable.
@@ -75,7 +75,7 @@ function gitHead(repo) {
   }
 }
 
-/** Whether the OLD side's numeric.rho sort region matches the lane base's own. */
+/** Whether the OLD side's numeric.rho sort region matches the base commit's own. */
 function numericRhoNote(repo, base) {
   try {
     const diff = execFileSync(
@@ -85,10 +85,10 @@ function numericRhoNote(repo, base) {
     );
     const touched = /mergeValueRun|mergeSortValues|mergeIndexRun|mergeSortIndices|insertionSort|sortedValues|sortedAxisValues/.test(diff);
     return touched
-      ? `the sort region's text is touched between the lane base ${base} and the recorded HEAD — the recorded run is not the base commit's sort walk`
-      : `the four sort sites' region is unchanged between the lane base ${base} and the recorded HEAD (the sort walk the OLD side compiles is the base commit's own)`;
+      ? `the sort region's text is touched between the base commit ${base} and the recorded HEAD — the recorded run is not the base commit's sort walk`
+      : `the four sort sites' region is unchanged between the base commit ${base} and the recorded HEAD (the sort walk the OLD side compiles is the base commit's own)`;
   } catch {
-    return `the git diff against the lane base ${base} could not be read — judge the recorded HEAD yourself`;
+    return `the git diff against the base commit ${base} could not be read — judge the recorded HEAD yourself`;
   }
 }
 
@@ -308,9 +308,8 @@ function round3(x) {
 const record = {
   record: "ndarray sort family A/B: the four O(n^2) insertion-sort sites (sortedValues, argsort, sortedAxisValues, argsortAxis) against the stable bottom-up merge with 24-wide primed runs",
   date: new Date().toISOString(),
-  lane: "perfsort",
   lever: "numeric.rho's sort walks move from the per-cell insertion walk to insertion-primed runs of width 24 under the stable bottom-up merge (one aux window per pass, threshold runs keep the in-place walk and allocate none); the comparison order (the NaN-last total order, ties keeping their source order) and every public name's trap/refusal behavior unchanged",
-  method: "no compiler switch rides this lever, so one compiler build (this tree's packages/compiler dist) compiles one byte-identical probe program per row against two library trees: the OLD side against the base checkout's numeric.rho (master at the lane's base commit, git HEAD recorded below), the NEW side against this tree's cure. Timing: 3 warm-ups, then interleaved min-of-rounds — per round every row runs old then new so both sides sample the same load window, min across rounds per side, the row's ratio new_min/old_min the reading (< 1 the cure is faster). One timed run = one main() call = the deterministic LCG fill plus the row's reps of the op; each answer's 64-cell stride sample folds into a printed checksum, and every run's stdout must match its opposite side byte for byte (identity), with __rho_live_objects() == 0 after main on both sides (the leak law). The wall clock rides the record's machine block; the within-row ratios are the claims.",
+  method: "no compiler switch rides this lever, so one compiler build (this tree's packages/compiler dist) compiles one byte-identical probe program per row against two library trees: the OLD side against the base checkout's numeric.rho (master at the base commit, git HEAD recorded below), the NEW side against this tree's cure. Timing: 3 warm-ups, then interleaved min-of-rounds — per round every row runs old then new so both sides sample the same load window, min across rounds per side, the row's ratio new_min/old_min the reading (< 1 the cure is faster). One timed run = one main() call = the deterministic LCG fill plus the row's reps of the op; each answer's 64-cell stride sample folds into a printed checksum, and every run's stdout must match its opposite side byte for byte (identity), with __rho_live_objects() == 0 after main on both sides (the leak law). The wall clock rides the record's machine block; the within-row ratios are the claims.",
   old_repo: { path: OLD_REPO, git_head: gitHead(OLD_REPO), numeric_rho: numericRhoNote(OLD_REPO, values.base) },
   new_repo: { path: NEW_REPO, git_head: gitHead(NEW_REPO), lane_base: values.base },
   machine: {
@@ -318,10 +317,10 @@ const record = {
     platform: `${osMod.platform()} ${osMod.arch()}`,
     model: osMod.cpus()[0]?.model ?? "unknown",
     cpus: osMod.cpus().length,
-    ram: "24 GiB, shared with sibling agent lanes",
+    ram: "24 GiB, shared with sibling jobs",
     load_1m_start: round3(load1mStart),
     load_1m_end: round3(osMod.loadavg()[0]),
-    load_note: "parallel agent lanes share this machine; absolute walls are provisional, the within-row ratios (same interleaved window) are the claims",
+    load_note: "sibling jobs share this machine; absolute walls are provisional, the within-row ratios (same interleaved window) are the claims",
   },
   protocol: { warmups: 3, rounds, interleave: "per row per round: old then new", reduction: "min across rounds per side, ratio = new_min/old_min" },
   identity_all_rows: identities,

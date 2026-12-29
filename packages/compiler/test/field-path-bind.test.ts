@@ -36,15 +36,19 @@ import {
  *    range-for body and a monomorphized generic instance all take the
  *    bound shape.
  *
- * Moved-pipeline note (the flip): the absolute hoisting bars this file
- * carried pre-flip (three hoisted header-word sites per shape) read the
- * legacy strength pass's output; the moved pipeline's strength residue
- * hoists fewer header words — on BOTH spellings equally, which the
- * equality pins hold. The bars here are the moved readings (named at each
- * assert); the hoisting delta is the structured-SSA migration's residue, not the field-path
- * tax — the tax's law (spelling equality, no retain or release, no helper
- * the local spelling would not call) is the equality set plus the
- * borrowed-receiver floors.
+ * Moved-pipeline note (the flip, then the loop-invariant cure): the
+ * absolute hoisting bars this file carried pre-flip read the legacy
+ * strength pass's output, and the moved pipeline's strength residue hoisted
+ * fewer header words — on BOTH spellings equally, which the equality pins
+ * held. The residue's root was the access-path tax's own: the receiver
+ * value's heap fact for a field-load-defined reference read not-heap, so
+ * the loop passes refused the receiver group on both spellings. The
+ * loop-invariant cure (the declared binding row, rc-insert's borrowed-init
+ * law, the substrate's heap-row carrier fact — see
+ * field-path-loopinvariant.test.ts) removed the refusal, and the hoisting
+ * bars here are whole again: the bound spelling rides the same hoisted
+ * header words and addressing register the local spelling rides, which the
+ * equality pins hold.
  */
 
 // ---------------------------------------------------------------------------
@@ -252,13 +256,15 @@ describe("the field-path access's binding cure", () => {
     // The whole-function instruction mix: same calls (owned names — the
     // borrowed twin's body is the owned shape minus the receiver drop), same
     // hoisted addressing, same arithmetic — equality modulo the binding's
-    // own bookkeeping: the local spelling declares its binding (one
-    // declareLocal the borrowed walk does not need), and the counts below
-    // name exactly that delta.
-    mapEqual(field.kinds, local.kinds, "the instruction mix", new Set(["declareLocal", "loadLocal", "drop", "dupReg"]));
+    // own owned bookkeeping. Both spellings now DECLARE their binding (the
+    // borrowed binding is one declareLocal whose init is the borrowed
+    // walk's answer — the local spelling's own binding shape, minus the
+    // retain/release the borrowed proof makes unnecessary), and the counts
+    // below name exactly the deltas that remain.
+    mapEqual(field.kinds, local.kinds, "the instruction mix", new Set(["loadLocal", "drop", "dupReg"]));
     assert.equal(
-      local.kinds.get("declareLocal"), (field.kinds.get("declareLocal") ?? 0) + 1,
-      "the only declareLocal delta is the local binding's own",
+      field.kinds.get("declareLocal"), local.kinds.get("declareLocal"),
+      "both spellings declare their binding: one declareLocal each",
     );
 
     // No retain, no release: the path walk and every access ride the field

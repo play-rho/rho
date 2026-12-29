@@ -1,21 +1,26 @@
 /**
  * The planning documents' freshness pin: the errors-page pattern applied
- * to the roadmap and the versions policy. `spec/roadmap.md` keeps only
- * what has landed — the open work retired into todo.md — and every landed
- * statement it makes is anchored to the place that makes it true: the spec
- * chapter that states the law, the CLI help that spells the flag, the
- * package catalog that owns the package list, the lab record that carries
- * the numbers. This file ties each anchored sentence to its anchor, so a
- * change that moves the tree away from what the roadmap says (a flag
- * renamed, a unit moved out of std, a tier's codegen landing or a chapter
- * moving) fails here, and so does an edit that re-grows a remaining list
- * the roadmap retired.
+ * to the roadmap and the versions policy. `spec/roadmap.md` states the
+ * working direction, the capability stages and the validation scenarios
+ * as present-tense law — it is not a landing history and not a remaining
+ * list. The voice law here keeps it that way: no working-list pointer
+ * (`todo.md`) may appear anywhere in the file, no stage may narrate its
+ * open remainder, and every stage subsection must state its capability
+ * set in the present tense — an edit that re-grows a landed-history
+ * narration or an open-work pointer fails here.
  *
- * `spec/versions.md` pins two living numbers the same way: the ABI pair it
- * states must be the pair the compiler source declares, and the todo item
- * numbers it names as the working plan must be exactly todo.md's open
- * headings — landing an item means deleting it there and regenerating this
- * sentence in the same change.
+ * Every capability statement the roadmap makes is anchored to the place
+ * that makes it true: the spec chapter that states the law, the CLI help
+ * that spells the flag, the package catalog that owns the package list,
+ * the lab record that carries the numbers. This file ties each anchored
+ * sentence to its anchor, so a change that moves the tree away from what
+ * the roadmap says (a flag renamed, a unit moved out of std, a tier's
+ * codegen landing or a chapter moving) fails here.
+ *
+ * `spec/versions.md` pins one living number the same way: the ABI pair it
+ * states must be the pair the compiler source declares. Its prose names
+ * no working-list pointer and no working-list item — the policy states
+ * the versioning law, and the tree's own tests are its enforcement.
  *
  * Deliberately out of scope: prose whose truth the test suite already pins
  * elsewhere (docs/status.md is the complete tested list; the capabilities
@@ -37,28 +42,44 @@ const states = (haystack, phrase) =>
 
 const roadmap = read("spec/roadmap.md");
 
-describe("the roadmap's retirement law", () => {
-  it("carries no remaining list — the open work points at todo.md", () => {
-    assert.ok(!/^Remaining:/m.test(roadmap), "the roadmap's stage 'Remaining:' lists retired into todo.md");
-    assert.ok(!/Not landed\./.test(roadmap), "the roadmap states what landed; 'Not landed' stages are todo.md's");
-    const intro = roadmap.slice(roadmap.indexOf("## 4. The capability stages"));
-    assert.ok(
-      states(intro, "the open work lives in [todo.md](../todo.md)"),
-      "the stage section's intro must point at todo.md for what remains",
-    );
+describe("the roadmap's voice law", () => {
+  it("carries no working-list pointer — direction, stages and scenarios are its whole subject", () => {
+    assert.ok(!/todo\.md/.test(roadmap), "the roadmap names the working list nowhere — it states direction, not a division of open work");
+    assert.ok(!/working list|working plan/i.test(roadmap), "no working-list narration in the roadmap");
   });
 
-  it("every stage subsection carries the todo.md pointer", () => {
+  it("states its capability sets in present tense, never as a landing history", () => {
+    assert.ok(!/\bLanded:/.test(roadmap), "stage sections state capability sets as present law, not 'Landed:' narration");
+    assert.ok(!/^Remaining:/m.test(roadmap), "the roadmap's stages carry no 'Remaining:' lists");
+    assert.ok(!/Not landed\./.test(roadmap), "the roadmap states what the stages carry; 'Not landed' stages are not its register");
+    assert.ok(!/landed\b/i.test(roadmap), "the landing verb has left the roadmap's voice");
+    assert.ok(!/what remains open|open remainder|remains? open here|is owed/i.test(roadmap), "no stage narrates an open remainder");
+  });
+
+  it("every stage subsection states its capability set", () => {
     const stages = roadmap.split(/^### Stage /m).slice(1);
     assert.equal(stages.length, 11, "the roadmap carries the eleven stages");
     for (const stage of stages) {
       const name = stage.slice(0, stage.indexOf("\n"));
-      assert.ok(stage.includes("todo.md"), `Stage ${name} must point its open work at todo.md`);
+      assert.ok(stage.includes("The stage carries"), `Stage ${name} must state its capability set in the present tense`);
+      assert.ok(!/todo/i.test(stage), `Stage ${name} must not cite the working list`);
     }
+  });
+
+  it("the stage section's intro states the present-law frame", () => {
+    const intro = roadmap.slice(roadmap.indexOf("## 4. The capability stages"));
+    assert.ok(
+      states(intro, "Each subsection states the stage's capability set as present law"),
+      "the stage section's intro must state the present-law frame",
+    );
+    assert.ok(
+      states(intro, "everything named below is compiled and run by the test suite"),
+      "the intro must keep the tested-tree anchor",
+    );
   });
 });
 
-describe("the roadmap's anchored landed statements", () => {
+describe("the roadmap's anchored capability statements", () => {
   it("stage 1: the optional extern and the build identity ride the ABI chapter", () => {
     const abi = read("spec/abi.md");
     assert.ok(states(abi, 'extern "ns" optional fn'), "abi.md states the optional extern spelling");
@@ -187,12 +208,8 @@ describe("the versions policy's living numbers", () => {
     );
   });
 
-  it("versions.md points at the working list without naming an item", () => {
-    assert.match(
-      versions,
-      /tracked\s+separately in todo\.md, the project's working list/,
-      "versions.md names todo.md as the working list",
-    );
-    assert.doesNotMatch(versions, /item \d+/, "no spec chapter cites a todo item — the working list is todo.md's own law");
+  it("versions.md states the versioning law without a working-list pointer", () => {
+    assert.doesNotMatch(versions, /todo\.md/, "versions.md names no working-list pointer — the policy states the law, the tree's tests enforce it");
+    assert.doesNotMatch(versions, /item \d+/, "no spec chapter cites a working-list item");
   });
 });

@@ -817,8 +817,13 @@ describe("tailrec: mutual recursion (behavior)", () => {
   });
 
   it("carries a heap value around the cycle leak-free", async () => {
-    // The re-binding stores and the null seeds of the other members' slots
-    // ride rc-insert's overwrite law; the leak probe is the referee.
+    // The trampoline's union carries a heap slot (the Chain enum), and the
+    // members' re-binds seed the other members' unused slots. The edge-store
+    // materialization law (a hand-off whose source row a sibling hand-off
+    // writes loads the row into a fresh temp before the sequence runs) keeps
+    // every hand-off reading the value its SSA row named, so the module
+    // balances and the run answers the source program's sum — the earlier
+    // E0900 seed-law refusal named a spelling the materialization cured.
     const { value } = await runMain(`
       enum Chain {
         End(i32),

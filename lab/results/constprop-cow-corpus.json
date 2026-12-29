@@ -10,7 +10,7 @@
  "countsAgreeAll": true,
  "walls": {
   "rounds": 3,
-  "loadCaveat": "1-minute load average 5.4 on 12 cores with ~10 lanes running: ABSOLUTE walls are noise, only the per-entry interleaved ratios are the verdict",
+  "loadCaveat": "1-minute load average 5.4 on 12 cores with ~10 concurrent jobs running: ABSOLUTE walls are noise, only the per-entry interleaved ratios are the verdict",
   "genMatch20000": {
    "rounds": 3,
    "old": {

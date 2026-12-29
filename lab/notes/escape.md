@@ -108,7 +108,7 @@ swings 4.9-13.6 s under the identical load).
   kernels, three refusal controls byte-identical across the compilers, V8
   interleaved min-of-12 with the churn guard, a wasmtime leg, counters from
   separate instrumented builds so instrumentation never rides the timing
-  modules. Final-ratio headlines (TEN-lane load, loadavg 73-84 through the
+  modules. Final-ratio headlines (TEN concurrent jobs riding the machine, loadavg 73-84 through the
   run, legs interleaved per round so both sides sample the same window;
   churn guards green everywhere): churn-2m x0.029 V8 / x0.147 wasmtime
   (24.3 ms -> 0.62 ms — the loop's 2M allocs and 2M drops fall to the

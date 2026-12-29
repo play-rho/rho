@@ -59,6 +59,34 @@ function countHoistedInLoop(body: IrInstr[], index: number): number {
   return n;
 }
 
+/** How many calls to one runtime name one top-level loop's body carries —
+ * the "this loop is the vectorizer's" shape pin beside the hoist counts. */
+function countCallsInLoop(body: IrInstr[], index: number, func: string): number {
+  const loops: Extract<IrInstr, { k: "while" }>[] = [];
+  for (const instr of body) {
+    if (instr.k === "while") loops.push(instr);
+  }
+  const loop = loops[index]!;
+  let n = 0;
+  const walk = (instrs: IrInstr[]): void => {
+    for (const instr of instrs) {
+      if (instr.k === "call" && instr.func === func) n++;
+      else if (instr.k === "if") {
+        walk(instr.then);
+        walk(instr.else);
+      } else if (instr.k === "while") {
+        walk(instr.condInstrs);
+        walk(instr.body);
+      } else if (instr.k === "blockScope") {
+        walk(instr.body);
+      }
+    }
+  };
+  walk(loop.condInstrs);
+  walk(loop.body);
+  return n;
+}
+
 /** Compile a program and hand back one function's body (ok and RC-verified). */
 function mainBody(source: string, name = "main"): IrInstr[] {
   const result = compile(source);
@@ -834,7 +862,15 @@ fn main() -> i32 {
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.ok(result.rcVerify?.ok, "RC balance must verify");
     const drive = result.ir!.funcs.find((f) => f.name === "drive")!;
-    assert.ok(countHoistedInLoop(drive.body, 1) >= 2, "the array sites hoist beside the scalar call");
+    // The stage-C claim lives in the loop the scalar call sits in (index 0
+    // today): the set beside the `mix` call carries the hoisted header pair,
+    // so the scalar-only call refused nothing. The consuming loop (index 1)
+    // is the vectorizer's now — its sum walks the SIMD load spelling, and
+    // the vector tail's get still rides its own hoisted pair — so the old
+    // count-hoisted-sites-in-that-loop pin moved with the loop's owner.
+    assert.ok(countHoistedInLoop(drive.body, 0) >= 1, "the array sites hoist beside the scalar call");
+    const vectorLoads = countCallsInLoop(drive.body, 1, "rho_simd_load_i32x4_unchecked_b");
+    assert.ok(vectorLoads >= 1, "the consuming loop rides the vectorizer's window spelling");
     const instance = await instantiateRho(result.wasm!.slice());
     (instance.exports.main as () => number | bigint)();
   });

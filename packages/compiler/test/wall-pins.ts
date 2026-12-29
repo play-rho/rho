@@ -114,6 +114,26 @@ export {
  *   no cheap detector sees a clock that was misbiased only while the pin
  *   measured and while nothing else timed.
  *
+ *   The ceiling pins' breach path extends this re-measure: it keeps taking
+ *   readings while the clock re-validates quiet and the min still
+ *   breaches, up to the recorded round budget (scaling.test.ts's
+ *   BREACH_REMEASURE_ROUNDS, 2 extra rounds, recorded beside the
+ *   measurements it came from). One re-measure round is the minimum the
+ *   min estimator needs, not the whole answer — the budget answers the
+ *   burst residual the 2026-12-26 CI red measured out: the leg runs test
+ *   files in parallel, the CI runner class's quiet cost for the
+ *   24000-instance shape sits at ~2.0-2.3s against the 5,000ms ceiling
+ *   (~2.2x headroom there, versus ~4x on the reference machine), and a
+ *   same-priority contention window of 2-3x compile inflation — the
+ *   calibration kernel still reading <=2.5x — spans the measurement AND
+ *   the first re-measure round, ending inside the next re-validation
+ *   window. The reported 5,693ms red was exactly that shape with every
+ *   gate green, and the paired strict-window A/B read the two compiler
+ *   trees at parity (1.04x tip, 1.12x tip, 1.01x base — no stable sign),
+ *   so the red needed no compiler regression. A real regression inflates
+ *   every reading unconditionally: the min holds the breach and the
+ *   ceiling throws exactly as it did.
+ *
  *   The re-read is a calibration-class guard: it fires on the forced leg
  *   too (RHO_WALLPINS=1 cannot force past a misbiased clock, only past
  *   churn), while the spread-class mid-pin checks (readings spread, probe

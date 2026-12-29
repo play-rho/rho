@@ -92,7 +92,7 @@ const ROUNDS = Number(args.values.rounds);
 const WARMUPS = 3;
 const WASMTIME_ROUNDS = 3;
 /** The burst bar: a calibration ratio past it names a misbiased round (the
- * sibling lanes' compile bursts), and that round's verdict counts for
+ * sibling jobs' compile bursts), and that round's verdict counts for
  * nothing — its samples still ride the min. */
 const CALIBRATION_BURST_FACTOR = 1.8;
 
@@ -350,7 +350,6 @@ function wasmtimeRun(bin, wasmPath) {
 // ------------------------------------------------------------ main --
 
 const record = {
-  lane: "libbytes-scalar-mem",
   date: new Date().toISOString().slice(0, 10),
   machine: {
     node: process.version,

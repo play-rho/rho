@@ -1,6 +1,6 @@
 {
  "date": "2026-12-21",
- "machine": "M4 Pro (macOS, arm64), shared machine, many lanes concurrent — walls provisional, within-record ratios and classifications only",
+ "machine": "M4 Pro (macOS, arm64), shared machine, many concurrent jobs — walls provisional, within-record ratios and classifications only",
  "node": "v26.15.0",
  "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
  "v8_flags_noted": {

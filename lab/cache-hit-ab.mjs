@@ -41,7 +41,7 @@
  *         and exit 0 per pair.
  *
  * The OLD side is the pristine build of master 6f5ba5b1c snapshotted at
- * lab/.cachestat-old-dist (untracked, gitignored): the lane's only source
+ * lab/.cachestat-old-dist (untracked, gitignored): the era's only source
  * changes are cache.ts and cli.ts, so the era cli dist rides the current
  * tree's compiler/runtime dist unchanged. To rebuild the snapshot: check
  * that revision out (a worktree serves), `pnpm install --offline
@@ -471,14 +471,14 @@ const record = {
   date: new Date().toISOString().slice(0, 10),
   lever:
     "the compile-cache hit path re-read and re-hashed the whole import closure per lookup — readHit did per recorded unit readFileSync + UTF-8 decode + sha256 on every lookup, amplified by the declaration pass whose per-unit standalone compiles each re-validated their overlapping std closure. The cure records, beside each file unit's content hash, the (mtimeMs, size, ctimeMs) stat the entry write verified against the content; a lookup whose fresh stat still matches trusts the unit without reading or hashing it and serves its text lazily, and every other shape falls to the full content hash, the exact law the cache always answered by. The ctime leg keeps the identity unforgable: mtime and size are userland-settable, so a same-size edit under a restored mtime would reproduce the pair a plain mtime+size key serves stale on — the kernel moves ctime on every write or metadata change and no userland call sets it",
-  base: "the content-hash-only lookup law, measured as the pristine cli build of master 6f5ba5b1c (the merged master this lane rides; the lane's only source changes are cache.ts and cli.ts) at lab/.cachestat-old-dist, ridden in this same process beside the tree's build",
-  post: "the stat fast path at the lane tree: verified (mtimeMs, size, ctimeMs) side-records + lazily-materialized served sources",
+  base: "the content-hash-only lookup law, measured as the pristine cli build of master 6f5ba5b1c (the merged master this work rides; the work's only source changes are cache.ts and cli.ts) at lab/.cachestat-old-dist, ridden in this same process beside the tree's build",
+  post: "the stat fast path on this tree: verified (mtimeMs, size, ctimeMs) side-records + lazily-materialized served sources",
   machine: {
     node: process.version,
     cpu: `${os.cpus()[0].model} (darwin arm64)`,
     cores: os.cpus().length,
     load_note:
-      "Parallel agent lanes share this machine, so every wall here is inflated and the load varies between rounds. Only the interleaved pair ratios are the verdict, never an absolute wall; the deterministic evidence (per-side hit counters, byte-identity gates) is recorded from the runs themselves.",
+      "Parallel lanes share this machine, so every wall here is inflated and the load varies between rounds. Only the interleaved pair ratios are the verdict, never an absolute wall; the deterministic evidence (per-side hit counters, byte-identity gates) is recorded from the runs themselves.",
     ...loads(),
   },
   method: `Interleaved pairs, the sides alternating which runs first per round, all same-process except the run leg's spawns: hit = warm rhoCachedProjectCompile lookups over the std-importing fixture (${HIT_ROUNDS} pairs, each side's own rhoCacheStats naming exactly one hit per round and the served wasm held to the priming compile's bytes); dts = full writeStandaloneDeclarations walks over 13 std-closure-pulling files (${DTS_ROUNDS} pairs, the .d.ts bytes held identical across the sides); run = warm \`rho run\` spawns of the two CLIs (${RUN_ROUNDS} pairs, stdout identical and exit 0 per pair). The 1-minute load average is sampled between rounds. Priming walls recorded as context only.`,
@@ -494,7 +494,7 @@ const record = {
   evidence: {
     hit_counter_law: "each side's own rhoCacheStats moved exactly once per priming compile and once per warm lookup (asserted per round)",
     byte_identity: "each side's served wasm equaled that side's own priming compile's bytes on every hit round; the served unit layouts (path relativized to the fixture, base, isRoot) agreed across the sides and every served source materialized to its disk text; the declaration walks wrote identical .d.ts bytes; the run legs printed identical stdout",
-    sides: "old = lab/.cachestat-old-dist (master 6f5ba5b1c's cli dist + std + rho-libs, node_modules linked to the tree's per-package links), new = packages/cli at the lane tree",
+    sides: "old = lab/.cachestat-old-dist (master 6f5ba5b1c's cli dist + std + rho-libs, node_modules linked to the tree's per-package links), new = packages/cli at this tree",
   },
   validity:
     "Only the within-record interleaved pair ratios are claims; the sides ran in one process (one load window per pair) with the first leg alternating per round. The hit leg isolates readHit; the dts leg measures the audit's amplification shape; the run leg reads through spawn noise (node boot + CLI start dominate) and is the conservative bound. Every wall is a loaded-machine floor.",

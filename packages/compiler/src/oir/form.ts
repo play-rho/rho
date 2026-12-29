@@ -1488,11 +1488,21 @@ class Builder {
           return;
         }
         const src = this.readSlot(raw.init);
-        if (src.heap || !scalarRow(raw.local)) {
+        const l = this.slotType(raw.local);
+        if (src.heap || l.heap || !scalarRow(raw.local)) {
           // A heap carrier materializes (the RC pass's write); a group
           // row's declaration materializes too — the copy fills the row's
-          // own words, which later member writes mutate in place.
-          const l = this.slotType(raw.local);
+          // own words, which later member writes mutate in place. The ROW's
+          // heap fact decides, not the init edge's: a binding row is heap
+          // whenever its type is, and the carrier names the object the row
+          // holds — owned state by the row's own reference, borrowed state
+          // by the owner chain's (the field-path binder's preheader view,
+          // whose init edge is the untracked borrowed read, and the
+          // rc-insert-flattened owned read alike). Reading the init edge's
+          // flag here dissolved exactly the field-read bindings, and every
+          // loop pass that asks the receiver value "do you pin the object"
+          // refused the field path's accesses the treatment a local
+          // binding's register rides — the access-path tax's root.
           const v = this.newValue(this.cur, raw.local, l.wasm === "none" ? "i32" : l.wasm, l.heap || src.heap, "instr");
           push([src], v);
           this.envWrite(raw.local, v);

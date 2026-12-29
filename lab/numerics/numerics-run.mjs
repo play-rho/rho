@@ -65,6 +65,7 @@ import {
   parseCk,
   REPO,
 } from "./harness.mjs";
+import { takeThreadsRow, threadsWorkloadKey } from "./threads-leg.mjs";
 import { buildReference } from "./rustref.mjs";
 import { takeReference } from "./reference.mjs";
 import { takeBoundaryRecord } from "./boundary.mjs";
@@ -83,6 +84,10 @@ const args = parseArgs({
     "skip-wasmtime": { type: "boolean", default: false },
     "skip-rust": { type: "boolean", default: false },
     "skip-boundary": { type: "boolean", default: false },
+    // The census's consumer section: skipped by a pilot leg (--only with
+    // no consumers in scope) so a wiring pilot pays no consumer wall.
+    // Never set by the full take.
+    "skip-consumers": { type: "boolean", default: false },
     // The named skip: when a machine's wasmtime cannot ride the take,
     // the reason the record stamps is the real one, never a bare
     // "--skip-wasmtime". The one divergence this harness hit — this
@@ -268,7 +273,7 @@ async function takeCensus(rows) {
       "lab/results/kernelcons.json, lab/results/nnmig.json (the two divergent consumer records)",
     ],
     method:
-      "lab/numerics/numerics-run.mjs — the census: every row of the operation table (the whole public kernel + ndarray surface in the tree today, plus the FFT compute row) measured as: the library call under the default build (the accelerated arm), the SAME driver under features:[] (the SIMD-off twin; the arms are bit-identical by construction and the run proves it), the in-driver plain-loop twin of the same work, the hand-written JS TypedArray arm riding the same V8 rounds (fround at every f32 rounding step — the conservative exact spelling: it can only make the JS baseline harder to beat), and for the compute rows the Rust-to-wasm reference (its own module and flags under baselines.rust; both engines). One timed run = one main() call = the fixed fill + reps passes + one checksum line; the checksum is the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output, byte-identical across every arm, build and engine — and the cumulative rows (whose passes evolve their state across passes: the complex mac rows, the in-place decay, the defilter add) carry repsLocked so both engines' legs run the SAME rep count, the like-with-like clause the cross-engine law reads under. Sizes: the bulk shapes both engines (elementwise 4096; gemm 64^3; convolution 64^2; the FFT 4096 and 65536), the small/medium/tail sweep (8, 16, 64, 128, 1000, 2050, 4095) and the nonsquare/remainder shapes on the V8 leg for the family representatives (--sweep all widens to every row; the 2-D families' second bulk cube rides both engines). The V8-only shapes skip the wasmtime leg and say so",
+      "lab/numerics/numerics-run.mjs — the census: every row of the operation table (the whole public kernel + ndarray surface in the tree today, plus the FFT compute row) measured as: the library call under the default build (the accelerated arm), the SAME driver under features:[] (the SIMD-off twin; the arms are bit-identical by construction and the run proves it), the in-driver plain-loop twin of the same work, the hand-written JS TypedArray arm riding the same V8 rounds (fround at every f32 rounding step — the conservative exact spelling: it can only make the JS baseline harder to beat), and for the compute rows the Rust-to-wasm reference (its own module and flags under baselines.rust; both engines). One timed run = one main() call = the fixed fill + reps passes + one checksum line; the checksum is the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output, byte-identical across every arm, build and engine — and the cumulative rows (whose passes evolve their state across passes: the complex mac rows, the in-place decay, the defilter add) carry repsLocked so both engines' legs run the SAME rep count, the like-with-like clause the cross-engine law reads under. The threads-path rows take their own leg: each family's serial / shared copy-free / copying-pool triple (numeric-surface section 20) in one threads module over the shared arena — instantiated in-process against one shared WebAssembly.Memory with two worker threads, the arms riding the same interleaved calibrated rounds at one rep count, the checksums read from the region cells against the JS replica of the kernel's exact association and re-proven at the config's rep count; the copying fold's per-worker order is that leg's own stated checksum; the wasmtime leg cannot carry a shared memory (the engine matrix's threads row), so these rows' readings are V8-row facts and the entries say so. Sizes: the bulk shapes both engines (elementwise 4096; gemm 64^3; convolution 64^2; the FFT 4096 and 65536), the small/medium/tail sweep (8, 16, 64, 128, 1000, 2050, 4095) and the nonsquare/remainder shapes on the V8 leg for the family representatives (--sweep all widens to every row; the 2-D families' second bulk cube rides both engines); the threads rows ride their section 20 shapes on the V8 leg alone",
     methodNote:
       "the copy multiple's baseline is the copyInto/copy row's own kernels arm at the same size and engine (the same bytes moved); the contract below is GENERATED from the rows' readings — every miss on a promise floor carries the gaps the arm deltas and the vectorizer's own refusal remarks name, filed from the gap catalog, and a promise miss with no gap filed is recorded as the finding it is",
   });
@@ -293,11 +298,72 @@ async function takeCensus(rows) {
 
   const rowsOut = {};
   const copyRefs = {};
+  const threadsEntries = new Map();
   let index = 0;
 
   for (const row of rows) {
     index += 1;
     const id = rowId(row);
+    // The pending rows: recorded with their marker and an empty sizes
+    // block — a named absence the contract carries as verdict
+    // "unmeasured", never a measured nothing.
+    if (row.pendingArms) {
+      rowsOut[id] = {
+        family: row.family,
+        module: row.module,
+        op: row.op,
+        dtype: row.dtype,
+        class: row.class,
+        bound: row.bound,
+        floors: row.floors,
+        pendingArms: row.pendingArms,
+        ...(row.note !== undefined ? { note: row.note } : {}),
+        sizes: {},
+      };
+      console.log(`[${index}/${rows.length}] ${id}: PENDING — ${row.pendingArms}`);
+      continue;
+    }
+    // The threads-path rows (table-threads.mjs): each family's
+    // serial / shared copy-free / copying-pool triple measured by the
+    // threads leg (threads-leg.mjs) — one threads module per family,
+    // two workers against one shared WebAssembly.Memory, V8 only. The
+    // reduction family's two rows ride ONE measured config (the
+    // family's arms serve both rows; one process, one round set).
+    if (row.threadsArms) {
+      const key = threadsWorkloadKey(row);
+      let entry = threadsEntries.get(key);
+      let rode = false;
+      if (!entry) {
+        entry = await takeThreadsRow(row, { rounds: ROUNDS, warmups: 2 });
+        threadsEntries.set(key, entry);
+      } else {
+        rode = true;
+      }
+      rowsOut[id] = {
+        family: row.family,
+        module: row.module,
+        op: row.op,
+        dtype: row.dtype,
+        class: row.class,
+        bound: row.bound,
+        floors: row.floors,
+        ...(row.pendingTake !== undefined ? { pendingTake: row.pendingTake } : {}),
+        ...(row.note !== undefined ? { note: row.note } : {}),
+        sizes: {
+          [entry.sizeKey]: rode
+            ? {
+                ...entry,
+                familyRide:
+                  "the family's triple measured once (one threads module, one process, one round set) and recorded on both rows of the family",
+              }
+            : entry,
+        },
+      };
+      console.log(
+        `[${index}/${rows.length}] ${id}@${entry.sizeKey}: threads triple ${JSON.stringify(entry.minMs)} ratios ${JSON.stringify(entry.ratios)} ${entry.checksum}${rode ? " (the family's shared config)" : ""}`,
+      );
+      continue;
+    }
     const sizes = {};
     const shapes = [...bulkShapes(row), ...extraShapes(row, SWEEP)];
     for (const shape of shapes) {
@@ -646,6 +712,7 @@ function sortOrder(entry) {
 function collectVecRemarks(rows) {
   const map = new Map();
   for (const row of rows) {
+    if (!row.driver) continue; // the pending rows carry no driver to report on
     for (const shape of bulkShapes(row)) {
       const sizeKey = sizeKeyOf(shape);
       const source = plainDriverSource({
@@ -782,7 +849,9 @@ if (wanted.includes("census")) {
   const rows = filtered(ROWS);
   const vecRemarks = collectVecRemarks(rows);
   const record = await takeCensus(rows);
-  await takeConsumers(record);
+  if (!args.values["skip-consumers"]) {
+    await takeConsumers(record);
+  }
   deriveContract(record, vecRemarks);
   records["numerics-census.json"] = record;
   writeRecord("numerics-census.json", record);

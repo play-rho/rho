@@ -31,7 +31,7 @@
  * mixed lengths' exactness is the committed fixtures' law
  * (tests/ndarray/fixtures/fft).
  *
- * THE METHOD (the house shape, lab/kernelsconv-ab.mjs's): two engines.
+ * THE METHOD (the house shape, the numerics harness's): two engines.
  * The V8 harness holds one instance per rho arm across the timed calls;
  * 3 warm-ups, then min-of-3 interleaved rounds, the arm order rotated
  * per round, one calibrationReading() between rounds, a calibration
@@ -616,7 +616,6 @@ async function runWasmtimeLeg(bin, engineVersion, config) {
 // -------------------------------------------------------------- main --
 
 const record = {
-  lane: "fft",
   date: "2026-12-28",
   machine: {
     node: process.version,
@@ -657,7 +656,7 @@ for (const config of CONFIGS) {
 
 record.loadAverageAtEnd = osMod.loadavg().map((v) => v.toFixed(2)).join(" ");
 record.loadCaveat =
-  "the working-day machine shared with sibling lanes (the load averages beside the record name the window); the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its rounds' calibrations beside the numbers — a poisoned round is named in the record while its samples still ride the min";
+  "the working-day machine shared with sibling jobs (the load averages beside the record name the window); the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its rounds' calibrations beside the numbers — a poisoned round is named in the record while its samples still ride the min";
 
 writeFileSync(OUT, `${JSON.stringify(record, null, 1)}\n`);
 console.log(`wrote ${OUT}`);

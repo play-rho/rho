@@ -9,7 +9,7 @@
  * (docs/engine-matrix.md) only lets such a tier ship opt-in, never default.
  *
  * The probe hand-assembles one small module per instruction (the
- * tail-call/funcref lanes' discipline: a tiny LEB builder, no external
+ * tail-call/funcref probes' discipline: a tiny LEB builder, no external
  * assembler), one corner case per export pair. Each case function bakes its
  * input vectors as `v128.const` immediates, applies the instruction, stores
  * the 16-byte result to a scratch slot and returns its halves as two i64s —
@@ -908,7 +908,7 @@ async function main() {
   record.delta = await deltaLeg();
 
   // --------------------------------------------- the std-gain census ---
-  // Static facts, grep-verified on the lane's tree (the commands are part of
+  // Static facts, grep-verified on this tree (the commands are part of
   // the record): what the std surface would gain if relaxed ops were
   // available. The verdict feeds the tier decision in lab/notes/relaxsimd.md.
   record.std_gain = {

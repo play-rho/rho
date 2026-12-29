@@ -4,7 +4,7 @@
   "machine": {
     "node": "v26.15.0",
     "cpu": "Apple M4 Pro (darwin arm64)",
-    "load_note": "TEN parallel agent lanes ran on this machine. The counters are exact (per-run instrumentation reads, not walls), so the load does not touch these numbers."
+    "load_note": "TEN concurrent jobs ran on this machine. The counters are exact (per-run instrumentation reads, not walls), so the load does not touch these numbers."
   },
   "method": "Each kernel compiled with `counters: true`, run once, the per-function counter table (allocations, dups, drops) summed over the module. `rho run --report` prints the same numbers; the probe scripts used the compiler API directly. Allocation counts are deterministic per kernel.",
   "kernels": {

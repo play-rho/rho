@@ -148,13 +148,30 @@ describe("numerics: the operation table covers the numeric surface", () => {
           assert.ok(bar <= 0.75, `${row.id}: the mixed fraction ${bar} loosened past the design record's f16 number`);
         }
       }
-      if (row.class === "Accelerated") {
-        assert.ok(
-          (row.floors ?? []).includes("acceleration") ||
-            (row.floors ?? []).includes("memoryBound") ||
-            (row.floors ?? []).includes("storageConversion"),
-          `${row.id}: an Accelerated row carries neither the acceleration floor, the copy multiple, nor the conversion's own copy band`,
-        );
+      if (row.class === "Accelerated" && !row.pendingArms) {
+        if (row.family === "threads") {
+          // The range-parallel arms (numeric-surface section 20): the
+          // design record holds them to the wired thresholds and the
+          // bit-for-bit equality law over the serial / copy-free /
+          // copying triple, not to floor 2's SIMD-off speedup — no
+          // SIMD-off twin exists for a threads-build arm. The row names
+          // its workload, its census shape and its arm's measured
+          // threshold, and carries pendingTake (measured-ready, the
+          // committed record predates it).
+          assert.ok(row.threadsArms, `${row.id}: the range-parallel arm names no threadsArms workload (section 20's triple)`);
+          assert.ok(
+            Number.isFinite(row.threadsArms.thresholdCells) && row.threadsArms.thresholdCells > 0,
+            `${row.id}: the range-parallel arm names no measured threshold`,
+          );
+          assert.ok(row.pendingTake, `${row.id}: a measured-ready threads row carries no pendingTake marker`);
+        } else {
+          assert.ok(
+            (row.floors ?? []).includes("acceleration") ||
+              (row.floors ?? []).includes("memoryBound") ||
+              (row.floors ?? []).includes("storageConversion"),
+            `${row.id}: an Accelerated row carries neither the acceleration floor, the copy multiple, nor the conversion's own copy band`,
+          );
+        }
       }
     }
   });
@@ -174,6 +191,65 @@ describe("numerics: the operation table covers the numeric surface", () => {
     }
     const sort = ROWS.filter((r) => r.family === "sort");
     assert.ok(sort.length >= 1, "the sort family carries no row");
+  });
+});
+
+describe("numerics: the stated-absence catalog names every operation the census carries no row for", () => {
+  // The extraction: every `pub fn` head of a unit (the generic
+  // instantiations included — a name may carry a type-parameter list
+  // before its parens), errMsg filtered — the same extraction the
+  // kernels package's own manifest law runs.
+  function exportedFns(source) {
+    return [...new Set([...source.matchAll(/^pub fn ([a-zA-Z][a-zA-Z0-9]*)[[(]/gm)].map((m) => m[1]))].filter(
+      (f) => f !== "errMsg",
+    );
+  }
+
+  it("every exported kernels op is a census row or named in the catalog", async () => {
+    const { readdirSync } = await import("node:fs");
+    const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
+    const { KERNELS_ABSENCES } = await import(new URL("../lab/numerics/absences.mjs", import.meta.url).href);
+    const srcDir = join(root, "packages/rho-libs/kernels/src");
+    const rowOps = new Set(ROWS.map((r) => `${r.module}.${r.op}`));
+    for (const file of readdirSync(srcDir).sort()) {
+      if (!file.endsWith(".rho")) continue;
+      const unit = file.slice(0, -4);
+      const entry = KERNELS_ABSENCES[`kernels/${unit}`];
+      for (const fn of exportedFns(readFileSync(join(srcDir, file), "utf8"))) {
+        assert.ok(
+          rowOps.has(`kernels/${unit}.${fn}`) || (entry !== undefined && entry.ops.includes(fn)),
+          `kernels/${unit}.${fn} is neither a census row nor named in the stated-absence catalog (lab/numerics/absences.mjs) — an unmeasured, unnamed operation`,
+        );
+      }
+    }
+  });
+
+  it("every catalog entry names ops that still exist (no stale entries)", async () => {
+    const { KERNELS_ABSENCES } = await import(new URL("../lab/numerics/absences.mjs", import.meta.url).href);
+    for (const [unit, { ops }] of Object.entries(KERNELS_ABSENCES)) {
+      const path = join(root, "packages/rho-libs/kernels/src", `${unit.slice("kernels/".length)}.rho`);
+      const fns = exportedFns(readFileSync(path, "utf8"));
+      for (const op of ops) {
+        assert.ok(
+          fns.includes(op),
+          `${unit}.${op}: the catalog names an op the unit no longer exports — shrink the entry`,
+        );
+      }
+    }
+  });
+
+  it("every ndarray unit is named in the catalog (unit-level)", async () => {
+    const { readdirSync } = await import("node:fs");
+    const { UNIT_ABSENCES } = await import(new URL("../lab/numerics/absences.mjs", import.meta.url).href);
+    const srcDir = join(root, "packages/rho-libs/ndarray/src");
+    for (const file of readdirSync(srcDir).sort()) {
+      if (!file.endsWith(".rho")) continue;
+      const unit = `ndarray/${file.slice(0, -4)}`;
+      assert.ok(
+        UNIT_ABSENCES[unit] !== undefined,
+        `${unit}: the ndarray unit is named neither by a measured census module nor in the stated-absence catalog`,
+      );
+    }
   });
 });
 
@@ -215,7 +291,14 @@ describe("numerics: the committed records are fresh and coherent", () => {
         const holds = f.higherIsBetter ? f.ratio >= law.value : f.ratio <= law.value;
         verdicts.push({ promise: law.promise, holds });
       }
-      const verdict = verdicts.every((v) => !v.promise || v.holds) ? "promise-holds" : "promise-miss";
+      // The same empty-floors rule the generator and the gate use: an
+      // unmeasured row (the pending threads rows) reads "unmeasured",
+      // never a promise verdict nobody earned.
+      const verdict = verdicts.length === 0
+        ? "unmeasured"
+        : verdicts.every((v) => !v.promise || v.holds)
+          ? "promise-holds"
+          : "promise-miss";
       assert.equal(
         row.verdict,
         verdict,
@@ -244,7 +327,17 @@ describe("numerics: the committed records are fresh and coherent", () => {
     const tableIds = new Set(ROWS.map((r) => `${r.module}.${r.op}-${r.dtype}`));
     const censusIds = new Set(Object.keys(record.rows));
     for (const id of tableIds) {
-      assert.ok(censusIds.has(id), `the table declares ${id} but the census record carries no row for it — the record is stale against the surface`);
+      if (censusIds.has(id)) continue;
+      // Two named allowances keep the guard honest between takes: a
+      // pendingArms row (the threads arms' shapes — the arms have not
+      // landed) and a pendingTake row (measured-ready, added after the
+      // committed record — the final matrix take carries it). Every
+      // other row's absence is the staleness the guard exists to red.
+      const tableRow = ROWS.find((r) => `${r.module}.${r.op}-${r.dtype}` === id);
+      assert.ok(
+        tableRow?.pendingArms || tableRow?.pendingTake,
+        `the table declares ${id} but the census record carries no row for it — the record is stale against the surface`,
+      );
     }
     for (const id of censusIds) {
       assert.ok(tableIds.has(id), `the census record carries ${id} but the table does not declare it`);

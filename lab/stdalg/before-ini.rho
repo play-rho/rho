@@ -1,5 +1,5 @@
 // stdalg before-ini: the PRE-FIX ini unit, kept verbatim for the census's
-// A/B — the lane-stdalg tree's ini.rho whose every [section] header ran
+// A/B — the pre-fix ini.rho whose every [section] header ran
 // findSection's linear walk over the sections collected so far (the O(S^2)
 // per-file shape the census examined; the section-index landing replaced the walk
 // with the plan's Map index, and this snapshot is the before side that

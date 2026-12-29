@@ -5,9 +5,9 @@
  * the abstraction-tax reference, the host boundary, and the consumer
  * section inside the census — replacing the divergent shapes the older
  * records carried (each of those spelled its own headers, its own floor
- * vocabulary and its own consumer definition; `lab/results/kernelcons*`
- * and `lab/results/nnmig.json` stay as history, and the new records
- * supersede them — see `lab/numerics/README.md`).
+ * vocabulary and its own consumer definition; the retired
+ * `lab/results/kernelcons*` and `lab/results/nnmig.json` are superseded
+ * by the new records — see `lab/numerics/README.md`).
  *
  * Every record carries the same header (schema name, kind, date, machine,
  * load at start), the same `baselines` block naming every baseline's
@@ -130,6 +130,7 @@ export const SMALL_ARRAY_MULTIPLES = {
   conversion: 3.0,
   quant: 3.0,
   matmul: 2.0,
+  gemm: 2.0,
   convolution: 2.0,
   fft: 2.0,
   linalg: 2.0,
@@ -291,7 +292,7 @@ export function stampBaselines(record, { compilerVersion, wasmtime, rust }) {
     },
     wasmtime,
     rust,
-    sizes: "per row: the bulk set on both engines (elementwise 4096 and the 2050 tail; matmul 64^3 and 128^3; convolution 64^2 and 128^2; the FFT 4096 and 65536), the small/medium sweep (8, 16, 64, 128, 1000) and the 4095 tail on the V8 leg for the family representatives; the sub-4096 wasmtime rows are skipped as spawn-dominated and say so",
+    sizes: "per row: the bulk set on both engines (elementwise 4096 and the 2050 tail; matmul 64^3 and 128^3; convolution 64^2 and 128^2; the FFT 4096 and 65536), the small/medium sweep (8, 16, 64, 128, 1000) and the 4095 tail on the V8 leg for the family representatives; the sub-4096 wasmtime rows are skipped as spawn-dominated and say so; the threads-path rows ride their section 20 shapes on the V8 leg alone (a plain wasmtime refuses a shared memory at instantiate — the engine matrix's threads row)",
     exactness: LAWS.exactness,
   };
   return record;
@@ -356,9 +357,15 @@ export function buildContract(rows) {
       op: row.op,
       dtype: row.dtype,
       class: row.class,
-      verdict: Object.values(floors).every((f) => !f.promise || f.verdict === "holds")
-        ? "promise-holds"
-        : "promise-miss",
+      // An empty floors block is never a pass: the pending rows (the
+      // threads arms' shapes, `pendingArms` on the table row) land
+      // unmeasured and say so — "promise-holds" on no readings would be
+      // a verdict nobody earned.
+      verdict: Object.keys(floors).length === 0
+        ? "unmeasured"
+        : Object.values(floors).every((f) => !f.promise || f.verdict === "holds")
+          ? "promise-holds"
+          : "promise-miss",
       floors,
       ...(row.note !== undefined ? { note: row.note } : {}),
     };

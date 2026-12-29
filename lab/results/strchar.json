@@ -10,7 +10,7 @@
   "cpus": 12,
   "load_1m_start": 69.1,
   "load_1m_end": 116.1,
-  "load_note": "parallel agent lanes share this machine and the window rode a burst (1-minute load 69 rising to 116, past the 10x-cores saturation bar late in the run); every wall claim below is stated on interleaved best-of-11 with the median named beside it, and the ratios claimed are the two orders of magnitude that survive any load bias — the load cannot make the post side look 2000x faster than the base side, it can only blur the small deltas"
+  "load_note": "sibling jobs share this machine and the window rode a burst (1-minute load 69 rising to 116, past the 10x-cores saturation bar late in the run); every wall claim below is stated on interleaved best-of-11 with the median named beside it, and the ratios claimed are the two orders of magnitude that survive any load bias — the load cannot make the post side look 2000x faster than the base side, it can only blur the small deltas"
  },
  "method": "each kernel compiled and run through both compilers in one process, sides interleaved per round, 11 rounds per kernel per side; every run asserts leak-freedom (__rho_live_objects() == 0) and identical return values across sides; kernels build their CJK string from appended non-ASCII literals (rho 0.1 has no char literal above Latin-1) so the heap string is genuinely multi-byte; the memory-cost kernel reads memory.buffer.byteLength around main()",
  "kernels": {

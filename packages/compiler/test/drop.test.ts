@@ -721,7 +721,20 @@ describe("drop hooks: the byte-identity law", () => {
   // (structs 6906 → 6910, weak 5465 → 5469) and +22 to strings (9065 →
   // 9087, whose string branch rides the walk's re-spelled tail); trivial
   // holds byte-for-byte — the mover is the walk, not the prologue. Hashes
-  // recomputed on the composite with that mover named.
+  // recomputed on the composite with that mover named. The hoist alias
+  // judge's widening (the fresh-birth chase's copy hops and the alias
+  // keys' type conjunct) moved strings +20 (9087 → 9107, whose keys
+  // loop's map reads now carry the hoisted header words the judge no
+  // longer poisons — the loop's accumulator roots at a static string and
+  // the alias keys keep it off the map receivers); trivial, structs and
+  // weak hold there (no qualifying loop shape). The jump-table dispatch
+  // is the next mover, and it pays bytes back: rho_drop's per-death
+  // compare chain became a br_table over the type tag (the registered
+  // layouts mint dense ids from 16; one arm per present tag, the default
+  // arm abandons via objSize 0), so the chain's compare-and-branch
+  // ladder leaves and each walk-carrying pin shrinks by its
+  // registered-layout count. Both movers ride this composite; hashes
+  // recomputed on it with both named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "d4131ba933163931b17f0ac8bc88f0bf56e2d14a3a046564c22d126e633446db" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
@@ -741,7 +754,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 6910, sha256: "9fad03d81c5c01962622bb2f6a68aacecb2cc2d96a0299c9335e506e4834ceba" },
+`, bytes: 6889, sha256: "a71bcecafa600d7ae09380d14a531aa5c606db8edc0fe741984d5bf4c99ba138" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -752,7 +765,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 5469, sha256: "33638bfedf1d953ad29be9aee87438bbda02dfab4f3cfce2e9067488e3e1c705" },
+`, bytes: 5450, sha256: "c482408f87fb1ac84e2c6aecfddf953a3779579e195a9c6b27e7ce6484185e7c" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -771,7 +784,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 9087, sha256: "d8d70c35cdd218d6f5c6ddf5f0836ce3b4568370381d9b1ab6eee328cd08eb51" },
+`, bytes: 9090, sha256: "afd139a8aa9addab6689f955240d33f0411f7ed0acf67c94c34c8f7e4d573827" },
   ];
 
   for (const pin of PINS) {

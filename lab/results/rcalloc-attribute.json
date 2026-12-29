@@ -1,0 +1,497 @@
+{
+  "record": "rcalloc attribution: the rho_drop share dissected by candidate-cure deltas (temporary rcDiag switches, one compiler)",
+  "date": "2026-12-29T15:54:11.115Z",
+  "method": "House timing per leg: 3 warm-ups, min of 12 timed runs, 8-run churn re-check within 1.5x, 3 rounds; the sides alternate inside every phase so both sample the same load window; min-of-mins across rounds is the floor. Every run asserts leak-freedom (__rho_live_objects == 0) and byte-identical stdout across sides and rounds \u2014 the printed checksum is the bit-identity proof. The 'variant' sides rode a TEMPORARY lab instrument (an rcDiag emit switch set, since removed from the tree): noStatsFree compiled __rho_stats_free to an immediate return (counting off, the export intact); statsInline kept counting but computed the class ladder and its inverse inline (no class-helper calls); inlineidx inlined the size-class ladder at the free-list push (no __rho_class_index call). The instrument was diagnostic scaffolding only \u2014 the landed cure is the disposal walk's dense dispatch (see rcalloc-ab.json), which needs no switch.",
+  "sides": [
+    {
+      "label": "base"
+    },
+    {
+      "label": "nostatsfree",
+      "build": {
+        "rcDiag": {
+          "noStatsFree": true
+        }
+      }
+    },
+    {
+      "label": "statsinline",
+      "build": {
+        "rcDiag": {
+          "statsInline": true
+        }
+      }
+    },
+    {
+      "label": "inlineidx",
+      "build": {
+        "rcDiag": {
+          "inlineClassIdx": true
+        }
+      }
+    },
+    {
+      "label": "statsinline+idx",
+      "build": {
+        "rcDiag": {
+          "statsInline": true,
+          "inlineClassIdx": true
+        }
+      }
+    }
+  ],
+  "kernels": {
+    "json": "the perf2 kernel: ~1 MiB document through std/json + walk",
+    "ndchurn": "drop-heavy ndarray: 120k iterations of small handle churn",
+    "ndbig": "allocation-heavy ndarray: 65536-cell math, few deaths",
+    "fft": "compute-heavy, minimal RC traffic (the differential leg)"
+  },
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "model": "Apple M4 Pro",
+    "load_1m_start": 5.58,
+    "load_1m_end": 4.87,
+    "load_note": "sibling jobs share this machine; absolute walls are provisional, the within-record ratios (same interleaved window) are the claims"
+  },
+  "walls": {
+    "json": {
+      "base": {
+        "round_min_ms": [
+          38.684,
+          39.325,
+          38.748
+        ],
+        "churn_min_ms": [
+          39.342,
+          39.413,
+          39.399
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 38.684
+      },
+      "nostatsfree": {
+        "round_min_ms": [
+          37.664,
+          37.489,
+          37.658
+        ],
+        "churn_min_ms": [
+          37.46,
+          37.953,
+          38.096
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 37.489
+      },
+      "statsinline": {
+        "round_min_ms": [
+          38.961,
+          39.009,
+          38.511
+        ],
+        "churn_min_ms": [
+          38.615,
+          38.512,
+          38.928
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 38.511
+      },
+      "inlineidx": {
+        "round_min_ms": [
+          38.476,
+          39.014,
+          38.453
+        ],
+        "churn_min_ms": [
+          38.854,
+          38.716,
+          39.075
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 38.453
+      },
+      "statsinline+idx": {
+        "round_min_ms": [
+          38.733,
+          38.914,
+          38.346
+        ],
+        "churn_min_ms": [
+          38.459,
+          37.874,
+          38.853
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 38.346
+      },
+      "ratios": {
+        "nostatsfree": 0.969,
+        "statsinline": 0.996,
+        "inlineidx": 0.994,
+        "statsinline+idx": 0.991
+      },
+      "round_verdicts": {
+        "nostatsfree": [
+          "variant-faster",
+          "variant-faster",
+          "variant-faster"
+        ],
+        "statsinline": [
+          "base-faster",
+          "variant-faster",
+          "variant-faster"
+        ],
+        "inlineidx": [
+          "variant-faster",
+          "variant-faster",
+          "variant-faster"
+        ],
+        "statsinline+idx": [
+          "base-faster",
+          "variant-faster",
+          "variant-faster"
+        ]
+      },
+      "module_bytes": {
+        "base": 72108,
+        "nostatsfree": 72025,
+        "statsinline": 72257,
+        "inlineidx": 74619,
+        "statsinline+idx": 74768
+      },
+      "checksum": "checksum -3649055892341508324"
+    },
+    "ndchurn": {
+      "base": {
+        "round_min_ms": [
+          103.426,
+          104.228,
+          104.563
+        ],
+        "churn_min_ms": [
+          103.498,
+          103.815,
+          102.284
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 103.426
+      },
+      "nostatsfree": {
+        "round_min_ms": [
+          100.133,
+          100.424,
+          100.984
+        ],
+        "churn_min_ms": [
+          100.849,
+          101.108,
+          101.355
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 100.133
+      },
+      "statsinline": {
+        "round_min_ms": [
+          105.128,
+          104.275,
+          104.306
+        ],
+        "churn_min_ms": [
+          104.931,
+          103.669,
+          105.615
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 104.275
+      },
+      "inlineidx": {
+        "round_min_ms": [
+          106.878,
+          106.179,
+          104.398
+        ],
+        "churn_min_ms": [
+          104.932,
+          104.717,
+          103.125
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 104.398
+      },
+      "statsinline+idx": {
+        "round_min_ms": [
+          102.825,
+          100.744,
+          100.64
+        ],
+        "churn_min_ms": [
+          100.677,
+          100.081,
+          102.027
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 100.64
+      },
+      "ratios": {
+        "nostatsfree": 0.968,
+        "statsinline": 1.008,
+        "inlineidx": 1.009,
+        "statsinline+idx": 0.973
+      },
+      "round_verdicts": {
+        "nostatsfree": [
+          "variant-faster",
+          "variant-faster",
+          "variant-faster"
+        ],
+        "statsinline": [
+          "base-faster",
+          "base-faster",
+          "variant-faster"
+        ],
+        "inlineidx": [
+          "base-faster",
+          "base-faster",
+          "variant-faster"
+        ],
+        "statsinline+idx": [
+          "variant-faster",
+          "variant-faster",
+          "variant-faster"
+        ]
+      },
+      "module_bytes": {
+        "base": 23698,
+        "nostatsfree": 23615,
+        "statsinline": 23847,
+        "inlineidx": 25480,
+        "statsinline+idx": 25629
+      },
+      "checksum": "ndchurn 21606540000.0"
+    },
+    "ndbig": {
+      "base": {
+        "round_min_ms": [
+          39.532,
+          39.491,
+          39.854
+        ],
+        "churn_min_ms": [
+          39.614,
+          39.639,
+          39.497
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 39.491
+      },
+      "nostatsfree": {
+        "round_min_ms": [
+          40.371,
+          39.575,
+          39.416
+        ],
+        "churn_min_ms": [
+          39.805,
+          39.566,
+          39.724
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 39.416
+      },
+      "statsinline": {
+        "round_min_ms": [
+          39.887,
+          39.511,
+          39.505
+        ],
+        "churn_min_ms": [
+          39.399,
+          39.927,
+          39.586
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 39.505
+      },
+      "inlineidx": {
+        "round_min_ms": [
+          39.996,
+          39.282,
+          39.493
+        ],
+        "churn_min_ms": [
+          39.101,
+          39.673,
+          39.568
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 39.282
+      },
+      "statsinline+idx": {
+        "round_min_ms": [
+          40.204,
+          39.627,
+          39.504
+        ],
+        "churn_min_ms": [
+          39.807,
+          39.509,
+          39.558
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 39.504
+      },
+      "ratios": {
+        "nostatsfree": 0.998,
+        "statsinline": 1,
+        "inlineidx": 0.995,
+        "statsinline+idx": 1
+      },
+      "round_verdicts": {
+        "nostatsfree": [
+          "base-faster",
+          "base-faster",
+          "variant-faster"
+        ],
+        "statsinline": [
+          "base-faster",
+          "base-faster",
+          "variant-faster"
+        ],
+        "inlineidx": [
+          "base-faster",
+          "variant-faster",
+          "variant-faster"
+        ],
+        "statsinline+idx": [
+          "base-faster",
+          "base-faster",
+          "variant-faster"
+        ]
+      },
+      "module_bytes": {
+        "base": 43520,
+        "nostatsfree": 43437,
+        "statsinline": 43669,
+        "inlineidx": 45302,
+        "statsinline+idx": 45451
+      },
+      "checksum": "ndbig 786924757.5001813"
+    },
+    "fft": {
+      "base": {
+        "round_min_ms": [
+          2.827,
+          2.788,
+          2.775
+        ],
+        "churn_min_ms": [
+          2.801,
+          2.798,
+          2.775
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 2.775
+      },
+      "nostatsfree": {
+        "round_min_ms": [
+          2.767,
+          2.779,
+          2.778
+        ],
+        "churn_min_ms": [
+          2.79,
+          2.769,
+          2.795
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 2.767
+      },
+      "statsinline": {
+        "round_min_ms": [
+          2.814,
+          2.795,
+          2.792
+        ],
+        "churn_min_ms": [
+          2.802,
+          2.776,
+          2.789
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 2.792
+      },
+      "inlineidx": {
+        "round_min_ms": [
+          2.796,
+          2.79,
+          2.784
+        ],
+        "churn_min_ms": [
+          2.808,
+          2.778,
+          2.772
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 2.784
+      },
+      "statsinline+idx": {
+        "round_min_ms": [
+          2.787,
+          2.803,
+          2.799
+        ],
+        "churn_min_ms": [
+          2.784,
+          2.786,
+          2.798
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 2.787
+      },
+      "ratios": {
+        "nostatsfree": 0.997,
+        "statsinline": 1.006,
+        "inlineidx": 1.003,
+        "statsinline+idx": 1.004
+      },
+      "round_verdicts": {
+        "nostatsfree": [
+          "variant-faster",
+          "variant-faster",
+          "base-faster"
+        ],
+        "statsinline": [
+          "variant-faster",
+          "base-faster",
+          "base-faster"
+        ],
+        "inlineidx": [
+          "variant-faster",
+          "base-faster",
+          "base-faster"
+        ],
+        "statsinline+idx": [
+          "variant-faster",
+          "base-faster",
+          "base-faster"
+        ]
+      },
+      "module_bytes": {
+        "base": 13336,
+        "nostatsfree": 13253,
+        "statsinline": 13485,
+        "inlineidx": 15037,
+        "statsinline+idx": 15186
+      },
+      "checksum": "checksum 850971698150341554"
+    }
+  },
+  "checksums": {
+    "json": "checksum -3649055892341508324",
+    "ndchurn": "ndchurn 21606540000.0",
+    "ndbig": "ndbig 786924757.5001813",
+    "fft": "checksum 850971698150341554"
+  }
+}

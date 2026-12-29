@@ -63,7 +63,6 @@ const SCRATCH = args.values.scratch || mkdtempSync(join(tmpdir(), "rho-selfhost-
 
 const record = {
   takenAt: new Date().toISOString(),
-  lane: "self-hosting readiness",
   purpose: "the 0.2.x self-hosting readiness gaps re-measured on today's tree (the 2026-12-12 numbers are stale)",
   recordLaw: "no number without its counting basis and its load context",
   machine: {
@@ -972,7 +971,7 @@ async function main() {
   const calibrationMod = await import(pathToFileURL(join(REPO, "packages/compiler/dist/src/calibration.js")));
   const calibration = calibrationMod.calibrationReading();
   record.loadContext = {
-    note: "the machine carries concurrent lanes; every wall here is NAMED loaded and only within-record interleaved ratios are claims; the deterministic channels (digests, counts, depths, allocation stats, page deltas) are the primary evidence",
+    note: "the machine carries concurrent jobs; every wall here is NAMED loaded and only within-record interleaved ratios are claims; the deterministic channels (digests, counts, depths, allocation stats, page deltas) are the primary evidence",
     loadavg1mAtStart: sampleLoad(),
     loadavgSamples: loadSamples.length,
     calibration: {

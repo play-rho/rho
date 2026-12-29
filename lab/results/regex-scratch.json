@@ -6,7 +6,7 @@
   "machine": {
     "node": "v26.15.0",
     "cpu": "Apple M4 Pro (darwin arm64)",
-    "load_note": "Parallel agent lanes share this machine. The channel is allocation counts, so load cannot move a number: the counters are exact heap-object tallies from the runtime's allocator, identical on a quiet machine and a loaded one. No wall clocks are recorded.",
+    "load_note": "Sibling jobs share this machine. The channel is allocation counts, so load cannot move a number: the counters are exact heap-object tallies from the runtime's allocator, identical on a quiet machine and a loaded one. No wall clocks are recorded.",
     "loadavg": [
       1.98,
       6.01,

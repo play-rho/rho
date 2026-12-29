@@ -1,5 +1,5 @@
 {
- "record": "walls re-take 2026-12-25 (lane walls-retake): the compile-scaling kernels and the runtime benches re-measured on the post-perfaudit tree, honestly under a loaded machine - every wall annotated with its 1-minute load and the per-round calibration; the absolutes are floors, the within-record ratios and the byte identity are the claims",
+ "record": "walls re-take 2026-12-25: the compile-scaling kernels and the runtime benches re-measured on the post-perfaudit tree, honestly under a loaded machine - every wall annotated with its 1-minute load and the per-round calibration; the absolutes are floors, the within-record ratios and the byte identity are the claims",
  "hypothesis": "the re-take the session owed: the tree moved materially since the walls the ledger carries (39 commits since the perfaudit base 116a95d8a - let-else ec09f37ea, the use->import removal a538cffa9, the errguide law cdee66670, the std/rho-libs method-sugar migrations 06e4cf9b5/8c68fc710/2ce8cf832, the run-cache identity cure 0d963e3ad, the examples gallery rebuild 6e522ac2d), so the working expectation was compile-wall drift; the measured null IS the finding - every compile-scaling kernel reads within noise of the perfaudit session and the walk lever's win reproduces on all seven",
  "date": "2026-12-25T13:06:51.995Z",
  "machine_detail": {
@@ -12,7 +12,7 @@
   "recipe_quiet_bar_load1m": 1.5
  },
  "taken_under_load": {
-  "session": "three sibling agents were compiling in sibling worktrees through the whole session; the 1-minute load read 10.5 at the build, 3.6-6.3 across the measurement windows - under the 120 saturation bar throughout, over the recipe's < 1.5 quiet bar throughout, so lab/walls-retake.mjs's quiet gate would refuse this window and this record is a loaded-era record, never promotable to a quiet band",
+  "session": "three sibling jobs were compiling in sibling worktrees through the whole session; the 1-minute load read 10.5 at the build, 3.6-6.3 across the measurement windows - under the 120 saturation bar throughout, over the recipe's < 1.5 quiet bar throughout, so lab/walls-retake.mjs's quiet gate would refuse this window and this record is a loaded-era record, never promotable to a quiet band",
   "loads_observed_load1m": {
    "at_build": "10.5",
    "compile_scaling_rounds_min_max": "4.5 - 6.3",
@@ -29,7 +29,7 @@
   "verdict_raw": "every round's calibration stayed inside the 2.5x factor"
  },
  "byte_identity": {
-  "method": "the perfaudit differential corpus - one kernel per family - compiled through the pre-lever base dist (the perfaudit lane's /tmp/perfaudit/dist-base snapshot, built at master 116a95d8a) and the current worktree dist in ONE process, byte-equality asserted before any wall counts; the harness exits 1 on any mismatch",
+  "method": "the perfaudit differential corpus - one kernel per family - compiled through the pre-lever base dist (the perfaudit session's /tmp/perfaudit/dist-base snapshot, built at master 116a95d8a) and the current worktree dist in ONE process, byte-equality asserted before any wall counts; the harness exits 1 on any mismatch",
   "families": [
    {
     "family": "diff/big-match@300",
@@ -89,7 +89,7 @@
    }
   ],
   "verdict": "ALL EQUAL on all seven families (compiler-level byte identity holds through let-else, the use->import removal and the parser rework); the five synthetic kernels' byte counts reproduce the committed perfaudit session exactly; imgkit (-3 bytes) and heart-svg (-153 bytes) are the two families whose SOURCES moved since that session and their counts move with the sources while the compilers stay identical",
-  "harness_path_fix": "lab/perfaudit-ab.mjs still named examples/64-heart-svg.rho, renamed by the gallery rebuild; the lane re-pointed the corpus entry to examples/heart-svg.rho (one line, uncommitted like the rest of the lane tree) - the committed harness on master still needs that one-line fix or its differential corpus ENOENTs"
+  "harness_path_fix": "lab/perfaudit-ab.mjs still named examples/64-heart-svg.rho, renamed by the gallery rebuild; the session re-pointed the corpus entry to examples/heart-svg.rho (one line, uncommitted like the rest of this tree) - the committed harness on master still needs that one-line fix or its differential corpus ENOENTs"
  },
  "kernels": {
   "big-match@20000": {
@@ -1039,7 +1039,7 @@
  },
  "pins_observation": {
   "calibration_reference_8ms": "holds - 77 rounds read 0.984-1.046x",
-  "scaling_probe_quiet_anchor_30ms_wideStruct4000": "holds - the fresh lever whole min for that shape reads 18.47 ms, under the anchor with headroom; no pin reference looks moved in the dangerous direction (every fresh reading is at or below its quiet anchor), so nothing wants a bound edit - and this lane does not re-tune bounds",
+  "scaling_probe_quiet_anchor_30ms_wideStruct4000": "holds - the fresh lever whole min for that shape reads 18.47 ms, under the anchor with headroom; no pin reference looks moved in the dangerous direction (every fresh reading is at or below its quiet anchor), so nothing wants a bound edit - and this re-take does not re-tune bounds",
   "byte_budgets": "the lab pins' 1.25x byte budgets absorb the ~2.2 KB growth (mandel 6052 vs budget 6834); no budget breached"
  },
  "verification": {
@@ -1047,13 +1047,13 @@
   "byte_identity": "ALL EQUAL, seven of seven families"
  },
  "raw_loss": {
-  "what": "the three raw runner JSONs (the compile-scaling A/B from lab/perfaudit-ab.mjs, the four-kernel record from lab/run.mjs, the compute record from lab/compute-run.mjs) were staged under lab/results/walls-retake/ and deleted before any commit, on this session's own day (2026-12-25): tools/walls-retake.test.mjs's real-gate leg rmSync's that directory by design - it is the retake harness's disposable staging area, whose quiet-run records are meant to be promoted into their originals' place by the operator's explicit step - and the leg ran (the machine read load 5.96, under the 120 saturation bar, so the load gate did not skip it) while the lane's records sat inside; the files were never staged into git, no APFS local snapshot existed and no other copy was found, so they are unrecoverable",
-  "what_survives": "this record, the lane's one curated artifact: the compile-scaling section above carries the full 77-round A/B table (every round's calibration ratio, load and base/lever walls, per-kernel minima and ratios) beside the byte-identity families and the differential array, so the compile leg survives in full; the four-kernel and compute sections carry every kernel's rho / rust-or-js / wasmtime column, module bytes, churn-guard verdicts, the loads at record and the ratios against the committed records - all transcribed from the raws and checked column-for-column against them in the same session, before the loss",
+  "what": "the three raw runner JSONs (the compile-scaling A/B from lab/perfaudit-ab.mjs, the four-kernel record from lab/run.mjs, the compute record from lab/compute-run.mjs) were staged under lab/results/walls-retake/ and deleted before any commit, on this session's own day (2026-12-25): tools/walls-retake.test.mjs's real-gate leg rmSync's that directory by design - it is the retake harness's disposable staging area, whose quiet-run records are meant to be promoted into their originals' place by the operator's explicit step - and the leg ran (the machine read load 5.96, under the 120 saturation bar, so the load gate did not skip it) while the session's records sat inside; the files were never staged into git, no APFS local snapshot existed and no other copy was found, so they are unrecoverable",
+  "what_survives": "this record, the session's one curated artifact: the compile-scaling section above carries the full 77-round A/B table (every round's calibration ratio, load and base/lever walls, per-kernel minima and ratios) beside the byte-identity families and the differential array, so the compile leg survives in full; the four-kernel and compute sections carry every kernel's rho / rust-or-js / wasmtime column, module bytes, churn-guard verdicts, the loads at record and the ratios against the committed records - all transcribed from the raws and checked column-for-column against them in the same session, before the loss",
   "what_is_gone": "the raws' secondary detail: the four-kernel churn re-check minima beyond their ok verdicts (mandel's alone was read: min 211.244, reMin 212.602, max 227.131), the startup splits and memory-growth pages for every kernel but mandel (5.19 / 0.22 / 213.28 ms, 0 pages), and the two runtime raws' machine and method headers (the method text is the harness's standard, quoted in lab/README.md)",
   "lesson": "final records must not live in the staging directory the test suite is allowed to wipe - the quiet re-visit promotes its records out of lab/results/walls-retake/ the day it takes them"
  },
  "files_touched": [
-  "lab/results/walls-retake-2026-12-25.json (this record, new - the lane's surviving walls-retake artifact)",
+  "lab/results/walls-retake-2026-12-25.json (this record, new - the session's surviving walls-retake artifact)",
   "lab/results/walls-retake/{compile-scaling,four-kernels,compute}-2026-12-25.json (the three raw runner JSONs - STAGED AND LOST, see raw_loss)",
   "lab/walls-ledger.json (the row for this record, appended)",
   "lab/perfaudit-ab.mjs (one-line corpus path fix: examples/64-heart-svg.rho -> examples/heart-svg.rho, dead since the gallery rename)"

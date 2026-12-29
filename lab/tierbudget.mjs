@@ -47,11 +47,11 @@
  * tie-in compiles the element-wise loop the auto-vectorizer fires on scalar
  * versus vectorized and reports what the pass does to the containing
  * function's emitted body size (its PURPOSE is machine-code quality, the
- * same currency this whole lane trades in).
+ * same currency this whole survey trades in).
  *
  * Method: every timed leg runs its configs interleaved round-robin, min of
  * N rounds (>= 10) with re-check rounds whose min must stay within 1.5x the
- * batch min (churn_ok) — the machine runs many lanes concurrently and only
+ * batch min (churn_ok) — the machine carries many concurrent jobs and only
  * within-record ratios and classifications are claims. Validity laws,
  * enforced per leg: the kernel is pure, so every run of a program at a given
  * rep count prints the SAME checksum on both engines and every pad size (the
@@ -956,7 +956,7 @@ async function main() {
   }
   record.date = new Date().toISOString().slice(0, 10);
   record.machine =
-    "M4 Pro (macOS, arm64), shared machine, many lanes concurrent — walls provisional, within-record ratios and classifications only";
+    "M4 Pro (macOS, arm64), shared machine, many concurrent jobs — walls provisional, within-record ratios and classifications only";
   record.node = version;
   record.wasmtime = wasmtimeVersion;
   record.v8_flags_noted = {
@@ -982,7 +982,7 @@ async function main() {
     "--profile=guest was tried first and writes nothing in this wasmtime build), vecdelta (what the " +
     "auto-vectorizer does to the containing function's emitted body size). Every timed leg interleaves " +
     "its configs round-robin, min of N >= 10 with re-check rounds at 1.5x; every leg's checksum law " +
-    "ties all pads, flags and engines to one per-pass value. This is a TIER-UP PERFORMANCE lane: " +
+    "ties all pads, flags and engines to one per-pass value. This is a TIER-UP PERFORMANCE survey: " +
     "emitted byte counts are the controlled size axis, never a cost being optimized.";
   record.load_note = `loadavg start ${load0.map((v) => v.toFixed(1)).join("/")}`;
 

@@ -6,7 +6,7 @@
     "cpu": "Apple M4 Pro",
     "os": "Darwin arm64 25.2.0",
     "load_1m_start": 12.36,
-    "load_label": "measured while parallel agent lanes run on this machine — the A/B columns alternate inside every timed round, so only the within-record ratios are claims",
+    "load_label": "measured while parallel lanes run on this machine — the A/B columns alternate inside every timed round, so only the within-record ratios are claims",
     "load_1m_end": 11.53
   },
   "engine_probes": {

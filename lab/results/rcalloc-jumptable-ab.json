@@ -1,0 +1,216 @@
+{
+  "record": "rcalloc cure A/B: the landed runtime shape beside the baseline dist (/tmp/rho-rcalloc-baseline/packages/compiler/dist) — one process, interleaved",
+  "date": "2026-12-29T16:00:17.585Z",
+  "method": "House timing per leg: 3 warm-ups, min of 12 timed runs, 8-run churn re-check within 1.5x, 3 rounds; the sides alternate inside every phase so both sample the same load window; min-of-mins across rounds is the floor. Every run asserts leak-freedom (__rho_live_objects == 0) and byte-identical stdout across sides and rounds — the printed checksum is the bit-identity proof.",
+  "sides": [
+    {
+      "label": "baseline",
+      "dist": "/tmp/rho-rcalloc-baseline/packages/compiler/dist"
+    },
+    {
+      "label": "cure"
+    }
+  ],
+  "kernels": {
+    "json": "the perf2 kernel: ~1 MiB document through std/json + walk",
+    "ndchurn": "drop-heavy ndarray: 120k iterations of small handle churn",
+    "ndbig": "allocation-heavy ndarray: 65536-cell math, few deaths",
+    "fft": "compute-heavy, minimal RC traffic (the differential leg)"
+  },
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "model": "Apple M4 Pro",
+    "load_1m_start": 5.16,
+    "load_1m_end": 5.99,
+    "load_note": "sibling jobs share this machine; absolute walls are provisional, the within-record ratios (same interleaved window) are the claims"
+  },
+  "walls": {
+    "json": {
+      "baseline": {
+        "round_min_ms": [
+          38.734,
+          39.02,
+          38.982
+        ],
+        "churn_min_ms": [
+          39.226,
+          39.022,
+          39.711
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 38.734
+      },
+      "cure": {
+        "round_min_ms": [
+          30.922,
+          30.666,
+          30.97
+        ],
+        "churn_min_ms": [
+          31.237,
+          30.765,
+          30.906
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 30.666
+      },
+      "ratios": {
+        "cure": 0.792
+      },
+      "round_verdicts": {
+        "cure": [
+          "variant-faster",
+          "variant-faster",
+          "variant-faster"
+        ]
+      },
+      "module_bytes": {
+        "baseline": 72108,
+        "cure": 71914
+      },
+      "checksum": "checksum -3649055892341508324"
+    },
+    "ndchurn": {
+      "baseline": {
+        "round_min_ms": [
+          107.292,
+          106.791,
+          106.667
+        ],
+        "churn_min_ms": [
+          108.679,
+          106.146,
+          107.166
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 106.667
+      },
+      "cure": {
+        "round_min_ms": [
+          55.871,
+          55.937,
+          56.165
+        ],
+        "churn_min_ms": [
+          55.966,
+          55.642,
+          57.048
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 55.871
+      },
+      "ratios": {
+        "cure": 0.524
+      },
+      "round_verdicts": {
+        "cure": [
+          "variant-faster",
+          "variant-faster",
+          "variant-faster"
+        ]
+      },
+      "module_bytes": {
+        "baseline": 23698,
+        "cure": 23473
+      },
+      "checksum": "ndchurn 21606540000.0"
+    },
+    "ndbig": {
+      "baseline": {
+        "round_min_ms": [
+          41.479,
+          41.115,
+          42.992
+        ],
+        "churn_min_ms": [
+          41.519,
+          40.165,
+          41.141
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 41.115
+      },
+      "cure": {
+        "round_min_ms": [
+          41.022,
+          40.855,
+          40.551
+        ],
+        "churn_min_ms": [
+          41.128,
+          40.395,
+          40.604
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 40.551
+      },
+      "ratios": {
+        "cure": 0.986
+      },
+      "round_verdicts": {
+        "cure": [
+          "variant-faster",
+          "variant-faster",
+          "variant-faster"
+        ]
+      },
+      "module_bytes": {
+        "baseline": 43520,
+        "cure": 43286
+      },
+      "checksum": "ndbig 786924757.5001813"
+    },
+    "fft": {
+      "baseline": {
+        "round_min_ms": [
+          2.859,
+          2.822,
+          2.809
+        ],
+        "churn_min_ms": [
+          2.805,
+          2.849,
+          2.927
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 2.809
+      },
+      "cure": {
+        "round_min_ms": [
+          2.888,
+          2.802,
+          2.867
+        ],
+        "churn_min_ms": [
+          2.801,
+          2.865,
+          2.89
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 2.802
+      },
+      "ratios": {
+        "cure": 0.998
+      },
+      "round_verdicts": {
+        "cure": [
+          "base-faster",
+          "variant-faster",
+          "base-faster"
+        ]
+      },
+      "module_bytes": {
+        "baseline": 13336,
+        "cure": 13315
+      },
+      "checksum": "checksum 850971698150341554"
+    }
+  },
+  "checksums": {
+    "json": "checksum -3649055892341508324",
+    "ndchurn": "ndchurn 21606540000.0",
+    "ndbig": "ndbig 786924757.5001813",
+    "fft": "checksum 850971698150341554"
+  }
+}

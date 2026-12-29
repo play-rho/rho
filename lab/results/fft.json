@@ -1,5 +1,4 @@
 {
- "lane": "fft",
  "date": "2026-12-28",
  "machine": {
   "node": "v26.15.0",
@@ -502,5 +501,5 @@
  ],
  "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22) (present; the spawn leg rides it)",
  "loadAverageAtEnd": "15.72 21.98 18.19",
- "loadCaveat": "the working-day machine shared with sibling lanes (the load averages beside the record name the window); the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its rounds' calibrations beside the numbers — a poisoned round is named in the record while its samples still ride the min"
+ "loadCaveat": "the working-day machine shared with sibling jobs (the load averages beside the record name the window); the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its rounds' calibrations beside the numbers — a poisoned round is named in the record while its samples still ride the min"
 }

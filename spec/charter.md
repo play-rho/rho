@@ -5,8 +5,8 @@
 > sections below — "What the language defines" and "The determinism law" — are
 > normative and pinned by tests. The product direction is a working
 > hypothesis, not a closed boundary: it belongs to the project and can change
-> as the language grows. `spec/roadmap.md` records what has landed and points
-> open work at `todo.md`; no document is allowed to turn today's focus into a
+> as the language grows. `spec/roadmap.md` states the working direction as
+> present law; no document is allowed to turn today's focus into a
 > permanent limitation on the language.
 
 ## What rho is

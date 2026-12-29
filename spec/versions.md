@@ -8,8 +8,7 @@ are open decisions; see "Open owner decisions" below.
 The pre-publication state is simple: nothing is on the npm registry yet,
 every package is at `0.1.0`, and the syntax, ABI and library surfaces may
 still change between development commits. The mechanical checks below keep
-the numbers consistent in the meantime. The open implementation work is
-tracked separately in todo.md, the project's working list.
+the numbers consistent in the meantime.
 
 ## One version for the toolchain
 

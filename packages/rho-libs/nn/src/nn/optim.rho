@@ -12,7 +12,8 @@
 // pins run under both builds (tools/capabilities.test.mjs and
 // tools/std-tests-nn.test.mjs), and the consumer record that holds the
 // migrated paths against the hand arms they replaced is
-// lab/results/nnmig.json. adamStep stays the scalar fused loop on
+// lab/results/numerics-census.json's consumer section. adamStep stays the
+// scalar fused loop on
 // purpose: its per-cell chain (m', v', the bias-corrected division, the
 // sqrt with the epsilon outside) has no kernels form, and a decomposition
 // is five passes with three temp arrays where the unit spells one fused
@@ -52,7 +53,7 @@ impl Matrix {
   /// lands `self - lr * grad`'s exact bits, one IEEE multiply then one IEEE
   /// add per cell in the scalar order, under every build. The measured
   /// consumer record against the hand walks this call replaced is
-  /// lab/results/nnmig.json.
+  /// lab/results/numerics-census.json's consumer section.
   pub fn sgdStep(self, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
     sgdStepImpl(self, grad, lr)
   }

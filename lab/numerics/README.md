@@ -10,10 +10,14 @@ python3 tools/memwatch.py run --process-mib 8192 --tree-mib 12288 \
 ```
 
 The registry names the MAIN checkout's registry file: the standing
-`watch` daemon reads only that path, so a worktree-local
-`RHO_MEMWATCH_REGISTRY` reads unregistered to it and the daemon judges
-the run at its own defaults (the worktree run's watchdog still enforces
-its named budgets — publish where the daemon can see them).
+`watch` daemon consults every watched checkout's registry in both shapes
+(the `tools/` directory beside the script and the checkout root a
+worktree's override names), re-scans the worktree set while it patrols,
+and holds a registered run to its own published budgets instead of the
+daemon's defaults — the command points at the main checkout's path so
+the record publishes where the daemon has always looked, and a
+worktree-local override is honored the same way (the run's own watchdog
+stays the only killer of its tree either way).
 
 The census's in-process compiles outgrew the workspace's default
 2048 MiB-per-process runner ceiling when the table reached 170 rows: the
@@ -74,7 +78,8 @@ owning packages' README comparison blocks from the same record.
 ## The supersession
 
 The records here SUPERSEDE the older per-lane records and the retired
-first-census system; those stay as history:
+first-census system; the superseded files are deleted — their git
+history carries them:
 
 - `lab/perf-system/` (deleted) and its records
   `results/perf-census.json`, `perf-contract.json`, `perf-contract.md`,
@@ -87,24 +92,24 @@ first-census system; those stay as history:
   number in its deleted records answers nothing — the gate reads the
   numerics records only.
 - `lab/results/kernels.json`, `kernels-engines.json`,
-  `kernelsgemm.json`, `kernelsbytes.json`, `kernelsconv.json` — the
-  kernels families' three-way records. Their questions (the accelerated
-  arm against its SIMD-off twin and the plain twin) are answered by the
-  census's rows, one schema, both engines, with the JS TypedArray arm
-  the old records never carried on the same rounds.
-- `lab/results/ndarray.json` — the ndarray convenience record. Its
-  parity bar (1.10) is the census's parity floor verbatim; its rows are
-  the census's dense rows.
-- `lab/results/simd-library.json` — the audio/dsp pair record. Its
-  rows ride the census's byte/closure rows' schema.
-- `lab/results/kernelcons.json` and `lab/results/nnmig.json` — the two
-  divergent consumer records. Their definitions disagreed (one timed
-  bare cores, the other whole public calls whose hand side allocated by
-  a push per cell); the census's consumer section carries ONE
-  definition (see `consumers.mjs`): the whole public call a consumer
-  spells today against the whole pre-migration hand arm it replaced,
-  both builds both sides, the JS twin of the whole call's work riding
-  the same rounds.
+  `kernelsgemm.json`, `kernelsbytes.json`, `kernelsconv.json`
+  (deleted) — the kernels families' three-way records. Their questions
+  (the accelerated arm against its SIMD-off twin and the plain twin)
+  are answered by the census's rows, one schema, both engines, with the
+  JS TypedArray arm the old records never carried on the same rounds.
+- `lab/results/ndarray.json` (deleted) — the ndarray convenience
+  record. Its parity bar (1.10) is the census's parity floor verbatim;
+  its rows are the census's dense rows.
+- `lab/results/simd-library.json` (deleted) — the audio/dsp pair
+  record. Its rows ride the census's byte/closure rows' schema.
+- `lab/results/kernelcons.json` and `lab/results/nnmig.json`
+  (deleted) — the two divergent consumer records. Their definitions
+  disagreed (one timed bare cores, the other whole public calls whose
+  hand side allocated by a push per cell); the census's consumer
+  section carries ONE definition (see `consumers.mjs`): the whole
+  public call a consumer spells today against the whole pre-migration
+  hand arm it replaced, both builds both sides, the JS twin of the
+  whole call's work riding the same rounds.
 
 A number in a superseded record answers nothing at the cut; the gate
 reads the numerics records only.
@@ -135,6 +140,12 @@ recomputes it the same way:
 | memoryBound | 1.5 | yes | the accelerated arm over the memory copy of the same bytes, same run (bandwidth-bound rows), every engine the record covers — a copy moves 2n cells of traffic and the widest elementwise form 1.5x that, so a walk at the copy's own bandwidth lands exactly at the boundary; the promise admits the walk at the copy's bandwidth with no visible overhead |
 | rustBand | 1.5 | no | the accelerated compute arm over the Rust-to-wasm reference on V8, only where a like-for-like reference exists |
 | smallArray | per family | no | the whole call at the smallest SWEEP size over the plain in-driver twin, same rounds; the multiples are the design record's (elementwise 3.0, reduction 3.0, matmul 2.0, convolution 2.0, sort 3.0, storage conversion 3.0, FFT 2.0, the other families by their nearest class); a row the census leg rode at no sweep size carries no reading — reported, not held-on, never guessed from a bulk-size ratio |
+
+The `gemm` family resolves the matmul class's 2.0x multiple (the
+2026-12-30 audit fix: the family name was missing from the map, so a
+gemm row swept at a small size read the elementwise 3.0 fallback where
+the design record holds the matmul class to 2.0x — no committed reading
+rode the wrong bar, the gemm rows carried no sweep readings).
 | mixedFraction | per dtype | no | the mixed row over the same-shape f32 gemm kernel (`kernels/gemm.matmulIntoF32`, joined from the row the census measures beside): int8 <= 0.50, int16 <= 0.60, f16/bf16 <= 0.75, f8 <= 0.60 |
 | storageConversion | 2.0 | no | the conversion row over the memory copy of the larger byte side (the f32 copy kernel, joined from the copy row the census measures beside); the design record holds the lane-arm spellings to 1.5 — a lane-arm row joins with its row-declared bar |
 
@@ -165,22 +176,26 @@ arms — the parity ratios come from one process and one round set.
 
 The census covers every public operation of `kernels/vector` (f64),
 `kernels/vectorf32` (f32), `kernels/intvector` (i32), `kernels/bytes`,
-`kernels/gemm`, `kernels/conv`, `kernels/convert` (the storage
-conversions, floor 6's band), `kernels/mixed` (the mixed-precision gemm
-band, floor 5's band), the FFT compute row (`lab/kernels/fft.rho`'s own
-functions, its own JS twin answering beside), the ndarray faces'
-high-level paths, and `ndarray/numeric.sort` (the sort family) —
-classes as the packages' perf-class manifest states them, and the
-table's coverage pin (`tools/numerics.test.mjs`) holds the manifest and
-the table together. The contract table is GENERATED from the
-measurements: each row's floor readings with their verdicts, and for
-every missed promise floor the compiler gaps the arm deltas name (the
-vectorizer's own refusal remarks are collected per row and cited; the
-wrapper-chain, field-path, trait-call and bounds predicates read the
-record's own numbers). A promise row that misses with no gap filed
-against it is itself a finding: the run names it and the gate fails on
-it. Re-classifying a gap is a change to the record's generated mapping,
-never a remark.
+`kernels/gemm` (the concrete matmuls — the shared arms ride the pending
+threads rows below), `kernels/conv`, `kernels/convert` (the production
+storage conversions, floor 6's band), `kernels/mixed` (the
+mixed-precision gemm band, floor 5's band), `kernels/reduce` (the
+blocked-order reduction family — sum and dot at f32 and f64,
+sumSequential, mean, min, max, argmin, argmax and norm2 at f32, the
+unit's own schedules spelled slot for slot in the JS twins), the FFT
+compute row (`lab/kernels/fft.rho`'s own functions, its own JS twin
+answering beside), the ndarray faces' high-level paths, and
+`ndarray/numeric.sort` (the sort family) — classes as the packages'
+perf-class manifest states them, and the table's coverage pin
+(`tools/numerics.test.mjs`) holds the manifest and the table together.
+The contract table is GENERATED from the measurements: each row's floor
+readings with their verdicts, and for every missed promise floor the
+compiler gaps the arm deltas name (the vectorizer's own refusal remarks
+are collected per row and cited; the wrapper-chain, field-path,
+trait-call and bounds predicates read the record's own numbers). A
+promise row that misses with no gap filed against it is itself a
+finding: the run names it and the gate fails on it. Re-classifying a
+gap is a change to the record's generated mapping, never a remark.
 
 The ndarray dense linear algebra, the ndarray plan-based FFT and the
 threads path state their absence this wave: their like-for-like
@@ -190,6 +205,91 @@ table when a bit-identical twin or a named-tolerance arm class exists
 for them, and the README blocks carry the stated absence until then.
 The tensor container's read/write rows and std's math functions are the
 same stated absence (no family carries them yet).
+
+## The stated-absence catalog
+
+The design record's coverage law ("the contract table covers every
+exported operation with no unmeasured row", section 18) reads
+`absences.mjs`: every exported operation the census carries NO row for
+is named there with its reason — op-level for the `@rho-libs/kernels`
+units, unit-level for the ndarray units (whose sources carry no
+per-operation perf-class annotations) and for the areas outside the two
+packages. The inventory pin in `tools/numerics.test.mjs` holds the
+catalog against the packages' actual sources in both directions: every
+exported kernels op is a census row or named in the catalog, every
+catalog entry names ops that still exist, and every ndarray unit is
+named — a new export that escapes both the table and the catalog is a
+red pin, never a silent hole. A wave that lands rows for an entry
+shrinks it; a wave that lands every row deletes it.
+
+Two markers keep the surface guard honest between takes, both
+machine-checked and both inert once the record carries the rows:
+
+- `pendingArms` — a row whose arms have not landed: the census run
+  records it as verdict "unmeasured" (an empty floors block is never a
+  promise verdict), the gate's verdict mode names it, and the renderer
+  prints it as a pending line, never as an empty table. No row carries
+  it today — the threads arms landed and their rows are measured-ready.
+- `pendingTake` (the reduction family's rows, and the threads rows) —
+  measured-ready rows the committed record predates (the reduction
+  family landed with the 2026-12-30 audit lane; the threads rows'
+  census leg landed with the threads lane, both piloted with the
+  checksum law held); the final matrix take carries them, and the
+  surface guard names the gap until then instead of reading staleness.
+
+## The threads-path rows' shape
+
+`table-threads.mjs` declares the range-parallel arms' census rows
+(the elementwise arm's shared axpy, the reduction arm's
+`sumSharedWorker`/`sumSharedPooled`, the matmul arms
+`matmulSharedF64`/`matmulSharedF32`) as measured-ready rows: the arms
+are landed (the pooled drivers and their worker faces in
+`@rho-libs/kernels` and `@rho-libs/ndarray`), and the census leg
+(`threads-leg.mjs`) measures each family's serial / shared copy-free /
+copying-pool triple at section 20's shapes (elementwise 131072 cells,
+reduction 98304, matmul 2304 output cells — row 48 at the square
+shapes, k = 64). One threads module per family carries all three arms
+(the mode-cell shape lab/threads-arms proved), compiled under
+`features: ["threads", "simd"]` and instantiated in-process against
+one shared `WebAssembly.Memory` with two `node:worker_threads` (the
+CLI pool's shape in miniature, `lab/threads-arms/hostview-worker.mjs`
+the glue); the arms ride the same interleaved calibrated rounds in
+that one process at one rep count — the ratio form every other family
+rides, and the reduction family's two rows ride ONE measured config
+(the family's arms serve both rows).
+
+The exactness law at this leg's own spelling: serial and pooled print
+ONE checksum (the blocked fixed order bit for bit), the copying
+elementwise and matmul maps are association-free and print the same,
+and the copying fold's per-worker order is that leg's own stated
+checksum — named in the row (`copyingChecksum: "own"`), never compared
+against the others. The per-pass refill discipline (the cmath lesson
+above) rides the accumulating arms: the axpy output and the copying
+fold's running total reset every pass, spelled identically on every
+arm, so every checksum answers one integer at any rep count — and the
+leg proves it by re-reading the checksums after the timed rounds at
+the config's own rep count. The fill's authority is the JavaScript
+replica of the kernel's exact association, held against the module's
+checksum cell before anything is timed. The entries also record the
+publication facts (the pooled driver answered its published sequence,
+the serial spelling answered -1), so the reading names which path
+rode.
+
+The rows carry no promise floor: the design record (section 20) holds
+the range-parallel arms to the wired thresholds and the bit-for-bit
+equality law, not to floor 2's SIMD-off speedup — no SIMD-off twin
+exists for a threads-build arm — so the contract verdict stays the
+honest "unmeasured" and the triple's readings ride the row's sizes
+block (the gate's verdict mode names them no-promise, the renderer
+says so beside them). The wasmtime leg cannot carry the tier at all: a
+plain wasmtime refuses a shared memory at instantiate
+(docs/engine-matrix.md's threads row), so the rows' readings are
+V8-row facts and the entry names that ceiling. The threshold queries
+(`sumSharedThreshold`, `matmulSharedThreshold`, `axpySharedThreshold`)
+stay the constant accessors beside the arms, never timed operations;
+`lab/threads-arms/` stays the threshold lab (its record
+`lab/results/threads-arms.json` names the ladders behind the wired
+constants).
 
 ## The reference record
 

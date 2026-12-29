@@ -68,7 +68,7 @@ run's checksum held to the JavaScript replica and every in-process run
 leak-free, on V8 in-process, on `new WebAssembly.Module()` (the engine's
 pre-instantiation cost), and on whole-process `wasmtime run` spawns.
 
-The reading at load ~8 (the ten-lane machine was busy; the within-record
+The reading at load ~8 (the machine was busy with ten concurrent jobs; the within-record
 ratios are the claims):
 
 - **V8 kernel-only: parity to slightly worse.** mandel 0.94x, fir 1.00x,

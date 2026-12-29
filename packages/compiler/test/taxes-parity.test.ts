@@ -521,26 +521,6 @@ function callsIn(ir: { funcs: { body: IrInstr[] }[] }, func: string): number {
   return n;
 }
 
-/** Main's element-access calls that ride the borrowed ABI (`borrowRecv`):
- * the bound field spelling and the local-binding spelling both ride it; the
- * off-switch spelling lowers the receiver through an owned per-access temp
- * instead. */
-function borrowedAccessCalls(ir: { funcs: { name: string; body: IrInstr[] }[] }): number {
-  let n = 0;
-  const main = ir.funcs.find((f) => f.name === "main") ?? ir.funcs[0]!;
-  const stack: IrInstr[][] = [main.body];
-  while (stack.length > 0) {
-    for (const instr of stack.pop()!) {
-      if (instr.k === "call" && instr.borrowRecv === true && /rho_(array|bytes)_(get|set)/.test(instr.func)) n += 1;
-      if (instr.k === "if") stack.push(instr.then, instr.else);
-      else if (instr.k === "while") stack.push(instr.condInstrs, instr.body);
-      else if (instr.k === "switch") for (const c of instr.cases) stack.push(c.body);
-      else if (instr.k === "blockScope") stack.push(instr.body);
-    }
-  }
-  return n;
-}
-
 describe("taxes: the A/B switches are load-bearing", () => {
   it("traitLeafInlineOpt off keeps the leaf calls the flat path folds", () => {
     const on = compile(TRAIT_CALL);
@@ -557,14 +537,47 @@ describe("taxes: the A/B switches are load-bearing", () => {
     const off = compile(FIELD_PATH_RW, { fieldPathBindOpt: false });
     const local = compile(FIELD_LOCAL_RW);
     assert.equal(on.ok && off.ok && local.ok, true);
-    // The bound spelling's access calls ride the borrowed binding (the
-    // same ABI the local-binding spelling's calls ride); the off switch
-    // puts the per-access owned walk back, and the borrowed receivers go.
-    const onBorrowed = borrowedAccessCalls(on.ir!);
-    const localBorrowed = borrowedAccessCalls(local.ir!);
-    const offBorrowed = borrowedAccessCalls(off.ir!);
-    assert.equal(onBorrowed, localBorrowed, "the bound field spelling rides the ABI the local spelling rides");
-    assert.ok(offBorrowed < onBorrowed, "the off switch lowers the accesses through owned temps");
+    // The bound spelling's access calls ride the borrowed-receiver ABI —
+    // borrowRecv plus the `_b` body by name — and so does the local-binding
+    // spelling's: every access call in either cured build is a borrowed
+    // one, and the scalar loops' sites carry the hoisted pointer word in
+    // both (the SIMD window loops refuse the hoist wholesale on both —
+    // their lane traffic is not a header-neutral kind). The off switch
+    // puts the per-access owned walk back: the bound path's sites lose the
+    // borrowed receivers and the annotations, and only the plain local's
+    // own renamed site stays borrowed.
+    const split = (ir: NonNullable<ReturnType<typeof compile>["ir"]>): { borrowed: number; owned: number; hoisted: number } => {
+      const main = ir.funcs.find((f) => f.name === "main") ?? ir.funcs[0]!;
+      const acc = { borrowed: 0, owned: 0, hoisted: 0 };
+      const stack: IrInstr[][] = [main.body];
+      while (stack.length > 0) {
+        for (const instr of stack.pop()!) {
+          if (instr.k === "call" && /rho_(array|bytes|simd)_(get|set|load|store)/.test(instr.func)) {
+            if (instr.borrowRecv === true) {
+              acc.borrowed += 1;
+              assert.ok(instr.func.endsWith("_b"), `a borrowed access rides the no-drop body by name, got ${instr.func}`);
+              if (instr.hoistedPtr !== undefined && !instr.func.includes("simd")) acc.hoisted += 1;
+            } else {
+              acc.owned += 1;
+            }
+          }
+          if (instr.k === "if") stack.push(instr.then, instr.else);
+          else if (instr.k === "while") stack.push(instr.condInstrs, instr.body);
+          else if (instr.k === "switch") for (const c of instr.cases) stack.push(c.body);
+          else if (instr.k === "blockScope") stack.push(instr.body);
+        }
+      }
+      return acc;
+    };
+    const onSplit = split(on.ir!);
+    const localSplit = split(local.ir!);
+    const offSplit = split(off.ir!);
+    assert.equal(onSplit.owned, 0, "every bound-path access rides the borrowed ABI");
+    assert.equal(localSplit.owned, 0, "the local-binding spelling rides the same borrowed ABI");
+    assert.ok(onSplit.hoisted >= 3, `the bound spelling's scalar sites hoist (got ${onSplit.hoisted})`);
+    assert.ok(localSplit.hoisted >= 3, `the local spelling's scalar sites hoist (got ${localSplit.hoisted})`);
+    assert.ok(onSplit.borrowed > offSplit.borrowed, "the off switch lowers the accesses through owned temps");
+    assert.ok(offSplit.owned >= 2, `the off build's owned walks are back (got ${offSplit.owned})`);
   });
 });
 

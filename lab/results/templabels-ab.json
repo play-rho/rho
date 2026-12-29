@@ -1,7 +1,7 @@
 {
   "record": "perfmem compile-phase occupancy: the compiler's peak RSS over the real corpus (one fresh child per entry and the whole-corpus single process), the compiled programs' wasm memory occupancy, the temp-labels lever's A/B, and the compile-phase heap profiles",
   "date": "2026-12-27T06:59:04.604Z",
-  "method": "Every child compiles through the real pipeline (the phase mirror the compile-speed profile spells). RSS columns are resourceUsage().maxRSS (macOS: bytes) \u2014 load-insensitive, the lane's claim; wall ms ride for sanity only. The wasm leg instantiates the real programs and reads initial/peak pages plus __rho_live_objects. The ab leg is the temp-labels lever's one-compiler A/B through lowerModule's own tempLabels lab switch; the profile leg summarizes node --heap-prof sampled allocations (16 KiB interval).",
+  "method": "Every child compiles through the real pipeline (the phase mirror the compile-speed profile spells). RSS columns are resourceUsage().maxRSS (macOS: bytes) \u2014 load-insensitive, the record's claim; wall ms ride for sanity only. The wasm leg instantiates the real programs and reads initial/peak pages plus __rho_live_objects. The ab leg is the temp-labels lever's one-compiler A/B through lowerModule's own tempLabels lab switch; the profile leg summarizes node --heap-prof sampled allocations (16 KiB interval).",
   "machine": {
     "node": "v26.15.0",
     "platform": "darwin arm64",

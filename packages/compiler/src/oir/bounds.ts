@@ -26,31 +26,55 @@
  *   member-2 len word), and the length is stable across the window: no
  *   call whose arguments may alias the receiver writes through its
  *   parameter (`facts.paramWrites`, an unknown callee counting as a
- *   write), no indirect call, no slice-row reassignment. The gate is the
+ *   write), no indirect call, no slice-row reassignment — the stretch
+ *   starting at the length read's own instruction (whatever ran before
+ *   the snapshot cannot move the length after it). The gate is the
  *   symbolic composition: the index low end numeric >= 0, the high end
- *   `1*len + c` with `c <= -width`. The post-step law falls out of the
- *   value graph: a site the step has redefined the carrier before reads
- *   the STEP's value (`i + 1`), whose composed high end reaches the
- *   length — the gate refuses it, so the check stays exactly where the
- *   legacy pass's pre-step gate kept it.
+ *   `1*len + c` with `c <= -width`. An ASCENDING contributor steps
+ *   exactly +1 — the wrap-headroom refuse law: a skipped step's
+ *   post-step value can reach bound - 1 + step, which wraps for a
+ *   symbolic bound, so the check stays. A DESCENDING contributor
+ *   mirrors: the condition floors the walk (numeric only, the latch's
+ *   own subtraction wrap-guarded) and the seed caps it, carrying the
+ *   receiver's own length word (`j = a.len() - 1; while 0 <= j`). The
+ *   post-step law falls out of the value graph: a site the step has
+ *   redefined the carrier before reads the STEP's value (`i + 1`), whose
+ *   composed ends cross the interval — the gate refuses it, so the check
+ *   stays exactly where the legacy pass's pre-step gate kept it.
  * - **The one-time loop prelude** (route B — the per-element tax): a
  *   loop whose bound the analysis cannot tie to a length gains
  *   `t = recv.len(); if t <_s bound { trap }` before the loop, proving
  *   every bare-counter access in range, and the per-element checks
- *   rename away. The trap preserves the EXACT first-trapping-site law:
- *   when the bound exceeds a receiver's length, the checked spelling
- *   runs iterations `0..len-1` — all invisible (the qualifying body
- *   holds nothing but element accesses, length reads and scalar
- *   arithmetic: no other call, no brk, no return, no continue, no
- *   conditional access, the seed exactly 0, the step exactly +1) — and
- *   traps at the FIRST out-of-range access, whose record for a bare
- *   counter is `(kind 1, len, len, that access's span, 0, 0)`. The
- *   prelude spells that record: one receiver gets one compare and one
- *   trap; two receivers get the min-length decision chain the checked
- *   spelling's execution order implies (the smaller length traps first, a
- *   tie breaks to the body-first access, every record naming its own
+ *   rename away. The loop's own range is the loop tree's: a nonnegative
+ *   CONSTANT seed `s` rides beside the bound (`for i in s..n`, the
+ *   `let mut i = s; while i < n` spelling — the equivalent range the
+ *   induction law states), and the chain then names `max(s, len)` as the
+ *   first out-of-range index. The trap preserves the EXACT
+ *   first-trapping-site law: when the bound exceeds a receiver's length,
+ *   the checked spelling runs the in-range iterations — all invisible
+ *   (the qualifying body holds nothing but element accesses, length
+ *   reads and scalar arithmetic: no other call, no brk, no return, no
+ *   continue, no conditional access, the step exactly +1) — and traps at
+ *   the FIRST out-of-range access, whose record for a bare counter
+ *   seeded at 0 is `(kind 1, len, len, that access's span, 0, 0)` (seed
+ *   `s`: the index word is `max(s, len)`). The prelude spells that
+ *   record: one receiver gets one compare and one trap (a positive seed
+ *   spells the two-compare decision, seed-vs-length then the bound); two
+ *   receivers get the min-length decision chain the checked spelling's
+ *   execution order implies (the smaller length traps first, a tie
+ *   breaks to the body-first access, every record naming its own
  *   receiver's length word and span — a slice's word rides the member-2
- *   `groupGet`, an array's the `rho_array_len` call).
+ *   `groupGet`, an array's the `rho_array_len` call); a positive seed
+ *   with two receivers refuses (the maxima's ordering is a decision tree
+ *   the chain does not spell — the checks stay). **The mixed window**:
+ *   the loop's own condition may tie ANOTHER receiver's length
+ *   (`i < a.len()` — the zip shape; a constant distance below the len
+ *   word included) — the tie governs the tied receiver's sites through
+ *   route A, and the chain spells the OTHER receivers' checks once
+ *   against it, the condition-region length re-read spelled as one
+ *   fresh read of the same receiver (sound under the stability walk the
+ *   tie itself runs). The first out-of-range access is still the smaller
+ *   length at its own site, and the chain names exactly that.
  * - **The dominating-condition proof** (route C): outside any contributing
  *   induction, a dominating `if index < len(recv)` condition (the same
  *   query `facts.boundedByLen` answers) plus a numeric nonnegative low
@@ -478,6 +502,28 @@ function analyzeAndRewrite(
 ): PreludeSpec[] {
   const tree = loopTreeOf(oir);
   const preludes = new Map<number, PreludeSpec>();
+  // The legalized body's while nodes, keyed by their condition slot — the
+  // splice-point law's match key (the prelude's own spec key).
+  const mirWhileByCond = new Map<number, IrInstr>();
+  {
+    const stack: IrInstr[][] = [fn.body];
+    while (stack.length > 0) {
+      const list = stack.pop()!;
+      for (const ins of list) {
+        if (ins.k === "while") {
+          mirWhileByCond.set(ins.cond, ins);
+          stack.push(ins.condInstrs, ins.body);
+        } else if (ins.k === "if") {
+          stack.push(ins.then, ins.else);
+        } else if (ins.k === "switch") {
+          for (const c of ins.cases) stack.push(c.body);
+          stack.push(ins.fallback);
+        } else if (ins.k === "blockScope") {
+          stack.push(ins.body);
+        }
+      }
+    }
+  }
 
   // The per-loop records, computed lazily once.
   const inductionByLoop = new Map<OirLoop, FactsInduction | undefined>();
@@ -539,12 +585,13 @@ function analyzeAndRewrite(
     trackedValues: OirValue[],
     rowSlots: Set<number>,
     lenDefBlock: OirBlock | undefined,
+    lenDefInstr: OirInstr | undefined,
     sink: OirBlock,
   ): boolean => {
-    const key = `${enclosing.map((l) => l.header.id).join(",")}|${trackedValues.map((v) => v.id).join(",")}|${[...rowSlots].join(",")}|${lenDefBlock?.id ?? "-"}|${sink.id}`;
+    const key = `${enclosing.map((l) => l.header.id).join(",")}|${trackedValues.map((v) => v.id).join(",")}|${[...rowSlots].join(",")}|${lenDefBlock?.id ?? "-"}|${lenDefInstr?.dst ?? "-"}|${sink.id}`;
     const hit = stabilityCache.get(key);
     if (hit !== undefined) return hit;
-    const verdict = computeStability(enclosing, trackedValues, rowSlots, lenDefBlock, sink);
+    const verdict = computeStability(enclosing, trackedValues, rowSlots, lenDefBlock, lenDefInstr, sink);
     stabilityCache.set(key, verdict);
     return verdict;
   };
@@ -562,6 +609,7 @@ function analyzeAndRewrite(
     trackedValues: OirValue[],
     rowSlots: Set<number>,
     lenDefBlock: OirBlock | undefined,
+    lenDefInstr: OirInstr | undefined,
     sink: OirBlock,
   ): boolean => {
     const blockIds = new Set<number>();
@@ -614,10 +662,19 @@ function analyzeAndRewrite(
     // never changes a length; every other call is judged by the callee
     // summary at every argument position whose value may alias a tracked
     // receiver; an indirect call with such an argument refuses; a slice
-    // row's reassignment refuses.
+    // row's reassignment refuses. The length read's own block scans from
+    // the read onward: whatever ran before the snapshot cannot move the
+    // length after it — that prefix is exactly what the snapshot exists to
+    // skip (the build calls before `let n = a.len()`), so it never joins
+    // the stretch. Every other block in the stretch scans whole.
     for (const id of blockIds) {
       const block = oir.blocks[id]!;
-      for (const s of block.instrs) {
+      const start =
+        lenDefInstr !== undefined && id === lenDefBlock?.id
+          ? block.instrs.indexOf(lenDefInstr) + 1
+          : 0;
+      for (let i = start; i < block.instrs.length; i++) {
+        const s = block.instrs[i]!;
         if (s.dead) continue;
         const raw = s.raw;
         if (raw.k === "call") {
@@ -741,6 +798,49 @@ function analyzeAndRewrite(
     return cur;
   };
 
+  /**
+   * The len word a loop bound sits one constant add/sub below: the sliding
+   * window's `while p < n - 4` spells its cap as the subtraction's own
+   * value, and the tie the cap composes against is the len READ the
+   * subtraction reads — the same length word, four below it. Answers the
+   * len-word value (the call dst the bound's non-constant side chases to,
+   * through copies) and the signed distance (bound = word - k, so a
+   * `p < n + 2` bound answers -2), or undefined when the bound is not this
+   * spelling: the other side must be an exact numeric, and only one
+   * add/sub is crossed — a bound whose distance is itself computed stays
+   * refused.
+   */
+  const lenWordUnder = (boundRoot: OirValue): { word: OirValue; k: number } | undefined => {
+    if (boundRoot.kind !== "instr" || boundRoot.instr === undefined) return undefined;
+    const raw = boundRoot.instr.raw;
+    if (raw.k !== "binop" || (raw.op !== "add" && raw.op !== "sub")) return undefined;
+    if (raw.wasm !== "i32" && raw.wasm !== "i64") return undefined;
+    const a = boundRoot.instr.operands[0];
+    const b = boundRoot.instr.operands[1];
+    if (a === undefined || b === undefined) return undefined;
+    const exactConst = (v: OirValue): number | undefined => {
+      const r = rangeForm(v);
+      if (r === undefined) return undefined;
+      const lo = formNumeric(r.lo);
+      return lo !== undefined && lo === formNumeric(r.hi) ? lo : undefined;
+    };
+    const tied = (v: OirValue): OirValue | undefined => {
+      const root = rootValue(v);
+      return facts.lenRecvOf(root) !== undefined ? root : undefined;
+    };
+    const kb = exactConst(b);
+    if (kb !== undefined) {
+      const word = tied(a);
+      if (word !== undefined) return { word, k: raw.op === "sub" ? kb : -kb };
+    }
+    const ka = exactConst(a);
+    if (ka !== undefined && raw.op === "add") {
+      const word = tied(b);
+      if (word !== undefined) return { word, k: -ka };
+    }
+    return undefined;
+  };
+
   /** The def's home block of a value (undefined for a parameter). */
   const defBlockOf = (v: OirValue): OirBlock | undefined =>
     v.kind === "instr" ? v.instr?.block : undefined;
@@ -798,23 +898,49 @@ function analyzeAndRewrite(
     if (!rec.ascending || rec.step !== 1) return undefined;
     if (loop.brkEdges.length > 0) return undefined;
     if (loop.latchEdges.some((e) => e.flow !== "latch")) return undefined;
-    // The bound must NOT already tie to a length (route A's territory).
+    // The bound's length tie: route A's own territory (the tie governs the
+    // tied receiver's windows directly), and — the mixed window — the
+    // one-time prelude's bound for every OTHER receiver the frame walks:
+    // the tie names one receiver's length, the chain compares each other
+    // receiver's length against it once, and the checked spelling's first
+    // out-of-range access (the smaller length, at its own access) is
+    // exactly what the chain spells. A tie one constant below the len word
+    // (`i < a.len() - 1`) rides the same distance the route-A cap rides.
     const boundRoot = rootValue(rec.bound);
-    if (facts.lenRecvOf(boundRoot) !== undefined) return undefined;
+    let boundTie: OirValue | undefined = facts.lenRecvOf(boundRoot);
+    let boundTieDist = 0;
+    if (boundTie === undefined) {
+      const under = lenWordUnder(boundRoot);
+      if (under !== undefined) {
+        const tied = facts.lenRecvOf(under.word);
+        if (tied !== undefined) {
+          boundTie = tied;
+          boundTieDist = under.k;
+        }
+      }
+    }
+    const boundTieRoot = boundTie !== undefined ? rootValue(boundTie) : undefined;
     // The bound lives outside the loop by slot, or is an exact constant
     // (a condition-region def re-executes per iteration; its slot holds
-    // nothing before the first evaluation, so a constant is spelled fresh).
+    // nothing before the first evaluation, so a constant is spelled fresh —
+    // and the mixed window spells its own one-time length read of the tied
+    // receiver there, sound under the stability walk below).
     const boundBlock = defBlockOf(boundRoot);
     const inLoop =
       boundBlock !== undefined && (tree.inConditionRegion(loop, boundBlock) || tree.inBodyFrame(loop, boundBlock));
     let boundConst: number | undefined;
     let boundSlot: number | undefined;
+    let boundLen: { recvSlot: number; lenKind: "call" | "groupGet"; dist: number } | undefined;
     if (inLoop) {
-      const rf = rangeForm(boundRoot);
-      if (rf === undefined) return undefined;
-      const c = formNumeric(rf.lo);
-      if (c === undefined || formNumeric(rf.hi) !== c) return undefined;
-      boundConst = c;
+      if (boundTieRoot !== undefined) {
+        boundLen = { recvSlot: boundTieRoot.slot, lenKind: isSliceRow(boundTieRoot) ? "groupGet" : "call", dist: boundTieDist };
+      } else {
+        const rf = rangeForm(boundRoot);
+        if (rf === undefined) return undefined;
+        const c = formNumeric(rf.lo);
+        if (c === undefined || formNumeric(rf.hi) !== c) return undefined;
+        boundConst = c;
+      }
     } else {
       const def = boundRoot.kind === "instr" ? boundRoot.instr : undefined;
       if (def !== undefined && def.raw.k === "const" && (def.raw.wasm === "i32" || def.raw.wasm === "i64")) {
@@ -825,14 +951,35 @@ function analyzeAndRewrite(
         boundSlot = boundRoot.slot;
       }
     }
-    // The seed: exactly zero (numeric both ends).
+    // The tied receiver's own length must hold from the splice point
+    // through the window (the spelled bound compares against it): no call
+    // may move it, no row may rebind — the same walk every check receiver
+    // runs. Its home must predate the loop, or the fresh read would spell
+    // against a row that does not hold yet.
+    if (boundTieRoot !== undefined) {
+      const tieBlock = defBlockOf(boundTieRoot);
+      if (tieBlock !== undefined && (tree.inConditionRegion(loop, tieBlock) || tree.inBodyFrame(loop, tieBlock))) {
+        return undefined;
+      }
+      if (!lengthStable([loop], [boundTieRoot], new Set([boundTieRoot.slot]), undefined, undefined, loop.header)) return undefined;
+    }
+    // The seed: the range the loop tree states, numeric both ends and
+    // nonnegative — zero is the bare counting loop; a positive constant
+    // seed `s` is the equivalent range (`for i in s..n`), whose trap the
+    // chain spells exactly (the first out-of-range index is `max(s, len)`).
+    // A negative seed refuses: the checked spelling's first access traps
+    // on the negative index, a record the length-vs-bound chain cannot
+    // name. A non-numeric seed refuses (the seed's row read at the splice
+    // point would have to join the splice-point law — conservative).
     const enterArg = loop.enterEdge.args[rec.index];
     if (enterArg === undefined) return undefined;
     const seedRange = rangeForm(enterArg);
     if (seedRange === undefined) return undefined;
     const seedLo = formNumeric(seedRange.lo);
     const seedHi = formNumeric(seedRange.hi);
-    if (seedLo !== 0 || seedHi !== 0) return undefined;
+    if (seedLo === undefined || seedHi === undefined || seedHi !== seedLo) return undefined;
+    if (seedLo < 0 || seedLo > I32_MAX) return undefined;
+    const seedConst = seedLo;
     // The condition's own affine offset must be zero (the bare `i < n`
     // spelling) — the trap record's index word is then the length itself.
     if (rec.offset !== 0) return undefined;
@@ -908,7 +1055,10 @@ function analyzeAndRewrite(
       }
     }
     if (frameAccesses.length === 0) return undefined;
-    // The receivers: one or two, each's length stable across the window.
+    // The receivers: one or two whose windows the chain spells, each's
+    // length stable across the window. The tied receiver (the bound's own
+    // length) checks nothing — its windows are route A's, proved against
+    // the tie directly; the chain's checks are exactly the OTHER receivers.
     const byRecv = new Map<OirValue, FrameAccess[]>();
     for (const a of frameAccesses) {
       const root = rootValue(a.recv);
@@ -916,9 +1066,9 @@ function analyzeAndRewrite(
       if (list === undefined) byRecv.set(root, [a]);
       else list.push(a);
     }
-    if (byRecv.size > 2) return undefined;
     const checks: PreludeCheck[] = [];
     for (const [recv, list] of byRecv) {
+      if (boundTieRoot !== undefined && rootValue(recv) === boundTieRoot) continue;
       // The per-access receiver is a temp copy (the heap load materializes
       // inside the body); the prelude reads the BINDING's length word, so
       // judge the home, the stability and the slot at the root. The temp
@@ -933,7 +1083,7 @@ function analyzeAndRewrite(
       // every access — the same walk route A runs (the callee summaries,
       // the alias facts, the row reassignments).
       const rowSlots = new Set<number>([recvRoot.slot]);
-      if (!lengthStable([loop], [recvRoot], rowSlots, undefined, loop.header)) return undefined;
+      if (!lengthStable([loop], [recvRoot], rowSlots, undefined, undefined, loop.header)) return undefined;
       const first = list.reduce((m, a) => (a.order < m.order ? a : m), list[0]!);
       checks.push({
         recvSlot: recvRoot.slot,
@@ -945,9 +1095,24 @@ function analyzeAndRewrite(
       });
     }
     checks.sort((a, b) => a.order - b.order);
+    // Nothing rides the chain when every frame receiver is the tied one —
+    // route A governs those windows outright; a spec with no checks spells
+    // nothing. And the chain spells ONE or TWO checks — a third receiver's
+    // first-trap ordering is a decision tree the chain does not spell, so
+    // it refuses (the mixed window's tie excludes exactly one receiver, so
+    // tie + two foreign receivers still fits).
+    if (checks.length === 0) return undefined;
+    if (checks.length > 2) return undefined;
+    // A positive seed's exact chain names `max(seed, len)` per receiver;
+    // across two receivers the checked spelling's first trap orders those
+    // maxima, a decision tree this chain does not spell — refuse and keep
+    // the checks (the conservative direction is always sound).
+    if (seedConst > 0 && checks.length > 1) return undefined;
     const term = loop.branch.term;
     if (term === null || term.k !== "branch" || term.shape !== "while") return undefined;
-    return { condSlot: term.cond.slot, strict: rec.strict, checks };
+    const spec: PreludeSpec = { condSlot: term.cond.slot, strict: rec.strict, seedConst, checks };
+    if (boundLen !== undefined) spec.boundLen = boundLen;
+    return spec;
   };
 
   /** The span the check group's trap spells (the access's own site). */
@@ -1061,7 +1226,7 @@ function analyzeAndRewrite(
       const sink = enclosing.length > 0 ? enclosing[enclosing.length - 1]!.header : site.instr.block;
       const recvRoot = rootValue(site.recv);
       const rowSlots = new Set<number>([recvRoot.slot]);
-      if (!lengthStable(enclosing, [recvRoot], rowSlots, condBlock, sink)) return undefined;
+      if (!lengthStable(enclosing, [recvRoot], rowSlots, condBlock, undefined, sink)) return undefined;
       if (factsLo !== undefined && factsLo > lo) return undefined;
       const renamed = renameUnchecked(raw.func);
       if (userFns.has(renamed)) return undefined;
@@ -1072,24 +1237,88 @@ function analyzeAndRewrite(
     }
 
     // Route A / B: every contributing loop must bound its induction by the
-    // SAME receiver's length (route A), or — the sole, innermost
-    // contributor — carry the prelude (route B). The tie's gate atom is
-    // the bound's LENGTH VALUE (the len read's result — the runtime
-    // length itself), never the receiver: the cap composes against the
-    // number the condition compared.
+    // SAME receiver's length (route A — the condition caps an ascending
+    // walk, or floors a descending walk whose seed carries the length), or
+    // — the sole, innermost ascending contributor — carry the prelude
+    // (route B). The tie's gate atom is the bound's LENGTH VALUE (the len
+    // read's result — the runtime length itself), never the receiver: the
+    // cap composes against the number the condition compared.
     let prelude: PreludeSpec | undefined;
     let lenValue: OirValue | undefined;
     const capAtoms = new Set<OirValue>();
+    /** Per ascending contributor: the cap atom (the len word itself when
+     * the bound sits a constant distance below it) and that distance. */
+    const capSpecs: { atom: OirValue; k: number }[] = [];
+    /** Per descending contributor: the seed's own form — the window's top
+     * is the seed (the walk descends from it), and the seed must carry the
+     * receiver's length word. */
+    const descSeedForms: Form[] = [];
+    /** Per descending contributor: the numeric floor the condition spells
+     * (the walk's bottom, the latch's own subtraction wrap-guarded). */
+    const descFloors: number[] = [];
     for (let i = 0; i < contributors.length; i++) {
       const c = contributors[i]!;
-      if (!c.rec.ascending) return undefined; // descending caps do not compose here yet
       const boundRoot = rootValue(c.rec.bound);
+      if (!c.rec.ascending) {
+        // The descending mirror: the condition FLOORS the walk and the
+        // SEED caps it. The floor must be numeric (a symbolic floor's
+        // latch arithmetic could wrap at the i32 boundary) and the seed
+        // must carry a length word (the window's top rides the receiver's
+        // own length — `j = a.len() - 1; while 0 <= j`). The step value
+        // itself cannot break the interval — every body value sits in
+        // [floor, seed] — but the latch's own subtraction stays off the
+        // wrap boundary by the floor's headroom below.
+        const boundRange = rangeForm(boundRoot);
+        const flo = boundRange !== undefined ? formNumeric(boundRange.lo) : undefined;
+        if (flo === undefined) return undefined;
+        const floor = flo + (c.rec.strict ? 1 : 0) - c.rec.offset;
+        if (floor < I32_MIN + Math.abs(c.rec.step)) return undefined;
+        const enterArg = c.loop.enterEdge.args[c.rec.index];
+        if (enterArg === undefined) return undefined;
+        const seedForm = chaseIndex(enterArg, 0);
+        if (seedForm === undefined) return undefined;
+        let seedTied = false;
+        for (const [atom] of seedForm.atoms) {
+          if (facts.lenRecvOf(atom) !== undefined) {
+            capAtoms.add(atom);
+            seedTied = true;
+            break;
+          }
+        }
+        if (!seedTied) return undefined;
+        descSeedForms.push(seedForm);
+        descFloors.push(floor);
+        continue;
+      }
+      // The wrap-headroom law (the refuse law the generator's contract
+      // spells): a skipped step's post-step value can reach bound - 1 +
+      // step, which wraps for a symbolic bound — the interval proof does
+      // not cover it, so the check stays. Step +1 cannot wrap: the
+      // condition caps the carrier one below the bound, and +1 from there
+      // is still inside the i32 range.
+      if (c.rec.step !== 1) return undefined;
       const len = facts.lenRecvOf(boundRoot);
       if (len !== undefined) {
         if (lenValue === undefined) lenValue = len;
         else if (lenValue !== len) return undefined; // the ties must name one length
         capAtoms.add(boundRoot);
+        capSpecs.push({ atom: boundRoot, k: 0 });
         continue;
+      }
+      // The bound a constant step below the len word (the sliding window's
+      // `p < n - 4`): the same tie, the distance joins the cap's constant —
+      // the atom stays the len word itself, so the window gate's
+      // len-minus-index arithmetic still cancels.
+      const under = lenWordUnder(boundRoot);
+      if (under !== undefined) {
+        const underLen = facts.lenRecvOf(under.word);
+        if (underLen !== undefined) {
+          if (lenValue === undefined) lenValue = underLen;
+          else if (lenValue !== underLen) return undefined;
+          capAtoms.add(under.word);
+          capSpecs.push({ atom: under.word, k: under.k });
+          continue;
+        }
       }
       if (contributors.length === 1 && i === contributors.length - 1) {
         prelude = preludeSpecOf(c.loop);
@@ -1099,6 +1328,18 @@ function analyzeAndRewrite(
       return undefined;
     }
     if (prelude !== undefined && lenValue !== undefined) return undefined; // mixed shapes refuse
+    if (prelude !== undefined && descSeedForms.length > 0) return undefined; // descending never carries the chain
+    if (prelude === undefined && lenValue !== undefined && rootValue(lenValue) !== rootValue(site.recv)) {
+      // The mixed window: the sole loop's bound ties ANOTHER receiver's
+      // length — route A governs the tied receiver's sites, and this
+      // site's window rides the one-time prelude spelled against the tie
+      // (the spec carries a check for this receiver; its stability, home
+      // and splice-point laws hold there). The bare-index pin below keeps
+      // the trap record exact.
+      if (contributors.length !== 1) return undefined;
+      prelude = preludeSpecOf(contributors[0]!.loop);
+      if (prelude === undefined) return undefined;
+    }
     if (prelude !== undefined) {
       // The prelude's checks name the receivers by slot; the site must
       // walk one of them.
@@ -1109,32 +1350,70 @@ function analyzeAndRewrite(
       if ((idxForm.atoms.get(indParam) ?? 0) !== 1) return undefined;
       preludes.set(prelude.condSlot, prelude);
     } else {
-      // Route A: the tied length must be THIS site's receiver (the bound's
-      // len read walks the same object — by the bindings' identity, since a
-      // per-access receiver is a temp copy of the binding), and the length
-      // must be stable across the window.
-      if (lenValue === undefined || rootValue(lenValue) !== rootValue(site.recv)) return undefined;
+      // Route A: the length side of the window must be THIS site's
+      // receiver — the ascending cap's len word or the descending seed's
+      // len word (by the bindings' identity, since a per-access receiver
+      // is a temp copy of the binding) — and the length must be stable
+      // across the window.
+      if (lenValue !== undefined) {
+        if (rootValue(lenValue) !== rootValue(site.recv)) return undefined;
+      } else if (descSeedForms.length > 0) {
+        for (const seedForm of descSeedForms) {
+          let tied = false;
+          for (const [atom] of seedForm.atoms) {
+            const seedRecv = facts.lenRecvOf(atom);
+            if (seedRecv !== undefined && rootValue(seedRecv) === rootValue(site.recv)) {
+              tied = true;
+              break;
+            }
+          }
+          if (!tied) return undefined;
+        }
+      } else {
+        return undefined;
+      }
       const recvRoot = rootValue(site.recv);
-      const boundBlock = defBlockOf(rootValue(contributors[0]!.rec.bound));
+      // The stability stretch starts at the length read's own def — the
+      // len word when the bound (or the descending seed) sat a constant
+      // below it (its def is the earlier block, so the walk covers the
+      // stretch the subtraction added).
+      const seedLenAtom =
+        descSeedForms[0] !== undefined
+          ? [...descSeedForms[0]!.atoms.keys()].find((a) => facts.lenRecvOf(a) !== undefined)
+          : undefined;
+      const capAtom = capSpecs[0]?.atom ?? seedLenAtom ?? rootValue(contributors[0]!.rec.bound);
+      const boundBlock = defBlockOf(capAtom);
+      const capInstr = capAtom.kind === "instr" ? capAtom.instr : undefined;
       const sink = contributors[contributors.length - 1]!.loop.header;
       const rowSlots = new Set<number>([recvRoot.slot]);
-      if (!lengthStable(contributors.map((c) => c.loop), [recvRoot], rowSlots, boundBlock, sink)) return undefined;
+      if (!lengthStable(contributors.map((c) => c.loop), [recvRoot], rowSlots, boundBlock, capInstr, sink)) {
+        return undefined;
+      }
     }
 
     // The symbolic gate: high end `1*lenValue + c` with `c <= -width`,
-    // low end numeric >= 0. (The prelude route needs no length atom: its
+    // low end numeric >= 0. Ascending contributors seed the low end from
+    // their numeric enter values and cap the high end at the condition's
+    // length; descending contributors floor the low end at the condition's
+    // numeric bound and cap the high end at the seed itself (the walk
+    // descends from it). (The prelude route needs no length atom: its
     // runtime check is the gate — but its index is pinned to the bare
     // induction.)
     let lo = idxForm.const;
-    for (const c of contributors) {
-      const enterArg = c.loop.enterEdge.args[c.rec.index];
-      if (enterArg === undefined) return undefined;
-      const seed = rangeForm(enterArg);
-      if (seed === undefined) return undefined;
-      const seedLo = formNumeric(seed.lo);
-      const seedHi = formNumeric(seed.hi);
-      if (seedLo === undefined || seedHi !== seedLo) return undefined;
-      lo += seedLo * c.coef;
+    for (let i = 0; i < contributors.length; i++) {
+      const c = contributors[i]!;
+      if (c.rec.ascending) {
+        const enterArg = c.loop.enterEdge.args[c.rec.index];
+        if (enterArg === undefined) return undefined;
+        const seed = rangeForm(enterArg);
+        if (seed === undefined) return undefined;
+        const seedLo = formNumeric(seed.lo);
+        const seedHi = formNumeric(seed.hi);
+        if (seedLo === undefined || seedHi !== seedLo) return undefined;
+        lo += seedLo * c.coef;
+      } else {
+        lo += descFloors[i]! * c.coef;
+      }
     }
     for (const r of rest) {
       const n = formNumeric(r.lo);
@@ -1145,14 +1424,31 @@ function analyzeAndRewrite(
 
     if (prelude === undefined) {
       let hi: Form = formConst(idxForm.const);
-      for (const c of contributors) {
-        // The pre-step cap, over the bound's own length value: ascending
-        // strict `v <= bound - offset - 1`, inclusive `v <= bound - offset`.
-        const boundRoot = rootValue(c.rec.bound);
-        const cap = formAdd({ atoms: new Map([[boundRoot, 1]]), const: 0 }, formConst(-c.rec.offset - (c.rec.strict ? 1 : 0)));
-        const scaled = formScale(cap, c.coef);
-        if (scaled === undefined) return undefined;
-        hi = formAdd(hi, scaled);
+      let capIdx = 0;
+      for (let i = 0; i < contributors.length; i++) {
+        const c = contributors[i]!;
+        if (c.rec.ascending) {
+          const spec = capSpecs[capIdx++]!;
+          // The pre-step cap, over the bound's own length value: ascending
+          // strict `v <= bound - offset - 1`, inclusive `v <= bound - offset`.
+          // The bound's own constant distance below the len word (the sliding
+          // window's -4) rides the cap's constant, keeping the atom the len
+          // word itself — the window gate's len-minus-index cancellation.
+          const cap = formAdd(
+            { atoms: new Map([[spec.atom, 1]]), const: 0 },
+            formConst(-spec.k - c.rec.offset - (c.rec.strict ? 1 : 0)),
+          );
+          const scaled = formScale(cap, c.coef);
+          if (scaled === undefined) return undefined;
+          hi = formAdd(hi, scaled);
+        } else {
+          // The descending seed IS the window's top: the seed's own form
+          // (the receiver's len word one constant below it, for `j =
+          // a.len() - 1`) scales by the index coefficient unchanged.
+          const scaled = formScale(descSeedForms[i]!, c.coef);
+          if (scaled === undefined) return undefined;
+          hi = formAdd(hi, scaled);
+        }
       }
       for (const r of rest) hi = formAdd(hi, r.hi);
       const atoms = new Map(hi.atoms);
@@ -1224,8 +1520,16 @@ function analyzeAndRewrite(
         // same view binding — by the chased root rows' slots (a per-access
         // read rides a materialized group-row COPY of the binding), which
         // the row-stability gate below holds honest (no reassignment of
-        // either row).
-        if (rootValue(len).slot !== rootValue(group.row).slot) return false;
+        // either row). A tie naming ANOTHER row is the mixed window: this
+        // group's window rides the one-time prelude spelled against the
+        // tie (sole innermost contributor only — the bare-index pin below
+        // keeps the trap record exact).
+        if (rootValue(len).slot !== rootValue(group.row).slot) {
+          if (contributors.length !== 1) return false;
+          prelude = preludeSpecOf(c.loop);
+          if (prelude === undefined) return false;
+          continue;
+        }
         if (lenWord === undefined) lenWord = group.lenWord;
         continue;
       }
@@ -1278,13 +1582,30 @@ function analyzeAndRewrite(
       const coef = atoms.get(lenWord!) ?? 0;
       if (coef !== 1 || hi.const >= 0) return false;
       // The row's stability: no reassignment of the view binding across
-      // the window (the len word would change under the walk).
-      const boundBlock = defBlockOf(rootValue(contributors[0]!.rec.bound));
+      // the window (the len word would change under the walk). The stretch
+      // starts at the tie's own length read.
+      const boundRoot = rootValue(contributors[0]!.rec.bound);
+      const boundBlock = defBlockOf(boundRoot);
+      const boundInstr = boundRoot.kind === "instr" ? boundRoot.instr : undefined;
       const sink = contributors[contributors.length - 1]!.loop.header;
       const rowSlots = new Set<number>([rootValue(group.row).slot]);
-      if (!lengthStable(contributors.map((c) => c.loop), [], rowSlots, boundBlock, sink)) return false;
+      if (!lengthStable(contributors.map((c) => c.loop), [], rowSlots, boundBlock, boundInstr, sink)) return false;
     }
     if (factsLo !== undefined && factsLo > lo) return false;
+    // The splice-point law: a prelude-carried group's checks may delete
+    // only when the prelude CAN spell — every receiver row holds its
+    // loop-entry value before the loop. A body-homed carrier (the
+    // guarded-rebind join's spelling) initializes inside the body's arms,
+    // so its prelude read would spell against a fresh row (the RC balance
+    // verifier's dup-before-init); the group keeps its checks. The
+    // len-word-gated groups (no prelude) splice nothing and stay.
+    if (prelude !== undefined) {
+      const mirWhile = mirWhileByCond.get(prelude.condSlot);
+      if (mirWhile === undefined) return false;
+      for (const c of prelude.checks) {
+        if (!rowWrittenBefore(fn, mirWhile, c.recvSlot)) return false;
+      }
+    }
     deletableGroups.add(group.branchBlock);
     return true;
   };
@@ -1412,7 +1733,20 @@ interface PreludeSpec {
    * bounds when `len <= bound` (the inclusive loop runs iteration
    * `bound`, where the index equals the length). */
   strict: boolean;
+  /** The induction's constant seed — the range the loop tree states. Zero
+   * spells the bare-counter chain (one compare, the first out-of-range
+   * index is the length itself); a positive seed `s` spells the
+   * two-compare chain that names `max(s, len)` as the first out-of-range
+   * index, exactly what the checked spelling traps on. */
+  seedConst: number;
   checks: PreludeCheck[];
+  /** The mixed window's bound: the loop's own condition ties ANOTHER
+   * receiver's length (`i < a.len()`, the tie's constant distance below
+   * the len word included), and the condition-region def re-executes per
+   * iteration — the chain spells its own one-time read of that receiver
+   * (minus the distance) instead of naming a slot. Undefined when the
+   * bound rides a slot or a constant. */
+  boundLen?: { recvSlot: number; lenKind: "call" | "groupGet"; dist: number };
 }
 
 interface PreludeCheck {
@@ -1434,6 +1768,72 @@ interface PreludeCheck {
  * condition names one def and each def one slot, so a slot names at most
  * one loop (a collision refuses every spec — never a wrong insertion).
  */
+/** Whether one row is WRITTEN anywhere on the execution path before one
+ * `while` node: the prefixes of every list containing it, root first —
+ * a write in a sibling arm or a past loop's body never dominates the
+ * node, and the walk counts only what the prefixes spell. A write is
+ * any producer's own dst row (the def's value identity: the row the
+ * hoist's plan pins for an instruction value IS its defining
+ * instruction's dst, so the def preceding the node in domination order
+ * answers yes) plus a declare-with-init; a bare declare writes nothing.
+ * The pre-loop splices (this pass's check-group prelude, the hoist's
+ * header reads) read their receiver rows at the splice point, and a
+ * BODY-homed carrier — the guarded-rebind join's spelling, whose
+ * carrier initializes inside the body's arms — has a fresh row there.
+ * Reading it would spell the splice against a zero (the shape the RC
+ * balance verifier refuses as dup-before-init), so the splicers ask
+ * this first and stand down. */
+export function rowWrittenBefore(fn: IrFunc, whileNode: IrInstr, row: number): boolean {
+  // A parameter row is initialized by the calling ABI before any body
+  // instruction runs — the walk finds no store for it and would wrongly
+  // refuse.
+  if (fn.locals.find((l) => l.index === row)?.isParam) return true;
+  const body = fn.body;
+  const writes = (list: IrInstr[], from: number, to: number): boolean => {
+    for (let i = from; i < to; i++) {
+      const ins = list[i]!;
+      // Every producer kind writes its own dst row (binop, dup, loadField,
+      // const, the call's optional result, ... storeLocal included); a
+      // declare with an init consumes the init into the row, a bare declare
+      // writes nothing.
+      const d = (ins as { dst?: unknown }).dst;
+      if (typeof d === "number" && d === row) return true;
+      if (ins.k === "declareLocal" && ins.local === row && ins.init !== undefined) return true;
+    }
+    return false;
+  };
+  const walk = (list: IrInstr[], path: { list: IrInstr[]; at: number }[]): boolean => {
+    for (let i = 0; i < list.length; i++) {
+      const instr = list[i]!;
+      if (instr === whileNode) {
+        for (const f of path) {
+          if (writes(f.list, 0, f.at)) return true;
+        }
+        return writes(list, 0, i);
+      }
+      if (instr.k === "if") {
+        if (walk(instr.then, [...path, { list, at: i }])) return true;
+        if (walk(instr.else, [...path, { list, at: i }])) return true;
+      } else if (instr.k === "while") {
+        if (walk(instr.condInstrs, [...path, { list, at: i }])) return true;
+        if (walk(instr.body, [...path, { list, at: i }])) return true;
+      } else if (instr.k === "switch") {
+        // Arms are exclusive: only the arm holding the node is on its path,
+        // and a sibling arm's writes never dominate it — the descent treats
+        // each arm as its own walk with the same prefix frame.
+        for (const c of instr.cases) {
+          if (walk(c.body, [...path, { list, at: i }])) return true;
+        }
+        if (walk(instr.fallback, [...path, { list, at: i }])) return true;
+      } else if (instr.k === "blockScope") {
+        if (walk(instr.body, [...path, { list, at: i }])) return true;
+      }
+    }
+    return false;
+  };
+  return walk(body, []);
+}
+
 function insertPreludes(fn: IrFunc, specs: PreludeSpec[]): number {
   if (specs.length === 0) return 0;
   const byCondSlot = new Map<number, PreludeSpec>();
@@ -1467,7 +1867,16 @@ function insertPreludes(fn: IrFunc, specs: PreludeSpec[]): number {
       const instr = list[i]!;
       if (instr.k === "while") {
         const spec = byCondSlot.get(instr.cond);
-        if (spec !== undefined) {
+        // The splice-point law: the prelude reads the receivers before the
+        // loop, so every one of them must already hold its loop-entry value
+        // there. A body-homed carrier (the guarded-rebind join's spelling)
+        // initializes inside the body; its prelude stands down and the
+        // checks stay in-loop.
+        if (
+          spec !== undefined &&
+          spec.checks.every((c) => rowWrittenBefore(fn, instr, c.recvSlot)) &&
+          (spec.boundLen === undefined || rowWrittenBefore(fn, instr, spec.boundLen.recvSlot))
+        ) {
           const pre = spellPrelude(spec, fresh);
           list.splice(i, 0, ...pre);
           i += pre.length;
@@ -1510,7 +1919,40 @@ function spellPrelude(spec: PreludeSpec, fresh: (name: string) => number): IrIns
     }
     return { tL, check: c };
   });
+  // The mixed window's bound: one fresh length read of the tied receiver
+  // (the loop's condition re-reads it per iteration; the chain compares
+  // against the same value once), minus the tie's constant distance below
+  // the len word. Spelled once per spec — every check compares the same
+  // temp.
+  let boundTempMemo: number | undefined;
   const boundOf = (check: PreludeCheck): number => {
+    if (spec.boundLen !== undefined) {
+      if (boundTempMemo !== undefined) return boundTempMemo;
+      const tR = fresh("brecv");
+      const tB = fresh("bnd");
+      if (spec.boundLen.lenKind === "groupGet") {
+        out.push({ k: "groupGet", dst: tB, src: spec.boundLen.recvSlot, member: 2, wasm: "i32" });
+      } else {
+        out.push({ k: "loadLocal", dst: tR, src: spec.boundLen.recvSlot, wasm: "i32" });
+        out.push({ k: "call", dst: tB, func: "rho_array_len", args: [tR] });
+      }
+      if (spec.boundLen.dist > 0) {
+        const tD = fresh("bdst");
+        const tS = fresh("bsub");
+        out.push({ k: "const", dst: tD, wasm: "i32", value: spec.boundLen.dist });
+        out.push({ k: "binop", dst: tS, op: "sub", wasm: "i32", lhs: tB, rhs: tD });
+        boundTempMemo = tS;
+      } else if (spec.boundLen.dist < 0) {
+        const tD = fresh("bdst");
+        const tS = fresh("badd");
+        out.push({ k: "const", dst: tD, wasm: "i32", value: -spec.boundLen.dist });
+        out.push({ k: "binop", dst: tS, op: "add", wasm: "i32", lhs: tB, rhs: tD });
+        boundTempMemo = tS;
+      } else {
+        boundTempMemo = tB;
+      }
+      return boundTempMemo;
+    }
     if (check.boundConst !== undefined) {
       const tB = fresh("bnd");
       out.push({ k: "const", dst: tB, wasm: "i32", value: check.boundConst });
@@ -1518,9 +1960,12 @@ function spellPrelude(spec: PreludeSpec, fresh: (name: string) => number): IrIns
     }
     return check.boundSlot!;
   };
-  // The trap arm for one receiver: (kind 1, len, len, span, 0, 0) — the
-  // checked spelling's own record for a bare counter seeded at 0.
-  const trapArm = (tL: number, check: PreludeCheck): IrInstr[] => {
+  // The trap arm for one receiver: (kind 1, index, len, span, 0, 0) — the
+  // checked spelling's own record. A bare counter seeded at 0 traps with
+  // the index word the length itself; a positive seed `s` traps with
+  // `max(s, len)` — the seed when the walk starts past the length, the
+  // length otherwise.
+  const trapArm = (tI: number, tL: number, check: PreludeCheck): IrInstr[] => {
     const k1 = fresh("kind");
     const kS = fresh("span");
     const z0 = fresh("zero");
@@ -1528,16 +1973,42 @@ function spellPrelude(spec: PreludeSpec, fresh: (name: string) => number): IrIns
       { k: "const", dst: k1, wasm: "i32", value: TRAP_KIND_INDEX_OOB },
       { k: "const", dst: kS, wasm: "i32", value: check.spanStart },
       { k: "const", dst: z0, wasm: "i32", value: 0 },
-      { k: "call", func: "__rho_trap", args: [k1, tL, tL, kS, z0, z0] },
+      { k: "call", func: "__rho_trap", args: [k1, tI, tL, kS, z0, z0] },
     ];
   };
   const cmpOp = spec.strict ? "lt" : "le";
   if (spec.checks.length === 1) {
     const { tL, check } = lens[0]!;
     const tB = boundOf(check);
+    if (spec.seedConst > 0) {
+      // The equivalent range `s..bound` (or `s..=bound`): the checked
+      // spelling's first out-of-range access is at `max(s, len)`, so the
+      // chain decides exactly that — when the length sits below the seed
+      // the first access itself is out of range (record index = the
+      // seed); otherwise the walk reaches the length (record index = the
+      // length). Both trap conditions ride the bound compare's own shape,
+      // and the seed-vs-length branch never traps unless the bound
+      // compare holds, so an empty range (`bound <= max(s, len)`) never
+      // traps — exactly the checked spelling's answer.
+      const tS = fresh("seed");
+      out.push({ k: "const", dst: tS, wasm: "i32", value: spec.seedConst });
+      const tLs = fresh("cmpLs");
+      out.push({ k: "binop", dst: tLs, op: "lt", wasm: "i32", lhs: tL, rhs: tS });
+      const tC = fresh("cmpSeed");
+      out.push({ k: "binop", dst: tC, op: cmpOp, wasm: "i32", lhs: tS, rhs: tB });
+      const tC2 = fresh("cmp");
+      out.push({ k: "binop", dst: tC2, op: cmpOp, wasm: "i32", lhs: tL, rhs: tB });
+      out.push({
+        k: "if",
+        cond: tLs,
+        then: [{ k: "if", cond: tC, then: trapArm(tS, tL, check), else: [] }],
+        else: [{ k: "if", cond: tC2, then: trapArm(tL, tL, check), else: [] }],
+      });
+      return out;
+    }
     const tC = fresh("cmp");
     out.push({ k: "binop", dst: tC, op: cmpOp, wasm: "i32", lhs: tL, rhs: tB });
-    out.push({ k: "if", cond: tC, then: trapArm(tL, check), else: [] });
+    out.push({ k: "if", cond: tC, then: trapArm(tL, tL, check), else: [] });
     return out;
   }
   // Two receivers: the decision chain the checked spelling's execution
@@ -1558,11 +2029,11 @@ function spellPrelude(spec: PreludeSpec, fresh: (name: string) => number): IrIns
   const bothArm = (): IrInstr[] => {
     const d1 = fresh("lt");
     const d2 = fresh("gt");
-    const innerTie = trapArm(a.tL, { ...a.check, spanStart: tieSpan });
+    const innerTie = trapArm(a.tL, a.tL, { ...a.check, spanStart: tieSpan });
     return [
       { k: "binop", dst: d1, op: "lt", wasm: "i32", lhs: a.tL, rhs: b.tL },
       { k: "binop", dst: d2, op: "gt", wasm: "i32", lhs: a.tL, rhs: b.tL },
-      { k: "if", cond: d1, then: trapArm(a.tL, a.check), else: [{ k: "if", cond: d2, then: trapArm(b.tL, b.check), else: innerTie }] },
+      { k: "if", cond: d1, then: trapArm(a.tL, a.tL, a.check), else: [{ k: "if", cond: d2, then: trapArm(b.tL, b.tL, b.check), else: innerTie }] },
     ];
   };
   out.push({
@@ -1570,7 +2041,7 @@ function spellPrelude(spec: PreludeSpec, fresh: (name: string) => number): IrIns
     cond: cBoth,
     then: bothArm(),
     else: [
-      { k: "if", cond: cA, then: trapArm(a.tL, a.check), else: [{ k: "if", cond: cB, then: trapArm(b.tL, b.check), else: [] }] },
+      { k: "if", cond: cA, then: trapArm(a.tL, a.tL, a.check), else: [{ k: "if", cond: cB, then: trapArm(b.tL, b.tL, b.check), else: [] }] },
     ],
   });
   return out;

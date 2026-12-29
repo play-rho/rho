@@ -121,6 +121,164 @@ fn main() -> i32 {
   0
 }`;
 
+/** The equivalent range the loop tree states: the induction's seed is a
+ * positive constant (`for i in s..n`). The prelude's chain names
+ * `max(s, len)` as the first out-of-range index; the accesses rename
+ * under it. The `len` parameter of the builder places the breach cases:
+ * seed 2 over len 1 traps at the seed itself; over len 4 at the length. */
+const SEED_FILL = (len: number, n: number): string => `fn fill(mut y: Array[i32], n: i32) -> i32 {
+  for i in 2..n {
+    y[i] = i * 2;
+  }
+  y.get(0)
+}
+
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(${len}, 0);
+  println("before");
+  print(fill(a, ${n}));
+  println("after");
+  0
+}`;
+
+/** The seeded while spelling: the same equivalent range the tree states,
+ * written by hand. */
+const SEED_WHILE = (len: number, n: number): string => `fn sumFrom(y: Array[i32], n: i32) -> i32 {
+  let mut s = 0;
+  let mut i = 2;
+  while i < n {
+    s += y.get(i);
+    i += 1;
+  }
+  s
+}
+
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(${len}, 1);
+  println("before");
+  print(sumFrom(a, ${n}));
+  println("after");
+  0
+}`;
+
+/** The seeded inclusive range: `2..=n` runs iteration `n`, where the
+ * inclusive bound's own compare (`le`) decides. */
+const SEED_INCLUSIVE = (len: number, n: number): string => `fn fill(mut y: Array[i32], n: i32) -> i32 {
+  for i in 2..=n {
+    y[i] = i * 2;
+  }
+  y.get(0)
+}
+
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(${len}, 0);
+  println("before");
+  print(fill(a, ${n}));
+  println("after");
+  0
+}`;
+
+/** Two receivers over a seeded range: the checked spelling's first trap
+ * orders the receivers' `max(seed, len)` values — a decision tree the
+ * prelude does not spell, so the whole loop keeps its checks. */
+const SEED_TWO_RECV = `fn kernel(mut y: Array[f32], x: Array[f32], a: f32, n: i32) {
+  let mut i = 2;
+  while i < n {
+    y[i] = y[i] + a * x[i];
+    i += 1;
+  }
+}
+
+fn main() -> i32 {
+  let mut y: Array[f32] = Array.new(8, 1.0);
+  let x: Array[f32] = Array.new(8, 2.0);
+  kernel(y, x, 0.5, 8);
+  print(y.get(2));
+  0
+}`;
+
+/** The bound written inside the body: the condition's operand re-executes
+ * per iteration, so no pre-entry snapshot proves it — checks stay. */
+const BODY_BOUND = `fn shrinkBound(mut a: Array[i32], mut n: i32) -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  while i < n {
+    s += a.get(i);
+    n -= 1;
+    i += 1;
+  }
+  s
+}
+
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(8, 1);
+  print(shrinkBound(a, 4));
+  0
+}`;
+
+/** A non-monotone induction: the latch's step depends on a body
+ * condition (two different hand-offs), so no single range states the
+ * walk — checks stay. */
+const COND_STEP = `fn wobble(mut a: Array[i32], n: i32) -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  while i < n {
+    s += a.get(i);
+    if s > 1000 { i += 2; } else { i += 1; }
+  }
+  s
+}
+
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(8, 1);
+  print(wobble(a, 4));
+  0
+}`;
+
+/** A negative seed: the checked spelling's first access traps on the
+ * negative index itself, a record the length-vs-bound chain cannot
+ * name — checks stay. */
+const NEG_SEED = `fn walk(mut a: Array[i32], n: i32) -> i32 {
+  let mut s = 0;
+  let mut i = -2;
+  while i < n {
+    s += a.get(i);
+    i += 1;
+  }
+  s
+}
+
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(8, 1);
+  print(walk(a, 4));
+  0
+}`;
+
+/** An alias handed to a shrinking callee inside a parameter-bounded
+ * loop: the prelude's length read must still hold at every access, and
+ * the callee's summary refuses — checks stay, the loop traps past the
+ * shrunk length exactly where the checked spelling traps. */
+const ALIAS_SEED = `fn shrink(mut b: Array[i32]) {
+  b.pop();
+}
+
+fn walk(a: Array[i32], alias: Array[i32], n: i32) -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  while i < n {
+    shrink(alias);
+    s += a.get(i);
+    i += 1;
+  }
+  s
+}
+
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(4, 7);
+  print(walk(a, a, 8));
+  0
+}`;
+
 /** The prelude's exact-trap witness: the second call over-runs the array
  * (n = 9 over len = 4) — the checked spelling runs iterations 0..3
  * (their prints are the observable) and traps at the first out-of-range
@@ -331,10 +489,12 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
     const module = oir.ir!;
     assert.ok(countAll(module, "__rho_trap") >= 1, "the prelude's guard trap is spelled");
     assert.ok(countAll(module, "rho_array_get_unchecked") >= 1, "the bounded accesses renamed");
-    // The in-range runs agree with the legacy oracle.
-    const legacy = compile(PARAM_BOUND, { opt: "speed" });
-    assert.equal(legacy.ok, true);
-    const a = await runModule(legacy.wasm!);
+    // The in-range runs agree with the checked oracle: since the flip one
+    // pipeline builds both sides, so the oracle is the `opt: "none"` twin
+    // — no pass runs there and every access keeps its checked helper.
+    const oracle = compile(PARAM_BOUND, { opt: "none" });
+    assert.equal(oracle.ok, true);
+    const a = await runModule(oracle.wasm!);
     const b = await runModule(oir.wasm!);
     assert.equal(a.out, b.out);
     assert.equal(a.status, b.status);
@@ -342,11 +502,11 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
   });
 
   it("the prelude's trap preserves the exact first-trapping-site law: same stdout, same record words", async () => {
-    const legacy = compile(PARAM_TRAP, { opt: "speed" });
-    assert.equal(legacy.ok, true);
+    const oracle = compile(PARAM_TRAP, { opt: "none" });
+    assert.equal(oracle.ok, true);
     const oir = compile(PARAM_TRAP, { opt: "speed" });
     assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
-    const a = await runModule(legacy.wasm!);
+    const a = await runModule(oracle.wasm!);
     const b = await runModule(oir.wasm!);
     assert.equal(a.ended, "trap");
     assert.equal(b.ended, "trap");
@@ -357,11 +517,11 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
   });
 
   it("the two-receiver prelude reproduces the checked spelling's first trap (the min-length decision)", async () => {
-    const legacy = compile(KERNEL_TRAP, { opt: "speed" });
-    assert.equal(legacy.ok, true);
+    const oracle = compile(KERNEL_TRAP, { opt: "none" });
+    assert.equal(oracle.ok, true);
     const oir = compile(KERNEL_TRAP, { opt: "speed" });
     assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
-    const a = await runModule(legacy.wasm!);
+    const a = await runModule(oracle.wasm!);
     const b = await runModule(oir.wasm!);
     assert.equal(a.ended, "trap");
     assert.equal(b.ended, "trap");
@@ -372,9 +532,9 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
   it("a site the step redefined the carrier before keeps its check (the pre-step law's substrate spelling)", async () => {
     const oir = compile(POST_STEP, { opt: "speed" });
     assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
-    const legacy = compile(POST_STEP, { opt: "speed" });
-    assert.equal(legacy.ok, true);
-    const a = await runModule(legacy.wasm!);
+    const oracle = compile(POST_STEP, { opt: "none" });
+    assert.equal(oracle.ok, true);
+    const a = await runModule(oracle.wasm!);
     const b = await runModule(oir.wasm!);
     assert.equal(a.out, b.out);
     assert.equal(a.ended, b.ended);
@@ -399,11 +559,11 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
     // spells no trap of its own, its check stays the runtime call's.
     const sumStrided = oir.ir!.funcs.find((f) => f.name === "sumStrided")!;
     assert.equal(countCalls(sumStrided, "__rho_trap"), 0, "no prelude trap is spelled in the strided walk");
-    // In range the walk answers the legacy oracle's sums; out of range it
+    // In range the walk answers the checked oracle's sums; out of range it
     // traps where the oracle traps, with the same record.
-    const legacy = compile(STRIDED, { opt: "speed" });
-    assert.equal(legacy.ok, true);
-    const a = await runModule(legacy.wasm!);
+    const oracle = compile(STRIDED, { opt: "none" });
+    assert.equal(oracle.ok, true);
+    const a = await runModule(oracle.wasm!);
     const b = await runModule(oir.wasm!);
     assert.equal(a.out, b.out, "the kept checks answer the oracle's sums");
     assert.equal(a.ended, b.ended);
@@ -411,11 +571,11 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
   });
 
   it("the slice view's inline check group deletes and the walk answers identically", async () => {
-    const legacy = compile(SLICE_WALK, { opt: "speed" });
-    assert.equal(legacy.ok, true);
+    const oracle = compile(SLICE_WALK, { opt: "none" });
+    assert.equal(oracle.ok, true);
     const oir = compile(SLICE_WALK, { opt: "speed" });
     assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
-    const a = await runModule(legacy.wasm!);
+    const a = await runModule(oracle.wasm!);
     const b = await runModule(oir.wasm!);
     assert.equal(a.out, b.out);
     assert.equal(b.live, 0);
@@ -448,9 +608,9 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
       })(),
     );
     assert.ok(!all.includes("_safe"), "the checked fixed-array helper is gone");
-    const legacy = compile(FIXED_WALK, { opt: "speed" });
-    assert.equal(legacy.ok, true);
-    const a = await runModule(legacy.wasm!);
+    const oracle = compile(FIXED_WALK, { opt: "none" });
+    assert.equal(oracle.ok, true);
+    const a = await runModule(oracle.wasm!);
     const b = await runModule(oir.wasm!);
     assert.equal(a.out, b.out);
     assert.equal(b.live, 0);
@@ -475,11 +635,179 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
     // The bound is a constant and the break refuses the prelude; the get's
     // index is the bare counter but the loop's proof needs the guard —
     // either way the site stays checked and the run is exact.
-    const legacy = compile(src, { opt: "speed" });
-    const a = await runModule(legacy.wasm!);
+    const oracle = compile(src, { opt: "none" });
+    const a = await runModule(oracle.wasm!);
     const b = await runModule(oir.wasm!);
     assert.equal(a.out, b.out);
     assert.equal(b.live, 0);
+  });
+});
+
+describe("oir-bounds: the equivalent-range prelude (the loop tree's stated seed)", () => {
+  it("a nonzero constant seed gains the prelude and renames, both spellings (the equivalent-range law)", async () => {
+    // The for-range sugar and the hand-written while — the same stated
+    // range `2..n`: the seeded chain spells once before the loop and the
+    // bare-counter accesses rename. The checked twin at `opt: "none"` is
+    // the IR the cure removes: the same access spelled checked there.
+    for (const [name, src, fnName, helper] of [
+      ["for-range", SEED_FILL(16, 16), "fill", "rho_array_set_unchecked"],
+      ["while", SEED_WHILE(16, 16), "sumFrom", "rho_array_get_unchecked"],
+    ] as const) {
+      const none = compile(src, { opt: "none" });
+      assert.equal(none.ok, true, JSON.stringify(none.diagnostics));
+      const noneFn = none.ir!.funcs.find((f) => f.name === fnName)!;
+      assert.equal(countCalls(noneFn, helper.replace("_unchecked", "")), 1, `${name}: the checked helper at opt none (checks present)`);
+      assert.equal(countCalls(noneFn, helper), 0, `${name}: nothing elided at opt none`);
+
+      const speed = compile(src, { opt: "speed" });
+      assert.equal(speed.ok, true, JSON.stringify(speed.diagnostics));
+      const fn = speed.ir!.funcs.find((f) => f.name === fnName)!;
+      assert.equal(countCalls(fn, helper), 1, `${name}: the access renamed (checks elided)`);
+      assert.equal(countCalls(fn, helper.replace("_unchecked", "")), 0, `${name}: no checked site stays`);
+      assert.ok(countCalls(fn, "__rho_trap") >= 1, `${name}: the seeded prelude's guard trap is spelled`);
+      // The in-range run answers the checked oracle byte for byte.
+      const a = await runModule(none.wasm!);
+      const b = await runModule(speed.wasm!);
+      assert.equal(a.ended, "returned", name);
+      assert.equal(b.ended, "returned", name);
+      assert.equal(a.out, b.out, `${name}: stdout bytes identical`);
+      assert.equal(a.status, b.status, name);
+      assert.equal(b.live, 0, `${name}: leak-free`);
+    }
+  });
+
+  it("the seeded prelude's trap names the seed when the walk starts past the length", async () => {
+    // len 1, seed 2, bound 9: the checked spelling's first access (i = 2)
+    // is already out of range and the record's index word is the seed.
+    const oracle = compile(SEED_FILL(1, 9), { opt: "none" });
+    const speed = compile(SEED_FILL(1, 9), { opt: "speed" });
+    assert.equal(oracle.ok, true);
+    assert.equal(speed.ok, true, JSON.stringify(speed.diagnostics));
+    const a = await runModule(oracle.wasm!);
+    const b = await runModule(speed.wasm!);
+    assert.equal(a.ended, "trap");
+    assert.equal(b.ended, "trap");
+    assert.equal(a.out, b.out, "the pre-trap stdout agrees bit for bit");
+    assert.deepEqual(b.record, a.record, "the trap record's words agree");
+    assert.equal(b.record![1], 2, "the index word is the seed itself");
+    assert.equal(b.record![2], 1, "the length word is the receiver's length");
+    assert.equal(b.record![0], 1, "the kind word is the dense-index trap");
+  });
+
+  it("the seeded prelude's trap names the length when the walk reaches it (both spellings, inclusive too)", async () => {
+    // len 4, seed 2, bound 9: iterations 2..3 run in range (invisible —
+    // the qualifying body), the first out-of-range access is i = 4.
+    for (const [name, src] of [
+      ["for-range", SEED_FILL(4, 9)],
+      ["while", SEED_WHILE(4, 9)],
+      ["inclusive", SEED_INCLUSIVE(4, 9)],
+    ] as const) {
+      const oracle = compile(src, { opt: "none" });
+      const speed = compile(src, { opt: "speed" });
+      assert.equal(oracle.ok, true);
+      assert.equal(speed.ok, true, JSON.stringify(speed.diagnostics));
+      const a = await runModule(oracle.wasm!);
+      const b = await runModule(speed.wasm!);
+      assert.equal(a.ended, "trap", name);
+      assert.equal(b.ended, "trap", name);
+      assert.equal(a.out, b.out, `${name}: pre-trap stdout agrees`);
+      assert.deepEqual(b.record, a.record, `${name}: record agrees word for word`);
+      assert.equal(b.record![1], 4, `${name}: the index word is the length`);
+      assert.equal(b.record![2], 4, `${name}: the length word is the receiver's length`);
+    }
+  });
+
+  it("an empty seeded range never traps: the chain's both arms stay silent (differential identity)", async () => {
+    // bound == seed, bound < seed, bound == len, len < seed with bound
+    // below the seed: the checked spelling runs nothing (or nothing out
+    // of range) and neither chain arm may fire.
+    const cases: [string, string][] = [
+      ["bound == seed", SEED_FILL(4, 2)],
+      ["bound < seed", SEED_FILL(4, 1)],
+      ["bound == len", SEED_FILL(4, 4)],
+      ["len < seed, bound == seed", SEED_FILL(1, 2)],
+      ["len < seed, bound <= seed (while)", SEED_WHILE(1, 2)],
+      ["inclusive empty", SEED_INCLUSIVE(4, 1)],
+    ];
+    for (const [name, src] of cases) {
+      const oracle = compile(src, { opt: "none" });
+      const speed = compile(src, { opt: "speed" });
+      assert.equal(oracle.ok, true);
+      assert.equal(speed.ok, true, JSON.stringify(speed.diagnostics));
+      const a = await runModule(oracle.wasm!);
+      const b = await runModule(speed.wasm!);
+      assert.equal(a.ended, "returned", `${name}: the oracle returns`);
+      assert.equal(b.ended, "returned", `${name}: no trap through the seeded chain`);
+      assert.equal(a.out, b.out, `${name}: stdout bytes identical`);
+      assert.equal(a.status, b.status, name);
+      assert.equal(b.live, 0, `${name}: leak-free`);
+    }
+  });
+
+  it("the seeded prelude refuses where the chain cannot spell: checks stay, runs stay exact", async () => {
+    // Two receivers over a seeded range (the maxima's ordering is a
+    // decision tree the chain does not spell), the bound written inside
+    // the body, a non-monotone induction, a negative seed, and an
+    // alias handed to a shrinking callee — every one keeps its checked
+    // helper and answers the checked oracle's run (bytes, traps, live
+    // objects), the trap cases record for record.
+    const cases: [string, string, string][] = [
+      ["two receivers", SEED_TWO_RECV, "kernel"],
+      ["body-written bound", BODY_BOUND, "shrinkBound"],
+      ["non-monotone induction", COND_STEP, "wobble"],
+      ["negative seed", NEG_SEED, "walk"],
+      ["aliased shrink", ALIAS_SEED, "walk"],
+    ];
+    for (const [name, src, fnName] of cases) {
+      const speed = compile(src, { opt: "speed" });
+      assert.equal(speed.ok, true, JSON.stringify(speed.diagnostics));
+      const fn = speed.ir!.funcs.find((f) => f.name === fnName)!;
+      const unchecked = countCalls(fn, "rho_array_get_unchecked") + countCalls(fn, "rho_array_set_unchecked");
+      assert.equal(unchecked, 0, `${name}: no access renamed — the prelude refused`);
+      const checked = countCalls(fn, "rho_array_get") + countCalls(fn, "rho_array_set");
+      assert.ok(checked >= 1, `${name}: the checked helper stays spelled`);
+      const oracle = compile(src, { opt: "none" });
+      assert.equal(oracle.ok, true);
+      const a = await runModule(oracle.wasm!);
+      const b = await runModule(speed.wasm!);
+      assert.equal(a.out, b.out, `${name}: stdout bytes identical`);
+      assert.equal(a.ended, b.ended, `${name}: the same ending`);
+      assert.equal(a.status, b.status, name);
+      if (b.record !== undefined) assert.deepEqual(b.record, a.record, `${name}: the kept check's trap agrees record for record`);
+      if (b.ended === "returned") assert.equal(b.live, 0, `${name}: leak-free`);
+    }
+  });
+
+  it("the mutation guard: a planted wrong seed fact fires the prelude where the true facts refuse, and the differential catches it", async () => {
+    // The lie claims every value is the constant interval [0, 0] — among
+    // it, the induction's seed, which is really 2. The seeded chain then
+    // believes the bare-counter spelling and names `len` as the first
+    // out-of-range index where the checked spelling names the seed — the
+    // trap records diverge, so the planted fact is observable at the
+    // differential gate, never silently green.
+    const src = SEED_FILL(1, 9);
+    const clean = compile(src, { opt: "speed" });
+    assert.equal(clean.ok, true, JSON.stringify(clean.diagnostics));
+    const cleanRun = await runModule(clean.wasm!);
+    assert.equal(cleanRun.ended, "trap");
+    assert.equal(cleanRun.record![1], 2, "the true chain names the seed");
+    await withCorruption(() => {
+      __factsCorruption.rangeOf = () => ({
+        lo: { atoms: new Map(), const: 0 },
+        hi: { atoms: new Map(), const: 0 },
+      });
+    }, async () => {
+      const lied = compile(src, { opt: "speed" });
+      assert.equal(lied.ok, true, JSON.stringify(lied.diagnostics));
+      assert.equal(lied.rcVerify?.ok, true, "the balance re-check holds after the lied elisions");
+      const liedRun = await runModule(lied.wasm!);
+      assert.notDeepEqual(
+        liedRun.record,
+        cleanRun.record,
+        "the planted seed lie changes the trap record: the differential is never silently green",
+      );
+      assert.equal(liedRun.ended, "trap", "the lied compile still traps (the guard itself is live)");
+    });
   });
 });
 

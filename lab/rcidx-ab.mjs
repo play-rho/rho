@@ -258,7 +258,7 @@ const record = {
     model: osMod.cpus()[0]?.model,
     load_1m_start: Math.round(load0[0] * 100) / 100,
     load_1m_end: Math.round(load1[0] * 100) / 100,
-    load_note: "parallel agent lanes share this machine; absolute walls are provisional, the within-record ratios (same interleaved window) are the claims",
+    load_note: "sibling jobs share this machine; absolute walls are provisional, the within-record ratios (same interleaved window) are the claims",
   },
   switch: "compile(source, { elementGetBorrowOpt: false }) keeps the get's retain and the read temp's release; the default build promotes the window (verified by packages/compiler/test/element-read-elision.test.ts's refusal byte-identity pins and the off-build pin). The borrow-sandwich pass stays ON on both sides; the harness asserts the off build carries zero IR dups, so no other pass's traffic rides the delta.",
   traffic_per_run: Object.fromEntries(

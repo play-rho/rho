@@ -209,7 +209,26 @@ export function renderPackage(contract, record, spec) {
       continue;
     }
     for (const [module, rows] of mods) {
-      lines.push(...moduleTable(module, rows));
+      // The pending rows (verdict "unmeasured" — the threads arms'
+      // shapes) render as named pending lines, never as empty tables:
+      // a row whose arms have not landed states exactly that.
+      const measured = rows.filter(([, r]) => r.verdict !== "unmeasured");
+      const pending = rows.filter(([, r]) => r.verdict === "unmeasured");
+      if (measured.length > 0) {
+        lines.push(...moduleTable(module, measured));
+      }
+      for (const [id] of pending) {
+        const src = record.rows?.[id] ?? {};
+        const measured = Object.keys(src.sizes ?? {}).length > 0;
+        const why = src.pendingArms
+          ?? (measured
+            ? "the range-parallel arms carry no design-record ratio floor (section 20 holds the thresholds and the bit-for-bit equality law instead) — the serial / copy-free / copying readings ride the row's sizes block"
+            : (src.pendingTake ?? "the row's arms have not landed"));
+        lines.push(`- \`${id}\` — ${measured ? "no promise floor" : "pending"}: ${why}`);
+      }
+      if (measured.length === 0 && pending.length > 0) {
+        lines.push("");
+      }
     }
   }
   return `${BEGIN} (regenerate: \`node lab/numerics/tables.mjs\`; drift guard: \`tools/readme-tables.test.mjs\` — never hand-edit between the markers) -->\n\n${lines.join("\n")}\n${END}`;

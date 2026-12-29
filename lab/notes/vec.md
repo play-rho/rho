@@ -7,7 +7,7 @@ the not-to-do list; the BASELINE simd tier is the riding surface. This note
 carries the engine probe (`lab/results/vec-prize.json`, the harness
 `lab/vec-ab.mjs --mode=hand`), the compiler pass (`packages/compiler/src/vec.ts`),
 and the A/B (`lab/results/vec-autovec.json`, `lab/vec-ab.mjs
---mode=autovec`). All walls ride a 10-lane machine; only within-record ratios
+--mode=autovec`). All walls ride a machine carrying 10 concurrent jobs; only within-record ratios
 are claims and every record carries its load note and churn guards.
 
 ## 1. The engine prize (probe)

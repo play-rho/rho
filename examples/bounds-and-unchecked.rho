@@ -33,18 +33,21 @@ fn main() {
     b.push(m);
     m += 1;
   }
-  // Re-reading the length in the condition (`while k < a.len()`) is
-  // proven as well — but only for the array the condition names:
-  // `b.get(k)` in the same body stays checked.
+  // Re-reading the length in the condition (`while k < a.len()`) proves
+  // the condition-named array's window directly, and the loop's other
+  // receivers ride the same proof: the compiler reads b's length once
+  // before the loop (trapping up front if b is shorter than a), so the
+  // per-element checks on `b.get(k)` are gone too.
   s = 0;
   let mut k = 0;
   while k < a.len() {
     s += a.get(k) + b.get(k);
     k += 1;
   }
-  // The shape the prover refuses: the loop pins a's length but reads b
-  // with no bound of its own. This is where the hatch is honest — the
-  // author asserts b holds at least a.len() items.
+  // The hatch stays honest for the shapes the prover cannot bound: an
+  // alias a call shrinks mid-loop, a receiver whose length moves under
+  // the walk. getUnchecked asserts the author's invariant — b holds at
+  // least a.len() items — and trades the check for it.
   s = 0;
   let mut k2 = 0;
   while k2 < a.len() {

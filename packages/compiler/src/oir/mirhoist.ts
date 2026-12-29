@@ -217,7 +217,7 @@ const FRESH_ALLOCATORS = /^(rho_array_new|rho_array_new_cap|rho_array_new_cap8|r
  * structurally; the error kind is the one wildcard, conservatively aliasing
  * everything).
  */
-const WILDCARD_ALIAS_KEY = "*";
+export const WILDCARD_ALIAS_KEY = "*";
 
 /** Memoization for `aliasKey` (types are shared objects; the loop judge's
  * per-receiver reads hit the memo after each distinct type's first spell). */
@@ -227,9 +227,10 @@ const ALIAS_KEYS = new WeakMap<RhoType, string>();
  * The canonical alias key of a type: two types may alias iff their keys are
  * equal, with the wildcard key (`*`) aliasing everything (the error kind and
  * anything newer — the conservative direction). Recursion is safe: a type
- * tree is inductive, no type contains itself.
+ * tree is inductive, no type contains itself. Exported for the form hoist's
+ * judge, which carries the same law over the form's rows (hoist.ts).
  */
-function aliasKey(type: RhoType): string {
+export function aliasKey(type: RhoType): string {
   const hit = ALIAS_KEYS.get(type);
   if (hit !== undefined) return hit;
   let key: string;

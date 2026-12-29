@@ -9,10 +9,12 @@
  * the flip-era green sweep recorded, re-taken as the tree moved — after
  * the counting cures legitimately moved the none-level RC spelling,
  * after the day's backend cures and the facts-precision change
- * legitimately moved the recorded module hashes, and after the residue
- * cures moved the last bailing functions onto the substrate (every
- * observable output agreeing; the predecessor files carry the
- * supersededBy headers) —
+ * legitimately moved the recorded module hashes, after the lowering
+ * cures re-spelled every compilable module's bytes (the disposal walk's
+ * dense jump table the widest mover) while the edited examples moved
+ * their printed lines, and after the residue cures moved the last
+ * bailing functions onto the substrate (every observable output
+ * agreeing; the predecessor files carry the supersededBy headers) —
  * the `--baseline-out` mode re-records it off a green run only, and the
  * corpus compiles with a fixed display path so the checkout layout
  * never lands in the bytes. After the flip there is no live legacy
