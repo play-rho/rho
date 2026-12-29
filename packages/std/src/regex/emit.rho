@@ -1,3 +1,305 @@
+// ------------------------------------------------------- emit walker --
+
+// One pending emit continuation on the walker's explicit stack. The
+// recursive shape this replaced charged the rho stack ~5 KB a nesting
+// level (the checker's one-slot-per-temporary model measures the walker's
+// own frame at 5024 bytes), and the 100-deep nesting the parser's cap
+// admits rode the stack budget's edge inside every big caller's frame —
+// the regex driver's 100-deep section trapped at 522440 of 524288. The
+// walker carries the pending state on the heap (the parser's own PFrame
+// stack is the same pattern), so the compile's stack cost is O(1) in the
+// nesting depth: the cap's deepest compile fits beside any caller, and
+// the budget's kind-4 record stays what its pins say it is — the
+// genuinely-runaway-recursion trap.
+//
+// The emission order is the recursive shape's exactly: each task kind's
+// continuation re-pushes itself (advanced) before pushing the child task
+// that must complete first, so the pending instructions land in the same
+// sequence and the patch sites see the same targets.
+enum ETask {
+  Node(Ast),
+  CatRest(Array[Ast], i32, i32, Array[i32]),
+  AltRest(Array[Ast], i32, Array[i32], Array[i32], Array[i32]),
+  GroupTail(i32, i32),
+  StarTail(bool, i32),
+  PlusHead(Ast, bool),
+  PlusTail(bool, i32, i32),
+  BoundedHead(Ast, i32, i32, bool),
+  BoundedRest(Ast, i32, bool, i32, Array[i32], Array[i32], i32),
+  Copies(Ast, i32),
+  CopiesRest(Ast, i32, i32, Array[i32]),
+}
+
+fn emitAst(mut prog: Array[Cell], root: Ast, patLen: i32) -> Result[Frag, RegexErr] {
+  let mut work: Array[ETask] = [ETask.Node(root)];
+  // The last completed fragment — the one channel a continuation absorbs
+  // (the stack discipline gives every continuation pop exactly one
+  // completion, so nothing clobbers in flight).
+  let mut resEntry = -1;
+  let mut resOuts: Array[i32] = Array.new();
+  while work.len() > 0 {
+    let t = work.pop();
+    match t {
+      ETask.Node(a) => {
+        match a {
+          Ast.Empty => {
+            resEntry = prog.len();
+            resOuts = Array.new();
+          },
+          Ast.Char(c) => {
+            let f = emitChar(prog, c, patLen)?;
+            resEntry = f.entry;
+            resOuts = f.outs;
+          },
+          Ast.Any => {
+            let f = emitAny(prog, patLen)?;
+            resEntry = f.entry;
+            resOuts = f.outs;
+          },
+          Ast.Class(k) => {
+            let f = emitClass(prog, k, patLen)?;
+            resEntry = f.entry;
+            resOuts = f.outs;
+          },
+          Ast.Start => {
+            let f = emitAssertStart(prog, patLen)?;
+            resEntry = f.entry;
+            resOuts = f.outs;
+          },
+          Ast.End => {
+            let f = emitAssertEnd(prog, patLen)?;
+            resEntry = f.entry;
+            resOuts = f.outs;
+          },
+          Ast.Cat(x, y) => {
+            // The left spine is walked iteratively so a long literal run
+            // costs the heap, not the emit stack; its length is what the
+            // instruction cap bounds instead. The parts collected
+            // right-to-left emit leftmost first.
+            let mut parts: Array[Ast] = [y];
+            let mut curAst = x;
+            let mut walking = true;
+            while walking {
+              match curAst {
+                Ast.Cat(l, r) => {
+                  parts.push(r);
+                  curAst = l;
+                },
+                _ => {
+                  walking = false;
+                },
+              }
+            }
+            parts.push(curAst);
+            work.push(ETask.CatRest(parts, parts.len() - 1, -1, Array.new()));
+            work.push(ETask.Node(parts[parts.len() - 1]));
+          },
+          Ast.Alt(list) => {
+            // The k-1 chain splits go first (the recursion emitted them
+            // before any body), the bodies in written order — the
+            // priority order the greedy/lazy law rides on.
+            let k = list.len();
+            let mut splits: Array[i32] = Array.new();
+            let mut g = 0;
+            while g < k - 1 {
+              let sp = emitSplit00(prog, patLen)?;
+              splits.push(sp);
+              g += 1;
+            }
+            work.push(ETask.AltRest(list, 0, Array.new(), Array.new(), splits));
+            work.push(ETask.Node(list[0]));
+          },
+          Ast.Group(child, slot) => {
+            if slot >= 0 {
+              let s0 = emitSave(prog, slot, patLen)?;
+              work.push(ETask.GroupTail(slot, s0));
+            }
+            work.push(ETask.Node(child));
+          },
+          Ast.Repeat(child, mn, mx, lazy) => {
+            if mn == 0 && mx == 0 {
+              let j = emitJmp0(prog, patLen)?;
+              let fresh: Array[i32] = [j * 2];
+              resEntry = j;
+              resOuts = fresh;
+            } else {
+              if mx == -1 && mn == 0 {
+                let j = emitJmp0(prog, patLen)?;
+                work.push(ETask.StarTail(lazy, j));
+                work.push(ETask.Node(child));
+              } else {
+                if mx == -1 {
+                  work.push(ETask.PlusHead(child, lazy));
+                  work.push(ETask.Copies(child, mn));
+                } else {
+                  work.push(ETask.BoundedHead(child, mn, mx, lazy));
+                  work.push(ETask.Copies(child, mn));
+                }
+              }
+            }
+          },
+        }
+      },
+      ETask.CatRest(parts, idx, entry, outs) => {
+        // Absorb the part that just completed: the first enters
+        // positionally, every later one patched behind the previous outs.
+        let mut e = entry;
+        let mut o = outs;
+        if e == -1 {
+          e = resEntry;
+        } else {
+          patchAll(prog, o, resEntry);
+        }
+        o = resOuts;
+        let next = idx - 1;
+        if next >= 0 {
+          work.push(ETask.CatRest(parts, next, e, o));
+          work.push(ETask.Node(parts[next]));
+        } else {
+          resEntry = e;
+          resOuts = o;
+        }
+      },
+      ETask.AltRest(list, idx, entries, allOuts, splits) => {
+        // Absorb the arm that just completed; an arm with no pending outs
+        // gets its explicit exit Jmp so no body falls through into the
+        // next one.
+        let k = list.len();
+        let mut ents = entries;
+        let mut outs = allOuts;
+        ents.push(resEntry);
+        let mut armOuts = resOuts;
+        if armOuts.len() == 0 {
+          let j = emitJmp0(prog, patLen)?;
+          let fresh: Array[i32] = [j * 2];
+          armOuts = fresh;
+        }
+        for o in armOuts {
+          outs.push(o);
+        }
+        let next = idx + 1;
+        if next < k {
+          work.push(ETask.AltRest(list, next, ents, outs, splits));
+          work.push(ETask.Node(list[next]));
+        } else {
+          let mut i = 0;
+          while i < k - 1 {
+            let secondTarget = if i + 1 < k - 1 {
+              splits[i + 1]
+            } else {
+              ents[k - 1]
+            };
+            prog[splits[i]] = Cell { inst: Inst.Split(entries[i], secondTarget) };
+            i += 1;
+          }
+          resEntry = splits[0];
+          resOuts = outs;
+        }
+      },
+      ETask.GroupTail(slot, s0) => {
+        let s1 = emitSave(prog, slot + 1, patLen)?;
+        patchAll(prog, resOuts, s1);
+        resEntry = s0;
+        resOuts = Array.new();
+      },
+      ETask.StarTail(lazy, j) => {
+        let sp = emitSplit00(prog, patLen)?;
+        patchAll(prog, resOuts, sp);
+        prog[sp] = wrapSplit(sp, resEntry, lazy);
+        patchAt(prog, j * 2, sp);
+        resEntry = j;
+        resOuts = Array.new();
+      },
+      ETask.PlusHead(child, lazy) => {
+        // The min copies' head just completed: enter it through the Jmp
+        // the star shape shares, then the starred copy.
+        let headEntry = resEntry;
+        let headOuts = resOuts;
+        let j = emitJmp0(prog, patLen)?;
+        patchAll(prog, headOuts, j);
+        work.push(ETask.PlusTail(lazy, j, headEntry));
+        work.push(ETask.Node(child));
+      },
+      ETask.PlusTail(lazy, j, headEntry) => {
+        let sp = emitSplit00(prog, patLen)?;
+        patchAll(prog, resOuts, sp);
+        prog[sp] = wrapSplit(sp, resEntry, lazy);
+        patchAt(prog, j * 2, sp);
+        resEntry = headEntry;
+        resOuts = Array.new();
+      },
+      ETask.BoundedHead(child, mn, mx, lazy) => {
+        // The min copies' head just completed: the optional chain runs on
+        // the head's entry and outs.
+        work.push(ETask.BoundedRest(child, mx - mn, lazy, resEntry, resOuts, Array.new(), -1));
+      },
+      ETask.BoundedRest(child, cnt, lazy, entry, outs, exits, sp) => {
+        // Two arrivals: straight after the head (sp -1 — the fragment is
+        // the head's own), or after this frame's child completed (sp set —
+        // the split awaiting its body's fragment).
+        let mut e = entry;
+        let mut o = outs;
+        let mut ex = exits;
+        if sp >= 0 {
+          prog[sp] = splitTo(sp, resEntry, lazy);
+          ex.push(exitSite(sp, lazy));
+          o = resOuts;
+        }
+        if cnt > 0 {
+          let newsp = emitSplit00(prog, patLen)?;
+          if e == -1 {
+            e = newsp;
+          }
+          patchAll(prog, o, newsp);
+          work.push(ETask.BoundedRest(child, cnt - 1, lazy, e, o, ex, newsp));
+          work.push(ETask.Node(child));
+        } else {
+          let mut merged: Array[i32] = Array.new();
+          for x in ex {
+            merged.push(x);
+          }
+          for v in o {
+            merged.push(v);
+          }
+          resEntry = e;
+          resOuts = merged;
+        }
+      },
+      ETask.Copies(child, count) => {
+        if count == 0 {
+          resEntry = -1;
+          resOuts = Array.new();
+        } else {
+          work.push(ETask.CopiesRest(child, count, -1, Array.new()));
+          work.push(ETask.Node(child));
+        }
+      },
+      ETask.CopiesRest(child, left, entry, outs) => {
+        // Absorb one copy; adjacent copies thread left to right —
+        // positional for the first, an explicit patch when a copy has
+        // pending outs.
+        let mut e = entry;
+        let mut o = outs;
+        if e == -1 {
+          e = resEntry;
+        } else {
+          patchAll(prog, o, resEntry);
+        }
+        o = resOuts;
+        let next = left - 1;
+        if next > 0 {
+          work.push(ETask.CopiesRest(child, next, e, o));
+          work.push(ETask.Node(child));
+        } else {
+          resEntry = e;
+          resOuts = o;
+        }
+      },
+    }
+  }
+  Ok(Frag { entry: resEntry, outs: resOuts })
+}
+
 // The emitter: the AST's Thompson NFA program, one patch site at a
 // time.
 
@@ -48,75 +350,14 @@ struct Frag {
   outs: Array[i32],
 }
 
-fn emitAst(mut prog: Array[Cell], a: Ast, patLen: i32) -> Result[Frag, RegexErr] {
-  match a {
-    Ast.Empty => {
-      let f = Frag { entry: prog.len(), outs: Array.new() };
-      Ok(f)
-    },
-    Ast.Char(c) => emitChar(prog, c, patLen),
-    Ast.Any => emitAny(prog, patLen),
-    Ast.Class(k) => emitClass(prog, k, patLen),
-    Ast.Start => emitAssertStart(prog, patLen),
-    Ast.End => emitAssertEnd(prog, patLen),
-    Ast.Cat(x, y) => {
-      // The left spine is walked iteratively so a long literal run
-      // cannot overflow the emit stack; its length is what the
-      // instruction cap bounds instead.
-      let mut parts: Array[Ast] = Array.new();
-      parts.push(y);
-      let mut curAst = x;
-      let mut walking = true;
-      while walking {
-        match curAst {
-          Ast.Cat(l, r) => {
-            parts.push(r);
-            curAst = l;
-          },
-          _ => {
-            walking = false;
-          },
-        }
-      }
-      parts.push(curAst);
-      let mut entry = -1;
-      let mut outs: Array[i32] = Array.new();
-      for i in (0..parts.len()).rev() {
-        let f = emitAst(prog, parts[i], patLen)?;
-        if entry == -1 {
-          entry = f.entry;
-        } else {
-          patchAll(prog, outs, f.entry);
-        }
-        outs = f.outs;
-      }
-      Ok(Frag { entry, outs })
-    },
-    Ast.Alt(list) => emitAlt(prog, list, patLen),
-    Ast.Group(child, slot) => {
-      if slot >= 0 {
-        let s0 = emitSave(prog, slot, patLen)?;
-        let f = emitAst(prog, child, patLen)?;
-        let s1 = emitSave(prog, slot + 1, patLen)?;
-        patchAll(prog, f.outs, s1);
-        Ok(Frag { entry: s0, outs: Array.new() })
-      } else {
-        emitAst(prog, child, patLen)
-      }
-    },
-    Ast.Repeat(child, mn, mx, lazy) => emitRepeat(prog, child, mn, mx, lazy, patLen),
-  }
-}
-
+// The per-instruction emit spellings: each owns its one cell construction
+// (and the lowering temporaries that come with it) inside its own small
+// frame, so the walker's own frame stays at its pre-cell size.
 fn emitSimple(mut prog: Array[Cell], inst: Cell, patLen: i32) -> Result[Frag, RegexErr] {
   let at = emit1(prog, inst, patLen)?;
   Ok(Frag { entry: at, outs: Array.new() })
 }
 
-// The per-instruction emit spellings: each owns its one cell construction
-// (and the lowering temporaries that come with it) inside its own small
-// frame, so the recursive walker's own frame stays at its pre-cell size —
-// the 100-deep nesting compile rides on that frame.
 fn emitChar(prog: Array[Cell], c: char, patLen: i32) -> Result[Frag, RegexErr] {
   emitSimple(prog, Cell { inst: Inst.Char(c) }, patLen)
 }
@@ -159,115 +400,6 @@ fn splitTo(sp: i32, target: i32, lazy: bool) -> Cell {
   }
 }
 
-// Alternation, entry-first: the k-1 chain splits are emitted before any
-// body, so alternative 0's body is entered positionally and every later
-// one through its split — written order is priority order. Each body
-// gets an explicit exit (a Jmp placeholder when it has no pending outs)
-// so no body ever falls through into the next one.
-fn emitAlt(mut prog: Array[Cell], list: Array[Ast], patLen: i32) -> Result[Frag, RegexErr] {
-  let k = list.len();
-  let mut splits: Array[i32] = Array.new();
-  for _ in 0..k - 1 {
-    let sp = emitSplit00(prog, patLen)?;
-    splits.push(sp);
-  }
-  let mut entries: Array[i32] = Array.new();
-  let mut allOuts: Array[i32] = Array.new();
-  for ast in list {
-    let f = emitAst(prog, ast, patLen)?;
-    entries.push(f.entry);
-    let mut outs = f.outs;
-    if outs.len() == 0 {
-      let j = emitJmp0(prog, patLen)?;
-      let fresh: Array[i32] = [j * 2];
-      outs = fresh;
-    }
-    for o in outs {
-      allOuts.push(o);
-    }
-  }
-  for i in 0..k - 1 {
-    let secondTarget = if i + 1 < k - 1 {
-      splits[i + 1]
-    } else {
-      entries[k - 1]
-    };
-    prog[splits[i]] = Cell { inst: Inst.Split(entries[i], secondTarget) };
-  }
-  Ok(Frag { entry: splits[0], outs: allOuts })
-}
-
-// Repeat. Star: [Jmp][body][Split] — the Jmp enters the split (whose
-// exit arm is the positional fall-through past the split), the body
-// falls into the split, the split loops back to the body (greedy) or
-// exits (lazy); every target is known at emit time. {n,}: n plain
-// copies (they force the minimum) plus one copy wrapped in that star.
-// {n,m}: n plain copies then m-n optional ones — [Si][bodyi] chains,
-// every Si's exit arm a pending site patched to the post-chain
-// continuation; greedy prefers the bodies (longest first), lazy the
-// exits (shortest first). {0}: one Jmp — the empty match.
-fn emitRepeat(
-  mut prog: Array[Cell],
-  child: Ast,
-  n: i32,
-  m: i32,
-  lazy: bool,
-  patLen: i32,
-) -> Result[Frag, RegexErr] {
-  if n == 0 && m == 0 {
-    let j = emitJmp0(prog, patLen)?;
-    let outs: Array[i32] = [j * 2];
-    Ok(Frag { entry: j, outs })
-  } else {
-    if m == -1 && n == 0 {
-      let j = emitJmp0(prog, patLen)?;
-      let f = emitAst(prog, child, patLen)?;
-      let sp = emitSplit00(prog, patLen)?;
-      patchAll(prog, f.outs, sp);
-      prog[sp] = wrapSplit(sp, f.entry, lazy);
-      patchAt(prog, j * 2, sp);
-      Ok(Frag { entry: j, outs: Array.new() })
-    } else {
-      if m == -1 {
-        let head = emitCopies(prog, child, n, patLen)?;
-        let j = emitJmp0(prog, patLen)?;
-        patchAll(prog, head.1, j);
-        let f = emitAst(prog, child, patLen)?;
-        let sp = emitSplit00(prog, patLen)?;
-        patchAll(prog, f.outs, sp);
-        prog[sp] = wrapSplit(sp, f.entry, lazy);
-        patchAt(prog, j * 2, sp);
-        Ok(Frag { entry: head.0, outs: Array.new() })
-      } else {
-        let head = emitCopies(prog, child, n, patLen)?;
-        let mut entry = head.0;
-        let mut outs = head.1;
-        let cnt = m - n;
-        let mut exits: Array[i32] = Array.new();
-        for _ in 0..cnt {
-          let sp = emitSplit00(prog, patLen)?;
-          if entry == -1 {
-            entry = sp;
-          }
-          patchAll(prog, outs, sp);
-          let f = emitAst(prog, child, patLen)?;
-          prog[sp] = splitTo(sp, f.entry, lazy);
-          exits.push(exitSite(sp, lazy));
-          outs = f.outs;
-        }
-        let mut merged: Array[i32] = Array.new();
-        for e in exits {
-          merged.push(e);
-        }
-        for o in outs {
-          merged.push(o);
-        }
-        Ok(Frag { entry, outs: merged })
-      }
-    }
-  }
-}
-
 // The split that wraps one starred copy: greedy tries the body first,
 // lazy the exit (which falls to sp + 1, right past the split).
 fn wrapSplit(sp: i32, bodyEntry: i32, lazy: bool) -> Cell {
@@ -284,27 +416,4 @@ fn exitSite(sp: i32, lazy: bool) -> i32 {
   } else {
     sp * 2 + 1
   }
-}
-
-// `count` copies of child threaded left to right (adjacent emissions, so
-// the threading is positional plus an explicit patch when a copy has
-// pending outs).
-fn emitCopies(
-  prog: Array[Cell],
-  child: Ast,
-  count: i32,
-  patLen: i32,
-) -> Result[(i32, Array[i32]), RegexErr] {
-  let mut entry = -1;
-  let mut outs: Array[i32] = Array.new();
-  for _ in 0..count {
-    let f = emitAst(prog, child, patLen)?;
-    if entry == -1 {
-      entry = f.entry;
-    } else {
-      patchAll(prog, outs, f.entry);
-    }
-    outs = f.outs;
-  }
-  Ok((entry, outs))
 }
