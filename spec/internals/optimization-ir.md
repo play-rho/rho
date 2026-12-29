@@ -289,7 +289,7 @@ side until the gate clears:
    dataflow fact (a value whose chain never reaches the induction)
    instead of a copy-chase.
 6. **Unrolling** (today `unroll.ts`, with the legacy LCG-recurrence
-   pass beside it; after the flip both live on the substrate —
+   pass beside it; both live on the substrate now —
    `oir/unroll.ts` carries `oirCountingUnrollLoops` and
    `oirLcgUnrollLoops`, the MIR treatments `mirunroll.ts` and
    `mirlcgunroll.ts` beside them). The counting-loop unroll reads trip
@@ -343,15 +343,107 @@ scalar oracle both pipelines are debugged against.
   this record names changes only by amending this record — a new
   decision section with its own evidence — never by a pass creeping
   onto a different substrate or a pipeline reordering that the pin
-  suite cannot see. The pass-manager lane's descriptors and this
+  suite cannot see. The pass registry's descriptors and this
   record's dialect declarations are the two halves of the same contract:
   the manager owns *when* passes run, this record owns *what they may
   assume*.
 
+## Decision 6 — amendment: the substrate is the pipeline (2026-12-29)
+
+Decision 4's last gate cleared, and this section is the amendment its
+own retirement law names ("retirement of the legacy path is a
+deliberate amendment of this record with the differential gate's last
+green run cited"): the structured-SSA substrate is the optimizer's only
+pipeline, the seven legacy loop passes are deleted from the tree, and
+the owner's 2026-12-28 decision ("the optimizer moves whole — one
+release, every optimizing pass, each pass's legacy file deleted in the
+slice that moves it") is executed.
+
+- **One pipeline.** The optimizing levels run the substrate's seven
+  loop-pass drivers — `oir-constprop`, `oir-bounds`, `oir-lcgunroll`,
+  `oir-vectorize`, `oir-unroll`, `oir-hoist`, `oir-strength` — with no
+  engine gate anywhere. Each deleted legacy file (`constprop.ts`,
+  `bounds.ts`, `hoist.ts`, `strength.ts`, `unroll.ts`, `lcgunroll.ts`,
+  `vec.ts`) survives as its driver's per-function MIR bail treatment
+  under `src/oir/mir*.ts`; the treatment a converted function never
+  double-runs. Decision 4's steps 1-7 are complete; the "(today
+  `x.ts`)" pointers in its steps named the pre-move files.
+- **The surface is unchanged.** `optPipeline` — the internal
+  configuration, its override-bag entry and its `"oir"` value — is
+  removed from `CompileOptions` and `ProjectOptions`: it was never a
+  CLI flag, a manifest key or an environment variable, and pins refuse
+  each spelling (`packages/compiler/test/oir-flip.test.ts`,
+  `packages/cli/test/cli-negative.test.mjs`'s flip describe). `--opt
+  none` never changed: it remains the lowering-plus-RC scalar oracle.
+- **The gate's last green run, cited.** The last green pre-flip sweep —
+  1044 comparisons, 0 divergences, 0 census reds, every opt level, both
+  SIMD axes, both engines (`lab/results/oir-parity-2026-12-29-cure.json`)
+  — recorded the legacy oracle's observable face
+  (`lab/results/oir-baseline-2026-12-29.json`: stdout/stderr digests,
+  exit status, trap shape, `__rho_live_objects`, module hashes, the
+  wasmtime leg where both engines agreed). The moved pipeline holds to
+  that recorded face over the whole corpus at every opt level on both
+  SIMD axes: 1044 comparisons, 0 divergences, 0 census reds, verdict
+  GREEN (`lab/results/oir-parity-2026-12-29-flip-vs-baseline.json`).
+  That sweep is the green run this amendment cites, and the
+  recorded-face gate (`tools/oir-parity.mjs --vs-baseline`) is the
+  standing differential gate.
+- **The census is a gate of its own.** No function declines conversion
+  for a loop, for any reason: the sweep's `census-red` verdict fails
+  the gate on a decline of any spelling over the whole corpus at every
+  opt level and SIMD axis (0 census reds in the cited run), and the
+  compiler suite's conversion census
+  (`packages/compiler/test/oir-constprop.test.ts`) holds the pipeline's
+  bail tally to the pinned lawful set — a new decline cannot hide
+  inside an already-pinned reason.
+- **The per-pass table is the registry's.**
+  `spec/internals/pipeline.md`'s table lists every pass on the
+  substrate with its phase, dialect, levels and owner, and the drift
+  pin (`tools/pipeline-passes.test.mjs`) holds it to the pass registry
+  (`packages/compiler/src/pipeline.ts`'s `PIPELINE_PASSES`): a pass
+  added without its row, a row left behind by a rename, or a cell that
+  does not spell the descriptor reds.
+- **A planted regression fails the gate.** The harness tests itself:
+  `tools/oir-parity.test.mjs`'s planted-regression describe corrupts
+  each recorded observable in turn — the stdout digest, the exit
+  status, the exit leak count, the none-level module hash — and holds
+  the same comparison path the gate runs to answer `divergence` with
+  that kind. A moved pass that changes any observable cannot ride
+  through the differential as ok.
+- **The compile-time margin.** The recorded retakes read the moved
+  pipeline's whole-corpus compile wall at 1.52-1.61x the recorded
+  legacy oracle's, the per-program worst 2.47-2.67x
+  (`lab/results/oir-parity-2026-12-29-cure.json`,
+  `lab/results/oir-parity-2026-12-29-flip-gate.json`,
+  `lab/results/oir-parity-2026-12-29-flip-vs-baseline.json`; each
+  record's `machine` block names its loadavg — 6.3-11.7 on 12 cpus,
+  all loaded windows, and the worst program's legacy wall is an 8 ms
+  compile). The margin: **within 1.6x whole-corpus and 2.7x on the
+  per-program worst** of the recorded legacy oracle's, stated off
+  those runs; a quiet-window retake re-states it, and every record
+  carries its run's load so the number's machine context travels with
+  it.
+- **What the gate's record now carries.** The baseline was re-taken on
+  the cured tree (`lab/results/oir-baseline-2026-12-29.json`; the
+  writer's `--baseline-out` mode restored for the purpose, refusing a
+  red run): the counting cures after the flip-era sweep legitimately
+  moved the none-level RC spelling on the shapes they reach, and the
+  corpus's standalone group now spells the fixed display path the
+  fixture group always did — the checkout layout no longer lands in
+  the bytes, so the recorded face is checkout-stable and the gate
+  reads green from whatever tree runs it
+  (`lab/results/oir-parity-2026-12-29-recheck.json`: 1044 comparisons,
+  0 divergences, 0 census reds, 0 compile errors, 0 baseline misses).
+  The diagnostic record that caught the layout artifact is
+  `lab/results/oir-parity-2026-12-29-margin.json` — 281 none-level
+  byte divergences with every behavioral row green, the artifact
+  proven and cured rather than absorbed.
+
 ## Status
 
 Accepted for the 0.1.x development cycle, under the owner's 2026-12-28
-decision above: the optimizer moves whole, and the move is in flight.
+decision above; amended 2026-12-29 by Decision 6 — the optimizer moved
+whole, and the substrate is the pipeline.
 
 - **The substrate converts every function.** The loop surface is in:
   `while` builds the loop tree and the block arguments over loop-bearing
@@ -448,7 +540,7 @@ decision above: the optimizer moves whole, and the move is in flight.
   bit-equality enforced, compile-time recorded
   (`lab/results/oirvec-vecslice.json`).
 
-## Status — the flip lane's port slice (2026-12-29)
+## Status — the port slice (2026-12-29)
 
 - **The vectorizer's per-lane capability is on the substrate.** The
   induction-bound store-free reduction and THE COMPUTED BASE (an offset
@@ -475,7 +567,7 @@ decision above: the optimizer moves whole, and the move is in flight.
   slot (after the vectorizer), each judging only its own shape, each
   bailing to its own MIR treatment — the slots and the order the
   legacy pipeline spelled, pinned by the unroll-slot leg.
-- **The flip itself is blocked, and the item stays open.** The full
+- **The default flip stayed gated at this slice's end.** The full
   differential sweep on the port slice reads RED — 108 divergences
   (stdout-drift 100, ended-drift 8) over 1044 comparisons at every opt
   level and SIMD axis under Node's WebAssembly and wasmtime
@@ -494,8 +586,8 @@ decision above: the optimizer moves whole, and the move is in flight.
   the two legalize round-trips (`oir/constprop.ts`'s and
   `oir/bounds.ts`'s — a body legalized twice re-materializes
   wrong), not any single proof: none of the moved passes' own tests
-  caught it (each drives one step), and the narrowed sweeps the
-  earlier lanes ran (942 comparisons) never met these programs. The
+  caught it (each drives one step), and the narrowed sweeps before
+  this slice (942 comparisons) never met these programs. The
   bounds proofs are exonerated as the trigger; the bulk rewrites, the
   pre-size pass, the hoist, the strength reduction, the coalescer and
   the borrow rewrites are exonerated too (stubbing each keeps the
@@ -564,7 +656,7 @@ decision above: the optimizer moves whole, and the move is in flight.
   census reds over 1044 comparisons
   (`lab/results/oir-parity-2026-12-29-cure.json`). The sweep's green run
   is the flip's acceptance line; the flip itself (the default, the
-  legacy deletions, `optPipeline`) stays the flip lane's next slice.
+  legacy deletions, `optPipeline`) was the next slice's gate.
 
 ## Status — the flip slice (2026-12-29)
 
@@ -584,11 +676,11 @@ decision above: the optimizer moves whole, and the move is in flight.
   (`tools/pipeline-passes.test.mjs`, `spec/internals/pipeline.md`).
 - **The differential gate rides the RECORDED legacy-oracle face.** With
   the legacy pass files gone there is no live second engine to compile
-  against, so the gate's comparison target is the baseline the pre-flip
-  green sweep recorded (`lab/results/oir-baseline-2026-12-29.json`:
+  against, so the gate's comparison target is the baseline the last
+  green pre-flip sweep recorded (`lab/results/oir-baseline-2026-12-29.json`:
   stdout/stderr digests, exit status, trap shape, `__rho_live_objects`,
   module hashes, the wasmtime leg where it ran — both engines agreed on
-  every row, so the row is either engine's face). The post-flip gate
+  every row, so the row is either engine's face). The recorded-face gate
   (`tools/oir-parity.mjs --vs-baseline`) holds every observable output
   of the whole corpus at every opt level on both SIMD axes to those
   digests; the none level's module hash is pinned exactly (no optimizing
@@ -626,8 +718,8 @@ decision above: the optimizer moves whole, and the move is in flight.
   tests, measured by inverting the engine gates on a throwaway copy of
   master's build and running the same files) — the port slices gated
   these suites on the legacy engine and the differential gate (behavior)
-  never reads IR shapes, so the residue predates the flip and the flip
-  only surfaces it as the default suite's reds. The named classes: the
+  never reads IR shapes, so the residue predates the default flip; the
+  flip only surfaced it as the default suite's reds. The named classes: the
   snapshotted-length `while` bound (`let n = a.len(); while i < n`),
   `Bytes` write renames, compound conditions (`&&`/`||` spines over
   reads), the build-law voiding edges (a foreign call, an alias parked in
@@ -654,22 +746,33 @@ decision above: the optimizer moves whole, and the move is in flight.
   program still traps exactly as the checked spelling does (the
   differential held this over the corpus); whether the emit seam or the
   facts law is the load-bearing guard there is open with the residue.
-- **The conversion's memory law is the flip's load-bearing red.** The
-  substrate holds a function's form, MIR body and legalized output
-  together through its pass: compiling the soak shape (the 20000-arm
-  match in a counting loop) SIGABRTs at 4.5 GiB after 53 s on the
-  flipped default against legacy's 460 MiB in 1.8 s, and the
-  `strength.test.js` file dies the same way in sequence (4.7 GiB) where
-  each of its tests passes isolated in under 50 ms — the accumulation
-  versus per-function-size split is unmeasured and is the gate's to
-  chase. Until the conversion's memory law lands, the soak leg
-  (`pnpm test:soak`) and the strength file cannot go green on the
-  flipped default.
+- **The conversion's memory growth on big bodies is measured, named,
+  and the deep-match leg's wall.** The substrate holds a function's
+  form, MIR body and legalized output together through its pass, so a
+  body whose legalization is huge costs the whole span of it:
+  compiling the soak shape (the 20000-arm match in a counting loop)
+  SIGABRTs at 4.5 GiB after 53 s on the moved default against legacy's
+  460 MiB in 1.8 s. The accumulation split is measured per file
+  (2026-12-29, each under the runner, alone): `strength.test.ts`
+  completes (75 s, peak 4330 MiB process under an 8192 MiB name) and
+  reds only on the named residue above; `locals-ceiling.test.ts`
+  passes its three pins with an 8192 MiB V8 heap named (peak 7010 MiB
+  process, 56 s) and dies at the engine's 4192 MiB default heap — the
+  heap name now rides the compiler package's test scripts; and
+  `stack-safety.test.ts` cannot complete on a 24 GiB machine — an
+  8192 MiB heap OOMs at 7.7 GiB heap in the bounds-elision leg's
+  writer Map after 116 s, a 12288 MiB heap climbs to 13248 MiB RSS and
+  is killed at 395 s — because the GVN's per-commons `replaceUses`
+  walk is superlinear in the arm count (the file's own comment names
+  the incremental use-list as the cure). Until that cure lands, the
+  soak leg (`pnpm test:soak`) stays red by measurement.
 - **Item 184 stays open on its own acceptance lines.** The gate line,
-  the census line, the surface pins and the per-pass table hold; the
-  full-suite line fails on the fingerprint residue and the memory law,
-  and the compile-margin line waits on the quiet window's record. The
-  residue's cure is substrate work (the facts layer lifting the legacy
-  matcher's remaining shapes, or the honest re-pointing of the
-  fingerprint pins with the deltas this section names), and the memory
-  law is the conversion's own slice.
+  the census line, the surface pins and the per-pass table hold —
+  Decision 6 is their citation; the full-suite line reds on the
+  fingerprint residue and the soak leg's memory wall, and the
+  compile-margin line is stated under a named load with the quiet
+  window's re-read open. The residue's cure is substrate work (the
+  facts layer lifting the legacy matcher's remaining shapes, or the
+  honest re-pointing of the fingerprint pins with the deltas this
+  section names), and the deep-match soak wall is the fold/GVN move's
+  own slice.
