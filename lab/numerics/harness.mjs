@@ -186,7 +186,7 @@ export function clockedDriverSource({ imports, helper, init, passBody, sumLines 
   lines.push(`  if err != 0 {`);
   lines.push(`    return 0;`);
   lines.push(`  }`);
-  lines.push(`  (raw.load32(raw.bytesPtr(ts) + 4) as i64) * 1024 * 1024 * 4096 + raw.load32(raw.bytesPtr(ts)) as i64`);
+  lines.push(`  (raw.load32(raw.bytesPtr(ts) + 4) as i64) * 1024 * 1024 * 4096 + ((raw.load32(raw.bytesPtr(ts)) as i64) & 4294967295)`);
   lines.push(`}`, "");
   lines.push(`fn main() -> i32 {`);
   for (const l of init ?? []) lines.push(`  ${l}`);

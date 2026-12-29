@@ -403,6 +403,99 @@ describe("numerics: the committed records are fresh and coherent", () => {
   });
 });
 
+describe("numerics: the clocked driver's timestamp assembly (the clock seam)", () => {
+  // The clocked spelling reads the WASI monotonic clock into a 16-byte
+  // buffer and assembles the 64-bit ns timestamp from its two words. The
+  // low word arrives through a signed load; assembled unmasked, any
+  // timestamp whose low word's high bit is set (every run past ~2.147 s
+  // of process time) sign-extends negative and every ms delta that
+  // crosses the boundary reads negative by ~2^32 ns — the census's
+  // wasmtime legs rode exactly that. The pin drives the assembled
+  // spelling through the real pipeline against a CRAFTED clock whose
+  // words straddle the boundary, so the mask is behaviorally pinned, not
+  // spelled: the delta must read the crafted interval, positive and
+  // exact, and the high word must ride the multiply.
+  it("a crafted wasi clock straddling the low word's sign boundary reads positive, exact ms", async () => {
+    const { clockedDriverSource, compileDriver, compiler } = await import(
+      new URL("../lab/numerics/harness.mjs", import.meta.url).href
+    );
+    const source = clockedDriverSource({
+      init: [],
+      passBody: ["r += 1;"],
+      sumLines: ["ck = ck + r;"],
+    }).replace(/\$\{reps\}/g, "1");
+    const wasm = compileDriver(source, "clock-seam-pin");
+    // The crafted clock: each call answers the next timestamp in the
+    // table, written little-endian into the module's buffer. The first
+    // pair straddles the 2^31 ns boundary (t1's low word 3000000000
+    // carries the high bit t0's lacks); the second pair carries a
+    // nonzero high word so the assembly's multiply rides too.
+    const stamps = [2000000000, 3000000000, 0, 4294967296 + 1000000000];
+    let calls = 0;
+    let instance;
+    const clock_time_get = (clockId, precision, timePtr) => {
+      if (clockId !== 1) return 22;
+      const mem = instance.exports.memory;
+      const view = new DataView(mem.buffer);
+      const ns = stamps[Math.min(calls, stamps.length - 1)];
+      calls += 1;
+      view.setBigUint64(timePtr, BigInt.asUintN(64, BigInt(ns)), true);
+      return 0;
+    };
+    const chunks = [];
+    instance = await compiler.instantiateRho(wasm.slice(), (t) => chunks.push(t), () => null, {
+      imports: { wasi_snapshot_preview1: { clock_time_get } },
+    });
+    assert.equal(Number(instance.exports.main()), 0, "the clocked driver main() exits 0");
+    const line = chunks.join("").trim();
+    const m = /^ms=(-?[0-9.eE+-]+) ck=(-?\d+)$/.exec(line);
+    assert.ok(m, `the driver line was not 'ms=<f64> ck=<i64>': ${JSON.stringify(line)}`);
+    const ms = Number(m[1]);
+    // t1 - t0 = 1e9 ns across the sign boundary: exactly 1000 ms, never
+    // the unmasked spelling's -3294.967296 (t1's low word read negative).
+    assert.equal(
+      ms,
+      1000,
+      `the straddling delta must read 1000 ms — the low word sign-extended (the unmasked spelling reads -3294.967296)`,
+    );
+  });
+
+  it("the assembled timestamp rides its high word through the multiply", async () => {
+    const { clockedDriverSource, compileDriver, compiler } = await import(
+      new URL("../lab/numerics/harness.mjs", import.meta.url).href
+    );
+    const source = clockedDriverSource({
+      init: [],
+      passBody: ["r += 1;"],
+      sumLines: ["ck = ck + r;"],
+    }).replace(/\$\{reps\}/g, "1");
+    const wasm = compileDriver(source, "clock-seam-pin-high");
+    // One clock call pair: t0 = 2^32 ns exactly, t1 = 2^32 + 1e9 — the
+    // delta is 1e9 ns with both low words zero, so the ONLY way the
+    // answer is right is the high word's multiply (the low words carry
+    // nothing; the whole second rides 2^32 * (high1 - high0) plus 1e9).
+    let calls = 0;
+    let instance;
+    const clock_time_get = (clockId, precision, timePtr) => {
+      if (clockId !== 1) return 22;
+      const view = new DataView(instance.exports.memory.buffer);
+      const ns = calls === 0 ? 4294967296 : 4294967296 + 1000000000;
+      calls += 1;
+      view.setBigUint64(timePtr, BigInt.asUintN(64, BigInt(ns)), true);
+      return 0;
+    };
+    const chunks = [];
+    instance = await compiler.instantiateRho(wasm.slice(), (t) => chunks.push(t), () => null, {
+      imports: { wasi_snapshot_preview1: { clock_time_get } },
+    });
+    assert.equal(Number(instance.exports.main()), 0);
+    const line = chunks.join("").trim();
+    const m = /^ms=(-?[0-9.eE+-]+) ck=(-?\d+)$/.exec(line);
+    assert.ok(m, `the driver line was not 'ms=<f64> ck=<i64>': ${JSON.stringify(line)}`);
+    assert.equal(Number(m[1]), 1000, `the high-word delta must read 1000 ms`);
+  });
+});
+
 describe("numerics: the gate reds on every planted arm substitution (live)", () => {
   it("the scalar-for-accelerated plant collapses an accelerated row", async (t) => {
     if (skipIfSaturated(t)) return;

@@ -234,6 +234,20 @@ unroll's widened admission is the suspect riding the changelog), it is
 compiler-side; the sort is `std/sort`'s, outside this lane's file scope.
 Recorded for the re-take's verdict.
 
+RESOLVED (ndfin, 2026-12-30, `lab/results/ndfin-sort-crosscheck.json`): no
+compiler decision moved — the 2.7x is the sort family's own algorithm move.
+The census take rode the insertion-sort `sortedValues`, whose constant fill
+is its best case (every compare succeeds immediately, zero moves — the
+branch behavior the row's note disclaims); the stable bottom-up merge over
+24-wide primed runs (0ac430089, ~3h after the take) does its full O(n log n)
+work on any fill. The cross-check compiles the CURRENT lib source on the
+CENSUS-era compiler: 35.5ms at n=4096 — the same regression, ~17% slower
+than the current pipeline's 30.5ms on the identical source, so the range's
+substrate cures speeded the row up and there is nothing to narrow or
+re-spell. The quiet re-read of the census tree itself answers 9.89ms (the
+recorded 11.48 rode loadavg 124.87 with one healthy round). The re-take's
+verdict rides the merge's honest number.
+
 **The cmath Into rows' parity faces read 1.122-1.128x against the 1.1 bar** —
 2% over, with the lib's scalar arm reading at the JS twin (1.41ms vs 1.25ms)
 and the miss driven by the harness's plain twin shape (3.42ms, the in-driver
