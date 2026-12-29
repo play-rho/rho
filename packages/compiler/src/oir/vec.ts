@@ -793,10 +793,11 @@ function recognize(
       const src = def.operands[0];
       if (src !== undefined) return slotAtLoop(src, depth + 1);
     }
-    for (const [s, val] of env) {
-      if (val === v) return s;
-    }
-    return undefined;
+    // The fallback: the first-defined slot holding v — the env's own
+    // reverse index (form.ts's firstSlotOfValue), which names the one slot
+    // the per-miss whole-environment scan named, from one linear walk
+    // per env node instead of a scan per lookup.
+    return env.firstSlotOfValue(v);
   };
 
   // -- stability: defined outside the loop's frame, dominating the

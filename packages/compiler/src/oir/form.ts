@@ -463,6 +463,8 @@ class PEnv {
     readonly trie: EnvBranch | EnvLeaf | null,
   ) {
     this.flatCache = null;
+    this.unorderedCache = null;
+    this.valueSlotCache = undefined;
   }
 
   get(key: number): OirValue | undefined {
@@ -536,12 +538,13 @@ class PEnv {
     return out;
   }
 
-  /** The whole environment as a plain map (iteration support; memoized),
-   * in FIRST-DEFINITION order — see the class note: the vectorizer's
-   * fallback scan picks the first slot holding a value, and first-defined
-   * is what the old insertion-ordered maps picked. */
-  flat(): Map<number, OirValue> {
-    let m = this.flatCache;
+  /** The whole environment as a plain map (memoized), in whatever order
+   * the trie/chunk walk yields — NO first-definition sort. Private: the
+   * consumers that only index or group the content (the reverse bridge
+   * index below) walk it once and resolve their own ordering; only the
+   * first-definition-order consumers pay the comparator's sort (flat()). */
+  private flatUnordered(): Map<number, OirValue> {
+    let m = this.unorderedCache;
     if (m !== null) return m;
     const content = new Map<number, OirValue>();
     if (this.trie !== null) {
@@ -549,7 +552,7 @@ class PEnv {
         if (v !== ENV_DELETED) content.set(k, v);
       });
     } else if (this.parent !== null) {
-      for (const [k, v] of this.parent.flat()) content.set(k, v);
+      for (const [k, v] of this.parent.flatUnordered()) content.set(k, v);
     }
     for (const c of this.chunks) {
       for (const [k, v] of c) {
@@ -557,12 +560,56 @@ class PEnv {
         else content.set(k, v);
       }
     }
+    m = content;
+    this.unorderedCache = m;
+    return m;
+  }
+
+  /** The whole environment as a plain map (iteration support; memoized),
+   * in FIRST-DEFINITION order — see the class note: the vectorizer's
+   * fallback scan picks the first slot holding a value, and first-defined
+   * is what the old insertion-ordered maps picked. */
+  flat(): Map<number, OirValue> {
+    let m = this.flatCache;
+    if (m !== null) return m;
+    const content = this.flatUnordered();
     const entries = [...content];
     for (const [k] of entries) envSeqOf(k); // pre-stamp before the comparator reads
     entries.sort((a, b) => envSeqOf(a[0]) - envSeqOf(b[0]));
     m = new Map(entries);
     this.flatCache = m;
     return m;
+  }
+
+  /** The first-defined slot whose row holds `v`: the exact answer the
+   * vectorizer's env-bridge scan names (its fallback's first hit, in
+   * flat()'s first-definition order — the stamps are unique per slot, so
+   * "first in the sort" and "smallest stamp" are the same slot), answered
+   * from one linear index walk instead of a whole-environment scan per
+   * lookup. Memoized on the node: the env is immutable, so the map never
+   * goes stale, and env nodes two loops share answer from one build.
+   * Absent = undefined. */
+  firstSlotOfValue(v: OirValue): number | undefined {
+    let m = this.valueSlotCache;
+    if (m === undefined) {
+      m = new Map<OirValue, number>();
+      const seqs = new Map<number, number>();
+      for (const [slot, val] of this.flatUnordered()) {
+        const cur = m.get(val);
+        if (cur === undefined) {
+          m.set(val, slot);
+          seqs.set(slot, envSeqOf(slot));
+        } else {
+          const s = envSeqOf(slot);
+          if (s < seqs.get(cur)!) {
+            m.set(val, slot);
+            seqs.set(slot, s);
+          }
+        }
+      }
+      this.valueSlotCache = m;
+    }
+    return m.get(v);
   }
 
   /** A standalone environment over a plain map (the fallback seal's
@@ -590,6 +637,8 @@ class PEnv {
   }
 
   private flatCache: Map<number, OirValue> | null;
+  private unorderedCache: Map<number, OirValue> | null;
+  private valueSlotCache: Map<OirValue, number> | undefined;
 }
 
 /** The trie covering `n`'s full content (its chunks and its ancestry),
