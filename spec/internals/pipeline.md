@@ -98,6 +98,31 @@ prerequisites name the SIMD tier says so).
 A renaming or a re-ownering edits this table beside the code in the same
 commit; the pin reds on a registry entry the table has not met.
 
+## The substrate pass table: the oir directory
+
+Generated from the source: `tools/pass-table.mjs` reads the pass registry
+(`packages/compiler/src/pipeline.ts`), takes every descriptor whose work
+calls into `packages/compiler/src/oir/`, reads each pass file's header
+line and the registry's own inclusion gates, and renders this section;
+`tools/pass-table.test.mjs` re-renders it and holds these bytes to the
+sources — a renamed pass, a moved file, a re-gated step or an edited
+header line reds here until the section is re-rendered with
+`node tools/pass-table.mjs`. The rows run in the registry's own order,
+and the order is the pipeline; a home file registering two passes
+carries a row for each. The status cell is the registry's own gate
+answer: the levels the pass runs at, with the SIMD tier named where
+the descriptor's prerequisites require it.
+
+| pass | home file | what it does | status |
+| --- | --- | --- | --- |
+| `oir-constprop` | `packages/compiler/src/oir/constprop.ts` | The optimization IR's step-2 pass driver: constant propagation + GVN over the SSA form, per function, with the all-or-nothing bail (spec/internals/optimization-ir.md, decision 4, step 2). | runs at every optimizing level |
+| `oir-bounds` | `packages/compiler/src/oir/bounds.ts` | Bounds and range elision over the structured-SSA form — the pipeline's only bounds step since the flip (spec/internals/optimization-ir.md, decision 4, step 3). | runs at every optimizing level |
+| `oir-lcgunroll` | `packages/compiler/src/oir/unroll.ts` | The optimization IR's unroll pass: the counting-loop 2x/full unroll and the loop-carried recurrence (LCG) rewrite beside it, their PROOF on the structured-SSA form, their application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 6). | runs at the speed level |
+| `oir-vectorize` | `packages/compiler/src/oir/vec.ts` | The element-wise loop vectorizer on the structured-SSA substrate — the pipeline's only vectorizer since the flip (spec/internals/optimization-ir.md, decision 4, step 7). | runs at the speed level on the SIMD tier |
+| `oir-unroll` | `packages/compiler/src/oir/unroll.ts` | The optimization IR's unroll pass: the counting-loop 2x/full unroll and the loop-carried recurrence (LCG) rewrite beside it, their PROOF on the structured-SSA form, their application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 6). | runs at the speed level |
+| `oir-hoist` | `packages/compiler/src/oir/hoist.ts` | The optimization IR's hoist pass: loop-invariant header-word hoisting, its PROOF on the structured-SSA form, its application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 4). | runs at every optimizing level |
+| `oir-strength` | `packages/compiler/src/oir/strength.ts` | The optimization IR's strength pass: induction-variable strength reduction, its PROOF on the structured-SSA form, its application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 5). | runs at every optimizing level |
+
 ## The optimization levels
 
 `--opt none|size|speed` (`ProjectOptions.opt`; the default `speed`) picks
