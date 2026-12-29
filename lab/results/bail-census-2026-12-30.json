@@ -1,0 +1,89 @@
+{
+ "record": "the substrate migration's bail census: per substrate pass, the functions converted and the ones that bailed to the MIR treatment, with every distinct bail reason and count, over the examples, the manifest projects, the example-test suites and the measurement kernels at the default opt level",
+ "date": "2026-12-29T22:38:06.206Z",
+ "method": "node lab/bail-census.mjs --out results/bail-census-<date>.json — every corpus program compiles through the real pipeline (compileProject, the default speed level), the compile result's bailCensus (the pipeline's per-pass outputs) aggregated here; no instantiation, a compile-only census",
+ "machine": {
+  "node": "v26.15.0",
+  "platform": "darwin arm64"
+ },
+ "load_1m": 2.798828125,
+ "corpus": {
+  "total": 184,
+  "groups": {
+   "examples": 104,
+   "projects": 37,
+   "tests": 23,
+   "kernels": 20
+  },
+  "compileErrors": [
+   {
+    "label": "projects/binstore/vendor/binlib/record.rho",
+    "detail": "error: exported functions cannot take or return 'Slice[byte]': a slice is a borrowing three-i32 view that never lives on the heap and the host ABI carries single values and heap pointers — export the array, or flatten the bounds into scalar parameters; error: exported functions cannot take or return"
+   },
+   {
+    "label": "projects/csvjson/src/srcin.rho",
+    "detail": "error: exported function 'buildSrc' returns a 'SrcText' whose export closure carries a member that cannot cross the host boundary: SrcText.lineChars → Array[Array[char]] — the boundary carries Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over"
+   },
+   {
+    "label": "projects/errgo/src/net.rho",
+    "detail": "error: exported function 'fetch' returns a 'Result[i32, NetErr]' whose export closure carries a member that cannot cross the host boundary: Result[i32, NetErr].Err → NetErr.BadAt → parse.ParseErr — an inline enum is an inline group of wasm locals and cannot cross the host boundary, so no composite c"
+   },
+   {
+    "label": "projects/errgo/src/parse.rho",
+    "detail": "error: exported functions cannot take or return 'Result[i32, ParseErr]': an inline enum is a group of scalar locals (a tag word plus payload words) that never lives on the heap and the host ABI carries single values and heap pointers — export a plain struct holding the value, or flatten the variants"
+   },
+   {
+    "label": "projects/rholex/src/rholex.rho",
+    "detail": "error: exported function 'nextToken' returns a 'Step' whose export closure carries a member that cannot cross the host boundary: Step.tok → Tok.kind → Kind — an inline enum is an inline group of wasm locals and cannot cross the host boundary, so no composite carrying one can either — export a plain "
+   },
+   {
+    "label": "projects/rholex/src/srcin.rho",
+    "detail": "error: exported function 'buildSrc' returns a 'SrcText' whose export closure carries a member that cannot cross the host boundary: SrcText.lineChars → Array[Array[char]] — the boundary carries Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over"
+   }
+  ]
+ },
+ "census": {
+  "oir-constprop": {
+   "oirFuncs": 31269,
+   "bailedFuncs": 0,
+   "bailReasons": {},
+   "witnesses": []
+  },
+  "oir-bounds": {
+   "oirFuncs": 31269,
+   "bailedFuncs": 0,
+   "bailReasons": {},
+   "witnesses": []
+  },
+  "oir-lcgunroll": {
+   "oirFuncs": 6027,
+   "bailedFuncs": 0,
+   "bailReasons": {},
+   "witnesses": []
+  },
+  "oir-vectorize": {
+   "oirFuncs": 31269,
+   "bailedFuncs": 0,
+   "bailReasons": {},
+   "witnesses": []
+  },
+  "oir-unroll": {
+   "oirFuncs": 6027,
+   "bailedFuncs": 0,
+   "bailReasons": {},
+   "witnesses": []
+  },
+  "oir-hoist": {
+   "oirFuncs": 8145,
+   "bailedFuncs": 0,
+   "bailReasons": {},
+   "witnesses": []
+  },
+  "oir-strength": {
+   "oirFuncs": 2053,
+   "bailedFuncs": 0,
+   "bailReasons": {},
+   "witnesses": []
+  }
+ }
+}

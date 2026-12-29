@@ -9,11 +9,12 @@
  * the flip-era green sweep recorded, re-taken as the tree moved — after
  * the counting cures legitimately moved the none-level RC spelling,
  * after the day's backend cures and the facts-precision change
- * legitimately moved the recorded module hashes, and again after the
- * lowering cures re-spelled every compilable module's bytes (the
- * disposal walk's dense jump table the widest mover) while the edited
- * examples moved their printed lines (the predecessor file carries the
- * supersededBy header) —
+ * legitimately moved the recorded module hashes, after the lowering
+ * cures re-spelled every compilable module's bytes (the disposal walk's
+ * dense jump table the widest mover) while the edited examples moved
+ * their printed lines, and after the residue cures moved the last
+ * bailing functions onto the substrate (every observable output
+ * agreeing; the predecessor files carry the supersededBy headers) —
  * the `--baseline-out` mode re-records it off a green run only, and the
  * corpus compiles with a fixed display path so the checkout layout
  * never lands in the bytes. After the flip there is no live legacy
@@ -437,6 +438,7 @@ function standalone(label, file, extra) {
     wasm: compiled.result.wasm,
     diagnostics: compiled.result.diagnostics ?? [],
     counter: compiled.result.constProp,
+    census: compiled.result.bailCensus,
   };
 }
 
@@ -457,6 +459,7 @@ function testSuite(label, file, extra) {
     wasm: compiled.result.wasm,
     diagnostics: compiled.result.diagnostics ?? [],
     counter: compiled.result.constProp,
+    census: compiled.result.bailCensus,
   };
 }
 
@@ -555,7 +558,31 @@ function resultOf(result) {
     wasm: result.wasm,
     diagnostics: result.diagnostics ?? [],
     counter: result.constProp,
+    census: result.bailCensus,
   };
+}
+
+/**
+ * One compile's decline summary across the WHOLE census surface: the
+ * constprop counters (the gate's original channel) and the per-pass
+ * bailCensus (pipeline.ts's outputs — the conversion split of every
+ * substrate pass that ran). Undefined when nothing declined; otherwise
+ * the named detail a census-red verdict carries.
+ */
+function censusDeclineOf(r) {
+  const parts = [];
+  const bailed = r.counter?.bailedFuncs ?? 0;
+  const bailReasons = Object.entries(r.counter?.bailReasons ?? {});
+  if (bailed > 0 || bailReasons.length > 0) {
+    parts.push(`constprop ${bailed} bailed (${bailReasons.map(([rn, n]) => `${rn} x${n}`).join(", ")})`);
+  }
+  for (const [pass, e] of Object.entries(r.census ?? {})) {
+    const reasons = Object.entries(e.bailReasons ?? {});
+    if ((e.bailedFuncs ?? 0) > 0 || reasons.length > 0) {
+      parts.push(`${pass} ${e.bailedFuncs ?? 0} bailed (${reasons.map(([rn, n]) => `${rn} x${n}`).join(", ")})`);
+    }
+  }
+  return parts.length > 0 ? `the compile declined: ${parts.join("; ")}` : undefined;
 }
 
 /**
@@ -854,14 +881,13 @@ export async function baselineEntry(entry, simd = "on", wasmtimeBin = undefined,
   // declined function rides the in-step MIR treatment and could drift
   // from the converted ones without the differential ever seeing the
   // seam).
-  const bailed = r.counter?.bailedFuncs ?? 0;
-  const bailReasons = Object.entries(r.counter?.bailReasons ?? {});
-  if (bailed > 0 || bailReasons.length > 0) {
+  const decline = censusDeclineOf(r);
+  if (decline !== undefined) {
     return {
       label: entry.label,
       simd,
       class: "census-red",
-      detail: `the compile declined ${bailed} function(s): ${bailReasons.map(([rn, n]) => `${rn} x${n}`).join(", ")}`,
+      detail: decline,
       compileMs: ms,
     };
   }
@@ -1175,14 +1201,13 @@ export async function recordBaselineEntry(entry, simd, wasmtimeBin, sink) {
       detail: `the compile refused where the baseline records a face: ${r.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("; ").slice(0, 300)}`,
     };
   }
-  const bailed = r.counter?.bailedFuncs ?? 0;
-  const bailReasons = Object.entries(r.counter?.bailReasons ?? {});
-  if (bailed > 0 || bailReasons.length > 0) {
+  const decline = censusDeclineOf(r);
+  if (decline !== undefined) {
     return {
       label: entry.label,
       simd,
       class: "census-red",
-      detail: `the compile declined ${bailed} function(s): ${bailReasons.map(([rn, n]) => `${rn} x${n}`).join(", ")}`,
+      detail: decline,
     };
   }
   const wasmSha = hashWasm(r.wasm);

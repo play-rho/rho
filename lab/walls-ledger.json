@@ -2547,18 +2547,47 @@
   {
    "record": "perfmem-compile-rss.json",
    "kind": "absolute",
-   "harness": "the retired perfmem RSS harness (not kept — it compiled against the pre-flip dist pass emissions, which no longer emit)",
+   "harness": "lab/perfmem-rss.mjs (rebuilt on the flipped pipeline — the retired pre-flip harness it revives mirrored the hand-unrolled pass sequence and imported the pre-flip dist pass emissions; the rebuilt mirror runs the registered sequence's drivers, the corpus and the columns ride unchanged)",
    "engines": "rho on V8, one fresh child per corpus entry plus the whole-corpus single process, all through the real pipeline; the RSS/pages/bytes columns are exact and load-insensitive (the claim), the wall ms ride for sanity only",
-   "reason": "the harness retired with the pre-flip dist pass emissions it compiled against — the record's method block carries the child-process RSS recipe, and the record's numbers stand as taken",
-   "note": "the compile-phase occupancy record: the worst single entry (gen/match-20000) peaks at 402.7 MiB and the whole 24-entry corpus in one process at 420.9 MiB, the post-gc retained heap growing 22.5 MiB across the session (the cache/retention channel, no runaway growth); the exact per-phase attribution rides every entry row"
+   "note": "the compile-phase occupancy record on the current pipeline: per-entry and whole-corpus peak RSS with the per-phase post-gc retained-heap attribution, the wasm occupancy leg and the temp-labels lever's A/B",
+   "retake": {
+    "command": [
+     "node",
+     "lab/perfmem-rss.mjs",
+     "--json",
+     "results/perfmem-compile-rss.json",
+     "--legs",
+     "entry,total,wasm,ab"
+    ],
+    "cwd": "repo",
+    "out": "results/perfmem-compile-rss.json",
+    "headlines": [
+     "legs.entry.rows[0].maxRss",
+     "legs.total.maxRss"
+    ]
+   }
   },
   {
    "record": "perfmem-heapprofile.json",
    "kind": "absolute",
-   "harness": "the retired perfmem RSS harness (not kept — it compiled against the pre-flip dist pass emissions, which no longer emit)",
+   "harness": "lab/perfmem-rss.mjs --legs profile (the rebuilt flipped-pipeline harness; node --heap-prof at the 16 KiB sampling interval, one child per entry, lab/perfmem-heapprofile-sum.mjs's exported summarizeProfile)",
    "engines": "node --heap-prof (16 KiB sampling interval requested) over the real pipeline, one child per entry, the profile leg's summarizer (lab/perfmem-heapprofile-sum.mjs's exported summarizeProfile)",
-   "reason": "the harness retired with the pre-flip dist pass emissions it compiled against — the record's method block carries the heap-profile recipe, and the record's numbers stand as taken",
-   "note": "the qualitative attribution record, not totals: the sampling heap profiler under-samples the lowering's tight allocation loops (the sample stream skews to process startup — the std-source decode and the ESM module compile), so the sampled-byte columns say where samples land and the exact occupancy answers live in perfmem-compile-rss.json"
+   "note": "the qualitative attribution record, not totals: the sampling heap profiler under-samples the lowering's tight allocation loops (the sample stream skews to process startup — the std-source decode and the ESM module compile), so the sampled-byte columns say where samples land and the exact occupancy answers live in perfmem-compile-rss.json",
+   "retake": {
+    "command": [
+     "node",
+     "lab/perfmem-rss.mjs",
+     "--json",
+     "results/perfmem-heapprofile.json",
+     "--legs",
+     "profile"
+    ],
+    "cwd": "repo",
+    "out": "results/perfmem-heapprofile.json",
+    "headlines": [
+     "legs.profile.rows[0].totalSampledBytes"
+    ]
+   }
   },
   {
    "record": "templabels-ab.json",

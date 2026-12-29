@@ -4,13 +4,15 @@
  * oracle face — the baseline rows of
  * lab/results/oir-baseline-2026-12-30.json (recorded by the
  * flip-era green sweep, re-taken as the tree moved: after the counting
- * cures legitimately moved the none-level RC spelling, after the day's
- * backend cures and the facts-precision change legitimately moved the
- * recorded module hashes, and again after the lowering cures re-spelled
+ * cures legitimately moved the none-level RC spelling, after the
+ * day's backend cures and the facts-precision change legitimately
+ * moved the recorded module hashes, after the lowering cures re-spelled
  * every compilable module's bytes while the edited examples moved their
- * printed lines — the predecessor file carries the
- * supersededBy header; the file's `what` block names the recording
- * run), judged on stdout bytes,
+ * printed lines, and after the residue cures moved the last bailing
+ * functions onto the substrate — every observable output agreeing, the
+ * module hashes following — the predecessor file carries the
+ * supersededBy header; the file's `what` block names the
+ * recording run), judged on stdout bytes,
  * stderr bytes, exit status, trap behavior and the exit leak count —
  * never on wall-clock. The full sweep over every corpus program (the
  * byte-identity fixture's enumeration, every `examples/*.rho`, every
@@ -234,11 +236,19 @@ describe("the conversion census (the whole corpus, compile-only)", () => {
       const result = entry.compile(undefined);
       if (!result.ok) continue; // a refusing program (E0300 under the off build, a project-only unit) is the sweep's own law
       compiled++;
+      const parts = [];
       const bailed = result.counter?.bailedFuncs ?? 0;
       const reasons = Object.entries(result.counter?.bailReasons ?? {});
       if (bailed > 0 || reasons.length > 0) {
-        declines.push(`${entry.label}: ${bailed} bailed (${reasons.map(([r, n]) => `${r} x${n}`).join(", ")})`);
+        parts.push(`constprop ${bailed} bailed (${reasons.map(([r, n]) => `${r} x${n}`).join(", ")})`);
       }
+      for (const [pass, e] of Object.entries(result.census ?? {})) {
+        const passReasons = Object.entries(e.bailReasons ?? {});
+        if ((e.bailedFuncs ?? 0) > 0 || passReasons.length > 0) {
+          parts.push(`${pass} ${e.bailedFuncs ?? 0} bailed (${passReasons.map(([r, n]) => `${r} x${n}`).join(", ")})`);
+        }
+      }
+      if (parts.length > 0) declines.push(`${entry.label}: ${parts.join("; ")}`);
     }
     assert.ok(
       compiled >= 250,

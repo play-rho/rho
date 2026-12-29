@@ -16,7 +16,7 @@ import { RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { displayDirnameOf, displayPathRelativeTo } from "./wasm/emit/sourcemap.js";
 import { simdSurfaceEnabled } from "./features.js";
-import { pipelineConfigOf, runPassPipeline, type PipelineOverrides } from "./pipeline.js";
+import { pipelineConfigOf, runPassPipeline, type BailCensus, type PipelineOverrides } from "./pipeline.js";
 import type { UnwindPadResult } from "./unwind.js";
 import { passDevFromEnv, printPassDevReport } from "./pipeline-dev.js";
 import { attributesSelect, buildTarget, cfgSelectionFeatures, enabledFeatures, SHARED_REGION_ORPHAN_MESSAGE, firstFailingCfg } from "./capabilities.js";
@@ -87,6 +87,16 @@ export interface CompileResult {
    * sharing law's pinnable number (constprop.test.ts).
    */
   constProp?: ConstPropResult;
+  /**
+   * The substrate conversion census (pipeline.ts's BailCensus), present on
+   * optimized builds: per substrate pass that ran, the functions whose
+   * judgment ran on the structured-SSA form, the ones that bailed to the
+   * MIR treatment, and every distinct bail reason with its count. A
+   * diagnostic surface only: the compiled bytes are identical with and
+   * without it. The conversion law it serves: NO function declines
+   * conversion for a loop — a loop-shaped reason here is a bug.
+   */
+  bailCensus?: BailCensus;
   /**
    * The loop vectorizer's per-loop remarks (vec.ts), present when the caller
    * asked (`vectorizeReport`): every candidate loop's decision — the loops
@@ -746,6 +756,7 @@ function compileChecked(
     ir,
     rcVerify,
     ...(outputs.constProp !== undefined ? { constProp: outputs.constProp } : {}),
+    ...(outputs.bailCensus !== undefined ? { bailCensus: outputs.bailCensus } : {}),
     ...(config.vectorizeRemarks !== undefined
       ? { vectorizeReport: { remarks: config.vectorizeRemarks } }
       : {}),
@@ -1558,6 +1569,7 @@ export { insertRc, verifyRcBalance } from "./rc.js";
 export { elideReadOnlyCallRetains, elideReadOnlyParamRetains } from "./rcborrow.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
 export type { UnwindPadResult } from "./unwind.js";
+export type { BailCensus, BailCensusEntry } from "./pipeline.js";
 export { emitWasm } from "./wasm/emit.js";
 export type { EmitOptions, EmitReport, ReportFunction } from "./wasm/emit.js";
 export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoRefused, RhoAbiMismatch, RhoSimdUnsupported, RhoFeatureUnsupported, RhoFsUnavailable, RhoPollUnavailable, simdSupported, readSharedMemoryImport, readMemoryLimits, trapState, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";

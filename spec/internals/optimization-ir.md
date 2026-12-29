@@ -114,11 +114,18 @@ whole-module storage format.
 Conversion bails to MIR wholesale and the pass stands down for that
 function whenever the region carries a shape the conversion does not
 model (an unsupported instruction kind, a slot read with no incoming
-definition on some path, a control shape outside `if`/`while`/
+definition on any path, a control shape outside `if`/`while`/
 `blockScope`/`break`/`continue`/`return`). A bail is the normal path for
 a body the substrate does not yet model — the original MIR body compiles
 unchanged, and widening the modeled surface is exactly the incremental
 introduction plan below. No partial conversion ever reaches legalization.
+The shapes the loop construction itself spells (`while` headers with
+block arguments, the brk exits' carrier spills, the continue edges)
+model whole — the residue cures proved the corpus converts with zero
+bails, and the lawful bails left are the function-level machinery the
+form cannot see: an extern has no body, the guarded-defer replays
+reference the body from outside it, and the substrate size cap and the
+locals ceiling gate bodies the conversion cost law refuses.
 
 ## Decision 2 — MIR stays; OIR is a projection
 
@@ -390,10 +397,13 @@ slice that moves it") is executed.
 - **The census is a gate of its own.** No function declines conversion
   for a loop, for any reason: the sweep's `census-red` verdict fails
   the gate on a decline of any spelling over the whole corpus at every
-  opt level and SIMD axis (0 census reds in the cited run), and the
+  opt level and SIMD axis (0 census reds in the cited runs), the gate's
+  census leg reads the compile's whole per-pass
+  `bailCensus` (pipeline.ts's outputs — every substrate pass's
+  conversion split, not the constprop counters alone), and the
   compiler suite's conversion census
-  (`packages/compiler/test/oir-constprop.test.ts`) holds the pipeline's
-  bail tally to the pinned lawful set — a new decline cannot hide
+  (`packages/compiler/test/bail-census.test.ts`) holds the zero-decline
+  law over the previously-bailing shapes — a new decline cannot hide
   inside an already-pinned reason.
 - **The per-pass table is the registry's.**
   `spec/internals/pipeline.md`'s table lists every pass on the
@@ -481,13 +491,31 @@ whole, and the substrate is the pipeline. The standing state:
   there); the dead tail after a fully diverged construct (the total
   match's residual drop/return spelling) synthesizes its reads instead
   of refusing; and a join whose slot is not uniform across the incoming
-  paths drops the slot from the join's env — the continuation's reads
-  re-derive it (the zero-init read for a scalar row, the record's
-  read-time refusal for the rest), because keeping the present edge's
+  paths leaves the ROW-CELL mark in the join's env when the fork base
+  held the row (the continuation's reads re-derive the row itself — the
+  zero-init read for a scalar row, the row read for a heap or group row:
+  the materialized instruction spells the row, which holds the writing
+  paths' stores and nothing on the paths that never wrote it — exactly
+  the MIR semantics, the post-RC bodies' release-drop reads after a
+  partial-move join included), because keeping the present edge's
   value bound the continuation's reads — and so the fold — to a value
-  the missing path never holds. The bail census the pipeline tallies
-  names only the lawful function-level shapes (the guarded-defer
-  replays; an extern is skipped, never bailed).
+  the missing path never holds (a row the fork base never held — an
+  arm-local temp the other edges never saw — stays refused at the read:
+  no path wrote it on the way in). The materializer answers the same
+  law from its side: every invented carrier of a heap or group row gets
+  its function-entry or loop-body homing declare (the group row's
+  missing declare was the residue's first bail class — the declared row
+  is what makes the re-conversion's one-edge write join as a block
+  argument), and every hand-off of a multi-carry heap row spells a dup
+  first (a heap `storeLocal` is a move; two moves of one row left the
+  second reading a consumed row). The bail census the pipeline tallies
+  reads zero over the repo's whole corpus — every example, every
+  manifest project, every example-test suite, every measurement kernel,
+  at the default level (`lab/bail-census.mjs`,
+  `lab/results/bail-census-2026-12-30.json`) — and the lawful
+  function-level shapes remain the bail paths' only callers (the
+  guarded-defer replays ride the unwind build; an extern is skipped,
+  never bailed; the size cap and the locals ceiling keep their gates).
 - **The construction's round-trip law is idempotent.** `legalize` is
   `lower`'s inverse plus the rewrites, and a twice-converted body
   answers as the once-converted one. Three construction laws carry it
@@ -566,13 +594,18 @@ whole, and the substrate is the pipeline. The standing state:
   (`lab/results/oir-parity-2026-12-29-flip-vs-baseline.json`,
   `lab/results/oir-parity-2026-12-29-recheck.json`), and the baseline
   is re-taken whenever legitimate optimizer changes move the
-  none-level RC spelling (the writer's `--baseline-out` mode refuses a
-  red run). The census is a gate of its own: the sweep's `census-red`
+  recorded face (the writer's `--baseline-out` mode refuses a red
+  run; the current record is
+  `lab/results/oir-baseline-2026-12-30.json`, re-taken after the
+  residue cures moved the last bailing functions onto the substrate,
+  the predecessor files carrying the supersededBy headers). The census
+  is a gate of its own: the sweep's `census-red`
   verdict fails the gate on a decline of any spelling over the whole
-  corpus at every opt level and SIMD axis, and the compiler suite's
-  conversion census (`packages/compiler/test/oir-constprop.test.ts`)
-  holds the pipeline's bail tally to the pinned lawful set — a new
-  decline cannot hide inside an already-pinned reason. The gate tests
+  corpus at every opt level and SIMD axis — the comparison reads the
+  compile's whole per-pass `bailCensus` — and the compiler suite's
+  conversion census (`packages/compiler/test/bail-census.test.ts`)
+  holds the zero-decline law over the previously-bailing shapes — a
+  new decline cannot hide inside an already-pinned reason. The gate tests
   itself: `tools/oir-parity.test.mjs`'s planted-regression describe
   corrupts each recorded observable in turn — the stdout digest, the
   exit status, the exit leak count, the none-level module hash — and
