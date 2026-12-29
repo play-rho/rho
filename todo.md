@@ -552,6 +552,60 @@ carries its amendment with the gate's last green run cited; a planted
 regression in any moved pass fails the differential gate; the full suite is
 green.
 
+### 199. The libraries' four language gaps
+
+**Release class.** Gap 1 is Blocking — `spec/reference/statements.md`'s
+Slice-position law already promises it, and the numeric tier spells the
+refused shape in its own surface today. Gaps 2–4 are Included — the
+libraries work around them at real ergonomic cost, but no promise row
+names them; they land in this release only as capacity allows.
+
+**Why.** The 2026-12-29 adoption re-audit (the libraries checked against
+the language surface the compiler serves today) found four places where a
+library spells ceremony the language promises or should carry:
+
+1. A bracket component that is a range literal refuses on an `impl Index`
+   type — `g[0..2]` answers E0221 while the same range bound to a local
+   resolves the overload, though the Slice-position law states "a bracket
+   component that is a range value resolves through the overloads"; and
+   the multi-axis list `g[0..4, 0..3]` refuses at the parser (E0100,
+   "expected ']' after the slice's end bound"), so `ndarray/array.rho`'s
+   `sliceRanges` is spelled as a method taking an `Array[Range]` where the
+   law promises the bracket spelling.
+2. An iterator cannot yield a view: `Option[Slice[i32]]` as
+   `Iterator.Item` refuses E0221 (enum variants cannot carry `Slice`), so
+   `for row in m.rows()` cannot exist and `linalggeneric.rho` hand-rolls
+   every row window with root-slice + re-slice ceremony.
+3. Operator impls are refused for `V128` and builtin containers (E0230),
+   so `std/simd/typed.rho`'s 165 cfg'd items spell `a.add(b)` and the
+   kernels' vector math stays free functions; a wrapper carrier
+   (`value struct Wrap { v: V128 }`) compiles today, so the law can move
+   without touching the ABI.
+4. `ext` blocks refuse builtins (E0235), blocking the extension-method
+   idiom for `Array`/`Bytes`/`Map` and keeping `std/iter`'s helpers free
+   functions.
+
+**Change.**
+
+- Gap 1: the parser makes a bracket component parse as an expression
+  first (a range literal is one), the checker resolves an `impl Index`
+  overload for it exactly as it does for a bound range value, and the
+  multi-axis list `g[a..b, c..d]` parses into the overload's
+  `Array[Range]` shape — the dense builtins keep the borrowing-slice law
+  untouched and the existing refusals name the same things they name
+  today. `ndarray/array.rho`'s `sliceRanges` callsite takes the bracket
+  spelling beside the method.
+- Gaps 2–4, each behind its own accepted record if landed: an owning
+  window iterator or a variant-carried view law for the row iter; the
+  operator-impl law widened to `V128` (and a record for builtin
+  containers); the ext-block law widened to builtins.
+
+**Acceptance.** Gap 1: the bracket spellings compile and run through the
+real compiler pinned in a checker test and in the ndarray suite's
+sliceRanges block, the dense-builtin refusals hold byte-identical, and
+the syntax index carries the grammar. Gaps 2–4 land only with their
+records and pins; until then the adoption audit's list is the record.
+
 ## Order
 
 The numeric group's dependencies, as gates:
