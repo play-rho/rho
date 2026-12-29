@@ -61,6 +61,19 @@ import { Span } from "./span.js";
 
 /** Hoist every async fn body's nested await-bearing value expressions. */
 export function hoistAsyncAwaits(module: Module): void {
+  // The name universe (the reflective walk over every AST node) feeds only
+  // freshName — reachable solely from a hoister run inside an async fn's
+  // body. A module without one async fn hoists nothing, so the walk (the
+  // pass's cost on every plain program: Object.entries over each node, a
+  // Set add per identifier) is skipped whole.
+  let anyAsync = false;
+  for (const item of module.items) {
+    if (item.kind === "FnDecl" && item.async === true) {
+      anyAsync = true;
+      break;
+    }
+  }
+  if (!anyAsync) return;
   const names = new Set<string>();
   collectNames(module, names);
   for (const item of module.items) {
