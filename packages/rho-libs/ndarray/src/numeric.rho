@@ -3192,6 +3192,233 @@ fn lessCell[T: protocol.Dtype](x: T.Compute, y: T.Compute) -> bool {
   return opsK.lessT[T](x, y);
 }
 
+// The sort's shape is the stable bottom-up merge, not the comparator-
+// argument sort a general library would spell: the checker refuses a
+// generic fn value (E0226 — a generic fn name has no single type as a
+// bare name, and a `T`-parameterized value has no instantiation inside
+// the generic body), so the comparison walks inside the generic body
+// with lessCell called directly and the monomorphizer instantiates the
+// whole walk per row. The merge keeps every law the first spelling's
+// insertion walk carried: the right run's head moves only when it
+// sorts strictly before the left's, so a tie — equal cells, a NaN
+// pair — keeps the left's element, and because a run's positions all
+// precede the paired run's, equal cells keep their flat order and the
+// NaN tail keeps its own. Runs up to SORT_INSERTION_MAX keep the
+// in-place insertion walk whole — no aux window, the axis forms sort
+// many small windows and an aux allocation per window would ride every
+// one — and a wider body insertion-sorts its aligned width runs first,
+// then merges from that width, so the doubling passes start at the
+// primed runs instead of width 1. The passes merge into one aux window
+// and copy it back: O(n log n) where the insertion walk was O(n²)
+// (measured 2026-12-29, lab/results/sortfamily-ab.json — the probe's
+// ratio table). The threshold is the house hybrid's own (std/json's
+// sortMembersInPlace keeps insertion for the first 24 members the same
+// way, lab/notes/stdalg-census.md).
+
+/// The run width below which the sort keeps the in-place insertion walk
+/// (no aux window), and the width the primed runs carry into the merge
+/// passes. 24, the house hybrid's own threshold.
+const SORT_INSERTION_MAX: i32 = 24;
+
+/// The cells of `[lo, hi)` insertion-sorted in place, under the family's
+/// NaN-last total order. A cell moves only past one sorting strictly
+/// before it, so a tie — equal cells, a NaN pair — keeps its position:
+/// the stable law the merge preserves run to run.
+fn insertionSortRangeValues[T: protocol.Dtype](mut vals: Array[T.Compute], lo: i32, hi: i32) {
+  let mut i = lo + 1;
+  while i < hi {
+    let key = vals[i];
+    let mut j = i - 1;
+    while j >= lo && lessCell[T](key, vals[j]) {
+      vals[j + 1] = vals[j];
+      j -= 1;
+    }
+    vals[j + 1] = key;
+    i += 1;
+  }
+}
+
+/// One stable merge of the value runs `[lo, mid)` and `[mid, hi)` from
+/// `src` into `dst`, under the family's NaN-last total order.
+fn mergeValueRun[T: protocol.Dtype](
+  src: Array[T.Compute],
+  mut dst: Array[T.Compute],
+  lo: i32,
+  mid: i32,
+  hi: i32,
+) {
+  let mut i = lo;
+  let mut j = mid;
+  let mut k = lo;
+  while i < mid && j < hi {
+    if lessCell[T](src[j], src[i]) {
+      dst[k] = src[j];
+      j += 1;
+    } else {
+      dst[k] = src[i];
+      i += 1;
+    }
+    k += 1;
+  }
+  while i < mid {
+    dst[k] = src[i];
+    i += 1;
+    k += 1;
+  }
+  while j < hi {
+    dst[k] = src[j];
+    j += 1;
+    k += 1;
+  }
+}
+
+/// The values sorted in place: runs up to SORT_INSERTION_MAX keep the
+/// in-place insertion walk; a wider body insertion-sorts its aligned
+/// runs first, then the bottom-up merge walks the doubling widths —
+/// each pass merging the width pairs into the aux window, riding the
+/// tail window through, and copying the pass's answer back.
+fn mergeSortValues[T: protocol.Dtype](mut vals: Array[T.Compute]) {
+  let n = vals.len();
+  if n <= SORT_INSERTION_MAX {
+    if n > 1 {
+      insertionSortRangeValues[T](vals, 0, n);
+    }
+    return;
+  }
+  let mut base = 0;
+  while base < n {
+    let stop = if base + SORT_INSERTION_MAX < n { base + SORT_INSERTION_MAX } else { n };
+    insertionSortRangeValues[T](vals, base, stop);
+    base = stop;
+  }
+  let mut aux: Array[T.Compute] = Array.new(n, T.Compute.zero());
+  let mut w = SORT_INSERTION_MAX;
+  while w < n {
+    let mut lo = 0;
+    while lo + w < n {
+      let mid = lo + w;
+      let hi = if mid + w < n { mid + w } else { n };
+      mergeValueRun[T](vals, aux, lo, mid, hi);
+      lo = hi;
+    }
+    // The tail window past the last complete pair is already sorted —
+    // it rides through to the aux window so the copy-back stays one
+    // walk over the whole array.
+    while lo < n {
+      aux[lo] = vals[lo];
+      lo += 1;
+    }
+    let mut k = 0;
+    while k < n {
+      vals[k] = aux[k];
+      k += 1;
+    }
+    w += w;
+  }
+}
+
+/// One stable merge of the index runs `[lo, mid)` and `[mid, hi)` from
+/// `src` into `dst`, the order each index's key spells under the
+/// family's NaN-last total order. A tie keeps the left run's index —
+/// the left run's positions all precede the right's, which is the
+/// stable flat order the argsort pins hold.
+fn mergeIndexRun[T: protocol.Dtype](
+  keys: Array[T.Compute],
+  src: Array[i32],
+  mut dst: Array[i32],
+  lo: i32,
+  mid: i32,
+  hi: i32,
+) {
+  let mut i = lo;
+  let mut j = mid;
+  let mut k = lo;
+  while i < mid && j < hi {
+    if lessCell[T](keys[src[j]], keys[src[i]]) {
+      dst[k] = src[j];
+      j += 1;
+    } else {
+      dst[k] = src[i];
+      i += 1;
+    }
+    k += 1;
+  }
+  while i < mid {
+    dst[k] = src[i];
+    i += 1;
+    k += 1;
+  }
+  while j < hi {
+    dst[k] = src[j];
+    j += 1;
+    k += 1;
+  }
+}
+
+/// The index order's `[lo, hi)` stretch insertion-sorted in place by the
+/// keys' order: the same walk the values spell, a tie keeping its
+/// position (the stable law the merge preserves run to run).
+fn insertionSortRangeIndices[T: protocol.Dtype](
+  mut order: Array[i32],
+  keys: Array[T.Compute],
+  lo: i32,
+  hi: i32,
+) {
+  let mut i = lo + 1;
+  while i < hi {
+    let key = order[i];
+    let kv = keys[key];
+    let mut j = i - 1;
+    while j >= lo && lessCell[T](kv, keys[order[j]]) {
+      order[j + 1] = order[j];
+      j -= 1;
+    }
+    order[j + 1] = key;
+    i += 1;
+  }
+}
+
+/// The index order sorted in place by the keys' order: runs up to
+/// SORT_INSERTION_MAX keep the in-place insertion walk, a wider body
+/// primes its aligned runs the same way, then the same bottom-up merge
+/// the value sort spells, over an aux index window.
+fn mergeSortIndices[T: protocol.Dtype](mut order: Array[i32], keys: Array[T.Compute]) {
+  let n = order.len();
+  if n <= SORT_INSERTION_MAX {
+    if n > 1 {
+      insertionSortRangeIndices[T](order, keys, 0, n);
+    }
+    return;
+  }
+  let mut base = 0;
+  while base < n {
+    let stop = if base + SORT_INSERTION_MAX < n { base + SORT_INSERTION_MAX } else { n };
+    insertionSortRangeIndices[T](order, keys, base, stop);
+    base = stop;
+  }
+  let mut aux: Array[i32] = Array.new(n, 0);
+  let mut w = SORT_INSERTION_MAX;
+  while w < n {
+    let mut lo = 0;
+    while lo + w < n {
+      let mid = lo + w;
+      let hi = if mid + w < n { mid + w } else { n };
+      mergeIndexRun[T](keys, order, aux, lo, mid, hi);
+      lo = hi;
+    }
+    while lo < n {
+      aux[lo] = order[lo];
+      lo += 1;
+    }
+    let mut k = 0;
+    while k < n {
+      order[k] = aux[k];
+      k += 1;
+    }
+    w += w;
+  }
+}
+
 fn sortedValues[T: protocol.Dtype](
   a: array.NdArray[T],
 ) -> Result[Array[T.Compute], storage.NdError] {
@@ -3211,25 +3438,12 @@ fn sortedValues[T: protocol.Dtype](
     vals.push(T.loadScalar(cellsw, i));
     i += 1;
   }
-  // The insertion sort over the flat cells: the checker-safe spelling
-  // (no generic fn values); stable, the class the README names Scalar.
-  // The comparison is the family's NaN-last total order (lessCell), not
-  // the raw IEEE greater-than: a NaN key parks where it stands and every
-  // later ordered cell walks before it, so a NaN sorts to the end of a
-  // float row with its flat order kept — the law the sort family's pins
-  // hold, the same order the argsort walk already spells.
-  let n = vals.len();
-  let mut i = 1;
-  while i < n {
-    let key = vals[i];
-    let mut j = i - 1;
-    while j >= 0 && lessCell[T](key, vals[j]) {
-      vals[j + 1] = vals[j];
-      j -= 1;
-    }
-    vals[j + 1] = key;
-    i += 1;
-  }
+  // The stable bottom-up merge over the values (mergeSortValues above):
+  // the comparison is the family's NaN-last total order (lessCell), not
+  // the raw IEEE greater-than — a NaN sorts to the end of a float row
+  // with its flat order kept, ties keeping theirs, the law the sort
+  // family's pins hold and the order the argsort walk spells.
+  mergeSortValues[T](vals);
   return Ok(vals);
 }
 
@@ -3283,35 +3497,22 @@ pub fn argsort[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T
   if n == 0 {
     return Err(storage.NdError.EmptyAxis);
   }
+  let cellsw = cells[0..cells.len()];
   let mut order: Array[i32] = Array.new();
+  let mut keys: Array[T.Compute] = Array.new();
   let mut i = 0;
   while i < n {
     order.push(i);
+    keys.push(T.loadScalar(cellsw, i));
     i += 1;
   }
-  let cellsw = cells[0..cells.len()];
-  // The insertion sort over the index order, the same stable law (the
-  // cell pair decides; a tie keeps the flat order). The cells read from
-  // the packed flat's own positions — the row-major order for any
-  // handle, a strided view included.
-  let mut i = 1;
-  while i < n {
-    let key = order[i];
-    let kv = T.loadScalar(cellsw, key);
-    let mut j = i - 1;
-    let mut moved = true;
-    while j >= 0 && moved {
-      let jv = T.loadScalar(cellsw, order[j]);
-      if lessCell[T](kv, jv) || opsK.eqT[T](kv, jv) && key < order[j] {
-        order[j + 1] = order[j];
-        j -= 1;
-      } else {
-        moved = false;
-      }
-    }
-    order[j + 1] = key;
-    i += 1;
-  }
+  // The index order's stable bottom-up merge (mergeSortIndices above):
+  // the keys read from the packed flat's own positions — the row-major
+  // order for any handle, a strided view included. A tie keeps the left
+  // run's index, and a run's positions all precede the paired run's, so
+  // equal cells keep their flat order — the same stable law the value
+  // sort spells.
+  mergeSortIndices[T](order, keys);
   let keyed = order;
   let slotN16 = match T.TAG {
     8 | 12 => 2,
@@ -4287,7 +4488,7 @@ pub fn anyNan[T: protocol.Dtype](a: array.NdArray[T]) -> bool {
 
 // ------------------------------------------------ axis-aware sorting -----
 // The sort family's axis-aware names beside the flat spellings: each axis
-// window sorts independently, the stable insertion order the flat sort
+// window sorts independently, the stable merge order the flat sort
 // spells, and the answer is a fresh array of the source's shape (the
 // cells outside the axis ride along unchanged). The gather walks the
 // handle's own strides, so a strided view sorts through the same walk.
@@ -4327,21 +4528,11 @@ fn windowBaseAt[T: protocol.Dtype](
 }
 
 fn sortedAxisValues[T: protocol.Dtype](mut vals: Array[T.Compute]) {
-  // The stable insertion sort over one axis window: the same walk the
-  // flat sort spells, applied per window — the NaN-last total order
-  // (lessCell) included, so a NaN window cell sorts to the window's end.
-  let n = vals.len();
-  let mut i = 1;
-  while i < n {
-    let key = vals[i];
-    let mut j = i - 1;
-    while j >= 0 && lessCell[T](key, vals[j]) {
-      vals[j + 1] = vals[j];
-      j -= 1;
-    }
-    vals[j + 1] = key;
-    i += 1;
-  }
+  // The stable bottom-up merge over one axis window (mergeSortValues
+  // above): the flat sort's own walk applied per window — the NaN-last
+  // total order (lessCell) included, so a NaN window cell sorts to the
+  // window's end.
+  mergeSortValues[T](vals);
 }
 
 /// Each axis window's cells sorted ascending, in place along the axis: a
@@ -4420,26 +4611,11 @@ pub fn argsortAxis[T: protocol.Dtype](
       order.push(p);
       p += 1;
     }
-    // The index order's stable insertion: the cell pair decides (the
-    // flat argsort's own comparison), a tie keeps the axis order.
-    let mut i = 1;
-    while i < dim {
-      let key = order[i];
-      let kv = vals[key];
-      let mut j = i - 1;
-      let mut moved = true;
-      while j >= 0 && moved {
-        let jv = vals[order[j]];
-        if lessCell[T](kv, jv) || opsK.eqT[T](kv, jv) && key < order[j] {
-          order[j + 1] = order[j];
-          j -= 1;
-        } else {
-          moved = false;
-        }
-      }
-      order[j + 1] = key;
-      i += 1;
-    }
+    // The index order's stable bottom-up merge by the window's own
+    // values (mergeSortIndices above): the flat argsort's comparison,
+    // a tie keeping the axis order — a run's positions all precede the
+    // paired run's.
+    mergeSortIndices[T](order, vals);
     p = 0;
     while p < dim {
       T.storeScalar(

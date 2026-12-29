@@ -113,6 +113,54 @@ fn scalarIs(mut s: test.Suite, label: string, got: Result[f64, storage.NdError],
   }
 }
 
+// The family's NaN-last total order, spelled here so the scale pins judge
+// the answers against the contract and not against the implementation:
+// a NaN sorts after every number, numbers ascend, a NaN pair ties.
+fn lessNan(x: f64, y: f64) -> bool {
+  let xn = x != x;
+  let yn = y != y;
+  if xn || yn {
+    return !xn && yn;
+  }
+  return x < y;
+}
+
+// The order's equality: two NaNs are one key, a number equals itself.
+fn eqNan(x: f64, y: f64) -> bool {
+  if x != x && y != y {
+    return true;
+  }
+  return x == y;
+}
+
+// The deterministic scale fill: n f64 cells from the wrapped i64 LCG
+// masked non-negative, `modV` distinct values so the row is duplicate
+// heavy, a NaN in every `nanEvery`-th cell (0 skips the NaNs).
+fn lcgF64(mut cells: Array[f64], n: i32, modV: i64, nanEvery: i32) {
+  let mut x: i64 = 88172645463325252;
+  let mut i = 0;
+  while i < n {
+    x = x * 6364136223846793005 + 1442695040888963407 & 9223372036854775807;
+    if nanEvery > 0 && (i + 1) % nanEvery == 0 {
+      cells.push(0.0 / 0.0);
+    } else {
+      cells.push((x % modV) as f64);
+    }
+    i += 1;
+  }
+}
+
+// The i32 twin of the scale fill: no NaN row, the same wrapped LCG.
+fn lcgI32(mut cells: Array[i32], n: i32, modV: i64) {
+  let mut x: i64 = 88172645463325252;
+  let mut i = 0;
+  while i < n {
+    x = x * 6364136223846793005 + 1442695040888963407 & 9223372036854775807;
+    cells.push((x % modV) as i32);
+    i += 1;
+  }
+}
+
 // ----------------------------------------------------------------- main --
 
 fn main() -> i32 {
@@ -139,7 +187,7 @@ fn main() -> i32 {
   }
   // The answer is fresh; the source keeps its order.
   s.eq("sortAxis leaves the source", 3.0, a32[0, 0]);
-  // Ties keep their axis order (the stable insertion).
+  // Ties keep their axis order (the stable merge).
   let ties = build([2.0, 1.0, 2.0], [3]);
   match numeric.sortAxis(ties, 0) {
     Ok(m) => cellsMatch(s, "sortAxis stable ties", m, [1.0, 2.0, 2.0]),
@@ -313,6 +361,390 @@ fn main() -> i32 {
   match numeric.nanProduct(wi) {
     Ok(v) => s.eq("i64 nanProduct", 6, v),
     Err(_) => s.isTrue("i64 nanProduct answered Ok", false),
+  }
+
+  // ------------------------------------------------- the order law at scale --
+  // The sort family's order law over bodies the small pins cannot reach:
+  // the 20000-cell flat rows (duplicate heavy, NaN sprinkled), the
+  // already-sorted, reverse-sorted and all-equal adversarial shapes, the
+  // i32 row, and the strided rank-2 window rows on both sides of the
+  // window threshold. No reference sort rides the pins — the law is
+  // spelled here (lessNan/eqNan above) and judged by O(n) walks: the
+  // sorted answer ascends under the family's NaN-last order with the NaN
+  // tail at the end, argsort answers a permutation whose cells reproduce
+  // the sorted answer element for element, and every tie — equal cells,
+  // a NaN pair — keeps the source's own order.
+
+  // The duplicate-heavy flat row: five distinct values and a NaN every
+  // 501st cell, 20000 cells.
+  let mut heavyCells: Array[f64] = Array.new();
+  lcgF64(heavyCells, 20000, 5, 501);
+  let heavy = build(heavyCells, [20000]);
+  let heavySorted = match numeric.sort(heavy) {
+    Ok(m) => m,
+    Err(_) => return 1,
+  };
+  {
+    let mut ok = true;
+    let mut nanStarted = false;
+    for i in 1..20000 {
+      if lessNan(heavySorted[i], heavySorted[i - 1]) {
+        ok = false;
+      }
+      if heavySorted[i] != heavySorted[i] {
+        nanStarted = true;
+      } else {
+        if nanStarted {
+          ok = false;
+        }
+      }
+    }
+    s.isTrue("sort 20000 duplicate-heavy ascends, NaN last", ok);
+  }
+  let heavyOrder = match numeric.argsort(heavy) {
+    Ok(m) => m,
+    Err(_) => return 1,
+  };
+  {
+    let mut seen: Array[bool] = Array.new(20000, false);
+    let mut ok = true;
+    for i in 0..20000 {
+      let p = heavyOrder[i] as i32;
+      if p < 0 || p >= 20000 {
+        ok = false;
+      } else {
+        if seen[p] {
+          ok = false;
+        }
+        seen[p] = true;
+        if !eqNan(heavySorted[i], heavy[p]) {
+          ok = false;
+        }
+        if i + 1 < 20000 {
+          let q = heavyOrder[i + 1] as i32;
+          if q >= 0 && q < 20000 && eqNan(heavy[p], heavy[q]) && p >= q {
+            ok = false;
+          }
+        }
+      }
+    }
+    s.isTrue("argsort 20000 answers a permutation of the sorted answer, ties in flat order", ok);
+  }
+  // The source keeps its own order (the copy law at scale).
+  {
+    let mut untouched = true;
+    for i in 0..20000 {
+      if !eqNan(heavy[i], heavyCells[i]) {
+        untouched = false;
+      }
+    }
+    s.isTrue("sort 20000 leaves the source", untouched);
+  }
+
+  // The already-sorted row: the merge's primed runs must not corrupt a
+  // sorted body, and the answer is the identity twice over.
+  let mut ascCells: Array[f64] = Array.new();
+  for k in 0..20000 {
+    ascCells.push(k as f64);
+  }
+  let asc = build(ascCells, [20000]);
+  let ascSorted = match numeric.sort(asc) {
+    Ok(m) => m,
+    Err(_) => return 1,
+  };
+  {
+    let mut ok = true;
+    for i in 0..20000 {
+      if ascSorted[i] != i as f64 {
+        ok = false;
+      }
+    }
+    s.isTrue("sort 20000 sorted body answers ascending", ok);
+  }
+  let ascOrder = match numeric.argsort(asc) {
+    Ok(m) => m,
+    Err(_) => return 1,
+  };
+  {
+    let mut ok = true;
+    for i in 0..20000 {
+      if ascOrder[i] != i as f64 {
+        ok = false;
+      }
+    }
+    s.isTrue("argsort 20000 sorted body answers the identity", ok);
+  }
+
+  // The reverse-sorted row: the worst shape the insertion walk climbed,
+  // the answer ascending and the permutation the exact reverse.
+  let mut revCells: Array[f64] = Array.new();
+  for k in 0..20000 {
+    revCells.push((19999 - k) as f64);
+  }
+  let rev = build(revCells, [20000]);
+  let revSorted = match numeric.sort(rev) {
+    Ok(m) => m,
+    Err(_) => return 1,
+  };
+  {
+    let mut ok = true;
+    for i in 0..20000 {
+      if revSorted[i] != i as f64 {
+        ok = false;
+      }
+    }
+    s.isTrue("sort 20000 reverse body answers ascending", ok);
+  }
+  let revOrder = match numeric.argsort(rev) {
+    Ok(m) => m,
+    Err(_) => return 1,
+  };
+  {
+    let mut ok = true;
+    for i in 0..20000 {
+      if revOrder[i] != (19999 - i) as f64 {
+        ok = false;
+      }
+    }
+    s.isTrue("argsort 20000 reverse body answers the exact reverse", ok);
+  }
+
+  // The all-equal row: every pair ties, so the stable answer is the
+  // identity permutation — the strongest flat stability pin there is.
+  let mut eqCells: Array[f64] = Array.new();
+  for k in 0..20000 {
+    eqCells.push(7.0);
+  }
+  let eq = build(eqCells, [20000]);
+  let eqSorted = match numeric.sort(eq) {
+    Ok(m) => m,
+    Err(_) => return 1,
+  };
+  {
+    let mut ok = true;
+    for i in 0..20000 {
+      if eqSorted[i] != 7.0 {
+        ok = false;
+      }
+    }
+    s.isTrue("sort 20000 all-equal body answers all equal", ok);
+  }
+  let eqOrder = match numeric.argsort(eq) {
+    Ok(m) => m,
+    Err(_) => return 1,
+  };
+  {
+    let mut ok = true;
+    for i in 0..20000 {
+      if eqOrder[i] != i as f64 {
+        ok = false;
+      }
+    }
+    s.isTrue("argsort 20000 all-equal body answers the identity", ok);
+  }
+
+  // The i32 row beside: the same duplicate-heavy law, no NaN row.
+  let mut i32Cells: Array[i32] = Array.new();
+  lcgI32(i32Cells, 20000, 7);
+  let heavy32 = match array.fromElements[i32](i32Cells, [20000]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let s32 = match numeric.sort(heavy32) {
+    Ok(m) => m,
+    Err(_) => return 1,
+  };
+  let o32 = match numeric.argsort(heavy32) {
+    Ok(m) => m,
+    Err(_) => return 1,
+  };
+  {
+    let mut seen: Array[bool] = Array.new(20000, false);
+    let mut ok = true;
+    for i in 0..20000 {
+      let p = o32[i];
+      if i > 0 && s32[i] < s32[i - 1] {
+        ok = false;
+      }
+      if p < 0 || p >= 20000 {
+        ok = false;
+      } else {
+        if seen[p] {
+          ok = false;
+        }
+        seen[p] = true;
+        if s32[i] != heavy32[p] {
+          ok = false;
+        }
+        if i + 1 < 20000 {
+          let q = o32[i + 1];
+          if q >= 0 && q < 20000 && heavy32[p] == heavy32[q] && p >= q {
+            ok = false;
+          }
+        }
+      }
+    }
+    s.isTrue("argsort 20000 i32 holds the order law", ok);
+  }
+
+  // The strided rank-2 window rows, one on each side of the window
+  // threshold: the 40x20 flip (dim 20 windows, the small-window path)
+  // and the 60x80 flip (dim 80 windows, the merge path). The view's own
+  // order is what the windows walk, so the pins read the view's cells
+  // through toArray.
+  let mut smallCells: Array[f64] = Array.new();
+  lcgF64(smallCells, 800, 9, 37);
+  let small = build(smallCells, [40, 20]);
+  let fsmall = match array.flip(small, 1) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let smallSorted = match numeric.sortAxis(fsmall, 1) {
+    Ok(m) => m,
+    Err(_) => return 1,
+  };
+  {
+    shapeIs(s, "sortAxis 40x20 flipped keeps the shape", array.shape(smallSorted), [40, 20]);
+    let mut ok = true;
+    for r in 0..40 {
+      let mut nanStarted = false;
+      for j in 1..20 {
+        if lessNan(smallSorted[r, j], smallSorted[r, j - 1]) {
+          ok = false;
+        }
+        if smallSorted[r, j] != smallSorted[r, j] {
+          nanStarted = true;
+        } else {
+          if nanStarted {
+            ok = false;
+          }
+        }
+      }
+    }
+    s.isTrue("sortAxis 40x20 flipped windows ascend, NaN last", ok);
+  }
+  let smallOrder = match numeric.argsortAxis(fsmall, 1) {
+    Ok(m) => m,
+    Err(_) => return 1,
+  };
+  {
+    let xs = match array.toArray(fsmall) {
+      Ok(v) => v,
+      Err(_) => return 1,
+    };
+    let mut ok = true;
+    for r in 0..40 {
+      let mut seen: Array[bool] = Array.new(20, false);
+      for j in 0..20 {
+        let p = smallOrder[r, j] as i32;
+        if p < 0 || p >= 20 {
+          ok = false;
+        } else {
+          if seen[p] {
+            ok = false;
+          }
+          seen[p] = true;
+          if !eqNan(smallSorted[r, j], xs[r * 20 + p]) {
+            ok = false;
+          }
+          if j + 1 < 20 {
+            let q = smallOrder[r, j + 1] as i32;
+            if q >= 0 && q < 20 && eqNan(xs[r * 20 + p], xs[r * 20 + q]) && p >= q {
+              ok = false;
+            }
+          }
+        }
+      }
+    }
+    s.isTrue("argsortAxis 40x20 flipped holds the window law", ok);
+  }
+  let mut wideCells: Array[f64] = Array.new();
+  lcgF64(wideCells, 4800, 13, 101);
+  let wide = build(wideCells, [60, 80]);
+  let fwide = match array.flip(wide, 0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let wideSorted = match numeric.sortAxis(fwide, 1) {
+    Ok(m) => m,
+    Err(_) => return 1,
+  };
+  {
+    let mut ok = true;
+    for r in 0..60 {
+      let mut nanStarted = false;
+      for j in 1..80 {
+        if lessNan(wideSorted[r, j], wideSorted[r, j - 1]) {
+          ok = false;
+        }
+        if wideSorted[r, j] != wideSorted[r, j] {
+          nanStarted = true;
+        } else {
+          if nanStarted {
+            ok = false;
+          }
+        }
+      }
+    }
+    s.isTrue("sortAxis 60x80 flipped windows ascend, NaN last", ok);
+  }
+  let wideCols = match numeric.sortAxis(fwide, 0) {
+    Ok(m) => m,
+    Err(_) => return 1,
+  };
+  {
+    let mut ok = true;
+    for c in 0..80 {
+      let mut nanStarted = false;
+      for r in 1..60 {
+        if lessNan(wideCols[r, c], wideCols[r - 1, c]) {
+          ok = false;
+        }
+        if wideCols[r, c] != wideCols[r, c] {
+          nanStarted = true;
+        } else {
+          if nanStarted {
+            ok = false;
+          }
+        }
+      }
+    }
+    s.isTrue("sortAxis 60x80 flipped columns ascend, NaN last", ok);
+  }
+  let wideOrder = match numeric.argsortAxis(fwide, 1) {
+    Ok(m) => m,
+    Err(_) => return 1,
+  };
+  {
+    let xs = match array.toArray(fwide) {
+      Ok(v) => v,
+      Err(_) => return 1,
+    };
+    let mut ok = true;
+    for r in 0..60 {
+      let mut seen: Array[bool] = Array.new(80, false);
+      for j in 0..80 {
+        let p = wideOrder[r, j] as i32;
+        if p < 0 || p >= 80 {
+          ok = false;
+        } else {
+          if seen[p] {
+            ok = false;
+          }
+          seen[p] = true;
+          if !eqNan(wideSorted[r, j], xs[r * 80 + p]) {
+            ok = false;
+          }
+          if j + 1 < 80 {
+            let q = wideOrder[r, j + 1] as i32;
+            if q >= 0 && q < 80 && eqNan(xs[r * 80 + p], xs[r * 80 + q]) && p >= q {
+              ok = false;
+            }
+          }
+        }
+      }
+    }
+    s.isTrue("argsortAxis 60x80 flipped holds the window law", ok);
   }
 
   println(s.report());

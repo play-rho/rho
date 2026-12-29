@@ -1,0 +1,527 @@
+{
+ "record": "ndarray sort family A/B: the four O(n^2) insertion-sort sites (sortedValues, argsort, sortedAxisValues, argsortAxis) against the stable bottom-up merge with 24-wide primed runs",
+ "date": "2026-12-29T14:23:06.245Z",
+ "lane": "perfsort",
+ "lever": "numeric.rho's sort walks move from the per-cell insertion walk to insertion-primed runs of width 24 under the stable bottom-up merge (one aux window per pass, threshold runs keep the in-place walk and allocate none); the comparison order (the NaN-last total order, ties keeping their source order) and every public name's trap/refusal behavior unchanged",
+ "method": "no compiler switch rides this lever, so one compiler build (this tree's packages/compiler dist) compiles one byte-identical probe program per row against two library trees: the OLD side against the base checkout's numeric.rho (master at the lane's base commit, git HEAD recorded below), the NEW side against this tree's cure. Timing: 3 warm-ups, then interleaved min-of-rounds \u2014 per round every row runs old then new so both sides sample the same load window, min across rounds per side, the row's ratio new_min/old_min the reading (< 1 the cure is faster). One timed run = one main() call = the deterministic LCG fill plus the row's reps of the op; each answer's 64-cell stride sample folds into a printed checksum, and every run's stdout must match its opposite side byte for byte (identity), with __rho_live_objects() == 0 after main on both sides (the leak law). The wall clock rides the record's machine block; the within-row ratios are the claims.",
+ "old_repo": {
+  "path": "/Users/ning/Developer/play-rho/rho",
+  "git_head": "dc674f8bb",
+  "numeric_rho": "the four sort sites' region is unchanged between the lane base daa330626 and the recorded HEAD (the sort walk the OLD side compiles is the base commit's own)"
+ },
+ "new_repo": {
+  "path": "/Users/ning/Developer/play-rho/rho/worktrees/perfsort",
+  "git_head": "0a7a15bda",
+  "lane_base": "daa330626"
+ },
+ "machine": {
+  "node": "v26.15.0",
+  "platform": "darwin arm64",
+  "model": "Apple M4 Pro",
+  "cpus": 12,
+  "ram": "24 GiB, shared with sibling agent lanes",
+  "load_1m_start": 11.565,
+  "load_1m_end": 17.446,
+  "load_note": "parallel agent lanes share this machine; absolute walls are provisional, the within-row ratios (same interleaved window) are the claims"
+ },
+ "protocol": {
+  "warmups": 3,
+  "rounds": 7,
+  "interleave": "per row per round: old then new",
+  "reduction": "min across rounds per side, ratio = new_min/old_min"
+ },
+ "identity_all_rows": true,
+ "leak_law_all_rows": true,
+ "rows": {
+  "sort-f64-1000": {
+   "dtype": "f64",
+   "op": "sort",
+   "shape": "1000",
+   "reps": 2000,
+   "old_min_ms": 789.637,
+   "new_min_ms": 88.624,
+   "ratio_new_over_old": 0.112,
+   "old_all_rounds_ms": [
+    819.524,
+    819.2,
+    792.185,
+    789.637,
+    864.216,
+    1013.944,
+    874.461
+   ],
+   "new_all_rounds_ms": [
+    88.624,
+    89.598,
+    89.524,
+    96.021,
+    110.249,
+    102.684,
+    90.938
+   ],
+   "checksum": "62223536000.0",
+   "identity": true,
+   "wasm_bytes_old": 29941,
+   "wasm_bytes_new": 29325,
+   "live_objects_after_main": {
+    "old": 0,
+    "new": 0
+   }
+  },
+  "argsort-f64-1000": {
+   "dtype": "f64",
+   "op": "argsort",
+   "shape": "1000",
+   "reps": 2000,
+   "old_min_ms": 862.521,
+   "new_min_ms": 106.546,
+   "ratio_new_over_old": 0.124,
+   "old_all_rounds_ms": [
+    878.538,
+    901.612,
+    896.772,
+    890.934,
+    867.17,
+    862.521,
+    889.314
+   ],
+   "new_all_rounds_ms": [
+    109.327,
+    109.705,
+    111.084,
+    112.418,
+    106.546,
+    107.594,
+    111.229
+   ],
+   "checksum": "64724000.0",
+   "identity": true,
+   "wasm_bytes_old": 29791,
+   "wasm_bytes_new": 29349,
+   "live_objects_after_main": {
+    "old": 0,
+    "new": 0
+   }
+  },
+  "sort-f64-20500": {
+   "dtype": "f64",
+   "op": "sort",
+   "shape": "20500",
+   "reps": 8,
+   "old_min_ms": 1151.064,
+   "new_min_ms": 13.682,
+   "ratio_new_over_old": 0.012,
+   "old_all_rounds_ms": [
+    1228.274,
+    1156.231,
+    1156.488,
+    1151.064,
+    1206.573,
+    1233.474,
+    1329.043
+   ],
+   "new_all_rounds_ms": [
+    14.576,
+    14.249,
+    13.682,
+    14.714,
+    14.333,
+    14.543,
+    16.5
+   ],
+   "checksum": "253408576.0",
+   "identity": true,
+   "wasm_bytes_old": 29943,
+   "wasm_bytes_new": 29327,
+   "live_objects_after_main": {
+    "old": 0,
+    "new": 0
+   }
+  },
+  "argsort-f64-20500": {
+   "dtype": "f64",
+   "op": "argsort",
+   "shape": "20500",
+   "reps": 8,
+   "old_min_ms": 1403.242,
+   "new_min_ms": 17.35,
+   "ratio_new_over_old": 0.012,
+   "old_all_rounds_ms": [
+    1493.755,
+    1507.527,
+    1441.613,
+    1433.871,
+    1412.77,
+    1428.408,
+    1403.242
+   ],
+   "new_all_rounds_ms": [
+    17.815,
+    18.529,
+    18.036,
+    18.522,
+    18.449,
+    17.675,
+    17.35
+   ],
+   "checksum": "4670824.0",
+   "identity": true,
+   "wasm_bytes_old": 29793,
+   "wasm_bytes_new": 29351,
+   "live_objects_after_main": {
+    "old": 0,
+    "new": 0
+   }
+  },
+  "sort-f64-100000": {
+   "dtype": "f64",
+   "op": "sort",
+   "shape": "100000",
+   "reps": 1,
+   "old_min_ms": 3420.207,
+   "new_min_ms": 9.83,
+   "ratio_new_over_old": 0.003,
+   "old_all_rounds_ms": [
+    3491.043,
+    3540.282,
+    3524.502,
+    3420.207,
+    3482.053,
+    3530.403,
+    3522.645
+   ],
+   "new_all_rounds_ms": [
+    10.074,
+    10.064,
+    9.907,
+    10.168,
+    9.895,
+    9.862,
+    9.83
+   ],
+   "checksum": "31642505.0",
+   "identity": true,
+   "wasm_bytes_old": 29978,
+   "wasm_bytes_new": 29362,
+   "live_objects_after_main": {
+    "old": 0,
+    "new": 0
+   }
+  },
+  "argsort-f64-100000": {
+   "dtype": "f64",
+   "op": "argsort",
+   "shape": "100000",
+   "reps": 1,
+   "old_min_ms": 3883.578,
+   "new_min_ms": 11.988,
+   "ratio_new_over_old": 0.003,
+   "old_all_rounds_ms": [
+    3902.706,
+    3958.895,
+    3926.724,
+    3890.227,
+    4101.428,
+    4006.047,
+    3883.578
+   ],
+   "new_all_rounds_ms": [
+    12.124,
+    12.79,
+    11.988,
+    12.356,
+    12.347,
+    12.221,
+    12.444
+   ],
+   "checksum": "3107501.0",
+   "identity": true,
+   "wasm_bytes_old": 29760,
+   "wasm_bytes_new": 29318,
+   "live_objects_after_main": {
+    "old": 0,
+    "new": 0
+   }
+  },
+  "sort-i32-1000": {
+   "dtype": "i32",
+   "op": "sort",
+   "shape": "1000",
+   "reps": 2000,
+   "old_min_ms": 704.924,
+   "new_min_ms": 81.762,
+   "ratio_new_over_old": 0.116,
+   "old_all_rounds_ms": [
+    720.964,
+    704.924,
+    850.216,
+    738.608,
+    733.539,
+    807.534,
+    801.057
+   ],
+   "new_all_rounds_ms": [
+    95.482,
+    93.963,
+    98.129,
+    94.756,
+    97.318,
+    97.093,
+    81.762
+   ],
+   "checksum": "62223536000.0",
+   "identity": true,
+   "wasm_bytes_old": 29275,
+   "wasm_bytes_new": 28606,
+   "live_objects_after_main": {
+    "old": 0,
+    "new": 0
+   }
+  },
+  "argsort-i32-1000": {
+   "dtype": "i32",
+   "op": "argsort",
+   "shape": "1000",
+   "reps": 2000,
+   "old_min_ms": 925.184,
+   "new_min_ms": 99.622,
+   "ratio_new_over_old": 0.108,
+   "old_all_rounds_ms": [
+    948.389,
+    954.25,
+    925.184,
+    938.435,
+    946.739,
+    950.299,
+    966.285
+   ],
+   "new_all_rounds_ms": [
+    99.693,
+    106.015,
+    99.79,
+    99.622,
+    102.77,
+    100.24,
+    104.747
+   ],
+   "checksum": "64724000.0",
+   "identity": true,
+   "wasm_bytes_old": 29126,
+   "wasm_bytes_new": 28674,
+   "live_objects_after_main": {
+    "old": 0,
+    "new": 0
+   }
+  },
+  "sort-i32-20500": {
+   "dtype": "i32",
+   "op": "sort",
+   "shape": "20500",
+   "reps": 8,
+   "old_min_ms": 1140.384,
+   "new_min_ms": 12.123,
+   "ratio_new_over_old": 0.011,
+   "old_all_rounds_ms": [
+    1194.879,
+    1223.825,
+    1226.401,
+    1169.545,
+    1161.056,
+    1140.384,
+    1173.352
+   ],
+   "new_all_rounds_ms": [
+    13.257,
+    13.579,
+    12.8,
+    12.48,
+    12.444,
+    12.293,
+    12.123
+   ],
+   "checksum": "253408576.0",
+   "identity": true,
+   "wasm_bytes_old": 29277,
+   "wasm_bytes_new": 28608,
+   "live_objects_after_main": {
+    "old": 0,
+    "new": 0
+   }
+  },
+  "argsort-i32-20500": {
+   "dtype": "i32",
+   "op": "argsort",
+   "shape": "20500",
+   "reps": 8,
+   "old_min_ms": 1508.153,
+   "new_min_ms": 15.082,
+   "ratio_new_over_old": 0.01,
+   "old_all_rounds_ms": [
+    1693.475,
+    1600.548,
+    1635.665,
+    1645.444,
+    1585.074,
+    1527.865,
+    1508.153
+   ],
+   "new_all_rounds_ms": [
+    15.168,
+    15.592,
+    16.234,
+    18.236,
+    15.082,
+    15.38,
+    15.238
+   ],
+   "checksum": "4670824.0",
+   "identity": true,
+   "wasm_bytes_old": 29128,
+   "wasm_bytes_new": 28676,
+   "live_objects_after_main": {
+    "old": 0,
+    "new": 0
+   }
+  },
+  "sort-i32-100000": {
+   "dtype": "i32",
+   "op": "sort",
+   "shape": "100000",
+   "reps": 1,
+   "old_min_ms": 3694.029,
+   "new_min_ms": 8.944,
+   "ratio_new_over_old": 0.002,
+   "old_all_rounds_ms": [
+    4885.16,
+    4169.081,
+    4091.391,
+    3694.029,
+    3702.581,
+    3877.422,
+    3723.316
+   ],
+   "new_all_rounds_ms": [
+    11.29,
+    16.214,
+    9.483,
+    9.164,
+    10.309,
+    9.361,
+    8.944
+   ],
+   "checksum": "31642505.0",
+   "identity": true,
+   "wasm_bytes_old": 29312,
+   "wasm_bytes_new": 28643,
+   "live_objects_after_main": {
+    "old": 0,
+    "new": 0
+   }
+  },
+  "argsort-i32-100000": {
+   "dtype": "i32",
+   "op": "argsort",
+   "shape": "100000",
+   "reps": 1,
+   "old_min_ms": 4100.78,
+   "new_min_ms": 11.217,
+   "ratio_new_over_old": 0.003,
+   "old_all_rounds_ms": [
+    4240.868,
+    4100.78,
+    5066.53,
+    5061.306,
+    7276.566,
+    6238.843,
+    7629.889
+   ],
+   "new_all_rounds_ms": [
+    11.579,
+    11.217,
+    11.831,
+    11.501,
+    32.814,
+    13.254,
+    11.85
+   ],
+   "checksum": "3107501.0",
+   "identity": true,
+   "wasm_bytes_old": 29095,
+   "wasm_bytes_new": 28643,
+   "live_objects_after_main": {
+    "old": 0,
+    "new": 0
+   }
+  },
+  "sortAxis-f64-strided-250x200": {
+   "dtype": "f64",
+   "op": "sortAxis",
+   "shape": "250x200 flipped axis 0",
+   "reps": 60,
+   "old_min_ms": 239.616,
+   "new_min_ms": 127.325,
+   "ratio_new_over_old": 0.531,
+   "old_all_rounds_ms": [
+    242.065,
+    239.616,
+    239.644,
+    247.725,
+    245.594,
+    246.314,
+    241.037
+   ],
+   "new_all_rounds_ms": [
+    129.536,
+    127.325,
+    131.686,
+    130.33,
+    132.306,
+    132.34,
+    131.654
+   ],
+   "checksum": "1944430260.0",
+   "identity": true,
+   "wasm_bytes_old": 26311,
+   "wasm_bytes_new": 26272,
+   "live_objects_after_main": {
+    "old": 0,
+    "new": 0
+   }
+  },
+  "argsortAxis-f64-strided-250x200": {
+   "dtype": "f64",
+   "op": "argsortAxis",
+   "shape": "250x200 flipped axis 0",
+   "reps": 60,
+   "old_min_ms": 1038.995,
+   "new_min_ms": 490.131,
+   "ratio_new_over_old": 0.472,
+   "old_all_rounds_ms": [
+    1220.164,
+    1198.133,
+    1038.995,
+    1134.039,
+    1441.504,
+    1434.793,
+    1221.231
+   ],
+   "new_all_rounds_ms": [
+    516.058,
+    490.131,
+    553.907,
+    531.885,
+    690.562,
+    597.688,
+    727.201
+   ],
+   "checksum": "376260.0",
+   "identity": true,
+   "wasm_bytes_old": 26934,
+   "wasm_bytes_new": 26692,
+   "live_objects_after_main": {
+    "old": 0,
+    "new": 0
+   }
+  }
+ }
+}
