@@ -610,8 +610,8 @@ decision above: the optimizer moves whole, and the move is in flight.
   retake is open until the machine rests. (The loaded first sweep's
   1.559x was already rejected for this reason; the retakes repeat the
   finding with the load named in each record.)
-- **The three-tax line holds through the moved passes.** Item 169's
-  shapes re-measured on the flipped tree against the pre-flip tree
+- **The three-tax line holds through the moved passes.** The three
+  abstraction taxes' shapes re-measured on the flipped tree against the pre-flip tree
   (best-of-5, minimum across interleaved rounds, 65536-element f32
   loops): the field-path access 1.02x, the parameter-bound loop 1.04x,
   the length-bound loop 1.03x — within the run-to-run noise. The
@@ -665,7 +665,8 @@ decision above: the optimizer moves whole, and the move is in flight.
   chase. Until the conversion's memory law lands, the soak leg
   (`pnpm test:soak`) and the strength file cannot go green on the
   flipped default.
-- **Item 184 stays open on its own acceptance lines.** The gate line,
+- **The structured-SSA migration stays open on its own acceptance
+  lines.** The gate line,
   the census line, the surface pins and the per-pass table hold; the
   full-suite line fails on the fingerprint residue and the memory law,
   and the compile-margin line waits on the quiet window's record. The

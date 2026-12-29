@@ -997,7 +997,7 @@ describe("memwatch watch: worktree lane and registry discovery", () => {
       const outside = join(home, "lanes", "wt-out");
       const locked = join(home, "lanes", "wt-locked");
       const gone = join(main, "worktrees", "wt-gone");
-      for (const [path, branch] of [[inContainer, "lane-in"], [outside, "lane-out"], [locked, "lane-locked"], [gone, "lane-gone"]]) {
+      for (const [path, branch] of [[inContainer, "wt-in"], [outside, "wt-out"], [locked, "wt-locked"], [gone, "wt-gone"]]) {
         assert.equal(git("worktree", "add", "-q", "-b", branch, path).status, 0, `worktree add ${path}`);
       }
       assert.equal(git("worktree", "lock", locked).status, 0, "lock one worktree");

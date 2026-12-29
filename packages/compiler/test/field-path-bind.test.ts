@@ -41,7 +41,7 @@ import {
  * legacy strength pass's output; the moved pipeline's strength residue
  * hoists fewer header words — on BOTH spellings equally, which the
  * equality pins hold. The bars here are the moved readings (named at each
- * assert); the hoisting delta is item 184's residue, not the field-path
+ * assert); the hoisting delta is the structured-SSA migration's residue, not the field-path
  * tax — the tax's law (spelling equality, no retain or release, no helper
  * the local spelling would not call) is the equality set plus the
  * borrowed-receiver floors.
@@ -297,7 +297,7 @@ describe("the field-path access's binding cure", () => {
     assert.ok(field.borrowedRecvSites >= 3, `the binding's sites ride borrowed receivers (got ${field.borrowedRecvSites})`);
     // The hoisted header words: the legacy pipeline hoisted all three
     // accesses; the moved strength pass's residue (the flip record's
-    // accounting, item 184's line) hoists the one tail site — on BOTH
+    // accounting, the migration's acceptance line) hoists the one tail site — on BOTH
     // spellings equally, which the equality above holds. The bar is the
     // moved reading; the hoisting delta is the residue, not the tax.
     assert.ok(field.hoistedBorrowedSites >= 1, `the accesses hoist (got ${field.hoistedBorrowedSites})`);
