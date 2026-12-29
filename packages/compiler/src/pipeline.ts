@@ -452,10 +452,14 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
       const result = oirBoundsElision(ctx.module, ctx.analyses, ctx.config.boundsCompoundOpt);
+      const boundsReasons = Object.entries(result.bailReasons)
+        .map(([k, v]) => `${k} ${v}`)
+        .join(", ");
       ctx.remark(
         `oir-bounds: ${result.renamed} renamed, ${result.sliceChecksDeleted} slice checks deleted, ` +
           `${result.fixChecksDropped} fixed checks dropped, ${result.preludes} prelude(s); ` +
-          `${result.oirFuncs} converted, ${result.bailedFuncs} bailed to the MIR treatment`,
+          `${result.oirFuncs} converted, ${result.bailedFuncs} bailed to the MIR treatment` +
+          `${boundsReasons.length > 0 ? ` (${boundsReasons})` : ""}`,
       );
     },
   },

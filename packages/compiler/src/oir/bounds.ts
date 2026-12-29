@@ -80,6 +80,7 @@ import { parseFixArrayHelper, parseUnboxedArrayHelper } from "../grouparray.js";
 import { elideBoundsChecks } from "./mirbounds.js";
 import type { OirBlock, OirEdge, OirFunc, OirInstr, OirValue } from "./form.js";
 import { legalizeOir } from "./legalize.js";
+import { INLINE_LOCALS_CEILING, declaredSlotsOfRows } from "../inline.js";
 import { loopTreeOf } from "./looptree.js";
 import type { OirLoop } from "./looptree.js";
 import { oirFacts } from "./facts.js";
@@ -360,6 +361,18 @@ export function oirBoundsElision(
     }
     const preludes = analyzeAndRewrite(form, fn, facts, fnByName, userFns, result);
     const leg = legalizeOir(fn, form);
+    // The adoption gate (the constprop adoption's own law): the legalized
+    // table replaces the function's own wholesale, and its declared slot
+    // count scales with the body's SSA values — above the inliner's
+    // ceiling the emitted function would refuse at instantiate. The
+    // adoption declines with a named reason and the MIR treatment owns
+    // the function; the constructed form is discarded untouched.
+    if (declaredSlotsOfRows(leg.locals) > INLINE_LOCALS_CEILING) {
+      result.bailReasons["substrate-locals-ceiling"] =
+        (result.bailReasons["substrate-locals-ceiling"] ?? 0) + 1;
+      bailed.push(fn);
+      continue;
+    }
     fn.body = leg.body;
     fn.locals = leg.locals;
     result.preludes += insertPreludes(fn, preludes);
