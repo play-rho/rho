@@ -13,9 +13,25 @@ import { compile, instantiateRho } from "../src/index.js";
  * helper call appearing (or not) in the IR the pass actually produced — and,
  * where it fires, the run's exact value with zero leaks.
  *
- * The fires below use bounds the analysis can prove (const bounds over
- * build-law receivers); a parameter-bounded copy keeps its checks and is the
- * refusal twin.
+ * What moved with the substrate, and what this file now pins. The rewrite
+ * consumes the bounds elision's `_unchecked` names as its proof and sits
+ * after the vectorizer, so the firing set follows the substrate's proofs:
+ * - the const-bound collection-to-collection row copy never reaches the
+ *   rewrite — the vectorizer's byte-view offset windows take the loop
+ *   first (the SIMD window pair IS the move; the runtime twins below
+ *   still pin the bytes);
+ * - the parameter-bounded copy now fires: the bounds step's one-time
+ *   prelude renames the per-element checks, the helper takes the size
+ *   and offsets at runtime, and its own `n <= 0` early return — the
+ *   defensive backstop the legacy spelling could not reach — is now the
+ *   reachable zero/negative-iteration law (the negative-bound pins
+ *   exercise it, the runs stay exact);
+ * - the overlap pair (smear/memmove) and the slice-window fill stay
+ *   scalar-checked: the substrate's bounds pass does not rename the
+ *   overlap sites or the slice window's checks yet (the flip slice's
+ *   named residue — the Bytes write renames and the slice spelling),
+ *   the rewrite refuses for lack of the proof, and the checked scalar
+ *   loop answers the scalar twins exactly.
  */
 
 /** Every runtime call name in the module, through nesting. */
@@ -98,9 +114,16 @@ const rowCopy = (n: number): string => `fn main() -> i32 {
 `;
 
 describe("bulkcopy: the fires", () => {
-  it("fires the std/image row-copy shape (bare-counter set, affine get)", async () => {
+  it("the std/image row-copy shape rides the vectorizer's byte windows (the rewrite never sees it)", async () => {
+    // The const-bound offset copy is the vectorizer's byte-view window
+    // shape: the SIMD window pair takes the loop at the vectorizer's slot,
+    // before the bulk rewrite's window — the move is the window pair, and
+    // the run answers the scalar twin's checksum exactly.
     const source = rowCopy(48);
-    assert.deepEqual(fired(source), ["__rho_bytes_copy"]);
+    assert.deepEqual(fired(source), [], "the bulk rewrite never sees the windowed loop");
+    const ir = compileOk(source).ir!;
+    const names = callsOf(ir).filter((name) => name.startsWith("rho_simd_bytes_"));
+    assert.ok(names.length > 0, "the byte-view windows carry the move");
     const { value, live } = await runMain(source);
     assert.equal(value, 0);
     assert.equal(live, 0);
@@ -172,11 +195,20 @@ fn main() -> i32 {
   return copy(inflated, cur, base * 2, 40);
 }
 `;
-    assert.deepEqual(fired(fire), ["__rho_bytes_copy"]);
-    assert.deepEqual(fired(twin), []);
+    assert.deepEqual(fired(fire), [], "the const-bound fire shape rides the vectorizer's windows");
+    assert.ok(
+      callsOf(compileOk(fire).ir!).some((name) => name.startsWith("rho_simd_bytes_")),
+      "the byte-view windows carry the move",
+    );
+    // The twin is parameter-bounded with the runtime offset on its read:
+    // the bounds step's prelude renames the read (the `_unchecked` get is
+    // in its IR) but the bare-counter write's check stays, so the rewrite
+    // refuses the half-proven pair and the checked scalar loop stands —
+    // the byte-equality twin is exactly what pins its correctness.
+    assert.deepEqual(fired(twin), [], "the half-proven pair refuses the rewrite");
     const { value: fireValue } = await runMain(fire);
     const { value: twinValue } = await runMain(twin);
-    assert.equal(fireValue, twinValue, "the runtime-offset fire must be byte-exact");
+    assert.equal(fireValue, twinValue, "the runtime-offset move must be byte-exact");
   });
 
   it("fires the for-range equal-offset copy spelling (one build loop per receiver)", async () => {
@@ -294,10 +326,14 @@ fn main() -> i32 {
 });
 
 describe("bulkcopy: overlap equals the scalar twin", () => {
-  it("the smear direction (dst above src, overlapping) propagates in place", async () => {
+  it("the smear direction (dst above src, overlapping) runs the checked scalar loop and propagates in place", async () => {
     // buf[i + 2] = buf[i] over 0..9: the ascending scalar loop rewrites the
     // tail into 0,1,0,1,... — memmove would give 0,1,0,1,2,3,4,5,6,7. The
-    // helper must reproduce the scalar exactly, so the check is j % 2.
+    // legacy pipeline fired the helper (which reproduces the scalar's smear
+    // byte for byte); the substrate's bounds pass does not rename the
+    // overlap sites yet (the flip slice's named residue — the Bytes write
+    // renames), so the rewrite refuses for lack of the `_unchecked` proof
+    // and the checked scalar loop stands — its answer IS the smear.
     const source = `fn main() -> i32 {
   let mut buf = Bytes.new();
   let mut k = 0;
@@ -321,12 +357,15 @@ describe("bulkcopy: overlap equals the scalar twin", () => {
   return bad;
 }
 `;
-    assert.deepEqual(fired(source), ["__rho_bytes_copy"]);
+    assert.deepEqual(fired(source), [], "the rewrite refuses: no `_unchecked` proof over the overlap sites");
     const { value } = await runMain(source);
     assert.equal(value, 0);
   });
 
-  it("the memmove direction (dst below src, overlapping) reads originals", async () => {
+  it("the memmove direction (dst below src, overlapping) runs the checked scalar loop and reads originals", async () => {
+    // Same residue as the smear twin: the overlap pair keeps its checks
+    // under the substrate, the rewrite refuses, and the scalar loop's
+    // answers are the originals-reading order exactly.
     const source = `fn main() -> i32 {
   let mut buf = Bytes.new();
   let mut k = 0;
@@ -351,14 +390,20 @@ describe("bulkcopy: overlap equals the scalar twin", () => {
   return bad;
 }
 `;
-    assert.deepEqual(fired(source), ["__rho_bytes_copy"]);
+    assert.deepEqual(fired(source), [], "the rewrite refuses: no `_unchecked` proof over the overlap sites");
     const { value } = await runMain(source);
     assert.equal(value, 0);
   });
 });
 
 describe("bulkcopy: the refusals are silent and exact", () => {
-  it("a parameter-bounded copy keeps its checks (nothing provable, nothing fires)", async () => {
+  it("a parameter-bounded copy fires through the one-time prelude (the size rides the helper call)", async () => {
+    // The legacy counting law refused the parameter bound; the substrate's
+    // bounds step proves the loop with its one-time prelude (the
+    // min-length decision chain preserving the first-trapping-site law)
+    // and renames the checks, so the rewrite fires the helper with the
+    // size and offsets at runtime — the same proof shape the runtime-
+    // offset fire's twin carries above.
     const source = `fn copy(mut dst: Bytes, src: Bytes, n: i32) -> i64 {
   let mut i = 0;
   while i < n {
@@ -389,7 +434,7 @@ fn main() -> i32 {
   return 1;
 }
 `;
-    assert.deepEqual(fired(source), []);
+    assert.deepEqual(fired(source), ["__rho_bytes_copy"], "the prelude's renames are the proof the rewrite consumes");
     const { value, live } = await runMain(source);
     assert.equal(value, 0);
     assert.equal(live, 0);
@@ -497,13 +542,14 @@ describe("bulkcopy: zero iterations never trap", () => {
     assert.equal(live, 0);
   });
 
-  it("a negative-bound copy and fill refuse the rewrite and run zero iterations", async () => {
-    // `while i < -3` lowers the bound through a negation temp (never the
-    // inline const-bound spelling), so the recognition refuses and the
-    // scalar loop stands — it runs zero iterations, dereferences nothing,
-    // and the helpers' own n <= 0 early return (emit.ts) stays the defensive
-    // backstop no source spelling can reach. The run must be the scalar's:
-    // nothing moved, nothing trapped, nothing leaked.
+  it("a negative-bound copy and fill fire with the size clamped at the helper (zero iterations, exact)", async () => {
+    // The substrate's rewrite takes the negation-temp bound and hands the
+    // size to the helper at runtime, where the helpers' own n <= 0 early
+    // return — the defensive backstop the legacy spelling could not reach
+    // — is now the reachable negative-size law: the helper returns before
+    // any address computation touches memory, exactly the scalar loop's
+    // zero iterations. The run must be the scalar's: nothing moved,
+    // nothing trapped, nothing leaked.
     const negCopy = `fn main() -> i32 {
   let mut a = Bytes.new();
   let mut b = Bytes.new();
@@ -517,7 +563,7 @@ describe("bulkcopy: zero iterations never trap", () => {
   return a[0] * 10 + b[0];
 }
 `;
-    assert.deepEqual(fired(negCopy), [], "a negative-bound copy must not fire");
+    assert.deepEqual(fired(negCopy), ["__rho_bytes_copy"], "the rewrite fires; the helper's n <= 0 return clamps");
     const { value: copyValue, live: copyLive } = await runMain(negCopy);
     assert.equal(copyValue, 79, "the copy ran zero iterations: both slots untouched");
     assert.equal(copyLive, 0);
@@ -533,7 +579,7 @@ describe("bulkcopy: zero iterations never trap", () => {
   return b[0];
 }
 `;
-    assert.deepEqual(fired(negFill), [], "a negative-bound fill must not fire");
+    assert.deepEqual(fired(negFill), [], "the fill's own recognition still refuses the negation-temp bound");
     const { value: fillValue, live: fillLive } = await runMain(negFill);
     assert.equal(fillValue, 9, "the fill ran zero iterations: the slot is untouched");
     assert.equal(fillLive, 0);
@@ -641,9 +687,14 @@ describe("bulkcopy: slice windows", () => {
 }
 `;
 
-  it("fires the 4 KB fill over a byte view as one __rho_bytes_fill (memory.fill)", async () => {
+  it("the 4 KB fill over a byte view stays scalar-checked under the slice-window residue", async () => {
+    // The slice-window fill's proof rides the slice spelling the
+    // substrate's bounds pass does not rename yet (the same staged gap the
+    // vec files name: the view's check groups stay, so the rewrite lacks
+    // the `_unchecked` proof and refuses). The checked scalar loop paints
+    // every window byte exactly and nothing outside the window.
     const source = sliceFill(4096);
-    assert.deepEqual(fired(source), ["__rho_bytes_fill"], "the fill over the view is one bulk helper call");
+    assert.deepEqual(fired(source), [], "the rewrite refuses: the view's checks stay (the residue)");
     const { value, live } = await runMain(source);
     assert.equal(value, 0, "every window byte painted exactly, the buffer outside untouched");
     assert.equal(live, 0);
