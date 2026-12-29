@@ -14,7 +14,7 @@
 // bounds activation).
 
 import { FnDecl, TypeExpr } from "../ast.js";
-import { EnumType, FnSignature, RhoType, StructType } from "../types.js";
+import { FnSignature, RhoType } from "../types.js";
 import { deepCloneAst } from "./mono-helpers.js";
 
 /** The materialization shell one window answers: the signature under the
@@ -39,7 +39,7 @@ interface ImplMethodShell {
  */
 export function implMethodShellOf(
   chk: { resolveTypeExpr(typeExpr: TypeExpr): RhoType; ctx: { unit: RhoType } },
-  instance: StructType | EnumType,
+  instance: RhoType,
   method: FnDecl,
   mangled: string,
 ): ImplMethodShell {

@@ -937,6 +937,58 @@ export function shuffleLanesOf(args: readonly Expr[]): number[] | undefined {
 /** The method spellings a slice view carries (see checkFieldExpr's refusal). */
 export const SLICE_METHOD_NAMES: ReadonlySet<string> = new Set(["len", "getUnchecked", "setUnchecked"]);
 
+/**
+ * The builtin surface names an ext block may not take, per ext target: the
+ * ext-block law's collision half. The builtin containers take ext blocks
+ * (`ext[T] Array[T] { ... }`), and their builtin method vocabulary stays the
+ * compiler's own — an ext method of one of these names would sit BEHIND the
+ * builtin dispatch forever (the type's own surface wins the lookup), a silent
+ * trap, so the collection refuses it by name (E0235) instead. The names are
+ * duplicated here rather than derived from builtins-doc's documentation
+ * tables so the checker's bundle does not grow by the whole doc census; the
+ * builtins-doc census asserts the sets agree (the BARE_BUILTIN_NAMES
+ * precedent). `show`, `toJson` and `clone` join every family: the
+ * compiler-provided impls own those names on the containers, and a method
+ * value never forms for them.
+ */
+export const BUILTIN_EXT_SURFACE_NAMES: ReadonlyMap<string, ReadonlySet<string>> = new Map<string, ReadonlySet<string>>([
+  [
+    "Array",
+    new Set([
+      "push", "pop", "get", "getUnchecked", "set", "setUnchecked", "len",
+      "insert", "removeAt", "clear", "truncate", "contains", "indexOf",
+      "first", "last",
+      ...SIMD_ARRAY_METHODS.keys(),
+      ...SCALAR_MEM_METHODS.keys(),
+      "show", "toJson", "clone",
+    ]),
+  ],
+  [
+    "Bytes",
+    new Set([
+      "push", "get", "getUnchecked", "set", "setUnchecked", "len",
+      ...SIMD_BYTES_METHODS.keys(),
+      ...SCALAR_MEM_METHODS.keys(),
+      "show", "toJson", "clone",
+    ]),
+  ],
+  [
+    "Map",
+    new Set([
+      "get", "getOr", "getOrInit", "set", "has", "len", "remove",
+      "keys", "values",
+      "show", "toJson", "clone",
+    ]),
+  ],
+  [
+    "Set",
+    new Set([
+      "add", "has", "len", "remove",
+      "show", "toJson", "clone",
+    ]),
+  ],
+]);
+
 export const BUILTIN_METHOD_NAMES = new Set([
   "push",
   "pop",

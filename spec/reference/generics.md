@@ -463,22 +463,59 @@ modules section).
   block is legal and spells exactly the split a second `impl` block already
   spells) and free functions. The ext block serves the program that extends a
   library type it imports — the one shape nothing else on the surface spells.
-- The target names a user struct or enum: the primitives, the collections and
-  `Option`/`Result` refuse (E0235). The header takes the type's parameter form
-  whole: the block's own parameters bind the target's positionally (`ext[T]
-  List[T]`, `ext[K, V] Map2[K, V]`), and a non-generic target takes none (`ext
-  Circle { ... }`). An ext of a parameterized instance (`ext List[i32]`) is
-  refused (E0235) — a fixed-argument ext is a
+- The target names a user struct or enum, or one of the builtin containers —
+  `Array`, `Map`, `Set`, `Bytes` (`ext[T] Array[T] { ... }`, `ext[K, V] Map[K,
+  V] { ... }`, `ext[T] Set[T] { ... }`, `ext Bytes { ... }`). The primitives,
+  string, `Slice` and `Option`/`Result` refuse (E0235). The header takes the
+  target's parameter form whole: the block's own parameters bind the target's
+  positionally (`ext[T] List[T]`, `ext[K, V] Map2[K, V]`, `ext[T] Array[T]`),
+  and a non-generic target takes none (`ext Circle { ... }`, `ext Bytes { ...
+  }`). An ext of a parameterized instance (`ext List[i32]`, `ext Array[i32]`)
+  is refused (E0235) — a fixed-argument ext is a
   specialization, and specialization belongs to the inherent impls, which only the
   type's own module writes; the refusal names the owner-module impl and the
   parameter-form spelling.
 - The methods carry the impl methods' laws: `self` first, no variadic rest, the
   mut spellings and the mut call's place law, trailing defaults, and — since the
   generic-method law — type parameters of their own. A method name is unique per
-  type across its impls and every ext block: an ext method that names a method the
-  type's own impls already declare refuses (E0235, naming both), and two ext blocks
+  target across its impls and every ext block: an ext method that names a method the
+  target's own surface already declares refuses (E0235, naming both), and two ext blocks
   adding the same name refuse as the equally-specific ambiguity they are (E0207).
-  The type's own methods win the lookup; an ext method never shadows one.
+  The type's own methods win the lookup; an ext method never shadows one. On a
+  builtin container the type's own surface is the builtin method vocabulary
+  (`push`, `get`, `len`, the window loads/stores, `show`, `toJson`, `clone`),
+  which dispatches before any ext reads — an ext method of one of those names
+  refuses at the collection (E0235), because it would register a method that can
+  never answer. On an array receiver a non-mut ext method is an observing read
+  under a live slice view (exactly `get`/`len`'s law: its receiver enters as an
+  immutable borrow, and the body's mutator calls refuse on that immutable place,
+  so the call can neither rewrite nor reallocate the region); a `mut self` ext
+  method is a write and refuses under a live view like every builtin mutator.
+- *Decision record — ext targets on the builtin containers (landed).* The
+  2026-12-29 adoption re-audit found the libraries spelling the unit-method
+  sugar for what reads as a method (`iter.map(xs, f)`), gated on an import the
+  dispatch does not need. The widening keeps the law's one soundness idea —
+  ext methods are ordinary static dispatch, a plain function whose receiver
+  rides as parameter 0 — and applies it where that is already true of the
+  receiver: a builtin container's value lowers and crosses a call exactly like
+  a user struct's (the ABI is the existing one, nothing moves), the lookup
+  already orders the builtin vocabulary ahead of any user surface, and the
+  per-instantiation materialization is the same walk user generic types ride.
+  The refused targets keep their refusal for the reason the record names:
+  their surfaces are compiler-owned and total, so an ext method there would
+  promise a shadow no dispatch honors — the primitives and string keep their
+  operator surfaces, `Option`/`Result` carry their own method vocabularies and
+  rebuild by variant (no mutable receiver exists to serve), and `Slice` exposes
+  no user-method surface at all (the view's spellings are the compiler's own,
+  E0221's law). The builtin vocabulary joins the uniqueness check rather than
+  risking the silent trap: a name the builtin dispatch answers can never reach
+  the ext surface, so the collection refuses it by name. std/iter carries the
+  migration: the generic combinators (`map`, `filter`, `fold`, `forEach` and
+  the extremes' searches, predicates and slices) are ext methods beside their
+  free-function wrappers, while the concrete-typed helpers (the sums, the
+  numeric extremes family) stay free functions on purpose — an ext takes the
+  parameter form whole, so a fixed element type would be the specialization
+  the law refuses.
 - The block itself cannot be `pub` — its methods join the target's surface through
   the lookup — and its methods take no `#[export]`: ext methods are call targets
   dispatched through the type, never host exports.

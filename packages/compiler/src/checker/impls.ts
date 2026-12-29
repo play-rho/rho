@@ -28,6 +28,29 @@ import { OPERATOR_TRAIT_NAMES, indexNoTrapAnswer, isBinaryOperatorTrait, written
 import { overloadMangledName } from "./overload-types.js";
 import { genericTraitMethodConformance } from "./trait-shape.js";
 import type { OperatorRhsEntry } from "./records.js";
+import { BUILTIN_EXT_SURFACE_NAMES } from "./surfaces.js";
+
+/**
+ * The builtin containers an ext block may target, keyed by the target's
+ * surface name with the container's parameter count: `Array` (one), `Map`
+ * (two), `Set` (one), `Bytes` (none — a concrete target). The ext-block
+ * law's widening to the builtin types: the extension-method idiom the
+ * collections' helper libraries spell (`ext[T] Array[T] { pub fn map... }`)
+ * lands on the same static dispatch a user type's ext rides — the method is
+ * an ordinary function whose receiver rides as parameter 0, found after the
+ * builtin vocabulary misses, and a name the vocabulary already owns refuses
+ * at the collection (BUILTIN_EXT_SURFACE_NAMES). `Slice` stays out: the
+ * view exposes no user-method surface (its spellings are the compiler's
+ * own, E0221's law), and the primitives, string, `Option` and `Result`
+ * keep the refusal — their surfaces are total and compiler-owned, so an
+ * ext method there would promise a shadow no dispatch honors.
+ */
+export const BUILTIN_EXT_TARGETS: ReadonlyMap<string, number> = new Map([
+  ["Array", 1],
+  ["Map", 2],
+  ["Set", 1],
+  ["Bytes", 0],
+]);
 
 export function WithImpls<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
@@ -1667,19 +1690,24 @@ return class extends Base {
   /**
    * The ext blocks: `ext[T] List[T] { pub fn sum() -> T { ... } }` — methods
    * added to a type from a module that does not own it. The header law: the
-   * target names a user struct or enum, and its argument list is exactly the
-   * block's own parameters in order (`ext[T] List[T]`, `ext[K, V] Map2[K,
-   * V]`) — a parameterized instance (`ext List[i32]`) refuses, because a
-   * fixed-argument ext is a specialization and specialization belongs to the
-   * inherent impls, which only the type's own module writes. A non-generic
-   * target takes no block parameters (`ext Circle { ... }`). The methods
-   * dispatch statically through the ordinary method lookup (found after the
-   * type's own surface misses), carry exactly the impl methods' laws
-   * (`self` first, no variadic rest, the mut spellings, no `#[export]`), and
-   * a method name is unique per type across the inherent impls and every
-   * ext block: an ext that names a method the type already declares refuses
-   * (E0235), and two ext blocks adding the same name refuse as the
-   * equally-specific ambiguity they are (E0207, naming both).
+   * target names a user struct or enum, or one of the builtin containers
+   * (`ext[T] Array[T]`, `ext[K, V] Map[K, V]`, `ext[T] Set[T]`, `ext Bytes`) —
+   * the extension-method idiom the collections' helper libraries spell. The
+   * target's argument list is exactly the block's own parameters in order
+   * (`ext[T] List[T]`, `ext[K, V] Map2[K, V]`) — a parameterized instance
+   * (`ext List[i32]`) refuses, because a fixed-argument ext is a
+   * specialization and specialization belongs to the inherent impls, which
+   * only the type's own module writes. A non-generic target takes no block
+   * parameters (`ext Circle { ... }`). The methods dispatch statically
+   * through the ordinary method lookup (found after the type's own surface
+   * misses — the builtin vocabulary included), carry exactly the impl
+   * methods' laws (`self` first, no variadic rest, the mut spellings, no
+   * `#[export]`), and a method name is unique per type across the inherent
+   * impls, the builtin surface, and every ext block: an ext that names a
+   * method the type already declares — a builtin method of the family
+   * included (BUILTIN_EXT_SURFACE_NAMES) — refuses (E0235), and two ext
+   * blocks adding the same name refuse as the equally-specific ambiguity
+   * they are (E0207, naming both).
    */
   collectExtDecls(module: Module): void {
     for (const item of module.items) {
@@ -1695,15 +1723,33 @@ return class extends Base {
         continue;
       }
       const baseName = target.name;
-      if (!this.typeDecls.has(baseName)) {
+      // The builtin containers take ext blocks: the extension-method idiom
+      // the helper libraries spell (`ext[T] Array[T] { pub fn map... }`).
+      // The target names the container whole (`Array`, not `Array[i32]` — a
+      // fixed instance is a specialization, refused below like any ext's).
+      // Everything else that is not a user type keeps the refusal: the
+      // primitives and string keep their operator surfaces (an ext method
+      // would promise a shadow the dispatch never honors), Option/Result
+      // carry their own method vocabularies and rebuild by variant (no mut
+      // receiver exists to serve), and Slice exposes no user-method surface
+      // at all (the view's spellings are the compiler's own).
+      const builtinExtArity = BUILTIN_EXT_TARGETS.get(baseName);
+      if (builtinExtArity === undefined && !this.typeDecls.has(baseName)) {
         this.error(
-          `an ext block extends a user struct or enum — '${baseName}' names no user type in this program, and the language's own types (the primitives, the collections, Option/Result) take no ext blocks`,
+          `an ext block extends a user struct or enum, or a builtin container ('Array', 'Map', 'Set', 'Bytes') — '${baseName}' names neither: the primitives and string keep their operator surfaces, Option/Result and Slice carry the compiler's own method vocabularies, and a user type must be declared before a block extends it`,
           decl.targetType.span,
           "E0235",
         );
         continue;
       }
-      const isGenericTarget = this.genericStructs.has(baseName) || this.genericEnums.has(baseName);
+      const isGenericTarget =
+        builtinExtArity !== undefined
+          ? builtinExtArity > 0
+          : this.genericStructs.has(baseName) || this.genericEnums.has(baseName);
+      const targetParamCount =
+        builtinExtArity !== undefined
+          ? builtinExtArity
+          : (this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName))?.typeParams?.length;
       const blockParams = decl.typeParams ?? [];
       if (this.validateTypeParamList(decl, blockParams, baseName)) continue;
       // The header law: the target's arguments are the block's parameters,
@@ -1720,7 +1766,11 @@ return class extends Base {
           continue;
         }
       } else {
-        const paramsCount = (this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName)!).typeParams!.length;
+        const paramsCount = targetParamCount!;
+        const syntheticParams =
+          builtinExtArity !== undefined
+            ? Array.from({ length: paramsCount }, (_, i) => `P${i + 1}`)
+            : (this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName)!).typeParams!;
         const headerOk =
           blockParams.length === paramsCount &&
           args.length === paramsCount &&
@@ -1729,9 +1779,9 @@ return class extends Base {
           const fixesItems = args.some((arg) => !(arg.kind === "NamedType" && arg.typeArgs.length === 0 && paramsHere(blockParams, arg)));
           const fixedNote = fixesItems
             ? `this header fixes a parameter with a concrete type — a specialization, and specialization belongs to the inherent impls only the type's own module writes`
-            : `the block's parameters must bind the target's positionally, one per parameter ('ext[${(this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName)!).typeParams!.map((_, i) => `P${i + 1}`).join(", ")}] ${baseName}[...]')`;
+            : `the block's parameters must bind the target's positionally, one per parameter ('ext[${syntheticParams.map((_, i) => `P${i + 1}`).join(", ")}] ${baseName}[...]')`;
           this.error(
-            `an ext block over '${baseName}' takes the type's parameter form whole: ${fixedNote}; to add a method for every instantiation, write 'ext[${(this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName)!).typeParams!.join(", ")}] ${baseName}[${(this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName)!).typeParams!.join(", ")}]'`,
+            `an ext block over '${baseName}' takes the type's parameter form whole: ${fixedNote}; to add a method for every instantiation, write 'ext[${syntheticParams.join(", ")}] ${baseName}[${syntheticParams.join(", ")}]'`,
             decl.targetType.span,
             "E0235",
           );
@@ -1791,8 +1841,21 @@ return class extends Base {
       // method (eager or template, concrete or generic) of the same name
       // refuses the ext method outright (E0235), and a name another ext
       // block already added refuses as the equally-specific ambiguity it is
-      // (E0207, naming both blocks).
+      // (E0207, naming both blocks). On a builtin container the builtin
+      // method vocabulary counts as the type's own: those names dispatch
+      // before the ext surface ever reads, so an ext method of one refuses
+      // by name instead of registering a method that can never answer.
+      const builtinExtSurface = builtinExtArity !== undefined ? BUILTIN_EXT_SURFACE_NAMES.get(baseName) : undefined;
       for (const [methodName, method] of methodNames) {
+        if (builtinExtSurface !== undefined && builtinExtSurface.has(methodName)) {
+          this.error(
+            `method '${methodName}' of this ext block is already defined on '${baseName}' by the builtin surface — the container's own method vocabulary wins the lookup, so an ext method of the name would sit behind it and never dispatch; rename the ext method`,
+            method.nameSpan,
+            "E0235",
+          );
+          methodNames.delete(methodName); // refused: never registers, never dispatches
+          continue;
+        }
         const inherentSpan =
           this.methods.get(baseName)?.get(methodName)?.declSpan ??
           this.concreteGenericMethods.get(baseName)?.get(methodName)?.nameSpan ??
@@ -1896,8 +1959,16 @@ return class extends Base {
    */
   registerConcreteExtMethod(baseName: string, method: FnDecl, blockParams: string[]): void {
     void blockParams;
-    const targetType = this.ctx.lookup(baseName);
-    if (targetType === undefined || (targetType.kind !== "struct" && targetType.kind !== "enum")) return;
+    // A builtin container target resolves its receiver type directly (`ext
+    // Bytes` carries the bytes receiver the builtin surface serves); a user
+    // target resolves through the type environment. The gate below only
+    // judges the user path — the builtin self type needs no declaration to
+    // stand on.
+    const builtinSelf = baseName === "Bytes" ? { kind: "bytes" as const } : undefined;
+    const resolved = builtinSelf !== undefined ? builtinSelf : this.ctx.lookup(baseName);
+    if (resolved === undefined) return;
+    if (builtinSelf === undefined && resolved.kind !== "struct" && resolved.kind !== "enum") return;
+    const targetType: RhoType = resolved;
     const tName = typeName(targetType);
     const mangled = `${tName}__${method.name}`;
     if (this.functions.has(mangled)) {
