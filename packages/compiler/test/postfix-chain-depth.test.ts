@@ -1,6 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { check, compile, instantiateRho } from "../src/index.js";
+import { checkModule } from "../src/checker.js";
+import { parse } from "../src/parser.js";
+import type { Expr, FnDecl, ReturnStmt } from "../src/ast.js";
 
 /**
  * The depth guard's postfix arms and the closure parameter list's recovery,
@@ -74,6 +77,37 @@ describe("parser limits: the postfix chain depth arms", () => {
     const { result, hits } = depthHits(`fn main() -> i32 { let a = [1]; return a${".len()".repeat(700)}; }`);
     assert.equal(hits.length, 1, `exactly one depth diagnostic: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`);
     assert.equal(hits[0]!.code, "E0100");
+  });
+
+  it("a chain the engine's own stack cannot walk still refuses with the spelled depth diagnostic, never a crash", () => {
+    // The checker's stack seam: the parser's guard bounds every SOURCE-
+    // built chain at 600, but the checker's own walk rides the engine's
+    // real stack, and a chain near the parse ceiling can outrun it under
+    // load (the flaky red this seam cures — the engine's RangeError used
+    // to escape as a crash instead of the spelled refusal). The force here
+    // is a hand-built AST (the parser cannot spell a chain past its own
+    // guard): 5000 unary wrappers around main's return drive the checker's
+    // recursion far past any engine state, deterministically. The seam's
+    // law: exactly one depth diagnostic, the parser guard's own message
+    // and E0100, the result a clean refusal — whether or not the engine
+    // overflows (a surviving walk reports nothing further; the refusal is
+    // the deep chain's own fact).
+    const parsed = parse(`fn main() -> i32 { let a = [1]; return a; }`);
+    assert.deepEqual(parsed.diagnostics, [], "the base module parses clean");
+    const mainFn = parsed.module.items.find((item) => item.kind === "FnDecl" && item.name === "main") as FnDecl | undefined;
+    assert.ok(mainFn !== undefined, "main is present");
+    const ret = mainFn.body.stmts.find((s) => s.kind === "ReturnStmt") as ReturnStmt | undefined;
+    assert.ok(ret !== undefined, "the return statement is present");
+    let deep: Expr = { kind: "IdentExpr", name: "a", span: ret.span };
+    for (let i = 0; i < 5000; i++) {
+      deep = { kind: "UnaryExpr", op: "-", operand: deep, span: ret.span };
+    }
+    ret.value = deep;
+    const result = checkModule(parsed.module);
+    const hits = result.diagnostics.filter((d) => d.message === DEPTH_MESSAGE);
+    assert.equal(hits.length, 1, `exactly one depth diagnostic: ${JSON.stringify(result.diagnostics.map((d) => `[${d.code}] ${d.message}`))}`);
+    assert.equal(hits[0]!.code, "E0100");
+    assert.equal(result.ok, false, "the deep chain is a refusal");
   });
 
   it("a 300-long index chain parses without the depth diagnostic (the boundary from below)", () => {

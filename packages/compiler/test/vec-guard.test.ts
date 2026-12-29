@@ -161,7 +161,7 @@ describe("vec-guard: the wrapper spellings fire", () => {
 }
 fn main() -> i32 { 0 }`;
 
-  it("the merged checked wrapper fires: the guards stay unread, the conjuncts are emitted", () => {
+  it("the merged checked wrapper fires: the guards stay unread, the conjuncts and the one-time chain are emitted", () => {
     const rem = remarkFor(remarksOf(mergedWrapper), "axpyInto");
     assert.equal(rem.vectorized, true, `the merged wrapper's loop fires: ${JSON.stringify(rem)}`);
     // The discharge retired with the legacy scan: the remark carries no
@@ -171,13 +171,16 @@ fn main() -> i32 { 0 }`;
     // silent.
     assert.equal(rem.guardsDischarged, undefined, "the discharge field is retired");
     const r = compileOk(mergedWrapper);
-    // Seven len reads: the wrapper's own four (`n`, both guard conditions,
-    // `n2`) plus the range law's hoisted read per widened receiver (y, out)
-    // and the scalar tail's bound re-read. Three `and`s: the main
+    // Nine len reads: the wrapper's own four (`n`, both guard conditions,
+    // `n2`), the bounds pass's one-time chain for the two non-tied
+    // receivers (y and out — the loop bound `n2` is x's snapshot, and the
+    // whole-window law spells each other receiver's check once against
+    // that tie), the range law's hoisted read per widened receiver (y,
+    // out) and the scalar tail's bound re-read. Four `and`s: the main
     // condition carries the widened conjuncts the legacy guards used to
-    // replace.
-    assert.equal(lenCallsInFn(r.ir!, "axpyInto"), 7, "the guards' own reads stay; the conjunct reads join them");
-    assert.equal(andsInFn(r.ir!, "axpyInto"), 3, "the main condition carries the widened conjuncts");
+    // replace, and the chain's decision carries its own.
+    assert.equal(lenCallsInFn(r.ir!, "axpyInto"), 9, "the guards' own reads stay; the chain's and the conjunct reads join them");
+    assert.equal(andsInFn(r.ir!, "axpyInto"), 4, "the main condition carries the widened conjuncts; the chain carries its decision");
     assert.ok(simdNames(r.ir!).length > 0);
   });
 

@@ -26,12 +26,15 @@ import { compile, instantiateRho } from "../src/index.js";
  *   defensive backstop the legacy spelling could not reach — is now the
  *   reachable zero/negative-iteration law (the negative-bound pins
  *   exercise it, the runs stay exact);
- * - the overlap pair (smear/memmove) and the slice-window fill stay
- *   scalar-checked: the substrate's bounds pass does not rename the
- *   overlap sites or the slice window's checks yet (the flip slice's
- *   named residue — the Bytes write renames and the slice spelling),
- *   the rewrite refuses for lack of the proof, and the checked scalar
- *   loop answers the scalar twins exactly.
+ * - the overlap pair (smear/memmove) stays scalar-checked: the substrate's
+ *   bounds pass does not rename the overlap sites (an overlapping
+ *   destination breaks the forward-copy order the helper must keep), the
+ *   rewrite refuses for lack of the proof, and the checked scalar loop
+ *   answers the scalar twin exactly. The slice-window fill FIRES under the
+ *   whole-window law: the bounds pass renames the slice window's checks
+ *   (the snapshot tie proves the loop against the view's len word), the
+ *   rewrite consumes those `_unchecked` names as its proof, and the pin
+ *   rides the fired helper beside its exact run.
  */
 
 /** Every runtime call name in the module, through nesting. */
@@ -687,14 +690,16 @@ describe("bulkcopy: slice windows", () => {
 }
 `;
 
-  it("the 4 KB fill over a byte view stays scalar-checked under the slice-window residue", async () => {
-    // The slice-window fill's proof rides the slice spelling the
-    // substrate's bounds pass does not rename yet (the same staged gap the
-    // vec files name: the view's check groups stay, so the rewrite lacks
-    // the `_unchecked` proof and refuses). The checked scalar loop paints
-    // every window byte exactly and nothing outside the window.
+  it("the 4 KB fill over a byte view fires through the renamed slice window (one memory.fill)", async () => {
+    // The whole-window law renames the slice window's checks: the bounds
+    // pass proves the fill loop against the view's own len word (the
+    // snapshot tie; the stability stretch starts at the length read, so
+    // the paint loop's window is the view's own), and the rewrite consumes
+    // those `_unchecked` names as its proof — the loop becomes one
+    // `__rho_bytes_fill` call. The run must stay byte-exact: every window
+    // byte painted, nothing outside it.
     const source = sliceFill(4096);
-    assert.deepEqual(fired(source), [], "the rewrite refuses: the view's checks stay (the residue)");
+    assert.deepEqual(fired(source), ["__rho_bytes_fill"], "the renamed slice window is the fill's proof");
     const { value, live } = await runMain(source);
     assert.equal(value, 0, "every window byte painted exactly, the buffer outside untouched");
     assert.equal(live, 0);

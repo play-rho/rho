@@ -62,6 +62,7 @@ import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.
 import type { CheckerCtor } from "./core.js";
 import { isMatchableScrutinee, patternIsIrrefutable } from "./coverage.js";
 import { blockDiverges, containsReturn, exprDiverges } from "./diverges.js";
+import { NESTING_DEPTH_MESSAGE } from "../parser.js";
 import { bindingMovedMessage, modulePrefixOf } from "./overload-types.js";
 import { ForIteratorRecord, LoopBreakRecord, moduleOfName } from "./records.js";
 
@@ -2695,6 +2696,7 @@ return class extends Base {
     // flow set (deferred bindings are per-function).
     const outerFlow = this.assignedFlow;
     this.assignedFlow = new Set();
+    const outerScopeDepth = this.scope.length;
     this.pushScope();
     let paramIndex = 0;
     for (const param of sig.params) {
@@ -2728,29 +2730,49 @@ return class extends Base {
         if (local !== undefined) this.bareParamBoundsById.set(local.id, bounds);
       }
     }
-    const bodyType = this.checkBlock(decl.body, sig.returnType, "function body");
+    // The stack seam: an AST the parser admitted (its guard bounds every
+    // chain at 600) can still outrun the engine's real stack in this walk
+    // under load — the construct families' per-node frame costs differ, so
+    // the uniform budget is a margin, not a proof. The engine's RangeError
+    // converts to the parser guard's own refusal, spelled once, and the
+    // checker state unwinds to the body's entry; it never escapes as a
+    // crash. The body's records stay partial, which the post-body phases
+    // already tolerate for errored compiles (a body that errored has no
+    // trustworthy records to prove over).
+    try {
+      const bodyType = this.checkBlock(decl.body, sig.returnType, "function body");
 
-    // A non-unit function must produce its result either via a tail expression,
-    // via at least one return statement, or via PROVEN divergence: a body that
-    // can never fall off its end (a `loop` without a `break`, or a body ending
-    // in a diverging expression) needs no tail return — the fall-through value
-    // is unreachable, which is what this rule guards against. The proof
-    // refines the conservative `blockDiverges` scan with the resolved break
-    // targets: a `loop` NO break targeted (its record carries no
-    // contribution) never falls out — every `break` in its body belongs to an
-    // inner loop — so it diverges exactly, the same answer its own type gave.
-    if (
-      decl.body.tail === undefined &&
-      bodyType.kind !== "error" &&
-      !typesEqual(this.ctx.unit, sig.returnType) &&
-      !containsReturn(decl.body) &&
-      !blockDiverges(decl.body) &&
-      !this.blockProvenDivergingExact(decl.body)
-    ) {
-      this.error(
-        `function '${sig.name}' must return a value of type '${typeName(sig.returnType)}'`,
-        decl.body.span,
-      );
+      // A non-unit function must produce its result either via a tail expression,
+      // via at least one return statement, or via PROVEN divergence: a body that
+      // can never fall off its end (a `loop` without a `break`, or a body ending
+      // in a diverging expression) needs no tail return — the fall-through value
+      // is unreachable, which is what this rule guards against. The proof
+      // refines the conservative `blockDiverges` scan with the resolved break
+      // targets: a `loop` NO break targeted (its record carries no
+      // contribution) never falls out — every `break` in its body belongs to an
+      // inner loop — so it diverges exactly, the same answer its own type gave.
+      if (
+        decl.body.tail === undefined &&
+        bodyType.kind !== "error" &&
+        !typesEqual(this.ctx.unit, sig.returnType) &&
+        !containsReturn(decl.body) &&
+        !blockDiverges(decl.body) &&
+        !this.blockProvenDivergingExact(decl.body)
+      ) {
+        this.error(
+          `function '${sig.name}' must return a value of type '${typeName(sig.returnType)}'`,
+          decl.body.span,
+        );
+      }
+    } catch (err) {
+      if (!(err instanceof RangeError)) throw err;
+      while (this.scope.length > outerScopeDepth) this.popScope();
+      this.assignedFlow = outerFlow;
+      this.fnCtx = undefined;
+      this.currentModule = prevModule;
+      this.currentSelfType = prevSelf;
+      this.reportNestingDepthOverflow(decl.body.span);
+      return;
     }
 
     this.popScope();

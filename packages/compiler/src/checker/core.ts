@@ -68,6 +68,7 @@ import {
   WhileStmt,
   ConstParamDecl, ExternTypeDecl } from "../ast.js";
 import { Diagnostic, DiagnosticExtra, MAX_DIAGNOSTICS, Span, makeError, makeWarning } from "../span.js";
+import { NESTING_DEPTH_MESSAGE } from "../parser.js";
 import { deepCloneAst } from "./mono-helpers.js";
 import {
   ArrayType,
@@ -1448,6 +1449,18 @@ export class Checker {
     if (extra?.notes !== undefined) diag.notes = extra.notes;
     this.diagnostics.push(diag);
     return diag;
+  }
+
+  /**
+   * The stack seam's spelled refusal (checker/statements.ts's checkFnBody
+   * catch): the parser guard's own message and E0100 code, reported at
+   * most once per compile — the parse may already have refused a deep
+   * chain with this exact diagnostic, and the catch must never turn one
+   * refusal into two.
+   */
+  reportNestingDepthOverflow(span: Span): void {
+    if (this.diagnostics.some((d) => d.message === NESTING_DEPTH_MESSAGE)) return;
+    this.error(NESTING_DEPTH_MESSAGE, span, "E0100");
   }
 
   /**
