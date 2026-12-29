@@ -1037,6 +1037,9 @@ export async function baselineEntry(entry, simd = "on", wasmtimeBin = undefined,
       detail: `status ${n.status}, stdout ${n.stdout.length}B, stderr ${n.stderr.length}B, live ${n.live} — the recorded oracle's face, held${wasmtimeNote}`,
       compileMs: ms,
       bytesMoved: hash !== row.wasmSha,
+      // The produced module's own hash beside the moved flag: the drift
+      // alarm's first input — the record names what the bytes became.
+      moduleSha: hash,
     };
   }
   return {
@@ -1046,6 +1049,7 @@ export async function baselineEntry(entry, simd = "on", wasmtimeBin = undefined,
     detail: `the run failed as the oracle did (${n.ended}${n.error ? `: ${n.error}` : ""}); pre-failure stdout agrees (${n.stdout.length} bytes)${wasmtimeNote}`,
     compileMs: ms,
     bytesMoved: hash !== row.wasmSha,
+    moduleSha: hash,
   };
 }
 
@@ -1323,6 +1327,7 @@ function writeRecord(path, { loadStart, loadEnd, all, programs, tally, kinds, ve
       ...(v.kind !== undefined ? { kind: v.kind } : {}),
       ...(v.compileMs !== undefined ? { compile_ms: Math.round(v.compileMs) } : {}),
       ...(v.bytesMoved !== undefined ? { bytes_moved: v.bytesMoved } : {}),
+      ...(v.moduleSha !== undefined ? { module_sha: v.moduleSha } : {}),
       detail: v.detail,
     })),
   };
