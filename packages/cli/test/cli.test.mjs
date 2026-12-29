@@ -348,6 +348,48 @@ describe("rho CLI", () => {
       assert.equal(empty.stdout, "0\n");
     }));
 
+  it("run: stdin whose final line carries no trailing newline still delivers that line, then None", () =>
+    inScratch((dir) => {
+      // Each read names what it got: a Some's own line or the None sentinel
+      // — the sentinel is what lets this pin tell None apart from Some(""),
+      // which the `None => ""` echo spelling above cannot.
+      const file = join(dir, "partial.rho");
+      writeFileSync(
+        file,
+        [
+          "fn main() -> i32 {",
+          "  let a = match readLine() { Some(l) => l, None => \"<none>\" };",
+          "  let b = match readLine() { Some(l) => l, None => \"<none>\" };",
+          "  let c = match readLine() { Some(l) => l, None => \"<none>\" };",
+          "  println(\"1 len=${a.len()} [${a}]\");",
+          "  println(\"2 len=${b.len()} [${b}]\");",
+          "  println(\"3 len=${c.len()} [${c}]\");",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      // The law: "alpha\nbeta" without the trailing newline serves the
+      // complete line, then the partial one (no newline to strip), then
+      // None exactly at end-of-file — the partial line is never lost and
+      // never confused with the end.
+      const partial = rhoWithStdin("alpha\nbeta", "run", file);
+      assert.equal(partial.status, 0, `stderr: ${partial.stderr}`);
+      assert.equal(partial.stdout, "1 len=5 [alpha]\n2 len=4 [beta]\n3 len=6 [<none>]\n");
+
+      // Truly empty input is the end from the first read: None every time,
+      // never Some("") — an empty line arrives as Some("") only when a
+      // lone newline was actually read.
+      const none = rhoWithStdin("", "run", file);
+      assert.equal(none.status, 0, `stderr: ${none.stderr}`);
+      assert.equal(none.stdout, "1 len=6 [<none>]\n2 len=6 [<none>]\n3 len=6 [<none>]\n");
+
+      // A lone newline is an empty Some line, distinct from the end.
+      const blank = rhoWithStdin("\n", "run", file);
+      assert.equal(blank.status, 0, `stderr: ${blank.stderr}`);
+      assert.equal(blank.stdout, "1 len=0 []\n2 len=6 [<none>]\n3 len=6 [<none>]\n");
+    }));
+
   it("run --wasmtime: reads piped stdin the same way", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
     inScratch((dir) => {
       const file = join(dir, "echo.rho");
@@ -358,6 +400,32 @@ describe("rho CLI", () => {
       const result = rhoWithStdin("wasmtime was fed this line\n", "run", file, "--wasmtime");
       assert.equal(result.status, 0);
       assert.match(result.stdout, /wasmtime was fed this line\n/);
+    }));
+
+  it("run --wasmtime: a final line without its newline is served, then None (the parity twin)", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
+    inScratch((dir) => {
+      const file = join(dir, "partial.rho");
+      writeFileSync(
+        file,
+        [
+          "fn main() -> i32 {",
+          "  let a = match readLine() { Some(l) => l, None => \"<none>\" };",
+          "  let b = match readLine() { Some(l) => l, None => \"<none>\" };",
+          "  let c = match readLine() { Some(l) => l, None => \"<none>\" };",
+          "  println(\"1 len=${a.len()} [${a}]\");",
+          "  println(\"2 len=${b.len()} [${b}]\");",
+          "  println(\"3 len=${c.len()} [${c}]\");",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      // The same no-trailing-newline law under the external engine: the
+      // partial line rides real WASI fd_read refills there, and the answers
+      // must match the bundled runtime's byte for byte.
+      const result = rhoWithStdin("alpha\nbeta", "run", file, "--wasmtime");
+      assert.equal(result.status, 0, `stderr: ${result.stderr}`);
+      assert.equal(result.stdout, "1 len=5 [alpha]\n2 len=4 [beta]\n3 len=6 [<none>]\n");
     }));
 
   it("run --wasmtime: prints what the program writes", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
