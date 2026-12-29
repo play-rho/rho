@@ -8,8 +8,10 @@ import {
   compileProject,
   format,
   instantiateRho,
+  MAP_MUTATED_TRAP_MESSAGE,
   rhoClockGroupFor,
   TRAP_KIND_INDEX_OOB,
+  TRAP_KIND_MAP_MUTATED,
   TRAP_RECORD_ADDR,
 } from "../packages/compiler/dist/src/index.js";
 import { diskResolver } from "./import-resolver.mjs";
@@ -219,6 +221,92 @@ describe("typed scalar loads and stores' trap records (tests/language/typed-load
       instance.exports.__rho_live_objects(),
       0,
       "the clean rows' buffers die before the answers come back",
+    );
+  });
+});
+
+/**
+ * `tests/language/map-mutated-trap-record.rho` — the one-mutability
+ * fail-fast law's trap records, held from the Node side the same way the
+ * typed-load fixture above is. A for loop over a Map or Set traps with
+ * kind TRAP_KIND_MAP_MUTATED when the body structurally mutates the
+ * table, the record's index naming the recorded generation and its length
+ * naming the counter the check read; the excused operations never trip.
+ */
+
+const MUTATION_FIXTURE = "map-mutated-trap-record.rho";
+
+/** Every trapping export with its (generation, counter) record pair. */
+const MUTATION_ROWS = [
+  ["mapInsertDuringWalk", 2, 3],
+  ["mapRemoveDuringWalk", 2, 3],
+  ["setAddDuringWalk", 2, 3],
+  ["setRemoveDuringWalk", 2, 3],
+];
+
+/** The excused rows and the walk sum they must answer. */
+const EXCUSED_ROWS = [
+  ["mapReSetDuringWalk", 3],
+  ["mapRemoveAbsentDuringWalk", 3],
+  ["setAddExistingDuringWalk", 2],
+  ["mutateAfterWalk", 6],
+];
+
+async function compileMutationFixture() {
+  const source = readFileSync(join(TESTS_DIR, MUTATION_FIXTURE), "utf8");
+  assert.equal(format(source), source, "the fixture must be in canonical format");
+  const suiteDir = TESTS_DIR.replace(/[/\\]+$/, "");
+  const compiled = compileProject(source, {
+    path: join(TESTS_DIR, MUTATION_FIXTURE),
+    resolve: resolveImport,
+    scopes: [{ dir: suiteDir, dependencies: repoDependencyTable() }],
+  });
+  assert.equal(
+    compiled.result.ok,
+    true,
+    `compile failed:\n${compiled.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+  );
+  return instantiateRho(compiled.result.wasm.slice());
+}
+
+describe("the one-mutability fail-fast law's trap records (tests/language/map-mutated-trap-record.rho)", () => {
+  it("every structural mutation inside a walk traps with the map-changed record naming both generations", async () => {
+    const instance = await compileMutationFixture();
+    for (const [name, generation, counter] of MUTATION_ROWS) {
+      const fn = instance.exports[name];
+      assert.ok(typeof fn === "function", `${name} must export from the fixture`);
+      let trapped = false;
+      try {
+        fn();
+      } catch (e) {
+        trapped = true;
+        assert.ok(e instanceof WebAssembly.RuntimeError, `${name} must trap, not refuse: ${e}`);
+      }
+      assert.ok(trapped, `${name} during the walk must trap`);
+      const record = trapRecordFields(instance);
+      assert.equal(record.kind, TRAP_KIND_MAP_MUTATED, `${name}: the record names the map-changed law`);
+      assert.equal(record.index, generation, `${name}: the record's index names the recorded generation`);
+      assert.equal(record.length, counter, `${name}: the record's length names the counter the check read`);
+      const view = new DataView(instance.exports.memory.buffer);
+      const msgPtr = view.getUint32(TRAP_RECORD_ADDR + 16, true);
+      const msgLen = view.getUint32(TRAP_RECORD_ADDR + 20, true);
+      const message = new TextDecoder().decode(new Uint8Array(instance.exports.memory.buffer, msgPtr, msgLen));
+      assert.equal(message, MAP_MUTATED_TRAP_MESSAGE, `${name}: the record carries the fixed map-changed message`);
+    }
+    assert.equal(MUTATION_ROWS.length, 4, "all four structural mutations must ride this leg");
+  });
+
+  it("the excused operations never trip the walk, and the walk answers its whole sum", async () => {
+    const instance = await compileMutationFixture();
+    for (const [name, want] of EXCUSED_ROWS) {
+      const fn = instance.exports[name];
+      assert.ok(typeof fn === "function", `${name} must export from the fixture`);
+      assert.equal(fn(), want, `${name} completes the walk with its whole sum`);
+    }
+    assert.equal(
+      instance.exports.__rho_live_objects(),
+      0,
+      "the excused rows' tables die before the answers come back",
     );
   });
 });
