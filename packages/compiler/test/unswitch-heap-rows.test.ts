@@ -26,6 +26,24 @@ import type { IrModule } from "../src/ir.js";
  * The structural pin reads the cure's own fingerprint (each copy's rows
  * carry the copy suffix in their debug names): the shape must still
  * unswitch, or the behavioral pins pass vacuously.
+ *
+ * The struct-element face: the same carried-reassignment shape over a
+ * `value struct` element type leaks through the GROUP carrier the
+ * legalization spells for struct traffic — the minting cure above
+ * remaps the rows the body declares, but the row the legalization
+ * re-initializes in BOTH sibling copies (`storeLocal` of the carrier in
+ * each arm) homes once per function walk in rc-insert, and the second
+ * arm's stores lost the frame-end release: one live object at exit for
+ * every reps >= 2, clean at reps == 1 and at the none/size levels (the
+ * unswitch is the only sibling-scope producer this shape meets). The
+ * deep cure is rc-insert's own homing derivation — a slot is homed once
+ * some frame ON THE STACK lists it, so a popped home never blocks the
+ * sibling's re-homing (the class note
+ * `lab/notes/rc-unswitch-sibling-homing.md`'s "The deep fix for rc.ts"
+ * section, landed as the frame-stack `homeHas`) — and these pins hold
+ * the observable law: live == 1 at reps >= 2 on the pre-fix tree, 0 on
+ * the cured one, with the shape still unswitching so a stand-down
+ * cannot pass them vacuously.
  */
 
 const IMPORTS: WebAssembly.Imports = {
@@ -202,6 +220,113 @@ function assertUnswitchedWithFreshRows(ir: IrModule): void {
   const overlap = first.filter((n) => second.includes(n));
   assert.deepEqual(overlap, [], "the two copies must not share a remapped row");
 }
+
+/** The struct-element face: the identical carried-reassignment shape over a
+ * `value struct` element type. The leak rode the GROUP carrier row the
+ * legalization re-initializes in both sibling copies, so the spelling keeps
+ * the source flat (field negation, no library call) — the bare shape is the
+ * repro. */
+const structReassignKernel = (reps: number, n: number): string => `value struct C {
+  re: f64,
+  im: f64,
+}
+
+fn main() -> i32 {
+  let n = ${n};
+  let a: Array[C] = Array.new(n, C { re: 3.0, im: 4.0 });
+  let mut z: Array[C] = Array.new(n, C { re: 1.0, im: 1.0 });
+  let mut r = 0;
+  while r < ${reps} {
+    let mut out: Array[C] = Array.new(n, C { re: 1.0, im: 1.0 });
+    let mut i = 0;
+    while i < n {
+      out[i] = C { re: -a[i].re, im: -a[i].im };
+      i += 1;
+    }
+    z = out;
+    r += 1;
+  }
+  let mut ck: i64 = 0;
+  let mut cki = 0;
+  while cki < n {
+    ck = ck + (z[cki].re.toBits() as i64);
+    cki += 1;
+  }
+  println("ck=\${ck}");
+  0
+}`;
+
+/** The struct face's read-inside variant: the fill consumes the carried
+ * struct array while the fresh one moves into it — the shape the report
+ * rode at live == reps + 1. */
+const structReadInsideKernel = (reps: number, n: number): string => `value struct C {
+  re: f64,
+  im: f64,
+}
+
+fn main() -> i32 {
+  let n = ${n};
+  let mut z: Array[C] = Array.new(n, C { re: 1.0, im: 1.0 });
+  let mut r = 0;
+  while r < ${reps} {
+    let mut out: Array[C] = Array.new(n, C { re: 1.0, im: 1.0 });
+    let mut i = 0;
+    while i < n {
+      out[i] = C { re: z[i].re + 1.0, im: z[i].im };
+      i += 1;
+    }
+    z = out;
+    r += 1;
+  }
+  let mut ck: i64 = 0;
+  let mut cki = 0;
+  while cki < n {
+    ck = ck + (z[cki].re.toBits() as i64);
+    cki += 1;
+  }
+  println("ck=\${ck}");
+  0
+}`;
+
+describe("unswitch fresh rows: the struct-element reassignment leak (the GROUP carrier face)", () => {
+  for (const opt of ["none", "size", "speed"] as const) {
+    it(`the struct reassignment shape ends with zero live objects at the ${opt} level, every rep count`, async () => {
+      for (const reps of [1, 2, 10, 400]) {
+        const { stdout, live } = await runMain(structReassignKernel(reps, 8), opt);
+        assert.equal(
+          live,
+          0,
+          `${reps} pass(es) at the ${opt} level leaked ${live} struct-array object(s)`,
+        );
+        if (reps === 10) {
+          assert.match(stdout, /^ck=\d+\n$/u);
+        }
+      }
+    });
+  }
+
+  it("the struct shape still unswitches at the default level (the pins are not vacuous)", async () => {
+    const result = compile(structReassignKernel(10, 8));
+    assert.equal(result.ok, true);
+    assertUnswitchedWithFreshRows(result.ir!);
+  });
+
+  it("the struct read-inside variant ends with zero live objects at every rep count", async () => {
+    for (const reps of [2, 10, 400]) {
+      const { live } = await runMain(structReadInsideKernel(reps, 8));
+      assert.equal(live, 0, `${reps} pass(es) leaked ${live} struct-array object(s)`);
+    }
+  });
+
+  it("the struct shape's checksum is unchanged by the homing cure", async () => {
+    const { stdout, live } = await runMain(structReassignKernel(400, 8));
+    assert.equal(live, 0);
+    // 400 passes of `-a[i]` over 8 struct lanes at n=8: the deterministic
+    // i64 wrapping sum of the final pass's raw re bit patterns (the im side
+    // rides the same fill, and the checksum reads the re field only).
+    assert.equal(stdout.trim(), "ck=18014398509481984");
+  });
+});
 
 describe("unswitch fresh rows: the loop-carried reassignment leak", () => {
   for (const opt of ["none", "size", "speed"] as const) {
