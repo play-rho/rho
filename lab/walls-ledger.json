@@ -2037,6 +2037,45 @@
       "note": "the rc insertion pass's bulk drop walks read the slot-bearing frame list (the cure rides one file, packages/compiler/src/rc.ts): a return inside arm N of a lowered match scanned N+1 ownership frames before the change — 200,050,003 empty frame visits and zero drops among them, counted on the 20,000-arm kernel where the walk was 9.4% of the whole compile; the published session rode per-kernel 1-minute loads of 59-112 (under the saturation bar, calibration worst 1.263x) so the ratios are claims and the walls floors: the big-match kernel's rc-to-emit window 1149.02 -> 749.07 ms (0.652) and whole compile 2247.17 -> 1941.65 ms (0.864), the 8-round confirmation session reads the no-deep-return kernels flat (generic-heavy 0.989 part2 / 1.028 whole — the published session's 1.13 was burst alignment), byte identity ALL EQUAL on every round of every kernel in both sessions, claimcheck GREEN=1034 RED=0, and the fast suite's failure set is identical on both sides of the change (the one red is the base's own pre-existing std-docs formatter drift, stash-bisected)"
     },
     {
+      "record": "rcalloc-jumptable-ab.json",
+      "kind": "ab-eras",
+      "harness": "lab/rcalloc-ab.mjs",
+      "engines": "rcalloc cure A/B: the disposal walk's dense dispatch (this tree's rho_drop) beside the branch-point dist — one process, interleaved sides Both compilers compile every kernel in ONE process, and the two sides alternate inside every phase of every round so both sample the same load window. House timing per leg: 3 warm-ups, min of 12 timed runs, 8-run churn re-check within 1.5x, 3 rounds; the sides alternate inside every phase so both sample the same load window; min-of-mins across rounds is the floor. Every timed run asserts leak-freedom (__rho_live_objects == 0) and byte-identical stdout across sides and rounds; the trap legs compare the caught RhoError's record words, location and post-trap live count verbatim.",
+      "retake": {
+        "command": [
+          "node",
+          "lab/rcalloc-ab.mjs",
+          "--baseline",
+          "{era:base}",
+          "--rounds",
+          "3",
+          "--out",
+          "{out}"
+        ],
+        "eras": [
+          {
+            "name": "base",
+            "commit": "38506427539763bd34d937ff5d27cbb28fb779c0"
+          }
+        ],
+        "out": "results/walls-retake/rcalloc-jumptable-ab.json",
+        "headlines": [
+          "walls.json.ratios.cure",
+          "walls.ndchurn.ratios.cure",
+          "walls.ndbig.ratios.cure"
+        ]
+      },
+      "note": "the disposal walk's jump-table cure's walls record (the cure rides rc.ts only, so the era dist at the branch point 385064275 is the pristine pre-cure compare chain verbatim): json 0.792x, the drop-heavy ndarray churn 0.524x, the allocation-heavy ndarray leg and the compute kernels at parity (ndbig 0.986, fft 0.998) with every churn check healthy, and every module shrinks (json 72108 -> 71914 B); the committed record rode the harness's earlier header/method spelling and stands untouched — the rcalloc merge re-verified its eight identity legs byte-for-byte against a baseline rebuilt from the branch point"
+    },
+    {
+      "record": "rcalloc-attribute.json",
+      "kind": "absolute",
+      "harness": "the retired rcDiag attribution instrument (not kept — a temporary rcDiag emit switch set inside the compiler's emit paths, removed with the cure's landing; the record's method block carries the recipe)",
+      "engines": "House timing per leg: 3 warm-ups, min of 12 timed runs, 8-run churn re-check within 1.5x, 3 rounds; the sides alternate inside every phase so both sample the same load window; min-of-mins across rounds is the floor. Every run asserts leak-freedom (__rho_live_objects == 0) and byte-identical stdout across sides and rounds — the printed checksum is the bit-identity proof. The 'variant' sides rode a TEMPORARY lab instrument (an rcDiag emit switch set, since removed from the tree): noStatsFree compiled __rho_stats_free to an immediate return (counting off, the export intact); statsInline kept counting but computed the class ladder and its inverse inline (no class-helper calls); inlineidx inlined the size-class ladder at the free-list push (no __rho_class_index call). The instrument was diagnostic scaffolding only — the landed cure is the disposal walk's dense dispatch (see rcalloc-ab.json), which needs no switch.",
+      "reason": "the instrument was diagnostic scaffolding only and is gone from the tree — a re-take would compile against emit paths that no longer carry the switches; the record's numbers stand as taken, and the cure's standing walls are the rcalloc-jumptable-ab.json row beside it",
+      "note": "the rho_drop share dissected by candidate-cure deltas on one compiler: the stats/class tail worth ~3% on json and ndchurn (nostatsfree 0.969 / 0.968) while the ladder-inlining variants sit inside noise (0.991-1.009) and the allocation-heavy leg sits at parity (0.995-1.0) — the per-death chain scan is the elephant the jump-table cure answers"
+    },
+    {
       "record": "lsp-workerjobs.json",
       "kind": "ab-eras",
       "harness": "lab/lsp-workerjobs-ab.mjs",

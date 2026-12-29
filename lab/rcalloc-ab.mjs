@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * RC-runtime cure A/B (lane-rcalloc, lab-only) — lab/results/rcalloc-ab.json.
+ * RC-runtime cure A/B (lab-only) — the disposal walk's dense jump table over its drop tags — lab/results/rcalloc-ab.json.
  *
  * The disposal walk's dense-dispatch shape (this tree's rho_drop) against the
  * BASELINE compiler (a dist tree passed with --baseline, typically a build of
@@ -253,7 +253,7 @@ const record = {
     model: osMod.cpus()[0]?.model,
     load_1m_start: Math.round(load0[0] * 100) / 100,
     load_1m_end: Math.round(load1[0] * 100) / 100,
-    load_note: "parallel agent lanes share this machine; absolute walls are provisional, the within-record ratios (same interleaved window) are the claims",
+    load_note: "sibling jobs share this machine; absolute walls are provisional, the within-record ratios (same interleaved window) are the claims",
   },
   walls,
   identities,
