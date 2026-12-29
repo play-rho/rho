@@ -362,12 +362,11 @@ slice that moves it") is executed.
 - **One pipeline.** The optimizing levels run the substrate's seven
   loop-pass drivers — `oir-constprop`, `oir-bounds`, `oir-lcgunroll`,
   `oir-vectorize`, `oir-unroll`, `oir-hoist`, `oir-strength` — with no
-  engine gate anywhere. Each deleted legacy file (`constprop.ts`,
-  `bounds.ts`, `hoist.ts`, `strength.ts`, `unroll.ts`, `lcgunroll.ts`,
-  `vec.ts`) survives as its driver's per-function MIR bail treatment
-  under `src/oir/mir*.ts`; the treatment a converted function never
-  double-runs. Decision 4's steps 1-7 are complete; the "(today
-  `x.ts`)" pointers in its steps named the pre-move files.
+  engine gate anywhere. Each deleted legacy pass source (decision 4's
+  steps name them) survives as its driver's per-function MIR bail
+  treatment under `src/oir/mir*.ts`; the treatment a converted function
+  never double-runs. Decision 4's steps 1-7 are complete; the "(today
+  …)" pointers in its steps named the pre-move files.
 - **The surface is unchanged.** `optPipeline` — the internal
   configuration, its override-bag entry and its `"oir"` value — is
   removed from `CompileOptions` and `ProjectOptions`: it was never a
