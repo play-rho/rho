@@ -52,6 +52,7 @@ const EXAMPLES = [
   "word-frequency", // maps and strings, the coalescer's diet
   "sort-once", // sorting loops, the strength pass's induction addresses
   "mlp-xor", // the float kernels: loops over f32 math
+  "heat-plate", // the ndarray stencil: f64 sweeps over generic handles
   "arc-dial", // the RC-heavy showcase: every borrow pass's food
 ];
 

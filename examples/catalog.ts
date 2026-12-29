@@ -714,6 +714,14 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     },
   },
   {
+    file: "heat-plate.rho",
+    group: "science",
+    title: {
+      en: "A cooling plate — the Laplace stencil through ndarray",
+      zh: "散热钢板：跑在 ndarray 上的拉普拉斯模板",
+    },
+  },
+  {
     file: "property-testing.rho",
     group: "science",
     title: {
