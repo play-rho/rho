@@ -460,7 +460,7 @@ const VOCABULARY: ReadonlyArray<{ reason: string; pinnedIn: string | null; note?
   { reason: "not a counting loop", pinnedIn: "vec-reasons.test.js" },
   { reason: "offset alignment", pinnedIn: "vec-offset.test.js" },
   { reason: "offset base is not invariant", pinnedIn: "vec-offset.test.js" },
-  { reason: "offset mismatch", pinnedIn: "vec-offset.test.js" },
+  { reason: "offset mismatch", pinnedIn: null, note: "the refusal site survives in the legacy walk only (oir/mirvec.ts, the conversion-bail fallback): the substrate's range law carries one conjunct per (receiver, base) pair and the dependence law aligns a store-load pair whose distance is a window-step multiple, so the one-receiver-two-bases shape the legacy law refused fires under the substrate (vec-offset's runtime twin pins the fired window's exactness); no default-pipeline spelling reaches the refusal today" },
   { reason: "operand shape", pinnedIn: "vec-reasons.test.js" },
   { reason: "reassociation", pinnedIn: "vec-reasons.test.js" },
   { reason: "shift count", pinnedIn: "vec.test.js" },
