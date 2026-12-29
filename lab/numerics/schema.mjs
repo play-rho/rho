@@ -367,7 +367,7 @@ export function buildContract(rows) {
           ? "promise-holds"
           : "promise-miss",
       floors,
-      ...(row.note !== undefined ? { note } : {}),
+      ...(row.note !== undefined ? { note: row.note } : {}),
     };
   }
   return { table, unfiledMisses, gapToRows };
