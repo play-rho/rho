@@ -1,0 +1,71 @@
+// Lab kernel (lane-rcalloc): the ALLOCATION-HEAVY, drop-light ndarray shape.
+//
+// A few big f64 buffers live for the whole run; the loop spends its time in
+// the elementwise and reduction kernels over 65536 cells (addInto, mulInto,
+// sum, mean) and allocates only a handful of result arrays per outer pass,
+// each dying at once at the pass's scope end. The arithmetic dominates; the
+// RC runtime's share is the floor this lane must NOT regress.
+//
+// lab/rcalloc-ab.mjs compiles and times this as the no-regression leg; the
+// drop-heavy twin is lab/kernels/ndchurn.rho.
+
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+
+fn ndbigChecksum(passes: i32) -> f64 {
+  // Two 65536-cell buffers, built once and kept for the whole run.
+  let mut cellsA: Array[f64] = Array.new();
+  let mut cellsB: Array[f64] = Array.new();
+  let mut i = 0;
+  while i < 65536 {
+    cellsA.push((i % 97) as f64 * 0.25);
+    cellsB.push((i % 61) as f64 * 0.5 - 7.0);
+    i += 1;
+  }
+  let a: array.NdArray[f64] = match array.fromElements[f64](cellsA, [65536]) {
+    Ok(v) => v,
+    Err(_) => unreachable("ndbig: fromElements a refused"),
+  };
+  let b: array.NdArray[f64] = match array.fromElements[f64](cellsB, [65536]) {
+    Ok(v) => v,
+    Err(_) => unreachable("ndbig: fromElements b refused"),
+  };
+  // The Into twins' preallocated destination: allocated once, kept for the run.
+  let out: array.NdArray[f64] = match array.copy(a) {
+    Ok(v) => v,
+    Err(_) => unreachable("ndbig: copy refused"),
+  };
+  let mut acc = 0.0;
+  let mut p = 0;
+  while p < passes {
+    // One allocating add per pass: the result dies at the pass's scope end.
+    let s: array.NdArray[f64] = match numeric.add[f64](a, b) {
+      Ok(v) => v,
+      Err(_) => unreachable("ndbig: add refused"),
+    };
+    let total: f64 = match numeric.sum[f64](s) {
+      Ok(v) => v,
+      Err(_) => unreachable("ndbig: sum refused"),
+    };
+    acc += total + p as f64 * 1e-9;
+    p += 1;
+  }
+  // The Into twins: pure in-place math, no allocation, no drop.
+  let mut i2 = 0;
+  while i2 < 40 {
+    let _ = numeric.addInto[f64](out, a, b);
+    let _ = numeric.mulInto[f64](out, a, b);
+    i2 += 1;
+  }
+  let tail: f64 = match numeric.sum[f64](a) {
+    Ok(v) => v,
+    Err(_) => unreachable("ndbig: tail sum refused"),
+  };
+  acc + tail
+}
+
+fn main() -> i32 {
+  println("ndbig ${ndbigChecksum(600)}");
+  0
+}

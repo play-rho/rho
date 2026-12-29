@@ -1,0 +1,71 @@
+// Lab kernel (lane-rcalloc): the DROP-HEAVY ndarray shape.
+//
+// Every iteration constructs small f64 handles through the generic ndarray
+// surface — fromElements, a row view, a transpose, a reshape and a copy —
+// and releases all of them at the iteration's scope ends, so the run is a
+// long churn of short-lived handle structs, inline shape/stride tables and
+// small storages: the drop walk's per-object cost dominates the arithmetic.
+// The checksum folds every toArray/sum read so a change in any value the
+// churn touches shows; the totals print so the run's identity is its stdout.
+//
+// lab/rcalloc-ab.mjs compiles and times this beside the json kernel; the
+// allocation-heavy twin is lab/kernels/ndbig.rho.
+
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+
+// The seed loop's cells: 24 f64 values (4 rows x 6), reshaped per iteration.
+fn seedCells() -> Array[f64] {
+  let mut v: Array[f64] = Array.new();
+  let mut i = 0;
+  while i < 24 {
+    v.push((i * 7 % 13) as f64 - 3.5);
+    i += 1;
+  }
+  v
+}
+
+// One churn step: build, view, reshape, copy, read — every handle dies here.
+fn churnStep(cells: Array[f64], k: i32) -> f64 {
+  let a: array.NdArray[f64] = match array.fromElements[f64](cells, [4, 6]) {
+    Ok(v) => v,
+    Err(_) => unreachable("ndchurn: fromElements refused"),
+  };
+  let r: array.NdArray[f64] = match array.row(a, k % 4) {
+    Ok(v) => v,
+    Err(_) => unreachable("ndchurn: row refused"),
+  };
+  let t: array.NdArray[f64] = array.transpose(r);
+  let c: array.NdArray[f64] = match array.copy(t) {
+    Ok(v) => v,
+    Err(_) => unreachable("ndchurn: copy refused"),
+  };
+  let f: Array[f64] = match array.toArray(c) {
+    Ok(v) => v,
+    Err(_) => unreachable("ndchurn: toArray refused"),
+  };
+  let mut s = 0.0;
+  let mut i = 0;
+  while i < f.len() {
+    s += f[i] * (i + 1) as f64 + k as f64 * 0.5;
+    i += 1;
+  }
+  s
+}
+
+fn ndchurnChecksum(iters: i32) -> f64 {
+  let cells = seedCells();
+  let mut acc = 0.0;
+  let mut k = 0;
+  while k < iters {
+    acc += churnStep(cells, k);
+    k += 1;
+  }
+  acc
+}
+
+fn main() -> i32 {
+  println("ndchurn ${ndchurnChecksum(120000)}");
+  0
+}
