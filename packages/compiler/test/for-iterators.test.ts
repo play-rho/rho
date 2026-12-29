@@ -651,7 +651,25 @@ fn main() -> i32 {
     );
   });
 
-  it("an iterator yielding a view is refused by the ordinary slice laws, never relaxed for for (E0221)", () => {
+  // The adoption re-audit named the shape — a matrix library's row iterator
+  // (`type Item = Slice[i32]`, `for row in m.rows()`) — and the refusal
+  // stands, pinned byte-exact. The assessment behind the deferral (the
+  // record lives in spec/reference/statements.md, the for-over-iterator
+  // bullet): the view's borrow discipline is scope-based over root-owner
+  // BINDINGS, and `Option[Slice[i32]]` is an ordinary value — once next()'s
+  // signature answers it, any caller can bind it, return it or store it,
+  // and no owner binding exists whose scope could protect the region or
+  // whose freeze the move/drop law could read. Containing the value inside
+  // the loop (the loop's iterator binding outlives every iteration) needs
+  // new machinery — a scoped-result law tying a heap-carried view to the
+  // receiver's binding scope, with the manual `next()` hole answered — not
+  // a special case this checker can derive today. The owning window
+  // iterator (Item a fresh `Array[T]` per pull) is sound but is the owning
+  // snapshot, not the row view: one allocation and copy per row, the exact
+  // cost the audited ceremony (root-slice + re-slice over the caller's
+  // storage) exists to avoid, so it is a different surface, not this gap's
+  // cure.
+  it("an iterator yielding a view is refused by the ordinary slice laws, never relaxed for for (E0221, byte-exact)", () => {
     const res = check(`
 trait Iterator { type Item; fn next(mut self) -> Option[Self.Item]; }
 struct Rows { data: Array[i32], n: i32 }
@@ -670,10 +688,16 @@ fn main() -> i32 { 0 }
       hits.length > 0,
       `expected the slice-placement refusal at the Option's payload slot, got: ${JSON.stringify(res.diagnostics)}`,
     );
-    for (const hit of hits) assert.equal(hit.code, "E0221");
+    for (const hit of hits) {
+      assert.equal(hit.code, "E0221");
+      assert.equal(
+        hit.message,
+        "enum variants cannot carry 'Slice[i32]': a slice is a borrowing three-i32 view that never lives on the heap and payload slots live inside a heap object's tagged layout that outlives one scope — give the variant a plain-struct payload instead",
+      );
+    }
   });
 
-  it("a slice-typed next return refuses at the trait boundary (E0221)", () => {
+  it("a slice-typed next return refuses at the trait boundary (E0221, byte-exact)", () => {
     const res = check(`
 trait Iterator { type Item; fn next(mut self) -> Option[Self.Item]; }
 struct Rows { data: Array[i32], n: i32 }
@@ -691,6 +715,10 @@ fn main() -> i32 { 0 }
     );
     assert.ok(hit, `expected the trait-method slice-return refusal, got: ${JSON.stringify(res.diagnostics)}`);
     assert.equal(hit.code, "E0221");
+    assert.equal(
+      hit.message,
+      "cannot return 'Slice[i32]' from a trait method: a slice is a borrowing three-i32 view that never lives on the heap and a view returned across a trait boundary dispatches through the dyn vtable, whose indirect call carries no borrow marks — the dispatch could not tell the caller which argument's region the view borrows, so the caller's move/drop law could not be derived (a value-struct or owning return crosses the vtable fine; a borrowing view cannot); dispatch statically through a generic bound ('fn f[T: Trait](...) -> Slice[i32]', whose monomorphized call sites the slice-return law checks), or return the owning array and slice at the call site",
+    );
   });
 
   it("the iterator trait has no dyn form: its associated member refuses the object type (E0230)", () => {
