@@ -143,3 +143,71 @@ What stayed out, and why:
   walls-ledger rows, the schema note fix and the recorded-faces halves
   of the health merge: records and prose; the facts a reader gets are
   unchanged.
+
+## The fourth sweep — the landings after the third sweep's merge
+
+Every landing on the tip after the third sweep's merge was re-judged
+against its own merge commit. Landed as entries: the reassignment leak's
+cure, the std/random range law's overflowing-span row and the checker's
+stack seam (Fixed), and the counting unroll's size face plus the compile
+pipeline's third performance round (Changed, the round over its
+committed A/B records). What stayed out, and why:
+
+- **The whole-window law's audit landing** — 42 compiler pins, 16
+  rho-side checks and two negative twins over the bounds window proofs
+  the Changed entry already records, every pin held word-for-word
+  against the opt-none oracle or the optimized pipeline's own answers;
+  behavior that already shipped and was already pinned. The example
+  prose riding the same merge (bounds-and-unchecked naming the mixed
+  window and the unchecked hatch's honest territory) is the example's
+  own words over that same entered surface — module bytes unchanged,
+  no new face.
+- **The 2000-seed follow-up fuzz campaign** — the findings file's
+  follow-up section and the harness records; the campaign's verdict is
+  zero findings of any class. The same internal-records class the third
+  sweep parked.
+- **The std libraries' negative-and-edge pins** — seventy-eight
+  rho-side checks and thirty-six tools-side trap-record asserts over
+  surfaces that already shipped and are already described: the typed
+  loads' trap records naming offset and length (the Added entry's own
+  words), the readLine EOF family and readAll's exact-limit rows, the
+  numeric extremes, the float min/max NaN and signed-zero laws, and the
+  Map/Set fail-fast records with their generation and counter bytes.
+  Tests are not reader-facing; the merge's one behavior change (the
+  random range law) carries its own Fixed entry.
+- **The site's count pins** — the gallery's cooling-plate arrival
+  moving the card count and the deep-link total; test bookkeeping over
+  an example the Added entry already carries, and a re-measured cost
+  comment on the sweep leg.
+- **The vectorize report's guards field retirement** — the remark lost
+  the discharge count it carried under the legacy walk because the
+  substrate vectorizer superseded that discharge with the range law's
+  unconditional per-receiver conjunct; the emitted modules are proven
+  bit-identical (trap parity and bit identity pinned beside the pins
+  that moved) and no doc, manual or site page spells the field — the
+  exact text lives only in the suite's exact-line pins. Developer
+  diagnostics with no documented contract retired; if a reader-facing
+  page ever states the field, its retirement takes a Changed row then.
+- **The debug face's filed regression** — that landing ships a
+  diagnosis, not a cure: two classes where the locals panel answers
+  stale words on the current tip (a folded constant's snapshot naming
+  its DCE'd init row; a body-assigned local's spill lagging one
+  statement at the boundary), the bisect, the minimal repro and the
+  preferred cure written for the lanes that own the snapshot machinery,
+  the language-server pins held red at the honest faces. The changelog
+  records shipped changes; the first sweep's debugger entry stands for
+  the classes the snapshot cure covers, and the cure for these two
+  classes takes its own Fixed entry when it lands.
+- **The toolchain audit's cures and its findings note** — the fmt
+  manual's exit-line class, the api manual's examples carrying the diff
+  subcommand, the path-shaped-input refusal in `rho add` and the
+  component-face import refusal speaking the cure: every command
+  refuses the same inputs with the same exit statuses as before, and
+  each message now carries the fix the command's manual already stated.
+  The 0.1.0 entry's refusals-that-name-the-fix bullet documents the
+  contract these messages now meet; the per-message history lives in
+  the commit log. The audit's findings note is a lab note.
+- **The sweep's own census cure** — one lab note's lane citation
+  re-voiced to lawful prose (the work-lane branch spelling the census
+  bans rode its landing's merge); a vocabulary fix, not a reader
+  change, so it rides this sweep's commit rather than an entry.
