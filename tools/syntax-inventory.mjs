@@ -569,7 +569,7 @@ export const SYNTAX_INVENTORY = [
   {
     file: "ext-methods.rho",
     group: "composite",
-    spellings: ["ext[T] Seq[T] { }", "ext Pt { }"],
+    spellings: ["ext[T] Seq[T] { }", "ext Pt { }", "ext[T] Array[T] { }", "ext Bytes { }"],
     spec: ["extension methods", "ext[T] List[T]", "the orphan rule", "specialization belongs to the inherent impls"],
     readme: [],
     sections: ["Extension methods", "Impl ownership and extension methods"],

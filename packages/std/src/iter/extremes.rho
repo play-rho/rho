@@ -178,74 +178,34 @@ pub fn minF64(xs: Array[f64]) -> Option[f64] {
 ///
 /// Prints `aa`, then `none` — the first of equal maxima keeps the seat.
 pub fn maxBy[T](xs: Array[T], less: (T, T) -> bool) -> Option[T] {
-  let n = xs.len();
-  if n == 0 {
-    return None;
-  }
-  let mut best = xs[0];
-  let s = xs[1..n];
-  for v in s {
-    // `best < v` strictly: on ties the earlier element keeps the seat.
-    if less(best, v) {
-      best = v;
-    }
-  }
-  Some(best)
+  xs.maxBy(less)
 }
 
 /// The element of `xs` that orders strictly before every other, under the
 /// caller's strict weak ordering `less`, as a NEW reference in an Option —
 /// None for an empty array. The FIRST of equal minima is the answer.
 pub fn minBy[T](xs: Array[T], less: (T, T) -> bool) -> Option[T] {
-  let n = xs.len();
-  if n == 0 {
-    return None;
-  }
-  let mut best = xs[0];
-  let s = xs[1..n];
-  for v in s {
-    // `v < best` strictly: on ties the earlier element keeps the seat.
-    if less(v, best) {
-      best = v;
-    }
-  }
-  Some(best)
+  xs.minBy(less)
 }
 
 /// How many elements of `xs` satisfy `keep` — contains's walk with a
 /// predicate. `keep` is called exactly len(xs) times, in index order; an
 /// empty array counts 0.
 pub fn count[T](xs: Array[T], keep: (T) -> bool) -> i32 {
-  let mut seen = 0;
-  for v in xs {
-    if keep(v) {
-      seen += 1;
-    }
-  }
-  seen
+  xs.count(keep)
 }
 
 /// True when at least one element satisfies `pred` (short-circuiting: the
 /// walk stops at the first hit). False for an empty array.
 pub fn any[T](xs: Array[T], pred: (T) -> bool) -> bool {
-  for v in xs {
-    if pred(v) {
-      return true;
-    }
-  }
-  false
+  xs.any(pred)
 }
 
 /// True when every element satisfies `pred` (short-circuiting: the walk
 /// stops at the first miss). TRUE for an empty array — the vacuous law, the
 /// same shape any/all arithmetic spells.
 pub fn all[T](xs: Array[T], pred: (T) -> bool) -> bool {
-  for v in xs {
-    if !pred(v) {
-      return false;
-    }
-  }
-  true
+  xs.all(pred)
 }
 
 /// The index of the FIRST element satisfying `pred`, in an Option; None when
@@ -253,12 +213,7 @@ pub fn all[T](xs: Array[T], pred: (T) -> bool) -> bool {
 /// element itself, not a predicate) the language builtin a.indexOf(v)
 /// answers the same shape as -1.
 pub fn position[T](xs: Array[T], pred: (T) -> bool) -> Option[i32] {
-  for i, v in xs {
-    if pred(v) {
-      return Some(i);
-    }
-  }
-  None
+  xs.position(pred)
 }
 
 /// The FIRST element satisfying `pred`, in an Option; None when nothing
@@ -298,12 +253,7 @@ pub fn position[T](xs: Array[T], pred: (T) -> bool) -> Option[i32] {
 ///
 /// Prints `Mara`, then `true`.
 pub fn find[T](xs: Array[T], pred: (T) -> bool) -> Option[T] {
-  for v in xs {
-    if pred(v) {
-      return Some(v);
-    }
-  }
-  None
+  xs.find(pred)
 }
 
 /// Each element of `xs` through `f`, every answer array concatenated in
@@ -340,36 +290,14 @@ pub fn find[T](xs: Array[T], pred: (T) -> bool) -> Option[T] {
 ///
 /// Prints `0 1 0 1 2`, then `4`.
 pub fn flatMap[T, U](xs: Array[T], f: (T) -> Array[U]) -> Array[U] {
-  let mut out: Array[U] = Array.new();
-  for v in xs {
-    let piece: Array[U] = f(v);
-    for w in piece {
-      out.push(w);
-    }
-  }
-  out
+  xs.flatMap(f)
 }
 
 /// The first `n` elements of `xs`, as a NEW array — arrays.slice(xs, 0, n)
 /// with the same clamp law: a negative n answers empty, an n past the end
 /// answers a copy of everything. The input is never touched.
 pub fn take[T](xs: Array[T], n: i32) -> Array[T] {
-  let mut out: Array[T] = Array.new();
-  let count = if n < 0 {
-    0
-  } else {
-    n
-  };
-  // The same clamp law the copy spells: stop at the input's end.
-  let cap = if count < xs.len() {
-    count
-  } else {
-    xs.len()
-  };
-  for v in xs[0..cap] {
-    out.push(v);
-  }
-  out
+  xs.take(n)
 }
 
 /// `xs` without its first `n` elements, as a NEW array — the clamp law
@@ -377,29 +305,150 @@ pub fn take[T](xs: Array[T], n: i32) -> Array[T] {
 /// everything, an n past the end answers the empty array. The input is
 /// never touched.
 pub fn drop[T](xs: Array[T], n: i32) -> Array[T] {
-  let mut out: Array[T] = Array.new();
-  let count = if n < 0 {
-    0
-  } else {
-    n
-  };
-  let total = xs.len();
-  let start = if count > total {
-    total
-  } else {
-    count
-  };
-  for i in start..total {
-    out.push(xs[i]);
-  }
-  out
+  xs.drop(n)
 }
 
 /// Run `f` on every element, in input order, for the side effects; answers
 /// unit. map's shape with the answer discarded — the honest spelling of a
 /// walk that exists to print, push or mutate rather than to build a value.
 pub fn forEach[T](xs: Array[T], f: (T) -> unit) -> unit {
-  for v in xs {
-    f(v);
+  xs.forEach(f)
+}
+
+// THE METHOD SPELLINGS, twin of the block in the module root: the generic
+// searches, predicates and slices as methods of the array itself
+// (`xs.find(p)`, `xs.any(pred)`, `xs.take(n)`, ...). The same law the
+// root block carries — the block joins the program wherever std/iter
+// loads, the methods dispatch after Array's builtin surface misses, and
+// the free wrappers above call THEM, so one walk serves both spellings.
+// The concrete-typed numeric family above stays free on purpose: an ext
+// takes the parameter form whole, and a fixed element type would be the
+// specialization the law refuses.
+ext[T] Array[T] {
+  pub fn maxBy(self, less: (T, T) -> bool) -> Option[T] {
+    let n = self.len();
+    if n == 0 {
+      return None;
+    }
+    let mut best = self[0];
+    let s = self[1..n];
+    for v in s {
+      // `best < v` strictly: on ties the earlier element keeps the seat.
+      if less(best, v) {
+        best = v;
+      }
+    }
+    Some(best)
+  }
+
+  pub fn minBy(self, less: (T, T) -> bool) -> Option[T] {
+    let n = self.len();
+    if n == 0 {
+      return None;
+    }
+    let mut best = self[0];
+    let s = self[1..n];
+    for v in s {
+      // `v < best` strictly: on ties the earlier element keeps the seat.
+      if less(v, best) {
+        best = v;
+      }
+    }
+    Some(best)
+  }
+
+  pub fn count(self, keep: (T) -> bool) -> i32 {
+    let mut seen = 0;
+    for v in self {
+      if keep(v) {
+        seen += 1;
+      }
+    }
+    seen
+  }
+
+  pub fn any(self, pred: (T) -> bool) -> bool {
+    for v in self {
+      if pred(v) {
+        return true;
+      }
+    }
+    false
+  }
+
+  pub fn all(self, pred: (T) -> bool) -> bool {
+    for v in self {
+      if !pred(v) {
+        return false;
+      }
+    }
+    true
+  }
+
+  pub fn position(self, pred: (T) -> bool) -> Option[i32] {
+    for i, v in self {
+      if pred(v) {
+        return Some(i);
+      }
+    }
+    None
+  }
+
+  pub fn find(self, pred: (T) -> bool) -> Option[T] {
+    for v in self {
+      if pred(v) {
+        return Some(v);
+      }
+    }
+    None
+  }
+
+  pub fn flatMap[U](self, f: (T) -> Array[U]) -> Array[U] {
+    let mut out: Array[U] = Array.new();
+    for v in self {
+      let piece: Array[U] = f(v);
+      for w in piece {
+        out.push(w);
+      }
+    }
+    out
+  }
+
+  pub fn take(self, n: i32) -> Array[T] {
+    let mut out: Array[T] = Array.new();
+    let count = if n < 0 {
+      0
+    } else {
+      n
+    };
+    // The same clamp law the copy spells: stop at the input's end.
+    let cap = if count < self.len() {
+      count
+    } else {
+      self.len()
+    };
+    for v in self[0..cap] {
+      out.push(v);
+    }
+    out
+  }
+
+  pub fn drop(self, n: i32) -> Array[T] {
+    let mut out: Array[T] = Array.new();
+    let count = if n < 0 {
+      0
+    } else {
+      n
+    };
+    let total = self.len();
+    let start = if count > total {
+      total
+    } else {
+      count
+    };
+    for i in start..total {
+      out.push(self[i]);
+    }
+    out
   }
 }

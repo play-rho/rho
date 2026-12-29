@@ -1819,6 +1819,8 @@ export interface Checker {
   fillEnumInstantiation(decl: EnumDecl, target: EnumType, bindings: Map<string, RhoType>): void;
   instantiateGenericMethod(instance: StructType | EnumType, methodName: string, span: Span): FnSignature | undefined;
   instantiateExtMethod(instance: StructType | EnumType, methodName: string, span: Span): FnSignature | undefined;
+  instantiateBuiltinExtMethod(instance: RhoType, methodName: string, span: Span): FnSignature | undefined;
+  builtinExtInstanceOf(instance: RhoType): { base: string; args: RhoType[] } | undefined;
   matchingGenericImpls(base: string, args: RhoType[], constArgs?: (ConstArgValue | undefined)[]): GenericImplEntry[];
   declaringEntries(entries: GenericImplEntry[], methodName: string, span: Span, base: string): GenericImplEntry[];
   genericParamsOf(base: string): string[];
@@ -1830,7 +1832,7 @@ export interface Checker {
   /** A generic method found with its own type parameters still open: the
    * call site infers them from its arguments, then materializes. */
   findMethodTemplate(
-    instance: StructType | EnumType,
+    instance: RhoType,
     methodName: string,
     span: Span,
   ): MethodTemplate | undefined;

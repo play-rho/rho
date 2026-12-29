@@ -265,12 +265,34 @@ return class extends Base {
    * it caches the LAST materialization of a method name, and a second call
    * binding different own type arguments must resolve a fresh template.
    */
+  /**
+   * The builtin container an ext block may target, read off a receiver
+   * value: the base name the ext registry keys and the instance's type
+   * arguments in the target's parameter order. Undefined for every
+   * receiver the ext-block law does not serve (a user struct or enum takes
+   * its own path; the primitives and string carry no ext surface).
+   */
+  builtinExtInstanceOf(instance: RhoType): { base: string; args: RhoType[] } | undefined {
+    switch (instance.kind) {
+      case "array":
+        return { base: "Array", args: [instance.elem] };
+      case "map":
+        return { base: "Map", args: [instance.key, instance.val] };
+      case "set":
+        return { base: "Set", args: [instance.elem] };
+      case "bytes":
+        return { base: "Bytes", args: [] };
+      default:
+        return undefined;
+    }
+  }
+
   findMethodTemplate(
-    instance: StructType | EnumType,
+    instance: RhoType,
     methodName: string,
     span: Span,
   ): MethodTemplate | undefined {
-    const cacheKey = `${instance.def.name}\u0000${methodName}`;
+    const cacheKey = `${typeName(instance)}\u0000${methodName}`;
     const cached = this.methodTemplateCache.get(cacheKey);
     if (cached !== undefined) return cached ?? undefined;
     const before = this.diagnostics.length;
@@ -285,10 +307,39 @@ return class extends Base {
 
   /** The uncached template resolution `findMethodTemplate` memoizes. */
   resolveMethodTemplate(
-    instance: StructType | EnumType,
+    instance: RhoType,
     methodName: string,
     span: Span,
   ): MethodTemplate | undefined {
+    // The builtin containers' ext templates: an ext method with type
+    // parameters of its own on a builtin target (`ext[T] Array[T] { fn
+    // map[U](self, f: (T) -> U) ... }`) materializes per call site exactly
+    // like a user generic's — the receiver's shape carries the instance's
+    // arguments, the header law keeps every block parameter free, so the
+    // owner bindings are positional. The builtin vocabulary answered
+    // before this probe (the caller's dispatch order); the ext surface is
+    // the miss that follows it.
+    if (instance.kind !== "struct" && instance.kind !== "enum") {
+      const inst = this.builtinExtInstanceOf(instance);
+      if (inst === undefined) return undefined;
+      for (const ext of this.extImpls.get(inst.base) ?? []) {
+        const method: FnDecl | undefined = ext.methods.find((m: FnDecl) => m.name === methodName);
+        if (method === undefined || !this.isGenericDecl(method.typeParams)) continue;
+        const ownerBindings = new Map<string, RhoType>();
+        (ext.typeParams ?? []).forEach((param: string, i: number) => ownerBindings.set(param, inst.args[i]!));
+        return {
+          method,
+          ownerParams: ext.typeParams ?? [],
+          ownerBindings,
+          ownParams: method.typeParams ?? [],
+          instanceType: instance,
+          mangleBase: `${inst.base}__${methodName}`,
+          displayKey: typeName(instance),
+          originLabel: `ext[${(ext.typeParams ?? []).join(", ")}] ${inst.base}[${(ext.typeParams ?? []).join(", ")}]`,
+        };
+      }
+      return undefined;
+    }
     const base = instance.def.genericBase;
     const args = instance.def.typeArgs;
     if (base === undefined || args === undefined) {
@@ -1004,6 +1055,92 @@ return class extends Base {
 
     const key = displayTypeName(instance.def.name);
     const mangled = `${instance.def.name}__${methodName}`;
+    const existing = this.materializedMethod(mangled, key, methodName, method.nameSpan);
+    if (existing !== undefined) return existing;
+
+    const typeMethods = this.methods.get(key) ?? new Map<string, FnSignature>();
+    this.methods.set(key, typeMethods);
+
+    const prevSelf = this.currentSelfType;
+    const prevBindings = this.typeBindings;
+    const prevConstBindings = this.constBindings;
+    this.currentSelfType = instance;
+    this.typeBindings = bindings;
+    this.constBindings = extConstBindings.size > 0 ? extConstBindings : undefined;
+    let clone: FnDecl;
+    let sig: FnSignature;
+    try {
+      const shell = implMethodShellOf(this, instance, method, mangled);
+      sig = shell.sig;
+      if (method.params[0]?.mutSelf === true) sig.mutSelf = true;
+      clone = shell.clone;
+      this.prependConstParamLets(clone, extConstBindings, ext.constParams);
+    } finally {
+      this.currentSelfType = prevSelf;
+      this.typeBindings = prevBindings;
+      this.constBindings = prevConstBindings;
+    }
+
+    this.functions.set(mangled, sig);
+    this.fnDecls.set(mangled, clone);
+    this.fnOrder.push(mangled);
+    typeMethods.set(methodName, sig);
+    this.pendingInstances.push({
+      mangled,
+      decl: clone,
+      bindings,
+      ...(extConstBindings.size > 0 ? { constBindings: extConstBindings } : {}),
+      selfType: instance,
+      paramBounds: this.bareParamBounds(method.params, ext.typeParams ?? [], ext.typeParamBounds),
+      depth: this.instanceDepth + 1,
+    });
+    return sig;
+  }
+
+  /**
+   * Materialize a builtin target's NON-generic ext method for the concrete
+   * receiver (`ext[T] Array[T] { fn second(self) -> T }` at an `Array[i32]`
+   * call): the ext twin of the inherent templates' per-instantiation walk.
+   * The receiver's shape carries the instance's arguments; the header law
+   * keeps every block parameter free, so the bindings are positional. The
+   * mangled key and the methods-table row read the receiver's spelled type
+   * (`Array[i32]__second` under `Array[i32]`), exactly the per-instance
+   * surface the generic methods cache under.
+   */
+  instantiateBuiltinExtMethod(instance: RhoType, methodName: string, span: Span): FnSignature | undefined {
+    if (instance.kind === "struct" || instance.kind === "enum") return undefined;
+    const inst = this.builtinExtInstanceOf(instance);
+    if (inst === undefined) return undefined;
+    const base = inst.base;
+    let found: { ext: ExtDecl; method: FnDecl } | undefined;
+    for (const ext of this.extImpls.get(base) ?? []) {
+      const method: FnDecl | undefined = ext.methods.find((m: FnDecl) => m.name === methodName);
+      if (method === undefined || this.isGenericDecl(method.typeParams)) continue;
+      if (found !== undefined) {
+        // Two exts of the same name were refused at collection; a hit here
+        // means one of the two blocks cfg'd into this build after the other
+        // registered. The ambiguity voice names both headers.
+        const diag = this.error(
+          `two ext blocks add '${methodName}' to '${base}' and both match this instance — the call cannot pick (equally specific); rename one method`,
+          span,
+          "E0207",
+          { data: { fix: "remove-impl" } },
+        );
+        this.noteOn(diag, found.ext.span, "the other ext block sits here");
+        return undefined;
+      }
+      found = { ext, method };
+    }
+    if (found === undefined) return undefined;
+    const { ext, method } = found;
+    const bindings = new Map<string, RhoType>();
+    const extConstBindings = new Map<string, ConstArgValue>();
+    (ext.typeParams ?? []).forEach((param, i) => {
+      bindings.set(param, inst.args[i]!);
+    });
+
+    const key = typeName(instance);
+    const mangled = `${base}__${methodName}`;
     const existing = this.materializedMethod(mangled, key, methodName, method.nameSpan);
     if (existing !== undefined) return existing;
 

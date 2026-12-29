@@ -103,7 +103,7 @@ any of the three surfaces.
 | operator right-hand types — the ten binary traits take the right operand's type | `impl[T] Mul[f64] for Arr[T] { }` `impl[T] Mul for Arr[T] { }` `impl Mul[f64] for Reg { }` | `tests/syntax/operator-rhs.rho` |
 | const generics — const parameters, constant arguments, dimensions | `struct Mat[const R: i32, const C: i32] { }` `fn sumTo[const N: i32](xs: [f64; N]) -> f64` `eye[3, 4]()` `impl Tile[8] { }` `ext[const N: i32] Tile[N] { }` | `tests/syntax/const-generics.rho` |
 | generic methods — a method's own type parameters, partial impls, generic functions as values | `fn project[V](self, g: (U) -> V) -> View[T, V]` `impl View[T, i32] { }` `xs.project[string](g)` `trait Make { fn make[T](self, seed: T) -> T; }` `impl Make for Widget { fn make[U](self, seed: U) -> U { } }` `let f = id[i32]` | `tests/syntax/generic-methods.rho` |
-| extension methods — ext[T] List[T] adds methods to a type from any module | `ext[T] Seq[T] { }` `ext Pt { }` | `tests/syntax/ext-methods.rho` |
+| extension methods — ext[T] List[T] adds methods to a type from any module | `ext[T] Seq[T] { }` `ext Pt { }` `ext[T] Array[T] { }` `ext Bytes { }` | `tests/syntax/ext-methods.rho` |
 | inline enums — the two-layout law, an all-scalar enum stored inline | `enum E { A, B(i32) }` `match e { E.A(v) => ... }` | `tests/syntax/inline-enums.rho` |
 
 ## Collections and bytes

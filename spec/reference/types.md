@@ -118,7 +118,10 @@ free-function wrappers.
 Beneath it sits the raw tier: the untyped `V128`, whose methods carry the wasm
 mnemonic per operation (`a.f32x4Add(b)` versus `a.i32x4Add(b)`) because a
 `V128` itself carries no lane type, exactly like the wasm instructions
-underneath. Its importable wrappers (`f32x4Splat`, `f32x4ExtractLane`, the
+underneath — and carries no builtin operators for the same reason, so a
+program may define its own over raw vectors (`impl Add for V128`, the
+operator-overloading section's record; std's raw surface takes none, since no
+single family answers what `+` on an untyped vector should mean). Its importable wrappers (`f32x4Splat`, `f32x4ExtractLane`, the
 whole instruction inventory) live in `std/simd/raw` — the escape hatch for
 tuned kernels, the compiler's own probes and the instruction-coverage tests,
 not the recommended spelling of anything. The bitcast bridges
