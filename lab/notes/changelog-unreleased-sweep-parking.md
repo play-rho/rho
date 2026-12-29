@@ -211,3 +211,44 @@ committed A/B records). What stayed out, and why:
   re-voiced to lawful prose (the work-lane branch spelling the census
   bans rode its landing's merge); a vocabulary fix, not a reader
   change, so it rides this sweep's commit rather than an entry.
+
+## The fifth sweep — the landings after the fourth sweep's merge
+
+The sweep read the tip's log from the third sweep's merge (the fourth
+sweep's own landing sits inside that range and is judged below) and
+re-judged every landing against its own merge commit. Landed as
+entries: the std/random debug-build cure (Fixed — a program using
+`std/random` compiles and runs under debug builds, with the release
+stream's unchanged face stated in the entry and the cross-build pin
+leg cited beside it), and the two showcase examples (Added — the grain
+filter joining the catalog's science group beside the cooling plate,
+the undo journal joining the collections group beside the route
+ledger, each with its twin-test pin over the printed lines). What
+stayed out, and why:
+
+- **The homing note's header cure** — one lab note's header dropping
+  the work-lane tokens for the finding's own voice; the census reads
+  the notes tree and the record of who wrote a proposal is the commit,
+  not its text. Repo hygiene with no reader-visible surface. The fourth
+  sweep's section already judged this same landing (it reached master
+  before that sweep's cut); it repeats here only for the range's
+  completeness, and stays no-entry.
+- **The leak-cure note's citation re-voice riding the grain-filter
+  merge** — the same hygiene class: one note's work-lane citation
+  re-spelled so the census reads zero. No reader-visible change.
+- **The fourth sweep's own landing** — the changelog is the artifact,
+  not a change to document; its entries already stand in [Unreleased]
+  (the standing judgment from the second sweep's section).
+- **The byte-identity fixture's re-takes and the corpus's new example
+  rows** — the fixture's sixteen drifted rows re-taken with the library
+  merges that moved them named (the recorded drift is master's own;
+  none of the showcase slice's files feed those compiles), and each
+  showcase example's three opt-level rows joining the corpus. Evidence
+  and test bookkeeping over surfaces the Added entries already carry.
+- **The gallery's count pins and the changelog chunk's ceiling
+  re-measure** — the card and deep-link totals moving with the two
+  arrivals, narrated in the site suite, and the prerendered changelog
+  chunk's byte ceiling re-taken to about twice the measurement after
+  the fourth sweep's entries grew it. Test bookkeeping and the site
+  budgets' own twice-the-measurement law; nothing a reader gets beyond
+  the entries above.
