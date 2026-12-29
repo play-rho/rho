@@ -769,9 +769,34 @@ export class FuncEmitter {
     const frame = ctx.frames.get(this.fn.name);
     const site = frame?.steps.find((s) => s.stmt === stmtId);
     if (frame !== undefined && site !== undefined) {
+      // The row each binding's value lives in at this point: the
+      // conversion's slot-to-row snapshot when the structured-SSA form
+      // spelled this body (the row spread moves carried bindings across
+      // block-argument rows — the metadata's lowering-era slots name the
+      // stale home rows there), the metadata's own rows otherwise (the
+      // bodies the conversion never spelled, where they are live).
+      const rows = instr.debugStepRows;
+      const rowOf = (slot: number): number => {
+        if (rows !== undefined) {
+          for (let i = 0; i + 1 < rows.length; i += 2) {
+            if (rows[i] === slot) return rows[i + 1]!;
+          }
+        }
+        return slot;
+      };
       for (const local of site.locals) {
-        this.emitStepSpill(local, ctx.base + frame.base + local.slot);
+        this.emitStepSpill(rowOf(local.local), local, ctx.base + frame.base + local.slot);
       }
+      // The ids the import signature carries, in order. A stamped call's
+      // function always has a frame (the sites mint it), so the fallback id
+      // below is defensive only.
+      this.w.byte(OP_I32_CONST).s32(frame.id);
+      this.w.byte(OP_I32_CONST).s32(stmtId);
+      this.w.byte(OP_CALL).u32(calleeIdx);
+      for (const local of site.locals) {
+        this.emitStepReload(rowOf(local.local), local, ctx.base + frame.base + local.slot);
+      }
+      return;
     }
     // The ids the import signature carries, in order. A stamped call's
     // function always has a frame (the sites mint it), so the fallback id
@@ -779,11 +804,6 @@ export class FuncEmitter {
     this.w.byte(OP_I32_CONST).s32(frame?.id ?? 0);
     this.w.byte(OP_I32_CONST).s32(stmtId);
     this.w.byte(OP_CALL).u32(calleeIdx);
-    if (frame !== undefined && site !== undefined) {
-      for (const local of site.locals) {
-        this.emitStepReload(local, ctx.base + frame.base + local.slot);
-      }
-    }
   }
 
   /** One shadow-slot reload: the value loaded out of the slot (at the
@@ -792,8 +812,8 @@ export class FuncEmitter {
    * local itself never reloads: the box the binding owns does not change
    * across a stop, and a debugger writing the pointer's slot is the
    * corrupt-the-header lie the section refuses. */
-  emitStepReload(local: DebugStepLocal, addr: number): void {
-    const idx = this.wIdx(local.local);
+  emitStepReload(row: number, local: DebugStepLocal, addr: number): void {
+    const idx = this.wIdx(row);
     if (idx === undefined) return;
     if (local.cellOffset !== undefined) {
       // Stack for the store: the cell pointer (the address), then the
@@ -820,8 +840,8 @@ export class FuncEmitter {
    * A boxed cell's value loads at the VALUE's own width — the pointer local
    * feeds a `local.wasm` load at the cell's field offset, so an i64 or f64
    * box spills whole, never truncated to the pointer's i32. */
-  emitStepSpill(local: DebugStepLocal, addr: number): void {
-    const idx = this.wIdx(local.local);
+  emitStepSpill(row: number, local: DebugStepLocal, addr: number): void {
+    const idx = this.wIdx(row);
     if (idx === undefined) return;
     this.w.byte(OP_I32_CONST).s32(addr);
     this.w.byte(OP_LOCAL_GET).u32(idx);
