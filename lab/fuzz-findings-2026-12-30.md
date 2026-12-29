@@ -227,3 +227,71 @@ different program.
   quarantine, no runner breach anywhere in the campaign. The fuzzer's net caught
   exactly one compiler class today: the bounds pass's verdict inversion, both
   directions.
+
+## Follow-up campaign — 2026-12-30 later (lane-fuzz3, range 9200000000+)
+
+The next seeded campaign after the cures, run the same day against master `f14199cdc`
+(the whole-window law `0be198eb4` plus the oracle re-takes, the superseded-records
+deletion wave, the heat-plate example and the CHANGELOG sweep on top of the base
+above). Verdict up front: **green** — 2000 fresh seeds, zero findings of any class.
+
+### Campaign shape
+
+- Tool and budgets identical to the campaign above: `pnpm fuzz` under the
+  memory-bounded runner (`--timeout 900` runner wall), driver budget `--seconds 840`
+  per window, per-child 2048 MiB / 30 s as the script names them.
+- Fresh range `9200000000..9200001999`, two 1000-seed windows, no separate probe
+  (the decade is free: prior ranges were `9000002xxx`, `9100010000..9100010299`,
+  `9100000000..9100001999` and the `9150000000` probe).
+- Machine: same 12-core M-series, 24 GiB. The campaign rode heavy sibling load
+  (other lanes' suite runs spiked the 1-minute loadavg to 76–96 twice), which
+  shaped the windows but produced no red.
+
+Windows:
+
+| window | seeds | wall | peak process / tree | failures |
+|---|---|---|---|---|
+| 1 first attempt (`--start 9200000000`) | 47 started, then supervisor stop | 55.1 s | 349.0 MiB / 423.0 MiB | 0 |
+| 1 resume (`--start 9200000047 --seeds 953`) | 953 (window 1 complete at 9200000999) | 428.8 s | 739.4 MiB / 823.8 MiB | 0 |
+| 2 (`--start 9200001000 --seeds 1000`) | 1000 (range complete at 9200001999) | 279.9 s | 472.5 MiB / 516.9 MiB | 0 |
+
+The first attempt was stopped deliberately by the lane supervisor 55 s in, with the
+1-minute loadavg at 76–96 from a sibling lane's suite run (at that load a window
+mostly manufactures stall-class load artifacts, the finding-C class above). The stop
+followed the harness's own resume law: the boundary log records every seed started
+before the stop, the resume picked up at `9200000047`, and no failing draw was
+re-run (there were none to re-run — zero failures printed before the stop). Both
+completed legs consumed their full seed counts; the two window logs carry exactly
+1000 boundary lines each, so the range is consumed exactly once.
+
+### Results
+
+- `FUZZ OK` on both completed legs, exit 0 both times. Zero `FUZZ FAIL` lines
+  anywhere in the campaign, no `tools/fuzz-fail/` records, no `tools/fuzz-quarantine/`
+  records, no runner breach (no exit 137/124), no watchdog kill.
+- The bounds elision differential stayed honest on every bounds-shape draw — this is
+  the direct re-test of findings A and B above on the tree with the whole-window law:
+  all/none/some verdicts clean across both windows (76 + 101 mirror-checked programs).
+- No stall-class observation: finding C's "bounded child outlived its watchdog wall"
+  did not recur, despite the load. The prior campaign's upgrade condition (recur on a
+  quiet machine) never triggered.
+- Completed-leg family tallies: window 1 resume — 1118 programs executed, 219
+  cleanly rejected, 76 mirror-checked, formatter 738 structural / 319 compared /
+  184 skipped; window 2 — 1155 programs executed, 224 cleanly rejected, 101
+  mirror-checked, formatter 792 structural / 342 compared / 204 skipped. The
+  interrupted 47-seed attempt carries no tally (killed before its summary; its seeds
+  printed zero failures).
+- Green across every oracle the harness runs: no throw, no span-law break, run
+  determinism + leak-freedom + OOM bounds, the expr JS-oracle leg, the formatter
+  contract (fmt∘fmt idempotence, never lose a comment, AST equality, unplaced-comment
+  honesty), the formatter-semantics re-run leg, inflate's zlib differential,
+  manifest/routes/supply refusal laws, surface builds, sourcemap laws, and the
+  async extern leg's leak/determinism pins.
+
+### Verdict
+
+The bounds cures hold: 2000 fresh seeds over the cured tree red nothing. The lane
+lands no compiler change and files no finding; the window logs stay lane-local
+artifacts (`lab/fuzz-campaign-9200000000*.log`, `lab/fuzz-campaign-9200001000.log`,
+the stdout captures and `lab/fuzz-campaign-loop-stdout.log` in the lane worktree,
+uncommitted per the convention above).
