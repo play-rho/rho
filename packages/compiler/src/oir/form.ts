@@ -1985,9 +1985,22 @@ class Builder {
       const missing = vals.some((v) => v === undefined);
       const present = vals.filter((v) => v !== undefined) as OirValue[];
       if (present.length === 0) {
-        // Consumed on every path: the slot leaves the join's env (the
-        // delete marker drops it from the shared base).
-        resolved.push([slot, ENV_DELETED]);
+        // Consumed on every path: the slot leaves the join's env. A slot
+        // the fork base never held is dropped WITHOUT recording the delete
+        // marker — an absent entry and a delete marker answer identical
+        // reads (`get` maps both to undefined; `flat` drops the marker
+        // anyway), so recording it buys nothing and costs a quadratic: the
+        // marker rides this join's envOut chunk, the next join's
+        // `entriesSince` delta re-touches it, and the next `resolved`
+        // re-records it — a wide match's per-arm temp slots then march
+        // through every later join's delta, O(arms) slot merges per join
+        // and O(arms^2) retained chunk entries (the deep-match soak wall:
+        // each join's else edge carried the earlier joins' fat resolved
+        // chunks, ~12 growing slots per arm, 3.5 GiB retained at 4000
+        // arms). The base-held slot's marker stays — it must shadow the
+        // base's value. sealDiverged's merge already held exactly this
+        // law; this is the same rule for the live join.
+        if (base.get(slot) !== undefined) resolved.push([slot, ENV_DELETED]);
         continue;
       }
       const agree = present.every((v) => v.id === present[0]!.id);
@@ -2017,8 +2030,12 @@ class Builder {
       // could not spell soundly). Keeping the present value here instead
       // would bind the continuation's reads — and so the fold — to a
       // value the missing path never holds: the labeled-break flag's
-      // post-loop test would fold against the break arm's store.
-      resolved.push([slot, ENV_DELETED]);
+      // post-loop test would fold against the break arm's store. The
+      // fork base never held this slot (an arm-local temp the other
+      // edges never saw): the delete marker would buy the same
+      // propagation quadratic the consumed-on-every-path branch drops,
+      // so it is dropped the same way — absent reads identically.
+      if (base.get(slot) !== undefined) resolved.push([slot, ENV_DELETED]);
     }
     this.fillArgs(block);
     block.envOut = base.withEntries(resolved);
@@ -2074,7 +2091,13 @@ class Builder {
       const vals = header.edgesIn.map((e) => e.env.get(slot));
       const present = vals.filter((v) => v !== undefined) as OirValue[];
       if (present.length === 0) {
-        resolved.push([slot, ENV_DELETED]);
+        // Consumed on every back edge: the slot leaves the header's env.
+        // The delete marker is recorded only when the entry env holds the
+        // slot (the marker must shadow that value); a fork-absent slot is
+        // dropped without a marker — absent and deleted read identically,
+        // and the marker would ride every later seal's delta (see seal's
+        // note: the wide match's marker-propagation quadratic).
+        if (base.get(slot) !== undefined) resolved.push([slot, ENV_DELETED]);
         continue;
       }
       const missing = vals.some((v) => v === undefined);
@@ -2100,8 +2123,12 @@ class Builder {
         // declines nothing — refusing here would decline a shape whose
         // extra back-edge values no value-graph node ever reads (the
         // lowerer's per-arm spellings of a body-local row, each
-        // iteration's def distinct).
-        resolved.push([slot, ENV_DELETED]);
+        // iteration's def distinct). As in the consumed branch above: the
+        // marker is recorded only when the entry env holds the slot (it
+        // must shadow that value); a fork-absent slot is dropped without
+        // one — absent and deleted read identically, and the marker would
+        // ride every later seal's delta (see seal's note).
+        if (base.get(slot) !== undefined) resolved.push([slot, ENV_DELETED]);
       } else resolved.push([slot, present[0]!]);
     }
     this.fillArgs(header);
