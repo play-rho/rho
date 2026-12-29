@@ -432,8 +432,13 @@ return class extends Base {
         );
         return;
       }
+      // A bound receiver (or a group element) rides the `_b` twin by name —
+      // the same body the local-binding spelling's sites ride after
+      // rc-insert's rename. The twin is the no-drop body its borrowRecv
+      // contract names in every context, inlined or not.
+      const borrowedGet = groupElem || boundRecv !== undefined;
       call(
-        `rho_array_get${arrayElemSuffix(elem)}${groupElem ? "_b" : ""}`,
+        `rho_array_get${arrayElemSuffix(elem)}${borrowedGet ? "_b" : ""}`,
         [heapFlag],
         undefined,
         this.f32ResultConv(elem),
@@ -442,7 +447,7 @@ return class extends Base {
       return;
     }
     if (info.kind === "bytes_get") {
-      call("rho_bytes_get", []);
+      call(boundRecv !== undefined ? "rho_bytes_get_b" : "rho_bytes_get", []);
       return;
     }
     if (loweredKind === "slice_get") {
@@ -946,7 +951,7 @@ return class extends Base {
       }
       this.emit({
         k: "call",
-        func: `rho_array_set${arrayElemSuffix(elem)}`,
+        func: `rho_array_set${arrayElemSuffix(elem)}${boundBorrow ? "_b" : ""}`,
         args: [obj.index, idx.index, value.index, heapFlag.index],
         argConv: [undefined, undefined, this.f32ArgConv(elem)],
         ...(boundBorrow ? { borrowRecv: true as const } : {}),
@@ -979,12 +984,13 @@ return class extends Base {
       this.emit({
         k: "call",
         dst: cur.index,
-        func: `rho_array_get${arrayElemSuffix(elem)}`,
+        func: `rho_array_get${arrayElemSuffix(elem)}${boundBorrow ? "_b" : ""}`,
         args: [obj.index, idx.index, heapFlag.index],
         // The read borrows the receiver instead of consuming it: the same
         // receiver temp is consumed afterwards by the write-back call below,
         // so the read must not take (and the RC pass must not elide) ownership
-        // of the one reference both calls share.
+        // of the one reference both calls share. A bound receiver rides the
+        // `_b` twin by name (the helper parity law).
         borrowRecv: true,
         resultConv: this.f32ResultConv(elem),
         span: trapSpan,
@@ -1010,7 +1016,7 @@ return class extends Base {
         } else {
           this.emit({
             k: "call",
-            func: `rho_array_set${arrayElemSuffix(elem)}`,
+            func: `rho_array_set${arrayElemSuffix(elem)}${boundBorrow ? "_b" : ""}`,
             args: [obj.index, idx.index, result.index, heapFlag.index],
             ...(boundBorrow ? { borrowRecv: true as const } : {}),
             span: trapSpan,
@@ -1028,7 +1034,7 @@ return class extends Base {
         const result = this.emitDivRemByConst(cur, d, irOp === "rem", elem);
         this.emit({
           k: "call",
-          func: `rho_array_set${arrayElemSuffix(elem)}`,
+          func: `rho_array_set${arrayElemSuffix(elem)}${boundBorrow ? "_b" : ""}`,
           args: [obj.index, idx.index, result.index, heapFlag.index],
           argConv: [undefined, undefined, this.f32ArgConv(elem)],
           ...(boundBorrow ? { borrowRecv: true as const } : {}),
@@ -1049,7 +1055,7 @@ return class extends Base {
         this.emit({ k: "call", dst: result.index, func: elemScalar.func, args: [cur.index, arg.index] });
         this.emit({
           k: "call",
-          func: `rho_array_set${arrayElemSuffix(elem)}`,
+          func: `rho_array_set${arrayElemSuffix(elem)}${boundBorrow ? "_b" : ""}`,
           args: [obj.index, idx.index, result.index, heapFlag.index],
           argConv: [undefined, undefined, this.f32ArgConv(elem)],
           ...(boundBorrow ? { borrowRecv: true as const } : {}),
@@ -1084,7 +1090,7 @@ return class extends Base {
     }
     this.emit({
       k: "call",
-      func: `rho_array_set${arrayElemSuffix(elem)}`,
+      func: `rho_array_set${arrayElemSuffix(elem)}${boundBorrow ? "_b" : ""}`,
       args: [obj.index, idx.index, result.index, heapFlag.index],
       argConv: [undefined, undefined, this.f32ArgConv(elem)],
       ...(boundBorrow ? { borrowRecv: true as const } : {}),
@@ -1116,7 +1122,7 @@ return class extends Base {
       if (value === undefined) return;
       this.emit({
         k: "call",
-        func: "rho_bytes_set",
+        func: boundBorrow ? "rho_bytes_set_b" : "rho_bytes_set",
         args: [obj.index, idx.index, value.index],
         ...(boundBorrow ? { borrowRecv: true as const } : {}),
         span: trapSpan,
@@ -1129,12 +1135,13 @@ return class extends Base {
     this.emit({
       k: "call",
       dst: cur.index,
-      func: "rho_bytes_get",
+      func: boundBorrow ? "rho_bytes_get_b" : "rho_bytes_get",
       args: [obj.index, idx.index],
       // The read borrows the receiver instead of consuming it: the same
       // receiver temp is consumed afterwards by the write-back call below,
       // so the read must not take (and the RC pass must not elide) ownership
-      // of the one reference both calls share.
+      // of the one reference both calls share. A bound receiver rides the
+      // `_b` twin by name (the helper parity law).
       borrowRecv: true,
       span: trapSpan,
     });
@@ -1150,7 +1157,7 @@ return class extends Base {
         const result = this.emitDivRemByConst(cur, d, irOp === "rem", I32_TYPE);
         this.emit({
           k: "call",
-          func: "rho_bytes_set",
+          func: boundBorrow ? "rho_bytes_set_b" : "rho_bytes_set",
           args: [obj.index, idx.index, result.index],
           ...(boundBorrow ? { borrowRecv: true as const } : {}),
           span: trapSpan,
@@ -1175,7 +1182,7 @@ return class extends Base {
     });
     this.emit({
       k: "call",
-      func: "rho_bytes_set",
+      func: boundBorrow ? "rho_bytes_set_b" : "rho_bytes_set",
       args: [obj.index, idx.index, result.index],
       ...(boundBorrow ? { borrowRecv: true as const } : {}),
       span: trapSpan,
