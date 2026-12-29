@@ -113,7 +113,10 @@
  * width/family/shape, refused loops with the reason — and the reason
  * texts are the legacy texts wherever the same law refuses, so one
  * record reads both engines. A loop's first refusal is its record; the
- * pass never double-reports one loop.
+ * pass never double-reports one loop. The recognition walk names every
+ * refusal it takes; the one refusal outside it is the rewrite's own
+ * defensive bail (`emission bail` — unreachable while the walk's plan
+ * invariants hold, recorded honestly should it ever fire).
  *
  * THE STAGED GAP the record names (decision 4's status section): the
  * slice windows' scalar sites ride the bounds elision's `_unchecked`
@@ -523,7 +526,22 @@ function vectorizeFuncOnOir(fn: IrFunc, oir: OirFunc, report: VectorizeRemark[] 
     }
     const pos = plan.list.indexOf(plan.mirNode);
     if (pos < 0) continue; // unreachable: loops never leave their list
-    plan.list.splice(pos, 1, ...emitRewrite(fn, plan));
+    const emitted = emitRewrite(fn, plan);
+    // The emission bail — emitRewrite handing the original loop back
+    // alone — is unreachable today (the walk plans every image before the
+    // rewrite spells them), but the record stays honest if it ever fires:
+    // a bailed loop stays scalar, its remark names the bail, and the plan
+    // consumes no budget slot. The discriminator is exact: every success
+    // path returns at least one FRESH while node (the main loop or the
+    // re-based tail), so a lone list holding the original node is the
+    // bail and nothing else.
+    if (emitted.length === 1 && emitted[0] === plan.mirNode) {
+      if (report !== undefined) {
+        report.push({ fn: plan.fnName, span: loopSpan(plan.mirNode), vectorized: false, reason: "emission bail" });
+      }
+      continue;
+    }
+    plan.list.splice(pos, 1, ...emitted);
     applied++;
     if (report !== undefined) {
       report.push({
