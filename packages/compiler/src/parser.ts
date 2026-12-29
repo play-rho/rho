@@ -278,6 +278,19 @@ function parseFloatLiteralToken(tok: Token): FloatLitExpr {
   };
 }
 
+/**
+ * The parser's uniform nesting ceiling and the one spelled refusal its
+ * guard carries. The checker's stack seam (checker/statements.ts) imports
+ * the MESSAGE: an AST the parser admitted can still outrun the engine's
+ * real stack in a downstream walker under load (the construct families'
+ * per-node frame costs differ — the uniform budget is ~60% of each
+ * family's measured wall, not a proof), so the seam converts the engine's
+ * RangeError to this same diagnostic, reported exactly once, instead of
+ * letting it escape as a crash.
+ */
+export const PARSER_MAX_NESTING_DEPTH = 600;
+export const NESTING_DEPTH_MESSAGE = `expression is nested too deeply (over ${PARSER_MAX_NESTING_DEPTH} nesting levels); split it into smaller parts`;
+
 class Parser {
   /**
    * Nesting limit after which the parser reports a diagnostic and abandons
@@ -289,9 +302,11 @@ class Parser {
    * nested matches. A uniform limit of 600 keeps every construct family at
    * or below ~60% of its measured limit, and since every AST this parser can
    * build is at most this deep, the downstream walkers stay inside their
-   * budget too.
+   * budget too — and where a family still outruns the engine's stack at
+   * runtime (load-dependent frame costs), the checker's stack seam converts
+   * the overflow to NESTING_DEPTH_MESSAGE instead of crashing.
    */
-  private static readonly MAX_NESTING_DEPTH = 600;
+  private static readonly MAX_NESTING_DEPTH = PARSER_MAX_NESTING_DEPTH;
 
   /**
    * The format-spec knob bounds (spec/overview.md's "Format specs"). A width
@@ -4180,10 +4195,7 @@ class Parser {
       return;
     }
     this.reportedDepthOverflow = true;
-    this.error(
-      `expression is nested too deeply (over ${Parser.MAX_NESTING_DEPTH} nesting levels); split it into smaller parts`,
-      span,
-    );
+    this.error(NESTING_DEPTH_MESSAGE, span);
   }
 
   private parsePrefixExpr(allowStructLit: boolean, allowBraceLit: boolean, stmtHead = false): Expr {
