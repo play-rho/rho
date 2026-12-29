@@ -43,7 +43,7 @@
       "kind": "ab-eras",
       "harness": "lab/kernels-ab.mjs",
       "engines": "rho on V8, both sides in one interleaved run (the default build against the same tree's features-off build)",
-      "reason": "the two sides are one tree's two builds (the default build and the same drivers' features: [] build), not two commit eras — the era machinery has no second side to pin; the record's own method block carries the recipe, and the vectorizer's landing re-runs the harness and re-takes the record (the note's own law, lab/notes/kernels.md)",
+      "reason": "the two sides are one tree's two builds (the default build and the same drivers' features: [] build), not two commit eras — the era machinery has no second side to pin; the record's own method block carries the recipe, and the vectorizer's landing re-runs the harness and re-takes the record",
       "note": "the kernels package's honest A/B (the accelerated arm against the scalar loop, per spelling); the loaded-era reading whose within-record ratios are the claim, every absolute wall provisional under its load"
     },
     {

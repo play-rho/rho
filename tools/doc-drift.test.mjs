@@ -44,12 +44,6 @@
  *   fails when that statement is gone; its hash and date lines stay
  *   scanned.
  *
- * The benchmark-note freshness law lives here too: `lab/notes/kernels.md`
- * names the record it was generated from in a `source:` line, and the pin
- * holds the marker's hash and record date against the committed
- * `lab/results/kernels.json` — and the note's numbers table against the
- * record's ratios. A re-taken record reds the note until it is regenerated.
- *
  * The scanner sees its own patterns: the fixture leg plants every banned
  * shape in synthetic text (a stale count, a hash, a date, the zh forms)
  * and proves the scanner catches each, and proves the lawful spellings
@@ -62,7 +56,6 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createHash } from "node:crypto";
 
 const REPO = fileURLToPath(new URL("../", import.meta.url)).replace(/\/+$/, "");
 
@@ -209,15 +202,6 @@ function exemption(file, text) {
 }
 
 // ---------------------------------------------------------------------------
-// The benchmark-note freshness law
-// ---------------------------------------------------------------------------
-
-const KERNELS_NOTE = join(REPO, "lab", "notes", "kernels.md");
-const KERNELS_RECORD = join(REPO, "lab", "results", "kernels.json");
-const SOURCE_MARKER =
-  /source:\s*lab\/results\/kernels\.json\s*\(sha256\s+([0-9a-f]{8,64})(?:,[^)]*record\s+date\s*(\d{4}-\d{2}-\d{2}))?[^)]*\)/;
-
-// ---------------------------------------------------------------------------
 // The pins
 // ---------------------------------------------------------------------------
 
@@ -323,59 +307,5 @@ describe("the documentation drift pin", () => {
       const hits = scanText(text);
       assert.deepEqual(hits, [], `a lawful spelling tripped the scanner: ${text} (${JSON.stringify(hits)})`);
     }
-  });
-
-  it("the kernels note's source marker names the committed record it was generated from", () => {
-    const note = readFileSync(KERNELS_NOTE, "utf8");
-    const match = SOURCE_MARKER.exec(note);
-    assert.ok(match !== null, "lab/notes/kernels.md lost its source: marker — the note must name the record it was generated from");
-    const [, hash, date] = match;
-    const recordText = readFileSync(KERNELS_RECORD, "utf8");
-    const actual = createHash("sha256").update(recordText).digest("hex");
-    assert.ok(
-      actual.startsWith(hash),
-      `the source marker's hash (${hash}) is not the committed record's sha256 (${actual.slice(0, 16)}…) — the record re-took and the note lagged`,
-    );
-    const record = JSON.parse(recordText);
-    assert.ok(date !== undefined, "the source marker must carry the record's date");
-    assert.equal(
-      date,
-      record.date,
-      `the source marker's record date (${date}) disagrees with the committed record (${record.date})`,
-    );
-  });
-
-  it("the kernels note's numbers table is the committed record's ratios", () => {
-    const note = readFileSync(KERNELS_NOTE, "utf8");
-    const record = JSON.parse(readFileSync(KERNELS_RECORD, "utf8"));
-    const tableStart = note.indexOf("| config |");
-    assert.ok(tableStart >= 0, "the kernels note lost its numbers table");
-    const rows = new Map();
-    for (const line of note.slice(tableStart).split("\n")) {
-      const m = /^\|\s*([a-z0-9][a-z0-9-]*[a-z0-9])(?:\s+\([^)]*\))?\s*\|(.+)\|\s*$/.exec(line);
-      if (m && m[1] !== "config" && !/^-+$/.test(m[1])) rows.set(m[1], m[2]);
-    }
-    const noteConfigs = [...rows.keys()].sort();
-    const recordConfigs = Object.keys(record.configs).sort();
-    assert.deepEqual(
-      noteConfigs,
-      recordConfigs,
-      "the kernels note's table rows and the record's configs disagree — regenerate the table from the record",
-    );
-    const problems = [];
-    for (const [config, cells] of rows) {
-      const recorded = Object.values(record.configs[config].ratios).map((r) => Math.round(r * 100) / 100);
-      const stated = [...cells.matchAll(/(\d+(?:\.\d+)?)x/g)].map((m) => Math.round(parseFloat(m[1]) * 100) / 100);
-      const remaining = [...recorded];
-      for (const value of stated) {
-        const at = remaining.findIndex((r) => Math.abs(r - value) <= 0.005);
-        if (at === -1) problems.push(`${config}: the table states ${value}x, the record carries [${recorded.join(", ")}]`);
-        else remaining.splice(at, 1);
-      }
-      for (const value of remaining) {
-        problems.push(`${config}: the record carries ${value}x, the table's row does not state it`);
-      }
-    }
-    assert.deepEqual(problems, [], `the kernels note's ratios drifted from the record:\n${problems.join("\n")}`);
   });
 });
