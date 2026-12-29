@@ -1,0 +1,134 @@
+// title: A grain filter — the median stencil through ndarray
+
+// A night frame carries salt-and-pepper grain: a bright beacon disk on
+// a dark field, and a handful of cells a noisy sensor slammed to full
+// black or full white. The cure is the median filter — each interior
+// cell answers the middle of its 3x3 neighbourhood — because an
+// outlier cannot survive a majority vote of nine while a real edge
+// does: the disk keeps its rim, where a mean would smear it. The
+// ndarray package carries the whole story: each interior cell's
+// stencil IS one two-axis range window — `plate[i-1..i+2, j-1..j+2]`,
+// an O(1) view over the nine neighbours, zero copied — whose cells the
+// sort family orders ascending, so the middle answer reads at flat
+// index four. The clamped frame rides bracket writes, every edge cell
+// copying its nearest smoothed neighbour. The whole interior is one
+// bracket of ranges too — `frame[1..h-1, 1..w-1]` — and the mask
+// family counts its grain cells and the reduction family reads its
+// spread before and after the pass, so the before/after summary needs
+// no counting loop of its own. Every ndarray call answers a Result
+// with the package's one error type, and main IS a Result main, so `?`
+// funnels a shape refusal straight to the failed run; these shapes are
+// built to agree, so the Ok path is the only one the pinned grid ever
+// takes.
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/fmt";
+
+// One picture column: width four, whole degrees, right-aligned, so the
+// field's ten and the disk's sixty line up under it.
+fn cellCol() -> fmt.Spec {
+  return fmt.Spec { width: 4, prec: 0, ..fmt.spec() };
+}
+
+// One row of the picture: the cells through the flat bracket, which
+// walks a handle's own row-major order — the row view's positions.
+fn rowText(row: array.NdArray[f64]) -> string {
+  let col = cellCol();
+  let mut out = "";
+  for j in 0..array.len(row) {
+    out += fmt.f64(row[j], col);
+  }
+  return out;
+}
+
+// The picture: the axis walk hands over each row as its own view —
+// the axis drops, the other axis keeps its stride — one line per row.
+fn printPicture(frame: array.NdArray[f64]) -> Result[unit, storage.NdError] {
+  for row in array.axisIter(frame, 0)? {
+    println(rowText(row));
+  }
+  return Ok(());
+}
+
+// The grain cells in a window: the pepper (slammed to full black) and
+// the salt (slammed to full white) are the only cells outside the two
+// true levels' band, so the scalar masks name them and the mask count
+// tallies them — one mask per extreme, the counts summed.
+fn grainCount(win: array.NdArray[f64]) -> Result[i32, storage.NdError] {
+  let dark = numeric.countTrue(numeric.ltScalarMask(win, 5.0)?);
+  let bright = numeric.countTrue(numeric.gtScalarMask(win, 95.0)?);
+  return Ok(dark + bright);
+}
+
+fn main() -> Result[i32, storage.NdError] {
+  // The frame: seven rows by ten columns. The beacon is the disk two
+  // steps or less from the centre — sixty degrees on the dark field's
+  // ten — and the sensor's grain lands on cells a fixed stride apart:
+  // every fifth cell on the pepper stride reads full black, every
+  // fourth cell on the salt stride full white, each slam REPLACING the
+  // true level beneath it.
+  let h = 7;
+  let w = 10;
+  let mut frame = array.filled(0.0, [h, w])?;
+  for i in 0..h {
+    for j in 0..w {
+      let level = if (i - 3) * (i - 3) + (j - 4) * (j - 4) <= 6 { 60.0 } else { 10.0 };
+      let cell = if (i * 7 + j * 11) % 5 == 0 {
+        0.0
+      } else if (i * 5 + j * 3) % 4 == 1 {
+        100.0
+      } else {
+        level
+      };
+      frame[i, j] = cell;
+    }
+  }
+  println("the night frame as the sensor saw it:");
+  printPicture(frame)?;
+
+  // The pass: each interior cell answers the middle of its nine
+  // neighbours — the stencil's own two-axis window, sorted ascending,
+  // the median at flat index four. The filtered frame lands in a fresh
+  // copy, so the reads and the writes never share a buffer, and the
+  // frame is clamped afterwards: every edge cell copies its nearest
+  // smoothed neighbour, the corners the diagonal one.
+  let col = cellCol();
+  let mut clean = array.copy(frame)?;
+  for i in 1..h - 1 {
+    for j in 1..w - 1 {
+      let nine = numeric.sort(frame[i - 1..i + 2, j - 1..j + 2])?;
+      clean[i, j] = nine[4];
+    }
+  }
+  for j in 1..w - 1 {
+    clean[0, j] = clean[1, j];
+    clean[h - 1, j] = clean[h - 2, j];
+  }
+  for i in 1..h - 1 {
+    clean[i, 0] = clean[i, 1];
+    clean[i, w - 1] = clean[i, w - 2];
+  }
+  clean[0, 0] = clean[1, 1];
+  clean[0, w - 1] = clean[1, w - 2];
+  clean[h - 1, 0] = clean[h - 2, 1];
+  clean[h - 1, w - 1] = clean[h - 2, w - 2];
+
+  // The before/after summary, both readings off the same two-axis
+  // bracket of ranges — the interior alone, the fixed frame dropped:
+  // the mask count names the grain cells and the max-minus-min spread
+  // names the swing, and the pass leaves the interior with neither.
+  let before = frame[1..h - 1, 1..w - 1];
+  let after = clean[1..h - 1, 1..w - 1];
+  let spreadBefore = numeric.max(before)? - numeric.min(before)?;
+  let spreadAfter = numeric.max(after)? - numeric.min(after)?;
+  println(
+    "the interior window: ${grainCount(before)?} grain cells, spread ${fmt.f64(spreadBefore, col)}",
+  );
+  println(
+    "after one median pass: ${grainCount(after)?} grain cells, spread ${fmt.f64(spreadAfter, col)}",
+  );
+  println("the filtered frame, the frame clamped:");
+  printPicture(clean)?;
+  return Ok(0);
+}

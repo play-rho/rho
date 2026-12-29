@@ -1,11 +1,11 @@
-// title: examples — the cooling plate's Laplace stencil through ndarray
+// title: examples — the cooling plate's Laplace and the grain filter's median, two stencils through ndarray
 //
-// In-code pins for the ndarray example: the suite replicates the plate's
-// construction, its Jacobi sweeps and its printed picture, and holds the
-// exact sweep count and every printed line the example answers. The
-// computation is a pure function of its grid — the folds ride the fixed
-// order, the stencil is plain f64 arithmetic — so the pinned lines are
-// the same on any host.
+// In-code pins for the ndarray examples: each suite replicates its grid's
+// construction, its stencil pass and its printed picture, and holds the
+// exact counts and every printed line the example answers. The
+// computations are pure functions of their grids — the folds ride the
+// fixed order, the stencils are plain f64 arithmetic — so the pinned
+// lines are the same on any host.
 
 import "ndarray/array";
 import "ndarray/numeric";
@@ -110,12 +110,204 @@ fn plateRun() -> (i32, string) {
   return (sweeps, out);
 }
 
+// --- grain-filter.rho: the sensor frame, the median stencil and the
+// clamped frame ---
+
+// One picture column: the example's own width-four, whole-degree cell.
+fn grainCol() -> fmt.Spec {
+  return fmt.Spec { width: 4, prec: 0, ..fmt.spec() };
+}
+
+// One row of the picture, built the way the example prints it.
+fn grainRowText(row: array.NdArray[f64]) -> string {
+  let col = grainCol();
+  let mut out = "";
+  let mut j = 0;
+  while j < array.len(row) {
+    out += fmt.f64(row[j], col);
+    j += 1;
+  }
+  return out;
+}
+
+// The picture: one line per row view, each line newline-terminated, so
+// the joined text is the example's stdout for a printPicture call.
+fn grainPicture(frame: array.NdArray[f64]) -> Result[string, storage.NdError] {
+  let mut out = "";
+  for row in array.axisIter(frame, 0)? {
+    out += grainRowText(row);
+    out += "\n";
+  }
+  return Ok(out);
+}
+
+// The example's exact grid: the beacon disk on the dark field, the
+// pepper and salt strides slamming whole cells to the extremes.
+fn grainFrame() -> Result[array.NdArray[f64], storage.NdError] {
+  let h = 7;
+  let w = 10;
+  let mut frame = match array.filled(0.0, [h, w]) {
+    Ok(x) => x,
+    Err(_) => return Err(storage.NdError.EmptyAxis),
+  };
+  let mut i = 0;
+  while i < h {
+    let mut j = 0;
+    while j < w {
+      let level = if (i - 3) * (i - 3) + (j - 4) * (j - 4) <= 6 { 60.0 } else { 10.0 };
+      let cell = if (i * 7 + j * 11) % 5 == 0 {
+        0.0
+      } else if (i * 5 + j * 3) % 4 == 1 {
+        100.0
+      } else {
+        level
+      };
+      frame[i, j] = cell;
+      j += 1;
+    }
+    i += 1;
+  }
+  return Ok(frame);
+}
+
+// The grain cells in a window, the example's own mask count.
+fn grainCountOf(win: array.NdArray[f64]) -> Result[i32, storage.NdError] {
+  let dark = match numeric.ltScalarMask(win, 5.0) {
+    Ok(x) => numeric.countTrue(x),
+    Err(_) => return Err(storage.NdError.EmptyAxis),
+  };
+  let bright = match numeric.gtScalarMask(win, 95.0) {
+    Ok(x) => numeric.countTrue(x),
+    Err(_) => return Err(storage.NdError.EmptyAxis),
+  };
+  return Ok(dark + bright);
+}
+
+// The example's exact run: the noisy picture, the median pass with its
+// clamped frame, the summary lines, and the built output text. The
+// before/after numbers return beside the lines so the checks can hold
+// them by name.
+fn grainRun() -> (i32, i32, string) {
+  let frame = match grainFrame() {
+    Ok(x) => x,
+    Err(_) => return (-1, -1, ""),
+  };
+  let mut out = "the night frame as the sensor saw it:\n";
+  match grainPicture(frame) {
+    Ok(x) => {
+      out += x;
+    },
+    Err(_) => return (-1, -1, ""),
+  }
+  let before = frame[1..6, 1..9];
+  let grainBefore = match grainCountOf(before) {
+    Ok(x) => x,
+    Err(_) => return (-1, -1, ""),
+  };
+  let mut clean = match array.copy(frame) {
+    Ok(x) => x,
+    Err(_) => return (-1, -1, ""),
+  };
+  let mut i = 1;
+  while i < 6 {
+    let mut j = 1;
+    while j < 9 {
+      let nine = match numeric.sort(frame[i - 1..i + 2, j - 1..j + 2]) {
+        Ok(x) => x,
+        Err(_) => return (-1, -1, ""),
+      };
+      clean[i, j] = nine[4];
+      j += 1;
+    }
+    i += 1;
+  }
+  let mut j = 1;
+  while j < 9 {
+    clean[0, j] = clean[1, j];
+    clean[6, j] = clean[5, j];
+    j += 1;
+  }
+  let mut i2 = 1;
+  while i2 < 6 {
+    clean[i2, 0] = clean[i2, 1];
+    clean[i2, 9] = clean[i2, 8];
+    i2 += 1;
+  }
+  clean[0, 0] = clean[1, 1];
+  clean[0, 9] = clean[1, 8];
+  clean[6, 0] = clean[5, 1];
+  clean[6, 9] = clean[5, 8];
+  let after = clean[1..6, 1..9];
+  let grainAfter = match grainCountOf(after) {
+    Ok(x) => x,
+    Err(_) => return (-1, -1, ""),
+  };
+  let col = grainCol();
+  let spreadBefore = match numeric.max(before) {
+    Ok(x) => x,
+    Err(_) => return (-1, -1, ""),
+  } - match numeric.min(before) {
+    Ok(x) => x,
+    Err(_) => return (-1, -1, ""),
+  };
+  let spreadAfter = match numeric.max(after) {
+    Ok(x) => x,
+    Err(_) => return (-1, -1, ""),
+  } - match numeric.min(after) {
+    Ok(x) => x,
+    Err(_) => return (-1, -1, ""),
+  };
+  out += "the interior window: ${grainBefore} grain cells, spread ${fmt.f64(spreadBefore, col)}\n";
+  out += "after one median pass: ${grainAfter} grain cells, spread ${fmt.f64(spreadAfter, col)}\n";
+  out += "the filtered frame, the frame clamped:\n";
+  match grainPicture(clean) {
+    Ok(x) => {
+      out += x;
+    },
+    Err(_) => return (-1, -1, ""),
+  }
+  return (grainBefore, grainAfter, out);
+}
+
+// The two-axis doors' own counts, read off the same built frame: the
+// whole interior is one bracket of ranges, each stencil step one 3x3
+// window over the nine neighbours, and the window's sort puts the
+// median at flat index four.
+fn grainDoors() -> (i32, i32, f64) {
+  let frame = match grainFrame() {
+    Ok(x) => x,
+    Err(_) => return (-1, -1, -1.0),
+  };
+  let interior = frame[1..6, 1..9];
+  let stencil = frame[2..5, 3..6];
+  let sorted = match numeric.sort(stencil) {
+    Ok(x) => x,
+    Err(_) => return (-1, -1, -1.0),
+  };
+  return (array.len(interior), array.len(stencil), sorted[4]);
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
   let (sweeps, lines) = plateRun();
   s.eq("heat-plate: the grid settles in 28 sweeps", 28, sweeps);
   s.eq("heat-plate: printed lines", "the plate at the start, burner edge first:\n 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0\n  20.0  20.0  20.0  20.0  20.0  20.0  20.0  20.0  20.0\n  20.0  20.0  20.0  20.0  20.0  20.0  20.0  20.0  20.0\n  20.0  20.0  20.0  20.0  20.0  20.0  20.0  20.0  20.0\n  20.0  20.0  20.0  20.0  20.0  20.0  20.0  20.0  20.0\n   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0\nsettled after 28 sweeps, the largest last step   0.09\nthe interior window holds 28 cells, its mean  40.05\nthe settled plate, burner edge first:\n 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0\n  20.0  56.7  69.4  74.0  75.2  74.0  69.4  56.7  20.0\n  20.0  37.3  47.1  51.7  53.0  51.7  47.1  37.3  20.0\n  20.0  25.7  30.2  32.8  33.7  32.8  30.2  25.7  20.0\n  20.0  15.2  15.3  16.1  16.4  16.1  15.3  15.2  20.0\n   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0   0.0\n", lines);
+
+  let (grainBefore, grainAfter, grainLines) = grainRun();
+  s.eq("grain-filter: the interior window carries 15 grain cells", 15, grainBefore);
+  s.eq("grain-filter: the median pass leaves the interior clean", 0, grainAfter);
+  s.eq("grain-filter: printed lines", "the night frame as the sensor saw it:\n   0  10  10 100  10   0  10 100  10  10\n 100  10  10   0 100  60  10  10   0  10\n  10   0  60  60  60 100   0  10  10 100\n  10  10 100  60   0  60 100  10  10   0\n  10  10   0 100  60  60  60   0  10  10\n   0  10  10  60 100   0  10  10 100  10\n  10 100  10   0  10 100  10  10   0 100\nthe interior window: 15 grain cells, spread  100\nafter one median pass: 0 grain cells, spread   50\nthe filtered frame, the frame clamped:\n  10  10  10  60  60  10  10  10  10  10\n  10  10  10  60  60  10  10  10  10  10\n  10  10  10  60  60  60  10  10  10  10\n  10  10  60  60  60  60  60  10  10  10\n  10  10  10  60  60  60  10  10  10  10\n  10  10  10  10  60  60  10  10  10  10\n  10  10  10  10  60  60  10  10  10  10\n", grainLines);
+  println(grainLines);
+
+  let (interiorCells, stencilCells, stencilMedian) = grainDoors();
+  s.eq("grain-filter: the interior bracket of ranges holds 40 cells", 40, interiorCells);
+  s.eq("grain-filter: one stencil window holds the nine neighbours", 9, stencilCells);
+  s.eq(
+    "grain-filter: the disk centre's window sorts to the median at index four",
+    60.0,
+    stencilMedian,
+  );
 
   println(s.report());
   s.exitCode()

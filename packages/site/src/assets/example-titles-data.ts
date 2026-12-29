@@ -109,6 +109,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "mlp-xor.rho": { en: "A fixed-weight MLP — the XOR gate through nn/nn", zh: "固定权重的 MLP：跑在 nn/nn 上的 XOR 门" },
   "nn-train.rho": { en: "Training XOR — Adam drives a seeded MLP to convergence", zh: "训练出 XOR：Adam 把带种子的 MLP 带到收敛" },
   "heat-plate.rho": { en: "A cooling plate — the Laplace stencil through ndarray", zh: "散热钢板：跑在 ndarray 上的拉普拉斯模板" },
+  "grain-filter.rho": { en: "A grain filter — the median stencil through ndarray", zh: "颗粒滤波：跑在 ndarray 上的中值模板" },
   "property-testing.rho": { en: "Property-based testing — seeded draws, shrinking to the case", zh: "性质测试：种子抽样，收缩到最小反例" },
   "test-suite.rho": { en: "std/test — a suite that records, reports and exits", zh: "std/test：记录、报告并给出退出码的套件" },
   "cat.rho": { en: "cat — print a file's bytes to stdout", zh: "cat —— 把文件的字节打到标准输出" },

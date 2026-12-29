@@ -722,6 +722,14 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     },
   },
   {
+    file: "grain-filter.rho",
+    group: "science",
+    title: {
+      en: "A grain filter — the median stencil through ndarray",
+      zh: "颗粒滤波：跑在 ndarray 上的中值模板",
+    },
+  },
+  {
     file: "property-testing.rho",
     group: "science",
     title: {

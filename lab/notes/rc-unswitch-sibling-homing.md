@@ -1,6 +1,6 @@
 # RC leak: unswitch's shared body rows defeat rc-insert's sibling homing
 
-Lane: lane-leakfix (2026-12-30). The finding: a rho program whose loop body
+Recorded 2026-12-30, riding the leak-cure merge. The finding: a rho program whose loop body
 declares a heap local and reassigns a loop-carried one
 (`let mut out = Array.new(n, 0.0); ...; z = out;` inside a `while` with a
 provable trip >= 2) leaks exactly one array per loop pass at the default
