@@ -385,6 +385,45 @@ function repairMoves(
   // The walk's maps ride boxes so a fold rebinds by reference (O(1)) —
   // the clear-and-copy shape the balance verifier cured its own quadratic
   // with; the big-body compiles cannot afford a per-branch map copy here.
+  //
+  // The walk is ITERATIVE — an explicit frame stack, never recursion. The
+  // deep-match bodies the soak pins ride nest thousands of constructs deep
+  // (a match's arm spelling carries the next match), and a recursive walk
+  // of that shape overflowed the engine's call stack on the scale-tier
+  // pin long before the fold the pin guards. Every frame carries its own
+  // merge stage: the child walk's completion resumes the parent at the
+  // stage recorded where the child was dispatched, and each stage replays
+  // exactly the merge the recursion spelled (the saved entry snapshots,
+  // the terminated-arm folds, the loop-carried and scope-leave merges).
+  interface WalkFrame {
+    list: IrInstr[];
+    i: number;
+    ctx: Ctx;
+    leaveState: Map<number, SlotState> | undefined;
+    leaveChains: Chains | undefined;
+    /** The child-walk continuation: "instrs" runs the plain instruction
+     * stream; every other name resumes the frame at the merge whose child
+     * just completed (`childRes`). */
+    stage: "instrs" | "ifThen" | "ifElse" | "whileCond" | "whileBody" | "scopeBody" | "switchArm";
+    ins: IrInstr | undefined;
+    entryState: Map<number, SlotState> | undefined;
+    entryChains: Chains | undefined;
+    thenRes: FrameResult | undefined;
+    thenState: Map<number, SlotState> | undefined;
+    thenChains: Chains | undefined;
+    elseRes: FrameResult | undefined;
+    elseState: Map<number, SlotState> | undefined;
+    elseChains: Chains | undefined;
+    scopeLeave: Map<number, SlotState> | undefined;
+    scopeLeaveChains: Chains | undefined;
+    arms: IrInstr[][] | undefined;
+    armIdx: number;
+    live: { s: Map<number, SlotState>; c: Chains }[] | undefined;
+    allHard: boolean;
+    childRes: FrameResult | undefined;
+    result: FrameResult;
+    done: boolean;
+  }
   const walk = (
     list: IrInstr[],
     st: { m: Map<number, SlotState> },
@@ -452,345 +491,666 @@ function repairMoves(
         collisions.push({ slot, sites, name: () => slotName(slot) });
       }
     };
-
-    for (let i = 0; i < list.length; i++) {
-      const ins = list[i]!;
-      if (process.env.RHO_REPAIR_STEPS !== undefined) {
-        repairSteps++;
-        if (repairSteps > Number(process.env.RHO_REPAIR_STEPS)) {
-          throw new Error(`repair step cap hit at ${ctx.list === body ? "root" : "child"}[${i}] ${ins.k}`);
+    const stack: WalkFrame[] = [
+      {
+        list,
+        i: 0,
+        ctx,
+        leaveState,
+        leaveChains,
+        stage: "instrs",
+        ins: undefined,
+        entryState: undefined,
+        entryChains: undefined,
+        thenRes: undefined,
+        thenState: undefined,
+        thenChains: undefined,
+        elseRes: undefined,
+        elseState: undefined,
+        elseChains: undefined,
+        scopeLeave: undefined,
+        scopeLeaveChains: undefined,
+        arms: undefined,
+        armIdx: 0,
+        live: undefined,
+        allHard: true,
+        childRes: undefined,
+        result: { terminated: false, sawBrk: false, hardEnd: false },
+        done: false,
+      },
+    ];
+    let rootResult: FrameResult | undefined;
+    outer: while (stack.length > 0) {
+      const f = stack[stack.length - 1]!;
+      if (f.stage === "instrs") {
+        instrs: while (f.i < f.list.length) {
+          const ins = f.list[f.i]!;
+          if (process.env.RHO_REPAIR_STEPS !== undefined) {
+            repairSteps++;
+            if (repairSteps > Number(process.env.RHO_REPAIR_STEPS)) {
+              throw new Error(`repair step cap hit at ${f.ctx.list === body ? "root" : "child"}[${f.i}] ${ins.k}`);
+            }
+          }
+          switch (ins.k) {
+            case "storeLocal": {
+              readOwned(ins.src, f.list, f.i);
+              if (heapOf(ins.dst)) writeSlot(ins.dst);
+              break;
+            }
+            case "declareLocal": {
+              if (ins.init !== undefined) {
+                readOwned(ins.init, f.list, f.i);
+              }
+              if (heapOf(ins.local)) {
+                st.m.set(ins.local, ins.init !== undefined ? "owned" : "uninit");
+                ch.m.delete(ins.local);
+              }
+              break;
+            }
+            case "drop": {
+              st.m.set(ins.local, "consumed");
+              ch.m.delete(ins.local);
+              break;
+            }
+            case "dup": {
+              // A retain, not a move: the verifier requires the source live but
+              // consumes nothing (the copy is the point).
+              borrowRead(ins.src);
+              writeSlot(ins.dst);
+              break;
+            }
+            case "return": {
+              if (ins.src !== undefined) {
+                readOwned(ins.src, f.list, f.i);
+              }
+              f.result = { terminated: true, sawBrk: false, hardEnd: true };
+              f.done = true;
+              break instrs;
+            }
+            case "brk":
+              f.result = { terminated: true, sawBrk: true, hardEnd: false };
+              f.done = true;
+              break instrs;
+            case "continue":
+              f.result = { terminated: true, sawBrk: false, hardEnd: false };
+              f.done = true;
+              break instrs;
+            case "unreachable":
+              f.result = { terminated: true, sawBrk: false, hardEnd: true };
+              f.done = true;
+              break instrs;
+            case "leaveBlock": {
+              if (f.leaveState !== undefined && f.leaveChains !== undefined) {
+                if (f.leaveState.size === 0) {
+                  for (const [k, v] of st.m) f.leaveState.set(k, v);
+                  for (const [k, v] of ch.m) f.leaveChains.set(k, [...v]);
+                } else {
+                  for (const [k, v] of st.m) f.leaveState.set(k, mergeSlotState(f.leaveState.get(k), v));
+                  for (const [k, v] of ch.m) {
+                    const prev = f.leaveChains.get(k);
+                    f.leaveChains.set(k, [...(prev ?? []), ...v]);
+                  }
+                }
+              }
+              f.result = { terminated: true, sawBrk: false, hardEnd: false };
+              f.done = true;
+              break instrs;
+            }
+            case "if": {
+              f.ins = ins;
+              f.entryState = new Map(st.m);
+              f.entryChains = cloneChains(ch.m);
+              f.stage = "ifThen";
+              stack.push({
+                list: ins.then,
+                i: 0,
+                ctx: { list: ins.then, parent: f.ctx, index: f.i },
+                leaveState: undefined,
+                leaveChains: undefined,
+                stage: "instrs",
+                ins: undefined,
+                entryState: undefined,
+                entryChains: undefined,
+                thenRes: undefined,
+                thenState: undefined,
+                thenChains: undefined,
+                elseRes: undefined,
+                elseState: undefined,
+                elseChains: undefined,
+                scopeLeave: undefined,
+                scopeLeaveChains: undefined,
+                arms: undefined,
+                armIdx: 0,
+                live: undefined,
+                allHard: true,
+                childRes: undefined,
+                result: { terminated: false, sawBrk: false, hardEnd: false },
+                done: false,
+              });
+              continue outer;
+            }
+            case "while": {
+              f.ins = ins;
+              f.stage = "whileCond";
+              stack.push({
+                list: ins.condInstrs,
+                i: 0,
+                ctx: { list: ins.condInstrs, parent: f.ctx, index: f.i },
+                leaveState: undefined,
+                leaveChains: undefined,
+                stage: "instrs",
+                ins: undefined,
+                entryState: undefined,
+                entryChains: undefined,
+                thenRes: undefined,
+                thenState: undefined,
+                thenChains: undefined,
+                elseRes: undefined,
+                elseState: undefined,
+                elseChains: undefined,
+                scopeLeave: undefined,
+                scopeLeaveChains: undefined,
+                arms: undefined,
+                armIdx: 0,
+                live: undefined,
+                allHard: true,
+                childRes: undefined,
+                result: { terminated: false, sawBrk: false, hardEnd: false },
+                done: false,
+              });
+              continue outer;
+            }
+            case "blockScope": {
+              f.ins = ins;
+              f.scopeLeave = new Map<number, SlotState>();
+              f.scopeLeaveChains = new Map();
+              f.stage = "scopeBody";
+              stack.push({
+                list: ins.body,
+                i: 0,
+                ctx: { list: ins.body, parent: f.ctx, index: f.i },
+                leaveState: f.scopeLeave,
+                leaveChains: f.scopeLeaveChains,
+                stage: "instrs",
+                ins: undefined,
+                entryState: undefined,
+                entryChains: undefined,
+                thenRes: undefined,
+                thenState: undefined,
+                thenChains: undefined,
+                elseRes: undefined,
+                elseState: undefined,
+                elseChains: undefined,
+                scopeLeave: undefined,
+                scopeLeaveChains: undefined,
+                arms: undefined,
+                armIdx: 0,
+                live: undefined,
+                allHard: true,
+                childRes: undefined,
+                result: { terminated: false, sawBrk: false, hardEnd: false },
+                done: false,
+              });
+              continue outer;
+            }
+            case "switch": {
+              f.ins = ins;
+              f.entryState = new Map(st.m);
+              f.entryChains = cloneChains(ch.m);
+              f.arms = [...ins.cases.map((c) => c.body), ins.fallback];
+              f.armIdx = 0;
+              f.live = [];
+              f.allHard = true;
+              f.stage = "switchArm";
+              st.m = f.entryState;
+              ch.m = f.entryChains;
+              stack.push({
+                list: f.arms[0]!,
+                i: 0,
+                ctx: { list: f.arms[0]!, parent: f.ctx, index: f.i },
+                leaveState: undefined,
+                leaveChains: undefined,
+                stage: "instrs",
+                ins: undefined,
+                entryState: undefined,
+                entryChains: undefined,
+                thenRes: undefined,
+                thenState: undefined,
+                thenChains: undefined,
+                elseRes: undefined,
+                elseState: undefined,
+                elseChains: undefined,
+                scopeLeave: undefined,
+                scopeLeaveChains: undefined,
+                arms: undefined,
+                armIdx: 0,
+                live: undefined,
+                allHard: true,
+                childRes: undefined,
+                result: { terminated: false, sawBrk: false, hardEnd: false },
+                done: false,
+              });
+              continue outer;
+            }
+            default: {
+              // The leaves: the consume sites the verifier refuses on, each with
+              // its per-occurrence copy writer; the writes re-own their rows.
+              switch (ins.k) {
+                case "concatN":
+                  for (let p = 0; p < ins.pieces.length; p++) {
+                    const at = p;
+                    readOwned(ins.pieces[at]!, f.list, f.i);
+                  }
+                  writeSlot(ins.dst);
+                  break;
+                case "allocStruct":
+                  for (let fl = 0; fl < ins.fields.length; fl++) {
+                    const at = fl;
+                    readOwned(ins.fields[at]!.src, f.list, f.i);
+                  }
+                  writeSlot(ins.dst);
+                  break;
+                case "allocEnum":
+                case "enumInit":
+                  for (let fl = 0; fl < ins.payloads.length; fl++) {
+                    const at = fl;
+                    readOwned(ins.payloads[at]!.src, f.list, f.i);
+                  }
+                  writeSlot(ins.dst);
+                  break;
+                case "allocClosure":
+                  for (let fl = 0; fl < ins.captures.length; fl++) {
+                    const at = fl;
+                    readOwned(ins.captures[at]!.src, f.list, f.i);
+                  }
+                  writeSlot(ins.dst);
+                  break;
+                case "allocDyn":
+                  readOwned(ins.payload, f.list, f.i);
+                  writeSlot(ins.dst);
+                  break;
+                case "binop":
+                  readOwned(ins.lhs, f.list, f.i);
+                  readOwned(ins.rhs, f.list, f.i);
+                  writeSlot(ins.dst);
+                  break;
+                case "unop":
+                case "convert":
+                case "reinterpret":
+                  readOwned(ins.src, f.list, f.i);
+                  writeSlot(ins.dst);
+                  break;
+                case "convertInt":
+                case "loadPacked":
+                case "simdSplat":
+                case "simdExtractLane":
+                  writeSlot(ins.dst);
+                  break;
+                case "loadLocal":
+                  // The lowerer's scratch-copy spelling: a heap destination is
+                  // re-owned by the load. A HEAP source is rewritten by the
+                  // insert pass into the dup — a live read of the row — so a
+                  // consumed row read through it collides exactly like a dup.
+                  // A borrowed read names a non-owning view — no ownership.
+                  if (ins.borrow === true) {
+                    if (heapOf(ins.src)) st.m.set(ins.dst, "borrowed");
+                  } else {
+                    borrowRead(ins.src);
+                    writeSlot(ins.dst);
+                  }
+                  break;
+                case "simdReplaceLane":
+                  readOwned(ins.value, f.list, f.i);
+                  writeSlot(ins.dst);
+                  break;
+                case "simdBitSelect":
+                  readOwned(ins.a, f.list, f.i);
+                  readOwned(ins.b, f.list, f.i);
+                  readOwned(ins.mask, f.list, f.i);
+                  writeSlot(ins.dst);
+                  break;
+                case "simdShuffle":
+                  readOwned(ins.a, f.list, f.i);
+                  readOwned(ins.b, f.list, f.i);
+                  writeSlot(ins.dst);
+                  break;
+                case "storeField":
+                  readOwned(ins.src, f.list, f.i);
+                  break;
+                case "loadField":
+                case "loadPayload":
+                  if (ins.borrowed === true) st.m.set(ins.dst, "borrowed");
+                  else writeSlot(ins.dst);
+                  break;
+                case "groupInit":
+                  for (let fl = 0; fl < ins.fields.length; fl++) {
+                    const at = fl;
+                    readOwned(ins.fields[at]!.src, f.list, f.i);
+                  }
+                  writeSlot(ins.dst);
+                  break;
+                case "groupGet":
+                case "groupSet":
+                  readOwned(ins.src, f.list, f.i);
+                  writeSlot(ins.dst);
+                  break;
+                case "call": {
+                  if (ins.func === "rho_raw_bytes_ptr" || ins.func === "rho_raw_bytes_ptr_b") {
+                    for (let a = 0; a < ins.args.length; a++) {
+                      const at = a;
+                      borrowRead(ins.args[at]!);
+                    }
+                  } else if (ins.borrowArgs === true) {
+                    for (let a = 0; a < ins.args.length; a++) {
+                      const at = a;
+                      borrowRead(ins.args[at]!);
+                    }
+                  } else {
+                    if (ins.borrowRecv === true && ins.args.length > 0) {
+                      borrowRead(ins.args[0]!);
+                    }
+                    for (let a = ins.borrowRecv === true ? 1 : 0; a < ins.args.length; a++) {
+                      const at = a;
+                      readOwned(ins.args[at]!, f.list, f.i);
+                    }
+                  }
+                  if (ins.dst !== undefined) {
+                    if (ins.borrowResult === true && heapOf(ins.dst)) st.m.set(ins.dst, "borrowed");
+                    else writeSlot(ins.dst);
+                  }
+                  break;
+                }
+                case "callIndirect": {
+                  if (ins.borrowRecv === true) {
+                    borrowRead(ins.callee);
+                  } else {
+                    readOwned(ins.callee, f.list, f.i);
+                  }
+                  for (let a = 0; a < ins.args.length; a++) {
+                    const at = a;
+                    readOwned(ins.args[at]!, f.list, f.i);
+                  }
+                  if (ins.dst !== undefined) writeSlot(ins.dst);
+                  break;
+                }
+                case "closureKeepAlive":
+                  borrowRead(ins.src);
+                  break;
+                default:
+                  break;
+              }
+              break;
+            }
+          }
+          f.i++;
+        }
+        if (!f.done) {
+          // The list fell through: control continues after it.
+          f.result = { terminated: false, sawBrk: false, hardEnd: false };
+          f.done = true;
+        }
+      } else {
+        // A child frame completed; replay the merge the recursion spelled.
+        const res = f.childRes!;
+        switch (f.stage) {
+          case "ifThen": {
+            const ins = f.ins as Extract<IrInstr, { k: "if" }>;
+            f.thenRes = res;
+            f.thenState = new Map(st.m);
+            f.thenChains = cloneChains(ch.m);
+            st.m = f.entryState!;
+            ch.m = f.entryChains!;
+            if (ins.else.length > 0) {
+              f.stage = "ifElse";
+              stack.push({
+                list: ins.else,
+                i: 0,
+                ctx: { list: ins.else, parent: f.ctx, index: f.i },
+                leaveState: undefined,
+                leaveChains: undefined,
+                stage: "instrs",
+                ins: undefined,
+                entryState: undefined,
+                entryChains: undefined,
+                thenRes: undefined,
+                thenState: undefined,
+                thenChains: undefined,
+                elseRes: undefined,
+                elseState: undefined,
+                elseChains: undefined,
+                scopeLeave: undefined,
+                scopeLeaveChains: undefined,
+                arms: undefined,
+                armIdx: 0,
+                live: undefined,
+                allHard: true,
+                childRes: undefined,
+                result: { terminated: false, sawBrk: false, hardEnd: false },
+                done: false,
+              });
+              continue outer;
+            }
+            f.elseRes = { terminated: false, sawBrk: false, hardEnd: false };
+            f.elseState = new Map(f.entryState!);
+            f.elseChains = cloneChains(f.entryChains!);
+            // fall through to the merge below
+            const thenRes = f.thenRes!;
+            if (thenRes.terminated && f.elseRes.terminated) {
+              st.m = f.entryState!;
+              ch.m = f.entryChains!;
+              f.result = { terminated: true, sawBrk: false, hardEnd: thenRes.hardEnd && f.elseRes.hardEnd };
+              f.done = true;
+            } else {
+              let mergedState: Map<number, SlotState>;
+              let mergedChains: Chains;
+              if (thenRes.terminated) {
+                mergedState = f.elseState!;
+                mergedChains = f.elseChains!;
+              } else if (f.elseRes.terminated) {
+                mergedState = f.thenState!;
+                mergedChains = f.thenChains!;
+              } else {
+                mergedState = mergeStates(f.thenState!, f.elseState!);
+                mergedChains = mergeChains(f.thenChains!, f.elseChains!, mergedState);
+              }
+              st.m = mergedState;
+              ch.m = mergedChains;
+              f.stage = "instrs";
+              f.i++;
+            }
+            break;
+          }
+          case "ifElse": {
+            f.elseRes = res;
+            f.elseState = new Map(st.m);
+            f.elseChains = cloneChains(ch.m);
+            const thenRes = f.thenRes!;
+            const elseRes = f.elseRes!;
+            if (thenRes.terminated && elseRes.terminated) {
+              st.m = f.entryState!;
+              ch.m = f.entryChains!;
+              f.result = { terminated: true, sawBrk: false, hardEnd: thenRes.hardEnd && elseRes.hardEnd };
+              f.done = true;
+            } else {
+              let mergedState: Map<number, SlotState>;
+              let mergedChains: Chains;
+              if (thenRes.terminated) {
+                mergedState = f.elseState!;
+                mergedChains = f.elseChains!;
+              } else if (elseRes.terminated) {
+                mergedState = f.thenState!;
+                mergedChains = f.thenChains!;
+              } else {
+                mergedState = mergeStates(f.thenState!, f.elseState!);
+                mergedChains = mergeChains(f.thenChains!, f.elseChains!, mergedState);
+              }
+              st.m = mergedState;
+              ch.m = mergedChains;
+              f.stage = "instrs";
+              f.i++;
+            }
+            break;
+          }
+          case "whileCond": {
+            // The cond child's own result is ignored — the recursion never
+            // read it (a while's condition region cannot leave the loop).
+            // The entry snapshot rides the state the cond walk left, and
+            // the body child walks from that same state.
+            f.entryState = new Map(st.m);
+            f.entryChains = cloneChains(ch.m);
+            f.stage = "whileBody";
+            const w = f.ins as Extract<IrInstr, { k: "while" }>;
+            stack.push({
+              list: w.body,
+              i: 0,
+              ctx: { list: w.body, parent: f.ctx, index: f.i },
+              leaveState: undefined,
+              leaveChains: undefined,
+              stage: "instrs",
+              ins: undefined,
+              entryState: undefined,
+              entryChains: undefined,
+              thenRes: undefined,
+              thenState: undefined,
+              thenChains: undefined,
+              elseRes: undefined,
+              elseState: undefined,
+              elseChains: undefined,
+              scopeLeave: undefined,
+              scopeLeaveChains: undefined,
+              arms: undefined,
+              armIdx: 0,
+              live: undefined,
+              allHard: true,
+              childRes: undefined,
+              result: { terminated: false, sawBrk: false, hardEnd: false },
+              done: false,
+            });
+            continue outer;
+          }
+          case "whileBody": {
+            const bodyRes = res;
+            if (!bodyRes.terminated || bodyRes.sawBrk) {
+              // The loop-carried merge: the join of the zero-iteration path
+              // (the entry) and the fall-through (the body's exit) — the same
+              // fold the balance verifier and the insert pass both compute,
+              // break paths included.
+              const mergedState = mergeStates(f.entryState!, st.m);
+              const mergedChains = mergeChains(f.entryChains!, ch.m, mergedState);
+              st.m = mergedState;
+              ch.m = mergedChains;
+              f.stage = "instrs";
+              f.i++;
+            } else {
+              st.m = f.entryState!;
+              ch.m = f.entryChains!;
+              f.result = { terminated: true, sawBrk: false, hardEnd: bodyRes.hardEnd };
+              f.done = true;
+            }
+            break;
+          }
+          case "scopeBody": {
+            const bodyRes = res;
+            const scopeLeave = f.scopeLeave!;
+            const scopeLeaveChains = f.scopeLeaveChains!;
+            if (scopeLeave.size > 0) {
+              if (bodyRes.terminated) {
+                st.m = scopeLeave;
+                ch.m = scopeLeaveChains;
+              } else {
+                for (const [k, v] of scopeLeave) st.m.set(k, mergeSlotState(v, st.m.get(k)));
+                const mergedChains = mergeChains(scopeLeaveChains, ch.m, st.m);
+                ch.m.clear();
+                for (const [k, v] of mergedChains) ch.m.set(k, [...v]);
+              }
+              f.stage = "instrs";
+              f.i++;
+            } else if (bodyRes.terminated) {
+              // No leave-block path and the body terminated: control never
+              // lands after the block.
+              f.result = { terminated: true, sawBrk: false, hardEnd: bodyRes.hardEnd };
+              f.done = true;
+            } else {
+              f.stage = "instrs";
+              f.i++;
+            }
+            break;
+          }
+          case "switchArm": {
+            if (!res.terminated) {
+              f.live!.push({ s: new Map(st.m), c: cloneChains(ch.m) });
+              f.allHard = false;
+            } else if (!res.hardEnd) {
+              f.allHard = false;
+            }
+            f.armIdx++;
+            const arms = f.arms!;
+            if (f.armIdx < arms.length) {
+              st.m = f.entryState!;
+              ch.m = f.entryChains!;
+              stack.push({
+                list: arms[f.armIdx]!,
+                i: 0,
+                ctx: { list: arms[f.armIdx]!, parent: f.ctx, index: f.i },
+                leaveState: undefined,
+                leaveChains: undefined,
+                stage: "instrs",
+                ins: undefined,
+                entryState: undefined,
+                entryChains: undefined,
+                thenRes: undefined,
+                thenState: undefined,
+                thenChains: undefined,
+                elseRes: undefined,
+                elseState: undefined,
+                elseChains: undefined,
+                scopeLeave: undefined,
+                scopeLeaveChains: undefined,
+                arms: undefined,
+                armIdx: 0,
+                live: undefined,
+                allHard: true,
+                childRes: undefined,
+                result: { terminated: false, sawBrk: false, hardEnd: false },
+                done: false,
+              });
+              continue outer;
+            }
+            if (f.live!.length === 0) {
+              st.m = f.entryState!;
+              ch.m = f.entryChains!;
+              f.result = { terminated: true, sawBrk: false, hardEnd: f.allHard };
+              f.done = true;
+            } else {
+              let acc = f.live![0]!;
+              for (let m = 1; m < f.live!.length; m++) {
+                const mergedState = mergeStates(acc.s, f.live![m]!.s);
+                const mergedChains = mergeChains(acc.c, f.live![m]!.c, mergedState);
+                acc = { s: mergedState, c: mergedChains };
+              }
+              st.m = acc.s;
+              ch.m = acc.c;
+              f.stage = "instrs";
+              f.i++;
+            }
+            break;
+          }
+          default:
+            break;
         }
       }
-      switch (ins.k) {
-        case "storeLocal": {
-          readOwned(ins.src, list, i);
-          if (heapOf(ins.dst)) writeSlot(ins.dst);
-          break;
-        }
-        case "declareLocal": {
-          if (ins.init !== undefined) {
-            readOwned(ins.init, list, i);
-          }
-          if (heapOf(ins.local)) {
-            st.m.set(ins.local, ins.init !== undefined ? "owned" : "uninit");
-            ch.m.delete(ins.local);
-          }
-          break;
-        }
-        case "drop": {
-          st.m.set(ins.local, "consumed");
-          ch.m.delete(ins.local);
-          break;
-        }
-        case "dup": {
-          // A retain, not a move: the verifier requires the source live but
-          // consumes nothing (the copy is the point).
-          borrowRead(ins.src);
-          writeSlot(ins.dst);
-          break;
-        }
-        case "return": {
-          if (ins.src !== undefined) {
-            readOwned(ins.src, list, i);
-          }
-          return { terminated: true, sawBrk: false, hardEnd: true };
-        }
-        case "brk":
-          return { terminated: true, sawBrk: true, hardEnd: false };
-        case "continue":
-          return { terminated: true, sawBrk: false, hardEnd: false };
-        case "unreachable":
-          return { terminated: true, sawBrk: false, hardEnd: true };
-        case "leaveBlock": {
-          if (leaveState !== undefined && leaveChains !== undefined) {
-            if (leaveState.size === 0) {
-              for (const [k, v] of st.m) leaveState.set(k, v);
-              for (const [k, v] of ch.m) leaveChains.set(k, [...v]);
-            } else {
-              for (const [k, v] of st.m) leaveState.set(k, mergeSlotState(leaveState.get(k), v));
-              for (const [k, v] of ch.m) {
-                const prev = leaveChains.get(k);
-                leaveChains.set(k, [...(prev ?? []), ...v]);
-              }
-            }
-          }
-          return { terminated: true, sawBrk: false, hardEnd: false };
-        }
-        case "if": {
-          const entryState = new Map(st.m);
-          const entryChains = cloneChains(ch.m);
-          const thenRes = walk(ins.then, st, ch, epochs, { list: ins.then, parent: ctx, index: i }, undefined, undefined);
-          const thenState = new Map(st.m);
-          const thenChains = cloneChains(ch.m);
-          st.m = entryState;
-
-          ch.m = entryChains;
-          const elseList = ins.else;
-          let elseRes: FrameResult = { terminated: false, sawBrk: false, hardEnd: false };
-          let elseState = new Map(entryState);
-          let elseChains = cloneChains(entryChains);
-          if (elseList.length > 0) {
-            elseRes = walk(elseList, st, ch, epochs, { list: elseList, parent: ctx, index: i }, undefined, undefined);
-            elseState = new Map(st.m);
-            elseChains = cloneChains(ch.m);
-          }
-          if (thenRes.terminated && elseRes.terminated) {
-            st.m = entryState;
-
-            ch.m = entryChains;
-            return { terminated: true, sawBrk: false, hardEnd: thenRes.hardEnd && elseRes.hardEnd };
-          }
-          let mergedState: Map<number, SlotState>;
-          let mergedChains: Chains;
-          if (thenRes.terminated) {
-            mergedState = elseState;
-            mergedChains = elseChains;
-          } else if (elseRes.terminated) {
-            mergedState = thenState;
-            mergedChains = thenChains;
-          } else {
-            mergedState = mergeStates(thenState, elseState);
-            mergedChains = mergeChains(thenChains, elseChains, mergedState);
-          }
-          st.m = mergedState;
-
-          ch.m = mergedChains;
-          break;
-        }
-        case "while": {
-          walk(ins.condInstrs, st, ch, epochs, { list: ins.condInstrs, parent: ctx, index: i }, undefined, undefined);
-          const entryState = new Map(st.m);
-          const entryChains = cloneChains(ch.m);
-          const bodyRes = walk(ins.body, st, ch, epochs, { list: ins.body, parent: ctx, index: i }, undefined, undefined);
-          if (!bodyRes.terminated || bodyRes.sawBrk) {
-            // The loop-carried merge: the join of the zero-iteration path
-            // (the entry) and the fall-through (the body's exit) — the same
-            // fold the balance verifier and the insert pass both compute,
-            // break paths included.
-            const mergedState = mergeStates(entryState, st.m);
-            const mergedChains = mergeChains(entryChains, ch.m, mergedState);
-            st.m = mergedState;
-
-            ch.m = mergedChains;
-          } else {
-            st.m = entryState;
-
-            ch.m = entryChains;
-            return { terminated: true, sawBrk: false, hardEnd: bodyRes.hardEnd };
-          }
-          break;
-        }
-        case "blockScope": {
-          const scopeLeave = new Map<number, SlotState>();
-          const scopeLeaveChains: Chains = new Map();
-          const bodyRes = walk(ins.body, st, ch, epochs, { list: ins.body, parent: ctx, index: i }, scopeLeave, scopeLeaveChains);
-          if (scopeLeave.size > 0) {
-            if (bodyRes.terminated) {
-              st.m = scopeLeave;
-
-              ch.m = scopeLeaveChains;
-            } else {
-              for (const [k, v] of scopeLeave) st.m.set(k, mergeSlotState(v, st.m.get(k)));
-              const mergedChains = mergeChains(scopeLeaveChains, ch.m, st.m);
-              ch.m.clear();
-              for (const [k, v] of mergedChains) ch.m.set(k, [...v]);
-            }
-          } else if (bodyRes.terminated) {
-            // No leave-block path and the body terminated: control never
-            // lands after the block.
-            return { terminated: true, sawBrk: false, hardEnd: bodyRes.hardEnd };
-          }
-          break;
-        }
-        case "switch": {
-          const entryState = new Map(st.m);
-          const entryChains = cloneChains(ch.m);
-          const arms = [...ins.cases.map((c) => c.body), ins.fallback];
-          const live: { s: Map<number, SlotState>; c: Chains }[] = [];
-          let allHard = true;
-          for (const arm of arms) {
-            st.m = entryState;
-
-            ch.m = entryChains;
-            const res = walk(arm, st, ch, epochs, { list: arm, parent: ctx, index: i }, undefined, undefined);
-            if (!res.terminated) {
-              live.push({ s: new Map(st.m), c: cloneChains(ch.m) });
-              allHard = false;
-            } else if (!res.hardEnd) {
-              allHard = false;
-            }
-          }
-          if (live.length === 0) {
-            st.m = entryState;
-
-            ch.m = entryChains;
-            return { terminated: true, sawBrk: false, hardEnd: allHard };
-          }
-          let acc = live[0]!;
-          for (let m = 1; m < live.length; m++) {
-            const mergedState = mergeStates(acc.s, live[m]!.s);
-            const mergedChains = mergeChains(acc.c, live[m]!.c, mergedState);
-            acc = { s: mergedState, c: mergedChains };
-          }
-          st.m = acc.s;
-
-          ch.m = acc.c;
-          break;
-        }
-        default: {
-          // The leaves: the consume sites the verifier refuses on, each with
-          // its per-occurrence copy writer; the writes re-own their rows.
-          switch (ins.k) {
-            case "concatN":
-              for (let p = 0; p < ins.pieces.length; p++) {
-                const at = p;
-                readOwned(ins.pieces[at]!, list, i);
-              }
-              writeSlot(ins.dst);
-              break;
-            case "allocStruct":
-              for (let f = 0; f < ins.fields.length; f++) {
-                const at = f;
-                readOwned(ins.fields[at]!.src, list, i);
-              }
-              writeSlot(ins.dst);
-              break;
-            case "allocEnum":
-            case "enumInit":
-              for (let f = 0; f < ins.payloads.length; f++) {
-                const at = f;
-                readOwned(ins.payloads[at]!.src, list, i);
-              }
-              writeSlot(ins.dst);
-              break;
-            case "allocClosure":
-              for (let f = 0; f < ins.captures.length; f++) {
-                const at = f;
-                readOwned(ins.captures[at]!.src, list, i);
-              }
-              writeSlot(ins.dst);
-              break;
-            case "allocDyn":
-              readOwned(ins.payload, list, i);
-              writeSlot(ins.dst);
-              break;
-            case "binop":
-              readOwned(ins.lhs, list, i);
-              readOwned(ins.rhs, list, i);
-              writeSlot(ins.dst);
-              break;
-            case "unop":
-            case "convert":
-            case "reinterpret":
-              readOwned(ins.src, list, i);
-              writeSlot(ins.dst);
-              break;
-            case "convertInt":
-            case "loadPacked":
-            case "simdSplat":
-            case "simdExtractLane":
-              writeSlot(ins.dst);
-              break;
-            case "loadLocal":
-              // The lowerer's scratch-copy spelling: a heap destination is
-              // re-owned by the load. A HEAP source is rewritten by the
-              // insert pass into the dup — a live read of the row — so a
-              // consumed row read through it collides exactly like a dup.
-              // A borrowed read names a non-owning view — no ownership.
-              if (ins.borrow === true) {
-                if (heapOf(ins.src)) st.m.set(ins.dst, "borrowed");
-              } else {
-                borrowRead(ins.src);
-                writeSlot(ins.dst);
-              }
-              break;
-            case "simdReplaceLane":
-              readOwned(ins.value, list, i);
-              writeSlot(ins.dst);
-              break;
-            case "simdBitSelect":
-              readOwned(ins.a, list, i);
-              readOwned(ins.b, list, i);
-              readOwned(ins.mask, list, i);
-              writeSlot(ins.dst);
-              break;
-            case "simdShuffle":
-              readOwned(ins.a, list, i);
-              readOwned(ins.b, list, i);
-              writeSlot(ins.dst);
-              break;
-            case "storeField":
-              readOwned(ins.src, list, i);
-              break;
-            case "loadField":
-            case "loadPayload":
-              if (ins.borrowed === true) st.m.set(ins.dst, "borrowed");
-              else writeSlot(ins.dst);
-              break;
-            case "groupInit":
-              for (let f = 0; f < ins.fields.length; f++) {
-                const at = f;
-                readOwned(ins.fields[at]!.src, list, i);
-              }
-              writeSlot(ins.dst);
-              break;
-            case "groupGet":
-            case "groupSet":
-              readOwned(ins.src, list, i);
-              writeSlot(ins.dst);
-              break;
-            case "call": {
-              if (ins.func === "rho_raw_bytes_ptr" || ins.func === "rho_raw_bytes_ptr_b") {
-                for (let a = 0; a < ins.args.length; a++) {
-                  const at = a;
-                  borrowRead(ins.args[at]!);
-                }
-              } else if (ins.borrowArgs === true) {
-                for (let a = 0; a < ins.args.length; a++) {
-                  const at = a;
-                  borrowRead(ins.args[at]!);
-                }
-              } else {
-                if (ins.borrowRecv === true && ins.args.length > 0) {
-                  borrowRead(ins.args[0]!);
-                }
-                for (let a = ins.borrowRecv === true ? 1 : 0; a < ins.args.length; a++) {
-                  const at = a;
-                  readOwned(ins.args[at]!, list, i);
-                }
-              }
-              if (ins.dst !== undefined) {
-                if (ins.borrowResult === true && heapOf(ins.dst)) st.m.set(ins.dst, "borrowed");
-                else writeSlot(ins.dst);
-              }
-              break;
-            }
-            case "callIndirect": {
-              if (ins.borrowRecv === true) {
-                borrowRead(ins.callee);
-              } else {
-                readOwned(ins.callee, list, i);
-              }
-              for (let a = 0; a < ins.args.length; a++) {
-                const at = a;
-                readOwned(ins.args[at]!, list, i);
-              }
-              if (ins.dst !== undefined) writeSlot(ins.dst);
-              break;
-            }
-            case "closureKeepAlive":
-              borrowRead(ins.src);
-              break;
-            default:
-              break;
-          }
-          break;
+      if (f.done) {
+        stack.pop();
+        const parent = stack[stack.length - 1];
+        if (parent === undefined) {
+          rootResult = f.result;
+        } else {
+          parent.childRes = f.result;
         }
       }
     }
-    return { terminated: false, sawBrk: false, hardEnd: false };
+    return rootResult ?? { terminated: false, sawBrk: false, hardEnd: false };
   };
-
   // Pass 0 — the state model alone: a function with no consumed read pays
   // the walk and nothing else. Pass 1 re-walks with the chain tracking
   // (maps, sites, collision records) only where pass 0 found a collision.
