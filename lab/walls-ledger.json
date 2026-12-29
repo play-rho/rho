@@ -3196,6 +3196,62 @@
       "harness": "node lab/numerics/numerics-run.mjs",
       "reason": "the unified numerical performance system's census record: the whole 170-row operation table (the kernel families, the cmath pair, the bytes/intvector rows, gemm, convolution, the FFT compute row, the storage conversions, the mixed-precision gemm band, the ndarray dense faces and the sort family) measured as the library call under the default build, its features=[] twin, the in-driver plain twin, the JS TypedArray twin on the same rounds and the Rust reference where a like-for-like one exists; the bulk shapes on BOTH engines (the clocked-spawn protocol on wasmtime 40.0.0), the consumer section riding under its ONE definition — re-taken by the harness's own run command through the memory-bounded runner (8192/12288 named budgets, peak 1088.7 MiB process, wall 13.3 minutes)",
       "note": "the 2026-12-29 landing capture: 118 promise rows hold, 52 promise misses each gap-filed under the catalog's predicates (0 unfiled findings), every bulk entry carrying both engines' readings; the contract, the four README comparison blocks and the gate verdict all regenerate from this one record"
+    },
+    {
+      "record": "form-env-penv.json",
+      "kind": "dated-copy",
+      "harness": "lab/formenv-ab.mjs",
+      "reason": "the conversion persistent-environment cure's A/B record (the lane-formperf merge's own measurement): interleaved min-of-rounds compile walls per program on both arms, the cured loop-heavy shapes named beside the corpus geomean, both engines' parity zero divergences and the in-script witness byte-identical — re-taken by the one command in the script field; the only walls inside are compile walls, load-labeled by the record's machine block",
+      "note": "row exists so the coverage law sees the file; no independent re-take"
+    },
+    {
+      "record": "oir-parity-2026-12-29-pre-flip-green.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs",
+      "reason": "the differential gate's pre-flip widened sweep record (the corpus at every opt level, SIMD on and off, both engines, the structured-SSA pipeline against the legacy oracle) — the GREEN run the flip was judged by, re-taken by the one command in the runner field; parity is bytes, so the only walls inside are the compile A/B's, load-labeled by the record's machine block",
+      "note": "GREEN: every comparison agrees (or refuses identically under the named law)"
+    },
+    {
+      "record": "oir-parity-2026-12-29-flip-gate.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs",
+      "reason": "the differential gate's widened sweep record at the flip gate itself — re-taken by the one command in the runner field; parity is bytes, so the only walls inside are the compile A/B's, load-labeled by the record's machine block",
+      "note": "RED: the gate broke at this take — the run the flip's own history names; the green re-takes beside carry the cure"
+    },
+    {
+      "record": "oir-parity-2026-12-29-flip-port.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs",
+      "reason": "the differential gate's widened sweep record over the port lane's tree — re-taken by the one command in the runner field; parity is bytes, so the only walls inside are the compile A/B's, load-labeled by the record's machine block",
+      "note": "RED: the gate broke at this take — the port lane's named history; the green re-takes beside carry the cure"
+    },
+    {
+      "record": "oir-parity-2026-12-29-flip-vs-baseline.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs",
+      "reason": "the differential gate's post-flip sweep record: the single pipeline over the whole corpus at every opt level, both SIMD axes, both engines, every observable output held to the RECORDED legacy-oracle face (lab/results/oir-baseline-2026-12-29.json), with the conversion census and the compile-time margin against the recorded legacy walls — re-taken by the one command in the runner field",
+      "note": "GREEN: every comparison agrees with the recorded oracle's face (or refuses identically under the named law)"
+    },
+    {
+      "record": "oir-parity-2026-12-29-margin.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs",
+      "reason": "the differential gate's post-flip margin sweep record (the same vs-baseline law as the flip-vs-baseline row, taken under a heavier load — the record's machine block names load averages past 39) — re-taken by the one command in the runner field",
+      "note": "RED: the gate broke at this take under the named load; the recheck row beside carries the quiet re-run's green"
+    },
+    {
+      "record": "oir-parity-2026-12-29-recheck.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs",
+      "reason": "the differential gate's post-flip recheck sweep record (the same vs-baseline law re-run to re-read the margin under a named heavy load) — re-taken by the one command in the runner field",
+      "note": "GREEN: every comparison agrees with the recorded oracle's face (or refuses identically under the named law)"
+    },
+    {
+      "record": "oir-parity-2026-12-29-taxes-cure.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs",
+      "reason": "the differential gate's post-flip sweep record over the abstraction-taxes cure's tree (the same vs-baseline law, the cure's own take) — re-taken by the one command in the runner field; parity is bytes, so the only walls inside are the compile A/B's, load-labeled by the record's machine block",
+      "note": "RED: the gate broke at this take — the cure's named history; the recheck row beside carries the green re-run"
     }
   ]
 }

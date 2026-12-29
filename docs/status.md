@@ -796,6 +796,10 @@ registry disagree, so the page cannot drift from the probes.
 - `u64/wrap-and-fmt`
 - `u64/crossings`
 
+## f32
+
+- `f32/fold-exact-word`
+
 ## narrow
 
 - `narrow/wrap-law`
