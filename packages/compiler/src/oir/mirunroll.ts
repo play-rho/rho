@@ -91,13 +91,16 @@ const MAX_FULL_INSTRS = 512;
  * The pass's per-function treatment, exported for the OIR pass's bail
  * fallback (oir/unroll.ts): a function whose conversion bails takes this
  * body unchanged — exactly one unroll path touches any one function, the
- * same law the constprop step's fallback spells.
+ * same law the constprop step's fallback spells. `fullOnly` (the size
+ * level's face, threaded from the same slot's form walk) keeps only the
+ * straight-line full unroll: a full-unroll refusal stays an ordinary
+ * loop, the 2x group is the growth face the size level never runs.
  */
-export function unrollCountingLoopsInFunc(fn: IrFunc): void {
-  rewriteFunc(fn);
+export function unrollCountingLoopsInFunc(fn: IrFunc, fullOnly = false): void {
+  rewriteFunc(fn, fullOnly);
 }
 
-function rewriteFunc(fn: IrFunc): void {
+function rewriteFunc(fn: IrFunc, fullOnly = false): void {
   const counts: number[] = [];
   walkInstrs(fn.body, (instr) => {
     const dst = writerOf(instr);
@@ -594,6 +597,11 @@ function rewriteFunc(fn: IrFunc): void {
     // grouped-bound prelude; an inline-const bound that the full unroll
     // refused (budget, trip shape) stays an ordinary loop.
     if (boundLocal === undefined) {
+      return;
+    }
+    // The full-only law (the size level's face): the 2x group duplicates
+    // the body, so a full-unroll refusal above stays an ordinary loop.
+    if (fullOnly) {
       return;
     }
 

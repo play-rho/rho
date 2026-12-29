@@ -81,6 +81,10 @@ describe("pass pipeline: the resolved order", () => {
   });
 
   it("the size level keeps the shrink passes and stands down the growth passes", () => {
+    // The unroll slot joins the size roster in its full-only face: the
+    // straight-line full unroll replaces the loop scaffolding, so the
+    // corpus's size leg holds with it running; the growth faces (the LCG
+    // rewrite, the unswitch, the vectorizer, the 2x group) stand down.
     assert.deepEqual(resolvedNames(pipelineConfigOf({ opt: "size" })), [
       "tailrec",
       "inline",
@@ -91,6 +95,7 @@ describe("pass pipeline: the resolved order", () => {
       "bulkfill",
       "bulkcopy",
       "presize",
+      "oir-unroll",
       "escape",
       "rc-insert",
       "oir-hoist",
