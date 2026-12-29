@@ -1,5 +1,4 @@
 {
-  "lane": "libbytes-scalar-mem",
   "date": "2026-12-27",
   "machine": {
     "node": "v26.15.0",

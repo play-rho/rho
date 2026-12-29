@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The std-algorithms census measurements (lane-stdalg): three growth-curve
+ * The std-algorithms census measurements: three growth-curve
  * kernels over std hot paths, each generated per size from one template and
  * compiled by the built compiler.
  *
@@ -448,7 +448,7 @@ const iniRows = INISEC_SIZES.map((s, i) => {
   };
 });
 
-console.log("lane-stdalg census kernels — jsort + inisec (fixed), wide (examined and kept)");
+console.log("std-algorithms census kernels — jsort + inisec (fixed), wide (examined and kept)");
 console.log(
   `Node ${process.version}; load average ${loadAtGate} at gate, ${loadAtEnd} at end (the house quiet-window threshold is 1.5; this run rode the ~4-parallel-agent loaded machine, so the walls carry the loud-machine caveat and the ratios are the fair reading).`,
 );

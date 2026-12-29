@@ -1,5 +1,4 @@
 {
- "lane": "linalg-blocked",
  "date": "2026-12-28",
  "machine": {
   "node": "v26.15.0",

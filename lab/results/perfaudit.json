@@ -1,7 +1,7 @@
 {
  "record": "allocation-free IR walks A/B (the shared walker and the pass-local frame walks stopped building a sub-list array per visited instruction)",
  "date": "2026-12-25",
- "base": "lane-perfaudit at master 116a95d8a (the lever rides the same tree; the emitalloc constprop-pin and plan-container levers are already in)",
+ "base": "master 116a95d8a (the lever rides the same tree; the emitalloc constprop-pin and plan-container levers are already in)",
  "candidate": "every IR walk built one fresh array per visited instruction: irwalk.ts's walkInstrs called subLists \u2014 which allocated on EVERY call (a one/two-element nested-body array for a control instruction, a fresh `[]` for every flat instruction) \u2014 and coalesce.ts's own three frame walks called subLists per control instruction per walk; bounds.ts's local walker copy and plan.ts's plan scan allocated two arrays per visited switch (cases.map + concat/spread). The walks now push (or read) each sub-list element by element in the exact same order, and subLists is gone \u2014 8.52M fresh arrays per big-match@20000 compile become zero",
  "mechanism": {
   "profile_ground_truth": {

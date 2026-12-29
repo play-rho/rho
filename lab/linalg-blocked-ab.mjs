@@ -754,7 +754,6 @@ async function main() {
     thresholds[mode] = results.v8[mode].thresholdN;
   }
   const record = {
-    lane: "linalg-blocked",
     date: new Date().toISOString().slice(0, 10),
     machine: {
       node: process.version,

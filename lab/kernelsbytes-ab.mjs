@@ -746,7 +746,6 @@ async function runWasmtimeLeg(bin, config) {
 // ------------------------------------------------------------ main --
 
 const record = {
-  lane: "kernelsbytes",
   date: new Date().toISOString().slice(0, 10),
   machine: {
     node: process.version,

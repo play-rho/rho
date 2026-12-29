@@ -7,7 +7,7 @@
   },
   "record": "perf-rustref \u2014 the compute-heavy band's Rust-wasm reference: kernels built, verified, and wired; no contract verdict stamped",
   "date": "2026-12-29",
-  "scope": "item 173's compute-heavy band (GEMM, convolution, the quantized and mixed-precision GEMM, the FFT, the dense factorizations and solves): the Rust-wasm reference arms the contract's floor 3 judges against. This record names the toolchain, the crate state, the exactness law, and the verification; it does NOT measure rho and does NOT stamp any verdict \u2014 every contract row still reads `reference pending` in the committed perf-census record until the post-flip matrix wave times the band.",
+  "scope": "the contract's compute-heavy band (GEMM, convolution, the quantized and mixed-precision GEMM, the FFT, the dense factorizations and solves): the Rust-wasm reference arms the contract's floor 3 judges against. This record names the toolchain, the crate state, the exactness law, and the verification; it does NOT measure rho and does NOT stamp any verdict \u2014 every contract row still reads `reference pending` in the committed perf-census record until the post-flip matrix wave times the band.",
   "toolchain": {
     "rustc": "rustc 1.92.0 (ded5c06cf 2025-12-08)",
     "cargo": "cargo 1.92.0 (344c4567c 2025-10-21)",
@@ -44,7 +44,7 @@
       "fir / conv2d valid+same f32": "wide f64 accumulation over the taps in ascending order with one round-to-f32 at the store, exactly the census row's law; bit-identical expected and pinned bit-for-bit against a naive walk over LCG inputs.",
       "mixed-precision GEMM f16/bf16": "decode, f32 multiply-accumulate per step (no fusion), RNE encode at the store; the codecs are bit-for-bit transcriptions of the compiler's inline lowering (packages/compiler/src/lower/halffloat.ts). Bit-identical expected.",
       "FFT complex128": "iterative radix-2 Cooley-Tukey; the twiddle tables come from Rust's libm cos/sin, which may differ from V8's Math.cos/sin by an ulp \u2014 the one deliberate numeric difference, covered by the row's tolerance (the census fft rows already ride the tolerance, never bit identity). The LCG fill re-seeds from the row's seed every rep, the census row's own counting basis.",
-      "LU (partial pivot) / Cholesky / QR f64": "the census twins' operation order spelled in Rust (pivot on strict >, back substitution in reverse row order); IEEE divide and sqrt are exactly rounded, so bit-identical expected. QR is Householder without column pivoting over a tall panel \u2014 no census row this wave; carried for the band's factorization/solve rows (item 188's surface)."
+      "LU (partial pivot) / Cholesky / QR f64": "the census twins' operation order spelled in Rust (pivot on strict >, back substitution in reverse row order); IEEE divide and sqrt are exactly rounded, so bit-identical expected. QR is Householder without column pivoting over a tall panel \u2014 no census row this wave; carried for the band's factorization/solve rows (the linalg surface)."
     }
   },
   "kernels": [
@@ -124,7 +124,7 @@
       "export": "rk_qr_solve_f64",
       "work": "Householder QR (tall, no column pivoting) + triangular least-squares solve",
       "rows": [
-        "(no census row this wave \u2014 carried for the band's item-188 rows)"
+        "(no census row this wave \u2014 carried for the band's linalg rows)"
       ]
     },
     {
@@ -200,7 +200,7 @@
   "remainsForTheMatrixLane": [
     "time the band: --rustRef inside the post-flip full census (or --rustOnly against the re-taken record) \u2014 29 readings, minutes",
     "read the floor-3 verdicts the contract then renders per row (the 1.5x bar is the release gate's existing law value); no verdict is stamped here and the committed record is untouched",
-    "add census rows for the carried surfaces if the band's scope grows (QR/solve rows for item 188's linalg face; a quantized GEMM if kernels ships one)",
+    "add census rows for the carried surfaces if the band's scope grows (QR/solve rows for the band's linalg face; a quantized GEMM if kernels ships one)",
     "re-take the byte-identity-sensitive fixtures the fix to jsarms' f16 codec could not touch (none this wave: the committed record was not regenerated)"
   ]
 }

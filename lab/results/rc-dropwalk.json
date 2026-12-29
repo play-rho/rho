@@ -1,7 +1,7 @@
 {
  "record": "rc bulk drop-walk A/B",
  "date": "2026-12-25",
- "base": "lane-perflever at master a14f509ec (the lever rides the same tree)",
+ "base": "master a14f509ec (the lever rides the same tree)",
  "candidate": "the rc insertion pass's bulk drop walks scan the whole ownership-frame stack per exit; frames that never homed a slot can contribute no drop, so the walks read a slot-bearing-frame list instead",
  "mechanism": {
   "shape": "lowered match arms nest one control frame per arm, and the compiler stack-overflow fix (the explicit frame stack) made every `return` inside arm N scan N+1 frames in `dropAllFrames` — O(arms^2) over the function's whole return set, the frame-stack cost the recursive form used to pay in call depth",
