@@ -278,6 +278,18 @@ function regenerateProjection(manifest: Manifest): void {
   console.log(`rewrote ${displayPath(target)} from rho.toml's publication projection`);
 }
 
+/**
+ * True for an input that names a path rather than a package: a separator
+ * anywhere, or a leading `~`. A scoped npm identity (`@scope/name`)
+ * carries a separator by grammar and is a registry package, so the
+ * leading `@` spellings stay out; everything else falls through to the
+ * name-grammar refusal, which owns names like `my.pkg` and `two words`.
+ */
+function looksLikePath(input: string): boolean {
+  if (input.startsWith("@")) return false;
+  return input.includes("/") || input.includes("\\") || input.startsWith("~");
+}
+
 /** Parse and validate `--as <route>`: a plain import path segment. */
 function aliasRouteOf(cmd: string, value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
@@ -349,6 +361,16 @@ export async function runAdd({ args, cmd }: CommandContext): Promise<void> {
     false,
     false,
   );
+  // A path-shaped input is a hand-written rho.toml entry, never an add:
+  // refuse here with that cure, before the name-grammar refusal answers
+  // with a spelled example ('../x@^1.0.0') that cannot work either.
+  if (looksLikePath(input)) {
+    console.error(
+      `error: '${input}' is a path, and 'rho add' installs registry packages by name ('<name>[@<range>]', a scoped package spells '@scope/name') — ` +
+        `a path or vendored dependency is a hand-written rho.toml entry: '<route> = "${input}"' under '[dependencies]' ('rho remove <route>' undoes an add)`,
+    );
+    process.exit(USAGE_EXIT);
+  }
   const spec = resolverRefusal(() => parseAddSpec(input));
   const manifest = enclosingManifest(cmd);
   const route = aliasRouteOf(cmd, values.get("--as")) ?? defaultRouteForPackage(spec.name);
