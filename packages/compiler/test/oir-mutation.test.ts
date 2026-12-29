@@ -198,12 +198,18 @@ fn main() -> i32 {
 
 // ---------------------------------------------------------------------------
 // The finding witness: a through-writer whose summary the BOUNDS-time face
-// answers wrongly. `shrink` pops through its parameter; its body is padded
-// past the inliner's budget so the call (and the summary query) survives to
-// the bounds pass. The true answer is "maybe"; the pre-bounds face answers
-// "never" (see the test body for the exact signature), so the mutation here
-// is not a planted lie but the fact layer's own answer — recorded as the
-// open issue this pin keeps visible.
+// once answered wrongly. `shrink` pops through its parameter; its body is
+// padded past the inliner's budget so the call (and the summary query)
+// survives to the bounds pass. The true answer is "maybe"; before the
+// closure cure the pre-bounds face answered "never" — the pop's receiver
+// rode a fresh NON-heap i32 row a `loadLocal` filled, and the summary's
+// alias closure only grew across HEAP-typed `storeLocal`/`declareLocal`
+// hand-offs, so the row never joined the parameter's alias set. The cure
+// grows the closure across every handle-defining op regardless of the
+// row's heapness and exempts only the runtime's cell-access family from
+// the extern rule; both faces now answer the true summary, and the
+// behavioral pins below hold the compiled program to the checked
+// spelling's law.
 // ---------------------------------------------------------------------------
 
 const POP_PAD = Array.from({ length: 24 }, (_, k) => `  let q${k} = b.len() + ${k} - ${k};`).join("\n");
@@ -329,20 +335,21 @@ describe("oir-mutation: the planted-wrong-fact proofs", () => {
   });
 });
 
-describe("oir-mutation: the bounds-time summary's known gap (the finding pin)", () => {
-  it("a surviving through-writer's summary answers never at the pre-bounds face and maybe after: the handle-row closure gap", async () => {
+describe("oir-mutation: the bounds-time summary's finding, cured (the closure pin)", () => {
+  it("a surviving through-writer's summary answers maybe at BOTH faces: the handle-row closure cure", async () => {
     // The finding, pinned at the fact level. `shrink` pops through its
     // parameter and is padded past the inliner's budget, so the bounds pass
     // consults its summary. The true answer is "maybe" (the pop writes the
-    // length word through the parameter). The pre-bounds face answers
-    // "never": the pop's receiver rides a fresh NON-heap handle row (an
-    // i32 slot the builtin's receiver read fills with a `loadLocal`), and
-    // the summary's alias closure only grows across HEAP-typed
-    // `storeLocal` / `declareLocal` hand-offs — the row never joins the
-    // parameter's alias set, so the fixpoint converges to the wrong answer.
-    // Faces built later answer "maybe" (the shape the intervening rewrites
-    // leave is visible to the closure), which is why the hoist gate's judge
-    // — the consumer mutation (a) proves — reads the true summary.
+    // length word through the parameter), and after the closure cure both
+    // faces answer it: the alias closure grows across every handle-defining
+    // op — `loadLocal` (the receiver read the builtin call lowers through,
+    // its row a plain NON-heap i32 temp), `dup`, `storeLocal`, a
+    // declare-with-init — regardless of the row's heapness, so the pop's
+    // receiver row joins the parameter's alias set and the extern rule
+    // refuses (rho_array_pop is no cell-only read). Before the cure this
+    // face answered "never" and the stability walk renamed the loop past
+    // the shrinking callee; the hoist gate's judge — the consumer mutation
+    // (a) proves — already read the true summary from the later face.
     const ck = check(SHRINKING_WALK, { path: "<root>" });
     assert.equal(ck.ok, true, JSON.stringify(ck.diagnostics));
     const irPre = lowerModule(ck, {});
@@ -357,8 +364,8 @@ describe("oir-mutation: the bounds-time summary's known gap (the finding pin)", 
     const factsPre = oirFacts(irPre);
     assert.equal(
       factsPre.paramWrites(shrinkPre, 0),
-      "never",
-      "the bounds-time face's wrong answer — the gap's exact signature (red this test when the closure cures)",
+      "maybe",
+      "the bounds-time face answers the true summary — the cured closure sees the non-heap receiver row",
     );
 
     const compiled = compile(SHRINKING_WALK, { opt: "speed" });
@@ -380,5 +387,43 @@ describe("oir-mutation: the bounds-time summary's known gap (the finding pin)", 
       callsIn(flat.ir!, "walk", "rho_array_get").every((n) => !n.includes("_unchecked")),
       "the inlined shape keeps every check: the inliner is today's guard for the flat program",
     );
+  });
+
+  it("the loop over the shrinking callee keeps the checked spelling: it traps at the first past-the-length read, never reads past", async () => {
+    // The behavioral pin behind the fact: with the summary true, the
+    // stability walk refuses the rename (the callee may shrink the
+    // receiver through its parameter), so every `a.get(i)` keeps its
+    // check. The run: `alias` IS `a`, each iteration pops first, so the
+    // lengths walk 4 -> 3 -> 2 -> 1 while `i` walks 0..3 — iteration 2
+    // reads index 2 against length 1 and the checked spelling traps there
+    // with the exact record (kind 1, index 2, length 1, the access's own
+    // span). The pre-cure build renamed the accesses and silently summed
+    // reads past the shrunk length instead.
+    const { run } = await runMain(SHRINKING_WALK, { opt: "speed" });
+    assert.equal(run.ended, "trap", "the checked spelling traps instead of reading past the shrunk length");
+    assert.ok(run.record !== undefined, "the trap carries its record");
+    assert.equal(run.record![0], 1, "the record's kind word is the dense-index trap");
+    assert.equal(run.record![1], 2, "the record names the first out-of-range index");
+    assert.equal(run.record![2], 1, "the record names the shrunk length the callee left");
+    const loc = offsetToLineCol(SHRINKING_WALK, run.record![3]!);
+    assert.equal(loc.line, 34, "the record's offset resolves to the access's own line");
+    assert.ok(
+      SHRINKING_WALK.slice(run.record![3]!, run.record![3]! + 8).startsWith("a.get(i)"),
+      "the offset points at the exact access",
+    );
+  });
+
+  it("the loop whose bound re-reads the shrinking callee's length answers the correct sums, no trap", async () => {
+    // The correct-sums face of the same shape: the condition re-reads the
+    // length the callee shrinks, so the walk stops in time and the checked
+    // accesses stay in range — two full elements at 7 each, the array left
+    // at length 2. The cure must not disturb this spelling's answer (and
+    // the checks the refused rename keeps are invisible here: every access
+    // is in range).
+    const BOUNDED_WALK = SHRINKING_WALK.replace("while i < n {", "while i < a.len() {").replace("  let n = a.len();\n", "");
+    const { run } = await runMain(BOUNDED_WALK, { opt: "speed" });
+    assert.equal(run.ended, "returned", "the re-reading bound stops before the shrunk length");
+    assert.equal(run.out, "142", "the sums of the in-range elements, then the shrunk length 2");
+    assert.equal(run.live, 0, "the run is leak-free");
   });
 });
