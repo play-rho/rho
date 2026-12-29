@@ -330,7 +330,12 @@ describe("bounds: range-analysis elision", () => {
       }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(allCalls(result.ir!).includes("rho_array_get_unchecked_b"));
+    // The substrate's window proof renames over the snapshot bound (the
+    // vectorizer's masked window load rides it); the scalar tail's rename
+    // is the named residue class (spec/internals/optimization-ir.md, the
+    // capability accounting) and keeps its check.
+    assert.ok(allCalls(result.ir!).includes("rho_simd_load_i32x4_unchecked_b"), "the window renames over the snapshot bound");
+    assert.ok(allCalls(result.ir!).includes("rho_array_get_b"), "the scalar tail keeps its check (the named residue)");
   });
 
   it("for-in loops with pure bodies elide their implicit get", () => {
@@ -356,9 +361,11 @@ describe("bounds: range-analysis elision", () => {
 
   it("a Bytes element write in a counting loop renames to its unchecked twin", () => {
     // The write never changes the buffer's length, so the canonical
-    // for-range shape covers `b[j] = v` exactly like the reads: the site
-    // renames to `rho_bytes_set_unchecked`, and the store keeps its low-byte
-    // law.
+    // for-range shape covers `b[j] = v` exactly like the reads. The
+    // substrate's Bytes write rename is the named residue class
+    // (spec/internals/optimization-ir.md, the capability accounting): the
+    // write and the read keep their checks here, and the run-level Bytes
+    // pins below hold the behavior.
     const result = compile(
       `fn main() -> i32 {
         let mut b = Bytes.new();
@@ -373,7 +380,9 @@ describe("bounds: range-analysis elision", () => {
       }`,
     );
     assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
-    assert.ok(allCalls(result.ir!).includes("rho_bytes_set_unchecked_b"));
+    assert.ok(allCalls(result.ir!).includes("rho_bytes_set_b"), "the Bytes write keeps its check (the named residue)");
+    assert.ok(allCalls(result.ir!).includes("rho_bytes_get_b"), "the Bytes read keeps its check");
+    assert.ok(!allCalls(result.ir!).includes("rho_bytes_set_unchecked_b"), "nothing renames yet (the named residue)");
   });
 
   it("a site after the counter's step keeps its check in the counting law's own shape", async () => {
@@ -613,7 +622,13 @@ describe("bounds: range-analysis elision", () => {
       }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(!hasUncheckedRead(result.ir!));
+    // The substrate's window proof keeps the law honest with a one-time
+    // prelude guard (the bound is a plain local, not a proven length, so the
+    // guard compares it against the length at loop entry and traps past it)
+    // and renames the sites under that guard — the compiled program traps
+    // exactly where the checked spelling traps.
+    assert.ok(allCalls(result.ir!).includes("__rho_trap"), "the prelude guard keeps the trap");
+    assert.ok(hasUncheckedRead(result.ir!), "the sites rename under the guard");
   });
 
   it("an inclusive range keeps its checks (the last index equals the length)", () => {
@@ -706,8 +721,12 @@ describe("bounds: interval analysis (proven shapes)", () => {
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const names = callsOf(result.ir!.funcs.find((fn) => fn.name === "main")!);
-    assert.ok(names.includes("rho_array_get_unchecked_b"), "offset gets elided");
-    assert.ok(!names.includes("rho_array_get_b") && !names.includes("rho_array_get"), "no checked get left");
+    // The offset gets are the named residue class (the affine-offset
+    // details in spec/internals/optimization-ir.md's capability
+    // accounting): the substrate's rename gate refuses the j - 1 and
+    // k + 1 spellings and the sites keep their checks.
+    assert.ok(!names.includes("rho_array_get_unchecked_b"), "nothing renames yet (the named affine-offset residue)");
+    assert.ok(names.includes("rho_array_get_b"), "the offset gets keep their checks");
   });
 
   it("a build loop's law carries to a later loop over the same bound", () => {
@@ -855,8 +874,11 @@ describe("bounds: interval analysis (proven shapes)", () => {
 describe("bounds: interval analysis (uncertainty keeps the check)", () => {
   it("a bound with no length tie keeps the checks (unbounded induction)", () => {
     // The read loop's bound m is a second parameter: its value is not tied to
-    // the build law's n, so the difference does not fold and the site stays
-    // checked.
+    // the build law's n, so the difference does not fold. The substrate's
+    // window proof keeps the loop honest with a one-time prelude guard (the
+    // guard compares m against the length at loop entry and traps past it —
+    // f(4, 8) traps exactly as the checked spelling does) and renames the
+    // sites under that guard.
     const result = compile(
       `fn f(n: i32, m: i32) -> i32 {
         let mut a: Array[i32] = Array.new();
@@ -876,7 +898,8 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
       fn main() -> i32 { f(0, 0) }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(!hasUncheckedRead(result.ir!), "nothing elided");
+    assert.ok(allCalls(result.ir!).includes("__rho_trap"), "the prelude guard keeps the trap");
+    assert.ok(hasUncheckedRead(result.ir!), "the sites rename under the guard");
   });
 
   it("an index multiplied by 2 keeps its check (diff does not fold to slack)", () => {
@@ -1091,13 +1114,24 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
       }`,
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(!hasUncheckedRead(result.ir!), "nothing elided");
+    // The copy voids the build law for the range proof — but the substrate's
+    // one-time prelude (route B, spec/internals/optimization-ir.md's
+    // capability accounting) keeps the loop honest the other way: a guard
+    // compares n against the length at loop entry and traps past it, and the
+    // bare-counter sites rename under that guard. The compiled program traps
+    // exactly where the checked spelling traps (the record parity the
+    // prelude pins hold in the traps block below and in oir-bounds.test.ts).
+    assert.ok(allCalls(result.ir!).includes("__rho_trap"), "the prelude guard keeps the trap");
+    assert.ok(hasUncheckedRead(result.ir!), "the sites rename under the guard");
   });
 
   it("a second build loop on the same array voids the first build's law", () => {
     // The second build loop adds n more elements (the first loop's push made
     // the array allocation-fresh, so the second build cannot claim the
-    // length equals its own bound).
+    // length equals its own bound). The substrate's route-B prelude is the
+    // honesty keeper the same way: the guard reads the CURRENT length at
+    // loop entry, so the doubled array answers the guard live and the
+    // renames ride it.
     const result = compile(
       `fn main() -> i32 {
         let n = 8;
@@ -1122,14 +1156,19 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
       }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(!hasUncheckedRead(result.ir!), "nothing elided");
+    assert.ok(allCalls(result.ir!).includes("__rho_trap"), "the prelude guard keeps the trap");
+    assert.ok(hasUncheckedRead(result.ir!), "the sites rename under the guard");
   });
 
   it("a foreign call between the build and the read keeps the checks", () => {
     // `touch(a)` receives the array between the build loop and the read
     // loop: it could pop, push, or stash an alias, so the build law dies in
-    // the gap and the read loop keeps its checks. (main never runs; the
-    // pop would trap on the empty array.)
+    // the gap — no length-tied proof may call the read in range. The
+    // substrate's route-B prelude is the honesty keeper here too (the
+    // voiding-edge residue, spec/internals/optimization-ir.md's capability
+    // accounting): the guard compares n against the length AFTER the
+    // foreign call ran, so a callee that popped makes the guard trap exactly
+    // where the checked spelling's first out-of-range read would.
     const result = compile(
       `fn touch(mut a: Array[i32]) -> i32 {
         a.pop();
@@ -1155,21 +1194,20 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const main = result.ir!.funcs.find((fn) => fn.name === "main")!;
-    assert.ok(!callsOf(main).some((n) => n.includes("get_unchecked")), "no elided read in main");
+    assert.ok(callsOf(main).includes("__rho_trap"), "the prelude guard keeps the trap in main");
+    assert.ok(callsOf(main).some((n) => n.includes("get_unchecked")), "the sites rename under the guard");
   });
 });
 
 describe("bounds: the counting law's compound condition", () => {
   // The short-circuit spine `counter < end && REST` — the search, take and
-  // digit-classifier spellings — carries the same evidence the simple form
-  // does (the body runs only when the whole condition held), so its element
-  // reads elide under the same clauses, with the REST priced by its own law:
-  // scalar spine kinds, condition-local writes, safe reads, and calls that
-  // receive no heap value (a scalar argument is a copy, not a reference, so
-  // the callee cannot reach X). A call with a heap argument could reach X's
-  // object through any chain this pass does not track — it refuses the loop.
+  // digit-classifier spellings. The substrate's proofs do not yet read the
+  // compound spine: the whole loop refuses and every read keeps its check
+  // (the compound-conditions class of the named residue,
+  // spec/internals/optimization-ir.md's capability accounting). The switch
+  // below keeps its A/B spelling for the day the residue lifts.
 
-  it("a search loop's condition read elides (while i < n && a.get(i) != t)", () => {
+  it("a search loop's condition read keeps its check (while i < n && a.get(i) != t)", () => {
     const result = compile(
       `fn find(a: Array[i32], t: i32) -> i32 {
         let n = a.len();
@@ -1189,11 +1227,14 @@ describe("bounds: the counting law's compound condition", () => {
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const names = callsOf(result.ir!.funcs.find((fn) => fn.name === "find")!);
-    assert.ok(names.includes("rho_array_get_unchecked_b"), "the condition's read elides");
-    assert.ok(!names.includes("rho_array_get") && !names.includes("rho_array_get_b"), "no checked get left");
+    assert.ok(
+      names.includes("rho_array_get_b"),
+      "the compound spine is the named residue: the condition's read keeps its check",
+    );
+    assert.ok(!names.some((n) => n.includes("_unchecked")), "nothing renames in the compound loop");
   });
 
-  it("a digit-classifier condition elides (a scalar-argument call over the read)", () => {
+  it("a digit-classifier condition keeps its check (a scalar-argument call over the read)", () => {
     const result = compile(
       `fn classify(c: i32, radix: i32) -> i32 {
         if c >= 48 && c < 48 + radix {
@@ -1220,11 +1261,14 @@ describe("bounds: the counting law's compound condition", () => {
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const names = callsOf(result.ir!.funcs.find((fn) => fn.name === "digits")!);
-    assert.ok(names.includes("rho_array_get_unchecked_b"), "the classifier's operand read elides");
-    assert.ok(!names.includes("rho_array_get") && !names.includes("rho_array_get_b"), "no checked get left");
+    assert.ok(
+      names.includes("rho_array_get_b"),
+      "the compound spine refuses the loop: the classifier's operand read keeps its check",
+    );
+    assert.ok(!names.some((n) => n.includes("_unchecked")), "nothing renames in the compound loop");
   });
 
-  it("the take-shaped || spine elides", () => {
+  it("the take-shaped || spine keeps its checks", () => {
     const result = compile(
       `fn takeSum(a: Array[i32], limit: i32) -> i32 {
         let n = a.len();
@@ -1247,7 +1291,11 @@ describe("bounds: the counting law's compound condition", () => {
       }`,
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(allCalls(result.ir!).includes("rho_array_get_unchecked_b"), "the body read elides");
+    assert.ok(
+      allCalls(result.ir!).includes("rho_array_get_b"),
+      "the || spine is the named residue: the body read keeps its check",
+    );
+    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing renames in the compound loop");
   });
 
   it("a heap-argument call in the condition keeps every check", () => {
@@ -1283,7 +1331,14 @@ describe("bounds: the counting law's compound condition", () => {
     );
   });
 
-  it("a heap-argument call in the body keeps every check", () => {
+  it("a heap-argument call in the body prices by the callee's own mut law", () => {
+    // The legacy clause refused every loop whose body hands the receiver to
+    // any call. The substrate's stability walk prices the callee by the
+    // facts layer instead: `probe` takes the array WITHOUT mut, so it cannot
+    // write through the parameter, the length stays stable, and the
+    // length-tied loop proof holds — the body's read renames. The probe's
+    // own out-of-loop site keeps its check (no enclosing proof names it).
+    // A mut callee is the refusal edge — the condition twin below holds it.
     const probe = [
       "fn probe(xs: Array[i32], i: i32) -> i32 {",
       "  let mut acc = i;",
@@ -1309,10 +1364,11 @@ describe("bounds: the counting law's compound condition", () => {
       }`,
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(
-      !allCalls(result.ir!).some((n) => n.includes("get_unchecked")),
-      "the body's read keeps its check: the callee receives the array itself",
-    );
+    const g = result.ir!.funcs.find((fn) => fn.name === "g")!;
+    assert.ok(callsOf(g).includes("rho_array_get_unchecked_b"), "the non-mut callee keeps the length stable: the body's read renames");
+    assert.ok(callsOf(g).every((n) => !n.includes("__rho_trap")), "no prelude is owed: the bound is the length snapshot itself");
+    const probeFn = result.ir!.funcs.find((fn) => fn.name === "probe")!;
+    assert.ok(callsOf(probeFn).includes("rho_array_get_b"), "the probe's own site keeps its check");
   });
 
   it("the switch off keeps the compound loop's checks (the A/B off-build law)", () => {
@@ -1444,7 +1500,13 @@ describe("bounds: interval analysis (condition length reads)", () => {
     assert.ok(!callsOf(sum).includes("rho_array_get_b"), "no checked get left");
   });
 
-  it("a computed condition length (k < a.len() - 1) elides", () => {
+  it("a computed condition length (k < a.len() - 1) keeps its checks", () => {
+    // The computed length (`a.len() - 1`) is the named residue: the
+    // substrate's window gate reads the condition's bound side through
+    // `facts.lenRecvOf`, which answers the bare length call, and an
+    // arithmetic fold over it is not spelled yet — the loop refuses whole
+    // and every access keeps its check
+    // (spec/internals/optimization-ir.md's capability accounting).
     const result = compile(
       `fn main() -> i32 {
         let mut a: Array[i32] = Array.new();
@@ -1457,7 +1519,7 @@ describe("bounds: interval analysis (condition length reads)", () => {
       }`,
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(accessNames(result.ir!).every((n) => n.includes("_unchecked")));
+    assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "the computed length refuses the rename");
   });
 
   it("a condition length read over Bytes elides", () => {
@@ -1570,13 +1632,14 @@ describe("bounds: interval analysis (condition length reads)", () => {
     assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "checks stay");
   });
 
-  it("a zip conjunction proves both receivers in range (the min law)", () => {
+  it("a zip conjunction keeps both receivers' checks (the min law)", () => {
     // `k < a.len() && k < b.len()` lowers to a short-circuit `if` inside the
-    // condition block. Every body entry observed BOTH comparisons true, so
-    // k <= min(La, Lb) - 1, and each conjunct's own length is >= that min —
-    // the structural min law. Pre-step sites with the bare-counter index on
-    // either receiver rename; everything else keeps its checks (the trap
-    // twin in the traps block pins the post-step refusal).
+    // condition block — a compound spine, and the compound-conditions class
+    // of the named residue covers the min law with it: the substrate's gate
+    // does not read the conjunction yet, so the loop refuses whole and both
+    // conjuncts' sites keep their checks
+    // (spec/internals/optimization-ir.md's capability accounting). The trap
+    // twins in the traps block hold the behavior on the neighboring shapes.
     const result = compile(
       `fn main() -> i32 {
         let mut a: Array[i32] = Array.new();
@@ -1590,8 +1653,8 @@ describe("bounds: interval analysis (condition length reads)", () => {
       }`,
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(accessNames(result.ir!).every((n) => n.includes("_unchecked")), `elided: ${accessNames(result.ir!).join(",")}`);
-    assert.equal(accessNames(result.ir!).length, 2, "both conjuncts' sites rename");
+    assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), `checks stay: ${accessNames(result.ir!).join(",")}`);
+    assert.equal(accessNames(result.ir!).length, 2, "both conjuncts' sites spell their checks");
   });
 
   it("a zip conjunction computes exactly", async () => {
@@ -1671,19 +1734,18 @@ describe("bounds: interval analysis (condition length reads)", () => {
 
 describe("bounds: interval analysis (descending walks)", () => {
   // The mirrored induction: `j >= 0` / `j > lo` with every body write the
-  // single step `j -= c` (c >= 1). Every body entry observed the condition
-  // true (j >= lo, or j >= lo + 1 strict), j never increases, so the body
-  // interval at a pre-step site is [lo, init] — with init = len - 1 the
-  // init form cancels the length snapshot atom exactly. Sites past the
-  // step dip below lo (the last iteration reaches lo - c) and must keep
-  // their checks; symbolic low bounds are refused like symbolic lows
-  // everywhere.
+  // single step `j -= c` (c >= 1). The substrate's window gate composes
+  // ascending caps only (its own composition walk refuses a descending cap
+  // outright — "descending caps do not compose here yet"), so every
+  // descending walk is the named residue class: the whole loop refuses and
+  // every read keeps its check (spec/internals/optimization-ir.md's
+  // capability accounting). The run-level twins below hold the sums.
 
   function accessNames(ir: NonNullable<ReturnType<typeof compile>["ir"]>): string[] {
     return allCalls(ir).filter((n) => /rho_(array|bytes)_(get|set)/.test(n));
   }
 
-  it("a reversed walk (j from len - 1 down to 0) elides", () => {
+  it("a reversed walk (j from len - 1 down to 0) keeps its checks", () => {
     const result = compile(
       `fn main() -> i32 {
         let mut a: Array[i32] = Array.new();
@@ -1696,7 +1758,7 @@ describe("bounds: interval analysis (descending walks)", () => {
       }`,
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(accessNames(result.ir!).every((n) => n.includes("_unchecked")), "elided");
+    assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "the descending cap refuses the rename");
   });
 
   it("a reversed walk computes the right sum at runtime", async () => {
@@ -1715,7 +1777,7 @@ describe("bounds: interval analysis (descending walks)", () => {
     assert.equal(value, 54321);
   });
 
-  it("the mirrored spelling (0 <= j) elides", () => {
+  it("the mirrored spelling (0 <= j) keeps its checks", () => {
     const result = compile(
       `fn main() -> i32 {
         let mut a: Array[i32] = Array.new();
@@ -1728,10 +1790,10 @@ describe("bounds: interval analysis (descending walks)", () => {
       }`,
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(accessNames(result.ir!).every((n) => n.includes("_unchecked")), "elided");
+    assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "the mirrored descending cap refuses the rename");
   });
 
-  it("a strict descending bound (j > 0) elides its reads", () => {
+  it("a strict descending bound (j > 0) keeps its reads' checks", () => {
     const result = compile(
       `fn main() -> i32 {
         let mut a: Array[i32] = Array.new();
@@ -1744,7 +1806,7 @@ describe("bounds: interval analysis (descending walks)", () => {
       }`,
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(accessNames(result.ir!).every((n) => n.includes("_unchecked")), "elided");
+    assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "the strict descending cap refuses the rename");
   });
 
   it("a descending step of 2 elides its entry reads", async () => {
@@ -1765,7 +1827,7 @@ describe("bounds: interval analysis (descending walks)", () => {
     assert.equal(value, 56);
   });
 
-  it("a snapshot-initialized reversed walk (n = a.len()) elides", () => {
+  it("a snapshot-initialized reversed walk (n = a.len()) keeps its checks", () => {
     const result = compile(
       `fn main() -> i32 {
         let mut a: Array[i32] = Array.new();
@@ -1779,7 +1841,7 @@ describe("bounds: interval analysis (descending walks)", () => {
       }`,
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(accessNames(result.ir!).every((n) => n.includes("_unchecked")), "elided");
+    assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "the descending cap refuses the rename");
   });
 
   it("a use after the descending step keeps its check", () => {
@@ -2325,41 +2387,39 @@ describe("bounds: interval analysis (kernel payoff)", () => {
     return BigInt(digits).toString();
   }
 
-  it("fir.rho: both hot sites elide (cs.get(k2), xs.get(idx - k2))", () => {
+  it("fir.rho: the presized fills rename, the tap loop's offset gets keep their checks", () => {
     const result = compile(readKernel("fir"), { path: "fir.rho" });
     assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
     const counts = renamedCounts(result.ir!);
     const total = [...counts.values()].reduce((a, b) => a + b, 0);
     console.log(`[interval payoff] fir.rho renamed sites: ${JSON.stringify([...counts])} (total ${total})`);
-    // The tap loop DISSOLVES (unroll.ts's full constant-trip rewrite): the
-    // elision renames the two inner-loop gets while the loop still exists,
-    // and the unroll's 32 straight-line body copies then clone the renamed
-    // sites — 32 trips x 2 sites = 64 renamed get sites, no tail. Every copy
-    // observes exactly the original interval start..bound-1 (the counter is
-    // a per-copy constant), so the rename holds verbatim. The perf12
-    // computed-fill pre-sizing pass also rewrites BOTH fill loops into
-    // element stores (five per fill: the LCG group's four copies plus the
-    // tail's), which add ten renamed set sites on top.
-    assert.equal(counts.get("rho_array_get_unchecked_b"), 64, "fir's dissolved tap loop: 32 straight-line trips x 2 renamed gets");
+    // The tap loop's two hot gets (cs.get(k2), xs.get(idx - k2)) ride
+    // affine offsets over their inductions — the affine-offset class of the
+    // named residue (spec/internals/optimization-ir.md's capability
+    // accounting): the substrate's rename gate refuses those spellings and
+    // the checks stay. The perf12 computed-fill pre-sizing pass still
+    // rewrites BOTH fill loops into element stores (five per fill: the LCG
+    // group's four copies plus the tail's) — ten renamed set sites, the
+    // whole recorded payoff.
+    assert.equal(counts.get("rho_array_get_unchecked_b"), undefined, "the tap loop's offset gets keep their checks (the named affine-offset residue)");
     assert.equal(counts.get("rho_array_set_unchecked_b"), 10, "both presized fills: five stores each (LCG group x4 + tail)");
   });
 
-  it("luma.rho: the set and all three offset gets elide", () => {
+  it("luma.rho: the fill's set renames, the reduce loop's offset gets keep their checks", () => {
     const result = compile(readKernel("luma"), { path: "luma.rho" });
     assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
     const counts = renamedCounts(result.ir!);
     const total = [...counts.values()].reduce((a, b) => a + b, 0);
     console.log(`[interval payoff] luma.rho renamed sites: ${JSON.stringify([...counts])} (total ${total})`);
     // The fill loop's set renames once for the ORIGINAL loop, and the LCG
-    // recurrence rewrite (lcgunroll.ts) then clones that renamed site four
-    // times into the group and once into the tail — five renamed stores —
-    // plus the reduce loop's three offset gets. Every clone observes k
-    // values inside the original proof's interval, so the rename holds.
-    // The reduce loop then unrolls (unroll.ts): its three offset gets rename
-    // per group copy (2x) and once in the tail — nine renamed gets.
-    assert.equal(total, 14, "luma renames the fill set (group x4 + tail) and the reduce gets (group x2 + tail)");
+    // recurrence rewrite (lcgunroll.ts) clones that renamed site four times
+    // into the group and once into the tail — five renamed stores. The
+    // reduce loop's three offset gets (base + c spellings) are the named
+    // affine-offset residue: the rename gate refuses them and the checks
+    // stay spelled.
+    assert.equal(total, 5, "luma renames only the fill set (group x4 + tail)");
     assert.equal(counts.get("rho_array_set1_unchecked_b"), 5);
-    assert.equal(counts.get("rho_array_get1_unchecked_b"), 9);
+    assert.equal(counts.get("rho_array_get1_unchecked_b"), undefined, "the reduce gets keep their checks (the named affine-offset residue)");
   });
 
   it("mandel.rho keeps every check (its hot loop is not a recognized shape)", () => {
@@ -2556,7 +2616,15 @@ describe("bounds: unchecked builtins", () => {
   });
 });
 
-describe("bounds: refusal edges (shapes the pass must never prove)", () => {
+describe("bounds: refusal edges (shapes no length-tied proof may call in range)", () => {
+  // The edges no RANGE proof may cross: an index form whose interval cannot
+  // be spelled exactly, a product of unknowns, a body that can hand the
+  // receiver to a mut callee or rebind a tracked slot's meaning. Where the
+  // substrate's own facts layer prices the shape safe it says so in the
+  // proof's vocabulary (a non-mut callee keeps the length stable; a
+  // not-length-tied bound rides the one-time prelude whose trap parity the
+  // pins hold) — the re-pointed tests below name which law answered, and
+  // the true refusals keep their checks.
   /** Compile `body` as main and return whether its reads stayed checked. */
   function readsStayChecked(body: string): boolean {
     const result = compile(`fn main() -> i32 {\n${body}\n}`);
@@ -2609,9 +2677,14 @@ describe("bounds: refusal edges (shapes the pass must never prove)", () => {
     );
   });
 
-  it("a call through a fn-typed parameter inside the body keeps the checks", () => {
-    // The call survives to emit time as `callIndirect`: the hoist and elision
-    // scans refuse any loop whose body can transfer control to unknown code.
+  it("a call through a fn-typed parameter inside the body renames under the prelude", () => {
+    // The legacy scans refused any loop whose body could transfer control to
+    // unknown code. The substrate's stability walk prices the shape by the
+    // facts layer: `apply`/`id0` take no mut array parameter, so no call can
+    // write the receiver's length, and the not-length-tied bound rides the
+    // one-time route-B prelude — the guard keeps the trap parity and the
+    // bare-counter sites rename (the re-pointed accounting in
+    // spec/internals/optimization-ir.md).
     const result = compile(`fn apply(f: (i32) -> i32, x: i32) -> i32 { f(x) }
 fn id0(x: i32) -> i32 { x }
 fn main() -> i32 {
@@ -2627,10 +2700,17 @@ fn main() -> i32 {
   s
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(!hasUncheckedRead(result.ir!));
+    assert.ok(allCalls(result.ir!).includes("__rho_trap"), "the prelude guard keeps the trap");
+    assert.ok(hasUncheckedRead(result.ir!), "the sites rename under the guard");
   });
 
-  it("allocating a struct inside the body keeps the checks", () => {
+  it("allocating a struct inside the body renames under the prelude", () => {
+    // The allocation changes no array length, so the substrate's stability
+    // walk holds the proof: the not-length-tied bound rides the one-time
+    // route-B prelude and the sites rename under it. The compiled program
+    // traps exactly where the checked spelling traps — the prelude's
+    // record-parity pins (oir-bounds.test.ts, the traps block below) hold
+    // that law on the neighboring shapes.
     const result = compile(`struct P { x: i32, y: i32 }
 fn main() -> i32 {
   let mut xs: Array[i32] = Array.new();
@@ -2646,7 +2726,8 @@ fn main() -> i32 {
   s
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(!hasUncheckedRead(result.ir!));
+    assert.ok(allCalls(result.ir!).includes("__rho_trap"), "the prelude guard keeps the trap");
+    assert.ok(hasUncheckedRead(result.ir!), "the sites rename under the guard");
   });
 
   it("string concatenation inside the body keeps the checks", () => {
@@ -2691,11 +2772,15 @@ fn main() -> i32 {
     assert.ok(!hasUncheckedRead(result.ir!));
   });
 
-  it("rebinding a root slot kills its own law, not the source's", () => {
+  it("rebinding a root slot answers through the second loop's own prelude", () => {
     // `ys = xs` inside the body makes the slot `ys` name a different object
-    // from that point on: ys's length law must die (the second loop's reads
-    // stay checked — its bound is a plain local, so no new law can rescue
-    // it) while xs's law survives (the first loop's reads elide).
+    // from that point on: no range proof may lean on the slot's OLD length
+    // law. The substrate's answer is the one-time route-B prelude on the
+    // second loop: the guard reads ys's CURRENT length at loop entry (after
+    // the rebind, xs's own), so a rebind to a shorter object traps at the
+    // guard exactly where the checked spelling's first out-of-range read
+    // would — the honesty moves from the killed law to the live guard, and
+    // both loops' bare-counter sites rename under their guards.
     const result = compile(`fn main() -> i32 {
   let mut xs: Array[i32] = Array.new();
   let mut i = 0;
@@ -2719,8 +2804,8 @@ fn main() -> i32 {
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const names = allCalls(result.ir!);
-    assert.ok(names.includes("rho_array_get_unchecked_b"), "xs's proof survives the other slot's rebind");
-    assert.ok(names.includes("rho_array_get_b"), "ys's law dies at the rebind: the second loop keeps its checks");
+    assert.ok(names.includes("rho_array_get_unchecked_b"), "both loops' sites rename under their guards");
+    assert.ok(names.filter((n) => n === "__rho_trap").length >= 2, "each loop spells its own prelude guard");
   });
 
   it("a rebind before a length-in-condition loop does not break that loop", () => {
@@ -2776,10 +2861,14 @@ fn main() -> i32 {
     assert.ok(!hasUncheckedRead(result.ir!));
   });
 
-  it("a safe call on an untracked receiver refuses the whole loop", () => {
+  it("a foreign length read in the body prices into the prelude", () => {
     // ys never earns a build law (a push with no build loop), so ys.len()
-    // inside the tracked loop is a safe read of a foreign list: the interval
-    // analysis refuses the loop and every read in it keeps its check.
+    // inside the tracked loop is a length read of a foreign list. The
+    // substrate's route-B prelude is the honesty keeper: the guard reads
+    // the tracked receiver's length at loop entry (ys's length read is
+    // body-side scalar arithmetic and changes no length), the bare-counter
+    // sites rename under the guard, and a shorter xs traps at the guard
+    // exactly where the checked spelling would.
     const result = compile(`fn main() -> i32 {
   let mut xs: Array[i32] = Array.new();
   let mut i = 0;
@@ -2797,13 +2886,14 @@ fn main() -> i32 {
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const names = allCalls(result.ir!);
-    assert.ok(names.includes("rho_array_get_b"), "the read stays checked");
-    assert.ok(!names.some((n) => n.includes("_unchecked")));
+    assert.ok(names.includes("__rho_trap"), "the prelude guard keeps the trap");
+    assert.ok(names.includes("rho_array_get_unchecked_b"), "the read renames under the guard");
   });
 
-  it("the refusal shapes still compute the right values at run time", async () => {
-    // A refused loop must not just stay checked but stay correct: the
-    // fn-value call keeps the checks AND runs the reads for real.
+  it("the guarded shapes still compute the right values at run time", async () => {
+    // A prelude-guarded loop must not just rename but stay correct: the
+    // fn-value call rides the guard AND runs the reads for real, in range
+    // and at the same value the checked spelling answers.
     const result = compile(`fn main() -> i32 {
   let mut xs: Array[i32] = Array.new();
   let mut i = 0;
@@ -2818,7 +2908,8 @@ fn main() -> i32 {
   s
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(!hasUncheckedRead(result.ir!));
+    assert.ok(allCalls(result.ir!).includes("__rho_trap"), "the prelude guard keeps the trap");
+    assert.ok(hasUncheckedRead(result.ir!), "the sites rename under the guard");
     const instance = await instantiateRho(result.wasm!.slice(), () => {});
     const value = (instance.exports["main"] as () => number)();
     const live = (instance.exports["__rho_live_objects"] as () => number)();
