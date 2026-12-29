@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compile } from "../src/index.js";
+import { compile, instantiateRho } from "../src/index.js";
 import type { VectorizeRemark } from "../src/index.js";
 
 /**
@@ -64,6 +64,14 @@ import type { VectorizeRemark } from "../src/index.js";
  * conversion-bail fallback's own scan, `oir/mirvec.ts`); the shapes that
  * used to name it are re-voiced in vec-guard as the firing pins they now
  * are.
+ *
+ * The refusal is half of each row's law; the other half is the legal
+ * scalar fallback, and the second describe below pins it: one
+ * self-contained program per driver-reachable reason, asserted against
+ * its exact remark and then RUN — printed bytes held to the scalar
+ * twin's answers, the leak count held at zero, the trap-parity row run
+ * to the trap the source itself spells. A wording change anywhere in the
+ * walks reds this file twice (the string pin and the run row's remark).
  */
 
 /** Compile and assert ok, returning the full result. */
@@ -97,6 +105,31 @@ function assertRefused(source: string, fn: string, reason: string): void {
   const rem = remarkFor(remarksOf(source), fn);
   assert.equal(rem.vectorized, false, `the loop must stay scalar: ${JSON.stringify(rem)}`);
   assert.equal(rem.reason, reason, `the refusal must name the law: ${JSON.stringify(rem)}`);
+}
+
+/** Compile, run main(), assert exit 0, the printed lines and zero leaks. */
+async function runMain(source: string): Promise<string[]> {
+  const result = compileOk(source);
+  let printed = "";
+  const instance = await instantiateRho(result.wasm!.slice(), (t) => {
+    printed += t;
+  });
+  const code = (instance.exports["main"] as () => number)();
+  assert.equal(code, 0, "main returned 0");
+  const live = (instance.exports["__rho_live_objects"] as () => number)();
+  assert.equal(live, 0, "the run must be leak-free");
+  return printed.split("\n");
+}
+
+/** Run main() and return what printed before the trap (the run throws). */
+async function runUntilTrap(source: string): Promise<string[]> {
+  const result = compileOk(source);
+  let printed = "";
+  const instance = await instantiateRho(result.wasm!.slice(), (t) => {
+    printed += t;
+  });
+  assert.throws(() => (instance.exports["main"] as () => number)(), "the run traps");
+  return printed.split("\n");
 }
 
 describe("vec-reasons: the refusal vocabulary, pinned string for string", () => {
@@ -396,6 +429,459 @@ fn main() -> i32 { rewritten(Array.new(4, 0), 4) }`,
 });
 
 // ---------------------------------------------------------------------------
+// The legal scalar fallback: the OTHER half of every refusal. A refusal is
+// not a dead end — the pass leaves the original loop whole as the scalar
+// tail, so every refused program must still compile, run, and answer exactly
+// what the scalar twin answers (the range law's own wording: a trip any
+// conjunct cuts short hands the rest to the original checked accesses,
+// which trap exactly where the scalar traps). The rows below drive one
+// self-contained program per driver-reachable refusal reason: each pins the
+// exact remark (`vectorized === false`, the reason string above), then runs
+// main and holds the printed bytes and the leak count (`__rho_live_objects`
+// === 0) — the trap-parity row runs its scalar twin to the trap the source
+// itself spells. The two registry rows no source spelling reaches
+// (`bound receiver is unstable`, `offset mismatch`) and the rewrite's own
+// defensive bail (`emission bail`) have no run leg by the same record that
+// leaves them unpinned: no source program fires them.
+// ---------------------------------------------------------------------------
+
+describe("vec-reasons: the legal scalar fallback — every refused program runs its scalar twin", () => {
+  it("not a counting loop: the != trip still sums", async () => {
+    const src = `fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(9, 3);
+  let n = a.len();
+  let mut i = 0;
+  let mut s = 0;
+  while i != n {
+    s += a[i];
+    i += 1;
+  }
+  println("\${s}");
+  0
+}`;
+    assertRefused(src, "main", "not a counting loop");
+    assert.deepEqual(await runMain(src), ["27", ""], "the scalar sum");
+  });
+
+  it("step is not +1: the stride-2 trip still sums its elements", async () => {
+    const src = `fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(8, 5);
+  let n = a.len();
+  let mut i = 0;
+  let mut s = 0;
+  while i < n {
+    s += a[i];
+    i += 2;
+  }
+  println("\${s}");
+  0
+}`;
+    assertRefused(src, "main", "step is not +1");
+    assert.deepEqual(await runMain(src), ["20", ""], "the scalar stride-2 sum");
+  });
+
+  it("counter start is not a constant: the runtime seed still sums from it", async () => {
+    const src = `fn tailSum(a: Array[i32], start: i32) -> i32 {
+  let n = a.len();
+  let mut i = start;
+  let mut s = 0;
+  while i < n {
+    s += a[i];
+    i += 1;
+  }
+  s
+}
+fn main() -> i32 {
+  println("\${tailSum(Array.new(6, 2), 1)}");
+  0
+}`;
+    assertRefused(src, "tailSum", "counter start is not a constant");
+    assert.deepEqual(await runMain(src), ["10", ""], "the scalar tail sum");
+  });
+
+  it("bound is not a length: the rewritten bound still counts its scalar trip", async () => {
+    const src = `fn rewritten(a: Array[i32], n: i32) -> i32 {
+  let mut cell = n;
+  let mut i = 0;
+  let mut s = 0;
+  while i < cell {
+    s += i;
+    cell = n;
+    i += 1;
+  }
+  s
+}
+fn main() -> i32 {
+  println("\${rewritten(Array.new(4, 0), 4)}");
+  0
+}`;
+    assertRefused(src, "rewritten", "bound is not a length");
+    assert.deepEqual(await runMain(src), ["6", ""], "the scalar trip's sum");
+  });
+
+  it("mixed families: the i32-to-Bytes copy still stores the low bytes", async () => {
+    const src = `fn main() -> i32 {
+  let src: Array[i32] = [7, 8, 9, 10, 11, 12];
+  let mut dst: Bytes = Bytes.new(6, 0);
+  let n = src.len();
+  let mut j = 0;
+  while j < n {
+    dst[j] = src[j];
+    j += 1;
+  }
+  println("\${dst[0]} \${dst[5]}");
+  0
+}`;
+    assertRefused(src, "main", "mixed families");
+    assert.deepEqual(await runMain(src), ["7 12", ""], "the scalar byte answers");
+  });
+
+  it("reassociation: the Bytes reduction still accumulates byte for byte", async () => {
+    const src = `fn main() -> i32 {
+  let mut b: Bytes = Bytes.new(5, 40);
+  let n = b.len();
+  let mut total: byte = 0;
+  let mut j = 0;
+  while j < n {
+    total += b[j];
+    j += 1;
+  }
+  println("\${total as i32}");
+  0
+}`;
+    assertRefused(src, "main", "reassociation");
+    assert.deepEqual(await runMain(src), ["200", ""], "the scalar byte sum");
+  });
+
+  it("size budget: the oversized body still computes every site", async () => {
+    const stmts = Array.from({ length: 40 }, (_, k) => `    out[${k}] = a[i];`).join("\n");
+    const src = `fn main() -> i32 {
+  let mut a: Array[f32] = Array.new(64, 2.0);
+  let mut out: Array[f32] = Array.new(64, 0.0);
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+${stmts}
+    i += 1;
+  }
+  println("\${out[39] as i32}");
+  0
+}`;
+    assertRefused(src, "main", "size budget");
+    assert.deepEqual(await runMain(src), ["2", ""], "the scalar body's own answers");
+  });
+
+  it("narrow mask: the u16 add still wraps at sixteen bits", async () => {
+    const src = `fn main() -> i32 {
+  let mut a: Array[u16] = Array.new(64, 60000);
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    a[j] = a[j] + 10000;
+    j += 1;
+  }
+  println("\${a[0]} \${a[63]}");
+  0
+}`;
+    assertRefused(src, "main", "narrow mask");
+    assert.deepEqual(await runMain(src), ["4464 4464", ""], "the masked scalar answers");
+  });
+
+  it("family budget: the ninth loop stays scalar and every loop still answers", async () => {
+    const loop = (n: number) => `  i = 0;
+  let n${n} = a.len();
+  while i < n${n} { out[i] = a[i] + b[i]; i += 1; }
+`;
+    const src = `fn nine(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> i32 {
+  let mut i = 0;
+  let n0 = a.len();
+  while i < n0 { out[i] = a[i] + b[i]; i += 1; }
+${[1, 2, 3, 4, 5, 6, 7, 8].map(loop).join("")}  0
+}
+fn main() -> i32 {
+  let a: Array[f32] = Array.new(40, 1.0);
+  let b: Array[f32] = Array.new(40, 2.0);
+  let out: Array[f32] = Array.new(40, 0.0);
+  nine(out, a, b);
+  println("\${(out[0] + out[39]) as i32}");
+  0
+}`;
+    const mine = remarksOf(src).filter((m) => m.fn === "nine");
+    assert.equal(mine.length, 9, `nine loops, nine remarks: ${JSON.stringify(mine)}`);
+    const budget = mine.filter((m) => m.vectorized === false && m.reason === "family budget");
+    assert.equal(budget.length, 1, `exactly one refusal names the budget: ${JSON.stringify(mine)}`);
+    assert.deepEqual(await runMain(src), ["6", ""], "every loop's scalar answers");
+  });
+
+  it("operand shape: the invariant-scalar reduction still accumulates", async () => {
+    const src = `fn main() -> i32 {
+  let a: Array[i32] = Array.new(6, 3);
+  let n = a.len();
+  let k = a[0];
+  let mut total = 0;
+  let mut i = 0;
+  while i < n {
+    total += k;
+    i += 1;
+  }
+  println("\${total}");
+  0
+}`;
+    assertRefused(src, "main", "operand shape");
+    assert.deepEqual(await runMain(src), ["18", ""], "the scalar accumulation");
+  });
+
+  it("alias: the read-after-write body still answers the interleaved order", async () => {
+    const src = `fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(4, 5);
+  let mut b: Array[i32] = Array.new(4, 7);
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    a[i] = b[i] + 1;
+    b[i] = a[i] * 2;
+    i += 1;
+  }
+  println("\${a[0]} \${b[0]}");
+  0
+}`;
+    assertRefused(src, "main", "alias");
+    assert.deepEqual(await runMain(src), ["8 16", ""], "the scalar interleaved order");
+  });
+
+  it("body shape: the nested control still runs its guarded writes", async () => {
+    const src = `fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(8, 1);
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    if j % 2 == 0 {
+      a[j] = a[j] + 1;
+    }
+    j += 1;
+  }
+  println("\${a[0]} \${a[1]}");
+  0
+}`;
+    assertRefused(src, "main", "body shape");
+    assert.deepEqual(await runMain(src), ["2 1", ""], "the scalar guarded answers");
+  });
+
+  it("unsupported call: the user-calling body still computes through the callee", async () => {
+    const pad = Array.from({ length: 16 }, (_, k) => `  y = y + ${k + 1}.0;`).join("\n");
+    const src = `fn half(x: f32) -> f32 {
+  let mut y = x;
+${pad}
+  y / 2.0
+}
+fn main() -> i32 {
+  let mut a: Array[f32] = Array.new(8, 4.0);
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    a[j] = half(a[j]);
+    j += 1;
+  }
+  println("\${a[0] as i32}");
+  0
+}`;
+    assertRefused(src, "main", "unsupported call");
+    assert.deepEqual(await runMain(src), ["70", ""], "the scalar callee's answers");
+  });
+
+  it("trap parity: the over-tripping fixed-array copy traps exactly where the scalar traps", async () => {
+    const src = `fn main() -> i32 {
+  let a: [f32; 16] = [1.5; 16];
+  let mut d: [f32; 16] = [0.0; 16];
+  let mut i = 0;
+  while i < 20 {
+    d[i] = a[i];
+    i += 1;
+  }
+  0
+}`;
+    assertRefused(src, "main", "trap parity");
+    assert.deepEqual(await runUntilTrap(src), [""], "nothing prints before the scalar trap");
+  });
+
+  it("heap element: the reference-element copy still owns and releases each element", async () => {
+    const src = `fn main() -> i32 {
+  let src: Array[string] = ["aa", "bb", "cc", "dd"];
+  let mut dst: Array[string] = Array.new(4, "");
+  let n = src.len();
+  let mut j = 0;
+  while j < n {
+    dst[j] = src[j];
+    j += 1;
+  }
+  println("\${dst[0]} \${dst[3]}");
+  0
+}`;
+    assertRefused(src, "main", "heap element");
+    assert.deepEqual(await runMain(src), ["aa dd", ""], "the scalar copy's answers, leak-free");
+  });
+
+  it("integer division: the runtime-divisor body still keeps the scalar trap law", async () => {
+    const src = `fn divHalf(a: Array[i32], d: i32) -> i32 {
+  let n = a.len();
+  let mut s = 0;
+  let mut j = 0;
+  while j < n {
+    s += a[j] / d;
+    j += 1;
+  }
+  s
+}
+fn main() -> i32 {
+  println("\${divHalf(Array.new(6, 9), 2)}");
+  0
+}`;
+    assertRefused(src, "divHalf", "integer division");
+    assert.deepEqual(await runMain(src), ["24", ""], "the scalar division's answers");
+  });
+
+  it("unsupported op: the convert in the body still widens per element", async () => {
+    const src = `fn main() -> i32 {
+  let a: Array[i32] = Array.new(4, 7);
+  let n = a.len();
+  let mut s: f64 = 0.0;
+  let mut j = 0;
+  while j < n {
+    s += a[j] as f64;
+    j += 1;
+  }
+  println("\${s as i32}");
+  0
+}`;
+    assertRefused(src, "main", "unsupported op");
+    assert.deepEqual(await runMain(src), ["28", ""], "the scalar widening's answers");
+  });
+
+  it("shift count: the counter-derived count still shifts per element", async () => {
+    const src = `fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(4, 3);
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    a[j] = a[j] << j;
+    j += 1;
+  }
+  println("\${a[0]} \${a[1]} \${a[2]} \${a[3]}");
+  0
+}`;
+    assertRefused(src, "main", "shift count");
+    assert.deepEqual(await runMain(src), ["3 6 12 24", ""], "the scalar shift answers");
+  });
+
+  it("bounds: the call after the length read still answers over the true length", async () => {
+    const src = `fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(5, 4);
+  let n = a.len();
+  print("x");
+  let mut s = 0;
+  let mut i = 0;
+  while i < n {
+    s += a[i];
+    i += 1;
+  }
+  println("\${s}");
+  0
+}`;
+    assertRefused(src, "main", "bounds");
+    assert.deepEqual(await runMain(src), ["x20", ""], "the scalar answers behind the call");
+  });
+
+  it("access index is not the counter: the constant index still writes its cell", async () => {
+    const src = `fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(4, 10);
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    a[0] = a[0] + 1;
+    j += 1;
+  }
+  println("\${a[0]}");
+  0
+}`;
+    assertRefused(src, "main", "access index is not the counter");
+    assert.deepEqual(await runMain(src), ["14", ""], "the scalar cell's answers");
+  });
+
+  it("negative constant offset: the shifted trip still reads its window", async () => {
+    const src = `fn main() -> i32 {
+  let a: Array[i32] = Array.new(6, 5);
+  let n = a.len();
+  let mut s = 0;
+  let mut j = 2;
+  while j < n {
+    s += a[j - 2];
+    j += 1;
+  }
+  println("\${s}");
+  0
+}`;
+    assertRefused(src, "main", "negative constant offset");
+    assert.deepEqual(await runMain(src), ["20", ""], "the scalar shifted reads");
+  });
+
+  it("offset base is not invariant: the loop-written base still walks its addresses", async () => {
+    const src = `fn main() -> i32 {
+  let a: Array[i32] = Array.new(8, 3);
+  let mut out: Array[i32] = Array.new(8, 0);
+  let m = 4;
+  let mut b0 = 1;
+  let mut j = 0;
+  while j < m {
+    out[b0 + j] = a[b0 + j];
+    j += 1;
+    b0 = b0 + 1;
+  }
+  println("\${out[0]} \${out[1]} \${out[4]}");
+  0
+}`;
+    assertRefused(src, "main", "offset base is not invariant");
+    // Both b0 and j advance per iteration, so the scalar writes land at
+    // 1, 3, 5, 7 — out[1] holds the 3, out[0] and out[4] hold the zero.
+    assert.deepEqual(await runMain(src), ["0 3 0", ""], "the scalar walk's answers");
+  });
+
+  it("offset alignment: the provably misaligned pair still replays element for element", async () => {
+    // One receiver on both sides — the pair is may-alias by birth, so the
+    // (write exact, read +1) phases take the distance law and the constant
+    // distance one short of the step refuses.
+    const src = `fn main() -> i32 {
+  let mut a: Array[i32] = [11, 12, 13, 14, 15, 16, 17, 18];
+  let m = a.len() - 1;
+  let mut j = 0;
+  while j < m {
+    a[j] = a[1 + j];
+    j += 1;
+  }
+  println("\${a[0]} \${a[6]} \${a[7]}");
+  0
+}`;
+    assertRefused(src, "main", "offset alignment");
+    assert.deepEqual(await runMain(src), ["12 18 18", ""], "the scalar element chain");
+  });
+
+  it("fix element: the SIMD-vector member word still copies member for member", async () => {
+    const src = `fn main() -> i32 {
+  let a: [F32x4; 4] = [F32x4.splat(1.0); 4];
+  let mut d: [F32x4; 4] = [F32x4.splat(0.0); 4];
+  let mut i = 0;
+  while i < 4 {
+    d[i] = a[i];
+    i += 1;
+  }
+  println("copied \${i}");
+  0
+}`;
+    assertRefused(src, "main", "fix element");
+    assert.deepEqual(await runMain(src), ["copied 4", ""], "the scalar member copy");
+  });
+});
+
+// ---------------------------------------------------------------------------
 // The enumeration pin: the refusal vocabulary is a machine-checked set.
 // The vectorizer's reasons live as string literals in the two vectorizer
 // sources — `oir/vec.ts`'s recognition walk (`fail("...")` calls and the
@@ -451,6 +937,7 @@ const VOCABULARY: ReadonlyArray<{ reason: string; pinnedIn: string | null; note?
   { reason: "bound receiver is unstable", pinnedIn: null, note: "the refusal site survives in both walks, but no source spelling reaches it since the substrate's move: the per-(receiver, base) range conjuncts prove the window the legacy law refused, or the site layer refuses the shape first" },
   { reason: "bounds", pinnedIn: "vec-guard.test.js" },
   { reason: "counter start is not a constant", pinnedIn: "vec-reasons.test.js" },
+  { reason: "emission bail", pinnedIn: null, note: "the rewrite's own defensive bail (oir/vec.ts, the application site): emitRewrite hands the original loop back alone when an image cannot be spelled — unreachable while the recognition walk's plan invariants hold (every consumed value is planned before the rewrite runs), recorded as the loop's refusal should it ever fire, and the plan then consumes no budget slot" },
   { reason: "family budget", pinnedIn: "vec-reasons.test.js" },
   { reason: "heap element", pinnedIn: "vec.test.js" },
   { reason: "integer division", pinnedIn: "vec.test.js" },
