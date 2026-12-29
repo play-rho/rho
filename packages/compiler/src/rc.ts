@@ -2757,8 +2757,9 @@ export class RcVerifier {
           // state out and restores the saved state). The then branch walks
           // against this.state itself: its content and insertion order are
           // already the branch's starting state (the entry snapshot was taken
-          // from the same map one line above), so the old form's second copy
-          // + rebind installed identical entries and is dropped.
+          // from the same map one line above), so a second copy + rebind
+          // would install identical entries — the walk rides this.state
+          // without one.
           const entryState = new Map(this.state);
           stack.push({
             instrs: instr.then,
@@ -2809,8 +2810,9 @@ export class RcVerifier {
           // child frame, chained by the resume handler (the fold rebinds
           // the saved entry snapshot between arms). The first arm walks
           // against this.state itself — its content and insertion order are
-          // already the arm's starting state, so the old form's copy +
-          // rebind installed identical entries and is dropped.
+          // already the arm's starting state, so a copy + rebind would
+          // install identical entries — the walk rides this.state without
+          // one.
           const entryState = new Map(this.state);
           const arms = [...instr.cases.map((c) => c.body), instr.fallback];
           stack.push({
@@ -2916,10 +2918,9 @@ export class RcVerifier {
         // The else branch walks against the entry state: rebind the saved
         // snapshot into this.state and hand the SAME snapshot through (it is
         // a read-only copy — every later use rebinds or reads it, never
-        // mutates). The previous form copied it twice more (elseState,
-        // savedState) and rebound one copy back over identical content; the
-        // final map contents are byte-for-byte the old form's, without the
-        // per-fold O(slots) copies.
+        // mutates). Handing it through is content-neutral — the final map
+        // contents are byte-for-byte what re-copying the snapshot at each
+        // step would produce — without the per-fold O(slots) copies.
         this.rebind(job.savedState);
         stack.push({
           instrs: job.instr.else,

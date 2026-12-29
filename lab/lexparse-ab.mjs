@@ -27,7 +27,7 @@
  * Gate (the calibration-anchored law): every arm's own calibration kernel
  * must read healthy (ratio <= 2.5 over the in-source quiet anchor) or the
  * whole window is poisoned (exit 3, every ratio void). Bursty churn — the
- * working day's sibling lanes at load 40-150 — cancels in the interleaved
+ * working day's sibling jobs at load 40-150 — cancels in the interleaved
  * mins instead: each round alternates the arm order, every round runs all
  * arms, and the mins estimate each arm's quiet-gap cost. A leg whose probe
  * inflates past factor 3 over its quiet band names itself poisoned in the
@@ -111,7 +111,7 @@ const MID_FILE = join(EXAMPLES_DIR, "parallel-filter.rho");
 const MID_SOURCE = readFileSync(MID_FILE, "utf8");
 
 // The legs' quiet reference band: min-of-reps observations on the reference
-// machine class (2026-12-27, M4 Pro 12-core, master dist, sibling lanes
+// machine class (2026-12-27, M4 Pro 12-core, master dist, sibling jobs
 // riding 40-90 of load). Informational under churn: the window's validity
 // rests on the calibration kernel, and a leg whose min-of-reps probe inflates
 // past factor 3 over its band names itself poisoned in the ratios.
@@ -269,7 +269,7 @@ const verdict = {
   method: {
     harness: "lab/lexparse-ab.mjs (kept; this block is its own output)",
     legs: "midsize = examples/parallel-filter.rho through buildProject with the repo std scopes (the type-check-on-keystroke / `rho check` path); wide = a generated 20k-arm match file through parse + checkModule; scale = a generated 150-file project (the lab/incremental-scaling.mjs shape, ~10 fns/file) through buildProject",
-    interleaving: "all arms in one process (import(url#tag) per build), every round runs every leg of every arm, the arm order alternates per round, repsPerRound timed reads per leg per round; the mins are the quiet-gap estimators under the sibling lanes' bursty churn",
+    interleaving: "all arms in one process (import(url#tag) per build), every round runs every leg of every arm, the arm order alternates per round, repsPerRound timed reads per leg per round; the mins are the quiet-gap estimators under the sibling jobs' bursty churn",
     countingBasis: "minMs and p27Ms over the recorded roundsMs; the verdict rests on each arm's calibration kernel (uniform inflation poisons every ratio; bursty churn cancels in interleaved mins); a leg whose probe inflates past factor 3 over its quiet band names itself poisoned in ratios.<leg>",
   },
   legs: ["midsize", "wide", "scale"],
@@ -344,7 +344,7 @@ for (const [i, b] of builds.entries()) {
 // The A/B verdict: base arm's min over the last arm's min, per leg. The
 // window's validity rests on the calibration kernel (the uniform-clock law:
 // a uniformly slowed machine poisons every ratio, while bursty churn cancels
-// in interleaved mins — the sibling lanes ride at load 40-150 on a working
+// in interleaved mins — the sibling jobs ride at load 40-150 on a working
 // day, so the anchor flags name that churn instead of refusing the window).
 // A leg whose quiet anchor inflated on either arm names itself poisoned and
 // does not count.

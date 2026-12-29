@@ -656,7 +656,7 @@ for (const config of CONFIGS) {
 
 record.loadAverageAtEnd = osMod.loadavg().map((v) => v.toFixed(2)).join(" ");
 record.loadCaveat =
-  "the working-day machine shared with sibling lanes (the load averages beside the record name the window); the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its rounds' calibrations beside the numbers — a poisoned round is named in the record while its samples still ride the min";
+  "the working-day machine shared with sibling jobs (the load averages beside the record name the window); the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its rounds' calibrations beside the numbers — a poisoned round is named in the record while its samples still ride the min";
 
 writeFileSync(OUT, `${JSON.stringify(record, null, 1)}\n`);
 console.log(`wrote ${OUT}`);

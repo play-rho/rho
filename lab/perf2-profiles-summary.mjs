@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * The lane-perf2 profile summary (lab/results/perf2-profiles.json): reads the
+ * The compile-profile sweep's profile summary (lab/results/perf2-profiles.json): reads the
  * raw .cpuprofile captures from lab/profiles/perf2 (gitignored; captured
- * during the lane's session on master 988d2a0e4 and, for the two `.after`
- * entries, on the lane's cure commit) and writes the summarized evidence:
+ * during the sweep's session on master 988d2a0e4 and, for the two `.after`
+ * entries, on the cure commit) and writes the summarized evidence:
  *
  *   - compile side: per representative program (six shapes: SIMD-heavy,
  *     wide-generic kernels, match-heavy multi-module, deep-inline numerics,

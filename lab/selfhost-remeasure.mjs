@@ -63,7 +63,6 @@ const SCRATCH = args.values.scratch || mkdtempSync(join(tmpdir(), "rho-selfhost-
 
 const record = {
   takenAt: new Date().toISOString(),
-  lane: "self-hosting readiness",
   purpose: "the 0.2.x self-hosting readiness gaps re-measured on today's tree (the 2026-12-12 numbers are stale)",
   recordLaw: "no number without its counting basis and its load context",
   machine: {
