@@ -44,11 +44,12 @@ rho.
   archive (`rho package` ships the project's sources, not the toolchain's),
   the watch set (a phantom entry would watch a path that never changes),
   the build report's unit list and the web debug's module table (both tell
-  the artifact's size and debug story, and the builtins contribute no
-  bytes until the flip). The compiler exports `CORE_BUILTINS_ENTRY` for
-  exactly this comparison; the module stays in the loaded set itself —
-  diagnostics, coverage and the composite all see it, and none of them
-  can tell it is there until the flip gives it bytes.
+  the artifact's size and debug story, and while nothing dispatches into
+  the module it contributes no bytes). The compiler exports
+  `CORE_BUILTINS_ENTRY` for exactly this comparison; the module stays in
+  the loaded set itself — diagnostics, coverage and the composite all see
+  it, and none of them can tell it is there while the reachability walk
+  tree-shakes it whole.
 
 ## The census
 
@@ -76,7 +77,7 @@ raw memory, or spelling a wasm instruction rho has no operator for?
 | `contains` / `indexOf` | loop, structural `==` walk | rho — implemented: `arrayContains` / `arrayIndexOf` |
 | `first` / `last` | loop-shaped, builds the `Option` | rho — implemented: `arrayFirst` / `arrayLast` |
 | `clear` / `truncate` | pop-until-empty loops | rho — implemented: `arrayClear` / `arrayTruncate` |
-| `toArray` (fixed array) | alloc + member-wise pushes | rho — expressible (fixed-array members read with the language's own indexing); the dispatch rides the flip |
+| `toArray` (fixed array) | alloc + member-wise pushes | rho — expressible (fixed-array members read with the language's own indexing); the dispatch is not wired yet |
 | the SIMD windows (`loadF32x4`, …) | inline v128 expansion | intrinsic — one wasm instruction family |
 
 ### Bytes / Slice[T]

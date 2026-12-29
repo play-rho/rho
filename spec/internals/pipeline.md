@@ -47,9 +47,11 @@ Every optimizing pass is one entry in the pipeline's descriptor registry
 dumps and remarks key on its stable names), and the differential gate
 (`tools/oir-parity.mjs`) compiles the whole corpus through the ONE
 pipeline at every opt level, SIMD on and off, holding every pass to the
-RECORDED oracle face — the legacy pipeline's observable outputs, saved by
-the pre-flip sweep on the green run the optimization record's amendment
-cites (`lab/results/oir-baseline-2026-12-29.json`): stdout and stderr
+RECORDED oracle face — the observable outputs recorded by the flip-era
+green sweep and re-taken on the cured tree when legitimate optimizer
+changes moved the none-level RC spelling (the optimization record's
+amendment names the re-record;
+`lab/results/oir-baseline-2026-12-29.json`): stdout and stderr
 bytes, the exit status, trap parity (a run that traps traps exactly where
 the recorded oracle trapped, with the pre-trap stdout agreeing bit for
 bit), `__rho_live_objects()` = 0 at every clean exit, and the printed
@@ -72,19 +74,19 @@ prerequisites name the SIMD tier says so).
 | inline | pre-insert | pre-insert | both levels | this page — the small-callee splice; the abstraction-tax cure's records (`lab/results/taxes-cure2.json`) carry the monomorphized trait leaf's flat inline | landed; the leaf inline is the trait-call tax's cure, its switch default on |
 | devirt | pre-insert | pre-insert | both levels | §Interprocedural devirtualization (the intramodule devirtualizer) | landed |
 | devirt-inter | pre-insert | pre-insert | flag-gated | §Interprocedural devirtualization (the cross-module sweep) | landed (its switch default off — an explicit opt-in) |
-| oir-constprop | pre-insert | pre-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 2 (the step-2 A/B records: `lab/results/oirgvn-round1.json`, `oirgvn-round2.json`) | the pipeline's only constprop since the flip; a bailed function takes the MIR treatment inside the step (`oir/mirconstprop.ts`) |
-| oir-bounds | pre-insert | pre-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 3 — the range/effect facts once, the one-time parameter-bound prelude preserving the first-trapping-site law, the corruption seam's mutation tests | the pipeline's only bounds pass since the flip; the parameter-bound tax's cure rides it |
+| oir-constprop | pre-insert | pre-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 2 (the step-2 A/B records: `lab/results/oirgvn-round1.json`, `oirgvn-round2.json`) | the pipeline's constant folder and GVN; a bailed function takes the MIR treatment inside the step (`oir/mirconstprop.ts`) |
+| oir-bounds | pre-insert | pre-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 3 — the range/effect facts once, the one-time parameter-bound prelude preserving the first-trapping-site law, the corruption seam's mutation tests | the pipeline's bounds and range elision; the parameter-bound tax's cure rides it |
 | bulkfill | pre-insert | pre-insert | both levels | the bulk fill rewrite (the fill shapes; §The pass widenings) | landed (the structured-SSA spelling beside the lowerer's form reverted; the pass itself stands) |
 | bulkcopy | pre-insert | pre-insert | both levels | the bulk copy rewrite (the copy shapes) | landed |
 | presize | pre-insert | pre-insert | both levels | §The pass widenings — the fill pre-sizing | landed |
-| oir-lcgunroll | pre-insert | pre-insert | speed only | `spec/internals/optimization-ir.md` Decision 4, step 6 — the LCG-recurrence unroll's judgment on the form | the pipeline's only LCG pass since the flip (the growth window's first rewrite, before the unswitch and the vectorizer) |
+| oir-lcgunroll | pre-insert | pre-insert | speed only | `spec/internals/optimization-ir.md` Decision 4, step 6 — the LCG-recurrence unroll's judgment on the form | the pipeline's LCG-recurrence unroll (the growth window's first rewrite, before the unswitch and the vectorizer) |
 | unswitch | pre-insert | pre-insert | speed only | §The pass widenings — loop unswitching | landed |
-| oir-vectorize | pre-insert | pre-insert | speed only (simd tier) | `spec/internals/optimization-ir.md` Decision 4, step 7 — legality from the declared analyses (dependence distance, alias, trip bounds, THE COMPUTED BASE's hoisted chains), the scalar fallback always emitted | the pipeline's only vectorizer since the flip; the lane-vectier reduction fires on the substrate (the induction-bound store-free shape over computed bases) |
-| oir-unroll | pre-insert | pre-insert | speed only | `spec/internals/optimization-ir.md` Decision 4, step 6 — trip counts from the range analysis on the loop tree | the pipeline's only counting unroll since the flip (after the vectorizer — the slot order the vectier legs pin) |
+| oir-vectorize | pre-insert | pre-insert | speed only (simd tier) | `spec/internals/optimization-ir.md` Decision 4, step 7 — legality from the declared analyses (dependence distance, alias, trip bounds, THE COMPUTED BASE's hoisted chains), the scalar fallback always emitted | the pipeline's vectorizer; the induction-bound store-free reduction fires on the substrate (over computed bases) |
+| oir-unroll | pre-insert | pre-insert | speed only | `spec/internals/optimization-ir.md` Decision 4, step 6 — trip counts from the range analysis on the loop tree | the pipeline's counting unroll (after the vectorizer — the slot order the unroll-slot pins hold) |
 | escape | pre-insert | pre-insert | both levels | `spec/internals/memory.md` — escape promotion dissolves non-escaping struct constructors into frame slots | landed |
 | rc-insert | insert | pre-insert | both levels | `spec/internals/memory.md` — the deterministic RC model, the strong and weak counts, the borrowed-receiver selection | landed |
-| oir-hoist | post-insert | post-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 4 — effect declarations in place of allow-lists, the alias fact on values | the pipeline's only hoist since the flip |
-| oir-strength | post-insert | post-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 5 — induction variables as header block arguments, the frozen-value dataflow fact | the pipeline's only strength pass since the flip |
+| oir-hoist | post-insert | post-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 4 — effect declarations in place of allow-lists, the alias fact on values | the pipeline's loop hoist |
+| oir-strength | post-insert | post-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 5 — induction variables as header block arguments, the frozen-value dataflow fact | the pipeline's address strength reduction |
 | coalesce | post-insert | post-insert | both levels | this page — the temp coalescing diet | landed |
 | borrow-sandwich | post-insert | post-insert | flag-gated | `spec/internals/memory.md` — the borrow-sandwich rewrite over post-insert IR | landed (its switch default off) |
 | element-get-borrow | post-insert | post-insert | flag-gated | `spec/internals/memory.md` — the borrowed element get (the compound index form's borrowed sites) | landed (its switch default on where the shape qualifies) |
@@ -107,10 +109,11 @@ is orthogonal to the debug/release profile (the build configuration),
 which decides what the passes emit, never which of them run.
 
 The passes' substrate architecture — the structured-SSA optimization IR
-the dataflow passes migrate onto, its declared laws, and the gated
-migration order — is the optimizer's architecture decision record,
-`spec/internals/optimization-ir.md`. This page states today's pipeline;
-the record states where the optimizer is going and what may change it.
+the dataflow passes run on, its declared laws, and the amendment law
+that governs changes to it — is the optimizer's architecture decision
+record, `spec/internals/optimization-ir.md`. This page states today's
+pipeline; the record states the architecture's laws, and that it changes
+only by amending the record with its own evidence.
 
 - **`speed`** — every pass, byte for byte today's release pipeline. The
   explicit spelling compiles byte-identical to the flag's absence.

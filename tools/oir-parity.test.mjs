@@ -1,8 +1,11 @@
 /**
  * The fast leg of the differential gate: a representative subset of the
  * corpus compiled by the one pipeline and held to the RECORDED
- * legacy-oracle face — the baseline rows the pre-flip green sweep wrote
- * (lab/results/oir-baseline-2026-12-29.json), judged on stdout bytes,
+ * oracle face — the baseline rows of
+ * lab/results/oir-baseline-2026-12-29.json (recorded by the flip-era
+ * green sweep, re-taken on the cured tree after the counting cures
+ * legitimately moved the none-level RC spelling; the file's `what`
+ * block names the recording run), judged on stdout bytes,
  * stderr bytes, exit status, trap behavior and the exit leak count —
  * never on wall-clock. The full sweep over every corpus program (the
  * byte-identity fixture's enumeration, every `examples/*.rho`, every
@@ -237,5 +240,50 @@ describe("the conversion census (the whole corpus, compile-only)", () => {
       `the census compiled ${compiled} corpus programs — expected the whole corpus (>= 250); a compile regression narrows the census`,
     );
     assert.deepEqual(declines, [], "every function of every corpus program must convert — a decline is a construction bug, not a shape");
+  });
+});
+
+describe("the differential gate's self-test (a planted regression reds)", () => {
+  // The harness testing itself. A regression in any moved pass reaches
+  // this gate as a moved observable — the stdout bytes, the exit status,
+  // the exit leak count, or at none the module bytes. The plants below
+  // corrupt one recorded field at a time: exactly the digest a real
+  // regression would stop matching, fed through the same comparison path
+  // the gate runs. Every plant must answer `divergence` with its own
+  // kind — a pass that changes any observable cannot ride through as ok.
+  it("a planted stdout drift reds the comparison", { skip: baselineSkip || loadSkip }, async () => {
+    const label = "examples/loops.rho@speed";
+    const planted = structuredClone(baseline);
+    planted.rows[`${label}|on`].stdoutSha = "0".repeat(64);
+    const verdict = await baselineEntry(entryOf(label), "on", undefined, planted);
+    assert.equal(verdict.class, "divergence", `a moved stdout must red the gate: ${verdict.class}`);
+    assert.equal(verdict.kind, "stdout-drift");
+  });
+
+  it("a planted exit-status drift reds the comparison", { skip: baselineSkip || loadSkip }, async () => {
+    const label = "examples/loops.rho@speed";
+    const planted = structuredClone(baseline);
+    planted.rows[`${label}|on`].status = 7;
+    const verdict = await baselineEntry(entryOf(label), "on", undefined, planted);
+    assert.equal(verdict.class, "divergence", `a moved exit status must red the gate: ${verdict.class}`);
+    assert.equal(verdict.kind, "status-drift");
+  });
+
+  it("a planted leak reds the comparison", { skip: baselineSkip || loadSkip }, async () => {
+    const label = "examples/loops.rho@speed";
+    const planted = structuredClone(baseline);
+    planted.rows[`${label}|on`].live = 3;
+    const verdict = await baselineEntry(entryOf(label), "on", undefined, planted);
+    assert.equal(verdict.class, "divergence", `a moved leak count must red the gate: ${verdict.class}`);
+    assert.equal(verdict.kind, "leak-drift");
+  });
+
+  it("a planted none-level byte drift reds the comparison", { skip: baselineSkip || loadSkip }, async () => {
+    const label = "fixture/examples/loops@none";
+    const planted = structuredClone(baseline);
+    planted.rows[`${label}|on`].wasmSha = "f".repeat(64);
+    const verdict = await baselineEntry(entryOf(label), "on", undefined, planted);
+    assert.equal(verdict.class, "divergence", `moved none-level bytes must red the gate: ${verdict.class}`);
+    assert.equal(verdict.kind, "none-level-bytes");
   });
 });
