@@ -5,13 +5,19 @@ over the storage slot — every row of the kernels' dtype table
 (`f64`, `f32`, `f16`, `bf16`, `f8e4m3`, `f8e5m2`, `i64`, `i32`, `i16`,
 `i8`, `u64`, `u32`, `u16`, `byte`, `complex128`, `complex64`) plus the
 mask row `bool`, a user cell type joining by its own `impl Cell for T`.
-The structural half — construction, the bracket indexing with its typed
+The structural half — construction (`from` of an element array,
+`fromElements` of the nested literal, `zeros`, `filled`, `scalar` (the
+rank-0 spelling); `ones` and the rest of the value constructions are
+the numeric half's), the shape and
+stride accessors (`shape`/`rank`/`len`/`dim`/`strides`/`isContiguous`),
+the bracket indexing with its typed
 `tryGet`/`getOr` reads beside it, the O(1) views
 (`transpose`/`reshape`/`row`/`col`/`window`/`slice`/`sliceRanges`/`flip`/
 `roll`/`squeeze`/`expandDims`/`swapAxes`/`permuteAxes`/`broadcastTo`),
 gather/scatter (`take`/`put`), the shape surgery
 (`concat`/`stack`/`split`/`arraySplit`/`tile`/`repeat`/`fromRows`), the
-iterators, and the byte access — is bounded `[T: Cell]`, so it serves
+iterators (`iter`/`rows`/`axisIter`/`windows`), the cell out (`toArray`),
+and the byte access — is bounded `[T: Cell]`, so it serves
 every row including the mask and the user's own cells. The numeric half
 is bounded `[T: Dtype]`: construction (`ones`/`arange`/`linspace`/
 `eye`/`identity`/`diag`/`rand`/`randn`/`randInt`), `astype`, the
@@ -255,7 +261,9 @@ Prints `[[1.0, 3.0], [2.0, 4.0]] [[1.0, 7.0], [2.0, 4.0]]` — one buffer
 read at two shapes; then `true true` — the base walks contiguous and
 the view shares it. A view's holder binds `let mut` when it writes. The
 copy twins are named for what they cost: `copy` and `reshapeCopy` and
-the `flatten`/`ravel` pair answer fresh arrays; `reshape` itself is the
+the `flatten`/`ravel` pair answer fresh arrays, as does `toArray` (the
+cells' plain `Array[T]`, one copy out; `from` is its one copy in);
+`reshape` itself is the
 O(1) re-stride and refuses a window that does not walk contiguous
 cells (`NotContiguous`) — the copy twins are where a strided window
 goes when a fresh array is wanted. `toBytes`/`fromBytes` (and the mask
@@ -412,7 +420,11 @@ the generated IR itself.
 ## Reductions
 
 The reductions read the array's cells in one pass — `numeric.sum(a)` is
-kernels' own fold one layer down. Every float fold is THE order: cell 0
+kernels' own fold one layer down. The whole-array numeric family is
+`sum`/`product`/`min`/`max`/`mean`/`var`/`std`/`argmin`/`argmax`; the
+mask row's logical family is `any`/`all`/`countTrue` (with `notMask`
+the negation); every
+answer rides the row's accumulator law. Every float fold is THE order: cell 0
 through cell n-1, one IEEE operation per cell onto the running value,
 so each answer is one fixed bit pattern for one array under every
 build. The sequential spellings (`sumSequential`, `dotSequential`) are
@@ -696,7 +708,8 @@ refusal.
 only at run time — a file's header, a host's message. `AnyArray` holds
 one byte buffer, the shape and the row-major strides, the rank, and the
 dtype tag in the kernels' protocol encoding (the same encoding the
-tensor container writes; `widthOfTag`/`tagName` carry the table). The
+tensor container writes; `tagOf[T]()` names a row's tag and
+`widthOfTag`/`tagName` carry the table). The
 shape, strides, rank, cell count and bytes in and out are all available
 without knowing the dtype, and the views (`transpose`, `reshape`,
 `flatten`, `squeeze`, `expandDims`) are the same O(1) re-strides the
