@@ -1,0 +1,96 @@
+// title: A cooling plate — the Laplace stencil through ndarray
+
+// A thin metal plate sits on a burner: its burner edge holds at 100
+// degrees, its far edge rests against a chill at zero, and its two side
+// edges stay at the ambient twenty. Heat diffuses, and the settled state
+// is the Laplace answer — every interior cell the mean of its four
+// neighbours — so the program sweeps the grid until the largest
+// cell-to-cell change in a sweep drops under a tenth of a degree. The
+// ndarray package carries the whole story: the grid is one NdArray[f64],
+// the edges are bracket writes, the stencil is four bracket reads per
+// cell, and the settled interior is one bracket of ranges —
+// `plate[1..h-1, 1..w-1]`, an O(1) window over the same cells, zero
+// copied — whose mean the reduction family reads. Every ndarray call
+// answers a Result with the package's one error type, and main IS a
+// Result main, so `?` funnels a shape refusal straight to the failed
+// run; these shapes are built to agree, so the Ok path is the only one
+// the pinned grid ever takes.
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/fmt";
+
+// One table column: width six, one decimal, right-aligned, so 100.0 and
+// 8.5 line up under it.
+fn cellCol() -> fmt.Spec {
+  return fmt.Spec { width: 6, prec: 1, ..fmt.spec() };
+}
+
+// One row of the picture: the cells through the flat bracket, which
+// walks a handle's own row-major order — the row view's positions.
+fn rowText(row: array.NdArray[f64]) -> string {
+  let col = cellCol();
+  let mut out = "";
+  for j in 0..array.len(row) {
+    out += fmt.f64(row[j], col);
+  }
+  return out;
+}
+
+// The picture: the axis walk hands over each row as its own view — the
+// axis drops, the other axis keeps its stride — one line per row.
+fn printPlate(plate: array.NdArray[f64]) -> Result[unit, storage.NdError] {
+  for row in array.axisIter(plate, 0)? {
+    println(rowText(row));
+  }
+  return Ok(());
+}
+
+fn main() -> Result[i32, storage.NdError] {
+  // The grid: nine cells across, six down, every cell at the ambient
+  // twenty before the edges take theirs — the burner edge and the chill
+  // edge, written by bracket into the handle the binding owns.
+  let h = 6;
+  let w = 9;
+  let mut plate = array.filled(20.0, [h, w])?;
+  for j in 0..w {
+    plate[0, j] = 100.0;
+    plate[h - 1, j] = 0.0;
+  }
+  println("the plate at the start, burner edge first:");
+  printPlate(plate)?;
+
+  // The sweeps: each interior cell the mean of its four neighbours in
+  // the OLD plate — Jacobi's rule, so one sweep's answer cannot depend
+  // on the walk's order. The next state lands in a fresh copy, so the
+  // reads and the writes never share a buffer, and the largest absolute
+  // change rides the elementwise pair and the max fold.
+  let stepCol = fmt.Spec { width: 6, prec: 2, ..fmt.spec() };
+  let mut sweeps = 0;
+  let mut delta = 100.0;
+  while delta > 0.1 {
+    let mut next = array.copy(plate)?;
+    for i in 1..h - 1 {
+      for j in 1..w - 1 {
+        next[i, j] = 0.25 * (plate[i - 1, j] + plate[i + 1, j] + plate[i, j - 1] + plate[i, j + 1]);
+      }
+    }
+    let diff = numeric.abs(numeric.sub(next, plate)?)?;
+    delta = numeric.max(diff)?;
+    sweeps += 1;
+    plate = next;
+  }
+  println("settled after ${sweeps} sweeps, the largest last step ${fmt.f64(delta, stepCol)}");
+
+  // The settled interior: the bracket of ranges names exactly the cells
+  // the stencil owned, the two fixed edges dropped, and the reduction
+  // reads its mean straight off the window — no cell copied to ask.
+  let interior = plate[1..h - 1, 1..w - 1];
+  let mean = numeric.mean(interior)?;
+  println(
+    "the interior window holds ${array.len(interior)} cells, its mean ${fmt.f64(mean, stepCol)}",
+  );
+  println("the settled plate, burner edge first:");
+  printPlate(plate)?;
+  return Ok(0);
+}

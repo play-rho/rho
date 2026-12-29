@@ -1,5 +1,7 @@
 // title: Tuples and operators
 
+import "std/complex";
+
 struct Vec2 {
   x: i32,
   y: i32,
@@ -41,4 +43,14 @@ fn main() {
   // the literal it was built against.
   println("units ${units}, label ${label.len()}, prices ${total}");
   println("moved (${moved.x}, ${moved.y}), equal to (11, 22): ${same}");
+
+  // The dispatch is not limited to impls this file writes: a library's
+  // operators answer the same way. std/complex's binary64 pair is a
+  // value struct carrying the algebra — `*` is the four-product form,
+  // unary `-` negates componentwise, and multiply-by-the-conjugate
+  // cancels the imaginary part (25 + 0i, the modulus squared 5 * 5).
+  let z = complex.Complex128 { re: 3.0, im: 4.0 };
+  let w = z * z.conjugate();
+  println("z has |z| ${z.magnitude()}, arg ${z.argument()}");
+  println("z * conj(z) = ${w.re} + ${w.im}i");
 }

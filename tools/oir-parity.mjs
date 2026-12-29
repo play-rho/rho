@@ -5,9 +5,12 @@
  * and its module runs in-process (the `rho run` engine path: the CLI's
  * byte-exact WASI shim, the built-in clock, main() called directly),
  * judged against the RECORDED oracle face
- * (lab/results/oir-baseline-2026-12-29.json): the observable outputs
- * the flip-era green sweep recorded, re-taken on the cured tree after
- * the counting cures legitimately moved the none-level RC spelling —
+ * (lab/results/oir-baseline-2026-12-29-cures.json): the observable outputs
+ * the flip-era green sweep recorded, re-taken as the tree moved — after
+ * the counting cures legitimately moved the none-level RC spelling, and
+ * again after the day's backend cures and the facts-precision change
+ * legitimately moved the recorded module hashes (the predecessor file
+ * carries the supersededBy header) —
  * the `--baseline-out` mode re-records it off a green run only, and the
  * corpus compiles with a fixed display path so the checkout layout
  * never lands in the bytes. After the flip there is no live legacy
@@ -1439,7 +1442,7 @@ function writeRecord(path, { loadStart, loadEnd, all, programs, tally, kinds, ve
     date: new Date().toISOString().slice(0, 10),
     what: "the differential gate's post-flip sweep: the single pipeline (the flip left one optimizer, on the structured-SSA substrate) over the whole corpus at every opt level (speed, size, none) with SIMD on and off under Node's WebAssembly and wasmtime, every observable output held to the RECORDED legacy-oracle face (lab/results/oir-baseline-*.json), with the conversion census (zero declined functions) and the compile-time margin against the recorded legacy walls",
     adr: "spec/internals/optimization-ir.md (decision 4, the differential gate; the flip's law)",
-    runner: "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-29.json --record " + path,
+    runner: "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-29-cures.json --record " + path,
     verdict: diverged ? "RED — the gate broke" : "GREEN — every comparison agrees with the recorded oracle's face (or refuses identically under the named law)",
     pipeline: {
       the_pipeline: "one optimizer since the flip: the structured-SSA substrate's passes are the pipeline — the legacy pass files and the optPipeline engine switch are gone (the stale spellings refuse: tools/oir-flip pins, the CLI and manifest refusal pins)",

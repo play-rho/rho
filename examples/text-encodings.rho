@@ -9,17 +9,8 @@
 // a multibyte sequence in half, and the feed carries the pending bytes
 // across pushes, rejecting RFC 3629 violations with a reason and a
 // stream offset instead of ever emitting a corrupted character.
+import "std/io";
 import "std/text";
-
-// A chunk of `b`: the bytes the feed gets to see this push. The slice
-// carries the window; the copy is what the feed stores.
-fn take(b: Bytes, from: i32, n: i32) -> Bytes {
-  let mut out = Bytes.new();
-  for byte in b[from..from + n] {
-    out.push(byte);
-  }
-  out
-}
 
 fn main() {
   let s = "Café α😀42";
@@ -31,15 +22,17 @@ fn main() {
 
   // The wire copy of `s`, fed in two pushes with the first one ending
   // MID-SEQUENCE (byte 3 is the first half of é's two-byte spelling).
+  // Each chunk is io.slice — a fresh copy of the byte window, because
+  // the feed stores what it is given and a view is not memory it owns.
   // Push one completes only C, a, f — é waits in the feed — and push
   // two finishes it plus everything after: 3 + 6, the same nine code
   // points a one-shot decode would give, split across chunk boundaries
   // wherever they happen to fall.
   let wire = s.intoBytes();
   let mut feed = text.utf8FeedNew();
-  let p1 = feed.push(take(wire, 0, 4));
+  let p1 = feed.push(io.slice(wire, 0, 4));
   feed = p1.feed;
-  let p2 = feed.push(take(wire, 4, wire.len() - 4));
+  let p2 = feed.push(io.slice(wire, 4, wire.len() - 4));
   feed = p2.feed;
   let got1 = p1.cps.len();
   let got2 = p2.cps.len();

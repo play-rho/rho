@@ -483,15 +483,26 @@ fn main() -> i32 {
   return total - 12;
 }
 `, "", 0],
-  // The capacity claim made observable: preallocating 200k appends costs
-  // materially fewer memory pages than growing from the 8-byte starter
-  // (doubling reallocates ~15 times and briefly holds old + new buffers;
-  // the preallocated form touches one buffer). A red here means the
-  // reservation stopped being honored by the growth path.
+  // The capacity claim made observable: preallocating the append target
+  // costs materially fewer memory pages than growing it from the 8-byte
+  // starter. The measured face moved twice: the grow-to-class cap fill
+  // (the string lever's law generalized to the array buffers) replaced the
+  // doubling chain's one-class-per-step ladder, and the growth path learned
+  // to extend a buffer IN PLACE when the space after it is free — so when
+  // the buffer is the program's own allocation the two forms became
+  // page-identical (both file one allocation and end at the same pages at
+  // every scale this claim measured: 200k, 1 MiB, 4 MiB, 8 MiB, beside a
+  // live filler included). The reservation's page face lives where the
+  // growth ladder's cost is real: a reserved SOURCE array beside the buffer
+  // being copied out (the stored-block writer's own shape at this scale) —
+  // there the growing form pays the class ladder's old + new holds (19
+  // pages measured) while the reserved form touches one buffer (13 pages),
+  // delta 6 with the threshold at 4. A red here means the reservation
+  // stopped being honored — the reserved form paying the growth ladder too.
   ["bytes/new-cap-page-claim",
-    'fn main() -> i32 {\n  let mut b: Bytes = Bytes.new();\n  let mut i = 0;\n  while i < 200000 {\n    b.push(65);\n    i += 1;\n  }\n  return b.len();\n}\n',
+    'fn main() -> i32 {\n  let mut data: Bytes = Bytes.new(200000);\n  let mut i = 0;\n  while i < 200000 {\n    data.push(i & 255);\n    i += 1;\n  }\n  let mut out: Bytes = Bytes.new();\n  let mut off = 0;\n  while off < 200000 {\n    let room = 200000 - off;\n    let chunk = if room > 65535 { 65535 } else { room };\n    out.push(1);\n    out.push(chunk & 0xFF);\n    out.push(chunk >> 8 & 0xFF);\n    let nl = chunk ^ 0xFFFF;\n    out.push(nl & 0xFF);\n    out.push(nl >> 8 & 0xFF);\n    let mut i = 0;\n    while i < chunk {\n      out.push(data[off + i]);\n      i += 1;\n    }\n    off += chunk;\n  }\n  return out.len();\n}\n',
     "PAGES",
-    { preallocated: 'fn main() -> i32 {\n  let mut b: Bytes = Bytes.new(200000);\n  let mut i = 0;\n  while i < 200000 {\n    b.push(65);\n    i += 1;\n  }\n  return b.len();\n}\n',
+    { preallocated: 'fn main() -> i32 {\n  let mut data: Bytes = Bytes.new(200000);\n  let mut i = 0;\n  while i < 200000 {\n    data.push(i & 255);\n    i += 1;\n  }\n  let mut out: Bytes = Bytes.new(200000 + 5 * ((200000 + 65534) / 65535 + 1));\n  let mut off = 0;\n  while off < 200000 {\n    let room = 200000 - off;\n    let chunk = if room > 65535 { 65535 } else { room };\n    out.push(1);\n    out.push(chunk & 0xFF);\n    out.push(chunk >> 8 & 0xFF);\n    let nl = chunk ^ 0xFFFF;\n    out.push(nl & 0xFF);\n    out.push(nl >> 8 & 0xFF);\n    let mut i = 0;\n    while i < chunk {\n      out.push(data[off + i]);\n      i += 1;\n    }\n    off += chunk;\n  }\n  return out.len();\n}\n',
       minPageDelta: 4 }],
   // The deflateStoreRaw page claim: std's stored-block writer knows its
   // exact output size before the loop (5 header bytes per 65535-byte chunk,

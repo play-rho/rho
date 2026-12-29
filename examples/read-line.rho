@@ -2,24 +2,16 @@
 
 // `readLine()` answers one line of stdin without its newline as Some, and
 // None exactly at end of input — the empty line is Some(""), never
-// confused with the end. This run had no input piped in, so the first call
-// already saw end of input and the counts stay 0.
+// confused with the end. The read loop is `while let Some(line) =
+// readLine()`: the pattern only re-runs while the answer is Some, so the
+// None IS the loop's exit, no flag to carry. This run had no input piped
+// in, so the first call already saw end of input and the counts stay 0.
 fn main() {
   let mut lines = 0;
   let mut bytes = 0;
-  let mut done = false;
-  while done == false {
-    let line = match readLine() {
-      Some(l) => l,
-      None => {
-        done = true;
-        ""
-      },
-    };
-    if done == false {
-      lines += 1;
-      bytes += line.len();
-    }
+  while let Some(line) = readLine() {
+    lines += 1;
+    bytes += line.len();
   }
   println("${lines} lines, ${bytes} bytes");
 }

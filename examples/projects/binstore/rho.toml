@@ -13,3 +13,8 @@ version = "0.1.0"
 
 [dependencies]
 binlib = "vendor/binlib"
+# The suite (and main's fmt reads) import std units, so the manifest
+# declares the std package like every other example project's: the CLI
+# resolves it from the workspace's node_modules, which the root
+# `pnpm install` provides.
+std = { package = "@play-rho/std", version = "^0.1.0" }
