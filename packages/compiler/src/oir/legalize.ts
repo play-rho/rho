@@ -25,6 +25,7 @@
  */
 
 import type { IrInstr, IrLocal, IrFunc } from "../ir.js";
+import type { WasmVal } from "../types.js";
 import { OirBail } from "./form.js";
 import type { OirBlock, OirEdge, OirEnter, OirFunc, OirInstr, OirValue } from "./form.js";
 import { loopTreeOf } from "./looptree.js";
@@ -205,7 +206,23 @@ export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFun
     }
   }
   homePrefix = bodyHomes;
-  const body = matChain(oir, oir.entryChain);
+  /** The edge-store collision temps' allocator: one fresh scalar row per
+   * clobbered source row, appended in position == index order (the table
+   * invariant every emit-side heuristic reads). The temps are true
+   * write-once plumbing — the cloning passes may rename them per copy. */
+  const edgeTemps = (wasm: WasmVal): number => {
+    const index = locals.length;
+    locals.push({
+      index,
+      type: { kind: "prim", name: wasm, wasm, heap: false },
+      wasm,
+      heap: false,
+      isParam: false,
+      isTemp: true,
+    });
+    return index;
+  };
+  const body = matChain(oir, oir.entryChain, edgeTemps);
   homePrefix = undefined;
   return { body: [...entryHomes, ...body], locals };
 }
@@ -380,18 +397,49 @@ function tryEarlyStore(edge: OirEdge, p: OirValue, arg: OirValue): { def: OirIns
  * recovery reads it zero-init and hands the read across the next join,
  * and an unmarked skip turned the hand-off into a zero the first
  * round-trip never spelled. */
-function emitEdgeStores(edge: OirEdge, out: IrInstr[], skipEarly?: Set<OirValue>): void {
+function emitEdgeStores(edge: OirEdge, out: IrInstr[], skipEarly: Set<OirValue> | undefined, temps: ((wasm: WasmVal) => number) | undefined): void {
+  /** The hand-offs this edge spells, in spelling order: the argument
+   * stores first (argument order), then the brk carriers' spills. */
+  const spelled: { dst: number; src: number; wasm: WasmVal; heap: boolean }[] = [];
   for (let i = 0; i < edge.succ.params.length; i++) {
     const p = edge.succ.params[i]!;
     const arg = edge.args[i]!;
     if (arg === p || arg.slot === p.slot) continue; // the identity hand-off stores nothing
     if (arg.kind === "undef" && arg.zeroInit !== true) continue; // the declared-uninit slot stores nothing
     if (skipEarly?.has(arg)) continue; // the early store spelled it in the block's stream
-    out.push({ k: "storeLocal", dst: p.slot, src: arg.slot, wasm: p.type });
+    spelled.push({ dst: p.slot, src: arg.slot, wasm: p.type, heap: p.heap || arg.heap });
   }
   for (const s of edge.spill ?? []) {
     if (s.src.kind === "undef" && s.src.zeroInit !== true) continue;
-    out.push({ k: "storeLocal", dst: s.dst.slot, src: s.src.slot, wasm: s.dst.type });
+    spelled.push({ dst: s.dst.slot, src: s.src.slot, wasm: s.dst.type, heap: s.dst.heap || s.src.heap });
+  }
+  /** A hand-off whose SOURCE row another hand-off on this same edge
+   * writes must read the row before that store clobbers it — the store
+   * spells against rows, so `n ← n - 1` followed by `acc ← n` (the tail
+   * call's rebind, the second hand-off's value BEING the loop's own n)
+   * would read the updated row and hand the new value where the source
+   * program passed the old one. The direct and early stores refuse this
+   * shape at their span law (a foreign hand-off naming the carried row),
+   * so the hazard is the plain spelling's own order: the source row
+   * loads into a fresh scalar temp before ANY store on this edge spells,
+   * and the hand-off stores from the temp. Heap carriers keep the
+   * row-read spelling whole (their move law spells against rows, and a
+   * heap value never dissolves into a param-kind hand-off — its plumbing
+   * materializes, so its edge argument rides a temp row already). */
+  const dstRows = new Set<number>(spelled.map((s) => s.dst));
+  const tempOf = new Map<number, number>();
+  if (temps !== undefined) {
+    for (const s of spelled) {
+      if (s.heap) continue;
+      if (!dstRows.has(s.src) || tempOf.has(s.src)) continue;
+      tempOf.set(s.src, temps(s.wasm));
+    }
+    for (const [row, temp] of tempOf) {
+      out.push({ k: "loadLocal", dst: temp, src: row, wasm: spelled.find((s) => s.src === row)!.wasm });
+    }
+  }
+  for (const s of spelled) {
+    out.push({ k: "storeLocal", dst: s.dst, src: tempOf.get(s.src) ?? s.src, wasm: s.wasm });
   }
 }
 
@@ -509,7 +557,7 @@ interface MatJob {
   pending: { node: IrInstr; slot: (arr: IrInstr[]) => void } | null;
 }
 
-function matChain(oir: OirFunc, chain: OirBlock[]): IrInstr[] {
+function matChain(oir: OirFunc, chain: OirBlock[], temps?: (wasm: WasmVal) => number): IrInstr[] {
   const out: IrInstr[] = [];
   const stack: MatJob[] = [{ blocks: chain, idx: 0, out, skipLastTerm: false, pending: null }];
   while (stack.length > 0) {
@@ -529,7 +577,7 @@ function matChain(oir: OirFunc, chain: OirBlock[]): IrInstr[] {
     }
     const b = fr.blocks[fr.idx++]!;
     const isLast = fr.idx === fr.blocks.length;
-    matBlockInto(oir, b, fr, isLast && fr.skipLastTerm, stack);
+    matBlockInto(oir, b, fr, isLast && fr.skipLastTerm, stack, temps);
   }
   return out;
 }
@@ -544,6 +592,7 @@ function matBlockInto(
   fr: MatJob,
   skipTerm: boolean,
   stack: MatJob[],
+  temps?: (wasm: WasmVal) => number,
 ): void {
   const out = fr.out;
   const t0 = b.term;
@@ -583,9 +632,9 @@ function matBlockInto(
       // inside the construct's emission (the while's carrier rows'
       // initial values spell right before the node — once, not per
       // iteration); every other edge stores right here.
-      if (t0.enter === undefined) emitEdgeStores(t0.edge, out, earlyArgs);
+      if (t0.enter === undefined) emitEdgeStores(t0.edge, out, earlyArgs, temps);
       if (t0.enter?.kind === "while") {
-        emitEdgeStores(t0.edge, out);
+        emitEdgeStores(t0.edge, out, undefined, temps);
         const condOut: IrInstr[] = [];
         const bodyOut: IrInstr[] = [];
         const node = emitWhileNode(t0.enter, condOut, bodyOut);
