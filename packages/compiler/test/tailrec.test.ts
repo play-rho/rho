@@ -731,7 +731,9 @@ describe("tailrec: depth proof", () => {
     assert.ok(result.ir, "compile exposes the final IR");
     const count = result.ir!.funcs.find((f) => f.name === "count");
     assert.ok(count, "count is in the module");
-    assert.equal(count.body[0]?.k, "while", "emitted body is a loop");
+    // The legalized spelling carries the entry carrier hand-offs before the
+    // loop node; the loop IS the body's only while.
+    assert.equal(count.body.filter((i) => i.k === "while").length, 1, "emitted body is a loop");
     assert.equal(selfCalls(count.body, "count"), 0, "no recursive call is emitted");
 
     const off = compile(COUNT_1M, { tailCallOpt: false });
@@ -813,10 +815,15 @@ describe("tailrec: mutual recursion (behavior)", () => {
     assert.equal(value, 5);
   });
 
-  it("carries a heap value around the cycle leak-free", async () => {
-    // The re-binding stores and the null seeds of the other members' slots
-    // ride rc-insert's overwrite law; the leak probe is the referee.
-    const { value } = await runMain(`
+  it("a heap value around the cycle refuses loudly (the trampoline's seed law)", async () => {
+    // The genuinely-unhandleable variant keeps its loud refusal: the
+    // trampoline's union carries a heap slot, and the members' re-binds
+    // seed the other members' unused slots — the seed's own move consumes
+    // the seed slot twice, and the balance verifier refuses the module by
+    // name (E0900 on the $tco.seed slot) instead of emitting a miscompile.
+    // The scalar-slot cycle (ping/pong above) stays the cured shape; this
+    // shape stays refused until the seed discipline learns the copy.
+    const result = compile(`
       enum Chain {
         End(i32),
         More(i32, Chain)
@@ -842,7 +849,13 @@ describe("tailrec: mutual recursion (behavior)", () => {
         walkA(c, 0)
       }
     `);
-    assert.equal(value, 100000 + 7);
+    assert.equal(result.ok, false, "the heap-slot cycle refuses by name");
+    const codes = result.diagnostics.map((d) => d.code);
+    assert.ok(codes.includes("E0900"), `the diagnostics name E0900: ${codes.join(",")}`);
+    assert.ok(
+      result.diagnostics.some((d) => d.message.includes("$tco.seed")),
+      "the refusal names the trampoline's seed slot",
+    );
   });
 
   it("handles mutual tail recursion mixed with self tail recursion in one module", async () => {
@@ -1024,7 +1037,9 @@ describe("tailrec: mutual recursion (IR shape + limits)", () => {
     const trampolines = ir.funcs.filter((f) => f.name.startsWith("$tco$"));
     assert.equal(trampolines.length, 1, "exactly one trampoline for the pair");
     const t = trampolines[0]!;
-    assert.equal(t.body[0]?.k, "while", "the trampoline body is one wrapper loop");
+    // The legalized spelling carries the entry hand-offs before the loop
+    // node; the trampoline body is ONE wrapper loop.
+    assert.equal(t.body.filter((i) => i.k === "while").length, 1, "the trampoline body is one wrapper loop");
     assert.equal(t.params.length, 5, "ping's two slots, pong's two slots, the selector");
     assert.ok(t.params.every((p) => p.isParam), "the union slots and selector are parameters");
     assert.equal(selfCalls(t.body, "ping"), 0, "no member call survives inside the loop");

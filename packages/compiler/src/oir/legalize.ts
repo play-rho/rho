@@ -25,6 +25,7 @@
  */
 
 import type { IrInstr, IrLocal, IrFunc } from "../ir.js";
+import type { WasmVal } from "../types.js";
 import { OirBail } from "./form.js";
 import type { OirBlock, OirEdge, OirEnter, OirFunc, OirInstr, OirValue } from "./form.js";
 import { loopTreeOf } from "./looptree.js";
@@ -205,7 +206,7 @@ export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFun
     }
   }
   homePrefix = bodyHomes;
-  const body = matChain(oir, oir.entryChain);
+  const body = matChain(oir, oir.entryChain, { locals, localOf });
   homePrefix = undefined;
   return { body: [...entryHomes, ...body], locals };
 }
@@ -380,18 +381,65 @@ function tryEarlyStore(edge: OirEdge, p: OirValue, arg: OirValue): { def: OirIns
  * recovery reads it zero-init and hands the read across the next join,
  * and an unmarked skip turned the hand-off into a zero the first
  * round-trip never spelled. */
-function emitEdgeStores(edge: OirEdge, out: IrInstr[], skipEarly?: Set<OirValue>): void {
+function emitEdgeStores(
+  edge: OirEdge,
+  out: IrInstr[],
+  rows: { locals: IrLocal[]; localOf: Map<number, IrLocal> },
+  skipEarly?: Set<OirValue>,
+): void {
+  // The planned store sequence, params then spills. The reorder hazard is
+  // load-bearing here: a store whose DESTINATION row names a LATER store's
+  // SOURCE row hands that later store the new value — the source's SSA row
+  // is the carrier row itself (the copy's dissolution put the value's
+  // identity on the row the sibling hand-off overwrites), so the later
+  // store would read the sibling's result, not the value the form named.
+  // `f(n - 1, n)`'s trampoline spelled exactly this: the n carrier's store
+  // preceded the acc store whose source row WAS the n carrier, and the
+  // loop answered the step for the accumulator. The cure materializes each
+  // hazard source into a fresh row before the whole sequence runs — the
+  // pre-sequence point still holds every source value (nothing in the
+  // sequence has written yet), so the copy is the value the SSA row named.
+  // The direct and early hand-off stores cannot reach this: their span law
+  // refuses any other edge argument or spill naming the carried row.
+  interface PlannedStore {
+    dst: number;
+    src: number;
+    wasm: WasmVal;
+  }
+  const planned: PlannedStore[] = [];
   for (let i = 0; i < edge.succ.params.length; i++) {
     const p = edge.succ.params[i]!;
     const arg = edge.args[i]!;
     if (arg === p || arg.slot === p.slot) continue; // the identity hand-off stores nothing
     if (arg.kind === "undef" && arg.zeroInit !== true) continue; // the declared-uninit slot stores nothing
     if (skipEarly?.has(arg)) continue; // the early store spelled it in the block's stream
-    out.push({ k: "storeLocal", dst: p.slot, src: arg.slot, wasm: p.type });
+    planned.push({ dst: p.slot, src: arg.slot, wasm: p.type });
   }
   for (const s of edge.spill ?? []) {
     if (s.src.kind === "undef" && s.src.zeroInit !== true) continue;
-    out.push({ k: "storeLocal", dst: s.dst.slot, src: s.src.slot, wasm: s.dst.type });
+    planned.push({ dst: s.dst.slot, src: s.src.slot, wasm: s.dst.type });
+  }
+  const seenWrites = new Set<number>();
+  const hazards = new Set<number>();
+  for (const s of planned) {
+    if (seenWrites.has(s.src)) hazards.add(s.src);
+    seenWrites.add(s.dst);
+  }
+  const hazardCopy = new Map<number, number>();
+  for (const row of hazards) {
+    // The row's facts: an original row reads the function table, a minted
+    // carrier row reads this materialization's own slice (the carriers
+    // pushed above carry their facts in place).
+    const from = rows.locals.find((l) => l.index === row) ?? rows.localOf.get(row);
+    if (from === undefined) throw new OirBail("edge-hazard-no-row", `hand-off source slot ${row} has no local table row`);
+    if (from.wasm === "none") throw new OirBail("edge-hazard-none-row", `hand-off source slot ${row} carries no value`);
+    const fresh = rows.locals.length;
+    rows.locals.push({ ...from, index: fresh });
+    hazardCopy.set(row, fresh);
+    out.push({ k: "loadLocal", dst: fresh, src: row, wasm: from.wasm });
+  }
+  for (const s of planned) {
+    out.push({ k: "storeLocal", dst: s.dst, src: hazardCopy.get(s.src) ?? s.src, wasm: s.wasm });
   }
 }
 
@@ -509,7 +557,11 @@ interface MatJob {
   pending: { node: IrInstr; slot: (arr: IrInstr[]) => void } | null;
 }
 
-function matChain(oir: OirFunc, chain: OirBlock[]): IrInstr[] {
+function matChain(
+  oir: OirFunc,
+  chain: OirBlock[],
+  rows: { locals: IrLocal[]; localOf: Map<number, IrLocal> },
+): IrInstr[] {
   const out: IrInstr[] = [];
   const stack: MatJob[] = [{ blocks: chain, idx: 0, out, skipLastTerm: false, pending: null }];
   while (stack.length > 0) {
@@ -529,7 +581,7 @@ function matChain(oir: OirFunc, chain: OirBlock[]): IrInstr[] {
     }
     const b = fr.blocks[fr.idx++]!;
     const isLast = fr.idx === fr.blocks.length;
-    matBlockInto(oir, b, fr, isLast && fr.skipLastTerm, stack);
+    matBlockInto(oir, b, fr, isLast && fr.skipLastTerm, stack, rows);
   }
   return out;
 }
@@ -544,6 +596,7 @@ function matBlockInto(
   fr: MatJob,
   skipTerm: boolean,
   stack: MatJob[],
+  rows: { locals: IrLocal[]; localOf: Map<number, IrLocal> },
 ): void {
   const out = fr.out;
   const t0 = b.term;
@@ -583,9 +636,9 @@ function matBlockInto(
       // inside the construct's emission (the while's carrier rows'
       // initial values spell right before the node — once, not per
       // iteration); every other edge stores right here.
-      if (t0.enter === undefined) emitEdgeStores(t0.edge, out, earlyArgs);
+      if (t0.enter === undefined) emitEdgeStores(t0.edge, out, rows, earlyArgs);
       if (t0.enter?.kind === "while") {
-        emitEdgeStores(t0.edge, out);
+        emitEdgeStores(t0.edge, out, rows);
         const condOut: IrInstr[] = [];
         const bodyOut: IrInstr[] = [];
         const node = emitWhileNode(t0.enter, condOut, bodyOut);
