@@ -16699,9 +16699,8 @@ pub fn isWideChar(c: char) -> bool {
 ///
 /// Prints `3`, `3`, then `0`.
 pub fn columnWidth(s: string) -> i32 {
-  let cs = s.chars();
   let mut n = 0;
-  for c in cs {
+  for c in s {
     n += if rangesAt(WIDE, c as i32) == 1 {
       2
     } else {

@@ -176,9 +176,8 @@ pub fn levelParse(s: string) -> Option[Level] {
 // The folded lowercase form of `s` — ASCII letters only fold, every other
 // character rides unchanged (the byte-law fold, no locale).
 fn foldAscii(s: string) -> string {
-  let cs = s.chars();
   let mut out = "";
-  for c in cs {
+  for c in s {
     if c >= 'A' && c <= 'Z' {
       let lower: char = (c as i32 + 32) as byte as char;
       out += "${lower}";

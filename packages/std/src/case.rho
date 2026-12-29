@@ -894,7 +894,6 @@ fn find(keys: Array[i32], cp: i32) -> i32 {
 ///
 /// Prints `Ω Ω Я Ж`, then `STRAßE` — ß passes through untouched.
 pub fn upper(s: string) -> string {
-  let cs = s.chars();
   let mut out = "";
   let keys = UP_KEYS;
   let vals = UP_VALS;
@@ -903,7 +902,7 @@ pub fn upper(s: string) -> string {
   // `vals.substring(idx, idx + 1)` would re-snapshot the whole table for
   // every mapped character — quadratic over the run.
   let vc = vals.chars();
-  for c in cs {
+  for c in s {
     let v = c as i32;
     if v >= 0x61 && v <= 0x7A {
       out += "${(v - 32) as byte as char}";
@@ -952,14 +951,13 @@ pub fn upper(s: string) -> string {
 ///
 /// Prints `ÿ ω ж я`, then `i`.
 pub fn lower(s: string) -> string {
-  let cs = s.chars();
   let mut out = "";
   let keys = LOW_KEYS;
   let vals = LOW_VALS;
   // The value table decoded ONCE — upper's own law (the per-character
   // substring would re-snapshot the whole table per mapped character).
   let vc = vals.chars();
-  for c in cs {
+  for c in s {
     let v = c as i32;
     if v >= 0x41 && v <= 0x5A {
       out += "${(v + 32) as byte as char}";
