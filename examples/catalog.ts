@@ -312,6 +312,14 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
       zh: "路由台账：一次调用完成的计数读取",
     },
   },
+  {
+    file: "undo-journal.rho",
+    group: "collections",
+    title: {
+      en: "The undo journal — a history replayed newest first",
+      zh: "撤销日志：从新到旧回放的历史",
+    },
+  },
   // text
   {
     file: "strings.rho",

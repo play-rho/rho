@@ -1,0 +1,139 @@
+// title: The undo journal — a history replayed newest first
+
+// A text draft is a stack of edits, and undo is the stack's own walk:
+// the last edit in is the first edit out, so rolling back reads the
+// journal newest first — `(0..undone).rev()`, the descending walk a
+// range carries for exactly this kind of reason — while redo replays
+// the same slice forward again. The journal stores enough to invert
+// itself: every edit names its row AND the text it put there or cut
+// away, so the undo is a pure mirror of the apply — a put undone is
+// the cut at the same row, a cut undone is the put of the text it
+// kept. The history panel reads the whole journal the same descending
+// way, newest at the top, and the document itself is an array of
+// lines spliced by rebuild — the only loops the program needs beside
+// those two walks.
+
+enum Edit {
+  Put(i32, string),
+  Del(i32, string),
+}
+
+// The document with `line` spliced in at row `at`: the lines before,
+// the new line, the lines after — a fresh array each time, so the
+// journal's undo steps never fight over one buffer.
+fn insertLine(doc: Array[string], at: i32, line: string) -> Array[string] {
+  let mut out: Array[string] = Array.new();
+  let mut k = 0;
+  while k < doc.len() {
+    if k == at {
+      out.push(line);
+    }
+    out.push(doc[k]);
+    k += 1;
+  }
+  if at == doc.len() {
+    out.push(line);
+  }
+  return out;
+}
+
+// The document without row `at`: everything else keeps its order.
+fn removeLine(doc: Array[string], at: i32) -> Array[string] {
+  let mut out: Array[string] = Array.new();
+  let mut k = 0;
+  while k < doc.len() {
+    if k != at {
+      out.push(doc[k]);
+    }
+    k += 1;
+  }
+  return out;
+}
+
+// One edit's effect on the document: the put splices its line in, the
+// cut takes the row out (the text rides along in the journal).
+fn applyEdit(doc: Array[string], e: Edit) -> Array[string] {
+  return match e {
+    Edit.Put(at, line) => insertLine(doc, at, line),
+    Edit.Del(at, _) => removeLine(doc, at),
+  };
+}
+
+// The undo mirror: the same two edits read the other way round, so
+// applying `revertEdit` where `applyEdit` ran restores the earlier
+// document exactly.
+fn revertEdit(doc: Array[string], e: Edit) -> Array[string] {
+  return match e {
+    Edit.Put(at, _) => removeLine(doc, at),
+    Edit.Del(at, line) => insertLine(doc, at, line),
+  };
+}
+
+// One edit for the transcript, rows counted from one the way an
+// editor's status bar shows them.
+fn describe(e: Edit) -> string {
+  return match e {
+    Edit.Put(at, line) => "put \"${line}\" at ${at + 1}",
+    Edit.Del(at, line) => "cut \"${line}\" at ${at + 1}",
+  };
+}
+
+// The draft as an editor pane shows it: numbered lines.
+fn showDoc(doc: Array[string]) -> string {
+  let mut out = "";
+  let mut k = 0;
+  while k < doc.len() {
+    out += "  ${k + 1} | ${doc[k]}\n";
+    k += 1;
+  }
+  return out;
+}
+
+fn main() {
+  // Five edits build the draft — the fourth cuts a line the fifth
+  // replaces with a sharper one, so the undo has real work to mirror.
+  let journal: Array[Edit] = [
+    Edit.Put(0, "shuffle the deck"),
+    Edit.Put(1, "deal the cards"),
+    Edit.Put(2, "turn one up"),
+    Edit.Del(1, "deal the cards"),
+    Edit.Put(1, "deal the cards face up"),
+  ];
+
+  // The history panel: the whole journal, newest at the top — the
+  // descending walk again, the panel's own reading order.
+  println("the journal, newest first:");
+  for k in (0..journal.len()).rev() {
+    println("  ${k + 1}. ${describe(journal[k])}");
+  }
+
+  let mut doc: Array[string] = Array.new();
+  for e in journal {
+    doc = applyEdit(doc, e);
+  }
+  println("the draft after ${journal.len()} edits:");
+  print(showDoc(doc));
+
+  // The undo: the last two edits rolled back newest first — the LIFO
+  // order is the problem's own, not the loop's taste.
+  let undone = 2;
+  println("rolling the last ${undone} back:");
+  for k in (0..undone).rev() {
+    let row = journal.len() - undone + k;
+    doc = revertEdit(doc, journal[row]);
+    println("  undo edit ${row + 1}: ${describe(journal[row])}");
+  }
+  println("the draft unwound:");
+  print(showDoc(doc));
+
+  // The redo: the same slice replayed forward, the ascending walk —
+  // and the draft lands back where the five edits left it.
+  println("playing them forward again:");
+  for k in 0..undone {
+    let row = journal.len() - undone + k;
+    doc = applyEdit(doc, journal[row]);
+    println("  redo edit ${row + 1}: ${describe(journal[row])}");
+  }
+  println("the draft restored:");
+  print(showDoc(doc));
+}

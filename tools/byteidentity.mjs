@@ -54,6 +54,7 @@ const EXAMPLES = [
   "mlp-xor", // the float kernels: loops over f32 math
   "heat-plate", // the ndarray stencil: f64 sweeps over generic handles
   "grain-filter", // the ndarray median stencil: per-cell two-axis windows through sort
+  "undo-journal", // enum edits and the rev() LIFO walks over an array of lines
   "arc-dial", // the RC-heavy showcase: every borrow pass's food
 ];
 

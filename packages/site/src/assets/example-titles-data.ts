@@ -58,6 +58,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "collection-literals.rho": { en: "Collection literals", zh: "集合字面量" },
   "sets-bytes-maps.rho": { en: "Sets, bytes and map snapshots", zh: "集合、字节与 Map 快照" },
   "route-ledger.rho": { en: "The route ledger — counting reads in one call", zh: "路由台账：一次调用完成的计数读取" },
+  "undo-journal.rho": { en: "The undo journal — a history replayed newest first", zh: "撤销日志：从新到旧回放的历史" },
   "strings.rho": { en: "Strings, character by character", zh: "逐个字符处理字符串" },
   "lazy-views.rho": { en: "Lazy views — one pass per question", zh: "惰性视图：每个问题一次遍历" },
   "case-map.rho": { en: "Case mapping — one sentence from Latin-1 accents to Cyrillic", zh: "大小写映射：一句话从拉丁文重音到西里尔字母" },
