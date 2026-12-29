@@ -298,6 +298,26 @@ async function takeCensus(rows) {
   for (const row of rows) {
     index += 1;
     const id = rowId(row);
+    // The pending rows (the threads arms' shapes, table-threads.mjs):
+    // recorded with their marker and an empty sizes block — a named
+    // absence the contract carries as verdict "unmeasured", never a
+    // measured nothing.
+    if (row.pendingArms) {
+      rowsOut[id] = {
+        family: row.family,
+        module: row.module,
+        op: row.op,
+        dtype: row.dtype,
+        class: row.class,
+        bound: row.bound,
+        floors: row.floors,
+        pendingArms: row.pendingArms,
+        ...(row.note !== undefined ? { note: row.note } : {}),
+        sizes: {},
+      };
+      console.log(`[${index}/${rows.length}] ${id}: PENDING — ${row.pendingArms}`);
+      continue;
+    }
     const sizes = {};
     const shapes = [...bulkShapes(row), ...extraShapes(row, SWEEP)];
     for (const shape of shapes) {
@@ -646,6 +666,7 @@ function sortOrder(entry) {
 function collectVecRemarks(rows) {
   const map = new Map();
   for (const row of rows) {
+    if (!row.driver) continue; // the pending rows carry no driver to report on
     for (const shape of bulkShapes(row)) {
       const sizeKey = sizeKeyOf(shape);
       const source = plainDriverSource({

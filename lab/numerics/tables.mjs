@@ -209,7 +209,21 @@ export function renderPackage(contract, record, spec) {
       continue;
     }
     for (const [module, rows] of mods) {
-      lines.push(...moduleTable(module, rows));
+      // The pending rows (verdict "unmeasured" — the threads arms'
+      // shapes) render as named pending lines, never as empty tables:
+      // a row whose arms have not landed states exactly that.
+      const measured = rows.filter(([, r]) => r.verdict !== "unmeasured");
+      const pending = rows.filter(([, r]) => r.verdict === "unmeasured");
+      if (measured.length > 0) {
+        lines.push(...moduleTable(module, measured));
+      }
+      for (const [id] of pending) {
+        const why = record.rows?.[id]?.pendingArms ?? "the row's arms have not landed";
+        lines.push(`- \`${id}\` — pending: ${why}`);
+      }
+      if (measured.length === 0 && pending.length > 0) {
+        lines.push("");
+      }
     }
   }
   return `${BEGIN} (regenerate: \`node lab/numerics/tables.mjs\`; drift guard: \`tools/readme-tables.test.mjs\` — never hand-edit between the markers) -->\n\n${lines.join("\n")}\n${END}`;

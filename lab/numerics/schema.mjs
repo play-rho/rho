@@ -130,6 +130,7 @@ export const SMALL_ARRAY_MULTIPLES = {
   conversion: 3.0,
   quant: 3.0,
   matmul: 2.0,
+  gemm: 2.0,
   convolution: 2.0,
   fft: 2.0,
   linalg: 2.0,
@@ -356,11 +357,17 @@ export function buildContract(rows) {
       op: row.op,
       dtype: row.dtype,
       class: row.class,
-      verdict: Object.values(floors).every((f) => !f.promise || f.verdict === "holds")
-        ? "promise-holds"
-        : "promise-miss",
+      // An empty floors block is never a pass: the pending rows (the
+      // threads arms' shapes, `pendingArms` on the table row) land
+      // unmeasured and say so — "promise-holds" on no readings would be
+      // a verdict nobody earned.
+      verdict: Object.keys(floors).length === 0
+        ? "unmeasured"
+        : Object.values(floors).every((f) => !f.promise || f.verdict === "holds")
+          ? "promise-holds"
+          : "promise-miss",
       floors,
-      ...(row.note !== undefined ? { note: row.note } : {}),
+      ...(row.note !== undefined ? { note } : {}),
     };
   }
   return { table, unfiledMisses, gapToRows };

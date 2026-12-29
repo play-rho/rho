@@ -734,12 +734,15 @@ floatClosures({ module: "kernels/vectorf32", prefix: "vectorf32", ty: F32, small
 
 // The media (bytes/gemm/conv/fft), dense (ndarray), cmath (the complex
 // rows' kernels), convert (the storage conversions), mixed (the
-// mixed-precision gemm band) and sort rows register into the shared ROWS
-// registry by their import's side effects; this import composes the full
-// table and the module re-exports the base.
+// mixed-precision gemm band), sort, reduce (the blocked-order reduction
+// family) and threads (the pending threads-path rows) register into the
+// shared ROWS registry by their import's side effects; this import
+// composes the full table and the module re-exports the base.
 import "./table-media.mjs";
 import "./table-dense.mjs";
 import "./table-cmath.mjs";
 import "./table-convert.mjs";
 import "./table-mixed.mjs";
 import "./table-sort.mjs";
+import "./table-reduce.mjs";
+import "./table-threads.mjs";
