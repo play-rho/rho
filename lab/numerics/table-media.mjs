@@ -613,6 +613,10 @@ matmulRow({
   op: "matmulIntoF32",
   call: "gemm.matmulIntoF32(z, a, b, m, k, n)",
   kind: "unit",
+  // The f32 gemm is the mixed-precision fraction's baseline: it rides the
+  // gemm-class extras (the 128 cube both engines, the 8 cube) so the
+  // mixed rows' fraction joins exist at every shape both sides measure.
+  smalls: true,
   rust: { export: "matmul_f32_timed", shape: (cfg) => [cfg.reps, cfg.m, cfg.k, cfg.n] },
 });
 matmulRow({
