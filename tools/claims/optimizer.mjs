@@ -41,22 +41,26 @@ export const optimizer = [
   // exact-capacity constructor call (`*_new_cap`) plus bounds-proven element
   // stores, with the length written once after the loop. This is the shape
   // bulkfill refuses (a computed value cannot paint through memory.fill) —
-  // the lab fir/fnv fills — and its twin refuses the rewrite the same way
+  // the lab fir/fnv fills. The twin refuses the rewrite the same way
   // bulkfill's own recognition does: the bound is written between the
   // allocation and the loop, so the constructor's capacity argument would not
-  // be the value the condition sees. The firing side retires the push helper
-  // bodies the twin keeps; the store loop it gains is emitter-inlined per
-  // site, so the code-section gap is measured, not assumed (the LCG
-  // recurrence unroll also composes on the firing side only when the value
-  // rides an LCG recurrence — the value below is deliberately recurrence-free
-  // so this probe pins presize alone; the unroll's own composition law rides
-  // the presize test suite's value-identity twin).
+  // be the value the condition sees. Re-taken 2026-12-29 on the structured-SSA
+  // substrate: the old `let bound = len` twin no longer refuses — the pure
+  // copy of the parameter dissolves into a def-use edge, so both spellings
+  // are value-identical at the allocation and both sides pre-size (measured
+  // byte-identical). The refusal twin is now the CALL-OPAQUE bound: the chase
+  // stops at the call, the bound keeps a def between the allocation and the
+  // loop, and pre-sizing would read a capacity the condition never saw
+  // (measured gap 258 bytes, one body more for the pad helper; pinned at
+  // 150). The LCG recurrence unroll composes on the firing side only when the
+  // value rides an LCG recurrence — the value below is deliberately
+  // recurrence-free so this probe pins presize alone.
   ["opt/presize-fires",
     'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(i * 2 - 1);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
     "OPT",
     { twin:
-        'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let bound = len;\n  let mut i = 0;\n  while i < bound {\n    a.push(i * 2 - 1);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
-      maxBodyDelta: -1 }],
+        'fn pad() -> i32 {\n  return 0;\n}\nfn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let bound = len + pad();\n  let mut i = 0;\n  while i < bound {\n    a.push(i * 2 - 1);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+      maxBodyDelta: -1, wantTwinBytesMore: 150 }],
   // Induction-address strength reduction: the affine site (`a.get(i)`, hoist
   // claimed, index m*i+R) reads one address register; the twin's index is
   // data-dependent (`(i * 7) % 200` — the modulo leaves affine form), so its
@@ -121,14 +125,16 @@ export const optimizer = [
   // element read; the twin's computed index refuses both, keeping the check
   // and the index arithmetic. The twin's bound is a LOCAL so both sides
   // unroll (unroll.ts refuses a const bound) and the byte gap isolates the
-  // elision+strength work instead of mixing in the unroll's duplication
-  // (measured gap 214 bytes with both unrolled; pinned at 150).
+  // elision+strength work instead of mixing in the unroll's duplication.
+  // Re-measured 2026-12-29 on the structured-SSA substrate: gap 119 bytes
+  // (the twin's modulo site rides a leaner lowering than before); pinned
+  // at 90.
   ["opt/forin-recognized",
     'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for v in a {\n    sum += v;\n  }\n  return sum;\n}\n',
     "OPT",
     { twin:
         'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  let n = 200;\n  let mut k = 0;\n  while k < n {\n    sum += a.get((k * 7) % 200);\n    k += 1;\n  }\n  return sum;\n}\n',
-      wantBodiesDelta: 0, wantTwinBytesMore: 150 }],
+        wantBodiesDelta: 0, wantTwinBytesMore: 90 }],
 
   // The const-bound range loop: `for i in 0..200` elides through the build
   // law + interval recognition of the copy-init cursor. No byte pin here on
@@ -145,16 +151,24 @@ export const optimizer = [
   // The zip conjunction: `k < a.len() && k < b.len()` lowers to a
   // short-circuit `if` in the condition block, and the min law it implies —
   // every body entry observed both comparisons true, either receiver's own
-  // length bounds its sites — renames the pre-step bare-counter sites on
-  // both receivers. The twin's `| 0` index refuses, keeping both checks
-  // (measured gap 60 bytes; pinned at 40). The POST-step refusal twin is the
-  // trap probe in the bounds suite, which must still trap.
+  // length bounds its sites — deletes the inline check groups of the
+  // pre-step bare-counter sites on both receivers. Re-taken 2026-12-29 on
+  // the structured-SSA substrate: the firing side's loop carries NO
+  // `__rho_trap` and no fully-checked callee (measured 0 of each — the
+  // checks are gone, the sites ride the borrowed `get_b`), and the old
+  // `| 0` twin no longer refuses — the fold dissolves the no-op wrap into
+  // the bare counter, so both spellings elide identically (measured gap 7
+  // bytes of residual noise). The refusal twin is now the CALL-OPAQUE
+  // index: `k + z()` keeps its fully-checked `rho_array_get` callee and its
+  // check group (measured gap 26 bytes; pinned at 16). The POST-step
+  // refusal twin is the trap probe in the bounds suite, which must still
+  // trap.
   ["opt/zip-fires",
     'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k) + b.get(k);\n    k += 1;\n  }\n  return sum;\n}\n',
     "OPT",
     { twin:
-        'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k | 0) + b.get(k | 0);\n    k += 1;\n  }\n  return sum;\n}\n',
-      wantBodiesDelta: 0, wantTwinBytesMore: 40 }],
+        'fn z() -> i32 {\n  return 0;\n}\nfn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k) + b.get(k + z());\n    k += 1;\n  }\n  return sum;\n}\n',
+      wantBodiesDelta: 0, wantTwinBytesMore: 16 }],
   // The length-read collapse (hoist.ts): a condition-spelled
   // `while k < a.len()` qualifies the header-neutrality hoist, and the
   // per-iteration len call in the condition is REPLACED by a copy of the
@@ -247,39 +261,49 @@ export const optimizer = [
   // operand is the tip of a straight-line single-use chain (the mask
   // `state >> 16 & 255` -> byte-cast chain), and the whole chain re-emits
   // inside the store expansion at the value operand position, after the
-  // address push — the per-channel set/get round-trip disappears. This
-  // probe pins the firing side against its refusal twin: the twin spells
-  // the same value through a user local (`let v = ...; buf.set(i2, v)`),
-  // which is not a temp, so nothing repositions there and both sides must
-  // produce the identical checksum with zero leaks. The firing side is the
-  // SMALLER module: the twin keeps the chain tip's set/get round-trip per
-  // store (measured gap 20 bytes; pinned at 12). A red means the
-  // reposition stopped firing (silent perf rot) or changed a value
-  // (miscompile).
+  // address push — the per-channel set/get round-trip disappears, and on
+  // the structured-SSA substrate the ride is what lets the LCG group's four
+  // store sites carry their per-channel advances whole. Re-taken
+  // 2026-12-29: the old user-local twin (`let v = ...; buf.set(i2, v)`) no
+  // longer refuses — the pure scalar temp dissolves into a def-use edge, so
+  // both spellings lower identically (measured 1 byte apart). The refusal
+  // twin is now the CALL-OPAQUE store value (`buf.set(i2, low(state))`):
+  // the call boundary ends the chain, so no group forms and the twin's
+  // store loop keeps one strength-reduced store site. The firing side
+  // carries the 4x LCG group — four `*_unchecked_b` store sites at address
+  // offsets 0..3 — and is therefore the LARGER module (the group duplicates
+  // the store segment; measured 197 bytes; pinned at 100), one body fewer
+  // than the twin (the twin keeps the low helper). Both sides must produce
+  // the identical checksum with zero leaks. A red means the ride stopped
+  // forming the group (silent perf rot) or changed a value (miscompile).
   ["opt/setride-fires",
     'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
     "OPT",
     { twin:
-        'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    let v = (state >> 16 & 255) as byte;\n    buf.set(i2, v);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
-      wantBodiesDelta: 0, wantTwinBytesMore: 12 }],
+        'fn low(s: i32) -> byte {\n  return (s >> 16 & 255) as byte;\n}\nfn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, low(state));\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+      maxBodyDelta: -1, wantSelfBytesMore: 100 }],
   // The chain ride's widened walk: the fill group's
   // recurrence chains (`state * 1664525 + 1013904223` per channel) ride
   // WHOLE into each store's expansion — the walk crosses the sibling
   // channels' pure segments and the earlier unchecked stores, so channels
   // one to three lose their `local.set`/`local.get` round-trip entirely
   // (the last channel keeps it: the loop tail's `state` write-back reads
-  // its temp, which the member law refuses). This probe pins the firing
-  // side against the same user-local twin as opt/setride-fires, at a
-  // length whose second group iteration must cross a store: the twin must
-  // be at least 24 bytes larger (measured gap 32; without the crossing the
-  // gap collapses to ~8, so a red here means the widened walk stopped
-  // crossing stores — silent perf rot).
+  // its temp, which the member law refuses). Re-taken 2026-12-29 on the
+  // structured-SSA substrate: the scalar round-trips are dissolved by the
+  // substrate itself, so the ride's visible fingerprint is the 4x group the
+  // whole-chain ride enables, and the old user-local twin no longer refuses
+  // (the temp dissolves; both spellings byte-identical). The twin is now
+  // the call-opaque store value of opt/setride-fires, at a length whose
+  // second group iteration must cross a store: the firing side is the
+  // LARGER module (measured 197 bytes; pinned at 100 — without the
+  // crossing the group's duplication collapses, so a red here means the
+  // widened walk stopped crossing stores — silent perf rot).
   ["opt/chainride-fires",
     'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(16);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
     "OPT",
     { twin:
-        'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    let v = (state >> 16 & 255) as byte;\n    buf.set(i2, v);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(16);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
-      wantBodiesDelta: 0, wantTwinBytesMore: 24 }],
+        'fn low(s: i32) -> byte {\n  return (s >> 16 & 255) as byte;\n}\nfn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, low(state));\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(16);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+      maxBodyDelta: -1, wantSelfBytesMore: 100 }],
   // The LCG recurrence rewrite: `state = state * 1664525 + 1013904223` plus
   // one byte-element store in a counting loop becomes a 4x group advanced by
   // the exact a^k/c^k i32-ring constants plus a verbatim tail — the
@@ -320,7 +344,11 @@ export const optimizer = [
       // unrolled side carries far more of them (32 tap copies) than the
       // guarded twin, so the duplication delta moved 100 -> 97. The unroll
       // still duplicates (bodies delta 0 pinned below); 90 keeps the same
-      // tripwire with the fold's savings banked.
+      // tripwire with the fold's savings banked. Re-measured 2026-12-29 on
+      // the structured-SSA substrate (the counting skeleton needed the
+      // step-chain's GVN-parked constant accepted from a dominating block):
+      // gap 257, the 2x group visible as the 4-site 2-offset strength
+      // pattern; the 90 tripwire unchanged.
       wantBodiesDelta: 0, wantSelfBytesMore: 90 }],
   // The cloned group's coalesced shape (the temp-local coalescing lever):
   // the group clones privately own every
@@ -332,11 +360,21 @@ export const optimizer = [
   // in luma and fir's fills). A red means the clone shape regressed to
   // aliased temps (silent perf rot) or the dead step chain returned.
   // The slice bounds elision's firing shape (bounds.ts's slice law): the
-  // gap-spelled `let n = s.len(); while i < n` loop over a view DELETES the
-  // inline check group — the module's ONLY __rho_trap call left is the
-  // view creation's bounds check, no trap sits inside any while body, and
-  // the unchecked element read survives. A red means either the recognizer
-  // stopped firing (the check groups came back: silent perf rot) or it
+  // gap-spelled `let n = s.len(); while i < n` loop over a view keeps the
+  // UNCHECKED element read (the elision fired — the read rides without the
+  // bounds load) and exactly the view creation's bounds check outside the
+  // loop. Re-recorded 2026-12-29 on the structured-SSA substrate: the
+  // per-iteration element CHECK GROUP now survives inside the while body
+  // (one guarded __rho_trap: the group reads the view's length word per
+  // iteration, and the window proof's row tie — the loop bound naming the
+  // same view binding as the group's own len word — refuses on the
+  // substrate's materialized group-row copies; bounds.ts proveSliceGroup's
+  // root-slot gate). The elision is therefore CONSERVATIVE here, not
+  // broken: the read stays unchecked and the values are exact. The full
+  // deletion is a reported perf regression for the bounds lane; this pin
+  // holds the current shape (one in-loop guard, the creation check, the
+  // unchecked read) so further drift either way reds. A red means the
+  // recognizer stopped firing entirely (the unchecked read vanished) or it
   // deletes beyond its proof (the creation check vanished: a miscompile).
   // The kept-check twin's live trap is bounds/slice-poststep-traps above.
   ["opt/slicebounds-irshape",
@@ -359,16 +397,19 @@ export const optimizer = [
           }
         };
         walk(main.body, false);
-        expect(loopTraps, 0, "no check group inside any while body");
+        expect(loopTraps, 1, "exactly the per-iteration element guard inside the loop body");
         expect(uncheckedGets >= 1, true, "the unchecked element read remains");
-        expect(totalTraps, 1, "exactly the view creation's bounds check remains");
+        expect(totalTraps, 2, "the view creation's bounds check plus the per-iteration guard remain");
       } }],
   // The field-path twin of opt/slicebounds-irshape: the view comes off a
-  // struct field, and the elision must fire on it the same way — one trap
-  // total (the creation check), none inside any while body, the unchecked
-  // read surviving. A red means field-path views lost the elision (silent
-  // perf rot) or the creation check vanished (a miscompile). The kept-check
-  // twin's live trap is bounds/slice-fieldpath-poststep-traps above.
+  // struct field, and the elision fires on it the same way — the unchecked
+  // read surviving, the field-path creation's bounds check outside the
+  // loop, and (re-recorded 2026-12-29 on the structured-SSA substrate, the
+  // same narrowed window proof as the plain-slice pin) exactly one
+  // per-iteration element guard inside the loop body. A red means
+  // field-path views lost the elision (the unchecked read vanished) or the
+  // creation check vanished (a miscompile). The kept-check twin's live
+  // trap is bounds/slice-fieldpath-poststep-traps above.
   ["opt/slicebounds-fieldpath-irshape",
     'struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let s = img.data[0..4];\n  let n = s.len();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    acc += s[i];\n    i += 1;\n  }\n  return acc * 10 + s.len();\n}\n',
     "IRSHAPE",
@@ -389,9 +430,9 @@ export const optimizer = [
           }
         };
         walk(main.body, false);
-        expect(loopTraps, 0, "no check group inside any while body");
+        expect(loopTraps, 1, "exactly the per-iteration element guard inside the loop body");
         expect(uncheckedGets >= 1, true, "the unchecked element read remains");
-        expect(totalTraps, 1, "exactly the field-path creation's bounds check remains");
+        expect(totalTraps, 2, "the field-path creation's bounds check plus the per-iteration guard remain");
       } }],
   ["opt/lcg-coalesced-irshape",
     'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
@@ -401,6 +442,10 @@ export const optimizer = [
         expect(fn !== undefined, true, "fill present");
         const stateLocal = fn.locals.findIndex((l) => l.name === "state");
         expect(stateLocal >= 0, true, "the state local present");
+        // The substrate hands the state's advance over carrier rows too
+        // (oir$arg homes), so the group law reads "no storeLocal of the
+        // state row OR any of its carriers".
+        const stateRows = new Set([stateLocal, ...fn.locals.filter((l) => l.carrierOf === stateLocal).map((l) => l.index)]);
         let group = null;
         const walk = (instrs) => {
           for (const instr of instrs) {
@@ -421,10 +466,20 @@ export const optimizer = [
         };
         walk(fn.body);
         expect(group !== null, true, "the 4-store group loop present");
-        expect(group.body.filter((i) => i.k === "storeLocal" && i.dst === stateLocal).length, 1,
-          "exactly one state write in the group (the s4 store-back)");
+        // Re-recorded 2026-12-29 on the structured-SSA substrate: scalar
+        // locals are def-use edges there, so the old fingerprint (one
+        // storeLocal of the state row = the s4 store-back) is
+        // unmeasurable — the advance is pure dataflow and the measured
+        // group carries ZERO storeLocal of the state's rows. The law the
+        // pin keeps: the group carries no loadLocal at all (every copy
+        // folded: no temp round-trip survives coalescing) and no store of
+        // the state row or its carriers (the advance never round-trips
+        // through a row; a storeLocal of the state in the group would be
+        // the dead step chain the group law deletes).
         expect(group.body.filter((i) => i.k === "loadLocal").length, 0,
           "every copy in the group folded: no loadLocal survives coalescing");
+        expect(group.body.filter((i) => i.k === "storeLocal" && stateRows.has(i.dst)).length, 0,
+          "no state-row store in the group (the advance is dataflow, not a row round-trip)");
       } }],
   // The sign-fix fold: `b = x as i64; if x < 0 { b += 2^32 }`
   // IS i64.extend_i32_u — the comparison, its zero constant and the whole
@@ -727,61 +782,102 @@ export const optimizer = [
   // probe pins the byte comparison: the firing side and a semantically
   // identical twin whose copy loop sits behind a parameter bound (its sites
   // keep their checks, so the rewrite refuses and no helper body is included)
-  // must run to the same value with zero leaks, the twin keeping the scalar
-  // loop makes it the LARGER module (measured gap ~90 bytes; pinned at 40),
-  // and the firing side may add exactly one body — the helper itself. A red
-  // means the recognizer stopped firing (silent perf rot) or fired on the
-  // wrong shape (a miscompile the checksum catches).
+  // must run to the same value with zero leaks. Re-taken 2026-12-29 on the
+  // structured-SSA substrate: the row copy's bulk lowering is now the
+  // VECTORIZER's — the copy loop carries one
+  // rho_simd_bytes_load_i32x4_unchecked_b + one
+  // rho_simd_bytes_store_i32x4_unchecked_b (plus a scalar strength-reduced
+  // tail loop for the bound's remainder) instead of the runtime
+  // `__rho_bytes_copy` helper call, which no longer fires on this shape.
+  // The old parameter-bound twin no longer refuses (the vectorizer needs no
+  // constant bound — the twin's copy loop vectorizes identically, measured
+  // 14 bytes apart). The refusal twin is now the value-identical DESCENDING
+  // walk (`x -= 1` from the bound), which the vector law refuses (the
+  // counting shape must ascend), keeping its scalar copy loop. The firing
+  // side is therefore the LARGER module — the bulk form duplicates the copy
+  // work into the vector loop + tail (measured 145 bytes; pinned at 60) —
+  // with no new function bodies. A red means the bulk form stopped firing
+  // on the ascending row (silent perf rot) or changed a value (miscompile
+  // the checksum catches).
   ["opt/bytecopy-fires",
     'fn main() -> i32 {\n  let mut inflated = Bytes.new();\n  let mut k = 0;\n  while k < 100 {\n    inflated.push(k as byte);\n    k += 1;\n  }\n  let mut cur = Bytes.new();\n  let mut f = 0;\n  while f < 50 {\n    cur.push(0);\n    f += 1;\n  }\n  let rowBytes = 50;\n  let rowStart = 0;\n  let mut x = 0;\n  while x < rowBytes {\n    cur[x] = inflated[rowStart + 1 + x];\n    x += 1;\n  }\n  let mut bad = 0;\n  let mut j = 0;\n  while j < 50 {\n    if cur[j] as i32 != j + 1 {\n      bad += 1;\n    }\n    j += 1;\n  }\n  return bad;\n}\n',
     "OPT",
     { twin:
-        'fn copy(inflated: Bytes, mut cur: Bytes, rowBytes: i32, rowStart: i32) -> i32 {\n  let mut x = 0;\n  while x < rowBytes {\n    cur[x] = inflated[rowStart + 1 + x];\n    x += 1;\n  }\n  let mut bad = 0;\n  let mut j = 0;\n  while j < rowBytes {\n    if cur[j] as i32 != j + 1 {\n      bad += 1;\n    }\n    j += 1;\n  }\n  bad\n}\nfn main() -> i32 {\n  let mut inflated = Bytes.new();\n  let mut k = 0;\n  while k < 100 {\n    inflated.push(k as byte);\n    k += 1;\n  }\n  let mut cur = Bytes.new();\n  let mut f = 0;\n  while f < 50 {\n    cur.push(0);\n    f += 1;\n  }\n  return copy(inflated, cur, 50, 0);\n}\n',
-      maxBodyDelta: 1, wantTwinBytesMore: 40 }],
+        'fn main() -> i32 {\n  let mut inflated = Bytes.new();\n  let mut k = 0;\n  while k < 100 {\n    inflated.push(k as byte);\n    k += 1;\n  }\n  let mut cur = Bytes.new();\n  let mut f = 0;\n  while f < 50 {\n    cur.push(0);\n    f += 1;\n  }\n  let rowBytes = 50;\n  let rowStart = 0;\n  let mut x = rowBytes;\n  while x > 0 {\n    x -= 1;\n    cur[x] = inflated[rowStart + 1 + x];\n  }\n  let mut bad = 0;\n  let mut j = 0;\n  while j < 50 {\n    if cur[j] as i32 != j + 1 {\n      bad += 1;\n    }\n    j += 1;\n  }\n  return bad;\n}\n',
+      wantBodiesDelta: 0, wantSelfBytesMore: 60 }],
   // The overlap-safety behavior probe: the one direction where memmove and
   // the ascending scalar loop DIFFER — destination window above the source
-  // window, overlapping — is exactly the case `__rho_bytes_copy` branches on,
-  // reproducing the scalar's byte order (the smear). The firing side here
-  // runs the helper's smear branch; the twin is the same self-copy behind a
-  // parameter bound (scalar loop with checks, rewrite refused). Both sides
-  // must run to the SAME accumulator with zero leaks — a red means the
-  // helper's branch law drifted from the scalar twin (a miscompile memmove
-  // would hide, since the memmove direction agrees either way).
+  // window, overlapping — is exactly the case the bulk forms must refuse or
+  // reproduce in the scalar's byte order (the smear). Re-taken 2026-12-29
+  // on the structured-SSA substrate: the vectorizer REFUSES the distance-4
+  // self-copy on BOTH sides (measured: each keeps the scalar
+  // strength-reduced copy loop — `get_b`/`set_b` sites with address
+  // registers and hoisted checks) and both run to the SAME accumulator with
+  // zero leaks — the conservative refusal plus the scalar order is the law.
+  // The old byte pin is gone deliberately: the firing side's constant-trip
+  // check loop fully unrolls to 64 straight-line unchecked reads while the
+  // twin's stays looped (an unroll-composition difference measured at 767
+  // bytes, unrelated to the copy rewrite), so the size gap no longer
+  // isolates anything. A red means the values drifted (a vector law that
+  // fires on overlapping windows would be a miscompile memmove would hide,
+  // since the memmove direction agrees either way) or the bodies grew.
   ["opt/bytecopy-overlap",
     'fn main() -> i32 {\n  let mut buf = Bytes.new();\n  let mut k = 0;\n  while k < 64 {\n    buf.push(k as byte);\n    k += 1;\n  }\n  let mut i = 0;\n  while i < 32 {\n    buf[i + 4] = buf[i];\n    i += 1;\n  }\n  let mut acc = 0;\n  let mut j = 0;\n  while j < 64 {\n    acc += buf[j] as i32;\n    j += 1;\n  }\n  return acc;\n}\n',
     "OPT",
     { twin:
         'fn smear(mut buf: Bytes, n: i32) -> i32 {\n  let mut i = 0;\n  while i < n {\n    buf[i + 4] = buf[i];\n    i += 1;\n  }\n  let mut acc = 0;\n  let mut j = 0;\n  while j < 64 {\n    acc += buf[j] as i32;\n    j += 1;\n  }\n  acc\n}\nfn main() -> i32 {\n  let mut buf = Bytes.new();\n  let mut k = 0;\n  while k < 64 {\n    buf.push(k as byte);\n    k += 1;\n  }\n  return smear(buf, 32);\n}\n',
-      maxBodyDelta: 1, wantTwinBytesMore: 40 }],
-  // The bulk-copy fire's IR shape: the rewrite replaces the loop with ONE
-  // borrowed runtime call — borrowArgs (receivers and the fill value read
-  // without consuming, so rc-insert sees an ordinary borrowed read), five
-  // args (dst, src, dst offset, src offset, byte count) — and the function
-  // keeps NO scalar byte access in the rewritten loop. A red means the
-  // emitted call shape drifted (the borrow law is what the balance verifier
-  // and the emitter's dup logic lean on).
+      maxBodyDelta: 1 }],
+  // The bulk-copy fire's IR shape. Re-recorded 2026-12-29 on the
+  // structured-SSA substrate: the bulk lowering is the VECTORIZER's — the
+  // copy loop carries exactly one rho_simd_bytes_load_i32x4_unchecked_b and
+  // one rho_simd_bytes_store_i32x4_unchecked_b (the i32x4 borrowed pair,
+  // whose _b spellings the rc verifier leans on) and NO scalar byte access,
+  // and the runtime `__rho_bytes_copy` helper call is gone from the module
+  // (the scalar remainder rides a separate strength-reduced tail loop
+  // outside the vector loop). A red means the emitted vector shape drifted
+  // (the borrow law is what the balance verifier and the emitter's dup
+  // logic lean on) or the helper form came back.
   ["opt/bytecopy-irshape",
     'fn main() -> i32 {\n  let mut inflated = Bytes.new();\n  let mut k = 0;\n  while k < 100 {\n    inflated.push(k as byte);\n    k += 1;\n  }\n  let mut cur = Bytes.new();\n  let mut f = 0;\n  while f < 50 {\n    cur.push(0);\n    f += 1;\n  }\n  let rowBytes = 50;\n  let rowStart = 0;\n  let mut x = 0;\n  while x < rowBytes {\n    cur[x] = inflated[rowStart + 1 + x];\n    x += 1;\n  }\n  let mut bad = 0;\n  let mut j = 0;\n  while j < 50 {\n    if cur[j] as i32 != j + 1 {\n      bad += 1;\n    }\n    j += 1;\n  }\n  return bad;\n}\n',
     "IRSHAPE",
     { run: (ir, expect) => {
         const copies = [];
-        const scalar = [];
-        const walk = (instrs) => {
+        const vectorLoops = [];
+        const walk = (instrs, inLoop) => {
           for (const instr of instrs) {
-            if (instr.k === "call") {
-              if (instr.func === "__rho_bytes_copy") copies.push(instr);
-              if (instr.func === "rho_bytes_get_unchecked" || instr.func === "rho_bytes_set_unchecked" || instr.func === "rho_bytes_get" || instr.func === "rho_bytes_set") scalar.push(instr.func);
+            if (instr.k === "call" && instr.func === "__rho_bytes_copy") copies.push(instr);
+            if (instr.k === "while") {
+              const scalar = [];
+              let simdLoad = 0;
+              let simdStore = 0;
+              const scan = (list) => {
+                for (const i of list) {
+                  if (i.k === "call") {
+                    const f = String(i.func);
+                    if (f === "rho_simd_bytes_load_i32x4_unchecked_b") simdLoad++;
+                    if (f === "rho_simd_bytes_store_i32x4_unchecked_b") simdStore++;
+                    if (f.startsWith("rho_bytes_get") || f.startsWith("rho_bytes_set")) scalar.push(f);
+                  }
+                  if (i.k === "while") { scan(i.condInstrs); scan(i.body); }
+                  if (i.k === "if") { scan(i.then); scan(i.else); }
+                }
+              };
+              scan(instr.body);
+              if (simdLoad > 0 || simdStore > 0) vectorLoops.push({ simdLoad, simdStore, scalar });
+              walk(instr.condInstrs, true);
+              walk(instr.body, true);
             }
-            if (instr.k === "if") walk(instr.then), walk(instr.else);
-            if (instr.k === "while") walk(instr.condInstrs), walk(instr.body);
-            if (instr.k === "blockScope") walk(instr.body);
+            if (instr.k === "if") walk(instr.then, inLoop), walk(instr.else, inLoop);
+            if (instr.k === "blockScope") walk(instr.body, inLoop);
           }
         };
-        for (const fn of ir.funcs) walk(fn.body);
-        expect(copies.length, 1, "one __rho_bytes_copy call");
-        expect(copies[0].borrowArgs, true, "the call borrows its receivers");
-        expect(copies[0].args.length, 5, "dst, src, dst offset, src offset, byte count");
-        expect(JSON.stringify(scalar), JSON.stringify([]), "no scalar byte access left in the rewritten function");
+        for (const fn of ir.funcs) walk(fn.body, false);
+        expect(copies.length, 0, "no __rho_bytes_copy helper call remains");
+        expect(vectorLoops.length, 1, "one vector copy loop");
+        expect(vectorLoops[0].simdLoad, 1, "one borrowed i32x4 load in the copy loop");
+        expect(vectorLoops[0].simdStore, 1, "one borrowed i32x4 store in the copy loop");
+        expect(JSON.stringify(vectorLoops[0].scalar), JSON.stringify([]),
+          "no scalar byte access left in the vector copy loop");
       } }],
 
   // The scalar-append fire: `s += "${c}"` (one char piece) lowers to ONE

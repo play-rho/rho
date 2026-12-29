@@ -92,6 +92,16 @@ export const numeric = [
   ["u32/wrap-and-fmt", 'fn main() -> i32 {\n  let mut x: u32 = 4294967295u32;\n  x += 1;\n  if x != 0 { return 1; }\n  let mut y: u32 = 2147483647u32;\n  y += 1u32;\n  if y != 2147483648u32 { return 2; }\n  print("${y}");\n  print(" ");\n  print("${(4294967295u32):x}");\n  return 0;\n}\n', "2147483648 ffffffff", 0],
   ["u64/wrap-and-fmt", 'fn main() -> i32 {\n  let mut x: u64 = 18446744073709551615u64;\n  x += 1;\n  if x != 0 { return 1; }\n  print("${18446744073709551615u64}");\n  print(" ");\n  print("${(0 - 1i64) as u64}");\n  print(" ");\n  print("${(18446744073709551615u64):x}");\n  return 0;\n}\n', "18446744073709551615 18446744073709551615 ffffffffffffffff", 0],
   ["u64/crossings", 'fn main() -> i32 {\n  let a: u64 = 18446744073709551615u64;\n  if (a / 3u64) != 6148914691236517205u64 { return 1; }\n  if (a % 7u64) != 1u64 { return 2; }\n  if (a >> 60) != 15u64 { return 3; }\n  if !(a > 1u64) { return 4; }\n  let f: f64 = a as f64;\n  if f != 18446744073709551616.0 { return 5; }\n  let low: u32 = a as u32;\n  if low != 4294967295u32 { return 6; }\n  let n: i32 = 0 - 5;\n  if (n as u64) != 18446744073709551611u64 { return 7; }\n  if (a as i64) != 0 - 1i64 { return 8; }\n  return 0;\n}\n', "", 0],
+  // The constant f32 add computes the EXACT f32 result: the literals adapt
+  // to the f32 annotation, and whether the add folds at compile time or the
+  // hardware answers it, the word is the f32-rounded sum. The pair is
+  // chosen so the wrong rounding is visible in the last bit: evaluating the
+  // sum in f64 doubles and rounding once answers 0x4058CCCD (1079194419),
+  // while the f32 law — round each operand, add, round to f32, resolving
+  // the exact tie ties-to-even — answers 0x4058CCCC (1079194420). A red
+  // means a constant fold computed the word in the wrong precision (the
+  // fold's constVal must read f32 consts through Math.fround).
+  ["f32/fold-exact-word", 'fn main() -> i32 {\n  let s: f32 = 1.1 + 2.2;\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  if b != 1079194420 {\n    return 1;\n  }\n  return 0;\n}\n', "", 0],
   // The narrow types (u16/i8/i16) live in i32 locals and reduce every
   // result to their own width: the unsigned pair masks, the signed pair
   // sign-extends — wrap, negation and shift included.
