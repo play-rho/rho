@@ -1,0 +1,304 @@
+{
+ "record": "perf3 cure 1 A/B: the through-write fixpoint stops re-deriving what it already knows \u2014 commit 9efa430ea vs its base 1f663e198, one compiler per arm materialized by the harness's own worktree builder, both arms in one interleaved process",
+ "lever": "facts.ts's paramWritesFixed/throughWriteScan: the per-fn alias closure (flow-insensitive, a pure function of the body) and the body-list collection memoize beside the substrate caches; the sweep walks only functions that can still move (a converged row or a heap-less signature cannot flip); the callIndirect membership walks the alias set directly instead of spreading it per instruction per position. Pure memoization \u2014 the aggregate compile profile read facts.js at 2.75% (throughWriteScan) + 1.93% (paramWritesFixed) + 0.57% (allLists) + 0.46% (subListsOf)",
+ "verdict_note": "valid window, byte-identical wasm across the arms on every leg; min-form ratios 1.02-1.12 with the p27 estimator riding 0.97-1.06 \u2014 a consistent 2-12% on the facts-heavy legs at a load-18 window (bursty churn cancels in the interleaved mins)",
+ "method": {
+  "harness": "lab/perf3-compile-ab.mjs (kept; this block is its own output)",
+  "legs": "kernel-json = lab/kernels/json.rho; kernels-conv = tests/kernels/conv.test.rho; imgkit = showcase/imgkit/main.rho; nn-train = examples/nn-train.rho; arc-dial = examples/arc-dial.rho \u2014 every leg the whole-pipeline compile() the CLI calls, one warm-up per leg per arm before the timed rounds",
+  "interleaving": "all arms in one process (import(url#tag) per build), every round runs every leg of every arm, the arm order alternates per round; the min over the recorded round walls is the quiet-gap estimator under sibling jobs' bursty churn; ratio = first arm's min / last arm's min, above 1.0 = the last arm (the cure build) faster",
+  "countingBasis": "minMs and p27Ms over the recorded roundsMs; the verdict rests on each arm's calibration kernel (uniform inflation poisons every ratio; bursty churn cancels in interleaved mins)",
+  "bytes": "each arm compiles every leg once before the timed rounds and the wasm sha256 is recorded; the arms' hashes must agree \u2014 a memoization-only cure's byte-identity witness, any disagreement names itself in bytesAgree"
+ },
+ "legs": [
+  "kernel-json",
+  "kernels-conv",
+  "imgkit",
+  "nn-train",
+  "arc-dial"
+ ],
+ "rounds": 12,
+ "repsPerRound": 1,
+ "cores": 12,
+ "loadavg1mStart": 18.15869140625,
+ "builds": [
+  {
+   "label": "ref:1f663e198",
+   "calibrationBefore": {
+    "verdict": "healthy",
+    "observedMs": 8.402541999996174,
+    "referenceMs": 8,
+    "ratio": 1.0503177499995218
+   },
+   "calibrationAfter": {
+    "verdict": "healthy",
+    "observedMs": 8.298959000007017,
+    "referenceMs": 8,
+    "ratio": 1.037369875000877
+   },
+   "calibrationLoaded": false,
+   "legs": {
+    "kernel-json": {
+     "roundsMs": [
+      502.5,
+      353.8,
+      310.9,
+      347,
+      333.5,
+      360.7,
+      376.9,
+      1092.9,
+      988.8,
+      324.9,
+      329.6,
+      315.6
+     ],
+     "minMs": 310.87,
+     "p27Ms": 329.61,
+     "probeMinMs": 515.8
+    },
+    "kernels-conv": {
+     "roundsMs": [
+      697.1,
+      731.2,
+      545,
+      591.2,
+      563.2,
+      573.3,
+      603.3,
+      1741.1,
+      1952.3,
+      784.7,
+      587.4,
+      617.3
+     ],
+     "minMs": 544.99,
+     "p27Ms": 587.38,
+     "probeMinMs": 698
+    },
+    "imgkit": {
+     "roundsMs": [
+      1011,
+      873.5,
+      866.5,
+      973.6,
+      988,
+      941.4,
+      844,
+      2389.5,
+      1599,
+      899.1,
+      856.5,
+      862.4
+     ],
+     "minMs": 843.95,
+     "p27Ms": 866.52,
+     "probeMinMs": 919.24
+    },
+    "nn-train": {
+     "roundsMs": [
+      539.1,
+      530.7,
+      463.7,
+      493.5,
+      482.9,
+      486.2,
+      1570.8,
+      1635.6,
+      650.1,
+      556.6,
+      462.8,
+      473.3
+     ],
+     "minMs": 462.85,
+     "p27Ms": 482.85,
+     "probeMinMs": 507.79
+    },
+    "arc-dial": {
+     "roundsMs": [
+      689,
+      607.9,
+      613.1,
+      652.2,
+      579.8,
+      558.5,
+      1606.2,
+      1586.8,
+      868.4,
+      656.9,
+      653.1,
+      608.6
+     ],
+     "minMs": 558.48,
+     "p27Ms": 608.62,
+     "probeMinMs": 598.38
+    }
+   }
+  },
+  {
+   "label": "ref:9efa430ea",
+   "calibrationBefore": {
+    "verdict": "healthy",
+    "observedMs": 8.399749999996857,
+    "referenceMs": 8,
+    "ratio": 1.049968749999607
+   },
+   "calibrationAfter": {
+    "verdict": "healthy",
+    "observedMs": 8.298959000007017,
+    "referenceMs": 8,
+    "ratio": 1.037369875000877
+   },
+   "calibrationLoaded": false,
+   "legs": {
+    "kernel-json": {
+     "roundsMs": [
+      314.6,
+      317.4,
+      303,
+      310.8,
+      310.8,
+      327.5,
+      360.8,
+      940.6,
+      919.7,
+      319.2,
+      315,
+      287.3
+     ],
+     "minMs": 287.3,
+     "p27Ms": 310.85,
+     "probeMinMs": 335.86
+    },
+    "kernels-conv": {
+     "roundsMs": [
+      613.8,
+      566.8,
+      605.3,
+      570.6,
+      634.4,
+      571,
+      565.7,
+      1636,
+      1320.6,
+      650.4,
+      625.9,
+      532.3
+     ],
+     "minMs": 532.27,
+     "p27Ms": 570.65,
+     "probeMinMs": 626.34
+    },
+    "imgkit": {
+     "roundsMs": [
+      920.7,
+      982.8,
+      761.2,
+      932.4,
+      823.2,
+      811.8,
+      2453.6,
+      2193.2,
+      1212.6,
+      910.5,
+      771.1,
+      869.6
+     ],
+     "minMs": 761.16,
+     "p27Ms": 823.17,
+     "probeMinMs": 874.26
+    },
+    "nn-train": {
+     "roundsMs": [
+      459.4,
+      454,
+      413,
+      467.8,
+      431.1,
+      459.7,
+      1427.7,
+      1618.9,
+      679.1,
+      457.3,
+      482.4,
+      434.3
+     ],
+     "minMs": 413.01,
+     "p27Ms": 454.05,
+     "probeMinMs": 454.43
+    },
+    "arc-dial": {
+     "roundsMs": [
+      654.6,
+      646.5,
+      648.5,
+      625.3,
+      629.3,
+      533.6,
+      1731.2,
+      1723.7,
+      663.7,
+      746.1,
+      577.1,
+      543.9
+     ],
+     "minMs": 533.59,
+     "p27Ms": 625.33,
+     "probeMinMs": 597.22
+    }
+   }
+  }
+ ],
+ "bytesAgree": true,
+ "wasmHashes": {
+  "kernel-json": {
+   "ref:1f663e198": "79a758283cb4a44e438a40f23d954bd7bbc9182f4f6ca5eaea97d3f43d2cc1df",
+   "ref:9efa430ea": "79a758283cb4a44e438a40f23d954bd7bbc9182f4f6ca5eaea97d3f43d2cc1df"
+  },
+  "kernels-conv": {
+   "ref:1f663e198": "2ee78f9764e4e3cde3ece3ea3f60db99244ace51edc8822df0ca050a0cd223b9",
+   "ref:9efa430ea": "2ee78f9764e4e3cde3ece3ea3f60db99244ace51edc8822df0ca050a0cd223b9"
+  },
+  "imgkit": {
+   "ref:1f663e198": "43ffca912d47f283588dcb40e8c887193931ff0eeb9590692c7777ef3a9f8dbb",
+   "ref:9efa430ea": "43ffca912d47f283588dcb40e8c887193931ff0eeb9590692c7777ef3a9f8dbb"
+  },
+  "nn-train": {
+   "ref:1f663e198": "85ca9f0294dd0e60e200a6049e46b1733f137a7d9df653380886c164e62d14f5",
+   "ref:9efa430ea": "85ca9f0294dd0e60e200a6049e46b1733f137a7d9df653380886c164e62d14f5"
+  },
+  "arc-dial": {
+   "ref:1f663e198": "3ac7741e2bef6bb80b0eba34bd8a53d5f169761c3311cda0076cd581a4f7c8dc",
+   "ref:9efa430ea": "3ac7741e2bef6bb80b0eba34bd8a53d5f169761c3311cda0076cd581a4f7c8dc"
+  }
+ },
+ "loadavg1mEnd": 18.13232421875,
+ "calibrationHealthy": true,
+ "valid": true,
+ "ratios": {
+  "kernel-json": {
+   "min": 1.082,
+   "p27": 1.06,
+   "valid": true
+  },
+  "kernels-conv": {
+   "min": 1.024,
+   "p27": 1.029,
+   "valid": true
+  },
+  "imgkit": {
+   "min": 1.109,
+   "p27": 1.053,
+   "valid": true
+  },
+  "nn-train": {
+   "min": 1.121,
+   "p27": 1.063,
+   "valid": true
+  },
+  "arc-dial": {
+   "min": 1.047,
+   "p27": 0.973,
+   "valid": true
+  }
+ }
+}
