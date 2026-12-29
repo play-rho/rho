@@ -86,7 +86,7 @@ const args = parseArgs({
 const ROUNDS = Number(args.values.rounds);
 const WARMUPS = 3;
 /** The burst bar: a calibration ratio past it names a misbiased round (the
- * sibling lanes' compile bursts), and that round's walls count for nothing.
+ * sibling jobs' compile bursts), and that round's walls count for nothing.
  * The quiet-run numbers reproduce under it; a loaded machine re-runs
  * instead of recording poisoned mins. */
 const CALIBRATION_BURST_FACTOR = 1.8;

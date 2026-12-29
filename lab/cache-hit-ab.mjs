@@ -478,7 +478,7 @@ const record = {
     cpu: `${os.cpus()[0].model} (darwin arm64)`,
     cores: os.cpus().length,
     load_note:
-      "Parallel agent lanes share this machine, so every wall here is inflated and the load varies between rounds. Only the interleaved pair ratios are the verdict, never an absolute wall; the deterministic evidence (per-side hit counters, byte-identity gates) is recorded from the runs themselves.",
+      "Parallel lanes share this machine, so every wall here is inflated and the load varies between rounds. Only the interleaved pair ratios are the verdict, never an absolute wall; the deterministic evidence (per-side hit counters, byte-identity gates) is recorded from the runs themselves.",
     ...loads(),
   },
   method: `Interleaved pairs, the sides alternating which runs first per round, all same-process except the run leg's spawns: hit = warm rhoCachedProjectCompile lookups over the std-importing fixture (${HIT_ROUNDS} pairs, each side's own rhoCacheStats naming exactly one hit per round and the served wasm held to the priming compile's bytes); dts = full writeStandaloneDeclarations walks over 13 std-closure-pulling files (${DTS_ROUNDS} pairs, the .d.ts bytes held identical across the sides); run = warm \`rho run\` spawns of the two CLIs (${RUN_ROUNDS} pairs, stdout identical and exit 0 per pair). The 1-minute load average is sampled between rounds. Priming walls recorded as context only.`,

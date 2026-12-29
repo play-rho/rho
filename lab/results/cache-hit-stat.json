@@ -7,7 +7,7 @@
   "node": "v26.15.0",
   "cpu": "Apple M4 Pro (darwin arm64)",
   "cores": 12,
-  "load_note": "Parallel agent lanes share this machine, so every wall here is inflated and the load varies between rounds. Only the interleaved pair ratios are the verdict, never an absolute wall; the deterministic evidence (per-side hit counters, byte-identity gates) is recorded from the runs themselves.",
+  "load_note": "Parallel lanes share this machine, so every wall here is inflated and the load varies between rounds. Only the interleaved pair ratios are the verdict, never an absolute wall; the deterministic evidence (per-side hit counters, byte-identity gates) is recorded from the runs themselves.",
   "samples": [
    123,
    123,

@@ -69,7 +69,7 @@ const ROUNDS = Number(args.values.rounds);
 const WARMUPS = 3;
 const WASMTIME_ROUNDS = 3;
 /** The burst bar: a calibration ratio past it names a misbiased round (the
- * sibling lanes' compile bursts), and that round's verdict counts for
+ * sibling jobs' compile bursts), and that round's verdict counts for
  * nothing — its samples still ride the min. */
 const CALIBRATION_BURST_FACTOR = 1.8;
 
@@ -724,7 +724,7 @@ const record = {
     "lab/kernelsgemm-ab.mjs — @rho-libs/kernels' blocked register-tiled vector matmul core (gemm.matmulInto / matmulIntoF32 under the default build) against nn's hand-written F32x4 matmul walk (spelled verbatim from nn/product.rho's matmulImpl, its #[cfg(not(simd))] twin beside it as the pair law), the plain optimized triple loop (i-k-j, register accumulation, in-driver), and kernels' own SIMD-off baseline (the same gemm call compiled under features: [], which runs the #[cfg(not(simd))] scalar arm). Two engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, a measured empty-driver spawn wall subtracted from every wall, the same interleaved-rounds-and-calibration counting with the empty wall recorded beside the numbers). One timed run = one main() call = the fixed fill + the passes + one checksum line; the scaffolding (allocation, guard, checksum) is the same source text on every side — only the hot walk differs; the checksum reads the LAST pass's cell so the wasmtime leg's per-arm pass counts answer identical lines. Laws before timing on both engines: byte-identical checksum lines across every arm AND both builds (every arm accumulates k ascending in the exact scalar order — a divergence is a bug, not a rounding story). Only within-record ratios are claims, every absolute wall is provisional under its load",
   loadAverageAtStart: loadStart.map((v) => v.toFixed(2)).join(" "),
   loadCaveat:
-    "the working-day machine shared with sibling lanes; the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
+    "the working-day machine shared with sibling jobs; the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
   kernelDesign: {
     tile: "4 rows x one vector of columns (4x F32x4 / F64x2 register accumulators over one shared B window load per k step)",
     lanes: "128-bit wasm v128: F32x4 for the f32 core, F64x2 for the f64 core",

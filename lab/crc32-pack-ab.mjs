@@ -228,7 +228,7 @@ const record = {
     os: `${os.platform()} ${os.arch()}`,
     load_1m_start: load1m(),
   },
-  method: `identity first (byte-identical archives across the corpus and the shipped artifact, IEEE known vectors), then interleaved pairs: the unit leg times same-process createZip over the multi-MB corpus in one process, the pack leg times whole 'rho package' spawns over a generated ${Math.round(sourceBytes / 1024)} KiB-source project; ${ROUNDS} unit rounds and ${PACK_ROUNDS} pack rounds, min the floor, the median beside it. The session's load rides the machine block: this lane ran amid sustained parallel agent work, so every absolute wall is provisional and the interleaved ratio is the verdict`,
+  method: `identity first (byte-identical archives across the corpus and the shipped artifact, IEEE known vectors), then interleaved pairs: the unit leg times same-process createZip over the multi-MB corpus in one process, the pack leg times whole 'rho package' spawns over a generated ${Math.round(sourceBytes / 1024)} KiB-source project; ${ROUNDS} unit rounds and ${PACK_ROUNDS} pack rounds, min the floor, the median beside it. The session's load rides the machine block: parallel lanes rode the whole run, so every absolute wall is provisional and the interleaved ratio is the verdict`,
   payload_bytes: PAYLOAD_BYTES,
   unit_ms: {
     before_min: unitBeforeMin,

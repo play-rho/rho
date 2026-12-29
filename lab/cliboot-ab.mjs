@@ -33,7 +33,7 @@
  * check/fmt/build/dts/doc/test on scratch copies) runs once under the same
  * identity law before the timed rounds; any difference aborts the driver.
  *
- * The machine carries parallel agent lanes, so every wall is inflated and
+ * The machine carries parallel lanes, so every wall is inflated and
  * the load varies between rounds. Only the ratios and the interleaved
  * shape are the verdict, never an absolute wall; load averages are sampled
  * per round and recorded beside the numbers.
@@ -321,7 +321,7 @@ const record = {
     node: process.version,
     cpu: `${os.cpus()[0].model} (darwin arm64)`,
     load_note:
-      "Parallel agent lanes share this machine, so every wall here is inflated and the load varies " +
+      "Parallel lanes share this machine, so every wall here is inflated and the load varies " +
       "between rounds (the per-round 1-minute load average is recorded below; this session ran well " +
       "above the repo's quiet band). Only the ratios and the interleaved shape are the verdict, " +
       "never an absolute wall; the deterministic evidence is the behavior-identity battery and the " +

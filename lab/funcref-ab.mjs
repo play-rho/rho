@@ -871,7 +871,7 @@ async function main() {
     os: `${osMod.type()} ${osMod.arch()} ${osMod.release()}`,
     load_1m_start: round2(osMod.loadavg()[0]),
     load_label:
-      "measured while parallel agent lanes run on this machine — the A/B columns alternate inside every timed round, so only the within-record ratios are claims",
+      "measured while parallel lanes run on this machine — the A/B columns alternate inside every timed round, so only the within-record ratios are claims",
   };
 
   // V8 probes: the flavor (typed table + call_ref) native, the bare

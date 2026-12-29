@@ -6,7 +6,7 @@
   "machine": {
     "node": "v26.15.0",
     "cpu": "Apple M4 Pro (darwin arm64)",
-    "load_note": "TEN parallel agent lanes ran on this machine during measurement. The legs interleave base/post inside every round (3 warm-ups, min-of-12, an 8-round churn re-check at 1.5x), so both sides sample the same load window; only within-record ratios are claims and every absolute wall is provisional under the load.",
+    "load_note": "TEN parallel lanes ran on this machine during measurement. The legs interleave base/post inside every round (3 warm-ups, min-of-12, an 8-round churn re-check at 1.5x), so both sides sample the same load window; only within-record ratios are claims and every absolute wall is provisional under the load.",
     "loadavg_start": [
       84.56,
       82.31,

@@ -2,7 +2,7 @@
   "method": {
     "harness": "lab/lexparse-ab.mjs (kept; this block is its own output)",
     "legs": "midsize = examples/parallel-filter.rho through buildProject with the repo std scopes (the type-check-on-keystroke / `rho check` path); wide = a generated 20k-arm match file through parse + checkModule; scale = a generated 150-file project (the lab/incremental-scaling.mjs shape, ~10 fns/file) through buildProject",
-    "interleaving": "all arms in one process (import(url#tag) per build), every round runs every leg of every arm, the arm order alternates per round, repsPerRound timed reads per leg per round; the mins are the quiet-gap estimators under the sibling lanes' bursty churn",
+    "interleaving": "all arms in one process (import(url#tag) per build), every round runs every leg of every arm, the arm order alternates per round, repsPerRound timed reads per leg per round; the mins are the quiet-gap estimators under the sibling jobs' bursty churn",
     "countingBasis": "minMs and p27Ms over the recorded roundsMs; the verdict rests on each arm's calibration kernel (uniform inflation poisons every ratio; bursty churn cancels in interleaved mins); a leg whose probe inflates past factor 3 over its quiet band names itself poisoned in ratios.<leg>"
   },
   "legs": [
