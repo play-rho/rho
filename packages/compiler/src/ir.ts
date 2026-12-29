@@ -59,6 +59,20 @@ export interface IrLocal {
    * analysis proves read-only above position 0).
    */
   borrowedRecv?: boolean;
+  /**
+   * The declared row a loop-header carrier row carries: the legalizer
+   * annotates every heap block-argument row whose carried slot is a user
+   * binding (never another carrier row), and the RC pass's overwrite law
+   * reads it. A store into the declared row is the binding's overwrite —
+   * the moment the value's last use names — so the carrier's held value
+   * must die THERE, not at the carrier's frame-end drop: the release-point
+   * law the spec states ("the release point is the value's LAST USE") and
+   * the drop-hook timing the 20k-chain pin holds. Without the annotation
+   * the carrier keeps the value alive past the overwrite and every hook
+   * the value's death owed fires at the frame's end, after the program
+   * moved on.
+   */
+  carrierOf?: number;
 }
 
 /**

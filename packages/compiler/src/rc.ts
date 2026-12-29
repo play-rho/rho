@@ -341,6 +341,17 @@ interface VerifyFrame {
    * and the enclosing frame must not count as terminated.
    */
   sawBrk: boolean;
+  /**
+   * Whether the path that terminated this list ended HARD — through a
+   * `return` or an `unreachable`, instructions that hand control to
+   * nothing. The mark a region body leaves when its fall-through is dead:
+   * a block whose body ended `unreachable` has no landing after the block
+   * (the Wasm `unreachable` is inside the block), so the enclosing list's
+   * tail is unreachable exactly as a bare `return`'s tail is. A `leaveBlock`
+   * never sets it (its branch lands after the block), nor does a `brk` or
+   * a `continue` (each lands at a live continuation).
+   */
+  hardEnd: boolean;
   /** The frame that spawned this one; undefined for the root frame. */
   parent: VerifyFrame | undefined;
   /** How the parent consumes this frame's result. */
@@ -368,7 +379,7 @@ type VerifyJob =
       kind: "ifElse";
       instr: Extract<IrInstr, { k: "if" }>;
       savedState: Map<number, SlotState>;
-      thenRes: { terminated: boolean };
+      thenRes: { terminated: boolean; hardEnd: boolean };
       /** The then branch's exit state, copied out of this.state. */
       thenState: Map<number, SlotState>;
     }
@@ -389,7 +400,7 @@ type VerifyJob =
       /** The arm bodies in walk order (cases, then fallback), built once. */
       arms: IrInstr[][];
       /** Finished arms, in arm order: termination and exit state. */
-      done: { terminated: boolean; state: Map<number, SlotState> }[];
+      done: { terminated: boolean; hardEnd: boolean; state: Map<number, SlotState> }[];
     };
 
 function cloneState(state: Map<number, SlotState>): Map<number, SlotState> {
@@ -806,10 +817,26 @@ class RcInserter {
    * so the pass may drop it on the spot instead of at scope end.
    */
   private remainingMentions = new Map<number, number>();
+  /**
+   * The loop-header carrier rows grouped by the declared row each carries
+   * (the legalizer's `carrierOf` annotations, inverted once). The
+   * overwrite law reads it: a store into a declared row is the binding's
+   * overwrite — the value's last use — so every carrier row still holding
+   * the old value dies at the store, never at the carrier's frame-end
+   * drop (which would fire every drop hook the death owed after the
+   * program moved on).
+   */
+  private readonly carrierRowsByDeclared = new Map<number, number[]>();
 
   constructor(fn: IrFunc, rcTimingObservable: boolean) {
     this.fn = fn;
     this.rcTimingObservable = rcTimingObservable;
+    for (const l of fn.locals) {
+      if (l.carrierOf === undefined) continue;
+      let rows = this.carrierRowsByDeclared.get(l.carrierOf);
+      if (rows === undefined) this.carrierRowsByDeclared.set(l.carrierOf, (rows = []));
+      rows.push(l.index);
+    }
     // The unwind build's pad content counts its mentions too: a
     // defer capture's natural replay and the pad's guarded replay both read
     // it, so the last-use moves and dead-temp decisions judge real totals —
@@ -1814,6 +1841,33 @@ class RcInserter {
           // Drop the old value of the destination before overwriting.
           this.consumeSlot(instr.src, state);
           if (this.isHeapSlot(instr.dst)) {
+            // The overwrite law across the legalizer's carrier rows: a
+            // store into a declared row kills the carrier chain of that
+            // binding — the store IS the value's last use, so the carried
+            // object dies here (its drop hooks fire now, at the death the
+            // spec spells) instead of lingering owned until the chain's
+            // frame-end drop releases it after the program moved on. The
+            // chain walks transitively (a carrier of a carrier is the
+            // nested-loop plumbing of the same binding); only owned-or-
+            // maybe rows drop, and every drop is followed by the null
+            // re-home (the zero write `declareLocal` spells for a heap
+            // row) — a later drop that a maybe-merge still owes at the
+            // loop's latch lands on the null and releases nothing, the
+            // same no-op a zeroed heap local's drop is everywhere.
+            const killCarrier = (row: number): void => {
+              const cs = state.get(row) ?? "uninit";
+              if (cs === "owned" || cs === "maybe") {
+                out.push({ k: "drop", local: row });
+                out.push({ k: "declareLocal", local: row });
+                state.set(row, "uninit");
+              }
+              const next = this.carrierRowsByDeclared.get(row);
+              if (next !== undefined) for (const n of next) killCarrier(n);
+            };
+            const carriers = this.carrierRowsByDeclared.get(instr.dst);
+            if (carriers !== undefined) {
+              for (const row of carriers) killCarrier(row);
+            }
             const prev = state.get(instr.dst) ?? "uninit";
             if (prev === "owned" || prev === "maybe") {
               out.push({ k: "drop", local: instr.dst });
@@ -2342,7 +2396,7 @@ export class RcVerifier {
   private walk(rootInstrs: IrInstr[]): { terminated: boolean } {
     const stack: VerifyFrame[] = [
       { instrs: rootInstrs, i: 0, terminated: false,
-        sawBrk: false, parent: undefined, onDone: undefined },
+        sawBrk: false, hardEnd: false, parent: undefined, onDone: undefined },
     ];
     let result: { terminated: boolean } | undefined;
 
@@ -2356,7 +2410,7 @@ export class RcVerifier {
 
       // Frame exhausted: fold its result into the parent, or return it.
       if (fr.i >= fr.instrs.length) {
-        const res = { terminated: fr.terminated, sawBrk: fr.sawBrk };
+        const res = { terminated: fr.terminated, sawBrk: fr.sawBrk, hardEnd: fr.hardEnd };
         stack.pop();
         if (fr.parent === undefined) {
           result = res;
@@ -2701,6 +2755,7 @@ export class RcVerifier {
             i: 0,
             terminated: false,
             sawBrk: false,
+            hardEnd: false,
             parent: fr,
             onDone: { kind: "ifThen", instr, savedState: entryState },
           });
@@ -2713,6 +2768,7 @@ export class RcVerifier {
             i: 0,
             terminated: false,
             sawBrk: false,
+            hardEnd: false,
             parent: fr,
             onDone: { kind: "whileCond", instr },
           });
@@ -2729,6 +2785,7 @@ export class RcVerifier {
             i: 0,
             terminated: false,
             sawBrk: false,
+            hardEnd: false,
             parent: fr,
             onDone: { kind: "scopeBody" },
             leaveState: new Map(),
@@ -2749,6 +2806,7 @@ export class RcVerifier {
             i: 0,
             terminated: false,
             sawBrk: false,
+            hardEnd: false,
             parent: fr,
             onDone: { kind: "switchArm", instr, arm: 0, entryState, arms, done: [] },
           });
@@ -2760,6 +2818,7 @@ export class RcVerifier {
             this.consumeSlot(instr.src);
           }
           fr.terminated = true;
+          fr.hardEnd = true;
           break;
 
         case "brk":
@@ -2793,6 +2852,7 @@ export class RcVerifier {
 
         case "unreachable":
           fr.terminated = true;
+          fr.hardEnd = true;
           break;
 
         case "groupInit":
@@ -2833,7 +2893,7 @@ export class RcVerifier {
    */
   private resumeChild(
     child: VerifyFrame,
-    res: { terminated: boolean; sawBrk: boolean },
+    res: { terminated: boolean; sawBrk: boolean; hardEnd: boolean },
     stack: VerifyFrame[],
   ): void {
     const parent = child.parent!;
@@ -2850,6 +2910,7 @@ export class RcVerifier {
           i: 0,
           terminated: false,
           sawBrk: false,
+          hardEnd: false,
           parent,
           onDone: {
             kind: "ifElse",
@@ -2868,6 +2929,10 @@ export class RcVerifier {
 
         if (job.thenRes.terminated && res.terminated) {
           parent.terminated = true;
+          // The hard-end mark propagates only when BOTH arms ended hard:
+          // a soft termination (a brk or a continue) lands at a live
+          // continuation, so the enclosing scope's tail stays reachable.
+          parent.hardEnd = job.thenRes.hardEnd && res.hardEnd;
         } else if (job.thenRes.terminated) {
           this.state.clear();
           for (const [k, v] of elseState) this.state.set(k, v);
@@ -2895,6 +2960,7 @@ export class RcVerifier {
           i: 0,
           terminated: false,
           sawBrk: false,
+          hardEnd: false,
           parent,
           onDone: { kind: "whileBody", instr: job.instr, entryState },
         });
@@ -2930,6 +2996,10 @@ export class RcVerifier {
           this.state.clear();
           for (const [k, v] of job.entryState) this.state.set(k, v);
           parent.terminated = true;
+          // The loop's tail is dead only when every path ended hard (a
+          // `continue` re-enters the loop head, whose successor stays the
+          // loop's own exit — the enclosing tail stays reachable there).
+          parent.hardEnd = res.hardEnd;
         }
         return;
       }
@@ -2953,6 +3023,17 @@ export class RcVerifier {
             }
           }
         }
+        if (res.terminated && res.hardEnd && (child.leaveState === undefined || child.leaveState.size === 0)) {
+          // The body ended HARD (a `return` or an `unreachable`) and no path
+          // left through `leaveBlock`: the Wasm `unreachable` sits inside the
+          // block, so nothing lands after it — the enclosing list's tail is
+          // dead exactly as a bare `return`'s tail is. A lowered never arm
+          // (a match arm whose body always traps) spells exactly this shape:
+          // the arm's uninit carrier join read sits after the block, where
+          // the walk must not consume it.
+          parent.terminated = true;
+          parent.hardEnd = true;
+        }
         return;
       }
 
@@ -2965,7 +3046,7 @@ export class RcVerifier {
         // appending in place avoids copying the finished prefix per arm
         // (O(C^2) on wide switches).
         const done = job.done;
-        done.push({ terminated: res.terminated, state: exitState });
+        done.push({ terminated: res.terminated, hardEnd: res.hardEnd, state: exitState });
         const arms = job.arms;
         if (job.arm + 1 < arms.length) {
           this.rebind(job.entryState);
@@ -2976,6 +3057,7 @@ export class RcVerifier {
             i: 0,
             terminated: false,
             sawBrk: false,
+            hardEnd: false,
             parent,
             onDone: { kind: "switchArm", instr: job.instr, arm: job.arm + 1, entryState: job.entryState, arms, done },
           });
@@ -2985,6 +3067,9 @@ export class RcVerifier {
         const live = done.filter((d) => !d.terminated);
         if (live.length === 0) {
           parent.terminated = true;
+          // Every arm ended: the tail after the switch is dead only when
+          // every arm ended hard (a brk or a continue lands somewhere live).
+          parent.hardEnd = done.every((d) => d.hardEnd);
         } else if (live.length === 1) {
           this.state.clear();
           for (const [k, v] of live[0]!.state) this.state.set(k, v);

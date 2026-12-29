@@ -71,13 +71,51 @@ export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFun
   const locals = func.locals.slice();
   const localOf = new Map<number, IrLocal>();
   for (const l of [...func.params, ...func.locals]) localOf.set(l.index, l);
+  // The loop tree ahead of the homing walk: the header block ids decide
+  // which carrier rows the RC pass's overwrite law may kill (the
+  // `carrierOf` annotation below).
+  const tree = loopTreeOf(oir);
+  const headerBlocks = new Set<number>();
+  for (const l of tree.loops) headerBlocks.add(l.header.id);
+  // The carrier rows this materialization invents: a row carried from
+  // another carrier row (nested loops' plumbing chains) is plumbing, not a
+  // binding's own carrier — the RC pass's overwrite law kills only
+  // user-binding carriers (see the `carrierOf` annotation below).
+  const argSlots = new Set<number>();
   for (const v of oir.values) {
     if (v.kind !== "param") continue;
+    argSlots.add(v.slot);
+  }
+  for (const v of oir.values) {
+    if (v.kind !== "param") continue;
+    // A LOOP-HEADER carrier of a USER binding — its carried slot is a
+    // pre-existing row (never another carrier row) and its block is a loop
+    // header — is annotated `carrierOf`: the RC pass's overwrite law reads
+    // it to kill the carried value at the binding's own overwrite store
+    // instead of at the carrier's frame-end drop — the release-point law
+    // the spec states ("the release point is the value's LAST USE") and
+    // the drop-hook timing the 20k-chain pin holds. Everything else stays
+    // unannotated: an if-join's carrier row feeds the join's continuation
+    // (and the enclosing loop's latch rotation) — the code after the join
+    // still reads it, so a kill at the overwrite store would release a
+    // live value (the inflate.emitSymbols divergence the first, wider
+    // spelling hit); a carrier of a carrier that is not itself a header
+    // carrier is the same plumbing under another name.
+    const carrierOf =
+      v.heap && headerBlocks.has(v.block.id) && !argSlots.has(v.carriedSlot!) ? v.carriedSlot : undefined;
     // A pass that invents block-argument-adjacent slots densifies the
     // table first (oir/localtable.ts) — the row exists, the push would
     // duplicate it. The guard is inert for construction-only forms (a
-    // fresh argument slot is never in the table there).
-    if (localOf.has(v.slot)) continue;
+    // fresh argument slot is never in the table there). The densified row
+    // carries the annotation in place (the copy replaces the row; the
+    // table is this materialization's own slice, never the caller's).
+    if (localOf.has(v.slot)) {
+      if (carrierOf !== undefined) {
+        const at = locals.findIndex((l) => l.index === v.slot);
+        if (at >= 0) locals[at] = { ...locals[at]!, carrierOf };
+      }
+      continue;
+    }
     const from = localOf.get(v.carriedSlot!);
     if (from === undefined) throw new OirBail("arg-no-local-row", `block argument slot ${v.carriedSlot} has no local table row`);
     // The fresh row copies the carried slot's type/heap facts, not its
@@ -92,7 +130,14 @@ export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFun
     // carrier of a borrowed view is itself borrowed — rc-insert
     // initializes the row to its borrowed state, the edge stores are
     // non-owning rebinds, and the frame end releases nothing.
-    locals.push({ ...from, index: v.slot, name: `oir$arg${v.id}`, isParam: false, isTemp: false });
+    locals.push({
+      ...from,
+      index: v.slot,
+      name: `oir$arg${v.id}`,
+      isParam: false,
+      isTemp: false,
+      ...(carrierOf !== undefined ? { carrierOf } : {}),
+    });
   }
   // Heap block-argument rows need their HOMING record before any edge
   // store. The edge stores are often the slot's first write, and when
@@ -129,7 +174,6 @@ export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFun
   // the divergence the differential gate caught. Condition-region joins
   // keep the outer home: the cond re-runs per iteration, and a zeroing
   // re-home there would break the carry.
-  const tree = loopTreeOf(oir);
   const bodyHomes = new Map<number, IrInstr[]>();
   const entryHomes: IrInstr[] = [];
   for (const v of oir.values) {
