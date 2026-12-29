@@ -5,9 +5,9 @@
  * the abstraction-tax reference, the host boundary, and the consumer
  * section inside the census — replacing the divergent shapes the older
  * records carried (each of those spelled its own headers, its own floor
- * vocabulary and its own consumer definition; `lab/results/kernelcons*`
- * and `lab/results/nnmig.json` stay as history, and the new records
- * supersede them — see `lab/numerics/README.md`).
+ * vocabulary and its own consumer definition; the retired
+ * `lab/results/kernelcons*` and `lab/results/nnmig.json` are superseded
+ * by the new records — see `lab/numerics/README.md`).
  *
  * Every record carries the same header (schema name, kind, date, machine,
  * load at start), the same `baselines` block naming every baseline's

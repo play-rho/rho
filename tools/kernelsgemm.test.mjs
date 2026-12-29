@@ -42,9 +42,9 @@ import { repoDependencyTable } from "./package-catalog.mjs";
  *    reason when the calibration reads the machine loaded. Ratios from the
  *    interleaved windows are the claim; no absolute wall is ever asserted.
  *
- * The full three-way records (nn's hand arm and the plain triple loop
- * beside these two, both engines, the size sweep) live in
- * lab/results/kernelsgemm.json, measured by lab/kernelsgemm-ab.mjs.
+ * The measured readings — the call against its SIMD-off twin, the plain
+ * triple loop and the JS twin, on both engines — live in the numerics
+ * census's gemm rows (lab/results/numerics-census.json).
  */
 
 const TESTS_DIR = fileURLToPath(new URL("../tests/kernels/", import.meta.url));
@@ -298,7 +298,7 @@ describe("kernelsgemm: the matmul capability pair (kernels/gemm)", () => {
       }
       assert.ok(
         speedup >= DECLARED_MIN_SPEEDUP,
-        `the vector walk answered ${speedup.toFixed(3)}x over the SIMD-off baseline against the declared minimum ${DECLARED_MIN_SPEEDUP}x (min on ${mins.on.toFixed(3)}ms, min off ${mins.off.toFixed(3)}ms, ${poisonedRounds} poisoned calibration windows) — the vector arm is dead or slower than its scalar twin; see lab/results/kernelsgemm.json for the recorded run`,
+        `the vector walk answered ${speedup.toFixed(3)}x over the SIMD-off baseline against the declared minimum ${DECLARED_MIN_SPEEDUP}x (min on ${mins.on.toFixed(3)}ms, min off ${mins.off.toFixed(3)}ms, ${poisonedRounds} poisoned calibration windows) — the vector arm is dead or slower than its scalar twin; see the numerics census's gemm rows for the recorded readings`,
       );
     }
     assert.ok(

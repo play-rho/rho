@@ -908,9 +908,10 @@ handover where a byte-store owner exists).
 Every bulk path rides the kernels' vector cores one layer down, and the
 package's own promise is parity-or-better against the naive loop a
 consumer could hand-roll, at or under the parity bar on both engines —
-the per-config verdicts and their method live in
-`lab/results/ndarray.json` (the A/B over the naive rho loop and naive
-JS on V8, and over naive rho on wasmtime). The generic surface's
+the parity bar's readings live in the numerics census's dense rows
+(`lab/results/numerics-census.json`: the library call against the naive
+rho loop, the plain loop and the naive JS on the same rounds). The
+generic surface's
 whole-program legs and their calibration are recorded in
 the repository's `lab/results/` beside the other dated records. The
 allocation classes are rules, not measurements: a fresh answer allocates its cells and its

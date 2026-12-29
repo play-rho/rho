@@ -3,10 +3,11 @@
 // states its class; the manifest leg in kernels-tests.test.mjs holds docs
 // and manifest to each other) promises that the default build walks the
 // explicit SIMD window arm and `features: []` answers with the scalar
-// loop; the record lab/results/kernels-engines.json carries the measured
-// ratios. This gate exists so a silent regression — an arm dropped to
-// scalar, a walk de-wide, a wrapper growing a hot branch — fails the
-// suite instead of quietly eroding the record's claims.
+// loop; the numerics census's rows (lab/results/numerics-census.json)
+// carry the measured readings. This gate exists so a silent regression —
+// an arm dropped to scalar, a walk de-wide, a wrapper growing a hot
+// branch — fails the suite instead of quietly eroding the measured
+// claims.
 //
 // The wall-pin law (packages/compiler/test/wall-pins.ts is the canonical
 // statement): the repo's normal operating mode is several lanes building
@@ -93,7 +94,7 @@ const parityFactorOf = (config) => (process.arch === "x64" ? X64_PARITY_SLACK : 
 const CONFIGS = [
   {
     name: "add-i32",
-    reason: "the first take's headline gap (the superseded pre-explicit-core record read 0.98x on/off): the I32x4 window arm against its own features=[] scalar arm — the fresh record (lab/results/kernels-engines.json) reads 7.0x on/off on V8 and 3.0x under wasmtime",
+    reason: "the first take's headline gap (the superseded pre-explicit-core record read 0.98x on/off): the I32x4 window arm against its own features=[] scalar arm — the re-take that set this floor read 7.0x on/off on V8 and 3.0x under wasmtime",
     reps: 200,
     floor: 2.0,
     parityFactor: 1.35,
@@ -139,7 +140,7 @@ const CONFIGS = [
   },
   {
     name: "copy-f64",
-    reason: "the second headline gap (the superseded pre-explicit-core record read 1.00x on/off and ~2x slower than the plain loop): the F64x2 window copy against its own scalar arm — the fresh record (lab/results/kernels-engines.json) reads 3.0x on/off on V8 and 3.1x under wasmtime",
+    reason: "the second headline gap (the superseded pre-explicit-core record read 1.00x on/off and ~2x slower than the plain loop): the F64x2 window copy against its own scalar arm — the re-take that set this floor read 3.0x on/off on V8 and 3.1x under wasmtime",
     reps: 400,
     floor: 1.4,
     parityFactor: 1.35,
@@ -183,7 +184,7 @@ const CONFIGS = [
   },
   {
     name: "countEq-i32",
-    reason: "the dual-accumulator window count (the shape the kernels-engines record's fix landed: two interleaved I32x4 mask-count chains so no window waits behind the previous add) against its own scalar count — the fresh record (lab/results/kernels-engines.json) reads 2.9-3.1x on/off on V8; the single-accumulator shape this floor guards read ~1.0x there, so a de-wide or accumulator regression lands under the floor",
+    reason: "the dual-accumulator window count (the shape the explicit-core re-take's fix landed: two interleaved I32x4 mask-count chains so no window waits behind the previous add) against its own scalar count — that re-take read 2.9-3.1x on/off on V8; the single-accumulator shape this floor guards read ~1.0x there, so a de-wide or accumulator regression lands under the floor",
     reps: 400,
     floor: 2.0,
     parityFactor: 1.35,

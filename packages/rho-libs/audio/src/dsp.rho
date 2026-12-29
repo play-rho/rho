@@ -84,11 +84,12 @@
 // `#[cfg(not(simd))]`, identical bits either way (the zero-sign law keeps
 // the padded walk's ±0.0 terms bit-invisible). The identical-results
 // pins run under both builds (the driver under std/tests and
-// tools/capabilities.test.mjs's identical-results law), and the consumer
-// record that holds the migrated path against the hand arm it replaced
-// is lab/results/kernelsconv.json.
+// tools/capabilities.test.mjs's identical-results law) and are the
+// standing check that the migrated path answers the hand arm's bits; the
+// kernel-side readings ride the numerics census's convolution rows
+// (`lab/results/numerics-census.json`).
 //
-// The FFT made the same journey (the record's one-FFT law: the audio
+// The FFT made the same journey (the one-FFT law: the audio
 // library's private FFT is replaced by the dense array package's
 // mixed-radix unit). `ndarray/fft` binds the name `fft`, this unit's own
 // pub fn spells the same name, so the import rides the alias `spect` —
@@ -243,9 +244,10 @@ pub fn magnitude(re: Array[f64], im: Array[f64]) -> Result[Array[f64], DspErr] {
 /// shape — taps in `a`, the long signal in `b` — is where it wins; a call
 /// whose `a` is the longer array walks the long array per output block
 /// and pays the padded traffic — the same bits, several times the
-/// scalar's wall (the consumer record's fir-reversed row is the honest
-/// no-go). The measured record against the hand F64x2 arm this call
-/// replaced is lab/results/kernelsconv.json.
+/// scalar's wall (the reversed shape is the honest no-go). The
+/// identical-results pins hold the call to the hand F64x2 arm's bits it
+/// replaced; the kernel-side readings ride the numerics census's
+/// convolution rows (`lab/results/numerics-census.json`).
 ///
 /// # Example
 ///

@@ -31,7 +31,7 @@
  * mixed lengths' exactness is the committed fixtures' law
  * (tests/ndarray/fixtures/fft).
  *
- * THE METHOD (the house shape, lab/kernelsconv-ab.mjs's): two engines.
+ * THE METHOD (the house shape, the numerics harness's): two engines.
  * The V8 harness holds one instance per rho arm across the timed calls;
  * 3 warm-ups, then min-of-3 interleaved rounds, the arm order rotated
  * per round, one calibrationReading() between rounds, a calibration
