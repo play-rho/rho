@@ -16,7 +16,8 @@ Source (.rho)  — one file, or a project: the root plus every imported file
   -> Lowering to Mid-level IR
   -> Tail-Recursion Pass (self and mutual tail calls -> loops)
   -> User-Function Inlining (small callees splice into their callers)
-  -> Constant Folding/Propagation Pass (+ block-local GVN)
+  -> Constant Folding + Global Value Numbering (the substrate step; a
+     bailed function takes the MIR treatment inside it)
   -> Bounds-Check Elision, then the loop passes (bulk fill/copy, fill
      pre-sizing, LCG-group and 2x unrolling, access hoisting, address
      strength reduction, temp coalescing)
@@ -171,26 +172,36 @@ type law untouched.
 The compiler suite's `constprop.test.ts` holds the pins below;
 `lab/constprop-bench.mjs` measures the folded shapes.
 
-A dedicated IR pass sits directly after user-function inlining and before
-bounds-check elision — after inlining because inlining is what turns a
-named-constant function (`fn pi() -> f64 { 3.14159... }`) and a literal
-argument into local dataflow the pass can see; before elision because a
-folded index presents the range analysis a plain `const` producer its chase
-already understands, so folding can only strengthen the proofs downstream.
-It walks each function with explicit per-region tables and does four things:
-binds non-heap scalar locals to compile-time values (`const`, and the copies
-inlining leaves for literal arguments and literal returns); folds a pure
-operation whose every operand is known into the operation's exact result;
-computes a pure scalar operation twice computed with identical operand
-values in one region only once (GVN-lite, block-local); and removes the
-producer instructions its own rewrites orphaned (a bounded, seeded sweep —
-never a general dead-code pass). Dataflow through control flow is explicit:
-`if` arms run on clones of the entry table and merge at the join, where a
-local keeps a value only when both arms still carry the same one — a
-binding either arm killed joins as killed, never as the pre-branch value
-(the `if-join merge laws` pins in `constprop.test.ts`; a stale pre-branch
-binding folding a later read is exactly the miscompile shape the
-claimcheck's std/checked digit probes hold).
+The pipeline's constprop step (`oir-constprop`) sits directly after
+user-function inlining and before bounds-check elision — after inlining
+because inlining is what turns a named-constant function
+(`fn pi() -> f64 { 3.14159... }`) and a literal argument into local
+dataflow the step can see; before elision because a folded index presents
+the range analysis a plain `const` producer its chase already understands,
+so folding can only strengthen the proofs downstream. The step is the
+substrate's fold-and-GVN driver (`oir/constprop.ts`;
+spec/internals/optimization-ir.md, Decision 4, step 2): per function it
+converts the body onto the structured-SSA form, folds a pure operation
+whose every operand is known into the operation's exact result, commons a
+pure scalar operation twice computed with identical operand values
+through global value numbering over the def-use graph, and removes the
+producer instructions its own rewrites orphan (a bounded sweep — never a
+general dead-code pass). The join-merge law falls out of block arguments
+instead of a merge rule: a binding either arm killed joins as killed,
+never as the pre-branch value, and a block argument every incoming edge
+hands the same constant folds as that constant (the `if-join merge laws`
+pins in `constprop.test.ts`; a stale pre-branch binding folding a later
+read is exactly the miscompile shape the claimcheck's std/checked digit
+probes hold). A function the conversion bails on takes the MIR treatment
+inside the step (`oir/mirconstprop.ts`) — the same four rewrites spelled
+per function over explicit per-region tables: locals bound to
+compile-time values (`const`, and the copies inlining leaves for literal
+arguments and literal returns), the fold, block-local GVN-lite, and the
+bounded, seeded orphan sweep; `if` arms run on clones of the entry table
+and merge at the join, where a local keeps a value only when both arms
+still carry the same one. The fold tables and the safety laws below are
+the one law both spellings hold; the suite pins them through the whole
+pipeline either way.
 
 The safety laws, each pinned: every folded value is bit-for-bit what the
 emitted wasm instruction answers — integers wrap, shift counts mask, byte
