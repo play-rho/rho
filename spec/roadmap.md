@@ -1,10 +1,10 @@
 # rho roadmap
 
 > **Status.** This chapter states the working direction, the capability order
-> the work grows along, what has landed, what remains open, and which decisions
-> stay with the project owner. Everything described as landed is compiled and run by the
-> test suite; [docs/status.md](../docs/status.md) is the complete, tested list,
-> and `docs/release-gates.md` defines what must pass before a release is called
+> the work grows along, and which decisions stay with the project owner. Every
+> capability named here is compiled and run by the test suite;
+> [docs/status.md](../docs/status.md) is the complete, tested list, and
+> `docs/release-gates.md` defines what must pass before a release is called
 > production-ready. No dates and no ratios live here — the committed measurement
 > record (`lab/results/baseline.json`, the website's `/bench` page) owns them.
 
@@ -25,7 +25,7 @@ may add a capability without a pre-existing scenario.
 
 ## 2. Working rules
 
-Every item of work, landed or planned, holds to these rules:
+Every item of work holds to these rules:
 
 1. **General capabilities only.** Nothing exists to serve one demo. A demo may
    only use what is already general; if it needs something special, that
@@ -47,7 +47,7 @@ Every item of work, landed or planned, holds to these rules:
 
 ## 3. Where rho stands
 
-The language core is landed and tested: structs, enums with payloads, generics,
+The language core is in the tree and tested: structs, enums with payloads, generics,
 traits and operator overloading, `dyn Trait`, closures with function types,
 exhaustive `match` (or-patterns, guards, struct/range patterns), `Option`/
 `Result` with `?` and their method surface, `Array`/`Map`/`Set`/`Bytes`/`weak`,
@@ -108,38 +108,35 @@ and proven copy/fill loops lower to `memory.copy`/`memory.fill`.
 ## 4. The capability stages
 
 The stages are ordered by dependency: each depends only on the stages before it.
-Each subsection states what has landed — everything named below is compiled and
-run by the test suite. This roadmap keeps only what has landed: the open work
-lives in [`todo.md`](../todo.md), the working plan each stage points at instead
-of carrying its own remaining list. The stage that finishes is validated by a
-scenario in section 5 that uses only what that stage shipped.
+Each subsection states the stage's capability set as present law — everything
+named below is compiled and run by the test suite. The stage that finishes is
+validated by a scenario in section 5 that uses only what that stage shipped.
 
 ### Stage 1 — Modules a host can call
 
-Landed: exported `pub fn`s with the full boundary set; library builds with no
-entry point, no `_start` and no WASI imports; the WASI command form unchanged;
-typed, namespaced externs bound by `rho run --extern`, with the optional form
-(`extern "ns" optional fn ...;`) a module runs without when the host does not
-provide the function; the opt-in OOM hook with
-the trap-record default; the instance contract after a trap, pinned per trap
+The stage carries: exported `pub fn`s with the full boundary set; library
+builds with no entry point, no `_start` and no WASI imports; the WASI command
+form unchanged; typed, namespaced externs bound by `rho run --extern`, with
+the optional form (`extern "ns" optional fn ...;`) a module runs without when
+the host does not provide the function; the opt-in OOM hook with the
+trap-record default; the instance contract after a trap, pinned per trap
 class; independent instances; synchronous instantiation; build-time memory
 configuration; the build identity in the module metadata beside the ABI and
 compiler versions; the `name` and `rho_abi` sections; and start-up tracking
 per engine in the lab record (`docs/engine-matrix.md` names the exercised
-engines; `lab/results/` carries the walls). What remains open here is
-[`todo.md`](../todo.md)'s.
+engines; `lab/results/` carries the walls).
 
 ### Stage 2 — Typed two-way interop
 
-Landed: the value mapping (scalars, `i64` as exact `bigint`, strings with the
-replace-or-reject law, `Bytes` and every typed scalar array by copy or as
-zero-copy views with growth-detach and release laws, structs as plain objects,
-enums as variant names or tagged objects, `Option` as `T | null`, `Result` as
-the Ok value or a thrown typed error carrying the payload); tuples as the
-anonymous positional struct of the type pool, and the heap-element collections
-(`Array[string]`, struct arrays, map and set entries) crossing as deep,
-element-by-element copies under one copy-and-validation law (`spec/abi.md`
-chapter 5); boundary validation
+The stage carries: the value mapping (scalars, `i64` as exact `bigint`, strings
+with the replace-or-reject law, `Bytes` and every typed scalar array by copy or
+as zero-copy views with growth-detach and release laws, structs as plain
+objects, enums as variant names or tagged objects, `Option` as `T | null`,
+`Result` as the Ok value or a thrown typed error carrying the payload); tuples
+as the anonymous positional struct of the type pool, and the heap-element
+collections (`Array[string]`, struct arrays, map and set entries) crossing as
+deep, element-by-element copies under one copy-and-validation law
+(`spec/abi.md` chapter 5); boundary validation
 that raises a `TypeError` naming the parameter and never lets a rejected call
 cross; generated `.d.ts` and glue that refuse an ABI mismatch; a cyclic composite in
 an export signature refused at compile time (E0236/E0237) instead of walking
@@ -158,42 +155,39 @@ a long-running export answering a `Promise` from a worker instance of the same
 module; and declaration polish — doc comments carrying into the generated
 `.d.ts` and default export parameters, the dynamic JavaScript value type
 (documented as a build feature in `docs/capabilities.md`), and
-TypeScript-to-rho extern generation (`rho externs from`). What remains open
-here is [`todo.md`](../todo.md)'s.
+TypeScript-to-rho extern generation (`rho externs from`).
 
 ### Stage 3 — Tree-shaking
 
-Landed: exports root the dead-code walk; runtime helpers appear only on demand
-(no formatter without printing, no float code without floats); library units
-compile independently, an unused unit adding no code bytes; dependencies
-contribute only what is used, through reachability and `rho package`; size
-budgets fail the build in CI; byte-identical recompiles; the feature tiers a
-build trades size for capability with (`rho.toml`'s `[build].features` list;
-a gated unit such as `std/atomic` compiles to nothing when the build omits
-the tier); the size report with the chain of reasons an item was kept
-(`rho build --report=why:<symbol>` — a kept function's keep chain, a
-tree-shaken one, or a data block through its roots; the playground's Module
-panel breaks module bytes down by section); several entry points per project
-sharing one runtime module (each entry staged at its own 64 KiB window over
-one core instance — `spec/abi.md` chapters 6 and 9 carry the law); the
+The stage carries: exports root the dead-code walk; runtime helpers appear only
+on demand (no formatter without printing, no float code without floats);
+library units compile independently, an unused unit adding no code bytes;
+dependencies contribute only what is used, through reachability and
+`rho package`; size budgets fail the build in CI; byte-identical recompiles;
+the feature tiers a build trades size for capability with (`rho.toml`'s
+`[build].features` list; a gated unit such as `std/atomic` compiles to nothing
+when the build omits the tier); the size report with the chain of reasons an
+item was kept (`rho build --report=why:<symbol>` — a kept function's keep
+chain, a tree-shaken one, or a data block through its roots; the playground's
+Module panel breaks module bytes down by section); several entry points per
+project sharing one runtime module (each entry staged at its own 64 KiB window
+over one core instance — `spec/abi.md` chapters 6 and 9 carry the law); the
 optional offline
 `wasm-opt` post-processing (`rho build --wasm-opt[=1|2|3]`, `[build]
 wasm-opt = true`) when a local Binaryen resolves — never required, never in
 the browser compiler, a failed pass shipping nothing, and the lab record
 reading run-speed parity through rho's own pipeline (`lab/notes/wasmopt.md`).
-What remains open here — the remaining size, glue and reachability work — is
-[`todo.md`](../todo.md)'s.
 
 ### Stage 4 — Code generation and performance
 
-Target: element-access kernels within 1.5x of Rust on V8 (met on the committed
-record; the record's absolute walls carry a load note and a quiet re-take is
-owed), scalar parity kept.
+The stage's law: element-access kernels within 1.5x of Rust on V8, met on the
+committed record — the record's absolute walls carry the load note — with
+scalar parity kept.
 
-Landed: inline element access; the temp-local coalescing pass; budgeted inlining
-with order-stable output; loop-invariant hoisting, strength reduction, counting
-and interval bounds-check elimination (slice receivers included), induction
-recognition, 2x unrolling and
+The stage carries: inline element access; the temp-local coalescing pass;
+budgeted inlining with order-stable output; loop-invariant hoisting, strength
+reduction, counting and interval bounds-check elimination (slice receivers
+included), induction recognition, 2x unrolling and
 LCG recognition; `getUnchecked`/`setUnchecked` plus the compiler's
 provably-in-bounds renames; bulk-memory copy and fill; the thirteen
 single-instruction float methods, bit reinterpretation, the NaN laws and
@@ -221,16 +215,15 @@ reason (the firing law, the trap-parity argument and the committed A/B live
 in `lab/notes/vec.md`; the off-tier build is untouched, byte for byte); loop
 unswitching; the optimization levels with
 defined semantics (`rho build --opt speed|size|none`, observable results
-identical at every level). The open remainder — further code-generation and
-optimization work as real workloads demand it — is
-[`todo.md`](../todo.md)'s.
+identical at every level).
 
 ### Stage 5 — Language features for demanding code
 
-Landed: the cast table total over the numeric types; `std/math` with stated ulp
-bounds; the bit intrinsics (`rotl`/`rotr`/`clz`/`ctz`/`popcount`/`byteswap`) and
-the unsigned word types `u16`/`u32`/`u64` and the narrow `i8`/`i16` with their
-wrap, shift and conversion laws (the unsigned reading is
+The stage carries: the cast table total over the numeric types; `std/math` with
+stated ulp bounds; the bit intrinsics
+(`rotl`/`rotr`/`clz`/`ctz`/`popcount`/`byteswap`) and the unsigned word types
+`u16`/`u32`/`u64` and the narrow `i8`/`i16` with their wrap, shift and
+conversion laws (the unsigned reading is
 the `/ % >> < <= > >=` operators on `u32`/`u64`, and `x.ult(y)` is a pointed
 error naming them),
 `std/bits` readers/writers and `bytesio`'s endian loads/stores; `checked_*`
@@ -244,11 +237,11 @@ enum variant tag packed into the wrapper's type word (every
 budget enforced); and the control-flow conveniences (`for` with index, labeled
 break/continue); and the lazy iterator view — `std/iter`'s `Lazy[T, U]`
 pipelines composing map/filter/take over the eager free functions. The
-data-layout trio landed whole: inline enums
+data-layout trio rides the same law: inline enums
 (`Option`/`Result` over scalars and small enums without heap allocation),
 packed structs matching a file, wire or GPU format exactly, and slices that
 return over a parameter (`spec/reference/types.md` carries each law). The
-abstraction batch landed too: the attribute system alongside doc comments
+abstraction batch is in the stage too: the attribute system alongside doc comments
 (`#[export]` and its worker and rename marks, `#[real_time]`, `#[requires]`,
 `#[cfg(...)]` feature gates), compile-time evaluation for build-time lookup
 tables (`const NAME: T = comptime f(args);`, `spec/reference/modules.md`),
@@ -257,33 +250,31 @@ the synthesized impls a user impl overrides — `Eq` and `Cmp` on demand for
 members that carry the law, the structural hashing walks that key the tables,
 `Clone`, the `Show` printing, `ToJson`/`FromJson` — plus the panic hook
 (`setPanicHook`, `spec/reference/builtins.md`) for logging and error context
-on the way up. What remains open — further type-system and layout
-conveniences as real programs need them — is [`todo.md`](../todo.md)'s.
+on the way up.
 
 ### Stage 6 — The standard library
 
-Landed: the serialization, text, formatting, mathematics, hashing, randomness,
-time, collections, testing and codec units listed in section 3, each with its
-drivers, documented determinism rule, gallery examples, a semantic version and
-a probe apiece in the claimcheck record. The threads-tier and host-service
-units landed with them: `std/atomic` (the shared region's typed words),
-`std/parallel` (the data-parallel lanes over the shared region, the bounded
-SPSC ring among them), `std/future` (the async face's future kind),
-`std/securerandom` (the host's randomness),
+The stage carries: the serialization, text, formatting, mathematics, hashing,
+randomness, time, collections, testing and codec units listed in section 3,
+each with its drivers, documented determinism rule, gallery examples, a
+semantic version and a probe apiece in the claimcheck record. The threads-tier
+and host-service units ride with them: `std/atomic` (the shared region's
+typed words), `std/parallel` (the data-parallel lanes over the shared region,
+the bounded SPSC ring among them), `std/future` (the async face's future
+kind), `std/securerandom` (the host's randomness),
 `std/log` (levels and the pluggable logger), `std/memory` (the statistics),
 `std/net`, `std/env`, `std/fs`, `std/stream`, `std/process` and `std/clock`
 under the WASI tier gate (`docs/capabilities.md` is the generated matrix the
 test pins). The `@rho-libs` packages hold the units a program installs on
 demand (`docs/ecosystem.md` names each package). File/data formats and
 platform libraries are added incrementally as separate library items when
-started; each new unit or format is tracked in [`todo.md`](../todo.md) at that
-point, never as a closed format list in advance.
+started, never as a closed format list in advance.
 
 ### Stage 7 — Real-time, threads and SIMD
 
-Landed: the real-time law — `#[real_time]` marks a function whose body, and
-everything it calls, allocates nothing and grows nothing; the checker proves
-the contract or refuses it before the program runs
+The stage carries: the real-time law — `#[real_time]` marks a function whose
+body, and everything it calls, allocates nothing and grows nothing; the
+checker proves the contract or refuses it before the program runs
 (`spec/reference/realtime.md`); the threads tier — a build declaring
 `[build].features = ["threads"]` gets an imported shared memory with the
 shared region reserved below the heap, the atomic operations as public
@@ -309,16 +300,14 @@ the trap tag, the `try_table` landing pads, `defer`/`Drop` running on the
 trap and exit paths; the default stays abort); and the engine matrix —
 `docs/engine-matrix.md`'s measured grid of per-engine floors and probes,
 every host gating a recorded tier with `WebAssembly.validate` and refusing
-by name. What remains open — further SIMD breadth, additional wasm tiers as their
-engine floors justify them, and engine-matrix coverage — is
-[`todo.md`](../todo.md)'s.
+by name.
 
 ### Stage 8 — A platform library per scenario
 
 Each subsection is a general library plus typed bindings to the host API, tested
 on recorded data. The host owns the device — the canvas, the audio graph, the
-decoder, the port; rho owns the computation and the bytes. The landed
-beginnings: the graphics and media libraries (`@rho-libs/graphics` — PNG/PPM
+decoder, the port; rho owns the computation and the bytes. The stage carries:
+the graphics and media libraries (`@rho-libs/graphics` — PNG/PPM
 images and the RGBA toolkit, the 2D geometry, the 3D linear algebra, color,
 fonts, the SVG subset, the design compositor, hyphenation, the TeX typesetting
 kernel, the PDF writer; `@rho-libs/audio` — the DSP primitives, the host audio
@@ -333,17 +322,17 @@ supplies and a replay contract the drivers pin byte for byte
 (`packages/rho-libs/web` is the code; `@play-rho/realhw` runs the same
 contract against real hardware); and the recorded-host protocol kit of
 `@rho-libs/binary` — the pending-request table and the stream reassembler
-with its resync. What remains open — further format and platform libraries
-and host APIs as real workloads need them — is [`todo.md`](../todo.md)'s;
-each format or host API becomes its own item when started.
+with its resync. Further format and platform libraries and host APIs are
+added the same way as real workloads need them; each becomes its own library
+item when started.
 
 ### Stage 9 — Toolchain and packaging
 
-Landed: one command producing the wasm, glue, declarations and package skeleton
-(`rho build --web`/`--lib`/`--dts`); browser, worker, bundler, Node, WASI command
-and bare library targets; plain ES-module consumption without a bundler; the
-vite, esbuild and webpack plugins with their end-to-end suites, the Node
-register hook; `rho init`/`rho new`
+The stage carries: one command producing the wasm, glue, declarations and
+package skeleton (`rho build --web`/`--lib`/`--dts`); browser, worker,
+bundler, Node, WASI command and bare library targets; plain ES-module
+consumption without a bundler; the vite, esbuild and webpack plugins with
+their end-to-end suites, the Node register hook; `rho init`/`rho new`
 templates; the documentation generator feeding the site's std reference;
 the playground (multi-file projects, the library units, the exports panel, the
 module-size panel, the download); the language server across files (rename,
@@ -362,14 +351,12 @@ default (`docs/hosts.md`), the shared/dynamic shape and its published core
 runtime behind `rho build --lib --shared` (`@play-rho/runtime`); library
 scaffolding (`rho init --lib`); and the isolated-consumer and library-publish
 gates (`tools/isolated-consumer.test.mjs`, `tools/library-publish.test.mjs`,
-`docs/release-gates.md`'s Runbook 4). What remains open — npm publication
-itself, the real registry act (the owner's word, section 8) — is
-[`todo.md`](../todo.md)'s working list.
+`docs/release-gates.md`'s Runbook 4).
 
 ### Stage 10 — Developer experience
 
-Landed: the kernel suite (mandel, fir, luma, fnv in three implementations with
-agreeing checksums); `pnpm bench`
+The stage carries: the kernel suite (mandel, fir, luma, fnv in three
+implementations with agreeing checksums); `pnpm bench`
 recording V8 and wasmtime with method and
 machine; memory-growth tracking per kernel; the linear-memory audit harness in
 `lab/mem` (page-exact probes through the real pipeline); the name section for
@@ -380,13 +367,11 @@ embedded data URL, the browsers' DevTools reading the `.rho` sources for
 breakpoints and stack lines (`spec/abi.md`'s source-maps chapter carries the
 law); the allocation log (`[build] alloc-log`, implied by the debug build)
 beside the debug backtraces;
-the bilingual migration guide with runnable cards on the site. What remains
-open — further engine coverage, debugging and profiling guides, and library
-experience budgets — is [`todo.md`](../todo.md)'s.
+the bilingual migration guide with runnable cards on the site.
 
 ### Stage 11 — Documentation, stability, release
 
-Landed: the tested works/does-not-exist list
+The stage carries: the tested works/does-not-exist list
 (`docs/status.md`) and the safety contract on the site's spec page;
 `docs/release-gates.md` with its runner and
 lockstep test; `spec/versions.md` with the package semver rules, the ABI format
@@ -399,11 +384,7 @@ published, CI-tested grid of measured support (`docs/engine-matrix.md`,
 `tools/enginematrix.test.mjs`); the boundary security review, done and its
 findings closed (`spec/internals/security-review.md` — every probe run through the real
 pipeline, every fix and every accepted risk pinned in the default suite); and
-the security-report policy (`SECURITY.md`). What remains open — interop
-adoption outside the repository (a release-gate record, currently zero; the
-only lever is publishing, which is the owner's), the cleanup pass, and
-doc/plan drift — is [`todo.md`](../todo.md)'s, and the owner's own steps stay
-in section 8.
+the security-report policy (`SECURITY.md`).
 
 ## 5. Validation scenarios
 
@@ -460,9 +441,9 @@ counted values across threads and place heaps in disjoint regions
 and instances through held-pointer handles (`spec/abi.md` chapter 5); the
 cycle answer is discipline and tooling with the opt-in collector; Binaryen is
 the optional offline step; SIMD is the direct mapping with `std/simd` on top;
-source maps are the debug format (`spec/abi.md`'s chapter, DWARF's openness
-being `todo.md`'s); and the supported-engine minimums are section 8's call,
-the matrix legs having been measured.
+source maps are the debug format (`spec/abi.md`'s chapter, DWARF staying an
+open direction like the native backends); and the supported-engine minimums
+are section 8's call, the matrix legs having been measured.
 
 | Question | Options | Standing proposal |
 | --- | --- | --- |
