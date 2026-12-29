@@ -369,21 +369,17 @@ fn heartSvg() -> (i32, string) {
         },
       }
       let ppm = image.writePpm(canvas);
-      let mut yy = 1;
-      while yy < h {
+      for yy in (1..h).step(4) {
         let mut line = "";
-        let mut xx = 0;
-        while xx < w {
+        for xx in (0..w).step(2) {
           let at = (yy * w + xx) * 3;
-          if canvas.pixels[at] == 215 {
-            line = "${line}#";
+          line += if canvas.pixels[at] == 215 {
+            "#"
           } else {
-            line = "${line}.";
-          }
-          xx += 2;
+            "."
+          };
         }
         out += "\n${line}";
-        yy += 4;
       }
       let mut red = 0;
       let mut p = 0;

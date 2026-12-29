@@ -22,11 +22,9 @@ import "std/math";
 #[real_time]
 fn render(mut out: Array[i32], frames: i32, rate: i32, norm: f64) -> i32 {
   let twoPi = 2.0 * math.pi();
-  let mut i = 0;
-  while i < frames {
+  for i in 0..frames {
     let t = i as f64 / rate as f64;
     out[i] = (norm * math.sin(twoPi * 440.0 * t)) as i32;
-    i += 1;
   }
   frames
 }
