@@ -230,3 +230,70 @@ describe("capability miss paths: the documented nothing on whitespace, empty fil
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Miss paths over prose positions: comments and the document's end
+// ---------------------------------------------------------------------------
+
+describe("miss paths over prose positions: comments and the document's end", () => {
+  const PROSE_URI = "file:///prose.rho";
+  const PROSE = [
+    "struct P {",
+    "  x: i32,",
+    "}",
+    "",
+    "// a line comment about P",
+    "/* a block",
+    "   comment body */",
+    "/// a doc run",
+    "fn f(p: P) -> i32 {",
+    "  p.x",
+    "}",
+  ].join("\n");
+
+  it("hover inside a line comment, a block comment and a doc run answers null; the code after still hovers", () => {
+    const h = createHarness();
+    h.open(PROSE_URI, PROSE);
+    assert.deepEqual(h.lastDiagnostics(PROSE_URI)?.diagnostics.map((d) => d.message), []);
+    // Mid-prose in each comment kind: no symbol sits under the caret, so
+    // the hover's documented nothing stands. Completion's twin is pinned in
+    // completion-prose; the hover side had no pin anywhere.
+    assert.equal(
+      h.request("textDocument/hover", { textDocument: { uri: PROSE_URI }, position: { line: 4, character: 10 } }),
+      null,
+      "hover inside the line comment is null",
+    );
+    assert.equal(
+      h.request("textDocument/hover", { textDocument: { uri: PROSE_URI }, position: { line: 6, character: 5 } }),
+      null,
+      "hover inside the block comment is null",
+    );
+    assert.equal(
+      h.request("textDocument/hover", { textDocument: { uri: PROSE_URI }, position: { line: 7, character: 4 } }),
+      null,
+      "hover inside the doc run is null",
+    );
+    // The server stays alive over the prose: the field use after the
+    // comments still hovers with its resolved type.
+    const hover = h.request("textDocument/hover", {
+      textDocument: { uri: PROSE_URI },
+      position: { line: 9, character: 4 },
+    }) as { contents: { value: string } } | null;
+    assert.ok(hover !== null, "p.x after the comments still hovers");
+    assert.match(hover.contents.value, /\(field\) P\.x: i32/);
+  });
+
+  it("completion past the document's end answers the fallback list, never an error", () => {
+    const h = createHarness();
+    h.open(URI, SOURCE);
+    // A position past the last line clamps to the document's end; the
+    // static fallback answers there, so the panel never goes dead at the
+    // file's tail (the hover's past-end null is pinned in context-edges).
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri: URI },
+      position: { line: 99, character: 0 },
+    }) as Array<{ label: string }>;
+    assert.ok(Array.isArray(items) && items.length > 0, "the fallback list answers at the clamped end");
+    assert.ok(items.some((item) => item.label === "println"), "the static list rides the answer");
+  });
+});

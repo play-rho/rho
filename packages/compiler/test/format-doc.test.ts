@@ -103,3 +103,128 @@ describe("formatter: doc runs with sections and fences", () => {
     assert.equal(format(result.text), result.text);
   });
 });
+
+describe("formatter: doc runs over the member-level declarations", () => {
+  /** Placed, verbatim, canonical, fmt∘fmt stable. */
+  function assertPlaced(source: string, out: string): void {
+    const result = formatResult(source);
+    assert.deepEqual(result.diagnostics, [], source);
+    assert.equal(result.unplacedComments, 0, source);
+    assert.equal(result.text, out, source);
+    assert.equal(format(result.text), result.text, "fmt∘fmt must be stable");
+  }
+
+  /** The never-lose law at the positions the member walk has no slot for. */
+  function assertUnplacedUntouched(source: string): void {
+    const result = formatResult(source);
+    assert.deepEqual(result.diagnostics, [], source);
+    assert.equal(result.unplacedComments, 1, source);
+    assert.equal(result.changed, false, source);
+    assert.equal(result.text, source, source);
+    assert.equal(format(result.text), result.text, "the untouched source is idempotent");
+  }
+
+  it("a doc run above an enum variant rides the variant's canonical line", () => {
+    assertPlaced(
+      ["enum Opt {", "  /// the payload", "    Some(i32),", "  None,", "}", "fn main() -> i32 { 0 }", ""].join("\n"),
+      ["enum Opt {", "  /// the payload", "  Some(i32),", "  None,", "}", "", "fn main() -> i32 {", "  0", "}", ""].join("\n"),
+    );
+  });
+
+  it("a doc run trailing a struct field stays on the field's line", () => {
+    assertPlaced(
+      ["struct P {", "  x: i32, /// the x", "  y: i32,", "}", "fn main() -> i32 { 0 }", ""].join("\n"),
+      ["struct P {", "  x: i32, /// the x", "  y: i32,", "}", "", "fn main() -> i32 {", "  0", "}", ""].join("\n"),
+    );
+  });
+
+  it("a doc run above a trait member and one between two members both ride their member", () => {
+    assertPlaced(
+      ["trait D {", "  /// draws", "    fn draw(self) -> i32;", "}", "fn main() -> i32 { 0 }", ""].join("\n"),
+      ["trait D {", "  /// draws", "  fn draw(self) -> i32;", "}", "", "fn main() -> i32 {", "  0", "}", ""].join("\n"),
+    );
+    assertPlaced(
+      ["trait D {", "  fn a(self) -> i32;", "  /// the b", "  fn b(self) -> i32;", "}", "fn main() -> i32 { 0 }", ""].join("\n"),
+      ["trait D {", "  fn a(self) -> i32;", "  /// the b", "  fn b(self) -> i32;", "}", "", "fn main() -> i32 {", "  0", "}", ""].join("\n"),
+    );
+  });
+
+  it("a doc run above an impl method rides the method while the impl body canonicalizes", () => {
+    assertPlaced(
+      [
+        "struct P { x: i32 }",
+        "impl P {",
+        "    /// the getter",
+        "  fn get(self) -> i32 {",
+        "        self.x",
+        "  }",
+        "}",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"),
+      [
+        "struct P {",
+        "  x: i32,",
+        "}",
+        "",
+        "impl P {",
+        "  /// the getter",
+        "  fn get(self) -> i32 {",
+        "    self.x",
+        "  }",
+        "}",
+        "",
+        "fn main() -> i32 {",
+        "  0",
+        "}",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("a doc run above an extern class member and an extern fn ride their declarations", () => {
+    assertPlaced(
+      [
+        'extern "env" class Dom {',
+        "  /// builds",
+        "     new(w: i32);",
+        "  fn size(self) -> i32;",
+        "}",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"),
+      [
+        'extern "env" class Dom {',
+        "  /// builds",
+        "  new(w: i32);",
+        "  fn size(self) -> i32;",
+        "}",
+        "",
+        "fn main() -> i32 {",
+        "  0",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    assertPlaced(
+      ["  /// host fn", 'extern "env" fn host(n: i32) -> i32;', "fn main() -> i32 { 0 }", ""].join("\n"),
+      ["/// host fn", 'extern "env" fn host(n: i32) -> i32;', "", "fn main() -> i32 {", "  0", "}", ""].join("\n"),
+    );
+  });
+
+  it("a doc run above a const rides the const's canonical line", () => {
+    assertPlaced(
+      ["/// capacity", "  const CAP: i32 = 8;", "fn main() -> i32 { 0 }", ""].join("\n"),
+      ["/// capacity", "const CAP: i32 = 8;", "", "fn main() -> i32 {", "  0", "}", ""].join("\n"),
+    );
+  });
+
+  it("a doc run inside a payload's type position and inside an impl's target are unplaceable: untouched with the count", () => {
+    // The same never-lose fallback the module and fn runs take: a doc
+    // comment written where no member line can keep it (inside an enum
+    // variant's payload, between `impl` and its target) leaves the file
+    // byte-exact with the comment reported unplaced.
+    assertUnplacedUntouched("enum Opt {\n  Some(/// x\n i32),\n  None,\n}\nfn main() -> i32 { 0 }\n");
+    assertUnplacedUntouched("struct P { x: i32 }\nimpl /// why\n P {\n  fn get(self) -> i32 { self.x }\n}\nfn main() -> i32 { 0 }\n");
+  });
+});

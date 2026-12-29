@@ -5,8 +5,9 @@ import type { FormatResult } from "../src/format.js";
 
 /**
  * Printer corners no other format test reaches: the field-assignment target
- * spelling, string literals with nested braces inside an interpolation, and
- * the never-lose-a-comment fallback when a comment cannot be placed.
+ * spelling, string literals with nested braces inside an interpolation, the
+ * interpolation's verbatim-interior law, and the never-lose-a-comment
+ * fallback when a comment cannot be placed.
  */
 
 function assertWellFormatted(source: string, expected: string): void {
@@ -72,6 +73,28 @@ describe("formatter: printer corners", () => {
     assert.deepEqual(result.diagnostics, []);
     assert.equal(result.text, src, "left untouched");
     assert.equal(format(result.text), result.text, "idempotent");
+  });
+
+  it("prints an interpolation's interior verbatim while the file around it canonicalizes", () => {
+    // The interpolation is one token to the printer: its interior is never
+    // re-spelled, messy or not. The token is printed in place rather than
+    // taking the untouched fallback, so the statements around it still
+    // canonicalize — and the second pass reproduces the same text, so the
+    // verbatim interior is fmt∘fmt stable.
+    assertWellFormatted(
+      'fn main() -> i32 {\n  let s = "${x  }";\n  let x=5;\n  print(s+x);\n  0\n}\n',
+      'fn main() -> i32 {\n  let s = "${x  }";\n  let x = 5;\n  print(s + x);\n  0\n}\n',
+    );
+    assertWellFormatted(
+      'fn main() -> i32 {\n  let x=5;\n  println("${x+1  }");\n  0\n}\n',
+      'fn main() -> i32 {\n  let x = 5;\n  println("${x+1  }");\n  0\n}\n',
+    );
+    // A body holding a string literal rides the same law: the interior
+    // stays as written and the rest of the file still formats.
+    assertWellFormatted(
+      'fn main() -> i32 {\n  let s = "${"ab".len( )+1}";\n  let x=5;\n  print(s+x);\n  0\n}\n',
+      'fn main() -> i32 {\n  let s = "${"ab".len( )+1}";\n  let x = 5;\n  print(s + x);\n  0\n}\n',
+    );
   });
 
   it("returns the source untouched with unplacedComments set for an unplaceable comment", () => {
