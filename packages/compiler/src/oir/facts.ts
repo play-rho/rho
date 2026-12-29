@@ -841,16 +841,41 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     return state;
   };
 
-  const throughWriteScan = (fn: IrFunc, state: boolean[]): boolean => {
-    // Returns whether any position flipped false during this scan.
-    let flipped = false;
-    const refuse = (pos: number): void => {
-      if (state[pos]) {
-        state[pos] = false;
-        flipped = true;
-      }
-    };
-    const bodies = fn.extern === undefined ? allLists(fn) : [];
+  // The per-fn heap slots, memoized in a tiny map (the scan reads it per
+  // instruction).
+  const heapSlotCache = new Map<IrFunc, (number | undefined)[]>();
+  const heapSlotsOf = (fn: IrFunc): (number | undefined)[] => {
+    let slots = heapSlotCache.get(fn);
+    if (slots === undefined) {
+      slots = fn.params.map((p) => (p.heap ? p.index : undefined));
+      heapSlotCache.set(fn, slots);
+    }
+    return slots;
+  };
+
+  // The per-fn body lists, memoized beside the substrate caches (the
+  // through-write sweep re-walks every partially-true function once per
+  // round, and the collection is a pure function of the body the face's
+  // freshness contract already bounds — a face lives one pass, and the
+  // manager invalidates it after every mutating pass).
+  const allListsCache = new Map<IrFunc, IrInstr[][]>();
+  const allListsOf = (fn: IrFunc): IrInstr[][] => {
+    let lists = allListsCache.get(fn);
+    if (lists === undefined) {
+      lists = allLists(fn);
+      allListsCache.set(fn, lists);
+    }
+    return lists;
+  };
+
+  // The per-fn alias closure, memoized for the same contract the list
+  // cache rides: the chase is flow-insensitive and reads only the body,
+  // never a write state, so one computation per function per face is the
+  // exact answer the per-round recomputation spelled.
+  const aliasCache = new Map<IrFunc, Set<number>[]>();
+  const aliasSetsOf = (fn: IrFunc): Set<number>[] => {
+    let aliasSets = aliasCache.get(fn);
+    if (aliasSets !== undefined) return aliasSets;
     // The alias closure per position: the parameter's handle reaches fresh
     // rows and every row a handle-defining op fills from an aliasing row
     // carries the handle too — the reference moves (`storeLocal`, a
@@ -866,31 +891,60 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     // flow-insensitive — a row EVER assigned from an alias stays in the
     // set — the conservative direction is always sound.
     const paramSlots = heapSlotsOf(fn);
-    const aliasSets: Set<number>[] = paramSlots.map((s) => (s !== undefined ? new Set([s]) : new Set()));
-    for (;;) {
-      let grew = false;
-      for (const list of bodies) {
-        for (const instr of list) {
-          let src: number | undefined;
-          let dst: number | undefined;
-          if (instr.k === "storeLocal" || instr.k === "loadLocal" || instr.k === "dup") {
-            src = instr.src;
-            dst = instr.dst;
-          } else if (instr.k === "declareLocal" && instr.init !== undefined) {
-            src = instr.init;
-            dst = instr.local;
-          }
-          if (src === undefined || dst === undefined) continue;
-          for (let pos = 0; pos < aliasSets.length; pos++) {
-            if (aliasSets[pos]!.has(src) && !aliasSets[pos]!.has(dst)) {
-              aliasSets[pos]!.add(dst);
-              grew = true;
+    aliasSets = paramSlots.map((s) => (s !== undefined ? new Set([s]) : new Set()));
+    if (aliasSets.some((s) => s.size > 0)) {
+      const bodies = fn.extern === undefined ? allListsOf(fn) : [];
+      for (;;) {
+        let grew = false;
+        for (const list of bodies) {
+          for (const instr of list) {
+            let src: number | undefined;
+            let dst: number | undefined;
+            if (instr.k === "storeLocal" || instr.k === "loadLocal" || instr.k === "dup") {
+              src = instr.src;
+              dst = instr.dst;
+            } else if (instr.k === "declareLocal" && instr.init !== undefined) {
+              src = instr.init;
+              dst = instr.local;
+            }
+            if (src === undefined || dst === undefined) continue;
+            for (let pos = 0; pos < aliasSets.length; pos++) {
+              if (aliasSets[pos]!.has(src) && !aliasSets[pos]!.has(dst)) {
+                aliasSets[pos]!.add(dst);
+                grew = true;
+              }
             }
           }
         }
+        if (!grew) break;
       }
-      if (!grew) break;
     }
+    aliasCache.set(fn, aliasSets);
+    return aliasSets;
+  };
+
+  const throughWriteScan = (fn: IrFunc, state: boolean[]): boolean => {
+    // Returns whether any position flipped false during this scan.
+    let flipped = false;
+    const refuse = (pos: number): void => {
+      if (state[pos]) {
+        state[pos] = false;
+        flipped = true;
+      }
+    };
+    const aliasSets = aliasSetsOf(fn);
+    // Every refusal path answers through an alias-set membership: a
+    // function whose every set is empty (no heap parameters) can never
+    // flip, so its body walk is a no-op this scan skips.
+    let anyAlias = false;
+    for (const s of aliasSets) {
+      if (s.size > 0) {
+        anyAlias = true;
+        break;
+      }
+    }
+    if (!anyAlias) return false;
+    const bodies = fn.extern === undefined ? allListsOf(fn) : [];
     for (const list of bodies) {
       for (const instr of list) {
         switch (instr.k) {
@@ -931,9 +985,17 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
             break;
           }
           case "callIndirect": {
-            // The target's ABI is not statically known: a write.
+            // The target's ABI is not statically known: a write. The set
+            // walks directly — a spread per instruction per position was
+            // pure young-gen garbage on callIndirect-heavy bodies.
             for (let pos = 0; pos < aliasSets.length; pos++) {
-              const hit = [...aliasSets[pos]!].some((slot) => instr.args.includes(slot));
+              let hit = false;
+              for (const slot of aliasSets[pos]!) {
+                if (instr.args.includes(slot)) {
+                  hit = true;
+                  break;
+                }
+              }
               if (hit) refuse(pos);
             }
             break;
@@ -946,28 +1008,23 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     return flipped;
   };
 
-  // The per-fn heap slots, memoized in a tiny map (the scan reads it per
-  // instruction).
-  const heapSlotCache = new Map<IrFunc, (number | undefined)[]>();
-  const heapSlotsOf = (fn: IrFunc): (number | undefined)[] => {
-    let slots = heapSlotCache.get(fn);
-    if (slots === undefined) {
-      slots = fn.params.map((p) => (p.heap ? p.index : undefined));
-      heapSlotCache.set(fn, slots);
-    }
-    return slots;
-  };
-
   let writesFixed = false;
   const paramWritesFixed = (): void => {
     // Iterate to the fixpoint once: any flip re-queues the whole sweep (the
-    // module's call graph is small; the sweep is linear in its size).
+    // module's call graph is small; the sweep is linear in its size). A row
+    // already false can never flip again (refuse fires on a true row only),
+    // and a function without heap parameters has empty alias sets, so a
+    // converged or heap-less function leaves the sweep — the rounds after
+    // the first walk only the functions that can still move.
     if (writesFixed) return;
     for (;;) {
       let changed = false;
       for (const fn of module.funcs) {
         if (fn.extern !== undefined) continue;
-        if (throughWriteScan(fn, writeStateOf(fn))) changed = true;
+        const state = writeStateOf(fn);
+        if (!state.includes(true)) continue;
+        if (!heapSlotsOf(fn).some((s) => s !== undefined)) continue;
+        if (throughWriteScan(fn, state)) changed = true;
       }
       if (!changed) break;
     }
