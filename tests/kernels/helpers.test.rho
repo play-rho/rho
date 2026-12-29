@@ -1,0 +1,97 @@
+// title: kernels — the generic scalar helpers at their direct spellings
+//
+// absT, minT, maxT, lessT, leT, geT, remT and isFloatRow held to exact
+// values with one direct instantiation per dtype family (f64, f32, i32 for
+// the exact-value rows, i64 for the remainder's MIN-over-minus-one arm):
+// the float rows ride the builtin min/max selection and std/math's fmod,
+// the integer rows the widened compare and the truncated remainder, and
+// isFloatRow folds true on the float rows and false on the integer ones.
+// The helpers are the ops/mask/reduce/broadcast walks' building blocks;
+// this suite pins their public spellings directly, so a wrong arm in one
+// dtype specialization names itself instead of surfacing as a kernel
+// answer drift.
+
+import "kernels/ops";
+import "std/test";
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  rowFolds(s);
+  floatRows(s);
+  integerRows(s);
+  remainderArms(s);
+  println(s.report());
+  s.exitCode()
+}
+
+/// The isFloatRow folds: true on the float rows, false on the integer ones.
+fn rowFolds(mut s: test.Suite) {
+  s.isTrue("isFloatRow[f64] folds true", ops.isFloatRow[f64]());
+  s.isTrue("isFloatRow[f32] folds true", ops.isFloatRow[f32]());
+  s.isTrue("isFloatRow[i32] folds false", !ops.isFloatRow[i32]());
+  s.isTrue("isFloatRow[i64] folds false", !ops.isFloatRow[i64]());
+}
+
+/// The float rows: the builtin min/max selection, the IEEE compares, and
+/// the absolute value — every answer exact in the row's compute type.
+fn floatRows(mut s: test.Suite) {
+  s.eq("absT[f64](-2.5)", 2.5, ops.absT[f64](-2.5));
+  s.eq("absT[f64](0.0)", 0.0, ops.absT[f64](0.0));
+  s.eq("absT[f32](-1.5f32)", 1.5f32, ops.absT[f32](-1.5f32));
+  s.eq("minT[f64](1.5, 2.5)", 1.5, ops.minT[f64](1.5, 2.5));
+  s.eq("minT[f64](2.5, 1.5)", 1.5, ops.minT[f64](2.5, 1.5));
+  s.eq("maxT[f64](1.5, 2.5)", 2.5, ops.maxT[f64](1.5, 2.5));
+  s.eq("maxT[f64](2.5, 1.5)", 2.5, ops.maxT[f64](2.5, 1.5));
+  s.eq("minT[f32](1.5f32, 2.5f32)", 1.5f32, ops.minT[f32](1.5f32, 2.5f32));
+  s.eq("maxT[f32](1.5f32, 2.5f32)", 2.5f32, ops.maxT[f32](1.5f32, 2.5f32));
+  s.eq("lessT[f64](1.0, 2.0)", true, ops.lessT[f64](1.0, 2.0));
+  s.eq("lessT[f64](2.0, 1.0)", false, ops.lessT[f64](2.0, 1.0));
+  s.eq("lessT[f64](1.0, 1.0)", false, ops.lessT[f64](1.0, 1.0));
+  s.eq("leT[f64](1.0, 1.0)", true, ops.leT[f64](1.0, 1.0));
+  s.eq("leT[f64](2.0, 1.0)", false, ops.leT[f64](2.0, 1.0));
+  s.eq("geT[f64](1.0, 1.0)", true, ops.geT[f64](1.0, 1.0));
+  s.eq("geT[f64](1.0, 2.0)", false, ops.geT[f64](1.0, 2.0));
+  s.eq("lessT[f32](0.5f32, 1.5f32)", true, ops.lessT[f32](0.5f32, 1.5f32));
+  s.eq("leT[f32](2.5f32, 2.5f32)", true, ops.leT[f32](2.5f32, 2.5f32));
+  s.eq("geT[f32](0.5f32, 1.5f32)", false, ops.geT[f32](0.5f32, 1.5f32));
+}
+
+/// The integer rows: the widened compare and the absolute value at
+/// exact-width values, the signed rows' negatives included.
+fn integerRows(mut s: test.Suite) {
+  s.eq("absT[i32](-7)", 7, ops.absT[i32](-7));
+  s.eq("absT[i32](7)", 7, ops.absT[i32](7));
+  s.eq("absT[i64](-9)", 9i64, ops.absT[i64](-9i64));
+  s.eq("minT[i32](-7, 3)", -7, ops.minT[i32](-7, 3));
+  s.eq("minT[i32](3, -7)", -7, ops.minT[i32](3, -7));
+  s.eq("maxT[i32](-7, 3)", 3, ops.maxT[i32](-7, 3));
+  s.eq("maxT[i32](3, -7)", 3, ops.maxT[i32](3, -7));
+  s.eq("minT[i64](-9, 4)", -9i64, ops.minT[i64](-9i64, 4i64));
+  s.eq("maxT[i64](-9, 4)", 4i64, ops.maxT[i64](-9i64, 4i64));
+  s.eq("lessT[i32](-7, 3)", true, ops.lessT[i32](-7, 3));
+  s.eq("lessT[i32](3, -7)", false, ops.lessT[i32](3, -7));
+  s.eq("leT[i32](3, 3)", true, ops.leT[i32](3, 3));
+  s.eq("geT[i32](-7, 3)", false, ops.geT[i32](-7, 3));
+  s.eq("geT[i32](3, 3)", true, ops.geT[i32](3, 3));
+  s.eq("lessT[i64](4, -9)", false, ops.lessT[i64](4i64, -9i64));
+  s.eq("leT[i64](-9, -9)", true, ops.leT[i64](-9i64, -9i64));
+  s.eq("geT[i64](4, -9)", true, ops.geT[i64](4i64, -9i64));
+}
+
+/// The remainder's arms: the float rows through std/math's fmod, the
+/// integer rows' truncated remainder, and the signed minimum over -1
+/// answering zero without reaching the division.
+fn remainderArms(mut s: test.Suite) {
+  s.eq("remT[f64](7.5, 2.0)", 1.5, ops.remT[f64](7.5, 2.0));
+  s.eq("remT[f64](-7.5, 2.0)", -1.5, ops.remT[f64](-7.5, 2.0));
+  s.eq("remT[f32](5.5f32, 2.0f32)", 1.5f32, ops.remT[f32](5.5f32, 2.0f32));
+  s.eq("remT[i32](7, 2)", 1, ops.remT[i32](7, 2));
+  s.eq("remT[i32](-7, 2)", -1, ops.remT[i32](-7, 2));
+  s.eq("remT[i64](-9, 4)", -1i64, ops.remT[i64](-9i64, 4i64));
+  s.eq("remT[i32] at MIN over -1 answers zero", 0, ops.remT[i32](-2147483647 - 1, -1));
+  s.eq(
+    "remT[i64] at MIN over -1 answers zero",
+    0i64,
+    ops.remT[i64](-9223372036854775807i64 - 1, -1i64),
+  );
+}

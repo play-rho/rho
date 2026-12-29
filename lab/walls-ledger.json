@@ -814,7 +814,7 @@
           "inisec.sizes[4].afterMs"
         ]
       },
-      "note": "the std-algorithms census record (lane-stdalg): the json member-sort A/B (16 objects x M reverse-ordered members, before = the insertion-sort snapshot, after = the hybrid natural merge — checksums gated equal per size) plus the two kept sites' growth curves (unicode.isWideChar per char vs one columnWidth; ini findSection's O(S^2)); the harness writes the whole record per invocation, both A/B sides re-run on the current tree, no era worktree"
+      "note": "the std-algorithms census record: the json member-sort A/B (16 objects x M reverse-ordered members, before = the insertion-sort snapshot, after = the hybrid natural merge — checksums gated equal per size) plus the two kept sites' growth curves (unicode.isWideChar per char vs one columnWidth; ini findSection's O(S^2)); the harness writes the whole record per invocation, both A/B sides re-run on the current tree, no era worktree"
     },
     {
       "record": "rcborrow.json",
@@ -836,7 +836,7 @@
           "walls.json@8MiB.ratio"
         ]
       },
-      "note": "the borrow-sandwich lever's landed record (lane-rcelide20b): particles@2M (the get/mutate/set dance), structChurn@2M (allocate-then-read — carries the honest regression the prototype pinned, mechanism in lab/notes/escape-analysis.md) and json@8MiB, plus the static_traffic_final_ir dup/drop table over the same kernels and the two std-heavy examples; both sides re-run on the current tree through the pass's off switch, no era worktree"
+      "note": "the borrow-sandwich lever's landed record: particles@2M (the get/mutate/set dance), structChurn@2M (allocate-then-read — carries the honest regression the prototype pinned, mechanism in lab/notes/escape-analysis.md) and json@8MiB, plus the static_traffic_final_ir dup/drop table over the same kernels and the two std-heavy examples; both sides re-run on the current tree through the pass's off switch, no era worktree"
     },
     {
       "record": "escape-stack.json",
@@ -1352,7 +1352,7 @@
           "wasmtime.i32shr-4m.kernel_ratio"
         ]
       },
-      "note": "the vectorizer's widened-ops A/B (todo 96's vectorizer remainder, the lane-simd96 landing): the same scalar element-wise kernel compiled twice by the current compiler — the len-bound spelling (the shifts and the rounding family the pass now maps onto the lane instructions) against the const-bound spelling (refused, stays scalar) — era-free, so the quiet re-take re-runs both arms; the landing run's after-calibration breached the trust band on the loaded lane machine and the record names walls re-take owed for absolute walls, the within-record interleaved ratios standing"
+      "note": "the vectorizer's widened-ops A/B (the vectorizer remainder's landing): the same scalar element-wise kernel compiled twice by the current compiler — the len-bound spelling (the shifts and the rounding family the pass now maps onto the lane instructions) against the const-bound spelling (refused, stays scalar) — era-free, so the quiet re-take re-runs both arms; the landing run's after-calibration breached the trust band on the loaded shared machine and the record names walls re-take owed for absolute walls, the within-record interleaved ratios standing"
     },
     {
       "record": "incremental-dirty.json",
@@ -1530,7 +1530,7 @@
           "cases.widekept.heapCap.after"
         ]
       },
-      "note": "the link byte-assembly A/B re-taken at the lane-linkwriter tip (2d3675159), the lever itself already merged (linkbuf-ab.json holds the original before/after pair and the stage provenance): the added channel is the heapUsed delta sampled immediately around one prune call in an --expose-gc child (gc before every run, min over the runs named beside the max — a GC landing inside the call window can undercount the min, the cap bisection stays the peak read), 98.6 MB -> 1.9 MB per prune on the 2.63 MB retain shape (max 123.5 -> 2.1), beside the same cap bisection as the original record (69 -> 31 MB) and the element-write counters (5,229,904 -> 0); byte identity asserted per case every run, all four true at the tip"
+      "note": "the link byte-assembly A/B re-taken at the lever's landing tip (2d3675159), the lever itself already merged (linkbuf-ab.json holds the original before/after pair and the stage provenance): the added channel is the heapUsed delta sampled immediately around one prune call in an --expose-gc child (gc before every run, min over the runs named beside the max — a GC landing inside the call window can undercount the min, the cap bisection stays the peak read), 98.6 MB -> 1.9 MB per prune on the 2.63 MB retain shape (max 123.5 -> 2.1), beside the same cap bisection as the original record (69 -> 31 MB) and the element-write counters (5,229,904 -> 0); byte identity asserted per case every run, all four true at the tip"
     },
     {
       "record": "registry-intern-scale.json",
@@ -2621,7 +2621,7 @@
       "record": "gfxmig.json",
       "kind": "absolute",
       "harness": "lab/gfxmig-ab.mjs",
-      "engines": "rho on V8 (in-process, one instance per arm held across every timed call, 30 interleaved warm calls then min-of-9 interleaved rounds with the order rotated per round, live-objects==0 per run); per shape the migrated tree (branch lane-mig159gfx) against the same shapes compiled from the base commit a904c8f71's graphics package (materialized fresh per run with git archive), both builds, byte-identical checksum lines asserted across every side before any timing counts",
+      "engines": "rho on V8 (in-process, one instance per arm held across every timed call, 30 interleaved warm calls then min-of-9 interleaved rounds with the order rotated per round, live-objects==0 per run); per shape the migrated tree (the graphics migration branch) against the same shapes compiled from the base commit a904c8f71's graphics package (materialized fresh per run with git archive), both builds, byte-identical checksum lines asserted across every side before any timing counts",
       "retake": {
         "command": [
           "node",
@@ -2707,15 +2707,15 @@
       "kind": "ab-eras",
       "harness": "lab/lexparse-ab.mjs",
       "engines": "rho on V8, three arms in one interleaved process (per-arm module graphs via import(url#tag); each --ref arm materializes a detached worktree at its commit with node_modules symlinked and the repo's tsc building the compiler package there)",
-      "reason": "the arms are commit eras of the compiler front-end (master 89c2c523e, the lane's span-shift commit 70f461a22, the lane dist) — the lane's merge changes what the current dist is, so the recorded pair's ratio lives in its era; the harness rebuilds any commit list it is handed, and a re-take re-runs lab/lexparse-ab.mjs --ref master --ref <commit> --dist <dir> with the wanted eras",
-      "note": "the lane-lexparse front-end A/B, definitive three-arm window (30 rounds x 4 reps = 120 readings per leg per arm, load 24-18, calibration 0.93-1.01, no leg poisoned): the in-place span shift for a fresh import parse plus the lexer's inlined hot-loop character classes; scale (150-file project check) reads 1.089 min / 1.136 p27 master over lane, wide neutral, midsize at the 3 ms noise floor"
+      "reason": "the arms are commit eras of the compiler front-end (master 89c2c523e, the span-shift lever's commit 70f461a22, the lever dist) — the lever's merge changes what the current dist is, so the recorded pair's ratio lives in its era; the harness rebuilds any commit list it is handed, and a re-take re-runs lab/lexparse-ab.mjs --ref master --ref <commit> --dist <dir> with the wanted eras",
+      "note": "the front-end lever's A/B, definitive three-arm window (30 rounds x 4 reps = 120 readings per leg per arm, load 24-18, calibration 0.93-1.01, no leg poisoned): the in-place span shift for a fresh import parse plus the lexer's inlined hot-loop character classes; scale (150-file project check) reads 1.089 min / 1.136 p27, master over the lever build, wide neutral, midsize at the 3 ms noise floor"
     },
     {
       "record": "lexparse-midsize-ab.json",
       "kind": "ab-eras",
       "harness": "lab/lexparse-ab.mjs",
-      "engines": "rho on V8, two arms (master ref worktree, lane dist) in one interleaved process, the same per-arm module-graph split as lexparse-ab.json",
-      "reason": "the same era law as the lexparse-ab.json row: master 89c2c523e against the lane dist; a re-take re-runs the harness with the wanted --ref list",
+      "engines": "rho on V8, two arms (master ref worktree, the lever dist) in one interleaved process, the same per-arm module-graph split as lexparse-ab.json",
+      "reason": "the same era law as the lexparse-ab.json row: master 89c2c523e against the lever dist; a re-take re-runs the harness with the wanted --ref list",
       "note": "the type-check leg's high-power window (24 rounds x 10 reps = 240 readings per leg per arm, load 74-49, calibration 1.05/1.03): midsize (examples/parallel-filter.rho through buildProject — the type-check-on-keystroke and rho check path) reads 1.224 min / 1.064 p27, scale 1.222 min / 1.300 p27, wide 1.060 min / 1.019 p27; the legs name themselves poisoned by the churn bands (the min-of-5 probes inflated; the verdict columns ride the interleaved mins and p27s over the 240 timed readings)"
     },
     {
@@ -2758,8 +2758,8 @@
       "kind": "ab-eras",
       "harness": "lab/lexparse-ab.mjs",
       "engines": "rho on V8, two arms in one interleaved process (per-arm module graphs via import(url#tag); each --ref arm materializes a detached worktree at its commit with node_modules symlinked and the repo's tsc building the compiler package there)",
-      "reason": "the arms are commit eras of the compiler front-end (master's era at the run (10b12e967 — post-lexparse, post-unboxarr, the arm the harness resolved) against the lane's spanbase tip 77f4a2ceb; master's tip at record time (7fcd87615) carries no compiler delta over the measured arm, so the ratio lives): the lane's merge changes what the current dist is, so the recorded pair's ratio lives in its era; a re-take re-runs lab/lexparse-ab.mjs --ref master --ref <commit> with the wanted eras",
-      "note": "the lane-spanbase front-end A/B, two valid same-era windows (30 rounds x 4 reps = 120 readings per leg per arm; the primary rode load 139->107, the twin 52->41 — both calibrations healthy 1.005-1.052 with no leg anchor inflated, the bursty-churn window the interleaved mins are built for; ratios consistent across the windows): the span base rides the parse birth so a multi-module load with no supply parses every file in composite coordinates and the loader takes the parse result as-is — the in-place span walk (lexparse's follow-up lever) retires. scale (150-file project check, the lever's target) reads 1.098/1.121 min and 1.082/1.129 p27 across the windows; midsize 1.158/1.118 min; wide — the no-loader control whose code path is byte-identical — straddles 1.0 (0.966/1.103 min), the noise band. The twin's ratios live in the primary record's stabilityTwin block and in spanbase-ab-twin.json"
+      "reason": "the arms are commit eras of the compiler front-end (master's era at the run (10b12e967 — post-lexparse, post-unboxarr, the arm the harness resolved) against the spanbase lever's tip 77f4a2ceb; master's tip at record time (7fcd87615) carries no compiler delta over the measured arm, so the ratio lives): the lever's merge changes what the current dist is, so the recorded pair's ratio lives in its era; a re-take re-runs lab/lexparse-ab.mjs --ref master --ref <commit> with the wanted eras",
+      "note": "the span-base front-end A/B, two valid same-era windows (30 rounds x 4 reps = 120 readings per leg per arm; the primary rode load 139->107, the twin 52->41 — both calibrations healthy 1.005-1.052 with no leg anchor inflated, the bursty-churn window the interleaved mins are built for; ratios consistent across the windows): the span base rides the parse birth so a multi-module load with no supply parses every file in composite coordinates and the loader takes the parse result as-is — the in-place span walk (lexparse's follow-up lever) retires. scale (150-file project check, the lever's target) reads 1.098/1.121 min and 1.082/1.129 p27 across the windows; midsize 1.158/1.118 min; wide — the no-loader control whose code path is byte-identical — straddles 1.0 (0.966/1.103 min), the noise band. The twin's ratios live in the primary record's stabilityTwin block and in spanbase-ab-twin.json"
     },
     {
       "record": "spanbase-ab-twin.json",
@@ -2767,7 +2767,7 @@
       "harness": "lab/lexparse-ab.mjs",
       "engines": "rho on V8, two arms in one interleaved process (per-arm module graphs via import(url#tag); each --ref arm materializes a detached worktree at its commit with node_modules symlinked and the repo's tsc building the compiler package there)",
       "reason": "the same-era stability twin of spanbase-ab.json (re-run minutes later in its own window, load 52->41 versus the primary's 139->107; both calibrations healthy, no leg anchor inflated, and the ratios agree: scale 1.121 min / 1.129 p27 against the primary's 1.098 / 1.082, midsize 1.118 min, wide the no-loader control straddling 1.0); no re-take of its own",
-      "note": "row exists so the twin window's full rounds ride the ledger's coverage law; the lane-spanbase verdict and its basis live in spanbase-ab.json's row and the primary record's stabilityTwin block"
+      "note": "row exists so the twin window's full rounds ride the ledger's coverage law; the span-base verdict and its basis live in spanbase-ab.json's row and the primary record's stabilityTwin block"
     },
     {
       "record": "rtperf-runpath.json",
@@ -3003,7 +3003,7 @@
       "record": "kernels170-perfrev.json",
       "kind": "dated-copy",
       "harness": "lab/kernels170-perfrev-ab.mjs (--baseline <pre-change checkout>)",
-      "reason": "the perfrev lane's generic numeric-stack A/B: the matmul.mmTileT stride-fold lever landed on the wasmtime evidence (1.23-1.24x across the three gemm configs, checksums byte-identical) beside the V8 ~1x reading (TurboFan folds the flag branch), and the reduce lane-schedule match-form lever's honest no-go (~1x on both engines, the source reverted) - the sum configs carry that reverted-arm measurement and the naive arms carry the first kernels-vs-naive ratios for the generic units; the record names both checkouts, the interleaved rounds and their calibration ratios",
+      "reason": "the generic numeric-stack A/B: the matmul.mmTileT stride-fold lever landed on the wasmtime evidence (1.23-1.24x across the three gemm configs, checksums byte-identical) beside the V8 ~1x reading (TurboFan folds the flag branch), and the reduce match-form lever's honest no-go (~1x on both engines, the source reverted) - the sum configs carry that reverted-arm measurement and the naive arms carry the first kernels-vs-naive ratios for the generic units; the record names both checkouts, the interleaved rounds and their calibration ratios",
       "note": "taken 2026-12-28 on a loaded working machine (load_1m ~2.5-3.5, sibling lanes): the interleaved min-of-rounds ratios are the reading, never the absolute walls; the wasmtime leg's spawn walls ride both arms equally; a quiet re-take re-runs the same harness with the same --baseline commit"
     },
     {
