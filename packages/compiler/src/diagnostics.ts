@@ -38,7 +38,10 @@
  *   `E0224`-`E0229` calls, inference & generics, `E0230`-`E0235` traits &
  *   impls, `E0236`-`E0252` the export/extern boundary surface, `E0253` the
  *   trap entry's surface, `E0254` the impl block bounds, `E0255` the index
- *   overload surface. A new
+ *   overload surface, `E0256` the ambiguous imported trait family (a bare
+ *   imported trait name two or more imported modules each declare — the
+ *   driver refuses the ambiguity, naming every owning module and the
+ *   qualified spelling that picks one). A new
  *   family appends at the block's tail (the next free number), so it joins
  *   its range only while the tail is that range's — the ranges state the
  *   present allocation, the append law keeps it gap-free.
@@ -66,11 +69,12 @@
  *   manual-unwrap-or style lint, the same hybrid voice: the checker
  *   resolves the match over the builtin Option/Result and records the
  *   exact two-arm shape, and the lint command's pass renders the
- *   diagnostic and the mechanical rewrite. `W0212`-`W0215` are the
- *   language server's camelCase, discarded-result, float-equality and
- *   reference-cycle lints, rows in this table like any other code, and
- *   `W0217` the driver's voice for the module-shadowing lint (the file's
- *   imports and bindings are what the driver sees whole). Lint families
+ *   diagnostic and the mechanical rewrite. `W0212`-`W0216` are the
+ *   language server's camelCase, discarded-result, float-equality,
+ *   reference-cycle and oversized-document lints, rows in this table like
+ *   any other code, and `W0217` the driver's voice for the
+ *   module-shadowing lint (the file's imports and bindings are what the
+ *   driver sees whole). Lint families
  *   take the next unallocated number in the warning block under the same
  *   rules — the block continues append-only.
  *
