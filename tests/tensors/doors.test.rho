@@ -34,10 +34,8 @@ fn handleOf[T: protocol.Cell](cells: Array[T.Store], shape: Array[i32]) -> array
     acc *= shape[w];
     w -= 1;
   }
-  let mut k = 0;
-  while k < shape.len() {
+  for k in 0..shape.len() {
     h.shapeInline[k] = shape[k];
-    k += 1;
   }
   return h;
 }
@@ -56,12 +54,10 @@ fn arrayEq(h: array.NdArray[f64], want: Array[f64]) -> bool {
       if got.len() != want.len() {
         return false;
       }
-      let mut i = 0;
-      while i < want.len() {
+      for i in 0..want.len() {
         if got[i] != want[i] {
           return false;
         }
-        i += 1;
       }
       return true;
     },

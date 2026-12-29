@@ -74,8 +74,7 @@ fn roundTripErr128(got: Slice[complex.Complex128], want: Slice[complex.Complex12
 fn roundTripErr64(got: Slice[complex.Complex64], want: Slice[complex.Complex64]) -> f64 {
   let mut worst = 0.0;
   let mut scale = 1e-300;
-  let mut i = 0;
-  while i < want.len() {
+  for i in 0..want.len() {
     let dr = got[i].re as f64 - want[i].re as f64;
     let di = got[i].im as f64 - want[i].im as f64;
     let d = math.hypot(dr, di);
@@ -86,7 +85,6 @@ fn roundTripErr64(got: Slice[complex.Complex64], want: Slice[complex.Complex64])
     if mag > scale {
       scale = mag;
     }
-    i += 1;
   }
   worst / scale
 }
@@ -161,10 +159,8 @@ fn main() -> i32 {
       n,
       complex.Complex128 { re: 0.0, im: 0.0 },
     );
-    let mut j = 0;
-    while j < n {
+    for j in 0..n {
       saved[j] = data[j];
-      j += 1;
     }
     let fwd = match fft.planC128(n, false) {
       Ok(p) => p,
@@ -198,10 +194,8 @@ fn main() -> i32 {
   for n in lens64 {
     let data = seedComplex64(n);
     let mut saved: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
-    let mut j = 0;
-    while j < n {
+    for j in 0..n {
       saved[j] = data[j];
-      j += 1;
     }
     let fwd = match fft.planC64(n, false) {
       Ok(p) => p,
@@ -262,10 +256,8 @@ fn main() -> i32 {
   let mut worstR = 0.0;
   for n in rlens {
     let mut x: Array[f64] = Array.new(n, 0.0);
-    let mut i = 0;
-    while i < n {
+    for i in 0..n {
       x[i] = 0.5 + (i * 7 % 17) as f64 * 0.25;
-      i += 1;
     }
     let fwd = match fft.planR64(n, false) {
       Ok(p) => p,
@@ -297,8 +289,7 @@ fn main() -> i32 {
     };
     let mut worstCell = 0.0;
     let mut scale = 1e-300;
-    let mut k = 0;
-    while k < n {
+    for k in 0..n {
       let d = (back[k] - x[k]).abs();
       if d > worstCell {
         worstCell = d;
@@ -307,7 +298,6 @@ fn main() -> i32 {
       if mag > scale {
         scale = mag;
       }
-      k += 1;
     }
     let err = worstCell / scale;
     if err > worstR {
@@ -320,10 +310,8 @@ fn main() -> i32 {
   let mut worstR32 = 0.0;
   for n in [2, 6, 10, 16, 32, 64, 128, 300] {
     let mut x: Array[f32] = Array.new(n, 0.0);
-    let mut i = 0;
-    while i < n {
+    for i in 0..n {
       x[i] = 0.5f32 + (i * 7 % 17) as f32 * 0.25f32;
-      i += 1;
     }
     let fwd = match fft.planR32(n, false) {
       Ok(p) => p,
@@ -355,8 +343,7 @@ fn main() -> i32 {
     };
     let mut worstCell = 0.0;
     let mut scale = 1e-300;
-    let mut k = 0;
-    while k < n {
+    for k in 0..n {
       let d = (back[k] - x[k]).abs() as f64;
       if d > worstCell {
         worstCell = d;
@@ -365,7 +352,6 @@ fn main() -> i32 {
       if mag > scale {
         scale = mag;
       }
-      k += 1;
     }
     let err = worstCell / scale;
     if err > worstR32 {
@@ -428,13 +414,11 @@ fn main() -> i32 {
     },
   };
   let mut worst32Back = 0.0;
-  let mut i = 0;
-  while i < 4 {
+  for i in 0..4 {
     let d = (rampBack[i] as f64 - ramp[i] as f64).abs();
     if d > worst32Back {
       worst32Back = d;
     }
-    i += 1;
   }
   s.isTrue("the cached f32 round trip returns the samples", worst32Back / 4.0 <= 1e-5);
 
@@ -505,10 +489,8 @@ fn main() -> i32 {
   };
   fft.transformC128(inv24, b);
   let mut inverseSame = true;
-  let mut i = 0;
-  while i < 24 {
+  for i in 0..24 {
     inverseSame = inverseSame && a[i] == b[i];
-    i += 1;
   }
   s.isTrue("the cache's inverse direction is its own key", inverseSame);
   let samples4: Array[f64] = [1.0, 2.0, 3.0, 4.0];
@@ -559,10 +541,8 @@ fn main() -> i32 {
     },
   };
   let mut same32 = true;
-  let mut i = 0;
-  while i < zA.len() {
+  for i in 0..zA.len() {
     same32 = same32 && zA[i].re == zB[i].re && zA[i].im == zB[i].im;
-    i += 1;
   }
   s.isTrue("the cached f32 forward answers identically", same32);
   let plan32 = match fft.planR32(8, false) {

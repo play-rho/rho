@@ -421,11 +421,9 @@ pub fn fromShared[T: protocol.Cell](
 fn contiguousOf(shape: Array[i32]) -> Array[i32] {
   let mut s: Array[i32] = Array.new();
   let mut acc = 1;
-  let mut k = shape.len() - 1;
-  while k >= 0 {
+  for k in (0..shape.len()).rev() {
     s.insert(0, acc);
     acc *= shape[k];
-    k -= 1;
   }
   return s;
 }
@@ -1123,16 +1121,12 @@ pub fn reshape[T: protocol.Cell](
   let mut h = like(a);
   h.rank = shape.len();
   let mut acc = 1;
-  let mut k = shape.len() - 1;
-  while k >= 0 {
+  for k in (0..shape.len()).rev() {
     h.stridesInline[k] = acc;
     acc *= shape[k];
-    k -= 1;
   }
-  k = 0;
-  while k < shape.len() {
+  for k in 0..shape.len() {
     h.shapeInline[k] = shape[k];
-    k += 1;
   }
   return Ok(h);
 }
@@ -1388,16 +1382,14 @@ pub fn concat[T: protocol.Cell](
         }
         buf[of] = pc[wi];
         wi += 1;
-        let mut b2 = pShape.len() - 1;
         done = true;
-        while b2 >= 0 {
+        for b2 in (0..pShape.len()).rev() {
           idx[b2] += 1;
           if idx[b2] < pShape[b2] {
             done = false;
             break;
           }
           idx[b2] = 0;
-          b2 -= 1;
         }
       }
     }
@@ -1491,16 +1483,14 @@ pub fn stack[T: protocol.Cell](
         }
         buf[of + k * outStrides[ax]] = pc[wi];
         wi += 1;
-        let mut b2 = pShape.len() - 1;
         done = true;
-        while b2 >= 0 {
+        for b2 in (0..pShape.len()).rev() {
           idx[b2] += 1;
           if idx[b2] < pShape[b2] {
             done = false;
             break;
           }
           idx[b2] = 0;
-          b2 -= 1;
         }
       }
     }

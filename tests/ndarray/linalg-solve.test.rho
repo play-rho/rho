@@ -92,16 +92,12 @@ fn cellsAre32(mut s: test.Suite, label: string, a: array.NdArray[f32], want: Arr
 // largest absolute row sum over the answer's flat.
 fn normInfOfFlat(data: Array[f64], m: i32, n: i32) -> f64 {
   let mut best = 0.0;
-  let mut i = 0;
-  while i < m {
+  for i in 0..m {
     let mut row = 0.0;
-    let mut j = 0;
-    while j < n {
+    for j in 0..n {
       row += data[i * n + j].abs();
-      j += 1;
     }
     best = best.max(row);
-    i += 1;
   }
   best
 }
@@ -138,21 +134,15 @@ fn residualOk(
   let xf = flat64(x);
   let bf = flat64(b);
   let mut worst = 0.0;
-  let mut ci = 0;
-  while ci < k {
-    let mut ri = 0;
-    while ri < m {
+  for ci in 0..k {
+    for ri in 0..m {
       let mut r = 0.0;
-      let mut j = 0;
-      while j < n {
+      for j in 0..n {
         r = r + af[ri * n + j] * xf[j * k + ci];
-        j += 1;
       }
       r = r - bf[ri * k + ci];
       worst = worst.max(r.abs());
-      ri += 1;
     }
-    ci += 1;
   }
   let mut xBest = 0.0;
   let mut i = 0;
@@ -170,16 +160,12 @@ fn residualOk(
 // chain a pure function of the seed).
 fn lcgFill(mut cells: Array[f64], n: i32, diag: f64) -> unit {
   let mut st: i32 = 42;
-  let mut i = 0;
-  while i < n {
-    let mut j = 0;
-    while j < n {
+  for i in 0..n {
+    for j in 0..n {
       st = st * 1103515245 + 12345;
       cells[i * n + j] = (st & 2147483647) as f64 / 2147483648.0;
-      j += 1;
     }
     cells[i * n + i] = cells[i * n + i] + diag;
-    i += 1;
   }
 }
 
@@ -252,12 +238,10 @@ fn main() -> i32 {
       let obsFlat = flat64(observer);
       let facFlat = flat64(f.lu);
       let mut same = true;
-      let mut k = 0;
-      while k < obsFlat.len() {
+      for k in 0..obsFlat.len() {
         if obsFlat[k] != facFlat[k] {
           same = false;
         }
-        k += 1;
       }
       s.isTrue("luInto factors the shared buffer", same);
       match linalggeneric.luSolve(f, m64([8.0, 5.0, 9.0], 3, 1)) {
@@ -398,10 +382,8 @@ fn main() -> i32 {
   let mut h5Cells: Array[f64] = Array.new(25, 0.0);
   i = 0;
   while i < 5 {
-    let mut j = 0;
-    while j < 5 {
+    for j in 0..5 {
       h5Cells[i * 5 + j] = 1.0 / (i + j + 1) as f64;
-      j += 1;
     }
     i += 1;
   }
@@ -414,13 +396,11 @@ fn main() -> i32 {
       // arbitrary-precision reference [5, -120, 630, -1120, 630].
       let want: Array[f64] = [5.0, -120.0, 630.0, -1120.0, 630.0];
       let mut worst = 0.0;
-      let mut k = 0;
-      while k < 5 {
+      for k in 0..5 {
         let d = (xf[k] - want[k]).abs();
         if d > worst {
           worst = d;
         }
-        k += 1;
       }
       s.isTrue("Hilbert 5 answer near the known solution", worst < 1.0e-4);
     },
@@ -479,12 +459,10 @@ fn main() -> i32 {
       let obsFlat = flat64(midObs);
       let facFlat = flat64(f.lu);
       let mut same = true;
-      let mut k = 0;
-      while k < obsFlat.len() {
+      for k in 0..obsFlat.len() {
         if obsFlat[k] != facFlat[k] {
           same = false;
         }
-        k += 1;
       }
       s.isTrue("blocked 96 in-place factors the shared buffer", same);
     },
@@ -507,16 +485,12 @@ fn main() -> i32 {
   }
   let mut b96: Array[f64] = Array.new(96, 0.0);
   {
-    let mut i = 0;
-    while i < 96 {
+    for i in 0..96 {
       let mut r = 0.0;
-      let mut j = 0;
-      while j < 96 {
+      for j in 0..96 {
         r += mid96[i * 96 + j] * xTrue96[j];
-        j += 1;
       }
       b96[i] = r;
-      i += 1;
     }
   }
   match linalggeneric.solve(m64(mid96, 96, 96), m64(b96, 96, 1)) {
@@ -534,10 +508,8 @@ fn main() -> i32 {
   match linalggeneric.luInto(lu3v) {
     Ok(f) => {
       let mut ok = true;
-      let mut i = 0;
-      while i < 3 {
-        let mut j = 0;
-        while j < 3 {
+      for i in 0..3 {
+        for j in 0..3 {
           match array.tryGet2(lu3, i, j) {
             Some(c) => {
               if c != wantLU[j * 3 + i] {
@@ -548,9 +520,7 @@ fn main() -> i32 {
               ok = false;
             },
           }
-          j += 1;
         }
-        i += 1;
       }
       s.isTrue("luInto writes the strided window", ok);
       match linalggeneric.luSolve(f, m64([8.0, 5.0, 6.0], 3, 1)) {
@@ -638,12 +608,10 @@ fn main() -> i32 {
       let obsFlat = flat32(observer32);
       let facFlat = flat32(f.lu);
       let mut same = true;
-      let mut k = 0;
-      while k < obsFlat.len() {
+      for k in 0..obsFlat.len() {
         if obsFlat[k] != facFlat[k] {
           same = false;
         }
-        k += 1;
       }
       s.isTrue("f32 luInto factors the shared buffer", same);
     },
@@ -694,19 +662,15 @@ fn main() -> i32 {
       let af = flat32(hilb32);
       let xf = flat32(x);
       let mut worst = 0.0;
-      let mut ri = 0;
-      while ri < 4 {
+      for ri in 0..4 {
         let mut r = 0.0f32;
-        let mut j = 0;
-        while j < 4 {
+        for j in 0..4 {
           r = r + af[ri * 4 + j] * xf[j];
-          j += 1;
         }
         r = r - 1.0f32;
         if r.abs() > worst {
           worst = r.abs();
         }
-        ri += 1;
       }
       s.isTrue(
         "f32 Hilbert 4 residual within the row's bound",
@@ -737,19 +701,15 @@ fn main() -> i32 {
       let af = flat32(bigM32);
       let xf = flat32(x);
       let mut worst = 0.0f32;
-      let mut ri = 0;
-      while ri < 128 {
+      for ri in 0..128 {
         let mut r = 0.0f32;
-        let mut j = 0;
-        while j < 128 {
+        for j in 0..128 {
           r = r + af[ri * 128 + j] * xf[j];
-          j += 1;
         }
         r = r - 1.0f32;
         if r.abs() > worst {
           worst = r.abs();
         }
-        ri += 1;
       }
       s.isTrue(
         "f32 blocked 128 residual within the row's bound",

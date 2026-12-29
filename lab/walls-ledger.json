@@ -3252,6 +3252,27 @@
       "harness": "node tools/oir-parity.mjs",
       "reason": "the differential gate's post-flip sweep record over the abstraction-taxes cure's tree (the same vs-baseline law, the cure's own take) — re-taken by the one command in the runner field; parity is bytes, so the only walls inside are the compile A/B's, load-labeled by the record's machine block",
       "note": "RED: the gate broke at this take — the cure's named history; the recheck row beside carries the green re-run"
+,
+      "record": "sortfamily-ab.json",
+      "kind": "absolute",
+      "harness": "lab/sortfamily-ab.mjs",
+      "engines": "rho on V8, both sides of one compiler build over two library trees, the rows interleaved old/new per round (the OLD side compiles the byte-identical probe program against the base checkout's numeric.rho — the four sort sites' region checked unchanged against the lane base by the run itself — the NEW side against this tree's cure; no compiler flag rides the lever)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/sortfamily-ab.mjs",
+          "--out",
+          "{out}"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/sortfamily-ab.json",
+        "headlines": [
+          "rows.sort-f64-100000.ratio_new_over_old",
+          "rows.sort-i32-100000.ratio_new_over_old",
+          "rows.sortAxis-f64-strided-250x200.ratio_new_over_old"
+        ]
+      },
+      "note": "the ndarray sort family's O(n^2)-to-merge cure's A/B (numeric.rho's sortedValues, argsort, sortedAxisValues and argsortAxis — the stable bottom-up merge over the 24-wide primed runs): the flat rows' new/old min-of-rounds ratios are the headline (0.002-0.124 across sort and argsort at 1000/20500/100000, f64 and i32, the 1000-cell rows the highest where the fixed fill rides the run), the 2-axis strided rows (250x200 flipped, sortAxis and argsortAxis over the view's own strides) 0.472-0.531 — the window gather/store and the fresh answer's share of the wall; the order-law and leak pins ride tests/ndarray/sort-axis.test.rho, green on both sides of the lever"
     }
   ]
 }

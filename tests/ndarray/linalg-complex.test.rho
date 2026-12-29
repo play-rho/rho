@@ -74,13 +74,11 @@ fn cellsNearC(
     return;
   }
   let mut worst = 0.0;
-  let mut i = 0;
-  while i < t.len() {
+  for i in 0..t.len() {
     let d = zabsC(subC(t[i], want[i]));
     if d > worst {
       worst = d;
     }
-    i += 1;
   }
   s.isTrue("${label} (worst ${worst} <= ${bound})", worst <= bound);
 }
@@ -115,10 +113,8 @@ fn infNormC(cells: Array[complex.Complex128], m: i32, n: i32) -> f64 {
   let mut i = 0;
   while i < m {
     let mut row = 0.0;
-    let mut j = 0;
-    while j < n {
+    for j in 0..n {
       row = row + zabsC(cells[i * n + j]);
-      j += 1;
     }
     if row > worst {
       worst = row;
@@ -139,18 +135,14 @@ fn mulC(
   let mut out: Array[complex.Complex128] = Array.new(m * n, c128(0.0, 0.0));
   let mut i = 0;
   while i < m {
-    let mut j = 0;
-    while j < n {
+    for j in 0..n {
       let mut acc = c128(0.0, 0.0);
-      let mut t = 0;
-      while t < k {
+      for t in 0..k {
         let x = a[i * k + t];
         let y = b[t * n + j];
         acc = c128(acc.re + x.re * y.re - x.im * y.im, acc.im + x.re * y.im + x.im * y.re);
-        t += 1;
       }
       out[i * n + j] = acc;
-      j += 1;
     }
     i += 1;
   }
@@ -186,19 +178,15 @@ fn mulHHem(m: Array[complex.Complex128], n: i32) -> Array[complex.Complex128] {
   let mut out: Array[complex.Complex128] = Array.new(n * n, c128(0.0, 0.0));
   let mut i = 0;
   while i < n {
-    let mut j = 0;
-    while j < n {
+    for j in 0..n {
       let mut acc = c128(0.0, 0.0);
-      let mut k = 0;
-      while k < n {
+      for k in 0..n {
         let x = m[i * n + k];
         let y = m[j * n + k];
         // x · conj(y)
         acc = c128(acc.re + x.re * y.re + x.im * y.im, acc.im + x.im * y.re - x.re * y.im);
-        k += 1;
       }
       out[i * n + j] = acc;
-      j += 1;
     }
     i += 1;
   }
@@ -237,14 +225,12 @@ fn lcgC(mut cells: Array[complex.Complex128], count: i32) -> unit {
 // A second LCG stream, seed-offset so two fills never agree.
 fn lcgC2(mut cells: Array[complex.Complex128], count: i32) -> unit {
   let mut st: i32 = 91;
-  let mut i = 0;
-  while i < count {
+  for i in 0..count {
     st = st * 1103515245 + 12345;
     let re = (st & 2147483647) as f64 / 2147483648.0 - 0.5;
     st = st * 1103515245 + 12345;
     let im = (st & 2147483647) as f64 / 2147483648.0 - 0.5;
     cells[i] = c128(re, im);
-    i += 1;
   }
 }
 
@@ -265,25 +251,19 @@ fn residualOkC(
 ) {
   let big = if m > n { m } else { n };
   let mut worst = 0.0;
-  let mut ci = 0;
-  while ci < k {
-    let mut ri = 0;
-    while ri < m {
+  for ci in 0..k {
+    for ri in 0..m {
       let mut r = c128(0.0, 0.0);
-      let mut j = 0;
-      while j < n {
+      for j in 0..n {
         let p = a[ri * n + j];
         let xv = x[j * k + ci];
         r = c128(r.re + p.re * xv.re - p.im * xv.im, r.im + p.re * xv.im + p.im * xv.re);
-        j += 1;
       }
       let d = zabsC(subC(r, b[ri * k + ci]));
       if d > worst {
         worst = d;
       }
-      ri += 1;
     }
-    ci += 1;
   }
   let scale = infNormC(a, m, n) * infNormC(x, n, k) + infNormC(b, m, k);
   let bound = 100.0 * eps * big as f64 * scale;
@@ -480,13 +460,11 @@ fn main() -> i32 {
               let prod = mulC(qf, 3, 2, rf, 2);
               let want = flatC(tallC);
               let mut worst = 0.0;
-              let mut i = 0;
-              while i < 6 {
+              for i in 0..6 {
                 let d = zabsC(subC(prod[i], want[i]));
                 if d > worst {
                   worst = d;
                 }
-                i += 1;
               }
               s.isTrue("c128 Q·R reproduces A within 1e-12", worst <= 1.0e-12);
             },
@@ -655,13 +633,11 @@ fn main() -> i32 {
   let mut base48: Array[complex.Complex128] = Array.new(cn48 * cn48, c128(0.0, 0.0));
   lcgC(base48, cn48 * cn48);
   let mut spd48 = mulHHem(base48, cn48);
-  let mut i48 = 0;
-  while i48 < cn48 {
+  for i48 in 0..cn48 {
     spd48[i48 * cn48 + i48] = c128(
       spd48[i48 * cn48 + i48].re + cn48 as f64,
       spd48[i48 * cn48 + i48].im,
     );
-    i48 += 1;
   }
   let mut xTrue48: Array[complex.Complex128] = Array.new(cn48, c128(0.0, 0.0));
   lcgC2(xTrue48, cn48);
@@ -716,13 +692,11 @@ fn main() -> i32 {
   let in24 = 24;
   let mut ai24: Array[complex.Complex128] = Array.new(in24 * in24, c128(0.0, 0.0));
   lcgC(ai24, in24 * in24);
-  let mut i24 = 0;
-  while i24 < in24 {
+  for i24 in 0..in24 {
     ai24[i24 * in24 + i24] = c128(
       ai24[i24 * in24 + i24].re + in24 as f64,
       ai24[i24 * in24 + i24].im,
     );
-    i24 += 1;
   }
   match linalggeneric.inv(mC(ai24, in24, in24)) {
     Ok(aInv) => {
@@ -870,10 +844,8 @@ fn main() -> i32 {
   match linalggeneric.choleskyInto(sym4v, linalggeneric.Uplo.Lower) {
     Ok(f) => {
       let mut ok = true;
-      let mut i = 0;
-      while i < 4 {
-        let mut j = 0;
-        while j < 4 {
+      for i in 0..4 {
+        for j in 0..4 {
           match array.tryGet2(sym4, i, j) {
             Some(c) => {
               if !(c.re == wantL64[j * 4 + i].re && c.im == wantL64[j * 4 + i].im) {
@@ -884,9 +856,7 @@ fn main() -> i32 {
               ok = false;
             },
           }
-          j += 1;
         }
-        i += 1;
       }
       s.isTrue("c128 choleskyInto writes the strided window", ok);
       match linalggeneric.choSolve(
@@ -946,10 +916,8 @@ fn main() -> i32 {
   let mut mCells: Array[complex.Complex128] = Array.new(bn * bn, c128(0.0, 0.0));
   lcgC(mCells, bn * bn);
   let mut spdBig = mulHHem(mCells, bn);
-  let mut i = 0;
-  while i < bn {
+  for i in 0..bn {
     spdBig[i * bn + i] = c128(spdBig[i * bn + i].re + bn as f64, spdBig[i * bn + i].im);
-    i += 1;
   }
   match linalggeneric.cholesky(mC(spdBig, bn, bn), linalggeneric.Uplo.Lower) {
     Ok(f) => {
@@ -974,10 +942,8 @@ fn main() -> i32 {
   }
   let mut luCells: Array[complex.Complex128] = Array.new(bn * bn, c128(0.0, 0.0));
   lcgC(luCells, bn * bn);
-  i = 0;
-  while i < bn {
+  for i in 0..bn {
     luCells[i * bn + i] = c128(luCells[i * bn + i].re + bn as f64, luCells[i * bn + i].im);
-    i += 1;
   }
   let mut xTrue: Array[complex.Complex128] = Array.new(bn, c128(0.0, 0.0));
   lcgC(xTrue, bn);
@@ -989,13 +955,11 @@ fn main() -> i32 {
       let anorm = infNormC(luCells, bn, bn);
       let xnorm = {
         let mut worst = 0.0;
-        let mut k = 0;
-        while k < bn {
+        for k in 0..bn {
           let d = zabsC(xf[k]);
           if d > worst {
             worst = d;
           }
-          k += 1;
         }
         worst
       };

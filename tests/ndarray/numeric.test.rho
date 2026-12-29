@@ -40,10 +40,8 @@ fn maskBits(m: array.NdArray[bool]) -> string {
     Err(_) => return "?",
   };
   let mut out = "";
-  let mut i = 0;
-  while i < flat.len() {
+  for i in 0..flat.len() {
     out = out + if flat[i] { "1" } else { "0" };
-    i += 1;
   }
   return out;
 }
@@ -721,15 +719,13 @@ fn main() -> i32 {
     Err(_) => return 1,
   };
   let mut randIntOk = true;
-  let mut k = 0;
-  while k < 8 {
+  for k in 0..8 {
     if i1[k] != i2[k] {
       randIntOk = false;
     }
     if i1[k] < 1.0 || i1[k] >= 10.0 {
       randIntOk = false;
     }
-    k += 1;
   }
   s.isTrue("randInt reproduces and stays in [lo, hi)", randIntOk);
   let rngI3 = random.new(42);
@@ -739,12 +735,10 @@ fn main() -> i32 {
   };
   s.eq("randInt i32 row rides the same stream", i1[3], i3[3] as f64);
   let mut i32Ok = true;
-  let mut k2 = 0;
-  while k2 < 8 {
+  for k2 in 0..8 {
     if i3[k2] < 1 || i3[k2] >= 10 {
       i32Ok = false;
     }
-    k2 += 1;
   }
   s.isTrue("randInt i32 row stays in [lo, hi)", i32Ok);
   match numeric.randInt[i32](random.new(1), 5, 5, [2]) {

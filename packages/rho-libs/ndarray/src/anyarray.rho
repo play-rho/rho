@@ -240,12 +240,10 @@ pub fn fromCellBytes(
     tag: tag,
   };
   let mut acc = 1;
-  let mut d = shapeList.len() - 1;
-  while d >= 0 {
+  for d in (0..shapeList.len()).rev() {
     handle.shapeInline[d] = shapeList[d];
     handle.stridesInline[d] = acc;
     acc *= shapeList[d];
-    d -= 1;
   }
   return Ok(handle);
 }
@@ -365,12 +363,10 @@ pub fn reshape(a: AnyArray, newShape: Array[i32]) -> Result[AnyArray, storage.Nd
   let mut out = frameOf(a);
   out.rank = newShape.len();
   let mut acc = 1;
-  let mut d = newShape.len() - 1;
-  while d >= 0 {
+  for d in (0..newShape.len()).rev() {
     out.shapeInline[d] = newShape[d];
     out.stridesInline[d] = acc;
     acc *= newShape[d];
-    d -= 1;
   }
   return Ok(out);
 }

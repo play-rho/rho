@@ -453,21 +453,39 @@ interface MirWhileSite {
 }
 
 /** The function's `while` nodes, pre-order (the order the construction
- * visited them, which is the loop tree's creation order). */
+ * visited them, which is the loop tree's creation order). The walk rides
+ * an explicit frame stack (the rc.ts WalkFrame pattern the other
+ * deep-body walks hold): the recursive spelling overflowed the compiler
+ * stack on a 20000-arm match inside a loop — the lowered arms nest one
+ * `if` per arm, so the input depth grows with the arm count (the same
+ * shape the bounds elision's walk cured). The frame machine visits in
+ * exactly the recursive order: each frame consumes its list in sequence,
+ * a construct's children push in reverse so the LIFO processes them in
+ * source order (a `while`'s condition region before its body). */
 function mirWhileSites(instrs: IrInstr[], list: IrInstr[], out: MirWhileSite[]): void {
-  for (const ins of instrs) {
+  const stack: { instrs: IrInstr[]; list: IrInstr[]; i: number }[] = [{ instrs, list, i: 0 }];
+  while (stack.length > 0) {
+    const fr = stack[stack.length - 1]!;
+    if (fr.i >= fr.instrs.length) {
+      stack.pop();
+      continue;
+    }
+    const ins = fr.instrs[fr.i++]!;
     if (ins.k === "while") {
-      out.push({ list, node: ins });
-      mirWhileSites(ins.condInstrs, ins.condInstrs, out);
-      mirWhileSites(ins.body, ins.body, out);
+      out.push({ list: fr.list, node: ins });
+      stack.push({ instrs: ins.body, list: ins.body, i: 0 });
+      stack.push({ instrs: ins.condInstrs, list: ins.condInstrs, i: 0 });
     } else if (ins.k === "if") {
-      mirWhileSites(ins.then, ins.then, out);
-      mirWhileSites(ins.else, ins.else, out);
+      stack.push({ instrs: ins.else, list: ins.else, i: 0 });
+      stack.push({ instrs: ins.then, list: ins.then, i: 0 });
     } else if (ins.k === "switch") {
-      for (const c of ins.cases) mirWhileSites(c.body, c.body, out);
-      mirWhileSites(ins.fallback, ins.fallback, out);
+      for (let c = ins.cases.length - 1; c >= 0; c--) {
+        const cs = ins.cases[c]!;
+        stack.push({ instrs: cs.body, list: cs.body, i: 0 });
+      }
+      stack.push({ instrs: ins.fallback, list: ins.fallback, i: 0 });
     } else if (ins.k === "blockScope") {
-      mirWhileSites(ins.body, ins.body, out);
+      stack.push({ instrs: ins.body, list: ins.body, i: 0 });
     }
   }
 }
@@ -775,10 +793,11 @@ function recognize(
       const src = def.operands[0];
       if (src !== undefined) return slotAtLoop(src, depth + 1);
     }
-    for (const [s, val] of env) {
-      if (val === v) return s;
-    }
-    return undefined;
+    // The fallback: the first-defined slot holding v — the env's own
+    // reverse index (form.ts's firstSlotOfValue), which names the one slot
+    // the per-miss whole-environment scan named, from one linear walk
+    // per env node instead of a scan per lookup.
+    return env.firstSlotOfValue(v);
   };
 
   // -- stability: defined outside the loop's frame, dominating the

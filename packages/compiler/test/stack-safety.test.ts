@@ -217,12 +217,13 @@ describe("bounds elision: deep match trees", () => {
     // renames the same 100 deep gets (the matchers read the legalized
     // spelling now). 7000 arms: past the pre-fix ceiling the recursive
     // visit threw at (6500), proving the OIR walks' iteration the same way
-    // the legacy pins prove theirs. NOT 20000 yet: the GVN's per-commons
-    // replaceUses walks the whole form, so the compile is superlinear in
-    // the arm count (500/1000/2000 arms measured 0.25/0.6/2.0 s) and 20000
-    // costs minutes — the cure (an incremental use-list) belongs to the
-    // fold/GVN move (slice 3a, the compile-time-critical leg), and the
-    // pin widens with it.
+    // the legacy pins prove theirs. This pin was the file's residual wall
+    // while the seal re-recorded ENV_DELETED markers for fork-absent dead
+    // slots (each join's delta carried the earlier joins' growing resolved
+    // chunks, ~n^1.9 in the arm count, OOM at the 8192 heap on the 20000
+    // pins); the marker-drop cure landed, the compile went linear in the
+    // arms (lab/results/soakmem-seal-markers.json holds the sweep), and
+    // the 20000 pins above now run on the same law this pin spells.
     const source = loopMatchSource(7000);
     const result = compile(source);
     assert.equal(

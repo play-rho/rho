@@ -54,13 +54,11 @@ fn cellsNear(mut s: test.Suite, label: string, a: array.NdArray[f64], want: Arra
     return;
   }
   let mut worst = 0.0;
-  let mut i = 0;
-  while i < t.len() {
+  for i in 0..t.len() {
     let d = (t[i] - want[i]).abs();
     if d > worst {
       worst = d;
     }
-    i += 1;
   }
   s.isTrue("${label} (worst ${worst} <= ${bound})", worst <= bound);
 }
@@ -98,10 +96,8 @@ fn mulRect(a: Array[f64], m: i32, k: i32, b: Array[f64], n: i32) -> Array[f64] {
     let mut j = 0;
     while j < n {
       let mut acc = 0.0;
-      let mut t = 0;
-      while t < k {
+      for t in 0..k {
         acc = acc + a[i * k + t] * b[t * n + j];
-        t += 1;
       }
       out[i * n + j] = acc;
       j += 1;
@@ -118,10 +114,8 @@ fn mulRect32(a: Array[f32], m: i32, k: i32, b: Array[f32], n: i32) -> Array[f32]
     let mut j = 0;
     while j < n {
       let mut acc = 0.0f32;
-      let mut t = 0;
-      while t < k {
+      for t in 0..k {
         acc = acc + a[i * k + t] * b[t * n + j];
-        t += 1;
       }
       out[i * n + j] = acc;
       j += 1;
@@ -152,16 +146,12 @@ fn gradNorm(a: Array[f64], m: i32, n: i32, x: Array[f64], b: Array[f64]) -> f64 
   let mut j = 0;
   while j < n {
     let mut acc = 0.0;
-    let mut i = 0;
-    while i < m {
+    for i in 0..m {
       let mut row = 0.0;
-      let mut k = 0;
-      while k < n {
+      for k in 0..n {
         row = row + a[i * n + k] * x[k];
-        k += 1;
       }
       acc = acc + a[i * n + j] * (row - b[i]);
-      i += 1;
     }
     let d = acc.abs();
     if d > worst {
@@ -197,11 +187,9 @@ fn lcgFillRect(mut cells: Array[f64], m: i32, n: i32) -> unit {
   let mut st: i32 = 7;
   let mut i = 0;
   while i < m {
-    let mut j = 0;
-    while j < n {
+    for j in 0..n {
       st = st * 1103515245 + 12345;
       cells[i * n + j] = (st & 2147483647) as f64 / 2147483648.0;
-      j += 1;
     }
     i += 1;
   }
@@ -221,16 +209,12 @@ fn lcgVec(mut cells: Array[f64], n: i32) -> unit {
 // ||A||∞ — the largest absolute row sum of an m×n flat.
 fn normInfFlat(data: Array[f64], m: i32, n: i32) -> f64 {
   let mut best = 0.0;
-  let mut i = 0;
-  while i < m {
+  for i in 0..m {
     let mut row = 0.0;
-    let mut j = 0;
-    while j < n {
+    for j in 0..n {
       row += data[i * n + j].abs();
-      j += 1;
     }
     best = best.max(row);
-    i += 1;
   }
   best
 }
@@ -254,23 +238,17 @@ fn residualOkFlat(
 ) {
   let big = if m > n { m } else { n };
   let mut worst = 0.0;
-  let mut ci = 0;
-  while ci < k {
-    let mut ri = 0;
-    while ri < m {
+  for ci in 0..k {
+    for ri in 0..m {
       let mut r = 0.0;
-      let mut j = 0;
-      while j < n {
+      for j in 0..n {
         r += a[ri * n + j] * x[j * k + ci];
-        j += 1;
       }
       let d = (r - b[ri * k + ci]).abs();
       if d > worst {
         worst = d;
       }
-      ri += 1;
     }
-    ci += 1;
   }
   let scale = normInfFlat(a, m, n) * normInfFlat(x, n, k) + normInfFlat(b, m, k);
   let bound = 100.0 * eps * big as f64 * scale;
@@ -283,14 +261,10 @@ fn spdFromLCG(n: i32) -> Array[f64] {
   let mut m: Array[f64] = Array.new(n * n, 0.0);
   lcgFill(m, n, 0.0);
   let mut mt: Array[f64] = Array.new(n * n, 0.0);
-  let mut i = 0;
-  while i < n {
-    let mut j = 0;
-    while j < n {
+  for i in 0..n {
+    for j in 0..n {
       mt[j * n + i] = m[i * n + j];
-      j += 1;
     }
-    i += 1;
   }
   let mut sym = mulRect(m, n, n, mt, n);
   let mut t = 0;
@@ -308,14 +282,12 @@ fn triFromLCG(n: i32, lower: bool) -> Array[f64] {
   let mut st: i32 = 17;
   let mut i = 0;
   while i < n {
-    let mut j = 0;
-    while j < n {
+    for j in 0..n {
       st = st * 1103515245 + 12345;
       let keep = if lower { j <= i } else { j >= i };
       if keep {
         t[i * n + j] = (st & 2147483647) as f64 / 2147483648.0;
       }
-      j += 1;
     }
     t[i * n + i] = t[i * n + i] + n as f64;
     i += 1;
@@ -327,10 +299,8 @@ fn triFromLCG(n: i32, lower: bool) -> Array[f64] {
 // in f64, so the bound names the row's own ε without a second walk.
 fn widen32(a: Array[f32]) -> Array[f64] {
   let mut out: Array[f64] = Array.new(a.len(), 0.0);
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     out[i] = a[i] as f64;
-    i += 1;
   }
   return out;
 }
@@ -379,12 +349,10 @@ fn main() -> i32 {
       let obsFlat = flat64(observer);
       let facFlat = flat64(f.t);
       let mut same = true;
-      let mut k = 0;
-      while k < obsFlat.len() {
+      for k in 0..obsFlat.len() {
         if obsFlat[k] != facFlat[k] {
           same = false;
         }
-        k += 1;
       }
       s.isTrue("choleskyInto factors the shared buffer", same);
     },
@@ -517,23 +485,19 @@ fn main() -> i32 {
             let mut qt: Array[f64] = Array.new(9, 0.0);
             let mut i = 0;
             while i < 3 {
-              let mut j = 0;
-              while j < 3 {
+              for j in 0..3 {
                 qt[j * 3 + i] = qf[i * 3 + j];
-                j += 1;
               }
               i += 1;
             }
             let qtq = mulRect(qt, 3, 3, qf, 3);
             let mut worst = 0.0;
-            let mut i = 0;
-            while i < 9 {
+            for i in 0..9 {
               let want = if i == 0 || i == 4 || i == 8 { 1.0 } else { 0.0 };
               let d = (qtq[i] - want).abs();
               if d > worst {
                 worst = d;
               }
-              i += 1;
             }
             s.isTrue("QᵀQ = I within 1e-12", worst < 1.0e-12);
           },
@@ -590,12 +554,10 @@ fn main() -> i32 {
       let obsFlat = flat64(qobs);
       let facFlat = flat64(f.qr);
       let mut same = true;
-      let mut k = 0;
-      while k < obsFlat.len() {
+      for k in 0..obsFlat.len() {
         if obsFlat[k] != facFlat[k] {
           same = false;
         }
-        k += 1;
       }
       s.isTrue("qrInto factors the shared buffer", same);
     },
@@ -873,14 +835,10 @@ fn main() -> i32 {
             let bound = 100.0 * 1.1102230246251565e-16 * qm as f64 * normInfFlat(aq, qm, qn);
             s.isTrue("Q·R reproduces the random A (worst ${worst} <= ${bound})", worst <= bound);
             let mut qt: Array[f64] = Array.new(qn * qm, 0.0);
-            let mut it = 0;
-            while it < qm {
-              let mut jt = 0;
-              while jt < qn {
+            for it in 0..qm {
+              for jt in 0..qn {
                 qt[jt * qm + it] = qf[it * qn + jt];
-                jt += 1;
               }
-              it += 1;
             }
             let qtq = mulRect(qt, qn, qm, qf, qn);
             let mut worstI = 0.0;
@@ -993,10 +951,8 @@ fn main() -> i32 {
   match linalggeneric.choleskyInto(v4, linalggeneric.Uplo.Lower) {
     Ok(f) => {
       let mut ok = true;
-      let mut i = 0;
-      while i < 4 {
-        let mut j = 0;
-        while j < 4 {
+      for i in 0..4 {
+        for j in 0..4 {
           // The source's cell (i, j) sits at the flat slot the view's
           // (j, i) maps to — the factor writes through the strides, so
           // the backing buffer reads the factor transposed.
@@ -1010,9 +966,7 @@ fn main() -> i32 {
               ok = false;
             },
           }
-          j += 1;
         }
-        i += 1;
       }
       s.isTrue("choleskyInto writes the strided window", ok);
       match linalggeneric.choSolve(f, m64([7.0, 10.0, 10.0, 6.0625], 4, 1)) {
@@ -1160,14 +1114,10 @@ fn main() -> i32 {
   // The 4x4 Hilbert system's solve through cholesky: the answer near the
   // known solution, b built as H4·ones by the local product helper.
   let mut hCells: Array[f32] = Array.new(16, 0.0f32);
-  let mut i = 0;
-  while i < 4 {
-    let mut j = 0;
-    while j < 4 {
+  for i in 0..4 {
+    for j in 0..4 {
       hCells[i * 4 + j] = 1.0f32 / (i + j + 1) as f32;
-      j += 1;
     }
-    i += 1;
   }
   let b = mulRect32(hCells, 4, 4, [1.0f32, 1.0f32, 1.0f32, 1.0f32], 1);
   match linalggeneric.cholesky(m32(hCells, 4, 4), linalggeneric.Uplo.Lower) {
@@ -1233,11 +1183,9 @@ fn main() -> i32 {
     let mut st: i32 = 23;
     let mut i = 0;
     while i < lm32 {
-      let mut j = 0;
-      while j < ln32 {
+      for j in 0..ln32 {
         st = st * 1103515245 + 12345;
         al32[i * ln32 + j] = (st & 2147483647) as f32 / 2147483648.0;
-        j += 1;
       }
       i += 1;
     }
@@ -1245,11 +1193,9 @@ fn main() -> i32 {
   let mut xl32: Array[f32] = Array.new(ln32, 0.0f32);
   {
     let mut st: i32 = 77;
-    let mut i = 0;
-    while i < ln32 {
+    for i in 0..ln32 {
       st = st * 1103515245 + 12345;
       xl32[i] = (st & 2147483647) as f32 / 2147483648.0;
-      i += 1;
     }
   }
   let bl32 = mulRect32(al32, lm32, ln32, xl32, 1);
