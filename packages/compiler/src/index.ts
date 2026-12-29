@@ -487,6 +487,7 @@ function pipelineSwitchesOf(opts: ProjectOptions | undefined): PipelineOverrides
   pick(opts.strengthDivRemOpt, "strengthDivRemOpt");
   pick(opts.fieldPathBindOpt, "fieldPathBindOpt");
   pick(opts.traitLeafInlineOpt, "traitLeafInlineOpt");
+  pick(opts.leafBorrowInlineOpt, "leafBorrowInlineOpt");
   return any ? switches : undefined;
 }
 

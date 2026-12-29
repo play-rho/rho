@@ -307,6 +307,17 @@ export interface ProjectOptions {
    */
   traitLeafInlineOpt?: boolean;
   /**
+   * Internal switch for the plain-site leaf borrow (default on): the
+   * facts-summaried admission that splices a monomorphized generic (or
+   * plain) leaf with heap arguments flat at its plain call sites — no
+   * frame, no region, no per-element retain/release (inline.ts, the
+   * generic-leaf tax's cure). Test code and the lab A/B harness pass false
+   * to keep the region path's argument transfer at every plain-call leaf
+   * site, so both sides of the generic-leaf tax's A/B record ride one
+   * compiler.
+   */
+  leafBorrowInlineOpt?: boolean;
+  /**
    * Internal switch for the interprocedural devirtualization pass (default
    * on): the callee whose provable arguments the caller-side facts carry is
    * specialized per argument set and the clone's dispatches rewrite direct
