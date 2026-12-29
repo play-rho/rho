@@ -405,7 +405,7 @@ pub fn diag[T: protocol.Dtype](
     let mut w = out[0..n * n];
     let mut i = 0;
     while i < n {
-      T.storeScalar(w, i * n + i, T.loadScalar(cellsw[i..i + 1], 0));
+      T.storeScalar(w, i * n + i, T.loadScalar(cellsw, i));
       i += 1;
     }
   }
@@ -550,16 +550,26 @@ pub fn astype[T: protocol.Dtype, U: protocol.Dtype](
     let mut w = out[0..n * uSlotW];
     let mut i = 0;
     while i < n {
-      let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
+      let v = T.loadScalar(cellsw, i);
       U.storeScalar(w, i, v as U.Compute);
       i += 1;
     }
   }
-  let frame = match array.from[U.Store](out, outShape) {
-    Ok(v) => v,
-    Err(e) => return Err(e),
-  };
-  return Ok(frame);
+  // The answer frame rides the row's own U, never the store-typed
+  // projection (the projection instantiates the constructor at the byte
+  // row for the width-2 packed rows and the checker reads the answer as
+  // NdArray[byte] — the row's own U is what the answer must carry):
+  // the byte-store targets through the handover door (the store the
+  // walk built IS the packed buffer), the word rows through `from`'s
+  // one copy in.
+  match U.TAG {
+    4 | 5 | 8 | 9 | 12 | 13 => {
+      return array.owningBytes[U](out, outShape, 0);
+    },
+    _ => {
+      return array.from[U](out, outShape);
+    },
+  }
 }
 
 // --------------------------------------------------------- elementwise ---
@@ -2000,8 +2010,8 @@ pub fn map[T: protocol.Dtype](
   let n = array.cellTotal(a);
   let mut i = 0;
   while i < n {
-    let v = T.loadScalar(acw[i * slotW..i * slotW + 1], 0);
-    T.storeScalar(owCellsw[i * slotW..i * slotW + 1], 0, f(v));
+    let v = T.loadScalar(acw, i);
+    T.storeScalar(owCellsw, i, f(v));
     i += 1;
   }
   return Ok(out);
@@ -2043,10 +2053,10 @@ pub fn zipMap[T: protocol.Dtype](
   let mut w = 0;
   while !done {
     let af = flatIndexUnder(a, idx, joined);
-    let av = T.loadScalar(acw[af..af + 1], 0);
+    let av = T.loadScalar(acw, af);
     let bf = flatIndexUnder(b, idx, joined);
-    let bv = T.loadScalar(bcw[bf..bf + 1], 0);
-    T.storeScalar(owCellsw[w * slotW..w * slotW + 1], 0, f(av, bv));
+    let bv = T.loadScalar(bcw, bf);
+    T.storeScalar(owCellsw, w, f(av, bv));
     w += 1;
     let mut b2 = joined.len() - 1;
     done = true;
@@ -2211,7 +2221,7 @@ fn maskScalarEqNew[T: protocol.Dtype](
   let mut owCells = array.cellsOf(out)?;
   let mut i = 0;
   while i < n {
-    let av = T.loadScalar(acw[i * slotW..i * slotW + 1], 0);
+    let av = T.loadScalar(acw, i);
     let hit = if negate {
       !opsK.eqT[T](av, s)
     } else {
@@ -2254,7 +2264,7 @@ fn maskScalarOrdNew[T: protocol.Dtype](
   let mut owCells = array.cellsOf(out)?;
   let mut i = 0;
   while i < n {
-    let av = T.loadScalar(acw[i * slotW..i * slotW + 1], 0);
+    let av = T.loadScalar(acw, i);
     let hit = match which {
       1 => opsK.lessT[T](av, s),
       2 => opsK.leT[T](av, s),
@@ -2470,12 +2480,12 @@ pub fn select[T: protocol.Dtype](
     let mv = mc[flatIndexUnder(mask, idx, joined)] != 0;
     if mv {
       let xf = flatIndexUnder(x, idx, joined);
-      let xv = T.loadScalar(xcw[xf..xf + 1], 0);
-      T.storeScalar(ocw[w * slotW..w * slotW + 1], 0, xv);
+      let xv = T.loadScalar(xcw, xf);
+      T.storeScalar(ocw, w, xv);
     } else {
       let yf = flatIndexUnder(y, idx, joined);
-      let yv = T.loadScalar(ycw[yf..yf + 1], 0);
-      T.storeScalar(ocw[w * slotW..w * slotW + 1], 0, yv);
+      let yv = T.loadScalar(ycw, yf);
+      T.storeScalar(ocw, w, yv);
     }
     w += 1;
     let mut b2 = joined.len() - 1;
@@ -2664,7 +2674,7 @@ pub fn cumsum[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T]
     let mut acc = T.Compute.zero();
     let mut i = 0;
     while i < n {
-      acc = acc + T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
+      acc = acc + T.loadScalar(cellsw, i);
       T.storeScalar(w, i, acc);
       i += 1;
     }
@@ -2691,7 +2701,7 @@ pub fn cumprod[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T
     let mut acc = T.Compute.one();
     let mut i = 0;
     while i < n {
-      acc = acc * T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
+      acc = acc * T.loadScalar(cellsw, i);
       T.storeScalar(w, i, acc);
       i += 1;
     }
@@ -2752,6 +2762,7 @@ fn axisReduce[T: protocol.Dtype](
     Err(e) => return Err(e),
   };
   let cells = array.cellsOf(a)?;
+  let cellsw = cells[0..cells.len()];
   let oc = array.cellsOf(out)?;
   let slotN14 = match T.TAG {
     8 | 12 => 2,
@@ -2771,7 +2782,7 @@ fn axisReduce[T: protocol.Dtype](
     let mut allHit = true;
     let mut axisPos = 0;
     while axisPos < a.shapeInline[ax] {
-      let v = axisCellAt[T](a, cells, ocw, oi, ax, axisPos, keepdims);
+      let v = axisCellAt[T](a, cellsw, ocw, oi, ax, axisPos, keepdims);
       match which {
         0 => {
           acc = acc + v;
@@ -2832,16 +2843,16 @@ fn axisReduce[T: protocol.Dtype](
       let mut sq = 0.0;
       let mut pass = 0;
       while pass < a.shapeInline[ax] {
-        let v = axisCellAt[T](a, cells, ocw, oi, ax, pass, keepdims);
+        let v = axisCellAt[T](a, cellsw, ocw, oi, ax, pass, keepdims);
         let d = (v - m) as f64;
         sq = sq + d * d;
         pass += 1;
       }
       let variance = sq / count as f64;
       if which == 5 {
-        T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, variance as T.Compute);
+        T.storeScalar(ocw, oi, variance as T.Compute);
       } else {
-        T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, math.sqrt(variance) as T.Compute);
+        T.storeScalar(ocw, oi, math.sqrt(variance) as T.Compute);
       }
     } else {
       writeAxisAnswer[T](ocw, oi, slotW, acc, best, bestAt, count, anyHit, allHit, which);
@@ -2855,7 +2866,7 @@ fn axisReduce[T: protocol.Dtype](
 /// the output shape, the axis position inserted.
 fn axisCellAt[T: protocol.Dtype](
   a: array.NdArray[T],
-  cells: Array[T.Store],
+  cw: Slice[T.Store],
   oc: Slice[T.Store],
   oi: i32,
   ax: i32,
@@ -2901,7 +2912,7 @@ fn axisCellAt[T: protocol.Dtype](
     off += dim * a.stridesInline[k];
     k -= 1;
   }
-  return T.loadScalar(cells[off..off + 1], 0);
+  return T.loadScalar(cw, off);
 }
 
 fn outPosOf[T: protocol.Dtype](a: array.NdArray[T], k: i32, ax: i32, keepdims: bool) -> i32 {
@@ -2947,14 +2958,14 @@ fn writeAxisAnswer[T: protocol.Dtype](
   let ocw = oc;
   match which {
     0 | 1 => {
-      T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, acc);
+      T.storeScalar(ocw, oi, acc);
     },
     2 | 3 => {
-      T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, best);
+      T.storeScalar(ocw, oi, best);
     },
     4 => {
       let n = count as f64 as T.Compute;
-      T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, acc / n);
+      T.storeScalar(ocw, oi, acc / n);
     },
     // The variance arms never reach here — `axisReduce` serves 5 and 6
     // itself, the two-pass walk around the window's own mean.
@@ -2979,10 +2990,10 @@ fn writeAxisAnswer[T: protocol.Dtype](
     // position/count through the row's compute cast — the bare f64
     // spelling would pin the whole axis family to the f64 row.
     9 | 10 => {
-      T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, bestAt as f64 as T.Compute);
+      T.storeScalar(ocw, oi, bestAt as f64 as T.Compute);
     },
     _ => {
-      T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, count as f64 as T.Compute);
+      T.storeScalar(ocw, oi, count as f64 as T.Compute);
     },
   }
 }
@@ -3121,7 +3132,7 @@ pub fn var[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.
   let mut acc = T.Compute.zero();
   let mut i = 0;
   while i < n {
-    let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0) - m;
+    let v = T.loadScalar(cellsw, i) - m;
     let d = v as f64;
     acc = acc + d * d;
     i += 1;
@@ -3154,7 +3165,7 @@ pub fn varSample[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, st
   let mut acc = T.Compute.zero();
   let mut i = 0;
   while i < n {
-    let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0) - m;
+    let v = T.loadScalar(cellsw, i) - m;
     let d = v as f64;
     acc = acc + d * d;
     i += 1;
@@ -3207,7 +3218,7 @@ fn sortedValues[T: protocol.Dtype](
   let mut vals: Array[T.Compute] = Array.new();
   let mut i = 0;
   while i < n {
-    vals.push(T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0));
+    vals.push(T.loadScalar(cellsw, i));
     i += 1;
   }
   // The insertion sort over the flat cells: the checker-safe spelling
@@ -3296,11 +3307,11 @@ pub fn argsort[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T
   let mut i = 1;
   while i < n {
     let key = order[i];
-    let kv = T.loadScalar(cellsw[key..key + 1], 0);
+    let kv = T.loadScalar(cellsw, key);
     let mut j = i - 1;
     let mut moved = true;
     while j >= 0 && moved {
-      let jv = T.loadScalar(cellsw[order[j]..order[j] + 1], 0);
+      let jv = T.loadScalar(cellsw, order[j]);
       if lessCell[T](kv, jv) || opsK.eqT[T](kv, jv) && key < order[j] {
         order[j + 1] = order[j];
         j -= 1;
@@ -3429,7 +3440,7 @@ pub fn searchsorted[T: protocol.Dtype](
     let mut ow = out[0..vn];
     let mut k = 0;
     while k < vn {
-      let v = T.loadScalar(vcw[k * slotW..k * slotW + 1], 0);
+      let v = T.loadScalar(vcw, k);
       let mut lo = 0;
       let mut hi = sn;
       if isNanVal[T](v) {
@@ -3439,7 +3450,7 @@ pub fn searchsorted[T: protocol.Dtype](
         lo = sn;
         let mut p = 0;
         while p < sn {
-          if isNanVal[T](T.loadScalar(scw[p * slotW..p * slotW + 1], 0)) {
+          if isNanVal[T](T.loadScalar(scw, p)) {
             lo = p;
             break;
           }
@@ -3448,7 +3459,7 @@ pub fn searchsorted[T: protocol.Dtype](
       } else {
         while lo < hi {
           let mid = (lo + hi) / 2;
-          let mv = T.loadScalar(scw[mid * slotW..mid * slotW + 1], 0);
+          let mv = T.loadScalar(scw, mid);
           if lessCell[T](mv, v) {
             lo = mid + 1;
           } else {
@@ -3579,10 +3590,10 @@ pub fn outer[T: protocol.Dtype](
     let mut w = out[0..m * n];
     let mut i = 0;
     while i < m {
-      let av = T.loadScalar(acw[i * slotW..i * slotW + 1], 0);
+      let av = T.loadScalar(acw, i);
       let mut j = 0;
       while j < n {
-        let bv = T.loadScalar(bcw[j * slotW..j * slotW + 1], 0);
+        let bv = T.loadScalar(bcw, j);
         T.storeScalar(w, i * n + j, av * bv);
         j += 1;
       }
@@ -3607,7 +3618,7 @@ pub fn trace[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storag
   let mut i = 0;
   while i < n {
     let off = a.offset + i * a.stridesInline[0] + i * a.stridesInline[1];
-    acc = acc + T.loadScalar(all[off..off + 1], 0);
+    acc = acc + T.loadScalar(all, off);
     i += 1;
   }
   return Ok(acc);
@@ -4059,36 +4070,38 @@ pub fn matmulMixed[T: protocol.Dtype + mixedK.MixedFloatRow](
 
 // --------------------------------------------------------- statistics ----
 
-/// The median: `percentile(0.5)`.
-pub fn median[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+/// The median: `percentile(0.5)` — the interpolating family answers the
+/// float row (the interpolation law's own rule), the exact variants
+/// (`percentileLower`/`percentileHigher`/`percentileNearest`) answer the
+/// row's own compute.
+pub fn median[T: protocol.Dtype](a: array.NdArray[T]) -> Result[f64, storage.NdError] {
   return percentile(a, 0.5);
 }
 
 /// The q-th percentile through the sort: linear interpolation by default
 /// — the position `q·(n−1)` on the sorted cells, the answer between the
-/// floor and ceiling neighbors. A quantile outside `0.0..=1.0` answers
+/// floor and ceiling neighbors. The interpolating answer is the float
+/// row's (`f64`) — integer input answers the float row, the interpolation
+/// law's own rule — and the exact variants
+/// (`percentileLower`/`percentileHigher`/`percentileNearest`) answer the
+/// row's own compute. A quantile outside `0.0..=1.0` answers
 /// `BadQuantile`; an empty array `EmptyAxis`; a NaN cell propagates (the
 /// folds' own rule — the sorted window's last cell is a NaN exactly when
-/// the window holds one, and the window's NaN is the answer). The named
-/// alternatives are `percentileLower` and `percentileHigher` beside this
-/// one.
-pub fn percentile[T: protocol.Dtype](
-  a: array.NdArray[T],
-  q: f64,
-) -> Result[T.Compute, storage.NdError] {
+/// the window holds one, and the window's NaN is the answer).
+pub fn percentile[T: protocol.Dtype](a: array.NdArray[T], q: f64) -> Result[f64, storage.NdError] {
   if q < 0.0 || q > 1.0 {
     return Err(storage.NdError.BadQuantile(q));
   }
   let vals = sortedValues[T](a)?;
   let n = vals.len();
   if isNanVal[T](vals[n - 1]) {
-    return Ok(vals[n - 1]);
+    return Ok(vals[n - 1] as f64);
   }
   let pos = q * (n - 1) as f64;
   let lo = pos.floor() as i32;
   let hi = pos.ceil() as i32;
   if lo == hi {
-    return Ok(vals[lo]);
+    return Ok(vals[lo] as f64);
   }
   let frac = pos - lo as f64;
   let lv = vals[lo] as f64;
@@ -4133,11 +4146,8 @@ pub fn percentileHigher[T: protocol.Dtype](
 }
 
 /// The quantile alias of `percentile` (the interpolation law is the
-/// same).
-pub fn quantile[T: protocol.Dtype](
-  a: array.NdArray[T],
-  q: f64,
-) -> Result[T.Compute, storage.NdError] {
+/// same; the interpolating answer is the float row's).
+pub fn quantile[T: protocol.Dtype](a: array.NdArray[T], q: f64) -> Result[f64, storage.NdError] {
   return percentile(a, q);
 }
 
@@ -4159,7 +4169,7 @@ pub fn nanSum[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, stora
   let mut seen = false;
   let mut i = 0;
   while i < n {
-    let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
+    let v = T.loadScalar(cellsw, i);
     if !isNanVal[T](v) {
       acc = acc + v;
       seen = true;
@@ -4185,7 +4195,7 @@ pub fn nanMean[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, stor
   let mut count = 0;
   let mut i = 0;
   while i < n {
-    let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
+    let v = T.loadScalar(cellsw, i);
     if !isNanVal[T](v) {
       acc = acc + v;
       count += 1;
@@ -4215,7 +4225,7 @@ pub fn nanMin[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, stora
   let mut best = T.Compute.zero();
   let mut i = 0;
   while i < n {
-    let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
+    let v = T.loadScalar(cellsw, i);
     if !isNanVal[T](v) {
       if !accSet || opsK.lessT[T](v, best) {
         best = v;
@@ -4247,7 +4257,7 @@ pub fn nanMax[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, stora
   let mut best = T.Compute.zero();
   let mut i = 0;
   while i < n {
-    let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
+    let v = T.loadScalar(cellsw, i);
     if !isNanVal[T](v) {
       if !accSet || opsK.greaterT[T](v, best) {
         best = v;
@@ -4277,7 +4287,7 @@ pub fn anyNan[T: protocol.Dtype](a: array.NdArray[T]) -> bool {
   let n = array.cellTotal(a);
   let mut i = 0;
   while i < n {
-    if isNanVal[T](T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0)) {
+    if isNanVal[T](T.loadScalar(cellsw, i)) {
       return true;
     }
     i += 1;
@@ -4372,13 +4382,13 @@ pub fn sortAxis[T: protocol.Dtype](
     let mut vals: Array[T.Compute] = Array.new();
     let mut p = 0;
     while p < dim {
-      vals.push(T.loadScalar(cellsw[ib + p * inStrides[ax]..ib + p * inStrides[ax] + 1], 0));
+      vals.push(T.loadScalar(cellsw, ib + p * inStrides[ax]));
       p += 1;
     }
     sortedAxisValues[T](vals);
     p = 0;
     while p < dim {
-      T.storeScalar(ocw[ob + p * outStrides[ax]..ob + p * outStrides[ax] + 1], 0, vals[p]);
+      T.storeScalar(ocw, ob + p * outStrides[ax], vals[p]);
       p += 1;
     }
     oi += 1;
@@ -4416,7 +4426,7 @@ pub fn argsortAxis[T: protocol.Dtype](
     let mut order: Array[i32] = Array.new();
     let mut p = 0;
     while p < dim {
-      vals.push(T.loadScalar(cellsw[ib + p * inStrides[ax]..ib + p * inStrides[ax] + 1], 0));
+      vals.push(T.loadScalar(cellsw, ib + p * inStrides[ax]));
       order.push(p);
       p += 1;
     }
@@ -4539,14 +4549,14 @@ fn axisQuantile[T: protocol.Dtype](
     let mut vals: Array[T.Compute] = Array.new();
     let mut p = 0;
     while p < dim {
-      vals.push(T.loadScalar(cellsw[ib + p * inStrides[ax]..ib + p * inStrides[ax] + 1], 0));
+      vals.push(T.loadScalar(cellsw, ib + p * inStrides[ax]));
       p += 1;
     }
     sortedAxisValues[T](vals);
     // A window holding a NaN answers the window's NaN (the folds' own
     // propagation rule; the NaN-last sort parks it at the window's end).
     if isNanVal[T](vals[dim - 1]) {
-      T.storeScalar(ocw[ob..ob + 1], 0, vals[dim - 1] as f64 as T.Compute);
+      T.storeScalar(ocw, ob, vals[dim - 1] as f64 as T.Compute);
       oi += 1;
       continue;
     }
@@ -4557,7 +4567,83 @@ fn axisQuantile[T: protocol.Dtype](
       p += 1;
     }
     let v = quantileOf(sorted, q, method);
-    T.storeScalar(ocw[ob..ob + 1], 0, v as T.Compute);
+    T.storeScalar(ocw, ob, v as T.Compute);
+    oi += 1;
+  }
+  if keepdims {
+    return Ok(out);
+  }
+  return Ok(array.squeeze(out));
+}
+
+/// The interpolating axis walk's float-row answer: the same per-window
+/// sort and interpolation `axisQuantile` spells, the answer written
+/// through the float row — integer input answers the float row (the
+/// interpolation law's own rule), the exact variants
+/// (`percentileLowerAxis`/`percentileHigherAxis`/`percentileNearestAxis`)
+/// keep the row's own answer array.
+fn axisQuantileF64[T: protocol.Dtype](
+  a: array.NdArray[T],
+  q: f64,
+  axis: i32,
+  keepdims: bool,
+  method: i32,
+) -> Result[array.NdArray[f64], storage.NdError] {
+  if q < 0.0 || q > 1.0 {
+    return Err(storage.NdError.BadQuantile(q));
+  }
+  let ax = normAxis[T](a, axis)?;
+  let shape = array.shape(a);
+  let dim = shape[ax];
+  if dim == 0 {
+    return Err(storage.NdError.EmptyAxis);
+  }
+  let cells = array.cellsOf(a)?;
+  let cellsw = cells[0..cells.len()];
+  let inStrides = array.strides(a);
+  let mut outShape: Array[i32] = Array.new();
+  let mut k = 0;
+  while k < a.rank {
+    if k == ax {
+      outShape.push(1);
+    } else {
+      outShape.push(shape[k]);
+    }
+    k += 1;
+  }
+  let out = match array.zeros[f64](outShape) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let oc = array.cellsOf(out)?;
+  let mut ocw = oc[0..oc.len()];
+  let outStrides = rowMajorStrides(outShape);
+  let outer = array.cellTotal(a) / dim;
+  let mut oi = 0;
+  while oi < outer {
+    let ib = windowBaseAt[T](shape, inStrides, a.offset, ax, oi);
+    let ob = windowBaseAt[f64](outShape, outStrides, out.offset, ax, oi);
+    let mut vals: Array[T.Compute] = Array.new();
+    let mut p = 0;
+    while p < dim {
+      vals.push(T.loadScalar(cellsw, ib + p * inStrides[ax]));
+      p += 1;
+    }
+    sortedAxisValues[T](vals);
+    // A window holding a NaN answers the window's NaN (the folds' own
+    // propagation rule; the NaN-last sort parks it at the window's end).
+    if isNanVal[T](vals[dim - 1]) {
+      ocw[ob] = vals[dim - 1] as f64;
+      oi += 1;
+      continue;
+    }
+    let mut sorted: Array[f64] = Array.new();
+    p = 0;
+    while p < dim {
+      sorted.push(vals[p] as f64);
+      p += 1;
+    }
+    ocw[ob] = quantileOf(sorted, q, method);
     oi += 1;
   }
   if keepdims {
@@ -4567,23 +4653,26 @@ fn axisQuantile[T: protocol.Dtype](
 }
 
 /// The axis medians: `percentileAxis` at 0.5 (linear interpolation), the
-/// axis dropped unless `keepdims` holds it at length 1.
+/// axis dropped unless `keepdims` holds it at length 1 — the
+/// interpolating answer the float row's, an integer row's window
+/// interpolating into `f64`.
 pub fn medianAxis[T: protocol.Dtype](
   a: array.NdArray[T],
   axis: i32,
   keepdims: bool,
-) -> Result[array.NdArray[T], storage.NdError] {
-  return axisQuantile[T](a, 0.5, axis, keepdims, 0);
+) -> Result[array.NdArray[f64], storage.NdError] {
+  return axisQuantileF64[T](a, 0.5, axis, keepdims, 0);
 }
 
-/// The axis percentiles, linear interpolation by default.
+/// The axis percentiles, linear interpolation by default — the answer
+/// the float row's.
 pub fn percentileAxis[T: protocol.Dtype](
   a: array.NdArray[T],
   q: f64,
   axis: i32,
   keepdims: bool,
-) -> Result[array.NdArray[T], storage.NdError] {
-  return axisQuantile[T](a, q, axis, keepdims, 0);
+) -> Result[array.NdArray[f64], storage.NdError] {
+  return axisQuantileF64[T](a, q, axis, keepdims, 0);
 }
 
 /// The axis percentiles at the floor of `q·(n−1)`.
@@ -4623,19 +4712,19 @@ pub fn percentileMidpointAxis[T: protocol.Dtype](
   q: f64,
   axis: i32,
   keepdims: bool,
-) -> Result[array.NdArray[T], storage.NdError] {
-  return axisQuantile[T](a, q, axis, keepdims, 4);
+) -> Result[array.NdArray[f64], storage.NdError] {
+  return axisQuantileF64[T](a, q, axis, keepdims, 4);
 }
 
 /// The axis quantiles: `percentileAxis`'s alias (the interpolation law is
-/// the same).
+/// the same; the answer the float row's).
 pub fn quantileAxis[T: protocol.Dtype](
   a: array.NdArray[T],
   q: f64,
   axis: i32,
   keepdims: bool,
-) -> Result[array.NdArray[T], storage.NdError] {
-  return axisQuantile[T](a, q, axis, keepdims, 0);
+) -> Result[array.NdArray[f64], storage.NdError] {
+  return axisQuantileF64[T](a, q, axis, keepdims, 0);
 }
 
 /// The flat percentiles at the nearest position; the exact half chooses
@@ -4659,18 +4748,20 @@ pub fn percentileNearest[T: protocol.Dtype](
   return Ok(if frac <= 0.5 { vals[lo] } else { vals[hi] });
 }
 
-/// The flat percentiles at the two neighbors' mean.
+/// The flat percentiles at the two neighbors' mean — the mean can fall
+/// between an integer row's cells, so like every interpolating form it
+/// answers the float row.
 pub fn percentileMidpoint[T: protocol.Dtype](
   a: array.NdArray[T],
   q: f64,
-) -> Result[T.Compute, storage.NdError] {
+) -> Result[f64, storage.NdError] {
   if q < 0.0 || q > 1.0 {
     return Err(storage.NdError.BadQuantile(q));
   }
   let vals = sortedValues[T](a)?;
   let n = vals.len();
   if isNanVal[T](vals[n - 1]) {
-    return Ok(vals[n - 1]);
+    return Ok(vals[n - 1] as f64);
   }
   let pos = q * (n - 1) as f64;
   let lo = pos.floor() as i32;
@@ -4702,7 +4793,7 @@ pub fn nanVar[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, stora
   let mut count = 0;
   let mut i = 0;
   while i < n {
-    let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
+    let v = T.loadScalar(cellsw, i);
     if !isNanVal[T](v) {
       acc = acc + v;
       count += 1;
@@ -4717,7 +4808,7 @@ pub fn nanVar[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, stora
   let mut sq = T.Compute.zero();
   i = 0;
   while i < n {
-    let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
+    let v = T.loadScalar(cellsw, i);
     if !isNanVal[T](v) {
       let d = v - mean;
       sq = sq + d * d;
@@ -4753,7 +4844,7 @@ pub fn nanProduct[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, s
   let mut acc = T.Compute.one();
   let mut i = 0;
   while i < n {
-    let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
+    let v = T.loadScalar(cellsw, i);
     if !isNanVal[T](v) {
       acc = acc * v;
     }
@@ -4779,7 +4870,7 @@ pub fn nanArgmin[T: protocol.Dtype](a: array.NdArray[T]) -> Result[i32, storage.
   let mut bestAt = -1;
   let mut i = 0;
   while i < n {
-    let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
+    let v = T.loadScalar(cellsw, i);
     if !isNanVal[T](v) {
       if bestAt < 0 || opsK.lessT[T](v, best) {
         best = v;
@@ -4811,7 +4902,7 @@ pub fn nanArgmax[T: protocol.Dtype](a: array.NdArray[T]) -> Result[i32, storage.
   let mut bestAt = -1;
   let mut i = 0;
   while i < n {
-    let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
+    let v = T.loadScalar(cellsw, i);
     if !isNanVal[T](v) {
       if bestAt < 0 || opsK.greaterT[T](v, best) {
         best = v;
@@ -4898,9 +4989,9 @@ fn cumWalk[T: protocol.Dtype](
     while p < dim {
       let src = ib + p * inStrides[ax];
       let dst = ob + p * outStrides[ax];
-      let v = T.loadScalar(cellsw[src * slotW..src * slotW + slotW], 0);
+      let v = T.loadScalar(cellsw, src);
       acc = if product { acc * v } else { acc + v };
-      T.storeScalar(ocw[dst * slotW..dst * slotW + slotW], 0, acc);
+      T.storeScalar(ocw, dst, acc);
       p += 1;
     }
     oi += 1;
@@ -4912,7 +5003,10 @@ fn cumWalk[T: protocol.Dtype](
 /// propagation differs — the NaN cells drop out before the sort, and an
 /// all-NaN array answers NaN (nothing ranked). The interpolation law is
 /// `median`'s own: linear at `q·(m−1)` over the `m` kept cells.
-pub fn nanMedian[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+/// The NaN-skipping median: the interpolating family's own float-row
+/// answer (an integer row's interpolated median answers `f64`), the NaN
+/// cells dropped before the sort, an all-NaN row answering NaN.
+pub fn nanMedian[T: protocol.Dtype](a: array.NdArray[T]) -> Result[f64, storage.NdError] {
   let slotW = match T.TAG {
     8 | 12 => 2,
     _ => 1,
@@ -4926,15 +5020,14 @@ pub fn nanMedian[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, st
   let mut vals: Array[T.Compute] = Array.new();
   let mut i = 0;
   while i < n {
-    let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
+    let v = T.loadScalar(cellsw, i);
     if !isNanVal[T](v) {
       vals.push(v);
     }
     i += 1;
   }
   if vals.len() == 0 {
-    let nan = T.Compute.zero() / T.Compute.zero();
-    return Ok(nan);
+    return Ok(0.0 / 0.0);
   }
   sortedAxisValues[T](vals);
   let m = vals.len();
@@ -4942,7 +5035,7 @@ pub fn nanMedian[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, st
   let lo = pos.floor() as i32;
   let hi = pos.ceil() as i32;
   if lo == hi {
-    return Ok(vals[lo]);
+    return Ok(vals[lo] as f64);
   }
   let frac = pos - lo as f64;
   let lv = vals[lo] as f64;
@@ -4952,13 +5045,15 @@ pub fn nanMedian[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, st
 
 /// The NaN-skipping median along one axis: each axis window's NaN cells
 /// drop out before the window sorts, an all-NaN window answers NaN, and
-/// an empty axis answers `EmptyAxis`. The axis drops unless `keepdims`
-/// holds it at length 1 — the `*Axis` family's own shape law.
+/// an empty axis answers `EmptyAxis`. The interpolating answer is the
+/// float row's — an integer row's window interpolates into `f64`. The
+/// axis drops unless `keepdims` holds it at length 1 — the `*Axis`
+/// family's own shape law.
 pub fn nanMedianAxis[T: protocol.Dtype](
   a: array.NdArray[T],
   axis: i32,
   keepdims: bool,
-) -> Result[array.NdArray[T], storage.NdError] {
+) -> Result[array.NdArray[f64], storage.NdError] {
   let ax = normAxis[T](a, axis)?;
   let shape = array.shape(a);
   let dim = shape[ax];
@@ -4978,45 +5073,45 @@ pub fn nanMedianAxis[T: protocol.Dtype](
     }
     k += 1;
   }
-  let out = match array.zeros[T](outShape) {
+  let out = match array.zeros[f64](outShape) {
     Ok(v) => v,
     Err(e) => return Err(e),
   };
   let oc = array.cellsOf(out)?;
-  let ocw = oc[0..oc.len()];
+  let mut ocw = oc[0..oc.len()];
   let outStrides = rowMajorStrides(outShape);
   let outer = array.cellTotal(a) / dim;
   let mut oi = 0;
   while oi < outer {
     let ib = windowBaseAt[T](shape, inStrides, a.offset, ax, oi);
-    let ob = windowBaseAt[T](outShape, outStrides, out.offset, ax, oi);
+    let ob = windowBaseAt[f64](outShape, outStrides, out.offset, ax, oi);
     let mut vals: Array[T.Compute] = Array.new();
     let mut p = 0;
     while p < dim {
-      let v = T.loadScalar(cellsw[ib + p * inStrides[ax]..ib + p * inStrides[ax] + 1], 0);
+      let v = T.loadScalar(cellsw, ib + p * inStrides[ax]);
       if !isNanVal[T](v) {
         vals.push(v);
       }
       p += 1;
     }
-    let answer: T.Compute = if vals.len() == 0 {
-      T.Compute.zero() / T.Compute.zero()
+    if vals.len() == 0 {
+      ocw[ob] = 0.0 / 0.0;
+      oi += 1;
+      continue;
+    }
+    sortedAxisValues[T](vals);
+    let m = vals.len();
+    let pos = 0.5 * (m - 1) as f64;
+    let lo = pos.floor() as i32;
+    let hi = pos.ceil() as i32;
+    if lo == hi {
+      ocw[ob] = vals[lo] as f64;
     } else {
-      sortedAxisValues[T](vals);
-      let m = vals.len();
-      let pos = 0.5 * (m - 1) as f64;
-      let lo = pos.floor() as i32;
-      let hi = pos.ceil() as i32;
-      if lo == hi {
-        vals[lo]
-      } else {
-        let frac = pos - lo as f64;
-        let lv = vals[lo] as f64;
-        let hv = vals[hi] as f64;
-        lv + (hv - lv) * frac
-      }
-    };
-    T.storeScalar(ocw[ob..ob + 1], 0, answer);
+      let frac = pos - lo as f64;
+      let lv = vals[lo] as f64;
+      let hv = vals[hi] as f64;
+      ocw[ob] = lv + (hv - lv) * frac;
+    }
     oi += 1;
   }
   if keepdims {
@@ -5094,8 +5189,8 @@ pub fn allClose[T: protocol.Dtype + protocol.Real](
   let bw = bwFull[0..n * sw];
   let mut i = 0;
   while i < n {
-    let x = T.loadScalar(aw[i * sw..i * sw + sw], 0);
-    let y = T.loadScalar(bw[i * sw..i * sw + sw], 0);
+    let x = T.loadScalar(aw, i);
+    let y = T.loadScalar(bw, i);
     if !closePair[T](x, y, r, t) {
       return false;
     }

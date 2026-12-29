@@ -1,0 +1,341 @@
+// title: ndarray — the memory footprint per row: the slot law, the
+//        byte-stored rows' byte boundary, the mask row's byte cells
+//
+// The footprint law held row by row with real refusals, the allocator's
+// own rounding being below what a rho program can read: the store a
+// construction owns is exactly `runSlots(n)` storage slots — the slot
+// helper accepts the exact count and refuses one either side (`from`'s
+// own `SizeMismatch`) at every row of the dtype table, so a wide row of
+// n elements owns n slots (n times its width in bytes), the width-2
+// byte-stored rows own 2n byte slots and the one-byte rows n; a
+// byte-stored row's byte boundary is the same law at the byte door —
+// `owningBytes` accepts the exact-fit byte array, refuses one byte short
+// with the want and got counts named, and the accepted handle reads and
+// writes its last cell; the mask row of n cells owns n bytes (the same
+// door at tag 16 and `maskFromBytes`'s own law, `maskToBytes` answering
+// the n bytes back); and every row's byte image out is n*width bytes
+// (`toBytes`), the cell width the dtype table's.
+
+import "kernels/markers";
+import "kernels/protocol";
+import "ndarray/array";
+import "ndarray/storage";
+import "std/complex";
+import "std/test";
+
+// --------------------------------------------------------------- helpers --
+
+// The slot law at one row: a store of exactly `k` slots of `shape`'s
+// cells — `from` accepts the exact `runSlots(n)` and refuses one either
+// side. One generic body instantiates at every row, the store sized
+// through the row's own `zeroStore`.
+fn slotLaw[T: protocol.Cell](shape: Array[i32], k: i32) -> bool {
+  let cells: Array[T.Store] = Array.new(k, T.zeroStore());
+  return match array.from[T](cells, shape) {
+    Ok(_) => true,
+    Err(_) => false,
+  };
+}
+
+// The byte image out at one row: `toBytes` answers exactly n*width
+// bytes, the width spelled at the call site.
+fn imageLen[T: protocol.Dtype](a: array.NdArray[T]) -> i32 {
+  return match array.toBytes(a) {
+    Ok(b) => b.len(),
+    Err(_) => 0 - 1,
+  };
+}
+
+// ----------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // The slot law at the wide rows: one slot per cell, one either side
+  // refused.
+  s.isTrue("f64 slot law exact", slotLaw[f64]([4], 4));
+  s.isTrue("f64 slot law short refused", !slotLaw[f64]([4], 3));
+  s.isTrue("f64 slot law long refused", !slotLaw[f64]([4], 5));
+  s.isTrue("f32 slot law exact", slotLaw[f32]([4], 4));
+  s.isTrue("f32 slot law short refused", !slotLaw[f32]([4], 3));
+  s.isTrue("i32 slot law exact", slotLaw[i32]([4], 4));
+  s.isTrue("i32 slot law long refused", !slotLaw[i32]([4], 5));
+  s.isTrue("i64 slot law exact", slotLaw[i64]([4], 4));
+  s.isTrue("u32 slot law exact", slotLaw[u32]([4], 4));
+  s.isTrue("u32 slot law short refused", !slotLaw[u32]([4], 3));
+  s.isTrue("u64 slot law exact", slotLaw[u64]([4], 4));
+  s.isTrue("f16 slot law exact", slotLaw[f16]([4], 4));
+  s.isTrue("f16 slot law short refused", !slotLaw[f16]([4], 3));
+  s.isTrue("bf16 slot law exact", slotLaw[bf16]([4], 4));
+  s.isTrue("complex128 slot law exact", slotLaw[complex.Complex128]([4], 4));
+  s.isTrue("complex128 slot law short refused", !slotLaw[complex.Complex128]([4], 3));
+  s.isTrue("complex64 slot law exact", slotLaw[complex.Complex64]([4], 4));
+
+  // The slot law at the byte-stored rows: the packed narrow rows carry
+  // two byte slots per cell, the one-byte rows one.
+  s.isTrue("i16 slot law two slots per cell", slotLaw[i16]([4], 8));
+  s.isTrue("i16 slot law one byte short refused", !slotLaw[i16]([4], 7));
+  s.isTrue("u16 slot law two slots per cell", slotLaw[u16]([4], 8));
+  s.isTrue("u16 slot law long refused", !slotLaw[u16]([4], 9));
+  s.isTrue("i8 slot law one slot per cell", slotLaw[i8]([4], 4));
+  s.isTrue("i8 slot law short refused", !slotLaw[i8]([4], 3));
+  s.isTrue("byte slot law one slot per cell", slotLaw[byte]([4], 4));
+  s.isTrue("byte slot law long refused", !slotLaw[byte]([4], 5));
+  s.isTrue("f8e4m3 slot law one slot per cell", slotLaw[markers.F8e4m3]([4], 4));
+  s.isTrue("f8e5m2 slot law one slot per cell", slotLaw[markers.F8e5m2]([4], 4));
+  s.isTrue("f8e4m3 slot law short refused", !slotLaw[markers.F8e4m3]([4], 3));
+
+  // The byte-stored rows' byte boundary at the handover door: the
+  // exact-fit byte array accepted, one byte short refused with the want
+  // and got counts named, the accepted handle's last cell writable.
+  let mut exact16: Array[byte] = Array.new(8, 0);
+  let mut held16 = match array.owningBytes[i16](exact16, [4], 0) {
+    Ok(v) => v,
+    Err(_) => {
+      s.isTrue("i16 exact fit answered Ok", false);
+      return 1;
+    },
+  };
+  held16[3] = -2;
+  s.eq("i16 exact fit's last cell writes", -2, held16[3]);
+  let short16: Array[byte] = Array.new(7, 0);
+  match array.owningBytes[i16](short16, [4], 0) {
+    Ok(_) => s.isTrue("i16 one byte short refused", false),
+    Err(storage.NdError.SizeMismatch(want, got)) => {
+      s.eq("i16 short want", 8, want);
+      s.eq("i16 short got", 7, got);
+    },
+    Err(_) => s.isTrue("i16 short variant", false),
+  }
+  let mut exactU16: Array[byte] = Array.new(6, 0);
+  let mut heldU16 = match array.owningBytes[u16](exactU16, [3], 0) {
+    Ok(v) => v,
+    Err(_) => {
+      s.isTrue("u16 exact fit answered Ok", false);
+      return 1;
+    },
+  };
+  heldU16[2] = 7;
+  s.eq("u16 exact fit's last cell writes", 7, heldU16[2]);
+  let shortU16: Array[byte] = Array.new(5, 0);
+  match array.owningBytes[u16](shortU16, [3], 0) {
+    Ok(_) => s.isTrue("u16 one byte short refused", false),
+    Err(storage.NdError.SizeMismatch(want, got)) => {
+      s.eq("u16 short want", 6, want);
+      s.eq("u16 short got", 5, got);
+    },
+    Err(_) => s.isTrue("u16 short variant", false),
+  }
+  let mut exact8: Array[byte] = Array.new(4, 0);
+  let mut held8 = match array.owningBytes[i8](exact8, [4], 0) {
+    Ok(v) => v,
+    Err(_) => {
+      s.isTrue("i8 exact fit answered Ok", false);
+      return 1;
+    },
+  };
+  held8[3] = -1;
+  s.eq("i8 exact fit's last cell writes", -1, held8[3]);
+  let short8: Array[byte] = Array.new(3, 0);
+  match array.owningBytes[i8](short8, [4], 0) {
+    Ok(_) => s.isTrue("i8 one byte short refused", false),
+    Err(storage.NdError.SizeMismatch(want, got)) => {
+      s.eq("i8 short want", 4, want);
+      s.eq("i8 short got", 3, got);
+    },
+    Err(_) => s.isTrue("i8 short variant", false),
+  }
+  let mut exactByte: Array[byte] = Array.new(4, 0);
+  let mut heldByte = match array.owningBytes[byte](exactByte, [4], 0) {
+    Ok(v) => v,
+    Err(_) => {
+      s.isTrue("byte exact fit answered Ok", false);
+      return 1;
+    },
+  };
+  heldByte[3] = 9;
+  s.eq("byte exact fit's last cell writes", 9, heldByte[3]);
+  let shortByte: Array[byte] = Array.new(3, 0);
+  match array.owningBytes[byte](shortByte, [4], 0) {
+    Ok(_) => s.isTrue("byte one byte short refused", false),
+    Err(storage.NdError.SizeMismatch(want, got)) => {
+      s.eq("byte short want", 4, want);
+      s.eq("byte short got", 3, got);
+    },
+    Err(_) => s.isTrue("byte short variant", false),
+  }
+  let exactF4: Array[byte] = Array.new(4, 0);
+  match array.owningBytes[markers.F8e4m3](exactF4, [4], 0) {
+    Ok(_) => s.isTrue("f8e4m3 exact fit answered Ok", true),
+    Err(_) => s.isTrue("f8e4m3 exact fit answered Ok", false),
+  }
+  let shortF4: Array[byte] = Array.new(3, 0);
+  match array.owningBytes[markers.F8e4m3](shortF4, [4], 0) {
+    Ok(_) => s.isTrue("f8e4m3 one byte short refused", false),
+    Err(storage.NdError.SizeMismatch(want, got)) => {
+      s.eq("f8e4m3 short want", 4, want);
+      s.eq("f8e4m3 short got", 3, got);
+    },
+    Err(_) => s.isTrue("f8e4m3 short variant", false),
+  }
+  let exactF5: Array[byte] = Array.new(4, 0);
+  match array.owningBytes[markers.F8e5m2](exactF5, [4], 0) {
+    Ok(_) => s.isTrue("f8e5m2 exact fit answered Ok", true),
+    Err(_) => s.isTrue("f8e5m2 exact fit answered Ok", false),
+  }
+  let shortF5: Array[byte] = Array.new(3, 0);
+  match array.owningBytes[markers.F8e5m2](shortF5, [4], 0) {
+    Ok(_) => s.isTrue("f8e5m2 one byte short refused", false),
+    Err(storage.NdError.SizeMismatch(want, got)) => {
+      s.eq("f8e5m2 short want", 4, want);
+      s.eq("f8e5m2 short got", 3, got);
+    },
+    Err(_) => s.isTrue("f8e5m2 short variant", false),
+  }
+
+  // The mask row: n cells own n bytes — the handover door at tag 16, the
+  // mask byte door's own law beside it, and the bytes out answering the
+  // n back.
+  let mut exactMask: Array[byte] = Array.new(6, 1);
+  let mut heldMask = match array.owningBytes[bool](exactMask, [6], 0) {
+    Ok(v) => v,
+    Err(_) => {
+      s.isTrue("mask exact fit answered Ok", false);
+      return 1;
+    },
+  };
+  heldMask[5] = false;
+  s.isTrue("mask exact fit's last cell writes", !heldMask[5]);
+  let shortMask: Array[byte] = Array.new(5, 1);
+  match array.owningBytes[bool](shortMask, [6], 0) {
+    Ok(_) => s.isTrue("mask one byte short refused", false),
+    Err(storage.NdError.SizeMismatch(want, got)) => {
+      s.eq("mask short want", 6, want);
+      s.eq("mask short got", 5, got);
+    },
+    Err(_) => s.isTrue("mask short variant", false),
+  }
+  match array.maskFromBytes(Array.new(6, 1), [6]) {
+    Ok(_) => s.isTrue("mask door exact fit answered Ok", true),
+    Err(_) => s.isTrue("mask door exact fit answered Ok", false),
+  }
+  match array.maskFromBytes(Array.new(5, 1), [6]) {
+    Ok(_) => s.isTrue("mask door short refused", false),
+    Err(storage.NdError.SizeMismatch(want, got)) => {
+      s.eq("mask door short want", 6, want);
+      s.eq("mask door short got", 5, got);
+    },
+    Err(_) => s.isTrue("mask door short variant", false),
+  }
+  let mask = match array.maskFromBytes(Array.new(6, 1), [6]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match array.maskToBytes(mask) {
+    Ok(b) => s.eq("mask bytes out carry the n cells", 6, b.len()),
+    Err(_) => s.isTrue("mask bytes out ok", false),
+  }
+
+  // The byte image out: every row's `toBytes` answers n*width bytes, the
+  // width the dtype table's.
+  let f3 = match array.fromElements[f64]([1.0, 2.0, 3.0], [3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("f64 image 3x8", 24, imageLen[f64](f3));
+  let f32s = match array.fromElements[f32]([1.0, 2.0, 3.0], [3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("f32 image 3x4", 12, imageLen[f32](f32s));
+  let hCells: Array[f16] = Array.new(3, f16.fromF32(1.0));
+  let hArr = match array.fromElements[f16](hCells, [3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("f16 image 3x2", 6, imageLen[f16](hArr));
+  let bCells: Array[bf16] = Array.new(3, bf16.fromF32(1.0));
+  let bArr = match array.fromElements[bf16](bCells, [3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("bf16 image 3x2", 6, imageLen[bf16](bArr));
+  let f4Cells: Array[markers.F8e4m3] = Array.new(3, fn(i) => markers.F8e4m3 { bits: 0 });
+  let f4Arr = match array.fromElements[markers.F8e4m3](f4Cells, [3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("f8e4m3 image 3x1", 3, imageLen[markers.F8e4m3](f4Arr));
+  let f5Cells: Array[markers.F8e5m2] = Array.new(3, fn(i) => markers.F8e5m2 { bits: 0 });
+  let f5Arr = match array.fromElements[markers.F8e5m2](f5Cells, [3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("f8e5m2 image 3x1", 3, imageLen[markers.F8e5m2](f5Arr));
+  let w3 = match array.fromElements[i64]([1, 2, 3], [3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("i64 image 3x8", 24, imageLen[i64](w3));
+  let i3 = match array.fromElements[i32]([1, 2, 3], [3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("i32 image 3x4", 12, imageLen[i32](i3));
+  let s16Cells: Array[i16] = Array.new(3, 1);
+  let s16Arr = match array.fromElements[i16](s16Cells, [3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("i16 image 3x2", 6, imageLen[i16](s16Arr));
+  let s8Cells: Array[i8] = Array.new(3, 1);
+  let s8Arr = match array.fromElements[i8](s8Cells, [3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("i8 image 3x1", 3, imageLen[i8](s8Arr));
+  let uw3 = match array.fromElements[u64]([1, 2, 3], [3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("u64 image 3x8", 24, imageLen[u64](uw3));
+  let u3 = match array.fromElements[u32]([1, 2, 3], [3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("u32 image 3x4", 12, imageLen[u32](u3));
+  let u16Cells: Array[u16] = Array.new(3, 1);
+  let u16Arr = match array.fromElements[u16](u16Cells, [3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("u16 image 3x2", 6, imageLen[u16](u16Arr));
+  let by3 = match array.fromElements[byte]([1, 2, 3], [3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("byte image 3x1", 3, imageLen[byte](by3));
+  let z3: Array[complex.Complex128] = [
+    complex.Complex128 { re: 1.0, im: 0.0 },
+    complex.Complex128 { re: 2.0, im: 0.0 },
+    complex.Complex128 { re: 3.0, im: 0.0 },
+  ];
+  let c128 = match array.fromElements[complex.Complex128](z3, [3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("complex128 image 3x16", 48, imageLen[complex.Complex128](c128));
+  let z64: Array[complex.Complex64] = [
+    complex.Complex64 { re: 1.0, im: 0.0 },
+    complex.Complex64 { re: 2.0, im: 0.0 },
+    complex.Complex64 { re: 3.0, im: 0.0 },
+  ];
+  let c64 = match array.fromElements[complex.Complex64](z64, [3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("complex64 image 3x8", 24, imageLen[complex.Complex64](c64));
+
+  println(s.report());
+  return s.exitCode();
+}
