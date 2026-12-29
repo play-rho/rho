@@ -103,7 +103,7 @@ const record = {
     "lab/simdlib-ab.mjs — each twin's accelerated arm (the default build) against its own baseline arm (features: []), both compiled from the SAME driver source; the bit-exactness law enforced per config first (byte-identical stdout across the arms, live objects 0 after every main); one instance PER ARM (the big v128 kernels only reach V8's tiered code after dozens of same-instance calls — a fresh instance per run measures Liftoff alone and misses the shipped speed — so the counting basis is one main() call on a shared instance: the driver's fixed fill + reps kernel passes + one checksum line, the setup spelled identically on both sides so the ratio dilutes it equally); 45 interleaved warm calls (the tier-up room), then min-of-15 interleaved rounds (order rotated per round) with the median paired round ratio, and a 3-round churn re-check (re-min within 1.5x of the batch min); only within-record ratios are claims",
   loadAverageAtStart: loadStart.map((v) => v.toFixed(2)).join(" "),
   loadCaveat:
-    "the parallel-agent loaded machine; the interleaved min-of-rounds ratios are the reading, never the absolute walls",
+    "the working-day machine shared with sibling jobs; the interleaved min-of-rounds ratios are the reading, never the absolute walls",
   configs: {},
 };
 

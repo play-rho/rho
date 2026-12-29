@@ -1270,7 +1270,7 @@
           "configs.yuv.medianPairedRoundRatio"
         ]
       },
-      "note": "the SIMD-library twins' A/B (the libraries' rows of the SIMD record): each twin's accelerated arm against its own scalar baseline arm, both compiled from the same driver source on the current tree — era-free, so the quiet re-take re-runs both arms; only within-record ratios are claims, and the record's loadCaveat names the loaded parallel-agent machine it was taken on"
+      "note": "the SIMD-library twins' A/B (the libraries' rows of the SIMD record): each twin's accelerated arm against its own scalar baseline arm, both compiled from the same driver source on the current tree — era-free, so the quiet re-take re-runs both arms; only within-record ratios are claims, and the record's loadCaveat names the working-day machine shared with sibling jobs it was taken on"
     },
     {
       "record": "widenings.json",
