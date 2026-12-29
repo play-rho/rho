@@ -34,6 +34,7 @@ import { propagateConstantsInFunc } from "./mirconstprop.js";
 import { lowerToOir, OirBail } from "./form.js";
 import { foldAndGvn } from "./fold.js";
 import { legalizeOir } from "./legalize.js";
+import { INLINE_LOCALS_CEILING, declaredSlotsOfRows } from "../inline.js";
 
 /** The constprop step's counters: the result shape the compile result
  * carries (the MIR treatment's own counts folded in — the pipeline's one
@@ -109,6 +110,18 @@ export function oirConstprop(module: IrModule): OirConstpropResult {
       const oir = lowerToOir(fn);
       const report = foldAndGvn(oir);
       const leg = legalizeOir(fn, oir);
+      // The adoption gate: the legalized table REPLACES the function's own,
+      // and its declared slot count scales with the body's SSA values, so a
+      // huge body can push the emitted function past the engine's locals
+      // ceiling — the module compiles, instantiate refuses. The same ceiling
+      // the inliner's splice gate enforces: above it the adoption declines
+      // with a named reason and the MIR treatment owns the function.
+      if (declaredSlotsOfRows(leg.locals) > INLINE_LOCALS_CEILING) {
+        throw new OirBail(
+          "substrate-locals-ceiling",
+          `the legalized table would declare ${declaredSlotsOfRows(leg.locals)} slots`,
+        );
+      }
       fn.body = leg.body;
       fn.locals = leg.locals;
       result.folded += report.folded;
