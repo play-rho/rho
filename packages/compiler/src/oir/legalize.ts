@@ -350,8 +350,10 @@ function repairMoves(
   };
 
   /** The colliding reads: a read of a consumed row, with the chain of move
-   * sites whose copies must precede it. Sites dedupe at application. */
-  const collisions: { slot: number; sites: Site[]; name: () => string }[] = [];
+   * sites whose copies must precede it. Sites dedupe at application.
+   * `readAt` names the read's own position (diagnostics: the trace and the
+   * verify throw print it, so a surviving consumed read names where). */
+  const collisions: { slot: number; sites: Site[]; name: () => string; readAt: { list: IrInstr[]; index: number } }[] = [];
   let verify = false;
   /** The pre-walk's mode: the state model alone, no chains, no sites, no
    * collision records — the common function pays only the verifier's own
@@ -463,7 +465,7 @@ function repairMoves(
             `legalize[${fnName}]: the move repair left row '${slotName(slot)}' read after its move (${sites.length} chained move(s)) — the hand-off discipline broke`,
           );
         }
-        collisions.push({ slot, sites, name: () => slotName(slot) });
+        collisions.push({ slot, sites, name: () => slotName(slot), readAt: { list: atList, index: at } });
         st.m.set(slot, "consumed");
         return;
       }
@@ -474,7 +476,7 @@ function repairMoves(
     };
     /** A read that borrows (a dup, borrowed call args): the verifier
      * requires a live st.m but consumes nothing and opens no chain. */
-    const borrowRead = (slot: number): void => {
+    const borrowRead = (slot: number, atList: IrInstr[], at: number): void => {
       if (!heapOf(slot)) return;
       const s = st.m.get(slot) ?? "uninit";
       if (s === "consumed") {
@@ -485,10 +487,10 @@ function repairMoves(
         const sites = ch.m.get(slot) ?? [];
         if (verify) {
           throw new Error(
-            `legalize[${fnName}]: the move repair left row '${slotName(slot)}' read after its move (${sites.length} chained move(s)) — the hand-off discipline broke`,
+            `legalize[${fnName}]: the move repair left row '${slotName(slot)}' read after its move (${sites.length} chained move(s)) at ${atList === body ? "root" : "child"}[${at}] — the hand-off discipline broke`,
           );
         }
-        collisions.push({ slot, sites, name: () => slotName(slot) });
+        collisions.push({ slot, sites, name: () => slotName(slot), readAt: { list: atList, index: at } });
       }
     };
     const stack: WalkFrame[] = [
@@ -555,7 +557,7 @@ function repairMoves(
             case "dup": {
               // A retain, not a move: the verifier requires the source live but
               // consumes nothing (the copy is the point).
-              borrowRead(ins.src);
+              borrowRead(ins.src, f.list, f.i);
               writeSlot(ins.dst);
               break;
             }
@@ -702,8 +704,14 @@ function repairMoves(
               f.live = [];
               f.allHard = true;
               f.stage = "switchArm";
-              st.m = f.entryState;
-              ch.m = f.entryChains;
+              // Each arm walks its OWN copy of the fork snapshot: an arm's
+              // walk mutates the maps in place, and the next arm must never
+              // inherit the previous arm's consumption (a match whose every
+              // arm moves one carrier would otherwise read the sibling
+              // arm's consumed state and forge a collision the executed
+              // body never reaches).
+              st.m = new Map(f.entryState!);
+              ch.m = cloneChains(f.entryChains!);
               stack.push({
                 list: f.arms[0]!,
                 i: 0,
@@ -795,7 +803,7 @@ function repairMoves(
                   if (ins.borrow === true) {
                     if (heapOf(ins.src)) st.m.set(ins.dst, "borrowed");
                   } else {
-                    borrowRead(ins.src);
+                    borrowRead(ins.src, f.list, f.i);
                     writeSlot(ins.dst);
                   }
                   break;
@@ -838,16 +846,16 @@ function repairMoves(
                   if (ins.func === "rho_raw_bytes_ptr" || ins.func === "rho_raw_bytes_ptr_b") {
                     for (let a = 0; a < ins.args.length; a++) {
                       const at = a;
-                      borrowRead(ins.args[at]!);
+                      borrowRead(ins.args[at]!, f.list, f.i);
                     }
                   } else if (ins.borrowArgs === true) {
                     for (let a = 0; a < ins.args.length; a++) {
                       const at = a;
-                      borrowRead(ins.args[at]!);
+                      borrowRead(ins.args[at]!, f.list, f.i);
                     }
                   } else {
                     if (ins.borrowRecv === true && ins.args.length > 0) {
-                      borrowRead(ins.args[0]!);
+                      borrowRead(ins.args[0]!, f.list, f.i);
                     }
                     for (let a = ins.borrowRecv === true ? 1 : 0; a < ins.args.length; a++) {
                       const at = a;
@@ -862,7 +870,7 @@ function repairMoves(
                 }
                 case "callIndirect": {
                   if (ins.borrowRecv === true) {
-                    borrowRead(ins.callee);
+                    borrowRead(ins.callee, f.list, f.i);
                   } else {
                     readOwned(ins.callee, f.list, f.i);
                   }
@@ -874,7 +882,7 @@ function repairMoves(
                   break;
                 }
                 case "closureKeepAlive":
-                  borrowRead(ins.src);
+                  borrowRead(ins.src, f.list, f.i);
                   break;
                 default:
                   break;
@@ -1086,8 +1094,8 @@ function repairMoves(
             f.armIdx++;
             const arms = f.arms!;
             if (f.armIdx < arms.length) {
-              st.m = f.entryState!;
-              ch.m = f.entryChains!;
+              st.m = new Map(f.entryState!);
+              ch.m = cloneChains(f.entryChains!);
               stack.push({
                 list: arms[f.armIdx]!,
                 i: 0,
@@ -1167,7 +1175,8 @@ function repairMoves(
             return `${ins.k}@${s.list === body ? "root" : "child"}[${s.index}]`;
           })
           .join(", ");
-        console.error(`repair[${fnName}]: row ${col.name()} chain=${col.sites.length} [${siteText}]`);
+        const read = `${col.readAt.list === body ? "root" : "child"}[${col.readAt.index}] ${col.readAt.list[col.readAt.index]?.k}`;
+        console.error(`repair[${fnName}]: row ${col.name()} chain=${col.sites.length} [${siteText}] read at ${read}`);
       }
     }
   }
