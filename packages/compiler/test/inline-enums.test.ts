@@ -254,7 +254,19 @@ describe("inline enums: the two-layout law", () => {
     // +36 (the string-array push body's growth computes class_index and
     // class_size above the fine band instead of doubling unconditionally
     // — the string lever's law generalized to array buffers).
-    assert.equal(result.wasm!.length, 6203);
+    // +91 on the two movers master's own lanes landed (6203 → 6294,
+    // re-recorded with compile+run evidence: the program answers 4 and
+    // reads zero live objects on the recording build and this one alike,
+    // and the count compiles deterministically): rho_drop's dispatch
+    // became a dense br_table over the tag (the rcalloc lane's jump
+    // table — the arm bodies are the disposal branches the walk always
+    // carried, behavior identical by construction, the differential set
+    // in lab/results/rcalloc-jumptable-ab.json), and main's boxed-option
+    // hand-off rides the escape carrier chain (the redcompiler cures —
+    // for-in strength registers keep their carriers, the hoist
+    // rebound-source dup-before-init cure), whose copy-then-zero moves
+    // are the +1081 of WAT main grew.
+    assert.equal(result.wasm!.length, 6294);
 
     await runMain(src, 4);
   });
