@@ -15,5 +15,6 @@ csv = { package = "@rho-libs/csv", version = "^0.1.0" }
 decimal = { package = "@rho-libs/decimal", version = "^0.1.0" }
 graphics = { package = "@rho-libs/graphics", version = "^0.1.0" }
 ini = { package = "@rho-libs/ini", version = "^0.1.0" }
+ndarray = { package = "@rho-libs/ndarray", version = "^0.1.0" }
 nn = { package = "@rho-libs/nn", version = "^0.1.0" }
 web = { package = "@rho-libs/web", version = "^0.1.0" }
