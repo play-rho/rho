@@ -48,10 +48,9 @@ import { repoDependencyTable } from "./package-catalog.mjs";
  *    the interleaved windows are the claim; no absolute wall is ever
  *    asserted.
  *
- * The full records (nn's hand conv arms, audio's hand FIR arm, the plain
- * scalar loops and the SIMD-off baselines, both engines, the size sweep,
- * and the resample decision row) live in lab/results/kernelsconv.json,
- * measured by lab/kernelsconv-ab.mjs.
+ * The measured readings (the call against the plain scalar loops and the
+ * SIMD-off baselines, both engines) live in the numerics census's
+ * convolution rows (lab/results/numerics-census.json).
  */
 
 const TESTS_DIR = fileURLToPath(new URL("../tests/kernels/", import.meta.url));
@@ -66,10 +65,9 @@ const DECLARED_MIN_SPEEDUP = 2.5;
 /** The A/B counting basis: warm-ups, then min-of-N interleaved rounds with
  * one calibration reading between rounds, the order rotated per round. The
  * warm-up count is the tier-up room the lane-typed walks need before their
- * ratios read the shipped speed (the simd-library A/B's own counting: 45
- * interleaved warm calls before its min-of-15 — a fresh pair of instances
- * measured cold compresses the vector walk's ratio toward the scalar
- * twin's). */
+ * ratios read the shipped speed — a fresh pair of instances measured
+ * cold compresses the vector walk's ratio toward the scalar twin's, so
+ * the walks warm up before any round counts. */
 const GATE_ROUNDS = 3;
 const GATE_WARMUPS = 12;
 
@@ -291,7 +289,7 @@ async function declaredMinimum(t, label, driverLines, compileName) {
   if (speedup < DECLARED_MIN_SPEEDUP) {
     const calMid = calibrationReading();
     if (poisonedRounds > 0 || calMid.verdict !== "healthy") {
-      t.skip(`the gate read ${speedup.toFixed(2)}x against its ${DECLARED_MIN_SPEEDUP}x floor with ${poisonedRounds} poisoned calibration windows (closing calibration ratio ${calMid.ratio.toFixed(2)}x) — a burst-poisoned round compresses a thin-margin ratio with no spread the kernel sees, and the pin skips rather than answer it; the quiet record numbers live in lab/results/kernelsconv.json`);
+      t.skip(`the gate read ${speedup.toFixed(2)}x against its ${DECLARED_MIN_SPEEDUP}x floor with ${poisonedRounds} poisoned calibration windows (closing calibration ratio ${calMid.ratio.toFixed(2)}x) — a burst-poisoned round compresses a thin-margin ratio with no spread the kernel sees, and the pin skips rather than answer it; the quiet record numbers live in the numerics census's convolution rows`);
       return;
     }
     ({ mins, poisonedRounds } = readRounds(1));
@@ -309,7 +307,7 @@ async function declaredMinimum(t, label, driverLines, compileName) {
     }
     assert.ok(
       speedup >= DECLARED_MIN_SPEEDUP,
-      `${label}: the vector walk answered ${speedup.toFixed(3)}x over the SIMD-off baseline against the declared minimum ${DECLARED_MIN_SPEEDUP}x (min on ${mins.on.toFixed(3)}ms, min off ${mins.off.toFixed(3)}ms, ${poisonedRounds} poisoned calibration windows) — the vector arm is dead or slower than its scalar twin; see lab/results/kernelsconv.json for the recorded run`,
+      `${label}: the vector walk answered ${speedup.toFixed(3)}x over the SIMD-off baseline against the declared minimum ${DECLARED_MIN_SPEEDUP}x (min on ${mins.on.toFixed(3)}ms, min off ${mins.off.toFixed(3)}ms, ${poisonedRounds} poisoned calibration windows) — the vector arm is dead or slower than its scalar twin; see the numerics census's convolution rows for the recorded readings`,
     );
   }
   assert.ok(

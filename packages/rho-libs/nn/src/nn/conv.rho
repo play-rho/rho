@@ -16,9 +16,10 @@
 // module states), so the answer is one fixed bit pattern for one input
 // under every build, engine and vectorizer. The identical-results pins
 // run under both builds (tools/capabilities.test.mjs and
-// tools/std-tests-nn.test.mjs), and the consumer record that holds the
-// migrated paths against the hand arms they replaced — call boundary,
-// shape checks and all — is lab/results/kernelsconv.json.
+// tools/std-tests-nn.test.mjs) and are the standing check that the
+// migrated paths answer their hand arms' bits — call boundary, shape
+// checks and all; the kernel-side readings ride the numerics census's
+// convolution rows (`lab/results/numerics-census.json`).
 
 import "kernels/conv" as kconv;
 
@@ -68,9 +69,10 @@ impl Matrix {
   /// lives in the kernel, not here. Every cell's chain is the same
   /// ky-then-kx ascending multiply-add from a `+0.0` accumulator under
   /// both arms, so the answer is one fixed bit pattern under every
-  /// build. The measured consumer record against the hand F32x4 walk
-  /// this call replaced (wrapper, shape checks and all) is
-  /// lab/results/kernelsconv.json.
+  /// build. The identical-results pins hold the call to the hand F32x4
+  /// walk's bits it replaced (wrapper, shape checks and all); the
+  /// kernel-side readings ride the numerics census's convolution rows
+  /// (`lab/results/numerics-census.json`).
   pub fn conv2dValid(self, kernel: Matrix) -> Result[Matrix, NnErr] {
     conv2dValidImpl(self, kernel)
   }
@@ -89,8 +91,8 @@ impl Matrix {
   /// F32x4 register accumulators under the default build and the padded
   /// rim stays the scalar skip-tap cell, while `features = []` answers
   /// with the scalar skip-tap walk for every cell. Identical bits under
-  /// every build. The measured consumer record is
-  /// lab/results/kernelsconv.json.
+  /// every build; the kernel-side readings ride the numerics census's
+  /// convolution rows (`lab/results/numerics-census.json`).
   pub fn conv2dSame(self, kernel: Matrix) -> Result[Matrix, NnErr] {
     conv2dSameImpl(self, kernel)
   }

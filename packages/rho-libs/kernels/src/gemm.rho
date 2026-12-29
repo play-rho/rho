@@ -25,9 +25,9 @@
 /// baseline arm is what it offers there). The four public functions and
 /// every shape law are identical under both arms; only the instruction
 /// mix moves. The tile arithmetic is stated once on the core pair's
-/// comment; the measured three-way records against nn's hand walk, the
-/// plain triple loop and the SIMD-off baseline, on both engines and
-/// across sizes, live in `lab/results/kernelsgemm.json`.
+/// comment; the measured readings — the call against its SIMD-off twin,
+/// the plain triple loop and the JS twin, on both engines — live in the
+/// numerics census's gemm rows (`lab/results/numerics-census.json`).
 ///
 /// THE SHAPE LAWS. Every dimension must be zero or positive
 /// (`NegativeDim` names an offender); zero is legal and answers the exact
@@ -489,7 +489,8 @@ fn scalarColsF32(
 /// tiled vector walk (the module header's THE SPEED section, the core
 /// pair's comment for the tile arithmetic); under `features = []` the
 /// same call is the plain scalar walk. Identical bits either way. The
-/// measured records live in `lab/results/kernelsgemm.json`.
+/// measured readings live in the numerics census's gemm rows
+/// (`lab/results/numerics-census.json`).
 ///
 /// # Params
 ///
@@ -609,8 +610,8 @@ pub fn matmul(
 ///
 /// Speed class: the same one the f64 entry spells — the register-tiled
 /// F32x4 walk under the default build, the plain scalar walk under
-/// `features = []`, identical bits either way; records in
-/// `lab/results/kernelsgemm.json`.
+/// `features = []`, identical bits either way; the numerics census's
+/// gemm rows carry the readings.
 ///
 /// # Params
 ///

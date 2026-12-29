@@ -12,8 +12,9 @@
  * of the surface and imports the shared kernel it rides instead (the
  * nn/product.rho matmul pair rides kernels/gemm's public matmulF32, the
  * nn/conv.rho conv2d pair and audio/dsp.rho's FIR ride kernels/conv —
- * the consumer records are lab/results/numerics-census.json's consumer
- * section and lab/results/kernelsconv.json); a file that adopts the
+ * the consumer record is lab/results/numerics-census.json's consumer
+ * section, and the census's convolution rows carry the kernel-side
+ * readings); a file that adopts the
  * surface off the allowlist, or an allowlisted arm that migrates without
  * dropping its entry, fails here with the offending tokens named — the
  * allowlist is a pending register, not a parking lot, so a migration can
@@ -52,7 +53,7 @@ const PENDING_ARMS = {
   "packages/rho-libs/audio/src/audio.rho": {
     arms: "resampleImpl",
     owner:
-      "lab/results/kernelsconv.json's resampleDecision block — the measured pair gap and the single-consumer shape the exception cites",
+      "the resample exception's own decision, stated here since its measuring records retired: the walk is expressible as audio's own #[cfg(simd)] arm but only as a single-consumer shape — the two source frames gather at data-dependent addresses no window load spans, the hold-last tail is a branch per frame, and the length refusal is audio's own AudioErr.BadParams, no kernels error variant — and every kernels migration paid because its walk was two or more consumers' shared cost center, while resample has exactly one, so kernels grows no resample primitive and the pair stays",
   },
   "packages/rho-libs/graphics/src/image/yuv/mod.rho": {
     arms: "the YUV converts' graphics-owned chain cores (yuvChainInto, rgbChainInto) and their lane helpers (widen4, interleave16)",
@@ -65,9 +66,9 @@ const PENDING_ARMS = {
  * kernels — each must import the kernel it rides, answer zero surface
  * tokens, and carry its consumer record beside the pin: the matmul pair
  * onto kernels/gemm (the census consumer section's row), the conv2d pair
- * and the FIR onto kernels/conv (the kernelsconv slice), and the graphics
- * row pair plus the YUV byte stages onto kernels/bytes (the gfxmig
- * slice). */
+ * and the FIR onto kernels/conv (the census's convolution rows), and the
+ * graphics row pair plus the YUV byte stages onto kernels/bytes (the
+ * gfxmig slice). */
 const MIGRATED_SITES = [
   {
     file: "packages/rho-libs/nn/src/nn/product.rho",
@@ -77,12 +78,12 @@ const MIGRATED_SITES = [
   {
     file: "packages/rho-libs/nn/src/nn/conv.rho",
     kernelImport: "kernels/conv",
-    record: "lab/results/kernelsconv.json",
+    record: "lab/results/numerics-census.json",
   },
   {
     file: "packages/rho-libs/audio/src/dsp.rho",
     kernelImport: "kernels/conv",
-    record: "lab/results/kernelsconv.json",
+    record: "lab/results/numerics-census.json",
   },
   {
   file: "packages/rho-libs/graphics/src/image/png/mod.rho",

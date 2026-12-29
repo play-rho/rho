@@ -1,4 +1,4 @@
-// The color-converts A/B kernel (lab/results/simd-library.json): one
+// The color-converts A/B kernel: one
 // main() = the fixed seeded image, `reps` yuvFromRgbImage + rgbFromYuvImage
 // passes over a 256x256 RGB8 image, and one checksum line — spelled
 // identically for both arms. The build's features list picks the arm;

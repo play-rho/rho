@@ -39,8 +39,7 @@ impl Matrix {
   /// under every build, engine and vectorizer. The measured consumer
   /// record against the hand vector walk this call replaced (wrapper,
   /// shape checks and all) is lab/results/numerics-census.json's consumer
-  /// section; the kernel-side three-way record is
-  /// lab/results/kernelsgemm.json.
+  /// section; the kernel-side readings are the census's gemm rows.
   ///
   /// # Example
   ///

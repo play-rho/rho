@@ -4,7 +4,7 @@
  *
  * Compiles ONE representative corpus program N times through the shipped
  * `compile()` / `compileProject()` pipeline (the exact public API the CLI
- * calls, not the phased mirror lab/compspeed-profile.mjs spells), so one
+ * calls, every phase in the one call), so one
  * `node --cpu-prof` run's samples all belong to that program. Prints the
  * wasm sha256 of the first and last compile (the byte-identity witness for
  * a before/after profiling pair) and the per-compile walls.

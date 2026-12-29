@@ -11,7 +11,7 @@
  * default build/features: []) interleaved in one process so they sample
  * the same machine-load window.
  *
- * The counting basis copies lab/simdlib-ab.mjs: one timed run = one
+ * The counting basis is the house interleaved shape: one timed run = one
  * main() call = the driver's fixed fill + reps + one checksum line; one
  * instance per side (the tier-up room rides the method note); the
  * checksum line must be byte-identical across every side (the
@@ -198,7 +198,7 @@ const record = {
     cpu: osMod.cpus()[0]?.model ?? "unknown",
   },
   method:
-    "lab/gfxmig-ab.mjs — the graphics leg's end-to-end A/B: the migrated tree against the SAME shapes compiled from the base commit a904c8f71's graphics package (materialized fresh per run with `git archive a904c8f71 -- packages/rho-libs/graphics | tar`; std/binary/kernels shared — only the graphics package differs). Every side compiled by this repo's built compiler from the same driver source; four sides per shape (migrated/master x default build/features:[]) run interleaved in one process. Counting basis: one instance per side (the tier-up room), one timed run = one main() = the driver's fixed fill + reps + one checksum line; the checksum line must be byte-identical across all four sides (the bit-exactness law through the real pipeline) and __rho_live_objects() 0 after every run; 30 interleaved warm calls, min-of-9 interleaved rounds (order rotated per round), a 3-round churn re-check (re-min within 1.5x of the batch min). Taken on the loaded working-day machine shared with sibling jobs; only within-record ratios are claims, every absolute wall is provisional under its load. The adoption decision's primitive-level rows ride lab/results/kernelsbytes.json; this record adds the end-to-end deltas (the composition's glue overhead) and the chain-core miss the boundary register keeps",
+    "lab/gfxmig-ab.mjs — the graphics leg's end-to-end A/B: the migrated tree against the SAME shapes compiled from the base commit a904c8f71's graphics package (materialized fresh per run with `git archive a904c8f71 -- packages/rho-libs/graphics | tar`; std/binary/kernels shared — only the graphics package differs). Every side compiled by this repo's built compiler from the same driver source; four sides per shape (migrated/master x default build/features:[]) run interleaved in one process. Counting basis: one instance per side (the tier-up room), one timed run = one main() = the driver's fixed fill + reps + one checksum line; the checksum line must be byte-identical across all four sides (the bit-exactness law through the real pipeline) and __rho_live_objects() 0 after every run; 30 interleaved warm calls, min-of-9 interleaved rounds (order rotated per round), a 3-round churn re-check (re-min within 1.5x of the batch min). Taken on the loaded working-day machine shared with sibling jobs; only within-record ratios are claims, every absolute wall is provisional under its load. The adoption decision's primitive-level rows ride lab/results/numerics-census.json's bytes rows; this record adds the end-to-end deltas (the composition's glue overhead) and the chain-core miss the boundary register keeps",
   shapes: {},
 };
 

@@ -78,7 +78,8 @@ owning packages' README comparison blocks from the same record.
 ## The supersession
 
 The records here SUPERSEDE the older per-lane records and the retired
-first-census system; those stay as history:
+first-census system; the superseded files are deleted — their git
+history carries them:
 
 - `lab/perf-system/` (deleted) and its records
   `results/perf-census.json`, `perf-contract.json`, `perf-contract.md`,
@@ -91,24 +92,24 @@ first-census system; those stay as history:
   number in its deleted records answers nothing — the gate reads the
   numerics records only.
 - `lab/results/kernels.json`, `kernels-engines.json`,
-  `kernelsgemm.json`, `kernelsbytes.json`, `kernelsconv.json` — the
-  kernels families' three-way records. Their questions (the accelerated
-  arm against its SIMD-off twin and the plain twin) are answered by the
-  census's rows, one schema, both engines, with the JS TypedArray arm
-  the old records never carried on the same rounds.
-- `lab/results/ndarray.json` — the ndarray convenience record. Its
-  parity bar (1.10) is the census's parity floor verbatim; its rows are
-  the census's dense rows.
-- `lab/results/simd-library.json` — the audio/dsp pair record. Its
-  rows ride the census's byte/closure rows' schema.
-- `lab/results/kernelcons.json` and `lab/results/nnmig.json` — the two
-  divergent consumer records. Their definitions disagreed (one timed
-  bare cores, the other whole public calls whose hand side allocated by
-  a push per cell); the census's consumer section carries ONE
-  definition (see `consumers.mjs`): the whole public call a consumer
-  spells today against the whole pre-migration hand arm it replaced,
-  both builds both sides, the JS twin of the whole call's work riding
-  the same rounds.
+  `kernelsgemm.json`, `kernelsbytes.json`, `kernelsconv.json`
+  (deleted) — the kernels families' three-way records. Their questions
+  (the accelerated arm against its SIMD-off twin and the plain twin)
+  are answered by the census's rows, one schema, both engines, with the
+  JS TypedArray arm the old records never carried on the same rounds.
+- `lab/results/ndarray.json` (deleted) — the ndarray convenience
+  record. Its parity bar (1.10) is the census's parity floor verbatim;
+  its rows are the census's dense rows.
+- `lab/results/simd-library.json` (deleted) — the audio/dsp pair
+  record. Its rows ride the census's byte/closure rows' schema.
+- `lab/results/kernelcons.json` and `lab/results/nnmig.json`
+  (deleted) — the two divergent consumer records. Their definitions
+  disagreed (one timed bare cores, the other whole public calls whose
+  hand side allocated by a push per cell); the census's consumer
+  section carries ONE definition (see `consumers.mjs`): the whole
+  public call a consumer spells today against the whole pre-migration
+  hand arm it replaced, both builds both sides, the JS twin of the
+  whole call's work riding the same rounds.
 
 A number in a superseded record answers nothing at the cut; the gate
 reads the numerics records only.
