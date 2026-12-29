@@ -1,6 +1,7 @@
-//! The perf-system compute-heavy band's Rust-wasm reference arms
-//! (`lab/perf-system/rustarms.mjs` reads these exports from the prebuilt
-//! module).
+//! The retired perf-system lane's compute-heavy-band Rust-wasm reference
+//! arms, kept for the per-lane records they took (the unified numerical
+//! system rides `lab/numerics/rust`; these exports answer nothing at the
+//! cut).
 //!
 //! One export per census kernel family, all shaped the same way: the
 //! caller (the harness) bump-allocates the input and output buffers out
@@ -259,7 +260,8 @@ pub fn f16_decode(h: u16) -> f32 {
 /// RNE add-trick over the 13 dropped mantissa bits (spelled here in the
 /// equivalent compare form), the subnormal band rounds the 24-bit
 /// significand at the variable cut s = 126 - exp (the generalized RNE
-/// trick). NOTE: `lab/perf-system/jsarms.mjs`'s `encodeF16Bits` spelled
+/// trick). NOTE: the retired perf-system lane's JS twin (`encodeF16Bits`;
+/// its codec law lives on in `lab/numerics/table-convert.mjs`) spelled
 /// the subnormal cut as 125 - exp — an off-by-one against this law that
 /// doubled every f16 subnormal on re-encode; it was corrected to the
 /// compiler's cut (within-tolerance noise in the committed census

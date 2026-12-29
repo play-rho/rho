@@ -1,4 +1,10 @@
 {
+  "supersededBy": {
+    "record": "lab/results/numerics-census.json",
+    "date": "2026-12-29",
+    "section": "gemm rows",
+    "reason": "the unified numerical performance system (lab/numerics/) replaces this record's definitions with ONE schema, ONE harness and ONE consumer definition (see lab/numerics/README.md); the census's gemm rows carry these readings' questions over one schema, both builds, both engines where a leg rides, with the JS TypedArray twin on the same rounds. This file stays for its history; no new reading cites it."
+  },
   "lane": "kernelsgemm",
   "date": "2026-12-26",
   "machine": {

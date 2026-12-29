@@ -512,8 +512,12 @@ function intVectorFamily({ module, prefix, smallOps }) {
 }
 
 // ---- generate the three vector dtype families ----
-floatVectorFamily({ module: "kernels/vector", prefix: "vector", ty: F64, smallOps: ["addInto", "axpyInto"] });
-floatVectorFamily({ module: "kernels/vectorf32", prefix: "vectorf32", ty: F32, smallOps: ["addInto", "axpyInto"] });
+// copyInto rides the sweep on both float rows: it is the memory-copy
+// baseline the memory-bound and storage-conversion floors join against,
+// and its small-size readings are what those joins at the sweep sizes
+// read.
+floatVectorFamily({ module: "kernels/vector", prefix: "vector", ty: F64, smallOps: ["addInto", "axpyInto", "copyInto"] });
+floatVectorFamily({ module: "kernels/vectorf32", prefix: "vectorf32", ty: F32, smallOps: ["addInto", "axpyInto", "copyInto"] });
 intVectorFamily({ module: "kernels/intvector", prefix: "intvector", smallOps: ["addInto"] });
 
 // ---- the float reductions + closures (min/max/countEq Accelerated;
@@ -728,10 +732,14 @@ function floatClosures({ module, prefix, ty, smalls }) {
 floatClosures({ module: "kernels/vector", prefix: "vector", ty: F64, smalls: false });
 floatClosures({ module: "kernels/vectorf32", prefix: "vectorf32", ty: F32, smalls: false });
 
-// The media (bytes/gemm/conv/fft), dense (ndarray) and cmath (the
-// complex rows' kernels) rows register into the shared ROWS registry by
-// their import's side effects; this import composes the full table and
-// the module re-exports the base.
+// The media (bytes/gemm/conv/fft), dense (ndarray), cmath (the complex
+// rows' kernels), convert (the storage conversions), mixed (the
+// mixed-precision gemm band) and sort rows register into the shared ROWS
+// registry by their import's side effects; this import composes the full
+// table and the module re-exports the base.
 import "./table-media.mjs";
 import "./table-dense.mjs";
 import "./table-cmath.mjs";
+import "./table-convert.mjs";
+import "./table-mixed.mjs";
+import "./table-sort.mjs";

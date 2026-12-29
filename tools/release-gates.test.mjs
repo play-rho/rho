@@ -162,16 +162,19 @@ describe("release gate: the doc and the runner stay in lockstep", () => {
     );
   });
 
-  it("the numerical gate's bars are the census contract's exported law, named on both sides", async () => {
-    const contractMod = await import(
-      pathToFileURL(join(ROOT, "lab", "perf-system", "contract.mjs")).href
+  it("the numerical gate's bars are the census schema's exported law, named on both sides", async () => {
+    const schemaMod = await import(
+      pathToFileURL(join(ROOT, "lab", "numerics", "schema.mjs")).href
     );
     // The bars are law values (spec/internals/numeric-surface.md section
-    // 18), not measurements: the generator exports them, the doc row
-    // spells them, and this pin keeps the three in lockstep.
-    assert.equal(contractMod.PARITY_BAR, 1.1, "the census contract's parity bar drifted from 1.1");
-    assert.equal(contractMod.GAIN_BAR, 2.5, "the census contract's gain bar drifted from 2.5");
-    assert.equal(contractMod.COPY_BAR, 1.5, "the census contract's memory-bound copy bar drifted from 1.5");
+    // 18), not measurements: the schema exports them, the doc row spells
+    // them, and this pin keeps the three in lockstep.
+    assert.equal(schemaMod.FLOORS.parity.value, 1.1, "the census schema's parity bar drifted from 1.1");
+    assert.equal(schemaMod.FLOORS.parity.promise, true, "parity stays a promise floor");
+    assert.equal(schemaMod.FLOORS.acceleration.value, 2.5, "the census schema's acceleration bar drifted from 2.5");
+    assert.equal(schemaMod.FLOORS.acceleration.promise, true, "acceleration stays a promise floor");
+    assert.equal(schemaMod.FLOORS.memoryBound.value, 1.5, "the census schema's memory-bound copy bar drifted from 1.5");
+    assert.equal(schemaMod.FLOORS.memoryBound.promise, true, "memoryBound stays a promise floor");
     const docText = readFileSync(DOC, "utf8");
     const row = docText
       .split("\n")
@@ -293,24 +296,25 @@ describe("release gate: the named-guard law (zero silent skips)", () => {
 });
 
 describe("release gate: the numerical gate's planted breach", () => {
-  // The test of the gate is part of the gate: the harness's --plant
-  // scales ONE named kernel's bulk reading 1.5x in memory over the
-  // committed record (nothing written to disk), the verdict must turn
-  // that row to `miss (planted)`, and the gate's verify must return the
-  // failure with the planted row named at the top of its enumeration —
-  // a gate that stayed green under the plant would be reading labels,
-  // not measurements. The needle names a row whose parity sits in the
-  // breach band (a clean 1.5x scaling pushes it over the 1.10x bar), so
-  // the planted miss is attributable to the plant alone; a record
-  // re-take that moves that row's clean parity below ~0.74x fails this
-  // test and the cure is to name a row still inside the band.
-  const CENSUS = join(ROOT, "lab", "perf-system", "census.mjs");
-  const RECORD = join(ROOT, "lab", "results", "perf-census.json");
-  const PLANT = "kernels-intvector.addScalar@n4096";
+  // The test of the gate is part of the gate: the verdict's --plant
+  // scales ONE named row's `features=[]` scalar arm 1.5x in memory over
+  // the committed record (nothing written to disk), the verdict must
+  // turn that row's parity to `miss (planted)`, and the gate's verify
+  // must return the failure with the planted row named at the top of
+  // its enumeration — a gate that stayed green under the plant would be
+  // reading labels, not measurements. The needle names a row whose
+  // clean parity sits in the breach band (a clean 1.5x scaling pushes
+  // it over the 1.10x bar), so the planted miss is attributable to the
+  // plant alone; a record re-take that moves that row's clean parity
+  // below ~0.74x fails this test and the cure is to name a row still
+  // inside the band.
+  const GATE = join(ROOT, "lab", "numerics", "gate.mjs");
+  const RECORD = join(ROOT, "lab", "results", "numerics-census.json");
+  const PLANT = "ndarray/numeric.addInto-f32";
 
-  it("the harness's --plant turns the named row's verdict to miss and the gate's verify returns the failure", { timeout: 120_000 }, () => {
+  it("the verdict's --plant turns the named row's verdict to miss and the gate's verify returns the failure", { timeout: 120_000 }, () => {
     assert.ok(existsSync(RECORD), "the committed census record exists (the verdict path reads it)");
-    const run = spawnSync(process.execPath, [CENSUS, "--verdict", RECORD, "--plant", PLANT], {
+    const run = spawnSync(process.execPath, [GATE, "--verdict", RECORD, "--plant", PLANT], {
       cwd: ROOT,
       encoding: "utf8",
       timeout: 90_000,
@@ -322,7 +326,7 @@ describe("release gate: the numerical gate's planted breach", () => {
     );
     assert.match(
       run.stdout,
-      new RegExp(`promise-miss kernels-intvector/addScalar bulk n=4096:.*miss \\(planted\\)`),
+      new RegExp(`promise-miss ${PLANT.replace(/[/.]/g, "\\$&")}/parity:v8:\\S+ \\(planted\\): .* miss`),
       "the planted row's verdict reads miss (planted)",
     );
     assert.match(run.stdout, /PROMISE rows=\d+ pass=\d+ miss=\d+ unmeasured=\d+ findings=\d+/,
@@ -330,7 +334,7 @@ describe("release gate: the numerical gate's planted breach", () => {
     const problem = verifyNumericalVerdict(run.stdout);
     assert.ok(problem !== undefined, "the gate's verify returns the failure on the planted record");
     assert.match(problem, /promise row\(s\) missed a promise floor/, "the failure states the cut law");
-    assert.match(problem, /kernels-intvector\/addScalar bulk n=4096/, "the failure names the planted row");
+    assert.match(problem, /ndarray\/numeric\.addInto-f32/, "the failure names the planted row");
     assert.match(problem, /\(planted\)/, "the planted row names itself in the failure");
     // Planted lines enumerate FIRST: the breach the gate exists to catch
     // is never buried under the record's standing misses.

@@ -4,10 +4,13 @@
  * pipeline — the structured-SSA substrate, the default since the flip —
  * and its module runs in-process (the `rho run` engine path: the CLI's
  * byte-exact WASI shim, the built-in clock, main() called directly),
- * judged against the RECORDED oracle face: the legacy pipeline's
- * observable outputs, saved by the pre-flip sweep's `--baseline-out`
- * (lab/results/oir-baseline-2026-12-29.json) on the green run the
- * record's amendment cites. After the flip there is no live legacy
+ * judged against the RECORDED oracle face
+ * (lab/results/oir-baseline-2026-12-29.json): the observable outputs
+ * the flip-era green sweep recorded, re-taken on the cured tree after
+ * the counting cures legitimately moved the none-level RC spelling —
+ * the `--baseline-out` mode re-records it off a green run only, and the
+ * corpus compiles with a fixed display path so the checkout layout
+ * never lands in the bytes. After the flip there is no live legacy
  * engine to race — the seven legacy pass files are gone — so parity
  * rides the recorded oracle, and `--opt none` remains the live oracle
  * in the older sense: at the none level no optimizing pass runs on
@@ -80,6 +83,7 @@
  *   node tools/oir-parity.mjs --vs-baseline <rows>                     # the flipped tree vs the recorded oracle
  *   node tools/oir-parity.mjs --vs-baseline <rows> <filter>            # one label substring
  *   node tools/oir-parity.mjs --vs-baseline <rows> --record <path> [f] # also write the A/B record
+ *   node tools/oir-parity.mjs --baseline-out <rows>                    # re-record the oracle face (green runs only)
  *
  * The unfiltered run is the gate: the tally's divergences, compile
  * errors and census reds must be 0. With `--record`, the run writes the
@@ -409,11 +413,15 @@ fn main() -> i32 {
 /** A standalone program compiled at one axis spelling: the CLI's
  * single-file compile shape, the wasmparity corpus's own. `extra` rides
  * the axis runner (the SIMD-off build's features list) and the corpus
- * walker's opt level. */
+ * walker's opt level. The fixed display path keeps the one place a path
+ * lands in the bytes (the trap source name) off the checkout's absolute
+ * layout — the same law the byte-identity fixture's compile spells — so
+ * the none-level module hashes are checkout-stable. */
 function standalone(label, file, extra) {
   const source = readFileSync(file, "utf8");
   const compiled = compileProject(source, {
     path: file,
+    modulePath: `corpus/${label.replace(/@.*$/, "")}`,
     resolve: diskResolver(),
     scopes: [{ dir: dirname(file), dependencies: repoDependencyTable() }],
     ...extra,
@@ -1037,6 +1045,9 @@ export async function baselineEntry(entry, simd = "on", wasmtimeBin = undefined,
       detail: `status ${n.status}, stdout ${n.stdout.length}B, stderr ${n.stderr.length}B, live ${n.live} — the recorded oracle's face, held${wasmtimeNote}`,
       compileMs: ms,
       bytesMoved: hash !== row.wasmSha,
+      // The produced module's own hash beside the moved flag: the drift
+      // alarm's first input — the record names what the bytes became.
+      moduleSha: hash,
     };
   }
   return {
@@ -1046,6 +1057,7 @@ export async function baselineEntry(entry, simd = "on", wasmtimeBin = undefined,
     detail: `the run failed as the oracle did (${n.ended}${n.error ? `: ${n.error}` : ""}); pre-failure stdout agrees (${n.stdout.length} bytes)${wasmtimeNote}`,
     compileMs: ms,
     bytesMoved: hash !== row.wasmSha,
+    moduleSha: hash,
   };
 }
 
@@ -1125,6 +1137,152 @@ export async function runDifferential(programs, onResult = undefined, axes = ["o
   return { tally, kinds, verdicts };
 }
 
+/* ------------------------------------------------------------------ */
+/* The baseline writer (--baseline-out): the oracle face, re-recorded  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * One corpus program's observable face on one SIMD axis, recorded for
+ * the baseline: the compile's digest, the in-process leg's stdout/stderr
+ * digests, exit status, trap shape, `__rho_live_objects` at exit, and
+ * the wasmtime leg's face where the reference runtime ran. The laws the
+ * comparison reads hold here too: the census (a declined function fails
+ * the run — the writer refuses a red run whole), the leak law, and the
+ * surface law (an E0300 refusal under the off build is a named row,
+ * never a failure). Everything else a compile refusal spells is a
+ * failure: the baseline is only the green run's face.
+ */
+export async function recordBaselineEntry(entry, simd, wasmtimeBin, sink) {
+  const extra = simd === "off" ? SIMD_OFF_BUILD : undefined;
+  const key = `${entry.label}|${simd}`;
+  const r = entry.compile(extra);
+  if (!r.ok) {
+    const codes = refusalCodes(r.diagnostics);
+    if (codes.includes("E0300")) {
+      sink.set(key, { class: "simd-refused-both", refusalCodes: codes });
+      return { label: entry.label, simd, class: "simd-refused", detail: `the off build refuses the SIMD surface (${codes})` };
+    }
+    return {
+      label: entry.label,
+      simd,
+      class: "compile-error",
+      detail: `the compile refused where the baseline records a face: ${r.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("; ").slice(0, 300)}`,
+    };
+  }
+  const bailed = r.counter?.bailedFuncs ?? 0;
+  const bailReasons = Object.entries(r.counter?.bailReasons ?? {});
+  if (bailed > 0 || bailReasons.length > 0) {
+    return {
+      label: entry.label,
+      simd,
+      class: "census-red",
+      detail: `the compile declined ${bailed} function(s): ${bailReasons.map(([rn, n]) => `${rn} x${n}`).join(", ")}`,
+    };
+  }
+  const wasmSha = hashWasm(r.wasm);
+  const n = await nodeLeg(r.wasm);
+  if (n.ended === "unbind") {
+    sink.set(key, { class: "unbind-both", unbindError: n.error });
+    return { label: entry.label, simd, class: "unbind", detail: `the import set the host does not carry (${n.error})` };
+  }
+  if (n.ended === "no-main") {
+    sink.set(key, { class: "no-main" });
+    return { label: entry.label, simd, class: "no-main", detail: "the unit defines no main; compile parity only" };
+  }
+  if (n.ended === "returned" && n.live !== 0) {
+    return {
+      label: entry.label,
+      simd,
+      class: "divergence",
+      kind: "leak",
+      detail: `${n.live} live object(s) at exit — the leak law the baseline must record clean`,
+    };
+  }
+  const row = {
+    class: n.ended === "returned" ? "ok" : "ok-trap",
+    ended: n.ended,
+    status: n.status,
+    stdoutSha: shaOf(n.stdout),
+    stderrSha: shaOf(n.stderr),
+    live: n.live,
+    wasmSha,
+    wasmtime: null,
+  };
+  if (wasmtimeBin !== undefined && engineClass(r.wasm) === "eligible") {
+    const w = wasmtimeLeg(r.wasm, wasmtimeBin);
+    if (w.spawnError === null) {
+      row.wasmtime = { status: w.status, stdoutSha: shaOf(w.stdout) };
+    }
+  }
+  sink.set(key, row);
+  return { label: entry.label, simd, class: row.class, detail: row.class === "ok" ? "clean" : `ended ${n.ended} as the face records` };
+}
+
+/**
+ * The record mode: every corpus program at every opt level on both SIMD
+ * axes, its green face into the sink, the file written only off a run
+ * with zero failures (compile refusals beyond the surface law, census
+ * reds and leaks are failures). `__abRecord` carries forward from the
+ * baseline it replaces when that file exists — the recorded legacy
+ * walls are the compile-time margin's join, and re-recording the face
+ * must not orphan them.
+ */
+async function recordBaselineMain(baselineOut, wasmtimeBin, load) {
+  const all = differentialCorpus();
+  const loadStart = load.loadavg();
+  console.log(
+    `baseline record sweep — ${all.length} corpus programs x 2 SIMD axes, wasmtime ${wasmtimeBin ?? "absent"}, loadavg ${loadStart.map((x) => x.toFixed(2)).join("/")}`,
+  );
+  const sink = new Map();
+  const failures = [];
+  const started = Date.now();
+  for (const simd of ["on", "off"]) {
+    for (const entry of all) {
+      const verdict = await recordBaselineEntry(entry, simd, wasmtimeBin, sink);
+      if (verdict.class === "compile-error" || verdict.class === "census-red" || verdict.class === "divergence") {
+        failures.push(verdict);
+        console.log(`RED ${verdict.label} [${verdict.simd}/${verdict.class}${verdict.kind ? `/${verdict.kind}` : ""}] ${verdict.detail}`);
+      }
+    }
+  }
+  const seconds = ((Date.now() - started) / 1000).toFixed(1);
+  console.log(
+    `oir-parity baseline: ${sink.size} rows written from ${all.length * 2} comparisons, ${failures.length} failures — ${seconds}s`,
+  );
+  if (failures.length > 0) {
+    console.error("oir-parity: refusing to write a baseline off a red run — the oracle's face is only the green run's");
+    process.exit(1);
+  }
+  let abRecord;
+  try {
+    abRecord = JSON.parse(readFileSync(baselineOut, "utf8")).__abRecord;
+  } catch {
+    abRecord = undefined;
+  }
+  const record = {
+    date: new Date().toISOString().slice(0, 10),
+    what: "the differential gate's baseline: the one pipeline's observable face (stdout/stderr digests, exit status, trap shape, __rho_live_objects, module hashes, the wasmtime leg where it ran) for every corpus program at every opt level on both SIMD axes, recorded off a green sweep (a red run refuses to write)",
+    adr: "spec/internals/optimization-ir.md (the flip decision; the recorded-face gate)",
+    runner: `node tools/oir-parity.mjs --baseline-out ${baselineOut}`,
+    engines_note: "recorded on the one pipeline (the flip left no second engine): the row is the face the gate's successors compare against; __abRecord carries the pre-flip sweep's legacy compile walls forward for the compile-time margin's join",
+    ...(abRecord !== undefined ? { __abRecord: abRecord } : {}),
+    wasmtime: wasmtimeBin ?? "absent",
+    programs: all.length,
+    rows: Object.fromEntries([...sink.entries()].sort(([a], [b]) => (a < b ? -1 : 1))),
+    machine: {
+      platform: `${load.platform()} ${load.arch()} ${load.release()}`,
+      node: process.version,
+      cpus: load.cpus().length,
+      loadavg_start: loadStart,
+      loadavg_end: load.loadavg(),
+      load_note: "the verdicts are bytes, never time — a loaded machine cannot bend them",
+    },
+  };
+  mkdirSync(dirname(baselineOut), { recursive: true });
+  writeFileSync(baselineOut, JSON.stringify(record, null, 1) + "\n");
+  console.log(`oir-parity: baseline written to ${baselineOut} (${sink.size} rows)`);
+}
+
 /** The sweep's own main: the whole corpus over both axes, a
  * per-divergence report, the gate, and — with `--record <path>` — the
  * A/B record the migration's evidence law names. */
@@ -1132,6 +1290,7 @@ export async function sweepMain(argv) {
   const args = argv.slice(2);
   let recordPath;
   let baselinePath;
+  let baselineOut;
   let noWasmtime = false;
   const rest = [];
   for (let i = 0; i < args.length; i++) {
@@ -1139,6 +1298,12 @@ export async function sweepMain(argv) {
       recordPath = args[++i];
       if (!recordPath) {
         console.error("oir-parity: --record needs a path");
+        process.exit(2);
+      }
+    } else if (args[i] === "--baseline-out") {
+      baselineOut = args[++i];
+      if (!baselineOut) {
+        console.error("oir-parity: --baseline-out needs a path");
         process.exit(2);
       }
     } else if (args[i] === "--vs-baseline") {
@@ -1152,6 +1317,11 @@ export async function sweepMain(argv) {
     } else {
       rest.push(args[i]);
     }
+  }
+  if (baselineOut !== undefined) {
+    const wasmtimeBin0 = noWasmtime ? undefined : findWasmtime();
+    await recordBaselineMain(baselineOut, wasmtimeBin0, await import("node:os"));
+    process.exit(0);
   }
   if (baselinePath === undefined) {
     console.error(
@@ -1314,7 +1484,7 @@ function writeRecord(path, { loadStart, loadEnd, all, programs, tally, kinds, ve
     },
     compile_ab: ab === undefined ? "the recorded legacy walls' path is missing — no margin stated" : {
       ...ab,
-      note: "the flipped tree's compile walls (this run, quiet window) against the pre-flip green sweep's LEGACY walls, joined per (label, simd) off the baseline's __abRecord; each program's wall is the sum over the SIMD axes",
+      note: `the flipped tree's compile walls (this run, loadavg ${loadStart[1].toFixed(1)} -> ${loadEnd[1].toFixed(1)} on ${load.cpus()} cpus — the machine record below names it) against the pre-flip green sweep's LEGACY walls, joined per (label, simd) off the baseline's __abRecord; each program's wall is the sum over the SIMD axes; the margin is read only off a quiet window`,
     },
     verdicts: verdicts.map((v) => ({
       label: v.label,
@@ -1323,6 +1493,7 @@ function writeRecord(path, { loadStart, loadEnd, all, programs, tally, kinds, ve
       ...(v.kind !== undefined ? { kind: v.kind } : {}),
       ...(v.compileMs !== undefined ? { compile_ms: Math.round(v.compileMs) } : {}),
       ...(v.bytesMoved !== undefined ? { bytes_moved: v.bytesMoved } : {}),
+      ...(v.moduleSha !== undefined ? { module_sha: v.moduleSha } : {}),
       detail: v.detail,
     })),
   };
