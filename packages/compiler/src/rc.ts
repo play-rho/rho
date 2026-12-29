@@ -931,12 +931,21 @@ class RcInserter {
   }
 
   private homeHas(index: number): boolean {
-    // Home tracking is derived from frames: a slot is "homed" once it has been
-    // added to a frame's slot list. We track it in a set.
-    return this.homed.has(index);
+    // Home tracking is derived from the live frame stack: a slot is homed
+    // once some frame ON THE STACK lists it — and its home is the frame
+    // that still holds it. A slot whose home frame has POPPED (a sibling
+    // arm's walk homed it first; that arm's frame-end drops already ran)
+    // is homed no longer: the next walk that initializes the slot — the
+    // sibling's own copy of the declare — homes it into ITS frame, so the
+    // sibling's frame-end drops release its per-iteration value. Without
+    // this, a slot homed in one arm's frame is invisible to the other
+    // arm's frame-end collection and every iteration of the second copy
+    // leaks its object (lab/notes/rc-unswitch-sibling-homing.md). The
+    // slot-bearing list rides the stack it was derived from (resetFrames
+    // clears it with the frames), so the derived answer never outlives
+    // the walk that produced it.
+    return this.framesWithSlots.some((f) => f.slots.includes(index));
   }
-
-  private homed = new Set<number>();
 
   /** Push a fresh scope frame and stamp it (`Frame.seq`, `frameTops`). */
   private pushFrame(kind: Frame["kind"]): Frame {
@@ -963,7 +972,6 @@ class RcInserter {
   }
 
   private setHome(index: number): void {
-    this.homed.add(index);
     const frame = this.frames[this.frames.length - 1]!;
     frame.slots.push(index);
     if (frame.slots.length === 1) this.framesWithSlots.push(frame);
@@ -1427,7 +1435,6 @@ class RcInserter {
 
   processFn(): IrInstr[] {
     this.resetFrames();
-    this.homed = new Set();
     const state = new Map<number, SlotState>();
 
     // Parameters enter as owned references owned by the callee — except a
