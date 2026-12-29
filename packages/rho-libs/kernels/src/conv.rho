@@ -418,16 +418,30 @@ fn conv2dSameCore(
 // `outLen % 8` cells scalar over the same padded signal.
 //
 // The padded signal: `na + nb - 2` zeros, then `b` — cell `n` reads
-// `xp[n + front - t]` for tap `t` in `0..na-1` (front = na + nb - 2), and
-// the reads landing on `b` are exactly the taps `0 <= n - t < nb`; every
-// other read lands on a padded zero. The one trailing zero keeps the last
-// window load inside `xp`. Each lane accumulates its cell's taps in the
-// ascending order the reference spells, the padded ±0.0 terms moving no
-// bit of a chain that started at +0.0 (the zero-sign law, the module
-// header's statement). Bounds, from the wrapper's lengths: min load
-// index `base - (na - 1) = k + nb - 1 >= 0`, max load index
-// `base + 7 <= front + outLen - 1 = xLen - 2`, max store index
-// `k + 7 <= outLen - 1` — every window in bounds, the checks dead.
+// `xp[n + front - t]` for tap `t` (front = na + nb - 2), and the reads
+// landing on `b` are exactly the taps `0 <= n - t < nb`; every other read
+// lands on a padded zero. The one trailing zero keeps the last window load
+// inside `xp`. The tap walk is BOUNDED to the window's contributing range —
+// `t` runs `max(0, n - nb + 1) .. min(na - 1, n + 7)`, the union of the
+// eight cells' own tap ranges `max(0, m - nb + 1) .. min(na - 1, m)` —
+// never the whole `0..na-1`: a long input against a short signal (the
+// census shape's 4096 cells against 32 taps) would otherwise spend a full
+// load+FMA on every padded zero per window, 100x the contributing work at
+// that shape. Each lane accumulates its cell's taps in the ascending order
+// the reference spells: the window's walk runs `t` ascending, every real
+// term lands in its cell's own ascending chain, and the window-bound terms
+// outside a cell's own range (a tap before `m - nb + 1` reads the trailing
+// zeros at `front + m - t >= front + nb`; a tap after `m` reads the leading
+// zeros at `front + m - t < front`) add ±0.0 — which moves no bit of a
+// chain that started at +0.0 (the zero-sign law, the module header's
+// statement: `x + (+0.0) = x` and `x + (-0.0) = x` exactly for every x, and
+// both zero sums answer +0.0). Bounds, from the wrapper's lengths: min load
+// index `front + n - tMax >= front - 7 >= 0` (tMax <= n + 7) or
+// `front + n - (na - 1) = nb - 1 + n >= 0` (tMax = na - 1); max load index
+// `front + (n + 7) - tMin <= front + outLen - 1 = xLen - 2` (tMin = 0,
+// `n + 7 <= outLen - 1`) or `front + nb - 1` (tMin = `n - nb + 1`); max
+// store index `k + 7 <= outLen - 1` — every window in bounds, the checks
+// dead.
 #[cfg(simd)]
 fn convolveCore(
   mut out: Array[f64],
@@ -457,8 +471,14 @@ fn convolveCore(
     let mut acc1 = zeros;
     let mut acc2 = zeros;
     let mut acc3 = zeros;
-    let mut t = 0;
-    while t < na {
+    // The window's contributing range: the union of the eight cells' own
+    // tap ranges, never wider than the taps that exist.
+    let lo1 = n - nb + 1;
+    let tMin = if lo1 < 0 { 0 } else { lo1 };
+    let hi1 = n + 7;
+    let tMax = if na - 1 < hi1 { na - 1 } else { hi1 };
+    let mut t = tMin;
+    while t <= tMax {
       let w = F64x2.splat(a[t]);
       acc0 = acc0 + w * xp.loadF64x2Unchecked(base - t);
       acc1 = acc1 + w * xp.loadF64x2Unchecked(base + 2 - t);
@@ -474,8 +494,12 @@ fn convolveCore(
   }
   while n < outLen {
     let mut acc = 0.0;
-    let mut t = 0;
-    while t < na {
+    let lo1 = n - nb + 1;
+    let tMin = if lo1 < 0 { 0 } else { lo1 };
+    let hi1 = n;
+    let tMax = if na - 1 < hi1 { na - 1 } else { hi1 };
+    let mut t = tMin;
+    while t <= tMax {
       acc += a[t] * xp[front + n - t];
       t += 1;
     }

@@ -1,0 +1,111 @@
+{
+ "schema": "rho-numcure/1",
+ "record": "numcure-ab",
+ "date": "2026-12-29",
+ "machine": "localhost arm64 Apple M4 Pro 12 cores",
+ "loadAverageAtStart": "1.42 6.85 14.04",
+ "baselines": {
+  "compiler": "@play-rho/compiler workspace",
+  "wasmtime": {
+   "version": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)",
+   "flags": "wasmtime run (the census's clocked protocol)"
+  }
+ },
+ "method": "lab/numcure-ab.mjs — the library cures' A/B: both kernels states (the --old tree beside the tree as it stands) ride the census's own row drivers, arms, rep counts (from the committed census record), interleaved rotated rounds and min estimator in one load window; every arm's checksum must agree with every other and every arm reads zero live objects; one calibration reading rides before each round (the census's own kernel, the burst named, the min estimator the claim)",
+ "oldTree": "/tmp/numcure-old",
+ "rows": {
+  "kernels/conv.convolveF64-f64": {
+   "shape": "n=4096",
+   "v8": {
+    "reps": 50,
+    "checksum": "ck=77194512362897408",
+    "minMs": {
+     "old-kernels": 84.4438,
+     "new-kernels": 1.1845,
+     "old-scalar": 5.3474,
+     "new-scalar": 5.4075
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 84.44383300000004,
+       "new-kernels": 1.252334000000019,
+       "old-scalar": 5.688625000000002,
+       "new-scalar": 6.2240829999999505
+      },
+      "calibration": {
+       "ratio": 0.8744009999999918,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "new-kernels": 1.1844999999999573,
+       "old-scalar": 5.384875000000079,
+       "new-scalar": 5.784791000000041,
+       "old-kernels": 85.55849999999998
+      },
+      "calibration": {
+       "ratio": 0.8757865000000038,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "old-scalar": 5.347417000000064,
+       "new-scalar": 5.4075410000000375,
+       "old-kernels": 84.55483400000003,
+       "new-kernels": 1.2957499999999982
+      },
+      "calibration": {
+       "ratio": 0.8757603749999987,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 1000,
+    "checksum": "ck=77194512362897408",
+    "minMs": {
+     "old-kernels": 1839.289,
+     "new-kernels": 47.121,
+     "old-scalar": 150.457,
+     "new-scalar": 150.415
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 1841.457792,
+       "new-kernels": 49.233041,
+       "old-scalar": 150.457417,
+       "new-scalar": 150.414791
+      }
+     },
+     {
+      "ms": {
+       "new-kernels": 47.120708,
+       "old-scalar": 152.18125,
+       "new-scalar": 153.180667,
+       "old-kernels": 1839.288875
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "v8": {
+     "acceleration_old": 0.0633,
+     "acceleration_new": 4.5652,
+     "kernelsSpeedup": 71.2907,
+     "scalarSpeedup": 0.9889
+    },
+    "wasmtime": {
+     "acceleration_old": 0.0818,
+     "acceleration_new": 3.1921,
+     "kernelsSpeedup": 39.0333,
+     "scalarSpeedup": 1.0003
+    }
+   }
+  }
+ }
+}
