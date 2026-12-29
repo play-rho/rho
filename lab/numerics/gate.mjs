@@ -137,6 +137,13 @@ function verdictMode() {
   let unmeasured = 0;
   let findings = 0;
   for (const [id, row] of Object.entries(record.rows)) {
+    // The pending rows (the threads arms' shapes): named, never judged —
+    // a row that states its arms are not landed yet is neither a pass
+    // nor a miss, and the verdict line says so every run.
+    if (row.pendingArms) {
+      lines.push(`pending ${id}: ${row.pendingArms}`);
+      continue;
+    }
     const readings = [];
     const bulkEntries = Object.values(row.sizes).filter((s) => s.bulk);
     for (const engine of engines) {
@@ -256,9 +263,14 @@ function driftCheck(record, name) {
       const holds = f.higherIsBetter ? f.ratio >= bar : f.ratio <= bar;
       floors[key] = { ...f, verdict: holds ? "holds" : "miss" };
     }
-    recomputed[id] = Object.values(floors).every((f) => !f.promise || f.verdict === "holds")
-      ? "promise-holds"
-      : "promise-miss";
+    // The verdict recomputes through the same empty-floors rule the
+    // generator uses: an unmeasured row reads "unmeasured", never a
+    // promise verdict nobody earned.
+    recomputed[id] = Object.keys(floors).length === 0
+      ? "unmeasured"
+      : Object.values(floors).every((f) => !f.promise || f.verdict === "holds")
+        ? "promise-holds"
+        : "promise-miss";
     if (recomputed[id] !== row.verdict) {
       fail(`${name}/${id}: the stored verdict ${row.verdict} disagrees with the recomputed ${recomputed[id]} — the contract table is stale`);
     }
