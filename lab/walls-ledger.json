@@ -951,7 +951,7 @@
           "legs_ms.tailcall_min"
         ]
       },
-      "note": "todo 20's tail-call tier record: three interleaved constant-depth parity legs (the hand while, the qualified cycle's trampoline, the disqualified cycle under the tier) with a calibration kernel per round, a churn re-check, the off-build era identity over five program shapes, the off wall's trap record, and the per-engine probe verdicts; taken under load (the record's load_note names it) — the only claims are the within-record ratios between interleaved legs, and a quiet re-take precedes quoting absolute walls"
+      "note": "the tail-call tier's record: three interleaved constant-depth parity legs (the hand while, the qualified cycle's trampoline, the disqualified cycle under the tier) with a calibration kernel per round, a churn re-check, the off-build era identity over five program shapes, the off wall's trap record, and the per-engine probe verdicts; taken under load (the record's load_note names it) — the only claims are the within-record ratios between interleaved legs, and a quiet re-take precedes quoting absolute walls"
     },
     {
       "record": "wasmopt.json",
@@ -972,7 +972,7 @@
           "wasmtime"
         ]
       },
-      "note": "the optional offline wasm-opt pass's record (todo 20's Codegen row, the lever landed with it, so both flavors re-run on the current tree via the harness's own compiled variants - era-free): the four lab kernels at SMALL sizes, the plain emission against the same bytes through wasm-opt -O2/-O3 exactly as the CLI's pass invokes it. The honest reading: parity to slightly worse at run time on these shapes (v8 0.94-1.11x, wasmtime spawn-dominated 0.92-1.13x, instant parity) - the pass is an optional offline tool, not a systematic speed win here, and the record frames run speed only, never module bytes"
+      "note": "the optional offline wasm-opt pass's record (the lever landed with it, so both flavors re-run on the current tree via the harness's own compiled variants - era-free): the four lab kernels at SMALL sizes, the plain emission against the same bytes through wasm-opt -O2/-O3 exactly as the CLI's pass invokes it. The honest reading: parity to slightly worse at run time on these shapes (v8 0.94-1.11x, wasmtime spawn-dominated 0.92-1.13x, instant parity) - the pass is an optional offline tool, not a systematic speed win here, and the record frames run speed only, never module bytes"
     },
     {
       "record": "tierbudget.json",
@@ -996,7 +996,7 @@
           "corpus.bodyBytes.max"
         ]
       },
-      "note": "todo 20 codegen row: per-engine function-size budgets for tier-up. One hot element-wise kernel at four controlled emitted body sizes (0.4/1.1/9.7/101 KiB wire bytes); the record answers whether function size moves V8 tier-up timing (it moves the TIER-UP COMPILE tail and the Liftoff instantiate cost, not the trigger), whether wasmtime ever reaches optimized code in-run in the paths the repo uses (it does not, flat per-pass costs to 400k passes), and what sizes the real corpus emits (p99 7 KiB, max 83 KiB in test mains). Emitted byte counts are the size axis, never a cost being optimized; per-leg load stamps and churn_ok flags are the validity instruments; the per-pass checksum ties every leg and engine to one value"
+      "note": "per-engine function-size budgets for tier-up. One hot element-wise kernel at four controlled emitted body sizes (0.4/1.1/9.7/101 KiB wire bytes); the record answers whether function size moves V8 tier-up timing (it moves the TIER-UP COMPILE tail and the Liftoff instantiate cost, not the trigger), whether wasmtime ever reaches optimized code in-run in the paths the repo uses (it does not, flat per-pass costs to 400k passes), and what sizes the real corpus emits (p99 7 KiB, max 83 KiB in test mains). Emitted byte counts are the size axis, never a cost being optimized; per-leg load stamps and churn_ok flags are the validity instruments; the per-pass checksum ties every leg and engine to one value"
     },
     {
       "record": "engine-startup.json",
@@ -1019,7 +1019,7 @@
           "results.node.json.steady_ms"
         ]
       },
-      "note": "the engine start-up split (todo 20's Measurement row): committed lab kernels (mandel, fft, resize, json at the tool's own small size table) compiled once, then per engine the boot spawn wall, in-driver module compile, instance creation, first main() and min-of-N steady calls — engines interleaved per round, the starting engine rotating, churn-guarded, loadavg in the record; a measurement tool that asserts values only (checksums, leak-freedom) and never wall-clock; SpiderMonkey's absence is a named SKIP row and the run still exits 0"
+      "note": "the engine start-up split: committed lab kernels (mandel, fft, resize, json at the tool's own small size table) compiled once, then per engine the boot spawn wall, in-driver module compile, instance creation, first main() and min-of-N steady calls — engines interleaved per round, the starting engine rotating, churn-guarded, loadavg in the record; a measurement tool that asserts values only (checksums, leak-freedom) and never wall-clock; SpiderMonkey's absence is a named SKIP row and the run still exits 0"
     },
     {
       "record": "arena-probe.json",
@@ -1043,7 +1043,7 @@
           "v8.map.legs.today.min_ms"
         ]
       },
-      "note": "todo 20's Layout row, arena scopes that reset per frame — the prize probe, single-compiler (no lever exists; the comparison is across LEGS inside each family, interleaved per round so all legs share the load window): structs today/reuse/sim (fresh per-frame Array[Particle] vs hoisted field-overwrite reuse vs the bump cost model over a packed f64 region), strings today/sim (per-frame scratch strings vs a Bytes region with handles), map and mixed today only; the traffic columns from separate counters builds are exact and reconciled; the verdict is report-only (lab/notes/arena.md) — the reuse alternative already banks ~68% of the struct shape's ceiling prize (x0.426 vs the x0.150 bump ceiling) and the remaining shapes' prize needs arena-backed string values, the row's largest surface"
+      "note": "arena scopes that reset per frame — the prize probe, single-compiler (no lever exists; the comparison is across LEGS inside each family, interleaved per round so all legs share the load window): structs today/reuse/sim (fresh per-frame Array[Particle] vs hoisted field-overwrite reuse vs the bump cost model over a packed f64 region), strings today/sim (per-frame scratch strings vs a Bytes region with handles), map and mixed today only; the traffic columns from separate counters builds are exact and reconciled; the verdict is report-only (lab/notes/arena.md) — the reuse alternative already banks ~68% of the struct shape's ceiling prize (x0.426 vs the x0.150 bump ceiling) and the remaining shapes' prize needs arena-backed string values, the row's largest surface"
     },
     {
       "record": "rcidx-ab.json",
@@ -2488,7 +2488,7 @@
       "record": "gfxmig.json",
       "kind": "absolute",
       "harness": "lab/gfxmig-ab.mjs",
-      "engines": "rho on V8 (in-process, one instance per arm held across every timed call, 30 interleaved warm calls then min-of-9 interleaved rounds with the order rotated per round, live-objects==0 per run); per shape the migrated tree (the graphics migration branch) against the same shapes compiled from the base commit a904c8f71's graphics package (materialized fresh per run with git archive), both builds, byte-identical checksum lines asserted across every side before any timing counts",
+      "engines": "rho on V8 (in-process, one instance per arm held across every timed call, 30 interleaved warm calls then min-of-9 interleaved rounds with the order rotated per round, live-objects==0 per run); per shape the migrated tree against the same shapes compiled from the base commit a904c8f71's graphics package (materialized fresh per run with git archive), both builds, byte-identical checksum lines asserted across every side before any timing counts",
       "retake": {
         "command": [
           "node",
@@ -2851,7 +2851,7 @@
       "kind": "dated-copy",
       "harness": "the retired kernels179 lane-conversion A/B harness (--baseline <pre-change checkout>; not kept — the two-checkout recipe lives in the record's method block)",
       "reason": "the stored-only float rows' lane arms A/B: the conversions unit's eight `*Lanes` kernels and the buffer walks' two arms (the simd walk moving four cells per step through the lane kernels against the pre-change scalar walks) read 1.5-2.54x on the decodes and 1.86-7.41x on the encodes across the four formats on V8 (wasmtime 1.61-8.17x), the 8-bit float encodes the deepest (the scalar codecs' branch ladders gone); the mixed-precision f16 GEMM's own tile (the b quad decoded as one lane group, the output quad narrowed once at the store) reads 1.64x on V8 and 2.06x on wasmtime at the 64-cube; every conversion config sits under the memory copy of the same bytes it moves, and the checksum lines are byte-identical across the pre/post pair on every config",
-      "note": "taken 2026-12-28 on a loaded working machine (load_1m ~7.9 at the start, ~6.9 at the end, sibling lanes riding the whole run): the interleaved min-of-rounds ratios are the reading, never the absolute walls; every config 5/5 healthy rounds with calibration 0.98-1.24 named per round; the wasmtime leg's spawn walls ride both arms equally; a quiet re-take re-runs the same harness with the same --baseline commit"
+      "note": "taken 2026-12-28 on a loaded working machine (load_1m ~7.9 at the start, ~6.9 at the end, parallel lanes riding the whole run): the interleaved min-of-rounds ratios are the reading, never the absolute walls; every config 5/5 healthy rounds with calibration 0.98-1.24 named per round; the wasmtime leg's spawn walls ride both arms equally; a quiet re-take re-runs the same harness with the same --baseline commit"
     },
     {
       "record": "ndarray-generic-2026-12-28.json",
@@ -3013,7 +3013,7 @@
       "record": "form-env-penv.json",
       "kind": "dated-copy",
       "harness": "lab/formenv-ab.mjs",
-      "reason": "the conversion persistent-environment cure's A/B record (the lane-formperf merge's own measurement): interleaved min-of-rounds compile walls per program on both arms, the cured loop-heavy shapes named beside the corpus geomean, both engines' parity zero divergences and the in-script witness byte-identical — re-taken by the one command in the script field; the only walls inside are compile walls, load-labeled by the record's machine block",
+      "reason": "the conversion persistent-environment cure's A/B record (the cure merge's own measurement): interleaved min-of-rounds compile walls per program on both arms, the cured loop-heavy shapes named beside the corpus geomean, both engines' parity zero divergences and the in-script witness byte-identical — re-taken by the one command in the script field; the only walls inside are compile walls, load-labeled by the record's machine block",
       "note": "row exists so the coverage law sees the file; no independent re-take"
     },
     {
@@ -3119,14 +3119,14 @@
       "record": "rcverif-copies.json",
       "kind": "dated-copy",
       "harness": "node lab/rcverif-copies-ab.mjs",
-      "reason": "the RcVerifier's branch-fold copy cure's A/B record (compile-side profile lane-perf2): the fold self-time site the --cpu-prof sweep named at 5.41% of a mathpaper compile and 5.23% of kernels-into (plus rebind and the copy-driven GC share) loses the provably-dead snapshot copies — the if/switch heads' copy-then-rebind-over-identical-content, the ifThen fold's two extra copies and redundant rebind, the switchArm fold's dance — every fold's final map contents the old form's, the differential byte-identical (29/29 module hashes on the base corpus, the six-entry gate re-checked inside the harness against the recorded base hashes), the verifier leg reading 0.52-0.71x across three agreeing runs and the whole-pipeline leg 0.90-0.99x (kernels-into the steadiest at 0.892/0.904/0.907; imgkit oscillating around parity at 0.968/1.017/1.023 — its verifier share is the smallest), interleaved min-of-7 with calibration healthy throughout — re-taken by the harness's own command",
+      "reason": "the RcVerifier's branch-fold copy cure's A/B record (the compile-side profile sweep's finding): the fold self-time site the --cpu-prof sweep named at 5.41% of a mathpaper compile and 5.23% of kernels-into (plus rebind and the copy-driven GC share) loses the provably-dead snapshot copies — the if/switch heads' copy-then-rebind-over-identical-content, the ifThen fold's two extra copies and redundant rebind, the switchArm fold's dance — every fold's final map contents the old form's, the differential byte-identical (29/29 module hashes on the base corpus, the six-entry gate re-checked inside the harness against the recorded base hashes), the verifier leg reading 0.52-0.71x across three agreeing runs and the whole-pipeline leg 0.90-0.99x (kernels-into the steadiest at 0.892/0.904/0.907; imgkit oscillating around parity at 0.968/1.017/1.023 — its verifier share is the smallest), interleaved min-of-7 with calibration healthy throughout — re-taken by the harness's own command",
       "note": "row exists so the coverage law sees the file; no independent re-take"
     },
     {
       "record": "perf2-profiles.json",
       "kind": "dated-copy",
       "harness": "node lab/perf2-profiles-summary.mjs",
-      "reason": "the lane-perf2 profile sweep's summarized evidence: six compile shapes' self-time trees (the top non-boundary site the RcVerifier's fold, the boundary facts.ts sites paramWritesFixed/throughWriteScan reported not edited, the form.js PEnv machinery and the 6-11% GC share named) and four committed-shape compute kernels' host-vs-wasm buckets (83.1-94.6% wasm, host shim <=0.22%, no JS-side copy/convert/allocation wall; the json kernel's in-module rho_drop at 31.2% the one runtime finding worth a lane of its own) — raw captures live in the gitignored lab/profiles/perf2, re-taken by the drivers' own commands (lab/perf2-compile-prof.mjs, lab/perf2-run-prof.mjs)",
+      "reason": "the compile-profile sweep's summarized evidence: six compile shapes' self-time trees (the top non-boundary site the RcVerifier's fold, the boundary facts.ts sites paramWritesFixed/throughWriteScan reported not edited, the form.js PEnv machinery and the 6-11% GC share named) and four committed-shape compute kernels' host-vs-wasm buckets (83.1-94.6% wasm, host shim <=0.22%, no JS-side copy/convert/allocation wall; the json kernel's in-module rho_drop at 31.2% the one runtime finding worth a record of its own) — raw captures live in the gitignored lab/profiles/perf2, re-taken by the drivers' own commands (lab/perf2-compile-prof.mjs, lab/perf2-run-prof.mjs)",
       "note": "row exists so the coverage law sees the file; no independent re-take"
     }
   ]
