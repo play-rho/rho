@@ -2017,16 +2017,12 @@ fn anyHandle(bytes: Array[byte], shape: Array[i32], tag: i32) -> anyarray.AnyArr
     tag: tag,
   };
   let mut acc = 1;
-  let mut w = shape.len() - 1;
-  while w >= 0 {
+  for w in (0..shape.len()).rev() {
     h.stridesInline[w] = acc;
     acc *= shape[w];
-    w -= 1;
   }
-  let mut k = 0;
-  while k < shape.len() {
+  for k in 0..shape.len() {
     h.shapeInline[k] = shape[k];
-    k += 1;
   }
   return h;
 }

@@ -238,16 +238,12 @@ fn answerOf[T: linrow.Row](cells: Array[T.Store], shape: Array[i32]) -> array.Nd
     stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
   };
   let mut acc = 1;
-  let mut k = shape.len() - 1;
-  while k >= 0 {
+  for k in (0..shape.len()).rev() {
     h.stridesInline[k] = acc;
     acc *= shape[k];
-    k -= 1;
   }
-  k = 0;
-  while k < shape.len() {
+  for k in 0..shape.len() {
     h.shapeInline[k] = shape[k];
-    k += 1;
   }
   return h;
 }

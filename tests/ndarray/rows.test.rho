@@ -51,10 +51,8 @@ fn numericBodyA[T: protocol.Dtype](mut s: test.Suite, label: string) {
     Ok(v) => {
       // Six cells, each the row's one: the accumulator walks to six.
       let mut want = T.Compute.zero();
-      let mut k = 0;
-      while k < 6 {
+      for k in 0..6 {
         want = want + T.Compute.one();
-        k += 1;
       }
       s.isTrue("${label}: sum holds six ones", v == want);
     },
@@ -87,10 +85,8 @@ fn numericBodyB[T: protocol.Dtype](mut s: test.Suite, label: string) {
       match numeric.sum(c) {
         Ok(v) => {
           let mut want = T.Compute.zero();
-          let mut k = 0;
-          while k < 12 {
+          for k in 0..12 {
             want = want + T.Compute.one();
-            k += 1;
           }
           s.isTrue("${label}: cumsumAxis walks the prefixes", v == want);
         },

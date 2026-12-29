@@ -120,7 +120,7 @@ pub fn f32x4Abs(a: F32x4) -> F32x4 {
 /// Per-lane negation.
 #[cfg(simd)]
 pub fn f32x4Neg(a: F32x4) -> F32x4 {
-  a.neg()
+  -a
 }
 
 /// Per-lane correctly rounded IEEE square root.
@@ -388,7 +388,7 @@ pub fn f64x2Abs(a: F64x2) -> F64x2 {
 /// Per-lane negation.
 #[cfg(simd)]
 pub fn f64x2Neg(a: F64x2) -> F64x2 {
-  a.neg()
+  -a
 }
 
 /// Per-lane correctly rounded IEEE square root.
