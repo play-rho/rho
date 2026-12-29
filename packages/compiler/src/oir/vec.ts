@@ -275,6 +275,10 @@ interface OirVecPlan {
   kSlot: number;
   /** The MIR slot holding the bound at the splice point. */
   endSlot: number;
+  /** The bound spelled as the literal itself (a condition-region const the
+   * entry env never bridged): the rewrite's main condition spells this
+   * value instead of loading `endSlot`. Undefined = load `endSlot`. */
+  endConst?: number | undefined;
   /** The counter's compile-time seed. */
   start: number;
   /** Elements per window: 4 (4-byte slots), 2 (8-byte slots), 16 (the
@@ -916,6 +920,17 @@ function recognize(
   const fixDispatches: FixDispatch[] = [];
   const dispatchByTerm = new Map<OirTerm, FixDispatch>();
   let sawForeignSwitch = false;
+  /** The row a dispatch case's member op reads or writes: the env-bridged
+   * slot when the row's value is the loop entry's, the carried slot when
+   * the row rides the loop (a body the dispatch writes carries its row as
+   * a block argument whose `carriedSlot` IS the row local the windows and
+   * the re-based tail both spell). */
+  const fixRowSlotOf = (v: OirValue): number | undefined => {
+    const direct = slotAtLoop(v);
+    if (direct !== undefined) return direct;
+    if (v.kind === "param") return v.carriedSlot ?? v.slot;
+    return undefined;
+  };
   const classifyFixSwitch = (t: Extract<OirTerm, { k: "branch"; shape: "switch" }>): FixDispatch | string => {
     if (t.caseChains.length === 0) return "body shape";
     let kind: "load" | "store" | undefined;
@@ -961,13 +976,13 @@ function recognize(
         if (raw.dstMember !== undefined) return "body shape";
         if (elem === undefined) {
           elem = op.dst ?? undefined;
-          const gSlot = slotAtLoop(op.operands[0]!);
+          const gSlot = fixRowSlotOf(op.operands[0]!);
           if (gSlot === undefined) return "body shape";
           groupSlot = gSlot;
           memberBase = raw.member - ci;
           wasm = raw.wasm;
         } else {
-          const gSlot = slotAtLoop(op.operands[0]!);
+          const gSlot = fixRowSlotOf(op.operands[0]!);
           if (gSlot !== groupSlot || raw.member !== memberBase + ci || raw.wasm !== wasm) return "body shape";
         }
       } else if (raw.k === "groupSet") {
@@ -1044,6 +1059,10 @@ function recognize(
     }
     if (sawForeignSwitch) return fail("body shape"); // a dispatch site beside other control
   }
+  // The flat-body law for the memory-window candidates: nested control is
+  // not a flat body (the dispatch scan above names the fixed-array shape's
+  // own multi-block chains; anything else stays scalar).
+  if (!sawFixSite && loop.bodyChain.length !== 1) return fail("body shape");
 
   // -- the bound: stable through the loop, then one of the three laws —
   //    or, on the fixed-array candidates, the compile-time trip count the
@@ -1067,8 +1086,16 @@ function recognize(
   let sliceViewValue: OirValue | undefined;
   let sliceViewSlot: number | undefined;
   let boundSlot: number | undefined;
+  /** The bound spelled as the literal itself (a condition-region const the
+   * env never bridged): the rewrite spells this value into its own main
+   * condition instead of loading a slot the original cond region owns. */
+  let endConst: number | undefined;
   if (!sawFixSite) {
-    if (!stableThroughLoop(boundValue)) return fail("bound is not a length");
+    // A literal bound is stable by value wherever the construction spelled
+    // it — the condition region re-evaluates the same literal every
+    // iteration, and no rebind is even expressible. Any other bound def
+    // must dominate the loop the old way.
+    if (!stableThroughLoop(boundValue) && numericOf(boundValue) === undefined) return fail("bound is not a length");
     if (boundDef !== undefined && boundDef.raw.k === "call" && boundDef.raw.args.length === 1) {
       const lenName = /^rho_(array|bytes)_len(_unchecked)?(_b|_borrow)?$/.exec(boundDef.raw.func);
       if (lenName !== null) {
@@ -1105,12 +1132,20 @@ function recognize(
       // The parameter-bound law: the bound is only a trip count. A const
       // bound must sit in the numeric headroom; any other stable value
       // rides as-is (the tail keeps the original condition, so a trip the
-      // conjuncts cut short traps exactly where the scalar traps).
+      // conjuncts cut short traps exactly where the scalar traps). A const
+      // the env never bridged (the condition region's own spelling) rides
+      // as the literal the rewrite spells.
       const asConst = numericOf(boundValue);
       if (asConst !== undefined && (asConst < 0 || asConst >= NUM_LIMIT)) return fail("bound is not a length");
-      if (boundSlot === undefined) return fail("bound is not a length");
+      if (boundSlot === undefined) {
+        if (asConst === undefined) return fail("bound is not a length");
+        endConst = asConst;
+      }
     }
-    if (boundSlot === undefined) return fail("bound is not a length");
+    if (boundSlot === undefined) {
+      if (endConst === undefined) return fail("bound is not a length");
+      boundSlot = kSlot; // the placeholder the literal replaces in the rewrite
+    }
   } else {
     boundSlot = kSlot; // unused on the fixed-array windows (no runtime bound read)
   }
@@ -1165,10 +1200,15 @@ function recognize(
   // -- the body walk. ---------------------------------------------------
   const bodyBlock = loop.bodyChain[0]!;
   if (sawFixSite) {
-    // The rewrite duplicates the whole chain and the case bodies.
+    // The same budget the memory-window candidates keep: the rewrite
+    // spells the windows fresh and moves the original loop whole as the
+    // tail, so the count is the chain's own instructions (a dispatch is
+    // the ONE term the construction spells it as — its case bodies ride
+    // the member reads the windows replace, never re-emitted).
     let fixInstrs = 0;
-    for (const b of loop.bodyChain) fixInstrs += b.instrs.length;
-    for (const d of fixDispatches) fixInstrs += d.caseInstrs;
+    for (const b of loop.bodyChain) {
+      fixInstrs += b.instrs.length + (b.term !== null && b.term.k === "branch" && b.term.shape === "switch" ? 1 : 0);
+    }
     if (fixInstrs + 1 > MAX_BODY) return fail("size budget");
   } else {
     if (bodyBlock.instrs.length + 1 > MAX_BODY) return fail("size budget"); // the rewrite duplicates the body
@@ -1186,6 +1226,18 @@ function recognize(
   for (const a of latch.args) {
     const d = defOf(a);
     if (d !== undefined) for (const o of d.operands) used.add(o);
+  }
+  // THE FIXED-ARRAY DISPATCH CASES: the case blocks sit beside the body
+  // chain (the loop tree keeps them out of it), so their reads never reach
+  // the consumed set above — a store case's set names the op the windows
+  // spell, and an op the cases read is exactly as consumed as one the flat
+  // body reads. Every case's own operands count.
+  for (const d of fixDispatches) {
+    for (const cb of d.caseBlocks) {
+      for (const s of cb.instrs) {
+        for (const o of s.operands) used.add(o);
+      }
+    }
   }
 
   const vectors = new Map<OirValue, VectorPlan>();
@@ -1934,14 +1986,23 @@ function recognize(
   const shape: OirVecPlan["shape"] = reduce !== undefined ? "reduce" : opsSeen.size > 0 ? "map" : "copy";
 
   if (sawFixSite) {
-    // THE FIXED-ARRAY CONFIRMATIONS: every widened read must be consumed
-    // (an op image, a store's value, or the reduction's root — a dead read
-    // has no image to contribute); the dispatch range law keeps the
-    // fallback unreachable (the scalar loop traps iff some dispatch index
-    // reaches a case count, so `start + bound` at or below every case
-    // count is the no-trap proof the widening bets on); and a trip
-    // shorter than one window has nothing to widen. Consumption counts by
-    // PLAN (a read's image is one object however the plumbing keys it).
+    // THE FIXED-ARRAY CONFIRMATIONS: every widened site must be a frame-
+    // slot dispatch (the plain array/Bytes sites lean on runtime lengths
+    // this shape does not prove — one rewrite cannot carry both shapes);
+    // every widened read must be consumed (an op image, a store's value,
+    // or the reduction's root — a dead read has no image to contribute);
+    // the dispatch range law keeps the fallback unreachable (the scalar
+    // loop traps iff some dispatch index reaches a case count, so
+    // `start + bound` at or below every case count is the no-trap proof
+    // the widening bets on); and a trip shorter than one window has
+    // nothing to widen. Consumption counts by PLAN (a read's image is one
+    // object however the plumbing keys it).
+    for (const p of vectors.values()) {
+      if (p.kind === "load") return fail("body shape");
+    }
+    for (const st of stores) {
+      if (st.fix === undefined) return fail("body shape");
+    }
     const consumed = new Set<VectorPlan>();
     const noteConsume = (v: OirValue): void => {
       const p = vectors.get(v);
@@ -1969,6 +2030,7 @@ function recognize(
     fnName,
     kSlot,
     endSlot: boundSlot,
+    ...(endConst !== undefined ? { endConst } : {}),
     start: seed,
     step,
     flavor,
@@ -2445,11 +2507,15 @@ function emitRewrite(fn: IrFunc, plan: OirVecPlan): IrInstr[] {
   const sumT = newLocal("$vec.k3", "i32");
   const endT = newLocal("$vec.n", "i32");
   let cond = newLocal("$vec.c", "i32");
+  const endWord: IrInstr =
+    plan.endConst !== undefined
+      ? { k: "const", dst: endT, wasm: "i32", value: plan.endConst }
+      : { k: "loadLocal", dst: endT, src: endSlot, wasm: "i32" };
   const condInstrs: IrInstr[] = [
     { k: "loadLocal", dst: kT, src: kSlot, wasm: "i32" },
     { k: "const", dst: stepT, wasm: "i32", value: step },
     { k: "binop", dst: sumT, op: "add", wasm: "i32", lhs: kT, rhs: stepT },
-    { k: "loadLocal", dst: endT, src: endSlot, wasm: "i32" },
+    endWord,
     { k: "binop", dst: cond, op: "le", wasm: "i32", lhs: sumT, rhs: endT },
   ];
   for (const bs of boundSlots) {

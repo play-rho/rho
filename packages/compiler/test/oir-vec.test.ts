@@ -30,9 +30,12 @@ import type { VectorizeRemark } from "../src/index.js";
  *   receiver's conjuncts (the prelude reads), aliased or not;
  * - the refusals, each with its reason text: nested control (`body
  *   shape`), a user call in the body (`unsupported call`), integer
- *   division (`integer division`), a counter-indexed member switch (the
- *   fixed-array dispatch shape, declined on the substrate), the debug
- *   build's overflow-stamped op (`trap parity`);
+ *   division (`integer division`), the debug build's overflow-stamped op
+ *   (`trap parity`);
+ * - the fixed-array dispatch shape: the counter-indexed member switch
+ *   fires the frame-slot windows on the substrate (the compile-time trip
+ *   count needs no length proof), and a body the lane vocabulary cannot
+ *   spell beside it (the wider accumulator) names its own refusal;
  * - exactness: the vectorized spelling's answers equal the legacy
  *   engine's answers for the same source (printed bytes), leak-free at
  *   every size that exercises the tail.
@@ -488,10 +491,18 @@ describe("oir-vec: the refusals name their reasons", () => {
     assert.equal(rem.reason, "body shape");
   });
 
-  it("the fixed-array dispatch shape declines with its own reason on the substrate", () => {
-    const rem = remarkFor(
-      remarksOf(
-        `fn main() -> i32 {
+  it("the fixed-array dispatch shape fires on the substrate (the frame-slot windows)", async () => {
+    // The owed rewrite of the substrate's own: a fixed array is a value
+    // struct whose length lives in the type, the runtime-indexed element
+    // access is one index `switch` per site, and with the bound a
+    // compile-time constant under every dispatch's case count the scalar
+    // loop cannot trap — the rewrite replaces it with straight-line
+    // windows over the frame slots (member reads assembled into one v128,
+    // the lane ops, lane extracts scattered back) plus the original loop
+    // as the re-based tail. The reduction beside it carries a wider
+    // accumulator than the window's element word — no lane twin speaks
+    // that width, and the scalar loop stays with its own reason.
+    const src = `fn main() -> i32 {
   let mut acc = 0.0;
   let mut v: [f32; 16] = [0.0; 16];
   let mut i = 0;
@@ -503,13 +514,18 @@ describe("oir-vec: the refusals name their reasons", () => {
   while j < 16 { acc += v[j]; j += 1; }
   print(acc);
   0
-}`,
-        OIR,
-      ),
-      "main",
-    );
-    assert.equal(rem.vectorized, false);
-    assert.equal(rem.reason, "fixed-array dispatch");
+}`;
+    const remarks = remarksOf(src, OIR).filter((m) => m.fn === "main");
+    const fired = remarks.find((m) => m.vectorized === true);
+    assert.ok(fired !== undefined, `the dispatch map fires: ${JSON.stringify(remarks)}`);
+    assert.equal(fired.width, 4);
+    assert.ok(fired.family!.startsWith("f32x4"), `family: ${fired.family}`);
+    assert.equal(fired.shape, "map");
+    assert.deepEqual(remarks.filter((m) => m.vectorized === false).map((m) => m.reason), ["unsupported op"], "the mixed-width reduction names its own refusal");
+    const on = await runMain(src, OIR);
+    const off = await runMain(src, { ...OIR, build: { features: [] } });
+    assert.deepEqual(on, off, "the two builds print the same bytes");
+    assert.deepEqual(on, ["16.0"], "the scalar answers, leak-free");
   });
 
   it("a non-counting loop (a descending step) refuses with not a counting loop", () => {
