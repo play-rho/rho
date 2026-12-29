@@ -140,8 +140,11 @@ describe("borrow: IR shape of the selection", () => {
     // The push sites the law allows split by their receiver read: the
     // outer `grid.push` names a reused local and borrows; the element read
     // `grid[0]` hands the call a fresh reference no loadLocal names, so
-    // that site keeps the owned variant (mkA's own push stays in mkA's
-    // body here — the inliner did not fire at this size).
+    // that site keeps the owned variant. The inliner fires at this size,
+    // so main carries both mkA bodies as inlined regions — their own
+    // pushes borrow, and the window's walk crosses a region's body (its
+    // leaveBlock is the region's exit, not intervening control flow) to
+    // reach the consuming push past it.
     const pushes = mainCalls.filter((c) => c.func.startsWith("rho_array_push"));
     const borrowed = pushes.filter((c) => c.func === "rho_array_push_b");
     const owned = pushes.filter((c) => c.func === "rho_array_push");
@@ -321,15 +324,18 @@ describe("borrow: string length", () => {
     await runMain(source, 25);
   });
 
-  it("a len call a refused hoist keeps stays borrowed", async () => {
+  it("a len call beside a read-only callee collapses onto the hoisted local", async () => {
     // The same shape with one foreign call in the loop (past the inliner's
-    // budget, three loops) whose argument is a HEAP local of unknown root —
-    // a parameter that may alias the receiver — so the stage-C judge still
-    // refuses the receiver and the per-iteration len call survives,
-    // carrying the borrowed variant rc-insert picked, with no dup. (The
-    // stage-C widening takes the scalar-argument twin of this shape:
-    // a call whose every argument is a scalar cannot reach the receiver,
-    // and its loop hoists — pinned in hoist.test.ts.)
+    // budget, three loops) whose argument is the receiver itself: a heap
+    // local of unknown birth, so the fresh-birth chase cannot clear it.
+    // The stage-C judge's second half decides — the callee's paramWrites
+    // summary proves `heavy` never writes through its string parameter (a
+    // string has no mutator the callee could reach), so the call cannot
+    // touch the receiver's header words and the loop hoists: the
+    // per-iteration len call collapses onto the hoisted local and no dup
+    // ever happens. A surviving site keeps the borrowed variant rc-insert
+    // picked — pinned by the consumed-temp twin above and the
+    // mutable-capture cell test.
     const source = `fn heavy(ks: string, k: i32) -> i32 {
       let mut t = 0;
       let mut i = 0;
@@ -361,10 +367,8 @@ describe("borrow: string length", () => {
     const result = compile(source);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const lens = callsOf(result.ir!, "main").filter((c) => c.func.startsWith("rho_str_len"));
-    assert.equal(lens.length, 1, "the refused loop keeps one string-len call site");
-    assert.equal(lens[0]!.func, "rho_str_len_b", "the reused-local len must borrow");
-    assert.equal(lens[0]!.borrowRecv, true, "borrowed len must carry the borrowRecv flag");
-    assert.equal(dupCount(result.ir!, "main"), 0, "borrowed len must not dup the receiver");
+    assert.equal(lens.length, 0, "the read-only callee's loop hoists: the len call collapsed");
+    assert.equal(dupCount(result.ir!, "main"), 0, "the collapsed site never duped the receiver");
     // heavy(i) = 28i + 248 (three loops summed), five iterations plus the
     // five len reads: sum(28i + 253) for i in 0..5 = 280 + 1265.
     await runMain(source, 1545);
@@ -1078,23 +1082,22 @@ describe("borrow: runtime behavior per call shape", () => {
   });
 
   // The scan window is BORROW_SCAN_LIMIT = 64 instructions after the receiver
-  // read. Each `+1` in a const chain lowers to two instructions (const, binop),
-  // so a chain of N ones spans 1 + 2*(N-1) instructions and tunes the call's
-  // scan offset by two per link; map.set's extra tag consts make the plain
-  // offset odd (7) and array.push's even (2), which together reach offsets
+  // read. Each `+1` in a const chain lowers to one binop — the substrate's
+  // GVN commons the `1` itself — so a chain of N ones spans N-1 instructions
+  // and tunes the call's scan offset by one per link; map.set's tag consts
+  // and the match dispatch add a fixed prefix, which together reach offsets
   // 63, 64 (the last scanned slot), and 65 (one past the window).
   it("a call at scan offset 63 (inside the window) borrows", async () => {
     // The chain rides an opaque base (`m.len()`): an all-constant chain
     // would hand the whole sum to the constant-folding pass (constprop.ts)
     // and the call would land inside the window through no fault of the
-    // scanner. Each `+1` still lowers to (const, binop), so N = 27 puts the
-    // call 63 instructions after the read.
-    const key = Array(27).fill("1").join("+");
+    // scanner. N = 59 puts the call 63 instructions after the read.
+    const key = Array(59).fill("1").join("+");
     const source = `fn main() -> i32 {
       let mut m: Map[i32, i32] = Map.new();
       let b = m.len();
       m.set(b + ${key}, 2);
-      return match m.get(27) { Some(v) => v, None => 0 };
+      return match m.get(59) { Some(v) => v, None => 0 };
     }
     `;
     await runMain(source, 2);
@@ -1105,9 +1108,9 @@ describe("borrow: runtime behavior per call shape", () => {
   });
 
   it("a call at scan offset 64 (the last scanned slot) borrows", async () => {
-    // Opaque base for the same reason as the 63 case; N = 31 puts the call
+    // Opaque base for the same reason as the 63 case; N = 63 puts the call
     // exactly 64 instructions after the read.
-    const elem = Array(31).fill("1").join("+");
+    const elem = Array(63).fill("1").join("+");
     const source = `fn main() -> i32 {
       let mut a: Array[i32] = Array.new();
       let b = a.len();
@@ -1126,13 +1129,13 @@ describe("borrow: runtime behavior per call shape", () => {
     // The consuming call sits one instruction beyond the scan cutoff: the
     // rewrite never fires, and the ordinary `dup receiver; owned call` pair
     // stays — correct and leak-free, just not borrowed. Opaque base as in
-    // the 63 case; N = 29 puts the call 65 instructions after the read.
-    const key = Array(29).fill("1").join("+");
+    // the 63 case; N = 61 puts the call 65 instructions after the read.
+    const key = Array(61).fill("1").join("+");
     const source = `fn main() -> i32 {
       let mut m: Map[i32, i32] = Map.new();
       let b = m.len();
       m.set(b + ${key}, 2);
-      return match m.get(29) { Some(v) => v, None => 0 };
+      return match m.get(61) { Some(v) => v, None => 0 };
     }
     `;
     await runMain(source, 2);

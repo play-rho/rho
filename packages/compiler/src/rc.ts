@@ -1153,7 +1153,16 @@ class RcInserter {
           return -1; // control flow between the read and the call: keep the dup
         }
         if (instr.k === "blockScope") {
-          if (scan(instr.body, 0, instr.body.length) === -1) return -1;
+          // The region's own leaveBlock is its structural terminator, not
+          // control flow between the read and the call: execution resumes
+          // at the outer position this scan continues from, so the window
+          // walk descends into the body minus that terminator. (Without
+          // this, every inlined region sitting between a receiver read and
+          // its consuming call — the inliner's argument-evaluation spelling
+          // — bailed to the owned path through no fault of the shape.)
+          const last = instr.body[instr.body.length - 1];
+          const bodyEnd = last !== undefined && last.k === "leaveBlock" ? instr.body.length - 1 : instr.body.length;
+          if (scan(instr.body, 0, bodyEnd) === -1) return -1;
           continue;
         }
         if (instrMentions(instr, recvTmp)) return -1;
