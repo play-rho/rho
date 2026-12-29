@@ -363,18 +363,25 @@ fn main() -> i32 {
     assert.deepEqual(on, ["2.0", "2.0", ""], "the widened answers, leak-free");
   });
 
-  it("a literal bound past the receiver's length keeps the scalar trap (the tail parity)", async () => {
-    // The windows never run past the receiver: the main condition's own
-    // range conjuncts stop them at the real length, and the re-based
-    // tail keeps the original condition — the trip the literal bound
-    // sends past the array traps exactly where the scalar traps, with
-    // the pre-trap bytes bit-for-bit the scalar's.
+  it("a literal bound past the receiver's length fires the guarded windows and keeps the scalar trap (the tail parity)", async () => {
+    // The un-bridged literal (a bound the condition region spells with no
+    // slot the env carries) rode the old law's refusal
+    // (`bound is not a length`); the literal is stable by value wherever
+    // the construction spelled it, so the rewrite spells it into its own
+    // main condition. The windows never run past the receiver: the main
+    // condition's own range conjuncts stop them at the real length, and
+    // the re-based tail keeps the original condition — the trip the
+    // literal bound sends past the array traps exactly where the scalar
+    // traps, with the pre-trap bytes bit-for-bit the scalar's.
     const src = `fn main() -> i32 {
   let mut a: Array[f32] = Array.new(10, 1.0);
   let mut i = 0;
   while i < 25 { a.set(i, a.get(i) + 1.0); i += 1; }
   0
 }`;
+    const rem = remarkFor(remarksOf(src, OIR), "main");
+    assert.equal(rem.vectorized, true, `the un-bridged literal fires: ${JSON.stringify(rem)}`);
+    assert.equal(rem.width, 4);
     const on = compileOk(src, OIR);
     const off = compileOk(src, { ...OIR, build: { features: [] } });
     let onOut = "";
