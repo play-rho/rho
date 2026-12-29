@@ -227,11 +227,12 @@ the clamp loop, and the libraries' scalar core IS the clamp loop. Filed here
 so the re-take's miss carries the context.
 
 **ndarray/numeric.sort-f64's whole row got ~2.7x slower on the current tree**
-(kernels arm 11.48 -> 30.56ms, scalar arm 11.17 -> 30.66ms, plain and js
-stable). The parity miss deepened 1.875x -> 5.744x. Whatever moved the sort's
-codegen (the counting unroll's widened admission is the suspect riding the
-changelog), it is compiler-side; the sort is `std/sort`'s, outside this
-lane's file scope. Recorded for the re-take's verdict.
+(kernels arm 11.48 -> 30.56ms in the first pilot window, 33.89ms in the
+second; scalar arm 11.17 -> 30.66ms; plain and js stable). The parity miss
+deepened 1.875x -> 5.744x. Whatever moved the sort's codegen (the counting
+unroll's widened admission is the suspect riding the changelog), it is
+compiler-side; the sort is `std/sort`'s, outside this lane's file scope.
+Recorded for the re-take's verdict.
 
 **The cmath Into rows' parity faces read 1.122-1.128x against the 1.1 bar** —
 2% over, with the lib's scalar arm reading at the JS twin (1.41ms vs 1.25ms)
