@@ -1,0 +1,38 @@
+// Lab kernel (lane-rcalloc): the bounds-check trap-record differential leg.
+// The out-of-bounds read fires the bounds pass's checked trap — the harness
+// compares the record's words, the rendered location and the post-trap live
+// count verbatim between the baseline and the cure build. The heap objects
+// the loop builds before the trap also exercise the drop machinery's
+// pending-walk state at the unwind boundary.
+
+import "std/json";
+
+fn main() -> i32 {
+  let mut words: Array[string] = Array.new();
+  let mut i = 0;
+  while i < 64 {
+    words.push("w${i}");
+    i += 1;
+  }
+  let mut acc = 0;
+  i = 0;
+  while i < 64 {
+    let mut doc = Bytes.new(32);
+    let mut j = 0;
+    let w = words[i];
+    while j < w.len() {
+      doc.push(w.byteAt(j));
+      j += 1;
+    }
+    let v: json.Json = match json.parse(doc) {
+      Ok(v) => v,
+      Err(_) => unreachable("trap-oob: the generated literal must parse"),
+    };
+    acc += 1;
+    i += 1;
+  }
+  // 64 == acc; the read past the end fires the bounds trap on purpose.
+  assert(acc == words[64].len(), "trap-oob: unreachable");
+  println("unreachable ${acc}");
+  0
+}

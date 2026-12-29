@@ -1,14 +1,13 @@
 // The disposal walk: rho_drop's iterative type-tag-driven drop and its child walker.
 
 import { ARRAY_BYTE_TYPE_TAG, ARRAY_HALF_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, ARRAY_WIDE_TYPE_TAG, BYTES_TYPE_TAG, MAP_KHEAP_TYPE_TAG, MAP_KVHEAP_TYPE_TAG, MAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, SET_TYPE_TAG, STRING_TYPE_TAG, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET, UnboxedArrayShape } from "../../types.js";
-import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LT_U, OP_I32_MUL, OP_I32_NE, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_RETURN } from "./ops.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_BR_TABLE, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LT_U, OP_I32_MUL, OP_I32_NE, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_RETURN } from "./ops.js";
 import { ByteWriter, encodeLocals, ValType } from "../encoder.js";
-import { DROP_STACK_BASE, DROP_STACK_TOP, GC_REG_BYTES, GC_STATE_DEAD, GLOBAL_LIVE_OBJECTS } from "./layout.js";
+import { DROP_STACK_BASE, DROP_STACK_TOP, GC_REG_BYTES, GC_STATE_DEAD, GLOBAL_LIVE_OBJECTS, HT_OBJ_SIZE, STR_CAP, STR_CAP_MASK, STR_DATA } from "./layout.js";
 import { FN_RHO_CLASS_INDEX, FN_RHO_CLASS_SIZE, FN_RHO_DROP_CHILD, FN_RHO_DROP_PUSH, FN_RHO_WEAK_DROP } from "./ordinals.js";
 import { IrModule } from "../../ir.js";
 import { dropHookIndices, gcEmit, rt } from "./state.js";
 import { emitAllocLogRemoveCall, emitDropBufferPush, emitDropCtrlPush, emitDropHashTableSlots, emitFreeListPush, emitNotHeapObject, emitStatsFreeCall } from "./alloc.js";
-import { emitBuiltinObjSize } from "./objects.js";
 import { emitFreeStrIndex } from "./strings.js";
 
 export function emitRhoDropChildBody(hasDropHooks: boolean): Uint8Array {
@@ -188,283 +187,319 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
 
   // Load typeTag = *(cur + TYPE_TAG_OFFSET) & 0xffff — enums pack their
   // variant into the word's high half (ENUM_VARIANT_SHIFT, types.ts), and
-  // every dispatch compare below matches the plain type tag.
+  // the dispatch below matches the plain type tag.
   w.byte(OP_LOCAL_GET).u32(10);
   w.byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET);
   w.byte(OP_I32_CONST).s32(TYPE_TAG_LOW_MASK);
   w.byte(OP_I32_AND);
   w.byte(OP_LOCAL_SET).u32(2);
 
-  // Recover the object block's byte size (its free-list class at recycle
-  // time) before disposal mutates anything. Strings are 20 + cap, 8-aligned:
-  // cap is fixed at allocation (in-place concat only grows len), so this is
-  // the original request exactly. Arrays and bytes objects are 24 bytes, maps
-  // and sets 32; struct/enum/closure tags get their layout size in their
-  // disposal branch below. Unknown tags leave 0, which suppresses the recycle
-  // push — the block is abandoned, never misclassified.
-  emitBuiltinObjSize(w, 10, 2, 8, (module.unboxedArrays ?? []).map((sh) => sh.tag));
+  // Unknown tags abandon the block: objSize stays 0, which suppresses the
+  // recycle push at the tail — the block is abandoned, never misclassified
+  // (a well-formed heap never produces one; defensively abandoned either
+  // way). Every present arm below overwrites it with its own layout size.
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(8);
 
-  // Built-in collection element disposal:
-  // Array[heap]: loop i = 0..len-1, drop *(dataPtr + i*4)
-  w.byte(OP_LOCAL_GET).u32(2);
-  w.byte(OP_I32_CONST).s32(ARRAY_HEAP_TYPE_TAG);
-  w.byte(OP_I32_EQ);
-  w.byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(5); // len
-  w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(6); // dataPtr
-  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(4);
-  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
-  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(4).byte(OP_I32_MUL).byte(OP_I32_ADD);
-  w.byte(OP_I32_LOAD).u32(2).u32(0);
-  w.byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
-  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(4);
-  w.byte(OP_BR).u32(0);
-  w.byte(OP_END).byte(OP_END);
-  // Recycle the element buffer (cap * 4 bytes; heap slots are always words).
-  emitDropBufferPush(w, 10, 4, 4, 1, 5);
-  w.byte(OP_END);
+  // THE DISPATCH. The disposal walk is a dense Wasm jump table over the type
+  // tag, not the linear compare chain it once was: a module like the json
+  // kernel carries ~80 registered layouts, so a death once scanned ~54
+  // compare-and-branch steps before its arm (the Json enum sits past every
+  // builtin and struct branch), millions of times per run. The table is the
+  // tag's own index — the registered layouts mint dense ids from 16 up
+  // (types.ts's mintTypeId) — so arm t's target is the depth `arms.length -
+  // rank(t)`, unknown and dropped tags take the default arm (objSize 0,
+  // abandon) and no bounds check exists to pay: `br_table`'s default IS the
+  // bounds arm.
+  // One arm per PRESENT tag, in ascending tag order; the arm bodies are the
+  // disposal branches this walk always carried, each now setting its own
+  // block size (the old shared builtin-size prologue folded into the arms —
+  // the size is the arm's own fact, and the default arm needs none). The
+  // dispatch is deterministic (a tag answers at one arm; the walk visits
+  // each death once), engine-independent (br_table is baseline Wasm), and
+  // behavior-identical to the chain: same disposal per tag, same abandon
+  // law, same tail.
+  type DropArm = { tag: number; emit: () => void };
+  const arms: DropArm[] = [];
 
-  // Scalar arrays (1) carry no children, but their element buffer recycles
-  // too (word slots: cap * 4). Group-typed elements (value structs, fixed
-  // arrays, inline enums) share this tag — their stride is never below one
-  // word, so the statement stays at or below the true capacity (see
-  // grouparray.ts).
-  w.byte(OP_LOCAL_GET).u32(2);
-  w.byte(OP_I32_CONST).s32(ARRAY_TYPE_TAG);
-  w.byte(OP_I32_EQ);
-  w.byte(OP_IF).byte(BLOCK_VOID);
-  emitDropBufferPush(w, 10, 4, 4, 1, 5);
-  w.byte(OP_END);
-
-  // Wide-slot scalar arrays (12, Array[i64]/Array[u64]/Array[f64]): 8-byte
-  // element slots, the element buffer recycles at cap * 8 — the shared
-  // scalar-array push would state cap * 4, one class below the block's bump
-  // reservation, and the exact-class free lists (no split) would strand the
-  // block there under churn.
-  w.byte(OP_LOCAL_GET).u32(2);
-  w.byte(OP_I32_CONST).s32(ARRAY_WIDE_TYPE_TAG);
-  w.byte(OP_I32_EQ);
-  w.byte(OP_IF).byte(BLOCK_VOID);
-  emitDropBufferPush(w, 10, 8, 4, 1, 5);
-  w.byte(OP_END);
-
-  // Byte-packed scalar arrays (10): the element buffer is cap BYTES — the
-  // shared scalar-array push would state cap * 4, a class above the block's
-  // true capacity, so they carry their own tag and recycle at cap * 1.
-  w.byte(OP_LOCAL_GET).u32(2);
-  w.byte(OP_I32_CONST).s32(ARRAY_BYTE_TYPE_TAG);
-  w.byte(OP_I32_EQ);
-  w.byte(OP_IF).byte(BLOCK_VOID);
-  emitDropBufferPush(w, 10, 1, 4, 1, 5);
-  w.byte(OP_END);
-
-  // Unboxed-struct arrays (the struct-array lever): one branch per shape
-  // the module minted. Every element's heap-field words release (the
-  // element-level field law — the same per-slot story a boxed struct's
-  // fields keep), and the buffer recycles at the TRUE cap * stride (the
-  // tag names the shape, the stride rides it).
-  for (const shape of (module.unboxedArrays ?? []) as UnboxedArrayShape[]) {
-    w.byte(OP_LOCAL_GET).u32(2);
-    w.byte(OP_I32_CONST).s32(shape.tag);
-    w.byte(OP_I32_EQ);
-    w.byte(OP_IF).byte(BLOCK_VOID);
-    w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(5); // len
-    w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(6); // dataPtr
-    w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(4);
-    w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
-    w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
-    for (const off of shape.handleElementOffsets) {
-      w.byte(OP_LOCAL_GET).u32(6);
-      w.byte(OP_LOCAL_GET).u32(4);
-      w.byte(OP_I32_CONST).s32(shape.stride);
-      w.byte(OP_I32_MUL);
+  // String (0): the block is STR_DATA + cap, 8-aligned (cap is fixed at
+  // allocation — in-place concat only grows len — so this is the original
+  // request exactly; the capacity word's ASCII flag masks off). No heap
+  // children, but the constant-time character access's side index is a raw
+  // allocation the string's slot points at — release it when the string dies
+  // (null slot: one load-compare-branch). The immortals never reach here; a
+  // literal's build-time index lives in the static pool. See
+  // emitFreeStrIndex and the STR_IDX layout note.
+  arms.push({
+    tag: STRING_TYPE_TAG,
+    emit: () => {
+      w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+      w.byte(OP_I32_CONST).s32(STR_CAP_MASK);
+      w.byte(OP_I32_AND);
+      w.byte(OP_I32_CONST).s32(STR_DATA);
       w.byte(OP_I32_ADD);
-      if (off > 0) {
-        w.byte(OP_I32_CONST).s32(off);
-        w.byte(OP_I32_ADD);
-      }
+      w.byte(OP_I32_CONST).s32(7);
+      w.byte(OP_I32_ADD);
+      w.byte(OP_I32_CONST).s32(-8);
+      w.byte(OP_I32_AND);
+      w.byte(OP_LOCAL_SET).u32(8);
+      emitFreeStrIndex(w, 10, 4, 5, 6, 7);
+    },
+  });
+
+  // Scalar arrays (1): no children, the element buffer recycles (word
+  // slots: cap * 4). Group-typed elements (value structs, fixed arrays,
+  // inline enums) share this tag — their stride is never below one word, so
+  // the statement stays at or below the true capacity (see grouparray.ts).
+  arms.push({
+    tag: ARRAY_TYPE_TAG,
+    emit: () => {
+      w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_SET).u32(8);
+      emitDropBufferPush(w, 10, 4, 4, 1, 5);
+    },
+  });
+
+  // Array[heap] (2): loop i = 0..len-1, drop *(dataPtr + i*4); recycle the
+  // element buffer (cap * 4 bytes; heap slots are always words).
+  arms.push({
+    tag: ARRAY_HEAP_TYPE_TAG,
+    emit: () => {
+      w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_SET).u32(8);
+      w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(5); // len
+      w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(6); // dataPtr
+      w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(4);
+      w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+      w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+      w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(4).byte(OP_I32_MUL).byte(OP_I32_ADD);
       w.byte(OP_I32_LOAD).u32(2).u32(0);
       w.byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
-    }
-    w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(4);
-    w.byte(OP_BR).u32(0);
-    w.byte(OP_END).byte(OP_END);
-    // The buffer recycles at the true cap * stride.
-    emitDropBufferPush(w, 10, shape.stride, 4, 1, 5);
-    w.byte(OP_END);
-  }
-
-  // Half-packed scalar arrays (11, Array[f16]/Array[bf16]): two bytes per
-  // element — same free-list law as the byte arrays, recycle at cap * 2.
-  w.byte(OP_LOCAL_GET).u32(2);
-  w.byte(OP_I32_CONST).s32(ARRAY_HALF_TYPE_TAG);
-  w.byte(OP_I32_EQ);
-  w.byte(OP_IF).byte(BLOCK_VOID);
-  emitDropBufferPush(w, 10, 2, 4, 1, 5);
-  w.byte(OP_END);
+      w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(4);
+      w.byte(OP_BR).u32(0);
+      w.byte(OP_END).byte(OP_END);
+      emitDropBufferPush(w, 10, 4, 4, 1, 5);
+    },
+  });
 
   // Bytes (3): no children; recycle the byte buffer (cap bytes, a power of
   // two). The initial 8-byte buffer is below the 16-byte minimum class and is
   // abandoned — a block may never be listed at a class above its capacity.
-  w.byte(OP_LOCAL_GET).u32(2);
-  w.byte(OP_I32_CONST).s32(BYTES_TYPE_TAG);
-  w.byte(OP_I32_EQ);
-  w.byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(16).byte(OP_LOCAL_SET).u32(5); // cap
-  w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(6); // data
-  // cap >= 16: push; the tiny initial buffer is abandoned.
-  w.byte(OP_LOCAL_GET).u32(5);
-  w.byte(OP_I32_CONST).s32(16);
-  w.byte(OP_I32_LT_U);
-  w.byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_ELSE);
-  emitFreeListPush(w, 6, 5, 1, 4, true); // a raw Bytes buffer (a gc build: the raw table)
-  w.byte(OP_END);
-  w.byte(OP_END);
+  arms.push({
+    tag: BYTES_TYPE_TAG,
+    emit: () => {
+      w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_SET).u32(8);
+      w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(16).byte(OP_LOCAL_SET).u32(5); // cap
+      w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(6); // data
+      // cap >= 16: push; the tiny initial buffer is abandoned.
+      w.byte(OP_LOCAL_GET).u32(5);
+      w.byte(OP_I32_CONST).s32(16);
+      w.byte(OP_I32_LT_U);
+      w.byte(OP_IF).byte(BLOCK_VOID);
+      w.byte(OP_ELSE);
+      emitFreeListPush(w, 6, 5, 1, 4, true); // a raw Bytes buffer (a gc build: the raw table)
+      w.byte(OP_END);
+    },
+  });
 
-  // String (0): no heap children, but the constant-time character access's
-  // side index is a raw allocation the string's slot points at — release it
-  // when the string dies (null slot: one load-compare-branch). The immortals
-  // never reach here; a literal's build-time index lives in the static pool.
-  // See emitFreeStrIndex and the STR_IDX layout note.
-  w.byte(OP_LOCAL_GET).u32(2);
-  w.byte(OP_I32_CONST).s32(STRING_TYPE_TAG);
-  w.byte(OP_I32_EQ);
-  w.byte(OP_IF).byte(BLOCK_VOID);
-  emitFreeStrIndex(w, 10, 4, 5, 6, 7);
-  w.byte(OP_END);
-
-  // Set[heap]: the hash table stores its element in each live slot's key field;
-  // walk every slot (cap, not len: tombstones and empties sit between entries).
-  w.byte(OP_LOCAL_GET).u32(2);
-  w.byte(OP_I32_CONST).s32(SET_HEAP_TYPE_TAG);
-  w.byte(OP_I32_EQ);
-  w.byte(OP_IF).byte(BLOCK_VOID);
-  emitDropHashTableSlots(w, 10, /* dropKey */ true, /* dropValue */ false);
-  emitDropBufferPush(w, 10, null, 4, 1, 5);
-  emitDropCtrlPush(w, 10, 1, 5);
-  w.byte(OP_END);
-
-  // Set (8) / Map (4) with scalar key and value: no children, buffers recycle.
+  // Map (4) / Set (8) with scalar key and value: no children, buffers
+  // recycle (the object block is HT_OBJ_SIZE bytes; the slot table and the
+  // control array ride their own pushes).
   for (const tag of [MAP_TYPE_TAG, SET_TYPE_TAG]) {
-    w.byte(OP_LOCAL_GET).u32(2);
-    w.byte(OP_I32_CONST).s32(tag);
-    w.byte(OP_I32_EQ);
-    w.byte(OP_IF).byte(BLOCK_VOID);
-    emitDropBufferPush(w, 10, null, 4, 1, 5);
-    emitDropCtrlPush(w, 10, 1, 5);
-    w.byte(OP_END);
+    arms.push({
+      tag,
+      emit: () => {
+        w.byte(OP_I32_CONST).s32(HT_OBJ_SIZE).byte(OP_LOCAL_SET).u32(8);
+        emitDropBufferPush(w, 10, null, 4, 1, 5);
+        emitDropCtrlPush(w, 10, 1, 5);
+      },
+    });
   }
 
-  // Map[K, V] with heap K and/or V
+  // Map[K, V] with heap K and/or V (5/6/7): the live slots' heap words
+  // release through the child walker, then the buffers recycle.
   for (const [tag, dropK, dropV] of [
     [MAP_KHEAP_TYPE_TAG, true, false],
     [MAP_VHEAP_TYPE_TAG, false, true],
     [MAP_KVHEAP_TYPE_TAG, true, true],
   ] as const) {
-    w.byte(OP_LOCAL_GET).u32(2);
-    w.byte(OP_I32_CONST).s32(tag);
-    w.byte(OP_I32_EQ);
-    w.byte(OP_IF).byte(BLOCK_VOID);
-    emitDropHashTableSlots(w, 10, dropK, dropV);
-    emitDropBufferPush(w, 10, null, 4, 1, 5);
-    emitDropCtrlPush(w, 10, 1, 5);
-    w.byte(OP_END);
+    arms.push({
+      tag,
+      emit: () => {
+        w.byte(OP_I32_CONST).s32(HT_OBJ_SIZE).byte(OP_LOCAL_SET).u32(8);
+        emitDropHashTableSlots(w, 10, dropK, dropV);
+        emitDropBufferPush(w, 10, null, 4, 1, 5);
+        emitDropCtrlPush(w, 10, 1, 5);
+      },
+    });
+  }
+
+  // Set[heap] (9): the hash table stores its element in each live slot's key
+  // field; walk every slot (cap, not len: tombstones and empties sit between
+  // entries).
+  arms.push({
+    tag: SET_HEAP_TYPE_TAG,
+    emit: () => {
+      w.byte(OP_I32_CONST).s32(HT_OBJ_SIZE).byte(OP_LOCAL_SET).u32(8);
+      emitDropHashTableSlots(w, 10, /* dropKey */ true, /* dropValue */ false);
+      emitDropBufferPush(w, 10, null, 4, 1, 5);
+      emitDropCtrlPush(w, 10, 1, 5);
+    },
+  });
+
+  // Byte-packed scalar arrays (10): the element buffer is cap BYTES — the
+  // scalar-array push would state cap * 4, a class above the block's true
+  // capacity, so they carry their own tag and recycle at cap * 1.
+  arms.push({
+    tag: ARRAY_BYTE_TYPE_TAG,
+    emit: () => {
+      w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_SET).u32(8);
+      emitDropBufferPush(w, 10, 1, 4, 1, 5);
+    },
+  });
+
+  // Half-packed scalar arrays (11, Array[f16]/Array[bf16]): two bytes per
+  // element — recycle at cap * 2.
+  arms.push({
+    tag: ARRAY_HALF_TYPE_TAG,
+    emit: () => {
+      w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_SET).u32(8);
+      emitDropBufferPush(w, 10, 2, 4, 1, 5);
+    },
+  });
+
+  // Wide-slot scalar arrays (12, Array[i64]/Array[u64]/Array[f64]): 8-byte
+  // element slots, the buffer recycles at cap * 8 — stating cap * 4 would
+  // strand the block one class below its bump reservation under churn.
+  arms.push({
+    tag: ARRAY_WIDE_TYPE_TAG,
+    emit: () => {
+      w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_SET).u32(8);
+      emitDropBufferPush(w, 10, 8, 4, 1, 5);
+    },
+  });
+
+  // Unboxed-struct arrays (the struct-array lever): one arm per shape the
+  // module minted. Every element's heap-field words release (the
+  // element-level field law — the same per-slot story a boxed struct's
+  // fields keep), and the buffer recycles at the TRUE cap * stride (the
+  // tag names the shape, the stride rides it).
+  for (const shape of (module.unboxedArrays ?? []) as UnboxedArrayShape[]) {
+    arms.push({
+      tag: shape.tag,
+      emit: () => {
+        w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_SET).u32(8);
+        w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(5); // len
+        w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(6); // dataPtr
+        w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(4);
+        w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+        w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+        for (const off of shape.handleElementOffsets) {
+          w.byte(OP_LOCAL_GET).u32(6);
+          w.byte(OP_LOCAL_GET).u32(4);
+          w.byte(OP_I32_CONST).s32(shape.stride);
+          w.byte(OP_I32_MUL);
+          w.byte(OP_I32_ADD);
+          if (off > 0) {
+            w.byte(OP_I32_CONST).s32(off);
+            w.byte(OP_I32_ADD);
+          }
+          w.byte(OP_I32_LOAD).u32(2).u32(0);
+          w.byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
+        }
+        w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(4);
+        w.byte(OP_BR).u32(0);
+        w.byte(OP_END).byte(OP_END);
+        emitDropBufferPush(w, 10, shape.stride, 4, 1, 5);
+      },
+    });
   }
 
   // Structs with heap fields — including the one-field cells that mutably
-  // captured variables live in (same layout shape, same drop law). Children
-  // are disposed before the block itself is pushed to its free list at the
-  // end of the walk iteration. A struct with an `impl Drop` runs its hook
-  // FIRST — the user's `fn drop(mut self)` receives the dying block as a
-  // borrowed view while every field still holds its value (the body can read
-  // them, call their methods, print them), and the memory is still the
-  // object's own: the block reaches its free list only at the end of this
-  // iteration, after the fields are disposed, so nothing the hook allocated
-  // can ever be handed the dying block. The call is ordinary Wasm call depth
-  // (the hook returns before the walk continues), so a chain of dying Drop
-  // structs stays as flat as the walk itself — depth is bounded by the drop
-  // stack, never by recursion. A hook whose struct is only ever constructed
-  // in dead code was not kept: its branch carries no call.
+  // captured variables live in (same layout shape, same drop law) — one arm
+  // each. Children are disposed before the block itself is pushed to its
+  // free list at the end of the walk iteration. A struct with an `impl Drop`
+  // runs its hook FIRST — the user's `fn drop(mut self)` receives the dying
+  // block as a borrowed view while every field still holds its value (the
+  // body can read them, call their methods, print them), and the memory is
+  // still the object's own: the block reaches its free list only at the end
+  // of this iteration, after the fields are disposed, so nothing the hook
+  // allocated can ever be handed the dying block. The call is ordinary Wasm
+  // call depth (the hook returns before the walk continues), so a chain of
+  // dying Drop structs stays as flat as the walk itself — depth is bounded
+  // by the drop stack, never by recursion. A hook whose struct is only ever
+  // constructed in dead code was not kept: its arm carries no call.
   for (const s of [...module.structs, ...(module.cells ?? [])]) {
     const heapFields = s.fields.filter((f) => f.heap);
     const hookIdx = dropHooks.get(s.typeId);
-    w.byte(OP_LOCAL_GET).u32(2);
-    w.byte(OP_I32_CONST).s32(s.typeId);
-    w.byte(OP_I32_EQ);
-    w.byte(OP_IF).byte(BLOCK_VOID);
-    w.byte(OP_I32_CONST).s32(s.size).byte(OP_LOCAL_SET).u32(8);
-    if (hookIdx !== undefined) {
-      w.byte(OP_LOCAL_GET).u32(10);
-      w.byte(OP_CALL).u32(hookIdx);
-    }
-    for (const f of heapFields) {
-      w.byte(OP_LOCAL_GET).u32(10);
-      w.byte(OP_I32_LOAD).u32(2).u32(f.offset);
-      w.byte(OP_CALL).u32(rt(f.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
-    }
-    w.byte(OP_END);
+    arms.push({
+      tag: s.typeId,
+      emit: () => {
+        w.byte(OP_I32_CONST).s32(s.size).byte(OP_LOCAL_SET).u32(8);
+        if (hookIdx !== undefined) {
+          w.byte(OP_LOCAL_GET).u32(10);
+          w.byte(OP_CALL).u32(hookIdx);
+        }
+        for (const f of heapFields) {
+          w.byte(OP_LOCAL_GET).u32(10);
+          w.byte(OP_I32_LOAD).u32(2).u32(f.offset);
+          w.byte(OP_CALL).u32(rt(f.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
+        }
+      },
+    });
   }
 
-  // The handle defs: one branch per declaration — the dying
-  // object's id word crosses back through the module's `rho.js_release`
-  // import (the host decrements the entry's module-side count, drops its
-  // strong reference at zero). No slots to walk: the object holds no
-  // module references, only the host's id. The release helper's index
-  // resolves lazily, exactly like the trap body's fire function — the
-  // import's absolute index exists once the import section assembles.
+  // The handle defs: one arm per declaration — the dying object's id word
+  // crosses back through the module's `rho.js_release` import (the host
+  // decrements the entry's module-side count, drops its strong reference at
+  // zero). No slots to walk: the object holds no module references, only the
+  // host's id. The release helper's index resolves lazily, exactly like the
+  // trap body's fire function — the import's absolute index exists once the
+  // import section assembles.
   for (const h of module.handles ?? []) {
-    w.byte(OP_LOCAL_GET).u32(2);
-    w.byte(OP_I32_CONST).s32(h.typeId);
-    w.byte(OP_I32_EQ);
-    w.byte(OP_IF).byte(BLOCK_VOID);
-    w.byte(OP_I32_CONST).s32(h.size).byte(OP_LOCAL_SET).u32(8);
-    w.byte(OP_LOCAL_GET).u32(10);
-    // The helper (no result) hands the id to the release import and drops
-    // its live-count answer — the walk's stack stays empty, the branch's
-    // fallthrough keeps its 0-element law.
-    w.byte(OP_CALL).u32(handleReleaseIndex("__rho_handle_drop"));
-    w.byte(OP_END);
+    arms.push({
+      tag: h.typeId,
+      emit: () => {
+        w.byte(OP_I32_CONST).s32(h.size).byte(OP_LOCAL_SET).u32(8);
+        w.byte(OP_LOCAL_GET).u32(10);
+        // The helper (no result) hands the id to the release import and
+        // drops its live-count answer — the walk's stack stays empty, the
+        // arm's fallthrough keeps its 0-element law.
+        w.byte(OP_CALL).u32(handleReleaseIndex("__rho_handle_drop"));
+      },
+    });
   }
 
-  // Enums with payload slots: every enum branch records its layout size for
-  // the recycle push (scalar-only enums like Option[i32] cells recycle too);
-  // only variants with heap slots walk children.
+  // Enums with payload slots: every arm records its layout size for the
+  // recycle push (scalar-only enums like Option[i32] cells recycle too);
+  // only variants with heap slots walk children (the variant rides the tag
+  // word's high half — allocEnum packed it; one compare per heap variant).
   for (const e of module.enums) {
     const heapVariants = e.variants
       .map((v, idx) => ({ v, idx }))
       .filter((item) => item.v.slots.some((s) => s.heap));
 
-    w.byte(OP_LOCAL_GET).u32(2);
-    w.byte(OP_I32_CONST).s32(e.typeId);
-    w.byte(OP_I32_EQ);
-    w.byte(OP_IF).byte(BLOCK_VOID);
-    w.byte(OP_I32_CONST).s32(e.size).byte(OP_LOCAL_SET).u32(8);
-
-    // variantTag = *(cur + TYPE_TAG_OFFSET) >> 16 — the packed variant
-    // (allocEnum wrote it into the tag word's high half).
-    w.byte(OP_LOCAL_GET).u32(10);
-    w.byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET);
-    w.byte(OP_I32_CONST).s32(16);
-    w.byte(OP_I32_SHR_U);
-    w.byte(OP_LOCAL_SET).u32(3);
-
-    for (const { v, idx } of heapVariants) {
-      w.byte(OP_LOCAL_GET).u32(3);
-      w.byte(OP_I32_CONST).s32(idx);
-      w.byte(OP_I32_EQ);
-      w.byte(OP_IF).byte(BLOCK_VOID);
-      for (const slot of v.slots) {
-        if (!slot.heap) continue;
+    arms.push({
+      tag: e.typeId,
+      emit: () => {
+        w.byte(OP_I32_CONST).s32(e.size).byte(OP_LOCAL_SET).u32(8);
         w.byte(OP_LOCAL_GET).u32(10);
-        w.byte(OP_I32_LOAD).u32(2).u32(slot.offset);
-        w.byte(OP_CALL).u32(rt(slot.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
-      }
-      w.byte(OP_END);
-    }
-
-    w.byte(OP_END);
+        w.byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET);
+        w.byte(OP_I32_CONST).s32(16);
+        w.byte(OP_I32_SHR_U);
+        w.byte(OP_LOCAL_SET).u32(3);
+        for (const { v, idx } of heapVariants) {
+          w.byte(OP_LOCAL_GET).u32(3);
+          w.byte(OP_I32_CONST).s32(idx);
+          w.byte(OP_I32_EQ);
+          w.byte(OP_IF).byte(BLOCK_VOID);
+          for (const slot of v.slots) {
+            if (!slot.heap) continue;
+            w.byte(OP_LOCAL_GET).u32(10);
+            w.byte(OP_I32_LOAD).u32(2).u32(slot.offset);
+            w.byte(OP_CALL).u32(rt(slot.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
+          }
+          w.byte(OP_END);
+        }
+      },
+    });
   }
 
   // Closure objects with heap captures: their type tag is the capture
@@ -472,18 +507,61 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
   // struct fields, so the same load-and-drop scheme applies.
   for (const c of module.closures ?? []) {
     const heapCaptures = c.captures.filter((f) => f.heap);
-    w.byte(OP_LOCAL_GET).u32(2);
-    w.byte(OP_I32_CONST).s32(c.typeId);
-    w.byte(OP_I32_EQ);
-    w.byte(OP_IF).byte(BLOCK_VOID);
-    w.byte(OP_I32_CONST).s32(c.size).byte(OP_LOCAL_SET).u32(8);
-    for (const f of heapCaptures) {
-      w.byte(OP_LOCAL_GET).u32(10);
-      w.byte(OP_I32_LOAD).u32(2).u32(f.offset);
-      w.byte(OP_CALL).u32(rt(f.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
-    }
-    w.byte(OP_END);
+    arms.push({
+      tag: c.typeId,
+      emit: () => {
+        w.byte(OP_I32_CONST).s32(c.size).byte(OP_LOCAL_SET).u32(8);
+        for (const f of heapCaptures) {
+          w.byte(OP_LOCAL_GET).u32(10);
+          w.byte(OP_I32_LOAD).u32(2).u32(f.offset);
+          w.byte(OP_CALL).u32(rt(f.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
+        }
+      },
+    });
   }
+
+  // Emit the table: arms ascending by tag, one br_table target per tag in
+  // 0..maxTag (absent tags take the default), then the arms themselves —
+  // innermost arm first, each ending `br <depth of $out>` except the
+  // outermost, which falls through to the tail.
+  // One arm per tag, FIRST registration wins: the compare chain this table
+  // replaced tested its branches in registration order, so an arm sharing
+  // an earlier arm's tag was unreachable — it never answered a death. The
+  // flat builds can register such a duplicate (their wire carriers mint
+  // alongside the ordinary defs; the flat Point source produced [16, 16]),
+  // and the table keeps the chain's exact answer: the first arm's disposal,
+  // the dead duplicate dropped.
+  const firstArmByTag = new Map<number, DropArm>();
+  for (const a of arms) if (!firstArmByTag.has(a.tag)) firstArmByTag.set(a.tag, a);
+  const tableArms = [...firstArmByTag.values()].sort((a, b) => a.tag - b.tag);
+  const armTags = tableArms.map((a) => a.tag);
+  const maxTag = armTags.length > 0 ? (armTags[armTags.length - 1] as number) : -1;
+  const rank = new Map<number, number>(armTags.map((t, i) => [t as number, i]));
+  const P = armTags.length;
+  w.byte(OP_BLOCK).byte(BLOCK_VOID); // $out — every arm's br lands past this
+  for (let r = 0; r < P; r++) {
+    w.byte(OP_BLOCK).byte(BLOCK_VOID); // $arm_r (r = 0 outermost … P-1 innermost)
+  }
+  w.byte(OP_BLOCK).byte(BLOCK_VOID); // $dflt
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_BR_TABLE);
+  w.u32(maxTag + 1); // the target vector's count
+  for (let t = 0; t <= maxTag; t++) {
+    // target[t] = depth of arm t's block from here = P - rank(t); an absent
+    // tag's entry is the default depth.
+    const r = rank.get(t);
+    w.u32(r === undefined ? 0 : P - r);
+  }
+  w.u32(0); // default: $dflt (abandon)
+  w.byte(OP_END); // $dflt
+  // The default arm's body: nothing — objSize stays 0, the tail abandons.
+  w.byte(OP_BR).u32(P); // to $out
+  for (let r = P - 1; r >= 0; r--) {
+    w.byte(OP_END); // close $arm_r — its body follows
+    (tableArms[r] as DropArm).emit();
+    if (r > 0) w.byte(OP_BR).u32(r); // from inside $arm_(r-1), $out is r deep
+  }
+  w.byte(OP_END); // $out — arm 0 fell through; every other arm br'd here
 
   // Recycle the block only when it was NOT weakly reachable at death (flag
   // 0): decrement g_live_objects and push it to its size-class free list.

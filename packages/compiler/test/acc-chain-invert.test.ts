@@ -370,9 +370,13 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // (5810 → 5832): the substrate's legalized chain — the renamed
     // carriers' declare/store prologue beside the stack-riding adds —
     // re-spelled main's body; the module's fixed runtime sections are
-    // untouched. A re-materialized round-trip adds ~4 bytes per boundary
+    // untouched. -18 on the disposal walk's dense jump table (5832 →
+    // 5814): rho_drop's per-death compare chain became a br_table over
+    // the type tag, and this module's registered layouts'
+    // compare-and-branch ladder leaves — one arm per present tag
+    // remaining. A re-materialized round-trip adds ~4 bytes per boundary
     // on top of this.
-    assert.equal(wasm.length, 5832);
+    assert.equal(wasm.length, 5814);
 
   });
 
