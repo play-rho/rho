@@ -107,16 +107,14 @@ fn flatWindow[T: protocol.Cell](a: array.NdArray[T]) -> Result[Array[T.Store], s
     let flat = flatIndexUnder(a, idx, shape);
     T.store(out, wI, T.load(cells, flat));
     wI += 1;
-    let mut b2 = shape.len() - 1;
     done = true;
-    while b2 >= 0 {
+    for b2 in (0..shape.len()).rev() {
       idx[b2] += 1;
       if idx[b2] < shape[b2] {
         done = false;
         break;
       }
       idx[b2] = 0;
-      b2 -= 1;
     }
   }
   return Ok(out);
@@ -234,11 +232,9 @@ fn flatIndexUnder[T: protocol.Cell](
 fn rowMajorStrides(shape: Array[i32]) -> Array[i32] {
   let mut s: Array[i32] = Array.new(shape.len(), 1);
   let mut acc = 1;
-  let mut k = shape.len() - 1;
-  while k >= 0 {
+  for k in (0..shape.len()).rev() {
     s[k] = acc;
     acc *= shape[k];
-    k -= 1;
   }
   return s;
 }
@@ -652,16 +648,14 @@ fn expandCells[T: protocol.Dtype](
     let flat = flatIndexUnder(a, idx, joined);
     T.store(outBuf, wI, T.load(src, flat));
     wI += 1;
-    let mut b2 = joined.len() - 1;
     done = true;
-    while b2 >= 0 {
+    for b2 in (0..joined.len()).rev() {
       idx[b2] += 1;
       if idx[b2] < joined[b2] {
         done = false;
         break;
       }
       idx[b2] = 0;
-      b2 -= 1;
     }
   }
   return Ok(outBuf);
@@ -2058,16 +2052,14 @@ pub fn zipMap[T: protocol.Dtype](
     let bv = T.loadScalar(bcw, bf);
     T.storeScalar(owCellsw, w, f(av, bv));
     w += 1;
-    let mut b2 = joined.len() - 1;
     done = true;
-    while b2 >= 0 {
+    for b2 in (0..joined.len()).rev() {
       idx[b2] += 1;
       if idx[b2] < joined[b2] {
         done = false;
         break;
       }
       idx[b2] = 0;
-      b2 -= 1;
     }
   }
   return Ok(out);
@@ -2488,16 +2480,14 @@ pub fn select[T: protocol.Dtype](
       T.storeScalar(ocw, w, yv);
     }
     w += 1;
-    let mut b2 = joined.len() - 1;
     done = true;
-    while b2 >= 0 {
+    for b2 in (0..joined.len()).rev() {
       idx[b2] += 1;
       if idx[b2] < joined[b2] {
         done = false;
         break;
       }
       idx[b2] = 0;
-      b2 -= 1;
     }
   }
   return Ok(out);
