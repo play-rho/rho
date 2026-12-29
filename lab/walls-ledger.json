@@ -82,7 +82,7 @@
       "kind": "absolute",
       "harness": "lab/run.mjs",
       "reason": "the Node/V8 flag the record's name stands for ('nodevirt off') is not written in the record or anywhere in the tree; a flag-less refresh would fabricate a different experiment",
-      "note": "TODO at the quiet run: re-derive the flag from the 2026-12-19 session or retire the record deliberately"
+      "note": "the quiet run re-derives the flag from the 2026-12-19 session or retires the record deliberately"
     },
     {
       "record": "compute-baseline.json",
@@ -478,14 +478,14 @@
       "kind": "ab-eras",
       "harness": "lab/run.mjs",
       "reason": "era anchor not identified: the record carries no era metadata and the original chain-walk landing commit is not pinned in any tracked file; the widening (694b0992) post-dates the pair",
-      "note": "TODO at the quiet run: identify the anchor commit (verify candidates against the record's per-kernel module bytes), then re-take as a run.mjs era side like bounds/unroll/const-use"
+      "note": "the quiet run identifies the anchor commit (verify candidates against the record's per-kernel module bytes), then re-takes the pair as a run.mjs era side like bounds/unroll/const-use"
     },
     {
       "record": "chain-ride-after.json",
       "kind": "ab-eras",
       "harness": "lab/run.mjs",
       "reason": "era anchor not identified (the before side's reason applies); the widening record chain-ride-widened-ops.json names baseline.json's era run for its walls",
-      "note": "TODO at the quiet run: same anchor identification as the before side"
+      "note": "the quiet run does the before side's anchor identification, then re-takes the pair as a run.mjs era side like bounds/unroll/const-use"
     },
     {
       "record": "byte-pack-before.json",
@@ -661,7 +661,7 @@
       "kind": "absolute",
       "harness": "memsurvey.mjs (backup/lab-scratch-2026-12)",
       "reason": "the memsurvey harness lives on the archive branch, and the record's single soak wall is a footprint survey side-number, not a standing wall claim",
-      "note": "TODO at the quiet run: only if the soak wall is still quoted"
+      "note": "the quiet run re-takes it only if the soak wall is still quoted"
     },
     {
       "record": "memsurvey-fineband-refused.json",
@@ -2846,7 +2846,7 @@
       "kind": "absolute",
       "harness": "lab/linalg-blocked-ab.mjs",
       "engines": "rho on V8 (in-process, one instance per arm, min-of-3 interleaved rounds with a calibration reading between rounds) and wasmtime (the same module at passes and at one pass, the spawn compile in both walls, the per-pass work the ratios read); two arms per size - the landed blocked LU (panel width 64 from size 96, the trailing update through kernels' gemm.matmulInto) and the same package source with the harness's tuning number LINALG_BLOCK re-spelled to 0 (the pure unblocked walk)",
-      "note": "the item-188 blocked-law gate: a blocked routine shown faster than its own unblocked form on large matrices, the threshold recorded - the interleave-carried ratios are the claims (blocked over unblocked per size, per engine), the threshold row names the smallest size where the win holds through every larger size, the in-driver scaled-residual bound runs before any timing, each arm's checksum line is byte-identical across V8 and wasmtime, and the unblocked arm is bit-identical to the in-script JS reference twin of the walk; every absolute wall is provisional under the load the run's start named (the committed run's 1-minute load average is in the record's load_note, the per-round calibration ratios beside the numbers)",
+      "note": "the blocked-law gate: a blocked routine shown faster than its own unblocked form on large matrices, the threshold recorded - the interleave-carried ratios are the claims (blocked over unblocked per size, per engine), the threshold row names the smallest size where the win holds through every larger size, the in-driver scaled-residual bound runs before any timing, each arm's checksum line is byte-identical across V8 and wasmtime, and the unblocked arm is bit-identical to the in-script JS reference twin of the walk; every absolute wall is provisional under the load the run's start named (the committed run's 1-minute load average is in the record's load_note, the per-round calibration ratios beside the numbers)",
       "retake": {
         "command": [
           "node",
