@@ -27,7 +27,7 @@
       "js_ms": 2.79,
       "wasmtime_ms": 9.26,
       "ratio_js": 1.08,
-      "bytes": 10718,
+      "bytes": 13347,
       "churn_guard": {
         "min": 3.0217910000000074,
         "reMin": 3.052750000000003,
@@ -56,7 +56,7 @@
       "js_ms": 8.06,
       "wasmtime_ms": 16.23,
       "ratio_js": 1.41,
-      "bytes": 11207,
+      "bytes": 11501,
       "churn_guard": {
         "min": 11.379917000000034,
         "reMin": 8.987500000000068,
@@ -85,7 +85,7 @@
       "js_ms": 21.95,
       "wasmtime_ms": 63.79,
       "ratio_js": 1.4,
-      "bytes": 54239,
+      "bytes": 72074,
       "churn_guard": {
         "min": 30.66624999999999,
         "reMin": 31.55512499999986,

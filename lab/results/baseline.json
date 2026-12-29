@@ -33,7 +33,7 @@
       "wasmtime_ms": 215.77,
       "ratio_rust": 1.11,
       "ratio_js": 0.99,
-      "bytes": 5467,
+      "bytes": 6116,
       "churn_guard": {
         "min": 219.01270899999963,
         "reMin": 217.93845800000054,
@@ -66,7 +66,7 @@
       "wasmtime_ms": 28.89,
       "ratio_rust": 0.59,
       "ratio_js": 0.18,
-      "bytes": 7341,
+      "bytes": 10491,
       "churn_guard": {
         "min": 12.52666699999827,
         "reMin": 12.531666999999288,
@@ -99,7 +99,7 @@
       "wasmtime_ms": 95.3,
       "ratio_rust": 1.06,
       "ratio_js": 0.37,
-      "bytes": 6329,
+      "bytes": 7539,
       "churn_guard": {
         "min": 78.0635829999992,
         "reMin": 77.85566699999981,
@@ -132,7 +132,7 @@
       "wasmtime_ms": 6.54,
       "ratio_rust": 0.62,
       "ratio_js": 0.03,
-      "bytes": 6083,
+      "bytes": 6796,
       "churn_guard": {
         "min": 1.322583000001032,
         "reMin": 1.3169170000037411,
