@@ -82,7 +82,7 @@ Changing facts have one authority each, and user prose points at it instead
 of spelling the value: the public package inventory is
 `tools/public-packages.mjs` (the workflow, the pack gate and the docs read
 it), the library set is `tools/package-catalog.mjs`, the probe tally lives
-in the generated [status page](https://play-rho.github.io/rho/docs/status/)
+in the generated [status page](docs/status.md)
 (regenerated from the claimcheck registry by `node tools/status-page.mjs`),
 and benchmark numbers live in the committed `lab/results/*.json` records —
 a lab note citing a record names it in a `source:` line, which

@@ -1094,7 +1094,6 @@ const CONFIGS = [
 // ------------------------------------------------------------ main --
 
 const record = {
-  lane: "kernelsconv",
   date: new Date().toISOString().slice(0, 10),
   machine: {
     node: process.version,
@@ -1139,7 +1138,7 @@ const record = {
     measuredGap:
       "the smallest of the SIMD twins' wins: lab/results/simd-library.json measured the pair at 1.396x (V8, min-of-15 interleaved rounds, load 27.36); this record's conv-resample row re-measures it beside the conv sweep — the F64x2 arm takes 0.5226x of its own scalar twin's wall on V8 (1.91x) and 0.3657x on wasmtime (2.73x, this run's load named beside the numbers)",
     whyNotBehindAReusableKernel:
-      "every migration this lane and the gemm migration moved wins because the walk was the shared cost center of two or more consumers (gemm: nn's matmul and dense; FIR: audio's dsp and reverb-adjacent paths; conv2d: nn's valid and same); resample has exactly one consumer, and a kernels primitive would measure identically to the arm it replaced — the win rides the blend lanes, not the gather, so the migration buys no performance and re-homes audio's clip-shaped error and padding laws into a package whose surface answers caller-independent array shapes",
+      "every migration moved wins because the walk was the shared cost center of two or more consumers (gemm: nn's matmul and dense; FIR: audio's dsp and reverb-adjacent paths; conv2d: nn's valid and same); resample has exactly one consumer, and a kernels primitive would measure identically to the arm it replaced — the win rides the blend lanes, not the gather, so the migration buys no performance and re-homes audio's clip-shaped error and padding laws into a package whose surface answers caller-independent array shapes",
     allowlistEntry:
       "tools/consumers-boundary.test.mjs's pending register keeps packages/rho-libs/audio/src/audio.rho (resampleImpl) with this block as its owner; the entry must still name live surface tokens, so a future migration cannot regress silently and the exception cannot linger without a decision",
   },

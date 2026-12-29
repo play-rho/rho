@@ -120,8 +120,8 @@ goldens (small sizes) and module size budgets — never a wall time.
 Min of 9 after 3 warm-ups, churn-guarded — every column of every kernel
 passed (see `results/compute-baseline.json`'s `churn_guard`). Load caveat:
 this box carried parallel lanes all session; no window reached the recipe's
-quiet bar (1-minute load < 1.5). The record was taken after the other
-lanes' builds and tests had stopped (`ps` clean, load_1m 8.46), the lowest
+quiet bar (1-minute load < 1.5). The record was taken with no other
+build or test process running (`ps` clean, load_1m 8.46), the lowest
 window observed; across four guarded sessions the fft and json ratios held
 to a few percent while resize's rho column swung widest (see below), so the
 resize ratio carries the largest error bar of the three. rho ÷ js is rho's

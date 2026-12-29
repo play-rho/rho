@@ -1,7 +1,7 @@
 {
  "record": "compile-constant-factor levers A/B: the constprop merge jobs answer fresh-key probes from the arms' own sets, and the emit plan's fold scans stop minting per-candidate closures and arrays",
  "date": "2026-12-26",
- "base": "lane-perfcompile2 at master 17d23e39d (the levers ride the same tree; the base side is the pre-lever packages/compiler/dist snapshot built at that commit)",
+ "base": "master 17d23e39d (the levers ride the same tree; the base side is the pre-lever packages/compiler/dist snapshot built at that commit)",
  "candidate": "three levers in the perfopt audit's rank-3 surface (constprop 19.4% and emit 24.7% of the big-match@20000 pipeline wall after the landed levers; planFunc 7.9% and GC 6.5-10.9% of CPU self time; constprop the top scavenge source): (1) the constprop merge jobs answer fresh-key probes from the arms' own sets instead of walking the sibling chain; (2) planFunc's nine per-candidate fold-scan closures hoist to planFunc scope; (3) the fold scans' per-candidate array births go lazy or scalar (the ride chain born at the first link, the pair walk's links list a scalar, headReads' array-per-call a loop predicate)",
  "mechanism": {
   "profile_ground_truth": {

@@ -1,6 +1,6 @@
 {
  "date": "2026-12-28",
- "what": "the substrate vectorizer's A/B: the two pipelines' vectorized arms against the scalar arm on the SIMD corpus shapes, with the compile-time cost of the substrate pass (item 184 slice 3d)",
+ "what": "the substrate vectorizer's A/B: the two pipelines' vectorized arms against the scalar arm on the SIMD corpus shapes, with the compile-time cost of the substrate pass",
  "adr": "spec/internals/optimization-ir.md (decision 4, step 7)",
  "runner": "node <the retired oirvec A/B harness>",
  "method": "same source through the same compiler in three arms — scalar (features without simd: the vectorizer stands down), legacy (the default pipeline's vectorizer), oir (optPipeline 'oir', the structured-SSA vectorizer); V8: 3 warm-ups, min-of-15 interleaved rounds + 5 guard rounds, live-objects==0 per run, stdout bit-equality across the arms; wasmtime (when on PATH): min-of-7 interleaved spawns per arm; the compile wall per arm recorded",

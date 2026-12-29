@@ -350,7 +350,6 @@ function wasmtimeRun(bin, wasmPath) {
 // ------------------------------------------------------------ main --
 
 const record = {
-  lane: "libbytes-scalar-mem",
   date: new Date().toISOString().slice(0, 10),
   machine: {
     node: process.version,

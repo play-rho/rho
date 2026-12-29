@@ -616,7 +616,6 @@ async function runWasmtimeLeg(bin, engineVersion, config) {
 // -------------------------------------------------------------- main --
 
 const record = {
-  lane: "fft",
   date: "2026-12-28",
   machine: {
     node: process.version,

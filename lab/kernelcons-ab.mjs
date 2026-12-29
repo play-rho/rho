@@ -767,7 +767,6 @@ function buildNoGos(configs) {
 }
 
 const record = {
-  lane: "kernelcons",
   date: new Date().toISOString().slice(0, 10),
   machine: {
     node: process.version,

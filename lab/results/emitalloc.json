@@ -1,7 +1,7 @@
 {
  "record": "emit-allocation levers A/B",
  "date": "2026-12-25",
- "base": "lane-emitalloc at master 81311f8f9 (the levers ride the same tree)",
+ "base": "master 81311f8f9 (the levers ride the same tree)",
  "candidate": "two allocation levers in the compile kernels' hottest pools: (1) constprop's resolution cache wrote every resolved answer into EVERY layer the lookup walked, so a lowered 20000-arm match minted ~8.3M vcache Map entries per compile (91% of the pass's Map writes, most never read); the pins are now bounded to the RESOLUTION_PIN_LAYERS nearest the query. (2) planFunc built a reader-index Map per instruction list (~20k Maps for a 20000-arm body, eager, even where a linear scan is cheaper) and the fold walks allocated a fresh empty array per membership miss; the index is now built only for lists at or above READER_INDEX_MIN_LIST and the misses read shared frozen empties",
  "mechanism": {
   "profile_ground_truth": {
