@@ -692,7 +692,7 @@ function buildNoGos(configs) {
   // points at the post-migration consumer record — the arms are gone from
   // the unit, so there is no refusal left to stand.
   const landed = (numbers, decision) =>
-    `the migration landed: the arms, their baseline twins and the identical-results pins moved with the adoption — the pins run under both builds, the boundary register dropped the entries, and the post-migration consumer record (the public API riding the kernels call against the hand arms, whole-call walls) is lab/results/nnmig.json. This row's fresh walk-level numbers, the ones the decision rode: ${numbers}; ${decision}`;
+    `the migration landed: the arms, their baseline twins and the identical-results pins moved with the adoption — the pins run under both builds, the boundary register dropped the entries, and the post-migration consumer record (the public API riding the kernels call against the hand arms, whole-call walls) is lab/results/numerics-census.json's consumer section. This row's fresh walk-level numbers, the ones the decision rode: ${numbers}; ${decision}`;
   return [
     {
       site: "audio/dsp convolve (the FIR)",
@@ -721,12 +721,12 @@ function buildNoGos(configs) {
           configs["nn-matmul-64"].minMs["old/on"],
         )}ms while the kernels call needs ${fmtMs(configs["nn-matmul-64"].minMs["kernels/on"])}ms; ${
           matmul.text
-        }. The migration landed: the gemm-shaped hands moved onto the kernels call with their identical-results pins (the boundary register dropped the entry), and the post-migration consumer record is lab/results/nnmig.json — this row stands as the walk-level A/B the decision rode. The kernel-side context this row's fresh numbers ride beside: lab/results/kernelsgemm.json (the gemm155 lane's three-way record — nn's hand arm, the plain loop and the SIMD-off baseline, both engines across the sizes; re-taken by the kernelsbytes lane's batch on the same build) and the kernels-engines lane's whole-kernels three-way re-take, lab/results/kernels-engines.json, pending at this record's writing — no kernels number is cited above`,
+        }. The migration landed: the gemm-shaped hands moved onto the kernels call with their identical-results pins (the boundary register dropped the entry), and the post-migration consumer record is lab/results/numerics-census.json's consumer section — this row stands as the walk-level A/B the decision rode. The kernel-side context this row's fresh numbers ride beside: lab/results/kernelsgemm.json (the gemm155 lane's three-way record — nn's hand arm, the plain loop and the SIMD-off baseline, both engines across the sizes; re-taken by the kernelsbytes lane's batch on the same build) and the kernels-engines lane's whole-kernels three-way re-take, lab/results/kernels-engines.json, pending at this record's writing — no kernels number is cited above`,
     },
     {
       site: "nn/elementwise add/sub/hadamard/scale — MIGRATED",
       reason:
-        `the whole-array shapes are expressible (vectorf32 addInto/subInto/mulInto/scaleInto) with identical bits (the bit-law probe tests/nnmig/probes holds every equivalence bitwise on signed zeros, infinities, subnormals and NaNs, both builds); the refreshed default-build walk-level numbers across the family: add ${fmtMs(
+        `the whole-array shapes are expressible (vectorf32 addInto/subInto/mulInto/scaleInto) with identical bits (the arms spell the same IEEE operations in the same order, so every input class answers the same bits — signed zeros, infinities, subnormals and NaNs included, under both builds; lab/results/numerics-census.json's exactness law is the standing check); the refreshed default-build walk-level numbers across the family: add ${fmtMs(
           configs["nn-add-4096"].minMs["old/on"],
         )}ms old vs ${fmtMs(configs["nn-add-4096"].minMs["kernels/on"])}ms kernels at 4096, tail ${fmtMs(
           configs["nn-add-2050"].minMs["old/on"],
@@ -742,13 +742,13 @@ function buildNoGos(configs) {
     {
       site: "nn/optim sgdStep + sgdMomentumStep — MIGRATED",
       reason:
-        `the steps are expressible as axpyInto calls (p - lr*g = axpy(-lr, g, p) — the f32 negation exact, an IEEE subtract IS the addition of the negated right operand; v' = mu*v + g is axpy verbatim; the momentum step is two chained passes reading the already-written velocity' exactly as the fused walk did; one IEEE multiply then add per cell, identical bits — the bit-law probe holds them bitwise): the momentum pair reads ${fmtMs(
+        `the steps are expressible as axpyInto calls (p - lr*g = axpy(-lr, g, p) — the f32 negation exact, an IEEE subtract IS the addition of the negated right operand; v' = mu*v + g is axpy verbatim; the momentum step is two chained passes reading the already-written velocity' exactly as the fused walk did; one IEEE multiply then add per cell, identical bits — the same operations in the same order answer the same bits on every input): the momentum pair reads ${fmtMs(
           configs["nn-sgd-momentum-4096"].minMs["old/on"],
         )}ms old vs ${fmtMs(configs["nn-sgd-momentum-4096"].minMs["kernels/on"])}ms kernels on the default build; ${
           momentum.text
         } — two kernels passes against one fused walk. adamStep refuses structurally besides: its per-cell chain (m', v', the bias-corrected division, the sqrt with the epsilon outside) has no kernels form, and a decomposition is five passes with three temp arrays where the unit spells one fused loop — it stays the scalar fused loop. ${landed(
           `momentum ${ratio("nn-sgd-momentum-4096")}x kernels over the fused walk`,
-          "the whole-call walls and the chained-pass ordering proof ride lab/results/nnmig.json and the bit-law probe",
+          "the whole-call walls ride lab/results/numerics-census.json's consumer section, and the chained-pass ordering holds by the row's own arithmetic — the two passes read the already-written velocity' exactly as the fused walk did",
         )}`,
     },
     {

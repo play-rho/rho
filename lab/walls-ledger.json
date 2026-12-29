@@ -2388,29 +2388,6 @@
       "note": "the ndarray library paths' A/B (the ndarray lane's landing record): every benchmarked library path — the allocating elementwise family, the no-temporary/Into family, the broadcast zips, the reductions, the matmul — against the naive rho loop a consumer could hand-roll and, on the V8 leg, a naive Float32Array arm; the record's advertisedGains block carries the per-config verdicts under its 1.10 parity bar on both engines, and the misses stay named beside them (the 64-cell rows' wrapper share, the broadcast stretch walk)"
     },
     {
-      "record": "nnmig.json",
-      "kind": "absolute",
-      "harness": "lab/nnmig-ab.mjs",
-      "engines": "rho on V8 (in-process, one instance per arm held across every timed call, 3 warm-ups then min-of-3 interleaved rounds with a calibration reading between rounds, live-objects==0 per run) and wasmtime (min-of-3 interleaved spawns, per-arm pass counts sized to clear the spawn overhead, each arm's own two-pass spawn wall subtracted, the per-pass work the ratios read); per config the migrated public API (Matrix.matmul / Matrix.matmulBlocked, one call into kernels/gemm.matmulF32, shape checks and call boundary inside the timed call) against the pre-migration hand pairs spelled verbatim from the old nn/product.rho, both builds, byte-identical checksums asserted across every arm and build before any timing counts",
-      "retake": {
-        "command": [
-          "node",
-          "lab/nnmig-ab.mjs",
-          "--outDir",
-          "{out}"
-        ],
-        "out": "results/walls-retake/",
-        "headlines": [
-          "v8.configs.nnmig-bench-64.ratios.migrated matmul over hand (default build, v8)",
-          "wasmtime.configs.nnmig-bench-64.ratios.migrated matmul over hand (default build, wasmtime)",
-          "v8.configs.nnmig-scale-tile.ratios.migrated matmul over hand (default build, v8)",
-          "v8.configs.nnmig-api-blocked.ratios.migrated matmul over hand (default build, v8)",
-          "v8.configs.nnmig-api-sq3.ratios.migrated matmul over hand (default build, v8)"
-        ]
-      },
-      "note": "the nn-matmul migration's consumer record (the consumers migration's first slice off the raw SIMD surface): parity-or-better binds at the shapes where matmul is a measured cost center and holds — the api-blocked twin, the scale driver's second tile and the 64^3 bench shape read better on both engines (the wasmtime ratios land far under the V8 ones; the features=[] consumer side gains the contiguous i-k-j scalar walk, so the SIMD-off bulk rows improve too) — while the tiny correctness-pin shapes (api-sq3, api-ns, api-rowcol, mlp-dense) carry the shared kernel's fixed per-call boundary premium, named in the record's gate as the measured miss it is with the absolute per-call context. The interleave-carried ratios are the claims, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers"
-    },
-    {
       "record": "kernelsbytes.json",
       "kind": "absolute",
       "harness": "lab/kernelsbytes-ab.mjs",
