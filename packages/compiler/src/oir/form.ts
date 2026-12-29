@@ -176,10 +176,9 @@ export interface OirInstr {
  * the successor's `params`) across; `env` is the slot-to-value map the
  * predecessor's side of the edge sees, snapshotted when the edge was
  * registered — a `PEnv` node, the persistent environment's immutable
- * record (see its note: the snapshots share their ancestry, so the
- * registration copies that used to make the conversion quadratic no
- * longer exist). `flow` records why the edge exists — the legalizer
- * reads it back into the structured spelling. */
+ * record (see its note: the snapshots share their ancestry, so an edge
+ * registration copies nothing). `flow` records why the edge exists — the
+ * legalizer reads it back into the structured spelling. */
 export interface OirEdge {
   pred: OirBlock;
   succ: OirBlock;
@@ -304,39 +303,39 @@ export interface OirFunc {
 /* ------------------------------------------------------------------ */
 
 /**
- * The walk's slot-to-value environment used to be one plain `Map` copied
- * whole at every edge registration, arm install, arm-end record and join
- * adoption. The copies are the conversion's quadratic: the env holds one
- * entry per slot ever defined on the path (a long body defines a slot per
- * temporary, so the env grows with the body), and a body with C control
- * constructs copies it C times — O(body x constructs) map entries per
- * function, in time and in memory (the gate probe's profile: registerEdge
- * 25%, seal 21%, runAfter 19%, buildScope 12%, GC 17%).
+ * The walk's slot-to-value environment is PERSISTENT with structural
+ * sharing, because a plain `Map` copied whole at every edge registration,
+ * arm install, arm-end record and join adoption makes the conversion
+ * quadratic: the env holds one entry per slot ever defined on the path (a
+ * long body defines a slot per temporary, so the env grows with the
+ * body), and a body with C control constructs copies it C times —
+ * O(body x constructs) map entries per function, in time and in memory
+ * (the gate probe's profile: registerEdge 25%, seal 21%, runAfter 19%,
+ * buildScope 12%, GC 17%).
  *
- * The environment is now PERSISTENT with structural sharing. The walk
- * mutates a small pending overlay; freezing the overlay into the chain is
- * the snapshot, an O(1)-ish cons of one chunk. Every recorded environment
- * (an edge's `env`, a join's `envOut`, an arm-end record) is an immutable
- * node sharing its ancestry, so copies stopped existing: registering two
- * edges of one branch shares one node, and a join whose edges agree
- * adopts the shared node outright. Joins resolve only the DELTA each
- * edge carries since the construct's fork point (`entriesSince`) — the
- * slots no edge redefined agree through the shared ancestry without ever
- * being enumerated, which is what keeps the seal off the body-length
- * factor. Deep chains flatten their ancestry into a path-copying slot
- * trie, so a read stays cheap and the flattened tries themselves share
- * structure across flattens.
+ * The walk mutates a small pending overlay; freezing the overlay into the
+ * chain is the snapshot, an O(1)-ish cons of one chunk. Every recorded
+ * environment (an edge's `env`, a join's `envOut`, an arm-end record) is
+ * an immutable node sharing its ancestry, so an edge registration copies
+ * nothing: registering two edges of one branch shares one node, and a
+ * join whose edges agree adopts the shared node outright. Joins resolve
+ * only the DELTA each edge carries since the construct's fork point
+ * (`entriesSince`) — the slots no edge redefined agree through the shared
+ * ancestry without ever being enumerated, which is what keeps the seal
+ * off the body-length factor. Deep chains flatten their ancestry into a
+ * path-copying slot trie, so a read stays cheap and the flattened tries
+ * themselves share structure across flattens.
  *
- * The observable laws are unchanged: the recorded environments answer the
- * same reads, and `flat()` — the one materialization iteration consumers
- * see — comes out in FIRST-DEFINITION order (each slot at the position of
- * its first write in the walk), which is the order the old plain-Map
- * snapshots iterated in. The order is load-bearing for one reader: the
- * vectorizer's env-bridge fallback scan picks the first slot holding a
- * value, and the first-defined row is the answer the old map gave (the
- * value's origin row, before its later dissolved copies). The sequence is
- * stamped at the first `envWrite` per slot (`envFirstSeq`, reset per
- * converted function) and `flat()` sorts on it.
+ * The observable behavior is unchanged by the sharing: the recorded
+ * environments answer the same reads, and `flat()` — the one
+ * materialization iteration consumers see — comes out in FIRST-DEFINITION
+ * order (each slot at the position of its first write in the walk), the
+ * order a plain map's own iteration gives. The order is load-bearing for
+ * one reader: the vectorizer's env-bridge fallback scan picks the first
+ * slot holding a value, and the first-defined row is the value's origin
+ * row (before its later dissolved copies). The sequence is stamped at the
+ * first `envWrite` per slot (`envFirstSeq`, reset per converted function)
+ * and `flat()` sorts on it.
  */
 
 const ENV_DELETED = Symbol("oir.env-deleted");

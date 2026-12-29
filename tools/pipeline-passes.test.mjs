@@ -36,7 +36,10 @@ const TABLE_HEADING = "## The pass registry: owner and status";
 
 const spec = readFileSync(SPEC, "utf8");
 const tableStart = spec.indexOf(TABLE_HEADING);
-const tableText = spec.slice(tableStart, spec.indexOf("## The optimization levels", tableStart));
+// The slice is the registry table's own section — from its heading to the
+// next '## ' heading — so a section that joins the page beside it never
+// contributes rows to this pin's reading.
+const tableText = spec.slice(tableStart, spec.indexOf("\n## ", tableStart));
 
 const tableRows = tableText
   .split("\n")

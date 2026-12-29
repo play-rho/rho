@@ -234,7 +234,7 @@ own).
 
 An `NdArray[T]` is a handle over a storage slot: an owning buffer, or a
 shared span (`fromShared(span, shape)` builds the shared case — the
-arena's own hand-out, its lifetime the arena's law; `spanOf` carries a
+arena's own hand-out, its lifetime the arena's responsibility; `spanOf` carries a
 kernels' span into the storage slot's own value under the threads
 build). The shape and stride tables ride inline (rank 8 and below;
 a construction above the cap answers `BadShape`). Assignment shares the
@@ -276,7 +276,7 @@ window's cells for the duration of a call in the pin-proof build
 (`NotPinnable` over a shared span or outside the build), and the
 borrowing accessors hand a loop's kernels the cells as slices —
 `asSlice` over a buffer, `rowSlice`/`windowSlice` over a handle's
-window — the compile-checked scope law refusing a second root or a
+window — the compile-checked scope rule refusing a second root or a
 temporary. The sizing helpers are `slotWidth`/`runSlots` (the store
 slots a run of cells occupies) and `cellWidth` (the row's byte width);
 `cellTotal` and `hasEmptyAxis` read the shape's story.
@@ -424,7 +424,7 @@ kernels' own fold one layer down. The whole-array numeric family is
 `sum`/`product`/`min`/`max`/`mean`/`var`/`std`/`argmin`/`argmax`; the
 mask row's logical family is `any`/`all`/`countTrue` (with `notMask`
 the negation); every
-answer rides the row's accumulator law. Every float fold is THE order: cell 0
+answer rides the row's accumulator rule. Every float fold is THE order: cell 0
 through cell n-1, one IEEE operation per cell onto the running value,
 so each answer is one fixed bit pattern for one array under every
 build. The sequential spellings (`sumSequential`, `dotSequential`) are
@@ -504,7 +504,7 @@ The interpolating family answers the float row — `median`/`percentile`/
 `quantile`/`percentileMidpoint` answer `f64` and their axis forms
 answer `NdArray[f64]`, so an integer window's interpolated median is
 the exact half rather than the row's cast truncation (the
-interpolation law's own rule) — and the exact variants answer the
+interpolation rule itself) — and the exact variants answer the
 row's own compute. A NaN cell in the window answers NaN — the folds'
 own propagation rule, the `nanMedian` twin (and `nanMedianAxis`)
 beside it for the skipping reading. `var`/`std` and their
