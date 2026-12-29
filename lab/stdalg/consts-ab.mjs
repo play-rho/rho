@@ -1,4 +1,4 @@
-// Scratch A/B for the aggregate-constants lane: the per-call table/blob
+// Scratch A/B for the aggregate-constants cure: the per-call table/blob
 // rebuild kernels (unicode.isWideChar, case.upper, hyphen.hyphenate) against
 // the pre-conversion std bodies (git HEAD, lab/tmp-check/before-std/) and
 // the current const-backed bodies. House recipe: 2 untimed warm-ups, 8

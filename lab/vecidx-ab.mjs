@@ -333,7 +333,7 @@ const payload = {
   standardSetNote:
     "the standard entries' env nodes are small (tens of rows) and most lookups hit the fast path, so the ratio there is the no-regression guard, not a win; the pathology lives in the env-shape rows.",
   baselineNote:
-    "the vec legs' pass/fail partition is identical pre/post-cure on this tree: 191/219 pass with the same 28 named pins red on both sides — those pins' drift is master's own (a landed-WIP-era expectation set), owned by the example lane's in-flight compiler-bug bisect, not this cure; vec-reasons (the refusal-vocabulary census) is green on both sides.",
+    "the vec legs' pass/fail partition is identical pre/post-cure on this tree: 191/219 pass with the same 28 named pins red on both sides — those pins' drift is master's own (a landed-WIP-era expectation set), owned by the examples work's in-flight compiler-bug bisect, not this cure; vec-reasons (the refusal-vocabulary census) is green on both sides.",
   gc: typeof globalThis.gc === "function",
   rounds: ROUNDS,
   machine: {

@@ -419,7 +419,7 @@ const record = {
   validity:
     "stdout equality across flavors per run (V8) and per round (wasmtime); live objects == 0 per in-process run; WebAssembly.validate on every optimized flavor; the churn_ok flags are the validity instrument, load_note carries the load",
   reading:
-    "the ratios are optimized/plain per kernel per engine; 1.0 is parity. RUN-PERFORMANCE FRAMING ONLY: the record carries no module byte counts — a size win is not this lane's goal and is never reported as one. If wasm-opt only shrank bytes here and did not help speed, the honest answer is the ratios at or above 1.0.",
+    "the ratios are optimized/plain per kernel per engine; 1.0 is parity. RUN-PERFORMANCE FRAMING ONLY: the record carries no module byte counts — a size win is not this lever's goal and is never reported as one. If wasm-opt only shrank bytes here and did not help speed, the honest answer is the ratios at or above 1.0.",
 };
 
 const outPath = join(args.values.outDir, "wasmopt.json");

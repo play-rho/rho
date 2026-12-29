@@ -982,7 +982,7 @@ async function main() {
     "--profile=guest was tried first and writes nothing in this wasmtime build), vecdelta (what the " +
     "auto-vectorizer does to the containing function's emitted body size). Every timed leg interleaves " +
     "its configs round-robin, min of N >= 10 with re-check rounds at 1.5x; every leg's checksum law " +
-    "ties all pads, flags and engines to one per-pass value. This is a TIER-UP PERFORMANCE lane: " +
+    "ties all pads, flags and engines to one per-pass value. This is a TIER-UP PERFORMANCE survey: " +
     "emitted byte counts are the controlled size axis, never a cost being optimized.";
   record.load_note = `loadavg start ${load0.map((v) => v.toFixed(1)).join("/")}`;
 
