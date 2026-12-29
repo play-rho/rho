@@ -312,6 +312,14 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
       zh: "路由台账：一次调用完成的计数读取",
     },
   },
+  {
+    file: "undo-journal.rho",
+    group: "collections",
+    title: {
+      en: "The undo journal — a history replayed newest first",
+      zh: "撤销日志：从新到旧回放的历史",
+    },
+  },
   // text
   {
     file: "strings.rho",
@@ -719,6 +727,14 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     title: {
       en: "A cooling plate — the Laplace stencil through ndarray",
       zh: "散热钢板：跑在 ndarray 上的拉普拉斯模板",
+    },
+  },
+  {
+    file: "grain-filter.rho",
+    group: "science",
+    title: {
+      en: "A grain filter — the median stencil through ndarray",
+      zh: "颗粒滤波：跑在 ndarray 上的中值模板",
     },
   },
   {

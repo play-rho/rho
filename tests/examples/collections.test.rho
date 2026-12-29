@@ -1,4 +1,4 @@
-// title: examples — collections, bounds, indexing, queue and sorted index
+// title: examples — collections, bounds, indexing, queue, sorted index and the undo journal
 //
 // In-code pins for the collection examples: each suite check replicates the
 // example's computation and holds it to the exact value the example answers
@@ -390,6 +390,140 @@ fn ledger() -> (i32, string) {
   (errors.getOr("orders", 0), out)
 }
 
+// --- undo-journal.rho: the LIFO walk — undo reads the journal newest
+// first through the range's rev(), redo replays the slice forward ---
+
+enum Edit {
+  Put(i32, string),
+  Del(i32, string),
+}
+
+// The document with `line` spliced in at row `at`, the example's own
+// rebuild.
+fn insertLine(doc: Array[string], at: i32, line: string) -> Array[string] {
+  let mut out: Array[string] = Array.new();
+  let mut k = 0;
+  while k < doc.len() {
+    if k == at {
+      out.push(line);
+    }
+    out.push(doc[k]);
+    k += 1;
+  }
+  if at == doc.len() {
+    out.push(line);
+  }
+  return out;
+}
+
+// The document without row `at`.
+fn removeLine(doc: Array[string], at: i32) -> Array[string] {
+  let mut out: Array[string] = Array.new();
+  let mut k = 0;
+  while k < doc.len() {
+    if k != at {
+      out.push(doc[k]);
+    }
+    k += 1;
+  }
+  return out;
+}
+
+// One edit's effect, and its undo mirror: the same two variants read
+// the other way round.
+fn applyEdit(doc: Array[string], e: Edit) -> Array[string] {
+  return match e {
+    Edit.Put(at, line) => insertLine(doc, at, line),
+    Edit.Del(at, _) => removeLine(doc, at),
+  };
+}
+
+fn revertEdit(doc: Array[string], e: Edit) -> Array[string] {
+  return match e {
+    Edit.Put(at, _) => removeLine(doc, at),
+    Edit.Del(at, line) => insertLine(doc, at, line),
+  };
+}
+
+fn describe(e: Edit) -> string {
+  return match e {
+    Edit.Put(at, line) => "put \"${line}\" at ${at + 1}",
+    Edit.Del(at, line) => "cut \"${line}\" at ${at + 1}",
+  };
+}
+
+// The draft as the editor pane shows it.
+fn showDoc(doc: Array[string]) -> string {
+  let mut out = "";
+  let mut k = 0;
+  while k < doc.len() {
+    out += "  ${k + 1} | ${doc[k]}\n";
+    k += 1;
+  }
+  return out;
+}
+
+// The example's five edits.
+fn journalEdits() -> Array[Edit] {
+  return [
+    Edit.Put(0, "shuffle the deck"),
+    Edit.Put(1, "deal the cards"),
+    Edit.Put(2, "turn one up"),
+    Edit.Del(1, "deal the cards"),
+    Edit.Put(1, "deal the cards face up"),
+  ];
+}
+
+// The example's exact run: the history panel, the draft, the two-step
+// undo walking newest first, the redo replaying forward, and the
+// restored draft.
+fn journalRun() -> (i32, string) {
+  let journal = journalEdits();
+  let mut out = "the journal, newest first:\n";
+  for k in (0..journal.len()).rev() {
+    out += "  ${k + 1}. ${describe(journal[k])}\n";
+  }
+  let mut doc: Array[string] = Array.new();
+  for e in journal {
+    doc = applyEdit(doc, e);
+  }
+  out += "the draft after ${journal.len()} edits:\n";
+  out += showDoc(doc);
+  let undone = 2;
+  out += "rolling the last ${undone} back:\n";
+  for k in (0..undone).rev() {
+    let row = journal.len() - undone + k;
+    doc = revertEdit(doc, journal[row]);
+    out += "  undo edit ${row + 1}: ${describe(journal[row])}\n";
+  }
+  out += "the draft unwound:\n";
+  out += showDoc(doc);
+  out += "playing them forward again:\n";
+  for k in 0..undone {
+    let row = journal.len() - undone + k;
+    doc = applyEdit(doc, journal[row]);
+    out += "  redo edit ${row + 1}: ${describe(journal[row])}\n";
+  }
+  out += "the draft restored:\n";
+  out += showDoc(doc);
+  return (doc.len(), out);
+}
+
+// The full-journal undo: apply every edit forward, then revert every
+// edit walking the whole journal newest first — the LIFO law says the
+// document lands back at the empty draft it started as.
+fn journalUndoAll() -> i32 {
+  let journal = journalEdits();
+  let mut doc: Array[string] = Array.new();
+  for e in journal {
+    doc = applyEdit(doc, e);
+  }
+  for k in (0..journal.len()).rev() {
+    doc = revertEdit(doc, journal[k]);
+  }
+  return doc.len();
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -458,6 +592,15 @@ fn main() -> i32 {
     "route-ledger: an empty table answers the fallback",
     7,
     probe.getOr("anything", 7) - probe.getOr("other", 0),
+  );
+
+  let (docLines, journalLines) = journalRun();
+  s.eq("undo-journal: the restored draft holds the three lines", 3, docLines);
+  s.eq("undo-journal: printed lines", "the journal, newest first:\n  5. put \"deal the cards face up\" at 2\n  4. cut \"deal the cards\" at 2\n  3. put \"turn one up\" at 3\n  2. put \"deal the cards\" at 2\n  1. put \"shuffle the deck\" at 1\nthe draft after 5 edits:\n  1 | shuffle the deck\n  2 | deal the cards face up\n  3 | turn one up\nrolling the last 2 back:\n  undo edit 5: put \"deal the cards face up\" at 2\n  undo edit 4: cut \"deal the cards\" at 2\nthe draft unwound:\n  1 | shuffle the deck\n  2 | deal the cards\n  3 | turn one up\nplaying them forward again:\n  redo edit 4: cut \"deal the cards\" at 2\n  redo edit 5: put \"deal the cards face up\" at 2\nthe draft restored:\n  1 | shuffle the deck\n  2 | deal the cards face up\n  3 | turn one up\n", journalLines);
+  s.eq(
+    "undo-journal: reverting every edit newest first lands the empty draft",
+    0,
+    journalUndoAll(),
   );
 
   println(s.report());
