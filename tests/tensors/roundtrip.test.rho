@@ -42,10 +42,8 @@ fn handleOf[T: protocol.Cell](cells: Array[T.Store], shape: Array[i32]) -> array
     acc *= shape[w];
     w -= 1;
   }
-  let mut k = 0;
-  while k < shape.len() {
+  for k in 0..shape.len() {
     h.shapeInline[k] = shape[k];
-    k += 1;
   }
   return h;
 }
@@ -61,12 +59,10 @@ fn sameBytes(a: Bytes, b: Bytes) -> bool {
   if a.len() != b.len() {
     return false;
   }
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     if a[i] as i32 != b[i] as i32 {
       return false;
     }
-    i += 1;
   }
   return true;
 }
@@ -139,12 +135,10 @@ fn arrayEq(h: array.NdArray[f64], want: Array[f64]) -> bool {
       if got.len() != want.len() {
         return false;
       }
-      let mut i = 0;
-      while i < want.len() {
+      for i in 0..want.len() {
         if got[i] != want[i] {
           return false;
         }
-        i += 1;
       }
       return true;
     },
@@ -328,12 +322,10 @@ fn main() -> i32 {
       let h = tensors.quantHandle(q);
       let got = cellsBytes(h);
       let mut ok = got.len() == 6;
-      let mut i = 0;
-      while i < 6 {
+      for i in 0..6 {
         if got[i] as i32 != q8c[i] as i32 {
           ok = false;
         }
-        i += 1;
       }
       s.isTrue("per-tensor codes round-trip", ok);
       let scales = tensors.quantScales(q);
@@ -379,12 +371,10 @@ fn main() -> i32 {
           let h = tensors.quantHandle(q);
           let got = cellsBytes(h);
           let mut ok = got.len() == 6;
-          let mut i = 0;
-          while i < 6 {
+          for i in 0..6 {
             if got[i] as i32 != qu8c[i] as i32 {
               ok = false;
             }
-            i += 1;
           }
           s.isTrue("per-channel codes round-trip", ok);
           s.isTrue("per-channel q scales", tensors.quantScales(q).len() == 2);

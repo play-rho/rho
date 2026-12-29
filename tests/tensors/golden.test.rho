@@ -54,10 +54,8 @@ fn handleOf[T: protocol.Cell](cells: Array[T.Store], shape: Array[i32]) -> array
     acc *= shape[w];
     w -= 1;
   }
-  let mut k = 0;
-  while k < shape.len() {
+  for k in 0..shape.len() {
     h.shapeInline[k] = shape[k];
-    k += 1;
   }
   return h;
 }
@@ -76,12 +74,10 @@ fn sameBytes(a: Bytes, b: Bytes) -> bool {
   if a.len() != b.len() {
     return false;
   }
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     if a[i] as i32 != b[i] as i32 {
       return false;
     }
-    i += 1;
   }
   return true;
 }
@@ -129,10 +125,8 @@ fn contains(data: Bytes, from: i32, to: i32, pat: Array[byte]) -> bool {
 fn asciiOf(s: string) -> Array[byte] {
   let b = s.intoBytes();
   let mut out: Array[byte] = Array.new();
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     out.push(b[i]);
-    i += 1;
   }
   return out;
 }
@@ -531,8 +525,7 @@ fn main() -> i32 {
     "<c8",
     "<c16",
   ];
-  let mut r = 0;
-  while r < rows.len() {
+  for r in 0..rows.len() {
     let npy = readFixture("npy/${rows[r]}.npy");
     match npy {
       Err(e) => s.isTrue("npy ${rows[r]} unread (${io.errMsg(e)})", false),
@@ -557,7 +550,6 @@ fn main() -> i32 {
         s.isTrue("npy ${rows[r]}: payload equals the segment byte for byte", mine);
       },
     }
-    r += 1;
   }
 
   println(s.report());
@@ -661,12 +653,10 @@ fn cellPayload(row: i32, d: Bytes, dataAt: i32, width: i32) -> bool {
   if len != 6 * width {
     return false;
   }
-  let mut j = 0;
-  while j < len {
+  for j in 0..len {
     if wrote[at + j] as i32 != d[dataAt + j] as i32 {
       return false;
     }
-    j += 1;
   }
   return true;
 }

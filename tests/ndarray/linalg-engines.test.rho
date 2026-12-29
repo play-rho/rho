@@ -64,11 +64,9 @@ fn lcgFillRect(mut cells: Array[f64], m: i32, n: i32) -> unit {
   let mut st: i32 = 7;
   let mut i = 0;
   while i < m {
-    let mut j = 0;
-    while j < n {
+    for j in 0..n {
       st = st * 1103515245 + 12345;
       cells[i * n + j] = (st & 2147483647) as f64 / 2147483648.0;
-      j += 1;
     }
     i += 1;
   }
@@ -114,35 +112,25 @@ fn spdFromLCG(n: i32) -> Array[f64] {
   let mut m: Array[f64] = Array.new(n * n, 0.0);
   lcgFill(m, n, 0.0);
   let mut mt: Array[f64] = Array.new(n * n, 0.0);
-  let mut i = 0;
-  while i < n {
-    let mut j = 0;
-    while j < n {
+  for i in 0..n {
+    for j in 0..n {
       mt[j * n + i] = m[i * n + j];
-      j += 1;
     }
-    i += 1;
   }
   let mut sym: Array[f64] = Array.new(n * n, 0.0);
   let mut r = 0;
   while r < n {
-    let mut c = 0;
-    while c < n {
+    for c in 0..n {
       let mut acc = 0.0;
-      let mut t = 0;
-      while t < n {
+      for t in 0..n {
         acc += m[r * n + t] * mt[t * n + c];
-        t += 1;
       }
       sym[r * n + c] = acc;
-      c += 1;
     }
     r += 1;
   }
-  let mut d = 0;
-  while d < n {
+  for d in 0..n {
     sym[d * n + d] += n as f64;
-    d += 1;
   }
   return sym;
 }
@@ -150,16 +138,12 @@ fn spdFromLCG(n: i32) -> Array[f64] {
 // The row-major product of an m×n flat with a length-n vector.
 fn matvec(a: Array[f64], x: Array[f64], m: i32, n: i32) -> Array[f64] {
   let mut out: Array[f64] = Array.new(m, 0.0);
-  let mut i = 0;
-  while i < m {
+  for i in 0..m {
     let mut r = 0.0;
-    let mut j = 0;
-    while j < n {
+    for j in 0..n {
       r += a[i * n + j] * x[j];
-      j += 1;
     }
     out[i] = r;
-    i += 1;
   }
   return out;
 }
@@ -223,11 +207,9 @@ fn lcgFillRect32(mut cells: Array[f32], m: i32, n: i32) -> unit {
   let mut st: i32 = 8;
   let mut i = 0;
   while i < m {
-    let mut j = 0;
-    while j < n {
+    for j in 0..n {
       st = st * 1103515245 + 12345;
       cells[i * n + j] = ((st & 2147483647) as f64 / 2147483648.0) as f32;
-      j += 1;
     }
     i += 1;
   }
@@ -252,10 +234,8 @@ fn matvec32(a: Array[f32], x: Array[f32], m: i32, n: i32) -> Array[f32] {
   let mut i = 0;
   while i < m {
     let mut r = 0.0f32;
-    let mut j = 0;
-    while j < n {
+    for j in 0..n {
       r += a[i * n + j] * x[j];
-      j += 1;
     }
     out[i] = r;
     i += 1;
@@ -376,18 +356,14 @@ fn matvecC(
   n: i32,
 ) -> Array[complex.Complex128] {
   let mut out: Array[complex.Complex128] = Array.new(m, c128(0.0, 0.0));
-  let mut i = 0;
-  while i < m {
+  for i in 0..m {
     let mut r = c128(0.0, 0.0);
-    let mut j = 0;
-    while j < n {
+    for j in 0..n {
       let p = a[i * n + j];
       let xv = x[j];
       r = c128(r.re + p.re * xv.re - p.im * xv.im, r.im + p.re * xv.im + p.im * xv.re);
-      j += 1;
     }
     out[i] = r;
-    i += 1;
   }
   return out;
 }
@@ -400,27 +376,19 @@ fn spdHermitianFromLCG(n: i32) -> Array[complex.Complex128] {
   let mut m: Array[complex.Complex128] = Array.new(n * n, c128(0.0, 0.0));
   lcgCFill(m, n * n);
   let mut sym: Array[complex.Complex128] = Array.new(n * n, c128(0.0, 0.0));
-  let mut r = 0;
-  while r < n {
-    let mut c = 0;
-    while c < n {
+  for r in 0..n {
+    for c in 0..n {
       let mut acc = c128(0.0, 0.0);
-      let mut t = 0;
-      while t < n {
+      for t in 0..n {
         let p = m[r * n + t];
         let q = m[c * n + t];
         acc = c128(acc.re + p.re * q.re + p.im * q.im, acc.im + p.im * q.re - p.re * q.im);
-        t += 1;
       }
       sym[r * n + c] = acc;
-      c += 1;
     }
-    r += 1;
   }
-  let mut d = 0;
-  while d < n {
+  for d in 0..n {
     sym[d * n + d] = c128(sym[d * n + d].re + n as f64, sym[d * n + d].im);
-    d += 1;
   }
   return sym;
 }
@@ -491,10 +459,8 @@ fn main() -> i32 {
   let pn = 28;
   let mut ap: Array[f64] = Array.new(pm * pn, 0.0);
   lcgFillRect(ap, pm, pn);
-  let mut j = 0;
-  while j < pm {
+  for j in 0..pm {
     ap[j * pn + (pn - 1)] = 0.0;
-    j += 1;
   }
   match linalggeneric.qrPivot(m64(ap, pm, pn)) {
     Ok(f) => {
@@ -636,10 +602,8 @@ fn main() -> i32 {
     let pn = 28;
     let mut ap: Array[f32] = Array.new(pm * pn, 0.0f32);
     lcgFillRect32(ap, pm, pn);
-    let mut j = 0;
-    while j < pm {
+    for j in 0..pm {
       ap[j * pn + (pn - 1)] = 0.0;
-      j += 1;
     }
     match linalggeneric.qrPivot(m32(ap, pm, pn)) {
       Ok(f) => {
@@ -675,10 +639,8 @@ fn main() -> i32 {
     let n = 128;
     let mut a: Array[complex.Complex128] = Array.new(n * n, c128(0.0, 0.0));
     lcgCFill(a, n * n);
-    let mut i = 0;
-    while i < n {
+    for i in 0..n {
       a[i * n + i] = c128(a[i * n + i].re + n as f64, a[i * n + i].im);
-      i += 1;
     }
     let ones: Array[complex.Complex128] = Array.new(n, c128(1.0, 0.0));
     let b = matvecC(a, ones, n, n);
@@ -696,10 +658,8 @@ fn main() -> i32 {
     let n = 256;
     let mut a: Array[complex.Complex128] = Array.new(n * n, c128(0.0, 0.0));
     lcgCFill(a, n * n);
-    let mut i = 0;
-    while i < n {
+    for i in 0..n {
       a[i * n + i] = c128(a[i * n + i].re + n as f64, a[i * n + i].im);
-      i += 1;
     }
     match linalggeneric.qr(mC(a, n, n)) {
       Ok(f) => {
@@ -715,10 +675,8 @@ fn main() -> i32 {
     let n = 32;
     let mut a: Array[complex.Complex64] = Array.new(n * n, c64(0.0, 0.0));
     lcgC64Fill(a, n * n);
-    let mut i = 0;
-    while i < n {
+    for i in 0..n {
       a[i * n + i] = c64(a[i * n + i].re + n as f32, a[i * n + i].im);
-      i += 1;
     }
     match linalggeneric.lu(mC64(a, n, n)) {
       Ok(f) => s.eq("c64 lu32 bits", 157591319i64, foldC64(flatC64(f.lu))),

@@ -31,20 +31,16 @@ fn handleOf[T: protocol.Cell](cells: Array[T.Store], shape: Array[i32]) -> array
     acc *= shape[w];
     w -= 1;
   }
-  let mut k = 0;
-  while k < shape.len() {
+  for k in 0..shape.len() {
     h.shapeInline[k] = shape[k];
-    k += 1;
   }
   return h;
 }
 
 fn copyOf(src: Bytes) -> Bytes {
   let mut out = Bytes.new(src.len(), 0byte);
-  let mut i = 0;
-  while i < src.len() {
+  for i in 0..src.len() {
     out[i] = src[i] as i32;
-    i += 1;
   }
   return out;
 }
@@ -138,10 +134,8 @@ fn minorFile(minor: i32, kind: i32, body: i32, first: bool, tag: i32) -> Bytes {
 
 // Record 0's 88 bytes of a written file, retargeted to `payloadAt`.
 fn copyRecord(mut out: Bytes, to: i32, src: Bytes, from: i32, n: i32, tag: i32, payloadAt: i32) {
-  let mut i = 0;
-  while i < n {
+  for i in 0..n {
     out[to + i] = src[from + i] as i32;
-    i += 1;
   }
   if tag >= 0 {
     out[to + 9] = tag;

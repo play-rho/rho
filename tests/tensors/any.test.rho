@@ -38,10 +38,8 @@ fn handleOf[T: protocol.Cell](cells: Array[T.Store], shape: Array[i32]) -> array
     acc *= shape[w];
     w -= 1;
   }
-  let mut k = 0;
-  while k < shape.len() {
+  for k in 0..shape.len() {
     h.shapeInline[k] = shape[k];
-    k += 1;
   }
   return h;
 }
@@ -150,10 +148,8 @@ fn shapeEq(a: Array[i32], b: Array[i32]) -> bool {
 
 fn cellsOfRange(d: Bytes, at: i32, n: i32) -> Array[byte] {
   let mut out: Array[byte] = Array.new();
-  let mut i = 0;
-  while i < n {
+  for i in 0..n {
     out.push(d[at + i]);
-    i += 1;
   }
   return out;
 }
@@ -180,10 +176,8 @@ fn payloadLen(b: Bytes) -> i32 {
 
 fn copyOf(src: Bytes) -> Bytes {
   let mut out = Bytes.new(src.len(), 0byte);
-  let mut i = 0;
-  while i < src.len() {
+  for i in 0..src.len() {
     out[i] = src[i] as i32;
-    i += 1;
   }
   return out;
 }
@@ -224,12 +218,10 @@ fn arrayEq(h: array.NdArray[f64], want: Array[f64]) -> bool {
       if got.len() != want.len() {
         return false;
       }
-      let mut i = 0;
-      while i < want.len() {
+      for i in 0..want.len() {
         if got[i] != want[i] {
           return false;
         }
-        i += 1;
       }
       return true;
     },

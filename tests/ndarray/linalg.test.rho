@@ -861,8 +861,7 @@ fn main() -> i32 {
   // no input copy lives past the call, the answer alone is allocated and
   // freed round by round).
   let beforeMM = memory.liveObjects();
-  let mut round2 = 0;
-  while round2 < 30 {
+  for round2 in 0..30 {
     match numeric.matmul(a23, b32) {
       Ok(_) => {},
       Err(_) => return 1,
@@ -879,7 +878,6 @@ fn main() -> i32 {
       Ok(_) => {},
       Err(_) => return 1,
     }
-    round2 += 1;
   }
   s.eq("matmul's steady-state live objects", beforeMM, memory.liveObjects());
 
