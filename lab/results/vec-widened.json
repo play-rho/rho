@@ -8,7 +8,7 @@
   "model": "Apple M4 Pro",
   "load_1m_before": 31.8974609375,
   "load_1m_after": 28.0830078125,
-  "load_note": "parallel agent lanes share this machine (load 1m before 31.9, after 28.1, saturation bar 120); every claim below is a within-record ratio; the absolute walls are provisional under their load"
+  "load_note": "sibling jobs share this machine (load 1m before 31.9, after 28.1, saturation bar 120); every claim below is a within-record ratio; the absolute walls are provisional under their load"
  },
  "method": "lab/vec-widened-ab.mjs — the vec-autovec shape: the same scalar element-wise kernel compiled twice by this compiler, the len-bound spelling against the const-bound one; V8: 3 warm-ups, min-of-25 interleaved rounds + 8-round churn re-check, live-objects==0 per run; wasmtime: min-of-9 interleaved spawns; a zero-rep base module timed as a third interleaved side gives each config's kernel-only ratio; stdout bit-equality enforced per config on both engines; calibration {\"verdict\":\"healthy\",\"observedMs\":8.043500000000023,\"referenceMs\":8,\"ratio\":1.0054375000000029} before and {\"verdict\":\"healthy\",\"observedMs\":8.331249999999272,\"referenceMs\":8,\"ratio\":1.041406249999909} after — both healthy readings are the walls' trust basis",
  "calibration": {

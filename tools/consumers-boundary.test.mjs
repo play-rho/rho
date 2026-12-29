@@ -12,8 +12,8 @@
  * of the surface and imports the shared kernel it rides instead (the
  * nn/product.rho matmul pair rides kernels/gemm's public matmulF32, the
  * nn/conv.rho conv2d pair and audio/dsp.rho's FIR ride kernels/conv —
- * the consumer records are lab/results/nnmig.json and
- * lab/results/kernelsconv.json); a file that adopts the
+ * the consumer records are lab/results/numerics-census.json's consumer
+ * section and lab/results/kernelsconv.json); a file that adopts the
  * surface off the allowlist, or an allowlisted arm that migrates without
  * dropping its entry, fails here with the offending tokens named — the
  * allowlist is a pending register, not a parking lot, so a migration can
@@ -64,14 +64,15 @@ const PENDING_ARMS = {
 /** The migrated sites: the paths the law positively pins to the shared
  * kernels — each must import the kernel it rides, answer zero surface
  * tokens, and carry its consumer record beside the pin: the matmul pair
- * onto kernels/gemm (the nnmig slice), the conv2d pair and the FIR
- * onto kernels/conv (the kernelsconv slice), and the graphics row pair
- * plus the YUV byte stages onto kernels/bytes (the gfxmig slice). */
+ * onto kernels/gemm (the census consumer section's row), the conv2d pair
+ * and the FIR onto kernels/conv (the kernelsconv slice), and the graphics
+ * row pair plus the YUV byte stages onto kernels/bytes (the gfxmig
+ * slice). */
 const MIGRATED_SITES = [
   {
     file: "packages/rho-libs/nn/src/nn/product.rho",
     kernelImport: "kernels/gemm",
-    record: "lab/results/nnmig.json",
+    record: "lab/results/numerics-census.json",
   },
   {
     file: "packages/rho-libs/nn/src/nn/conv.rho",

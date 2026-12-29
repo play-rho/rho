@@ -7,7 +7,7 @@
     "os": "Darwin arm64 25.2.0",
     "load_1m_start": 104.11,
     "load_1m_end": 104.11,
-    "load_label": "measured while the orchestrator runs parallel agent lanes on this machine — relative A/B only (both columns interleaved in the same rounds); absolute walls are NOT quiet-window numbers"
+    "load_label": "measured while the orchestrator runs sibling jobs on this machine — relative A/B only (both columns interleaved in the same rounds); absolute walls are NOT quiet-window numbers"
   },
   "method": {
     "timing": "min-of-9 interleaved rounds after 3 warm-ups per kernel; rounds 10-12 churn-guard (min within 1.5x of batch min); A and B alternate within every round so the ratio is same-load comparable",

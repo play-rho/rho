@@ -52,7 +52,7 @@
     "model": "Apple M4 Pro",
     "load_1m_start": 5.58,
     "load_1m_end": 4.87,
-    "load_note": "parallel agent lanes share this machine; absolute walls are provisional, the within-record ratios (same interleaved window) are the claims"
+    "load_note": "sibling jobs share this machine; absolute walls are provisional, the within-record ratios (same interleaved window) are the claims"
   },
   "walls": {
     "json": {

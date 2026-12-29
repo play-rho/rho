@@ -7,11 +7,14 @@
 // the product ones(1 x rows) x gradOut, every db cell one ascending-row
 // multiply-add chain from a register accumulator that started at +0.0 (the
 // multiply by 1.0 exact for every value, the ones row reading gradOut in
-// its own row-major order — no transpose allocation), the pre-migration
-// walks' exact bits under every build (the bit-law probe in
-// tests/nnmig/probes holds the shape — and the transpose(dY) x ones
-// twin — to the direct column sums and the four-lane window walk bitwise,
-// on signed zeros, infinities, subnormals and NaNs). The conv2d pair and
+// its own row-major order — no transpose allocation). The bits' law, in
+// plain words: that chain is the direct column sums' own arithmetic spelled
+// once more — the same operations in the same order answer the same bits
+// for every input, so db keeps the pre-migration walks' exact bits under
+// every build, signed zeros, infinities, subnormals and NaNs included;
+// matmul's documented k-ascending accumulation (product.rho) is what fixes
+// the order, and lab/results/numerics-census.json's exactness law is the
+// standing whole-call check. The conv2d pair and
 // the maxpool routing below stay scalar: the strided-window shapes and the
 // strict-`>` tie law have no kernels primitive.
 
@@ -204,10 +207,13 @@ fn onesM(rows: i32, cols: i32) -> Matrix {
 // cell one k-ascending multiply-add chain from a register accumulator that
 // started at +0.0, the multiply by 1.0 exact for every value, so db keeps
 // the pre-migration column walk's exact bits (the dW and dX legs rode the
-// same matmul before and after). The bit-law probe in
-// tests/nnmig/probes holds the shape — and the transpose(dY) x ones
-// twin — against the direct column sums and the four-lane window walk
-// bitwise, on signed zeros, infinities, subnormals and NaNs.
+// same matmul before and after). The bits' law, in plain words: the
+// ones-product cell runs the direct column sums' own operations in the
+// same ascending order (matmul accumulates every cell in k order from
+// +0.0, per product.rho's documented law), so the two answer identical
+// bits for every input — signed zeros, infinities, subnormals and NaNs
+// included — and lab/results/numerics-census.json's exactness law is the
+// standing whole-call check.
 fn denseBackwardImpl(
   input: Matrix,
   weights: Matrix,

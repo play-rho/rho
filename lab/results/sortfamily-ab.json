@@ -18,10 +18,10 @@
   "platform": "darwin arm64",
   "model": "Apple M4 Pro",
   "cpus": 12,
-  "ram": "24 GiB, shared with sibling agent lanes",
+  "ram": "24 GiB, shared with sibling jobs",
   "load_1m_start": 11.565,
   "load_1m_end": 17.446,
-  "load_note": "parallel agent lanes share this machine; absolute walls are provisional, the within-row ratios (same interleaved window) are the claims"
+  "load_note": "sibling jobs share this machine; absolute walls are provisional, the within-row ratios (same interleaved window) are the claims"
  },
  "protocol": {
   "warmups": 3,

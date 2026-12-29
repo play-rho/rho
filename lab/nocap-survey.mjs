@@ -426,7 +426,7 @@ async function main() {
       load_1m_start: round2(osMod.loadavg()[0]),
       load_1m_end: round2(osMod.loadavg()[0]),
       load_label:
-        "measured while the orchestrator runs parallel agent lanes on this machine — relative A/B only (both columns interleaved in the same rounds); absolute walls are NOT quiet-window numbers",
+        "measured while the orchestrator runs sibling jobs on this machine — relative A/B only (both columns interleaved in the same rounds); absolute walls are NOT quiet-window numbers",
     },
     method: {
       timing:

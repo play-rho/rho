@@ -1,5 +1,5 @@
 {
- "record": "gate 3's walls re-take (lane gate3): lab/bench-run.mjs re-measured over its standard corpus on the post-memdiet/post-widelit/post-arraycure gate tree 6f86e8e6c - the memdiet scalar-temp pool, the wide-literal group literals and the arraycure group-slot cure all moved compile behavior, so the bench driver's compile walls deserve a fresh dated record; the box carried sibling lanes the whole session, so every number is a loaded-era floor, the gated quiet re-take refused by name, and nothing here is promotable to a quiet band",
+ "record": "gate 3's walls re-take: lab/bench-run.mjs re-measured over its standard corpus on the post-memdiet/post-widelit/post-arraycure gate tree 6f86e8e6c - the memdiet scalar-temp pool, the wide-literal group literals and the arraycure group-slot cure all moved compile behavior, so the bench driver's compile walls deserve a fresh dated record; the box carried sibling jobs the whole session, so every number is a loaded-era floor, the gated quiet re-take refused by name, and nothing here is promotable to a quiet band",
  "hypothesis": "the compile levers merged since gate 2 (memdiet's reusable-scalar-temp pool, widelit's group-slot literals, arraycure's groupInit cure) change compile walls; the bench corpus's three tiny kernels sit far below where those levers act, so the expectation was flat walls here and a named refusal from the instrument that could answer the question at scale (lab/walls-retake.mjs's quiet gate) - both readings landed as expected",
  "date": "2026-12-27T17:00:14Z",
  "machine_detail": {
@@ -10,7 +10,7 @@
   "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)"
  },
  "taken_under_load": {
-  "session": "three sibling lanes (rhoadd slices, watchreg, idiomsweep) compiled and tested in sibling worktrees through the whole gate; the fast suite's per-file leg ended at load 36.74, claimcheck ran at 16:59Z, the bench window read 1m 6.23 / 5m 20.59 / 15m 15.78 - above the recipe's quiet bar throughout, under the saturation bar",
+  "session": "three sibling jobs (rhoadd slices, watchreg, idiomsweep) compiled and tested in sibling worktrees through the whole gate; the fast suite's per-file leg ended at load 36.74, claimcheck ran at 16:59Z, the bench window read 1m 6.23 / 5m 20.59 / 15m 15.78 - above the recipe's quiet bar throughout, under the saturation bar",
   "loads_observed_load1m": {
    "fast_suite_close": "36.74",
    "claimcheck": "~19-20",
@@ -52,7 +52,7 @@
   "command": "node lab/walls-retake.mjs --gate",
   "exit": 2,
   "line": "machine not quiet (calibration 0.89x, load 4.90) - the guard's band is 2.50x (wall-pins.ts) and the recipe's quiet bar is load < 1.50 (notes/wall-measurement-recipe.md); nothing was written",
-  "reading": "the compile-scaling walls re-take (the instrument sized for the memdiet/widelit/arraycure levers - big-match@20000, wide-struct@4000 and the rest) cannot run honestly on this box while the sibling lanes hold it; the refusal is the named skip this record answers for, and the gated run belongs to a quiet window on a post-watchreg tree, where the budget registry makes concurrent lanes survivable"
+  "reading": "the compile-scaling walls re-take (the instrument sized for the memdiet/widelit/arraycure levers - big-match@20000, wide-struct@4000 and the rest) cannot run honestly on this box while the sibling jobs hold it; the refusal is the named skip this record answers for, and the gated run belongs to a quiet window on a post-watchreg tree, where the budget registry makes concurrent work survivable"
  },
  "scope_note": "the bench corpus is the three lab/kernels/bench examples the driver defines; its compile walls (1.19-2.08 ms) sit orders of magnitude below the fixtures where the pooled match-chain temps (256-arm gate) and the group-slot literal cure act, so flatness here neither confirms nor denies a wall shift at scale - the ledger's gated quiet run owns that question",
  "reading": "the three bench kernels compile at 1.19/2.08/1.39 ms and run clean (results exact, zero live objects) on the gate tree; wasmtime columns answer with 40.0.0 on PATH; the quiet re-take refused by name and nothing was written by it - the walls question at compile-scaling size stays open for a quiet window, and this record is the dated loaded-era floor for the tiny-kernel corpus"

@@ -1,7 +1,7 @@
 {
  "date": "2026-12-24",
  "lever": "optsurvey-2026-12-24 finding #1 (HIGH): every rho invocation paid the compiler-module load (measured 52-90 ms in-process) even on cache hits, because cli.ts and the modules it imports took @play-rho/compiler's whole pipeline as a static value import. The lever: a light constants entry (@play-rho/compiler/constants), a light run/instantiate face (@play-rho/compiler/host), light-subpath imports in the CLI's bootstrap modules (cache/manifest/help/reporters/wasi/glue/report), doc.js/watch.js loaded only on their arms, and the pipeline itself taken through a lazy import() on the paths that actually compile \u2014 the build/check/fmt/lint/doc/bench/package arms, a cache miss (probe-first rhoCacheLookup beside rhoCachedProjectCompile), a run's bypassing shapes and its trap report. rho --version, --help, --explain, the warm cache arms and every error/usage path stay off the pipeline entirely; the `rho test` worker lane inherits the shape through cli.js.",
- "base": "the pre-change binaries, snapshotted at this lane's base (master fb9249fd3) into the before root and resolved through a shadow node_modules, measured in the same session as the post-change binaries",
+ "base": "the pre-change binaries, snapshotted at the pre-change commit (master fb9249fd3) into the before root and resolved through a shadow node_modules, measured in the same session as the post-change binaries",
  "post": "the live worktree's built dist (lane-perfcli)",
  "machine": {
   "node": "v26.15.0",

@@ -15,7 +15,7 @@
  * The A/B is intra-compiler: scalar spelling versus hand-SIMD spelling of the
  * same kernel, both compiled once up front, run interleaved so both sides
  * sample the same machine-load window. Only within-record ratios are claims
- * (the machine runs many lanes concurrently; every absolute wall is
+ * (the machine carries many concurrent jobs; every absolute wall is
  * provisional under its load). Validity law per config: stdout equality
  * across the two spellings on both engines — f32 add/mul are per-lane IEEE
  * (each element's op is the same IEEE op in the same order), i32 and byte
@@ -336,7 +336,7 @@ ${fillB}
 
 const kernelSource = MODE === "autovec" ? autovecKernelSource : MODE === "reduce" ? reduceKernelSource : handKernelSource;
 
-// The offset spelling (the perfwin lane's recognizer legs + A/B): ONE scalar
+// The offset spelling (the recognizer legs + A/B): ONE scalar
 // source per config — the windowed walk the offset admission widens
 // (`c[b0 + j] = ...` over a loop-invariant base) — compiled twice by this
 // compiler: the default build (the pass fires) is the "simd" arm, the
@@ -532,7 +532,7 @@ const OFFSET_CONFIGS = [
   { name: "gemmf64-512", shape: "gemmf64", n: 512, reps: 12 },
 ];
 
-// The fixed-array spelling (the perfopt lane's rank-8 lever, the coverage
+// The fixed-array spelling (the rank-8 lever, the coverage
 // extension's owed lever): ONE scalar source per config — the frame-slot dispatch loop over
 // `[f32; 16]`-class locals — compiled twice by this compiler: the default
 // build (the pass full-widens the loop into straight-line windows over the
@@ -1239,14 +1239,14 @@ if (calibration !== undefined) {
 
 const record = {
   date: new Date().toISOString().slice(0, 10),
-  machine: "M4 Pro (macOS, arm64), 10 lanes concurrent — walls provisional, ratios within-record only",
+  machine: "M4 Pro (macOS, arm64), 10 concurrent jobs — walls provisional, ratios within-record only",
   node: process.version,
   wasmtime: typeof wt === "object" && wt.wasmtime ? wt.wasmtime : undefined,
   wasmtime_startup_ms: record_startup,
   method: MODE === "fixed"
     ? `lab/vec-ab.mjs --mode=fixed — the fixed-array windows' recognizer legs + A/B (the perfopt lane's rank-8 lever, the coverage extension's owed lever): ONE scalar source per config — the frame-slot dispatch loop over a [f32; 16]-class local (hand-indexed maps/reductions/chains, the i32 xor and i64 shift families, the f64x2 width-2 family, the for..in spelling through the loop variable's copy chain) — compiled twice by this compiler, the default build (the pass full-widens the loop into straight-line windows over the frame slots: per window, step member groupGets assembled by splat + replace-lane, the body's lane ops, lane extracts + groupSets; the original loop re-based as the scalar tail) against the features:[] build (the tier off, the plain dispatch loop); the compile-side recognizer legs assert the differential (v128 assembly work on the fired arm, none under the off build — a frame-slot receiver has no memory window and so no rho_simd_* call — and the owed no-go refusals, the N > 16 loop snapshot and the heap struct's inline field, name unsupported call with no v128 work); V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run, stdout bit-equality enforced (same source both arms — a divergence is the pass breaking exactness); wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base (off-build fill + checksum only) timed as a third interleaved side gives the kernel-only ratio; the fixed-array kernels are SMALL (one 16-element pass per rep), so the loop-entry and checksum overhead rides both arms equally and the whole-spawn ratio is the conservative reading`
     : MODE === "offset"
-    ? `lab/vec-ab.mjs --mode=offset — the offset windows' recognizer legs + A/B (the perfwin lane): ONE scalar source per config — the windowed walk over a loop-invariant base (axpy/add/dot offsets at n+8 in 2M-cell arrays; the gemm i-k-j inner walk c[oBase+j] += v * b[bBase+j] over a parameter bound at n=512) — compiled twice by this compiler, the default build (the offset admission fires) against the features:[] build (the tier off, the plain scalar loop); the compile-side recognizer legs assert the differential (window calls on the fired arm, none under the off build, and the misaligned-const-pair and rebound-base refusals carry none and name their reason); V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run, stdout bit-equality enforced (same source both arms — a divergence is the pass breaking exactness); wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base (off-build fill + checksum only) timed as a third interleaved side gives the kernel-only ratio`
+    ? `lab/vec-ab.mjs --mode=offset — the offset windows' recognizer legs + A/B: ONE scalar source per config — the windowed walk over a loop-invariant base (axpy/add/dot offsets at n+8 in 2M-cell arrays; the gemm i-k-j inner walk c[oBase+j] += v * b[bBase+j] over a parameter bound at n=512) — compiled twice by this compiler, the default build (the offset admission fires) against the features:[] build (the tier off, the plain scalar loop); the compile-side recognizer legs assert the differential (window calls on the fired arm, none under the off build, and the misaligned-const-pair and rebound-base refusals carry none and name their reason); V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run, stdout bit-equality enforced (same source both arms — a divergence is the pass breaking exactness); wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base (off-build fill + checksum only) timed as a third interleaved side gives the kernel-only ratio`
     : MODE === "reduce"
     ? `lab/vec-ab.mjs --mode=reduce — the two-lane reduction families' recognizer legs + A/B (the exact-order chain over the f64x2/i64x2 windows): ONE scalar source per config — the sum/dot fold over Array[f64]/Array[i64] at n=2M and n=256 — compiled twice by this compiler, the len-bound spelling (the counting shape the pass fires on; the reduction rides the two-lane extract chain, the image's lanes chained onto the accumulator in the scalar order) against the const-bound spelling (refused, stays scalar); the compile-side recognizer legs assert the differential (window calls on the fired arm, none under the refused spelling); V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run, stdout bit-equality enforced (same source both arms — a divergence is the extract chain breaking the exact-order law, the reduced VALUE must be bit-identical); wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base (fill + checksum only) timed as a third interleaved side gives the kernel-only ratio`
     : MODE === "autovec"
@@ -1315,7 +1315,7 @@ if (MODE === "fixed") {
     per_config_ratio_wasmtime: Object.fromEntries(ratios.filter((r) => r.wt !== undefined).map((r) => [r.name, r.wt])),
     worst_v8: { name: worst.name, ratio: round3(worst.v8) },
     best_v8: { name: best.name, ratio: round3(best.v8) },
-    reading: "min-of-rounds simd/scalar per config (same source, both arms; a ratio below 1.0 is the widening winning); absolute walls are floors under the sibling lanes' load",
+    reading: "min-of-rounds simd/scalar per config (same source, both arms; a ratio below 1.0 is the widening winning); absolute walls are floors under the sibling jobs' load",
   };
 } else {
   record.summary = {
