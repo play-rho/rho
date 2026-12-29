@@ -8583,6 +8583,9 @@ function fail(label, seed, mode, src, why) {
   const failCap = parseInt(process.env.FUZZ_FAIL_CAP || "10", 10);
   if (failures > failCap) {
     console.error("too many failures; stopping");
+    // The cap-stop is a red window too: the tally rides the early exit, so
+    // the family counts and the seeds consumed survive here as well.
+    console.error(`FUZZ TALLY — ${summaryTally()}, ${((Date.now() - t0) / 1000) | 0}s`);
     process.exit(1);
   }
 }
@@ -9141,13 +9144,12 @@ async function fuzzSeed(r, seed, mode, label) {
   }
 }
 
-const fmtSummary = `formatter: ${fmtChecked} structural, semantic oracle ${fmtSemCompared} compared / ${fmtSemSkipped} skipped (unchanged ${fmtSkip.unchanged}, no runnable main ${fmtSkip.noRunnableMain}, worker-isolated ${fmtSkip.workerIsolated}, multi-file ${fmtSkip.multiFile}, quarantined ${fmtSkip.quarantined})`;
-const familySummary = `families: manifest ${familyCounts.manifestAccepted} accepted / ${familyCounts.manifestRefused} refused (${familyCounts.manifestMutated} mutated, ${familyCounts.manifestDifferential} differential, ${familyCounts.manifestCompiled} compiled), surface ${familyCounts.surfaceRuns} runs + ${familyCounts.surfaceOomShapes} oom shapes, supply ${familyCounts.supplyReplays} replays + ${familyCounts.supplyLies} lies, routes ${familyCounts.routesAccepted} accepted / ${familyCounts.routesRefused} refused (${familyCounts.routesKeywordPins} keyword pins, ${familyCounts.routesGhostRefused} ghost refusals, ${familyCounts.routesCompiled} compiled, ${familyCounts.routesMutatedMiss} mutated entry misses, ${familyCounts.routesMutatedRefused} mutated refusals), fmtgen ${familyCounts.fmtgenCases} cases + ${familyCounts.fmtgenParsePins} parse pins, smap ${familyCounts.smapMaps} maps / ${familyCounts.smapEntries} entries (${familyCounts.smapEqualities} file-set equalities, ${familyCounts.smapEmbedded} embedded decodes, ${familyCounts.smapDeterministic} determinism pins, ${familyCounts.smapSkips} skips)`;
-const trapNames = { 1: "OOB", 2: "OOM", 3: "DIV", 4: "DEPTH", 5: "ASSERT" };
-const trappedTotal = Object.values(runTrapped).reduce((a, b) => a + b, 0);
-const trapSummary = trappedTotal === 0
-  ? ""
-  : `, ${trappedTotal} trapped runs abandoned (${Object.entries(runTrapped).map(([k, v]) => `${trapNames[k] ?? "?"}=${v}`).join(" ")})`;
+// The window's tally, built from the live counters so both summary paths —
+// and the fail-cap's early stop — print the same figures. A red window must
+// carry the per-family counts and the seeds-consumed count exactly as a
+// green one does: the campaign's authoritative family numbers ride the
+// window's own summary, and a post-cure replay is compared like-for-like
+// against the red window's tally, not reconstructed from its fail dumps.
 // A quarantined seed is a finding to preserve, never an ordinary trap or a
 // legal engine boundary: every breach prints its own line, lands its record
 // in tools/fuzz-quarantine/, and is named in the summary. The window's exit
@@ -9156,10 +9158,22 @@ const trapSummary = trappedTotal === 0
 // supervisor moves past the last started seed; reding every ordinary
 // full-mix window on a contained, separately-tracked engine class would
 // hide the compiler's own failures behind the watchdog.
-const quarantineSummary = quarantined === 0
-  ? ""
-  : `, ${quarantined} quarantined (memory ${quarantineReasons.memory ?? 0}, timeout ${quarantineReasons.timeout ?? 0})`;
+function quarantineTally() {
+  return quarantined === 0
+    ? ""
+    : `, ${quarantined} quarantined (memory ${quarantineReasons.memory ?? 0}, timeout ${quarantineReasons.timeout ?? 0})`;
+}
+function summaryTally() {
+  const fmtSummary = `formatter: ${fmtChecked} structural, semantic oracle ${fmtSemCompared} compared / ${fmtSemSkipped} skipped (unchanged ${fmtSkip.unchanged}, no runnable main ${fmtSkip.noRunnableMain}, worker-isolated ${fmtSkip.workerIsolated}, multi-file ${fmtSkip.multiFile}, quarantined ${fmtSkip.quarantined})`;
+  const familySummary = `families: manifest ${familyCounts.manifestAccepted} accepted / ${familyCounts.manifestRefused} refused (${familyCounts.manifestMutated} mutated, ${familyCounts.manifestDifferential} differential, ${familyCounts.manifestCompiled} compiled), surface ${familyCounts.surfaceRuns} runs + ${familyCounts.surfaceOomShapes} oom shapes, supply ${familyCounts.supplyReplays} replays + ${familyCounts.supplyLies} lies, routes ${familyCounts.routesAccepted} accepted / ${familyCounts.routesRefused} refused (${familyCounts.routesKeywordPins} keyword pins, ${familyCounts.routesGhostRefused} ghost refusals, ${familyCounts.routesCompiled} compiled, ${familyCounts.routesMutatedMiss} mutated entry misses, ${familyCounts.routesMutatedRefused} mutated refusals), fmtgen ${familyCounts.fmtgenCases} cases + ${familyCounts.fmtgenParsePins} parse pins, smap ${familyCounts.smapMaps} maps / ${familyCounts.smapEntries} entries (${familyCounts.smapEqualities} file-set equalities, ${familyCounts.smapEmbedded} embedded decodes, ${familyCounts.smapDeterministic} determinism pins, ${familyCounts.smapSkips} skips)`;
+  const trapNames = { 1: "OOB", 2: "OOM", 3: "DIV", 4: "DEPTH", 5: "ASSERT" };
+  const trappedTotal = Object.values(runTrapped).reduce((a, b) => a + b, 0);
+  const trapSummary = trappedTotal === 0
+    ? ""
+    : `, ${trappedTotal} trapped runs abandoned (${Object.entries(runTrapped).map(([k, v]) => `${trapNames[k] ?? "?"}=${v}`).join(" ")})`;
+  return `${processed} seeds, ${ranOk} programs executed, ${rejected} cleanly rejected, ${mirrorChecked} mirror-checked, ${runExceeded} non-terminating runs abandoned, ${engineBoundaryHits} engine-boundary refusals${trapSummary}${quarantineTally()}, ${fmtSummary}, ${familySummary}`;
+}
 console.log(failures === 0
-  ? `FUZZ OK — ${processed} seeds, ${ranOk} programs executed, ${rejected} cleanly rejected, ${mirrorChecked} mirror-checked, ${runExceeded} non-terminating runs abandoned, ${engineBoundaryHits} engine-boundary refusals${trapSummary}${quarantineSummary}, ${fmtSummary}, ${familySummary}, ${((Date.now() - t0) / 1000) | 0}s`
-  : `FUZZ FAILED — ${failures} failure(s); see ${failDir}${quarantineSummary}`);
+  ? `FUZZ OK — ${summaryTally()}, ${((Date.now() - t0) / 1000) | 0}s`
+  : `FUZZ FAILED — ${failures} failure(s); see ${failDir}${quarantineTally()}\nFUZZ TALLY — ${summaryTally()}, ${((Date.now() - t0) / 1000) | 0}s`);
 process.exit(failures === 0 ? 0 : 1);

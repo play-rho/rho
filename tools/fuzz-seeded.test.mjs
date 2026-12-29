@@ -42,10 +42,12 @@
  * the harness's own cap — the "watchdog hung?" stall the 2026-12-30
  * campaign hit under load — preserves its per-child watchdog log beside the
  * program dump with the red line naming it (the green window preserves
- * nothing), and a missing watchdog refuses the run outright (exit 125)
- * instead of falling back to an unbounded thread. The real-script leg
- * replays the wide-literal incident seed under the real watchdog where one
- * is landed, and skips with a named reason where it is not.
+ * nothing), a red window prints the same tally a green one does (the seeds
+ * consumed and every family's counts, the fail-cap's early stop included),
+ * and a missing watchdog refuses the run outright (exit 125) instead of
+ * falling back to an unbounded thread. The real-script leg replays the
+ * wide-literal incident seed under the real watchdog where one is landed,
+ * and skips with a named reason where it is not.
  */
 
 import { describe, it, after } from "node:test";
@@ -87,8 +89,9 @@ a watchdog that writes its event log (the same --log contract the real
 runner speaks) and then never comes back, so only the harness's own cap can
 end the child; FUZZ_STUB_BREACH=logwrite writes a normal exit event to the
 log and runs the command, exercising the green path's read-and-remove;
-FUZZ_STUB_COUNT counts every spawn so a test can pin that a killed child is
-never re-spawned."""
+FUZZ_STUB_BREACH=noverdict swallows the command's stdout so the runner
+produces no verdict and the harness fails the seed; FUZZ_STUB_COUNT counts
+every spawn so a test can pin that a killed child is never re-spawned."""
 import os
 import subprocess
 import sys
@@ -128,6 +131,12 @@ def main():
         )
         print(f"[memwatch stub] command killed: {breach} -> exit {code}", file=sys.stderr)
         return code
+    if breach == "noverdict":
+        if not cmd:
+            print("fuzz watchdog stub: no command after --", file=sys.stderr)
+            return 125
+        with open(os.devnull, "w") as devnull:
+            return subprocess.call(cmd, stdout=devnull)
     if not cmd:
         print("fuzz watchdog stub: no command after --", file=sys.stderr)
         return 125
@@ -600,12 +609,13 @@ describe("the fuzz harness's bounded children", () => {
     assert.deepEqual(preservedWatchdogLogs(), [], "a green window never preserves a watchdog log");
   });
 
-  it("a child killed at the harness cap preserves its watchdog log beside the program dump", function () {
+  it("a child killed at the harness cap preserves its watchdog log beside the program dump, and the red window prints its tally", function () {
     // The stall synthesis: a watchdog that never comes back. The cap is
     // max(2x wall, wall+10) — with --run-seconds 1 it fires at 11s, so this
     // leg costs eleven seconds, the price of pinning that a stall reproduces
     // its own evidence (the 2026-12-30 campaign's stall legs lost theirs:
-    // the per-child log rode a temp dir the process wiped at exit).
+    // the per-child log rode a temp dir the process wiped, and the red
+    // window printed no family tally to compare a cure against).
     for (const name of preservedWatchdogLogs()) rmSync(join(FAIL_DIR, name), { force: true });
     const run = fuzzWithEnv(
       { RHO_MEMWATCH: STUB, FUZZ_STUB_BREACH: "hang" },
@@ -623,8 +633,32 @@ describe("the fuzz harness's bounded children", () => {
     assert.match(text, /memwatch stub\] start pid=1 processLimit=512\.0MiB/);
     assert.match(text, /the harness cap \(11s\) SIGKILLed seed 1's bounded child \(mode=stress\)/);
     assert.ok(existsSync(join(FAIL_DIR, "stress-1.rho")), "the program dump sits beside the preserved log");
+    // The tally law on the same red window: the seeds consumed and every
+    // family's counts ride the FAILED summary — the same lines a green
+    // window prints — so a post-cure replay compares like-for-like.
+    assert.match(run.stdout, /FUZZ FAILED — 1 failure\(s\); see /);
+    assert.match(run.stdout, /FUZZ TALLY — 1 seeds, 0 programs executed, 0 cleanly rejected,/);
+    assert.match(run.stdout, /families: manifest 0 accepted \/ 0 refused/);
+    assert.match(run.stdout, /, \d+s$/m);
     // The evidence is durable scratch; the leg cleans up after itself.
     rmSync(named[1], { force: true });
+    rmSync(join(FAIL_DIR, "stress-1.rho"), { force: true });
+  });
+
+  it("the fail-cap's early stop prints the tally too", () => {
+    // The noverdict stub makes the runner produce no verdict — an ordinary
+    // fail() — and FUZZ_FAIL_CAP=0 stops the window on the first one, so the
+    // cap-stop's own exit path is pinned: the tally survives there as well,
+    // not only on the summary the loop falls through to.
+    const run = fuzzWithEnv(
+      { RHO_MEMWATCH: STUB, FUZZ_STUB_BREACH: "noverdict", FUZZ_FAIL_CAP: "0" },
+      "--seeds", "1", "--mode", "stress",
+    );
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stderr, /FUZZ FAIL \[stress seed=1 seed=1\] bounded run failed: the runner produced no verdict/);
+    assert.match(run.stderr, /too many failures; stopping/);
+    assert.match(run.stderr, /FUZZ TALLY — 1 seeds, 0 programs executed/);
+    assert.match(run.stderr, /families: manifest 0 accepted \/ 0 refused/);
     rmSync(join(FAIL_DIR, "stress-1.rho"), { force: true });
   });
 
