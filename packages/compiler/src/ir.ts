@@ -1396,6 +1396,72 @@ interface DebugModuleInfo {
   frames: DebugFrameInfo[];
 }
 
+/**
+ * The instrumented build's step-site spill rows over one function body: the
+ * rows the sites' slot-to-row snapshots name for the frame's spillable
+ * locals — the rows the emitter's spill loads at every park. These are the
+ * step sites' own use set, the law the optimizer's treatments must respect:
+ * a row here may not lose its definition (the DCE may not kill it, a
+ * write-once fold may not defer its store), or the park spills a row nobody
+ * wrote and the panel renders a stale zero where the program computes with
+ * the value.
+ *
+ * A snapshot carries the pairs the conversion stamped (`debugStepRows`);
+ * its rows are the pair values whose key slot is one of the frame's
+ * spillable locals (a binding — the metadata never spills a temporary). A
+ * site whose call carries no pairs (a body the conversion never spelled)
+ * spills the metadata's own rows: the frame's site locals, keyed by the IR
+ * local index. `frames` is the module's `debugInfo.frames` (the lookup is
+ * by function name); absent on bodies without sites, where the set stays
+ * empty and every guard that consults it is inert.
+ */
+/** The spill rows one step-site call names, into `into`: the pairs' values
+ * whose key slot is one of the frame's spillable locals (a binding), or —
+ * on a snapshot without pairs (a body the conversion never spelled) — the
+ * frame's site locals keyed by the IR local index. No-op on a call without
+ * the `debugStep` stamp. */
+export function noteStepSpillRow(
+  call: Extract<IrInstr, { k: "call" }>,
+  fn: Pick<IrFunc, "name" | "locals">,
+  frame: DebugFrameInfo | undefined,
+  into: Set<number>,
+): void {
+  if (call.debugStep === undefined) return;
+  const rows = call.debugStepRows;
+  if (rows !== undefined) {
+    for (let i = 0; i + 1 < rows.length; i += 2) {
+      if (!fn.locals[rows[i]!]?.isTemp) into.add(rows[i + 1]!);
+    }
+  } else {
+    const site = frame?.steps[call.debugStep];
+    if (site !== undefined) for (const l of site.locals) into.add(l.local);
+  }
+}
+
+export function stepSpillRowSet(
+  fn: Pick<IrFunc, "name" | "locals" | "body">,
+  frames: DebugFrameInfo[] | undefined,
+  into: Set<number> = new Set(),
+): Set<number> {
+  const frame = frames?.find((f) => f.name === fn.name);
+  // The explicit frame stack, the deep-match law every body walk here
+  // carries: a recursive descent overflows the compiler stack on a wide
+  // match chain's nesting.
+  const work: IrInstr[][] = [fn.body];
+  while (work.length > 0) {
+    for (const instr of work.pop()!) {
+      if (instr.k === "call") noteStepSpillRow(instr, fn, frame, into);
+      else if (instr.k === "if") work.push(instr.then, instr.else);
+      else if (instr.k === "switch") {
+        for (const c of instr.cases) work.push(c.body);
+        work.push(instr.fallback);
+      } else if (instr.k === "while") work.push(instr.condInstrs, instr.body);
+      else if (instr.k === "blockScope") work.push(instr.body);
+    }
+  }
+  return into;
+}
+
 /** One statement site of a coverage build: its source span (composite
  * coordinates, the same offsets the `debugInfo` steps and the diagnostics
  * carry). Slot i of the counter region counts executions of the statement

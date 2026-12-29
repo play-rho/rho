@@ -1254,9 +1254,9 @@ interface Frame {
  * scan the module walk always applied, so a bailed function pays exactly
  * what the legacy pipeline pays it — no more, no less.
  */
-export function propagateConstantsInFunc(fn: IrFunc, result: ConstPropResult): void {
+export function propagateConstantsInFunc(fn: IrFunc, result: ConstPropResult, spillRows?: Set<number>): void {
   if (!hasConstpropWork(fn)) return; // nothing bindable, foldable or CSE-able
-  propagateFunc(fn, result);
+  propagateFunc(fn, result, spillRows);
 }
 
 /**
@@ -1286,7 +1286,7 @@ function hasConstpropWork(fn: IrFunc): boolean {
   return found;
 }
 
-function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
+function propagateFunc(fn: IrFunc, result: ConstPropResult, spillRows?: Set<number>): void {
   /**
    * Orphaned operand locals: seeds for the bounded dead-binding cleanup at
    * the end of the pass. A fold or a CSE rewrite takes the last reader away
@@ -1994,7 +1994,7 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
     bindAfter(job, job.instrs[pos]!);
   }
 
-  if (seeds.size > 0) cleanupOrphans(fn, seeds);
+  if (seeds.size > 0) cleanupOrphans(fn, seeds, spillRows);
 }
 
 /**
@@ -2009,7 +2009,12 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
  * construction, and every read count is taken over the CURRENT body, so a
  * local read anywhere (another site, another block) keeps its producer.
  */
-function cleanupOrphans(fn: IrFunc, seeds: Set<number>): void {
+/** Shared empty spill-row set for the bodies without step sites: one frozen
+ * Set, never written, serves every miss (the per-function alloc the optional
+ * parameter would otherwise churn). */
+const EMPTY_SPILL_ROWS: Set<number> = new Set();
+
+function cleanupOrphans(fn: IrFunc, seeds: Set<number>, spillRows?: Set<number>): void {
   // Function-wide write counts: only write-once producers are removable.
   const writes: number[] = [];
   const producers = new Map<number, { instr: IrInstr; list: IrInstr[] }>();
@@ -2025,6 +2030,13 @@ function cleanupOrphans(fn: IrFunc, seeds: Set<number>): void {
     if (writes[dst] === 1) producers.set(dst, { instr, list });
     else producers.delete(dst);
   });
+
+  // The instrumented build's step sites are readers too: each site's spill
+  // loads the rows its snapshot names at the park, so a producer whose row
+  // a site names keeps its write (the spill's reads are uses the cleanup
+  // must respect — see stepSpillRowSet). Undefined on bodies without
+  // sites, where nothing changes.
+  const siteReads = spillRows ?? EMPTY_SPILL_ROWS;
 
   // Reads over the CURRENT body (the rewritten instructions are gone), with
   // the complete read enumeration coalesce.ts established.
@@ -2124,6 +2136,7 @@ function cleanupOrphans(fn: IrFunc, seeds: Set<number>): void {
         break;
     }
   });
+  for (const row of siteReads) note(row);
 
   const removable = (instr: IrInstr): boolean =>
     instr.k === "const" || instr.k === "loadLocal" || instr.k === "storeLocal";

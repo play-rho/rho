@@ -296,6 +296,19 @@ export interface OirFunc {
   idom: Map<number, OirBlock>;
   /** Dominator-tree children, keyed by block id. */
   domChildren: Map<number, OirBlock[]>;
+  /**
+   * The instrumented build's step-site spill rows: the rows the sites'
+   * slot-to-row snapshots name for the frame's spillable locals (the
+   * bindings — the metadata's non-temp slots), collected while the
+   * conversion stamped the pairs. The optimizer's treatments read this as
+   * the step sites' own use set — the spill each site spells reads these
+   * rows at the park, so a row here may not lose its definition (the
+   * DCE/GVN may not kill it, the legalizer's carrier re-homing may not
+   * retarget it, the emitter's write-once folds may not defer its store).
+   * Absent on every body without step sites — every release build — so
+   * the guards that consult it are inert there.
+   */
+  stepSpillRows?: Set<number>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -833,6 +846,9 @@ class Builder {
   private iid = 0;
   private fresh = 0;
   private stack: Frame[] = [];
+  /** The step sites' spill rows, collected while the site calls' snapshots
+   * stamp (see OirFunc.stepSpillRows). Undefined until the first site. */
+  stepSpillRows: Set<number> | undefined = undefined;
 
   constructor(
     readonly slotTypes: Map<number, IrLocal>,
@@ -1675,6 +1691,18 @@ class Builder {
             }
           }
           pushed.debugStepRows = pairs;
+          // The spill rows the emitter will read at this park: the pairs'
+          // rows whose key slot is one of the frame's spillable locals (a
+          // binding — the metadata never spills a temporary). The
+          // optimizer's treatments read the set as the step sites' own
+          // use set: a row here must keep its definition above the park
+          // (see OirFunc.stepSpillRows).
+          const named = (this.stepSpillRows ??= new Set());
+          for (let i = 0; i + 1 < pairs.length; i += 2) {
+            const key = this.slotTypes.get(pairs[i]!);
+            if (key === undefined || key.isTemp) continue;
+            named.add(pairs[i + 1]!);
+          }
         }
         // The call consumes its heap arguments (the balancer's model:
         // `borrowArgs` borrows them all, `borrowRecv` borrows only the
@@ -2448,6 +2476,7 @@ export function lowerToOir(func: Pick<IrFunc, "params" | "locals" | "body"> & Pa
     locals: func.locals,
     idom: b.idom,
     domChildren: b.domChildren,
+    ...(b.stepSpillRows !== undefined ? { stepSpillRows: b.stepSpillRows } : {}),
   };
 }
 

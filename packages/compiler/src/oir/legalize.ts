@@ -1326,7 +1326,7 @@ function condReadsOf(edge: OirEdge): Set<number> | undefined {
   return reads;
 }
 
-function tryDirectStore(edge: OirEdge, p: OirValue, arg: OirValue): boolean {
+function tryDirectStore(edge: OirEdge, p: OirValue, arg: OirValue, spillRows: Set<number> | undefined): boolean {
   if (edge.flow !== "latch" && edge.flow !== "fall") return false;
   if (p.heap || arg.heap) return false;
   // The condition-scoped law: only a row the loop's own condition names
@@ -1340,6 +1340,14 @@ function tryDirectStore(edge: OirEdge, p: OirValue, arg: OirValue): boolean {
   if (def.block !== edge.pred) return false;
   if (!patchableDst(def.raw)) return false;
   if (!handOffSpanClean(edge, p, arg, def)) return false;
+  // The instrumented build's step sites: the patch retargets the def's own
+  // row to the carrier's, leaving the old row written nowhere — and a site
+  // whose snapshot names that row spills it at the park (the panel reading
+  // the stale zero instead of the induction's value). A named row keeps
+  // the plain edge-store spelling: the def stays on its own row above the
+  // park, the carrier takes the value at the edge. Release bodies carry no
+  // sites, so the set is absent and the guard never fires.
+  if (spillRows !== undefined && spillRows.has(arg.slot)) return false;
   arg.slot = p.slot;
   return true;
 }
@@ -1633,7 +1641,7 @@ function matBlockInto(
       const p = t0.edge.succ.params[i]!;
       const arg = t0.edge.args[i]!;
       if (arg === p) continue;
-      if (tryDirectStore(t0.edge, p, arg)) continue;
+      if (tryDirectStore(t0.edge, p, arg, oir.stepSpillRows)) continue;
       const earlyHit = tryEarlyStore(t0.edge, p, arg);
       if (earlyHit !== undefined) {
         early.push({ after: earlyHit.def, store: earlyHit.store });

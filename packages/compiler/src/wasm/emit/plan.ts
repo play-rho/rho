@@ -1,7 +1,7 @@
 // The function plan: the inline-access decisions, const-use, ride and fold sets planFunc computes before emission.
 
 import { BYTE_SLOT, F64_SLOT, HALF_SLOT, SlotWidth, WIDE_SLOT, WORD_SLOT } from "./collections.js";
-import { IrBinOp, IrFunc, IrInstr, isOverflowCheckedBinop } from "../../ir.js";
+import { IrBinOp, IrFunc, IrInstr, isOverflowCheckedBinop, noteStepSpillRow } from "../../ir.js";
 import { ScalarMemForm, SCALAR_MEM_METHODS, scalarMemFormWidth } from "../../checker/surfaces.js";
 import { SimdLanes, groupTypeMembers, isGroupType } from "../../types.js";
 import { chainSpanNeutral, instrReadLocals, instrReadsLocal, isSaturatedNarrowCast, isInvertibleComparison, producerDst, writesLocal } from "./plan-chain.js";
@@ -599,6 +599,15 @@ export function planFunc(fn: IrFunc): FnPlan {
   // Wasm values of i32 `const` temps (fresh, single-write locals); feeds the
   // heap-flag resolution of the element-access decisions.
   const constValues: (number | undefined)[] = [];
+  // The instrumented build's step-site spill rows: the rows the sites'
+  // snapshots name for the frame's spillable locals — collected during the
+  // note scan below (the call case), so no extra body walk rides the plan.
+  // The fold families that follow refuse every claim that would leave a
+  // named row's producer unwritten — the site's spill reads the row at the
+  // park, so the deferral is a debugger lie. Empty on every release body
+  // (no step sites), so the guards are inert there.
+  const namedRows = new Set<number>();
+  const stepFrame = debugStepEmit?.frames.get(fn.name);
   const lists: IrInstr[][] = [];
 
   const noteRead = (i: number): void => {
@@ -741,6 +750,15 @@ export function planFunc(fn: IrFunc): FnPlan {
       case "call":
         for (const arg of instr.args) noteRead(arg);
         if (instr.dst !== undefined) noteWrite(instr.dst, undefined);
+        // The instrumented build's step sites: the rows their snapshots name
+        // for the frame's spillable locals are reads the plan must respect —
+        // the spill each site spells loads these rows at the park, so a
+        // write-once fold that defers or skips the row's producer leaves the
+        // park spilling a row nobody wrote (the panel rendering a stale
+        // zero). Collected here, during this first scan, so every fold
+        // family below consults the complete set and no release body pays a
+        // second walk for it.
+        noteStepSpillRow(instr, fn, stepFrame, namedRows);
         break;
       case "callIndirect":
         noteRead(instr.callee);
@@ -1012,6 +1030,9 @@ export function planFunc(fn: IrFunc): FnPlan {
       if (!holdsThroughStore(vProd.src)) continue;
       const srcLocal = fn.locals[vProd.src]!;
       if (srcLocal.heap || fn.locals[vProd.src]!.wasm === "none") continue;
+      // A step-site spill row keeps its cast: the skipped convert never
+      // writes its row, and the site's spill reads the row at the park.
+      if (namedRows.has(value)) continue;
       call.args[2] = vProd.src;
       plan.skipInstr.add(vProd);
       // The mask under the cast: `(x & 255) as byte` — the mask's low byte
@@ -1032,6 +1053,7 @@ export function planFunc(fn: IrFunc): FnPlan {
           const other = constValues[srcProd.lhs] === 255 ? srcProd.rhs : srcProd.lhs;
           const otherLocal = fn.locals[other]!;
           if (!otherLocal.heap && otherLocal.wasm === "i32" && wasmOfHas(other) !== undefined && holdsThroughStore(other)) {
+            if (namedRows.has(vProd.src)) continue;
             call.args[2] = other;
             plan.skipInstr.add(srcProd);
           }
@@ -1115,6 +1137,12 @@ export function planFunc(fn: IrFunc): FnPlan {
       if (local === undefined || local.heap || !local.isTemp || local.wasm === "none" || local.wasm === "v128") continue;
       if (isGroup(dst)) continue;
       if ((reads[dst] ?? 0) !== 1 || (writes[dst] ?? 0) !== 1) continue;
+      // A step-site spill row keeps its const: the inlined bytes emit at the
+      // reader's operand position and the const's own row never stores, so
+      // the site's spill at the park would read a row nobody wrote (the
+      // folded-constant shape's survivor — the panel rendering 0 where the
+      // program computes with the constant).
+      if (namedRows.has(dst)) continue;
       // The lookup answers the scan's old `find` exactly: a `const` reads no
       // operand, so the producer itself can never be the match, and the
       // index keeps the first reading instruction in list order.
@@ -1300,7 +1328,9 @@ export function planFunc(fn: IrFunc): FnPlan {
       // slot is never set, so any link left running would copy it onward.
       // Each link's single reader is the next link (the hop laws) and the
       // last one's is the fold's own consumer, whose push the emit case
-      // replaces — nothing reads the unset slots.
+      // replaces — nothing reads the unset slots. A step-site spill row
+      // keeps its producer: a silenced row reads stale at the park.
+      if (namedRows.has(c1.dst) || carriers.some((mid) => namedRows.has(producerDst(mid)!))) continue;
       plan.skipInstr.add(c1);
       for (const carrier of carriers) plan.skipInstr.add(carrier);
       plan.pairFold.set(c2, { src: x, from: c1.from.name });
@@ -1543,6 +1573,10 @@ export function planFunc(fn: IrFunc): FnPlan {
       }
       if (store === undefined) continue;
       const claimed = chain ?? [head];
+      // A step-site spill row keeps its producer: the repositioned chain's
+      // members never write their rows at their own positions, and a site
+      // whose snapshot names one would spill a row nobody wrote.
+      if (claimed.some((member) => namedRows.has(producerDst(member)!))) continue;
       for (let m = 0; m < claimed.length; m++) {
         const member = claimed[m]!;
         plan.skipInstr.add(member);
@@ -1614,6 +1648,9 @@ export function planFunc(fn: IrFunc): FnPlan {
     if (llocal === undefined || llocal.heap || !llocal.isTemp || llocal.wasm === "none") return false;
     if (isGroup(ldst)) return false;
     if ((reads[ldst] ?? 0) !== 1 || (writes[ldst] ?? 0) !== 1) return false;
+    // A step-site spill row keeps its set: the link's deferred set would
+    // leave the row unwritten at the park (see namedRows).
+    if (namedRows.has(ldst)) return false;
     if (isSaturatedNarrowCast(mid)) return false;
     if (mid.k === "binop" || mid.k === "unop" || mid.k === "convert" || mid.k === "reinterpret" || mid.k === "convertInt" || mid.k === "enumTag" || mid.k === "loadField" || mid.k === "loadPayload") {
       return true;
@@ -1638,6 +1675,11 @@ export function planFunc(fn: IrFunc): FnPlan {
       if (local.heap || !local.isTemp || local.wasm === "none") continue;
       if (isGroup(dst)) continue; // a group value never rides the operand stack as one unit
       if ((reads[dst] ?? 0) !== 1 || (writes[dst] ?? 0) !== 1) continue;
+      // A step-site spill row keeps its set: the deferred set would leave
+      // the row unwritten, and the site's spill at the park reads the row
+      // (the class-B lag: the assignment's value rode past the park on the
+      // operand stack while the shadow slot kept the previous statement's).
+      if (namedRows.has(dst)) continue;
       if (isSaturatedNarrowCast(producer)) continue;
       if (!producerEmits(producer)) continue;
       // A word-slot get whose dup branch re-reads dst keeps its set.
@@ -1829,7 +1871,9 @@ export function planFunc(fn: IrFunc): FnPlan {
       if (flagLocal === undefined || (reads[flagLocal] ?? 0) !== 1) continue;
       for (const mid of instrs) {
         if (mid.k === "const" && mid.dst === flagLocal) {
-          plan.skipInstr.add(mid);
+          // A step-site spill row keeps its const (the row the site's
+          // snapshot names for a binding read at the park).
+          if (!namedRows.has(mid.dst)) plan.skipInstr.add(mid);
           break;
         }
       }
@@ -1880,6 +1924,9 @@ export function planFunc(fn: IrFunc): FnPlan {
           emits = true;
       }
       if (!emits) continue;
+      // A step-site spill row keeps its set (the row the site's snapshot
+      // names must hold its value at the park).
+      if (namedRows.has(loop.cond)) continue;
       plan.condFold.add(loop);
       plan.deferSet.add(producer);
       // The inverted comparison: `br_if` consumes the negated compare
@@ -1972,6 +2019,9 @@ export function planFunc(fn: IrFunc): FnPlan {
           emits = true;
       }
       if (!emits) continue;
+      // A step-site spill row keeps its set: the diet's deferred set leaves
+      // the row unwritten, and the site's spill at the park reads the row.
+      if (namedRows.has(operand)) continue;
       plan.deferSet.add(producer);
       const entries = plan.skipGet.get(consumer) ?? [];
       entries.push({ producer, local: operand, second: false });
@@ -2093,6 +2143,11 @@ export function planFunc(fn: IrFunc): FnPlan {
       ) {
         continue;
       }
+      // A step-site spill row keeps the idiom whole: the fold stops writing
+      // the binding row (both arms' stores fold away) and skips the
+      // comparison's and the zero's rows — any of them named by a site's
+      // snapshot would read stale at the park.
+      if (namedRows.has(store.dst) || namedRows.has(lt.dst) || namedRows.has(zero.dst)) continue;
       plan.zeroExt.add(conv);
       if ((reads[lt.rhs] ?? 0) <= 1) plan.skipInstr.add(zero);
       plan.skipInstr.add(lt);
@@ -2120,6 +2175,9 @@ export function planFunc(fn: IrFunc): FnPlan {
         const consumer = instrs[merge]!;
         if (consumer.k !== "binop") continue;
         const second = consumer.rhs === binding;
+        // The deferred convert leaves its own row unwritten (the value rides
+        // into the consumer) — a site naming that row keeps the plain set.
+        if (namedRows.has(orig)) continue;
         plan.deferSet.add(conv);
         let pairs = plan.skipGet.get(consumer);
         if (pairs === undefined) {
@@ -2258,6 +2316,20 @@ export function planFunc(fn: IrFunc): FnPlan {
         if (!chainSpanNeutral(mid, acc)) break;
       }
       if (tail < 0) continue;
+      // The instrumented build's step sites: between the skipped store and
+      // the tail the acc row holds the PREVIOUS sum while the fresh one
+      // rides the stack — a site inside that window spills the stale row
+      // (the class-B lag, word for word), and any deferred feeder's row the
+      // ride leaves unwritten lies the same way to a site naming it. The
+      // fusion is a release shape; a debug run with a site inside it, or a
+      // member row a site names anywhere, keeps the plain spelling.
+      let siteInRun = false;
+      for (let m = i + 1; m < tail && !siteInRun; m++) {
+        const mid = instrs[m]!;
+        if (mid.k === "call" && mid.debugStep !== undefined) siteInRun = true;
+        else if ((plan.deferSet.has(mid) || plan.skipInstr.has(mid)) && namedRows.has(producerDst(mid)!)) siteInRun = true;
+      }
+      if (siteInRun || namedRows.has(bin.dst) || namedRows.has(nextBin.dst)) continue;
       accSteps.push({ instrs, store, bin, nextBin, tail: instrs[tail]!, acc, accOnRhs: nextBin.rhs === acc, storeAt: i, nextAt: next, tailAt: tail });
     }
   }

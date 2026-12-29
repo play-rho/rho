@@ -29,7 +29,7 @@
  * shrinking bail set must not hide inside "no loop declines").
  */
 
-import type { IrModule } from "../ir.js";
+import { stepSpillRowSet, type IrModule } from "../ir.js";
 import { propagateConstantsInFunc } from "./mirconstprop.js";
 import { lowerToOir, OirBail } from "./form.js";
 import { foldAndGvn } from "./fold.js";
@@ -136,7 +136,16 @@ export function oirConstprop(module: IrModule): OirConstpropResult {
       result.bailReasons[err.reason] = (result.bailReasons[err.reason] ?? 0) + 1;
     }
     if (!converted) {
-      propagateConstantsInFunc(fn, legacy);
+      // The instrumented build's step sites ride the untouched body (a
+      // bailed function was never converted, so its snapshots name the
+      // metadata's own rows) — the MIR treatment's cleanup must respect
+      // them as reads, or an init store whose binding row the site spills
+      // is spliced as unread and the park reads a stale zero.
+      propagateConstantsInFunc(
+        fn,
+        legacy,
+        module.debugInfo !== undefined ? stepSpillRowSet(fn, module.debugInfo.frames) : undefined,
+      );
       result.bailedFuncs++;
     }
   }

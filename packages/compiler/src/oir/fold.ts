@@ -852,8 +852,21 @@ export interface FoldGvnReport {
  * instruction loses that use when the instruction dies.
  */
 function pruneOrphans(oir: OirFunc): void {
+  // The instrumented build's step-site spill rows (oir.stepSpillRows): the
+  // rows the sites' snapshots name for the frame's spillable locals. The
+  // spill each site spells reads these rows at the park — a use the
+  // optimizer must respect — so a named row's definition may not die here
+  // even when every folded read left it: the folded reads rematerialized
+  // their constants at the use sites in OTHER rows, and the site's park
+  // would spill a row nobody writes (the panel rendering 0 where the
+  // program computes with the value). Absent on every release body (no
+  // sites, no snapshots), so the guard is inert there.
+  const spillRows = oir.stepSpillRows;
   const removable = (s: OirInstr): boolean => {
     if (s.dead || s.dst === null || s.dst.heap) return false;
+    if (spillRows !== undefined && (spillRows.has(s.dst.slot) || (s.dst2 !== undefined && spillRows.has(s.dst2.slot)))) {
+      return false;
+    }
     // The integer division and remainder shapes ride the pure key for GVN
     // (a second identical site is unreachable past the first trap) but they
     // are not removable: the FIRST site's trap is observable behavior, and
@@ -1070,7 +1083,11 @@ export function foldAndGvn(oir: OirFunc): FoldGvnReport {
         const key = pureKey(s);
         if (key === undefined) continue;
         const hit = lookup(key, fr.block, fr.exclude);
-        if (hit !== undefined && !handOffs.has(s.dst)) {
+        // A step-site spill row keeps its own def: the site's snapshot names
+        // the row (the row the spill reads at the park), and commoning this
+        // def away would leave the row unwritten — the park spilling a row
+        // nobody writes (see oir.stepSpillRows). Absent on release bodies.
+        if (hit !== undefined && !handOffs.has(s.dst) && oir.stepSpillRows?.has(s.dst.slot) !== true) {
           uses.replace(s.dst, hit);
           s.dead = true;
           report.commoned++;
