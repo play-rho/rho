@@ -1500,13 +1500,17 @@ describe("bounds: interval analysis (condition length reads)", () => {
     assert.ok(!callsOf(sum).includes("rho_array_get_b"), "no checked get left");
   });
 
-  it("a computed condition length (k < a.len() - 1) keeps its checks", () => {
-    // The computed length (`a.len() - 1`) is the named residue: the
-    // substrate's window gate reads the condition's bound side through
-    // `facts.lenRecvOf`, which answers the bare length call, and an
-    // arithmetic fold over it is not spelled yet — the loop refuses whole
-    // and every access keeps its check
-    // (spec/internals/optimization-ir.md's capability accounting).
+  it("a computed condition length one constant below the len word renames (k < a.len() - 1)", () => {
+    // The old residue: the substrate's window gate read the condition's
+    // bound side through `facts.lenRecvOf`, which answers the bare length
+    // call, and an arithmetic fold over it was not spelled — the loop
+    // refused whole. The sliding-window cure spelled the fold: a bound one
+    // constant add/sub below the len word ties the same length, the
+    // distance joining the cap's constant (simd.test.ts's `p < n - 4` is
+    // the shape the cure answers; this twin rides the same
+    // normalization). The proof: `k < len - 1` caps k at len - 2, the read
+    // is in bounds — the runtime companion answers 3 (= 0+1+2, the last
+    // iteration the guard-firing one), leak-free.
     const result = compile(
       `fn main() -> i32 {
         let mut a: Array[i32] = Array.new();
@@ -1519,7 +1523,47 @@ describe("bounds: interval analysis (condition length reads)", () => {
       }`,
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "the computed length refuses the rename");
+    assert.ok(accessNames(result.ir!).every((n) => n.includes("_unchecked")), "the constant distance renames");
+  });
+
+  it("the guard-firing iteration's read answers (k < a.len() - 1 sums 0+1+2)", async () => {
+    const source = `fn main() -> i32 {
+        let mut a: Array[i32] = Array.new();
+        let mut i = 0;
+        while i < 4 { a.push(i); i += 1; }
+        let mut s = 0;
+        let mut k = 0;
+        while k < a.len() - 1 { s += a.get(k); k += 1; }
+        s
+      }`;
+    const ret = await runMain(source);
+    assert.equal(ret, 3);
+    // The renamed build reads clean: the trap record stays unwritten.
+    const compiled = compile(source);
+    assert.equal(compiled.ok, true);
+    const instance = await instantiateRho(compiled.wasm!.slice(), () => {});
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("a computed condition distance (k < a.len() - j, j a parameter) keeps its checks", () => {
+    // The distance must be a constant at the bounds pass's position: a
+    // parameter's value survives as an operand (constprop cannot fold it),
+    // and a fold the tie cannot spell exactly — the cap's constant cannot
+    // carry it — refuses the loop whole. (A `let j = 1` spelling folds to
+    // the constant before this pass and renames, the twin above's shape.)
+    const result = compile(
+      `fn f(j: i32) -> i32 {
+        let mut a: Array[i32] = Array.new();
+        let mut i = 0;
+        while i < 4 { a.push(i); i += 1; }
+        let mut s = 0;
+        let mut k = 0;
+        while k < a.len() - j { s += a.get(k); k += 1; }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "the computed distance refuses the rename");
   });
 
   it("a condition length read over Bytes elides", () => {

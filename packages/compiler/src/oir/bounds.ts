@@ -763,6 +763,49 @@ function analyzeAndRewrite(
     return cur;
   };
 
+  /**
+   * The len word a loop bound sits one constant add/sub below: the sliding
+   * window's `while p < n - 4` spells its cap as the subtraction's own
+   * value, and the tie the cap composes against is the len READ the
+   * subtraction reads — the same length word, four below it. Answers the
+   * len-word value (the call dst the bound's non-constant side chases to,
+   * through copies) and the signed distance (bound = word - k, so a
+   * `p < n + 2` bound answers -2), or undefined when the bound is not this
+   * spelling: the other side must be an exact numeric, and only one
+   * add/sub is crossed — a bound whose distance is itself computed stays
+   * refused.
+   */
+  const lenWordUnder = (boundRoot: OirValue): { word: OirValue; k: number } | undefined => {
+    if (boundRoot.kind !== "instr" || boundRoot.instr === undefined) return undefined;
+    const raw = boundRoot.instr.raw;
+    if (raw.k !== "binop" || (raw.op !== "add" && raw.op !== "sub")) return undefined;
+    if (raw.wasm !== "i32" && raw.wasm !== "i64") return undefined;
+    const a = boundRoot.instr.operands[0];
+    const b = boundRoot.instr.operands[1];
+    if (a === undefined || b === undefined) return undefined;
+    const exactConst = (v: OirValue): number | undefined => {
+      const r = rangeForm(v);
+      if (r === undefined) return undefined;
+      const lo = formNumeric(r.lo);
+      return lo !== undefined && lo === formNumeric(r.hi) ? lo : undefined;
+    };
+    const tied = (v: OirValue): OirValue | undefined => {
+      const root = rootValue(v);
+      return facts.lenRecvOf(root) !== undefined ? root : undefined;
+    };
+    const kb = exactConst(b);
+    if (kb !== undefined) {
+      const word = tied(a);
+      if (word !== undefined) return { word, k: raw.op === "sub" ? kb : -kb };
+    }
+    const ka = exactConst(a);
+    if (ka !== undefined && raw.op === "add") {
+      const word = tied(b);
+      if (word !== undefined) return { word, k: -ka };
+    }
+    return undefined;
+  };
+
   /** The def's home block of a value (undefined for a parameter). */
   const defBlockOf = (v: OirValue): OirBlock | undefined =>
     v.kind === "instr" ? v.instr?.block : undefined;
@@ -1102,6 +1145,9 @@ function analyzeAndRewrite(
     let prelude: PreludeSpec | undefined;
     let lenValue: OirValue | undefined;
     const capAtoms = new Set<OirValue>();
+    /** Per contributor: the cap atom (the len word itself when the bound
+     * sits a constant distance below it) and that distance. */
+    const capSpecs: { atom: OirValue; k: number }[] = [];
     for (let i = 0; i < contributors.length; i++) {
       const c = contributors[i]!;
       if (!c.rec.ascending) return undefined; // descending caps do not compose here yet
@@ -1111,7 +1157,23 @@ function analyzeAndRewrite(
         if (lenValue === undefined) lenValue = len;
         else if (lenValue !== len) return undefined; // the ties must name one length
         capAtoms.add(boundRoot);
+        capSpecs.push({ atom: boundRoot, k: 0 });
         continue;
+      }
+      // The bound a constant step below the len word (the sliding window's
+      // `p < n - 4`): the same tie, the distance joins the cap's constant —
+      // the atom stays the len word itself, so the window gate's
+      // len-minus-index arithmetic still cancels.
+      const under = lenWordUnder(boundRoot);
+      if (under !== undefined) {
+        const underLen = facts.lenRecvOf(under.word);
+        if (underLen !== undefined) {
+          if (lenValue === undefined) lenValue = underLen;
+          else if (lenValue !== underLen) return undefined;
+          capAtoms.add(under.word);
+          capSpecs.push({ atom: under.word, k: under.k });
+          continue;
+        }
       }
       if (contributors.length === 1 && i === contributors.length - 1) {
         prelude = preludeSpecOf(c.loop);
@@ -1137,7 +1199,10 @@ function analyzeAndRewrite(
       // must be stable across the window.
       if (lenValue === undefined || rootValue(lenValue) !== rootValue(site.recv)) return undefined;
       const recvRoot = rootValue(site.recv);
-      const boundBlock = defBlockOf(rootValue(contributors[0]!.rec.bound));
+      // The stability stretch starts at the tie's own def — the len word
+      // when the bound sat a constant below it (its def is the earlier
+      // block, so the walk covers the stretch the subtraction added).
+      const boundBlock = defBlockOf(capSpecs[0]!.atom) ?? defBlockOf(rootValue(contributors[0]!.rec.bound));
       const sink = contributors[contributors.length - 1]!.loop.header;
       const rowSlots = new Set<number>([recvRoot.slot]);
       if (!lengthStable(contributors.map((c) => c.loop), [recvRoot], rowSlots, boundBlock, sink)) return undefined;
@@ -1167,11 +1232,18 @@ function analyzeAndRewrite(
 
     if (prelude === undefined) {
       let hi: Form = formConst(idxForm.const);
-      for (const c of contributors) {
+      for (let i = 0; i < contributors.length; i++) {
+        const c = contributors[i]!;
+        const spec = capSpecs[i]!;
         // The pre-step cap, over the bound's own length value: ascending
         // strict `v <= bound - offset - 1`, inclusive `v <= bound - offset`.
-        const boundRoot = rootValue(c.rec.bound);
-        const cap = formAdd({ atoms: new Map([[boundRoot, 1]]), const: 0 }, formConst(-c.rec.offset - (c.rec.strict ? 1 : 0)));
+        // The bound's own constant distance below the len word (the sliding
+        // window's -4) rides the cap's constant, keeping the atom the len
+        // word itself — the window gate's len-minus-index cancellation.
+        const cap = formAdd(
+          { atoms: new Map([[spec.atom, 1]]), const: 0 },
+          formConst(-spec.k - c.rec.offset - (c.rec.strict ? 1 : 0)),
+        );
         const scaled = formScale(cap, c.coef);
         if (scaled === undefined) return undefined;
         hi = formAdd(hi, scaled);
