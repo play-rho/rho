@@ -149,12 +149,29 @@ describe("numerics: the operation table covers the numeric surface", () => {
         }
       }
       if (row.class === "Accelerated" && !row.pendingArms) {
-        assert.ok(
-          (row.floors ?? []).includes("acceleration") ||
-            (row.floors ?? []).includes("memoryBound") ||
-            (row.floors ?? []).includes("storageConversion"),
-          `${row.id}: an Accelerated row carries neither the acceleration floor, the copy multiple, nor the conversion's own copy band`,
-        );
+        if (row.family === "threads") {
+          // The range-parallel arms (numeric-surface section 20): the
+          // design record holds them to the wired thresholds and the
+          // bit-for-bit equality law over the serial / copy-free /
+          // copying triple, not to floor 2's SIMD-off speedup — no
+          // SIMD-off twin exists for a threads-build arm. The row names
+          // its workload, its census shape and its arm's measured
+          // threshold, and carries pendingTake (measured-ready, the
+          // committed record predates it).
+          assert.ok(row.threadsArms, `${row.id}: the range-parallel arm names no threadsArms workload (section 20's triple)`);
+          assert.ok(
+            Number.isFinite(row.threadsArms.thresholdCells) && row.threadsArms.thresholdCells > 0,
+            `${row.id}: the range-parallel arm names no measured threshold`,
+          );
+          assert.ok(row.pendingTake, `${row.id}: a measured-ready threads row carries no pendingTake marker`);
+        } else {
+          assert.ok(
+            (row.floors ?? []).includes("acceleration") ||
+              (row.floors ?? []).includes("memoryBound") ||
+              (row.floors ?? []).includes("storageConversion"),
+            `${row.id}: an Accelerated row carries neither the acceleration floor, the copy multiple, nor the conversion's own copy band`,
+          );
+        }
       }
     }
   });

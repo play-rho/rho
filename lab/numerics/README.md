@@ -220,33 +220,71 @@ shrinks it; a wave that lands every row deletes it.
 Two markers keep the surface guard honest between takes, both
 machine-checked and both inert once the record carries the rows:
 
-- `pendingArms` (table-threads.mjs) — the threads arms' rows carry
-  their shape and no floors; the census run records them as verdict
-  "unmeasured" (an empty floors block is never a promise verdict),
-  the gate's verdict mode names them, and the renderer prints them as
-  pending lines, never as empty tables.
-- `pendingTake` (the reduction family's rows) — measured-ready rows the
-  committed record predates (the family landed with the 2026-12-30
-  audit lane; the rows piloted on both engines with the checksum law
-  held); the final matrix take carries them, and the surface guard
-  names the gap until then instead of reading staleness.
+- `pendingArms` — a row whose arms have not landed: the census run
+  records it as verdict "unmeasured" (an empty floors block is never a
+  promise verdict), the gate's verdict mode names it, and the renderer
+  prints it as a pending line, never as an empty table. No row carries
+  it today — the threads arms landed and their rows are measured-ready.
+- `pendingTake` (the reduction family's rows, and the threads rows) —
+  measured-ready rows the committed record predates (the reduction
+  family landed with the 2026-12-30 audit lane; the threads rows'
+  census leg landed with the threads lane, both piloted with the
+  checksum law held); the final matrix take carries them, and the
+  surface guard names the gap until then instead of reading staleness.
 
 ## The threads-path rows' shape
 
 `table-threads.mjs` declares the range-parallel arms' census rows
 (the elementwise arm's shared axpy, the reduction arm's
-`sumSharedWorker`/`sumSharedPooled`, the matmul arms'
-`matmulSharedF64`/`matmulSharedF32` — `pendingArms`, no floors). The
-measuring harness is `lab/threads-arms/` today (its record is
-`lab/results/threads-arms.json`): the shared-memory legs need the
-threads build and two workers against one `WebAssembly.Memory`, an
-instantiation shape the census harness's in-process V8 arm and the
-clocked wasmtime arm do not carry. When the arms land, each row takes
-the serial / shared copy-free / copying-pool triple section 20 holds
-(the copying leg's fold order is its own stated checksum), and the
-threshold queries (`sumSharedThreshold`, `matmulSharedThreshold`,
-`axpySharedThreshold`) stay the constant accessors beside the arms,
-never timed operations.
+`sumSharedWorker`/`sumSharedPooled`, the matmul arms
+`matmulSharedF64`/`matmulSharedF32`) as measured-ready rows: the arms
+are landed (the pooled drivers and their worker faces in
+`@rho-libs/kernels` and `@rho-libs/ndarray`), and the census leg
+(`threads-leg.mjs`) measures each family's serial / shared copy-free /
+copying-pool triple at section 20's shapes (elementwise 131072 cells,
+reduction 98304, matmul 2304 output cells — row 48 at the square
+shapes, k = 64). One threads module per family carries all three arms
+(the mode-cell shape lab/threads-arms proved), compiled under
+`features: ["threads", "simd"]` and instantiated in-process against
+one shared `WebAssembly.Memory` with two `node:worker_threads` (the
+CLI pool's shape in miniature, `lab/threads-arms/hostview-worker.mjs`
+the glue); the arms ride the same interleaved calibrated rounds in
+that one process at one rep count — the ratio form every other family
+rides, and the reduction family's two rows ride ONE measured config
+(the family's arms serve both rows).
+
+The exactness law at this leg's own spelling: serial and pooled print
+ONE checksum (the blocked fixed order bit for bit), the copying
+elementwise and matmul maps are association-free and print the same,
+and the copying fold's per-worker order is that leg's own stated
+checksum — named in the row (`copyingChecksum: "own"`), never compared
+against the others. The per-pass refill discipline (the cmath lesson
+above) rides the accumulating arms: the axpy output and the copying
+fold's running total reset every pass, spelled identically on every
+arm, so every checksum answers one integer at any rep count — and the
+leg proves it by re-reading the checksums after the timed rounds at
+the config's own rep count. The fill's authority is the JavaScript
+replica of the kernel's exact association, held against the module's
+checksum cell before anything is timed. The entries also record the
+publication facts (the pooled driver answered its published sequence,
+the serial spelling answered -1), so the reading names which path
+rode.
+
+The rows carry no promise floor: the design record (section 20) holds
+the range-parallel arms to the wired thresholds and the bit-for-bit
+equality law, not to floor 2's SIMD-off speedup — no SIMD-off twin
+exists for a threads-build arm — so the contract verdict stays the
+honest "unmeasured" and the triple's readings ride the row's sizes
+block (the gate's verdict mode names them no-promise, the renderer
+says so beside them). The wasmtime leg cannot carry the tier at all: a
+plain wasmtime refuses a shared memory at instantiate
+(docs/engine-matrix.md's threads row), so the rows' readings are
+V8-row facts and the entry names that ceiling. The threshold queries
+(`sumSharedThreshold`, `matmulSharedThreshold`, `axpySharedThreshold`)
+stay the constant accessors beside the arms, never timed operations;
+`lab/threads-arms/` stays the threshold lab (its record
+`lab/results/threads-arms.json` names the ladders behind the wired
+constants).
 
 ## The reference record
 

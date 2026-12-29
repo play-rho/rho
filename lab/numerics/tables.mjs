@@ -218,8 +218,13 @@ export function renderPackage(contract, record, spec) {
         lines.push(...moduleTable(module, measured));
       }
       for (const [id] of pending) {
-        const why = record.rows?.[id]?.pendingArms ?? "the row's arms have not landed";
-        lines.push(`- \`${id}\` — pending: ${why}`);
+        const src = record.rows?.[id] ?? {};
+        const measured = Object.keys(src.sizes ?? {}).length > 0;
+        const why = src.pendingArms
+          ?? (measured
+            ? "the range-parallel arms carry no design-record ratio floor (section 20 holds the thresholds and the bit-for-bit equality law instead) — the serial / copy-free / copying readings ride the row's sizes block"
+            : (src.pendingTake ?? "the row's arms have not landed"));
+        lines.push(`- \`${id}\` — ${measured ? "no promise floor" : "pending"}: ${why}`);
       }
       if (measured.length === 0 && pending.length > 0) {
         lines.push("");
