@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Runtime-side --cpu-prof driver (lane-perf2, lab-only).
+ * Runtime-side --cpu-prof driver (lab-only).
  *
  * Compiles a compute-heavy rho program ONCE (that compile is untimed setup,
  * deliberately small next to the execution window), instantiates it through

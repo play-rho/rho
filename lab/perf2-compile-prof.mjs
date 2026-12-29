@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Compile-side --cpu-prof driver (lane-perf2, lab-only).
+ * Compile-side --cpu-prof driver (lab-only).
  *
  * Compiles ONE representative corpus program N times through the shipped
  * `compile()` / `compileProject()` pipeline (the exact public API the CLI

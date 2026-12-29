@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * The RcVerifier branch-fold copy A/B (lab/results/rcverif-copies.json) —
- * lane-perf2's measured cure record.
+ * the compile-side profile sweep's measured cure record.
  *
  * The compile-side --cpu-prof sweep on master 988d2a0e4 named the
  * RcVerifier's fold (`resumeChild`, dist rc.js:2629) as the top
