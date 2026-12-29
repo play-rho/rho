@@ -852,8 +852,25 @@ export interface FoldGvnReport {
  * instruction loses that use when the instruction dies.
  */
 function pruneOrphans(oir: OirFunc): void {
-  const removable = (s: OirInstr): boolean =>
-    !s.dead && s.dst !== null && !s.dst.heap && pureKey(s) !== undefined;
+  const removable = (s: OirInstr): boolean => {
+    if (s.dead || s.dst === null || s.dst.heap) return false;
+    // The integer division and remainder shapes ride the pure key for GVN
+    // (a second identical site is unreachable past the first trap) but they
+    // are not removable: the FIRST site's trap is observable behavior, and
+    // an unused `1 / 0` still ends the run — deleting it answers the wrong
+    // program (the trap's record never written, the unwinding never
+    // started). The MIR cleanup's own removable law (const, loadLocal,
+    // storeLocal only) refused every trap by construction; this keeps the
+    // refusal exact on the OIR form — the only pure-key kinds that can
+    // trap. The float shapes of the same op names cannot (wasm division by
+    // zero answers +-Infinity/NaN, and rem/udiv/urem are never emitted on
+    // floats), so a dead float division still prunes.
+    const raw = s.raw;
+    if (raw.k === "binop" && (raw.wasm === "i32" || raw.wasm === "i64")) {
+      if (raw.op === "div" || raw.op === "rem" || raw.op === "udiv" || raw.op === "urem") return false;
+    }
+    return pureKey(s) !== undefined;
+  };
   // Use counts over the LIVE instructions and the terminators (the same
   // enumeration OirUseIndex builds: operands, dst2, conditions, edge args,
   // spill sources, return values).
