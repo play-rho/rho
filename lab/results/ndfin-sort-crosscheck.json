@@ -1,0 +1,96 @@
+{
+ "schema": "rho-numcure/1",
+ "record": "ndfin-sort-crosscheck",
+ "date": "2026-12-30",
+ "machine": "localhost arm64 Apple M4 Pro 12 cores",
+ "question": "the plan note's sort finding: ndarray/numeric.sort-f64's whole row read ~2.7x slower on the cure-prep lane's tree than the census take (kernels arm 11.48 -> 30.56ms across two windows, scalar likewise, plain and js stable), and the suspect riding the changelog was the counting unroll's widened admission (gatefix4's size-face work, which the census take predates). Is a compiler decision responsible, and if so which one?",
+ "verdict": "NO COMPILER DECISION MOVED \u2014 the 2.7x is the sort family's own algorithm move. The census take (committed 6743f45f3, 2026-12-29 19:34) rode numeric.rho's insertion-sort sortedValues, whose constant fill (1.25 everywhere) is the insertion walk's BEST CASE: every compare succeeds immediately, zero moves, a fully predicted descending compare walk \u2014 exactly the branch behavior the row's own note disclaims. The stable bottom-up merge over 24-wide primed runs (0ac430089, 2026-12-29 22:20, lane-perfsort \u2014 the four quadratic insertion walks' O(n log n) cure) landed AFTER the take and does its full merge work on any fill. The decisive cross-check: the census-era compiler compiling the CURRENT lib source reads 35.5ms \u2014 the same regression, ~17% SLOWER than the current pipeline's 30.5ms on the identical source \u2014 so the pipeline commits in the range speeded the sort up rather than slowing it, and there is no admission to narrow and no spelling to re-cure. The honest final-tree number for the row is the merge's: ~30ms kernels/scalar at the census shape, and the row's note should keep saying the constant fill measures the walk's skeleton.",
+ "method": "the census's own single-row pilot (node lab/numerics/numerics-run.mjs --records census --only numeric.sort-f64 --skip-wasmtime --skip-rust --skip-boundary --out-dir /tmp/...), memory-bounded, interleaved arms in one process, min of 3 healthy rounds (3/3 healthy in every pilot, calibrations beside each), V8 leg; the three trees built and read in separate scratch worktrees off the same machine in one window (loadavg 2-7)",
+ "trees": {
+  "census-take": {
+   "commit": "6743f45f3",
+   "date": "2026-12-29 19:34",
+   "lib": "insertion-sort sortedValues (the checker-safe spelling)"
+  },
+  "census-take-plus-current-lib": {
+   "commit": "6743f45f3 + packages/rho-libs/ndarray/src from HEAD",
+   "lib": "the bottom-up merge (0ac430089's source)"
+  },
+  "current": {
+   "commit": "0860ee825",
+   "lib": "the bottom-up merge (0ac430089's source)"
+  }
+ },
+ "algorithmMove": {
+  "commit": "0ac430089",
+  "date": "2026-12-29 22:20:19 +0800",
+  "inCensusTree": false,
+  "summary": "the ndarray sort family's four O(n^2) insertion walks move to the stable bottom-up merge over 24-wide primed runs (SORT_INSERTION_MAX = 24)"
+ },
+ "sizes": {
+  "n=4096": {
+   "reps": 400,
+   "checksum": "ck=4611686018427387904 (identical across all three trees \u2014 the sorts answer one integer)",
+   "minMs": {
+    "census-tree-old-lib": {
+     "kernels": 9.8865,
+     "scalar": 10.0134,
+     "plain": 46.3531,
+     "js": 4.3924
+    },
+    "census-tree-current-lib": {
+     "kernels": 35.5089,
+     "scalar": 35.5764,
+     "plain": 44.7402,
+     "js": 5.4108
+    },
+    "current-tree-current-lib": {
+     "kernels": 30.486,
+     "scalar": 30.914,
+     "plain": 51.4028,
+     "js": 5.2057
+    }
+   }
+  },
+  "n=4095": {
+   "reps": 400,
+   "minMs": {
+    "census-tree-old-lib": {
+     "kernels": 10.2015,
+     "scalar": 10.4761
+    },
+    "census-tree-current-lib": {
+     "kernels": 35.8209,
+     "scalar": 36.3403
+    },
+    "current-tree-current-lib": {
+     "kernels": 31.0752,
+     "scalar": 30.8316
+    }
+   }
+  },
+  "n=2050": {
+   "reps": 400,
+   "minMs": {
+    "census-tree-old-lib": {
+     "kernels": 10.7533,
+     "scalar": 10.6567
+    },
+    "census-tree-current-lib": {
+     "kernels": 33.3102,
+     "scalar": 32.7288
+    },
+    "current-tree-current-lib": {
+     "kernels": 28.9512,
+     "scalar": 29.5036
+    }
+   }
+  }
+ },
+ "notes": [
+  "the committed census row's 11.4832 rode loadAverageAtStart 124.87 with one healthy round (the record's own calibration line names it) \u2014 the quiet re-read of the same tree answers 9.89ms, so the census-era insertion number was itself the optimistic edge",
+  "plain (the in-driver recursive merge twin) and js (TypedArray.sort) are stable across all three trees, as the plan note recorded \u2014 the plain twin was ALREADY a merge sort, which is why the regression surfaced only in the kernels/scalar arms",
+  "the current pipeline reads ~14% faster than the census-era compiler on the identical current source (30.49 vs 35.51 at n=4096; 28.95 vs 33.31 at n=2050) \u2014 the range's substrate cures (the structured-SSA adoption, the facts-gate widening, the inliner's plain-site leaf borrows) moved this row the right way",
+  "no compiler cure lands for this finding; the A/B record IS the answer, and the re-take's row verdict rides the merge's honest number"
+ ]
+}
