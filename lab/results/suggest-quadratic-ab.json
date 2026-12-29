@@ -16,7 +16,7 @@
     "cores": 12,
     "os": "darwin arm64 25.2.0"
   },
-  "load_note": "parallel agent lanes share the machine (loadavg 1m/5m/15m ~10/17-22/26-29 at run end); absolutes are provisional — the within-record ratios of legs interleaved in one window are the claims; rounds were tight (no visible spread) on every leg",
+  "load_note": "sibling jobs share the machine (loadavg 1m/5m/15m ~10/17-22/26-29 at run end); absolutes are provisional — the within-record ratios of legs interleaved in one window are the claims; rounds were tight (no visible spread) on every leg",
   "check_phase": {
     "note": "check(source) wall, min of 5 interleaved rounds; typo/clean is the shape's ratio",
     "n500_m1000": {

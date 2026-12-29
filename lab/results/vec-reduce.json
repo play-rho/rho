@@ -1,6 +1,6 @@
 {
  "date": "2026-12-26",
- "machine": "M4 Pro (macOS, arm64), 10 lanes concurrent — walls provisional, ratios within-record only",
+ "machine": "M4 Pro (macOS, arm64), 10 concurrent jobs — walls provisional, ratios within-record only",
  "node": "v26.15.0",
  "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
  "wasmtime_startup_ms": 4.788,

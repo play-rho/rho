@@ -24,7 +24,7 @@
 //    vectorizeOnOir alone — both arms pay the same lowerToOir conversion
 //    inside it, so the pairs' delta is the recognition side), min per side
 //    the load-robust estimator. NO absolute wall claims: the machine runs
-//    many concurrent agents; only the within-process interleaved ratios
+//    many concurrent jobs; only the within-process interleaved ratios
 //    speak.
 // 3. Standard set: the same interleaved protocol over the kernels tests'
 //    big compiles and the vec-heavy examples — the compile-shape guard that

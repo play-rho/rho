@@ -863,7 +863,7 @@
           "summary.big_worst_kernel_ratio_wasmtime"
         ]
       },
-      "note": "the engine-prize probe (the hand-spelled std/simd shape against the scalar spelling, both through the same compiler): per-config whole-spawn and kernel-only simd/scalar ratios on both engines; the kernel-only ratios are the reading and the whole-spawn ratios the conservative bound (wasmtime spawn startup and the fill/checksum dilution are shared equally by both sides); the machine runs many lanes — the churn_ok flags are the validity instrument, load_note carries the load"
+      "note": "the engine-prize probe (the hand-spelled std/simd shape against the scalar spelling, both through the same compiler): per-config whole-spawn and kernel-only simd/scalar ratios on both engines; the kernel-only ratios are the reading and the whole-spawn ratios the conservative bound (wasmtime spawn startup and the fill/checksum dilution are shared equally by both sides); the machine carries many concurrent jobs — the churn_ok flags are the validity instrument, load_note carries the load"
     },
     {
       "record": "vec-autovec.json",
@@ -1370,7 +1370,7 @@
       "harness": "the retired constprop-cow corpus A/B harness (not kept — it compiled against the pre-flip dist pass emissions, which no longer emit)",
       "engines": "rho compile on V8 (the corpus's 24 fixtures interleaved old-then-new, 3 rounds; the old side compiles from the recorded oldRev era, the new side from the working tree)",
       "reason": "the harness retired with the pre-flip dist pass emissions it compiled against — the record's method block carries the corpus A/B recipe, and the record's numbers stand as taken",
-      "note": "the constprop per-arm-table copy-on-write verified corpus-wide (the single-fixture record constprop-cow.json holds the original pair): the load-fair reading stays the clone counts (26,764,203 entries copied at splits across the 24-fixture corpus on the flat walk vs 18,508 residual under the sharing law — load-independent, deterministic; countsAgreeAll and byteIdenticalAll true, the old rev pinned by hash 59ca9d9c because merge-base now names the new code); the walls rode 3 interleaved rounds at loadavg 5.4 on 12 cores with ~10 lanes running (the load caveat is named in the record): gen/match-20000 ratio 0.426 min / 0.452 median, the corpus median-of-ratio 0.817, showcase/mathpaper the one named regression at 1.139 min. The quiet re-take is owed the next time the machine sits under its saturation bar."
+      "note": "the constprop per-arm-table copy-on-write verified corpus-wide (the single-fixture record constprop-cow.json holds the original pair): the load-fair reading stays the clone counts (26,764,203 entries copied at splits across the 24-fixture corpus on the flat walk vs 18,508 residual under the sharing law — load-independent, deterministic; countsAgreeAll and byteIdenticalAll true, the old rev pinned by hash 59ca9d9c because merge-base now names the new code); the walls rode 3 interleaved rounds at loadavg 5.4 on 12 cores with ~10 concurrent jobs running (the load caveat is named in the record): gen/match-20000 ratio 0.426 min / 0.452 median, the corpus median-of-ratio 0.817, showcase/mathpaper the one named regression at 1.139 min. The quiet re-take is owed the next time the machine sits under its saturation bar."
     },
     {
       "record": "wide-drop-strand.json",
@@ -2389,7 +2389,7 @@
           "summary.per_config_ratio_wasmtime.dspmap-i32-16"
         ]
       },
-      "note": "the fixed-array windows' recognizer legs + A/B (the perfopt audit's rank-8 lever, the vectorizer coverage extension's owed lever, landed at 02767414d): ONE scalar source per config — the frame-slot dispatch loop over a [f32; 16]-class local — compiled twice by this compiler, default (the pass full-widens the loop into straight-line windows over the frame slots) against features:[] (the tier off); the committed record rode ten concurrent sibling lanes (its load_note reads 3.71-10.15) so its absolutes are floors and the within-record ratios are the reading — the quiet re-take re-answers it with the era-free harness (same source, both arms)"
+      "note": "the fixed-array windows' recognizer legs + A/B (the perfopt audit's rank-8 lever, the vectorizer coverage extension's owed lever, landed at 02767414d): ONE scalar source per config — the frame-slot dispatch loop over a [f32; 16]-class local — compiled twice by this compiler, default (the pass full-widens the loop into straight-line windows over the frame slots) against features:[] (the tier off); the committed record rode a machine carrying ten concurrent jobs (its load_note reads 3.71-10.15) so its absolutes are floors and the within-record ratios are the reading — the quiet re-take re-answers it with the era-free harness (same source, both arms)"
     },
     {
       "record": "csvsize-writers.json",

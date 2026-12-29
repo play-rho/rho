@@ -2,8 +2,8 @@
   "survey": "toolchain memory-footprint and algorithmic-complexity audit",
   "date": "2026-12-23",
   "tree": "5135deaa — master 32a47101 with the realtime-atomic, simd-b, widen, cliergo and js-exception work merged",
-  "method": "complexity by inspection over the tree's hot passes; every candidate proven by one back-to-back N=200 / N=2000 stress pair through the real compiled pass functions (direct drive) or the real pipeline (compile); machine heavily loaded (9 agents) so NO wall-clock absolutes stand — only the time RATIO of the same work under the same load, a quadratic site showing >= 5x per 10x input, plus peak heap (process.memoryUsage, gc before each measurement). Ratios ~1-3x per 10x acquit the site as linear-band.",
-  "loadNote": "9 concurrent agents; ratios only, never absolutes; each pair ran back-to-back in one process.",
+  "method": "complexity by inspection over the tree's hot passes; every candidate proven by one back-to-back N=200 / N=2000 stress pair through the real compiled pass functions (direct drive) or the real pipeline (compile); machine heavily loaded (9 concurrent jobs) so NO wall-clock absolutes stand — only the time RATIO of the same work under the same load, a quadratic site showing >= 5x per 10x input, plus peak heap (process.memoryUsage, gc before each measurement). Ratios ~1-3x per 10x acquit the site as linear-band.",
+  "loadNote": "9 concurrent jobs; ratios only, never absolutes; each pair ran back-to-back in one process.",
   "sites": [
     {
       "site": "packages/compiler/src/wasm/emit/strpool.ts planStringPoolSegments flushRun",

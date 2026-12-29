@@ -51,7 +51,7 @@
  *
  * Method: every timed leg runs its configs interleaved round-robin, min of
  * N rounds (>= 10) with re-check rounds whose min must stay within 1.5x the
- * batch min (churn_ok) — the machine runs many lanes concurrently and only
+ * batch min (churn_ok) — the machine carries many concurrent jobs and only
  * within-record ratios and classifications are claims. Validity laws,
  * enforced per leg: the kernel is pure, so every run of a program at a given
  * rep count prints the SAME checksum on both engines and every pad size (the
@@ -956,7 +956,7 @@ async function main() {
   }
   record.date = new Date().toISOString().slice(0, 10);
   record.machine =
-    "M4 Pro (macOS, arm64), shared machine, many lanes concurrent — walls provisional, within-record ratios and classifications only";
+    "M4 Pro (macOS, arm64), shared machine, many concurrent jobs — walls provisional, within-record ratios and classifications only";
   record.node = version;
   record.wasmtime = wasmtimeVersion;
   record.v8_flags_noted = {

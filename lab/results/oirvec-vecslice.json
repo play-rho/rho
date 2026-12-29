@@ -13,7 +13,7 @@
    44.4228515625,
    37.771484375
   ],
-  "load_note": "the machine runs the migration's lanes concurrently; every absolute wall is provisional under its load — only within-record ratios are claims, and the compile walls read the same load (the f64-dot's x1.9 compile ratio under the sweep's peak load is the noise the note names; the larger kernels read x0.98-x1.12)"
+  "load_note": "the machine carries concurrent jobs; every absolute wall is provisional under its load — only within-record ratios are claims, and the compile walls read the same load (the f64-dot's x1.9 compile ratio under the sweep's peak load is the noise the note names; the larger kernels read x0.98-x1.12)"
  },
  "kernels": {
   "f32-zip": {

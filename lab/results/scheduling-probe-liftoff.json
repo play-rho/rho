@@ -885,5 +885,5 @@
       "loadavg1m": 85.96
     }
   ],
-  "load_note": "the machine runs under parallel load (parallel lane agents; ffmpeg baseline) — absolute walls are not claims, the within-round paired ratios are; each round's calibration ratio and 1-minute load average are recorded beside. If the round-ratio spread makes the median untrustworthy, the record names walls re-take owed (the repo's existing owed re-take)."
+  "load_note": "the machine runs under parallel load (sibling jobs; ffmpeg baseline) — absolute walls are not claims, the within-round paired ratios are; each round's calibration ratio and 1-minute load average are recorded beside. If the round-ratio spread makes the median untrustworthy, the record names walls re-take owed (the repo's existing owed re-take)."
 }

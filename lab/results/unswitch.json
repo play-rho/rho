@@ -6,7 +6,7 @@
     "model": "Apple M4 Pro",
     "load_1m_start": 4.17,
     "load_1m_end": 4,
-    "note": "measured on a shared machine carrying ~5 parallel agent lanes; absolute walls are provisional, the within-record ratios are the claims (the flavors alternate inside every round)"
+    "note": "measured on a shared machine carrying ~5 sibling jobs; absolute walls are provisional, the within-record ratios are the claims (the flavors alternate inside every round)"
   },
   "compilers": {
     "base": "/tmp/unswitch-base/packages/compiler/dist",

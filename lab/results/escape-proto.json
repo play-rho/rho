@@ -5,7 +5,7 @@
   "machine": {
     "node": "v26.15.0",
     "cpu": "Apple M4 Pro (darwin arm64)",
-    "load_note": "10 parallel agent lanes ran on this machine during measurement. Each leg is a fresh process; legs were interleaved per round (with-build, without-build, rebuild between) so both sides sample the same load. The min-of-mins across rounds is the honest floor; every timed run is recorded beside it."
+    "load_note": "10 concurrent jobs ran on this machine during measurement. Each leg is a fresh process; legs were interleaved per round (with-build, without-build, rebuild between) so both sides sample the same load. The min-of-mins across rounds is the honest floor; every timed run is recorded beside it."
   },
   "method": "House timing per leg: 3 warm-ups, min of 9 wall-clock runs (performance.now) inside one process, 3-run churn re-check within 1.5x (the churn verdicts ride in the per-round files; under this load the re-check flips on the busy rounds and the settled last round is the clean A/B). Sizes dialed up from the committed defaults so RC traffic is a visible fraction of the wall (json 1 MiB -> 8 MiB, particles 2x100k -> 2x2M, structChurn 50k -> 2M). Output/checksum and leak-zero verified every run.",
   "kernels": {

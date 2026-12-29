@@ -10,7 +10,7 @@
   "machineMemoryBytes": 25769803776
  },
  "loadContext": {
-  "note": "the machine carries concurrent lanes; every wall here is NAMED loaded and only within-record interleaved ratios are claims; the deterministic channels (digests, counts, depths, allocation stats, page deltas) are the primary evidence",
+  "note": "the machine carries concurrent jobs; every wall here is NAMED loaded and only within-record interleaved ratios are claims; the deterministic channels (digests, counts, depths, allocation stats, page deltas) are the primary evidence",
   "loadavg1mAtStart": 17.26,
   "loadavgSamples": 1,
   "calibration": {

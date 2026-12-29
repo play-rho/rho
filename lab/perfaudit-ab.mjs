@@ -1,4 +1,4 @@
-// perfaudit A/B: the allocation-free IR walks (the lever lane's record is
+// perfaudit A/B: the allocation-free IR walks (the lever's record is
 // lab/results/perfaudit.json) against the pre-lever tree. One process, both
 // implementations: the pre-lever dist snapshot (default /tmp/perfaudit/dist-base,
 // or --base) and the worktree's built packages/compiler/dist. The only modules

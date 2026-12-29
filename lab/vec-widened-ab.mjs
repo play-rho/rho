@@ -28,7 +28,7 @@
  * each config's kernel-only ratio by subtraction. The calibration (the
  * fixed-kernel reading, before and after the run, with the 1-minute load
  * average) rides every wall: only within-record ratios are claims — the
- * machine runs many agent lanes concurrently.
+ * machine runs many concurrent jobs.
  *
  * Usage: pnpm build && node lab/vec-widened-ab.mjs [--out-dir lab/results]
  *        (--smoke compiles and checks every config without timing or writing)

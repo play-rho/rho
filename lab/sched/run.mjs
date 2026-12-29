@@ -476,7 +476,7 @@ const record = {
   loadavg_start: Math.round(loadStart * 100) / 100,
   loadavg_end: Math.round(os.loadavg()[0] * 100) / 100,
   load_note:
-    "the machine runs under parallel load (parallel lane agents; ffmpeg baseline) — absolute walls are not claims, the within-round paired ratios are; each round's calibration ratio and 1-minute load average are recorded beside. If the round-ratio spread makes the median untrustworthy, the record names walls re-take owed (the repo's existing owed re-take).",
+    "the machine runs under parallel load (sibling jobs; ffmpeg baseline) — absolute walls are not claims, the within-round paired ratios are; each round's calibration ratio and 1-minute load average are recorded beside. If the round-ratio spread makes the median untrustworthy, the record names walls re-take owed (the repo's existing owed re-take).",
 };
 const outPath = resolve(REPO, "lab", args.values.out);
 mkdirSync(dirname(outPath), { recursive: true });
