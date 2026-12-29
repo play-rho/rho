@@ -61,7 +61,7 @@ re-check rounds whose min must stay within 1.5x the batch min
 (`churn_ok` — true for every leg's every config in the committed run;
 the wasmtime 400k-pass leg has no guard rounds by construction and says
 so). Each leg stamps its own loadavg window in the record; the machine
-runs many lanes concurrently and only within-record comparisons are
+carries many concurrent jobs and only within-record comparisons are
 claims.
 
 ## V8: the trigger is size-independent; the tail is not

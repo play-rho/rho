@@ -43,7 +43,7 @@ so every input answers the same output array — the duplicate law (first
 position, last value) then reads the identical sorted run.
 
 The A/B (interleaved passes, best-of-8, Node V8, load 41 and 86 on the
-~4-parallel-agent machine — two full runs answered the same ratios within
+machine shared with ~4 concurrent jobs — two full runs answered the same ratios within
 noise): the before-side's slope climbs the quadratic band (3.7x per
 doubling at m=2048) while the after-side settles in the m·log m band
 (2.06x), a 17x wall win at m=2048 and no regression at m=64 where the

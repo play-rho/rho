@@ -28,7 +28,7 @@ one request-line item that never matched a commit.
   over the float and complex rows, the tensor container, `kernels`' dtype
   protocol and its ten units, the mixed-radix FFT, the shared numeric
   buffer's range-parallel arms: the 0.1.0 entry's own bullets carry these
-  (kept current by the doc lanes as they landed), so an [Unreleased]
+  (kept current as the doc work landed), so an [Unreleased]
   entry would restate the same surface twice.
 - **The ndarray astype/footprint acceptance rows** — the bytes doors, the
   astype matrix over every ordered row pair and the footprint pins
