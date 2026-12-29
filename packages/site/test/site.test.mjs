@@ -4197,13 +4197,18 @@ describe("website in a real browser", () => {
         const slice = changelogText.slice(start, end);
         return [...slice.matchAll(/^### (.+)$/gm)].map((m) => m[1]);
       };
+      const unreleasedAt = changelogText.indexOf("## [Unreleased]");
       const releaseAt = changelogText.indexOf("## [0.1.0]");
-      const expectedKinds = releaseKinds(releaseAt, changelogText.length);
+      const datedKinds = releaseKinds(releaseAt, changelogText.length);
       assert.equal(
-        expectedKinds[0],
+        datedKinds[0],
         "Highlights",
         "the 0.1.0 entry opens with its Highlights at the source",
       );
+      // The page renders every release section in the markdown source's own
+      // order — the fresh [Unreleased] fork's headings (its landed cures'
+      // Fixed section) ride above the dated release's.
+      const expectedKinds = releaseKinds(unreleasedAt, changelogText.length);
       assert.deepEqual(kinds, expectedKinds);
       const entries = await page.evaluate("document.querySelectorAll('.release li').length");
       assert.ok(entries >= 80, `the release entries rendered (got ${entries})`);

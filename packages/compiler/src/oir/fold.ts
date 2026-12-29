@@ -79,11 +79,26 @@ function isFiniteNum(v: number | bigint): boolean {
  * (`1.1f32 + 2.2f32`: the hardware adds the two rounded operands, hits the
  * exact f32 tie, and resolves it ties-to-even into 1079194420; the raw
  * doubles' f64 sum rounds once into 1079194419 — a different float
- * entirely). f64 words and the integer words ride the stored value
- * unchanged.
+ * entirely). f64 words ride the stored value unchanged. The INTEGER words
+ * hold the emitted spelling: the `i32.const`/`i64.const` a u32/u64 literal
+ * minted stores the UNSIGNED number (`2147483648`, `18446744073709551615n`)
+ * while every arithmetic fold below wraps into the SIGNED word (`(x+y)|0`,
+ * `BigInt.asIntN(64, x+y)`) — one bit pattern, two numbers, and an eq/ne
+ * fold comparing the numbers answers unequal for equal bits (`y + 1
+ * != 2147483648u32` folded true; the `u64 as u32` wrap read a cast of the
+ * unnormalized word). Normalizing here — each integer const's value read
+ * through the signed word the emitter spells — makes the fold's number
+ * space one-to-one with the emitted bits.
  */
 function constVal(wasm: ConstVal["wasm"], value: number | bigint): ConstVal {
   if (wasm === "f32") return { wasm, v: Math.fround(value as number) };
+  if (wasm === "i32") {
+    if (typeof value === "bigint") return { wasm, v: Number(BigInt.asIntN(32, value)) };
+    return { wasm, v: value | 0 };
+  }
+  if (wasm === "i64") {
+    return { wasm, v: BigInt.asIntN(64, typeof value === "bigint" ? value : BigInt(Math.trunc(value))) };
+  }
   return { wasm, v: value };
 }
 
@@ -779,7 +794,11 @@ function pureKey(s: OirInstr): string | undefined {
   switch (raw.k) {
     case "const":
       if (raw.wasm === "f32" || raw.wasm === "f64") return `const|${raw.wasm}|${floatConstBits(raw.wasm, raw.value as number)}`;
-      return `const|${raw.wasm}|${raw.value}`;
+      if (raw.wasm === "v128") return undefined;
+      // The key reads the value through constVal's normalization, so a
+      // literal's unsigned spelling and a folded signed word of the same
+      // bits common to one def (two spellings, one value).
+      return `const|${raw.wasm}|${String(constVal(raw.wasm, raw.value).v)}`;
     case "binop":
       // Every scalar binop commons on identical operand VALUES: with the
       // same operands a trapping site (division by zero, MIN / -1) is
