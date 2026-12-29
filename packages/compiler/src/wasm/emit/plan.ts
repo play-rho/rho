@@ -4,7 +4,7 @@ import { BYTE_SLOT, F64_SLOT, HALF_SLOT, SlotWidth, WIDE_SLOT, WORD_SLOT } from 
 import { IrBinOp, IrFunc, IrInstr, isOverflowCheckedBinop } from "../../ir.js";
 import { ScalarMemForm, SCALAR_MEM_METHODS, scalarMemFormWidth } from "../../checker/surfaces.js";
 import { SimdLanes, groupTypeMembers, isGroupType } from "../../types.js";
-import { chainSpanNeutral, instrReadLocals, instrReadsLocal, isSaturatedByteCast, isInvertibleComparison, producerDst, writesLocal } from "./plan-chain.js";
+import { chainSpanNeutral, instrReadLocals, instrReadsLocal, isSaturatedNarrowCast, isInvertibleComparison, producerDst, writesLocal } from "./plan-chain.js";
 import { isPlainIntegerDivision } from "./traps.js";
 import { debugStepEmit, smEmit } from "./state.js";
 
@@ -1121,7 +1121,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       const reader = firstReaderOf(instrs, dst);
       if (reader === undefined) continue;
       if (plan.skipInstr.has(reader) || plan.deferSet.has(reader)) continue;
-      if (isSaturatedByteCast(reader)) continue;
+      if (isSaturatedNarrowCast(reader)) continue;
       const inline = plan.elementInline.get(reader);
       if (inline?.checked === true || inline?.shape.kind === "push") continue;
       // Position `second` means the reader's rhs/value operand; every other
@@ -1424,7 +1424,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       if (headLocal === undefined || headLocal.heap || !headLocal.isTemp || headLocal.wasm === "none" || headLocal.wasm === "v128") continue;
       if (isGroup(headDst)) continue;
       if ((reads[headDst] ?? 0) !== 1 || (writes[headDst] ?? 0) !== 1) continue;
-      if (isSaturatedByteCast(head)) continue;
+      if (isSaturatedNarrowCast(head)) continue;
       if (isPlainIntegerDivision(head)) continue;
       if (!memberPushes(head)) continue;
       if (!headReadsHold(head, -1)) continue;
@@ -1477,7 +1477,7 @@ export function planFunc(fn: IrFunc): FnPlan {
           // chains in the group clones.
           if (
             !plan.deferSet.has(mid) &&
-            !isSaturatedByteCast(mid) &&
+            !isSaturatedNarrowCast(mid) &&
             !isPlainIntegerDivision(mid) &&
             memberPushes(mid) &&
             headReadsHold(mid, -1)
@@ -1513,7 +1513,7 @@ export function planFunc(fn: IrFunc): FnPlan {
           if (linkLocal === undefined || linkLocal.heap || !linkLocal.isTemp || linkLocal.wasm === "none" || linkLocal.wasm === "v128") break;
           if (isGroup(linkDst)) break;
           if ((reads[linkDst] ?? 0) !== 1 || (writes[linkDst] ?? 0) !== 1) break;
-          if (isSaturatedByteCast(member)) break;
+          if (isSaturatedNarrowCast(member)) break;
           if (isPlainIntegerDivision(member)) break;
           if (plan.skipInstr.has(member) || plan.deferSet.has(member)) break;
           if (!memberPushes(member)) break;
@@ -1614,7 +1614,7 @@ export function planFunc(fn: IrFunc): FnPlan {
     if (llocal === undefined || llocal.heap || !llocal.isTemp || llocal.wasm === "none") return false;
     if (isGroup(ldst)) return false;
     if ((reads[ldst] ?? 0) !== 1 || (writes[ldst] ?? 0) !== 1) return false;
-    if (isSaturatedByteCast(mid)) return false;
+    if (isSaturatedNarrowCast(mid)) return false;
     if (mid.k === "binop" || mid.k === "unop" || mid.k === "convert" || mid.k === "reinterpret" || mid.k === "convertInt" || mid.k === "enumTag" || mid.k === "loadField" || mid.k === "loadPayload") {
       return true;
     }
@@ -1638,7 +1638,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       if (local.heap || !local.isTemp || local.wasm === "none") continue;
       if (isGroup(dst)) continue; // a group value never rides the operand stack as one unit
       if ((reads[dst] ?? 0) !== 1 || (writes[dst] ?? 0) !== 1) continue;
-      if (isSaturatedByteCast(producer)) continue;
+      if (isSaturatedNarrowCast(producer)) continue;
       if (!producerEmits(producer)) continue;
       // A word-slot get whose dup branch re-reads dst keeps its set.
       const inline = plan.elementInline.get(producer);
@@ -1850,7 +1850,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       const producer = condInstrs[condInstrs.length - 1]!;
       if (producerDst(producer) !== loop.cond) continue;
       if ((writes[loop.cond] ?? 0) !== 1 || (reads[loop.cond] ?? 0) !== 1) continue;
-      if (isSaturatedByteCast(producer)) continue;
+      if (isSaturatedNarrowCast(producer)) continue;
       if (plan.deferSet.has(producer) || plan.skipInstr.has(producer)) continue;
       // A word-slot get whose dup branch re-reads dst keeps its set.
       const inline = plan.elementInline.get(producer);
@@ -1941,7 +1941,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       if (p < 0) continue;
       const producer = instrs[p]!;
       if (producerDst(producer) !== operand) continue;
-      if (isSaturatedByteCast(producer)) continue;
+      if (isSaturatedNarrowCast(producer)) continue;
       if (plan.deferSet.has(producer) || plan.skipInstr.has(producer) || plan.pairFold.has(producer)) continue;
       const inline = plan.elementInline.get(producer);
       if (inline !== undefined && inline.shape.kind === "get" && inline.dup) continue;

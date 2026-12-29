@@ -177,14 +177,22 @@ export function instrReadLocals(instr: IrInstr): number[] {
   }
 }
 
-/** The float-to-byte casts: their clamp uses `dst` as scratch, no trailing set. */
-export function isSaturatedByteCast(instr: IrInstr): boolean {
+/**
+ * The float-to-narrow casts: every `f32`/`f64` -> `byte`/`i8`/`i16`/`u16`
+ * row of the convert emit (fe-instr.ts's convert switch, the rows that set
+ * `saturated = true`). Their two-`select` clamp uses `dst` as scratch and
+ * ends with the clamped value IN the local — the operand stack is empty
+ * behind them — so no stack-shape fold may claim one as a producer or a
+ * link: a skipped consumer read would pop nothing and the module would not
+ * validate. Keep the row list in lockstep with the emit switch.
+ */
+export function isSaturatedNarrowCast(instr: IrInstr): boolean {
   return (
     instr.k === "convert" &&
-    instr.to.kind === "prim" &&
-    instr.to.name === "byte" &&
     instr.from.kind === "prim" &&
-    (instr.from.name === "f32" || instr.from.name === "f64")
+    (instr.from.name === "f32" || instr.from.name === "f64") &&
+    instr.to.kind === "prim" &&
+    (instr.to.name === "byte" || instr.to.name === "i8" || instr.to.name === "i16" || instr.to.name === "u16")
   );
 }
 
