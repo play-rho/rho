@@ -651,6 +651,23 @@ export function planFunc(fn: IrFunc): FnPlan {
         noteRead(instr.value);
         noteWrite(instr.dst, undefined);
         break;
+      case "simdBitSelect":
+        // The ternary blend's three operand reads count like any other
+        // instruction's: a legalized body chains values through their def
+        // slots directly (the construction dissolved the declare/load
+        // plumbing), so a def whose only counted reader was the adjacent
+        // fold's consumer would defer its store while the blend still
+        // names the slot — the reads map must see every reader.
+        noteRead(instr.a);
+        noteRead(instr.b);
+        noteRead(instr.mask);
+        noteWrite(instr.dst, undefined);
+        break;
+      case "simdShuffle":
+        noteRead(instr.a);
+        noteRead(instr.b);
+        noteWrite(instr.dst, undefined);
+        break;
       case "groupInit":
         for (const f of instr.fields) noteRead(f.src);
         noteWrite(instr.dst, undefined);

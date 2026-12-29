@@ -1347,6 +1347,33 @@ describe("bitselect: the lane-blind per-bit blend", () => {
       1617,
     );
   });
+
+  it("a blend operand read twice (compare + blend) answers the written value, not a stale slot", async () => {
+    // The emit planner's temp diet defers a producer's `local.set` when it
+    // believes its slot has one reader (the adjacent consumer the value
+    // rides into). A blend's a/b/mask operand reads count like any other:
+    // a def the blend reads BESIDE its compare must keep its store, or the
+    // blend's `local.get` reads a never-written slot and the lane answers
+    // zero. The optimizer's legalized spellings chain values through their
+    // def slots directly, so this fires on the default speed build.
+    const src = `fn main() -> i32 {
+  let a = F64x2.splat(3.0);
+  let b = F64x2.splat(4.0);
+  let ax = a.abs();
+  let bx = b.abs();
+  let swap = ax.lt(bx);
+  let big = bx.select(ax, swap);
+  let bothZero = big.eq(F64x2.splat(0.0));
+  let scaled = big / F64x2.splat(2.0);
+  let out = F64x2.splat(0.0).select(scaled, bothZero);
+  let l = out.lane(0) * 100.0;
+  print("\${l}");
+  0
+}`;
+    const on = await runMain(src);
+    assert.equal(on.ok, true, on.diags.join("; "));
+    assert.equal(on.stdout, "200.0", `the blend's def kept its store: '${on.stdout}'`);
+  });
 });
 
 describe("the extended loads: an 8-byte window widened per lane", () => {
