@@ -116,7 +116,8 @@
 import { IrFunc, IrInstr, IrLocal, IrModule } from "./ir.js";
 import { groupTypeMembers, WasmVal } from "./types.js";
 import { writerOf } from "./irwalk.js";
-import { mentionsLocal } from "./oir/facts.js";
+import { consumesLocal, mentionsLocal, oirFacts } from "./oir/facts.js";
+import type { OirFacts } from "./oir/facts.js";
 
 /**
  * Maximum mapped body size of an inlinable callee (instructions, counted
@@ -922,10 +923,19 @@ function buildSiteBody(
   early: boolean,
   site?: { list: IrInstr[]; at: number; out: IrInstr[] },
   traitLeafAdmitted?: boolean,
+  ctx?: RewriteCtx,
 ): IrInstr[] {
   if (site !== undefined) {
     const flat = buildFlatSiteBody(caller, call, callee, site, traitLeafAdmitted !== false);
     if (flat !== undefined) return flat;
+    // The plain-site leaf borrow: a non-borrowRecv site of a monomorphized
+    // generic (or plain) leaf whose heap arguments the facts' callee
+    // summaries let borrow read-only. The trait leaf's own admission above
+    // keeps its borrowed-receiver law; this dispatcher never mixes them.
+    if (ctx !== undefined && ctx.leafBorrow === true && call.borrowRecv !== true) {
+      const plain = buildPlainLeafBody(caller, call, callee, site, ctx);
+      if (plain !== undefined) return plain;
+    }
   }
   const carrier = call.dst;
   const mapper = new BodyMapper(callee, caller.locals, carrier, early);
@@ -948,6 +958,314 @@ function buildSiteBody(
   return [...pre, { k: "blockScope", body: [...bindings, ...body] }];
 }
 
+
+// ---------------------------------------------------------------------------
+// The plain-site leaf borrow — the generic-leaf tax's cure.
+//
+// A per-element call through a monomorphized generic (or plain) leaf with a
+// heap argument — `pick(a, i)` — took the blockScope region path: per
+// element the argument transfer cost one retain (the argument dup), one
+// release (the region's frame-end drop of the parameter's slot), one heap
+// move (the binding storeLocal) and the region itself. The cure splices the
+// leaf flat — its parameters substituting the caller's own slots, no frame,
+// no region — with every heap argument BORROWED read-only, the same
+// substitution the trait leaf's admission already rides at its
+// borrowed-receiver sites.
+//
+// The proof rides the facts layer's callee summaries (numeric-surface.md
+// §4, "The compiler's facts") — never a per-pass name list: `paramWrites`
+// proves the callee writes nothing through the parameter beyond the cell
+// accesses every consumer excuses, and `paramBorrowable` proves the
+// parameter's reference never moves. Both are computed once on the
+// structured-SSA substrate behind the one query interface; this admission
+// consumes them per heap position. Two branches:
+//
+//  - **The strict branch** — the read-only case set, exact because the
+//    rewrite's collapse depends on it: every heap parameter mentioned only
+//    through its single loadLocal read; every mention of that read temp the
+//    receiver (arg 0) of an array/bytes access helper, or arg 0 of a
+//    hand-off call whose target's own `paramWrites` summary is "never"
+//    (the through-write closure the facts layer computes over the call
+//    graph). Gated on the callee's own `paramWrites` per heap position.
+//  - **The summaries-vouched branch** — when BOTH summaries answer "never"
+//    for every heap position, the substitution trusts them: no
+//    per-instruction mention walk (the summary IS that walk's cached
+//    answer — re-walking here would make the summary decorative). The
+//    structural no-frame law still applies (straight-line body, every heap
+//    non-parameter local consumed before the body ends — the shared
+//    `consumesLocal` role law, because a surviving heap local needs a
+//    frame-end release and the flat path has no frame to home it in).
+//
+// The face is rebuilt once per fixpoint iteration (the manager's
+// invalidation law: this pass mutates caller bodies, so a fact cached
+// across iterations could name moved instructions), and a function this
+// iteration already rewrote keeps its calls — its cached facts are stale
+// until the next iteration's fresh face.
+// ---------------------------------------------------------------------------
+
+/** The structural scan both plain-site branches share: the callee body must
+ * be flat-spliceable — straight-line, no drop of a parameter. The strict
+ * mode adds the read-only case set's own laws (every non-parameter local a
+ * scalar or a parameter-read temp — the one heap local kind the no-frame
+ * law admits there, because rc-insert's receiver selection deletes it and
+ * it never joins a frame's drop set — and no parameter slot written); the
+ * vouched mode skips them, because both summaries vouch for exactly those
+ * questions and re-walking would make the summaries decorative. Answers the
+ * parameter-read temps (dst -> the producing loadLocal), or undefined when
+ * the body refuses. */
+function scanFlatLeafShape(
+  callee: IrFunc,
+  vouched: boolean,
+): { paramLoadOf: Map<number, Extract<IrInstr, { k: "loadLocal" }>> } | undefined {
+  const paramByIndex = new Map<number, IrLocal>();
+  for (const p of callee.params) paramByIndex.set(p.index, p);
+  const paramLoadOf = new Map<number, Extract<IrInstr, { k: "loadLocal" }>>();
+  for (const instr of callee.body) {
+    if (instr.k === "loadLocal" && instr.src !== instr.dst && paramByIndex.get(instr.src)?.heap === true) {
+      if (paramLoadOf.has(instr.dst)) return undefined;
+      paramLoadOf.set(instr.dst, instr);
+    }
+  }
+  if (!vouched) {
+    for (const local of callee.locals) {
+      if (paramByIndex.has(local.index)) continue;
+      if (local.heap === true && !paramLoadOf.has(local.index)) return undefined; // a surviving heap local needs a frame
+    }
+  }
+  for (const instr of callee.body) {
+    switch (instr.k) {
+      case "if":
+      case "while":
+      case "switch":
+      case "blockScope":
+      case "brk":
+      case "continue":
+      case "leaveBlock":
+      case "unreachable":
+        return undefined; // not straight-line: the blockScope region carries the exits
+      case "drop":
+        if (paramByIndex.has(instr.local)) return undefined;
+        break;
+      default:
+        break;
+    }
+    if (!vouched) {
+      const w = writerOf(instr);
+      if (w !== undefined && paramByIndex.has(w)) return undefined; // a written parameter cannot alias a caller slot
+      if (w !== undefined && paramLoadOf.has(w) && paramLoadOf.get(w) !== instr) return undefined; // a second write of a read alias
+    }
+  }
+  return { paramLoadOf };
+}
+
+/** A return law both plain-site branches keep: a scalar (or unit) result
+ * only. A heap result's release needs the region's carrier frame. */
+function plainLeafReturnIsScalar(callee: IrFunc): boolean {
+  for (const instr of callee.body) {
+    if (instr.k === "return" && instr.src !== undefined) {
+      if (callee.locals[instr.src]?.heap === true) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * The strict branch: the read-only case set, gated on the callee's own
+ * `paramWrites` per heap position. Answers the spliced instruction list, or
+ * undefined when any check refuses (the caller falls through to the
+ * summaries-vouched branch, then the region path).
+ */
+function strictPlainLeafBody(
+  caller: IrFunc,
+  call: Extract<IrInstr, { k: "call" }>,
+  callee: IrFunc,
+  site: { list: IrInstr[]; at: number; out: IrInstr[] },
+  ctx: RewriteCtx,
+  facts: OirFacts,
+  scan: { paramLoadOf: Map<number, Extract<IrInstr, { k: "loadLocal" }>> },
+): IrInstr[] | undefined {
+  // The whole-callee through-write gate, per heap position.
+  for (let pos = 0; pos < callee.params.length; pos++) {
+    if (callee.params[pos]!.heap !== true) continue;
+    if (facts.paramWrites(callee, pos) !== "never") return undefined;
+  }
+  for (const instr of callee.body) {
+    // Every heap-parameter mention must be that parameter's single-load read.
+    for (const p of callee.params) {
+      if (p.heap !== true) continue;
+      if (!mentionsLocal(instr, p.index)) continue;
+      if (instr.k !== "loadLocal" || instr.src !== p.index || instr.dst === p.index) return undefined;
+    }
+    // Every mention of a read temp must be the receiver (arg 0) of an
+    // array/bytes access helper, or arg 0 of a hand-off call whose target's
+    // own `paramWrites` summary is "never" — the through-write closure the
+    // facts layer proves over the call graph, consumed here per target.
+    for (const [t, producer] of scan.paramLoadOf) {
+      if (instr === producer) continue;
+      if (!mentionsLocal(instr, t)) continue;
+      if (instr.k !== "call" || instr.args.length < 1 || instr.args[0] !== t) return undefined;
+      if (instr.args.indexOf(t) !== 0) return undefined;
+      if (!flatBorrowReceiver(instr.func)) {
+        const target = ctx.funcsByName.get(instr.func);
+        if (target === undefined || target.extern !== undefined) return undefined;
+        if (target.extraResult !== undefined) return undefined;
+        const tp = target.params[0];
+        if (tp === undefined || tp.heap !== true) return undefined;
+        if (facts.paramWrites(target, 0) !== "never") return undefined;
+      }
+      if (instr.args.slice(1).some((a) => scan.paramLoadOf.has(a))) return undefined;
+    }
+  }
+  if (!plainLeafReturnIsScalar(callee)) return undefined;
+  return substituteFlatParams(caller, call, callee, site, true);
+}
+
+/**
+ * The summaries-vouched branch: both summaries answer "never" for every
+ * heap position, so the substitution trusts them with no per-instruction
+ * mention walk. The structural no-frame law (scanFlatLeafShape, the
+ * consumed-before-end law for surviving heap locals, the scalar return)
+ * still applies — those are the frame's questions, not the summaries'.
+ */
+function vouchedPlainLeafBody(
+  caller: IrFunc,
+  call: Extract<IrInstr, { k: "call" }>,
+  callee: IrFunc,
+  site: { list: IrInstr[]; at: number; out: IrInstr[] },
+  facts: OirFacts,
+  scan: { paramLoadOf: Map<number, Extract<IrInstr, { k: "loadLocal" }>> },
+): IrInstr[] | undefined {
+  const paramByIndex = new Set<number>(callee.params.map((p) => p.index));
+  for (let pos = 0; pos < callee.params.length; pos++) {
+    if (callee.params[pos]!.heap !== true) continue;
+    if (facts.paramWrites(callee, pos) !== "never") return undefined;
+    if (facts.paramBorrowable(callee, pos) !== "never") return undefined;
+  }
+  // Every heap non-parameter local is consumed before the body ends (the
+  // shared role law): a surviving one needs a frame-end release and the
+  // flat path has no frame. Parameter-read temps are exempt — rc-insert's
+  // borrowed slots balance alive-at-exit by design.
+  const consumed = new Set<number>();
+  for (const instr of callee.body) {
+    for (const local of callee.locals) {
+      if (paramByIndex.has(local.index) || local.heap !== true) continue;
+      if (scan.paramLoadOf.has(local.index)) continue; // a read temp: rc-insert's borrowed slots balance alive-at-exit
+      if (consumesLocal(instr, local.index)) consumed.add(local.index);
+    }
+  }
+  for (const local of callee.locals) {
+    if (paramByIndex.has(local.index) || local.heap !== true) continue;
+    if (scan.paramLoadOf.has(local.index)) continue; // a read temp: exempt as above
+    if (!consumed.has(local.index)) return undefined;
+  }
+  if (!plainLeafReturnIsScalar(callee)) return undefined;
+  // The producer rewrite is best-effort here: an argument that passes the
+  // write-once temp law rides the borrowed producer (zero traffic); an
+  // argument that is the caller's own binding substitutes directly (the
+  // mapped body's borrow-role mentions read it without a count).
+  return substituteFlatParams(caller, call, callee, site, false);
+}
+
+/**
+ * The flat substitution both plain-site branches land in: every movable
+ * parameter names its argument directly, and (strict mode, or best-effort
+ * in vouched mode) every heap argument's write-once temp producer is
+ * rewritten to a borrowed read so rc-insert's receiver selection collapses
+ * the leaf's accesses onto the caller's own rows with no retain/release.
+ * Appends the mapped locals to `caller.locals`; the budget-mismatch path in
+ * transformList truncates them away, and a refusal here must leave no
+ * locals behind (the append happens inside BodyMapper, so every refusal
+ * return below happens BEFORE the mapper runs).
+ */
+function substituteFlatParams(
+  caller: IrFunc,
+  call: Extract<IrInstr, { k: "call" }>,
+  callee: IrFunc,
+  site: { list: IrInstr[]; at: number; out: IrInstr[] },
+  strict: boolean,
+): IrInstr[] | undefined {
+  const subst = new Map<number, number>();
+  const produced: { pred: IrInstr; out: number }[] = [];
+  let argIndex = 0;
+  for (const param of callee.params) {
+    if (param.wasm === "none") continue;
+    const arg = call.args[argIndex]!;
+    argIndex++;
+    subst.set(param.index, arg);
+    if (param.heap !== true) continue;
+    if (caller.locals[arg]?.heap !== true) return undefined;
+    if (mentionsInBody(caller, arg) !== 2) {
+      if (strict) return undefined;
+      continue; // vouched mode: the caller's own binding substitutes directly
+    }
+    let prodIdx = -1;
+    for (let k = site.at - 1; k >= 0; k--) {
+      if (writerOf(site.list[k]!) === arg) {
+        prodIdx = k;
+        break;
+      }
+    }
+    if (prodIdx < 0) {
+      if (strict) return undefined;
+      continue;
+    }
+    const prod = site.list[prodIdx]!;
+    if (prod.k !== "loadLocal" || prod.dst !== arg || prod.src === arg) {
+      if (strict) return undefined;
+      continue;
+    }
+    if (caller.locals[prod.src]?.heap !== true) {
+      if (strict) return undefined;
+      continue;
+    }
+    if (prod.borrow === true) continue; // already a borrowed read: nothing to rewrite
+    const outIdx = site.out.lastIndexOf(prod);
+    if (outIdx < 0) {
+      if (strict) return undefined;
+      continue;
+    }
+    produced.push({ pred: prod, out: outIdx });
+  }
+  if (call.dst !== undefined && caller.locals[call.dst]?.heap === true) return undefined;
+  // Rewrite the heap argument producers to borrowed reads: the substituted
+  // parameter's uses then read a borrowed slot, and rc-insert's receiver
+  // selection moves the borrow onto the access calls.
+  for (const { pred, out: outIdx } of produced) {
+    site.out[outIdx] = { ...(pred as Extract<IrInstr, { k: "loadLocal" }>), borrow: true };
+  }
+  const mapper = new BodyMapper(callee, caller.locals, call.dst, false, subst);
+  return mapper.mapList(callee.body);
+}
+
+/**
+ * The plain-site admission's dispatcher: strict first (the exact case set),
+ * then the summaries-vouched branch, then undefined (the region path).
+ * Refuses a function this pass iteration already rewrote — its cached facts
+ * are stale until the next iteration's fresh face.
+ */
+function buildPlainLeafBody(
+  caller: IrFunc,
+  call: Extract<IrInstr, { k: "call" }>,
+  callee: IrFunc,
+  site: { list: IrInstr[]; at: number; out: IrInstr[] },
+  ctx: RewriteCtx,
+): IrInstr[] | undefined {
+  const facts = ctx.facts;
+  if (facts === undefined) return undefined;
+  if (ctx.mutated.has(callee.name)) return undefined;
+  // The cure's subject is the heap-argument leaf (the generic-leaf tax's
+  // shape): a scalar-only leaf gains nothing — its region carries no RC
+  // traffic to save — and the region path stays its pinned spelling.
+  if (!callee.params.some((p) => p.heap === true)) return undefined;
+  const scan = scanFlatLeafShape(callee, false);
+  if (scan !== undefined) {
+    const strict = strictPlainLeafBody(caller, call, callee, site, ctx, facts, scan);
+    if (strict !== undefined) return strict;
+  }
+  const vouchedScan = scanFlatLeafShape(callee, true);
+  if (vouchedScan === undefined) return undefined;
+  return vouchedPlainLeafBody(caller, call, callee, site, facts, vouchedScan);
+}
 
 /** One fixpoint iteration's rewrite context. */
 interface RewriteCtx {
@@ -977,6 +1295,22 @@ interface RewriteCtx {
   stepStamped: Set<string>;
   /** The trait-leaf admission's switch (inlineFunctions's parameter). */
   traitLeaf: boolean;
+  /** The plain-site leaf borrow's switch (inlineFunctions's parameter). */
+  leafBorrow: boolean;
+  /**
+   * The facts face over this iteration's module, rebuilt at every
+   * inlineOnePass (the manager's invalidation law: this pass mutates caller
+   * bodies, so a fact cached across iterations could name moved
+   * instructions). Undefined when the plain-site admission is stood down.
+   */
+  facts: OirFacts | undefined;
+  /** The module's functions by name, refreshed per iteration (the
+   * hand-off targets' resolution). */
+  funcsByName: Map<string, IrFunc>;
+  /** The functions this iteration already rewrote: their cached facts are
+   * stale (a splice can grow a parameter's alias set), so the plain-site
+   * admission refuses them until the next iteration's fresh face. */
+  mutated: Set<string>;
 }
 
 /**
@@ -1135,7 +1469,7 @@ function transformList(list: IrInstr[], caller: IrFunc, ctx: RewriteCtx): IrInst
         }
         const early = ctx.earlyBy.get(instr.func)!;
         const localsMark = caller.locals.length;
-        const site = buildSiteBody(caller, instr, callee, early, { list: instrs, at: i, out }, ctx.traitLeaf);
+        const site = buildSiteBody(caller, instr, callee, early, { list: instrs, at: i, out }, ctx.traitLeaf, ctx);
         const size = instrCount(site);
         const cap = ctx.caps.get(caller.name) ?? Infinity;
         if (ctx.budget.remaining >= size && (ctx.currentSizes.get(caller.name) ?? 0) + size <= cap) {
@@ -1227,6 +1561,14 @@ function callSiteAllowance(fn: IrFunc, eligible: Map<string, IrFunc>, traitLeafA
 function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: RewriteCtx): number {
   const funcs = new Map<string, IrFunc>();
   for (const fn of module.funcs) funcs.set(fn.name, fn);
+
+  // The plain-site leaf borrow's per-iteration face (the invalidation law:
+  // the caller bodies below are about to mutate, so nothing survives from
+  // the previous iteration) and the mutation tracker that keeps the
+  // admission off the functions this iteration has already rewritten.
+  ctx.funcsByName = funcs;
+  ctx.mutated = new Set();
+  ctx.facts = ctx.leafBorrow ? oirFacts(module) : undefined;
 
   // Call graph over every function, edges in module order (deterministic SCC).
   // Dead callers are NOT skipped: the emitter's reachability walk drops dead
@@ -1320,6 +1662,7 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
     const after = transformList(fn.body, fn, ctx);
     if (ctx.sites.count > beforeCount) {
       fn.body = after;
+      ctx.mutated.add(fn.name);
     }
   }
   return ctx.sites.count;
@@ -1336,9 +1679,15 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
  * admits the monomorphized trait leaf at its borrowed-receiver sites and
  * its flat no-frame substitution; false refuses both, so every trait-method
  * site keeps its call — the pre-cure shape the trait-call tax's A/B
+ * records take their baseline from. `leafBorrow` (default true) admits the
+ * plain-site leaf borrow — a monomorphized generic (or plain) leaf whose
+ * heap arguments the facts' callee summaries let borrow read-only splices
+ * flat with no frame, no region and no per-element retain/release; false
+ * refuses it, so every plain-call leaf site keeps the region path's
+ * argument transfer — the pre-cure shape the generic-leaf tax's A/B
  * records take their baseline from.
  */
-export function inlineFunctions(module: IrModule, budgetScale = 1, traitLeaf = true): InlineResult {
+export function inlineFunctions(module: IrModule, budgetScale = 1, traitLeaf = true, leafBorrow = true): InlineResult {
   const capGrowth = Math.floor(MAX_CALLER_GROWTH * budgetScale);
   const globalBudget = Math.floor(GLOBAL_INSTR_BUDGET * budgetScale);
   const startSizes = new Map<string, number>();
@@ -1361,6 +1710,10 @@ export function inlineFunctions(module: IrModule, budgetScale = 1, traitLeaf = t
     sites: { count: 0 },
     stepStamped: new Set(module.funcs.filter((fn) => carriesStepSites(fn.body)).map((fn) => fn.name)),
     traitLeaf,
+    leafBorrow,
+    facts: undefined,
+    funcsByName: new Map(),
+    mutated: new Set(),
   };
   // The declared-slot counts the ceiling gates: computed once at pass entry
   // and advanced by every accepted splice (no function joins the module mid
