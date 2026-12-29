@@ -893,8 +893,11 @@ return class extends Base {
         } else {
           this.pushOperand(instr, instr.src, false);
         }
-        // `saturated` paths write `dst` themselves (the float->byte clamp needs
-        // it as scratch); every other path falls through to the final store.
+        // `saturated` paths write `dst` themselves (the float->narrow clamp
+        // needs it as scratch) and leave nothing on the operand stack — the
+        // plan's stack-shape folds refuse these rows as producers through
+        // isSaturatedNarrowCast, so the flag and that guard stay in lockstep;
+        // every other path falls through to the final store.
         let saturated = false;
         switch (from) {
           case "i32":
