@@ -441,12 +441,27 @@ class Walker {
    * Remaining operand reads per local over the walked body's whole text.
    * A fact whose count reached zero is dropped (`consume`): a dead local's
    * entry is pure map weight riding every later branch copy. Loop phases
-   * re-walk the same text, so a `while` snapshots the map and restores it
-   * between the record walk, the gated walk and the post-loop code — each
-   * phase starts from the entry counts, and no phase sees another's
-   * decrements.
+   * re-walk the same text, so a `while` journals the map's mutations
+   * (`countsLogLocal`/`countsLogPrev`) and undoes them between the record
+   * walk, the gated walk and the post-loop code — each phase starts from
+   * the entry counts, and no phase sees another's decrements. The undo
+   * costs the phase's own decrements; a whole-map snapshot per `while`
+   * would put a function-sized cost on every loop (the snapshot and both
+   * restores), three times over on the nested phases.
    */
   private remaining: Map<number, number>;
+  /**
+   * The mutation journal, open only while a `while`'s window is live
+   * (`countsWindows` > 0, from the case through its last-scheduled
+   * restore): `consume` records each count it touches and the restores
+   * pop back to the window's mark. Two SMI arrays rather than entry
+   * objects — a boxed record per operand read would spend the cure's own
+   * win as allocation.
+   */
+  private countsLogLocal: number[] = [];
+  private countsLogPrev: number[] = [];
+  /** Live snapshot windows (a `while` case opens one; its last restore closes it). */
+  private countsWindows = 0;
   /** Rewrites + folds collected (the clone commit gate reads this). */
   rewriteCount = 0;
   /** Whether a callee writes through its borrowed parameter, per name. */
@@ -474,6 +489,10 @@ class Walker {
     for (const local of reads) {
       const left = this.remaining.get(local);
       if (left === undefined) continue;
+      if (this.countsWindows > 0) {
+        this.countsLogLocal.push(local);
+        this.countsLogPrev.push(left);
+      }
       if (left <= 1) {
         this.remaining.delete(local);
         facts.delete(local);
@@ -848,13 +867,19 @@ class Walker {
             const condInstrs = instr.condInstrs;
             const loopBody = instr.body;
             let stable: Map<number, DevirtFact> | undefined;
-            // The read counts snapshot: every loop phase re-walks the same
+            // The read counts restore: every loop phase re-walks the same
             // text, so each starts from the entry counts and no phase sees
-            // another's decrements.
+            // another's decrements. The journal makes the snapshot a length
+            // mark and the restore an undo of the phase's own decrements —
+            // a whole-map copy here would cost O(function size) on every
+            // `while`, the enclosing phases re-paying it per nested loop.
             this.consume(facts, [instr.cond]);
-            const entryCounts = new Map(this.remaining);
+            const countsMark = this.countsLogLocal.length;
+            this.countsWindows++;
             const restoreCounts = (): void => {
-              this.remaining = new Map(entryCounts);
+              while (this.countsLogLocal.length > countsMark) {
+                this.remaining.set(this.countsLogLocal.pop()!, this.countsLogPrev.pop()!);
+              }
             };
             // LIFO: record walk, count restore, stability fixpoint, gated
             // walk (always — both modes need it), count restore, post-loop
@@ -870,7 +895,15 @@ class Walker {
                 if (kept === undefined || factKey(kept) !== factKey(fact)) facts.delete(local);
               }
             });
-            this.work.push(restoreCounts);
+            // The last-scheduled restore also closes the journal window:
+            // pushed before the other restore, it pops after it, so every
+            // decrement the walk makes between the case and here — the
+            // record phase's and the gated phase's alike — undoes exactly
+            // here, after both phases have seen their entry counts.
+            this.work.push(() => {
+              restoreCounts();
+              this.countsWindows--;
+            });
             if (savedRecs === null) {
               this.work.push(() => {
                 this.stable = savedStable ?? stable!;
