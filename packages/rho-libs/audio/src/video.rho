@@ -262,8 +262,7 @@ impl Y4mSpec {
     if step > 2147483647i64 {
       return failWrite("frame too large");
     }
-    for i in 0..frames.len() {
-      let f = frames[i];
+    for i, f in frames {
       if f.y.len() != yLen {
         return failWrite("bad luma plane at frame ${i}");
       }
@@ -331,12 +330,11 @@ fn byteAt(b: Bytes, i: i32) -> i32 {
 
 // The bytes at [at, at + s.len()) equal s's ASCII bytes.
 fn matches(b: Bytes, at: i32, s: string) -> bool {
-  let cs = s.chars();
-  if at < 0 || at + cs.len() > b.len() {
+  if at < 0 || at + s.charsCount() > b.len() {
     return false;
   }
-  for i in 0..cs.len() {
-    if b[at + i] != cs[i] as i32 {
+  for i, c in s {
+    if b[at + i] != c as i32 {
       return false;
     }
   }
@@ -345,12 +343,11 @@ fn matches(b: Bytes, at: i32, s: string) -> bool {
 
 // The parameter value's bytes at [start, end) equal s.
 fn valueIs(b: Bytes, start: i32, end: i32, s: string) -> bool {
-  let cs = s.chars();
-  if end - start != cs.len() {
+  if end - start != s.charsCount() {
     return false;
   }
-  for i in 0..cs.len() {
-    if b[start + i] != cs[i] as i32 {
+  for i, c in s {
+    if b[start + i] != c as i32 {
       return false;
     }
   }
