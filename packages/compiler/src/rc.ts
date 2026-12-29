@@ -931,12 +931,21 @@ class RcInserter {
   }
 
   private homeHas(index: number): boolean {
-    // Home tracking is derived from frames: a slot is "homed" once it has been
-    // added to a frame's slot list. We track it in a set.
-    return this.homed.has(index);
+    // Home tracking is derived from the live frame stack: a slot is homed
+    // once some frame ON THE STACK lists it — and its home is the frame
+    // that still holds it. A slot whose home frame has POPPED (a sibling
+    // arm's walk homed it first; that arm's frame-end drops already ran)
+    // is homed no longer: the next walk that initializes the slot — the
+    // sibling's own copy of the declare — homes it into ITS frame, so the
+    // sibling's frame-end drops release its per-iteration value. Without
+    // this, a slot homed in one arm's frame is invisible to the other
+    // arm's frame-end collection and every iteration of the second copy
+    // leaks its object (lab/notes/rc-unswitch-sibling-homing.md). The
+    // slot-bearing list rides the stack it was derived from (resetFrames
+    // clears it with the frames), so the derived answer never outlives
+    // the walk that produced it.
+    return this.framesWithSlots.some((f) => f.slots.includes(index));
   }
-
-  private homed = new Set<number>();
 
   /** Push a fresh scope frame and stamp it (`Frame.seq`, `frameTops`). */
   private pushFrame(kind: Frame["kind"]): Frame {
@@ -963,7 +972,6 @@ class RcInserter {
   }
 
   private setHome(index: number): void {
-    this.homed.add(index);
     const frame = this.frames[this.frames.length - 1]!;
     frame.slots.push(index);
     if (frame.slots.length === 1) this.framesWithSlots.push(frame);
@@ -1427,7 +1435,6 @@ class RcInserter {
 
   processFn(): IrInstr[] {
     this.resetFrames();
-    this.homed = new Set();
     const state = new Map<number, SlotState>();
 
     // Parameters enter as owned references owned by the callee — except a
@@ -3012,9 +3019,17 @@ export class RcVerifier {
       }
 
       case "whileBody": {
-        if (!res.terminated) {
+        if (!res.terminated || res.sawBrk) {
           // Loop-carried: slot state after the loop is entry/exit union,
-          // walked directly (see mergeStates): no Set, no spreads.
+          // walked directly (see mergeStates): no Set, no spreads. A break
+          // path takes the same merge: a break lands AFTER the loop, so the
+          // loop's successor stays reachable — the entry state keeps the
+          // bookkeeping defined for the zero-iteration path, the body's
+          // exit state for the path a break carried out. This is the merge
+          // the insert pass computes for every loop body (its resume folds
+          // unconditionally); the verifier reads the same join, so a dup
+          // the pass minted on a loop-exit `maybe` never meets a verifier
+          // that recomputed the same slot as hard `consumed`.
           const merged = new Map<number, SlotState>();
           for (const key of job.entryState.keys()) {
             merged.set(key, mergeSlotState(job.entryState.get(key), this.state.get(key)));
@@ -3025,12 +3040,6 @@ export class RcVerifier {
           }
           this.state.clear();
           for (const [k, v] of merged) this.state.set(k, v);
-        } else if (res.sawBrk) {
-          // Every path left through `break`: a break lands AFTER the loop,
-          // so the loop's successor stays reachable — the loop-carried merge
-          // above is the honest answer (the entry state keeps the bookkeeping
-          // defined for the zero-iteration path, the body's exit state for
-          // the path a break carried out).
         } else {
           // The body always terminates (every path returns or continues,
           // none breaks): control never passes the loop, so the enclosing
@@ -3239,6 +3248,16 @@ export function insertRc(module: IrModule): IrModule {
 }
 
 /**
+ * The balance verdict for ONE function — the same walk `verifyRcBalance`
+ * gives every function. The hand-off repair gates its spelling with it: a
+ * repaired body commits only when the REAL verifier holds it, so a model
+ * divergence can never turn a refused compile into a broken one.
+ */
+export function verifyFunctionBalance(fn: IrFunc): RcVerifyResult {
+  return new RcVerifier(fn).verify();
+}
+
+/**
  * Statically verify RC balance of a (post-insert) IR module.
  * Returns per-function diagnostics; ok === true when every function is balanced.
  */
@@ -3250,6 +3269,7 @@ export function verifyRcBalance(module: IrModule): RcVerifyResult {
   }
   return { ok: all.length === 0, diagnostics: all };
 }
+
 
 // Keep the type imports referenced for documentation tooling.
 export type { EnumDef };

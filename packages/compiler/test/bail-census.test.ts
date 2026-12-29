@@ -1,0 +1,238 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { compile } from "../src/index.js";
+import type { BailCensus } from "../src/pipeline.js";
+
+/**
+ * The conversion census pin (spec/internals/optimization-ir.md, the census
+ * law): the structured-SSA substrate is THE pipeline, and NO function
+ * declines conversion for a loop — or for anything else the language's own
+ * shapes spell. The pin compiles a slice that carries every shape the
+ * migration's residue ever bailed on (the lab census,
+ * lab/results/bail-census-*.json, holds the whole-corpus record) and holds
+ * every substrate pass's conversion split to zero bails:
+ *
+ *   - `match-carrier` — the twice-converted group-row shape: a match's
+ *     result carrier (an inline enum is a group row — several wasm locals
+ *     under one row) read across sibling arms after a one-edge write. The
+ *     residue's first cure declares every invented carrier of a heap or
+ *     group row (legalize.ts's homing walk).
+ *   - `partial-move` — the post-RC shape: a heap binding one arm moves and
+ *     the sibling arm keeps, its release drop reading the row after a join
+ *     whose incoming paths disagree. The row-cell mark (form.ts's seal)
+ *     re-derives the row on the paths that run the read.
+ *   - `loop-carriers` — the loop construction's own shapes: a heap binding
+ *     carried through a loop header with a labeled break (the brk exit's
+ *     carrier spills), a continue edge, and a reassigned accumulator
+ *     through a nested loop (the multi-carry hand-off the legalizer's dup
+ *     discipline answers).
+ *
+ * A new bail reason reds with its pass, reason and count — a shrinking
+ * bail set must not hide inside one aggregate number, and a growing one
+ * must not hide at all.
+ */
+
+interface PassSplit {
+  oirFuncs: number;
+  bailedFuncs: number;
+  bailReasons: Record<string, number>;
+}
+
+function censusOf(source: string, opt: "speed" | "size"): Record<string, PassSplit> {
+  const result = compile(source, { opt });
+  assert.equal(
+    result.ok,
+    true,
+    `the census slice must compile: ${result.diagnostics
+      .filter((d) => d.severity === "error")
+      .map((d) => d.message)
+      .join("; ")}`,
+  );
+  assert.notEqual(result.bailCensus, undefined, "an optimized build must carry the bail census");
+  return result.bailCensus as Record<string, PassSplit>;
+}
+
+/** The zero-decline law for one compile's census: every pass that ran
+ * converted every function it walked — no bails, no reasons. A violation
+ * names the pass, the reason and the count. */
+function assertNoDeclines(census: Record<string, PassSplit>, label: string): void {
+  const declines = Object.entries(census)
+    .filter(([, e]) => e.bailedFuncs > 0 || Object.keys(e.bailReasons).length > 0)
+    .map(
+      ([pass, e]) =>
+        `${pass}: ${e.bailedFuncs} bailed (${Object.entries(e.bailReasons)
+          .map(([r, n]) => `${r} x${n}`)
+          .join(", ")})`,
+    );
+  assert.deepEqual(declines, [], `${label}: every function must ride its substrate pass — a decline is a construction bug, not a shape`);
+}
+
+const PROGRAMS: Record<string, string> = {
+  // The match-result carrier: inline enums are group rows, the match arms'
+  // values are carried across joins, and the arms' results are read after
+  // the joins — the twice-converted shape the whole corpus's examples and
+  // test suites ride (every std function returning Option).
+  "match-carrier": `
+enum Opt {
+  Item(i32),
+  Empty,
+}
+
+fn bump(v: Opt) -> Opt {
+  match v {
+    Opt.Item(x) => Opt.Item(x + 1),
+    Opt.Empty => Opt.Empty,
+  }
+}
+
+fn chain(v: Opt) -> i32 {
+  match bump(v) {
+    Opt.Item(x) => match bump(Opt.Item(x)) {
+      Opt.Item(y) => y,
+      Opt.Empty => 0 - 1,
+    },
+    Opt.Empty => 0 - 2,
+  }
+}
+
+fn show(v: Opt) -> string {
+  match v {
+    Opt.Item(x) => "item \${x}",
+    Opt.Empty => "empty",
+  }
+}
+
+fn main() -> i32 {
+  println(chain(Opt.Item(4)));
+  println(show(bump(Opt.Empty)));
+  0
+}
+`,
+
+  // The partial move: a heap binding one arm moves and the sibling arm
+  // keeps — the release drop the RC pass spells reads the row after the
+  // join whose incoming paths disagree about the move. The row-cell law
+  // keeps the read on the paths that hold the row.
+  "partial-move": `
+fn sum(a: Array[i32]) -> i32 {
+  let mut t = 0;
+  let mut i = 0;
+  while i < a.len() {
+    t += a.get(i);
+    i += 1;
+  }
+  t
+}
+
+fn pick(which: bool, a: Array[i32]) -> i32 {
+  if which {
+    sum(a)
+  } else {
+    let mut t = 1;
+    let mut i = 0;
+    while i < a.len() {
+      t += a.get(i);
+      i += 1;
+    }
+    t
+  }
+}
+
+fn main() -> i32 {
+  let a = Array.new(8, 2);
+  println(pick(true, a));
+  println(pick(false, Array.new(4, 3)));
+  0
+}
+`,
+
+  // The loop construction's own shapes: a heap binding carried through a
+  // loop header with a labeled break (the brk exit's carrier spills), a
+  // continue edge, and an accumulator reassigned inside a nested loop —
+  // the multi-carry hand-off whose stores spell the dup discipline.
+  "loop-carriers": `
+fn findWord(parts: Array[string], want: string) -> string {
+  let mut hit = "";
+  let mut i = 0;
+  while i < parts.len() {
+    if parts.get(i) == want {
+      hit = parts.get(i);
+      break;
+    }
+    i += 1;
+  }
+  hit
+}
+
+fn digitSums(n: i32) -> i32 {
+  let mut rest = Array.new(1, n);
+  let mut r = 0;
+  while r < 3 {
+    let mut nxt = Array.new(1, 0);
+    let mut c = 0;
+    while c < rest.len() {
+      nxt.set(0, nxt.get(0) + rest.get(c) % 10);
+      rest.set(c, rest.get(c) / 10);
+      c += 1;
+    }
+    rest = nxt;
+    r += 1;
+  }
+  rest.get(0)
+}
+
+fn mains() -> i32 {
+  let mut parts = Array.new(3, "x");
+  parts.set(1, "y");
+  println(findWord(parts, "y").len());
+  println(digitSums(987));
+  0
+}
+
+fn main() -> i32 {
+  println(mains());
+  0
+}
+`,
+};
+
+describe("the conversion census (the substrate's zero-decline law)", () => {
+  for (const [label, source] of Object.entries(PROGRAMS)) {
+    for (const opt of ["speed", "size"] as const) {
+      it(`${label}@${opt}: every function rode its substrate pass`, () => {
+        const census = censusOf(source, opt);
+        assertNoDeclines(census, `${label}@${opt}`);
+      });
+    }
+  }
+
+  it("the speed level's census carries every substrate pass that ran, with the conversion split", () => {
+    const census: BailCensus = censusOf(PROGRAMS["loop-carriers"]!, "speed");
+    // The default level runs all seven substrate passes; the slice bears
+    // loops, so each pass's judgment ran on real functions (the loop
+    // passes only walk functions whose shape names a candidate — the
+    // split's converted count is the functions they walked).
+    for (const pass of [
+      "oir-constprop",
+      "oir-bounds",
+      "oir-vectorize",
+      "oir-hoist",
+      "oir-strength",
+    ]) {
+      const e = census[pass];
+      assert.notEqual(e, undefined, `${pass} must record its split at the speed level`);
+      assert.ok(
+        e!.oirFuncs > 0,
+        `${pass} converted ${e!.oirFuncs} function(s) — the slice's shapes should give it work`,
+      );
+      assert.equal(e!.bailedFuncs, 0, `${pass} declined ${e!.bailedFuncs} function(s)`);
+      assert.deepEqual(e!.bailReasons, {}, `${pass} named a bail reason — the census law reds`);
+    }
+  });
+
+  it("the none level runs no substrate pass and carries no census", () => {
+    const result = compile(PROGRAMS["match-carrier"]!, { opt: "none" });
+    assert.equal(result.ok, true);
+    assert.equal(result.bailCensus, undefined, "the none level records no conversion census");
+  });
+});

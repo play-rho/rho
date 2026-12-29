@@ -427,14 +427,28 @@ function isCopyChainHandOff(argDef: OirInstr | undefined): boolean {
 /* The pass                                                            */
 /* ------------------------------------------------------------------ */
 
+/** The vectorizer step's conversion split (the census's entry shape, the
+ * other substrate passes' own): the functions whose judgment ran on the
+ * form, the ones that bailed to the MIR walk, and every distinct bail
+ * reason with its count — the census law: every reason names itself. */
+export interface OirVecCensus {
+  /** Functions whose judgment ran on the OIR form. */
+  oirFuncs: number;
+  /** Functions whose conversion bailed (they took the MIR walk). */
+  bailedFuncs: number;
+  /** The per-reason bail tally (reason code -> function count). */
+  bailReasons: Record<string, number>;
+}
+
 /**
  * Vectorize every module function on the substrate. A function the
  * conversion bails on takes the legacy vectorizer's own walk (the
  * all-or-nothing law; exactly one vectorizer per function). The caller
  * gates on the SIMD tier (an off-tier build is untouched, byte for
- * byte).
+ * byte). The returned split is the census's entry for this step.
  */
-export function vectorizeOnOir(module: IrModule, report?: VectorizeRemark[]): void {
+export function vectorizeOnOir(module: IrModule, report?: VectorizeRemark[]): OirVecCensus {
+  const census: OirVecCensus = { oirFuncs: 0, bailedFuncs: 0, bailReasons: {} };
   for (const fn of module.funcs) {
     if (fn.extern !== undefined) continue; // no body to walk
     let oir: OirFunc;
@@ -442,11 +456,15 @@ export function vectorizeOnOir(module: IrModule, report?: VectorizeRemark[]): vo
       oir = lowerToOir(fn);
     } catch (err) {
       if (!(err instanceof OirBail)) throw err; // a real bug is never a bail
+      census.bailReasons[err.reason] = (census.bailReasons[err.reason] ?? 0) + 1;
       rewriteFunc(fn, fn.name, report);
+      census.bailedFuncs++;
       continue;
     }
     vectorizeFuncOnOir(fn, oir, report);
+    census.oirFuncs++;
   }
+  return census;
 }
 
 /** One MIR `while` node with the list it sits in (the splice target). */
