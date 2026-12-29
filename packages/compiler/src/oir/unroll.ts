@@ -116,8 +116,17 @@ const NUM_LIMIT = 1 << 30;
 /** Most loops one function may unroll (module-bytes guard). */
 const MAX_UNROLLS_PER_FUNC = 8;
 
-/** Smallest body (past the counter's step) worth doubling. */
-const MIN_BODY = 4;
+/** Smallest body (past the counter's step) worth doubling. The substrate
+ * spelling reads thinner than the lowerer's: the legalized form carries the
+ * counter's step as a direct binop write to the carrier row, GVN commons the
+ * step's constant beside every other 1 in the body, and the join's
+ * store-backs leave the body list — a two-statement loop the legacy
+ * spelling spelled as four-plus instructions now spells as two, below the
+ * old bar, and the trip guard's own boundary tests red for it. The
+ * emission budget (MAX_FULL_INSTRS on the straight-line copy, the 2x
+ * group's own size law) still bounds the cost; the bar guards taste, not
+ * correctness, so it follows the spelling. */
+const MIN_BODY = 2;
 
 /** Largest trip count the full unroll accepts (module-bytes guard). */
 const MAX_FULL_TRIP = 64;
@@ -981,9 +990,12 @@ function buildCounting(
   // -- the full unroll: a compile-time-constant trip replaces the loop ------
   //    with straight-line copies. The trip's proof is the form's: the bound
   //    value resolved to the constant, the counter runs start..bound-1, and
-  //    the exit state is `k = bound` because the trip is positive.
-  if (p.trip !== undefined) {
-    if (body1.length * (p.trip - p.start) > MAX_FULL_INSTRS) return undefined;
+  //    the exit state is `k = bound` because the trip is positive. The
+  //    emission budget refuses the straight-line shape past its cap and the
+  //    2x group + verbatim tail carries the loop instead — the MIR pass's
+  //    own body-guard law (a budget refusal was a whole-rewrite refusal in
+  //    the first cut, silently dropping the fallback).
+  if (p.trip !== undefined && body1.length * (p.trip - p.start) <= MAX_FULL_INSTRS) {
     const out: IrInstr[] = [];
     for (let c = p.start; c < p.trip; c++) {
       const kSub = newLocal();
@@ -1217,6 +1229,14 @@ function buildLcg(
           clone.dst = renameWriter(clone.dst);
           break;
         case "storeLocal":
+          // The state row's own carrier store-back (the legalized spelling
+          // hands the latch carrier across with a storeLocal beside the
+          // direct binop step) is the group's single store-back's job — a
+          // clone keeping it would write the state row mid-group, dead
+          // behind the next clone's advance and the store-back, and break
+          // the write-once law the coalescer reads. The counting path's
+          // clone drops its step write the same way ("either spelling").
+          if (clone.dst === s || clone.dst === sNew) continue;
           clone.src = sub(clone.src);
           clone.dst = renameWriter(clone.dst);
           break;

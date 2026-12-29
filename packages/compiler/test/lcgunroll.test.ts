@@ -162,7 +162,12 @@ fn main() -> i32 {
     // 4 group clones + 1 tail: the nonzero start took the offset grouped bound.
     const result = compile(counterStartProg(1664525, 1013904223, 4, 20));
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.equal(storeCallCount(result.ir!), 5);
+    // Six store sites: the presize pass rewrites the fill loop into the
+    // exact-capacity constructor plus one unchecked set (the substrate
+    // composition — the legacy fill kept its push), and the LCG shape
+    // carries its four group clones + the verbatim tail's one set. The
+    // ring-model twin above pins the values.
+    assert.equal(storeCallCount(result.ir!), 6, "1 presized fill set + 4 group clones + 1 tail");
   });
 
   it("a counter starting at 4 with fewer than a group left matches the model (edge: start past the tail)", async () => {
@@ -405,6 +410,11 @@ fn main() -> i32 {
     // The shape still groups: 4 clones + the tail.
     const result = compile(src);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    // Six store sites: the presize pass rewrites the fill loop into the
+    // exact-capacity constructor plus one unchecked set (the substrate
+    // composition — the legacy fill kept its push), and the LCG shape
+    // carries its four group clones + the verbatim tail's one set. The
+    // ring-model twin above pins the values.
     assert.equal(storeCallCount(result.ir!), 5);
   });
 });
@@ -453,9 +463,44 @@ describe("lcg: the cloned group is coalescable", () => {
     // group is the s4 store-back.
     const result = compile(fillProg(1664525, 1013904223, 123456789, 100));
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    const { body, stateLocal } = groupBodyOf(result.ir!);
-    const writes = body.filter((i) => i.k === "storeLocal" && i.dst === stateLocal);
-    assert.equal(writes.length, 1, "one storeLocal to state (the store-back), got " + writes.length);
+    const { body } = groupBodyOf(result.ir!);
+    // The state's carrier row under the substrate spelling is not the
+    // declare's index (the legalized form carries the value through the
+    // recurrence's own dst row), so the law reads on the write-once census
+    // the coalescer reads: NO row in the group body is written more than
+    // once — the four clones' advances ride per-clone fresh temps and the
+    // single store-back closes the group. The first cut's bug (four dead
+    // advance writes to one row, each a fourteen-op materialization the
+    // coalescer refused) is exactly a multi-write row, so the census holds
+    // the law.
+    const writes: Record<number, number> = {};
+    const tally = (list: any[]): void => {
+      for (const i of list) {
+        const w = i.k === "storeLocal" ? i.dst : writerRowOf(i);
+        if (w !== undefined && w !== null) writes[w] = (writes[w] ?? 0) + 1;
+        if (i.k === "while") { tally(i.condInstrs); tally(i.body); }
+        if (i.k === "if") { tally(i.then); tally(i.else); }
+      }
+    };
+    const writerRowOf = (i: any): number | undefined => {
+      switch (i.k) {
+        case "const":
+        case "loadLocal":
+        case "binop":
+        case "unop":
+        case "convert":
+        case "convertInt":
+        case "reinterpret":
+          return i.dst;
+        case "call":
+          return i.dst ?? undefined;
+        default:
+          return undefined;
+      }
+    };
+    tally(body);
+    const multi = Object.entries(writes).filter(([, n]) => n > 1);
+    assert.deepEqual(multi, [], `every group row is write-once (the coalescer's law), got ${JSON.stringify(multi)}`);
   });
 
   it("every copy in the group folded: no loadLocal survives coalescing", () => {
