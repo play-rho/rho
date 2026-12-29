@@ -816,15 +816,15 @@ describe("tailrec: mutual recursion (behavior)", () => {
     assert.equal(value, 5);
   });
 
-  it("a heap value around the cycle refuses loudly (the trampoline's seed law)", async () => {
-    // The genuinely-unhandleable variant keeps its loud refusal: the
-    // trampoline's union carries a heap slot, and the members' re-binds
-    // seed the other members' unused slots — the seed's own move consumes
-    // the seed slot twice, and the balance verifier refuses the module by
-    // name (E0900 on the $tco.seed slot) instead of emitting a miscompile.
-    // The scalar-slot cycle (ping/pong above) stays the cured shape; this
-    // shape stays refused until the seed discipline learns the copy.
-    const result = compile(`
+  it("carries a heap value around the cycle leak-free", async () => {
+    // The trampoline's union carries a heap slot (the Chain enum), and the
+    // members' re-binds seed the other members' unused slots. The edge-store
+    // materialization law (a hand-off whose source row a sibling hand-off
+    // writes loads the row into a fresh temp before the sequence runs) keeps
+    // every hand-off reading the value its SSA row named, so the module
+    // balances and the run answers the source program's sum — the earlier
+    // E0900 seed-law refusal named a spelling the materialization cured.
+    const { value } = await runMain(`
       enum Chain {
         End(i32),
         More(i32, Chain)
@@ -850,13 +850,7 @@ describe("tailrec: mutual recursion (behavior)", () => {
         walkA(c, 0)
       }
     `);
-    assert.equal(result.ok, false, "the heap-slot cycle refuses by name");
-    const codes = result.diagnostics.map((d) => d.code);
-    assert.ok(codes.includes("E0900"), `the diagnostics name E0900: ${codes.join(",")}`);
-    assert.ok(
-      result.diagnostics.some((d) => d.message.includes("$tco.seed")),
-      "the refusal names the trampoline's seed slot",
-    );
+    assert.equal(value, 100000 + 7);
   });
 
   it("handles mutual tail recursion mixed with self tail recursion in one module", async () => {

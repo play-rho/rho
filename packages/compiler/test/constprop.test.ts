@@ -675,24 +675,23 @@ describe("constprop: the arm-count sharing law (the copy-on-write views)", () =>
     assert.equal(await runMain(source), 7, "3 arms answer 7");
   });
 
-  it("3000 arms share the tables too, but the module's local count is a filed refusal", async () => {
-    // The 3000-arm leg pins the sharing law at scale AND a FILED compile
-    // refusal: rho's own pipeline answers ok with clonedEntries 0, but the
-    // emitted main carries 60063 locals (the legalized match chain's
-    // per-join carrier rows, ~20 per arm) — past the WebAssembly engine's
-    // 50000-local ceiling — and instantiation fails with "local count too
-    // large". A legal program whose module no engine accepts is an emitter
-    // bug (the declared-locals budget governs the inline and escape growth
-    // but not the match chain's joins), filed with this test as its repro;
-    // the 3-arm leg above pins the sharing law's zero until the budget
-    // cure lands.
+  it("3000 arms share the tables, and the emitted main stays under the engine's locals ceiling", async () => {
+    // The 3000-arm leg pins the sharing law at scale AND the locals
+    // budget: the emitted main once carried 60063 locals (the legalized
+    // match chain's per-join carrier rows, ~20 per arm) — past the
+    // WebAssembly engine's 50000-local ceiling — and instantiation died
+    // with "local count too large". The substrate's locals-ceiling
+    // adoption gate (the wholesale table replacements decline past
+    // INLINE_LOCALS_CEILING, the engine's max minus the post-inline
+    // headroom) now holds main under the ceiling, the module
+    // instantiates, and the run answers the 3-arm leg's value exactly.
     const source = loopMatchSource(3000);
     const result = compile(source);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
     assert.ok(result.rcVerify?.ok, "RC balance must verify");
     assert.equal(result.constProp!.clonedEntries, 0, "3000 arms copy no table entries");
     const mainLocals = result.ir!.funcs.find((f) => f.name === "main")!.locals.length;
-    assert.ok(mainLocals > 50000, `the emitted main carries ${mainLocals} locals — past the engine ceiling (filed)`);
+    assert.ok(mainLocals < 50000, `the emitted main stays under the engine ceiling: ${mainLocals} locals`);
     assert.equal(await runMain(source), 7, "3000 arms answer 7");
   });
 

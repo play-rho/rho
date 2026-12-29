@@ -179,11 +179,19 @@ ${buildList(4)}
 fn main() -> i32 { fracSum("12.34") }`;
     const result = compile(src);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    // The k2 loop's site carries the register. The scan loops' `&&`
-    // conditions refuse the reducer's condition law; the closing for-in's
-    // two unrolled copies add their own two register sites on b.
-    const addrSites = siteInstrs(result.ir!).filter((s) => s.addr);
-    assert.equal(addrSites.length, 3, `addr sites: ${JSON.stringify(siteInstrs(result.ir!))}`);
+    // The k2 loop's site carries the register on its checked spelling (the
+    // snapshotted-bound residue keeps the check; the register rides the
+    // checked get). The scan loops' `&&` conditions refuse the reducer's
+    // condition law — both condition sites stay checked, no register. The
+    // closing for-in rides the 2x group (two copies + the tail) and every
+    // straight-line site registers after the split: three register sites
+    // on b, four in the function.
+    const sites = siteInstrs(result.ir!);
+    const scanSites = sites.filter((s) => !s.func.includes("_unchecked") && !s.addr);
+    assert.equal(scanSites.length, 2, `the scan conditions refuse the register: ${JSON.stringify(sites)}`);
+    const addrSites = sites.filter((s) => s.addr);
+    assert.equal(addrSites.length, 4, `addr sites: ${JSON.stringify(sites)}`);
+    assert.equal(addrSites.filter((s) => !s.func.includes("_unchecked")).length, 1, "the k2 loop's checked site carries the register");
     const value = await runMain(src);
     assert.equal(value, 34, "the fraction digits must be read from intStart+intLen+1");
   });
