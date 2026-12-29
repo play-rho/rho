@@ -1,11 +1,11 @@
 {
  "record": "perfcure3 constprop-absence-guards A/B: the two O(1) absence proofs in constprop's Layer resolution (numeric vnums can never name a constant; never-value-numbered locals are bound on no layer) against the full-chain walks they replace, measured on the lowered-match width ladder (count basis: instrumented layer-visit and resolve-call counts, plus pass walls min-of-3 at recorded load) and on the 24-entry compspeed corpus (byte-identity witness: every entry's wasm sha256 held through every landed state); a second lever, the emit planner's and coalesce's per-function fact tables moving from number-keyed Maps to dense arrays over the local-index space, measured as same-window interleaved phase ratios (lab/.. inline harness /tmp pattern of lab/lexparse-ab.mjs, arm order alternating per round, min-of-7)",
  "date": "2026-12-27",
- "base": "the ready line at 852770461 (worktree /Users/ning/Developer/play-rho/worktrees/perf, branch lane-perf)",
+ "base": "the ready line at 852770461 (worktree snapshot of the built dist)",
  "machine": {
   "node": "v26.15.0",
   "model": "Apple M4 Pro (darwin arm64), 14 cores",
-  "load_note": "Parallel agent lanes share this machine; the session rode load 2-90 across the day (1-minute averages recorded per window below). The width ladder's 8000/16000/32000 rows ran at load ~2.3 (quiet); its 64000 rows rode 12-90 depending on the run and are load-contextualized, not claimed. The interleaved windows ran at load ~5.3 with one calibration spike (a 148.1 ms kernel against a 19-25 ms band — that round's pair counts for nothing and the mins absorb it). Ratios are within-window only; no absolute wall is a claim."
+  "load_note": "Sibling jobs shared this machine; the session rode load 2-90 across the day (1-minute averages recorded per window below). The width ladder's 8000/16000/32000 rows ran at load ~2.3 (quiet); its 64000 rows rode 12-90 depending on the run and are load-contextualized, not claimed. The interleaved windows ran at load ~5.3 with one calibration spike (a 148.1 ms kernel against a 19-25 ms band — that round's pair counts for nothing and the mins absorb it). Ratios are within-window only; no absolute wall is a claim."
  },
  "lever1": {
   "name": "constprop O(1) absence proofs (packages/compiler/src/constprop.ts: Layer.constGet numeric fast path, Layer.resolveLocal everBound guard, laws 5's statement in the Layer doc)",
