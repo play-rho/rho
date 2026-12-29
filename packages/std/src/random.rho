@@ -17,6 +17,17 @@
 /// are `x.rotl(k)`. No global state exists (rho has none): the state
 /// travels as a value.
 ///
+/// THE SPELLING (debug builds). The wrap is the algorithm here — splitmix's
+/// gamma steps, xoshiro's output scrambler, Lemire's low word — so every
+/// wrapping `+`/`*` is spelled through the `u64` word: the same i64.add /
+/// i64.mul instruction with the same bits, but outside the debug builds'
+/// overflow checks, which instrument source-level i32/i64 operators only
+/// (a debug build would otherwise trap mid-draw on the very wrap the
+/// paper's arithmetic must compute). Release emits the identical
+/// instructions either way, so the stream is fixed ACROSS BUILDS as well:
+/// release and debug answer draw-for-draw identical sequences (the tools
+/// leg pins the equality).
+///
 /// STATE PASSING. `Xo` is the four-word state, an ordinary value. Every
 /// draw takes the state IN through the receiver and returns the NEW state
 /// alongside its result, the idiomatic rho shape:
@@ -149,14 +160,14 @@ fn xoM2() -> i64 {
 /// plus the xor-multiply passes. Logical right shifts (`as u64 >> k`), per the
 /// module header's seeding law.
 pub fn splitmix64(state: i64) -> i64 {
-  let mut z = state + xoGamma();
-  let mut w = z as u64;
+  let mut z = state as u64 + xoGamma() as u64;
+  let mut w = z;
   w ^= w >> 30;
-  z = w as i64 * xoM1();
-  w = z as u64;
+  z = w * xoM1() as u64;
+  w = z;
   w ^= w >> 27;
-  z = w as i64 * xoM2();
-  w = z as u64;
+  z = w * xoM2() as u64;
+  w = z;
   w ^= w >> 31;
   w as i64
 }
@@ -164,12 +175,17 @@ pub fn splitmix64(state: i64) -> i64 {
 // ------------------------------------------------------- the generator --
 
 // The four words of the splitmix64 chain whose counters start at `c0`:
-// word i is splitmix64 evaluated at c0 + i * gamma.
+// word i is splitmix64 evaluated at c0 + i * gamma. The gamma steps are
+// spelled through u64 (add/mul on u64 carry no debug overflow check —
+// the check rides i32/i64 only) so the wrap the seeding chain NEEDS —
+// consecutive counters differ by the golden gamma modulo 2^64, and the
+// sums wrap for most seeds — computes the same bits in a debug build as
+// in release. The dead fifth counter the old spelling computed (and whose
+// add overflowed in every debug build, at every seed) is gone.
 fn xoChain(c0: i64) -> Xo {
-  let c1 = c0 + xoGamma();
-  let c2 = c1 + xoGamma();
-  let c3 = c2 + xoGamma();
-  let c4 = c3 + xoGamma();
+  let c1 = (c0 as u64 + xoGamma() as u64) as i64;
+  let c2 = (c1 as u64 + xoGamma() as u64) as i64;
+  let c3 = (c2 as u64 + xoGamma() as u64) as i64;
   Xo { s0: splitmix64(c0), s1: splitmix64(c1), s2: splitmix64(c2), s3: splitmix64(c3) }
 }
 
@@ -200,8 +216,13 @@ pub fn xoshiro256new(seed: i64) -> Xo {
 
 // The high 64 bits of the UNSIGNED 64x64 product a * b, assembled from
 // 32-bit halves (rho has no 128-bit type): every piece below is exact in
-// wrapping i64, and the sum is the exact high word modulo 2^64. The halves
-// above bit 32 are unsigned extractions (`as u64 >> 32`).
+// wrapping arithmetic, and the sum is the exact high word modulo 2^64. The
+// halves above bit 32 are unsigned extractions (`as u64 >> 32`); the lane
+// products and the final sum are spelled through u64 — the lane products
+// of two 32-bit halves reach 2^64 and the sum wraps, both by design, so
+// each carries no debug overflow check on the u64 spelling (an i64 `*`
+// here overflow-traps a debug build on the very wrap this function means
+// to compute).
 fn xoMulHi(a: i64, b: i64) -> i64 {
   let aw = a as u64;
   let bw = b as u64;
@@ -209,13 +230,13 @@ fn xoMulHi(a: i64, b: i64) -> i64 {
   let a1 = (aw >> 32) as i64;
   let b0 = b & 0xFFFFFFFF;
   let b1 = (bw >> 32) as i64;
-  let lh = a0 * b1;
-  let hl = a1 * b0;
-  let hh = a1 * b1;
+  let lh = a0 as u64 * b1 as u64;
+  let hl = a1 as u64 * b0 as u64;
+  let hh = a1 as u64 * b1 as u64;
   // The parts of the low 64 that carry past bit 63 ride in `mid >> 32`
   // (mid is at most 2 * (2^32 - 1), so the carry is a single bit).
   let mid = (hl & 0xFFFFFFFF) + (lh & 0xFFFFFFFF);
-  hh + (hl as u64 >> 32) as i64 + (lh as u64 >> 32) as i64 + (mid >> 32)
+  (hh + (hl >> 32) + (lh >> 32) + (mid >> 32)) as i64
 }
 
 // 2^64 mod r for 1 <= r <= 2^63: i64.MIN % r is -(2^63 mod r) (the
@@ -559,8 +580,13 @@ impl Xo {
   /// Prints `1546998764402558742`, `6990951692964543102`, then `1546998764402558742` again — the saved copy replays the continuation exactly.
   pub fn nextXo(self) -> (Xo, i64) {
     let cur = xoAbsorb(self);
-    let out = cur.s1 * 5;
-    let result = out.rotl(7) * 9;
+    // The output scrambler's multiplies wrap by the generator's own law
+    // (`rotl(s1 * 5, 7) * 9` over the whole unsigned width), so both are
+    // spelled through u64: the same i64.mul bits in every build, without
+    // the debug builds' overflow checks firing on the wrap they must
+    // compute.
+    let out = (cur.s1 as u64 * 5u64) as i64;
+    let result = (out.rotl(7) as u64 * 9u64) as i64;
     let t = cur.s1 << 17;
     let s2 = cur.s2 ^ cur.s0;
     let s3 = cur.s3 ^ cur.s1;
@@ -640,7 +666,10 @@ impl Xo {
     let picked = loop {
       let p = cur.nextXo();
       cur = p.0;
-      let low = p.1 * r;
+      // Lemire's low word is the wrapped 64x64 product by definition —
+      // spelled through u64 (no debug overflow check on u64 ops) so the
+      // wrap the rejection test READS computes identically in every build.
+      let low = (p.1 as u64 * r as u64) as i64;
       // `low < 0` means the unsigned low word has bit 63 set — far above
       // the threshold (which stays below 2^63), so accept without comparing.
       if low < 0 {
