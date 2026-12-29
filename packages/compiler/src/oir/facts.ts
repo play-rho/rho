@@ -673,18 +673,8 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     return substrates.get(fn);
   };
 
-  // The substrate's size cap. Converting a LEGALIZED body (the oir
-  // pipeline's bounds-time shape) costs the construction O(body x env)
-  // memory: the legalizer gives every value a fresh slot (the lowerer's
-  // temp pool reuses them), the construction's env keeps a slot->value
-  // entry for every slot the walk has set, and every `if` head copies the
-  // whole env onto its edges and arms — so a 2000-arm legalized match
-  // has a ~2000-entry env at the deep heads and billions of entries of
-  // copied maps. A function above the cap answers undefined (every query
-  // conservative — the bounds cross-check refuses nothing, never a wrong
-  // answer). The construction's per-if env copy is the substrate risk the
-  // later slices own (a chained/shared edge env removes the quadratic).
-  const SUBSTRATE_INSTR_CAP = 16384;
+  // The substrate's size gate: a deterministic bound, not a measured knee — the construction ran near-linear through 262144 instrs (lab/results/facts-cap-curve.json), admitting every body the pipeline lowers while keeping the walk bounded.
+  const SUBSTRATE_INSTR_CAP = 131072;
 
   const buildSubstrate = (fn: IrFunc): FnSubstrate | undefined => {
     if (fn.extern !== undefined) return undefined;
