@@ -766,10 +766,12 @@ describe("built website", () => {
     // example fences went 101 → 80; std/math's five scalar additions
     // (log1p, cbrt, hypot, erf, sigmoid) carried their own example fences,
     // 80 → 85; the range-values row raised it 80 → 81 on the other side of
-    // the same window, so the merge stands at 86).
+    // the same window, so the merge stands at 86; std/iter's ext[T] Array[T]
+    // block (the generic combinators' method spellings) carries its own doc
+    // example, 86 → 87).
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 86, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 87, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -1030,9 +1032,13 @@ describe("built website", () => {
     // arithmetic above counted doors the retired faces' pages carried,
     // and a fresh build — only the seven-module set is routed — answers
     // doors 112 → 108 (44 std units + 64 importable library modules),
-    // unique 679 → 671, multi-file 115 → 111.
+    // unique 679 → 671, multi-file 115 → 111. The showcase re-spell (the
+    // interpolations/text.join pass) moved eight gallery payloads eight out
+    // and eight in, and std/iter's ext[T] Array[T] block carried its doc
+    // example in as two depth-distinct carriers (the api page's and the
+    // unit page's fence): unique 671 → 673.
     assert.equal(stdPayloads, 108, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 671, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 673, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 111, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
@@ -1544,11 +1550,24 @@ describe("built website", () => {
         assert.equal(fnEntry.p, "Std", `std/${unit}'s fn ${name} entry carries the wrong page label`);
       }
     }
-    // One impl-block entry, spelled the way the source spells the heading
-    // (iter is the std unit that carries impl blocks).
+    // The method-surface blocks are searchable, each entry spelled the way
+    // the source spells its heading (iter is the std unit that carries
+    // them). The anchor prefix is the page's own impl- spelling for every
+    // method-surface heading — an inherent or trait impl heading reads
+    // `impl ...`, and std/iter's ext[T] Array[T] block (the generic
+    // combinators' method spellings) reads `ext[...]` — so the law is per
+    // spelling, not per position: an impl entry and the ext entry both
+    // exist, each leading with its own keyword.
     const iterImpls = entries.filter((entry) => entry.u.startsWith("std/iter/#impl-"));
     assert.ok(iterImpls.length > 0, "std/iter's impl blocks are not searchable");
-    assert.match(iterImpls[0].t, /^impl /, "the impl entry's title is not the impl heading");
+    assert.ok(
+      iterImpls.some((entry) => /^impl /.test(entry.t)),
+      `no std/iter entry leads with the impl heading spelling: ${iterImpls.map((entry) => entry.t).join(", ")}`,
+    );
+    assert.ok(
+      iterImpls.some((entry) => /^ext\[/.test(entry.t)),
+      `no std/iter entry leads with the ext heading spelling: ${iterImpls.map((entry) => entry.t).join(", ")}`,
+    );
     // The libraries' module tree is searchable: every
     // module route carries a page entry whose title names it, and the
     // sub-module names land on the SUB-MODULE'S page — the parent's
