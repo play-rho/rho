@@ -246,9 +246,103 @@ stayed out, and why:
   showcase example's three opt-level rows joining the corpus. Evidence
   and test bookkeeping over surfaces the Added entries already carry.
 - **The gallery's count pins and the changelog chunk's ceiling
-  re-measure** — the card and deep-link totals moving with the two
-  arrivals, narrated in the site suite, and the prerendered changelog
-  chunk's byte ceiling re-taken to about twice the measurement after
-  the fourth sweep's entries grew it. Test bookkeeping and the site
-  budgets' own twice-the-measurement law; nothing a reader gets beyond
-  the entries above.
+re-measure** — the card and deep-link totals moving with the two
+arrivals, narrated in the site suite, and the prerendered changelog
+chunk's byte ceiling re-taken to about twice the measurement after
+the fourth sweep's entries grew it. Test bookkeeping and the site
+budgets' own twice-the-measurement law; nothing a reader gets beyond
+the entries above.
+
+## The sixth sweep — the landings after the fifth sweep's merge
+
+The sweep read the tip's log from the fifth sweep's merge through the
+current tip and re-judged every landing against its own merge commit.
+The tip's own history in the range carries two merges: the
+hard-regressions merge (which also brought the residue-legalization and
+numeric-cures landings to the tip) and the final-take merge. Landed as
+entries: the FIR convolution's bounded tap walk and the broadcast add's
+wraparound core (Changed, the committed `lab/results/numcure-conv.json`
+and `lab/results/numcure-ndarray.json` records' own ratios), the in-loop
+string interpolation's compile refusal (Fixed — the unswitch's fresh-row
+table missing the interpolation concat's write target, E0900 at the
+speed level, the mathpaper showcase's golden driver the recorded red
+face), and the value-struct twin of the carried-reassignment leak folded
+into the entered array-form entry (the reference-counting pass's
+frame-stack homing, riding the residue-legalization merge to the tip;
+the census's complex-math drivers threw on the pre-cure tip, so the face
+was live there and the extension is a cure, not bookkeeping). What
+stayed out, and why:
+
+- **The standing verifications.** The third performance round's merge,
+  the two showcase examples' merge and the random-debug-builds merge
+  were each already swept — the fourth sweep's Changed entry carries the
+  performance round, the fifth sweep's Added entries carry the
+  showcases and its Fixed entry carries the debug cure — and the
+  [Unreleased] text was checked against them in this range; no new
+  entry. The homing-note header cure repeats from the fourth and fifth
+  sweeps' sections and stays no-entry.
+
+- **The memwatch test's isolation cure.** The runaway-kill test's daemon
+  now spawns against its own fresh empty registry; the uncured tree's
+  hang was the coordination law's genealogy shield working as designed
+  with the test the ill-isolated party. Tooling test bookkeeping — the
+  runner's reader-facing contract is unchanged — so no entry.
+
+- **The walls ledger's rows for the third performance round's records.**
+  The five records take their ledger rows with the validator green;
+  records bookkeeping over the round the Changed entry already carries.
+
+- **The residue-legalization merge.** The structured-SSA residue's
+  legalization moves the previously-bailing shapes onto the converted
+  path with the substrate refusing nothing and zero bails, the
+  differential gate's whole-corpus rows answering with zero divergences,
+  and the recorded faces re-taken — the flip's own parked standard (byte
+  moves recorded, verdict classes identical), so the legalization itself
+  takes no entry. Two faces its merge message names lived only on the
+  adoption tree, never on the tip: the move repair's fork-snapshot
+  copies cured a compile refusal that exists only once a
+  previously-bailing shape converts (the tip rode the bails and compiled
+  the shape correctly), and the self-move's wrong answer (the site's
+  mathpaper driver reading the parser cursor at position zero) was the
+  same gate-forced adoption face. The bail census's whole per-pass
+  surface, the oracle and fixture re-takes, the spec's re-voice and the
+  perfmem occupancy re-takes are tooling, records and prose. The one
+  face the tip did carry — the value-struct carried-reassignment leak,
+  red on the pre-cure tip — is the Fixed extension above; the red/green
+  pins riding the final-take merge take no entry of their own (pins over
+  an entered cure, the standing class).
+
+- **The numeric-cures classification record.** The fifty-two missed
+  promise rows' classification, the honest cmath/phase/elementwise
+  verdicts, the clocked-driver clock-seam cure and the sort-f64
+  resolution are evidence bookkeeping: the census rows carry internal
+  promise bookkeeping (the acceleration and parity bars), and no verdict
+  changes what a user is promised by an entry. The dependency to carry
+  forward, not to pre-write: the package README comparisons carry the
+  promise changes when the ndarray and kernels READMEs regenerate at the
+  cut — that regen takes its own changelog handling then. The clock-seam
+  cure is the harness fix underneath those verdicts (the wasmtime
+  magnitude legs' negative readings), internal measurement tooling. The
+  sort-f64 resolution explains the census row's reading — the recorded
+  baseline was the old insertion walk's constant fill, its best case,
+  and the algorithm move itself is the entered sort-family entry's
+  landing — so it cures nothing and moves no promise.
+
+- **Ratio provenance.** The two Changed entries quote the merge commits'
+  ratios verbatim, and the committed records carry the interleaved
+  rounds the ratios ride; the FIR row's independent arm-min recompute
+  differs from the merge's pairing in the third digit (the same take
+  read through paired rounds), which is why the entry names the record
+  pointer beside the numbers.
+
+- **The sweep's own census cure.** The broadcast core's landing spelled a
+  SIMD alignment compound the census's lawful-compounds list does not
+  carry in two ops.rho comments, and the scanner reds the tip for it.
+  The comments re-voice to the window-aligned spelling (same law, same
+  meaning) and ride this sweep's commit rather than an entry; the
+  comments are the sweep's only change outside the two swept documents.
+
+- **The site's changelog page.** The prerendered changelog chunk and its
+  byte ceiling regen with these entries at the cut's step 6; this sweep
+  runs the census and doc-drift gates only and leaves the site regen to
+  the cut.

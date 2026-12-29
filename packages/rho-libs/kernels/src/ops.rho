@@ -1026,7 +1026,7 @@ fn addBcastCoreT[T: protocol.Dtype](
 ) -> unit {
   if block % T.Compute.LANES == 0 {
     // Lane walk: `block` is a whole window count, so the wraparound index
-    // stays lane-aligned and advances by LANES with one compare per step.
+    // stays window-aligned and advances by LANES with one compare per step.
     let lanes = T.Compute.LANES;
     let mut i = 0;
     let mut j = 0;
@@ -1092,7 +1092,7 @@ fn addBcastCoreT[T: protocol.Dtype](
 /// # Performance
 ///
 /// - **Accelerated** — the default build walks `T.Compute.LANES`-wide
-///   windows with the wraparound index (lane-aligned when `block`
+///   windows with the wraparound index (window-aligned when `block`
 ///   divides by the lane width, the scalar walk otherwise); a
 ///   `features = []` build answers with the scalar walk alone. The cells
 ///   are identical under every build.
