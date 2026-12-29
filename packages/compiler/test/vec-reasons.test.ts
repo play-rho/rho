@@ -25,7 +25,9 @@ import type { VectorizeRemark } from "../src/index.js";
  *   value (a parameter);
  * - `mixed families` — one body needs two lane families (the Bytes flavor's
  *   wrap ops ride i8x16 and its bitwise ops i32x4; an add beside an xor
- *   would need one constant splatted two ways);
+ *   would need one constant splatted two ways) — and one body whose loads
+ *   and stores disagree (an i32 load feeding a Bytes store: the store
+ *   widens only under its own flavor);
  * - `reassociation` — a Bytes reduction (the byte window's lanes are packed
  *   4-byte groups; chaining them onto the accumulator would reorder the
  *   elements);
@@ -151,6 +153,29 @@ fn main() -> i32 { 0 }`,
 }
 fn main() -> i32 { 0 }`,
       "byteMix",
+      "mixed families",
+    );
+  });
+
+  it("an i32 load feeding a Bytes store is a cross-flavor store the widening refuses", () => {
+    // The store site's own flavor is the per-element narrowing the scalar
+    // spelling applies (`pixels[k] = words[k]` stores the low byte of each
+    // word). The loads agree on i32, and a window under the LOAD's family
+    // at the Bytes receiver would write wide words at the wrong stride and
+    // run past the byte buffer — the stores ride their own family, the
+    // cross-flavor mix refuses, and the scalar tail keeps the loop.
+    assertRefused(
+      `fn copyWords(mut pixels: Bytes, words: Array[i32]) -> i32 {
+  let n = pixels.len();
+  let mut k = 0;
+  while k < n {
+    pixels[k] = words[k];
+    k += 1;
+  }
+  0
+}
+fn main() -> i32 { 0 }`,
+      "copyWords",
       "mixed families",
     );
   });
