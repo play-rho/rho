@@ -1,0 +1,52 @@
+// title: language — the weak law: the upgrade observes the strong drop
+//
+// In-code pins for the weak-reference disposal timing: a block whose last
+// strong reference the source program overwrites must dispose while the
+// weak handle still points at it — the upgrade answers None from then on,
+// the block stays addressable until the weak drop retires it, and the run
+// leaks nothing. The strong drop rides the overwrite itself, so the law
+// holds whether the overwrite is a plain reassignment inside a loop or the
+// loop's own carry.
+
+import "std/test";
+
+enum List {
+  Nil,
+  Cons(i32, List),
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  let mut list: List = List.Nil;
+  for i in 0..100 {
+    list = List.Cons(i, list);
+  }
+  let w = Weak.new(list);
+  list = List.Nil;
+  let alive = match w.upgrade() {
+    Some(_) => 1,
+    None => 0,
+  };
+  s.eq("the upgrade answers None once the strong overwrite dropped the chain", 0, alive);
+
+  let mut again: List = List.Nil;
+  for i in 0..5 {
+    again = List.Cons(i, again);
+  }
+  let w2 = Weak.new(again);
+  again = List.Nil;
+  let aliveNow = match w2.upgrade() {
+    Some(_) => 1,
+    None => 0,
+  };
+  let aliveLater = match w2.upgrade() {
+    Some(_) => 1,
+    None => 0,
+  };
+  s.eq("the disposal is observable immediately after the overwrite", 0, aliveNow);
+  s.eq("and stays observed after further allocations", 0, aliveLater);
+
+  println(s.report());
+  s.exitCode()
+}

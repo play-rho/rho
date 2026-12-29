@@ -1,0 +1,76 @@
+// title: language — the generic fold loop through the unrolling pipeline
+//
+// In-code pins for the fold shape the website's api page documents: a
+// left-to-right fold whose loop body calls the combine closure, generic and
+// monomorphic, over full and empty arrays. The loop rides the counting
+// unroll's 2x group and remainder tail — both copies' closure reads must
+// name their own copies' rows — so the exact sums below hold only when the
+// unrolled loop balances and runs.
+
+import "std/test";
+
+fn fold[T, A](xs: Array[T], init: A, combine: (A, T) -> A) -> A {
+  let mut acc = init;
+  for v in xs {
+    acc = combine(acc, v);
+  }
+  acc
+}
+
+fn foldMono(xs: Array[i32], init: i32, combine: (i32, i32) -> i32) -> i32 {
+  let mut acc = init;
+  for v in xs {
+    acc = combine(acc, v);
+  }
+  acc
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  let mut nums: Array[i32] = Array.new();
+  nums.push(10);
+  nums.push(20);
+  nums.push(30);
+  s.eq(
+    "the generic fold answers the exact left-to-right sum",
+    60,
+    fold(nums, 0, fn(acc: i32, v: i32) -> i32 {
+      acc + v
+    }),
+  );
+  s.eq(
+    "the monomorphic spelling folds to the same answer",
+    60,
+    foldMono(nums, 0, fn(a: i32, b: i32) -> i32 {
+      a + b
+    }),
+  );
+  s.eq(
+    "an odd length runs the group copies and the remainder tail",
+    61,
+    fold(nums, 1, fn(acc: i32, v: i32) -> i32 {
+      acc + v
+    }),
+  );
+  let none: Array[i32] = Array.new();
+  s.eq(
+    "the empty array answers init with combine never called",
+    5,
+    fold(none, 5, fn(acc: i32, v: i32) -> i32 {
+      acc + v
+    }),
+  );
+  let mut words: Array[string] = Array.new();
+  words.push("a");
+  words.push("b");
+  s.eq(
+    "a non-numeric element type folds through the same generic",
+    "a,b",
+    fold(words, "", fn(acc: string, w: string) -> string {
+      if acc == "" { w } else { acc + "," + w }
+    }),
+  );
+
+  println(s.report());
+  s.exitCode()
+}

@@ -769,6 +769,18 @@ export type IrInstr =
    * non-instrumented builds carry no marker and no extern at all.
    */
       debugStep?: number;
+      /**
+       * The step site's slot-to-row pairs (`[slot, row, ...]`), stamped by
+       * the structured-SSA conversion at the site and copied through
+       * materialization: the row each source binding's value lives in at
+       * this point of the FINAL body. The emitter spills those rows into
+       * the frame shadow block — the metadata's lowering-era slots name
+       * rows the row spread leaves stale at the first loop or join (a
+       * carried binding rides fresh block-argument rows from then on).
+       * Absent on every body the conversion never spelled (bails, where
+       * the metadata's own rows are live) and on every non-step call.
+       */
+      debugStepRows?: number[];
   /**
    * The coverage-site marker (`EmitOptions.coverage`): the lowering inserts
    * one zero-argument call stamped with the statement's slot — its ordinal
