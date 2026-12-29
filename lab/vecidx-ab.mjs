@@ -325,7 +325,7 @@ if (!DIFF_ONLY) {
 const payload = {
   record: "the vectorizer's env-bridge fallback lookup A/B: the per-miss whole-environment scan cured with PEnv.firstSlotOfValue's reverse index",
   date: new Date().toISOString().slice(0, 10),
-  tree: `lane-vecidx (worktree rerecord), cure commit d229d1d01 on master 735293695`,
+  tree: `the env-bridge lookup cure d229d1d01 on master 735293695`,
   method:
     "one process, both implementations: the pristine pre-cure pass (dist/src/oir/vec-old.js) and the cured pass (dist/src/oir/vec.js) on identically built pre-vectorize IRs (the shipped pipeline runPassPipeline-split at oir-vectorize; the prefix and suffix are exactly the included passes at the speed tier). Differential: both finished modules byte-compared and both remark streams deep-equal. Timing: rounds interleaved old/new, order alternating, fresh pre-vectorize IR per run outside every timed window; the timed window is vectorizeOnOir alone — both arms pay the same lowerToOir conversion inside it, so the pairs' delta is the recognition side the cure touches; min per side the load-robust estimator. Ratios only, never absolutes.",
   pathologicalShape:
