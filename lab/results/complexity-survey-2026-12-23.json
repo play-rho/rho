@@ -124,7 +124,7 @@
   "stressHarness": "lab/memsurvey/stress.mjs (direct drive of the compiled pass functions + public compile()); run once per candidate, pairs back-to-back",
   "postMerge": {
     "note": "the acquittal walk extended over the merged work (the realtime-atomic real-time proof/atomics/MPMC/cancellation, the simd library twins, the widenings' pass additions, the cli ergo reporters, the js-exception throws-wrap and [web.results]); two new quadratic candidates flagged by inspection and proven with the extension probe, both fixed",
-    "extensionProbe": "lab/memsurvey/widen-judge.mjs — pass-only measurement (inputs pre-built outside the timed closure), a 100/1000 (200/2000) pair PLUS a 250/1000/4000 sweep of 4x steps; these two passes are thin walks with no fixed overhead, so a linear pass reads ~10x per 10x (or ~4x per 4x) and the verdict line sits at exponent 1.5 (8x per 4x); ratios only, never absolutes",
+    "extensionProbe": "the retired widen-judge probe — pass-only measurement (inputs pre-built outside the timed closure), a 100/1000 (200/2000) pair PLUS a 250/1000/4000 sweep of 4x steps; these two passes are thin walks with no fixed overhead, so a linear pass reads ~10x per 10x (or ~4x per 4x) and the verdict line sits at exponent 1.5 (8x per 4x); ratios only, never absolutes",
     "acquittals": [
       {
         "site": "packages/compiler/src/checker/realtime.ts checkRealTimeFunctions (the #[real_time] transitive proof, E0245)",

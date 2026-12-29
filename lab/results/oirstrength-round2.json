@@ -2,7 +2,7 @@
  "date": "2026-12-28",
  "what": "the OIR strength reduction (the induction-variable judgment on the structured-SSA form) vs the legacy MIR strength pass on loop-heavy programs",
  "adr": "spec/internals/optimization-ir.md (decision 4, step 5)",
- "runner": "node lab/oirstrength-ab.mjs --out lab/results/oirstrength-round2.json [--compare <round1.json>]",
+ "runner": "node <the retired oirstrength A/B harness> --out lab/results/oirstrength-round2.json [--compare <round1.json>]",
  "method": {
   "rounds": 7,
   "reps_per_leg": 9,

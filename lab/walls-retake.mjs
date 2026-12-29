@@ -7,7 +7,7 @@
  * several carry load labels of 12 to 104 — and their harnesses span several
  * conventions (lab/run.mjs, lab/compute-run.mjs, lab/rcvlen-ab.mjs,
  * lab/nocap-survey.mjs, lab/strascii-ab.mjs, lab/strhash/run.mjs,
- * lab/iterlazy/run.mjs, lab/compspeed-ab.mjs). This script is the harness
+ * lab/iterlazy/run.mjs). This script is the harness
  * over the harnesses: it reads `lab/walls-ledger.json` (every record, the
  * script it rides, the era commits where the record is a before/after pair),
  * refuses to measure anything unless the machine is quiet, then re-runs each

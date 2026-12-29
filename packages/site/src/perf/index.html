@@ -92,9 +92,8 @@
             fresh, touch no entry.
           </p>
           <p data-i18n-html="perf.compile.phases">
-            For a slower-than-expected compile with no cache excuse, the lab's profiler
-            is the tool: <code>lab/compspeed-profile.mjs</code> times the pipeline pass
-            by pass over its corpus, and its committed readings
+            For a slower-than-expected compile with no cache excuse, the committed
+            readings are the tool: the lab's pass-by-pass compile profiles
             (<code>lab/results/compspeed-*.json</code>, ledger rows in
             <code>lab/walls-ledger.json</code>) show the shape to expect — a handful of
             passes (constant folding/propagation, emit, the inliner) carrying most of

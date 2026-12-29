@@ -60,7 +60,7 @@
     }
   ],
   "ab": {
-    "method": "lab/constprop-flatten-ab.mjs: both pass snapshots in one process (dist/src/constprop-base.js vs the built sources; only propagateConstants differs), sides alternating per round, the calibration kernel read per round with the 1-minute load beside it, byte identity asserted per pair and across the differential corpus before any wall counts; the claim is the min-of-rounds ratio over the propagateConstants window with the whole-compile ratio beside it",
+    "method": "the retired constprop-flatten A/B harness: both pass snapshots in one process (dist/src/constprop-base.js vs the built sources; only propagateConstants differs), sides alternating per round, the calibration kernel read per round with the 1-minute load beside it, byte identity asserted per pair and across the differential corpus before any wall counts; the claim is the min-of-rounds ratio over the propagateConstants window with the whole-compile ratio beside it",
     "kernels": {
       "big-match@20000": {
         "rounds": [

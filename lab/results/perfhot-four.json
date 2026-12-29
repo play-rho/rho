@@ -2,7 +2,7 @@
  "oldRev": "80a117a7a",
  "oldSource": "lab/.perfhot-old-dist (the pristine build of 80a117a7a; the two dist trees differ only in the four cured modules and their .d.ts)",
  "newSource": "packages/compiler/src (the working tree at the record's commit)",
- "corpus": "27 entries (compspeed-profile.mjs's corpus + gen/flow-loops, gen/rc-moves, gen/extern-calls)",
+ "corpus": "27 entries (the compile-speed profile corpus + gen/flow-loops, gen/rc-moves, gen/extern-calls)",
  "byteIdenticalAll": true,
  "sourcemapByteIdenticalAll": true,
  "diagnosticsIdenticalAll": true,

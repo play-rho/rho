@@ -18,7 +18,7 @@
   "baseline": {
     "compspeed_check_phase_ms": 494.9269580000007,
     "compspeed_total_ms": 4267.645968999991,
-    "note": "corpus check-phase total (min-of-3, sequential compspeed-profile run at 10:45, 1-minute load ~7-14) — the phase the five levers live in; the frontend lexparse legs below are the interleaved verdicts"
+    "note": "corpus check-phase total (min-of-3, sequential compile-speed-profiler run at 10:45, 1-minute load ~7-14) — the phase the five levers live in; the frontend lexparse legs below are the interleaved verdicts"
   },
   "behavior": {
     "suites": "pnpm --filter @play-rho/compiler test green at every cumulative state (6769 tests, 0 failures at each; skips are load-dependent environment skips); one full pnpm build green at the final tree",
