@@ -30,9 +30,12 @@ import type { VectorizeRemark } from "../src/index.js";
  *   receiver's conjuncts (the prelude reads), aliased or not;
  * - the refusals, each with its reason text: nested control (`body
  *   shape`), a user call in the body (`unsupported call`), integer
- *   division (`integer division`), a counter-indexed member switch (the
- *   fixed-array dispatch shape, declined on the substrate), the debug
- *   build's overflow-stamped op (`trap parity`);
+ *   division (`integer division`), the debug build's overflow-stamped op
+ *   (`trap parity`);
+ * - the fixed-array dispatch shape: the counter-indexed member switch
+ *   fires the frame-slot windows on the substrate (the compile-time trip
+ *   count needs no length proof), and a body the lane vocabulary cannot
+ *   spell beside it (the wider accumulator) names its own refusal;
  * - exactness: the vectorized spelling's answers equal the legacy
  *   engine's answers for the same source (printed bytes), leak-free at
  *   every size that exercises the tail.
@@ -330,6 +333,70 @@ fn main() -> i32 {
     assert.deepEqual(lines, legacyLines);
   });
 
+  it("a literal bound rides as the literal (the condition-region const)", async () => {
+    // The bound law read the bound through the env bridge and refused a
+    // bound with no slot (`bound is not a length`); a literal the
+    // condition region spells every iteration has no bridged slot. A
+    // literal is stable by value wherever the construction spelled it —
+    // no rebind is even expressible — so the rewrite spells the literal
+    // into its own main condition, the receiver's range conjuncts keep
+    // the windows in range of the real length, and the tail keeps the
+    // original condition (a trip the length cuts short still traps
+    // where the scalar traps).
+    const src = `fn main() -> i32 {
+  let mut a: Array[f32] = Array.new(12, 1.0);
+  let mut i = 0;
+  while i < 12 {
+    a.set(i, a.get(i) + 1.0);
+    i += 1;
+  }
+  println(a.get(0));
+  println(a.get(11));
+  0
+}`;
+    const rem = remarkFor(remarksOf(src, OIR), "main");
+    assert.equal(rem.vectorized, true, `the literal-bound map fires: ${JSON.stringify(rem)}`);
+    assert.equal(rem.width, 4);
+    const on = await runMain(src, OIR);
+    const off = await runMain(src, { ...OIR, build: { features: [] } });
+    assert.deepEqual(on, off, "the two builds print the same bytes");
+    assert.deepEqual(on, ["2.0", "2.0", ""], "the widened answers, leak-free");
+  });
+
+  it("a literal bound past the receiver's length fires the guarded windows and keeps the scalar trap (the tail parity)", async () => {
+    // The un-bridged literal (a bound the condition region spells with no
+    // slot the env carries) rode the old law's refusal
+    // (`bound is not a length`); the literal is stable by value wherever
+    // the construction spelled it, so the rewrite spells it into its own
+    // main condition. The windows never run past the receiver: the main
+    // condition's own range conjuncts stop them at the real length, and
+    // the re-based tail keeps the original condition — the trip the
+    // literal bound sends past the array traps exactly where the scalar
+    // traps, with the pre-trap bytes bit-for-bit the scalar's.
+    const src = `fn main() -> i32 {
+  let mut a: Array[f32] = Array.new(10, 1.0);
+  let mut i = 0;
+  while i < 25 { a.set(i, a.get(i) + 1.0); i += 1; }
+  0
+}`;
+    const rem = remarkFor(remarksOf(src, OIR), "main");
+    assert.equal(rem.vectorized, true, `the un-bridged literal fires: ${JSON.stringify(rem)}`);
+    assert.equal(rem.width, 4);
+    const on = compileOk(src, OIR);
+    const off = compileOk(src, { ...OIR, build: { features: [] } });
+    let onOut = "";
+    let offOut = "";
+    const onInst = await instantiateRho(on.wasm!.slice(), (t) => {
+      onOut += t;
+    });
+    const offInst = await instantiateRho(off.wasm!.slice(), (t) => {
+      offOut += t;
+    });
+    assert.throws(() => (onInst.exports["main"] as () => number)(), "the widened run traps");
+    assert.throws(() => (offInst.exports["main"] as () => number)(), "the scalar run traps");
+    assert.equal(onOut, offOut, "the pre-trap stdout agrees bit-for-bit");
+  });
+
   it("the byte-packed xor rides the lane-blind family; a non-uniform xor constant refuses", () => {
     const uniform = remarkFor(
       remarksOf(
@@ -488,10 +555,18 @@ describe("oir-vec: the refusals name their reasons", () => {
     assert.equal(rem.reason, "body shape");
   });
 
-  it("the fixed-array dispatch shape declines with its own reason on the substrate", () => {
-    const rem = remarkFor(
-      remarksOf(
-        `fn main() -> i32 {
+  it("the fixed-array dispatch shape fires on the substrate (the frame-slot windows)", async () => {
+    // The owed rewrite of the substrate's own: a fixed array is a value
+    // struct whose length lives in the type, the runtime-indexed element
+    // access is one index `switch` per site, and with the bound a
+    // compile-time constant under every dispatch's case count the scalar
+    // loop cannot trap — the rewrite replaces it with straight-line
+    // windows over the frame slots (member reads assembled into one v128,
+    // the lane ops, lane extracts scattered back) plus the original loop
+    // as the re-based tail. The reduction beside it carries a wider
+    // accumulator than the window's element word — no lane twin speaks
+    // that width, and the scalar loop stays with its own reason.
+    const src = `fn main() -> i32 {
   let mut acc = 0.0;
   let mut v: [f32; 16] = [0.0; 16];
   let mut i = 0;
@@ -503,13 +578,41 @@ describe("oir-vec: the refusals name their reasons", () => {
   while j < 16 { acc += v[j]; j += 1; }
   print(acc);
   0
-}`,
-        OIR,
-      ),
-      "main",
-    );
-    assert.equal(rem.vectorized, false);
-    assert.equal(rem.reason, "fixed-array dispatch");
+}`;
+    const remarks = remarksOf(src, OIR).filter((m) => m.fn === "main");
+    const fired = remarks.find((m) => m.vectorized === true);
+    assert.ok(fired !== undefined, `the dispatch map fires: ${JSON.stringify(remarks)}`);
+    assert.equal(fired.width, 4);
+    assert.ok(fired.family!.startsWith("f32x4"), `family: ${fired.family}`);
+    assert.equal(fired.shape, "map");
+    assert.deepEqual(remarks.filter((m) => m.vectorized === false).map((m) => m.reason), ["unsupported op"], "the mixed-width reduction names its own refusal");
+    const on = await runMain(src, OIR);
+    const off = await runMain(src, { ...OIR, build: { features: [] } });
+    assert.deepEqual(on, off, "the two builds print the same bytes");
+    assert.deepEqual(on, ["16.0"], "the scalar answers, leak-free");
+  });
+
+  it("a dispatch trip past the case count refuses (trap parity)", () => {
+    // The dispatch range law: `start + bound` at or below every case
+    // count is the scalar's no-trap proof the widening bets on. A trip
+    // past the member count would reach the dispatch's OOB fallback —
+    // the rewrite stays off and the trapping scalar loop stays, so the
+    // compiled bytes trap exactly where the unchecked spelling would
+    // have run past the frame slots.
+    const src = `fn main() -> i32 {
+  let mut v: [f32; 16] = [0.0; 16];
+  let mut i = 0;
+  while i < 20 {
+    v[i] = v[i] + 1.0;
+    i += 1;
+  }
+  print(v[0]);
+  0
+}`;
+    const remarks = remarksOf(src, OIR).filter((m) => m.fn === "main");
+    const fired = remarks.find((m) => m.vectorized === true);
+    assert.equal(fired, undefined, `no window may fire past the case count: ${JSON.stringify(remarks)}`);
+    assert.deepEqual(remarks.map((m) => m.reason), ["trap parity"], `the range law names its refusal: ${JSON.stringify(remarks)}`);
   });
 
   it("a non-counting loop (a descending step) refuses with not a counting loop", () => {

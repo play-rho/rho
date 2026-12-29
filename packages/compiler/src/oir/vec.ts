@@ -87,10 +87,13 @@
  *   root; the exact-order chain the legacy pass spells, lane extracts
  *   chained onto the accumulator in the scalar order). A `switch` in the
  *   body whose condition is the counter's affine form is the fixed-array
- *   frame-slot dispatch shape; the substrate pass declines it
- *   (`fixed-array dispatch` — the value-struct windows need a rewrite of
- *   their own, recorded as owed), any other nested shape refuses with
- *   `body shape`.
+ *   frame-slot dispatch shape; the walk recognizes it whole (the
+ *   frame-slot windows: member reads assembled into one v128, the lane
+ *   ops, lane extracts scattered back, the original loop re-based as the
+ *   tail — the compile-time trip count needs no length proof), and a
+ *   sub-shape the window vocabulary cannot spell refuses with the
+ *   walk's own laws (`body shape`, `trap parity`, `size budget`,
+ *   `fix element`); any other nested shape refuses with `body shape`.
  *
  * THE EMISSION targets the structured MIR body the pass runs in (the
  * pre-insert window: rc-insert, the hoist, the strength reduction and the
@@ -128,7 +131,7 @@
 
 import { isOverflowCheckedBinop, type IrBinOp, type IrFunc, type IrInstr, type IrLocal, type IrModule } from "../ir.js";
 import { lowerToOir, OirBail, dominates } from "./form.js";
-import type { OirBlock, OirFunc, OirInstr, OirValue } from "./form.js";
+import type { OirBlock, OirFunc, OirInstr, OirTerm, OirValue } from "./form.js";
 import { loopTreeOf } from "./looptree.js";
 import type { LoopTree, OirLoop } from "./looptree.js";
 import {
@@ -196,6 +199,17 @@ function sameBase(a: SiteBase, b: SiteBase): boolean {
  */
 type VectorPlan =
   | { kind: "load"; call: OirInstr; span: { start: number; end: number } | undefined; recvValue: OirValue; recvSlot: number; viewValue?: OirValue; viewSlot?: number; base: SiteBase }
+  | {
+      /** A fixed-array dispatch read (THE FIXED-ARRAY WINDOWS): the value
+       * is member `memberBase + i` of the group row's frame slots — the
+       * image assembles from `step` member reads per window (splat of lane
+       * 0, one replace-lane per further lane); no memory window exists or
+       * is needed. */
+      kind: "fixLoad";
+      groupSlot: number;
+      memberBase: number;
+      flavor: Flavor;
+    }
   | { kind: "splatConst"; wasm: "f32" | "f64" | "i32" | "i64"; value: number | bigint }
   | { kind: "splatLocal"; slot: number }
   | {
@@ -264,6 +278,10 @@ interface OirVecPlan {
   kSlot: number;
   /** The MIR slot holding the bound at the splice point. */
   endSlot: number;
+  /** The bound spelled as the literal itself (a condition-region const the
+   * entry env never bridged): the rewrite's main condition spells this
+   * value instead of loading `endSlot`. Undefined = load `endSlot`. */
+  endConst?: number | undefined;
   /** The counter's compile-time seed. */
   start: number;
   /** Elements per window: 4 (4-byte slots), 2 (8-byte slots), 16 (the
@@ -283,16 +301,123 @@ interface OirVecPlan {
     value: OirValue;
     span: { start: number; end: number } | undefined;
     carrier: "array" | "bytes";
+    /** The fixed-array frame-slot spelling: the store scatters the image
+     * back with lane extracts + `groupSet`s at member memberBase + i. */
+    fix?: { groupSlot: number; memberBase: number } | undefined;
     base: SiteBase;
   }[];
   /** The runtime window-alignment conjuncts (the dependence law). */
   align: { w: SiteBase; r: SiteBase }[];
+  /** THE FIXED-ARRAY WINDOWS: the compile-time trip bound and the row
+   * plumbing the rewrite replays. Present only on the fixed-array
+   * candidates — the windows spell member reads and scatters over the
+   * frame slots (no window calls, no runtime conjuncts), and the carriers
+   * the scalar loop refreshed every iteration are re-stored once after the
+   * windows so the re-based tail and the reads after the loop see the row
+   * the scalar left. */
+  fix?: { bound: number; carriers: IrInstr[] } | undefined;
   /** THE COMPUTED BASE's chains, keyed by the structural serialization
    * the sites dedup on — the rewrite materializes one fresh prelude temp
    * per distinct key. */
   computed: Map<string, ComputedChain>;
   minBound: MinBoundEntry[];
   reduce: { accSlot: number; root: OirValue; op: string; wasm: "f32" | "f64" | "i32" | "i64" } | undefined;
+}
+
+/**
+ * One classified fixed-array dispatch site (THE FIXED-ARRAY WINDOWS). The
+ * value-struct frame-slot element access spells one index `switch` per
+ * site; the construction spells the MIR `switch` as the multi-way branch
+ * term and the legalized body routes the case values through the join's
+ * block arguments, so the recognition reads the CASE CHAINS: case k is one
+ * block whose member op is the `groupGet` (or `groupSet`) at member
+ * `memberBase + k` over the group row, optionally followed by the row's
+ * carrier plumbing (storeLocal chains the legalization re-spells per
+ * iteration), and every case jumps the same join.
+ */
+interface FixDispatch {
+  kind: "load" | "store";
+  /** The cases' common successor — the join block the continuation reads. */
+  join: OirBlock;
+  /** The receiver row's MIR slot (the frame slots the windows address). */
+  groupSlot: number;
+  /** Case 0's member; case k rides `memberBase + k`. */
+  memberBase: number;
+  /** The member word's wasm (the element width the windows speak). */
+  wasm: "f32" | "f64" | "i32" | "i64";
+  /** A load's result value (the get's own dst — the image's root). */
+  elem: OirValue | undefined;
+  /** A store's value operand, uniform across the cases. */
+  value: OirValue | undefined;
+  caseCount: number;
+  /** The cases' identical carrier suffix (storeLocal plumbing), in order. */
+  suffix: IrInstr[];
+  /** The case blocks (the phi routing's edges read them). */
+  caseBlocks: OirBlock[];
+  /** Each case's member read's own result value (the phi routing's
+   * per-case hand-off). */
+  caseElems: (OirValue | undefined)[];
+  /** The case instrs total (the size budget's count). */
+  caseInstrs: number;
+}
+
+/** The element flavor a fixed-array member's wasm word speaks. */
+function fixFlavorOf(wasm: string): Flavor | undefined {
+  return wasm === "f32" ? "f32" : wasm === "f64" ? "f64" : wasm === "i64" ? "i64" : wasm === "i32" ? "i32" : undefined;
+}
+
+/**
+ * The value a bodyChain join's block argument carries: a param of a join
+ * inside the loop's body chain whose EVERY incoming edge hands the same
+ * value — the dispatch plumbing routes one value across the case edges.
+ */
+function uniformArgOnChain(tree: LoopTree, loop: OirLoop, v: OirValue): OirValue | undefined {
+  if (v.kind !== "param") return undefined;
+  const blk = v.block;
+  if (blk === loop.header) return undefined;
+  if (!tree.inBodyChain(loop, blk)) return undefined;
+  const idx = blk.params.indexOf(v);
+  if (idx < 0) return undefined;
+  let u: OirValue | undefined = undefined;
+  for (const e of blk.edgesIn) {
+    const a = e.args[idx];
+    if (a === undefined) return undefined;
+    if (u === undefined) u = a;
+    else if (u !== a) return undefined;
+  }
+  return u;
+}
+
+/** The value behind the dispatch plumbing's routing, chased to its root. */
+function chaseUniformOnChain(tree: LoopTree, loop: OirLoop, v: OirValue): OirValue {
+  for (let depth = 0; depth < 8; depth++) {
+    const u = uniformArgOnChain(tree, loop, v);
+    if (u === undefined) return v;
+    v = u;
+  }
+  return v;
+}
+
+/**
+ * Whether a latch hand-off's def is the dispatch plumbing's copy chain —
+ * loadLocal/storeLocal links rooting at a param, a case member op or a
+ * constant — never at a computation (the one accumulator owns the only
+ * binop hand-off). The fixed-array carriers ride the header through these.
+ */
+function isCopyChainHandOff(argDef: OirInstr | undefined): boolean {
+  let cur = argDef;
+  for (let depth = 0; depth < 16; depth++) {
+    if (cur === undefined) return true; // a param rides in
+    const k = cur.raw.k;
+    if (k === "loadLocal" || k === "storeLocal") {
+      const src = cur.operands[0];
+      if (src === undefined) return false;
+      cur = defOf(src);
+      continue;
+    }
+    return k === "groupGet" || k === "groupSet" || k === "const";
+  }
+  return false;
 }
 
 /* ------------------------------------------------------------------ */
@@ -657,9 +782,11 @@ function recognize(
   };
 
   // -- stability: defined outside the loop's frame, dominating the
-  //    header (a function or enclosing-loop parameter rides its row).
+  //    header (a function or enclosing-loop parameter rides its row). A
+  //    param of a block inside this loop's own body chain is a JOIN
+  //    argument — a per-iteration value the loop's entry never held.
   const stableThroughLoop = (v: OirValue): boolean => {
-    if (v.kind === "param") return v.block !== loop.header;
+    if (v.kind === "param") return v.block !== loop.header && !tree.inBodyChain(loop, v.block);
     if (v.kind === "undef") return false;
     const def = defOf(v);
     if (def === undefined) {
@@ -782,25 +909,172 @@ function recognize(
   if (seed === undefined || seed < 0 || seed >= NUM_LIMIT) return fail("counter start is not a constant");
   const kSlot = counter.carriedSlot!;
   if (env.get(kSlot) !== seedArg) return fail("counter start is not a constant");
-  // The fixed-array dispatch check runs BEFORE the flat-body law names
-  // the shape: a runtime-indexed member dispatch (the value-struct
-  // element switch) is the fixed-array windows' shape, declined on the
-  // substrate with its own reason — the honest record the narrower
-  // `body shape` would hide.
+
+  // -- THE FIXED-ARRAY WINDOWS: the dispatch classification. The value-
+  //    struct frame-slot element access spells one index `switch` per
+  //    site; the re-spelled body carries the dispatch as the multi-way
+  //    branch term and routes the case values through the join's block
+  //    arguments, so the recognition reads the case chains' own structure
+  //    — the member arithmetic and the receiver row's shape — never a
+  //    name list.
+  const fixDispatches: FixDispatch[] = [];
+  const dispatchByTerm = new Map<OirTerm, FixDispatch>();
+  let sawForeignSwitch = false;
+  /** The row a dispatch case's member op reads or writes: the env-bridged
+   * slot when the row's value is the loop entry's, the carried slot when
+   * the row rides the loop (a body the dispatch writes carries its row as
+   * a block argument whose `carriedSlot` IS the row local the windows and
+   * the re-based tail both spell). */
+  const fixRowSlotOf = (v: OirValue): number | undefined => {
+    const direct = slotAtLoop(v);
+    if (direct !== undefined) return direct;
+    if (v.kind === "param") return v.carriedSlot ?? v.slot;
+    return undefined;
+  };
+  const classifyFixSwitch = (t: Extract<OirTerm, { k: "branch"; shape: "switch" }>): FixDispatch | string => {
+    if (t.caseChains.length === 0) return "body shape";
+    let kind: "load" | "store" | undefined;
+    let groupSlot = -1;
+    let memberBase = -1;
+    let wasm: string | undefined;
+    let elem: OirValue | undefined;
+    let value: OirValue | undefined;
+    let join: OirBlock | undefined;
+    let suffix: IrInstr[] | undefined;
+    const caseBlocks: OirBlock[] = [];
+    const caseElems: (OirValue | undefined)[] = [];
+    let caseInstrs = 0;
+    for (let ci = 0; ci < t.caseChains.length; ci++) {
+      const chain = t.caseChains[ci]!;
+      if (chain.length !== 1) return "body shape"; // nested control in an arm
+      const cb = chain[0]!;
+      const jt = cb.term;
+      if (jt === null || jt.k !== "jump") return "body shape";
+      if (join === undefined) join = jt.edge.succ;
+      else if (jt.edge.succ !== join) return "body shape"; // the arms must meet one join
+      caseBlocks.push(cb);
+      // Split the case: the one member op, then the row's storeLocal
+      // plumbing (the legalization's carrier chain — identical across the
+      // cases, replayed by the rewrite).
+      let op: OirInstr | undefined;
+      const suf: IrInstr[] = [];
+      for (const s of cb.instrs) {
+        if (op === undefined && (s.raw.k === "groupGet" || s.raw.k === "groupSet")) {
+          op = s;
+          continue;
+        }
+        if (s.raw.k !== "storeLocal") return "body shape"; // a compound element: stays scalar
+        suf.push(s.raw);
+      }
+      if (op === undefined) return "body shape";
+      const raw = op.raw;
+      caseInstrs += cb.instrs.length;
+      caseElems.push(op.dst ?? undefined);
+      if (raw.k === "groupGet") {
+        if (kind === undefined) kind = "load";
+        else if (kind !== "load") return "body shape";
+        if (raw.dstMember !== undefined) return "body shape";
+        if (elem === undefined) {
+          elem = op.dst ?? undefined;
+          const gSlot = fixRowSlotOf(op.operands[0]!);
+          if (gSlot === undefined) return "body shape";
+          groupSlot = gSlot;
+          memberBase = raw.member - ci;
+          wasm = raw.wasm;
+        } else {
+          const gSlot = fixRowSlotOf(op.operands[0]!);
+          if (gSlot !== groupSlot || raw.member !== memberBase + ci || raw.wasm !== wasm) return "body shape";
+        }
+      } else if (raw.k === "groupSet") {
+        if (kind === undefined) kind = "store";
+        else if (kind !== "store") return "body shape";
+        if (groupSlot < 0) {
+          groupSlot = raw.dst;
+          memberBase = raw.member - ci;
+          value = op.operands[0] ?? undefined;
+          wasm = raw.wasm;
+        } else if (raw.dst !== groupSlot || raw.member !== memberBase + ci || op.operands[0] !== value || raw.wasm !== wasm) {
+          return "body shape";
+        }
+      } else {
+        return "body shape";
+      }
+      // The cases must spell identical plumbing (the replay takes the
+      // first case's suffix as every iteration's).
+      const sufKey = (r: IrInstr): string => (r.k === "storeLocal" ? `${r.dst}:${r.src}:${r.wasm}` : "?");
+      if (suffix === undefined) suffix = suf;
+      else if (suf.length !== suffix.length || suf.some((s, i) => sufKey(s) !== sufKey(suffix![i]!))) {
+        return "body shape";
+      }
+    }
+    // The receiver: a non-heap group row (the frame slots a widening can
+    // address member-wise; a heap row is a pointer, never this shape).
+    const rl = fn.locals[groupSlot];
+    if (rl === undefined || rl.heap || rl.type.kind !== "struct") return "body shape";
+    // A non-scalar member word has no lane word for the assembly to speak.
+    const fl = fixFlavorOf(wasm!);
+    if (fl === undefined) return "fix element";
+    return {
+      kind: kind!,
+      join: join!,
+      groupSlot,
+      memberBase,
+      wasm: wasm as "f32" | "f64" | "i32" | "i64",
+      elem,
+      value,
+      caseCount: t.caseChains.length,
+      suffix: suffix!,
+      caseBlocks,
+      caseElems,
+      caseInstrs,
+    };
+  };
   for (const b of loop.bodyChain) {
-    // The construction spells the MIR `switch` as the multi-way branch
-    // term (its arms are the case chains); the dispatch's condition is
-    // the branch's own cond value.
     const t = b.term;
     if (t === null || t.k !== "branch" || t.shape !== "switch") continue;
     const condForm = indexFormOf(t.cond, counter);
-    if (condForm !== undefined && (condForm.coef === 1 || condForm.coef === 0)) return fail("fixed-array dispatch");
+    const counterCond =
+      condForm !== undefined &&
+      condForm.coef === 1 &&
+      condForm.constBase === undefined &&
+      condForm.localValue === undefined;
+    if (t.base !== 0 || !counterCond) {
+      sawForeignSwitch = true; // a match lowering or a shifted dispatch: never the fix shape
+      continue;
+    }
+    const cls = classifyFixSwitch(t);
+    if (typeof cls === "string") return fail(cls);
+    fixDispatches.push(cls);
+    dispatchByTerm.set(t, cls);
   }
-  if (loop.bodyChain.length !== 1) return fail("body shape"); // nested control: not a flat body
+  const sawFixSite = fixDispatches.length > 0;
+  if (sawFixSite) {
+    // The alias law in body order: a load dispatch after a store dispatch
+    // reads what the same iteration wrote — the same law the plain sites
+    // keep.
+    let sawFixSet = false;
+    for (const d of fixDispatches) {
+      if (d.kind === "store") sawFixSet = true;
+      else if (sawFixSet) return fail("alias");
+    }
+    if (sawForeignSwitch) return fail("body shape"); // a dispatch site beside other control
+  }
+  // The flat-body law for the memory-window candidates: nested control is
+  // not a flat body (the dispatch scan above names the fixed-array shape's
+  // own multi-block chains; anything else stays scalar).
+  if (!sawFixSite && loop.bodyChain.length !== 1) return fail("body shape");
 
-
-  // -- the bound: stable through the loop, then one of the three laws.
-  if (!stableThroughLoop(boundValue)) return fail("bound is not a length");
+  // -- the bound: on the fixed-array candidates the compile-time trip
+  //    count the dispatch windows measure (the receivers' lengths live in
+  //    their types; there is no runtime length proof for this shape to
+  //    take); on every other candidate, stable through the loop, then one
+  //    of the three laws.
+  let fixBound: number | undefined;
+  if (sawFixSite) {
+    const asConst = numericOf(boundValue);
+    if (asConst === undefined || asConst < 0 || asConst >= NUM_LIMIT) return fail("body shape");
+    fixBound = asConst;
+  }
   const boundDef = defOf(boundValue);
   let x: OirValue | undefined; // the bound's own receiver (a length read's / the bound view)
   let xRoot: OirInstr | undefined;
@@ -808,48 +1082,70 @@ function recognize(
   let boundOverBytes = false;
   let sliceViewValue: OirValue | undefined;
   let sliceViewSlot: number | undefined;
-  if (boundDef !== undefined && boundDef.raw.k === "call" && boundDef.raw.args.length === 1) {
-    const lenName = /^rho_(array|bytes)_len(_unchecked)?(_b|_borrow)?$/.exec(boundDef.raw.func);
-    if (lenName !== null) {
-      const recv = boundDef.operands[0]!;
-      const l = rowOf(fn, recv);
-      if (l === undefined || !l.heap || l.wasm !== "i32") return fail("bound receiver is unstable");
-      if (!stableThroughLoop(recv)) return fail("bound receiver is unstable");
-      // The length's stability from the read to the loop: the call-free
-      // region — no call and no store through a possibly-aliasing
-      // reference between the len call and the loop's own condition.
-      const firstCond = loop.header.instrs.find((s) => !s.dead);
-      if (firstCond !== undefined && !callFreeBetweenOnForm(oir, boundDef, firstCond)) return fail("bounds");
-      x = recv;
-      xRoot = ctx.storageRoot(recv);
-      boundIsLen = true;
-      boundOverBytes = lenName[1] === "bytes";
+  let boundSlot: number | undefined;
+  /** The bound spelled as the literal itself (a condition-region const the
+   * env never bridged): the rewrite spells this value into its own main
+   * condition instead of loading a slot the original cond region owns. */
+  let endConst: number | undefined;
+  if (!sawFixSite) {
+    // A literal bound is stable by value wherever the construction spelled
+    // it — the condition region re-evaluates the same literal every
+    // iteration, and no rebind is even expressible. Any other bound def
+    // must dominate the loop the old way.
+    if (!stableThroughLoop(boundValue) && numericOf(boundValue) === undefined) return fail("bound is not a length");
+    if (boundDef !== undefined && boundDef.raw.k === "call" && boundDef.raw.args.length === 1) {
+      const lenName = /^rho_(array|bytes)_len(_unchecked)?(_b|_borrow)?$/.exec(boundDef.raw.func);
+      if (lenName !== null) {
+        const recv = boundDef.operands[0]!;
+        const l = rowOf(fn, recv);
+        if (l === undefined || !l.heap || l.wasm !== "i32") return fail("bound receiver is unstable");
+        if (!stableThroughLoop(recv)) return fail("bound receiver is unstable");
+        // The length's stability from the read to the loop: the call-free
+        // region — no call and no store through a possibly-aliasing
+        // reference between the len call and the loop's own condition.
+        const firstCond = loop.header.instrs.find((s) => !s.dead);
+        if (firstCond !== undefined && !callFreeBetweenOnForm(oir, boundDef, firstCond)) return fail("bounds");
+        x = recv;
+        xRoot = ctx.storageRoot(recv);
+        boundIsLen = true;
+        boundOverBytes = lenName[1] === "bytes";
+      }
     }
+    if (!boundIsLen && boundDef !== undefined && boundDef.raw.k === "groupGet" && boundDef.raw.member === 2 && boundDef.raw.wasm === "i32") {
+      // The slice-window bound: the view's own len word.
+      const view = boundDef.operands[0]!;
+      const l = rowOf(fn, view);
+      if (l === undefined || l.heap || l.wasm !== "i32") return fail("bound receiver is unstable");
+      if (!stableThroughLoop(view)) return fail("bound receiver is unstable");
+      const vSlot = slotAtLoop(view);
+      if (vSlot === undefined) return fail("bound receiver is unstable");
+      sliceViewValue = view;
+      sliceViewSlot = vSlot;
+      x = view;
+      xRoot = undefined;
+    }
+    boundSlot = slotAtLoop(boundValue);
+    if (!boundIsLen && sliceViewValue === undefined) {
+      // The parameter-bound law: the bound is only a trip count. A const
+      // bound must sit in the numeric headroom; any other stable value
+      // rides as-is (the tail keeps the original condition, so a trip the
+      // conjuncts cut short traps exactly where the scalar traps). A const
+      // the env never bridged (the condition region's own spelling) rides
+      // as the literal the rewrite spells.
+      const asConst = numericOf(boundValue);
+      if (asConst !== undefined && (asConst < 0 || asConst >= NUM_LIMIT)) return fail("bound is not a length");
+      if (boundSlot === undefined) {
+        if (asConst === undefined) return fail("bound is not a length");
+        endConst = asConst;
+      }
+    }
+    if (boundSlot === undefined) {
+      if (endConst === undefined) return fail("bound is not a length");
+      boundSlot = kSlot; // the placeholder the literal replaces in the rewrite
+    }
+  } else {
+    boundSlot = kSlot; // unused on the fixed-array windows (no runtime bound read)
   }
-  if (!boundIsLen && boundDef !== undefined && boundDef.raw.k === "groupGet" && boundDef.raw.member === 2 && boundDef.raw.wasm === "i32") {
-    // The slice-window bound: the view's own len word.
-    const view = boundDef.operands[0]!;
-    const l = rowOf(fn, view);
-    if (l === undefined || l.heap || l.wasm !== "i32") return fail("bound receiver is unstable");
-    if (!stableThroughLoop(view)) return fail("bound receiver is unstable");
-    const vSlot = slotAtLoop(view);
-    if (vSlot === undefined) return fail("bound receiver is unstable");
-    sliceViewValue = view;
-    sliceViewSlot = vSlot;
-    x = view;
-    xRoot = undefined;
-  }
-  const boundSlot = slotAtLoop(boundValue);
-  if (!boundIsLen && sliceViewValue === undefined) {
-    // The parameter-bound law: the bound is only a trip count. A const
-    // bound must sit in the numeric headroom; any other stable value
-    // rides as-is (the tail keeps the original condition, so a trip the
-    // conjuncts cut short traps exactly where the scalar traps).
-    const asConst = numericOf(boundValue);
-    if (asConst !== undefined && (asConst < 0 || asConst >= NUM_LIMIT)) return fail("bound is not a length");
-    if (boundSlot === undefined) return fail("bound is not a length");
-  }
-  if (boundSlot === undefined) return fail("bound is not a length");
 
   // -- the flat body's carried values: the counter's step and, under the
   //    reduction widening, the one accumulator. Every OTHER header
@@ -864,6 +1160,15 @@ function recognize(
     if (arg === undefined) return fail("body shape");
     if (arg === p) continue; // unchanged across the iteration
     const argDef = defOf(arg);
+    if (sawFixSite && isCopyChainHandOff(argDef)) {
+      // THE FIXED-ARRAY CARRIERS: the dispatch plumbing's row copies ride
+      // the header as block arguments (the legalization re-spelled the
+      // lowerer's write-once temps into the loop's carried rows). The
+      // rewrite replays their stores after the windows, so the header
+      // carrier itself needs no hand-off law — any copy-chain hand-off
+      // admits.
+      continue;
+    }
     if (argDef === undefined || argDef.raw.k !== "binop") return fail("body shape");
     const bin = argDef.raw;
     const lhsIsAcc = argDef.operands[0] === p;
@@ -883,20 +1188,53 @@ function recognize(
     if (reduce !== undefined) return fail("body shape"); // one accumulator
     reduce = { accSlot: p.carriedSlot!, root: lhsIsAcc ? argDef.operands[1]! : argDef.operands[0]!, op: bin.op, wasm: bin.wasm };
   }
+  if (reduce !== undefined) {
+    // The root normalizes through the dispatch plumbing's param routing
+    // (the join arguments carry the same value the case op defined).
+    reduce.root = chaseUniformOnChain(tree, loop, reduce.root);
+  }
 
   // -- the body walk. ---------------------------------------------------
   const bodyBlock = loop.bodyChain[0]!;
-  if (bodyBlock.instrs.length + 1 > MAX_BODY) return fail("size budget"); // the rewrite duplicates the body
+  if (sawFixSite) {
+    // The same budget the memory-window candidates keep: the rewrite
+    // spells the windows fresh and moves the original loop whole as the
+    // tail, so the count is the chain's own instructions (a dispatch is
+    // the ONE term the construction spells it as — its case bodies ride
+    // the member reads the windows replace, never re-emitted).
+    let fixInstrs = 0;
+    for (const b of loop.bodyChain) {
+      fixInstrs += b.instrs.length + (b.term !== null && b.term.k === "branch" && b.term.shape === "switch" ? 1 : 0);
+    }
+    if (fixInstrs + 1 > MAX_BODY) return fail("size budget");
+  } else {
+    if (bodyBlock.instrs.length + 1 > MAX_BODY) return fail("size budget"); // the rewrite duplicates the body
+  }
 
   // The consumed set: every value some surviving instruction reads, plus
   // the latch hand-offs' own operands (the step, the accumulator's root).
   const used = new Set<OirValue>();
-  for (const s of bodyBlock.instrs) {
-    for (const o of s.operands) used.add(o);
+  const usedSrc = sawFixSite ? loop.bodyChain : [bodyBlock];
+  for (const b of usedSrc) {
+    for (const s of b.instrs) {
+      for (const o of s.operands) used.add(o);
+    }
   }
   for (const a of latch.args) {
     const d = defOf(a);
     if (d !== undefined) for (const o of d.operands) used.add(o);
+  }
+  // THE FIXED-ARRAY DISPATCH CASES: the case blocks sit beside the body
+  // chain (the loop tree keeps them out of it), so their reads never reach
+  // the consumed set above — a store case's set names the op the windows
+  // spell, and an op the cases read is exactly as consumed as one the flat
+  // body reads. Every case's own operands count.
+  for (const d of fixDispatches) {
+    for (const cb of d.caseBlocks) {
+      for (const s of cb.instrs) {
+        for (const o of s.operands) used.add(o);
+      }
+    }
   }
 
   const vectors = new Map<OirValue, VectorPlan>();
@@ -912,7 +1250,11 @@ function recognize(
 
   /** The window image plan of one scalar operand value: a planned
    * load/op, a constant splat, or an invariant scalar splat. */
-  const operandPlanOf = (v: OirValue, flavor: Flavor, fam: LaneFam): OirValue | undefined => {
+  const operandPlanOf = (operand: OirValue, flavor: Flavor, fam: LaneFam): OirValue | undefined => {
+    // The dispatch plumbing's param routing: a bodyChain join argument
+    // carried uniformly IS the value the cases handed (the fixed-array
+    // shapes route every member read and computed value this way).
+    const v = chaseUniformOnChain(tree, loop, operand);
     if (vectors.has(v)) return v;
     if (v.kind === "undef") return undefined;
     const def = defOf(v);
@@ -988,12 +1330,14 @@ function recognize(
   };
 
   /** The flavor an op's window must carry, from the loads it
-   * (transitively) reads. Undefined = no load underneath. */
+   * (transitively) reads. Undefined = no load underneath. The lookup
+   * chases the dispatch plumbing's param routing, and the fixed-array
+   * dispatch reads carry their member's own flavor. */
   const flavorFromOperands = (op: OirInstr): Flavor | undefined => {
     const stack = [...op.operands];
     const seen = new Set<number>();
     while (stack.length > 0) {
-      const v = stack.pop()!;
+      const v = chaseUniformOnChain(tree, loop, stack.pop()!);
       if (seen.has(v.id)) continue;
       seen.add(v.id);
       const plan = vectors.get(v);
@@ -1003,7 +1347,8 @@ function recognize(
         if (f !== undefined) return f;
         continue;
       }
-      if (plan.kind === "op") stack.push(...plan.instr.operands);
+      if (plan.kind === "fixLoad") return plan.flavor;
+      if (plan.kind === "op") stack.push(...plan.operands);
     }
     return undefined;
   };
@@ -1099,22 +1444,37 @@ function recognize(
     }
   }
 
-  for (const s of bodyBlock.instrs) {
-    if (plumbing.has(s)) continue; // a site's own plumbing: re-emitted by the rewrite
+  /** One body instruction's plan — shared by the flat walk and the
+   * fixed-array walk (the calls and the lane ops plan identically).
+   * Returns false when it refused (the reason is already recorded). */
+  const planBodyInstr = (s: OirInstr): boolean => {
+    if (plumbing.has(s)) return true; // a site's own plumbing: re-emitted by the rewrite
     const raw = s.raw;
     switch (raw.k) {
       case "call": {
         const getFlavor = flavorOfGet(raw);
         const setFlavor = flavorOfSet(raw);
-        if (getFlavor === undefined && setFlavor === undefined) return fail("unsupported call");
-        if (!heapElementFreeOir(s)) return fail("heap element");
+        if (getFlavor === undefined && setFlavor === undefined) {
+          fail("unsupported call");
+          return false;
+        }
+        if (!heapElementFreeOir(s)) {
+          fail("heap element");
+          return false;
+        }
         // The slice-window pattern first: (owner, start + counter)
         // through the view's own words.
         const sliceHit = sliceSiteOf(s, true);
         if (sliceHit !== undefined) {
           if (getFlavor !== undefined) {
-            if (sawSet) return fail("alias"); // a get after a set refuses
-            if (s.dst === null) return fail("body shape");
+            if (sawSet) {
+              fail("alias"); // a get after a set refuses
+              return false;
+            }
+            if (s.dst === null) {
+              fail("body shape");
+              return false;
+            }
             vectors.set(s.dst, {
               kind: "load",
               call: s,
@@ -1125,11 +1485,14 @@ function recognize(
               viewSlot: sliceHit.viewSlot,
               base: { kind: "exact" },
             });
-            continue;
+            return true;
           }
           sawSet = true;
           const value = operandPlanOf(s.operands[2]!, setFlavor!, famSeen ?? defaultFamOf(setFlavor!));
-          if (value === undefined) return fail("operand shape");
+          if (value === undefined) {
+            fail("operand shape");
+            return false;
+          }
           stores.push({
             recvValue: sliceHit.view,
             recvSlot: sliceHit.viewSlot,
@@ -1140,30 +1503,57 @@ function recognize(
             carrier: carrierOf(raw),
             base: { kind: "exact" },
           });
-          continue;
+          return true;
         }
         // The plain memory site: receiver, index, flavor, carrier.
-        if (s.operands.length < 2) return fail("unsupported call");
+        if (s.operands.length < 2) {
+          fail("unsupported call");
+          return false;
+        }
         const recvNamed = recvRootValueOf(s.operands[0]!);
         const l = rowOf(fn, recvNamed);
-        if (l === undefined || !l.heap || l.wasm !== "i32") return fail("body shape");
-        if (!stableThroughLoop(recvNamed)) return fail("body shape");
+        if (l === undefined || !l.heap || l.wasm !== "i32") {
+          fail("body shape");
+          return false;
+        }
+        if (!stableThroughLoop(recvNamed)) {
+          fail("body shape");
+          return false;
+        }
         const recvSlot = slotAtLoop(recvNamed);
-        if (recvSlot === undefined) return fail("body shape");
+        if (recvSlot === undefined) {
+          fail("body shape");
+          return false;
+        }
         const idxForm = indexFormOf(s.operands[1]!, counter);
-        if (idxForm === undefined) return fail("access index is not the counter");
+        if (idxForm === undefined) {
+          fail("access index is not the counter");
+          return false;
+        }
         const site = siteBaseOf(idxForm, ctx);
-        if (site.reason !== undefined) return fail(site.reason);
+        if (site.reason !== undefined) {
+          fail(site.reason);
+          return false;
+        }
         if (getFlavor !== undefined) {
-          if (sawSet) return fail("alias"); // a get after a set refuses
-          if (s.dst === null) return fail("body shape");
+          if (sawSet) {
+            fail("alias"); // a get after a set refuses
+            return false;
+          }
+          if (s.dst === null) {
+            fail("body shape");
+            return false;
+          }
           vectors.set(s.dst, { kind: "load", call: s, span: raw.span, recvValue: recvNamed, recvSlot, base: site.base });
           plainSites.push({ call: s, flavor: getFlavor, carrier: carrierOf(raw), recvValue: recvNamed, recvSlot, base: site.base });
-          continue;
+          return true;
         }
         sawSet = true;
         const value = operandPlanOf(s.operands[2]!, setFlavor!, famSeen ?? defaultFamOf(setFlavor!));
-        if (value === undefined) return fail("operand shape");
+        if (value === undefined) {
+          fail("operand shape");
+          return false;
+        }
         stores.push({
           recvValue: recvNamed,
           recvSlot,
@@ -1173,85 +1563,230 @@ function recognize(
           base: site.base,
         });
         plainSites.push({ call: s, flavor: setFlavor!, carrier: carrierOf(raw), recvValue: recvNamed, recvSlot, base: site.base });
-        continue;
+        return true;
       }
       case "switch":
-        // A switch in the flat body's own block: named by the dispatch
-        // scan above (a counter-indexed member dispatch) or a match
-        // lowering — `body shape`.
-        return fail("body shape");
+        // A switch instruction in a body block's own list is unreachable
+        // (the construction spells it as the block's term — the dispatch
+        // walks read it there).
+        fail("body shape");
+        return false;
       case "binop":
       case "unop": {
         // An op nobody consumes is dead pure computation — it stays
         // scalar in the tail; the main loop's dataflow carries only
         // consumed values.
-        if (s.dst === null || !used.has(s.dst)) continue;
+        if (s.dst === null || !used.has(s.dst)) return true;
         const flavor = flavorFromOperands(s);
-        if (flavor === undefined) return fail("operand shape"); // no load underneath
+        if (flavor === undefined) {
+          fail("operand shape"); // no load underneath
+          return false;
+        }
         if (raw.k === "binop") {
           // The debug build stamps source-level + - * with an overflow
           // check site; the stamped op must keep its per-iteration check.
-          if (isOverflowCheckedBinop(raw)) return fail("trap parity");
+          if (isOverflowCheckedBinop(raw)) {
+            fail("trap parity");
+            return false;
+          }
           // The narrow law: a masked op's per-element mask must be the
           // lane op's own law (the Bytes windows' i8x16 wrap ops mask at
           // 8 bits by construction; every other mask refuses — the
           // word-slot narrow arrays mask each op at production, and a
           // rewrite that stored the unmasked 32-bit words would read
           // back values the scalar twin never produced).
-          if (raw.mask !== undefined && !(flavor === "bytes" && raw.mask.bits === 8)) return fail("narrow mask");
+          if (raw.mask !== undefined && !(flavor === "bytes" && raw.mask.bits === 8)) {
+            fail("narrow mask");
+            return false;
+          }
           // Division and remainder have no per-lane twin that traps in
           // parity.
           if (raw.op === "div" || raw.op === "rem") {
-            if (raw.wasm === "i32" || raw.wasm === "i64") return fail("integer division");
+            if (raw.wasm === "i32" || raw.wasm === "i64") {
+              fail("integer division");
+              return false;
+            }
           }
           const mapped = laneOpOf(raw.op, raw.wasm, flavor);
-          if (mapped === undefined) return fail("unsupported op");
+          if (mapped === undefined) {
+            fail("unsupported op");
+            return false;
+          }
           // One lane family per candidate.
           if (famSeen === undefined) famSeen = mapped.fam;
-          else if (famSeen !== mapped.fam) return fail("mixed families");
+          else if (famSeen !== mapped.fam) {
+            fail("mixed families");
+            return false;
+          }
           opsSeen.add(mapped.lane);
           if (isLaneShift(mapped.lane)) {
             const lhs = operandPlanOf(s.operands[0]!, flavor, famSeen!);
-            if (lhs === undefined) return fail("operand shape");
+            if (lhs === undefined) {
+              fail("operand shape");
+              return false;
+            }
             const count = countPlanOf(s.operands[1]!, flavor);
-            if (count === undefined) return fail("shift count");
+            if (count === undefined) {
+              fail("shift count");
+              return false;
+            }
             vectors.set(s.dst, { kind: "op", instr: s, raw, count, operands: [lhs] });
           } else {
             const lhs = operandPlanOf(s.operands[0]!, flavor, famSeen!);
             const rhs = operandPlanOf(s.operands[1]!, flavor, famSeen!);
-            if (lhs === undefined || rhs === undefined) return fail("operand shape");
+            if (lhs === undefined || rhs === undefined) {
+              fail("operand shape");
+              return false;
+            }
             vectors.set(s.dst, { kind: "op", instr: s, raw, operands: [lhs, rhs] });
           }
         } else {
           const mapped = laneUnopOf(raw.op, raw.wasm, flavor);
-          if (mapped === undefined) return fail("unsupported op");
+          if (mapped === undefined) {
+            fail("unsupported op");
+            return false;
+          }
           if (famSeen === undefined) famSeen = mapped.fam;
-          else if (famSeen !== mapped.fam) return fail("mixed families");
+          else if (famSeen !== mapped.fam) {
+            fail("mixed families");
+            return false;
+          }
           opsSeen.add(mapped.lane);
           const src = operandPlanOf(s.operands[0]!, flavor, famSeen!);
-          if (src === undefined) return fail("operand shape");
+          if (src === undefined) {
+            fail("operand shape");
+            return false;
+          }
           vectors.set(s.dst, { kind: "op", instr: s, raw, operands: [src] });
         }
-        continue;
+        return true;
       }
       case "groupGet":
       case "groupSet":
         // The slice sites' plumbing skipped above; anything else is a
         // member walk the window vocabulary cannot spell.
-        return fail("body shape");
+        fail("body shape");
+        return false;
       case "convert":
       case "convertInt":
       case "reinterpret":
         // A widening or reinterpretation between the window and the op:
         // no lane twin exists in the vocabulary.
-        return fail("unsupported op");
+        fail("unsupported op");
+        return false;
       case "loadLocal":
       case "const":
         // Heap-copy and literal plumbing: each reader's operand walk
         // validates its own chain.
-        continue;
+        return true;
       default:
-        return fail("body shape");
+        fail("body shape");
+        return false;
+    }
+  };
+
+  /** THE FIXED-ARRAY CARRIERS: the row plumbing the walk collects (the
+   * case suffixes' storeLocal chains and the joins' own), replayed
+   * verbatim by the rewrite after the windows. */
+  const fixCarriers: IrInstr[] = [];
+  const fixLoadRoots: OirValue[] = [];
+  if (sawFixSite) {
+    // THE FIXED-ARRAY BODY WALK: the chain's instrs plan like the flat
+    // body's (the lane ops live in the joins between the dispatches), the
+    // dispatches plan off their terms, and the row plumbing collects.
+    for (const b of loop.bodyChain) {
+      for (const s of b.instrs) {
+        if (s.raw.k === "storeLocal") {
+          fixCarriers.push(s.raw);
+          continue;
+        }
+        if (!planBodyInstr(s)) return undefined;
+      }
+      const t = b.term;
+      if (t === null) {
+        fail("body shape");
+        return undefined;
+      }
+      if (t.k === "jump") continue; // the last join's latch
+      if (t.k !== "branch" || t.shape !== "switch") {
+        fail("body shape"); // nested control beside a dispatch site
+        return undefined;
+      }
+      const d = dispatchByTerm.get(t);
+      if (d === undefined) {
+        fail("body shape");
+        return undefined;
+      }
+      const dFlavor = fixFlavorOf(d.wasm)!;
+      if (d.kind === "load") {
+        if (sawSet) {
+          fail("alias");
+          return undefined;
+        }
+        if (d.elem === undefined) {
+          fail("body shape");
+          return undefined;
+        }
+        const plan: VectorPlan = { kind: "fixLoad", groupSlot: d.groupSlot, memberBase: d.memberBase, flavor: dFlavor };
+        vectors.set(d.elem, plan);
+        fixLoadRoots.push(d.elem);
+        // The join's block arguments ARE the read's consumers' view of it:
+        // a phi param whose every CASE edge hands that case's own get (the
+        // dispatch's phi routing) names this image — key it so the ops and
+        // stores that read the routing plan the read. The image itself
+        // assembles from the member words, never from the phi.
+        const caseEdges: { block: OirBlock; dst: OirValue }[] = [];
+        {
+          let ok = true;
+          for (let ci = 0; ci < d.caseCount; ci++) {
+            const cb = d.caseBlocks[ci]!;
+            const e = d.join.edgesIn.find((edge) => edge.pred === cb);
+            const g = d.caseElems[ci];
+            if (e === undefined || g === undefined) {
+              ok = false;
+              break;
+            }
+            caseEdges.push({ block: cb, dst: g });
+          }
+          if (ok) {
+            for (let idx = 0; idx < d.join.params.length; idx++) {
+              const p = d.join.params[idx]!;
+              let isPhi = true;
+              for (const ce of caseEdges) {
+                const e = d.join.edgesIn.find((edge) => edge.pred === ce.block)!;
+                if (e.args[idx] !== ce.dst) {
+                  isPhi = false;
+                  break;
+                }
+              }
+              if (isPhi) vectors.set(p, plan);
+            }
+          }
+        }
+        continue;
+      }
+      sawSet = true;
+      const value = operandPlanOf(d.value!, dFlavor, famSeen ?? defaultFamOf(dFlavor));
+      if (value === undefined) {
+        fail("operand shape");
+        return undefined;
+      }
+      // The dispatch's own carrier suffix runs before the join's stores
+      // (the replay order is the iteration's execution order).
+      fixCarriers.push(...d.suffix);
+      stores.push({
+        recvValue: d.value!,
+        recvSlot: d.groupSlot,
+        value,
+        span: undefined,
+        carrier: "array",
+        fix: { groupSlot: d.groupSlot, memberBase: d.memberBase },
+        base: { kind: "exact" },
+      });
+    }
+  } else {
+    for (const s of bodyBlock.instrs) {
+      if (!planBodyInstr(s)) return undefined;
     }
   }
 
@@ -1264,15 +1799,21 @@ function recognize(
   } else {
     if (stores.length === 0) return fail("body shape");
   }
-  const hasLoad = [...vectors.values()].some((v) => v.kind === "load");
+  const hasLoad = [...vectors.values()].some((v) => v.kind === "load" || v.kind === "fixLoad");
   const hasOp = [...vectors.values()].some((v) => v.kind === "op");
   if (!hasLoad && !hasOp) return fail("body shape"); // pure per-iteration stores carry no computation to widen
 
   // -- one window family per candidate: EVERY load's flavor must agree
-  //    (the flavor rides the loads; a pure-constant candidate takes the
+  //    (the flavor rides the loads — the fixed-array dispatch reads carry
+  //    their member's own wasm word; a pure-constant candidate takes the
   //    sets' — recovered below).
   let flavor: Flavor | undefined;
   for (const plan of vectors.values()) {
+    if (plan.kind === "fixLoad") {
+      if (flavor === undefined) flavor = plan.flavor;
+      else if (flavor !== plan.flavor) return fail("mixed families");
+      continue;
+    }
     if (plan.kind !== "load") continue;
     const f = flavorOfGet(plan.call.raw as Extract<IrInstr, { k: "call" }>);
     if (f === undefined) return fail("unsupported call");
@@ -1321,7 +1862,7 @@ function recognize(
   //    provably aligned pair needs no guard. Runtime pairs take one
   //    conjunct `(w - r) mod step == 0` in the main condition.
   const align: OirVecPlan["align"] = [];
-  {
+  if (!sawFixSite) {
     const writeSites = plainSites.filter((st) => flavorOfSet(st.call.raw as Extract<IrInstr, { k: "call" }>) !== undefined);
     const readSites = plainSites.filter((st) => flavorOfGet(st.call.raw as Extract<IrInstr, { k: "call" }>) !== undefined);
     const constValueOf = (b: SiteBase): number | undefined => (b.kind === "const" ? b.value : b.kind === "exact" ? 0 : undefined);
@@ -1367,9 +1908,11 @@ function recognize(
   //    (`a[i*n+t]` beside `a[j*n+t]`: two conjuncts on one receiver,
   //    each carrying its window's range). X is exempt exactly when the
   //    bound is a proven length read of X's storage (or X is the bound
-  //    view) and the pair's sites are exact-counter.
+  //    view) and the pair's sites are exact-counter. The fixed-array
+  //    candidates take none of it: their receivers' lengths live in the
+  //    types (the dispatch range law above is the whole proof).
   const minBound: MinBoundEntry[] = [];
-  {
+  if (!sawFixSite) {
     /** (receiver, base) pair -> the entry's inputs */
     const recvInfo = new Map<OirValue, { slot: number; view: boolean; carrier: "array" | "bytes" }>();
     const note = (recv: OirValue, slot: number, view: boolean, carrier: "array" | "bytes"): void => {
@@ -1438,6 +1981,44 @@ function recognize(
   const fam: LaneFam = famSeen ?? defaultFamOf(flavor);
   const shape: OirVecPlan["shape"] = reduce !== undefined ? "reduce" : opsSeen.size > 0 ? "map" : "copy";
 
+  if (sawFixSite) {
+    // THE FIXED-ARRAY CONFIRMATIONS: every widened site must be a frame-
+    // slot dispatch (the plain array/Bytes sites lean on runtime lengths
+    // this shape does not prove — one rewrite cannot carry both shapes);
+    // every widened read must be consumed (an op image, a store's value,
+    // or the reduction's root — a dead read has no image to contribute);
+    // the dispatch range law keeps the fallback unreachable (the scalar
+    // loop traps iff some dispatch index reaches a case count, so
+    // `start + bound` at or below every case count is the no-trap proof
+    // the widening bets on); and a trip shorter than one window has
+    // nothing to widen. Consumption counts by PLAN (a read's image is one
+    // object however the plumbing keys it).
+    for (const p of vectors.values()) {
+      if (p.kind === "load") return fail("body shape");
+    }
+    for (const st of stores) {
+      if (st.fix === undefined) return fail("body shape");
+    }
+    const consumed = new Set<VectorPlan>();
+    const noteConsume = (v: OirValue): void => {
+      const p = vectors.get(v);
+      if (p !== undefined) consumed.add(p);
+    };
+    if (reduce !== undefined) noteConsume(reduce.root);
+    for (const p of vectors.values()) {
+      if (p.kind !== "op") continue;
+      for (const o of p.operands) noteConsume(o);
+    }
+    for (const st of stores) noteConsume(st.value);
+    for (const v of fixLoadRoots) {
+      const p = vectors.get(v);
+      if (p === undefined || !consumed.has(p)) return fail("body shape");
+    }
+    const minCases = Math.min(...fixDispatches.map((d) => d.caseCount));
+    if (seed + fixBound! > minCases) return fail("trap parity");
+    if (fixBound! - seed < step) return fail("size budget");
+  }
+
   return {
     loop,
     mirNode,
@@ -1445,6 +2026,7 @@ function recognize(
     fnName,
     kSlot,
     endSlot: boundSlot,
+    ...(endConst !== undefined ? { endConst } : {}),
     start: seed,
     step,
     flavor,
@@ -1456,6 +2038,7 @@ function recognize(
     align,
     computed: computedChains,
     minBound,
+    ...(sawFixSite ? { fix: { bound: fixBound!, carriers: fixCarriers } } : {}),
     reduce,
   };
 }
@@ -1602,6 +2185,7 @@ function withSpan(instr: IrInstr, span: { start: number; end: number } | undefin
  * emitted instructions through the env bridge's slots.
  */
 function emitRewrite(fn: IrFunc, plan: OirVecPlan): IrInstr[] {
+  if (plan.fix !== undefined) return emitFixRewrite(fn, plan);
   const { kSlot, endSlot, step, flavor, fam, vectors, stores, align, minBound, reduce } = plan;
   const lanes = fam;
   const loadName = `rho_simd_${flavor === "bytes" ? "bytes_" : ""}load_${lanes}_unchecked`;
@@ -1919,11 +2503,15 @@ function emitRewrite(fn: IrFunc, plan: OirVecPlan): IrInstr[] {
   const sumT = newLocal("$vec.k3", "i32");
   const endT = newLocal("$vec.n", "i32");
   let cond = newLocal("$vec.c", "i32");
+  const endWord: IrInstr =
+    plan.endConst !== undefined
+      ? { k: "const", dst: endT, wasm: "i32", value: plan.endConst }
+      : { k: "loadLocal", dst: endT, src: endSlot, wasm: "i32" };
   const condInstrs: IrInstr[] = [
     { k: "loadLocal", dst: kT, src: kSlot, wasm: "i32" },
     { k: "const", dst: stepT, wasm: "i32", value: step },
     { k: "binop", dst: sumT, op: "add", wasm: "i32", lhs: kT, rhs: stepT },
-    { k: "loadLocal", dst: endT, src: endSlot, wasm: "i32" },
+    endWord,
     { k: "binop", dst: cond, op: "le", wasm: "i32", lhs: sumT, rhs: endT },
   ];
   for (const bs of boundSlots) {
@@ -1967,4 +2555,186 @@ function emitRewrite(fn: IrFunc, plan: OirVecPlan): IrInstr[] {
     body: plan.mirNode.body,
   };
   return [...prelude, main, tail];
+}
+
+/**
+ * THE FIXED-ARRAY WINDOWS' rewrite: the loop is replaced by straight-line
+ * windows over the frame slots plus the original loop as the re-based
+ * tail. One window per `step` members: the window's image assembles from
+ * `step` member reads (the splat of lane 0, one replace-lane per further
+ * lane — the assembly IS the window load, because a value-struct receiver
+ * has no memory to load from and the compile-time trip count needs no
+ * runtime bounds), the body's lane ops ride the images exactly as the loop
+ * shapes spell them, and the stores scatter the image back with lane
+ * extracts + `groupSet`s. The reduction chains each window's lanes onto
+ * the accumulator in the scalar order, window after window — the same
+ * exact-order law the loop shapes keep, bit-identical for every op the
+ * REDUCIBLE table admits. The scalar loop's carrier plumbing (the row
+ * copies the legalization re-spelled into the body) is replayed verbatim
+ * after the windows — the windows spell direct `groupSet`s, and the tail
+ * and the reads after the loop must see the row the scalar left. The tail
+ * is the original loop moved whole, re-based at `start + windows * step`:
+ * its dispatches and check profile stay the scalar's own for the elements
+ * the windows do not cover, and the counter's post-loop value stays the
+ * bound, exactly as the scalar left it.
+ */
+function emitFixRewrite(fn: IrFunc, plan: OirVecPlan): IrInstr[] {
+  const fix = plan.fix!;
+  const { kSlot, step, flavor, fam, vectors, stores, reduce, start } = plan;
+  const lanes = fam;
+  const scalarWasm = scalarWasmOf(flavor);
+  const windows = Math.floor((fix.bound - start) / step);
+  const newLocal = (name: string, wasm: "i32" | "f32" | "f64" | "i64" | "v128"): number => newTempLocal(fn, name, wasm);
+  const out: IrInstr[] = [];
+
+  for (let w = 0; w < windows; w++) {
+    const base = start + w * step;
+    /** The v128 slot each planned value's image landed in for THIS window
+     * (fresh per window: the member reads differ). */
+    const images = new Map<OirValue, number>();
+
+    const imageOf = (v: OirValue): number | undefined => {
+      const cached = images.get(v);
+      if (cached !== undefined) return cached;
+      const p = vectors.get(v);
+      if (p === undefined) return undefined;
+      let img: number | undefined;
+      switch (p.kind) {
+        case "fixLoad": {
+          // The assembly: step member reads, the splat of lane 0, one
+          // replace-lane per further lane.
+          const laneTs: number[] = [];
+          for (let j = 0; j < step; j++) {
+            const laneT = newLocal("$vec.fl", scalarWasm);
+            out.push({ k: "groupGet", dst: laneT, src: p.groupSlot, member: p.memberBase + base + j, wasm: scalarWasm });
+            laneTs.push(laneT);
+          }
+          let acc = newLocal("$vec.fv", "v128");
+          out.push({ k: "simdSplat", dst: acc, src: laneTs[0]!, lanes });
+          for (let j = 1; j < step; j++) {
+            const next = newLocal("$vec.fv", "v128");
+            out.push({ k: "simdReplaceLane", dst: next, src: acc, value: laneTs[j]!, lane: j, lanes });
+            acc = next;
+          }
+          img = acc;
+          break;
+        }
+        case "splatConst": {
+          const cT = newLocal("$vec.c", p.wasm);
+          out.push({ k: "const", dst: cT, wasm: p.wasm, value: p.value });
+          img = newLocal("$vec.splat", "v128");
+          out.push({ k: "simdSplat", dst: img, src: cT, lanes });
+          break;
+        }
+        case "splatLocal": {
+          img = newLocal("$vec.splat", "v128");
+          out.push({ k: "simdSplat", dst: img, src: p.slot, lanes });
+          break;
+        }
+        case "op": {
+          const ins = p.raw;
+          if (ins.k === "binop") {
+            const lane = laneOpOf(ins.op, ins.wasm, flavor)!;
+            const l = imageOf(p.operands[0]!);
+            if (l === undefined) return undefined;
+            img = newLocal("$vec.op", "v128");
+            const count = p.count;
+            if (count !== undefined && count.kind === "countConst") {
+              const cT = newLocal("$vec.c", "i32");
+              out.push({ k: "const", dst: cT, wasm: "i32", value: count.value });
+              out.push({ k: "binop", dst: img, op: lane.lane as never, wasm: "v128", lhs: l, rhs: cT });
+            } else if (count !== undefined && count.kind === "countLocal") {
+              const cT = count.wrap === true ? newLocal("$vec.c", "i32") : count.local;
+              if (count.wrap === true) {
+                out.push({ k: "convertInt", dst: cT, src: count.local, to: "i32" });
+              }
+              out.push({ k: "binop", dst: img, op: lane.lane as never, wasm: "v128", lhs: l, rhs: cT });
+            } else {
+              const r = imageOf(p.operands[1]!);
+              if (r === undefined) return undefined;
+              out.push({ k: "binop", dst: img, op: lane.lane as never, wasm: "v128", lhs: l, rhs: r });
+            }
+          } else {
+            const s = imageOf(p.operands[0]!);
+            if (s === undefined) return undefined;
+            const lane = laneUnopOf(ins.op, ins.wasm, flavor)!.lane;
+            img = newLocal("$vec.op", "v128");
+            out.push({ k: "unop", dst: img, op: lane as never, wasm: "v128", src: s });
+          }
+          break;
+        }
+        default:
+          // A memory-window plan cannot reach the fix rewrite (those
+          // candidates take emitRewrite at the function's top).
+          return undefined;
+      }
+      images.set(v, img!);
+      return img;
+    };
+
+    // The window loads first, then the lane ops (the vectors map preserves
+    // the body's producer order), then the stores — or, in the reduction
+    // shape, the image's lane extracts chained onto the accumulator in the
+    // scalar order.
+    for (const [v, p] of vectors) {
+      if (p.kind !== "fixLoad") continue;
+      if (imageOf(v) === undefined) return [plan.mirNode]; // unreachable
+    }
+    for (const [v, p] of vectors) {
+      if (p.kind !== "op") continue;
+      if (imageOf(v) === undefined) return [plan.mirNode]; // unreachable
+    }
+    if (reduce !== undefined) {
+      const v = imageOf(reduce.root);
+      if (v === undefined) return [plan.mirNode]; // unreachable
+      // acc op l0 op l1 ... — exactly the scalar loop's order of operations
+      // within the window, and the accumulator's row hands the chain to
+      // the next window: window after window, one scalar sequence.
+      let sum = reduce.accSlot;
+      for (let lane = 0; lane < step; lane++) {
+        const lT = newLocal("$vec.lane", scalarWasm);
+        out.push({ k: "simdExtractLane", dst: lT, src: v, lane, lanes });
+        const sT = newLocal("$vec.sum", reduce.wasm);
+        out.push({ k: "binop", dst: sT, op: reduce.op as never, wasm: reduce.wasm, lhs: sum, rhs: lT });
+        sum = sT;
+      }
+      out.push({ k: "storeLocal", dst: reduce.accSlot, src: sum, wasm: reduce.wasm });
+    } else {
+      for (const store of stores) {
+        const v = imageOf(store.value);
+        if (v === undefined) return [plan.mirNode]; // unreachable
+        const fb = store.fix!;
+        for (let j = 0; j < step; j++) {
+          const laneT = newLocal("$vec.fl", scalarWasm);
+          out.push({ k: "simdExtractLane", dst: laneT, src: v, lane: j, lanes });
+          out.push({ k: "groupSet", dst: fb.groupSlot, member: fb.memberBase + base + j, src: laneT, wasm: scalarWasm });
+        }
+      }
+    }
+  }
+
+  // The carriers: the row plumbing the scalar loop refreshed every
+  // iteration (the case suffixes' storeLocal chains and the joins' own),
+  // replayed verbatim — the windows spelled direct `groupSet`s the
+  // plumbing never sees, and the tail's body and the reads after the loop
+  // name the carrier rows.
+  for (const c of fix.carriers) {
+    out.push({ ...c } as IrInstr);
+  }
+
+  // The tail: the original loop, moved whole and re-based past the windows
+  // (its own cond, body and +1 step — exactly the scalar semantics for the
+  // elements the windows do not cover).
+  if (windows > 0) {
+    const rT = newLocal("$vec.fr", "i32");
+    out.push({ k: "const", dst: rT, wasm: "i32", value: start + windows * step });
+    out.push({ k: "storeLocal", dst: kSlot, src: rT, wasm: "i32" });
+  }
+  const tail: Extract<IrInstr, { k: "while" }> = {
+    k: "while",
+    condInstrs: plan.mirNode.condInstrs,
+    cond: plan.mirNode.cond,
+    body: plan.mirNode.body,
+  };
+  return [...out, tail];
 }

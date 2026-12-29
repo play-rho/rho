@@ -563,6 +563,34 @@ fn main() -> i32 { 0 }`);
     assert.equal(andsInFn(r.ir!, "add"), 3, "three widened conjuncts chained onto the bound");
   });
 
+  it("an i32 load feeding a Bytes store refuses (the stores' own widths)", async () => {
+    // The rewrite spells ONE plan-wide store helper, and a helper indexes
+    // its own carrier's cells: an Array[i32] load settles the family at
+    // i32x4, and the i32x4 store window steps 4-byte elements — handed a
+    // Bytes receiver it word-writes past the byte length (wrong data, heap
+    // overflow, corrupted headers). The stores' own set flavors must agree
+    // with the settled family; agreement is per element width, not per
+    // carrier, so a Bytes store beside an Array[byte] load stays one bytes
+    // family and legal. The refusal keeps the scalar loop, and the run
+    // answers the scalar twin's bytes at the speed tier.
+    const src = `fn main() -> i32 {
+  let src: Array[i32] = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120];
+  let mut dst: Bytes = Bytes.new(12, 0);
+  let mut j = 0;
+  while j < 12 {
+    dst[j] = src[j];
+    j += 1;
+  }
+  println("\${dst[0]} \${dst[3]} \${dst[11]}");
+  0
+}`;
+    const rem = remarkFor(remarksOf(src), "main");
+    assert.equal(rem.vectorized, false, `the mixed-family copy refuses: ${JSON.stringify(rem)}`);
+    assert.equal(rem.reason, "mixed families");
+    const printed = await runMain(src);
+    assert.deepEqual(printed, ["10 40 120", ""], "the scalar loop's byte answers");
+  });
+
   it("a conditional push keeps the scanned stretch's raw push (the staying refusal)", () => {
     // The pre-sizing widening admits presize's rewritten fill (the pre-sizing
     // constructor, the unchecked store loop, the one post-loop length

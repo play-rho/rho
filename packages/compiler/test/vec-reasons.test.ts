@@ -417,7 +417,6 @@ const VOCABULARY: ReadonlyArray<{ reason: string; pinnedIn: string | null; note?
   { reason: "bounds", pinnedIn: "vec-guard.test.js" },
   { reason: "counter start is not a constant", pinnedIn: "vec-reasons.test.js" },
   { reason: "family budget", pinnedIn: "vec-reasons.test.js" },
-  { reason: "fixed-array dispatch", pinnedIn: "oir-vec.test.js" },
   { reason: "heap element", pinnedIn: "vec.test.js" },
   { reason: "integer division", pinnedIn: "vec.test.js" },
   { reason: "mixed families", pinnedIn: "vec-reasons.test.js" },
