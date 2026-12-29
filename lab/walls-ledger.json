@@ -49,9 +49,9 @@
     {
       "record": "suggest-quadratic-ab.json",
       "kind": "ab-eras",
-      "harness": "the paired interleaved driver of the did-you-mean lane (a scratch tree script, not kept)",
+      "harness": "the paired interleaved driver of the did-you-mean cure (a scratch tree script, not kept)",
       "engines": "rho on V8, both sides in one process",
-      "reason": "the pre-fix side was a scratch build of master a4091c253 and the driver lived in the lane's scratch tree without being kept; the record's method block spells the recipe a re-take rebuilds (both dists, alternating legs, min-of-5)",
+      "reason": "the pre-fix side was a scratch build of master a4091c253 and the driver lived in a scratch tree without being kept; the record's method block spells the recipe a re-take rebuilds (both dists, alternating legs, min-of-5)",
       "note": "the did-you-mean error-path A/B: the budget gate, length-window prefilter and direct map iterables measured against the pre-fix compiler; the typo check wall's 35.4x is the headline"
     },
     {
@@ -104,7 +104,7 @@
           "kernels.json.rho_ms"
         ]
       },
-      "note": "the compute-kernel lane's baseline (fft, resize, json); the site feeds on it beside the four-kernel baseline"
+      "note": "the compute-kernel baseline record (fft, resize, json); the site feeds on it beside the four-kernel baseline"
     },
     {
       "record": "strhash.json",
@@ -639,7 +639,7 @@
       "record": "bulk-copy-fill-before.json",
       "kind": "ab-eras",
       "harness": null,
-      "reason": "the mem lane's interleaved A/B script lives on the archive branch backup/lab-scratch-2026-12 (lab/scratch tree), not in the working tree",
+      "reason": "the interleaved A/B script lives on the archive branch backup/lab-scratch-2026-12 (lab/scratch tree), not in the working tree",
       "note": "the bulk-copy/fill levers landed (bulkcopy.ts 4f24057b, bulkfill.ts d3fb4e90); TODO at the quiet run: fetch the script from the archive branch, run it against the pre-lever era, or retire the records deliberately"
     },
     {
@@ -907,7 +907,7 @@
           "kernels.reduce:w2.ratio_vs_serial"
         ]
       },
-      "note": "the threads phase-2 probe's A/B (the parallelism lever's probe, the lane behind std/parallel): the chunked shared-region lane against the serial loop over the niter 1/16/128 kernel-cost ladder and the reduce shape, at 2 and 4 workers; every pooled checksum is held to a bit-exact JS replica of the program's exact association (the record's exactness block), and the record was taken under load (its load_note names the load and the calibration) so the within-record ratio_vs_serial fields are the only claims - re-take on a quiet machine before quoting any absolute wall"
+      "note": "the threads phase-2 probe's A/B (the parallelism lever's probe, the lever behind std/parallel): the chunked shared-region shape against the serial loop over the niter 1/16/128 kernel-cost ladder and the reduce shape, at 2 and 4 workers; every pooled checksum is held to a bit-exact JS replica of the program's exact association (the record's exactness block), and the record was taken under load (its load_note names the load and the calibration) so the within-record ratio_vs_serial fields are the only claims - re-take on a quiet machine before quoting any absolute wall"
     },
     {
       "record": "static-closures-ab.json",
@@ -1115,7 +1115,7 @@
     {
       "record": "strchar.json",
       "kind": "ab-eras",
-      "reason": "the A/B harness was the landing lane's session tooling and never committed (the side-index layout's merge b788fd8e carried only the record, the pins and the spec text); the before side is master's tip f9d88c92 built in a temp worktree per the record's provenance, so the row keeps the law's coverage without a re-take plan until a harness lands",
+      "reason": "the A/B harness was the landing's session tooling and never committed (the side-index layout's merge b788fd8e carried only the record, the pins and the spec text); the before side is master's tip f9d88c92 built in a temp worktree per the record's provenance, so the row keeps the law's coverage without a re-take plan until a harness lands",
       "note": "the side-index layout's A/B (b788fd8e): against master's walk-from-zero charAt — the 10k-scalar CJK kernel 96.16 -> 0.34 ms median, the 4M-read warm loop ~2100x, the ASCII twin unchanged; the row keeps the coverage law's hand on the record until a committed harness takes it over"
     },
     {
@@ -1127,7 +1127,7 @@
     {
       "record": "slice-window-ab.json",
       "kind": "ab-eras",
-      "reason": "the slice-window bulk fill/copy A/B ran in the landing lane's session (landing 34a6b038 carried the record only; the producing script is not in the tree and not on the archive branch); the window laws themselves are pinned by tests/syntax and the std suites",
+      "reason": "the slice-window bulk fill/copy A/B ran in the landing's session (landing 34a6b038 carried the record only; the producing script is not in the tree and not on the archive branch); the window laws themselves are pinned by tests/syntax and the std suites",
       "note": "the slice-window bulk fill/copy A/B (34a6b038): bulk fill/copy over slice windows and the scope-end un-move measured per driver; the window laws are pinned by tests/syntax and the std suites, the record is the landing's wall evidence"
     },
     {
@@ -1248,7 +1248,7 @@
           "spawn_baseline_ms"
         ]
       },
-      "note": "the threads phase-4 probe's record (the gated decision): the allocation-shaped workload measured through the no-allocation lane the worker law keeps — the natural per-element string spelling serial by construction, the encoded two-words-per-element spelling serial and pooled at 2 and 4 workers over the [build] shared-region-bytes region with the required shared-memory maximum — checksums held against the JS replica, the churn re-check and the spawn baseline cancelling in the within-record ratios; the phase's NO-GO verdict rides the record"
+      "note": "the threads phase-4 probe's record (the gated decision): the allocation-shaped workload measured through the no-allocation shape the worker law keeps — the natural per-element string spelling serial by construction, the encoded two-words-per-element spelling serial and pooled at 2 and 4 workers over the [build] shared-region-bytes region with the required shared-memory maximum — checksums held against the JS replica, the churn re-check and the spawn baseline cancelling in the within-record ratios; the phase's NO-GO verdict rides the record"
     },
     {
       "record": "simd-library.json",
@@ -1308,7 +1308,7 @@
       "kind": "absolute",
       "harness": "lab/memsurvey/stress.mjs (the per-candidate back-to-back N=200/N=2000 stress pairs; the retired widen-judge probe the judge step)",
       "reason": "one-shot complexity audit: the numbers are the audit's before/after stress exponents and the acquittal walk's verdicts, produced by an inspection-plus-measurement process rather than a re-takeable harness; the next audit writes its own dated survey file",
-      "note": "the memsurvey lane's toolchain audit (six quadratic sites fixed, the acquittal walk over the merged landings); the timings it carries are the stress pairs' measured exponents, not wall baselines"
+      "note": "the memsurvey toolchain audit (six quadratic sites fixed, the acquittal walk over the merged landings); the timings it carries are the stress pairs' measured exponents, not wall baselines"
     },
     {
       "record": "vec-widened.json",
@@ -1545,7 +1545,7 @@
           "cold_start.chrome.single.total_min_ms"
         ]
       },
-      "note": "the library-experience record: cold start, boundary overhead and the conversion kernel's throughput in Node and Chrome, over the sample library lab/libbudget/convertlib; the committed numbers are LOADED-MACHINE floors (the record's load_note says so) — the budget gate (lab/libbudget.mjs --gate) is the regression lane's asserter and demands the quiet bar, skipping by name anywhere else"
+      "note": "the library-experience record: cold start, boundary overhead and the conversion kernel's throughput in Node and Chrome, over the sample library lab/libbudget/convertlib; the committed numbers are LOADED-MACHINE floors (the record's load_note says so) — the budget gate (lab/libbudget.mjs --gate) catches regressions and demands the quiet bar, skipping by name anywhere else"
     },
     {
       "record": "bounds-compound.json",
@@ -1604,7 +1604,7 @@
       "record": "registry-hash.json",
       "kind": "ab-eras",
       "reason": "the pair's producing script was session tooling never committed (the base build rode a /tmp git-archive of f26a83e1c, not the worktree recipe), so no retake plan exists; the count channel is a load-independent simulation (2.1M entry checks vs 66.5K slot tests, ratio 31.5) and the wall channel's two windows name their own load in their keys (window1_load1m_20, window2_load1m_54) — loaded-window readings whose 3.2-4.5x ratios are the hygiene lever's evidence; the lever's landed behavior is pinned by packages/compiler/test/link.test.ts's type-registry describe (registration-order identity, wall refusal, forced-collision shapes)",
-      "note": "the core type registry intern's slot-hash cure (801068d8e, lane regcure): both intern bodies simulated over the same region layout on the count channel, the real provider modules of each build timed on the wall channel — a chain maxing the registry saves ~1-2 ms against a documented refusal no real chain reaches"
+      "note": "the core type registry intern's slot-hash cure (801068d8e): both intern bodies simulated over the same region layout on the count channel, the real provider modules of each build timed on the wall channel — a chain maxing the registry saves ~1-2 ms against a documented refusal no real chain reaches"
     },
     {
       "record": "opcodes.json",
@@ -1648,7 +1648,7 @@
       "record": "run-cache.json",
       "kind": "absolute",
       "harness": "lab/run-cache-ab.mjs",
-      "note": "the run cache (optsurvey-2026-12-24 finding 3, landed at 94872c200, verified and pinned by lane runcache): a plain rho run answers its compile from .rho-cache/ — the interleaved A/B times the same binary over the real showcase fixture showcase/mathpaper/main.rho, before = --no-cache (the pre-cache compile-fresh-every-run work shape), cold = the miss plus entry write, warm = the hit; the hit evidence is deterministic, each warm leg naming served on the verbose channel and every leg's stdout hashing identically, so the ratio (warm/before median 0.42 at the recorded load ~2.5; the compile itself 441 ms -> 2 ms on the CLI's own verbose clock) is the only wall claim and the load caveat rides the record",
+      "note": "the run cache (optsurvey-2026-12-24 finding 3, landed at 94872c200, verified and pinned by packages/cli/test/run-cache.test.mjs): a plain rho run answers its compile from .rho-cache/ — the interleaved A/B times the same binary over the real showcase fixture showcase/mathpaper/main.rho, before = --no-cache (the pre-cache compile-fresh-every-run work shape), cold = the miss plus entry write, warm = the hit; the hit evidence is deterministic, each warm leg naming served on the verbose channel and every leg's stdout hashing identically, so the ratio (warm/before median 0.42 at the recorded load ~2.5; the compile itself 441 ms -> 2 ms on the CLI's own verbose clock) is the only wall claim and the load caveat rides the record",
       "reason": "the record's wall arrays sit under the wall_ms / wall_medians / cli_verbose_ms tables whose leaves the coverage law's timing-key test does not count, so no retake row may ride it; the refresh is the driver itself, run on any window: `node lab/run-cache-ab.mjs` (it rewrites the record beside its shape's own evidence lines)"
     },
     {
@@ -1679,7 +1679,7 @@
       "record": "cliboot-lazycli.json",
       "kind": "absolute",
       "harness": "lab/cliboot-ab.mjs",
-      "note": "the CLI bootstrap lever (optsurvey-2026-12-24 finding #1, lane perfcli): the compile pipeline loads only where a command compiles — the interleaved two-binary A/B (the before root is the pre-change cli+compiler dist snapshot resolved through a shadow node_modules, the after side the live build) times rho --version and the warm showcase run per round with a rotating first side, and probes the in-process import costs beside them; the identity evidence is deterministic (a 13-command behavior battery with stdout/stderr/exit compared, timing digits normalized, and every timed run leg's stdout hashing to one digest), so only the ratios are the wall claim and the load caveat rides the record (one full session at 1-minute load ~16 measured version 202->151 ms, warm run 320->270 ms; a second session under a compile storm at load 104-111 shows the same direction at 61%/90% — both recorded)",
+      "note": "the CLI bootstrap lever (optsurvey-2026-12-24 finding #1): the compile pipeline loads only where a command compiles — the interleaved two-binary A/B (the before root is the pre-change cli+compiler dist snapshot resolved through a shadow node_modules, the after side the live build) times rho --version and the warm showcase run per round with a rotating first side, and probes the in-process import costs beside them; the identity evidence is deterministic (a 13-command behavior battery with stdout/stderr/exit compared, timing digits normalized, and every timed run leg's stdout hashing to one digest), so only the ratios are the wall claim and the load caveat rides the record (one full session at 1-minute load ~16 measured version 202->151 ms, warm run 320->270 ms; a second session under a compile storm at load 104-111 shows the same direction at 61%/90% — both recorded)",
       "reason": "the refresh is the driver itself, run on any quiet window with the snapshot in place: RHO_CLIBOOT_BEFORE_ROOT=<before root> node lab/cliboot-ab.mjs — the before root is the pre-change dist snapshot (a build artifact outside the tree, re-creatable from the base commit), so no retake row may ride it; the wall arrays sit under wall_ms / wall_medians tables whose leaves the timing-key test does not count, and the record's own load note names the sessions"
     },
     {
@@ -1702,7 +1702,7 @@
           "counts.sourcemapAssembly.walls.ratioNewOverOldMin"
         ]
       },
-      "note": "the four compiler churn cures' A/B (00b7d738d, lane perfhot: checker definite-assignment snapshots -> restore journal, rc mention queries -> per-kind membership switch, extern class queries -> def-keyed index, sourcemap assembly -> file-table binary search + pre-sized URL buffer): the record's channel words demand the ratio shape — its loadCaveat says ABSOLUTE walls are noise at loadavg 5.4 and only the per-entry interleaved ratios are the verdict (check 0.999/1.009, rc 0.985/0.973, sourcemap builders 0.382, median-of-ratio over the 27 timed entries), so the headlines are the ratio aggregates and the minMs columns ride along unnamed, while the counts block is load-independent and the driver re-derives it every run; the retake rides the committed driver and the refreshed record is the driver's own --json shape; the old side is the untracked pristine build at lab/.perfhot-old-dist/dist (gitignored) — the driver's header documents its rebuild from era 80a117a7a (a worktree serves; the compiler dist copied over the snapshot) and the per-entry byte-identity legs exit 1 on a stale snapshot, so the retake cannot compare against the wrong pass; that rebuild is the row's operator pre-step (the driver's old-dist path is fixed, so the era machinery cannot hand it the era build), and the driver's walls leg gates itself on tools/load-gate.mjs — a loaded machine skips the walls honestly instead of taking loaded numbers"
+      "note": "the four compiler churn cures' A/B (00b7d738d: checker definite-assignment snapshots -> restore journal, rc mention queries -> per-kind membership switch, extern class queries -> def-keyed index, sourcemap assembly -> file-table binary search + pre-sized URL buffer): the record's channel words demand the ratio shape — its loadCaveat says ABSOLUTE walls are noise at loadavg 5.4 and only the per-entry interleaved ratios are the verdict (check 0.999/1.009, rc 0.985/0.973, sourcemap builders 0.382, median-of-ratio over the 27 timed entries), so the headlines are the ratio aggregates and the minMs columns ride along unnamed, while the counts block is load-independent and the driver re-derives it every run; the retake rides the committed driver and the refreshed record is the driver's own --json shape; the old side is the untracked pristine build at lab/.perfhot-old-dist/dist (gitignored) — the driver's header documents its rebuild from era 80a117a7a (a worktree serves; the compiler dist copied over the snapshot) and the per-entry byte-identity legs exit 1 on a stale snapshot, so the retake cannot compare against the wrong pass; that rebuild is the row's operator pre-step (the driver's old-dist path is fixed, so the era machinery cannot hand it the era build), and the driver's walls leg gates itself on tools/load-gate.mjs — a loaded machine skips the walls honestly instead of taking loaded numbers"
     },
     {
       "record": "strength-rescan-ab.json",
@@ -2187,7 +2187,7 @@
           "calWorstRatio"
         ]
       },
-      "note": "the domain-consumer adoption A/B (the kernelcons lane's landing record): nn's adopted exact-order sum against the verbatim old loop it replaced, beside the measured no-gos the lane refused (elementwise, scale, sgd, gemm ratios recorded in the same configs) so a future regression in either direction is visible on the re-take; within-record ratios are the only claims"
+      "note": "the domain-consumer adoption A/B (the kernelcons harness's landing record): nn's adopted exact-order sum against the verbatim old loop it replaced, beside the measured no-gos the adoption refused (elementwise, scale, sgd, gemm ratios recorded in the same configs) so a future regression in either direction is visible on the re-take; within-record ratios are the only claims"
     },
     {
       "record": "suggest-quadratic-ab.json",
