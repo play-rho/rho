@@ -6,11 +6,11 @@
   "packages/compiler/src/oir/form.ts (seal and sealPrecreated: a delete marker is recorded only when the fork base holds the slot; sealDiverged already held this law)",
   "packages/compiler/src/oir/vec.ts (mirWhileSites: the recursive walk over the lowered match chains rides an explicit frame stack, the rc.ts WalkFrame pattern)"
  ],
- "runner": "python3 tools/memwatch.py run --process-mib 12288 --tree-mib 16384 --timeout <S> -- env NODE_OPTIONS=--max-old-space-size=8192 node <command> (the lane's named budget; one probe at a time)",
+ "runner": "python3 tools/memwatch.py run --process-mib 12288 --tree-mib 16384 --timeout <S> -- env NODE_OPTIONS=--max-old-space-size=8192 node <command> (the named budget; one probe at a time)",
  "machine": {
   "platform": "darwin arm64 25.2.0",
   "node": "v26.15.0",
-  "load_note": "NOT a quiet window: 9 sibling dev lanes were running on this 12-core M-series machine (24 GiB RAM) for every number below; before and after ran under the same contention, so the comparison stands and the absolute walls are loaded-machine numbers. The memory peaks are runner-sampled physical footprints and are load-insensitive; the walls carry the load."
+  "load_note": "NOT a quiet window: 9 sibling dev jobs were running on this 12-core M-series machine (24 GiB RAM) for every number below; before and after ran under the same contention, so the comparison stands and the absolute walls are loaded-machine numbers. The memory peaks are runner-sampled physical footprints and are load-insensitive; the walls carry the load."
  },
  "method": {
   "pins": "packages/compiler/dist/test/stack-safety.test.js through node --test (whole file, or --test-name-pattern for one pin), and lab/soakmem-probe.mjs (the pins' exact sources, compile-only) for the scale sweep",

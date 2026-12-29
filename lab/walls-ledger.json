@@ -2723,9 +2723,9 @@
     {
       "record": "wide-literal-liftoff-ab.json",
       "kind": "ab-eras",
-      "harness": "lab/wide-literal-probe.mjs (the kept minimization probe; the first-call RSS sweep rode the lane's scratch driver under tools/memwatch.py, not kept)",
+      "harness": "lab/wide-literal-probe.mjs (the kept minimization probe; the first-call RSS sweep rode a scratch driver under tools/memwatch.py, not kept)",
       "engines": "rho on V8 at the engine's baseline tier (Liftoff), the before side the pre-cure compiler and the after side the cure, each built from its commit era; first-call peak RSS under a 1536 MiB watchdog is the headline, main-call ms and compile ms ride beside it",
-      "reason": "the two sides are commit eras of the literal lowering (the per-element temp shape versus the hoisted receiver/value pair) and the A/B's RSS sweep was the lane's scratch driver — the recipe a re-take rebuilds is spelled by the record's own incident/minimization/cure/ab blocks, with the kept probe separating the merge and locals axes; no re-take of its own",
+      "reason": "the two sides are commit eras of the literal lowering (the per-element temp shape versus the hoisted receiver/value pair) and the A/B's RSS sweep was a scratch driver — the recipe a re-take rebuilds is spelled by the record's own incident/minimization/cure/ab blocks, with the kept probe separating the merge and locals axes; no re-take of its own",
       "note": "the wide-literal first-call Liftoff exhaustion record: pre-cure first-call memory grows with merges x declared locals (width squared, the breach threshold between 4096 and 6144 at the fuzz cap), the cure holds every measured width at bounded memory (w12416 peak 196 MiB, w30000 315 MiB past the old engine local-count refusal) while every cured width returns the pre-cure oracle value; packages/compiler/test/wide-literal.test.ts pins the shape"
     },
     {
@@ -2832,14 +2832,14 @@
       "kind": "dated-copy",
       "harness": "the retired kernels170 perfrev A/B harness (--baseline <pre-change checkout>; not kept — the two-checkout recipe lives in the record's method block)",
       "reason": "the generic numeric-stack A/B: the matmul.mmTileT stride-fold lever landed on the wasmtime evidence (1.23-1.24x across the three gemm configs, checksums byte-identical) beside the V8 ~1x reading (TurboFan folds the flag branch), and the reduce match-form lever's honest no-go (~1x on both engines, the source reverted) - the sum configs carry that reverted-arm measurement and the naive arms carry the first kernels-vs-naive ratios for the generic units; the record names both checkouts, the interleaved rounds and their calibration ratios",
-      "note": "taken 2026-12-28 on a loaded working machine (load_1m ~2.5-3.5, sibling lanes): the interleaved min-of-rounds ratios are the reading, never the absolute walls; the wasmtime leg's spawn walls ride both arms equally; a quiet re-take re-runs the same harness with the same --baseline commit"
+      "note": "taken 2026-12-28 on a loaded working machine (load_1m ~2.5-3.5, sibling jobs): the interleaved min-of-rounds ratios are the reading, never the absolute walls; the wasmtime leg's spawn walls ride both arms equally; a quiet re-take re-runs the same harness with the same --baseline commit"
     },
     {
       "record": "kernels170-perfrev2.json",
       "kind": "dated-copy",
       "harness": "the retired kernels170 perfrev2 A/B harness (--baseline <pre-change checkout>; not kept — the two-checkout recipe lives in the record's method block)",
-      "reason": "the perfrev2 lane's A/B for the two medium restructures the first perfrev survey left report-only: the broadcast general-strided fallback's odometer walk (the per-cell mixed-radix decomposition gone; the div/rem integer pre-scans ride the same odometer and still complete before any write; the fast paths untouched) lands at 1.30-2.06x on V8 and 1.26-1.82x on wasmtime across the four broadcast configs, the deeper the rank the bigger the win, and the mixed i8/i16 GEMM's four-column register block (mmTileT's shape, the flags folded into per-operand strides) lands at 1.72-1.79x on V8 and 1.48-1.74x on wasmtime; the checksum lines are byte-identical across every arm and the naive arms pin the old algorithms' own cost beside each lever",
-      "note": "taken 2026-12-28 in a falling-load window (load_1m 3.2 at the start, 2.6 at the end; the machine still carries sibling lanes) with every config 5/5 healthy rounds and calibration 0.97-1.05; ratios reproduce across three runs of the harness within a hundredth; the wasmtime leg's spawn walls ride both arms equally; a quiet re-take re-runs the same harness with the same --baseline commit"
+      "reason": "the perfrev2 A/B for the two medium restructures the first perfrev survey left report-only: the broadcast general-strided fallback's odometer walk (the per-cell mixed-radix decomposition gone; the div/rem integer pre-scans ride the same odometer and still complete before any write; the fast paths untouched) lands at 1.30-2.06x on V8 and 1.26-1.82x on wasmtime across the four broadcast configs, the deeper the rank the bigger the win, and the mixed i8/i16 GEMM's four-column register block (mmTileT's shape, the flags folded into per-operand strides) lands at 1.72-1.79x on V8 and 1.48-1.74x on wasmtime; the checksum lines are byte-identical across every arm and the naive arms pin the old algorithms' own cost beside each lever",
+      "note": "taken 2026-12-28 in a falling-load window (load_1m 3.2 at the start, 2.6 at the end; the machine still carries sibling jobs) with every config 5/5 healthy rounds and calibration 0.97-1.05; ratios reproduce across three runs of the harness within a hundredth; the wasmtime leg's spawn walls ride both arms equally; a quiet re-take re-runs the same harness with the same --baseline commit"
     },
     {
       "record": "linalg-blocked.json",
@@ -3050,8 +3050,8 @@
       "record": "oir-parity-2026-12-29-flip-port.json",
       "kind": "dated-copy",
       "harness": "node tools/oir-parity.mjs",
-      "reason": "the differential gate's widened sweep record over the port lane's tree — re-taken by the one command in the runner field; parity is bytes, so the only walls inside are the compile A/B's, load-labeled by the record's machine block",
-      "note": "RED: the gate broke at this take — the port lane's named history; the green re-takes beside carry the cure"
+      "reason": "the differential gate's widened sweep record over the ported tree — re-taken by the one command in the runner field; parity is bytes, so the only walls inside are the compile A/B's, load-labeled by the record's machine block",
+      "note": "RED: the gate broke at this take — the port's named history; the green re-takes beside carry the cure"
     },
     {
       "record": "oir-parity-2026-12-29-flip-vs-baseline.json",
@@ -3085,7 +3085,7 @@
       "record": "sortfamily-ab.json",
       "kind": "absolute",
       "harness": "lab/sortfamily-ab.mjs",
-      "engines": "rho on V8, both sides of one compiler build over two library trees, the rows interleaved old/new per round (the OLD side compiles the byte-identical probe program against the base checkout's numeric.rho — the four sort sites' region checked unchanged against the lane base by the run itself — the NEW side against this tree's cure; no compiler flag rides the lever)",
+      "engines": "rho on V8, both sides of one compiler build over two library trees, the rows interleaved old/new per round (the OLD side compiles the byte-identical probe program against the base checkout's numeric.rho — the four sort sites' region checked unchanged against that base by the run itself — the NEW side against this tree's cure; no compiler flag rides the lever)",
       "retake": {
         "command": [
           "node",
@@ -3106,7 +3106,7 @@
     {
       "record": "devirt-inter-counts-ab.json",
       "kind": "dated-copy",
-      "harness": "the record's own two-build A/B (the before and after compiler builds under the memory-bounded runner; the synthetic-shape generator was the lane's /tmp work, never committed as a harness)",
+      "harness": "the record's own two-build A/B (the before and after compiler builds under the memory-bounded runner; the synthetic-shape generator was /tmp work, never committed as a harness)",
       "reason": "the devirt-inter read-count journal cure's cost-shape record: the Walker's per-while read-count map copies cured by the consume journal (countsLogLocal/countsLogPrev/countsWindows, the while case's countsMark + undo-to-mark restore, the last-scheduled restore closing the window) — the before build's 4772/15896/67792/388050 ms ladder across 500/1000/2000/4000 loops against the after build's 497/994/2273/6261 ms, the interleaved leg's ratio form and the corpus at noise, bytes identical — no committed harness script re-takes it; the row exists so the coverage law sees the file",
       "note": "row exists so the coverage law sees the file; no independent re-take"
     },
@@ -3114,7 +3114,7 @@
       "record": "soakmem-seal-markers.json",
       "kind": "dated-copy",
       "harness": "node lab/soakmem-probe.mjs",
-      "reason": "the deep-match soak wall's diagnosis and cure record: the compile-time memory wall on the 20000-arm match pins traced to the OIR construction's seal recording ENV_DELETED markers for fork-absent dead slots whose resolved chunks grew with the arm position, the cure dropping the base-absent markers (read-identical) and exposing the vectorizer's recursive while-site walk behind it (cure commit 14dfb5f86, packages/compiler/src/oir/form.ts's seal and sealPrecreated) — the runner field names the lane's budget spelling; the row exists so the coverage law sees the file",
+      "reason": "the deep-match soak wall's diagnosis and cure record: the compile-time memory wall on the 20000-arm match pins traced to the OIR construction's seal recording ENV_DELETED markers for fork-absent dead slots whose resolved chunks grew with the arm position, the cure dropping the base-absent markers (read-identical) and exposing the vectorizer's recursive while-site walk behind it (cure commit 14dfb5f86, packages/compiler/src/oir/form.ts's seal and sealPrecreated) — the runner field names the budget spelling; the row exists so the coverage law sees the file",
       "note": "row exists so the coverage law sees the file; no independent re-take"
     },
     {
