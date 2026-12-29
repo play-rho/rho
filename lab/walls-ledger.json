@@ -2645,7 +2645,7 @@
       "record": "rtperf-runpath.json",
       "kind": "absolute",
       "harness": "lab/rtperf-ab.mjs",
-      "engines": "rho on V8 (two complete CLI binaries interleaved per round with a rotating first side — the lane's base commit 78d094917 built into its own snapshot versus the lane worktree's dist; warm `rho run` walls over a shared .rho-cache the compiler-identity parity makes legal, per-leg stdout hashes asserted identical across the whole session; every round opens with the compiler's calibration kernel, the window valid at ratio <= 2.5; 12 rounds, calibration 0.96-1.01, all valid)",
+      "engines": "rho on V8 (two complete CLI binaries interleaved per round with a rotating first side — the base commit 78d094917 built into its own snapshot versus this tree's dist; warm `rho run` walls over a shared .rho-cache the compiler-identity parity makes legal, per-leg stdout hashes asserted identical across the whole session; every round opens with the compiler's calibration kernel, the window valid at ratio <= 2.5; 12 rounds, calibration 0.96-1.01, all valid)",
       "retake": {
         "command": [
           "node",

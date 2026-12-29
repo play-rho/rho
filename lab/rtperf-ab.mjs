@@ -38,7 +38,7 @@
  * generation battery (a small .d.ts) runs once before the timed rounds and
  * its output is hashed across the sides too.
  *
- * The machine carries parallel agent lanes, so every wall is inflated and
+ * The machine carries sibling jobs, so every wall is inflated and
  * the load varies between rounds; only the ratios and the interleaved
  * shape are the verdict, never an absolute wall. Every round opens with a
  * calibration reading (the compiler's own calibration kernel, min of 5
