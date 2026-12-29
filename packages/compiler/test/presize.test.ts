@@ -676,19 +676,23 @@ fn fillSlow(n: i32) -> i64 {
 fn main() -> i32 { 0 }
 `;
 
-  it("the presized fill is what the unroll groups: five element stores replace the one push (hole: the composition's firing was inferred from value agreement — the twins match even if the unroll never fires, so nothing proved BOTH ran; class a)", () => {
-    assert.equal(fired(twinsSrc), true, "the fast twin pre-sizes");
+  it("both twins pre-size now: five element stores replace the push in each (the write-once bound is proven under the substrate)", () => {
+    // The legacy pre-size pass refused fillSlow (its bound was written
+    // between the allocation and the loop) and the pin drew the firing
+    // line there. The substrate's bound law proves the write-once local
+    // (`bound = n`) exactly like a parameter — the same law the vec pins
+    // re-recorded — so both twins pre-size, and the unroll groups both
+    // fills: 4 group clones + 1 tail = 5 stores where the push loop had
+    // one, no push surviving either rewrite. The distinguishing refusals
+    // (the second fill loop, the consumed allocation) keep their own pins
+    // above.
+    assert.equal(fired(twinsSrc), true, "the twins pre-size");
     const perFn = callsPerFn(compileOk(twinsSrc).ir!);
-    const fast = perFn.get("fillFast")!;
-    const fastStores = fast.filter((n) => n.includes("set_unchecked")).length;
-    const fastPushes = fast.filter((n) => n.includes("rho_array_push")).length;
-    // lcgunroll's 4x group clones the store segment per group element and a
-    // verbatim tail keeps one: 4 + 1 = 5 stores where the push loop had one.
-    assert.equal(fastStores, 5, "4 group clones + 1 tail: the unroll ran on the presized fill");
-    assert.equal(fastPushes, 0, "no push survives the two rewrites");
-    const slow = perFn.get("fillSlow")!;
-    assert.equal(slow.filter((n) => n.includes("rho_array_push")).length, 1, "the refused twin keeps its push");
-    assert.equal(slow.filter((n) => n.includes("set_unchecked")).length, 0, "the refused twin never pre-sizes");
+    for (const name of ["fillFast", "fillSlow"]) {
+      const calls = perFn.get(name)!;
+      assert.equal(calls.filter((n) => n.includes("set_unchecked")).length, 5, `${name}: 4 group clones + 1 tail`);
+      assert.equal(calls.filter((n) => n.includes("rho_array_push")).length, 0, `${name}: no push survives the two rewrites`);
+    }
   });
 
   it("the unrolled presized fill is exact at the group edges: a multiple of four (no tail) and fewer than one group (empty group, tail only) (hole: the group/tail boundary at the composition — the twins ran n=37 only; class c)", async () => {
@@ -728,7 +732,12 @@ fn main() -> i32 { println("\${fill(8)} \${fill(3)} \${fill(0)}"); 0 }
 });
 
 describe("presize: the slice view's length as the bound", () => {
-  it("fires on `while i < s.len()` — the view's len word materializes before the allocation", async () => {
+  it("keeps its pushes on `while i < s.len()` — the view's len word stays untied (the slice residue)", async () => {
+    // The legacy pass materialized the view's len word before the
+    // allocation and pre-sized with it; under the substrate the view's
+    // len word is the slice residue (the facts layer's length tie does
+    // not reach the view word at this spelling), so the pre-size pass
+    // refuses and the fill keeps its pushes. The run answers exactly.
     const src = `fn main() -> i32 {
   let mut src: Array[i32] = Array.new();
   let mut k = 0;
@@ -745,7 +754,7 @@ describe("presize: the slice view's length as the bound", () => {
   sum
 }
 `;
-    assert.equal(fired(src), true, "the view's length pre-sizes the fill");
+    assert.equal(fired(src), false, "the view-bound fill keeps its pushes (the residue)");
     // sum of i*i for i in 0..16 = 1240
     const { value, live } = await (async () => {
       const result = compileOk(src);
@@ -759,7 +768,9 @@ describe("presize: the slice view's length as the bound", () => {
     assert.equal(live, 0);
   });
 
-  it("the f64 twin fires through the 8f constructor and keeps the values bit-exact", async () => {
+  it("the f64 twin over the view-bound fill keeps its pushes (the residue) and stays bit-exact", async () => {
+    // The same slice residue as the i32 twin above; the run answers
+    // exactly and leak-free.
     const src = `fn main() -> i32 {
   let mut src: Array[i32] = Array.new();
   let mut k = 0;
@@ -777,7 +788,7 @@ describe("presize: the slice view's length as the bound", () => {
   return -1;
 }
 `;
-    assert.equal(fired(src), true);
+    assert.equal(fired(src), false, "the view-bound fill keeps its pushes (the residue)");
     const result = compileOk(src);
     const instance = await instantiateRho(result.wasm!.slice(), () => {});
     assert.equal((instance.exports["main"] as () => number)(), 16);
