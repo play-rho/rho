@@ -2982,9 +2982,17 @@ export class RcVerifier {
       }
 
       case "whileBody": {
-        if (!res.terminated) {
+        if (!res.terminated || res.sawBrk) {
           // Loop-carried: slot state after the loop is entry/exit union,
-          // walked directly (see mergeStates): no Set, no spreads.
+          // walked directly (see mergeStates): no Set, no spreads. A break
+          // path takes the same merge: a break lands AFTER the loop, so the
+          // loop's successor stays reachable — the entry state keeps the
+          // bookkeeping defined for the zero-iteration path, the body's
+          // exit state for the path a break carried out. This is the merge
+          // the insert pass computes for every loop body (its resume folds
+          // unconditionally); the verifier reads the same join, so a dup
+          // the pass minted on a loop-exit `maybe` never meets a verifier
+          // that recomputed the same slot as hard `consumed`.
           const merged = new Map<number, SlotState>();
           for (const key of job.entryState.keys()) {
             merged.set(key, mergeSlotState(job.entryState.get(key), this.state.get(key)));
@@ -2995,12 +3003,6 @@ export class RcVerifier {
           }
           this.state.clear();
           for (const [k, v] of merged) this.state.set(k, v);
-        } else if (res.sawBrk) {
-          // Every path left through `break`: a break lands AFTER the loop,
-          // so the loop's successor stays reachable — the loop-carried merge
-          // above is the honest answer (the entry state keeps the bookkeeping
-          // defined for the zero-iteration path, the body's exit state for
-          // the path a break carried out).
         } else {
           // The body always terminates (every path returns or continues,
           // none breaks): control never passes the loop, so the enclosing
@@ -3209,6 +3211,16 @@ export function insertRc(module: IrModule): IrModule {
 }
 
 /**
+ * The balance verdict for ONE function — the same walk `verifyRcBalance`
+ * gives every function. The hand-off repair gates its spelling with it: a
+ * repaired body commits only when the REAL verifier holds it, so a model
+ * divergence can never turn a refused compile into a broken one.
+ */
+export function verifyFunctionBalance(fn: IrFunc): RcVerifyResult {
+  return new RcVerifier(fn).verify();
+}
+
+/**
  * Statically verify RC balance of a (post-insert) IR module.
  * Returns per-function diagnostics; ok === true when every function is balanced.
  */
@@ -3220,6 +3232,7 @@ export function verifyRcBalance(module: IrModule): RcVerifyResult {
   }
   return { ok: all.length === 0, diagnostics: all };
 }
+
 
 // Keep the type imports referenced for documentation tooling.
 export type { EnumDef };

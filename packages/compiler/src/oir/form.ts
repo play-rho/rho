@@ -339,7 +339,17 @@ export interface OirFunc {
  */
 
 const ENV_DELETED = Symbol("oir.env-deleted");
-type EnvVal = OirValue | typeof ENV_DELETED;
+/** The row-cell mark: a slot whose value is path-dependent at this join —
+ * defined (or still held) on some incoming paths, consumed or never
+ * written on the others. The env entry carries no value; the mark names
+ * the MIR row as the truth (the materialized reads spell the row itself,
+ * which holds the writing paths' stores — exactly the MIR semantics, the
+ * same law a scalar row's zero-init read carries). A read at a mark
+ * synthesizes the row-cell value instead of refusing; a row with no
+ * entry and no mark on ANY path still refuses (the decision-1 net: a
+ * never-defined heap or group read is a bug, not a cell). */
+const ENV_ROWCELL = Symbol("oir.env-rowcell");
+type EnvVal = OirValue | typeof ENV_DELETED | typeof ENV_ROWCELL;
 
 /** A frozen write chunk: the overlay one snapshot froze. */
 type EnvChunk = Map<number, EnvVal>;
@@ -475,12 +485,12 @@ class PEnv {
         const c = chunks[i]!;
         if (c.has(key)) {
           const v = c.get(key)!;
-          return v === ENV_DELETED ? undefined : v;
+          return v === ENV_DELETED || v === ENV_ROWCELL ? undefined : v;
         }
       }
       if (n.trie !== null) {
         const v = trieGet(n.trie, key);
-        return v === undefined || v === ENV_DELETED ? undefined : v;
+        return v === undefined || v === ENV_DELETED || v === ENV_ROWCELL ? undefined : v;
       }
       n = n.parent;
     }
@@ -489,6 +499,30 @@ class PEnv {
 
   has(key: number): boolean {
     return this.get(key) !== undefined;
+  }
+
+  /** The raw mark this environment carries for `key`: ENV_ROWCELL when the
+   * nearest entry is the row-cell mark, undefined for a value, a delete
+   * marker or an absent slot. Only the row-cell mark is observable — the
+   * read path consults it to re-derive the row instead of refusing. */
+  markOf(key: number): typeof ENV_ROWCELL | undefined {
+    let n: PEnv | null = this;
+    while (n !== null) {
+      const chunks = n.chunks;
+      for (let i = chunks.length - 1; i >= 0; i--) {
+        const c = chunks[i]!;
+        if (c.has(key)) {
+          const v = c.get(key)!;
+          return v === ENV_ROWCELL ? ENV_ROWCELL : undefined;
+        }
+      }
+      if (n.trie !== null) {
+        const v = trieGet(n.trie, key);
+        return v === ENV_ROWCELL ? ENV_ROWCELL : undefined;
+      }
+      n = n.parent;
+    }
+    return undefined;
   }
 
   /** The chain state with one more frozen chunk. The chunk is ADOPTED
@@ -549,14 +583,14 @@ class PEnv {
     const content = new Map<number, OirValue>();
     if (this.trie !== null) {
       trieForEach(this.trie, (k, v) => {
-        if (v !== ENV_DELETED) content.set(k, v);
+        if (v !== ENV_DELETED && v !== ENV_ROWCELL) content.set(k, v);
       });
     } else if (this.parent !== null) {
       for (const [k, v] of this.parent.flatUnordered()) content.set(k, v);
     }
     for (const c of this.chunks) {
       for (const [k, v] of c) {
-        if (v === ENV_DELETED) content.delete(k);
+        if (v === ENV_DELETED || v === ENV_ROWCELL) content.delete(k);
         else content.set(k, v);
       }
     }
@@ -823,8 +857,19 @@ class Builder {
 
   envRead(slot: number): OirValue | undefined {
     const v = this.envOver.get(slot);
-    if (v !== undefined) return v === ENV_DELETED ? undefined : v;
+    if (v !== undefined) return v === ENV_DELETED || v === ENV_ROWCELL ? undefined : v;
     return this.envNode.get(slot);
+  }
+
+  /** The row-cell mark for `slot` in the working environment: whether the
+   * nearest entry (overlay first, then the frozen chain) is the mark. The
+   * read path consults it when the value read came back undefined — the
+   * mark turns the read into the row's own cell read instead of the
+   * refusal. */
+  envMark(slot: number): typeof ENV_ROWCELL | undefined {
+    const v = this.envOver.get(slot);
+    if (v !== undefined) return v === ENV_ROWCELL ? ENV_ROWCELL : undefined;
+    return this.envNode.markOf(slot);
   }
 
   envWrite(slot: number, v: OirValue): void {
@@ -861,7 +906,7 @@ class Builder {
   envEntries(): Map<number, OirValue> {
     const m = new Map(this.envNode.flat());
     for (const [slot, v] of this.envOver) {
-      if (v === ENV_DELETED) m.delete(slot);
+      if (v === ENV_DELETED || v === ENV_ROWCELL) m.delete(slot);
       else m.set(slot, v);
     }
     return m;
@@ -926,6 +971,19 @@ class Builder {
     const v = this.envRead(slot);
     if (v === undefined) {
       if (this.spellDead) return this.deadValue(slot);
+      // The row-cell mark: a join whose incoming paths disagree — the row
+      // held (or written) on some, consumed or never written on the
+      // others — left the mark instead of a value. The read re-derives the
+      // row: the materialized instruction spells the row itself, which
+      // holds the writing paths' stores and nothing on the paths that
+      // never wrote it — exactly the MIR semantics, the same law the
+      // scalar zero-init read carries (the post-RC bodies meet this shape
+      // on every partial-move join: the release drop of a binding one arm
+      // moved and the sibling arm kept reads the row on the keep path
+      // only). The value node is an undefined one (never folded, never
+      // commoned, unique per read), marked `zeroInit` so hand-offs spell
+      // the row copy.
+      if (this.envMark(slot) === ENV_ROWCELL) return this.deadValue(slot, true);
       // The wasm local's zero-init read. A scalar row's slot starts every
       // execution at the wasm zero — the lowerer's labeled break/continue
       // flag spells its `flag != 0` test before the flag's first store and
@@ -1438,7 +1496,11 @@ class Builder {
           const v = this.newValue(this.cur, raw.local, l.wasm === "none" ? "i32" : l.wasm, l.heap || src.heap, "instr");
           push([src], v);
           this.envWrite(raw.local, v);
-          consume(raw.init);
+          // Same self-move law as the heap store: a declaration whose init
+          // is the row itself re-homes the row onto itself, and the write's
+          // rebinding is the consumption — consuming the same slot again
+          // would leave the row undefined on this path.
+          if (raw.local !== raw.init) consume(raw.init);
         } else {
           // The scalar declaration dissolves; the write is recorded for
           // the cell fixup, like every dissolved scalar write.
@@ -1480,7 +1542,19 @@ class Builder {
           const v = this.newValue(this.cur, liveRow, raw.wasm, true, "instr");
           push([src], v);
           this.envWrite(raw.dst, v);
-          this.envConsume(raw.src);
+          // A SELF-MOVE (`storeLocal x, x` — the legalizer's brk spills
+          // spell it whenever the spilled row already lives in the carrier
+          // row) re-homes the row onto itself: the write's rebinding IS the
+          // source's consumption, so consuming the same slot again would
+          // kill the entry the write just made and leave the row undefined
+          // on this path — a state the executed body never reaches (the
+          // executed row keeps its value through a store onto itself). The
+          // twice-converted bodies met exactly this shape: the re-walk
+          // read the brk exits' carrier as undefined, the loop-exit seal
+          // took the slot from every brk edge, and the continuation's
+          // re-derived read spelled the entry row — the stale pre-loop
+          // value — instead of the carrier's.
+          if (raw.src !== raw.dst) this.envConsume(raw.src);
         } else if (!scalarRow(raw.dst)) {
           // A group row's store materializes: the member-wise copy fills
           // the row's own words, which later member writes mutate in
@@ -2073,26 +2147,27 @@ class Builder {
       }
       // Missing on some edge, present on the others: the slot's value is
       // not uniform across the incoming paths, and spelling a hand-off
-      // would need a value the missing edge does not have. The slot
-      // leaves the join's env, and the continuation's reads re-derive it:
-      // a scalar row's read with no incoming definition is the wasm
-      // local's zero-init read (the flag protocol the lowerer spells —
-      // `flag != 0` before the flag's first store — relies on exactly
-      // that), modeled as an undefined value node the fold and the GVN
-      // never assume; the materialized instruction reads the row itself,
-      // which holds the writing paths' stores and the zero on the paths
-      // that never wrote it — exactly the MIR semantics. A heap or group
-      // row's read after this join refuses at the read (the record's
-      // bail law, decision 1 — a use-after-consume shape the MIR itself
-      // could not spell soundly). Keeping the present value here instead
-      // would bind the continuation's reads — and so the fold — to a
-      // value the missing path never holds: the labeled-break flag's
-      // post-loop test would fold against the break arm's store. The
-      // fork base never held this slot (an arm-local temp the other
-      // edges never saw): the delete marker would buy the same
-      // propagation quadratic the consumed-on-every-path branch drops,
-      // so it is dropped the same way — absent reads identically.
-      if (base.get(slot) !== undefined) resolved.push([slot, ENV_DELETED]);
+      // would need a value the missing edge does not have. The slot's env
+      // entry becomes the ROW-CELL mark, and the continuation's reads
+      // re-derive it: a scalar row's read with no incoming definition is
+      // the wasm local's zero-init read (the flag protocol the lowerer
+      // spells — `flag != 0` before the flag's first store — relies on
+      // exactly that), modeled as an undefined value node the fold and
+      // the GVN never assume; a heap or group row's read spells the row
+      // itself, which holds the writing paths' stores — exactly the MIR
+      // semantics on every path that runs the read (the post-RC bodies
+      // meet this shape on every partial-move join: the release drop of a
+      // binding one arm moved and the sibling arm kept reads the row on
+      // the keep path only). Keeping the present value here instead would
+      // bind the continuation's reads — and so the fold — to a value the
+      // missing path never holds: the labeled-break flag's post-loop test
+      // would fold against the break arm's store. The fork base never
+      // held this slot (an arm-local temp the other edges never saw): the
+      // mark would buy the same propagation quadratic the
+      // consumed-on-every-path branch drops, so it is dropped the same
+      // way — absent reads identically (and a base-unheld row's read
+      // still refuses: no path wrote it on the way in).
+      if (base.get(slot) !== undefined) resolved.push([slot, ENV_ROWCELL]);
     }
     this.fillArgs(block);
     block.envOut = base.withEntries(resolved);
@@ -2180,12 +2255,14 @@ class Builder {
         // declines nothing — refusing here would decline a shape whose
         // extra back-edge values no value-graph node ever reads (the
         // lowerer's per-arm spellings of a body-local row, each
-        // iteration's def distinct). As in the consumed branch above: the
-        // marker is recorded only when the entry env holds the slot (it
-        // must shadow that value); a fork-absent slot is dropped without
-        // one — absent and deleted read identically, and the marker would
-        // ride every later seal's delta (see seal's note).
-        if (base.get(slot) !== undefined) resolved.push([slot, ENV_DELETED]);
+        // iteration's def distinct). The entry holds the ROW-CELL mark —
+        // the body's later reads of the row spell the row itself, the
+        // same law the live join's partial hand-off carries. As in the
+        // consumed branch above: the mark is recorded only when the entry
+        // env holds the slot (it must shadow that value); a fork-absent
+        // slot is dropped without one — absent reads identically, and the
+        // mark would ride every later seal's delta (see seal's note).
+        if (base.get(slot) !== undefined) resolved.push([slot, ENV_ROWCELL]);
       } else resolved.push([slot, present[0]!]);
     }
     this.fillArgs(header);
@@ -2257,7 +2334,7 @@ class Builder {
       let winner: OirValue | undefined;
       for (let i = 0; i < armEnds.length; i++) {
         const dv = deltas[i]!.get(slot);
-        if (dv === ENV_DELETED) continue;
+        if (dv === ENV_DELETED || dv === ENV_ROWCELL) continue;
         if (dv !== undefined) {
           winner = dv;
           break;
