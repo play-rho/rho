@@ -2,7 +2,7 @@
  "date": "2026-12-28",
  "what": "the OIR unrolls (the counting-loop and LCG judgments on the structured-SSA form) vs the legacy MIR unrolls, on the examples whose while counts the pipelines decide differently plus the kernels as controls",
  "adr": "spec/internals/optimization-ir.md (decision 4, step 6)",
- "runner": "node lab/oirunroll-ab.mjs --out lab/results/oirunroll-round2.json [--compare <round1.json>]",
+ "runner": "node <the retired oirunroll A/B harness> --out lab/results/oirunroll-round2.json [--compare <round1.json>]",
  "method": {
   "rounds": 7,
   "reps_per_leg": 9,

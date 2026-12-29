@@ -32,7 +32,7 @@ export const PERF_COPY: Copy = {
     "perf.compile.read":
       "The gap is the shared compile cache, <code>.rho-cache/</code> beside the manifest: an entry stores the compiled module plus every input the compile loaded, each with its content hash, and a lookup re-hashes all of them — any edit anywhere in the project's import closure misses, and a hit answers bytes identical to what the same compile would have produced. So the cache cannot serve a stale module: the edit you just made moved a hash, the next compile is real (the 70 ms and the 85 ms lines above are both real compiles — these rode a loaded machine, load average ~10 on 12 cores; the durable fact is the order of magnitude between a compile and a cache hit, and the quiet-machine procedure below is how to take your own numbers). When you <em>suspect</em> the cache anyway — a run behaving like yesterday's source for any reason — <code>--no-cache</code> is the escape hatch: compile fresh, touch no entry.",
     "perf.compile.phases":
-      "For a slower-than-expected compile with no cache excuse, the lab's profiler is the tool: <code>lab/compspeed-profile.mjs</code> times the pipeline pass by pass over its corpus, and its committed readings (<code>lab/results/compspeed-*.json</code>, ledger rows in <code>lab/walls-ledger.json</code>) show the shape to expect — a handful of passes (constant folding/propagation, emit, the inliner) carrying most of the wall, with the corpus's per-file walls beside them.",
+      "For a slower-than-expected compile with no cache excuse, the committed readings are the tool: the lab's pass-by-pass compile profiles (<code>lab/results/compspeed-*.json</code>, ledger rows in <code>lab/walls-ledger.json</code>) show the shape to expect — a handful of passes (constant folding/propagation, emit, the inliner) carrying most of the wall, with the corpus's per-file walls beside them.",
 
     "perf.runreport.title": "Slow to run: the run report",
     "perf.runreport.body":
@@ -172,7 +172,7 @@ export const PERF_COPY: Copy = {
     "perf.compile.read":
       "差距来自共享编译缓存，清单旁边的 <code>.rho-cache/</code>：一个条目存下编译出的模块以及编译加载的每个输入，各带内容哈希；查找时全部重新哈希——项目导入闭包里任何位置的一次编辑都会未命中，命中则给出与同样编译逐字节相同的结果。所以缓存不可能端出过期的模块：你刚做的编辑挪动了一个哈希，下一次编译就是真编译（上面的 70 ms 与 85 ms 都是真实编译——它们骑在一台负载 ~10、12 核的机器上；持久的事实是编译与缓存命中之间的数量级差，安静机器上的操作步骤在下面，自己的数字请那样取）。当你无论如何<em>怀疑</em>缓存时——一次运行表现得像昨天的源码，无论什么原因——<code>--no-cache</code> 是逃生口：全新编译，不碰任何条目。",
     "perf.compile.phases":
-      "没有缓存借口、编译却比预期慢时，实验室的分析器是工具：<code>lab/compspeed-profile.mjs</code> 按流水线的 pass 逐个计时它的语料，其提交的读数（<code>lab/results/compspeed-*.json</code>、<code>lab/walls-ledger.json</code> 里的账本行）给出预期的形状——少数几个 pass（常量折叠/传播、emit、内联器）扛着大部分墙钟，语料逐文件的墙钟列在旁边。",
+      "没有缓存借口、编译却比预期慢时，提交的读数是工具：实验室按流水线 pass 逐个计时语料的编译剖析记录（<code>lab/results/compspeed-*.json</code>、<code>lab/walls-ledger.json</code> 里的账本行）给出预期的形状——少数几个 pass（常量折叠/传播、emit、内联器）扛着大部分墙钟，语料逐文件的墙钟列在旁边。",
 
     "perf.runreport.title": "运行慢：运行报告",
     "perf.runreport.body":

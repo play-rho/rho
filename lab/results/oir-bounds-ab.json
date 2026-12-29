@@ -2,7 +2,7 @@
  "date": "2026-12-28",
  "what": "the structured-SSA bounds pass's A/B: the checked spelling (legacy pipeline) vs the proven window (optPipeline 'oir') — the per-element check removed from the loop body against the compile-time cost of the proof",
  "slice": "the bounds/range elision over the structured-SSA form (spec/internals/optimization-ir.md, decision 4, migration step 3)",
- "runner": "python3 tools/memwatch.py run --timeout 600 -- node lab/oir-bounds-ab.mjs",
+ "runner": "python3 tools/memwatch.py run --timeout 600 -- node <the retired oir-bounds A/B harness>",
  "machine": {
   "platform": "darwin arm64",
   "node": "v26.15.0",
