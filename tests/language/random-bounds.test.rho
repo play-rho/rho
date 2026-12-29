@@ -1,0 +1,104 @@
+// title: language — std/random's range-law bounds through the real pipeline
+//
+// In-code pins for nextIntIn's range law at the edges the stream drivers
+// answer only through fixed seeds: the overflowing-span family (the count
+// `hi - lo + 1` at or past 2^63, the full i64 range included) takes the
+// documented `lo` exit with the state frozen — a run that used to reach a
+// division by the wrapped zero span; the neighbors one step inside the
+// width (a span of exactly i64::MAX counts) still draw unbiased and stay
+// inside their bounds across many seeds; a single-point range always
+// answers its own lo; the object spelling rides the same law; and the
+// bounds hold at the extremes where lo sits at i64::MIN. Every check runs
+// through the optimized pipeline and the suite's exit status is the
+// verdict.
+
+import "std/random";
+import "std/test";
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  let iMin = -9223372036854775807i64 - 1;
+  let iMax = 9223372036854775807i64;
+
+  // ---- the overflowing-span family: the documented `lo` exit, state frozen
+  // The full span (count 2^64, r wrapped to 0) used to divide by that
+  // wrapped zero; the count-2^63 row (r wrapped to i64::MIN) used to run
+  // Lemire's threshold math over a negative span. Both now answer `lo`
+  // with the generator untouched.
+  let full = random.xoshiro256new(7).nextIntIn(iMin, iMax);
+  s.eq("the full-span range answers its lo", iMin, full.1);
+  let halfSpan = random.xoshiro256new(7).nextIntIn(0, iMax);
+  s.eq("the count-2^63 span answers its lo", 0, halfSpan.1);
+  let overHalf = random.xoshiro256new(7).nextIntIn(iMin, 5i64);
+  s.eq("a span past the width from i64::MIN answers its lo", iMin, overHalf.1);
+  // The state the overflow row returns is the generator's own frozen
+  // state: replaying the same seed reproduces it, and the state equals the
+  // one the inverted range (the documented twin exit) leaves.
+  let again = random.xoshiro256new(7).nextIntIn(iMin, iMax);
+  s.eq("the full-span draw reproduces from the same seed", full.0.s0, again.0.s0);
+  s.eq("the full-span draw reproduces its value", full.1, again.1);
+  s.eq(
+    "the full-span state words equal the inverted range's",
+    random.xoshiro256new(7).nextIntIn(9i64, 3i64).0.s3,
+    full.0.s3,
+  );
+
+  // ---- one step inside the width: a span of exactly i64::MAX counts
+  // (0 .. i64::MAX-1, the widest fitting range from 0) still draws — and
+  // stays inside its bounds over a seed grid, where a threshold
+  // regression would show as an out-of-range or a stuck draw.
+  let mut inBounds = true;
+  let mut drewHigh = false;
+  for seed in 0..64 {
+    let p = random.xoshiro256new(seed as i64).nextIntIn(0i64, iMax - 1i64);
+    let v = p.1;
+    if v < 0i64 || v > iMax - 1i64 {
+      inBounds = false;
+    }
+    if v > iMax / 2i64 {
+      drewHigh = true;
+    }
+  }
+  s.isTrue("the widest fitting span stays inside its bounds over 64 seeds", inBounds);
+  s.isTrue("the widest fitting span's draws reach the upper half", drewHigh);
+  // The rows one past it — the count-2^64-1 span ending at i64::MAX —
+  // overflow the signed width and take the documented lo exit too.
+  let onePast = random.xoshiro256new(7).nextIntIn(iMin + 1i64, iMax);
+  s.eq("the count-2^64-1 span answers its lo", iMin + 1i64, onePast.1);
+
+  // ---- the single-point range: [x, x] answers x, every seed, both widths
+  let mut pointOk = true;
+  for seed in 0..16 {
+    let v = random.xoshiro256new(seed as i64).nextIntIn(-123456789i64, -123456789i64).1;
+    if v != -123456789i64 {
+      pointOk = false;
+    }
+  }
+  s.isTrue("a single-point range answers its own lo every seed", pointOk);
+
+  // ---- the object spelling rides the same law, the state advancing only
+  // where a draw really happened
+  let mut r = random.new(11);
+  let objFull = r.nextInt(iMin, iMax);
+  s.eq("Rng.nextInt over the full span answers its lo", iMin, objFull);
+  let afterFreeze = r.nextInt(0i64, 1000000i64);
+  let pure = random.xoshiro256new(11).nextIntIn(0i64, 1000000i64);
+  s.eq(
+    "the frozen overflow row consumed no draw: the next draw is the pure stream's first",
+    pure.1,
+    afterFreeze,
+  );
+
+  // ---- bounds at the extremes: lo at i64::MIN with a fitting span
+  let mut nearMinOk = true;
+  for seed in 0..64 {
+    let v = random.xoshiro256new(seed as i64).nextIntIn(iMin, iMin + 9i64).1;
+    if v < iMin || v > iMin + 9i64 {
+      nearMinOk = false;
+    }
+  }
+  s.isTrue("a span anchored at i64::MIN stays inside its bounds over 64 seeds", nearMinOk);
+
+  println(s.report());
+  s.exitCode()
+}
