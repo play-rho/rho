@@ -3196,6 +3196,28 @@
       "harness": "node lab/numerics/numerics-run.mjs",
       "reason": "the unified numerical performance system's census record: the whole 170-row operation table (the kernel families, the cmath pair, the bytes/intvector rows, gemm, convolution, the FFT compute row, the storage conversions, the mixed-precision gemm band, the ndarray dense faces and the sort family) measured as the library call under the default build, its features=[] twin, the in-driver plain twin, the JS TypedArray twin on the same rounds and the Rust reference where a like-for-like one exists; the bulk shapes on BOTH engines (the clocked-spawn protocol on wasmtime 40.0.0), the consumer section riding under its ONE definition — re-taken by the harness's own run command through the memory-bounded runner (8192/12288 named budgets, peak 1088.7 MiB process, wall 13.3 minutes)",
       "note": "the 2026-12-29 landing capture: 118 promise rows hold, 52 promise misses each gap-filed under the catalog's predicates (0 unfiled findings), every bulk entry carrying both engines' readings; the contract, the four README comparison blocks and the gate verdict all regenerate from this one record"
+    },
+    {
+      "record": "sortfamily-ab.json",
+      "kind": "absolute",
+      "harness": "lab/sortfamily-ab.mjs",
+      "engines": "rho on V8, both sides of one compiler build over two library trees, the rows interleaved old/new per round (the OLD side compiles the byte-identical probe program against the base checkout's numeric.rho — the four sort sites' region checked unchanged against the lane base by the run itself — the NEW side against this tree's cure; no compiler flag rides the lever)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/sortfamily-ab.mjs",
+          "--out",
+          "{out}"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/sortfamily-ab.json",
+        "headlines": [
+          "rows.sort-f64-100000.ratio_new_over_old",
+          "rows.sort-i32-100000.ratio_new_over_old",
+          "rows.sortAxis-f64-strided-250x200.ratio_new_over_old"
+        ]
+      },
+      "note": "the ndarray sort family's O(n^2)-to-merge cure's A/B (numeric.rho's sortedValues, argsort, sortedAxisValues and argsortAxis — the stable bottom-up merge over the 24-wide primed runs): the flat rows' new/old min-of-rounds ratios are the headline (0.002-0.124 across sort and argsort at 1000/20500/100000, f64 and i32, the 1000-cell rows the highest where the fixed fill rides the run), the 2-axis strided rows (250x200 flipped, sortAxis and argsortAxis over the view's own strides) 0.472-0.531 — the window gather/store and the fresh answer's share of the wall; the order-law and leak pins ride tests/ndarray/sort-axis.test.rho, green on both sides of the lever"
     }
   ]
 }

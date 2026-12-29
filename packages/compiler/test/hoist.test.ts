@@ -222,13 +222,64 @@ describe("loop-invariant access hoisting", () => {
   });
 
   it("a foreign call in the loop refuses the hoist", () => {
-    // A call may allocate, grow a buffer, or drop the receiver — every
-    // header word is suspect after one, so the loop keeps per-access loads.
-    // The call must survive to the hoist scan: the inliner folds small
-    // direct calls (a len-only helper disappears into rho_array_len_b,
-    // leaving the loop legitimately clean) and self-recursion rides the
-    // tail-call rewrite, so the callee here is past the 30-instruction
-    // static body budget — three loops of its own the pass cannot fold.
+    // A call whose summary the facts cannot clear may allocate, grow a
+    // buffer, or drop the receiver — every header word is suspect after
+    // one, so the loop keeps per-access loads. The judge leans on the
+    // callee summary (`facts.paramWrites`), so the pinned callee must be a
+    // TRUE through-writer: a len-only body reads the runtime's cell-only
+    // family, the summary answers "never" and the sites legitimately hoist
+    // beside it (the companion pin below). The call must survive to the
+    // hoist scan: the inliner folds small direct calls and self-recursion
+    // rides the tail-call rewrite, so the callee here is past the
+    // 30-instruction static body budget — three loops of its own the pass
+    // cannot fold — with the push through its parameter as the write.
+    const body = mainBody(`fn touch(mut x: Array[i32], k: i32) -> i32 {
+  let mut t = 0;
+  let mut i = 0;
+  while i < 8 {
+    t += i * k;
+    i += 1;
+  }
+  while i < 16 {
+    t += i + k;
+    i += 1;
+  }
+  while i < 24 {
+    t += i - k;
+    i += 1;
+  }
+  x.push(k);
+  t
+}
+fn main() -> i32 {
+  let n = 100;
+  let mut a: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    a.push(i);
+    i += 1;
+  }
+  let mut s = 0;
+  let mut j = 0;
+  while j < n {
+    s += touch(a, j) + a.get(j);
+    j += 1;
+  }
+  s
+}
+`);
+    assert.equal(countHoistedInLoop(body, 1), 0, "the call refuses the consuming loop's hoist");
+  });
+
+  it("a read-only foreign call's summary answers never: the loop hoists beside it", () => {
+    // The cure's precision face, pinned beside the refusal: a foreign
+    // callee whose body only reads its parameter through the runtime's
+    // cell-only family (a len read) answers "never" — the summary sees the
+    // receiver row the len read rides (a plain i32 temp a loadLocal fills)
+    // and the facets clear it — so the judge does not poison the receiver
+    // and the loop's sites hoist. Before the closure cure the row never
+    // joined the parameter's alias set and the unnamed-builtin refusal
+    // answered "maybe" wholesale; both faces now answer the true summary.
     const body = mainBody(`fn touch(x: Array[i32], k: i32) -> i32 {
   let mut t = 0;
   let mut i = 0;
@@ -263,7 +314,7 @@ fn main() -> i32 {
   s
 }
 `);
-    assert.equal(countHoistedInLoop(body, 1), 0, "the call refuses the consuming loop's hoist");
+    assert.ok(countHoistedInLoop(body, 1) >= 1, "the len-only callee's summary is never: the sites hoist");
   });
 
   it("a compound index assignment resolves its dup-temp receiver to the invariant source and hoists", () => {
@@ -790,8 +841,60 @@ fn main() -> i32 {
 
   it("stage C: a call naming another heap local of unknown root still refuses", () => {
     // The alias chase is conservative where identity is unknown: a heap
-    // parameter (or any multi-write heap local) may alias the receiver, so a
-    // call passing it poisons the receiver even though the names differ.
+    // parameter (or any multi-write heap local) may alias the receiver, so
+    // a call passing it poisons the receiver even though the names differ —
+    // when the callee's summary is "maybe". The pinned callee is therefore
+    // a TRUE through-writer (the push through its parameter, padded past
+    // the inliner's budget): a len-only body's summary answers "never" and
+    // the companion pins carry that precision face.
+    const source = `fn touch(mut xs: Array[i32], k: i32) -> i32 {
+  let mut t = 0;
+  let mut i = 0;
+  while i < 8 {
+    t += i * k;
+    i += 1;
+  }
+  while i < 16 {
+    t += i + k;
+    i += 1;
+  }
+  while i < 24 {
+    t += i - k;
+    i += 1;
+  }
+  xs.push(k);
+  t
+}
+fn drive(n: i32, other: Array[i32]) -> i32 {
+  let mut xs: Array[i32] = Array.new(n, 0);
+  let mut i = 0;
+  while i < n {
+    xs.set(i, touch(other, i));
+    i += 1;
+  }
+  xs.get(0)
+}
+fn main() -> i32 {
+  let mut other: Array[i32] = Array.new(4, 1);
+  other.push(2);
+  drive(4, other)
+}
+`;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const drive = result.ir!.funcs.find((f) => f.name === "drive")!;
+    // `other` is a heap parameter (unknown root, may alias xs's fresh
+    // object under no law this pass has), so the may-write touch call
+    // poisons xs.
+    assert.equal(countHoistedInLoop(drive.body, 0), 0, "the unknown-root heap argument refuses the receiver");
+  });
+
+  it("stage C: an unknown-root argument to a read-only callee no longer refuses", () => {
+    // The same aliasing shape with the summary cleared: `other` may alias
+    // xs under no law, but the len-only callee answers "never" — the
+    // unknown-root argument alone refuses nothing, the summary does the
+    // talking. Before the cure the unnamed len read answered "maybe" and
+    // the loop kept its per-iteration loads.
     const source = `fn touch(xs: Array[i32], k: i32) -> i32 {
   let mut t = 0;
   let mut i = 0;
@@ -827,8 +930,6 @@ fn main() -> i32 {
     const result = compile(source);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const drive = result.ir!.funcs.find((f) => f.name === "drive")!;
-    // `other` is a heap parameter (unknown root, may alias xs's fresh
-    // object under no law this pass has), so the touch call poisons xs.
-    assert.equal(countHoistedInLoop(drive.body, 0), 0, "the unknown-root heap argument refuses the receiver");
+    assert.ok(countHoistedInLoop(drive.body, 0) >= 1, "the read-only summary clears the unknown-root argument");
   });
 });

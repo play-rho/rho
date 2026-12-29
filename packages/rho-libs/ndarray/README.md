@@ -677,7 +677,7 @@ path; then `true 12` — the stretched view of the four-cell row.
 
 `sort` answers a sorted copy, `argsort` the permutation that sorts —
 both deterministic: equal cells keep their row-major order (a stable
-insertion walk), and a NaN sorts to the end of a float row with its own
+merge walk), and a NaN sorts to the end of a float row with its own
 flat order kept. The axis forms `sortAxis`/`argsortAxis` sort each
 window along one axis (negative axes normalized, strided and offset
 views serving their own windows, the NaN placement per window).

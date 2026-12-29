@@ -9,12 +9,16 @@
  * makes about distinct objects comes from `mayAlias` here. The facts:
  *
  * - **The callee summary** (`paramWrites`) — this function writes nothing
- *   through this parameter, proved from its body and the bodies it calls,
- *   an unknown callback counting as a write. The fixed point runs over the
- *   call graph: a hand-off of the parameter to a callee position is safe
- *   exactly when the callee's summary at that position is also "never";
- *   an extern, an indirect call or any callee the module cannot name is a
- *   write (the conservative direction is always sound).
+ *   through this parameter that its consumers cannot already excuse,
+ *   proved from its body and the bodies it calls, an unknown callback
+ *   counting as a write. The fixed point runs over the call graph: a
+ *   hand-off of the parameter to a callee position is safe exactly when
+ *   the callee's summary at that position is also "never"; an indirect
+ *   call or any callee the module cannot name is a write, and among the
+ *   externs only the runtime's cell-access family is exempt
+ *   (`cellOnlyExtern` below — the same declared facet the consuming
+ *   passes state for themselves), every other extern counting as a write
+ *   (the conservative direction is always sound).
  * - **The call-free region** (`callFreeBetween`) — no call and no store
  *   through a possibly-aliasing reference intervenes between two
  *   instructions.
@@ -64,10 +68,75 @@
 
 import type { IrFunc, IrInstr, IrModule } from "../ir.js";
 import type { AnalysisCache } from "../analyses.js";
+import { parseFixArrayHelper } from "../grouparray.js";
 import { lowerToOir, OirBail } from "./form.js";
 import type { OirBlock, OirFunc, OirInstr, OirValue } from "./form.js";
 import { loopTreeOf } from "./looptree.js";
 import type { LoopTree, OirLoop } from "./looptree.js";
+
+// ---------------------------------------------------------------------------
+// The summary's extern facets. The callee summary's extern rule names the
+// runtime's declared effect facets: the element-access family reads and
+// writes ELEMENT cells and reads the length word — never the header, never
+// the identity, never a hand-off to code the module cannot see. The same
+// facet bounds.ts's stability walk and hoist.ts's stage-C judge each state
+// for themselves (SAFE_CALLS / HEADER_NEUTRAL — deliberately private
+// copies, each pass's own declared law); this is the summary's own copy,
+// so a callee whose body touches its parameter only through this family
+// keeps its "never" answer. Every extern outside the family counts as a
+// write.
+// ---------------------------------------------------------------------------
+
+const CELL_ONLY_BASES: ReadonlySet<string> = new Set([
+  "rho_array_get",
+  "rho_array_get8",
+  "rho_array_get8f",
+  "rho_array_get1",
+  "rho_array_get2",
+  "rho_array_set",
+  "rho_array_set8",
+  "rho_array_set8f",
+  "rho_array_set1",
+  "rho_array_set2",
+  "rho_bytes_get",
+  "rho_bytes_set",
+  "rho_array_len",
+  "rho_bytes_len",
+  // String length: the same count-at-+12 read, and a string's header is
+  // immutable (concat allocates fresh), so the call writes nothing through
+  // its argument. No `_unchecked` spelling exists; the phantom names the
+  // flatMap generates never match a real call site.
+  "rho_str_len",
+  // SIMD window accesses (std/simd): the same cells-only law as the scalar
+  // accesses — every family's array windows, the Bytes reinterpret windows
+  // and the extended loads.
+  ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8"].flatMap((l) => [`rho_simd_load_${l}`, `rho_simd_store_${l}`]),
+  ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"].flatMap((l) => [
+    `rho_simd_bytes_load_${l}`,
+    `rho_simd_bytes_store_${l}`,
+  ]),
+  ...["ext8x8_s", "ext8x8_u", "ext16x4_s", "ext16x4_u", "ext32x2_s", "ext32x2_u"].map((e) => `rho_simd_bytes_load_${e}`),
+  // The typed scalar loads/stores over byte storage: the same cells-only
+  // law (the +12/+20 reads are the whole receiver use).
+  ...["i8", "u8", "i16", "u16", "i32", "u32", "i64", "f32", "f64"].flatMap((f) => [
+    `rho_bytes_load_${f}`,
+    `rho_bytes_store_${f}`,
+  ]),
+]);
+
+/** The summary's extern rule: true when the named helper writes only
+ * element cells (or reads) — never a header word, never the object's
+ * identity. The suffix twins ride the same law (`_b`, `_unchecked`,
+ * `_unchecked_b`), and the fixed-array helpers are cells at a static
+ * length by construction. */
+const cellOnlyExtern = (func: string): boolean => {
+  if (CELL_ONLY_BASES.has(func)) return true;
+  let stem = func;
+  if (stem.endsWith("_b")) stem = stem.slice(0, -2);
+  if (stem.endsWith("_unchecked")) stem = stem.slice(0, -"_unchecked".length);
+  if (CELL_ONLY_BASES.has(stem)) return true;
+  return parseFixArrayHelper(func) !== undefined;
+};
 
 // ---------------------------------------------------------------------------
 // The test-only corruption seam. The mutation tests plant a wrong fact
@@ -547,10 +616,14 @@ interface FnParamFacts {
 export interface OirFacts {
   /**
    * The callee summary: "never" = the function writes nothing through the
-   * parameter at `position` — no through-write in its own body and no
-   * hand-off of the parameter to a callee position that may write through
-   * (the fixpoint over the call graph; an unknown callee, an indirect call
-   * or an extern counts as a write).
+   * parameter at `position` beyond what the consumers' own declared facets
+   * already excuse — no header/length-moving through-write in its own
+   * body, and no hand-off of the parameter to a callee position that may
+   * write through (the fixpoint over the call graph; an unknown callee,
+   * an indirect call, and every extern outside the runtime's cell-access
+   * family — `cellOnlyExtern` — count as a write; a row the parameter's
+   * handle reaches, heap-typed or a plain i32 temp, joins the parameter's
+   * alias set).
    */
   paramWrites(fn: IrFunc, position: number): "never" | "maybe";
   /**
@@ -673,18 +746,8 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     return substrates.get(fn);
   };
 
-  // The substrate's size cap. Converting a LEGALIZED body (the oir
-  // pipeline's bounds-time shape) costs the construction O(body x env)
-  // memory: the legalizer gives every value a fresh slot (the lowerer's
-  // temp pool reuses them), the construction's env keeps a slot->value
-  // entry for every slot the walk has set, and every `if` head copies the
-  // whole env onto its edges and arms — so a 2000-arm legalized match
-  // has a ~2000-entry env at the deep heads and billions of entries of
-  // copied maps. A function above the cap answers undefined (every query
-  // conservative — the bounds cross-check refuses nothing, never a wrong
-  // answer). The construction's per-if env copy is the substrate risk the
-  // later slices own (a chained/shared edge env removes the quadratic).
-  const SUBSTRATE_INSTR_CAP = 16384;
+  // The substrate's size gate: a deterministic bound, not a measured knee — the construction ran near-linear through 262144 instrs (lab/results/facts-cap-curve.json), admitting every body the pipeline lowers while keeping the walk bounded.
+  const SUBSTRATE_INSTR_CAP = 131072;
 
   const buildSubstrate = (fn: IrFunc): FnSubstrate | undefined => {
     if (fn.extern !== undefined) return undefined;
@@ -788,32 +851,40 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       }
     };
     const bodies = fn.extern === undefined ? allLists(fn) : [];
-    // The alias closure per position: the parameter's reference moves
-    // (`storeLocal` of a heap slot, a declare-with-init) into fresh rows,
-    // and a through-write of an aliasing row writes through the parameter.
-    // The chase is flow-insensitive — a row EVER assigned from an alias
-    // stays in the set — the conservative direction is always sound.
+    // The alias closure per position: the parameter's handle reaches fresh
+    // rows and every row a handle-defining op fills from an aliasing row
+    // carries the handle too — the reference moves (`storeLocal`, a
+    // declare-with-init), the plain copies (`loadLocal` — the read EVERY
+    // builtin call lowers its receiver through, borrowed or not — and
+    // rc-insert's `dup`). The row's own heapness plays no part: a plain
+    // i32 temp the receiver read fills holds the same word a heap row
+    // would, and a closure that skipped the non-heap rows once converged
+    // whole summaries to "never" over bodies that pop/push through the
+    // parameter — the bounds-time face answered the wrong fact and the
+    // stability walk renamed a loop past a shrinking callee
+    // (oir-mutation.test.ts's finding pin guards the cure). The chase is
+    // flow-insensitive — a row EVER assigned from an alias stays in the
+    // set — the conservative direction is always sound.
     const paramSlots = heapSlotsOf(fn);
     const aliasSets: Set<number>[] = paramSlots.map((s) => (s !== undefined ? new Set([s]) : new Set()));
     for (;;) {
       let grew = false;
       for (const list of bodies) {
         for (const instr of list) {
-          if (instr.k === "storeLocal") {
-            if (fn.locals[instr.dst]?.heap !== true) continue;
-            for (let pos = 0; pos < aliasSets.length; pos++) {
-              if (aliasSets[pos]!.has(instr.src) && !aliasSets[pos]!.has(instr.dst)) {
-                aliasSets[pos]!.add(instr.dst);
-                grew = true;
-              }
-            }
+          let src: number | undefined;
+          let dst: number | undefined;
+          if (instr.k === "storeLocal" || instr.k === "loadLocal" || instr.k === "dup") {
+            src = instr.src;
+            dst = instr.dst;
           } else if (instr.k === "declareLocal" && instr.init !== undefined) {
-            if (fn.locals[instr.local]?.heap !== true) continue;
-            for (let pos = 0; pos < aliasSets.length; pos++) {
-              if (aliasSets[pos]!.has(instr.init) && !aliasSets[pos]!.has(instr.local)) {
-                aliasSets[pos]!.add(instr.local);
-                grew = true;
-              }
+            src = instr.init;
+            dst = instr.local;
+          }
+          if (src === undefined || dst === undefined) continue;
+          for (let pos = 0; pos < aliasSets.length; pos++) {
+            if (aliasSets[pos]!.has(src) && !aliasSets[pos]!.has(dst)) {
+              aliasSets[pos]!.add(dst);
+              grew = true;
             }
           }
         }
@@ -839,10 +910,21 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
               const slot = instr.args[a]!;
               for (let pos = 0; pos < aliasSets.length; pos++) {
                 if (!aliasSets[pos]!.has(slot)) continue;
-                if (callee === undefined || callee.extern !== undefined) {
-                  refuse(pos); // an unknown callback counts as a write
-                } else if (!writeStateOf(callee)[a]) {
-                  refuse(pos); // the callee may write through its parameter
+                if (callee !== undefined && callee.extern === undefined) {
+                  if (!writeStateOf(callee)[a]) {
+                    refuse(pos); // the callee may write through its parameter
+                  }
+                } else {
+                  // No IrFunc callee: an emit-plan builtin (the runtime's
+                  // own helpers carry no declaration at the OIR stages) or
+                  // an unknown callback. The declared facets decide: the
+                  // cell-access family touches cells and reads the length
+                  // word — never the header, never the identity; every
+                  // other extern, and any name the facets do not cover,
+                  // counts as a write. Without the exemption the closure's
+                  // receiver rows would flip every read-only callee to
+                  // "maybe" wholesale.
+                  if (!cellOnlyExtern(instr.func)) refuse(pos);
                 }
               }
             }
