@@ -1,4 +1,10 @@
 {
+ "supersededBy": {
+  "record": "lab/results/oir-baseline-2026-12-30.json",
+  "date": "2026-12-30",
+  "section": "every corpus program's recorded face at every opt level on both SIMD axes",
+  "reason": "the recorded face follows the tree: after this file's take, the lowering cures (the disposal walk's dense jump table the widest mover, the legalize edge-store reorder cure, the OIR orphan prune's kept trapping division sites, the field path's declared-row binding, the inline plain-site leaf borrow, the bounds stated-range prelude's non-zero constant seed, the sliding window's renamed cap tie, the escape carrier hand-off cures) legitimately re-spelled the recorded module hashes on every compilable row the two faces share (996 of the 1044, none level included), every observable output agreeing; the corpus itself grew six programs (heat-plate, the ndbig, ndchurn, trap-assert and trap-oob kernels, the ndarray suite — 36 rows) and the edited examples (bytesio-format, ext-methods, index-and-conversions, tuples-and-operators) moved their printed lines on 24 rows. This file stays for its history; the gate's successors read the successor's face."
+ },
  "date": "2026-12-29",
  "what": "the differential gate's baseline: the one pipeline's observable face (stdout/stderr digests, exit status, trap shape, __rho_live_objects, module hashes, the wasmtime leg where it ran) for every corpus program at every opt level on both SIMD axes, recorded off a green sweep (a red run refuses to write)",
  "adr": "spec/internals/optimization-ir.md (the flip decision; the recorded-face gate)",
