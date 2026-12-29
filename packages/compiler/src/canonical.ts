@@ -66,6 +66,7 @@ import {
   RhoType,
   StructDef,
   StructType,
+  TYPE_TAG_LOW_MASK,
   inlineEnumMembers,
   isGroupType,
   layoutStructFields,
@@ -246,9 +247,31 @@ export function injectCanonicalThunks(
   declOffsets?: Map<string, number>,
 ): number {
   if (mode !== "flat") return 0;
-  let maxTypeId = 0;
-  for (const s of ir.structs) maxTypeId = Math.max(maxTypeId, s.typeId);
-  for (const e of ir.enums) maxTypeId = Math.max(maxTypeId, e.typeId);
+  // The mint's registry: every tag the disposal walk reads — the structs
+  // and enums, the cells, the handles, the closure layouts, the unboxed-array
+  // shapes — plus the builtins' reserved band, which user tags mint above
+  // (types.ts's `nextTypeId = 16` law). The mint verifies against this set
+  // at mint time, so a wire carrier's tag can never re-issue a tag any
+  // already-registered layout holds: the mint-and-verify makes the
+  // duplicate unrepresentable at the source, and the walk's first-arm
+  // dedupe stays as defense-in-depth.
+  const taken = new Set<number>();
+  for (const s of ir.structs) taken.add(s.typeId);
+  for (const e of ir.enums) taken.add(e.typeId);
+  for (const c of ir.cells ?? []) taken.add(c.typeId);
+  for (const h of ir.handles ?? []) taken.add(h.typeId);
+  for (const c of ir.closures ?? []) taken.add(c.typeId);
+  for (const shape of ir.unboxedArrays ?? []) taken.add(shape.tag);
+  let nextTypeId = 16;
+  const mintTypeId = (): number => {
+    while (taken.has(nextTypeId)) nextTypeId += 1;
+    const typeId = nextTypeId;
+    taken.add(typeId);
+    if (typeId > TYPE_TAG_LOW_MASK) {
+      throw new Error(`type id budget exhausted (${typeId} > ${TYPE_TAG_LOW_MASK}): the packed enum tag law caps a program at 65536 registered types`);
+    }
+    return typeId;
+  };
   const exports = ir.funcs.filter((fn) => fn.exported === true);
   let count = 0;
   for (const fn of exports) {
@@ -256,12 +279,11 @@ export function injectCanonicalThunks(
     const resultPlan: ShapePlan = fn.wasmRet === "none" ? { kind: "keep" } : planShape(fn.retType);
     const flat = paramPlans.some((p) => p.kind === "flat") || resultPlan.kind === "flat";
     if (!flat) continue;
-    const synth = new ThunkSynth(ir, fn, paramPlans, resultPlan, maxTypeId, declOffsets?.get(fn.name) ?? 0);
+    const synth = new ThunkSynth(ir, fn, paramPlans, resultPlan, mintTypeId, declOffsets?.get(fn.name) ?? 0);
     const thunk = synth.synthesize();
     fn.exported = false;
     delete fn.exportName;
     ir.funcs.push(thunk);
-    maxTypeId = synth.typeIdWatermark;
     count += 1;
   }
   return count;
@@ -278,7 +300,6 @@ class ThunkSynth {
   readonly paramLocals: IrLocal[] = [];
   readonly locals: IrLocal[] = [];
   readonly body: IrInstr[] = [];
-  typeIdWatermark: number;
   /** The minted return-group types, deduped by key. */
   private readonly groupTypes = new Map<string, StructType>();
 
@@ -287,11 +308,9 @@ class ThunkSynth {
     private readonly fn: IrFunc,
     private readonly paramPlans: ShapePlan[],
     private readonly resultPlan: ShapePlan,
-    typeIdWatermark: number,
+    private readonly mintTypeId: () => number,
     private readonly declOffset: number,
-  ) {
-    this.typeIdWatermark = typeIdWatermark;
-  }
+  ) {}
 
   /** A fresh scalar temp local. */
   private tempScalar(wasm: IrWasmType, type: RhoType = I32): number {
@@ -449,12 +468,14 @@ class ThunkSynth {
    * struct with one field per wire slot (the tag first for an enum), laid
    * out by the ordinary field layout — the group machinery's own member
    * law. Deduped per export, so two exports of one shape share nothing
-   * and one export's group def is pushed exactly once.
+   * and one export's group def is pushed exactly once. The tag comes from
+   * the injection's mint-and-verify, so it never re-issues a tag any
+   * already-registered layout holds.
    */
   private groupType(members: PrimType[], key: string): StructType {
     const existing = this.groupTypes.get(key);
     if (existing !== undefined) return existing;
-    const typeId = this.typeIdWatermark++;
+    const typeId = this.mintTypeId();
     const def: StructDef = layoutStructFields(
       members.map((t, i) => ({ name: String(i), type: t, nameSpan: ZERO_SPAN })),
       typeId,
