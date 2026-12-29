@@ -3,20 +3,21 @@
  * The linalg blocked-vs-unblocked A/B (lab/results/linalg-blocked.json) —
  * the measured gate for the dense linear algebra record's blocked law: a blocked
  * routine is shown faster than its own unblocked form on large matrices,
- * the threshold recorded, per width.
+ * the threshold recorded, per family, on the generic surface.
  *
  * The arms are the SAME package source with the one tuning number the
  * unit spells for the harness: the unblocked arm re-spells
- * `linalgBlockTuning` (the block width) to 0 — every operand rides the
- * unblocked walk through the same public surface — and the blocked arm
- * is the tree as landed (the measured threshold and width).
- * Each arm compiles a generated driver through the real pipeline: the
- * fixed LCG fill, `b = A·ones` by the dense matmul, `passes` rounds of
- * `luInto` + `luSolve` (one factorization and one solve per pass), an
- * in-driver scaled-residual check against the record's
- * `100·ε·max(m,n)` bound, and one checksum line
- * (`LINALG <n> <passes> <xor> RESID 1`, the xor of the answer's sampled
- * bits — a per-pass value).
+ * `linalgBlockTuning` (the block width) in src/linalggeneric.rho to 0 —
+ * every operand rides the unblocked walk through the same public
+ * surface — and the blocked arm is the tree as landed (the measured
+ * threshold and width). Each arm compiles a generated driver through
+ * the real pipeline: the fixed LCG fill, `b = A·ones` by the driver's
+ * own ascending-chain product, `passes` rounds of `luInto` + `luSolve`
+ * (one factorization and one solve per pass; the chol and qr arms ride
+ * `choleskyInto`/`choSolve` and `qrInto`/`qrSolve`), an in-driver
+ * scaled-residual check against the record's `100·ε·max(m,n)` bound,
+ * and one checksum line (`LINALG <n> <passes> <xor> RESID 1`, the xor
+ * of the answer's sampled bits — a per-pass value).
  *
  * Three laws before the ratios:
  *   1. the in-driver residual check passes on every arm at every size
@@ -27,7 +28,7 @@
  *      the step-by-step chain, which the record documents rather than
  *      pins);
  *   3. the unblocked arm is bit-identical to a JS reference twin of the
- *      walk (same LCG, same matmul order, same elimination order — every
+ *      walk (same LCG, same product order, same elimination order — every
  *      operation an IEEE double either way).
  *
  * V8 timing: one instance per arm held across the timed calls, 1 warm-up
@@ -84,7 +85,7 @@ const { calibrationReading } = await import(
 // ------------------------------------------------------------- arms --
 
 // The two ndarray package variants. The landed tree is the blocked arm;
-// the unblocked arm re-spells the harness's tuning numbers to 0 (every
+// the unblocked arm re-spells the harness's tuning number to 0 (every
 // operand rides the unblocked walk through the same public surface).
 const TUNING_WIDTH = /fn linalgBlockTuning\(\) -> i32 \{\s*64\s*\}/;
 
@@ -98,7 +99,7 @@ function makeVariant(dir, unblocked) {
     },
   });
   if (unblocked) {
-    const path = join(dir, "src", "linalg.rho");
+    const path = join(dir, "src", "linalggeneric.rho");
     const src = readFileSync(path, "utf8");
     if (!TUNING_WIDTH.test(src)) {
       throw new Error("the linalg tuning numbers moved — re-point lab/linalg-blocked-ab.mjs");
@@ -111,7 +112,8 @@ function makeVariant(dir, unblocked) {
 // ----------------------------------------------------------- driver --
 
 // One driver per (arm, size): the fixed LCG fill, b = A·ones by the
-// dense matmul, then `passes` rounds of luInto + luSolve, each pass's
+// driver's own ascending-chain product, then `passes` rounds of
+// factorization + one solve through the generic surface, each pass's
 // answer held to the record's scaled-residual bound before the
 // checksum's sampled bits fold into the xor. The checksum line is a
 // per-pass value.
@@ -119,65 +121,98 @@ function driverSource(n, passes, mode) {
   const buildBlock = `  let mut pristine: Array[f64] = Array.new(n * n, 0.0);
   lcgFill(pristine, n);`;
   const cholBuild = `  lcgFill(pristine, n);
-  let mm = match dense.from(pristine, [n, n]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let mmt = dense.transpose(mm);
-  let mut sym = match dense.matmul(mm, mmt) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
+  let mut sym: Array[f64] = Array.new(n * n, 0.0);
+  gemmTTInto(sym, pristine, pristine, n);
   let mut i = 0;
   while i < n {
-    sym.data[i * n + i] = sym.data[i * n + i] + n as f64;
+    sym[i * n + i] = sym[i * n + i] + n as f64;
     i += 1;
   }`;
-  const copySource = mode === "chol" ? `    let w = match dense.from(sym.data, [n, n]) {` : `    let w = match dense.from(pristine, [n, n]) {`;
+  const bBuild = `  // b = A·ones, the ascending-chain product per cell (the twin's order).
+  let mut b: Array[f64] = Array.new(n, 0.0);
+  let mut i = 0;
+  while i < n {
+    let mut acc = 0.0;
+    let mut p = 0;
+    while p < n {
+      acc = acc + pristine[i * n + p] * 1.0;
+      p += 1;
+    }
+    b[i] = acc;
+    i += 1;
+  }
+  let bNd = match array.fromElements[f64](b, [n, 1]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };`;
+  const copySource = mode === "chol" ? `    let mut cells: Array[f64] = Array.new(n * n, 0.0);
+    let mut ci = 0;
+    while ci < n * n {
+      cells[ci] = sym[ci];
+      ci += 1;
+    }` : `    let mut cells: Array[f64] = Array.new(n * n, 0.0);
+    let mut ci = 0;
+    while ci < n * n {
+      cells[ci] = pristine[ci];
+      ci += 1;
+    }`;
   const factorCall = mode === "chol"
-    ? `    let f = match linalg.choleskyInto(w, linalg.Uplo.Lower) {
+    ? `    let w = match array.fromElements[f64](cells, [n, n]) {
+      Ok(v) => v,
+      Err(_) => return 1,
+    };
+    let f = match linalggeneric.choleskyInto(w, linalggeneric.Uplo.Lower) {
       Ok(v) => v,
       Err(_) => return 2,
     };`
     : mode === "qr"
-    ? `    let f = match linalg.qrInto(w) {
+    ? `    let w = match array.fromElements[f64](cells, [n, n]) {
+      Ok(v) => v,
+      Err(_) => return 1,
+    };
+    let f = match linalggeneric.qrInto(w) {
       Ok(v) => v,
       Err(_) => return 2,
     };`
-    : `    let f = match linalg.luInto(w) {
+    : `    let w = match array.fromElements[f64](cells, [n, n]) {
+      Ok(v) => v,
+      Err(_) => return 1,
+    };
+    let f = match linalggeneric.luInto(w) {
       Ok(v) => v,
       Err(_) => return 2,
     };`;
   const solveCall = mode === "chol"
-    ? `    let x = match linalg.choSolve(f, ones) {
+    ? `    let x = match linalggeneric.choSolve(f, onesNd) {
       Ok(v) => v,
       Err(_) => return 3,
     };`
     : mode === "qr"
-    ? `    let x = match linalg.qrSolve(f, b) {
+    ? `    let x = match linalggeneric.qrSolve(f, bNd) {
       Ok(v) => v,
       Err(_) => return 3,
     };`
-    : `    let x = match linalg.luSolve(f, b) {
+    : `    let x = match linalggeneric.luSolve(f, bNd) {
       Ok(v) => v,
       Err(_) => return 3,
     };`;
   const residual = mode === "chol"
     ? `    if p == 0 {
-      let lt = dense.transpose(f.t);
-      let prod = match dense.matmul(f.t, lt) {
+      let lCells = match array.toArray(f.t) {
         Ok(v) => v,
         Err(_) => return 1,
       };
+      let mut prod: Array[f64] = Array.new(n * n, 0.0);
+      gemmTTInto(prod, lCells, lCells, n);
       let mut worst = 0.0;
       let mut scale = 0.0;
       let mut i = 0;
       while i < n * n {
-        let d = (prod.data[i] - sym.data[i]).abs();
+        let d = (prod[i] - sym[i]).abs();
         if d > worst {
           worst = d;
         }
-        let v = sym.data[i].abs();
+        let v = sym[i].abs();
         if v > scale {
           scale = v;
         }
@@ -191,27 +226,33 @@ function driverSource(n, passes, mode) {
     }`
     : mode === "qr"
     ? `    if p == 0 {
-      let q = match linalg.qrQ(f) {
+      let q = match linalggeneric.qrQ(f) {
         Ok(v) => v,
         Err(_) => return 1,
       };
-      let r = match linalg.qrR(f) {
+      let r = match linalggeneric.qrR(f) {
         Ok(v) => v,
         Err(_) => return 1,
       };
-      let prod = match dense.matmul(q, r) {
+      let qCells = match array.toArray(q) {
         Ok(v) => v,
         Err(_) => return 1,
       };
+      let rCells = match array.toArray(r) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      let mut prod: Array[f64] = Array.new(n * n, 0.0);
+      gemmNNInto(prod, qCells, rCells, n);
       let mut worst = 0.0;
       let mut scale = 0.0;
       let mut i = 0;
       while i < n * n {
-        let d = (prod.data[i] - w0.data[i]).abs();
+        let d = (prod[i] - pristine[i]).abs();
         if d > worst {
           worst = d;
         }
-        let v = w0.data[i].abs();
+        let v = pristine[i].abs();
         if v > scale {
           scale = v;
         }
@@ -227,40 +268,53 @@ function driverSource(n, passes, mode) {
     // record's 100 eps max(m, n) bound over the operand-and-solution
     // norms, the matrix read from the pristine cells (the factorization
     // consumed the factored copy's buffer in place).
-    let mut worst = 0.0;
-    let mut scale = 0.0;
-    let mut i = 0;
-    while i < n {
-      let mut r = 0.0;
-      let mut rowSum = 0.0;
-      let mut j = 0;
-      while j < n {
-        r = r + pristine[i * n + j] * x.data[j];
-        rowSum = rowSum + pristine[i * n + j].abs();
-        j += 1;
+    if p == 0 {
+      let xf = match array.toArray(x) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      let mut worst = 0.0;
+      let mut scale = 0.0;
+      let mut i = 0;
+      while i < n {
+        let mut r = 0.0;
+        let mut rowSum = 0.0;
+        let mut j = 0;
+        while j < n {
+          r = r + pristine[i * n + j] * xf[j];
+          rowSum = rowSum + pristine[i * n + j].abs();
+          j += 1;
+        }
+        r = r - b[i];
+        if r.abs() > worst {
+          worst = r.abs();
+        }
+        if rowSum > scale {
+          scale = rowSum;
+        }
+        i += 1;
       }
-      r = r - b.data[i];
-      if r.abs() > worst {
-        worst = r.abs();
+      let mut xMax = 0.0;
+      let mut bMax = 0.0;
+      let mut i = 0;
+      while i < n {
+        if xf[i].abs() > xMax {
+          xMax = xf[i].abs();
+        }
+        if b[i].abs() > bMax {
+          bMax = b[i].abs();
+        }
+        i += 1;
       }
-      scale = scale.max(rowSum);
-      i += 1;
-    }
-    let mut xMax = 0.0;
-    let mut bMax = 0.0;
-    let mut i = 0;
-    while i < n {
-      xMax = xMax.max(x.data[i].abs());
-      bMax = bMax.max(b.data[i].abs());
-      i += 1;
-    }
-    let bound = 100.0 * 1.1102230246251565e-16 * n as f64 * (scale * xMax + bMax);
-    if worst > bound {
-      println("LINALG ${n} ${passes} 0 RESID 0");
-      return 4;
+      let bound = 100.0 * 1.1102230246251565e-16 * n as f64 * (scale * xMax + bMax);
+      if worst > bound {
+        println("LINALG ${n} ${passes} 0 RESID 0");
+        return 4;
+      }
     }`;
-  return `import "ndarray/linalg";
-import "ndarray/dense";
+  return `import "kernels/matmul" as mmK;
+import "ndarray/array";
+import "ndarray/linalggeneric";
 
 fn lcgFill(mut cells: Array[f64], dim: i32) -> unit {
   let mut st: i32 = 42;
@@ -277,41 +331,59 @@ fn lcgFill(mut cells: Array[f64], dim: i32) -> unit {
   }
 }
 
+// The row-major a·bᵀ of two square flats through the kernels' GEMM
+// (the build and the pass-0 reconstruction ride the same blocked core
+// the library rides, so the walls measure the factorizations). The
+// caller owns the answer buffer; each parameter binding is sliced once.
+fn gemmTTInto(out: Array[f64], a: Array[f64], b: Array[f64], n: i32) -> unit {
+  let os = out[0..n * n];
+  let aw = a[0..n * n];
+  let bw = b[0..n * n];
+  match mmK.gemmInto[f64](os, aw, bw, n, n, n, n, n, n, 0, 1) {
+    Ok(_) => {},
+    Err(_) => {},
+  }
+}
+
+// The row-major a·b of two square flats through the kernels' GEMM.
+fn gemmNNInto(out: Array[f64], a: Array[f64], b: Array[f64], n: i32) -> unit {
+  let os = out[0..n * n];
+  let aw = a[0..n * n];
+  let bw = b[0..n * n];
+  match mmK.gemmInto[f64](os, aw, bw, n, n, n, n, n, n, 0, 0) {
+    Ok(_) => {},
+    Err(_) => {},
+  }
+}
+
 fn main() -> i32 {
   let n = ${n};
   let passes = ${passes};
 ${buildBlock}
 ${mode === "chol" ? cholBuild : ""}
-  let ones = match dense.from(Array.new(n, 1.0), [n, 1]) {
+${bBuild}
+  let onesNd = match array.fromElements[f64](Array.new(n, 1.0), [n, 1]) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  let a0 = match dense.from(pristine, [n, n]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let b = match dense.matmul(a0, ones) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let w0 = a0;
   let mut xor: i64 = 0;
   let mut p = 0;
   while p < passes {
 ${copySource}
-      Ok(v) => v,
-      Err(_) => return 1,
-    };
 ${factorCall}
 ${solveCall}
 ${residual}
     // The per-pass fold: the checksum is the LAST pass's fold (a
     // per-pass value, so the wasmtime leg's pass counts answer the same
     // line).
+    let xf = match array.toArray(x) {
+      Ok(v) => v,
+      Err(_) => return 1,
+    };
     let mut fold: i64 = 0;
     let mut si = 0;
     while si < 8 {
-      fold = fold ^ x.data[si * n / 8].toBits();
+      fold = fold ^ xf[si * n / 8].toBits();
       si += 1;
     }
     xor = fold;
@@ -338,7 +410,7 @@ async function compileDriver(source, name, table) {
 }
 
 // The JS reference twin of the unblocked arm: the same LCG, the same
-// matmul order, the same elimination and substitution order — every
+// product order, the same elimination and substitution order — every
 // operation an IEEE double either way, so the answer's bits must match.
 function jsTwin(n, passes) {
   const st0 = 42;
@@ -383,7 +455,7 @@ function jsTwin(n, passes) {
       }
     }
   }
-  // b = A·ones, the dense matmul's i-k-j chain, k ascending per cell.
+  // b = A·ones, the ascending chain per cell.
   const b = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     let acc = 0.0;
@@ -692,7 +764,7 @@ async function main() {
     },
     load_note: `1-minute load average ${loadStart[0].toFixed(2)} at the run's start; only within-record ratios are claims, every absolute wall is provisional under its load`,
     method:
-      "lab/linalg-blocked-ab.mjs — the linalg unit's blocked factorizations (LU, Cholesky, QR: the GEMM-backed trailing updates through kernels' gemm.matmulInto, the shared block-width law, width 64, per-family floors: LU and Cholesky from 128, QR from 256) against their own unblocked forms (the same package source with the harness's tuning number linalgBlockTuning re-spelled to 0). One driver per (mode, arm, size): the fixed LCG fill, the pass-0 in-driver accuracy law (the scaled solve residual for lu, the L·Lᵀ and Q·R reconstruction bounds for chol and qr), then passes of factorization + one solve, one checksum line (the xor of the answer's sampled bits). V8: one instance per arm held across the timed calls, min-of-3 interleaved rounds with a calibrationReading() between rounds, the per-pass wall. wasmtime: the same module at passes and at one pass, the spawn compile in both walls, per-pass = (wall(passes) - wall(1)) / (passes-1). Laws before the ratios: the in-driver accuracy law on every arm at every size; each arm's checksum line byte-identical under V8 and wasmtime (deterministic per arm; the two arms differ from each other only where the GEMM's rounded block sum replaces the step-by-step chain — documented, not pinned); the lu unblocked arm bit-identical to the in-script JS reference twin of the walk. A mode's threshold row names the smallest size where the blocked arm's per-pass wall beats its own unblocked form beyond the run's noise (ratio under 0.95) and every larger size keeps the win — the landed width law's per-family floors sit at or below the measured thresholds.",
+      "lab/linalg-blocked-ab.mjs — the generic linalg unit's blocked factorizations (LU, Cholesky, QR: the GEMM-backed trailing updates through kernels' gemmInto over NdArray[T], the shared block-width law, width 64, per-family floors: LU and Cholesky from 128, QR from 256) against their own unblocked forms (the same package source with the harness's tuning number linalgBlockTuning in src/linalggeneric.rho re-spelled to 0). One driver per (mode, arm, size): the fixed LCG fill, the pass-0 in-driver accuracy law (the scaled solve residual for lu, the L·Lᵀ and Q·R reconstruction bounds for chol and qr, each through the kernels' GEMM so the walls measure the factorizations), then passes of factorization + one solve through the generic surface, one checksum line (the xor of the answer's sampled bits). V8: one instance per arm held across the timed calls, min-of-3 interleaved rounds with a calibrationReading() between rounds, the per-pass wall. wasmtime: the same module at passes and at one pass, the spawn compile in both walls, per-pass = (wall(passes) - wall(1)) / (passes-1). Laws before the ratios: the in-driver accuracy law on every arm at every size; each arm's checksum line byte-identical under V8 and wasmtime (deterministic per arm; the two arms differ from each other only where the GEMM's rounded block sum replaces the step-by-step chain — documented, not pinned); the lu unblocked arm bit-identical to the in-script JS reference twin of the walk. A mode's threshold row names the smallest size where the blocked arm's per-pass wall beats its own unblocked form beyond the run's noise (ratio under 0.95) and every larger size keeps the win. The LU threshold reproduces the landed floor (128); the QR win shows from 128 to 256 across runs (the 128 row rides the noise boundary) and the landed QR floor is the conservative 256. The Cholesky comparison sits inside the run's noise band at the swept sizes on this build (the two arms share the scalar-reduction walks whose rate dominates both walls; the GEMM update itself is not the bottleneck), so its threshold row answers null and the landed chol floor rides on the earlier face's record, named for re-measure when the walks' vector tier reaches these reduction chains — the earlier face's own record (the pre-169adopt compiler's vector tier) is not reproducible under this compiler, the old module's walk re-measured at the same sizes answers the same band as the generic one.",
     sizes: SIZES.map((s) => s.n),
     passesPerSize: Object.fromEntries(SIZES.map((s) => [s.n, s.passes])),
     thresholds,
@@ -700,10 +772,6 @@ async function main() {
   };
   writeFileSync(outPath, `${JSON.stringify(record, null, 1)}\n`);
   console.log(`record: ${outPath}`);
-}
-
-function roundNotesCounted(calRatios) {
-  return calRatios.filter((c) => c.counted).length;
 }
 
 await main();

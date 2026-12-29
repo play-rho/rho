@@ -44,11 +44,12 @@ rho.
   archive (`rho package` ships the project's sources, not the toolchain's),
   the watch set (a phantom entry would watch a path that never changes),
   the build report's unit list and the web debug's module table (both tell
-  the artifact's size and debug story, and the builtins contribute no
-  bytes until the flip). The compiler exports `CORE_BUILTINS_ENTRY` for
-  exactly this comparison; the module stays in the loaded set itself —
-  diagnostics, coverage and the composite all see it, and none of them
-  can tell it is there until the flip gives it bytes.
+  the artifact's size and debug story, and while nothing dispatches into
+  the module it contributes no bytes). The compiler exports
+  `CORE_BUILTINS_ENTRY` for exactly this comparison; the module stays in
+  the loaded set itself — diagnostics, coverage and the composite all see
+  it, and none of them can tell it is there while the reachability walk
+  tree-shakes it whole.
 
 ## The census
 
@@ -76,7 +77,7 @@ raw memory, or spelling a wasm instruction rho has no operator for?
 | `contains` / `indexOf` | loop, structural `==` walk | rho — implemented: `arrayContains` / `arrayIndexOf` |
 | `first` / `last` | loop-shaped, builds the `Option` | rho — implemented: `arrayFirst` / `arrayLast` |
 | `clear` / `truncate` | pop-until-empty loops | rho — implemented: `arrayClear` / `arrayTruncate` |
-| `toArray` (fixed array) | alloc + member-wise pushes | rho — expressible (fixed-array members read with the language's own indexing); the dispatch rides the flip |
+| `toArray` (fixed array) | alloc + member-wise pushes | rho — expressible (fixed-array members read with the language's own indexing); the dispatch is not wired yet |
 | the SIMD windows (`loadF32x4`, …) | inline v128 expansion | intrinsic — one wasm instruction family |
 
 ### Bytes / Slice[T]
@@ -203,10 +204,10 @@ One method at a time, with the std suite green on both sides:
   project whose dependency table is empty compiles and runs arrays, maps
   and sets exactly because of this (the CLI's
   `packages/cli/test/std-declared.test.mjs` pins the acceptance leg).
-- **Byte invisibility** — until the flip, the module changes no emitted
-  byte. The append-last composite position, the all-generic surface and
-  the tree-shake are what keep the pins untouched; the drift pin keeps the
-  embedded copy honest.
+- **Byte invisibility** — while nothing dispatches into the module, it
+  changes no emitted byte: the append-last composite position, the
+  all-generic surface and the tree-shake keep the pins untouched, and
+  the drift pin keeps the embedded copy honest.
 - **Two homes** — the builtin methods stay the user surface; the rho
   source states what they compute. `std/checked.rho`'s seam is the
   precedent; this document is the census that says which home each method

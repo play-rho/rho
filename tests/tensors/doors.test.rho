@@ -34,10 +34,8 @@ fn handleOf[T: protocol.Cell](cells: Array[T.Store], shape: Array[i32]) -> array
     acc *= shape[w];
     w -= 1;
   }
-  let mut k = 0;
-  while k < shape.len() {
+  for k in 0..shape.len() {
     h.shapeInline[k] = shape[k];
-    k += 1;
   }
   return h;
 }
@@ -56,12 +54,10 @@ fn arrayEq(h: array.NdArray[f64], want: Array[f64]) -> bool {
       if got.len() != want.len() {
         return false;
       }
-      let mut i = 0;
-      while i < want.len() {
+      for i in 0..want.len() {
         if got[i] != want[i] {
           return false;
         }
-        i += 1;
       }
       return true;
     },
@@ -182,6 +178,32 @@ fn main() -> i32 {
   match tensors.readSet(emptyData) {
     Ok(set) => s.isTrue("empty set reads empty", tensors.setLen(set) == 0),
     Err(_) => s.isTrue("empty set read refused", false),
+  }
+
+  // -- UTF-8 names round-trip byte-exact, keeping their written order ----
+  let mut ub = tensors.setBuilder();
+  match tensors.addTensor[f64](ub, "layer/权重", handleOf[f64]([1.0], [1])) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("UTF-8 add 1 refused (${tensors.errMsg(e)})", false),
+  }
+  match tensors.addTensor[f64](ub, "αβγ", handleOf[f64]([2.0], [1])) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("UTF-8 add 2 refused (${tensors.errMsg(e)})", false),
+  }
+  match tensors.addTensor[f64](ub, "🚀-embed", handleOf[f64]([3.0], [1])) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("UTF-8 add 3 refused (${tensors.errMsg(e)})", false),
+  }
+  match tensors.readSet(tensors.writeSet(ub)) {
+    Ok(set) => {
+      s.isTrue(
+        "UTF-8 names round-trip in order",
+        tensors.setLen(set) == 3 && tensors.entryName(tensors.entryAt(set, 0)) == "layer/权重" &&
+          tensors.entryName(tensors.entryAt(set, 1)) == "αβγ" &&
+          tensors.entryName(tensors.entryAt(set, 2)) == "🚀-embed",
+      );
+    },
+    Err(e) => s.isTrue("UTF-8 set read refused (${tensors.errMsg(e)})", false),
   }
   match tensors.readTensor[f64](tensors.writeSet(bs)) {
     Ok(_) => s.isTrue("two-record file must refuse readTensor", false),

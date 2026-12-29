@@ -2,7 +2,7 @@
 
 // A real pass over one buffer, told the way slices live it. The owner is a
 // 96-byte tape of sector readings; the work is two walks. The scan takes
-// one root view (`buf[0..N]` — the move law: one binding yields one root,
+// one root view (`buf[..]` — the move law: one binding yields one root,
 // and the owner's own name goes silent while it lives) and re-slices it
 // into per-sector windows, borrowing each to a function that sums and
 // scores it — the callee's `Slice[byte]` parameter is a view of the
@@ -49,11 +49,9 @@ fn sectorHot(win: Slice[byte]) -> i32 {
 fn main() {
   let mut buf = Bytes.new();
   let mut state = 42;
-  let mut i = 0;
-  while i < N {
+  for _ in 0..N {
     state = state * 1664525 + 1013904223;
     buf.push(state >> 16 & 255);
-    i += 1;
   }
 
   // The scan: one root view, per-sector windows re-sliced off it, each
@@ -61,13 +59,11 @@ fn main() {
   let mut sums: Array[i32] = Array.new();
   let mut hots: Array[i32] = Array.new();
   {
-    let tape = buf[0..N];
-    let mut k = 0;
-    while k < SECTORS {
+    let tape = buf[..];
+    for k in 0..SECTORS {
       let win = tape[k * SECTOR..(k + 1) * SECTOR];
       sums.push(sectorSum(win));
       hots.push(sectorHot(win));
-      k += 1;
     }
   }
 
@@ -76,9 +72,8 @@ fn main() {
   // the window into the owner's own memory.
   let mut repainted = 0;
   {
-    let tape = buf[0..N];
-    let mut k = 0;
-    while k < SECTORS {
+    let tape = buf[..];
+    for k in 0..SECTORS {
       if sums.get(k) > LIMIT {
         let mut win = tape[k * SECTOR..(k + 1) * SECTOR];
         for p in 0..win.len() {
@@ -86,28 +81,23 @@ fn main() {
         }
         repainted += 1;
       }
-      k += 1;
     }
   }
 
   // The owner reads again: the repaint landed where it lies, the push
   // grows the region, and the third root view covers the grown length.
   let mut check = 0;
-  let mut k = 0;
-  while k < SECTORS {
+  for k in 0..SECTORS {
     if sums.get(k) > LIMIT {
-      let mut p = k * SECTOR;
-      while p < (k + 1) * SECTOR {
+      for p in k * SECTOR..(k + 1) * SECTOR {
         check += buf[p] - QUIET;
-        p += 1;
       }
     }
-    k += 1;
   }
   buf.push(QUIET);
   let mut tailSum = 0;
   {
-    let grown = buf[0..buf.len()];
+    let grown = buf[..];
     for p in N - 4..grown.len() {
       tailSum += grown[p];
     }
@@ -115,10 +105,8 @@ fn main() {
 
   println("sectors: ${SECTORS} repainted: ${repainted} check: ${check}");
   let mut hotsLine = "";
-  let mut k = 0;
-  while k < SECTORS {
-    hotsLine = "${hotsLine} ${hots.get(k)}";
-    k += 1;
+  for k in 0..SECTORS {
+    hotsLine += " ${hots.get(k)}";
   }
   println("hots:${hotsLine}");
   println("tail: ${tailSum} len: ${buf.len()}");

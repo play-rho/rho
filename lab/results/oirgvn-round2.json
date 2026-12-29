@@ -2,7 +2,7 @@
   "date": "2026-12-26",
   "what": "the oir-GVN pipeline vs legacy on numeric-loop-heavy programs (the ADR's step-2 A/B leg)",
   "adr": "spec/internals/optimization-ir.md (decision 4, step 2)",
-  "runner": "node lab/oirgvn-ab.mjs --out lab/results/oirgvn.json [--compare <round1.json>]",
+  "runner": "node <the retired oirgvn A/B harness> --out lab/results/oirgvn.json [--compare <round1.json>]",
   "method": {
     "reps": 21,
     "compile_samples": 7,

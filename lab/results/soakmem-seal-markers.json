@@ -1,0 +1,94 @@
+{
+ "date": "2026-12-29",
+ "what": "the deep-match soak wall's diagnosis and cure: the compile-time memory wall on the 20000-arm match pins was NOT the fold/GVN use-walk the record named (the use index cured that quadratic earlier) — the remaining wall was the OIR construction's seal recording ENV_DELETED markers for fork-absent dead slots, whose resolved chunks grew with the arm position and rode every later join's delta; the cure dropped the base-absent markers (read-identical) and, once the memory wall fell, exposed and cured the vectorizer's recursive while-site walk behind it",
+ "cure_commit": "14dfb5f86",
+ "files": [
+  "packages/compiler/src/oir/form.ts (seal and sealPrecreated: a delete marker is recorded only when the fork base holds the slot; sealDiverged already held this law)",
+  "packages/compiler/src/oir/vec.ts (mirWhileSites: the recursive walk over the lowered match chains rides an explicit frame stack, the rc.ts WalkFrame pattern)"
+ ],
+ "runner": "python3 tools/memwatch.py run --process-mib 12288 --tree-mib 16384 --timeout <S> -- env NODE_OPTIONS=--max-old-space-size=8192 node <command> (the lane's named budget; one probe at a time)",
+ "machine": {
+  "platform": "darwin arm64 25.2.0",
+  "node": "v26.15.0",
+  "load_note": "NOT a quiet window: 9 sibling dev lanes were running on this 12-core M-series machine (24 GiB RAM) for every number below; before and after ran under the same contention, so the comparison stands and the absolute walls are loaded-machine numbers. The memory peaks are runner-sampled physical footprints and are load-insensitive; the walls carry the load."
+ },
+ "method": {
+  "pins": "packages/compiler/dist/test/stack-safety.test.js through node --test (whole file, or --test-name-pattern for one pin), and lab/soakmem-probe.mjs (the pins' exact sources, compile-only) for the scale sweep",
+  "profiling": "node --cpu-prof on the 4000-arm compile (pre-cure) + a temporary instrumented build counting seal/entriesSince/withEntries sizes (instrumentation removed before the cure landed)",
+  "parity_gate": "node --test tools/oir-parity.test.mjs — the differential corpus's fast subset held to the recorded oracle face (lab/results/oir-baseline-2026-12-29.json): stdout/stderr bytes, exit status, trap behavior, leak counts"
+ },
+ "root_cause": {
+  "named_owner_vs_real_owner": "the tasking named the fold/GVN whole-function use-lists; the profile exonerated them — foldAndGvn self 0.04 s (0.1%) — and named the persistent environment's seal path",
+  "cpu_profile_4000_arms_pre_cure": {
+   "compile_wall_under_profiler_s": 37.4,
+   "inclusive": { "seal": "53.1% (25.7 s)", "runAfter_path": "73.6%", "entriesSince": "11.5%", "withEntries": "11.0%", "PEnv.get": "9.7%" },
+   "self": { "garbage_collector": "21.8%", "foldAndGvn": "0.1%", "computeDominance": "0.1%" }
+  },
+  "instrumented_seal_counts_2000_arms_pre_cure": {
+   "seals": 8000,
+   "sealTouched_total": 16105598,
+   "sealTouched_dist": { "p50": 12, "p90": 9623, "p99": 15390, "max": 16033 },
+   "entriesSince_delta_total": 16177932,
+   "entriesSince_nodes_per_call_max": 7,
+   "withEntries_chunk_total": 16090082,
+   "max_chunk_entries": 16028,
+   "ancestry_fallback_tally": 0,
+   "fat_chain_dump": "the else edge's ancestry carried the earlier joins' resolved chunks, entry counts growing with the arm position (398 -> 406 -> 414 -> ... -> 454 across consecutive dumped joins at 300 arms); each join re-recorded the dead markers, so every later delta re-touched them"
+  },
+  "mechanism": "seal resolved every touched slot whose values are absent on all edges into an ENV_DELETED entry, including slots the construct's fork base never held (a wide match's per-arm temp slots). The marker rode the join's envOut chunk; the next join's entriesSince re-touched it; the next resolved re-recorded it. Resolved chunk sizes grew ~12 slots per arm of match prefix, every later join merged them all — O(arms^2) map merges in time — and the fat chunks stayed retained through the envOut chains: 1109 MiB heapUsed retained at 2000 arms, 3547 MiB at 4000, V8 OOM at the 8192 heap on the 20000-arm pins."
+ },
+ "cure": {
+  "design": [
+   "The seal's delete marker exists to shadow a value the fork base holds: when every incoming edge has consumed or lost a slot the base still defines, the join's env must record the absence or a later read would bind to the base's stale value. For a slot the base never held — an arm-local temp the other edges never saw — the marker shadows nothing: get() maps a deleted marker and an absent entry to the same undefined, flat() drops the marker, and every consumer (the walk's reads, fillArgs, the carrier discovery, sealDiverged's winner rule, the vectorizer's env bridge) observes the environment only through those reads. Dropping the base-absent marker is therefore byte-identical in behavior, and it starves the propagation: a resolved chunk now carries only the fork's own live disagreements (the match's block-argument slot), so each join's delta is O(1) and the whole seal is linear in the arm count. sealDiverged's merge already held exactly this law (it records the marker only when the base holds the slot); the cure brings seal and sealPrecreated's two ENV_DELETED pushes onto the same rule.",
+   "With the memory wall gone the pins reached the vectorizer for the first time and hit the second wall behind it: mirWhileSites walked the lowered match chains recursively, one frame per nested if, and overflowed the compiler stack past 20000 arms (RangeError at 2.3 s on the dead-code pin — this wall was already reachable on master through the dead-code pin, which OOM'd later pins' reputations had hidden). The walk now rides an explicit frame stack — the rc.ts WalkFrame pattern the file's other deep-body walks hold — consuming each list in sequence and pushing a construct's children in reverse so the LIFO visits them in exactly the recursive order (a while's condition region before its body). The site list, the loop tree's creation order and every downstream decision are unchanged; the differential gate reads identical."
+  ],
+  "fallback_tally_after": 0,
+  "behavior_identity": "the differential corpus's fast subset reads the recorded oracle face exactly (40/40), and the compiler fast suite's failing-test set is IDENTICAL before and after (172 failing lines on this worktree's master state, same names both sides — the broad red set is pre-existing on the fresh worktree and out of this lane's scope)"
+ },
+ "before_after": {
+  "soak_file_whole": {
+   "command": "node --test packages/compiler/dist/test/stack-safety.test.js",
+   "before": { "exit": 1, "verdict": "V8 Ineffective mark-compacts OOM inside the first 20000-arm pin", "elapsed_s": 68.7, "peak_process_mib": 8864.8, "peak_tree_mib": 8880.4 },
+   "after": { "exit": 0, "verdict": "9/9 tests pass", "elapsed_s": 11.54, "peak_process_mib": 1398.4, "peak_tree_mib": 1414.3 }
+  },
+  "pin_counting_loop_20000": {
+   "command": "node --test --test-name-pattern 'elides the bounds checks of a 20000-arm match inside a counting loop' packages/compiler/dist/test/stack-safety.test.js",
+   "before": { "exit": 1, "verdict": "V8 OOM", "elapsed_s": 51.8, "peak_process_mib": 8880.4, "peak_tree_mib": 8895.7 },
+   "after": { "exit": 0, "verdict": "pass (the pin's own wall 3.74 s)", "elapsed_s": 4.15, "peak_process_mib": 1524.1, "peak_tree_mib": 1539.7 },
+   "target": "under 1.5 GiB and under 15 s: met (1524.1 MiB = 1.488 GiB, 4.15 s)"
+  },
+  "probe_match_build_20000": {
+   "command": "node lab/soakmem-probe.mjs match-build 20000",
+   "before": { "exit": "SIGABRT", "verdict": "V8 OOM", "elapsed_s": 111.0, "peak_process_mib": 8455.3 },
+   "after": { "exit": 0, "compile_ms": 3590, "heap_used_mib": 169, "elapsed_s": 3.85, "peak_process_mib": 1396.5 }
+  },
+  "probe_dead_code_20000": {
+   "command": "node lab/soakmem-probe.mjs dead-code 20000",
+   "before": { "exit": 1, "verdict": "RangeError: Maximum call stack size exceeded at mirWhileSites", "elapsed_s": 2.27, "peak_process_mib": 987.6 },
+   "after": { "exit": 0, "compile_ms": 2028, "heap_used_mib": 276, "elapsed_s": 2.38, "peak_process_mib": 942.9 }
+  },
+  "scale_sweep_match_loop": {
+   "command": "node lab/soakmem-probe.mjs match-loop <arms> (compile wall + heapUsed retained after compile; heap 4096)",
+   "before": {
+    "1000": { "wall_ms": 1669, "heap_mib": 358 },
+    "2000": { "wall_ms": 5957, "heap_mib": 1109 },
+    "4000": { "wall_ms": 24714, "heap_mib": 3547 },
+    "8000": "V8 OOM at the 4096 heap",
+    "growth": "~n^1.7-1.9 per the sweep; per-doubling 3.1-4.1x on both axes"
+   },
+   "after": {
+    "1000": { "wall_ms": 358, "heap_mib": 109 },
+    "2000": { "wall_ms": 503, "heap_mib": 145 },
+    "4000": { "wall_ms": 967, "heap_mib": 225 },
+    "8000": { "wall_ms": 1844, "heap_mib": 455 },
+    "growth": "linear: doubling the arm count doubles both the wall and the retained heap"
+   }
+  }
+ },
+ "regression_nets": {
+  "parity_fast_leg": "40/40 pass on the cured build (the differential gate's fast subset, the SIMD-off axis, the whole-corpus compile census, the gate's self-test)",
+  "targeted_fold_gvn_constprop": "oir-constprop + constprop + ssair + oir-flip + oir-facts through node --test: 83/84; the one red ('a computation feeding a storeLocal keeps its binop (the step-spell law)') fails identically on a fresh daa330626 build (verified by checking the two files out at the merge, rebuilding, and rerunning) — pre-existing, not this cure's",
+  "compiler_fast_suite": "failing-test set IDENTICAL before/after: 172 failing lines, same names (lab-side lists /tmp/soakmem-master-fails.txt vs /tmp/soakmem-cure-fails.txt captured during the run, both under the same machine state); the suite's broad red set on this fresh worktree is pre-existing and out of this lane's scope"
+ },
+ "probe_script": "lab/soakmem-probe.mjs (the pins' exact sources at a parameterized arm count; kept for re-measurement)"
+}

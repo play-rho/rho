@@ -151,6 +151,8 @@ export interface ReuseLowerOptions {
   sourcemap?: boolean;
   poolBase?: number;
   strengthDivRem?: boolean;
+  /** The field-path element-access binding's switch (lower/fieldbind.ts). */
+  fieldPathBind?: boolean;
   /** The unwind panic mode's lowering switch (the pad flags and landing-pad facts). */
   panic?: boolean;
   /**
@@ -344,6 +346,7 @@ function nodeMapSpecs(check: CheckResult): NodeMapSpec[] {
     { map: check.builtinCalls, kind: "hash" },
     { map: check.indexSites, kind: "hash" },
     { map: check.userIndexCalls, kind: "node" },
+    { map: check.userSliceIndexCalls, kind: "node" },
     { map: check.userIndexAssignCalls, kind: "node" },
     { map: check.labelTargets, kind: "hash" },
     { map: check.variadicCalls, kind: "fnInfo" },
@@ -609,6 +612,7 @@ export function reuseOptionsKey(options: ReuseLowerOptions): string {
     sourcemap: options.sourcemap === true,
     poolBase: options.poolBase ?? 4096,
     strengthDivRem: options.strengthDivRem !== false,
+    fieldPathBind: options.fieldPathBind !== false,
     panic: options.panic === true,
   });
 }

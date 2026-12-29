@@ -609,8 +609,8 @@ pub fn pixelsLen(w: i32, h: i32) -> i32 {
 /// bytes a fixture records for the same array.
 pub fn f32Bytes(data: Array[f32]) -> Bytes {
   let mut out = Bytes.new(data.len() * 4, 0);
-  for i in 0..data.len() {
-    let bits = data[i].toBits();
+  for i, x in data {
+    let bits = x.toBits();
     out.set(i * 4, bits & 255);
     out.set(i * 4 + 1, bits >> 8 & 255);
     out.set(i * 4 + 2, bits >> 16 & 255);
@@ -624,8 +624,7 @@ pub fn f32Bytes(data: Array[f32]) -> Bytes {
 /// records for the same array.
 pub fn i32Bytes(data: Array[i32]) -> Bytes {
   let mut out = Bytes.new(data.len() * 4, 0);
-  for i in 0..data.len() {
-    let v = data[i];
+  for i, v in data {
     out.set(i * 4, v & 255);
     out.set(i * 4 + 1, v >> 8 & 255);
     out.set(i * 4 + 2, v >> 16 & 255);

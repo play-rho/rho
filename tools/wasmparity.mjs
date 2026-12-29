@@ -16,7 +16,9 @@
  * `examples/*.rho`, every `examples/projects/*` entry compiled through its
  * manifest (plus each project's own `src/*.test.rho` suites), the std
  * drivers under `std/tests/*.rho`, and the language pin programs under
- * `tests/` (`tests/examples`, `tests/language`, `tests/std-docs`). Each
+ * `tests/` (`tests/examples`, `tests/language`, `tests/std-docs`, and
+ * the ndarray suites — the linalg engine-parity checksum driver rides
+ * the fast subset). Each
  * program compiles ONCE through the real pipeline (the same compile shapes
  * `tools/examples.test.mjs` and `tools/claimcheck.mjs` use), then runs under
  * both engines.
@@ -616,7 +618,7 @@ export function collectCorpus() {
       });
     }
   }
-  for (const group of ["examples", "language", "std-docs"]) {
+  for (const group of ["examples", "language", "std-docs", "ndarray"]) {
     const dir = join(ROOT, "tests", group);
     if (!existsSync(dir)) continue;
     for (const file of rhoFiles(dir)) {

@@ -301,8 +301,8 @@ pub fn mse(a: Array[f32], b: Array[f32]) -> Result[f32, NnErr] {
     return emptyF("empty input");
   }
   let mut acc: f32 = 0.0;
-  for i in 0..a.len() {
-    let d = a[i] - b[i];
+  for x, y in a, b {
+    let d = x - y;
     acc += d * d;
   }
   Ok(acc / a.len() as f32)

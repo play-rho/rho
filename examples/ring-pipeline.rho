@@ -70,11 +70,9 @@ fn run() -> i32 {
   // Stage the readings into the region, then open the gate: the staged
   // tape lands before the gate's store, and the store before the wake.
   let mut state = 20260101;
-  let mut i = 0;
-  while i < ITEMS {
+  for i in 0..ITEMS {
     state = state * 1664525 + 1013904223;
     atomic.storeI32(tape + i * 4, state);
-    i += 1;
   }
   atomic.storeI32(db + GATE, 1);
   atomic.notifyI32(db + GATE, 64);
@@ -84,15 +82,13 @@ fn run() -> i32 {
   let mut total: i64 = 0;
   let mut bad = 0;
   let mut replay = 20260101;
-  let mut got = 0;
-  while got < ITEMS {
+  for _ in 0..ITEMS {
     let v = queue.pop();
     replay = replay * 1664525 + 1013904223;
     if v != stage2(replay) {
       bad += 1;
     }
     total += v as i64;
-    got += 1;
   }
   let drained = queue.len();
   println("pipeline=ok items=${ITEMS} cap=${CAP} empty=${drained} total=${total}");
@@ -109,11 +105,9 @@ fn run() -> i32 {
   // the results, and the drained queue is empty.
   let mut total: i64 = 0;
   let mut state = 20260101;
-  let mut i = 0;
-  while i < ITEMS {
+  for _ in 0..ITEMS {
     state = state * 1664525 + 1013904223;
     total += stage2(state);
-    i += 1;
   }
   println("pipeline=ok items=${ITEMS} cap=${CAP} empty=0 total=${total}");
   0
@@ -138,10 +132,8 @@ pub fn workerMain(workerId: i32) -> i32 {
   }
   // The producer: one result per reading, in order, each parked out
   // until the drain frees a slot — the ring is bounded at CAP.
-  let mut i = 0;
-  while i < ITEMS {
+  for i in 0..ITEMS {
     parallel.ringPush(db + RING, stage2(atomic.loadI32(db + TAPE + i * 4)));
-    i += 1;
   }
   0
 }

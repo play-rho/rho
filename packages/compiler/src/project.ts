@@ -290,22 +290,22 @@ export interface ProjectOptions {
    */
   strengthDivRemOpt?: boolean;
   /**
-   * Internal configuration of the pass manager (default "legacy"): the
-   * optimizer ADR's gated-migration engine
-   * (spec/internals/optimization-ir.md, decision 4). "oir" swaps the
-   * constprop step for the structured-SSA constant-propagation/GVN
-   * rewrite (src/oir/) — per function the conversion can model, the
-   * legalized SSA body replaces the original; a function it bails on
-   * takes the MIR pass's own treatment, so exactly one constprop path
-   * touches any one function. "legacy" is the byte-identity baseline
-   * and stays the default until the differential gate clears. This is
-   * NOT a public flag: the CLI and the docs never name it, the option
-   * exists so the flip is a configuration change, not a code event, and
-   * the differential gate (tools/oir-parity) and the lab A/B harness are
-   * its drivers. `--opt none` is unaffected at every spelling — the
-   * scalar oracle both engines are debugged against.
+   * Internal switch for the field-path element-access binding (default on):
+   * the loop-preheader binder that lowers `y.data[i]` through the borrowed
+   * binding the local-binding spelling makes (lower/fieldbind.ts). Test
+   * code and the lab A/B harness pass false to lower every field-path
+   * access through the ordinary owned walk, so both sides of the
+   * field-path tax's A/B record ride one compiler.
    */
-  optPipeline?: "legacy" | "oir";
+  fieldPathBindOpt?: boolean;
+  /**
+   * Internal switch for the monomorphized trait leaf's flat inline (default
+   * on): the borrowed-ABI admission and no-frame substitution for
+   * `d.load(a, i)`-shaped trait impl methods (inline.ts). Test code and the
+   * lab A/B harness pass false to keep every trait-method call, so both
+   * sides of the trait-call tax's A/B record ride one compiler.
+   */
+  traitLeafInlineOpt?: boolean;
   /**
    * Internal switch for the interprocedural devirtualization pass (default
    * on): the callee whose provable arguments the caller-side facts carry is
@@ -755,6 +755,8 @@ interface LoaderState {
   modules: Map<string, ModuleRecord>;
   /** Modules in load order; index 0 is the root file's module. */
   moduleOrder: ModuleRecord[];
+  /** The completion rank handed to each module as its load finishes. */
+  completeCounter: number;
   /** Internal names already handed out, for the `$N` disambiguation. */
   usedNames: Set<string>;
   /** Per-file name sets for the rewriter, parallel to `order`. */
@@ -844,6 +846,15 @@ interface ModuleRecord {
    * E0207 naming both files, and its declaration drops.
    */
   firstDecl: Map<string, { file: ProjectModuleInfo; kind: string; nameSpan: Span }>;
+  /**
+   * The module's completion rank in the load's DFS: dependencies complete
+   * before their importers (the rank climbs once per finished module), so a
+   * phase that needs one module's tables before another's items — the impl
+   * collection's dependency-first law — reads this instead of the merged
+   * order, which is pre-order ENTRY and puts an importer ahead of its own
+   * imports.
+   */
+  completeOrder: number;
 }
 
 /**
@@ -897,6 +908,7 @@ function loadModules(source: string, options: ProjectOptions): LoaderState {
     order: [],
     modules: new Map(),
     moduleOrder: [],
+    completeCounter: 0,
     usedNames: new Set(),
     fileScopes: new Map(),
     moduleOf: new Map(),
@@ -1028,6 +1040,7 @@ function loadModule(
     name,
     stem,
     entryPath,
+    completeOrder: 0,
     scope,
     files: [],
     firstDecl: new Map(),
@@ -1047,6 +1060,7 @@ function loadModule(
     });
   }
 
+  record.completeOrder = state.completeCounter++;
   state.stack.pop();
   return record;
 }
@@ -3268,8 +3282,12 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
   }
 
   const rootAst = rootInfo.ast;
+  const moduleCompleteOrder = new Map<string, number>();
+  for (const record of state.moduleOrder) {
+    moduleCompleteOrder.set(record.name, record.completeOrder);
+  }
   return {
-    module: { kind: "Module", items: mergedItems, span: rootAst.span },
+    module: { kind: "Module", items: mergedItems, span: rootAst.span, moduleCompleteOrder },
     rootModule: rootAst,
   };
 }
@@ -3453,9 +3471,40 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
     }
     if (first.source === entry.source) mintAliases.set(record.name, first.name);
   }
+  // The impl blocks' collection order: each module listed after every module
+  // it (transitively) imports, the root last — a post-order walk of the
+  // load's import graph (cycles are refused at load, so the walk is a DAG).
+  // The checker collects impl blocks in this order: an imported impl
+  // header's instantiation reads the bounds its dependencies' impl blocks
+  // registered at their own collection, and the load order (which
+  // interleaves an importer's siblings between its dependencies) must never
+  // decide whose impls answer.
+  const importedModules = new Map<string, Set<string>>();
+  for (const info of state.order) {
+    const record = state.moduleOf.get(info);
+    if (record === undefined) continue;
+    let set = importedModules.get(record.name);
+    if (set === undefined) {
+      set = new Set();
+      importedModules.set(record.name, set);
+    }
+    for (const imp of info.imports) {
+      if (imp.module !== undefined) set.add(imp.module);
+    }
+  }
+  const implCollectionOrder: string[] = [];
+  const topoSeen = new Set<string>();
+  const visitImports = (name: string): void => {
+    if (topoSeen.has(name)) return;
+    topoSeen.add(name);
+    for (const dep of importedModules.get(name) ?? []) visitImports(dep);
+    implCollectionOrder.push(name);
+  };
+  for (const record of state.moduleOrder) visitImports(record.name);
   const checked = checkModule(module, state.diagnostics, {
     simdDisabled: !simdSurfaceEnabled(options.build),
     features: state.features,
+    implCollectionOrder,
     ...(options.build?.define !== undefined ? { define: options.build.define } : {}),
     // The host-surface gate: the build's `[host] wasi` setting (the
     // manifest's `[host]` table, the compiler option's spelling) and the

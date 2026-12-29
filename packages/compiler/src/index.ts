@@ -10,8 +10,8 @@ import { CORE_RAW_IMPORT_PATH } from "./core-raw.js";
 import { checkModule, CheckResult } from "./checker.js";
 import { lowerModule } from "./lower.js";
 import { incrementalDebugLevel } from "./incremental.js";
-import type { ConstPropResult } from "./constprop.js";
-import { VectorizeReport } from "./vec.js";
+import type { ConstPropResult } from "./oir/constprop.js";
+import { VectorizeReport } from "./oir/mirvec.js";
 import { RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { displayDirnameOf, displayPathRelativeTo } from "./wasm/emit/sourcemap.js";
@@ -470,9 +470,8 @@ function pipelineSwitchesOf(opts: ProjectOptions | undefined): PipelineOverrides
   if (opts === undefined) return undefined;
   const switches: PipelineOverrides = {};
   let any = false;
-  // The boolean levers, one spelling each; the engine spelling
-  // (optPipeline) is the bag's one non-boolean field and maps below.
-  const pick = (value: boolean | undefined, key: Exclude<keyof PipelineOverrides, "optPipeline">) => {
+  // The boolean levers, one spelling each.
+  const pick = (value: boolean | undefined, key: keyof PipelineOverrides) => {
     if (value !== undefined) {
       switches[key] = value;
       any = true;
@@ -486,13 +485,8 @@ function pipelineSwitchesOf(opts: ProjectOptions | undefined): PipelineOverrides
   pick(opts.readOnlyParamsOpt, "readOnlyParamsOpt");
   pick(opts.devirtInterOpt, "devirtInterOpt");
   pick(opts.strengthDivRemOpt, "strengthDivRemOpt");
-  // The optimizer's engine is the pass manager's own configuration (the
-  // ADR's gated migration): an explicit spelling maps into the bag, the
-  // default resolves in the pipeline (legacy).
-  if (opts.optPipeline !== undefined) {
-    switches.optPipeline = opts.optPipeline;
-    any = true;
-  }
+  pick(opts.fieldPathBindOpt, "fieldPathBindOpt");
+  pick(opts.traitLeafInlineOpt, "traitLeafInlineOpt");
   return any ? switches : undefined;
 }
 
@@ -620,6 +614,9 @@ function compileChecked(
     ...(opts?.build?.poolBase !== undefined ? { poolBase: opts.build.poolBase } : {}),
     ...(opts?.switches?.strengthDivRemOpt !== undefined
       ? { strengthDivRem: opts.switches.strengthDivRemOpt }
+      : {}),
+    ...(opts?.switches?.fieldPathBindOpt !== undefined
+      ? { fieldPathBind: opts.switches.fieldPathBindOpt }
       : {}),
     ...(opts?.source !== undefined ? { source: opts.source } : {}),
     // The lowering's `path` is the display identity the baked strings spell
@@ -1583,7 +1580,7 @@ export { RHO_MIDI_NAMESPACE, MIDI_ENOENT, MIDI_EBADF, MIDI_EINVAL, MIDI_EIO, MID
 export { RHO_WEBGPU_NAMESPACE, WEBGPU_ENOENT, WEBGPU_EBUSY, WEBGPU_EBADF, WEBGPU_ESTATE, WEBGPU_EINVAL, WEBGPU_EIO, WEBGPU_ADAPTER_VENDOR, WEBGPU_ADAPTER_ARCHITECTURE, WEBGPU_ADAPTER_DEVICE, WEBGPU_ADAPTER_DESCRIPTION, WEBGPU_LIMIT_MAX_BUFFER_SIZE, WEBGPU_LIMIT_MAX_STORAGE_BINDING, WEBGPU_LIMIT_MAX_WORKGROUPS, WEBGPU_FEATURE_SHADER_F16, WEBGPU_FEATURE_TIMESTAMP_QUERY, WEBGPU_FEATURE_NAMES, WEBGPU_USAGE_MAP_READ, WEBGPU_USAGE_MAP_WRITE, WEBGPU_USAGE_COPY_SRC, WEBGPU_USAGE_COPY_DST, WEBGPU_USAGE_INDEX, WEBGPU_USAGE_VERTEX, WEBGPU_USAGE_UNIFORM, WEBGPU_USAGE_STORAGE, WEBGPU_USAGE_INDIRECT, WEBGPU_USAGE_QUERY_RESOLVE, WEBGPU_USAGE_TEXTURE_BINDING, WEBGPU_USAGE_STORAGE_BINDING, WEBGPU_USAGE_RENDER_ATTACHMENT, WEBGPU_BUFFER_USAGES, WEBGPU_TEXTURE_USAGES, WEBGPU_MAP_READ, WEBGPU_MAP_WRITE, WEBGPU_TEXEL_BYTES, WEBGPU_MAX_TEXTURE_SIDE, WEBGPU_MAX_TEXTURE_AREA, WEBGPU_BYTES_PER_ROW_ALIGN, WebgpuReplay, rhoWebgpuGroupFor, replayDeviceMakerForWebgpu, emptyWebgpuDeviceMaker, parseWebgpuTranscript, layoutBytes } from "./webgpu.js";
 export type { RecordedWebgpuCommand, WebgpuTranscript, WebgpuDevice, WebgpuDeviceMaker } from "./webgpu.js";
 export { WASM_FEATURES, isWasmFeatureName, wasmFeatureTier, wasmFeatureProbe, missingWasmFeatures, simdSurfaceEnabled, recordedWasmFeatures } from "./features.js";
-export type { VectorizeRemark, VectorizeReport } from "./vec.js";
+export type { VectorizeRemark, VectorizeReport } from "./oir/mirvec.js";
 export { HOST_GROUP_NAMES, WASI_TIERS, isWasiTierName, wasiTierForFunction, WASI_SETTINGS, DEFAULT_WASI_SETTING, isWasiSettingName, wasiSettingAllows, isHostGroupName, hostGroupLabel, BUILD_POLICY_NAMES, ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, OPTIONAL_EXTERNS_POLICY, enabledFeatures, cfgSelectionFeatures, CFG_MEMORY_FLAGS, DEFAULT_FEATURES, BUILD_TARGETS, DEFAULT_BUILD_TARGET, isBuildTargetName, buildTarget, buildTargetPolicyName, BUILD_TARGET_POLICY_PREFIX, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
 export type { HostGroupName, BuildPolicyName, WasiTierName, WasiSetting, BuildTargetName } from "./capabilities.js";
 export { SIMD_SURFACE_METHOD_NAMES } from "./checker.js";

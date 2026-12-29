@@ -7,7 +7,13 @@
 /// THE SURFACE CENSUS. The tokenizer's own operations live on the type:
 /// `next`, `recoveries` and `pos` are `impl Tokenizer` methods, and `overStr`
 /// stays free — it builds a tokenizer over a string, with no tokenizer to
-/// ask yet. `Tok` is the eight-variant token enum, `Attr` the open tag's
+/// ask yet. The tokenizer also adopts std/iter's `Iterator`
+/// (`impl iterStd.Iterator for Tokenizer`, `type Item = Tok`): `for tok in t`
+/// drives the same stream the pull methods serve. Both spellings share one
+/// private `pull` — the trait impl's member and the inherent `next` are two
+/// doors to one scan (the language's adoption carve takes the `next` name
+/// for the trait's member) — so no published shape changes and no stream
+/// moves. `Tok` is the eight-variant token enum, `Attr` the open tag's
 /// attribute record it carries, and `Recovery` the positioned note
 /// `recoveries` answers; the token and recovery types carry no methods.
 ///
@@ -23,7 +29,9 @@
 ///
 /// THE STREAM. `xml.overStr(s)` builds a `Tokenizer` over the string; the
 /// `impl` methods pull tokens: `next(mut self)` answers `Option[Tok]` — a
-/// token per call, then the `Tok.Eof` token once, then `None` forever. A
+/// token per call, then the `Tok.Eof` token once, then `None` forever —
+/// and `for tok in t` iterates the same stream: one full pass sees every
+/// token including the `Eof`, a second pass sees nothing. A
 /// token's position rides IN it: every variant carries, as its FIRST
 /// payload, the character index the token starts at (`Tok.Eof` alone
 /// carries none). Positions are CHARACTER indices into the input — the
@@ -119,6 +127,8 @@
 ///   0
 /// }
 /// ```
+
+import "std/iter" as iterStd;
 
 // -------------------------------------------------------------- surface --
 
@@ -257,6 +267,13 @@ impl Tokenizer {
   /// Prints `img 1 true at 0`, then `x.png`, then `true` — one Open token
   /// carrying the attribute and the self-closing bit.
   pub fn next(mut self) -> Option[Tok] {
+    self.pull()
+  }
+
+  // The one scan both spellings share: the inherent `next` and the
+  // Iterator impl's member each answer it, so `for` and the written call
+  // walk one stream (the module header's census law).
+  fn pull(mut self) -> Option[Tok] {
     if self.done {
       return None;
     }
@@ -789,6 +806,23 @@ impl Tokenizer {
       self.b += w;
       self.pos += 1;
     }
+  }
+}
+
+// ----------------------------------------------------------- iteration --
+
+/// The iterator adoption: `for tok in t` drives the same stream the pull
+/// methods serve — one private `pull` answers both spellings, so the loop
+/// and the written call walk one scan (the module header's census law).
+/// One full pass sees every token including the `Eof` (the stream's own
+/// law: `Eof` exactly once, then `None` forever), and a second full pass
+/// sees nothing — the tokenizer the loop holds is the same cursor, and
+/// the stream ended once.
+impl iterStd.Iterator for Tokenizer {
+  type Item = Tok;
+
+  fn next(mut self) -> Option[Tok] {
+    self.pull()
   }
 }
 

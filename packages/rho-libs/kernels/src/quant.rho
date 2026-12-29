@@ -486,15 +486,26 @@ pub fn quantU8ChannelInto[T: protocol.Dtype](
 ) -> Result[unit, vector.KerErr] {
   let xc = qCellsT[T](xs)?;
   channelCheck(xc, out.len(), scales.len(), zeroPoints.len(), rows, cols, axis)?;
+  let ch = if axis == 0 {
+    rows
+  } else {
+    cols
+  };
+  // The scales pre-scan keeps the bad-scale refusal before the first
+  // write, the module's stated law for every refusal.
+  let mut c = 0;
+  while c < ch {
+    if !quantScaleOk(scales.getUnchecked(c)) {
+      return Err(vector.KerErr.BadBlock(0));
+    }
+    c += 1;
+  }
   let mut r = 0;
   while r < rows {
     let mut c = 0;
     while c < cols {
       let ch = if axis == 0 { r } else { c };
       let scale = scales.getUnchecked(ch);
-      if !quantScaleOk(scale) {
-        return Err(vector.KerErr.BadBlock(0));
-      }
       let zp = zeroPoints.getUnchecked(ch) as i32;
       let v = qValT[T](xs, r * cols + c);
       let code = qCode(v / scale + zp as f32, 0, 255);
@@ -539,16 +550,29 @@ pub fn quantI8ChannelInto[T: protocol.Dtype](
   axis: i32,
 ) -> Result[unit, vector.KerErr] {
   let xc = qCellsT[T](xs)?;
-  channelCheck(xc, out.len(), scales.len(), 0, rows, cols, axis)?;
+  // The signed form takes no zero points; the absent-slice sentinel is
+  // the negative count, the same convention blockCheck spells.
+  channelCheck(xc, out.len(), scales.len(), -1, rows, cols, axis)?;
+  let ch = if axis == 0 {
+    rows
+  } else {
+    cols
+  };
+  // The scales pre-scan keeps the bad-scale refusal before the first
+  // write, the module's stated law for every refusal.
+  let mut c = 0;
+  while c < ch {
+    if !quantScaleOk(scales.getUnchecked(c)) {
+      return Err(vector.KerErr.BadBlock(0));
+    }
+    c += 1;
+  }
   let mut r = 0;
   while r < rows {
     let mut c = 0;
     while c < cols {
       let ch = if axis == 0 { r } else { c };
       let scale = scales.getUnchecked(ch);
-      if !quantScaleOk(scale) {
-        return Err(vector.KerErr.BadBlock(0));
-      }
       let v = qValT[T](xs, r * cols + c);
       let code = qCode(-v / scale, -127, 127);
       out.setUnchecked(r * cols + c, code as i8 as byte);

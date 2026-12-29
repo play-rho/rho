@@ -159,6 +159,34 @@ costs enough per element, and the record's `ratio_vs_serial` fields
 state where. `[build].max-pages` raises the shared memory's grow ceiling
 (not the region); the region's size is the emitter constant.
 
+**The bulk data's own path: the shared arena.** The copy-in / copy-out
+recipe above is the pool's road, and the region also carries the road
+with no copies: `@rho-libs/kernels`' `shared` unit lays an arena over a
+range of the region and hands out SPANS of it — bulk numeric buffers
+resident where workers and the host reach them, read and written in
+place through the typed scalar loads and stores and the 16-byte lane
+windows over raw addresses (one plain wasm access each, every width
+from byte to f64). The arena's lifetime is frame-reset (`reset()` — the
+owning thread's call — reclaims every span at once; there is no
+per-span free; a full data area answers `KerErr.ArenaFull`), and the
+reuse law is generation-counted: a span handed out again under a stale
+handle answers the typed refusal, never a dangling access. The ordering
+law makes plain access sound: disjoint ranges need no atomic, and every
+cross-worker ordering rides a sequentially consistent flag pair —
+publish-then-flag, the notify included (a store alone never wakes a
+parked waiter). The ndarray's threads arms run over these spans: the
+elementwise kernel, the GEMM's row split and the blocked float
+reduction each carry a measured size threshold below which the serial
+walk runs (the record is lab/results/threads-arms.json; the thresholds'
+policy is spec/internals/numeric-surface.md's section 20), and their
+answers equal the serial answers bit for bit at every worker count.
+The full law — the arena, the spans, the overlap rule over intersecting
+ranges, and the host's door (`spanView`) with its access rules — is
+spec/reference/atomics.md's "The shared spans" section; the host recipe
+is docs/hosts.md. A plain wasmtime refuses a shared memory at
+instantiate (docs/engine-matrix.md's threads row), so a host on the
+refused side keeps the copying path above.
+
 ## the SIMD families — determinism corners and the accelerated library arms
 
 **Float determinism boundary.** Reassociating a sum ACROSS lanes or over

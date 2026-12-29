@@ -196,8 +196,9 @@ return class extends Base {
       // The instantiation seed's own gate: an instantiation door's
       // signature carries the flat set only — the kinds a shared-heap call
       // hands over raw (the scalars, string, the buffers). A fn value has
-      // no door spelling (the callee would call it through a table the two
-      // modules do not share — the handle wave's business), and the same
+      // no door spelling: its handle is an index into the defining
+      // module's call table, which the linked module does not share, so
+      // the callee's call would read the wrong table's slot. The same
       // refusal covers every other non-boundary shape, naming the type and
       // the fix. The package's plain exports' doors are the wider law's —
       // the export boundary's own set, spelled whole in the section's rows
@@ -2166,7 +2167,23 @@ return class extends Base {
     const implItems = module.items.filter((item) => item.kind === "ImplDecl") as ImplDecl[];
     const owned = implItems.filter((item) => item.originModule === "" || item.originModule === undefined);
     const imported = implItems.filter((item) => item.originModule !== "" && item.originModule !== undefined);
-    const implOrder = [...imported, ...owned];
+    // implCollectionOrder puts a module after its imports: an impl header's
+    // instantiation reads the bounds its dependencies registered at their
+    // own collection — the load order interleaves siblings, so it must
+    // never decide whose impls answer. Stable, and the root's blocks rank
+    // last (the imports-first law).
+    // The imported blocks sort DEPENDENCY-FIRST by the load's completion
+    // rank (Module.moduleCompleteOrder; the merged order is pre-order
+    // ENTRY): an impl header's bound check reads the full impl registry at
+    // concrete arguments, so a dependency's impls register first. The
+    // ambient implCollectionOrder path does not reach every entry point —
+    // the smoke drivers' kernels+ndarray+complex ordering refused with
+    // E0230 until the sort rode the module's own completion rank.
+    const rankOf = (item: ImplDecl): number => {
+      const o = item.originModule ?? "";
+      return module.moduleCompleteOrder?.get(o.endsWith(".") ? o.slice(0, -1) : o) ?? Number.MAX_SAFE_INTEGER;
+    };
+    const implOrder = [...imported].sort((a, b) => rankOf(a) - rankOf(b)).concat(owned);
     for (const item of implOrder) {
       if (this.isFromJsonConversionImpl(item)) {
         this.collectFromJsonImpl(item);

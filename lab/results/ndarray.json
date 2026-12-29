@@ -1,4 +1,10 @@
 {
+  "supersededBy": {
+    "record": "lab/results/numerics-census.json",
+    "date": "2026-12-29",
+    "section": "dense-array rows",
+    "reason": "the unified numerical performance system (lab/numerics/) replaces this record's definitions with ONE schema, ONE harness and ONE consumer definition (see lab/numerics/README.md); the census's dense-array rows carry these readings' questions over one schema, both builds, both engines where a leg rides, with the JS TypedArray twin on the same rounds. This file stays for its history; no new reading cites it."
+  },
   "lane": "ndarray",
   "item": "155",
   "date": "2026-12-26",
@@ -8,13 +14,13 @@
     "cpus": 12,
     "cpu": "Apple M4 Pro"
   },
-  "method": "lab/ndarray-ab.mjs — every benchmarked ndarray path's LIBRARY spelling (the call a consumer writes: the shape gate, the output allocation where the form allocates, the kernels core call) against two NAIVE spellings: a plain rho loop over Array[f32] in the same driver, and — the V8 leg only — a plain Float32Array loop spelled in JavaScript with fround at every f32 rounding step. One timed run = one main() call = the fixed fill + reps passes + one checksum line; a config's sides share the driver byte for byte (fill, checksum, and the output allocation where the form allocates one — the naive twin allocates its own fresh output in the same pass, so the A/B isolates the library's shape/broadcast overhead and its kernel choice, not the allocation), and only the hot walk differs; the library's construction (densef32.from's own copy) sits outside the reps loop on both sides alike. Laws before timing: byte-identical checksum lines across the rho sides of a config (a divergence is a bug, not a rounding story), the JS arm's value equal to the rho line's, live objects == 0 after every run, and the cross-engine bit law — each side compiled at the wasmtime reps prints the same line on V8 and under wasmtime. Timing: 3 warm-ups, then min-of-5 interleaved rounds (order rotated per round) with one calibrationReading() between rounds — the min rides EVERY round's samples (a burst only ever inflates a side's wall, never deflates it), while a calibration ratio past the 1.8x burst bar names that round poisoned in the record beside its samples; the wasmtime leg is one process per spawn, min of 8 timed spawns per side, the process start riding every wall equally. Only within-engine ratios are claims, every absolute wall is provisional under its load",
+  "method": "the retired ndarray A/B harness \u2014 every benchmarked ndarray path's LIBRARY spelling (the call a consumer writes: the shape gate, the output allocation where the form allocates, the kernels core call) against two NAIVE spellings: a plain rho loop over Array[f32] in the same driver, and \u2014 the V8 leg only \u2014 a plain Float32Array loop spelled in JavaScript with fround at every f32 rounding step. One timed run = one main() call = the fixed fill + reps passes + one checksum line; a config's sides share the driver byte for byte (fill, checksum, and the output allocation where the form allocates one \u2014 the naive twin allocates its own fresh output in the same pass, so the A/B isolates the library's shape/broadcast overhead and its kernel choice, not the allocation), and only the hot walk differs; the library's construction (densef32.from's own copy) sits outside the reps loop on both sides alike. Laws before timing: byte-identical checksum lines across the rho sides of a config (a divergence is a bug, not a rounding story), the JS arm's value equal to the rho line's, live objects == 0 after every run, and the cross-engine bit law \u2014 each side compiled at the wasmtime reps prints the same line on V8 and under wasmtime. Timing: 3 warm-ups, then min-of-5 interleaved rounds (order rotated per round) with one calibrationReading() between rounds \u2014 the min rides EVERY round's samples (a burst only ever inflates a side's wall, never deflates it), while a calibration ratio past the 1.8x burst bar names that round poisoned in the record beside its samples; the wasmtime leg is one process per spawn, min of 8 timed spawns per side, the process start riding every wall equally. Only within-engine ratios are claims, every absolute wall is provisional under its load",
   "methodDependency": "the numbers are the current build's vectorizer's: the ndarray faces delegate their f32 arithmetic to the kernels cores, so a wider recognizer or a leaner emitted window moves these ratios with no change to either package; the drivers, sizes and rep counts are pinned here so a re-run re-takes the same record",
   "loadAverageAtStart": "9.72 28.43 27.60",
   "loadCaveat": "the working-day machine shared with the sibling benchmark lanes; the interleaved min-of-rounds ratios are the reading on the V8 leg and the min-of-spawns ratios on the wasmtime leg, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers; each config's two legs run back to back",
   "parityBar": {
     "ratio": 1.1,
-    "law": "an ndarray-over-naive ratio at or under 1.10 reads as parity-or-better — the advertised-gain bar this record judges by: the band is the V8 harness's observed inter-round noise on these walks (a few percent) widened to cover the wasmtime leg's process-start share; a ratio above it is a miss, recorded as measured, never smoothed away"
+    "law": "an ndarray-over-naive ratio at or under 1.10 reads as parity-or-better \u2014 the advertised-gain bar this record judges by: the band is the V8 harness's observed inter-round noise on these walks (a few percent) widened to cover the wasmtime leg's process-start share; a ratio above it is a miss, recorded as measured, never smoothed away"
   },
   "engines": {
     "v8": {
@@ -301,7 +307,7 @@
           ]
         },
         "nd-mul-4096": {
-          "note": "the hadamard shape at the bulk size — mul rides the same core family as add",
+          "note": "the hadamard shape at the bulk size \u2014 mul rides the same core family as add",
           "class": "elementwise (allocating)",
           "size": 4096,
           "checksum": "187.5",
@@ -394,7 +400,7 @@
           ]
         },
         "nd-addScalar-4096": {
-          "note": "the scalar-operand form at the bulk size — no second array operand, no shape to refuse",
+          "note": "the scalar-operand form at the bulk size \u2014 no second array operand, no shape to refuse",
           "class": "elementwise (allocating)",
           "size": 4096,
           "checksum": "525.0",
@@ -673,7 +679,7 @@
           ]
         },
         "nd-addInto-64": {
-          "note": "the no-temporary add at the small input — the wrapper's share is largest here",
+          "note": "the no-temporary add at the small input \u2014 the wrapper's share is largest here",
           "class": "elementwise (Into/no-temporary)",
           "size": 64,
           "checksum": "8750.0",
@@ -859,7 +865,7 @@
           ]
         },
         "nd-addInto-4096": {
-          "note": "the no-temporary add at the bulk size — the shape the Into family exists for",
+          "note": "the no-temporary add at the bulk size \u2014 the shape the Into family exists for",
           "class": "elementwise (Into/no-temporary)",
           "size": 4096,
           "checksum": "700.0",
@@ -1138,7 +1144,7 @@
           ]
         },
         "nd-mulAddInto-4096": {
-          "note": "the fused no-temporary multiply-add at the bulk size — one pass where the operator form spends two temporaries",
+          "note": "the fused no-temporary multiply-add at the bulk size \u2014 one pass where the operator form spends two temporaries",
           "class": "elementwise (Into/no-temporary)",
           "size": 4096,
           "checksum": "300.0",
@@ -1231,7 +1237,7 @@
           ]
         },
         "nd-sum-64": {
-          "note": "the sum at the small input — the library's fold one layer down",
+          "note": "the sum at the small input \u2014 the library's fold one layer down",
           "class": "reduction",
           "size": 64,
           "checksum": "400000.0",
@@ -1417,7 +1423,7 @@
           ]
         },
         "nd-dot-4096": {
-          "note": "the dot at the bulk size — the kernels' exact-order pair chain",
+          "note": "the dot at the bulk size \u2014 the kernels' exact-order pair chain",
           "class": "reduction",
           "size": 4096,
           "checksum": "1536000.0",
@@ -1603,7 +1609,7 @@
           ]
         },
         "nd-matmul-64": {
-          "note": "the product at 64x64x64 — the size the consumer record's matmul row rides",
+          "note": "the product at 64x64x64 \u2014 the size the consumer record's matmul row rides",
           "class": "matmul",
           "size": "64x64x64",
           "checksum": "600.0",
@@ -1696,7 +1702,7 @@
           ]
         },
         "nd-matmul-128": {
-          "note": "the product at 128x128x128 — the bulk matmul, eight times the 64-cube's work",
+          "note": "the product at 128x128x128 \u2014 the bulk matmul, eight times the 64-cube's work",
           "class": "matmul",
           "size": "128x128x128",
           "checksum": "320.0",
@@ -1904,7 +1910,7 @@
           }
         },
         "nd-mul-4096": {
-          "note": "the hadamard shape at the bulk size — mul rides the same core family as add",
+          "note": "the hadamard shape at the bulk size \u2014 mul rides the same core family as add",
           "class": "elementwise (allocating)",
           "size": 4096,
           "checksum": "25000.0",
@@ -1940,7 +1946,7 @@
           }
         },
         "nd-addScalar-4096": {
-          "note": "the scalar-operand form at the bulk size — no second array operand, no shape to refuse",
+          "note": "the scalar-operand form at the bulk size \u2014 no second array operand, no shape to refuse",
           "class": "elementwise (allocating)",
           "size": 4096,
           "checksum": "70000.0",
@@ -2048,7 +2054,7 @@
           }
         },
         "nd-addInto-64": {
-          "note": "the no-temporary add at the small input — the wrapper's share is largest here",
+          "note": "the no-temporary add at the small input \u2014 the wrapper's share is largest here",
           "class": "elementwise (Into/no-temporary)",
           "size": 64,
           "checksum": "700000.0",
@@ -2120,7 +2126,7 @@
           }
         },
         "nd-addInto-4096": {
-          "note": "the no-temporary add at the bulk size — the shape the Into family exists for",
+          "note": "the no-temporary add at the bulk size \u2014 the shape the Into family exists for",
           "class": "elementwise (Into/no-temporary)",
           "size": 4096,
           "checksum": "87500.0",
@@ -2228,7 +2234,7 @@
           }
         },
         "nd-mulAddInto-4096": {
-          "note": "the fused no-temporary multiply-add at the bulk size — one pass where the operator form spends two temporaries",
+          "note": "the fused no-temporary multiply-add at the bulk size \u2014 one pass where the operator form spends two temporaries",
           "class": "elementwise (Into/no-temporary)",
           "size": 4096,
           "checksum": "40000.0",
@@ -2264,7 +2270,7 @@
           }
         },
         "nd-sum-64": {
-          "note": "the sum at the small input — the library's fold one layer down",
+          "note": "the sum at the small input \u2014 the library's fold one layer down",
           "class": "reduction",
           "size": 64,
           "checksum": "32000000.0",
@@ -2336,7 +2342,7 @@
           }
         },
         "nd-dot-4096": {
-          "note": "the dot at the bulk size — the kernels' exact-order pair chain",
+          "note": "the dot at the bulk size \u2014 the kernels' exact-order pair chain",
           "class": "reduction",
           "size": 4096,
           "checksum": "128000000.0",
@@ -2408,7 +2414,7 @@
           }
         },
         "nd-matmul-64": {
-          "note": "the product at 64x64x64 — the size the consumer record's matmul row rides",
+          "note": "the product at 64x64x64 \u2014 the size the consumer record's matmul row rides",
           "class": "matmul",
           "size": "64x64x64",
           "checksum": "16000.0",
@@ -2444,7 +2450,7 @@
           }
         },
         "nd-matmul-128": {
-          "note": "the product at 128x128x128 — the bulk matmul, eight times the 64-cube's work",
+          "note": "the product at 128x128x128 \u2014 the bulk matmul, eight times the 64-cube's work",
           "class": "matmul",
           "size": "128x128x128",
           "checksum": "3200.0",
@@ -2483,7 +2489,7 @@
     }
   },
   "advertisedGains": {
-    "law": "the advertised gain is the library's own promise: the shape-checked convenience keeps the cores' gains — parity-or-better against the naive loop a consumer could hand-roll, at or under the parity bar on BOTH engines; the per-config verdicts record whatever is true",
+    "law": "the advertised gain is the library's own promise: the shape-checked convenience keeps the cores' gains \u2014 parity-or-better against the naive loop a consumer could hand-roll, at or under the parity bar on BOTH engines; the per-config verdicts record whatever is true",
     "paths": {
       "nd-add-64": {
         "class": "elementwise (allocating)",

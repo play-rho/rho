@@ -1,0 +1,55 @@
+// title: language — the match carrier when one arm always traps
+//
+// In-code pins for the `dead` helper shape every Result-returning std module
+// spells: a match whose one arm never returns (a trap raise, then the
+// unreachable tail). The arm's result carrier is written only on paths that
+// do not exist, so the suite below holds only when the trap-ended scope
+// leaves the carrier to the live arm — the Ok value flows, and the trapping
+// arm still traps.
+
+import "std/test";
+import "std/trap";
+
+enum Fail {
+  Bad,
+}
+
+fn boom(e: Fail) -> Array[i32] {
+  trap.raise(TrapKind.InvariantFailed, 0, 0, 0);
+  return unreachable("the trap raised");
+}
+
+fn produce(fail: bool) -> Result[Array[i32], Fail] {
+  if fail {
+    Err(Fail.Bad)
+  } else {
+    Ok([1, 2])
+  }
+}
+
+fn okArm() -> i32 {
+  let out = match produce(false) {
+    Ok(v) => v,
+    Err(e) => boom(e),
+  };
+  out.len()
+}
+
+fn trapArm() -> i32 {
+  let out = match produce(true) {
+    Ok(v) => v,
+    Err(e) => boom(e),
+  };
+  out.len()
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  s.eq("the Ok arm's value flows through the match", 2, okArm());
+  // `trapArm` above is defined and never called: the module compiles every
+  // function, so this suite compiling — and this run reaching its report —
+  // is itself the pin that the trap-ended arm's carrier compiles clean.
+
+  println(s.report());
+  s.exitCode()
+}

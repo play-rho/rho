@@ -376,7 +376,12 @@ return class extends Base {
     // No value-carrying arm: every arm provably diverges, so the match's
     // value is never observed and it answers the expected type (unit when
     // there is none) — the same never-observed law the arms themselves use.
-    return resultType ?? expected ?? this.ctx.unit;
+    if (resultType === undefined) return expected ?? this.ctx.unit;
+    // The join value crossing its arms: a slice-typed value rooted at an
+    // arm's own binding escapes the arm — the block ends when the match
+    // ends, and the view would borrow a dropped region (E0221, the
+    // slice-value escape law).
+    return this.refuseSliceValueEscape(expr, resultType, expr.span, "match");
   }
 
   /**

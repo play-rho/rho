@@ -52,7 +52,7 @@
 ///
 /// THE ERASED-HANDLE DOORS. `addAnyTensor`/`writeAnyTensor`/`readAnyTensor`
 /// carry an array whose dtype is known only at run time — the erased
-/// `AnyArray` handle of item 171 — through the same container: the tag is
+/// `AnyArray` handle — through the same container: the tag is
 /// checked against the shared encoding's Dtype rows (0..15; the mask row
 /// 16 rides the typed doors), the write walks the handle's window in
 /// row-major order — one pass over its bytes, no intermediate buffer, a
@@ -373,15 +373,11 @@ fn align8(pos: i64) -> i64 {
 /// — the trait exists so the generic doors can move one cell between its
 /// typed storage and the payload's bytes, seed the decode array without
 /// the row's own `zeroStore` (the mask row does not carry one), and size
-/// the storage array in the row's own slot law.
+/// the storage array by the cell protocol's own slot law (`Cell`'s
+/// `storeSlots`, which every row answers through its `Cell` impl).
 pub trait TensorCell: protocol.Cell {
   /// A zero storage slot of the row — the decode array's seed.
   fn zeroSlot() -> Self.Store;
-
-  /// The storage array's slot count for `count` cells (one slot per cell
-  /// for every row whose `Store` is the cell itself or a two-byte packed
-  /// scalar; `count` times the width for the byte-stored rows).
-  fn storeSlots(count: i32) -> i32;
 
   /// Write the cell's stored bytes, little-endian, into `out` at byte
   /// offset `at`; the caller proved the `WIDTH` bytes land inside.
@@ -402,10 +398,6 @@ impl TensorCell for f64 {
     return 0.0;
   }
 
-  fn storeSlots(count: i32) -> i32 {
-    return count;
-  }
-
   fn storeLE(v: f64, mut out: Bytes, at: i32) {
     putU64(out, at, v.toBits());
   }
@@ -422,10 +414,6 @@ impl TensorCell for f64 {
 impl TensorCell for f32 {
   fn zeroSlot() -> f32 {
     return 0.0f32;
-  }
-
-  fn storeSlots(count: i32) -> i32 {
-    return count;
   }
 
   fn storeLE(v: f32, mut out: Bytes, at: i32) {
@@ -447,10 +435,6 @@ impl TensorCell for f16 {
     return f16.fromF32(0.0);
   }
 
-  fn storeSlots(count: i32) -> i32 {
-    return count;
-  }
-
   fn storeLE(v: f16, mut out: Bytes, at: i32) {
     let bits = v.toBits() & 0xFFFF;
     out[at] = bits & 0xFF;
@@ -469,10 +453,6 @@ impl TensorCell for f16 {
 impl TensorCell for bf16 {
   fn zeroSlot() -> bf16 {
     return bf16.fromF32(0.0);
-  }
-
-  fn storeSlots(count: i32) -> i32 {
-    return count;
   }
 
   fn storeLE(v: bf16, mut out: Bytes, at: i32) {
@@ -496,10 +476,6 @@ impl TensorCell for markers.F8e4m3 {
     return 0byte;
   }
 
-  fn storeSlots(count: i32) -> i32 {
-    return count;
-  }
-
   fn storeLE(v: markers.F8e4m3, mut out: Bytes, at: i32) {
     out[at] = v.bits as i32;
   }
@@ -515,10 +491,6 @@ impl TensorCell for markers.F8e4m3 {
 impl TensorCell for markers.F8e5m2 {
   fn zeroSlot() -> byte {
     return 0byte;
-  }
-
-  fn storeSlots(count: i32) -> i32 {
-    return count;
   }
 
   fn storeLE(v: markers.F8e5m2, mut out: Bytes, at: i32) {
@@ -539,10 +511,6 @@ impl TensorCell for i64 {
     return 0;
   }
 
-  fn storeSlots(count: i32) -> i32 {
-    return count;
-  }
-
   fn storeLE(v: i64, mut out: Bytes, at: i32) {
     putU64(out, at, v);
   }
@@ -559,10 +527,6 @@ impl TensorCell for i32 {
     return 0;
   }
 
-  fn storeSlots(count: i32) -> i32 {
-    return count;
-  }
-
   fn storeLE(v: i32, mut out: Bytes, at: i32) {
     putU32(out, at, v);
   }
@@ -577,10 +541,6 @@ impl TensorCell for i32 {
 impl TensorCell for i16 {
   fn zeroSlot() -> byte {
     return 0byte;
-  }
-
-  fn storeSlots(count: i32) -> i32 {
-    return count * 2;
   }
 
   fn storeLE(v: i16, mut out: Bytes, at: i32) {
@@ -601,10 +561,6 @@ impl TensorCell for i8 {
     return 0byte;
   }
 
-  fn storeSlots(count: i32) -> i32 {
-    return count;
-  }
-
   fn storeLE(v: i8, mut out: Bytes, at: i32) {
     out[at] = v as i32 & 0xFF;
   }
@@ -619,10 +575,6 @@ impl TensorCell for i8 {
 impl TensorCell for u64 {
   fn zeroSlot() -> u64 {
     return 0u64;
-  }
-
-  fn storeSlots(count: i32) -> i32 {
-    return count;
   }
 
   fn storeLE(v: u64, mut out: Bytes, at: i32) {
@@ -641,10 +593,6 @@ impl TensorCell for u32 {
     return 0u32;
   }
 
-  fn storeSlots(count: i32) -> i32 {
-    return count;
-  }
-
   fn storeLE(v: u32, mut out: Bytes, at: i32) {
     putU32(out, at, v as i32);
   }
@@ -659,10 +607,6 @@ impl TensorCell for u32 {
 impl TensorCell for u16 {
   fn zeroSlot() -> byte {
     return 0byte;
-  }
-
-  fn storeSlots(count: i32) -> i32 {
-    return count * 2;
   }
 
   fn storeLE(v: u16, mut out: Bytes, at: i32) {
@@ -680,10 +624,6 @@ impl TensorCell for u16 {
 impl TensorCell for byte {
   fn zeroSlot() -> byte {
     return 0byte;
-  }
-
-  fn storeSlots(count: i32) -> i32 {
-    return count;
   }
 
   fn storeLE(v: byte, mut out: Bytes, at: i32) {
@@ -704,10 +644,6 @@ impl TensorCell for byte {
 impl TensorCell for complex.Complex128 {
   fn zeroSlot() -> complex.Complex128 {
     return complex.Complex128 { re: 0.0, im: 0.0 };
-  }
-
-  fn storeSlots(count: i32) -> i32 {
-    return count;
   }
 
   fn storeLE(v: complex.Complex128, mut out: Bytes, at: i32) {
@@ -731,10 +667,6 @@ impl TensorCell for complex.Complex64 {
     return complex.Complex64 { re: 0.0f32, im: 0.0f32 };
   }
 
-  fn storeSlots(count: i32) -> i32 {
-    return count;
-  }
-
   fn storeLE(v: complex.Complex64, mut out: Bytes, at: i32) {
     putU32(out, at, v.re.toBits());
     putU32(out, at + 4, v.im.toBits());
@@ -755,10 +687,6 @@ impl TensorCell for complex.Complex64 {
 impl TensorCell for bool {
   fn zeroSlot() -> byte {
     return 0byte;
-  }
-
-  fn storeSlots(count: i32) -> i32 {
-    return count;
   }
 
   fn storeLE(v: bool, mut out: Bytes, at: i32) {
@@ -2089,16 +2017,12 @@ fn anyHandle(bytes: Array[byte], shape: Array[i32], tag: i32) -> anyarray.AnyArr
     tag: tag,
   };
   let mut acc = 1;
-  let mut w = shape.len() - 1;
-  while w >= 0 {
+  for w in (0..shape.len()).rev() {
     h.stridesInline[w] = acc;
     acc *= shape[w];
-    w -= 1;
   }
-  let mut k = 0;
-  while k < shape.len() {
+  for k in 0..shape.len() {
     h.shapeInline[k] = shape[k];
-    k += 1;
   }
   return h;
 }

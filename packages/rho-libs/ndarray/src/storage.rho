@@ -1,6 +1,7 @@
 /// storage — the ndarray package's storage slot: the error vocabulary the
 /// typed errors name, the owning buffer, and the two-case storage enum the
-/// handle holds its cells through. The design record fixes every name and
+/// handle holds its cells through.
+/// The design record fixes every name and
 /// law here: the storage type has exactly two cases, both published
 /// surface — the owning heap buffer (a `NdBuffer` carrying the cells, the
 /// allocation serial, and nothing else) and the non-owning span of the

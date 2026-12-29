@@ -1,0 +1,1196 @@
+// title: linalg — the complex rows: the Hermitian law held to the record's contracts
+//
+// The generic linalg unit over the complex rows (`complex128`, and the
+// `complex64` mirror), every symmetric or adjoint notion the Hermitian
+// one: Cholesky reads Hermitian positive definite (`L` lower with
+// `A = L · Lᴴ`, the conjugate transpose in the factor's product law),
+// the triangular solves ride `Lᴴ`/`Uᴴ`, the Householder reflection
+// carries the leading entry's phase (`−x₀/|x₀| · normx`, `tau` real),
+// and the norms and pivots weigh the modulus. The exact dyadic systems
+// pin bit for bit where every elimination divides exactly, the
+// Qᴴ·Q = I and Q·R reconstruction laws hold at the complex width, the
+// blocked legs (the 128 Cholesky and the 128 LU solve) ride the
+// kernels' complex GEMM and hold the residual to the tolerance law's
+// multiple, and the refusals keep their variants.
+
+import "ndarray/array";
+import "ndarray/linalggeneric";
+import "std/complex";
+import "std/math";
+import "std/test";
+
+// ---------------------------------------------------------------- helpers --
+
+fn c128(re: f64, im: f64) -> complex.Complex128 {
+  return complex.Complex128 { re: re, im: im };
+}
+
+fn mC(data: Array[complex.Complex128], m: i32, n: i32) -> array.NdArray[complex.Complex128] {
+  match array.fromElements[complex.Complex128](data, [m, n]) {
+    Ok(v) => v,
+    Err(_) => mC([c128(0.0, 0.0)], 1, 1),
+  }
+}
+
+fn mC64(data: Array[complex.Complex64], m: i32, n: i32) -> array.NdArray[complex.Complex64] {
+  match array.fromElements[complex.Complex64](data, [m, n]) {
+    Ok(v) => v,
+    Err(_) => mC64([complex.Complex64 { re: 0.0, im: 0.0 }], 1, 1),
+  }
+}
+
+fn flatC(a: array.NdArray[complex.Complex128]) -> Array[complex.Complex128] {
+  match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => [c128(0.0, 0.0)],
+  }
+}
+
+fn flatC64(a: array.NdArray[complex.Complex64]) -> Array[complex.Complex64] {
+  match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => [complex.Complex64 { re: 0.0, im: 0.0 }],
+  }
+}
+
+fn zabsC(z: complex.Complex128) -> f64 {
+  return math.hypot(z.re, z.im);
+}
+
+fn subC(a: complex.Complex128, b: complex.Complex128) -> complex.Complex128 {
+  return c128(a.re - b.re, a.im - b.im);
+}
+
+fn cellsNearC(
+  mut s: test.Suite,
+  label: string,
+  a: array.NdArray[complex.Complex128],
+  want: Array[complex.Complex128],
+  bound: f64,
+) {
+  let t = flatC(a);
+  if t.len() != want.len() {
+    s.eq("${label}: len", want.len(), t.len());
+    return;
+  }
+  let mut worst = 0.0;
+  for i in 0..t.len() {
+    let d = zabsC(subC(t[i], want[i]));
+    if d > worst {
+      worst = d;
+    }
+  }
+  s.isTrue("${label} (worst ${worst} <= ${bound})", worst <= bound);
+}
+
+fn cellsNearC64(
+  mut s: test.Suite,
+  label: string,
+  a: array.NdArray[complex.Complex64],
+  want: Array[complex.Complex64],
+  bound: f64,
+) {
+  let t = flatC64(a);
+  if t.len() != want.len() {
+    s.eq("${label}: len", want.len(), t.len());
+    return;
+  }
+  let mut worst = 0.0;
+  let mut i = 0;
+  while i < t.len() {
+    let d = math.hypot(t[i].re as f64 - want[i].re as f64, t[i].im as f64 - want[i].im as f64);
+    if d > worst {
+      worst = d;
+    }
+    i += 1;
+  }
+  s.isTrue("${label} (c64 worst ${worst} <= ${bound})", worst <= bound);
+}
+
+// The infinity norm of an m×n flat: the largest row's modulus sum.
+fn infNormC(cells: Array[complex.Complex128], m: i32, n: i32) -> f64 {
+  let mut worst = 0.0;
+  let mut i = 0;
+  while i < m {
+    let mut row = 0.0;
+    for j in 0..n {
+      row = row + zabsC(cells[i * n + j]);
+    }
+    if row > worst {
+      worst = row;
+    }
+    i += 1;
+  }
+  return worst;
+}
+
+// The m×n by n×k complex product, row-major flats.
+fn mulC(
+  a: Array[complex.Complex128],
+  m: i32,
+  k: i32,
+  b: Array[complex.Complex128],
+  n: i32,
+) -> Array[complex.Complex128] {
+  let mut out: Array[complex.Complex128] = Array.new(m * n, c128(0.0, 0.0));
+  let mut i = 0;
+  while i < m {
+    for j in 0..n {
+      let mut acc = c128(0.0, 0.0);
+      for t in 0..k {
+        let x = a[i * k + t];
+        let y = b[t * n + j];
+        acc = c128(acc.re + x.re * y.re - x.im * y.im, acc.im + x.re * y.im + x.im * y.re);
+      }
+      out[i * n + j] = acc;
+    }
+    i += 1;
+  }
+  return out;
+}
+
+// A · x for the row-major m×n flat and the length-n vector.
+fn matvecC(
+  a: Array[complex.Complex128],
+  x: Array[complex.Complex128],
+  m: i32,
+  n: i32,
+) -> Array[complex.Complex128] {
+  let mut out: Array[complex.Complex128] = Array.new(m, c128(0.0, 0.0));
+  let mut i = 0;
+  while i < m {
+    let mut acc = c128(0.0, 0.0);
+    let mut j = 0;
+    while j < n {
+      let y = a[i * n + j];
+      let xv = x[j];
+      acc = c128(acc.re + y.re * xv.re - y.im * xv.im, acc.im + y.re * xv.im + y.im * xv.re);
+      j += 1;
+    }
+    out[i] = acc;
+    i += 1;
+  }
+  return out;
+}
+
+// The Hermitian square of an n×n flat: M · Mᴴ.
+fn mulHHem(m: Array[complex.Complex128], n: i32) -> Array[complex.Complex128] {
+  let mut out: Array[complex.Complex128] = Array.new(n * n, c128(0.0, 0.0));
+  let mut i = 0;
+  while i < n {
+    for j in 0..n {
+      let mut acc = c128(0.0, 0.0);
+      for k in 0..n {
+        let x = m[i * n + k];
+        let y = m[j * n + k];
+        // x · conj(y)
+        acc = c128(acc.re + x.re * y.re + x.im * y.im, acc.im + x.im * y.re - x.re * y.im);
+      }
+      out[i * n + j] = acc;
+    }
+    i += 1;
+  }
+  return out;
+}
+
+// The worst modulus difference between two length-n complex flats.
+fn worstVecC(a: Array[complex.Complex128], b: Array[complex.Complex128]) -> f64 {
+  let mut worst = 0.0;
+  let mut i = 0;
+  while i < a.len() {
+    let d = zabsC(subC(a[i], b[i]));
+    if d > worst {
+      worst = d;
+    }
+    i += 1;
+  }
+  return worst;
+}
+
+// The LCG fill: pseudo-random complex cells in ±0.5, one stream for
+// the real parts and one for the imaginary parts.
+fn lcgC(mut cells: Array[complex.Complex128], count: i32) -> unit {
+  let mut st: i32 = 42;
+  let mut i = 0;
+  while i < count {
+    st = st * 1103515245 + 12345;
+    let re = (st & 2147483647) as f64 / 2147483648.0 - 0.5;
+    st = st * 1103515245 + 12345;
+    let im = (st & 2147483647) as f64 / 2147483648.0 - 0.5;
+    cells[i] = c128(re, im);
+    i += 1;
+  }
+}
+
+// A second LCG stream, seed-offset so two fills never agree.
+fn lcgC2(mut cells: Array[complex.Complex128], count: i32) -> unit {
+  let mut st: i32 = 91;
+  for i in 0..count {
+    st = st * 1103515245 + 12345;
+    let re = (st & 2147483647) as f64 / 2147483648.0 - 0.5;
+    st = st * 1103515245 + 12345;
+    let im = (st & 2147483647) as f64 / 2147483648.0 - 0.5;
+    cells[i] = c128(re, im);
+  }
+}
+
+// The record's scaled residual law at the complex width, spelled on an
+// m×n flat and its answer: every |A·x − b| modulus against
+// `100·ε·max(m, n)·(||A||∞·||x||∞ + ||b||∞)` — the README's bound with
+// the ∞-norms standing in for the operand-and-solution relative form.
+fn residualOkC(
+  mut s: test.Suite,
+  label: string,
+  a: Array[complex.Complex128],
+  m: i32,
+  n: i32,
+  x: Array[complex.Complex128],
+  k: i32,
+  b: Array[complex.Complex128],
+  eps: f64,
+) {
+  let big = if m > n { m } else { n };
+  let mut worst = 0.0;
+  for ci in 0..k {
+    for ri in 0..m {
+      let mut r = c128(0.0, 0.0);
+      for j in 0..n {
+        let p = a[ri * n + j];
+        let xv = x[j * k + ci];
+        r = c128(r.re + p.re * xv.re - p.im * xv.im, r.im + p.re * xv.im + p.im * xv.re);
+      }
+      let d = zabsC(subC(r, b[ri * k + ci]));
+      if d > worst {
+        worst = d;
+      }
+    }
+  }
+  let scale = infNormC(a, m, n) * infNormC(x, n, k) + infNormC(b, m, k);
+  let bound = 100.0 * eps * big as f64 * scale;
+  s.isTrue("${label} (worst ${worst} <= ${bound})", worst <= bound || scale == 0.0);
+}
+
+// The Complex64 cells widened to Complex128 — the residual measure
+// reads the answers in f64, so the bound names the row's own ε.
+fn widenC64(a: Array[complex.Complex64]) -> Array[complex.Complex128] {
+  let mut out: Array[complex.Complex128] = Array.new(a.len(), c128(0.0, 0.0));
+  let mut i = 0;
+  while i < a.len() {
+    out[i] = c128(a[i].re as f64, a[i].im as f64);
+    i += 1;
+  }
+  return out;
+}
+
+// ----------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ------------------------------------------------- the complex128 row --
+
+  // --- LU with partial pivoting and the solve: A = [[1+i, 2],[4, 2+i]],
+  // x = [1, 2+i], b = A·x = [5+3i, 7+4i] — the pivot law swaps (|4| >
+  // |1+i|), and det(A) = −7+3i rides the same factorization.
+  let luA = mC([c128(1.0, 1.0), c128(2.0, 0.0), c128(4.0, 0.0), c128(2.0, 1.0)], 2, 2);
+  match linalggeneric.lu(luA) {
+    Ok(f) => {
+      match linalggeneric.luSolve(f, mC([c128(5.0, 3.0), c128(7.0, 4.0)], 2, 1)) {
+        Ok(x) => cellsNearC(s, "c128 luSolve exact", x, [c128(1.0, 0.0), c128(2.0, 1.0)], 1.0e-14),
+        Err(e) => s.isTrue("c128 luSolve refused: ${linalggeneric.errText(e)}", false),
+      }
+      // The two-right-hand-sides door shares the factorization.
+      match linalggeneric.luSolve(
+        f,
+        mC([c128(5.0, 3.0), c128(10.0, 6.0), c128(7.0, 4.0), c128(14.0, 8.0)], 2, 2),
+      ) {
+        Ok(x) => cellsNearC(s, "c128 luSolve two rhs", x, [c128(1.0, 0.0), c128(2.0, 0.0), c128(2.0, 1.0), c128(4.0, 2.0)], 1.0e-14),
+        Err(e) => s.isTrue("c128 luSolve two rhs refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("c128 lu refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.solve(luA, mC([c128(5.0, 3.0), c128(7.0, 4.0)], 2, 1)) {
+    Ok(x) => cellsNearC(s, "c128 solve exact", x, [c128(1.0, 0.0), c128(2.0, 1.0)], 1.0e-14),
+    Err(e) => s.isTrue("c128 solve refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.det(luA) {
+    Ok(d) => cellsNearC(s, "c128 det matches the exact reference", mC([d], 1, 1), [c128(-7.0, 3.0)], 0.0),
+    Err(e) => s.isTrue("c128 det refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // --- Cholesky of the Hermitian positive-definite A = [[4, 2+2i],
+  // [2−2i, 6]] = L·Lᴴ with L = [[2, 0],[1−i, 2]] — every pivot a dyadic
+  // square root, the factor pinned bit for bit, both triangles.
+  let spdC = mC([c128(4.0, 0.0), c128(2.0, 2.0), c128(2.0, -2.0), c128(6.0, 0.0)], 2, 2);
+  match linalggeneric.cholesky(spdC, linalggeneric.Uplo.Lower) {
+    Ok(f) => cellsNearC(s, "c128 cholesky lower exact", f.t, [c128(2.0, 0.0), c128(0.0, 0.0), c128(1.0, -1.0), c128(2.0, 0.0)], 0.0),
+    Err(e) => s.isTrue("c128 cholesky lower refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.cholesky(spdC, linalggeneric.Uplo.Upper) {
+    Ok(f) => cellsNearC(s, "c128 cholesky upper exact", f.t, [c128(2.0, 0.0), c128(1.0, 1.0), c128(0.0, 0.0), c128(2.0, 0.0)], 0.0),
+    Err(e) => s.isTrue("c128 cholesky upper refused: ${linalggeneric.errText(e)}", false),
+  }
+  // choSolve through both doors: A·x = [8+8i, 16] answers [1+i, 2].
+  match linalggeneric.cholesky(spdC, linalggeneric.Uplo.Lower) {
+    Ok(f) => match linalggeneric.choSolve(f, mC([c128(8.0, 8.0), c128(16.0, 0.0)], 2, 1)) {
+      Ok(x) => cellsNearC(s, "c128 choSolve lower exact", x, [c128(1.0, 1.0), c128(2.0, 0.0)], 0.0),
+      Err(e) => s.isTrue("c128 choSolve lower refused: ${linalggeneric.errText(e)}", false),
+    },
+    Err(e) => s.isTrue("c128 cholesky for solve refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.cholesky(spdC, linalggeneric.Uplo.Upper) {
+    Ok(f) => match linalggeneric.choSolve(f, mC([c128(8.0, 8.0), c128(16.0, 0.0)], 2, 1)) {
+      Ok(x) => cellsNearC(s, "c128 choSolve upper exact", x, [c128(1.0, 1.0), c128(2.0, 0.0)], 0.0),
+      Err(e) => s.isTrue("c128 choSolve upper refused: ${linalggeneric.errText(e)}", false),
+    },
+    Err(e) => s.isTrue("c128 cholesky upper for solve refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The Hermitian indefinite matrix refuses: [[1, 1+i],[1−i, 1]] flips
+  // sign under the conjugate projector, and the copying form leaves the
+  // operand whole.
+  let indefC = mC([c128(1.0, 0.0), c128(1.0, 1.0), c128(1.0, -1.0), c128(1.0, 0.0)], 2, 2);
+  match linalggeneric.cholesky(indefC, linalggeneric.Uplo.Lower) {
+    Ok(_) => s.isTrue("c128 indefinite cholesky must refuse", false),
+    Err(e) => match e {
+      linalggeneric.LinErr.NotPositiveDefinite => cellsNearC(s, "c128 cholesky refusal leaves the operand whole", indefC, [c128(1.0, 0.0), c128(1.0, 1.0), c128(1.0, -1.0), c128(1.0, 0.0)], 0.0),
+      _ => s.isTrue("c128 indefinite names NotPositiveDefinite, got ${linalggeneric.errText(e)}", false),
+    },
+  }
+  s.isTrue("c128 isPositiveDefinite true on the SPD", linalggeneric.isPositiveDefinite(spdC));
+  s.isTrue(
+    "c128 isPositiveDefinite false on the indefinite",
+    !linalggeneric.isPositiveDefinite(indefC),
+  );
+  match linalggeneric.cholesky(
+    mC([c128(0.0, 0.0 / 0.0), c128(0.0, 0.0), c128(0.0, 0.0), c128(1.0, 0.0)], 2, 2),
+    linalggeneric.Uplo.Lower,
+  ) {
+    Ok(_) => s.isTrue("c128 NaN cholesky must refuse", false),
+    Err(e) => match e {
+      linalggeneric.LinErr.NotFinite => s.isTrue("c128 NaN cholesky refuses NotFinite", true),
+      _ => s.isTrue("c128 NaN cholesky refuses NotFinite, got ${linalggeneric.errText(e)}", false),
+    },
+  }
+
+  // --- The triangular solves: the unused triangle is never read
+  // (planted garbage left in place); the answers ride L and Lᴴ.
+  match linalggeneric.solveLower(
+    mC([c128(2.0, 0.0), c128(99.0, 99.0), c128(1.0, -1.0), c128(2.0, 0.0)], 2, 2),
+    mC([c128(2.0, 2.0), c128(6.0, 0.0)], 2, 1),
+  ) {
+    Ok(x) => cellsNearC(s, "c128 solveLower exact with planted upper", x, [c128(1.0, 1.0), c128(2.0, 0.0)], 0.0),
+    Err(e) => s.isTrue("c128 solveLower refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.solveUpper(
+    mC([c128(2.0, 0.0), c128(1.0, 1.0), c128(99.0, 99.0), c128(2.0, 0.0)], 2, 2),
+    mC([c128(4.0, 4.0), c128(4.0, 0.0)], 2, 1),
+  ) {
+    Ok(x) => cellsNearC(s, "c128 solveUpper exact with planted lower", x, [c128(1.0, 1.0), c128(2.0, 0.0)], 0.0),
+    Err(e) => s.isTrue("c128 solveUpper refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // --- QR: the one-column compact form pinned exactly at the complex
+  // width. A = [[3],[4i]]: |x| = 5, the phase law answers alpha = −5
+  // (real), v = [1, i/2], tau = 2/(vᴴv) = 1.6 (real) — the classical
+  // identity the phase law keeps.
+  match linalggeneric.qr(mC([c128(3.0, 0.0), c128(0.0, 4.0)], 2, 1)) {
+    Ok(f) => {
+      cellsNearC(s, "c128 qr compact form exact", f.qr, [c128(-5.0, 0.0), c128(0.0, 0.5)], 0.0);
+      s.isTrue("c128 qr tau is the real 1.6", f.tau[0].re == 1.6 && f.tau[0].im == 0.0);
+      s.eq("c128 qr one-column rank", 1, f.rank);
+      match linalggeneric.qrQ(f) {
+        Ok(q) => cellsNearC(s, "c128 qrQ thin column exact", q, [c128(-0.6, 0.0), c128(0.0, -0.8)], 1.0e-15),
+        Err(e) => s.isTrue("c128 qrQ refused: ${linalggeneric.errText(e)}", false),
+      }
+      match linalggeneric.qrR(f) {
+        Ok(r) => cellsNearC(s, "c128 qrR exact", r, [c128(-5.0, 0.0), c128(0.0, 0.0)], 0.0),
+        Err(e) => s.isTrue("c128 qrR refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("c128 qr refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The 3x2 tall system: Qᴴ·Q = I and Q·R reproduce A; the solve and
+  // the least-squares door land on the exact answer x = [1, i].
+  let tallC = mC(
+    [
+      c128(1.0, 1.0),
+      c128(0.0, 0.0),
+      c128(0.0, 0.0),
+      c128(2.0, -1.0),
+      c128(1.0, 0.0),
+      c128(1.0, 0.0),
+    ],
+    3,
+    2,
+  );
+  let tallB = mC([c128(1.0, 1.0), c128(1.0, 2.0), c128(1.0, 1.0)], 3, 1);
+  match linalggeneric.qr(tallC) {
+    Ok(f) => {
+      s.eq("c128 qr tall full rank", 2, f.rank);
+      match linalggeneric.qrQ(f) {
+        Ok(q) => {
+          let qf = flatC(q);
+          // Qᴴ·Q (thin, 2x2): the conjugate Gram of the columns.
+          let g00 = qf[0].re * qf[0].re + qf[0].im * qf[0].im + qf[2].re * qf[2].re +
+            qf[2].im * qf[2].im +
+            qf[4].re * qf[4].re +
+            qf[4].im * qf[4].im;
+          let g01re = qf[0].re * qf[1].re + qf[0].im * qf[1].im + qf[2].re * qf[3].re +
+            qf[2].im * qf[3].im +
+            qf[4].re * qf[5].re +
+            qf[4].im * qf[5].im;
+          let g01im = qf[0].re * qf[1].im - qf[0].im * qf[1].re + qf[2].re * qf[3].im -
+            qf[2].im * qf[3].re +
+            qf[4].re * qf[5].im -
+            qf[4].im * qf[5].re;
+          let g11 = qf[1].re * qf[1].re + qf[1].im * qf[1].im + qf[3].re * qf[3].re +
+            qf[3].im * qf[3].im +
+            qf[5].re * qf[5].re +
+            qf[5].im * qf[5].im;
+          s.isTrue(
+            "c128 QᴴQ = I within 1e-12",
+            (g00 - 1.0).abs() <= 1.0e-12 && math.hypot(g01re, g01im) <= 1.0e-12 &&
+              (g11 - 1.0).abs() <= 1.0e-12,
+          );
+          match linalggeneric.qrR(f) {
+            Ok(r) => {
+              // Q·R (the thin Q against R's leading square rows).
+              let rf = flatC(r);
+              let prod = mulC(qf, 3, 2, rf, 2);
+              let want = flatC(tallC);
+              let mut worst = 0.0;
+              for i in 0..6 {
+                let d = zabsC(subC(prod[i], want[i]));
+                if d > worst {
+                  worst = d;
+                }
+              }
+              s.isTrue("c128 Q·R reproduces A within 1e-12", worst <= 1.0e-12);
+            },
+            Err(e) => s.isTrue("c128 qrR for product refused: ${linalggeneric.errText(e)}", false),
+          }
+        },
+        Err(e) => s.isTrue("c128 qrQ for laws refused: ${linalggeneric.errText(e)}", false),
+      }
+      match linalggeneric.qrSolve(f, tallB) {
+        Ok(x) => cellsNearC(s, "c128 qrSolve tall exact", x, [c128(1.0, 0.0), c128(0.0, 1.0)], 1.0e-12),
+        Err(e) => s.isTrue("c128 qrSolve tall refused: ${linalggeneric.errText(e)}", false),
+      }
+      match linalggeneric.lstSq(tallC, tallB) {
+        Ok(sol) => {
+          s.eq("c128 lstSq rank", 2, sol.rank);
+          cellsNearC(
+            s,
+            "c128 lstSq recovers the exact solution",
+            sol.x,
+            [c128(1.0, 0.0), c128(0.0, 1.0)],
+            1.0e-12,
+          );
+        },
+        Err(e) => s.isTrue("c128 lstSq refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("c128 qr tall refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The rank-deficient tall system refuses RankDeficient through the
+  // solve while qr itself reports the rank.
+  match linalggeneric.qr(
+    mC(
+      [
+        c128(1.0, 0.0),
+        c128(1.0, 1.0),
+        c128(1.0, 0.0),
+        c128(1.0, 1.0),
+        c128(1.0, 0.0),
+        c128(1.0, 1.0),
+      ],
+      3,
+      2,
+    ),
+  ) {
+    Ok(f) => {
+      s.eq("c128 rank-deficient qr rank", 1, f.rank);
+      match linalggeneric.qrSolve(f, tallB) {
+        Ok(_) => s.isTrue("c128 rank-deficient qrSolve must refuse", false),
+        Err(e) => match e {
+          linalggeneric.LinErr.RankDeficient(1) => s.isTrue("c128 qrSolve names RankDeficient(1)", true),
+          _ => s.isTrue("c128 qrSolve names RankDeficient, got ${linalggeneric.errText(e)}", false),
+        },
+      }
+    },
+    Err(e) => s.isTrue("c128 rank-deficient qr refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // --- inv, matrixPower, the unitary condition: A = [[1, i],[i, 1]]
+  // has det 2 and the exact dyadic inverse [[0.5, −0.5i],[−0.5i, 0.5]];
+  // A² = [[0, 2i],[2i, 0]]; the scaled unitary's condition is one.
+  let unitC = mC([c128(1.0, 0.0), c128(0.0, 1.0), c128(0.0, 1.0), c128(1.0, 0.0)], 2, 2);
+  match linalggeneric.inv(unitC) {
+    Ok(ai) => cellsNearC(s, "c128 inv exact dyadic", ai, [c128(0.5, 0.0), c128(0.0, -0.5), c128(0.0, -0.5), c128(0.5, 0.0)], 0.0),
+    Err(e) => s.isTrue("c128 inv refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.det(unitC) {
+    Ok(d) => cellsNearC(s, "c128 det is the exact 2", mC([d], 1, 1), [c128(2.0, 0.0)], 0.0),
+    Err(e) => s.isTrue("c128 det unit refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.matrixPower(unitC, 2) {
+    Ok(p2) => cellsNearC(s, "c128 p=2 exact", p2, [c128(0.0, 0.0), c128(0.0, 2.0), c128(0.0, 2.0), c128(0.0, 0.0)], 0.0),
+    Err(e) => s.isTrue("c128 p=2 refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.matrixPower(unitC, 0) {
+    Ok(p0) => cellsNearC(s, "c128 p=0 identity", p0, [c128(1.0, 0.0), c128(0.0, 0.0), c128(0.0, 0.0), c128(1.0, 0.0)], 0.0),
+    Err(e) => s.isTrue("c128 p=0 refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.matrixPower(unitC, -1) {
+    Ok(pm) => cellsNearC(s, "c128 p=-1 is the inverse", pm, [c128(0.5, 0.0), c128(0.0, -0.5), c128(0.0, -0.5), c128(0.5, 0.0)], 0.0),
+    Err(e) => s.isTrue("c128 p=-1 refused: ${linalggeneric.errText(e)}", false),
+  }
+  let sHalf = 0.5f64.sqrt();
+  match linalggeneric.cond(
+    mC([c128(sHalf, 0.0), c128(0.0, sHalf), c128(0.0, sHalf), c128(sHalf, 0.0)], 2, 2),
+  ) {
+    Ok(c) => s.isTrue("c128 cond of the unitary near 1 (${c})", c > 0.999 && c < 1.001),
+    Err(e) => s.isTrue("c128 cond unitary refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The rank law at the complex width: full, deficient, the scaled-tiny
+  // relative default, the rank-1 operand's refusal, the NaN refusal.
+  match linalggeneric.rank(unitC) {
+    Ok(r) => s.eq("c128 rank full 2", 2, r),
+    Err(e) => s.isTrue("c128 rank refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.rank(
+    mC([c128(1.0, 1.0), c128(2.0, 2.0), c128(1.0, 1.0), c128(2.0, 2.0)], 2, 2),
+  ) {
+    Ok(r) => s.eq("c128 rank deficient 1", 1, r),
+    Err(e) => s.isTrue("c128 rank deficient refused: ${linalggeneric.errText(e)}", false),
+  }
+  let mut tinyC: Array[complex.Complex128] = Array.new(4, c128(0.0, 0.0));
+  tinyC[0] = c128(1.0e-30, 0.0);
+  tinyC[3] = c128(1.0e-30, 0.0);
+  match linalggeneric.rank(mC(tinyC, 2, 2)) {
+    Ok(r) => s.eq("c128 rank relative default keeps tiny scale", 2, r),
+    Err(e) => s.isTrue("c128 rank tiny refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.rank(
+    mC([c128(0.0, 0.0 / 0.0), c128(0.0, 0.0), c128(0.0, 0.0), c128(1.0, 0.0)], 2, 2),
+  ) {
+    Ok(_) => s.isTrue("c128 NaN rank must refuse", false),
+    Err(e) => match e {
+      linalggeneric.LinErr.NotFinite => s.isTrue("c128 NaN rank refuses NotFinite", true),
+      _ => s.isTrue("c128 NaN rank refuses NotFinite, got ${linalggeneric.errText(e)}", false),
+    },
+  }
+  match linalggeneric.inv(
+    mC([c128(1.0, 0.0), c128(1.0, 0.0), c128(1.0, 0.0), c128(1.0, 0.0)], 2, 2),
+  ) {
+    Ok(_) => s.isTrue("c128 inv singular must refuse", false),
+    Err(e) => match e {
+      linalggeneric.LinErr.Singular => s.isTrue("c128 inv singular refuses Singular", true),
+      _ => s.isTrue("c128 inv singular names Singular, got ${linalggeneric.errText(e)}", false),
+    },
+  }
+
+  // --- The pivoted QR: the rank reveals, the permutation leads with
+  // the largest-norm column, the solve scatters back.
+  let pivC = mC(
+    [
+      c128(0.0, 0.0),
+      c128(3.0, 1.0),
+      c128(0.0, 0.0),
+      c128(0.0, 4.0),
+      c128(2.0, 0.0),
+      c128(0.0, 0.0),
+    ],
+    3,
+    2,
+  );
+  match linalggeneric.qrPivot(pivC) {
+    Ok(f) => {
+      s.eq("c128 qrPivot rank 2", 2, f.rank);
+      s.eq("c128 qrPivot leads with column 1", 1, f.piv[0]);
+    },
+    Err(e) => s.isTrue("c128 qrPivot refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.qrPivot(pivC) {
+    Ok(f) => match linalggeneric.qrPivotSolve(f, mC([c128(2.0, 4.0), c128(-4.0, 4.0), c128(4.0, 0.0)], 3, 1)) {
+      Ok(x) => cellsNearC(s, "c128 qrPivotSolve scatter", x, [c128(2.0, 0.0), c128(1.0, 1.0)], 1.0e-12),
+      Err(e) => s.isTrue("c128 qrPivotSolve refused: ${linalggeneric.errText(e)}", false),
+    },
+    Err(e) => s.isTrue("c128 qrPivot for solve refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // --- The random-system residual law at the complex width: the
+  // Hermitian Cholesky, the tall QR and least squares, and the inverse,
+  // each on fixed-LCG systems with known solutions, each held to the
+  // scaled residual bound within a stated multiple of the round-off
+  // unit per dimension.
+
+  // The 48 Hermitian leg (below the family's 128 floor, the unblocked
+  // walk): the SPD fill M·Mᴴ + n·I, b = A·x for a complex LCG x, the
+  // factor's solve held to the bound.
+  let cn48 = 48;
+  let mut base48: Array[complex.Complex128] = Array.new(cn48 * cn48, c128(0.0, 0.0));
+  lcgC(base48, cn48 * cn48);
+  let mut spd48 = mulHHem(base48, cn48);
+  for i48 in 0..cn48 {
+    spd48[i48 * cn48 + i48] = c128(
+      spd48[i48 * cn48 + i48].re + cn48 as f64,
+      spd48[i48 * cn48 + i48].im,
+    );
+  }
+  let mut xTrue48: Array[complex.Complex128] = Array.new(cn48, c128(0.0, 0.0));
+  lcgC2(xTrue48, cn48);
+  let b48 = matvecC(spd48, xTrue48, cn48, cn48);
+  match linalggeneric.cholesky(mC(spd48, cn48, cn48), linalggeneric.Uplo.Lower) {
+    Ok(f) => match linalggeneric.choSolve(f, mC(b48, cn48, 1)) {
+      Ok(x) => residualOkC(s, "c128 choSolve 48 residual", spd48, cn48, cn48, flatC(x), 1, b48, 1.1102230246251565e-16),
+      Err(e) => s.isTrue("c128 choSolve 48 refused: ${linalggeneric.errText(e)}", false),
+    },
+    Err(e) => s.isTrue("c128 cholesky 48 refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The random tall QR: qrSolve lands on the known solution's residual
+  // and lstSq reports the full rank with the same answer.
+  let qmC = 48;
+  let qnC = 24;
+  let mut aqC: Array[complex.Complex128] = Array.new(qmC * qnC, c128(0.0, 0.0));
+  lcgC(aqC, qmC * qnC);
+  let mut xqC: Array[complex.Complex128] = Array.new(qnC, c128(0.0, 0.0));
+  lcgC2(xqC, qnC);
+  let bqC = matvecC(aqC, xqC, qmC, qnC);
+  match linalggeneric.qr(mC(aqC, qmC, qnC)) {
+    Ok(f) => {
+      s.eq("c128 qr 48x24 full rank", qnC, f.rank);
+      match linalggeneric.qrSolve(f, mC(bqC, qmC, 1)) {
+        Ok(x) => residualOkC(s, "c128 qrSolve 48x24 residual", aqC, qmC, qnC, flatC(x), 1, bqC, 1.1102230246251565e-16),
+        Err(e) => s.isTrue("c128 qrSolve random refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("c128 qr 48x24 refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.lstSq(mC(aqC, qmC, qnC), mC(bqC, qmC, 1)) {
+    Ok(sol) => {
+      s.eq("c128 lstSq 48x24 rank", qnC, sol.rank);
+      residualOkC(
+        s,
+        "c128 lstSq 48x24 residual",
+        aqC,
+        qmC,
+        qnC,
+        flatC(sol.x),
+        1,
+        bqC,
+        1.1102230246251565e-16,
+      );
+    },
+    Err(e) => s.isTrue("c128 lstSq random refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The inverse's scaled identity residual at the complex width:
+  // A·A⁻¹ − I within 100·ε·n·||A||∞·||A⁻¹||∞.
+  let in24 = 24;
+  let mut ai24: Array[complex.Complex128] = Array.new(in24 * in24, c128(0.0, 0.0));
+  lcgC(ai24, in24 * in24);
+  for i24 in 0..in24 {
+    ai24[i24 * in24 + i24] = c128(
+      ai24[i24 * in24 + i24].re + in24 as f64,
+      ai24[i24 * in24 + i24].im,
+    );
+  }
+  match linalggeneric.inv(mC(ai24, in24, in24)) {
+    Ok(aInv) => {
+      let aif = flatC(aInv);
+      let prod = mulC(ai24, in24, in24, aif, in24);
+      let mut worst = 0.0;
+      let mut i = 0;
+      while i < in24 * in24 {
+        let want = if i % (in24 + 1) == 0 { c128(1.0, 0.0) } else { c128(0.0, 0.0) };
+        let d = zabsC(subC(prod[i], want));
+        if d > worst {
+          worst = d;
+        }
+        i += 1;
+      }
+      let anorm = infNormC(ai24, in24, in24);
+      let ainorm = infNormC(aif, in24, in24);
+      let bound = 100.0 * 1.1102230246251565e-16 * in24 as f64 * anorm * ainorm;
+      s.isTrue("c128 inv identity residual (worst ${worst} <= ${bound})", worst <= bound);
+    },
+    Err(e) => s.isTrue("c128 inv random refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The storage model's strided corner at the complex width: luInto
+  // through the transpose view — the view spells Aᵀ (of the Hermitian
+  // [[4, 2+2i],[2−2i, 6]] the conjugate, every elimination still
+  // exact), the packed factors land through the strides, and the
+  // shared-buffer factor solves its own matrix exactly.
+  let luC2 = mC([c128(4.0, 0.0), c128(2.0, 2.0), c128(2.0, -2.0), c128(6.0, 0.0)], 2, 2);
+  let luC2v = array.transpose(luC2);
+  match linalggeneric.luInto(luC2v) {
+    Ok(f) => {
+      let mut ok = true;
+      // Aᵀ = [[4, 2−2i],[2+2i, 6]]: the multiplier (2+2i)/4 = 0.5+0.5i
+      // rides below, U = [[4, 2−2i],[0, 4]] — and the source's cell
+      // (i, j) reads the factor's (j, i), the write through the view's
+      // strides.
+      match array.tryGet2(luC2, 0, 1) {
+        Some(c) => {
+          if !(c.re == 0.5 && c.im == 0.5) {
+            ok = false;
+          }
+        },
+        None => {
+          ok = false;
+        },
+      }
+      match array.tryGet2(luC2, 1, 0) {
+        Some(c) => {
+          if !(c.re == 2.0 && c.im == -2.0) {
+            ok = false;
+          }
+        },
+        None => {
+          ok = false;
+        },
+      }
+      s.isTrue("c128 luInto writes the strided window", ok);
+      match linalggeneric.luSolve(f, mC([c128(6.0, -2.0), c128(8.0, 2.0)], 2, 1)) {
+        Ok(x) => cellsNearC(s, "c128 strided luSolve exact", x, [c128(1.0, 0.0), c128(1.0, 0.0)], 0.0),
+        Err(e) => s.isTrue("c128 strided luSolve refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("c128 strided luInto refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The in-place forms at the complex width share the caller's buffer —
+  // the same alias law the f64 battery pins, instantiated at the rows
+  // where the conjugate is not the identity. The Hermitian SPD's dyadic
+  // factor lands exactly, the observer handle reads it, and the shared
+  // factor solves its own matrix.
+  let spdInto = mC([c128(4.0, 0.0), c128(2.0, 2.0), c128(2.0, -2.0), c128(6.0, 0.0)], 2, 2);
+  match linalggeneric.cholesky(spdInto, linalggeneric.Uplo.Lower) {
+    Ok(fcopy) => {
+      let want = flatC(fcopy.t);
+      let mut inplace = mC([c128(4.0, 0.0), c128(2.0, 2.0), c128(2.0, -2.0), c128(6.0, 0.0)], 2, 2);
+      let observer = inplace;
+      match linalggeneric.choleskyInto(inplace, linalggeneric.Uplo.Lower) {
+        Ok(f) => {
+          let obs = flatC(observer);
+          let mut same = obs.len() == want.len();
+          let mut k = 0;
+          while same && k < obs.len() {
+            if !(obs[k].re == want[k].re && obs[k].im == want[k].im) {
+              same = false;
+            }
+            k += 1;
+          }
+          s.isTrue("c128 choleskyInto factors the shared buffer", same);
+          match linalggeneric.choSolve(f, mC([c128(8.0, 8.0), c128(16.0, 0.0)], 2, 1)) {
+            Ok(x) => cellsNearC(s, "c128 shared choSolve exact", x, [c128(1.0, 1.0), c128(2.0, 0.0)], 0.0),
+            Err(e) => s.isTrue("c128 shared choSolve refused: ${linalggeneric.errText(e)}", false),
+          }
+        },
+        Err(e) => s.isTrue("c128 choleskyInto refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("c128 cholesky for the Into law refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The strided corner at the complex width: choleskyInto through a
+  // transpose view of the real symmetric dyadic — the factor writes
+  // through the view's strides, the backing buffer reads L transposed.
+  let sym4 = mC(
+    [
+      c128(4.0, 0.0),
+      c128(2.0, 0.0),
+      c128(1.0, 0.0),
+      c128(0.0, 0.0),
+      c128(2.0, 0.0),
+      c128(5.0, 0.0),
+      c128(2.5, 0.0),
+      c128(0.5, 0.0),
+      c128(1.0, 0.0),
+      c128(2.5, 0.0),
+      c128(5.25, 0.0),
+      c128(1.25, 0.0),
+      c128(0.0, 0.0),
+      c128(0.5, 0.0),
+      c128(1.25, 0.0),
+      c128(4.3125, 0.0),
+    ],
+    4,
+    4,
+  );
+  let sym4v = array.transpose(sym4);
+  let wantL64: Array[complex.Complex128] = [
+    c128(2.0, 0.0),
+    c128(0.0, 0.0),
+    c128(0.0, 0.0),
+    c128(0.0, 0.0),
+    c128(1.0, 0.0),
+    c128(2.0, 0.0),
+    c128(0.0, 0.0),
+    c128(0.0, 0.0),
+    c128(0.5, 0.0),
+    c128(1.0, 0.0),
+    c128(2.0, 0.0),
+    c128(0.0, 0.0),
+    c128(0.0, 0.0),
+    c128(0.25, 0.0),
+    c128(0.5, 0.0),
+    c128(2.0, 0.0),
+  ];
+  match linalggeneric.choleskyInto(sym4v, linalggeneric.Uplo.Lower) {
+    Ok(f) => {
+      let mut ok = true;
+      for i in 0..4 {
+        for j in 0..4 {
+          match array.tryGet2(sym4, i, j) {
+            Some(c) => {
+              if !(c.re == wantL64[j * 4 + i].re && c.im == wantL64[j * 4 + i].im) {
+                ok = false;
+              }
+            },
+            None => {
+              ok = false;
+            },
+          }
+        }
+      }
+      s.isTrue("c128 choleskyInto writes the strided window", ok);
+      match linalggeneric.choSolve(
+        f,
+        mC([c128(7.0, 0.0), c128(10.0, 0.0), c128(10.0, 0.0), c128(6.0625, 0.0)], 4, 1),
+      ) {
+        Ok(x) => cellsNearC(s, "c128 strided choSolve exact", x, [c128(1.0, 0.0), c128(1.0, 0.0), c128(1.0, 0.0), c128(1.0, 0.0)], 0.0),
+        Err(e) => s.isTrue("c128 strided choSolve refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("c128 strided choleskyInto refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // qrInto shares the buffer at the complex width too: the in-place
+  // compact form's cells and tau answer the copying form's bit for bit.
+  {
+    let qcol = mC([c128(3.0, 0.0), c128(0.0, 4.0)], 2, 1);
+    match linalggeneric.qr(qcol) {
+      Ok(fcopy) => {
+        let wantQr = flatC(fcopy.qr);
+        let mut qin = mC([c128(3.0, 0.0), c128(0.0, 4.0)], 2, 1);
+        let qobs = qin;
+        match linalggeneric.qrInto(qin) {
+          Ok(f) => {
+            let obs = flatC(qobs);
+            let mut same = obs.len() == wantQr.len();
+            let mut k = 0;
+            while same && k < obs.len() {
+              if !(obs[k].re == wantQr[k].re && obs[k].im == wantQr[k].im) {
+                same = false;
+              }
+              k += 1;
+            }
+            s.isTrue("c128 qrInto factors the shared buffer", same);
+            let mut tauSame = f.tau.len() == fcopy.tau.len();
+            k = 0;
+            while tauSame && k < f.tau.len() {
+              if !(f.tau[k].re == fcopy.tau[k].re && f.tau[k].im == fcopy.tau[k].im) {
+                tauSame = false;
+              }
+              k += 1;
+            }
+            s.isTrue("c128 qrInto tau matches the copying form", tauSame);
+          },
+          Err(e) => s.isTrue("c128 qrInto refused: ${linalggeneric.errText(e)}", false),
+        }
+      },
+      Err(e) => s.isTrue("c128 qr for the Into law refused: ${linalggeneric.errText(e)}", false),
+    }
+  }
+
+  // --- The blocked legs: the 128 Hermitian Cholesky and the 128 LU
+  // solve ride the kernels' complex GEMM and hold the residual to the
+  // tolerance law's multiple of the round-off unit per dimension.
+  let bn = 128;
+  let eps = 1.1102230246251565e-16;
+  let mut mCells: Array[complex.Complex128] = Array.new(bn * bn, c128(0.0, 0.0));
+  lcgC(mCells, bn * bn);
+  let mut spdBig = mulHHem(mCells, bn);
+  for i in 0..bn {
+    spdBig[i * bn + i] = c128(spdBig[i * bn + i].re + bn as f64, spdBig[i * bn + i].im);
+  }
+  match linalggeneric.cholesky(mC(spdBig, bn, bn), linalggeneric.Uplo.Lower) {
+    Ok(f) => {
+      let lflat = flatC(f.t);
+      let llh = mulHHem(lflat, bn);
+      let anorm = infNormC(spdBig, bn, bn);
+      let mut worst = 0.0;
+      let mut k = 0;
+      while k < bn * bn {
+        let d = zabsC(subC(llh[k], spdBig[k]));
+        if d > worst {
+          worst = d;
+        }
+        k += 1;
+      }
+      s.isTrue(
+        "c128 blocked cholesky residual within the law (worst ${worst})",
+        worst <= 4.0 * bn as f64 * eps * anorm,
+      );
+    },
+    Err(e) => s.isTrue("c128 blocked cholesky refused: ${linalggeneric.errText(e)}", false),
+  }
+  let mut luCells: Array[complex.Complex128] = Array.new(bn * bn, c128(0.0, 0.0));
+  lcgC(luCells, bn * bn);
+  for i in 0..bn {
+    luCells[i * bn + i] = c128(luCells[i * bn + i].re + bn as f64, luCells[i * bn + i].im);
+  }
+  let mut xTrue: Array[complex.Complex128] = Array.new(bn, c128(0.0, 0.0));
+  lcgC(xTrue, bn);
+  let bVec = matvecC(luCells, xTrue, bn, bn);
+  match linalggeneric.solve(mC(luCells, bn, bn), mC(bVec, bn, 1)) {
+    Ok(x) => {
+      let xf = flatC(x);
+      let ax = matvecC(luCells, xf, bn, bn);
+      let anorm = infNormC(luCells, bn, bn);
+      let xnorm = {
+        let mut worst = 0.0;
+        for k in 0..bn {
+          let d = zabsC(xf[k]);
+          if d > worst {
+            worst = d;
+          }
+        }
+        worst
+      };
+      let worst = worstVecC(ax, bVec);
+      s.isTrue(
+        "c128 blocked LU solve residual within the law (worst ${worst})",
+        worst <= 4.0 * bn as f64 * eps * anorm * xnorm,
+      );
+    },
+    Err(e) => s.isTrue("c128 blocked LU solve refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // ------------------------------------------------- the complex64 row --
+
+  // The Hermitian dyadic factor at the narrow width, bit for bit.
+  let spdC64 = mC64(
+    [
+      complex.Complex64 { re: 4.0, im: 0.0 },
+      complex.Complex64 { re: 2.0, im: 2.0 },
+      complex.Complex64 { re: 2.0, im: -2.0 },
+      complex.Complex64 { re: 6.0, im: 0.0 },
+    ],
+    2,
+    2,
+  );
+  match linalggeneric.cholesky(spdC64, linalggeneric.Uplo.Lower) {
+    Ok(f) => cellsNearC64(s, "c64 cholesky lower exact", f.t, [complex.Complex64 { re: 2.0, im: 0.0 }, complex.Complex64 { re: 0.0, im: 0.0 }, complex.Complex64 { re: 1.0, im: -1.0 }, complex.Complex64 { re: 2.0, im: 0.0 }], 0.0),
+    Err(e) => s.isTrue("c64 cholesky refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.cholesky(spdC64, linalggeneric.Uplo.Lower) {
+    Ok(f) => match linalggeneric.choSolve(f, mC64([complex.Complex64 { re: 8.0, im: 8.0 }, complex.Complex64 { re: 16.0, im: 0.0 }], 2, 1)) {
+      Ok(x) => cellsNearC64(s, "c64 choSolve exact", x, [complex.Complex64 { re: 1.0, im: 1.0 }, complex.Complex64 { re: 2.0, im: 0.0 }], 0.0),
+      Err(e) => s.isTrue("c64 choSolve refused: ${linalggeneric.errText(e)}", false),
+    },
+    Err(e) => s.isTrue("c64 cholesky for solve refused: ${linalggeneric.errText(e)}", false),
+  }
+  s.isTrue("c64 isPositiveDefinite true on the SPD", linalggeneric.isPositiveDefinite(spdC64));
+  // The compact form at the narrow width: the phase law's division
+  // leaves a hair of round-off, pinned within 1e-6.
+  match linalggeneric.qr(
+    mC64([complex.Complex64 { re: 3.0, im: 0.0 }, complex.Complex64 { re: 0.0, im: 4.0 }], 2, 1),
+  ) {
+    Ok(f) => {
+      cellsNearC64(
+        s,
+        "c64 qr compact form within a hair",
+        f.qr,
+        [complex.Complex64 { re: -5.0, im: 0.0 }, complex.Complex64 { re: 0.0, im: 0.5 }],
+        1.0e-6,
+      );
+      cellsNearC64(
+        s,
+        "c64 qr tau within a hair of 1.6",
+        mC64([f.tau[0]], 1, 1),
+        [complex.Complex64 { re: 1.6, im: 0.0 }],
+        1.0e-6,
+      );
+      s.eq("c64 qr one-column rank", 1, f.rank);
+    },
+    Err(e) => s.isTrue("c64 qr refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.det(
+    mC64(
+      [
+        complex.Complex64 { re: 1.0, im: 0.0 },
+        complex.Complex64 { re: 0.0, im: 1.0 },
+        complex.Complex64 { re: 0.0, im: 1.0 },
+        complex.Complex64 { re: 1.0, im: 0.0 },
+      ],
+      2,
+      2,
+    ),
+  ) {
+    Ok(d) => cellsNearC64(s, "c64 det is the exact 2", mC64([d], 1, 1), [complex.Complex64 { re: 2.0, im: 0.0 }], 1.0e-6),
+    Err(e) => s.isTrue("c64 det refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.rank(
+    mC64(
+      [
+        complex.Complex64 { re: 1.0, im: 1.0 },
+        complex.Complex64 { re: 2.0, im: 2.0 },
+        complex.Complex64 { re: 1.0, im: 1.0 },
+        complex.Complex64 { re: 2.0, im: 2.0 },
+      ],
+      2,
+      2,
+    ),
+  ) {
+    Ok(r) => s.eq("c64 rank deficient 1", 1, r),
+    Err(e) => s.isTrue("c64 rank refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The random Hermitian leg at the narrow width (16): the cells
+  // narrowed from the wide SPD fill through the store law, the solve's
+  // residual measured in the widened f64 against the row's own ε.
+  let n16 = 16;
+  let mut wide16: Array[complex.Complex128] = Array.new(n16 * n16, c128(0.0, 0.0));
+  {
+    let mut base: Array[complex.Complex128] = Array.new(n16 * n16, c128(0.0, 0.0));
+    lcgC(base, n16 * n16);
+    wide16 = mulHHem(base, n16);
+    let mut i = 0;
+    while i < n16 {
+      wide16[i * n16 + i] = c128(wide16[i * n16 + i].re + n16 as f64, wide16[i * n16 + i].im);
+      i += 1;
+    }
+  }
+  let mut spd64cells: Array[complex.Complex64] = Array.new(
+    n16 * n16,
+    complex.Complex64 { re: 0.0, im: 0.0 },
+  );
+  let mut i = 0;
+  while i < n16 * n16 {
+    spd64cells[i] = complex.Complex64 { re: wide16[i].re as f32, im: wide16[i].im as f32 };
+    i += 1;
+  }
+  let mut xT16: Array[complex.Complex128] = Array.new(n16, c128(0.0, 0.0));
+  lcgC2(xT16, n16);
+  let bWide16 = matvecC(wide16, xT16, n16, n16);
+  let mut b64cells: Array[complex.Complex64] = Array.new(
+    n16,
+    complex.Complex64 { re: 0.0, im: 0.0 },
+  );
+  i = 0;
+  while i < n16 {
+    b64cells[i] = complex.Complex64 { re: bWide16[i].re as f32, im: bWide16[i].im as f32 };
+    i += 1;
+  }
+  match linalggeneric.cholesky(mC64(spd64cells, n16, n16), linalggeneric.Uplo.Lower) {
+    Ok(f) => match linalggeneric.choSolve(f, mC64(b64cells, n16, 1)) {
+      Ok(x) => residualOkC(s, "c64 choSolve 16 residual", widenC64(spd64cells), n16, n16, widenC64(flatC64(x)), 1, widenC64(b64cells), 5.9604644775390625e-8),
+      Err(e) => s.isTrue("c64 choSolve 16 refused: ${linalggeneric.errText(e)}", false),
+    },
+    Err(e) => s.isTrue("c64 cholesky 16 refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The in-place forms at the narrow complex row: the shared-buffer
+  // factor answers the copying form's bits and solves its own matrix.
+  {
+    let spd2 = mC64(
+      [
+        complex.Complex64 { re: 4.0, im: 0.0 },
+        complex.Complex64 { re: 2.0, im: 2.0 },
+        complex.Complex64 { re: 2.0, im: -2.0 },
+        complex.Complex64 { re: 6.0, im: 0.0 },
+      ],
+      2,
+      2,
+    );
+    match linalggeneric.cholesky(spd2, linalggeneric.Uplo.Lower) {
+      Ok(fcopy) => {
+        let want = flatC64(fcopy.t);
+        let mut inplace = mC64(
+          [
+            complex.Complex64 { re: 4.0, im: 0.0 },
+            complex.Complex64 { re: 2.0, im: 2.0 },
+            complex.Complex64 { re: 2.0, im: -2.0 },
+            complex.Complex64 { re: 6.0, im: 0.0 },
+          ],
+          2,
+          2,
+        );
+        let observer = inplace;
+        match linalggeneric.choleskyInto(inplace, linalggeneric.Uplo.Lower) {
+          Ok(f) => {
+            let obs = flatC64(observer);
+            let mut same = obs.len() == want.len();
+            let mut k = 0;
+            while same && k < obs.len() {
+              if !(obs[k].re == want[k].re && obs[k].im == want[k].im) {
+                same = false;
+              }
+              k += 1;
+            }
+            s.isTrue("c64 choleskyInto factors the shared buffer", same);
+            match linalggeneric.choSolve(
+              f,
+              mC64(
+                [complex.Complex64 { re: 8.0, im: 8.0 }, complex.Complex64 { re: 16.0, im: 0.0 }],
+                2,
+                1,
+              ),
+            ) {
+              Ok(x) => cellsNearC64(s, "c64 shared choSolve exact", x, [complex.Complex64 { re: 1.0, im: 1.0 }, complex.Complex64 { re: 2.0, im: 0.0 }], 0.0),
+              Err(e) => s.isTrue("c64 shared choSolve refused: ${linalggeneric.errText(e)}", false),
+            }
+          },
+          Err(e) => s.isTrue("c64 choleskyInto refused: ${linalggeneric.errText(e)}", false),
+        }
+      },
+      Err(e) => s.isTrue("c64 cholesky for the Into law refused: ${linalggeneric.errText(e)}", false),
+    }
+    match linalggeneric.qr(
+      mC64([complex.Complex64 { re: 3.0, im: 0.0 }, complex.Complex64 { re: 0.0, im: 4.0 }], 2, 1),
+    ) {
+      Ok(fcopy) => {
+        let wantQr = flatC64(fcopy.qr);
+        let mut qin = mC64(
+          [complex.Complex64 { re: 3.0, im: 0.0 }, complex.Complex64 { re: 0.0, im: 4.0 }],
+          2,
+          1,
+        );
+        let qobs = qin;
+        match linalggeneric.qrInto(qin) {
+          Ok(f) => {
+            let obs = flatC64(qobs);
+            let mut same = obs.len() == wantQr.len();
+            let mut k = 0;
+            while same && k < obs.len() {
+              if !(obs[k].re == wantQr[k].re && obs[k].im == wantQr[k].im) {
+                same = false;
+              }
+              k += 1;
+            }
+            s.isTrue("c64 qrInto factors the shared buffer", same);
+            let mut tauSame = f.tau.len() == fcopy.tau.len();
+            k = 0;
+            while tauSame && k < f.tau.len() {
+              if !(f.tau[k].re == fcopy.tau[k].re && f.tau[k].im == fcopy.tau[k].im) {
+                tauSame = false;
+              }
+              k += 1;
+            }
+            s.isTrue("c64 qrInto tau matches the copying form", tauSame);
+          },
+          Err(e) => s.isTrue("c64 qrInto refused: ${linalggeneric.errText(e)}", false),
+        }
+      },
+      Err(e) => s.isTrue("c64 qr for the Into law refused: ${linalggeneric.errText(e)}", false),
+    }
+  }
+
+  println(s.report());
+  return s.exitCode();
+}

@@ -1,0 +1,72 @@
+// std/io typed-error driver: the whole IoError variant table matched by
+// NAME (the display text alone cannot tell Io from Other), the errno
+// mapping's every documented row, and the fall-through law that keeps an
+// unmapped errno out of the named variants. The variants the host-level
+// drivers fire only through refusals — Exists, NotDir, Access, WouldBlock,
+// Other — are constructed here and pinned with their payloads.
+import "std/io";
+
+// The variant's own name, matched by tag — the matchable law display text
+// cannot serve (Io and Other share "io error").
+fn tag(e: io.IoError) -> string {
+  match e {
+    io.IoError.NotFound => "NotFound",
+    io.IoError.Access => "Access",
+    io.IoError.Exists(p) => "Exists(${p})",
+    io.IoError.NotDir => "NotDir",
+    io.IoError.IsDir(p) => "IsDir(${p})",
+    io.IoError.Io(p) => "Io(${p})",
+    io.IoError.WouldBlock => "WouldBlock",
+    io.IoError.BadFd => "BadFd",
+    io.IoError.Other(n) => "Other(${n})",
+  }
+}
+
+// The display layer's one line: the short text and the payload.
+fn show(e: io.IoError) -> string {
+  "${tag(e)} ${io.errMsg(e)}@${io.errPos(e)}"
+}
+
+fn main() -> i32 {
+  // Every variant, constructed and matched by name, with the exact
+  // display text and payload the two helpers answer.
+  println(show(io.IoError.NotFound));
+  println(show(io.IoError.Access));
+  println(show(io.IoError.Exists(5)));
+  println(show(io.IoError.NotDir));
+  println(show(io.IoError.IsDir(7)));
+  println(show(io.IoError.Io(9)));
+  println(show(io.IoError.WouldBlock));
+  println(show(io.IoError.BadFd));
+  println(show(io.IoError.Other(42)));
+
+  // The errno table: every row the mapping documents (EACCES 2, EAGAIN 6,
+  // EBADF 8, EEXIST 20, EIO 29, EISDIR 31, ENOENT 44, ENOTDIR 54), each
+  // landing in its named variant — the wrong-variant mapping this table
+  // pins is the one the display-text assertions cannot see.
+  println("e2=${show(io.ofErrno(2))}");
+  println("e6=${show(io.ofErrno(6))}");
+  println("e8=${show(io.ofErrno(8))}");
+  println("e20=${show(io.ofErrno(20))}");
+  println("e29=${show(io.ofErrno(29))}");
+  println("e31=${show(io.ofErrno(31))}");
+  println("e44=${show(io.ofErrno(44))}");
+  println("e54=${show(io.ofErrno(54))}");
+
+  // The fall-through: an errno the table does not name — EPERM 63,
+  // EINVAL 28, or anything unmapped — lands in Other carrying the raw
+  // number, never in a named variant.
+  println("e63=${show(io.ofErrno(63))}");
+  println("e28=${show(io.ofErrno(28))}");
+  println("e999=${show(io.ofErrno(999))}");
+
+  // The display twins: Io and Other share the short text, and errPos
+  // answers each one's own payload — the two records are told apart by
+  // the match, never by the message.
+  let twinA = io.IoError.Io(9);
+  let twinB = io.IoError.Other(9);
+  println(
+    "twins=${io.errMsg(twinA)}==${io.errMsg(twinB)} @${io.errPos(twinA)}==@${io.errPos(twinB)}",
+  );
+  0
+}

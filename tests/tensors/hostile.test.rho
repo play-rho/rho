@@ -32,10 +32,8 @@ fn handleOf[T: protocol.Cell](cells: Array[T.Store], shape: Array[i32]) -> array
     acc *= shape[w];
     w -= 1;
   }
-  let mut k = 0;
-  while k < shape.len() {
+  for k in 0..shape.len() {
     h.shapeInline[k] = shape[k];
-    k += 1;
   }
   return h;
 }
@@ -50,10 +48,8 @@ fn validFile() -> Bytes {
 
 fn copyOf(src: Bytes) -> Bytes {
   let mut out = Bytes.new(src.len(), 0byte);
-  let mut i = 0;
-  while i < src.len() {
+  for i in 0..src.len() {
     out[i] = src[i] as i32;
-    i += 1;
   }
   return out;
 }
@@ -90,10 +86,8 @@ fn reseal(mut data: Bytes) -> Bytes {
 
 fn truncated(src: Bytes, n: i32) -> Bytes {
   let mut out = Bytes.new(n, 0byte);
-  let mut i = 0;
-  while i < n {
+  for i in 0..n {
     out[i] = src[i] as i32;
-    i += 1;
   }
   return out;
 }
@@ -152,8 +146,7 @@ fn main() -> i32 {
   });
 
   // -- the magic ----------------------------------------------------------
-  let mut k = 0;
-  while k < 8 {
+  for k in 0..8 {
     let bad = patch(copyOf(good), k, good[k] as i32 + 1 & 0xFF);
     expectErr(s, "magic byte ${k} flipped", bad, fn(e: tensors.TensorsErr) -> bool {
       match e {
@@ -161,7 +154,6 @@ fn main() -> i32 {
         _ => return false,
       }
     });
-    k += 1;
   }
 
   // -- the version names both numbers -------------------------------------
@@ -411,9 +403,8 @@ fn main() -> i32 {
   }
 
   // -- a reader never traps: every single-byte flip, honestly resealed ----
-  let mut i = 0;
   let mut answers = 0;
-  while i < good.len() {
+  for i in 0..good.len() {
     let flipped = reseal(patch(copyOf(good), i, good[i] as i32 + 1 & 0xFF));
     match tensors.readTensor[f64](flipped) {
       Ok(_) => {
@@ -439,23 +430,19 @@ fn main() -> i32 {
         answers += 1;
       },
     }
-    i += 1;
   }
   s.isTrue("every flip answers without trapping", answers == good.len() * 3);
   let mut seed: i64 = 88172645463325252;
-  let mut r = 0;
   let mut corrupted = 0;
-  while r < 64 {
+  for r in 0..64 {
     let buf = copyOf(good);
-    let mut hits = 0;
-    while hits < 4 {
+    for hits in 0..4 {
       seed = seed ^ seed << 13;
       seed = seed ^ seed >> 7;
       seed = seed ^ seed << 17;
       let at = ((seed >> 8 & 0x7FFFFFFF) % good.len() as i64) as i32;
       let vv = (seed >> 40 & 0xFF) as i32;
       let _ = patch(buf, at, vv);
-      hits += 1;
     }
     let sealed = reseal(buf);
     match tensors.readTensor[f64](sealed) {
@@ -474,7 +461,6 @@ fn main() -> i32 {
         corrupted += 1;
       },
     }
-    r += 1;
   }
   s.isTrue("every seeded corruption answers without trapping", corrupted == 128);
 
@@ -525,10 +511,8 @@ fn rankNineFile() -> Bytes {
   out[16] = 1;
   out[20] = 1;
   out[21] = 107;
-  let mut i = 0;
-  while i < 107 {
+  for i in 0..107 {
     out[29 + i] = body[i] as i32;
-    i += 1;
   }
   return reseal(out);
 }

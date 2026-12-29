@@ -6,10 +6,14 @@
 // forward-then-inverse round trip returns the input within the record's
 // stated bound (1e-12 relative for complex128, 1e-5 for complex64) at
 // every 2/3/5-smooth length up to 300, and so does the real transform's
-// inverse round trip at every even supported length; one plan serves
-// many transforms with identical answers; the plan cache builds once
-// per key, answers identically across calls, and its cached transforms
-// agree with the plan-spelled ones; the unsupported lengths answer
+// inverse round trip at every even supported length; the real f32 plans
+// answer the hand-computed small DFTs exactly to the row's rounding
+// (1e-4 absolute on magnitudes of 10, the f64 pins' relative width) and
+// their cached transforms round trip within the row's 1e-5 band; one
+// plan serves many transforms with identical answers; the plan cache
+// builds once per key, answers identically across calls, and its cached
+// transforms agree with the plan-spelled ones (the f32 real cache
+// beside the f64 complex one); the unsupported lengths answer
 // `NdError.UnsupportedLength` naming the length, never a trap; the
 // committed exact tables and the arbitrary-precision references are the
 // tools leg's (tools/fft.test.mjs), the round trips and the refusals
@@ -70,8 +74,7 @@ fn roundTripErr128(got: Slice[complex.Complex128], want: Slice[complex.Complex12
 fn roundTripErr64(got: Slice[complex.Complex64], want: Slice[complex.Complex64]) -> f64 {
   let mut worst = 0.0;
   let mut scale = 1e-300;
-  let mut i = 0;
-  while i < want.len() {
+  for i in 0..want.len() {
     let dr = got[i].re as f64 - want[i].re as f64;
     let di = got[i].im as f64 - want[i].im as f64;
     let d = math.hypot(dr, di);
@@ -82,7 +85,6 @@ fn roundTripErr64(got: Slice[complex.Complex64], want: Slice[complex.Complex64])
     if mag > scale {
       scale = mag;
     }
-    i += 1;
   }
   worst / scale
 }
@@ -157,10 +159,8 @@ fn main() -> i32 {
       n,
       complex.Complex128 { re: 0.0, im: 0.0 },
     );
-    let mut j = 0;
-    while j < n {
+    for j in 0..n {
       saved[j] = data[j];
-      j += 1;
     }
     let fwd = match fft.planC128(n, false) {
       Ok(p) => p,
@@ -194,10 +194,8 @@ fn main() -> i32 {
   for n in lens64 {
     let data = seedComplex64(n);
     let mut saved: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
-    let mut j = 0;
-    while j < n {
+    for j in 0..n {
       saved[j] = data[j];
-      j += 1;
     }
     let fwd = match fft.planC64(n, false) {
       Ok(p) => p,
@@ -258,10 +256,8 @@ fn main() -> i32 {
   let mut worstR = 0.0;
   for n in rlens {
     let mut x: Array[f64] = Array.new(n, 0.0);
-    let mut i = 0;
-    while i < n {
+    for i in 0..n {
       x[i] = 0.5 + (i * 7 % 17) as f64 * 0.25;
-      i += 1;
     }
     let fwd = match fft.planR64(n, false) {
       Ok(p) => p,
@@ -293,8 +289,7 @@ fn main() -> i32 {
     };
     let mut worstCell = 0.0;
     let mut scale = 1e-300;
-    let mut k = 0;
-    while k < n {
+    for k in 0..n {
       let d = (back[k] - x[k]).abs();
       if d > worstCell {
         worstCell = d;
@@ -303,7 +298,6 @@ fn main() -> i32 {
       if mag > scale {
         scale = mag;
       }
-      k += 1;
     }
     let err = worstCell / scale;
     if err > worstR {
@@ -316,10 +310,8 @@ fn main() -> i32 {
   let mut worstR32 = 0.0;
   for n in [2, 6, 10, 16, 32, 64, 128, 300] {
     let mut x: Array[f32] = Array.new(n, 0.0);
-    let mut i = 0;
-    while i < n {
+    for i in 0..n {
       x[i] = 0.5f32 + (i * 7 % 17) as f32 * 0.25f32;
-      i += 1;
     }
     let fwd = match fft.planR32(n, false) {
       Ok(p) => p,
@@ -351,8 +343,7 @@ fn main() -> i32 {
     };
     let mut worstCell = 0.0;
     let mut scale = 1e-300;
-    let mut k = 0;
-    while k < n {
+    for k in 0..n {
       let d = (back[k] - x[k]).abs() as f64;
       if d > worstCell {
         worstCell = d;
@@ -361,7 +352,6 @@ fn main() -> i32 {
       if mag > scale {
         scale = mag;
       }
-      k += 1;
     }
     let err = worstCell / scale;
     if err > worstR32 {
@@ -370,6 +360,67 @@ fn main() -> i32 {
     s.isTrue("the real f32 round trip holds 1e-5 (n = ${n})", err <= 1e-5);
   }
   s.isTrue("the real f32 round trips' worst error stays an order under the bound", worstR32 < 1e-6);
+
+  // ---------------------------------------- the real f32 answers by hand --
+  // rfft32's half spectrum against the hand-computed small DFTs: the
+  // ramp [1,2,3,4] answers [10, -2+2i, -2], the cosine tone
+  // [1,0,-1,0] answers [0, 2, 0], the two-sample [3,1] answers [4, 2].
+  // The f32 bins read against a 1e-4 absolute band on magnitudes of 10 —
+  // the row's own rounding at the f64 pins' relative width.
+  let cache32 = fft.newCache();
+  let ramp: Array[f32] = [1.0, 2.0, 3.0, 4.0];
+  let rampZ = match fft.rfft32(cache32, ramp) {
+    Ok(z) => z,
+    Err(_) => {
+      s.isTrue("the f32 ramp transform ran", false);
+      return s.exitCode();
+    },
+  };
+  s.eq("the f32 ramp's DC bin", 10.0, rampZ[0].re as f64);
+  s.eq("the f32 ramp's DC imaginary part", 0.0, rampZ[0].im as f64);
+  s.isTrue("the f32 ramp's bin 1 real", (rampZ[1].re as f64 - -2.0).abs() <= 1e-4);
+  s.isTrue("the f32 ramp's bin 1 imaginary", (rampZ[1].im as f64 - 2.0).abs() <= 1e-4);
+  s.isTrue("the f32 ramp's Nyquist bin real", (rampZ[2].re as f64 - -2.0).abs() <= 1e-4);
+  s.isTrue("the f32 ramp's Nyquist bin imaginary", rampZ[2].im as f64.abs() <= 1e-4);
+  let tone: Array[f32] = [1.0, 0.0, -1.0, 0.0];
+  let toneZ = match fft.rfft32(cache32, tone) {
+    Ok(z) => z,
+    Err(_) => {
+      s.isTrue("the f32 tone transform ran", false);
+      return s.exitCode();
+    },
+  };
+  s.isTrue("the f32 tone's DC bin", toneZ[0].re as f64.abs() <= 1e-4);
+  s.isTrue("the f32 tone's bin 1", (toneZ[1].re as f64 - 2.0).abs() <= 1e-4);
+  s.eq("the f32 tone's bin 1 imaginary part", 0.0, toneZ[1].im as f64);
+  s.isTrue("the f32 tone's Nyquist bin", toneZ[2].re as f64.abs() <= 1e-4);
+  let two: Array[f32] = [3.0, 1.0];
+  let twoZ = match fft.rfft32(cache32, two) {
+    Ok(z) => z,
+    Err(_) => {
+      s.isTrue("the f32 two-sample transform ran", false);
+      return s.exitCode();
+    },
+  };
+  s.eq("the f32 two-sample DC bin", 4.0, twoZ[0].re as f64);
+  s.eq("the f32 two-sample bin 1", 2.0, twoZ[1].re as f64);
+  // The inverse bins rebuild the samples: irfft32(rfft32(x)) answers x
+  // within the row's 1e-5 relative band.
+  let rampBack = match fft.irfft32(cache32, rampZ) {
+    Ok(v) => v,
+    Err(_) => {
+      s.isTrue("the f32 inverse ran", false);
+      return s.exitCode();
+    },
+  };
+  let mut worst32Back = 0.0;
+  for i in 0..4 {
+    let d = (rampBack[i] as f64 - ramp[i] as f64).abs();
+    if d > worst32Back {
+      worst32Back = d;
+    }
+  }
+  s.isTrue("the cached f32 round trip returns the samples", worst32Back / 4.0 <= 1e-5);
 
   // ----------------------------------------------------- the plan reuse --
   // One plan serves many transforms; the answers are identical call to
@@ -438,10 +489,8 @@ fn main() -> i32 {
   };
   fft.transformC128(inv24, b);
   let mut inverseSame = true;
-  let mut i = 0;
-  while i < 24 {
+  for i in 0..24 {
     inverseSame = inverseSame && a[i] == b[i];
-    i += 1;
   }
   s.isTrue("the cache's inverse direction is its own key", inverseSame);
   let samples4: Array[f64] = [1.0, 2.0, 3.0, 4.0];
@@ -470,6 +519,55 @@ fn main() -> i32 {
   s.isTrue(
     "the cached real round trip returns the samples",
     samples[0] == 1.0 && samples[3] == 4.0,
+  );
+  // The f32 cache keys the same way: a second transform through one
+  // cache answers the first bit for bit, and the cached answer equals
+  // the plan-spelled transform bit for bit.
+  let f32Cache = fft.newCache();
+  let rA: Array[f32] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
+  let rB: Array[f32] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
+  let zA = match fft.rfft32(f32Cache, rA) {
+    Ok(z) => z,
+    Err(_) => {
+      s.isTrue("the cached f32 forward ran", false);
+      return s.exitCode();
+    },
+  };
+  let zB = match fft.rfft32(f32Cache, rB) {
+    Ok(z) => z,
+    Err(_) => {
+      s.isTrue("the cached f32 forward ran twice", false);
+      return s.exitCode();
+    },
+  };
+  let mut same32 = true;
+  for i in 0..zA.len() {
+    same32 = same32 && zA[i].re == zB[i].re && zA[i].im == zB[i].im;
+  }
+  s.isTrue("the cached f32 forward answers identically", same32);
+  let plan32 = match fft.planR32(8, false) {
+    Ok(p) => p,
+    Err(_) => {
+      s.isTrue("the f32 reference plan built", false);
+      return s.exitCode();
+    },
+  };
+  let zDirect = match fft.forwardR32(plan32, rA) {
+    Ok(z) => z,
+    Err(_) => {
+      s.isTrue("the plan-spelled f32 forward ran", false);
+      return s.exitCode();
+    },
+  };
+  let mut cacheMatches32 = zA.len() == zDirect.len();
+  let mut i = 0;
+  while i < zA.len() && i < zDirect.len() {
+    cacheMatches32 = cacheMatches32 && zA[i].re == zDirect[i].re && zA[i].im == zDirect[i].im;
+    i += 1;
+  }
+  s.isTrue(
+    "the cached f32 transform equals the plan-spelled transform bit for bit",
+    cacheMatches32,
   );
 
   // ------------------------------------------------- the typed refusals --
@@ -534,6 +632,25 @@ fn main() -> i32 {
     Err(_) => {},
   }
   s.eq("the unsupported lengths refuse by name", 8, refusals);
+  // The cached real f32 transforms refuse through the same names: the
+  // odd sample length names itself, the inverse's length is the sample
+  // length its bins rebuild.
+  let odd32: Array[f32] = [1.0, 2.0, 3.0, 4.0, 5.0];
+  match fft.rfft32(fft.newCache(), odd32) {
+    Err(storage.NdError.UnsupportedLength(bad)) => {
+      s.eq("the cached f32 forward names the odd length", 5, bad);
+    },
+    Ok(_) => s.isTrue("the cached f32 odd forward refuses", false),
+    Err(_) => s.isTrue("the cached f32 odd forward: wrong variant", false),
+  }
+  let sevenBins: Array[complex.Complex64] = Array.new(8, complex.Complex64 { re: 0.0, im: 0.0 });
+  match fft.irfft32(fft.newCache(), sevenBins) {
+    Err(storage.NdError.UnsupportedLength(bad)) => {
+      s.eq("the cached f32 inverse names the unsupported half length", 7, bad);
+    },
+    Ok(_) => s.isTrue("the cached f32 odd inverse refuses", false),
+    Err(_) => s.isTrue("the cached f32 odd inverse: wrong variant", false),
+  }
   let short: Array[complex.Complex128] = Array.new(2, complex.Complex128 { re: 0.0, im: 0.0 });
   let plan16 = match fft.planC128(16, false) {
     Ok(p) => p,

@@ -81,10 +81,17 @@ class Connection {
         "error",
         () => {
           clearTimeout(timer);
+          this.discardPending("the DevTools connection failed");
           reject(new Error("the DevTools connection failed"));
         },
         { once: true },
       );
+    });
+    // A socket that dies rejects everything in flight: the replies are
+    // never coming, and the site suite's harness (the pattern this copy
+    // is kept in step with) names the death the same way.
+    this.socket.addEventListener("close", () => {
+      this.discardPending("the DevTools socket closed");
     });
     this.socket.addEventListener("message", (event) => {
       const message = JSON.parse(String(event.data));
@@ -97,6 +104,14 @@ class Connection {
       }
       for (const listener of this.listeners) listener(message);
     });
+  }
+
+  /** Every request in flight is owed a reply the browser will never send
+   * now — reject them so their awaits name the death instead of hanging
+   * until their deadline. */
+  discardPending(reason) {
+    for (const waiter of this.pending.values()) waiter.reject(new Error(reason));
+    this.pending.clear();
   }
 
   static async connect(url) {

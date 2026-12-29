@@ -190,8 +190,74 @@ fn main() -> i32 {
         Ok(again) => println("round trip ${again == file}"),
         Err(e) => println("write refused ${midi.errMsg(e)}"),
       }
+      // The builder path: the same events carried delta-and-kind into
+      // fresh tracks re-spell their channel voices at full status — the
+      // recording's two running-status bodies grow a byte each, so the
+      // built file is exactly two bytes longer — and it reads back to
+      // the same container.
+      let mut built = midi.newFile(smfFile.format(), smfFile.division());
+      let mut ti = 0;
+      while ti < smfFile.trackCount() {
+        let src = smfFile.tracks()[ti];
+        let mut t = midi.track();
+        let mut ei = 0;
+        while ei < src.len() {
+          let e = src.events()[ei];
+          let _ = t.push(e.delta(), e.kind());
+          ei += 1;
+        }
+        built.addTrack(t);
+        ti += 1;
+      }
+      match built.write() {
+        Ok(b) => {
+          println("builtGrows=${b.len() == file.len() + 2}");
+          match midi.read(b) {
+            Ok(rb) => println("builtRead=${rb.format() == smfFile.format() && rb.division() == smfFile.division() && rb.trackCount() == smfFile.trackCount()}"),
+            Err(e) => println("builtRead refused ${midi.errMsg(e)}"),
+          }
+        },
+        Err(e) => println("built refused ${midi.errMsg(e)}"),
+      }
     },
     Err(e) => println("read refused ${midi.errMsg(e)} at ${midi.errPos(e)}"),
+  }
+
+  // The meta constructors' byte spellings, each at its documented
+  // framing — the module's own doc example, compiled and run: the tempo's
+  // three big-endian bytes, the track name's UTF-8, the empty end-of-track.
+  let mut mt = midi.track();
+  let _ = mt.push(0, midi.metaTempo(500000));
+  println("tempo ${hex.encode(mt.events()[0].bytes(), false)}");
+  let mut nt = midi.track();
+  let _ = nt.push(0, midi.metaTrackName("ab"));
+  let _ = nt.push(3, midi.metaEndOfTrack());
+  println("name ${hex.encode(nt.events()[0].bytes(), false)} eot ${hex.encode(nt.events()[1].bytes(), false)}");
+  // The builder's bound: a delta past the 28-bit varint refuses at the
+  // push, the boundary delta itself does not.
+  let mut bt = midi.track();
+  let big = match bt.push(1 << 28, midi.metaEndOfTrack()) {
+    Ok(_) => "ok",
+    Err(_) => "err",
+  };
+  let edge = match bt.push(268435455, midi.metaEndOfTrack()) {
+    Ok(_) => "ok",
+    Err(_) => "err",
+  };
+  println("pushBound=${big} pushEdge=${edge}");
+  // The from-scratch container: one track of the three metas, the whole
+  // file spelled from the constructors, byte-exact against the
+  // hand-spelled framing (MThd 6, format 0, one track, division 96;
+  // MTrk 17 = 7 + 6 + 4).
+  let mut solo = midi.newFile(0, 96);
+  let mut st = midi.track();
+  let _ = st.push(0, midi.metaTempo(500000));
+  let _ = st.push(30, midi.metaTrackName("ab"));
+  let _ = st.push(3, midi.metaEndOfTrack());
+  solo.addTrack(st);
+  match solo.write() {
+    Ok(b) => println("solo=${hex.encode(b, false) == "4d546864000000060000000100604d54726b0000001100ff510307a1201eff0302616203ff2f00"}"),
+    Err(e) => println("solo refused ${midi.errMsg(e)}"),
   }
   0
 }

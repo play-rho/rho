@@ -103,11 +103,31 @@ return class extends Base {
    */
   isObservingReadCall(recvType: RhoType, methodName: string): boolean {
     if (recvType.kind === "array" || recvType.kind === "bytes") {
-      return this.isObservingReadMethod(recvType.kind, methodName);
+      if (this.isObservingReadMethod(recvType.kind, methodName)) return true;
     }
     if (recvType.kind === "struct") {
       const sig = this.methods.get(typeName(recvType))?.get(methodName);
       return sig !== undefined && sig.mutSelf !== true;
+    }
+    // A builtin container's ext method joins the same law: a non-mut ext
+    // method reads — its receiver enters as an immutable borrow, and the
+    // body's mutator calls refuse on that immutable place, so the call can
+    // neither rewrite nor reallocate the region the live view borrows. A
+    // `mut self` ext method stays out (it is a write, the same law a
+    // builtin mutator obeys under a live view).
+    if (
+      recvType.kind === "array" ||
+      recvType.kind === "map" ||
+      recvType.kind === "set" ||
+      recvType.kind === "bytes"
+    ) {
+      const sig = this.methods.get(typeName(recvType))?.get(methodName);
+      if (sig !== undefined) return sig.mutSelf !== true;
+      const inst = this.builtinExtInstanceOf(recvType);
+      for (const ext of inst !== undefined ? this.extImpls.get(inst.base) ?? [] : []) {
+        const method = ext.methods.find((m) => m.name === methodName);
+        if (method !== undefined) return method.params[0]?.mutSelf !== true;
+      }
     }
     return false;
   }
@@ -475,6 +495,17 @@ return class extends Base {
     // the one the early gate carried: the receiver's type fixes every
     // parameter, and the list misfits (E0226).
     if (expr.typeArgs !== undefined && (recvType.kind === "struct" || recvType.kind === "enum")) {
+      const template = this.findMethodTemplate(recvType, methodName, this.typeArgsSpan(expr));
+      if (template !== undefined) {
+        return this.materializeGenericMethodCall(expr, callee, recvType, template, expected);
+      }
+    }
+    // The builtin containers' ext surface joins the same early probe: an
+    // explicit type argument list on an ext method with parameters of its
+    // own (`xs.map[U](...)`) resolves before the builtin dispatch's
+    // no-type-arguments refusal can answer — the ext method IS a method
+    // with parameters of its own, the one case the law names.
+    if (expr.typeArgs !== undefined && (recvType.kind === "array" || recvType.kind === "map" || recvType.kind === "set")) {
       const template = this.findMethodTemplate(recvType, methodName, this.typeArgsSpan(expr));
       if (template !== undefined) {
         return this.materializeGenericMethodCall(expr, callee, recvType, template, expected);
@@ -1616,6 +1647,25 @@ return class extends Base {
       if (sig === undefined) {
         sig = this.instantiateExtMethod(recvType, methodName, callee.fieldSpan);
       }
+    }
+    // The builtin containers' ext surface, same order law: the builtin
+    // vocabulary answered above (its dispatch ran first), the methods
+    // table missed, so a registered ext method of an Array/Map/Set/Bytes
+    // receiver resolves here. A method with type parameters of its own
+    // probes FIRST (the same shape law the user surface rides: the eager
+    // table caches the last materialization, and a second call binding
+    // different type arguments must resolve fresh); the per-instance
+    // walk answers the plain methods. Bytes' concrete ext methods
+    // registered eagerly and answered at the `methods.get` above, so
+    // these probes only read the generic targets' ext blocks.
+    if (sig === undefined && (recvType.kind === "array" || recvType.kind === "map" || recvType.kind === "set")) {
+      const extTemplate = this.findMethodTemplate(recvType, methodName, callee.fieldSpan);
+      if (extTemplate !== undefined) {
+        return this.materializeGenericMethodCall(expr, callee, recvType, extTemplate, expected);
+      }
+    }
+    if (sig === undefined) {
+      sig = this.instantiateBuiltinExtMethod(recvType, methodName, callee.fieldSpan);
     }
     if (sig === undefined) {
       // The operator traits' primitive half: `x.add(y)` on an i32 resolves

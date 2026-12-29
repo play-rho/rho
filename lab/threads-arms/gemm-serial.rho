@@ -1,0 +1,65 @@
+// Lab harness source (lab/threads-arms/run.mjs compiles and drives it):
+// the GEMM family's plain-build serial twin — heap arrays, the kernels
+// library's own matmulInto over the same LCG words the threads module's
+// spans carry, one checksum line. This is the engine-parity leg's
+// module: the V8 rows time main(); the wasmtime rows subtract the
+// two-pass spawn wall and hold the same line.
+import "kernels/gemm";
+import "kernels/vector";
+
+fn t() -> i32 {
+  192
+}
+
+fn reps() -> i32 {
+  8
+}
+
+fn kdim() -> i32 {
+  64
+}
+
+fn main() -> i32 {
+  let m = t();
+  let kk = kdim();
+  let n = t();
+  let reps = reps();
+  let mut ha: Array[f64] = Array.new(m * kk, 0.0);
+  let mut hb: Array[f64] = Array.new(kk * n, 0.0);
+  let mut hout: Array[f64] = Array.new(m * n, 0.0);
+  let one: f64 = 1.0;
+  let scale: f64 = one / 8388608.0;
+  let half: f64 = one / 2.0;
+  let mut state: i32 = 123456789;
+  let mut stateB: i32 = 765432109;
+  let mut i = 0;
+  while i < m * kk {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    ha[i] = u as f64 * scale - half;
+    i += 1;
+  }
+  i = 0;
+  while i < kk * n {
+    stateB = stateB * 1664525 + 1013904223;
+    let u = stateB >> 8 & 16777215;
+    hb[i] = u as f64 * scale - half;
+    i += 1;
+  }
+  let mut r = 0;
+  while r < reps {
+    match gemm.matmulInto(hout, ha, hb, m, kk, n) {
+      Ok(_) => {},
+      Err(e) => unreachable("gemm refused: ${vector.errMsg(e)}"),
+    }
+    r += 1;
+  }
+  let mut acc: i64 = 0;
+  i = 0;
+  while i < m * n {
+    acc += hout[i].toBits();
+    i += 1;
+  }
+  print("checksum ${acc}");
+  return 0;
+}

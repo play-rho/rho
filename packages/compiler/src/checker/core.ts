@@ -137,6 +137,13 @@ export interface LocalVar {
   /** Unique id, keying captures and once-only diagnostics per binding. */
   id: number;
   /**
+   * The written name, kept past the scope's pop: the diagnostics that name
+   * a root owner after its block ended still speak the binding's spelling
+   * (the live-scope probe in `nameOfLocal` answers only while the declaring
+   * scope is on the stack).
+   */
+  name?: string;
+  /**
    * True after a closure captured this struct/enum variable by move — or a
    * slice view was taken of this `Array`/`Bytes` binding (the slice's move
    * law, `movedKind` names which). The object's ownership stays where it was
@@ -606,6 +613,18 @@ export class Checker {
    * law, argument checks and capability checks all ran through it.
    */
   readonly userIndexCalls = new Map<IndexExpr, CallExpr>();
+  /**
+   * The bracket range spellings that resolved to an `Index` impl's `get`
+   * overload — the Slice-position law's overload reading: `g[a..b]` (the
+   * two-bound spelling on a type whose bracket answers a range value) and
+   * the multi-axis list `g[a..b, c..d]`. Each entry is the synthesized
+   * method call the lowerer lowers exactly as the written `get` call — the
+   * single spelling's argument is the RangeExpr the bounds spell, the
+   * list's is the `Array[Range]` value the components spell (the same
+   * argument shape the method spelling's literal reaches the overload
+   * through). Keyed by the SliceExpr / IndexExpr node the source wrote.
+   */
+  readonly userSliceIndexCalls = new Map<SliceExpr, CallExpr>();
   /**
    * The range walk's own functions (`Range__next`, the synthesized iterator
    * pull the record's range law provides): every lowering site that pulls
@@ -1361,6 +1380,8 @@ export class Checker {
     libInstantiate?: readonly string[];
     /** The link dependencies' generic items, by surface module internal name. */
     linkDepGenericItems?: ReadonlyMap<string, readonly string[]>;
+    /** The project's modules in dependency order (each after its imports; root last). */
+    implCollectionOrder?: readonly string[];
     /** The build's `[abi] canonical = "flat"` policy: the flat boundary wire carries the inline groups. */
     canonicalFlat?: boolean;
   }) {
@@ -1376,11 +1397,15 @@ export class Checker {
     this.libraryBuild = opts?.libraryBuild === true;
     this.libInstantiateKeys = opts?.libInstantiate;
     this.linkDepGenericItems = opts?.linkDepGenericItems;
+    this.implCollectionOrder = opts?.implCollectionOrder;
     this.canonicalFlat = opts?.canonicalFlat === true;
   }
 
   /** The link dependencies' generic items, by surface module internal name. */
   linkDepGenericItems: ReadonlyMap<string, readonly string[]> | undefined;
+
+  /** The project's modules in dependency order (each after its imports; root last). */
+  implCollectionOrder: readonly string[] | undefined;
 
   /** The library build's `[lib.instantiate]` keys, when the build named any. */
   libInstantiateKeys: readonly string[] | undefined;
@@ -1689,6 +1714,8 @@ export interface Checker {
   supertraitClosure(traitName: string): string[];
   isSupertraitOf(superName: string, traitName: string): boolean;
   checkPendingSupertraitImpls(): void;
+  /** The impl block's rank in the driver's dependencies-first module list (see impls.ts). */
+  implCollectionRank(decl: ImplDecl): number;
   synthesizeInheritedDefaults(decl: ImplDecl, traitDecl: TraitDecl, mangle: (name: string) => string): void;
   checkBoundsSatisfied(
     bounds: TypeParamBound[] | undefined,
@@ -1752,6 +1779,18 @@ export interface Checker {
   refuseSlicePlacement(t: RhoType, span: Span, carrier: SliceCarrier): boolean;
   refuseSliceReturnType(t: RhoType, span: Span, traitName?: string): void;
   sliceViewInfo(expr: Expr): { scope: number; roots: LocalVar[] } | undefined;
+  /**
+   * The slice-value escape law, at one slice-typed composite value crossing
+   * out of the block that owns its root (an if/else join, an `if let` join, a
+   * match join, a bare block expression's value): the value's view chain must
+   * root at bindings of the receiving scope or shallower — the block's own
+   * bindings die when the expression ends, and the view holds no reference of
+   * its own, so a deeper-rooted value borrows a region already dropped. The
+   * law refuses (E0221, the message naming the owning block, the escape and
+   * the borrow law) and answers `error` so the enclosing join stays silent.
+   * A legal value passes through unchanged.
+   */
+  refuseSliceValueEscape(expr: Expr, type: RhoType, span: Span, construct: string): RhoType;
   enforceSliceReturnLaw(value: Expr, span: Span): void;
   recordSliceCallResult(expr: CallExpr, sig: FnSignature, allArgs: Expr[], displayName?: string): void;
   ownerRootBinding(expr: Expr): LocalVar | undefined;
@@ -1780,6 +1819,8 @@ export interface Checker {
   fillEnumInstantiation(decl: EnumDecl, target: EnumType, bindings: Map<string, RhoType>): void;
   instantiateGenericMethod(instance: StructType | EnumType, methodName: string, span: Span): FnSignature | undefined;
   instantiateExtMethod(instance: StructType | EnumType, methodName: string, span: Span): FnSignature | undefined;
+  instantiateBuiltinExtMethod(instance: RhoType, methodName: string, span: Span): FnSignature | undefined;
+  builtinExtInstanceOf(instance: RhoType): { base: string; args: RhoType[] } | undefined;
   matchingGenericImpls(base: string, args: RhoType[], constArgs?: (ConstArgValue | undefined)[]): GenericImplEntry[];
   declaringEntries(entries: GenericImplEntry[], methodName: string, span: Span, base: string): GenericImplEntry[];
   genericParamsOf(base: string): string[];
@@ -1791,7 +1832,7 @@ export interface Checker {
   /** A generic method found with its own type parameters still open: the
    * call site infers them from its arguments, then materializes. */
   findMethodTemplate(
-    instance: StructType | EnumType,
+    instance: RhoType,
     methodName: string,
     span: Span,
   ): MethodTemplate | undefined;

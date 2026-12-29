@@ -79,9 +79,9 @@
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc --noEmit",
-    "test": "node --test dist/test/*.test.js",
-    "test:fast": "node --test $(ls dist/test/*.test.js | grep -v stack-safety)",
-    "test:soak": "node --test dist/test/stack-safety.test.js",
+    "test": "NODE_OPTIONS=--max-old-space-size=8192 node --test dist/test/*.test.js",
+    "test:fast": "NODE_OPTIONS=--max-old-space-size=8192 node --test $(ls dist/test/*.test.js | grep -v stack-safety)",
+    "test:soak": "NODE_OPTIONS=--max-old-space-size=8192 node --test dist/test/stack-safety.test.js",
     "clean": "rm -rf dist tsconfig.tsbuildinfo",
     "prepack": "pnpm --filter @play-rho/compiler... run build"
   }

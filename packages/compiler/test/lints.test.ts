@@ -1109,6 +1109,109 @@ describe("W0203 redundant-widening-cast", () => {
       JSON.stringify(result.diagnostics),
     );
   });
+
+  it("the cast and the inserted widening lower identically and answer identically", async () => {
+    // The lint's mechanical fix removes a written widening cast on the
+    // promise that the language inserts the same widening where the value
+    // flows — so the two spellings must lower to the same instruction
+    // stream and answer the same at run time. (Their wasm bytes still
+    // differ: the emitter embeds each trace frame's and the stack-trap
+    // record's source offset, and the spellings occupy different text.
+    // Only those coordinates move; the lowering site names this in prose.)
+    // The pin strips the span metadata from the IR and compares the
+    // instruction streams, then runs both spellings and compares answers,
+    // over the widening sites (return, binding, argument, operator
+    // operand, store) and the lattice's edges (i32→i64 at both extremes,
+    // byte→i32 past the sign boundary, f32→f64).
+    const strip = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(strip);
+      if (value !== null && typeof value === "object") {
+        const out: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+          if (k === "span" || k === "site" || k === "declSpan") continue;
+          out[k] = strip(v);
+        }
+        return out;
+      }
+      return typeof value === "bigint" ? String(value) : value;
+    };
+    const normalizedIr = (source: string): string => {
+      const result = compile(source);
+      assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+      return JSON.stringify(strip(result.ir!.funcs.map((f) => ({ name: f.name, body: f.body }))));
+    };
+    const answers = async (source: string): Promise<string> => {
+      const result = compile(source);
+      assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+      const instance = await instantiateRho(result.wasm!.slice());
+      return String((instance.exports.main as () => number | bigint)());
+    };
+    const sites: [string, (v: string) => { implicit: string; explicit: string }, string[]][] = [
+      [
+        "return",
+        (v) => ({
+          implicit: `fn f(x: i32) -> i64 { x }\nfn main() -> i64 { f(${v}) }`,
+          explicit: `fn f(x: i32) -> i64 { x as i64 }\nfn main() -> i64 { f(${v}) }`,
+        }),
+        ["0", "2147483647", "-2147483648"],
+      ],
+      [
+        "let",
+        (v) => ({
+          implicit: `fn f(x: i32) -> i64 { let y: i64 = x; y }\nfn main() -> i64 { f(${v}) }`,
+          explicit: `fn f(x: i32) -> i64 { let y: i64 = x as i64; y }\nfn main() -> i64 { f(${v}) }`,
+        }),
+        ["7", "-5"],
+      ],
+      [
+        "argument",
+        (v) => ({
+          implicit: `fn g(y: i64) -> i64 { y }\nfn f(x: i32) -> i64 { g(x) }\nfn main() -> i64 { f(${v}) }`,
+          explicit: `fn g(y: i64) -> i64 { y }\nfn f(x: i32) -> i64 { g(x as i64) }\nfn main() -> i64 { f(${v}) }`,
+        }),
+        ["2147483647", "-2147483648"],
+      ],
+      [
+        "operand",
+        (v) => ({
+          implicit: `fn f(x: i32) -> i64 { x + 1i64 }\nfn main() -> i64 { f(${v}) }`,
+          explicit: `fn f(x: i32) -> i64 { x as i64 + 1i64 }\nfn main() -> i64 { f(${v}) }`,
+        }),
+        ["2147483647", "-2147483648"],
+      ],
+      [
+        "store",
+        (v) => ({
+          implicit: `fn f(x: i32) -> i64 { let mut y: i64 = 0i64; y = x; y }\nfn main() -> i64 { f(${v}) }`,
+          explicit: `fn f(x: i32) -> i64 { let mut y: i64 = 0i64; y = x as i64; y }\nfn main() -> i64 { f(${v}) }`,
+        }),
+        ["-1"],
+      ],
+      [
+        "byte widen",
+        (v) => ({
+          implicit: `fn f(b: byte) -> i32 { b }\nfn main() -> i32 { f(${v}) }`,
+          explicit: `fn f(b: byte) -> i32 { b as i32 }\nfn main() -> i32 { f(${v}) }`,
+        }),
+        ["0byte", "200byte", "255byte"],
+      ],
+      [
+        "f32 widen",
+        (v) => ({
+          implicit: `fn f(s: f32) -> f64 { s }\nfn main() -> i32 { let d = f(${v}); if d != d { 2 } else if d > 0.0 { 1 } else { 3 } }`,
+          explicit: `fn f(s: f32) -> f64 { s as f64 }\nfn main() -> i32 { let d = f(${v}); if d != d { 2 } else if d > 0.0 { 1 } else { 3 } }`,
+        }),
+        ["1.5f32", "-2.25f32"],
+      ],
+    ];
+    for (const [name, site, values] of sites) {
+      for (const v of values) {
+        const { implicit, explicit } = site(v);
+        assert.equal(normalizedIr(implicit), normalizedIr(explicit), `${name} @ ${v}: the instruction streams must match`);
+        assert.equal(await answers(implicit), await answers(explicit), `${name} @ ${v}: the answers must match`);
+      }
+    }
+  });
 });
 
 /** A minimal Option-carrying fn, for the W0211 shapes below. */

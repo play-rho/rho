@@ -86,6 +86,14 @@ return class extends Base {
       // cast under the widening (`narrow as byte` feeding an i32 slot) is a
       // wrap the slot's direct widening would skip — the same flip-back the
       // dyn upcast's evaluation applies.
+      //
+      // This hook and the written `x as T` lower to the same instruction
+      // stream — the operand into a temp, one convert into the destination —
+      // so the two spellings' modules are byte-different only where the
+      // emitter embeds source coordinates (the trace frames and the
+      // stack-budget trap record carry their site's span start), and those
+      // differ because the spellings occupy different text. No observable
+      // behavior rides the difference.
       const saved = this.check.typeOf.get(expr);
       this.check.typeOf.set(expr, widening.from);
       this.evalExpr(expr, srcTemp, completedReturns);
@@ -1060,8 +1068,10 @@ return class extends Base {
       // expected type while every statement diverged): write a default so the
       // destination slot is always initialized. The zero must match the
       // destination slot's own wasm type — wasm rejects an i32 store into an
-      // i64/f32/f64 local even in statically dead code.
-      this.emit({ k: "const", dst: dst.index, wasm: dst.wasm === "none" ? "i32" : dst.wasm, value: 0 });
+      // i64/f32/f64 local even in statically dead code — and a GROUP
+      // destination's `wasm` field is the "i32" placeholder, never a member's
+      // declared width, so `emitDeadZero` spells the zero member by member.
+      this.emitDeadZero(dst, "block.zero");
     }
     this.popScope();
   }
@@ -1109,8 +1119,9 @@ return class extends Base {
       this.intoList(elseList, () => this.lowerBranchValue(expr.elseBranch!, dst));
     } else if (dst !== undefined) {
       this.intoList(elseList, () => {
-        // Zero of the destination slot's own type (see lowerValueBlock).
-        this.emit({ k: "const", dst: dst.index, wasm: dst.wasm === "none" ? "i32" : dst.wasm, value: 0 });
+        // Zero of the destination slot's own type (see lowerValueBlock) —
+        // a group carrier's zero goes member by member (`emitDeadZero`).
+        this.emitDeadZero(dst, "if.else.zero");
       });
     }
 
@@ -1125,8 +1136,9 @@ return class extends Base {
       after();
     });
     if (block.tail === undefined && dst !== undefined) {
-      // Zero of the destination slot's own type (see lowerValueBlock).
-      this.emit({ k: "const", dst: dst.index, wasm: dst.wasm === "none" ? "i32" : dst.wasm, value: 0 });
+      // Zero of the destination slot's own type (see lowerValueBlock) —
+      // a group carrier's zero goes member by member (`emitDeadZero`).
+      this.emitDeadZero(dst, "branch.zero");
     }
     this.popScope();
   }

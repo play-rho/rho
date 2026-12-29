@@ -623,11 +623,11 @@ impl Msg {
       Msg.SysEx(payload) => {
         let mut out = Bytes.new(payload.len() + 2);
         out.push(0xF0);
-        for i in 0..payload.len() {
-          if payload[i] > 127 {
+        for i, b in payload {
+          if b > 127 {
             return Err(MidiErr.Range(i));
           }
-          out.push(payload[i]);
+          out.push(b);
         }
         out.push(0xF7);
         return Ok(out);

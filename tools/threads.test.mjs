@@ -32,7 +32,9 @@ import { diskResolver, stdScopes } from "./import-resolver.mjs";
 import { loadGateSkip } from "./load-gate.mjs";
 
 // The CLI legs compile through the proof project's declared routes; the
-// install rides the repo's node_modules.
+// install rides the repo's node_modules. The manifest declares ndarray
+// (the shared-span overlap proof), so its link installs beside std and
+// kernels — a fresh checkout's node_modules carries none of them.
 ensureStdInstall(["std", "kernels", "ndarray"]);
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
@@ -446,6 +448,12 @@ describe("std/atomic: every primitive and handle at its documented boundary", ()
       "hand=0 handW=0 gen=41 genW=4242 missed=41",
       "barrier=1,0,1 parties=1",
       "spin=1,0 spinW=1,0",
+      // The free-function i32 row: every rmw answers the old value, the
+      // cas miss answers the current cell and writes nothing, and the
+      // poll/notify pair answers on the caller's own thread.
+      "freeI32=100,105,103,100,103,102 cas=12,12 cell=500 poll=1 notify=0",
+      // The wide row's remaining free spellings (add, xchg, cas, poll).
+      "freeW2=1000,1007 cas=555,555 cell=44 poll=1",
       "",
     ].join("\n"));
   });
@@ -938,27 +946,100 @@ describe("threads tier: the ndarray handles over the shared arena", { skip: proo
   });
 });
 
-// ------------------------------------------- the range-parallel arms --
-//
-// The arms' proofs (tests/threads/kernels/: the pooled elementwise, GEMM
-// and float reduction over the shared arena). Each proof runs the pool's
-// answer against the serial answer BIT for BIT and against the heap
-// kernel's answer, reads the workers' recorded split starts off the
-// region (one output range to exactly one worker), and pins the
-// threshold gate (a below-threshold pooled call answers -1). The
-// committed sources run at two workers; the four-worker legs stage a
-// copy with the workers() const rewritten — the fir.rho size-function
-// convention, the same shape the lab harnesses rewrite — because a
-// program cannot discover its pool size at runtime. The planted-shape
-// legs stage each proof with regressed() flipped to 1: the proof's
-// worker body then runs the REGRESSED twin (the corruption the arm's
-// equality law refuses — the add where the multiply belongs, the k chain
-// run descending, per-worker partials instead of per-block) and the run
-// MUST fail nonzero with its mismatch named — the planted detector of
-// the doc-drift pattern, proving the gate fires on the arm's regression
-// classes. Every pool leg rides the load gate and the dead-run re-run
-// law like the proofs above.
-describe("threads tier: the range-parallel arms (tests/threads/kernels)", { skip: proofsLoadSkip }, () => {
+// The range-parallel arms' proofs (tests/threads/kernels/: its manifest
+// declares the threads tier AND the region size the arms' spans need, the
+// kernels and ndarray routes the arms' imports live under, and the SIMD
+// tier stays on beside the tier). The three pooled proofs demand two
+// workers — the arrival barrier sizes itself from the program's workers()
+// constant, so a bare run parks main in the driver's waitChunk forever
+// (the 120s ceiling kills it, the run failing, never hanging the suite) —
+// and ride `rho run --workers 2`, each held to its pinned verdict line:
+// the pooled answer, the serial answer and the heap kernel's answer must
+// be one answer bit for bit, and the gate must answer -1 below the arm's
+// threshold. one-worker.rho drives the worker faces directly on the main
+// instance (the one-worker split is the whole range) and runs pool-free.
+// Three rounds over every leg so a flaky verdict says so.
+describe("threads tier: the range-parallel arms' proofs (kernels)", { skip: proofsLoadSkip }, () => {
+  const kernelsDir = join(proofsDir, "kernels");
+
+  it("the elementwise axpy arm's pooled round matches the serial and heap answers bit for bit (rho run --workers 2)", (t) => {
+    for (let round = 0; round < 3; round++) {
+      const proof = runProof(["run", "--workers", "2", join(kernelsDir, "axpy-workers.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`arms axpy round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("axpypool=ok workers=2 mismatches=0 heap=match gate=serial-below"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
+
+  it("the GEMM arm's pooled rows match the heap core bit for bit at both widths, the row split recorded (rho run --workers 2)", (t) => {
+    for (let round = 0; round < 3; round++) {
+      const proof = runProof(["run", "--workers", "2", join(kernelsDir, "gemm-workers.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`arms gemm round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("gemmpool=ok workers=2 f64=f32=heap gate=serial-below split=0,80+80"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
+
+  it("the blocked reduction arm's pooled rounds fold to the heap sums bit for bit at both widths (rho run --workers 2)", (t) => {
+    for (let round = 0; round < 3; round++) {
+      const proof = runProof(["run", "--workers", "2", join(kernelsDir, "reduce-workers.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`arms reduce round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("reducepool=ok workers=2 f64=f32=heap gate=serial-below"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
+
+  it("the arms' worker faces at one worker answer the serial faces bit for bit (rho run)", (t) => {
+    for (let round = 0; round < 3; round++) {
+      const proof = runProof(["run", join(kernelsDir, "one-worker.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`arms one-worker round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("workers1=ok axpy=match sum=match gemm=match"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
+});
+
+// The arms' staged legs (the same proofs, staged). A program cannot
+// discover its pool size at runtime, so the four-worker legs stage a copy
+// with the workers() const rewritten — the fir.rho size-function
+// convention, the same shape the lab harnesses rewrite — and run it under
+// `rho run --workers 4`. The planted-shape legs stage each proof with
+// regressed() flipped to 1: the proof's worker body then runs the
+// REGRESSED twin (the corruption the arm's equality law refuses — the add
+// where the multiply belongs, the k chain run descending, per-worker
+// partials instead of per-block) and the run MUST fail nonzero with its
+// mismatch named — the planted detector of the doc-drift pattern, proving
+// the gate fires on the arm's regression classes. Every staged leg rides
+// the load gate and the dead-run re-run law like the proofs above.
+describe("threads tier: the range-parallel arms' staged legs (kernels)", { skip: proofsLoadSkip }, () => {
   const armsDir = join(proofsDir, "kernels");
   const ARMS_MANIFEST = join(armsDir, "rho.toml");
 
@@ -994,21 +1075,6 @@ describe("threads tier: the range-parallel arms (tests/threads/kernels)", { skip
     ["gemm-workers.rho", "gemmpool=ok"],
     ["reduce-workers.rho", "reducepool=ok"],
   ]) {
-    it(`${proof}: the pooled answer is the serial answer bit for bit, three rounds (rho run --workers 2)`, (t) => {
-      for (let round = 0; round < 3; round++) {
-        const proof_ = runProof(["run", "--workers", "2", join(armsDir, proof)]);
-        if (proof_.dead) {
-          t.skip(deadRunSkipReason(`${proof} round ${round}`, proof_.attempts));
-          return;
-        }
-        const run = proof_.run;
-        assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
-        assert.ok(run.stdout.includes(verdictLine), `round ${round} stdout: ${run.stdout}`);
-        assert.ok(run.stdout.includes("mismatches=0") || run.stdout.includes("f64=f32=heap"), `round ${round} stdout: ${run.stdout}`);
-        assert.ok(run.stdout.includes("gate=serial-below"), `round ${round} stdout: ${run.stdout}`);
-      }
-    });
-
     it(`${proof}: the pooled answer holds at four workers (staged, rho run --workers 4)`, (t) => {
       const stage = stageProof(join(armsDir, proof), { workers: 4 });
       try {

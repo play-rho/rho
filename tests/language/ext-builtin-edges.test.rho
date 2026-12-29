@@ -1,0 +1,100 @@
+// title: ext blocks on builtin containers — the dispatch edges the audit named
+
+import "std/test";
+
+// The builtin containers take ext blocks; this suite holds the edges the
+// compile-side pins do not run: the four families dispatch at runtime, an
+// ext method calls a sibling ext method and itself, and an ext method with
+// its own type parameter rides a builtin receiver.
+ext[K, V] Map[K, V] {
+  fn valueSum(self) -> i32 {
+    let mut acc = 0;
+    for kv in self {
+      acc += kv.1;
+    }
+    acc
+  }
+}
+
+ext[T] Set[T] {
+  fn counted(self) -> i32 {
+    let mut n = 0;
+    for _ in self {
+      n += 1;
+    }
+    n
+  }
+}
+
+ext[T] Array[T] {
+  fn triple(self) -> i32 {
+    self.twice() + self.len()
+  }
+
+  fn twice(self) -> i32 {
+    self.len() * 2
+  }
+
+  fn sumDown(self, n: i32) -> i32 {
+    if n <= 0 {
+      return 0;
+    }
+    n + self.sumDown(n - 1)
+  }
+
+  fn keyed[U](self, other: Array[U], f: (T, U) -> i32) -> i32 {
+    f(self.get(0), other.get(0))
+  }
+}
+
+ext Bytes {
+  fn tailSum(self) -> i32 {
+    let mut acc = 0;
+    let mut i = 1;
+    while i < self.len() {
+      acc += self.get(i);
+      i += 1;
+    }
+    acc
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // The Map and Set blocks: the methods dispatch after the builtin
+  // vocabulary misses, over the containers' own parameter forms.
+  let mut m = Map.new[string, i32]();
+  m.set("a", 2);
+  m.set("b", 5);
+  s.eq("the Map ext method dispatches over both parameters", 7, m.valueSum());
+  let mut st = Set.new[i32]();
+  st.add(4);
+  st.add(9);
+  s.eq("the Set ext method dispatches over its one parameter", 2, st.counted());
+
+  // The generic block's edges: a sibling ext call, a call on the same
+  // receiver inside the body, and an own-type-parameter method whose call
+  // site infers from the arguments.
+  let xs = [1, 2];
+  s.eq("the ext method calls a sibling ext method", 6, xs.triple());
+  s.eq("the ext method recurses on its own receiver", 10, xs.sumDown(4));
+  let ys = [10, 20];
+  s.eq(
+    "the own-parameter ext method infers on a builtin receiver",
+    11,
+    xs.keyed(ys, fn(a: i32, b: i32) -> i32 {
+      a + b
+    }),
+  );
+
+  // The concrete builtin block rides the same doors.
+  let mut bs = Bytes.new();
+  bs.push(5);
+  bs.push(7);
+  bs.push(9);
+  s.eq("the Bytes ext method walks the buffer's own reads", 16, bs.tailSum());
+
+  println(s.report());
+  s.exitCode()
+}

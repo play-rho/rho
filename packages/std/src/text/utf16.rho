@@ -36,8 +36,7 @@ pub struct Latin1Err {
 /// is exactly the number of UTF-16 code units the string occupies.
 pub fn utf16Units(s: string) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
-  let cs = s.chars();
-  for c in cs {
+  for c in s {
     let v = c as i32;
     if v < 0x10000 {
       out.push(v);
@@ -101,9 +100,8 @@ pub fn utf16Self(s: string) -> Result[Array[i32], Utf16Err] {
 /// (there is no Windows-1252 fallback and no replacement byte).
 pub fn latin1Encode(s: string) -> Result[Bytes, Latin1Err] {
   let mut out = Bytes.new();
-  let cs = s.chars();
-  for i in 0..cs.len() {
-    let v = cs[i] as i32;
+  for i, c in s {
+    let v = c as i32;
     if v > 0xFF {
       return Err(Latin1Err { msg: "code point above U+00FF", pos: i });
     }

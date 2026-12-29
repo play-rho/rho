@@ -65,6 +65,37 @@ ext Pt {
   }
 }
 
+// The builtin containers take ext blocks too (the target law's builtin
+// half): the block takes the container's parameter form whole, the
+// methods dispatch after the builtin vocabulary misses, and a name the
+// vocabulary owns refuses at the collection.
+ext[T] Array[T] {
+  fn zipSums(self, ys: Array[T]) -> i32 {
+    let mut acc = 0;
+    let n = if self.len() < ys.len() {
+      self.len()
+    } else {
+      ys.len()
+    };
+    let mut i = 0;
+    while i < n {
+      acc += self[i] + ys[i];
+      i += 1;
+    }
+    acc
+  }
+}
+
+ext Bytes {
+  fn headSum(self) -> i32 {
+    if self.len() > 0 {
+      self.get(0)
+    } else {
+      0
+    }
+  }
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -87,6 +118,18 @@ fn main() -> i32 {
   // A concrete-target ext beside the type's own impl.
   let p = Pt { x: 5 };
   s.eq("the concrete ext method runs beside the impl", 25, p.x2() + p.x3());
+
+  // The builtin containers' ext methods dispatch like any other: the
+  // receiver rides as the first argument, the builtin surface wins the
+  // lookup for its own names, and the ext methods answer everything else.
+  let mut nums = Array.new[i32]();
+  nums.push(1);
+  nums.push(2);
+  nums.push(3);
+  s.eq("the builtin-target ext method dispatches", 18, nums.zipSums([2, 4, 6, 8]));
+  let mut bs = Bytes.new();
+  bs.push(9);
+  s.eq("the concrete builtin ext method dispatches", 9, bs.headSum());
 
   println(s.report());
   s.exitCode()

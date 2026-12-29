@@ -275,12 +275,12 @@ function record(results, corpus) {
     notes: [
       "before-side cells past demand record the skip with the reason; the landing sizes (chain-1000/1500, literal-2000/4000) instantiate on BOTH sides and trace the pre-pool growth curve: pre-pool peak scales as width^2 (the Liftoff merge-state law), pooled peak stays at the per-step maximum",
       "literal-30000 instantiates through the pooled compiler; the pre-pool compiler's instantiate refused it with the engine's own 'local count too large' (the boundary feature-edges-audit.test.ts used to pin — moved, documented there)",
-      "the ungated control's sha256 must match across the sides; the corpus compiles every compspeed-profile entry through both dists in-process (the pool gate's byte law: every entry without a >=256-arm match or >=256-element heap literal is byte-identical — gen/match-20000, the one gated entry, changes)",
+      "the ungated control's sha256 must match across the sides; the corpus compiles every compile-speed-profile entry through both dists in-process (the pool gate's byte law: every entry without a >=256-arm match or >=256-element heap literal is byte-identical — gen/match-20000, the one gated entry, changes)",
     ],
   };
 }
 
-// The 24-entry compspeed-profile corpus, rebuilt here (the profile's own
+// The 24-entry compile-speed-profile corpus, rebuilt here (the profile's own
 // builder is not exported; this mirror is verbatim) and compiled through
 // both dists for the per-entry byte-identity witness.
 async function corpusByteIdentity() {

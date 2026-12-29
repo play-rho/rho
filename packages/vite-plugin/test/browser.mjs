@@ -44,6 +44,20 @@ export function findBrowser() {
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Every CDP request here awaits a reply the browser owes. A wedged or
+ * half-dead browser never answers, and an unbounded await hangs the leg
+ * until the runner's own wall kills it — the same wedge class the realhw
+ * harness cured at Engine matrix run 52118493214 and the site suite's
+ * harness at run 52427377433 (a silent hour inside the `after` hook's
+ * `browser.close()`). The deadline bounds every request, and a socket
+ * that dies rejects everything in flight: the longest legitimate call is
+ * a fixture build's in-page evaluate (seconds), so the bound sits far
+ * above it and far below the leg's 3600s wall — a wedge becomes a named
+ * failure under the test that asked, never a silent burn.
+ */
+const SEND_DEADLINE_MS = 300_000;
+
 /** One WebSocket to the browser; sessions address individual pages. */
 class Connection {
   constructor(url) {
@@ -52,10 +66,30 @@ class Connection {
     this.pending = new Map();
     this.listeners = new Set();
     this.open = new Promise((resolve, reject) => {
-      this.socket.addEventListener("open", resolve, { once: true });
-      this.socket.addEventListener("error", () => reject(new Error("the DevTools connection failed")), {
-        once: true,
-      });
+      const timer = setTimeout(
+        () => reject(new Error(`the DevTools socket never opened within ${SEND_DEADLINE_MS / 1000}s`)),
+        SEND_DEADLINE_MS,
+      );
+      this.socket.addEventListener(
+        "open",
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true },
+      );
+      this.socket.addEventListener(
+        "error",
+        () => {
+          clearTimeout(timer);
+          this.discardPending("the DevTools connection failed");
+          reject(new Error("the DevTools connection failed"));
+        },
+        { once: true },
+      );
+    });
+    this.socket.addEventListener("close", () => {
+      this.discardPending("the DevTools socket closed");
     });
     this.socket.addEventListener("message", (event) => {
       const message = JSON.parse(String(event.data));
@@ -68,6 +102,13 @@ class Connection {
       }
       for (const listener of this.listeners) listener(message);
     });
+  }
+
+  /** Every request in flight is owed a reply the browser will never send
+   * now — reject them so their awaits name the death instead of hanging. */
+  discardPending(reason) {
+    for (const waiter of this.pending.values()) waiter.reject(new Error(reason));
+    this.pending.clear();
   }
 
   static async connect(url) {
@@ -83,8 +124,38 @@ class Connection {
   send(method, params = {}, sessionId) {
     const id = ++this.nextId;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(
+          new Error(
+            `the DevTools request ${method} never answered within ${SEND_DEADLINE_MS / 1000}s — the browser is wedged`,
+          ),
+        );
+      }, SEND_DEADLINE_MS);
+      // The deadline must never be the handle that holds the process open:
+      // once every await has settled the file's process should exit even
+      // if a timer is still counting down to a reply nobody will send.
+      timer.unref?.();
+      this.pending.set(id, {
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
+      try {
+        this.socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+      } catch (error) {
+        // A socket that died between the last reply and this frame throws
+        // here; the close handler's rejection may still be in flight, so
+        // settle this request now and drop its waiter either way.
+        this.pending.delete(id);
+        clearTimeout(timer);
+        reject(new Error(`the DevTools request ${method} could not be sent: ${error.message}`));
+      }
     });
   }
 }
@@ -161,7 +232,14 @@ export async function launchBrowser(executable = findBrowser()) {
           clearTimeout(timer);
         }
       };
-      await connection.send("Browser.close").catch(() => undefined);
+      // The close command races the same 5s the exit checks use: the
+      // deadline above is the requests' backstop, but a close against a
+      // wedged browser must not spend it — the SIGKILL below is close's
+      // own answer, and the profile cleanup must never ride a hung send.
+      await Promise.race([
+        connection.send("Browser.close").catch(() => undefined),
+        new Promise((resolve) => setTimeout(resolve, 5000)),
+      ]);
       await raceExit(5000);
       if (child.exitCode === null) child.kill("SIGKILL");
       await raceExit(5000);
@@ -241,6 +319,9 @@ async function openPage(connection, { url }) {
       }
       throw new Error(`timed out waiting for ${expression}${lastError === undefined ? "" : ` (last error: ${lastError.message})`}`);
     },
-    close: () => connection.send("Target.closeTarget", { targetId }),
+    // Best-effort, like the site and realhw harnesses' page closes: a
+    // browser dying under this close must not fail the test that already
+    // ran — the browser-level close below is the enforced boundary.
+    close: () => connection.send("Target.closeTarget", { targetId }).catch(() => {}),
   };
 }

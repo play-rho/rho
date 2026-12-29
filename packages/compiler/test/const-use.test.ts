@@ -183,9 +183,12 @@ describe("const-at-use: the measured size pin", () => {
     // 6155 bytes — 6191 after the buffer grow-to-class cap fill joined the
     // byte-array push body this program rides (the class-fill code adds one
     // ladder pair to every growth branch, the string lever's law
-    // generalized to array buffers). Each re-materialized const round-trip
-    // (const + local.set + local.get) costs ~6-8 bytes here, so a
-    // regression that loses the fold jumps the number loudly. The program
+    // generalized to array buffers); 6161 under the structured-SSA
+    // pipeline's legalized loop spelling (-30: the substrate's condition
+    // and step rows are tighter than the old direct stores). Each
+    // re-materialized const round-trip (const + local.set + local.get)
+    // costs ~6-8 bytes here, so a regression that loses the fold jumps the
+    // number loudly. The program
     // is the luma fill loop's exact shape: one LCG state, four byte
     // channels per group, shift-amount and mask constants per channel.
     // The same program returns 7756 with live 0 on both sides (the value
@@ -236,7 +239,7 @@ describe("const-at-use: the measured size pin", () => {
     // native division; see lab/results/i64-div-strength.json), so this
     // probe's non-power-of-two constant divisors ride the plain `div_s`
     // — one instruction where the magic sequence had ten.
-    assert.equal(wasm.length, 6191);
+    assert.equal(wasm.length, 6161);
   });
 });
 
@@ -505,8 +508,11 @@ describe("set-value reposition: the measured size pin", () => {
     // drop-walk string branch, the capability list's tier recording, and
     // `__rho_trap`'s frame-budget reset — the same composition the luma
     // pin above names. The probe's non-power-of-two constant divisors
-    // ride the plain `div_s`.
-    assert.equal(wasm.length, 5834);
+    // ride the plain `div_s`. 5834 grew to 5974 under the structured-SSA
+    // pipeline's spelling (+140: the set-fill loop's condition, step and
+    // carrier rows re-spelled — the reposition itself still lands, the
+    // value pins above hold it).
+    assert.equal(wasm.length, 5974);
   });
 });
 

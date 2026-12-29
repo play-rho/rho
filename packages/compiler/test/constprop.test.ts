@@ -6,7 +6,6 @@ import { churnReading, revalidateWallPin, skipOnLoadedMachine, skipOnSaturatedMa
 
 /**
  * Constant propagation + GVN (the constprop step — the legacy MIR pass
- * today, the structured-SSA engine under `optPipeline: "oir"` as the
  * owner's 2026-12-28 move lands). The pass sits between inlining and
  * bounds-check elision, so every pin here runs the REAL pipeline:
  * `compile` + IR inspection + execution. The pins cover, per the pass's

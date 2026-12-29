@@ -59,6 +59,20 @@ export interface IrLocal {
    * analysis proves read-only above position 0).
    */
   borrowedRecv?: boolean;
+  /**
+   * The declared row a loop-header carrier row carries: the legalizer
+   * annotates every heap block-argument row whose carried slot is a user
+   * binding (never another carrier row), and the RC pass's overwrite law
+   * reads it. A store into the declared row is the binding's overwrite —
+   * the moment the value's last use names — so the carrier's held value
+   * must die THERE, not at the carrier's frame-end drop: the release-point
+   * law the spec states ("the release point is the value's LAST USE") and
+   * the drop-hook timing the 20k-chain pin holds. Without the annotation
+   * the carrier keeps the value alive past the overwrite and every hook
+   * the value's death owed fires at the frame's end, after the program
+   * moved on.
+   */
+  carrierOf?: number;
 }
 
 /**
@@ -769,6 +783,18 @@ export type IrInstr =
    * non-instrumented builds carry no marker and no extern at all.
    */
       debugStep?: number;
+      /**
+       * The step site's slot-to-row pairs (`[slot, row, ...]`), stamped by
+       * the structured-SSA conversion at the site and copied through
+       * materialization: the row each source binding's value lives in at
+       * this point of the FINAL body. The emitter spills those rows into
+       * the frame shadow block — the metadata's lowering-era slots name
+       * rows the row spread leaves stale at the first loop or join (a
+       * carried binding rides fresh block-argument rows from then on).
+       * Absent on every body the conversion never spelled (bails, where
+       * the metadata's own rows are live) and on every non-step call.
+       */
+      debugStepRows?: number[];
   /**
    * The coverage-site marker (`EmitOptions.coverage`): the lowering inserts
    * one zero-argument call stamped with the statement's slot — its ordinal

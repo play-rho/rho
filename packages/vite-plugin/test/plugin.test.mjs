@@ -164,6 +164,29 @@ describe("@play-rho/vite-plugin", () => {
     // resolves the URL the module itself carries.
     const wasmBytes = readFileSync(join(outDir, "assets", wasmAsset));
     assert.equal(sourceMappingURLSection(wasmBytes), mapAsset, "the section names the emitted map");
+
+    // The emitted map reads through the runtime's independent decoder —
+    // the cross-package contract the browser leg exercises through real
+    // DevTools: the real compiler VLQ parses into the frame table, the
+    // table is sorted and every row's source index is in range, and the
+    // translation rewrites a frame at the first mapping to the source's
+    // own first position.
+    const { parseWasmSourceMap, translateWasmStack } = await import("@play-rho/runtime");
+    const table = parseWasmSourceMap(JSON.stringify(map));
+    assert.ok(table.frames.length > 0, `the map decodes to a frame table (${table.frames.length} rows)`);
+    let prevOffset = -1;
+    for (const row of table.frames) {
+      const offset = Array.isArray(row) ? row[0] : row.offset;
+      const source = Array.isArray(row) ? row[1] : row.source;
+      assert.ok(offset > prevOffset, "the rows are in offset order");
+      assert.ok(source >= 0 && source < table.sources.length, "every source index is in range");
+      prevOffset = offset;
+    }
+    const first = table.frames[0];
+    const firstOffset = Array.isArray(first) ? first[0] : first.offset;
+    const stack = `    at f (wasm://wasm/ab12:wasm-function[1]:0x${firstOffset.toString(16)})`;
+    const translated = translateWasmStack(stack, table);
+    assert.doesNotMatch(translated, /wasm-function/, "the first mapping's frame rewrites to a .rho location");
   });
 
   it("the dev server serves the same module: ssrLoadModule answers like the build", async () => {

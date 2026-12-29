@@ -23,8 +23,12 @@ import { compileProject, instantiateRho } from "../packages/compiler/dist/src/in
 import { diskResolver, stdScopes } from "./import-resolver.mjs";
 
 // The CLI legs compile through the proof project's declared routes; the
-// install rides the repo's node_modules.
-ensureStdInstall(["std"]);
+// install rides the repo's node_modules. The proofs' manifest
+// (tests/threads/rho.toml) declares std, kernels and ndarray, and rho run
+// resolves every declared route eagerly — a missing link fails the run
+// before main's first line. The suite runs its own process on CI, so it
+// must not rely on another suite's install having landed first.
+ensureStdInstall(["std", "kernels", "ndarray"]);
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const stdDir = join(rootDir, "packages", "std");
@@ -112,6 +116,13 @@ describe("std/parallel: every function at its documented boundary", () => {
       "qlen0=true",
       "qlen1=1",
       "qhandle=true popped=true empty=true",
+      // The cancellation flag: a fresh region reads 0, the request
+      // stores 1, and there is no un-cancel.
+      "cancel0=true",
+      "cancel1=1",
+      // The free queuePop: published slots pop without parking, FIFO
+      // across two cells, the drain reads back empty.
+      "popFree=true drained=true",
       "publish=true",
       "arrived=true",
       "signaled=true",

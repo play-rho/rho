@@ -46,7 +46,7 @@ any of the three surfaces.
 | if, else if, else — branches are expressions | `if c { } else if c2 { } else { }` | `tests/syntax/if-else.rho` |
 | while — the conditional loop with break and continue | `while c { }` `break` `continue` | `tests/syntax/while.rho` |
 | for over ranges — exclusive a..b and inclusive a..=b | `for x in a..b` `for x in a..=b` | `tests/syntax/for-ranges.rho` |
-| range values — the compiler-provided Range, step, rev, len and the impl-Index bracket | `0..5` `0..=5` `r.step(2)` `r.rev()` `r.len()` `xs[r]` | `tests/syntax/range-values.rho` |
+| range values — the compiler-provided Range, step, rev, len and the impl-Index bracket | `0..5` `0..=5` `r.step(2)` `r.rev()` `r.len()` `xs[r]` `g[0..2]` `g[0..4, 0..3]` | `tests/syntax/range-values.rho` |
 | for over collections — arrays, sets, bytes, strings and map pairs | `for x in xs` `for (k, v) in map` | `tests/syntax/for-collections.rho` |
 | for i, v in items — the element's position beside the element | `for i, v in items` | `tests/syntax/for-index.rho` |
 | for a, b in xs, ys — the zip form, two sequences position-wise | `for a, b in xs, ys` | `tests/syntax/for-zip.rho` |
@@ -103,7 +103,7 @@ any of the three surfaces.
 | operator right-hand types — the ten binary traits take the right operand's type | `impl[T] Mul[f64] for Arr[T] { }` `impl[T] Mul for Arr[T] { }` `impl Mul[f64] for Reg { }` | `tests/syntax/operator-rhs.rho` |
 | const generics — const parameters, constant arguments, dimensions | `struct Mat[const R: i32, const C: i32] { }` `fn sumTo[const N: i32](xs: [f64; N]) -> f64` `eye[3, 4]()` `impl Tile[8] { }` `ext[const N: i32] Tile[N] { }` | `tests/syntax/const-generics.rho` |
 | generic methods — a method's own type parameters, partial impls, generic functions as values | `fn project[V](self, g: (U) -> V) -> View[T, V]` `impl View[T, i32] { }` `xs.project[string](g)` `trait Make { fn make[T](self, seed: T) -> T; }` `impl Make for Widget { fn make[U](self, seed: U) -> U { } }` `let f = id[i32]` | `tests/syntax/generic-methods.rho` |
-| extension methods — ext[T] List[T] adds methods to a type from any module | `ext[T] Seq[T] { }` `ext Pt { }` | `tests/syntax/ext-methods.rho` |
+| extension methods — ext[T] List[T] adds methods to a type from any module | `ext[T] Seq[T] { }` `ext Pt { }` `ext[T] Array[T] { }` `ext Bytes { }` | `tests/syntax/ext-methods.rho` |
 | inline enums — the two-layout law, an all-scalar enum stored inline | `enum E { A, B(i32) }` `match e { E.A(v) => ... }` | `tests/syntax/inline-enums.rho` |
 
 ## Collections and bytes

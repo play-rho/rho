@@ -26,6 +26,7 @@ import {
   Module,
   PathExpr,
   Pattern,
+  SliceExpr,
   StringLitExpr,
   TryExpr,
   TypeExpr,
@@ -939,6 +940,13 @@ export interface CheckResult {
    * `get` method call the lowerer lowers exactly as a written call.
    */
   userIndexCalls: Map<IndexExpr, CallExpr>;
+  /**
+   * The bracket range spellings resolved to their `impl Index` `get`
+   * overload: `g[a..b]` (SliceExpr keyed) and the multi-axis list
+   * `g[a..b, c..d]` riding `userIndexCalls` (IndexExpr keyed). The value is
+   * the synthesized `get` call the lowerer lowers as a written call.
+   */
+  userSliceIndexCalls: Map<SliceExpr, CallExpr>;
   /**
    * User index writes (`t[i] = v` / compound): the synthesized `set` method
    * call — argument list `[index, value]`, the compound form's value being

@@ -1,7 +1,8 @@
 // title: tensors — the AnyArray doors: a dtype known only at run time round-trips
 //
-// The item's law: an array round-trips through `AnyArray` (item 171) when
-// its dtype is known only at run time, and through `as[T]` when it is.
+// The erased handle's law (spec/internals/numeric-surface.md, the erased
+// handle section): an array round-trips through `AnyArray` when its dtype
+// is known only at run time, and through `as[T]` when it is.
 // The erased-handle doors carry the Dtype rows: every row the handle
 // carries round-trips bit for bit through `writeAnyTensor`/`readAnyTensor`
 // (one copy of the cells each way, the re-write byte-identical), the two
@@ -37,19 +38,17 @@ fn handleOf[T: protocol.Cell](cells: Array[T.Store], shape: Array[i32]) -> array
     acc *= shape[w];
     w -= 1;
   }
-  let mut k = 0;
-  while k < shape.len() {
+  for k in 0..shape.len() {
     h.shapeInline[k] = shape[k];
-    k += 1;
   }
   return h;
 }
 
-// The erased handle over raw cells, built directly: the container's own
-// width table spells every Dtype row, including the two complex rows the
-// erased handle's own item-171 table has not adopted yet (its byte doors
-// answer them as the ndarray lane's step; the bytes themselves already
-// agree — the same little-endian cell form the typed codec spells).
+// The erased handle over raw cells, built directly: the handle's own
+// width table carries every Dtype row now, the two complex rows included,
+// and its byte doors answer them (tests/ndarray/complex.test.rho pins the
+// widths and the bytes) — the bytes are the same little-endian cell form
+// the typed codec spells, so a handle over raw cells round-trips.
 fn anyOf(cells: Array[byte], shape: Array[i32], tag: i32) -> anyarray.AnyArray {
   let mut h = anyarray.AnyArray {
     bytes: cells,
@@ -149,10 +148,8 @@ fn shapeEq(a: Array[i32], b: Array[i32]) -> bool {
 
 fn cellsOfRange(d: Bytes, at: i32, n: i32) -> Array[byte] {
   let mut out: Array[byte] = Array.new();
-  let mut i = 0;
-  while i < n {
+  for i in 0..n {
     out.push(d[at + i]);
-    i += 1;
   }
   return out;
 }
@@ -179,10 +176,8 @@ fn payloadLen(b: Bytes) -> i32 {
 
 fn copyOf(src: Bytes) -> Bytes {
   let mut out = Bytes.new(src.len(), 0byte);
-  let mut i = 0;
-  while i < src.len() {
+  for i in 0..src.len() {
     out[i] = src[i] as i32;
-    i += 1;
   }
   return out;
 }
@@ -223,12 +218,10 @@ fn arrayEq(h: array.NdArray[f64], want: Array[f64]) -> bool {
       if got.len() != want.len() {
         return false;
       }
-      let mut i = 0;
-      while i < want.len() {
+      for i in 0..want.len() {
         if got[i] != want[i] {
           return false;
         }
-        i += 1;
       }
       return true;
     },
@@ -265,9 +258,7 @@ fn anyRoundTrips(
   };
   // The reader always answers offset 0, so the handle's own bytes are the
   // window: the row's little-endian cells, one copy out of the file. The
-  // comparison reads the buffer directly — the erased handle's own window
-  // door (`toBytes`) sizes rows by its item-171 width table, which has not
-  // adopted the complex rows yet.
+  // comparison reads the buffer directly — one read, no second copy.
   let ok = anyarray.dtype(back) == tag && shapeEq(anyarray.shape(back), shape) &&
     bytesEq(back.bytes, cells);
   s.isTrue("${label}: cells round-trip bit for bit", ok);

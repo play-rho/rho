@@ -32,6 +32,20 @@ fn build(cells: Array[f64], shape: Array[i32]) -> array.NdArray[f64] {
   }
 }
 
+/// The mask's cells in the handle's element order, as bits — the answer
+/// spell the scalar-mask pins read.
+fn maskBits(m: array.NdArray[bool]) -> string {
+  let flat = match array.toArray(m) {
+    Ok(v) => v,
+    Err(_) => return "?",
+  };
+  let mut out = "";
+  for i in 0..flat.len() {
+    out = out + if flat[i] { "1" } else { "0" };
+  }
+  return out;
+}
+
 fn fail() -> array.NdArray[f64] {
   match array.fromElements[f64]([0.0], [1]) {
     Ok(v) => v,
@@ -153,13 +167,13 @@ fn main() -> i32 {
 
   // The masks: the comparisons answer the byte mask, the logical names
   // count it.
-  let mask = match numeric.ltMask(a, b) {
+  let mask = match numeric.lt(a, b) {
     Ok(v) => v,
     Err(_) => return 1,
   };
   s.eq("mask cell", 1, if mask[0, 0] { 1 } else { 0 });
-  s.eq("anyOf", true, numeric.anyOf(mask));
-  s.eq("allOf", true, numeric.allOf(mask));
+  s.eq("any", true, numeric.any(mask));
+  s.eq("all", true, numeric.all(mask));
   s.eq("countTrue", 4, numeric.countTrue(mask));
   let picked = match numeric.select(mask, a, b) {
     Ok(v) => v,
@@ -210,6 +224,315 @@ fn main() -> i32 {
   match numeric.sumAxis(b, 5, false) {
     Ok(_) => s.isTrue("bad axis refused", false),
     Err(e) => s.eq("bad axis", 12, storage.errCode(e)),
+  }
+
+  // The axis spread rides the flat var's law: the window's own mean
+  // subtracted before the squares (population, divide by n) — never the
+  // raw squares. var([1,2,3]) is 2/3 exactly (the f64 division's own
+  // bits); stdAxis is its square root; the non-uniform window [1,1,4]
+  // spreads 2 around its mean of 2; and the axis answer equals the flat
+  // var on the same cells.
+  let ramp = match array.fromElements[f64]([1.0, 2.0, 3.0], [3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.varAxis(ramp, 0, false) {
+    Ok(v) => s.eq("varAxis([1,2,3]) = 2/3", 2.0 / 3.0, v[0]),
+    Err(_) => s.isTrue("varAxis ramp ok", false),
+  }
+  match numeric.varAxis(ramp, 0, true) {
+    Ok(v) => {
+      s.eq("varAxis keepdims rank", 1, array.rank(v));
+      let ks = array.shape(v);
+      s.eq("varAxis keepdims dim0", 1, ks[0]);
+      s.eq("varAxis keepdims = 2/3", 2.0 / 3.0, v[0]);
+    },
+    Err(_) => s.isTrue("varAxis keepdims ok", false),
+  }
+  let twoThirds = 2.0 / 3.0;
+  match numeric.stdAxis(ramp, 0, false) {
+    Ok(v) => s.isTrue("stdAxis = sqrt(2/3)", (v[0] - twoThirds.sqrt()).abs() < 1e-12),
+    Err(_) => s.isTrue("stdAxis ramp ok", false),
+  }
+  let spread = match array.fromElements[f64]([1.0, 1.0, 4.0], [3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.varAxis(spread, 0, false) {
+    Ok(v) => s.eq("varAxis([1,1,4]) = 2", 2.0, v[0]),
+    Err(_) => s.isTrue("varAxis spread ok", false),
+  }
+  match numeric.stdAxis(spread, 0, false) {
+    Ok(v) => s.isTrue("stdAxis([1,1,4]) = sqrt(2)", (v[0] - 2.0f64.sqrt()).abs() < 1e-12),
+    Err(_) => s.isTrue("stdAxis spread ok", false),
+  }
+  match numeric.var(ramp) {
+    Ok(v) => s.eq("flat var = 2/3", 2.0 / 3.0, v),
+    Err(_) => s.isTrue("flat var ok", false),
+  }
+  match numeric.varAxis(ramp, 0, false) {
+    Ok(v) => {
+      match numeric.var(ramp) {
+        Ok(f) => s.eq("varAxis answers the flat var's law", f, v[0]),
+        Err(_) => s.isTrue("varAxis-vs-var ok", false),
+      }
+    },
+    Err(_) => s.isTrue("varAxis-vs-var ramp ok", false),
+  }
+
+  // The axis argmin/argmax answer the winning axis POSITION — the flat
+  // argmin/argmax tie and NaN law spelled per window: the lowest position
+  // on a tie (first wins), the first NaN's position when the window
+  // holds one. Windows whose extreme does not sit at index 0 are the
+  // proof the selection runs at all.
+  let sel = match array.fromElements[f64]([3.0, 1.0, 2.0, 1.0, 5.0, 2.0], [2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.argminAxis(sel, 1, false) {
+    Ok(v) => {
+      s.eq("argminAxis row 0", 1.0, v[0]);
+      s.eq("argminAxis row 1", 0.0, v[1]);
+    },
+    Err(_) => s.isTrue("argminAxis ok", false),
+  }
+  match numeric.argmaxAxis(sel, 1, false) {
+    Ok(v) => {
+      s.eq("argmaxAxis row 0", 0.0, v[0]);
+      s.eq("argmaxAxis row 1", 1.0, v[1]);
+    },
+    Err(_) => s.isTrue("argmaxAxis ok", false),
+  }
+  let ties = match array.fromElements[f64]([2.0, 2.0, 2.0], [3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.argminAxis(ties, 0, false) {
+    Ok(v) => s.eq("argminAxis tie is lowest", 0.0, v[0]),
+    Err(_) => s.isTrue("argminAxis tie ok", false),
+  }
+  match numeric.argmaxAxis(ties, 0, false) {
+    Ok(v) => s.eq("argmaxAxis tie is lowest", 0.0, v[0]),
+    Err(_) => s.isTrue("argmaxAxis tie ok", false),
+  }
+  let nanWin = match array.fromElements[f64]([1.0, 0.0 / 0.0, 3.0, 1.0, 2.0, 0.0 / 0.0], [2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.argminAxis(nanWin, 1, false) {
+    Ok(v) => {
+      s.eq("argminAxis names the first NaN", 1.0, v[0]);
+      s.eq("argminAxis names the later NaN", 2.0, v[1]);
+    },
+    Err(_) => s.isTrue("argminAxis NaN ok", false),
+  }
+  match numeric.argmaxAxis(nanWin, 1, false) {
+    Ok(v) => {
+      s.eq("argmaxAxis names the first NaN", 1.0, v[0]);
+      s.eq("argmaxAxis names the later NaN", 2.0, v[1]);
+    },
+    Err(_) => s.isTrue("argmaxAxis NaN ok", false),
+  }
+  match numeric.argminAxis(sel, 1, true) {
+    Ok(v) => {
+      let asShape = array.shape(v);
+      s.eq("argminAxis keepdims dim0", 2, asShape[0]);
+      s.eq("argminAxis keepdims dim1", 1, asShape[1]);
+      s.eq("argminAxis keepdims cell", 1.0, v[0, 0]);
+    },
+    Err(_) => s.isTrue("argminAxis keepdims ok", false),
+  }
+
+  // The NaN-skipping statistics: the NaN cells drop out of the walk (the
+  // clean cells' own mean/minimum/maximum answer), an all-NaN row
+  // answers NaN — nothing averaged, nothing extreme — and a clean row
+  // answers the plain statistics' own values.
+  let nanMid = match array.fromElements[f64]([1.0, 0.0 / 0.0, 3.0], [3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.nanMean(nanMid) {
+    Ok(v) => s.eq("nanMean skips the NaN cell", 2.0, v),
+    Err(_) => s.isTrue("nanMean ok", false),
+  }
+  match numeric.nanMin(nanMid) {
+    Ok(v) => s.eq("nanMin ignores the NaN cell", 1.0, v),
+    Err(_) => s.isTrue("nanMin ok", false),
+  }
+  match numeric.nanMax(nanMid) {
+    Ok(v) => s.eq("nanMax ignores the NaN cell", 3.0, v),
+    Err(_) => s.isTrue("nanMax ok", false),
+  }
+  let allNan = match array.fromElements[f64]([0.0 / 0.0, 0.0 / 0.0], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.nanMean(allNan) {
+    Ok(v) => s.eq("nanMean all-NaN answers NaN", true, v != v),
+    Err(_) => s.isTrue("nanMean all-NaN ok", false),
+  }
+  match numeric.nanMin(allNan) {
+    Ok(v) => s.eq("nanMin all-NaN answers NaN", true, v != v),
+    Err(_) => s.isTrue("nanMin all-NaN ok", false),
+  }
+  match numeric.nanMax(allNan) {
+    Ok(v) => s.eq("nanMax all-NaN answers NaN", true, v != v),
+    Err(_) => s.isTrue("nanMax all-NaN ok", false),
+  }
+  match numeric.nanMean(ramp) {
+    Ok(v) => s.eq("nanMean clean row", 2.0, v),
+    Err(_) => s.isTrue("nanMean clean ok", false),
+  }
+
+  // The scalar comparison masks ride the handle's ELEMENT walk: over a
+  // strided view (the transpose, the flipped axis) the mask's positions
+  // follow the handle's own order, not the buffer's run. The matrix
+  // [1,2,3;4,5,6] transposes to the element sequence 1,4,2,5,3,6, so
+  // `> 2` answers 010111 there (the buffer's run would spell 001111) and
+  // the flipped rows spell 100111; the contiguous handle answers the
+  // same mask it always has.
+  let grid = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  match numeric.gtScalarMask(grid, 2.0) {
+    Ok(v) => s.eq("gtScalarMask contiguous", "001111", maskBits(v)),
+    Err(_) => s.isTrue("gtScalarMask contiguous ok", false),
+  }
+  let tg = array.transpose(grid);
+  match numeric.gtScalarMask(tg, 2.0) {
+    Ok(v) => s.eq("gtScalarMask over the transpose", "010111", maskBits(v)),
+    Err(_) => s.isTrue("gtScalarMask transpose ok", false),
+  }
+  match numeric.eqScalarMask(tg, 3.0) {
+    Ok(v) => s.eq("eqScalarMask over the transpose", "000010", maskBits(v)),
+    Err(_) => s.isTrue("eqScalarMask transpose ok", false),
+  }
+  match numeric.ltScalarMask(tg, 4.0) {
+    Ok(v) => s.eq("ltScalarMask over the transpose", "101010", maskBits(v)),
+    Err(_) => s.isTrue("ltScalarMask transpose ok", false),
+  }
+  let fl = match array.flip(grid, 1) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.gtScalarMask(fl, 2.0) {
+    Ok(v) => s.eq("gtScalarMask over the flip", "100111", maskBits(v)),
+    Err(_) => s.isTrue("gtScalarMask flip ok", false),
+  }
+
+  // The axis family is one generic body over the row: the integer row
+  // instantiates the whole surface beside f64, each answer riding the
+  // row's own compute width — the sums and products stay exact, the
+  // mean truncates through the row's division, the variance's f64 walk
+  // narrows through the row's store law, the arg positions and counts
+  // spell through the row's compute cast.
+  let ig = match array.fromElements[i32]([1, 2, 3, 4], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.sumAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 sumAxis row 0", 3, v[0]);
+      s.eq("i32 sumAxis row 1", 7, v[1]);
+    },
+    Err(_) => s.isTrue("i32 sumAxis ok", false),
+  }
+  match numeric.productAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 productAxis row 0", 2, v[0]);
+      s.eq("i32 productAxis row 1", 12, v[1]);
+    },
+    Err(_) => s.isTrue("i32 productAxis ok", false),
+  }
+  match numeric.meanAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 meanAxis row 0", 1, v[0]);
+      s.eq("i32 meanAxis row 1", 3, v[1]);
+    },
+    Err(_) => s.isTrue("i32 meanAxis ok", false),
+  }
+  match numeric.varAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 varAxis row 0", 0, v[0]);
+      s.eq("i32 varAxis row 1", 0, v[1]);
+    },
+    Err(_) => s.isTrue("i32 varAxis ok", false),
+  }
+  match numeric.stdAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 stdAxis row 0", 0, v[0]);
+      s.eq("i32 stdAxis row 1", 0, v[1]);
+    },
+    Err(_) => s.isTrue("i32 stdAxis ok", false),
+  }
+  match numeric.minAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 minAxis row 0", 1, v[0]);
+      s.eq("i32 minAxis row 1", 3, v[1]);
+    },
+    Err(_) => s.isTrue("i32 minAxis ok", false),
+  }
+  match numeric.maxAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 maxAxis row 0", 2, v[0]);
+      s.eq("i32 maxAxis row 1", 4, v[1]);
+    },
+    Err(_) => s.isTrue("i32 maxAxis ok", false),
+  }
+  match numeric.argminAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 argminAxis row 0", 0, v[0]);
+      s.eq("i32 argminAxis row 1", 0, v[1]);
+    },
+    Err(_) => s.isTrue("i32 argminAxis ok", false),
+  }
+  match numeric.argmaxAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 argmaxAxis row 0", 1, v[0]);
+      s.eq("i32 argmaxAxis row 1", 1, v[1]);
+    },
+    Err(_) => s.isTrue("i32 argmaxAxis ok", false),
+  }
+  match numeric.anyAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 anyAxis row 0", 1, v[0]);
+      s.eq("i32 anyAxis row 1", 1, v[1]);
+    },
+    Err(_) => s.isTrue("i32 anyAxis ok", false),
+  }
+  match numeric.allAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 allAxis row 0", 1, v[0]);
+      s.eq("i32 allAxis row 1", 1, v[1]);
+    },
+    Err(_) => s.isTrue("i32 allAxis ok", false),
+  }
+  match numeric.countAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 countAxis row 0", 2, v[0]);
+      s.eq("i32 countAxis row 1", 2, v[1]);
+    },
+    Err(_) => s.isTrue("i32 countAxis ok", false),
+  }
+  match numeric.meanAxis(ig, 1, true) {
+    Ok(v) => {
+      let ms = array.shape(v);
+      s.eq("i32 meanAxis keepdims rank", 2, array.rank(v));
+      s.eq("i32 meanAxis keepdims dim0", 2, ms[0]);
+      s.eq("i32 meanAxis keepdims dim1", 1, ms[1]);
+    },
+    Err(_) => s.isTrue("i32 meanAxis keepdims ok", false),
+  }
+  match numeric.sumAxis(ig, 5, false) {
+    Ok(_) => s.isTrue("i32 bad axis refused", false),
+    Err(e) => s.eq("i32 bad axis code", 12, storage.errCode(e)),
+  }
+  let emptyCells: Array[i32] = Array.new();
+  let zAxis = match array.fromElements[i32](emptyCells, [1, 0]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.sumAxis(zAxis, 1, false) {
+    Ok(_) => s.isTrue("i32 empty axis refused", false),
+    Err(e) => s.eq("i32 empty axis code", 11, storage.errCode(e)),
   }
 
   // matmul: the rank-2 core, the transposed view served by its strided
@@ -274,6 +597,78 @@ fn main() -> i32 {
     Err(_) => s.isTrue("std ok", false),
   }
 
+  // The interpolation law at the integer rows: an integer window's
+  // interpolating statistic answers the float row — the median of two
+  // cells is their exact half, never a truncation — while the exact
+  // variants answer the row's own compute.
+  let irow = match array.fromElements[i32]([1, 2], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.median(irow) {
+    Ok(v) => s.eq("integer median interpolates into the float row", 1.5, v),
+    Err(_) => s.isTrue("integer median ok", false),
+  }
+  match numeric.percentile(irow, 0.5) {
+    Ok(v) => s.eq("integer percentile answers f64", 1.5, v),
+    Err(_) => s.isTrue("integer percentile ok", false),
+  }
+  match numeric.quantile(irow, 0.25) {
+    Ok(v) => s.eq("integer quantile answers f64", 1.25, v),
+    Err(_) => s.isTrue("integer quantile ok", false),
+  }
+  match numeric.percentileMidpoint(irow, 0.5) {
+    Ok(v) => s.eq("integer midpoint answers the exact half", 1.5, v),
+    Err(_) => s.isTrue("integer midpoint ok", false),
+  }
+  match numeric.percentileLower(irow, 0.5) {
+    Ok(v) => s.eq("integer lower answers the row's compute", 1, v),
+    Err(_) => s.isTrue("integer lower ok", false),
+  }
+  match numeric.percentileHigher(irow, 0.5) {
+    Ok(v) => s.eq("integer higher answers the row's compute", 2, v),
+    Err(_) => s.isTrue("integer higher ok", false),
+  }
+  match numeric.percentileNearest(irow, 0.75) {
+    Ok(v) => s.eq("integer nearest answers the row's compute", 2, v),
+    Err(_) => s.isTrue("integer nearest ok", false),
+  }
+  let iax = match array.fromElements[i32]([1, 2, 5, 6], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.medianAxis(iax, 0, false) {
+    Ok(v) => {
+      s.eq("integer axis median answers the f64 row", 1, array.rank(v));
+      s.eq("integer axis median first column", 3.0, v[0]);
+      s.eq("integer axis median second column", 4.0, v[1]);
+    },
+    Err(_) => s.isTrue("integer axis median ok", false),
+  }
+  match numeric.medianAxis(iax, 1, true) {
+    Ok(v) => {
+      s.eq("integer axis median keepdims rank", 2, array.rank(v));
+      s.eq("integer axis median keepdims cells", 2, array.len(v));
+    },
+    Err(_) => s.isTrue("integer axis median keepdims ok", false),
+  }
+  let lrow = match array.fromElements[i64]([3, 4], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.median(lrow) {
+    Ok(v) => s.eq("i64 median interpolates into the float row", 3.5, v),
+    Err(_) => s.isTrue("i64 median ok", false),
+  }
+  let brow = match array.fromElements[byte]([2, 5], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.median(brow) {
+    Ok(v) => s.eq("byte median interpolates into the float row", 3.5, v),
+    Err(_) => s.isTrue("byte median ok", false),
+  }
+
   // astype: the narrowing and the widening cross the rows.
   let ai = match array.fromElements[i32]([1, 2], [2]) {
     Ok(x) => x,
@@ -309,6 +704,133 @@ fn main() -> i32 {
   };
   s.eq("randn reproduces", n1[0], n2[0]);
 
+  // randInt: uniform integers over lo..hi through the row's store law,
+  // one draw per cell in row-major order — a seed reproduces the buffer,
+  // every draw sits in [lo, hi), an empty or inverted range refuses
+  // BadShape, and both the f64 and the i32 rows instantiate the walk.
+  let rngI1 = random.new(42);
+  let i1 = match numeric.randInt[f64](rngI1, 1, 10, [8]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let rngI2 = random.new(42);
+  let i2 = match numeric.randInt[f64](rngI2, 1, 10, [8]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let mut randIntOk = true;
+  for k in 0..8 {
+    if i1[k] != i2[k] {
+      randIntOk = false;
+    }
+    if i1[k] < 1.0 || i1[k] >= 10.0 {
+      randIntOk = false;
+    }
+  }
+  s.isTrue("randInt reproduces and stays in [lo, hi)", randIntOk);
+  let rngI3 = random.new(42);
+  let i3 = match numeric.randInt[i32](rngI3, 1, 10, [8]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("randInt i32 row rides the same stream", i1[3], i3[3] as f64);
+  let mut i32Ok = true;
+  for k2 in 0..8 {
+    if i3[k2] < 1 || i3[k2] >= 10 {
+      i32Ok = false;
+    }
+  }
+  s.isTrue("randInt i32 row stays in [lo, hi)", i32Ok);
+  match numeric.randInt[i32](random.new(1), 5, 5, [2]) {
+    Ok(_) => s.isTrue("randInt empty range refused", false),
+    Err(storage.NdError.BadShape(axis, value)) => {
+      s.eq("randInt empty range axis", 0, axis);
+      s.eq("randInt empty range value", 5, value);
+    },
+    Err(_) => s.isTrue("randInt empty range: wrong variant", false),
+  }
+  let badShape: Array[i32] = [2, -1];
+  match numeric.randInt[i32](random.new(1), 1, 10, badShape) {
+    Ok(_) => s.isTrue("randInt negative dim refused", false),
+    Err(storage.NdError.BadShape(axis, value)) => {
+      s.eq("randInt negative dim axis", 1, axis);
+      s.eq("randInt negative dim value", -1, value);
+    },
+    Err(_) => s.isTrue("randInt negative dim: wrong variant", false),
+  }
+
+  // arange: the ascending 0..n walk at the row's own store law — the i32
+  // and f64 rows spell the same values, the width-2 byte-stored row (i16)
+  // carries them through its two-slot cells, the zero count answers the
+  // empty rank-1 array — and the typed refusals stand in for the
+  // allocator's trap: a negative count and a count whose byte run leaves
+  // i32's range both answer BadShape naming the axis and the count,
+  // before any allocation.
+  match numeric.arange[i32](4) {
+    Ok(v) => {
+      s.eq("arange i32 [0]", 0, v[0]);
+      s.eq("arange i32 [3]", 3, v[3]);
+    },
+    Err(_) => s.isTrue("arange i32 ok", false),
+  }
+  match numeric.arange[f64](4) {
+    Ok(v) => {
+      s.eq("arange f64 [0]", 0.0, v[0]);
+      s.eq("arange f64 [3]", 3.0, v[3]);
+    },
+    Err(_) => s.isTrue("arange f64 ok", false),
+  }
+  match numeric.arange[i16](3) {
+    Ok(v) => {
+      s.eq("arange i16 [0]", 0, v[0]);
+      s.eq("arange i16 [2]", 2, v[2]);
+    },
+    Err(_) => s.isTrue("arange i16 ok", false),
+  }
+  match numeric.arange[f64](0) {
+    Ok(v) => {
+      s.eq("arange zero count rank", 1, array.rank(v));
+      s.eq("arange zero count len", 0, array.len(v));
+    },
+    Err(_) => s.isTrue("arange zero count ok", false),
+  }
+  match numeric.arange[f64](-3) {
+    Ok(_) => s.isTrue("arange negative count refused", false),
+    Err(storage.NdError.BadShape(axis, value)) => {
+      s.eq("arange negative count axis", 0, axis);
+      s.eq("arange negative count value", -3, value);
+    },
+    Err(_) => s.isTrue("arange negative count: wrong variant", false),
+  }
+  match numeric.arange[f64](2147483647) {
+    Ok(_) => s.isTrue("arange f64 ceiling refused", false),
+    Err(storage.NdError.BadShape(axis, value)) => {
+      s.eq("arange f64 ceiling axis", 0, axis);
+      s.eq("arange f64 ceiling value", 2147483647, value);
+    },
+    Err(_) => s.isTrue("arange f64 ceiling: wrong variant", false),
+  }
+  match numeric.arange[i32](2147483647) {
+    Ok(_) => s.isTrue("arange i32 ceiling refused", false),
+    Err(storage.NdError.BadShape(axis, value)) => {
+      s.eq("arange i32 ceiling axis", 0, axis);
+      s.eq("arange i32 ceiling value", 2147483647, value);
+    },
+    Err(_) => s.isTrue("arange i32 ceiling: wrong variant", false),
+  }
+  match numeric.arange[f32](536870912) {
+    Ok(_) => s.isTrue("arange f32 ceiling refused", false),
+    Err(storage.NdError.BadShape(axis, value)) => {
+      s.eq("arange f32 ceiling axis", 0, axis);
+      s.eq("arange f32 ceiling value", 536870912, value);
+    },
+    Err(_) => s.isTrue("arange f32 ceiling: wrong variant", false),
+  }
+  match numeric.arange[f32](5) {
+    Ok(v) => s.eq("arange f32 under the ceiling", 4.0, v[4]),
+    Err(_) => s.isTrue("arange f32 under ceiling ok", false),
+  }
+
   // The width-2 byte-stored row: two store slots per cell end to end —
   // the construction's buffer, the bytes door's length, and the values
   // back through the typed reads.
@@ -331,6 +853,44 @@ fn main() -> i32 {
     Err(_) => return 1,
   };
   s.eq("i16 erased bytes", 4, anyarray.toBytes(e16w).len());
+
+  // The scalar-callback zip: the pair walk answers the callback per cell,
+  // and over a strided view it reads the VIEW's elements through the root
+  // slice (the old defect sliced the cells array inside the loop; the
+  // cure roots `bcw` beside `acw`, so zmix[0, 1] is 2 + transposed[0, 1]
+  // = 32, never the buffer's flat cell 20).
+  let zl = build([1.0, 2.0, 3.0, 4.0], [2, 2]);
+  let zr = build([10.0, 20.0, 30.0, 40.0], [2, 2]);
+  let zsum = match numeric.zipMap(zl, zr, fn(x, y) => x + y) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("zipMap sum", 22.0, zsum[0, 1]);
+  s.eq("zipMap sum corner", 44.0, zsum[1, 1]);
+  let zmix = match numeric.zipMap(zl, array.transpose(zr), fn(x, y) => x + y) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("zipMap strided", 32.0, zmix[0, 1]);
+  s.eq("zipMap strided corner", 44.0, zmix[1, 1]);
+
+  // The identity alias: `eye` spells the square form through the typed
+  // call — ones on the diagonal, zeros off it, at the f64 row beside the
+  // i32 row's own compute type.
+  let ident = match numeric.eye[f64](3) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("eye cells", 9, array.len(ident));
+  s.eq("eye diag", 1.0, ident[0, 0]);
+  s.eq("eye diag far", 1.0, ident[2, 2]);
+  s.eq("eye off", 0.0, ident[1, 2]);
+  let identI = match numeric.eye[i32](2) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("eye i32 diag", 1, identI[1, 1]);
+  s.eq("eye i32 off", 0, identI[0, 1]);
 
   println(s.report());
   return s.exitCode();

@@ -437,6 +437,9 @@ return class extends Base {
       case "BinaryExpr":
         return this.exprTreeMayCall(expr.left) || this.exprTreeMayCall(expr.right);
       case "SliceExpr":
+        // The overload reading (the bracket range on an `impl Index` type)
+        // synthesizes a get call: the window runs user code.
+        if (this.check.userSliceIndexCalls.has(expr)) return true;
         // Open slice bounds desugar upstream; there is no expression to walk.
         return (
           this.exprTreeMayCall(expr.object) ||
@@ -992,9 +995,34 @@ return class extends Base {
    * emitter spells no vector `const` (a vector `const` in IR would emit no
    * opcode and leave the slot's store standing on an empty stack — the
    * module refusing to validate). Unit and absent destinations need nothing.
+   *
+   * A GROUP destination (a value struct, or an inline enum) takes one zero
+   * PER MEMBER with each member's own width: the local's `wasm` field is the
+   * "i32" placeholder every group answers so generic value flow treats it as
+   * a real value, never a slot's declared type — the group's member 0 may
+   * declare f64 (a Complex128 carrier's `re`), and the placeholder's i32
+   * const stored into it is a module no engine accepts, dead code included.
+   * Every consumer of this helper zeroes a match/branch/loop carrier that
+   * the merged live paths never read (a diverging arm's carrier the RC
+   * verifier skips as unreachable), so the member zeros ride the same skip;
+   * the shape they leave behind is simply one the engines accept.
    */
   emitDeadZero(dst: IrLocal | undefined, label: string): void {
     if (dst === undefined || dst.wasm === "none") return;
+    const members = groupTypeMembers(dst.type);
+    if (members !== undefined) {
+      for (const member of members) {
+        const zero = this.emitZeroOf(member.wasm, `${label}.m${member.index}`);
+        this.emit({
+          k: "groupSet",
+          dst: dst.index,
+          member: member.index,
+          src: zero.index,
+          wasm: member.wasm,
+        });
+      }
+      return;
+    }
     if (dst.wasm === "v128") {
       const lane = this.emitZeroOf("i32", `${label}.lane`);
       this.emit({ k: "simdSplat", dst: dst.index, src: lane.index, lanes: "i8x16" });

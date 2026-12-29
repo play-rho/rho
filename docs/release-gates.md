@@ -58,6 +58,7 @@ Every entry is one of three classes, and the class decides what a red means:
 | `site` | gate | `python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 -- pnpm --filter @play-rho/site build` | The website builds from live data only: bench tables from `lab/results/baseline.json` (a stale or malformed record fails the build), the spec/style/changelog renderers, the compiled cards. Nothing ships that was not generated or tested here. |
 | `fuzz` | gate | `pnpm fuzz` | The seeded compiler fuzz (grammar generation, mutation, stress, multi-file projects) and the formatter invariants: `fmt∘fmt` idempotence and the never-lose-a-comment law. The `pnpm fuzz` script launches `node tools/fuzz.mjs` through the memory-bounded runner (`tools/memwatch.py run`, AGENTS.md's law); a runner breach is a finding to record with its seed, never a window to silently resume. |
 | `freeze` | gate | `node tools/freeze-check.mjs` | The legacy release-calm check the runner still executes: the changelog's unreleased section (`[Unreleased]`, or `[<version>] - Unreleased` once the content is settled under its one version name) free of breaking entries (the `### Breaking` subsections) for 14 consecutive days — read from the changelog's own git history, so a shallow checkout cannot pass it — and the syntax index green (`node --test tools/syntax-index.test.mjs`). Its third leg is `node tools/release-gate.mjs` green. This 14-day rule predates the current open release scope: it is not a committed 0.1.0 or 1.0 freeze policy, and the gate should be reviewed with the first real release decision rather than treated as a settled version law. |
+| `numerical` | gate | `node lab/numerics/gate.mjs --verdict lab/results/numerics-census.json` | The numerical performance contract's two promise floors, judged from the current census record (the verdict recomputes every promise verdict from the record's own readings through the same bar resolution the contract generator used — `lab/numerics/schema.mjs`'s `floorBarFor` — so a stale table cannot masquerade, and the record is the whole input: no measurement, no build): scalar parity at most **1.10x** of the JS TypedArray twin of the same work, and an accelerated row at least **2.5x** over its own SIMD-off twin or, for the memory-bound band, within **1.5x** of the memory copy of the same bytes — the group's rule (`spec/internals/numeric-surface.md`, section 18), and the floors hold the cut. The verdict prints one line per missed floor naming its row, then one tally line; any promise miss fails the gate, an unmeasured promise row fails it (the gate never skips a row — an unjudged promise is not a pass), and a record that cannot be read fails it at the spawn: an unrun gate is red, never green. Compute-heavy rows keep the Rust-wasm band (floor 3) exactly as the record scopes them — that band's floor is not this gate's. The planted-breach proof rides in `tools/release-gates.test.mjs` (the verdict's `--plant` scales one named row's scalar arm 1.5x in memory over the committed record and the verdict must turn that row to `miss (planted)`, which the gate's verify reads); the fast suite's live ratio pins (`tools/kernels-perf.test.mjs`, `tools/numerics.test.mjs`) are the regression detectors under the calibration and load laws that this gate deliberately does not duplicate. |
 | `perf-record` | record | `node tools/release-gate.mjs --only perf-record` | The committed lab record (`lab/results/baseline.json`) judged against the perf law: every kernel within 1.5x of Rust on V8. The runner prints each kernel's current ratio; a red kernel is perf work owed (a roadmap item, tracked in `spec/roadmap.md`), not a release-mechanics failure. |
 
 CI (`.github/workflows/ci.yml`) carries the fast legs on every push to
@@ -198,6 +199,20 @@ rows — this file states the law, the ledger records where every row stands.
    once the matrix legs are measured, the support window for old versions,
    whether/when a 1.0 line or editions exist (none is assumed), and the word
    to actually publish.
+
+### The 0.1.0 stamp's exact file list
+
+What the 0.1.0 cut commit must touch, and what it must not:
+
+| File | The move |
+| --- | --- |
+| `CHANGELOG.md` | The section header `## [0.1.0] - Unreleased` takes the publication date; the preamble's sentence "the section stays dated Unreleased until it ships" (lines 7–10) is rewritten to the shipped form. A fresh empty `[Unreleased]` section may begin here (the release workflow header's step 2 says to start one) — a one-time fork to make at the stamp. |
+| `packages/site/test/site.test.mjs` | Three hardcoded pins re-key to the dated slug `v0.1.0-<date>`: the `releases` deepEqual (line 4133), the TOC chip text `0.1.0 · Unreleased` (line 4143), and the `[id="v0.1.0-Unreleased"]` selector (line 4185). If a fresh `[Unreleased]` section begins, the one-release assertion (`releases.length === 1`) must become two-release as well. The built-output test derives slugs from the markdown and needs nothing. |
+| `SECURITY.md` + `tools/security-policy.test.mjs` | At publication, not before: the Supported-versions section's "pre-0.1.0: master only" statement names the 0.1.0 line, and the test's assertion (`/pre-0\.1\.0/`) moves with it in the same commit — the two must land together or the metadata gate reds. |
+| the tag | `git tag -a v0.1.0 -m "rho 0.1.0"` on the stamp commit; the workflow triggers on `v*.*.*`. |
+
+Must NOT be touched by the stamp: any `package.json`, `version.ts`,
+`pnpm-lock.yaml` (no dependency moves), `docs/status.md` (generated).
 
 ## The publishing runbooks
 

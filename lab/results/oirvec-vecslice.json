@@ -1,0 +1,348 @@
+{
+ "date": "2026-12-28",
+ "what": "the substrate vectorizer's A/B: the two pipelines' vectorized arms against the scalar arm on the SIMD corpus shapes, with the compile-time cost of the substrate pass (item 184 slice 3d)",
+ "adr": "spec/internals/optimization-ir.md (decision 4, step 7)",
+ "runner": "node <the retired oirvec A/B harness>",
+ "method": "same source through the same compiler in three arms — scalar (features without simd: the vectorizer stands down), legacy (the default pipeline's vectorizer), oir (optPipeline 'oir', the structured-SSA vectorizer); V8: 3 warm-ups, min-of-15 interleaved rounds + 5 guard rounds, live-objects==0 per run, stdout bit-equality across the arms; wasmtime (when on PATH): min-of-7 interleaved spawns per arm; the compile wall per arm recorded",
+ "machine": {
+  "platform": "darwin arm64 25.2.0",
+  "node": "v26.15.0",
+  "cpus": 12,
+  "loadavg_start": [
+   67.125,
+   44.4228515625,
+   37.771484375
+  ],
+  "load_note": "the machine runs the migration's lanes concurrently; every absolute wall is provisional under its load — only within-record ratios are claims, and the compile walls read the same load (the f64-dot's x1.9 compile ratio under the sweep's peak load is the noise the note names; the larger kernels read x0.98-x1.12)"
+ },
+ "kernels": {
+  "f32-zip": {
+   "n": 1048576,
+   "reps": 24,
+   "checksum": "4194304.0",
+   "scalar": {
+    "min_ms": 2.481,
+    "re_min_ms": 2.526,
+    "churn_ok": true
+   },
+   "legacy": {
+    "min_ms": 1.775,
+    "re_min_ms": 1.85,
+    "churn_ok": true
+   },
+   "oir": {
+    "min_ms": 1.772,
+    "re_min_ms": 1.795,
+    "churn_ok": true
+   },
+   "ratio_legacy_over_scalar": 0.715,
+   "ratio_oir_over_scalar": 0.714,
+   "ratio_oir_over_legacy": 0.998,
+   "remarks": {
+    "scalar": [],
+    "legacy": [
+     "main: refused (unsupported op)",
+     "main: width 4, f32x4 f32x4_add, map"
+    ],
+    "oir": [
+     "main: refused (unsupported op)",
+     "main: width 4, f32x4 f32x4_add, map"
+    ]
+   },
+   "compile_ms": {
+    "scalar": 398.183,
+    "legacy": 9.668,
+    "oir": 14.215
+   },
+   "compile_ratio_oir_over_legacy": 1.47,
+   "wasmtime": {
+    "scalar": {
+     "min_ms": 15.742,
+     "all": [
+      397.034,
+      103.539,
+      30.623,
+      15.742,
+      145.49,
+      49.769,
+      42.257
+     ]
+    },
+    "legacy": {
+     "min_ms": 15.801,
+     "all": [
+      83.434,
+      317.275,
+      240.56,
+      60.785,
+      15.801,
+      19.22,
+      41.133
+     ]
+    },
+    "oir": {
+     "min_ms": 15.722,
+     "all": [
+      232.777,
+      42.037,
+      116.071,
+      79.906,
+      17.648,
+      15.722,
+      19.71
+     ]
+    },
+    "ratio_oir_over_scalar": 0.999,
+    "ratio_oir_over_legacy": 0.995,
+    "checksum": "4194304.0"
+   }
+  },
+  "i32-map-inplace": {
+   "n": 1048576,
+   "reps": 24,
+   "checksum": "23068672",
+   "scalar": {
+    "min_ms": 0.909,
+    "re_min_ms": 0.902,
+    "churn_ok": true
+   },
+   "legacy": {
+    "min_ms": 0.681,
+    "re_min_ms": 0.677,
+    "churn_ok": true
+   },
+   "oir": {
+    "min_ms": 0.678,
+    "re_min_ms": 0.677,
+    "churn_ok": true
+   },
+   "ratio_legacy_over_scalar": 0.749,
+   "ratio_oir_over_scalar": 0.746,
+   "ratio_oir_over_legacy": 0.996,
+   "remarks": {
+    "scalar": [],
+    "legacy": [
+     "main: refused (unsupported op)",
+     "main: width 4, i32x4 i32x4_mul,i32x4_add, map"
+    ],
+    "oir": [
+     "main: refused (unsupported op)",
+     "main: width 4, i32x4 i32x4_mul,i32x4_add, map"
+    ]
+   },
+   "compile_ms": {
+    "scalar": 7.21,
+    "legacy": 4.423,
+    "oir": 3.834
+   },
+   "compile_ratio_oir_over_legacy": 0.867,
+   "wasmtime": {
+    "scalar": {
+     "min_ms": 10.933,
+     "all": [
+      23.56,
+      10.933,
+      26.638,
+      143.323,
+      71.308,
+      12.983,
+      24.644
+     ]
+    },
+    "legacy": {
+     "min_ms": 10.697,
+     "all": [
+      62.111,
+      15.025,
+      58.115,
+      125.897,
+      61.479,
+      11.474,
+      10.697
+     ]
+    },
+    "oir": {
+     "min_ms": 10.529,
+     "all": [
+      121.199,
+      32.111,
+      10.529,
+      373.82,
+      93.023,
+      14.006,
+      26.152
+     ]
+    },
+    "ratio_oir_over_scalar": 0.963,
+    "ratio_oir_over_legacy": 0.984,
+    "checksum": "23068672"
+   }
+  },
+  "f64-dot": {
+   "n": 1048576,
+   "reps": 24,
+   "checksum": "1048576.0",
+   "scalar": {
+    "min_ms": 1.366,
+    "re_min_ms": 1.376,
+    "churn_ok": true
+   },
+   "legacy": {
+    "min_ms": 1.381,
+    "re_min_ms": 1.368,
+    "churn_ok": true
+   },
+   "oir": {
+    "min_ms": 1.368,
+    "re_min_ms": 1.359,
+    "churn_ok": true
+   },
+   "ratio_legacy_over_scalar": 1.011,
+   "ratio_oir_over_scalar": 1.001,
+   "ratio_oir_over_legacy": 0.991,
+   "remarks": {
+    "scalar": [],
+    "legacy": [
+     "main: width 2, f64x2 f64x2_mul, reduce"
+    ],
+    "oir": [
+     "main: width 2, f64x2 f64x2_mul, reduce"
+    ]
+   },
+   "compile_ms": {
+    "scalar": 88.827,
+    "legacy": 58.192,
+    "oir": 99.534
+   },
+   "compile_ratio_oir_over_legacy": 1.71,
+   "wasmtime": {
+    "scalar": {
+     "min_ms": 20.296,
+     "all": [
+      195.703,
+      76.024,
+      20.296,
+      20.625,
+      23.781,
+      204.883,
+      98.89
+     ]
+    },
+    "legacy": {
+     "min_ms": 15.481,
+     "all": [
+      62.154,
+      76.972,
+      249.289,
+      19.224,
+      15.481,
+      58.565,
+      99.548
+     ]
+    },
+    "oir": {
+     "min_ms": 23.048,
+     "all": [
+      51.409,
+      213.096,
+      26.702,
+      27.89,
+      114.702,
+      23.048,
+      37.988
+     ]
+    },
+    "ratio_oir_over_scalar": 1.136,
+    "ratio_oir_over_legacy": 1.489,
+    "checksum": "1048576.0"
+   }
+  },
+  "bytes-xor": {
+   "n": 1048576,
+   "reps": 24,
+   "checksum": "267386880",
+   "scalar": {
+    "min_ms": 0.832,
+    "re_min_ms": 0.833,
+    "churn_ok": true
+   },
+   "legacy": {
+    "min_ms": 0.325,
+    "re_min_ms": 0.325,
+    "churn_ok": true
+   },
+   "oir": {
+    "min_ms": 0.325,
+    "re_min_ms": 0.325,
+    "churn_ok": true
+   },
+   "ratio_legacy_over_scalar": 0.391,
+   "ratio_oir_over_scalar": 0.391,
+   "ratio_oir_over_legacy": 1,
+   "remarks": {
+    "scalar": [],
+    "legacy": [
+     "main: refused (unsupported op)",
+     "main: width 16, i32x4 i32x4_xor, map"
+    ],
+    "oir": [
+     "main: refused (unsupported op)",
+     "main: width 16, i32x4 i32x4_xor, map"
+    ]
+   },
+   "compile_ms": {
+    "scalar": 29.352,
+    "legacy": 7.883,
+    "oir": 8.855
+   },
+   "compile_ratio_oir_over_legacy": 1.123,
+   "wasmtime": {
+    "scalar": {
+     "min_ms": 12.221,
+     "all": [
+      523.271,
+      13.371,
+      18.346,
+      12.221,
+      16.681,
+      17.747,
+      12.835
+     ]
+    },
+    "legacy": {
+     "min_ms": 7.633,
+     "all": [
+      157.105,
+      49.851,
+      9.366,
+      7.633,
+      9.641,
+      10.424,
+      20.631
+     ]
+    },
+    "oir": {
+     "min_ms": 8.301,
+     "all": [
+      85.949,
+      32.029,
+      8.301,
+      12.764,
+      8.995,
+      20.126,
+      15.215
+     ]
+    },
+    "ratio_oir_over_scalar": 0.679,
+    "ratio_oir_over_legacy": 1.088,
+    "checksum": "267386880"
+   }
+  }
+ },
+ "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+ "loadavg_end": [
+  80.54833984375,
+  48.56494140625,
+  39.36865234375
+ ]
+}

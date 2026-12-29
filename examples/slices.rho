@@ -2,8 +2,10 @@
 
 // `xs[start..end]` is a borrowing view over an `Array[T]` or `Bytes` region:
 // three scalar words (owner, start, len) copied out of the source — no heap
-// object, no reference counting, nothing for the leak counter to see. The
-// view reads and writes live memory, so growth through another alias is
+// object, no reference counting, nothing for the leak counter to see. An
+// open end reads the boundary itself: `xs[..end]` starts at 0, `xs[start..]`
+// runs to the length, `xs[..]` is the whole region — the same three words.
+// The view reads and writes live memory, so growth through another alias is
 // visible, and element access `s[i]` traps with a located record when the
 // index leaves the window — bounds are honored, never clamped.
 //
@@ -55,14 +57,16 @@ fn main() {
   // writes through the view are visible through the alias (growth too).
   let mut ys = xs;
 
-  // The root view: everything after this goes through re-slices. The move
-  // law silences `xs`'s name — one binding yields one root view.
-  let s = xs[0..xs.len()];
+  // The root view: the open end is the whole region, the same three words
+  // `xs[0..xs.len()]` copies. Everything after this goes through re-slices.
+  // The move law silences `xs`'s name — one binding yields one root view.
+  let s = xs[..];
 
   // A re-slice is a pure copy of the view's words; both windows read live
   // memory, so a write through one is visible through the other.
   let mut head = s[0..4];
-  let tail = s[4..8];
+  // The open tail reads to the view's end: `s[4..]` is `s[4..8]` here.
+  let tail = s[4..];
   head[0] = 30;
   let mut acc = sum(tail) * 10 + head[0] + s[0];
 

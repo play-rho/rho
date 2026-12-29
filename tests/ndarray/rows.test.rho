@@ -1,0 +1,982 @@
+// title: ndarray — the per-row coverage: generic user code at every row,
+//        the byte pins, and the view doors' flat and strided laws
+//
+// The acceptance's generic-instantiation law: one generic user body runs
+// at every row of the dtype table — the numeric half bounded [T: Dtype]
+// instantiated at all sixteen rows, the structural half bounded [T: Cell]
+// at those rows plus the mask row and a user cell type the suite declares
+// by its own impls (the orphan rule's shape). The memory pins hold the
+// byte-stored rows to their widths (n elements occupy n·width bytes of
+// cells within the allocator's rounding; a mask of n cells n bytes) and
+// hold a result to its cells-plus-handle allocation at every rank. The
+// view pins close the two offset-space laws the flat and axis doors
+// carry: a strided or offset view reads its own row-major cells through
+// every door — the flat bracket, take/put, nonzero, and the axis family
+// included — and writes through it land in the shared buffer. The new
+// 0.1 names run here too: allClose's defaults and NaN law, the running
+// axis prefixes, and the median family's NaN-skipping twin.
+
+import "kernels/markers";
+import "kernels/protocol";
+import "ndarray/anyarray";
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/complex";
+import "std/memory";
+import "std/test";
+
+// ------------------------------------------------------ generic bodies --
+
+// The numeric body every compute row instantiates: zeros, the scalar
+// Into form, the blocked sum, the axis prefix, and the astype round
+// trip through the f64 row — one spelling, sixteen rows.
+fn numericBodyA[T: protocol.Dtype](mut s: test.Suite, label: string) {
+  let a = match array.zeros[T]([2, 3]) {
+    Ok(v) => v,
+    Err(_) => {
+      s.isTrue("${label}: zeros answered Ok", false);
+      return;
+    },
+  };
+  let mut m = a;
+  match numeric.addScalarInto[T](m, a, T.Compute.one()) {
+    Ok(_) => {},
+    Err(e) => {
+      s.isTrue("${label}: addScalarInto answered Ok (${e})", false);
+      return;
+    },
+  }
+  match numeric.sum(a) {
+    Ok(v) => {
+      // Six cells, each the row's one: the accumulator walks to six.
+      let mut want = T.Compute.zero();
+      for k in 0..6 {
+        want = want + T.Compute.one();
+      }
+      s.isTrue("${label}: sum holds six ones", v == want);
+    },
+    Err(e) => s.isTrue("${label}: sum answered Ok (${e})", false),
+  }
+}
+
+fn numericBodyB[T: protocol.Dtype](mut s: test.Suite, label: string) {
+  let a = match array.zeros[T]([2, 3]) {
+    Ok(v) => v,
+    Err(_) => {
+      s.isTrue("${label}: zeros answered Ok", false);
+      return;
+    },
+  };
+  let mut m = a;
+  match numeric.addScalarInto[T](m, a, T.Compute.one()) {
+    Ok(_) => {},
+    Err(e) => {
+      s.isTrue("${label}: addScalarInto answered Ok (${e})", false);
+      return;
+    },
+  }
+  match numeric.cumsumAxis[T](a, -1) {
+    Ok(c) => {
+      // The last axis's prefixes: the answer keeps the shape, and the
+      // twelve prefix cells of the all-ones rows sum to twelve ones —
+      // both read through the row's own accumulator law.
+      s.isTrue("${label}: cumsumAxis keeps the shape", array.len(c) == 6 && array.rank(c) == 2);
+      match numeric.sum(c) {
+        Ok(v) => {
+          let mut want = T.Compute.zero();
+          for k in 0..12 {
+            want = want + T.Compute.one();
+          }
+          s.isTrue("${label}: cumsumAxis walks the prefixes", v == want);
+        },
+        Err(e) => s.isTrue("${label}: the cumsum sum answered Ok (${e})", false),
+      }
+    },
+    Err(e) => s.isTrue("${label}: cumsumAxis answered Ok (${e})", false),
+  }
+}
+
+// The structural body every cell row instantiates, the mask row and the
+// suite's own user cell included: the round trip, the view, the iter.
+fn cellBody[T: protocol.Cell](mut s: test.Suite, label: string, cells: Array[T]) {
+  let a = match array.fromElements[T](cells, [2, 2]) {
+    Ok(v) => v,
+    Err(_) => {
+      s.isTrue("${label}: fromElements answered Ok", false);
+      return;
+    },
+  };
+  let t = array.transpose(a);
+  let mut count = 0;
+  for v in array.iter(t) {
+    let _ = v;
+    count += 1;
+  }
+  s.eq("${label}: the iter walks every cell", 4, count);
+  match array.rows(a) {
+    Ok(rs) => {
+      let mut seen = 0;
+      for r in rs {
+        let _ = r;
+        seen += 1;
+      }
+      s.eq("${label}: rows hands two row views", 2, seen);
+    },
+    Err(e) => s.isTrue("${label}: rows answered Ok (${e})", false),
+  }
+}
+
+// --------------------------------------------------- the suite's own row --
+
+// A user cell type: one i32 payload, declared in the suite's own module
+// (the orphan rule's shape) with Eq and Cell impls alone.
+struct Pair {
+  lo: i32,
+  hi: i32,
+}
+
+impl Eq for Pair {
+  fn eq(self, other: Pair) -> bool {
+    return self.lo == other.lo && self.hi == other.hi;
+  }
+}
+
+impl Cell for Pair {
+  type Store = i32;
+
+  const WIDTH: i32 = 8;
+
+  const TAG: i32 = 42;
+
+  fn load(buf: Array[i32], i: i32) -> Pair {
+    return Pair { lo: buf[i * 2], hi: buf[i * 2 + 1] };
+  }
+
+  fn store(mut buf: Array[i32], i: i32, v: Pair) {
+    buf[i * 2] = v.lo;
+    buf[i * 2 + 1] = v.hi;
+  }
+
+  fn zeroStore() -> i32 {
+    return 0;
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count * 2;
+  }
+}
+
+// ------------------------------------------------------ handle carriers --
+
+// The handle rides as a field, a return value, and a closure capture —
+// the reference-counted struct across every placement the buffer law
+// names.
+struct Holder[T: protocol.Cell] {
+  a: array.NdArray[T],
+}
+
+fn makeHolder(cells: Array[f64]) -> Holder[f64] {
+  let a = match array.fromElements[f64](cells, [2]) {
+    Ok(v) => v,
+    Err(_) => return makeHolder([0.0, 0.0]),
+  };
+  return Holder[f64] { a: a };
+}
+
+fn firstCellOf(a: array.NdArray[f64]) -> f64 {
+  return a[0];
+}
+
+// ----------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ------------------------------------- the generic set at every row --
+
+  numericBodyA[f64](s, "f64");
+  numericBodyB[f64](s, "f64");
+  numericBodyA[f32](s, "f32");
+  numericBodyB[f32](s, "f32");
+  numericBodyA[f16](s, "f16");
+  numericBodyB[f16](s, "f16");
+  numericBodyA[bf16](s, "bf16");
+  numericBodyB[bf16](s, "bf16");
+  numericBodyA[markers.F8e4m3](s, "f8e4m3");
+  numericBodyB[markers.F8e4m3](s, "f8e4m3");
+  numericBodyA[markers.F8e5m2](s, "f8e5m2");
+  numericBodyB[markers.F8e5m2](s, "f8e5m2");
+  numericBodyA[i64](s, "i64");
+  numericBodyB[i64](s, "i64");
+  numericBodyA[i32](s, "i32");
+  numericBodyB[i32](s, "i32");
+  numericBodyA[i16](s, "i16");
+  numericBodyB[i16](s, "i16");
+  numericBodyA[i8](s, "i8");
+  numericBodyB[i8](s, "i8");
+  numericBodyA[u64](s, "u64");
+  numericBodyB[u64](s, "u64");
+  numericBodyA[u32](s, "u32");
+  numericBodyB[u32](s, "u32");
+  numericBodyA[u16](s, "u16");
+  numericBodyB[u16](s, "u16");
+  numericBodyA[byte](s, "byte");
+  numericBodyB[byte](s, "byte");
+  // The complex rows run the same body: the checker's candidate walk
+  // needed the wide-integer rows' instantiation beside the complex
+  // rows', so the split bodies keep every row on the same names.
+  numericBodyA[complex.Complex128](s, "complex128");
+  numericBodyB[complex.Complex128](s, "complex128");
+  numericBodyA[complex.Complex64](s, "complex64");
+  numericBodyB[complex.Complex64](s, "complex64");
+
+  // The structural set over the compute rows, the mask row, and the
+  // suite's own user cell.
+  cellBody[f64](s, "f64 cells", [1.0, 2.0, 3.0, 4.0]);
+  cellBody[i8](s, "i8 cells", [1, 2, 3, 4]);
+  cellBody[u16](s, "u16 cells", [1, 2, 3, 4]);
+  cellBody[bool](s, "bool cells", [true, false, true, true]);
+  let pairs: Array[Pair] = [
+    Pair { lo: 1, hi: 2 },
+    Pair { lo: 3, hi: 4 },
+    Pair { lo: 5, hi: 6 },
+    Pair { lo: 7, hi: 8 },
+  ];
+  cellBody[Pair](s, "the user cell", pairs);
+  // The numeric family refuses the mask row and the user cell by the
+  // missing compute-type bound — pinned by the tools leg's compile
+  // refusals; the structural doors remain, which this run just proved.
+
+  // -------------------------------------------------- the byte pins --
+
+  // A byte-stored row of n elements carries n times its width in bytes
+  // of cells, a mask of n cells n bytes. The live-byte counter cannot
+  // read this — the counters name RC-header blocks and an array's
+  // element storage is a raw block beside its object — so the pin
+  // rides the bytes doors themselves: `toBytes` names the exact length
+  // and the decode walks every byte back to the cells it came from.
+  let wide8 = match array.fromElements[i8](Array.new(1024, 1), [1024]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let bytes8 = match array.toBytes(wide8) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  s.eq("the i8 row's 1024 cells carry 1024 bytes", 1024, bytes8.len());
+  let back8 = match array.fromBytes[i8](bytes8, [1024]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  s.eq("the i8 decode reads the first cell", 1, back8[0]);
+  s.eq("the i8 decode reads the last cell", 1, back8[1023]);
+
+  let wideW = match array.fromElements[i64](Array.new(1024, 1), [1024]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let bytesW = match array.toBytes(wideW) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  s.eq("the i64 row's 1024 cells carry 8192 bytes", 8192, bytesW.len());
+  let backW = match array.fromBytes[i64](bytesW, [1024]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  s.eq("the i64 decode reads the first cell", 1, backW[0]);
+  s.eq("the i64 decode reads the last cell", 1, backW[1023]);
+
+  let wide16 = match array.fromElements[i16](Array.new(1024, 1), [1024]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let bytes16 = match array.toBytes(wide16) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  s.eq("the i16 row's 1024 cells carry 2048 bytes (two byte slots)", 2048, bytes16.len());
+  let back16 = match array.fromBytes[i16](bytes16, [1024]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  s.eq("the i16 decode reads the first cell", 1, back16[0]);
+  s.eq("the i16 decode reads the last cell", 1, back16[1023]);
+
+  let mask = match array.maskFromBytes(Array.new(1024, 1), [1024]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let maskBytes = match array.maskToBytes(mask) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  s.eq("the mask's 1024 cells carry 1024 bytes", 1024, maskBytes.len());
+
+  // The allocation law at the language level: a construction allocates
+  // the handle's own objects and nothing else, and the count does not
+  // move with the rank or the row — no metadata object at any rank, no
+  // per-row metadata. Each law reads the NET of the allocator's
+  // allocation and deallocation counters over the same twenty-round
+  // cycle (one held result, rebound every round) after warmup calls
+  // clear the row's one-time instantiation tables; the equalities are
+  // exact and the absolute nets are banded wide.
+  let elems: Array[f64] = Array.new(8, 1.0);
+  let shape1: Array[i32] = Array.new(1, 8);
+  let mut shape8: Array[i32] = Array.new(8, 1);
+  shape8[7] = 8;
+  let warm1 = match array.fromElements[f64](elems, shape1) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let warm2 = match array.fromElements[f64](elems, shape8) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let _ = warm1;
+  let _ = warm2;
+  let a0 = memory.allocations();
+  let d0 = memory.deallocations();
+  let mut cur = match array.fromElements[f64](elems, shape1) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let mut k = 1;
+  while k < 20 {
+    let nxt = match array.fromElements[f64](elems, shape1) {
+      Ok(v) => v,
+      Err(e) => {
+        s.isTrue("the door refused Ok (${e})", false);
+        println(s.report());
+        return 1;
+      },
+    };
+    cur = nxt;
+    k += 1;
+  }
+  let netFlat = memory.allocations() - a0 - (memory.deallocations() - d0);
+  let _ = cur;
+  let a1 = memory.allocations();
+  let d1 = memory.deallocations();
+  let mut cur8 = match array.fromElements[f64](elems, shape8) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let mut j = 1;
+  while j < 20 {
+    let nxt = match array.fromElements[f64](elems, shape8) {
+      Ok(v) => v,
+      Err(e) => {
+        s.isTrue("the door refused Ok (${e})", false);
+        println(s.report());
+        return 1;
+      },
+    };
+    cur8 = nxt;
+    j += 1;
+  }
+  let net8 = memory.allocations() - a1 - (memory.deallocations() - d1);
+  let _ = cur8;
+  s.isTrue("a construction's net ride inside the band", netFlat >= 4 && netFlat <= 16);
+  s.eq("rank 8 allocates what rank 1 allocates", netFlat, net8);
+  let narrowElems: Array[i8] = Array.new(8, 1);
+  let narrowShape: Array[i32] = Array.new(1, 8);
+  let warmN1 = match array.fromElements[i8](narrowElems, narrowShape) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let warmN2 = match array.fromElements[i8](narrowElems, narrowShape) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let _ = warmN1;
+  let _ = warmN2;
+  let a2 = memory.allocations();
+  let d2 = memory.deallocations();
+  let mut curN = match array.fromElements[i8](narrowElems, narrowShape) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let mut m = 1;
+  while m < 20 {
+    let nxt = match array.fromElements[i8](narrowElems, narrowShape) {
+      Ok(v) => v,
+      Err(e) => {
+        s.isTrue("the door refused Ok (${e})", false);
+        println(s.report());
+        return 1;
+      },
+    };
+    curN = nxt;
+    m += 1;
+  }
+  let netNarrow = memory.allocations() - a2 - (memory.deallocations() - d2);
+  let _ = curN;
+  let packedElems: Array[i16] = Array.new(8, 1);
+  let warmP1 = match array.fromElements[i16](packedElems, narrowShape) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let warmP2 = match array.fromElements[i16](packedElems, narrowShape) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let _ = warmP1;
+  let _ = warmP2;
+  let a3 = memory.allocations();
+  let d3 = memory.deallocations();
+  let mut curP = match array.fromElements[i16](packedElems, narrowShape) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let mut p = 1;
+  while p < 20 {
+    let nxt = match array.fromElements[i16](packedElems, narrowShape) {
+      Ok(v) => v,
+      Err(e) => {
+        s.isTrue("the door refused Ok (${e})", false);
+        println(s.report());
+        return 1;
+      },
+    };
+    curP = nxt;
+    p += 1;
+  }
+  let netPacked = memory.allocations() - a3 - (memory.deallocations() - d3);
+  let _ = curP;
+  s.eq("the byte-stored row allocates what the word rows allocate", netFlat, netNarrow);
+  s.eq("the packed narrow row allocates what the word rows allocate", netFlat, netPacked);
+
+  // The Into handover: the caller's array becomes the buffer — no store
+  // of its own, the same envelope, buffer object and handle — so the
+  // same cycle nets less than a construction, and the write lands in
+  // the handed array.
+  let mut handed: Array[byte] = Array.new(4, 7);
+  let handShape: Array[i32] = Array.new(1, 4);
+  let warmHand = match array.owningBytes[byte](handed, handShape, 0) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let _ = warmHand;
+  let a4 = memory.allocations();
+  let d4 = memory.deallocations();
+  let mut curH = match array.owningBytes[byte](handed, handShape, 0) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let mut q = 1;
+  while q < 20 {
+    let nxt = match array.owningBytes[byte](handed, handShape, 0) {
+      Ok(v) => v,
+      Err(e) => {
+        s.isTrue("the door refused Ok (${e})", false);
+        println(s.report());
+        return 1;
+      },
+    };
+    curH = nxt;
+    q += 1;
+  }
+  let netHand = memory.allocations() - a4 - (memory.deallocations() - d4);
+  let _ = curH;
+  s.isTrue("the handover nets less than a construction", netHand >= 2 && netHand < netFlat);
+  let mut shareHand = match array.owningBytes[byte](handed, handShape, 0) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  shareHand[0] = 9;
+  s.eq("the handover shares the handed array", 9, handed[0]);
+  let _ = shareHand;
+  let _ = handed;
+  // ------------------------------------- the view doors' offset laws --
+
+  // A strided view reads its own row-major cells through every door:
+  // the flat bracket, take/put, nonzero, and the axis family included.
+  let mut a = match array.fromElements[f64]([3.0, 1.0, 2.0, 9.0, 7.0, 8.0, 6.0, 5.0, 4.0], [3, 3]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let t = array.transpose(a);
+  s.eq("the strided flat bracket reads its own cell", 4.0, t[8]);
+  let picked = match array.take(t, [1, 4]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let pf = match array.toArray(picked) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  s.isTrue(
+    "take over a strided view reads row-major cells",
+    pf.len() == 2 && pf[0] == 9.0 && pf[1] == 7.0,
+  );
+  let mut putBack = t;
+  putBack[0] = 30.0;
+  s.eq("put through the flat door lands in the shared buffer", 30.0, a[0, 0]);
+  a[0, 0] = 3.0;
+  match numeric.nonzero(t) {
+    Ok(p) => {
+      let nf = match array.toArray(p) {
+        Ok(v) => v,
+        Err(e) => {
+          s.isTrue("the door refused Ok (${e})", false);
+          println(s.report());
+          return 1;
+        },
+      };
+      // Every cell of this view is nonzero, so the positions are the
+      // flat row-major sequence 0..9 read through the view's strides.
+      let mut ok = nf.len() == 9;
+      for i in 0..9 {
+        if nf[i] != i as f64 {
+          ok = false;
+        }
+      }
+      s.isTrue("nonzero over a strided view names flat row-major positions", ok);
+    },
+    Err(e) => s.isTrue("nonzero answered Ok (${e})", false),
+  }
+  match numeric.sortAxis(t, 0) {
+    Ok(sorted) => {
+      // Each column of a, walked down the transposed view's axis 0,
+      // sorts ascending.
+      let f = match array.toArray(sorted) {
+        Ok(v) => v,
+        Err(e) => {
+          s.isTrue("the door refused Ok (${e})", false);
+          println(s.report());
+          return 1;
+        },
+      };
+      s.isTrue(
+        "sortAxis over a strided view sorts its own windows",
+        f.len() == 9 && f[0] == 1.0 && f[4] == 8.0 && f[8] == 6.0,
+      );
+    },
+    Err(e) => s.isTrue("sortAxis answered Ok (${e})", false),
+  }
+  match numeric.medianAxis(t, 1, false) {
+    Ok(m) => {
+      let f = match array.toArray(m) {
+        Ok(v) => v,
+        Err(e) => {
+          s.isTrue("the door refused Ok (${e})", false);
+          println(s.report());
+          return 1;
+        },
+      };
+      // The transposed view's axis 1 walks the view's own rows — a's
+      // columns [3,9,6], [1,7,5], [2,8,4].
+      s.isTrue(
+        "medianAxis over a strided view answers the row medians",
+        f.len() == 3 && f[0] == 6.0 && f[1] == 5.0 && f[2] == 4.0,
+      );
+    },
+    Err(e) => s.isTrue("medianAxis answered Ok (${e})", false),
+  }
+  // The offset view: a row slice carries an offset the axis family must
+  // honor.
+  let r = match array.row(a, 1) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  match numeric.sortAxis(r, 0) {
+    Ok(sorted) => {
+      let f = match array.toArray(sorted) {
+        Ok(v) => v,
+        Err(e) => {
+          s.isTrue("the door refused Ok (${e})", false);
+          println(s.report());
+          return 1;
+        },
+      };
+      s.isTrue(
+        "sortAxis over an offset view sorts its own row",
+        f.len() == 3 && f[0] == 7.0 && f[1] == 8.0 && f[2] == 9.0,
+      );
+    },
+    Err(e) => s.isTrue("the offset sortAxis answered Ok (${e})", false),
+  }
+  match numeric.cumsumAxis(r, 0) {
+    Ok(c) => {
+      let f = match array.toArray(c) {
+        Ok(v) => v,
+        Err(e) => {
+          s.isTrue("the door refused Ok (${e})", false);
+          println(s.report());
+          return 1;
+        },
+      };
+      s.isTrue(
+        "cumsumAxis over an offset view walks its own row",
+        f.len() == 3 && f[0] == 9.0 && f[1] == 16.0 && f[2] == 24.0,
+      );
+    },
+    Err(e) => s.isTrue("the offset cumsumAxis answered Ok (${e})", false),
+  }
+  match numeric.cumprodAxis(a, -1) {
+    Ok(c) => {
+      let f = match array.toArray(c) {
+        Ok(v) => v,
+        Err(e) => {
+          s.isTrue("the door refused Ok (${e})", false);
+          println(s.report());
+          return 1;
+        },
+      };
+      s.isTrue(
+        "cumprodAxis normalizes the negative axis",
+        f.len() == 9 && f[2] == 6.0 && f[5] == 504.0,
+      );
+    },
+    Err(e) => s.isTrue("cumprodAxis answered Ok (${e})", false),
+  }
+
+  // ------------------------------------------------- the new 0.1 names --
+
+  let x = match array.fromElements[f64]([1.0, 2.0, 3.0], [3]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let near = match array.fromElements[f64]([1.0, 2.0 + 1.0e-12, 3.0], [3]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let far = match array.fromElements[f64]([1.0, 2.5, 3.0], [3]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  s.isTrue("allClose's defaults hold a 1e-12 neighbor", numeric.allClose(x, near, None, None));
+  s.isTrue("allClose's defaults refuse a 0.5 gap", !numeric.allClose(x, far, None, None));
+  s.isTrue(
+    "allClose's replacement tolerance holds the gap",
+    numeric.allClose(x, far, Some(1.0), Some(1.0)),
+  );
+  let withNan = match array.fromElements[f64]([1.0, 0.0 / 0.0, 3.0], [3]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  s.isTrue("a NaN pair answers false", !numeric.allClose(x, withNan, None, None));
+  let scal = array.scalar[f64](1.0);
+  let rowOnes = match array.fromElements[f64]([1.0, 1.0, 1.0], [3]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  s.isTrue("allClose rides the broadcast pair", numeric.allClose(scal, rowOnes, None, None));
+  let iNear = match array.fromElements[i64]([1, 2, 3], [3]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let iFar = match array.fromElements[i64]([1, 5, 3], [3]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  s.isTrue(
+    "the integer rows run the tolerance law",
+    numeric.allClose(iNear, iNear, None, None) && !numeric.allClose(iNear, iFar, None, None),
+  );
+
+  let nanRow = match array.fromElements[f64]([2.0, 0.0 / 0.0, 1.0], [3]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  match numeric.nanMedian(nanRow) {
+    Ok(v) => s.eq("nanMedian drops the NaN cells", 1.5, v),
+    Err(e) => s.isTrue("nanMedian answered Ok (${e})", false),
+  }
+  let allNan = match array.fromElements[f64]([0.0 / 0.0, 0.0 / 0.0], [2]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  match numeric.nanMedian(allNan) {
+    Ok(v) => s.isTrue("an all-NaN row answers NaN", v != v),
+    Err(e) => s.isTrue("the all-NaN nanMedian answered Ok (${e})", false),
+  }
+  let nanGrid = match array.fromElements[f64]([2.0, 0.0 / 0.0, 1.0, 4.0], [2, 2]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  match numeric.nanMedianAxis(nanGrid, 1, false) {
+    Ok(m) => {
+      let f = match array.toArray(m) {
+        Ok(v) => v,
+        Err(e) => {
+          s.isTrue("the door refused Ok (${e})", false);
+          println(s.report());
+          return 1;
+        },
+      };
+      s.isTrue("nanMedianAxis drops NaNs per window", f.len() == 2 && f[0] == 2.0 && f[1] == 2.5);
+    },
+    Err(e) => s.isTrue("nanMedianAxis answered Ok (${e})", false),
+  }
+
+  // ----------------------------------------- handles in every position --
+
+  let held: Holder[f64] = makeHolder([4.0, 5.0]);
+  s.eq("the handle rides a struct field", 4.0, firstCellOf(held.a));
+  let baseCell = firstCellOf(held.a);
+  let read = fn(base) => base + held.a[1];
+  s.eq("the handle rides a closure capture", 9.0, read(baseCell));
+
+  // ------------------------------------------------------ bytes in/out --
+
+  let bytes = match array.toBytes(match array.fromElements[f64]([1.0, 2.0], [2]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  }) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  s.eq("the f64 row's byte width is 8 a cell", 16, bytes.len());
+  match array.fromBytes[f64](bytes, [2]) {
+    Ok(m) => s.isTrue("the f64 bytes decode to the same cells", m[0] == 1.0 && m[1] == 2.0),
+    Err(e) => s.isTrue("fromBytes answered Ok (${e})", false),
+  }
+  let s16bytes = match array.toBytes(match array.fromElements[i16]([1, 2], [2]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  }) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  s.eq("the i16 row packs two byte slots a cell", 4, s16bytes.len());
+  match array.fromBytes[i16](s16bytes, [2]) {
+    Ok(m) => s.isTrue("the i16 bytes decode", m[0] == 1 && m[1] == 2),
+    Err(e) => s.isTrue("the i16 fromBytes answered Ok (${e})", false),
+  }
+  let maskBytes = match array.maskToBytes(match array.maskFromBytes([1, 0, 3], [3]) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  }) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  s.isTrue(
+    "the mask round-trips normalized bytes",
+    maskBytes.len() == 3 && maskBytes[0] == 1 && maskBytes[1] == 0 && maskBytes[2] == 1,
+  );
+
+  // The erased handle: the tag check, the decode, the mask door.
+  let any = match anyarray.fromCellBytes(bytes, [2], 0) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  match anyarray.asArray[f64](any) {
+    Ok(m) => s.isTrue("asArray decodes the f64 row", m[0] == 1.0 && m[1] == 2.0),
+    Err(e) => s.isTrue("asArray answered Ok (${e})", false),
+  }
+  match anyarray.asArray[i32](any) {
+    Ok(_) => s.isTrue("a wrong tag refuses", false),
+    Err(storage.NdError.TagMismatch(found, expected)) => {
+      s.eq("the refusal names the found tag", 0, found);
+      s.eq("the refusal names the expected tag", 7, expected);
+    },
+    Err(_) => s.isTrue("the wrong tag: wrong variant", false),
+  }
+  let maskAny = match anyarray.fromCellBytes([1, 0, 1], [3], 16) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  match anyarray.asMask(maskAny) {
+    Ok(m) => s.isTrue("asMask reads the mask row", array.len(m) == 3 && numeric.countTrue(m) == 2),
+    Err(e) => s.isTrue("asMask answered Ok (${e})", false),
+  }
+  let maskTyped = match anyarray.asMask(maskAny) {
+    Ok(m) => m,
+    Err(e) => {
+      s.isTrue("the door refused Ok (${e})", false);
+      println(s.report());
+      return 1;
+    },
+  };
+  let _ = maskTyped;
+
+  println(s.report());
+  return s.exitCode();
+}

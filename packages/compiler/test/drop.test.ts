@@ -716,7 +716,12 @@ describe("drop hooks: the byte-identity law", () => {
   // temps, the literal's local indices shrink below the byte lengths the
   // small-LEB encodings were using, and the same 6906 bytes carry a new
   // hash (trivial, weak and strings hold no literal push and hold
-  // byte-for-byte).
+  // byte-for-byte). The structured-SSA pipeline is the current mover: the
+  // disposal walk's legalized spelling adds +4 to every walk-carrying pin
+  // (structs 6906 → 6910, weak 5465 → 5469) and +22 to strings (9065 →
+  // 9087, whose string branch rides the walk's re-spelled tail); trivial
+  // holds byte-for-byte — the mover is the walk, not the prologue. Hashes
+  // recomputed on the composite with that mover named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "d4131ba933163931b17f0ac8bc88f0bf56e2d14a3a046564c22d126e633446db" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
@@ -736,7 +741,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 6906, sha256: "3e2f42ab9a4e370de8e783e0ef15eb753a830dc8ca39db9ecd683e15dbccb0ce" },
+`, bytes: 6910, sha256: "9fad03d81c5c01962622bb2f6a68aacecb2cc2d96a0299c9335e506e4834ceba" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -747,7 +752,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 5465, sha256: "e920ed9c82fa975965ea5321cb827c3d15be4e937a3e58c1ab3c6a0b3721964e" },
+`, bytes: 5469, sha256: "33638bfedf1d953ad29be9aee87438bbda02dfab4f3cfce2e9067488e3e1c705" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -766,7 +771,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 9065, sha256: "a5b35aeded38bb16bb976e3e24ed89c07ae454098a00d94a0296c31736e5a383" },
+`, bytes: 9087, sha256: "d8d70c35cdd218d6f5c6ddf5f0836ce3b4568370381d9b1ab6eee328cd08eb51" },
   ];
 
   for (const pin of PINS) {

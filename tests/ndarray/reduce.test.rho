@@ -250,9 +250,9 @@ fn main() -> i32 {
   // the count.
   let ma = build[f64]([1.0, 5.0, 2.0], [3]);
   let mb = build[f64]([3.0, 2.0, 2.0], [3]);
-  match numeric.ltMask(ma, mb) {
-    Ok(m) => s.eq("f64 countTrue over ltMask", 1, numeric.countTrue(m)),
-    Err(_) => s.isTrue("f64 ltMask answered Ok", false),
+  match numeric.lt(ma, mb) {
+    Ok(m) => s.eq("f64 countTrue over lt", 1, numeric.countTrue(m)),
+    Err(_) => s.isTrue("f64 lt answered Ok", false),
   }
   // Hand-built values ride the nonzero positions: 3.0 positions, the
   // zeros do not, a negative does.
@@ -260,14 +260,8 @@ fn main() -> i32 {
   match numeric.nonzero(hc) {
     Ok(p) => {
       s.eq("f64 nonzero hand-built count", 2, array.len(p));
-      s.eq("f64 nonzero hand-built first position", 1.0, match array.get(p, [0]) {
-        Ok(v) => v,
-        Err(_) => 0.0,
-      });
-      s.eq("f64 nonzero hand-built second position", 3.0, match array.get(p, [1]) {
-        Ok(v) => v,
-        Err(_) => 0.0,
-      });
+      s.eq("f64 nonzero hand-built first position", 1.0, p[0]);
+      s.eq("f64 nonzero hand-built second position", 3.0, p[1]);
     },
     Err(_) => s.isTrue("f64 nonzero hand-built answered Ok", false),
   }

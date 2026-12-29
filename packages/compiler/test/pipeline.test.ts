@@ -31,19 +31,19 @@ const SPEED_ORDER = [
   "inline",
   "devirt",
   "devirt-inter",
-  "constprop",
-  "bounds",
+  "oir-constprop",
+  "oir-bounds",
   "bulkfill",
   "bulkcopy",
   "presize",
-  "lcgunroll",
+  "oir-lcgunroll",
   "unswitch",
-  "vectorize",
-  "unroll",
+  "oir-vectorize",
+  "oir-unroll",
   "escape",
   "rc-insert",
-  "hoist",
-  "strength",
+  "oir-hoist",
+  "oir-strength",
   "coalesce",
   "borrow-sandwich",
   "element-get-borrow",
@@ -86,15 +86,15 @@ describe("pass pipeline: the resolved order", () => {
       "inline",
       "devirt",
       "devirt-inter",
-      "constprop",
-      "bounds",
+      "oir-constprop",
+      "oir-bounds",
       "bulkfill",
       "bulkcopy",
       "presize",
       "escape",
       "rc-insert",
-      "hoist",
-      "strength",
+      "oir-hoist",
+      "oir-strength",
       "coalesce",
       "borrow-sandwich",
       "element-get-borrow",
@@ -194,7 +194,7 @@ describe("pass pipeline: the manager's contract", () => {
     const config = pipelineConfigOf({ opt: "speed" });
     const offTier = { ...config, features: new Set<string>() };
     const names = resolvedNames(offTier);
-    assert.ok(!names.includes("vectorize"), "the vectorizer is not included without its tier");
+    assert.ok(!names.includes("oir-vectorize"), "the vectorizer is not included without its tier");
     assert.ok(names.includes("rc-verify"), "the rest of the pipeline is");
   });
 
@@ -224,7 +224,7 @@ describe("pass pipeline: the manager's contract", () => {
   it("the single-pass drive rejects names the resolved pipeline does not carry", () => {
     assert.throws(
       () => runPassPipeline(loweredOf(SOURCE), pipelineConfigOf({ opt: "none" }), undefined, undefined, {
-        only: ["bounds"],
+        only: ["oir-bounds"],
       }),
       /are not in the resolved pipeline/,
       "a pass stood down by the level's gates cannot be selected",

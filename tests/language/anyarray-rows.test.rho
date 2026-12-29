@@ -1,0 +1,100 @@
+// title: the erased handle's row table — every tag, every width, every name, the mask row's doors
+
+import "kernels/markers";
+import "ndarray/anyarray";
+import "ndarray/storage";
+import "std/complex";
+import "std/test";
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // The tag table, row by row: tagOf answers every Dtype row's constant.
+  s.eq("tag f64", 0, anyarray.tagOf[f64]());
+  s.eq("tag f32", 1, anyarray.tagOf[f32]());
+  s.eq("tag f16", 2, anyarray.tagOf[f16]());
+  s.eq("tag bf16", 3, anyarray.tagOf[bf16]());
+  s.eq("tag f8e4m3", 4, anyarray.tagOf[markers.F8e4m3]());
+  s.eq("tag f8e5m2", 5, anyarray.tagOf[markers.F8e5m2]());
+  s.eq("tag i64", 6, anyarray.tagOf[i64]());
+  s.eq("tag i32", 7, anyarray.tagOf[i32]());
+  s.eq("tag i16", 8, anyarray.tagOf[i16]());
+  s.eq("tag i8", 9, anyarray.tagOf[i8]());
+  s.eq("tag u64", 10, anyarray.tagOf[u64]());
+  s.eq("tag u32", 11, anyarray.tagOf[u32]());
+  s.eq("tag u16", 12, anyarray.tagOf[u16]());
+  s.eq("tag byte", 13, anyarray.tagOf[byte]());
+  s.eq("tag complex128", 14, anyarray.tagOf[complex.Complex128]());
+  s.eq("tag complex64", 15, anyarray.tagOf[complex.Complex64]());
+
+  // The width table, row by row: each tag's byte width, the unknown tag
+  // answering 0.
+  s.eq("width f64", 8, anyarray.widthOfTag(0));
+  s.eq("width f32", 4, anyarray.widthOfTag(1));
+  s.eq("width f16", 2, anyarray.widthOfTag(2));
+  s.eq("width bf16", 2, anyarray.widthOfTag(3));
+  s.eq("width f8e4m3", 1, anyarray.widthOfTag(4));
+  s.eq("width f8e5m2", 1, anyarray.widthOfTag(5));
+  s.eq("width i64", 8, anyarray.widthOfTag(6));
+  s.eq("width i32", 4, anyarray.widthOfTag(7));
+  s.eq("width i16", 2, anyarray.widthOfTag(8));
+  s.eq("width i8", 1, anyarray.widthOfTag(9));
+  s.eq("width u64", 8, anyarray.widthOfTag(10));
+  s.eq("width u32", 4, anyarray.widthOfTag(11));
+  s.eq("width u16", 2, anyarray.widthOfTag(12));
+  s.eq("width byte", 1, anyarray.widthOfTag(13));
+  s.eq("width complex128", 16, anyarray.widthOfTag(14));
+  s.eq("width complex64", 8, anyarray.widthOfTag(15));
+  s.eq("width bool", 1, anyarray.widthOfTag(16));
+  s.eq("width unknown", 0, anyarray.widthOfTag(99));
+
+  // The name table, row by row: every tag's name, the unknown tag naming
+  // itself.
+  s.eq("name 0", "f64", anyarray.tagName(0));
+  s.eq("name 1", "f32", anyarray.tagName(1));
+  s.eq("name 2", "f16", anyarray.tagName(2));
+  s.eq("name 3", "bf16", anyarray.tagName(3));
+  s.eq("name 4", "f8e4m3", anyarray.tagName(4));
+  s.eq("name 5", "f8e5m2", anyarray.tagName(5));
+  s.eq("name 6", "i64", anyarray.tagName(6));
+  s.eq("name 7", "i32", anyarray.tagName(7));
+  s.eq("name 8", "i16", anyarray.tagName(8));
+  s.eq("name 9", "i8", anyarray.tagName(9));
+  s.eq("name 10", "u64", anyarray.tagName(10));
+  s.eq("name 11", "u32", anyarray.tagName(11));
+  s.eq("name 12", "u16", anyarray.tagName(12));
+  s.eq("name 13", "byte", anyarray.tagName(13));
+  s.eq("name 14", "complex128", anyarray.tagName(14));
+  s.eq("name 15", "complex64", anyarray.tagName(15));
+  s.eq("name 16", "bool", anyarray.tagName(16));
+  s.eq("name unknown", "tag 42", anyarray.tagName(42));
+
+  // The mask row's doors: the row rides the bytes door in and the typed
+  // mask view out, and every non-mask as[T] refuses it with the found and
+  // expected tags in the payload.
+  let mut maskBytes: Array[byte] = Array.new(4, 0);
+  maskBytes.storeI32(0, 1);
+  let m = match anyarray.fromCellBytes(maskBytes, [4], 16) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("the mask handle carries row 16", 16, anyarray.dtype(m));
+  s.eq("the mask handle's cells", 4, anyarray.len(m));
+  let mv = match anyarray.asMask(m) {
+    Ok(x) => x,
+    Err(_) => return 2,
+  };
+  s.isTrue("the mask view reads the stored true", mv[0]);
+  s.isTrue("the mask view reads the fill as false", !mv[1]);
+  match anyarray.asArray[f64](m) {
+    Ok(_) => s.isTrue("the mask row refuses the f64 door", false),
+    Err(storage.NdError.TagMismatch(found, expected)) => {
+      s.eq("the mask row's found tag", 16, found);
+      s.eq("the mask row's expected tag", 0, expected);
+    },
+    Err(_) => s.isTrue("the mask row's refusal variant", false),
+  }
+
+  println(s.report());
+  return s.exitCode();
+}

@@ -129,5 +129,33 @@ fn main() -> i32 {
   let sawW = atomic.spinPastI64(base + 72, 0i64, 1000);
   let spentW = atomic.spinPastI64(base + 56, 0i64, 8);
   println("spin=${saw},${spent} spinW=${sawW},${spentW}");
+  // The free-function i32 row: the raw spellings the handle methods wrap,
+  // at a fresh cell — every rmw answers the OLD value, the cas miss
+  // answers the current cell and writes nothing, the hit writes, and the
+  // poll/notify pair answers on the caller's own thread (the not-equal
+  // fast path, zero waiters).
+  atomic.storeI32(base + 104, 100);
+  let fAdd = atomic.addI32(base + 104, 5);
+  let fSub = atomic.subI32(base + 104, 2);
+  let fAnd = atomic.andI32(base + 104, 252);
+  let fOr = atomic.orI32(base + 104, 3);
+  let fXor = atomic.xorI32(base + 104, 1);
+  let fXchg = atomic.xchgI32(base + 104, 12);
+  let fMiss = atomic.casI32(base + 104, 999, 1);
+  let fHit = atomic.casI32(base + 104, 12, 500);
+  let fPoll = atomic.pollI32(base + 104, 999);
+  let fNotify = atomic.notifyI32(base + 104, 1);
+  println("freeI32=${fAdd},${fSub},${fAnd},${fOr},${fXor},${fXchg} cas=${fMiss},${fHit} cell=${atomic.loadI32(base + 104)} poll=${fPoll} notify=${fNotify}");
+  // The wide row's remaining free spellings (add, xchg, cas, poll): the
+  // same old-value, miss-answers-current and fast-path laws at i64.
+  atomic.storeI64(base + 112, 1000i64);
+  let wAdd = atomic.addI64(base + 112, 7i64);
+  let wXchg = atomic.xchgI64(base + 112, 555i64);
+  let wMiss = atomic.casI64(base + 112, 0i64, 1i64);
+  let wHit = atomic.casI64(base + 112, 555i64, 44i64);
+  let wPoll = atomic.pollI64(base + 112, 0i64);
+  println(
+    "freeW2=${wAdd},${wXchg} cas=${wMiss},${wHit} cell=${atomic.loadI64(base + 112)} poll=${wPoll}",
+  );
   0
 }

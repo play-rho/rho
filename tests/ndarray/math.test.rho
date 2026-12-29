@@ -1,0 +1,669 @@
+// title: ndarray — the remainder and unary math families, the sort family's NaN law, unique, axpy, and the sliding-window iterator
+//
+// The 0.1 surface's remaining un-pinned names, held to hand-computed
+// references: the `rem` family (the float rows riding std/math's fmod —
+// the sign of the dividend, NaN and infinity propagating — and the
+// integer rows the truncated remainder whose zero divisor refuses
+// `DivZero` naming the first offending cell before any write), the
+// scalar rem twins with their -1 scalar payload, the `%` operator
+// spellings (array-array, array-scalar, the compound form), the unary
+// math family at the float and integer rows (abs/floor/ceil/round exact,
+// exp/ln/log2/log10/relu/sigmoid/tanh against the row's own functions),
+// the sort family's NaN law (a NaN sorts to the end of a float row, the
+// ordered cells keeping their stable order, the argsort indices
+// following), unique's ascending distinct cells with the NaN tail
+// answering one NaN, the percentile family's NaN propagation (a NaN
+// window answers NaN — the folds' own rule), searchsorted's NaN target
+// (insertion at the NaN tail), axpyInto's fused scaled sum, and the
+// sliding-window iterator with its counts, cells and refusals.
+
+import "kernels/protocol";
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/math";
+import "std/test";
+
+// ---------------------------------------------------------------- helpers --
+
+fn failCell[T: protocol.Cell]() -> array.NdArray[T] {
+  match array.zeros[T]([1]) {
+    Ok(z) => z,
+    Err(_) => failCell[T](),
+  }
+}
+
+fn build[T: protocol.Cell](cells: Array[T], shape: Array[i32]) -> array.NdArray[T] {
+  match array.fromElements[T](cells, shape) {
+    Ok(v) => v,
+    Err(_) => failCell[T](),
+  }
+}
+
+fn cellsMatch[T: protocol.Cell](
+  mut s: test.Suite,
+  label: string,
+  a: array.NdArray[T],
+  want: Array[T],
+) {
+  let xs = match array.toArray(a) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("${label}: toArray answered Ok (${storage.errText(e)})", false);
+      return;
+    },
+  };
+  if xs.len() != want.len() {
+    s.eq("${label}: len", want.len(), xs.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..xs.len() {
+    let g = xs[i];
+    let w = want[i];
+    if !(g == w || g != g && w != w) {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+fn near(mut s: test.Suite, label: string, got: f64, want: f64, tol: f64) {
+  s.isTrue(label, (got - want).abs() <= tol);
+}
+
+// ----------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ------------------------------------------------------------ f64 rem --
+
+  // The fmod law: the answer carries the dividend's sign, and a NaN or
+  // infinite operand propagates through the IEEE rule.
+  let rf = build[f64]([7.5, -7.5, 7.5, -7.5, 5.0, 0.0 / 0.0], [6]);
+  let rfb = build[f64]([2.0, 2.0, -2.0, -2.0, 0.0, 2.0], [6]);
+  match numeric.rem(rf, rfb) {
+    Ok(x) => cellsMatch[f64](s, "f64 rem cells", x, [1.5, -1.5, 1.5, -1.5, 0.0 / 0.0, 0.0 / 0.0]),
+    Err(_) => s.isTrue("f64 rem answered Ok", false),
+  }
+  // A float zero divisor is an IEEE corner, never a refusal: 5 rem 0 is
+  // NaN, 0 rem 0 is NaN.
+  let zf = build[f64]([5.0, -5.0], [2]);
+  let zz = build[f64]([0.0, 0.0], [2]);
+  match numeric.rem(zf, zz) {
+    Ok(x) => {
+      let xs = match array.toArray(x) {
+        Ok(t) => t,
+        Err(_) => return 1,
+      };
+      s.isTrue("f64 rem by zero is NaN", xs[0] != xs[0] && xs[1] != xs[1]);
+    },
+    Err(_) => s.isTrue("f64 rem by zero answered Ok", false),
+  }
+  // The scalar twin and the Into twin.
+  match numeric.remScalar(rf, 2.0) {
+    Ok(x) => cellsMatch[f64](s, "f64 remScalar cells", x, [1.5, -1.5, 1.5, -1.5, 1.0, 0.0 / 0.0]),
+    Err(_) => s.isTrue("f64 remScalar answered Ok", false),
+  }
+  let rOut = build[f64]([50.0, 51.0, 52.0, 53.0, 54.0, 55.0], [6]);
+  match numeric.remInto(rOut, rf, rfb) {
+    Ok(_) => cellsMatch[f64](s, "f64 remInto writes the caller's buffer", rOut, [1.5, -1.5, 1.5, -1.5, 0.0 / 0.0, 0.0 / 0.0]),
+    Err(_) => s.isTrue("f64 remInto answered Ok", false),
+  }
+  // In place: out rides the left operand (each cell read before its
+  // write).
+  let mut inPlace = build[f64]([7.5, -7.5, 9.0, -9.0], [4]);
+  let rDiv = build[f64]([2.0, 2.0, 4.0, 4.0], [4]);
+  match numeric.remInto(inPlace, inPlace, rDiv) {
+    Ok(_) => cellsMatch[f64](s, "f64 remInto in place", inPlace, [1.5, -1.5, 1.0, -1.0]),
+    Err(_) => s.isTrue("f64 remInto in place answered Ok", false),
+  }
+  match numeric.remScalarInto(rOut, rf, 2.0) {
+    Ok(_) => cellsMatch[f64](s, "f64 remScalarInto writes the caller's buffer", rOut, [1.5, -1.5, 1.5, -1.5, 1.0, 0.0 / 0.0]),
+    Err(_) => s.isTrue("f64 remScalarInto answered Ok", false),
+  }
+
+  // ------------------------------------------------------------ i32 rem --
+
+  // The truncated remainder on every sign pair: the answer carries the
+  // dividend's sign, magnitudes never exceeding the divisor.
+  let ri = build[i32]([7, -7, 7, -7, 9, 6], [6]);
+  let rib = build[i32]([2, 2, -2, -2, 4, 4], [6]);
+  match numeric.rem(ri, rib) {
+    Ok(x) => cellsMatch[i32](s, "i32 rem cells", x, [1, -1, 1, -1, 1, 2]),
+    Err(_) => s.isTrue("i32 rem answered Ok", false),
+  }
+  // The zero divisor refuses naming the FIRST offending cell, and the
+  // sentinel out reads back whole — nothing was written.
+  let rz = build[i32]([7, 0, 7], [3]);
+  let rzb = build[i32]([2, 0, 2], [3]);
+  let rSent = build[i32]([50, 51, 52], [3]);
+  match numeric.remInto(rSent, rz, rzb) {
+    Ok(_) => s.isTrue("i32 remInto zero divisor answered Err", false),
+    Err(storage.NdError.DivZero(cell)) => s.eq("i32 remInto zero divisor cell", 1, cell),
+    Err(_) => s.isTrue("i32 remInto zero divisor: wrong variant", false),
+  }
+  cellsMatch[i32](s, "the refused remInto wrote nothing", rSent, [50, 51, 52]);
+  // The allocating form refuses the same way (the zeros sit one cell
+  // later than a naive walk would stop).
+  let rz2 = build[i32]([7, 5, 7], [3]);
+  let rzb2 = build[i32]([2, 2, 0], [3]);
+  match numeric.rem(rz2, rzb2) {
+    Ok(_) => s.isTrue("i32 rem zero divisor answered Err", false),
+    Err(storage.NdError.DivZero(cell)) => s.eq("i32 rem zero divisor cell", 2, cell),
+    Err(_) => s.isTrue("i32 rem zero divisor: wrong variant", false),
+  }
+  // The scalar zero names the -1 payload the record spells.
+  match numeric.remScalar(ri, 0) {
+    Ok(_) => s.isTrue("i32 remScalar zero answered Err", false),
+    Err(storage.NdError.DivZero(cell)) => s.eq("i32 remScalar zero payload", -1, cell),
+    Err(_) => s.isTrue("i32 remScalar zero: wrong variant", false),
+  }
+  match numeric.remScalar(ri, 4) {
+    Ok(x) => cellsMatch[i32](s, "i32 remScalar cells", x, [3, -3, 3, -3, 1, 2]),
+    Err(_) => s.isTrue("i32 remScalar answered Ok", false),
+  }
+  let iSent = build[i32]([50, 51, 52, 53, 54, 55], [6]);
+  match numeric.remScalarInto(iSent, ri, 4) {
+    Ok(_) => cellsMatch[i32](s, "i32 remScalarInto writes", iSent, [3, -3, 3, -3, 1, 2]),
+    Err(_) => s.isTrue("i32 remScalarInto answered Ok", false),
+  }
+  match numeric.remScalarInto(iSent, ri, 0) {
+    Ok(_) => s.isTrue("i32 remScalarInto zero answered Err", false),
+    Err(storage.NdError.DivZero(cell)) => s.eq("i32 remScalarInto zero payload", -1, cell),
+    Err(_) => s.isTrue("i32 remScalarInto zero: wrong variant", false),
+  }
+  cellsMatch[i32](s, "the refused remScalarInto wrote nothing", iSent, [3, -3, 3, -3, 1, 2]);
+
+  // ------------------------------------------------------------ i64 rem --
+
+  let rw = build[i64](
+    [8589934592, -8589934594, 8589934592, -8589934594, 8589934592, 8589934592],
+    [6],
+  );
+  let rwb = build[i64]([3, 3, -3, -3, 3, 3], [6]);
+  match numeric.rem(rw, rwb) {
+    Ok(x) => cellsMatch[i64](s, "i64 rem cells", x, [2, -1, 2, -1, 2, 2]),
+    Err(_) => s.isTrue("i64 rem answered Ok", false),
+  }
+
+  // -------------------------------------------------- the % spellings --
+
+  // Array-array, array-scalar (the row's own scalar as the right
+  // operand), and the compound form riding the binary trait through
+  // assign-back — every spelling answers the function family's cells.
+  let pa = build[f64]([7.0, 8.0, 9.0, 10.0], [2, 2]);
+  let pb = build[f64]([4.0, 3.0, 6.0, 4.0], [2, 2]);
+  cellsIs(s, "a % b operator", pa % pb, [3.0, 2.0, 3.0, 2.0]);
+  cellsIs(s, "a % 3.0 operator", pa % 3.0, [1.0, 2.0, 0.0, 1.0]);
+  let pi = build[i32]([7, 8, 9, 10], [2, 2]);
+  cellsIs(s, "i32 a % b operator", pi % build[i32]([4, 3, 6, 4], [2, 2]), [3, 2, 3, 2]);
+  cellsIs(s, "i32 a % 3 operator", pi % 3, [1, 2, 0, 1]);
+  let mut remAcc = build[f64]([7.0, 8.0, 9.0, 10.0], [2, 2]);
+  remAcc %= pb;
+  cellsIs(s, "compound %= answers rem", remAcc, [3.0, 2.0, 3.0, 2.0]);
+
+  // ------------------------------------------- the f64 operator spellings --
+
+  // The real rows' operator surface: array-array and array-scalar
+  // (the row's own scalar as the right operand), the unary minus, and
+  // the compound forms riding the binary traits through assign-back.
+  let oa = build[f64]([1.0, 2.0, 3.0, 4.0], [2, 2]);
+  let ob = build[f64]([10.0, 20.0, 30.0, 40.0], [2, 2]);
+  cellsIs(s, "a + b operator", oa + ob, [11.0, 22.0, 33.0, 44.0]);
+  cellsIs(s, "a - b operator", oa - ob, [-9.0, -18.0, -27.0, -36.0]);
+  cellsIs(s, "a * b operator", oa * ob, [10.0, 40.0, 90.0, 160.0]);
+  cellsIs(s, "a / b operator", oa / ob, [0.1, 0.1, 0.1, 0.1]);
+  cellsIs(s, "a + two operator", oa + 2.0, [3.0, 4.0, 5.0, 6.0]);
+  cellsIs(s, "a - two operator", oa - 2.0, [-1.0, 0.0, 1.0, 2.0]);
+  cellsIs(s, "a * two operator", oa * 2.0, [2.0, 4.0, 6.0, 8.0]);
+  cellsIs(s, "a / two operator", oa / 2.0, [0.5, 1.0, 1.5, 2.0]);
+  cellsIs(s, "unary -a operator", -oa, [-1.0, -2.0, -3.0, -4.0]);
+  let mut addAcc = oa;
+  addAcc += ob;
+  cellsIs(s, "compound += answers add", addAcc, [11.0, 22.0, 33.0, 44.0]);
+  let mut subAcc = oa;
+  subAcc -= ob;
+  cellsIs(s, "compound -= answers sub", subAcc, [-9.0, -18.0, -27.0, -36.0]);
+  let mut mulAcc = oa;
+  mulAcc *= ob;
+  cellsIs(s, "compound *= answers mul", mulAcc, [10.0, 40.0, 90.0, 160.0]);
+  let mut divAcc = oa;
+  divAcc /= ob;
+  cellsIs(s, "compound /= answers div", divAcc, [0.1, 0.1, 0.1, 0.1]);
+
+  // ------------------------------------------------------ the unary math --
+
+  // Exact arms: abs (the signed zero folding to zero), floor, ceil,
+  // round (half away from zero), relu (the negative side answering zero).
+  let ua = build[f64]([-3.5, -2.5, -0.0, 0.0, 2.5, 3.5], [6]);
+  match numeric.abs(ua) {
+    Ok(x) => cellsMatch[f64](s, "abs cells", x, [3.5, 2.5, 0.0, 0.0, 2.5, 3.5]),
+    Err(_) => s.isTrue("abs answered Ok", false),
+  }
+  match numeric.floor(ua) {
+    Ok(x) => cellsMatch[f64](s, "floor cells", x, [-4.0, -3.0, -0.0, 0.0, 2.0, 3.0]),
+    Err(_) => s.isTrue("floor answered Ok", false),
+  }
+  match numeric.ceil(ua) {
+    Ok(x) => cellsMatch[f64](s, "ceil cells", x, [-3.0, -2.0, -0.0, 0.0, 3.0, 4.0]),
+    Err(_) => s.isTrue("ceil answered Ok", false),
+  }
+  match numeric.round(ua) {
+    Ok(x) => cellsMatch[f64](s, "round cells", x, [-4.0, -3.0, -0.0, 0.0, 3.0, 4.0]),
+    Err(_) => s.isTrue("round answered Ok", false),
+  }
+  match numeric.relu(ua) {
+    Ok(x) => cellsMatch[f64](s, "relu cells", x, [0.0, 0.0, 0.0, 0.0, 2.5, 3.5]),
+    Err(_) => s.isTrue("relu answered Ok", false),
+  }
+  // The transcendental arms against the row's own functions.
+  let ta = build[f64]([1.0, 2.0, 4.0, 8.0, 100.0, 0.5], [6]);
+  let expRef = [1.0, 2.0, 4.0, 8.0, 100.0, 0.5];
+  match numeric.exp(ta) {
+    Ok(x) => {
+      let xs = match array.toArray(x) {
+        Ok(t) => t,
+        Err(_) => return 1,
+      };
+      let mut ok = true;
+      for i in 0..xs.len() {
+        let w = math.exp(expRef[i]);
+        if (xs[i] - w).abs() > 1.0e-9 * w {
+          ok = false;
+        }
+      }
+      s.isTrue("exp cells", ok);
+    },
+    Err(_) => s.isTrue("exp answered Ok", false),
+  }
+  match numeric.ln(ta) {
+    Ok(x) => {
+      let xs = match array.toArray(x) {
+        Ok(t) => t,
+        Err(_) => return 1,
+      };
+      let wants = [0.0, math.ln(2.0), math.ln(4.0), math.ln(8.0), math.ln(100.0), math.ln(0.5)];
+      let mut ok = true;
+      for i in 0..xs.len() {
+        if (xs[i] - wants[i]).abs() > 1.0e-12 {
+          ok = false;
+        }
+      }
+      s.isTrue("ln cells", ok);
+    },
+    Err(_) => s.isTrue("ln answered Ok", false),
+  }
+  match numeric.log2(ta) {
+    Ok(x) => {
+      let xs = match array.toArray(x) {
+        Ok(t) => t,
+        Err(_) => return 1,
+      };
+      let wants = [0.0, 1.0, 2.0, 3.0, math.log2(100.0), -1.0];
+      let mut ok = true;
+      for i in 0..xs.len() {
+        if (xs[i] - wants[i]).abs() > 1.0e-12 {
+          ok = false;
+        }
+      }
+      s.isTrue("log2 cells", ok);
+    },
+    Err(_) => s.isTrue("log2 answered Ok", false),
+  }
+  match numeric.log10(ta) {
+    Ok(x) => {
+      let xs = match array.toArray(x) {
+        Ok(t) => t,
+        Err(_) => return 1,
+      };
+      let wants = [0.0, math.log10(2.0), math.log10(4.0), math.log10(8.0), 2.0, math.log10(0.5)];
+      let mut ok = true;
+      for i in 0..xs.len() {
+        if (xs[i] - wants[i]).abs() > 1.0e-12 {
+          ok = false;
+        }
+      }
+      s.isTrue("log10 cells", ok);
+    },
+    Err(_) => s.isTrue("log10 answered Ok", false),
+  }
+  // sigmoid(0) is exactly one half; tanh(0) is zero, tanh(1) against the
+  // row's own function.
+  let sa = build[f64]([0.0, 2.0], [2]);
+  match numeric.sigmoid(sa) {
+    Ok(x) => {
+      let xs = match array.toArray(x) {
+        Ok(t) => t,
+        Err(_) => return 1,
+      };
+      near(s, "sigmoid zero is one half", xs[0], 0.5, 1.0e-12);
+      near(s, "sigmoid two", xs[1], math.sigmoid(2.0), 1.0e-12);
+    },
+    Err(_) => s.isTrue("sigmoid answered Ok", false),
+  }
+  match numeric.tanh(sa) {
+    Ok(x) => {
+      let xs = match array.toArray(x) {
+        Ok(t) => t,
+        Err(_) => return 1,
+      };
+      near(s, "tanh zero", xs[0], 0.0, 1.0e-12);
+      near(s, "tanh one", xs[1], math.tanh(2.0), 1.0e-12);
+    },
+    Err(_) => s.isTrue("tanh answered Ok", false),
+  }
+  // The strided view answers its own cells: a transposed unary walk.
+  let va = build[f64]([1.0, -2.0, 3.0, -4.0, 5.0, -6.0], [2, 3]);
+  let vt = array.transpose(va);
+  match numeric.relu(vt) {
+    Ok(x) => cellsMatch[f64](s, "relu over the transposed view", x, [1.0, 0.0, 0.0, 5.0, 3.0, 0.0]),
+    Err(_) => s.isTrue("relu over the view answered Ok", false),
+  }
+  // The integer rows: abs and relu ride the row's own arithmetic.
+  let ui = build[i32]([-3, -1, 0, 2, -5, 4], [6]);
+  match numeric.abs(ui) {
+    Ok(x) => cellsMatch[i32](s, "i32 abs cells", x, [3, 1, 0, 2, 5, 4]),
+    Err(_) => s.isTrue("i32 abs answered Ok", false),
+  }
+  match numeric.relu(ui) {
+    Ok(x) => cellsMatch[i32](s, "i32 relu cells", x, [0, 0, 0, 2, 0, 4]),
+    Err(_) => s.isTrue("i32 relu answered Ok", false),
+  }
+
+  // ------------------------------------------------------------- axpyInto --
+
+  // y = k·x + y: the fused scaled sum into the caller's buffer, the
+  // broadcast join riding the same gate, the alias in place, and the
+  // out-shape refusal naming its lengths before any write.
+  let xa = build[f64]([1.0, 2.0, 3.0, 4.0], [4]);
+  let mut ya = build[f64]([10.0, 20.0, 30.0, 40.0], [4]);
+  match numeric.axpyInto(ya, 2.0, xa, ya) {
+    Ok(_) => cellsMatch[f64](s, "axpyInto y = 2x + y", ya, [12.0, 24.0, 36.0, 48.0]),
+    Err(_) => s.isTrue("axpyInto answered Ok", false),
+  }
+  // The broadcast join: a column meets a row, the answer is the joined
+  // shape written into the caller's out.
+  let xc = build[f64]([1.0, 2.0], [2, 1]);
+  let xr = build[f64]([10.0, 20.0, 30.0], [1, 3]);
+  let mut yb = match array.zeros[f64]([2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.axpyInto(yb, 0.5, xc, xr) {
+    Ok(_) => cellsMatch[f64](s, "axpyInto broadcast join", yb, [10.5, 20.5, 30.5, 11.0, 21.0, 31.0]),
+    Err(_) => s.isTrue("axpyInto broadcast answered Ok", false),
+  }
+  // The refusal: out is not the joined shape, nothing written.
+  let outBad = build[f64]([50.0, 51.0], [2]);
+  match numeric.axpyInto(outBad, 1.0, xc, xr) {
+    Ok(_) => s.isTrue("axpyInto bad out answered Err", false),
+    Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
+      s.eq("axpyInto bad out axis", 0, axis);
+      s.eq("axpyInto bad out mine", 2, mine);
+      s.eq("axpyInto bad out yours", 6, yours);
+    },
+    Err(_) => s.isTrue("axpyInto bad out: wrong variant", false),
+  }
+  cellsMatch[f64](s, "the refused axpyInto wrote nothing", outBad, [50.0, 51.0]);
+
+  // ----------------------------------------------------- the sort family's NaN law --
+
+  // A NaN sorts to the end of a float row; the ordered cells keep their
+  // stable order; the argsort indices follow the same placement.
+  let na = build[f64]([3.0, 0.0 / 0.0, 1.0], [3]);
+  match numeric.sort(na) {
+    Ok(v) => cellsMatch[f64](s, "sort NaN to the end", v, [1.0, 3.0, 0.0 / 0.0]),
+    Err(_) => s.isTrue("sort NaN answered Ok", false),
+  }
+  match numeric.argsort(na) {
+    Ok(v) => cellsMatch[f64](s, "argsort NaN indices", v, [2.0, 0.0, 1.0]),
+    Err(_) => s.isTrue("argsort NaN answered Ok", false),
+  }
+  // Two NaNs keep their flat order at the tail; the ties stay stable.
+  let na2 = build[f64]([0.0 / 0.0, 2.0, 0.0 / 0.0, 1.0, 2.0], [5]);
+  match numeric.sort(na2) {
+    Ok(v) => cellsMatch[f64](s, "sort stable with a NaN tail", v, [1.0, 2.0, 2.0, 0.0 / 0.0, 0.0 / 0.0]),
+    Err(_) => s.isTrue("sort stable NaN answered Ok", false),
+  }
+  match numeric.argsort(na2) {
+    Ok(v) => cellsMatch[f64](s, "argsort stable with a NaN tail", v, [3.0, 1.0, 4.0, 0.0, 2.0]),
+    Err(_) => s.isTrue("argsort stable NaN answered Ok", false),
+  }
+  // The axis walk answers the same law per window.
+  let grid = build[f64]([3.0, 0.0 / 0.0, 1.0, 0.0 / 0.0, 2.0, 0.0 / 0.0], [2, 3]);
+  match numeric.sortAxis(grid, 1) {
+    Ok(v) => cellsMatch[f64](s, "sortAxis NaN per window", v, [1.0, 3.0, 0.0 / 0.0, 2.0, 0.0 / 0.0, 0.0 / 0.0]),
+    Err(_) => s.isTrue("sortAxis NaN answered Ok", false),
+  }
+  // The integer rows carry no NaN: the plain order is the whole law.
+  let ni = build[i32]([3, 1, 2], [3]);
+  match numeric.sort(ni) {
+    Ok(v) => cellsMatch[i32](s, "i32 sort", v, [1, 2, 3]),
+    Err(_) => s.isTrue("i32 sort answered Ok", false),
+  }
+
+  // ------------------------------------------------------------- unique --
+
+  // The sorted distinct cells in ascending order; the NaN tail answers
+  // one NaN; a strided view answers its own flat order.
+  let ub = build[f64]([3.0, 1.0, 2.0, 3.0, 1.0], [5]);
+  match numeric.unique(ub) {
+    Ok(v) => cellsMatch[f64](s, "unique ascending", v, [1.0, 2.0, 3.0]),
+    Err(_) => s.isTrue("unique answered Ok", false),
+  }
+  match numeric.unique(na) {
+    Ok(v) => cellsMatch[f64](s, "unique NaN answers one", v, [1.0, 3.0, 0.0 / 0.0]),
+    Err(_) => s.isTrue("unique NaN answered Ok", false),
+  }
+  match numeric.unique(na2) {
+    Ok(v) => cellsMatch[f64](s, "unique two NaNs answer one", v, [1.0, 2.0, 0.0 / 0.0]),
+    Err(_) => s.isTrue("unique two NaNs answered Ok", false),
+  }
+  let ut = array.transpose(build[f64]([1.0, 4.0, 3.0, 3.0, 2.0, 4.0], [2, 3]));
+  match numeric.unique(ut) {
+    Ok(v) => cellsMatch[f64](s, "unique over a strided view", v, [1.0, 2.0, 3.0, 4.0]),
+    Err(_) => s.isTrue("unique strided answered Ok", false),
+  }
+  match numeric.astype[f64, i32](ub) {
+    Ok(cast) => match numeric.unique(cast) {
+      Ok(v) => cellsMatch[i32](s, "unique i32 row", v, [1, 2, 3]),
+      Err(_) => s.isTrue("unique i32 answered Ok", false),
+    },
+    Err(_) => s.isTrue("unique's astype answered Ok", false),
+  }
+  let emptyFlat: Array[f64] = Array.new();
+  let ue = build[f64](emptyFlat, [0]);
+  match numeric.unique(ue) {
+    Ok(_) => s.isTrue("unique empty answered Err", false),
+    Err(storage.NdError.EmptyAxis) => s.isTrue("unique empty names EmptyAxis", true),
+    Err(_) => s.isTrue("unique empty: wrong variant", false),
+  }
+
+  // ------------------------------------------- the percentile family's NaN law --
+
+  // A NaN cell in the window answers NaN (the folds' own propagation
+  // rule); the clean windows answer the interpolation unchanged.
+  match numeric.median(na) {
+    Ok(v) => s.isTrue("median propagates NaN", v != v),
+    Err(_) => s.isTrue("median NaN answered Ok", false),
+  }
+  match numeric.percentile(na, 0.25) {
+    Ok(v) => s.isTrue("percentile propagates NaN", v != v),
+    Err(_) => s.isTrue("percentile NaN answered Ok", false),
+  }
+  match numeric.percentileLower(na, 0.25) {
+    Ok(v) => s.isTrue("percentileLower propagates NaN", v != v),
+    Err(_) => s.isTrue("percentileLower NaN answered Ok", false),
+  }
+  match numeric.percentileHigher(na, 0.25) {
+    Ok(v) => s.isTrue("percentileHigher propagates NaN", v != v),
+    Err(_) => s.isTrue("percentileHigher NaN answered Ok", false),
+  }
+  match numeric.percentileNearest(na, 0.25) {
+    Ok(v) => s.isTrue("percentileNearest propagates NaN", v != v),
+    Err(_) => s.isTrue("percentileNearest NaN answered Ok", false),
+  }
+  match numeric.percentileMidpoint(na, 0.25) {
+    Ok(v) => s.isTrue("percentileMidpoint propagates NaN", v != v),
+    Err(_) => s.isTrue("percentileMidpoint NaN answered Ok", false),
+  }
+  match numeric.quantile(na, 0.25) {
+    Ok(v) => s.isTrue("quantile propagates NaN", v != v),
+    Err(_) => s.isTrue("quantile NaN answered Ok", false),
+  }
+  match numeric.median(ub) {
+    Ok(v) => s.eq("median clean unchanged", 2.0, v),
+    Err(_) => s.isTrue("median clean answered Ok", false),
+  }
+  // The axis forms propagate per window: the NaN window answers NaN,
+  // the clean window its interpolation.
+  match numeric.medianAxis(grid, 1, false) {
+    Ok(v) => cellsMatch[f64](s, "medianAxis NaN per window", v, [0.0 / 0.0, 0.0 / 0.0]),
+    Err(_) => s.isTrue("medianAxis NaN answered Ok", false),
+  }
+  match numeric.percentileAxis(grid, 0.5, 1, false) {
+    Ok(v) => cellsMatch[f64](s, "percentileAxis NaN per window", v, [0.0 / 0.0, 0.0 / 0.0]),
+    Err(_) => s.isTrue("percentileAxis NaN answered Ok", false),
+  }
+  // The NaN-skipping twin beside them, for the same window.
+  match numeric.nanMedianAxis(grid, 1, false) {
+    Ok(v) => cellsMatch[f64](s, "nanMedianAxis skips", v, [2.0, 2.0]),
+    Err(_) => s.isTrue("nanMedianAxis answered Ok", false),
+  }
+
+  // ------------------------------------------------------ searchsorted --
+
+  // A NaN target inserts at the NaN tail: the array's length when the
+  // sorted array holds none, the first NaN cell's position when it does.
+  let ss = build[f64]([1.0, 2.0, 3.0], [3]);
+  let ssTgt = build[f64]([0.0 / 0.0, 2.5], [2]);
+  match numeric.searchsorted(ss, ssTgt) {
+    Ok(v) => cellsMatch[f64](s, "searchsorted NaN target at the end", v, [3.0, 2.0]),
+    Err(_) => s.isTrue("searchsorted NaN answered Ok", false),
+  }
+  let ssN = build[f64]([1.0, 0.0 / 0.0, 2.0], [3]);
+  match numeric.searchsorted(ssN, ssTgt) {
+    Ok(v) => cellsMatch[f64](s, "searchsorted NaN target at the tail", v, [1.0, 1.0]),
+    Err(_) => s.isTrue("searchsorted NaN tail answered Ok", false),
+  }
+  // The ordered cells' own law is unchanged: the lower bound.
+  let ssV = build[f64]([0.0, 1.5, 2.5, 4.0], [4]);
+  match numeric.searchsorted(ss, ssV) {
+    Ok(v) => cellsMatch[f64](s, "searchsorted lower bound", v, [0.0, 1.0, 2.0, 3.0]),
+    Err(_) => s.isTrue("searchsorted answered Ok", false),
+  }
+
+  // ------------------------------------------------- the windows iterator --
+
+  // The sliding windows: five cells at width two walk four windows, the
+  // views answering their own cells in order.
+  let wf = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0], [5]);
+  let mut wit = match array.windows(wf, [2]) {
+    Ok(x) => x,
+    Err(e) => {
+      s.isTrue("windows answered Ok (${storage.errText(e)})", false);
+      return s.exitCode();
+    },
+  };
+  {
+    let wantCells = [1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 5.0];
+    let mut k = 0;
+    let mut ok = true;
+    for w in wit {
+      let xs = match array.toArray(w) {
+        Ok(t) => t,
+        Err(_) => return 1,
+      };
+      if xs.len() != 2 || xs[0] != wantCells[k * 2] || xs[1] != wantCells[k * 2 + 1] {
+        ok = false;
+      }
+      if array.rank(w) != 1 {
+        ok = false;
+      }
+      k += 1;
+    }
+    s.eq("the windows iterator walks four windows", 4, k);
+    s.isTrue("every window answers its own cells", ok);
+  }
+  // Rank 2: a [2, 2] window over [3, 3] walks four windows, the
+  // odometer advancing the row faster than the column.
+  let wg = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0], [3, 3]);
+  let mut wit2 = match array.windows(wg, [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  {
+    let mut k = 0;
+    for w in wit2 {
+      let xs = match array.toArray(w) {
+        Ok(t) => t,
+        Err(_) => return 1,
+      };
+      let base = k / 2 * 3 + k % 2;
+      let ok = xs.len() == 4 && xs[0] == (base + 1) as f64 && xs[1] == (base + 2) as f64 &&
+        xs[2] == (base + 4) as f64 &&
+        xs[3] == (base + 5) as f64;
+      s.isTrue("the rank-2 window ${k} answers its block", ok);
+      k += 1;
+    }
+    s.eq("the rank-2 windows walk four", 4, k);
+  }
+  // The mask row iterates too: a structural iterator serves every Cell
+  // row.
+  let wm = match array.maskFromBytes([1, 0, 1, 1, 0, 1], [3, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let mut wit3 = match array.windows(wm, [2, 1]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  {
+    let mut k = 0;
+    for w in wit3 {
+      let _ = w;
+      k += 1;
+    }
+    s.eq("the mask row's windows walk four", 4, k);
+  }
+  // The refusals: a size list of the wrong rank names the rank
+  // disagreement; a size past an axis names the axis, the size and the
+  // length; a zero size names the axis too.
+  match array.windows(wg, [2]) {
+    Ok(_) => s.isTrue("windows rank mismatch answered Err", false),
+    Err(storage.NdError.RankMismatch(want, got)) => {
+      s.eq("windows rank mismatch want", 2, want);
+      s.eq("windows rank mismatch got", 1, got);
+    },
+    Err(_) => s.isTrue("windows rank mismatch: wrong variant", false),
+  }
+  match array.windows(wg, [2, 4]) {
+    Ok(_) => s.isTrue("windows oversized answered Err", false),
+    Err(storage.NdError.OutOfBounds(axis, index, length)) => {
+      s.eq("windows oversized axis", 1, axis);
+      s.eq("windows oversized index", 4, index);
+      s.eq("windows oversized length", 3, length);
+    },
+    Err(_) => s.isTrue("windows oversized: wrong variant", false),
+  }
+  match array.windows(wg, [0, 2]) {
+    Ok(_) => s.isTrue("windows zero size answered Err", false),
+    Err(storage.NdError.OutOfBounds(axis, index, length)) => {
+      s.eq("windows zero size axis", 0, axis);
+      s.eq("windows zero size index", 0, index);
+      s.eq("windows zero size length", 3, length);
+    },
+    Err(_) => s.isTrue("windows zero size: wrong variant", false),
+  }
+
+  println(s.report());
+  return s.exitCode();
+}
+
+/// The operator spellings' cell check: the answer array read flat against
+/// the hand-computed literals.
+fn cellsIs[T: protocol.Cell](mut s: test.Suite, label: string, a: array.NdArray[T], want: Array[T]) {
+  cellsMatch[T](s, label, a, want);
+}

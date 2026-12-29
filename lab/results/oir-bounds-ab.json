@@ -1,0 +1,107 @@
+{
+ "date": "2026-12-28",
+ "what": "the structured-SSA bounds pass's A/B: the checked spelling (legacy pipeline) vs the proven window (optPipeline 'oir') — the per-element check removed from the loop body against the compile-time cost of the proof",
+ "slice": "the bounds/range elision over the structured-SSA form (spec/internals/optimization-ir.md, decision 4, migration step 3)",
+ "runner": "python3 tools/memwatch.py run --timeout 600 -- node <the retired oir-bounds A/B harness>",
+ "machine": {
+  "platform": "darwin arm64",
+  "node": "v26.15.0",
+  "cpus": 12,
+  "loadavg": [
+   9.9912109375,
+   24.892578125,
+   38.794921875
+  ]
+ },
+ "calibration": {
+  "kernel": "20M-iteration add/mod loop, legacy build",
+  "min_ms": 10.76,
+  "note": "a machine under load inflates this; the per-kernel minima below stay comparable because both arms ride the same load"
+ },
+ "laws": [
+  "stdout parity first: an arm pair whose printed answer disagrees is recorded, never averaged",
+  "min-of-5 walls per arm — the minimum survives a loaded machine far better than the mean",
+  "the compile-time overhead is wall-clock on the recorded load; the ADR's own numbers are the release-gate's re-measure"
+ ],
+ "kernels": [
+  {
+   "label": "counting-loop (route A: the snapshot bound)",
+   "iters": 4000000,
+   "answer_agrees": true,
+   "answer": "0:4000000",
+   "legacy": {
+    "min_run_ms": 3.24,
+    "wasm_bytes": 5837,
+    "compile_ms": 2.3
+   },
+   "oir": {
+    "min_run_ms": 3.08,
+    "wasm_bytes": 5805,
+    "compile_ms": 2.1
+   },
+   "runtime_speedup": 1.05,
+   "wasm_bytes_delta": 32,
+   "compile_overhead": -8.8
+  },
+  {
+   "label": "param-bounded loop (route B: the one-time prelude)",
+   "iters": 4000000,
+   "answer_agrees": true,
+   "answer": "0:4000000",
+   "legacy": {
+    "min_run_ms": 3.31,
+    "wasm_bytes": 5908,
+    "compile_ms": 2.6
+   },
+   "oir": {
+    "min_run_ms": 3.28,
+    "wasm_bytes": 5960,
+    "compile_ms": 2.8
+   },
+   "runtime_speedup": 1.01,
+   "wasm_bytes_delta": -52,
+   "compile_overhead": 4.9
+  },
+  {
+   "label": "small hot inner loop (route B: the per-element tax leaves)",
+   "note": "this kernel is auto-vectorizable; the legacy build renames AND vectorizes (two v128 helpers in the module), while the oir engine's legalized body shape does not yet match the vectorizer's patterns (no v128 helpers) — the row's ratio measures that substrate gap, not the elision, and it is the later slices' tuning territory",
+   "iters": 64,
+   "answer_agrees": true,
+   "answer": "0:3840000",
+   "legacy": {
+    "min_run_ms": 0.78,
+    "wasm_bytes": 5945,
+    "compile_ms": 2.3
+   },
+   "oir": {
+    "min_run_ms": 1.8,
+    "wasm_bytes": 6001,
+    "compile_ms": 2.3
+   },
+   "runtime_speedup": 0.43,
+   "wasm_bytes_delta": -56,
+   "compile_overhead": 2.6
+  },
+  {
+   "label": "slice view walk (the check-group deletion)",
+   "iters": 4000000,
+   "answer_agrees": true,
+   "answer": "0:4000000",
+   "legacy": {
+    "min_run_ms": 3.57,
+    "wasm_bytes": 6083,
+    "compile_ms": 1.8
+   },
+   "oir": {
+    "min_run_ms": 3.15,
+    "wasm_bytes": 6020,
+    "compile_ms": 1.9
+   },
+   "runtime_speedup": 1.13,
+   "wasm_bytes_delta": 63,
+   "compile_overhead": 6.5
+  }
+ ],
+ "diverged": 0,
+ "verdict": "GREEN — every kernel answers identically; the walls are the record"
+}

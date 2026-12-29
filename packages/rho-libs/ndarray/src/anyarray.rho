@@ -4,7 +4,7 @@
 /// and the byte width each tag names are the kernels' protocol table's
 /// (the same encoding the tensor container writes; the handle implies no
 /// file format of its own). The cells ride the row's own little-endian
-/// byte law — the same encoding `toBytes`/`fromBytes` spell on the typed
+/// byte encoding — the same one `toBytes`/`fromBytes` spell on the typed
 /// half — so `as[T]`'s checked-tag decode is the typed half's own
 /// `fromBytes`: one copy out of the erased buffer into the typed handle's
 /// store (the byte-stored rows' bytes are their own store, packed 1:1).
@@ -27,7 +27,8 @@ import "storage";
 
 /// The row tags the erased handle stores, the kernels' protocol table's
 /// own constants: f64 0, f32 1, f16 2, bf16 3, f8e4m3 4, f8e5m2 5, i64 6,
-/// i32 7, i16 8, i8 9, u64 10, u32 11, u16 12, byte 13.
+/// i32 7, i16 8, i8 9, u64 10, u32 11, u16 12, byte 13, complex128 14,
+/// complex64 15, the mask row bool 16.
 pub fn tagOf[T: protocol.Dtype]() -> i32 {
   return T.TAG;
 }
@@ -37,9 +38,11 @@ pub fn tagOf[T: protocol.Dtype]() -> i32 {
 pub fn widthOfTag(tag: i32) -> i32 {
   match tag {
     0 | 6 | 10 => return 8,
+    14 => return 16,
+    15 => return 8,
     1 | 7 | 11 => return 4,
     2 | 3 | 8 | 12 => return 2,
-    4 | 5 | 9 | 13 => return 1,
+    4 | 5 | 9 | 13 | 16 => return 1,
     _ => return 0,
   }
 }
@@ -62,6 +65,9 @@ pub fn tagName(tag: i32) -> string {
     11 => return "u32",
     12 => return "u16",
     13 => return "byte",
+    14 => return "complex128",
+    15 => return "complex64",
+    16 => return "bool",
     _ => return "tag ${tag}",
   }
 }
@@ -192,7 +198,11 @@ pub fn isContiguous(a: AnyArray) -> bool {
 /// overflowing product), the byte length held to `cells *
 /// widthOfTag(tag)`. The cell count is i64-checked against the product
 /// overflow the typed constructors answer.
-pub fn fromCellBytes(bytes: Array[byte], shapeList: Array[i32], tag: i32) -> Result[AnyArray, storage.NdError] {
+pub fn fromCellBytes(
+  bytes: Array[byte],
+  shapeList: Array[i32],
+  tag: i32,
+) -> Result[AnyArray, storage.NdError] {
   if widthOfTag(tag) == 0 {
     return Err(storage.NdError.TagMismatch(tag, -1));
   }
@@ -211,7 +221,7 @@ pub fn fromCellBytes(bytes: Array[byte], shapeList: Array[i32], tag: i32) -> Res
     }
     k += 1;
   }
-  let want = total * (widthOfTag(tag) as i64);
+  let want = total * widthOfTag(tag) as i64;
   if bytes.len() as i64 != want {
     return Err(storage.NdError.SizeMismatch(want as i32, bytes.len()));
   }
@@ -230,12 +240,10 @@ pub fn fromCellBytes(bytes: Array[byte], shapeList: Array[i32], tag: i32) -> Res
     tag: tag,
   };
   let mut acc = 1;
-  let mut d = shapeList.len() - 1;
-  while d >= 0 {
+  for d in (0..shapeList.len()).rev() {
     handle.shapeInline[d] = shapeList[d];
     handle.stridesInline[d] = acc;
     acc *= shapeList[d];
-    d -= 1;
   }
   return Ok(handle);
 }
@@ -265,16 +273,49 @@ pub fn toBytes(a: AnyArray) -> Array[byte] {
 }
 
 /// The typed answer: the tag checked first (`TagMismatch(found,
-/// expected)`, nothing moves on a refusal), then the decode through the
-/// typed half's own `fromBytes` — the row's store built from the erased
-/// bytes, the shape carried over. This is 0.1's one decode copy on a
-/// match; the zero-copy alias the record names needs a shared-storage
-/// bridge the checker's store-typed parameters do not yet spell.
+/// expected)`, nothing moves on a refusal), then the row's handle over
+/// the erased bytes. A whole contiguous window decodes in one copy —
+/// the erased bytes feed the row's `fromBytes` codec directly. A window
+/// cut (an offset view) rides `toBytes`'s run first — the cut and the
+/// decode, the two copies the bytes doors document. A strided window
+/// (a transpose view) refuses `NotContiguous` — the typed rows' own
+/// view law; `flatten` or the bytes door cut a contiguous run first.
+/// The zero-copy alias the record names needs a shared-storage bridge
+/// the checker's store-typed parameters do not yet spell; the concrete
+/// handover door (`array.owningBytes`) is where a byte-store owner
+/// hands its own array over with nothing copied.
 pub fn asArray[T: protocol.Dtype](a: AnyArray) -> Result[array.NdArray[T], storage.NdError] {
   if a.tag != T.TAG {
     return Err(storage.NdError.TagMismatch(a.tag, T.TAG));
   }
-  return array.fromBytes[T](a.bytes, shape(a));
+  if !isContiguous(a) {
+    return Err(storage.NdError.NotContiguous);
+  }
+  if a.offset == 0 {
+    return array.fromBytes[T](a.bytes, shape(a));
+  }
+  return array.fromBytes[T](toBytes(a), shape(a));
+}
+
+/// The mask row's typed answer: the tag checked against 16
+/// (`TagMismatch` naming found and expected otherwise), the bytes
+/// decoded through the mask row's own normalize law (any nonzero byte
+/// is the true cell). The `as[T]` door refuses the mask row for every
+/// `Dtype` row (no row of the table carries tag 16); this is the
+/// mask's own door, and the numeric operations refuse over the answer
+/// by the missing compute-type bound, named. The view laws are
+/// `asArray`'s.
+pub fn asMask(a: AnyArray) -> Result[array.NdArray[bool], storage.NdError] {
+  if a.tag != 16 {
+    return Err(storage.NdError.TagMismatch(a.tag, 16));
+  }
+  if !isContiguous(a) {
+    return Err(storage.NdError.NotContiguous);
+  }
+  if a.offset == 0 {
+    return array.maskFromBytes(a.bytes, shape(a));
+  }
+  return array.maskFromBytes(toBytes(a), shape(a));
 }
 
 // ------------------------------------------------------------- views ---
@@ -322,12 +363,10 @@ pub fn reshape(a: AnyArray, newShape: Array[i32]) -> Result[AnyArray, storage.Nd
   let mut out = frameOf(a);
   out.rank = newShape.len();
   let mut acc = 1;
-  let mut d = newShape.len() - 1;
-  while d >= 0 {
+  for d in (0..newShape.len()).rev() {
     out.shapeInline[d] = newShape[d];
     out.stridesInline[d] = acc;
     acc *= newShape[d];
-    d -= 1;
   }
   return Ok(out);
 }

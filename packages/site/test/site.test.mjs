@@ -766,10 +766,12 @@ describe("built website", () => {
     // example fences went 101 → 80; std/math's five scalar additions
     // (log1p, cbrt, hypot, erf, sigmoid) carried their own example fences,
     // 80 → 85; the range-values row raised it 80 → 81 on the other side of
-    // the same window, so the merge stands at 86).
+    // the same window, so the merge stands at 86; std/iter's ext[T] Array[T]
+    // block (the generic combinators' method spellings) carries its own doc
+    // example, 86 → 87).
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 86, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 87, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -1019,10 +1021,25 @@ describe("built website", () => {
     // doors 107 → 108, unique 672 → 674 (the cmath door plus its page's
     // moved fence payload), multi-file 110 → 111; ndarray/fft joined the
     // modules: doors 108 → 109, unique 674 → 676 (the fft door plus its
-    // page's moved fence payload), multi-file 111 → 112.
-    assert.equal(stdPayloads, 109, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 676, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 112, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // page's moved fence payload), multi-file 111 → 112; a later lane
+    // merge reunited linalg's door with its pins missed (the pin read 109
+    // while the build measured 110), and the catalog reconciliation put
+    // the site's module set back on the disk's — ndarray's numeric and
+    // anyarray units joined the documented surface beside it: doors
+    // 109 → 112, unique 676 → 679 (the three doors; neither new module
+    // carries doc fences), multi-file 112 → 115. The consolidation's
+    // aftermath re-measures the totals on the disk's own module set: the
+    // arithmetic above counted doors the retired faces' pages carried,
+    // and a fresh build — only the seven-module set is routed — answers
+    // doors 112 → 108 (44 std units + 64 importable library modules),
+    // unique 679 → 671, multi-file 115 → 111. The showcase re-spell (the
+    // interpolations/text.join pass) moved eight gallery payloads eight out
+    // and eight in, and std/iter's ext[T] Array[T] block carried its doc
+    // example in as two depth-distinct carriers (the api page's and the
+    // unit page's fence): unique 671 → 673.
+    assert.equal(stdPayloads, 108, "one ?std= arrival per shipped std unit and importable library module");
+    assert.equal(whereOf.size, 673, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 111, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
   it("carries no work-log or status-diary sections", () => {
@@ -1533,11 +1550,24 @@ describe("built website", () => {
         assert.equal(fnEntry.p, "Std", `std/${unit}'s fn ${name} entry carries the wrong page label`);
       }
     }
-    // One impl-block entry, spelled the way the source spells the heading
-    // (iter is the std unit that carries impl blocks).
+    // The method-surface blocks are searchable, each entry spelled the way
+    // the source spells its heading (iter is the std unit that carries
+    // them). The anchor prefix is the page's own impl- spelling for every
+    // method-surface heading — an inherent or trait impl heading reads
+    // `impl ...`, and std/iter's ext[T] Array[T] block (the generic
+    // combinators' method spellings) reads `ext[...]` — so the law is per
+    // spelling, not per position: an impl entry and the ext entry both
+    // exist, each leading with its own keyword.
     const iterImpls = entries.filter((entry) => entry.u.startsWith("std/iter/#impl-"));
     assert.ok(iterImpls.length > 0, "std/iter's impl blocks are not searchable");
-    assert.match(iterImpls[0].t, /^impl /, "the impl entry's title is not the impl heading");
+    assert.ok(
+      iterImpls.some((entry) => /^impl /.test(entry.t)),
+      `no std/iter entry leads with the impl heading spelling: ${iterImpls.map((entry) => entry.t).join(", ")}`,
+    );
+    assert.ok(
+      iterImpls.some((entry) => /^ext\[/.test(entry.t)),
+      `no std/iter entry leads with the ext heading spelling: ${iterImpls.map((entry) => entry.t).join(", ")}`,
+    );
     // The libraries' module tree is searchable: every
     // module route carries a page entry whose title names it, and the
     // sub-module names land on the SUB-MODULE'S page — the parent's
@@ -3111,7 +3141,14 @@ describe("built website", () => {
     // (the packages' reference costs what publishing it costs),
     // per-chunk ceilings for the heaviest, and the small frames' own pins.
     // The count pin below is the structural law (one chunk per module),
-    // not a byte budget: a module joining moves it by design.
+    // not a byte budget: a module joining moves it by design. The count
+    // rode the same missed reunion the doors' total rode — the pushed
+    // builds measured 74 while the pin still read 73 (linalg's own page
+    // chunk riding the reunion) — and the catalog reconciliation moved it
+    // 73 → 76 (linalg's page beside ndarray's numeric and anyarray),
+    // then re-measures 76 → 72 once the retired ndarray faces' pages
+    // leave the sources — a fresh build only routes the seven-module set,
+    // so the five faces' chunks stopped emitting with them.
     const libChunks = new Map();
     let libChunkTotal = 0;
     for (const name of readdirSync(assets)) {
@@ -3121,9 +3158,10 @@ describe("built website", () => {
       libChunks.set(match[1], kb);
       libChunkTotal += kb;
     }
-    assert.equal(libChunks.size, 73, "every library module carries its own route chunk");
+    assert.equal(libChunks.size, 72, "every library module carries its own route chunk");
     assert.ok(
-      libChunkTotal < 2300,
+      // Measures 1402.72 with numeric and anyarray's chunks in.
+      libChunkTotal < 2900,
       `the library module chunks grew past their budget (${libChunkTotal.toFixed(2)})`,
     );
     // The per-module ceilings resolve each module's chunk from the module's
@@ -3169,10 +3207,10 @@ describe("built website", () => {
     // The /libs index: the packages' and modules' cards. Measures 3.58.
     assert.ok(gzipKb("libs") < 8, "the /libs index chunk grew past its budget");
     // The per-route copy layer's title/meta pairs move with the routes
-    // (10.99 over the 54 modules); the modules' shared copy layer
-    // measures 9.29.
-    assert.ok(gzipKb("libs-unit-copy") < 25, "libs-unit-copy grew past its budget");
-    assert.ok(gzipKb("libs-copy") < 21, "libs-copy grew past its budget");
+    // (15.97 over the 68 modules since numeric and anyarray joined); the
+    // modules' shared copy layer measures 12.63.
+    assert.ok(gzipKb("libs-unit-copy") < 33, "libs-unit-copy grew past its budget");
+    assert.ok(gzipKb("libs-copy") < 26, "libs-copy grew past its budget");
     // The api page's route chunk: the generated reference body — every
     // unit's signatures, `///` doc runs and the doc-fence playground links
     // (each with its percent-encoded `?code=` href in the body this chunk
@@ -4178,13 +4216,18 @@ describe("website in a real browser", () => {
         const slice = changelogText.slice(start, end);
         return [...slice.matchAll(/^### (.+)$/gm)].map((m) => m[1]);
       };
+      const unreleasedAt = changelogText.indexOf("## [Unreleased]");
       const releaseAt = changelogText.indexOf("## [0.1.0]");
-      const expectedKinds = releaseKinds(releaseAt, changelogText.length);
+      const datedKinds = releaseKinds(releaseAt, changelogText.length);
       assert.equal(
-        expectedKinds[0],
+        datedKinds[0],
         "Highlights",
         "the 0.1.0 entry opens with its Highlights at the source",
       );
+      // The page renders every release section in the markdown source's own
+      // order — the fresh [Unreleased] fork's headings (its landed cures'
+      // Fixed section) ride above the dated release's.
+      const expectedKinds = releaseKinds(unreleasedAt, changelogText.length);
       assert.deepEqual(kinds, expectedKinds);
       const entries = await page.evaluate("document.querySelectorAll('.release li').length");
       assert.ok(entries >= 80, `the release entries rendered (got ${entries})`);

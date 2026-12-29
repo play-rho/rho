@@ -30,7 +30,12 @@
  *   whose only calls are the recognized accesses, exactly one counter step
  *   `i + 1`, and the counter dead everywhere outside the rewritten region
  *   (gap reads included), so dropping its init and step writes loses
- *   nothing.
+ *   nothing. The same dead-outside law covers every write the deleted loop
+ *   leaves behind (condition and body temps): a write-once temp the loop
+ *   writes and code outside reads refuses, so no deleted write strands a
+ *   reader — and a bound row the structured-SSA spelling re-derives inside
+ *   the condition rides the emitted fresh const (its value is
+ *   position-independent).
  * - BYTE slots only (Bytes get/set or Array[byte] get1/set1): one byte per
  *   slot is what the bulk instructions move, and the store keeps exactly the
  *   value's low eight bits — the scalar `i32.store8`'s own law — so every
@@ -280,32 +285,65 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     if (instr.k !== "while") return;
     const loop = instr;
 
-    // -- condition shape: exactly `counter < n` — the counter rides a fresh
-    //    load, the bound a fresh load or an inline i32 constant. -------------
+    // -- condition shape: exactly `counter < n`. Two spellings: the lowerer's
+    //    (the counter and the bound ride fresh loads) and the structured-SSA
+    //    materializer's one-instruction direct-row compare — the legalization
+    //    dissolves the loads, so the counter and the bound ARE the compared
+    //    slots (the same pair of forms bulkfill's and presize's matchers
+    //    admit).
     const cond = loop.condInstrs;
+    // An empty condition (a `while true` spelling the rewrites can never
+    // prove a counting shape for) is not the form — read the compare only
+    // when the condition carries one.
+    const cmp = cond.length > 0 ? cond[cond.length - 1] : undefined;
+    // Three spellings (see bulkfill's matcher): the lowerer's form, the
+    // direct-row compare, and the direct compare preceded by the bound's
+    // re-derived const row.
+    const direct = cond.length === 1 || (cond.length === 2 && cond[0]!.k === "const");
     if (
-      cond.length !== 3 ||
-      cond[0]!.k !== "loadLocal" ||
-      cond[2]!.k !== "binop" ||
-      cond[2]!.op !== "lt" ||
-      cond[2]!.wasm !== "i32" ||
-      cond[2]!.lhs !== cond[0]!.dst ||
-      cond[2]!.rhs !== (cond[1] as { dst: number }).dst
+      cmp === undefined ||
+      cmp.k !== "binop" ||
+      cmp.op !== "lt" ||
+      cmp.wasm !== "i32" ||
+      (direct
+        ? cmp.lhs === cmp.rhs
+        : cond.length !== 3 ||
+          cond[0]!.k !== "loadLocal" ||
+          cmp.lhs !== cond[0]!.dst ||
+          cmp.rhs !== (cond[1] as { dst: number }).dst)
     ) {
       return;
     }
-    const counter = cond[0]!.src;
-    // The bound rides either a fresh local load (`while i < n`) or an inline
-    // i32 constant (`while i < 32` — the lowerer's const-bound spelling).
+    const counter = direct ? cmp.lhs : (cond[0] as Extract<IrInstr, { k: "loadLocal" }>).src;
+    // The bound rides either a local row (`while i < n` — the legacy load's
+    // source or the direct compare's operand) or an inline i32 constant
+    // (`while i < 32` — the lowerer's const-bound spelling; the direct
+    // spelling reads the commoned const row as the bound local).
     let nLocal = -1;
     let nConst: number | undefined;
-    if (cond[1]!.k === "loadLocal") nLocal = cond[1]!.src;
+    if (direct) {
+      nLocal = cmp.rhs;
+    } else if (cond[1]!.k === "loadLocal") nLocal = cond[1]!.src;
     else if (cond[1]!.k === "const" && cond[1]!.wasm === "i32" && typeof cond[1]!.value === "number" && Number.isInteger(cond[1]!.value)) {
       nConst = cond[1]!.value;
     } else {
       return;
     }
     if (nLocal === counter) return;
+    // The direct spellings read the bound as a row. A const row's value is
+    // position-independent: emit it fresh (the structured-SSA spelling may
+    // have written the row inside the condition this rewrite deletes). A
+    // non-const row must be written outside the deleted region — a len or
+    // view word the condition re-derives would strand the helper's byte
+    // count on a deleted write.
+    if (direct && nConst === undefined) {
+      const boundProd = producerOf.get(nLocal);
+      if (boundProd?.k === "const" && boundProd.wasm === "i32" && Number.isInteger(Number(boundProd.value))) {
+        nConst = Number(boundProd.value);
+      } else if (boundProd !== undefined && (contains(loop.condInstrs, boundProd) || contains(loop.body, boundProd))) {
+        return;
+      }
+    }
 
     // -- the counter's init: the nearest write in this list before the loop
     //    must resolve to the constant 0, so the loop runs exactly max(0, n)
@@ -346,6 +384,7 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     let setPos = -1;
     let stepWrites = 0;
     let stepSrc = -1;
+    let stepBinDirect: Extract<IrInstr, { k: "binop" }> | undefined;
     const body = loop.body;
     for (let b = 0; b < body.length; b++) {
       const instr = body[b]!;
@@ -370,14 +409,22 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
         stepSrc = instr.src;
         continue;
       }
+      // The structured-SSA materializer's direct-store step: the `binop`
+      // written straight into the counter's row, no storeLocal after it.
+      if (instr.k === "binop" && instr.dst === counter) {
+        stepWrites++;
+        stepBinDirect = instr;
+        continue;
+      }
       if (!scalarKind(instr)) return; // nesting, control flow, anything heap: refuse
       const w = writerOf(instr);
       if (w !== undefined && w !== counter && counts[w] !== 1) return; // multi-write temp
     }
-    if (set === undefined || stepWrites !== 1 || stepSrc < 0) return;
+    if (set === undefined || stepWrites !== 1 || (stepBinDirect === undefined && stepSrc < 0)) return;
 
-    // The step's meaning: counter = counter + 1 through write-once temps.
-    const bin = producerOf.get(stepSrc);
+    // The step's meaning: counter = counter + 1 through write-once temps —
+    // or the direct store, where the step `binop` IS the write.
+    const bin = stepBinDirect ?? producerOf.get(stepSrc);
     if (bin?.k !== "binop" || bin.op !== "add" || bin.wasm !== "i32") return;
     const isOne = (l: number): boolean => {
       const c = resolveForm(l, counter, inLoopWrites, 0, loop);
@@ -392,12 +439,37 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     const regionReads = readCount(loop.condInstrs, counter) + readCount(loop.body, counter);
     if (readCount(fn.body, counter) !== regionReads) return;
 
+    // Every write the deleted loop leaves behind must die with it: the
+    // rewrite deletes the whole while (condition and body) and the counter's
+    // init write, so a write-once temp the loop writes and code outside
+    // reads would strand on a deleted write. The lowerer's temps are
+    // per-site and never leave the loop; the structured-SSA engine's value
+    // commons can share one const row across sites (a fill's paint value
+    // doubling as a later store's value or heap flag — or this loop's bound
+    // row feeding a LATER loop's condition), and that spelling refuses here.
+    // The counter has its own dead law above. The bound row rides the
+    // emitted fresh const (nConst) only while every read of it dies with the
+    // region — the general check below refuses a shared bound row exactly
+    // like any other shared writer, so the exemption the old spelling carried
+    // is gone: a bound row shared past the loop takes the refusal.
+    for (const b of [...loop.condInstrs, ...loop.body]) {
+      const w = writerOf(b);
+      if (w === undefined || w === counter) continue;
+      const regionReads =
+        readCount(loop.condInstrs, w) + readCount(loop.body, w) + (loop.cond === w ? 1 : 0);
+      if (readCount(fn.body, w) !== regionReads) return;
+    }
+
     // The bound must be fixed for the whole loop too (it rides the emitted
     // call as the byte count): no write inside the body or condition. The
     // const spelling is fixed by construction; a negative constant clamps to
     // the helper's zero-iteration return, exactly like the loop's own zero
-    // iterations.
-    if (nLocal >= 0 && inLoopWrites.has(nLocal)) return;
+    // iterations. A const ROW the structured-SSA spelling re-derives inside
+    // the condition is stable by value — its write cannot change what any
+    // evaluation of the bound sees, and the rewrite re-emits it fresh (the
+    // resolution above captured it as `nConst`) — so only a non-const
+    // in-loop write refuses.
+    if (nLocal >= 0 && inLoopWrites.has(nLocal) && nConst === undefined) return;
 
     // -- the set's index form: coefficient exactly 1, offset carried to the
     //    helper as a runtime argument. ---------------------------------------

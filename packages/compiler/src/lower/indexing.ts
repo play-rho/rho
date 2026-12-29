@@ -109,6 +109,15 @@ return class extends Base {
    * `s[a..b]` views the root region's window `[base + a, base + b)`.
    */
   lowerSliceExpr(expr: SliceExpr, dst: IrLocal | undefined): void {
+    // The overload reading (the Slice-position law's bracket range on an
+    // `impl Index` type, single spelling and multi-axis list alike — the
+    // list rides `userIndexCalls`): the checker synthesized the `get` call
+    // and this lowers it exactly as a written call lowers.
+    const userCall = this.check.userSliceIndexCalls.get(expr);
+    if (userCall !== undefined) {
+      this.lowerCall(userCall, dst);
+      return;
+    }
     const srcType = this.typeOf(expr.object);
     if (srcType.kind !== "array" && srcType.kind !== "bytes" && !isSlice(srcType)) {
       // Checker refused; evaluate for effect.

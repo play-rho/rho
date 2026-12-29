@@ -1,5 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { compile } from "../src/index.js";
 import type { VectorizeRemark } from "../src/index.js";
 
@@ -22,7 +25,9 @@ import type { VectorizeRemark } from "../src/index.js";
  *   value (a parameter);
  * - `mixed families` — one body needs two lane families (the Bytes flavor's
  *   wrap ops ride i8x16 and its bitwise ops i32x4; an add beside an xor
- *   would need one constant splatted two ways);
+ *   would need one constant splatted two ways) — and one body whose loads
+ *   and stores disagree (an i32 load feeding a Bytes store: the store
+ *   widens only under its own flavor);
  * - `reassociation` — a Bytes reduction (the byte window's lanes are packed
  *   4-byte groups; chaining them onto the accumulator would reorder the
  *   elements);
@@ -38,15 +43,17 @@ import type { VectorizeRemark } from "../src/index.js";
  *   local, so `end` could outlive the length it was read from;
  * - `alias` — a body that reads a slot the same iteration already wrote.
  *
- * All eleven are reachable from real source — none is a defensive guard.
- * The vocabulary's remaining strings are pinned in the sibling files:
+ * All of these are reachable from real source — none is a defensive
+ * guard. The vocabulary's remaining strings are pinned in the sibling
+ * files:
  * `bounds` and `guard is not a length proof` in vec-guard, the offset
  * windows' five (`access index is not the counter`, `offset base is not
  * invariant`, `offset mismatch`, `offset alignment`, `negative constant
  * offset`) in vec-offset, and `body shape` / `unsupported call` /
  * `trap parity` / `heap element` / `unsupported op` / `shift count` /
- * `bound is not a length` in vec (vec-guard and vec-offset pin `body
- * shape` too).
+ * `bound receiver is unstable` — the one row whose refusal no source
+ * spelling reaches any more (the registry's note carries its law).
+ * vec-guard and vec-offset pin `body shape` too.
  */
 
 /** Compile and assert ok, returning the full result. */
@@ -150,6 +157,29 @@ fn main() -> i32 { 0 }`,
     );
   });
 
+  it("an i32 load feeding a Bytes store is a cross-flavor store the widening refuses", () => {
+    // The store site's own flavor is the per-element narrowing the scalar
+    // spelling applies (`pixels[k] = words[k]` stores the low byte of each
+    // word). The loads agree on i32, and a window under the LOAD's family
+    // at the Bytes receiver would write wide words at the wrong stride and
+    // run past the byte buffer — the stores ride their own family, the
+    // cross-flavor mix refuses, and the scalar tail keeps the loop.
+    assertRefused(
+      `fn copyWords(mut pixels: Bytes, words: Array[i32]) -> i32 {
+  let n = pixels.len();
+  let mut k = 0;
+  while k < n {
+    pixels[k] = words[k];
+    k += 1;
+  }
+  0
+}
+fn main() -> i32 { 0 }`,
+      "copyWords",
+      "mixed families",
+    );
+  });
+
   it("a Bytes reduction refuses with the packed-lane law", () => {
     // The all-byte accumulator keeps the add off the widening lattice (no
     // convert rides between the get and the add), so the refusal is the
@@ -172,43 +202,22 @@ fn main() -> i32 { 0 }`,
   });
 
   it("a body past the rewrite's size budget refuses on the budget", () => {
-    // Twenty-five `s += 1.0` statements lower past the 96-instruction cap
-    // the duplicated body must stay under; the budget check runs before the
-    // body walk, so the budget names the refusal.
+    // Forty independent element reads into distinct cells are sites the
+    // walk admits — every (receiver, base) pair is clean — but forty
+    // lowered sites ride past the 96-instruction cap the duplicated body
+    // must stay under, and the budget check (which runs after the
+    // statement walk, so a body the sites refuse names its site law)
+    // names the refusal.
+    const stmts = Array.from({ length: 40 }, (_, k) => `    out[${k}] = a[i];`).join("\n");
     assertRefused(
-      `fn big(a: Array[f32]) -> f32 {
+      `fn big(mut out: Array[f32], a: Array[f32]) -> i32 {
   let n = a.len();
   let mut i = 0;
-  let mut s: f32 = 0.0;
   while i < n {
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
-    s += 1.0;
+${stmts}
     i += 1;
   }
-  s
+  0
 }
 fn main() -> i32 { 0 }`,
       "big",
@@ -280,11 +289,37 @@ fn main() -> i32 { 0 }`,
     );
   });
 
-  it("a re-bound receiver leaves the bound without a stable length", () => {
-    // `x` is written twice (the init and the arm), so `x.len()` could be
-    // read off one object while the loop iterates another.
-    assertRefused(
-      `fn unstable(a: Array[f32], b: Array[f32], pick: bool) -> f32 {
+  it("a re-bound receiver rides the substrate's per-receiver conjuncts, or refuses at the site layer", () => {
+    // The substrate's move changed what a re-bound receiver means to the
+    // walk. `x` is written twice (the init and the arm), so `x.len()`
+    // could be read off one object while the loop iterates another — the
+    // legacy law refused such a bound outright (`bound receiver is
+    // unstable`, a site the flip left spelled in both walks but no source
+    // spelling reaches any more). The substrate reads the SITE instead:
+    // with the re-bound receiver out of the body, the window's per-
+    // (receiver, base) range conjuncts prove the walk over the one array
+    // the body names (the same law the two-receiver min-bound prelude
+    // spells in the bounds pass), and the loop VECTORIZES; with the
+    // re-bound receiver IN the body, the site layer refuses the shape
+    // before the bound law runs.
+    const stable = compileOk(`fn stable(a: Array[f32], b: Array[f32], pick: bool) -> f32 {
+  let mut x = a;
+  if pick {
+    x = b;
+  }
+  let n = x.len();
+  let mut s: f32 = 0.0;
+  let mut i = 0;
+  while i < n {
+    s = s + a[i];
+    i += 1;
+  }
+  s
+}
+fn main() -> i32 { 0 }`, { vectorizeReport: true });
+    const stableRem = remarkFor(stable.vectorizeReport?.remarks ?? [], "stable");
+    assert.equal(stableRem.vectorized, true, `the stable-body spelling vectorizes: ${JSON.stringify(stableRem)}`);
+    const inBody = compileOk(`fn inbody(a: Array[f32], b: Array[f32], pick: bool) -> f32 {
   let mut x = a;
   if pick {
     x = b;
@@ -297,10 +332,10 @@ fn main() -> i32 { 0 }`,
   }
   0.0
 }
-fn main() -> i32 { 0 }`,
-      "unstable",
-      "bound receiver is unstable",
-    );
+fn main() -> i32 { 0 }`, { vectorizeReport: true });
+    const inBodyRem = remarkFor(inBody.vectorizeReport?.remarks ?? [], "inbody");
+    assert.equal(inBodyRem.vectorized, false, `the re-bound receiver in the body stays scalar: ${JSON.stringify(inBodyRem)}`);
+    assert.equal(inBodyRem.reason, "body shape", `the site layer refuses it first: ${JSON.stringify(inBodyRem)}`);
   });
 
   it("a body that reads a slot it already wrote this iteration refuses as an alias", () => {
@@ -323,5 +358,156 @@ fn main() -> i32 { 0 }`,
       "aliasy",
       "alias",
     );
+  });
+
+  it("a bound the loop itself re-writes is not a stable length", () => {
+    // The bound local is re-defined inside the body (`cell = n`), so no
+    // length proof survives the loop: the value the condition compares
+    // against is a different definition every iteration, and a window
+    // proven off the first iteration's bound would run past the array on
+    // any later one.
+    assertRefused(
+      `fn rewritten(a: Array[i32], n: i32) -> i32 {
+  let mut cell = n;
+  let mut i = 0;
+  let mut s = 0;
+  while i < cell {
+    s += i;
+    cell = n;
+    i += 1;
+  }
+  s
+}
+fn main() -> i32 { rewritten(Array.new(4, 0), 4) }`,
+      "rewritten",
+      "bound is not a length",
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The enumeration pin: the refusal vocabulary is a machine-checked set.
+// The vectorizer's reasons live as string literals in the two vectorizer
+// sources — `oir/vec.ts`'s recognition walk (`fail("...")` calls and the
+// site-level `{ reason: "..." }` refusals it composes) and `oir/mirvec.ts`'s
+// per-function fallback walk (`fail("...")` — the all-or-nothing law gives
+// every function exactly one vectorizer path). This file is the registry:
+// the test reads the compiled sources, extracts every literal of those two
+// shapes, and holds the union to the table below string for string, both
+// directions —
+//
+//  - a new refusal site lands in either walk: the extraction finds a
+//    string the table does not name, and this pin reds until a row lands
+//    here (with the minimal loop whose refusal spells it);
+//  - a refusal site is renamed or removed: the extraction misses a string
+//    the table names, and the pin reds until the table and its behavioral
+//    pins move with it.
+//
+// The `pinnedIn` cell names the sibling file whose minimal loop refuses
+// with that exact string (machine-checked below: the named file's compiled
+// source must still contain the string). The site-layer helpers also spell
+// a few refusal strings as bare returns (`guard is not a length proof`,
+// `fix element`) — those are pinned behaviorally in vec-guard and
+// vec-fixed and never flow through the extracted shapes, so the table
+// carries the mechanically extracted vocabulary exactly.
+// ---------------------------------------------------------------------------
+
+const HERE = fileURLToPath(new URL(".", import.meta.url));
+const VEC_SOURCE = readFileSync(join(HERE, "..", "src", "oir", "vec.js"), "utf8");
+const MIRVEC_SOURCE = readFileSync(join(HERE, "..", "src", "oir", "mirvec.js"), "utf8");
+
+/** Every reason string the two walks emit through the extracted shapes:
+ * the `fail("...")` calls and the site-level `reason: "..."` literals. */
+function extractedReasons(): Set<string> {
+  const found = new Set<string>();
+  for (const source of [VEC_SOURCE, MIRVEC_SOURCE]) {
+    for (const m of source.matchAll(/\bfail\("([^"]+)"\)/g)) found.add(m[1]!);
+    for (const m of source.matchAll(/\breason:\s*"([^"]+)"/g)) found.add(m[1]!);
+  }
+  return found;
+}
+
+/** The registry: every reason the vectorizer can name, with the sibling
+ * file whose minimal loop refuses with exactly it. A row whose refusal no
+ * spelling reaches any more carries `pinnedIn: null` and the note that
+ * states why — the drift laws below still hold it (the string must stay
+ * spelled in a walk; the day a spelling reaches the refusal again, the
+ * row gains its behavioral pin). */
+const VOCABULARY: ReadonlyArray<{ reason: string; pinnedIn: string | null; note?: string }> = [
+  { reason: "access index is not the counter", pinnedIn: "vec-offset.test.js" },
+  { reason: "alias", pinnedIn: "vec-reasons.test.js" },
+  { reason: "body shape", pinnedIn: "vec-guard.test.js" },
+  { reason: "bound is not a length", pinnedIn: "vec-reasons.test.js" },
+  { reason: "bound receiver is unstable", pinnedIn: null, note: "the refusal site survives in both walks, but no source spelling reaches it since the substrate's move: the per-(receiver, base) range conjuncts prove the window the legacy law refused, or the site layer refuses the shape first" },
+  { reason: "bounds", pinnedIn: "vec-guard.test.js" },
+  { reason: "counter start is not a constant", pinnedIn: "vec-reasons.test.js" },
+  { reason: "family budget", pinnedIn: "vec-reasons.test.js" },
+  { reason: "heap element", pinnedIn: "vec.test.js" },
+  { reason: "integer division", pinnedIn: "vec.test.js" },
+  { reason: "mixed families", pinnedIn: "vec-reasons.test.js" },
+  { reason: "narrow mask", pinnedIn: "vec-reasons.test.js" },
+  { reason: "negative constant offset", pinnedIn: "vec-offset.test.js" },
+  { reason: "not a counting loop", pinnedIn: "vec-reasons.test.js" },
+  { reason: "offset alignment", pinnedIn: "vec-offset.test.js" },
+  { reason: "offset base is not invariant", pinnedIn: "vec-offset.test.js" },
+  { reason: "offset mismatch", pinnedIn: "vec-offset.test.js" },
+  { reason: "operand shape", pinnedIn: "vec-reasons.test.js" },
+  { reason: "reassociation", pinnedIn: "vec-reasons.test.js" },
+  { reason: "shift count", pinnedIn: "vec.test.js" },
+  { reason: "size budget", pinnedIn: "vec-reasons.test.js" },
+  { reason: "step is not +1", pinnedIn: "vec-reasons.test.js" },
+  { reason: "trap parity", pinnedIn: "vec.test.js" },
+  { reason: "unsupported call", pinnedIn: "vec.test.js" },
+  { reason: "unsupported op", pinnedIn: "vec.test.js" },
+];
+
+describe("vec-reasons: the refusal vocabulary, enumerated against the vectorizer's sources", () => {
+  it("the extracted vocabulary is exactly the registry, both directions", () => {
+    const extracted = extractedReasons();
+    const registered = new Set(VOCABULARY.map((row) => row.reason));
+    const strays = [...extracted].filter((r) => !registered.has(r));
+    assert.deepEqual(
+      strays,
+      [],
+      `the vectorizer emits reason(s) the registry does not name: ${JSON.stringify(strays)} — land a row in vec-reasons.test.ts's VOCABULARY with the minimal loop whose refusal spells it`,
+    );
+    const missing = [...registered].filter((r) => !extracted.has(r));
+    assert.deepEqual(
+      missing,
+      [],
+      `the registry names reason(s) neither walk emits any more: ${JSON.stringify(missing)} — the refusal site was renamed or removed; move the registry row and its behavioral pin with it`,
+    );
+  });
+
+  it("every registry row carries its pin: a behavioral file, or the unreachable note", () => {
+    for (const row of VOCABULARY) {
+      if (row.pinnedIn === null) {
+        assert.ok(
+          row.note !== undefined && row.note.length > 20,
+          `${row.reason}: a row without a behavioral pin must state why the refusal is unreachable`,
+        );
+        continue;
+      }
+      const pinSource = readFileSync(join(HERE, row.pinnedIn), "utf8");
+      assert.ok(
+        pinSource.includes(`"${row.reason}"`),
+        `${row.reason}: the registry names ${row.pinnedIn} as its behavioral pin, but that file no longer carries the exact string — the pin moved or the refusal was reworded; update the registry and the pin together`,
+      );
+    }
+  });
+
+  it("every registry row's string is still spelled in a vectorizer source", () => {
+    // The belt over the braces: the registry names only strings the walks
+    // actually spell (the extraction law above holds the set equality;
+    // this re-reads the two sources directly, so a registry row whose
+    // literal vanished from both files reds even if the extraction shapes
+    // drift past it).
+    for (const row of VOCABULARY) {
+      const spelled = VEC_SOURCE.includes(`"${row.reason}"`) || MIRVEC_SOURCE.includes(`"${row.reason}"`);
+      assert.ok(
+        spelled,
+        `${row.reason}: neither oir/vec.ts nor oir/mirvec.ts spells this string any more — the refusal moved or was reworded; update the registry row and its behavioral pin together`,
+      );
+    }
   });
 });

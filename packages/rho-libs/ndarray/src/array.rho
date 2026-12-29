@@ -1,7 +1,8 @@
 /// array — the ndarray package's handle: one struct over the storage slot
 /// with an element offset and the inline shape and stride tables, the
 /// view names that share the buffer in O(1), the borrowing accessors, the
-/// equality and clone rules, and the pin entry point. The design record
+/// equality and clone rules, and the pin entry point.
+/// The design record
 /// fixes the handle's fields, every name below, and the rules they carry.
 ///
 /// THE FIELD LAW. The handle's fields are exactly the record's — the
@@ -57,7 +58,6 @@
 /// rewrite the stride tables and never touch cells.
 
 import "kernels/shared";
-import "kernels/convert" as convertK;
 import "std/iter" as iterStd;
 import "std/memory";
 import "std/trap";
@@ -132,17 +132,15 @@ fn owningFrame[T: protocol.Cell](cells: Array[T.Store], rank: i32, shape: Array[
 
 // ------------------------------------------------------------ helpers ---
 
-/// The store slots one cell occupies: the WIDTH-2 byte-stored rows
-/// (`i16`, `u16`) pack their cells at byte offset `i * WIDTH`, so one
-/// cell carries two byte slots; every other row stores one slot per
-/// cell. Every buffer a constructor or copy arm builds is sized by
-/// `runSlots` — the memory pin's own law (n cells occupy n * WIDTH
-/// bytes, within the allocator's rounding).
+/// The store slots one cell occupies: the protocol's own row law
+/// (`storeSlots`), one slot per cell on every row whose store carries
+/// the cell whole and two on the packed narrow integers (`i16`, `u16`)
+/// and on any user cell that declares its own multiple. Every buffer a
+/// constructor or copy arm builds is sized by `runSlots` — the memory
+/// pin's own law (n cells occupy n * WIDTH bytes, within the
+/// allocator's rounding).
 pub fn slotWidth[T: protocol.Cell]() -> i32 {
-  match T.TAG {
-    8 | 12 => return 2,
-    _ => return 1,
-  }
+  return T.storeSlots(1);
 }
 
 /// The store slots a run of `n` cells occupies.
@@ -331,9 +329,12 @@ pub fn hasEmptyAxis[T: protocol.Cell](a: NdArray[T]) -> bool {
 /// the buffer law's copy in. The cells arrive in the row's STORE type —
 /// the plain rows' own element array, a byte-stored row's packed bytes.
 /// A rank above the cap of 8, a negative dimension or an overflowing
-/// product answers `BadShape`; a shape whose cell count disagrees with
-/// the data answers `SizeMismatch`. Allocates the cell copy and the
-/// handle, and nothing else.
+/// product answers `BadShape`; a data length disagreeing with the
+/// shape's store — `runSlots(n)` slots, the plain rows' n elements, the
+/// width-2 packed rows' 2n byte slots — answers `SizeMismatch` naming
+/// both. Allocates the cell copy and the handle, and nothing else. The
+/// word-wide packing door beside this one is `fromElements`: it takes
+/// the element type's own array and packs it through the store law.
 pub fn from[T: protocol.Cell](
   cells: Array[T.Store],
   shape: Array[i32],
@@ -342,10 +343,10 @@ pub fn from[T: protocol.Cell](
     return Err(storage.NdError.BadShape(shape.len(), 8));
   }
   let n = cellCount(shape)?;
-  if n != cells.len() {
-    return Err(storage.NdError.SizeMismatch(n, cells.len()));
-  }
   let slots = runSlots[T](n);
+  if slots != cells.len() {
+    return Err(storage.NdError.SizeMismatch(slots, cells.len()));
+  }
   let mut buf: Array[T.Store] = Array.new(slots, T.zeroStore());
   let mut i = 0;
   while i < slots {
@@ -405,7 +406,7 @@ pub fn fromShared[T: protocol.Cell](
     return Err(storage.NdError.BadShape(shape.len(), 8));
   }
   let n = cellCount(shape)?;
-  let need = (n as i64) * (T.WIDTH as i64);
+  let need = n as i64 * T.WIDTH as i64;
   let have = storage.spanLen(span) as i64;
   if need != have {
     let want = if need > 2147483647i64 { 2147483647 } else { need as i32 };
@@ -420,11 +421,9 @@ pub fn fromShared[T: protocol.Cell](
 fn contiguousOf(shape: Array[i32]) -> Array[i32] {
   let mut s: Array[i32] = Array.new();
   let mut acc = 1;
-  let mut k = shape.len() - 1;
-  while k >= 0 {
+  for k in (0..shape.len()).rev() {
     s.insert(0, acc);
     acc *= shape[k];
-    k -= 1;
   }
   return s;
 }
@@ -504,35 +503,12 @@ pub fn isBroadcast[T: protocol.Cell](a: NdArray[T]) -> bool {
 }
 
 // ------------------------------------------------------ cell access ---
-// The generic doors read and write the owning case's cells. Over the
-// shared case they carry the staleness law first — a stale span answers
-// `SpanStale` here exactly as at every typed door — and a live span
-// answers `NotPinnable`, because a shared span's cells are not an `Array`
-// the generic door could walk for any row; the Real rows' in-place doors
-// are `sharedGet`/`sharedSet` beside this block.
-
-/// The typed read at an index list: the negative-from-the-far-end law per
-/// axis, out of range the typed error naming the axis, the index and the
-/// length.
-pub fn get[T: protocol.Cell](a: NdArray[T], indices: Array[i32]) -> Result[T, storage.NdError] {
-  let cells = cellsOf(a)?;
-  let off = flatOf(a, indices)?;
-  return Ok(T.load(cells, a.offset + off));
-}
-
-/// The typed write at an index list through a writable binding: the same
-/// law the read carries. A write through any handle is visible through
-/// every handle over the buffer — the alias law.
-pub fn set[T: protocol.Cell](
-  mut a: NdArray[T],
-  indices: Array[i32],
-  v: T,
-) -> Result[unit, storage.NdError] {
-  let cells = cellsOf(a)?;
-  let off = flatOf(a, indices)?;
-  T.store(cells, a.offset + off, v);
-  return Ok(());
-}
+// The bracket's fixed-arity doors below are the surface's only index
+// accessors — the index law builds no index array at any arity, and no
+// index-array accessor exists beside them. The typed read path is
+// `tryGet`/`getOr`; the shared case's typed doors are `sharedGet`/
+// `sharedSet` and their flat twins, the record's own names for the span
+// doors. `flatOf` below serves the shared doors' offset arithmetic.
 
 // ------------------------------------------- the shared span's cell doors ---
 // The Real rows' in-place cell doors: the read and write that serve the
@@ -600,6 +576,10 @@ pub fn spanCellStore[T: protocol.Cell + protocol.Real](span: storage.NdSpan, ele
   }
 }
 
+/// The handle's shared-span face (the threads build only): the
+/// staleness gate every shared door runs first, then the typed
+/// shared reads and writes, the copy-out doors and the borrowing
+/// accessors over a live span.
 #[cfg(threads)]
 impl[T: protocol.Real] NdArray[T] {
   /// The staleness gate every shared door runs first: the handle's
@@ -871,7 +851,8 @@ pub fn row[T: protocol.Cell](a: NdArray[T], i: i32) -> Result[NdArray[T], storag
 /// axis and answers `BadAxis` naming it; a bad `j` answers `OutOfBounds`.
 pub fn col[T: protocol.Cell](a: NdArray[T], j: i32) -> Result[NdArray[T], storage.NdError] {
   if a.rank < 2 {
-    return Err(storage.NdError.BadAxis(a.rank));  }
+    return Err(storage.NdError.BadAxis(a.rank));
+  }
   let last = a.rank - 1;
   let mut jj = j;
   if jj < 0 {
@@ -1140,16 +1121,12 @@ pub fn reshape[T: protocol.Cell](
   let mut h = like(a);
   h.rank = shape.len();
   let mut acc = 1;
-  let mut k = shape.len() - 1;
-  while k >= 0 {
+  for k in (0..shape.len()).rev() {
     h.stridesInline[k] = acc;
     acc *= shape[k];
-    k -= 1;
   }
-  k = 0;
-  while k < shape.len() {
+  for k in 0..shape.len() {
     h.shapeInline[k] = shape[k];
-    k += 1;
   }
   return Ok(h);
 }
@@ -1257,6 +1234,538 @@ pub fn flatten[T: protocol.Cell](a: NdArray[T]) -> Result[NdArray[T], storage.Nd
 /// always copies, from any view.
 pub fn copy[T: protocol.Cell](a: NdArray[T]) -> Result[NdArray[T], storage.NdError] {
   return materialize(a, shape(a));
+}
+
+// ------------------------------------------- concatenation and repeats ---
+// The copy names of the record's shape table: `concat`/`stack` join,
+// `tile`/`repeat`/`roll` repeat and turn, each answering a fresh
+// contiguous owning array — the cells and the handle, and nothing else.
+// Every arm reads its sources in their own row-major order through
+// `materialize` (a strided view materializes first — the copy is the
+// arm's documented cost) and writes each destination cell once.
+
+/// Build a handle over a fresh owning buffer copied once from a nested
+/// array literal: the rank read from the nesting — two levels answer rank
+/// 2. The rows are checked for equal length BEFORE any copy, and rows of
+/// unequal length answer `RaggedLiteral` naming nothing else; the empty
+/// literal is rank 1 of length 0; the rank-0 spelling is the named
+/// constructor `scalar`, never a literal. The buffer law's one copy in.
+pub fn fromRows[T: protocol.Cell](rows: Array[Array[T]]) -> Result[NdArray[T], storage.NdError] {
+  let rowCount = rows.len();
+  if rowCount == 0 {
+    // The empty literal: rank 1 of length 0.
+    let mut emptyShape: Array[i32] = Array.new();
+    emptyShape.push(0);
+    return Ok(owningFrame[T](Array.new(), 1, emptyShape));
+  }
+  let width = rows[0].len();
+  let mut r = 0;
+  while r < rowCount {
+    if rows[r].len() != width {
+      return Err(storage.NdError.RaggedLiteral);
+    }
+    r += 1;
+  }
+  let mut shape: Array[i32] = Array.new();
+  shape.push(rowCount);
+  shape.push(width);
+  let n = cellCount(shape)?;
+  let mut buf: Array[T.Store] = Array.new(runSlots[T](n), T.zeroStore());
+  let mut w = 0;
+  r = 0;
+  while r < rowCount {
+    let mut c = 0;
+    while c < width {
+      T.store(buf, w, rows[r][c]);
+      w += 1;
+      c += 1;
+    }
+    r += 1;
+  }
+  return Ok(owningFrame[T](buf, shape.len(), shape));
+}
+
+/// A fresh array along an existing axis: the parts' other dimensions must
+/// match (`ShapeMismatch` naming the axis-side pair), the ranks must
+/// match (`RankMismatch`), the axis must name one of the parts' axes
+/// (`BadAxis`), and the running cell count must stay within i32
+/// (`BadShape`). Always copies; a strided part materializes first.
+pub fn concat[T: protocol.Cell](
+  list: Array[NdArray[T]],
+  axis: i32,
+) -> Result[NdArray[T], storage.NdError] {
+  if list.len() == 0 {
+    return Err(storage.NdError.RankMismatch(1, 0));
+  }
+  let first = list[0];
+  let mut ax = axis;
+  if ax < 0 {
+    ax += first.rank;
+  }
+  if ax < 0 || ax >= first.rank {
+    return Err(storage.NdError.BadAxis(axis));
+  }
+  let mut k = 0;
+  while k < list.len() {
+    let p = list[k];
+    if p.rank != first.rank {
+      return Err(storage.NdError.RankMismatch(first.rank, p.rank));
+    }
+    let mut d = 0;
+    while d < first.rank {
+      if d != ax && p.shapeInline[d] != first.shapeInline[d] {
+        return Err(storage.NdError.ShapeMismatch(d, first.shapeInline[d], p.shapeInline[d]));
+      }
+      d += 1;
+    }
+    k += 1;
+  }
+  let mut outShape: Array[i32] = Array.new();
+  let mut d = 0;
+  while d < first.rank {
+    if d == ax {
+      let mut sum = 0;
+      k = 0;
+      while k < list.len() {
+        sum += list[k].shapeInline[ax];
+        k += 1;
+      }
+      outShape.push(sum);
+    } else {
+      outShape.push(first.shapeInline[d]);
+    }
+    d += 1;
+  }
+  let n = cellCount(outShape)?;
+  let mut buf: Array[T.Store] = Array.new(runSlots[T](n), T.zeroStore());
+  let outStrides = contiguousOf(outShape);
+  k = 0;
+  let mut axisBase = 0;
+  while k < list.len() {
+    let part = match materialize(list[k], shape(list[k])) {
+      Ok(v) => v,
+      Err(e) => return Err(e),
+    };
+    let pc = cellsOf(part)?;
+    let pn = cellTotal(part);
+    let pShape = shape(part);
+    if ax == pShape.len() - 1 {
+      // The last-axis arm: each part row is one contiguous run of
+      // `outShape[ax]`-stride output cells, and the part's rows enumerate
+      // the output's outer indices in the same row-major order — the run
+      // lands at the row's start plus the part's axis base.
+      let rowLen = pShape[ax];
+      let rows = if pShape.len() == 1 { 1 } else { pn / rowLen };
+      let mut i = 0;
+      while i < rows {
+        let dst = i * outShape[ax] + axisBase;
+        let mut j = 0;
+        while j < rowLen {
+          buf[dst + j] = pc[i * rowLen + j];
+          j += 1;
+        }
+        i += 1;
+      }
+    } else {
+      // The general arm: decompose each part cell against the output
+      // strides with the axis position shifted by the part's base.
+      let mut idx: Array[i32] = Array.new(pShape.len(), 0);
+      let mut done = false;
+      let mut wi = 0;
+      while !done {
+        let mut of = 0;
+        let mut dd = 0;
+        while dd < pShape.len() {
+          let i = if dd == ax { idx[dd] + axisBase } else { idx[dd] };
+          of += i * outStrides[dd];
+          dd += 1;
+        }
+        buf[of] = pc[wi];
+        wi += 1;
+        done = true;
+        for b2 in (0..pShape.len()).rev() {
+          idx[b2] += 1;
+          if idx[b2] < pShape[b2] {
+            done = false;
+            break;
+          }
+          idx[b2] = 0;
+        }
+      }
+    }
+    axisBase += pShape[ax];
+    k += 1;
+  }
+  return Ok(owningFrame[T](buf, outShape.len(), outShape));
+}
+
+/// A fresh array with one new axis: the parts' shapes must match exactly
+/// (`RankMismatch` for a rank, `ShapeMismatch` naming the first differing
+/// dimension), the new-axis position must sit in `0..rank+1` counting
+/// negative from the far end (`BadAxis`), the new rank within the cap
+/// (`BadShape` carrying the rank and the cap). Always copies.
+pub fn stack[T: protocol.Cell](
+  list: Array[NdArray[T]],
+  axis: i32,
+) -> Result[NdArray[T], storage.NdError] {
+  if list.len() == 0 {
+    return Err(storage.NdError.RankMismatch(1, 0));
+  }
+  let first = list[0];
+  if !rankInCap(first.rank + 1) {
+    return Err(storage.NdError.BadShape(first.rank + 1, 8));
+  }
+  let mut ax = axis;
+  if ax < 0 {
+    ax += first.rank + 1;
+  }
+  if ax < 0 || ax > first.rank {
+    return Err(storage.NdError.BadAxis(axis));
+  }
+  let mut k = 0;
+  while k < list.len() {
+    let p = list[k];
+    if p.rank != first.rank {
+      return Err(storage.NdError.RankMismatch(first.rank, p.rank));
+    }
+    let mut d = 0;
+    while d < first.rank {
+      if p.shapeInline[d] != first.shapeInline[d] {
+        return Err(storage.NdError.ShapeMismatch(d, first.shapeInline[d], p.shapeInline[d]));
+      }
+      d += 1;
+    }
+    k += 1;
+  }
+  let mut outShape: Array[i32] = Array.new();
+  let mut d = 0;
+  while d <= first.rank {
+    if d == ax {
+      outShape.push(list.len());
+    } else {
+      outShape.push(first.shapeInline[if d > ax { d - 1 } else { d }]);
+    }
+    d += 1;
+  }
+  let n = cellCount(outShape)?;
+  let mut buf: Array[T.Store] = Array.new(runSlots[T](n), T.zeroStore());
+  let outStrides = contiguousOf(outShape);
+  k = 0;
+  while k < list.len() {
+    let part = match materialize(list[k], shape(list[k])) {
+      Ok(v) => v,
+      Err(e) => return Err(e),
+    };
+    let pc = cellsOf(part)?;
+    let pn = cellTotal(part);
+    let pShape = shape(part);
+    if ax == 0 {
+      // The leading-axis arm: each part is one contiguous block of the
+      // output, the blocks in part order.
+      let mut i = 0;
+      while i < pn {
+        buf[k * pn + i] = pc[i];
+        i += 1;
+      }
+    } else {
+      // The general arm: decompose each part cell against the output
+      // strides with the new axis held at the part's position.
+      let mut idx: Array[i32] = Array.new(pShape.len(), 0);
+      let mut done = false;
+      let mut wi = 0;
+      while !done {
+        let mut of = 0;
+        let mut dd = 0;
+        while dd < pShape.len() {
+          let outAx = if dd >= ax { dd + 1 } else { dd };
+          of += idx[dd] * outStrides[outAx];
+          dd += 1;
+        }
+        buf[of + k * outStrides[ax]] = pc[wi];
+        wi += 1;
+        done = true;
+        for b2 in (0..pShape.len()).rev() {
+          idx[b2] += 1;
+          if idx[b2] < pShape[b2] {
+            done = false;
+            break;
+          }
+          idx[b2] = 0;
+        }
+      }
+    }
+    k += 1;
+  }
+  return Ok(owningFrame[T](buf, outShape.len(), outShape));
+}
+
+/// The views between the cuts along one axis: each answer shares the
+/// handle's buffer, O(1) per part, zero cells copied. The cuts run in
+/// ascending order (`BadShape` naming the position and the offending cut
+/// otherwise) within `0..dim` (`OutOfBounds` naming the axis, the cut and
+/// the length); the parts between them carry the source's shape with the
+/// axis's extent replaced — a cut repeated with its neighbor answers a
+/// part of length zero. A bad axis answers `BadAxis`.
+pub fn split[T: protocol.Cell](
+  a: NdArray[T],
+  at: Array[i32],
+  axis: i32,
+) -> Result[Array[NdArray[T]], storage.NdError] {
+  if a.rank < 1 {
+    return Err(storage.NdError.BadAxis(0));
+  }
+  let mut ax = axis;
+  if ax < 0 {
+    ax += a.rank;
+  }
+  if ax < 0 || ax >= a.rank {
+    return Err(storage.NdError.BadAxis(axis));
+  }
+  let dim = a.shapeInline[ax];
+  let mut prev = 0;
+  let mut k = 0;
+  while k < at.len() {
+    let c = at[k];
+    if c < prev {
+      return Err(storage.NdError.BadShape(k, c));
+    }
+    if c > dim {
+      return Err(storage.NdError.OutOfBounds(ax, c, dim));
+    }
+    prev = c;
+    k += 1;
+  }
+  return splitViews[T](a, ax, at);
+}
+
+/// As `split`, with near-equal parts: `parts` must be positive
+/// (`BadShape` naming the position and the value), the first
+/// `dim % parts` parts carry one more cell than the rest, and a `parts`
+/// above the axis's length answers trailing parts of length zero. The
+/// answers are views, exactly `split`'s.
+pub fn arraySplit[T: protocol.Cell](
+  a: NdArray[T],
+  parts: i32,
+  axis: i32,
+) -> Result[Array[NdArray[T]], storage.NdError] {
+  if a.rank < 1 {
+    return Err(storage.NdError.BadAxis(0));
+  }
+  let mut ax = axis;
+  if ax < 0 {
+    ax += a.rank;
+  }
+  if ax < 0 || ax >= a.rank {
+    return Err(storage.NdError.BadAxis(axis));
+  }
+  if parts < 1 {
+    return Err(storage.NdError.BadShape(0, parts));
+  }
+  let dim = a.shapeInline[ax];
+  let base = dim / parts;
+  let extra = dim % parts;
+  let mut at: Array[i32] = Array.new();
+  let mut cut = 0;
+  let mut k = 0;
+  while k < parts {
+    cut += base + if k < extra { 1 } else { 0 };
+    if k < parts - 1 {
+      at.push(cut);
+    }
+    k += 1;
+  }
+  return splitViews[T](a, ax, at);
+}
+
+/// The cut list's views: part `k` runs from its cut to the next's, the
+/// last to the axis's length. The tables move the offset along the axis's
+/// stride and replace the axis's extent — the buffer, the strides and the
+/// other extents are the source's own.
+fn splitViews[T: protocol.Cell](
+  a: NdArray[T],
+  ax: i32,
+  at: Array[i32],
+) -> Result[Array[NdArray[T]], storage.NdError] {
+  let dim = a.shapeInline[ax];
+  let mut parts: Array[NdArray[T]] = Array.new();
+  let mut start = 0;
+  let mut k = 0;
+  while k <= at.len() {
+    let end = if k < at.len() { at[k] } else { dim };
+    let mut h = like(a);
+    h.offset = a.offset + start * a.stridesInline[ax];
+    h.shapeInline[ax] = end - start;
+    parts.push(h);
+    start = end;
+    k += 1;
+  }
+  return Ok(parts);
+}
+
+/// The whole array repeated per axis: `reps` carries one multiplier per
+/// axis (`RankMismatch` otherwise), each at least 1 (`BadShape` naming
+/// the position and the value), and the output's every axis is the
+/// source's times its multiplier. Always copies; a strided source
+/// materializes first.
+pub fn tile[T: protocol.Cell](
+  a: NdArray[T],
+  reps: Array[i32],
+) -> Result[NdArray[T], storage.NdError] {
+  if reps.len() != a.rank {
+    return Err(storage.NdError.RankMismatch(a.rank, reps.len()));
+  }
+  let mut k = 0;
+  while k < reps.len() {
+    if reps[k] < 1 {
+      return Err(storage.NdError.BadShape(k, reps[k]));
+    }
+    k += 1;
+  }
+  let srcShape = shape(a);
+  let src = match materialize(a, srcShape) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let sc = cellsOf(src)?;
+  let mut outShape: Array[i32] = Array.new();
+  let mut d = 0;
+  while d < a.rank {
+    outShape.push(srcShape[d] * reps[d]);
+    d += 1;
+  }
+  let n = cellCount(outShape)?;
+  let mut buf: Array[T.Store] = Array.new(runSlots[T](n), T.zeroStore());
+  let srcStrides = contiguousOf(srcShape);
+  let outStrides = contiguousOf(outShape);
+  let mut idx: Array[i32] = Array.new(a.rank, 0);
+  let mut done = false;
+  let mut wi = 0;
+  while !done {
+    let mut sf = 0;
+    let mut dd = 0;
+    while dd < a.rank {
+      sf += idx[dd] % srcShape[dd] * srcStrides[dd];
+      dd += 1;
+    }
+    buf[wi] = sc[sf];
+    wi += 1;
+    let mut b2 = a.rank - 1;
+    done = true;
+    while b2 >= 0 {
+      idx[b2] += 1;
+      if idx[b2] < outShape[b2] {
+        done = false;
+        break;
+      }
+      idx[b2] = 0;
+      b2 -= 1;
+    }
+  }
+  return Ok(owningFrame[T](buf, outShape.len(), outShape));
+}
+
+/// Each element repeated `n` times, as a fresh rank-1 array in the
+/// handle's row-major order: `n` at least 0 (`BadShape` naming the
+/// position and the value), `n` zero answering the rank-1 length-0
+/// array. Always copies.
+pub fn repeat[T: protocol.Cell](a: NdArray[T], n: i32) -> Result[NdArray[T], storage.NdError] {
+  if n < 0 {
+    return Err(storage.NdError.BadShape(0, n));
+  }
+  let mut one: Array[i32] = Array.new();
+  one.push(cellTotal(a));
+  let src = match materialize(a, one) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let sc = cellsOf(src)?;
+  let cells = cellTotal(a);
+  let total = cells * n;
+  let mut buf: Array[T.Store] = Array.new(runSlots[T](total), T.zeroStore());
+  let mut i = 0;
+  while i < cells {
+    let mut j = 0;
+    while j < n {
+      buf[i * n + j] = sc[i];
+      j += 1;
+    }
+    i += 1;
+  }
+  let mut shape: Array[i32] = Array.new();
+  shape.push(total);
+  return Ok(owningFrame[T](buf, shape.len(), shape));
+}
+
+/// Cells shifted with wraparound along one axis, as a fresh contiguous
+/// array of the source's shape: a shift past the axis's length wraps
+/// (`shift % dim`, negative counting from the far end), a bad axis
+/// answers `BadAxis`. Always copies; a strided source materializes first.
+pub fn roll[T: protocol.Cell](
+  a: NdArray[T],
+  shift: i32,
+  axis: i32,
+) -> Result[NdArray[T], storage.NdError] {
+  if a.rank < 1 {
+    return Err(storage.NdError.BadAxis(0));
+  }
+  let mut ax = axis;
+  if ax < 0 {
+    ax += a.rank;
+  }
+  if ax < 0 || ax >= a.rank {
+    return Err(storage.NdError.BadAxis(axis));
+  }
+  let srcShape = shape(a);
+  let src = match materialize(a, srcShape) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let sc = cellsOf(src)?;
+  let dim = srcShape[ax];
+  let n = cellTotal(a);
+  if dim == 0 {
+    return Ok(src);
+  }
+  let mut s = shift % dim;
+  if s < 0 {
+    s += dim;
+  }
+  let mut buf: Array[T.Store] = Array.new(runSlots[T](n), T.zeroStore());
+  let srcStrides = contiguousOf(srcShape);
+  let mut idx: Array[i32] = Array.new(a.rank, 0);
+  let mut done = false;
+  let mut wi = 0;
+  while !done {
+    let mut sf = 0;
+    let mut dd = 0;
+    while dd < a.rank {
+      let i = if dd == ax {
+        let mut si = idx[dd] - s;
+        if si < 0 {
+          si += dim;
+        }
+        si
+      } else {
+        idx[dd]
+      };
+      sf += i * srcStrides[dd];
+      dd += 1;
+    }
+    buf[wi] = sc[sf];
+    wi += 1;
+    let mut b2 = a.rank - 1;
+    done = true;
+    while b2 >= 0 {
+      idx[b2] += 1;
+      if idx[b2] < srcShape[b2] {
+        done = false;
+        break;
+      }
+      idx[b2] = 0;
+      b2 -= 1;
+    }
+  }
+  return Ok(owningFrame[T](buf, srcShape.len(), srcShape));
 }
 
 /// The cells as the element array, one copy out, in the handle's own
@@ -1624,11 +2133,13 @@ pub fn zeros[T: protocol.Cell](shape: Array[i32]) -> Result[NdArray[T], storage.
     Ok(v) => v,
     Err(e) => return Err(e),
   };
-  let mut store: Array[T.Store] = Array.new(n, T.zeroStore());
+  let mut store: Array[T.Store] = Array.new(runSlots[T](n), T.zeroStore());
   // A zero storage cell loads as the row's zero element by the row's own
   // load law (the byte-stored rows widen their zero bytes, the mask row
   // answers false); the buffer keeps the zero storage cells, which is what
-  // `zeros` promises cell for cell.
+  // `zeros` promises cell for cell. The buffer sizes by `runSlots` — the
+  // two-slot rows (i16, u16) carry two storage slots per cell, the same
+  // sizing law every other constructor follows.
   return Ok(owningFrame[T](store, shape.len(), shape));
 }
 
@@ -1652,6 +2163,45 @@ pub fn fromElements[T: protocol.Cell](
     T.store(buf, i, elems[i]);
   }
   return Ok(owningFrame[T](buf, shape.len(), shape));
+}
+
+/// The byte-stored row's owning handover: the caller's array BECOMES
+/// the handle's buffer — no copy. The row must store bytes (the f8
+/// markers, the narrow integers, `byte`, the mask row — every tag whose
+/// store type is the byte); any other row refuses `TagMismatch` naming
+/// the row's tag and the byte store the handover needs. The window
+/// rides `offset` (elements) with row-major strides over `shape`; an
+/// offset or a slot count beyond the array answers `SizeMismatch`. The
+/// handover is a concrete caller's door — a byte-store owner (a host
+/// boundary, a test) hands its own array over with nothing copied; the
+/// erased handle's `as[T]` decodes through `fromBytes` because the
+/// checker's store-typed parameters admit no bytes-as-words alias.
+pub fn owningBytes[T: protocol.Cell](
+  bytes: Array[T.Store],
+  shape: Array[i32],
+  offset: i32,
+) -> Result[NdArray[T], storage.NdError] {
+  match T.TAG {
+    4 | 5 | 8 | 9 | 12 | 13 | 16 => {},
+    _ => return Err(storage.NdError.TagMismatch(T.TAG, 13)),
+  }
+  if !rankInCap(shape.len()) {
+    return Err(storage.NdError.BadShape(shape.len(), 8));
+  }
+  let n = cellCount(shape)?;
+  let slots = runSlots[T](n);
+  if offset < 0 || offset * T.WIDTH + slots > bytes.len() {
+    return Err(storage.NdError.SizeMismatch(offset * T.WIDTH + slots, bytes.len()));
+  }
+  return Ok(
+    frame[T](
+      storage.NdStorage.Owning(storage.makeOwning[T](bytes)),
+      offset,
+      shape.len(),
+      shape,
+      contiguousOf(shape),
+    ),
+  );
 }
 
 // ------------------------------------------------------------ bytes ----
@@ -1685,96 +2235,15 @@ pub fn toBytes[T: protocol.Dtype](a: NdArray[T]) -> Result[Array[byte], storage.
     return Ok(Array.new());
   }
   // The typed byte stores land in place: the answer is sized once, then
-  // written cell by cell — the door's one copy out.
+  // written cell by cell through the row's own codec — the door's one
+  // copy out.
   let mut out: Array[byte] = Array.new(n * T.WIDTH, 0);
   let sw = slotWidth[T]();
   let mut w = cells[a.offset * sw..a.offset * sw + n * sw];
-  match T.TAG {
-    // The eight-byte plain rows.
-    0 => {
-      let mut i = 0;
-      while i < n {
-        out.storeF64(i * 8, T.loadScalar(w, i) as f64);
-        i += 1;
-      }
-    },
-    6 => {
-      let mut i = 0;
-      while i < n {
-        out.storeI64(i * 8, T.loadScalar(w, i) as i64);
-        i += 1;
-      }
-    },
-    10 => {
-      let mut i = 0;
-      while i < n {
-        out.storeI64(i * 8, T.loadScalar(w, i) as i64);
-        i += 1;
-      }
-    },
-    // The four-byte plain rows.
-    1 => {
-      let mut i = 0;
-      while i < n {
-        out.storeF32(i * 4, T.loadScalar(w, i) as f32);
-        i += 1;
-      }
-    },
-    7 => {
-      let mut i = 0;
-      while i < n {
-        out.storeI32(i * 4, T.loadScalar(w, i) as i32);
-        i += 1;
-      }
-    },
-    11 => {
-      let mut i = 0;
-      while i < n {
-        out.storeI32(i * 4, T.loadScalar(w, i) as i32);
-        i += 1;
-      }
-    },
-    // The two-byte packed-cell float rows: the row's own encode law.
-    2 | 3 => {
-      let mut i = 0;
-      while i < n {
-        out.storeU16(i * 2, f16.fromF32(T.loadScalar(w, i) as f32).toBits() as u16);
-        i += 1;
-      }
-    },
-    // The two-byte narrow integer rows: the wrapping narrow.
-    8 | 12 => {
-      let mut i = 0;
-      while i < n {
-        out.storeU16(i * 2, T.loadScalar(w, i) as u16);
-        i += 1;
-      }
-    },
-    // The one-byte rows: the f8 markers encode through the conversion
-    // kernels' scalar spellings, the narrow integers and the raw byte
-    // narrow by the store law.
-    9 | 13 => {
-      let mut i = 0;
-      while i < n {
-        out.storeU8(i, T.loadScalar(w, i) as byte);
-        i += 1;
-      }
-    },
-    4 => {
-      let mut i = 0;
-      while i < n {
-        out.storeU8(i, convertK.encodeF8e4m3(T.loadScalar(w, i) as f32));
-        i += 1;
-      }
-    },
-    5 => {
-      let mut i = 0;
-      while i < n {
-        out.storeU8(i, convertK.encodeF8e5m2(T.loadScalar(w, i) as f32));
-        i += 1;
-      }
-    },
-    _ => {},
+  let mut i = 0;
+  while i < n {
+    T.storeCellBytes(out, i * T.WIDTH, T.loadScalar(w, i));
+    i += 1;
   }
   return Ok(out);
 }
@@ -1785,121 +2254,29 @@ pub fn toBytes[T: protocol.Dtype](a: NdArray[T]) -> Result[Array[byte], storage.
 /// count times the cell width answers `SizeMismatch`.
 /// The byte door's decode, one helper holding the root slice: the loop
 /// makes one root view before itself and re-slices it per iteration (the
-/// slice scope law), and every write lands through the protocol's own
-/// scalar store door — the row's store law applies the narrowing, so one
-/// spelling serves every `Dtype` row. The caller's buffer binding keeps
-/// its handle: the helper's parameter is its own binding.
+/// slice scope law), the cell read through the row's own byte codec and
+/// the write landing through the protocol's own scalar store door — the
+/// row's store law applies the narrowing, so one spelling serves every
+/// `Dtype` row. The caller's buffer binding keeps its handle: the
+/// helper's parameter is its own binding.
 fn decodeCells[T: protocol.Dtype](mut buf: Array[T.Store], bytes: Array[byte], n: i32) {
-  let slotsN = match T.TAG { 8 | 12 => 2, _ => 1 } * n;
+  let slotW = match T.TAG {
+    8 | 12 => 2,
+    _ => 1,
+  };
+  let slotsN = slotW * n;
   let mut root = buf[0..slotsN];
-  match T.TAG {
-    0 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, bytes.loadF64(i * 8) as T.Compute);
-        i += 1;
-      }
-    },
-    6 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, bytes.loadI64(i * 8) as T.Compute);
-        i += 1;
-      }
-    },
-    10 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, bytes.loadI64(i * 8) as T.Compute);
-        i += 1;
-      }
-    },
-    1 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, bytes.loadF32(i * 4) as T.Compute);
-        i += 1;
-      }
-    },
-    7 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, bytes.loadI32(i * 4) as T.Compute);
-        i += 1;
-      }
-    },
-    11 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, bytes.loadU32(i * 4) as T.Compute);
-        i += 1;
-      }
-    },
-    // The packed float rows: the standing decode is exact.
-    2 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, f16.fromBits(bytes.loadU16(i * 2) as i32).toF32() as T.Compute);
-        i += 1;
-      }
-    },
-    3 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, bf16.fromBits(bytes.loadU16(i * 2) as i32).toF32() as T.Compute);
-        i += 1;
-      }
-    },
-    // The narrow integer rows: the typed scalar loads, sign- or
-    // zero-extending as the row names.
-    8 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i * 2..i * 2 + 2], 0, bytes.loadI16(i * 2) as T.Compute);
-        i += 1;
-      }
-    },
-    12 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i * 2..i * 2 + 2], 0, bytes.loadU16(i * 2) as T.Compute);
-        i += 1;
-      }
-    },
-    9 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, bytes.loadI8(i) as T.Compute);
-        i += 1;
-      }
-    },
-    13 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, bytes.loadU8(i) as T.Compute);
-        i += 1;
-      }
-    },
-    // The 8-bit float markers decode through the conversion kernels'
-    // scalar spellings (exact per the FP8 law).
-    4 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, convertK.decodeF8e4m3(bytes.loadU8(i)) as T.Compute);
-        i += 1;
-      }
-    },
-    5 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, convertK.decodeF8e5m2(bytes.loadU8(i)) as T.Compute);
-        i += 1;
-      }
-    },
-    _ => {},
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(root[i * slotW..i * slotW + slotW], 0, T.loadCellBytes(bytes, i * T.WIDTH));
+    i += 1;
   }
 }
 
+/// Decode an owning handle from the row's little-endian byte
+/// string: the byte length must be exactly the shape's cell count
+/// times the row's width (`SizeMismatch` naming both), the cells
+/// decoded by the row's own codec — the `toBytes` door's inverse.
 pub fn fromBytes[T: protocol.Dtype](
   bytes: Array[byte],
   shape: Array[i32],
@@ -1911,7 +2288,10 @@ pub fn fromBytes[T: protocol.Dtype](
   if bytes.len() != n * T.WIDTH {
     return Err(storage.NdError.SizeMismatch(n * T.WIDTH, bytes.len()));
   }
-  let slotsN2 = match T.TAG { 8 | 12 => 2, _ => 1 } * n;
+  let slotsN2 = match T.TAG {
+    8 | 12 => 2,
+    _ => 1,
+  } * n;
   let mut buf: Array[T.Store] = Array.new(slotsN2, T.zeroStore());
   decodeCells[T](buf, bytes, n);
   return Ok(owningFrame[T](buf, shape.len(), shape));
@@ -2001,18 +2381,35 @@ fn axisIndex[T: protocol.Cell](a: NdArray[T], axis: i32, ix: i32) -> i32 {
     v += len;
   }
   if v < 0 || v >= len {
-    trap.raise(
-      TrapKind.DenseIndexOob,
-      ix,
-      len,
-      axis | (a.rank << 16),
-    );
+    trap.raise(TrapKind.DenseIndexOob, ix, len, axis | a.rank << 16);
   }
   return v;
 }
 
+/// The buffer offset of a flat row-major position: the position
+/// decomposed against the handle's own shape and strides (last axis
+/// fastest), so a strided or reversed view answers its own row-major
+/// cell — the offset spaces never mix. Scalar arithmetic only: no index
+/// array, no allocation.
+fn flatDecompose[T: protocol.Cell](a: NdArray[T], pos: i32) -> i32 {
+  let mut off = a.offset;
+  let mut rem = pos;
+  let mut k = a.rank - 1;
+  while k >= 0 {
+    let d = a.shapeInline[k];
+    if d > 0 {
+      off += rem % d * a.stridesInline[k];
+      rem /= d;
+    }
+    k -= 1;
+  }
+  return off;
+}
+
 /// The flat element read at a flat row-major position: `a[i]` over any
 /// rank, negatives from the far end, the dense-index trap out of range.
+/// The position decomposes against the handle's own strides, so a
+/// strided view answers its own row-major cell.
 fn flatRead[T: protocol.Cell](a: NdArray[T], i: i32) -> T {
   let cells = doorCells(a);
   let n = cellTotal(a);
@@ -2021,9 +2418,9 @@ fn flatRead[T: protocol.Cell](a: NdArray[T], i: i32) -> T {
     v += n;
   }
   if v < 0 || v >= n {
-    trap.raise(TrapKind.DenseIndexOob, i, n, 0 | (a.rank << 16));
+    trap.raise(TrapKind.DenseIndexOob, i, n, 0 | a.rank << 16);
   }
-  return T.load(cells, a.offset + v);
+  return T.load(cells, flatDecompose(a, v));
 }
 
 /// The flat element write: the same law the read carries, through the
@@ -2036,11 +2433,10 @@ fn flatWrite[T: protocol.Cell](a: NdArray[T], i: i32, v: T) {
     w += n;
   }
   if w < 0 || w >= n {
-    trap.raise(TrapKind.DenseIndexOob, i, n, 0 | (a.rank << 16));
+    trap.raise(TrapKind.DenseIndexOob, i, n, 0 | a.rank << 16);
   }
-  T.store(cells, a.offset + w, v);
+  T.store(cells, flatDecompose(a, w), v);
 }
-
 
 /// The fixed-arity reads and writes behind the bracket overloads: free
 /// helpers so the protocol doors resolve against the helpers' own bounds
@@ -2072,8 +2468,10 @@ fn getAt3[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32) -> T {
   let a0 = axisIndex(a, 0, i);
   let a1 = axisIndex(a, 1, j);
   let a2 = axisIndex(a, 2, k);
-  return T.load(doorCells(a), a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] +
-    a2 * a.stridesInline[2]);
+  return T.load(
+    doorCells(a),
+    a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] + a2 * a.stridesInline[2],
+  );
 }
 
 fn setAt3[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, v: T) {
@@ -2083,8 +2481,11 @@ fn setAt3[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, v: T) {
   let a0 = axisIndex(a, 0, i);
   let a1 = axisIndex(a, 1, j);
   let a2 = axisIndex(a, 2, k);
-  T.store(doorCells(a), a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] +
-    a2 * a.stridesInline[2], v);
+  T.store(
+    doorCells(a),
+    a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] + a2 * a.stridesInline[2],
+    v,
+  );
 }
 
 fn getAt4[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32) -> T {
@@ -2095,8 +2496,11 @@ fn getAt4[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32) -> T 
   let a1 = axisIndex(a, 1, j);
   let a2 = axisIndex(a, 2, k);
   let a3 = axisIndex(a, 3, l);
-  return T.load(doorCells(a), a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] +
-    a2 * a.stridesInline[2] + a3 * a.stridesInline[3]);
+  return T.load(
+    doorCells(a),
+    a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] + a2 * a.stridesInline[2] +
+      a3 * a.stridesInline[3],
+  );
 }
 
 fn setAt4[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, v: T) {
@@ -2107,8 +2511,12 @@ fn setAt4[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, v: T)
   let a1 = axisIndex(a, 1, j);
   let a2 = axisIndex(a, 2, k);
   let a3 = axisIndex(a, 3, l);
-  T.store(doorCells(a), a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] +
-    a2 * a.stridesInline[2] + a3 * a.stridesInline[3], v);
+  T.store(
+    doorCells(a),
+    a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] + a2 * a.stridesInline[2] +
+      a3 * a.stridesInline[3],
+    v,
+  );
 }
 
 fn getAt5[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, m: i32) -> T {
@@ -2120,8 +2528,12 @@ fn getAt5[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, m: i3
   let a2 = axisIndex(a, 2, k);
   let a3 = axisIndex(a, 3, l);
   let a4 = axisIndex(a, 4, m);
-  return T.load(doorCells(a), a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] +
-    a2 * a.stridesInline[2] + a3 * a.stridesInline[3] + a4 * a.stridesInline[4]);
+  return T.load(
+    doorCells(a),
+    a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] + a2 * a.stridesInline[2] +
+      a3 * a.stridesInline[3] +
+      a4 * a.stridesInline[4],
+  );
 }
 
 fn setAt5[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, m: i32, v: T) {
@@ -2133,8 +2545,13 @@ fn setAt5[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, m: i3
   let a2 = axisIndex(a, 2, k);
   let a3 = axisIndex(a, 3, l);
   let a4 = axisIndex(a, 4, m);
-  T.store(doorCells(a), a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] +
-    a2 * a.stridesInline[2] + a3 * a.stridesInline[3] + a4 * a.stridesInline[4], v);
+  T.store(
+    doorCells(a),
+    a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] + a2 * a.stridesInline[2] +
+      a3 * a.stridesInline[3] +
+      a4 * a.stridesInline[4],
+    v,
+  );
 }
 
 fn getAt6[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, m: i32, n: i32) -> T {
@@ -2147,9 +2564,13 @@ fn getAt6[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, m: i3
   let a3 = axisIndex(a, 3, l);
   let a4 = axisIndex(a, 4, m);
   let a5 = axisIndex(a, 5, n);
-  return T.load(doorCells(a), a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] +
-    a2 * a.stridesInline[2] + a3 * a.stridesInline[3] + a4 * a.stridesInline[4] +
-    a5 * a.stridesInline[5]);
+  return T.load(
+    doorCells(a),
+    a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] + a2 * a.stridesInline[2] +
+      a3 * a.stridesInline[3] +
+      a4 * a.stridesInline[4] +
+      a5 * a.stridesInline[5],
+  );
 }
 
 fn setAt6[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, m: i32, n: i32, v: T) {
@@ -2162,12 +2583,26 @@ fn setAt6[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, m: i3
   let a3 = axisIndex(a, 3, l);
   let a4 = axisIndex(a, 4, m);
   let a5 = axisIndex(a, 5, n);
-  T.store(doorCells(a), a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] +
-    a2 * a.stridesInline[2] + a3 * a.stridesInline[3] + a4 * a.stridesInline[4] +
-    a5 * a.stridesInline[5], v);
+  T.store(
+    doorCells(a),
+    a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] + a2 * a.stridesInline[2] +
+      a3 * a.stridesInline[3] +
+      a4 * a.stridesInline[4] +
+      a5 * a.stridesInline[5],
+    v,
+  );
 }
 
-fn getAt7[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, m: i32, n: i32, o: i32) -> T {
+fn getAt7[T: protocol.Cell](
+  a: NdArray[T],
+  i: i32,
+  j: i32,
+  k: i32,
+  l: i32,
+  m: i32,
+  n: i32,
+  o: i32,
+) -> T {
   if a.rank != 7 {
     trap.raise(TrapKind.UnsupportedShape, 7, a.rank, 0);
   }
@@ -2178,12 +2613,27 @@ fn getAt7[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, m: i3
   let a4 = axisIndex(a, 4, m);
   let a5 = axisIndex(a, 5, n);
   let a6 = axisIndex(a, 6, o);
-  return T.load(doorCells(a), a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] +
-    a2 * a.stridesInline[2] + a3 * a.stridesInline[3] + a4 * a.stridesInline[4] +
-    a5 * a.stridesInline[5] + a6 * a.stridesInline[6]);
+  return T.load(
+    doorCells(a),
+    a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] + a2 * a.stridesInline[2] +
+      a3 * a.stridesInline[3] +
+      a4 * a.stridesInline[4] +
+      a5 * a.stridesInline[5] +
+      a6 * a.stridesInline[6],
+  );
 }
 
-fn setAt7[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, m: i32, n: i32, o: i32, v: T) {
+fn setAt7[T: protocol.Cell](
+  a: NdArray[T],
+  i: i32,
+  j: i32,
+  k: i32,
+  l: i32,
+  m: i32,
+  n: i32,
+  o: i32,
+  v: T,
+) {
   if a.rank != 7 {
     trap.raise(TrapKind.UnsupportedShape, 7, a.rank, 0);
   }
@@ -2194,12 +2644,28 @@ fn setAt7[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, m: i3
   let a4 = axisIndex(a, 4, m);
   let a5 = axisIndex(a, 5, n);
   let a6 = axisIndex(a, 6, o);
-  T.store(doorCells(a), a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] +
-    a2 * a.stridesInline[2] + a3 * a.stridesInline[3] + a4 * a.stridesInline[4] +
-    a5 * a.stridesInline[5] + a6 * a.stridesInline[6], v);
+  T.store(
+    doorCells(a),
+    a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] + a2 * a.stridesInline[2] +
+      a3 * a.stridesInline[3] +
+      a4 * a.stridesInline[4] +
+      a5 * a.stridesInline[5] +
+      a6 * a.stridesInline[6],
+    v,
+  );
 }
 
-fn getAt8[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, m: i32, n: i32, o: i32, p: i32) -> T {
+fn getAt8[T: protocol.Cell](
+  a: NdArray[T],
+  i: i32,
+  j: i32,
+  k: i32,
+  l: i32,
+  m: i32,
+  n: i32,
+  o: i32,
+  p: i32,
+) -> T {
   if a.rank != 8 {
     trap.raise(TrapKind.UnsupportedShape, 8, a.rank, 0);
   }
@@ -2211,12 +2677,29 @@ fn getAt8[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, m: i3
   let a5 = axisIndex(a, 5, n);
   let a6 = axisIndex(a, 6, o);
   let a7 = axisIndex(a, 7, p);
-  return T.load(doorCells(a), a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] +
-    a2 * a.stridesInline[2] + a3 * a.stridesInline[3] + a4 * a.stridesInline[4] +
-    a5 * a.stridesInline[5] + a6 * a.stridesInline[6] + a7 * a.stridesInline[7]);
+  return T.load(
+    doorCells(a),
+    a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] + a2 * a.stridesInline[2] +
+      a3 * a.stridesInline[3] +
+      a4 * a.stridesInline[4] +
+      a5 * a.stridesInline[5] +
+      a6 * a.stridesInline[6] +
+      a7 * a.stridesInline[7],
+  );
 }
 
-fn setAt8[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, m: i32, n: i32, o: i32, p: i32, v: T) {
+fn setAt8[T: protocol.Cell](
+  a: NdArray[T],
+  i: i32,
+  j: i32,
+  k: i32,
+  l: i32,
+  m: i32,
+  n: i32,
+  o: i32,
+  p: i32,
+  v: T,
+) {
   if a.rank != 8 {
     trap.raise(TrapKind.UnsupportedShape, 8, a.rank, 0);
   }
@@ -2228,9 +2711,16 @@ fn setAt8[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, m: i3
   let a5 = axisIndex(a, 5, n);
   let a6 = axisIndex(a, 6, o);
   let a7 = axisIndex(a, 7, p);
-  T.store(doorCells(a), a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] +
-    a2 * a.stridesInline[2] + a3 * a.stridesInline[3] + a4 * a.stridesInline[4] +
-    a5 * a.stridesInline[5] + a6 * a.stridesInline[6] + a7 * a.stridesInline[7], v);
+  T.store(
+    doorCells(a),
+    a.offset + a0 * a.stridesInline[0] + a1 * a.stridesInline[1] + a2 * a.stridesInline[2] +
+      a3 * a.stridesInline[3] +
+      a4 * a.stridesInline[4] +
+      a5 * a.stridesInline[5] +
+      a6 * a.stridesInline[6] +
+      a7 * a.stridesInline[7],
+    v,
+  );
 }
 
 /// The bracket door and the fixed-arity `get`/`set` family: a list's
@@ -2303,6 +2793,18 @@ impl[T: protocol.Cell] Index for NdArray[T] {
   fn set(mut self, i: i32, j: i32, k: i32, l: i32, m: i32, n: i32, o: i32, p: i32, v: T) {
     setAt8(self, i, j, k, l, m, n, o, p, v);
   }
+
+  /// The range-list door: the bracket's multi-axis spelling
+  /// (`v[0..4, 0..3]`, the Slice-position law's overload reading — a
+  /// bracket component that is a range value resolves through the
+  /// overloads) answers the same view `sliceRanges` answers, in the
+  /// trapping voice every bracket door carries: a list of the wrong
+  /// length raises the unsupported-shape trap naming the arity and the
+  /// rank, an off-axis range raises the dense-index trap naming the axis,
+  /// a zero step raises the invariant trap naming the zero-stride law.
+  fn get(self, rs: Array[Range]) -> NdArray[T] {
+    return sliceRangesAt(self, rs);
+  }
 }
 
 // ------------------------------------------------------- the typed pair ---
@@ -2325,16 +2827,19 @@ fn optAt[T: protocol.Cell](a: NdArray[T], off: i32) -> Option[T] {
 /// negative-from-the-far-end law applies), `None` over an unreachable
 /// door. Allocates the Option box and nothing else.
 pub fn tryGet1[T: protocol.Cell](a: NdArray[T], i: i32) -> Option[T] {
+  let n = cellTotal(a);
   let mut v = i;
   if v < 0 {
-    v += cellTotal(a);
+    v += n;
   }
-  if v < 0 || v >= cellTotal(a) {
+  if v < 0 || v >= n {
     return None;
   }
-  return optAt(a, v);
+  return optAt(a, flatDecompose(a, v));
 }
 
+/// The rank-2 typed read: the element at `[i, j]`, `None` off rank
+/// or range — the indices normalized by the negative law first.
 pub fn tryGet2[T: protocol.Cell](a: NdArray[T], i: i32, j: i32) -> Option[T] {
   if a.rank != 2 {
     return None;
@@ -2344,6 +2849,8 @@ pub fn tryGet2[T: protocol.Cell](a: NdArray[T], i: i32, j: i32) -> Option[T] {
   return optAt(a, a0 * a.stridesInline[0] + a1 * a.stridesInline[1]);
 }
 
+/// The rank-3 typed read: the element at `[i, j, k]`, `None` off
+/// rank or range.
 pub fn tryGet3[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32) -> Option[T] {
   if a.rank != 3 {
     return None;
@@ -2354,6 +2861,8 @@ pub fn tryGet3[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32) -> Optio
   return optAt(a, a0 * a.stridesInline[0] + a1 * a.stridesInline[1] + a2 * a.stridesInline[2]);
 }
 
+/// The rank-4 typed read: the element at `[i, j, k, l]`, `None`
+/// off rank or range.
 pub fn tryGet4[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32) -> Option[T] {
   if a.rank != 4 {
     return None;
@@ -2362,8 +2871,11 @@ pub fn tryGet4[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32) 
   let a1 = normAxis(a, 1, j)?;
   let a2 = normAxis(a, 2, k)?;
   let a3 = normAxis(a, 3, l)?;
-  return optAt(a, a0 * a.stridesInline[0] + a1 * a.stridesInline[1] + a2 * a.stridesInline[2] +
-    a3 * a.stridesInline[3]);
+  return optAt(
+    a,
+    a0 * a.stridesInline[0] + a1 * a.stridesInline[1] + a2 * a.stridesInline[2] +
+      a3 * a.stridesInline[3],
+  );
 }
 
 /// The fallback read: the element, or `fallback` where `tryGet` answers
@@ -2375,6 +2887,8 @@ pub fn getOr1[T: protocol.Cell](a: NdArray[T], i: i32, fallback: T) -> T {
   }
 }
 
+/// The rank-2 fallback read: the element, or `fallback` where
+/// `tryGet2` answers `None`. Allocates nothing at all.
 pub fn getOr2[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, fallback: T) -> T {
   match tryGet2(a, i, j) {
     Some(v) => return v,
@@ -2382,8 +2896,19 @@ pub fn getOr2[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, fallback: T) -> T
   }
 }
 
+/// The rank-3 fallback read: the element, or `fallback` where
+/// `tryGet3` answers `None`. Allocates nothing at all.
 pub fn getOr3[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, fallback: T) -> T {
   match tryGet3(a, i, j, k) {
+    Some(v) => return v,
+    None => return fallback,
+  }
+}
+
+/// The rank-4 fallback read: the element, or `fallback` where
+/// `tryGet4` answers `None`. Allocates nothing at all.
+pub fn getOr4[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, fallback: T) -> T {
+  match tryGet4(a, i, j, k, l) {
     Some(v) => return v,
     None => return fallback,
   }
@@ -2449,7 +2974,7 @@ pub fn slice[T: protocol.Cell](
       if s < 0 || s >= len {
         return Err(storage.NdError.OutOfBounds(k, start[k], len));
       }
-      if size[k] < 0 || s - (size[k] - 1) * (-st) < 0 {
+      if size[k] < 0 || s - (size[k] - 1) * -st < 0 {
         return Err(storage.NdError.OutOfBounds(k, size[k], len));
       }
     }
@@ -2495,13 +3020,9 @@ pub fn sliceRanges[T: protocol.Cell](
     if st == 0 {
       return Err(storage.NdError.ZeroStrideWrite(k));
     }
-    let inclusive = (r.flags & 4) != 0;
-    let first = if (r.flags & 1) != 0 { r.start } else { 0 };
-    let last = if (r.flags & 2) != 0 {
-      if inclusive { r.end + 1 } else { r.end }
-    } else {
-      len
-    };
+    let inclusive = r.flags & 4 != 0;
+    let first = if r.flags & 1 != 0 { r.start } else { 0 };
+    let last = if r.flags & 2 != 0 { r.end } else { len };
     let mut s = first;
     if s < 0 {
       s += len;
@@ -2526,20 +3047,51 @@ pub fn sliceRanges[T: protocol.Cell](
     let count = if top < s {
       0
     } else {
-      (top - s) / (if st > 0 { st } else { -st }) + 1
+      (top - s) / if st > 0 { st } else { -st } + 1
     };
     if st > 0 {
       start.push(s);
       size.push(count);
       step.push(st);
     } else {
-      start.push(s + (count - 1) * (-st));
+      start.push(s + (count - 1) * -st);
       size.push(count);
       step.push(st);
     }
     k += 1;
   }
   return slice(a, start, size, step);
+}
+
+/// The bracket's range-list door: the same law `sliceRanges` answers, in
+/// the trapping voice the bracket doors carry — the errors the typed
+/// spelling answers with variants raise here (a list of the wrong length
+/// the unsupported-shape trap naming the arity and the rank, an off-axis
+/// or out-of-range range the dense-index trap naming the axis, a zero
+/// step the invariant trap naming the zero-stride law). The bracket
+/// spelling `v[0..4, 0..3]` resolves here through the `Index` impl's
+/// overload; `sliceRanges` stays the typed voice beside it.
+fn sliceRangesAt[T: protocol.Cell](a: NdArray[T], rs: Array[Range]) -> NdArray[T] {
+  match sliceRanges(a, rs) {
+    Ok(h) => return h,
+    Err(e) => {
+      match e {
+        storage.NdError.RankMismatch(want, got) => {
+          trap.raise(TrapKind.UnsupportedShape, got, want, 0);
+        },
+        storage.NdError.OutOfBounds(axis, ix, len) => {
+          trap.raise(TrapKind.DenseIndexOob, ix, len, axis | a.rank << 16);
+        },
+        storage.NdError.ZeroStrideWrite(axis) => {
+          trap.raise(TrapKind.InvariantFailed, storage.errCode(e), axis, 0);
+        },
+        _ => {
+          trap.raise(TrapKind.InvariantFailed, storage.errCode(e), a.rank, 0);
+        },
+      }
+      return like(a);
+    },
+  }
 }
 
 // --------------------------------------- gather, scatter, mask selection ---
@@ -2569,7 +3121,7 @@ pub fn take[T: protocol.Cell](
     if v < 0 || v >= n {
       return Err(storage.NdError.OutOfBounds(0, idx[k], n));
     }
-    T.store(buf, k, T.load(cells, a.offset + v));
+    T.store(buf, k, T.load(cells, flatDecompose(a, v)));
     k += 1;
   }
   let mut one: Array[i32] = Array.new();
@@ -2611,7 +3163,7 @@ pub fn put[T: protocol.Cell](
     if v < 0 || v >= n {
       return Err(storage.NdError.OutOfBounds(0, idx[k], n));
     }
-    offs.push(a.offset + v);
+    offs.push(flatDecompose(a, v));
     k += 1;
   }
   k = 0;
@@ -2780,6 +3332,8 @@ pub struct NdValues[T: protocol.Cell] {
   n: i32,
 }
 
+/// The iterator law over the flat walk: `next` yields the next
+/// element in row-major order, `None` after the last.
 impl[T: protocol.Cell] iterStd.Iterator for NdValues[T] {
   type Item = T;
 
@@ -2807,6 +3361,8 @@ pub struct NdRows[T: protocol.Cell] {
   n: i32,
 }
 
+/// The iterator law over the row views: `next` yields one
+/// rank-(rank−1) view per call, `None` after the last row.
 impl[T: protocol.Cell] iterStd.Iterator for NdRows[T] {
   type Item = array.NdArray[T];
 
@@ -2834,6 +3390,9 @@ pub struct NdAxis[T: protocol.Cell] {
   n: i32,
 }
 
+/// The iterator law over one axis: `next` yields the rank-
+/// (rank−1) view at the next position along the axis (the offset
+/// moves, the axis drops), `None` after the last.
 impl[T: protocol.Cell] iterStd.Iterator for NdAxis[T] {
   type Item = array.NdArray[T];
 
@@ -2869,6 +3428,9 @@ pub struct NdWindows[T: protocol.Cell] {
   left: i32,
 }
 
+/// The iterator law over the sliding windows: `next` yields the
+/// window handle at the next odometer position, `None` after the
+/// last.
 impl[T: protocol.Cell] iterStd.Iterator for NdWindows[T] {
   type Item = array.NdArray[T];
 
@@ -2919,10 +3481,7 @@ pub fn rows[T: protocol.Cell](a: NdArray[T]) -> Result[NdRows[T], storage.NdErro
 
 /// The view iterator along one axis (negatives from the far end); a bad
 /// axis answers the typed error.
-pub fn axisIter[T: protocol.Cell](
-  a: NdArray[T],
-  axis: i32,
-) -> Result[NdAxis[T], storage.NdError] {
+pub fn axisIter[T: protocol.Cell](a: NdArray[T], axis: i32) -> Result[NdAxis[T], storage.NdError] {
   let mut ax = axis;
   if ax < 0 {
     ax += a.rank;
@@ -2975,7 +3534,12 @@ pub fn display[T: protocol.Cell + Show](a: NdArray[T]) -> string {
 }
 
 /// One dimension's bracketed text, walking the handle's own strides.
-fn showDim[T: protocol.Cell + Show](cells: Array[T.Store], a: NdArray[T], dim: i32, off: i32) -> string {
+fn showDim[T: protocol.Cell + Show](
+  cells: Array[T.Store],
+  a: NdArray[T],
+  dim: i32,
+  off: i32,
+) -> string {
   let mut out = "[";
   if dim == a.rank - 1 {
     let n = a.shapeInline[dim];

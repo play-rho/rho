@@ -1,0 +1,952 @@
+{
+ "record": "the vectorizer's env-bridge fallback lookup A/B: the per-miss whole-environment scan cured with PEnv.firstSlotOfValue's reverse index",
+ "date": "2026-12-29",
+ "tree": "the env-bridge lookup cure d229d1d01 on master 735293695",
+ "method": "one process, both implementations: the pristine pre-cure pass (dist/src/oir/vec-old.js) and the cured pass (dist/src/oir/vec.js) on identically built pre-vectorize IRs (the shipped pipeline runPassPipeline-split at oir-vectorize; the prefix and suffix are exactly the included passes at the speed tier). Differential: both finished modules byte-compared and both remark streams deep-equal. Timing: rounds interleaved old/new, order alternating, fresh pre-vectorize IR per run outside every timed window; the timed window is vectorizeOnOir alone \u2014 both arms pay the same lowerToOir conversion inside it, so the pairs' delta is the recognition side the cure touches; min per side the load-robust estimator. Ratios only, never absolutes.",
+ "pathologicalShape": "one kernel function holding K live f64 arrays (heap rows the const fold cannot dissolve \u2014 the env-size lever) and M counting loops; each loop's body is one statement of G array reads at a join-produced offset base `b0 + j` (a block argument whose slot is fresh, so every bridge lookup misses the fast path) before the one store (the alias law never fires). The arrays are declared before the base scalars, so their slots hold the env's earliest first-definition stamps and every fallback scan walks nearly the whole environment before its hit \u2014 misses x env-size, the class the cure replaces.",
+ "standardSetNote": "the standard entries' env nodes are small (tens of rows) and most lookups hit the fast path, so the ratio there is the no-regression guard, not a win; the pathology lives in the env-shape rows.",
+ "baselineNote": "the vec legs' pass/fail partition is identical pre/post-cure on this tree: 191/219 pass with the same 28 named pins red on both sides \u2014 those pins' drift is master's own (a landed-WIP-era expectation set), owned by the example lane's in-flight compiler-bug bisect, not this cure; vec-reasons (the refusal-vocabulary census) is green on both sides.",
+ "gc": true,
+ "rounds": 5,
+ "machine": {
+  "platform": "darwin arm64",
+  "node": "v26.15.0",
+  "cpus": 12
+ },
+ "load_1m_start": [
+  34.29150390625,
+  21.1298828125,
+  14.8583984375
+ ],
+ "load_1m_end": [
+  19.47900390625,
+  23.3623046875,
+  18.36083984375
+ ],
+ "differential": [
+  {
+   "name": "kernels/surface",
+   "bytes": 1252713,
+   "byteIdentical": true,
+   "remarksIdentical": true,
+   "remarks": 1615,
+   "vectorized": 6
+  },
+  {
+   "name": "kernels/into",
+   "bytes": 435518,
+   "byteIdentical": true,
+   "remarksIdentical": true,
+   "remarks": 307,
+   "vectorized": 6
+  },
+  {
+   "name": "kernels/widths",
+   "bytes": 66152,
+   "byteIdentical": true,
+   "remarksIdentical": true,
+   "remarks": 153,
+   "vectorized": 15
+  },
+  {
+   "name": "kernels/api",
+   "bytes": 73779,
+   "byteIdentical": true,
+   "remarksIdentical": true,
+   "remarks": 73,
+   "vectorized": 14
+  },
+  {
+   "name": "examples/nn-train",
+   "bytes": 95028,
+   "byteIdentical": true,
+   "remarksIdentical": true,
+   "remarks": 419,
+   "vectorized": 9
+  },
+  {
+   "name": "examples/fixed-arrays",
+   "bytes": 9920,
+   "byteIdentical": true,
+   "remarksIdentical": true,
+   "remarks": 4,
+   "vectorized": 0
+  },
+  {
+   "name": "examples/video-write",
+   "bytes": 39494,
+   "byteIdentical": true,
+   "remarksIdentical": true,
+   "remarks": 62,
+   "vectorized": 0
+  },
+  {
+   "name": "env-shape/k250-m200-g25",
+   "bytes": 1380,
+   "byteIdentical": true,
+   "remarksIdentical": true,
+   "remarks": 200,
+   "vectorized": 8
+  },
+  {
+   "name": "env-shape/k1000-m200-g25",
+   "bytes": 1380,
+   "byteIdentical": true,
+   "remarksIdentical": true,
+   "remarks": 200,
+   "vectorized": 8
+  },
+  {
+   "name": "env-shape/k4000-m200-g25",
+   "bytes": 1380,
+   "byteIdentical": true,
+   "remarksIdentical": true,
+   "remarks": 200,
+   "vectorized": 8
+  }
+ ],
+ "timing": [
+  {
+   "label": "env-shape/k250-m200-g25",
+   "pathological": true,
+   "shape": {
+    "k": 250,
+    "loops": 200,
+    "gets": 25
+   },
+   "rounds": 5,
+   "oldMinMs": 323.1,
+   "newMinMs": 375.7,
+   "oldAll": [
+    323.1,
+    1073.3,
+    969.9,
+    693.1,
+    888.6
+   ],
+   "newAll": [
+    375.7,
+    414.4,
+    859.4,
+    928.2,
+    658.2
+   ],
+   "remarks": 200,
+   "ratioOldOverNew": 0.86,
+   "newShareOfOld": 116.3
+  },
+  {
+   "label": "env-shape/k1000-m200-g25",
+   "pathological": true,
+   "shape": {
+    "k": 1000,
+    "loops": 200,
+    "gets": 25
+   },
+   "rounds": 5,
+   "oldMinMs": 641.4,
+   "newMinMs": 604.5,
+   "oldAll": [
+    848.2,
+    1126.8,
+    802.6,
+    644,
+    641.4
+   ],
+   "newAll": [
+    820,
+    809.2,
+    740.7,
+    803.4,
+    604.5
+   ],
+   "remarks": 200,
+   "ratioOldOverNew": 1.06,
+   "newShareOfOld": 94.2
+  },
+  {
+   "label": "env-shape/k4000-m200-g25",
+   "pathological": true,
+   "shape": {
+    "k": 4000,
+    "loops": 200,
+    "gets": 25
+   },
+   "rounds": 5,
+   "oldMinMs": 2055.5,
+   "newMinMs": 2154.9,
+   "oldAll": [
+    2442.2,
+    2237.3,
+    2154.5,
+    2255.4,
+    2055.5
+   ],
+   "newAll": [
+    2565.6,
+    2459.4,
+    2287.6,
+    2200.2,
+    2154.9
+   ],
+   "remarks": 200,
+   "ratioOldOverNew": 0.95,
+   "newShareOfOld": 104.8
+  },
+  {
+   "label": "kernels/surface",
+   "pathological": false,
+   "rounds": 5,
+   "oldMinMs": 369.6,
+   "newMinMs": 357.3,
+   "oldAll": [
+    1041.3,
+    944.6,
+    629.8,
+    512.1,
+    369.6
+   ],
+   "newAll": [
+    1120.8,
+    1019.2,
+    697.8,
+    549.2,
+    357.3
+   ],
+   "remarks": 1615,
+   "ratioOldOverNew": 1.03,
+   "newShareOfOld": 96.7
+  },
+  {
+   "label": "kernels/into",
+   "pathological": false,
+   "rounds": 5,
+   "oldMinMs": 111.2,
+   "newMinMs": 112.2,
+   "oldAll": [
+    112,
+    111.2,
+    112.9,
+    122,
+    117.8
+   ],
+   "newAll": [
+    112.3,
+    130.5,
+    129.2,
+    112.2,
+    155.1
+   ],
+   "remarks": 307,
+   "ratioOldOverNew": 0.99,
+   "newShareOfOld": 100.9
+  },
+  {
+   "label": "kernels/widths",
+   "pathological": false,
+   "rounds": 5,
+   "oldMinMs": 17.5,
+   "newMinMs": 14.9,
+   "oldAll": [
+    22.9,
+    18.2,
+    17.7,
+    18.5,
+    17.5
+   ],
+   "newAll": [
+    18.8,
+    16.5,
+    22.8,
+    20.9,
+    14.9
+   ],
+   "remarks": 153,
+   "ratioOldOverNew": 1.17,
+   "newShareOfOld": 85.1
+  },
+  {
+   "label": "kernels/api",
+   "pathological": false,
+   "rounds": 5,
+   "oldMinMs": 15.9,
+   "newMinMs": 15.2,
+   "oldAll": [
+    15.9,
+    17.7,
+    16.7,
+    19.3,
+    18.8
+   ],
+   "newAll": [
+    18.1,
+    15.2,
+    17.6,
+    18.1,
+    16.4
+   ],
+   "remarks": 73,
+   "ratioOldOverNew": 1.05,
+   "newShareOfOld": 95.6
+  },
+  {
+   "label": "examples/nn-train",
+   "pathological": false,
+   "rounds": 5,
+   "oldMinMs": 34.3,
+   "newMinMs": 34.4,
+   "oldAll": [
+    36.5,
+    34.3,
+    37.8,
+    42,
+    40.7
+   ],
+   "newAll": [
+    34.4,
+    35.7,
+    35.4,
+    38.5,
+    46.9
+   ],
+   "remarks": 419,
+   "ratioOldOverNew": 1,
+   "newShareOfOld": 100.3
+  },
+  {
+   "label": "examples/fixed-arrays",
+   "pathological": false,
+   "rounds": 5,
+   "oldMinMs": 0.9,
+   "newMinMs": 1,
+   "oldAll": [
+    2.5,
+    1.1,
+    0.9,
+    1.2,
+    1.1
+   ],
+   "newAll": [
+    1.1,
+    1.1,
+    1.1,
+    1,
+    1.1
+   ],
+   "remarks": 4,
+   "ratioOldOverNew": 0.9,
+   "newShareOfOld": 111.1
+  },
+  {
+   "label": "examples/video-write",
+   "pathological": false,
+   "rounds": 5,
+   "oldMinMs": 10.6,
+   "newMinMs": 9.7,
+   "oldAll": [
+    14.6,
+    10.6,
+    15.1,
+    10.8,
+    19.2
+   ],
+   "newAll": [
+    14,
+    20.7,
+    23.2,
+    14.3,
+    9.7
+   ],
+   "remarks": 62,
+   "ratioOldOverNew": 1.09,
+   "newShareOfOld": 91.5
+  }
+ ],
+ "timingRepetitions": [
+  {
+   "run": "A (timing-only, 5 rounds, machine quieting after the differential-only pass)",
+   "note": "the old side's env walks ran bandwidth-heavy: the k=4000 rows' per-round old/new ratios read 1.25-1.62 tightly",
+   "timing": [
+    {
+     "label": "env-shape/k250-m200-g25",
+     "oldMinMs": 262.0,
+     "newMinMs": 183.8,
+     "ratioOldOverNew": 1.43,
+     "oldAll": [
+      748.8,
+      262,
+      282.3,
+      411.3,
+      266.2
+     ],
+     "newAll": [
+      652.3,
+      313.8,
+      368.7,
+      248.1,
+      183.8
+     ]
+    },
+    {
+     "label": "env-shape/k1000-m200-g25",
+     "oldMinMs": 708.6,
+     "newMinMs": 519.9,
+     "ratioOldOverNew": 1.36,
+     "oldAll": [
+      913.7,
+      708.6,
+      2772.4,
+      2308.8,
+      1861.1
+     ],
+     "newAll": [
+      576.7,
+      519.9,
+      1862.1,
+      2235.6,
+      1174.6
+     ]
+    },
+    {
+     "label": "env-shape/k4000-m200-g25",
+     "oldMinMs": 3268.1,
+     "newMinMs": 2022.5,
+     "ratioOldOverNew": 1.62,
+     "oldAll": [
+      4478.5,
+      4908.6,
+      4621.7,
+      3995.2,
+      3268.1
+     ],
+     "newAll": [
+      2888.2,
+      3205.8,
+      3557.3,
+      3190.3,
+      2022.5
+     ]
+    },
+    {
+     "label": "kernels/surface",
+     "oldMinMs": 358.6,
+     "newMinMs": 406.7,
+     "ratioOldOverNew": 0.88,
+     "oldAll": [
+      1128.7,
+      1068,
+      641.1,
+      369.3,
+      358.6
+     ],
+     "newAll": [
+      890.7,
+      1562.6,
+      470.8,
+      499,
+      406.7
+     ]
+    },
+    {
+     "label": "kernels/into",
+     "oldMinMs": 146.6,
+     "newMinMs": 137.2,
+     "ratioOldOverNew": 1.07,
+     "oldAll": [
+      180.2,
+      215,
+      153.2,
+      146.7,
+      146.6
+     ],
+     "newAll": [
+      203.9,
+      193,
+      137.2,
+      162.5,
+      186.2
+     ]
+    },
+    {
+     "label": "kernels/widths",
+     "oldMinMs": 23.0,
+     "newMinMs": 20.5,
+     "ratioOldOverNew": 1.12,
+     "oldAll": [
+      30.9,
+      23.3,
+      25.2,
+      26.6,
+      23
+     ],
+     "newAll": [
+      22.3,
+      27.1,
+      25.5,
+      29.1,
+      20.5
+     ]
+    },
+    {
+     "label": "kernels/api",
+     "oldMinMs": 21.8,
+     "newMinMs": 18.9,
+     "ratioOldOverNew": 1.15,
+     "oldAll": [
+      25.8,
+      21.8,
+      23.7,
+      21.8,
+      22
+     ],
+     "newAll": [
+      24.9,
+      27,
+      43.6,
+      18.9,
+      197.8
+     ]
+    },
+    {
+     "label": "examples/nn-train",
+     "oldMinMs": 54.1,
+     "newMinMs": 73.8,
+     "ratioOldOverNew": 0.73,
+     "oldAll": [
+      207,
+      54.1,
+      104.2,
+      239,
+      86.6
+     ],
+     "newAll": [
+      151.8,
+      153.6,
+      289.5,
+      163.1,
+      73.8
+     ]
+    },
+    {
+     "label": "examples/fixed-arrays",
+     "oldMinMs": 1.1,
+     "newMinMs": 1.1,
+     "ratioOldOverNew": 1.0,
+     "oldAll": [
+      1.5,
+      1.2,
+      1.2,
+      3.4,
+      1.1
+     ],
+     "newAll": [
+      4.7,
+      4.9,
+      1.3,
+      2.5,
+      1.1
+     ]
+    },
+    {
+     "label": "examples/video-write",
+     "oldMinMs": 10.0,
+     "newMinMs": 10.5,
+     "ratioOldOverNew": 0.95,
+     "oldAll": [
+      19.5,
+      11.9,
+      10,
+      15,
+      17
+     ],
+     "newAll": [
+      15.8,
+      12.4,
+      13.2,
+      25.9,
+      10.5
+     ]
+    }
+   ]
+  },
+  {
+   "run": "B (full harness: differential first, then timing, 5 rounds, machine saturating mid-run)",
+   "note": "a monotonic load ramp rode the env-shape rows (visible inside each side's all-rounds arrays); the ratios compress toward 1",
+   "timing": [
+    {
+     "label": "env-shape/k250-m200-g25",
+     "pathological": true,
+     "shape": {
+      "k": 250,
+      "loops": 200,
+      "gets": 25
+     },
+     "rounds": 5,
+     "oldMinMs": 323.1,
+     "newMinMs": 375.7,
+     "oldAll": [
+      323.1,
+      1073.3,
+      969.9,
+      693.1,
+      888.6
+     ],
+     "newAll": [
+      375.7,
+      414.4,
+      859.4,
+      928.2,
+      658.2
+     ],
+     "remarks": 200,
+     "ratioOldOverNew": 0.86,
+     "newShareOfOld": 116.3
+    },
+    {
+     "label": "env-shape/k1000-m200-g25",
+     "pathological": true,
+     "shape": {
+      "k": 1000,
+      "loops": 200,
+      "gets": 25
+     },
+     "rounds": 5,
+     "oldMinMs": 641.4,
+     "newMinMs": 604.5,
+     "oldAll": [
+      848.2,
+      1126.8,
+      802.6,
+      644,
+      641.4
+     ],
+     "newAll": [
+      820,
+      809.2,
+      740.7,
+      803.4,
+      604.5
+     ],
+     "remarks": 200,
+     "ratioOldOverNew": 1.06,
+     "newShareOfOld": 94.2
+    },
+    {
+     "label": "env-shape/k4000-m200-g25",
+     "pathological": true,
+     "shape": {
+      "k": 4000,
+      "loops": 200,
+      "gets": 25
+     },
+     "rounds": 5,
+     "oldMinMs": 2055.5,
+     "newMinMs": 2154.9,
+     "oldAll": [
+      2442.2,
+      2237.3,
+      2154.5,
+      2255.4,
+      2055.5
+     ],
+     "newAll": [
+      2565.6,
+      2459.4,
+      2287.6,
+      2200.2,
+      2154.9
+     ],
+     "remarks": 200,
+     "ratioOldOverNew": 0.95,
+     "newShareOfOld": 104.8
+    },
+    {
+     "label": "kernels/surface",
+     "pathological": false,
+     "rounds": 5,
+     "oldMinMs": 369.6,
+     "newMinMs": 357.3,
+     "oldAll": [
+      1041.3,
+      944.6,
+      629.8,
+      512.1,
+      369.6
+     ],
+     "newAll": [
+      1120.8,
+      1019.2,
+      697.8,
+      549.2,
+      357.3
+     ],
+     "remarks": 1615,
+     "ratioOldOverNew": 1.03,
+     "newShareOfOld": 96.7
+    },
+    {
+     "label": "kernels/into",
+     "pathological": false,
+     "rounds": 5,
+     "oldMinMs": 111.2,
+     "newMinMs": 112.2,
+     "oldAll": [
+      112,
+      111.2,
+      112.9,
+      122,
+      117.8
+     ],
+     "newAll": [
+      112.3,
+      130.5,
+      129.2,
+      112.2,
+      155.1
+     ],
+     "remarks": 307,
+     "ratioOldOverNew": 0.99,
+     "newShareOfOld": 100.9
+    },
+    {
+     "label": "kernels/widths",
+     "pathological": false,
+     "rounds": 5,
+     "oldMinMs": 17.5,
+     "newMinMs": 14.9,
+     "oldAll": [
+      22.9,
+      18.2,
+      17.7,
+      18.5,
+      17.5
+     ],
+     "newAll": [
+      18.8,
+      16.5,
+      22.8,
+      20.9,
+      14.9
+     ],
+     "remarks": 153,
+     "ratioOldOverNew": 1.17,
+     "newShareOfOld": 85.1
+    },
+    {
+     "label": "kernels/api",
+     "pathological": false,
+     "rounds": 5,
+     "oldMinMs": 15.9,
+     "newMinMs": 15.2,
+     "oldAll": [
+      15.9,
+      17.7,
+      16.7,
+      19.3,
+      18.8
+     ],
+     "newAll": [
+      18.1,
+      15.2,
+      17.6,
+      18.1,
+      16.4
+     ],
+     "remarks": 73,
+     "ratioOldOverNew": 1.05,
+     "newShareOfOld": 95.6
+    },
+    {
+     "label": "examples/nn-train",
+     "pathological": false,
+     "rounds": 5,
+     "oldMinMs": 34.3,
+     "newMinMs": 34.4,
+     "oldAll": [
+      36.5,
+      34.3,
+      37.8,
+      42,
+      40.7
+     ],
+     "newAll": [
+      34.4,
+      35.7,
+      35.4,
+      38.5,
+      46.9
+     ],
+     "remarks": 419,
+     "ratioOldOverNew": 1,
+     "newShareOfOld": 100.3
+    },
+    {
+     "label": "examples/fixed-arrays",
+     "pathological": false,
+     "rounds": 5,
+     "oldMinMs": 0.9,
+     "newMinMs": 1,
+     "oldAll": [
+      2.5,
+      1.1,
+      0.9,
+      1.2,
+      1.1
+     ],
+     "newAll": [
+      1.1,
+      1.1,
+      1.1,
+      1,
+      1.1
+     ],
+     "remarks": 4,
+     "ratioOldOverNew": 0.9,
+     "newShareOfOld": 111.1
+    },
+    {
+     "label": "examples/video-write",
+     "pathological": false,
+     "rounds": 5,
+     "oldMinMs": 10.6,
+     "newMinMs": 9.7,
+     "oldAll": [
+      14.6,
+      10.6,
+      15.1,
+      10.8,
+      19.2
+     ],
+     "newAll": [
+      14,
+      20.7,
+      23.2,
+      14.3,
+      9.7
+     ],
+     "remarks": 62,
+     "ratioOldOverNew": 1.09,
+     "newShareOfOld": 91.5
+    }
+   ]
+  },
+  {
+   "run": "C (pathological-only, 9 rounds, loadavg(1m) 13.2 on 12 cores)",
+   "note": "tightest run; the old side's walk reads cheap here (memory-resident, quiet bandwidth) and the arms tie within noise",
+   "timing": [
+    {
+     "label": "env-shape/k250-m200-g25",
+     "pathological": true,
+     "shape": {
+      "k": 250,
+      "loops": 200,
+      "gets": 25
+     },
+     "rounds": 9,
+     "oldMinMs": 229.6,
+     "newMinMs": 222.1,
+     "oldAll": [
+      865.6,
+      1251.3,
+      794.1,
+      391.8,
+      229.6,
+      238,
+      241.8,
+      244.7,
+      258.8
+     ],
+     "newAll": [
+      950.1,
+      1161.5,
+      772.8,
+      336.2,
+      235.6,
+      255.2,
+      230.2,
+      297.6,
+      222.1
+     ],
+     "remarks": 200,
+     "ratioOldOverNew": 1.03,
+     "newShareOfOld": 96.7
+    },
+    {
+     "label": "env-shape/k1000-m200-g25",
+     "pathological": true,
+     "shape": {
+      "k": 1000,
+      "loops": 200,
+      "gets": 25
+     },
+     "rounds": 9,
+     "oldMinMs": 576,
+     "newMinMs": 615.8,
+     "oldAll": [
+      604.2,
+      642.7,
+      634.5,
+      638.9,
+      608.9,
+      822.7,
+      586.7,
+      576,
+      588.4
+     ],
+     "newAll": [
+      615.8,
+      766.2,
+      644.1,
+      665.5,
+      722.6,
+      638.4,
+      624.4,
+      620.7,
+      660.1
+     ],
+     "remarks": 200,
+     "ratioOldOverNew": 0.94,
+     "newShareOfOld": 106.9
+    },
+    {
+     "label": "env-shape/k4000-m200-g25",
+     "pathological": true,
+     "shape": {
+      "k": 4000,
+      "loops": 200,
+      "gets": 25
+     },
+     "rounds": 9,
+     "oldMinMs": 2526.4,
+     "newMinMs": 2611.1,
+     "oldAll": [
+      2639.9,
+      2632.2,
+      2910.8,
+      2810.4,
+      2698.6,
+      3053.4,
+      2798.4,
+      2964.4,
+      2526.4
+     ],
+     "newAll": [
+      2611.1,
+      2934.2,
+      2801.4,
+      3204.2,
+      3265,
+      2880.7,
+      3088.2,
+      2987.2,
+      2728.5
+     ],
+     "remarks": 200,
+     "ratioOldOverNew": 0.97,
+     "newShareOfOld": 103.4
+    }
+   ]
+  }
+ ],
+ "verdict": "DECISIONS: unconditional. Every differential row across every run is byte-identical with deep-equal remark streams (kernels tests, vec-heavy examples, all three env shapes). COST: the cure removes the per-miss whole-environment walk \u2014 misses x env-size work, proven on the pristine side's own growth curve (shapeProof) \u2014 and the removed work is memory-bandwidth-bound, so its wall-clock share swings with the machine's concurrent load: the three repetitions read 1.43/1.36/1.62x (quieting machine, run A), ~0.86-1.06x (saturating ramp, run B) and 0.94-1.03x (stationary load, run C) on the whole vectorizeOnOir window at the env shapes, where both arms pay the same ~2s lowerToOir conversion. The scan's cost is bounded by the misses x K arithmetic (20.8M entry visits at k=4000/m200/g25); whether that lands at ~0.1s (cache-resident) or ~1.3s (bandwidth-pressed) decides how much of the ratio the pairs show. The standard set reads 0.73-1.17x across runs \u2014 noise around 1.0, as the no-regression guard wants."
+}

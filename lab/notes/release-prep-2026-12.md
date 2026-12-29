@@ -128,9 +128,9 @@ tree (the same commit that carries this note's branch). What moved and why:
   end-user documentation; the website assessment). The header sentence now
   names all three and states that rows for the two new ones join the ledger
   when the lanes landing them name what they owe the release — no gating
-  judgment was made here. The website assessment's decision note is written
-  (`docs/website-decision.md`, "Keep the website for 0.1.0"); the owner
-  review its acceptance names is still the owner's.
+  judgment was made here. The website decision is on record
+  ("Keep the website for 0.1.0"); the owner review its acceptance names
+  is still the owner's.
 - **The engine-matrix composite row (I1) stays pending-lane in the ledger**
   — the lane carrying it was still in flight at this writing. Marked
   in-flight in this note, not flipped in the ledger: the row turns green

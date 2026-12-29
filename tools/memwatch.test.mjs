@@ -7,7 +7,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -551,10 +551,18 @@ function holdSource(capChunks = 12, holdS = 1.2, chunkMiB = 4) {
 const jsonFiles = (dir) => (existsSync(dir) ? readdirSync(dir) : []).filter((f) => f.endsWith(".json"));
 
 function startDaemon(root, reg, processMib, treeMib) {
+  // A null reg is the production daemon's shape: no override, every
+  // registry found through checkout discovery alone.
+  const env = { ...process.env };
+  if (reg) {
+    env.RHO_MEMWATCH_REGISTRY = reg;
+  } else {
+    delete env.RHO_MEMWATCH_REGISTRY;
+  }
   const child = spawn(
     python,
     [script, "watch", "--root", root, "--process-mib", String(processMib), "--tree-mib", String(treeMib), "--interval", "0.02"],
-    { env: { ...process.env, RHO_MEMWATCH_REGISTRY: reg }, stdio: ["ignore", "ignore", "pipe"] },
+    { env, stdio: ["ignore", "ignore", "pipe"] },
   );
   let log = "";
   child.stderr.setEncoding("utf8");
@@ -866,6 +874,262 @@ describe("memwatch budget coordination: run registers, watch defers", () => {
         if (r && r.child.exitCode === null && r.child.signalCode === null) r.child.kill("SIGKILL");
       }
       rmSync(reg, { recursive: true, force: true });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Worktree lane and registry discovery.  A lane working in a git worktree
+// typically overrides $RHO_MEMWATCH_REGISTRY to its own checkout root
+// ($PWD/.memwatch-registry), which the daemon used to never read — it
+// consulted only <checkout>/tools/.memwatch-registry, and a worktree that
+// appeared after the daemon started was not discovered at all, so the
+// daemon judged the lane's processes unregistered and killed them at its
+// own defaults (the production incident: a worktree lane's vite build,
+// peak 2066.5 MiB, exit 137 while its run had named 2048/4096+).  The
+// pure-function tests here derive the checkout set from a fake layout (the
+// script is copied into the fake repo, so _watch_roots anchors there); the
+// live tests replay the incident against isolated roots, the way every
+// coordination test above stays invisible to resident daemons.
+// ---------------------------------------------------------------------------
+
+const gitProbe = spawnSync("git", ["--version"], { encoding: "utf8" });
+const gitMissing = gitProbe.error || gitProbe.status !== 0
+  ? "git is not available: registered-worktree discovery cannot run"
+  : false;
+const gtest = gitMissing ? it.skip : it;
+
+const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Run the checkout/registry derivation against a copy of the script: the
+ * copy's location anchors _watch_roots' default mode, exactly as the real
+ * daemon's script location anchors it.  Prints one "root <path>" or
+ * "registry <path>" line per discovered entry, with $RHO_MEMWATCH_REGISTRY
+ * removed from the child's environment so the derivation exercises
+ * discovery alone (the override is tested everywhere else in this file).
+ */
+function derive(memwatchCopyDir, explicit = null) {
+  return spawnSync(python, ["-I", "-c", [
+    "import os, sys",
+    "sys.path.insert(0, sys.argv[1])",
+    "import memwatch",
+    "os.environ.pop('RHO_MEMWATCH_REGISTRY', None)",
+    "explicit = None if sys.argv[2] == '-' else sys.argv[2].split('|')",
+    "roots = memwatch._watch_roots(explicit)",
+    "for root in roots:",
+    "    print('root ' + root)",
+    "for directory in memwatch._registry_dirs(roots):",
+    "    print('registry ' + directory)",
+  ].join("\n"), memwatchCopyDir, explicit === null ? "-" : explicit.join("|")], {
+    encoding: "utf8",
+    env: { ...process.env },
+  });
+}
+
+function fakeRepo(home) {
+  const main = join(home, "main");
+  mkdirSync(join(main, "tools"), { recursive: true });
+  writeFileSync(join(main, "tools", "memwatch.py"), readFileSync(script));
+  return main;
+}
+
+function parseDerivation(out) {
+  const roots = [];
+  const registries = [];
+  for (const line of out.stdout.split("\n")) {
+    if (line.startsWith("root ")) roots.push(line.slice("root ".length));
+    if (line.startsWith("registry ")) registries.push(line.slice("registry ".length));
+  }
+  return { roots, registries };
+}
+
+describe("memwatch watch: worktree lane and registry discovery", () => {
+  test("the checkout scan finds worktree folders inside and beside the repo and consults registries in both shapes", () => {
+    const home = mkdtempSync(join(tmpdir(), "rho-memwatch-disc-"));
+    try {
+      const main = fakeRepo(home);
+      mkdirSync(join(main, "worktrees", "laneA", "tools"), { recursive: true });
+      mkdirSync(join(home, "worktrees", "laneB"), { recursive: true });
+      const { roots, registries } = parseDerivation(derive(join(main, "tools"), null));
+      assert.equal(roots[0], realpathSync(main), "the repo itself is watched first");
+      for (const checkout of [
+        join(home, "worktrees"),
+        join(home, "worktrees", "laneB"),
+        join(main, "worktrees"),
+        join(main, "worktrees", "laneA"),
+      ]) {
+        assert.ok(roots.includes(realpathSync(checkout)), `roots should include ${checkout}: got\n${roots.join("\n")}`);
+      }
+      for (const checkout of [main, join(main, "worktrees", "laneA"), join(home, "worktrees", "laneB")]) {
+        const real = realpathSync(checkout);
+        assert.ok(registries.includes(join(real, "tools", ".memwatch-registry")), `tools/ shape consulted for ${checkout}`);
+        assert.ok(registries.includes(join(real, ".memwatch-registry")), `checkout-root shape consulted for ${checkout} (the lane override)`);
+      }
+
+      // A worktree that existed at the previous scan and is gone now drops
+      // out of the watch: a deleted tree can hold neither prey nor records.
+      mkdirSync(join(main, "worktrees", "gone"));
+      const before = parseDerivation(derive(join(main, "tools"), null));
+      const goneReal = join(realpathSync(join(main, "worktrees")), "gone");
+      assert.ok(before.roots.includes(goneReal), "the live worktree is watched");
+      rmSync(join(main, "worktrees", "gone"), { recursive: true, force: true });
+      const after = parseDerivation(derive(join(main, "tools"), null));
+      assert.ok(!after.roots.includes(goneReal), "a deleted worktree drops out of the watch");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  gtest("registered git worktrees are watched wherever they park; a locked one stays and a deleted one drops", () => {
+    const home = mkdtempSync(join(tmpdir(), "rho-memwatch-gitdisc-"));
+    try {
+      const main = fakeRepo(home);
+      const git = (...args) => spawnSync("git", ["-C", main, ...args], { encoding: "utf8" });
+      assert.equal(git("init", "-q").status, 0, git("status").stderr);
+      assert.equal(
+        git("-c", "user.email=memwatch@test", "-c", "user.name=memwatch", "commit", "--allow-empty", "-q", "-m", "init").status,
+        0,
+        "the fake repo needs one commit for worktrees to hang off",
+      );
+      mkdirSync(join(home, "lanes"), { recursive: true });
+      const inContainer = join(main, "worktrees", "wt-in");
+      const outside = join(home, "lanes", "wt-out");
+      const locked = join(home, "lanes", "wt-locked");
+      const gone = join(main, "worktrees", "wt-gone");
+      for (const [path, branch] of [[inContainer, "wt-in"], [outside, "wt-out"], [locked, "wt-locked"], [gone, "wt-gone"]]) {
+        assert.equal(git("worktree", "add", "-q", "-b", branch, path).status, 0, `worktree add ${path}`);
+      }
+      assert.equal(git("worktree", "lock", locked).status, 0, "lock one worktree");
+      rmSync(gone, { recursive: true, force: true });
+      const { roots } = parseDerivation(derive(join(main, "tools"), null));
+      for (const path of [inContainer, outside, locked]) {
+        assert.ok(roots.includes(realpathSync(path)), `a registered worktree is watched wherever it parks: ${path}\n${roots.join("\n")}`);
+      }
+      const goneReal = join(realpathSync(join(main, "worktrees")), "wt-gone");
+      assert.ok(!roots.includes(goneReal), `a registered but deleted worktree is not watched:\n${roots.join("\n")}`);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("an explicit --root patrols the checkout folders directly inside it too", () => {
+    const home = mkdtempSync(join(tmpdir(), "rho-memwatch-expl-"));
+    try {
+      const main = fakeRepo(home);
+      const anchor = join(home, "anchor");
+      mkdirSync(join(anchor, "laneX", "tools"), { recursive: true });
+      const { roots, registries } = parseDerivation(derive(join(main, "tools"), [anchor]));
+      assert.ok(roots.includes(realpathSync(anchor)), `the anchor itself is watched:\n${roots.join("\n")}`);
+      assert.ok(roots.includes(realpathSync(join(anchor, "laneX"))), `a lane directly inside the anchor is watched:\n${roots.join("\n")}`);
+      const laneReal = realpathSync(join(anchor, "laneX"));
+      assert.ok(registries.includes(join(laneReal, "tools", ".memwatch-registry")), "the lane's tools/ registry is consulted");
+      assert.ok(registries.includes(join(laneReal, ".memwatch-registry")), "the lane's checkout-root registry is consulted");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("the incident replay: a daemon without the override holds a lane run that published at <worktree>/.memwatch-registry", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rho-memwatch-wtlane-"));
+    let daemon = null;
+    let run = null;
+    try {
+      const lane = join(root, "testcov");
+      mkdirSync(lane);
+      const laneReg = join(lane, ".memwatch-registry");
+      daemon = startDaemon(root, null, 16, 32);
+      await daemon.ready();
+      const laneRegReal = join(realpathSync(lane), ".memwatch-registry");
+      assert.match(
+        daemon.log(),
+        new RegExp(`registries=[^\\n]*${escapeRe(laneRegReal)}`),
+        `the daemon must name the lane's checkout-root registry among the ones it reads:\n${daemon.log()}`,
+      );
+
+      // ~48 MiB against the daemon's own 16/32 defaults — exactly the
+      // incident: a worktree lane's run, its budget named locally, its
+      // record sitting at the checkout root the daemon used to miss.
+      run = startRun(laneReg, ["--process-mib", "128", "--tree-mib", "256", "--timeout", "10"], holdSource(), lane);
+      const runExit = await run.exited;
+      assert.deepEqual(runExit, { code: 0, signal: null }, `run stderr:\n${run.err()}\ndaemon log:\n${daemon.log()}`);
+      assert.equal(run.out(), "registered-tree-survived\n");
+      assert.doesNotMatch(run.err(), /KILLED/);
+      assert.doesNotMatch(daemon.log(), /KILLED/);
+      assert.match(daemon.log(), /held reason=process-footprint pid=\d+ observed=[\d.]+MiB daemonLimit=16\.0MiB registeredRun pid=\d+ processMib=128 treeMib=256/);
+      assert.ok(await waitFor(() => jsonFiles(laneReg).length === 0), `record should be removed on exit: ${jsonFiles(laneReg)}`);
+      await daemon.stop();
+    } finally {
+      if (run && run.child.exitCode === null && run.child.signalCode === null) run.child.kill("SIGKILL");
+      if (daemon && daemon.child.exitCode === null && daemon.child.signalCode === null) daemon.child.kill("SIGKILL");
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a worktree lane created after the daemon started joins the watch within a sweep and its registry is honored", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rho-memwatch-wtlate-"));
+    let daemon = null;
+    let run = null;
+    try {
+      daemon = startDaemon(root, null, 16, 32);
+      await daemon.ready();
+      // The lane and its registry exist only from now on: the daemon's
+      // marks tell (the anchor's members changed) must re-scan within a
+      // sweep, well inside the settle that would otherwise judge the
+      // run's wrapper unregistered at the daemon's defaults.
+      const lane = join(root, "late-lane");
+      const laneReg = join(lane, ".memwatch-registry");
+      mkdirSync(lane);
+      run = startRun(laneReg, ["--process-mib", "128", "--tree-mib", "256", "--timeout", "10"], holdSource(), lane);
+      const runExit = await run.exited;
+      assert.deepEqual(runExit, { code: 0, signal: null }, `run stderr:\n${run.err()}\ndaemon log:\n${daemon.log()}`);
+      assert.equal(run.out(), "registered-tree-survived\n");
+      assert.doesNotMatch(daemon.log(), /KILLED/);
+      assert.match(daemon.log(), new RegExp(`worktrees changed[^\\n]*${escapeRe(realpathSync(lane))}`));
+      assert.match(daemon.log(), /held reason=process-footprint pid=\d+ observed=[\d.]+MiB daemonLimit=16\.0MiB registeredRun pid=\d+ processMib=128/);
+      await daemon.stop();
+    } finally {
+      if (run && run.child.exitCode === null && run.child.signalCode === null) run.child.kill("SIGKILL");
+      if (daemon && daemon.child.exitCode === null && daemon.child.signalCode === null) daemon.child.kill("SIGKILL");
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a discovered lane registry's stale and corrupt records shield nothing", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rho-memwatch-wtstale-"));
+    let daemon = null;
+    let hog = null;
+    try {
+      // The lane's checkout-root registry (the override shape) holding a
+      // record whose root pid can never exist — darwin pids stay under
+      // 100000 and Linux pid_max under 2^22, so 2^31-1 is deterministically
+      // dead on both — plus one corrupt file.  The fail-safe law is per
+      // discovered registry: dead and unreadable records fall back to the
+      // daemon's defaults exactly as they do in the main checkout's.
+      const lane = join(root, "lane");
+      const laneReg = join(lane, ".memwatch-registry");
+      mkdirSync(laneReg, { recursive: true });
+      const dead = join(laneReg, "2147483647.json");
+      writeFileSync(dead, JSON.stringify({
+        version: 1, pid: 2147483647, interpreter: "python3",
+        process_mib: 4096, tree_mib: 8192, timeout_s: 0,
+        started: Date.now() / 1000, deadline: 0, command: "stale-dead-root",
+      }));
+      const old = new Date(Date.now() - 120000);
+      utimesSync(dead, old, old);
+      writeFileSync(join(laneReg, "broken.json"), "{not json at all");
+      daemon = startDaemon(root, null, 16, 32);
+      await daemon.ready();
+      hog = startBareHog(lane, 2);
+      const hogExit = await new Promise((resolve) => hog.once("exit", (code, signal) => resolve({ code, signal })));
+      assert.equal(hogExit.signal, "SIGKILL", `a discovered registry's stale records must not shield; log so far: ${daemon.log()}`);
+      assert.ok(await waitFor(() => daemon.log().includes(`KILLED reason=process-footprint pid=${hog.pid}`), 2000), daemon.log());
+      assert.ok(await waitFor(() => !existsSync(dead), 3000), "the stale record in the discovered registry should be pruned by a reader");
+      await daemon.stop();
+    } finally {
+      if (hog && hog.exitCode === null && hog.signalCode === null) hog.kill("SIGKILL");
+      if (daemon && daemon.child.exitCode === null && daemon.child.signalCode === null) daemon.child.kill("SIGKILL");
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

@@ -9,12 +9,16 @@
  * makes about distinct objects comes from `mayAlias` here. The facts:
  *
  * - **The callee summary** (`paramWrites`) — this function writes nothing
- *   through this parameter, proved from its body and the bodies it calls,
- *   an unknown callback counting as a write. The fixed point runs over the
- *   call graph: a hand-off of the parameter to a callee position is safe
- *   exactly when the callee's summary at that position is also "never";
- *   an extern, an indirect call or any callee the module cannot name is a
- *   write (the conservative direction is always sound).
+ *   through this parameter that its consumers cannot already excuse,
+ *   proved from its body and the bodies it calls, an unknown callback
+ *   counting as a write. The fixed point runs over the call graph: a
+ *   hand-off of the parameter to a callee position is safe exactly when
+ *   the callee's summary at that position is also "never"; an indirect
+ *   call or any callee the module cannot name is a write, and among the
+ *   externs only the runtime's cell-access family is exempt
+ *   (`cellOnlyExtern` below — the same declared facet the consuming
+ *   passes state for themselves), every other extern counting as a write
+ *   (the conservative direction is always sound).
  * - **The call-free region** (`callFreeBetween`) — no call and no store
  *   through a possibly-aliasing reference intervenes between two
  *   instructions.
@@ -64,10 +68,75 @@
 
 import type { IrFunc, IrInstr, IrModule } from "../ir.js";
 import type { AnalysisCache } from "../analyses.js";
+import { parseFixArrayHelper } from "../grouparray.js";
 import { lowerToOir, OirBail } from "./form.js";
 import type { OirBlock, OirFunc, OirInstr, OirValue } from "./form.js";
 import { loopTreeOf } from "./looptree.js";
 import type { LoopTree, OirLoop } from "./looptree.js";
+
+// ---------------------------------------------------------------------------
+// The summary's extern facets. The callee summary's extern rule names the
+// runtime's declared effect facets: the element-access family reads and
+// writes ELEMENT cells and reads the length word — never the header, never
+// the identity, never a hand-off to code the module cannot see. The same
+// facet bounds.ts's stability walk and hoist.ts's stage-C judge each state
+// for themselves (SAFE_CALLS / HEADER_NEUTRAL — deliberately private
+// copies, each pass's own declared law); this is the summary's own copy,
+// so a callee whose body touches its parameter only through this family
+// keeps its "never" answer. Every extern outside the family counts as a
+// write.
+// ---------------------------------------------------------------------------
+
+const CELL_ONLY_BASES: ReadonlySet<string> = new Set([
+  "rho_array_get",
+  "rho_array_get8",
+  "rho_array_get8f",
+  "rho_array_get1",
+  "rho_array_get2",
+  "rho_array_set",
+  "rho_array_set8",
+  "rho_array_set8f",
+  "rho_array_set1",
+  "rho_array_set2",
+  "rho_bytes_get",
+  "rho_bytes_set",
+  "rho_array_len",
+  "rho_bytes_len",
+  // String length: the same count-at-+12 read, and a string's header is
+  // immutable (concat allocates fresh), so the call writes nothing through
+  // its argument. No `_unchecked` spelling exists; the phantom names the
+  // flatMap generates never match a real call site.
+  "rho_str_len",
+  // SIMD window accesses (std/simd): the same cells-only law as the scalar
+  // accesses — every family's array windows, the Bytes reinterpret windows
+  // and the extended loads.
+  ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8"].flatMap((l) => [`rho_simd_load_${l}`, `rho_simd_store_${l}`]),
+  ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"].flatMap((l) => [
+    `rho_simd_bytes_load_${l}`,
+    `rho_simd_bytes_store_${l}`,
+  ]),
+  ...["ext8x8_s", "ext8x8_u", "ext16x4_s", "ext16x4_u", "ext32x2_s", "ext32x2_u"].map((e) => `rho_simd_bytes_load_${e}`),
+  // The typed scalar loads/stores over byte storage: the same cells-only
+  // law (the +12/+20 reads are the whole receiver use).
+  ...["i8", "u8", "i16", "u16", "i32", "u32", "i64", "f32", "f64"].flatMap((f) => [
+    `rho_bytes_load_${f}`,
+    `rho_bytes_store_${f}`,
+  ]),
+]);
+
+/** The summary's extern rule: true when the named helper writes only
+ * element cells (or reads) — never a header word, never the object's
+ * identity. The suffix twins ride the same law (`_b`, `_unchecked`,
+ * `_unchecked_b`), and the fixed-array helpers are cells at a static
+ * length by construction. */
+const cellOnlyExtern = (func: string): boolean => {
+  if (CELL_ONLY_BASES.has(func)) return true;
+  let stem = func;
+  if (stem.endsWith("_b")) stem = stem.slice(0, -2);
+  if (stem.endsWith("_unchecked")) stem = stem.slice(0, -"_unchecked".length);
+  if (CELL_ONLY_BASES.has(stem)) return true;
+  return parseFixArrayHelper(func) !== undefined;
+};
 
 // ---------------------------------------------------------------------------
 // The test-only corruption seam. The mutation tests plant a wrong fact
@@ -450,6 +519,28 @@ export interface FactsForm {
   const: number;
 }
 
+/**
+ * The loop-carried induction record: the derivation behind a header
+ * argument's counting-loop range, exposed so the elision proofs compose the
+ * PRE-STEP cap (the values the induction holds inside the body, before the
+ * latch's step) instead of rangeOf's post-step over-interval. `offset` is
+ * the affine offset the condition's induction side carries (`lhs = v +
+ * offset`), so the body values satisfy `v <_s bound - offset` ascending
+ * strict, and the mirrors for the other three shapes.
+ */
+export interface FactsInduction {
+  loop: OirLoop;
+  /** The argument's position in the header's carried list. */
+  index: number;
+  /** The condition's bound side (the operand compared against). */
+  bound: OirValue;
+  offset: number;
+  ascending: boolean;
+  strict: boolean;
+  /** The uniform latch step (its sign agrees with `ascending`). */
+  step: number;
+}
+
 /** An interval with symbolic endpoints; `undefined` = unknown. */
 export interface FactsInterval {
   lo: FactsForm;
@@ -525,10 +616,14 @@ interface FnParamFacts {
 export interface OirFacts {
   /**
    * The callee summary: "never" = the function writes nothing through the
-   * parameter at `position` — no through-write in its own body and no
-   * hand-off of the parameter to a callee position that may write through
-   * (the fixpoint over the call graph; an unknown callee, an indirect call
-   * or an extern counts as a write).
+   * parameter at `position` beyond what the consumers' own declared facets
+   * already excuse — no header/length-moving through-write in its own
+   * body, and no hand-off of the parameter to a callee position that may
+   * write through (the fixpoint over the call graph; an unknown callee,
+   * an indirect call, and every extern outside the runtime's cell-access
+   * family — `cellOnlyExtern` — count as a write; a row the parameter's
+   * handle reaches, heap-typed or a plain i32 temp, joins the parameter's
+   * alias set).
    */
   paramWrites(fn: IrFunc, position: number): "never" | "maybe";
   /**
@@ -554,6 +649,21 @@ export interface OirFacts {
   /** The value's interval; undefined when nothing derives it. */
   rangeOf(v: OirValue): FactsInterval | undefined;
   /**
+   * The counting-loop induction record behind a header argument (the
+   * derivation `rangeOf` composes its carried intervals from): undefined
+   * when the value is not a stepped, condition-bounded carrier.
+   */
+  inductionOf(v: OirValue): FactsInduction | undefined;
+  /**
+   * The receiver a length-read value reads: the `rho_array_len` /
+   * `rho_bytes_len` call's receiver operand, or — for a `Slice[T]` view's
+   * len word — the `groupGet` of member 2's row value. A member-2 read of a
+   * USER value-struct would masquerade, but it cannot fire: a tie names the
+   * same value an element access reads its cells through, and no access
+   * call walks a user struct's row.
+   */
+  lenRecvOf(v: OirValue): OirValue | undefined;
+  /**
    * Whether a dominating condition proves `v < len(recv)` (or the
    * inclusive spelling against len - 1): the idom chain's conditions walk.
    */
@@ -564,6 +674,11 @@ export interface OirFacts {
   loopOf(header: OirBlock): OirLoop | undefined;
   /** The substrate form of `fn`; undefined when the conversion bails. */
   formOf(fn: IrFunc): OirFunc | undefined;
+  /** Why the face declines this function's substrate: `"substrate-cap"`
+   * (the size gate answered before any construction), the construction's
+   * own bail reason, or undefined when the substrate builds. The decline
+   * is already cached — asking never constructs. */
+  formDeclineOf(fn: IrFunc): string | undefined;
   /** The OIR instruction wrapping `raw` in `fn`'s form (the identity
    * bridge: the construction keeps every raw by reference, so a MIR
    * pass's own instruction object finds its OIR value graph directly).
@@ -622,6 +737,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     return n;
   };
 
+  const declines = new Map<IrFunc, string>();
   const cachedSubstrate = (fn: IrFunc): FnSubstrate | undefined => {
     if (analyses !== undefined) {
       return analyses.forFn(fn, "oir-facts-substrate", () => buildSubstrate(fn));
@@ -630,23 +746,14 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     return substrates.get(fn);
   };
 
-  // The substrate's size cap. Converting a LEGALIZED body (the oir
-  // pipeline's bounds-time shape) costs the construction O(body x env)
-  // memory: the legalizer gives every value a fresh slot (the lowerer's
-  // temp pool reuses them), the construction's env keeps a slot->value
-  // entry for every slot the walk has set, and every `if` head copies the
-  // whole env onto its edges and arms — so a 2000-arm legalized match
-  // has a ~2000-entry env at the deep heads and billions of entries of
-  // copied maps. A function above the cap answers undefined (every query
-  // conservative — the bounds cross-check refuses nothing, never a wrong
-  // answer). The construction's per-if env copy is the substrate risk the
-  // later slices own (a chained/shared edge env removes the quadratic).
-  const SUBSTRATE_INSTR_CAP = 16384;
+  // The substrate's size gate: a deterministic bound, not a measured knee — the construction ran near-linear through 262144 instrs (lab/results/facts-cap-curve.json), admitting every body the pipeline lowers while keeping the walk bounded.
+  const SUBSTRATE_INSTR_CAP = 131072;
 
   const buildSubstrate = (fn: IrFunc): FnSubstrate | undefined => {
     if (fn.extern !== undefined) return undefined;
     if (countBodyInstrs(fn) > SUBSTRATE_INSTR_CAP) {
       rawIndexBuilt.add(fn); // the cap is the answer: do not re-walk per query
+      declines.set(fn, "substrate-cap");
       return undefined;
     }
     let form: OirFunc;
@@ -655,6 +762,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     } catch (err) {
       if (!(err instanceof OirBail)) throw err; // a real bug is never a bail
       rawIndexBuilt.add(fn);
+      declines.set(fn, err.reason);
       return undefined; // the all-or-nothing bail: the facts answer undefined
     }
     const byRaw = new Map<IrInstr, OirInstr>();
@@ -743,32 +851,40 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       }
     };
     const bodies = fn.extern === undefined ? allLists(fn) : [];
-    // The alias closure per position: the parameter's reference moves
-    // (`storeLocal` of a heap slot, a declare-with-init) into fresh rows,
-    // and a through-write of an aliasing row writes through the parameter.
-    // The chase is flow-insensitive — a row EVER assigned from an alias
-    // stays in the set — the conservative direction is always sound.
+    // The alias closure per position: the parameter's handle reaches fresh
+    // rows and every row a handle-defining op fills from an aliasing row
+    // carries the handle too — the reference moves (`storeLocal`, a
+    // declare-with-init), the plain copies (`loadLocal` — the read EVERY
+    // builtin call lowers its receiver through, borrowed or not — and
+    // rc-insert's `dup`). The row's own heapness plays no part: a plain
+    // i32 temp the receiver read fills holds the same word a heap row
+    // would, and a closure that skipped the non-heap rows once converged
+    // whole summaries to "never" over bodies that pop/push through the
+    // parameter — the bounds-time face answered the wrong fact and the
+    // stability walk renamed a loop past a shrinking callee
+    // (oir-mutation.test.ts's finding pin guards the cure). The chase is
+    // flow-insensitive — a row EVER assigned from an alias stays in the
+    // set — the conservative direction is always sound.
     const paramSlots = heapSlotsOf(fn);
     const aliasSets: Set<number>[] = paramSlots.map((s) => (s !== undefined ? new Set([s]) : new Set()));
     for (;;) {
       let grew = false;
       for (const list of bodies) {
         for (const instr of list) {
-          if (instr.k === "storeLocal") {
-            if (fn.locals[instr.dst]?.heap !== true) continue;
-            for (let pos = 0; pos < aliasSets.length; pos++) {
-              if (aliasSets[pos]!.has(instr.src) && !aliasSets[pos]!.has(instr.dst)) {
-                aliasSets[pos]!.add(instr.dst);
-                grew = true;
-              }
-            }
+          let src: number | undefined;
+          let dst: number | undefined;
+          if (instr.k === "storeLocal" || instr.k === "loadLocal" || instr.k === "dup") {
+            src = instr.src;
+            dst = instr.dst;
           } else if (instr.k === "declareLocal" && instr.init !== undefined) {
-            if (fn.locals[instr.local]?.heap !== true) continue;
-            for (let pos = 0; pos < aliasSets.length; pos++) {
-              if (aliasSets[pos]!.has(instr.init) && !aliasSets[pos]!.has(instr.local)) {
-                aliasSets[pos]!.add(instr.local);
-                grew = true;
-              }
+            src = instr.init;
+            dst = instr.local;
+          }
+          if (src === undefined || dst === undefined) continue;
+          for (let pos = 0; pos < aliasSets.length; pos++) {
+            if (aliasSets[pos]!.has(src) && !aliasSets[pos]!.has(dst)) {
+              aliasSets[pos]!.add(dst);
+              grew = true;
             }
           }
         }
@@ -794,10 +910,21 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
               const slot = instr.args[a]!;
               for (let pos = 0; pos < aliasSets.length; pos++) {
                 if (!aliasSets[pos]!.has(slot)) continue;
-                if (callee === undefined || callee.extern !== undefined) {
-                  refuse(pos); // an unknown callback counts as a write
-                } else if (!writeStateOf(callee)[a]) {
-                  refuse(pos); // the callee may write through its parameter
+                if (callee !== undefined && callee.extern === undefined) {
+                  if (!writeStateOf(callee)[a]) {
+                    refuse(pos); // the callee may write through its parameter
+                  }
+                } else {
+                  // No IrFunc callee: an emit-plan builtin (the runtime's
+                  // own helpers carry no declaration at the OIR stages) or
+                  // an unknown callback. The declared facets decide: the
+                  // cell-access family touches cells and reads the length
+                  // word — never the header, never the identity; every
+                  // other extern, and any name the facets do not cover,
+                  // counts as a write. Without the exemption the closure's
+                  // receiver rows would flip every read-only callee to
+                  // "maybe" wholesale.
+                  if (!cellOnlyExtern(instr.func)) refuse(pos);
                 }
               }
             }
@@ -934,11 +1061,11 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       if (raw.op === "add") {
         if (fa !== undefined && fb !== undefined) return { coef: fa.coef + fb.coef, offset: fa.offset + fb.offset };
         if (fa !== undefined) {
-          const k = numericValue(sub, b);
+          const k = numericValue(sub, b, depth + 1);
           return k !== undefined ? { coef: fa.coef, offset: fa.offset + k } : undefined;
         }
         if (fb !== undefined) {
-          const k = numericValue(sub, a);
+          const k = numericValue(sub, a, depth + 1);
           return k !== undefined ? { coef: fb.coef, offset: fb.offset + k } : undefined;
         }
         return undefined;
@@ -946,7 +1073,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       if (raw.op === "sub") {
         if (fa !== undefined && fb !== undefined) return { coef: fa.coef - fb.coef, offset: fa.offset - fb.offset };
         if (fa !== undefined) {
-          const k = numericValue(sub, b);
+          const k = numericValue(sub, b, depth + 1);
           return k !== undefined ? { coef: fa.coef, offset: fa.offset - k } : undefined;
         }
         return undefined;
@@ -955,7 +1082,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
         if (fa !== undefined && fb !== undefined) return undefined;
         const side = fa !== undefined ? fa : fb;
         const other = fa !== undefined ? b : a;
-        const k = numericValue(sub, other);
+        const k = numericValue(sub, other, depth + 1);
         if (side === undefined || k === undefined) return undefined;
         return { coef: side.coef * k, offset: side.offset * k };
       }
@@ -963,12 +1090,20 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     return undefined;
   };
 
-  /** The loop-carried value's interval: the condition bounds it, the latch
-   * steps it, the enter edge seeds it — the counting-loop derivation over
-   * the substrate's own structure, for both condition spellings (the
-   * operand layer's identity makes the loads invisible either way) and for
-   * the loop rewrites' affine spellings (the group counter's guard). */
-  const rangeOfCarried = (sub: FnSubstrate, v: OirValue, depth: number): FactsInterval | undefined => {
+  /** The counting-loop induction record: the condition bounds the carried
+   * value (directly or through the rewrites' affine spelling, coefficient 1
+   * only) and every latch hands the same step. The shape detection
+   * `rangeOfCarried` composes its interval from, exposed once so the
+   * elision proofs read the PRE-STEP cap instead of re-deriving the loop
+   * shape per site. */
+  const inductionRecordOf = (sub: FnSubstrate, v: OirValue, depth: number): FactsInduction | undefined => {
+    // The depth bound is the mutual recursion's only terminator: the
+    // affine chase below can reach a value whose interval derivation
+    // re-enters this very record (numericValue -> rangeOfValue ->
+    // rangeOfCarried -> here), and every lap must budget less than the
+    // last. Depth 0 is the face's own ask; the carried-interval
+    // derivation re-enters at its own depth.
+    if (depth > 8) return undefined;
     const loop = sub.tree.loopOf(v.block);
     if (loop === undefined) return undefined;
     const term = loop.branch.term;
@@ -983,8 +1118,8 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     if (lhs === undefined || rhs === undefined) return undefined;
     // The induction side: the carried value, directly or through the
     // rewrites' affine spelling (coefficient 1 only).
-    const lhsAffine = affineOf(sub, lhs, v, 0);
-    const rhsAffine = affineOf(sub, rhs, v, 0);
+    const lhsAffine = affineOf(sub, lhs, v, depth);
+    const rhsAffine = affineOf(sub, rhs, v, depth);
     let ascending: boolean;
     let bound: OirValue;
     let offset = 0;
@@ -1008,7 +1143,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     for (const latch of loop.latchEdges) {
       const arg = latch.args[idx];
       if (arg === undefined) return undefined;
-      const aff = affineOf(sub, arg, v, 0);
+      const aff = affineOf(sub, arg, v, depth);
       if (aff === undefined || aff.coef !== 1) return undefined;
       const s = aff.offset;
       if (s === 0) return undefined;
@@ -1018,7 +1153,18 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       step = s;
     }
     if (step === undefined) return undefined;
-    // The seed: the enter edge's hand-off.
+    return { loop, index: idx, bound, offset, ascending, strict: cmp.op === "lt" || cmp.op === "gt", step };
+  };
+
+  /** The loop-carried value's interval: the condition bounds it, the latch
+   * steps it, the enter edge seeds it — the counting-loop derivation over
+   * the substrate's own structure, for both condition spellings (the
+   * operand layer's identity makes the loads invisible either way) and for
+   * the loop rewrites' affine spellings (the group counter's guard). */
+  const rangeOfCarried = (sub: FnSubstrate, v: OirValue, depth: number): FactsInterval | undefined => {
+    const rec = inductionRecordOf(sub, v, depth);
+    if (rec === undefined) return undefined;
+    const { loop, index: idx, bound, offset, ascending, strict, step } = rec;
     const enterArg = loop.enterEdge.args[idx];
     if (enterArg === undefined) return undefined;
     const seed = rangeOfValue(sub, enterArg, depth + 1);
@@ -1032,7 +1178,6 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     // bottom, one step below it post-step. Where the bound's range is
     // unknown the i32 limits stand in — a sound over-approximation, never
     // a false violation.
-    const strict = cmp.op === "lt" || cmp.op === "gt";
     const capStep = fConst(Math.abs(step));
     const offForm = fConst(offset);
     if (ascending) {
@@ -1054,8 +1199,8 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
   };
 
   /** The exact numeric value of a constant-producing value. */
-  const numericValue = (sub: FnSubstrate, v: OirValue): number | undefined => {
-    const iv = rangeOfValue(sub, v, 0);
+  const numericValue = (sub: FnSubstrate, v: OirValue, depth: number): number | undefined => {
+    const iv = rangeOfValue(sub, v, depth);
     if (iv === undefined) return undefined;
     return fNumeric(iv.lo) !== undefined && iv.lo.const === iv.hi.const ? iv.lo.const : undefined;
   };
@@ -1069,12 +1214,23 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     // (`_b`, `_borrow`).
     if (v.kind !== "instr") return undefined;
     const def = v.instr;
-    if (def === undefined || def.raw.k !== "call") return undefined;
-    let name = def.raw.func;
-    if (name.endsWith("_borrow")) name = name.slice(0, -"_borrow".length);
-    if (name.endsWith("_b")) name = name.slice(0, -"_b".length);
-    if (name !== "rho_array_len" && name !== "rho_bytes_len") return undefined;
-    return def.operands[0];
+    if (def === undefined) return undefined;
+    if (def.raw.k === "call") {
+      let name = def.raw.func;
+      if (name.endsWith("_borrow")) name = name.slice(0, -"_borrow".length);
+      if (name.endsWith("_b")) name = name.slice(0, -"_b".length);
+      if (name !== "rho_array_len" && name !== "rho_bytes_len") return undefined;
+      return def.operands[0];
+    }
+    // A `Slice[T]` view's len word: the `groupGet` of member 2 over the
+    // view's three-word row. A member-2 read of a user value-struct
+    // masquerades here, but a tie built on it cannot fire: the tie names
+    // the same value an element access walks its cells through, and no
+    // access call reads a user struct's row.
+    if (def.raw.k === "groupGet" && def.raw.member === 2 && def.raw.wasm === "i32") {
+      return def.operands[0];
+    }
+    return undefined;
   };
 
   const boundedByLenOf = (sub: FnSubstrate, v: OirValue, recv: OirValue): boolean => {
@@ -1118,7 +1274,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
             lenVal !== undefined &&
             one !== undefined &&
             lenOfValue(sub, lenVal) === recv &&
-            numericValue(sub, one) === 1
+            numericValue(sub, one, 0) === 1
           ) {
             return true;
           }
@@ -1210,7 +1366,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
    * An exact constant rides as coefficient 0. */
   const linearCoefOf = (sub: FnSubstrate, loop: OirLoop, v: OirValue, depth: number): number | undefined => {
     if (depth > 8) return undefined;
-    if (numericValue(sub, v) !== undefined) return 0; // an exact constant
+    if (numericValue(sub, v, depth) !== undefined) return 0; // an exact constant
     if (v.kind === "param") {
       // The loop's own carried value: coefficient 1 when this is the
       // induction (a stepped value), undefined for other carriers (the
@@ -1243,7 +1399,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
         if (ca === undefined || cb === undefined) return undefined;
         if (ca !== 0 && cb !== 0) return undefined; // ind * ind: not linear
         const constSide = ca === 0 ? a : b;
-        const k = numericValue(sub, constSide);
+        const k = numericValue(sub, constSide, depth + 1);
         if (k === undefined) return undefined;
         return (ca !== 0 ? ca : cb) * k;
       }
@@ -1265,7 +1421,10 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       if (bin.op !== "add" && bin.op !== "sub") return undefined;
       const other = def.operands[0] === v ? def.operands[1] : def.operands[1] === v ? def.operands[0] : undefined;
       if (other === undefined) return undefined;
-      const c = numericValue(sub, other);
+      // A fresh budget: the operand is a plain binop arm, not the carried
+      // value, so this ask cannot re-enter the record (the cycle's guard
+      // lives in the record itself).
+      const c = numericValue(sub, other, 0);
       if (c === undefined) return undefined;
       const s = bin.op === "add" ? c : -c;
       if (step !== undefined && step !== s) return undefined;
@@ -1416,6 +1575,16 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       if (sub === undefined) return undefined;
       return rangeOfValue(sub, v, 0);
     },
+    inductionOf(v) {
+      const sub = blocks.get(v.block);
+      if (sub === undefined) return undefined;
+      return inductionRecordOf(sub, v, 0);
+    },
+    lenRecvOf(v) {
+      const sub = blocks.get(v.block);
+      if (sub === undefined) return undefined;
+      return lenOfValue(sub, v);
+    },
     boundedByLen(v, recv) {
       const planted = corruption.boundedByLen?.();
       if (planted !== undefined) return planted;
@@ -1435,6 +1604,10 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     },
     formOf(fn) {
       return cachedSubstrate(fn)?.form;
+    },
+    formDeclineOf(fn) {
+      if (cachedSubstrate(fn) !== undefined) return undefined;
+      return declines.get(fn);
     },
     oirOf(fn, raw) {
       // Build the substrate on first ask: the raw index fills lazily.

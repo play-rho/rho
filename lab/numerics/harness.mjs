@@ -49,6 +49,11 @@ export { compiler, calibrationReading };
  * declarations from rho.toml). */
 const SCOPES = [{ dir: join(REPO, "tools"), dependencies: repoDependencyTable() }];
 const RESOLVE = diskResolver();
+/** The scope/resolver pair, exported for the A/B runners that compile with
+ * their own compile options (the switch-state runners pass top-level
+ * ProjectOptions the shared compileDriver has no parameter for). */
+export const repoScopes = SCOPES;
+export const repoResolve = RESOLVE;
 
 /** The features=[] build: the SIMD-off baseline every scalar arm and
  * parity arm compiles with (the packages answer with their

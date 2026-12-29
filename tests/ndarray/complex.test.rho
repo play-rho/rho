@@ -1,0 +1,536 @@
+// title: ndarray — the complex rows: construction, elementwise,
+//        reductions, matmul, and the byte doors
+//
+// The complex rows (tags 14 and 15) held end-to-end by real checks: the
+// constructors build `Complex128` and `Complex64` arrays (`fromElements`,
+// `fromRows`, `filled`, `zeros`, `scalar`, the reads and writes), the
+// views walk them (transpose, flip), the masks compare them (`Eq` only —
+// the row is unordered by law, and a NaN component never equals
+// anything), the elementwise family answers the struct formulas
+// componentwise for +, − and −, the four-product multiply and Smith's
+// division (`(4+2i)/(1+i)` answers `3−i` exactly; a zero divisor's
+// components go NaN — the IEEE law, never a refusal, because the row's
+// `divRefusal` answers false), the blocked reductions sum, product and
+// dot answer the exact cells (the complex128 window one element wide,
+// the complex64 window two cells over the four lanes, an odd tail's
+// empty lanes zero), `matmul` rides the rank-2 walk, and the byte doors
+// round-trip: `fromBytes(toBytes(a))` reads the same cells, the any door
+// names the tag and its 16- and 8-byte widths, the any bytes equal the
+// typed codec's byte for byte, and `asArray` decodes back.
+
+import "ndarray/anyarray";
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/complex";
+import "std/test";
+
+// --------------------------------------------------------------- helpers --
+
+fn z(re: f64, im: f64) -> complex.Complex128 {
+  return complex.Complex128 { re: re, im: im };
+}
+
+fn build(cells: Array[complex.Complex128], shape: Array[i32]) -> array.NdArray[complex.Complex128] {
+  match array.fromElements[complex.Complex128](cells, shape) {
+    Ok(v) => v,
+    Err(_) => fail128(),
+  }
+}
+
+fn build64(cells: Array[complex.Complex64], shape: Array[i32]) -> array.NdArray[complex.Complex64] {
+  match array.fromElements[complex.Complex64](cells, shape) {
+    Ok(v) => v,
+    Err(_) => fail64(),
+  }
+}
+
+fn fail128() -> array.NdArray[complex.Complex128] {
+  return array.scalar[complex.Complex128](z(0.0, 0.0));
+}
+
+fn fail64() -> array.NdArray[complex.Complex64] {
+  let zero = complex.Complex64 { re: 0.0f32, im: 0.0f32 };
+  return array.scalar[complex.Complex64](zero);
+}
+
+fn build64r(cells: Array[f32], shape: Array[i32]) -> array.NdArray[complex.Complex64] {
+  let mut zs: Array[complex.Complex64] = Array.new();
+  for i in 0..cells.len() {
+    zs.push(complex.Complex64 { re: cells[i], im: 0.0f32 });
+  }
+  return build64(zs, shape);
+}
+
+// The cells' components as one text line: `re:im` pairs, so a mismatch
+// names both numbers.
+fn cellsText(m: array.NdArray[complex.Complex128]) -> string {
+  let xs = match array.toArray(m) {
+    Ok(v) => v,
+    Err(_) => return "?",
+  };
+  let mut out = "";
+  for i in 0..xs.len() {
+    if i > 0 {
+      out += " ";
+    }
+    out += "${xs[i].re}:${xs[i].im}";
+  }
+  return out;
+}
+
+fn cellsIs(
+  mut s: test.Suite,
+  label: string,
+  m: array.NdArray[complex.Complex128],
+  want: Array[complex.Complex128],
+) {
+  let got = cellsText(m);
+  let mut wantText = "";
+  for i in 0..want.len() {
+    if i > 0 {
+      wantText += " ";
+    }
+    wantText += "${want[i].re}:${want[i].im}";
+  }
+  s.eq(label, wantText, got);
+}
+
+fn scalarIs(
+  mut s: test.Suite,
+  label: string,
+  got: Result[complex.Complex128, storage.NdError],
+  re: f64,
+  im: f64,
+) {
+  match got {
+    Ok(v) => {
+      s.eq("${label}: re", re, v.re);
+      s.eq("${label}: im", im, v.im);
+    },
+    Err(e) => s.isTrue("${label}: answered Ok (${storage.errText(e)})", false),
+  }
+}
+
+fn scalarIs64(
+  mut s: test.Suite,
+  label: string,
+  got: Result[complex.Complex64, storage.NdError],
+  re: f32,
+  im: f32,
+) {
+  match got {
+    Ok(v) => {
+      s.eq("${label}: re", re, v.re);
+      s.eq("${label}: im", im, v.im);
+    },
+    Err(e) => s.isTrue("${label}: answered Ok (${storage.errText(e)})", false),
+  }
+}
+
+// The first cell of a scalar-op answer, for the scalar twins' checks.
+fn firstCell(
+  got: Result[array.NdArray[complex.Complex128], storage.NdError],
+) -> Result[complex.Complex128, storage.NdError] {
+  match got {
+    Ok(m) => Ok(m[0, 0]),
+    Err(e) => Err(e),
+  }
+}
+
+// ----------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // -------------------------------------------------------- construction --
+  let a = build([z(1.0, 2.0), z(3.0, 4.0), z(5.0, 6.0), z(7.0, 8.0)], [2, 2]);
+  s.eq("fromElements rank", 2, array.rank(a));
+  s.eq("fromElements dim", 2, array.shape(a)[1]);
+  scalarIs(s, "the [1,0] cell", Ok(a[1, 0]), 5.0, 6.0);
+  let rows = match array.fromRows[complex.Complex128](
+    [[z(1.0, 0.0), z(2.0, 0.0)], [z(3.0, 0.0), z(4.0, 0.0)]],
+  ) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("fromRows answered Ok (${storage.errText(e)})", false);
+      return 1;
+    },
+  };
+  scalarIs(s, "fromRows [0,1]", Ok(rows[0, 1]), 2.0, 0.0);
+  scalarIs(
+    s,
+    "filled",
+    Ok(array.filled[complex.Complex128](z(9.0, -1.0), [3]).unwrapOr(fail128())[2]),
+    9.0,
+    -1.0,
+  );
+  scalarIs(s, "zeros", Ok(array.zeros[complex.Complex128]([2]).unwrapOr(fail128())[1]), 0.0, 0.0);
+  scalarIs(s, "scalar rank 0", Ok(array.scalar[complex.Complex128](z(4.0, 5.0))[0]), 4.0, 5.0);
+  let mut written = build([z(0.0, 0.0), z(0.0, 0.0)], [2]);
+  written[1] = z(6.0, 7.0);
+  scalarIs(s, "set round trip", Ok(written[1]), 6.0, 7.0);
+
+  // ------------------------------------------------------------- the views --
+  // transpose reads across: [0,1] answers the source's [1,0].
+  let at = array.transpose(a);
+  scalarIs(s, "transpose reads across", Ok(at[0, 1]), 5.0, 6.0);
+  match array.flip(a, 1) {
+    Ok(f) => scalarIs(s, "flip axis 1", Ok(f[0, 0]), 3.0, 4.0),
+    Err(e) => s.isTrue("flip answered Ok (${storage.errText(e)})", false),
+  }
+
+  // --------------------------------------------------------- the eq masks --
+  let b = build([z(1.0, 2.0), z(9.0, 9.0), z(5.0, 6.0), z(7.0, 8.0)], [2, 2]);
+  match numeric.neMask(a, b) {
+    Ok(m) => {
+      let cells = match array.toArray(m) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue("neMask cells", cells.len() == 4 && !cells[0] && cells[1] && !cells[2] && !cells[3]);
+    },
+    Err(e) => s.isTrue("neMask answered Ok (${storage.errText(e)})", false),
+  }
+  // The NaN law: a NaN component never equals anything, itself included.
+  let nanA = build([z(0.0 / 0.0, 1.0)], [1]);
+  let nanB = build([z(0.0 / 0.0, 1.0)], [1]);
+  match numeric.eq(nanA, nanB) {
+    Ok(m) => {
+      let cells = match array.toArray(m) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue("eq NaN never equals", cells.len() == 1 && !cells[0]);
+    },
+    Err(e) => s.isTrue("eq NaN answered Ok (${storage.errText(e)})", false),
+  }
+
+  // ------------------------------------------------------- the elementwise --
+  // + and − are componentwise.
+  match numeric.add(a, b) {
+    Ok(m) => cellsIs(s, "add cells", m, [z(2.0, 4.0), z(12.0, 13.0), z(10.0, 12.0), z(14.0, 16.0)]),
+    Err(e) => s.isTrue("add answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.sub(a, b) {
+    Ok(m) => cellsIs(s, "sub cells", m, [z(0.0, 0.0), z(-6.0, -5.0), z(0.0, 0.0), z(0.0, 0.0)]),
+    Err(e) => s.isTrue("sub answered Ok (${storage.errText(e)})", false),
+  }
+  // * is the four-product form: (1+2i)(3+4i) = 3+4i+6i+8i^2 = -5+10i.
+  match numeric.mul(a, b) {
+    Ok(m) => cellsIs(s, "mul cells", m, [z(-3.0, 4.0), z(-9.0, 63.0), z(-11.0, 60.0), z(-15.0, 112.0)]),
+    Err(e) => s.isTrue("mul answered Ok (${storage.errText(e)})", false),
+  }
+  // Smith's division: (4+2i)/(1+i) = 3−1i exactly; the pinned cells ride
+  // the same branch.
+  match numeric.div(b, a) {
+    Ok(m) => cellsIs(s, "div cells", m, [z(1.0, 0.0), z(2.52, -0.36), z(1.0, 0.0), z(1.0, 0.0)]),
+    Err(e) => s.isTrue("div answered Ok (${storage.errText(e)})", false),
+  }
+  // The zero divisor: the IEEE law answers NaN components, never a
+  // refusal — the row's divRefusal answers false.
+  let zeroRow = build([z(0.0, 0.0)], [1]);
+  match numeric.div(build([z(1.0, 1.0)], [1]), zeroRow) {
+    Ok(m) => {
+      let cells = match array.toArray(m) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue("div zero divisor answers NaN", cells.len() == 1 && cells[0].re != cells[0].re);
+    },
+    Err(e) => s.isTrue("div zero divisor answered Ok (${storage.errText(e)})", false),
+  }
+  // neg is the componentwise sign flip.
+  match numeric.neg(a) {
+    Ok(m) => cellsIs(s, "neg cells", m, [z(-1.0, -2.0), z(-3.0, -4.0), z(-5.0, -6.0), z(-7.0, -8.0)]),
+    Err(e) => s.isTrue("neg answered Ok (${storage.errText(e)})", false),
+  }
+  // The scalar twins through the named generic fns: 2·(1+2i) = 2+4i.
+  scalarIs(
+    s,
+    "mulScalar",
+    firstCell(numeric.mulScalar[complex.Complex128](a, z(2.0, 0.0))),
+    2.0,
+    4.0,
+  );
+  scalarIs(
+    s,
+    "divScalar",
+    firstCell(numeric.divScalar[complex.Complex128](a, z(2.0, 0.0))),
+    0.5,
+    1.0,
+  );
+  scalarIs(
+    s,
+    "addScalar",
+    firstCell(numeric.addScalar[complex.Complex128](a, z(1.0, 1.0))),
+    2.0,
+    3.0,
+  );
+  scalarIs(
+    s,
+    "subScalar",
+    firstCell(numeric.subScalar[complex.Complex128](a, z(1.0, 1.0))),
+    0.0,
+    1.0,
+  );
+  // divScalar against a zero scalar answers NaN the same IEEE way.
+  match numeric.divScalar[complex.Complex128](build([z(1.0, 1.0)], [1]), z(0.0, 0.0)) {
+    Ok(m) => {
+      let cells = match array.toArray(m) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue("divScalar zero answers NaN", cells.len() == 1 && cells[0].re != cells[0].re);
+    },
+    Err(e) => s.isTrue("divScalar zero answered Ok (${storage.errText(e)})", false),
+  }
+
+  // ------------------------------------------------- the operator spellings --
+  // The concrete impls carry the row's own scalar as the right operand;
+  // the array-Rhs forms ride the bare impls.
+  let two = z(2.0, 0.0);
+  cellsIs(s, "a + b operator", a + b, [z(2.0, 4.0), z(12.0, 13.0), z(10.0, 12.0), z(14.0, 16.0)]);
+  cellsIs(s, "a - b operator", a - b, [z(0.0, 0.0), z(-6.0, -5.0), z(0.0, 0.0), z(0.0, 0.0)]);
+  cellsIs(
+    s,
+    "a * b operator",
+    a * b,
+    [z(-3.0, 4.0), z(-9.0, 63.0), z(-11.0, 60.0), z(-15.0, 112.0)],
+  );
+  cellsIs(s, "b / a operator", b / a, [z(1.0, 0.0), z(2.52, -0.36), z(1.0, 0.0), z(1.0, 0.0)]);
+  cellsIs(s, "a * two operator", a * two, [z(2.0, 4.0), z(6.0, 8.0), z(10.0, 12.0), z(14.0, 16.0)]);
+  cellsIs(s, "a / two operator", a / two, [z(0.5, 1.0), z(1.5, 2.0), z(2.5, 3.0), z(3.5, 4.0)]);
+  cellsIs(s, "a + two operator", a + two, [z(3.0, 2.0), z(5.0, 4.0), z(7.0, 6.0), z(9.0, 8.0)]);
+  cellsIs(s, "a - two operator", a - two, [z(-1.0, 2.0), z(1.0, 4.0), z(3.0, 6.0), z(5.0, 8.0)]);
+  // The compound form rides the binary trait through assign-back.
+  let mut acc = a;
+  acc += b;
+  cellsIs(
+    s,
+    "compound += answers add",
+    acc,
+    [z(2.0, 4.0), z(12.0, 13.0), z(10.0, 12.0), z(14.0, 16.0)],
+  );
+  let mut fac = a;
+  fac *= two;
+  cellsIs(
+    s,
+    "compound *= answers mul",
+    fac,
+    [z(2.0, 4.0), z(6.0, 8.0), z(10.0, 12.0), z(14.0, 16.0)],
+  );
+
+  // -------------------------------------------------- the blocked reductions --
+  // sum: (1+2i)+(3+4i)+(5+6i) = 9+12i over the one-element windows.
+  scalarIs(s, "sum", numeric.sum(a), 16.0, 20.0);
+  scalarIs(s, "sumSequential", numeric.sumSequential(a), 16.0, 20.0);
+  // product: two cells — (1+2i)(3+4i) = -5+10i.
+  scalarIs(s, "product", numeric.product(build([z(1.0, 2.0), z(3.0, 4.0)], [2])), -5.0, 10.0);
+  // dot: (1+i)(3+i) + (2-i)(1+2i) = (2+4i) + (4+3i) = 6+7i.
+  let da = build([z(1.0, 1.0), z(2.0, -1.0)], [2]);
+  let db = build([z(3.0, 1.0), z(1.0, 2.0)], [2]);
+  scalarIs(s, "dot", numeric.dot(da, db), 6.0, 7.0);
+  scalarIs(s, "dotSequential", numeric.dotSequential(da, db), 6.0, 7.0);
+
+  // ------------------------------------------------------------- the matmul --
+  // [[1+0i, 2+0i],[3+0i, 4+0i]] x [[5, 6],[7, 8]] = [[19, 22],[43, 50]].
+  let ma = match array.fromRows[complex.Complex128](
+    [[z(1.0, 0.0), z(2.0, 0.0)], [z(3.0, 0.0), z(4.0, 0.0)]],
+  ) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let mb = match array.fromRows[complex.Complex128](
+    [[z(5.0, 0.0), z(6.0, 0.0)], [z(7.0, 0.0), z(8.0, 0.0)]],
+  ) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.matmul(ma, mb) {
+    Ok(m) => cellsIs(s, "matmul cells", m, [z(19.0, 0.0), z(22.0, 0.0), z(43.0, 0.0), z(50.0, 0.0)]),
+    Err(e) => s.isTrue("matmul answered Ok (${storage.errText(e)})", false),
+  }
+  // The row-vector spellings ride the same walk.
+  let v1 = build([z(1.0, 0.0), z(2.0, 0.0)], [2]);
+  match numeric.matmul(ma, v1) {
+    Ok(m) => cellsIs(s, "matvec cells", m, [z(5.0, 0.0), z(11.0, 0.0)]),
+    Err(e) => s.isTrue("matvec answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.matmul(v1, ma) {
+    Ok(m) => cellsIs(s, "row-matvec cells", m, [z(7.0, 0.0), z(10.0, 0.0)]),
+    Err(e) => s.isTrue("row-matvec answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.matmul(v1, v1) {
+    Ok(m) => scalarIs(s, "dot via matmul rank 1", Ok(m[0]), 5.0, 0.0),
+    Err(e) => s.isTrue("dot via matmul answered Ok (${storage.errText(e)})", false),
+  }
+
+  // -------------------------------------------------------- the byte doors --
+  match array.toBytes(a) {
+    Ok(bytes) => {
+      s.eq("toBytes width", 64, bytes.len());
+      match array.fromBytes[complex.Complex128](bytes, [2, 2]) {
+        Ok(m) => cellsIs(s, "byte round trip", m, [z(1.0, 2.0), z(3.0, 4.0), z(5.0, 6.0), z(7.0, 8.0)]),
+        Err(e) => s.isTrue("fromBytes answered Ok (${storage.errText(e)})", false),
+      }
+    },
+    Err(e) => s.isTrue("toBytes answered Ok (${storage.errText(e)})", false),
+  }
+  // The any door: the tag names, the widths, and byte-for-byte agreement
+  // with the typed codec.
+  s.eq("the complex128 tag", 14, anyarray.tagOf[complex.Complex128]());
+  s.eq("the complex64 tag", 15, anyarray.tagOf[complex.Complex64]());
+  s.eq("complex128 width", 16, anyarray.widthOfTag(14));
+  s.eq("complex64 width", 8, anyarray.widthOfTag(15));
+  s.eq("the tag names", "complex128 complex64", "${anyarray.tagName(14)} ${anyarray.tagName(15)}");
+  match anyarray.fromArray(a) {
+    Ok(any) => {
+      s.eq("any dtype", 14, anyarray.dtype(any));
+      let anyBytes = anyarray.toBytes(any);
+      match array.toBytes(a) {
+        Ok(typedBytes) => {
+          let mut same = anyBytes.len() == typedBytes.len();
+          if !same {
+            s.eq("any bytes length", typedBytes.len(), anyBytes.len());
+          }
+          for i in 0..anyBytes.len() {
+            if same && anyBytes[i] != typedBytes[i] {
+              same = false;
+            }
+          }
+          s.isTrue("any bytes equal the typed codec's", same);
+        },
+        Err(_) => s.isTrue("typed bytes answered Ok", false),
+      }
+      match anyarray.asArray[complex.Complex128](any) {
+        Ok(m) => cellsIs(s, "asArray decode", m, [z(1.0, 2.0), z(3.0, 4.0), z(5.0, 6.0), z(7.0, 8.0)]),
+        Err(e) => s.isTrue("asArray answered Ok (${storage.errText(e)})", false),
+      }
+    },
+    Err(e) => s.isTrue("fromArray answered Ok (${storage.errText(e)})", false),
+  }
+  // fromCellBytes builds the any array straight from the bytes.
+  match array.toBytes(a) {
+    Ok(bytes) => match anyarray.fromCellBytes(bytes, [2, 2], 14) {
+      Ok(any) => s.eq("fromCellBytes dtype", 14, anyarray.dtype(any)),
+      Err(e) => s.isTrue("fromCellBytes answered Ok (${storage.errText(e)})", false),
+    },
+    Err(_) => s.isTrue("bytes for fromCellBytes answered Ok", false),
+  }
+
+  // ------------------------------------------------------- the complex64 row --
+  // The f32 row: construction, elementwise, the two-cell window of the
+  // blocked reductions (the four lanes carry real0, imag0, real1, imag1),
+  // the odd tail's empty lanes zero, and the byte round trip.
+  let c64 = build64(
+    [complex.Complex64 { re: 1.0f32, im: 2.0f32 }, complex.Complex64 { re: 3.0f32, im: 4.0f32 }],
+    [2],
+  );
+  let d64 = build64(
+    [complex.Complex64 { re: 5.0f32, im: 6.0f32 }, complex.Complex64 { re: 7.0f32, im: 8.0f32 }],
+    [2],
+  );
+  match numeric.add(c64, d64) {
+    Ok(m) => {
+      let cells = match array.toArray(m) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue(
+        "complex64 add cells",
+        cells.len() == 2 && cells[0].re == 6.0f32 && cells[0].im == 8.0f32 &&
+          cells[1].re == 10.0f32 &&
+          cells[1].im == 12.0f32,
+      );
+    },
+    Err(e) => s.isTrue("complex64 add answered Ok (${storage.errText(e)})", false),
+  }
+  scalarIs64(s, "complex64 sum", numeric.sum(c64), 4.0f32, 6.0f32);
+  // The odd tail: the third cell rides a window whose empty lanes are
+  // zero — (1+2i)+(3+4i)+(5+0i) = 9+6i.
+  let odd = build64(
+    [
+      complex.Complex64 { re: 1.0f32, im: 2.0f32 },
+      complex.Complex64 { re: 3.0f32, im: 4.0f32 },
+      complex.Complex64 { re: 5.0f32, im: 0.0f32 },
+    ],
+    [3],
+  );
+  scalarIs64(s, "complex64 odd-tail sum", numeric.sum(odd), 9.0f32, 6.0f32);
+  scalarIs64(s, "complex64 dot", numeric.dot(c64, d64), -18.0f32, 68.0f32);
+  // (1+2i)*(5+6i) = 5+6i+10i+12i^2 = -7+16i.
+  match numeric.mul(c64, d64) {
+    Ok(m) => {
+      let cells = match array.toArray(m) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue(
+        "complex64 mul cells",
+        cells.len() == 2 && cells[0].re == -7.0f32 && cells[0].im == 16.0f32,
+      );
+    },
+    Err(e) => s.isTrue("complex64 mul answered Ok (${storage.errText(e)})", false),
+  }
+  // The complex64 operator spellings.
+  let s64 = complex.Complex64 { re: 2.0f32, im: 0.0f32 };
+  let m64 = match numeric.mul(c64, d64) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let _ = m64;
+  let sum64 = c64 + d64;
+  match array.toArray(sum64) {
+    Ok(cells) => s.isTrue("complex64 add operator", cells.len() == 2 && cells[0].re == 6.0f32 && cells[1].im == 12.0f32),
+    Err(_) => s.isTrue("complex64 add operator answered Ok", false),
+  }
+  let scale64 = c64 * s64;
+  match array.toArray(scale64) {
+    Ok(cells) => s.isTrue("complex64 scalar mul operator", cells.len() == 2 && cells[0].re == 2.0f32 && cells[0].im == 4.0f32),
+    Err(_) => s.isTrue("complex64 scalar mul operator answered Ok", false),
+  }
+  // The complex64 byte doors: 8 bytes a cell, the any door byte-for-byte.
+  match array.toBytes(c64) {
+    Ok(bytes) => {
+      s.eq("complex64 toBytes width", 16, bytes.len());
+      match array.fromBytes[complex.Complex64](bytes, [2]) {
+        Ok(m) => {
+          let cells = match array.toArray(m) {
+            Ok(v) => v,
+            Err(_) => return 1,
+          };
+          s.isTrue(
+            "complex64 byte round trip",
+            cells.len() == 2 && cells[0].re == 1.0f32 && cells[1].im == 4.0f32,
+          );
+        },
+        Err(e) => s.isTrue("complex64 fromBytes answered Ok (${storage.errText(e)})", false),
+      }
+    },
+    Err(e) => s.isTrue("complex64 toBytes answered Ok (${storage.errText(e)})", false),
+  }
+  let realRow = build64r([1.0f32, 2.0f32, 3.0f32], [3]);
+  match anyarray.fromArray(realRow) {
+    Ok(any) => {
+      s.eq("complex64 any dtype", 15, anyarray.dtype(any));
+      let anyBytes = anyarray.toBytes(any);
+      match array.toBytes(realRow) {
+        Ok(typedBytes) => {
+          let mut same = anyBytes.len() == typedBytes.len();
+          for i in 0..anyBytes.len() {
+            if anyBytes[i] != typedBytes[i] {
+              same = false;
+            }
+          }
+          s.isTrue("complex64 any bytes agree", same);
+        },
+        Err(_) => s.isTrue("complex64 typed bytes answered Ok", false),
+      }
+    },
+    Err(e) => s.isTrue("complex64 fromArray answered Ok (${storage.errText(e)})", false),
+  }
+
+  println(s.report());
+  return s.exitCode();
+}

@@ -25,6 +25,15 @@ export interface Module {
   attributes?: Attribute[];
   items: Item[];
   span: Span;
+  /**
+   * The load's completion order, per module internal name: a dependency
+   * module's rank sits below its importer's (a DFS post-order). A checker
+   * phase that must read one module's tables before another module's items
+   * — the impl collection's dependency-first law — sorts by this, never by
+   * the merged item order (pre-order entry: an importer precedes its own
+   * imports there).
+   */
+  moduleCompleteOrder?: Map<string, number>;
 }
 
 /**
@@ -1489,6 +1498,17 @@ export interface IndexExpr {
   object: Expr;
   /** The bracket's index components, in written order (arity 1 the common case). */
   indices: Expr[];
+  /**
+   * The bracket RANGE LIST mark (`g[0..4, 0..3]`, `g[..4, 0..3]`, computed
+   * roots included): every component spelled a range at the bracket's own
+   * level, so the checker resolves the list through an `impl Index`
+   * overload taking the `Array[Range]` the components spell — the same
+   * argument shape the method spelling's literal reaches the overload
+   * through. A plain index list (the components as the call's arguments)
+   * leaves this unset; the printer ignores it (the components print as
+   * written).
+   */
+  rangeList?: boolean;
   span: Span;
 }
 

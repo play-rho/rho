@@ -1,0 +1,133 @@
+{
+  "date": "2026-12-29",
+  "machine": "12-core M-series (arm64), 24 GiB RAM, macOS; measured under concurrent lane load (1-minute loadavg 9-14 during the sweeps)",
+  "protocol": "one cell per memwatch run (8192 MiB process / 12288 MiB tree named in advance, one cell at a time); per cell min-of-N over in-process timers; the cap-on and cap-off columns ran back-to-back so both sides see the same load; script lab/factscap-curve.mjs, built dist, patch-the-dist-constant procedure documented in its header",
+  "question": "the facts layer's SUBSTRATE_INSTR_CAP (16384) refuses the structured-SSA substrate to any function above it, and every facts query answers conservatively there — a big function silently loses the facts-only elision routes. Is the cap a measured cost knee or legacy paranoia, and what should the constant be?",
+  "cliff": {
+    "family": "scalar bare-counter: 20000 prologue statements of `x = x + y` around a `while i < 64 { acc += s[i] + y; i += 1; }` loop over a dynamic array (the prelude route's shape; 1 instruction per statement + a fixed 17-instruction tail)",
+    "probe": "bisected the oir-bounds bail on the prepared module (facts.formDeclineOf / bailReasons['substrate-cap'])",
+    "result": "bounds-time instruction count 16384: substrate builds, the loop's bare-counter site renames to rho_array_get_unchecked_b with the one-time prelude; count 16385: decline reason substrate-cap, the function falls to the MIR treatment, and the bare-counter site keeps its checked helper (the MIR counting law refuses a bound that is not a length read) — the per-element check stays",
+    "remark": "the oir-bounds pass remark prints bailed counts but never the bail reasons (the constprop remark prints its own) — above the cap the compile names no why"
+  },
+  "scalarCapOn": {
+    "note": "the pre-cure law (16384); above the first row the analysis refuses",
+    "rows": [
+      { "boundsInstrs": 16384, "formMs": 17.2, "passMs": 19.4, "fullMs": 335.7, "peakProcessMiB": 484.1, "elision": "fires" },
+      { "boundsInstrs": 32768, "formMs": 0.1, "passMs": 5.1, "fullMs": 598.6, "peakProcessMiB": 703.0, "elision": "refused (substrate-cap)" },
+      { "boundsInstrs": 65536, "formMs": 0.2, "passMs": 10.5, "fullMs": 1331.0, "peakProcessMiB": 1070.6, "elision": "refused" },
+      { "boundsInstrs": 131072, "formMs": 0.1, "passMs": 18.5, "fullMs": 2636.5, "peakProcessMiB": 2043.3, "elision": "refused" },
+      { "boundsInstrs": 262144, "formMs": 0.2, "passMs": 61.2, "fullMs": 7199.7, "peakProcessMiB": 2964.5, "elision": "refused" }
+    ]
+  },
+  "scalarCapOff": {
+    "note": "the gate disabled (measurement-only dist patch); the analysis runs on every body",
+    "rows": [
+      { "boundsInstrs": 16384, "formMs": 17.0, "passMs": 22.0, "fullMs": 389.0, "peakProcessMiB": 556.9, "elision": "fires" },
+      { "boundsInstrs": 32768, "formMs": 26.3, "passMs": 54.8, "fullMs": 666.6, "peakProcessMiB": 875.7, "elision": "fires" },
+      { "boundsInstrs": 65536, "formMs": 65.8, "passMs": 116.5, "fullMs": 1343.3, "peakProcessMiB": 1114.8, "elision": "fires" },
+      { "boundsInstrs": 131072, "formMs": 154.7, "passMs": 213.3, "fullMs": 2826.2, "peakProcessMiB": 2416.3, "elision": "fires" },
+      { "boundsInstrs": 262144, "formMs": 376.7, "passMs": 529.5, "fullMs": 6789.4, "peakProcessMiB": 3184.6, "elision": "fires" }
+    ]
+  },
+  "scalarDeltas": {
+    "note": "analysis cost per body = passMs(cap off) - passMs(cap on); construction alone is formMs(cap off)",
+    "constructionMs": { "16384": 17.0, "32768": 26.3, "65536": 65.8, "131072": 154.7, "262144": 376.7 },
+    "analysisMs": { "32768": 49.7, "65536": 106.0, "131072": 194.8, "262144": 468.3 },
+    "reading": "near-linear through 262144 instructions; no knee; the whole bounds pass costs 0.5 s on a body whose full compile costs 7-8 s there"
+  },
+  "matchFamily": {
+    "shape": "one N-arm match (`k => acc + (k % 7)`) — the if-heavy shape the old cap comment feared (every if head copies the construction's env)",
+    "capOn": [
+      { "arms": 100, "boundsInstrs": 1198, "formMs": 1.8, "fullMs": 17.6, "peakProcessMiB": 169.8 },
+      { "arms": 500, "boundsInstrs": 6428, "formMs": 7.5, "fullMs": 50.5, "peakProcessMiB": 282.0 },
+      { "arms": 1000, "boundsInstrs": 12857, "formMs": 16.0, "fullMs": 119.6, "peakProcessMiB": 325.8 }
+    ],
+    "capOff": [
+      { "arms": 2000, "boundsInstrs": 25714, "formMs": 25.5, "passMs": 35.2, "fullMs": 200.1, "peakProcessMiB": 551.3 },
+      { "arms": 4000, "boundsInstrs": 51428, "formMs": 62.3, "passMs": 79.3, "fullMs": 429.5, "peakProcessMiB": 784.9 },
+      { "arms": 8000, "boundsInstrs": 102857, "formMs": 163.6, "passMs": 225.7, "fullMs": 983.4, "peakProcessMiB": 1395.7 }
+    ],
+    "reading": "growth ~2.4-2.6x per doubling (mild n^1.3) — the feared 'billions of copied env maps' does not materialize on the current construction (the later slices' shared edge env landed); a 1000-arm match (12857 instrs) built fine under the OLD cap too"
+  },
+  "envHeavyMatchFamily": {
+    "shape": "the match again with each arm declaring three fresh locals, so the construction's env carries ~3N slots past N if heads — the body x env product",
+    "capOff": [
+      { "arms": 500, "boundsInstrs": 8500, "formMs": 8.2, "passMs": 10.7, "fullMs": 81.0, "peakProcessMiB": 312.1 },
+      { "arms": 1000, "boundsInstrs": 17000, "formMs": 20.8, "passMs": 23.2, "fullMs": 167.0, "peakProcessMiB": 448.6 },
+      { "arms": 2000, "boundsInstrs": 34000, "formMs": 35.7, "passMs": 43.3, "fullMs": 313.7, "peakProcessMiB": 495.9 },
+      { "arms": 4000, "boundsInstrs": 68000, "formMs": 81.6, "passMs": 100.5, "fullMs": 583.4, "peakProcessMiB": 998.6 },
+      { "arms": 8000, "boundsInstrs": 136000, "formMs": 186.4, "passMs": 208.2, "fullMs": 1401.8, "peakProcessMiB": 1765.9 }
+    ],
+    "reading": "same near-linear slope; no blow-up"
+  },
+  "fullCureSensitivity": {
+    "note": "all four constants (facts + the unroll/strength/hoist mirrors) at 131072 — the cure's whole footprint",
+    "rows": [
+      { "family": "scalar", "boundsInstrs": 32768, "fullMs": 808.1, "peakProcessMiB": 606.9, "elision": "fires" },
+      { "family": "scalar", "boundsInstrs": 131072, "fullMs": 3407.9, "peakProcessMiB": 1478.6, "elision": "fires" },
+      { "family": "match", "arms": 4000, "boundsInstrs": 51428, "formMs": 70.7, "passMs": 122.3, "fullMs": 530.6, "peakProcessMiB": 748.6 },
+      { "family": "env", "arms": 4000, "boundsInstrs": 68000, "formMs": 84.0, "passMs": 87.8, "fullMs": 660.4, "peakProcessMiB": 937.5 }
+    ]
+  },
+  "findingVecRecursion": {
+    "fact": "a 16000-arm match (~272000 instructions) throws RangeError 'Maximum call stack size exceeded' in the vectorizer's MIR-side recursive walk (dist src/oir/vec.js mirWhileSites) — with the OLD 16384 cap active as well as with it disabled, so the substrate gate does not protect against this and never did; the crash is a separate pre-existing recursion bug on deeply-nested lowered match bodies, orthogonal to the gate",
+    "disposition": "recorded, not fixed here; the new constant keeps such bodies above the gate anyway"
+  },
+  "findingLocalsCeiling": {
+    "fact": "a straight-line body past ~16600 statements declares more than 50000 locals and the emitted module refuses at instantiate time (V8's 50000-declared-locals ceiling; inline.ts's doc names the same engine limit for splices). The scalar family's slot cost is ~3 locals per statement; the runnable window above the old cap is bounded for slot-heavy bodies, which is why the pin family uses a slot-light shape (calls cost 1 local each)",
+    "disposition": "cured by the adoption gate this record's ceilingInteraction section documents: the wholesale table replacements decline past the inliner's ceiling; a source-spelled frame the LOWERER hands over past the engine limit remains outside every gate (the inliner's doc names the same gap)"
+  },
+  "decision": {
+    "constant": 131072,
+    "sites": ["packages/compiler/src/oir/facts.ts", "packages/compiler/src/oir/unroll.ts", "packages/compiler/src/oir/strength.ts", "packages/compiler/src/oir/hoist.ts"],
+    "why": [
+      "the construction measured near-linear (mild n^1.3 on if-heavy bodies) through 262144 instructions on all three families; the whole bounds pass costs at most 0.5 s at 262k, a fraction of those compiles' own 7-8 s walls",
+      "no knee exists in range, so the old 16384 sat on the flat part of a cheap curve while denying the facts-only routes (the prelude route, the vectorizer's substrate queries, the hoist/strength/unroll slots) to every body above it — the proven cliff",
+      "a constant stays rather than removal or adaptivity: determinism (same program, same decisions, every machine), a bounded walk against hostile input, and a bound that still sits below the observed failure zones (~272k instructions where the vectorizer's MIR recursion crashes today; the soak leg's superlinear MIR fold beyond that)",
+      "the three mirror constants move with facts.ts so the slots keep one law (they each construct the same substrate for their own pass)"
+    ],
+    "pin": "packages/compiler/test/bounds.test.ts 'bounds: the substrate size gate' — a ~20000-instruction body (loop first, 20000 non-inlinable calls after it) elides its bare-counter loop past the old bound, runs to the right value, and its prelude keeps the exact first-trapping-site record (kind 1, index 32, length 32) identical to its small twin's"
+  },
+
+  "ceilingInteraction": {
+    "trigger": "master's std/omap grid leg (`mirrors a seeded 2000-operation insert/remove/get grid against a JS Map with sorted keys`) failed at instantiate after the cap raise: `Compiling function \"main\" failed: local count too large @+48231` (V8's 50000 declared-locals ceiling; compile reports ok, only the host sees the refusal)",
+    "mechanism": {
+      "perPassMainLocals": {
+        "tailrec": 19750,
+        "inline": 38628,
+        "devirt-inter": 41308,
+        "oir-constprop": 43974,
+        "oir-bounds": 47083
+      },
+      "story": "the inliner splices ~2000 showOpt bodies plus the snapshot loops into main (38628 rows, ~42.7k flattened slots \u2014 under the inliner's own 45000-slot ceiling); constprop has no substrate gate and its legalizeOir adoption replaced the table wholesale (+2666 rows); the cap raise then admitted main (42715 bounds-time instructions) to the bounds treatment, whose legalizeOir adoption replaced the table again (+3109 rows) \u2014 47083 rows, 52103 flattened slots, past the engine ceiling. The flattening (one wasm slot per group-typed row's scalar member) is what turns 47083 rows into 52103 slots. The two legalizeOir adoptions are the only wholesale table replacements in the pipeline; the unroll/strength/hoist slots splice in place under their own bounded budgets (the headroom's named spenders).",
+      "atTheOldCap": "main (42715 instructions > 16384) was declined at bounds \u2014 the table stopped at 43974 rows (~48.7k flattened slots, under the engine ceiling) and the module instantiated; the raise moved the crossing point past the ceiling instead"
+    },
+    "cure": {
+      "law": "every OIR adoption that replaces a function's local table (the constprop and bounds legalizeOir splices) computes the adopted table's declared slot count (non-param rows, one per scalar member for a group row \u2014 the same accounting the emitter's locals section and the inliner's splice gate run) and declines the adoption with the named reason substrate-locals-ceiling when it crosses INLINE_LOCALS_CEILING (the inliner's own ENGINE_MAX_FUNCTION_LOCALS 50000 minus POST_INLINE_LOCALS_HEADROOM 5000); the constructed form is discarded untouched, the function keeps its pre-substrate table, and the MIR treatment owns it \u2014 per-function, deterministic, never a full-module fallback",
+      "sites": [
+        "packages/compiler/src/oir/constprop.ts (the gate throws the named OirBail inside the conversion's own try \u2014 the all-or-nothing machinery records it)",
+        "packages/compiler/src/oir/bounds.ts (the gate records the reason and hands the function to the legacy pass)",
+        "packages/compiler/src/pipeline.ts (the oir-bounds remark now carries the bail reasons \u2014 the observability gap the record's cliff note named closes)",
+        "packages/compiler/src/inline.ts (declaredSlotsOfRows exported beside declaredLocalSlots \u2014 one slot-width law)"
+      ],
+      "whyThisCeiling": "the inliner's ceiling already reserves 5000 slots for the bounded post-treatment additions (unroll, vectorize, strength, bulk \u2014 'a few hundred, a few thousand worst case'); the wholesale replacement obeys the same reservation, so the emitted function keeps the same margin the inliner's gate guarantees",
+      "measuredOutcome": "on the omap grid driver both adoptions decline: main keeps its post-inline table (41308 rows, 44999 flattened slots \u2014 one under the adoption ceiling, 5001 under the engine), the module instantiates and runs, and the leg greens 50/50 with the named reason visible in CompileResult.constProp.bailReasons and in both passes' remarks"
+    },
+    "verification": {
+      "omapLeg": "tools/std-tests-core.test.mjs 50/50 (the failing leg green)",
+      "examplesLeg": "tools/examples.test.mjs 172/172",
+      "packagesLeg": "tools/packages.test.mjs 8/8",
+      "twinDrift": "tools/twin-drift.test.mjs 4/4",
+      "docExamples": "tools/doc-examples.test.mjs 491/491",
+      "compilerNeighborhood": "the 13-file oir set and the 11-file rewrite set: the failure sets byte-identical with and without the gate against the clean 1ab3f6c84 tip (11 + 16 pre-existing reds this branch already carries); the gate's own pin packages/compiler/test/oir-locals-ceiling.test.ts passes (compile + named decline + instantiate)",
+      "preExistingReds": "std/regex and the slice/view/elision reds fail identically on the clean tip \u2014 this branch's known 130-case set, not this lane's"
+    },
+    "pin": "packages/compiler/test/oir-locals-ceiling.test.ts \u2014 the generated 2000-operation std/omap grid driver compiled through the real project pipeline: the constprop adoption declines with substrate-locals-ceiling naming main, the module instantiates, no live objects"
+  }
+,
+  "caveats": [
+    "the machine rode concurrent lane load; absolute walls carry that label — the cap-on vs cap-off deltas are same-load A/B per cell, and the decision rests on the deltas and the slope, not the absolute walls",
+    "peak process MiB is the whole compile's; the substrate's own share is the column delta at the same size (no memory blow-up observed: +155..417 MiB at 16k-131k, +220 MiB at 262k)",
+    "master's tip (3d3f73632) carries a pre-existing red set in the oir rewrite suites (the length-tied counting-rename path fails 41 tests); the failure sets are byte-identical with and without the cure, and the cure's own pins pass — the reds belong to the merge that broke the rename path, not to this lane"
+  ]
+}

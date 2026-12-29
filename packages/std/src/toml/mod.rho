@@ -482,8 +482,8 @@ impl TomlValue {
               if xs.len() != ys.len() {
                 ok = false;
               } else {
-                for i in 0..xs.len() {
-                  work.push((xs[i], ys[i]));
+                for x, y in xs, ys {
+                  work.push((x, y));
                 }
               }
             },

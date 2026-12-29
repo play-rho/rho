@@ -1,0 +1,476 @@
+// title: ndarray — the shape copies and the views between the cuts
+//
+// The shape half of the record's table held to its laws by real checks:
+// `concat` answers a fresh array along an existing axis (the last-axis
+// contiguous run, the general strided part, the negative axis) and
+// refuses a rank, a non-axis dimension, a bad axis and an empty list by
+// variant and payload; `stack` inserts one new axis at every position
+// from exactly matching parts and refuses a differing part; `split`
+// answers the views between ascending cuts sharing the buffer (write
+// through a part, read through the root, and back), refusing a
+// non-ascending or out-of-range cut; `arraySplit` carries the near-equal
+// sizes with trailing zero-length views past the axis's length;
+// `tile`/`repeat`/`roll` copy (a write through the answer leaves the
+// source whole) with the wraparound and the negative-shift corners; and
+// the i64 row instantiates the family beside the f64 row.
+
+import "ndarray/array";
+import "ndarray/storage";
+import "std/test";
+
+// --------------------------------------------------------------- helpers --
+
+fn build(cells: Array[f64], shape: Array[i32]) -> array.NdArray[f64] {
+  match array.fromElements[f64](cells, shape) {
+    Ok(v) => v,
+    Err(_) => fail64(),
+  }
+}
+
+fn build64w(cells: Array[i64], shape: Array[i32]) -> array.NdArray[i64] {
+  match array.fromElements[i64](cells, shape) {
+    Ok(v) => v,
+    Err(_) => fail64w(),
+  }
+}
+
+// The never answers behind a failed construction: the suite already
+// failed through the caller's Ok-gate.
+fn fail64() -> array.NdArray[f64] {
+  match array.fromElements[f64]([0.0], [1]) {
+    Ok(v) => v,
+    Err(_) => fail64(),
+  }
+}
+
+fn fail64w() -> array.NdArray[i64] {
+  match array.fromElements[i64]([0], [1]) {
+    Ok(v) => v,
+    Err(_) => fail64w(),
+  }
+}
+
+fn shapeIs(mut s: test.Suite, label: string, got: Array[i32], want: Array[i32]) {
+  if got.len() != want.len() {
+    s.eq("${label}: rank", want.len(), got.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..got.len() {
+    if got[i] != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+fn cellsMatch64(mut s: test.Suite, label: string, m: array.NdArray[f64], want: Array[f64]) {
+  let xs = match array.toArray(m) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("${label}: toArray answered Ok (${storage.errText(e)})", false);
+      return;
+    },
+  };
+  if xs.len() != want.len() {
+    s.eq("${label}: len", want.len(), xs.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..xs.len() {
+    if xs[i] != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+fn cellsMatch64w(mut s: test.Suite, label: string, m: array.NdArray[i64], want: Array[i64]) {
+  let xs = match array.toArray(m) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("${label}: toArray answered Ok (${storage.errText(e)})", false);
+      return;
+    },
+  };
+  if xs.len() != want.len() {
+    s.eq("${label}: len", want.len(), xs.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..xs.len() {
+    if xs[i] != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+// ----------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ---------------------------------------------------------- concat --
+  let a23 = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  let b13 = build([7.0, 8.0, 9.0], [1, 3]);
+  let parts0: Array[array.NdArray[f64]] = [a23, b13];
+  match array.concat[f64](parts0, 0) {
+    Ok(m) => {
+      shapeIs(s, "concat axis 0 shape", array.shape(m), [3, 3]);
+      cellsMatch64(s, "concat axis 0 cells", m, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]);
+    },
+    Err(e) => s.isTrue("concat axis 0 answered Ok (${storage.errText(e)})", false),
+  }
+  let a21 = build([10.0, 11.0], [2, 1]);
+  let parts1: Array[array.NdArray[f64]] = [a23, a21];
+  match array.concat[f64](parts1, -1) {
+    Ok(m) => {
+      shapeIs(s, "concat axis -1 shape", array.shape(m), [2, 4]);
+      cellsMatch64(s, "concat axis -1 cells", m, [1.0, 2.0, 3.0, 10.0, 4.0, 5.0, 6.0, 11.0]);
+    },
+    Err(e) => s.isTrue("concat axis -1 answered Ok (${storage.errText(e)})", false),
+  }
+  // The strided part: a column view materializes, then joins.
+  // The strided part: a flipped view (negative strides) materializes,
+  // then joins.
+  let fv = match array.flip(a23, 1) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let partsCol: Array[array.NdArray[f64]] = [a21, fv];
+  match array.concat[f64](partsCol, 1) {
+    Ok(m) => {
+      shapeIs(s, "concat strided part shape", array.shape(m), [2, 4]);
+      cellsMatch64(s, "concat strided part cells", m, [10.0, 3.0, 2.0, 1.0, 11.0, 6.0, 5.0, 4.0]);
+    },
+    Err(e) => s.isTrue("concat strided part answered Ok (${storage.errText(e)})", false),
+  }
+  // The refusals: variant and payload, nothing written.
+  let b3 = build([1.0, 2.0, 3.0], [3]);
+  let badRank: Array[array.NdArray[f64]] = [a23, b3];
+  match array.concat[f64](badRank, 0) {
+    Err(storage.NdError.RankMismatch(want, got)) => {
+      s.eq("concat rank refusal want", 2, want);
+      s.eq("concat rank refusal got", 1, got);
+    },
+    _ => s.isTrue("concat rank refusal: wrong variant", false),
+  }
+  let badDim: Array[array.NdArray[f64]] = [a23, build([1.0, 2.0, 3.0, 4.0], [2, 2])];
+  match array.concat[f64](badDim, 0) {
+    Err(storage.NdError.ShapeMismatch(d, mine, yours)) => {
+      s.eq("concat dim refusal axis", 1, d);
+      s.eq("concat dim refusal mine", 3, mine);
+      s.eq("concat dim refusal yours", 2, yours);
+    },
+    _ => s.isTrue("concat dim refusal: wrong variant", false),
+  }
+  match array.concat[f64]([a23], 5) {
+    Err(storage.NdError.BadAxis(ba)) => s.eq("concat bad axis", 5, ba),
+    _ => s.isTrue("concat bad axis: wrong variant", false),
+  }
+  let empty: Array[array.NdArray[f64]] = Array.new();
+  match array.concat[f64](empty, 0) {
+    Err(storage.NdError.RankMismatch(want, got)) => {
+      s.eq("concat empty want", 1, want);
+      s.eq("concat empty got", 0, got);
+    },
+    _ => s.isTrue("concat empty: wrong variant", false),
+  }
+  // The copy law: the answer is fresh, the parts untouched.
+  let mut joined = match array.concat[f64]([a23, b13], 0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  joined[0, 0] = 99.0;
+  s.eq("concat answer is fresh", 1.0, a23[0, 0]);
+  s.eq("concat writes land in the answer", 99.0, joined[0, 0]);
+
+  // ----------------------------------------------------------- stack --
+  let x22 = build([1.0, 2.0, 3.0, 4.0], [2, 2]);
+  let y22 = build([5.0, 6.0, 7.0, 8.0], [2, 2]);
+  let two22: Array[array.NdArray[f64]] = [x22, y22];
+  match array.stack[f64](two22, 0) {
+    Ok(m) => {
+      shapeIs(s, "stack axis 0 shape", array.shape(m), [2, 2, 2]);
+      cellsMatch64(s, "stack axis 0 cells", m, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
+    },
+    Err(e) => s.isTrue("stack axis 0 answered Ok (${storage.errText(e)})", false),
+  }
+  match array.stack[f64](two22, 1) {
+    Ok(m) => {
+      shapeIs(s, "stack axis 1 shape", array.shape(m), [2, 2, 2]);
+      cellsMatch64(s, "stack axis 1 cells", m, [1.0, 2.0, 5.0, 6.0, 3.0, 4.0, 7.0, 8.0]);
+    },
+    Err(e) => s.isTrue("stack axis 1 answered Ok (${storage.errText(e)})", false),
+  }
+  match array.stack[f64](two22, -1) {
+    Ok(m) => {
+      shapeIs(s, "stack axis -1 shape", array.shape(m), [2, 2, 2]);
+      cellsMatch64(s, "stack axis -1 cells", m, [1.0, 5.0, 2.0, 6.0, 3.0, 7.0, 4.0, 8.0]);
+    },
+    Err(e) => s.isTrue("stack axis -1 answered Ok (${storage.errText(e)})", false),
+  }
+  let r1 = build([1.0, 2.0], [2]);
+  let r2 = build([3.0, 4.0], [2]);
+  let rows: Array[array.NdArray[f64]] = [r1, r2, r1];
+  match array.stack[f64](rows, 0) {
+    Ok(m) => {
+      shapeIs(s, "stack three rows shape", array.shape(m), [3, 2]);
+      cellsMatch64(s, "stack three rows cells", m, [1.0, 2.0, 3.0, 4.0, 1.0, 2.0]);
+    },
+    Err(e) => s.isTrue("stack three rows answered Ok (${storage.errText(e)})", false),
+  }
+  let wide = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  let mismatch: Array[array.NdArray[f64]] = [x22, wide];
+  match array.stack[f64](mismatch, 0) {
+    Err(storage.NdError.ShapeMismatch(d, mine, yours)) => {
+      s.eq("stack mismatch axis", 1, d);
+      s.eq("stack mismatch mine", 2, mine);
+      s.eq("stack mismatch yours", 3, yours);
+    },
+    _ => s.isTrue("stack mismatch: wrong variant", false),
+  }
+  match array.stack[f64]([x22], 3) {
+    Err(storage.NdError.BadAxis(ba)) => s.eq("stack bad axis", 3, ba),
+    _ => s.isTrue("stack bad axis: wrong variant", false),
+  }
+
+  // ----------------------------------------------------------- split --
+  // Its own array: the alias checks below write through the views, so the
+  // later sections keep reading their pristine s23.
+  let mut sv23 = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  let cuts: Array[i32] = [1];
+  match array.split[f64](sv23, cuts, 0) {
+    Ok(partsBound) => {
+      let mut parts = partsBound;
+      s.eq("split part count", 2, parts.len());
+      cellsMatch64(s, "split part 0", parts[0], [1.0, 2.0, 3.0]);
+      cellsMatch64(s, "split part 1", parts[1], [4.0, 5.0, 6.0]);
+      // The views share the buffer: write through a part, read through
+      // the root, and back.
+      parts[1][0, 2] = 99.0;
+      s.eq("split writes through", 99.0, sv23[1, 2]);
+      sv23[1, 0] = 44.0;
+      s.eq("split reads through", 44.0, parts[1][0, 0]);
+    },
+    Err(e) => s.isTrue("split answered Ok (${storage.errText(e)})", false),
+  }
+  // Splitting along the last axis gives strided views.
+  match array.split[f64](sv23, [2], 1) {
+    Ok(parts) => {
+      s.eq("split axis 1 count", 2, parts.len());
+      shapeIs(s, "split axis 1 shape", array.shape(parts[0]), [2, 2]);
+      cellsMatch64(s, "split axis 1 part 0", parts[0], [1.0, 2.0, 44.0, 5.0]);
+      cellsMatch64(s, "split axis 1 part 1", parts[1], [3.0, 99.0]);
+    },
+    Err(e) => s.isTrue("split axis 1 answered Ok (${storage.errText(e)})", false),
+  }
+  // The refusals: a cut out of range, a cut out of order, a bad axis.
+  match array.split[f64](sv23, [1, 4], 0) {
+    Err(storage.NdError.OutOfBounds(ax, c, len)) => {
+      s.eq("split range axis", 0, ax);
+      s.eq("split range cut", 4, c);
+      s.eq("split range len", 2, len);
+    },
+    _ => s.isTrue("split range: wrong variant", false),
+  }
+  match array.split[f64](sv23, [2, 1], 0) {
+    Err(storage.NdError.BadShape(pos, value)) => {
+      s.eq("split order pos", 1, pos);
+      s.eq("split order value", 1, value);
+    },
+    _ => s.isTrue("split order: wrong variant", false),
+  }
+  match array.split[f64](sv23, [1], 7) {
+    Err(storage.NdError.BadAxis(ba)) => s.eq("split bad axis", 7, ba),
+    _ => s.isTrue("split bad axis: wrong variant", false),
+  }
+
+  // ------------------------------------------------------ arraySplit --
+  let mut s23 = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  match array.arraySplit[f64](s23, 2, 0) {
+    Ok(parts) => {
+      s.eq("arraySplit equal count", 2, parts.len());
+      cellsMatch64(s, "arraySplit equal part 0", parts[0], [1.0, 2.0, 3.0]);
+      cellsMatch64(s, "arraySplit equal part 1", parts[1], [4.0, 5.0, 6.0]);
+    },
+    Err(e) => s.isTrue("arraySplit equal answered Ok (${storage.errText(e)})", false),
+  }
+  let s34 = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0], [3, 4]);
+  match array.arraySplit[f64](s34, 2, 0) {
+    Ok(parts) => {
+      s.eq("arraySplit near-equal count", 2, parts.len());
+      shapeIs(s, "arraySplit near-equal shape 0", array.shape(parts[0]), [2, 4]);
+      shapeIs(s, "arraySplit near-equal shape 1", array.shape(parts[1]), [1, 4]);
+      cellsMatch64(
+        s,
+        "arraySplit near-equal part 0",
+        parts[0],
+        [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+      );
+      cellsMatch64(s, "arraySplit near-equal part 1", parts[1], [9.0, 10.0, 11.0, 12.0]);
+    },
+    Err(e) => s.isTrue("arraySplit near-equal answered Ok (${storage.errText(e)})", false),
+  }
+  match array.arraySplit[f64](s23, 5, 0) {
+    Ok(parts) => {
+      // Near-equal over a length-2 axis with five parts: sizes 1, 1,
+      // 0, 0, 0.
+      s.eq("arraySplit past-length count", 5, parts.len());
+      cellsMatch64(s, "arraySplit past-length part 0", parts[0], [1.0, 2.0, 3.0]);
+      cellsMatch64(s, "arraySplit past-length part 1", parts[1], [4.0, 5.0, 6.0]);
+      s.eq("arraySplit past-length empty len", 0, array.len(parts[2]));
+      s.eq("arraySplit past-length empty rank", 2, array.rank(parts[2]));
+    },
+    Err(e) => s.isTrue("arraySplit past-length answered Ok (${storage.errText(e)})", false),
+  }
+  match array.arraySplit[f64](s23, 0, 0) {
+    Err(storage.NdError.BadShape(pos, value)) => {
+      s.eq("arraySplit zero pos", 0, pos);
+      s.eq("arraySplit zero value", 0, value);
+    },
+    _ => s.isTrue("arraySplit zero: wrong variant", false),
+  }
+
+  // ------------------------------------------------------------- tile --
+  match array.tile[f64](s23, [2, 1]) {
+    Ok(m) => {
+      shapeIs(s, "tile shape", array.shape(m), [4, 3]);
+      cellsMatch64(
+        s,
+        "tile cells",
+        m,
+        [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+      );
+    },
+    Err(e) => s.isTrue("tile answered Ok (${storage.errText(e)})", false),
+  }
+  let t22 = build([1.0, 2.0, 3.0, 4.0], [2, 2]);
+  match array.tile[f64](t22, [2, 2]) {
+    Ok(m) => {
+      shapeIs(s, "tile full shape", array.shape(m), [4, 4]);
+      cellsMatch64(
+        s,
+        "tile full row",
+        m,
+        [1.0, 2.0, 1.0, 2.0, 3.0, 4.0, 3.0, 4.0, 1.0, 2.0, 1.0, 2.0, 3.0, 4.0, 3.0, 4.0],
+      );
+    },
+    Err(e) => s.isTrue("tile full answered Ok (${storage.errText(e)})", false),
+  }
+  match array.tile[f64](t22, [2]) {
+    Err(storage.NdError.RankMismatch(want, got)) => {
+      s.eq("tile rank want", 2, want);
+      s.eq("tile rank got", 1, got);
+    },
+    _ => s.isTrue("tile rank: wrong variant", false),
+  }
+  match array.tile[f64](t22, [0, 1]) {
+    Err(storage.NdError.BadShape(pos, value)) => {
+      s.eq("tile zero pos", 0, pos);
+      s.eq("tile zero value", 0, value);
+    },
+    _ => s.isTrue("tile zero: wrong variant", false),
+  }
+
+  // ----------------------------------------------------------- repeat --
+  let r3 = build([1.0, 2.0, 3.0], [3]);
+  match array.repeat[f64](r3, 2) {
+    Ok(m) => {
+      shapeIs(s, "repeat shape", array.shape(m), [6]);
+      cellsMatch64(s, "repeat cells", m, [1.0, 1.0, 2.0, 2.0, 3.0, 3.0]);
+    },
+    Err(e) => s.isTrue("repeat answered Ok (${storage.errText(e)})", false),
+  }
+  match array.repeat[f64](r3, 0) {
+    Ok(m) => {
+      shapeIs(s, "repeat zero shape", array.shape(m), [0]);
+      s.eq("repeat zero len", 0, array.len(m));
+    },
+    Err(e) => s.isTrue("repeat zero answered Ok (${storage.errText(e)})", false),
+  }
+  match array.repeat[f64](r3, -1) {
+    Err(storage.NdError.BadShape(pos, value)) => {
+      s.eq("repeat negative pos", 0, pos);
+      s.eq("repeat negative value", -1, value);
+    },
+    _ => s.isTrue("repeat negative: wrong variant", false),
+  }
+  match array.repeat[f64](s23, 2) {
+    Ok(m) => {
+      shapeIs(s, "repeat rank-2 shape", array.shape(m), [12]);
+      cellsMatch64(
+        s,
+        "repeat rank-2 cells",
+        m,
+        [1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 5.0, 5.0, 6.0, 6.0],
+      );
+    },
+    Err(e) => s.isTrue("repeat rank-2 answered Ok (${storage.errText(e)})", false),
+  }
+
+  // -------------------------------------------------------------- roll --
+  match array.roll[f64](s23, 1, 0) {
+    Ok(m) => {
+      shapeIs(s, "roll shape", array.shape(m), [2, 3]);
+      cellsMatch64(s, "roll axis 0 cells", m, [4.0, 5.0, 6.0, 1.0, 2.0, 3.0]);
+    },
+    Err(e) => s.isTrue("roll answered Ok (${storage.errText(e)})", false),
+  }
+  match array.roll[f64](s23, -1, 1) {
+    Ok(m) => cellsMatch64(s, "roll negative shift", m, [2.0, 3.0, 1.0, 5.0, 6.0, 4.0]),
+    Err(e) => s.isTrue("roll negative shift answered Ok (${storage.errText(e)})", false),
+  }
+  match array.roll[f64](s23, 4, 1) {
+    Ok(m) => cellsMatch64(s, "roll wraps", m, [3.0, 1.0, 2.0, 6.0, 4.0, 5.0]),
+    Err(e) => s.isTrue("roll wraps answered Ok (${storage.errText(e)})", false),
+  }
+  match array.roll[f64](s23, 1, 9) {
+    Err(storage.NdError.BadAxis(ba)) => s.eq("roll bad axis", 9, ba),
+    _ => s.isTrue("roll bad axis: wrong variant", false),
+  }
+  // The copy law: rolling leaves the source whole.
+  s23[0, 0] = 500.0;
+  let mut rolled = match array.roll[f64](s23, 1, 0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("roll source keeps its cell", 500.0, s23[0, 0]);
+  rolled[0, 0] = 0.0;
+  s.eq("roll answer is fresh", 500.0, s23[0, 0]);
+
+  // ------------------------------------------------- the i64 row beside --
+  let w22 = build64w([1, 2, 3, 4], [2, 2]);
+  let w21 = build64w([5, 6], [2, 1]);
+  let wparts: Array[array.NdArray[i64]] = [w22, w21];
+  match array.concat[i64](wparts, 1) {
+    Ok(m) => {
+      shapeIs(s, "i64 concat shape", array.shape(m), [2, 3]);
+      cellsMatch64w(s, "i64 concat cells", m, [1, 2, 5, 3, 4, 6]);
+    },
+    Err(e) => s.isTrue("i64 concat answered Ok (${storage.errText(e)})", false),
+  }
+  match array.tile[i64](w22, [1, 2]) {
+    Ok(m) => cellsMatch64w(s, "i64 tile cells", m, [1, 2, 1, 2, 3, 4, 3, 4]),
+    Err(e) => s.isTrue("i64 tile answered Ok (${storage.errText(e)})", false),
+  }
+  match array.split[i64](w22, [1], 0) {
+    Ok(partsBound) => {
+      let mut parts = partsBound;
+      s.eq("i64 split count", 2, parts.len());
+      parts[0][0, 1] = 42;
+      s.eq("i64 split shares the buffer", 42, w22[0, 1]);
+    },
+    Err(e) => s.isTrue("i64 split answered Ok (${storage.errText(e)})", false),
+  }
+  // Its own array: the split check above wrote through its view into w22.
+  let w22r = build64w([1, 2, 3, 4], [2, 2]);
+  match array.roll[i64](w22r, 1, 0) {
+    Ok(m) => cellsMatch64w(s, "i64 roll cells", m, [3, 4, 1, 2]),
+    Err(e) => s.isTrue("i64 roll answered Ok (${storage.errText(e)})", false),
+  }
+
+  println(s.report());
+  return s.exitCode();
+}

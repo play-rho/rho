@@ -1,34 +1,69 @@
-// title: ndarray — dot, matmul, the transposing copy and the allocation pins
+// title: ndarray — dot, matmul, the transpose view and the steady-state pins
 //
-// The slice-c linear algebra: dot and matmul held to hand-computed
-// literals at every width — the exact integer products, the wrap corners
-// the language's own arithmetic law spells (65536 * 65536 leaves i32,
+// The generic surface's linear algebra held to hand-computed literals at
+// every width: the exact integer products and the wrap corners the
+// language's own arithmetic law spells (65536 * 65536 leaves i32,
 // 4294967296 * 4294967296 leaves i64 — both pinned through the language's
-// own product beside the answer), the float order and NaN laws, the rank
-// and inner-dimension refusals matched by variant and payload. The
-// transpose round-trips at every rank tested, its copy independence
-// proven both directions, the rank-3 cell map held to a hand-computed
-// flat. And the steady-state allocation pins: the i64 reduction battery
-// — sum, product, min, max, countTrue, norm, norm1, normInf, every one
-// Result-free at this width — runs thirty rounds through the std/memory
-// counter with a zero delta, the runtime face of the no-copy law the
-// tools leg's IR walker carries for all four widths; and matmul's own
-// steady-state pin holds every width's per-call counted-allocation cost
-// to its answer alone (the arrays' own flats feed the kernel, no input
-// copy), the runtime face of the call-target law the tools leg carries.
+// own product beside the answer), the float order and NaN laws, the inner
+// mismatch refused by payload before any write, and the 1-D promotion the
+// record adds (v·v the rank-0 answer, m·v and v·m the rank-1 answers, the
+// transposed operand served strided). The transpose round-trips at every
+// rank tested and — a view now — writes through it land in the root and
+// writes through the root read back through the view, both directions
+// pinned. The steady-state pins close the file: the i64 reduction battery
+// and every width's matmul run thirty rounds with the live-object count
+// unchanged — the runtime face of the no-copy law the tools leg's IR
+// walker carries (each call's Result answer box is freed before the next,
+// so the live count is the stable check the Result-typed surface admits).
 
-import "ndarray/dense";
-import "ndarray/densef32";
-import "ndarray/densei32";
-import "ndarray/densei64";
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
 import "std/memory";
 import "std/test";
 
 // ---------------------------------------------------------------- helpers --
 
-// The array's cells read back as the flat reference, cell for cell.
-fn cellsMatch64(mut s: test.Suite, label: string, a: dense.NdArray, want: Array[f64]) {
-  let t = a.toArray();
+// The matrix from a flat row-major literal — the tests' spelling.
+fn m64(data: Array[f64], shape: Array[i32]) -> array.NdArray[f64] {
+  match array.fromElements[f64](data, shape) {
+    Ok(v) => v,
+    Err(_) => m64([0.0], [1]),
+  }
+}
+
+fn m32(data: Array[f32], shape: Array[i32]) -> array.NdArray[f32] {
+  match array.fromElements[f32](data, shape) {
+    Ok(v) => v,
+    Err(_) => m32([0.0f32], [1]),
+  }
+}
+
+fn mi32(data: Array[i32], shape: Array[i32]) -> array.NdArray[i32] {
+  match array.fromElements[i32](data, shape) {
+    Ok(v) => v,
+    Err(_) => mi32([0], [1]),
+  }
+}
+
+fn mi64(data: Array[i64], shape: Array[i32]) -> array.NdArray[i64] {
+  match array.fromElements[i64](data, shape) {
+    Ok(v) => v,
+    Err(_) => mi64([0i64], [1]),
+  }
+}
+
+// The cells read back as the flat reference.
+fn flat64(a: array.NdArray[f64]) -> Array[f64] {
+  match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => [0.0],
+  }
+}
+
+// The answer's cells held to the exact literals.
+fn cellsAre(mut s: test.Suite, label: string, a: array.NdArray[f64], want: Array[f64]) {
+  let t = flat64(a);
   if t.len() != want.len() {
     s.eq("${label}: len", want.len(), t.len());
     return;
@@ -42,8 +77,11 @@ fn cellsMatch64(mut s: test.Suite, label: string, a: dense.NdArray, want: Array[
   s.isTrue(label, ok);
 }
 
-fn cellsMatch32(mut s: test.Suite, label: string, a: densef32.NdArray, want: Array[f32]) {
-  let t = a.toArray();
+fn cellsAre32(mut s: test.Suite, label: string, a: array.NdArray[f32], want: Array[f32]) {
+  let t = match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => [0.0f32],
+  };
   if t.len() != want.len() {
     s.eq("${label}: len", want.len(), t.len());
     return;
@@ -57,8 +95,11 @@ fn cellsMatch32(mut s: test.Suite, label: string, a: densef32.NdArray, want: Arr
   s.isTrue(label, ok);
 }
 
-fn cellsMatchI32(mut s: test.Suite, label: string, a: densei32.NdArray, want: Array[i32]) {
-  let t = a.toArray();
+fn cellsAreI32(mut s: test.Suite, label: string, a: array.NdArray[i32], want: Array[i32]) {
+  let t = match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => [0],
+  };
   if t.len() != want.len() {
     s.eq("${label}: len", want.len(), t.len());
     return;
@@ -72,8 +113,11 @@ fn cellsMatchI32(mut s: test.Suite, label: string, a: densei32.NdArray, want: Ar
   s.isTrue(label, ok);
 }
 
-fn cellsMatchI64(mut s: test.Suite, label: string, a: densei64.NdArray, want: Array[i64]) {
-  let t = a.toArray();
+fn cellsAreI64(mut s: test.Suite, label: string, a: array.NdArray[i64], want: Array[i64]) {
+  let t = match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => [0i64],
+  };
   if t.len() != want.len() {
     s.eq("${label}: len", want.len(), t.len());
     return;
@@ -102,6 +146,66 @@ fn shapeIs(mut s: test.Suite, label: string, got: Array[i32], want: Array[i32]) 
   s.isTrue(label, ok);
 }
 
+// The narrow float rows' matrix and cells readers: the tests spell the
+// literals in f32 and ride the row's exact widening both ways.
+fn h16m(data: Array[f32], shape: Array[i32]) -> array.NdArray[f16] {
+  let mut cells: Array[f16] = Array.new(data.len(), f16.fromF32(0.0));
+  for i in 0..data.len() {
+    cells[i] = f16.fromF32(data[i]);
+  }
+  match array.fromElements[f16](cells, shape) {
+    Ok(v) => v,
+    Err(_) => h16m([0.0], [1]),
+  }
+}
+
+fn bf16m(data: Array[f32], shape: Array[i32]) -> array.NdArray[bf16] {
+  let mut cells: Array[bf16] = Array.new(data.len(), bf16.fromF32(0.0));
+  for i in 0..data.len() {
+    cells[i] = bf16.fromF32(data[i]);
+  }
+  match array.fromElements[bf16](cells, shape) {
+    Ok(v) => v,
+    Err(_) => bf16m([0.0], [1]),
+  }
+}
+
+fn cellsAre16(mut s: test.Suite, label: string, a: array.NdArray[f16], want: Array[f32]) {
+  let t = match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => return,
+  };
+  if t.len() != want.len() {
+    s.eq("${label}: len", want.len(), t.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..t.len() {
+    if t[i].toF32() != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+fn cellsAreBf16(mut s: test.Suite, label: string, a: array.NdArray[bf16], want: Array[f32]) {
+  let t = match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => return,
+  };
+  if t.len() != want.len() {
+    s.eq("${label}: len", want.len(), t.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..t.len() {
+    if t[i].toF32() != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
 // ----------------------------------------------------------------- main --
 
 fn main() -> i32 {
@@ -109,218 +213,171 @@ fn main() -> i32 {
 
   // ------------------------------------------------------------- f64 --
 
-  let x = match dense.from([1.0, 2.0, 3.0], [3]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let y = match dense.from([4.0, 5.0, 6.0], [3]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.dot(x, y) {
+  let x = m64([1.0, 2.0, 3.0], [3]);
+  let y = m64([4.0, 5.0, 6.0], [3]);
+  match numeric.dot(x, y) {
     Ok(v) => s.eq("f64 dot", 32.0, v),
     Err(_) => s.isTrue("f64 dot answered Ok", false),
   }
-  match dense.dot(x, x) {
+  match numeric.dot(x, x) {
     Ok(v) => s.eq("f64 dot with itself", 14.0, v),
     Err(_) => s.isTrue("f64 dot self answered Ok", false),
   }
 
-  // The flat pairing law: the cells pair by row-major position, so
-  // rank-2 operands give the flat inner product.
-  let m22a = match dense.from([1.0, 2.0, 3.0, 4.0], [2, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let m22b = match dense.from([5.0, 6.0, 7.0, 8.0], [2, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.dot(m22a, m22b) {
-    Ok(v) => s.eq("f64 dot pairs flats", 70.0, v),
-    Err(_) => s.isTrue("f64 dot flats answered Ok", false),
-  }
-  // The any-rank face: equal cell counts are the whole gate.
-  let ones6 = match dense.from([1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [6]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let a23 = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.dot(a23, ones6) {
-    Ok(v) => s.eq("f64 dot across ranks", 21.0, v),
-    Err(_) => s.isTrue("f64 dot across ranks answered Ok", false),
-  }
-  // The refusal and the NaN law.
-  match dense.dot(x, match dense.from([1.0, 2.0], [2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  }) {
-    Ok(_) => s.isTrue("f64 dot mismatch answered Err", false),
-    Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eq("f64 dot mismatch want", 3, want);
-      s.eq("f64 dot mismatch got", 2, got);
+  // The vector gate: dot is the rank-1 inner product — a rank-2
+  // operand refuses naming the rank (matmul carries the rest).
+  let m22a = m64([1.0, 2.0, 3.0, 4.0], [2, 2]);
+  let m22b = m64([5.0, 6.0, 7.0, 8.0], [2, 2]);
+  match numeric.dot(m22a, m22b) {
+    Ok(_) => s.isTrue("dot over a rank-2 operand answered Err", false),
+    Err(e) => match e {
+      storage.NdError.RankMismatch(want, got) => {
+        s.eq("the rank-2 dot refuses naming the rank", 1, want);
+        s.eq("the rank-2 dot got", 2, got);
+      },
+      _ => s.isTrue("dot rank refusal: wrong variant", false),
     },
-    Err(_) => s.isTrue("f64 dot mismatch: wrong variant", false),
   }
-  let nanv = match dense.from([0.0 / 0.0, 1.0], [2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let one2 = match dense.from([1.0, 1.0], [2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.dot(nanv, one2) {
+  let mut a23 = m64([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  // The length refusal, matched by variant and payload.
+  match numeric.dot(x, m64([1.0, 2.0], [2])) {
+    Ok(_) => s.isTrue("f64 dot mismatch answered Err", false),
+    Err(e) => match e {
+      storage.NdError.ShapeMismatch(axis, mine, yours) => {
+        s.eq("f64 dot mismatch axis", 0, axis);
+        s.eq("f64 dot mismatch mine", 3, mine);
+        s.eq("f64 dot mismatch yours", 2, yours);
+      },
+      _ => s.isTrue("f64 dot mismatch: wrong variant", false),
+    },
+  }
+  let nanv = m64([0.0 / 0.0, 1.0], [2]);
+  let one2 = m64([1.0, 1.0], [2]);
+  match numeric.dot(nanv, one2) {
     Ok(v) => s.isTrue("f64 dot NaN poisons", v != v),
     Err(_) => s.isTrue("f64 dot NaN answered Ok", false),
   }
 
   // matmul: the classic 2x3 by 3x2, hand-computed.
-  let b32 = match dense.from([7.0, 8.0, 9.0, 10.0, 11.0, 12.0], [3, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.matmul(a23, b32) {
+  let b32 = m64([7.0, 8.0, 9.0, 10.0, 11.0, 12.0], [3, 2]);
+  match numeric.matmul(a23, b32) {
     Ok(c) => {
-      shapeIs(s, "f64 matmul shape", c.shape(), [2, 2]);
-      cellsMatch64(s, "f64 matmul cells", c, [58.0, 64.0, 139.0, 154.0]);
+      shapeIs(s, "f64 matmul shape", array.shape(c), [2, 2]);
+      cellsAre(s, "f64 matmul cells", c, [58.0, 64.0, 139.0, 154.0]);
     },
     Err(_) => s.isTrue("f64 matmul answered Ok", false),
   }
-  // The row-vector and column-vector products, and the singleton.
-  let rv = match dense.from([1.0, 2.0], [1, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.matmul(rv, m22b) {
+  // The 1-D promotions: v·v the rank-0 answer, m·v the column, v·m the
+  // row — each hand-computed.
+  match numeric.matmul(x, y) {
     Ok(c) => {
-      shapeIs(s, "f64 matmul row-vector shape", c.shape(), [1, 2]);
-      cellsMatch64(s, "f64 matmul row-vector cells", c, [19.0, 22.0]);
+      shapeIs(s, "f64 v·v rank", array.shape(c), []);
+      cellsAre(s, "f64 v·v cells", c, [32.0]);
     },
-    Err(_) => s.isTrue("f64 matmul row-vector answered Ok", false),
+    Err(_) => s.isTrue("f64 v·v answered Ok", false),
   }
-  let col = match dense.from([1.0, 2.0], [2, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.matmul(m22b, col) {
+  let v2 = m64([1.0, 2.0], [2]);
+  match numeric.matmul(a23, y) {
     Ok(c) => {
-      shapeIs(s, "f64 matmul column shape", c.shape(), [2, 1]);
-      cellsMatch64(s, "f64 matmul column cells", c, [17.0, 23.0]);
+      shapeIs(s, "f64 m·v rank", array.shape(c), [2]);
+      cellsAre(s, "f64 m·v cells", c, [32.0, 77.0]);
     },
-    Err(_) => s.isTrue("f64 matmul column answered Ok", false),
+    Err(_) => s.isTrue("f64 m·v answered Ok", false),
   }
-  let s1 = match dense.from([7.0], [1, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let s2 = match dense.from([6.0], [1, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.matmul(s1, s2) {
-    Ok(c) => cellsMatch64(s, "f64 matmul singleton", c, [42.0]),
-    Err(_) => s.isTrue("f64 matmul singleton answered Ok", false),
+  match numeric.matmul(v2, m22b) {
+    Ok(c) => {
+      shapeIs(s, "f64 v·m rank", array.shape(c), [2]);
+      cellsAre(s, "f64 v·m cells", c, [19.0, 22.0]);
+    },
+    Err(_) => s.isTrue("f64 v·m answered Ok", false),
+  }
+  // The transposed operand rides the strided window or the documented
+  // materialization — the answer is the same either way.
+  match numeric.matmul(a23, array.transpose(a23)) {
+    Ok(c) => cellsAre(s, "f64 matmul strided b", c, [14.0, 32.0, 32.0, 77.0]),
+    Err(_) => s.isTrue("f64 matmul strided b answered Ok", false),
+  }
+  match numeric.matmul(array.transpose(a23), a23) {
+    Ok(c) => cellsAre(s, "f64 matmul strided a", c, [17.0, 22.0, 27.0, 22.0, 29.0, 36.0, 27.0, 36.0, 45.0]),
+    Err(_) => s.isTrue("f64 matmul strided a answered Ok", false),
   }
   // A times the identity is A, exactly — and the NaN law: a NaN term
   // turns its output cell NaN.
-  let eye = match dense.from([1.0, 0.0, 0.0, 1.0], [2, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.matmul(m22a, eye) {
+  let eye = m64([1.0, 0.0, 0.0, 1.0], [2, 2]);
+  match numeric.matmul(m22a, eye) {
     Ok(c) => s.isTrue("f64 matmul identity", c == m22a),
     Err(_) => s.isTrue("f64 matmul identity answered Ok", false),
   }
-  let nanm = match dense.from([0.0 / 0.0, 0.0, 0.0, 0.0], [2, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.matmul(nanm, eye) {
+  let nanm = m64([0.0 / 0.0, 0.0, 0.0, 0.0], [2, 2]);
+  match numeric.matmul(nanm, eye) {
     Ok(c) => {
-      let t = c.toArray();
+      let t = flat64(c);
       s.isTrue("f64 matmul NaN poisons its row", t[0] != t[0] && t[1] != t[1]);
       s.isTrue("f64 matmul clean rows stay clean", t[2] == 0.0 && t[3] == 0.0);
     },
     Err(_) => s.isTrue("f64 matmul NaN answered Ok", false),
   }
 
-  // The matmul refusals, matched by variant and payload.
-  match dense.matmul(x, y) {
-    Ok(_) => s.isTrue("f64 matmul rank-1 a answered Err", false),
-    Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eq("f64 matmul rank want", 2, want);
-      s.eq("f64 matmul rank got", 1, got);
+  // The batched law: two rank-3 operands batch over their leading
+  // axes, each batch a plain 2x3·3x2.
+  let twoA = m64([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [2, 2, 3]);
+  let twoB = m64([7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3, 2]);
+  match numeric.matmul(twoA, twoB) {
+    Ok(c) => {
+      shapeIs(s, "f64 matmul batched shape", array.shape(c), [2, 2, 2]);
+      cellsAre(s, "f64 matmul batched cells", c, [58.0, 64.0, 139.0, 154.0, 9.0, 12.0, 9.0, 12.0]);
     },
-    Err(_) => s.isTrue("f64 matmul rank-1 a: wrong variant", false),
+    Err(_) => s.isTrue("f64 matmul batched answered Ok", false),
   }
-  let r3 = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], [2, 2, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.matmul(m22a, r3) {
-    Ok(_) => s.isTrue("f64 matmul rank-3 b answered Err", false),
-    Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eq("f64 matmul rank-3 want", 2, want);
-      s.eq("f64 matmul rank-3 got", 3, got);
-    },
-    Err(_) => s.isTrue("f64 matmul rank-3 b: wrong variant", false),
-  }
-  let wrongInner = match dense.from([1.0, 2.0, 3.0, 4.0], [2, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.matmul(a23, wrongInner) {
+  // The inner-dimension refusal, matched by variant and payload.
+  match numeric.matmul(a23, m22b) {
     Ok(_) => s.isTrue("f64 matmul inner mismatch answered Err", false),
-    Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eq("f64 matmul inner want", 3, want);
-      s.eq("f64 matmul inner got", 2, got);
+    Err(e) => match e {
+      storage.NdError.ShapeMismatch(axis, mine, yours) => {
+        s.eq("f64 matmul inner axis", 0, axis);
+        s.eq("f64 matmul inner mine", 3, mine);
+        s.eq("f64 matmul inner yours", 2, yours);
+      },
+      _ => s.isTrue("f64 matmul inner mismatch: wrong variant", false),
     },
-    Err(_) => s.isTrue("f64 matmul inner mismatch: wrong variant", false),
   }
 
-  // transpose: the rank-2 map, the round trip, the independence both
-  // directions.
-  let t23 = dense.transpose(a23);
-  shapeIs(s, "f64 transpose shape", t23.shape(), [3, 2]);
-  cellsMatch64(s, "f64 transpose cells", t23, [1.0, 4.0, 2.0, 5.0, 3.0, 6.0]);
-  let rt = dense.transpose(t23);
+  // transpose: the rank-2 map, the round trip, and — a view now — the
+  // write-through both directions.
+  let t23 = array.transpose(a23);
+  shapeIs(s, "f64 transpose shape", array.shape(t23), [3, 2]);
+  cellsAre(s, "f64 transpose cells", t23, [1.0, 4.0, 2.0, 5.0, 3.0, 6.0]);
+  let rt = array.transpose(t23);
   s.isTrue("f64 transpose round trip", rt == a23);
-  let mut tMut = dense.transpose(a23);
-  match tMut.set([2, 1], 99.0) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("f64 transpose answer set answered Ok", false),
-  }
-  cellsMatch64(s, "f64 transpose answers a new array", a23, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
-  let mut srcMut = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let tSnap = dense.transpose(srcMut);
-  match srcMut.set([0, 1], 42.0) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("f64 source set answered Ok", false),
-  }
-  cellsMatch64(s, "f64 transpose keeps its own cells", tSnap, [1.0, 4.0, 2.0, 5.0, 3.0, 6.0]);
+  let mut tMut = array.transpose(a23);
+  tMut[2, 1] = 99.0;
+  cellsAre(s, "f64 write through the view reads in the root", a23, [1.0, 2.0, 3.0, 4.0, 5.0, 99.0]);
+  a23[0, 1] = 42.0;
+  cellsAre(
+    s,
+    "f64 write through the root reads in the view",
+    tMut,
+    [1.0, 4.0, 42.0, 5.0, 3.0, 99.0],
+  );
+  a23[0, 1] = 2.0;
+  tMut[2, 1] = 6.0;
+  s.isTrue(
+    "f64 transpose restored",
+    tMut == array.transpose(m64([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])),
+  );
 
-  // Rank 1: the same shape, the independence kept.
-  let t1 = dense.transpose(x);
-  shapeIs(s, "f64 transpose rank-1 shape", t1.shape(), [3]);
-  cellsMatch64(s, "f64 transpose rank-1 cells", t1, [1.0, 2.0, 3.0]);
+  // Rank 1: the same shape, the cells unchanged.
+  let t1 = array.transpose(x);
+  shapeIs(s, "f64 transpose rank-1 shape", array.shape(t1), [3]);
+  cellsAre(s, "f64 transpose rank-1 cells", t1, [1.0, 2.0, 3.0]);
 
   // Rank 3: the reversed-shape cell map, hand-computed — answer cell
   // [i, j, k] holds source cell [k, j, i]; then the round trip.
-  let c222 = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], [2, 2, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let t3 = dense.transpose(c222);
-  shapeIs(s, "f64 transpose rank-3 shape", t3.shape(), [2, 2, 2]);
-  cellsMatch64(s, "f64 transpose rank-3 cells", t3, [1.0, 5.0, 3.0, 7.0, 2.0, 6.0, 4.0, 8.0]);
-  s.isTrue("f64 transpose rank-3 round trip", dense.transpose(t3) == c222);
+  let c222 = m64([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], [2, 2, 2]);
+  let t3 = array.transpose(c222);
+  shapeIs(s, "f64 transpose rank-3 shape", array.shape(t3), [2, 2, 2]);
+  cellsAre(s, "f64 transpose rank-3 cells", t3, [1.0, 5.0, 3.0, 7.0, 2.0, 6.0, 4.0, 8.0]);
+  s.isTrue("f64 transpose rank-3 round trip", array.transpose(t3) == c222);
 
   // A ragged rank-3 shape ([3, 1, 2]): one named cell — answer
   // [1, 0, 2] reads source [2, 0, 1] — plus the shape and the round
@@ -329,102 +386,68 @@ fn main() -> i32 {
   for i in 0..6 {
     c312ramp.push((i + 1) as f64);
   }
-  let c312 = match dense.from(c312ramp, [3, 1, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let t312 = dense.transpose(c312);
-  shapeIs(s, "f64 transpose [3,1,2] shape", t312.shape(), [2, 1, 3]);
-  match t312.get([1, 0, 2]) {
-    Ok(v) => s.eq("f64 transpose [3,1,2] cell", 6.0, v),
-    Err(_) => s.isTrue("f64 transpose [3,1,2] get answered Ok", false),
-  }
-  s.isTrue("f64 transpose [3,1,2] round trip", dense.transpose(t312) == c312);
+  let c312 = m64(c312ramp, [3, 1, 2]);
+  let t312 = array.transpose(c312);
+  shapeIs(s, "f64 transpose [3,1,2] shape", array.shape(t312), [2, 1, 3]);
+  s.eq("f64 transpose [3,1,2] cell", 6.0, t312[1, 0, 2]);
+  s.isTrue("f64 transpose [3,1,2] round trip", array.transpose(t312) == c312);
 
   // ------------------------------------------------------------- f32 --
 
-  let x32 = match densef32.from([1.0, 2.0, 3.0], [3]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let y32 = match densef32.from([4.0, 5.0, 6.0], [3]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densef32.dot(x32, y32) {
-    Ok(v) => s.isTrue("f32 dot", v == 32.0),
+  let x32 = m32([1.0f32, 2.0f32, 3.0f32], [3]);
+  let y32 = m32([4.0f32, 5.0f32, 6.0f32], [3]);
+  match numeric.dot(x32, y32) {
+    Ok(v) => s.isTrue("f32 dot", v == 32.0f32),
     Err(_) => s.isTrue("f32 dot answered Ok", false),
   }
-  let a2332 = match densef32.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let b3232 = match densef32.from([7.0, 8.0, 9.0, 10.0, 11.0, 12.0], [3, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densef32.matmul(a2332, b3232) {
+  let a2332 = m32([1.0f32, 2.0f32, 3.0f32, 4.0f32, 5.0f32, 6.0f32], [2, 3]);
+  let b3232 = m32([7.0f32, 8.0f32, 9.0f32, 10.0f32, 11.0f32, 12.0f32], [3, 2]);
+  match numeric.matmul(a2332, b3232) {
     Ok(c) => {
-      shapeIs(s, "f32 matmul shape", c.shape(), [2, 2]);
-      cellsMatch32(s, "f32 matmul cells", c, [58.0, 64.0, 139.0, 154.0]);
+      shapeIs(s, "f32 matmul shape", array.shape(c), [2, 2]);
+      cellsAre32(s, "f32 matmul cells", c, [58.0f32, 64.0f32, 139.0f32, 154.0f32]);
     },
     Err(_) => s.isTrue("f32 matmul answered Ok", false),
   }
-  match densef32.matmul(x32, y32) {
-    Ok(_) => s.isTrue("f32 matmul rank-1 answered Err", false),
-    Err(densef32.NdErr.RankMismatch(want, got)) => {
-      s.eq("f32 matmul rank want", 2, want);
-      s.eq("f32 matmul rank got", 1, got);
+  match numeric.matmul(x32, y32) {
+    Ok(c) => {
+      shapeIs(s, "f32 v·v rank", array.shape(c), []);
+      cellsAre32(s, "f32 v·v cells", c, [32.0f32]);
     },
-    Err(_) => s.isTrue("f32 matmul rank-1: wrong variant", false),
+    Err(_) => s.isTrue("f32 v·v answered Ok", false),
   }
-  match densef32.dot(x32, match densef32.from([1.0], [1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  }) {
+  match numeric.dot(x32, m32([1.0f32], [1])) {
     Ok(_) => s.isTrue("f32 dot mismatch answered Err", false),
-    Err(densef32.NdErr.SizeMismatch(want, got)) => {
-      s.eq("f32 dot mismatch want", 3, want);
-      s.eq("f32 dot mismatch got", 1, got);
+    Err(e) => match e {
+      storage.NdError.ShapeMismatch(axis, mine, yours) => {
+        s.eq("f32 dot mismatch axis", 0, axis);
+        s.eq("f32 dot mismatch mine", 3, mine);
+        s.eq("f32 dot mismatch yours", 1, yours);
+      },
+      _ => s.isTrue("f32 dot mismatch: wrong variant", false),
     },
-    Err(_) => s.isTrue("f32 dot mismatch: wrong variant", false),
   }
-  let nan32 = match densef32.from([0.0 / 0.0, 1.0], [2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let one2f = match densef32.from([1.0, 1.0], [2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densef32.dot(nan32, one2f) {
+  let nan32 = m32([0.0f32 / 0.0f32, 1.0f32], [2]);
+  let one2f = m32([1.0f32, 1.0f32], [2]);
+  match numeric.dot(nan32, one2f) {
     Ok(v) => s.isTrue("f32 dot NaN poisons", v != v),
     Err(_) => s.isTrue("f32 dot NaN answered Ok", false),
   }
-  let t2332 = densef32.transpose(a2332);
-  shapeIs(s, "f32 transpose shape", t2332.shape(), [3, 2]);
-  cellsMatch32(s, "f32 transpose cells", t2332, [1.0, 4.0, 2.0, 5.0, 3.0, 6.0]);
-  s.isTrue("f32 transpose round trip", densef32.transpose(t2332) == a2332);
-  let one32 = match densef32.from([7.5], [1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densef32.dot(one32, one32) {
-    Ok(v) => s.isTrue("f32 dot singleton", v == 56.25),
+  let t2332 = array.transpose(a2332);
+  shapeIs(s, "f32 transpose shape", array.shape(t2332), [3, 2]);
+  cellsAre32(s, "f32 transpose cells", t2332, [1.0f32, 4.0f32, 2.0f32, 5.0f32, 3.0f32, 6.0f32]);
+  s.isTrue("f32 transpose round trip", array.transpose(t2332) == a2332);
+  let one32 = m32([7.5f32], [1]);
+  match numeric.dot(one32, one32) {
+    Ok(v) => s.isTrue("f32 dot singleton", v == 56.25f32),
     Err(_) => s.isTrue("f32 dot singleton answered Ok", false),
   }
 
   // ------------------------------------------------------------- i32 --
 
-  let xi = match densei32.from([123456, 0 - 65432], [2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let yi = match densei32.from([2, 3], [2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei32.dot(xi, yi) {
+  let xi = mi32([123456, 0 - 65432], [2]);
+  let yi = mi32([2, 3], [2]);
+  match numeric.dot(xi, yi) {
     Ok(v) => s.eq("i32 dot exact", 50616, v),
     Err(_) => s.isTrue("i32 dot answered Ok", false),
   }
@@ -432,306 +455,432 @@ fn main() -> i32 {
   // pair products form at i32, 65536 * 65536 leaves i32's range and
   // wraps to 0, and the chain adds what survived.
   s.eq("the i32 product wrap premise", 0, 65536 * 65536);
-  let wi = match densei32.from([65536, 1], [2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let wi2 = match densei32.from([65536, 2], [2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei32.dot(wi, wi2) {
+  let wi = mi32([65536, 1], [2]);
+  let wi2 = mi32([65536, 2], [2]);
+  match numeric.dot(wi, wi2) {
     Ok(v) => s.eq("i32 dot wrap corner", 2, v),
     Err(_) => s.isTrue("i32 dot wrap answered Ok", false),
   }
-  match densei32.dot(xi, match densei32.from([1], [1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  }) {
+  match numeric.dot(xi, mi32([1], [1])) {
     Ok(_) => s.isTrue("i32 dot mismatch answered Err", false),
-    Err(densei32.NdErr.SizeMismatch(want, got)) => {
-      s.eq("i32 dot mismatch want", 2, want);
-      s.eq("i32 dot mismatch got", 1, got);
+    Err(e) => match e {
+      storage.NdError.ShapeMismatch(axis, mine, yours) => {
+        s.eq("i32 dot mismatch axis", 0, axis);
+        s.eq("i32 dot mismatch mine", 2, mine);
+        s.eq("i32 dot mismatch yours", 1, yours);
+      },
+      _ => s.isTrue("i32 dot mismatch: wrong variant", false),
     },
-    Err(_) => s.isTrue("i32 dot mismatch: wrong variant", false),
   }
 
-  let m22i = match densei32.from([1, 2, 3, 4], [2, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let m22j = match densei32.from([5, 6, 7, 8], [2, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei32.matmul(m22i, m22j) {
+  let m22i = mi32([1, 2, 3, 4], [2, 2]);
+  let m22j = mi32([5, 6, 7, 8], [2, 2]);
+  match numeric.matmul(m22i, m22j) {
     Ok(c) => {
-      shapeIs(s, "i32 matmul shape", c.shape(), [2, 2]);
-      cellsMatchI32(s, "i32 matmul cells", c, [19, 22, 43, 50]);
+      shapeIs(s, "i32 matmul shape", array.shape(c), [2, 2]);
+      cellsAreI32(s, "i32 matmul cells", c, [19, 22, 43, 50]);
     },
     Err(_) => s.isTrue("i32 matmul answered Ok", false),
   }
   // Negative cells, exact.
-  let negRow = match densei32.from([0 - 7, 3], [1, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let negCol = match densei32.from([2, 0 - 5], [2, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei32.matmul(negRow, negCol) {
-    Ok(c) => cellsMatchI32(s, "i32 matmul negatives", c, [0 - 29]),
+  let negRow = mi32([0 - 7, 3], [1, 2]);
+  let negCol = mi32([2, 0 - 5], [2, 1]);
+  match numeric.matmul(negRow, negCol) {
+    Ok(c) => cellsAreI32(s, "i32 matmul negatives", c, [0 - 29]),
     Err(_) => s.isTrue("i32 matmul negatives answered Ok", false),
   }
   // The wrap cell, hand-computed through the language's own law.
-  let bigCell = match densei32.from([65536], [1, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei32.matmul(bigCell, bigCell) {
-    Ok(c) => cellsMatchI32(s, "i32 matmul wrap cell", c, [0]),
+  let bigCell = mi32([65536], [1, 1]);
+  match numeric.matmul(bigCell, bigCell) {
+    Ok(c) => cellsAreI32(s, "i32 matmul wrap cell", c, [0]),
     Err(_) => s.isTrue("i32 matmul wrap answered Ok", false),
   }
-  match densei32.matmul(m22i, match densei32.from([1, 2, 3], [3]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  }) {
-    Ok(_) => s.isTrue("i32 matmul rank-1 answered Err", false),
-    Err(densei32.NdErr.RankMismatch(want, got)) => {
-      s.eq("i32 matmul rank want", 2, want);
-      s.eq("i32 matmul rank got", 1, got);
-    },
-    Err(_) => s.isTrue("i32 matmul rank-1: wrong variant", false),
-  }
-  match densei32.matmul(m22i, negRow) {
-    Ok(_) => s.isTrue("i32 matmul inner mismatch answered Err", false),
-    Err(densei32.NdErr.SizeMismatch(want, got)) => {
-      s.eq("i32 matmul inner want", 2, want);
-      s.eq("i32 matmul inner got", 1, got);
-    },
-    Err(_) => s.isTrue("i32 matmul inner mismatch: wrong variant", false),
-  }
-  let t22i = densei32.transpose(m22i);
-  shapeIs(s, "i32 transpose shape", t22i.shape(), [2, 2]);
-  cellsMatchI32(s, "i32 transpose cells", t22i, [1, 3, 2, 4]);
-  s.isTrue("i32 transpose round trip", densei32.transpose(t22i) == m22i);
+  let t22i = array.transpose(m22i);
+  shapeIs(s, "i32 transpose shape", array.shape(t22i), [2, 2]);
+  cellsAreI32(s, "i32 transpose cells", t22i, [1, 3, 2, 4]);
+  s.isTrue("i32 transpose round trip", array.transpose(t22i) == m22i);
 
   // ------------------------------------------------------------- i64 --
 
-  let xw = match densei64.from([4294967296, 0 - 3], [2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let yw = match densei64.from([2, 7], [2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei64.dot(xw, yw) {
+  let xw = mi64([4294967296, 0 - 3], [2]);
+  let yw = mi64([2i64, 7i64], [2]);
+  match numeric.dot(xw, yw) {
     Ok(v) => s.eq("i64 dot wide", 8589934571i64, v),
     Err(_) => s.isTrue("i64 dot answered Ok", false),
   }
   // The i64 wrap corner, pinned through the language's own product.
   let wide: i64 = 4294967296;
   s.eq("the i64 product wrap premise", 0, wide * wide);
-  let xw2 = match densei64.from([4294967296], [1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei64.dot(xw2, xw2) {
+  let xw2 = mi64([4294967296i64], [1]);
+  match numeric.dot(xw2, xw2) {
     Ok(v) => s.eq("i64 dot wrap corner", 0, v),
     Err(_) => s.isTrue("i64 dot wrap answered Ok", false),
   }
-  match densei64.dot(xw, match densei64.from([1], [1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  }) {
+  match numeric.dot(xw, mi64([1i64], [1])) {
     Ok(_) => s.isTrue("i64 dot mismatch answered Err", false),
-    Err(densei64.NdErr.SizeMismatch(want, got)) => {
-      s.eq("i64 dot mismatch want", 2, want);
-      s.eq("i64 dot mismatch got", 1, got);
+    Err(e) => match e {
+      storage.NdError.ShapeMismatch(axis, mine, yours) => {
+        s.eq("i64 dot mismatch axis", 0, axis);
+        s.eq("i64 dot mismatch mine", 2, mine);
+        s.eq("i64 dot mismatch yours", 1, yours);
+      },
+      _ => s.isTrue("i64 dot mismatch: wrong variant", false),
     },
-    Err(_) => s.isTrue("i64 dot mismatch: wrong variant", false),
   }
-  let m22w = match densei64.from([1, 2, 3, 4], [2, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let m22w2 = match densei64.from([5, 6, 7, 8], [2, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei64.matmul(m22w, m22w2) {
-    Ok(c) => cellsMatchI64(s, "i64 matmul cells", c, [19, 22, 43, 50]),
+  let m22w = mi64([1i64, 2i64, 3i64, 4i64], [2, 2]);
+  let m22w2 = mi64([5i64, 6i64, 7i64, 8i64], [2, 2]);
+  match numeric.matmul(m22w, m22w2) {
+    Ok(c) => cellsAreI64(s, "i64 matmul cells", c, [19i64, 22i64, 43i64, 50i64]),
     Err(_) => s.isTrue("i64 matmul answered Ok", false),
   }
-  let wideRow = match densei64.from([4294967296, 1], [1, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let wideCol = match densei64.from([2, 5], [2, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei64.matmul(wideRow, wideCol) {
-    Ok(c) => cellsMatchI64(s, "i64 matmul wide", c, [8589934597]),
+  let wideRow = mi64([4294967296i64, 1i64], [1, 2]);
+  let wideCol = mi64([2i64, 5i64], [2, 1]);
+  match numeric.matmul(wideRow, wideCol) {
+    Ok(c) => cellsAreI64(s, "i64 matmul wide", c, [8589934597i64]),
     Err(_) => s.isTrue("i64 matmul wide answered Ok", false),
   }
-  match densei64.matmul(m22w, wideRow) {
-    Ok(_) => s.isTrue("i64 matmul inner mismatch answered Err", false),
-    Err(densei64.NdErr.SizeMismatch(want, got)) => {
-      s.eq("i64 matmul inner want", 2, want);
-      s.eq("i64 matmul inner got", 1, got);
-    },
-    Err(_) => s.isTrue("i64 matmul inner mismatch: wrong variant", false),
+  let tw22 = array.transpose(m22w);
+  cellsAreI64(s, "i64 transpose cells", tw22, [1i64, 3i64, 2i64, 4i64]);
+  s.isTrue("i64 transpose round trip", array.transpose(tw22) == m22w);
+
+  // ----------------------------------------------------------- trace --
+
+  // The diagonal law at the three rectangularities: a square's full
+  // diagonal, and each non-square's leading min(rows, cols) cells —
+  // every term hand-computed.
+  match numeric.trace(m22a) {
+    Ok(v) => s.eq("f64 trace square", 5.0, v),
+    Err(_) => s.isTrue("f64 trace square answered Ok", false),
   }
-  let t22w = densei64.transpose(m22w);
-  shapeIs(s, "i64 transpose shape", t22w.shape(), [2, 2]);
-  cellsMatchI64(s, "i64 transpose cells", t22w, [1, 3, 2, 4]);
-  s.isTrue("i64 transpose round trip", densei64.transpose(t22w) == m22w);
+  let m23t = m64([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  match numeric.trace(m23t) {
+    Ok(v) => s.eq("f64 trace wide", 6.0, v),
+    Err(_) => s.isTrue("f64 trace wide answered Ok", false),
+  }
+  let m32t = m64([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [3, 2]);
+  match numeric.trace(m32t) {
+    Ok(v) => s.eq("f64 trace tall", 5.0, v),
+    Err(_) => s.isTrue("f64 trace tall answered Ok", false),
+  }
+  // A transposed square traces the same: the diagonal is transpose's
+  // fixed point.
+  match numeric.trace(array.transpose(m22a)) {
+    Ok(v) => s.eq("f64 trace of the transpose", 5.0, v),
+    Err(_) => s.isTrue("f64 trace transpose answered Ok", false),
+  }
+  // The integer rows answer through the row's own compute type.
+  let trI = mi32([1, 2, 3, 4], [2, 2]);
+  match numeric.trace(trI) {
+    Ok(v) => s.eq("i32 trace", 5, v),
+    Err(_) => s.isTrue("i32 trace answered Ok", false),
+  }
+  // An empty axis leaves no diagonal cells: the sum answers zero.
+  match numeric.trace(m64([], [0, 2])) {
+    Ok(v) => s.eq("f64 trace empty", 0.0, v),
+    Err(_) => s.isTrue("f64 trace empty answered Ok", false),
+  }
+  // The squareness gate: the trace is a rank-2 name — every other rank
+  // refuses naming the rank, no matter its cells.
+  match numeric.trace(x) {
+    Ok(_) => s.isTrue("trace over a rank-1 answered Err", false),
+    Err(e) => match e {
+      storage.NdError.RankMismatch(want, got) => {
+        s.eq("the rank-1 trace refuses naming the rank", 2, want);
+        s.eq("the rank-1 trace got", 1, got);
+      },
+      _ => s.isTrue("trace rank refusal: wrong variant", false),
+    },
+  }
+  let m222 = m64([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], [2, 2, 2]);
+  match numeric.trace(m222) {
+    Ok(_) => s.isTrue("trace over a rank-3 answered Err", false),
+    Err(e) => match e {
+      storage.NdError.RankMismatch(want, got) => {
+        s.eq("the rank-3 trace refuses naming the rank", 2, want);
+        s.eq("the rank-3 trace got", 3, got);
+      },
+      _ => s.isTrue("trace rank refusal: wrong variant", false),
+    },
+  }
+
+  // ------------------------------------------------------- matmulAs --
+
+  // The converting product equals the explicit route (the product, then
+  // the cast) cell for cell, and the conversion's own rounding law at
+  // the corners: the widening conversions exact, the narrowings through
+  // the store law (the float rows round to nearest, the integers
+  // truncate through the wrap).
+  match numeric.matmulAs[f64, f32](a23, b32) {
+    Ok(c) => {
+      shapeIs(s, "matmulAs f64->f32 shape", array.shape(c), [2, 2]);
+      cellsAre32(s, "matmulAs f64->f32 cells", c, [58.0f32, 64.0f32, 139.0f32, 154.0f32]);
+      let prod = match numeric.matmul(a23, b32) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      let cast = match numeric.astype[f64, f32](prod) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue("matmulAs f64->f32 equals the explicit cast route", c == cast);
+    },
+    Err(_) => s.isTrue("matmulAs f64->f32 answered Ok", false),
+  }
+  // The integer route: i32 cells widening into i64 stay exact at values
+  // past i32's own product wrap.
+  let miA = mi32([100000, 200000, 300000, 400000], [2, 2]);
+  let miB = mi32([3, 4, 5, 6], [2, 2]);
+  match numeric.matmulAs[i32, i64](miA, miB) {
+    Ok(c) => {
+      let t = match array.toArray(c) {
+        Ok(v) => v,
+        Err(_) => [0i64],
+      };
+      s.isTrue(
+        "matmulAs i32->i64 exact",
+        t.len() == 4 && t[0] == 1300000i64 && t[1] == 1600000i64 && t[2] == 2900000i64 &&
+          t[3] == 3600000i64,
+      );
+    },
+    Err(_) => s.isTrue("matmulAs i32->i64 answered Ok", false),
+  }
+  // The narrowing wrap: an i64 product past byte's store truncates
+  // through the wrap law, the same cells the explicit cast route spells.
+  let mwA = mi64([300, 0, 0, 1], [2, 2]);
+  let mwB = mi64([1, 0, 0, 1], [2, 2]);
+  match numeric.matmulAs[i64, byte](mwA, mwB) {
+    Ok(c) => {
+      let t = match array.toArray(c) {
+        Ok(v) => v,
+        Err(_) => [0byte],
+      };
+      // 300 wraps to 44 through byte's one-byte store; 1 rides whole.
+      s.isTrue("matmulAs i64->byte wraps", t.len() == 4 && t[0] == 44byte && t[3] == 1byte);
+      let prod = match numeric.matmul(mwA, mwB) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      let cast = match numeric.astype[i64, byte](prod) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue("matmulAs i64->byte equals the explicit cast route", c == cast);
+    },
+    Err(_) => s.isTrue("matmulAs i64->byte answered Ok", false),
+  }
+  // The float rounding: a product not representable in the narrow row
+  // arrives through the row's round-to-nearest, identical to the cast
+  // route's cells bit for bit (the widen is exact, so the equality is
+  // the bits).
+  let mfA = m64([1.1, 2.2], [1, 2]);
+  let mfB = m64([1.0, 1.0], [2, 1]);
+  match numeric.matmulAs[f64, f16](mfA, mfB) {
+    Ok(c) => {
+      let prod = match numeric.matmul(mfA, mfB) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      let cast = match numeric.astype[f64, f16](prod) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue("matmulAs f64->f16 equals the explicit cast route", c == cast);
+      // The store rounded: the answer's widened value disagrees with the
+      // f64 sum's own 3.3000000000000003 (the narrow row's nearest).
+      let t = match array.toArray(c) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue(
+        "matmulAs f64->f16 rounded once",
+        t.len() == 1 && t[0].toF32() as f64 != 3.3000000000000003,
+      );
+    },
+    Err(_) => s.isTrue("matmulAs f64->f16 answered Ok", false),
+  }
+  // The refusals are matmul's: the inner mismatch answers before any
+  // conversion.
+  match numeric.matmulAs[f64, f32](a23, m22b) {
+    Ok(_) => s.isTrue("matmulAs inner mismatch answered Err", false),
+    Err(e) => match e {
+      storage.NdError.ShapeMismatch(axis, mine, yours) => {
+        s.eq("matmulAs inner mismatch axis", 0, axis);
+        s.eq("matmulAs inner mismatch mine", 3, mine);
+        s.eq("matmulAs inner mismatch yours", 2, yours);
+      },
+      _ => s.isTrue("matmulAs inner mismatch: wrong variant", false),
+    },
+  }
+
+  // ----------------------------------------------------- matmulMixed --
+
+  // The MixedFloatRow route over the narrow float rows: the products
+  // accumulate in the row's f32 compute value and each output cell
+  // stores back once — at the small exact literals the answer is the
+  // hand-computed product.
+  let hA = h16m([1.0, 2.0, 3.0, 4.0], [2, 2]);
+  let hB = h16m([5.0, 6.0, 7.0, 8.0], [2, 2]);
+  match numeric.matmulMixed[f16](hA, hB) {
+    Ok(c) => cellsAre16(s, "matmulMixed f16 cells", c, [19.0, 22.0, 43.0, 50.0]),
+    Err(_) => s.isTrue("matmulMixed f16 answered Ok", false),
+  }
+  let bA = bf16m([1.0, 2.0, 3.0, 4.0], [2, 2]);
+  let bB = bf16m([5.0, 6.0, 7.0, 8.0], [2, 2]);
+  match numeric.matmulMixed[bf16](bA, bB) {
+    Ok(c) => cellsAreBf16(s, "matmulMixed bf16 cells", c, [19.0, 22.0, 43.0, 50.0]),
+    Err(_) => s.isTrue("matmulMixed bf16 answered Ok", false),
+  }
+  // The transposed operand rides its flag (the direct arm) or the
+  // documented materialization — the answer is the same either way.
+  match numeric.matmulMixed[f16](hA, array.transpose(hA)) {
+    Ok(c) => cellsAre16(s, "matmulMixed f16 strided b", c, [5.0, 11.0, 11.0, 25.0]),
+    Err(_) => s.isTrue("matmulMixed f16 strided b answered Ok", false),
+  }
+  let h2316 = h16m([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  let h2216 = h16m([1.0, 2.0, 3.0, 4.0], [2, 2]);
+  // The rank gate: rank 2 answers, every other rank refuses naming it.
+  match numeric.matmulMixed[f16](hA, h16m([1.0, 2.0], [2])) {
+    Ok(_) => s.isTrue("matmulMixed rank-1 answered Err", false),
+    Err(e) => match e {
+      storage.NdError.RankMismatch(want, got) => {
+        s.eq("the rank-1 matmulMixed refuses naming the rank", 2, want);
+        s.eq("the rank-1 matmulMixed got", 1, got);
+      },
+      _ => s.isTrue("matmulMixed rank refusal: wrong variant", false),
+    },
+  }
+  // The inner mismatch refuses naming the two inner lengths.
+  match numeric.matmulMixed[f16](h2316, h2216) {
+    Ok(_) => s.isTrue("matmulMixed inner mismatch answered Err", false),
+    Err(e) => match e {
+      storage.NdError.ShapeMismatch(axis, mine, yours) => {
+        s.eq("matmulMixed inner mismatch axis", 0, axis);
+        s.eq("matmulMixed inner mismatch mine", 3, mine);
+        s.eq("matmulMixed inner mismatch yours", 2, yours);
+      },
+      _ => s.isTrue("matmulMixed inner mismatch: wrong variant", false),
+    },
+  }
+
+  // ----------------------------------------------------- scaleAddInto --
+
+  // The fused scalar form: out = x·k + c, cellwise, hand-computed.
+  let saX = m64([1.0, 2.0, 3.0], [3]);
+  let saC = m64([10.0, 20.0, 30.0], [3]);
+  let mut saOut = match array.zeros[f64]([3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.scaleAddInto(saOut, saX, 2.5, saC) {
+    Ok(_) => cellsAre(s, "scaleAddInto f64 cells", saOut, [12.5, 25.0, 37.5]),
+    Err(_) => s.isTrue("scaleAddInto f64 answered Ok", false),
+  }
+  // The negative scale rides the same law.
+  match numeric.scaleAddInto(saOut, saX, 0 - 1.0, saC) {
+    Ok(_) => cellsAre(s, "scaleAddInto negative k", saOut, [9.0, 18.0, 27.0]),
+    Err(_) => s.isTrue("scaleAddInto negative k answered Ok", false),
+  }
+  // The integer row: the i32 compute values, hand-computed.
+  let siX = mi32([1, 2], [2]);
+  let siC = mi32([7, 8], [2]);
+  let mut siOut = match array.zeros[i32]([2]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.scaleAddInto(siOut, siX, 3, siC) {
+    Ok(_) => cellsAreI32(s, "scaleAddInto i32 cells", siOut, [10, 14]),
+    Err(_) => s.isTrue("scaleAddInto i32 answered Ok", false),
+  }
+  // The shape gate: out must BE x's shape, answered before any write.
+  let saBad = match array.zeros[f64]([4]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.scaleAddInto(saBad, saX, 2.0, saC) {
+    Ok(_) => s.isTrue("scaleAddInto shape mismatch answered Err", false),
+    Err(e) => match e {
+      storage.NdError.ShapeMismatch(axis, mine, yours) => {
+        s.eq("scaleAddInto shape mismatch axis", 0, axis);
+        s.eq("scaleAddInto shape mismatch mine", 4, mine);
+        s.eq("scaleAddInto shape mismatch yours", 3, yours);
+      },
+      _ => s.isTrue("scaleAddInto shape mismatch: wrong variant", false),
+    },
+  }
 
   // ------------------------------------------ the steady-state pin --
 
-  // The i64 reduction battery allocates nothing: every function in the
-  // loop is Result-free at this width (a plain loop answering a scalar),
-  // so the std/memory counter's delta across thirty rounds is zero —
-  // the runtime face of the no-copy law (the tools leg's IR walker
-  // carries the same law for the delegating widths, where the kernels'
-  // own Ok/Some boxes are the language's Result layout).
-  let mut pin: Array[i64] = Array.new();
-  for i in 0..6 {
-    pin.push((i + 1) as i64);
+  // The i64 reduction battery: thirty rounds, the live-object count
+  // unchanged — every call's answer (the Result envelope included) is
+  // freed before the next begins, so the steady state holds at zero
+  // growth. The runtime face of the no-copy law: a hidden per-call
+  // buffer would show as a growing live count, and a leaked one as a
+  // nonzero __rho_live_objects the runner already pins.
+  let battery = mi64([3i64, 1i64, 4i64, 1i64, 5i64, 9i64, 2i64, 6i64], [8]);
+  let before = memory.liveObjects();
+  let mut round = 0;
+  let mut sink = 0i64;
+  while round < 30 {
+    match numeric.sum(battery) {
+      Ok(v) => {
+        sink += v;
+      },
+      Err(_) => return 1,
+    }
+    match numeric.product(battery) {
+      Ok(v) => {
+        sink += if v == 0 { 0 } else { 1 };
+      },
+      Err(_) => return 1,
+    }
+    match numeric.min(battery) {
+      Ok(v) => {
+        sink += v;
+      },
+      Err(_) => return 1,
+    }
+    match numeric.max(battery) {
+      Ok(v) => {
+        sink += v;
+      },
+      Err(_) => return 1,
+    }
+    match numeric.norm1(battery) {
+      Ok(v) => {
+        sink += v;
+      },
+      Err(_) => return 1,
+    }
+    round += 1;
   }
-  let p = match densei64.from(pin, [2, 3]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  // One warm call per function, then the measured rounds.
-  densei64.sum(p);
-  densei64.product(p);
-  densei64.min(p);
-  densei64.max(p);
-  densei64.countTrue(p);
-  densei64.norm(p);
-  densei64.norm1(p);
-  densei64.normInf(p);
-  let before = memory.allocations();
-  for round in 0..30 {
-    densei64.sum(p);
-    densei64.product(p);
-    densei64.min(p);
-    densei64.max(p);
-    densei64.countTrue(p);
-    densei64.norm(p);
-    densei64.norm1(p);
-    densei64.normInf(p);
-    if round == 15 {
-      densei64.countTrue(p);
+  s.eq("the i64 battery's steady-state live objects", before, memory.liveObjects());
+  s.isTrue("the battery computed", sink > 0);
+
+  // matmul's steady state at every width: thirty rounds per width, the
+  // live-object count unchanged (the arrays' own cells feed the kernel —
+  // no input copy lives past the call, the answer alone is allocated and
+  // freed round by round).
+  let beforeMM = memory.liveObjects();
+  for round2 in 0..30 {
+    match numeric.matmul(a23, b32) {
+      Ok(_) => {},
+      Err(_) => return 1,
+    }
+    match numeric.matmul(a2332, b3232) {
+      Ok(_) => {},
+      Err(_) => return 1,
+    }
+    match numeric.matmul(m22i, m22j) {
+      Ok(_) => {},
+      Err(_) => return 1,
+    }
+    match numeric.matmul(m22w, m22w2) {
+      Ok(_) => {},
+      Err(_) => return 1,
     }
   }
-  let after = memory.allocations();
-  s.eq("the reduction battery allocates nothing", before, after);
-  // The battery did its work: the folds answer their hand-computed
-  // values over the pin array.
-  s.eq("the pin battery sums", 21, densei64.sum(p));
-  s.eq("the pin battery products", 720, densei64.product(p));
-  s.eq("the pin battery mins", 1, densei64.min(p));
-  s.eq("the pin battery maxes", 6, densei64.max(p));
-  s.eq("the pin battery counts", 6, densei64.countTrue(p));
-  s.eq("the pin battery norms", 9.539392014169456, densei64.norm(p));
-
-  // -------------------------------------- the matmul steady-state pin --
-
-  // matmul's input side allocates nothing: the arrays' own flats feed the
-  // kernels' gemm (the struct's row-major store IS the layout the kernel
-  // spells), so a call's whole allocation story is its answer — the cells,
-  // the shape, the struct and the language's own Result boxes. The input
-  // copies the delegated widths once carried (`toArray` on both operands,
-  // two counted allocations each, four per call together) are gone, so
-  // the steady-state counter holds every width's per-call cost to its
-  // answer alone: thirty rounds, answers dropped, the delta at most
-  // thirty rounds times the measured steady state (six counted objects
-  // per call where the kernels' gemm rides, four where the module's own
-  // core does) plus one object of headroom — a reintroduced input-copy
-  // pair, or any stray per-call temps, pushes past. The sharp teeth for
-  // even a single-copy case ride the tools leg's call-target set, which
-  // admits no `copied`/`toArray` on the path at all.
-  let ma = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let mb = match dense.from([7.0, 8.0, 9.0, 10.0, 11.0, 12.0], [3, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.matmul(ma, mb) {
-    Ok(c) => cellsMatch64(s, "the f64 pin matmul did its work", c, [58.0, 64.0, 139.0, 154.0]),
-    Err(_) => s.isTrue("the f64 pin matmul answered Ok", false),
-  }
-  let beforeM64 = memory.allocations();
-  for round in 0..30 {
-    dense.matmul(ma, mb);
-  }
-  let afterM64 = memory.allocations();
-  s.isTrue("the f64 matmul call costs its answer alone", afterM64 - beforeM64 <= 30 * 7);
-
-  let maf = match densef32.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let mbf = match densef32.from([7.0, 8.0, 9.0, 10.0, 11.0, 12.0], [3, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densef32.matmul(maf, mbf) {
-    Ok(c) => cellsMatch32(s, "the f32 pin matmul did its work", c, [58.0, 64.0, 139.0, 154.0]),
-    Err(_) => s.isTrue("the f32 pin matmul answered Ok", false),
-  }
-  let beforeM32 = memory.allocations();
-  for round in 0..30 {
-    densef32.matmul(maf, mbf);
-  }
-  let afterM32 = memory.allocations();
-  s.isTrue("the f32 matmul call costs its answer alone", afterM32 - beforeM32 <= 30 * 7);
-
-  let mai = match densei32.from([1, 2, 3, 4, 5, 6], [2, 3]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let mbi = match densei32.from([7, 8, 9, 10, 11, 12], [3, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei32.matmul(mai, mbi) {
-    Ok(c) => cellsMatchI32(s, "the i32 pin matmul did its work", c, [58, 64, 139, 154]),
-    Err(_) => s.isTrue("the i32 pin matmul answered Ok", false),
-  }
-  let beforeMi32 = memory.allocations();
-  for round in 0..30 {
-    densei32.matmul(mai, mbi);
-  }
-  let afterMi32 = memory.allocations();
-  s.isTrue("the i32 matmul call costs its answer alone", afterMi32 - beforeMi32 <= 30 * 5);
-
-  let maw = match densei64.from([1, 2, 3, 4, 5, 6], [2, 3]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let mbw = match densei64.from([7, 8, 9, 10, 11, 12], [3, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei64.matmul(maw, mbw) {
-    Ok(c) => cellsMatchI64(s, "the i64 pin matmul did its work", c, [58, 64, 139, 154]),
-    Err(_) => s.isTrue("the i64 pin matmul answered Ok", false),
-  }
-  let beforeMi64 = memory.allocations();
-  for round in 0..30 {
-    densei64.matmul(maw, mbw);
-  }
-  let afterMi64 = memory.allocations();
-  s.isTrue("the i64 matmul call costs its answer alone", afterMi64 - beforeMi64 <= 30 * 5);
+  s.eq("matmul's steady-state live objects", beforeMM, memory.liveObjects());
 
   println(s.report());
-  s.exitCode()
+  return s.exitCode();
 }

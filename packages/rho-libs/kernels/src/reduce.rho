@@ -8,8 +8,10 @@
 /// `j` in `0..LANES`) accumulates the cells whose position in the block is
 /// congruent to `j` modulo the lane count, windows added left to right;
 /// the block closes by combining its lanes pairwise — `(l0 + l1) +
-/// (l2 + l3)` for four lanes and `l0 + l1` for two — and the block
-/// results are combined in block index order. The scalar and the SIMD
+/// (l2 + l3)` for four lanes, `l0 + l1` for two, and `l0` alone for the
+/// one-lane rows (the complex128 row, whose window carries one cell and
+/// whose schedule degenerates to the block's left-to-right order) — and
+/// the block results are combined in block index order. The scalar and the SIMD
 /// builds run the same scalar per-lane schedule, so an answer depends on
 /// the cells and their count alone and is identical under every build and
 /// every engine. Integer reductions wrap associatively and keep the same
@@ -134,7 +136,9 @@ pub fn sum[T: protocol.Dtype](a: Slice[T.Store]) -> Result[T.Compute, vector.Ker
     let mut i = bs;
     while i + lanes <= be {
       a0 = a0 + T.Compute.widen(T.loadScalar(a, i));
-      a1 = a1 + T.Compute.widen(T.loadScalar(a, i + 1));
+      if lanes >= 2 {
+        a1 = a1 + T.Compute.widen(T.loadScalar(a, i + 1));
+      }
       if lanes == 4 {
         a2 = a2 + T.Compute.widen(T.loadScalar(a, i + 2));
         a3 = a3 + T.Compute.widen(T.loadScalar(a, i + 3));
@@ -233,7 +237,9 @@ pub fn product[T: protocol.Dtype](a: Slice[T.Store]) -> Result[T.Compute, vector
     let mut i = bs;
     while i + lanes <= be {
       a0 = a0 * T.Compute.widen(T.loadScalar(a, i));
-      a1 = a1 * T.Compute.widen(T.loadScalar(a, i + 1));
+      if lanes >= 2 {
+        a1 = a1 * T.Compute.widen(T.loadScalar(a, i + 1));
+      }
       if lanes == 4 {
         a2 = a2 * T.Compute.widen(T.loadScalar(a, i + 2));
         a3 = a3 * T.Compute.widen(T.loadScalar(a, i + 3));
@@ -574,7 +580,9 @@ pub fn mean[T: protocol.Dtype](a: Slice[T.Store]) -> Result[T.Compute, vector.Ke
     let mut i = bs;
     while i + lanes <= be {
       a0 = a0 + T.Compute.widen(T.loadScalar(a, i));
-      a1 = a1 + T.Compute.widen(T.loadScalar(a, i + 1));
+      if lanes >= 2 {
+        a1 = a1 + T.Compute.widen(T.loadScalar(a, i + 1));
+      }
       if lanes == 4 {
         a2 = a2 + T.Compute.widen(T.loadScalar(a, i + 2));
         a3 = a3 + T.Compute.widen(T.loadScalar(a, i + 3));
@@ -648,7 +656,9 @@ pub fn dot[T: protocol.Dtype](
     let mut i = bs;
     while i + lanes <= be {
       a0 = a0 + T.Compute.widen(T.loadScalar(a, i)) * T.Compute.widen(T.loadScalar(b, i));
-      a1 = a1 + T.Compute.widen(T.loadScalar(a, i + 1)) * T.Compute.widen(T.loadScalar(b, i + 1));
+      if lanes >= 2 {
+        a1 = a1 + T.Compute.widen(T.loadScalar(a, i + 1)) * T.Compute.widen(T.loadScalar(b, i + 1));
+      }
       if lanes == 4 {
         a2 = a2 + T.Compute.widen(T.loadScalar(a, i + 2)) * T.Compute.widen(T.loadScalar(b, i + 2));
         a3 = a3 + T.Compute.widen(T.loadScalar(a, i + 3)) * T.Compute.widen(T.loadScalar(b, i + 3));
@@ -915,7 +925,7 @@ pub fn sumSharedThreshold() -> i32 {
 }
 
 // The wired threshold constant — see `sumSharedThreshold` for the law.
-const SUM_SHARED_CELLS: i32 = 16384;
+const SUM_SHARED_CELLS: i32 = 98304;
 
 // The pool's per-block partial stride: the f32 row accumulates in f32
 // (four bytes), every other bound row accumulates in an eight-byte

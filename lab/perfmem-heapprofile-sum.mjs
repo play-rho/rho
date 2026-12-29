@@ -3,8 +3,8 @@
 // allocation bytes, self size attributed to the leaf frame, a tree rollup one
 // level up, and per-peak-object breakdown by constructor when present.
 // Usage: node lab/perfmem-heapprofile-sum.mjs <file.heapprofile> [topN]
-//        (the exported summarizeProfile is the perfmem-rss.mjs profile
-//        leg's summarizer — same shape, in-process)
+//        (the exported summarizeProfile is the perfmem RSS harness
+//        profile leg's summarizer — same shape, in-process; the harness script since retired)
 
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";

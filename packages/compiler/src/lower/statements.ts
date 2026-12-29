@@ -38,6 +38,7 @@ import {
   TYPE_TAG_OFFSET,
   WasmVal,
   fieldAt,
+  isV128,
   groupTypeMembers,
   isFixArray,
   isHeap,
@@ -1717,12 +1718,14 @@ return class extends Base {
         }
         return;
       }
-      // Overloaded compound assignment on a user struct/enum: `x op= y` calls
-      // the impl method and stores the result back. Passing the variable's own
-      // reference as `self` moves its current value into the call (the impl
-      // method takes self by value, so the old value drops exactly as in
-      // `x = x op y`) and the store binds the new one.
-      if (local.type.kind === "struct" || local.type.kind === "enum") {
+      // Overloaded compound assignment on a user struct/enum — or on the
+      // raw V128, whose impls are the operator surface (the record's
+      // widening): `x op= y` calls the impl method and stores the result
+      // back. Passing the variable's own reference as `self` moves its
+      // current value into the call (the impl method takes self by value,
+      // so the old value drops exactly as in `x = x op y`) and the store
+      // binds the new one. A v128 local stores back like any pure value.
+      if (local.type.kind === "struct" || local.type.kind === "enum" || isV128(local.type)) {
         const method = this.check.compoundAssignCalls.get(stmt);
         const rhs = this.evalToTemp(stmt.value, "rhs");
         if (method !== undefined && rhs !== undefined) {
@@ -2201,13 +2204,10 @@ return class extends Base {
       // initialized for the never-observed paths (a diverging loop's dead
       // reads, the RC state after the while), and a break's store overwrites
       // it (the zero's drop rides the store, the same law an if-branch's
-      // zeroed else arm follows).
-      this.emit({
-        k: "const",
-        dst: resultLocal.index,
-        wasm: resultLocal.wasm === "none" ? "i32" : resultLocal.wasm,
-        value: 0,
-      });
+      // zeroed else arm follows). A group carrier takes the zero member by
+      // member (`emitDeadZero`) — the placeholder `wasm` never names a group
+      // slot's declared width.
+      this.emitDeadZero(resultLocal, "loop.zero");
     }
 
     const condTemp = this.newTemp(BOOL_TYPE, "cond");

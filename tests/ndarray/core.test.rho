@@ -16,6 +16,7 @@
 import "kernels/protocol";
 import "ndarray/array";
 import "ndarray/storage";
+import "std/complex";
 import "std/memory";
 import "std/test";
 
@@ -77,6 +78,13 @@ fn shapeIs(mut s: test.Suite, label: string, got: Array[i32], want: Array[i32]) 
 
 // ----------------------------------------------------------------- main --
 
+// A computed zero: the zero-step slice refusal's spelling — the range
+// walk refuses a literal zero step at compile time, so the runtime
+// refusal rides a call's answer.
+fn zeroI() -> i32 {
+  return 0;
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -116,10 +124,7 @@ fn main() -> i32 {
   let scalar = array.scalar[f64](7.5);
   s.eq("the rank-0 handle's rank", 0, array.rank(scalar));
   s.eq("the rank-0 handle's len", 1, array.len(scalar));
-  s.eq("the rank-0 handle reads through the empty index list", 7.5, match array.get(scalar, []) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
+  s.eq("the rank-0 handle reads through the empty index list", 7.5, scalar[0]);
 
   // ------------------------------------------------- get/set round trip --
 
@@ -129,22 +134,15 @@ fn main() -> i32 {
   for i in 0..24 {
     r24.push(i as f64);
   }
-  let c234 = build[f64](r24, [2, 3, 4]);
+  let mut c234 = build[f64](r24, [2, 3, 4]);
   s.eq("rank [2,3,4]", 3, array.rank(c234));
   s.eq("len [2,3,4]", 24, array.len(c234));
   let mut roundOk = true;
   for i in 0..2 {
     for j in 0..3 {
       for k in 0..4 {
-        match array.get(c234, [i, j, k]) {
-          Ok(v) => {
-            if v != r24[i * 12 + j * 4 + k] {
-              roundOk = false;
-            }
-          },
-          Err(_) => {
-            roundOk = false;
-          },
+        if c234[i, j, k] != r24[i * 12 + j * 4 + k] {
+          roundOk = false;
         }
       }
     }
@@ -154,12 +152,7 @@ fn main() -> i32 {
   for i in 0..2 {
     for j in 0..3 {
       for k in 0..4 {
-        match array.set(c234, [i, j, k], 100.0 + (i * 12 + j * 4 + k) as f64) {
-          Ok(_) => {},
-          Err(_) => {
-            setOk = false;
-          },
-        }
+        c234[i, j, k] = 100.0 + (i * 12 + j * 4 + k) as f64;
       }
     }
   }
@@ -173,14 +166,8 @@ fn main() -> i32 {
   // set then get on one cell, and the write shows through every read
   // path (toArray, the view, the display).
   let mut a23mut = a23;
-  match array.set(a23mut, [1, 2], 9.5) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("set [1,2] answered Ok", false),
-  }
-  s.eq("set then get", 9.5, match array.get(a23mut, [1, 2]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
+  a23mut[1, 2] = 9.5;
+  s.eq("set then get", 9.5, a23mut[1, 2]);
   // The reference from here on is the mutated cells, read back flat.
   let want6 = match array.toArray(a23mut) {
     Ok(v) => v,
@@ -190,24 +177,15 @@ fn main() -> i32 {
   // Singleton shapes: rank 1 and rank 2 of one cell, and a shape with a
   // 1-length middle dimension (the stride-1 edge).
   let one = build[f64]([7.5], [1]);
-  s.eq("singleton [1] get", 7.5, match array.get(one, [0]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
+  s.eq("singleton [1] get", 7.5, one[0]);
   let one11 = build[f64]([0.0], [1, 1]);
-  s.eq("singleton [1,1] get", 0.0, match array.get(one11, [0, 0]) {
-    Ok(v) => v,
-    Err(_) => 1.0,
-  });
+  s.eq("singleton [1,1] get", 0.0, one11[0, 0]);
   let mut r15: Array[f64] = Array.new();
   for i in 0..15 {
     r15.push(i as f64);
   }
   let s513 = build[f64](r15, [5, 1, 3]);
-  s.eq("stride-1 middle dim get", 14.0, match array.get(s513, [4, 0, 2]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
+  s.eq("stride-1 middle dim get", 14.0, s513[4, 0, 2]);
 
   // ------------------------------------------------ reshape and flatten --
 
@@ -216,7 +194,7 @@ fn main() -> i32 {
   // record names — one handle allocation, the cells shared (the alias
   // law carries the writes through); reshapeCopy is the independent
   // twin.
-  let b32 = match array.reshape(a23mut, [3, 2]) {
+  let mut b32 = match array.reshape(a23mut, [3, 2]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
@@ -225,37 +203,21 @@ fn main() -> i32 {
   let mut reshOk = true;
   for i in 0..3 {
     for j in 0..2 {
-      match array.get(b32, [i, j]) {
-        Ok(v) => {
-          if v != want6[i * 2 + j] {
-            reshOk = false;
-          }
-        },
-        Err(_) => {
-          reshOk = false;
-        },
+      if b32[i, j] != want6[i * 2 + j] {
+        reshOk = false;
       }
     }
   }
   s.isTrue("reshape [3,2] keeps the row-major cells", reshOk);
-  let b6 = match array.reshape(b32, [6]) {
+  let mut b6 = match array.reshape(b32, [6]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
   cellsMatch[f64](s, "reshape [6] keeps the cells", b6, want6);
   // The write through the reshaped view lands in the source's cells.
-  match array.set(b6, [0], -1.0) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("reshape view set answered Ok", false),
-  }
-  s.eq("the reshaped view's write shows in the source", -1.0, match array.get(a23mut, [0, 0]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
-  match array.set(a23mut, [0, 0], 0.0) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("restore answered Ok", false),
-  }
+  b6[0] = -1.0;
+  s.eq("the reshaped view's write shows in the source", -1.0, a23mut[0, 0]);
+  a23mut[0, 0] = 0.0;
   // The copy twin answers fresh cells in the same row-major order.
   match array.reshapeCopy(a23mut, [3, 2]) {
     Err(_) => s.isTrue("reshapeCopy answered Ok", false),
@@ -264,15 +226,8 @@ fn main() -> i32 {
       let mut rcOk = true;
       for i in 0..3 {
         for j in 0..2 {
-          match array.get(rc, [i, j]) {
-            Ok(v) => {
-              if v != want6[i * 2 + j] {
-                rcOk = false;
-              }
-            },
-            Err(_) => {
-              rcOk = false;
-            },
+          if rc[i, j] != want6[i * 2 + j] {
+            rcOk = false;
           }
         }
       }
@@ -292,15 +247,12 @@ fn main() -> i32 {
     Ok(back) => s.isTrue("reshape∘flatten round trip equal", back == c234),
     Err(_) => s.isTrue("flatten reshape answered Ok", false),
   }
-  let flat23 = match array.flatten(a23mut) {
+  let mut flat23 = match array.flatten(a23mut) {
     Ok(v) => v,
     Err(_) => return 1,
   };
   s.eq("flatten [2,3] len", 6, array.len(flat23));
-  s.eq("flatten last cell", 9.5, match array.get(flat23, [5]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
+  s.eq("flatten last cell", 9.5, flat23[5]);
   // The receiver keeps its shape (the copy law).
   s.eq("flatten leaves the receiver's rank", 2, array.rank(a23mut));
 
@@ -314,34 +266,16 @@ fn main() -> i32 {
   };
   s.eq("toArray len", 6, t.len());
   t[0] = -5.0;
-  s.eq("toArray copy is independent", 0.0, match array.get(a23mut, [0, 0]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
+  s.eq("toArray copy is independent", 0.0, a23mut[0, 0]);
 
   // clone: a write to the clone leaves the original; a write to the
   // original leaves the clone.
-  let c = a23mut.clone();
-  match array.set(c, [1, 1], 42.0) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("clone set answered Ok", false),
-  }
-  s.eq("clone write leaves the original", 4.0, match array.get(a23mut, [1, 1]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
-  s.eq("clone write lands in the clone", 42.0, match array.get(c, [1, 1]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
-  match array.set(a23mut, [0, 1], 11.0) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("original set answered Ok", false),
-  }
-  s.eq("original write leaves the clone", 1.0, match array.get(c, [0, 1]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
+  let mut c = a23mut.clone();
+  c[1, 1] = 42.0;
+  s.eq("clone write leaves the original", 4.0, a23mut[1, 1]);
+  s.eq("clone write lands in the clone", 42.0, c[1, 1]);
+  a23mut[0, 1] = 11.0;
+  s.eq("original write leaves the clone", 1.0, c[0, 1]);
 
   // ------------------------------------------------------------ equality --
 
@@ -396,35 +330,20 @@ fn main() -> i32 {
   s.eq("f32 len", 4, array.len(a32f));
   let mut a32fMut = a32f;
   let v32: f32 = 8.5;
-  match array.set(a32fMut, [1, 0], v32) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("f32 set answered Ok", false),
-  }
-  let got32: f32 = match array.get(a32fMut, [1, 0]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  };
+  a32fMut[1, 0] = v32;
+  let got32: f32 = a32fMut[1, 0];
   s.eq("f32 set then get", 8.5, got32 as f64);
   match array.reshape(a32fMut, [4]) {
     Ok(b) => {
-      let reshaped32: f32 = match array.get(b, [2]) {
-        Ok(v) => v,
-        Err(_) => 0.0,
-      };
+      let reshaped32: f32 = b[2];
       s.eq("f32 reshape row-major reads the set cell", 8.5, reshaped32 as f64);
     },
     Err(_) => s.isTrue("f32 reshape answered Ok", false),
   }
-  let cf32 = a32fMut.clone();
+  let mut cf32 = a32fMut.clone();
   let neg32: f32 = -1.0;
-  match array.set(cf32, [0, 0], neg32) {
-    Ok(_) => {},
-    Err(_) => {},
-  }
-  let orig32: f32 = match array.get(a32fMut, [0, 0]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  };
+  cf32[0, 0] = neg32;
+  let orig32: f32 = a32fMut[0, 0];
   s.eq("f32 clone independence", 1.0, orig32 as f64);
   let g32f = build[f32]([1.0, 2.0, 8.5, 4.0], [2, 2]);
   s.isTrue("f32 equal values equal", a32fMut == g32f);
@@ -438,19 +357,10 @@ fn main() -> i32 {
 
   let ai32 = build[i32]([3, 1, 4, 1], [2, 2]);
   let mut ai32Mut = ai32;
-  match array.set(ai32Mut, [0, 1], 70) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("i32 set answered Ok", false),
-  }
-  s.eq("i32 set then get", 70, match array.get(ai32Mut, [0, 1]) {
-    Ok(v) => v,
-    Err(_) => 0,
-  });
+  ai32Mut[0, 1] = 70;
+  s.eq("i32 set then get", 70, ai32Mut[0, 1]);
   match array.reshape(ai32Mut, [4]) {
-    Ok(b) => s.eq("i32 reshape row-major", 1, match array.get(b, [3]) {
-      Ok(v) => v,
-      Err(_) => 0,
-    }),
+    Ok(b) => s.eq("i32 reshape row-major", 1, b[3]),
     Err(_) => s.isTrue("i32 reshape answered Ok", false),
   }
   let bi32 = build[i32]([3, 70, 4, 1], [2, 2]);
@@ -463,35 +373,17 @@ fn main() -> i32 {
 
   let ai64 = build[i64]([1, 2, 3, 4, 5, 6, 7, 8], [2, 2, 2]);
   let mut ai64Mut = ai64;
-  match array.set(ai64Mut, [1, 0, 1], -9) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("i64 set answered Ok", false),
-  }
-  let setCell: i64 = match array.get(ai64Mut, [1, 0, 1]) {
-    Ok(v) => v,
-    Err(_) => 0,
-  };
+  ai64Mut[1, 0, 1] = -9;
+  let setCell: i64 = ai64Mut[1, 0, 1];
   s.eq("i64 set then get", 0 - 9i64, setCell);
   // The wide cell the law names: 2147483648 is beyond i32.
   let wide: i64 = 2147483648;
-  match array.set(ai64Mut, [0, 0, 0], wide) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("i64 wide set answered Ok", false),
-  }
-  let wideCell: i64 = match array.get(ai64Mut, [0, 0, 0]) {
-    Ok(v) => v,
-    Err(_) => 0,
-  };
+  ai64Mut[0, 0, 0] = wide;
+  let wideCell: i64 = ai64Mut[0, 0, 0];
   s.eq("i64 holds the wide cell", 2147483648i64, wideCell);
-  let ci64 = ai64Mut.clone();
-  match array.set(ci64, [0, 1, 0], 0) {
-    Ok(_) => {},
-    Err(_) => {},
-  }
-  let cloneCell: i64 = match array.get(ai64Mut, [0, 1, 0]) {
-    Ok(v) => v,
-    Err(_) => 0,
-  };
+  let mut ci64 = ai64Mut.clone();
+  ci64[0, 1, 0] = 0;
+  let cloneCell: i64 = ai64Mut[0, 1, 0];
   s.eq("i64 clone independence", 3i64, cloneCell);
   let bi64 = build[i64]([2147483648, 2, 3, 4, 5, -9, 7, 8], [2, 2, 2]);
   s.isTrue("i64 equal values equal", ai64Mut == bi64);
@@ -500,6 +392,452 @@ fn main() -> i32 {
     Err(_) => return 1,
   };
   s.eq("i64 display", "[0, 0]", array.display(si64));
+
+  // -------------------------------------- the cell/store introspection --
+
+  // The store-slot reads: the protocol's own row law named once per row —
+  // one slot per cell on every whole-cell store, two on the packed narrow
+  // integers — and a run of n cells riding n slots each. The widths ride
+  // the row's own WIDTH.
+  s.eq("slotWidth f64", 1, array.slotWidth[f64]());
+  s.eq("slotWidth f32", 1, array.slotWidth[f32]());
+  s.eq("slotWidth i16", 2, array.slotWidth[i16]());
+  s.eq("slotWidth u16", 2, array.slotWidth[u16]());
+  s.eq("slotWidth byte", 1, array.slotWidth[byte]());
+  s.eq("slotWidth i32", 1, array.slotWidth[i32]());
+  s.eq("slotWidth bool", 1, array.slotWidth[bool]());
+  s.eq("slotWidth f16", 1, array.slotWidth[f16]());
+  s.eq("runSlots f64", 5, array.runSlots[f64](5));
+  s.eq("runSlots i16", 10, array.runSlots[i16](5));
+  s.eq("runSlots byte empty", 0, array.runSlots[byte](0));
+  let wA = match array.zeros[f64]([2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let wI = match array.zeros[i16]([2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth f64", 8, array.cellWidth[f64](wA));
+  s.eq("cellWidth i16", 2, array.cellWidth[i16](wI));
+  let wB = match array.maskFromBytes(Array.new(6, 1), [2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth bool", 1, array.cellWidth[bool](wB));
+  let wW = match array.zeros[complex.Complex128]([2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("cellWidth complex128", 16, array.cellWidth[complex.Complex128](wW));
+  // cellTotal: the shape's row-major product, read off the handle's own
+  // tables — the views answer their window, a rank-0 handle one, an
+  // empty axis zero, and the product takes no part in the strides.
+  s.eq("cellTotal of the whole", 6, array.cellTotal(wA));
+  s.eq("cellTotal of the transpose view", 6, array.cellTotal(array.transpose(wA)));
+  s.eq("len is cellTotal", array.len(wA), array.cellTotal(wA));
+  let wRow = match array.row(wA, 1) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("cellTotal of a row view", 3, array.cellTotal(wRow));
+  let wZero = match array.zeros[f64]([]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("cellTotal of a rank-0 handle", 1, array.cellTotal(wZero));
+  let wEmpty = match array.zeros[f64]([0, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("cellTotal of an empty axis", 0, array.cellTotal(wEmpty));
+  // sameShape: the elementwise shape gate — rank then every dimension,
+  // the strides and the rows taking no part, and the gate answers across
+  // two rows of the dtype table.
+  let wSameI = match array.zeros[i32]([2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.isTrue("sameShape across the rows", array.sameShape(wA, wSameI));
+  s.isTrue("sameShape with itself", array.sameShape(wA, wA));
+  s.isTrue("sameShape refuses a rank difference", !array.sameShape(wA, wZero));
+  let wThree = match array.zeros[f64]([2, 3, 1]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.isTrue("sameShape refuses a rank-3", !array.sameShape(wA, wThree));
+  let wWide = match array.zeros[f64]([3, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.isTrue("sameShape refuses a swapped shape", !array.sameShape(wA, wWide));
+  let wEmptyI = match array.zeros[i16]([0, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.isTrue("sameShape over the empty shapes", array.sameShape(wEmpty, wEmptyI));
+
+  // ------------------------------------------ the fallback read family --
+
+  // The typed pair's fallback voice: the element where tryGet answers
+  // Some, the fallback where it answers None — the negative law
+  // (-1 the last cell along the axis) riding every arity, and the wrong
+  // rank answering None, never the trap.
+  let r1 = build[i32]([7, 8, 9], [3]);
+  s.eq("getOr1 hit", 7, array.getOr1(r1, 0, 0 - 1));
+  s.eq("getOr1 negative", 9, array.getOr1(r1, 0 - 1, 0 - 1));
+  s.eq("getOr1 miss", 0 - 1, array.getOr1(r1, 3, 0 - 1));
+  let r2 = build[i32]([0, 1, 2, 3, 4, 5], [2, 3]);
+  s.eq("getOr2 hit", 5, array.getOr2(r2, 1, 2, 0 - 1));
+  s.eq("getOr2 negatives", 4, array.getOr2(r2, 0 - 1, 0 - 2, 0 - 1));
+  s.eq("getOr2 miss", 0 - 1, array.getOr2(r2, 2, 0, 0 - 1));
+  s.eq("getOr2 rank miss", 0 - 1, array.getOr2(r1, 0, 0, 0 - 1));
+  let r3 = build[i32]([0, 1, 2, 3, 4, 5, 6, 7], [2, 2, 2]);
+  s.eq("getOr3 hit", 7, array.getOr3(r3, 1, 1, 1, 0 - 1));
+  s.eq("getOr3 negative", 3, array.getOr3(r3, 0, 0 - 1, 1, 0 - 1));
+  s.eq("getOr3 miss", 0 - 1, array.getOr3(r3, 0, 2, 0, 0 - 1));
+  let r4 = build[i32](
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
+    [2, 3, 2, 2],
+  );
+  s.eq("getOr4 hit", 22, array.getOr4(r4, 1, 2, 1, 0, 0 - 1));
+  s.eq("getOr4 negative", 20, array.getOr4(r4, 1, 0 - 1, 0, 0, 0 - 1));
+  s.eq("getOr4 miss", 0 - 1, array.getOr4(r4, 0, 0, 0, 2, 0 - 1));
+  match array.tryGet4(r4, 1, 2, 1, 0) {
+    Some(v) => s.eq("tryGet4 hit", 22, v),
+    None => s.isTrue("tryGet4 hit answered Some", false),
+  }
+  match array.tryGet4(r4, 0, 0, 0, 2) {
+    None => s.isTrue("tryGet4 miss answers None", true),
+    Some(_) => s.isTrue("tryGet4 miss answered Some", false),
+  }
+  match array.tryGet4(r4, 2, 0, 0, 0) {
+    None => s.isTrue("tryGet4 out of range answers None", true),
+    Some(_) => s.isTrue("tryGet4 out of range answered Some", false),
+  }
+  match array.tryGet4(r2, 0, 0, 0, 0) {
+    None => s.isTrue("tryGet4 over a rank-2 answers None", true),
+    Some(_) => s.isTrue("tryGet4 over a rank-2 answered Some", false),
+  }
+  match array.tryGet4(r4, 1, 0 - 1, 0, 0) {
+    Some(v) => s.eq("tryGet4 negative", 20, v),
+    None => s.isTrue("tryGet4 negative answered Some", false),
+  }
+
+  // ---------------------------------------------------- the axis walk --
+
+  // axisIter: the views along one axis, the axis dropped and the rest
+  // keeping their order; the offset moves by the axis's own stride. A
+  // bad axis (past the end, or past the far end under the negative law)
+  // refuses naming the axis as written.
+  let aw = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [3, 2]);
+  let mut it0 = match array.axisIter(aw, 0) {
+    Ok(x) => x,
+    Err(e) => {
+      s.isTrue("axisIter 0 answered Ok (${storage.errText(e)})", false);
+      return s.exitCode();
+    },
+  };
+  {
+    let mut k = 0;
+    let mut rowsOk = true;
+    let mut walking = true;
+    let mut endedNone = false;
+    let want = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+    while walking {
+      match it0.next() {
+        Some(v) => {
+          if array.rank(v) != 1 || array.cellTotal(v) != 2 {
+            rowsOk = false;
+          }
+          let xs = match array.toArray(v) {
+            Ok(t) => t,
+            Err(_) => return 1,
+          };
+          if xs.len() != 2 || xs[0] != want[k * 2] || xs[1] != want[k * 2 + 1] {
+            rowsOk = false;
+          }
+          k += 1;
+        },
+        None => {
+          endedNone = true;
+          walking = false;
+        },
+      }
+    }
+    s.eq("the axis-0 walk visits the three rows", 3, k);
+    s.isTrue("the axis-0 walk answers the rows in order, ending in None", rowsOk && endedNone);
+  }
+  // The `for` spelling walks the same views: every iterator type answers
+  // `for`, the axis views riding the loop variable whole.
+  {
+    let mut itFor = match array.axisIter(aw, 0) {
+      Ok(x) => x,
+      Err(_) => return s.exitCode(),
+    };
+    let mut k = 0;
+    let mut ok = true;
+    for v in itFor {
+      let xs = match array.toArray(v) {
+        Ok(t) => t,
+        Err(_) => return 1,
+      };
+      if xs.len() != 2 {
+        ok = false;
+      }
+      k += 1;
+    }
+    s.eq("the for spelling walks the axis views", 3, k);
+    s.isTrue("the for-walked axis views answer their cells", ok);
+  }
+  let mut it1 = match array.axisIter(aw, 1) {
+    Ok(x) => x,
+    Err(_) => {
+      s.isTrue("axisIter 1 answered Ok", false);
+      return s.exitCode();
+    },
+  };
+  {
+    let mut k = 0;
+    let mut cols = 0.0;
+    let mut shapeOk = true;
+    let mut walking = true;
+    while walking {
+      match it1.next() {
+        Some(v) => {
+          if array.rank(v) != 1 || array.cellTotal(v) != 3 {
+            shapeOk = false;
+          }
+          let xs = match array.toArray(v) {
+            Ok(t) => t,
+            Err(_) => return 1,
+          };
+          cols += xs[0] + xs[1] + xs[2];
+          k += 1;
+        },
+        None => {
+          walking = false;
+        },
+      }
+    }
+    s.eq("the axis-1 walk visits the two columns", 2, k);
+    s.isTrue("the axis-1 view keeps the rest and answers the columns", shapeOk && cols == 21.0);
+  }
+  // The negative axis names the last one.
+  let mut itN = match array.axisIter(aw, 0 - 1) {
+    Ok(x) => x,
+    Err(_) => {
+      s.isTrue("axisIter -1 answered Ok", false);
+      return s.exitCode();
+    },
+  };
+  {
+    let mut k = 0;
+    let mut walking = true;
+    while walking {
+      match itN.next() {
+        Some(_) => {
+          k += 1;
+        },
+        None => {
+          walking = false;
+        },
+      }
+    }
+    s.eq("the negative axis walks the columns", 2, k);
+  }
+  match array.axisIter(aw, 2) {
+    Err(e) => match e {
+      storage.NdError.BadAxis(axis) => s.eq("axisIter past the end refuses naming it", 2, axis),
+      _ => s.isTrue("axisIter past the end: wrong variant", false),
+    },
+    Ok(_) => s.isTrue("axisIter past the end answered Ok", false),
+  }
+  match array.axisIter(aw, 0 - 3) {
+    Err(e) => match e {
+      storage.NdError.BadAxis(axis) => s.eq("axisIter past the far end refuses naming it", 0 - 3, axis),
+      _ => s.isTrue("axisIter past the far end: wrong variant", false),
+    },
+    Ok(_) => s.isTrue("axisIter past the far end answered Ok", false),
+  }
+  // The walk rides a strided view's own tables: the transposed handle's
+  // axis 0 walks its rows through the transposed strides.
+  let awT = array.transpose(aw);
+  let mut itT = match array.axisIter(awT, 0) {
+    Ok(x) => x,
+    Err(_) => {
+      s.isTrue("axisIter over the transpose answered Ok", false);
+      return s.exitCode();
+    },
+  };
+  {
+    let mut k = 0;
+    let mut colsOk = true;
+    let mut walking = true;
+    let want = [1.0, 3.0, 5.0, 2.0, 4.0, 6.0];
+    while walking {
+      match itT.next() {
+        Some(v) => {
+          let xs = match array.toArray(v) {
+            Ok(t) => t,
+            Err(_) => return 1,
+          };
+          if xs.len() != 3 || xs[0] != want[k * 3] || xs[1] != want[k * 3 + 1] ||
+            xs[2] != want[k * 3 + 2] {
+            colsOk = false;
+          }
+          k += 1;
+        },
+        None => {
+          walking = false;
+        },
+      }
+    }
+    s.eq("the transposed walk visits the two rows", 2, k);
+    s.isTrue("the transposed walk answers the columns", colsOk);
+  }
+
+  // -------------------------------------------------- the range slice --
+
+  // sliceRanges: one range per axis, the range law's own endpoints. The
+  // step rides per axis (the strides multiply), a negative step walks
+  // the axis reversed with its own first cell at the twin's top index,
+  // the inclusive end is visited, and a fresh handle comes back sharing
+  // the cells.
+  let sm = build[f64]([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0], [4, 3]);
+  match array.sliceRanges(sm, [0..4, 0..3]) {
+    Ok(v) => cellsMatch(s, "the whole-range slice answers the whole", v, [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0]),
+    Err(_) => s.isTrue("the whole-range slice refused", false),
+  }
+  match array.sliceRanges(sm, [(0..4).step(2), 0..3]) {
+    Ok(v) => {
+      shapeIs(s, "the stepped slice shape", array.shape(v), [2, 3]);
+      cellsMatch(s, "the stepped slice rows 0 and 2", v, [0.0, 1.0, 2.0, 6.0, 7.0, 8.0]);
+    },
+    Err(_) => s.isTrue("the stepped slice refused", false),
+  }
+  match array.sliceRanges(sm, [0..4, (0..3).step(2)]) {
+    Ok(v) => {
+      shapeIs(s, "the column-step slice shape", array.shape(v), [4, 2]);
+      cellsMatch(
+        s,
+        "the column-step slice cols 0 and 2",
+        v,
+        [0.0, 2.0, 3.0, 5.0, 6.0, 8.0, 9.0, 11.0],
+      );
+    },
+    Err(_) => s.isTrue("the column-step slice refused", false),
+  }
+  // The descending walk: the twin's indices reversed, the view's first
+  // cell at the top index.
+  match array.sliceRanges(sm, [0..4, (0..3).rev()]) {
+    Ok(v) => {
+      shapeIs(s, "the reversed slice shape", array.shape(v), [4, 3]);
+      cellsMatch(
+        s,
+        "the reversed slice walks the columns descending",
+        v,
+        [2.0, 1.0, 0.0, 5.0, 4.0, 3.0, 8.0, 7.0, 6.0, 11.0, 10.0, 9.0],
+      );
+    },
+    Err(_) => s.isTrue("the reversed slice refused", false),
+  }
+  // The inclusive end is visited; the negative start counts from the far
+  // end; a range with unset endpoints rides the axis's own bounds.
+  match array.sliceRanges(sm, [1..=2, 0..3]) {
+    Ok(v) => {
+      shapeIs(s, "the inclusive slice shape", array.shape(v), [2, 3]);
+      cellsMatch(s, "the inclusive slice rows 1 and 2", v, [3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
+    },
+    Err(_) => s.isTrue("the inclusive slice refused", false),
+  }
+  match array.sliceRanges(sm, [-2..4, 0..3]) {
+    Ok(v) => cellsMatch(s, "the negative-start slice rows 2 and 3", v, [6.0, 7.0, 8.0, 9.0, 10.0, 11.0]),
+    Err(_) => s.isTrue("the negative-start slice refused", false),
+  }
+  match array.sliceRanges(sm, [Range { start: 0, end: 0, step: 1, flags: 0 }, 0..3]) {
+    Ok(v) => cellsMatch(s, "the unset-endpoint slice rides the axis bounds", v, [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0]),
+    Err(_) => s.isTrue("the unset-endpoint slice refused", false),
+  }
+  // The refusals: a zero step is order-dependent and refuses naming the
+  // axis (the zero spelled through a call, the literal refusing at
+  // compile time), a foreign range list refuses the rank, a range off
+  // the axis refuses naming the axis.
+  match array.sliceRanges(sm, [(0..3).step(zeroI()), 0..3]) {
+    Err(e) => match e {
+      storage.NdError.ZeroStrideWrite(axis) => s.eq("the zero-step slice refuses naming the axis", 0, axis),
+      _ => s.isTrue("the zero-step slice: wrong variant", false),
+    },
+    Ok(_) => s.isTrue("the zero-step slice answered Ok", false),
+  }
+  match array.sliceRanges(sm, [0..4]) {
+    Err(e) => match e {
+      storage.NdError.RankMismatch(want, got) => {
+        s.eq("the short range list refuses the rank", 2, want);
+        s.eq("the short range list got", 1, got);
+      },
+      _ => s.isTrue("the short range list: wrong variant", false),
+    },
+    Ok(_) => s.isTrue("the short range list answered Ok", false),
+  }
+  match array.sliceRanges(sm, [0..9, 0..3]) {
+    Err(e) => match e {
+      storage.NdError.OutOfBounds(axis, _, _) => s.eq("the off-axis range refuses naming the axis", 0, axis),
+      _ => s.isTrue("the off-axis range: wrong variant", false),
+    },
+    Ok(_) => s.isTrue("the off-axis range answered Ok", false),
+  }
+
+  // The bracket spellings of the same views: the range-list door the
+  // Slice-position law resolves (`sm[0..4, 0..3]` through the `Index`
+  // impl's `Array[Range]` overload), answering what `sliceRanges` answers
+  // — same shapes, same cells; the refusals ride the trapping voice, so
+  // the pins here are the answering shapes.
+  {
+    let brAll = sm[0..4, 0..3];
+    cellsMatch(
+      s,
+      "the bracket whole-range slice answers the whole",
+      brAll,
+      [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0],
+    );
+    let brStep = sm[(0..4).step(2), 0..3];
+    shapeIs(s, "the bracket stepped slice shape", array.shape(brStep), [2, 3]);
+    cellsMatch(s, "the bracket stepped slice rows 0 and 2", brStep, [0.0, 1.0, 2.0, 6.0, 7.0, 8.0]);
+    let brCols = sm[0..4, (0..3).step(2)];
+    shapeIs(s, "the bracket column-step slice shape", array.shape(brCols), [4, 2]);
+    cellsMatch(
+      s,
+      "the bracket column-step slice cols 0 and 2",
+      brCols,
+      [0.0, 2.0, 3.0, 5.0, 6.0, 8.0, 9.0, 11.0],
+    );
+    let brRev = sm[0..4, (0..3).rev()];
+    shapeIs(s, "the bracket reversed slice shape", array.shape(brRev), [4, 3]);
+    cellsMatch(
+      s,
+      "the bracket reversed slice walks the columns descending",
+      brRev,
+      [2.0, 1.0, 0.0, 5.0, 4.0, 3.0, 8.0, 7.0, 6.0, 11.0, 10.0, 9.0],
+    );
+    let brInc = sm[1..=2, 0..3];
+    shapeIs(s, "the bracket inclusive slice shape", array.shape(brInc), [2, 3]);
+    cellsMatch(
+      s,
+      "the bracket inclusive slice rows 1 and 2",
+      brInc,
+      [3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+    );
+    let brNeg = sm[-2..4, 0..3];
+    cellsMatch(
+      s,
+      "the bracket negative-start slice rows 2 and 3",
+      brNeg,
+      [6.0, 7.0, 8.0, 9.0, 10.0, 11.0],
+    );
+    let brBound = [0..4, 0..3];
+    s.isTrue("the bracket bound-list spelling answers the same view", sm[brBound] == brAll);
+  }
 
   // ------------------------------------------------- the allocation pin --
 

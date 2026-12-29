@@ -22,15 +22,15 @@ unit named beside it. Every path named below is a file in the tree.
 | `collections/pqueue` | `packages/std/tests/pqueue_api.rho` | `tests/std-docs/collections.test.rho` |
 | `collections/bitset` | `packages/std/tests/bitset_api.rho` | `tests/std-docs/collections.test.rho` |
 | `collections/lru` | `packages/std/tests/lru_api.rho` | `tests/std-docs/services.test.rho` |
-| `binary/io` | `packages/std/tests/codec_hostile.rho`, `packages/std/tests/codec_wire.rho`, `packages/std/tests/io_api.rho`, `packages/std/tests/protocol_api.rho`, `packages/std/tests/serial_api.rho`, `packages/std/tests/serial_frame.rho`, `packages/std/tests/webcodecs_api.rho` | `tests/std-docs/codec.test.rho`, `tests/std-docs/media.test.rho` |
-| `binary/codec` | `packages/std/tests/codec_hostile.rho`, `packages/std/tests/codec_wire.rho`, `packages/std/tests/protocol_api.rho`, `packages/std/tests/serial_api.rho`, `packages/std/tests/serial_frame.rho`, `packages/std/tests/webcodecs_api.rho` | `tests/std-docs/codec.test.rho`, `tests/std-docs/media.test.rho` |
-| `binary/protocol` | `packages/std/tests/protocol_api.rho` | — |
+| `binary/io` | `packages/std/tests/codec_errors.rho`, `packages/std/tests/codec_hostile.rho`, `packages/std/tests/codec_wire.rho`, `packages/std/tests/io_api.rho`, `packages/std/tests/protocol_api.rho`, `packages/std/tests/serial_api.rho`, `packages/std/tests/serial_frame.rho`, `packages/std/tests/webcodecs_api.rho` | `tests/std-docs/codec.test.rho`, `tests/std-docs/media.test.rho` |
+| `binary/codec` | `packages/std/tests/codec_errors.rho`, `packages/std/tests/codec_hostile.rho`, `packages/std/tests/codec_wire.rho`, `packages/std/tests/protocol_api.rho`, `packages/std/tests/serial_api.rho`, `packages/std/tests/serial_frame.rho`, `packages/std/tests/webcodecs_api.rho` | `tests/std-docs/codec.test.rho`, `tests/std-docs/media.test.rho` |
+| `binary/protocol` | `packages/std/tests/codec_errors.rho`, `packages/std/tests/protocol_api.rho` | — |
 | `binary/inflate` | `packages/std/tests/deflate_api.rho`, `packages/std/tests/deflate_scale.rho`, `packages/std/tests/image_api.rho`, `packages/std/tests/inflate_api.rho`, `packages/std/tests/inflate_big.rho`, `packages/std/tests/inflate_dynerr.rho`, `packages/std/tests/inflate_stored.rho`, `packages/std/tests/props_inflate.rho` | `tests/std-docs/codec.test.rho` |
 | `crypto/crypto` | `packages/std/tests/crypto_vectors.rho` | `tests/std-docs/crypto.test.rho` |
 | `decimal/decimal` | `packages/std/tests/decimal.rho` | `tests/std-docs/numeric.test.rho` |
 | `csv/csv` | `packages/std/tests/csv_api.rho`, `packages/std/tests/malformed_api.rho` | `tests/std-docs/codec.test.rho` |
 | `ini/ini` | `packages/std/tests/ini_api.rho`, `packages/std/tests/malformed_api.rho` | `tests/std-docs/codec.test.rho` |
-| `xml/xml` | `packages/std/tests/xml_api.rho`, `packages/std/tests/xml_hostile.rho` | `tests/std-docs/services.test.rho` |
+| `xml/xml` | `packages/std/tests/xml_api.rho`, `packages/std/tests/xml_hostile.rho`, `packages/std/tests/xml_iter.rho` | `tests/std-docs/services.test.rho` |
 | `graphics/image` | `packages/std/tests/design_api.rho`, `packages/std/tests/font_api.rho`, `packages/std/tests/geom_api.rho`, `packages/std/tests/image_api.rho`, `packages/std/tests/image_resample_api.rho`, `packages/std/tests/image_scale_api.rho`, `packages/std/tests/image_tone_api.rho`, `packages/std/tests/svg_api.rho`, `packages/std/tests/yuv_simd_api.rho` | `tests/std-docs/media.test.rho` |
 | `graphics/geom` | `packages/std/tests/design_api.rho`, `packages/std/tests/font_api.rho`, `packages/std/tests/geom_api.rho`, `packages/std/tests/svg_api.rho`, `packages/std/tests/tex_api.rho` | `tests/std-docs/graphics.test.rho`, `tests/std-docs/media.test.rho` |
 | `graphics/linalg` | `packages/std/tests/gfx_cpu_api.rho`, `packages/std/tests/linalg.rho` | `tests/std-docs/numeric.test.rho` |
@@ -74,12 +74,12 @@ unit named beside it. Every path named below is a file in the tree.
 | `kernels/convolve` | `tests/kernels/surface.test.rho` | — |
 | `kernels/quant` | `tests/kernels/surface.test.rho` | — |
 | `kernels/mixed` | `tests/kernels/surface.test.rho` | — |
-| `ndarray/core` | `tests/ndarray/core.test.rho` (through the dense faces) | — |
-| `ndarray/dense` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/core.test.rho`, `tests/ndarray/errors.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/linalg.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/views.test.rho` | — |
-| `ndarray/densef32` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/core.test.rho`, `tests/ndarray/errors.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/linalg.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/views.test.rho` | — |
-| `ndarray/densei32` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/core.test.rho`, `tests/ndarray/errors.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/linalg.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/views.test.rho` | — |
-| `ndarray/densei64` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/core.test.rho`, `tests/ndarray/errors.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/linalg.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/views.test.rho` | — |
-| `ndarray/storage` | `tests/ndarray/handle.test.rho` | — |
-| `ndarray/array` | `tests/ndarray/handle.test.rho` | — |
-| `ndarray/linalg` | `tests/ndarray/linalg-solve.test.rho`, `tests/ndarray/linalg-factor.test.rho`, `tests/ndarray/linalg-derived.test.rho` | — |
+| `kernels/cmath` | `tests/kernels/cmath.test.rho` | — |
+| `ndarray/storage` | `tests/ndarray/error-codes.test.rho`, `tests/ndarray/handle.test.rho` | — |
+| `ndarray/array` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/constructors.test.rho`, `tests/ndarray/core.test.rho`, `tests/ndarray/errors.test.rho`, `tests/ndarray/handle.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/linalg.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/shape-ops.test.rho`, `tests/ndarray/views.test.rho` | — |
+| `ndarray/numeric` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/complex.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/masks.test.rho`, `tests/ndarray/numeric.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/sort-axis.test.rho` | — |
+| `ndarray/anyarray` | `tests/ndarray/anyarray.test.rho`, `tests/ndarray/complex.test.rho`, `tests/ndarray/numeric.test.rho`, `tests/ndarray/rows.test.rho` | — |
+| `ndarray/fft` | `tests/ndarray/fft.test.rho` | — |
+| `ndarray/linrow` | `tests/ndarray/linalg-solve.test.rho`, `tests/ndarray/linalg-factor.test.rho`, `tests/ndarray/linalg-derived.test.rho`, `tests/ndarray/linalg-complex.test.rho` (the rows ride the generic bodies) | — |
+| `ndarray/linalggeneric` | `tests/ndarray/linalg-solve.test.rho`, `tests/ndarray/linalg-factor.test.rho`, `tests/ndarray/linalg-derived.test.rho`, `tests/ndarray/linalg-complex.test.rho`, `tests/ndarray/linalg-engines.test.rho` | — |
 | `tensors/tensors` | `tests/tensors/doors.test.rho`, `tests/tensors/hostile.test.rho`, `tests/tensors/versions.test.rho` | — |

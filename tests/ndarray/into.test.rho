@@ -145,11 +145,11 @@ fn main() -> i32 {
 
   // ------------------------------------------------------ the alias law --
 
-  // out may be either multiplicand — the fused form's first pass is the
-  // same-index elementwise walk, each cell read before its write — and
-  // the separate `c` lands whole; out-as-c under the two-pass form
-  // answers the product doubled (the second pass reads what the first
-  // wrote), the two-pass law pinned exact.
+  // out may be either multiplicand — the pass is the same-index
+  // elementwise walk, each cell read before its write — and out-as-c
+  // takes the fused scalar pass (the sameBuffer gate), the add's own
+  // cells read before the write lands: every aliased spelling answers
+  // the disjoint form's array exactly.
   let ones = match array.filled[f64](1.0, [2, 3]) {
     Ok(x) => x,
     Err(_) => return 1,
@@ -169,13 +169,13 @@ fn main() -> i32 {
     Err(_) => return 1,
   };
   match numeric.mulAddInto(asC, a, b, asC) {
-    Ok(_) => cellsMatch[f64](s, "mulAddInto out as c doubles the product", asC, [4.0, 24.0, 40.0, 28.0, 144.0, 100.0]),
+    Ok(_) => cellsMatch[f64](s, "mulAddInto out as c answers the disjoint array", asC, [3.0, 13.0, 21.0, 15.0, 73.0, 51.0]),
     Err(_) => s.isTrue("mulAddInto out-as-c answered Ok", false),
   }
-  // One cell, one array, all three roles: the two-pass law again.
+  // One cell, one array, all three roles: the fused pass again.
   let solo = build[f64]([2.0], [1]);
   match numeric.mulAddInto(solo, solo, solo, solo) {
-    Ok(_) => cellsMatch[f64](s, "mulAddInto all three the same", solo, [8.0]),
+    Ok(_) => cellsMatch[f64](s, "mulAddInto all three the same", solo, [6.0]),
     Err(_) => s.isTrue("mulAddInto solo answered Ok", false),
   }
   // The in-place add: a += b through the same three-array form.
@@ -422,7 +422,7 @@ fn main() -> i32 {
     Err(_) => return 1,
   };
   match numeric.mulAddInto(c32, a32, b32, c32) {
-    Ok(_) => cellsMatch[f32](s, "f32 mulAddInto out as c doubles the product", c32, [4.0, 24.0, 40.0, 28.0]),
+    Ok(_) => cellsMatch[f32](s, "f32 mulAddInto out as c answers the disjoint array", c32, [3.0, 13.0, 21.0, 15.0]),
     Err(_) => s.isTrue("f32 mulAddInto answered Ok", false),
   }
   match numeric.mulScalarInto(a32, a32, 2.0) {
@@ -501,10 +501,10 @@ fn main() -> i32 {
   cellsMatch[i32](s, "i32 refused divScalarInto wrote nothing", outSentI, [50, 51, 52, 53]);
   // The inputs read their originals through the whole battery.
   cellsMatch[i32](s, "i32 battery left a", ai, [7, -5, 9, 3]);
-  // The alias idiom at i32: the out-as-c two-pass law.
+  // The alias idiom at i32: the out-as-c fused pass.
   let cI = build[i32]([1, 2, 3, 4], [2, 2]);
   match numeric.mulAddInto(cI, ai, bi, cI) {
-    Ok(_) => cellsMatch[i32](s, "i32 mulAddInto out as c doubles the product", cI, [28, -20, -54, 24]),
+    Ok(_) => cellsMatch[i32](s, "i32 mulAddInto out as c answers the disjoint array", cI, [15, -8, -24, 16]),
     Err(_) => s.isTrue("i32 mulAddInto answered Ok", false),
   }
   match numeric.mulScalarInto(ai, ai, -3) {
@@ -560,7 +560,7 @@ fn main() -> i32 {
     Err(_) => return 1,
   };
   match numeric.mulAddInto(cW, aw, bw, cW) {
-    Ok(_) => cellsMatch[i64](s, "i64 mulAddInto out as c doubles the product", cW, [17179869184, -12, -98, -2]),
+    Ok(_) => cellsMatch[i64](s, "i64 mulAddInto out as c answers the disjoint array", cW, [8589934593, -5, -48, 0]),
     Err(_) => s.isTrue("i64 mulAddInto answered Ok", false),
   }
   match numeric.mulScalarInto(outW, aw, -1) {

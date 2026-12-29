@@ -157,7 +157,7 @@ export const SYNTAX_INVENTORY = [
   {
     file: "range-values.rho",
     group: "flow",
-    spellings: ["0..5", "0..=5", "r.step(2)", "r.rev()", "r.len()", "xs[r]"],
+    spellings: ["0..5", "0..=5", "r.step(2)", "r.rev()", "r.len()", "xs[r]", "g[0..2]", "g[0..4, 0..3]"],
     spec: ["range value", "sizeOf(Range) == 16", "positive twin", "resolvable without an import"],
     readme: [],
     sections: ["Ranges"],
@@ -569,7 +569,7 @@ export const SYNTAX_INVENTORY = [
   {
     file: "ext-methods.rho",
     group: "composite",
-    spellings: ["ext[T] Seq[T] { }", "ext Pt { }"],
+    spellings: ["ext[T] Seq[T] { }", "ext Pt { }", "ext[T] Array[T] { }", "ext Bytes { }"],
     spec: ["extension methods", "ext[T] List[T]", "the orphan rule", "specialization belongs to the inherent impls"],
     readme: [],
     sections: ["Extension methods", "Impl ownership and extension methods"],

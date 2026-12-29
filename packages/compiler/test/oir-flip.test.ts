@@ -1,0 +1,88 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { compile } from "../src/index.js";
+import { buildPipeline, pipelineConfigOf, PIPELINE_PASSES } from "../src/pipeline.js";
+
+/**
+ * The flip's removed-surface pins (spec/internals/optimization-ir.md,
+ * the flip decision): the optimizer's engine configuration is GONE, not
+ * defaulted. `optPipeline` was internal configuration of the pass
+ * manager during the gated migration — never a CLI flag, never a
+ * manifest key, never an environment variable — and after the flip
+ * there is one pipeline, so the field, its override-bag entry and its
+ * "oir" value leave the surface entirely. These pins refuse each
+ * spelling a caller might still reach for:
+ *
+ * - the seven legacy pass names resolve to no descriptor (the
+ *   substrate steps are the pipeline's only constprop, bounds, hoist,
+ *   strength, unroll, LCG rewrite and vectorizer);
+ * - the override bag carries no engine key (a `switches` spelling is a
+ *   TS-level type error and an inert runtime key);
+ * - the compile options carry no engine field — a caller passing one
+ *   (a stale lab script, a JS caller TS cannot check) compiles
+ *   IDENTICALLY to one that does not, which is the refusal that
+ *   matters: the key selects nothing;
+ * - `--opt none` never changed: the scalar oracle's bytes are exactly
+ *   the lowering-plus-RC module both engines were debugged against.
+ */
+
+describe("the flip's removed surface", () => {
+  it("the seven legacy pass names resolve to no descriptor", () => {
+    const names = PIPELINE_PASSES.map((p) => p.name);
+    for (const legacy of ["constprop", "bounds", "lcgunroll", "vectorize", "unroll", "hoist", "strength"]) {
+      assert.equal(names.includes(legacy), false, `the legacy pass '${legacy}' is gone from the registry`);
+    }
+    // Exactly one substrate step per former legacy pass — the names the
+    // traces and remarks key on.
+    for (const moved of ["oir-constprop", "oir-bounds", "oir-hoist", "oir-strength", "oir-lcgunroll", "oir-unroll", "oir-vectorize"]) {
+      assert.equal(names.filter((n) => n === moved).length, 1, `'${moved}' appears exactly once`);
+    }
+  });
+
+  it("the resolved pipeline is engine-free: every gate reads the level, the tier and the switches", () => {
+    const names = (cfg: ReturnType<typeof pipelineConfigOf>) => buildPipeline(cfg).map((p) => p.name);
+    const speed = names(pipelineConfigOf({ opt: "speed" }));
+    // The engine spellings an old caller might pass are inert keys, so
+    // both resolutions are identical.
+    const withStaleKey = names(pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } as never }));
+    assert.deepEqual(withStaleKey, speed, "a stale engine spelling in the override bag selects nothing");
+  });
+
+  it("a compile options object carrying the removed field compiles identically to one that does not", () => {
+    const source = `fn main() -> i32 {
+  let mut a: Array[f32] = Array.new(64, 1.5);
+  let mut b: Array[f32] = Array.new(64, 2.5);
+  let mut c: Array[f32] = Array.new(64, 0.0);
+  let n = a.len();
+  let mut i = 0;
+  while i < n { c.set(i, a.get(i) + b.get(i)); i += 1; }
+  print(c.get(0));
+  0
+}`;
+    const plain = compile(source, { opt: "speed" });
+    assert.equal(plain.ok, true);
+    // The stale spelling rides the object like any unknown key: TS
+    // refuses it at compile time; a JS caller gets the same bytes,
+    // because the field selects nothing anymore.
+    const stale = compile(source, { opt: "speed", optPipeline: "oir" } as never);
+    assert.equal(stale.ok, true);
+    assert.equal(Buffer.from(plain.wasm!).equals(Buffer.from(stale.wasm!)), true, "the removed field changes nothing");
+  });
+
+  it("--opt none never changed: the scalar oracle's module stands", () => {
+    const source = `fn main() -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  while i < 10 { s += i * i; i += 1; }
+  print(s);
+  0
+}`;
+    const none = compile(source, { opt: "none" });
+    assert.equal(none.ok, true);
+    // No optimizing pass ran: the folded constant the speed build
+    // prints stays computed by the loop here.
+    const names = buildPipeline(pipelineConfigOf({ opt: "none" })).map((p) => p.name);
+    assert.equal(names.includes("oir-constprop"), false);
+    assert.equal(names.includes("rc-insert"), true);
+  });
+});

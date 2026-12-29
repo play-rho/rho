@@ -44,8 +44,8 @@
 ///
 /// Prints `11.0`.
 
-import "convolve";
 import "convert";
+import "convolve";
 import "markers";
 import "matmul";
 import "ops";
@@ -76,9 +76,17 @@ import "vector";
 
 // The float rows' accessor trait: one stored cell and one stored lane
 // group read as `f32` values, one `f32` and one lane group narrowed back
-// by the row's store law. Private to this unit; the impls are thin
-// callers of the conversions unit's codecs and lane kernels.
-trait MixedFloatRow {
+// by the row's store law. The impls are thin callers of the conversions
+// unit's codecs and lane kernels; the dense array's mixed-precision
+// matmul bounds its row by this trait and rides the generic entry
+// below.
+/// The float storage rows' accessor trait: one stored cell and one
+/// stored lane group read as `f32` values, one `f32` and one lane
+/// group narrowed back by the row's store law. The impls are thin
+/// callers of the conversions unit's codecs and lane kernels; the
+/// dense array's mixed-precision matmul bounds its row by this
+/// trait and rides the generic entry below.
+pub trait MixedFloatRow {
   type Store;
   /// One stored cell at `i` read as the row's `f32` value (the row's
   /// scalar decode law).
@@ -314,7 +322,13 @@ impl MixedFloatRow for markers.F8e5m2 {
 // wide — and the largest linear offset, the negative dimensions, the
 // output coverage and the m*n overflow all answer what the generic
 // kernel answers).
-fn mixFloatExtent(rows: i32, cols: i32, ld: i32, trans: i32, cells: i32) -> Result[unit, vector.KerErr] {
+fn mixFloatExtent(
+  rows: i32,
+  cols: i32,
+  ld: i32,
+  trans: i32,
+  cells: i32,
+) -> Result[unit, vector.KerErr] {
   if trans != 0 && trans != 1 {
     return Err(vector.KerErr.ShapeMismatch(0, trans, 1));
   }
@@ -374,6 +388,29 @@ fn gemmMixedFloatInto[R: MixedFloatRow](
     mmMixedFloatTile[R](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
   }
   return Ok(());
+}
+
+/// The mixed-precision GEMM's row-generic entry: `out` (m x n, row-major
+/// at `ldc`) reads `a` (m x k) and `b` (k x n) with the generic leading
+/// dimensions and transpose flags; every product accumulates in the
+/// row's `f32` compute value and each output cell stores back once
+/// through the row's own rounding law — the accumulate-then-store law —
+/// the lane groups riding the conversions unit's decode and encode. The
+/// refusals are the generic `gemmInto`'s, step for step.
+pub fn gemmMixedInto[R: MixedFloatRow](
+  mut out: Slice[R.Store],
+  a: Slice[R.Store],
+  b: Slice[R.Store],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[unit, vector.KerErr] {
+  return gemmMixedFloatInto[R](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
 }
 
 // One tile of the float mixed multiply: `matmul.mmTileT`'s four-column
@@ -1096,7 +1133,19 @@ pub fn gemmF8e4m3(
   }
   let mut out: Array[byte] = Array.new(total, 0byte);
   {
-    match gemmMixedFloatInto[markers.F8e4m3](out[0..total], a, b, m, n, k, lda, ldb, n, transA, transB) {
+    match gemmMixedFloatInto[markers.F8e4m3](
+      out[0..total],
+      a,
+      b,
+      m,
+      n,
+      k,
+      lda,
+      ldb,
+      n,
+      transA,
+      transB,
+    ) {
       Ok(_) => {},
       Err(e) => return Err(e),
     }
@@ -1341,7 +1390,19 @@ pub fn gemmF8e5m2(
   }
   let mut out: Array[byte] = Array.new(total, 0byte);
   {
-    match gemmMixedFloatInto[markers.F8e5m2](out[0..total], a, b, m, n, k, lda, ldb, n, transA, transB) {
+    match gemmMixedFloatInto[markers.F8e5m2](
+      out[0..total],
+      a,
+      b,
+      m,
+      n,
+      k,
+      lda,
+      ldb,
+      n,
+      transA,
+      transB,
+    ) {
       Ok(_) => {},
       Err(e) => return Err(e),
     }

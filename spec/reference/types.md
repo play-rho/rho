@@ -38,7 +38,17 @@ single source of truth — is `spec/internals/diagnostics.md`.
   value the spelling denies: a literal that rounds to infinity, or a non-zero
   literal that rounds to zero, is a compile error (E0208) naming the two
   nearest representable neighbors, with `inf` and `0.0` spelled explicitly —
-  `1e999` and `1e-400` refuse, `1e308` and `1e-308` compile. Each float value carries the method surface the wasm
+  `1e999` and `1e-400` refuse, `1e308` and `1e-308` compile. Arithmetic keeps
+  the same per-operation law: every operation computes at its type's precision
+  and rounds once, so an `f32` chain rounds after each operation and never
+  computes in `f64` to round once at the end (`1.1f32 + 2.2f32` is the f32
+  ties-to-even sum, not the f64 sum rounded once). The compile-time evaluation
+  of a constant initializer answers exactly what the runtime evaluation of the
+  same expression answers, bit for bit: an initializer whose evaluation
+  produces a NaN or an infinity inlines that value at its uses, and the
+  optimizer's constant folder never folds an operation through a NaN or
+  infinity operand — the operation stays for the hardware — so a folded
+  program and its unfolded run answer the same bits. Each float value carries the method surface the wasm
   instructions spell — one WebAssembly instruction per call: `sqrt()` (correctly
   rounded; a negative input gives NaN), `abs()`, `floor()`, `ceil()`, `trunc()`,
   `nearest()` (rounds ties to even — not `Math.round`), and the two-argument `min(y)`,
@@ -108,7 +118,10 @@ free-function wrappers.
 Beneath it sits the raw tier: the untyped `V128`, whose methods carry the wasm
 mnemonic per operation (`a.f32x4Add(b)` versus `a.i32x4Add(b)`) because a
 `V128` itself carries no lane type, exactly like the wasm instructions
-underneath. Its importable wrappers (`f32x4Splat`, `f32x4ExtractLane`, the
+underneath — and carries no builtin operators for the same reason, so a
+program may define its own over raw vectors (`impl Add for V128`, the
+operator-overloading section's record; std's raw surface takes none, since no
+single family answers what `+` on an untyped vector should mean). Its importable wrappers (`f32x4Splat`, `f32x4ExtractLane`, the
 whole instruction inventory) live in `std/simd/raw` — the escape hatch for
 tuned kernels, the compiler's own probes and the instruction-coverage tests,
 not the recommended spelling of anything. The bitcast bridges

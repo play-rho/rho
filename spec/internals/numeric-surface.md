@@ -47,12 +47,10 @@ statement.
 | Not promised | The refusal-by-absence lists of the dense array, the linear algebra unit and the tensor container | — | [23](#23-what-is-not-promised) |
 | Shared memory | The arena, its lifetime and reuse law, the operations over shared addresses, the overlap law over intersecting spans, and the host's access rules — validated by the committed probe (`lab/sharedbuf-probe/`) | — | [24](#24-shared-memory) |
 
-## Decided by the owner (2026-12-28)
+## Decisions (2026-12-28)
 
-The owner answered "那就批准172" to the three approvals, and on the
-structured-SSA migration first "184 不阻断吧", then — on the evidence that a
-half migration is the one state the A/B measured as a cliff, and that it can
-be done in one go — "我感觉还是需要 SSA 吧", "如果能一次到位就更好呀". The four
+The owner approved the three surface laws as written (decisions 1-3), and
+on the same day decided the structured-SSA migration's class. The four
 laws stand as written here, and no dependent item re-opens them:
 
 1. **An index form traps out of range.** The typed path is a function.
@@ -62,15 +60,14 @@ laws stand as written here, and no dependent item re-opens them:
    `le`, `gt` and `ge`, answering `NdArray[bool]`; the operators `<`, `<=`,
    `>`, `>=`, `==` and `!=` keep the language's law for every type.
 4. The optimizer's move onto the structured-SSA substrate is **blocking**,
-   and the optimizer moves whole. The owner first classed the migration
-   included on 2026-12-28 ("184 不阻断吧"), then asked whether that leaves
-   nothing behind, then whether it can be done in one go ("我感觉还是需要
-   SSA 吧", "如果能一次到位就更好呀") — and it can: the substrate already
-   builds loops, the legacy passes it replaces are seven files, and a half
-   migration is the one state the step-2 A/B measured as a cliff. The class
-   is the release rule's own: an architecture defect whose deferral costs
-   more later is blocking now. The earlier word is recorded because it was
-   given, and superseded by this one.
+   and the optimizer moves whole. The migration was first classed
+   non-blocking on 2026-12-28; the same day's evidence superseded that
+   word — a half migration is the one state the step-2 A/B measured as a
+   cliff, the substrate already builds loops, the legacy passes it
+   replaces are seven files, and the move can be done in one go. The
+   class is the release rule's own: an architecture defect whose deferral
+   costs more later is blocking now. The earlier word is recorded because
+   it was given, and superseded by this one.
 
 ## 1 The index law
 
@@ -1268,13 +1265,22 @@ the tie and NaN laws of `argmin`/`argmax` are pinned.
 A range-parallel arm splits a fixed range per worker and runs over a
 shared buffer without copying; the off build keeps the serial arm, and so
 does every call below the arm's threshold. The thresholds, in cells, as
-the record's initial policy — each arm carries a measured threshold
+the measured record names them — each arm carries a measured threshold
 recorded under the performance system per engine, and a change lands as a
 record amendment with its measured record:
 
-- elementwise and reduction arms: **16384 cells**;
-- matmul arms: **16384 output cells**;
+- elementwise arm: **131072 cells** (the record's per-call crossing on
+  the record machine);
+- reduction arm: **98304 cells**;
+- matmul arms: **2304 output cells** (the record's crossing names the
+  row size the ladder measures — row 48 at the square shapes);
 - FFT: **16384 points**.
+
+The measured record behind the policy is `lab/results/threads-arms.json`
+(`lab/threads-arms/` is its harness): per arm, the serial / pooled /
+copying ladder per engine, the crossing named where the ladder carries
+one (the record names the ladder's shape whatever it answers), and the
+copy-free / copying / serial comparison at the record shapes.
 
 Their answers follow the blocked fixed order of section 19, so they equal
 the serial answers bit for bit at every worker count. A range-parallel
@@ -1282,9 +1288,11 @@ split gives one output range to exactly one worker, whatever its inputs.
 Below the threshold the parallel arm is never slower than the serial one.
 The thresholds exist because the copying alternative erases the second
 core: the shared-memory probe measured the copying pool at two workers
-**3.75x slower** than serial on a memory-bound saxpy while the shared
-zero-copy path ran **0.86x** of serial, and 1.59x slower against 0.91x on
-the compute-bound shape (`lab/results/sharedbuf-probe.json`) — the shared
+**4.90x slower** than serial on a memory-bound saxpy while the shared
+zero-copy path ran **0.84x** of serial, and on the compute-bound shape
+the pool's two passes amortize to break-even (0.93x, the leg's churn
+guard named it unstable that take) against the shared path's **0.76x**
+(`lab/results/sharedbuf-probe.json`) — the shared
 path is the only one that keeps the second core, and an arm without a
 measured threshold would fall back to copying exactly where copying
 loses.
@@ -1442,7 +1450,8 @@ implementation and never regenerated by the suite (each with its recorded
 hash, verified by the suite, never recomputed into the file). **The
 outside cross-check**: the plain rows are pinned against NumPy `.npy`
 version 1.0 little-endian files — committed under the tests, generated by
-a pinned script outside the tree, hashes recorded — for the rows NumPy
+the pinned script `lab/tensors-npy-gen.py` (its `--verify` mode proves
+every committed file reproduces byte for byte), hashes recorded — for the rows NumPy
 shares (the floats including `f16`, the signed and unsigned integers,
 `bool`, and the two complex rows); the pin is byte equality: the
 container's payload for the same logical tensor equals the `.npy` file's
@@ -1612,10 +1621,11 @@ documentation names it as one.
 
 **The measured record.** The probe's ratios carry the design's why: on
 the memory-bound shape (saxpy, one iteration) the serial arm is the
-baseline, the copying pool at two workers ran **3.75x slower** than
-serial, and the shared zero-copy path ran **0.86x** of serial — 0.23x of
-the pool; on the compute-bound shape (32 iterations) the pool ran 1.59x
-slower and the shared path 0.91x. The copying pool erases the second core
+baseline, the copying pool at two workers ran **4.90x slower** than
+serial, and the shared zero-copy path ran **0.84x** of serial — 0.17x of
+the pool; on the compute-bound shape (32 iterations) the pool's two
+passes amortize to break-even (0.93x, the leg's churn guard named it
+unstable that take) and the shared path ran 0.76x. The copying pool erases the second core
 for any kernel that is not compute-heavy; the shared path is the only one
 that keeps it, which is why the threads arms of section 20 run over
 shared buffers and why their thresholds exist. The ratios are

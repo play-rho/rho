@@ -16,6 +16,7 @@ import "kernels/convert";
 import "kernels/markers";
 import "kernels/protocol";
 import "kernels/quant";
+import "ndarray/anyarray";
 import "ndarray/array";
 import "ndarray/storage";
 import "std/complex";
@@ -41,10 +42,8 @@ fn handleOf[T: protocol.Cell](cells: Array[T.Store], shape: Array[i32]) -> array
     acc *= shape[w];
     w -= 1;
   }
-  let mut k = 0;
-  while k < shape.len() {
+  for k in 0..shape.len() {
     h.shapeInline[k] = shape[k];
-    k += 1;
   }
   return h;
 }
@@ -60,12 +59,10 @@ fn sameBytes(a: Bytes, b: Bytes) -> bool {
   if a.len() != b.len() {
     return false;
   }
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     if a[i] as i32 != b[i] as i32 {
       return false;
     }
-    i += 1;
   }
   return true;
 }
@@ -138,12 +135,10 @@ fn arrayEq(h: array.NdArray[f64], want: Array[f64]) -> bool {
       if got.len() != want.len() {
         return false;
       }
-      let mut i = 0;
-      while i < want.len() {
+      for i in 0..want.len() {
         if got[i] != want[i] {
           return false;
         }
-        i += 1;
       }
       return true;
     },
@@ -327,12 +322,10 @@ fn main() -> i32 {
       let h = tensors.quantHandle(q);
       let got = cellsBytes(h);
       let mut ok = got.len() == 6;
-      let mut i = 0;
-      while i < 6 {
+      for i in 0..6 {
         if got[i] as i32 != q8c[i] as i32 {
           ok = false;
         }
-        i += 1;
       }
       s.isTrue("per-tensor codes round-trip", ok);
       let scales = tensors.quantScales(q);
@@ -378,12 +371,10 @@ fn main() -> i32 {
           let h = tensors.quantHandle(q);
           let got = cellsBytes(h);
           let mut ok = got.len() == 6;
-          let mut i = 0;
-          while i < 6 {
+          for i in 0..6 {
             if got[i] as i32 != qu8c[i] as i32 {
               ok = false;
             }
-            i += 1;
           }
           s.isTrue("per-channel codes round-trip", ok);
           s.isTrue("per-channel q scales", tensors.quantScales(q).len() == 2);
@@ -567,6 +558,182 @@ fn main() -> i32 {
       Err(e) => s.isTrue("rank-0 read refused (${tensors.errMsg(e)})", false),
     },
     Err(e) => s.isTrue("rank-0 write refused (${tensors.errMsg(e)})", false),
+  }
+
+  // -- the erased-handle builder path: addAnyTensor, the named writes ----
+  // A shaped i16 array rides the erased door into a named set and comes
+  // back through the typed entry reader with its shape, count and cells;
+  // the single-tensor named writes answer the same bytes the set door
+  // spells; and the erased refusal laws ride the builder (a mask-row tag
+  // refuses naming the tag).
+  let i16AnyCells: Array[byte] = [7byte, 0byte, 9byte, 0byte, 11byte, 0byte];
+  let i16Any = match anyarray.fromCellBytes(i16AnyCells, [3], 8) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let mut ab = tensors.setBuilder();
+  match tensors.addAnyTensor(ab, "erased/i16", i16Any) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("addAnyTensor refused (${tensors.errMsg(e)})", false),
+  }
+  let f32Any = match anyarray.fromArray[f32](handleOf[f32]([1.5f32, 2.5f32], [2])) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match tensors.addAnyTensor(ab, "erased/f32", f32Any) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("addAnyTensor f32 refused (${tensors.errMsg(e)})", false),
+  }
+  match tensors.readSet(tensors.writeSet(ab)) {
+    Ok(set) => {
+      s.eq("the erased set carries both records", 2, tensors.setLen(set));
+      let e0 = tensors.entryAt(set, 0);
+      s.isTrue("the erased entry keeps its name", tensors.entryName(e0) == "erased/i16");
+      s.eq("the erased entry keeps its tag", 8, tensors.entryTag(e0));
+      s.isTrue(
+        "entryShape answers the written dims",
+        tensors.entryShape(e0).len() == 1 && tensors.entryShape(e0)[0] == 3,
+      );
+      s.eq("entryCount answers the cells", 3, tensors.entryCount(e0));
+      s.eq("entryScheme answers the dense scheme", tensors.SCHEME_NONE, tensors.entryScheme(e0));
+      match tensors.entryTensor[i16](e0) {
+        Ok(h) => {
+          s.isTrue(
+            "the erased i16 cells come back",
+            cellsBytes(h).len() == 6 && cellsBytes(h)[0] == 7byte && cellsBytes(h)[4] == 11byte,
+          );
+          s.isTrue(
+            "entryShape is a fresh array each read",
+            tensors.entryShape(e0) == array.shape(h),
+          );
+        },
+        Err(e) => s.isTrue("the erased i16 read refused (${tensors.errMsg(e)})", false),
+      }
+      let e1 = tensors.entryAt(set, 1);
+      s.isTrue(
+        "the f32 entry keeps its shape",
+        tensors.entryShape(e1).len() == 1 && tensors.entryShape(e1)[0] == 2,
+      );
+      s.eq("the f32 entry keeps its count", 2, tensors.entryCount(e1));
+      s.eq("the f32 entry keeps its scheme", tensors.SCHEME_NONE, tensors.entryScheme(e1));
+      match tensors.entryTensor[f32](e1) {
+        Ok(h) => {
+          let got = cellsBytes(h);
+          s.isTrue(
+            "the erased f32 cells come back",
+            got.len() == 2 && got[0] == 1.5f32 && got[1] == 2.5f32,
+          );
+        },
+        Err(e) => s.isTrue("the erased f32 read refused (${tensors.errMsg(e)})", false),
+      }
+    },
+    Err(e) => s.isTrue("the erased set read refused (${tensors.errMsg(e)})", false),
+  }
+  // The named single-tensor writes: the erased door under a name answers
+  // the same file the set builder spells, and the mask-row tag refuses
+  // naming the tag before any bytes exist.
+  match tensors.writeAnyTensorNamed(i16Any, "named/erased") {
+    Ok(data) => {
+      match tensors.readSet(data) {
+        Ok(set) => {
+          s.isTrue(
+            "the named erased write reads back",
+            tensors.setLen(set) == 1 &&
+              tensors.entryName(tensors.entryAt(set, 0)) == "named/erased" &&
+              tensors.entryTag(tensors.entryAt(set, 0)) == 8,
+          );
+        },
+        Err(e) => s.isTrue("the named erased read refused (${tensors.errMsg(e)})", false),
+      }
+      let setB = tensors.setBuilder();
+      match tensors.addAnyTensor(setB, "named/erased", i16Any) {
+        Ok(_) => {},
+        Err(_) => s.isTrue("the twin set add refused", false),
+      }
+      s.isTrue(
+        "the named erased write matches the set door",
+        sameBytes(data, tensors.writeSet(setB)),
+      );
+    },
+    Err(e) => s.isTrue("writeAnyTensorNamed refused (${tensors.errMsg(e)})", false),
+  }
+  let maskAny = match anyarray.fromCellBytes([1byte, 0byte, 1byte], [3], 16) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match tensors.writeAnyTensorNamed(maskAny, "no/mask") {
+    Err(e) => match e {
+      tensors.TensorsErr.UnknownTag(tag) => s.eq("the mask tag refuses naming it", 16, tag),
+      _ => s.isTrue("the mask tag refusal: wrong variant", false),
+    },
+    Ok(_) => s.isTrue("the mask tag answered Ok", false),
+  }
+
+  // -- writeTensorTo: the file door under a name -------------------------
+  match fs.openWrite("tensors_writeto_tmp.bin") {
+    Ok(f) => match tensors.writeTensorTo[f64](f, handleOf[f64]([1.0, 2.0, 3.0, 4.0], [2, 2]), "file/w") {
+      Ok(_) => {},
+      Err(e) => s.isTrue("writeTensorTo refused (${tensors.errMsg(e)})", false),
+    },
+    Err(e) => s.isTrue("tmp open failed (${io.errMsg(e)})", false),
+  }
+  match fs.readFile("tensors_writeto_tmp.bin", 1048576) {
+    Ok(data) => match tensors.readSet(data) {
+      Ok(set) => {
+        s.isTrue(
+          "the file write reads back",
+          tensors.setLen(set) == 1 && tensors.entryName(tensors.entryAt(set, 0)) == "file/w",
+        );
+        match tensors.entryTensor[f64](tensors.entryAt(set, 0)) {
+          Ok(h) => s.isTrue("the file write keeps the cells", cellsBytes(h).len() == 4 && cellsBytes(h)[3] == 4.0),
+          Err(e) => s.isTrue("the file entry read refused (${tensors.errMsg(e)})", false),
+        }
+        match tensors.writeTensorNamed(handleOf[f64]([1.0, 2.0, 3.0, 4.0], [2, 2]), "file/w") {
+          Ok(d2) => s.isTrue("the file door spells the Bytes door's file", sameBytes(data, d2)),
+          Err(e) => s.isTrue("the Bytes twin write refused (${tensors.errMsg(e)})", false),
+        }
+      },
+      Err(e) => s.isTrue("the file read refused (${tensors.errMsg(e)})", false),
+    },
+    Err(e) => s.isTrue("tmp read failed (${io.errMsg(e)})", false),
+  }
+  let _ = fs.remove("tensors_writeto_tmp.bin");
+
+  // -- the packed spec constructors name their schemes at the gate -------
+  // quantI4 and quantU4 build the write side's packed 4-bit specs; the
+  // quantized add door takes only the 8-bit schemes, so the record's
+  // scheme consts answer through its refusal payloads (scheme checked
+  // first, nothing written either way).
+  let specB = tensors.setBuilder();
+  let mut i4Scales: Array[f32] = Array.new();
+  i4Scales.push(0.5f32);
+  let mut i4Zps: Array[f32] = Array.new();
+  i4Zps.push(0 - 1.0f32);
+  match tensors.addTensorQ[byte](
+    specB,
+    "i4/spec",
+    handleOf[byte]([1byte], [1]),
+    tensors.quantI4(8, i4Scales, i4Zps),
+  ) {
+    Err(e) => match e {
+      tensors.TensorsErr.UnknownScheme(scheme) => s.eq("quantI4 carries the packed signed scheme", tensors.SCHEME_PACKED_I4, scheme),
+      _ => s.isTrue("quantI4 refusal: wrong variant", false),
+    },
+    Ok(_) => s.isTrue("quantI4 answered Ok", false),
+  }
+  let mut u4Scales: Array[f32] = Array.new();
+  u4Scales.push(0.25f32);
+  match tensors.addTensorQ[byte](
+    specB,
+    "u4/spec",
+    handleOf[byte]([1byte], [1]),
+    tensors.quantU4(8, u4Scales),
+  ) {
+    Err(e) => match e {
+      tensors.TensorsErr.UnknownScheme(scheme) => s.eq("quantU4 carries the packed unsigned scheme", tensors.SCHEME_PACKED_U4, scheme),
+      _ => s.isTrue("quantU4 refusal: wrong variant", false),
+    },
+    Ok(_) => s.isTrue("quantU4 answered Ok", false),
   }
 
   println(s.report());

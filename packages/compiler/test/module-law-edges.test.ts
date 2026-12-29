@@ -636,3 +636,74 @@ describe("module law edges: symlinked units (the display identity)", () => {
     }
   });
 });
+
+describe("module law edges: the impl collection's dependency-first order", () => {
+  // The library shape that found the law: a unit's impl header instantiates
+  // another unit's generic type at a concrete argument whose trait impl the
+  // type's own unit registers — and the merged item order is the DFS's
+  // PRE-order entry (an importer precedes its own imports there). The
+  // collection sorts by the load's completion rank instead, so a dependency
+  // unit's impls register before a dependent unit's headers check, whatever
+  // import order the root spells.
+  const traits = ["pub trait Cellish {", "  fn width(self) -> i32;", "}", ""].join("\n");
+  const base = [
+    'import "lib/traits";',
+    "",
+    "pub value struct P { x: i32 }",
+    "",
+    "// The type's own module carries the trait impl (the ownership law).",
+    "impl traits.Cellish for P {",
+    "  fn width(self) -> i32 { return self.x; }",
+    "}",
+    "",
+    "pub value struct G[T: traits.Cellish] { v: T }",
+    "",
+  ].join("\n");
+  const num = [
+    'import "lib/base";',
+    'import "lib/traits";',
+    "",
+    "// The header instantiates G at P: the bound check reads the impl",
+    "// registry the unit that defines P owns — a unit this module's own",
+    "// subtree loads AFTER it in the merged pre-order.",
+    "impl Add[i32] for base.G[base.P] {",
+    "  fn add(self, other: i32) -> base.G[base.P] {",
+    "    return base.G[base.P] { v: base.P { x: self.v.width() + other } };",
+    "  }",
+    "}",
+    "",
+    "pub fn mk() -> i32 {",
+    "  let g = base.G[base.P] { v: base.P { x: 7 } };",
+    "  return g.add(3).v.width();",
+    "}",
+    "",
+  ].join("\n");
+  const project = (main: string) => ({
+    path: "/p/src/main.rho",
+    resolve: files({ "main.rho": main, "/p/vendor/lib/traits.rho": traits, "/p/vendor/lib/base.rho": base, "/p/vendor/lib/num.rho": num }),
+    scopes: [{ dir: "/p", dependencies: [{ name: "lib", root: "/p/vendor/lib" }] }] as ProjectScope[],
+  });
+
+  it("the root importing only the dependent unit compiles and runs (the pre-order trap)", async () => {
+    const main = 'import "lib/num";\nfn main() -> i32 { return num.mk(); }';
+    const built = compileProject(main, project(main));
+    assert.equal(
+      built.result.ok,
+      true,
+      `compile failed: ${JSON.stringify(built.result.diagnostics, null, 2)}`,
+    );
+    assert.ok(built.result.wasm, "expected wasm output");
+    const instance = await instantiateRho(built.result.wasm!.slice());
+    const mainFn = instance.exports.main as () => number;
+    assert.equal(mainFn(), 10);
+    assert.equal((instance.exports.__rho_live_objects as () => number)(), 0);
+  });
+
+  it("the same project compiles whatever order the root spells the imports in", async () => {
+    const main = 'import "lib/base";\nimport "lib/num";\nfn main() -> i32 { return num.mk(); }';
+    const built = compileProject(main, project(main));
+    assert.equal(built.result.ok, true, JSON.stringify(built.result.diagnostics));
+    const instance = await instantiateRho(built.result.wasm!.slice());
+    assert.equal((instance.exports.main as () => number)(), 10);
+  });
+});

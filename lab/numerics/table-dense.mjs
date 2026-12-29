@@ -4,6 +4,9 @@
  * dense-array call — an elementwise operation, a reduction, matmul — is
  * at most the same 1.10x of the JS TypedArray loop that does the whole
  * call's work, so the wrappers above a kernel are judged with it").
+ * The calls ride the consolidated generic surface: the structural half
+ * (`from`/`zeros`/`filled`) is `ndarray/array`, the arithmetic half is
+ * `ndarray/numeric`, both generic over the dtype row.
  *
  * Every dense row times the WHOLE public call: the shape gate, the
  * output allocation where the form allocates, and the kernels call the
@@ -56,14 +59,14 @@ function ctorOf(ty) {
  * two NdArrays, and the checksum carrier. `extras` adds the pass's
  * output declarations (an NdArray `out`, a plain `out2`, both where the
  * form needs them). */
-function denseInit(face, ty, extras = []) {
+function denseInit(ty, extras = []) {
   const lines = [
     "let n = ${n};",
     "let shape: Array[i32] = [n];",
     `let dataA: Array[${ty}] = Array.new(n, ${RHO_A[ty]});`,
     `let dataB: Array[${ty}] = Array.new(n, ${RHO_B[ty]});`,
-    `let a = match ${face}.from(dataA, shape) { Ok(m) => m, Err(_) => return 1 };`,
-    `let b = match ${face}.from(dataB, shape) { Ok(m) => m, Err(_) => return 1 };`,
+    `let a = match array.from[${ty}](dataA, shape) { Ok(m) => m, Err(_) => return 1 };`,
+    `let b = match array.from[${ty}](dataB, shape) { Ok(m) => m, Err(_) => return 1 };`,
     `let mut zdata: Array[${ty}] = Array.new(1, ${ZERO[ty]});`,
     ...extras,
   ];
@@ -82,9 +85,9 @@ function denseSum(ty) {
 }
 
 /** An allocating elementwise row of a dense face. */
-function denseAllocRow({ face, ty, op, call, plainStep, jsStep, smalls, note }) {
+function denseAllocRow({ mod, ty, op, call, plainStep, jsStep, smalls, note }) {
   return defRow({
-    module: `ndarray/${face}`,
+    module: `ndarray/${mod}`,
     op,
     dtype: ty,
     family: "dense",
@@ -94,11 +97,11 @@ function denseAllocRow({ face, ty, op, call, plainStep, jsStep, smalls, note }) 
     smalls: smalls ?? false,
     ...(note !== undefined ? { note } : {}),
     driver: {
-      imports: [`import "ndarray/${face}";`],
-      init: denseInit(face, ty),
+      imports: [`import "ndarray/numeric";`, `import "ndarray/array";`],
+      init: denseInit(ty),
       libPass: () => [
         `let z = match ${call} { Ok(m) => m, Err(_) => return 1 };`,
-        "zdata = z.data;",
+        "zdata = match array.cellsOf(z) { Ok(cs) => cs, Err(_) => return 1 };",
       ],
       plainPass: () => [
         `let mut out: Array[${ty}] = Array.new(n, ${ZERO[ty]});`,
@@ -139,9 +142,9 @@ function denseAllocRow({ face, ty, op, call, plainStep, jsStep, smalls, note }) 
 /** The Into (no-temporary) elementwise row: the pass writes a prebuilt
  * output on both sides. `withC` builds the third operand NdArray (the
  * fused multiply-add's addend). */
-function denseIntoRow({ face, ty, op, call, plainStep, jsStep, smalls, note, withC }) {
+function denseIntoRow({ mod, ty, op, call, plainStep, jsStep, smalls, note, withC }) {
   return defRow({
-    module: `ndarray/${face}`,
+    module: `ndarray/${mod}`,
     op,
     dtype: ty,
     family: "dense",
@@ -151,13 +154,13 @@ function denseIntoRow({ face, ty, op, call, plainStep, jsStep, smalls, note, wit
     smalls: smalls ?? false,
     ...(note !== undefined ? { note } : {}),
     driver: {
-      imports: [`import "ndarray/${face}";`],
-      init: denseInit(face, ty, [
-        `let out = match ${face}.zeros(shape) { Ok(m) => m, Err(_) => return 1 };`,
+      imports: [`import "ndarray/numeric";`, `import "ndarray/array";`],
+      init: denseInit(ty, [
+        `let out = match array.zeros[${ty}](shape) { Ok(m) => m, Err(_) => return 1 };`,
         `let mut out2: Array[${ty}] = Array.new(n, ${ZERO[ty]});`,
-        ...(withC ? [`let c = match ${face}.filled(shape, ${ty === I32 ? "5" : "0.5"}) { Ok(m) => m, Err(_) => return 1 };`] : []),
+        ...(withC ? [`let c = match array.filled[${ty}](${ty === I32 ? "5" : "0.5"}, shape) { Ok(m) => m, Err(_) => return 1 };`] : []),
       ]),
-      libPass: () => [...matchUnit(call), "zdata = out.data;"],
+      libPass: () => [...matchUnit(call), "zdata = match array.cellsOf(out) { Ok(cs) => cs, Err(_) => return 1 };"],
       plainPass: () => [
         "let mut i = 0;",
         "while i < n {",
@@ -192,9 +195,9 @@ function denseIntoRow({ face, ty, op, call, plainStep, jsStep, smalls, note, wit
 /** The in-place row (scaleInPlace): the array mutates itself every pass
  * (the values decay along the same exact chain on every arm); the plain
  * twin decays its own plain array. */
-function denseInPlaceRow({ face, ty, op, call, k, plainStep, jsStep, smalls, note, repsLocked }) {
+function denseInPlaceRow({ mod, ty, op, call, k, plainStep, jsStep, smalls, note, repsLocked }) {
   return defRow({
-    module: `ndarray/${face}`,
+    module: `ndarray/${mod}`,
     op,
     dtype: ty,
     family: "dense",
@@ -202,11 +205,12 @@ function denseInPlaceRow({ face, ty, op, call, k, plainStep, jsStep, smalls, not
     bound: "memory",
     floors: ["parity"],
     smalls: smalls ?? false,
+    repsLocked: repsLocked ?? false,
     ...(note !== undefined ? { note } : {}),
     driver: {
-      imports: [`import "ndarray/${face}";`],
-      init: denseInit(face, ty, [`let mut out2: Array[${ty}] = Array.new(n, ${RHO_A[ty]});`]),
-      libPass: () => [`${call};`, "zdata = a.data;"],
+      imports: [`import "ndarray/numeric";`, `import "ndarray/array";`],
+      init: denseInit(ty, [`let mut out2: Array[${ty}] = Array.new(n, ${RHO_A[ty]});`]),
+      libPass: () => [`${call};`, "zdata = match array.cellsOf(a) { Ok(cs) => cs, Err(_) => return 1 };"],
       plainPass: () => [
         "let mut i = 0;",
         "while i < n {",
@@ -238,13 +242,13 @@ function denseInPlaceRow({ face, ty, op, call, k, plainStep, jsStep, smalls, not
 
 /** The broadcast zip row: [64 x 64] + [1 x 64] over a flat ${n} = 4096 —
  * the stretch walk against the caller's flat double loop. */
-function denseBroadcastRow({ face, ty, op, into, call, smalls, note }) {
+function denseBroadcastRow({ mod, ty, op, into, call, smalls, note }) {
   const width = 64;
   const jsStep = (i, a, b, W) => (ty === F32 ? fr(a[i] + b[i % W]) : a[i] + b[i % W]);
   const jsSum = ty === F64 ? bitsSumF64 : bitsSumF32;
   const Ctor = ty === F64 ? Float64Array : Float32Array;
   return defRow({
-    module: `ndarray/${face}`,
+    module: `ndarray/${mod}`,
     op,
     dtype: ty,
     family: "dense",
@@ -254,7 +258,7 @@ function denseBroadcastRow({ face, ty, op, into, call, smalls, note }) {
     smalls: smalls ?? false,
     ...(note !== undefined ? { note } : {}),
     driver: {
-      imports: [`import "ndarray/${face}";`],
+      imports: [`import "ndarray/numeric";`, `import "ndarray/array";`],
       init: [
         "let n = ${n};",
         "let w = 64;",
@@ -262,11 +266,11 @@ function denseBroadcastRow({ face, ty, op, into, call, smalls, note }) {
         "let sb: Array[i32] = [1, w];",
         `let dataA: Array[${ty}] = Array.new(n, ${RHO_A[ty]});`,
         `let dataB: Array[${ty}] = Array.new(w, ${RHO_B[ty]});`,
-        `let a = match ${face}.from(dataA, sa) { Ok(m) => m, Err(_) => return 1 };`,
-        `let b = match ${face}.from(dataB, sb) { Ok(m) => m, Err(_) => return 1 };`,
+        `let a = match array.from[${ty}](dataA, sa) { Ok(m) => m, Err(_) => return 1 };`,
+        `let b = match array.from[${ty}](dataB, sb) { Ok(m) => m, Err(_) => return 1 };`,
         ...(into
           ? [
-              `let out = match ${face}.zeros(sa) { Ok(m) => m, Err(_) => return 1 };`,
+              `let out = match array.zeros[${ty}](sa) { Ok(m) => m, Err(_) => return 1 };`,
               `let mut out2: Array[${ty}] = Array.new(n, ${ZERO[ty]});`,
               `let mut zdata: Array[${ty}] = Array.new(1, ${ZERO[ty]});`,
             ]
@@ -274,8 +278,8 @@ function denseBroadcastRow({ face, ty, op, into, call, smalls, note }) {
       ],
       libPass: () =>
         into
-          ? [...matchUnit(call), "zdata = out.data;"]
-          : [`let z = match ${call} { Ok(m) => m, Err(_) => return 1 };`, "zdata = z.data;"],
+          ? [...matchUnit(call), "zdata = match array.cellsOf(out) { Ok(cs) => cs, Err(_) => return 1 };"]
+          : [`let z = match ${call} { Ok(m) => m, Err(_) => return 1 };`, "zdata = match array.cellsOf(z) { Ok(cs) => cs, Err(_) => return 1 };"],
       plainPass: () => [
         into ? "" : `let mut out: Array[${ty}] = Array.new(n, ${ZERO[ty]});`,
         "let mut i = 0;",
@@ -311,13 +315,13 @@ function denseBroadcastRow({ face, ty, op, into, call, smalls, note }) {
 }
 
 /** The dense reduction row: the whole public call answers a scalar. */
-function denseReductionRow({ face, ty, op, libAssign, plainBody, jsStep, resultTy = "f", scalarVar = "s", smalls, note }) {
+function denseReductionRow({ mod, ty, op, libAssign, plainBody, jsStep, resultTy = "f", scalarVar = "s", smalls, note }) {
   const scalarDecl =
     scalarVar === "c" ? "let mut c: i32 = 0;" : resultTy === "i64" ? "let mut s: i64 = 0;" : `let mut s: ${ty} = 0.0;`;
   const ckLine = scalarVar === "c" ? ckI32("c") : resultTy === "i64" ? "ck = ck + s;" : ckOf(ty)("s");
   const Ctor = ctorOf(ty);
   return defRow({
-    module: `ndarray/${face}`,
+    module: `ndarray/${mod}`,
     op,
     dtype: ty,
     family: "dense",
@@ -327,8 +331,8 @@ function denseReductionRow({ face, ty, op, libAssign, plainBody, jsStep, resultT
     smalls: smalls ?? false,
     ...(note !== undefined ? { note } : {}),
     driver: {
-      imports: [`import "ndarray/${face}";`],
-      init: [...denseInit(face, ty), scalarDecl],
+      imports: [`import "ndarray/numeric";`, `import "ndarray/array";`],
+      init: [...denseInit(ty), scalarDecl],
       libPass: () => [libAssign],
       plainPass: () => plainBody,
       sum: () => [ckLine],
@@ -360,13 +364,13 @@ function denseReductionRow({ face, ty, op, libAssign, plainBody, jsStep, resultT
 
 /** The dense matmul row: [m x k] x [k x n], the whole public call (the
  * shape gate, the fresh output NdArray, the kernels core call). */
-function denseMatmulRow({ face, ty, op, call, rust, smalls }) {
+function denseMatmulRow({ mod, ty, op, call, rust, smalls }) {
   const ck = ty === F64 ? ckF64 : ckF32;
   const jsSum = ty === F64 ? bitsSumF64 : bitsSumF32;
   const Ctor = ty === F64 ? Float64Array : Float32Array;
   const rnd = ty === F32 ? fr : (x) => x;
   return defRow({
-    module: `ndarray/${face}`,
+    module: `ndarray/${mod}`,
     op,
     dtype: ty,
     family: "dense",
@@ -376,7 +380,7 @@ function denseMatmulRow({ face, ty, op, call, rust, smalls }) {
     smalls: smalls ?? false,
     note: "the whole public matmul call over the row-major flats the faces store (the call enters the kernels core with the arrays' own flats, no copy)",
     driver: {
-      imports: [`import "ndarray/${face}";`],
+      imports: [`import "ndarray/numeric";`, `import "ndarray/array";`],
       init: [
         "let m = ${m};",
         "let k = ${k};",
@@ -385,13 +389,13 @@ function denseMatmulRow({ face, ty, op, call, rust, smalls }) {
         "let sb: Array[i32] = [k, n];",
         `let dataA: Array[${ty}] = Array.new(m * k, 1.25);`,
         `let dataB: Array[${ty}] = Array.new(k * n, 0.5);`,
-        `let a = match ${face}.from(dataA, sa) { Ok(m2) => m2, Err(_) => return 1 };`,
-        `let b = match ${face}.from(dataB, sb) { Ok(m2) => m2, Err(_) => return 1 };`,
+        `let a = match array.from[${ty}](dataA, sa) { Ok(m2) => m2, Err(_) => return 1 };`,
+        `let b = match array.from[${ty}](dataB, sb) { Ok(m2) => m2, Err(_) => return 1 };`,
         `let mut zdata: Array[${ty}] = Array.new(1, ${ZERO[ty]});`,
       ],
       libPass: () => [
         `let z = match ${call} { Ok(m2) => m2, Err(_) => return 1 };`,
-        "zdata = z.data;",
+        "zdata = match array.cellsOf(z) { Ok(cs) => cs, Err(_) => return 1 };",
       ],
       plainPass: () => [
         `let mut out: Array[${ty}] = Array.new(m * n, ${ZERO[ty]});`,
@@ -456,12 +460,12 @@ function denseMatmulRow({ face, ty, op, call, rust, smalls }) {
 
 /** The construction row (from): the copy the face makes of the caller's
  * data plus the shape checks — the JS arm pays the same copy. */
-function denseFromRow({ face, ty, smalls }) {
+function denseFromRow({ mod, ty, smalls }) {
   const ck = ty === F64 ? ckF64 : ty === F32 ? ckF32 : ckI32;
   const jsSum = jsSumOf(ty);
   const Ctor = ctorOf(ty);
   return defRow({
-    module: `ndarray/${face}`,
+    module: `ndarray/${mod}`,
     op: "from",
     dtype: ty,
     family: "dense",
@@ -471,7 +475,7 @@ function denseFromRow({ face, ty, smalls }) {
     smalls: smalls ?? false,
     note: "the construction copy: the documented copy the face makes of the caller's data (shape checks included)",
     driver: {
-      imports: [`import "ndarray/${face}";`],
+      imports: [`import "ndarray/array";`],
       init: [
         "let n = ${n};",
         "let shape: Array[i32] = [n];",
@@ -479,8 +483,8 @@ function denseFromRow({ face, ty, smalls }) {
         `let mut zdata: Array[${ty}] = Array.new(1, ${ZERO[ty]});`,
       ],
       libPass: () => [
-        `let z = match ${face}.from(dataA, shape) { Ok(m) => m, Err(_) => return 1 };`,
-        "zdata = z.data;",
+        `let z = match array.from[${ty}](dataA, shape) { Ok(m) => m, Err(_) => return 1 };`,
+        "zdata = match array.cellsOf(z) { Ok(cs) => cs, Err(_) => return 1 };",
       ],
       plainPass: () => [
         `let mut out: Array[${ty}] = Array.new(n, ${ZERO[ty]});`,
@@ -511,60 +515,61 @@ function denseFromRow({ face, ty, smalls }) {
   });
 }
 
-// ---- the densef32 rows (the deepest bench history, the broadcast and
-// ---- matmul faces) ----
-denseFromRow({ face: "densef32", ty: F32, smalls: true });
+// ---- the f32 rows over the generic surface (the deepest bench
+// ---- history; the broadcast and matmul faces) ----
+denseFromRow({ mod: "array", ty: F32, smalls: true });
 denseAllocRow({
-  face: "densef32",
+  mod: "numeric",
   ty: F32,
   op: "add",
-  call: "densef32.add(a, b)",
+  call: "numeric.add(a, b)",
   plainStep: "out[i] = dataA[i] + dataB[i];",
   jsStep: (i, a, b) => fr(a[i] + b[i]),
   smalls: true,
   note: "the whole public call: the shape gate, the fresh NdArray and its data allocation, the kernels core call",
 });
 denseAllocRow({
-  face: "densef32",
+  mod: "numeric",
   ty: F32,
   op: "mul",
-  call: "densef32.mul(a, b)",
+  call: "numeric.mul(a, b)",
   plainStep: "out[i] = dataA[i] * dataB[i];",
   jsStep: (i, a, b) => fr(a[i] * b[i]),
 });
 denseIntoRow({
-  face: "densef32",
+  mod: "numeric",
   ty: F32,
   op: "addInto",
-  call: "densef32.addInto(out, a, b)",
+  call: "numeric.addInto(out, a, b)",
   plainStep: "out2[i] = dataA[i] + dataB[i];",
   jsStep: (i, a, b) => fr(a[i] + b[i]),
 });
 denseInPlaceRow({
-  face: "densef32",
+  mod: "numeric",
   ty: F32,
-  op: "scaleInPlace",
-  call: "densef32.scaleInPlace(a, 0.75)",
+  op: "mulScalarInto",
+  call: "numeric.mulScalarInto(a, a, 0.75)",
   k: 0.75,
+  repsLocked: true,
   plainStep: "out2[i] = out2[i] * 0.75;",
   jsStep: (v) => fr(v * 0.75),
-  note: "the steady-state in-place scale: the values decay along the same exact f32 chain on every arm; the pass evolves the array cumulatively, so the checksum is a function of the rep count — the row's legs run the SAME rep count and the cross-engine law compares like with like",
+  note: "the steady-state in-place scale through the aliased Into spelling (the output handle is the operand): the values decay along the same exact f32 chain on every arm; the pass evolves the array cumulatively, so the checksum is a function of the rep count — the row's legs run the SAME rep count and the cross-engine law compares like with like",
 });
 denseIntoRow({
-  face: "densef32",
+  mod: "numeric",
   ty: F32,
   op: "mulAddInto",
-  call: "densef32.mulAddInto(out, a, b, c)",
+  call: "numeric.mulAddInto(out, a, b, c)",
   plainStep: "out2[i] = dataA[i] * dataB[i] + 0.5;",
   jsStep: (i, a, b) => fr(fr(a[i] * b[i]) + 0.5),
   withC: true,
   note: "the fused no-temporary multiply-add; the third operand rides the constant fill (the init builds the NdArray c beside a and b)",
 });
 denseReductionRow({
-  face: "densef32",
+  mod: "numeric",
   ty: F32,
   op: "sum",
-  libAssign: "s = densef32.sum(a);",
+  libAssign: "s = numeric.sum(a).unwrapOr(0.0);",
   plainBody: ["s = 0.0;", "let mut i = 0;", "while i < n {", "  s += dataA[i];", "  i += 1;", "}"],
   jsStep: (a) => {
     let acc = 0;
@@ -574,10 +579,10 @@ denseReductionRow({
   note: "the whole public reduction call over the NdArray's own flat (the kernels' strict left-to-right f32 fold)",
 });
 denseReductionRow({
-  face: "densef32",
+  mod: "numeric",
   ty: F32,
   op: "dot",
-  libAssign: "s = densef32.dot(a, b).unwrapOr(0.0);",
+  libAssign: "s = numeric.dot(a, b).unwrapOr(0.0);",
   plainBody: ["s = 0.0;", "let mut i = 0;", "while i < n {", "  s += dataA[i] * dataB[i];", "  i += 1;", "}"],
   jsStep: (a, b) => {
     let acc = 0;
@@ -586,10 +591,10 @@ denseReductionRow({
   },
 });
 denseReductionRow({
-  face: "densef32",
+  mod: "numeric",
   ty: F32,
   op: "min",
-  libAssign: "s = densef32.min(a);",
+  libAssign: "s = numeric.min(a).unwrapOr(0.0);",
   plainBody: ["s = dataA[0];", "let mut i = 1;", "while i < n {", "  if dataA[i] < s { s = dataA[i]; }", "  i += 1;", "}"],
   jsStep: (a) => {
     let m = a[0];
@@ -600,44 +605,44 @@ denseReductionRow({
   },
 });
 denseMatmulRow({
-  face: "densef32",
+  mod: "numeric",
   ty: F32,
   op: "matmul",
-  call: "densef32.matmul(a, b)",
+  call: "numeric.matmul(a, b)",
   rust: { export: "matmul_f32_timed", shape: (cfg) => [cfg.reps, cfg.m, cfg.k, cfg.n] },
   smalls: true,
 });
 denseBroadcastRow({
-  face: "densef32",
+  mod: "numeric",
   ty: F32,
   op: "addBroadcast",
   into: false,
-  call: "densef32.addBroadcast(a, b)",
-  note: "the broadcast zip: [64 x 64] + [1 x 64] — the library's stretch walk against the caller's flat double loop",
+  call: "numeric.add(a, b)",
+  note: "the broadcast zip: [64 x 64] + [1 x 64] — the elementwise add's shape gate joins the operands, so the call is the same public add the flat row times, at the joined shape; the library's stretch walk against the caller's flat double loop",
 });
 denseBroadcastRow({
-  face: "densef32",
+  mod: "numeric",
   ty: F32,
   op: "addBroadcastInto",
   into: true,
-  call: "densef32.addBroadcastInto(out, a, b)",
+  call: "numeric.addInto(out, a, b)",
 });
 
-// ---- the other faces: add and sum per dtype (the faces delegate to the
-// ---- same cores; the rows pin the wrapper cost per dtype) ----
+// ---- add and sum per dtype over the numeric face (the rows pin the
+// ---- wrapper cost per dtype; the kernels cores are the same) ----
 denseAllocRow({
-  face: "dense",
+  mod: "numeric",
   ty: F64,
   op: "add",
-  call: "dense.add(a, b)",
+  call: "numeric.add(a, b)",
   plainStep: "out[i] = dataA[i] + dataB[i];",
   jsStep: (i, a, b) => a[i] + b[i],
 });
 denseReductionRow({
-  face: "dense",
+  mod: "numeric",
   ty: F64,
   op: "sum",
-  libAssign: "s = dense.sum(a);",
+  libAssign: "s = numeric.sum(a).unwrapOr(0.0);",
   plainBody: ["s = 0.0;", "let mut i = 0;", "while i < n {", "  s += dataA[i];", "  i += 1;", "}"],
   jsStep: (a) => {
     let acc = 0;
@@ -646,18 +651,18 @@ denseReductionRow({
   },
 });
 denseAllocRow({
-  face: "densei32",
+  mod: "numeric",
   ty: I32,
   op: "add",
-  call: "densei32.add(a, b)",
+  call: "numeric.add(a, b)",
   plainStep: "out[i] = dataA[i] + dataB[i];",
   jsStep: (i, a, b) => a[i] + b[i],
 });
 denseReductionRow({
-  face: "densei32",
+  mod: "numeric",
   ty: I32,
   op: "sum",
-  libAssign: "s = densei32.sum(a);",
+  libAssign: "s = (numeric.sum(a).unwrapOr(0)) as i64;",
   plainBody: ["s = 0;", "let mut i = 0;", "while i < n {", "  s = s + (dataA[i] as i64);", "  i += 1;", "}"],
   jsStep: (a) => {
     let acc = 0n;
@@ -667,19 +672,19 @@ denseReductionRow({
   resultTy: "i64",
 });
 denseAllocRow({
-  face: "densei64",
+  mod: "numeric",
   ty: "i64",
   op: "add",
-  call: "densei64.add(a, b)",
+  call: "numeric.add(a, b)",
   plainStep: "out[i] = dataA[i] + dataB[i];",
   jsStep: (i, a, b) => a[i] + b[i],
-  note: "the i64 face: the JS arm adds in doubles (the fill values are small integers, exact) and the checksum reads the same bits",
+  note: "the i64 row: the JS arm adds in doubles (the fill values are small integers, exact) and the checksum reads the same bits",
 });
 denseReductionRow({
-  face: "densei64",
+  mod: "numeric",
   ty: "i64",
   op: "sum",
-  libAssign: "s = densei64.sum(a);",
+  libAssign: "s = numeric.sum(a).unwrapOr(0);",
   plainBody: ["s = 0;", "let mut i = 0;", "while i < n {", "  s = s + dataA[i];", "  i += 1;", "}"],
   jsStep: (a) => {
     let acc = 0n;

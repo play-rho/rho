@@ -25,6 +25,7 @@
  */
 
 import type { IrInstr, IrLocal, IrFunc } from "../ir.js";
+import type { WasmVal } from "../types.js";
 import { OirBail } from "./form.js";
 import type { OirBlock, OirEdge, OirEnter, OirFunc, OirInstr, OirValue } from "./form.js";
 import { loopTreeOf } from "./looptree.js";
@@ -71,8 +72,51 @@ export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFun
   const locals = func.locals.slice();
   const localOf = new Map<number, IrLocal>();
   for (const l of [...func.params, ...func.locals]) localOf.set(l.index, l);
+  // The loop tree ahead of the homing walk: the header block ids decide
+  // which carrier rows the RC pass's overwrite law may kill (the
+  // `carrierOf` annotation below).
+  const tree = loopTreeOf(oir);
+  const headerBlocks = new Set<number>();
+  for (const l of tree.loops) headerBlocks.add(l.header.id);
+  // The carrier rows this materialization invents: a row carried from
+  // another carrier row (nested loops' plumbing chains) is plumbing, not a
+  // binding's own carrier — the RC pass's overwrite law kills only
+  // user-binding carriers (see the `carrierOf` annotation below).
+  const argSlots = new Set<number>();
   for (const v of oir.values) {
     if (v.kind !== "param") continue;
+    argSlots.add(v.slot);
+  }
+  for (const v of oir.values) {
+    if (v.kind !== "param") continue;
+    // A LOOP-HEADER carrier of a USER binding — its carried slot is a
+    // pre-existing row (never another carrier row) and its block is a loop
+    // header — is annotated `carrierOf`: the RC pass's overwrite law reads
+    // it to kill the carried value at the binding's own overwrite store
+    // instead of at the carrier's frame-end drop — the release-point law
+    // the spec states ("the release point is the value's LAST USE") and
+    // the drop-hook timing the 20k-chain pin holds. Everything else stays
+    // unannotated: an if-join's carrier row feeds the join's continuation
+    // (and the enclosing loop's latch rotation) — the code after the join
+    // still reads it, so a kill at the overwrite store would release a
+    // live value (the inflate.emitSymbols divergence the first, wider
+    // spelling hit); a carrier of a carrier that is not itself a header
+    // carrier is the same plumbing under another name.
+    const carrierOf =
+      v.heap && headerBlocks.has(v.block.id) && !argSlots.has(v.carriedSlot!) ? v.carriedSlot : undefined;
+    // A pass that invents block-argument-adjacent slots densifies the
+    // table first (oir/localtable.ts) — the row exists, the push would
+    // duplicate it. The guard is inert for construction-only forms (a
+    // fresh argument slot is never in the table there). The densified row
+    // carries the annotation in place (the copy replaces the row; the
+    // table is this materialization's own slice, never the caller's).
+    if (localOf.has(v.slot)) {
+      if (carrierOf !== undefined) {
+        const at = locals.findIndex((l) => l.index === v.slot);
+        if (at >= 0) locals[at] = { ...locals[at]!, carrierOf };
+      }
+      continue;
+    }
     const from = localOf.get(v.carriedSlot!);
     if (from === undefined) throw new OirBail("arg-no-local-row", `block argument slot ${v.carriedSlot} has no local table row`);
     // The fresh row copies the carried slot's type/heap facts, not its
@@ -87,7 +131,14 @@ export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFun
     // carrier of a borrowed view is itself borrowed — rc-insert
     // initializes the row to its borrowed state, the edge stores are
     // non-owning rebinds, and the frame end releases nothing.
-    locals.push({ ...from, index: v.slot, name: `oir$arg${v.id}`, isParam: false, isTemp: false });
+    locals.push({
+      ...from,
+      index: v.slot,
+      name: `oir$arg${v.id}`,
+      isParam: false,
+      isTemp: false,
+      ...(carrierOf !== undefined ? { carrierOf } : {}),
+    });
   }
   // Heap block-argument rows need their HOMING record before any edge
   // store. The edge stores are often the slot's first write, and when
@@ -124,7 +175,6 @@ export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFun
   // the divergence the differential gate caught. Condition-region joins
   // keep the outer home: the cond re-runs per iteration, and a zeroing
   // re-home there would break the carry.
-  const tree = loopTreeOf(oir);
   const bodyHomes = new Map<number, IrInstr[]>();
   const entryHomes: IrInstr[] = [];
   for (const v of oir.values) {
@@ -156,7 +206,23 @@ export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFun
     }
   }
   homePrefix = bodyHomes;
-  const body = matChain(oir, oir.entryChain);
+  /** The edge-store collision temps' allocator: one fresh scalar row per
+   * clobbered source row, appended in position == index order (the table
+   * invariant every emit-side heuristic reads). The temps are true
+   * write-once plumbing — the cloning passes may rename them per copy. */
+  const edgeTemps = (wasm: WasmVal): number => {
+    const index = locals.length;
+    locals.push({
+      index,
+      type: { kind: "prim", name: wasm, wasm, heap: false },
+      wasm,
+      heap: false,
+      isParam: false,
+      isTemp: true,
+    });
+    return index;
+  };
+  const body = matChain(oir, oir.entryChain, edgeTemps);
   homePrefix = undefined;
   return { body: [...entryHomes, ...body], locals };
 }
@@ -318,19 +384,62 @@ function tryEarlyStore(edge: OirEdge, p: OirValue, arg: OirValue): { def: OirIns
  * slot's value, present in the env from its homing declare — stores
  * nothing either: the store would read a row no path wrote, and the
  * reads of the carrier row sit only where the checker's definite
- * assignment guarantees the carried value was stored. */
-function emitEdgeStores(edge: OirEdge, out: IrInstr[], skipEarly?: Set<OirValue>): void {
+ * assignment guarantees the carried value was stored.
+ *
+ * The zero-init reads are the one undef whose hand-offs DO spell: their
+ * meaning is "read the row itself" (the wasm local's zero-init law — a
+ * scalar row holds the writing paths' stores and the zero on the paths
+ * that never wrote), so the hand-off spells the row copy and the join's
+ * continuation reads exactly that. Skipping the copy loses the row's
+ * content behind the join — the twice-converted bodies meet this shape
+ * where the first legalize's declared-uninit skips left a row stored on
+ * one incoming path only: the second conversion's non-uniform-join
+ * recovery reads it zero-init and hands the read across the next join,
+ * and an unmarked skip turned the hand-off into a zero the first
+ * round-trip never spelled. */
+function emitEdgeStores(edge: OirEdge, out: IrInstr[], skipEarly: Set<OirValue> | undefined, temps: ((wasm: WasmVal) => number) | undefined): void {
+  /** The hand-offs this edge spells, in spelling order: the argument
+   * stores first (argument order), then the brk carriers' spills. */
+  const spelled: { dst: number; src: number; wasm: WasmVal; heap: boolean }[] = [];
   for (let i = 0; i < edge.succ.params.length; i++) {
     const p = edge.succ.params[i]!;
     const arg = edge.args[i]!;
     if (arg === p || arg.slot === p.slot) continue; // the identity hand-off stores nothing
-    if (arg.kind === "undef") continue; // the declared-uninit slot stores nothing
+    if (arg.kind === "undef" && arg.zeroInit !== true) continue; // the declared-uninit slot stores nothing
     if (skipEarly?.has(arg)) continue; // the early store spelled it in the block's stream
-    out.push({ k: "storeLocal", dst: p.slot, src: arg.slot, wasm: p.type });
+    spelled.push({ dst: p.slot, src: arg.slot, wasm: p.type, heap: p.heap || arg.heap });
   }
   for (const s of edge.spill ?? []) {
-    if (s.src.kind === "undef") continue;
-    out.push({ k: "storeLocal", dst: s.dst.slot, src: s.src.slot, wasm: s.dst.type });
+    if (s.src.kind === "undef" && s.src.zeroInit !== true) continue;
+    spelled.push({ dst: s.dst.slot, src: s.src.slot, wasm: s.dst.type, heap: s.dst.heap || s.src.heap });
+  }
+  /** A hand-off whose SOURCE row another hand-off on this same edge
+   * writes must read the row before that store clobbers it — the store
+   * spells against rows, so `n ← n - 1` followed by `acc ← n` (the tail
+   * call's rebind, the second hand-off's value BEING the loop's own n)
+   * would read the updated row and hand the new value where the source
+   * program passed the old one. The direct and early stores refuse this
+   * shape at their span law (a foreign hand-off naming the carried row),
+   * so the hazard is the plain spelling's own order: the source row
+   * loads into a fresh scalar temp before ANY store on this edge spells,
+   * and the hand-off stores from the temp. Heap carriers keep the
+   * row-read spelling whole (their move law spells against rows, and a
+   * heap value never dissolves into a param-kind hand-off — its plumbing
+   * materializes, so its edge argument rides a temp row already). */
+  const dstRows = new Set<number>(spelled.map((s) => s.dst));
+  const tempOf = new Map<number, number>();
+  if (temps !== undefined) {
+    for (const s of spelled) {
+      if (s.heap) continue;
+      if (!dstRows.has(s.src) || tempOf.has(s.src)) continue;
+      tempOf.set(s.src, temps(s.wasm));
+    }
+    for (const [row, temp] of tempOf) {
+      out.push({ k: "loadLocal", dst: temp, src: row, wasm: spelled.find((s) => s.src === row)!.wasm });
+    }
+  }
+  for (const s of spelled) {
+    out.push({ k: "storeLocal", dst: s.dst, src: tempOf.get(s.src) ?? s.src, wasm: s.wasm });
   }
 }
 
@@ -372,6 +481,10 @@ function matInstr(s: OirInstr): IrInstr | null {
       const patched = { ...raw, args: s.operands.map((o) => o.slot) };
       if (s.dst !== null) patched.dst = s.dst.slot;
       if (s.dst2 !== undefined && raw.dst2 !== undefined) patched.dst2 = s.dst2.slot;
+      // The step-hook site's slot-to-row snapshot rides the emitted call:
+      // the emitter spills the live rows, not the metadata's lowering-era
+      // slots (see the conversion's stamp in form.ts).
+      if (s.debugStepRows !== undefined) patched.debugStepRows = s.debugStepRows;
       return patched;
     }
     case "callIndirect": {
@@ -444,7 +557,7 @@ interface MatJob {
   pending: { node: IrInstr; slot: (arr: IrInstr[]) => void } | null;
 }
 
-function matChain(oir: OirFunc, chain: OirBlock[]): IrInstr[] {
+function matChain(oir: OirFunc, chain: OirBlock[], temps?: (wasm: WasmVal) => number): IrInstr[] {
   const out: IrInstr[] = [];
   const stack: MatJob[] = [{ blocks: chain, idx: 0, out, skipLastTerm: false, pending: null }];
   while (stack.length > 0) {
@@ -464,7 +577,7 @@ function matChain(oir: OirFunc, chain: OirBlock[]): IrInstr[] {
     }
     const b = fr.blocks[fr.idx++]!;
     const isLast = fr.idx === fr.blocks.length;
-    matBlockInto(oir, b, fr, isLast && fr.skipLastTerm, stack);
+    matBlockInto(oir, b, fr, isLast && fr.skipLastTerm, stack, temps);
   }
   return out;
 }
@@ -479,6 +592,7 @@ function matBlockInto(
   fr: MatJob,
   skipTerm: boolean,
   stack: MatJob[],
+  temps?: (wasm: WasmVal) => number,
 ): void {
   const out = fr.out;
   const t0 = b.term;
@@ -518,9 +632,9 @@ function matBlockInto(
       // inside the construct's emission (the while's carrier rows'
       // initial values spell right before the node — once, not per
       // iteration); every other edge stores right here.
-      if (t0.enter === undefined) emitEdgeStores(t0.edge, out, earlyArgs);
+      if (t0.enter === undefined) emitEdgeStores(t0.edge, out, earlyArgs, temps);
       if (t0.enter?.kind === "while") {
-        emitEdgeStores(t0.edge, out);
+        emitEdgeStores(t0.edge, out, undefined, temps);
         const condOut: IrInstr[] = [];
         const bodyOut: IrInstr[] = [];
         const node = emitWhileNode(t0.enter, condOut, bodyOut);

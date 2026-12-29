@@ -1,0 +1,515 @@
+// title: ndarray — the mask family: the comparison twins, the scalar
+//        masks, where, the selection walks, and the logical walks
+//
+// The comparison-mask family held to its laws by real checks: `neMask`
+// and `neScalarMask` answer the cells that differ (the equality
+// predicate's negation, a NaN pair differing from everything, itself
+// included), broadcast like every mask; the ordered twins `lt`, `le` and
+// `ge` answer their cells with the negation law against the family
+// (notMask(lt) answers ge, notMask(le) answers gt) and a NaN pair
+// compares false under every ordered twin; the scalar spellings
+// (`eqScalarMask`, `ltScalarMask`, `leScalarMask`, `geScalarMask`) answer
+// the same predicates against one scalar, eqScalarMask's negation the
+// tested neScalarMask; the selection walks pick in row-major order
+// (`maskedPick` answers the fresh rank-1 run of the mask's cells,
+// `pickWhere` answers the exact-shape cellwise pick, `flatnonzero` the
+// ascending flat indices beside `nonzero`); `where` is the selection
+// family's record name beside `select` (the mask picks x's or y's cell,
+// the three shapes' broadcast join); the logical walks (not/any/all/count)
+// read the mask's bytes; and the i64 row instantiates beside the f64 row.
+// Every refusal matches the elementwise family's variants.
+
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/test";
+
+// --------------------------------------------------------------- helpers --
+
+fn build(cells: Array[f64], shape: Array[i32]) -> array.NdArray[f64] {
+  match array.fromElements[f64](cells, shape) {
+    Ok(v) => v,
+    Err(_) => fail64(),
+  }
+}
+
+fn buildw(cells: Array[i64], shape: Array[i32]) -> array.NdArray[i64] {
+  match array.fromElements[i64](cells, shape) {
+    Ok(v) => v,
+    Err(_) => fail64w(),
+  }
+}
+
+fn fail64() -> array.NdArray[f64] {
+  match array.fromElements[f64]([0.0], [1]) {
+    Ok(v) => v,
+    Err(_) => fail64(),
+  }
+}
+
+fn fail64w() -> array.NdArray[i64] {
+  match array.fromElements[i64]([0], [1]) {
+    Ok(v) => v,
+    Err(_) => fail64w(),
+  }
+}
+
+// The mask's cells as `false`/`true` letters, one per cell in row-major
+// order — the answer the checks spell.
+fn maskText(m: array.NdArray[bool]) -> string {
+  let cells = match array.toArray(m) {
+    Ok(v) => v,
+    Err(_) => return "?",
+  };
+  let mut out = "";
+  for i in 0..cells.len() {
+    out += if cells[i] { "1" } else { "0" };
+  }
+  return out;
+}
+
+fn maskIs(mut s: test.Suite, label: string, m: array.NdArray[bool], want: string) {
+  let got = maskText(m);
+  s.eq(label, want, got);
+}
+
+// ----------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  let a = build([1.0, 2.0, 3.0, 4.0], [2, 2]);
+  let b = build([1.0, 9.0, 3.0, 8.0], [2, 2]);
+
+  // ----------------------------------------------------- the ne masks --
+  match numeric.neMask(a, b) {
+    Ok(m) => maskIs(s, "neMask cells", m, "0101"),
+    Err(e) => s.isTrue("neMask answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.neScalarMask(a, 3.0) {
+    Ok(m) => maskIs(s, "neScalarMask cells", m, "1101"),
+    Err(e) => s.isTrue("neScalarMask answered Ok (${storage.errText(e)})", false),
+  }
+  // The IEEE law: a NaN differs from everything, itself included — the
+  // ne masks answer true where the eq mask answers nothing.
+  let nanA = build([1.0, 0.0 / 0.0], [2]);
+  let nanB = build([1.0, 0.0 / 0.0], [2]);
+  match numeric.neMask(nanA, nanB) {
+    Ok(m) => maskIs(s, "neMask NaN pair differs", m, "01"),
+    Err(e) => s.isTrue("neMask NaN answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.eq(nanA, nanB) {
+    Ok(m) => maskIs(s, "eq NaN pair never equals", m, "10"),
+    Err(e) => s.isTrue("eq NaN answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.neScalarMask(nanA, 0.0 / 0.0) {
+    Ok(m) => maskIs(s, "neScalarMask against NaN", m, "11"),
+    Err(e) => s.isTrue("neScalarMask NaN answered Ok (${storage.errText(e)})", false),
+  }
+  // The broadcast join rides the same law as every mask.
+  let row = build([1.0, 9.0], [2]);
+  match numeric.neMask(a, row) {
+    Ok(m) => {
+      s.eq("neMask broadcast rank", 2, array.rank(m));
+      maskIs(s, "neMask broadcast cells", m, "0111");
+    },
+    Err(e) => s.isTrue("neMask broadcast answered Ok (${storage.errText(e)})", false),
+  }
+  // The masks answer fresh: writing through the mask never touches the
+  // operands.
+  let mut nm = match numeric.neMask(a, b) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  nm[0, 0] = false;
+  s.eq("the mask is fresh", 1.0, a[0, 0]);
+  // The shape refusal is the elementwise family's.
+  let wide = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  match numeric.neMask(a, wide) {
+    Err(storage.NdError.ShapeMismatch(d, mine, yours)) => {
+      s.eq("neMask refusal axis", 1, d);
+      s.eq("neMask refusal mine", 2, mine);
+      s.eq("neMask refusal yours", 3, yours);
+    },
+    _ => s.isTrue("neMask refusal: wrong variant", false),
+  }
+
+  // ---------------------------------------------------------- where --
+  let x = build([10.0, 20.0, 30.0, 40.0], [2, 2]);
+  let y = build([-1.0, -2.0, -3.0, -4.0], [2, 2]);
+  let mask = match numeric.gtScalarMask(a, 2.0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  maskIs(s, "the picked mask", mask, "0011");
+  match numeric.where(mask, x, y) {
+    Ok(m) => {
+      s.eq("where rank", 2, array.rank(m));
+      let cells = match array.toArray(m) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      let mut ok = cells.len() == 4 && cells[0] == -1.0 && cells[1] == -2.0 && cells[2] == 30.0 &&
+        cells[3] == 40.0;
+      s.isTrue("where cells", ok);
+    },
+    Err(e) => s.isTrue("where answered Ok (${storage.errText(e)})", false),
+  }
+  // where == select: the same answers through both names.
+  match numeric.select(mask, x, y) {
+    Ok(m) => {
+      let cells = match array.toArray(m) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue(
+        "select answers where's cells",
+        cells.len() == 4 && cells[2] == 30.0 && cells[3] == 40.0,
+      );
+    },
+    Err(e) => s.isTrue("select answered Ok (${storage.errText(e)})", false),
+  }
+  // The scalar spellings broadcast: a mask over a row and a column.
+  let colMask = match numeric.neScalarMask(build([1.0, 9.0], [2, 1]), 9.0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  maskIs(s, "the column mask", colMask, "10");
+  let xr = build([100.0, 200.0], [2]);
+  let yr = build([-100.0, -200.0], [2]);
+  match numeric.where(colMask, xr, yr) {
+    Ok(m) => {
+      s.eq("where broadcast rank", 2, array.rank(m));
+      let cells = match array.toArray(m) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue(
+        "where broadcast cells",
+        cells.len() == 4 && cells[0] == 100.0 && cells[1] == 200.0 && cells[2] == -100.0 &&
+          cells[3] == -200.0,
+      );
+    },
+    Err(e) => s.isTrue("where broadcast answered Ok (${storage.errText(e)})", false),
+  }
+
+  // ------------------------------------------------ the logical walks --
+  maskIs(s, "notMask flips", match numeric.notMask(mask) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, "1100");
+  s.eq("any", true, numeric.any(mask));
+  s.eq("all", false, numeric.all(mask));
+  s.eq("countTrue", 2, numeric.countTrue(mask));
+  let none = match numeric.lt(a, a) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("any on an empty mask", false, numeric.any(none));
+  s.eq("all on an all-true mask", true, numeric.all(match numeric.ge(a, a) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }));
+  s.eq("countTrue on an empty mask", 0, numeric.countTrue(none));
+
+  // -------------------------------------------------- the ordered twins --
+  // a = [1,2,3,4] against b = [1,9,3,8]: lt holds where a's cell is
+  // below, le where it does not exceed, ge where it stands at or above.
+  maskIs(s, "lt cells", match numeric.lt(a, b) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, "0101");
+  maskIs(s, "le cells", match numeric.le(a, b) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, "1111");
+  maskIs(s, "ge cells", match numeric.ge(a, b) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, "1010");
+  // The negation law against the family: notMask(lt) answers ge and
+  // notMask(le) answers gt, mask for mask.
+  let ltM = match numeric.lt(a, b) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  maskIs(s, "notMask(lt) answers ge", match numeric.notMask(ltM) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, maskText(match numeric.ge(a, b) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }));
+  let leM = match numeric.le(a, b) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  maskIs(s, "notMask(le) answers gt", match numeric.notMask(leM) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, maskText(match numeric.gt(a, b) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }));
+  // A NaN pair compares false under every ordered twin — the unordered
+  // corner the ne twin alone answers true.
+  let nx = build([1.0, 0.0 / 0.0], [2]);
+  let ny = build([0.0 / 0.0, 1.0], [2]);
+  maskIs(s, "lt NaN unordered", match numeric.lt(nx, ny) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, "00");
+  maskIs(s, "ge NaN unordered", match numeric.ge(nx, ny) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, "00");
+  // The shape refusal is the elementwise family's, the first disagreeing
+  // axis named.
+  let wide = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  match numeric.lt(a, wide) {
+    Err(storage.NdError.ShapeMismatch(d, mine, yours)) => {
+      s.eq("lt refusal axis", 1, d);
+      s.eq("lt refusal mine", 2, mine);
+      s.eq("lt refusal yours", 3, yours);
+    },
+    _ => s.isTrue("lt refusal: wrong variant", false),
+  }
+  match numeric.le(a, wide) {
+    Err(storage.NdError.ShapeMismatch(_, _, _)) => s.isTrue("le shape refused", true),
+    _ => s.isTrue("le shape: wrong variant", false),
+  }
+  match numeric.ge(a, wide) {
+    Err(storage.NdError.ShapeMismatch(_, _, _)) => s.isTrue("ge shape refused", true),
+    _ => s.isTrue("ge shape: wrong variant", false),
+  }
+
+  // ------------------------------------------------ the scalar masks --
+  // The scalar spellings answer the same predicates against one scalar:
+  // eqScalarMask at the cells equal to s, its negation the tested
+  // neScalarMask, and the ordered spellings below and above. Nothing
+  // matches a NaN scalar.
+  maskIs(s, "eqScalarMask cells", match numeric.eqScalarMask(a, 3.0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, "0010");
+  maskIs(
+    s,
+    "notMask(eqScalarMask) answers neScalarMask",
+    match numeric.notMask(match numeric.eqScalarMask(a, 3.0) {
+      Ok(v) => v,
+      Err(_) => return 1,
+    }) {
+      Ok(v) => v,
+      Err(_) => return 1,
+    },
+    maskText(match numeric.neScalarMask(a, 3.0) {
+      Ok(v) => v,
+      Err(_) => return 1,
+    }),
+  );
+  maskIs(
+    s,
+    "eqScalarMask never matches NaN",
+    match numeric.eqScalarMask(build([1.0, 0.0 / 0.0], [2]), 0.0 / 0.0) {
+      Ok(v) => v,
+      Err(_) => return 1,
+    },
+    "00",
+  );
+  maskIs(s, "ltScalarMask cells", match numeric.ltScalarMask(a, 3.0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, "1100");
+  maskIs(s, "leScalarMask cells", match numeric.leScalarMask(a, 3.0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, "1110");
+  maskIs(s, "geScalarMask cells", match numeric.geScalarMask(a, 3.0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, "0011");
+  maskIs(
+    s,
+    "ltScalarMask NaN unordered",
+    match numeric.ltScalarMask(build([1.0, 0.0 / 0.0, 4.0], [3]), 3.0) {
+      Ok(v) => v,
+      Err(_) => return 1,
+    },
+    "100",
+  );
+
+  // ----------------------------------------------- the selection walks --
+  // maskedPick: the fresh rank-1 run of the masked cells in row-major
+  // order; the answer owns its cells.
+  let grid = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  let pickMask = match numeric.gtScalarMask(grid, 2.0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  maskIs(s, "the pick mask", pickMask, "001111");
+  let picked = match array.maskedPick(grid, pickMask) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("maskedPick answers rank 1", 1, array.rank(picked));
+  s.eq("maskedPick answers the masked count", 4, array.len(picked));
+  let pickedCells = match array.toArray(picked) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.isTrue(
+    "maskedPick row-major order",
+    pickedCells.len() == 4 && pickedCells[0] == 3.0 && pickedCells[1] == 4.0 &&
+      pickedCells[2] == 5.0 &&
+      pickedCells[3] == 6.0,
+  );
+  let mut mutableMask = match numeric.gtScalarMask(grid, 2.0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let pickedFresh = match array.maskedPick(grid, mutableMask) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  mutableMask[0, 2] = false;
+  let freshCells = match array.toArray(pickedFresh) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.isTrue(
+    "maskedPick answers fresh",
+    freshCells.len() == 4 && freshCells[0] == 3.0 && freshCells[3] == 6.0,
+  );
+  // The refusals: a rank mismatch names the ranks, a same-rank shape
+  // mismatch names the first disagreeing axis.
+  let rowMask = match numeric.gtScalarMask(build([1.0, 0.0], [2]), 0.5) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match array.maskedPick(grid, rowMask) {
+    Err(storage.NdError.RankMismatch(mine, yours)) => {
+      s.eq("maskedPick rank refusal mine", 2, mine);
+      s.eq("maskedPick rank refusal yours", 1, yours);
+    },
+    _ => s.isTrue("maskedPick rank refusal: wrong variant", false),
+  }
+  let sqMask = match numeric.gtScalarMask(build([1.0, 2.0, 3.0, 4.0], [2, 2]), 0.0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match array.maskedPick(grid, sqMask) {
+    Err(storage.NdError.ShapeMismatch(k, mine, yours)) => {
+      s.eq("maskedPick shape refusal axis", 1, k);
+      s.eq("maskedPick shape refusal mine", 3, mine);
+      s.eq("maskedPick shape refusal yours", 2, yours);
+    },
+    _ => s.isTrue("maskedPick shape refusal: wrong variant", false),
+  }
+
+  // pickWhere: the exact-shape selection — the mask picks x's or y's
+  // cell cellwise, the answer carrying the mask's own shape; the shape
+  // refusal names the first disagreeing axis.
+  let px = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  let py = build([10.0, 20.0, 30.0, 40.0, 50.0, 60.0], [2, 3]);
+  let wMask = match numeric.gtScalarMask(px, 2.0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let wherePicked = match array.pickWhere(wMask, px, py) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("pickWhere keeps the mask's rank", 2, array.rank(wherePicked));
+  let wpCells = match array.toArray(wherePicked) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.isTrue(
+    "pickWhere cells",
+    wpCells.len() == 6 && wpCells[0] == 10.0 && wpCells[1] == 20.0 && wpCells[2] == 3.0 &&
+      wpCells[3] == 4.0 &&
+      wpCells[4] == 5.0 &&
+      wpCells[5] == 6.0,
+  );
+  match array.pickWhere(wMask, build([1.0, 2.0, 3.0], [1, 3]), py) {
+    Err(storage.NdError.ShapeMismatch(k, mine, yours)) => {
+      s.eq("pickWhere refusal axis", 0, k);
+      s.eq("pickWhere refusal mine", 2, mine);
+      s.eq("pickWhere refusal yours", 1, yours);
+    },
+    _ => s.isTrue("pickWhere refusal: wrong variant", false),
+  }
+
+  // flatnonzero: the ascending flat indices of the held cells in
+  // row-major order, the alias beside nonzero, an empty answer for a
+  // mask that holds nowhere.
+  let sparse = build([0.0, 5.0, 0.0, 7.0, 9.0, 0.0], [3, 2]);
+  let fnz = match numeric.flatnonzero(sparse) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("flatnonzero answers rank 1", 1, array.rank(fnz));
+  let fnzCells = match array.toArray(fnz) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.isTrue(
+    "flatnonzero ascending row-major",
+    fnzCells.len() == 3 && fnzCells[0] == 1.0 && fnzCells[1] == 3.0 && fnzCells[2] == 4.0,
+  );
+  maskIs(s, "the flatnonzero mask", match numeric.gtScalarMask(sparse, 0.0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, "010110");
+  let nzSame = match array.toArray(match numeric.nonzero(sparse) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let mut sameCells = nzSame.len() == fnzCells.len();
+  let mut zi = 0;
+  while zi < nzSame.len() && zi < fnzCells.len() {
+    if nzSame[zi] != fnzCells[zi] {
+      sameCells = false;
+    }
+    zi += 1;
+  }
+  s.isTrue("flatnonzero answers nonzero's cells", sameCells);
+  let fnzNone = match numeric.flatnonzero(build([0.0, 0.0], [2])) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("flatnonzero empty answer", 0, array.len(fnzNone));
+
+  // ------------------------------------------------------ the i64 row --
+  let w = buildw([1, 2, 3, 4], [2, 2]);
+  let w2 = buildw([1, 9, 3, 8], [2, 2]);
+  match numeric.neMask(w, w2) {
+    Ok(m) => maskIs(s, "i64 neMask cells", m, "0101"),
+    Err(e) => s.isTrue("i64 neMask answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.neScalarMask(w, 3) {
+    Ok(m) => maskIs(s, "i64 neScalarMask cells", m, "1101"),
+    Err(e) => s.isTrue("i64 neScalarMask answered Ok (${storage.errText(e)})", false),
+  }
+  let wx = buildw([10, 20, 30, 40], [2, 2]);
+  let wy = buildw([-1, -2, -3, -4], [2, 2]);
+  match numeric.where(mask, wx, wy) {
+    Ok(m) => {
+      let cells = match array.toArray(m) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue(
+        "i64 where cells",
+        cells.len() == 4 && cells[0] == -1 && cells[2] == 30 && cells[3] == 40,
+      );
+    },
+    Err(e) => s.isTrue("i64 where answered Ok (${storage.errText(e)})", false),
+  }
+
+  println(s.report());
+  return s.exitCode();
+}

@@ -38,21 +38,21 @@ import {
 import type { FnDecl } from "./ast.js";
 import { injectCanonicalThunks } from "./canonical.js";
 import { injectComponentThunks } from "./componentthunks.js";
-import type { ConstPropResult } from "./constprop.js";
+import type { ConstPropResult } from "./oir/constprop.js";
 import { coalesceTempLocals } from "./coalesce.js";
-import { elideBoundsChecks } from "./bounds.js";
 import { rewriteBulkCopies } from "./bulkcopy.js";
 import { rewriteBulkFills } from "./bulkfill.js";
 import { devirtualizeAcrossCalls } from "./devirt-inter.js";
 import { devirtualizeCalls } from "./devirt.js";
 import { promoteNonEscapingStructs } from "./escape.js";
 import { simdSurfaceEnabled } from "./features.js";
-import { hoistInvariantAccess } from "./hoist.js";
 import { inlineFunctions } from "./inline.js";
-import { unrollLcgRecurrences } from "./lcgunroll.js";
 import { presizeComputedFills } from "./presize.js";
-import { propagateConstants } from "./constprop.js";
 import { oirConstprop } from "./oir/constprop.js";
+import { oirBoundsElision } from "./oir/bounds.js";
+import { oirHoistInvariantAccess } from "./oir/hoist.js";
+import { oirReduceInductionAddresses } from "./oir/strength.js";
+import { oirCountingUnrollLoops, oirLcgUnrollLoops } from "./oir/unroll.js";
 import { insertRc, verifyRcBalance, type RcVerifyResult } from "./rc.js";
 import {
   elideBorrowSandwiches,
@@ -60,14 +60,13 @@ import {
   elideReadOnlyCallRetains,
   elideReadOnlyParamRetains,
 } from "./rcborrow.js";
-import { reduceInductionAddresses } from "./strength.js";
 import { eliminateTailRecursion } from "./tailrec.js";
-import { unrollCountingLoops } from "./unroll.js";
 import { unswitchInvariantLoops } from "./unswitch.js";
 import { buildUnwindPads, type UnwindPadResult } from "./unwind.js";
 import type { EmitOptions } from "./wasm/emit.js";
 import type { IrModule } from "./ir.js";
-import { vectorizeElementwiseLoops, type VectorizeRemark } from "./vec.js";
+import type { VectorizeRemark } from "./oir/mirvec.js";
+import { vectorizeOnOir } from "./oir/vec.js";
 
 /**
  * The pipeline's phases, in run order. The registry must visit them
@@ -101,20 +100,6 @@ const PHASE_RANK: Record<PassPhase, number> = {
 interface PipelineConfig {
   /** The optimization level (see ProjectOptions.opt); the default is "speed". */
   level: "none" | "size" | "speed";
-  /**
-   * The optimizer's pipeline engine, per the optimizer ADR's gated
-   * migration (spec/internals/optimization-ir.md, decision 4): "legacy"
-   * (the default) runs the MIR passes exactly as they always ran;
-   * "oir" swaps the constprop step for the structured-SSA rewrite
-   * (`oir/constprop.ts`), which converts each function it can model,
-   * folds and commons on the form, and legalizes back — a function the
-   * conversion cannot model takes the MIR pass's own treatment inside
-   * the OIR step (exactly one constprop path per function, never both).
-   * The gate runs both engines behind this configuration until the
-   * differential parity holds; the flip is a configuration change, not
-   * a code event.
-   */
-  optPipeline: "legacy" | "oir";
   /** The self-tail-recursion rewrite's switch (default on; runs at every level). */
   tailCallOpt: boolean;
   /** The borrow-sandwich elision's switch (default on). */
@@ -129,6 +114,22 @@ interface PipelineConfig {
   readOnlyParamsOpt: boolean;
   /** The interprocedural devirtualization pass's switch (default on). */
   devirtInterOpt: boolean;
+  /**
+   * The field-path element-access binding's switch (default on): the
+   * loop-preheader binder (lower/fieldbind.ts) that gives `y.data[i]` the
+   * lowering of the local-binding spelling. The off value exists for the
+   * field-path tax's A/B records (lab/taxes-ab.mjs), so both sides of the
+   * field-path tax ride one compiler.
+   */
+  fieldPathBindOpt: boolean;
+  /**
+   * The monomorphized trait leaf's flat inline's switch (default on):
+   * inline.ts's borrowed-ABI admission and no-frame substitution for
+   * `d.load(a, i)`-shaped trait impl methods. The off value exists for
+   * the trait-call tax's A/B records (lab/taxes-ab.mjs), so both sides
+   * of the tax ride one compiler.
+   */
+  traitLeafInlineOpt: boolean;
   /**
    * The feature tiers the build carries (features.ts): the prerequisite
    * names a descriptor's `requires` names ("simd" among them). An included
@@ -338,7 +339,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // function).
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
-      inlineFunctions(ctx.module, ctx.config.level === "size" ? 0.5 : 1);
+      inlineFunctions(ctx.module, ctx.config.level === "size" ? 0.5 : 1, ctx.config.traitLeafInlineOpt);
     },
   },
   {
@@ -381,27 +382,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     included: (config) => levelRunsOptimizing(config) && config.devirtInterOpt,
     run: (ctx) => {
       devirtualizeAcrossCalls(ctx.module, ctx.config.level === "size" ? 0.5 : 1);
-      inlineFunctions(ctx.module, ctx.config.level === "size" ? 0.5 : 1);
-    },
-  },
-  {
-    name: "constprop",
-    phase: "pre-insert",
-    dialect: "pre-insert",
-    produces: ["constprop-counters"],
-    // Scalar constant folding/propagation + block-local GVN: see constprop.ts
-    // for the position argument (after inlining exposed the constants, before
-    // the range analysis that reads folded producers) and the safety laws
-    // (trap shapes never fold; only non-heap scalars are rewritten; the
-    // balance verifier re-checks the module after it, like after every IR
-    // pass). The result's counters ride the compile result. The OIR engine
-    // (`optPipeline: "oir"`, the ADR's gated migration) stands this pass
-    // down wholesale — the oir-constprop descriptor below takes the slot
-    // and runs the MIR treatment itself for the functions its conversion
-    // bails on, so exactly one constprop path ever touches a function.
-    included: (config) => levelRunsOptimizing(config) && config.optPipeline !== "oir",
-    run: (ctx) => {
-      ctx.outputs.constProp = propagateConstants(ctx.module);
+      inlineFunctions(ctx.module, ctx.config.level === "size" ? 0.5 : 1, ctx.config.traitLeafInlineOpt);
     },
   },
   {
@@ -409,26 +390,24 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     phase: "pre-insert",
     dialect: "pre-insert",
     produces: ["constprop-counters"],
-    // The optimizer ADR's migration step 2 (spec/internals/
-    // optimization-ir.md): constant propagation + GVN over the
-    // structured-SSA form. Per function: lowerToOir -> foldAndGvn ->
+    // Constant propagation + GVN (the optimizer ADR's migration step 2,
+    // spec/internals/optimization-ir.md — the pipeline's only constprop
+    // since the flip): per function, lowerToOir -> foldAndGvn ->
     // legalizeOir, the legalized body spliced back in place of the
-    // original; a function the conversion bails on (an unmodeled kind,
-    // a control shape outside if/blockScope, a while-bearing body — the
-    // loop rewrites own the loop spelling until they migrate onto the
-    // form, the ADR's steps 3-6) takes the MIR constprop pass's own
-    // per-function treatment inside this pass — the ADR's
-    // all-or-nothing law, and exactly one constprop path per function.
-    // Pure value rewrites only: the legalize re-materializes the same
+    // original; a function the conversion bails on (an unmodeled kind, a
+    // control shape outside the construction, a lawful function-level
+    // shape such as a guarded-defer replay) takes the MIR constprop's own
+    // per-function treatment inside this step (oir/mirconstprop.ts) — the
+    // ADR's all-or-nothing law, and exactly one constprop path per
+    // function. Sits after the inlining (which exposed the constants)
+    // and before the range analysis that reads folded producers. Pure
+    // value rewrites only: the legalize re-materializes the same
     // structured nesting the conversion preserved (no splice, no
     // duplication, no dissolution of a construct), so this is NOT a
     // control-flow rewriter — the shape check that runs after it is the
     // base IR-shape law. The balance verifier re-checks the module
-    // after rc-insert, like after every pre-insert pass. Registered
-    // directly after the MIR constprop so the stable phase sort lands
-    // it in exactly the slot it replaces; the default configuration
-    // ("legacy") never includes it and resolves byte-identically.
-    included: (config) => levelRunsOptimizing(config) && config.optPipeline === "oir",
+    // after rc-insert, like after every pre-insert pass.
+    included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
       const result = oirConstprop(ctx.module);
       ctx.outputs.constProp = {
@@ -443,22 +422,45 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
         .map(([k, v]) => `${k} ${v}`)
         .join(", ");
       ctx.remark(
-        `oir: ${result.oirFuncs} function(s) converted, ${result.bailedFuncs} bailed to the MIR pass${reasons.length > 0 ? ` (${reasons})` : ""}`,
+        `oir: ${result.oirFuncs} function(s) converted, ${result.bailedFuncs} bailed to the MIR treatment${reasons.length > 0 ? ` (${reasons})` : ""}`,
       );
     },
   },
   {
-    name: "bounds",
+    name: "oir-bounds",
     phase: "pre-insert",
     dialect: "pre-insert",
     consumes: ["bounds-facts", "oir-facts"],
-    // Bounds elision runs before rc-insert: the shapes it matches are the
-    // lowerer's, and rc-insert treats the renamed `*_unchecked` calls like
-    // any other element access when picking borrowed variants. The compound
-    // switch feeds the counting law's condition match (bounds.ts).
+    // Bounds and range elision (the optimizer ADR's migration step 3 —
+    // the pipeline's only bounds pass since the flip). It runs before
+    // rc-insert, whose treatment of the renamed `*_unchecked` calls
+    // (the borrowed variants) is why. The facts layer's one query
+    // interface supplies every proof — the intervals, the induction
+    // records, the length receivers, the callee summaries, the alias
+    // answers — and the pass adds no recognizer of its own: the counting
+    // proof, the one-time loop prelude (the per-element tax, the
+    // first-trapping-site law preserved record for record), the
+    // dominating-condition route, the fixed arrays' static lengths and
+    // the slice views' check-group deletions all compose those queries.
+    // Per function: the face's own substrate (facts.formOf, whose
+    // decline reason the driver reads instead of ever constructing a
+    // refused form) -> prove and rewrite on the form -> legalizeOir; a
+    // function the conversion bails on takes the MIR bounds treatment's
+    // own per-function work inside this step (oir/mirbounds.ts, the
+    // `only` set) — the ADR's all-or-nothing law, exactly one bounds
+    // path per function.
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
-      elideBoundsChecks(ctx.module, ctx.config.boundsCompoundOpt, ctx.analyses);
+      const result = oirBoundsElision(ctx.module, ctx.analyses, ctx.config.boundsCompoundOpt);
+      const boundsReasons = Object.entries(result.bailReasons)
+        .map(([k, v]) => `${k} ${v}`)
+        .join(", ");
+      ctx.remark(
+        `oir-bounds: ${result.renamed} renamed, ${result.sliceChecksDeleted} slice checks deleted, ` +
+          `${result.fixChecksDropped} fixed checks dropped, ${result.preludes} prelude(s); ` +
+          `${result.oirFuncs} converted, ${result.bailedFuncs} bailed to the MIR treatment` +
+          `${boundsReasons.length > 0 ? ` (${boundsReasons})` : ""}`,
+      );
     },
   },
   {
@@ -506,16 +508,23 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     },
   },
   {
-    name: "lcgunroll",
+    name: "oir-lcgunroll",
     phase: "pre-insert",
     rewritesControlFlow: true,
     dialect: "pre-insert",
-    // The growth passes (the LCG rewrite, the unswitch, the vectorizer, the
-    // counting-loop unroll) are the size level's casualties: each duplicates
-    // code for speed, so a size build runs without them.
+    // The LCG recurrence rewrite (the optimizer ADR's migration step 6's
+    // first half — the pipeline's only LCG pass since the flip). The
+    // growth window's first rewrite, before the unswitch and the
+    // vectorizer, which meet the rewritten spelling. Recognition on the
+    // structured-SSA form (the recurrence chain reads off the header
+    // arguments and the latch hand-offs); a bail takes the MIR
+    // treatment's own per-function work (oir/mirlcgunroll.ts). The
+    // growth passes (this rewrite, the unswitch, the vectorizer, the
+    // counting-loop unroll) are the size level's casualties: each
+    // duplicates code for speed, so a size build runs without them.
     included: (config) => levelRunsGrowth(config),
     run: (ctx) => {
-      unrollLcgRecurrences(ctx.module);
+      oirLcgUnrollLoops(ctx.module);
     },
   },
   {
@@ -533,24 +542,34 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     },
   },
   {
-    name: "vectorize",
+    name: "oir-vectorize",
     phase: "pre-insert",
     rewritesControlFlow: true,
     dialect: "pre-insert",
     requires: ["simd"],
-    // Element-wise loop vectorization rides the SIMD tier's own emitter
-    // machinery (the std/simd window calls and v128 lane ops are ordinary IR
-    // to everything downstream), so it runs only where the tier is on — an
-    // off-tier build is untouched, byte for byte. Its rewrite (a windowed
-    // main loop plus the original scalar body as the tail) is ordinary code
-    // to rc-insert like the rewrites above; see vec.ts for the firing law.
-    // The on-request remarks ride the config's sink; a size/none build
-    // reports nothing (the pass stood down with the other growth passes).
-    included: (config) => levelRunsGrowth(config) && config.features.has("simd"),
+    // Element-wise loop vectorization (the optimizer ADR's migration
+    // step 7 — the pipeline's only vectorizer since the flip). It rides
+    // the SIMD tier's own emitter machinery (the std/simd window calls
+    // and v128 lane ops are ordinary IR to everything downstream), so it
+    // runs only where the tier is on — an off-tier build is untouched,
+    // byte for byte. Per function: lowerToOir -> the loop tree and the
+    // def-use graph decide (dependence distance + alias facts + ranges —
+    // the unit-stride walk, the flat body, the (write, op) distance law
+    // over may-alias receivers, the per-(receiver, base) range conjuncts,
+    // THE COMPUTED BASE's hoisted chains; the legal scalar fallback
+    // always emitted) -> the windowed main loop spliced before the
+    // original loop as the tail. A function the conversion bails on
+    // takes the MIR vectorizer walk's own per-function work inside this
+    // step (oir/mirvec.ts) — the all-or-nothing law, exactly one
+    // vectorizer path per function. The rewrite (a windowed main loop
+    // plus the original scalar body as the tail) is ordinary code to
+    // rc-insert like the rewrites above; the on-request remarks ride the
+    // config's sink; a size/none build reports nothing (the pass stood
+    // down with the other growth passes).
+    included: (config) =>
+      levelRunsGrowth(config) && config.features.has("simd"),
     run: (ctx) => {
-      vectorizeElementwiseLoops(ctx.module, true, ctx.config.vectorizeRemarks);
-      // The remark stream's pass-level summary; the per-loop detail rides
-      // the public vectorizeReport (the config's sink), never the stream.
+      vectorizeOnOir(ctx.module, ctx.config.vectorizeRemarks);
       if (ctx.config.vectorizeRemarks !== undefined) {
         const vectorized = ctx.config.vectorizeRemarks.filter((r) => r.vectorized).length;
         ctx.remark(
@@ -560,17 +579,26 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     },
   },
   {
-    name: "unroll",
+    name: "oir-unroll",
     phase: "pre-insert",
     rewritesControlFlow: true,
     dialect: "pre-insert",
-    // The counting-loop 2x unroll sits before rc-insert (like the LCG
-    // rewrite): the two body copies are ordinary code to rc-insert, and the
-    // hoist, strength-reduction and coalescing passes annotate and fold each
-    // copy independently afterwards.
+    // The counting-loop 2x/full unroll (the optimizer ADR's migration
+    // step 6's second half — the pipeline's only counting unroll since
+    // the flip). It sits AFTER the vectorizer, whose candidates must
+    // meet the step-+1 spelling the counting law reads (an unroll-first
+    // order re-spells the step, and every vectorization declines; the
+    // differential gate's vectier legs pin the order), and before
+    // rc-insert (like the LCG rewrite): the body copies are ordinary
+    // code to rc-insert, and the hoist, strength-reduction and
+    // coalescing passes annotate and fold each copy independently
+    // afterwards. Recognition on the structured-SSA form (the counter is
+    // a header block argument; the trip reads off the bound value; the
+    // clone laws answer by use enumeration); a bail takes the MIR
+    // treatment's own per-function work (oir/mirunroll.ts).
     included: (config) => levelRunsGrowth(config),
     run: (ctx) => {
-      unrollCountingLoops(ctx.module);
+      oirCountingUnrollLoops(ctx.module);
     },
   },
   {
@@ -605,28 +633,45 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     },
   },
   {
-    name: "hoist",
+    name: "oir-hoist",
     phase: "post-insert",
     dialect: "post-insert",
-    // The loop hoist reads `borrowRecv`, so it sits after rc-insert and
-    // before the balance verifier, which re-checks the module including the
-    // hoists' two plain non-heap field loads per receiver.
     consumes: ["user-fn-names"],
+    // Loop-invariant access hoisting (the optimizer ADR's migration step
+    // 4 — the pipeline's only hoist since the flip): the hoist's JUDGMENT
+    // on the structured-SSA form. It reads `borrowRecv`, so it sits after
+    // rc-insert and before the balance verifier, which re-checks the
+    // module including the hoists' two plain non-heap field loads per
+    // receiver. Per function: lowerToOir (the form is the analysis
+    // substrate — a post-insert body is never re-legalized, the homing
+    // law's drop planning belongs to rc-insert, which has already run),
+    // the proof computed over the value graph and the facts queries, and
+    // the rewrite applied to the MIR body in the shapes rc-insert already
+    // saw. A function the conversion bails on takes the MIR hoist
+    // treatment's own per-function work (oir/mirhoist.ts) — the
+    // all-or-nothing law, exactly one hoist path per function.
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
-      hoistInvariantAccess(ctx.module, ctx.analyses);
+      oirHoistInvariantAccess(ctx.module, ctx.analyses);
     },
   },
   {
-    name: "strength",
+    name: "oir-strength",
     phase: "post-insert",
     dialect: "post-insert",
-    // Strength reduction reads the hoist's annotations as its loop
-    // qualification and adds only plain non-heap i32 computation, so the
-    // same verifier re-check covers it.
+    // Induction-variable strength reduction (the optimizer ADR's
+    // migration step 5 — the pipeline's only strength pass since the
+    // flip): the judgment on the structured-SSA form (the induction is a
+    // header block argument with a uniform affine latch step; the
+    // frozen-value law dissolves into SSA identity). It reads the hoist's
+    // annotations as its loop qualification and adds only plain non-heap
+    // i32 computation, so the same verifier re-check covers it. Same
+    // driver law as oir-hoist: per function, the proof on the form, the
+    // rewrite on the MIR body (a post-insert body is never re-legalized),
+    // and a bail takes the MIR treatment's own work (oir/mirstrength.ts).
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
-      reduceInductionAddresses(ctx.module);
+      oirReduceInductionAddresses(ctx.module);
     },
   },
   {
@@ -950,14 +995,20 @@ export interface PipelineOverrides {
    */
   strengthDivRemOpt?: boolean;
   /**
-   * The optimizer's pipeline engine (the ADR's gated-migration lever,
-   * see PipelineConfig.optPipeline): "legacy" is the default and the
-   * byte-identity baseline; "oir" swaps the constprop step for the
-   * structured-SSA rewrite. Internal configuration of the pass manager
-   * — the differential gate and the lab A/B harness drive it; it is not
-   * a public flag and the CLI and the docs never name it.
+   * The field-path element-access binding (lower/fieldbind.ts) — the
+   * lowering-side lever, carried here so one bag holds every switch the
+   * compile reads: the off value lowers every field-path element access
+   * through the ordinary owned walk, the pre-cure shape the field-path
+   * tax's A/B baseline records.
    */
-  optPipeline?: "legacy" | "oir";
+  fieldPathBindOpt?: boolean;
+  /**
+   * The monomorphized trait leaf's flat inline (inline.ts): the off value
+   * refuses the borrowed-ABI admission and the no-frame substitution, so
+   * every trait-method site keeps its call — the pre-cure shape the
+   * trait-call tax's A/B baseline records.
+   */
+  traitLeafInlineOpt?: boolean;
 }
 
 /**
@@ -975,9 +1026,6 @@ export function pipelineConfigOf(opts: PipelineOptions | undefined): PipelineCon
   const switches = opts?.switches;
   return {
     level: opts?.opt ?? "speed",
-    // The optimizer's engine: "legacy" unless the internal configuration
-    // named the ADR's gated migration engine explicitly.
-    optPipeline: switches?.optPipeline === "oir" ? "oir" : "legacy",
     tailCallOpt: switches?.tailCallOpt !== false,
     borrowSandwichOpt: switches?.borrowSandwichOpt !== false,
     elementGetBorrowOpt: switches?.elementGetBorrowOpt !== false,
@@ -985,6 +1033,8 @@ export function pipelineConfigOf(opts: PipelineOptions | undefined): PipelineCon
     readOnlyCallOpt: switches?.readOnlyCallOpt !== false,
     readOnlyParamsOpt: switches?.readOnlyParamsOpt !== false,
     devirtInterOpt: switches?.devirtInterOpt !== false,
+    fieldPathBindOpt: switches?.fieldPathBindOpt !== false,
+    traitLeafInlineOpt: switches?.traitLeafInlineOpt !== false,
     features,
     ...(build?.canonical === "flat" ? { canonical: "flat" as const } : {}),
     ...(build?.component === true &&

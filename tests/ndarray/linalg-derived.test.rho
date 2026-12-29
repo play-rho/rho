@@ -1,74 +1,90 @@
 // title: linalg — the derived functions (rank, cond, matrixPower, pivoted QR) held to the record's laws
 //
-// The linalg unit's phase-two pins: `rank` (the elimination's surviving
-// pivots against the tolerance — full, deficient, rectangular, the
-// relative default's scaled-tiny law), `cond` (the GECON recipe's tamed
-// power iteration — the rotation's condition near one, the Hilbert 4's
-// exact 1-norm condition 28375 pinned within the Hager factor
-// est ≤ true ≤ n·est, the Singular refusal), `matrixPower` (the identity
-// at zero, the exact integer powers at one, two, five and minus two,
-// the A⁶ = A³·A³ composition law), and the pivoted QR that reveals the
-// rank (`qrPivot`'s rank report and valid permutation, the leading
-// column the largest-norm one, `qrPivotSolve`'s scatter back to the
-// original column order). The f32 row mirrors the battery.
+// The generic linalg unit's phase-two pins over `NdArray[T]`: `rank`
+// (the elimination's surviving pivots against the tolerance — full,
+// deficient, rectangular, the relative default's scaled-tiny law), the
+// 1-norm `cond` (the GECON recipe's tamed power iteration — the
+// rotation's condition near one, the Hilbert 4's exact 1-norm condition
+// 28375 pinned within the Hager factor est ≤ true ≤ n·est, the
+// Singular refusal), `matrixPower` (the identity at zero, the exact
+// integer powers at one, two, five and minus two, the A⁶ = A³·A³
+// composition law), and the pivoted QR that reveals the rank
+// (`qrPivot`'s rank report and valid permutation, the leading column
+// the largest-norm one, `qrPivotSolve`'s scatter back to the original
+// column order). The f32 row mirrors the battery.
 
-import "ndarray/dense";
-import "ndarray/densef32";
-import "ndarray/linalg";
+import "ndarray/array";
+import "ndarray/linalggeneric";
 import "std/test";
 
 // ---------------------------------------------------------------- helpers --
 
-fn mat(data: Array[f64], m: i32, n: i32) -> dense.NdArray {
-  match dense.from(data, [m, n]) {
+fn m64(data: Array[f64], m: i32, n: i32) -> array.NdArray[f64] {
+  match array.fromElements[f64](data, [m, n]) {
     Ok(v) => v,
-    Err(_) => dense.zeros([1, 1]).unwrapOr(dense.NdArray { data: [0.0], shape: [1, 1] }),
+    Err(_) => m64([0.0], 1, 1),
   }
 }
 
-fn mat32(data: Array[f32], m: i32, n: i32) -> densef32.NdArray {
-  match densef32.from(data, [m, n]) {
+fn m32(data: Array[f32], m: i32, n: i32) -> array.NdArray[f32] {
+  match array.fromElements[f32](data, [m, n]) {
     Ok(v) => v,
-    Err(_) => densef32.zeros([1, 1]).unwrapOr(densef32.NdArray { data: [0.0], shape: [1, 1] }),
+    Err(_) => m32([0.0f32], 1, 1),
   }
 }
 
-fn cellsNear(mut s: test.Suite, label: string, a: dense.NdArray, want: Array[f64], bound: f64) {
-  let mut ok = a.data.len() == want.len();
+fn flat64(a: array.NdArray[f64]) -> Array[f64] {
+  match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => [0.0],
+  }
+}
+
+fn flat32(a: array.NdArray[f32]) -> Array[f32] {
+  match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => [0.0f32],
+  }
+}
+
+fn cellsNear(mut s: test.Suite, label: string, a: array.NdArray[f64], want: Array[f64], bound: f64) {
+  let t = flat64(a);
+  if t.len() != want.len() {
+    s.eq("${label}: len", want.len(), t.len());
+    return;
+  }
   let mut worst = 0.0;
-  if ok {
-    let n = want.len();
-    let mut i = 0;
-    while i < n {
-      let d = (a.data[i] - want[i]).abs();
-      if d > worst {
-        worst = d;
-      }
-      i += 1;
+  for i in 0..t.len() {
+    let d = (t[i] - want[i]).abs();
+    if d > worst {
+      worst = d;
     }
-  } else {
-    worst = -1.0;
   }
-  s.isTrue("${label} (worst ${worst} <= ${bound})", ok && worst <= bound);
+  s.isTrue("${label} (worst ${worst} <= ${bound})", worst <= bound);
 }
 
-fn cellsNear32(mut s: test.Suite, label: string, a: densef32.NdArray, want: Array[f32], bound: f32) {
-  let mut ok = a.data.len() == want.len();
-  let mut worst: f32 = 0.0;
-  if ok {
-    let n = want.len();
-    let mut i = 0;
-    while i < n {
-      let d = (a.data[i] - want[i]).abs();
-      if d > worst {
-        worst = d;
-      }
-      i += 1;
-    }
-  } else {
-    worst = -1.0;
+fn cellsNear32(
+  mut s: test.Suite,
+  label: string,
+  a: array.NdArray[f32],
+  want: Array[f32],
+  bound: f64,
+) {
+  let t = flat32(a);
+  if t.len() != want.len() {
+    s.eq("${label}: len", want.len(), t.len());
+    return;
   }
-  s.isTrue("${label} (f32 worst ${worst} <= ${bound})", ok && worst <= bound);
+  let mut worst = 0.0;
+  let mut i = 0;
+  while i < t.len() {
+    let d = (t[i] as f64 - want[i] as f64).abs();
+    if d > worst {
+      worst = d;
+    }
+    i += 1;
+  }
+  s.isTrue("${label} (f32 worst ${worst} <= ${bound})", worst <= bound);
 }
 
 fn lcgFill(mut cells: Array[f64], dim: i32) -> unit {
@@ -86,154 +102,179 @@ fn lcgFill(mut cells: Array[f64], dim: i32) -> unit {
   }
 }
 
+// The row-major product of two square n×n flats (the composition law's
+// local stand-in for a matmul).
+fn mulSquare(a: Array[f64], b: Array[f64], n: i32) -> Array[f64] {
+  let mut out: Array[f64] = Array.new(n * n, 0.0);
+  let mut i = 0;
+  while i < n {
+    let mut j = 0;
+    while j < n {
+      let mut acc = 0.0;
+      for k in 0..n {
+        acc = acc + a[i * n + k] * b[k * n + j];
+      }
+      out[i * n + j] = acc;
+      j += 1;
+    }
+    i += 1;
+  }
+  return out;
+}
+
+// ||A||∞ — the largest absolute row sum of an m×n flat (the residual
+// bound's operand norm).
+fn normInfFlat(data: Array[f64], m: i32, n: i32) -> f64 {
+  let mut best = 0.0;
+  for i in 0..m {
+    let mut row = 0.0;
+    for j in 0..n {
+      row += data[i * n + j].abs();
+    }
+    best = best.max(row);
+  }
+  best
+}
+
 // ------------------------------------------------------------------- f64 --
 
 fn f64Suite(mut s: test.Suite) {
   // --- rank: full, deficient, rectangular, tolerance law.
-  let a3 = mat([4.0, 2.0, 2.0, 2.0, 2.0, 1.0, 2.0, 1.0, 3.0], 3, 3);
-  match linalg.rank(a3) {
+  let a3 = m64([4.0, 2.0, 2.0, 2.0, 2.0, 1.0, 2.0, 1.0, 3.0], 3, 3);
+  match linalggeneric.rank(a3) {
     Ok(r) => s.eq("rank full 3", 3, r),
-    Err(e) => s.isTrue("rank refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("rank refused: ${linalggeneric.errText(e)}", false),
   }
-  match linalg.rank(mat([1.0, 2.0, 2.0, 4.0], 2, 2)) {
+  match linalggeneric.rank(m64([1.0, 2.0, 2.0, 4.0], 2, 2)) {
     Ok(r) => s.eq("rank deficient 1", 1, r),
-    Err(e) => s.isTrue("rank deficient refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("rank deficient refused: ${linalggeneric.errText(e)}", false),
   }
-  let r2 = mat([1.0, 2.0, 1.0, 2.0, 4.0, 0.0, 3.0, 6.0, 1.0, 4.0, 8.0, 0.0], 4, 3);
-  match linalg.rank(r2) {
+  let r2 = m64([1.0, 2.0, 1.0, 2.0, 4.0, 0.0, 3.0, 6.0, 1.0, 4.0, 8.0, 0.0], 4, 3);
+  match linalggeneric.rank(r2) {
     Ok(r) => s.eq("rank rectangular 2", 2, r),
-    Err(e) => s.isTrue("rank rectangular refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("rank rectangular refused: ${linalggeneric.errText(e)}", false),
   }
   // The relative default keeps the uniformly scaled tiny matrix; the
   // rank-not-2 operand refuses by payload; a NaN cell refuses NotFinite.
   let mut tinyCells: Array[f64] = Array.new(4, 0.0);
   tinyCells[0] = 1.0e-30;
   tinyCells[3] = 1.0e-30;
-  match linalg.rank(mat(tinyCells, 2, 2)) {
+  match linalggeneric.rank(m64(tinyCells, 2, 2)) {
     Ok(r) => s.eq("rank relative default keeps tiny scale", 2, r),
-    Err(e) => s.isTrue("rank tiny refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("rank tiny refused: ${linalggeneric.errText(e)}", false),
   }
-  match linalg.rank(match dense.from([1.0, 2.0, 3.0], [3]) {
-    Ok(v) => v,
-    Err(_) => return,
-  }) {
-    Ok(_) => s.isTrue("rank of a rank-1 operand must refuse", false),
-    Err(e) => match e {
-      linalg.LinErr.ShapeMismatch(0, 2, 1) => s.isTrue("rank names (0, 2, 1)", true),
-      _ => s.isTrue("rank names (0, 2, 1), got ${linalg.errText(e)}", false),
+  match array.fromElements[f64]([1.0, 2.0, 3.0], [3]) {
+    Ok(vec1) => match linalggeneric.rank(vec1) {
+      Ok(_) => s.isTrue("rank of a rank-1 operand must refuse", false),
+      Err(e) => match e {
+        linalggeneric.LinErr.ShapeMismatch(0, 2, 1) => s.isTrue("rank names (0, 2, 1)", true),
+        _ => s.isTrue("rank names (0, 2, 1), got ${linalggeneric.errText(e)}", false),
+      },
     },
+    Err(_) => s.isTrue("rank-1 operand built", false),
   }
-  match linalg.rank(mat([0.0 / 0.0, 0.0, 0.0, 1.0], 2, 2)) {
+  match linalggeneric.rank(m64([0.0 / 0.0, 0.0, 0.0, 1.0], 2, 2)) {
     Ok(_) => s.isTrue("NaN rank must refuse", false),
     Err(e) => match e {
-      linalg.LinErr.NotFinite => s.isTrue("NaN rank refuses NotFinite", true),
-      _ => s.isTrue("NaN rank refuses NotFinite, got ${linalg.errText(e)}", false),
+      linalggeneric.LinErr.NotFinite => s.isTrue("NaN rank refuses NotFinite", true),
+      _ => s.isTrue("NaN rank refuses NotFinite, got ${linalggeneric.errText(e)}", false),
     },
   }
 
   // --- cond: the rotation's condition near one; the Hilbert 4's exact
   // 1-norm condition (||H||₁ · ||H⁻¹||₁ = 25/12 · 13620 = 28375) pinned
   // within the Hager factor est ≤ true ≤ n·est; the singular refusal.
-  match linalg.cond(mat([0.6, -0.8, 0.8, 0.6], 2, 2)) {
+  match linalggeneric.cond(m64([0.6, -0.8, 0.8, 0.6], 2, 2)) {
     Ok(c) => s.isTrue("cond of the rotation near 1 (${c})", c > 0.999 && c < 1.001),
-    Err(e) => s.isTrue("cond rotation refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("cond rotation refused: ${linalggeneric.errText(e)}", false),
   }
   let mut hCells: Array[f64] = Array.new(16, 0.0);
-  let mut i = 0;
-  while i < 4 {
-    let mut j = 0;
-    while j < 4 {
+  for i in 0..4 {
+    for j in 0..4 {
       hCells[i * 4 + j] = 1.0 / (i + j + 1) as f64;
-      j += 1;
     }
-    i += 1;
   }
-  let h4 = mat(hCells, 4, 4);
-  match linalg.cond(h4) {
+  let h4 = m64(hCells, 4, 4);
+  match linalggeneric.cond(h4) {
     Ok(c) => s.isTrue("cond H4 within the Hager factor (${c})", c >= 28375.0 / 4.0 && c <= 28375.0),
-    Err(e) => s.isTrue("cond H4 refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("cond H4 refused: ${linalggeneric.errText(e)}", false),
   }
-  match linalg.cond(mat([1.0, 2.0, 2.0, 4.0], 2, 2)) {
+  match linalggeneric.cond(m64([1.0, 2.0, 2.0, 4.0], 2, 2)) {
     Ok(_) => s.isTrue("cond singular must refuse", false),
     Err(e) => match e {
-      linalg.LinErr.Singular => s.isTrue("cond singular refuses Singular", true),
-      _ => s.isTrue("cond singular refuses Singular, got ${linalg.errText(e)}", false),
+      linalggeneric.LinErr.Singular => s.isTrue("cond singular refuses Singular", true),
+      _ => s.isTrue("cond singular refuses Singular, got ${linalggeneric.errText(e)}", false),
     },
   }
-  match linalg.cond(mat([1.0, 2.0, 3.0], 3, 1)) {
+  match linalggeneric.cond(m64([1.0, 2.0, 3.0], 3, 1)) {
     Ok(_) => s.isTrue("cond of a rank-1 operand must refuse", false),
     Err(e) => match e {
-      linalg.LinErr.ShapeMismatch(0, 3, 1) => s.isTrue("cond non-square names (0, 3, 1)", true),
-      _ => s.isTrue("cond non-square names (0, 3, 1), got ${linalg.errText(e)}", false),
+      linalggeneric.LinErr.ShapeMismatch(0, 3, 1) => s.isTrue("cond non-square names (0, 3, 1)", true),
+      _ => s.isTrue("cond non-square names (0, 3, 1), got ${linalggeneric.errText(e)}", false),
     },
   }
 
   // --- matrixPower: the identity at zero, the exact integer powers,
   // the composition law.
-  let m2 = mat([1.0, 1.0, 0.0, 1.0], 2, 2);
-  match linalg.matrixPower(m2, 0) {
+  let m2 = m64([1.0, 1.0, 0.0, 1.0], 2, 2);
+  match linalggeneric.matrixPower(m2, 0) {
     Ok(p0) => cellsNear(s, "p=0 identity", p0, [1.0, 0.0, 0.0, 1.0], 0.0),
-    Err(e) => s.isTrue("p=0 refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("p=0 refused: ${linalggeneric.errText(e)}", false),
   }
-  match linalg.matrixPower(m2, 1) {
+  match linalggeneric.matrixPower(m2, 1) {
     Ok(p1) => cellsNear(s, "p=1 keeps", p1, [1.0, 1.0, 0.0, 1.0], 0.0),
-    Err(e) => s.isTrue("p=1 refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("p=1 refused: ${linalggeneric.errText(e)}", false),
   }
-  match linalg.matrixPower(m2, 2) {
+  match linalggeneric.matrixPower(m2, 2) {
     Ok(p2) => cellsNear(s, "p=2 exact", p2, [1.0, 2.0, 0.0, 1.0], 0.0),
-    Err(e) => s.isTrue("p=2 refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("p=2 refused: ${linalggeneric.errText(e)}", false),
   }
-  match linalg.matrixPower(m2, 5) {
+  match linalggeneric.matrixPower(m2, 5) {
     Ok(p5) => cellsNear(s, "p=5 exact", p5, [1.0, 5.0, 0.0, 1.0], 0.0),
-    Err(e) => s.isTrue("p=5 refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("p=5 refused: ${linalggeneric.errText(e)}", false),
   }
-  match linalg.matrixPower(m2, -2) {
+  match linalggeneric.matrixPower(m2, -2) {
     Ok(pm) => cellsNear(s, "p=-2 exact", pm, [1.0, -2.0, 0.0, 1.0], 0.0),
-    Err(e) => s.isTrue("p=-2 refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("p=-2 refused: ${linalggeneric.errText(e)}", false),
   }
   let mut cells: Array[f64] = Array.new(9, 0.0);
   lcgFill(cells, 3);
-  let a = mat(cells, 3, 3);
-  match linalg.matrixPower(a, 6) {
-    Ok(p6) => match linalg.matrixPower(a, 3) {
+  let a = m64(cells, 3, 3);
+  match linalggeneric.matrixPower(a, 6) {
+    Ok(p6) => match linalggeneric.matrixPower(a, 3) {
       Ok(p3) => {
-        let again = match dense.matmul(p3, p3) {
-          Ok(v) => v,
-          Err(_) => return,
-        };
+        let again = mulSquare(flat64(p3), flat64(p3), 3);
+        let p6f = flat64(p6);
         let mut worst = 0.0;
-        let mut i = 0;
-        while i < 9 {
-          let d = (p6.data[i] - again.data[i]).abs();
+        for i in 0..9 {
+          let d = (p6f[i] - again[i]).abs();
           if d > worst {
             worst = d;
           }
-          i += 1;
         }
         s.isTrue("A^6 = A^3·A^3 within 1e-9", worst < 1.0e-9);
       },
-      Err(e) => s.isTrue("A^3 refused: ${linalg.errText(e)}", false),
+      Err(e) => s.isTrue("A^3 refused: ${linalggeneric.errText(e)}", false),
     },
-    Err(e) => s.isTrue("A^6 refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("A^6 refused: ${linalggeneric.errText(e)}", false),
   }
-  match linalg.matrixPower(mat([1.0, 2.0, 3.0], 3, 1), 2) {
+  match linalggeneric.matrixPower(m64([1.0, 2.0, 3.0], 3, 1), 2) {
     Ok(_) => s.isTrue("matrixPower non-square must refuse", false),
     Err(e) => match e {
-      linalg.LinErr.ShapeMismatch(0, 3, 1) => s.isTrue("matrixPower names (0, 3, 1)", true),
-      _ => s.isTrue("matrixPower names (0, 3, 1), got ${linalg.errText(e)}", false),
+      linalggeneric.LinErr.ShapeMismatch(0, 3, 1) => s.isTrue("matrixPower names (0, 3, 1)", true),
+      _ => s.isTrue("matrixPower names (0, 3, 1), got ${linalggeneric.errText(e)}", false),
     },
   }
 
   // --- qrPivot: the rank reveals, the permutation is valid and leads
   // with the largest-norm column; the solve scatters back.
-  match linalg.qrPivot(r2) {
+  match linalggeneric.qrPivot(r2) {
     Ok(f) => {
       s.eq("qrPivot rank 2", 2, f.rank);
       let mut seen0 = false;
       let mut seen1 = false;
       let mut seen2 = false;
-      let mut i = 0;
-      while i < 3 {
+      for i in 0..3 {
         if f.piv[i] == 0 {
           seen0 = true;
         }
@@ -243,78 +284,150 @@ fn f64Suite(mut s: test.Suite) {
         if f.piv[i] == 2 {
           seen2 = true;
         }
-        i += 1;
       }
       s.isTrue("piv is a permutation", seen0 && seen1 && seen2);
       s.eq("qrPivot leads with column 1", 1, f.piv[0]);
     },
-    Err(e) => s.isTrue("qrPivot refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("qrPivot refused: ${linalggeneric.errText(e)}", false),
   }
-  match linalg.qrPivot(mat([0.0, 2.0, 3.0, 0.0], 2, 2)) {
-    Ok(f) => match linalg.qrPivotSolve(f, mat([4.0, 3.0], 2, 1)) {
+  match linalggeneric.qrPivot(m64([0.0, 2.0, 3.0, 0.0], 2, 2)) {
+    Ok(f) => match linalggeneric.qrPivotSolve(f, m64([4.0, 3.0], 2, 1)) {
       Ok(x) => cellsNear(s, "qrPivotSolve scatter", x, [1.0, 2.0], 1.0e-10),
-      Err(e) => s.isTrue("qrPivotSolve refused: ${linalg.errText(e)}", false),
+      Err(e) => s.isTrue("qrPivotSolve refused: ${linalggeneric.errText(e)}", false),
     },
-    Err(e) => s.isTrue("qrPivot 2x2 refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("qrPivot 2x2 refused: ${linalggeneric.errText(e)}", false),
   }
   // The full-rank tall system: the pivoted solve answers the exact
   // solve (the permutation a whole-story identity here).
-  match linalg.qrPivot(a3) {
+  match linalggeneric.qrPivot(a3) {
     Ok(f) => {
       s.eq("qrPivot full rank", 3, f.rank);
-      match linalg.qrPivotSolve(f, mat([8.0, 3.0, 5.0], 3, 1)) {
+      match linalggeneric.qrPivotSolve(f, m64([8.0, 3.0, 5.0], 3, 1)) {
         Ok(x) => cellsNear(s, "qrPivotSolve tall exact", x, [2.25, -1.0, 0.5], 1.0e-12),
-        Err(e) => s.isTrue("qrPivotSolve tall refused: ${linalg.errText(e)}", false),
+        Err(e) => s.isTrue("qrPivotSolve tall refused: ${linalggeneric.errText(e)}", false),
       }
     },
-    Err(e) => s.isTrue("qrPivot tall refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("qrPivot tall refused: ${linalggeneric.errText(e)}", false),
   }
-  match linalg.qrPivot(mat([0.0 / 0.0, 1.0, 1.0, 1.0], 2, 2)) {
+  match linalggeneric.qrPivot(m64([0.0 / 0.0, 1.0, 1.0, 1.0], 2, 2)) {
     Ok(_) => s.isTrue("NaN qrPivot must refuse", false),
     Err(e) => match e {
-      linalg.LinErr.NotFinite => s.isTrue("NaN qrPivot refuses NotFinite", true),
-      _ => s.isTrue("NaN qrPivot refuses NotFinite, got ${linalg.errText(e)}", false),
+      linalggeneric.LinErr.NotFinite => s.isTrue("NaN qrPivot refuses NotFinite", true),
+      _ => s.isTrue("NaN qrPivot refuses NotFinite, got ${linalggeneric.errText(e)}", false),
     },
+  }
+
+  // The random-system residual law on the derived doors: qrPivotSolve
+  // over a random 48x24 full-column-rank system with the consistent
+  // right-hand side — the rank reported 24, the scatter back to the
+  // original column order, the residual read against the matrix as
+  // written within the record's scaled bound.
+  let pm = 48;
+  let pn = 24;
+  let mut ap: Array[f64] = Array.new(pm * pn, 0.0);
+  let mut st: i32 = 13;
+  for i in 0..pm {
+    for j in 0..pn {
+      st = st * 1103515245 + 12345;
+      ap[i * pn + j] = (st & 2147483647) as f64 / 2147483648.0;
+    }
+  }
+  let mut xp: Array[f64] = Array.new(pn, 0.0);
+  let mut st2: i32 = 57;
+  for i2 in 0..pn {
+    st2 = st2 * 1103515245 + 12345;
+    xp[i2] = (st2 & 2147483647) as f64 / 2147483648.0;
+  }
+  let mut bp: Array[f64] = Array.new(pm, 0.0);
+  for i3 in 0..pm {
+    let mut r = 0.0;
+    for j3 in 0..pn {
+      r += ap[i3 * pn + j3] * xp[j3];
+    }
+    bp[i3] = r;
+  }
+  match linalggeneric.qrPivot(m64(ap, pm, pn)) {
+    Ok(f) => {
+      s.eq("qrPivot 48x24 rank", pn, f.rank);
+      match linalggeneric.qrPivotSolve(f, m64(bp, pm, 1)) {
+        Ok(x) => {
+          let xf = flat64(x);
+          let mut worst = 0.0;
+          for ri in 0..pm {
+            let mut r = 0.0;
+            for cj in 0..pn {
+              r += ap[ri * pn + cj] * xf[cj];
+            }
+            let d = (r - bp[ri]).abs();
+            if d > worst {
+              worst = d;
+            }
+          }
+          let bound = 100.0 * 1.1102230246251565e-16 * pm as f64 *
+            (normInfFlat(ap, pm, pn) * normInfFlat(xp, pn, 1) + normInfFlat(bp, pm, 1));
+          s.isTrue("qrPivotSolve 48x24 residual (worst ${worst} <= ${bound})", worst <= bound);
+        },
+        Err(e) => s.isTrue("qrPivotSolve random refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("qrPivot 48x24 refused: ${linalggeneric.errText(e)}", false),
   }
 }
 
 // ------------------------------------------------------------------- f32 --
 
 fn f32Suite(mut s: test.Suite) {
-  match linalg.rankF32(mat32([1.0, 2.0, 2.0, 4.0], 2, 2)) {
+  match linalggeneric.rank(m32([1.0f32, 2.0f32, 2.0f32, 4.0f32], 2, 2)) {
     Ok(r) => s.eq("f32 rank deficient 1", 1, r),
-    Err(e) => s.isTrue("f32 rank refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("f32 rank refused: ${linalggeneric.errText(e)}", false),
   }
-  let r2 = mat32([1.0, 2.0, 1.0, 2.0, 4.0, 0.0, 3.0, 6.0, 1.0, 4.0, 8.0, 0.0], 4, 3);
-  match linalg.rankF32(r2) {
+  let r2 = m32(
+    [
+      1.0f32,
+      2.0f32,
+      1.0f32,
+      2.0f32,
+      4.0f32,
+      0.0f32,
+      3.0f32,
+      6.0f32,
+      1.0f32,
+      4.0f32,
+      8.0f32,
+      0.0f32,
+    ],
+    4,
+    3,
+  );
+  match linalggeneric.rank(r2) {
     Ok(r) => s.eq("f32 rank rectangular 2", 2, r),
-    Err(e) => s.isTrue("f32 rank rectangular refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("f32 rank rectangular refused: ${linalggeneric.errText(e)}", false),
   }
-  match linalg.condF32(mat32([0.0, 1.0, 1.0, 0.0], 2, 2)) {
+  match linalggeneric.cond(m32([0.0f32, 1.0f32, 1.0f32, 0.0f32], 2, 2)) {
     Ok(c) => s.isTrue("f32 cond of the swap near 1 (${c})", c as f64 > 0.99 && c as f64 < 1.01),
-    Err(e) => s.isTrue("f32 cond swap refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("f32 cond swap refused: ${linalggeneric.errText(e)}", false),
   }
-  match linalg.matrixPowerF32(mat32([1.0, 1.0, 0.0, 1.0], 2, 2), 4) {
-    Ok(p4) => cellsNear32(s, "f32 p=4 exact", p4, [1.0, 4.0, 0.0, 1.0], 0.0),
-    Err(e) => s.isTrue("f32 p=4 refused: ${linalg.errText(e)}", false),
+  match linalggeneric.matrixPower(m32([1.0f32, 1.0f32, 0.0f32, 1.0f32], 2, 2), 4) {
+    Ok(p4) => cellsNear32(s, "f32 p=4 exact", p4, [1.0f32, 4.0f32, 0.0f32, 1.0f32], 0.0),
+    Err(e) => s.isTrue("f32 p=4 refused: ${linalggeneric.errText(e)}", false),
   }
-  match linalg.matrixPowerF32(mat32([2.0, 0.0, 0.0, 0.5], 2, 2), -1) {
-    Ok(pm) => cellsNear32(s, "f32 p=-1 exact", pm, [0.5, 0.0, 0.0, 2.0], 0.0),
-    Err(e) => s.isTrue("f32 p=-1 refused: ${linalg.errText(e)}", false),
+  match linalggeneric.matrixPower(m32([2.0f32, 0.0f32, 0.0f32, 0.5f32], 2, 2), -1) {
+    Ok(pm) => cellsNear32(s, "f32 p=-1 exact", pm, [0.5f32, 0.0f32, 0.0f32, 2.0f32], 0.0),
+    Err(e) => s.isTrue("f32 p=-1 refused: ${linalggeneric.errText(e)}", false),
   }
-  match linalg.qrPivotF32(r2) {
+  match linalggeneric.qrPivot(r2) {
     Ok(f) => {
       s.eq("f32 qrPivot rank 2", 2, f.rank);
       s.eq("f32 qrPivot leads with column 1", 1, f.piv[0]);
     },
-    Err(e) => s.isTrue("f32 qrPivot refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("f32 qrPivot refused: ${linalggeneric.errText(e)}", false),
   }
-  match linalg.qrPivotF32(mat32([0.0, 2.0, 3.0, 0.0], 2, 2)) {
-    Ok(f) => match linalg.qrPivotSolveF32(f, mat32([4.0, 3.0], 2, 1)) {
-      Ok(x) => cellsNear32(s, "f32 qrPivotSolve scatter", x, [1.0, 2.0], 1.0e-5),
-      Err(e) => s.isTrue("f32 qrPivotSolve refused: ${linalg.errText(e)}", false),
+  match linalggeneric.qrPivot(m32([0.0f32, 2.0f32, 3.0f32, 0.0f32], 2, 2)) {
+    Ok(f) => match linalggeneric.qrPivotSolve(f, m32([4.0f32, 3.0f32], 2, 1)) {
+      Ok(x) => cellsNear32(s, "f32 qrPivotSolve scatter", x, [1.0f32, 2.0f32], 1.0e-5),
+      Err(e) => s.isTrue("f32 qrPivotSolve refused: ${linalggeneric.errText(e)}", false),
     },
-    Err(e) => s.isTrue("f32 qrPivot 2x2 refused: ${linalg.errText(e)}", false),
+    Err(e) => s.isTrue("f32 qrPivot 2x2 refused: ${linalggeneric.errText(e)}", false),
   }
 }
 
@@ -324,6 +437,5 @@ fn main() -> i32 {
   let mut s = test.suite();
   f64Suite(s);
   f32Suite(s);
-  println(s.report());
   return s.exitCode();
 }

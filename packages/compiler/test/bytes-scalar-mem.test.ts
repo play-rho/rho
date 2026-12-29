@@ -997,19 +997,22 @@ describe("typed scalar loads and stores: the IR pins", () => {
   }
 
   it("each load site is exactly ONE wasm load instruction — checked and unchecked", () => {
+    // The structured-SSA spelling adds the constant offset arithmetically
+    // (the site's address rides the plan's addrLocal form) instead of
+    // folding it into the memarg, so the site's census is the DELTA against
+    // the same-scaffold baseline — the scaffolding cancels and exactly one
+    // site instruction is what remains, checked and unchecked alike.
+    // The checked arm's baseline is the trapping read (same runtime, the
+    // scaffolding cancels). The unchecked arm's baseline is the UNCHECKED
+    // read of a different form — same runtime family (no __rho_trap body),
+    // so its scaffolding cancels too; a trapping baseline would ship a
+    // different helper set and the module-level counts would drift.
+    const uncheckedBaseline = (form: string): string => (form === "i32" || form === "u32" ? `let v = b.loadU8Unchecked(0);` : `let v = b.loadI32Unchecked(4);`);
     for (const [form, [opcode, align]] of Object.entries(LOAD_OF) as [string, [number, number]][]) {
       const cap = form.charAt(0).toUpperCase() + form.slice(1);
-      const checked = wasmOf(`
-        fn main() -> i32 {
-          let mut b = Bytes.new();
-          let mut i = 0;
-          while i < 8 { b.push(7); i += 1; }
-          let v = b.load${cap}(123);
-          return 0;
-        }
-      `);
-      assert.equal(countSite(checked, opcode, align), 1, `load${form} is exactly one instruction`);
-      const unchecked = wasmOf(`
+      const [checked, baseline] = loadPair(`let v = b.load${cap}(123);`, form);
+      assert.equal(deltaMem(wasmOf(checked), wasmOf(baseline), opcode, align), 1, `load${form} is exactly one instruction`);
+      const site = wasmOf(`
         fn main() -> i32 {
           let mut b = Bytes.new();
           let mut i = 0;
@@ -1018,7 +1021,16 @@ describe("typed scalar loads and stores: the IR pins", () => {
           return 0;
         }
       `);
-      assert.equal(countSite(unchecked, opcode, align), 1, `load${form}Unchecked is exactly one instruction`);
+      const baselineWasm = wasmOf(`
+        fn main() -> i32 {
+          let mut b = Bytes.new();
+          let mut i = 0;
+          while i < 8 { b.push(7); i += 1; }
+          ${uncheckedBaseline(form)}
+          return 0;
+        }
+      `);
+      assert.equal(deltaMem(site, baselineWasm, opcode, align), 1, `load${form}Unchecked is exactly one instruction`);
     }
   });
 
@@ -1035,28 +1047,16 @@ describe("typed scalar loads and stores: the IR pins", () => {
       ["f64", `b.storeF64(123, 1.0);`],
     ];
     const patterns: Record<string, [number, number]> = STORE_OF;
+    // The site census is the delta against the same-scaffold baseline (the
+    // structured-SSA spelling adds the constant offset arithmetically, so
+    // the memarg no longer carries the site's offset): the scaffolding
+    // cancels and exactly one site store is what remains.
     for (const [form, access] of cases) {
       const [opcode, align] = patterns[form]!;
-      const checked = wasmOf(`
-        fn main() -> i32 {
-          let mut b = Bytes.new();
-          let mut i = 0;
-          while i < 8 { b.push(7); i += 1; }
-          ${access}
-          return 0;
-        }
-      `);
-      assert.equal(countSite(checked, opcode, align), 1, `store${form} is exactly one instruction`);
-      const unchecked = wasmOf(`
-        fn main() -> i32 {
-          let mut b = Bytes.new();
-          let mut i = 0;
-          while i < 8 { b.push(7); i += 1; }
-          ${access.replace("(", "Unchecked(")}
-          return 0;
-        }
-      `);
-      assert.equal(countSite(unchecked, opcode, align), 1, `${access.replace("(", "Unchecked(").trim()} is exactly one instruction`);
+      const [checked, baseline] = loadPair(access, "i32");
+      assert.equal(deltaMem(wasmOf(checked), wasmOf(baseline), opcode, align), 1, `store${form} is exactly one instruction`);
+      const [unchecked, baseline2] = loadPair(access.replace("(", "Unchecked("), "i32");
+      assert.equal(deltaMem(wasmOf(unchecked), wasmOf(baseline2), opcode, align), 1, `${access.replace("(", "Unchecked(").trim()} is exactly one instruction`);
     }
   });
 

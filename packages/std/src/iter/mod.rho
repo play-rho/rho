@@ -200,11 +200,7 @@ pub trait Iterator {
 ///
 /// Prints `4`, `16`, then `20`.
 pub fn map[T, U](xs: Array[T], f: (T) -> U) -> Array[U] {
-  let mut out: Array[U] = Array.new();
-  for v in xs {
-    out.push(f(v));
-  }
-  out
+  xs.map(f)
 }
 
 /// The elements of `xs` that `keep` accepts, in input order, as a NEW array.
@@ -212,13 +208,7 @@ pub fn map[T, U](xs: Array[T], f: (T) -> U) -> Array[U] {
 /// is empty. The stable-compaction twin that mutates in place is
 /// std/sort.retain.
 pub fn filter[T](xs: Array[T], keep: (T) -> bool) -> Array[T] {
-  let mut out: Array[T] = Array.new();
-  for v in xs {
-    if keep(v) {
-      out.push(v);
-    }
-  }
-  out
+  xs.filter(keep)
 }
 
 /// Left-to-right fold: the answer of combining `init` with element 0, then
@@ -243,11 +233,7 @@ pub fn filter[T](xs: Array[T], keep: (T) -> bool) -> Array[T] {
 ///
 /// Prints `60`, then `0` — the empty array answers init.
 pub fn fold[T, A](xs: Array[T], init: A, combine: (A, T) -> A) -> A {
-  let mut acc = init;
-  for v in xs {
-    acc = combine(acc, v);
-  }
-  acc
+  xs.fold(init, combine)
 }
 
 /// The elements' sum, i32 spelling. Empty in, 0 out. sumI64 and sumF64 are
@@ -281,6 +267,72 @@ pub fn sumF64(xs: Array[f64]) -> f64 {
     total += v;
   }
   total
+}
+
+/// THE METHOD SPELLINGS. The four generic combinators above are also
+/// methods of the array itself, through the ext block below: `xs.map(f)`,
+/// `xs.filter(p)`, `xs.fold(init, c)`, `xs.forEach(f)` — the same walks,
+/// written once (the free functions are thin wrappers that call the
+/// methods, so the unit sugar `iter.map(xs, f)` and the method spelling
+/// cannot drift). The ext-block law (spec/reference/generics.md, the
+/// builtin-target record): the block joins the program wherever std/iter
+/// loads; the methods dispatch statically through the ordinary method
+/// lookup AFTER Array's builtin surface misses (a method never shadows a
+/// builtin); the header takes the type's parameter form whole
+/// (`ext[T] Array[T]`), and a method with type parameters of its own
+/// (`map[U]`) infers them from its arguments like any generic call. The
+/// concrete-typed helpers (the sums below, the extremes' numeric family)
+/// stay free functions on purpose: an ext takes the parameter form whole,
+/// so `ext Array[i32]` would be the specialization the law refuses.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/iter";
+///
+/// fn main() -> i32 {
+///   // The method spellings resolve wherever std/iter loads — the
+///   // import names them for the doc pages, not for the dispatch.
+///   let xs = [2, 3, 4];
+///   println("${xs.map(fn(v) => v * v).filter(fn(v) => v % 2 == 1).fold(0, fn(acc, v) => acc + v)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `9` — the squares are 4, 9 and 16; the odd filter keeps 9
+/// alone; the fold answers 9.
+ext[T] Array[T] {
+  pub fn map[U](self, f: (T) -> U) -> Array[U] {
+    let mut out: Array[U] = Array.new();
+    for v in self {
+      out.push(f(v));
+    }
+    out
+  }
+
+  pub fn filter(self, keep: (T) -> bool) -> Array[T] {
+    let mut out: Array[T] = Array.new();
+    for v in self {
+      if keep(v) {
+        out.push(v);
+      }
+    }
+    out
+  }
+
+  pub fn fold[A](self, init: A, combine: (A, T) -> A) -> A {
+    let mut acc = init;
+    for v in self {
+      acc = combine(acc, v);
+    }
+    acc
+  }
+
+  pub fn forEach(self, f: (T) -> unit) -> unit {
+    for v in self {
+      f(v);
+    }
+  }
 }
 
 /// The lazy zip: the k-th survivor of `v` paired with `ys[k]`, left to

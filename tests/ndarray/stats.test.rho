@@ -1,0 +1,307 @@
+// title: ndarray — the axis statistics and the NaN-aware walks
+//
+// The axis-reduction statistics held to their laws by real checks, every
+// value computed by hand: `meanAxis` answers the window sum over the
+// window's length, `productAxis` the window's cells multiplied, `minAxis`
+// and `maxAxis` the window's extremes (NaN propagates), `anyAxis`,
+// `allAxis` and `countAxis` read the windows as numbers (nonzero is
+// true), the negative axis counts from the far end, `keepdims` holds the
+// axis at length 1, an axis of length zero answers `EmptyAxis` and an
+// axis outside the rank answers `BadAxis` carrying the caller's axis.
+// The whole-array sample spread divides by n − 1 and refuses a
+// one-element array (`varSample`, `stdSample`); `cumprod` walks the
+// running products left to right in the accumulator's width, keeping the
+// source's shape; `nanSum` drops the NaN cells (an all-NaN row answers
+// the row's zero) and `anyNan` answers whether any cell is NaN, false on
+// an empty array. The suite pins the f64 row — the axis family's generic
+// body computes its variance walk in f64 arithmetic, so only the f64 row
+// instantiates it today — and the i32 row beside it for the walks that
+// instantiate there (`cumprod`, `nanSum`, `anyNan`).
+
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/test";
+
+// --------------------------------------------------------------- helpers --
+
+fn build(cells: Array[f64], shape: Array[i32]) -> array.NdArray[f64] {
+  match array.fromElements[f64](cells, shape) {
+    Ok(v) => v,
+    Err(_) => fail(),
+  }
+}
+
+fn fail() -> array.NdArray[f64] {
+  match array.fromElements[f64]([0.0], [1]) {
+    Ok(v) => v,
+    Err(_) => fail(),
+  }
+}
+
+fn nanOf() -> f64 {
+  0.0 / 0.0
+}
+
+// The answer's cells against hand-computed values, exact to 1e-9.
+fn cellsAre(mut s: test.Suite, label: string, a: array.NdArray[f64], want: Array[f64]) {
+  let cells = match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => return,
+  };
+  let mut ok = cells.len() == want.len();
+  let mut i = 0;
+  while i < cells.len() && i < want.len() {
+    if (cells[i] - want[i]).abs() > 1e-9 {
+      ok = false;
+    }
+    i += 1;
+  }
+  s.isTrue(label, ok);
+}
+
+fn shapeIs(mut s: test.Suite, label: string, got: Array[i32], want: Array[i32]) {
+  let mut ok = got.len() == want.len();
+  let mut i = 0;
+  while i < got.len() && i < want.len() {
+    if got[i] != want[i] {
+      ok = false;
+    }
+    i += 1;
+  }
+  s.isTrue(label, ok);
+}
+
+// ----------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  let a = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+
+  // --------------------------------------------------------- meanAxis --
+  // [[1,2,3],[4,5,6]]: the column means 2.5, 3.5, 4.5; the row means 2
+  // and 5; the negative axis normalizes from the far end.
+  cellsAre(s, "meanAxis axis 0", match numeric.meanAxis(a, 0, false) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, [2.5, 3.5, 4.5]);
+  cellsAre(s, "meanAxis axis -2 normalizes", match numeric.meanAxis(a, -2, false) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, [2.5, 3.5, 4.5]);
+  cellsAre(s, "meanAxis axis 1", match numeric.meanAxis(a, 1, false) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, [2.0, 5.0]);
+  let mk = match numeric.meanAxis(a, -1, true) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  shapeIs(s, "meanAxis keepdims shape", array.shape(mk), [2, 1]);
+  cellsAre(s, "meanAxis keepdims cells", mk, [2.0, 5.0]);
+
+  // ------------------------------------------------------ productAxis --
+  // Column products 1*4, 2*5, 3*6; row products 1*2*3 and 4*5*6.
+  cellsAre(s, "productAxis axis 0", match numeric.productAxis(a, 0, false) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, [4.0, 10.0, 18.0]);
+  cellsAre(s, "productAxis axis -1", match numeric.productAxis(a, -1, false) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, [6.0, 120.0]);
+
+  // ------------------------------------------------- minAxis maxAxis --
+  cellsAre(s, "minAxis axis 0", match numeric.minAxis(a, 0, false) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, [1.0, 2.0, 3.0]);
+  cellsAre(s, "maxAxis axis -1", match numeric.maxAxis(a, -1, false) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, [3.0, 6.0]);
+  // NaN propagates: the window holding one answers NaN.
+  let nn = build([1.0, nanOf(), 2.0], [3]);
+  let mn = match numeric.minAxis(nn, 0, false) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.isTrue("minAxis NaN propagates", mn[0] != mn[0]);
+  let mx = match numeric.maxAxis(nn, 0, false) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.isTrue("maxAxis NaN propagates", mx[0] != mx[0]);
+
+  // ----------------------------------------------- anyAxis allAxis countAxis --
+  // The windows read as numbers: nonzero is true. [[0,5,0],[0,0,0]] has
+  // something in its first row only; the columns hold [0,0], [5,0],
+  // [0,0].
+  let bits = build([0.0, 5.0, 0.0, 0.0, 0.0, 0.0], [2, 3]);
+  cellsAre(s, "anyAxis axis 1", match numeric.anyAxis(bits, 1, false) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, [1.0, 0.0]);
+  cellsAre(s, "anyAxis axis 0", match numeric.anyAxis(bits, 0, false) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, [0.0, 1.0, 0.0]);
+  let alls = build([1.0, 1.0, 0.0, 1.0, 5.0, 2.0], [2, 3]);
+  cellsAre(s, "allAxis axis 1", match numeric.allAxis(alls, 1, false) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, [0.0, 1.0]);
+  let counts = build([3.0, 0.0, 7.0, 0.0, 0.0, 9.0], [2, 3]);
+  cellsAre(s, "countAxis axis 1", match numeric.countAxis(counts, 1, false) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, [2.0, 1.0]);
+  cellsAre(s, "countAxis axis 0", match numeric.countAxis(counts, 0, false) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, [1.0, 0.0, 2.0]);
+  let ak = match numeric.anyAxis(bits, -1, true) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  shapeIs(s, "anyAxis keepdims shape", array.shape(ak), [2, 1]);
+  cellsAre(s, "anyAxis keepdims cells", ak, [1.0, 0.0]);
+
+  // --------------------------------------------------------- refusals --
+  // An axis of length zero answers EmptyAxis; an axis outside the rank
+  // answers BadAxis carrying the caller's axis, the negative spelling
+  // included.
+  let mut zShape: Array[i32] = Array.new();
+  zShape.push(2);
+  zShape.push(0);
+  let z = match array.zeros[f64](zShape) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.meanAxis(z, 1, false) {
+    Err(storage.NdError.EmptyAxis) => s.isTrue("meanAxis empty axis refused", true),
+    _ => s.isTrue("meanAxis empty axis: wrong variant", false),
+  }
+  match numeric.countAxis(z, 1, false) {
+    Err(storage.NdError.EmptyAxis) => s.isTrue("countAxis empty axis refused", true),
+    _ => s.isTrue("countAxis empty axis: wrong variant", false),
+  }
+  match numeric.meanAxis(a, 2, false) {
+    Err(storage.NdError.BadAxis(bad)) => s.eq("meanAxis bad axis payload", 2, bad),
+    _ => s.isTrue("meanAxis bad axis: wrong variant", false),
+  }
+  match numeric.minAxis(a, -3, false) {
+    Err(storage.NdError.BadAxis(bad)) => s.eq("minAxis bad negative axis payload", -3, bad),
+    _ => s.isTrue("minAxis bad axis: wrong variant", false),
+  }
+
+  // ---------------------------------------------- varSample stdSample --
+  // The sample spread divides by n − 1: [1,2,3] spreads exactly 1; the
+  // classic eight-sample row holds 32/7; a one-element array refuses.
+  match numeric.varSample(build([1.0, 2.0, 3.0], [3])) {
+    Ok(v) => s.eq("varSample [1,2,3]", 1.0, v),
+    Err(_) => s.isTrue("varSample ok", false),
+  }
+  match numeric.stdSample(build([1.0, 2.0, 3.0], [3])) {
+    Ok(v) => s.eq("stdSample [1,2,3]", 1.0, v),
+    Err(_) => s.isTrue("stdSample ok", false),
+  }
+  match numeric.varSample(build([2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0], [8])) {
+    Ok(v) => s.eq("varSample eight samples", 4.571428571428571, v),
+    Err(_) => s.isTrue("varSample eight samples ok", false),
+  }
+  match numeric.stdSample(build([2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0], [8])) {
+    Ok(v) => s.isTrue("stdSample eight samples", (v - 2.138089935299395).abs() < 1e-12),
+    Err(_) => s.isTrue("stdSample eight samples ok", false),
+  }
+  let one = build([5.0], [1]);
+  match numeric.varSample(one) {
+    Err(storage.NdError.EmptyAxis) => s.isTrue("varSample one-element refused", true),
+    _ => s.isTrue("varSample one-element: wrong variant", false),
+  }
+  match numeric.stdSample(one) {
+    Err(storage.NdError.EmptyAxis) => s.isTrue("stdSample one-element refused", true),
+    _ => s.isTrue("stdSample one-element: wrong variant", false),
+  }
+
+  // ------------------------------------------------------------ cumprod --
+  // The running products: [1,2,3,4] walks 1, 2, 6, 24; the shape rides
+  // along; the i32 row answers the same walk in its own width.
+  cellsAre(s, "cumprod walk", match numeric.cumprod(build([1.0, 2.0, 3.0, 4.0], [4])) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, [1.0, 2.0, 6.0, 24.0]);
+  cellsAre(s, "cumprod fractional", match numeric.cumprod(build([1.5, 2.0, 4.0], [3])) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, [1.5, 3.0, 12.0]);
+  let cp2d = match numeric.cumprod(build([1.0, 2.0, 3.0, 4.0], [2, 2])) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  shapeIs(s, "cumprod keeps the shape", array.shape(cp2d), [2, 2]);
+  cellsAre(s, "cumprod walks row-major", cp2d, [1.0, 2.0, 6.0, 24.0]);
+  let cpi = match array.fromElements[i32]([2, 3, 4], [3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.cumprod(cpi) {
+    Ok(v) => {
+      let cells = match array.toArray(v) {
+        Ok(x) => x,
+        Err(_) => return 1,
+      };
+      s.isTrue(
+        "cumprod i32 walk",
+        cells.len() == 3 && cells[0] == 2 && cells[1] == 6 && cells[2] == 24,
+      );
+    },
+    Err(_) => s.isTrue("cumprod i32 ok", false),
+  }
+  match numeric.cumprod(build([1.0, nanOf()], [2])) {
+    Ok(v) => {
+      let cells = match array.toArray(v) {
+        Ok(x) => x,
+        Err(_) => return 1,
+      };
+      s.isTrue("cumprod NaN tail", cells[0] == 1.0 && cells[1] != cells[1]);
+    },
+    Err(_) => s.isTrue("cumprod NaN ok", false),
+  }
+
+  // ------------------------------------------------- nanSum and anyNan --
+  // The NaN cells drop out of the walk; an all-NaN row answers the row's
+  // zero; an empty array refuses; the i32 row has no NaN and answers the
+  // plain sum.
+  match numeric.nanSum(build([1.0, nanOf(), 3.0], [3])) {
+    Ok(v) => s.eq("nanSum skips NaN", 4.0, v),
+    Err(_) => s.isTrue("nanSum ok", false),
+  }
+  match numeric.nanSum(build([nanOf(), nanOf()], [2])) {
+    Ok(v) => s.eq("nanSum all-NaN answers zero", 0.0, v),
+    Err(_) => s.isTrue("nanSum all-NaN ok", false),
+  }
+  match numeric.nanSum(build([1.0, 2.0], [2])) {
+    Ok(v) => s.eq("nanSum clean row", 3.0, v),
+    Err(_) => s.isTrue("nanSum clean ok", false),
+  }
+  match numeric.nanSum(z) {
+    Err(storage.NdError.EmptyAxis) => s.isTrue("nanSum empty refused", true),
+    _ => s.isTrue("nanSum empty: wrong variant", false),
+  }
+  let nsi = match array.fromElements[i32]([1, 2, 3], [3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.nanSum(nsi) {
+    Ok(v) => s.eq("nanSum i32", 6, v),
+    Err(_) => s.isTrue("nanSum i32 ok", false),
+  }
+  s.eq("anyNan sees the NaN", true, numeric.anyNan(build([1.0, nanOf()], [2])));
+  s.eq("anyNan clean row", false, numeric.anyNan(build([1.0, 2.0], [2])));
+  s.eq("anyNan empty array", false, numeric.anyNan(z));
+  s.eq("anyNan i32 row", false, numeric.anyNan(nsi));
+
+  println(s.report());
+  return s.exitCode();
+}

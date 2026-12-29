@@ -17,6 +17,7 @@ import {
   isIntLike,
   isNumeric,
   isSlice,
+  isV128,
   isVecValue,
   simdFamilyOf,
   typeName,
@@ -283,7 +284,7 @@ return class extends Base {
     // trait as the binary form: `x += y` needs `impl Add for T` and lowers to
     // the impl call with the result stored back.
     if (
-      (placeType.kind === "struct" || placeType.kind === "enum") &&
+      (placeType.kind === "struct" || placeType.kind === "enum" || isV128(placeType)) &&
       COMPOUND_BINARY_OP[op] !== undefined
     ) {
       const binaryOp = COMPOUND_BINARY_OP[op]!;
@@ -392,9 +393,9 @@ return class extends Base {
     const dispatch = BINARY_OPERATOR_TRAITS[binaryOp]!;
     const tName = typeName(recv);
     let sig = this.methods.get(tName)?.get(dispatch.method);
-    if (sig === undefined) {
-      // Callers guarantee a struct/enum receiver; the casts feed the generic
-      // instantiation path, which is a no-op for concrete types.
+    if (sig === undefined && (recv.kind === "struct" || recv.kind === "enum")) {
+      // The generic instantiation path is a no-op for concrete types; the
+      // raw V128's impls register concretely and answered above.
       const r = recv as StructType | EnumType;
       sig = this.instantiateGenericMethod(r, dispatch.method, span);
       if (sig === undefined) {
@@ -416,7 +417,12 @@ return class extends Base {
    */
   operatorImplCandidates(recv: RhoType, traitName: string): OperatorImplCandidate[] {
     if (!isBinaryOperatorTrait(traitName)) return [];
-    if (recv.kind !== "struct" && recv.kind !== "enum") return [];
+    // The registry reads a user struct/enum, or the raw V128 — the record's
+    // widening (the vector has no builtin operators for an impl to shadow,
+    // and its impls register concretely, keyed `V128` like a struct's). The
+    // template leg below stays struct/enum: a raw vector has no generic
+    // base, so the cast path never reads it.
+    if (recv.kind !== "struct" && recv.kind !== "enum" && !isV128(recv)) return [];
     const tName = typeName(recv);
     const methodName = OPERATOR_TRAIT_SPECS.find((s) => s.trait === traitName)?.method ?? "";
     const out: OperatorImplCandidate[] = [];
@@ -438,7 +444,7 @@ return class extends Base {
     }
     // The generic templates: the registry's rows keyed by the base name;
     // the written binding resolves at this instance.
-    const base = (recv as StructType | EnumType).def.genericBase;
+    const base = recv.kind === "struct" || recv.kind === "enum" ? (recv as StructType | EnumType).def.genericBase : undefined;
     if (base !== undefined) {
       const templates = this.operatorRhsEntries.get(traitName)?.get(base) ?? [];
       for (const entry of templates) {
@@ -522,7 +528,7 @@ return class extends Base {
     if (op === "=") return placeType;
     const binaryOp = COMPOUND_BINARY_OP[op];
     if (binaryOp === undefined) return placeType;
-    if (placeType.kind !== "struct" && placeType.kind !== "enum") return placeType;
+    if (placeType.kind !== "struct" && placeType.kind !== "enum" && !isV128(placeType)) return placeType;
     const dispatch = BINARY_OPERATOR_TRAITS[binaryOp]!;
     const candidates = this.operatorImplCandidates(placeType, dispatch.trait);
     if (candidates.length === 1) return candidates[0]!.rhs;
@@ -675,7 +681,23 @@ return class extends Base {
     if (expr.op === "-") {
       const operandType = this.checkExpr(expr.operand, expected);
       if (operandType.kind === "error") return operandType;
-      // Unary minus on a user type dispatches to `impl Neg for T`.
+      // Unary minus on a user type dispatches to `impl Neg for T`. The raw
+      // V128 joins it (the record's widening): no builtin vector neg
+      // exists — the family prims' neg law answers below at its own path.
+      if (isV128(operandType)) {
+        const tName = typeName(operandType);
+        const sig = this.methods.get(tName)?.get("neg");
+        if (sig === undefined || sig.traitName !== "Neg") {
+          this.error(
+            `cannot negate '${tName}'; write 'impl Neg for ${tName}' to use unary '-'`,
+            expr.span,
+            "E0230",
+          );
+          return { kind: "error" };
+        }
+        this.operatorCalls.set(expr, sig.name);
+        return sig.returnType;
+      }
       if (operandType.kind === "struct" || operandType.kind === "enum") {
         const tName = typeName(operandType);
         let sig = this.methods.get(tName)?.get("neg");
@@ -983,8 +1005,11 @@ return class extends Base {
     const passExpected = expected !== undefined && isNumeric(expected) ? expected : undefined;
     const leftType = this.checkExpr(expr.left, passExpected);
     // A user struct/enum receiver dispatches the operator to its impl at
-    // compile time (monomorphized, exactly like a trait-method call).
-    if (leftType.kind === "struct" || leftType.kind === "enum") {
+    // compile time (monomorphized, exactly like a trait-method call). The
+    // raw V128 joins the same dispatch — its impls ARE the operator surface
+    // (no builtin vector arithmetic exists to shadow; the family-typed
+    // primitives answered above at their own builtin paths).
+    if (leftType.kind === "struct" || leftType.kind === "enum" || isV128(leftType)) {
       return this.checkOperatorBinary(expr, leftType, op, expected);
     }
     if (op === "+" && leftType.kind === "prim" && leftType.name === "string") {

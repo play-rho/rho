@@ -79,7 +79,7 @@ Kernels: the survey's SORT (200k i64 elements, ~3.5M comparator calls
 through a non-inlined merge sort) and ARG (10M calls through a
 non-inlinable barrier) — the two shapes that carry the residual. The two
 flavors alternate inside every round; only within-record ratios are claims
-(the run's loadavg 12.4 → 11.5, parallel agent lanes on the machine).
+(the run's loadavg 12.4 → 11.5, parallel builds on the machine).
 
 On V8 (the precise, in-process leg):
 

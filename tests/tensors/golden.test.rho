@@ -7,8 +7,10 @@
 // The plain rows are additionally pinned against the committed NumPy `.npy`
 // version 1.0 little-endian files (the outside cross-check): the
 // container's payload for the same logical tensor equals the `.npy` data
-// segment byte for byte. The rows outside that cross-check set (bf16, the
-// 8-bit floats, the two complex rows, the quantization schemes) are pinned
+// segment byte for byte. The cross-check set is the record's: the floats
+// including `f16`, the signed and unsigned integers, `bool`, and the two
+// complex rows. The rows outside that set (bf16, the
+// 8-bit floats, the quantization schemes) are pinned
 // by their golden round trips.
 
 import "kernels/convert";
@@ -52,10 +54,8 @@ fn handleOf[T: protocol.Cell](cells: Array[T.Store], shape: Array[i32]) -> array
     acc *= shape[w];
     w -= 1;
   }
-  let mut k = 0;
-  while k < shape.len() {
+  for k in 0..shape.len() {
     h.shapeInline[k] = shape[k];
-    k += 1;
   }
   return h;
 }
@@ -74,12 +74,10 @@ fn sameBytes(a: Bytes, b: Bytes) -> bool {
   if a.len() != b.len() {
     return false;
   }
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     if a[i] as i32 != b[i] as i32 {
       return false;
     }
-    i += 1;
   }
   return true;
 }
@@ -127,10 +125,8 @@ fn contains(data: Bytes, from: i32, to: i32, pat: Array[byte]) -> bool {
 fn asciiOf(s: string) -> Array[byte] {
   let b = s.intoBytes();
   let mut out: Array[byte] = Array.new();
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     out.push(b[i]);
-    i += 1;
   }
   return out;
 }
@@ -509,8 +505,10 @@ fn main() -> i32 {
     "u16",
     "byte",
     "bool",
+    "complex64",
+    "complex128",
   ];
-  let widths: Array[i32] = [8, 4, 2, 8, 4, 2, 1, 8, 4, 2, 1, 1];
+  let widths: Array[i32] = [8, 4, 2, 8, 4, 2, 1, 8, 4, 2, 1, 1, 8, 16];
   let descrs: Array[string] = [
     "<f8",
     "<f4",
@@ -524,9 +522,10 @@ fn main() -> i32 {
     "<u2",
     "|u1",
     "|b1",
+    "<c8",
+    "<c16",
   ];
-  let mut r = 0;
-  while r < rows.len() {
+  for r in 0..rows.len() {
     let npy = readFixture("npy/${rows[r]}.npy");
     match npy {
       Err(e) => s.isTrue("npy ${rows[r]} unread (${io.errMsg(e)})", false),
@@ -551,7 +550,6 @@ fn main() -> i32 {
         s.isTrue("npy ${rows[r]}: payload equals the segment byte for byte", mine);
       },
     }
-    r += 1;
   }
 
   println(s.report());
@@ -605,7 +603,7 @@ fn cellPayload(row: i32, d: Bytes, dataAt: i32, width: i32) -> bool {
     wrote = tensors.writeTensorNamed[u16](handleOf[u16](cells, [2, 3]), "").unwrapOr(Bytes.new());
   } else if row == 10 {
     wrote = tensors.writeTensorNamed[byte](handleOf[byte](cells, [2, 3]), "").unwrapOr(Bytes.new());
-  } else {
+  } else if row == 11 {
     let mut boolCells: Array[byte] = Array.new();
     let mut k = 0;
     while k < cells.len() {
@@ -615,18 +613,50 @@ fn cellPayload(row: i32, d: Bytes, dataAt: i32, width: i32) -> bool {
     wrote = tensors.writeTensorNamed[bool](handleOf[bool](boolCells, [2, 3]), "").unwrapOr(
       Bytes.new(),
     );
+  } else if row == 12 {
+    let mut z64: Array[complex.Complex64] = Array.new();
+    let mut k = 0;
+    while k + 8 <= cells.len() {
+      z64.push(
+        complex.Complex64 {
+          re: f32.fromBits(u32Arr(cells, k)),
+          im: f32.fromBits(u32Arr(cells, k + 4)),
+        },
+      );
+      k += 8;
+    }
+    wrote = tensors.writeTensorNamed[complex.Complex64](handleOf[complex.Complex64](z64, [2, 3]), "").unwrapOr(
+      Bytes.new(),
+    );
+  } else {
+    let mut z128: Array[complex.Complex128] = Array.new();
+    let mut k = 0;
+    while k + 16 <= cells.len() {
+      let reLo = u32Arr(cells, k) as i64 & 0xFFFFFFFF;
+      let reHi = u32Arr(cells, k + 4) as i64 & 0xFFFFFFFF;
+      let imLo = u32Arr(cells, k + 8) as i64 & 0xFFFFFFFF;
+      let imHi = u32Arr(cells, k + 12) as i64 & 0xFFFFFFFF;
+      z128.push(
+        complex.Complex128 {
+          re: f64.fromBits(reLo | reHi << 32),
+          im: f64.fromBits(imLo | imHi << 32),
+        },
+      );
+      k += 16;
+    }
+    wrote = tensors.writeTensorNamed[complex.Complex128](handleOf[complex.Complex128](z128, [2, 3]), "").unwrapOr(
+      Bytes.new(),
+    );
   }
   let at = payloadAt(wrote);
   let len = payloadLen(wrote);
   if len != 6 * width {
     return false;
   }
-  let mut j = 0;
-  while j < len {
+  for j in 0..len {
     if wrote[at + j] as i32 != d[dataAt + j] as i32 {
       return false;
     }
-    j += 1;
   }
   return true;
 }

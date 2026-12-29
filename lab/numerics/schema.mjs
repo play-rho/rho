@@ -29,9 +29,12 @@ export const SCHEMA = "rho-numerics/1";
 // The floors, as numbers. The first three are the group's promise floors
 // (the two the release holds on, plus the memory-bound multiple that
 // states what "accelerated" means for a bandwidth-bound operation); the
-// last two are worked to and reported, not held-on. A floor may be
-// tightened by a reviewed record change; loosening one needs the change
-// to say why.
+// rest are worked to and reported, not held-on. The numbers are the
+// design record's (`spec/internals/numeric-surface.md`, section 18); a
+// floor may be tightened by a reviewed record change; loosening one
+// needs the change to say why. The per-family and per-dtype bars (the
+// small-array multiples, the mixed-precision fractions, a row-declared
+// conversion bar) resolve through `floorBarFor` and ride the readings.
 // ------------------------------------------------------------------
 export const FLOORS = {
   /** The promise of parity: a `features=[]` scalar kernel on large
@@ -55,15 +58,17 @@ export const FLOORS = {
   acceleration: { value: 2.5, promise: true, higherIsBetter: true },
 
   /** The promise of acceleration for a memory-bound elementwise kernel:
-   * a bandwidth-bound pass cannot show a 2.5x gain, so its floor is a
-   * multiple of the time of the memory copy of the same bytes, measured
-   * in the same rounds. Declared multiple: 2.0. The byte-traffic
-   * rationale: a copy moves read+write traffic for n cells; the widest
-   * elementwise form (two reads, one write — add/axpy) moves 1.5x that
-   * traffic, a reduction (reads only) moves less, so a lane walk at the
-   * copy's bandwidth lands at or under ~1.5x the copy's time; 2.0 gives
-   * the walk its margin without loosening into noise. */
-  memoryBound: { value: 2.0, promise: true },
+   * a bandwidth-bound pass cannot show a 2.5x gain, so its floor is the
+   * memory copy of the same bytes, measured in the same run. Declared
+   * multiple: 1.5 — the design record's number, in time form: a copy
+   * moves read+write traffic for n cells; the widest elementwise form
+   * (two reads, one write — add/axpy) moves 1.5x that traffic, so a lane
+   * walk running at the copy's own bandwidth lands at exactly the 1.5
+   * boundary and holds only there — the promise admits a walk at the
+   * copy's bandwidth with no visible overhead, and any read above it is
+   * overhead or a refused lane walk, stated with its number and its
+   * filed gaps. */
+  memoryBound: { value: 1.5, promise: true },
 
   /** The compute-heavy band (reported, not held-on): a compute-heavy
    * kernel is within 1.5x of the Rust-to-wasm reference on V8 — the
@@ -72,16 +77,106 @@ export const FLOORS = {
   rustBand: { value: 1.5, promise: false },
 
   /** The small-array bound (reported, not held-on): the whole call at
-   * the smallest measured size is within this multiple of the same
-   * operation's plain in-driver loop at that size, measured in the same
-   * rounds. Declared multiple: 15.0 — the measured per-call premium of a
-   * public kernels/ndarray call (~80-100 ns: shape checks, boxed Result,
-   * the output allocation where the form allocates) against an 8-cell
-   * plain walk (~8-15 ns) reads 6-13x on the reference machine class;
-   * 15.0 bounds the observed band and stays a ratio, so a uniformly
-   * slower machine moves both sides alike. */
-  smallArray: { value: 15.0, promise: false },
+   * the smallest measured (sweep) size is within the family's multiple
+   * of the same operation's plain in-driver loop at that size, measured
+   * in the same rounds. The multiples are the design record's numbers,
+   * per family; `smallArrayValueFor` resolves a row's bar from its
+   * family and the contract stores the resolved bar beside the reading.
+   * A row whose census leg rode no sweep size carries no reading — the
+   * floor is reported, not held-on, so an unmeasured smallArray row is
+   * stated, never guessed. */
+  smallArray: { value: 3.0, promise: false },
+
+  /** The mixed-precision fraction (reported, not held-on): a
+   * mixed-precision kernel reaches at least this fraction of the
+   * same-shape `f32` kernel — the row's time at most this multiple of
+   * the `f32` kernel's time at the same shape, per the design record's
+   * numbers (`MIXED_FRACTIONS` resolves the row's bar from its dtype).
+   * The `f32` baseline is the kernels gemm f32 kernel measured in the
+   * same run over the same shape and reps (the join the contract names
+   * per reading). */
+  mixedFraction: { value: 0.75, promise: false },
+
+  /** The storage-conversion fraction (reported, not held-on): a storage
+   * conversion is within 2.0x of the memory copy of the larger byte
+   * side — the row's time at most 2.0x the copy kernel's time moving the
+   * larger side's bytes for the same cell count (the f32 copy for every
+   * narrow-to-f32 and f32-to-narrow conversion), measured in the same
+   * run. The design record holds the lane-arm spellings to 1.5x; the
+   * census rows this wave spell the production Into forms (bar 2.0), and
+   * a lane-arm row joins with its row-declared bar beside the reading. */
+  storageConversion: { value: 2.0, promise: false },
 };
+
+/**
+ * The small-array time multiples, per family, at the smallest harness
+ * size — the design record's numbers (elementwise 3.0x, reduction 3.0x,
+ * matmul 2.0x, convolution 2.0x, sort 3.0x, storage conversion 3.0x, FFT
+ * 2.0x), extended to the census's other families by their nearest
+ * design-record class (the elementwise-class families take 3.0x, the
+ * matmul-class families 2.0x). A family this map does not name takes the
+ * elementwise multiple.
+ */
+export const SMALL_ARRAY_MULTIPLES = {
+  elementwise: 3.0,
+  "elementwise-allocating": 3.0,
+  reduction: 3.0,
+  "closure-map": 3.0,
+  bytes: 3.0,
+  complex: 3.0,
+  mask: 3.0,
+  broadcast: 3.0,
+  sort: 3.0,
+  conversion: 3.0,
+  quant: 3.0,
+  matmul: 2.0,
+  convolution: 2.0,
+  fft: 2.0,
+  linalg: 2.0,
+  mixed: 2.0,
+  dense: 3.0,
+  "dense-matmul": 2.0,
+};
+
+export function smallArrayValueFor(family) {
+  return SMALL_ARRAY_MULTIPLES[family] ?? 3.0;
+}
+
+/**
+ * The mixed-precision fractions, per storage dtype — the design record's
+ * numbers: int8 <= 0.50x, int16 <= 0.60x, f16/bf16 <= 0.75x, f8 <= 0.60x
+ * of the same-shape `f32` kernel's time. A mixed row whose dtype this
+ * map does not name carries no fraction floor.
+ */
+export const MIXED_FRACTIONS = {
+  i8: 0.5,
+  i16: 0.6,
+  f16: 0.75,
+  bf16: 0.75,
+  f8e4m3: 0.6,
+  f8e5m2: 0.6,
+};
+
+export function mixedFractionValueFor(dtype) {
+  return MIXED_FRACTIONS[dtype];
+}
+
+/**
+ * The bar a floor reading is judged by, resolved from the row's own
+ * metadata: the small-array multiple from the row's family, the
+ * mixed-precision fraction from the row's dtype, a row-declared
+ * storage-conversion bar (the lane-arm spellings' 1.5x) when the row
+ * names one, and the floor's own value otherwise. The contract stores
+ * the resolved bar beside every reading and the gate recomputes it the
+ * same way, so a bar can only change through this map — never through a
+ * hand-edited record.
+ */
+export function floorBarFor(floor, rowMeta) {
+  if (floor === "smallArray") return smallArrayValueFor(rowMeta?.family);
+  if (floor === "mixedFraction") return mixedFractionValueFor(rowMeta?.dtype) ?? FLOORS.mixedFraction.value;
+  if (floor === "storageConversion") return rowMeta?.conversionBar ?? FLOORS.storageConversion.value;
+  return FLOORS[floor]?.value;
+}
 
 /** The burst bar: a calibration ratio past it names a misbiased round
  * (the sibling lanes' compile bursts); that round's verdict counts for
@@ -174,7 +269,7 @@ export const LAWS = {
   ratioForm:
     "a floor is judged by the ratio of the arms measured in the same process and the same rounds (V8) or the same clocked-spawn protocol (wasmtime), never by an absolute wall: a uniformly slowed machine moves both sides alike. Only within-record ratios are claims; every absolute wall is provisional under its load and the record carries the load average and the per-round calibration ratios beside the numbers",
   exactness:
-    "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds — a divergence is a bug, not a rounding story — and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run",
+    "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds — a divergence is a bug, not a rounding story — and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run. The cross-engine comparison reads like with like: a pass whose state evolves cumulatively (an accumulate or an in-place decay) makes the last pass's output a function of the rep count, so such rows carry repsLocked and their legs run the SAME rep count on both engines — a rep-count mismatch between the legs is a protocol artifact, never an engine divergence",
 };
 
 /**
@@ -222,27 +317,30 @@ export function buildContract(rows) {
   const table = {};
   const unfiledMisses = [];
   const gapToRows = {};
-  const holdsOf = (floor, ratio) => {
+  const holdsOf = (floor, ratio, rowMeta) => {
     const law = FLOORS[floor];
-    return law.higherIsBetter ? ratio >= law.value : ratio <= law.value;
+    const bar = floorBarFor(floor, rowMeta);
+    return law.higherIsBetter ? ratio >= bar : ratio <= bar;
   };
-  const missesOf = (floor, ratio) => !holdsOf(floor, ratio);
+  const missesOf = (floor, ratio, rowMeta) => !holdsOf(floor, ratio, rowMeta);
   for (const [id, row] of Object.entries(rows)) {
     const floors = {};
     for (const f of row.floorsMeasured ?? []) {
+      const bar = floorBarFor(f.floor, row);
       floors[`${f.floor}:${f.engine}:${f.sizeKey}`] = {
-        value: FLOORS[f.floor].value,
+        value: bar,
         promise: FLOORS[f.floor].promise,
         floor: f.floor,
         engine: f.engine,
         sizeKey: f.sizeKey,
         ratio: f.ratio,
-        verdict: holdsOf(f.floor, f.ratio) ? "holds" : "miss",
+        verdict: holdsOf(f.floor, f.ratio, row) ? "holds" : "miss",
         ...(f.higherIsBetter ? { higherIsBetter: true } : {}),
         ...(f.copyBaseline ? { copyBaseline: true } : {}),
+        ...(f.joinBase !== undefined ? { joinBase: f.joinBase } : {}),
         ...(f.gaps !== undefined && f.gaps.length ? { gaps: f.gaps } : {}),
       };
-      if (missesOf(f.floor, f.ratio)) {
+      if (missesOf(f.floor, f.ratio, row)) {
         const gaps = f.gaps ?? [];
         if (FLOORS[f.floor].promise && gaps.length === 0) {
           unfiledMisses.push({ row: id, floor: f.floor, engine: f.engine, sizeKey: f.sizeKey, ratio: f.ratio });

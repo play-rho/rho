@@ -78,7 +78,7 @@ describe("pass dev: timing, changed summaries, remark stream", () => {
       "the insertion rewrites the module, so the kind deltas are non-empty",
     );
     assert.ok(
-      dev.report.passes.some((r) => r.name === "vectorize" && (r.changed?.length ?? 0) > 0),
+      dev.report.passes.some((r) => r.name === "oir-vectorize" && (r.changed?.length ?? 0) > 0),
       "the vectorizer's rewrite shows too (the shape vectorizes at speed)",
     );
   });
@@ -87,7 +87,7 @@ describe("pass dev: timing, changed summaries, remark stream", () => {
     const dev = createPassDev({ timing: true });
     const config = pipelineConfigOf({ opt: "speed", vectorizeReport: true });
     runPassPipeline(loweredOf(VEC_ZIP), config, undefined, dev);
-    const vectorize = dev.report.passes.find((r) => r.name === "vectorize");
+    const vectorize = dev.report.passes.find((r) => r.name === "oir-vectorize");
     assert.ok(vectorize !== undefined, "the vectorizer ran (the SIMD tier is on)");
     assert.deepEqual(
       vectorize.remarks,

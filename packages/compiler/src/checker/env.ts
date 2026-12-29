@@ -432,6 +432,11 @@ return class extends Base {
       moved: false,
       boxed: false,
       deferred,
+      // The written name, kept past the scope's pop: the diagnostics that
+      // name a root owner after its block ended (the slice-value escape law
+      // fires at the if/match/block join, where the arm's scopes have
+      // already been popped) still speak the binding's spelling.
+      name,
       ...(isParameter ? { isParameter: true } : {}),
       letStmt,
       // A slice binding starts with the whole function as its owner scope:

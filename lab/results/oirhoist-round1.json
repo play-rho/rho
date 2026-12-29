@@ -1,0 +1,1032 @@
+{
+ "date": "2026-12-28",
+ "what": "the OIR hoist (the hoist step's judgment on the structured-SSA form) vs the legacy MIR hoist on loop-heavy programs",
+ "adr": "spec/internals/optimization-ir.md (decision 4, step 4; the owner's 2026-12-28 decision)",
+ "runner": "node <the retired oirhoist A/B harness> --out lab/results/oirhoist-round1.json [--compare <round1.json>]",
+ "method": {
+  "rounds": 7,
+  "reps_per_leg": 9,
+  "compile_samples": 3,
+  "wasmtime_reps": 5,
+  "in_process": "the rho run engine path: fresh instantiate, one warmup call, then timed main() calls; the per-round min feeds the cross-round min",
+  "interleaving": "each round runs legacy then oir back to back; every quoted number is the MIN over the rounds — a slow lane behind one engine cannot bias the pair",
+  "acceptance": "no absolute-wall claims: the per-program legacy/oir ratio and the round-to-round drift are the record; where the pass fires the runtime must not regress beyond the drift, where it stands down the bytes agree and the ratio is 1.0"
+ },
+ "machine": {
+  "platform": "darwin arm64 25.2.0",
+  "cpus": 12,
+  "loadavg_start": [
+   60.498046875,
+   51.96728515625,
+   40.25537109375
+  ],
+  "load_note": "Parallel dev lanes run on this box; the quiet-window bar is not assumed. The recipe's alternative holds: run the whole A/B twice separated in time, --compare the rounds, and quote a verdict only where the rounds agree.",
+  "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)"
+ },
+ "programs": [
+  {
+   "label": "kernels/fir.rho",
+   "rounds": [
+    {
+     "round": 0,
+     "legacy": {
+      "run_min": 12.537541,
+      "run_median": 12.572083,
+      "compile_min": 13.605291
+     },
+     "oir": {
+      "run_min": 18.889792,
+      "run_median": 19.029917,
+      "compile_min": 10.659958
+     }
+    },
+    {
+     "round": 1,
+     "legacy": {
+      "run_min": 12.486792,
+      "run_median": 12.605125,
+      "compile_min": 10.468667
+     },
+     "oir": {
+      "run_min": 18.932875,
+      "run_median": 19.148541,
+      "compile_min": 8.507417
+     }
+    },
+    {
+     "round": 2,
+     "legacy": {
+      "run_min": 12.455166,
+      "run_median": 12.54425,
+      "compile_min": 7.916625
+     },
+     "oir": {
+      "run_min": 18.832333,
+      "run_median": 18.980917,
+      "compile_min": 6.785292
+     }
+    },
+    {
+     "round": 3,
+     "legacy": {
+      "run_min": 12.517542,
+      "run_median": 12.56175,
+      "compile_min": 7.391375
+     },
+     "oir": {
+      "run_min": 18.902958,
+      "run_median": 19.01625,
+      "compile_min": 6.790833
+     }
+    },
+    {
+     "round": 4,
+     "legacy": {
+      "run_min": 12.490375,
+      "run_median": 12.512584,
+      "compile_min": 7.227584
+     },
+     "oir": {
+      "run_min": 18.758292,
+      "run_median": 18.986,
+      "compile_min": 6.294291
+     }
+    },
+    {
+     "round": 5,
+     "legacy": {
+      "run_min": 12.545959,
+      "run_median": 12.611083,
+      "compile_min": 7.13825
+     },
+     "oir": {
+      "run_min": 18.944667,
+      "run_median": 19.163125,
+      "compile_min": 6.236542
+     }
+    },
+    {
+     "round": 6,
+     "legacy": {
+      "run_min": 12.3875,
+      "run_median": 12.567583,
+      "compile_min": 6.962958
+     },
+     "oir": {
+      "run_min": 18.855458,
+      "run_median": 19.131708,
+      "compile_min": 5.920875
+     }
+    }
+   ],
+   "legacy": {
+    "run_min": 12.3875,
+    "run_median": 12.490375,
+    "compile_min": 6.962958,
+    "compile_median": 7.391375,
+    "wasm_bytes": 8287,
+    "hoisted_sites": 74
+   },
+   "oir": {
+    "run_min": 18.758292,
+    "run_median": 18.889792,
+    "compile_min": 5.920875,
+    "compile_median": 6.785292,
+    "wasm_bytes": 6902,
+    "hoisted_sites": 4
+   },
+   "ratio_run": 0.6603746225935708,
+   "ratio_compile": 0.8503390369437815,
+   "bytes_differ": true,
+   "wasmtime": {
+    "legacy_min": 29.194,
+    "oir_min": 28.859375,
+    "ratio": 1.011595018949648
+   },
+   "drift": {
+    "legacy_run": 0.012791846619576233,
+    "oir_run": 0.009935606077568158
+   }
+  },
+  {
+   "label": "kernels/fnv.rho",
+   "rounds": [
+    {
+     "round": 0,
+     "legacy": {
+      "run_min": 1.339,
+      "run_median": 1.36025,
+      "compile_min": 5.065708
+     },
+     "oir": {
+      "run_min": 1.401125,
+      "run_median": 1.410542,
+      "compile_min": 6.091333
+     }
+    },
+    {
+     "round": 1,
+     "legacy": {
+      "run_min": 1.357375,
+      "run_median": 1.36075,
+      "compile_min": 4.690667
+     },
+     "oir": {
+      "run_min": 1.360708,
+      "run_median": 1.420083,
+      "compile_min": 5.543333
+     }
+    },
+    {
+     "round": 2,
+     "legacy": {
+      "run_min": 1.35825,
+      "run_median": 1.370333,
+      "compile_min": 3.999125
+     },
+     "oir": {
+      "run_min": 1.400625,
+      "run_median": 1.404084,
+      "compile_min": 5.265292
+     }
+    },
+    {
+     "round": 3,
+     "legacy": {
+      "run_min": 1.357458,
+      "run_median": 1.368958,
+      "compile_min": 4.511084
+     },
+     "oir": {
+      "run_min": 1.401583,
+      "run_median": 1.410584,
+      "compile_min": 5.162417
+     }
+    },
+    {
+     "round": 4,
+     "legacy": {
+      "run_min": 1.317667,
+      "run_median": 1.35825,
+      "compile_min": 4.09475
+     },
+     "oir": {
+      "run_min": 1.401042,
+      "run_median": 1.404958,
+      "compile_min": 5.164333
+     }
+    },
+    {
+     "round": 5,
+     "legacy": {
+      "run_min": 1.358625,
+      "run_median": 1.370459,
+      "compile_min": 3.813042
+     },
+     "oir": {
+      "run_min": 1.358791,
+      "run_median": 1.402167,
+      "compile_min": 5.150292
+     }
+    },
+    {
+     "round": 6,
+     "legacy": {
+      "run_min": 1.358208,
+      "run_median": 1.366042,
+      "compile_min": 3.958125
+     },
+     "oir": {
+      "run_min": 1.400666,
+      "run_median": 1.4115,
+      "compile_min": 6.19075
+     }
+    }
+   ],
+   "legacy": {
+    "run_min": 1.317667,
+    "run_median": 1.357458,
+    "compile_min": 3.813042,
+    "compile_median": 4.09475,
+    "wasm_bytes": 6843,
+    "hoisted_sites": 8
+   },
+   "oir": {
+    "run_min": 1.358791,
+    "run_median": 1.400666,
+    "compile_min": 5.150292,
+    "compile_median": 5.265292,
+    "wasm_bytes": 6963,
+    "hoisted_sites": 8
+   },
+   "ratio_run": 0.9697348598864725,
+   "ratio_compile": 1.3507042408659544,
+   "bytes_differ": true,
+   "wasmtime": {
+    "legacy_min": 7.173042,
+    "oir_min": 6.708,
+    "ratio": 1.0693264758497316
+   },
+   "drift": {
+    "legacy_run": 0.031083726009682303,
+    "oir_run": 0.03149270196814664
+   }
+  },
+  {
+   "label": "kernels/luma.rho",
+   "rounds": [
+    {
+     "round": 0,
+     "legacy": {
+      "run_min": 75.018625,
+      "run_median": 75.270833,
+      "compile_min": 6.385875
+     },
+     "oir": {
+      "run_min": 76.421667,
+      "run_median": 77.082542,
+      "compile_min": 6.514875
+     }
+    },
+    {
+     "round": 1,
+     "legacy": {
+      "run_min": 75.101542,
+      "run_median": 76.35375,
+      "compile_min": 5.275292
+     },
+     "oir": {
+      "run_min": 76.336708,
+      "run_median": 76.7755,
+      "compile_min": 8.016292
+     }
+    },
+    {
+     "round": 2,
+     "legacy": {
+      "run_min": 74.857541,
+      "run_median": 75.989291,
+      "compile_min": 6.000333
+     },
+     "oir": {
+      "run_min": 76.287291,
+      "run_median": 77.596958,
+      "compile_min": 6.535333
+     }
+    },
+    {
+     "round": 3,
+     "legacy": {
+      "run_min": 75.08375,
+      "run_median": 75.53075,
+      "compile_min": 5.915041
+     },
+     "oir": {
+      "run_min": 76.908792,
+      "run_median": 77.986708,
+      "compile_min": 6.654958
+     }
+    },
+    {
+     "round": 4,
+     "legacy": {
+      "run_min": 75.188584,
+      "run_median": 75.944666,
+      "compile_min": 5.951084
+     },
+     "oir": {
+      "run_min": 76.569417,
+      "run_median": 77.329625,
+      "compile_min": 6.784125
+     }
+    },
+    {
+     "round": 5,
+     "legacy": {
+      "run_min": 75.161667,
+      "run_median": 75.518792,
+      "compile_min": 6.695958
+     },
+     "oir": {
+      "run_min": 76.336583,
+      "run_median": 77.651833,
+      "compile_min": 7.374834
+     }
+    },
+    {
+     "round": 6,
+     "legacy": {
+      "run_min": 74.94725,
+      "run_median": 75.072125,
+      "compile_min": 6.761959
+     },
+     "oir": {
+      "run_min": 76.37575,
+      "run_median": 80.274583,
+      "compile_min": 7.218458
+     }
+    }
+   ],
+   "legacy": {
+    "run_min": 74.857541,
+    "run_median": 75.08375,
+    "compile_min": 5.275292,
+    "compile_median": 6.000333,
+    "wasm_bytes": 7217,
+    "hoisted_sites": 14
+   },
+   "oir": {
+    "run_min": 76.287291,
+    "run_median": 76.37575,
+    "compile_min": 6.514875,
+    "compile_median": 6.784125,
+    "wasm_bytes": 7363,
+    "hoisted_sites": 15
+   },
+   "ratio_run": 0.9812583461641075,
+   "ratio_compile": 1.2349790305446597,
+   "bytes_differ": true,
+   "wasmtime": {
+    "legacy_min": 103.0845,
+    "oir_min": 100.179625,
+    "ratio": 1.0289966647409592
+   },
+   "drift": {
+    "legacy_run": 0.004422306631739456,
+    "oir_run": 0.008146848470474711
+   }
+  },
+  {
+   "label": "kernels/mandel.rho",
+   "rounds": [
+    {
+     "round": 0,
+     "legacy": {
+      "run_min": 215.207833,
+      "run_median": 216.135084,
+      "compile_min": 6.932833
+     },
+     "oir": {
+      "run_min": 215.732375,
+      "run_median": 217.059792,
+      "compile_min": 6.7065
+     }
+    },
+    {
+     "round": 1,
+     "legacy": {
+      "run_min": 215.410917,
+      "run_median": 216.586042,
+      "compile_min": 5.613542
+     },
+     "oir": {
+      "run_min": 215.13725,
+      "run_median": 216.643,
+      "compile_min": 6.509208
+     }
+    },
+    {
+     "round": 2,
+     "legacy": {
+      "run_min": 214.866,
+      "run_median": 215.978334,
+      "compile_min": 5.847834
+     },
+     "oir": {
+      "run_min": 214.97375,
+      "run_median": 215.922125,
+      "compile_min": 6.529584
+     }
+    },
+    {
+     "round": 3,
+     "legacy": {
+      "run_min": 215.198667,
+      "run_median": 217.621166,
+      "compile_min": 5.695833
+     },
+     "oir": {
+      "run_min": 215.149167,
+      "run_median": 216.628583,
+      "compile_min": 6.94875
+     }
+    },
+    {
+     "round": 4,
+     "legacy": {
+      "run_min": 215.390792,
+      "run_median": 216.093875,
+      "compile_min": 5.55325
+     },
+     "oir": {
+      "run_min": 215.317125,
+      "run_median": 216.623,
+      "compile_min": 6.572875
+     }
+    },
+    {
+     "round": 5,
+     "legacy": {
+      "run_min": 215.611333,
+      "run_median": 217.22075,
+      "compile_min": 5.721083
+     },
+     "oir": {
+      "run_min": 214.993459,
+      "run_median": 216.339375,
+      "compile_min": 6.891958
+     }
+    },
+    {
+     "round": 6,
+     "legacy": {
+      "run_min": 214.825167,
+      "run_median": 216.513333,
+      "compile_min": 5.68
+     },
+     "oir": {
+      "run_min": 215.668875,
+      "run_median": 217.1925,
+      "compile_min": 6.551041
+     }
+    }
+   ],
+   "legacy": {
+    "run_min": 214.825167,
+    "run_median": 215.207833,
+    "compile_min": 5.55325,
+    "compile_median": 5.695833,
+    "wasm_bytes": 6226,
+    "hoisted_sites": 0
+   },
+   "oir": {
+    "run_min": 214.97375,
+    "run_median": 215.149167,
+    "compile_min": 6.509208,
+    "compile_median": 6.572875,
+    "wasm_bytes": 6274,
+    "hoisted_sites": 0
+   },
+   "ratio_run": 0.9993088318922659,
+   "ratio_compile": 1.1721438797100796,
+   "bytes_differ": true,
+   "wasmtime": {
+    "legacy_min": 216.700333,
+    "oir_min": 215.932791,
+    "ratio": 1.0035545411905502
+   },
+   "drift": {
+    "legacy_run": 0.0036595619171566084,
+    "oir_run": 0.0035289192285104347
+   }
+  },
+  {
+   "label": "kernels/f64mix.rho",
+   "rounds": [
+    {
+     "round": 0,
+     "legacy": {
+      "run_min": 0.243792,
+      "run_median": 0.244542,
+      "compile_min": 6.971667
+     },
+     "oir": {
+      "run_min": 0.245792,
+      "run_median": 0.246833,
+      "compile_min": 7.143375
+     }
+    },
+    {
+     "round": 1,
+     "legacy": {
+      "run_min": 0.238,
+      "run_median": 0.240583,
+      "compile_min": 7.772083
+     },
+     "oir": {
+      "run_min": 0.245916,
+      "run_median": 0.246792,
+      "compile_min": 8.690417
+     }
+    },
+    {
+     "round": 2,
+     "legacy": {
+      "run_min": 0.242625,
+      "run_median": 0.245291,
+      "compile_min": 7.535791
+     },
+     "oir": {
+      "run_min": 0.237375,
+      "run_median": 0.240208,
+      "compile_min": 8.159667
+     }
+    },
+    {
+     "round": 3,
+     "legacy": {
+      "run_min": 0.23975,
+      "run_median": 0.244125,
+      "compile_min": 7.130916
+     },
+     "oir": {
+      "run_min": 0.244416,
+      "run_median": 0.244667,
+      "compile_min": 8.1875
+     }
+    },
+    {
+     "round": 4,
+     "legacy": {
+      "run_min": 0.244709,
+      "run_median": 0.245209,
+      "compile_min": 7.076
+     },
+     "oir": {
+      "run_min": 0.239542,
+      "run_median": 0.239959,
+      "compile_min": 7.73675
+     }
+    },
+    {
+     "round": 5,
+     "legacy": {
+      "run_min": 0.245833,
+      "run_median": 0.246125,
+      "compile_min": 6.897333
+     },
+     "oir": {
+      "run_min": 0.242917,
+      "run_median": 0.246083,
+      "compile_min": 7.060458
+     }
+    },
+    {
+     "round": 6,
+     "legacy": {
+      "run_min": 0.244,
+      "run_median": 0.246583,
+      "compile_min": 7.632542
+     },
+     "oir": {
+      "run_min": 0.245333,
+      "run_median": 0.245625,
+      "compile_min": 8.244917
+     }
+    }
+   ],
+   "legacy": {
+    "run_min": 0.238,
+    "run_median": 0.243792,
+    "compile_min": 6.897333,
+    "compile_median": 7.130916,
+    "wasm_bytes": 6909,
+    "hoisted_sites": 9
+   },
+   "oir": {
+    "run_min": 0.237375,
+    "run_median": 0.244416,
+    "compile_min": 7.060458,
+    "compile_median": 8.159667,
+    "wasm_bytes": 6777,
+    "hoisted_sites": 9
+   },
+   "ratio_run": 1.0026329647182728,
+   "ratio_compile": 1.0236504457592521,
+   "bytes_differ": true,
+   "wasmtime": {
+    "legacy_min": 5.100875,
+    "oir_min": 5.04225,
+    "ratio": 1.0116267539292976
+   },
+   "drift": {
+    "legacy_run": 0.03291176470588238,
+    "oir_run": 0.035981042654028406
+   }
+  },
+  {
+   "label": "examples/loops.rho",
+   "rounds": [
+    {
+     "round": 0,
+     "legacy": {
+      "run_min": 0.003292,
+      "run_median": 0.0035,
+      "compile_min": 7.839083
+     },
+     "oir": {
+      "run_min": 0.003625,
+      "run_median": 0.00375,
+      "compile_min": 9.073167
+     }
+    },
+    {
+     "round": 1,
+     "legacy": {
+      "run_min": 0.003292,
+      "run_median": 0.003667,
+      "compile_min": 6.739834
+     },
+     "oir": {
+      "run_min": 0.003208,
+      "run_median": 0.003417,
+      "compile_min": 8.90475
+     }
+    },
+    {
+     "round": 2,
+     "legacy": {
+      "run_min": 0.003375,
+      "run_median": 0.003584,
+      "compile_min": 6.355292
+     },
+     "oir": {
+      "run_min": 0.003417,
+      "run_median": 0.004334,
+      "compile_min": 8.492333
+     }
+    },
+    {
+     "round": 3,
+     "legacy": {
+      "run_min": 0.00325,
+      "run_median": 0.0035,
+      "compile_min": 5.922209
+     },
+     "oir": {
+      "run_min": 0.003041,
+      "run_median": 0.003333,
+      "compile_min": 8.060417
+     }
+    },
+    {
+     "round": 4,
+     "legacy": {
+      "run_min": 0.008583,
+      "run_median": 0.008958,
+      "compile_min": 6.049625
+     },
+     "oir": {
+      "run_min": 0.003333,
+      "run_median": 0.003583,
+      "compile_min": 8.017541
+     }
+    },
+    {
+     "round": 5,
+     "legacy": {
+      "run_min": 0.003167,
+      "run_median": 0.00375,
+      "compile_min": 5.811666
+     },
+     "oir": {
+      "run_min": 0.003208,
+      "run_median": 0.003417,
+      "compile_min": 7.803875
+     }
+    },
+    {
+     "round": 6,
+     "legacy": {
+      "run_min": 0.003458,
+      "run_median": 0.003625,
+      "compile_min": 5.884667
+     },
+     "oir": {
+      "run_min": 0.003334,
+      "run_median": 0.003667,
+      "compile_min": 7.757917
+     }
+    }
+   ],
+   "legacy": {
+    "run_min": 0.003167,
+    "run_median": 0.003292,
+    "compile_min": 5.811666,
+    "compile_median": 6.049625,
+    "wasm_bytes": 10864,
+    "hoisted_sites": 3
+   },
+   "oir": {
+    "run_min": 0.003041,
+    "run_median": 0.003333,
+    "compile_min": 7.757917,
+    "compile_median": 8.060417,
+    "wasm_bytes": 10948,
+    "hoisted_sites": 3
+   },
+   "ratio_run": 1.0414337389016772,
+   "ratio_compile": 1.3348869325938553,
+   "bytes_differ": true,
+   "wasmtime": {
+    "legacy_min": 5.889375,
+    "oir_min": 5.141375,
+    "ratio": 1.1454863728088303
+   },
+   "drift": {
+    "legacy_run": 1.71013577518156,
+    "oir_run": 0.19204209141729706
+   }
+  },
+  {
+   "label": "examples/sort-once.rho",
+   "rounds": [
+    {
+     "round": 0,
+     "legacy": {
+      "run_min": 0.007416,
+      "run_median": 0.007958,
+      "compile_min": 57.719625
+     },
+     "oir": {
+      "run_min": 0.007833,
+      "run_median": 0.008458,
+      "compile_min": 82.173583
+     }
+    },
+    {
+     "round": 1,
+     "legacy": {
+      "run_min": 0.006625,
+      "run_median": 0.007167,
+      "compile_min": 53.526916
+     },
+     "oir": {
+      "run_min": 0.006791,
+      "run_median": 0.007417,
+      "compile_min": 74.642833
+     }
+    },
+    {
+     "round": 2,
+     "legacy": {
+      "run_min": 0.006792,
+      "run_median": 0.007084,
+      "compile_min": 48.475708
+     },
+     "oir": {
+      "run_min": 0.006833,
+      "run_median": 0.007625,
+      "compile_min": 71.76075
+     }
+    },
+    {
+     "round": 3,
+     "legacy": {
+      "run_min": 0.00675,
+      "run_median": 0.00725,
+      "compile_min": 47.252666
+     },
+     "oir": {
+      "run_min": 0.0075,
+      "run_median": 0.007709,
+      "compile_min": 70.726709
+     }
+    },
+    {
+     "round": 4,
+     "legacy": {
+      "run_min": 0.006875,
+      "run_median": 0.007667,
+      "compile_min": 47.946
+     },
+     "oir": {
+      "run_min": 0.007292,
+      "run_median": 0.007666,
+      "compile_min": 72.465
+     }
+    },
+    {
+     "round": 5,
+     "legacy": {
+      "run_min": 0.007208,
+      "run_median": 0.007666,
+      "compile_min": 52.208625
+     },
+     "oir": {
+      "run_min": 0.007292,
+      "run_median": 0.00775,
+      "compile_min": 74.668
+     }
+    },
+    {
+     "round": 6,
+     "legacy": {
+      "run_min": 0.00775,
+      "run_median": 0.008541,
+      "compile_min": 47.388167
+     },
+     "oir": {
+      "run_min": 0.007625,
+      "run_median": 0.009208,
+      "compile_min": 68.936959
+     }
+    }
+   ],
+   "legacy": {
+    "run_min": 0.006625,
+    "run_median": 0.006875,
+    "compile_min": 47.252666,
+    "compile_median": 48.475708,
+    "wasm_bytes": 16952,
+    "hoisted_sites": -1
+   },
+   "oir": {
+    "run_min": 0.006791,
+    "run_median": 0.007292,
+    "compile_min": 68.936959,
+    "compile_median": 72.465,
+    "wasm_bytes": 17791,
+    "hoisted_sites": -1
+   },
+   "ratio_run": 0.9755558827860403,
+   "ratio_compile": 1.4589009432822269,
+   "bytes_differ": true,
+   "wasmtime": {
+    "legacy_min": 5.302042,
+    "oir_min": 5.067917,
+    "ratio": 1.0461974811347543
+   },
+   "drift": {
+    "legacy_run": 0.169811320754717,
+    "oir_run": 0.1534383743189515
+   }
+  },
+  {
+   "label": "examples/mlp-xor.rho",
+   "rounds": [
+    {
+     "round": 0,
+     "legacy": {
+      "run_min": 0.033125,
+      "run_median": 0.03775,
+      "compile_min": 250.213791
+     },
+     "oir": {
+      "run_min": 0.031833,
+      "run_median": 0.034834,
+      "compile_min": 379.586083
+     }
+    },
+    {
+     "round": 1,
+     "legacy": {
+      "run_min": 0.032916,
+      "run_median": 0.033791,
+      "compile_min": 243.988167
+     },
+     "oir": {
+      "run_min": 0.031958,
+      "run_median": 0.034167,
+      "compile_min": 371.29925
+     }
+    },
+    {
+     "round": 2,
+     "legacy": {
+      "run_min": 0.033458,
+      "run_median": 0.034208,
+      "compile_min": 231.374958
+     },
+     "oir": {
+      "run_min": 0.0325,
+      "run_median": 0.0365,
+      "compile_min": 374.243125
+     }
+    },
+    {
+     "round": 3,
+     "legacy": {
+      "run_min": 0.031917,
+      "run_median": 0.032459,
+      "compile_min": 221.972583
+     },
+     "oir": {
+      "run_min": 0.032292,
+      "run_median": 0.033584,
+      "compile_min": 373.297125
+     }
+    },
+    {
+     "round": 4,
+     "legacy": {
+      "run_min": 0.031792,
+      "run_median": 0.033208,
+      "compile_min": 228.24425
+     },
+     "oir": {
+      "run_min": 0.032792,
+      "run_median": 0.033416,
+      "compile_min": 370.929459
+     }
+    },
+    {
+     "round": 5,
+     "legacy": {
+      "run_min": 0.031958,
+      "run_median": 0.032709,
+      "compile_min": 212.271542
+     },
+     "oir": {
+      "run_min": 0.032209,
+      "run_median": 0.032833,
+      "compile_min": 387.071583
+     }
+    },
+    {
+     "round": 6,
+     "legacy": {
+      "run_min": 0.032083,
+      "run_median": 0.033167,
+      "compile_min": 227.959333
+     },
+     "oir": {
+      "run_min": 0.031958,
+      "run_median": 0.032916,
+      "compile_min": 352.386333
+     }
+    }
+   ],
+   "legacy": {
+    "run_min": 0.031792,
+    "run_median": 0.032083,
+    "compile_min": 212.271542,
+    "compile_median": 228.24425,
+    "wasm_bytes": 42899,
+    "hoisted_sites": -1
+   },
+   "oir": {
+    "run_min": 0.031833,
+    "run_median": 0.032209,
+    "compile_min": 352.386333,
+    "compile_median": 373.297125,
+    "wasm_bytes": 44152,
+    "hoisted_sites": -1
+   },
+   "ratio_run": 0.9987120283982032,
+   "ratio_compile": 1.660073364897872,
+   "bytes_differ": true,
+   "wasmtime": {
+    "legacy_min": 5.947542,
+    "oir_min": 5.209167,
+    "ratio": 1.1417453116784315
+   },
+   "drift": {
+    "legacy_run": 0.05240312028183193,
+    "oir_run": 0.030125969905444083
+   }
+  }
+ ],
+ "loadavg_end": [
+  26.357421875,
+  43.5283203125,
+  37.9375
+ ],
+ "tally": {
+  "programs": 8,
+  "bytes_differ": 8,
+  "stdout_drift": 0,
+  "run_ratio_ge_1": 4,
+  "run_ratio_lt_1": 4
+ }
+}

@@ -28,8 +28,7 @@ fn main() -> Result[i32, nn.NnErr] {
 
   let col = fmt.Spec { prec: 4, ..fmt.spec() };
   let mut correct = 0;
-  let mut i = 0;
-  while i < 4 {
+  for i in 0..4 {
     let a = i / 2 % 2;
     let b = i % 2;
     let p = out[i];
@@ -42,7 +41,6 @@ fn main() -> Result[i32, nn.NnErr] {
       correct += 1;
     }
     println("input ${a} ${b} -> ${fmt.f64(p, col)} (rounds to ${call})");
-    i += 1;
   }
   Ok(0)
 }

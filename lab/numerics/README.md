@@ -4,22 +4,88 @@ One harness, one schema, one command that re-takes every numerical
 record, and the gate that judges them.
 
 ```
-python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 \
-  --timeout 5400 -- node lab/numerics/numerics-run.mjs
+RHO_MEMWATCH_REGISTRY=/Users/ning/Developer/play-rho/rho/tools/.memwatch-registry \
+python3 tools/memwatch.py run --process-mib 8192 --tree-mib 12288 \
+  --timeout 21600 -- node lab/numerics/numerics-run.mjs
 ```
+
+The registry names the MAIN checkout's registry file: the standing
+`watch` daemon reads only that path, so a worktree-local
+`RHO_MEMWATCH_REGISTRY` reads unregistered to it and the daemon judges
+the run at its own defaults (the worktree run's watchdog still enforces
+its named budgets — publish where the daemon can see them).
+
+The census's in-process compiles outgrew the workspace's default
+2048 MiB-per-process runner ceiling when the table reached 170 rows: the
+2026-12-29 take breached at 2075.9 MiB process peak (exit 137, row 44 of
+170, the cmath family) — the re-named 8192/12288 ceiling follows the
+root test batch's precedent (the fast suite's compile class measured
+4131-6146 MiB per process; see `lab/notes/wall-measurement-recipe.md`;
+the 2026-12-29 landing take — the whole 170-row table, the bulk shapes
+on BOTH engines, the consumer section — peaked at 1088.7 MiB process /
+1999.1 MiB tree under it, wall 13.3 minutes on the 12-core M4 Pro
+beside the fleet's own loaded lanes). `--sweep none` takes the bulk
+shapes alone when the wall window cannot carry the small/medium sweep —
+a named skip the landing take rode: the smallArray readings (a
+reported-not-held floor) and the sweep-size conversion joins state
+their absence, and the full sweep rides the matrix take.
+
+Both engines ride the take. The one cross-engine divergence this
+harness ever hit — this machine's wasmtime disagreeing with V8 on the
+cmath mac rows' checksums — was CURED at the rows' own spelling, not
+skipped: the accumulating `*Into` multiply-accumulate passes never
+refilled their accumulator, so the checksum was rep-dependent and the
+wasmtime leg's scaled rep ladder answered a different integer than the
+V8 leg's; the per-pass refill (`table-cmath.mjs`'s `refill`, spelled
+identically on every arm) makes the checksum rep-independent, and the
+mac rows ride both engines bit-identically since. The transcendental
+rows (the magnitude/phase pair per width) carry `repsLocked` for the
+same wall-class reason: their call-heavy chains cost milliseconds per
+pass already, so the wasmtime rep scale buys nothing the clock's
+jitter needs and put minutes on every spawn under load.
+`--skip-wasmtime` with `--wasmtime-note "<reason>"` stays for the day
+an engine leg genuinely cannot ride: the record stamps that reason,
+never a bare flag, and the README blocks carry the absence line the
+renderer spells.
+
+The reference record's shapes are the one load-sensitive surface: the
+tax shapes ride microsecond passes, where one sibling lane's burst
+dominates the min — a take under the fleet's loaded windows read the
+field-path taxes 2.3x and 3.6x against the same tree's calm-window
+parity readings. The committed reference record is a calm-window take;
+its re-take waits for one (the walls-retake law's quiet-window class),
+and the census's floors are the load-robust surface — same-process
+same-round ratios with the burst-bar poisoning, taken under load by
+design.
 
 takes the census (`lab/results/numerics-census.json`), the reference
 (`numerics-reference.json`) and the boundary (`numerics-boundary.json`)
 records. `node lab/numerics/gate.mjs --records census,reference,boundary`
 judges the committed records; `--plant <row>[:scalar|reverse|small]`
 re-measures one row live with a planted arm substitution and requires
-the gate to red on it.
+the gate to red on it. `node lab/numerics/gate.mjs --verdict
+lab/results/numerics-census.json [--plant <needle>]` is the release
+gate's verdict path: no measurement, no build — the record on disk is
+the whole input — one line per promise miss and one tally line, with
+the plant scaling a named row's scalar arm 1.5x in memory for the
+breach proof. `node lab/numerics/tables.mjs [--check]` regenerates the
+owning packages' README comparison blocks from the same record.
 
 ## The supersession
 
-The new records SUPERSEDE the older per-lane records; those stay as
-history:
+The records here SUPERSEDE the older per-lane records and the retired
+first-census system; those stay as history:
 
+- `lab/perf-system/` (deleted) and its records
+  `results/perf-census.json`, `perf-contract.json`, `perf-contract.md`,
+  `perf-hostbound.json` — the first census lane's system, built before
+  the consolidated ndarray and before the schema law carried the
+  baselines' versions, the gap catalog and the reference/boundary
+  records. Its questions (the families' three-way ratios, the host
+  boundary, the README comparison blocks, the release-gate verdict and
+  its plant) are answered here, over one schema, by one harness; a
+  number in its deleted records answers nothing — the gate reads the
+  numerics records only.
 - `lab/results/kernels.json`, `kernels-engines.json`,
   `kernelsgemm.json`, `kernelsbytes.json`, `kernelsconv.json` — the
   kernels families' three-way records. Their questions (the accelerated
@@ -54,16 +120,23 @@ says so, never a faked column), the sizes, the exactness law, the
 `laws` block (timing, ratio form, exactness), the floors as numbers,
 and the gap catalog.
 
-The floors (the design record may tighten one; loosening one needs a
-reviewed record change that says why):
+The floors are the design record's numbers
+(`spec/internals/numeric-surface.md`, section 18; the design record may
+tighten one, and loosening one needs a reviewed record change that says
+why). The per-family and per-dtype bars (the small-array multiples, the
+mixed-precision fractions) resolve through `floorBarFor` and ride every
+reading; the contract stores the resolved bar beside it and the gate
+recomputes it the same way:
 
 | floor | value | promise? | judged by |
 | --- | --- | --- | --- |
 | parity | 1.10 | yes | rho `features=[]` over the JS TypedArray loop of the same work at large inputs — a V8-leg floor (the JS twin rides the JS host's rounds; the wasmtime leg carries no JS arm) |
-| acceleration | 2.5 | yes | the accelerated arm over its SIMD-off twin (compute-bound rows), every engine the record covers — higher is better |
-| memoryBound | 2.0 | yes | the accelerated arm over the memory copy of the same bytes, same rounds (bandwidth-bound rows), every engine the record covers |
+| acceleration | 2.5 | yes | the SIMD-off twin's time over the accelerated arm's — the speedup, higher is better (compute-bound rows), every engine the record covers |
+| memoryBound | 1.5 | yes | the accelerated arm over the memory copy of the same bytes, same run (bandwidth-bound rows), every engine the record covers — a copy moves 2n cells of traffic and the widest elementwise form 1.5x that, so a walk at the copy's own bandwidth lands exactly at the boundary; the promise admits the walk at the copy's bandwidth with no visible overhead |
 | rustBand | 1.5 | no | the accelerated compute arm over the Rust-to-wasm reference on V8, only where a like-for-like reference exists |
-| smallArray | 15.0 | no | the whole call at the smallest measured size over the plain in-driver twin, same rounds |
+| smallArray | per family | no | the whole call at the smallest SWEEP size over the plain in-driver twin, same rounds; the multiples are the design record's (elementwise 3.0, reduction 3.0, matmul 2.0, convolution 2.0, sort 3.0, storage conversion 3.0, FFT 2.0, the other families by their nearest class); a row the census leg rode at no sweep size carries no reading — reported, not held-on, never guessed from a bulk-size ratio |
+| mixedFraction | per dtype | no | the mixed row over the same-shape f32 gemm kernel (`kernels/gemm.matmulIntoF32`, joined from the row the census measures beside): int8 <= 0.50, int16 <= 0.60, f16/bf16 <= 0.75, f8 <= 0.60 |
+| storageConversion | 2.0 | no | the conversion row over the memory copy of the larger byte side (the f32 copy kernel, joined from the copy row the census measures beside); the design record holds the lane-arm spellings to 1.5 — a lane-arm row joins with its row-declared bar |
 
 Ratio form: a floor is judged by the ratio of arms measured in the same
 process and the same rounds (V8) or the same clocked-spawn protocol
@@ -92,18 +165,31 @@ arms — the parity ratios come from one process and one round set.
 
 The census covers every public operation of `kernels/vector` (f64),
 `kernels/vectorf32` (f32), `kernels/intvector` (i32), `kernels/bytes`,
-`kernels/gemm`, `kernels/conv`, the FFT compute row
-(`lab/kernels/fft.rho`'s own functions, its own JS twin answering
-beside), and the ndarray faces' high-level paths — 127 rows, classes as
-the packages' perf-class manifest states them. The contract table is
-GENERATED from the measurements: each row's floor readings with their
-verdicts, and for every missed promise floor the compiler gaps the arm
-deltas name (the vectorizer's own refusal remarks are collected per row
-and cited; the wrapper-chain, field-path, trait-call and bounds
-predicates read the record's own numbers). A promise row that misses
-with no gap filed against it is itself a finding: the run names it and
-the gate fails on it. Re-classifying a gap is a change to the record's
-generated mapping, never a remark.
+`kernels/gemm`, `kernels/conv`, `kernels/convert` (the storage
+conversions, floor 6's band), `kernels/mixed` (the mixed-precision gemm
+band, floor 5's band), the FFT compute row (`lab/kernels/fft.rho`'s own
+functions, its own JS twin answering beside), the ndarray faces'
+high-level paths, and `ndarray/numeric.sort` (the sort family) —
+classes as the packages' perf-class manifest states them, and the
+table's coverage pin (`tools/numerics.test.mjs`) holds the manifest and
+the table together. The contract table is GENERATED from the
+measurements: each row's floor readings with their verdicts, and for
+every missed promise floor the compiler gaps the arm deltas name (the
+vectorizer's own refusal remarks are collected per row and cited; the
+wrapper-chain, field-path, trait-call and bounds predicates read the
+record's own numbers). A promise row that misses with no gap filed
+against it is itself a finding: the run names it and the gate fails on
+it. Re-classifying a gap is a change to the record's generated mapping,
+never a remark.
+
+The ndarray dense linear algebra, the ndarray plan-based FFT and the
+threads path state their absence this wave: their like-for-like
+baselines ride tolerance-shaped laws (the factorization orders, the
+plan's butterfly), which the checksum law refuses — their rows join the
+table when a bit-identical twin or a named-tolerance arm class exists
+for them, and the README blocks carry the stated absence until then.
+The tensor container's read/write rows and std's math functions are the
+same stated absence (no family carries them yet).
 
 ## The reference record
 
@@ -111,8 +197,29 @@ The three abstraction-tax shapes — field-path element access against a
 local binding (read-write and read-only), the monomorphized
 trait-method call with array arguments against direct access, the
 parameter-bounded loop against the length-bounded loop — each against
-its JS twin, both engines, saved BEFORE the cures land: the A/B
-baseline every later compiler cure is judged by.
+its JS twin, both engines. The record's `taxes` block carries each
+shape's tax reading; every cure's BEFORE/AFTER delta lives beside it in
+the per-cure records.
+
+## The per-cure A/B records
+
+`node lab/taxes-ab.mjs` (through the memory-bounded runner) re-takes the
+three shapes across the cures' internal switch states in ONE load
+window — `baseline` (both switches off: `fieldPathBindOpt: false`,
+`traitLeafInlineOpt: false`, the pre-cure code paths), `cure1` (the
+field-path binder on) and `cured` (the shipped tree) — and writes the
+record set: `lab/results/taxes-baseline.json` (the A/B every cure is
+judged by), `taxes-cure1.json` (the lowering cure's delta, the two
+field-path shapes) and `taxes-cure2.json` (the trait-leaf inline's
+delta, the trait-call shape). Every arm of a shape — every switch
+state, both engines — answers one checksum integer and zero live
+objects; the arms ride the same rounds, rotated. The parameter-bounded
+shape rides every state unchanged (its cure is the vectorizer's
+per-receiver conjunct law and carries no switch); its baseline-state row
+is the shape's baseline, not its cure's. On wasmtime the cured trait
+arm reads above its vectorized direct spelling (the inline is scalar
+where the direct loop vectorizes — the scalar-fallback class, stated in
+the records); the inline itself is what the bar holds.
 
 ## The boundary record
 
@@ -125,10 +232,11 @@ V8 only — the boundary is a host-language shape.
 ## The gate and the plant
 
 `gate.mjs` fails on: a stale contract (the verdicts are recomputed from
-the readings), a promise miss with no gap filed, an unmeasured promise
-row, a missing record (an unrun gate reads red, never green). The
-plant: `--plant <row>` forces the named row's scalar arm in place of
-its accelerated one (compiling the accelerated arm at `features: []`);
+the readings through the same bar resolution the generator used), a
+promise miss with no gap filed, an unmeasured promise row, a missing
+record (an unrun gate reads red, never green). The live plant:
+`--plant <row>` forces the named row's scalar arm in place of its
+accelerated one (compiling the accelerated arm at `features: []`);
 `:reverse` forces the accelerated arm in place of the SIMD-off twin
 (the twin compiles at the default build); `:small` measures the row at
 its smallest size while the labels claim the large-input parity floor.
@@ -136,3 +244,27 @@ The gate re-measures the row live and must red on the plant — a gate
 that stayed green under a planted breach is a gate that reads labels,
 not measurements, and it fails itself. The plant directions are tested
 in `tools/numerics.test.mjs`.
+
+The release gate's verdict path (`--verdict <record>`) recomputes the
+promise verdicts from the record's own readings — no measurement, no
+compiler build — and prints one line per promise miss and one tally
+line (`PROMISE rows=... pass=... miss=... unmeasured=... findings=...`);
+it exits 0 whenever the record judged (a miss is the tally's truth; the
+release gate's verify reds on it) and 1 when the record cannot be read.
+`--plant <needle>` scales the named row's `features=[]` arm 1.5x in
+memory first and the planted miss names itself `(planted)`; the proof
+rides in `tools/release-gates.test.mjs`.
+
+## The README comparison blocks
+
+`tables.mjs` renders the owning packages' comparison blocks from the
+committed record's contract — `@rho-libs/kernels`' kernel families,
+storage conversions and the FFT compute row, `@rho-libs/ndarray`'s
+dense-array paths (and the dense-linear-algebra, ndarray-FFT and
+threads areas as stated absences until their rows land),
+`@rho-libs/tensors`' read/write area and `@play-rho/std`'s math area
+the same way. Every cell carries the reading beside its bar; an unmet
+floor appears as measured; an area the record measures no rows for
+states exactly that. `--check` is the drift guard
+(`tools/readme-tables.test.mjs` pins it); the root README gains no
+performance section.

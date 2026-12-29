@@ -64,6 +64,58 @@ export function verifyNoSkippedLegs(out) {
 }
 
 /**
+ * The numerical gate's verdict over the census harness's --verdict
+ * output. The tally line (`PROMISE rows=... pass=... miss=...
+ * unmeasured=... findings=...`) is the whole judgment: a missing tally
+ * means the harness could not judge, and a gate that could not run is
+ * red, never green; a record with no rows is a red; any promise miss is
+ * a red (floors 1 and 2 hold the cut — the group's rule); any
+ * unmeasured promise row is a red, because the gate never skips a row.
+ * The failure text enumerates the harness's own miss lines — planted
+ * rows first, so a planted breach names itself at the top of the
+ * gate's failure — capped, with the gate log carrying the rest.
+ */
+export function verifyNumericalVerdict(out) {
+  const tally = /PROMISE rows=(\d+) pass=(\d+) miss=(\d+) unmeasured=(\d+) findings=(\d+)/.exec(out);
+  if (!tally) {
+    return "the census verdict tally (PROMISE rows=...) is missing from the output — a gate that could not run is red, never green";
+  }
+  const rows = Number(tally[1]);
+  const miss = Number(tally[3]);
+  const unmeasured = Number(tally[4]);
+  const problems = [];
+  if (rows === 0) problems.push("the record carries no contract rows — a gate that judged nothing is red, never green");
+  if (miss > 0 || unmeasured > 0) {
+    const lines = out
+      .split("\n")
+      .filter((l) => l.startsWith("promise-miss") || l.startsWith("promise-unmeasured"));
+    const plantedFirst = [...lines].sort((a, b) => Number(b.includes("(planted)")) - Number(a.includes("(planted)")));
+    const cap = 20;
+    const shown = plantedFirst.slice(0, cap);
+    const rest = plantedFirst.length - shown.length;
+    if (miss > 0) {
+      problems.push(
+        `${miss} promise row(s) missed a promise floor — floors 1 and 2 hold the cut (scalar parity 1.10x of the JS TypedArray twin; an accelerated row 2.5x over its SIMD-off twin or, for the memory-bound band, within 1.5x of the memory copy of the same bytes), so the cut does not hold` +
+          (rest > 0 ? ` (first ${cap} of ${plantedFirst.length} miss lines; the gate log carries the rest)` : "") +
+          ":\n" +
+          shown.join("\n"),
+      );
+    }
+    if (unmeasured > 0) {
+      problems.push(
+        `${unmeasured} promise row(s) unmeasured — the gate never skips a row, and an unjudged promise is not a pass:\n` +
+          plantedFirst
+            .filter((l) => l.startsWith("promise-unmeasured"))
+            .slice(0, cap)
+            .join("\n"),
+      );
+    }
+  }
+  if (problems.length > 0) return problems.join("\n\n");
+  return undefined;
+}
+
+/**
  * The gates, in the order the runner executes them. `slow` gates are skipped
  * by --fast; `record` gates are readiness measures that never fail the run.
  * The command strings are verbatim what a developer types — the doc quotes
@@ -184,6 +236,27 @@ const GATES = [
     cmd: "node tools/freeze-check.mjs",
     slow: false,
     record: false,
+  },
+  {
+    id: "numerical",
+    title: "the numerical contract's promise floors hold on the current census record: scalar parity 1.10x of the JS TypedArray twin, an accelerated row 2.5x over its SIMD-off twin or within the memory-bound copy floor; every promise row judged, none skipped",
+    cmd: "node lab/numerics/gate.mjs --verdict lab/results/numerics-census.json",
+    slow: false,
+    record: false,
+    // The verdict is on the measurement: any promise miss fails the
+    // gate, an unmeasured promise row fails it (the gate never skips a
+    // row), and a record that cannot be read fails it at the spawn — an
+    // unrun gate is red, never green. The verdict recomputes the
+    // promise verdicts from the record's own readings through the same
+    // bar resolution the contract generator used (schema.mjs's
+    // floorBarFor), so a stale table cannot masquerade. The
+    // planted-breach proof (the verdict's --plant scaling one named
+    // row's scalar arm 1.5x in memory, the gate's verify reading the
+    // planted miss) rides in tools/release-gates.test.mjs; the fast
+    // suite's own ratio pins (tools/kernels-perf.test.mjs,
+    // tools/numerics.test.mjs) are the live detectors this gate does
+    // not duplicate.
+    verify: verifyNumericalVerdict,
   },
   {
     id: "perf-record",

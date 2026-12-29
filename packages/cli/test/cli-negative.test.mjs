@@ -668,3 +668,33 @@ describe("CLI entry-point refusals and the test verdict's exact law (round four)
     }));
 });
 
+
+describe("the flip's removed surface (the optimizer's engine configuration)", () => {
+  it("no CLI flag names the pipeline: --opt-pipeline refuses as unknown, and --help never mentions it", () =>
+    inScratch((dir) => {
+      writeFileSync(join(dir, "main.rho"), OK_MAIN);
+      const refused = rho("build", join(dir, "main.rho"), "-o", join(dir, "out.wasm"), "--opt-pipeline", "oir");
+      assert.equal(refused.status, 2, refused.stderr);
+      assert.match(refused.stderr, /unknown flag '--opt-pipeline'/);
+      // The error must quote the offending flag (it does) but offer no
+      // pipeline switch among the accepted ones.
+      const accepted = refused.stderr.split("\n").find((line) => line.includes("accepted flags:")) ?? "";
+      assert.doesNotMatch(accepted, /pipeline/i, "the accepted flags never name an engine switch");
+      const help = rho("--help");
+      assert.equal(help.status, 0);
+      assert.doesNotMatch(help.stdout, /pipeline/i, "the help text never names an engine switch");
+    }));
+
+  it("a rho.toml spelling the removed key refuses naming it (the manifest's own key law)", () =>
+    inScratch((dir) => {
+      writeFileSync(join(dir, "main.rho"), OK_MAIN);
+      writeFileSync(
+        join(dir, "rho.toml"),
+        '[package]\nname = "probe"\nentry = "main.rho"\n\n[build]\noptPipeline = "oir"\n',
+      );
+      const refused = rhoIn(dir, "build");
+      assert.equal(refused.status, 1);
+      assert.match(refused.stderr, /unknown '\[build\]' key 'optPipeline'/);
+      assert.doesNotMatch(refused.stderr, /pipeline engine|oir/);
+    }));
+});

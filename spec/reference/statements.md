@@ -135,6 +135,31 @@ captures), E0005 (string escapes), E0100/E0207 (format specs); the registry
     satisfies the trait nor collides with it, and the trait impl's member is the one
     the trait reads — `for` and a written call through the bound dispatch it, and
     the name `next` on the type resolves to it.
+  - *Decision record — the iterator-yields-view refusal stands (assessed, not
+    landed).* The adoption re-audit named the shape the row iter wants — `type
+    Item = Slice[i32]` with `next` answering `Option[Slice[i32]]`, so `for row
+    in m.rows()` binds a view per iteration — and the refusal stands (E0221,
+    the enum-payload carrier at `next`'s signature; a slice-typed `next`
+    return refuses at the trait-method carrier beside it). The assessment:
+    the view's borrow discipline is scope-based over root-owner BINDINGS — at
+    every view creation the checker derives the owner binding (or parameter)
+    whose scope protects the view and freezes it against mutation and move —
+    and `Option[Slice[i32]]` is an ordinary value, so once `next`'s signature
+    answered it the value could be bound, returned, stored or handed on with
+    no owner binding in sight: nothing owns the backing storage, and what
+    escapes is unanswerable. Containing the value inside the loop (the loop's
+    own iterator binding does outlive every iteration) needs new machinery —
+    a scoped-result law tying a heap-carried view to the receiver's binding
+    scope, with the manual `next()` call answered (its result escapes the
+    loop's discipline the moment the signature is legal) — not a special case
+    the checker can derive today. The owning window iterator (the Item a
+    fresh `Array[T]` per pull) is sound but is the owning snapshot, not the
+    row view: one allocation and copy per row, the exact cost the audited
+    ceremony (root-slice + re-slice over the caller's own storage) exists to
+    avoid — a different surface, not this refusal's cure. The record that
+    moves the law must answer both questions the audit names: who owns the
+    backing storage across the yield, and what escapes into ordinary
+    (non-`for`) code.
   - The loop variable is a fresh immutable binding per iteration. The
     header may relax it: `for mut x in xs` (and `for mut (k, v) in m`)
     declares the element bindings mutable, so the body may write through
@@ -400,7 +425,11 @@ the reversed walk; `r.len()` the visit count.
   collection method or the dense-array bracket that serves; on a type with
   `impl Index`, a bracket component that is a range value resolves through the
   overloads and answers what the overload declares (for the dense array, a
-  view — stepped, reversed and inclusive included).
+  view — stepped, reversed and inclusive included). A comma list of such
+  components (`g[a..b, c..d]`) is the list the overload's `Array[Range]`
+  parameter declares: the components are the array value's elements, the
+  same argument the method spelling's literal reaches the overload through;
+  a bracket list on a builtin keeps the one-index law.
 - **`for`.** `for x in r` accepts a range value as its iterable — the value
   walks through the same iterator shape any collection impl serves, allocating
   nothing — and a range pattern keeps its meaning. A computed range with an

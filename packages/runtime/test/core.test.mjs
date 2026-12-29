@@ -10,6 +10,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { accessSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile, RHO_CORE_MAJOR, RHO_CORE_MINOR } from "@play-rho/compiler";
 import {
@@ -37,6 +38,35 @@ describe("the core instance API", () => {
     // counter; 1.1 is the type registry's addition.
     assert.equal(RUNTIME_CORE_MAJOR, 1);
     assert.equal(RUNTIME_CORE_MINOR, 1);
+  });
+
+  it("the shipped core module's export surface is exactly the recorded set", async () => {
+    // The census: every export the shipped core.wasm declares, by name and
+    // kind, held to the recorded list in fixtures/core-exports.json — the
+    // compiled modules import these primitives by name, so a provider
+    // build that grows one (or drops one) must re-record the fixture in
+    // the same commit, and a build whose surface drifted refuses here.
+    // The loader's own accessor subset stays pinned beside it: memory,
+    // the four globals, and the two __rho_core_* functions the tests and
+    // the glue read directly.
+    const mod = await loadCoreModule();
+    const exports = WebAssembly.Module.exports(mod).map((e) => `${e.kind}:${e.name}`).sort();
+    const recorded = JSON.parse(readFileSync(join(DIST, "..", "test", "fixtures", "core-exports.json"), "utf8"));
+    assert.deepEqual(exports, recorded);
+    assert.ok(exports.length >= 200, `the core carries its full primitive library (got ${exports.length})`);
+    for (const want of [
+      "memory:memory",
+      "global:g_heap_ptr",
+      "global:g_live_objects",
+      "global:g_trap_offset",
+      "global:g_stack",
+      "function:__rho_core_version",
+      "function:__rho_core_register_type",
+      "function:__rho_live_objects",
+      "function:rho_trap",
+    ]) {
+      assert.ok(exports.includes(want), `the core exports ${want}`);
+    }
   });
 
   it("createCore answers the core instance's surface: memory, the four globals, identity, registry", async () => {
