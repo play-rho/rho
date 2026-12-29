@@ -569,7 +569,7 @@ describe("taxes: the A/B switches are load-bearing", () => {
 });
 
 // ---------------------------------------------------------------------------
-// The wrapper-chain and known-closure pin (item 169's acceptance line): a
+// The wrapper-chain and known-closure pin (the three-tax record's acceptance line): a
 // wrapper -> core chain folds away and a monomorphic callback — a named fn
 // or a non-capturing closure — is spelled into the executed loop directly:
 // no indirect call anywhere the loop runs. The fold has two shapes (the

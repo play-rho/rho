@@ -701,8 +701,8 @@ whole, and the substrate is the pipeline.
   retake is open until the machine rests. (The loaded first sweep's
   1.559x was already rejected for this reason; the retakes repeat the
   finding with the load named in each record.)
-- **The three-tax line holds through the moved passes.** Item 169's
-  shapes re-measured on the flipped tree against the pre-flip tree
+- **The three-tax line holds through the moved passes.** The three
+  abstraction taxes' shapes re-measured on the flipped tree against the pre-flip tree
   (best-of-5, minimum across interleaved rounds, 65536-element f32
   loops): the field-path access 1.02x, the parameter-bound loop 1.04x,
   the length-bound loop 1.03x — within the run-to-run noise. The
@@ -765,7 +765,8 @@ whole, and the substrate is the pipeline.
   walk is superlinear in the arm count (the file's own comment names
   the incremental use-list as the cure). Until that cure lands, the
   soak leg (`pnpm test:soak`) stays red by measurement.
-- **Item 184 stays open on its own acceptance lines.** The gate line,
+- **The structured-SSA migration stays open on its own acceptance
+  lines.** The gate line,
   the census line, the surface pins and the per-pass table hold —
   Decision 6 is their citation; the full-suite line reds on the
   fingerprint residue and the soak leg's memory wall, and the

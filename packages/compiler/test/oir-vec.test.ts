@@ -567,7 +567,7 @@ describe("oir-vec: the report is a diagnostic surface only", () => {
   });
 });
 
-// -- the induction-bound reduction on the substrate (the lane-vectier
+// -- the induction-bound reduction on the substrate (the vectier
 //    capability, pinned on the form's engine) ----------------------------
 
 describe("oir-vec: the induction-bound reduction fires", () => {

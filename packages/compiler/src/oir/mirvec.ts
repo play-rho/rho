@@ -835,9 +835,12 @@ interface Plan {
     value: number;
     span: { start: number; end: number } | undefined;
     carrier: "array" | "bytes";
-    /** The store's own element width (the set call's flavor) — the window
-     * family's agreement law reads it beside the loads'. */
-    setFlavor: Flavor;
+    /** The store site's own flavor: the per-element narrowing the scalar
+     * store applies. One window family per candidate means every store
+     * widens under the family too — a bytes store under an i32 window
+     * (the scalar's i32-to-byte store coercion) has no lane twin, and the
+     * scalar tail keeps the loop. */
+    flavor: Flavor;
     base?: SiteBase;
     /** The fixed-array frame-slot spelling: the store scatters the image
      * back with lane extracts + `groupSet`s at member memberBase + i. */
@@ -1827,7 +1830,7 @@ function recognize(
       if (siteFlavor === undefined) return "fix element";
       const planned = vectorOperandOf(value, fn, vectors, siteFlavor, famSeen ?? defaultFamOf(siteFlavor), loop, producerOfSlot, chaseToPlan);
       if (planned === undefined) return "operand shape";
-      stores.push({ recv: group, view: undefined, value, span: undefined, carrier: "array", setFlavor: siteFlavor!, fix: { local: group, memberBase } });
+      stores.push({ recv: group, view: undefined, value, span: undefined, carrier: "array", flavor: siteFlavor, fix: { local: group, memberBase } });
     }
     fixCaseCount = Math.min(fixCaseCount, ins.cases.length);
     sawFixSite = true;
@@ -1867,7 +1870,7 @@ function recognize(
             sawSet = true;
             const value = vectorOperandOf(ins.args[2]!, fn, vectors, setFlavor!, famSeen ?? defaultFamOf(setFlavor!), loop, producerOfSlot, chaseToPlan);
             if (value === undefined) return fail("operand shape");
-            stores.push({ recv: -1, view: sliceSite.view, value, span: ins.span, carrier: sliceSite.bytesCarrier ? "bytes" : "array", setFlavor: setFlavor! });
+            stores.push({ recv: -1, view: sliceSite.view, value, span: ins.span, carrier: sliceSite.bytesCarrier ? "bytes" : "array", flavor: setFlavor! });
             continue;
           }
         }
@@ -1904,7 +1907,7 @@ function recognize(
             value,
             span: ins.span,
             carrier: carrierOf(ins),
-            setFlavor,
+            flavor: setFlavor,
             ...(site.base.kind === "exact" ? {} : { base: site.base }),
           });
           continue;
@@ -2088,15 +2091,18 @@ function recognize(
     }
   }
   if (flavor === undefined) return fail("unsupported call");
-  // THE STORES' OWN WIDTHS: every collected store's set flavor must agree
-  // with the settled window family — the rewrite spells ONE plan-wide store
-  // helper, and a helper indexes its own carrier's cells (an i32 store
-  // window steps elements of 4 bytes; a byte window steps bytes), so an
-  // Array[i32] load feeding a Bytes store has no single window to spell.
-  // Agreement is per element width, not per carrier: a Bytes store beside
-  // an Array[byte] load is one `bytes` family and stays legal.
-  for (const store of stores) {
-    if (store.setFlavor !== flavor) return fail("mixed families");
+  // The stores ride the same family as the loads: a store site's own
+  // flavor is the per-element narrowing the scalar spelling applies, and
+  // only its own family's window widens it. An i32 load feeding a Bytes
+  // store (the i32-to-byte store coercion at `pixels[k] = words[k]`) has
+  // no lane twin — a window over the load's family at the store's
+  // receiver writes wide words at the wrong stride and runs past the
+  // byte buffer (the resample driver's corrupted Image header). Every
+  // carrier mix stays legal WITHIN a flavor — Bytes load into an
+  // Array[byte] store widens under i8x16 over both carriers — a
+  // cross-flavor mix refuses here and the scalar tail keeps the loop.
+  for (const s of stores) {
+    if (s.flavor !== flavor) return fail("mixed families");
   }
   // A Bytes-bound candidate's sites are byte sites by construction (the
   // flavors ride the calls); the belt keeps the direction named.

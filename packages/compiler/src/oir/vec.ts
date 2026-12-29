@@ -298,9 +298,6 @@ interface OirVecPlan {
     value: OirValue;
     span: { start: number; end: number } | undefined;
     carrier: "array" | "bytes";
-    /** The store's own element width (the set call's flavor) — the window
-     * family's agreement law reads it beside the loads'. */
-    setFlavor: Flavor;
     /** The fixed-array frame-slot spelling: the store scatters the image
      * back with lane extracts + `groupSet`s at member memberBase + i. */
     fix?: { groupSlot: number; memberBase: number } | undefined;
@@ -1504,7 +1501,6 @@ function recognize(
             value,
             span: raw.span,
             carrier: carrierOf(raw),
-            setFlavor: setFlavor!,
             base: { kind: "exact" },
           });
           return true;
@@ -1564,7 +1560,6 @@ function recognize(
           value,
           span: raw.span,
           carrier: carrierOf(raw),
-          setFlavor: setFlavor!,
           base: site.base,
         });
         plainSites.push({ call: s, flavor: setFlavor!, carrier: carrierOf(raw), recvValue: recvNamed, recvSlot, base: site.base });
@@ -1785,7 +1780,6 @@ function recognize(
         value,
         span: undefined,
         carrier: "array",
-        setFlavor: dFlavor,
         fix: { groupSlot: d.groupSlot, memberBase: d.memberBase },
         base: { kind: "exact" },
       });
@@ -1836,15 +1830,17 @@ function recognize(
     }
   }
   if (flavor === undefined) return fail("unsupported call");
-  // THE STORES' OWN WIDTHS: every collected store's set flavor must agree
-  // with the settled window family — the rewrite spells ONE plan-wide store
-  // helper, and a helper indexes its own carrier's cells (an i32 store
-  // window steps elements of 4 bytes; a byte window steps bytes), so an
-  // Array[i32] load feeding a Bytes store has no single window to spell.
-  // Agreement is per element width, not per carrier: a Bytes store beside
-  // an Array[byte] load is one `bytes` family and stays legal.
-  for (const st of stores) {
-    if (st.setFlavor !== flavor) return fail("mixed families");
+  // The stores ride the same family as the loads: a store site's own
+  // flavor is the per-element narrowing the scalar spelling applies, and
+  // only its own family's window widens it. An i32 load feeding a Bytes
+  // store (the i32-to-byte store coercion at `pixels[k] = words[k]`) has
+  // no lane twin — a window over the load's family at the store's
+  // receiver writes wide words at the wrong stride and runs past the
+  // byte buffer. Every carrier mix stays legal WITHIN a flavor; a
+  // cross-flavor mix refuses here and the scalar tail keeps the loop.
+  for (const st of plainSites) {
+    const sf = flavorOfSet(st.call.raw as Extract<IrInstr, { k: "call" }>);
+    if (sf !== undefined && sf !== flavor) return fail("mixed families");
   }
   // A Bytes-bound candidate's sites are byte sites by construction; the
   // belt keeps the direction named.

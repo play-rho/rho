@@ -651,13 +651,15 @@ export function planFunc(fn: IrFunc): FnPlan {
         noteRead(instr.value);
         noteWrite(instr.dst, undefined);
         break;
+      // The lane-blind v128 consumers ride the same counting law as the
+      // scalar ones: their operand reads are reads (instrReadLocals counts
+      // them, and every fold law below judges a temp by its total read
+      // count). A kind this switch forgets under-counts the temps its
+      // sites read, and the pair fold then defers a multi-read producer's
+      // store — the later readers get an unset slot. hypotF64x2 answered
+      // zero through exactly that hole (the abs results fed a binop and
+      // two bitselects; the counts saw one read).
       case "simdBitSelect":
-        // The ternary blend's three operand reads count like any other
-        // instruction's: a legalized body chains values through their def
-        // slots directly (the construction dissolved the declare/load
-        // plumbing), so a def whose only counted reader was the adjacent
-        // fold's consumer would defer its store while the blend still
-        // names the slot — the reads map must see every reader.
         noteRead(instr.a);
         noteRead(instr.b);
         noteRead(instr.mask);
@@ -667,6 +669,17 @@ export function planFunc(fn: IrFunc): FnPlan {
         noteRead(instr.a);
         noteRead(instr.b);
         noteWrite(instr.dst, undefined);
+        break;
+      case "loadPacked":
+        noteRead(instr.addr);
+        noteWrite(instr.dst, undefined);
+        break;
+      case "storePacked":
+        noteRead(instr.addr);
+        noteRead(instr.src);
+        break;
+      case "closureKeepAlive":
+        noteRead(instr.src);
         break;
       case "groupInit":
         for (const f of instr.fields) noteRead(f.src);
