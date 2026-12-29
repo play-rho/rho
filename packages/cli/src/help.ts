@@ -152,8 +152,8 @@ const COMMAND_MANUALS: CommandManual[] = [
       "One line per change, then a summary tally. Exit 0 when only additive/patch changes were found; exit 1 when a breaking change is present — the gate the release checklist runs before a version is called.",
     ],
     examples: [
-      { line: "rho api dist/app-0.1.0.wasm dist/app-0.2.0.wasm", comment: "classify the release-to-release surface changes" },
-      { line: "rho api old.wasm new.wasm", comment: "exit 0 only when nothing broke" },
+      { line: "rho api diff dist/app-0.1.0.wasm dist/app-0.2.0.wasm", comment: "classify the release-to-release surface changes" },
+      { line: "rho api diff old.wasm new.wasm", comment: "exit 0 only when nothing broke" },
     ],
     exit: "Exit status: 0 only additive/patch changes; 1 a breaking change, a module without a readable rho_abi section, or a file that cannot be read (named on stderr); 2 a usage refusal — an unknown flag, a missing or extra module, a module file that does not resolve.",
   },
@@ -433,7 +433,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho fmt --check --diff", comment: "verify, and show what would change" },
       { line: "rho fmt src/geom", comment: "format one directory" },
     ],
-    exit: "Exit status: 0 nothing to change; 1 a file would change (--check, --diff) or its comments cannot be placed (in place too); 2 a usage refusal (an input that does not exist, a search finding no *.rho files, --format json beside --diff among them).",
+    exit: "Exit status: 0 nothing to change; 1 a file would change (--check, --diff) or its comments cannot be placed (in place too), and a file that does not parse or cannot be read fails the run the same way; 2 a usage refusal (an input that does not exist, a search finding no *.rho files, --format json beside --diff among them).",
   },
   {
     name: "lint",
