@@ -1,6 +1,6 @@
 # RC leak: unswitch's shared body rows defeat rc-insert's sibling homing
 
-Lane: lane-leakfix (2026-12-30). The finding: a rho program whose loop body
+The finding (2026-12-30): a rho program whose loop body
 declares a heap local and reassigns a loop-carried one
 (`let mut out = Array.new(n, 0.0); ...; z = out;` inside a `while` with a
 provable trip >= 2) leaks exactly one array per loop pass at the default
@@ -16,7 +16,7 @@ the optimization level at its TOP level (`opt?: "none" | "size" | "speed"`,
 project.ts); the probe passed `{ opt: "none" }` inside `build` — an
 `EmitOptions` object that carries no `opt` field — so the option was
 silently dropped and the "optNone" build compiled at the default speed
-level. Re-measured on this lane with the option at its true top-level
+level. Re-measured with the option at its true top-level
 spelling (`compiler.compile(src, { opt: "none" })`), the standalone plain
 shape AND the kernels-driver shape are both CLEAN at true opt none (live=0
 pre-cure), leaky only at speed/default and the features-off build (which
@@ -78,7 +78,7 @@ balances.
 
 ## Why the cure went into unswitch.ts
 
-The defect's deep home is rc.ts (excluded this lane — a sibling lane owns
+The defect's deep home is rc.ts (excluded here — the file's owner holds
 uncommitted WIP there), but the shape that exposes it violates the
 producer's own stated contract. The cure restores lowerer-shape law from
 the producer side: each specialized copy now mints its own rows for every
