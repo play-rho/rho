@@ -18,17 +18,23 @@
 //
 // THE CURE. The tax lives where the loop lives, so the binding does too: a
 // loop whose body indexes through a field path of a PLACE binds that path
-// ONCE into a loop-preheader local — the `&place.field`-equivalent binding,
-// the borrowed chain a mut call's receiver walks (one borrowed read per hop,
-// no dup, no drop; the field slot keeps its reference and the accesses ride
-// the OWNER object's lifetime) — and every element access in the loop whose
-// receiver is that path lowers against the binding's register: the indexed
-// access exactly as the access through a local binding lowers, with no
-// retain or release around the path walk and no helper call the local
-// spelling would not make. The downstream passes (hoist, strength reduction,
-// the borrowed-twin rewrite) see a stable heap local in the receiver
-// position, so the cured spelling converges to the local spelling's
-// instruction sequence modulo the field load itself.
+// ONCE into a loop-preheader BINDING — a declared row (one `declareLocal`)
+// initialized by the `&place.field`-equivalent borrowed chain a mut call's
+// receiver walks (one borrowed read per hop, no dup, no drop; the field slot
+// keeps its reference and the accesses ride the OWNER object's lifetime).
+// The declared row is the local-binding spelling's own shape, so rc-insert's
+// declareLocal law (borrowed init in, borrowed view out) and the substrate's
+// value facts (a heap row's carrier is a heap value) read the binding the
+// same way they read `let yv = y.data` — and every element access in the
+// loop whose receiver is that path lowers against the binding's register:
+// the indexed access exactly as the access through a local binding lowers,
+// with no retain or release around the path walk and no helper call the
+// local spelling would not make (the sites call the borrowed runtime twins
+// by name — the same bodies the local spelling's sites ride after
+// rc-insert's rename). The downstream passes (hoist, strength reduction)
+// see a heap binding in the receiver position, so the cured spelling
+// converges to the local spelling's instruction sequence modulo the field
+// load itself.
 //
 // THE PROOF. The binding is sound when the loop cannot move what it names.
 // One walk over the loop's condition expressions and body collects:
@@ -440,11 +446,25 @@ return class extends Base {
       if (!qualified) continue;
       // The binding emission: the borrowed walk (root borrowed read, one
       // borrowed field load per hop), exactly the chain a mut call's
-      // receiver walks — no dup, no drop. A refusal (a shape the walk does
-      // not serve) keeps the ordinary lowering.
-      const localIdx = this.evalBorrowedReceiver(recv);
-      if (localIdx === undefined) continue;
-      binds.set(key, { local: this.locals[localIdx]!, root: candidate.root });
+      // receiver walks — no dup, no drop — bound into a DECLARED row (one
+      // `declareLocal` whose init is the walk's answer). The declared row is
+      // the local-binding spelling's own shape (`let yv = y.data`): a named
+      // slot the loop passes' receiver questions read as a heap binding, so
+      // the hoisted header words, the strength-reduced addressing and the
+      // borrowed runtime twins — every standing treatment a local binding's
+      // register rides — apply to the bound path unchanged. The row is a
+      // VIEW, not an owner: the init is the borrowed read (rc-insert's
+      // declareLocal law inherits the init's borrowed state — no frame-end
+      // drop, alive at exit by design), and the view's validity across the
+      // loop is the scan's own proof above — the same proof the sites'
+      // borrowed reads already ride. A refusal (a shape the walk does not
+      // serve) keeps the ordinary lowering.
+      const walked = this.evalBorrowedReceiver(recv);
+      if (walked === undefined) continue;
+      const walkedLocal = this.locals[walked]!;
+      const row = this.makeLocal(walkedLocal.type, undefined, false, false);
+      this.emit({ k: "declareLocal", local: row.index, init: walked });
+      binds.set(key, { local: row, root: candidate.root });
     }
     if (binds.size > 0) this.fieldPathBindScopes.push(binds);
   }
