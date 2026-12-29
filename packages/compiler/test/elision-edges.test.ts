@@ -45,11 +45,10 @@ describe("bounds-check elision edges", () => {
     // The elision walk descends the inner loop's condition and body through
     // its `while` arm: the inner scalar loop does not break the counting
     // proof, and the access inside it renames. The array builds through the
-    // fill constructor — the pre-loop `push` spelling keeps its check today
-    // (the refusing twin below): the snapshot-bound stability window sweeps
-    // the whole entry block between the bound's def and the loop, and the
-    // header-writing pushes ride inside it (the documented snapshot-bound
-    // residue — the window is conservative, never wrong).
+    // fill constructor; the pre-loop `push` spelling elides the same way
+    // under the whole-window law (the snapshot-bound twin below): the
+    // stability stretch starts at the length read's own instruction, so
+    // what ran before the snapshot never joins the window.
     const src = `
       fn main() -> i32 {
         let a: Array[i32] = Array.new(3, 5);
@@ -75,12 +74,14 @@ describe("bounds-check elision edges", () => {
     assert.equal(liveObjects, 0);
   });
 
-  it("header-writing calls before the loop keep the check (the snapshot-bound window)", async () => {
-    // The same nested shape with the pushes spelling: the loop's bound is
-    // the len snapshot's carrier, whose def block holds the pushes too, so
-    // the stability window (conservatively) includes them and keeps the
-    // check. The refusal is the window being wide, never the proof being
-    // wrong — the values are exact on the heap path.
+  it("header-writing calls before the length read ride the snapshot's prefix (the window starts at the read)", async () => {
+    // The whole-window law's stability stretch starts at the length read's
+    // own instruction: whatever ran before the snapshot cannot move the
+    // length after it — the header-writing pushes are exactly the prefix
+    // the snapshot exists to skip. The snapshot tie proves the nested
+    // shape outright and the access renames; the values are exact on the
+    // elided path. A mutation INSIDE the window still refuses (the twin
+    // below keeps the check).
     const src = `
       fn main() -> i32 {
         let mut a: Array[i32] = Array.new();
@@ -101,10 +102,40 @@ describe("bounds-check elision edges", () => {
     const result = compile(src);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
     const names = callsOf(result.ir!.funcs.find((fn) => fn.name === "main")!);
-    assert.ok(!names.some((c) => c.includes("_unchecked")), `nothing elided: ${names.join(",")}`);
+    assert.ok(names.includes("rho_array_get_unchecked_b"), `get elided: ${names.join(",")}`);
+    assert.ok(!names.includes("rho_array_get") && !names.includes("rho_array_get_b"), "no checked get left");
     const { value, liveObjects } = await runMain(src);
     assert.equal(value, 120); // (10 + 20 + 30) * 2
     assert.equal(liveObjects, 0);
+  });
+
+  it("a push inside the window still keeps the check (the snapshot's stretch covers it)", async () => {
+    // The negative twin of the snapshot-prefix law: a push between the
+    // length read and the access rides INSIDE the stability stretch — the
+    // callee writes through the receiver — so the proof refuses and the
+    // checked get stays. The window is exact, never narrower than the
+    // snapshot's own reach.
+    const src = `
+      fn main() -> i32 {
+        let mut a: Array[i32] = Array.new();
+        a.push(10);
+        a.push(20);
+        a.push(30);
+        let mut sum = 0;
+        let mut i = 0;
+        while i < a.len() {
+          a.push(1);
+          sum += a.get(i);
+          i += 1;
+        }
+        sum
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
+    const names = callsOf(result.ir!.funcs.find((fn) => fn.name === "main")!);
+    assert.ok(names.includes("rho_array_get_b"), `the checked get stays: ${names.join(",")}`);
+    assert.ok(!names.some((c) => c.includes("_unchecked") && c.startsWith("rho_array_get")), `nothing elided: ${names.join(",")}`);
   });
 
   it("a length local written again after the loop still carries the proof", async () => {
