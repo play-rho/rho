@@ -1,0 +1,94 @@
+// title: std/complex and the std/math scalar fns — the NaN, infinity and signed-zero edges
+
+import "std/complex";
+import "std/math";
+import "std/test";
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ------------------------------------------- math.sigmoid's own edges --
+  // The doc's two anchors ride the negative tail's subnormal accuracy: the
+  // t/(1+t) form keeps a subnormal answer at -745 where 1/(1+exp(745))
+  // would round to zero through its own denominator.
+  s.eq("sigmoid(0) is the exact half", 0.5, math.sigmoid(0.0));
+  s.eq("sigmoid(-0.0) answers the half too", 0.5, math.sigmoid(-1.0 * 0.0));
+  s.eq("sigmoid(-7) answers the committed row", 0.0009110511944006454, math.sigmoid(0.0 - 7.0));
+  s.eq("sigmoid(-34) answers the doc's row", 1.71390843154201e-15, math.sigmoid(0.0 - 34.0));
+  s.eq("sigmoid(-745) keeps the smallest subnormal", 5e-324, math.sigmoid(0.0 - 745.0));
+  s.eq("sigmoid(-800) underflows to zero", 0.0, math.sigmoid(0.0 - 800.0));
+  s.eq("sigmoid(inf) is 1", 1.0, math.sigmoid(1.0 / 0.0));
+  let negInfS = math.sigmoid(-1.0 / 0.0);
+  s.isTrue("sigmoid(-inf) is the positive zero", negInfS == 0.0 && 1.0 / negInfS > 0.0);
+  s.eq("sigmoid(+huge) saturates to 1", 1.0, math.sigmoid(1.0e308));
+  let lowS = math.sigmoid(-1.0e308);
+  s.isTrue("sigmoid(-huge) is the positive zero", lowS == 0.0 && 1.0 / lowS > 0.0);
+  let nanS = math.sigmoid(0.0 / 0.0);
+  s.isTrue("sigmoid(nan) is nan", nanS != nanS);
+
+  // ------------------------------------------------- math.cbrt's edges --
+  s.eq("cbrt(2) answers the committed row", 1.2599210498948732, math.cbrt(2.0));
+  s.eq("cbrt is odd about its argument", -1.2599210498948732, math.cbrt(-2.0));
+  s.eq("cbrt(inf) is inf", 1.0 / 0.0, math.cbrt(1.0 / 0.0));
+  s.eq("cbrt(-inf) is -inf", -1.0 / 0.0, math.cbrt(-1.0 / 0.0));
+  let cnz = math.cbrt(-1.0 * 0.0);
+  s.isTrue("cbrt(-0) is the negative zero", cnz == 0.0 && 1.0 / cnz < 0.0);
+
+  // ------------------------------------------------ math.log1p's edges --
+  s.eq("log1p answers x where 1+x rounds to 1", 1.0e-17, math.log1p(1.0e-17));
+  s.eq("log1p(-1) is -inf", -1.0 / 0.0, math.log1p(-1.0));
+  let lnan = math.log1p(-2.0);
+  s.isTrue("log1p below -1 is nan", lnan != lnan);
+  let lnz = math.log1p(-1.0 * 0.0);
+  s.isTrue("log1p(-0) is the negative zero", lnz == 0.0 && 1.0 / lnz < 0.0);
+
+  // ------------------------------------------------ math.hypot's edges --
+  s.eq("hypot answers the exact triple", 5.0, math.hypot(3.0, 4.0));
+  s.eq("hypot survives the 1e300 binade", 1.4142135623730952e300, math.hypot(1.0e300, 1.0e300));
+  s.eq("an infinite argument beats a NaN", 1.0 / 0.0, math.hypot(1.0 / 0.0, 0.0 / 0.0));
+  let hn = math.hypot(0.0 / 0.0, 3.0);
+  s.isTrue("hypot(nan, finite) is nan", hn != hn);
+  let hz = math.hypot(-1.0 * 0.0, -1.0 * 0.0);
+  s.isTrue("hypot of the two negative zeros is the positive zero", hz == 0.0 && 1.0 / hz > 0.0);
+
+  // -------------------------------------------------- math.erf's edges --
+  s.eq("erf(1) answers the committed row", 0.8427007929497149, math.erf(1.0));
+  s.eq("erf(0.5) answers the committed row", 0.5204998778130465, math.erf(0.5));
+  s.eq("erf(2) answers the committed row", 0.9953222650189527, math.erf(2.0));
+  s.eq("erf is odd about its argument", -0.5204998778130465, math.erf(-0.5));
+  s.eq("erf(inf) is exactly 1", 1.0, math.erf(1.0 / 0.0));
+  s.eq("erf(-inf) is exactly -1", -1.0, math.erf(-1.0 / 0.0));
+  let enz = math.erf(-1.0 * 0.0);
+  s.isTrue("erf(-0) is the negative zero", enz == 0.0 && 1.0 / enz < 0.0);
+
+  // ----------------------------- the complex rows' zero and NaN carries --
+  let negOnePlus = complex.Complex128 { re: -1.0, im: 0.0 };
+  let negOneMinus = complex.Complex128 { re: -1.0, im: -1.0 * 0.0 };
+  let oneMinus = complex.Complex128 { re: 1.0, im: -1.0 * 0.0 };
+  s.eq("arg(-1, +0) is +pi", math.pi(), negOnePlus.argument());
+  s.eq("arg(-1, -0) is -pi", -math.pi(), negOneMinus.argument());
+  let argz = oneMinus.argument();
+  s.isTrue("arg(1, -0) is the negative zero", argz == 0.0 && 1.0 / argz < 0.0);
+  let zz = complex.Complex128 { re: -1.0 * 0.0, im: -1.0 * 0.0 };
+  let zArg = zz.argument();
+  s.isTrue("arg(-0, -0) is -pi", zArg == -math.pi());
+  let magZ = zz.magnitude();
+  s.isTrue("magnitude(-0, -0) is the positive zero", magZ == 0.0 && 1.0 / magZ > 0.0);
+  let infz = complex.Complex128 { re: 1.0 / 0.0, im: 0.0 / 0.0 };
+  s.eq("magnitude(inf, nan) is inf by hypot's contract", 1.0 / 0.0, infz.magnitude());
+  let nnz = complex.Complex128 { re: 1.0, im: 0.0 / 0.0 };
+  let magN = nnz.magnitude();
+  s.isTrue("magnitude(1, nan) is nan", magN != magN);
+
+  // The arg+abs round trip on the negative real axis: the polar forms
+  // carry -1 through toPolar and back.
+  let roundTrip = complex.fromPolar128(negOnePlus.magnitude(), negOnePlus.argument());
+  s.approx("the polar round trip keeps -1", -1.0, roundTrip.re, 2, 0.0);
+  s.isTrue(
+    "the polar round trip's imaginary part rounds to the axis",
+    roundTrip.im == 0.0 || roundTrip.im * roundTrip.im < 1.0e-16,
+  );
+
+  println(s.report());
+  s.exitCode()
+}
