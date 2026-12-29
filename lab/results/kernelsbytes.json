@@ -1,4 +1,10 @@
 {
+  "supersededBy": {
+    "record": "lab/results/numerics-census.json",
+    "date": "2026-12-29",
+    "section": "bytes rows",
+    "reason": "the unified numerical performance system (lab/numerics/) replaces this record's definitions with ONE schema, ONE harness and ONE consumer definition (see lab/numerics/README.md); the census's bytes rows carry these readings' questions over one schema, both builds, both engines where a leg rides, with the JS TypedArray twin on the same rounds. This file stays for its history; no new reading cites it."
+  },
   "lane": "kernelsbytes",
   "date": "2026-12-26",
   "machine": {
@@ -7,7 +13,7 @@
     "cpus": 12,
     "cpu": "Apple M4 Pro"
   },
-  "method": "lab/kernelsbytes-ab.mjs — @rho-libs/kernels' byte-string window kernels (kernels/bytes: copyInto, addInto, packInto, deinterleave3Into, interleave3Into under the default build, and fillInto the Scalar member) against two arms: the same call compiled under features: [] (which runs the #[cfg(not(simd))] scalar arm — the declared-minimum gate) and the plain naive byte loop spelled in-driver (the no-library alternative — the parity-or-better gate). Two engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, the arm's own two-pass spawn wall subtracted from every wall, the same interleaved-rounds-and-calibration counting). One timed run = one main() call = the fixed fill + the passes + one checksum line; the checksum reads a per-pass cell so the wasmtime leg's per-arm pass counts answer identical lines. Laws before timing on both engines: byte-identical checksum lines across every arm AND both builds (byte lanes carry no rounding — the SWAR add is the scalar add's own mod-256 arithmetic — so a divergence is a bug, not a rounding story). Taken on the loaded working-day machine (loadAverageAtStart below, and each chunk's own beside it) in FIVE foreground chunks of the config table (the record's chunkLoads name them; every config's rounds, calibrations and both engine legs complete within its own chunk — no cell cites two runs). Only within-record ratios are claims, every absolute wall is provisional under its load",
+  "method": "lab/kernelsbytes-ab.mjs \u2014 @rho-libs/kernels' byte-string window kernels (kernels/bytes: copyInto, addInto, packInto, deinterleave3Into, interleave3Into under the default build, and fillInto the Scalar member) against two arms: the same call compiled under features: [] (which runs the #[cfg(not(simd))] scalar arm \u2014 the declared-minimum gate) and the plain naive byte loop spelled in-driver (the no-library alternative \u2014 the parity-or-better gate). Two engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, the arm's own two-pass spawn wall subtracted from every wall, the same interleaved-rounds-and-calibration counting). One timed run = one main() call = the fixed fill + the passes + one checksum line; the checksum reads a per-pass cell so the wasmtime leg's per-arm pass counts answer identical lines. Laws before timing on both engines: byte-identical checksum lines across every arm AND both builds (byte lanes carry no rounding \u2014 the SWAR add is the scalar add's own mod-256 arithmetic \u2014 so a divergence is a bug, not a rounding story). Taken on the loaded working-day machine (loadAverageAtStart below, and each chunk's own beside it) in FIVE foreground chunks of the config table (the record's chunkLoads name them; every config's rounds, calibrations and both engine legs complete within its own chunk \u2014 no cell cites two runs). Only within-record ratios are claims, every absolute wall is provisional under its load",
   "loadAverageAtStart": "chunk A: 13.27 37.71 37.81; chunk B: 7.31 28.61 34.25; chunk C: 6.96 27.15 33.59; chunk D: 9.23 26.33 33.15; chunk E: 11.93 26.34 33.07",
   "loadCaveat": "the loaded working-day machine shared with sibling lanes (the 1-minute average rode 6-18 through the batches); the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
   "chunkLoads": {
@@ -18,13 +24,13 @@
     "chunk E": "11.93 26.34 33.07"
   },
   "kernelDesign": {
-    "walks": "fill: I8x16 splat stores; copy: I8x16 window moves; add: the SWAR I32x4 byte add ((a & 0x7f7f7f7f) + (b & 0x7f7f7f7f)) ^ ((a ^ b) & 0x80808080) — no carry crosses a byte boundary, the xor restores each result byte's top bit; pack: four I32x4 loads, the two-stage unsigned-saturating narrow, one I8x16 store; the plane pair: three I8x16 loads, nine shuffles, three stores per sixteen pixels (the splice/weave law on the helpers' comment)",
-    "exactness": "byte lanes carry no rounding: every arm writes the same byte per position (the scalar twin's byte write keeps the low eight bits — the same mod-256 law the SWAR form carries; the pack's lane narrow clamps exactly the branch-clamp the scalar twin spells), so both arms answer identical bytes by construction",
+    "walks": "fill: I8x16 splat stores; copy: I8x16 window moves; add: the SWAR I32x4 byte add ((a & 0x7f7f7f7f) + (b & 0x7f7f7f7f)) ^ ((a ^ b) & 0x80808080) \u2014 no carry crosses a byte boundary, the xor restores each result byte's top bit; pack: four I32x4 loads, the two-stage unsigned-saturating narrow, one I8x16 store; the plane pair: three I8x16 loads, nine shuffles, three stores per sixteen pixels (the splice/weave law on the helpers' comment)",
+    "exactness": "byte lanes carry no rounding: every arm writes the same byte per position (the scalar twin's byte write keeps the low eight bits \u2014 the same mod-256 law the SWAR form carries; the pack's lane narrow clamps exactly the branch-clamp the scalar twin spells), so both arms answer identical bytes by construction",
     "tails": "the scalar loop walks the last n % 16 bytes (or pixels % 16) of every accelerated walk, and it IS the whole walk when the build omits simd",
     "source": "packages/rho-libs/kernels/src/bytes.rho (the core-arm comment and the splice3/weave3 comments carry the lane arithmetic)"
   },
   "gates": {
-    "parityOrBetterVsNaive": "the bytes/on over naive/on ratios (V8 min walls, wasmtime per-pass work) — parity read as 1.10 at the sub-group shapes where the wrapper's share shows, under 1.0 expected at bulk",
+    "parityOrBetterVsNaive": "the bytes/on over naive/on ratios (V8 min walls, wasmtime per-pass work) \u2014 parity read as 1.10 at the sub-group shapes where the wrapper's share shows, under 1.0 expected at bulk",
     "declaredMinimumOverSimdOff": {
       "statement": "the window walks answer at least 2.0x over the same calls' SIMD-off baseline (features: []) at every bulk shape of 4096 bytes or pixels and larger, on both engines; the sub-group shapes (63 bytes, 47 pixels) name their own readings beside them",
       "gate": "tools/kernelsbytes.test.mjs holds the add-4096 and deinterleave-4096px V8 legs of this line on the fast suite"
@@ -43,7 +49,7 @@
     ]
   },
   "reproduceCheck": {
-    "note": "two headline rows re-taken in a separate early foreground run (load 18.15 41.06 38.95) against the committed chunks (loads 6.96-13.27) — the within-noise agreement is the fresh-eyes check the lane's law asks before recording",
+    "note": "two headline rows re-taken in a separate early foreground run (load 18.15 41.06 38.95) against the committed chunks (loads 6.96-13.27) \u2014 the within-noise agreement is the fresh-eyes check the lane's law asks before recording",
     "rows": {
       "bytes-add-4096": {
         "firstTake": {
@@ -70,7 +76,7 @@
   "v8": {
     "configs": {
       "bytes-fill-4096": {
-        "reason": "bulk row fill: 4096 bytes — the I8x16 splat walk at a row width",
+        "reason": "bulk row fill: 4096 bytes \u2014 the I8x16 splat walk at a row width",
         "checksum": "90",
         "reps": 4000,
         "minMs": {
@@ -259,7 +265,7 @@
         "chunk": "chunk A (load 13.27 37.71 37.81)"
       },
       "bytes-add-63": {
-        "reason": "sub-group tail: 63 bytes — three groups and the scalar remainder, the small-row law",
+        "reason": "sub-group tail: 63 bytes \u2014 three groups and the scalar remainder, the small-row law",
         "checksum": "249",
         "reps": 40000,
         "minMs": {
@@ -900,7 +906,7 @@
   "wasmtime": {
     "configs": {
       "bytes-fill-4096": {
-        "reason": "bulk row fill: 4096 bytes — the I8x16 splat walk at a row width",
+        "reason": "bulk row fill: 4096 bytes \u2014 the I8x16 splat walk at a row width",
         "checksum": "90",
         "repsWt": {
           "bytes": 20000,
@@ -1143,7 +1149,7 @@
         "chunk": "chunk A (load 13.27 37.71 37.81)"
       },
       "bytes-add-63": {
-        "reason": "sub-group tail: 63 bytes — three groups and the scalar remainder, the small-row law",
+        "reason": "sub-group tail: 63 bytes \u2014 three groups and the scalar remainder, the small-row law",
         "checksum": "74",
         "repsWt": {
           "bytes": 60000,
@@ -1889,7 +1895,7 @@
   },
   "scalarMember": {
     "op": "fill (fillInto/fill)",
-    "reading": "the window splat walk LOSES to the compiler's bulk-fill lowering of the scalar spelling on both engines — the record's fill rows read 0.6447x on/off on wasmtime and 0.6899x on V8 — while the naive caller-side loop (no bare core to anchor the lowering) reads 18-22x slower than the lowered form. The class is Scalar with that reason; the rows are the evidence, not a miss",
+    "reading": "the window splat walk LOSES to the compiler's bulk-fill lowering of the scalar spelling on both engines \u2014 the record's fill rows read 0.6447x on/off on wasmtime and 0.6899x on V8 \u2014 while the naive caller-side loop (no bare core to anchor the lowering) reads 18-22x slower than the lowered form. The class is Scalar with that reason; the rows are the evidence, not a miss",
     "rows": {
       "fill4096V8": {
         "bytes over naive (default build, v8)": 0.0551,

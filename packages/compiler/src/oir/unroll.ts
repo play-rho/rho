@@ -69,7 +69,7 @@
  */
 
 import type { IrFunc, IrInstr, IrLocal, IrModule } from "../ir.js";
-import { writerOf, readCount } from "../irwalk.js";
+import { writerOf, readCount, scalarKind } from "../irwalk.js";
 import { lowerToOir, OirBail } from "./form.js";
 import type { OirFunc, OirInstr, OirValue } from "./form.js";
 import { loopTreeOf } from "./looptree.js";
@@ -505,7 +505,15 @@ function flatCountingShape(
       if (v === k) continue;
       if (v.kind !== "instr" || v.instr === undefined) return undefined;
       const def = v.instr;
-      if (def.block !== bodyBlock) return undefined; // a step temp spelled elsewhere
+      if (def.block !== bodyBlock) {
+        // A chain operand the earlier const-prop/GVN deduplicated into a
+        // dominating block: a pure constant the group builder re-emits
+        // itself (the advance is rebuilt from gConst/gBinop), and nothing
+        // left to remove from the body list. Anything else spelled outside
+        // the body block is not the recognized shape.
+        if (def.raw.k === "const") continue;
+        return undefined;
+      }
       if (!seen.has(def.id)) {
         seen.add(def.id);
         stepChain.push(def);
@@ -547,15 +555,34 @@ function planLoop(
   const bodyInstrs = bodyBlock.instrs.filter((s) => !s.dead);
 
   // -- the counting shape's body gate: element-get calls only. ---------------
+  // The exhaustiveness law the MIR pass's own gate spells (the clone
+  // copier's handled set): every body instruction is a scalar kind the
+  // clone maps, or an element-get call. A closure call's spelling —
+  // `callIndirect` and its `loadField` fn-word read — maps no operands in
+  // `cloneInto`, so a copy would keep reading the ORIGINAL temp rows its
+  // producers never write (stale scalar reads, uninitialized heap reads
+  // the balance verifier refuses); any other kind refuses the loop here,
+  // exactly as `unrollCountingLoopsInFunc` refused it.
   let countingOk = true;
   for (const s of bodyInstrs) {
     if (s.raw.k === "call") {
       let base = s.raw.func;
+      // The call names carry the borrowed-read suffix the pipeline spells
+      // before this slot (`rho_array_get_b`, the borrowed twin the element
+      // sites lower to — the same four-spelling family the hoist step's
+      // HEADER_NEUTRAL set enumerates). Without the strip every borrow-
+      // spelled get misses GET_BASES and the counting unroll refuses the
+      // one loop shape it exists for (the tap/fir reductions: dead lever
+      // since the flip's spelling moved the suffix in).
       if (base.endsWith("_unchecked")) base = base.slice(0, -"_unchecked".length);
+      if (base.endsWith("_b")) base = base.slice(0, -2);
       if (!GET_BASES.has(base)) {
         countingOk = false;
         break;
       }
+    } else if (!scalarKind(s.raw)) {
+      countingOk = false;
+      break;
     }
   }
 
@@ -683,7 +710,11 @@ function planLcgShape(
   {
     const sraw = store.raw as Extract<IrInstr, { k: "call" }>;
     let base = sraw.func;
+    // The borrowed-read suffix strip, the counting gate's own law: the
+    // element sites lower to the `_b` twins the same family the hoist
+    // step enumerates.
     if (base.endsWith("_unchecked")) base = base.slice(0, -"_unchecked".length);
+    if (base.endsWith("_b")) base = base.slice(0, -2);
     if (!STORE_BASES.has(base) || sraw.args.length < 3) return undefined;
   }
   // The form's call operands are [callee, receiver, ...args], so the
@@ -826,13 +857,13 @@ function applyUnrollPlan(
     const condDef = term.cond.kind === "instr" ? term.cond.instr : undefined;
     if (condDef === undefined) continue;
     const node = whileByCondRaw.get(condDef.raw);
-    if (node === undefined) continue; // the match stands down
+    if (node === undefined) { continue; } // the match stands down
     const pos = whilePos.get(node);
-    if (pos === undefined) continue;
+    if (pos === undefined) { continue; }
 
     if (p.kind === "lcg") {
       const built = buildLcg(fn, p, node, newRow);
-      if (built === undefined) continue;
+      if (built === undefined) { continue; }
       edits.push({ list: pos.list, at: pos.at, instrs: built });
       lcg++;
       continue;
@@ -857,11 +888,11 @@ function applyUnrollPlan(
       if (instr.k === "storeLocal" && chainRows.has(instr.src)) continue;
       body1.push(instr);
     }
-    if (body1.length < MIN_BODY) continue;
+    if (body1.length < MIN_BODY) { continue; }
     if (unrolled >= MAX_UNROLLS_PER_FUNC) break;
 
     const built = buildCounting(fn, p, node, body1, newRow);
-    if (built === undefined) continue;
+    if (built === undefined) { continue; }
     edits.push({ list: pos.list, at: pos.at, instrs: built });
     counting++;
     unrolled++;

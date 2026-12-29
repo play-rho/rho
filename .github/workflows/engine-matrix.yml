@@ -204,3 +204,98 @@ jobs:
           name: engine-startup-${{ github.sha }}
           path: engine-startup-${{ github.sha }}.json
           retention-days: 90
+
+  numerics-matrix:
+    name: Numerical performance matrix (the nightly take)
+    runs-on: macos-latest
+    timeout-minutes: 175
+    # A bench that must hold its own laws, not a per-push gate: nightly and
+    # on an explicit dispatch. The harness's ONE command re-takes every
+    # numerical record — the census over the whole operation table (the
+    # bulk shapes both engines, the small/medium/tail sweep on the family
+    # representatives, the consumers section under its one definition),
+    # the abstraction-tax reference and the host boundary — through the
+    # memory-bounded runner (AGENTS.md's law; the budgets here name the
+    # hosted runner's 7 GB RAM, over the 2026-12-29 breach at the default
+    # 2048 MiB the harness README records). wasmtime rides when the
+    # install answers (the record stamps the engine's absence and its
+    # reason, never a faked column); the Rust reference rides when the
+    # toolchain has the wasm targets (the same honesty law). The gate then
+    # judges the fresh records IN THE SAME JOB — the drift check, the
+    # coverage law (a promise floor unmeasured on an engine the record
+    # covers fails) and the unfiled-miss law red here; a promise MISS is
+    # the tally's truth and lands in the job summary named per row — the
+    # release gate judges it, this job records it. The records upload as
+    # artifacts named per commit, one take per commit, never stacked.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+      # The clocked-spawn engine leg: the official release tarball (the
+      # same v40 line the local takes ride), unpacked onto PATH — seconds,
+      # where cargo install is minutes. The arch resolves from the runner
+      # (the same case law the firefox-contract job spells).
+      - name: Install wasmtime (the clocked-spawn engine leg)
+        run: |
+          set -eu
+          case "$(uname -m)" in
+            arm64|aarch64) wt_arch=aarch64-macos ;;
+            x86_64) wt_arch=x86_64-macos ;;
+            *) echo "unsupported arch $(uname -m)"; exit 1 ;;
+          esac
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors \
+            "https://github.com/bytecodealliance/wasmtime/releases/download/v40.0.0/wasmtime-v40.0.0-$wt_arch.tar.xz" \
+            -o "$RUNNER_TEMP/wasmtime.tar.xz"
+          mkdir -p "$RUNNER_TEMP/wasmtime"
+          tar -xJf "$RUNNER_TEMP/wasmtime.tar.xz" -C "$RUNNER_TEMP/wasmtime"
+          sudo mv "$RUNNER_TEMP/wasmtime/wasmtime-v40.0.0-$wt_arch/wasmtime" /usr/local/bin/wasmtime
+          wasmtime --version
+
+      # The Rust reference's wasm targets: std-only crate, --offline build,
+      # the targets are the only thing the runner's toolchain lacks.
+      - name: Add the Rust reference's wasm targets
+        run: rustup target add wasm32-unknown-unknown wasm32-wasip1
+
+      # The take: one command, through the memory-bounded runner, alone on
+      # the runner (the quiet window the ratios' min-of-rounds prefers,
+      # with the calibration guards for the bursts a shared runner still
+      # carries).
+      - name: Re-take the numerical records (census, reference, boundary)
+        run: |
+          python3 tools/memwatch.py run --process-mib 4096 --tree-mib 6144 \
+            --timeout 9600 -- node lab/numerics/numerics-run.mjs
+
+      # The gate on the fresh records: the drift, coverage and unfiled-miss
+      # laws red the job; a promise miss is the tally's truth.
+      - name: Judge the fresh records
+        run: node lab/numerics/gate.mjs --records census,reference,boundary
+
+      - name: The verdict tally (a miss is the truth the release gate judges)
+        run: |
+          node lab/numerics/gate.mjs --verdict lab/results/numerics-census.json \
+            | tee "$RUNNER_TEMP/numerics-verdict.txt" | tail -1
+          {
+            echo "## Numerical verdict tally"
+            echo '```'
+            tail -1 "$RUNNER_TEMP/numerics-verdict.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the numerical records
+        uses: actions/upload-artifact@v7
+        with:
+          name: numerics-records-${{ github.sha }}
+          path: |
+            lab/results/numerics-census.json
+            lab/results/numerics-reference.json
+            lab/results/numerics-boundary.json
+          retention-days: 90

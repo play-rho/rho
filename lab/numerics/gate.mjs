@@ -45,7 +45,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { ROWS } from "./table.mjs";
-import { buildContract, FLOORS, SCHEMA } from "./schema.mjs";
+import { buildContract, FLOORS, floorBarFor, SCHEMA } from "./schema.mjs";
 import { armSources, takeV8 } from "./harness.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -58,8 +58,159 @@ const args = parseArgs({
     record: { type: "string", default: "" },
     plant: { type: "string", default: "" },
     rounds: { type: "string", default: "2" },
+    // The release-gate verdict mode: judge a committed record's promise
+    // floors with no measurement and no compiler build (the record on
+    // disk is the whole input), print one line per promise miss and one
+    // tally line, and exit 0 when the record judged — the gate's verify
+    // reads the tally, so a miss reds the release gate and the verdict
+    // command itself stays the truth-teller. `--plant <needle>` scales
+    // the named row's promise readings 1.5x in memory first (the
+    // planted breach the gate's own test reads).
+    verdict: { type: "string", default: "" },
   },
 });
+
+// --------------------------------------------------------------------- //
+// The verdict mode (the release gate's consumption path).
+//
+// The verdicts recompute from the record's own readings through the same
+// bar resolution the generator used (`floorBarFor`), so a stale table
+// cannot masquerade here and a bar can only move through the catalog.
+// A promise floor with no reading on an engine the record covers is
+// printed as unmeasured — the gate never skips a row. The command exits
+// 0 whenever the record judged (a miss is the tally's truth; the
+// release gate's verify reds on it) and 1 when the record cannot be
+// read — an unrun verdict is red at the spawn, never green.
+// --------------------------------------------------------------------- //
+
+function verdictMode() {
+  const path = resolve(args.values.verdict);
+  let record;
+  try {
+    record = JSON.parse(readFileSync(path, "utf8"));
+  } catch (e) {
+    process.stderr.write(`VERDICT-UNREADABLE: the record at ${path} cannot be read (${e.message}) — an unrun gate is red, never green\n`);
+    process.exit(1);
+  }
+  if (record.schema !== SCHEMA || record.record !== "census" || !record.rows) {
+    process.stderr.write(`VERDICT-UNREADABLE: the record at ${path} is not a rho-numerics/1 census — an unrun gate is red, never green\n`);
+    process.exit(1);
+  }
+  const plant = args.values.plant;
+  const plantedRows = new Set();
+  if (plant) {
+    for (const [id, row] of Object.entries(record.rows)) {
+      if (!id.includes(plant)) continue;
+      plantedRows.add(id);
+      // The planted scalar regression: the row's `features=[]` arm reads
+      // 1.5x slower in memory — the parity ratio breaches with it (and
+      // the accelerated arm's speedup rises, which is the plant's own
+      // honesty: the scalar breach is the one floor the cut holds on).
+      for (const entry of Object.values(row.sizes)) {
+        const scale = (ms) => {
+          if (Number.isFinite(ms?.scalar)) ms.scalar = ms.scalar * 1.5;
+        };
+        scale(entry.minMs);
+        if (entry.engines?.wasmtime?.minMs) scale(entry.engines.wasmtime.minMs);
+      }
+    }
+    if (plantedRows.size === 0) {
+      process.stderr.write(`VERDICT-UNREADABLE: the plant needle ${plant} names no row — the plant that planted nothing is red, never green\n`);
+      process.exit(1);
+    }
+  }
+
+  // The engines the record covers (the rho-vs-rho floors hold on every
+  // engine present; parity is a V8-leg floor — its JS twin rides the JS
+  // host's rounds).
+  const engines = new Set(["v8"]);
+  for (const row of Object.values(record.rows)) {
+    for (const entry of Object.values(row.sizes)) {
+      if (entry.engines?.wasmtime) engines.add("wasmtime");
+    }
+  }
+
+  const lines = [];
+  let rows = 0;
+  let pass = 0;
+  let miss = 0;
+  let unmeasured = 0;
+  let findings = 0;
+  for (const [id, row] of Object.entries(record.rows)) {
+    const readings = [];
+    const bulkEntries = Object.values(row.sizes).filter((s) => s.bulk);
+    for (const engine of engines) {
+      for (const floor of row.floors ?? []) {
+        if (!FLOORS[floor]?.promise) continue;
+        const scope = floor === "parity" ? ["v8"] : [...engines];
+        if (!scope.includes(engine)) continue;
+        const bar = floorBarFor(floor, row);
+        let judged = false;
+        for (const entry of bulkEntries) {
+          const ms = engine === "v8" ? entry.minMs : entry.engines?.wasmtime?.minMs;
+          if (!ms) continue;
+          const ratio =
+            floor === "parity"
+              ? ms.js !== undefined && ms.scalar !== undefined
+                ? ms.scalar / ms.js
+                : undefined
+              : floor === "acceleration"
+                ? ms.kernels !== undefined && ms.scalar !== undefined
+                  ? ms.scalar / ms.kernels
+                  : undefined
+                : floor === "memoryBound"
+                  ? undefined // resolved below against the copy reference
+                  : undefined;
+          if (ratio === undefined && floor !== "memoryBound") continue;
+          if (floor === "memoryBound") {
+            const copyRef = record.copyReferences?.[`${row.module}@${row.dtype}@${entry.sizeKey}`];
+            const copyMs = engine === "v8" ? copyRef?.v8 : copyRef?.wt;
+            if (!copyMs || ms.kernels === undefined) continue;
+            readings.push({ floor, engine, sizeKey: entry.sizeKey, ratio: ms.kernels / copyMs, bar, higherIsBetter: false, copy: true, planted: plantedRows.has(id) });
+          } else {
+            readings.push({ floor, engine, sizeKey: entry.sizeKey, ratio, bar, higherIsBetter: FLOORS[floor].higherIsBetter === true, planted: plantedRows.has(id) });
+          }
+          judged = true;
+        }
+        if (!judged) {
+          lines.push(`promise-unmeasured ${id}: the promise floor ${floor} carries no reading on ${engine} — the gate never skips a row`);
+          unmeasured += 1;
+        }
+      }
+    }
+    // The stored contract's gap filings ride the readings by
+    // floor:engine:sizeKey — a miss without a gap is the finding the
+    // census law names.
+    const stored = record.contract?.table?.[id]?.floors ?? {};
+    const gapOf = (floor, engine, sizeKey) => stored[`${floor}:${engine}:${sizeKey}`]?.gaps ?? [];
+    const rowMisses = [];
+    for (const r of readings) {
+      const holds = r.higherIsBetter ? r.ratio >= r.bar : r.ratio <= r.bar;
+      if (holds) continue;
+      const gaps = gapOf(r.floor, r.engine, r.sizeKey);
+      const tag = r.planted ? " (planted)" : "";
+      const gapText = gaps.length ? ` (gaps: ${gaps.join(", ")})` : "";
+      lines.push(
+        `promise-miss ${id}/${r.floor}:${r.engine}:${r.sizeKey}${tag}: ${r.ratio.toFixed(3)}x against the ${r.bar}x bar — miss${gapText}`,
+      );
+      rowMisses.push({ ...r, gaps, planted: r.planted });
+    }
+    rows += 1;
+    if (rowMisses.length > 0) {
+      miss += 1;
+      if (rowMisses.some((m) => m.gaps.length === 0 && !m.planted)) findings += 1;
+    } else {
+      pass += 1;
+    }
+  }
+  for (const l of lines) process.stdout.write(`${l}\n`);
+  process.stdout.write(`PROMISE rows=${rows} pass=${pass} miss=${miss} unmeasured=${unmeasured} findings=${findings}\n`);
+  process.exit(0);
+}
+
+if (args.values.verdict) {
+  verdictMode();
+}
 
 const failures = [];
 const notes = [];
@@ -94,7 +245,15 @@ function driftCheck(record, name) {
         fail(`${name}/${id}: the floor ${f.floor} is not in the catalog`);
         continue;
       }
-      const holds = f.higherIsBetter ? f.ratio >= law.value : f.ratio <= law.value;
+      // The bar resolves the same way the generator resolved it — from
+      // the row's own family/dtype (the small-array multiple, the
+      // mixed-precision fraction) — never from the stored value alone.
+      const bar = floorBarFor(f.floor, row);
+      if (f.value !== bar) {
+        fail(`${name}/${id}: the floor ${key} carries bar ${f.value}, the catalog resolves ${bar} — the contract table is stale`);
+        continue;
+      }
+      const holds = f.higherIsBetter ? f.ratio >= bar : f.ratio <= bar;
       floors[key] = { ...f, verdict: holds ? "holds" : "miss" };
     }
     recomputed[id] = Object.values(floors).every((f) => !f.promise || f.verdict === "holds")

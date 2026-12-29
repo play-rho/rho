@@ -1,6 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { compile, instantiateRho, type IrInstr } from "../src/index.js";
 import {
@@ -32,9 +36,16 @@ import {
  *    machine class, so the bar bites a refused cure and never an honest
  *    run). The four shapes are the reference record's: the field-path
  *    access read-write and read-only, the monomorphized trait call, and
- *    the parameter-bound loop. The A/B deltas and the wasmtime leg live in
- *    the records: lab/results/taxes-baseline.json, taxes-cure1.json,
- *    taxes-cure2.json, taken by lab/taxes-ab.mjs.
+ *    the parameter-bound loop. The A/B deltas live in the records:
+ *    lab/results/taxes-baseline.json, taxes-cure1.json, taxes-cure2.json,
+ *    taken by lab/taxes-ab.mjs.
+ *  - the WASMTIME RATIO pins: the same four shapes timed on the reference
+ *    runtime when a `wasmtime` answers on PATH — the clocked-spawn
+ *    protocol the records took (the module's own WASI monotonic clock
+ *    brackets its rep loop, so the process spawn never enters a reading),
+ *    the same bar, the same skip laws plus the engines' own (no wasmtime
+ *    on PATH skips the leg with the reason named). Skipped cleanly, never
+ *    flaked, on every machine the suite rides.
  *  - the SWITCH pins (no walls): the cures' internal A/B switches
  *    (`fieldPathBindOpt`, `traitLeafInlineOpt`) are load-bearing — the off
  *    value compiles the pre-cure shape (the leaf call stays, the field
@@ -348,11 +359,13 @@ async function timedArm(source: string, name: string): Promise<TimedArm> {
 }
 
 /** Interleaved min-of-rounds over the arms, the rotation walking the whole
- * list every round (the numerics harness's round law). Returns undefined
- * when the churn gate skipped the pin. */
+ * list every round (the numerics harness's round law). The arm shape is
+ * the run count only — the V8 arms (TimedArm) and the wasmtime arms (the
+ * clocked spawns) ride the same walker. Returns undefined when the churn
+ * gate skipped the pin. */
 async function interleavedMinOfRounds(
   t: TestContext,
-  arms: TimedArm[],
+  arms: { run(): number }[],
   probe: () => void,
 ): Promise<{ mins: number[]; readings: number[][] } | undefined> {
   for (const arm of arms) {
@@ -694,4 +707,292 @@ describe("taxes: the wrapper chains and known closures show direct inlined opera
     assert.equal(out.text.trim(), "64.0", "16 pairs of 1.5 + 2.5 sum to 64");
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
+});
+
+// ---------------------------------------------------------------------------
+// The wasmtime ratio pins: the same four cured shapes against their direct
+// spellings on the reference runtime, the parity law held on the second
+// engine exactly as the first pins hold it on V8. The protocol is the one
+// the records took (lab/numerics/reference.mjs + harness.mjs): each arm is
+// a CLOCKED module — its main brackets the rep loop with the WASI
+// preview1 monotonic clock and prints `ms=<f64> ck=<i64>` — so the
+// measurement is the module's own reading and the process spawn never
+// enters it. The rep count is the record's wasmtime count (400): double
+// the V8 count, the same checksums. Every run of every arm of a shape
+// must answer the one checksum or the pin reds before any timing lands;
+// the skip laws are the house wall-pin law (uniform slowdown, saturation,
+// churn, one re-measure on a breach, assert only on a re-validated quiet
+// clock) plus the engines' own: no wasmtime on PATH skips the leg with
+// the reason named. The leak check stays in-process-only — wasmtime
+// cannot observe `__rho_live_objects`, the same boundary the parity
+// harness's leak law spells.
+// ---------------------------------------------------------------------------
+
+/** The reference runtime's rep count for the clocked arms (the records'
+ * wasmtime leg took 400; the V8 pins ride 100). */
+const WT_REPS = 400;
+
+/** The WASI monotonic-clock seam the clocked arms read (verbatim the
+ * numerics harness's spelling: the nanoseconds word is hi*2^32 + lo). */
+const WT_CLOCK_HELP = `
+extern "wasi_snapshot_preview1" fn clock_time_get(clock_id: i32, precision: i64, time_ptr: i32) -> i32;
+import "core/raw";
+
+fn wasiMonotonicNsInto(mut ts: Bytes) -> i64 {
+  let err = clock_time_get(1, 1, raw.bytesPtr(ts));
+  if err != 0 {
+    return 0;
+  }
+  (raw.load32(raw.bytesPtr(ts) + 4) as i64) * 1024 * 1024 * 4096 + raw.load32(raw.bytesPtr(ts)) as i64
+}
+`;
+
+/** One clocked driver: the shape's helper and arms wrapped in a main that
+ * times its own rep loop with the WASI clock and prints the `ms= ck=`
+ * line the spawn parses. */
+function clockedDriver(helper: string, init: string[], pass: string[], sum: string[]): string {
+  const lines = [];
+  lines.push(WT_CLOCK_HELP, "");
+  if (helper.trim().length > 0) lines.push(helper, "");
+  lines.push("fn main() -> i32 {");
+  for (const l of init) lines.push(`  ${l}`);
+  lines.push(`  let mut ts = Bytes.new(16);`);
+  lines.push(`  let t0 = wasiMonotonicNsInto(ts);`);
+  lines.push(`  let mut r = 0;`);
+  lines.push(`  while r < ${WT_REPS} {`);
+  for (const l of pass) lines.push(`    ${l}`);
+  lines.push(`    r += 1;`);
+  lines.push(`  }`);
+  lines.push(`  let t1 = wasiMonotonicNsInto(ts);`);
+  lines.push(`  let ms = (t1 - t0) as f64 / 1000000.0;`);
+  lines.push(`  let mut ck: i64 = 0;`);
+  for (const l of sum) lines.push(`  ${l}`);
+  lines.push('  println("ms=${ms} ck=${ck}");');
+  lines.push(`  0`);
+  lines.push(`}`);
+  return lines.join("\n");
+}
+
+// The four shapes' arms, spelled exactly as the records took them
+// (lab/numerics/reference.mjs): the same struct and trait helpers the V8
+// pins spell, the same init/pass/sum lines, one rep-loop wrapper.
+const WT_FIELD_STRUCT = FIELD_HELP;
+const WT_FIELD_RW = {
+  tax: {
+    init: [`let n = ${N};`, `let x: Array[f32] = Array.new(n, 0.5);`, `let mut y = filled(n, 1.25);`, `let alpha: f32 = 1.25;`],
+    pass: [`let mut i2 = 0;`, `while i2 < n {`, `  y.data[i2] = y.data[i2] + alpha * x[i2];`, `  i2 += 1;`, `}`],
+    sum: [`let mut cki = 0;`, `while cki < n {`, `  ck = ck + (y.data[cki].toBits() as i64);`, `  cki += 1;`, `}`],
+  },
+  direct: {
+    init: [`let n = ${N};`, `let x: Array[f32] = Array.new(n, 0.5);`, `let mut y = filled(n, 1.25);`, `let alpha: f32 = 1.25;`],
+    pass: [`let mut yv = y.data;`, `let mut i2 = 0;`, `while i2 < n {`, `  yv[i2] = yv[i2] + alpha * x[i2];`, `  i2 += 1;`, `}`],
+    sum: [`let mut yv = y.data;`, `let mut cki = 0;`, `while cki < n {`, `  ck = ck + (yv[cki].toBits() as i64);`, `  cki += 1;`, `}`],
+  },
+};
+
+const WT_FIELD_RO = {
+  tax: {
+    init: [`let n = ${N};`, `let y = filled(n, 1.25);`, `let mut s: f32 = 0.0;`],
+    pass: [`s = 0.0;`, `let mut i2 = 0;`, `while i2 < n {`, `  s = s + y.data[i2];`, `  i2 += 1;`, `}`],
+    sum: [`ck = ck + (s.toBits() as i64);`],
+  },
+  direct: {
+    init: [`let n = ${N};`, `let y = filled(n, 1.25);`, `let mut s: f32 = 0.0;`],
+    pass: [`let yv = y.data;`, `s = 0.0;`, `let mut i2 = 0;`, `while i2 < n {`, `  s = s + yv[i2];`, `  i2 += 1;`, `}`],
+    sum: [`ck = ck + (s.toBits() as i64);`],
+  },
+};
+
+const WT_TRAIT = {
+  tax: {
+    init: [
+      `let n = ${N};`,
+      `let x: Array[f32] = Array.new(n, 0.5);`,
+      `let mut y: Array[f32] = Array.new(n, 1.25);`,
+      `let alpha: f32 = 1.25;`,
+      `let d = F32D { pad: 0 };`,
+    ],
+    pass: [`axpyD(y, x, alpha, n, d);`],
+    sum: [`let mut cki = 0;`, `while cki < n {`, `  ck = ck + (y[cki].toBits() as i64);`, `  cki += 1;`, `}`],
+  },
+  direct: {
+    init: [
+      `let n = ${N};`,
+      `let x: Array[f32] = Array.new(n, 0.5);`,
+      `let mut y: Array[f32] = Array.new(n, 1.25);`,
+      `let alpha: f32 = 1.25;`,
+    ],
+    pass: [`let mut i2 = 0;`, `while i2 < n {`, `  y[i2] = y[i2] + alpha * x[i2];`, `  i2 += 1;`, `}`],
+    sum: [`let mut cki = 0;`, `while cki < n {`, `  ck = ck + (y[cki].toBits() as i64);`, `  cki += 1;`, `}`],
+  },
+};
+
+const WT_PARAM = {
+  tax: {
+    helper: `fn axpyParam(mut y: Array[f32], x: Array[f32], alpha: f32, n: i32) {
+  let mut i = 0;
+  while i < n {
+    y[i] = y[i] + alpha * x[i];
+    i += 1;
+  }
+}`,
+    init: [`let n = ${N};`, `let x: Array[f32] = Array.new(n, 0.5);`, `let mut y: Array[f32] = Array.new(n, 1.25);`, `let alpha: f32 = 1.25;`],
+    pass: [`axpyParam(y, x, alpha, n);`],
+    sum: [`let mut cki = 0;`, `while cki < n {`, `  ck = ck + (y[cki].toBits() as i64);`, `  cki += 1;`, `}`],
+  },
+  direct: {
+    helper: `fn axpyLen(mut y: Array[f32], x: Array[f32], alpha: f32) {
+  let n = y.len();
+  let mut i = 0;
+  while i < n {
+    y[i] = y[i] + alpha * x[i];
+    i += 1;
+  }
+}`,
+    init: [`let n = ${N};`, `let x: Array[f32] = Array.new(n, 0.5);`, `let mut y: Array[f32] = Array.new(n, 1.25);`, `let alpha: f32 = 1.25;`],
+    pass: [`axpyLen(y, x, alpha);`],
+    sum: [`let mut cki = 0;`, `while cki < n {`, `  ck = ck + (y[cki].toBits() as i64);`, `  cki += 1;`, `}`],
+  },
+};
+
+/** The wasmtime on PATH, detected once per process ("wasmtime <ver>"),
+ * or the named skip reason. The engine-parity harness's own detection
+ * law: a missing binary skips the engine leg, it never fails the suite. */
+function wasmtimeSkipReason(): string | false {
+  const probe = spawnSync("wasmtime", ["--version"], { encoding: "utf8", timeout: 15_000 });
+  if (probe.error || probe.status !== 0) return "no wasmtime on PATH — the reference-runtime ratio leg needs it (the records' wasmtime leg took the same shape)";
+  return false;
+}
+
+/** One clocked spawn: run the module once under wasmtime, parse its own
+ * `ms=<f64> ck=<i64>` line, answer the module's milliseconds. The spawn
+ * wall stays out of the reading by construction (the module clocked
+ * itself). */
+function runClocked(path: string): { ms: number; ck: string } {
+  const proc = spawnSync("wasmtime", ["run", path], { encoding: "utf8", timeout: 120_000 });
+  if (proc.error) throw new Error(`wasmtime failed to spawn: ${proc.error.message}`);
+  if (proc.status !== 0) {
+    throw new Error(`wasmtime exited with ${proc.status}: ${(proc.stderr ?? "").trim().slice(0, 400)}`);
+  }
+  const firstLine = (proc.stdout ?? "").trim().split("\n")[0] ?? "";
+  const m = /^ms=([0-9.eE+-]+) ck=(-?\d+)$/.exec(firstLine);
+  if (m === null) {
+    throw new Error(`the clocked line was not 'ms=<f64> ck=<i64>': ${JSON.stringify(firstLine)}`);
+  }
+  return { ms: Number(m[1]!), ck: m[2]! };
+}
+
+/** One clocked arm: the shape's helper pieces and its timed body. */
+interface WasmtimeArmSource {
+  helper?: string;
+  init: string[];
+  pass: string[];
+  sum: string[];
+}
+
+/** One wasmtime ratio pin: the parity law on the reference runtime. The
+ * checksum law runs first (every run of every arm answers one integer —
+ * asserted inside each spawn), the two arms ride the same interleaved
+ * rounds under the churn gate, a breach re-measures once, and the assert
+ * lands only on a clock re-validated quiet. */
+async function pinWasmtimeRatio(
+  t: TestContext,
+  shape: { tax: WasmtimeArmSource; direct: WasmtimeArmSource },
+  helper: string,
+  law: { failure: string },
+): Promise<void> {
+  const skip = wasmtimeSkipReason();
+  if (skip !== false) {
+    t.skip(skip);
+    return;
+  }
+  if (skipOnLoadedMachine(t)) return;
+  if (skipOnSaturatedMachine(t)) return;
+  const compileArm = (arm: WasmtimeArmSource) => {
+    const armHelper = [helper, arm.helper ?? ""].filter((s) => s.trim().length > 0).join("\n");
+    const result = compile(clockedDriver(armHelper, arm.init, arm.pass, arm.sum));
+    assert.equal(result.ok, true, `${law.failure}: ${JSON.stringify(result.diagnostics)}`);
+    assert.ok(result.rcVerify?.ok, `${law.failure}: RC balance must verify`);
+    return result.wasm!;
+  };
+  const dir = mkdtempSync(join(tmpdir(), "rho-taxes-wt-"));
+  try {
+    const paths = { tax: join(dir, "tax.wasm"), direct: join(dir, "direct.wasm") };
+    writeFileSync(paths.tax, compileArm(shape.tax));
+    writeFileSync(paths.direct, compileArm(shape.direct));
+    const checksum = { value: null as string | null };
+    const armAt = (path: string) => ({
+      run: () => {
+        const out = runClocked(path);
+        const line = `ck=${out.ck}`;
+        if (checksum.value === null) checksum.value = line;
+        assert.equal(line, checksum.value, `${law.failure}: the clocked arms disagree across runs — ${line} vs ${checksum.value}`);
+        return out.ms;
+      },
+    });
+    const tax = armAt(paths.tax);
+    const direct = armAt(paths.direct);
+    const probe = () => {
+      tax.run();
+      direct.run();
+    };
+    const first = await interleavedMinOfRounds(t, [tax, direct], probe);
+    if (first === undefined) return; // the churn gate skipped
+    let ratio = first.mins[0]! / first.mins[1]!;
+    if (ratio > 1.5) {
+      // A breach re-measures once (the records' pre-cure family reads far
+      // above the bar, so noise never reaches it); the assert lands only
+      // on a clock re-validated quiet.
+      const again = await interleavedMinOfRounds(t, [tax, direct], probe);
+      if (again === undefined) return;
+      if (revalidateWallPin(t, probe, Math.min(...first.readings[1]!), ...first.readings, ...again.readings)) return;
+      ratio = Math.min(first.mins[0]!, again.mins[0]!) / Math.min(first.mins[1]!, again.mins[1]!);
+    } else if (revalidateWallPin(t, probe, Math.min(...first.readings[1]!), ...first.readings)) {
+      return;
+    }
+    assert.ok(
+      ratio <= 1.5,
+      `${law.failure} reads ${ratio.toFixed(2)}x its direct spelling on wasmtime (bar 1.5; the pre-cure family lives in lab/results/taxes-baseline.json's wasmtime leg)`,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("taxes: the cured shapes ride parity with their direct spellings on wasmtime", () => {
+  it(
+    "the field-path shape times with the local-binding spelling on the reference runtime",
+    async (t) => {
+      await pinWasmtimeRatio(t, WT_FIELD_RW, WT_FIELD_STRUCT, {
+        failure: "the wasmtime field-path shape — the loop-preheader binder has stopped binding this shape",
+      });
+    },
+  );
+
+  it(
+    "the read-only field-path shape times with the local-binding spelling on the reference runtime",
+    async (t) => {
+      await pinWasmtimeRatio(t, WT_FIELD_RO, WT_FIELD_STRUCT, {
+        failure: "the wasmtime read-only field-path shape — the loop-preheader binder has stopped binding this shape",
+      });
+    },
+  );
+
+  it(
+    "the parameter-bound shape times with the len-bounded spelling on the reference runtime",
+    async (t) => {
+      await pinWasmtimeRatio(t, WT_PARAM, "", {
+        failure: "the wasmtime parameter-bound shape — the one-time min-length prelude has stopped proving this loop",
+      });
+    },
+  );
+
+  it(
+    "the monomorphized trait-call shape times with the direct spelling on the reference runtime",
+    async (t) => {
+      await pinWasmtimeRatio(t, WT_TRAIT, TRAIT_HELP, {
+        failure: "the wasmtime trait-call shape — the flat-leaf inline has stopped folding this shape",
+      });
+    },
+  );
 });

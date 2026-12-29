@@ -83,6 +83,18 @@ const args = parseArgs({
     "skip-wasmtime": { type: "boolean", default: false },
     "skip-rust": { type: "boolean", default: false },
     "skip-boundary": { type: "boolean", default: false },
+    // The named skip: when a machine's wasmtime cannot ride the take,
+    // the reason the record stamps is the real one, never a bare
+    // "--skip-wasmtime". The one divergence this harness hit — this
+    // machine's wasmtime disagreeing with V8 on the cmath mac rows'
+    // bits — was CURED at the rows' own spelling: the accumulating
+    // `*Into` multiply-accumulate passes never refilled their
+    // accumulator, so the checksum was rep-dependent and the wasmtime
+    // leg's scaled rep ladder answered a different integer than the V8
+    // leg's; the per-pass refill (table-cmath.mjs's `refill`) makes the
+    // checksum rep-independent and both engines ride (a divergence is a
+    // bug — its record names the leg that carried it).
+    "wasmtime-note": { type: "string", default: "" },
     only: { type: "string", default: "" },
     force: { type: "boolean", default: false },
     "compiler-version": { type: "string", default: "" },
@@ -131,6 +143,7 @@ function bulkShapes(row) {
   const shapes = [];
   switch (row.family) {
     case "gemm":
+    case "mixed":
       shapes.push({ m: 64, k: 64, n: 64 });
       break;
     case "fft":
@@ -150,7 +163,8 @@ function bulkShapes(row) {
 
 /** The V8-only extra shapes the representatives ride: the small/medium
  * sweep, the 2050 tail, and the 2-D families' nonsquare/remainder/bulk
- * cubes. */
+ * cubes. The matmul-class families also ride an 8-cube (the small-array
+ * floor's smallest harness size for the matmul class). */
 function extraShapes(row, sweep) {
   if (sweep === "none") return [];
   const rep = sweep === "all" || row.smalls;
@@ -158,10 +172,12 @@ function extraShapes(row, sweep) {
   let shapes;
   switch (row.family) {
     case "gemm":
+    case "mixed":
       shapes = [
         { m: 128, k: 128, n: 128, leg: "both" },
         { m: 100, k: 64, n: 96, nonsquare: true },
         { m: 33, k: 17, n: 9, remainder: true },
+        { m: 8, k: 8, n: 8 },
       ];
       break;
     case "fft":
@@ -188,7 +204,7 @@ function extraShapes(row, sweep) {
 function repsFor(row, shape, engine) {
   let mult = 40;
   let reps;
-  if (row.family === "gemm" || (row.family === "dense" && row.op === "matmul")) {
+  if (row.family === "gemm" || row.family === "mixed" || (row.family === "dense" && row.op === "matmul")) {
     const m = shape.m ?? 64;
     reps = m >= 128 ? 3 : 8;
     mult = m >= 128 ? 10 : 30;
@@ -266,7 +282,9 @@ async function takeCensus(rows) {
         }
       : {
           present: false,
-          reason: "no wasmtime on PATH (or --skip-wasmtime): the wasmtime legs are skipped, the V8 legs carry the record — the sweep's skip law, named",
+          reason:
+            args.values["wasmtime-note"] ||
+            "no wasmtime on PATH (or --skip-wasmtime): the wasmtime legs are skipped, the V8 legs carry the record — the sweep's skip law, named",
         },
     rust: reference.present
       ? { toolchain: reference.toolchain, targets: reference.targets, flags: reference.flags, crate: reference.crate }
@@ -395,6 +413,24 @@ async function takeCensus(rows) {
  */
 export function deriveContract(record, vecRemarks) {
   const readings = [];
+  /** The f32 gemm kernel's kernels-arm reading at a size and engine — the
+   * mixed-precision fraction's baseline, joined from the matmulIntoF32
+   * row the census measures beside (the same run, the same shape, the
+   * same reps formula). */
+  const f32BaseOf = (sizeKey, engine) => {
+    const base = record.rows["kernels/gemm.matmulIntoF32-f32"];
+    if (!base) return undefined;
+    const entry = base.sizes[sizeKey];
+    if (!entry) return undefined;
+    return engine === "v8" ? entry.minMs?.kernels : entry.engines?.wasmtime?.minMs?.kernels;
+  };
+  /** The copy kernel's kernels-arm reading at a size and engine, from the
+   * record's copy references (the memory-bound baseline's own map). */
+  const copyBaseOf = (refKey, engine) => {
+    const ref = record.copyReferences[refKey];
+    if (!ref) return undefined;
+    return engine === "v8" ? ref.v8 : ref.wt;
+  };
   for (const [id, row] of Object.entries(record.rows)) {
     const bulkEntries = Object.values(row.sizes).filter((s) => s.bulk);
     for (const engine of ["v8", "wasmtime"]) {
@@ -423,8 +459,7 @@ export function deriveContract(record, vecRemarks) {
             });
           }
           if (floor === "memoryBound" && ms.kernels !== undefined) {
-            const copyRef = record.copyReferences[`${row.module}@${row.dtype}@${sizeKey}`];
-            const copyMs = engine === "v8" ? copyRef?.v8 : copyRef?.wt;
+            const copyMs = copyBaseOf(`${row.module}@${row.dtype}@${sizeKey}`, engine);
             if (copyMs) {
               readings.push({
                 row: id,
@@ -434,6 +469,36 @@ export function deriveContract(record, vecRemarks) {
                 ratio: ratioOf(ms.kernels, copyMs),
                 copyBaseline: true,
                 remarks,
+              });
+            }
+          }
+          if (floor === "storageConversion" && ms.kernels !== undefined) {
+            // The copy of the larger byte side: every narrow-to-f32 and
+            // f32-to-narrow conversion's larger side is the f32 side, so
+            // the baseline is the f32 copy kernel at the same size.
+            const copyMs = copyBaseOf(`kernels/vectorf32@f32@${sizeKey}`, engine);
+            if (copyMs) {
+              readings.push({
+                row: id,
+                floor,
+                engine,
+                sizeKey,
+                ratio: ratioOf(ms.kernels, copyMs),
+                copyBaseline: true,
+                joinBase: `kernels/vectorf32.copyInto-f32@${sizeKey}`,
+              });
+            }
+          }
+          if (floor === "mixedFraction" && ms.kernels !== undefined) {
+            const baseMs = f32BaseOf(sizeKey, engine);
+            if (baseMs) {
+              readings.push({
+                row: id,
+                floor,
+                engine,
+                sizeKey,
+                ratio: ratioOf(ms.kernels, baseMs),
+                joinBase: `kernels/gemm.matmulIntoF32-f32@${sizeKey}`,
               });
             }
           }
@@ -449,10 +514,16 @@ export function deriveContract(record, vecRemarks) {
 
 function finalizeContract(record, readings, vecRemarks) {
   // The small-array ratios (reported, not held-on): per row at its
-  // smallest measured size, V8 leg.
+  // smallest SWEEP size, V8 leg — the whole public call against the plain
+  // in-driver twin at that size, in the same rounds. A row whose census
+  // leg rode no sweep size (the bulk-only rows) carries no reading: the
+  // floor is reported, not held-on, so the absence is stated, never
+  // guessed by a bulk-size ratio that would measure nothing.
   for (const [id, row] of Object.entries(record.rows)) {
-    const smallest = Object.values(row.sizes).sort((a, b) => sortOrder(a) - sortOrder(b))[0];
-    if (smallest && smallest.minMs.kernels !== undefined && smallest.minMs.plain !== undefined) {
+    const sweepEntries = Object.values(row.sizes).filter((s) => !s.bulk);
+    if (sweepEntries.length === 0) continue;
+    const smallest = sweepEntries.sort((a, b) => sortOrder(a) - sortOrder(b))[0];
+    if (smallest.minMs.kernels !== undefined && smallest.minMs.plain !== undefined) {
       readings.push({
         row: id,
         floor: "smallArray",
