@@ -11,7 +11,7 @@
  * The two sides of the A/B are two complete binaries, not two flags:
  *
  *   before — a snapshot of the pre-change `packages/{cli,compiler}/dist`
- *            trees (this lane's base commit), resolved through a shadow
+ *            trees (the base commit), resolved through a shadow
  *            `node_modules` so the snapshot compiler answers the snapshot
  *            CLI's imports;
  *   after  — the live worktree's built dist.
