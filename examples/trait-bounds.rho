@@ -71,10 +71,8 @@ trait Ladder {
 impl Ladder for Circle {
   fn run[U: Add](self, start: U, step: U) -> U {
     let mut acc = start;
-    let mut n = self.radius;
-    while n > 0 {
+    for _ in 0..self.radius {
       acc = acc + step;
-      n -= 1;
     }
     acc
   }
@@ -83,10 +81,8 @@ impl Ladder for Circle {
 impl Ladder for Square {
   fn run[U: Add](self, start: U, step: U) -> U {
     let mut acc = start;
-    let mut n = self.side * 2;
-    while n > 0 {
+    for _ in 0..self.side * 2 {
       acc = acc + step;
-      n -= 1;
     }
     acc
   }

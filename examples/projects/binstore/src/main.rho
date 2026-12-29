@@ -42,7 +42,7 @@ fn main() -> i32 {
   // only (E0207 refuses writes).
   let records = record.count(buf);
   let storeWeight = record.totalWeight(buf);
-  let all = buf[0..buf.len()];
+  let all = buf[..];
 
   println("ledger: ${records} records, ${all.len()} bytes");
   let idCol = fmt.Spec { width: 4, ..fmt.spec() };

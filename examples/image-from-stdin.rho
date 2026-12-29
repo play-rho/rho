@@ -26,24 +26,14 @@ fn emit(b: Bytes) {
 // so nothing here ever concatenates a big string), each chunk appended.
 fn readAllInput() -> Result[Bytes, string] {
   let out: Bytes = Bytes.new();
-  let mut done = false;
-  while done == false {
-    let line = match readLine() {
-      Some(l) => l,
-      None => {
-        done = true;
-        ""
+  while let Some(line) = readLine() {
+    match base64.decode(line) {
+      Ok(chunk) => {
+        bytesio.extendFrom(out, chunk);
       },
-    };
-    if done == false {
-      match base64.decode(line) {
-        Ok(chunk) => {
-          bytesio.extendFrom(out, chunk);
-        },
-        Err(e) => {
-          return Err("stdin is not base64 (${e.msg} at ${e.pos})");
-        },
-      }
+      Err(e) => {
+        return Err("stdin is not base64 (${e.msg} at ${e.pos})");
+      },
     }
   }
   Ok(out)

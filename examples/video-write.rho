@@ -12,6 +12,7 @@
 // FNV-1a-32 over the whole stream the writer produced.
 import "audio/video";
 import "std/hash";
+import "std/io";
 
 fn main() {
   let w = 24;
@@ -22,22 +23,17 @@ fn main() {
 
   // The frames: a walking block, deterministic integer math only.
   let mut clip: Array[video.Y4mFrame] = Array.new();
-  let mut k = 0;
-  while k < frames {
+  for k in 0..frames {
     let bx = k * 2;
     let mut y = Bytes.new(w * h);
-    let mut r = 0;
-    while r < h {
-      let mut c = 0;
-      while c < w {
+    for r in 0..h {
+      for c in 0..w {
         if r >= 6 && r < 12 && c >= bx && c < bx + 6 {
           y.push(bright);
         } else {
           y.push(base);
         }
-        c += 1;
       }
-      r += 1;
     }
     // Neutral 4:2:0 chroma: gray sits at 128.
     clip.push(
@@ -47,7 +43,6 @@ fn main() {
         v: fill(video.chromaSize(w, h), 128),
       },
     );
-    k += 1;
   }
 
   let spec = video.Y4mSpec {
@@ -96,28 +91,22 @@ fn main() {
   }
 }
 
-// n Bytes all set to `value`.
+// n Bytes all set to `value` — the fill constructor's own law, so the
+// helper is one call.
 fn fill(n: i32, value: i32) -> Bytes {
-  let mut out = Bytes.new(n);
-  let mut i = 0;
-  while i < n {
-    out.push(value);
-    i += 1;
-  }
-  out
+  Bytes.new(n, value as byte)
 }
 
-// The stream's first line (the header law, on display as text).
+// The stream's first line (the header law, on display as text): the
+// scan answers the newline's offset — Bytes carries no indexOf, the
+// byte-level search is the caller's walk — and io.slice is the fresh
+// copy the decode takes.
 fn headerOf(stream: Bytes) -> string {
   let mut nl = 0;
   while nl < stream.len() && stream[nl] != 10 {
     nl += 1;
   }
-  let mut head = Bytes.new(nl);
-  for v in stream[0..nl] {
-    head.push(v);
-  }
-  string.fromBytes(head).unwrapOr("?")
+  string.fromBytes(io.slice(stream, 0, nl)).unwrapOr("?")
 }
 
 // FNV-1a-32 over the stream, masked to 31 bits at the print: the pin

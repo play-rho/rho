@@ -21,10 +21,8 @@ fn sievePrimes(n: i32) -> Array[i32] {
   let mut d = 2;
   while d * d < n {
     if !comp[d] {
-      let mut m = d * d;
-      while m < n {
+      for m in (d * d..n).step(d) {
         comp[m] = true;
-        m += d;
       }
     }
     d += 1;
@@ -53,10 +51,8 @@ fn main() {
   let mut d = 2;
   while d * d < 50 {
     if !comp.test(d) {
-      let mut m = d * d;
-      while m < 50 {
+      for m in (d * d..50).step(d) {
         comp[m] = true;
-        m += d;
       }
     }
     d += 1;
@@ -83,16 +79,10 @@ fn main() {
   println("primes: ${line}");
 
   // The golden check: the run-time sieve's list against the
-  // compile-time fold, element by element — one agreement line, and
-  // the constant rebuilt nothing.
-  let mut golden = listed.len() == PRIMES_GOLDEN.len();
-  let mut gi = 0;
-  while golden && gi < listed.len() {
-    if listed[gi] != PRIMES_GOLDEN[gi] {
-      golden = false;
-    }
-    gi += 1;
-  }
+  // compile-time fold — one agreement line, and the constant rebuilt
+  // nothing. Array == is the element-by-element structural compare,
+  // so the check is the one comparison.
+  let golden = listed == PRIMES_GOLDEN;
   println("the compile-time table agrees: ${golden}");
 
   // The set algebra closes over itself: union says every number below

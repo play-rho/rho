@@ -15,11 +15,12 @@
 // and the fields to judge. The counter stays an immutable `i32`, and the
 // element binding follows the plain for-in's law.
 //
-// One root view borrows the table (`season[0..season.len()]` — three
-// scalar words copied out, no heap object, nothing for the leak counter to
-// see) and re-slices into the season's two halves; the helper takes the
-// window as a `Slice[Game]` parameter, the free crossing — the caller's
-// owner outlives the call, so the borrow moves no data.
+// One root view borrows the table (`season[..]` — the open ends read 0
+// and the length, three scalar words copied out, no heap object, nothing
+// for the leak counter to see) and re-slices into the season's two
+// halves; the helper takes the window as a `Slice[Game]` parameter, the
+// free crossing — the caller's owner outlives the call, so the borrow
+// moves no data.
 
 struct Game {
   day: i32,
@@ -100,7 +101,7 @@ fn main() {
 
   let half = season.len() / 2;
   let (firstWins, secondWins) = {
-    let all = season[0..season.len()];
+    let all = season[..];
     let first = all[0..half];
     let second = all[half..all.len()];
     (winsIn(first), winsIn(second))

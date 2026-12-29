@@ -7,18 +7,17 @@
 // sections in first-seen order, values quoted only when they must be.
 // The normalized form is a fixed point: writing it again is a no-op.
 import "ini/ini";
+import "std/io";
 import "std/text";
 
 // A section's name, read straight out of the source by its offsets —
-// one slice over the plan's byte range, then the UTF-8 decode.
+// io.slice copies the plan's byte range (a view is not a buffer the
+// decode can own), then the UTF-8 decode.
 // Section 0 is the unnamed one — the keys before any header.
 fn secName(src: Bytes, plan: ini.IniPlan, s: i32) -> string {
-  let view = src[plan.secNameStart[s]..plan.secNameEnd[s]];
-  let mut name = "".intoBytes();
-  for b in view {
-    name.push(b);
-  }
-  string.fromBytes(name).unwrapOr("?")
+  let from = plan.secNameStart[s];
+  let to = plan.secNameEnd[s];
+  string.fromBytes(io.slice(src, from, to - from)).unwrapOr("?")
 }
 
 // The value of one key in section s: a document-order walk over the
