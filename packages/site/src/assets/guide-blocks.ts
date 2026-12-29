@@ -447,7 +447,10 @@ fn main() {
       {
         cls: "guide-cards",
         blocks: [
-          { kind: "rho", card: { shape: "example", file: "tuples-and-operators.rho" } },
+          {
+            kind: "rho",
+            card: { shape: "example", file: "tuples-and-operators.rho", needs: ["std/complex", "std/math"] },
+          },
         ],
       },
     ],

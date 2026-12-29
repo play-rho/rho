@@ -39,7 +39,7 @@ fn lines() -> string {
   let buf = ledger();
   let records = record.count(buf);
   let storeWeight = record.totalWeight(buf);
-  let all = buf[0..buf.len()];
+  let all = buf[..];
   let idCol = fmt.Spec { width: 4, ..fmt.spec() };
   let qtyCol = fmt.Spec { width: 2, ..fmt.spec() };
   let weightCol = fmt.Spec { width: 4, ..fmt.spec() };
@@ -72,7 +72,7 @@ fn lines() -> string {
 // The entry's answer: the heaviest part's id, found the same way.
 fn heaviestId() -> i32 {
   let buf = ledger();
-  let all = buf[0..buf.len()];
+  let all = buf[..];
   let mut heaviest = 0;
   let mut heavyWeight = 0;
   for r in 0..6 {
@@ -98,7 +98,7 @@ fn main() -> i32 {
   // The library's whole-buffer walk takes the buffer, so it runs before
   // the root view below takes the ownership.
   s.eq("the store walk totals 3820", 3820, record.totalWeight(buf));
-  let all = buf[0..buf.len()];
+  let all = buf[..];
   let first = all[0..8];
   s.eq("record 0 decodes as appended (1001, 3, 550)", 1001, record.idAt(first));
   s.eq("record 0's quantity", 3, record.qtyAt(first));

@@ -38,6 +38,12 @@ fn main() -> Result[i32, string] {
   let be = scratch.loadBE(2, 2);
   println("loadLE at 0 = ${le}, loadBE at 2 = ${be}");
 
+  // The raw typed loads sit one layer under the cursor: one wasm load
+  // per width over the buffer's own bytes, little-endian, the width
+  // bounds-checked — the LE pair reads as 258 where it was written, the
+  // BE pair's bytes as 513.
+  println("raw loads: U16 at 0 = ${scratch.loadU16(0)}, U16 at 2 = ${scratch.loadU16(2)}");
+
   // The container: magic RSQ1, one version byte, a u16BE record count,
   // then two records, each a u16BE length plus its payload. The writer
   // appends only, so the count is encoded first and the length-prefixed

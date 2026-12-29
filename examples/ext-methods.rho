@@ -57,6 +57,21 @@ ext[T] deque.Deque[T] {
   }
 }
 
+// The builtin types take the same block: `ext Bytes` names the platform's
+// own buffer, and the method joins its surface behind the builtin
+// vocabulary exactly as the deque's did. The concrete block carries no
+// type parameter — the buffer's element is the byte, and the walk reads
+// through the buffer's own indexed law.
+ext Bytes {
+  pub fn pairSum(self) -> i32 {
+    let mut sum = 0;
+    for i in (0..self.len() - 1).step(2) {
+      sum += self.get(i) as i32 * 256 + self.get(i + 1) as i32;
+    }
+    sum
+  }
+}
+
 // The entry's board line: kind over grams, the renderer the report
 // takes.
 fn itemLine(item: Item) -> string {
@@ -97,4 +112,11 @@ fn main() {
   })} — heaviest word ${names.heaviest(fn(s: string) -> i32 {
     s.len()
   }).unwrapOr("?")}");
+
+  // And the Bytes block dispatches on the platform's own buffer: the
+  // word's bytes read as big-endian pairs — 104 97, 110 100, 108 101,
+  // the letters of "ha", "nd", "le" — and the pair sum is 82730.
+  let word = "handle";
+  let tag = word.intoBytes();
+  println("pairSum of '${word}' bytes: ${tag.pairSum()}");
 }
