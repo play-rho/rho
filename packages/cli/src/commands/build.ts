@@ -809,14 +809,14 @@ export async function runBuild({ args, cmd }: CommandContext): Promise<void> {
   validateBuiltModule(output, wasm);
   if (componentBuild) {
     // The component face's post-compile steps, in order: the import check
-    // (this item's world is self-contained — the WASI import face is the
-    // backlog's own item), the world generation (the omissions print as
+    // (this item's world is self-contained — the WASI import face is not
+    // part of this face), the world generation (the omissions print as
     // notes, the build still lands), the offline embed, then the pair
     // write — the component at the output path, the world beside it.
     // The module's REAL import list (the wasm import section — the ABI
     // section's own record does not carry the wasi plumbing), the law the
     // embed enforces one step later anyway: this refusal names the import
-    // and the item law instead of the tool's report.
+    // and the face's law instead of the tool's report.
     // The static introspection reads the module's real import list (the
     // lib's typing omits it; the cast names the standard shape).
     const wasmModule = new WebAssembly.Module(wasm.buffer as ArrayBuffer);
@@ -831,7 +831,7 @@ export async function runBuild({ args, cmd }: CommandContext): Promise<void> {
       console.error(
         `error: the component face carries no imports — the module needs ${neededImports.length}` +
           ` (${names}${neededImports.length > 4 ? ", ..." : ""});` +
-          ` the WASI import face is the backlog's own item — drop the import from the module, or build it as a plain module`,
+          ` the component face is for I/O-free code — drop the import from the module, or build it as a plain WASI module ('rho build -o <out>.wasm') and drive it through WASI`,
       );
       process.exit(1);
     }
