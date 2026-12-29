@@ -511,8 +511,12 @@ describe("set-value reposition: the measured size pin", () => {
     // ride the plain `div_s`. 5834 grew to 5974 under the structured-SSA
     // pipeline's spelling (+140: the set-fill loop's condition, step and
     // carrier rows re-spelled — the reposition itself still lands, the
-    // value pins above hold it).
-    assert.equal(wasm.length, 5974);
+    // value pins above hold it). The escape pass's carrier hand-off chain
+    // then shaved 28 (5974 → 5946): the fill and get loops' receiver
+    // hand-offs register as whole-value moves — the head stores delete,
+    // the bindings expand into per-slot copies, and seven per-access
+    // chain links leave, the pin's own ~4-bytes-per-link arithmetic.
+    assert.equal(wasm.length, 5946);
   });
 });
 

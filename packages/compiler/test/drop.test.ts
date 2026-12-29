@@ -721,7 +721,14 @@ describe("drop hooks: the byte-identity law", () => {
   // (structs 6906 → 6910, weak 5465 → 5469) and +22 to strings (9065 →
   // 9087, whose string branch rides the walk's re-spelled tail); trivial
   // holds byte-for-byte — the mover is the walk, not the prologue. Hashes
-  // recomputed on the composite with that mover named.
+  // recomputed on the composite with that mover named. The hoist alias
+  // judge's widening (the fresh-birth chase's copy hops and the alias
+  // keys' type conjunct) is the current mover: strings +20 (9087 → 9107,
+  // whose keys loop's map reads now carry the hoisted header words the
+  // judge no longer poisons — the loop's accumulator roots at a static
+  // string and the alias keys keep it off the map receivers); trivial,
+  // structs and weak hold (no qualifying loop shape). Hash recomputed on
+  // the composite with that mover named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "d4131ba933163931b17f0ac8bc88f0bf56e2d14a3a046564c22d126e633446db" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
@@ -771,7 +778,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 9087, sha256: "d8d70c35cdd218d6f5c6ddf5f0836ce3b4568370381d9b1ab6eee328cd08eb51" },
+`, bytes: 9107, sha256: "bc376cc37348e038bbcd3d247f3baee7e326fbc614b0c7718d624c766ab0187c" },
   ];
 
   for (const pin of PINS) {

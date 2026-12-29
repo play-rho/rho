@@ -817,6 +817,7 @@ function promoteFunc(fn: IrFunc): void {
     // whole-value source (a storeLocal/declareLocal source is rc-insert's
     // move spelling; anything else leaves the map empty).
     const mentionCount = new Map<number, number>();
+    const mentionInstrs = new Map<number, IrInstr[]>();
     const bindingAsSource = new Map<number, { instr: IrInstr; target: number }>();
     for (const list of lists) {
       for (const instr of list) {
@@ -825,6 +826,11 @@ function promoteFunc(fn: IrFunc): void {
         if (instr.k === "declareLocal" && instr.init === undefined) continue;
         for (const local of mentionedLocals(instr)) {
           mentionCount.set(local, (mentionCount.get(local) ?? 0) + 1);
+          {
+            const all = mentionInstrs.get(local);
+            if (all === undefined) mentionInstrs.set(local, [instr]);
+            else all.push(instr);
+          }
           if (instr.k === "storeLocal" && instr.src === local) {
             bindingAsSource.set(local, { instr, target: instr.dst });
           } else if (instr.k === "declareLocal" && instr.init === local) {
@@ -842,6 +848,31 @@ function promoteFunc(fn: IrFunc): void {
         if (temp === head.src) continue;
         if ((writeCounts.get(temp) ?? 0) !== 1) continue; // write-once hand-off only
         if ((mentionCount.get(temp) ?? 0) !== 2) continue; // the head + one binding
+        // The source dies at the head: every mention of the source is its
+        // own homing declare or the head store itself. A surviving source
+        // (the two-argument call that reads the receiver again after the
+        // hand-off) keeps a later slot read that a consumed binding would
+        // strand — and when the budget's live gate refuses the move, the
+        // head store keeps rc-insert's consuming move spelling while the
+        // judge's walk already excused it, so the verifier reads the later
+        // slot load as use-after-move (E0900). The homing declare rides
+        // before the head on every path, so both live paths are sound:
+        // deleted, nothing reads the source again; kept, the consuming
+        // store pairs with a dead source exactly as the temp move's own
+        // refusal always has.
+        {
+          const srcMentions = mentionInstrs.get(head.src);
+          let survives = false;
+          if (srcMentions !== undefined) {
+            for (const m of srcMentions) {
+              if (m === head) continue;
+              if (m.k === "declareLocal" && m.local === head.src) continue;
+              survives = true;
+              break;
+            }
+          }
+          if (survives) continue;
+        }
         const chained = bindingAsSource.get(temp);
         if (chained === undefined || chained.instr === head) continue;
         const target = chained.target;
