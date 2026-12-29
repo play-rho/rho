@@ -1031,12 +1031,16 @@ describe("--inline-max-bytes: the small module's self-contained glue", () => {
  */
 describe("rho build --vectorize-report", () => {
   /**
-   * A guarded f32 reduction: the checked-wrapper shape whose length guard
-   * proves the second receiver in range, so the loop fires with one guard
-   * discharged — the only spelling whose line carries all four fields
-   * (width, family, shape, guards). The span offset is a byte offset into
-   * THIS source text; the pin holds it against the text below, byte for
-   * byte.
+   * A guarded f32 reduction: the checked-wrapper shape. Under the
+   * structured-SSA vectorizer (the pipeline's one vectorizer step since
+   * the flip) the early-return length guard is no longer scanned for a
+   * discharge — the range law hoists its per-receiver `i + step <= len(w)`
+   * conjunct instead, so the remark carries three fields (width, family,
+   * shape) and no `guards=N` suffix; the guard itself still runs whole
+   * before the loop (trap parity, pinned compiler-side in vec-guard.test.ts,
+   * which pins the discharge field's retirement the same way). The span
+   * offset is a byte offset into THIS source text; the pin holds it
+   * against the text below, byte for byte.
    */
   const DOT = `fn dot(a: Array[f32], w: Array[f32]) -> f32 {
   let n = a.len();
@@ -1093,7 +1097,7 @@ fn main() -> i32 { 0 }
       assert.match(lines[0], /^wrote .*dot\.wasm \(\d+ bytes\)$/);
       assert.equal(
         lines[1],
-        `vec dot @179 vectorized width=4 family="f32x4 f32x4_mul" shape=reduce guards=1`,
+        `vec dot @179 vectorized width=4 family="f32x4 f32x4_mul" shape=reduce`,
         `the vectorized line is exact: ${JSON.stringify(lines[1])}`,
       );
       assert.match(lines[2], PANIC_HOOK_LINE);
@@ -1143,7 +1147,7 @@ fn main() -> i32 { 0 }
       const byKey = rhoIn(project, "build");
       assert.equal(byKey.status, 0, byKey.stderr);
       assert.ok(
-        byKey.stdout.includes(`vec dot @179 vectorized width=4 family="f32x4 f32x4_mul" shape=reduce guards=1`),
+        byKey.stdout.includes(`vec dot @179 vectorized width=4 family="f32x4 f32x4_mul" shape=reduce`),
         `the key's build prints the report: ${JSON.stringify(byKey.stdout)}`,
       );
       const byFlag = rhoIn(project, "build", "--vectorize-report");
