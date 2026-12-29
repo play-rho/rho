@@ -400,7 +400,11 @@ the reversed walk; `r.len()` the visit count.
   collection method or the dense-array bracket that serves; on a type with
   `impl Index`, a bracket component that is a range value resolves through the
   overloads and answers what the overload declares (for the dense array, a
-  view — stepped, reversed and inclusive included).
+  view — stepped, reversed and inclusive included). A comma list of such
+  components (`g[a..b, c..d]`) is the list the overload's `Array[Range]`
+  parameter declares: the components are the array value's elements, the
+  same argument the method spelling's literal reaches the overload through;
+  a bracket list on a builtin keeps the one-index law.
 - **`for`.** `for x in r` accepts a range value as its iterable — the value
   walks through the same iterator shape any collection impl serves, allocating
   nothing — and a range pattern keeps its meaning. A computed range with an

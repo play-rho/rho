@@ -411,6 +411,7 @@ export function checkModule(
     trapRaises: checker.trapRaises,
     indexSites: checker.indexSites,
     userIndexCalls: checker.userIndexCalls,
+    userSliceIndexCalls: checker.userSliceIndexCalls,
     userIndexAssignCalls: checker.userIndexAssignCalls,
     castCalls: checker.castCalls,
     dynamicAsCasts: checker.dynamicAsCasts,

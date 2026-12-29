@@ -614,6 +614,18 @@ export class Checker {
    */
   readonly userIndexCalls = new Map<IndexExpr, CallExpr>();
   /**
+   * The bracket range spellings that resolved to an `Index` impl's `get`
+   * overload — the Slice-position law's overload reading: `g[a..b]` (the
+   * two-bound spelling on a type whose bracket answers a range value) and
+   * the multi-axis list `g[a..b, c..d]`. Each entry is the synthesized
+   * method call the lowerer lowers exactly as the written `get` call — the
+   * single spelling's argument is the RangeExpr the bounds spell, the
+   * list's is the `Array[Range]` value the components spell (the same
+   * argument shape the method spelling's literal reaches the overload
+   * through). Keyed by the SliceExpr / IndexExpr node the source wrote.
+   */
+  readonly userSliceIndexCalls = new Map<SliceExpr, CallExpr>();
+  /**
    * The range walk's own functions (`Range__next`, the synthesized iterator
    * pull the record's range law provides): every lowering site that pulls
    * one emits the walk-entry invariant check first (both endpoints set, the
