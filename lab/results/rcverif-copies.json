@@ -1,0 +1,357 @@
+{
+  "date": "2026-12-29",
+  "record": "rcverif-copies — the RcVerifier's branch folds copied their slot-state snapshots three times over and rebound copies back over identical content (the `if`/`switch` heads and the ifThen/switchArm folds); the cure walks the branches against this.state itself, hands the read-only entry snapshot through, and moves the entry restores into the one branch whose answer reads the state — every fold's final map contents are the old form's, the modules come out sha256-identical, and the verifier's fold (the compile-side profile's top non-boundary self-time site: 5.41% of a mathpaper compile, 5.23% of kernels-into, plus rebind and the copy-driven GC) loses the dead copies",
+  "base": {
+    "rev": "988d2a0e4",
+    "note": "master at the lane's branch point; old side = git show 988d2a0e4:packages/compiler/src/rc.ts through the overlay tsc build (lab/.rcverif-old)"
+  },
+  "method": {
+    "rounds": 7,
+    "interleaved": "order rotated per round, calibrationReading() between rounds, min per side",
+    "legs": "verify = the verifier alone on a fixed post-insert IR; pipeline = the shipped phase sequence end to end with the rcverify step calling one side (round 0 untimed warm-up)",
+    "identity_gate": "old vs new diagnostics deep-equal on every entry before any timing; wasm sha256 per entry in identity, asserted equal to the recorded base-build hashes (BASE_WASM_SHA256)",
+    "profiles_cited": "lab/results/perf2-profiles.json (the --cpu-prof sweep that named the site; raw captures in the gitignored lab/profiles/perf2)"
+  },
+  "machine": {
+    "cores": 12,
+    "loadavg_start": [
+      4.78,
+      6.89,
+      8.59
+    ],
+    "loadavg_end": [
+      5.02,
+      6.74,
+      8.48
+    ],
+    "calibration": [
+      {
+        "verdict": "healthy",
+        "observedMs": 8.06,
+        "ratio": 1.007
+      },
+      {
+        "verdict": "healthy",
+        "observedMs": 8.36,
+        "ratio": 1.045
+      },
+      {
+        "verdict": "healthy",
+        "observedMs": 8.06,
+        "ratio": 1.008
+      },
+      {
+        "verdict": "healthy",
+        "observedMs": 8.32,
+        "ratio": 1.04
+      },
+      {
+        "verdict": "healthy",
+        "observedMs": 8.16,
+        "ratio": 1.02
+      },
+      {
+        "verdict": "healthy",
+        "observedMs": 7.98,
+        "ratio": 0.998
+      },
+      {
+        "verdict": "healthy",
+        "observedMs": 8.36,
+        "ratio": 1.045
+      }
+    ]
+  },
+  "identity": {
+    "kernels-conv": {
+      "diagnostics_equal": true,
+      "ok": true,
+      "wasm_sha256": "dc11775cb5049d08",
+      "matches_base": true
+    },
+    "kernels-into": {
+      "diagnostics_equal": true,
+      "ok": true,
+      "wasm_sha256": "0b3aa8d7374a9c7c",
+      "matches_base": true
+    },
+    "mathpaper": {
+      "diagnostics_equal": true,
+      "ok": true,
+      "wasm_sha256": "9803bec33f102ae9",
+      "matches_base": true
+    },
+    "nn-train": {
+      "diagnostics_equal": true,
+      "ok": true,
+      "wasm_sha256": "40cdc611eea4f965",
+      "matches_base": true
+    },
+    "imgkit": {
+      "diagnostics_equal": true,
+      "ok": true,
+      "wasm_sha256": "04c60790c69251ed",
+      "matches_base": true
+    },
+    "match-5000": {
+      "diagnostics_equal": true,
+      "ok": true,
+      "wasm_sha256": "a2822edf486c77fe",
+      "matches_base": true
+    }
+  },
+  "rows": {
+    "kernels-conv": {
+      "verify_old_min_ms": 24.89,
+      "verify_new_min_ms": 13.57,
+      "verify_ratio_new_over_old": 0.545,
+      "verify_old_all": [
+        27.9,
+        25.4,
+        25.4,
+        26.6,
+        27.4,
+        25.6,
+        24.9
+      ],
+      "verify_new_all": [
+        32.1,
+        16.4,
+        15.2,
+        15.8,
+        13.9,
+        13.6,
+        13.6
+      ],
+      "pipeline_old_min_ms": 265.1,
+      "pipeline_new_min_ms": 258.2,
+      "pipeline_ratio_new_over_old": 0.974,
+      "pipeline_old_all": [
+        310,
+        304,
+        281,
+        374,
+        283,
+        265
+      ],
+      "pipeline_new_all": [
+        305,
+        280,
+        260,
+        298,
+        280,
+        258
+      ]
+    },
+    "kernels-into": {
+      "verify_old_min_ms": 105.08,
+      "verify_new_min_ms": 54.18,
+      "verify_ratio_new_over_old": 0.516,
+      "verify_old_all": [
+        111.2,
+        112.6,
+        108,
+        105.1,
+        105.3,
+        109.6,
+        110.7
+      ],
+      "verify_new_all": [
+        58,
+        65.5,
+        58.8,
+        68.5,
+        54.2,
+        57.3,
+        55.3
+      ],
+      "pipeline_old_min_ms": 479,
+      "pipeline_new_min_ms": 432.9,
+      "pipeline_ratio_new_over_old": 0.904,
+      "pipeline_old_all": [
+        493,
+        486,
+        482,
+        479,
+        482,
+        479
+      ],
+      "pipeline_new_all": [
+        503,
+        600,
+        449,
+        436,
+        433,
+        529
+      ]
+    },
+    "mathpaper": {
+      "verify_old_min_ms": 30.17,
+      "verify_new_min_ms": 17.73,
+      "verify_ratio_new_over_old": 0.588,
+      "verify_old_all": [
+        46,
+        38.9,
+        33,
+        30.2,
+        30.6,
+        31.1,
+        31.6
+      ],
+      "verify_new_all": [
+        19.8,
+        20.8,
+        19.6,
+        17.8,
+        17.8,
+        17.7,
+        17.7
+      ],
+      "pipeline_old_min_ms": 178.7,
+      "pipeline_new_min_ms": 162,
+      "pipeline_ratio_new_over_old": 0.906,
+      "pipeline_old_all": [
+        192,
+        185,
+        179,
+        190,
+        200,
+        179
+      ],
+      "pipeline_new_all": [
+        177,
+        162,
+        162,
+        170,
+        165,
+        165
+      ]
+    },
+    "nn-train": {
+      "verify_old_min_ms": 8.44,
+      "verify_new_min_ms": 5.76,
+      "verify_ratio_new_over_old": 0.683,
+      "verify_old_all": [
+        10.3,
+        8.4,
+        8.5,
+        8.7,
+        8.8,
+        8.7,
+        9.3
+      ],
+      "verify_new_all": [
+        7.9,
+        6.4,
+        6.4,
+        5.8,
+        6.2,
+        6.1,
+        5.8
+      ],
+      "pipeline_old_min_ms": 160.3,
+      "pipeline_new_min_ms": 158.6,
+      "pipeline_ratio_new_over_old": 0.989,
+      "pipeline_old_all": [
+        217,
+        191,
+        169,
+        167,
+        172,
+        160
+      ],
+      "pipeline_new_all": [
+        222,
+        175,
+        168,
+        167,
+        167,
+        159
+      ]
+    },
+    "imgkit": {
+      "verify_old_min_ms": 17.99,
+      "verify_new_min_ms": 11.31,
+      "verify_ratio_new_over_old": 0.629,
+      "verify_old_all": [
+        21.1,
+        18.8,
+        20.2,
+        18.7,
+        18,
+        30.7,
+        21.5
+      ],
+      "verify_new_all": [
+        14.1,
+        17.5,
+        16.2,
+        13.4,
+        12.3,
+        12.1,
+        11.3
+      ],
+      "pipeline_old_min_ms": 304.3,
+      "pipeline_new_min_ms": 309.5,
+      "pipeline_ratio_new_over_old": 1.017,
+      "pipeline_old_all": [
+        342,
+        359,
+        327,
+        304,
+        347,
+        323
+      ],
+      "pipeline_new_all": [
+        358,
+        326,
+        310,
+        397,
+        346,
+        313
+      ]
+    },
+    "match-5000": {
+      "verify_old_min_ms": 7.41,
+      "verify_new_min_ms": 4.51,
+      "verify_ratio_new_over_old": 0.608,
+      "verify_old_all": [
+        9.1,
+        7.4,
+        8.2,
+        8.1,
+        8.1,
+        8.4,
+        10.3
+      ],
+      "verify_new_all": [
+        4.5,
+        4.7,
+        4.5,
+        4.7,
+        7.7,
+        7.7,
+        9.4
+      ],
+      "pipeline_old_min_ms": 250.4,
+      "pipeline_new_min_ms": 225.8,
+      "pipeline_ratio_new_over_old": 0.902,
+      "pipeline_old_all": [
+        251,
+        250,
+        298,
+        265,
+        359,
+        320
+      ],
+      "pipeline_new_all": [
+        263,
+        226,
+        358,
+        255,
+        234,
+        270
+      ]
+    }
+  }
+}

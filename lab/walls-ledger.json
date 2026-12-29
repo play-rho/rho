@@ -3114,6 +3114,20 @@
       "harness": "node lab/factscap-curve.mjs",
       "reason": "the substrate facts gate's cost-curve record that sizes the cap move (16384 -> 131072 instructions): the bisected cliff at exactly 16385 where 16384 renames to the unchecked helper with its one-time prelude, the construction reading near-linear through 262144 instructions across the straight-line, match-heavy and env-heavy families (form 17 to 377 ms, the bounds pass at most half a second against seven-second compiles, no knee anywhere in range), the sensitivity rows and the two named platform walls (the vectorizer's own recursion depth, V8's declared-locals ceiling at instantiate) — re-taken by the harness's own command",
       "note": "row exists so the coverage law sees the file; no independent re-take"
+    },
+    {
+      "record": "rcverif-copies.json",
+      "kind": "dated-copy",
+      "harness": "node lab/rcverif-copies-ab.mjs",
+      "reason": "the RcVerifier's branch-fold copy cure's A/B record (compile-side profile lane-perf2): the fold self-time site the --cpu-prof sweep named at 5.41% of a mathpaper compile and 5.23% of kernels-into (plus rebind and the copy-driven GC share) loses the provably-dead snapshot copies — the if/switch heads' copy-then-rebind-over-identical-content, the ifThen fold's two extra copies and redundant rebind, the switchArm fold's dance — every fold's final map contents the old form's, the differential byte-identical (29/29 module hashes on the base corpus, the six-entry gate re-checked inside the harness against the recorded base hashes), the verifier leg reading 0.52-0.71x across three agreeing runs and the whole-pipeline leg 0.90-0.99x (kernels-into the steadiest at 0.892/0.904/0.907; imgkit oscillating around parity at 0.968/1.017/1.023 — its verifier share is the smallest), interleaved min-of-7 with calibration healthy throughout — re-taken by the harness's own command",
+      "note": "row exists so the coverage law sees the file; no independent re-take"
+    },
+    {
+      "record": "perf2-profiles.json",
+      "kind": "dated-copy",
+      "harness": "node lab/perf2-profiles-summary.mjs",
+      "reason": "the lane-perf2 profile sweep's summarized evidence: six compile shapes' self-time trees (the top non-boundary site the RcVerifier's fold, the boundary facts.ts sites paramWritesFixed/throughWriteScan reported not edited, the form.js PEnv machinery and the 6-11% GC share named) and four committed-shape compute kernels' host-vs-wasm buckets (83.1-94.6% wasm, host shim <=0.22%, no JS-side copy/convert/allocation wall; the json kernel's in-module rho_drop at 31.2% the one runtime finding worth a lane of its own) — raw captures live in the gitignored lab/profiles/perf2, re-taken by the drivers' own commands (lab/perf2-compile-prof.mjs, lab/perf2-run-prof.mjs)",
+      "note": "row exists so the coverage law sees the file; no independent re-take"
     }
   ]
 }

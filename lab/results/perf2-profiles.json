@@ -1,0 +1,1371 @@
+{
+  "date": "2026-12-29",
+  "record": "perf2-profiles — the compile-side and runtime-side --cpu-prof sweep on master 988d2a0e4: six compile shapes profile the shipped pipeline's self-time tree (the RcVerifier's branch-fold resumeChild the top non-boundary site at 5.41/5.23%, the boundary facts.ts sites paramWritesFixed/throughWriteScan at 5.03/4.15% on imgkit, the form.js PEnv machinery and the VM's GC 6-11% beside them), and four committed-shape compute kernels profile wasm-bound (83.1-94.6% of self time in wasm frames, the host shim's fd_write <=0.22%, no JS-side copy/convert/allocation wall anywhere)",
+  "method": {
+    "captures": "node --cpu-prof under the memory-bounded runner (4096/8192 MiB named in advance, one run at a time), raw captures in lab/profiles/perf2 (gitignored), self time = per-sample timeDeltas accumulated per node",
+    "compile_driver": "lab/perf2-compile-prof.mjs (the shipped compile()/compileProject() entry point, one program per process)",
+    "run_driver": "lab/perf2-run-prof.mjs (compile once, instantiate through the house WASI shim, main() called to a ~6 s execution window; the profile window includes the one-time compile+instantiate)",
+    "compile_corpus": {
+      "match-5000": "5000-arm lowered match in a counting loop (the stack-safety generator's shape)",
+      "kernels-conv": "tests/kernels/conv.test.rho — @rho-libs/kernels' conv stack + std/test (SIMD-heavy)",
+      "kernels-into": "tests/kernels/into.test.rho — the wide generic into/matmul/broadcast surface",
+      "mathpaper": "showcase/mathpaper — match-heavy multi-module project",
+      "nn-train": "examples/nn-train.rho — nn/nn deep-inline numerics",
+      "imgkit": "showcase/imgkit — the compspeed corpus's heaviest project wall"
+    },
+    "run_kernels": {
+      "fft": "65536-point f64 radix-2 FFT, 611 calls x ~3.1 ms",
+      "resize": "1024x1024 -> 256x256 RGBA8 box+bilinear, 279 calls x ~13 ms",
+      "json": "~1 MiB generated document through std/json + walk, 87 calls x ~45 ms",
+      "nndot-simd": "i16x8-lane dot over 65536-element Bytes windows, 4663 calls x ~0.2 ms"
+    },
+    "load": "the machine rode concurrent lanes (1-min load average 5-9 across the session; every absolute is provisional, the shares are within-profile)"
+  },
+  "machine": {
+    "cores": 12
+  },
+  "compile": {
+    "match-5000": {
+      "total_ms": 7831.7,
+      "top_self": [
+        {
+          "site": "(garbage collector) @ (vm):0",
+          "self_ms": 829.9,
+          "self_pct": 10.6
+        },
+        {
+          "site": "trieSet @ src/oir/form.js:199",
+          "self_ms": 329,
+          "self_pct": 4.2
+        },
+        {
+          "site": "seal @ src/oir/form.js:1751",
+          "self_ms": 281.3,
+          "self_pct": 3.59
+        },
+        {
+          "site": "computeDominance @ src/oir/form.js:2156",
+          "self_ms": 245.9,
+          "self_pct": 3.14
+        },
+        {
+          "site": "entriesSince @ src/oir/form.js:321",
+          "self_ms": 233.4,
+          "self_pct": 2.98
+        },
+        {
+          "site": "planFunc @ src/wasm/emit/plan.js:274",
+          "self_ms": 229.5,
+          "self_pct": 2.93
+        },
+        {
+          "site": "emitWasm @ src/wasm/emit/module.js:57",
+          "self_ms": 227.6,
+          "self_pct": 2.91
+        },
+        {
+          "site": "walkInstrs @ src/irwalk.js:46",
+          "self_ms": 224.6,
+          "self_pct": 2.87
+        },
+        {
+          "site": "runAfter @ src/oir/form.js:853",
+          "self_ms": 188.1,
+          "self_pct": 2.4
+        },
+        {
+          "site": "run @ src/oir/form.js:766",
+          "self_ms": 181.8,
+          "self_pct": 2.32
+        },
+        {
+          "site": "leaf @ src/oir/form.js:1079",
+          "self_ms": 178.5,
+          "self_pct": 2.28
+        },
+        {
+          "site": "foldAndGvn @ src/oir/fold.js:1050",
+          "self_ms": 127.8,
+          "self_pct": 1.63
+        }
+      ],
+      "files": [
+        {
+          "file": "src/oir/form.js",
+          "self_ms": 2421,
+          "self_pct": 30.91
+        },
+        {
+          "file": "(vm)",
+          "self_ms": 961.9,
+          "self_pct": 12.28
+        },
+        {
+          "file": "src/rc.js",
+          "self_ms": 334,
+          "self_pct": 4.26
+        },
+        {
+          "file": "src/irwalk.js",
+          "self_ms": 328,
+          "self_pct": 4.19
+        },
+        {
+          "file": "src/wasm/emit/plan.js",
+          "self_ms": 298.7,
+          "self_pct": 3.81
+        },
+        {
+          "file": "src/oir/legalize.js",
+          "self_ms": 286.8,
+          "self_pct": 3.66
+        },
+        {
+          "file": "src/devirt-inter.js",
+          "self_ms": 269.3,
+          "self_pct": 3.44
+        },
+        {
+          "file": "src/wasm/emit/module.js",
+          "self_ms": 261.4,
+          "self_pct": 3.34
+        }
+      ],
+      "buckets": {
+        "wasm": 0,
+        "vmGc": 12.28,
+        "nodeInternal": 0.94,
+        "compiler": 86.78,
+        "hostShim": 0,
+        "labDriver": 0
+      }
+    },
+    "kernels-conv": {
+      "total_ms": 4192.6,
+      "top_self": [
+        {
+          "site": "(garbage collector) @ (vm):0",
+          "self_ms": 285.9,
+          "self_pct": 6.82
+        },
+        {
+          "site": "runAfter @ src/oir/form.js:853",
+          "self_ms": 144.1,
+          "self_pct": 3.44
+        },
+        {
+          "site": "trieSet @ src/oir/form.js:199",
+          "self_ms": 118.5,
+          "self_pct": 2.83
+        },
+        {
+          "site": "leaf @ src/oir/form.js:1079",
+          "self_ms": 109.7,
+          "self_pct": 2.62
+        },
+        {
+          "site": "inlineOnePass @ src/inline.js:1114",
+          "self_ms": 89.2,
+          "self_pct": 2.13
+        },
+        {
+          "site": "seal @ src/oir/form.js:1751",
+          "self_ms": 87.3,
+          "self_pct": 2.08
+        },
+        {
+          "site": "resumeChild @ src/rc.js:2629",
+          "self_ms": 82.9,
+          "self_pct": 1.98
+        },
+        {
+          "site": "entriesSince @ src/oir/form.js:321",
+          "self_ms": 72.1,
+          "self_pct": 1.72
+        },
+        {
+          "site": "lowerToOir @ src/oir/form.js:2085",
+          "self_ms": 63.8,
+          "self_pct": 1.52
+        },
+        {
+          "site": "visit @ src/await-hoist.js:40",
+          "self_ms": 61.3,
+          "self_pct": 1.46
+        },
+        {
+          "site": "walk @ src/rc.js:2160",
+          "self_ms": 61.1,
+          "self_pct": 1.46
+        },
+        {
+          "site": "run @ src/oir/form.js:766",
+          "self_ms": 60.9,
+          "self_pct": 1.45
+        }
+      ],
+      "files": [
+        {
+          "file": "src/oir/form.js",
+          "self_ms": 1100.6,
+          "self_pct": 26.25
+        },
+        {
+          "file": "src/rc.js",
+          "self_ms": 371.7,
+          "self_pct": 8.86
+        },
+        {
+          "file": "(vm)",
+          "self_ms": 370.6,
+          "self_pct": 8.84
+        },
+        {
+          "file": "src/inline.js",
+          "self_ms": 295.8,
+          "self_pct": 7.06
+        },
+        {
+          "file": "src/oir/facts.js",
+          "self_ms": 183.7,
+          "self_pct": 4.38
+        },
+        {
+          "file": "src/devirt-inter.js",
+          "self_ms": 178.2,
+          "self_pct": 4.25
+        },
+        {
+          "file": "src/oir/fold.js",
+          "self_ms": 133.6,
+          "self_pct": 3.19
+        },
+        {
+          "file": "src/devirt.js",
+          "self_ms": 93.1,
+          "self_pct": 2.22
+        }
+      ],
+      "buckets": {
+        "wasm": 0,
+        "vmGc": 8.85,
+        "nodeInternal": 1.91,
+        "compiler": 89.19,
+        "hostShim": 0,
+        "labDriver": 0.05
+      }
+    },
+    "kernels-into": {
+      "total_ms": 6992.8,
+      "top_self": [
+        {
+          "site": "(garbage collector) @ (vm):0",
+          "self_ms": 631.1,
+          "self_pct": 9.03
+        },
+        {
+          "site": "resumeChild @ src/rc.js:2629",
+          "self_ms": 365.7,
+          "self_pct": 5.23
+        },
+        {
+          "site": "runAfter @ src/oir/form.js:853",
+          "self_ms": 270.2,
+          "self_pct": 3.86
+        },
+        {
+          "site": "walk @ src/rc.js:2160",
+          "self_ms": 196.2,
+          "self_pct": 2.81
+        },
+        {
+          "site": "rebind @ src/rc.js:2856",
+          "self_ms": 179.5,
+          "self_pct": 2.57
+        },
+        {
+          "site": "trieSet @ src/oir/form.js:199",
+          "self_ms": 177.8,
+          "self_pct": 2.54
+        },
+        {
+          "site": "seal @ src/oir/form.js:1751",
+          "self_ms": 172.4,
+          "self_pct": 2.47
+        },
+        {
+          "site": "leaf @ src/oir/form.js:1079",
+          "self_ms": 166,
+          "self_pct": 2.37
+        },
+        {
+          "site": "cloneState @ src/rc.js:200",
+          "self_ms": 152,
+          "self_pct": 2.17
+        },
+        {
+          "site": "computeDominance @ src/oir/form.js:2156",
+          "self_ms": 117.6,
+          "self_pct": 1.68
+        },
+        {
+          "site": "planFunc @ src/wasm/emit/plan.js:274",
+          "self_ms": 109.8,
+          "self_pct": 1.57
+        },
+        {
+          "site": "(program) @ (vm):0",
+          "self_ms": 104.4,
+          "self_pct": 1.49
+        }
+      ],
+      "files": [
+        {
+          "file": "src/oir/form.js",
+          "self_ms": 1703.7,
+          "self_pct": 24.36
+        },
+        {
+          "file": "src/rc.js",
+          "self_ms": 1246.9,
+          "self_pct": 17.83
+        },
+        {
+          "file": "(vm)",
+          "self_ms": 759.8,
+          "self_pct": 10.87
+        },
+        {
+          "file": "src/inline.js",
+          "self_ms": 413.7,
+          "self_pct": 5.92
+        },
+        {
+          "file": "src/devirt-inter.js",
+          "self_ms": 199.2,
+          "self_pct": 2.85
+        },
+        {
+          "file": "src/oir/fold.js",
+          "self_ms": 176.3,
+          "self_pct": 2.52
+        },
+        {
+          "file": "src/wasm/emit/plan.js",
+          "self_ms": 159.4,
+          "self_pct": 2.28
+        },
+        {
+          "file": "src/oir/legalize.js",
+          "self_ms": 150.3,
+          "self_pct": 2.15
+        }
+      ],
+      "buckets": {
+        "wasm": 0,
+        "vmGc": 10.88,
+        "nodeInternal": 1.05,
+        "compiler": 88.04,
+        "hostShim": 0,
+        "labDriver": 0.03
+      }
+    },
+    "mathpaper": {
+      "total_ms": 4672.6,
+      "top_self": [
+        {
+          "site": "(garbage collector) @ (vm):0",
+          "self_ms": 391.8,
+          "self_pct": 8.39
+        },
+        {
+          "site": "resumeChild @ src/rc.js:2629",
+          "self_ms": 252.8,
+          "self_pct": 5.41
+        },
+        {
+          "site": "throughWriteScan @ src/oir/facts.js:686",
+          "self_ms": 170.8,
+          "self_pct": 3.65
+        },
+        {
+          "site": "paramWritesFixed @ src/oir/facts.js:811",
+          "self_ms": 155.8,
+          "self_pct": 3.34
+        },
+        {
+          "site": "walk @ src/rc.js:2160",
+          "self_ms": 128.5,
+          "self_pct": 2.75
+        },
+        {
+          "site": "runAfter @ src/oir/form.js:853",
+          "self_ms": 107.1,
+          "self_pct": 2.29
+        },
+        {
+          "site": "seal @ src/oir/form.js:1751",
+          "self_ms": 105.3,
+          "self_pct": 2.25
+        },
+        {
+          "site": "resumeChild @ src/rc.js:1907",
+          "self_ms": 85.8,
+          "self_pct": 1.84
+        },
+        {
+          "site": "leaf @ src/oir/form.js:1079",
+          "self_ms": 79.9,
+          "self_pct": 1.71
+        },
+        {
+          "site": "inlineOnePass @ src/inline.js:1114",
+          "self_ms": 73.4,
+          "self_pct": 1.57
+        },
+        {
+          "site": "rebind @ src/rc.js:2856",
+          "self_ms": 70.1,
+          "self_pct": 1.5
+        },
+        {
+          "site": "entriesSince @ src/oir/form.js:321",
+          "self_ms": 68,
+          "self_pct": 1.45
+        }
+      ],
+      "files": [
+        {
+          "file": "src/oir/form.js",
+          "self_ms": 910,
+          "self_pct": 19.48
+        },
+        {
+          "file": "src/rc.js",
+          "self_ms": 826.1,
+          "self_pct": 17.68
+        },
+        {
+          "file": "src/oir/facts.js",
+          "self_ms": 475.4,
+          "self_pct": 10.18
+        },
+        {
+          "file": "(vm)",
+          "self_ms": 466.4,
+          "self_pct": 9.98
+        },
+        {
+          "file": "src/inline.js",
+          "self_ms": 245.3,
+          "self_pct": 5.25
+        },
+        {
+          "file": "src/devirt-inter.js",
+          "self_ms": 137.8,
+          "self_pct": 2.95
+        },
+        {
+          "file": "src/oir/fold.js",
+          "self_ms": 126.6,
+          "self_pct": 2.71
+        },
+        {
+          "file": "src/oir/legalize.js",
+          "self_ms": 124.6,
+          "self_pct": 2.67
+        }
+      ],
+      "buckets": {
+        "wasm": 0,
+        "vmGc": 10.14,
+        "nodeInternal": 1.46,
+        "compiler": 88.4,
+        "hostShim": 0,
+        "labDriver": 0
+      }
+    },
+    "nn-train": {
+      "total_ms": 4251.2,
+      "top_self": [
+        {
+          "site": "(garbage collector) @ (vm):0",
+          "self_ms": 255.9,
+          "self_pct": 6.02
+        },
+        {
+          "site": "paramWritesFixed @ src/oir/facts.js:811",
+          "self_ms": 134.6,
+          "self_pct": 3.17
+        },
+        {
+          "site": "runAfter @ src/oir/form.js:853",
+          "self_ms": 131.7,
+          "self_pct": 3.1
+        },
+        {
+          "site": "throughWriteScan @ src/oir/facts.js:686",
+          "self_ms": 116.7,
+          "self_pct": 2.74
+        },
+        {
+          "site": "leaf @ src/oir/form.js:1079",
+          "self_ms": 104.9,
+          "self_pct": 2.47
+        },
+        {
+          "site": "inlineOnePass @ src/inline.js:1114",
+          "self_ms": 87.6,
+          "self_pct": 2.06
+        },
+        {
+          "site": "seal @ src/oir/form.js:1751",
+          "self_ms": 84.6,
+          "self_pct": 1.99
+        },
+        {
+          "site": "run @ src/oir/form.js:766",
+          "self_ms": 77.9,
+          "self_pct": 1.83
+        },
+        {
+          "site": "trieSet @ src/oir/form.js:199",
+          "self_ms": 73.6,
+          "self_pct": 1.73
+        },
+        {
+          "site": "step @ src/devirt-inter.js:504",
+          "self_ms": 73.2,
+          "self_pct": 1.72
+        },
+        {
+          "site": "lowerToOir @ src/oir/form.js:2085",
+          "self_ms": 72.3,
+          "self_pct": 1.7
+        },
+        {
+          "site": "resumeChild @ src/rc.js:2629",
+          "self_ms": 62.9,
+          "self_pct": 1.48
+        }
+      ],
+      "files": [
+        {
+          "file": "src/oir/form.js",
+          "self_ms": 991.7,
+          "self_pct": 23.33
+        },
+        {
+          "file": "src/oir/facts.js",
+          "self_ms": 409.3,
+          "self_pct": 9.63
+        },
+        {
+          "file": "(vm)",
+          "self_ms": 334.2,
+          "self_pct": 7.86
+        },
+        {
+          "file": "src/rc.js",
+          "self_ms": 334.1,
+          "self_pct": 7.86
+        },
+        {
+          "file": "src/inline.js",
+          "self_ms": 305.6,
+          "self_pct": 7.19
+        },
+        {
+          "file": "src/devirt-inter.js",
+          "self_ms": 304.7,
+          "self_pct": 7.17
+        },
+        {
+          "file": "src/oir/legalize.js",
+          "self_ms": 111.8,
+          "self_pct": 2.63
+        },
+        {
+          "file": "src/escape.js",
+          "self_ms": 94.5,
+          "self_pct": 2.22
+        }
+      ],
+      "buckets": {
+        "wasm": 0,
+        "vmGc": 8.07,
+        "nodeInternal": 1.91,
+        "compiler": 90.03,
+        "hostShim": 0,
+        "labDriver": 0
+      }
+    },
+    "imgkit": {
+      "total_ms": 7706.4,
+      "top_self": [
+        {
+          "site": "(garbage collector) @ (vm):0",
+          "self_ms": 458.6,
+          "self_pct": 5.95
+        },
+        {
+          "site": "paramWritesFixed @ src/oir/facts.js:811",
+          "self_ms": 387.6,
+          "self_pct": 5.03
+        },
+        {
+          "site": "throughWriteScan @ src/oir/facts.js:686",
+          "self_ms": 319.5,
+          "self_pct": 4.15
+        },
+        {
+          "site": "runAfter @ src/oir/form.js:853",
+          "self_ms": 295.6,
+          "self_pct": 3.84
+        },
+        {
+          "site": "trieSet @ src/oir/form.js:199",
+          "self_ms": 183.6,
+          "self_pct": 2.38
+        },
+        {
+          "site": "run @ src/oir/form.js:766",
+          "self_ms": 154.5,
+          "self_pct": 2
+        },
+        {
+          "site": "entriesSince @ src/oir/form.js:321",
+          "self_ms": 148,
+          "self_pct": 1.92
+        },
+        {
+          "site": "seal @ src/oir/form.js:1751",
+          "self_ms": 147.7,
+          "self_pct": 1.92
+        },
+        {
+          "site": "leaf @ src/oir/form.js:1079",
+          "self_ms": 145.3,
+          "self_pct": 1.88
+        },
+        {
+          "site": "inlineOnePass @ src/inline.js:1114",
+          "self_ms": 140.1,
+          "self_pct": 1.82
+        },
+        {
+          "site": "get @ src/oir/form.js:271",
+          "self_ms": 129.8,
+          "self_pct": 1.68
+        },
+        {
+          "site": "lowerToOir @ src/oir/form.js:2085",
+          "self_ms": 114.4,
+          "self_pct": 1.48
+        }
+      ],
+      "files": [
+        {
+          "file": "src/oir/form.js",
+          "self_ms": 1960.6,
+          "self_pct": 25.44
+        },
+        {
+          "file": "src/oir/facts.js",
+          "self_ms": 1027.1,
+          "self_pct": 13.33
+        },
+        {
+          "file": "(vm)",
+          "self_ms": 614.5,
+          "self_pct": 7.97
+        },
+        {
+          "file": "src/rc.js",
+          "self_ms": 516.6,
+          "self_pct": 6.7
+        },
+        {
+          "file": "src/inline.js",
+          "self_ms": 459.8,
+          "self_pct": 5.97
+        },
+        {
+          "file": "src/devirt-inter.js",
+          "self_ms": 329.6,
+          "self_pct": 4.28
+        },
+        {
+          "file": "src/oir/fold.js",
+          "self_ms": 169.4,
+          "self_pct": 2.2
+        },
+        {
+          "file": "src/irwalk.js",
+          "self_ms": 158.1,
+          "self_pct": 2.05
+        }
+      ],
+      "buckets": {
+        "wasm": 0,
+        "vmGc": 8.13,
+        "nodeInternal": 1.17,
+        "compiler": 90.7,
+        "hostShim": 0,
+        "labDriver": 0
+      }
+    },
+    "mathpaper.after": {
+      "total_ms": 4305.7,
+      "top_self": [
+        {
+          "site": "(garbage collector) @ (vm):0",
+          "self_ms": 320.5,
+          "self_pct": 7.44
+        },
+        {
+          "site": "resumeChild @ src/rc.js:2632",
+          "self_ms": 183.1,
+          "self_pct": 4.25
+        },
+        {
+          "site": "throughWriteScan @ src/oir/facts.js:686",
+          "self_ms": 172.5,
+          "self_pct": 4.01
+        },
+        {
+          "site": "seal @ src/oir/form.js:1751",
+          "self_ms": 107.6,
+          "self_pct": 2.5
+        },
+        {
+          "site": "resumeChild @ src/rc.js:1907",
+          "self_ms": 105.6,
+          "self_pct": 2.45
+        },
+        {
+          "site": "walk @ src/rc.js:2160",
+          "self_ms": 103.9,
+          "self_pct": 2.41
+        },
+        {
+          "site": "paramWritesFixed @ src/oir/facts.js:811",
+          "self_ms": 94.7,
+          "self_pct": 2.2
+        },
+        {
+          "site": "runAfter @ src/oir/form.js:853",
+          "self_ms": 94.1,
+          "self_pct": 2.19
+        },
+        {
+          "site": "trieSet @ src/oir/form.js:199",
+          "self_ms": 89,
+          "self_pct": 2.07
+        },
+        {
+          "site": "inlineOnePass @ src/inline.js:1114",
+          "self_ms": 79.3,
+          "self_pct": 1.84
+        },
+        {
+          "site": "leaf @ src/oir/form.js:1079",
+          "self_ms": 71.1,
+          "self_pct": 1.65
+        },
+        {
+          "site": "computeDominance @ src/oir/form.js:2156",
+          "self_ms": 62.7,
+          "self_pct": 1.46
+        }
+      ],
+      "files": [
+        {
+          "file": "src/oir/form.js",
+          "self_ms": 928.9,
+          "self_pct": 21.57
+        },
+        {
+          "file": "src/rc.js",
+          "self_ms": 670,
+          "self_pct": 15.56
+        },
+        {
+          "file": "src/oir/facts.js",
+          "self_ms": 408.7,
+          "self_pct": 9.49
+        },
+        {
+          "file": "(vm)",
+          "self_ms": 399.3,
+          "self_pct": 9.27
+        },
+        {
+          "file": "src/inline.js",
+          "self_ms": 243.3,
+          "self_pct": 5.65
+        },
+        {
+          "file": "src/devirt-inter.js",
+          "self_ms": 132,
+          "self_pct": 3.06
+        },
+        {
+          "file": "src/oir/fold.js",
+          "self_ms": 102.9,
+          "self_pct": 2.39
+        },
+        {
+          "file": "src/oir/legalize.js",
+          "self_ms": 99.3,
+          "self_pct": 2.31
+        }
+      ],
+      "buckets": {
+        "wasm": 0,
+        "vmGc": 9.45,
+        "nodeInternal": 1.61,
+        "compiler": 88.94,
+        "hostShim": 0,
+        "labDriver": 0
+      }
+    },
+    "kernels-into.after": {
+      "total_ms": 6462.4,
+      "top_self": [
+        {
+          "site": "(garbage collector) @ (vm):0",
+          "self_ms": 610.5,
+          "self_pct": 9.45
+        },
+        {
+          "site": "runAfter @ src/oir/form.js:853",
+          "self_ms": 258.1,
+          "self_pct": 3.99
+        },
+        {
+          "site": "resumeChild @ src/rc.js:2632",
+          "self_ms": 242.2,
+          "self_pct": 3.75
+        },
+        {
+          "site": "trieSet @ src/oir/form.js:199",
+          "self_ms": 190,
+          "self_pct": 2.94
+        },
+        {
+          "site": "leaf @ src/oir/form.js:1079",
+          "self_ms": 163.8,
+          "self_pct": 2.53
+        },
+        {
+          "site": "seal @ src/oir/form.js:1751",
+          "self_ms": 152,
+          "self_pct": 2.35
+        },
+        {
+          "site": "planFunc @ src/wasm/emit/plan.js:274",
+          "self_ms": 144.8,
+          "self_pct": 2.24
+        },
+        {
+          "site": "cloneState @ src/rc.js:200",
+          "self_ms": 135.8,
+          "self_pct": 2.1
+        },
+        {
+          "site": "entriesSince @ src/oir/form.js:321",
+          "self_ms": 131.6,
+          "self_pct": 2.04
+        },
+        {
+          "site": "inlineOnePass @ src/inline.js:1114",
+          "self_ms": 108.4,
+          "self_pct": 1.68
+        },
+        {
+          "site": "walk @ src/rc.js:2160",
+          "self_ms": 106,
+          "self_pct": 1.64
+        },
+        {
+          "site": "walkInstrs @ src/irwalk.js:46",
+          "self_ms": 100.7,
+          "self_pct": 1.56
+        }
+      ],
+      "files": [
+        {
+          "file": "src/oir/form.js",
+          "self_ms": 1659,
+          "self_pct": 25.67
+        },
+        {
+          "file": "src/rc.js",
+          "self_ms": 881.7,
+          "self_pct": 13.64
+        },
+        {
+          "file": "(vm)",
+          "self_ms": 706.2,
+          "self_pct": 10.93
+        },
+        {
+          "file": "src/inline.js",
+          "self_ms": 389.2,
+          "self_pct": 6.02
+        },
+        {
+          "file": "src/devirt-inter.js",
+          "self_ms": 204.4,
+          "self_pct": 3.16
+        },
+        {
+          "file": "src/wasm/emit/plan.js",
+          "self_ms": 192.8,
+          "self_pct": 2.98
+        },
+        {
+          "file": "src/oir/fold.js",
+          "self_ms": 171.7,
+          "self_pct": 2.66
+        },
+        {
+          "file": "src/oir/facts.js",
+          "self_ms": 149.7,
+          "self_pct": 2.32
+        }
+      ],
+      "buckets": {
+        "wasm": 0,
+        "vmGc": 10.93,
+        "nodeInternal": 1.14,
+        "compiler": 87.93,
+        "hostShim": 0,
+        "labDriver": 0
+      }
+    }
+  },
+  "run": {
+    "fft.run": {
+      "total_ms": 2256.9,
+      "top_self": [
+        {
+          "site": "fft @ wasm://wasm/1faca1d6:1",
+          "self_ms": 1792.5,
+          "self_pct": 79.42
+        },
+        {
+          "site": "fft_checksum @ wasm://wasm/1faca1d6:1",
+          "self_ms": 119.1,
+          "self_pct": 5.28
+        },
+        {
+          "site": "fillTwiddles @ wasm://wasm/1faca1d6:1",
+          "self_ms": 94.3,
+          "self_pct": 4.18
+        },
+        {
+          "site": "compileSourceTextModule @ node:internal/modules/esm/utils:339",
+          "self_ms": 56.6,
+          "self_pct": 2.51
+        },
+        {
+          "site": "(garbage collector) @ (vm):0",
+          "self_ms": 8.8,
+          "self_pct": 0.39
+        },
+        {
+          "site": "(idle) @ (vm):0",
+          "self_ms": 8.5,
+          "self_pct": 0.38
+        },
+        {
+          "site": "open @ (vm):0",
+          "self_ms": 5.1,
+          "self_pct": 0.23
+        },
+        {
+          "site": "emitWasm @ src/wasm/emit/module.js:57",
+          "self_ms": 5,
+          "self_pct": 0.22
+        },
+        {
+          "site": "fd_write @ src/host.js:288",
+          "self_ms": 5,
+          "self_pct": 0.22
+        },
+        {
+          "site": "decode @ node:internal/encoding:498",
+          "self_ms": 5,
+          "self_pct": 0.22
+        }
+      ],
+      "files": [
+        {
+          "file": "wasm://wasm/1faca1d6",
+          "self_ms": 2007.3,
+          "self_pct": 88.94
+        },
+        {
+          "file": "node:internal/modules/esm/utils",
+          "self_ms": 56.6,
+          "self_pct": 2.51
+        },
+        {
+          "file": "(vm)",
+          "self_ms": 39.1,
+          "self_pct": 1.73
+        },
+        {
+          "file": "src/oir/form.js",
+          "self_ms": 18.2,
+          "self_pct": 0.81
+        },
+        {
+          "file": "src/wasm/emit/module.js",
+          "self_ms": 6.9,
+          "self_pct": 0.31
+        },
+        {
+          "file": "src/parser.js",
+          "self_ms": 5.8,
+          "self_pct": 0.26
+        },
+        {
+          "file": "src/types.js",
+          "self_ms": 5.3,
+          "self_pct": 0.24
+        },
+        {
+          "file": "src/host.js",
+          "self_ms": 5,
+          "self_pct": 0.22
+        }
+      ],
+      "buckets": {
+        "wasm": 88.94,
+        "vmGc": 1.73,
+        "nodeInternal": 3.49,
+        "compiler": 5.42,
+        "hostShim": 0.22,
+        "labDriver": 0.19
+      }
+    },
+    "resize.run": {
+      "total_ms": 4054.8,
+      "top_self": [
+        {
+          "site": "boxDown2 @ wasm://wasm/ec26df66:1",
+          "self_ms": 3182.7,
+          "self_pct": 78.49
+        },
+        {
+          "site": "resize_checksum @ wasm://wasm/ec26df66:1",
+          "self_ms": 415.7,
+          "self_pct": 10.25
+        },
+        {
+          "site": "bilinearResize @ wasm://wasm/ec26df66:1",
+          "self_ms": 236.1,
+          "self_pct": 5.82
+        },
+        {
+          "site": "compileSourceTextModule @ node:internal/modules/esm/utils:339",
+          "self_ms": 51.4,
+          "self_pct": 1.27
+        },
+        {
+          "site": "(garbage collector) @ (vm):0",
+          "self_ms": 11.7,
+          "self_pct": 0.29
+        },
+        {
+          "site": "(idle) @ (vm):0",
+          "self_ms": 8.1,
+          "self_pct": 0.2
+        },
+        {
+          "site": "open @ (vm):0",
+          "self_ms": 5.1,
+          "self_pct": 0.13
+        },
+        {
+          "site": "get @ src/oir/form.js:271",
+          "self_ms": 5,
+          "self_pct": 0.12
+        },
+        {
+          "site": "evalToTemp @ src/lower/core.js:543",
+          "self_ms": 4.8,
+          "self_pct": 0.12
+        },
+        {
+          "site": "resolveTypeExpr @ src/checker/items.js:1115",
+          "self_ms": 4,
+          "self_pct": 0.1
+        }
+      ],
+      "files": [
+        {
+          "file": "wasm://wasm/ec26df66",
+          "self_ms": 3835.7,
+          "self_pct": 94.6
+        },
+        {
+          "file": "node:internal/modules/esm/utils",
+          "self_ms": 51.4,
+          "self_pct": 1.27
+        },
+        {
+          "file": "(vm)",
+          "self_ms": 43.8,
+          "self_pct": 1.08
+        },
+        {
+          "file": "src/oir/form.js",
+          "self_ms": 13.5,
+          "self_pct": 0.33
+        },
+        {
+          "file": "src/lower/core.js",
+          "self_ms": 5.8,
+          "self_pct": 0.14
+        },
+        {
+          "file": "src/rc.js",
+          "self_ms": 4.9,
+          "self_pct": 0.12
+        },
+        {
+          "file": "src/lexer.js",
+          "self_ms": 4.8,
+          "self_pct": 0.12
+        },
+        {
+          "file": "src/wasm/emit/module.js",
+          "self_ms": 4.8,
+          "self_pct": 0.12
+        }
+      ],
+      "buckets": {
+        "wasm": 94.6,
+        "vmGc": 1.08,
+        "nodeInternal": 1.6,
+        "compiler": 2.66,
+        "hostShim": 0.06,
+        "labDriver": 0
+      }
+    },
+    "json.run": {
+      "total_ms": 4289,
+      "top_self": [
+        {
+          "site": "rho_drop @ wasm://wasm/000466b6:1",
+          "self_ms": 1339.6,
+          "self_pct": 31.23
+        },
+        {
+          "site": "json$2.parseValue @ wasm://wasm/000466b6:1",
+          "self_ms": 256.1,
+          "self_pct": 5.97
+        },
+        {
+          "site": "rho_alloc @ wasm://wasm/000466b6:1",
+          "self_ms": 199.5,
+          "self_pct": 4.65
+        },
+        {
+          "site": "walkSum @ wasm://wasm/000466b6:1",
+          "self_ms": 147.9,
+          "self_pct": 3.45
+        },
+        {
+          "site": "rho_bytes_push_b @ wasm://wasm/000466b6:1",
+          "self_ms": 141.6,
+          "self_pct": 3.3
+        },
+        {
+          "site": "json$2.scanNum @ wasm://wasm/000466b6:1",
+          "self_ms": 130.4,
+          "self_pct": 3.04
+        },
+        {
+          "site": "emitScalar @ wasm://wasm/000466b6:1",
+          "self_ms": 90.1,
+          "self_pct": 2.1
+        },
+        {
+          "site": "emitValue @ wasm://wasm/000466b6:1",
+          "self_ms": 89.7,
+          "self_pct": 2.09
+        },
+        {
+          "site": "__rho_drop_child @ wasm://wasm/000466b6:1",
+          "self_ms": 88,
+          "self_pct": 2.05
+        },
+        {
+          "site": "__rho_class_index @ wasm://wasm/000466b6:1",
+          "self_ms": 84.1,
+          "self_pct": 1.96
+        }
+      ],
+      "files": [
+        {
+          "file": "wasm://wasm/000466b6",
+          "self_ms": 3577.6,
+          "self_pct": 83.41
+        },
+        {
+          "file": "src/oir/form.js",
+          "self_ms": 134.2,
+          "self_pct": 3.13
+        },
+        {
+          "file": "(vm)",
+          "self_ms": 69,
+          "self_pct": 1.61
+        },
+        {
+          "file": "src/oir/facts.js",
+          "self_ms": 50.2,
+          "self_pct": 1.17
+        },
+        {
+          "file": "node:internal/modules/esm/utils",
+          "self_ms": 49.9,
+          "self_pct": 1.16
+        },
+        {
+          "file": "src/inline.js",
+          "self_ms": 33.3,
+          "self_pct": 0.78
+        },
+        {
+          "file": "src/rc.js",
+          "self_ms": 32.3,
+          "self_pct": 0.75
+        },
+        {
+          "file": "src/devirt-inter.js",
+          "self_ms": 21.9,
+          "self_pct": 0.51
+        }
+      ],
+      "buckets": {
+        "wasm": 83.41,
+        "vmGc": 1.73,
+        "nodeInternal": 1.74,
+        "compiler": 13.01,
+        "hostShim": 0.09,
+        "labDriver": 0.03
+      }
+    },
+    "nndot-simd.run": {
+      "total_ms": 1113.5,
+      "top_self": [
+        {
+          "site": "main @ wasm://wasm/50f3b3b6:1",
+          "self_ms": 909.2,
+          "self_pct": 81.65
+        },
+        {
+          "site": "compileSourceTextModule @ node:internal/modules/esm/utils:339",
+          "self_ms": 41.5,
+          "self_pct": 3.73
+        },
+        {
+          "site": "rho_raw_alloc @ wasm://wasm/50f3b3b6:1",
+          "self_ms": 15.2,
+          "self_pct": 1.36
+        },
+        {
+          "site": "(idle) @ (vm):0",
+          "self_ms": 8.4,
+          "self_pct": 0.75
+        },
+        {
+          "site": "internalModuleStat @ (vm):0",
+          "self_ms": 7.5,
+          "self_pct": 0.67
+        },
+        {
+          "site": "(program) @ (vm):0",
+          "self_ms": 5.1,
+          "self_pct": 0.45
+        },
+        {
+          "site": "open @ (vm):0",
+          "self_ms": 5,
+          "self_pct": 0.45
+        },
+        {
+          "site": "getPackageType @ (vm):0",
+          "self_ms": 5,
+          "self_pct": 0.45
+        },
+        {
+          "site": "(garbage collector) @ (vm):0",
+          "self_ms": 3.8,
+          "self_pct": 0.34
+        },
+        {
+          "site": "compileChecked @ src/index.js:403",
+          "self_ms": 3.8,
+          "self_pct": 0.34
+        }
+      ],
+      "files": [
+        {
+          "file": "wasm://wasm/50f3b3b6",
+          "self_ms": 925.6,
+          "self_pct": 83.12
+        },
+        {
+          "file": "(vm)",
+          "self_ms": 44.9,
+          "self_pct": 4.04
+        },
+        {
+          "file": "node:internal/modules/esm/utils",
+          "self_ms": 41.5,
+          "self_pct": 3.73
+        },
+        {
+          "file": "src/wasm/emit/module.js",
+          "self_ms": 5.5,
+          "self_pct": 0.5
+        },
+        {
+          "file": "src/project.js",
+          "self_ms": 4.8,
+          "self_pct": 0.43
+        },
+        {
+          "file": "src/inline.js",
+          "self_ms": 3.8,
+          "self_pct": 0.34
+        },
+        {
+          "file": "src/index.js",
+          "self_ms": 3.8,
+          "self_pct": 0.34
+        },
+        {
+          "file": "src/checker/calls.js",
+          "self_ms": 3.8,
+          "self_pct": 0.34
+        }
+      ],
+      "buckets": {
+        "wasm": 83.12,
+        "vmGc": 4.04,
+        "nodeInternal": 5.56,
+        "compiler": 6.95,
+        "hostShim": 0.11,
+        "labDriver": 0.23
+      }
+    }
+  }
+}

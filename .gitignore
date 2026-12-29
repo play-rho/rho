@@ -92,3 +92,13 @@ demo/interop/canvas-host/tsconfig.bad.json
 
 # Python bytecode from ad-hoc checks on tools/memwatch.py
 __pycache__/
+
+# lane-perf2 raw .cpu-profile captures (summarized evidence lives in lab/results/perf2-profiles.json)
+lab/profiles/
+
+# The rcverif-copies A/B's old-side build tree (lab/rcverif-copies-ab.mjs's
+# header carries the rebuild recipe: `git show <base>:packages/compiler/src/rc.ts`
+# copied over the overlay's src/rc.ts, `npx tsc -p lab/.rcverif-old/tsconfig.json`,
+# and the emitted lab/.rcverif-old/dist/rc.js rides into dist/src/rc-old.js for
+# the run). Written per run into lab/.rcverif-old/, never committed.
+lab/.rcverif-old/
