@@ -599,6 +599,78 @@ fn main() -> i32 {
     Err(_) => s.isTrue("std ok", false),
   }
 
+  // The interpolation law at the integer rows: an integer window's
+  // interpolating statistic answers the float row — the median of two
+  // cells is their exact half, never a truncation — while the exact
+  // variants answer the row's own compute.
+  let irow = match array.fromElements[i32]([1, 2], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.median(irow) {
+    Ok(v) => s.eq("integer median interpolates into the float row", 1.5, v),
+    Err(_) => s.isTrue("integer median ok", false),
+  }
+  match numeric.percentile(irow, 0.5) {
+    Ok(v) => s.eq("integer percentile answers f64", 1.5, v),
+    Err(_) => s.isTrue("integer percentile ok", false),
+  }
+  match numeric.quantile(irow, 0.25) {
+    Ok(v) => s.eq("integer quantile answers f64", 1.25, v),
+    Err(_) => s.isTrue("integer quantile ok", false),
+  }
+  match numeric.percentileMidpoint(irow, 0.5) {
+    Ok(v) => s.eq("integer midpoint answers the exact half", 1.5, v),
+    Err(_) => s.isTrue("integer midpoint ok", false),
+  }
+  match numeric.percentileLower(irow, 0.5) {
+    Ok(v) => s.eq("integer lower answers the row's compute", 1, v),
+    Err(_) => s.isTrue("integer lower ok", false),
+  }
+  match numeric.percentileHigher(irow, 0.5) {
+    Ok(v) => s.eq("integer higher answers the row's compute", 2, v),
+    Err(_) => s.isTrue("integer higher ok", false),
+  }
+  match numeric.percentileNearest(irow, 0.75) {
+    Ok(v) => s.eq("integer nearest answers the row's compute", 2, v),
+    Err(_) => s.isTrue("integer nearest ok", false),
+  }
+  let iax = match array.fromElements[i32]([1, 2, 5, 6], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.medianAxis(iax, 0, false) {
+    Ok(v) => {
+      s.eq("integer axis median answers the f64 row", 1, array.rank(v));
+      s.eq("integer axis median first column", 3.0, v[0]);
+      s.eq("integer axis median second column", 4.0, v[1]);
+    },
+    Err(_) => s.isTrue("integer axis median ok", false),
+  }
+  match numeric.medianAxis(iax, 1, true) {
+    Ok(v) => {
+      s.eq("integer axis median keepdims rank", 2, array.rank(v));
+      s.eq("integer axis median keepdims cells", 2, array.len(v));
+    },
+    Err(_) => s.isTrue("integer axis median keepdims ok", false),
+  }
+  let lrow = match array.fromElements[i64]([3, 4], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.median(lrow) {
+    Ok(v) => s.eq("i64 median interpolates into the float row", 3.5, v),
+    Err(_) => s.isTrue("i64 median ok", false),
+  }
+  let brow = match array.fromElements[byte]([2, 5], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.median(brow) {
+    Ok(v) => s.eq("byte median interpolates into the float row", 3.5, v),
+    Err(_) => s.isTrue("byte median ok", false),
+  }
+
   // astype: the narrowing and the widening cross the rows.
   let ai = match array.fromElements[i32]([1, 2], [2]) {
     Ok(x) => x,
