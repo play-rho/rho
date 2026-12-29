@@ -1,0 +1,352 @@
+{
+ "record": "perf3 cure 3 A/B: the inliner's metric walks stop building the per-control-instruction array \u2014 commit 17805a961 (on top of a25cf1e7f) vs a25cf1e7f, the same interleaved two-arm window",
+ "lever": "inline.ts's instrCount, carriesStepSites, mentionsInBody, callSiteAllowance, the call-graph edge builder and analyzeCalleeShape push their sub-lists straight onto the walker stack instead of spreading a kids() array per control instruction (match-lowered bodies meet these walks millions of times per compile; the law irwalk.walkInstrs already records). The aggregate compile profile read the family at inlineOnePass 1.24% + inlineFunctions 0.74% + transformList 0.53% + instrCount 0.46% + kids 0.40%; the walkers' own allocation rides the GC share (14.6% aggregate)",
+ "verdict_note": "valid window at a churny load 57->16, byte-identical wasm; min-form ratios 1.03-1.05 on the five inlining-heavy legs and 0.98 on kernel-json (the leg with the least inlining) \u2014 the consistent 2-4% the allocation removal buys",
+ "method": {
+  "harness": "lab/perf3-compile-ab.mjs (kept; this block is its own output)",
+  "legs": "kernel-json = lab/kernels/json.rho; kernels-conv = tests/kernels/conv.test.rho; imgkit = showcase/imgkit/main.rho; nn-train = examples/nn-train.rho; arc-dial = examples/arc-dial.rho \u2014 every leg the whole-pipeline compile() the CLI calls, one warm-up per leg per arm before the timed rounds",
+  "interleaving": "all arms in one process (import(url#tag) per build), every round runs every leg of every arm, the arm order alternates per round; the min over the recorded round walls is the quiet-gap estimator under sibling jobs' bursty churn; ratio = first arm's min / last arm's min, above 1.0 = the last arm (the cure build) faster",
+  "countingBasis": "minMs and p27Ms over the recorded roundsMs; the verdict rests on each arm's calibration kernel (uniform inflation poisons every ratio; bursty churn cancels in interleaved mins)",
+  "bytes": "each arm compiles every leg once before the timed rounds and the wasm sha256 is recorded; the arms' hashes must agree \u2014 a memoization-only cure's byte-identity witness, any disagreement names itself in bytesAgree"
+ },
+ "legs": [
+  "kernel-json",
+  "kernels-conv",
+  "imgkit",
+  "nn-train",
+  "arc-dial",
+  "async-hoist"
+ ],
+ "rounds": 12,
+ "repsPerRound": 1,
+ "cores": 12,
+ "loadavg1mStart": 56.96728515625,
+ "builds": [
+  {
+   "label": "ref:a25cf1e7f",
+   "calibrationBefore": {
+    "verdict": "healthy",
+    "observedMs": 7.984457999998995,
+    "referenceMs": 8,
+    "ratio": 0.9980572499998743
+   },
+   "calibrationAfter": {
+    "verdict": "healthy",
+    "observedMs": 8.358207999990555,
+    "referenceMs": 8,
+    "ratio": 1.0447759999988193
+   },
+   "calibrationLoaded": false,
+   "legs": {
+    "kernel-json": {
+     "roundsMs": [
+      425.2,
+      385,
+      286.9,
+      369.9,
+      296.7,
+      331.7,
+      342,
+      312.7,
+      315.9,
+      312.8,
+      278.1,
+      352.6
+     ],
+     "minMs": 278.13,
+     "p27Ms": 312.74,
+     "probeMinMs": 304.77
+    },
+    "kernels-conv": {
+     "roundsMs": [
+      661.2,
+      612.5,
+      554.5,
+      569.6,
+      538.2,
+      561.5,
+      534.8,
+      529.1,
+      547.4,
+      596.1,
+      624.1,
+      609.4
+     ],
+     "minMs": 529.08,
+     "p27Ms": 547.41,
+     "probeMinMs": 564.29
+    },
+    "imgkit": {
+     "roundsMs": [
+      820.2,
+      874.2,
+      892.5,
+      894,
+      877.9,
+      799.7,
+      726.1,
+      823.7,
+      733.1,
+      748.4,
+      780.8,
+      802.6
+     ],
+     "minMs": 726.09,
+     "p27Ms": 780.83,
+     "probeMinMs": 722.29
+    },
+    "nn-train": {
+     "roundsMs": [
+      513.6,
+      467.4,
+      448,
+      416.6,
+      420.5,
+      415.6,
+      476.7,
+      475.4,
+      402.6,
+      527.3,
+      570.8,
+      516.4
+     ],
+     "minMs": 402.61,
+     "p27Ms": 420.52,
+     "probeMinMs": 406.93
+    },
+    "arc-dial": {
+     "roundsMs": [
+      539,
+      614.2,
+      708.3,
+      580.9,
+      682.7,
+      518.4,
+      559.4,
+      549.6,
+      507,
+      541.8,
+      599,
+      598.3
+     ],
+     "minMs": 507.01,
+     "p27Ms": 541.76,
+     "probeMinMs": 497.6
+    },
+    "async-hoist": {
+     "roundsMs": [
+      394.7,
+      394.9,
+      421.4,
+      402.1,
+      388.6,
+      417.2,
+      341.7,
+      400.3,
+      385.7,
+      359.4,
+      453.3,
+      434.9
+     ],
+     "minMs": 341.69,
+     "p27Ms": 388.65,
+     "probeMinMs": 391.68
+    }
+   }
+  },
+  {
+   "label": "ref:17805a961",
+   "calibrationBefore": {
+    "verdict": "healthy",
+    "observedMs": 7.981916999997338,
+    "referenceMs": 8,
+    "ratio": 0.9977396249996673
+   },
+   "calibrationAfter": {
+    "verdict": "healthy",
+    "observedMs": 8.358207999990555,
+    "referenceMs": 8,
+    "ratio": 1.0447759999988193
+   },
+   "calibrationLoaded": false,
+   "legs": {
+    "kernel-json": {
+     "roundsMs": [
+      367.5,
+      327.3,
+      316.6,
+      282.9,
+      322.6,
+      301.7,
+      333.6,
+      302.1,
+      296.7,
+      283,
+      328,
+      312.7
+     ],
+     "minMs": 282.93,
+     "p27Ms": 301.68,
+     "probeMinMs": 315.44
+    },
+    "kernels-conv": {
+     "roundsMs": [
+      551,
+      543.1,
+      594.2,
+      648.3,
+      665.7,
+      535.8,
+      524,
+      542.1,
+      506.2,
+      531.4,
+      571.9,
+      533.4
+     ],
+     "minMs": 506.23,
+     "p27Ms": 533.36,
+     "probeMinMs": 592.85
+    },
+    "imgkit": {
+     "roundsMs": [
+      860.2,
+      826.5,
+      779.7,
+      763,
+      761,
+      716,
+      764.2,
+      704.1,
+      801.1,
+      783.6,
+      854.4,
+      825.4
+     ],
+     "minMs": 704.05,
+     "p27Ms": 762.99,
+     "probeMinMs": 804.69
+    },
+    "nn-train": {
+     "roundsMs": [
+      565.9,
+      468.6,
+      415.1,
+      509.4,
+      532,
+      482.3,
+      404.8,
+      491.3,
+      392.1,
+      483.8,
+      432.4,
+      402.7
+     ],
+     "minMs": 392.1,
+     "p27Ms": 415.05,
+     "probeMinMs": 413.52
+    },
+    "arc-dial": {
+     "roundsMs": [
+      552.5,
+      560.4,
+      678.6,
+      524.4,
+      572.3,
+      550.6,
+      524.9,
+      581.5,
+      494.3,
+      595.3,
+      546.6,
+      714.7
+     ],
+     "minMs": 494.35,
+     "p27Ms": 546.65,
+     "probeMinMs": 507.26
+    },
+    "async-hoist": {
+     "roundsMs": [
+      399.5,
+      429,
+      385.3,
+      414.5,
+      351.1,
+      348.7,
+      328.6,
+      366.4,
+      361.4,
+      369,
+      458,
+      469.1
+     ],
+     "minMs": 328.61,
+     "p27Ms": 361.4,
+     "probeMinMs": 339.47
+    }
+   }
+  }
+ ],
+ "bytesAgree": true,
+ "wasmHashes": {
+  "kernel-json": {
+   "ref:a25cf1e7f": "79a758283cb4a44e438a40f23d954bd7bbc9182f4f6ca5eaea97d3f43d2cc1df",
+   "ref:17805a961": "79a758283cb4a44e438a40f23d954bd7bbc9182f4f6ca5eaea97d3f43d2cc1df"
+  },
+  "kernels-conv": {
+   "ref:a25cf1e7f": "2ee78f9764e4e3cde3ece3ea3f60db99244ace51edc8822df0ca050a0cd223b9",
+   "ref:17805a961": "2ee78f9764e4e3cde3ece3ea3f60db99244ace51edc8822df0ca050a0cd223b9"
+  },
+  "imgkit": {
+   "ref:a25cf1e7f": "43ffca912d47f283588dcb40e8c887193931ff0eeb9590692c7777ef3a9f8dbb",
+   "ref:17805a961": "43ffca912d47f283588dcb40e8c887193931ff0eeb9590692c7777ef3a9f8dbb"
+  },
+  "nn-train": {
+   "ref:a25cf1e7f": "85ca9f0294dd0e60e200a6049e46b1733f137a7d9df653380886c164e62d14f5",
+   "ref:17805a961": "85ca9f0294dd0e60e200a6049e46b1733f137a7d9df653380886c164e62d14f5"
+  },
+  "arc-dial": {
+   "ref:a25cf1e7f": "3ac7741e2bef6bb80b0eba34bd8a53d5f169761c3311cda0076cd581a4f7c8dc",
+   "ref:17805a961": "3ac7741e2bef6bb80b0eba34bd8a53d5f169761c3311cda0076cd581a4f7c8dc"
+  },
+  "async-hoist": {
+   "ref:a25cf1e7f": "c89adeb610f4af87caf212d6152ffb3756696c1c5812ecc185e85470fb9dbc75",
+   "ref:17805a961": "c89adeb610f4af87caf212d6152ffb3756696c1c5812ecc185e85470fb9dbc75"
+  }
+ },
+ "loadavg1mEnd": 16.18359375,
+ "calibrationHealthy": true,
+ "valid": true,
+ "ratios": {
+  "kernel-json": {
+   "min": 0.983,
+   "p27": 1.037,
+   "valid": true
+  },
+  "kernels-conv": {
+   "min": 1.045,
+   "p27": 1.026,
+   "valid": true
+  },
+  "imgkit": {
+   "min": 1.031,
+   "p27": 1.023,
+   "valid": true
+  },
+  "nn-train": {
+   "min": 1.027,
+   "p27": 1.013,
+   "valid": true
+  },
+  "arc-dial": {
+   "min": 1.026,
+   "p27": 0.991,
+   "valid": true
+  },
+  "async-hoist": {
+   "min": 1.04,
+   "p27": 1.075,
+   "valid": true
+  }
+ }
+}

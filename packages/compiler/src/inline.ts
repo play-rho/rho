@@ -237,13 +237,31 @@ export interface InlineResult {
   iterations: number;
 }
 
-/** Nested instruction lists of one instruction, in walk order. */
-function kids(instr: IrInstr): IrInstr[][] {
-  if (instr.k === "if") return [instr.then, instr.else];
-  if (instr.k === "while") return [instr.condInstrs, instr.body];
-  if (instr.k === "switch") return [...instr.cases.map((c) => c.body), instr.fallback];
-  if (instr.k === "blockScope") return [instr.body];
-  return [];
+/** Push one instruction's nested lists onto a walker stack without
+ * building the intermediate array a `kids` helper would spell — the
+ * metric walks below meet match-lowered bodies (one nested `if` per arm)
+ * millions of times per compile, and a fresh array per control instruction
+ * was pure young-gen garbage (the law irwalk.walkInstrs records). The
+ * push order is the list order, so the stack's LIFO pop order — and every
+ * walk's visit order — is unchanged. */
+function pushSubLists(stack: IrInstr[][], instr: IrInstr): void {
+  switch (instr.k) {
+    case "if":
+      stack.push(instr.then, instr.else);
+      break;
+    case "while":
+      stack.push(instr.condInstrs, instr.body);
+      break;
+    case "switch":
+      for (const c of instr.cases) stack.push(c.body);
+      stack.push(instr.fallback);
+      break;
+    case "blockScope":
+      stack.push(instr.body);
+      break;
+    default:
+      break;
+  }
 }
 
 /** Flattened instruction count excluding `declareLocal` (the size metric).
@@ -255,7 +273,7 @@ export function instrCount(list: IrInstr[]): number {
   while (stack.length > 0) {
     for (const instr of stack.pop()!) {
       if (instr.k !== "declareLocal") n++;
-      stack.push(...kids(instr));
+      pushSubLists(stack, instr);
     }
   }
   return n;
@@ -275,7 +293,7 @@ export function carriesStepSites(list: IrInstr[]): boolean {
   while (stack.length > 0) {
     for (const instr of stack.pop()!) {
       if (instr.k === "call" && instr.debugStep !== undefined) return true;
-      stack.push(...kids(instr));
+      pushSubLists(stack, instr);
     }
   }
   return false;
@@ -309,7 +327,26 @@ function analyzeCalleeShape(list: IrInstr[]): CalleeShape {
         strayControl = true;
       }
       const loops = instr.k === "while" ? frame.loops + 1 : frame.loops;
-      for (const child of kids(instr)) stack.push({ instrs: child, top: false, loops });
+      // The sub-lists push frame objects (they carry top/loops), but the
+      // intermediate `kids` array — and the switch's per-case map — goes:
+      // the frames push in `kids`' list order, so the pop order holds.
+      switch (instr.k) {
+        case "if":
+          stack.push({ instrs: instr.then, top: false, loops }, { instrs: instr.else, top: false, loops });
+          break;
+        case "while":
+          stack.push({ instrs: instr.condInstrs, top: false, loops }, { instrs: instr.body, top: false, loops });
+          break;
+        case "switch":
+          for (const c of instr.cases) stack.push({ instrs: c.body, top: false, loops });
+          stack.push({ instrs: instr.fallback, top: false, loops });
+          break;
+        case "blockScope":
+          stack.push({ instrs: instr.body, top: false, loops });
+          break;
+        default:
+          break;
+      }
     }
   }
   return { returns, trailingOnly, strayControl };
@@ -738,7 +775,7 @@ function mentionsInBody(fn: IrFunc, slot: number): number {
   while (stack.length > 0) {
     for (const instr of stack.pop()!) {
       if (mentionsLocal(instr, slot)) n++;
-      for (const sub of kids(instr)) stack.push(sub);
+      pushSubLists(stack, instr);
     }
   }
   return n;
@@ -1550,7 +1587,7 @@ function callSiteAllowance(fn: IrFunc, eligible: Map<string, IrFunc>, traitLeafA
           allowance += instrCount(callee.body) + movable + 1;
         }
       } else {
-        stack.push(...kids(instr));
+        pushSubLists(stack, instr);
       }
     }
   }
@@ -1590,7 +1627,7 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
             succ.push(instr.func);
           }
         } else {
-          stack.push(...kids(instr));
+          pushSubLists(stack, instr);
         }
       }
     }

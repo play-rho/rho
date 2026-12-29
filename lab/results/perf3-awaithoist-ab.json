@@ -1,0 +1,357 @@
+{
+ "record": "perf3 cure 2 A/B: the await hoister's name universe skips the module walk when nothing can hoist \u2014 commit a25cf1e7f (on top of 9efa430ea) vs 9efa430ea, the same interleaved two-arm window",
+ "lever": "await-hoist.ts's hoistAsyncAwaits gates collectNames on the module carrying at least one async fn \u2014 the reflective Object.entries walk over every AST node fed only freshName, reachable solely from a hoister run inside an async body, so every no-async module check paid the whole walk. The aggregate compile profile read await-hoist.js's visit at 0.95%, but that share is --cpu-prof-inflated (the profiler multiplies allocation-heavy reflection); the honest whole-compile effect sits under the interleaved window's noise on the kernel legs",
+ "verdict_note": "valid window, byte-identical wasm, min-form ratios 0.90-1.06 \u2014 no regression, no corpus-visible win: the legs carry no async fn (the gate skips) or 80 async fns (the gate cannot skip, the walk is owed), so the cure's win class (every no-async module check) sits between the legs. The function-level witness is the lab/perf3 micro-probe: hoistAsyncAwaits x200 on imgkit's root module reads 28.0 ms -> 0.1 ms, ~0.14 ms per module per checkModule call \u2014 the keystroke checker path's free win",
+ "micro_probe": {
+  "what": "hoistAsyncAwaits x200 on a parsed imgkit main.rho (no async fns; neither arm mutates)",
+  "base_9efa430ea_ms": 28.0,
+  "cure_a25cf1e7f_ms": 0.1
+ },
+ "method": {
+  "harness": "lab/perf3-compile-ab.mjs (kept; this block is its own output)",
+  "legs": "kernel-json = lab/kernels/json.rho; kernels-conv = tests/kernels/conv.test.rho; imgkit = showcase/imgkit/main.rho; nn-train = examples/nn-train.rho; arc-dial = examples/arc-dial.rho \u2014 every leg the whole-pipeline compile() the CLI calls, one warm-up per leg per arm before the timed rounds",
+  "interleaving": "all arms in one process (import(url#tag) per build), every round runs every leg of every arm, the arm order alternates per round; the min over the recorded round walls is the quiet-gap estimator under sibling jobs' bursty churn; ratio = first arm's min / last arm's min, above 1.0 = the last arm (the cure build) faster",
+  "countingBasis": "minMs and p27Ms over the recorded roundsMs; the verdict rests on each arm's calibration kernel (uniform inflation poisons every ratio; bursty churn cancels in interleaved mins)",
+  "bytes": "each arm compiles every leg once before the timed rounds and the wasm sha256 is recorded; the arms' hashes must agree \u2014 a memoization-only cure's byte-identity witness, any disagreement names itself in bytesAgree"
+ },
+ "legs": [
+  "kernel-json",
+  "kernels-conv",
+  "imgkit",
+  "nn-train",
+  "arc-dial",
+  "async-hoist"
+ ],
+ "rounds": 12,
+ "repsPerRound": 1,
+ "cores": 12,
+ "loadavg1mStart": 23.3515625,
+ "builds": [
+  {
+   "label": "ref:9efa430ea",
+   "calibrationBefore": {
+    "verdict": "healthy",
+    "observedMs": 7.992207999999664,
+    "referenceMs": 8,
+    "ratio": 0.999025999999958
+   },
+   "calibrationAfter": {
+    "verdict": "healthy",
+    "observedMs": 8.394040999992285,
+    "referenceMs": 8,
+    "ratio": 1.0492551249990356
+   },
+   "calibrationLoaded": false,
+   "legs": {
+    "kernel-json": {
+     "roundsMs": [
+      1308.8,
+      344.6,
+      294.6,
+      364.7,
+      353.9,
+      343.1,
+      793.1,
+      1487.7,
+      1049.6,
+      864.6,
+      366.6,
+      321.2
+     ],
+     "minMs": 294.62,
+     "p27Ms": 344.57,
+     "probeMinMs": 316.67
+    },
+    "kernels-conv": {
+     "roundsMs": [
+      1928.4,
+      641.9,
+      711.6,
+      584.7,
+      589.2,
+      929.4,
+      1969.4,
+      3401.5,
+      1878,
+      1641.7,
+      712,
+      689.8
+     ],
+     "minMs": 584.68,
+     "p27Ms": 689.81,
+     "probeMinMs": 614.76
+    },
+    "imgkit": {
+     "roundsMs": [
+      2040.1,
+      796.4,
+      782,
+      846.3,
+      765.6,
+      3000.9,
+      3968.2,
+      2298.6,
+      2280.5,
+      1724.1,
+      922.7,
+      796.8
+     ],
+     "minMs": 765.62,
+     "p27Ms": 796.82,
+     "probeMinMs": 797.96
+    },
+    "nn-train": {
+     "roundsMs": [
+      1077.7,
+      426.9,
+      551.4,
+      513.2,
+      476.8,
+      1646.9,
+      2832.3,
+      1362.8,
+      1526.5,
+      743.3,
+      676.3,
+      551.4
+     ],
+     "minMs": 426.9,
+     "p27Ms": 551.37,
+     "probeMinMs": 423.51
+    },
+    "arc-dial": {
+     "roundsMs": [
+      1523.7,
+      661.9,
+      602.3,
+      563.4,
+      554.6,
+      2054.4,
+      2916.5,
+      2564,
+      1731.4,
+      761.5,
+      888,
+      602.2
+     ],
+     "minMs": 554.64,
+     "p27Ms": 602.35,
+     "probeMinMs": 567.61
+    },
+    "async-hoist": {
+     "roundsMs": [
+      719.5,
+      397.5,
+      385.4,
+      434.3,
+      464.9,
+      1051.6,
+      1898.6,
+      1590.7,
+      1324.3,
+      535.2,
+      532.5,
+      376.3
+     ],
+     "minMs": 376.25,
+     "p27Ms": 434.33,
+     "probeMinMs": 367.91
+    }
+   }
+  },
+  {
+   "label": "ref:5862b30b2",
+   "calibrationBefore": {
+    "verdict": "healthy",
+    "observedMs": 8.01287500000035,
+    "referenceMs": 8,
+    "ratio": 1.0016093750000437
+   },
+   "calibrationAfter": {
+    "verdict": "healthy",
+    "observedMs": 8.394040999992285,
+    "referenceMs": 8,
+    "ratio": 1.0492551249990356
+   },
+   "calibrationLoaded": false,
+   "legs": {
+    "kernel-json": {
+     "roundsMs": [
+      969.3,
+      362,
+      391.9,
+      338.9,
+      326,
+      341.3,
+      856.3,
+      1279.5,
+      1195.5,
+      878.1,
+      392,
+      346.6
+     ],
+     "minMs": 326.05,
+     "p27Ms": 346.62,
+     "probeMinMs": 327.6
+    },
+    "kernels-conv": {
+     "roundsMs": [
+      1285.2,
+      598,
+      704.3,
+      611.8,
+      566.2,
+      556.1,
+      2440.2,
+      2498.9,
+      1994.8,
+      1488.8,
+      704,
+      649.8
+     ],
+     "minMs": 556.12,
+     "p27Ms": 611.84,
+     "probeMinMs": 544.6
+    },
+    "imgkit": {
+     "roundsMs": [
+      2031.7,
+      831.4,
+      883.2,
+      812.5,
+      867,
+      3019.3,
+      3994,
+      2920.4,
+      2701.7,
+      2011.8,
+      1471.5,
+      855.2
+     ],
+     "minMs": 812.54,
+     "p27Ms": 867,
+     "probeMinMs": 787.36
+    },
+    "nn-train": {
+     "roundsMs": [
+      1066.7,
+      420.1,
+      452,
+      558.5,
+      433.7,
+      1261.7,
+      2775.1,
+      1468.7,
+      1516.5,
+      879.7,
+      751.2,
+      448.5
+     ],
+     "minMs": 420.14,
+     "p27Ms": 452.03,
+     "probeMinMs": 1260.95
+    },
+    "arc-dial": {
+     "roundsMs": [
+      1237.2,
+      631.1,
+      535.3,
+      626.5,
+      541,
+      2134.8,
+      2447.2,
+      2033.6,
+      1738.7,
+      915.5,
+      756.7,
+      667.1
+     ],
+     "minMs": 535.34,
+     "p27Ms": 631.07,
+     "probeMinMs": 1716.26
+    },
+    "async-hoist": {
+     "roundsMs": [
+      538.9,
+      434.1,
+      392.9,
+      546.4,
+      477.6,
+      1227.3,
+      2089.4,
+      1623.5,
+      1232,
+      529.7,
+      452.2,
+      383.5
+     ],
+     "minMs": 383.45,
+     "p27Ms": 452.19,
+     "probeMinMs": 1191.68
+    }
+   }
+  }
+ ],
+ "bytesAgree": true,
+ "wasmHashes": {
+  "kernel-json": {
+   "ref:9efa430ea": "79a758283cb4a44e438a40f23d954bd7bbc9182f4f6ca5eaea97d3f43d2cc1df",
+   "ref:5862b30b2": "79a758283cb4a44e438a40f23d954bd7bbc9182f4f6ca5eaea97d3f43d2cc1df"
+  },
+  "kernels-conv": {
+   "ref:9efa430ea": "2ee78f9764e4e3cde3ece3ea3f60db99244ace51edc8822df0ca050a0cd223b9",
+   "ref:5862b30b2": "2ee78f9764e4e3cde3ece3ea3f60db99244ace51edc8822df0ca050a0cd223b9"
+  },
+  "imgkit": {
+   "ref:9efa430ea": "43ffca912d47f283588dcb40e8c887193931ff0eeb9590692c7777ef3a9f8dbb",
+   "ref:5862b30b2": "43ffca912d47f283588dcb40e8c887193931ff0eeb9590692c7777ef3a9f8dbb"
+  },
+  "nn-train": {
+   "ref:9efa430ea": "85ca9f0294dd0e60e200a6049e46b1733f137a7d9df653380886c164e62d14f5",
+   "ref:5862b30b2": "85ca9f0294dd0e60e200a6049e46b1733f137a7d9df653380886c164e62d14f5"
+  },
+  "arc-dial": {
+   "ref:9efa430ea": "3ac7741e2bef6bb80b0eba34bd8a53d5f169761c3311cda0076cd581a4f7c8dc",
+   "ref:5862b30b2": "3ac7741e2bef6bb80b0eba34bd8a53d5f169761c3311cda0076cd581a4f7c8dc"
+  },
+  "async-hoist": {
+   "ref:9efa430ea": "c89adeb610f4af87caf212d6152ffb3756696c1c5812ecc185e85470fb9dbc75",
+   "ref:5862b30b2": "c89adeb610f4af87caf212d6152ffb3756696c1c5812ecc185e85470fb9dbc75"
+  }
+ },
+ "loadavg1mEnd": 32.68896484375,
+ "calibrationHealthy": true,
+ "valid": true,
+ "ratios": {
+  "kernel-json": {
+   "min": 0.904,
+   "p27": 0.994,
+   "valid": true
+  },
+  "kernels-conv": {
+   "min": 1.051,
+   "p27": 1.127,
+   "valid": true
+  },
+  "imgkit": {
+   "min": 0.942,
+   "p27": 0.919,
+   "valid": true
+  },
+  "nn-train": {
+   "min": 1.016,
+   "p27": 1.22,
+   "valid": true
+  },
+  "arc-dial": {
+   "min": 1.036,
+   "p27": 0.954,
+   "valid": true
+  },
+  "async-hoist": {
+   "min": 0.981,
+   "p27": 0.961,
+   "valid": true
+  }
+ }
+}
