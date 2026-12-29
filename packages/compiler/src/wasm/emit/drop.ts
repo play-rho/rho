@@ -214,7 +214,7 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
   // disposal branches this walk always carried, each now setting its own
   // block size (the old shared builtin-size prologue folded into the arms —
   // the size is the arm's own fact, and the default arm needs none). The
-  // dispatch is deterministic (a tag has exactly one arm; the walk visits
+  // dispatch is deterministic (a tag answers at one arm; the walk visits
   // each death once), engine-independent (br_table is baseline Wasm), and
   // behavior-identical to the chain: same disposal per tag, same abandon
   // law, same tail.
@@ -524,11 +524,17 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
   // 0..maxTag (absent tags take the default), then the arms themselves —
   // innermost arm first, each ending `br <depth of $out>` except the
   // outermost, which falls through to the tail.
-  arms.sort((a, b) => a.tag - b.tag);
-  const armTags = arms.map((a) => a.tag);
-  if (new Set(armTags).size !== armTags.length) {
-    throw new Error(`internal: duplicate drop-walk arm tag in ${JSON.stringify(armTags)}`);
-  }
+  // One arm per tag, FIRST registration wins: the compare chain this table
+  // replaced tested its branches in registration order, so an arm sharing
+  // an earlier arm's tag was unreachable — it never answered a death. The
+  // flat builds can register such a duplicate (their wire carriers mint
+  // alongside the ordinary defs; the flat Point source produced [16, 16]),
+  // and the table keeps the chain's exact answer: the first arm's disposal,
+  // the dead duplicate dropped.
+  const firstArmByTag = new Map<number, DropArm>();
+  for (const a of arms) if (!firstArmByTag.has(a.tag)) firstArmByTag.set(a.tag, a);
+  const tableArms = [...firstArmByTag.values()].sort((a, b) => a.tag - b.tag);
+  const armTags = tableArms.map((a) => a.tag);
   const maxTag = armTags.length > 0 ? (armTags[armTags.length - 1] as number) : -1;
   const rank = new Map<number, number>(armTags.map((t, i) => [t as number, i]));
   const P = armTags.length;
@@ -552,7 +558,7 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
   w.byte(OP_BR).u32(P); // to $out
   for (let r = P - 1; r >= 0; r--) {
     w.byte(OP_END); // close $arm_r — its body follows
-    (arms[r] as DropArm).emit();
+    (tableArms[r] as DropArm).emit();
     if (r > 0) w.byte(OP_BR).u32(r); // from inside $arm_(r-1), $out is r deep
   }
   w.byte(OP_END); // $out — arm 0 fell through; every other arm br'd here

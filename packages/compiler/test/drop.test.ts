@@ -722,6 +722,17 @@ describe("drop hooks: the byte-identity law", () => {
   // 9087, whose string branch rides the walk's re-spelled tail); trivial
   // holds byte-for-byte — the mover is the walk, not the prologue. Hashes
   // recomputed on the composite with that mover named.
+  // The jump-table dispatch is the newest mover, and it pays bytes back:
+  // rho_drop's per-death compare chain became a br_table over the type tag
+  // (the registered layouts mint dense ids from 16; one arm per present
+  // tag, the default arm abandons via objSize 0), so the chain's
+  // compare-and-branch ladder leaves and each walk-carrying pin shrinks by
+  // its registered-layout count — structs 6910 → 6889 (two registered
+  // layouts), weak 5469 → 5450 (one), strings 9087 → 9070. trivial holds
+  // byte-for-byte: its walk carries no registered layouts, and the
+  // thirteen builtin arms' table costs exactly what the thirteen compare
+  // branches cost. Hashes recomputed on the composite with that mover
+  // named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "d4131ba933163931b17f0ac8bc88f0bf56e2d14a3a046564c22d126e633446db" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
@@ -741,7 +752,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 6910, sha256: "9fad03d81c5c01962622bb2f6a68aacecb2cc2d96a0299c9335e506e4834ceba" },
+`, bytes: 6889, sha256: "a71bcecafa600d7ae09380d14a531aa5c606db8edc0fe741984d5bf4c99ba138" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -752,7 +763,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 5469, sha256: "33638bfedf1d953ad29be9aee87438bbda02dfab4f3cfce2e9067488e3e1c705" },
+`, bytes: 5450, sha256: "c482408f87fb1ac84e2c6aecfddf953a3779579e195a9c6b27e7ce6484185e7c" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -771,7 +782,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 9087, sha256: "d8d70c35cdd218d6f5c6ddf5f0836ce3b4568370381d9b1ab6eee328cd08eb51" },
+`, bytes: 9070, sha256: "dd5a281726f1315334ef168730c4ad851ed1ccbe76b3d5f09270ce434a7c668f" },
   ];
 
   for (const pin of PINS) {

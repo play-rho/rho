@@ -185,7 +185,10 @@ describe("const-at-use: the measured size pin", () => {
     // ladder pair to every growth branch, the string lever's law
     // generalized to array buffers); 6161 under the structured-SSA
     // pipeline's legalized loop spelling (-30: the substrate's condition
-    // and step rows are tighter than the old direct stores). Each
+    // and step rows are tighter than the old direct stores); 6143 once
+    // the disposal walk's dispatch became a dense jump table (-18: the
+    // registered layouts' compare-and-branch ladder left rho_drop, one
+    // arm per present tag). Each
     // re-materialized const round-trip (const + local.set + local.get)
     // costs ~6-8 bytes here, so a regression that loses the fold jumps the
     // number loudly. The program
@@ -239,7 +242,7 @@ describe("const-at-use: the measured size pin", () => {
     // native division; see lab/results/i64-div-strength.json), so this
     // probe's non-power-of-two constant divisors ride the plain `div_s`
     // — one instruction where the magic sequence had ten.
-    assert.equal(wasm.length, 6161);
+    assert.equal(wasm.length, 6143);
   });
 });
 
@@ -511,8 +514,11 @@ describe("set-value reposition: the measured size pin", () => {
     // ride the plain `div_s`. 5834 grew to 5974 under the structured-SSA
     // pipeline's spelling (+140: the set-fill loop's condition, step and
     // carrier rows re-spelled — the reposition itself still lands, the
-    // value pins above hold it).
-    assert.equal(wasm.length, 5974);
+    // value pins above hold it), and settled at 5956 once the disposal
+    // walk's dispatch became a dense jump table (-18: the registered
+    // layouts' compare-and-branch ladder left rho_drop, one arm per
+    // present tag).
+    assert.equal(wasm.length, 5956);
   });
 });
 
