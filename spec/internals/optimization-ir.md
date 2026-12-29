@@ -440,339 +440,213 @@ slice that moves it") is executed.
 
 ## Status
 
-Accepted for the 0.1.x development cycle, under the owner's 2026-12-28
+Accepted for the 0.1.x development cycle under the owner's 2026-12-28
 decision above; amended 2026-12-29 by Decision 6 — the optimizer moved
-whole, and the substrate is the pipeline.
+whole, and the substrate is the pipeline. The standing state:
 
+- **The substrate is the pipeline; there is no engine axis.** The
+  optimizing levels run the substrate's seven loop-pass drivers
+  (`oir-constprop`, `oir-bounds`, `oir-lcgunroll`, `oir-vectorize`,
+  `oir-unroll`, `oir-hoist`, `oir-strength`); the seven legacy pass
+  files are deleted from `src/`, each surviving as its driver's
+  per-function MIR bail treatment under `src/oir/mir*.ts` — the
+  treatment a converted function never double-runs. The slots and the
+  order are the legacy pipeline's: `oir-lcgunroll` judges at the growth
+  window's first rewrite, before the unswitch and the vectorizer, and
+  `oir-unroll` runs after the vectorizer — each judging only its own
+  shape, each bailing to its own MIR treatment (the order the
+  unroll-slot pins hold). `optPipeline`, its override-bag entry and its
+  `"oir"` value are gone from `CompileOptions` and `ProjectOptions` —
+  never a CLI flag, a manifest key or an environment variable, and the
+  pins refuse each spelling (`packages/compiler/test/oir-flip.test.ts`,
+  `packages/cli/test/cli-negative.test.mjs`'s flip describe). `--opt
+  none` never changed: it remains the lowering-plus-RC scalar oracle.
 - **The substrate converts every function.** The loop surface is in:
   `while` builds the loop tree and the block arguments over loop-bearing
   bodies, `switch` models as the multi-way branch, the
   break/continue/leave edges and the loop-carried borrowed receivers
   convert, and no function declines for a loop — the pass-level loop
-  decline and the loop bail shapes are gone. The census is zero declines
-  over the whole corpus, any reason: the value-struct `mut self`
-  writeback channel converts (the emitter reads the self row off the
-  local table at every return site, so the channel lives outside the
-  body and the construction materializes every group-row store
-  verbatim); a plain scalar row's read with no incoming definition is
-  the wasm local's zero-init read (the labeled break/continue flag's
-  `flag != 0` test before the flag's first store relies on exactly
-  that), modeled as an undefined value node the fold and the GVN never
-  assume, with every dissolved write to such a slot re-materialized at
-  its position (the cell fixup — the row the synthesized reads spell
-  must hold what the original stores put there); the dead tail after a
-  fully diverged construct (the total match's residual drop/return
-  spelling) synthesizes its reads instead of refusing; and a join whose
-  slot is not uniform across the incoming paths drops the slot from the
-  join's env — the continuation's reads re-derive it (the zero-init read
-  for a scalar row, the record's read-time refusal for the rest),
-  because keeping the present edge's value bound the continuation's
-  reads — and so the fold — to a value the missing path never holds.
-  The bail census the pipeline tallies
+  decline and the loop bail shapes are gone. The conversion's
+  materialization laws, each pinned by the construction's own tests:
+  the value-struct `mut self` writeback channel converts (the emitter
+  reads the self row off the local table at every return site, so the
+  channel lives outside the body and the construction materializes
+  every group-row store verbatim); a plain scalar row's read with no
+  incoming definition is the wasm local's zero-init read (the labeled
+  break/continue flag's `flag != 0` test before the flag's first store
+  relies on exactly that), modeled as an undefined value node the fold
+  and the GVN never assume, with every dissolved write to such a slot
+  re-materialized at its position (the cell fixup — the row the
+  synthesized reads spell must hold what the original stores put
+  there); the dead tail after a fully diverged construct (the total
+  match's residual drop/return spelling) synthesizes its reads instead
+  of refusing; and a join whose slot is not uniform across the incoming
+  paths drops the slot from the join's env — the continuation's reads
+  re-derive it (the zero-init read for a scalar row, the record's
+  read-time refusal for the rest), because keeping the present edge's
+  value bound the continuation's reads — and so the fold — to a value
+  the missing path never holds. The bail census the pipeline tallies
   names only the lawful function-level shapes (the guarded-defer
-  replays; an extern is skipped, never bailed), and the census is a
-  gate of its own: the differential sweep's `census-red` verdict fails
-  the gate on a decline of any spelling over the whole corpus at every
-  opt level and SIMD axis, and the compiler suite's census pin holds
-  the tally to the pinned set.
+  replays; an extern is skipped, never bailed).
+- **The construction's round-trip law is idempotent.** `legalize` is
+  `lower`'s inverse plus the rewrites, and a twice-converted body
+  answers as the once-converted one. Three construction laws carry it
+  (spelled in `oir/form.ts` + `oir/legalize.ts`, pinned by
+  `packages/compiler/test/oir-constprop.test.ts`'s twice-converted
+  describe, each reduced witness verified red against the pre-cure
+  build): the zero-init hand-off — an `undef` edge store spells the row
+  copy when the value carries the `zeroInit` mark only the zero-init
+  synthesis sets (the declared-uninitialized slot's declares leave it
+  off), edge stores and brk spills alike; the read-synthesis law keys
+  on the CURRENT BLOCK's structural reachability, never a walk-wide
+  flag — the entry starts reachable, an edge from a reachable block
+  marks the successor, and the dead tail after a fully diverged
+  construct synthesizes because its block has no reachable inflow,
+  while a scope's live continuation after a live body's leave reads
+  defined values; and a live read of a declared-uninitialized SCALAR
+  row is the zero-init read (the wasm-local law: the declare
+  materializes nothing and the row holds the zero until a store writes
+  it), while a heap or group row's read before any write still refuses
+  (decision 1's bail law). The construction idempotence pin drives the
+  substrate pass twice over one module and holds the answer to the
+  once-driven one, RC balance included, over a slice of loop-carried,
+  break-routing, switch-join, scope and heap-carrier shapes.
 - **The facts layer is landed.** `src/oir/facts.ts` computes the
   declared analyses once per function behind one query interface — the
   callee summaries (`paramWrites`, `paramBorrowable`), the call-free
   regions, the alias facts, the contiguity shapes, the ranges and the
   dominating-condition length relations — and the moved passes read the
   queries instead of re-deriving per-shape recognizers. The four
-  `rcborrow` escape summaries are already replaced by it (the two
-  read-only rewrites read `paramBorrowable` and `paramDropsOf` through
-  the analysis cache), and `bounds` reads the identity bridge and the
-  ranges; the bounds pass's per-shape rescans go with its own move.
-- **The pass moves are in flight in decision 4's order.** Each pass
-  lands behind the differential gate (`tools/oir-parity.mjs`, fast leg
-  `tools/oir-parity.test.mjs` — the corpus at every opt level, SIMD on
-  and off, under Node's WebAssembly and wasmtime, with the census-red
-  law and the compile-time A/B in the record; the records live under
-  `lab/results/`) and deletes its legacy file in the same slice. The
-  step-2 engine's rewrites carry the moved constprop's own laws now —
-  the bounded orphan cleanup, the agreeing-join merge (a block argument
-  whose every incoming edge hands the same constant folds as that
-  constant; a spill-carried argument never does — the brk routing
-  writes the row after the hands), and the step-spell law's hand-off
-  protection — all gated by the differential sweep. The pipeline flip
-  itself (the constprop descriptor running the moved pass for every
-  engine, the legacy file deleted) is staged behind the bounds pass's
-  move: the moved spelling reads the loop carriers directly in the
-  access calls' index arguments, and the bounds elision's per-shape
-  producer chases do not yet follow (the elision loses on the loop
-  accesses the moved spelling feeds it) — closing that gap is the
-  bounds pass's move onto the facts interface, the migration's next
-  slice, after which the flip lands with the legacy file's deletion.
-  `legacy` stays the default and the byte-identity baseline until the
-  last slice's gate clears; `--opt none` remains the scalar oracle both
-  engines are debugged against.
-- **The vectorizer's legality half has moved (slice 3d, the migration's
-  last pass).** `src/oir/vec.ts` plans each candidate on the form — the
-  counting law from the loop tree (one carried induction stepped +1, a
-  constant seed, the bound stable by dominance), the unit-stride law
-  from the def-use graph, the dependence law over (write, op) pairs
-  through may-alias receivers (distance 0 same-phase, distance a step
-  multiple aligned by one runtime conjunct, store-store pairs included —
-  the pair class the legacy alignment law did not state), and the range
-  law as per-receiver hoisted conjuncts (the legacy build chase and the
-  stretch-guard discharge were optimizations of that law; the conjunct
-  is emitted instead) — and the emission spells the same hand-written
-  std/simd MIR shapes into the same pre-insert slot through the `oir-
-  vectorize` descriptor (the legacy `vectorize` descriptor stands the
-  oir engine down; a function the conversion bails on takes the legacy
-  walk inside the step, exactly one vectorizer per function). The lane
-  vocabulary, the reason texts and the remark surface are shared with
-  `vec.ts` by export, not copied; the legacy file stays until the flip
-  (decision 2's law). The staged gap named above shows here: slice
-  windows under this pipeline keep a checked access in the body (the
-  bounds elision's per-shape chases do not follow the legalized
-  spelling yet), the flat-body law refuses with `body shape`, and the
-  scalar tail keeps the loop exact until the bounds pass moves. The
-  fixed-array frame-slot dispatch windows decline with their own reason
-  (`fixed-array dispatch`) — recorded as owed, a rewrite of their own.
-  Gate evidence: the full differential sweep green at every opt level
-  with SIMD on and off (`lab/results/oir-parity-2026-12-29-vecslice.json`,
-  942 comparisons, 0 divergences), and the three-arm A/B on the SIMD
-  corpus shapes — scalar / legacy-vec / oir-vec, V8 and wasmtime, stdout
-  bit-equality enforced, compile-time recorded
-  (`lab/results/oirvec-vecslice.json`).
-
-## Status — the port slice (2026-12-29)
-
-- **The vectorizer's per-lane capability is on the substrate.** The
-  induction-bound store-free reduction and THE COMPUTED BASE (an offset
-  base the body spells inline — `i * n` under `a[i * n + t]`, the
-  reduction walks' addressing — admitted as a write-once pure i32 chain
-  whose leaves are loop-stable, hoisted into one fresh prelude temp per
-  distinct chain) now fire identically under the `oir` engine and the
-  legacy oracle, with the range law per (receiver, base) pair — one
-  conjunct per distinct chain on one receiver (`a[i*n+t]` beside
-  `a[j*n+t]`). The chain's node defs join the site's plumbing set, so
-  the body walk never plans them as window ops. Pinned by the
-  substrate-side legs (`packages/compiler/test/oir-vec.test.ts`, the
-  induction-bound reduction suite: the width-2 `f64x2_mul` reduce over
-  two computed bases, the bit-identity sweep at 11 sizes, the staying
-  refusal).
-- **The unroll slots match the legacy order.** The moved unroll ran both
-  shapes at the LCG slot — BEFORE the vectorizer — so every counting
-  loop the unroll took reached the vectorizer re-spelled at step 2 and
-  the vector tier declined (`step is not +1`) across the board; the
-  step-2 A/B's cliff shape, silent because the differential gate
-  compares semantics, never performance. The split puts `oir-lcgunroll`
-  at the `lcgunroll` slot (the growth window's first rewrite, before
-  the unswitch and the vectorizer) and `oir-unroll` at the `unroll`
-  slot (after the vectorizer), each judging only its own shape, each
-  bailing to its own MIR treatment — the slots and the order the
-  legacy pipeline spelled, pinned by the unroll-slot leg.
-- **The default flip stayed gated at this slice's end.** The full
-  differential sweep on the port slice reads RED — 108 divergences
-  (stdout-drift 100, ended-drift 8) over 1044 comparisons at every opt
-  level and SIMD axis under Node's WebAssembly and wasmtime
-  (`lab/results/oir-parity-2026-12-29-flip-port.json`, the same
-  fingerprint as the reverted flip attempt's gate). The isolation
-  matrix, by stubbing one pass at a time on `examples/arc-dial.rho` and
-  `examples/compress.rho` at the `size` level: the full substrate
-  pipeline answers wrong (`dial ring covered 0 pixels`,
-  `round-trip=false`); `--opt none` answers right; stubbing
-  `oir-constprop` alone answers right; stubbing `oir-bounds` alone
-  answers right; stubbing either one ALONE leaves the other's
-  round-trip running and answers right; both round-trips running — even with every bounds proof route
-  disabled (the renames, the prelude, the counting window, the
-  dominating condition, the fixed arrays, the slice groups each
-  refused) — still answers wrong. So the defect is the COMPOSITION of
-  the two legalize round-trips (`oir/constprop.ts`'s and
-  `oir/bounds.ts`'s — a body legalized twice re-materializes
-  wrong), not any single proof: none of the moved passes' own tests
-  caught it (each drives one step), and the narrowed sweeps before
-  this slice (942 comparisons) never met these programs. The
-  bounds proofs are exonerated as the trigger; the bulk rewrites, the
-  pre-size pass, the hoist, the strength reduction, the coalescer and
-  the borrow rewrites are exonerated too (stubbing each keeps the
-  wrong answer). The cure belongs to the construction's own law
-  (decision 2: `legalize` is `lower`'s inverse plus the rewrites — a
-  twice-legalized body must be semantically the once-legalized one),
-  and it gates the flip: the differential gate's green run is the
-  flip's own acceptance line, and the default stays `legacy` until a
-  cure lands and the sweep reads green over the whole corpus.
-
-## Status — the cure slice (2026-12-29)
-
-- **The round-trip composition is cured, and the round-trip law is
-  idempotent over the construction's own output.** The reducer landed at
-  a two-arm match used as an expression (`let a = match v { 1 => 10, _
-  => 20 }` printing `a=0` under the substrate against `a=10` under the
-  oracle) and the mechanism split in three, all construction defects
-  spelled in `oir/form.ts` + `oir/legalize.ts`:
-  - The zero-init hand-off. `legalize`'s `emitEdgeStores` skipped every
-    `undef` hand-off store — the law written for the declared-
-    uninitialized slot's value, where skipping is right because no path
-    wrote the row. But the zero-init reads also produce `undef` values,
-    and their meaning is "read the row itself": the twice-converted
-    bodies meet them where the first legalize's declared-uninit skips
-    left a row stored on one incoming path only, the second conversion's
-    non-uniform-join recovery reads it zero-init, and the read hands
-    across the next join. The value now carries a `zeroInit` mark (only
-    the zero-init synthesis sets it — the declared-uninit declares leave
-    it off) and `emitEdgeStores` spells the row copy for a marked
-    hand-off, edge stores and brk spills alike.
-  - The read-synthesis law keys on the CURRENT BLOCK's structural
-    reachability, never on a walk-wide flag. The builder kept one sticky
-    dead-walk flag set whenever a join took no edge — a total match's
-    residual arm being `unreachable` beside the matched arm's
-    `leaveBlock` out of the inliner's blockScope, a shape the first
-    legalize's own output carries — and the flag stayed on across the
-    scope's live continuation: every later LIVE hand-off whose value had
-    no env entry spelled a skipped store (the dial's stroke counts and
-    the PNG round-trip answered 0/false while the mask painted right).
-    Reachability is exact where the flag was blunt: the entry starts
-    reachable, an edge from a reachable block marks the successor, and
-    the dead tail after a fully diverged construct — the fall-off
-    `return` of a total match's uninit carrier, the whole chain of joins
-    fed only by unreachable joins — synthesizes because its block has no
-    reachable inflow, while the scope's cont after a live body's leave
-    reads defined values.
-  - The zero-init read covers the declared-uninitialized scalar row. A
-    live read of a scalar row whose env holds the declare's undef was
-    refused (`read-before-write`) wherever the walk was live — the
-    poisoned walks had tolerated it, so the corpus's total-match
-    functions (`errText` and its audio kin) converted only through the
-    bug. The wasm-local law extends: a scalar declare materializes
-    nothing and the row holds the zero until a store writes it, so the
-    read is the zero-init read — synthesized marked, exactly like a read
-    with no env entry. A heap or group row's read before any write has
-    no defined meaning and still refuses (the record's bail law,
-    decision 1).
-  The pins live in `packages/compiler/test/oir-constprop.test.ts`'s
-  twice-converted describe (the two reduced witnesses — each verified
-  red against the pre-cure build — plus the construction idempotence
-  pin: the substrate pass driven twice over one module answers as the
-  once-driven one, RC balance included, over a slice of loop-carried,
-  break-routing, switch-join, scope and heap-carrier shapes). Gate
-  evidence: the full differential sweep green at every opt level and
-  SIMD axis under Node's WebAssembly and wasmtime — 0 divergences, 0
-  census reds over 1044 comparisons
-  (`lab/results/oir-parity-2026-12-29-cure.json`). The sweep's green run
-  is the flip's acceptance line; the flip itself (the default, the
-  legacy deletions, `optPipeline`) was the next slice's gate.
-
-## Status — the flip slice (2026-12-29)
-
-- **The flip landed: one pipeline.** The default build runs the
-  substrate's seven loop-pass drivers (`oir-constprop`, `oir-bounds`,
-  `oir-lcgunroll`, `oir-vectorize`, `oir-unroll`, `oir-hoist`,
-  `oir-strength`) with no engine gate anywhere; the seven legacy pass
-  files are deleted from `src/`, each surviving as its driver's
-  per-function bail treatment under `oir/mir*.ts` (the MIR treatment a
-  converted-function law never double-runs). `CompileOptions.optPipeline`
-  and its override-bag entry and `"oir"` value are gone from the surface
-  — they were never a CLI flag, a manifest key or an environment
-  variable, and the pins refuse each spelling
-  (`packages/compiler/test/oir-flip.test.ts`,
-  `packages/cli/test/cli-negative.test.mjs`'s flip describe). The
-  per-pass table regenerates from the source with its drift leg
-  (`tools/pipeline-passes.test.mjs`, `spec/internals/pipeline.md`).
-- **The differential gate rides the RECORDED legacy-oracle face.** With
+  `rcborrow` escape summaries are replaced by it (the two read-only
+  rewrites read `paramBorrowable` and `paramDropsOf` through the
+  analysis cache), and the bounds pass reads the identity bridge and
+  the ranges on the facts interface.
+- **The moved passes' own laws ride the substrate.** The fold-and-GVN
+  engine carries the moved constprop's own laws — the bounded orphan
+  cleanup, the agreeing-join merge (a block argument whose every
+  incoming edge hands the same constant folds as that constant; a
+  spill-carried argument never does — the brk routing writes the row
+  after the hands), and the step-spell law's hand-off protection — all
+  gated by the differential sweep. The vectorizer plans each candidate
+  on the form: the counting law from the loop tree (one carried
+  induction stepped +1, a constant seed, the bound stable by
+  dominance), the unit-stride law from the def-use graph, the
+  dependence law over (write, op) pairs through may-alias receivers
+  (distance 0 same-phase, distance a step multiple aligned by one
+  runtime conjunct, store-store pairs included — the pair class the
+  legacy alignment law did not state), the range law as per-receiver
+  hoisted conjuncts — one conjunct per distinct chain on one receiver
+  (`a[i*n+t]` beside `a[j*n+t]`) — and the computed base admitted as a
+  write-once pure i32 chain whose leaves are loop-stable, hoisted into
+  one fresh prelude temp per distinct chain, with the induction-bound
+  store-free reduction firing over it. The fixed-array frame-slot
+  dispatch windows (the counter-indexed member switch) fire whole. The
+  emission spells the same hand-written std/simd MIR shapes into the
+  same pre-insert slot — exactly one vectorizer per function — and the
+  lane vocabulary, the reason texts and the remark surface are shared
+  with the MIR vector module by export, not copied. Pinned by
+  `packages/compiler/test/oir-vec.test.ts` (the induction-bound
+  reduction suite: the width-2 `f64x2_mul` reduce over two computed
+  bases, the bit-identity sweep at 11 sizes, the staying refusal, the
+  frame-slot windows).
+- **The differential gate rides the recorded legacy-oracle face.** With
   the legacy pass files gone there is no live second engine to compile
   against, so the gate's comparison target is the baseline the last
-  green pre-flip sweep recorded (`lab/results/oir-baseline-2026-12-29.json`:
-  stdout/stderr digests, exit status, trap shape, `__rho_live_objects`,
-  module hashes, the wasmtime leg where it ran — both engines agreed on
-  every row, so the row is either engine's face). The recorded-face gate
-  (`tools/oir-parity.mjs --vs-baseline`) holds every observable output
-  of the whole corpus at every opt level on both SIMD axes to those
-  digests; the none level's module hash is pinned exactly (no optimizing
-  pass runs there on either side of the record). `--opt none` remains
-  the live scalar oracle it always was; the optimizing levels' behavior
-  is held to the recorded face. The pre-flip green sweep ran 1044
-  comparisons with 0 divergences and 0 census reds (the cure slice's
-  record, `lab/results/oir-parity-2026-12-29-cure.json`); the flip's own
-  sweep and its verdicts live in the dated record beside the baseline.
-- **The compile-time margin.** The A/B joins the flipped tree's compile
-  walls against the pre-flip green sweep's LEGACY walls per (label, SIMD
-  axis) (`compile_ab` in `lab/results/oir-parity-2026-12-29-flip-vs-baseline.json`,
-  joined off the baseline's `__abRecord`). The recorded retakes ran on a
-  LOADED machine (the 1-minute average rode 10-13 throughout, an
-  unrelated project holding cores): the whole-corpus ratio reads 1.555x,
-  1.563x and 1.599x across the three retakes, the per-program worst
-  2.3x-4.4x. Those numbers state the loaded bound, not the margin — the
-  acceptance line names a margin read off a quiet window, and the quiet
-  retake is open until the machine rests. (The loaded first sweep's
-  1.559x was already rejected for this reason; the retakes repeat the
-  finding with the load named in each record.)
-- **The three-tax line holds through the moved passes.** The three
-  abstraction taxes' shapes re-measured on the flipped tree against the
-  pre-flip tree
-  (best-of-5, minimum across interleaved rounds, 65536-element f32
-  loops): the field-path access 1.02x, the parameter-bound loop 1.04x,
-  the length-bound loop 1.03x — within the run-to-run noise. The
-  trait-method shape's probe did not reproduce the reference program's
-  spelling and is unmeasured here; the inliner and devirtualizer are not
-  moved passes.
-- **The capability accounting is a named residue, not a claim.** The
-  legacy pass suites' IR-fingerprint pins (~32 across
-  `bounds`/`constprop`/`hoist`/`strength`/`unroll`/`lcgunroll`) name
-  shapes the substrate proves differently or does not yet prove. They
-  fail IDENTICALLY on master's oir engine (37 of the 179 fingerprint
-  tests, measured by inverting the engine gates on a throwaway copy of
-  master's build and running the same files) — the port slices gated
-  these suites on the legacy engine and the differential gate (behavior)
-  never reads IR shapes, so the residue predates the default flip; the
-  flip only surfaced it as the default suite's reds. The named classes: the
-  snapshotted-length `while` bound (`let n = a.len(); while i < n`),
-  `Bytes` write renames, compound conditions (`&&`/`||` spines over
-  reads), the build-law voiding edges (a foreign call, an alias parked in
-  a multi-write local, a second build loop), affine-offset details; the
+  green pre-flip sweep recorded
+  (`lab/results/oir-baseline-2026-12-29.json`: stdout/stderr digests,
+  exit status, trap shape, `__rho_live_objects`, module hashes, the
+  wasmtime leg where both engines agreed on every row). The
+  recorded-face gate (`tools/oir-parity.mjs --vs-baseline`) holds every
+  observable output of the whole corpus at every opt level on both SIMD
+  axes to those digests; the none level's module hash is pinned exactly
+  (no optimizing pass runs there on either side of the record). The
+  pre-flip green sweep ran 1044 comparisons with 0 divergences and 0
+  census reds (`lab/results/oir-parity-2026-12-29-cure.json`); the
+  flip's own sweep and the standing recheck read green beside it
+  (`lab/results/oir-parity-2026-12-29-flip-vs-baseline.json`,
+  `lab/results/oir-parity-2026-12-29-recheck.json`), and the baseline
+  is re-taken whenever legitimate optimizer changes move the
+  none-level RC spelling (the writer's `--baseline-out` mode refuses a
+  red run). The census is a gate of its own: the sweep's `census-red`
+  verdict fails the gate on a decline of any spelling over the whole
+  corpus at every opt level and SIMD axis, and the compiler suite's
+  conversion census (`packages/compiler/test/oir-constprop.test.ts`)
+  holds the pipeline's bail tally to the pinned lawful set — a new
+  decline cannot hide inside an already-pinned reason. The gate tests
+  itself: `tools/oir-parity.test.mjs`'s planted-regression describe
+  corrupts each recorded observable in turn — the stdout digest, the
+  exit status, the exit leak count, the none-level module hash — and
+  holds the same comparison path the gate runs to answer `divergence`
+  with that kind.
+- **The compile-time margin is stated off the recorded retakes.** The
+  moved pipeline's whole-corpus compile wall reads 1.52-1.61x the
+  recorded legacy oracle's, the per-program worst 2.47-2.67x, on
+  retakes whose records name their load (Decision 6 cites them); the
+  quiet-window retake states the acceptance line's final form, and
+  every record carries its run's load so the number's machine context
+  travels with it.
+- **The residue the records name.** The legacy pass suites'
+  IR-fingerprint pins (~32 across the six moved files' surfaces) name
+  shapes the substrate proves differently or does not yet prove; they
+  fail IDENTICALLY under the substrate engine (37 of the 179 fingerprint
+  tests, measured by inverting the engine gates on a throwaway copy),
+  so the residue predates the default flip — the port slices gated
+  those suites on the legacy engine and the differential gate (behavior)
+  never reads IR shapes. The named classes: the snapshotted-length
+  `while` bound (`let n = a.len(); while i < n`), `Bytes` write
+  renames, compound conditions (`&&`/`||` spines over reads), the
+  build-law voiding edges (a foreign call, an alias parked in a
+  multi-write local, a second build loop), affine-offset details; the
   downstream strength/unroll misses ride these (the register claims
-  sites the bounds pass did not elide). Two measured size pins outside
-  the six files ride the same accounting and were missing from this
-  paragraph's first count: `const-use.test.ts`'s luma-fill push probe
-  (recorded 6191 against the legacy pass's output; the flipped tree
-  answers 6161 — the substrate folds the push shape 30 bytes tighter)
-  and its set-fill probe (recorded 5834; the flipped tree answers 5974
-  — the substrate's set-value reposition does not yet lift the
-  four-channel byte-set shape, ~35 re-materialized chain links at ~4
-  bytes apiece). Both pins' value and refusal neighbors pass and the
-  differential gate holds the observable face corpus-wide, so the
-  deltas are size, not behavior; the pins stay red pending the
-  substrate cure exactly like the fingerprints, and this paragraph is
-  their record. The measured run-cost of the
-  biggest named miss: the snapshot-bound loop answers ~1.28x the legacy
-  pipeline's at best-of-interleaved-rounds (the len-bound and
-  param-bound shapes hold at ~1.03-1.04x). Where the substrate refuses a
-  site legacy refused, its proof runs the other way — the substrate
-  renames sites legacy kept (the pop-gap shape) — and the compiled
-  program still traps exactly as the checked spelling does (the
-  differential held this over the corpus); whether the emit seam or the
-  facts law is the load-bearing guard there is open with the residue.
-- **The conversion's memory growth on big bodies is measured, named,
-  and the deep-match leg's wall.** The substrate holds a function's
-  form, MIR body and legalized output together through its pass, so a
-  body whose legalization is huge costs the whole span of it:
-  compiling the soak shape (the 20000-arm match in a counting loop)
-  SIGABRTs at 4.5 GiB after 53 s on the moved default against legacy's
-  460 MiB in 1.8 s. The accumulation split is measured per file
-  (2026-12-29, each under the runner, alone): `strength.test.ts`
-  completes (75 s, peak 4330 MiB process under an 8192 MiB name) and
-  reds only on the named residue above; `locals-ceiling.test.ts`
-  passes its three pins with an 8192 MiB V8 heap named (peak 7010 MiB
-  process, 56 s) and dies at the engine's 4192 MiB default heap — the
-  heap name now rides the compiler package's test scripts; and
-  `stack-safety.test.ts` cannot complete on a 24 GiB machine — an
-  8192 MiB heap OOMs at 7.7 GiB heap in the bounds-elision leg's
-  writer Map after 116 s, a 12288 MiB heap climbs to 13248 MiB RSS and
-  is killed at 395 s — because the GVN's per-commons `replaceUses`
-  walk is superlinear in the arm count (the file's own comment names
-  the incremental use-list as the cure). Until that cure lands, the
-  soak leg (`pnpm test:soak`) stays red by measurement.
-- **The migration's own acceptance lines.** The gate line,
-  the census line, the surface pins and the per-pass table hold —
-  Decision 6 is their citation; the full-suite line reds on the
-  fingerprint residue and the soak leg's memory wall, and the
-  compile-margin line is stated under a named load with the quiet
-  window's re-read open. The residue's cure is substrate work (the
-  facts layer lifting the legacy matcher's remaining shapes, or the
-  honest re-pointing of the fingerprint pins with the deltas this
-  section names), and the deep-match soak wall is the fold/GVN move's
-  own slice.
+  sites the bounds pass did not elide). Two measured size pins ride the
+  same accounting: `const-use.test.ts`'s luma-fill push probe (recorded
+  6191 against the legacy pass's output; the substrate answers 6161 —
+  it folds the push shape 30 bytes tighter) and its set-fill probe
+  (recorded 5834; the substrate answers 5974 — the set-value
+  reposition does not yet lift the four-channel byte-set shape). Both
+  pins' value and refusal neighbors pass and the differential gate
+  holds the observable face corpus-wide, so the deltas are size, not
+  behavior; the pins stay red pending the substrate cure exactly like
+  the fingerprints, and this bullet is their record. The measured
+  run-cost of the biggest named miss: the snapshot-bound loop answers
+  ~1.28x the recorded legacy pipeline's at best-of-interleaved-rounds
+  (the len-bound and param-bound shapes hold at ~1.03-1.04x). Where the
+  substrate refuses a site the recorded legacy face refused, its proof
+  runs the other way — the substrate renames sites legacy kept (the
+  pop-gap shape) — and the compiled program still traps exactly as the
+  checked spelling does (the differential held this over the corpus);
+  whether the emit seam or the facts law is the load-bearing guard
+  there is open with the residue. The three abstraction taxes' shapes
+  re-measured on the flipped tree against the pre-flip tree hold within
+  run-to-run noise (best-of-5, minimum across interleaved rounds,
+  65536-element f32 loops): the field-path access 1.02x, the
+  parameter-bound loop 1.04x, the length-bound loop 1.03x; the
+  trait-method shape's probe did not reproduce the reference program's
+  spelling and is unmeasured — the inliner and devirtualizer are not
+  moved passes.
+- **The conversion's memory growth on big bodies is the deep-match
+  leg's wall.** The substrate holds a function's form, MIR body and
+  legalized output together through its pass, so a body whose
+  legalization is huge costs the whole span of it: compiling the soak
+  shape (the 20000-arm match in a counting loop) SIGABRTs at 4.5 GiB
+  after 53 s against the recorded legacy face's 460 MiB in 1.8 s,
+  because the GVN's per-commons `replaceUses` walk is superlinear in
+  the arm count (the file's own comment names the incremental use-list
+  as the cure). Per file (2026-12-29, each under the runner, alone):
+  `strength.test.ts` completes (75 s, peak 4330 MiB process under an
+  8192 MiB name) and reds only on the named residue above;
+  `locals-ceiling.test.ts` passes its three pins with an 8192 MiB V8
+  heap named (peak 7010 MiB process, 56 s); `stack-safety.test.ts`
+  cannot complete on a 24 GiB machine — an 8192 MiB heap OOMs at 7.7
+  GiB heap in the bounds-elision leg's writer Map after 116 s, a 12288
+  MiB heap climbs to 13248 MiB RSS and is killed at 395 s. Until that
+  cure lands, the soak leg (`pnpm test:soak`) stays red by measurement.
+- **The acceptance lines.** The gate line, the census line, the surface
+  pins and the per-pass table hold — Decision 6 is their citation; the
+  full-suite line reds on the fingerprint residue and the soak leg's
+  memory wall; the compile-margin line is stated under a named load
+  with the quiet window's re-read open. The residue's cure is substrate
+  work (the facts layer lifting the remaining shapes, or the honest
+  re-pointing of the fingerprint pins with the deltas this section
+  names), and the deep-match soak wall is the fold/GVN move's own
+  slice.
