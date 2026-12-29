@@ -73,7 +73,7 @@ import { loopTreeOf } from "./looptree.js";
 import type { OirLoop } from "./looptree.js";
 import { oirFacts } from "./facts.js";
 import type { OirFacts } from "./facts.js";
-import { hoistInvariantAccessInFunc } from "./mirhoist.js";
+import { hoistInvariantAccessInFunc, aliasKey, WILDCARD_ALIAS_KEY } from "./mirhoist.js";
 
 /** The pass's tally: the rewrite counts plus the conversion split. */
 export interface OirHoistResult {
@@ -309,6 +309,11 @@ interface JudgedArg {
   callee: IrFunc | undefined;
   arg: OirValue;
   pos: number;
+  /** The call's raw: its `args[pos]` names the MIR slot the argument was
+   * spelled against — a locals-table row (the form's own value rows are
+   * synthesized and may have no locals entry), which is where the
+   * argument's static type reads from. */
+  raw: Extract<IrInstr, { k: "call" }>;
 }
 
 /** One loop's hoist decision: the pinned receivers and the element sites
@@ -341,7 +346,16 @@ function makeAliasJudge(facts: OirFacts): (a: OirValue, b: OirValue) => boolean 
       case "concatN":
         return def;
       case "loadLocal":
-      case "dup": {
+      case "dup":
+      // The form's other copy spellings: a heap `declareLocal init`
+      // materializes the homing copy (the receiver local's own birth hop —
+      // every construction result lands in its binding through one), and a
+      // heap `storeLocal` materializes the move. Each mints its own value
+      // from the source operand, so the SSA edge is the write-once hop the
+      // MIR scan chased (`loadLocal`, `declareLocal` init, `storeLocal`
+      // src); chasing it is the same one-hop-per-value walk.
+      case "declareLocal":
+      case "storeLocal": {
         const src = def.operands[0];
         return src !== undefined ? birthFresh(src, depth + 1) : undefined;
       }
@@ -472,7 +486,7 @@ function planLoop(
             for (let a = 0; a < s.operands.length; a++) {
               const arg = s.operands[a]!;
               if (!arg.heap) continue; // scalars cannot alias
-              judged.push({ callee: fnByName.get(s.raw.func), arg, pos: a });
+              judged.push({ callee: fnByName.get(s.raw.func), arg, pos: a, raw: s.raw });
             }
           }
           break;
@@ -523,13 +537,26 @@ function planLoop(
     // The per-receiver judge: a judged argument poisons this receiver when
     // it may alias it and its callee may write through that parameter (an
     // unknown callee or extern counts as a write — the conservative
-    // direction is always sound).
+    // direction is always sound). The alias question carries the MIR scan's
+    // type-compatibility law: an argument whose canonical alias key differs
+    // from the receiver's cannot name the same object (a string argument
+    // never aliases an Array[i32] receiver), and a wildcard-kind argument
+    // (the error type) aliases everything.
     let poisoned = false;
-    for (const { callee, arg, pos } of judged) {
+    for (const { callee, arg, pos, raw: judgedCall } of judged) {
       // No same-value exemption: a judged call passing the receiver itself
       // (a push, a mutator, a hand-off) is exactly the poisoning case —
       // the element-access family never lands in `judged` at all.
       if (mayNotAlias(arg, pinned)) continue;
+      const argLocal = rowBySlot.get(judgedCall.args[pos]!);
+      const pinnedLocal = rowBySlot.get(pinned.slot);
+      if (argLocal !== undefined && pinnedLocal !== undefined) {
+        const argKey = aliasKey(argLocal.type);
+        const pinnedKey = aliasKey(pinnedLocal.type);
+        if (argKey !== WILDCARD_ALIAS_KEY && pinnedKey !== WILDCARD_ALIAS_KEY && argKey !== pinnedKey) {
+          continue; // incompatible kinds: the types cannot alias
+        }
+      }
       const writes = callee === undefined ? "maybe" : facts.paramWrites(callee, pos);
       if (writes === "maybe") {
         poisoned = true;
