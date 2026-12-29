@@ -9,7 +9,7 @@
   "compile_samples": 3,
   "wasmtime_reps": 5,
   "in_process": "the rho run engine path: fresh instantiate, one warmup call, then timed main() calls; the per-round min feeds the cross-round min",
-  "interleaving": "each round runs legacy then oir back to back; every quoted number is the MIN over the rounds — a slow lane behind one engine cannot bias the pair",
+  "interleaving": "each round runs legacy then oir back to back; every quoted number is the MIN over the rounds — a slow arm behind one engine cannot bias the pair",
   "acceptance": "no absolute-wall claims: the per-program legacy/oir ratio and the round-to-round drift are the record; where the pass fires the runtime must not regress beyond the drift, where it stands down the bytes agree and the ratio is 1.0"
  },
  "machine": {
@@ -20,7 +20,7 @@
    30.65869140625,
    33.52783203125
   ],
-  "load_note": "Parallel dev lanes run on this box; the quiet-window bar is not assumed. The recipe's alternative holds: run the whole A/B twice separated in time, --compare the rounds, and quote a verdict only where the rounds agree.",
+  "load_note": "Sibling jobs run on this box; the quiet-window bar is not assumed. The recipe's alternative holds: run the whole A/B twice separated in time, --compare the rounds, and quote a verdict only where the rounds agree.",
   "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)"
  },
  "programs": [

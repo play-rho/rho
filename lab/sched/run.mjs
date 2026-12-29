@@ -466,7 +466,7 @@ const record = {
   verdict: go ? "GO" : "NO-GO",
   best_variant: best.name,
   best_median_ratio: best.median,
-  checksum_full_lane: fullOut.trim(),
+  checksum_full_schedule: fullOut.trim(),
   checksum_fill_share: outputs.get("fill-share").trim(),
   module_bytes: Object.fromEntries(MODULES.map((m) => [m.name, m.bytes])),
   walls,

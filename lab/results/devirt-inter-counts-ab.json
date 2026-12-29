@@ -17,7 +17,7 @@
   "corpus_entries_compared": 66,
   "differing_entries": 0,
   "harness_violations": 0,
-  "fixture_note": "tools/byteidentity-fixture.json currently reds on this tree with 17 moved hashes \u2014 and the PRISTINE before build moves the exact same 17 (word-frequency and sort-once at all levels including none, where the devirt pass never runs; mlp-xor/arc-dial size legs; tests/collections.test.rho and tests/ml-random.test.rho at all levels; arc-dial ab-off). The failure pre-dates this lane and is unrelated to it; the before-vs-after comparison over the same corpus is this record's identity evidence. Not regenerated here \u2014 a fixture rewrite is a deliberate act outside this cure."
+  "fixture_note": "tools/byteidentity-fixture.json currently reds on this tree with 17 moved hashes \u2014 and the PRISTINE before build moves the exact same 17 (word-frequency and sort-once at all levels including none, where the devirt pass never runs; mlp-xor/arc-dial size legs; tests/collections.test.rho and tests/ml-random.test.rho at all levels; arc-dial ab-off). The failure pre-dates this cure and is unrelated to it; the before-vs-after comparison over the same corpus is this record's identity evidence. Not regenerated here \u2014 a fixture rewrite is a deliberate act outside this cure."
  },
  "cost_shape": {
   "shape": "one function, L while loops x 25 fresh locals each, compiled at speed",

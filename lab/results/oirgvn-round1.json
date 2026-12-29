@@ -18,7 +18,7 @@
       95.28759765625,
       72.9990234375
     ],
-    "load_note": "Parallel dev lanes run on this box; the quiet-window bar is not assumed. The recipe's alternative holds: the whole A/B runs twice separated in time and the record names the round-to-round drift; a verdict is quoted only where the rounds agree.",
+    "load_note": "Sibling jobs run on this box; the quiet-window bar is not assumed. The recipe's alternative holds: the whole A/B runs twice separated in time and the record names the round-to-round drift; a verdict is quoted only where the rounds agree.",
     "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
     "loadavg_end": [
       74.36328125,

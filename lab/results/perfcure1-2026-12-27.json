@@ -571,7 +571,7 @@
         "check_phase_ms": 416.7201229999997,
         "discarded_session": {
           "at": "11:11",
-          "loadavg1m": "5m avg 41, a sibling-lane storm mid-run",
+          "loadavg1m": "5m avg 41, a sibling-job storm mid-run",
           "check_phase_ms": "1013.4 (kept out: sequential totals are meaningless under that churn; byte identity still verified on it)"
         }
       }

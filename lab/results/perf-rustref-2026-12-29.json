@@ -185,16 +185,16 @@
       ]
     },
     {
-      "finding": "tools/perfsystem.test.mjs's smoke leg fails to compile the ndarray-numeric-f32 family at this tree's master tip (e01398672) WITHOUT this lane's changes \u2014 verified by stashing: 'complex.Complex128 does not implement protocol.Cell' against array.NdArray/storage.NdStorage, the ndarray generic face's complex support drifted against the compiler's protocol bounds in the merge wave. Pre-existing; the census-smoke surface belongs to the matrix lane's re-take, not this lane.",
+      "finding": "tools/perfsystem.test.mjs's smoke leg fails to compile the ndarray-numeric-f32 family at this tree's master tip (e01398672) WITHOUT this record's changes \u2014 verified by stashing: 'complex.Complex128 does not implement protocol.Cell' against array.NdArray/storage.NdStorage, the ndarray generic face's complex support drifted against the compiler's protocol bounds in the merge wave. Pre-existing; the census-smoke surface belongs to the engine-matrix re-take, not this record.",
       "severity": "pre-existing red on the touched test file, reported not fixed"
     },
     {
       "finding": "The committed perf-census record's family ids (ndarray-dense-f64, ndarray-densef32-f32, ndarray-linalg-f64) predate the registry's consolidated ids (ndarray-numeric-f64, ndarray-numeric-f32, ndarray-linalggeneric-f64) \u2014 the pre-existing drift the census --check already reports at master tip. The rust phase keys its per-config readings by the ids the record itself carries (its configs' cfgIds), so a --rustOnly pass over the committed record leaves the renamed families' rows reference pending; the post-flip matrix re-take writes both under the current ids and aligns them exactly. The arm table answers under both spellings.",
-      "severity": "pre-existing record drift, named for the matrix lane"
+      "severity": "pre-existing record drift, named for the engine-matrix work"
     },
     {
       "finding": "The census's compute-heavy class set (matmul, convolution, fft, linalg, mixed-gemm) carries no quantized-GEMM row: kernels/quant's surface this wave is elementwise quantize/dequantize (memory-bound, judged against JS and the copy floor per the record's own per-row statement), and no rho quantized-GEMM kernel exists to reference. The band's 'quantized GEMM' clause therefore has no like-for-like row this wave \u2014 the record says so per row, as the contract's rule requires.",
-      "severity": "scope note for the matrix lane"
+      "severity": "scope note for the engine-matrix work"
     }
   ],
   "remainsForTheMatrixLane": [

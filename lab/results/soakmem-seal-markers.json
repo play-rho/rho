@@ -43,7 +43,7 @@
    "With the memory wall gone the pins reached the vectorizer for the first time and hit the second wall behind it: mirWhileSites walked the lowered match chains recursively, one frame per nested if, and overflowed the compiler stack past 20000 arms (RangeError at 2.3 s on the dead-code pin — this wall was already reachable on master through the dead-code pin, which OOM'd later pins' reputations had hidden). The walk now rides an explicit frame stack — the rc.ts WalkFrame pattern the file's other deep-body walks hold — consuming each list in sequence and pushing a construct's children in reverse so the LIFO visits them in exactly the recursive order (a while's condition region before its body). The site list, the loop tree's creation order and every downstream decision are unchanged; the differential gate reads identical."
   ],
   "fallback_tally_after": 0,
-  "behavior_identity": "the differential corpus's fast subset reads the recorded oracle face exactly (40/40), and the compiler fast suite's failing-test set is IDENTICAL before and after (172 failing lines on this worktree's master state, same names both sides — the broad red set is pre-existing on the fresh worktree and out of this lane's scope)"
+  "behavior_identity": "the differential corpus's fast subset reads the recorded oracle face exactly (40/40), and the compiler fast suite's failing-test set is IDENTICAL before and after (172 failing lines on this worktree's master state, same names both sides — the broad red set is pre-existing on the fresh worktree and out of this record's scope)"
  },
  "before_after": {
   "soak_file_whole": {
@@ -88,7 +88,7 @@
  "regression_nets": {
   "parity_fast_leg": "40/40 pass on the cured build (the differential gate's fast subset, the SIMD-off axis, the whole-corpus compile census, the gate's self-test)",
   "targeted_fold_gvn_constprop": "oir-constprop + constprop + ssair + oir-flip + oir-facts through node --test: 83/84; the one red ('a computation feeding a storeLocal keeps its binop (the step-spell law)') fails identically on a fresh daa330626 build (verified by checking the two files out at the merge, rebuilding, and rerunning) — pre-existing, not this cure's",
-  "compiler_fast_suite": "failing-test set IDENTICAL before/after: 172 failing lines, same names (lab-side lists /tmp/soakmem-master-fails.txt vs /tmp/soakmem-cure-fails.txt captured during the run, both under the same machine state); the suite's broad red set on this fresh worktree is pre-existing and out of this lane's scope"
+  "compiler_fast_suite": "failing-test set IDENTICAL before/after: 172 failing lines, same names (lab-side lists /tmp/soakmem-master-fails.txt vs /tmp/soakmem-cure-fails.txt captured during the run, both under the same machine state); the suite's broad red set on this fresh worktree is pre-existing and out of this record's scope"
  },
  "probe_script": "lab/soakmem-probe.mjs (the pins' exact sources at a parameterized arm count; kept for re-measurement)"
 }

@@ -209,7 +209,7 @@
     ],
     "verification": {
       "build": "pnpm build green on the merged tree, before and after the fixes",
-      "scopedTests": "hoist, escape, vec, unroll, strength, alloc-log, borrow, clone-synthesis, drop, rcborrow: 217/217; strpool-reach, const-pool-segment, link, diagnostics-codes, emit-demand, emit-report, emit-fallback-matrix: 76/76 post-merge; diagnostics-law, realtime, extern, abi: 113/113 (the first survey's pre-existing reds — the unmerged lanes' codes — are healed by the merge)",
+      "scopedTests": "hoist, escape, vec, unroll, strength, alloc-log, borrow, clone-synthesis, drop, rcborrow: 217/217; strpool-reach, const-pool-segment, link, diagnostics-codes, emit-demand, emit-report, emit-fallback-matrix: 76/76 post-merge; diagnostics-law, realtime, extern, abi: 113/113 (the first survey's pre-existing reds — the unmerged work's codes — are healed by the merge)",
       "byteIdentity": "the original stress harness re-run on the merged, fixed tree: pipeline control compiles byte-identical (13024 / 94028 / 170035 wasm bytes) and the four original fixes still read linear band (3.47 / 3.97 / 1.32 / 1.28 per 10x, pipeline pair 2.82)"
     }
   },

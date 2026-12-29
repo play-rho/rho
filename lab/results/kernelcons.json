@@ -25,7 +25,7 @@
   "noGos": [
     {
       "site": "audio/dsp convolve (the FIR)",
-      "reason": "no kernels primitive expresses a convolution — the FIR is a sliding-window accumulation over overlapping reads, not a whole-array elementwise form, dot or gemm; and dsp's #[cfg(simd)] arm is a measured win the scalar cores cannot hold (lab/results/simd-library.json: fir 0.210x of its scalar twin; the kernels cores' own fresh three-way re-take is the kernels-engines lane's, pending at this record's writing), so a kernels migration would both change no shape and pay several times the wall. The pair and its bit-exactness pin stay untouched"
+      "reason": "no kernels primitive expresses a convolution — the FIR is a sliding-window accumulation over overlapping reads, not a whole-array elementwise form, dot or gemm; and dsp's #[cfg(simd)] arm is a measured win the scalar cores cannot hold (lab/results/simd-library.json: fir 0.210x of its scalar twin; the kernels cores' own fresh three-way re-take is the kernels-engines re-take, pending at this record's writing), so a kernels migration would both change no shape and pay several times the wall. The pair and its bit-exactness pin stay untouched"
     },
     {
       "site": "audio/resample (Clip.resample)",
@@ -41,7 +41,7 @@
     },
     {
       "site": "nn/product matmul + matmulBlocked",
-      "reason": "the whole-array shape is expressible (kernels/gemm.matmulIntoF32) and the bits agree (k-ascending per cell in both orders): nn's typed F32x4 column walk answers 64x64x64 at 0.930ms while the kernels call needs 0.381ms; the refreshed default-build numbers read parity-or-better (0.4097x at nn-matmul-64) — the measured refusal on the gemm-shaped adoption lifts and the site re-opens for the consumers migration to decide. The hands may move onto the kernels call as the migration lands, their identical-results pins moving with them; the A/B row is the honest record. The kernel-side context this row's fresh numbers ride beside: lab/results/kernelsgemm.json (the gemm155 lane's three-way record — nn's hand arm, the plain loop and the SIMD-off baseline, both engines across the sizes; re-taken by the kernelsbytes lane's batch on the same build) and the kernels-engines lane's whole-kernels three-way re-take, lab/results/kernels-engines.json, pending at this record's writing — no kernels number is cited above"
+      "reason": "the whole-array shape is expressible (kernels/gemm.matmulIntoF32) and the bits agree (k-ascending per cell in both orders): nn's typed F32x4 column walk answers 64x64x64 at 0.930ms while the kernels call needs 0.381ms; the refreshed default-build numbers read parity-or-better (0.4097x at nn-matmul-64) — the measured refusal on the gemm-shaped adoption lifts and the site re-opens for the consumers migration to decide. The hands may move onto the kernels call as the migration lands, their identical-results pins moving with them; the A/B row is the honest record. The kernel-side context this row's fresh numbers ride beside: lab/results/kernelsgemm.json (gemm155's three-way record — nn's hand arm, the plain loop and the SIMD-off baseline, both engines across the sizes; re-taken by the kernelsbytes batch on the same build) and the kernels-engines whole-kernels three-way re-take, lab/results/kernels-engines.json, pending at this record's writing — no kernels number is cited above"
     },
     {
       "site": "nn/elementwise add/sub/hadamard/scale",
@@ -57,7 +57,7 @@
     },
     {
       "site": "nn/elementwise activations and vector stats beyond sum",
-      "reason": "no kernels form holds the laws: relu's strict-> branch and maxpool's tie law have no primitive (f32x4Max's wasm law is not the strict law), sigmoid/tanh/softmax are f64 transcendental chains rounded once on store (a closure in a kernels map measured parity at best — the map-closure row's fresh re-take is the kernels-engines lane's, pending at this record's writing: lab/results/kernels-engines.json — and softmax's row max/sum are reductions over row windows), argmax's first-index tie law has no kernels spelling, mse is one fused diff-square-reduce, mean rides sum and moves with it. Untouched"
+      "reason": "no kernels form holds the laws: relu's strict-> branch and maxpool's tie law have no primitive (f32x4Max's wasm law is not the strict law), sigmoid/tanh/softmax are f64 transcendental chains rounded once on store (a closure in a kernels map measured parity at best — the map-closure row's fresh re-take is the kernels-engines re-take, pending at this record's writing: lab/results/kernels-engines.json — and softmax's row max/sum are reductions over row windows), argmax's first-index tie law has no kernels spelling, mse is one fused diff-square-reduce, mean rides sum and moves with it. Untouched"
     }
   ],
   "configs": {

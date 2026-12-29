@@ -2811,7 +2811,7 @@
       "kind": "dated-copy",
       "harness": "lab/numerics/numerics-run.mjs",
       "reason": "the reference-tax record (the three shapes: the field-path access, the monomorphized trait-method call with array arguments, the parameter-bounded loop against its direct spellings) — the A/B baseline every cure of those taxes is judged by, re-taken by the same one command",
-      "note": "the 2026-12-28 capture carries the field-path cure: 1.00x read-write and 1.02x read-only at parity on both engines (the loop-preheader field-path binding; the capture before it read 5.40x / 3.00x), every checksum byte-identical across the two captures; the monomorphized call 5.26x and the parameter-bounded loop 5.52x stay open — their cures are separate lanes"
+      "note": "the 2026-12-28 capture carries the field-path cure: 1.00x read-write and 1.02x read-only at parity on both engines (the loop-preheader field-path binding; the capture before it read 5.40x / 3.00x), every checksum byte-identical across the two captures; the monomorphized call 5.26x and the parameter-bounded loop 5.52x stay open — their cures are separate efforts"
     },
     {
       "record": "numerics-boundary.json",
