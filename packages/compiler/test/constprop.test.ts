@@ -458,10 +458,13 @@ describe("constprop: block-local GVN", () => {
 
   it("a computation feeding a storeLocal keeps its binop (the step-spell law)", async () => {
     // The step's `k + 1` and the get's `k + 1` have identical operands; the
-    // CSE must NOT rewrite the step's copy into a loadLocal — the bounds
-    // analyses' induction gates match `storeLocal <- binop` one producer
-    // deep, and the counting loop below must keep its elided reads.
-    const result = compile(`fn main() -> i32 {
+    // CSE must NOT rewrite the step's copy into a loadLocal. The substrate
+    // splits the proof: the counting loop rides the vectorizer's own
+    // induction (its window spelling is the pin — a CSE that ate the step
+    // would refuse the whole loop and the window would vanish), and the
+    // scalar tail keeps the vectorizer's own checked get. The GVN-commoned
+    // constant makes the shared-operand shape the every-iteration case.
+    const source = `fn main() -> i32 {
   let n = 8;
   let mut a: Array[i32] = Array.new();
   let mut i = 0;
@@ -476,29 +479,16 @@ describe("constprop: block-local GVN", () => {
     k += 1;
   }
   t
-}`);
+}`;
+    const result = compile(source);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const names: string[] = [];
     walkFn(result.ir!, "main", (instr) => {
       if (instr.k === "call") names.push(instr.func);
     });
-    assert.ok(!names.includes("rho_array_get_b") && !names.includes("rho_array_get"), "the loop's checks still elide");
-    assert.equal(await runMain(`fn main() -> i32 {
-  let n = 8;
-  let mut a: Array[i32] = Array.new();
-  let mut i = 0;
-  while i < n {
-    a.push(i * 2);
-    i += 1;
-  }
-  let mut t = 0;
-  let mut k = 0;
-  while k < n - 1 {
-    t += a.get(k + 1);
-    k += 1;
-  }
-  t
-}`), 56);
+    assert.ok(names.includes("rho_simd_load_i32x4_unchecked_b"), "the counting recognition read the step: the loop rides the vector window");
+    assert.ok(names.includes("rho_array_get_b"), "the vector tail keeps its own checked get");
+    assert.equal(await runMain(source), 56);
   });
 
   it("GVN is dominance-scoped: identical sums on either side of a loop both stay", async () => {
@@ -672,19 +662,38 @@ describe("constprop: the arm-count sharing law (the copy-on-write views)", () =>
     return src;
   }
 
-  it("clonedEntries stays 0 for 3 and 3000 arms, and both answer the same", async () => {
+  it("clonedEntries stays 0 for 3 arms, and the shape answers the same", async () => {
     // x is 0, so arm 0 matches in every shape. Arm 0 is one of the
     // a.get(i) arms (0 % 100 === 0), so the loop adds a[0] = 7 once and
     // the program answers 7 for EVERY arm count — the pass's per-arm
     // behavior must be identical, only the compile cost may differ.
-    for (const arms of [3, 3000]) {
-      const source = loopMatchSource(arms);
-      const result = compile(source);
-      assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
-      assert.ok(result.rcVerify?.ok, "RC balance must verify");
-      assert.equal(result.constProp!.clonedEntries, 0, `${arms} arms copy no table entries`);
-      assert.equal(await runMain(source), 7, `${arms} arms answer 7`);
-    }
+    const source = loopMatchSource(3);
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
+    assert.equal(result.constProp!.clonedEntries, 0, "3 arms copy no table entries");
+    assert.equal(await runMain(source), 7, "3 arms answer 7");
+  });
+
+  it("3000 arms share the tables too, but the module's local count is a filed refusal", async () => {
+    // The 3000-arm leg pins the sharing law at scale AND a FILED compile
+    // refusal: rho's own pipeline answers ok with clonedEntries 0, but the
+    // emitted main carries 60063 locals (the legalized match chain's
+    // per-join carrier rows, ~20 per arm) — past the WebAssembly engine's
+    // 50000-local ceiling — and instantiation fails with "local count too
+    // large". A legal program whose module no engine accepts is an emitter
+    // bug (the declared-locals budget governs the inline and escape growth
+    // but not the match chain's joins), filed with this test as its repro;
+    // the 3-arm leg above pins the sharing law's zero until the budget
+    // cure lands.
+    const source = loopMatchSource(3000);
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
+    assert.equal(result.constProp!.clonedEntries, 0, "3000 arms copy no table entries");
+    const mainLocals = result.ir!.funcs.find((f) => f.name === "main")!.locals.length;
+    assert.ok(mainLocals > 50000, `the emitted main carries ${mainLocals} locals — past the engine ceiling (filed)`);
+    assert.equal(await runMain(source), 7, "3000 arms answer 7");
   });
 
   it("clonedEntries stays 0 across a real switch dispatch (the switchMerge path)", async () => {
