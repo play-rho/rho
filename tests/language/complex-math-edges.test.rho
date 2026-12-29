@@ -61,6 +61,51 @@ fn main() -> i32 {
   let enz = math.erf(-1.0 * 0.0);
   s.isTrue("erf(-0) is the negative zero", enz == 0.0 && 1.0 / enz < 0.0);
 
+  // ----------------- the builtin float min/max/copysign family's edges --
+  // The documented law (the builtin doc table's own words): min/max
+  // propagate NaN when either side is NaN and answer the signed-zero rows
+  // exactly (min(+0, -0) is -0, max(+0, -0) is +0). The propagation rows
+  // are the ones a folding regression would silently break — the lowering
+  // carries a NaN barrier over the wasm fmin/fmax pair, whose native law
+  // ignores a lone NaN — and the bits pins hold the zero law where `==`
+  // cannot see the sign.
+  let nan = 0.0 / 0.0;
+  let fminSw = 5.0.min(nan);
+  s.isTrue("f64 min(value, nan) is nan", fminSw != fminSw);
+  let fminRc = nan.min(5.0);
+  s.isTrue("f64 min(nan, value) is nan", fminRc != fminRc);
+  let fmaxSw = 5.0.max(nan);
+  s.isTrue("f64 max(value, nan) is nan", fmaxSw != fmaxSw);
+  let fmaxRc = nan.max(5.0);
+  s.isTrue("f64 max(nan, value) is nan", fmaxRc != fmaxRc);
+  let fminZ = 0.0.min(-1.0 * 0.0);
+  s.eq("f64 min(+0, -0) is the negative zero", -9223372036854775807i64 - 1, fminZ.toBits());
+  let fmaxZ = 0.0.max(-1.0 * 0.0);
+  s.eq("f64 max(+0, -0) is the positive zero", 0i64, fmaxZ.toBits());
+  s.eq("f64 min(inf, 5) is 5", 5.0, (1.0 / 0.0).min(5.0));
+  s.eq("f64 max(-inf, 5) is 5", 5.0, (-1.0 / 0.0).max(5.0));
+  s.eq("f64 min(-inf, 5) is -inf", -1.0 / 0.0, (-1.0 / 0.0).min(5.0));
+  s.eq("f64 max(inf, 5) is inf", 1.0 / 0.0, (1.0 / 0.0).max(5.0));
+  let nanF = nan as f32;
+  let f32minSw = 5.0 as f32.min(nanF);
+  s.isTrue("f32 min(value, nan) is nan", f32minSw != f32minSw);
+  let f32maxRc = nanF.max(5.0 as f32);
+  s.isTrue("f32 max(nan, value) is nan", f32maxRc != f32maxRc);
+  let negZeroF = -1.0 as f32 * 0.0 as f32;
+  s.eq("f32 min(+0, -0) is the negative zero", -2147483648, 0.0 as f32.min(negZeroF).toBits());
+  s.eq("f32 max(+0, -0) is the positive zero", 0, 0.0 as f32.max(negZeroF).toBits());
+  // copysign carries the sign bit only: the magnitude keeps its exact bits.
+  s.eq(
+    "copysign(3.5, -1) is -3.5 bit for bit",
+    -4608308318706860032i64,
+    3.5.copysign(-1.0).toBits(),
+  );
+  s.eq("copysign(3.5, +0) is +3.5 bit for bit", 4615063718147915776i64, 3.5.copysign(0.0).toBits());
+  // clampF64's infinity rows (the NaN rows ride the math_edge driver):
+  // the infinities clamp like any out-of-range value.
+  s.eq("clamp(inf, 0, 1) is the high bound", 1.0, math.clampF64(1.0 / 0.0, 0.0, 1.0));
+  s.eq("clamp(-inf, 0, 1) is the low bound", 0.0, math.clampF64(-1.0 / 0.0, 0.0, 1.0));
+
   // ----------------------------- the complex rows' zero and NaN carries --
   let negOnePlus = complex.Complex128 { re: -1.0, im: 0.0 };
   let negOneMinus = complex.Complex128 { re: -1.0, im: -1.0 * 0.0 };
@@ -79,6 +124,17 @@ fn main() -> i32 {
   let nnz = complex.Complex128 { re: 1.0, im: 0.0 / 0.0 };
   let magN = nnz.magnitude();
   s.isTrue("magnitude(1, nan) is nan", magN != magN);
+  // The arithmetic's own NaN carry: one NaN component poisons the four
+  // product lanes (mul) but rides componentwise (add) — the poisoned lane
+  // is the only one the add loses.
+  let base = complex.Complex128 { re: 1.0, im: 2.0 };
+  let carrier = complex.Complex128 { re: 0.0 / 0.0, im: 1.0 };
+  let poisoned = base * carrier;
+  s.isTrue("mul with a NaN component poisons the real lane", poisoned.re != poisoned.re);
+  s.isTrue("mul with a NaN component poisons the imaginary lane", poisoned.im != poisoned.im);
+  let spread = base + carrier;
+  s.isTrue("add with a NaN component poisons only its own lane", spread.re != spread.re);
+  s.eq("add keeps the clean lane's exact answer", 3.0, spread.im);
 
   // The arg+abs round trip on the negative real axis: the polar forms
   // carry -1 through toPolar and back.
