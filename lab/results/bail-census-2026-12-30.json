@@ -1,18 +1,19 @@
 {
  "record": "the substrate migration's bail census: per substrate pass, the functions converted and the ones that bailed to the MIR treatment, with every distinct bail reason and count, over the examples, the manifest projects, the example-test suites and the measurement kernels at the default opt level",
- "date": "2026-12-29T17:41:15.490Z",
+ "date": "2026-12-29T22:38:06.206Z",
  "method": "node lab/bail-census.mjs --out results/bail-census-<date>.json — every corpus program compiles through the real pipeline (compileProject, the default speed level), the compile result's bailCensus (the pipeline's per-pass outputs) aggregated here; no instantiation, a compile-only census",
  "machine": {
   "node": "v26.15.0",
   "platform": "darwin arm64"
  },
+ "load_1m": 2.798828125,
  "corpus": {
-  "total": 180,
+  "total": 184,
   "groups": {
    "examples": 104,
    "projects": 37,
    "tests": 23,
-   "kernels": 16
+   "kernels": 20
   },
   "compileErrors": [
    {
@@ -43,43 +44,43 @@
  },
  "census": {
   "oir-constprop": {
-   "oirFuncs": 29033,
+   "oirFuncs": 31269,
    "bailedFuncs": 0,
    "bailReasons": {},
    "witnesses": []
   },
   "oir-bounds": {
-   "oirFuncs": 29033,
+   "oirFuncs": 31269,
    "bailedFuncs": 0,
    "bailReasons": {},
    "witnesses": []
   },
   "oir-lcgunroll": {
-   "oirFuncs": 5686,
+   "oirFuncs": 6027,
    "bailedFuncs": 0,
    "bailReasons": {},
    "witnesses": []
   },
   "oir-vectorize": {
-   "oirFuncs": 29033,
+   "oirFuncs": 31269,
    "bailedFuncs": 0,
    "bailReasons": {},
    "witnesses": []
   },
   "oir-unroll": {
-   "oirFuncs": 5686,
+   "oirFuncs": 6027,
    "bailedFuncs": 0,
    "bailReasons": {},
    "witnesses": []
   },
   "oir-hoist": {
-   "oirFuncs": 7740,
+   "oirFuncs": 8145,
    "bailedFuncs": 0,
    "bailReasons": {},
    "witnesses": []
   },
   "oir-strength": {
-   "oirFuncs": 1082,
+   "oirFuncs": 2053,
    "bailedFuncs": 0,
    "bailReasons": {},
    "witnesses": []

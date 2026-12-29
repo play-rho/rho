@@ -1,6 +1,6 @@
 {
   "record": "perfmem compile-phase occupancy: the compiler's peak RSS over the real corpus (one fresh child per entry and the whole-corpus single process), the compiled programs' wasm memory occupancy, the temp-labels lever's A/B, and the compile-phase heap profiles",
-  "date": "2026-12-29T18:12:34.421Z",
+  "date": "2026-12-29T22:37:15.791Z",
   "method": "Every child compiles through the real pipeline — the phase mirror runs the flipped pipeline's registered sequence (the same drivers pipeline.ts calls, in the registry's order, the manager's argument shape; the retired pre-flip harness this revives mirrored the hand-unrolled body and imported the pre-flip dist pass emissions). RSS columns are resourceUsage().maxRSS (macOS: bytes) — load-insensitive, the lane's claim; wall ms ride for sanity only. The wasm leg instantiates the real programs and reads initial/peak pages plus __rho_live_objects. The ab leg is the temp-labels lever's one-compiler A/B through lowerModule's own tempLabels lab switch; the profile leg summarizes node --heap-prof sampled allocations (16 KiB interval).",
   "machine": {
     "node": "v26.15.0",
@@ -8,8 +8,8 @@
     "model": "Apple M4 Pro",
     "cores": 12,
     "memoryGib": 24,
-    "load_1m_start": 16.16015625,
-    "load_1m_end": 14.19140625,
+    "load_1m_start": 2.25146484375,
+    "load_1m_end": 2.0537109375,
     "load_note": "load is recorded for the wall columns' caveat only; the RSS/pages/bytes columns are load-insensitive and are the claim"
   },
   "legs": {
@@ -17,166 +17,166 @@
       "rows": [
         {
           "name": "showcase/imgkit",
-          "totalSampledBytes": 30737064,
-          "sampleCount": 920,
+          "totalSampledBytes": 31770432,
+          "sampleCount": 962,
           "leafFrames": [
             {
               "frame": "decode @ node:internal/encoding:497",
-              "bytes": 17599320
+              "bytes": 17907952
             },
             {
               "frame": "compileSourceTextModule @ node:internal/modules/esm/utils:338",
-              "bytes": 1809088
+              "bytes": 1893280
             },
             {
               "frame": "compileForInternalLoader @ node:internal/bootstrap/realm:424",
-              "bytes": 581712
-            },
-            {
-              "frame": "set @ ?:-1",
-              "bytes": 405792
-            },
-            {
-              "frame": "emitWasm @ packages/compiler/dist/src/wasm/emit/module.js:56",
-              "bytes": 372392
-            },
-            {
-              "frame": "checkCallExprResolved @ packages/compiler/dist/src/checker/calls.js:29",
-              "bytes": 232136
+              "bytes": 416664
             },
             {
               "frame": "next @ ?:-1",
-              "bytes": 220312
+              "bytes": 300464
             },
             {
-              "frame": "get @ ?:-1",
-              "bytes": 202272
-            },
-            {
-              "frame": "internalBinding @ node:internal/bootstrap/realm:168",
-              "bytes": 166984
-            },
-            {
-              "frame": "checkMethodCallExpr @ packages/compiler/dist/src/checker/methods.js:295",
-              "bytes": 149144
+              "frame": "emitWasm @ packages/compiler/dist/src/wasm/emit/module.js:56",
+              "bytes": 266424
             },
             {
               "frame": "defaultResolve @ node:internal/modules/esm/resolve:927",
-              "bytes": 148160
+              "bytes": 246960
             },
             {
-              "frame": "checkModule @ packages/compiler/dist/src/checker.js:61",
-              "bytes": 140168
+              "frame": "internalBinding @ node:internal/bootstrap/realm:168",
+              "bytes": 203856
+            },
+            {
+              "frame": "get @ node:internal/bootstrap/node:441",
+              "bytes": 185464
+            },
+            {
+              "frame": "syncLink @ node:internal/modules/esm/module_job:311",
+              "bytes": 164712
+            },
+            {
+              "frame": "promoteFunc @ packages/compiler/dist/src/escape.js:544",
+              "bytes": 151608
+            },
+            {
+              "frame": "set @ ?:-1",
+              "bytes": 149256
+            },
+            {
+              "frame": "(anonymous) @ packages/compiler/dist/src/checker.js:0",
+              "bytes": 148352
             }
           ]
         },
         {
           "name": "unit/regex",
-          "totalSampledBytes": 29337528,
-          "sampleCount": 838,
+          "totalSampledBytes": 29330456,
+          "sampleCount": 821,
           "leafFrames": [
             {
               "frame": "decode @ node:internal/encoding:497",
-              "bytes": 17678592
+              "bytes": 17910232
             },
             {
               "frame": "compileSourceTextModule @ node:internal/modules/esm/utils:338",
-              "bytes": 2009472
-            },
-            {
-              "frame": "(IDLE) @ ?:-1",
-              "bytes": 1289152
+              "bytes": 1745608
             },
             {
               "frame": "compileForInternalLoader @ node:internal/bootstrap/realm:424",
-              "bytes": 337136
+              "bytes": 382248
             },
             {
               "frame": "emitWasm @ packages/compiler/dist/src/wasm/emit/module.js:56",
-              "bytes": 280296
-            },
-            {
-              "frame": "internalBinding @ node:internal/bootstrap/realm:168",
-              "bytes": 217144
-            },
-            {
-              "frame": "next @ ?:-1",
-              "bytes": 184208
-            },
-            {
-              "frame": "set @ ?:-1",
-              "bytes": 160728
+              "bytes": 326320
             },
             {
               "frame": "defaultResolve @ node:internal/modules/esm/resolve:927",
-              "bytes": 148240
+              "bytes": 214000
+            },
+            {
+              "frame": "internalBinding @ node:internal/bootstrap/realm:168",
+              "bytes": 198632
             },
             {
               "frame": "checkCallExprResolved @ packages/compiler/dist/src/checker/calls.js:29",
-              "bytes": 142824
+              "bytes": 195272
             },
             {
               "frame": "instantiateSync @ node:internal/modules/esm/module_job:632",
-              "bytes": 131224
+              "bytes": 164000
             },
             {
-              "frame": "(anonymous) @ file:///Users/ning/Developer/play-rho/rho/worktrees/residue/[eval1]:120",
-              "bytes": 121736
+              "frame": "checkExprInner @ packages/compiler/dist/src/checker/expressions.js:156",
+              "bytes": 141608
+            },
+            {
+              "frame": "set @ ?:-1",
+              "bytes": 139584
+            },
+            {
+              "frame": "collectFnSignatures @ packages/compiler/dist/src/checker/mono.js:1869",
+              "bytes": 118024
+            },
+            {
+              "frame": "lowerCall @ packages/compiler/dist/src/lower/calls.js:7",
+              "bytes": 116912
             }
           ]
         },
         {
           "name": "gen/match-20000",
-          "totalSampledBytes": 53496128,
-          "sampleCount": 2101,
+          "totalSampledBytes": 55397120,
+          "sampleCount": 2207,
           "leafFrames": [
             {
               "frame": "decode @ node:internal/encoding:497",
-              "bytes": 17587936
+              "bytes": 17741200
             },
             {
               "frame": "set @ ?:-1",
-              "bytes": 8041376
+              "bytes": 7976000
             },
             {
               "frame": "buildMap @ packages/compiler/dist/src/oir/mirbounds.js:634",
-              "bytes": 4740528
+              "bytes": 5313600
             },
             {
               "frame": "Map @ ?:-1",
-              "bytes": 4202592
-            },
-            {
-              "frame": "lowerMatchDispatch @ packages/compiler/dist/src/lower/match.js:130",
-              "bytes": 2297376
-            },
-            {
-              "frame": "compileSourceTextModule @ node:internal/modules/esm/utils:338",
-              "bytes": 1745120
+              "bytes": 4809888
             },
             {
               "frame": "emitPatternTests @ packages/compiler/dist/src/lower/match.js:387",
-              "bytes": 1711424
+              "bytes": 2024152
             },
             {
-              "frame": "emitPatternLiteral @ packages/compiler/dist/src/lower/match.js:998",
-              "bytes": 1592568
-            },
-            {
-              "frame": "readLocal @ packages/compiler/dist/src/lower/core.js:617",
-              "bytes": 1279848
+              "frame": "compileSourceTextModule @ node:internal/modules/esm/utils:338",
+              "bytes": 1700024
             },
             {
               "frame": "(anonymous) @ packages/compiler/dist/src/lower/match.js:237",
-              "bytes": 1084128
+              "bytes": 1675552
+            },
+            {
+              "frame": "emitPatternLiteral @ packages/compiler/dist/src/lower/match.js:998",
+              "bytes": 1658016
             },
             {
               "frame": "scan @ packages/compiler/dist/src/oir/mirbounds.js:1368",
-              "bytes": 1019776
+              "bytes": 1447240
             },
             {
-              "frame": "patchProcessObject @ node:internal/process/pre_execution:345",
-              "bytes": 389264
+              "frame": "lowerMatchDispatch @ packages/compiler/dist/src/lower/match.js:130",
+              "bytes": 1378624
+            },
+            {
+              "frame": "readLocal @ packages/compiler/dist/src/lower/core.js:617",
+              "bytes": 984488
+            },
+            {
+              "frame": "compileForInternalLoader @ node:internal/bootstrap/realm:424",
+              "bytes": 467752
             }
           ]
         }
@@ -184,5 +184,5 @@
       "note": "node --heap-prof (16 KiB sampling interval), one child per entry, the same entry mode; leaf-frame attribution is the sampled allocation bytes; raw profiles deleted after summarizing"
     }
   },
-  "elapsedMs": 14785.725
+  "elapsedMs": 15678.193125
 }
