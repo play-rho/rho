@@ -169,154 +169,6 @@ their reasons; the differential corpus is identical in results across every
 configuration; the status table exists; a planted regression in any cure
 fails the calibrated gate.
 
-### 171. `@rho-libs/ndarray`: the complete dense-array surface on owning views and generic kernels
-
-**Release class.** Blocking — for the surface and its aliasing, copy and
-error laws. Its floors follow the group's rule.
-
-**Why.** The current ndarray covers elementwise arithmetic, whole-array
-reductions, 2D matmul and copy broadcasts over four duplicated dtype faces.
-It has no axis-aware statistics, dtype conversion, masks/select, math
-functions, concatenation/stacking, sorting/searching, slicing views or
-zero-copy transpose/broadcast, and its small-array/broadcast paths miss the
-performance floor: the broadcast walk performs an integer division per cell
-per dimension, and `get`/`set` take an index array per call while `shape()`
-clones. Publishing that as a dense numeric library would set an unreachable
-expectation; withholding it while kernels/audio/nn move ahead leaves the
-high-level numeric story unfinished. The 0.1 surface must be a bounded,
-complete, well-defined core rather than a bag of samples.
-
-**Change.** Rebuild ndarray as one generic `NdArray[T]` on the landed storage
-handle and the landed protocol — one implementation in place of four copied
-faces — with the following complete 0.1 surface:
-
-- **Two operation classes on one handle.** `NdArray[T: Cell]` (the landed protocol)
-  carries the structural operations — views, reshape, transpose, indexing,
-  iteration, copy, concatenation, stacking, and sorting by the element's own
-  ordering where the element has one — for every `Cell` row: every row of
-  the dtype table and the mask row `bool`; a user type joins by its own
-  `impl Cell for T`. The numeric operations (arithmetic, math, reductions,
-  linear algebra) and the operators live in impl blocks bounded
-  `[T: Dtype]` (a bounded impl block), so they are refused for the mask row and for a
-  user cell type that has no compute type, the missing bound named. Nothing
-  in the public surface names a dtype's module: the per-dtype modules
-  disappear before publication.
-- **Layout and construction** — every row of the dtype table plus a rank-0
-  array; arbitrary positive rank and zero-sized dimensions; `from` of an
-  array and of a nested array literal, `zeros`/`ones`/`filled`/`arange`/
-  `linspace`/`eye`/`identity`/`diag`; the random constructors
-  `rand`/`randn`/`randInt` over std/random's `Rng`, the generator passed in
-  so a seed reproduces a buffer; `fromBytes` (a byte buffer, a row and a
-  shape) and `toBytes`; `shape`/`rank`/`len`/`dim`/`strides`/`isContiguous`;
-  `reshape` (a view when contiguous, otherwise a copy spelled as such),
-  `ravel`/`flatten`, `toArray`, `copy`, equality and ordering as the landed storage model's
-  law states them (a hand-written `==`, `<` refused), display, and `astype`
-  to every other row (the conversion kernels). `from`, `fromBytes`,
-  `toArray` and `toBytes` copy once each (the landed storage model's buffer law); for a
-  byte-stored row `from` takes the element type's word-wide array and packs
-  it, and `toArray` unpacks. A nested literal's rank is read from its
-  nesting: a literal whose rows differ in length answers the typed error
-  before any copy, an empty literal is rank 1 of length 0, and the rank-0
-  spelling is the named constructor `scalar`, not a literal.
-- **Indexing and iteration** — through item 174 and the landed range values: integer indexing
-  with negatives read from the far end, multi-axis ranges with a step and
-  negative strides, integer-array gather/scatter, boolean-mask selection,
-  slice assignment writing through the handle (the binding must be `mut`),
-  and iteration by `for` over the iterator types the language admits (`iter`,
-  `rows`, `axisIter(axis)`, `windows`) and by the landed storage model's borrowing accessors
-  for a loop that hands windows to kernels. An index form traps out of range
-  by the index law; every other shape, dtype and domain error is a typed
-  `NdError`, and the typed index path is `tryGet`/`getOr`. The accessors
-  allocate nothing: fixed-arity `get`/`set` overloads, and no index-array
-  accessor in the surface.
-- **Elementwise and math** — add/sub/mul/div/rem with scalar forms and
-  broadcasting (scalar/row/column fast paths), fused axpy/mulAdd and
-  Into/in-place forms, the unary math and the float activations of the landed kernels library,
-  comparisons returning boolean masks, logical all/any/where/select (a mask
-  is `NdArray[bool]`, the landed protocol's `Cell` row: byte cells, selection and
-  counting over its bytes); `map`/`zipMap` remain scalar-callback
-  conveniences under the landed storage model's callback law, never the named accelerated
-  path. Operators follow the Rhs law: array–array and array–scalar `+ - * / %`,
-  unary `-` and the compound forms are infallible after validation and trap
-  on a shape mismatch broadcasting cannot resolve (the trap record the entry
-  names); the typed path is the function family answering `Result`;
-  comparisons answering masks are functions. Complex rows carry the
-  elementwise family of item 183.
-- **Reductions and statistics** — axis-aware sum/product/min/max/mean/std/
-  var/argmin/argmax/all/any/count/cumsum/cumprod, median/percentile/
-  quantile through the sort (linear interpolation by default, the named
-  alternatives beside it; a typed error on an empty axis; a `nan`-prefixed
-  twin where NaN propagation differs; integer input answering the float row
-  unless the method is exact), with negative-axis normalisation and optional
-  keepdims; empty-axis identities and typed errors; NaN/−0 rules documented
-  per operation; float reductions follow the landed kernels library's blocked fixed order (one
-  answer for a length and its values in every build and at every worker
-  count) with the sequential spellings beside them; the accumulator law of
-  the landed protocol per row. `dot`, `norm`/`norm1`/`normInf`, `outer`, `trace`.
-- **Shape and linear algebra** — concat/stack (axis-aware), `split`/
-  `arraySplit` (views between the cuts), tile/repeat, flip/roll, transpose
-  with explicit axes, squeeze/expandDims, swap axes, broadcastTo; dense
-  `matmul` with 1-D promotion, rank-2 and batched higher ranks, transpose
-  views served by a strided kernel without an eager hidden copy (otherwise
-  an explicit costed materialization), with the kernels'
-  leading-dimension/transposition parameters; the mixed-precision matmul of
-  the landed kernels library. The factorizations and solvers are item 188's unit, reached from
-  the same handles.
-- **Sorting and search** — sort/argsort (axis, stable, the order rule),
-  searchsorted, unique, `nonzero`/`flatnonzero`, `take`/`put`, with
-  explicit scalar/vectorized paths and deterministic tie/NaN ordering.
-- **The erased handle.** `AnyArray` is one buffer with a shape and a dtype
-  tag and no type parameter — for data whose dtype is known at run time (a
-  file's header, a host's message): built from bytes, a shape and the tag
-  (one copy; its buffer is owned like any handle's); `as[T]()` answers
-  `Result[NdArray[T], NdError]` after checking the tag and copies nothing
-  when it matches; `dtype()` answers the tag; shape, strides, views and the
-  bytes in and out are available without knowing the dtype. Its name, the
-  tag's encoding and the byte width each tag names are the record's, and the
-  encoding is the one the tensor container writes (item 190); the handle
-  implies no file format of its own.
-- **Not promised.** The following are refused by absence (no function
-  exists) and the README lists them so no "NumPy-like" reading expects them:
-  einsum, tensordot and contractions beyond `dot`/`matmul`/`outer`; sparse
-  and banded matrices and the eigenvalue and singular-value decompositions
-  (item 188's list); masked arrays, structured dtypes and object arrays; a
-  `base`/origin link on a handle; char arithmetic.
-- **Performance, memory and allocations** — every bulk path routes through
-  kernels or an explicit vectorized arm with a stated class; views copy zero
-  cells; contiguous fast paths and broadcast/transpose strided kernels
-  remove the per-cell division walk and the current broadcast and
-  small-array misses; small-array metadata and allocation overhead are
-  bounded and measured (a result allocates its cells and its handle, and no
-  metadata object at any rank). A byte-stored row of n elements occupies n
-  times its width in bytes of cells within the allocator's rounding, and a
-  mask of n cells n bytes — a pin per row. High-level calls are benchmarked,
-  not just raw kernels, against naive rho loops and JS TypedArray
-  equivalents, SIMD on and off.
-- **Documentation and tests** — README and generated API pages describe the
-  exact 0.1 surface, the copy/view laws, the error matrix, the dtype table,
-  the not-promised list and the performance classes; no "NumPy-compatible"
-  claim beyond the enumerated surface. Tests cover every dtype row, rank 0/
-  zero-sized/tails/negative strides/overlap/alias/callbacks, generic user
-  functions, handles as fields/returns/closures, bytes in and out, both
-  engines and both feature builds.
-
-**Acceptance.** A complete API inventory and test matrix covers the surface
-above for every applicable dtype row with no missing or placeholder entries;
-all view/alias/overlap/callback laws pass allocation/IR and mutation tests;
-the axis/empty/NaN/overflow/tie rules are pinned against references; generic
-tests instantiate user ndarray code for every row; the erased handle
-converts by its checked tag, copies nothing on a match and refuses a wrong
-tag; `for` iterates every iterator type; the random constructors reproduce a
-buffer from a seed; the nested-literal constructor reads its rank; the landed kernels library's
-reduction-order pin holds for every float reduction and axis; the
-borrowing accessors hand a loop's kernels the right windows; memory pin
-holds per row; performance records show no miss against the declared floors
-for elementwise, broadcast, reductions, slicing/transpose, matmul and sort
-on both engines and both builds, with views copying zero cells and
-small-array overhead within the stated bound; docs agree with measured
-classes and the documented scope; no hidden allocation or copy exists on any
-Into/view fast path.
-
 ### 173. Unified numerical performance proof and release gate
 
 **Release class.** Blocking — for the proof (the records, the comparison and
@@ -552,98 +404,21 @@ carries its amendment with the gate's last green run cited; a planted
 regression in any moved pass fails the differential gate; the full suite is
 green.
 
-### 199. The libraries' four language gaps
-
-**Release class.** Gap 1 is Blocking — `spec/reference/statements.md`'s
-Slice-position law already promises it, and the numeric tier spells the
-refused shape in its own surface today. Gaps 2–4 are Included — the
-libraries work around them at real ergonomic cost, but no promise row
-names them; they land in this release only as capacity allows.
-
-**Why.** The 2026-12-29 adoption re-audit (the libraries checked against
-the language surface the compiler serves today) found four places where a
-library spells ceremony the language promises or should carry:
-
-1. A bracket component that is a range literal refuses on an `impl Index`
-   type — `g[0..2]` answers E0221 while the same range bound to a local
-   resolves the overload, though the Slice-position law states "a bracket
-   component that is a range value resolves through the overloads"; and
-   the multi-axis list `g[0..4, 0..3]` refuses at the parser (E0100,
-   "expected ']' after the slice's end bound"), so `ndarray/array.rho`'s
-   `sliceRanges` is spelled as a method taking an `Array[Range]` where the
-   law promises the bracket spelling.
-2. An iterator cannot yield a view: `Option[Slice[i32]]` as
-   `Iterator.Item` refuses E0221 (enum variants cannot carry `Slice`), so
-   `for row in m.rows()` cannot exist and `linalggeneric.rho` hand-rolls
-   every row window with root-slice + re-slice ceremony.
-3. Operator impls are refused for `V128` and builtin containers (E0230),
-   so `std/simd/typed.rho`'s 165 cfg'd items spell `a.add(b)` and the
-   kernels' vector math stays free functions; a wrapper carrier
-   (`value struct Wrap { v: V128 }`) compiles today, so the law can move
-   without touching the ABI.
-4. `ext` blocks refuse builtins (E0235), blocking the extension-method
-   idiom for `Array`/`Bytes`/`Map` and keeping `std/iter`'s helpers free
-   functions.
-
-**Change.**
-
-- Gap 1: the parser makes a bracket component parse as an expression
-  first (a range literal is one), the checker resolves an `impl Index`
-  overload for it exactly as it does for a bound range value, and the
-  multi-axis list `g[a..b, c..d]` parses into the overload's
-  `Array[Range]` shape — the dense builtins keep the borrowing-slice law
-  untouched and the existing refusals name the same things they name
-  today. `ndarray/array.rho`'s `sliceRanges` callsite takes the bracket
-  spelling beside the method.
-- Gaps 2–4, each behind its own accepted record if landed: an owning
-  window iterator or a variant-carried view law for the row iter; the
-  operator-impl law widened to `V128` (and a record for builtin
-  containers); the ext-block law widened to builtins.
-
-**Acceptance.** Gap 1: the bracket spellings compile and run through the
-real compiler pinned in a checker test and in the ndarray suite's
-sliceRanges block, the dense-builtin refusals hold byte-identical, and
-the syntax index carries the grammar. Gaps 2–4 land only with their
-records and pins; until then the adoption audit's list is the record.
-
 ## Order
 
-The numeric group's dependencies, as gates:
+The remaining numeric group's dependencies, as gates:
 
-1. **Before the record, three things start at once and nothing else**: item
-   173's harness and the census (with item 169's cures of the gaps it
-   names); the numeric surface design record itself
-   (`spec/internals/numeric-surface.md`); and the validating probe item 181 names
-   — one shared buffer, two workers running one elementwise kernel over it
-   without a copy, and the host reading the result through its view — built
-   under `lab/` on today's threads build. The probe is not item 181 and does
-   not land its surface: it proves the record's shared-memory section is
-   buildable before that section is accepted.
-2. **The numeric surface design record (`spec/internals/numeric-surface.md`)
-   is accepted before any other item is implemented.** Its open details are
-   the ones the items name: names, laws, floors, non-goals; its
-   shared-memory section is validated by item 181's probe (gate 1) before
-   the record is accepted.
-3. **Two substrates in parallel**: the language substrate of the protocol
-   (186 and 187, then 178, then the landed protocol), and the optimizer's — item
-   184, its slices 1 and 2 (loops, then the effect, alias and range facts)
-   first, because item 169's cures read them and no cure may add a legacy
-   recognizer.
-4. **The storage model**: the landed storage model, protocol and kernels library open 171 and 183; 171's
-   numeric surface and 176's operators wait on 185.
-5. **The libraries**: the kernels library's math families rest on the landed math library; the kernels library before 171's
-   numeric surface; 181 with the kernels library (its
-   mechanism); 183, 188 and 190 after the kernels library and 171 — 188's second phase after
-   its first, 190 after 171's erased handle.
-6. **The array's language surface**: 174 and 177 after the record, beside
-   the kernels library and 171 — 171's acceptance runs through them; the range values and
-   the operator right-hand types are landed.
-7. **Item 184's last slice flips the default** before 173's full matrix is
-   taken: the matrix is measured on the final pipeline or it measures
-   nothing that ships.
-8. **Last**: 173's full matrix on the final tree.
-9. **Never on the critical path**: the performance work — 169 and 189 — in
-   any order after the record, 189 after 181.
+1. **The substrate first**: the structured-SSA migration's last acceptance
+   rows (the residue the full suite names, the memory-law files re-taken)
+   before the full matrix is taken — the matrix is measured on the final
+   pipeline or it measures nothing that ships.
+2. **Last**: the full numerical matrix on the final tree — the census
+   re-taken on the landed cures, the floors judged on it, the records
+   regenerated, the README comparison blocks riding them.
+3. **Never on the critical path**: the abstraction-free work — the wrapper
+   chain's dynamic dispatch and every other gap the census files under a
+   non-promise row — stated with its measured number and worked as
+   capacity allows.
 
 A lane working on an item names itself beside it here; the lane's merge
 deletes the item, it does not annotate it.

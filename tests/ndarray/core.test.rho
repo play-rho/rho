@@ -568,6 +568,28 @@ fn main() -> i32 {
     s.eq("the axis-0 walk visits the three rows", 3, k);
     s.isTrue("the axis-0 walk answers the rows in order, ending in None", rowsOk && endedNone);
   }
+  // The `for` spelling walks the same views: every iterator type answers
+  // `for`, the axis views riding the loop variable whole.
+  {
+    let mut itFor = match array.axisIter(aw, 0) {
+      Ok(x) => x,
+      Err(_) => return s.exitCode(),
+    };
+    let mut k = 0;
+    let mut ok = true;
+    for v in itFor {
+      let xs = match array.toArray(v) {
+        Ok(t) => t,
+        Err(_) => return 1,
+      };
+      if xs.len() != 2 {
+        ok = false;
+      }
+      k += 1;
+    }
+    s.eq("the for spelling walks the axis views", 3, k);
+    s.isTrue("the for-walked axis views answer their cells", ok);
+  }
   let mut it1 = match array.axisIter(aw, 1) {
     Ok(x) => x,
     Err(_) => {
