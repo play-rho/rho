@@ -36,9 +36,8 @@
 ///
 /// Prints `HÉLLO`, then `ω ж` — Greek and Cyrillic pass through for std/case.
 pub fn toUpper(s: string) -> string {
-  let cs = s.chars();
   let mut out = "";
-  for c in cs {
+  for c in s {
     let v = c as i32;
     if v >= 0x61 && v <= 0x7A {
       out += "${(v - 32) as byte as char}";
@@ -58,9 +57,8 @@ pub fn toUpper(s: string) -> string {
 /// the multiplication sign is not a letter and never moves). Every other
 /// character passes through untouched.
 pub fn toLower(s: string) -> string {
-  let cs = s.chars();
   let mut out = "";
-  for c in cs {
+  for c in s {
     let v = c as i32;
     if v >= 0x41 && v <= 0x5A {
       out += "${(v + 32) as byte as char}";

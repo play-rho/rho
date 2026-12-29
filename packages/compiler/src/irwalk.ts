@@ -143,7 +143,17 @@ export function scalarKind(instr: IrInstr): boolean {
   );
 }
 
-/** Reads of one local across the given instructions (nested flow included). */
+/**
+ * Reads of one local across the given instructions (nested flow included).
+ *
+ * The enumeration is TOTAL over the pre-rc-insert kinds with a local
+ * operand: the callers decide rename-or-keep from this count (a producer
+ * whose row is read outside a rewritten region must stay), so an
+ * uncounted operand field would let a rewrite strand its reader on a row
+ * nobody writes any more. A `drop` counts as a read — it is the row's
+ * consumer. `dupReg` is rc-insert's own spelling and names no read these
+ * passes can see; the nested-flow containers ride `walkInstrs`.
+ */
 export function readCount(instrs: IrInstr[], target: number): number {
   let n = 0;
   const note = (l: number | undefined): void => {
@@ -157,6 +167,8 @@ export function readCount(instrs: IrInstr[], target: number): number {
       case "convert":
       case "reinterpret":
       case "convertInt":
+      case "dup":
+      case "closureKeepAlive":
         note(instr.src);
         break;
       case "simdSplat":
@@ -223,6 +235,33 @@ export function readCount(instrs: IrInstr[], target: number): number {
         break;
       case "groupSet":
         note(instr.src);
+        break;
+      case "enumTag":
+        note(instr.local);
+        break;
+      case "loadField":
+        note(instr.local);
+        break;
+      case "loadPayload":
+        note(instr.local);
+        note(instr.slot);
+        break;
+      case "storeField":
+        note(instr.local);
+        note(instr.src);
+        break;
+      case "loadPacked":
+        note(instr.addr);
+        break;
+      case "storePacked":
+        note(instr.addr);
+        note(instr.src);
+        break;
+      case "drop":
+        note(instr.local);
+        break;
+      case "dropField":
+        note(instr.local);
         break;
       default:
         break;

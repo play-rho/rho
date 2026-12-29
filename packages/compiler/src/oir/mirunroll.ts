@@ -727,6 +727,22 @@ export function cloneLocalOf(fn: IrFunc, orig: number): number {
  * copy's fresh local; the counter maps to kSub when given; accumulators,
  * receivers and the bound pass through), then a fresh local for the
  * instruction's own write position when it is a temp.
+ *
+ * The read mapping is TOTAL over the instruction kinds a recognized loop
+ * body can carry (every pre-rc-insert kind with a local operand): the
+ * write side below renames any temp row's destination whatever its kind,
+ * so a kind whose reads skipped the map would leave the copy's reads
+ * pointing at the ORIGINAL's rows — rows the copy never writes. That
+ * mismatch was exactly the E0900 the oir counting unroll hit on a
+ * fn-value-call body (the substrate's recognition admits `loadField` and
+ * `callIndirect` where the legacy MIR recognition admitted only scalars
+ * and element gets, and this map predated them): the callee's loadLocal
+ * was renamed per copy while the loadField container and the callIndirect
+ * callee/slot kept reading the stale rows. The nested-flow kinds stay
+ * absent by law, not by omission — every recognition refuses a body with
+ * `if`/`while`/`switch`/`blockScope` (the oir shape demands one flat body
+ * block), and `dupReg` is rc-insert's own spelling, which runs after
+ * every unroll.
  */
 export function cloneInto(
   fn: IrFunc,
@@ -746,6 +762,8 @@ export function cloneInto(
     switch (clone.k) {
       case "loadLocal":
       case "storeLocal":
+      case "dup":
+      case "closureKeepAlive":
         clone.src = operand(clone.src);
         break;
       case "declareLocal":
@@ -764,6 +782,65 @@ export function cloneInto(
       case "call":
         for (let i = 0; i < clone.args.length; i++) clone.args[i] = operand(clone.args[i]!);
         break;
+      case "callIndirect":
+        clone.callee = operand(clone.callee);
+        clone.slot = operand(clone.slot);
+        for (let i = 0; i < clone.args.length; i++) clone.args[i] = operand(clone.args[i]!);
+        break;
+      case "enumTag":
+      case "loadField":
+      case "drop":
+      case "dropField":
+        clone.local = operand(clone.local);
+        break;
+      case "loadPayload":
+        clone.local = operand(clone.local);
+        clone.slot = operand(clone.slot);
+        break;
+      case "storeField":
+        clone.local = operand(clone.local);
+        clone.src = operand(clone.src);
+        break;
+      case "loadPacked":
+        clone.addr = operand(clone.addr);
+        break;
+      case "storePacked":
+        clone.addr = operand(clone.addr);
+        clone.src = operand(clone.src);
+        break;
+      case "allocDyn":
+        clone.payload = operand(clone.payload);
+        break;
+      case "concatN":
+        for (let i = 0; i < clone.pieces.length; i++) clone.pieces[i] = operand(clone.pieces[i]!);
+        break;
+      case "allocStruct":
+        for (const field of clone.fields) field.src = operand(field.src);
+        break;
+      case "allocEnum":
+      case "enumInit":
+        for (const payload of clone.payloads) payload.src = operand(payload.src);
+        break;
+      case "allocClosure":
+        for (const capture of clone.captures) capture.src = operand(capture.src);
+        break;
+      case "simdSplat":
+      case "simdExtractLane":
+        clone.src = operand(clone.src);
+        break;
+      case "simdReplaceLane":
+        clone.src = operand(clone.src);
+        clone.value = operand(clone.value);
+        break;
+      case "simdBitSelect":
+        clone.a = operand(clone.a);
+        clone.b = operand(clone.b);
+        clone.mask = operand(clone.mask);
+        break;
+      case "simdShuffle":
+        clone.a = operand(clone.a);
+        clone.b = operand(clone.b);
+        break;
       case "groupInit":
         // The assembled scalars move into the copy: a counter operand inside
         // a member slot must map like any other read.
@@ -777,6 +854,11 @@ export function cloneInto(
       case "groupSet":
         // The written scalar moves; the group operand is a user binding.
         clone.src = operand(clone.src);
+        break;
+      case "return":
+        // A recognized body is flat and never returns; mapped so the switch
+        // stays total over the kinds that can ever reach this walk.
+        if (clone.src !== undefined) clone.src = operand(clone.src);
         break;
       default:
         break;

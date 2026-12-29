@@ -27,11 +27,9 @@ fn main() {
   println("lower(upper(s)) == case.lower(s): ${low == s.lower()} fixed=${fixed}");
   // How many characters upper changed: count the positions where the two
   // strings differ.
-  let sa = s.chars();
-  let sb = up.chars();
   let mut changed = 0;
-  for i, c in sa {
-    if c != sb[i] {
+  for c, u in s, up {
+    if c != u {
       changed += 1;
     }
   }

@@ -159,6 +159,15 @@ export interface OirInstr {
    * rides its own value: the slot is the raw's own `dst2` row, the value
    * materializes verbatim with the instruction. */
   dst2?: OirValue;
+  /** A step-hook call's slot-to-row pairs (`raw.debugStep` sites only):
+   * the conversion env at the site, flattened `[slot, row, ...]` — the
+   * row each source binding's value lives in at this point of the
+   * converted body. The materializer copies it onto the emitted call so
+   * the emitter spills the LIVE rows into the frame's shadow block: the
+   * metadata's lowering-era slots go stale the moment the row spread
+   * hands a carried binding across block arguments (the debugger's park
+   * read the pre-loop values forever without it). */
+  debugStepRows?: number[];
   block: OirBlock;
   dead: boolean;
 }
@@ -798,6 +807,18 @@ class Builder {
     this.envOver = new Map();
   }
 
+  /** The whole working environment (the frozen node plus the pending
+   * overlay) as a plain map in first-definition order — the step-hook
+   * stamp's view: the slot-to-row pairs the debug materializer consumes. */
+  envEntries(): Map<number, OirValue> {
+    const m = new Map(this.envNode.flat());
+    for (const [slot, v] of this.envOver) {
+      if (v === ENV_DELETED) m.delete(slot);
+      else m.set(slot, v);
+    }
+    return m;
+  }
+
   newBlock(label: string, reachable = false): OirBlock {
     const b: OirBlock = {
       id: this.blocks.length,
@@ -1284,7 +1305,7 @@ class Builder {
   /** Append one leaf instruction, dissolving scalar slot plumbing. */
   leaf(raw: IrInstr): void {
     this.advanceIfClosed();
-    const push = (operands: OirValue[], dst: OirValue | null, dst2?: OirValue): void => {
+    const push = (operands: OirValue[], dst: OirValue | null, dst2?: OirValue): OirInstr => {
       const s: OirInstr = { id: this.iid++, k: raw.k, raw, operands, dst, block: this.cur, dead: false };
       if (dst !== null) dst.instr = s;
       if (dst2 !== undefined) {
@@ -1292,6 +1313,7 @@ class Builder {
         dst2.instr = s;
       }
       this.cur.instrs.push(s);
+      return s;
     };
     /** The value an instruction's write defines: the row's own facts. */
     const dstValue = (slot: number, heapOverride?: boolean): OirValue => {
@@ -1384,7 +1406,30 @@ class Builder {
           // A move: the value now lives in the destination slot; the
           // source slot is consumed (a later read would be a
           // use-after-move — a shape the original body cannot contain).
-          const v = this.newValue(this.cur, raw.dst, raw.wasm, true, "instr");
+          //
+          // The move writes the slot's LIVE row, not necessarily the
+          // slot's home row: after a loop or a join the binding's current
+          // value rides the block-argument row (the exit param's), and a
+          // move spelled against the home row would leave that row's old
+          // value live on a row nothing drops until its homing frame's
+          // end — the strong release the source-level overwrite names
+          // lands after every observer between here and the frame end.
+          // The weak law is the sharpest witness: `w.upgrade()` must
+          // answer None once the source program overwrote the last
+          // strong reference, because the strong drop disposes the block
+          // the weak handle still points at. Writing the live row keeps
+          // the overwrite where the source spelled it for rc-insert's
+          // overwrite drop too: the row's previous value dies AT the
+          // store (drop hooks, dispose walks, free-list recycling — the
+          // drop-timing observables all fire in order), never at the
+          // frame end. Safe because a heap move leaves the old binding
+          // unreachable — the env entry is this store to rebind, and no
+          // other slot names the old value (every other spelling that
+          // hands a heap value on creates its own row: dup, edge args,
+          // declare-with-init).
+          const current = this.envRead(raw.dst);
+          const liveRow = current !== undefined && current.slot !== raw.dst ? current.slot : raw.dst;
+          const v = this.newValue(this.cur, liveRow, raw.wasm, true, "instr");
           push([src], v);
           this.envWrite(raw.dst, v);
           this.envConsume(raw.src);
@@ -1457,9 +1502,39 @@ class Builder {
           const l = this.slotType(raw.dst2);
           dst2 = this.newValue(this.cur, raw.dst2, l.wasm === "none" ? "i32" : l.wasm, l.heap, "instr");
         }
-        push(operands, dst, dst2);
+        const pushed = push(operands, dst, dst2);
         if (dst !== null && raw.dst !== undefined) this.envWrite(raw.dst, dst);
         if (dst2 !== undefined && raw.dst2 !== undefined) this.envWrite(raw.dst2, dst2);
+        // The step-hook site's slot-to-row snapshot: the conversion env is
+        // the one place that still knows which row each source binding's
+        // value lives in (the row spread's fresh block-argument rows
+        // included). The materializer copies the pairs onto the emitted
+        // call; the emitter spills the LIVE rows into the frame's shadow
+        // block instead of the metadata's lowering-era slots, which name
+        // rows the carried bindings left behind at the first loop or join.
+        if (raw.debugStep !== undefined) {
+          const pairs: number[] = [];
+          const prev = raw.debugStepRows;
+          if (prev === undefined) {
+            // The first conversion spells this body: the env keys are the
+            // lowering's own slots, the metadata's numbers included.
+            for (const [slot, value] of this.envEntries()) pairs.push(slot, value.slot);
+          } else {
+            // A later conversion re-spelled the body: its env keys are the
+            // PREVIOUS materialization's rows (the rows the stores wrote),
+            // so each pair follows its value — the row the binding lived
+            // in becomes a slot here, and the env answers where it lives
+            // now. A pair whose row the env no longer names keeps it (the
+            // row is still the value's home; nothing re-keyed it).
+            for (let i = 0; i + 1 < prev.length; i += 2) {
+              const slot = prev[i]!;
+              const prevRow = prev[i + 1]!;
+              const moved = this.envRead(prevRow);
+              pairs.push(slot, moved !== undefined ? moved.slot : prevRow);
+            }
+          }
+          pushed.debugStepRows = pairs;
+        }
         // The call consumes its heap arguments (the balancer's model:
         // `borrowArgs` borrows them all, `borrowRecv` borrows only the
         // receiver, the rest move into the callee).

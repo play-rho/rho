@@ -480,8 +480,8 @@ fn kindBody(kind: Kind) -> Result[Bytes, MidiErr] {
     Kind.SysExF0(p) => {
       let mut body = Bytes.new(p.len() + 6);
       body.push(0xF0);
-      for i in 0..p.len() {
-        if p[i] > 127 {
+      for i, b in p {
+        if b > 127 {
           return Err(MidiErr.Range(i));
         }
       }

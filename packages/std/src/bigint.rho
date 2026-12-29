@@ -553,8 +553,8 @@ pub fn mulPow5(mut a: Array[i64], p: i32) {
 // and mulPow5 (m = 5, d = 0).
 fn mulSmallAddInPlace(mut a: Array[i64], m: i64, d: i64) {
   let mut carry = d;
-  for i in 0..a.len() {
-    let cur = a[i] * m + carry;
+  for i, x in a {
+    let cur = x * m + carry;
     a[i] = cur & 0x3FFFFFFF;
     carry = cur >> 30;
   }

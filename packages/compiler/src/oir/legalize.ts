@@ -389,6 +389,10 @@ function matInstr(s: OirInstr): IrInstr | null {
       const patched = { ...raw, args: s.operands.map((o) => o.slot) };
       if (s.dst !== null) patched.dst = s.dst.slot;
       if (s.dst2 !== undefined && raw.dst2 !== undefined) patched.dst2 = s.dst2.slot;
+      // The step-hook site's slot-to-row snapshot rides the emitted call:
+      // the emitter spills the live rows, not the metadata's lowering-era
+      // slots (see the conversion's stamp in form.ts).
+      if (s.debugStepRows !== undefined) patched.debugStepRows = s.debugStepRows;
       return patched;
     }
     case "callIndirect": {

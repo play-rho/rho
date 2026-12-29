@@ -550,10 +550,8 @@ fn sliceWalks() -> (i32, string) {
   }
 
   let mut hotsLine = "";
-  let mut k = 0;
-  while k < sectors {
-    hotsLine = "${hotsLine} ${hots.get(k)}";
-    k += 1;
+  for k in 0..sectors {
+    hotsLine += " ${hots.get(k)}";
   }
   let lines = "sectors: ${sectors} repainted: ${repainted} check: ${check}\nhots:${hotsLine}\ntail: ${tailSum} len: ${buf.len()}";
   (0, lines)

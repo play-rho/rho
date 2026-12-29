@@ -74,11 +74,9 @@ fn caseMapLines() -> string {
 fn caseMap() -> i32 {
   let s = "Héllo wörld — ο ω Я ж ü 42.";
   let up = s.upper();
-  let sa = s.chars();
-  let sb = up.chars();
   let mut changed = 0;
-  for i, c in sa {
-    if c != sb[i] {
+  for c, u in s, up {
+    if c != u {
       changed += 1;
     }
   }
