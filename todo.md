@@ -406,42 +406,19 @@ green.
 
 ## Order
 
-The numeric group's dependencies, as gates:
+The remaining numeric group's dependencies, as gates:
 
-1. **Before the record, three things start at once and nothing else**: item
-   173's harness and the census (with item 169's cures of the gaps it
-   names); the numeric surface design record itself
-   (`spec/internals/numeric-surface.md`); and the validating probe item 181 names
-   — one shared buffer, two workers running one elementwise kernel over it
-   without a copy, and the host reading the result through its view — built
-   under `lab/` on today's threads build. The probe is not item 181 and does
-   not land its surface: it proves the record's shared-memory section is
-   buildable before that section is accepted.
-2. **The numeric surface design record (`spec/internals/numeric-surface.md`)
-   is accepted before any other item is implemented.** Its open details are
-   the ones the items name: names, laws, floors, non-goals; its
-   shared-memory section is validated by item 181's probe (gate 1) before
-   the record is accepted.
-3. **Two substrates in parallel**: the language substrate of the protocol
-   (186 and 187, then 178, then the landed protocol), and the optimizer's — item
-   184, its slices 1 and 2 (loops, then the effect, alias and range facts)
-   first, because item 169's cures read them and no cure may add a legacy
-   recognizer.
-4. **The storage model**: the landed storage model, protocol and kernels library open 171 and 183; 171's
-   numeric surface and 176's operators wait on 185.
-5. **The libraries**: the kernels library's math families rest on the landed math library; the kernels library before 171's
-   numeric surface; 181 with the kernels library (its
-   mechanism); 183, 188 and 190 after the kernels library and 171 — 188's second phase after
-   its first, 190 after 171's erased handle.
-6. **The array's language surface**: 174 and 177 after the record, beside
-   the kernels library and 171 — 171's acceptance runs through them; the range values and
-   the operator right-hand types are landed.
-7. **Item 184's last slice flips the default** before 173's full matrix is
-   taken: the matrix is measured on the final pipeline or it measures
-   nothing that ships.
-8. **Last**: 173's full matrix on the final tree.
-9. **Never on the critical path**: the performance work — 169 and 189 — in
-   any order after the record, 189 after 181.
+1. **The substrate first**: the structured-SSA migration's last acceptance
+   rows (the residue the full suite names, the memory-law files re-taken)
+   before the full matrix is taken — the matrix is measured on the final
+   pipeline or it measures nothing that ships.
+2. **Last**: the full numerical matrix on the final tree — the census
+   re-taken on the landed cures, the floors judged on it, the records
+   regenerated, the README comparison blocks riding them.
+3. **Never on the critical path**: the abstraction-free work — the wrapper
+   chain's dynamic dispatch and every other gap the census files under a
+   non-promise row — stated with its measured number and worked as
+   capacity allows.
 
 A lane working on an item names itself beside it here; the lane's merge
 deletes the item, it does not annotate it.
