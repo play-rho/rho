@@ -125,8 +125,8 @@ const MAX_FULL_TRIP = 64;
 /** Largest straight-line body the full unroll may emit, in IR instructions. */
 const MAX_FULL_INSTRS = 512;
 
-/** The substrate's size cap: the facts layer's own law. */
-const SUBSTRATE_INSTR_CAP = 16384;
+/** The substrate's size cap: the facts layer's own law (raised with the measured curve, lab/results/facts-cap-curve.json). */
+const SUBSTRATE_INSTR_CAP = 131072;
 
 /** The LCG group's fixed element count (the MIR rewrite's constant). */
 const LCG_GROUP = 4;
