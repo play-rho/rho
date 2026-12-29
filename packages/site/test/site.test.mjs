@@ -562,8 +562,10 @@ describe("built website", () => {
       // loops pages and deleted one more, so the gallery went 102 → 98; the
       // clone and ext-methods showcases joined, so the gallery went
       // 98 → 100; season-scan and inline-particles joining the gallery's
-      // two-audience catalog moved it to 102.
-      "docs/examples/index.html": 103,
+      // two-audience catalog moved it to 102; the cooling-plate showcase
+      // (heat-plate.rho, the science group's ndarray stencil) joined the
+      // catalog, so the gallery went 103 → 104.
+      "docs/examples/index.html": 104,
       "docs/interop/index.html": 3,
     };
 
@@ -926,10 +928,12 @@ describe("built website", () => {
       return { files, std: false };
     };
 
-    // Compile every unique payload. ~15 s for the set — the cost of
-    // running every card's program through the real pipeline once; keep
-    // the totals pinned so the sweep cannot quietly degrade into
-    // asserting nothing.
+    // Compile every unique payload. The cost of running every card's
+    // program through the real pipeline once, once per unique payload —
+    // re-measured at 674 payloads: ~110 s on a quiet M-series desktop,
+    // ~130 s on the hosted runners (the 2026-12-29 deploy run's leg took
+    // 129 s); keep the totals pinned so the sweep cannot quietly degrade
+    // into asserting nothing.
     let stdPayloads = 0;
     let multiFilePayloads = 0;
     let index = 0;
@@ -1035,10 +1039,10 @@ describe("built website", () => {
     // unique 679 → 671, multi-file 115 → 111. The showcase re-spell (the
     // interpolations/text.join pass) moved eight gallery payloads eight out
     // and eight in, and std/iter's ext[T] Array[T] block carried its doc
-    // example in as two depth-distinct carriers (the api page's and the
-    // unit page's fence): unique 671 → 673.
+    // 671 → 673. The cooling-plate showcase joined the gallery as one more
+    // single-file ?code= arrival: unique 673 → 674.
     assert.equal(stdPayloads, 108, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 673, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 674, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 111, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 

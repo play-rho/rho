@@ -66,6 +66,23 @@
  * verifier re-check it like any pre-insert output. The bail is the
  * normal path for a body the substrate does not model; every bail names
  * its reason.
+ *
+ * The counting slot's SIZE FACE: the slot runs at every optimizing level,
+ * and the size level (`fullOnly`) keeps only the straight-line full
+ * unroll — the one face whose replacement is at or under the rolled
+ * form's own spelling. The rolled loop pays the scaffolding, the
+ * per-iteration condition and the per-iteration step and backedge; the
+ * full unroll pays one constant per copy beside a verbatim body copy and
+ * the one-time exit store, inside the same admission window (a constant
+ * trip of two through MAX_FULL_TRIP, MIN_BODY, the MAX_FULL_INSTRS
+ * emission budget), so the corpus's size level compiles the admitted
+ * loops no larger than speed's. The growth faces — the 2x group +
+ * verbatim tail and the four-advance LCG group, each of which duplicates
+ * the body — stand down at the size level, on the form's plans (a loop
+ * whose trip does not resolve takes no plan) and in the MIR treatment
+ * alike (a full-unroll budget refusal stays an ordinary loop); a bail at
+ * the size level hands the function the same full-only MIR treatment, so
+ * exactly one unroll path still touches any one function at every level.
  */
 
 import type { IrFunc, IrInstr, IrLocal, IrModule } from "../ir.js";
@@ -168,22 +185,26 @@ export function oirLcgUnrollLoops(module: IrModule): OirUnrollResult {
  * slot the MIR `unroll` pass occupied — AFTER the vectorizer, whose
  * candidates must meet the step-+1 spelling (an unroll-first order
  * re-spells the step the counting law reads, and every vectorization
- * declines). Per function, convert to the SSA form, judge the counting
- * shape on the form, apply to the MIR body — or, on a bail, give the
- * function the MIR pass's own treatment. Mutates the module in place;
- * the counters are the caller's diagnostics.
+ * declines). Per function, convert to the SSA form, judge on the form,
+ * apply to the MIR body — or, on a bail, give the function the MIR pass's
+ * own treatment. `fullOnly` (the size level's face) keeps only the
+ * straight-line full unroll: a plan whose trip does not resolve takes no
+ * rewrite, a full-unroll budget refusal stays an ordinary loop, and the
+ * 2x group stands down on the form's plans and in the MIR treatment
+ * alike. Mutates the module in place; the counters are the caller's
+ * diagnostics.
  */
-export function oirCountingUnrollLoops(module: IrModule): OirUnrollResult {
-  return unrollWalk(module, "counting");
+export function oirCountingUnrollLoops(module: IrModule, fullOnly = false): OirUnrollResult {
+  return unrollWalk(module, "counting", fullOnly);
 }
 
 /**
  * The shared module walk behind both slots: per function, convert to the
  * SSA form, judge on the form, apply to the MIR body — or, on a bail,
- * give the function the MIR pass of this slot's own treatment. Mutates
- * the module in place; the counters are the caller's diagnostics.
+ * give the function the MIR pass of this slot's own treatment. Mutates the module in place; the counters are the caller's
+ * diagnostics.
  */
-function unrollWalk(module: IrModule, mode: "lcg" | "counting"): OirUnrollResult {
+function unrollWalk(module: IrModule, mode: "lcg" | "counting", fullOnly = false): OirUnrollResult {
   const result: OirUnrollResult = { counting: 0, lcg: 0, oirFuncs: 0, bailedFuncs: 0, bailReasons: {} };
   for (const fn of module.funcs) {
     if (fn.extern !== undefined) continue; // no body to walk
@@ -194,15 +215,15 @@ function unrollWalk(module: IrModule, mode: "lcg" | "counting"): OirUnrollResult
       // treatment alone — the slot's own pass, never its sibling's.
       result.bailReasons["substrate-cap"] = (result.bailReasons["substrate-cap"] ?? 0) + 1;
       if (mode === "lcg") unrollLcgRecurrencesInFunc(fn);
-      else unrollCountingLoopsInFunc(fn);
+      else unrollCountingLoopsInFunc(fn, fullOnly);
       result.bailedFuncs++;
       continue;
     }
     let converted = false;
     try {
       const oir = lowerToOir(fn);
-      const plans = unrollOnForm(fn, oir, mode);
-      const applied = applyUnrollPlan(fn, oir, plans);
+      const plans = unrollOnForm(fn, oir, mode, fullOnly);
+      const applied = applyUnrollPlan(fn, oir, plans, fullOnly);
       result.counting += applied.counting;
       result.lcg += applied.lcg;
       result.oirFuncs++;
@@ -215,7 +236,7 @@ function unrollWalk(module: IrModule, mode: "lcg" | "counting"): OirUnrollResult
       // The all-or-nothing law: this slot's MIR treatment alone — the
       // sibling slot runs its own walk at its own place in the pipeline.
       if (mode === "lcg") unrollLcgRecurrencesInFunc(fn);
-      else unrollCountingLoopsInFunc(fn);
+      else unrollCountingLoopsInFunc(fn, fullOnly);
       result.bailedFuncs++;
     }
   }
@@ -374,8 +395,10 @@ interface LoopPlan {
 /** The whole-form judgment, narrowed to one slot's shape: the LCG slot
  * judges the recurrence shape alone, the counting slot the flat counting
  * shape alone — the sibling slot's pass owns its shape at its own place
- * in the pipeline, exactly as the two MIR passes did. */
-function unrollOnForm(fn: IrFunc, oir: OirFunc, mode: "lcg" | "counting"): LoopPlan[] {
+ * in the pipeline, exactly as the two MIR passes did. `fullOnly` (the
+ * size level's face) refuses the counting plans whose trip does not
+ * resolve: the 2x group is the growth face the size level never runs. */
+function unrollOnForm(fn: IrFunc, oir: OirFunc, mode: "lcg" | "counting", fullOnly = false): LoopPlan[] {
   const plans: LoopPlan[] = [];
   const tree = loopTreeOf(oir);
   if (tree.loops.length === 0) return plans;
@@ -427,7 +450,7 @@ function unrollOnForm(fn: IrFunc, oir: OirFunc, mode: "lcg" | "counting"): LoopP
   };
 
   for (const loop of tree.loops) {
-    const plan = planLoop(fn, oir, loop, frameOf(loop), usesByValue, constOf, rowIsTemp, mode);
+    const plan = planLoop(fn, oir, loop, frameOf(loop), usesByValue, constOf, rowIsTemp, mode, fullOnly);
     if (plan !== undefined) plans.push(plan);
   }
   return plans;
@@ -556,6 +579,7 @@ function planLoop(
   constOf: (v: OirValue, depth: number) => number | undefined,
   rowIsTemp: (row: number) => boolean,
   mode: "lcg" | "counting",
+  fullOnly = false,
 ): LoopPlan | undefined {
   const shape = flatCountingShape(loop, frameIds, usesByValue, constOf);
   if (shape === undefined) return undefined;
@@ -615,6 +639,10 @@ function planLoop(
     return planLcgShape(fn, oir, loop, bodyBlock, bodyInstrs, frameIds, usesByValue, constOf, rowIsTemp, k, kRow, boundRow, start, stepChain);
   }
   if (!countingOk) return undefined;
+  // The full-only law (the size level's face): a loop whose trip does not
+  // resolve stands down — its only rewrite here would be the 2x group +
+  // verbatim tail, the growth face the size level never runs.
+  if (fullOnly && trip === undefined) return undefined;
   return { loop, kind: "counting", kRow, boundRow, start, trip, chainRaws: new Set(stepChain.map((d) => d.raw)) };
 }
 
@@ -820,6 +848,7 @@ function applyUnrollPlan(
   fn: IrFunc,
   oir: OirFunc,
   plans: LoopPlan[],
+  fullOnly = false,
 ): { counting: number; lcg: number } {
   let counting = 0;
   let lcg = 0;
@@ -900,7 +929,7 @@ function applyUnrollPlan(
     if (body1.length < MIN_BODY) { continue; }
     if (unrolled >= MAX_UNROLLS_PER_FUNC) break;
 
-    const built = buildCounting(fn, p, node, body1, newRow);
+    const built = buildCounting(fn, p, node, body1, newRow, fullOnly);
     if (built === undefined) { continue; }
     edits.push({ list: pos.list, at: pos.at, instrs: built });
     counting++;
@@ -976,13 +1005,16 @@ function chainStays(node: Extract<IrInstr, { k: "while" }>, chainRaws: Set<IrIns
 
 /** Build the counting rewrite's replacement (the 2x group + verbatim tail,
  * or the straight-line full unroll). The shapes are the MIR pass's own
- * builders'. */
+ * builders'. `fullOnly` (the size level's face) refuses the 2x group: a
+ * full-unroll budget refusal stays an ordinary loop, the growth face the
+ * size level never runs. */
 function buildCounting(
   fn: IrFunc,
   p: LoopPlan,
   node: Extract<IrInstr, { k: "while" }>,
   body1: IrInstr[],
   newRow: (isTemp: boolean) => number,
+  fullOnly = false,
 ): IrInstr[] | undefined {
   const k = p.kRow;
   const newLocal = (): number => newRow(true);
@@ -1007,6 +1039,10 @@ function buildCounting(
     out.push({ k: "storeLocal", dst: k, src: endTmp, wasm: "i32" });
     return out;
   }
+
+  // The full-only law (the size level's face): the 2x group duplicates the
+  // body, so a budget refusal above stays an ordinary loop here.
+  if (fullOnly) return undefined;
 
   // -- the 2x group + verbatim tail. -----------------------------------------
   const prelude: IrInstr[] = [];
