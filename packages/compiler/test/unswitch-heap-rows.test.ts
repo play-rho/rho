@@ -271,3 +271,82 @@ describe("unswitch fresh rows: the loop-carried reassignment leak", () => {
     }
   });
 });
+
+describe("unswitch fresh rows: the concat write lands in the copy's own row", () => {
+  // The shape the showcase golden driver tripped: a string interpolation
+  // lowers with the concat writing DIRECTLY into the body-declared row
+  // (`concatN.dst` IS the declared row — the lowering coalesces the temp
+  // into it), inside an arm the unswitch copies. The remap must shift that
+  // write target together with the declares and the reads: with `dst`
+  // unremapped, the clone wrote the shared original row while the moved
+  // read consumed the fresh twin uninitialized — the balance verifier
+  // refused the compile (`slot 'local…' is consumed before
+  // initialization`) on any body of this shape.
+  const concatWriteKernel = (reps: number): string => `fn main() -> i32 {
+  let mut acc = "";
+  let mut r = 0;
+  let loud = true;
+  while r < ${reps} {
+    if loud {
+      let msg = "item \${r} ready";
+      acc = msg;
+    }
+    r += 1;
+  }
+  println(acc);
+  0
+}`;
+
+  // The showcase's exact both-arms spelling: one arm fills the declared row
+  // through an interpolation, the other through a call, both then move it
+  // into the carried row.
+  const bothArmsKernel = (reps: number): string => `fn pick(r: i32) -> string {
+  return "alt";
+}
+
+fn main() -> i32 {
+  let mut acc = "";
+  let mut r = 0;
+  let loud = true;
+  while r < ${reps} {
+    if loud {
+      let idx = if r < 2 { "e\${r}" } else { pick(r) };
+      acc = idx;
+    }
+    r += 1;
+  }
+  println(acc);
+  0
+}`;
+
+  it("the interpolation shape compiles balanced and runs at every level, every rep count", async () => {
+    for (const opt of ["none", "size", "speed"] as const) {
+      for (const reps of [1, 2, 4]) {
+        const { stdout, live } = await runMain(concatWriteKernel(reps), opt);
+        assert.equal(live, 0, `${reps} pass(es) at the ${opt} level leaked ${live} object(s)`);
+        assert.match(stdout, /^item \d+ ready\n$/u);
+      }
+    }
+  });
+
+  it("the both-arms spelling compiles balanced and runs at every level", async () => {
+    for (const opt of ["none", "size", "speed"] as const) {
+      for (const reps of [1, 2, 4]) {
+        const { stdout, live } = await runMain(bothArmsKernel(reps), opt);
+        assert.equal(live, 0, `${reps} pass(es) at the ${opt} level leaked ${live} object(s)`);
+        // The carried string is the final pass's arm answer: r = reps - 1
+        // takes the interpolation arm under 2, the call arm from 2 up.
+        assert.equal(stdout, reps - 1 < 2 ? `e${reps - 1}\n` : "alt\n");
+      }
+    }
+  });
+
+  it("the shape still unswitches with fresh rows per copy (the pin cannot pass vacuously)", () => {
+    const result = compile(concatWriteKernel(4));
+    assert.equal(result.ok, true);
+    assertUnswitchedWithFreshRows(result.ir!);
+    const result2 = compile(bothArmsKernel(4));
+    assert.equal(result2.ok, true);
+    assertUnswitchedWithFreshRows(result2.ir!);
+  });
+});

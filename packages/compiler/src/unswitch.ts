@@ -245,18 +245,24 @@ function chainReadsOf(instr: IrInstr, local: number): number {
 
 /**
  * Local-row fields per FLAT instruction kind: the fields that name local
- * slots and remap through the fresh-row map. Kinds absent here either carry
- * no local operand (`brk`, `continue`, `leaveBlock`, `unreachable`) or are
- * the nested containers with explicit cases in `deepCloneInstr`. Immediate
- * fields that NAME a slot number but not a local row — `loadPayload.slot`
- * (the member slot), `groupGet.member` / `dstMember`, `groupSet.member`,
- * `enumInit.tag`, `simdReplaceLane.lane`, `switch.base` (the tag constant)
- * — stay untouched, the same split the inliner's wholesale remap draws.
+ * slots and remap through the fresh-row map. A kind with an explicit case
+ * in `deepCloneInstr` can still carry a flat row field here (`concatN.dst`
+ * — the case only covers the `pieces` list); every WRITER field must ride
+ * this table or an explicit case, or the clone writes the shared original
+ * row while its readers consume the fresh twin uninitialized. Kinds absent
+ * here either carry no local operand (`brk`, `continue`, `leaveBlock`,
+ * `unreachable`) or are the nested containers with explicit cases in
+ * `deepCloneInstr`. Immediate fields that NAME a slot number but not a
+ * local row — `loadPayload.slot` (the member slot), `groupGet.member` /
+ * `dstMember`, `groupSet.member`, `enumInit.tag`, `simdReplaceLane.lane`,
+ * `switch.base` (the tag constant) — stay untouched, the same split the
+ * inliner's wholesale remap draws.
  */
 const ROW_FIELDS: Readonly<Record<string, readonly string[]>> = {
   const: ["dst"],
   loadStaticString: ["dst"],
   constAddr: ["dst"],
+  concatN: ["dst"],
   loadLocal: ["dst", "src"],
   storeLocal: ["dst", "src"],
   dup: ["dst", "src"],
@@ -322,6 +328,10 @@ function deepCloneInstr(instr: IrInstr, map?: ReadonlyMap<number, number>): IrIn
     if (map !== undefined && out.dst !== undefined) out.dst = map.get(out.dst) ?? out.dst;
     if (out.argConv !== undefined) out.argConv = [...out.argConv];
     if (out.resultBorrowsArg !== undefined) out.resultBorrowsArg = [...out.resultBorrowsArg];
+    // The fn-typed extern positions' funcref-table slots: an array field like
+    // any other under the disjoint-copies law (the elements are table slots,
+    // not local rows — copied verbatim, never remapped).
+    if (out.fnSlots !== undefined) out.fnSlots = [...out.fnSlots];
   } else if (out.k === "callIndirect") {
     out.args = out.args.map((a) => (map !== undefined ? (map.get(a) ?? a) : a));
     if (map !== undefined) {
