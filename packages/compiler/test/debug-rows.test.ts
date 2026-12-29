@@ -22,7 +22,12 @@ import { compile, type IrInstr } from "../src/index.js";
  */
 
 /** Minimal LEB128 reader for the `rho_debug` payload's scalars. */
-function sectionReader(bytes: Uint8Array): { regionBase: number; frameBases: Map<string, number>; localSlots: Map<string, Map<string, number>> } {
+function sectionReader(bytes: Uint8Array): {
+  regionBase: number;
+  frameBases: Map<string, number>;
+  localSlots: Map<string, Map<string, number>>;
+  localWidths: Map<string, Map<string, number>>;
+} {
   // Find the custom section named rho_debug.
   let at = 8; // magic + version
   let payload: Uint8Array | undefined;
@@ -101,6 +106,7 @@ function sectionReader(bytes: Uint8Array): { regionBase: number; frameBases: Map
   const frameCount = u32();
   const frameBases = new Map<string, number>();
   const localSlots = new Map<string, Map<string, number>>();
+  const localWidths = new Map<string, Map<string, number>>();
   for (let f = 0; f < frameCount; f++) {
     const id = u32();
     const nameIdx = u32();
@@ -110,10 +116,12 @@ function sectionReader(bytes: Uint8Array): { regionBase: number; frameBases: Map
     void id;
     const localCount = u32();
     const slots = new Map<string, number>();
+    const widths = new Map<string, number>();
     for (let l = 0; l < localCount; l++) {
       const nameI = u32();
       const slot = u32();
-      p += 1; // wasm width
+      const wasmByte = payload![p++]!;
+      widths.set(strings[nameI]!, wasmByte);
       const typeIdx = u32();
       void typeIdx;
       const hasCell = payload![p++]!;
@@ -132,8 +140,9 @@ function sectionReader(bytes: Uint8Array): { regionBase: number; frameBases: Map
       u32(); // span end
     }
     localSlots.set(name, slots);
+    localWidths.set(name, widths);
   }
-  return { regionBase, frameBases, localSlots };
+  return { regionBase, frameBases, localSlots, localWidths };
 }
 
 describe("debug: the step sites spill the rows the bindings live in", () => {
@@ -228,5 +237,149 @@ describe("debug: the step sites spill the rows the bindings live in", () => {
     assert.equal(parks[1]!.i, 1, `the second park's i must have advanced, got ${JSON.stringify(parks)}`);
     assert.equal(parks[1]!.total, 0);
     assert.equal(parks[2]!.i, 2);
+  });
+
+  // The two classes the DAP diagnostics lane filed (lab/notes/
+  // dapdiag-findings.md): the step sites' spills are uses the optimizer
+  // must respect — every row a site's snapshot names holds the binding's
+  // current value at the park.
+  //
+  // Class A: a constant whose reads all folded loses its init row — the
+  // fold rematerializes the constant at the use sites in OTHER rows, the
+  // site's snapshot still names the init temp's row, and the spill stores
+  // a row nobody wrote (the panel rendering 0 where the program computes
+  // with 7). Multi-width on purpose: the i64/f64/char shapes fold through
+  // different tables than the i32 one.
+  const foldedConstSource =
+    "fn main() -> i32 {\n  let n: i32 = 42;\n  let big: i64 = 7;\n  let f: f64 = 1.5;\n  let flag: bool = true;\n  let c: char = 'x';\n  println(\"mark\");\n  n + big as i32 + f as i32 + c as i32\n}\n";
+
+  it("a folded constant's binding spills its value at the park, not a dead row", () => {
+    const result = compile(foldedConstSource, { path: "shapes.rho", build: { debug: "full" } });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const debug = result.ir?.debugInfo;
+    assert.ok(debug !== undefined, "the instrumented build carries debug info");
+    const { regionBase, frameBases, localSlots, localWidths } = sectionReader(result.wasm!);
+    const blockBase = frameBases.get("main");
+    assert.ok(blockBase !== undefined, "main's frame block is in the section");
+    const slots = localSlots.get("main")!;
+    const widths = localWidths.get("main")!;
+    for (const name of ["n", "big", "f", "flag", "c"]) {
+      assert.ok(slots.has(name), `${name} is a spilled local`);
+    }
+    // The park at the print site: the last statement boundary before the
+    // println lowers — every binding is bound, none of the final
+    // expression's computations has run.
+    const printStart = foldedConstSource.indexOf('println("mark");');
+    const frame = debug.frames.find((f) => f.name === "main")!;
+    const printStep = frame.steps.find((s) => s.start === printStart);
+    assert.ok(printStep !== undefined, "the print statement carries a step site");
+
+    let memory: WebAssembly.Memory | undefined;
+    const readSlot = (name: string): number | bigint => {
+      const view = new DataView(memory!.buffer);
+      const addr = regionBase + blockBase! + slots.get(name)!;
+      switch (widths.get(name)) {
+        case 0: return view.getInt32(addr, true);
+        case 1: return view.getBigInt64(addr, true);
+        case 2: return view.getFloat32(addr, true);
+        case 3: return view.getFloat64(addr, true);
+        default: throw new Error(`unspillable width byte ${widths.get(name)} for ${name}`);
+      }
+    };
+    const mainFrameId = frame.id;
+    let parked: { big: number | bigint; f: number | bigint; c: number | bigint; flag: number | bigint } | undefined;
+    const step = (frameId: number, stmt: number): void => {
+      if (frameId !== mainFrameId || stmt !== printStep!.stmt) return;
+      parked = { big: readSlot("big"), f: readSlot("f"), c: readSlot("c"), flag: readSlot("flag") };
+    };
+    const instance = new WebAssembly.Instance(new WebAssembly.Module(result.wasm!.slice()), {
+      wasi_snapshot_preview1: {
+        proc_exit: () => undefined,
+        // println's fd_write: the print's bytes go nowhere, the call's
+        // contract (the bytes written into nwritten) is kept.
+        fd_write: (fd: number, iovs: number, len: number, nwritten: number) => {
+          void fd;
+          const view = new DataView(memory!.buffer);
+          let total = 0;
+          for (let i = 0; i < len; i++) total += view.getUint32(iovs + i * 8 + 4, true);
+          view.setUint32(nwritten, total, true);
+          return 0;
+        },
+      },
+      rho: { oom: () => undefined },
+      rho_debug: { step },
+    } as unknown as WebAssembly.Imports);
+    memory = instance.exports.memory as WebAssembly.Memory;
+    const ret = (instance.exports.main as () => number)();
+    assert.equal(ret, 170, "the program computes with the true values");
+    assert.ok(parked !== undefined, "the print site parks once");
+    // The whole face, exact: every binding's shadow slot holds the value
+    // the program carries at the park.
+    assert.equal(parked!.big, 7n, "big reads its constant, not a dead row's zero");
+    assert.equal(parked!.f, 1.5, "f reads its constant");
+    assert.equal(parked!.c, 120, "c reads its char code");
+    assert.equal(parked!.flag, 1, "flag reads true");
+  });
+
+  // Class B: a body-assigned local's spill lags one statement at a
+  // boundary — the assignment's value re-homes through rows the emit plan
+  // folded onto the operand stack, the site's snapshot names the row the
+  // assignment produced, and the write-once folds deferred its store, so
+  // the park reads the PREVIOUS statement's value. The bare-name
+  // breakpoint condition over such a local (the lsp's `flag` predicate)
+  // then never holds.
+  const assignedLocalSource =
+    "fn main() -> i32 {\n  let mut flag = false;\n  let mut n = 0;\n  while n < 3 {\n    flag = n == 1;\n    n += 1;\n  }\n  n\n}\n";
+
+  it("a body-assigned local's spill holds the assignment's value at the following park", () => {
+    const result = compile(assignedLocalSource, { path: "flag.rho", build: { debug: "full" } });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const debug = result.ir?.debugInfo;
+    assert.ok(debug !== undefined, "the instrumented build carries debug info");
+    const { regionBase, frameBases, localSlots, localWidths } = sectionReader(result.wasm!);
+    const blockBase = frameBases.get("main");
+    assert.ok(blockBase !== undefined, "main's frame block is in the section");
+    const slots = localSlots.get("main")!;
+    const widths = localWidths.get("main")!;
+    assert.ok(slots.has("flag") && slots.has("n"), "flag and n are spilled locals");
+
+    const stepStart = assignedLocalSource.indexOf("n += 1;");
+    const frame = debug.frames.find((f) => f.name === "main")!;
+    const stepSite = frame.steps.find((s) => s.start === stepStart);
+    assert.ok(stepSite !== undefined, "the increment statement carries a step site");
+
+    let memory: WebAssembly.Memory | undefined;
+    const readSlot = (name: string): number => {
+      const view = new DataView(memory!.buffer);
+      const addr = regionBase + blockBase! + slots.get(name)!;
+      const w = widths.get(name);
+      if (w !== 0) throw new Error(`unexpected width byte ${w} for ${name}`);
+      return view.getInt32(addr, true);
+    };
+    const mainFrameId = frame.id;
+    // The parks at the increment's boundary, one per iteration. The
+    // boundary semantics: the park reads the values BEFORE `n += 1` runs —
+    // so n reads the iteration's own 0/1/2, and flag reads the value the
+    // JUST-EXECUTED `flag = n == 1` stored: false, true, false.
+    const parks: { n: number; flag: number }[] = [];
+    const step = (frameId: number, stmt: number): void => {
+      if (frameId !== mainFrameId || stmt !== stepSite!.stmt) return;
+      parks.push({ n: readSlot("n"), flag: readSlot("flag") });
+    };
+    const instance = new WebAssembly.Instance(new WebAssembly.Module(result.wasm!.slice()), {
+      wasi_snapshot_preview1: { proc_exit: () => undefined },
+      rho: { oom: () => undefined },
+      rho_debug: { step },
+    } as unknown as WebAssembly.Imports);
+    memory = instance.exports.memory as WebAssembly.Memory;
+    const ret = (instance.exports.main as () => number)();
+    assert.equal(ret, 3, "the program runs unchanged");
+    assert.equal(parks.length, 3, `the increment site parks once per iteration, got ${JSON.stringify(parks)}`);
+    assert.deepEqual(parks.map((p) => p.n), [0, 1, 2], "n reads the iteration's own value at each park");
+    assert.deepEqual(
+      parks.map((p) => p.flag),
+      [0, 1, 0],
+      "flag reads the assignment's value at each park — the true iteration must not lag",
+    );
   });
 });
