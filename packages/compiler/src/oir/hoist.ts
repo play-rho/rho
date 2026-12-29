@@ -74,6 +74,7 @@ import type { OirLoop } from "./looptree.js";
 import { oirFacts } from "./facts.js";
 import type { OirFacts } from "./facts.js";
 import { hoistInvariantAccessInFunc, aliasKey, WILDCARD_ALIAS_KEY } from "./mirhoist.js";
+import { rowWrittenBefore } from "./bounds.js";
 
 /** The pass's tally: the rewrite counts plus the conversion split. */
 export interface OirHoistResult {
@@ -662,6 +663,15 @@ function applyHoistPlan(
       const needsPtr = groupSites.some((s) => readsPtr((s.raw as Extract<IrInstr, { k: "call" }>).func));
       if (!needsLen && !needsPtr) continue;
       const pinnedRow = pinned.kind === "param" ? pinned.carriedSlot! : pinned.slot;
+      // The splice-point law: the prologue reads the pinned row BEFORE the
+      // loop, so the row must already hold the loop-entry value there —
+      // the pre-loop code wrote it (the enter hand-off, or the binding's
+      // own store). A body-homed carrier — the guarded-rebind join's
+      // spelling, whose carrier initializes inside the body's arms — has a
+      // fresh row at the splice point, and the prologue would cache a zero
+      // (the shape the RC balance verifier refused as dup-before-init).
+      // The group stands down and its sites keep their per-access loads.
+      if (!rowWrittenBefore(fn, whileNode, pinnedRow)) continue;
       let lenSlot: number | undefined;
       let ptrSlot: number | undefined;
       if (needsLen) {
