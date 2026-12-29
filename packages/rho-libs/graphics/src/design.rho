@@ -1150,11 +1150,10 @@ pub fn textOnto(
     return Err(DesignErr.BadArgs("the text needs a non-empty surface"));
   }
   let scale = lay.size / face.unitsPerEm as f64;
-  let cs = text.chars();
   let mut painted = 0;
   let mut penX = lay.x;
   let mut prev = -1;
-  for ch in cs {
+  for ch in text {
     let cp = ch as i32;
     if prev >= 0 {
       penX += face.kern(prev, cp) * scale;
@@ -1203,10 +1202,9 @@ pub fn textWidth(face: font.Face, text: string, size: f64) -> Result[f64, Design
     return Err(DesignErr.BadArgs("the text size must be positive and finite"));
   }
   let scale = size / face.unitsPerEm as f64;
-  let cs = text.chars();
   let mut w = 0.0;
   let mut prev = -1;
-  for ch in cs {
+  for ch in text {
     let cp = ch as i32;
     if prev >= 0 {
       w += face.kern(prev, cp) * scale;

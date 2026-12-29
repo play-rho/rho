@@ -152,8 +152,7 @@ pub fn curves(img: Image, points: Array[i32]) -> Result[Image, ImageErr] {
   if points.len() < 4 {
     return Err(ImageErr.BadArgs("curves needs at least two points", 0));
   }
-  for i in 0..points.len() {
-    let v = points[i];
+  for i, v in points {
     if v < 0 || v > 255 {
       return Err(ImageErr.BadArgs("curve values are bytes 0..255", i / 2));
     }
