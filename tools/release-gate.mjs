@@ -95,7 +95,7 @@ export function verifyNumericalVerdict(out) {
     const rest = plantedFirst.length - shown.length;
     if (miss > 0) {
       problems.push(
-        `${miss} promise row(s) missed a promise floor — floors 1 and 2 hold the cut (scalar parity 1.10x of the JS TypedArray twin; an accelerated row 2.5x over its SIMD-off twin or, for the memory-bound band, within 1.5x of the memory copy per byte), so the cut does not hold` +
+        `${miss} promise row(s) missed a promise floor — floors 1 and 2 hold the cut (scalar parity 1.10x of the JS TypedArray twin; an accelerated row 2.5x over its SIMD-off twin or, for the memory-bound band, within 1.5x of the memory copy of the same bytes), so the cut does not hold` +
           (rest > 0 ? ` (first ${cap} of ${plantedFirst.length} miss lines; the gate log carries the rest)` : "") +
           ":\n" +
           shown.join("\n"),
@@ -240,18 +240,22 @@ const GATES = [
   {
     id: "numerical",
     title: "the numerical contract's promise floors hold on the current census record: scalar parity 1.10x of the JS TypedArray twin, an accelerated row 2.5x over its SIMD-off twin or within the memory-bound copy floor; every promise row judged, none skipped",
-    cmd: "node lab/perf-system/census.mjs --verdict lab/results/perf-census.json",
+    cmd: "node lab/numerics/gate.mjs --verdict lab/results/numerics-census.json",
     slow: false,
     record: false,
     // The verdict is on the measurement: any promise miss fails the
     // gate, an unmeasured promise row fails it (the gate never skips a
     // row), and a record that cannot be read fails it at the spawn — an
-    // unrun gate is red, never green. The planted-breach proof (the
-    // harness's --plant over the committed record turning one named
-    // row's verdict to miss, read by this verify) rides in
-    // tools/release-gates.test.mjs; the fast suite's own ratio pins
-    // (tools/kernels-perf.test.mjs, tools/numerics.test.mjs) are the
-    // live detectors this gate does not duplicate.
+    // unrun gate is red, never green. The verdict recomputes the
+    // promise verdicts from the record's own readings through the same
+    // bar resolution the contract generator used (schema.mjs's
+    // floorBarFor), so a stale table cannot masquerade. The
+    // planted-breach proof (the verdict's --plant scaling one named
+    // row's scalar arm 1.5x in memory, the gate's verify reading the
+    // planted miss) rides in tools/release-gates.test.mjs; the fast
+    // suite's own ratio pins (tools/kernels-perf.test.mjs,
+    // tools/numerics.test.mjs) are the live detectors this gate does
+    // not duplicate.
     verify: verifyNumericalVerdict,
   },
   {

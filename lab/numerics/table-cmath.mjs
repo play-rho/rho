@@ -179,14 +179,33 @@ function rhoHypot(a, b) {
  * `*Into` answer (family "elementwise"), false = the allocating public
  * form ("elementwise-allocating"). `withB` carries the binary ops'
  * second operand; `realOut` marks the magnitude/phase pair's real
- * output array.
+ * output array; `refill` marks the accumulating rows (the multiply-
+ * accumulate's `*Into` forms): the pass refills the accumulator window
+ * with its fill BEFORE the accumulate, so the checksum is independent of
+ * the rep count — the law the cross-engine comparison rides (the V8 leg
+ * and the wasmtime leg ride different rep counts by design, and an
+ * unre-filled accumulate answers a different integer per rep count).
  */
-function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = false, argFill, libCall, plainBody, jsStep, note, floors }) {
+function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = false, refill = false, repsLocked = false, argFill, libCall, plainBody, jsStep, note, floors }) {
   const w = WIDTHS[width];
   const s = w.suffix;
   const zDecl = realOut
     ? `let mut z: Array[${w.realTy}] = Array.new(n, 0.0);`
     : `let mut z: Array[${w.complex}] = Array.new(n, ${w.complex} { re: ${zeroInit ? "0.0" : "1.0"}, im: ${zeroInit ? "0.0" : "1.0"} });`;
+  // The per-pass refill of the accumulator window (the same window the
+  // call writes through): every arm — the library call, the scalar twin,
+  // the plain walk and the JS twin — spells it identically, so the
+  // refill's own cost rides every side alike and the checksum answers
+  // one integer at any rep count.
+  const refillLines = refill
+    ? [
+        "let mut ri = 0;",
+        "while ri < n {",
+        `  zw[ri] = ${w.complex} { re: 1.0, im: 1.0 };`,
+        "  ri += 1;",
+        "}",
+      ]
+    : [];
   const aDecl = (ww) =>
     `let a: Array[${ww.complex}] = Array.new(n, ${ww.complex} { re: ${(argFill ?? ww).aRe}, im: ${(argFill ?? ww).aIm} });`;
   const bDecl = (ww) =>
@@ -201,6 +220,14 @@ function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = 
     bound: "compute",
     floors: floors ?? ["parity", "acceleration"],
     smalls: false,
+    // The transcendental rows' lock: the call-heavy hypot/atan2 chains
+    // cost milliseconds per pass at 400 reps on V8, so the wasmtime
+    // leg's 40x rep scale buys nothing the clock's jitter needs and
+    // puts minutes on every spawn (measured: the 2026-12-29 take's
+    // magnitude rows rode five-minute spawns under sibling-lane load).
+    // A locked row rides the same rep count on both engines; the
+    // record's per-entry reps fields state what rode.
+    ...(repsLocked ? { repsLocked: true } : {}),
     ...(note !== undefined ? { note } : {}),
     driver: {
       imports: ['import "kernels/cmath";', 'import "std/complex";', 'import "std/math";'],
@@ -216,6 +243,7 @@ function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = 
         ...(into ? [`let mut zw = z[0..n];`] : []),
       ],
       libPass: () => (into ? [
+        ...refillLines,
         `match cmath.${libCall} {`,
         "  Ok(_) => {},",
         "  Err(_) => return 1,",
@@ -226,7 +254,7 @@ function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = 
         "  Err(_) => return 1,",
         "};",
       ]),
-      plainPass: () => (into ? plainBody(w, "zw[i]") : [
+      plainPass: () => (into ? [...refillLines, ...plainBody(w, "zw[i]")] : [
         `let mut out: Array[${realOut ? w.realTy : w.complex}] = Array.new(n, ${realOut ? "0.0" : allocInit});`,
         ...plainBody(w, "out[i]"),
         "z = out;",
@@ -255,6 +283,12 @@ function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = 
         if (!realOut) z.fill(1.0);
         for (let r = 0; r < reps; r++) {
           if (into) {
+            if (refill) {
+              for (let i = 0; i < n; i++) {
+                z[2 * i] = 1.0;
+                z[2 * i + 1] = 1.0;
+              }
+            }
             jsStep(n, a, b, z, w);
           } else {
             const out = new Cell(realOut ? n : 2 * n);
@@ -460,13 +494,18 @@ for (const width of [F64, F32]) {
   });
 
   // -- the multiply-accumulate: acc += a*b (the accumulator z starts at
-  // (1, 1); the fill keeps every accumulated cell an exact small
-  // integer, so the rep ladder rounds nowhere to differ) --
+  // (1, 1) and the pass REFILLS it every pass, so the checksum answers
+  // one integer at any rep count — the accumulating *Into forms are the
+  // rows where a pass-to-pass accumulation would otherwise make the
+  // wasmtime leg's scaled rep ladder answer a different integer than the
+  // V8 leg's; the fill keeps every accumulated cell an exact small
+  // integer, so the refill's own ladder rounds nowhere to differ) --
   cmathRow({
     op: `macInto${s}`,
     width,
     into: true,
     withB: true,
+    refill: true,
     libCall: `macInto${s}(zw, aw, bw)`,
     plainBody: (w2, at) => [
       "let mut i = 0;",
@@ -518,6 +557,7 @@ for (const width of [F64, F32]) {
     width,
     into: true,
     realOut: true,
+    repsLocked: true,
     libCall: `magnitudeInto${s}(zw, aw)`,
     plainBody: (w2, at) => [
       "let mut i = 0;",
@@ -540,6 +580,7 @@ for (const width of [F64, F32]) {
     width,
     into: false,
     realOut: true,
+    repsLocked: true,
     libCall: `magnitude${s}(aw)`,
     plainBody: (w2, at) => [
       "let mut i = 0;",
@@ -562,6 +603,7 @@ for (const width of [F64, F32]) {
     width,
     into: true,
     realOut: true,
+    repsLocked: true,
     argFill,
     libCall: `phaseInto${s}(zw, aw)`,
     plainBody: (w2, at) => [
@@ -585,6 +627,7 @@ for (const width of [F64, F32]) {
     width,
     into: false,
     realOut: true,
+    repsLocked: true,
     argFill,
     libCall: `phase${s}(aw)`,
     plainBody: (w2, at) => [

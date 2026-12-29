@@ -18,8 +18,10 @@ tools/coverage-v8/
 
 # The memwatch budget registry: `run` publishes per-pid records here for the
 # command's lifetime so a patrolling `watch` daemon defers to named budgets.
-# Runtime state of this checkout, never content of the repository.
+# Runtime state of this checkout, never content of the repository. The root
+# path is the worktree-local spelling a lane's RHO_MEMWATCH_REGISTRY names.
 tools/.memwatch-registry/
+.memwatch-registry/
 
 # Release artifacts produced by vsce and pnpm pack
 *.vsix

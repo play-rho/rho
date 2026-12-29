@@ -30,9 +30,11 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const FLOORS = {
   parity: { value: 1.1, promise: true },
   acceleration: { value: 2.5, promise: true, higherIsBetter: true },
-  memoryBound: { value: 2.0, promise: true },
+  memoryBound: { value: 1.5, promise: true },
   rustBand: { value: 1.5, promise: false },
-  smallArray: { value: 15.0, promise: false },
+  smallArray: { value: 3.0, promise: false },
+  mixedFraction: { value: 0.75, promise: false },
+  storageConversion: { value: 2.0, promise: false },
 };
 
 /** The kernels package's perf-class manifest, read out of the tools
@@ -125,22 +127,53 @@ describe("numerics: the operation table covers the numeric surface", () => {
 
   it("the floor vocabulary is the schema's, and every row's floors are declared there", async () => {
     const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
-    const { FLOORS: schemaFloors } = await import(new URL("../lab/numerics/schema.mjs", import.meta.url).href);
+    const { FLOORS: schemaFloors, floorBarFor } = await import(new URL("../lab/numerics/schema.mjs", import.meta.url).href);
     for (const [name, law] of Object.entries(schemaFloors)) {
       assert.equal(law.value, FLOORS[name].value, `the schema floor ${name} drifted from the pin`);
       assert.equal(!!law.promise, FLOORS[name].promise, `the schema floor ${name}'s promise class drifted`);
     }
+    // The per-family and per-dtype bars resolve through floorBarFor: the
+    // small-array multiples are the design record's numbers, the
+    // mixed-precision fractions per dtype, and every row's resolved bars
+    // land inside the design record's band.
     for (const row of ROWS) {
       for (const f of row.floors ?? []) {
         assert.ok(schemaFloors[f], `${row.id}: the floor ${f} is not in the schema's catalog`);
+        const bar = floorBarFor(f, row);
+        assert.ok(Number.isFinite(bar) && bar > 0, `${row.id}: the floor ${f} resolved no bar`);
+        if (f === "smallArray") {
+          assert.ok(bar === 2.0 || bar === 3.0, `${row.id}: the small-array multiple ${bar} is not a design-record number`);
+        }
+        if (f === "mixedFraction") {
+          assert.ok(bar <= 0.75, `${row.id}: the mixed fraction ${bar} loosened past the design record's f16 number`);
+        }
       }
       if (row.class === "Accelerated") {
         assert.ok(
-          (row.floors ?? []).includes("acceleration") || (row.floors ?? []).includes("memoryBound"),
-          `${row.id}: an Accelerated row carries neither the acceleration floor nor the copy multiple`,
+          (row.floors ?? []).includes("acceleration") ||
+            (row.floors ?? []).includes("memoryBound") ||
+            (row.floors ?? []).includes("storageConversion"),
+          `${row.id}: an Accelerated row carries neither the acceleration floor, the copy multiple, nor the conversion's own copy band`,
         );
       }
     }
+  });
+
+  it("the conversion rows carry the storage-conversion floor and the mixed rows the fraction", async () => {
+    const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
+    const conversions = ROWS.filter((r) => r.family === "conversion");
+    assert.ok(conversions.length >= 8, `the conversion family carries ${conversions.length} rows — the storage-conversion floor's band is under-measured`);
+    for (const row of conversions) {
+      assert.ok(row.floors.includes("storageConversion"), `${row.id}: no storage-conversion floor`);
+      assert.ok(row.floors.includes("parity"), `${row.id}: no parity floor`);
+    }
+    const mixed = ROWS.filter((r) => r.family === "mixed");
+    assert.ok(mixed.length >= 6, `the mixed family carries ${mixed.length} rows — the fraction floor's band is under-measured`);
+    for (const row of mixed) {
+      assert.ok(row.floors.includes("mixedFraction"), `${row.id}: no mixed-precision fraction floor`);
+    }
+    const sort = ROWS.filter((r) => r.family === "sort");
+    assert.ok(sort.length >= 1, "the sort family carries no row");
   });
 });
 
@@ -335,5 +368,79 @@ describe("numerics: the gate reds on every planted arm substitution (live)", () 
       gain >= 1.3,
       `the unplanted axpy walk read ${gain.toFixed(2)}x over its SIMD-off twin — the accelerated arm died or the machine is loaded; see lab/results/numerics-census.json`,
     );
+  });
+});
+
+describe("numerics: the harness's own smoke (the pipeline end to end on a two-row surface)", () => {
+  // The full census is a bench leg, never a suite test; this leg runs
+  // the whole pipeline on the smallest honest surface — the two axpy
+  // rows, one round, V8 only, no Rust reference, no boundary leg — and
+  // holds the smoke record to the schema and the generation laws: the
+  // contract regenerates from the smoke record's own readings, and the
+  // README renderer renders its rows. Skip, never guess, when the
+  // machine is saturated (the smoke still times real arms).
+  it("the smoke census compiles, measures, and generates its contract", { timeout: 600_000 }, async (t) => {
+    if (skipIfSaturated(t)) return;
+    const { spawnSync } = await import("node:child_process");
+    const { mkdtempSync, rmSync, existsSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const outDir = mkdtempSync(join(tmpdir(), "numerics-smoke-"));
+    try {
+      const run = spawnSync(
+        process.execPath,
+        [
+          join(root, "lab/numerics/numerics-run.mjs"),
+          "--records", "census",
+          "--only", "axpyInto",
+          "--rounds", "1",
+          "--skip-wasmtime",
+          "--skip-rust",
+          "--skip-boundary",
+          "--out-dir", outDir,
+        ],
+        { cwd: root, encoding: "utf8", timeout: 540_000 },
+      );
+      assert.equal(run.status, 0, `the smoke census exits 0:\n${run.stdout.slice(-2000)}\n${run.stderr.slice(-2000)}`);
+      const smokePath = join(outDir, "numerics-census.json");
+      assert.ok(existsSync(smokePath), "the smoke record was written");
+      const smoke = JSON.parse(readFileSync(smokePath, "utf8"));
+      assert.equal(smoke.schema, "rho-numerics/1", "the smoke record carries the schema");
+      assert.ok(smoke.baselines?.jsEngine?.version, "the smoke record names the JS engine");
+      assert.ok(smoke.laws?.timing && smoke.laws?.ratioForm && smoke.laws?.exactness, "the smoke record carries the three laws");
+      assert.ok(
+        smoke.consumers?.definition?.includes("whole public call"),
+        "the consumer section states the ONE definition",
+      );
+      const rowIds = Object.keys(smoke.rows);
+      assert.ok(rowIds.length >= 2 && rowIds.every((id) => id.includes("axpyInto")), `the smoke measured the filtered surface: ${rowIds.join(", ")}`);
+      for (const [id, row] of Object.entries(smoke.rows)) {
+        for (const entry of Object.values(row.sizes)) {
+          assert.ok(Number.isFinite(entry.minMs?.kernels) && Number.isFinite(entry.minMs?.scalar) && Number.isFinite(entry.minMs?.js), `${id}: the three arms measured`);
+          assert.ok(Number.isFinite(entry.minMs?.plain), `${id}: the plain twin measured`);
+          assert.ok(entry.checksum?.startsWith("ck="), `${id}: the checksum line recorded`);
+        }
+      }
+      // The contract regenerates from the smoke record's own readings —
+      // the same derivation the committed contract rode, deterministic
+      // in the readings.
+      const runMod = await import(new URL("../lab/numerics/numerics-run.mjs", import.meta.url).href);
+      const remarks = new Map(Object.entries(smoke.vecRemarks ?? {}));
+      const regenerated = runMod.deriveContract(smoke, remarks);
+      for (const [id, row] of Object.entries(smoke.contract.table)) {
+        assert.deepEqual(
+          row.floorsMeasured ?? [],
+          (regenerated.contract.table[id]?.floorsMeasured ?? []).map((f) => ({ ...f, gaps: f.gaps ?? [] })),
+          `${id}: the regenerated floors disagree with the smoke contract's`,
+        );
+      }
+      // The README renderer renders the smoke's rows (the generation
+      // mechanics the committed blocks ride).
+      const tablesMod = await import(new URL("../lab/numerics/tables.mjs", import.meta.url).href);
+      const block = tablesMod.renderPackage(smoke.contract, smoke, tablesMod.PACKAGES[0]);
+      assert.ok(block.includes("kernels/vectorf32.axpyInto-f32"), "the renderer renders the smoke's f32 row");
+      assert.match(block, /holds|miss/, "the renderer names verdicts");
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
   });
 });

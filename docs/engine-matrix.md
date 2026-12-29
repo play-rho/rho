@@ -267,6 +267,26 @@ stays wall-clock-free and browser-free. The workflow runs:
   shape the regression flags read. bun and SpiderMonkey ride the same
   tool's skip-if-absent law: measured when present, a named SKIP line when
   not, never a red exit and never an install step.
+- **`numerics-matrix`** (macOS runner, nightly and on dispatch): the
+  numerical performance system's full matrix, re-taken by the harness's
+  ONE command (`lab/numerics/numerics-run.mjs`) through the memory-bounded
+  runner — the census over the whole operation table (the bulk shapes both
+  engines, the small/medium/tail sweep on the family representatives, the
+  consumer section under its one definition), the abstraction-tax
+  reference and the host boundary. wasmtime rides from the official
+  release tarball (the v40 line the local takes ride); the Rust reference
+  rides once `rustup target add` names the wasm targets — an engine or
+  toolchain that cannot ride is stamped absent with its reason in the
+  record, never a faked column. The gate judges the fresh records in the
+  same job: the drift, coverage (a promise floor unmeasured on an engine
+  the record covers) and unfiled-miss laws red the job; a promise MISS is
+  the tally's truth, printed into the job summary and left to the release
+  gate. The three records upload as an artifact named
+  `numerics-records-<commit sha>`, one take per commit. This is the
+  nightly full matrix the numerical group's CI law names; the per-push
+  fast subset is the numerics suite's live ratio pins riding
+  `pnpm test` in ci.yml (the plant pins and the surface drift guards),
+  skipping with its named reason under the suite's saturation law.
 
 **Why the bench has no SpiderMonkey row on CI**: Mozilla ships no official
 prebuilt `jsshell` for the runners — the official product is Firefox; the
