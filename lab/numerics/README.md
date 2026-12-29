@@ -10,10 +10,14 @@ python3 tools/memwatch.py run --process-mib 8192 --tree-mib 12288 \
 ```
 
 The registry names the MAIN checkout's registry file: the standing
-`watch` daemon reads only that path, so a worktree-local
-`RHO_MEMWATCH_REGISTRY` reads unregistered to it and the daemon judges
-the run at its own defaults (the worktree run's watchdog still enforces
-its named budgets — publish where the daemon can see them).
+`watch` daemon consults every watched checkout's registry in both shapes
+(the `tools/` directory beside the script and the checkout root a
+worktree's override names), re-scans the worktree set while it patrols,
+and holds a registered run to its own published budgets instead of the
+daemon's defaults — the command points at the main checkout's path so
+the record publishes where the daemon has always looked, and a
+worktree-local override is honored the same way (the run's own watchdog
+stays the only killer of its tree either way).
 
 The census's in-process compiles outgrew the workspace's default
 2048 MiB-per-process runner ceiling when the table reached 170 rows: the
