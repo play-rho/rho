@@ -23,7 +23,7 @@
 //!   libm), which may differ from V8's by an ulp; the row's checksum
 //!   rides the tolerance, exactly like the census's own fft rows.
 //! - qr: no census row this wave (the rho side ships `qr`/`qrSolve`);
-//!   the reference is carried so the band's item-188 rows have it.
+//!   the reference is carried so the band's Rust-reference rows have it.
 
 const ARENA_WORDS: usize = 1 << 21; // 16 MiB of u64 words
 static mut ARENA: [u64; ARENA_WORDS] = [0; ARENA_WORDS];
@@ -563,7 +563,7 @@ pub fn chol_solve_f64(
 /// working buffers, annihilate below the diagonal column by column
 /// (the reflector's v rides `v`), then back-substitute the n×n top
 /// panel. The checksum accumulates the solution's last cell in f64.
-/// No census row this wave; carried for the band's item-188 rows.
+/// No census row this wave; carried for the band's Rust-reference rows.
 pub fn qr_solve_f64(
     a0: &[f64], b0: &[f64], aw: &mut [f64], bw: &mut [f64], v: &mut [f64], x: &mut [f64],
     m: usize, n: usize, reps: usize,
