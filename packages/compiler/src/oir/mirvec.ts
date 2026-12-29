@@ -835,6 +835,9 @@ interface Plan {
     value: number;
     span: { start: number; end: number } | undefined;
     carrier: "array" | "bytes";
+    /** The store's own element width (the set call's flavor) — the window
+     * family's agreement law reads it beside the loads'. */
+    setFlavor: Flavor;
     base?: SiteBase;
     /** The fixed-array frame-slot spelling: the store scatters the image
      * back with lane extracts + `groupSet`s at member memberBase + i. */
@@ -1824,7 +1827,7 @@ function recognize(
       if (siteFlavor === undefined) return "fix element";
       const planned = vectorOperandOf(value, fn, vectors, siteFlavor, famSeen ?? defaultFamOf(siteFlavor), loop, producerOfSlot, chaseToPlan);
       if (planned === undefined) return "operand shape";
-      stores.push({ recv: group, view: undefined, value, span: undefined, carrier: "array", fix: { local: group, memberBase } });
+      stores.push({ recv: group, view: undefined, value, span: undefined, carrier: "array", setFlavor: siteFlavor!, fix: { local: group, memberBase } });
     }
     fixCaseCount = Math.min(fixCaseCount, ins.cases.length);
     sawFixSite = true;
@@ -1864,7 +1867,7 @@ function recognize(
             sawSet = true;
             const value = vectorOperandOf(ins.args[2]!, fn, vectors, setFlavor!, famSeen ?? defaultFamOf(setFlavor!), loop, producerOfSlot, chaseToPlan);
             if (value === undefined) return fail("operand shape");
-            stores.push({ recv: -1, view: sliceSite.view, value, span: ins.span, carrier: sliceSite.bytesCarrier ? "bytes" : "array" });
+            stores.push({ recv: -1, view: sliceSite.view, value, span: ins.span, carrier: sliceSite.bytesCarrier ? "bytes" : "array", setFlavor: setFlavor! });
             continue;
           }
         }
@@ -1901,6 +1904,7 @@ function recognize(
             value,
             span: ins.span,
             carrier: carrierOf(ins),
+            setFlavor,
             ...(site.base.kind === "exact" ? {} : { base: site.base }),
           });
           continue;
@@ -2084,6 +2088,16 @@ function recognize(
     }
   }
   if (flavor === undefined) return fail("unsupported call");
+  // THE STORES' OWN WIDTHS: every collected store's set flavor must agree
+  // with the settled window family — the rewrite spells ONE plan-wide store
+  // helper, and a helper indexes its own carrier's cells (an i32 store
+  // window steps elements of 4 bytes; a byte window steps bytes), so an
+  // Array[i32] load feeding a Bytes store has no single window to spell.
+  // Agreement is per element width, not per carrier: a Bytes store beside
+  // an Array[byte] load is one `bytes` family and stays legal.
+  for (const store of stores) {
+    if (store.setFlavor !== flavor) return fail("mixed families");
+  }
   // A Bytes-bound candidate's sites are byte sites by construction (the
   // flavors ride the calls); the belt keeps the direction named.
   if (overBytes && flavor !== "bytes") return fail("mixed families");
