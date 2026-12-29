@@ -463,6 +463,28 @@ function rewriteFunc(fn: IrFunc): void {
         k = candidate;
         boundConst = v;
       }
+    } else if (
+      condInstrs.length === 1 &&
+      condInstrs[0]!.k === "binop" &&
+      condInstrs[0]!.op === "lt" &&
+      condInstrs[0]!.wasm === "i32"
+    ) {
+      // The legalized spelling: one instruction, the counter and the bound
+      // as carrier-slot operands — the structured-SSA legalization spells
+      // the condition without load rows (the coalescer folds them away),
+      // so the counter is the lt's left slot and the bound its right one;
+      // the init scan and the trip law below read the same rows the other
+      // spellings name.
+      const bin = condInstrs[0]!;
+      const candidate = bin.lhs;
+      if (
+        fn.locals[candidate] !== undefined &&
+        !fn.locals[candidate]!.heap &&
+        fn.locals[candidate]!.wasm === "i32"
+      ) {
+        k = candidate;
+        boundLocal = bin.rhs;
+      }
     }
     if (k === undefined) return;
     if (boundLocal !== undefined) {
@@ -497,25 +519,44 @@ function rewriteFunc(fn: IrFunc): void {
     }
     if (start === undefined || Math.abs(start) >= NUM_LIMIT) return;
 
-    // -- the step: exactly +1, in the body's last flat position. This is ----
+    // -- the step: exactly +1, in the body's trailing flat run. This is -----
     //    what makes `bound - start` a floor on the iteration count — the
     //    trip law's evidence (a `continue` skipping the step only adds
-    //    iterations; the gate stays conservative).
+    //    iterations; the gate stays conservative). Two spellings: the
+    //    lowerer's storeLocal-of-a-step-temp, and the legalized form's
+    //    direct write — a binop add whose dst is the counter's carrier row
+    //    itself (the structured-SSA legalization spells the step without a
+    //    temp, and the arm join's own carrier store-back may follow it).
+    //    Either way the step must be the body's only write of the counter,
+    //    sit after the last container (it runs once per iteration, whole),
+    //    and add a constant 1 to the counter.
     let kWrites = 0;
     let stepPos = -1;
+    let stepBin: Extract<IrInstr, { k: "binop" }> | undefined;
     for (let p = 0; p < body.length; p++) {
       const ins = body[p]!;
-      if (ins.k === "storeLocal" && ins.dst === k) {
+      const w = writerOf(ins);
+      if (w !== k) continue;
+      if (ins.k === "storeLocal") {
         kWrites++;
         stepPos = p;
-      } else if (writerOf(ins) === k) {
+        const bin = counts[ins.src] === 1 ? producerOf.get(ins.src)?.instr : undefined;
+        if (bin?.k !== "binop" || bin.op !== "add" || bin.wasm !== "i32") return;
+        stepBin = bin;
+      } else if (ins.k === "binop" && ins.op === "add" && ins.wasm === "i32") {
+        // The direct spelling: the step's add writes the carrier row.
+        kWrites++;
+        stepPos = p;
+        stepBin = ins;
+      } else {
         return; // a declare of the counter inside the body: not the shape
       }
     }
-    if (kWrites !== 1 || stepPos !== body.length - 1) return;
-    const stepWrite = body[stepPos] as Extract<IrInstr, { k: "storeLocal" }>;
-    const stepBin = counts[stepWrite.src] === 1 ? producerOf.get(stepWrite.src)?.instr : undefined;
-    if (stepBin?.k !== "binop" || stepBin.op !== "add" || stepBin.wasm !== "i32") return;
+    if (kWrites !== 1 || stepPos < 0 || stepBin === undefined) return;
+    for (let p = stepPos + 1; p < body.length; p++) {
+      const tail = body[p]!;
+      if (tail.k === "if" || tail.k === "while" || tail.k === "switch" || tail.k === "blockScope") return;
+    }
     const cl = constOf(stepBin.lhs);
     const cr = constOf(stepBin.rhs);
     const one = (v: number | undefined): boolean => v !== undefined && (v | 0) === 1;
