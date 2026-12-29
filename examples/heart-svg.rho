@@ -86,21 +86,17 @@ fn main() {
       // The shape, on display: the heart's own mask, downsampled two by
       // four, as ASCII — the raster holds what the path says, and the
       // reader can see it right here.
-      let mut yy = 1;
-      while yy < h {
+      for yy in (1..h).step(4) {
         let mut line = "";
-        let mut xx = 0;
-        while xx < w {
+        for xx in (0..w).step(2) {
           let at = (yy * w + xx) * 3;
-          if canvas.pixels[at] == 215 {
-            line = "${line}#";
+          line += if canvas.pixels[at] == 215 {
+            "#"
           } else {
-            line = "${line}.";
-          }
-          xx += 2;
+            "."
+          };
         }
         println(line);
-        yy += 4;
       }
       // The honest count check: counting the red pixels must land exactly
       // on the fill's own answer — no more and no less.

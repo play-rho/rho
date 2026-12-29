@@ -11,8 +11,7 @@ import "std/random";
 fn run(seedState: random.Xo, n: i32) -> (random.Xo, i32) {
   let mut state = seedState;
   let mut inside = 0;
-  let mut i = 0;
-  while i < n {
+  for _ in 0..n {
     let (next, x) = state.nextF64();
     state = next;
     let (next2, y) = state.nextF64();
@@ -20,7 +19,6 @@ fn run(seedState: random.Xo, n: i32) -> (random.Xo, i32) {
     if x * x + y * y <= 1.0 {
       inside += 1;
     }
-    i += 1;
   }
   (state, inside)
 }

@@ -20,7 +20,7 @@ fn main() {
   // the product stays representable, and stop the moment it is not.
   let mut p = 1;
   let mut steps = 0;
-  while steps < 64 {
+  for _ in 0..64 {
     match checked.mul(p, 13) {
       Some(next) => {
         p = next;

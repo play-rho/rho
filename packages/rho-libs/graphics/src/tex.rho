@@ -1647,8 +1647,7 @@ fn splitParas(text: string) -> Array[string] {
 }
 
 fn isBlank(l: string) -> bool {
-  let cs = l.chars();
-  for ch in cs {
+  for ch in l {
     let c = ch as i32;
     if c != 32 && c != 9 && c != 13 {
       return false;
@@ -1659,9 +1658,8 @@ fn isBlank(l: string) -> bool {
 
 fn splitLines(text: string) -> Array[string] {
   let mut out: Array[string] = Array.new();
-  let cs = text.chars();
   let mut cur = "";
-  for c in cs {
+  for c in text {
     if c as i32 == 10 {
       out.push(cur);
       cur = "";
