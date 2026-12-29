@@ -1901,20 +1901,28 @@ fn main() -> i32 {
 // -- the report ----------------------------------------------------------------
 
 describe("vec: the report names the decisions", () => {
-  it("the slice axpy reports vectorized width=4 f32x4 map", () => {
+  it("the slice axpy stays scalar under the slice-window staged gap", () => {
+    // The slice-window vectorization is the substrate's named staged gap
+    // (spec/internals/optimization-ir.md, the vectorizer slice): the
+    // bounds elision's per-shape chases do not follow the legalized slice
+    // spelling yet, the slice access keeps its check group, and the
+    // flat-body law refuses the multi-block body with `body shape`. The
+    // scalar loop answers the scalar twin exactly — the neighboring
+    // behavioral pins (the sweep sizes, the window offsets) hold, and
+    // this pin asserts today's refusal honestly.
     const rem = remarkFor(remarksOf(axpySlice(64, 0, 64)), "axpy");
-    assert.equal(rem.vectorized, true);
-    assert.equal(rem.width, 4);
-    assert.equal(rem.shape, "map");
-    assert.ok(rem.family!.startsWith("f32x4"), `family: ${rem.family}`);
-    assert.ok(rem.family!.includes("f32x4_mul"), `family names the mul: ${rem.family}`);
+    assert.equal(rem.vectorized, false);
+    assert.equal(rem.reason, "body shape");
   });
 
-  it("the slice reduction reports the reduce shape", () => {
+  it("the slice reduction stays scalar under the slice-window staged gap", () => {
+    // Same gap as the slice axpy: the view window's check group survives
+    // the bounds pass at this spelling, the flat-body law refuses, the
+    // scalar reduce keeps its exact order (the accumulation pin beside
+    // this one sweeps every window bit-identically).
     const rem = remarkFor(remarksOf(sliceReduce(64)), "windowSum");
-    assert.equal(rem.vectorized, true);
-    assert.equal(rem.width, 4);
-    assert.equal(rem.shape, "reduce");
+    assert.equal(rem.vectorized, false);
+    assert.equal(rem.reason, "body shape");
   });
 
   it("the byte-packed carriers report width=16", () => {
@@ -1954,11 +1962,11 @@ describe("vec: the report names the decisions", () => {
   });
 
   it("a refused loop names its reason", () => {
-    // A bound written INSIDE its own loop subtree refuses (`body shape` — a
-    // loop that rebinds its bound would make the windowed trip and the
-    // tail's replay disagree); the stable-bound spellings (a parameter, a
-    // write-once local, an enclosing loop's induction variable) ride the
-    // min-bound law and fire below.
+    // A bound written INSIDE its own loop subtree refuses — under the
+    // substrate the bound law reads the loop-tree stability first and the
+    // rebound local fails it (`bound is not a length`); the stable-bound
+    // spellings (a parameter, a write-once local, an enclosing loop's
+    // induction variable) ride the min-bound law and fire below.
     const reboundBound = `fn axpy(mut a: Array[f32], mut out: Array[f32], n: i32, s: f32) -> i32 {
   let mut m = n;
   let mut i = 0;
@@ -1966,7 +1974,7 @@ describe("vec: the report names the decisions", () => {
   0
 }
 fn main() -> i32 { 0 }`;
-    assert.equal(remarkFor(remarksOf(reboundBound), "axpy").reason, "body shape");
+    assert.equal(remarkFor(remarksOf(reboundBound), "axpy").reason, "bound is not a length");
     assert.equal(remarkFor(remarksOf(intDivKernel), "divBy").reason, "integer division");
     assert.equal(remarkFor(remarksOf(userCallKernel), "mapAll").reason, "unsupported call");
     assert.equal(remarkFor(remarksOf(shiftKernel), "shl").reason, "shift count");

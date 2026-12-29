@@ -368,10 +368,15 @@ fn main() -> i32 { 0 }`;
   });
 
   it("a shifted index is not an offset (the subtraction spelling)", () => {
+    // The substrate's offset law reads `j - 1` as the counter over a
+    // negative constant base — the same shape as `b0 + j` with b0 = -1 —
+    // so the refusal names the negative offset, not the index form. The
+    // `access index is not the counter` row keeps its own spellings above
+    // (the multiple, the counter sum).
     const src = wrapped("    out[j] = a[j - 1] + y[j];");
     const rem = remarkFor(remarksOf(src), "probe");
     assert.equal(rem.vectorized, false);
-    assert.equal(rem.reason, "access index is not the counter");
+    assert.equal(rem.reason, "negative constant offset");
   });
 
   it("a negative constant base refuses", () => {
