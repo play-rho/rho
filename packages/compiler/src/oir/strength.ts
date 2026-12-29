@@ -180,8 +180,8 @@ export function oirReduceInductionAddresses(module: IrModule): OirStrengthResult
   return result;
 }
 
-/** The substrate's size cap: the facts layer's own law. */
-const SUBSTRATE_INSTR_CAP = 16384;
+/** The substrate's size cap: the facts layer's own law (raised with the measured curve, lab/results/facts-cap-curve.json). */
+const SUBSTRATE_INSTR_CAP = 131072;
 
 /** The body's instruction count, capped early. */
 function countBodyInstrs(body: IrInstr[]): number {

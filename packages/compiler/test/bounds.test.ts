@@ -2891,3 +2891,86 @@ describe("bounds: many-loop knowledge prefixes", () => {
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
 });
+
+describe("bounds: the substrate size gate", () => {
+  // A function body past the substrate bound the facts layer carried before
+  // its measured raise (16384 instructions) used to lose the whole facts
+  // treatment silently: the OIR bounds pass declined it (the remark's only
+  // trace was a bail count, no reason named), and the bare-counter loop's
+  // one-time prelude — the facts-only route — never fired, so every
+  // per-element access kept its check. The family below builds a body of
+  // ~20000 bounds-time instructions (comfortably above the old bound,
+  // comfortably under the new one) by parking 20000 non-inlinable calls
+  // AFTER the loop: the loop's own prefix stays clean, so the prelude route
+  // sees exactly the shape it proves, at a size the old gate refused.
+  const sink = `fn sink(v: i32) {
+  let mut t = 0;
+  let mut i = 0;
+  while i < 10 {
+    t += v * 2 + 1;
+    t -= v / 3;
+    t ^= i;
+    i += 1;
+  }
+  if t > 100 {
+    t = t - 100;
+  }
+  if t < 0 {
+    t = 0 - t;
+  }
+  if t == 7 {
+    t = 8;
+  }
+}`;
+  const bigFn = (calls: number, arrayLen: number) => `${sink}
+fn big(y: i32, s: Array[i32]) -> i32 {
+  let mut i = 0;
+  let mut acc = 0;
+  while i < 64 {
+    acc += s[i] + y;
+    i += 1;
+  }
+${Array.from({ length: calls }, () => "  sink(y);").join("\n")}
+  acc
+}
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(${arrayLen}, 0);
+  let mut i = 0;
+  while i < ${arrayLen} {
+    a[i] = i;
+    i += 1;
+  }
+  big(1, a)
+}`;
+
+  it("a function past the old substrate bound still elides its bare-counter loop", () => {
+    const result = compile(bigFn(20000, 64));
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    const names = callsOf(result.ir!.funcs.find((fn) => fn.name === "big")!);
+    assert.ok(names.includes("rho_array_get_unchecked_b"), "the bare-counter get renamed past the old bound");
+    assert.ok(!names.includes("rho_array_get_b"), "no checked get left in the big function");
+  });
+
+  it("the big function's prelude keeps the first-trapping-site law", async () => {
+    // With the array shorter than the bare bound, the checked spelling runs
+    // the in-range iterations and traps at the first out-of-range access;
+    // the prelude spelling traps at entry with the same record words. The
+    // big body must spell the same record its small twin does.
+    const small = await trapRecord(bigFn(200, 32));
+    const big = await trapRecord(bigFn(20000, 32));
+    assert.equal(big.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(big.kind, small.kind);
+    assert.equal(big.index, 32);
+    assert.equal(big.index, small.index);
+    assert.equal(big.length, 32);
+    assert.equal(big.length, small.length);
+    assert.ok(big.offset > 0, "the record names the trapping site");
+  });
+
+  it("the big function still computes the right values", async () => {
+    // 64 iterations of s[i] + 1 over 0..63: 2016 + 64.
+    const value = await runMain(bigFn(20000, 64));
+    assert.equal(value, 2080);
+    assert.equal(await runMain(bigFn(200, 64)), 2080, "the small twin computes the same value");
+  });
+});

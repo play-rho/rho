@@ -261,8 +261,9 @@ export function oirHoistInvariantAccess(module: IrModule, analyses?: AnalysisCac
 }
 
 /** The substrate's size cap: the facts layer's own law (its per-function
- * gate answers conservatively above it for the same reason). */
-const SUBSTRATE_INSTR_CAP = 16384;
+ * gate answers conservatively above it for the same reason; raised with the
+ * measured curve, lab/results/facts-cap-curve.json). */
+const SUBSTRATE_INSTR_CAP = 131072;
 
 /** The body's instruction count, capped early. */
 function countBodyInstrs(body: IrInstr[]): number {
