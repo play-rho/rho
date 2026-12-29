@@ -2583,7 +2583,7 @@
         "cwd": "repo",
         "out": "results/walls-retake/ssa-spike.json"
       },
-      "note": "the optimization-IR ADR step-1 shape evidence: the structured-SSA rewrite's cost on the numeric loop; the ADR's step-2 measurements ride the optimizer lane's own results records"
+      "note": "the optimization-IR ADR step-1 shape evidence: the structured-SSA rewrite's cost on the numeric loop; the ADR's step-2 measurements ride the optimizer's own results records"
     },
     {
       "record": "lexparse-ab.json",

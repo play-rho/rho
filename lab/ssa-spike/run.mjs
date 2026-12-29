@@ -304,7 +304,7 @@ const record = {
     loadavg_start: load0.map((n) => Math.round(n * 100) / 100),
     loadavg_end: load1.map((n) => Math.round(n * 100) / 100),
     load_note:
-      "Parallel agent lanes run on this machine. The micro-costs are min-of-N samples of a dev spike over one small function, recorded as facts with the load named; they gate nothing.",
+      "Sibling jobs share this machine. The micro-costs are min-of-N samples of a dev spike over one small function, recorded as facts with the load named; they gate nothing.",
   },
   loop: {
     source: "the ADR spike suite's LOOP_SRC (Array[i32] accumulation, duplicated product, folded constant)",
