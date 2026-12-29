@@ -2,20 +2,22 @@
  * The fast leg of the differential gate: a representative subset of the
  * corpus compiled by the one pipeline and held to the RECORDED
  * oracle face — the baseline rows of
- * lab/results/oir-baseline-2026-12-29-cures.json (recorded by the
+ * lab/results/oir-baseline-2026-12-30.json (recorded by the
  * flip-era green sweep, re-taken as the tree moved: after the counting
- * cures legitimately moved the none-level RC spelling, and again after
- * the day's backend cures and the facts-precision change legitimately
- * moved the recorded module hashes — the predecessor file carries the
- * supersededBy header; the file's `what` block names the recording
- * run), judged on stdout bytes,
+ * cures legitimately moved the none-level RC spelling, after the
+ * day's backend cures and the facts-precision change legitimately
+ * moved the recorded module hashes, and after the residue cures moved
+ * the last bailing functions onto the substrate — every observable
+ * output agreeing, the module hashes following — the predecessor file
+ * carries the supersededBy header; the file's `what` block names the
+ * recording run), judged on stdout bytes,
  * stderr bytes, exit status, trap behavior and the exit leak count —
  * never on wall-clock. The full sweep over every corpus program (the
  * byte-identity fixture's enumeration, every `examples/*.rho`, every
  * `tests/examples/*.test.rho` suite, the dedicated parity pins — each
  * at every opt level) over both SIMD axes, with the wasmtime leg and
  * the compile-time margin, is the explicit script:
- * `node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-29-cures.json`
+ * `node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-30.json`
  * (see that file's header for the oracle, the axes and the corpus
  * definition).
  *
@@ -46,7 +48,7 @@ import { differentialCorpus, baselineEntry } from "./oir-parity.mjs";
 // bytes, never time, but a dead runner is a dead run).
 const loadSkip = loadGateSkip();
 
-const BASELINE_PATH = fileURLToPath(new URL("../lab/results/oir-baseline-2026-12-29-cures.json", import.meta.url));
+const BASELINE_PATH = fileURLToPath(new URL("../lab/results/oir-baseline-2026-12-30.json", import.meta.url));
 const baseline = (() => {
   try {
     return JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
@@ -56,7 +58,7 @@ const baseline = (() => {
 })();
 const baselineSkip =
   baseline === undefined
-    ? "the recorded oracle's baseline is absent (lab/results/oir-baseline-2026-12-29-cures.json) — land the differential gate's baseline record"
+    ? "the recorded oracle's baseline is absent (lab/results/oir-baseline-2026-12-30.json) — land the differential gate's baseline record"
     : false;
 
 const corpus = loadSkip === false && baselineSkip === false ? differentialCorpus() : [];
@@ -232,11 +234,19 @@ describe("the conversion census (the whole corpus, compile-only)", () => {
       const result = entry.compile(undefined);
       if (!result.ok) continue; // a refusing program (E0300 under the off build, a project-only unit) is the sweep's own law
       compiled++;
+      const parts = [];
       const bailed = result.counter?.bailedFuncs ?? 0;
       const reasons = Object.entries(result.counter?.bailReasons ?? {});
       if (bailed > 0 || reasons.length > 0) {
-        declines.push(`${entry.label}: ${bailed} bailed (${reasons.map(([r, n]) => `${r} x${n}`).join(", ")})`);
+        parts.push(`constprop ${bailed} bailed (${reasons.map(([r, n]) => `${r} x${n}`).join(", ")})`);
       }
+      for (const [pass, e] of Object.entries(result.census ?? {})) {
+        const passReasons = Object.entries(e.bailReasons ?? {});
+        if ((e.bailedFuncs ?? 0) > 0 || passReasons.length > 0) {
+          parts.push(`${pass} ${e.bailedFuncs ?? 0} bailed (${passReasons.map(([r, n]) => `${r} x${n}`).join(", ")})`);
+        }
+      }
+      if (parts.length > 0) declines.push(`${entry.label}: ${parts.join("; ")}`);
     }
     assert.ok(
       compiled >= 250,

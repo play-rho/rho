@@ -5,12 +5,14 @@
  * and its module runs in-process (the `rho run` engine path: the CLI's
  * byte-exact WASI shim, the built-in clock, main() called directly),
  * judged against the RECORDED oracle face
- * (lab/results/oir-baseline-2026-12-29-cures.json): the observable outputs
+ * (lab/results/oir-baseline-2026-12-30.json): the observable outputs
  * the flip-era green sweep recorded, re-taken as the tree moved — after
- * the counting cures legitimately moved the none-level RC spelling, and
- * again after the day's backend cures and the facts-precision change
- * legitimately moved the recorded module hashes (the predecessor file
- * carries the supersededBy header) —
+ * the counting cures legitimately moved the none-level RC spelling,
+ * after the day's backend cures and the facts-precision change
+ * legitimately moved the recorded module hashes, and after the residue
+ * cures moved the last bailing functions onto the substrate (every
+ * observable output agreeing; the predecessor files carry the
+ * supersededBy headers) —
  * the `--baseline-out` mode re-records it off a green run only, and the
  * corpus compiles with a fixed display path so the checkout layout
  * never lands in the bytes. After the flip there is no live legacy
@@ -434,6 +436,7 @@ function standalone(label, file, extra) {
     wasm: compiled.result.wasm,
     diagnostics: compiled.result.diagnostics ?? [],
     counter: compiled.result.constProp,
+    census: compiled.result.bailCensus,
   };
 }
 
@@ -454,6 +457,7 @@ function testSuite(label, file, extra) {
     wasm: compiled.result.wasm,
     diagnostics: compiled.result.diagnostics ?? [],
     counter: compiled.result.constProp,
+    census: compiled.result.bailCensus,
   };
 }
 
@@ -552,7 +556,31 @@ function resultOf(result) {
     wasm: result.wasm,
     diagnostics: result.diagnostics ?? [],
     counter: result.constProp,
+    census: result.bailCensus,
   };
+}
+
+/**
+ * One compile's decline summary across the WHOLE census surface: the
+ * constprop counters (the gate's original channel) and the per-pass
+ * bailCensus (pipeline.ts's outputs — the conversion split of every
+ * substrate pass that ran). Undefined when nothing declined; otherwise
+ * the named detail a census-red verdict carries.
+ */
+function censusDeclineOf(r) {
+  const parts = [];
+  const bailed = r.counter?.bailedFuncs ?? 0;
+  const bailReasons = Object.entries(r.counter?.bailReasons ?? {});
+  if (bailed > 0 || bailReasons.length > 0) {
+    parts.push(`constprop ${bailed} bailed (${bailReasons.map(([rn, n]) => `${rn} x${n}`).join(", ")})`);
+  }
+  for (const [pass, e] of Object.entries(r.census ?? {})) {
+    const reasons = Object.entries(e.bailReasons ?? {});
+    if ((e.bailedFuncs ?? 0) > 0 || reasons.length > 0) {
+      parts.push(`${pass} ${e.bailedFuncs ?? 0} bailed (${reasons.map(([rn, n]) => `${rn} x${n}`).join(", ")})`);
+    }
+  }
+  return parts.length > 0 ? `the compile declined: ${parts.join("; ")}` : undefined;
 }
 
 /**
@@ -851,14 +879,13 @@ export async function baselineEntry(entry, simd = "on", wasmtimeBin = undefined,
   // declined function rides the in-step MIR treatment and could drift
   // from the converted ones without the differential ever seeing the
   // seam).
-  const bailed = r.counter?.bailedFuncs ?? 0;
-  const bailReasons = Object.entries(r.counter?.bailReasons ?? {});
-  if (bailed > 0 || bailReasons.length > 0) {
+  const decline = censusDeclineOf(r);
+  if (decline !== undefined) {
     return {
       label: entry.label,
       simd,
       class: "census-red",
-      detail: `the compile declined ${bailed} function(s): ${bailReasons.map(([rn, n]) => `${rn} x${n}`).join(", ")}`,
+      detail: decline,
       compileMs: ms,
     };
   }
@@ -1172,14 +1199,13 @@ export async function recordBaselineEntry(entry, simd, wasmtimeBin, sink) {
       detail: `the compile refused where the baseline records a face: ${r.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("; ").slice(0, 300)}`,
     };
   }
-  const bailed = r.counter?.bailedFuncs ?? 0;
-  const bailReasons = Object.entries(r.counter?.bailReasons ?? {});
-  if (bailed > 0 || bailReasons.length > 0) {
+  const decline = censusDeclineOf(r);
+  if (decline !== undefined) {
     return {
       label: entry.label,
       simd,
       class: "census-red",
-      detail: `the compile declined ${bailed} function(s): ${bailReasons.map(([rn, n]) => `${rn} x${n}`).join(", ")}`,
+      detail: decline,
     };
   }
   const wasmSha = hashWasm(r.wasm);
@@ -1442,7 +1468,7 @@ function writeRecord(path, { loadStart, loadEnd, all, programs, tally, kinds, ve
     date: new Date().toISOString().slice(0, 10),
     what: "the differential gate's post-flip sweep: the single pipeline (the flip left one optimizer, on the structured-SSA substrate) over the whole corpus at every opt level (speed, size, none) with SIMD on and off under Node's WebAssembly and wasmtime, every observable output held to the RECORDED legacy-oracle face (lab/results/oir-baseline-*.json), with the conversion census (zero declined functions) and the compile-time margin against the recorded legacy walls",
     adr: "spec/internals/optimization-ir.md (decision 4, the differential gate; the flip's law)",
-    runner: "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-29-cures.json --record " + path,
+    runner: "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-30.json --record " + path,
     verdict: diverged ? "RED — the gate broke" : "GREEN — every comparison agrees with the recorded oracle's face (or refuses identically under the named law)",
     pipeline: {
       the_pipeline: "one optimizer since the flip: the structured-SSA substrate's passes are the pipeline — the legacy pass files and the optPipeline engine switch are gone (the stale spellings refuse: tools/oir-flip pins, the CLI and manifest refusal pins)",
