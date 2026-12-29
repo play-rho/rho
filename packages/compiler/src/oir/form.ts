@@ -175,12 +175,15 @@ export interface OirInstr {
 /** One CFG edge: the predecessor's terminator hands `args` (parallel to
  * the successor's `params`) across; `env` is the slot-to-value map the
  * predecessor's side of the edge sees, snapshotted when the edge was
- * registered. `flow` records why the edge exists — the legalizer reads
- * it back into the structured spelling. */
+ * registered — a `PEnv` node, the persistent environment's immutable
+ * record (see its note: the snapshots share their ancestry, so the
+ * registration copies that used to make the conversion quadratic no
+ * longer exist). `flow` records why the edge exists — the legalizer
+ * reads it back into the structured spelling. */
 export interface OirEdge {
   pred: OirBlock;
   succ: OirBlock;
-  env: Map<number, OirValue>;
+  env: PEnv;
   args: OirValue[];
   flow: "fall" | "enter" | "latch" | "brk" | "continue" | "leave" | "case";
   /** A brk edge's hand-offs into the loop's carrier slots: one store of
@@ -262,7 +265,7 @@ export interface OirBlock {
   params: OirValue[];
   edgesIn: OirEdge[];
   /** The slot map this block hands forward (a sealed join adopts it). */
-  envOut: Map<number, OirValue> | null;
+  envOut: PEnv | null;
   /** Structural reachability, maintained as the walk builds: the entry
    * starts reachable and an edge from a reachable block marks the
    * successor. The walk's read law keys on it — a read the CURRENT block
@@ -294,6 +297,311 @@ export interface OirFunc {
   idom: Map<number, OirBlock>;
   /** Dominator-tree children, keyed by block id. */
   domChildren: Map<number, OirBlock[]>;
+}
+
+/* ------------------------------------------------------------------ */
+/* The persistent environment                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The walk's slot-to-value environment used to be one plain `Map` copied
+ * whole at every edge registration, arm install, arm-end record and join
+ * adoption. The copies are the conversion's quadratic: the env holds one
+ * entry per slot ever defined on the path (a long body defines a slot per
+ * temporary, so the env grows with the body), and a body with C control
+ * constructs copies it C times — O(body x constructs) map entries per
+ * function, in time and in memory (the gate probe's profile: registerEdge
+ * 25%, seal 21%, runAfter 19%, buildScope 12%, GC 17%).
+ *
+ * The environment is now PERSISTENT with structural sharing. The walk
+ * mutates a small pending overlay; freezing the overlay into the chain is
+ * the snapshot, an O(1)-ish cons of one chunk. Every recorded environment
+ * (an edge's `env`, a join's `envOut`, an arm-end record) is an immutable
+ * node sharing its ancestry, so copies stopped existing: registering two
+ * edges of one branch shares one node, and a join whose edges agree
+ * adopts the shared node outright. Joins resolve only the DELTA each
+ * edge carries since the construct's fork point (`entriesSince`) — the
+ * slots no edge redefined agree through the shared ancestry without ever
+ * being enumerated, which is what keeps the seal off the body-length
+ * factor. Deep chains flatten their ancestry into a path-copying slot
+ * trie, so a read stays cheap and the flattened tries themselves share
+ * structure across flattens.
+ *
+ * The observable laws are unchanged: the recorded environments answer the
+ * same reads, and `flat()` — the one materialization iteration consumers
+ * see — comes out in FIRST-DEFINITION order (each slot at the position of
+ * its first write in the walk), which is the order the old plain-Map
+ * snapshots iterated in. The order is load-bearing for one reader: the
+ * vectorizer's env-bridge fallback scan picks the first slot holding a
+ * value, and the first-defined row is the answer the old map gave (the
+ * value's origin row, before its later dissolved copies). The sequence is
+ * stamped at the first `envWrite` per slot (`envFirstSeq`, reset per
+ * converted function) and `flat()` sorts on it.
+ */
+
+const ENV_DELETED = Symbol("oir.env-deleted");
+type EnvVal = OirValue | typeof ENV_DELETED;
+
+/** A frozen write chunk: the overlay one snapshot froze. */
+type EnvChunk = Map<number, EnvVal>;
+
+const ENV_TRIE_WIDTH = 32;
+const ENV_TRIE_MASK = ENV_TRIE_WIDTH - 1;
+const ENV_TRIE_SHIFT = 5;
+/** Frozen chunks a chain node holds before the ancestry flattens. */
+const ENV_CHAIN_WIDTH = 8;
+
+/** One leaf of the slot trie (a leaf carries its key: the split path needs it). */
+class EnvLeaf {
+  constructor(
+    readonly key: number,
+    readonly val: EnvVal,
+  ) {}
+}
+
+class EnvBranch {
+  constructor(readonly slots: (EnvBranch | EnvLeaf | undefined)[]) {}
+}
+
+function trieGet(n: EnvBranch | EnvLeaf | undefined, key: number): EnvVal | undefined {
+  let cur = n;
+  let shift = 0;
+  while (cur !== undefined) {
+    if (cur instanceof EnvLeaf) return cur.key === key ? cur.val : undefined;
+    cur = cur.slots[(key >>> shift) & ENV_TRIE_MASK];
+    shift += ENV_TRIE_SHIFT;
+  }
+  return undefined;
+}
+
+/** The digits of both keys collide this deep: split one level further down. */
+function trieSplit(e: EnvLeaf, key: number, shift: number, leaf: EnvLeaf): EnvBranch {
+  const iE = (e.key >>> shift) & ENV_TRIE_MASK;
+  const iN = (key >>> shift) & ENV_TRIE_MASK;
+  if (iE !== iN) {
+    const slots: (EnvBranch | EnvLeaf | undefined)[] = new Array(ENV_TRIE_WIDTH).fill(undefined);
+    slots[iE] = e;
+    slots[iN] = leaf;
+    return new EnvBranch(slots);
+  }
+  const slots: (EnvBranch | EnvLeaf | undefined)[] = new Array(ENV_TRIE_WIDTH).fill(undefined);
+  slots[iN] = trieSplit(e, key, shift + ENV_TRIE_SHIFT, leaf);
+  return new EnvBranch(slots);
+}
+
+/** Path-copying set: returns the new root, shares every untouched branch. */
+function trieSet(
+  n: EnvBranch | EnvLeaf | undefined,
+  key: number,
+  shift: number,
+  leaf: EnvLeaf,
+): EnvBranch | EnvLeaf {
+  if (n === undefined) return leaf;
+  if (n instanceof EnvLeaf) return n.key === key ? leaf : trieSplit(n, key, shift, leaf);
+  const slots = n.slots.slice();
+  const i = (key >>> shift) & ENV_TRIE_MASK;
+  slots[i] = trieSet(n.slots[i], key, shift + ENV_TRIE_SHIFT, leaf);
+  return new EnvBranch(slots);
+}
+
+function trieForEach(n: EnvBranch | EnvLeaf | undefined, fn: (key: number, val: EnvVal) => void): void {
+  if (n === undefined) return;
+  if (n instanceof EnvLeaf) {
+    fn(n.key, n.val);
+    return;
+  }
+  for (const s of n.slots) trieForEach(s, fn);
+}
+
+/** How many joins fell back to the whole-env union scan because an edge's
+ * environment did not descend from the construct's fork point. The delta
+ * seal's completeness rides the ancestry, so the tally is a validation
+ * surface: it must hold 0 over the corpus and the suites. */
+let penvFallbackTally = 0;
+
+/** The fallback tally's reader (the probes and the tests assert 0). */
+export function penvAncestryFallbacks(): number {
+  return penvFallbackTally;
+}
+
+/** The slot's first-definition sequence in the current walk — the order
+ * the old plain-Map environments iterated in (first insertion wins the
+ * position; overwrites keep it). Stamped at the first write per slot;
+ * reset per converted function (the Builder's constructor clears it —
+ * the compiler walks one function at a time). */
+let envSeqCounter = 0;
+const envFirstSeq = new Map<number, number>();
+
+function envSeqOf(slot: number): number {
+  let s = envFirstSeq.get(slot);
+  if (s === undefined) {
+    s = envSeqCounter++;
+    envFirstSeq.set(slot, s);
+  }
+  return s;
+}
+
+/**
+ * One recorded environment: an immutable node of the delta chain. `get`
+ * walks the node's own frozen chunks newest-first, then either the node's
+ * flattened ancestry trie or the parent node, so a read costs a couple of
+ * hash probes no matter how long the body. Snapshot capture (`envSnap`
+ * on the builder) conses one chunk; a chain of `ENV_CHAIN_WIDTH` chunks
+ * flattens its ancestry into a trie whose path copies share every
+ * untouched branch, so flattens never rebuild the whole map either. The
+ * node is read-only by construction — the only way to "change" a recorded
+ * environment is `withEntries`, which returns a new node sharing this
+ * one's ancestry.
+ */
+class PEnv {
+  static readonly EMPTY = new PEnv(null, [], null);
+
+  private constructor(
+    readonly parent: PEnv | null,
+    readonly chunks: EnvChunk[],
+    /** The ancestry trie — set only on a flatten node, where it covers the
+     * parent chain's content completely (chunks included). */
+    readonly trie: EnvBranch | EnvLeaf | null,
+  ) {
+    this.flatCache = null;
+  }
+
+  get(key: number): OirValue | undefined {
+    let n: PEnv | null = this;
+    while (n !== null) {
+      const chunks = n.chunks;
+      for (let i = chunks.length - 1; i >= 0; i--) {
+        const c = chunks[i]!;
+        if (c.has(key)) {
+          const v = c.get(key)!;
+          return v === ENV_DELETED ? undefined : v;
+        }
+      }
+      if (n.trie !== null) {
+        const v = trieGet(n.trie, key);
+        return v === undefined || v === ENV_DELETED ? undefined : v;
+      }
+      n = n.parent;
+    }
+    return undefined;
+  }
+
+  has(key: number): boolean {
+    return this.get(key) !== undefined;
+  }
+
+  /** The chain state with one more frozen chunk. The chunk is ADOPTED
+   * (not copied) — the caller hands over a map it discards. */
+  consedChunk(chunk: EnvChunk): PEnv {
+    if (chunk.size === 0) return this;
+    const chunks = [...this.chunks, chunk];
+    if (chunks.length > ENV_CHAIN_WIDTH) {
+      // Flatten: the new node's trie carries this node's whole ancestry,
+      // so reads below stop here and the chain never grows past the width.
+      return new PEnv(this, [chunk], flattenTrieOf(this));
+    }
+    return new PEnv(this, chunks, null);
+  }
+
+  /** This environment with `entries` applied (values may be the delete
+   * marker). Pure: the receiver is untouched. */
+  withEntries(entries: Iterable<[number, EnvVal]>): PEnv {
+    const c: EnvChunk = new Map();
+    for (const [k, v] of entries) c.set(k, v);
+    if (c.size === 0) return this;
+    return this.consedChunk(c);
+  }
+
+  /** The writes this environment carries relative to `base` — the slots
+   * every path through it redefined, consumed or added since the fork.
+   * Returns null when `base` is not an ancestor (the caller's fallback:
+   * the whole-env union scan). The walk is oldest-first, so later writes
+   * win in the merged map exactly as the live overlay's would. */
+  entriesSince(base: PEnv): Map<number, EnvVal> | null {
+    const layers: EnvChunk[][] = [];
+    let n: PEnv | null = this;
+    let found = false;
+    while (n !== null) {
+      if (n === base) {
+        found = true;
+        break;
+      }
+      if (n.chunks.length > 0) layers.push(n.chunks);
+      n = n.parent;
+    }
+    if (!found) return null;
+    const out = new Map<number, EnvVal>();
+    for (let i = layers.length - 1; i >= 0; i--) {
+      for (const c of layers[i]!) for (const [k, v] of c) out.set(k, v);
+    }
+    return out;
+  }
+
+  /** The whole environment as a plain map (iteration support; memoized),
+   * in FIRST-DEFINITION order — see the class note: the vectorizer's
+   * fallback scan picks the first slot holding a value, and first-defined
+   * is what the old insertion-ordered maps picked. */
+  flat(): Map<number, OirValue> {
+    let m = this.flatCache;
+    if (m !== null) return m;
+    const content = new Map<number, OirValue>();
+    if (this.trie !== null) {
+      trieForEach(this.trie, (k, v) => {
+        if (v !== ENV_DELETED) content.set(k, v);
+      });
+    } else if (this.parent !== null) {
+      for (const [k, v] of this.parent.flat()) content.set(k, v);
+    }
+    for (const c of this.chunks) {
+      for (const [k, v] of c) {
+        if (v === ENV_DELETED) content.delete(k);
+        else content.set(k, v);
+      }
+    }
+    const entries = [...content];
+    for (const [k] of entries) envSeqOf(k); // pre-stamp before the comparator reads
+    entries.sort((a, b) => envSeqOf(a[0]) - envSeqOf(b[0]));
+    m = new Map(entries);
+    this.flatCache = m;
+    return m;
+  }
+
+  /** A standalone environment over a plain map (the fallback seal's
+   * builder). */
+  static fromMap(m: Map<number, OirValue>): PEnv {
+    let t: EnvBranch | EnvLeaf | undefined;
+    for (const [k, v] of m) t = trieSet(t, k, 0, new EnvLeaf(k, v));
+    return new PEnv(null, [], t ?? null);
+  }
+
+  /* Iteration support (the vectorizer's env-bridge fallback scan and the
+   * seals' completeness nets): the memoized flat map's iterators, in
+   * slot-ascending order. The hot paths never materialize it. */
+
+  get size(): number {
+    return this.flat().size;
+  }
+
+  keys(): MapIterator<number> {
+    return this.flat().keys();
+  }
+
+  [Symbol.iterator](): MapIterator<[number, OirValue]> {
+    return this.flat()[Symbol.iterator]();
+  }
+
+  private flatCache: Map<number, OirValue> | null;
+}
+
+/** The trie covering `n`'s full content (its chunks and its ancestry),
+ * sharing any trie an ancestor flatten already built. */
+function flattenTrieOf(n: PEnv): EnvBranch | EnvLeaf {
+  let t: EnvBranch | EnvLeaf | undefined = n.trie ?? undefined;
+  if (t === undefined && n.parent !== null) t = flattenTrieOf(n.parent);
+  for (const c of n.chunks) {
+    for (const [k, v] of c) t = trieSet(t, k, 0, new EnvLeaf(k, v));
+  }
+  return t!;
 }
 
 /* ------------------------------------------------------------------ */
@@ -364,7 +672,7 @@ interface Frame {
   instrs: IrInstr[];
   i: number;
   install: {
-    env: Map<number, OirValue>;
+    env: PEnv;
     cur: OirBlock;
     chain: OirBlock[];
     closed: boolean;
@@ -381,48 +689,57 @@ interface Frame {
 
 type After =
   | { k: "none" }
-  | { k: "closeFall"; join: OirBlock; armEnds?: Map<number, OirValue>[] }
+  | { k: "closeFall"; join: OirBlock; armEnds?: PEnv[] }
   | {
       k: "ifJoin";
       join: OirBlock;
-      envAt: Map<number, OirValue>;
+      envAt: PEnv;
       chain: OirBlock[];
       /** Every arm's end env, in completion order — an arm that diverged
        * (a `return`, a `break`) contributed its env at the divergence, the
        * shape an all-arms-diverge join merges so the walk past the join
        * reads defined slots (the join itself is unreachable; the merge is
        * a spelling convenience, never a reachable value). */
-      armEnds: Map<number, OirValue>[];
+      armEnds: PEnv[];
     }
   | {
       k: "switchJoin";
       join: OirBlock;
-      headEnv: Map<number, OirValue>;
+      headEnv: PEnv;
       chain: OirBlock[];
-      armEnds: Map<number, OirValue>[];
+      armEnds: PEnv[];
     }
-  | { k: "scopeEnd"; cont: OirBlock; savedChain: OirBlock[] }
+  | { k: "scopeEnd"; cont: OirBlock; savedChain: OirBlock[]; base: PEnv }
   | {
       k: "whileBranch";
       raw: Extract<IrInstr, { k: "while" }>;
       header: OirBlock;
       bodyHead: OirBlock;
       exit: OirBlock;
-      entryEnv: Map<number, OirValue>;
+      entryEnv: PEnv;
       savedChain: OirBlock[];
     }
   | {
       k: "whileEnd";
       header: OirBlock;
       exit: OirBlock;
-      entryEnv: Map<number, OirValue>;
+      entryEnv: PEnv;
+      /** The condition region's end env — the fork point the exit's edges
+       * descend from (the false edge carries it directly, the brk edges
+       * descend through the body). The exit's delta seal reads the edges'
+       * writes since it. */
+      branchEnv: PEnv;
       savedChain: OirBlock[];
     };
 
 class Builder {
   blocks: OirBlock[] = [];
   values: OirValue[] = [];
-  env: Map<number, OirValue> = new Map();
+  /** The working environment: the frozen persistent node (the state every
+   * recorded edge env shares) plus the pending overlay the walk mutates.
+   * A snapshot freezes the overlay into the chain — see the PEnv note. */
+  private envNode: PEnv = PEnv.EMPTY;
+  private envOver: Map<number, EnvVal> = new Map();
   cur: OirBlock;
   chain: OirBlock[];
   loops: LoopCtx[] = [];
@@ -439,8 +756,67 @@ class Builder {
     readonly slotTypes: Map<number, IrLocal>,
     readonly freshBase: number,
   ) {
+    // The first-definition sequence is per converted function (the
+    // compiler walks one function at a time).
+    envFirstSeq.clear();
+    envSeqCounter = 0;
     this.cur = this.newBlock("entry", true);
     this.chain = [this.cur];
+  }
+
+  /* The working environment's four verbs. All reads go through `envRead`
+   * (overlay first, then the frozen chain); writes and consumes land in
+   * the overlay; `envSnap` freezes the overlay into the persistent chain
+   * and returns the node to record (an edge env, an arm install, an
+   * arm-end record). Snapshots with an empty overlay return the node
+   * itself, so consecutive captures share one object — a branch's two
+   * edges, a switch's every case edge, an if's both arm installs all
+   * carry the SAME node, which is what lets a join adopt it outright. */
+
+  envRead(slot: number): OirValue | undefined {
+    const v = this.envOver.get(slot);
+    if (v !== undefined) return v === ENV_DELETED ? undefined : v;
+    return this.envNode.get(slot);
+  }
+
+  envWrite(slot: number, v: OirValue): void {
+    envSeqOf(slot); // stamp the slot's first-definition position (the class note)
+    this.envOver.set(slot, v);
+  }
+
+  /** A consumed slot stops being a value (a move's source, a dropped row). */
+  envConsume(slot: number): void {
+    this.envOver.set(slot, ENV_DELETED);
+  }
+
+  /** Freeze the pending overlay into the chain; the returned node is the
+   * immutable record of the current state. */
+  envSnap(): PEnv {
+    if (this.envOver.size === 0) return this.envNode;
+    const node = this.envNode.consedChunk(this.envOver);
+    this.envOver = new Map();
+    this.envNode = node;
+    return node;
+  }
+
+  /** Replace the working environment wholesale (a join's adoption, a
+   * frame's install). The overlay discards: the joined state is the
+   * record. */
+  envAdopt(node: PEnv): void {
+    this.envNode = node;
+    this.envOver = new Map();
+  }
+
+  /** The whole working environment (the frozen node plus the pending
+   * overlay) as a plain map in first-definition order — the step-hook
+   * stamp's view: the slot-to-row pairs the debug materializer consumes. */
+  envEntries(): Map<number, OirValue> {
+    const m = new Map(this.envNode.flat());
+    for (const [slot, v] of this.envOver) {
+      if (v === ENV_DELETED) m.delete(slot);
+      else m.set(slot, v);
+    }
+    return m;
   }
 
   newBlock(label: string, reachable = false): OirBlock {
@@ -499,7 +875,7 @@ class Builder {
 
   /** Read a slot through the environment — the def-use edge. */
   readSlot(slot: number): OirValue {
-    const v = this.env.get(slot);
+    const v = this.envRead(slot);
     if (v === undefined) {
       if (this.spellDead) return this.deadValue(slot);
       // The wasm local's zero-init read. A scalar row's slot starts every
@@ -632,7 +1008,7 @@ class Builder {
       if (fr.install !== null) {
         const inst = fr.install;
         fr.install = null;
-        this.env = inst.env;
+        this.envAdopt(inst.env);
         this.cur = inst.cur;
         this.chain = inst.chain;
         this.closed = inst.closed;
@@ -712,7 +1088,7 @@ class Builder {
       case "none":
         return;
       case "closeFall": {
-        after.armEnds?.push(new Map(this.env));
+        after.armEnds?.push(this.envSnap());
         if (this.closed) return;
         const edge = this.registerEdge(this.cur, after.join, "fall");
         this.cur.term = { k: "jump", edge };
@@ -732,14 +1108,14 @@ class Builder {
           // reachable inflow, so the residual's reads synthesize by the
           // block's own reachability — and the walk's continuations hand
           // control to blocks whose inflows decide their own liveness.
-          this.sealDiverged(after.join, after.armEnds);
+          const merged = this.sealDiverged(after.join, after.armEnds, after.envAt);
           this.closed = false;
-          this.env = new Map(after.join.envOut ?? after.envAt);
+          this.envAdopt(merged);
           return;
         }
-        this.seal();
+        this.seal(after.join, after.envAt);
         this.closed = false;
-        this.env = new Map(after.join.envOut ?? after.envAt);
+        this.envAdopt(after.join.envOut ?? after.envAt);
         return;
       }
       case "switchJoin": {
@@ -749,14 +1125,14 @@ class Builder {
           // Every case's flow left the construct: the join is unreachable
           // (see the ifJoin note — the dead walk takes the residual
           // reads).
-          this.sealDiverged(after.join, after.armEnds);
+          const merged = this.sealDiverged(after.join, after.armEnds, after.headEnv);
           this.closed = false;
-          this.env = new Map(after.join.envOut ?? after.headEnv);
+          this.envAdopt(merged);
           return;
         }
-        this.seal();
+        this.seal(after.join, after.headEnv);
         this.closed = false;
-        this.env = new Map(after.join.envOut ?? after.headEnv);
+        this.envAdopt(after.join.envOut ?? after.headEnv);
         return;
       }
       case "scopeEnd": {
@@ -770,7 +1146,7 @@ class Builder {
         this.cur = after.cont;
         this.chain = after.savedChain;
         this.closed = false;
-        this.seal();
+        this.seal(after.cont, after.base);
         // A continuation no edge reached (the body's every path left) is
         // the dead walk's third door: the lowerer's residual spelling
         // after the scope reads slots the body consumed — its block keeps
@@ -778,7 +1154,7 @@ class Builder {
         // WITH edges is live: the cont's inflow is the body's own leave,
         // from a block the body's walk kept reachable, so the residual
         // reads defined values and the dead tail never leaks past it.
-        this.env = new Map(after.cont.envOut ?? this.env);
+        this.envAdopt(after.cont.envOut ?? this.envSnap());
         return;
       }
       case "whileBranch": {
@@ -792,9 +1168,9 @@ class Builder {
         const branchBlock = this.cur;
         const condChain = this.chain;
         const cond = this.readSlot(after.raw.cond);
-        const headerEnv = new Map(this.env);
-        const t: OirEdge = { pred: branchBlock, succ: after.bodyHead, env: new Map(headerEnv), args: [], flow: "fall" };
-        const f: OirEdge = { pred: branchBlock, succ: after.exit, env: new Map(headerEnv), args: [], flow: "fall" };
+        const headerEnv = this.envSnap();
+        const t: OirEdge = { pred: branchBlock, succ: after.bodyHead, env: headerEnv, args: [], flow: "fall" };
+        const f: OirEdge = { pred: branchBlock, succ: after.exit, env: headerEnv, args: [], flow: "fall" };
         after.bodyHead.edgesIn.push(t);
         after.exit.edgesIn.push(f);
         if (branchBlock.reachable) {
@@ -832,13 +1208,20 @@ class Builder {
             instrs: [],
             i: 0,
             install: null,
-            after: { k: "whileEnd", header: after.header, exit: after.exit, entryEnv: after.entryEnv, savedChain: after.savedChain },
+            after: {
+              k: "whileEnd",
+              header: after.header,
+              exit: after.exit,
+              entryEnv: after.entryEnv,
+              branchEnv: headerEnv,
+              savedChain: after.savedChain,
+            },
           },
           {
             instrs: after.raw.body,
             i: 0,
             install: {
-              env: new Map(headerEnv),
+              env: headerEnv,
               cur: after.bodyHead,
               chain: bodyChain,
               closed: false,
@@ -858,7 +1241,7 @@ class Builder {
         if (!this.closed) this.closeJump(after.header, "latch");
         // The back edges are in: fill the header's argument lists, then the
         // exit joins the false edge with every brk edge.
-        this.sealPrecreated(after.header);
+        this.sealPrecreated(after.header, after.entryEnv);
         // A body that can break joins the exit block from the false edge AND
         // every brk edge. The false edge's hand-off has no path-local
         // spelling position in structured MIR — the instructions after the
@@ -873,8 +1256,23 @@ class Builder {
         // a dedicated row exists to spill into.
         const brkEdges = after.exit.edgesIn.filter((e) => e.flow === "brk");
         if (brkEdges.length > 0) {
+          // The slots that can disagree across the exit's edges are exactly
+          // the edges' writes since the branch env — the shared ancestry
+          // (the pre-loop and condition-region state) agrees by identity.
           const slots = new Set<number>();
-          for (const e of after.exit.edgesIn) for (const s of e.env.keys()) slots.add(s);
+          let fellBack = false;
+          for (const e of after.exit.edgesIn) {
+            const d = e.env.entriesSince(after.branchEnv);
+            if (d === null) {
+              fellBack = true;
+              break;
+            }
+            for (const s of d.keys()) slots.add(s);
+          }
+          if (fellBack) {
+            penvFallbackTally++;
+            for (const e of after.exit.edgesIn) for (const s of e.env.keys()) slots.add(s);
+          }
           for (const slot of slots) {
             const vals = after.exit.edgesIn.map((e) => e.env.get(slot));
             if (vals.some((v) => v === undefined)) continue; // the seal's own law judges these
@@ -883,22 +1281,22 @@ class Builder {
             let carrier = after.header.params.find((p) => p.carriedSlot === slot);
             if (carrier === undefined) {
               carrier = this.newParam(after.header, slot);
-              after.header.envOut!.set(slot, carrier);
+              after.header.envOut = after.header.envOut!.withEntries([[slot, carrier]]);
               this.fillArgs(after.header);
             }
             for (const e of after.exit.edgesIn) {
               const own = e.env.get(slot)!;
-              e.env.set(slot, carrier);
+              e.env = (e.env as PEnv).withEntries([[slot, carrier]]);
               if (e.flow !== "brk" || own.id === carrier.id) continue;
               (e.spill ??= []).push({ dst: carrier, src: own });
             }
           }
         }
         this.cur = after.exit;
-        this.seal();
+        this.seal(after.exit, after.branchEnv);
         this.chain = after.savedChain;
         this.closed = false;
-        this.env = new Map(after.exit.envOut ?? after.entryEnv);
+        this.envAdopt(after.exit.envOut ?? after.entryEnv);
         return;
       }
     }
@@ -943,8 +1341,8 @@ class Builder {
      * use-after-move (the balancer consumed the slot at the site). A
      * borrowed read (`borrowRecv`, `borrowArgs`) consumes nothing. */
     const consume = (slot: number): void => {
-      const v = this.env.get(slot);
-      if (v !== undefined && v.heap) this.env.delete(slot);
+      const v = this.envRead(slot);
+      if (v !== undefined && v.heap) this.envConsume(slot);
     };
     switch (raw.k) {
       case "loadLocal": {
@@ -956,14 +1354,14 @@ class Builder {
           const l = this.slotType(raw.dst);
           const v = this.newValue(this.cur, raw.dst, l.wasm === "none" ? "i32" : l.wasm, src.heap || l.heap, "instr");
           push([src], v);
-          this.env.set(raw.dst, v);
+          this.envWrite(raw.dst, v);
         } else {
           // Scalar plumbing dissolves: the read IS the value. The write
           // itself is recorded for the cell fixup — a slot some read
           // synthesized as undefined gets its stores back (see
           // materializeCellWrites).
           this.dissolvedWrites.push({ raw, dst: raw.dst, value: src, block: this.cur, at: this.cur.instrs.length });
-          this.env.set(raw.dst, src);
+          this.envWrite(raw.dst, src);
         }
         return;
       }
@@ -980,7 +1378,7 @@ class Builder {
             // scalar declaration dissolves (a scalar owns nothing).
             push([], v);
           }
-          this.env.set(raw.local, v);
+          this.envWrite(raw.local, v);
           return;
         }
         const src = this.readSlot(raw.init);
@@ -991,13 +1389,13 @@ class Builder {
           const l = this.slotType(raw.local);
           const v = this.newValue(this.cur, raw.local, l.wasm === "none" ? "i32" : l.wasm, l.heap || src.heap, "instr");
           push([src], v);
-          this.env.set(raw.local, v);
+          this.envWrite(raw.local, v);
           consume(raw.init);
         } else {
           // The scalar declaration dissolves; the write is recorded for
           // the cell fixup, like every dissolved scalar write.
           this.dissolvedWrites.push({ raw, dst: raw.local, value: src, block: this.cur, at: this.cur.instrs.length });
-          this.env.set(raw.local, src);
+          this.envWrite(raw.local, src);
         }
         return;
       }
@@ -1029,12 +1427,12 @@ class Builder {
           // other slot names the old value (every other spelling that
           // hands a heap value on creates its own row: dup, edge args,
           // declare-with-init).
-          const current = this.env.get(raw.dst);
+          const current = this.envRead(raw.dst);
           const liveRow = current !== undefined && current.slot !== raw.dst ? current.slot : raw.dst;
           const v = this.newValue(this.cur, liveRow, raw.wasm, true, "instr");
           push([src], v);
-          this.env.set(raw.dst, v);
-          this.env.delete(raw.src);
+          this.envWrite(raw.dst, v);
+          this.envConsume(raw.src);
         } else if (!scalarRow(raw.dst)) {
           // A group row's store materializes: the member-wise copy fills
           // the row's own words, which later member writes mutate in
@@ -1042,26 +1440,26 @@ class Builder {
           // rows. The copy does not consume the source (no move).
           const v = this.newValue(this.cur, raw.dst, raw.wasm, false, "instr");
           push([src], v);
-          this.env.set(raw.dst, v);
+          this.envWrite(raw.dst, v);
         } else {
           // The scalar store dissolves; the write is recorded for the cell
           // fixup (a slot some read synthesized as undefined gets its
           // stores back — the flag protocol's rows among them).
           this.dissolvedWrites.push({ raw, dst: raw.dst, value: src, block: this.cur, at: this.cur.instrs.length });
-          this.env.set(raw.dst, src);
+          this.envWrite(raw.dst, src);
         }
         return;
       }
       case "drop": {
         const v = this.readSlot(raw.local);
         push([v], null);
-        this.env.delete(raw.local);
+        this.envConsume(raw.local);
         return;
       }
       case "const": {
         const v = this.newValue(this.cur, raw.dst, raw.wasm, false, "instr");
         push([], v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         return;
       }
       case "dup": {
@@ -1070,7 +1468,7 @@ class Builder {
         const width: WasmVal = l.wasm === "none" ? "i32" : l.wasm;
         const v = this.newValue(this.cur, raw.dst, width, true, "instr");
         push([src], v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         return;
       }
       case "binop":
@@ -1083,7 +1481,7 @@ class Builder {
         const l = this.slotType(raw.dst);
         const v = this.newValue(this.cur, raw.dst, l.wasm === "none" ? "i32" : l.wasm, false, "instr");
         push(operands, v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         return;
       }
       case "call": {
@@ -1105,8 +1503,8 @@ class Builder {
           dst2 = this.newValue(this.cur, raw.dst2, l.wasm === "none" ? "i32" : l.wasm, l.heap, "instr");
         }
         const pushed = push(operands, dst, dst2);
-        if (dst !== null && raw.dst !== undefined) this.env.set(raw.dst, dst);
-        if (dst2 !== undefined && raw.dst2 !== undefined) this.env.set(raw.dst2, dst2);
+        if (dst !== null && raw.dst !== undefined) this.envWrite(raw.dst, dst);
+        if (dst2 !== undefined && raw.dst2 !== undefined) this.envWrite(raw.dst2, dst2);
         // The step-hook site's slot-to-row snapshot: the conversion env is
         // the one place that still knows which row each source binding's
         // value lives in (the row spread's fresh block-argument rows
@@ -1120,7 +1518,7 @@ class Builder {
           if (prev === undefined) {
             // The first conversion spells this body: the env keys are the
             // lowering's own slots, the metadata's numbers included.
-            for (const [slot, value] of this.env) pairs.push(slot, value.slot);
+            for (const [slot, value] of this.envEntries()) pairs.push(slot, value.slot);
           } else {
             // A later conversion re-spelled the body: its env keys are the
             // PREVIOUS materialization's rows (the rows the stores wrote),
@@ -1131,7 +1529,7 @@ class Builder {
             for (let i = 0; i + 1 < prev.length; i += 2) {
               const slot = prev[i]!;
               const prevRow = prev[i + 1]!;
-              const moved = this.env.get(prevRow);
+              const moved = this.envRead(prevRow);
               pairs.push(slot, moved !== undefined ? moved.slot : prevRow);
             }
           }
@@ -1164,7 +1562,7 @@ class Builder {
         for (const slot of raw.args) operands.push(this.readSlot(slot));
         const dst = raw.dst !== undefined ? dstValue(raw.dst) : null;
         push(operands, dst);
-        if (dst !== null) this.env.set(raw.dst!, dst);
+        if (dst !== null) this.envWrite(raw.dst!, dst);
         consume(raw.callee);
         consume(raw.slot);
         for (const slot of raw.args) consume(slot);
@@ -1174,14 +1572,14 @@ class Builder {
       case "loadStaticString": {
         const v = dstValue(raw.dst);
         push([], v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         return;
       }
       case "concatN": {
         const operands = raw.pieces.map((p) => this.readSlot(p));
         const v = dstValue(raw.dst);
         push(operands, v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         // A heap piece moves into the concatenation (the scalar pieces are
         // untracked values the balancer never consumes).
         for (let i = 0; i < operands.length; i++) {
@@ -1193,7 +1591,7 @@ class Builder {
         const operands = raw.fields.map((f) => this.readSlot(f.src));
         const v = dstValue(raw.dst);
         push(operands, v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         for (const f of raw.fields) consume(f.src);
         return;
       }
@@ -1202,7 +1600,7 @@ class Builder {
         const operands = raw.payloads.map((p) => this.readSlot(p.src));
         const v = dstValue(raw.dst);
         push(operands, v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         for (const p of raw.payloads) consume(p.src);
         return;
       }
@@ -1210,7 +1608,7 @@ class Builder {
         const operands = raw.captures.map((c) => this.readSlot(c.src));
         const v = dstValue(raw.dst);
         push(operands, v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         for (const c of raw.captures) consume(c.src);
         return;
       }
@@ -1218,7 +1616,7 @@ class Builder {
         const operands = [this.readSlot(raw.payload)];
         const v = dstValue(raw.dst);
         push(operands, v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         consume(raw.payload);
         return;
       }
@@ -1226,7 +1624,7 @@ class Builder {
         const operands = raw.fields.map((f) => this.readSlot(f.src));
         const v = dstValue(raw.dst);
         push(operands, v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         for (const f of raw.fields) consume(f.src);
         return;
       }
@@ -1234,14 +1632,14 @@ class Builder {
         const operands = [this.readSlot(raw.src)];
         const v = dstValue(raw.dst);
         push(operands, v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         return;
       }
       case "groupSet": {
         const operands = [this.readSlot(raw.src)];
         const v = dstValue(raw.dst);
         push(operands, v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         return;
       }
       case "simdSplat":
@@ -1249,35 +1647,35 @@ class Builder {
         const operands = [this.readSlot(raw.src)];
         const v = dstValue(raw.dst);
         push(operands, v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         return;
       }
       case "simdReplaceLane": {
         const operands = [this.readSlot(raw.src), this.readSlot(raw.value)];
         const v = dstValue(raw.dst);
         push(operands, v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         return;
       }
       case "simdBitSelect": {
         const operands = [this.readSlot(raw.a), this.readSlot(raw.b), this.readSlot(raw.mask)];
         const v = dstValue(raw.dst);
         push(operands, v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         return;
       }
       case "simdShuffle": {
         const operands = [this.readSlot(raw.a), this.readSlot(raw.b)];
         const v = dstValue(raw.dst);
         push(operands, v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         return;
       }
       case "enumTag": {
         const operands = [this.readSlot(raw.local)];
         const v = dstValue(raw.dst);
         push(operands, v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         return;
       }
       case "loadField":
@@ -1290,14 +1688,14 @@ class Builder {
         // reads like a scalar and never rides an owned carrier.
         const v = dstValue(raw.dst, raw.heap === true && raw.borrowed !== true);
         push(operands, v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         return;
       }
       case "loadPacked": {
         const operands = [this.readSlot(raw.addr)];
         const v = dstValue(raw.dst, raw.heap === true);
         push(operands, v);
-        this.env.set(raw.dst, v);
+        this.envWrite(raw.dst, v);
         return;
       }
       case "storeField": {
@@ -1339,7 +1737,7 @@ class Builder {
     const cond = this.readSlot(raw.cond);
     this.advanceIfClosed();
     const head = this.cur;
-    const headEnv = new Map(this.env);
+    const headEnv = this.envSnap();
     const join = this.newBlock("join");
     this.chain.push(join);
     const edges: OirEdge[] = [];
@@ -1347,7 +1745,7 @@ class Builder {
     const caseHeads: OirBlock[] = [];
     for (let ci = 0; ci < raw.cases.length; ci++) {
       const h = this.newBlock(`case${ci}`);
-      const e: OirEdge = { pred: head, succ: h, env: new Map(headEnv), args: [], flow: "case" };
+      const e: OirEdge = { pred: head, succ: h, env: headEnv, args: [], flow: "case" };
       h.edgesIn.push(e);
       if (head.reachable) h.reachable = true;
       edges.push(e);
@@ -1355,7 +1753,7 @@ class Builder {
       caseChains.push([h]);
     }
     const fbHead = this.newBlock("fallback");
-    const fbEdge: OirEdge = { pred: head, succ: fbHead, env: new Map(headEnv), args: [], flow: "case" };
+    const fbEdge: OirEdge = { pred: head, succ: fbHead, env: headEnv, args: [], flow: "case" };
     fbHead.edgesIn.push(fbEdge);
     if (head.reachable) fbHead.reachable = true;
     edges.push(fbEdge);
@@ -1363,7 +1761,7 @@ class Builder {
     head.term = { k: "branch", shape: "switch", cond, base: raw.base, edges, caseChains, fallbackChain };
     this.closed = true;
     const parentChain = this.chain;
-    const armEnds: Map<number, OirValue>[] = [];
+    const armEnds: PEnv[] = [];
     // Push deepest-first so the LIFO pops case 0, case 1, ... the
     // fallback, then the join's seal.
     this.stack.push({
@@ -1375,14 +1773,14 @@ class Builder {
     this.stack.push({
       instrs: raw.fallback,
       i: 0,
-      install: { env: new Map(headEnv), cur: fbHead, chain: fallbackChain, closed: false },
+      install: { env: headEnv, cur: fbHead, chain: fallbackChain, closed: false },
       after: { k: "closeFall", join, armEnds },
     });
     for (let ci = raw.cases.length - 1; ci >= 0; ci--) {
       this.stack.push({
         instrs: raw.cases[ci]!.body,
         i: 0,
-        install: { env: new Map(headEnv), cur: caseHeads[ci]!, chain: caseChains[ci]!, closed: false },
+        install: { env: headEnv, cur: caseHeads[ci]!, chain: caseChains[ci]!, closed: false },
         after: { k: "closeFall", join, armEnds },
       });
     }
@@ -1394,13 +1792,13 @@ class Builder {
     const cond = this.readSlot(raw.cond);
     this.advanceIfClosed();
     const head = this.cur;
-    const envAt = new Map(this.env);
+    const envAt = this.envSnap();
     const join = this.newBlock("join");
     this.chain.push(join);
     const thenHead = this.newBlock("then");
     const elseHead = this.newBlock("else");
-    const t: OirEdge = { pred: head, succ: thenHead, env: new Map(envAt), args: [], flow: "fall" };
-    const f: OirEdge = { pred: head, succ: elseHead, env: new Map(envAt), args: [], flow: "fall" };
+    const t: OirEdge = { pred: head, succ: thenHead, env: envAt, args: [], flow: "fall" };
+    const f: OirEdge = { pred: head, succ: elseHead, env: envAt, args: [], flow: "fall" };
     thenHead.edgesIn.push(t);
     elseHead.edgesIn.push(f);
     // The chains live in ONE array each: the term records the same array
@@ -1417,7 +1815,7 @@ class Builder {
     }
     this.closed = true;
     const parentChain = this.chain;
-    const armEnds: Map<number, OirValue>[] = [];
+    const armEnds: PEnv[] = [];
     // Push deepest-first so the LIFO pops the then arm, the else arm,
     // then the join's seal — the same order the structured walk held.
     this.stack.push({
@@ -1429,13 +1827,13 @@ class Builder {
     this.stack.push({
       instrs: raw.else,
       i: 0,
-      install: { env: new Map(envAt), cur: elseHead, chain: elseChain, closed: false },
+      install: { env: envAt, cur: elseHead, chain: elseChain, closed: false },
       after: { k: "closeFall", join, armEnds },
     });
     this.stack.push({
       instrs: raw.then,
       i: 0,
-      install: { env: new Map(envAt), cur: thenHead, chain: thenChain, closed: false },
+      install: { env: envAt, cur: thenHead, chain: thenChain, closed: false },
       after: { k: "closeFall", join, armEnds },
     });
   }
@@ -1459,9 +1857,9 @@ class Builder {
     // appends to it.
     const bodyChain = [bodyHead];
     // The enter edge snapshots the pre-loop env: the carrier rows'
-    // initial values.
-    this.closeJump(header, "enter", { kind: "while", header, bodyChain });
-    const entryEnv = new Map(this.env);
+    // initial values (the edge's record IS that snapshot).
+    const enterEdge = this.closeJump(header, "enter", { kind: "while", header, bodyChain });
+    const entryEnv = enterEdge.env as PEnv;
     // The header: the condition's instructions run every iteration; the
     // slots the body writes are the loop-carried values — the header's
     // block arguments, pre-created so the body's reads see them.
@@ -1472,13 +1870,15 @@ class Builder {
     });
     // The condition region runs on the header with the entry env plus the
     // carriers; its own chain starts at the header and ends at the branch
-    // block (the same block here — the condition is flat).
-    const regionEnv = new Map(entryEnv);
+    // block (the same block here — the condition is flat). The carrier
+    // arguments ride one chunk over the entry env, so the header's later
+    // seals resolve them as the entry env's own deltas.
+    const regionEntries: [number, OirValue][] = [];
     for (const slot of carried) {
-      if (!regionEnv.has(slot)) continue;
-      const p = this.newParam(header, slot);
-      regionEnv.set(slot, p);
+      if (!entryEnv.has(slot)) continue;
+      regionEntries.push([slot, this.newParam(header, slot)]);
     }
+    const regionEnv = entryEnv.withEntries(regionEntries);
     // The condition region's walk; its continuation (the branch) installs
     // the body's frames, whose end closes the loop.
     this.stack.push({
@@ -1497,13 +1897,13 @@ class Builder {
     const savedChain = this.chain;
     const scopeChain: OirBlock[] = [bodyHead];
     this.closeJump(bodyHead, "enter", { kind: "scope", bodyChain: scopeChain });
-    const bodyEnv = new Map(this.env);
+    const bodyEnv = this.envSnap();
     this.stack.push(
       {
         instrs: [],
         i: 0,
         install: null,
-        after: { k: "scopeEnd", cont, savedChain },
+        after: { k: "scopeEnd", cont, savedChain, base: bodyEnv },
       },
       {
         instrs: raw.body,
@@ -1525,45 +1925,80 @@ class Builder {
   }
 
   registerEdge(pred: OirBlock, succ: OirBlock, flow: OirEdge["flow"]): OirEdge {
-    const edge: OirEdge = { pred, succ, env: new Map(this.env), args: [], flow };
+    const edge: OirEdge = { pred, succ, env: this.envSnap(), args: [], flow };
     succ.edgesIn.push(edge);
     if (pred.reachable) succ.reachable = true;
     return edge;
   }
 
-  /** Close the current block with a jump to `succ`. */
-  closeJump(succ: OirBlock, flow: OirEdge["flow"], enter?: OirEnter): void {
+  /** Close the current block with a jump to `succ` (the edge is returned;
+   * buildWhile reads its env as the loop's entry snapshot). */
+  closeJump(succ: OirBlock, flow: OirEdge["flow"], enter?: OirEnter): OirEdge {
     this.advanceIfClosed();
     const edge = this.registerEdge(this.cur, succ, flow);
     this.cur.term = enter !== undefined ? { k: "jump", edge, enter } : { k: "jump", edge };
     this.closed = true;
+    return edge;
   }
 
-  /** Seal the block `this.cur` names: reconcile its incoming edges into
-   * block arguments and fill every edge's argument list. A block with no
-   * incoming edges (every arm of its construct diverged) stays unsealed —
-   * the diverged-join continuation merges the arm-end envs instead. */
-  private seal(): void {
-    const block = this.cur;
+  /** Seal `block`: reconcile its incoming edges into block arguments and
+   * fill every edge's argument list. `base` is the construct's fork
+   * point — the environment every incoming edge descended from (an `if`'s
+   * `envAt`, a switch's `headEnv`, a scope's body env, the while's branch
+   * env) — so the reconciliation reads only each edge's writes SINCE it
+   * (`entriesSince`): the slots no edge redefined agree through the
+   * shared ancestry and are never enumerated, which is what keeps the
+   * seal off the body-length factor. A block with no incoming edges
+   * (every arm of its construct diverged) stays unsealed — the
+   * diverged-join continuation merges the arm-end envs instead. */
+  private seal(block: OirBlock, base: PEnv): void {
     if (block.envOut !== null) throw new OirBail("sealed-twice", `block ${block.label} sealed twice`);
-    if (block.edgesIn.length === 0) return;
-    const slots = new Set<number>();
-    for (const e of block.edgesIn) for (const s of e.env.keys()) slots.add(s);
-    const out = new Map<number, OirValue>();
-    for (const slot of slots) {
-      const vals = block.edgesIn.map((e) => e.env.get(slot));
+    const edges = block.edgesIn;
+    if (edges.length === 0) return;
+    // The edges recorded the SAME node (no arm redefined anything): the
+    // join's env IS it — shared outright, nothing to reconcile.
+    const first = edges[0]!.env;
+    let uniform = true;
+    for (let i = 1; i < edges.length; i++) {
+      if (edges[i]!.env !== first) {
+        uniform = false;
+        break;
+      }
+    }
+    if (uniform) {
+      block.envOut = first;
+      this.fillArgs(block);
+      return;
+    }
+    const touched = new Map<number, EnvVal>();
+    for (const e of edges) {
+      const d = e.env.entriesSince(base);
+      if (d === null) {
+        this.sealByFullUnion(block);
+        return;
+      }
+      for (const [slot, v] of d) touched.set(slot, v);
+    }
+    const resolved: [number, EnvVal][] = [];
+    for (const [slot] of touched) {
+      const vals = edges.map((e) => e.env.get(slot));
       const missing = vals.some((v) => v === undefined);
       const present = vals.filter((v) => v !== undefined) as OirValue[];
-      if (present.length === 0) continue;
+      if (present.length === 0) {
+        // Consumed on every path: the slot leaves the join's env (the
+        // delete marker drops it from the shared base).
+        resolved.push([slot, ENV_DELETED]);
+        continue;
+      }
       const agree = present.every((v) => v.id === present[0]!.id);
       if (!missing && agree) {
-        out.set(slot, present[0]!);
+        if (present[0] === base.get(slot)) continue; // the shared base already holds it
+        resolved.push([slot, present[0]!]);
         continue;
       }
       if (!missing) {
         // Genuinely different values across the edges: a block argument.
-        const p = this.newParam(block, slot);
-        out.set(slot, p);
+        resolved.push([slot, this.newParam(block, slot)]);
         continue;
       }
       // Missing on some edge, present on the others: the slot's value is
@@ -1583,35 +2018,71 @@ class Builder {
       // would bind the continuation's reads — and so the fold — to a
       // value the missing path never holds: the labeled-break flag's
       // post-loop test would fold against the break arm's store.
-      continue;
+      resolved.push([slot, ENV_DELETED]);
     }
     this.fillArgs(block);
-    block.envOut = out;
+    block.envOut = base.withEntries(resolved);
+  }
+
+  /** The seal's completeness net: when an edge's environment is NOT a
+   * descendant of the construct's fork point (never observed — the tally
+   * exists to prove that), reconcile over the whole-env union the way the
+   * pre-persistent construction did. */
+  private sealByFullUnion(block: OirBlock): void {
+    penvFallbackTally++;
+    const slots = new Set<number>();
+    for (const e of block.edgesIn) for (const s of e.env.keys()) slots.add(s);
+    const out = new Map<number, OirValue>();
+    for (const slot of slots) {
+      const vals = block.edgesIn.map((e) => e.env.get(slot));
+      const missing = vals.some((v) => v === undefined);
+      const present = vals.filter((v) => v !== undefined) as OirValue[];
+      if (present.length === 0) continue;
+      const agree = present.every((v) => v.id === present[0]!.id);
+      if (!missing && agree) out.set(slot, present[0]!);
+      else if (!missing) out.set(slot, this.newParam(block, slot));
+    }
+    this.fillArgs(block);
+    block.envOut = PEnv.fromMap(out);
   }
 
   /** The loop header's seal: the parameters were pre-created before the
    * body walk (the body's reads had to see them); the reconciliation
-   * adopts them and fills the argument lists. */
-  private sealPrecreated(header: OirBlock): void {
+   * adopts them and fills the argument lists. `base` is the entry
+   * snapshot — the enter edge's own env, the ancestor every latch and
+   * continue edge descends from. */
+  private sealPrecreated(header: OirBlock, base: PEnv): void {
     if (header.envOut !== null) throw new OirBail("sealed-twice", `block ${header.label} sealed twice`);
     const carried = new Map<number, OirValue>();
     for (const p of header.params) carried.set(p.carriedSlot!, p);
-    const slots = new Set<number>();
-    for (const e of header.edgesIn) for (const s of e.env.keys()) slots.add(s);
-    const out = new Map<number, OirValue>();
-    for (const slot of slots) {
+    const touched = new Map<number, EnvVal>();
+    for (const e of header.edgesIn) {
+      const d = e.env.entriesSince(base);
+      if (d === null) {
+        this.sealPrecreatedByFullUnion(header);
+        return;
+      }
+      for (const [slot, v] of d) touched.set(slot, v);
+    }
+    const resolved: [number, EnvVal][] = [];
+    for (const [slot] of touched) {
       const pre = carried.get(slot);
       if (pre !== undefined) {
-        out.set(slot, pre);
+        resolved.push([slot, pre]);
         continue;
       }
       const vals = header.edgesIn.map((e) => e.env.get(slot));
       const present = vals.filter((v) => v !== undefined) as OirValue[];
-      if (present.length === 0) continue;
+      if (present.length === 0) {
+        resolved.push([slot, ENV_DELETED]);
+        continue;
+      }
       const missing = vals.some((v) => v === undefined);
       const agree = present.every((v) => v.id === present[0]!.id);
-      if (!missing && agree) out.set(slot, present[0]!);
-      else if (!missing) throw new OirBail("loop-join-no-header-arg", `slot ${slot} joins a loop without a header argument`);
+      if (!missing && agree) {
+        if (present[0] === base.get(slot)) continue;
+        resolved.push([slot, present[0]!]);
+      } else if (!missing) throw new OirBail("loop-join-no-header-arg", `slot ${slot} joins a loop without a header argument`);
       else if (!agree) {
         // A slot with no header argument whose back edges carry differing
         // values, some edge none: the hand-off is dead in the value graph.
@@ -1630,12 +2101,39 @@ class Builder {
         // extra back-edge values no value-graph node ever reads (the
         // lowerer's per-arm spellings of a body-local row, each
         // iteration's def distinct).
+        resolved.push([slot, ENV_DELETED]);
+      } else resolved.push([slot, present[0]!]);
+    }
+    this.fillArgs(header);
+    header.envOut = base.withEntries(resolved);
+  }
+
+  /** The precreated seal's completeness net (see `sealByFullUnion`). */
+  private sealPrecreatedByFullUnion(header: OirBlock): void {
+    penvFallbackTally++;
+    const carried = new Map<number, OirValue>();
+    for (const p of header.params) carried.set(p.carriedSlot!, p);
+    const slots = new Set<number>();
+    for (const e of header.edgesIn) for (const s of e.env.keys()) slots.add(s);
+    const out = new Map<number, OirValue>();
+    for (const slot of slots) {
+      const pre = carried.get(slot);
+      if (pre !== undefined) {
+        out.set(slot, pre);
         continue;
       }
+      const vals = header.edgesIn.map((e) => e.env.get(slot));
+      const present = vals.filter((v) => v !== undefined) as OirValue[];
+      if (present.length === 0) continue;
+      const missing = vals.some((v) => v === undefined);
+      const agree = present.every((v) => v.id === present[0]!.id);
+      if (!missing && agree) out.set(slot, present[0]!);
+      else if (!missing) throw new OirBail("loop-join-no-header-arg", `slot ${slot} joins a loop without a header argument`);
+      else if (!agree) continue;
       else out.set(slot, present[0]!);
     }
     this.fillArgs(header);
-    header.envOut = out;
+    header.envOut = PEnv.fromMap(out);
   }
 
   /** The diverged join's env: the merge of every arm's end env. The join
@@ -1643,17 +2141,60 @@ class Builder {
    * REACHABLE value — its only job is keeping the walk's continuation
    * reads on defined slots: a slot all arms agree on joins as that value,
    * a disagreement takes the first arm's, an absent slot stays absent
-   * (a read of it was never defined on any path — the bail stands). */
-  private sealDiverged(block: OirBlock, armEnds: Map<number, OirValue>[]): void {
+   * (a read of it was never defined on any path — the bail stands). The
+   * merge reads the arms' deltas since `base` — the construct's fork env
+   * every arm descended from — and shares the base for everything no arm
+   * redefined. Returns the merged env for the continuation's adoption. */
+  private sealDiverged(block: OirBlock, armEnds: PEnv[], base: PEnv): PEnv {
     if (block.envOut !== null) throw new OirBail("sealed-twice", `block ${block.label} sealed twice`);
-    const out = new Map<number, OirValue>();
-    for (const env of armEnds) {
-      for (const [slot, v] of env) {
-        if (out.has(slot)) continue;
-        out.set(slot, v);
+    const deltas: (Map<number, EnvVal> | null)[] = armEnds.map((e) => e.entriesSince(base));
+    if (deltas.some((d) => d === null)) {
+      penvFallbackTally++;
+      const out = new Map<number, OirValue>();
+      for (const e of armEnds) {
+        for (const [slot, v] of e.flat()) {
+          if (out.has(slot)) continue;
+          out.set(slot, v);
+        }
       }
+      const merged = PEnv.fromMap(out);
+      block.envOut = merged;
+      return merged;
     }
-    block.envOut = out;
+    // The slots any arm's delta touched (deleted, redefined or defined).
+    const touched = new Set<number>();
+    for (const d of deltas) for (const [slot] of d!) touched.add(slot);
+    const pairs: [number, EnvVal][] = [];
+    for (const slot of touched) {
+      // The winner is the FIRST ARM whose environment holds the slot —
+      // an arm's delta delete means that arm's env lacks it, and the
+      // merge moves on to the next arm (whose kept or redefined value
+      // still counts); a delete in every arm leaves the slot absent.
+      let winner: OirValue | undefined;
+      for (let i = 0; i < armEnds.length; i++) {
+        const dv = deltas[i]!.get(slot);
+        if (dv === ENV_DELETED) continue;
+        if (dv !== undefined) {
+          winner = dv;
+          break;
+        }
+        const bv = base.get(slot);
+        if (bv !== undefined) {
+          winner = bv;
+          break;
+        }
+      }
+      if (winner === undefined) {
+        // No arm holds it (every arm consumed it, or it never existed and
+        // no arm defined it): the slot stays absent from the merge.
+        if (base.get(slot) !== undefined) pairs.push([slot, ENV_DELETED]);
+        continue;
+      }
+      if (winner !== base.get(slot)) pairs.push([slot, winner]);
+    }
+    const merged = base.withEntries(pairs);
+    block.envOut = merged;
+    return merged;
   }
 
   /** Each edge hands over one value per block argument: the edge's own
@@ -1712,7 +2253,7 @@ export function lowerToOir(func: Pick<IrFunc, "params" | "locals" | "body"> & Pa
   const b = new Builder(slotTypes, maxSlot + 1);
   for (const p of func.params) {
     const v = b.newValue(b.cur, p.index, p.wasm === "none" ? "i32" : p.wasm, p.heap, "instr");
-    b.env.set(p.index, v);
+    b.envWrite(p.index, v);
   }
   b.run(func.body);
   // The cell fixup, before anything reads the form: the slots some read
