@@ -315,15 +315,15 @@ pub fn forEach[T](xs: Array[T], f: (T) -> unit) -> unit {
   xs.forEach(f)
 }
 
-// THE METHOD SPELLINGS, twin of the block in the module root: the generic
-// searches, predicates and slices as methods of the array itself
-// (`xs.find(p)`, `xs.any(pred)`, `xs.take(n)`, ...). The same law the
-// root block carries — the block joins the program wherever std/iter
-// loads, the methods dispatch after Array's builtin surface misses, and
-// the free wrappers above call THEM, so one walk serves both spellings.
-// The concrete-typed numeric family above stays free on purpose: an ext
-// takes the parameter form whole, and a fixed element type would be the
-// specialization the law refuses.
+/// The searches, predicates and slices as methods of the array itself
+/// (`xs.find(p)`, `xs.any(pred)`, `xs.maxBy(less)`, `xs.take(n)`, ...),
+/// twin of the module root's map/filter/fold block: the block joins the
+/// program wherever std/iter loads, each method dispatches after Array's
+/// builtin surface misses, and the free wrappers above call THESE
+/// members, so one walk serves both spellings. The concrete-typed numeric
+/// family above stays free on purpose: an ext takes the parameter form
+/// whole, and a fixed element type would be the specialization the law
+/// refuses.
 ext[T] Array[T] {
   pub fn maxBy(self, less: (T, T) -> bool) -> Option[T] {
     let n = self.len();
