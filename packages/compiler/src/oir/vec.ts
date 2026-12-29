@@ -87,10 +87,13 @@
  *   root; the exact-order chain the legacy pass spells, lane extracts
  *   chained onto the accumulator in the scalar order). A `switch` in the
  *   body whose condition is the counter's affine form is the fixed-array
- *   frame-slot dispatch shape; the substrate pass declines it
- *   (`fixed-array dispatch` — the value-struct windows need a rewrite of
- *   their own, recorded as owed), any other nested shape refuses with
- *   `body shape`.
+ *   frame-slot dispatch shape; the walk recognizes it whole (the
+ *   frame-slot windows: member reads assembled into one v128, the lane
+ *   ops, lane extracts scattered back, the original loop re-based as the
+ *   tail — the compile-time trip count needs no length proof), and a
+ *   sub-shape the window vocabulary cannot spell refuses with the
+ *   walk's own laws (`body shape`, `trap parity`, `size budget`,
+ *   `fix element`); any other nested shape refuses with `body shape`.
  *
  * THE EMISSION targets the structured MIR body the pass runs in (the
  * pre-insert window: rc-insert, the hoist, the strength reduction and the
@@ -1061,20 +1064,17 @@ function recognize(
   // own multi-block chains; anything else stays scalar).
   if (!sawFixSite && loop.bodyChain.length !== 1) return fail("body shape");
 
-  // -- the bound: stable through the loop, then one of the three laws —
-  //    or, on the fixed-array candidates, the compile-time trip count the
-  //    dispatch windows measure (the receivers' lengths live in their
-  //    types; there is no runtime length proof for this shape to take).
+  // -- the bound: on the fixed-array candidates the compile-time trip
+  //    count the dispatch windows measure (the receivers' lengths live in
+  //    their types; there is no runtime length proof for this shape to
+  //    take); on every other candidate, stable through the loop, then one
+  //    of the three laws.
   let fixBound: number | undefined;
   if (sawFixSite) {
     const asConst = numericOf(boundValue);
     if (asConst === undefined || asConst < 0 || asConst >= NUM_LIMIT) return fail("body shape");
     fixBound = asConst;
   }
-
-
-  // -- the bound: stable through the loop, then one of the three laws
-  //    (skipped on the fixed-array candidates: their bound law ran above).
   const boundDef = defOf(boundValue);
   let x: OirValue | undefined; // the bound's own receiver (a length read's / the bound view)
   let xRoot: OirInstr | undefined;

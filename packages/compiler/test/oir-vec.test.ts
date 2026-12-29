@@ -333,6 +333,63 @@ fn main() -> i32 {
     assert.deepEqual(lines, legacyLines);
   });
 
+  it("a literal bound rides as the literal (the condition-region const)", async () => {
+    // The bound law read the bound through the env bridge and refused a
+    // bound with no slot (`bound is not a length`); a literal the
+    // condition region spells every iteration has no bridged slot. A
+    // literal is stable by value wherever the construction spelled it —
+    // no rebind is even expressible — so the rewrite spells the literal
+    // into its own main condition, the receiver's range conjuncts keep
+    // the windows in range of the real length, and the tail keeps the
+    // original condition (a trip the length cuts short still traps
+    // where the scalar traps).
+    const src = `fn main() -> i32 {
+  let mut a: Array[f32] = Array.new(12, 1.0);
+  let mut i = 0;
+  while i < 12 {
+    a.set(i, a.get(i) + 1.0);
+    i += 1;
+  }
+  println(a.get(0));
+  println(a.get(11));
+  0
+}`;
+    const rem = remarkFor(remarksOf(src, OIR), "main");
+    assert.equal(rem.vectorized, true, `the literal-bound map fires: ${JSON.stringify(rem)}`);
+    assert.equal(rem.width, 4);
+    const on = await runMain(src, OIR);
+    const off = await runMain(src, { ...OIR, build: { features: [] } });
+    assert.deepEqual(on, off, "the two builds print the same bytes");
+    assert.deepEqual(on, ["2.0", "2.0", ""], "the widened answers, leak-free");
+  });
+
+  it("a literal bound past the receiver's length keeps the scalar trap (the tail parity)", async () => {
+    // The windows never run past the receiver: the main condition's own
+    // range conjuncts stop them at the real length, and the re-based
+    // tail keeps the original condition — the trip the literal bound
+    // sends past the array traps exactly where the scalar traps, with
+    // the pre-trap bytes bit-for-bit the scalar's.
+    const src = `fn main() -> i32 {
+  let mut a: Array[f32] = Array.new(10, 1.0);
+  let mut i = 0;
+  while i < 25 { a.set(i, a.get(i) + 1.0); i += 1; }
+  0
+}`;
+    const on = compileOk(src, OIR);
+    const off = compileOk(src, { ...OIR, build: { features: [] } });
+    let onOut = "";
+    let offOut = "";
+    const onInst = await instantiateRho(on.wasm!.slice(), (t) => {
+      onOut += t;
+    });
+    const offInst = await instantiateRho(off.wasm!.slice(), (t) => {
+      offOut += t;
+    });
+    assert.throws(() => (onInst.exports["main"] as () => number)(), "the widened run traps");
+    assert.throws(() => (offInst.exports["main"] as () => number)(), "the scalar run traps");
+    assert.equal(onOut, offOut, "the pre-trap stdout agrees bit-for-bit");
+  });
+
   it("the byte-packed xor rides the lane-blind family; a non-uniform xor constant refuses", () => {
     const uniform = remarkFor(
       remarksOf(
@@ -526,6 +583,29 @@ describe("oir-vec: the refusals name their reasons", () => {
     const off = await runMain(src, { ...OIR, build: { features: [] } });
     assert.deepEqual(on, off, "the two builds print the same bytes");
     assert.deepEqual(on, ["16.0"], "the scalar answers, leak-free");
+  });
+
+  it("a dispatch trip past the case count refuses (trap parity)", () => {
+    // The dispatch range law: `start + bound` at or below every case
+    // count is the scalar's no-trap proof the widening bets on. A trip
+    // past the member count would reach the dispatch's OOB fallback —
+    // the rewrite stays off and the trapping scalar loop stays, so the
+    // compiled bytes trap exactly where the unchecked spelling would
+    // have run past the frame slots.
+    const src = `fn main() -> i32 {
+  let mut v: [f32; 16] = [0.0; 16];
+  let mut i = 0;
+  while i < 20 {
+    v[i] = v[i] + 1.0;
+    i += 1;
+  }
+  print(v[0]);
+  0
+}`;
+    const remarks = remarksOf(src, OIR).filter((m) => m.fn === "main");
+    const fired = remarks.find((m) => m.vectorized === true);
+    assert.equal(fired, undefined, `no window may fire past the case count: ${JSON.stringify(remarks)}`);
+    assert.deepEqual(remarks.map((m) => m.reason), ["trap parity"], `the range law names its refusal: ${JSON.stringify(remarks)}`);
   });
 
   it("a non-counting loop (a descending step) refuses with not a counting loop", () => {
