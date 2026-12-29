@@ -331,6 +331,13 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
     // the language's own). The same group presence law: at least one
     // read and one write body per group must remain to walk.
     const doorRe = /(__get|__set|getAt[0-9]|setAt[0-9]|flatRead|flatWrite|flatDecompose)/;
+    // The range-list door (`v[0..4, 0..3]` — the Index impl's Array[Range]
+    // overload the Slice-position law resolves the bracket list through) is
+    // a view-building door like `slice`: it answers a new handle over the
+    // cells, so the accessor law's no-copy bound is not its own. The walk
+    // pins the fixed-arity doors; the walk's presence law keeps a read and
+    // a write body per group beside it.
+    const isRangeListDoor = (name) => name.includes("__get$Array[Range]");
     for (const [groupName, rows] of groups) {
       let getBodies = 0;
       let setBodies = 0;
@@ -338,6 +345,7 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
         const doorBodies = ir.funcs.filter(
           (f) =>
             doorRe.test(f.name) &&
+            !isRangeListDoor(f.name) &&
             (f.name.includes(`NdArray[${row}]__`) || f.name.endsWith(`__${row}`)),
         );
         for (const body of doorBodies) {

@@ -346,6 +346,7 @@ function nodeMapSpecs(check: CheckResult): NodeMapSpec[] {
     { map: check.builtinCalls, kind: "hash" },
     { map: check.indexSites, kind: "hash" },
     { map: check.userIndexCalls, kind: "node" },
+    { map: check.userSliceIndexCalls, kind: "node" },
     { map: check.userIndexAssignCalls, kind: "node" },
     { map: check.labelTargets, kind: "hash" },
     { map: check.variadicCalls, kind: "fnInfo" },

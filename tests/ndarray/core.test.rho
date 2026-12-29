@@ -766,6 +766,57 @@ fn main() -> i32 {
     Ok(_) => s.isTrue("the off-axis range answered Ok", false),
   }
 
+  // The bracket spellings of the same views: the range-list door the
+  // Slice-position law resolves (`sm[0..4, 0..3]` through the `Index`
+  // impl's `Array[Range]` overload), answering what `sliceRanges` answers
+  // — same shapes, same cells; the refusals ride the trapping voice, so
+  // the pins here are the answering shapes.
+  {
+    let brAll = sm[0..4, 0..3];
+    cellsMatch(
+      s,
+      "the bracket whole-range slice answers the whole",
+      brAll,
+      [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0],
+    );
+    let brStep = sm[(0..4).step(2), 0..3];
+    shapeIs(s, "the bracket stepped slice shape", array.shape(brStep), [2, 3]);
+    cellsMatch(s, "the bracket stepped slice rows 0 and 2", brStep, [0.0, 1.0, 2.0, 6.0, 7.0, 8.0]);
+    let brCols = sm[0..4, (0..3).step(2)];
+    shapeIs(s, "the bracket column-step slice shape", array.shape(brCols), [4, 2]);
+    cellsMatch(
+      s,
+      "the bracket column-step slice cols 0 and 2",
+      brCols,
+      [0.0, 2.0, 3.0, 5.0, 6.0, 8.0, 9.0, 11.0],
+    );
+    let brRev = sm[0..4, (0..3).rev()];
+    shapeIs(s, "the bracket reversed slice shape", array.shape(brRev), [4, 3]);
+    cellsMatch(
+      s,
+      "the bracket reversed slice walks the columns descending",
+      brRev,
+      [2.0, 1.0, 0.0, 5.0, 4.0, 3.0, 8.0, 7.0, 6.0, 11.0, 10.0, 9.0],
+    );
+    let brInc = sm[1..=2, 0..3];
+    shapeIs(s, "the bracket inclusive slice shape", array.shape(brInc), [2, 3]);
+    cellsMatch(
+      s,
+      "the bracket inclusive slice rows 1 and 2",
+      brInc,
+      [3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+    );
+    let brNeg = sm[-2..4, 0..3];
+    cellsMatch(
+      s,
+      "the bracket negative-start slice rows 2 and 3",
+      brNeg,
+      [6.0, 7.0, 8.0, 9.0, 10.0, 11.0],
+    );
+    let brBound = [0..4, 0..3];
+    s.isTrue("the bracket bound-list spelling answers the same view", sm[brBound] == brAll);
+  }
+
   // ------------------------------------------------- the allocation pin --
 
   // rank and len allocate nothing; dim and the equality walk ride the

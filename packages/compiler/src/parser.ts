@@ -3965,6 +3965,215 @@ class Parser {
     return range;
   }
 
+  /**
+   * The bracket RANGE LIST's continuation (`g[0..4, 0..3]`, `g[..4, 0..3]`,
+   * `g[1..=2, 0..3]`): the first element arrived range-shaped (the caller
+   * built it) and every further component joins as written — its own
+   * `..`/`..=` seam makes it the range literal it spelled, and a plain
+   * component joins too (the checker's overload resolution answers the
+   * mixed shape's honest mismatch, and the dense builtins' own list law
+   * refuses the shape before any of this resolves).
+   */
+  private parseBracketRangeList(object: Expr, first: Expr): Expr {
+    const elems: Expr[] = [first];
+    while (this.at("Comma")) {
+      const comma = this.advance();
+      if (this.at("RBracket") || this.atEof()) {
+        this.error(
+          "a bracket range list names one range per component — write the next range after the ',' (no trailing comma: 'g[a..b, c..d]')",
+          comma.span,
+        );
+        let depth = 1;
+        while (depth > 0 && !this.atEof()) {
+          const kind = this.advance().kind;
+          if (kind === "LBracket") depth++;
+          if (kind === "RBracket") depth--;
+        }
+        return { kind: "ErrorExpr", span: this.prev().span };
+      }
+      let comp = this.parseExpr(true, 1, true, false, true);
+      if (this.at("DotDot") || this.at("DotDotEq")) {
+        const opTok = this.advance();
+        let end: Expr | undefined;
+        if (!this.at("RBracket") && !this.at("Comma") && !this.atEof()) {
+          end = this.parseExpr(true, 1, true, false, true);
+        }
+        if (this.at("DotDot") || this.at("DotDotEq")) {
+          this.error(
+            "a range has exactly two endpoints — write 'a..b' or 'a..=b'; the bracket's range list takes one '..' per component",
+            this.peek().span,
+          );
+          let depth = 1;
+          while (depth > 0 && !this.atEof()) {
+            const kind = this.advance().kind;
+            if (kind === "LBracket") depth++;
+            if (kind === "RBracket") depth--;
+          }
+          return { kind: "ErrorExpr", span: this.prev().span };
+        }
+        comp = {
+          kind: "RangeExpr",
+          start: comp,
+          ...(end !== undefined ? { end } : {}),
+          inclusive: opTok.kind === "DotDotEq",
+          span: mergeSpans(comp.span, (end ?? opTok).span),
+        };
+      }
+      elems.push(comp);
+    }
+    const rBracket = this.expect("RBracket", "']' after the bracket's range list");
+    return {
+      kind: "IndexExpr",
+      object,
+      indices: elems,
+      rangeList: true,
+      span: mergeSpans(object.span, rBracket?.span ?? this.prev().span),
+    };
+  }
+
+  /**
+   * The exclusive seam's comma entry (`g[0..4, 0..3]`, `g[..4, 0..3]`):
+   * the seam's end bound is already parsed; a comma turns the bracket into
+   * the range list whose first element the bounds spell. No comma keeps
+   * the slice reading (the caller builds the SliceExpr as before).
+   */
+  private parseBracketExclusiveList(
+    object: Expr,
+    start: Expr | undefined,
+    end: Expr | undefined,
+    seamSpan: Span,
+  ): Expr {
+    const first: Expr = {
+      kind: "RangeExpr",
+      ...(start !== undefined ? { start } : {}),
+      ...(end !== undefined ? { end } : {}),
+      inclusive: false,
+      span: mergeSpans(start?.span ?? object.span, end !== undefined ? end.span : seamSpan),
+    };
+    return this.parseBracketRangeList(object, first);
+  }
+
+  /**
+   * The comma loop's seam component: the component just parsed carries a
+   * `..`/`..=` seam. A plain-first list refuses (the mix law — undefined
+   * answers, the caller skips the bracket's tail); a range-rooted first
+   * component makes the component the range value it spelled and seeds the
+   * list with the first component as written; the element answers ready to
+   * push. A second `..` after the element's end is the two-endpoint law's
+   * own refusal (undefined, the same skip).
+   */
+  private seamElement(
+    index: Expr,
+    comp: Expr,
+    rangeElems: Expr[] | undefined,
+  ): { element: Expr; startList?: Expr[] } | undefined {
+    if (rangeElems === undefined && !Parser.isRangeRootedExpr(index)) {
+      const opTok = this.advance();
+      this.error(
+        opTok.kind === "DotDotEq"
+          ? "'..=' has no slice reading — a slice's end is exclusive (the design record's slice law); a list and a slice do not mix, and an inclusive range value rides the impl-Index overload surface through a binding"
+          : "a slice takes exactly two bounds in its own bracket — write 'xs[start..end]'; an index list and a slice do not mix",
+        opTok.span,
+      );
+      return undefined;
+    }
+    const opTok = this.advance();
+    let end: Expr | undefined;
+    if (!this.at("RBracket") && !this.at("Comma") && !this.atEof()) {
+      end = this.parseExpr(true, 1, true, false, true);
+    }
+    if (this.at("DotDot") || this.at("DotDotEq")) {
+      this.error(
+        "a range has exactly two endpoints — write 'a..b' or 'a..=b'; the bracket's range list takes one '..' per component",
+        this.peek().span,
+      );
+      return undefined;
+    }
+    const element: Expr = {
+      kind: "RangeExpr",
+      start: comp,
+      ...(end !== undefined ? { end } : {}),
+      inclusive: opTok.kind === "DotDotEq",
+      span: mergeSpans(comp.span, end !== undefined ? end.span : opTok.span),
+    };
+    return { element, ...(rangeElems === undefined ? { startList: [index] } : {}) };
+  }
+
+  /**
+   * Whether the expression ROOTS at a range literal: the RangeExpr itself
+   * or a postfix chain built on one (`(0..4).step(2)`, `(a..=b).rev()`).
+   * This is the bracket range list's entry test for components the postfix
+   * did not consume a seam for — the computed range spellings whose value
+   * the overload surface reads. A plain head (an identifier, a call) is
+   * not a range spelling, whatever its type turns out to be: the list
+   * keeps the ordinary components-as-arguments law.
+   */
+  private static isRangeRootedExpr(e: Expr): boolean {
+    let obj = e;
+    while (true) {
+      if (obj.kind === "RangeExpr") return true;
+      if (obj.kind === "CallExpr" && obj.callee.kind === "FieldExpr") {
+        obj = obj.callee.object;
+        continue;
+      }
+      if (obj.kind === "FieldExpr") {
+        obj = obj.object;
+        continue;
+      }
+      return false;
+    }
+  }
+
+  /**
+   * Error recovery after a bracket-level refusal: consume tokens up to the
+   * bracket's closing `]` (nested brackets counted) and answer the
+   * ErrorExpr the postfix loop rides. One shared frame — the refusal sites
+   * call it instead of carrying their own skip loops.
+   */
+  private skipBracketTail(): Expr {
+    let depth = 1;
+    while (depth > 0 && !this.atEof()) {
+      const kind = this.advance().kind;
+      if (kind === "LBracket") depth++;
+      if (kind === "RBracket") depth--;
+    }
+    return { kind: "ErrorExpr", span: this.prev().span };
+  }
+
+  /**
+   * The inclusive seam (`..=`) after a bracket's first bound: a comma makes
+   * the bracket a range list whose first element is the inclusive literal
+   * (`g[1..=2, 0..3]` — the element the method spelling's literal
+   * carries); the single-component bracket stays the slice reading, whose
+   * exclusive-end law refuses with the slice message this site owns. The
+   * message and the start expression differ per call site (the open-start
+   * head names the borrowing view alone; the seam after a bound names the
+   * overload surface beside it).
+   */
+  private parseBracketInclusiveSeam(
+    object: Expr,
+    start: Expr | undefined,
+    opTokSpan: Span,
+    refuseMessage: string,
+  ): Expr {
+    let incEnd: Expr | undefined;
+    if (!this.at("RBracket") && !this.at("Comma") && !this.atEof()) {
+      incEnd = this.parseExpr(true, 1, true, false, true);
+    }
+    if (!this.at("Comma")) {
+      this.error(refuseMessage, opTokSpan);
+      return this.skipBracketTail();
+    }
+    const first: Expr = {
+      kind: "RangeExpr",
+      ...(start !== undefined ? { start } : {}),
+      ...(incEnd !== undefined ? { end: incEnd } : {}),
+      inclusive: true,
+      span: mergeSpans(start?.span ?? object.span, incEnd !== undefined ? incEnd.span : opTokSpan),
+    };
+    return this.parseBracketRangeList(object, first);
+  }
+
   /** Reports the nesting diagnostic once, at the construct that overflowed. */
   private reportDepthOverflow(span: Span): void {
     if (this.reportedDepthOverflow) {
@@ -4142,17 +4351,25 @@ class Parser {
         if (this.at("DotDot") || this.at("DotDotEq")) {
           const opTok = this.advance();
           if (opTok.kind === "DotDotEq") {
-            this.error(
-              "'..=' has no slice reading — a slice's end is exclusive (the design record's slice law); write 'xs[start..end]' for the borrowing view",
+            // The inclusive spelling after the empty start: a comma makes
+            // the bracket a range list whose first element is the inclusive
+            // literal (the same element the method spelling's literal
+            // carries — the checker's unset-endpoint law judges it); the
+            // single-component bracket stays the slice reading, whose
+            // exclusive-end law refuses byte-identically in the helper.
+            expr = this.parseBracketInclusiveSeam(
+              expr,
+              undefined,
               opTok.span,
+              "'..=' has no slice reading — a slice's end is exclusive (the design record's slice law); write 'xs[start..end]' for the borrowing view",
             );
-            let depth = 1;
-            while (depth > 0 && !this.atEof()) {
-              const kind = this.advance().kind;
-              if (kind === "LBracket") depth++;
-              if (kind === "RBracket") depth--;
+            steps++;
+            this.depth++;
+            if (this.depth > Parser.MAX_NESTING_DEPTH) {
+              this.reportDepthOverflow(expr.span);
+              this.synchronizeDepthOverflow();
+              break;
             }
-            expr = { kind: "ErrorExpr", span: this.prev().span };
             continue;
           }
           // `xs[..end]` / `xs[..]`: the open start. A trailing `..=`-shaped
@@ -4176,6 +4393,24 @@ class Parser {
           let openEnd: Expr | undefined;
           if (!this.at("RBracket") && !this.atEof()) {
             openEnd = this.parseExpr(true, 1, true, false, true);
+          }
+          // A comma after the open-start component is the bracket RANGE
+          // LIST's continuation (`g[..4, 0..3]`): the open-start spelling is
+          // that list's first element (the unset start rides the RangeExpr
+          // the same way an array literal's element does — the checker's
+          // unset-endpoint law judges it exactly as it judges the method
+          // spelling's literal). The single-component bracket keeps the
+          // slice reading below.
+          if (this.at("Comma")) {
+            expr = this.parseBracketExclusiveList(expr, /* start */ undefined, openEnd, this.prev().span);
+            steps++;
+            this.depth++;
+            if (this.depth > Parser.MAX_NESTING_DEPTH) {
+              this.reportDepthOverflow(expr.span);
+              this.synchronizeDepthOverflow();
+              break;
+            }
+            continue;
           }
           const rBracket = this.expect("RBracket", "']' after the slice's bounds");
           expr = {
@@ -4209,6 +4444,12 @@ class Parser {
         // `(` stays the explicit-type-argument reading (`f[T, U](x)`) — this
         // loop parses only what that gate rewound.
         const indices: Expr[] = [index];
+        // The bracket RANGE LIST's entry through a LATER component: a seam
+        // after a component converts the list when the FIRST component
+        // spelled a range at its root (`g[(0..4).step(2), 0..3]` — the
+        // computed range the method spelling's literal carries). A plain
+        // first component keeps the mix refusal below, byte-identical.
+        let rangeElems: Expr[] | undefined;
         while (this.at("Comma")) {
           const comma = this.advance();
           if (this.at("RBracket") || this.atEof()) {
@@ -4216,37 +4457,48 @@ class Parser {
               "an index list names one expression per component — write the next index after the ',' (no trailing comma: 'a[i, j]')",
               comma.span,
             );
-            let depth = 1;
-            while (depth > 0 && !this.atEof()) {
-              const kind = this.advance().kind;
-              if (kind === "LBracket") depth++;
-              if (kind === "RBracket") depth--;
-            }
-            expr = { kind: "ErrorExpr", span: this.prev().span };
+            expr = this.skipBracketTail();
             continue;
           }
-          indices.push(this.parseExpr(true, 1, true, false, true));
-          // The two-bounds slice reads ONE range in its own bracket — a list
-          // and a slice do not mix (`a[i, j..k]` is neither an index list nor
-          // a slice), so the `..` after a later component refuses with the
-          // slice surface named.
+          let comp = this.parseExpr(true, 1, true, false, true);
+          // The two-bounds slice reads ONE range in its own bracket — a
+          // plain-first list and a slice do not mix (`a[i, j..k]` is neither
+          // an index list nor a slice), so the `..` after a later component
+          // refuses with the slice surface named. A range-rooted first
+          // component makes the seam the range list's own spelling instead:
+          // the component takes the range value it wrote, and the list
+          // rides the overload surface's `Array[Range]` shape.
           if (this.at("DotDot") || this.at("DotDotEq")) {
-            const opTok = this.advance();
-            this.error(
-              opTok.kind === "DotDotEq"
-                ? "'..=' has no slice reading — a slice's end is exclusive (the design record's slice law); a list and a slice do not mix, and an inclusive range value rides the impl-Index overload surface through a binding"
-                : "a slice takes exactly two bounds in its own bracket — write 'xs[start..end]'; an index list and a slice do not mix",
-              opTok.span,
-            );
-            let depth = 1;
-            while (depth > 0 && !this.atEof()) {
-              const kind = this.advance().kind;
-              if (kind === "LBracket") depth++;
-              if (kind === "RBracket") depth--;
+            const seam = this.seamElement(index, comp, rangeElems);
+            if (seam === undefined) {
+              expr = this.skipBracketTail();
+              continue;
             }
-            expr = { kind: "ErrorExpr", span: this.prev().span };
+            const elems: Expr[] = seam.startList !== undefined ? seam.startList : (rangeElems ?? []);
+            elems.push(seam.element);
+            rangeElems = elems;
             continue;
           }
+          if (rangeElems !== undefined) rangeElems.push(comp);
+          else indices.push(comp);
+        }
+        if (rangeElems !== undefined) {
+          const rBracket = this.expect("RBracket", "']' after the bracket's range list");
+          expr = {
+            kind: "IndexExpr",
+            object: expr,
+            indices: rangeElems,
+            rangeList: true,
+            span: mergeSpans(expr.span, rBracket?.span ?? this.prev().span),
+          };
+          steps++;
+          this.depth++;
+          if (this.depth > Parser.MAX_NESTING_DEPTH) {
+            this.reportDepthOverflow(expr.span);
+            this.synchronizeDepthOverflow();
+            break;
+          }
+          continue;
         }
         // `xs[a..b]`: the DotDot after the first bound turns the postfix into
         // a slice, the open end (`xs[start..]`) included. `..=` has no slice
@@ -4256,17 +4508,25 @@ class Parser {
         if (this.at("DotDot") || this.at("DotDotEq")) {
           const opTok = this.advance();
           if (opTok.kind === "DotDotEq") {
-            this.error(
-              "'..=' has no slice reading — a slice's end is exclusive (the design record's slice law); write 'xs[start..end]' for the borrowing view, or ride an inclusive range value through the impl-Index overload surface with a binding",
+            // The inclusive spelling after the first bound: a comma makes
+            // the bracket a range list whose first element is the inclusive
+            // literal (`g[1..=2, 0..3]` — the element the method spelling's
+            // literal carries); the single-component bracket stays the
+            // slice reading, whose exclusive-end law refuses
+            // byte-identically in the helper.
+            expr = this.parseBracketInclusiveSeam(
+              expr,
+              index,
               opTok.span,
+              "'..=' has no slice reading — a slice's end is exclusive (the design record's slice law); write 'xs[start..end]' for the borrowing view, or ride an inclusive range value through the impl-Index overload surface with a binding",
             );
-            let depth = 1;
-            while (depth > 0 && !this.atEof()) {
-              const kind = this.advance().kind;
-              if (kind === "LBracket") depth++;
-              if (kind === "RBracket") depth--;
+            steps++;
+            this.depth++;
+            if (this.depth > Parser.MAX_NESTING_DEPTH) {
+              this.reportDepthOverflow(expr.span);
+              this.synchronizeDepthOverflow();
+              break;
             }
-            expr = { kind: "ErrorExpr", span: this.prev().span };
             continue;
           }
           if (this.at("DotDot") || this.at("DotDotEq")) {
@@ -4286,6 +4546,25 @@ class Parser {
           let end: Expr | undefined;
           if (!this.at("RBracket") && !this.atEof()) {
             end = this.parseExpr(true, 1, true, false, true);
+          }
+          // A comma after the end bound is the bracket RANGE LIST's
+          // continuation (`g[0..4, 0..3]`): the range spelling is that
+          // list's first element, and the overload surface (an `impl Index`
+          // `get` taking the `Array[Range]` the list spells) resolves it —
+          // the checker wraps the components into that array value exactly
+          // as the method spelling's literal reaches it. The single-range
+          // bracket keeps the slice reading below, and the dense builtins'
+          // borrowing-slice law answers it unchanged.
+          if (this.at("Comma")) {
+            expr = this.parseBracketExclusiveList(expr, index, end, this.prev().span);
+            steps++;
+            this.depth++;
+            if (this.depth > Parser.MAX_NESTING_DEPTH) {
+              this.reportDepthOverflow(expr.span);
+              this.synchronizeDepthOverflow();
+              break;
+            }
+            continue;
           }
           if (this.at("DotDot") || this.at("DotDotEq")) {
             this.error(

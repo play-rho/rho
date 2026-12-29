@@ -37,6 +37,16 @@ impl Index for Torch {
   fn get(self, r: Range) -> i32 {
     return self.cells[r.start];
   }
+
+  fn get(self, rs: Array[Range]) -> i32 {
+    let mut s = 0;
+    for r in rs {
+      for k in r {
+        s += self.cells[k];
+      }
+    }
+    return s;
+  }
 }
 
 fn main() -> i32 {
@@ -207,6 +217,11 @@ fn main() -> i32 {
   let mut g = Torch { cells: xs };
   let pick = 1..2;
   s.eq("g[r] answers through the impl's get", 5, g[pick]);
+
+  // ---- the bracket's range spellings: the literal and the multi-axis list ----
+  s.eq("g[0..2] answers what the Range overload declares", 4, g[0..2]);
+  s.eq("g[0..2, 1..3] rides the overload's Array[Range] shape", 20, g[0..2, 1..3]);
+  s.eq("the bracket list matches the bound list spelling", g[[1..3, 0..2]], g[1..3, 0..2]);
 
   println(s.report());
   return s.exitCode();

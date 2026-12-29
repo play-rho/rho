@@ -511,6 +511,15 @@ return class extends Base {
           return;
         }
         case "SliceExpr": {
+          // The overload reading (the Slice-position law's bracket range on
+          // an `impl Index` type): the synthesized get call is an ordinary
+          // call edge — its own allocation facts ride it, never the
+          // string-slice sentence below.
+          if (this.userSliceIndexCalls.has(expr)) {
+            const synth = this.userSliceIndexCalls.get(expr)!;
+            this.recordCallSite(synth, push);
+            return;
+          }
           const t = this.typeOf.get(expr.object);
           if (t !== undefined && t.kind === "prim" && t.name === "string") {
             push({ direct: true, span: expr.span, what: "a string slice (builds the substring)" });

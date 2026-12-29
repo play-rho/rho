@@ -1,6 +1,7 @@
 // The type checker, index and slice expressions, frozen field paths and their call results.
 
 import {
+  ArrayLitExpr,
   AssignStmt,
   BinaryExpr,
   CallExpr,
@@ -11,6 +12,7 @@ import {
   IndexTarget,
   IntLitExpr,
   PathExpr,
+  RangeExpr,
   SliceExpr,
   TypeExpr,
 } from "../ast.js";
@@ -532,6 +534,20 @@ return class extends Base {
     sig: FnSignature,
     _recvType: StructType | EnumType | PrimType,
   ): RhoType {
+    // The bracket RANGE LIST (`g[0..4, 0..3]`, `g[..4, 0..3]`,
+    // `g[(0..4).step(2), 0..3]` — the parser's `rangeList` mark: every
+    // component spelled a range at the bracket's own level): the
+    // multi-axis spelling rides the overload's `Array[Range]` shape, the
+    // components becoming the array value's elements — the same argument
+    // the method spelling's literal (`get(g, [a..b, c..d])`) reaches the
+    // overload through, checked once through this call. A plain index list
+    // keeps the ordinary list law (the components are the call's
+    // arguments), so an impl declaring arity overloads still serves bound
+    // range values (`g[r1, r2]`) exactly as before.
+    const args: Expr[] =
+      expr.rangeList === true && expr.indices.length >= 2
+        ? [{ kind: "ArrayLitExpr", elems: expr.indices, span: expr.span } as ArrayLitExpr]
+        : [...expr.indices];
     const call: CallExpr = {
       kind: "CallExpr",
       callee: {
@@ -541,7 +557,7 @@ return class extends Base {
         fieldSpan: expr.indices[0]?.span ?? expr.span,
         span: expr.indices[0]?.span ?? expr.span,
       },
-      args: [...expr.indices],
+      args,
       span: expr.span,
     };
     const itemType = this.checkMethodCallExpr(call, call.callee as FieldExpr, undefined);
@@ -623,6 +639,28 @@ return class extends Base {
   }
 
   /**
+   * The borrowing slice's bound checks, in written order: each bound
+   * unifies to `i32` under its own caption. The object's type decides the
+   * reading before this runs (see checkSliceExpr), so a reinterpreted
+   * bracket never checks here — its endpoints ride the RangeExpr through
+   * the overload call.
+   */
+  checkSliceBounds(expr: SliceExpr): void {
+    if (expr.start !== undefined) {
+      const startType = this.checkExpr(expr.start, this.ctx.i32);
+      if (startType.kind !== "error") {
+        this.unify(startType, this.ctx.i32, expr.start.span, "Slice start bound", expr.start);
+      }
+    }
+    if (expr.end !== undefined) {
+      const endType = this.checkExpr(expr.end, this.ctx.i32);
+      if (endType.kind !== "error") {
+        this.unify(endType, this.ctx.i32, expr.end.span, "Slice end bound", expr.end);
+      }
+    }
+  }
+
+  /**
    * `xs[start..end]`: a borrowing view over an `Array[T]`/`Bytes` region (or
    * a re-slice of one). The laws, each enforced here:
    *
@@ -678,27 +716,7 @@ return class extends Base {
    *   `sliceOwnerScope`, so the law holds through the whole view chain.
    */
   checkSliceExpr(expr: SliceExpr): RhoType {
-    // The bounds check FIRST, in written order: they may read the source
-    // binding (`xs[xs.len() - 2..xs.len()]`), and the move below silences it
-    // only for uses after the view is built. An open bound (the record's
-    // open-end sugar) is absent here by design — the borrowing lowering
-    // resolves it to `0` (start) or the source's length (end) before the
-    // walk, at no allocation.
-    if (expr.start !== undefined) {
-      const startType = this.checkExpr(expr.start, this.ctx.i32);
-      if (startType.kind !== "error") {
-        this.unify(startType, this.ctx.i32, expr.start.span, "Slice start bound", expr.start);
-      }
-    }
-    if (expr.end !== undefined) {
-      const endType = this.checkExpr(expr.end, this.ctx.i32);
-      if (endType.kind !== "error") {
-        this.unify(endType, this.ctx.i32, expr.end.span, "Slice end bound", expr.end);
-      }
-    }
-
-    // The source: an ordinary read (deferred-assignment and moved-use errors
-    // report through the normal paths), then the slice-specific laws. A field
+    // The source first: the object's type decides the reading. A field
     // path source checks under the navigation guard: the path's own
     // completions must not fire the whole-value-consumption refusal while the
     // slice creation decides — the FIRST view over a path passes (nothing is
@@ -711,7 +729,63 @@ return class extends Base {
     if (srcIsFieldPath) this.frozenNavDepth++;
     const objectType = this.checkExpr(expr.object, undefined);
     if (srcIsFieldPath) this.frozenNavDepth--;
-    if (objectType.kind === "error") return objectType;
+    if (objectType.kind === "error") {
+      this.checkSliceBounds(expr);
+      return objectType;
+    }
+
+    // The OVERLOAD READING (the Slice-position law's promise): a bracket
+    // component that is a range value resolves through the `impl Index`
+    // overloads and answers what the overload declares. A user index
+    // carrier (the same gate the index read's user path takes) whose Index
+    // impl registers a `get` takes the spelling as the range VALUE it
+    // builds — the bounds ride the RangeExpr and check once through the
+    // synthesized call, exactly the way the bound spelling (`g[r]`) reaches
+    // the overload. An open form is the unset-endpoint refusal it is in
+    // every value position (the same E0207 the method spelling's literal
+    // element answers); `..=` never reaches here — the slice seam refuses
+    // it at the grammar. The dense builtins take the borrowing reading
+    // below, byte-identical: their slice law, their move law and their
+    // refusals never see this branch.
+    if (
+      (objectType.kind === "struct" && objectType.def.isTuple !== true) ||
+      objectType.kind === "enum" ||
+      objectType.kind === "prim"
+    ) {
+      const getSig = this.resolveIndexMethod(objectType, "get", expr.object.span);
+      if (getSig !== undefined) {
+        const rangeValue: RangeExpr = {
+          kind: "RangeExpr",
+          ...(expr.start !== undefined ? { start: expr.start } : {}),
+          ...(expr.end !== undefined ? { end: expr.end } : {}),
+          inclusive: false,
+          span: expr.span,
+        };
+        const call: CallExpr = {
+          kind: "CallExpr",
+          callee: {
+            kind: "FieldExpr",
+            object: deepCloneAst(expr.object),
+            field: "get",
+            fieldSpan: expr.span,
+            span: expr.span,
+          },
+          args: [rangeValue],
+          span: expr.span,
+        };
+        const itemType = this.checkMethodCallExpr(call, call.callee as FieldExpr, undefined);
+        this.userSliceIndexCalls.set(expr, call);
+        return itemType;
+      }
+    }
+
+    // The BORROWING READING. The bounds check next, in written order: they
+    // may read the source binding (`xs[xs.len() - 2..xs.len()]`), and the
+    // move below silences it only for uses after the view is built. An open
+    // bound (the record's open-end sugar) is absent here by design — the
+    // borrowing lowering resolves it to `0` (start) or the source's length
+    // (end) before the walk, at no allocation.
+    this.checkSliceBounds(expr);
 
     const binding = expr.object.kind === "IdentExpr" ? this.lookupLocal(expr.object.name) : undefined;
 

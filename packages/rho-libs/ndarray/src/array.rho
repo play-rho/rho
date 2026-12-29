@@ -2800,6 +2800,18 @@ impl[T: protocol.Cell] Index for NdArray[T] {
   fn set(mut self, i: i32, j: i32, k: i32, l: i32, m: i32, n: i32, o: i32, p: i32, v: T) {
     setAt8(self, i, j, k, l, m, n, o, p, v);
   }
+
+  /// The range-list door: the bracket's multi-axis spelling
+  /// (`v[0..4, 0..3]`, the Slice-position law's overload reading — a
+  /// bracket component that is a range value resolves through the
+  /// overloads) answers the same view `sliceRanges` answers, in the
+  /// trapping voice every bracket door carries: a list of the wrong
+  /// length raises the unsupported-shape trap naming the arity and the
+  /// rank, an off-axis range raises the dense-index trap naming the axis,
+  /// a zero step raises the invariant trap naming the zero-stride law.
+  fn get(self, rs: Array[Range]) -> NdArray[T] {
+    return sliceRangesAt(self, rs);
+  }
 }
 
 // ------------------------------------------------------- the typed pair ---
@@ -3056,6 +3068,37 @@ pub fn sliceRanges[T: protocol.Cell](
     k += 1;
   }
   return slice(a, start, size, step);
+}
+
+/// The bracket's range-list door: the same law `sliceRanges` answers, in
+/// the trapping voice the bracket doors carry — the errors the typed
+/// spelling answers with variants raise here (a list of the wrong length
+/// the unsupported-shape trap naming the arity and the rank, an off-axis
+/// or out-of-range range the dense-index trap naming the axis, a zero
+/// step the invariant trap naming the zero-stride law). The bracket
+/// spelling `v[0..4, 0..3]` resolves here through the `Index` impl's
+/// overload; `sliceRanges` stays the typed voice beside it.
+fn sliceRangesAt[T: protocol.Cell](a: NdArray[T], rs: Array[Range]) -> NdArray[T] {
+  match sliceRanges(a, rs) {
+    Ok(h) => return h,
+    Err(e) => {
+      match e {
+        storage.NdError.RankMismatch(want, got) => {
+          trap.raise(TrapKind.UnsupportedShape, got, want, 0);
+        },
+        storage.NdError.OutOfBounds(axis, ix, len) => {
+          trap.raise(TrapKind.DenseIndexOob, ix, len, axis | a.rank << 16);
+        },
+        storage.NdError.ZeroStrideWrite(axis) => {
+          trap.raise(TrapKind.InvariantFailed, storage.errCode(e), axis, 0);
+        },
+        _ => {
+          trap.raise(TrapKind.InvariantFailed, storage.errCode(e), a.rank, 0);
+        },
+      }
+      return like(a);
+    },
+  }
 }
 
 // --------------------------------------- gather, scatter, mask selection ---

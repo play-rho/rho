@@ -437,6 +437,9 @@ return class extends Base {
       case "BinaryExpr":
         return this.exprTreeMayCall(expr.left) || this.exprTreeMayCall(expr.right);
       case "SliceExpr":
+        // The overload reading (the bracket range on an `impl Index` type)
+        // synthesizes a get call: the window runs user code.
+        if (this.check.userSliceIndexCalls.has(expr)) return true;
         // Open slice bounds desugar upstream; there is no expression to walk.
         return (
           this.exprTreeMayCall(expr.object) ||
