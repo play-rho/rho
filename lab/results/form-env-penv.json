@@ -1,0 +1,468 @@
+{
+  "title": "oir form: the persistent environment — the conversion's quadratic env-copying cured by structural sharing",
+  "date": "2026-12-29",
+  "script": "lab/formenv-ab.mjs",
+  "arms": {
+    "before": {
+      "rev": "f8c956cd7",
+      "dist": "/Users/ning/Developer/play-rho/rho/worktrees/formperf-base/packages/compiler/dist",
+      "note": "the cure's parent commit (the detached base worktree), built from a clean tree"
+    },
+    "after": {
+      "rev": "302023dc4",
+      "dist": "/Users/ning/Developer/play-rho/rho/worktrees/formperf/packages/compiler/dist",
+      "note": "the formperf worktree's head (the cure 8719a29ae plus its master merges, see rev)"
+    }
+  },
+  "machine": {
+    "cpu": "Apple M4 Pro",
+    "cores": 12,
+    "memory_gib": 24,
+    "node": "v26.15.0",
+    "loadavg_1min_start": 5.81103515625,
+    "loadavg_1min_end": 5.19189453125
+  },
+  "method": {
+    "form": "interleaved min-of-rounds, one process (node --expose-gc, a forced gc between arms): every round compiles every program on both arms, the arm order alternates per round, the per-program minimum of each arm's walls is the reading, and the ratio is before_min/after_min — the same pattern as lab/lexparse-ab.mjs; absolute walls are machine-readable side data, never the verdict",
+    "rounds": 5,
+    "entry": "compileProject(source, { path, resolve, scopes }) — the whole pipeline at default opt, no cache, exactly the wasmparity standalone shape",
+    "calibration": "the compiler's own fixed-kernel calibrationReading() once before the run and once per round; a round past CALIBRATION_LOAD_FACTOR names the window poisoned and voids the ratios",
+    "witness": "after the rounds, both arms compile every corpus program fresh and run it in-process through wasmparity's nodeLeg (the CLI's byte-exact WASI shim): end, status, stdout, stderr and the live-object count must agree exactly — any disagreement exits 2 as a behavioral difference; the wasm byte equality of the two arms is side data (the cure reorders adjacent independent home stores and permutes local indices, moving lengths by LEB re-encoding, measured on the record's date)"
+  },
+  "calibration": {
+    "run_start": {
+      "verdict": "healthy",
+      "observedMs": 7.928375000000017,
+      "ratio": 0.9910468750000021
+    },
+    "per_round": [
+      {
+        "round": 0,
+        "verdict": "healthy",
+        "observedMs": 7.9819160000000124,
+        "ratio": 0.9977395000000016
+      },
+      {
+        "round": 1,
+        "verdict": "healthy",
+        "observedMs": 8.229999999995925,
+        "ratio": 1.0287499999994907
+      },
+      {
+        "round": 2,
+        "verdict": "healthy",
+        "observedMs": 8.216875000012806,
+        "ratio": 1.0271093750016007
+      },
+      {
+        "round": 3,
+        "verdict": "healthy",
+        "observedMs": 8.216583000001265,
+        "ratio": 1.027072875000158
+      },
+      {
+        "round": 4,
+        "verdict": "healthy",
+        "observedMs": 8.256583999987924,
+        "ratio": 1.0320729999984906
+      }
+    ]
+  },
+  "programs": [
+    {
+      "program": "example/toml-config.rho",
+      "before_ms": [
+        990.46,
+        868.73,
+        866.16,
+        881.69,
+        858.43
+      ],
+      "after_ms": [
+        948.66,
+        798.26,
+        799.41,
+        779.6,
+        820.44
+      ],
+      "before_min_ms": 858.43,
+      "after_min_ms": 779.6,
+      "ratio_before_over_after": 1.1,
+      "class": "corpus"
+    },
+    {
+      "program": "example/arc-dial.rho",
+      "before_ms": [
+        928.97,
+        892.77,
+        865.66,
+        883.14,
+        877.85
+      ],
+      "after_ms": [
+        857.01,
+        806.24,
+        807.92,
+        781,
+        808.75
+      ],
+      "before_min_ms": 865.66,
+      "after_min_ms": 781,
+      "ratio_before_over_after": 1.11,
+      "class": "corpus"
+    },
+    {
+      "program": "example/heart-svg.rho",
+      "before_ms": [
+        914.74,
+        866.66,
+        847.23,
+        835.55,
+        927.01
+      ],
+      "after_ms": [
+        823.85,
+        771.04,
+        760.92,
+        799.53,
+        790.76
+      ],
+      "before_min_ms": 835.55,
+      "after_min_ms": 760.92,
+      "ratio_before_over_after": 1.1,
+      "class": "corpus"
+    },
+    {
+      "program": "example/nn-train.rho",
+      "before_ms": [
+        720.82,
+        692.05,
+        663.01,
+        710.11,
+        683.4
+      ],
+      "after_ms": [
+        624.15,
+        605.27,
+        611.91,
+        601.18,
+        592.55
+      ],
+      "before_min_ms": 663.01,
+      "after_min_ms": 592.55,
+      "ratio_before_over_after": 1.12,
+      "class": "corpus"
+    },
+    {
+      "program": "example/regex-log.rho",
+      "before_ms": [
+        569.02,
+        549.09,
+        560.72,
+        554.43,
+        544.03
+      ],
+      "after_ms": [
+        529.24,
+        507.31,
+        496.66,
+        510.44,
+        509.08
+      ],
+      "before_min_ms": 544.03,
+      "after_min_ms": 496.66,
+      "ratio_before_over_after": 1.1,
+      "class": "corpus"
+    },
+    {
+      "program": "example/csv-to-json.rho",
+      "before_ms": [
+        655.03,
+        603.04,
+        563.98,
+        597.05,
+        609.75
+      ],
+      "after_ms": [
+        580.97,
+        557.72,
+        550.3,
+        586.09,
+        565.1
+      ],
+      "before_min_ms": 563.98,
+      "after_min_ms": 550.3,
+      "ratio_before_over_after": 1.02,
+      "class": "corpus"
+    },
+    {
+      "program": "example/json-walk.rho",
+      "before_ms": [
+        488.83,
+        501.05,
+        486.32,
+        498.23,
+        485.59
+      ],
+      "after_ms": [
+        476.39,
+        451.19,
+        438.88,
+        450.62,
+        453.84
+      ],
+      "before_min_ms": 485.59,
+      "after_min_ms": 438.88,
+      "ratio_before_over_after": 1.11,
+      "class": "corpus"
+    },
+    {
+      "program": "example/mlp-xor.rho",
+      "before_ms": [
+        541.34,
+        542.97,
+        559.67,
+        554.81,
+        550.72
+      ],
+      "after_ms": [
+        529.22,
+        543.92,
+        515.82,
+        544.52,
+        522.45
+      ],
+      "before_min_ms": 541.34,
+      "after_min_ms": 515.82,
+      "ratio_before_over_after": 1.05,
+      "class": "corpus"
+    },
+    {
+      "program": "example/lazy-views.rho",
+      "before_ms": [
+        447.79,
+        396.83,
+        391.57,
+        390.1,
+        396.37
+      ],
+      "after_ms": [
+        382.15,
+        357.06,
+        371.14,
+        349.28,
+        363.27
+      ],
+      "before_min_ms": 390.1,
+      "after_min_ms": 349.28,
+      "ratio_before_over_after": 1.12,
+      "class": "corpus"
+    },
+    {
+      "program": "example/leaderboard.rho",
+      "before_ms": [
+        415.44,
+        372.92,
+        398.73,
+        378.68,
+        387.11
+      ],
+      "after_ms": [
+        407.35,
+        365.41,
+        352.59,
+        365.65,
+        364.99
+      ],
+      "before_min_ms": 372.92,
+      "after_min_ms": 352.59,
+      "ratio_before_over_after": 1.06,
+      "class": "corpus"
+    },
+    {
+      "program": "shape/wide-locals-1200",
+      "before_ms": [
+        48.18,
+        39.68,
+        41.58,
+        40.53,
+        43.93
+      ],
+      "after_ms": [
+        48.99,
+        43.71,
+        41.96,
+        42.99,
+        43.04
+      ],
+      "before_min_ms": 39.68,
+      "after_min_ms": 41.96,
+      "ratio_before_over_after": 0.95,
+      "class": "shape"
+    },
+    {
+      "program": "shape/loop-heavy-500",
+      "before_ms": [
+        6854.44,
+        6091.42,
+        6326.59,
+        6322.13,
+        6238.69
+      ],
+      "after_ms": [
+        1428.82,
+        1335.66,
+        1360.49,
+        1334.47,
+        1349.63
+      ],
+      "before_min_ms": 6091.42,
+      "after_min_ms": 1334.47,
+      "ratio_before_over_after": 4.56,
+      "class": "shape"
+    },
+    {
+      "program": "shape/loop-heavy-800",
+      "before_ms": [
+        20412.12,
+        17885.95,
+        18031.05,
+        18053.74,
+        17779.91
+      ],
+      "after_ms": [
+        3955.93,
+        3237.69,
+        3280.03,
+        3351.72,
+        3375.69
+      ],
+      "before_min_ms": 17779.91,
+      "after_min_ms": 3237.69,
+      "ratio_before_over_after": 5.49,
+      "class": "shape"
+    }
+  ],
+  "summary": {
+    "corpus_ratio_geometric_mean": 1.09,
+    "corpus_ratio_min": 1.02,
+    "corpus_ratio_max": 1.12,
+    "shape_ratio_min": 0.95,
+    "shape_ratio_max": 5.49,
+    "worst_program": "shape/wide-locals-1200",
+    "behavior_mismatches": 0,
+    "wasm_byte_layout_differences": 5
+  },
+  "witnesses": [
+    {
+      "program": "example/toml-config.rho",
+      "compile_ok": "true/true",
+      "ended": "returned/returned",
+      "status": "0/0",
+      "stdout_bytes": "255/255",
+      "live": "0/0",
+      "behavior_identical": true,
+      "wasm_identical": false,
+      "wasm_len": "170378/170238"
+    },
+    {
+      "program": "example/arc-dial.rho",
+      "compile_ok": "true/true",
+      "ended": "returned/returned",
+      "status": "0/0",
+      "stdout_bytes": "764/764",
+      "live": "0/0",
+      "behavior_identical": true,
+      "wasm_identical": false,
+      "wasm_len": "186050/185798"
+    },
+    {
+      "program": "example/heart-svg.rho",
+      "compile_ok": "true/true",
+      "ended": "returned/returned",
+      "status": "0/0",
+      "stdout_bytes": "550/550",
+      "live": "0/0",
+      "behavior_identical": true,
+      "wasm_identical": false,
+      "wasm_len": "158207/157955"
+    },
+    {
+      "program": "example/nn-train.rho",
+      "compile_ok": "true/true",
+      "ended": "returned/returned",
+      "status": "0/0",
+      "stdout_bytes": "190/190",
+      "live": "0/0",
+      "behavior_identical": true,
+      "wasm_identical": true,
+      "wasm_len": "95028/95028"
+    },
+    {
+      "program": "example/regex-log.rho",
+      "compile_ok": "true/true",
+      "ended": "returned/returned",
+      "status": "0/0",
+      "stdout_bytes": "346/346",
+      "live": "0/0",
+      "behavior_identical": true,
+      "wasm_identical": true,
+      "wasm_len": "88724/88724"
+    },
+    {
+      "program": "example/csv-to-json.rho",
+      "compile_ok": "true/true",
+      "ended": "returned/returned",
+      "status": "0/0",
+      "stdout_bytes": "227/227",
+      "live": "0/0",
+      "behavior_identical": true,
+      "wasm_identical": false,
+      "wasm_len": "119728/119592"
+    },
+    {
+      "program": "example/json-walk.rho",
+      "compile_ok": "true/true",
+      "ended": "returned/returned",
+      "status": "0/0",
+      "stdout_bytes": "329/329",
+      "live": "0/0",
+      "behavior_identical": true,
+      "wasm_identical": false,
+      "wasm_len": "91753/91773"
+    },
+    {
+      "program": "example/mlp-xor.rho",
+      "compile_ok": "true/true",
+      "ended": "returned/returned",
+      "status": "0/0",
+      "stdout_bytes": "136/136",
+      "live": "0/0",
+      "behavior_identical": true,
+      "wasm_identical": true,
+      "wasm_len": "46211/46211"
+    },
+    {
+      "program": "example/lazy-views.rho",
+      "compile_ok": "true/true",
+      "ended": "returned/returned",
+      "status": "0/0",
+      "stdout_bytes": "150/150",
+      "live": "0/0",
+      "behavior_identical": true,
+      "wasm_identical": true,
+      "wasm_len": "37023/37023"
+    },
+    {
+      "program": "example/leaderboard.rho",
+      "compile_ok": "true/true",
+      "ended": "returned/returned",
+      "status": "0/0",
+      "stdout_bytes": "225/225",
+      "live": "0/0",
+      "behavior_identical": true,
+      "wasm_identical": true,
+      "wasm_len": "29991/29991"
+    }
+  ]
+}
