@@ -91,7 +91,41 @@ impl Add for Vec2 {
   a float refuses, naming the operator the trait rides), and the operator spelling
   never routes through it. An operator-trait impl targeting a primitive is still
   rejected, so nothing can shadow the built-ins, and the traits keep their static-only
-  form (`dyn Add` refuses).
+  form (`dyn Add` refuses). The rejection's one widening is the raw `V128`
+  vector — the record below — and the compare pair refuses for it with the
+  mask law: a SIMD compare answers the family's lane mask, never `bool`, so
+  `==`/`!=` and the orderings have no impl shape for a vector (the mask
+  methods — `a.eq(b)`, `a.ltS(b)`/`a.ltU(b)`, `a.lt(b)` — are the compare
+  surface, and `a.select(b, mask)` blends through one). The builtin
+  containers keep the rejection too, the deferral law named in the refusal:
+  their operator surface is the compiler's own (`==` on an Array compares
+  structurally, on Bytes bytewise), and the record that moves the container
+  case must first answer aliasing and the deep-compare question — `==` on a
+  Map must not begin to deep-compare invisibly.
+- *Decision record — operator impls on the raw V128 (landed).* The
+  libraries' adoption re-audit named the refusal:
+  a wrapper carrier (`value struct Wrap { v: V128 }` with `impl Add for
+  Wrap`) compiled while the raw vector itself refused the same impl. The law
+  moves because nothing shadows: V128 carries NO builtin operators — it has
+  no lane family to bind an arithmetic to (the family-typed primitives keep
+  theirs, total and compiler-owned; the scalar primitives keep theirs), so an
+  impl DEFINES the program's operator surface over raw vectors, coherence
+  keys it like every operator impl (one impl per trait per type, the `Rhs`
+  binding beside), and the lowering is the ordinary static dispatch a
+  struct's operator impl uses — the method registers in the methods table
+  under `V128`, the operator expression and the compound form lower to its
+  direct call, and a v128 rides a call exactly as it rides `std/simd/raw`'s
+  wrappers (no ABI change). std/simd/typed.rho carries the surface
+  migration: the arithmetic wrappers spell the operators in their bodies
+  (`a + b`, the float families' `a / b`); the operations WITHOUT an operator
+  spelling (the lane minimum and maximum, the rounding and classification
+  methods, the compare masks, the narrow families' bit ops — the wasm set
+  has no instructions for them to name) keep the method spellings, which is
+  the migration's honest boundary. The raw surface keeps the
+  family-prefixed method spellings and takes no operator impls in std: no
+  single family answers what `+` on a raw vector should mean, and choosing
+  one silently would mislead every kernel that reads the other family — the
+  typed surface is where an operator's family is definable.
 - Compound assignment rides the same traits: when the place's type has the matching
   impl, `x += y`, `x -= y`, `x *= y`, `x /= y`, `x %= y`, `x &= y`, `x |= y`, `x ^= y`,
   `x <<= y` and `x >>= y` lower to the binary operator's impl call with the result

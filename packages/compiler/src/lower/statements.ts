@@ -38,6 +38,7 @@ import {
   TYPE_TAG_OFFSET,
   WasmVal,
   fieldAt,
+  isV128,
   groupTypeMembers,
   isFixArray,
   isHeap,
@@ -1717,12 +1718,14 @@ return class extends Base {
         }
         return;
       }
-      // Overloaded compound assignment on a user struct/enum: `x op= y` calls
-      // the impl method and stores the result back. Passing the variable's own
-      // reference as `self` moves its current value into the call (the impl
-      // method takes self by value, so the old value drops exactly as in
-      // `x = x op y`) and the store binds the new one.
-      if (local.type.kind === "struct" || local.type.kind === "enum") {
+      // Overloaded compound assignment on a user struct/enum — or on the
+      // raw V128, whose impls are the operator surface (the record's
+      // widening): `x op= y` calls the impl method and stores the result
+      // back. Passing the variable's own reference as `self` moves its
+      // current value into the call (the impl method takes self by value,
+      // so the old value drops exactly as in `x = x op y`) and the store
+      // binds the new one. A v128 local stores back like any pure value.
+      if (local.type.kind === "struct" || local.type.kind === "enum" || isV128(local.type)) {
         const method = this.check.compoundAssignCalls.get(stmt);
         const rhs = this.evalToTemp(stmt.value, "rhs");
         if (method !== undefined && rhs !== undefined) {

@@ -13,6 +13,7 @@ import {
   isFixArray,
   isSlice,
   isValueStruct,
+  isV128,
   isVecValue,
   typeName,
   typesEqual,
@@ -1008,23 +1009,67 @@ return class extends Base {
       this.refuseAssocOnInherentImpl(decl);
     }
 
-    // Operator traits cannot be implemented for primitives: they keep their
-    // built-in operators, and registering an `add` method on `i32` would
-    // promise a shadowing the operator dispatcher never honors. Non-operator
-    // trait impls on primitives keep their existing behavior. (Tuples are out
-    // of reach here by construction: a tuple type has no writable name.)
+    // Operator traits cannot be implemented for the scalar primitives: they
+    // keep their built-in operators, and registering an `add` method on `i32`
+    // would promise a shadowing the operator dispatcher never honors.
+    // Non-operator trait impls on primitives keep their existing behavior.
+    // (Tuples are out of reach here by construction: a tuple type has no
+    // writable name.) The law's one widening — the raw `V128` vector — is
+    // the record's (spec/reference/generics.md, the operator-impl record):
+    // V128 carries NO builtin operators (the family-typed primitives keep
+    // theirs, total and compiler-owned; a raw vector has no lane family to
+    // bind an arithmetic to), so an impl defines the program's operator
+    // surface over raw vectors instead of shadowing one, and it lowers
+    // through the ordinary static dispatch a struct's operator impl uses —
+    // the wrapper carrier (`value struct Wrap { v: V128 }` with `impl Add
+    // for Wrap`) already proved the shape compiles. The compare pair
+    // refuses with the mask law: a SIMD compare answers the family's lane
+    // mask, never `bool`, so `==`/`<` on a vector have no operator shape
+    // for an impl to define — the mask methods (`a.eq(b)`, `a.lt(b)`, ...)
+    // are the compare surface, and `select` blends through one.
     if (
       traitDecl !== undefined &&
       OPERATOR_TRAIT_NAMES.has(traitDecl.name) &&
       targetType.kind !== "struct" &&
       targetType.kind !== "enum"
     ) {
-      this.error(
-        `cannot impl '${traitDecl.name}' for '${tName}': primitives keep their built-in operators`,
-        decl.traitNameSpan ?? decl.span,
-        "E0230",
-      );
-      return;
+      if (isV128(targetType)) {
+        if (traitDecl.name === "Eq" || traitDecl.name === "Cmp") {
+          this.error(
+            `cannot impl '${traitDecl.name}' for '${tName}': a SIMD compare answers the family's lane mask, not bool — the masks are the methods ('a.eq(b)', 'a.ltS(b)'/'a.ltU(b)' on the integer families, 'a.lt(b)' on the floats), and 'a.select(b, mask)' blends through one, so the compare operators have no impl shape for a vector`,
+            decl.traitNameSpan ?? decl.span,
+            "E0230",
+          );
+          return;
+        }
+      } else if (
+        targetType.kind === "array" ||
+        targetType.kind === "map" ||
+        targetType.kind === "set" ||
+        targetType.kind === "bytes"
+      ) {
+        // The deferred half of the same record: the builtin containers keep
+        // the compiler's own operator surface (`==` on an Array compares
+        // structurally by the language's law, on Bytes bytewise), and an
+        // impl would promise a shadow the dispatcher never honors. The law
+        // moves here only when a record answers the aliasing and semantics
+        // questions — `==` on a Map must not begin to deep-compare
+        // invisibly, and the containers' operator set has no per-lane
+        // machine to fall back to the way V128's arithmetic has.
+        this.error(
+          `cannot impl '${traitDecl.name}' for '${tName}': the builtin containers keep the compiler's own operator surface — '==' and the arithmetic on a container answer by the language's law, and an impl would promise a shadow the dispatcher never honors (the record that moves this law must answer aliasing and the deep-compare question first: '==' on a Map must not deep-compare invisibly)`,
+          decl.traitNameSpan ?? decl.span,
+          "E0230",
+        );
+        return;
+      } else {
+        this.error(
+          `cannot impl '${traitDecl.name}' for '${tName}': primitives keep their built-in operators`,
+          decl.traitNameSpan ?? decl.span,
+          "E0230",
+        );
+        return;
+      }
     }
     // The Index trait's own target law: the types whose `t[i]`/`t[i] = v`
     // already answers — or whose lookup surface the index form must never

@@ -18,11 +18,18 @@
 ///
 /// THE METHODS ARE THE SURFACE. These wrappers are the free-function
 /// spelling of what the values already carry as methods: `typed.f32x4Add(a,
-/// b)` is `a.add(b)`, the splats are the types' associated constructors
-/// (`F32x4.splat(x)`), and the operators (`a * b + c`, the integer
-/// families' `& | ^ << >>`) are builtin. A hot kernel writes the method and
-/// operator spellings directly; the wrappers exist so the two surfaces'
-/// function inventories stay parallel while both compile.
+/// b)` is `a.add(b)` — or, since the arithmetic wrappers spell the
+/// operators in their bodies (`a + b`, `a - b`, `a * b`, the float
+/// families' `a / b`), plain `a + b` —, the splats are the types'
+/// associated constructors (`F32x4.splat(x)`), and the operators (`a * b +
+/// c`, the integer families' `& | ^ << >>`) are builtin. A hot kernel
+/// writes the method and operator spellings directly; the wrappers exist so
+/// the two surfaces' function inventories stay parallel while both compile.
+/// The operations WITHOUT an operator spelling (the lane minimum and
+/// maximum, the rounding and classification methods, the compare masks,
+/// the narrow families' bit ops — the wasm set has no instructions for
+/// them to name) keep the method spellings below; that is the honest
+/// boundary, not a half-migration.
 ///
 /// THE LAWS. Identical to the raw wrappers' — per-lane IEEE arithmetic and
 /// rounding on the float families, per-lane wrapping arithmetic and the
@@ -71,25 +78,25 @@ pub fn f32x4Splat(x: f32) -> F32x4 {
 /// Per-lane IEEE f32 addition: four independent `+`.
 #[cfg(simd)]
 pub fn f32x4Add(a: F32x4, b: F32x4) -> F32x4 {
-  a.add(b)
+  a + b
 }
 
 /// Per-lane IEEE f32 subtraction.
 #[cfg(simd)]
 pub fn f32x4Sub(a: F32x4, b: F32x4) -> F32x4 {
-  a.sub(b)
+  a - b
 }
 
 /// Per-lane IEEE f32 multiplication.
 #[cfg(simd)]
 pub fn f32x4Mul(a: F32x4, b: F32x4) -> F32x4 {
-  a.mul(b)
+  a * b
 }
 
 /// Per-lane IEEE f32 division.
 #[cfg(simd)]
 pub fn f32x4Div(a: F32x4, b: F32x4) -> F32x4 {
-  a.div(b)
+  a / b
 }
 
 /// Per-lane minimum with the wasm zero/NaN law: NaN propagates from either
@@ -193,19 +200,19 @@ pub fn i32x4Splat(x: i32) -> I32x4 {
 /// Per-lane wrapping i32 addition — the scalar i32 `+` law, four lanes at once.
 #[cfg(simd)]
 pub fn i32x4Add(a: I32x4, b: I32x4) -> I32x4 {
-  a.add(b)
+  a + b
 }
 
 /// Per-lane wrapping i32 subtraction.
 #[cfg(simd)]
 pub fn i32x4Sub(a: I32x4, b: I32x4) -> I32x4 {
-  a.sub(b)
+  a - b
 }
 
 /// Per-lane wrapping i32 multiplication.
 #[cfg(simd)]
 pub fn i32x4Mul(a: I32x4, b: I32x4) -> I32x4 {
-  a.mul(b)
+  a * b
 }
 
 /// Lane-wise bitwise AND (the lane-blind 128-bit bitwise and).
@@ -339,25 +346,25 @@ pub fn f64x2Splat(x: f64) -> F64x2 {
 /// Per-lane IEEE f64 addition: two independent `+`.
 #[cfg(simd)]
 pub fn f64x2Add(a: F64x2, b: F64x2) -> F64x2 {
-  a.add(b)
+  a + b
 }
 
 /// Per-lane IEEE f64 subtraction.
 #[cfg(simd)]
 pub fn f64x2Sub(a: F64x2, b: F64x2) -> F64x2 {
-  a.sub(b)
+  a - b
 }
 
 /// Per-lane IEEE f64 multiplication.
 #[cfg(simd)]
 pub fn f64x2Mul(a: F64x2, b: F64x2) -> F64x2 {
-  a.mul(b)
+  a * b
 }
 
 /// Per-lane IEEE f64 division.
 #[cfg(simd)]
 pub fn f64x2Div(a: F64x2, b: F64x2) -> F64x2 {
-  a.div(b)
+  a / b
 }
 
 /// Per-lane minimum with the wasm zero/NaN law (the scalar `min` law, per
@@ -461,19 +468,19 @@ pub fn i64x2Splat(x: i64) -> I64x2 {
 /// Per-lane wrapping i64 addition — the scalar i64 `+` law, two lanes.
 #[cfg(simd)]
 pub fn i64x2Add(a: I64x2, b: I64x2) -> I64x2 {
-  a.add(b)
+  a + b
 }
 
 /// Per-lane wrapping i64 subtraction.
 #[cfg(simd)]
 pub fn i64x2Sub(a: I64x2, b: I64x2) -> I64x2 {
-  a.sub(b)
+  a - b
 }
 
 /// Per-lane wrapping i64 multiplication.
 #[cfg(simd)]
 pub fn i64x2Mul(a: I64x2, b: I64x2) -> I64x2 {
-  a.mul(b)
+  a * b
 }
 
 /// Lane-wise bitwise AND.
@@ -559,19 +566,19 @@ pub fn i16x8Splat(x: i32) -> I16x8 {
 /// Per-lane wrapping i16 addition — the scalar 16-bit wrap law, eight lanes.
 #[cfg(simd)]
 pub fn i16x8Add(a: I16x8, b: I16x8) -> I16x8 {
-  a.add(b)
+  a + b
 }
 
 /// Per-lane wrapping i16 subtraction.
 #[cfg(simd)]
 pub fn i16x8Sub(a: I16x8, b: I16x8) -> I16x8 {
-  a.sub(b)
+  a - b
 }
 
 /// Per-lane wrapping i16 multiplication (the low 16 bits of the product).
 #[cfg(simd)]
 pub fn i16x8Mul(a: I16x8, b: I16x8) -> I16x8 {
-  a.mul(b)
+  a * b
 }
 
 /// Per-lane saturating i16 addition (signed lanes clamp at the i16 range).
@@ -723,13 +730,13 @@ pub fn i8x16Splat(x: i32) -> I8x16 {
 /// Per-lane wrapping i8 addition — the scalar 8-bit wrap law, sixteen lanes.
 #[cfg(simd)]
 pub fn i8x16Add(a: I8x16, b: I8x16) -> I8x16 {
-  a.add(b)
+  a + b
 }
 
 /// Per-lane wrapping i8 subtraction.
 #[cfg(simd)]
 pub fn i8x16Sub(a: I8x16, b: I8x16) -> I8x16 {
-  a.sub(b)
+  a - b
 }
 
 /// Per-lane saturating i8 addition (signed lanes clamp at the i8 range).
