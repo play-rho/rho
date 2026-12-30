@@ -92,6 +92,44 @@ async function runSuiteDriver(name, build) {
 
 const SIMD_TWIN_DRIVERS = ["dsp_simd_api.rho", "audio_simd_api.rho", "yuv_simd_api.rho"];
 
+// The scalar specials' drivers: std/complex's own suites hold the
+// special-value laws (NaN poisoning, the ±inf walk, Smith's scaling
+// bands, the signed zeros, the unordered equality) in code, and neither
+// std/complex nor std/math carries a `#[cfg(simd)]` surface — so the
+// same pins must hold under both builds, and both builds must record no
+// FEATURE (a recorded FEATURE here would mean the driver's units grew a
+// gated arm, and the baseline run below would then be the accelerated
+// arm's parity proof the day that lands).
+const SCALAR_SPECIALS_DRIVERS = ["complex_api.rho", "complex_specials.rho"];
+
+gatedDescribe("std portable: the scalar specials' drivers under features = []", () => {
+  for (const name of SCALAR_SPECIALS_DRIVERS) {
+    it(`${name}: every check passes on both build arms against the same pins`, async () => {
+      const on = await runSuiteDriver(name, undefined);
+      const off = await runSuiteDriver(name, { features: [] });
+      assert.deepEqual(on.abi, [], "the scalar surface imports no gated unit: no FEATURE on the default build");
+      assert.deepEqual(off.abi, [], "the no-features build records no FEATURE");
+      assert.equal(
+        on.rc,
+        0,
+        `${name}: test.exitCode must be 0 under the default build — a check failed:\n${on.stdout}`,
+      );
+      assert.equal(
+        off.rc,
+        0,
+        `${name}: test.exitCode must be 0 under features = [] — a baseline-arm check failed against the same pinned values:\n${off.stdout}`,
+      );
+      assert.equal(on.live, 0, "__rho_live_objects() must be 0 after main() returns");
+      assert.equal(off.live, 0, "__rho_live_objects() must be 0 after main() returns");
+      assert.equal(
+        off.stdout,
+        on.stdout,
+        `${name} must answer identically under both builds (a drift prints the failing arm's std/test report)`,
+      );
+    });
+  }
+});
+
 gatedDescribe("std portable: the SIMD twins' drivers under features = []", () => {
   for (const name of SIMD_TWIN_DRIVERS) {
     it(`${name}: every check passes on the baseline arm against the same pins, and both arms answer identically`, async () => {
