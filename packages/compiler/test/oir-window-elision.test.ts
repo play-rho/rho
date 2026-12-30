@@ -940,8 +940,9 @@ fn main() -> i32 {
 }`;
 
 // ---------------------------------------------------------------------------
-// The fuzz campaign's regression pins (lab/fuzz-findings-2026-12-30.md, the
-// hand-minimized repros of findings A and B, replayed here as pins):
+// The seeded fuzz campaign of 2026-12-30 (range 9100000000..9100001999)
+// caught two bounds verdict inversions; the hand-minimized repros of the
+// two findings are replayed here as pins:
 //
 // - **Finding B** (`9100001040`): the skipped-step ascending while
 //   (`while k < a.len() { ...; k += 2 }`) ELIDED where the refuse law
