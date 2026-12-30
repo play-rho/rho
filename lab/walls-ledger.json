@@ -3206,6 +3206,30 @@
    "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-30-retake.json --record lab/results/oir-parity-2026-12-30-pathnorm.json",
    "reason": "the differential gate's path-normalization proof: the same recorded oracle face re-derived at a fresh checkout path, the display path masked to a stable placeholder on both the live compile and the recorded face (the trap record's source-name segment, the Result-err epilogue's site suffix, len/capacity and the pool-relative pad) — the checkout-bound artifact's cure proven at corpus scale",
    "note": "GREEN: 1092 comparisons (546 programs x both SIMD axes), every comparison agrees with the recorded face or refuses identically under the named law, zero census reds, zero divergences, zero bytes moved; no compile-time margin in this re-derivation (the recorded legacy walls are absent at the re-derivation path — the margin rides the dated sweep record)"
+  },
+  {
+   "record": "vec-refusal-cure.json",
+   "kind": "absolute",
+   "harness": "lab/vec-refusal-cure-ab.mjs",
+   "engines": "rho on V8 (one process, kernels timed whole per side per round, side order alternating, min of 9 rounds after 2 warm-ups; each build's zero-rep base — fill + checksum + loop entry — timed as a third interleaved side and the kernel-only ratio subtracts it; stdout bit-equality and live-objects==0 enforced per run; the speed build's IR carries the vectorizer's window calls and the features=[] build's carries none, checked before any timing counts) and wasmtime (min-of-3 interleaved spawns over the headline shapes, spawn-inclusive walls recorded as floors only)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/vec-refusal-cure-ab.mjs",
+     "--outDir",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/",
+    "headlines": [
+     "configs.map3f64-2m.ratio",
+     "configs.map3f64-2m.kernel_ratio",
+     "configs.map3i32-4m.kernel_ratio",
+     "configs.sliceaxpy-2m.kernel_ratio",
+     "configs.map3f64-257.ratio"
+    ]
+   },
+   "note": "the vectorizer-refusal cure's A/B (the census's largest gap class): the Slice-carried kernel shapes the walk refused through the check group — the guard-chain admission and the view phases' distance law landed, the census rows' cure riding the compiler instead of hand-spelled arms — the speed build (widened) against the features=[] build (the scalar twin), same source both sides; the landing run's per-round calibrations read healthy (cal_max 1.03-1.07, load 1m 3.8-4.9 under the bar) so the V8 min-of-rounds ratios are claims: the three-view f64 map 0.67 (kernel-only 0.59), the width-4 i32 map 0.37 (kernel 0.28), the offset view axpy 0.70 (kernel 0.63), the tail-heavy 257 map 0.60, the two-view reduce 0.95 (the lane-exact extract chain's honest modest gain); the aliased overlapping-window pair reads 1.13 — the alignment conjunct plus window overhead eats the widening where every window's loads depend on the previous windows' stores, the honest negative the record names (the shape is rare — the checker freezes one root view per binding — and the tail stays exact); wasmtime spawn-inclusive floors ride beside (0.43-0.99)"
   }
  ]
 }
