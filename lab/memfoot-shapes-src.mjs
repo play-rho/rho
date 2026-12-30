@@ -29,7 +29,7 @@ ${arms("i32")}      _ => { sink += 0; },
 `,
     "while-str": `fn main() -> i32 {
   let mut sink = 0;
-  let nm = "item-3";
+  let nm = "part-3";
   let mut i = 0;
   let len = 10;
   while i < len {

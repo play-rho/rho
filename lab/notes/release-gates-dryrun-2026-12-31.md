@@ -8,7 +8,7 @@ with the lane registry (`RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry`);
 `pnpm install --prefer-offline` first; the two gates whose table command
 already wraps the runner ran as written.
 
-Conditions: worktree `worktrees/gaterun`, branch `lane-gaterun`, base
+Conditions: worktree `worktrees/gaterun`, base
 `master` `545b4d420`, Node v26.15.0, pnpm 10.13.1, 12-core arm64 / 24 GiB.
 The machine carried four concurrent lanes the whole time — the 1-minute
 load average moved between ~4 and ~22 — so every green below is a

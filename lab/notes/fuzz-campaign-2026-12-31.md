@@ -24,7 +24,7 @@ so a slice riding load stays valid); the slices themselves never overlapped.
 
 Total wall 1067 s (~17.8 min). Head notes: master moved once mid-campaign —
 slice 1 rode `fc29b16496ba` (the lane's base); before slice 2 the lane
-merged master (`1e65b878ab3b`, the lane-orphanadopt example adoption — no
+merged master (`1e65b878ab3b`, the example-adoption landing — no
 compiler change), rebuilt clean (12.6 s, peak 2395.5 MiB process / 3130.7
 MiB tree), and slices 2–4 rode the merged head. Master stayed at
 `1e65b878ab3b` through the end, so the whole seed range reads clean against

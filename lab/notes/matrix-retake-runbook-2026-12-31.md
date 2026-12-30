@@ -3,7 +3,7 @@
 The numeric group's last step: one governed command re-takes the three
 numerical records over the settled tree, and a fixed sequence of known
 follow-ups lands them. Prepared by lane `matrixprep`; every joint below
-was dry-faced on this lane's worktree (branch `lane-matrixprep`, merged
+was dry-faced on this lane's worktree (its branch, merged
 to master `44e716516`) with scratch output paths — nothing under
 `lab/results/` was touched by the dry run. The proof appendix at the
 bottom carries the measured evidence; this page is the procedure.
@@ -12,11 +12,11 @@ bottom carries the measured evidence; this page is the procedure.
 
 1. **The settled tree.** The take must ride the final compiler and
    libraries. The lanes whose landings move what the census measures:
-   - `lane-cmath` — **landed** (merged at `44e716516`): the phase rows
+   - The cmath landing — **landed** (merged at `44e716516`): the phase rows
      re-classified Scalar no-promise, the magnitude rows' honest
      widened-below-bar state, the elementwise rows at the memory-bound
      copy multiple, the four copy rows landed.
-   - `lane-inline` — the inliner's body-budget work (eligibility frozen
+   - The inline landing — the inliner's body-budget work (eligibility frozen
      at 40 at pass entry). Its landing changes inlining, and inlining
      changes every parity/acceleration reading. Land first.
    - `soakbud`'s budget reading — the soak leg's stale 1398 MiB peak was
@@ -25,7 +25,7 @@ bottom carries the measured evidence; this page is the procedure.
      re-budgeted. Soakbud's re-measured reading must land (or confirm
      the current names) so this runbook's budget names cite one measured
      history.
-   - `lane-ctime` — the compile-time cure **if it moves bytes**. Any
+   - The compile-time landing — the compile-time cure **if it moves bytes**. Any
      byte-moving compiler landing after the take invalidates the take:
      the record's method note names the tree commit, and the README
      blocks render its readings. If ctime (or any other lane) lands
