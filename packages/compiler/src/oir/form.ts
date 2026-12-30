@@ -1712,15 +1712,35 @@ class Builder {
           for (let a = first; a < raw.args.length; a++) consume(raw.args[a]!);
         }
         if (raw.func === "__rho_trap") {
-          // The runtime's one noreturn call: execution stops inside the
-          // callee, so the block ends here (an `unreachable` term after
-          // the call) and the chain's rest — usually the switch fallback
-          // arm's nothing — contributes no edge. The join then seals
-          // from the live arms only, exactly the runtime's reachability.
-          this.cur.term = { k: "unreachable" };
-          this.closed = true;
+          // The runtime's one noreturn call. Two residual shapes follow it,
+          // and each keeps the model its consumers already judge:
+          //
+          // The frame ENDS at the call — the check group's trap arm the
+          // bounds facts' recognizer reads, the switch fallback's nothing:
+          // the block closes with the `unreachable` term after the call,
+          // the chain's rest contributes no edge, and the join seals from
+          // the live arms only, exactly the runtime's reachability (the
+          // frame-dead mark skips what the flat list still names).
+          //
+          // Instructions FOLLOW the call in the same frame — the match's
+          // trap tail (the zero store for the match-result row the lowerer
+          // spells behind the call, then the arm's own trailing control):
+          // the call stays a LEAF and the walk keeps spelling the
+          // residual, so the materialized body judges exactly as the MIR
+          // treatment's body judged — the residual writes land in the
+          // arm-end env, the arm reaches its join ALIVE (the raw's own
+          // trailing `unreachable` statement terminates it inside the
+          // construct that spells it, never at the join), and the balance
+          // law's merges read the same states they always read. Killing
+          // the frame here ate the zero store, and the residual consume of
+          // the never-written row then refused the balance verifier (the
+          // answerOf shapes' `local84 consumed before initialization`).
           const top = this.stack[this.stack.length - 1]!;
-          top.dead = true;
+          if (top.i >= top.instrs.length) {
+            this.cur.term = { k: "unreachable" };
+            this.closed = true;
+            top.dead = true;
+          }
         }
         return;
       }

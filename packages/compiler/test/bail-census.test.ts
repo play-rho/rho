@@ -194,6 +194,69 @@ fn main() -> i32 {
   0
 }
 `,
+
+  // The trap-tail match (the census's answerOf shapes): a generic whose
+  // T.TAG match leaves one arm per instantiation — the monomorphized
+  // spelling's flag guards become comptime constants, the unselected
+  // arms' code comptime-dead — and the selected arm carries an inner
+  // Result match whose every arm diverges (the Ok arm returns the
+  // payload, the Err arm falls through `unreachable`), the match's
+  // result row read after the construct and at the function's tail. The
+  // construction refused the shape `read-before-write`: the trap branch
+  // closed the arm at the `__rho_trap` call and killed the frame, the
+  // lowerer's residual zero store for the match-result row (spelled
+  // behind the call) never reached the arm-end env, and the residual
+  // read — which the source program can never reach — read the row
+  // through a join whose env had no definition for it. The cure spells
+  // the call as the leaf the MIR body spells whenever instructions
+  // follow it in the same frame: the residual walks, the arm reaches its
+  // join alive (the raw's own trailing `unreachable` terminates it
+  // inside the construct that spells it), and the frame-ending shape —
+  // the check group's trap arm — keeps master's closed-block spelling
+  // the bounds facts' recognizer reads.
+  "trap-tail-match": `
+trait Tag {
+  const TAG: i32;
+}
+
+impl Tag for i32 {
+  const TAG: i32 = 1;
+}
+
+impl Tag for f64 {
+  const TAG: i32 = 2;
+}
+
+fn inner(ok: bool) -> Result[i32, i32] {
+  if ok {
+    return Ok(7);
+  }
+  return Err(5);
+}
+
+fn answer[T: Tag](ok: bool) -> Result[i32, i32] {
+  match T.TAG {
+    1 => match inner(ok) {
+      Ok(v) => return Ok(v),
+      Err(_) => {
+        unreachable("the invariant broke")
+      },
+    },
+    _ => match inner(ok) {
+      Ok(v) => return Ok(v),
+      Err(_) => {
+        unreachable("the invariant broke")
+      },
+    },
+  }
+}
+
+fn main() -> Result[i32, i32] {
+  let v = answer[i32](true)?;
+  println(v);
+  Ok(v)
+}
+`,
 };
 
 describe("the conversion census (the substrate's zero-decline law)", () => {
