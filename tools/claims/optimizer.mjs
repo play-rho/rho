@@ -153,21 +153,32 @@ export const optimizer = [
   // every body entry observed both comparisons true, either receiver's own
   // length bounds its sites — deletes the inline check groups of the
   // pre-step bare-counter sites on both receivers. Re-taken 2026-12-29 on
-  // the structured-SSA substrate: the firing side's loop carries NO
-  // `__rho_trap` and no fully-checked callee (measured 0 of each — the
-  // checks are gone, the sites ride the borrowed `get_b`), and the old
-  // `| 0` twin no longer refuses — the fold dissolves the no-op wrap into
-  // the bare counter, so both spellings elide identically (measured gap 7
-  // bytes of residual noise). The refusal twin is now the CALL-OPAQUE
-  // index: `k + z()` keeps its fully-checked `rho_array_get` callee and its
-  // check group (measured gap 26 bytes; pinned at 16). The POST-step
-  // refusal twin is the trap probe in the bounds suite, which must still
-  // trap.
+  // the structured-SSA substrate with the firing side's loop reading
+  // guard-free, and re-taken again 2026-12-30 on the retake tree: the
+  // substrate's element guard returned inside the loop on BOTH spellings
+  // (each read keeps its per-iteration guard group — the min-law proof does
+  // not reach this walk, the same conservative class the slicebounds pins
+  // held before their cure; the guard shape itself is the bounds suite's
+  // and the slicebounds pair's to hold), and 1c9fbfb37 — the borrow
+  // window's region-crossing cure riding the substrate's small-callee
+  // inlining — dissolved the old `k + z()` twin's call boundary: z inlines
+  // into the argument position, GVN folds k+0 back to k, and the twin's
+  // reads spell the same guarded loads as the firing side (the gap fell
+  // 26 -> 12, the blockScope's frame residue). The twin is re-spelled to
+  // the UNFOLDABLE index `k + z2(k, k)` with `z2 = x*y - x*y`: no algebraic
+  // fold exists, the index keeps its opacity through inlining (z2's body
+  // dissolves — both sides stay 23 bodies), and the measured gap returns
+  // to 26 (pinned at 16). The 26 bytes are the unfoldable arithmetic plus
+  // the guard spelling the opaque index keeps — the twin is the opacity
+  // boundary, not a kept callee; no A/B lever moves the walk at all (all
+  // nine measured byte-identical), so the read treatment is unconditional
+  // on this tree. The POST-step refusal twin is the trap probe in the
+  // bounds suite, which must still trap.
   ["opt/zip-fires",
     'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k) + b.get(k);\n    k += 1;\n  }\n  return sum;\n}\n',
     "OPT",
     { twin:
-        'fn z() -> i32 {\n  return 0;\n}\nfn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k) + b.get(k + z());\n    k += 1;\n  }\n  return sum;\n}\n',
+        'fn z2(x: i32, y: i32) -> i32 {\n  return x * y - x * y;\n}\nfn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k) + b.get(k + z2(k, k));\n    k += 1;\n  }\n  return sum;\n}\n',
       wantBodiesDelta: 0, wantTwinBytesMore: 16 }],
   // The length-read collapse (hoist.ts): a condition-spelled
   // `while k < a.len()` qualifies the header-neutrality hoist, and the
@@ -267,20 +278,29 @@ export const optimizer = [
   // 2026-12-29: the old user-local twin (`let v = ...; buf.set(i2, v)`) no
   // longer refuses — the pure scalar temp dissolves into a def-use edge, so
   // both spellings lower identically (measured 1 byte apart). The refusal
-  // twin is now the CALL-OPAQUE store value (`buf.set(i2, low(state))`):
+  // twin is now the CALL-OPAQUE store value (`buf.set(i2, low(...))`):
   // the call boundary ends the chain, so no group forms and the twin's
   // store loop keeps one strength-reduced store site. The firing side
   // carries the 4x LCG group — four `*_unchecked_b` store sites at address
   // offsets 0..3 — and is therefore the LARGER module (the group duplicates
-  // the store segment; measured 197 bytes; pinned at 100), one body fewer
-  // than the twin (the twin keeps the low helper). Both sides must produce
-  // the identical checksum with zero leaks. A red means the ride stopped
-  // forming the group (silent perf rot) or changed a value (miscompile).
+  // the store segment; measured 117 bytes; pinned at 100). Re-taken
+  // 2026-12-30 on the retake tree: the substrate's small-callee inlining
+  // dissolved the old twin's `low` helper — it inlines into the store loop
+  // and tree-shakes, both sides read 23 bodies, and the body-delta
+  // premise died while the ride refusal held untouched (the twin's fill
+  // still spells one store site). The twin's `low` is now
+  // recursive-but-terminating — `low(state, 3)` walks three hops to the
+  // same byte expression, the inliner refuses recursion, and the helper
+  // survives as the twin's 24th body (measured delta -1). Both sides must
+  // produce the identical checksum with zero leaks. A red means the ride
+  // stopped forming the group (silent perf rot), changed a value
+  // (miscompile), or the twin's helper stopped being a body (the inliner
+  // learned recursion).
   ["opt/setride-fires",
     'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
     "OPT",
     { twin:
-        'fn low(s: i32) -> byte {\n  return (s >> 16 & 255) as byte;\n}\nfn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, low(state));\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+        'fn low(s: i32, n: i32) -> byte {\n  if n <= 0 {\n    return (s >> 16 & 255) as byte;\n  }\n  return low(s, n - 1);\n}\nfn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, low(state, 3));\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
       maxBodyDelta: -1, wantSelfBytesMore: 100 }],
   // The chain ride's widened walk: the fill group's
   // recurrence chains (`state * 1664525 + 1013904223` per channel) ride
@@ -292,17 +312,20 @@ export const optimizer = [
   // structured-SSA substrate: the scalar round-trips are dissolved by the
   // substrate itself, so the ride's visible fingerprint is the 4x group the
   // whole-chain ride enables, and the old user-local twin no longer refuses
-  // (the temp dissolves; both spellings byte-identical). The twin is now
-  // the call-opaque store value of opt/setride-fires, at a length whose
-  // second group iteration must cross a store: the firing side is the
-  // LARGER module (measured 197 bytes; pinned at 100 — without the
-  // crossing the group's duplication collapses, so a red here means the
-  // widened walk stopped crossing stores — silent perf rot).
+  // (the temp dissolves; both spellings byte-identical). The twin is the
+  // call-opaque recursive store value of opt/setride-fires (2026-12-30:
+  // the substrate's small-callee inlining dissolved the old flat `low`
+  // helper, so the twin rides the recursive-but-terminating spelling the
+  // setride pin records), at a length whose second group iteration must
+  // cross a store: the firing side is the LARGER module (measured 117
+  // bytes; pinned at 100 — without the crossing the group's duplication
+  // collapses, so a red here means the widened walk stopped crossing
+  // stores — silent perf rot).
   ["opt/chainride-fires",
     'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(16);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
     "OPT",
     { twin:
-        'fn low(s: i32) -> byte {\n  return (s >> 16 & 255) as byte;\n}\nfn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, low(state));\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(16);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+        'fn low(s: i32, n: i32) -> byte {\n  if n <= 0 {\n    return (s >> 16 & 255) as byte;\n  }\n  return low(s, n - 1);\n}\nfn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, low(state, 3));\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(16);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
       maxBodyDelta: -1, wantSelfBytesMore: 100 }],
   // The LCG recurrence rewrite: `state = state * 1664525 + 1013904223` plus
   // one byte-element store in a counting loop becomes a 4x group advanced by
