@@ -52,7 +52,7 @@ pub fn replaceAll(s: string, from: string, to: string) -> string {
       out += to;
       i += fromLen;
     } else {
-      out += "${cs[i]}";
+      out += cs[i];
       i += 1;
     }
   }

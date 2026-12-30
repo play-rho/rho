@@ -193,7 +193,7 @@ pub fn isAsciiWhitespace(c: char) -> bool {
 fn charsSlice(cs: Array[char], lo: i32, hi: i32) -> string {
   let mut out = "";
   for c in cs[lo..hi] {
-    out += "${c}";
+    out += c;
   }
   out
 }
@@ -249,7 +249,7 @@ pub fn substring(s: string, start: i32, end: i32) -> string {
     hi
   };
   for c in cs[from..to] {
-    out += "${c}";
+    out += c;
   }
   out
 }
@@ -300,7 +300,7 @@ pub fn split(s: string, sep: string) -> Array[string] {
       piece = "";
       i += pn;
     } else {
-      piece += "${cs[i]}";
+      piece += cs[i];
       i += 1;
     }
   }
@@ -367,7 +367,7 @@ pub fn splitN(s: string, sep: string, n: i32) -> Array[string] {
       cuts += 1;
       i += pn;
     } else {
-      piece += "${cs[i]}";
+      piece += cs[i];
       i += 1;
     }
   }

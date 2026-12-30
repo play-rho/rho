@@ -678,7 +678,7 @@ pub fn listDir(path: string) -> Result[Array[DirEntry], io.IoError] {
   let mut out: Array[DirEntry] = Array.new();
   let buf = io.buffer(4096);
   let mut cookie: i64 = 0;
-  while true {
+  loop {
     let err = fd_readdir(fd, raw.bytesPtr(buf), buf.len(), cookie, raw.bytesPtr(scratch) + 8);
     if err != 0 {
       fd_close(fd);

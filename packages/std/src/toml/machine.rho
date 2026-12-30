@@ -56,7 +56,7 @@ fn parseValueExpr(b: Bytes, mut c: Cur, n: i32) -> ValTok {
   let states = stateMapFor();
   let mut v: TomlValue = TomlValue.Null;
   let mut hasV = false;
-  while true {
+  loop {
     if hasV {
       // A completed value routes to its parent frame, or is the answer.
       if frames.len() == 0 {

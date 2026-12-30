@@ -174,13 +174,14 @@ pub fn readU8(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
 
 /// One byte sign-extended to i32: 0x80 reads as -128.
 pub fn readI8(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
-  let (v, next) = readU8(b, pos)?;
-  let sv = if v >= 0x80 {
-    v - 0x100
-  } else {
-    v
-  };
-  Ok((sv, next))
+  if !fits(b, pos, 1) {
+    return Err(fail("exhausted", pos));
+  }
+  // One typed load, sign-extension included (the guard above proves the
+  // byte in range, so the load's own bounds law never fires here); the
+  // i8 widens into the annotated i32.
+  let v: i32 = b.loadI8(pos);
+  Ok((v, pos + 1))
 }
 
 /// Two bytes little-endian, 0..65535.
@@ -188,7 +189,11 @@ pub fn readU16LE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   if !fits(b, pos, 2) {
     return Err(fail("exhausted", pos));
   }
-  Ok((loadLE(b, pos, 2) as i32, pos + 2))
+  // One typed little-endian load where the shift-and-or assembly stood
+  // (the guard proves the width in range; the zero-widened u16 is the
+  // same 0..65535 the assembly spelled, widening into the annotated i32).
+  let v: i32 = b.loadU16(pos);
+  Ok((v, pos + 2))
 }
 
 /// Two bytes big-endian, 0..65535.
@@ -255,8 +260,9 @@ pub fn readU32LE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   if !fits(b, pos, 4) {
     return Err(fail("exhausted", pos));
   }
-  let v = loadLE(b, pos, 4) as i32;
-  Ok((v, pos + 4))
+  // One typed little-endian load; the two's-complement i32 the bits
+  // spell IS loadI32's answer (the module's signed-law note).
+  Ok((b.loadI32(pos), pos + 4))
 }
 
 /// Four bytes big-endian as the two's-complement i32 the bits spell.
@@ -285,8 +291,9 @@ pub fn readU64LE(b: Bytes, pos: i32) -> Result[(i64, i32), BioErr] {
   if !fits(b, pos, 8) {
     return Err(fail("exhausted", pos));
   }
-  let v = loadLE(b, pos, 8);
-  Ok((v, pos + 8))
+  // One typed little-endian load; the two's-complement i64 the bits
+  // spell IS loadI64's answer.
+  Ok((b.loadI64(pos), pos + 8))
 }
 
 /// Eight bytes big-endian as the two's-complement i64 the bits spell.

@@ -335,13 +335,10 @@ impl TomlValue {
       let c = b.getUnchecked(i);
       if quoted == 0 {
         if c == 0x2E {
-          match walkSeg(cur, seg) {
-            Some(next) => {
-              cur = next;
-              seg = Bytes.new();
-            },
-            None => return None,
-          }
+          // A segment the tree cannot walk is the whole path's miss: the
+          // flat `?` spelling returns None from this Option-returning fn.
+          cur = walkSeg(cur, seg)?;
+          seg = Bytes.new();
         } else {
           if c == 0x22 || c == 0x27 {
             quoted = c;

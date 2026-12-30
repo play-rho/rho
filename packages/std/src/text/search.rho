@@ -250,7 +250,7 @@ pub fn padEnd(s: string, width: i32, pad: char) -> string {
     0
   };
   for _ in 0..need {
-    out += "${pad}";
+    out += pad;
   }
   out
 }

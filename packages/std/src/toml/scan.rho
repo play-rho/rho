@@ -187,7 +187,7 @@ struct KeyTok {
 
 fn scanKeyPath(b: Bytes, mut c: Cur, n: i32) -> KeyTok {
   let mut keys: Array[Bytes] = Array.new();
-  while true {
+  loop {
     c = skipInlineTrivia(c, b, n);
     if c.i >= n {
       return keyTok(c, 5, keys);
@@ -261,7 +261,7 @@ fn parseDoc(b: Bytes) -> Result[TomlValue, ParseErr] {
   let mut root: TomlValue = TomlValue.Table(Array.new());
   let mut states: Map[string, i32] = Map.new();
   let mut cur: Array[Seg] = Array.new();
-  while true {
+  loop {
     c = skipDocLines(c, b, n);
     if c.i >= n {
       break;

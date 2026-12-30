@@ -40,12 +40,12 @@ pub fn toUpper(s: string) -> string {
   for c in s {
     let v = c as i32;
     if v >= 0x61 && v <= 0x7A {
-      out += "${(v - 32) as byte as char}";
+      out += (v - 32) as byte as char;
     } else {
       if v >= 0xE0 && v <= 0xFE && v != 0xF7 {
-        out += "${(v - 32) as byte as char}";
+        out += (v - 32) as byte as char;
       } else {
-        out += "${c}";
+        out += c;
       }
     }
   }
@@ -61,12 +61,12 @@ pub fn toLower(s: string) -> string {
   for c in s {
     let v = c as i32;
     if v >= 0x41 && v <= 0x5A {
-      out += "${(v + 32) as byte as char}";
+      out += (v + 32) as byte as char;
     } else {
       if v >= 0xC0 && v <= 0xDE && v != 0xD7 {
-        out += "${(v + 32) as byte as char}";
+        out += (v + 32) as byte as char;
       } else {
-        out += "${c}";
+        out += c;
       }
     }
   }
@@ -266,7 +266,7 @@ pub fn reverse(s: string) -> string {
   let mut i = n;
   while i > 0 {
     i -= 1;
-    out += "${cs[i]}";
+    out += cs[i];
   }
   out
 }

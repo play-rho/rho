@@ -29,7 +29,7 @@ fn stateKey(path: Array[Seg]) -> string {
   for seg in path {
     s += "${seg.key.len()}:";
     for b in seg.key {
-      s += "${b as char}";
+      s += b as char;
     }
     if seg.idx >= 0 {
       s += "#${seg.idx}";

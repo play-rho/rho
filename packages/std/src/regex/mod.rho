@@ -219,7 +219,7 @@ fn maxDepth() -> i32 {
 fn sliceOf(cs: Array[char], lo: i32, hi: i32) -> string {
   let mut out = "";
   for c in cs[lo..hi] {
-    out += "${c}";
+    out += c;
   }
   out
 }
@@ -272,7 +272,7 @@ fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result
         }
       }
     } else {
-      out += "${c}";
+      out += c;
       i += 1;
     }
   }

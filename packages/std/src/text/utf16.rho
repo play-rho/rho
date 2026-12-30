@@ -123,7 +123,7 @@ pub fn latin1Decode(b: Bytes) -> string {
   let mut out = "";
   for byte in b {
     let c = byte as byte as char;
-    out += "${c}";
+    out += c;
   }
   out
 }
