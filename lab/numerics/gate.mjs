@@ -27,12 +27,22 @@
  *      the deltas contradict is stale exactly as a stale verdict is, and
  *      fails the gate — re-classifying a gap is a change to the record's
  *      generated mapping, never a remark.
- *   3. NO UNMEASURED PROMISE ROW: a row that carries a promise floor and
+ *   3. THE WALLS: every wall reading in the record (each arm's minMs at
+ *      each row, size and engine; the Rust arm; the copy references; the
+ *      consumer section; the reference and boundary records' walls) must
+ *      be a positive finite number — a negative wall is the clocked
+ *      timestamp's sign seam speaking, a zero wall measured nothing, and
+ *      either is a BROKEN READING, never a data point. A stored record
+ *      carrying one fails the judge with the row, engine, size, arm and
+ *      reading named (lab/numerics/gapfile.mjs's `brokenReadings`); the
+ *      verdict path names each one in its output and counts it in the
+ *      findings.
+ *   4. NO UNMEASURED PROMISE ROW: a row that carries a promise floor and
  *      no measured reading for it on an engine that floor is defined on
  *      fails the gate (parity is a V8-leg floor — its baseline is the JS
  *      TypedArray twin; the rho-vs-rho floors hold on every engine the
  *      record covers).
- *   4. THE PLANT (when named): the row is re-measured live with the
+ *   5. THE PLANT (when named): the row is re-measured live with the
  *      planted arm substitution; the gate's verdict on that row must
  *      turn miss — a gate that stays green under the plant is a gate
  *      that reads labels, not measurements, and it fails itself. Exit 0
@@ -41,7 +51,8 @@
  *
  * Exit codes: 0 the gate holds (and the plant, when named, was
  * detected); 1 the gate fails (a promise floor missed unfiled, a stale
- * contract, an unmeasured promise row, or a plant that went undetected).
+ * contract, a broken wall reading, an unmeasured promise row, or a
+ * plant that went undetected).
  */
 
 import { readFileSync, existsSync } from "node:fs";
@@ -51,7 +62,7 @@ import { parseArgs } from "node:util";
 
 import { ROWS } from "./table.mjs";
 import { buildContract, FLOORS, floorBarFor, SCHEMA } from "./schema.mjs";
-import { gapDrift } from "./gapfile.mjs";
+import { gapDrift, brokenReadings } from "./gapfile.mjs";
 import { armSources, takeV8 } from "./harness.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -126,6 +137,14 @@ function verdictMode() {
     }
   }
 
+  // The wall law on the judged record (the plant's scaling rides the
+  // in-memory walls too): a wall that is not a positive finite number is
+  // a broken reading, never a data point — the same finding class as an
+  // unfiled miss. One named line each, and the tally's findings count
+  // carries them; the command still exits 0 when the record judged (the
+  // tally is the truth; the release gate's verify reds on it).
+  const broken = brokenReadings(record);
+
   // The engines the record covers (the rho-vs-rho floors hold on every
   // engine present; parity is a V8-leg floor — its JS twin rides the JS
   // host's rounds).
@@ -137,11 +156,12 @@ function verdictMode() {
   }
 
   const lines = [];
+  for (const problem of broken) lines.push(`broken-reading ${problem}`);
   let rows = 0;
   let pass = 0;
   let miss = 0;
   let unmeasured = 0;
-  let findings = 0;
+  let findings = broken.length;
   for (const [id, row] of Object.entries(record.rows)) {
     // The pending rows: named, never judged — a row that states its arms
     // are not landed yet is neither a pass nor a miss, and the verdict
@@ -257,6 +277,15 @@ function driftCheck(record, name) {
   }
   if (!record.baselines?.jsEngine?.version) {
     fail(`${name}: the baselines block does not name the JS engine's version`);
+  }
+  // The wall law: a stored record carrying a reading whose wall is not
+  // a positive finite number is carrying a broken measurement (the
+  // clocked timestamp's sign-seam class) — it fails the judge here with
+  // the row, engine, size, arm and reading named, exactly as the take
+  // fails on it. The law rides every record kind (the census's rows and
+  // consumers, the reference's shapes, the boundary's arms).
+  for (const problem of brokenReadings(record)) {
+    fail(`${name}/${problem}`);
   }
   if (record.record !== "census") return;
   if (!record.contract) {

@@ -12,7 +12,7 @@
  * record's own arm deltas beside the row's stored vectorizer remarks),
  * one output (gap-catalog keys, or none).
  *
- * The two enforcement points:
+ * The three enforcement points:
  * - THE TAKE'S EXIT STATUS (`numerics-run.mjs`): a promise row that
  *   misses and has no gap filed against it is itself a finding. The
  *   take writes the record (the finding's evidence) and then exits
@@ -20,10 +20,21 @@
  *   it never passes silently as "unfiled". A class the deltas demand
  *   but the catalog does not carry is the finding's own message: the
  *   catalog grows by a reviewed record change, not by a silent filing.
+ *   The same exit law carries the wall law below.
  * - THE DRIFT GUARD (`gate.mjs`'s driftCheck, `tools/numerics.test.mjs`):
  *   the stored filing re-derives from the record's own readings through
  *   `classifyGaps` and must equal it exactly — a hand-edited filing the
- *   arm deltas contradict is stale exactly as a stale verdict is.
+ *   arm deltas contradict is stale exactly as a stale verdict is. The
+ *   wall law rides the same guard.
+ * - THE WALL LAW (`brokenReadings`): a reading whose wall is not a
+ *   positive finite number is a BROKEN READING, never a data point — a
+ *   negative wall is the clock's seam speaking (the clocked timestamp's
+ *   sign seam, masked in `harness.mjs`'s clocked driver), a zero wall
+ *   measured no time. Every door refuses it: the derivation attaches
+ *   the findings and the take exits non-zero naming the row, engine,
+ *   size, arm and reading; a stored record carrying one reds the gate's
+ *   judge with the same naming; the verdict path names it and counts it
+ *   in the findings.
  *
  * Pure: imports the schema only (no compiler, no harness), so the
  * gate's verdict path and the suite pins run without a compiler build.
@@ -46,6 +57,69 @@ function readMs(record, rowId, sizeKey, engine) {
  * stores beside the readings (`vecRemarks`). */
 function remarksOf(record, rowId, sizeKey) {
   return record.vecRemarks?.[`${rowId}@${sizeKey}`] ?? [];
+}
+
+/**
+ * The wall law over a record (stored or freshly measured): every wall
+ * reading — each arm's minMs at each row, size and engine; the Rust
+ * reference arm; the copy references' baselines; the consumer section's
+ * walls; the reference record's shape walls; the boundary record's arms
+ * — must be a positive finite number. A negative wall is the clock's
+ * seam speaking, not time; a zero wall measured nothing; a non-number
+ * is a shape breach. Returns one named finding per broken reading,
+ * naming the row, engine, size, arm and the reading itself — an empty
+ * array means every wall in the record is a measurement. The findings
+ * are the same finding class as an unfiled miss: the take writes the
+ * record (the evidence) and exits non-zero on them, the gate's judge
+ * reds on a stored record carrying them, and the verdict path names
+ * them in its output and its findings count.
+ */
+export function brokenReadings(record) {
+  const findings = [];
+  const broken = (v) => typeof v !== "number" || !Number.isFinite(v) || v <= 0;
+  const push = (where, engine, arm, v) =>
+    findings.push(
+      `${where} ${engine} arm ${arm}: the wall reads ${String(v)} — not a positive finite number: a broken reading that measured nothing, never a data point (re-take the named row)`,
+    );
+  for (const [id, row] of Object.entries(record.rows ?? {})) {
+    for (const [sizeKey, entry] of Object.entries(row.sizes ?? {})) {
+      const where = `${id}@${sizeKey}`;
+      for (const [arm, v] of Object.entries(entry.minMs ?? {})) {
+        if (broken(v)) push(where, "v8", arm, v);
+      }
+      for (const [arm, v] of Object.entries(entry.engines?.wasmtime?.minMs ?? {})) {
+        if (broken(v)) push(where, "wasmtime", arm, v);
+      }
+      if (entry.rustV8MinMs !== undefined && broken(entry.rustV8MinMs)) {
+        push(where, "v8", "rust", entry.rustV8MinMs);
+      }
+    }
+  }
+  for (const [key, ref] of Object.entries(record.copyReferences ?? {})) {
+    if (ref.v8 !== undefined && broken(ref.v8)) push(key, "v8", "kernels", ref.v8);
+    if (ref.wt !== undefined && broken(ref.wt)) push(key, "wasmtime", "kernels", ref.wt);
+  }
+  for (const [name, entry] of Object.entries(record.consumers?.entries ?? {})) {
+    for (const [arm, v] of Object.entries(entry.minMs ?? {})) {
+      if (broken(v)) push(`consumers/${name}`, "v8", arm, v);
+    }
+    for (const [arm, v] of Object.entries(entry.wasmtime?.minMs ?? {})) {
+      if (broken(v)) push(`consumers/${name}`, "wasmtime", arm, v);
+    }
+  }
+  for (const [name, shape] of Object.entries(record.shapes ?? {})) {
+    for (const engine of ["v8", "wasmtime"]) {
+      for (const [arm, v] of Object.entries(shape[engine]?.minMs ?? {})) {
+        if (broken(v)) push(`shapes/${name}`, engine, arm, v);
+      }
+    }
+  }
+  for (const [name, entry] of Object.entries(record.boundary?.sizes ?? {})) {
+    for (const [arm, v] of Object.entries(entry.arms ?? {})) {
+      if (broken(v)) push(`boundary/${name}`, "v8", arm, v);
+    }
+  }
+  return findings;
 }
 
 /**

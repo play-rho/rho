@@ -4,7 +4,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as osMod from "node:os";
-import { classifyGaps, gapDrift, unfiledFindings } from "../lab/numerics/gapfile.mjs";
+import { classifyGaps, gapDrift, unfiledFindings, brokenReadings } from "../lab/numerics/gapfile.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -624,6 +624,136 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
     delete remarksFixture.vecRemarks;
     const boundFiled = classifyGaps(remarksFixture, { row: "kernels/cmath.magnitudeIntoC128-f64", floor: "parity", engine: "v8", sizeKey: "n=4096" });
     assert.deepEqual(boundFiled, ["param-bound-checks"], "the remarkless delta files the bounds class");
+  });
+});
+
+describe("numerics: the wall law (a reading that is not a positive finite number is a broken reading, never a data point)", () => {
+  // The clock seam's lesson, held at the record's own doors: the
+  // committed census's wasmtime legs once carried negative scalar walls
+  // (the clocked timestamp's unmasked low word sign-extended — the mask
+  // cure and its behavioral pins live in the clock-seam describe above),
+  // and the negative readings rode into the contract as dishonest
+  // ratios: a negative speedup reads as a huge one, a negative ceiling
+  // as a hold. The wall law refuses them at every door — deriveContract
+  // attaches the findings beside the unfiled misses and the take's exit
+  // law fails on them naming the row, engine, size, arm and reading;
+  // the gate's judge mode reds on a stored record carrying one; the
+  // verdict path names each in its output and counts it in the
+  // findings. A zero wall is equally broken: a wall of zero time
+  // measured nothing. The committed record reds the judge until the
+  // final matrix take re-measures its wasmtime legs healthy on the
+  // cured tree — that interim red is the honest state, and these pins
+  // hold the law on planted fixtures, not on the committed record.
+  const GATE = join(root, "lab", "numerics", "gate.mjs");
+  const WALL_ROW = "kernels/cmath.magnitudeIntoC128-f64";
+
+  /** A healthy one-row census fixture (positive walls on both engines;
+   * the v8 acceleration ratio holds, so the fixture's verdicts are
+   * green). */
+  function wallFixture() {
+    return {
+      schema: "rho-numerics/1",
+      record: "census",
+      baselines: { jsEngine: { version: "wall-law-pin" } },
+      rows: {
+        [WALL_ROW]: {
+          family: "complex",
+          module: "kernels/cmath",
+          op: "magnitudeIntoC128",
+          dtype: "f64",
+          class: "Accelerated",
+          floors: ["acceleration"],
+          sizes: {
+            "n=4096": {
+              sizeKey: "n=4096",
+              bulk: true,
+              leg: "both",
+              minMs: { kernels: 67.8179, scalar: 1535.7773, plain: 1741.354, js: 1069.1863 },
+              engines: { wasmtime: { minMs: { kernels: 50.876, scalar: 889.0 } } },
+            },
+          },
+        },
+      },
+      copyReferences: {},
+      contract: { table: {} },
+    };
+  }
+
+  it("a planted negative wall reds deriveContract's verdict path with the finding named", async () => {
+    const { deriveContract } = await import(new URL("../lab/numerics/numerics-run.mjs", import.meta.url).href);
+    const fixture = wallFixture();
+    fixture.rows[WALL_ROW].sizes["n=4096"].engines.wasmtime.minMs.scalar = -1725.031;
+    const regen = deriveContract(fixture, new Map());
+    const broken = regen.contract.brokenReadings;
+    assert.equal(broken.length, 1, "the planted wall is the one broken reading");
+    assert.match(broken[0], new RegExp(`${WALL_ROW.replace(/[/.]/g, "\\$&")}@n=4096`), "the finding names the row and the size");
+    assert.match(broken[0], /wasmtime arm scalar/, "the finding names the engine and the arm");
+    assert.match(broken[0], /-1725\.031/, "the finding names the reading itself");
+    assert.match(broken[0], /broken reading/, "the finding names the law");
+    // The same refusal at the pure law's own door.
+    assert.deepEqual(brokenReadings(fixture), regen.contract.brokenReadings, "the derivation and the law read the same findings");
+  });
+
+  it("a planted zero wall reds the same way (a wall of zero time measured nothing)", async () => {
+    const { deriveContract } = await import(new URL("../lab/numerics/numerics-run.mjs", import.meta.url).href);
+    const fixture = wallFixture();
+    fixture.rows[WALL_ROW].sizes["n=4096"].minMs.scalar = 0;
+    const regen = deriveContract(fixture, new Map());
+    const broken = regen.contract.brokenReadings;
+    assert.equal(broken.length, 1, "the planted zero is the one broken reading");
+    assert.match(broken[0], /v8 arm scalar/, "the finding names the engine and the arm");
+    assert.match(broken[0], /reads 0 /, "the finding names the zero");
+    // A NaN wall is the same breach class.
+    const nanFixture = wallFixture();
+    nanFixture.rows[WALL_ROW].sizes["n=4096"].engines.wasmtime.minMs.kernels = Number.NaN;
+    assert.match(deriveContract(nanFixture, new Map()).contract.brokenReadings[0], /reads NaN/, "a NaN wall is a broken reading");
+  });
+
+  it("the healthy path stays green — the law never fires on a measurement", async () => {
+    const { deriveContract } = await import(new URL("../lab/numerics/numerics-run.mjs", import.meta.url).href);
+    const regen = deriveContract(wallFixture(), new Map());
+    assert.deepEqual(regen.contract.brokenReadings, [], "the healthy walls ride clean");
+    assert.deepEqual(regen.contract.unfiledMisses, [], "the healthy fixture carries no finding at all");
+  });
+
+  it("the gate's judge mode reds on a stored negative wall; the verdict path names it", { timeout: 120_000 }, async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+    const { spawnSync } = await import("node:child_process");
+    const { tmpdir } = await import("node:os");
+    const brokenFixture = wallFixture();
+    brokenFixture.rows[WALL_ROW].sizes["n=4096"].engines.wasmtime.minMs.scalar = -1725.031;
+    const dir = mkdtempSync(join(tmpdir(), "wall-law-pin-"));
+    try {
+      const path = join(dir, "broken-census.json");
+      writeFileSync(path, JSON.stringify(brokenFixture));
+      // The judge mode: the stored negative is the one failure, named.
+      const judge = spawnSync(process.execPath, [GATE, "--record", path], { cwd: root, encoding: "utf8", timeout: 90_000 });
+      assert.equal(judge.status, 1, `the gate reds on the stored negative:\n${judge.stdout}\n${judge.stderr}`);
+      assert.match(judge.stderr, /GATE RED \(1\)/, "the wall finding is the gate's one failure");
+      assert.match(judge.stderr, /broken reading/, "the failure names the wall law");
+      assert.match(judge.stderr, new RegExp(`${WALL_ROW.replace(/[/.]/g, "\\$&")}@n=4096`), "the failure names the row and the size");
+      assert.match(judge.stderr, /wasmtime arm scalar/, "the failure names the engine and the arm");
+      assert.match(judge.stderr, /-1725\.031/, "the failure names the reading itself");
+      // The verdict path: the tally is the truth, and the broken
+      // reading names itself in the output and the findings count.
+      const verdict = spawnSync(process.execPath, [GATE, "--verdict", path], { cwd: root, encoding: "utf8", timeout: 90_000 });
+      assert.equal(verdict.status, 0, `the verdict exits 0 when the record judged (the tally is the truth):\n${verdict.stderr}`);
+      assert.match(
+        verdict.stdout,
+        new RegExp(`broken-reading ${WALL_ROW.replace(/[/.]/g, "\\$&")}@n=4096 wasmtime arm scalar: the wall reads -1725\\.031`),
+        "the verdict names the broken reading",
+      );
+      const tally = /findings=(\d+)/.exec(verdict.stdout);
+      assert.ok(tally && Number(tally[1]) >= 1, `the tally's findings count carries the broken reading:\n${verdict.stdout.slice(-300)}`);
+      // The healthy contrast: the same record with its wall measured
+      // rides the judge green.
+      const healthyPath = join(dir, "healthy-census.json");
+      writeFileSync(healthyPath, JSON.stringify(wallFixture()));
+      const healthy = spawnSync(process.execPath, [GATE, "--record", healthyPath], { cwd: root, encoding: "utf8", timeout: 90_000 });
+      assert.equal(healthy.status, 0, `the judge stays green on a healthy record:\n${healthy.stdout}\n${healthy.stderr}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
