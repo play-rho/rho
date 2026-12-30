@@ -226,7 +226,7 @@ export interface BailCensusEntry {
   bailReasons: Record<string, number>;
 }
 
-/** The substrate migration's census, keyed by the pass's stable name. A
+/** The conversion census, keyed by the pass's stable name. A
  * pass that stood down (the growth passes at the size level, the
  * vectorizer off the SIMD tier) records no entry; the none level records
  * no census at all. The conversion law the census serves: NO function

@@ -1587,8 +1587,7 @@ export function builtinMethodsOf(type: string): BuiltinTypeDoc | undefined {
  * One static-call form on a builtin type name: the constructor sugar
  * (`Type.new()`) and the primitive types' static functions
  * (`f64.fromBits(b)`, `string.fromBytes(b)`, …). The collection forms are
- * the language's only constructor spellings — the legacy bare aliases
- * (`array_new()` and friends) left the language, so a typed `Type.` offers
+ * the language's only constructor spellings, so a typed `Type.` offers
  * these forms everywhere.
  */
 export interface BuiltinConstructorSpec {

@@ -772,7 +772,7 @@ section's `mut self` law). Heap receivers (`string`,
   exactly what the `print` formatters produce — while float and `bool` pieces go
   through their string formatters as before.
 - Format specs: `"${expr:spec}"` — the string template's knob half — carries a compact grammar after the expression —
-  the same one colon that ends the body of every pre-0.1 program, read as a spec only
+  the same one colon that ends the body of every program, read as a spec only
   when it starts a valid one:
 
   | spec | applies to | meaning (std/fmt.Spec's law) |

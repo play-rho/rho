@@ -238,7 +238,13 @@ describe("readme-tables: no measured reading drops out of its owning table", () 
     for (const spec of PACKAGES) {
       const block = renderPackage(contract, record, spec);
       for (const id of ownedIds(spec)) {
-        assert.ok(block.includes(`| ${id} |`), `${spec.pkg}: its owned row ${id} renders in its block`);
+        // A row with no promise floor renders as its named bullet (no floor
+        // columns exist to table), not as a table row — either spelling is
+        // the row rendering in its home; neither means the row dropped.
+        assert.ok(
+          block.includes(`| ${id} |`) || block.includes(`\`${id}\``),
+          `${spec.pkg}: its owned row ${id} renders in its block`,
+        );
       }
       for (const other of PACKAGES) {
         if (other === spec) continue;
@@ -255,7 +261,7 @@ describe("readme-tables: no measured reading drops out of its owning table", () 
       assert.ok(block, `${spec.readme} carries a committed generated block`);
       for (const id of ownedIds(spec)) {
         assert.ok(
-          block.includes(`| ${id} |`),
+          block.includes(`| ${id} |`) || block.includes(`\`${id}\``),
           `${spec.readme}: its owned row ${id} is missing from the committed block — a family dropped from its owning README must red`,
         );
       }
