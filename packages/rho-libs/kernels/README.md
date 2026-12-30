@@ -138,6 +138,8 @@ The wasmtime leg is absent from this record (the wasmtime leg did not ride this 
 | kernels/gemm.matmulIntoF32-f32 | m=64,k=64,n=64 | 0.038x holds | v8 9.93x holds; wasmtime 40.1x holds | rustBand: 0.297x/1.5 holds | promise rows met |
 | kernels/gemm.matmulF32-f32 | m=64,k=64,n=64 | 0.048x holds | v8 8.98x holds; wasmtime 18.8x holds | n/a | promise rows met |
 
+- `kernels/gemm.matmulSharedF64-f64` — no promise floor: the range-parallel arms carry no design-record ratio floor (section 20 holds the thresholds and the bit-for-bit equality law instead) — the serial / copy-free / copying readings ride the row's sizes block
+- `kernels/gemm.matmulSharedF32-f32` — no promise floor: the range-parallel arms carry no design-record ratio floor (section 20 holds the thresholds and the bit-for-bit equality law instead) — the serial / copy-free / copying readings ride the row's sizes block
 #### `kernels/conv`
 
 | row | bulk size | features=[] vs JS TypedArray (V8; bar <= 1.10x) | accelerated vs its SIMD-off twin / the memory-copy bar (every engine measured) | other floors (worked to, reported; bar/reading) | verdict |
@@ -297,6 +299,9 @@ The wasmtime leg is absent from this record (the wasmtime leg did not ride this 
 | kernels/intvector.min-i32 | n=4096 | 0.642x holds | v8 0.309x holds; wasmtime 0.318x holds | n/a | promise rows met |
 | kernels/intvector.max-i32 | n=4096 | 0.647x holds | v8 0.320x holds; wasmtime 0.373x holds | n/a | promise rows met |
 | kernels/intvector.countEq-i32 | n=4096 | 0.454x holds | v8 0.297x holds; wasmtime 0.633x holds | n/a | promise rows met |
+
+- `kernels/reduce.sumSharedWorker-f64` — no promise floor: the range-parallel arms carry no design-record ratio floor (section 20 holds the thresholds and the bit-for-bit equality law instead) — the serial / copy-free / copying readings ride the row's sizes block
+- `kernels/reduce.sumSharedPooled-f64` — no promise floor: the range-parallel arms carry no design-record ratio floor (section 20 holds the thresholds and the bit-for-bit equality law instead) — the serial / copy-free / copying readings ride the row's sizes block
 
 ### the storage conversions
 

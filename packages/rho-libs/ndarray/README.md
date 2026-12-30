@@ -962,6 +962,7 @@ The wasmtime leg is absent from this record (the wasmtime leg did not ride this 
 | ndarray/numeric.sum-i64 | n=4096 | 0.054x holds | no reading | n/a | promise rows met |
 | ndarray/numeric.sort-f64 | n=4096 | 1.88x miss (param-bound-checks) | no reading | n/a | promise miss (parity 1.88x) |
 
+- `ndarray/numeric.axpyShared-f32` — no promise floor: the range-parallel arms carry no design-record ratio floor (section 20 holds the thresholds and the bit-for-bit equality law instead) — the serial / copy-free / copying readings ride the row's sizes block
 ### the dense linear algebra
 
 The census record carries no rows for this area — nothing is measured here, so nothing is claimed; the block regenerates with the rows when a census measures them.
