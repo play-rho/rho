@@ -262,22 +262,23 @@ export function renderPackage(contract, record, spec) {
       continue;
     }
     for (const [module, rows] of mods) {
-      // The pending rows (verdict "unmeasured" — the threads arms'
-      // shapes) render as named pending lines, never as empty tables:
-      // a row whose arms have not landed states exactly that.
-      const measured = rows.filter(([, r]) => r.verdict !== "unmeasured");
-      const pending = rows.filter(([, r]) => r.verdict === "unmeasured");
+      // The rows with no floor readings render as named lines, never as
+      // empty tables: an "unmeasured" row states its pending arms, a
+      // "no-promise" row (the section-20 range-parallel rows) states
+      // that it holds no ratio floor and where its readings ride.
+      const measured = rows.filter(([, r]) => r.verdict !== "unmeasured" && r.verdict !== "no-promise");
+      const pending = rows.filter(([, r]) => r.verdict === "unmeasured" || r.verdict === "no-promise");
       if (measured.length > 0) {
         lines.push(...moduleTable(module, measured));
       }
       for (const [id] of pending) {
         const src = record.rows?.[id] ?? {};
-        const measured = Object.keys(src.sizes ?? {}).length > 0;
+        const measuredSizes = Object.keys(src.sizes ?? {}).length > 0;
         const why = src.pendingArms
-          ?? (measured
+          ?? (measuredSizes
             ? "the range-parallel arms carry no design-record ratio floor (section 20 holds the thresholds and the bit-for-bit equality requirement instead) — the serial / copy-free / copying readings ride the row's sizes block"
             : "the row's arms have not landed");
-        lines.push(`- \`${id}\` — ${measured ? "no promise floor" : "pending"}: ${why}`);
+        lines.push(`- \`${id}\` — ${measuredSizes ? "no promise floor" : "pending"}: ${why}`);
       }
       if (measured.length === 0 && pending.length > 0) {
         lines.push("");

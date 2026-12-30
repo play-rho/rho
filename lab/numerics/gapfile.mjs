@@ -245,6 +245,44 @@ export function gapDrift(record) {
 }
 
 /**
+ * The mapping drift law over a stored record: the record's stored
+ * `contract.gapToRows` (the gap-to-rows index the generator builds beside
+ * the table) must equal the index re-derived from the table's own stored
+ * filings — the same `id:floor:engine:sizeKey` entries, under the same
+ * gap keys, in the generator's order. The filings themselves are held to
+ * the measurements by `gapDrift`; this check holds the stored index to
+ * the filings, so a hand-edited mapping (a class widened or narrowed, an
+ * entry dropped, a key renamed) is stale exactly as a hand-edited filing
+ * is. Returns one named failure per disagreed key — an empty array means
+ * the stored mapping is exactly the generated one.
+ */
+export function gapToRowsDrift(record) {
+  const failures = [];
+  const table = record.contract?.table;
+  if (!table) return failures;
+  const derived = {};
+  for (const [id, row] of Object.entries(table)) {
+    for (const [key, f] of Object.entries(row.floors ?? {})) {
+      for (const g of f.gaps ?? []) {
+        (derived[g] ??= []).push(`${id}:${key}`);
+      }
+    }
+  }
+  const stored = record.contract?.gapToRows ?? {};
+  const keys = [...new Set([...Object.keys(stored), ...Object.keys(derived)])].sort();
+  for (const g of keys) {
+    const a = JSON.stringify(stored[g] ?? []);
+    const b = JSON.stringify(derived[g] ?? []);
+    if (a !== b) {
+      failures.push(
+        `the stored gapToRows[${g}] (${a}) disagrees with the mapping the table's own filings generate (${b}) — the mapping is generated from the measurements, never hand-edited; re-derive it from the record's own readings`,
+      );
+    }
+  }
+  return failures;
+}
+
+/**
  * The exit law over a stored record: every promise floor whose verdict
  * misses (recomputed from the stored ratio against the catalog's bar —
  * never the stored verdict alone) and whose stored filing is empty. A
