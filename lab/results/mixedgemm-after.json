@@ -1,0 +1,2275 @@
+{
+  "schema": "rho-numerics/1",
+  "record": "census",
+  "supersedes": [
+    "lab/results/numerics-census.json (the 2026-12-29 landing take — its --sweep none named the small/medium sweep's absence; this take carries the full sweep and the rows the committed record predates: the reduction family and the threads-path rows)",
+    "lab/results/kernels.json (the kernels three-way V8 record)",
+    "lab/results/kernels-engines.json (the kernels three-way both-engines record)",
+    "lab/results/kernelsbytes.json, kernelsconv.json, kernelsgemm.json (the per-family records)",
+    "lab/results/ndarray.json (the ndarray convenience record)",
+    "lab/results/simd-library.json (the audio/dsp pair record)",
+    "lab/results/kernelcons.json, lab/results/nnmig.json (the two divergent consumer records)"
+  ],
+  "date": "2026-12-30",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpus": 12,
+    "cpu": "Apple M4 Pro"
+  },
+  "loadAverageAtStart": "7.13 8.74 7.43",
+  "method": "lab/numerics/numerics-run.mjs — the census: every row of the operation table (the whole public kernel + ndarray surface in the tree today, plus the FFT compute row) measured as: the library call under the default build (the accelerated arm), the SAME driver under features:[] (the SIMD-off twin; the arms are bit-identical by construction and the run proves it), the in-driver plain-loop twin of the same work, the hand-written JS TypedArray arm riding the same V8 rounds (fround at every f32 rounding step — the conservative exact spelling: it can only make the JS baseline harder to beat), and for the compute rows the Rust-to-wasm reference (its own module and flags under baselines.rust; both engines). One timed run = one main() call = the fixed fill + reps passes + one checksum line; the checksum is the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output, byte-identical across every arm, build and engine — and the cumulative rows (whose passes evolve their state across passes: the complex mac rows, the in-place decay, the defilter add) carry repsLocked so both engines' legs run the SAME rep count, the like-with-like clause the cross-engine law reads under. The threads-path rows take their own leg: each family's serial / shared copy-free / copying-pool triple (numeric-surface section 20) in one threads module over the shared arena — instantiated in-process against one shared WebAssembly.Memory with two worker threads, the arms riding the same interleaved calibrated rounds at one rep count, the checksums read from the region cells against the JS replica of the kernel's exact association and re-proven at the config's rep count; the copying fold's per-worker order is that leg's own stated checksum; the wasmtime leg cannot carry a shared memory (the engine matrix's threads row), so these rows' readings are V8-row facts and the entries say so. Sizes: the bulk shapes both engines (elementwise 4096; gemm 64^3; convolution 64^2; the FFT 4096 and 65536), the small/medium/tail sweep (8, 16, 64, 128, 1000, 2050, 4095) and the nonsquare/remainder shapes on the V8 leg for the family representatives (--sweep all widens to every row; the 2-D families' second bulk cube rides both engines); the threads rows ride their section 20 shapes on the V8 leg alone",
+  "methodNote": "the copy multiple's baseline is the copyInto/copy row's own kernels arm at the same size and engine (the same bytes moved); the contract below is GENERATED from the rows' readings — every miss on a promise floor carries the gaps the arm deltas and the vectorizer's own refusal remarks name, filed from the gap catalog, and a promise miss with no gap filed is recorded as the finding it is. Taken on tree f96e951a9459b932e04d68f78dbf58945db9a87f (the structured-SSA final pipeline — the schema carries no commit slot, so the method note names the tree; the harness's own header strings are the only edits beside it, none of them pipeline source)",
+  "laws": {
+    "timing": "calibrated interleaved min-of-rounds: warm-ups, then healthy rounds with the order rotated per round and one calibration reading between rounds; a round whose calibration ratio passes the 1.8 burst bar is named poisoned in the record while its samples still ride the min (a burst only ever inflates a side's wall). The wasmtime leg runs the same round structure over clocked in-module runs (the module reads the WASI preview1 monotonic clock around its rep loop and prints ms= ahead of the checksum), one spawned process per round",
+    "ratioForm": "a floor is judged by the ratio of the arms measured in the same process and the same rounds (V8) or the same clocked-spawn protocol (wasmtime), never by an absolute wall: a uniformly slowed machine moves both sides alike. Only within-record ratios are claims; every absolute wall is provisional under its load and the record carries the load average and the per-round calibration ratios beside the numbers",
+    "exactness": "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds — a divergence is a bug, not a rounding story — and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run. The cross-engine comparison reads like with like: a pass whose state evolves cumulatively (an accumulate or an in-place decay) makes the last pass's output a function of the rep count, so such rows carry repsLocked and their legs run the SAME rep count on both engines — a rep-count mismatch between the legs is a protocol artifact, never an engine divergence"
+  },
+  "floors": {
+    "parity": {
+      "value": 1.1,
+      "promise": true
+    },
+    "acceleration": {
+      "value": 2.5,
+      "promise": true,
+      "higherIsBetter": true
+    },
+    "memoryBound": {
+      "value": 1.5,
+      "promise": true
+    },
+    "rustBand": {
+      "value": 1.5,
+      "promise": false
+    },
+    "smallArray": {
+      "value": 3,
+      "promise": false
+    },
+    "mixedFraction": {
+      "value": 0.75,
+      "promise": false
+    },
+    "storageConversion": {
+      "value": 2,
+      "promise": false
+    }
+  },
+  "gapCatalog": {
+    "wrapper-chain": {
+      "law": "the library call's own overhead (the wrapper's shape checks, the boxed Result the *Into spelling answers, the moved-argument drop chain, a core call the inliner declined) is the measured cost — the row's library arm reads above its in-driver plain-loop twin of the same work on the same build",
+      "applies": "rows whose rho arms read above the plain-loop twin while the plain twin itself meets its baseline"
+    },
+    "field-path-access": {
+      "law": "an element access whose receiver is a struct field path inside a hot loop costs the measured multiple of the same access through a local binding of the array (the reference record measures the multiple) — the row's spelling (or the library internals it calls) indexes through field paths",
+      "applies": "high-level dense-array rows and consumer rows whose walks index through a field path"
+    },
+    "mono-trait-call": {
+      "law": "a per-element call through a monomized trait method with array arguments costs the measured multiple of direct access even with the arrays bound to locals (the reference record measures the multiple) — the row's spelling routes its element traffic through such calls",
+      "applies": "closure map/zipMap rows and generic-spine rows whose per-element work rides trait-method calls"
+    },
+    "param-bound-checks": {
+      "law": "a loop whose bound is a parameter keeps its per-element bounds checks where the elision law recognizes only a length-shaped bound — the row's walk is parameter-bounded",
+      "applies": "rows whose rho arms miss with the plain loop also missing and the walk bound a parameter names"
+    },
+    "vectorizer-refusal": {
+      "law": "the loop vectorizer refuses every shape through a handle (bound is not a length, body shape, unsupported call) — an Accelerated row whose SIMD arm reads at its scalar twin shows the walk did not widen",
+      "applies": "Accelerated rows whose simd/scalar reading sits at parity"
+    },
+    "host-boundary-copy": {
+      "law": "arrays cross the host boundary by copy today; a consumer that feeds a kernel from host-owned TypedArray bytes pays the crossing the view path would not",
+      "applies": "the boundary record's copy-vs-view rows and any row measured across the boundary"
+    }
+  },
+  "baselines": {
+    "compiler": "@play-rho/compiler workspace",
+    "jsEngine": {
+      "name": "V8 (Node)",
+      "version": "v26.15.0",
+      "flags": "default (no V8 flags; tier-up on; one instance per arm held across every timed call)"
+    },
+    "wasmtime": {
+      "version": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)",
+      "flags": "wasmtime run (the clocked protocol: the module reads the WASI preview1 monotonic clock around its rep loop and prints ms= ahead of the checksum; the process spawn never enters the reading)"
+    },
+    "rust": {
+      "present": false,
+      "reason": "--skip-rust"
+    },
+    "sizes": "per row: the bulk set on both engines (elementwise 4096 and the 2050 tail; matmul 64^3 and 128^3; convolution 64^2 and 128^2; the FFT 4096 and 65536), the small/medium sweep (8, 16, 64, 128, 1000) and the 4095 tail on the V8 leg for the family representatives; the sub-4096 wasmtime rows are skipped as spawn-dominated and say so; the threads-path rows ride their section 20 shapes on the V8 leg alone (a plain wasmtime refuses a shared memory at instantiate — the engine matrix's threads row)",
+    "exactness": "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds — a divergence is a bug, not a rounding story — and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run. The cross-engine comparison reads like with like: a pass whose state evolves cumulatively (an accumulate or an in-place decay) makes the last pass's output a function of the rep count, so such rows carry repsLocked and their legs run the SAME rep count on both engines — a rep-count mismatch between the legs is a protocol artifact, never an engine divergence"
+  },
+  "rows": {
+    "kernels/gemm.matmulInto-f64": {
+      "family": "gemm",
+      "module": "kernels/gemm",
+      "op": "matmulInto",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": "compute",
+      "floors": [
+        "parity",
+        "acceleration",
+        "rustBand"
+      ],
+      "sizes": {
+        "m=64,k=64,n=64": {
+          "shape": {
+            "m": 64,
+            "k": 64,
+            "n": 64,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "m=64,k=64,n=64",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 240,
+              "minMs": {
+                "kernels": 6.12,
+                "scalar": 41.942
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 6.541416,
+                    "scalar": 42.156292
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 41.941833,
+                    "kernels": 6.119583
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 8,
+          "checksum": "ck=4611686018427387904",
+          "minMs": {
+            "kernels": 0.2566,
+            "scalar": 0.9159,
+            "plain": 0.7959,
+            "js": 1.4526
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 1.0068750000000364,
+                "plain": 0.8037500000000364,
+                "js": 1.4909170000000813,
+                "kernels": 0.34045900000000984
+              },
+              "cal": 1.03,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.7959169999999176,
+                "js": 2.198750000000018,
+                "kernels": 0.27070899999989706,
+                "scalar": 0.9158749999999145
+              },
+              "cal": 1.112,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 1.4525830000000042,
+                "kernels": 0.25662499999998545,
+                "scalar": 1.1447920000000522,
+                "plain": 0.8054160000001502
+              },
+              "cal": 1.011,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.03,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.112,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.011,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 240
+        }
+      }
+    },
+    "kernels/gemm.matmul-f64": {
+      "family": "gemm",
+      "module": "kernels/gemm",
+      "op": "matmul",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": "compute",
+      "floors": [
+        "parity",
+        "acceleration",
+        "rustBand"
+      ],
+      "sizes": {
+        "m=64,k=64,n=64": {
+          "shape": {
+            "m": 64,
+            "k": 64,
+            "n": 64,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "m=64,k=64,n=64",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 240,
+              "minMs": {
+                "kernels": 6.719,
+                "scalar": 45.66
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 6.719334,
+                    "scalar": 46.055667
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 45.660375,
+                    "kernels": 6.818291
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 8,
+          "checksum": "ck=4611686018427387904",
+          "minMs": {
+            "kernels": 0.2633,
+            "scalar": 0.8615,
+            "plain": 0.7577,
+            "js": 1.5275
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.9521669999999176,
+                "plain": 0.7577080000000933,
+                "js": 1.7115839999999025,
+                "kernels": 0.3160000000000309
+              },
+              "cal": 1.059,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.78125,
+                "js": 1.946875000000091,
+                "kernels": 0.26333299999987503,
+                "scalar": 0.8615410000002157
+              },
+              "cal": 1.028,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 1.5274580000000242,
+                "kernels": 0.28341599999976097,
+                "scalar": 0.9149579999998423,
+                "plain": 0.8158330000001115
+              },
+              "cal": 1.027,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.059,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.028,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.027,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 240
+        }
+      }
+    },
+    "kernels/gemm.matmulIntoF32-f32": {
+      "family": "gemm",
+      "module": "kernels/gemm",
+      "op": "matmulIntoF32",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": "compute",
+      "floors": [
+        "parity",
+        "acceleration",
+        "rustBand"
+      ],
+      "sizes": {
+        "m=64,k=64,n=64": {
+          "shape": {
+            "m": 64,
+            "k": 64,
+            "n": 64,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "m=64,k=64,n=64",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 240,
+              "minMs": {
+                "kernels": 4.873,
+                "scalar": 37.506
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 4.8735,
+                    "scalar": 37.506209
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 40.385167,
+                    "kernels": 5.035792
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 8,
+          "checksum": "ck=4544075399168",
+          "minMs": {
+            "kernels": 0.202,
+            "scalar": 0.8569,
+            "plain": 0.4463,
+            "js": 25.5019
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.9335000000000946,
+                "plain": 0.6868329999997513,
+                "js": 25.501916000000165,
+                "kernels": 0.25758300000006784
+              },
+              "cal": 1.05,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.45699999999987995,
+                "js": 27.539124999999785,
+                "kernels": 0.23479199999974298,
+                "scalar": 0.9934579999999187
+              },
+              "cal": 1.088,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 25.54012499999999,
+                "kernels": 0.20204199999989214,
+                "scalar": 0.8568750000004002,
+                "plain": 0.44629200000008495
+              },
+              "cal": 1.06,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.05,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.088,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.06,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 240
+        },
+        "m=128,k=128,n=128": {
+          "shape": {
+            "m": 128,
+            "k": 128,
+            "n": 128,
+            "leg": "both"
+          },
+          "sizeKey": "m=128,k=128,n=128",
+          "bulk": false,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 30,
+              "minMs": {
+                "kernels": 4.299,
+                "scalar": 36.057
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 4.298583,
+                    "scalar": 36.634625
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 36.057417,
+                    "kernels": 4.550792
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 3,
+          "checksum": "ck=18313740550144",
+          "minMs": {
+            "kernels": 0.4842,
+            "scalar": 2.4309,
+            "plain": 1.2265,
+            "js": 73.519
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 2.4308750000000146,
+                "plain": 1.226542000000336,
+                "js": 73.5190419999999,
+                "kernels": 0.5348750000002838
+              },
+              "cal": 1.063,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 1.2273340000001554,
+                "js": 76.2054160000007,
+                "kernels": 0.4842499999995198,
+                "scalar": 2.4356669999997393
+              },
+              "cal": 1.086,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 78.78054200000042,
+                "kernels": 0.5342499999997017,
+                "scalar": 2.595582999999351,
+                "plain": 1.2620409999999538
+              },
+              "cal": 1.109,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.063,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.086,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.109,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 30
+        },
+        "m=100,k=64,n=96": {
+          "shape": {
+            "m": 100,
+            "k": 64,
+            "n": 96,
+            "nonsquare": true,
+            "leg": "v8"
+          },
+          "sizeKey": "m=100,k=64,n=96",
+          "bulk": false,
+          "leg": "v8",
+          "engines": {},
+          "reps": 8,
+          "checksum": "ck=10650176716800",
+          "minMs": {
+            "kernels": 0.438,
+            "scalar": 2.1743,
+            "plain": 1.035,
+            "js": 86.372
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 2.174290999999357,
+                "plain": 1.069499999999607,
+                "js": 124.84150000000045,
+                "kernels": 0.4380409999994299
+              },
+              "cal": 1.331,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 1.034958000000188,
+                "js": 86.37204199999996,
+                "kernels": 0.5842500000007931,
+                "scalar": 2.6737920000005033
+              },
+              "cal": 1.395,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 90.72533300000032,
+                "kernels": 0.6685420000003433,
+                "scalar": 2.4978330000003552,
+                "plain": 1.0767500000001746
+              },
+              "cal": 1.531,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.331,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.395,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.531,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ]
+        },
+        "m=33,k=17,n=9": {
+          "shape": {
+            "m": 33,
+            "k": 17,
+            "n": 9,
+            "remainder": true,
+            "leg": "v8"
+          },
+          "sizeKey": "m=33,k=17,n=9",
+          "bulk": false,
+          "leg": "v8",
+          "engines": {},
+          "reps": 8,
+          "checksum": "ck=324701650944",
+          "minMs": {
+            "kernels": 0.0459,
+            "scalar": 0.0445,
+            "plain": 0.0283,
+            "js": 0.5991
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.06916700000056153,
+                "plain": 0.03541700000005221,
+                "js": 0.6241669999999431,
+                "kernels": 0.06829100000049948
+              },
+              "cal": 1.37,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.051749999999628926,
+                "js": 0.6066250000003492,
+                "kernels": 0.045917000000372354,
+                "scalar": 0.044499999999970896
+              },
+              "cal": 1.318,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.5990840000004027,
+                "kernels": 0.05941700000039418,
+                "scalar": 0.044457999999394815,
+                "plain": 0.02829100000053586
+              },
+              "cal": 1.309,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.37,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.318,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.309,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ]
+        },
+        "m=8,k=8,n=8": {
+          "shape": {
+            "m": 8,
+            "k": 8,
+            "n": 8,
+            "leg": "v8"
+          },
+          "sizeKey": "m=8,k=8,n=8",
+          "bulk": false,
+          "leg": "v8",
+          "engines": {},
+          "reps": 8,
+          "checksum": "ck=69390565376",
+          "minMs": {
+            "kernels": 0.021,
+            "scalar": 0.0309,
+            "plain": 0.0158,
+            "js": 0.07
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.04345900000043912,
+                "plain": 0.023083000000042375,
+                "js": 0.07141600000068138,
+                "kernels": 0.020999999998821295
+              },
+              "cal": 1.332,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.03258300000015879,
+                "js": 0.0724579999987327,
+                "kernels": 0.02104200000030687,
+                "scalar": 0.03087499999855936
+              },
+              "cal": 1.328,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.06999999999970896,
+                "kernels": 0.03487499999937427,
+                "scalar": 0.04183300000113377,
+                "plain": 0.015833999999813386
+              },
+              "cal": 1.338,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.332,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.328,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.338,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ]
+        }
+      }
+    },
+    "kernels/gemm.matmulF32-f32": {
+      "family": "gemm",
+      "module": "kernels/gemm",
+      "op": "matmulF32",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": "compute",
+      "floors": [
+        "parity",
+        "acceleration",
+        "rustBand"
+      ],
+      "sizes": {
+        "m=64,k=64,n=64": {
+          "shape": {
+            "m": 64,
+            "k": 64,
+            "n": 64,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "m=64,k=64,n=64",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 240,
+              "minMs": {
+                "kernels": 5.219,
+                "scalar": 35.61
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 6.901583,
+                    "scalar": 37.9235
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 35.610333,
+                    "kernels": 5.219417
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 8,
+          "checksum": "ck=4544075399168",
+          "minMs": {
+            "kernels": 0.2228,
+            "scalar": 0.9399,
+            "plain": 0.4792,
+            "js": 34.6381
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 2.2332919999989826,
+                "plain": 0.4850000000005821,
+                "js": 36.6762920000001,
+                "kernels": 0.3189589999983582
+              },
+              "cal": 1.251,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.4973339999996824,
+                "js": 38.13029199999983,
+                "kernels": 0.23925000000053842,
+                "scalar": 0.9879580000015267
+              },
+              "cal": 1.382,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 51.667874999999185,
+                "kernels": 0.23175000000082946,
+                "scalar": 0.945332999999664,
+                "plain": 0.4792089999991731
+              },
+              "cal": 2.05,
+              "counted": false
+            },
+            {
+              "ms": {
+                "kernels": 0.22279100000014296,
+                "scalar": 0.9399159999993572,
+                "plain": 0.4807909999999538,
+                "js": 34.63812499999949
+              },
+              "cal": 1.259,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 4,
+          "calibrationRatios": [
+            {
+              "ratio": 1.251,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.382,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 2.05,
+              "verdict": "poisoned",
+              "counted": false
+            },
+            {
+              "ratio": 1.259,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 240
+        }
+      }
+    },
+    "kernels/mixed.gemmF16-f16": {
+      "family": "mixed",
+      "module": "kernels/mixed",
+      "op": "gemmF16",
+      "dtype": "f16",
+      "class": "Accelerated",
+      "bound": "compute",
+      "floors": [
+        "parity",
+        "acceleration",
+        "mixedFraction"
+      ],
+      "note": "the mixed-precision f16 GEMM: f32 accumulation from the narrow operands, narrow storage back; the mixed-precision fraction's baseline is the same-shape f32 gemm kernel (kernels/gemm.matmulIntoF32), joined in the contract; the design record's compute-heavy Rust band has no like-for-like reference in the numerics crate this wave, stated per row",
+      "sizes": {
+        "m=64,k=64,n=64": {
+          "shape": {
+            "m": 64,
+            "k": 64,
+            "n": 64,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "m=64,k=64,n=64",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 240,
+              "minMs": {
+                "kernels": 8.84,
+                "scalar": 50.145
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 9.215042,
+                    "scalar": 50.465625
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 50.145041,
+                    "kernels": 8.839542
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 8,
+          "checksum": "ck=84934656",
+          "minMs": {
+            "kernels": 0.3448,
+            "scalar": 1.0732,
+            "plain": 0.6839,
+            "js": 1.2771
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 1.197667000000365,
+                "plain": 0.7249579999988782,
+                "js": 20.133042000001296,
+                "kernels": 0.5194169999995211
+              },
+              "cal": 1.074,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.6838749999988067,
+                "js": 1.303790999998455,
+                "kernels": 0.49412500000107684,
+                "scalar": 1.0817910000005213
+              },
+              "cal": 1.06,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 1.2771250000005239,
+                "kernels": 0.3447919999998703,
+                "scalar": 1.0731660000001284,
+                "plain": 0.7383330000011483
+              },
+              "cal": 1.051,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.074,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.06,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.051,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 240
+        }
+      }
+    },
+    "kernels/mixed.gemmBf16-bf16": {
+      "family": "mixed",
+      "module": "kernels/mixed",
+      "op": "gemmBf16",
+      "dtype": "bf16",
+      "class": "Accelerated",
+      "bound": "compute",
+      "floors": [
+        "parity",
+        "acceleration",
+        "mixedFraction"
+      ],
+      "note": "the mixed-precision bf16 GEMM: f32 accumulation from the narrow operands, narrow storage back; the mixed-precision fraction's baseline is the same-shape f32 gemm kernel (kernels/gemm.matmulIntoF32), joined in the contract; the design record's compute-heavy Rust band has no like-for-like reference in the numerics crate this wave, stated per row",
+      "sizes": {
+        "m=64,k=64,n=64": {
+          "shape": {
+            "m": 64,
+            "k": 64,
+            "n": 64,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "m=64,k=64,n=64",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 240,
+              "minMs": {
+                "kernels": 8.234,
+                "scalar": 50.6
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 10.864042,
+                    "scalar": 50.600125
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 51.095959,
+                    "kernels": 8.233583
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 8,
+          "checksum": "ck=69337088",
+          "minMs": {
+            "kernels": 0.4027,
+            "scalar": 1.0155,
+            "plain": 0.7095,
+            "js": 2.5954
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 1.0155410000006668,
+                "plain": 0.709499999999025,
+                "js": 25.013957999999548,
+                "kernels": 0.5789590000003955
+              },
+              "cal": 1.139,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.7394580000000133,
+                "js": 2.5954170000004524,
+                "kernels": 0.47612499999922875,
+                "scalar": 1.0480420000003505
+              },
+              "cal": 1.246,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 3.621499999999287,
+                "kernels": 0.40270799999962037,
+                "scalar": 1.1002499999995052,
+                "plain": 0.7574590000003809
+              },
+              "cal": 1.219,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.139,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.246,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.219,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 240
+        }
+      }
+    },
+    "kernels/mixed.gemmF8e4m3-f8e4m3": {
+      "family": "mixed",
+      "module": "kernels/mixed",
+      "op": "gemmF8e4m3",
+      "dtype": "f8e4m3",
+      "class": "Accelerated",
+      "bound": "compute",
+      "floors": [
+        "parity",
+        "acceleration",
+        "mixedFraction"
+      ],
+      "note": "the mixed-precision f8e4m3 GEMM: f32 accumulation from the narrow operands, narrow storage back; the mixed-precision fraction's baseline is the same-shape f32 gemm kernel (kernels/gemm.matmulIntoF32), joined in the contract; the design record's compute-heavy Rust band has no like-for-like reference in the numerics crate this wave, stated per row",
+      "sizes": {
+        "m=64,k=64,n=64": {
+          "shape": {
+            "m": 64,
+            "k": 64,
+            "n": 64,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "m=64,k=64,n=64",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 240,
+              "minMs": {
+                "kernels": 9.561,
+                "scalar": 53.208
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 9.560833,
+                    "scalar": 54.9765
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 53.208042,
+                    "kernels": 9.86
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 8,
+          "checksum": "ck=401408",
+          "minMs": {
+            "kernels": 0.3495,
+            "scalar": 1.1629,
+            "plain": 0.7192,
+            "js": 2.4391
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 1.2804999999971187,
+                "plain": 0.8918340000018361,
+                "js": 2.936666999998124,
+                "kernels": 0.4181250000001455
+              },
+              "cal": 1.19,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.8151670000006561,
+                "js": 2.8263330000008864,
+                "kernels": 0.3851250000006985,
+                "scalar": 1.225083999997878
+              },
+              "cal": 1.095,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 2.439125000000786,
+                "kernels": 0.34945800000059535,
+                "scalar": 1.162916999997833,
+                "plain": 0.7191659999989497
+              },
+              "cal": 1.106,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.19,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.095,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.106,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 240
+        }
+      }
+    },
+    "kernels/mixed.gemmF8e5m2-f8e5m2": {
+      "family": "mixed",
+      "module": "kernels/mixed",
+      "op": "gemmF8e5m2",
+      "dtype": "f8e5m2",
+      "class": "Accelerated",
+      "bound": "compute",
+      "floors": [
+        "parity",
+        "acceleration",
+        "mixedFraction"
+      ],
+      "note": "the mixed-precision f8e5m2 GEMM: f32 accumulation from the narrow operands, narrow storage back; the mixed-precision fraction's baseline is the same-shape f32 gemm kernel (kernels/gemm.matmulIntoF32), joined in the contract; the design record's compute-heavy Rust band has no like-for-like reference in the numerics crate this wave, stated per row",
+      "sizes": {
+        "m=64,k=64,n=64": {
+          "shape": {
+            "m": 64,
+            "k": 64,
+            "n": 64,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "m=64,k=64,n=64",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 240,
+              "minMs": {
+                "kernels": 9.57,
+                "scalar": 52.258
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 9.570458,
+                    "scalar": 52.9785
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 52.258,
+                    "kernels": 9.868375
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 8,
+          "checksum": "ck=331776",
+          "minMs": {
+            "kernels": 0.3827,
+            "scalar": 1.1907,
+            "plain": 0.8265,
+            "js": 2.4843
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 1.3368750000008731,
+                "plain": 0.8264579999995476,
+                "js": 3.396499999998923,
+                "kernels": 0.39858299999832525
+              },
+              "cal": 1.211,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.8563749999993888,
+                "js": 2.4843330000003334,
+                "kernels": 0.38266699999803677,
+                "scalar": 1.190667000002577
+              },
+              "cal": 1.199,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 2.4943750000020373,
+                "kernels": 0.459458999997878,
+                "scalar": 1.5592089999991003,
+                "plain": 0.8429170000017621
+              },
+              "cal": 1.19,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.211,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.199,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.19,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 240
+        }
+      }
+    },
+    "kernels/mixed.gemmI8-i8": {
+      "family": "mixed",
+      "module": "kernels/mixed",
+      "op": "gemmI8",
+      "dtype": "i8",
+      "class": "Scalar",
+      "bound": "compute",
+      "floors": [
+        "parity",
+        "mixedFraction"
+      ],
+      "note": "the mixed-precision i8 GEMM: f32 accumulation from the narrow operands, narrow storage back; the mixed-precision fraction's baseline is the same-shape f32 gemm kernel (kernels/gemm.matmulIntoF32), joined in the contract; the design record's compute-heavy Rust band has no like-for-like reference in the numerics crate this wave, stated per row",
+      "sizes": {
+        "m=64,k=64,n=64": {
+          "shape": {
+            "m": 64,
+            "k": 64,
+            "n": 64,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "m=64,k=64,n=64",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 240,
+              "minMs": {
+                "kernels": 47.87,
+                "scalar": 46.975
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 49.50475,
+                    "scalar": 47.019042
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 46.975125,
+                    "kernels": 47.870125
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 8,
+          "checksum": "ck=262144",
+          "minMs": {
+            "kernels": 1.3136,
+            "scalar": 1.2644,
+            "plain": 1.9182,
+            "js": 4.4425
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 1.443542000000889,
+                "plain": 1.918166999999812,
+                "js": 4.442541000000347,
+                "kernels": 1.949416999999812
+              },
+              "cal": 1.345,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 1.9281250000021828,
+                "js": 38.24487500000032,
+                "kernels": 1.313583999999537,
+                "scalar": 1.2643749999988358
+              },
+              "cal": 1.271,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 39.677999999999884,
+                "kernels": 1.4412090000005264,
+                "scalar": 1.4060420000023441,
+                "plain": 2.365582999998878
+              },
+              "cal": 1.305,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.345,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.271,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.305,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 240
+        }
+      }
+    },
+    "kernels/mixed.gemmI16-i16": {
+      "family": "mixed",
+      "module": "kernels/mixed",
+      "op": "gemmI16",
+      "dtype": "i16",
+      "class": "Scalar",
+      "bound": "compute",
+      "floors": [
+        "parity",
+        "mixedFraction"
+      ],
+      "note": "the mixed-precision i16 GEMM: f32 accumulation from the narrow operands, narrow storage back (the i16 cells ride the packed little-endian byte buffers the SmallInt law spells); the mixed-precision fraction's baseline is the same-shape f32 gemm kernel (kernels/gemm.matmulIntoF32), joined in the contract; the design record's compute-heavy Rust band has no like-for-like reference in the numerics crate this wave, stated per row",
+      "sizes": {
+        "m=64,k=64,n=64": {
+          "shape": {
+            "m": 64,
+            "k": 64,
+            "n": 64,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "m=64,k=64,n=64",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 240,
+              "minMs": {
+                "kernels": 48.706,
+                "scalar": 51.709
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 49.402625,
+                    "scalar": 51.709416
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 52.189834,
+                    "kernels": 48.705584
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 8,
+          "checksum": "ck=798720",
+          "minMs": {
+            "kernels": 1.29,
+            "scalar": 1.2725,
+            "plain": 3.1673,
+            "js": 29.8385
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 1.3473750000011933,
+                "plain": 3.597875000003114,
+                "js": 29.83850000000166,
+                "kernels": 1.6923329999990528
+              },
+              "cal": 1.192,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 3.2887920000030135,
+                "js": 30.343791999999667,
+                "kernels": 1.3480840000011085,
+                "scalar": 1.3348750000004657
+              },
+              "cal": 1.188,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 30.854624999999942,
+                "kernels": 1.2900420000005397,
+                "scalar": 1.2724999999991269,
+                "plain": 3.1672919999982696
+              },
+              "cal": 1.146,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.192,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.188,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.146,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 240
+        }
+      }
+    },
+    "kernels/gemm.matmulSharedF64-f64": {
+      "family": "threads",
+      "module": "kernels/gemm",
+      "op": "matmulSharedF64",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": null,
+      "floors": [],
+      "pendingTake": "the census leg's wiring (lab/numerics/threads-leg.mjs) landed with the threads lane; the committed record predates the rows' measured form — the final matrix take carries them",
+      "note": "the matmul arm's f64 shared GEMM (matmulSharedRowsF64 is the row-split variant beside it; matmulSharedThreshold the threshold query)",
+      "sizes": {
+        "m=48,k=64,n=48": {
+          "shape": {
+            "m": 48,
+            "k": 64,
+            "n": 48
+          },
+          "sizeKey": "m=48,k=64,n=48",
+          "bulk": true,
+          "leg": "v8",
+          "workload": "gemm",
+          "workers": 2,
+          "thresholdCells": 2304,
+          "thresholdQuery": "kernels/gemm.matmulSharedThreshold",
+          "engines": {},
+          "engineNote": "V8 only — a plain wasmtime refuses a shared memory at instantiate (docs/engine-matrix.md's threads row); the threads tier's readings are V8-row facts",
+          "reps": 40,
+          "checksum": "ck=1958949412938666924",
+          "equality": {
+            "serialPooled": true,
+            "copying": "same",
+            "replica": true,
+            "refillAtReps": true
+          },
+          "publication": {
+            "serial": -1,
+            "shared": 2
+          },
+          "minMs": {
+            "serial": 0.051,
+            "shared": 0.0384,
+            "copying": 0.4056
+          },
+          "ratios": {
+            "sharedVsSerial": 0.7529,
+            "copyingVsSerial": 7.9529,
+            "sharedVsCopying": 0.0947
+          },
+          "rounds": [
+            {
+              "ms": {
+                "shared": 0.0427,
+                "copying": 0.4201,
+                "serial": 0.0517
+              },
+              "cal": 1.039,
+              "counted": true
+            },
+            {
+              "ms": {
+                "copying": 0.4086,
+                "serial": 0.0519,
+                "shared": 0.0394
+              },
+              "cal": 1.03,
+              "counted": true
+            },
+            {
+              "ms": {
+                "serial": 0.051,
+                "shared": 0.0384,
+                "copying": 0.4056
+              },
+              "cal": 1.043,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.039,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.03,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.043,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "method": "the serial / shared copy-free / copying-pool triple of numeric-surface section 20, one threads module per family (the mode-cell shape), instantiated in-process against one shared WebAssembly.Memory with two worker threads (the CLI pool's shape in miniature); the arms ride the same interleaved calibrated rounds in that one process at one rep count; the checksums read from the region cells against the JS replica of the kernel's exact association, and re-proven at the config's rep count after the timed rounds"
+        }
+      }
+    },
+    "kernels/gemm.matmulSharedF32-f32": {
+      "family": "threads",
+      "module": "kernels/gemm",
+      "op": "matmulSharedF32",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": null,
+      "floors": [],
+      "pendingTake": "the census leg's wiring (lab/numerics/threads-leg.mjs) landed with the threads lane; the committed record predates the rows' measured form — the final matrix take carries them",
+      "note": "the matmul arm's f32 shared GEMM (matmulSharedRowsF32 is the row-split variant beside it)",
+      "sizes": {
+        "m=48,k=64,n=48": {
+          "shape": {
+            "m": 48,
+            "k": 64,
+            "n": 48
+          },
+          "sizeKey": "m=48,k=64,n=48",
+          "bulk": true,
+          "leg": "v8",
+          "workload": "gemm",
+          "workers": 2,
+          "thresholdCells": 2304,
+          "thresholdQuery": "kernels/gemm.matmulSharedThreshold",
+          "engines": {},
+          "engineNote": "V8 only — a plain wasmtime refuses a shared memory at instantiate (docs/engine-matrix.md's threads row); the threads tier's readings are V8-row facts",
+          "reps": 40,
+          "checksum": "ck=2526942113879",
+          "equality": {
+            "serialPooled": true,
+            "copying": "same",
+            "replica": true,
+            "refillAtReps": true
+          },
+          "publication": {
+            "serial": -1,
+            "shared": 2
+          },
+          "minMs": {
+            "serial": 0.0509,
+            "shared": 0.0347,
+            "copying": 0.4131
+          },
+          "ratios": {
+            "sharedVsSerial": 0.6817,
+            "copyingVsSerial": 8.1159,
+            "sharedVsCopying": 0.084
+          },
+          "rounds": [
+            {
+              "ms": {
+                "shared": 0.0347,
+                "copying": 0.4245,
+                "serial": 0.0549
+              },
+              "cal": 1.027,
+              "counted": true
+            },
+            {
+              "ms": {
+                "copying": 0.4131,
+                "serial": 0.052,
+                "shared": 0.036
+              },
+              "cal": 1.03,
+              "counted": true
+            },
+            {
+              "ms": {
+                "serial": 0.0509,
+                "shared": 0.0613,
+                "copying": 0.4183
+              },
+              "cal": 1.043,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.027,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.03,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.043,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "method": "the serial / shared copy-free / copying-pool triple of numeric-surface section 20, one threads module per family (the mode-cell shape), instantiated in-process against one shared WebAssembly.Memory with two worker threads (the CLI pool's shape in miniature); the arms ride the same interleaved calibrated rounds in that one process at one rep count; the checksums read from the region cells against the JS replica of the kernel's exact association, and re-proven at the config's rep count after the timed rounds"
+        }
+      }
+    }
+  },
+  "copyReferences": {},
+  "contract": {
+    "table": {
+      "kernels/gemm.matmulInto-f64": {
+        "family": "gemm",
+        "module": "kernels/gemm",
+        "op": "matmulInto",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:m=64,k=64,n=64": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 0.6305,
+            "verdict": "holds"
+          },
+          "acceleration:v8:m=64,k=64,n=64": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 3.5694,
+            "verdict": "holds",
+            "higherIsBetter": true
+          },
+          "acceleration:wasmtime:m=64,k=64,n=64": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "wasmtime",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 6.8533,
+            "verdict": "holds",
+            "higherIsBetter": true
+          }
+        }
+      },
+      "kernels/gemm.matmul-f64": {
+        "family": "gemm",
+        "module": "kernels/gemm",
+        "op": "matmul",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:m=64,k=64,n=64": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 0.564,
+            "verdict": "holds"
+          },
+          "acceleration:v8:m=64,k=64,n=64": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 3.2719,
+            "verdict": "holds",
+            "higherIsBetter": true
+          },
+          "acceleration:wasmtime:m=64,k=64,n=64": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "wasmtime",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 6.7957,
+            "verdict": "holds",
+            "higherIsBetter": true
+          }
+        }
+      },
+      "kernels/gemm.matmulIntoF32-f32": {
+        "family": "gemm",
+        "module": "kernels/gemm",
+        "op": "matmulIntoF32",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:m=64,k=64,n=64": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 0.0336,
+            "verdict": "holds"
+          },
+          "acceleration:v8:m=64,k=64,n=64": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 4.2421,
+            "verdict": "holds",
+            "higherIsBetter": true
+          },
+          "acceleration:wasmtime:m=64,k=64,n=64": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "wasmtime",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 7.6967,
+            "verdict": "holds",
+            "higherIsBetter": true
+          },
+          "smallArray:v8:m=8,k=8,n=8": {
+            "value": 2,
+            "promise": false,
+            "floor": "smallArray",
+            "engine": "v8",
+            "sizeKey": "m=8,k=8,n=8",
+            "ratio": 1.3291,
+            "verdict": "holds"
+          }
+        }
+      },
+      "kernels/gemm.matmulF32-f32": {
+        "family": "gemm",
+        "module": "kernels/gemm",
+        "op": "matmulF32",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:m=64,k=64,n=64": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 0.0271,
+            "verdict": "holds"
+          },
+          "acceleration:v8:m=64,k=64,n=64": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 4.2186,
+            "verdict": "holds",
+            "higherIsBetter": true
+          },
+          "acceleration:wasmtime:m=64,k=64,n=64": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "wasmtime",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 6.8231,
+            "verdict": "holds",
+            "higherIsBetter": true
+          }
+        }
+      },
+      "kernels/mixed.gemmF16-f16": {
+        "family": "mixed",
+        "module": "kernels/mixed",
+        "op": "gemmF16",
+        "dtype": "f16",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:m=64,k=64,n=64": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 0.8403,
+            "verdict": "holds"
+          },
+          "acceleration:v8:m=64,k=64,n=64": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 3.1125,
+            "verdict": "holds",
+            "higherIsBetter": true
+          },
+          "mixedFraction:v8:m=64,k=64,n=64": {
+            "value": 0.75,
+            "promise": false,
+            "floor": "mixedFraction",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 1.7069,
+            "verdict": "miss"
+          },
+          "acceleration:wasmtime:m=64,k=64,n=64": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "wasmtime",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 5.6725,
+            "verdict": "holds",
+            "higherIsBetter": true
+          },
+          "mixedFraction:wasmtime:m=64,k=64,n=64": {
+            "value": 0.75,
+            "promise": false,
+            "floor": "mixedFraction",
+            "engine": "wasmtime",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 1.8141,
+            "verdict": "miss",
+            "gaps": [
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/mixed.gemmBf16-bf16": {
+        "family": "mixed",
+        "module": "kernels/mixed",
+        "op": "gemmBf16",
+        "dtype": "bf16",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:m=64,k=64,n=64": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 0.3913,
+            "verdict": "holds"
+          },
+          "acceleration:v8:m=64,k=64,n=64": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 2.5217,
+            "verdict": "holds",
+            "higherIsBetter": true
+          },
+          "mixedFraction:v8:m=64,k=64,n=64": {
+            "value": 0.75,
+            "promise": false,
+            "floor": "mixedFraction",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 1.9936,
+            "verdict": "miss"
+          },
+          "acceleration:wasmtime:m=64,k=64,n=64": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "wasmtime",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 6.1453,
+            "verdict": "holds",
+            "higherIsBetter": true
+          },
+          "mixedFraction:wasmtime:m=64,k=64,n=64": {
+            "value": 0.75,
+            "promise": false,
+            "floor": "mixedFraction",
+            "engine": "wasmtime",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 1.6897,
+            "verdict": "miss",
+            "gaps": [
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/mixed.gemmF8e4m3-f8e4m3": {
+        "family": "mixed",
+        "module": "kernels/mixed",
+        "op": "gemmF8e4m3",
+        "dtype": "f8e4m3",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:m=64,k=64,n=64": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 0.4768,
+            "verdict": "holds"
+          },
+          "acceleration:v8:m=64,k=64,n=64": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 3.3273,
+            "verdict": "holds",
+            "higherIsBetter": true
+          },
+          "mixedFraction:v8:m=64,k=64,n=64": {
+            "value": 0.6,
+            "promise": false,
+            "floor": "mixedFraction",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 1.7302,
+            "verdict": "miss"
+          },
+          "acceleration:wasmtime:m=64,k=64,n=64": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "wasmtime",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 5.5651,
+            "verdict": "holds",
+            "higherIsBetter": true
+          },
+          "mixedFraction:wasmtime:m=64,k=64,n=64": {
+            "value": 0.6,
+            "promise": false,
+            "floor": "mixedFraction",
+            "engine": "wasmtime",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 1.962,
+            "verdict": "miss",
+            "gaps": [
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/mixed.gemmF8e5m2-f8e5m2": {
+        "family": "mixed",
+        "module": "kernels/mixed",
+        "op": "gemmF8e5m2",
+        "dtype": "f8e5m2",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:m=64,k=64,n=64": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 0.4793,
+            "verdict": "holds"
+          },
+          "acceleration:v8:m=64,k=64,n=64": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 3.1113,
+            "verdict": "holds",
+            "higherIsBetter": true
+          },
+          "mixedFraction:v8:m=64,k=64,n=64": {
+            "value": 0.6,
+            "promise": false,
+            "floor": "mixedFraction",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 1.8946,
+            "verdict": "miss"
+          },
+          "acceleration:wasmtime:m=64,k=64,n=64": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "wasmtime",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 5.4606,
+            "verdict": "holds",
+            "higherIsBetter": true
+          },
+          "mixedFraction:wasmtime:m=64,k=64,n=64": {
+            "value": 0.6,
+            "promise": false,
+            "floor": "mixedFraction",
+            "engine": "wasmtime",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 1.9639,
+            "verdict": "miss",
+            "gaps": [
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/mixed.gemmI8-i8": {
+        "family": "mixed",
+        "module": "kernels/mixed",
+        "op": "gemmI8",
+        "dtype": "i8",
+        "class": "Scalar",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:m=64,k=64,n=64": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 0.2846,
+            "verdict": "holds"
+          },
+          "mixedFraction:v8:m=64,k=64,n=64": {
+            "value": 0.5,
+            "promise": false,
+            "floor": "mixedFraction",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 6.503,
+            "verdict": "miss"
+          },
+          "mixedFraction:wasmtime:m=64,k=64,n=64": {
+            "value": 0.5,
+            "promise": false,
+            "floor": "mixedFraction",
+            "engine": "wasmtime",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 9.8235,
+            "verdict": "miss",
+            "gaps": [
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/mixed.gemmI16-i16": {
+        "family": "mixed",
+        "module": "kernels/mixed",
+        "op": "gemmI16",
+        "dtype": "i16",
+        "class": "Scalar",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:m=64,k=64,n=64": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 0.0426,
+            "verdict": "holds"
+          },
+          "mixedFraction:v8:m=64,k=64,n=64": {
+            "value": 0.6,
+            "promise": false,
+            "floor": "mixedFraction",
+            "engine": "v8",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 6.3861,
+            "verdict": "miss"
+          },
+          "mixedFraction:wasmtime:m=64,k=64,n=64": {
+            "value": 0.6,
+            "promise": false,
+            "floor": "mixedFraction",
+            "engine": "wasmtime",
+            "sizeKey": "m=64,k=64,n=64",
+            "ratio": 9.9951,
+            "verdict": "miss",
+            "gaps": [
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/gemm.matmulSharedF64-f64": {
+        "family": "threads",
+        "module": "kernels/gemm",
+        "op": "matmulSharedF64",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "unmeasured",
+        "floors": {}
+      },
+      "kernels/gemm.matmulSharedF32-f32": {
+        "family": "threads",
+        "module": "kernels/gemm",
+        "op": "matmulSharedF32",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "unmeasured",
+        "floors": {}
+      }
+    },
+    "unfiledMisses": [],
+    "gapToRows": {
+      "wrapper-chain": [
+        "kernels/mixed.gemmF16-f16:mixedFraction:wasmtime:m=64,k=64,n=64",
+        "kernels/mixed.gemmBf16-bf16:mixedFraction:wasmtime:m=64,k=64,n=64",
+        "kernels/mixed.gemmF8e4m3-f8e4m3:mixedFraction:wasmtime:m=64,k=64,n=64",
+        "kernels/mixed.gemmF8e5m2-f8e5m2:mixedFraction:wasmtime:m=64,k=64,n=64",
+        "kernels/mixed.gemmI8-i8:mixedFraction:wasmtime:m=64,k=64,n=64",
+        "kernels/mixed.gemmI16-i16:mixedFraction:wasmtime:m=64,k=64,n=64"
+      ]
+    }
+  },
+  "vecRemarks": {}
+}

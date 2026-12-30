@@ -19,12 +19,14 @@
 /// valid/same convolution shapes and their refusals are the generic
 /// `matmul` and `convolve` units' own (negative dimensions, shape and
 /// buffer refusals answered before any write). The float-storage GEMM
-/// wrappers run this unit's own tile walk (the float rows' accessor
-/// trait beside the i8/i16 walk below), whose every conversion is a
-/// `kernels/convert` call — the scalar codecs at the per-cell loads and
-/// stores, the lane kernels at the quad groups and the output store —
-/// and the convolution wrappers delegate to the row-generic kernels;
-/// every answer is the same bits the generic kernel gives that row.
+/// wrappers run this unit's own decode-once walk (the float rows'
+/// accessor trait beside the i8/i16 walk below): every stored cell
+/// decodes once into compact `f32` scratch — every conversion a
+/// `kernels/convert` call, the lane kernels at the contiguous quads and
+/// the output store, the scalar codec at the strided and tail cells —
+/// and the multiply rides the f32 gemm core's own walk over the decoded
+/// copies; the convolution wrappers delegate to the row-generic kernels.
+/// Every answer is the same bits the generic kernel gives that row.
 ///
 /// # Example
 ///
@@ -67,12 +69,14 @@ import "vector";
 // cell over every stored pattern). The unit rolls no private conversion.
 //
 // The answers stay the generic kernel's bits by construction: the walk
-// below is `matmul.mmTileT`'s four-column register block with the same
-// p-ascending `f32` chain per cell (the products and adds of the decoded
-// values in the same order), and the store narrows through the row's
-// lane encode — the all-pattern pins hold the lane encoders to the
-// scalar store law. The refusal ladder is `matmul.gemmInto`'s, step for
-// step and payload for payload.
+// below decodes every stored cell exactly once into compact `f32`
+// scratch and rides the f32 gemm core's own walk over the decoded copies,
+// so every cell's products and adds land in the same p-ascending `f32`
+// order the per-cell decode-chain spelling gives, and the store narrows
+// through the row's lane encode — the all-pattern pins hold the lane
+// encoders to the scalar store law. The refusal ladder is
+// `matmul.gemmInto`'s, step for step and payload for payload, plus the
+// decoded-copy overflow guards the scratch sizing adds.
 
 // The float rows' accessor trait: one stored cell and one stored lane
 // group read as `f32` values, one `f32` and one lane group narrowed back
@@ -384,6 +388,19 @@ fn gemmMixedFloatInto[R: MixedFloatRow](
   if m != 0 && total / m != n {
     return Err(vector.KerErr.ShapeMismatch(0, m, n));
   }
+  // The decoded copies' cell counts must stay inside `i32` — the walk
+  // holds each operand's decoded values once (the narrow formats' own
+  // law needs them one at a time, the f32 multiply needs them wide), so
+  // a shape whose m * k or k * n count overflows answers the shape
+  // refusal here, before any walk.
+  let mut aCells = m * k;
+  if m != 0 && aCells / m != k {
+    return Err(vector.KerErr.ShapeMismatch(0, m, k));
+  }
+  let mut bCells = k * n;
+  if k != 0 && bCells / k != n {
+    return Err(vector.KerErr.ShapeMismatch(0, k, n));
+  }
   if m > 0 && n > 0 {
     mmMixedFloatTile[R](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
   }
@@ -413,15 +430,28 @@ pub fn gemmMixedInto[R: MixedFloatRow](
   return gemmMixedFloatInto[R](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
 }
 
-// One tile of the float mixed multiply: `matmul.mmTileT`'s four-column
-// register block with the row's conversions riding the accessor trait —
-// one decoded `a` cell serving four output columns through the p walk,
-// the four decoded `b` cells of the step read as one lane group (the
-// contiguous quad through the conversions unit's lane decode), and the
-// four accumulated cells narrowed once at the store through the row's
-// lane encode. Every cell keeps its own p-ascending `f32` chain, so the
-// answers are the generic kernel's bits; the simd and scalar arms of the
-// walk spell the same chains.
+// One walk of the float mixed multiply: the narrow operands decode ONCE
+// into compact `f32` scratch, the multiply rides the f32 gemm core's own
+// walk (`gemm.matmulF32Core`'s four-row register tile and column blocks
+// under the default build), and every output cell stores back once
+// through the row's own rounding law — the lane encode at the quads, the
+// scalar store law at the tails. Every cell keeps its own p-ascending
+// `f32` chain over the decoded values, and the decode is deterministic
+// per cell (the lane kernels are pinned to the scalar codecs' bits over
+// every stored pattern), so the answers are the generic kernel's bits
+// under every build.
+//
+// The decode-once shape is the cure's substance: the per-cell walk this
+// walk replaces re-decoded one `a` cell and four `b` cells through the
+// scalar codecs at every p for every row — up to one decode ladder per
+// multiply — and the narrow formats' branch ladders dominated the work.
+// Here every stored cell decodes exactly once, through the conversions
+// unit's lane kernels at the contiguous quads and through the scalar
+// codec at the strided and tail cells; the multiply reads only `f32`.
+// The scratch is one fresh `Array[f32]` of `m * k + k * n` cells (the
+// compact decoded copies of the two windows), released by the reference
+// count at return; the overflow guards in the wrapper refuse the shapes
+// whose decoded cell counts leave `i32`.
 #[cfg(simd)]
 fn mmMixedFloatTile[R: MixedFloatRow](
   mut out: Slice[R.Store],
@@ -440,49 +470,228 @@ fn mmMixedFloatTile[R: MixedFloatRow](
   let aColStride = if transA == 1 { lda } else { 1 };
   let bRowStride = if transB == 1 { 1 } else { ldb };
   let bColStride = if transB == 1 { ldb } else { 1 };
-  let mut i = 0;
+  let region: Array[f32] = Array.new(m * k + k * n, 0.0);
+  let w: Slice[f32] = region[0..m * k + k * n];
+  let mut aw: Slice[f32] = w[0..m * k];
+  let mut bw: Slice[f32] = w[m * k..m * k + k * n];
+  // The decode pass: every stored cell exactly once, the contiguous rows
+  // riding the lane kernels four cells per call, the strided rows and the
+  // `k % 4` / `n % 4` tails the scalar codec per cell. A plain row-major
+  // window (no transpose, leading dimension = the row width) is ONE
+  // contiguous run and decodes in a single pass.
+  if transA == 0 && lda == k {
+    let cells = m * k;
+    let mut p = 0;
+    while p + 4 <= cells {
+      aw.storeF32x4Unchecked(p, R.loadQuad(a, p, 1));
+      p += 4;
+    }
+    while p < cells {
+      aw[p] = R.loadCell(a, p);
+      p += 1;
+    }
+  } else {
+    let mut i = 0;
+    while i < m {
+      let srcRow = i * aRowStride;
+      let dstRow = i * k;
+      if aColStride == 1 {
+        let mut p = 0;
+        while p + 4 <= k {
+          aw.storeF32x4Unchecked(dstRow + p, R.loadQuad(a, srcRow + p, 1));
+          p += 4;
+        }
+        while p < k {
+          aw[dstRow + p] = R.loadCell(a, srcRow + p);
+          p += 1;
+        }
+      } else {
+        let mut p = 0;
+        while p < k {
+          aw[dstRow + p] = R.loadCell(a, srcRow + p * aColStride);
+          p += 1;
+        }
+      }
+      i += 1;
+    }
+  }
+  if transB == 0 && ldb == n {
+    let cells = k * n;
+    let mut q = 0;
+    while q + 4 <= cells {
+      bw.storeF32x4Unchecked(q, R.loadQuad(b, q, 1));
+      q += 4;
+    }
+    while q < cells {
+      bw[q] = R.loadCell(b, q);
+      q += 1;
+    }
+  } else {
+    let mut p = 0;
+    while p < k {
+      let srcRow = p * bRowStride;
+      let dstRow = p * n;
+      if bColStride == 1 {
+        let mut j = 0;
+        while j + 4 <= n {
+          bw.storeF32x4Unchecked(dstRow + j, R.loadQuad(b, srcRow + j, 1));
+          j += 4;
+        }
+        while j < n {
+          bw[dstRow + j] = R.loadCell(b, srcRow + j);
+          j += 1;
+        }
+      } else {
+        let mut j = 0;
+        while j < n {
+          bw[dstRow + j] = R.loadCell(b, srcRow + j * bColStride);
+          j += 1;
+        }
+      }
+      p += 1;
+    }
+  }
+  // The multiply: the f32 core's walk over the compact decoded copies,
+  // column-blocked at the f32 tile width, the stores through the row's
+  // own laws (the lane encode at the full quads, the scalar store at the
+  // remainder columns). Blocking runs over j ONLY: a k-block boundary
+  // would split one cell's accumulation into separately rounded partial
+  // sums, while a j-block boundary moves no arithmetic at all.
+  // k == 0 writes the zero matrix — the column width's division guards
+  // itself (the wrapper's extent checks answered the shapes the f32
+  // core's own comment excludes; here the zero-inner-dimension shape
+  // still walks the stores).
+  let tileCols = if k > 0 { mmMixedTileCols(k) } else { 16 };
+  let nVec = n / 4 * 4;
+  let kVec = k / 4 * 4;
+  let mut jb = 0;
+  while jb < nVec {
+    let je = if jb + tileCols < nVec {
+      jb + tileCols
+    } else {
+      nVec
+    };
+    let mut i = 0;
+    while i + 4 <= m {
+      let a0 = i * k;
+      let a1 = a0 + k;
+      let a2 = a1 + k;
+      let a3 = a2 + k;
+      let o0 = i * ldc;
+      let o1 = o0 + ldc;
+      let o2 = o1 + ldc;
+      let o3 = o2 + ldc;
+      let mut j = jb;
+      while j < je {
+        let mut acc0 = F32x4.splat(0.0);
+        let mut acc1 = F32x4.splat(0.0);
+        let mut acc2 = F32x4.splat(0.0);
+        let mut acc3 = F32x4.splat(0.0);
+        // The k walk in quads: each row's four consecutive decoded values
+        // ride one unchecked F32x4 window load, the lanes feed their own
+        // splats, and the terms land in k-ascending order — the exact
+        // scalar chain per cell, with no bounds check left in the loop
+        // (the `k % 4` tail carries the checked spellings).
+        let mut p = 0;
+        while p < kVec {
+          let av0 = aw.loadF32x4Unchecked(a0 + p);
+          let av1 = aw.loadF32x4Unchecked(a1 + p);
+          let av2 = aw.loadF32x4Unchecked(a2 + p);
+          let av3 = aw.loadF32x4Unchecked(a3 + p);
+          let bv0 = bw.loadF32x4Unchecked(p * n + j);
+          let bv1 = bw.loadF32x4Unchecked((p + 1) * n + j);
+          let bv2 = bw.loadF32x4Unchecked((p + 2) * n + j);
+          let bv3 = bw.loadF32x4Unchecked((p + 3) * n + j);
+          acc0 = acc0 + F32x4.splat(av0.lane(0)) * bv0;
+          acc0 = acc0 + F32x4.splat(av0.lane(1)) * bv1;
+          acc0 = acc0 + F32x4.splat(av0.lane(2)) * bv2;
+          acc0 = acc0 + F32x4.splat(av0.lane(3)) * bv3;
+          acc1 = acc1 + F32x4.splat(av1.lane(0)) * bv0;
+          acc1 = acc1 + F32x4.splat(av1.lane(1)) * bv1;
+          acc1 = acc1 + F32x4.splat(av1.lane(2)) * bv2;
+          acc1 = acc1 + F32x4.splat(av1.lane(3)) * bv3;
+          acc2 = acc2 + F32x4.splat(av2.lane(0)) * bv0;
+          acc2 = acc2 + F32x4.splat(av2.lane(1)) * bv1;
+          acc2 = acc2 + F32x4.splat(av2.lane(2)) * bv2;
+          acc2 = acc2 + F32x4.splat(av2.lane(3)) * bv3;
+          acc3 = acc3 + F32x4.splat(av3.lane(0)) * bv0;
+          acc3 = acc3 + F32x4.splat(av3.lane(1)) * bv1;
+          acc3 = acc3 + F32x4.splat(av3.lane(2)) * bv2;
+          acc3 = acc3 + F32x4.splat(av3.lane(3)) * bv3;
+          p += 4;
+        }
+        while p < k {
+          let bv = bw.loadF32x4Unchecked(p * n + j);
+          acc0 = acc0 + F32x4.splat(aw[a0 + p]) * bv;
+          acc1 = acc1 + F32x4.splat(aw[a1 + p]) * bv;
+          acc2 = acc2 + F32x4.splat(aw[a2 + p]) * bv;
+          acc3 = acc3 + F32x4.splat(aw[a3 + p]) * bv;
+          p += 1;
+        }
+        R.storeQuad(out, o0 + j, acc0);
+        R.storeQuad(out, o1 + j, acc1);
+        R.storeQuad(out, o2 + j, acc2);
+        R.storeQuad(out, o3 + j, acc3);
+        j += 4;
+      }
+      i += 4;
+    }
+    jb += tileCols;
+  }
+  // The remainder rows (m % 4): the same tile one row wide, full vector
+  // width.
+  let mut i = m / 4 * 4;
   while i < m {
-    let aRow = i * aRowStride;
-    let oRow = i * ldc;
+    let aBase = i * k;
+    let oBase = i * ldc;
     let mut j = 0;
-    while j + 4 <= n {
-      let bCol = j * bColStride;
-      let mut c0: f32 = 0.0;
-      let mut c1: f32 = 0.0;
-      let mut c2: f32 = 0.0;
-      let mut c3: f32 = 0.0;
+    while j < nVec {
+      let mut acc = F32x4.splat(0.0);
       let mut p = 0;
+      while p < kVec {
+        let av = aw.loadF32x4Unchecked(aBase + p);
+        acc = acc + F32x4.splat(av.lane(0)) * bw.loadF32x4Unchecked(p * n + j);
+        acc = acc + F32x4.splat(av.lane(1)) * bw.loadF32x4Unchecked((p + 1) * n + j);
+        acc = acc + F32x4.splat(av.lane(2)) * bw.loadF32x4Unchecked((p + 2) * n + j);
+        acc = acc + F32x4.splat(av.lane(3)) * bw.loadF32x4Unchecked((p + 3) * n + j);
+        p += 4;
+      }
       while p < k {
-        let av = R.loadCell(a, aRow + p * aColStride);
-        let bv = R.loadQuad(b, bCol + p * bRowStride, bColStride);
-        c0 = c0 + av * bv.lane(0);
-        c1 = c1 + av * bv.lane(1);
-        c2 = c2 + av * bv.lane(2);
-        c3 = c3 + av * bv.lane(3);
+        acc = acc + F32x4.splat(aw[aBase + p]) * bw.loadF32x4Unchecked(p * n + j);
         p += 1;
       }
-      let cv = F32x4.splat(c0).withLane(1, c1).withLane(2, c2).withLane(3, c3);
-      R.storeQuad(out, oRow + j, cv);
+      R.storeQuad(out, oBase + j, acc);
       j += 4;
     }
+    i += 1;
+  }
+  // The remainder columns (n % 4), all rows: the plain per-cell chain,
+  // one decoded `b` cell serving the row's tail columns.
+  let mut i = 0;
+  while i < m {
+    let aBase = i * k;
+    let oBase = i * ldc;
+    let mut j = nVec;
     while j < n {
-      let bCol = j * bColStride;
       let mut acc: f32 = 0.0;
       let mut p = 0;
       while p < k {
-        acc = acc + R.loadCell(a, aRow + p * aColStride) * R.loadCell(b, bCol + p * bRowStride);
+        acc = acc + aw[aBase + p] * bw[p * n + j];
         p += 1;
       }
-      R.storeCell(out, oRow + j, acc);
+      R.storeCell(out, oBase + j, acc);
       j += 1;
     }
     i += 1;
   }
 }
 
-// The scalar arm of the tile: the same chains through the row's scalar
-// decode and store laws (the conversions unit's scalar codecs; the half
-// floats' standing widening).
+// The scalar arm of the walk: the same decode-once shape — every stored
+// cell through the row's scalar codec exactly once into the compact
+// scratch — then the plain per-row walk (the four-column register block,
+// then the plain tail), each cell's own p-ascending `f32` chain over the
+// decoded values, each output cell narrowed once at the store through
+// the row's scalar store law.
 #[cfg(not(simd))]
 fn mmMixedFloatTile[R: MixedFloatRow](
   mut out: Slice[R.Store],
@@ -501,24 +710,71 @@ fn mmMixedFloatTile[R: MixedFloatRow](
   let aColStride = if transA == 1 { lda } else { 1 };
   let bRowStride = if transB == 1 { 1 } else { ldb };
   let bColStride = if transB == 1 { ldb } else { 1 };
+  let region: Array[f32] = Array.new(m * k + k * n, 0.0);
+  let w: Slice[f32] = region[0..m * k + k * n];
+  let mut aw: Slice[f32] = w[0..m * k];
+  let mut bw: Slice[f32] = w[m * k..m * k + k * n];
+  if transA == 0 && lda == k {
+    let cells = m * k;
+    let mut q = 0;
+    while q < cells {
+      aw[q] = R.loadCell(a, q);
+      q += 1;
+    }
+  } else {
+    let mut i = 0;
+    while i < m {
+      let srcRow = i * aRowStride;
+      let dstRow = i * k;
+      let mut p = 0;
+      while p < k {
+        aw[dstRow + p] = R.loadCell(a, srcRow + p * aColStride);
+        p += 1;
+      }
+      i += 1;
+    }
+  }
+  if transB == 0 && ldb == n {
+    let cells = k * n;
+    let mut q = 0;
+    while q < cells {
+      bw[q] = R.loadCell(b, q);
+      q += 1;
+    }
+  } else {
+    let mut p = 0;
+    while p < k {
+      let srcRow = p * bRowStride;
+      let dstRow = p * n;
+      let mut j = 0;
+      while j < n {
+        bw[dstRow + j] = R.loadCell(b, srcRow + j * bColStride);
+        j += 1;
+      }
+      p += 1;
+    }
+  }
+  // The multiply: the per-row four-column register block over the
+  // decoded scratch, one decoded `a` cell serving four output columns,
+  // every cell its own p-ascending chain — the answers are the
+  // single-accumulator walk's bits exactly.
   let mut i = 0;
   while i < m {
-    let aRow = i * aRowStride;
+    let aRow = i * k;
     let oRow = i * ldc;
     let mut j = 0;
     while j + 4 <= n {
-      let bCol = j * bColStride;
       let mut c0: f32 = 0.0;
       let mut c1: f32 = 0.0;
       let mut c2: f32 = 0.0;
       let mut c3: f32 = 0.0;
       let mut p = 0;
       while p < k {
-        let av = R.loadCell(a, aRow + p * aColStride);
-        c0 = c0 + av * R.loadCell(b, bCol + p * bRowStride);
-        c1 = c1 + av * R.loadCell(b, bCol + bColStride + p * bRowStride);
-        c2 = c2 + av * R.loadCell(b, bCol + 2 * bColStride + p * bRowStride);
-        c3 = c3 + av * R.loadCell(b, bCol + 3 * bColStride + p * bRowStride);
+        let av = aw[aRow + p];
+        c0 = c0 + av * bw[p * n + j];
+        c1 = c1 + av * bw[p * n + j + 1];
+        c2 = c2 + av * bw[p * n + j + 2];
+        c3 = c3 + av * bw[p * n + j + 3];
         p += 1;
       }
       R.storeCell(out, oRow + j, c0);
@@ -528,11 +784,10 @@ fn mmMixedFloatTile[R: MixedFloatRow](
       j += 4;
     }
     while j < n {
-      let bCol = j * bColStride;
       let mut acc: f32 = 0.0;
       let mut p = 0;
       while p < k {
-        acc = acc + R.loadCell(a, aRow + p * aColStride) * R.loadCell(b, bCol + p * bRowStride);
+        acc = acc + aw[aRow + p] * bw[p * n + j];
         p += 1;
       }
       R.storeCell(out, oRow + j, acc);
@@ -542,11 +797,26 @@ fn mmMixedFloatTile[R: MixedFloatRow](
   }
 }
 
+// The f32 column-block width of the mixed walk: the decoded B block (k *
+// cols f32 cells) stays near 32 KiB — L1-resident — across every row
+// panel of the pass, floored at sixteen columns, rounded down to the lane
+// width (the f32 core's own law). k >= 1 — the wrapper returned on
+// k == 0 before the walk.
+fn mmMixedTileCols(k: i32) -> i32 {
+  let mut cols = 8192 / k;
+  cols = cols / 4 * 4;
+  if cols < 16 {
+    16
+  } else {
+    cols
+  }
+}
+
 /// Mixed-precision GEMM for `f16` storage: every product accumulates in `f32` and each output cell stores back in `f16`, with the generic GEMM leading dimensions and transpose flags.
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the mixed-precision walk's simd arm reads the `b` quad as one stored lane group through the conversions unit's lane decode and narrows the output quad once at the store through the row's lane encode; the `features = []` build answers with the scalar codecs beside the same p-ascending `f32` chains. The answers are one fixed bit pattern under every build.
+/// - **Accelerated** — the walk decodes every stored cell once into compact `f32` scratch (the conversions unit's lane kernels at the contiguous quads, the scalar codec at the strided and tail cells), rides the f32 gemm core's own four-row register tile over the decoded copies, and narrows every output cell back through the row's own law at the store (the lane encode at the quads, the scalar store at the tails); the `features = []` build answers with the scalar codec and the plain per-row walk beside the same decode-once shape. The scratch is one fresh `Array[f32]` of `m * k + k * n` cells, released by the reference count at return. The answers are one fixed bit pattern under every build.
 ///
 /// # Params
 ///
@@ -589,7 +859,7 @@ pub fn gemmF16Into(
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the mixed-precision walk's simd arm reads the `b` quad as one stored lane group through the conversions unit's lane decode and narrows the output quad once at the store through the row's lane encode; the `features = []` build answers with the scalar codecs beside the same p-ascending `f32` chains. The answers are one fixed bit pattern under every build.
+/// - **Accelerated** — the walk decodes every stored cell once into compact `f32` scratch (the conversions unit's lane kernels at the contiguous quads, the scalar codec at the strided and tail cells), rides the f32 gemm core's own four-row register tile over the decoded copies, and narrows every output cell back through the row's own law at the store (the lane encode at the quads, the scalar store at the tails); the `features = []` build answers with the scalar codec and the plain per-row walk beside the same decode-once shape. The scratch is one fresh `Array[f32]` of `m * k + k * n` cells, released by the reference count at return. The answers are one fixed bit pattern under every build.
 ///
 /// # Params
 ///
@@ -791,7 +1061,7 @@ pub fn conv2dSameF16(
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the mixed-precision walk's simd arm reads the `b` quad as one stored lane group through the conversions unit's lane decode and narrows the output quad once at the store through the row's lane encode; the `features = []` build answers with the scalar codecs beside the same p-ascending `f32` chains. The answers are one fixed bit pattern under every build.
+/// - **Accelerated** — the walk decodes every stored cell once into compact `f32` scratch (the conversions unit's lane kernels at the contiguous quads, the scalar codec at the strided and tail cells), rides the f32 gemm core's own four-row register tile over the decoded copies, and narrows every output cell back through the row's own law at the store (the lane encode at the quads, the scalar store at the tails); the `features = []` build answers with the scalar codec and the plain per-row walk beside the same decode-once shape. The scratch is one fresh `Array[f32]` of `m * k + k * n` cells, released by the reference count at return. The answers are one fixed bit pattern under every build.
 ///
 /// # Params
 ///
@@ -834,7 +1104,7 @@ pub fn gemmBf16Into(
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the mixed-precision walk's simd arm reads the `b` quad as one stored lane group through the conversions unit's lane decode and narrows the output quad once at the store through the row's lane encode; the `features = []` build answers with the scalar codecs beside the same p-ascending `f32` chains. The answers are one fixed bit pattern under every build.
+/// - **Accelerated** — the walk decodes every stored cell once into compact `f32` scratch (the conversions unit's lane kernels at the contiguous quads, the scalar codec at the strided and tail cells), rides the f32 gemm core's own four-row register tile over the decoded copies, and narrows every output cell back through the row's own law at the store (the lane encode at the quads, the scalar store at the tails); the `features = []` build answers with the scalar codec and the plain per-row walk beside the same decode-once shape. The scratch is one fresh `Array[f32]` of `m * k + k * n` cells, released by the reference count at return. The answers are one fixed bit pattern under every build.
 ///
 /// # Params
 ///
@@ -1036,7 +1306,7 @@ pub fn conv2dSameBf16(
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the mixed-precision walk's simd arm reads the `b` quad as one stored lane group through the conversions unit's lane decode and narrows the output quad once at the store through the row's lane encode; the `features = []` build answers with the scalar codecs beside the same p-ascending `f32` chains. The answers are one fixed bit pattern under every build.
+/// - **Accelerated** — the walk decodes every stored cell once into compact `f32` scratch (the conversions unit's lane kernels at the contiguous quads, the scalar codec at the strided and tail cells), rides the f32 gemm core's own four-row register tile over the decoded copies, and narrows every output cell back through the row's own law at the store (the lane encode at the quads, the scalar store at the tails); the `features = []` build answers with the scalar codec and the plain per-row walk beside the same decode-once shape. The scratch is one fresh `Array[f32]` of `m * k + k * n` cells, released by the reference count at return. The answers are one fixed bit pattern under every build.
 ///
 /// # Params
 ///
@@ -1079,7 +1349,7 @@ pub fn gemmF8e4m3Into(
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the mixed-precision walk's simd arm reads the `b` quad as one stored lane group through the conversions unit's lane decode and narrows the output quad once at the store through the row's lane encode; the `features = []` build answers with the scalar codecs beside the same p-ascending `f32` chains. The answers are one fixed bit pattern under every build.
+/// - **Accelerated** — the walk decodes every stored cell once into compact `f32` scratch (the conversions unit's lane kernels at the contiguous quads, the scalar codec at the strided and tail cells), rides the f32 gemm core's own four-row register tile over the decoded copies, and narrows every output cell back through the row's own law at the store (the lane encode at the quads, the scalar store at the tails); the `features = []` build answers with the scalar codec and the plain per-row walk beside the same decode-once shape. The scratch is one fresh `Array[f32]` of `m * k + k * n` cells, released by the reference count at return. The answers are one fixed bit pattern under every build.
 ///
 /// # Params
 ///
@@ -1293,7 +1563,7 @@ pub fn conv2dSameF8e4m3(
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the mixed-precision walk's simd arm reads the `b` quad as one stored lane group through the conversions unit's lane decode and narrows the output quad once at the store through the row's lane encode; the `features = []` build answers with the scalar codecs beside the same p-ascending `f32` chains. The answers are one fixed bit pattern under every build.
+/// - **Accelerated** — the walk decodes every stored cell once into compact `f32` scratch (the conversions unit's lane kernels at the contiguous quads, the scalar codec at the strided and tail cells), rides the f32 gemm core's own four-row register tile over the decoded copies, and narrows every output cell back through the row's own law at the store (the lane encode at the quads, the scalar store at the tails); the `features = []` build answers with the scalar codec and the plain per-row walk beside the same decode-once shape. The scratch is one fresh `Array[f32]` of `m * k + k * n` cells, released by the reference count at return. The answers are one fixed bit pattern under every build.
 ///
 /// # Params
 ///
@@ -1336,7 +1606,7 @@ pub fn gemmF8e5m2Into(
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the mixed-precision walk's simd arm reads the `b` quad as one stored lane group through the conversions unit's lane decode and narrows the output quad once at the store through the row's lane encode; the `features = []` build answers with the scalar codecs beside the same p-ascending `f32` chains. The answers are one fixed bit pattern under every build.
+/// - **Accelerated** — the walk decodes every stored cell once into compact `f32` scratch (the conversions unit's lane kernels at the contiguous quads, the scalar codec at the strided and tail cells), rides the f32 gemm core's own four-row register tile over the decoded copies, and narrows every output cell back through the row's own law at the store (the lane encode at the quads, the scalar store at the tails); the `features = []` build answers with the scalar codec and the plain per-row walk beside the same decode-once shape. The scratch is one fresh `Array[f32]` of `m * k + k * n` cells, released by the reference count at return. The answers are one fixed bit pattern under every build.
 ///
 /// # Params
 ///
