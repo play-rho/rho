@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { parse, scanComments, tokenize, unescapeCharLiteral, unescapeStringLiteral } from "../src/index.js";
+import { check, parse, scanComments, tokenize, unescapeCharLiteral, unescapeStringLiteral } from "../src/index.js";
 
 /** The offset of `needle` inside `haystack` (the spans are source offsets). */
 function srcIndexOf(haystack: string, needle: string): number {
@@ -398,5 +398,80 @@ describe("lexer: E0009 names the offending character", () => {
     assert.equal(diagnostics[0]!.message, "unexpected character '`'");
     assert.deepEqual([diagnostics[0]!.start, diagnostics[0]!.end], [0, 1]);
     assert.deepEqual(tokens.map((t) => [t.kind, t.text]), [["Invalid", "`"], ["Eof", ""]]);
+  });
+});
+
+describe("lexer: the UTF-8 BOM is an encoding mark at the file's head, source text anywhere else", () => {
+  // The lexer's own law (src/lexer.ts, the skip at position 0): editors add
+  // a U+FEFF silently, so a BOM at the very start of the file is skipped
+  // instead of rejected, and every span after it names the post-BOM offsets
+  // — while the same character anywhere else is an ordinary E0009.
+  const BOM = "﻿"; // U+FEFF, the UTF-8 byte-order mark
+  const bomAt = (src: string): number => src.indexOf(BOM);
+
+  it("a leading BOM lexes and parses clean, and every span shifts by exactly one", () => {
+    const { tokens, diagnostics } = tokenize(`${BOM}fn`);
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual(tokens.map((t) => [t.kind, t.span.start, t.span.end]), [["Fn", 1, 3], ["Eof", 3, 3]]);
+
+    // The same malformed literal with and without the BOM: the refusal's
+    // span shifts by exactly the BOM's width and nowhere else.
+    const withBom = tokenize(`${BOM}0x`);
+    const without = tokenize("0x");
+    assert.equal(withBom.diagnostics.length, 1);
+    assert.equal(withBom.diagnostics[0]!.code, "E0002");
+    assert.deepEqual(
+      [withBom.diagnostics[0]!.start, withBom.diagnostics[0]!.end],
+      [without.diagnostics[0]!.start + 1, without.diagnostics[0]!.end + 1],
+    );
+
+    const parsed = parse(`${BOM}fn main() -> i32 { return 0; }`);
+    assert.deepEqual(parsed.diagnostics, []);
+    assert.equal(parsed.module.items.length, 1);
+  });
+
+  it("a BOM anywhere else is one E0009 over exactly the character", () => {
+    const src = `fn main() -> i32 { return ${BOM}0; }`;
+    const { diagnostics } = tokenize(src);
+    assert.equal(diagnostics.length, 1);
+    assert.equal(diagnostics[0]!.code, "E0009");
+    assert.equal(diagnostics[0]!.message, "unexpected character '\\u{feff}'");
+    const at = bomAt(src);
+    assert.deepEqual([diagnostics[0]!.start, diagnostics[0]!.end], [at, at + 1]);
+  });
+
+  it("a BOM-led program checks clean, and its refusals shift by the BOM's width", () => {
+    // The whole pipeline sees the post-BOM coordinate space: a type error in
+    // a BOM-led file names the same offset the no-BOM file's error names,
+    // plus one.
+    const body = 'fn main() -> i32 { let x: i32 = "s"; return x; }';
+    const clean = check(`${BOM}fn main() -> i32 { let x: i32 = 0; return x; }`);
+    assert.equal(clean.ok, true, JSON.stringify(clean.diagnostics));
+    const withBom = check(`${BOM}${body}`);
+    const without = check(body);
+    assert.equal(withBom.ok, false);
+    assert.equal(withBom.diagnostics.length, without.diagnostics.length, JSON.stringify(withBom.diagnostics));
+    assert.deepEqual(
+      [withBom.diagnostics[0]!.start, withBom.diagnostics[0]!.end],
+      [without.diagnostics[0]!.start + 1, without.diagnostics[0]!.end + 1],
+    );
+    assert.equal(withBom.diagnostics[0]!.message, without.diagnostics[0]!.message);
+  });
+});
+
+describe("lexer: the file's first line is never a shebang", () => {
+  it("a shebang line refuses through the attribute voice, naming the forms", () => {
+    // `#!` is the module-attribute spelling, so `#!/usr/bin/env rho` reads
+    // as an attribute whose `[` is missing — the file is refused, never
+    // silently skipped the way a script interpreter would.
+    const src = "#!/usr/bin/env rho\nfn main() -> i32 { return 0; }";
+    const parsed = parse(src);
+    assert.equal(parsed.diagnostics.length, 1, JSON.stringify(parsed.diagnostics));
+    assert.equal(parsed.diagnostics[0]!.code, "E0100");
+    assert.match(parsed.diagnostics[0]!.message, /expected '\[' — the attribute forms are /);
+    assert.match(parsed.diagnostics[0]!.message, /found '\/'/);
+    const checked = check(src);
+    assert.equal(checked.ok, false);
+    assert.ok(checked.diagnostics.some((d) => d.code === "E0100" && d.message.includes("expected '['")));
   });
 });

@@ -145,13 +145,28 @@ impl Wide {
     assert.equal(module.items.length, 1);
   });
 
-  it("refuses an unknown capability name, naming the feature set", () => {
-    const { diagnostics } = parse("#[cfg(quantum)]\nfn f() -> i32 { 1 }\n");
-    assert.equal(diagnostics.length, 1);
+  it("refuses an unknown word in the module form, with the module-form list", () => {
+    // The `#![...]` spelling carries the same attribute vocabulary: an
+    // unknown word there refuses with the item forms AND the module form
+    // named, and the item below still parses.
+    const { diagnostics, module } = parse("#![bogus]\nfn main() -> i32 { 0 }\n");
+    assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics));
     assert.equal(diagnostics[0]!.code, "E0100");
-    assert.match(diagnostics[0]!.message, /unknown capability name 'quantum'/);
-    assert.match(diagnostics[0]!.message, /simd/);
-    assert.match(diagnostics[0]!.message, /threads/);
+    assert.match(diagnostics[0]!.message, /unknown attribute 'bogus'/);
+    assert.match(diagnostics[0]!.message, /#!\[requires\(name\)\] at the top of a module/);
+    assert.equal(module.items.length, 1);
+  });
+
+  it("refuses an unknown tier in the module requires contract", () => {
+    // The module form's name rides the same tier vocabulary the item form
+    // states: an unknown name refuses at the attribute. (One refusal comes
+    // from the attribute walk; any later diagnostics are the recovery's own
+    // and this pin holds only the attribute's voice.)
+    const { diagnostics } = parse("#![requires(no-simd-ext)]\nfn main() -> i32 { 0 }\n");
+    assert.ok(diagnostics.length >= 1);
+    const hit = diagnostics.find((d) => /unknown capability name 'no-simd-ext'/.test(d.message));
+    assert.ok(hit !== undefined, JSON.stringify(diagnostics.map((d) => `${d.code}: ${d.message}`)));
+    assert.match(hit!.message, /requires states a wasm tier contract/);
   });
 
   it("refuses #! above an item — the module form rides the top of the file", () => {
