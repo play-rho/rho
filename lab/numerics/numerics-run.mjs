@@ -462,8 +462,12 @@ async function takeCensus(rows) {
 
       sizes[sizeKey] = entry;
       // The copy multiple's baseline: the copyInto/copy row of the same
-      // module family and dtype at the same size.
-      if (row.op === "copyInto" || row.op === "copy") {
+      // module family and dtype at the same size. The cmath family's copy
+      // ops carry the row-width suffix (copyIntoC128/copyC128/…), so the
+      // predicate keys on the copy shape, not the exact names — the last
+      // copy row in table order wins the key, the allocating call (the
+      // vector families' own law).
+      if (row.op === "copyInto" || row.op === "copy" || row.op.startsWith("copyInto") || row.op.startsWith("copy")) {
         copyRefs[`${row.module}@${row.dtype}@${sizeKey}`] = {
           v8: v8.minMs.kernels,
           wt: entry.engines.wasmtime?.minMs?.kernels,

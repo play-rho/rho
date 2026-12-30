@@ -447,9 +447,13 @@ return class extends Base {
         w.byte(OP_I32_ADD);
       };
       // memarg align: arrays hint their element stride's alignment (8-byte
-      // slots hint 3, 4-byte slots 2), bytes hint 0 (the byte index is
-      // arbitrary); the offset field stays 0.
-      const align = shape.over === "array" ? (shape.stride === 8 ? 3 : 2) : 0;
+      // slots hint 3, 4-byte slots 2 — and the 16-byte group-element
+      // windows hint 3 as well: their element offsets are 16-aligned
+      // relative to the data pointer, but the allocator guarantees the
+      // buffer start itself only eight, so 3 stays the strongest honest
+      // hint), bytes hint 0 (the byte index is arbitrary); the offset
+      // field stays 0.
+      const align = shape.over === "array" ? (shape.stride >= 8 ? 3 : 2) : 0;
       if (shape.kind === "loadV") {
         simdAddr();
         this.usesV128 = true;

@@ -1,0 +1,2656 @@
+{
+ "schema": "cmath-simd-ab/1",
+ "record": "the cmath lane's A/B and classification record for the item-173 census's cmath promise-miss rows",
+ "date": "2026-12-30",
+ "machine": "darwin 25.2.0 arm64 (Apple M4 Pro), 12-core, 24 GiB RAM; the legs rode the fleet's sibling lanes' concurrent load (the 1-minute average 4-12 across the takes) \u2014 every ratio is read within one process and one interleaved round set (the census's ratioForm law), never across runs",
+ "method": "before: the committed census lab/results/numerics-census.json (master f96e951a9's item-173 landing take) plus a same-window filtered take on the master tree (lab/results/cmath-ab/before, the master checkout at dbee9554b \u2014 its cmath sources are byte-identical to the lane base); after: the lane's filtered takes under lab/results/cmath-ab (after = the first take, which caught the tuple-alloc regression the record names; after4 = the shipped tree). The filtered take rides lab/numerics/numerics-run.mjs --records census --only cmath --skip-consumers --skip-rust --sweep none (the cmath rows carry no sweep sizes and no Rust band; the consumers section is out of scope for a family take), the census's own calibrated interleaved protocol, both engines, under the memory-bounded runner (8192 MiB process / 12288 MiB tree, wall 3600 s; measured peaks ~1.1 GiB / ~2.0 GiB). Wasmtime rows: the clocked spawn protocol, min of 2 clocked rounds.",
+ "loadNote": "NOT a quiet window for every take: sibling dev lanes ran throughout; take-to-take deltas at the razor edges (the C128 *Into rows' parity readings sat at 1.10-1.12 against the 1.10 bar in two takes and held at 0.95-1.01 in two; macIntoC64's wasmtime copy multiple flipped 1.5065/holds) are the load-sensitive class, and the committed census's calm-window readings hold those rows with margin",
+ "beforeTree": "master dbee9554b (the main checkout; its kernels/cmath, std/mathsimd, std/complex and the compiler's window surface are the lane base's \u2014 the algtail merge touched none of them)",
+ "afterTree": "lane-cmath (this tree: the compiler's group-element window surface, the cmath window walks, hypot's band-first check)",
+ "rows": {
+  "kernels/cmath.copyIntoC128-f64": {
+   "diagnosis": "the row this wave adds: the family's same-bytes memory baseline, the carrier's group-element windows moving one cell per window move",
+   "committedCensus": null,
+   "beforeSameWindow": null,
+   "after": {
+    "v8": {
+     "kernels": 0.659,
+     "scalar": 1.4153,
+     "plain": 3.3718,
+     "js": 1.4524
+    },
+    "wasmtime": {
+     "kernels": 20.33,
+     "scalar": 114.057
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "committedVerdicts": null,
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.9745,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 0.2528,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 0.2281,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.copyC128-f64": {
+   "diagnosis": "the allocating layer of the copy row; the memory reference the f64 cmath rows read beside rides this whole call",
+   "committedCensus": null,
+   "beforeSameWindow": null,
+   "after": {
+    "v8": {
+     "kernels": 2.6072,
+     "scalar": 3.2323,
+     "plain": 5.2713,
+     "js": 3.8306
+    },
+    "wasmtime": {
+     "kernels": 89.118,
+     "scalar": 192.068
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "committedVerdicts": null,
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.8438,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 1,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 1,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.negIntoC128-f64": {
+   "diagnosis": "the field walk (two struct gets, splat/withLane window assembly, two extracts, a struct store, four bounds checks per cell) became one window load, one xor, one window store per cell, two cells per iteration",
+   "committedCensus": {
+    "v8": {
+     "kernels": 2.5486,
+     "scalar": 2.1306,
+     "plain": 4.8542,
+     "js": 1.4492
+    },
+    "wasmtime": {
+     "kernels": 231.371,
+     "scalar": 147.632
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 1.535,
+     "scalar": 1.4621,
+     "plain": 3.4497,
+     "js": 1.288
+    },
+    "wasmtime": {
+     "kernels": 186.461,
+     "scalar": 124.573
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "after": {
+    "v8": {
+     "kernels": 0.6907,
+     "scalar": 1.4044,
+     "plain": 3.472,
+     "js": 1.5224
+    },
+    "wasmtime": {
+     "kernels": 22.085,
+     "scalar": 117.749
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 1.4702,
+      "verdict": "miss",
+      "gaps": [
+       "param-bound-checks"
+      ]
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.836,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.6381,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.9225,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 0.2649,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 0.2478,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.negC128-f64": {
+   "diagnosis": "the allocating layer of the negation walk; the shared allocation+fill tax rides both arms",
+   "committedCensus": {
+    "v8": {
+     "kernels": 4.8096,
+     "scalar": 4.5046,
+     "plain": 8.4667,
+     "js": 5.0531
+    },
+    "wasmtime": {
+     "kernels": 283.174,
+     "scalar": 221.936
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 3.8077,
+     "scalar": 3.7433,
+     "plain": 6.793,
+     "js": 4.3367
+    },
+    "wasmtime": {
+     "kernels": 256.011,
+     "scalar": 205.689
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "after": {
+    "v8": {
+     "kernels": 2.7764,
+     "scalar": 3.2432,
+     "plain": 5.301,
+     "js": 3.5105
+    },
+    "wasmtime": {
+     "kernels": 89.845,
+     "scalar": 192.678
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.8915,
+      "verdict": "holds"
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.9366,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.7837,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.9239,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 1.0649,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 1.0082,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.conjugateIntoC128-f64": {
+   "diagnosis": "the same window walk with the lane-1-only sign mask; the xor is the exact IEEE sign flip, payloads included",
+   "committedCensus": {
+    "v8": {
+     "kernels": 2.4424,
+     "scalar": 2.0726,
+     "plain": 4.413,
+     "js": 1.6062
+    },
+    "wasmtime": {
+     "kernels": 210.463,
+     "scalar": 137.513
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 1.6796,
+     "scalar": 2.0938,
+     "plain": 3.979,
+     "js": 1.9816
+    },
+    "wasmtime": {
+     "kernels": 201.546,
+     "scalar": 144.469
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "after": {
+    "v8": {
+     "kernels": 0.7,
+     "scalar": 1.4025,
+     "plain": 3.5041,
+     "js": 1.547
+    },
+    "wasmtime": {
+     "kernels": 21.482,
+     "scalar": 114.447
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 1.2904,
+      "verdict": "miss",
+      "gaps": [
+       "param-bound-checks"
+      ]
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.8486,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.6534,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.9066,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 0.2685,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 0.2411,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.conjugateC128-f64": {
+   "diagnosis": "the allocating layer of the conjugation walk",
+   "committedCensus": {
+    "v8": {
+     "kernels": 4.7622,
+     "scalar": 4.155,
+     "plain": 8.2031,
+     "js": 4.5849
+    },
+    "wasmtime": {
+     "kernels": 323.161,
+     "scalar": 234.309
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 3.878,
+     "scalar": 3.9828,
+     "plain": 8.7026,
+     "js": 4.5168
+    },
+    "wasmtime": {
+     "kernels": 275.796,
+     "scalar": 210.477
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "after": {
+    "v8": {
+     "kernels": 2.6481,
+     "scalar": 3.4039,
+     "plain": 7.5284,
+     "js": 3.5343
+    },
+    "wasmtime": {
+     "kernels": 91.065,
+     "scalar": 196.947
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.9062,
+      "verdict": "holds"
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.8725,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.7251,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.9631,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 1.0157,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 1.0218,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.realScaleIntoC128-f64": {
+   "diagnosis": "the window walk against the splatted scalar; the two IEEE products per cell are the scalar operator's own",
+   "committedCensus": {
+    "v8": {
+     "kernels": 2.4262,
+     "scalar": 2.0684,
+     "plain": 4.4262,
+     "js": 1.3935
+    },
+    "wasmtime": {
+     "kernels": 236.153,
+     "scalar": 143.535
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 1.5745,
+     "scalar": 1.5242,
+     "plain": 4.0977,
+     "js": 1.4931
+    },
+    "wasmtime": {
+     "kernels": 199.518,
+     "scalar": 159.986
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "after": {
+    "v8": {
+     "kernels": 0.7122,
+     "scalar": 1.42,
+     "plain": 3.4114,
+     "js": 1.4171
+    },
+    "wasmtime": {
+     "kernels": 22.035,
+     "scalar": 144.057
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 1.4843,
+      "verdict": "miss",
+      "gaps": [
+       "param-bound-checks"
+      ]
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.8525,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.6078,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 1.002,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 0.2732,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 0.2473,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.realScaleC128-f64": {
+   "diagnosis": "the allocating layer of the real-scale walk",
+   "committedCensus": {
+    "v8": {
+     "kernels": 4.4495,
+     "scalar": 4.286,
+     "plain": 5.8692,
+     "js": 4.2897
+    },
+    "wasmtime": {
+     "kernels": 294.357,
+     "scalar": 228.488
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 3.6393,
+     "scalar": 3.2645,
+     "plain": 5.3619,
+     "js": 3.4356
+    },
+    "wasmtime": {
+     "kernels": 292.862,
+     "scalar": 274.953
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "after": {
+    "v8": {
+     "kernels": 2.6603,
+     "scalar": 3.3576,
+     "plain": 5.504,
+     "js": 3.4994
+    },
+    "wasmtime": {
+     "kernels": 90.808,
+     "scalar": 224.863
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.9991,
+      "verdict": "holds"
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.9633,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.7762,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.9595,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 1.0204,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 1.019,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.mulIntoC128-f64": {
+   "diagnosis": "the pair form: two windows deinterleave inline (two-source shuffles), the four-product form runs lane-wise in the scalar operator's pairing, the answers weave back \u2014 2.5x fewer instructions per cell than the field walk the first spelling paid",
+   "committedCensus": {
+    "v8": {
+     "kernels": 4.7616,
+     "scalar": 2.9983,
+     "plain": 7.3758,
+     "js": 4.4423
+    },
+    "wasmtime": {
+     "kernels": 490.4,
+     "scalar": 224.104
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 3.1668,
+     "scalar": 1.4131,
+     "plain": 7.2654,
+     "js": 4.252
+    },
+    "wasmtime": {
+     "kernels": 418.916,
+     "scalar": 214.587
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "after": {
+    "v8": {
+     "kernels": 1.0676,
+     "scalar": 1.3502,
+     "plain": 7.1382,
+     "js": 3.9596
+    },
+    "wasmtime": {
+     "kernels": 38.264,
+     "scalar": 186.651
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.6749,
+      "verdict": "holds"
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.6297,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.457,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.341,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 0.4095,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 0.4294,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.mulC128-f64": {
+   "diagnosis": "the allocating layer of the pair multiply",
+   "committedCensus": {
+    "v8": {
+     "kernels": 16.4206,
+     "scalar": 4.7535,
+     "plain": 7.5541,
+     "js": 11.1975
+    },
+    "wasmtime": {
+     "kernels": 581.859,
+     "scalar": 348.566
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 5.0062,
+     "scalar": 4.0629,
+     "plain": 6.4903,
+     "js": 5.9851
+    },
+    "wasmtime": {
+     "kernels": 602.581,
+     "scalar": 376.055
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "after": {
+    "v8": {
+     "kernels": 3.0926,
+     "scalar": 4.0657,
+     "plain": 6.3298,
+     "js": 5.6665
+    },
+    "wasmtime": {
+     "kernels": 108.96,
+     "scalar": 268.642
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.4245,
+      "verdict": "holds"
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.2895,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.5991,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.7175,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 1.1862,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 1.2226,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.macIntoC128-f64": {
+   "diagnosis": "the pair multiply plus the accumulator's windows added lane-wise, the accumulator the left operand as the scalar spelling reads; the pass's refill walk rides every arm",
+   "committedCensus": {
+    "v8": {
+     "kernels": 7.5125,
+     "scalar": 4.421,
+     "plain": 9.5414,
+     "js": 6.8635
+    },
+    "wasmtime": {
+     "kernels": 672.82,
+     "scalar": 405.132
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=6917529027641081856"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 5.5548,
+     "scalar": 3.359,
+     "plain": 8.6756,
+     "js": 5.7751
+    },
+    "wasmtime": {
+     "kernels": 595.319,
+     "scalar": 354.164
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=6917529027641081856"
+   },
+   "after": {
+    "v8": {
+     "kernels": 1.9997,
+     "scalar": 3.0496,
+     "plain": 7.4537,
+     "js": 5.1427
+    },
+    "wasmtime": {
+     "kernels": 126.177,
+     "scalar": 319.358
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=6917529027641081856"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.6441,
+      "verdict": "holds"
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.5885,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.6021,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.593,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 0.767,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 1.4158,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.macC128-f64": {
+   "diagnosis": "the allocating layer of the pair multiply-accumulate (a zero accumulator)",
+   "committedCensus": {
+    "v8": {
+     "kernels": 8.2,
+     "scalar": 5.8942,
+     "plain": 6.9487,
+     "js": 5.5901
+    },
+    "wasmtime": {
+     "kernels": 688.938,
+     "scalar": 432.906
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 5.9219,
+     "scalar": 4.4996,
+     "plain": 6.8425,
+     "js": 5.3771
+    },
+    "wasmtime": {
+     "kernels": 577.738,
+     "scalar": 353.507
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "after": {
+    "v8": {
+     "kernels": 3.2009,
+     "scalar": 4.1432,
+     "plain": 6.3231,
+     "js": 4.9309
+    },
+    "wasmtime": {
+     "kernels": 113.956,
+     "scalar": 304.51
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-9223372036854775808"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 1.0544,
+      "verdict": "holds"
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.7188,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.6284,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.8403,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 1.2277,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 1.2787,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.magnitudeIntoC128-f64": {
+   "diagnosis": "two cells per transcription through the deinterleaved lane pairs, and std/mathsimd's hypot now takes its in-band check FIRST (the direct form's answer never read the masks): the acceleration floor holds on both engines",
+   "committedCensus": {
+    "v8": {
+     "kernels": 67.8179,
+     "scalar": 1535.7773,
+     "plain": 1741.354,
+     "js": 1069.1863
+    },
+    "wasmtime": {
+     "kernels": 50.876,
+     "scalar": -1725.031
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=4611686018427387904"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 3.2351,
+     "scalar": 6.3499,
+     "plain": 11.3338,
+     "js": 790.2801
+    },
+    "wasmtime": {
+     "kernels": 4.224,
+     "scalar": 6.944
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=4611686018427387904"
+   },
+   "after": {
+    "v8": {
+     "kernels": 2.1709,
+     "scalar": 6.0009,
+     "plain": 11.3169,
+     "js": 759.777
+    },
+    "wasmtime": {
+     "kernels": 2.342,
+     "scalar": 6.912
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=4611686018427387904"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "acceleration:v8:n=4096": {
+      "ratio": 22.6456,
+      "verdict": "holds"
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": -33.9066,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "acceleration:v8:n=4096": {
+      "ratio": 2.7642,
+      "verdict": "holds"
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 2.9513,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.magnitudeC128-f64": {
+   "diagnosis": "the allocating layer of the modulus walk; the V8 reading sits at the transcription premium (2.40x) \u2014 the lane arm answers std/math's hypot per lane and the branch-free select structure costs more than the branchy scalar walk, the honest widened-below-bar class the catalog now carries",
+   "committedCensus": {
+    "v8": {
+     "kernels": 83.3655,
+     "scalar": 1471.5184,
+     "plain": 1536.4826,
+     "js": 1011.0541
+    },
+    "wasmtime": {
+     "kernels": 54.388,
+     "scalar": -1661.909
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=4611686018427387904"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 4.0333,
+     "scalar": 6.9126,
+     "plain": 7.2755,
+     "js": 771.4169
+    },
+    "wasmtime": {
+     "kernels": 4.665,
+     "scalar": 8.245
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=4611686018427387904"
+   },
+   "after": {
+    "v8": {
+     "kernels": 2.848,
+     "scalar": 6.8458,
+     "plain": 7.0358,
+     "js": 771.9617
+    },
+    "wasmtime": {
+     "kernels": 2.868,
+     "scalar": 8.141
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=4611686018427387904"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "acceleration:v8:n=4096": {
+      "ratio": 17.6514,
+      "verdict": "holds"
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": -30.5565,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "acceleration:v8:n=4096": {
+      "ratio": 2.4037,
+      "verdict": "miss"
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 2.8386,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.phaseIntoC128-f64": {
+   "diagnosis": "two cells per atan2 transcription (the pair walk halves the wasted lanes the one-cell spelling paid) \u2014 the miss is structural: the bit law pins the lane arm to std/math's atan2 algorithm per lane, and the branch-free transcription (every quadrant band computed, selects everywhere) costs ~2.8x per cell more than the branchy scalar walk whose branches predict; no faster honest spelling exists (the numcure record measured the same ceiling)",
+   "committedCensus": {
+    "v8": {
+     "kernels": 82.0597,
+     "scalar": 12.8155,
+     "plain": 17.3615,
+     "js": 7.6179
+    },
+    "wasmtime": {
+     "kernels": 73.544,
+     "scalar": 12.191
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=-7917410315110612992"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 73.7359,
+     "scalar": 13.5799,
+     "plain": 18.9447,
+     "js": 6.7354
+    },
+    "wasmtime": {
+     "kernels": 73.161,
+     "scalar": 12.167
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=-7917410315110612992"
+   },
+   "after": {
+    "v8": {
+     "kernels": 35.8182,
+     "scalar": 13.3158,
+     "plain": 19.865,
+     "js": 6.5369
+    },
+    "wasmtime": {
+     "kernels": 35.79,
+     "scalar": 11.903
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=-7917410315110612992"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "acceleration:v8:n=4096": {
+      "ratio": 0.1562,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.1658,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "acceleration:v8:n=4096": {
+      "ratio": 0.3718,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.3326,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   }
+  },
+  "kernels/cmath.phaseC128-f64": {
+   "diagnosis": "the allocating layer of the argument walk; the same structural ceiling",
+   "committedCensus": {
+    "v8": {
+     "kernels": 83.3203,
+     "scalar": 13.3419,
+     "plain": 13.6753,
+     "js": 7.1456
+    },
+    "wasmtime": {
+     "kernels": 82.192,
+     "scalar": 12.858
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=-7917410315110612992"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 74.4492,
+     "scalar": 14.238,
+     "plain": 14.5805,
+     "js": 7.3869
+    },
+    "wasmtime": {
+     "kernels": 74.052,
+     "scalar": 12.425
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=-7917410315110612992"
+   },
+   "after": {
+    "v8": {
+     "kernels": 37.1329,
+     "scalar": 13.9733,
+     "plain": 14.3733,
+     "js": 6.9953
+    },
+    "wasmtime": {
+     "kernels": 36.132,
+     "scalar": 12.391
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=-7917410315110612992"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "acceleration:v8:n=4096": {
+      "ratio": 0.1601,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.1564,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "acceleration:v8:n=4096": {
+      "ratio": 0.3763,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.3429,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   }
+  },
+  "kernels/cmath.copyIntoC64-f32": {
+   "diagnosis": "the narrow carrier's window: one F32x4 move per two cells; the walk also clears the acceleration half outright (3.4x both engines) and classifies memory-bound as the elementwise shape the vector families state",
+   "committedCensus": null,
+   "beforeSameWindow": null,
+   "after": {
+    "v8": {
+     "kernels": 0.4304,
+     "scalar": 1.3769,
+     "plain": 3.3357,
+     "js": 15.558
+    },
+    "wasmtime": {
+     "kernels": 12.989,
+     "scalar": 116.301
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=8847632629760"
+   },
+   "committedVerdicts": null,
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.0885,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 0.2761,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 0.2227,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.copyC64-f32": {
+   "diagnosis": "the allocating layer of the narrow copy; the memory reference the f32 cmath rows read beside rides this whole call",
+   "committedCensus": null,
+   "beforeSameWindow": null,
+   "after": {
+    "v8": {
+     "kernels": 1.5587,
+     "scalar": 2.5375,
+     "plain": 4.5243,
+     "js": 17.0848
+    },
+    "wasmtime": {
+     "kernels": 58.314,
+     "scalar": 164.253
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=8847632629760"
+   },
+   "committedVerdicts": null,
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.1485,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 1,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 1,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.negIntoC64-f32": {
+   "diagnosis": "one window xor per two cells (two cells per F32x4); the walk clears the acceleration half outright at 3.5x and classifies memory-bound as the elementwise shape",
+   "committedCensus": {
+    "v8": {
+     "kernels": 2.0551,
+     "scalar": 1.6532,
+     "plain": 3.6725,
+     "js": 19.8209
+    },
+    "wasmtime": {
+     "kernels": 193.177,
+     "scalar": 131.729
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-8744553414656"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 1.4257,
+     "scalar": 1.4084,
+     "plain": 3.4255,
+     "js": 16.159
+    },
+    "wasmtime": {
+     "kernels": 169.643,
+     "scalar": 119.204
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-8744553414656"
+   },
+   "after": {
+    "v8": {
+     "kernels": 0.4279,
+     "scalar": 1.3942,
+     "plain": 3.2863,
+     "js": 15.5224
+    },
+    "wasmtime": {
+     "kernels": 13.137,
+     "scalar": 117.01
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-8744553414656"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.0834,
+      "verdict": "holds"
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.8044,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.6819,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.0898,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 0.2745,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 0.2253,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.negC64-f32": {
+   "diagnosis": "the allocating layer of the narrow negation; the shared allocation tax rides both arms",
+   "committedCensus": {
+    "v8": {
+     "kernels": 3.2614,
+     "scalar": 2.8862,
+     "plain": 5.0583,
+     "js": 23.1795
+    },
+    "wasmtime": {
+     "kernels": 241.989,
+     "scalar": 171.803
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-8744553414656"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 2.4449,
+     "scalar": 2.5096,
+     "plain": 4.8048,
+     "js": 17.0396
+    },
+    "wasmtime": {
+     "kernels": 218.556,
+     "scalar": 186.64
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-8744553414656"
+   },
+   "after": {
+    "v8": {
+     "kernels": 1.7307,
+     "scalar": 2.5866,
+     "plain": 4.7434,
+     "js": 16.776
+    },
+    "wasmtime": {
+     "kernels": 58.743,
+     "scalar": 168.223
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=-8744553414656"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.1245,
+      "verdict": "holds"
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.885,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.71,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.1542,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 1.1103,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 1.0074,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.conjugateIntoC64-f32": {
+   "diagnosis": "the interleaved sign mask over one window per two cells",
+   "committedCensus": {
+    "v8": {
+     "kernels": 2.369,
+     "scalar": 1.5661,
+     "plain": 3.7494,
+     "js": 17.7603
+    },
+    "wasmtime": {
+     "kernels": 195.004,
+     "scalar": 127.589
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=51539607552"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 1.3666,
+     "scalar": 1.4247,
+     "plain": 3.2854,
+     "js": 15.0618
+    },
+    "wasmtime": {
+     "kernels": 170.337,
+     "scalar": 115.168
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=51539607552"
+   },
+   "after": {
+    "v8": {
+     "kernels": 0.4188,
+     "scalar": 1.3875,
+     "plain": 3.3088,
+     "js": 15.3515
+    },
+    "wasmtime": {
+     "kernels": 13.113,
+     "scalar": 116.677
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=51539607552"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.0882,
+      "verdict": "holds"
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.6611,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.6543,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.0904,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 0.2687,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 0.2249,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.conjugateC64-f32": {
+   "diagnosis": "the allocating layer of the narrow conjugation",
+   "committedCensus": {
+    "v8": {
+     "kernels": 3.3437,
+     "scalar": 3.2329,
+     "plain": 8.6343,
+     "js": 17.966
+    },
+    "wasmtime": {
+     "kernels": 267.742,
+     "scalar": 189.28
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=51539607552"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 2.4615,
+     "scalar": 2.4942,
+     "plain": 7.0704,
+     "js": 16.3502
+    },
+    "wasmtime": {
+     "kernels": 217.097,
+     "scalar": 176.045
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=51539607552"
+   },
+   "after": {
+    "v8": {
+     "kernels": 1.597,
+     "scalar": 2.5486,
+     "plain": 6.8815,
+     "js": 16.5758
+    },
+    "wasmtime": {
+     "kernels": 58.973,
+     "scalar": 171.336
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=51539607552"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.1799,
+      "verdict": "holds"
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.9669,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.7069,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.1538,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 1.0246,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 1.0113,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.realScaleIntoC64-f32": {
+   "diagnosis": "one window multiply per two cells",
+   "committedCensus": {
+    "v8": {
+     "kernels": 2.258,
+     "scalar": 2.1141,
+     "plain": 4.7496,
+     "js": 29.0202
+    },
+    "wasmtime": {
+     "kernels": 211.857,
+     "scalar": 145.373
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=8916352106496"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 1.3843,
+     "scalar": 1.394,
+     "plain": 3.3294,
+     "js": 15.4501
+    },
+    "wasmtime": {
+     "kernels": 166.422,
+     "scalar": 142.308
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=8916352106496"
+   },
+   "after": {
+    "v8": {
+     "kernels": 0.4189,
+     "scalar": 1.4265,
+     "plain": 3.3913,
+     "js": 15.7893
+    },
+    "wasmtime": {
+     "kernels": 13.112,
+     "scalar": 129.146
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=8916352106496"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.0728,
+      "verdict": "holds"
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.9363,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.6862,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.0903,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 0.2687,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 0.2249,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.realScaleC64-f32": {
+   "diagnosis": "the allocating layer of the narrow real scale",
+   "committedCensus": {
+    "v8": {
+     "kernels": 3.6221,
+     "scalar": 3.1053,
+     "plain": 5.2425,
+     "js": 18.5556
+    },
+    "wasmtime": {
+     "kernels": 263.224,
+     "scalar": 232.299
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=8916352106496"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 2.6045,
+     "scalar": 2.5217,
+     "plain": 4.492,
+     "js": 17.0337
+    },
+    "wasmtime": {
+     "kernels": 216.221,
+     "scalar": 202.222
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=8916352106496"
+   },
+   "after": {
+    "v8": {
+     "kernels": 1.5764,
+     "scalar": 2.547,
+     "plain": 4.6506,
+     "js": 17.2085
+    },
+    "wasmtime": {
+     "kernels": 58.516,
+     "scalar": 204.692
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=8916352106496"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.1674,
+      "verdict": "holds"
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.8573,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.8825,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.148,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 1.0114,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 1.0035,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.mulIntoC64-f32": {
+   "diagnosis": "the four-wide pair form: four cells per iteration over the deinterleaved f32 lanes, the four-product form lane-wise; 6.2x over the census's field-walk reading",
+   "committedCensus": {
+    "v8": {
+     "kernels": 5.1565,
+     "scalar": 3.057,
+     "plain": 7.4365,
+     "js": 51.7187
+    },
+    "wasmtime": {
+     "kernels": 425.138,
+     "scalar": 232.904
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=120259084288"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 3.6665,
+     "scalar": 1.3597,
+     "plain": 6.8002,
+     "js": 48.1986
+    },
+    "wasmtime": {
+     "kernels": 324.195,
+     "scalar": 183.94
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=120259084288"
+   },
+   "after": {
+    "v8": {
+     "kernels": 0.519,
+     "scalar": 1.3272,
+     "plain": 6.8159,
+     "js": 46.2655
+    },
+    "wasmtime": {
+     "kernels": 19.888,
+     "scalar": 184.388
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=120259084288"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.0591,
+      "verdict": "holds"
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.5928,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.5478,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.0287,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 0.333,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 0.3411,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.mulC64-f32": {
+   "diagnosis": "the allocating layer of the four-wide multiply",
+   "committedCensus": {
+    "v8": {
+     "kernels": 6.5251,
+     "scalar": 3.8827,
+     "plain": 6.3112,
+     "js": 54.7325
+    },
+    "wasmtime": {
+     "kernels": 473.151,
+     "scalar": 297.533
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=120259084288"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 4.7691,
+     "scalar": 3.3503,
+     "plain": 5.8872,
+     "js": 47.7565
+    },
+    "wasmtime": {
+     "kernels": 425.872,
+     "scalar": 242.524
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=120259084288"
+   },
+   "after": {
+    "v8": {
+     "kernels": 1.8068,
+     "scalar": 3.2707,
+     "plain": 5.88,
+     "js": 47.4042
+    },
+    "wasmtime": {
+     "kernels": 64.186,
+     "scalar": 238.728
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=120259084288"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.0709,
+      "verdict": "holds"
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.595,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.6288,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.069,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 1.1592,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 1.1007,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.macIntoC64-f32": {
+   "diagnosis": "the four-wide multiply plus the accumulator's windows added lane-wise; the pass's refill walk rides every arm and the wasmtime reading sits at the razor edge of the copy multiple",
+   "committedCensus": {
+    "v8": {
+     "kernels": 8.5506,
+     "scalar": 4.1603,
+     "plain": 8.688,
+     "js": 75.3334
+    },
+    "wasmtime": {
+     "kernels": 643.713,
+     "scalar": 380.179
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=115964116992"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 4.7034,
+     "scalar": 3.044,
+     "plain": 7.3078,
+     "js": 64.4803
+    },
+    "wasmtime": {
+     "kernels": 481.11,
+     "scalar": 300.056
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=115964116992"
+   },
+   "after": {
+    "v8": {
+     "kernels": 1.2897,
+     "scalar": 2.969,
+     "plain": 7.1104,
+     "js": 64.6358
+    },
+    "wasmtime": {
+     "kernels": 85.839,
+     "scalar": 303.567
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=115964116992"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.0552,
+      "verdict": "holds"
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.4866,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.5906,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.0459,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 0.8274,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 1.472,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.macC64-f32": {
+   "diagnosis": "the allocating layer of the four-wide multiply-accumulate",
+   "committedCensus": {
+    "v8": {
+     "kernels": 12.4628,
+     "scalar": 4.9533,
+     "plain": 6.8091,
+     "js": 50.0148
+    },
+    "wasmtime": {
+     "kernels": 614.849,
+     "scalar": 441.108
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=120259084288"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 5.3368,
+     "scalar": 3.5412,
+     "plain": 5.8348,
+     "js": 46.6142
+    },
+    "wasmtime": {
+     "kernels": 467.03,
+     "scalar": 285.628
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=120259084288"
+   },
+   "after": {
+    "v8": {
+     "kernels": 1.8875,
+     "scalar": 3.5027,
+     "plain": 6.2097,
+     "js": 45.9903
+    },
+    "wasmtime": {
+     "kernels": 67.311,
+     "scalar": 285.252
+    },
+    "reps": 400,
+    "repsWasmtime": 16000,
+    "checksum": "ck=120259084288"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.099,
+      "verdict": "holds"
+     },
+     "acceleration:v8:n=4096": {
+      "ratio": 0.3974,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.7174,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-holds",
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.0762,
+      "verdict": "holds"
+     },
+     "memoryBound:v8:n=4096": {
+      "ratio": 1.2109,
+      "verdict": "holds"
+     },
+     "memoryBound:wasmtime:n=4096": {
+      "ratio": 1.1543,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/cmath.magnitudeIntoC64-f32": {
+   "diagnosis": "four cells per transcription through the promote/demote seam; the V8 reading holds, the wasmtime reading sits at the transcription premium (2.40x)",
+   "committedCensus": {
+    "v8": {
+     "kernels": 63.917,
+     "scalar": 1517.4414,
+     "plain": 1486.122,
+     "js": 895.2162
+    },
+    "wasmtime": {
+     "kernels": 68.359,
+     "scalar": -1775.895
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=4440996184064"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 6.7228,
+     "scalar": 6.1837,
+     "plain": 11.23,
+     "js": 774.0517
+    },
+    "wasmtime": {
+     "kernels": 8.56,
+     "scalar": 7.083
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=4440996184064"
+   },
+   "after": {
+    "v8": {
+     "kernels": 2.3163,
+     "scalar": 6.0866,
+     "plain": 11.0825,
+     "js": 786.0589
+    },
+    "wasmtime": {
+     "kernels": 2.956,
+     "scalar": 7.096
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=4440996184064"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "acceleration:v8:n=4096": {
+      "ratio": 23.7408,
+      "verdict": "holds"
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": -25.9789,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "acceleration:v8:n=4096": {
+      "ratio": 2.6277,
+      "verdict": "holds"
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 2.4005,
+      "verdict": "miss"
+     }
+    }
+   }
+  },
+  "kernels/cmath.magnitudeC64-f32": {
+   "diagnosis": "the allocating layer of the narrow modulus walk; the transcription premium on both engines",
+   "committedCensus": {
+    "v8": {
+     "kernels": 67.7677,
+     "scalar": 1477.8366,
+     "plain": 1455.5767,
+     "js": 826.491
+    },
+    "wasmtime": {
+     "kernels": 56.834,
+     "scalar": -1872.375
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=4440996184064"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 7.2159,
+     "scalar": 6.4361,
+     "plain": 7.2055,
+     "js": 780.7462
+    },
+    "wasmtime": {
+     "kernels": 9.072,
+     "scalar": 7.644
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=4440996184064"
+   },
+   "after": {
+    "v8": {
+     "kernels": 3.8575,
+     "scalar": 6.4702,
+     "plain": 6.9302,
+     "js": 778.3273
+    },
+    "wasmtime": {
+     "kernels": 3.496,
+     "scalar": 7.843
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=4440996184064"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "acceleration:v8:n=4096": {
+      "ratio": 21.8074,
+      "verdict": "holds"
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": -32.9446,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "acceleration:v8:n=4096": {
+      "ratio": 1.6773,
+      "verdict": "miss"
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 2.2434,
+      "verdict": "miss"
+     }
+    }
+   }
+  },
+  "kernels/cmath.phaseIntoC64-f32": {
+   "diagnosis": "the four-wide atan2 transcription; the same structural ceiling as the wide row (the promote/demote seam adds the narrow premium)",
+   "committedCensus": {
+    "v8": {
+     "kernels": 87.8427,
+     "scalar": 14.3623,
+     "plain": 18.4939,
+     "js": 15.1125
+    },
+    "wasmtime": {
+     "kernels": 84.483,
+     "scalar": 13.306
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=4348939448320"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 73.467,
+     "scalar": 13.3319,
+     "plain": 19.4647,
+     "js": 14.1986
+    },
+    "wasmtime": {
+     "kernels": 75.404,
+     "scalar": 11.618
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=4348939448320"
+   },
+   "after": {
+    "v8": {
+     "kernels": 38.263,
+     "scalar": 13.9382,
+     "plain": 20.3698,
+     "js": 15.1146
+    },
+    "wasmtime": {
+     "kernels": 38.588,
+     "scalar": 13.072
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=4348939448320"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "acceleration:v8:n=4096": {
+      "ratio": 0.1635,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.1575,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "acceleration:v8:n=4096": {
+      "ratio": 0.3643,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.3388,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   }
+  },
+  "kernels/cmath.phaseC64-f32": {
+   "diagnosis": "the allocating layer of the narrow argument walk; the same structural ceiling",
+   "committedCensus": {
+    "v8": {
+     "kernels": 87.8707,
+     "scalar": 13.7727,
+     "plain": 14.9416,
+     "js": 15.135
+    },
+    "wasmtime": {
+     "kernels": 85.13,
+     "scalar": 14.268
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=4348939448320"
+   },
+   "beforeSameWindow": {
+    "v8": {
+     "kernels": 74.4134,
+     "scalar": 13.8551,
+     "plain": 14.6288,
+     "js": 14.6335
+    },
+    "wasmtime": {
+     "kernels": 76.576,
+     "scalar": 12.104
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=4348939448320"
+   },
+   "after": {
+    "v8": {
+     "kernels": 37.2122,
+     "scalar": 13.9479,
+     "plain": 14.636,
+     "js": 14.1971
+    },
+    "wasmtime": {
+     "kernels": 36.652,
+     "scalar": 12.363
+    },
+    "reps": 400,
+    "repsWasmtime": 400,
+    "checksum": "ck=4348939448320"
+   },
+   "committedVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "acceleration:v8:n=4096": {
+      "ratio": 0.1567,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.1676,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   },
+   "afterVerdicts": {
+    "verdict": "promise-miss",
+    "floors": {
+     "acceleration:v8:n=4096": {
+      "ratio": 0.3748,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     },
+     "acceleration:wasmtime:n=4096": {
+      "ratio": 0.3373,
+      "verdict": "miss",
+      "gaps": [
+       "vectorizer-refusal",
+       "wrapper-chain"
+      ]
+     }
+    }
+   }
+  }
+ },
+ "missingBeforeRows": [
+  "kernels/cmath.copyIntoC128-f64",
+  "kernels/cmath.copyC128-f64",
+  "kernels/cmath.copyIntoC64-f32",
+  "kernels/cmath.copyC64-f32"
+ ],
+ "floors": {
+  "summary": "25 of 32 rows hold after the cure (the committed census held 0 of 28; the same-window before take missed 28 of 28). The seven misses: the four phase rows (structural \u2014 the transcription law's cost; the classifier files vectorizer-refusal+wrapper-chain; the numcure record measured the same ceiling) and the three magnitude rows whose V8 or wasmtime reading sits at 1.68-2.40x (filed widened-below-bar post-merge: the walk widened, the accelerated arm reads far below its plain twin, the speedup is the honest one; this branch's take records them unfiled because the class landed on master after this lane forked \u2014 master's classifier files them from these same readings with no further change)"
+ },
+ "findings": {
+  "tupleOfLanesAllocates": {
+   "what": "a helper taking two lane values and answering both as a tuple builds the pair on the HEAP \u2014 one allocStruct per call, and the inliner declines it, so a hot loop pays three allocations per iteration",
+   "measured": "the first take of this cure spelled the pair walks through such helpers and the rows collapsed (mulIntoC128 2.85 -> 34.6ms V8, 349 -> 2071ms wasmtime; magnitudeIntoC128 3.19 -> 10.75ms); spelling the shuffles inline in the loop bodies recovered everything (mulIntoC128 1.07ms, the record's after readings)",
+   "for": "every lane writing SIMD pair helpers \u2014 spell the shuffles inline, never return (F64x2, F64x2)"
+  },
+  "groupWindowSurface": {
+   "what": "the window load/store methods now admit arrays and slices over inline groups whose flat members are exactly two of the lane's own scalar (Complex128 whole under F64x2, Complex64 as a pair under F32x4, the integer twins identically); the helper names carry the group layout suffix (rho_simd_load_f64x2_gdd and friends) and the passes' tables carry them",
+   "for": "the numeric stack's complex-row consumers (ndarray's dense faces, nn, tensors) ride protocol.rho's loadVec/storeVec/loadWindow/storeWindow, which this wave re-spelled through the windows \u2014 every generic walk inherits the move"
+  },
+  "groupArrayFillTax": {
+   "what": "Array.new(n, struct) fills at ~1.06 ns/element on this machine (the probe and the allocating rows' shared tax: the census's allocating rows carry fill+free of the same cost on both arms) where the scalar arrays' fill walks run at window speed (~0.16 ns/element); the fill constructor's store loop is the owner",
+   "for": "a future lane: the group fill constructor's body could paint through one v128 splat-store per 16-byte element the same way the window walks move; the allocating cmath rows hold their memory-bound floors without it, with ~1.0 readings where a cured fill would read ~0.35"
+  },
+  "phaseStructuralCeiling": {
+   "what": "the phase rows' acceleration miss is the transcription law's own cost: std/math's atan2 is branchy and predicts, the lane arm must compute every quadrant band and select, and the per-cell premium is ~2.8x \u2014 no faster honest spelling exists (the numcure record measured the same ceiling; the pair walk already halves the wasted lanes)",
+   "for": "the lead's classification review: the honest class for the four phase rows is the widened-below-bar family's structural cousin or a Scalar-with-measured-reason review under section 18's rule"
+  },
+  "parityRazorReadings": {
+   "what": "the C128 *Into rows' parity readings (rho features=[] scalar vs the JS TypedArray twin) sit at 1.10-1.12 against the 1.10 bar under loaded windows and at 0.92-1.01 under calm ones (the census's committed readings hold with margin) \u2014 the scalar arm is unchanged by this wave; the readings are the load-sensitive class",
+   "for": "takes judging those rows want a calm window, the reference record's own law"
+  }
+ }
+}

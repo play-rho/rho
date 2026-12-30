@@ -1075,3 +1075,194 @@ describe("typed SIMD: the raw surface keeps compiling beside it", () => {
     assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
   });
 });
+
+describe("typed SIMD: the group-element windows (the complex carriers)", () => {
+  it("an Array over the two-f64 struct rides the wide windows whole", async () => {
+    // The carrier law: `Complex128`-shaped inline groups (two f64 members)
+    // admit the f64x2 windows — one interleaved element per window, the
+    // load answering (re, im) in member order. The walk below negates
+    // both components through the bitcast bridge, the exact IEEE sign
+    // flip, and the answers ride the struct spelling's bits.
+    const { stdout, live, value } = await runMain(`
+      value struct Cx {
+        re: f64,
+        im: f64,
+      }
+
+      fn negateAll(mut z: Slice[Cx], a: Slice[Cx], n: i32) -> unit {
+        let mask = I64x2.splat(-9223372036854775808i64);
+        let mut i = 0;
+        while i < n {
+          let w = a.loadF64x2Unchecked(i);
+          let c = w.bits().asI64x2().xor(mask).bits().asF64x2();
+          z.storeF64x2Unchecked(i, c);
+          i += 1;
+        }
+      }
+
+      fn main() -> i32 {
+        let n = 3;
+        let a: Array[Cx] = Array.new(n, Cx { re: 1.5, im: -2.5 });
+        let mut z: Array[Cx] = Array.new(n, Cx { re: 0.0, im: 0.0 });
+        negateAll(z[0..n], a[0..n], n);
+        println("ck=\${z[0].re.toBits() + z[0].im.toBits()}");
+        return if z[1].re == -1.5 && z[2].im == 2.5 { 7 } else { 0 };
+      }
+    `);
+    assert.equal(value, 7);
+    assert.equal(live, 0);
+    assert.ok(stdout.includes("ck="), "the checksum line ran");
+  });
+
+  it("an Array over the two-f32 struct rides the narrow windows as a pair", async () => {
+    // The two-element-per-window law: one F32x4 window covers elements
+    // (i, i+1) interleaved, so a walk steps by two and the odd tail rides
+    // the scalar element access.
+    const { value, live } = await runMain(`
+      value struct Cx32 {
+        re: f32,
+        im: f32,
+      }
+
+      impl Neg for Cx32 {
+        fn neg(self) -> Cx32 {
+          Cx32 { re: -self.re, im: -self.im }
+        }
+      }
+
+      fn negateAll(mut z: Slice[Cx32], a: Slice[Cx32], n: i32) -> unit {
+        let mask = I32x4.splat(-2147483648);
+        let mut i = 0;
+        while i + 2 <= n {
+          let w = a.loadF32x4Unchecked(i);
+          let c = w.bits().asI32x4().xor(mask).bits().asF32x4();
+          z.storeF32x4Unchecked(i, c);
+          i += 2;
+        }
+        while i < n {
+          z[i] = -a[i];
+          i += 1;
+        }
+      }
+
+      fn main() -> i32 {
+        let n = 5;
+        let a: Array[Cx32] = Array.new(n, Cx32 { re: 1.5, im: -2.5 });
+        let mut z: Array[Cx32] = Array.new(n, Cx32 { re: 0.0, im: 0.0 });
+        negateAll(z[0..n], a[0..n], n);
+        return if z[0].re == -1.5 && z[1].im == 2.5 && z[4].re == -1.5 { 9 } else { 0 };
+      }
+    `);
+    assert.equal(value, 9);
+    assert.equal(live, 0);
+  });
+
+  it("the checked window's bounds law is the carrier's own width", async () => {
+    // The wide carrier: the window covers ONE element, so `i + 1 <= len`
+    // is the law — index len-1 fits, index len traps (the element
+    // access's own record).
+    const ok = compile(`
+      fn takeLast(a: Array[Cx2]) -> f64 {
+        return a.loadF64x2(1).lane(0);
+      }
+
+      value struct Cx2 {
+        re: f64,
+        im: f64,
+      }
+
+      fn main() -> i32 {
+        let a: Array[Cx2] = Array.new(2, Cx2 { re: 3.0, im: 4.0 });
+        return (a.loadF64x2(1).lane(1)) as i32;
+      }
+    `);
+    assert.equal(ok.ok, true, ok.diagnostics.map((d) => d.message).join("; "));
+
+    const result = compile(`
+      value struct Cx2 {
+        re: f64,
+        im: f64,
+      }
+
+      fn main() -> i32 {
+        let a: Array[Cx2] = Array.new(2, Cx2 { re: 3.0, im: 4.0 });
+        let v = a.loadF64x2(2);
+        return v.lane(0) as i32;
+      }
+    `);
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    try {
+      (instance.exports["main"] as () => unknown)();
+      assert.fail("the window at the element count must trap");
+    } catch {
+      // The trap is the point.
+    }
+  });
+
+  it("the narrow carrier's checked window covers its pair", async () => {
+    // The two-element-per-window law: the last pair at (len - 2) fits,
+    // the window at (len - 1) traps — the width is TWO elements.
+    const result = compile(`
+      value struct Cx32 {
+        re: f32,
+        im: f32,
+      }
+
+      fn main() -> i32 {
+        let a: Array[Cx32] = Array.new(4, Cx32 { re: 1.0, im: 2.0 });
+        let v = a.loadF32x4(3);
+        return v.lane(0) as i32;
+      }
+    `);
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    try {
+      (instance.exports["main"] as () => unknown)();
+      assert.fail("the pair window past the last pair must trap");
+    } catch {
+      // The trap is the point.
+    }
+    const fits = compile(`
+      value struct Cx32 {
+        re: f32,
+        im: f32,
+      }
+
+      fn main() -> i32 {
+        let a: Array[Cx32] = Array.new(4, Cx32 { re: 1.0, im: 2.0 });
+        let v = a.loadF32x4(2);
+        return v.lane(1) as i32;
+      }
+    `);
+    assert.equal(fits.ok, true, fits.diagnostics.map((d) => d.message).join("; "));
+  });
+
+  it("a struct the law does not shape refuses with the carrier voice", () => {
+    // The negative law: a mixed-member struct, a three-member struct and
+    // a heap struct all refuse — the message names the scalar families
+    // and the two-scalar group law beside.
+    const cases: [string, string][] = [
+      ["value struct Mixed { re: f64, im: f32 }", "Mixed { re: 1.0, im: 2.0 }"],
+      ["value struct Three { a: f64, b: f64, c: f64 }", "Three { a: 1.0, b: 2.0, c: 3.0 }"],
+      ["struct Heap2 { re: f64, im: f64 }", "Heap2 { re: 1.0, im: 2.0 }"],
+    ];
+    for (const [decl, fill] of cases) {
+      const name = decl.match(/struct (\w+)/)![1]!;
+      const result = check(`
+        ${decl}
+
+        fn main() -> i32 {
+          let a: Array[${name}] = Array.new(2, ${fill});
+          let v = a.loadF64x2(0);
+          return v.lane(0) as i32;
+        }
+      `);
+      assert.equal(result.ok, false, `${decl}: the non-carrier must refuse`);
+      assert.ok(
+        result.diagnostics.some((d) => d.code === "E0230"),
+        `${decl}: the refusal is the carrier law's E0230`,
+      );
+    }
+  });
+});

@@ -1,13 +1,14 @@
 // title: kernels — the complex rows' dedicated kernels (cmath) against
 //        std/complex's scalar spellings
 //
-// The cmath surface's laws, held by real checks: conjugate, the real
-// scale, the four-product multiply, the multiply-accumulate and the
+// The cmath surface's laws, held by real checks: copy, conjugate, the
+// real scale, the four-product multiply, the multiply-accumulate and the
 // magnitude/phase pair equal std/complex's own methods BIT FOR BIT over
 // the empty/singleton/odd/tail shapes (the lane arm vs the scalar
 // spelling — any drift is a bug, the formula law's pin); the signed-zero
 // conjugate flips the imaginary zero's sign and keeps a NaN's payload;
-// the aliasing forms answer the same-index elementwise law; the typed
+// the lane arms answer the scalar spellings' own NaN bits on payload-NaN
+// inputs; the aliasing forms answer the same-index elementwise law; the typed
 // refusals answer by variant and payload with nothing written; and the
 // generic ops kernels (add, sub, negate, fill, copy) instantiated at the
 // complex rows answer the componentwise references through the rows'
@@ -146,6 +147,17 @@ fn main() -> i32 {
         ran = false;
       },
     }
+    let mut copied: Array[complex.Complex128] = Array.new(
+      n,
+      complex.Complex128 { re: 0.0, im: 0.0 },
+    );
+    let copiedv = copied[0..n];
+    match cmath.copyIntoC128(copiedv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
     let mut ok = ran;
     let mut i = 0;
     while i < n {
@@ -157,7 +169,20 @@ fn main() -> i32 {
       ok = ok && acc[i] == complex.Complex128 { re: 0.0, im: 0.0 } + refMul128(z, w);
       ok = ok && mag[i] == z.magnitude();
       ok = ok && ph[i] == z.argument();
+      ok = ok && copied[i] == av[i];
       i += 1;
+    }
+    match cmath.copyC128(av) {
+      Ok(got) => {
+        let mut j = 0;
+        while j < n {
+          ok = ok && got[j] == av[j];
+          j += 1;
+        }
+      },
+      Err(_) => {
+        ok = false;
+      },
     }
     s.isTrue("complex128 kernel answers equal the scalar spellings (n = ${n})", ok);
   }
@@ -219,6 +244,14 @@ fn main() -> i32 {
         ran = false;
       },
     }
+    let mut copied: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+    let copiedv = copied[0..n];
+    match cmath.copyIntoC64(copiedv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
     let mut ok = ran;
     let mut i = 0;
     while i < n {
@@ -230,7 +263,20 @@ fn main() -> i32 {
       ok = ok && acc[i] == complex.Complex64 { re: 0.0, im: 0.0 } + refMul64(z, w);
       ok = ok && mag[i] == z.magnitude();
       ok = ok && ph[i] == z.argument();
+      ok = ok && copied[i] == av[i];
       i += 1;
+    }
+    match cmath.copyC64(av) {
+      Ok(got) => {
+        let mut j = 0;
+        while j < n {
+          ok = ok && got[j] == av[j];
+          j += 1;
+        }
+      },
+      Err(_) => {
+        ok = false;
+      },
     }
     s.isTrue("complex64 kernel answers equal the scalar spellings (n = ${n})", ok);
   }
@@ -277,6 +323,163 @@ fn main() -> i32 {
   match cmath.conjugateIntoC64(pos32Out, pos32v) {
     Ok(_) => s.isTrue("the narrow conjugate flips +0.0 to -0.0", isNegZero32(conjPos32[0].im)),
     Err(_) => s.isTrue("the narrow +0.0 conjugate ran", false),
+  }
+
+  // -------------------------------------------------- the NaN payload law --
+  // The lane arms answer the scalar spellings' BITS on payload-NaN inputs,
+  // compared through toBits (the == law refuses a NaN even itself): the
+  // sign flips move the sign bit alone and the four-product multiply
+  // answers the scalar oracle's own NaN spelling at both widths. The
+  // accumulate answers it at the wide row too; at the narrow row the
+  // engine's scalar and lane adds propagate differently (below).
+  // fromBits builds the payload NaNs the literals cannot spell.
+  {
+    let nanBits: i64 = 0x7FF8000DEADBEEF;
+    // The same payload, the sign bit set — the signed i64 the pattern is.
+    let negNanBits: i64 = -4495087193997041;
+    let z = complex.Complex128 { re: f64.fromBits(nanBits), im: 1.0 / 0.0 };
+    let w = complex.Complex128 { re: 2.0, im: f64.fromBits(negNanBits) };
+    let accSeed = complex.Complex128 { re: f64.fromBits(negNanBits), im: 3.25 };
+    let n = 3;
+    let a: Array[complex.Complex128] = Array.new(n, z);
+    let b: Array[complex.Complex128] = Array.new(n, w);
+    let mut acc: Array[complex.Complex128] = Array.new(n, accSeed);
+    let mut negOut: Array[complex.Complex128] = Array.new(
+      n,
+      complex.Complex128 { re: 0.0, im: 0.0 },
+    );
+    let mut conjOut: Array[complex.Complex128] = Array.new(
+      n,
+      complex.Complex128 { re: 0.0, im: 0.0 },
+    );
+    let mut mulOut: Array[complex.Complex128] = Array.new(
+      n,
+      complex.Complex128 { re: 0.0, im: 0.0 },
+    );
+    let mut macOut: Array[complex.Complex128] = Array.new(
+      n,
+      complex.Complex128 { re: 0.0, im: 0.0 },
+    );
+    let av = a[0..n];
+    let bv = b[0..n];
+    let accv = acc[0..n];
+    let negv = negOut[0..n];
+    let conjv = conjOut[0..n];
+    let mulv = mulOut[0..n];
+    let macv = macOut[0..n];
+    let mut ran = true;
+    match cmath.negIntoC128(negv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.conjugateIntoC128(conjv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.mulIntoC128(mulv, av, bv) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.macIntoC128(macv, av, bv) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    let mut ok = ran;
+    let mut i = 0;
+    while i < n {
+      let zz = av[i];
+      let ww = bv[i];
+      ok = ok && negOut[i].re.toBits() == (-zz).re.toBits();
+      ok = ok && negOut[i].im.toBits() == (-zz).im.toBits();
+      ok = ok && conjOut[i].re.toBits() == zz.conjugate().re.toBits();
+      ok = ok && conjOut[i].im.toBits() == zz.conjugate().im.toBits();
+      ok = ok && mulOut[i].re.toBits() == refMul128(zz, ww).re.toBits();
+      ok = ok && mulOut[i].im.toBits() == refMul128(zz, ww).im.toBits();
+      ok = ok && macOut[i].re.toBits() == (acc[i] + refMul128(zz, ww)).re.toBits();
+      ok = ok && macOut[i].im.toBits() == (acc[i] + refMul128(zz, ww)).im.toBits();
+      i += 1;
+    }
+    s.isTrue("complex128 lane arms answer the scalar spellings' bits on NaN inputs", ok);
+  }
+  {
+    let nan32Bits: i32 = 0x7FC00BAD;
+    // The same payload, the sign bit set — the signed i32 the pattern is.
+    let negNan32Bits: i32 = -1012051;
+    let z = complex.Complex64 { re: f32.fromBits(nan32Bits), im: 1.0f32 / 0.0f32 };
+    let w = complex.Complex64 { re: 2.0f32, im: f32.fromBits(negNan32Bits) };
+    let accSeed = complex.Complex64 { re: f32.fromBits(negNan32Bits), im: 3.25f32 };
+    let n = 5;
+    let a: Array[complex.Complex64] = Array.new(n, z);
+    let b: Array[complex.Complex64] = Array.new(n, w);
+    let mut acc: Array[complex.Complex64] = Array.new(n, accSeed);
+    let mut negOut: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+    let mut conjOut: Array[complex.Complex64] = Array.new(
+      n,
+      complex.Complex64 { re: 0.0, im: 0.0 },
+    );
+    let mut mulOut: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+    let mut macOut: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+    let av = a[0..n];
+    let bv = b[0..n];
+    let accv = acc[0..n];
+    let negv = negOut[0..n];
+    let conjv = conjOut[0..n];
+    let mulv = mulOut[0..n];
+    let macv = macOut[0..n];
+    let mut ran = true;
+    match cmath.negIntoC64(negv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.conjugateIntoC64(conjv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.mulIntoC64(mulv, av, bv) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.macIntoC64(macv, av, bv) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    let mut ok = ran;
+    let mut i = 0;
+    while i < n {
+      let zz = av[i];
+      let ww = bv[i];
+      ok = ok && negOut[i].re.toBits() == (-zz).re.toBits();
+      ok = ok && negOut[i].im.toBits() == (-zz).im.toBits();
+      ok = ok && conjOut[i].re.toBits() == zz.conjugate().re.toBits();
+      ok = ok && conjOut[i].im.toBits() == zz.conjugate().im.toBits();
+      ok = ok && mulOut[i].re.toBits() == refMul64(zz, ww).re.toBits();
+      ok = ok && mulOut[i].im.toBits() == refMul64(zz, ww).im.toBits();
+      // The accumulate rides the value class here, not the payload: this
+      // engine's scalar f32 add keeps the left operand's NaN payload where
+      // its f32x4 lane add canonicalizes (the propagation asymmetry the
+      // atan2 lesson names, unholdable by any lane spelling of the add).
+      // The wide row's arms agree and carry the payload law bit for bit.
+      ok = ok && macOut[i].re.isNaN() == (acc[i] + refMul64(zz, ww)).re.isNaN();
+      ok = ok && macOut[i].im.isNaN() == (acc[i] + refMul64(zz, ww)).im.isNaN();
+      i += 1;
+    }
+    s.isTrue("complex64 lane arms answer the scalar spellings' bits on NaN inputs", ok);
   }
 
   // ----------------------------------------------------- the aliasing law --
