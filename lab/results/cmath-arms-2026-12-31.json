@@ -3,7 +3,7 @@
  "record": "numcure-ab",
  "date": "2026-12-30",
  "machine": "localhost arm64 Apple M4 Pro 12 cores",
- "loadAverageAtStart": "6.17 9.33 9.29",
+ "loadAverageAtStart": "8.21 12.32 10.99",
  "baselines": {
   "compiler": "@play-rho/compiler workspace",
   "wasmtime": {
@@ -20,53 +20,53 @@
     "reps": 400,
     "checksum": "ck=-7917410315110612992",
     "minMs": {
-     "old-kernels": 35.7792,
-     "new-kernels": 13.1965,
-     "old-scalar": 13.213,
-     "new-scalar": 13.2283,
-     "plain": 19.7526,
-     "js": 6.7429
+     "old-kernels": 36.0483,
+     "new-kernels": 13.3079,
+     "old-scalar": 13.1165,
+     "new-scalar": 13.356,
+     "plain": 20.4063,
+     "js": 6.71
     },
     "rounds": [
      {
       "ms": {
-       "old-kernels": 35.77916600000003,
-       "new-kernels": 13.222208000000137,
-       "old-scalar": 13.278708999999935,
-       "new-scalar": 13.22829200000001,
-       "plain": 19.75258299999996,
-       "js": 7.035499999999956
+       "old-kernels": 36.297874999999976,
+       "new-kernels": 13.436207999999851,
+       "old-scalar": 14.256417000000056,
+       "new-scalar": 13.928083000000015,
+       "plain": 20.770209000000023,
+       "js": 7.108249999999998
       },
       "calibration": {
-       "ratio": 0.9850521250000099,
+       "ratio": 0.9904374999999845,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "new-kernels": 13.667374999999993,
-       "old-scalar": 13.280916999999818,
-       "new-scalar": 13.307332999999971,
-       "plain": 19.762500000000045,
-       "old-kernels": 35.84812499999998,
-       "js": 7.172083000000157
+       "new-kernels": 13.492457999999942,
+       "old-scalar": 14.124374999999873,
+       "new-scalar": 13.57445800000005,
+       "plain": 20.40629100000001,
+       "old-kernels": 36.04833299999996,
+       "js": 7.163500000000113
       },
       "calibration": {
-       "ratio": 0.9885988750000081,
+       "ratio": 0.994942750000007,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "old-scalar": 13.213040999999976,
-       "new-scalar": 13.29670800000008,
-       "plain": 19.805374999999913,
-       "old-kernels": 35.8380830000001,
-       "new-kernels": 13.196500000000015,
-       "js": 6.74287500000014
+       "old-scalar": 13.116457999999966,
+       "new-scalar": 13.3559580000001,
+       "plain": 21.07637499999987,
+       "old-kernels": 36.16087500000003,
+       "new-kernels": 13.307874999999967,
+       "js": 6.710000000000036
       },
       "calibration": {
-       "ratio": 0.9870886249999842,
+       "ratio": 0.9928124999999852,
        "verdict": "healthy"
       }
      }
@@ -76,26 +76,26 @@
     "reps": 400,
     "checksum": "ck=-7917410315110612992",
     "minMs": {
-     "old-kernels": 35.472,
-     "new-kernels": 11.623,
-     "old-scalar": 11.952,
-     "new-scalar": 12.143
+     "old-kernels": 35.677,
+     "new-kernels": 11.951,
+     "old-scalar": 11.819,
+     "new-scalar": 11.839
     },
     "rounds": [
      {
       "ms": {
-       "old-kernels": 35.884375,
-       "new-kernels": 11.7355,
-       "old-scalar": 11.952083,
-       "new-scalar": 12.142667
+       "old-kernels": 35.950959,
+       "new-kernels": 12.06775,
+       "old-scalar": 12.026625,
+       "new-scalar": 11.839
       }
      },
      {
       "ms": {
-       "new-kernels": 11.622625,
-       "old-scalar": 12.155584,
-       "new-scalar": 12.398125,
-       "old-kernels": 35.4725
+       "new-kernels": 11.951208,
+       "old-scalar": 11.819334,
+       "new-scalar": 11.95125,
+       "old-kernels": 35.676666
       }
      }
     ]
@@ -108,53 +108,53 @@
     "reps": 400,
     "checksum": "ck=-7917410315110612992",
     "minMs": {
-     "old-kernels": 36.6193,
-     "new-kernels": 13.9113,
-     "old-scalar": 13.9207,
-     "new-scalar": 13.9515,
-     "plain": 14.2717,
-     "js": 7.068
+     "old-kernels": 36.7321,
+     "new-kernels": 14.1867,
+     "old-scalar": 13.9417,
+     "new-scalar": 14.0994,
+     "plain": 14.4188,
+     "js": 7.6152
     },
     "rounds": [
      {
       "ms": {
-       "old-kernels": 36.6254170000002,
-       "new-kernels": 13.983124999999745,
-       "old-scalar": 13.920667000000321,
-       "new-scalar": 13.95258399999966,
-       "plain": 14.298416999999972,
-       "js": 7.808042000000114
+       "old-kernels": 36.9619160000002,
+       "new-kernels": 14.253125000000182,
+       "old-scalar": 14.090958000000228,
+       "new-scalar": 14.099415999999565,
+       "plain": 15.068083999999999,
+       "js": 7.842000000000098
       },
       "calibration": {
-       "ratio": 1.0282916250000085,
+       "ratio": 1.037989624999966,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "new-kernels": 13.91129200000023,
-       "old-scalar": 13.92883299999994,
-       "new-scalar": 13.951500000000124,
-       "plain": 14.271749999999884,
-       "old-kernels": 36.627042000000074,
-       "js": 7.06795800000009
+       "new-kernels": 14.18670800000018,
+       "old-scalar": 13.941709000000174,
+       "new-scalar": 14.159749999999804,
+       "plain": 14.418791000000056,
+       "old-kernels": 36.732124999999996,
+       "js": 7.679666999999881
       },
       "calibration": {
-       "ratio": 1.0251771249999706,
+       "ratio": 1.012520875000007,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "old-scalar": 14.052417000000332,
-       "new-scalar": 14.631582999999864,
-       "plain": 14.280375000000276,
-       "old-kernels": 36.6193330000001,
-       "new-kernels": 14.017582999999831,
-       "js": 7.489207999999962
+       "old-scalar": 14.045457999999599,
+       "new-scalar": 14.58074999999917,
+       "plain": 14.881583000000319,
+       "old-kernels": 37.03333300000031,
+       "new-kernels": 14.348957999999584,
+       "js": 7.615208000000166
       },
       "calibration": {
-       "ratio": 1.029375000000016,
+       "ratio": 1.0376041250000299,
        "verdict": "healthy"
       }
      }
@@ -164,26 +164,26 @@
     "reps": 400,
     "checksum": "ck=-7917410315110612992",
     "minMs": {
-     "old-kernels": 36.154,
-     "new-kernels": 12.463,
-     "old-scalar": 12.191,
-     "new-scalar": 12.359
+     "old-kernels": 36.41,
+     "new-kernels": 12.267,
+     "old-scalar": 12.386,
+     "new-scalar": 12.339
     },
     "rounds": [
      {
       "ms": {
-       "old-kernels": 36.6455,
-       "new-kernels": 12.4625,
-       "old-scalar": 12.392833,
-       "new-scalar": 12.35875
+       "old-kernels": 36.556625,
+       "new-kernels": 13.170333,
+       "old-scalar": 12.386291,
+       "new-scalar": 12.338791
       }
      },
      {
       "ms": {
-       "new-kernels": 12.985208,
-       "old-scalar": 12.191417,
-       "new-scalar": 12.50025,
-       "old-kernels": 36.154167
+       "new-kernels": 12.26725,
+       "old-scalar": 12.495875,
+       "new-scalar": 12.36,
+       "old-kernels": 36.409542
       }
      }
     ]
@@ -196,53 +196,53 @@
     "reps": 400,
     "checksum": "ck=4348939448320",
     "minMs": {
-     "old-kernels": 36.2013,
-     "new-kernels": 13.2133,
-     "old-scalar": 13.266,
-     "new-scalar": 13.205,
-     "plain": 19.3251,
-     "js": 13.8846
+     "old-kernels": 36.4818,
+     "new-kernels": 13.3879,
+     "old-scalar": 13.4163,
+     "new-scalar": 13.3271,
+     "plain": 19.4558,
+     "js": 14.3158
     },
     "rounds": [
      {
       "ms": {
-       "old-kernels": 36.20125000000007,
-       "new-kernels": 13.252250000000458,
-       "old-scalar": 13.311875000000327,
-       "new-scalar": 13.259665999999925,
-       "plain": 19.32508300000063,
-       "js": 13.884584000000359
+       "old-kernels": 36.785499999999956,
+       "new-kernels": 14.052875000000313,
+       "old-scalar": 13.427874999999403,
+       "new-scalar": 13.327125000000706,
+       "plain": 19.455792000000656,
+       "js": 14.315832999999657
       },
       "calibration": {
-       "ratio": 1.0296511249999867,
+       "ratio": 1.0298384999999826,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "new-kernels": 13.213292000000365,
-       "old-scalar": 13.26604099999986,
-       "new-scalar": 13.205040999999255,
-       "plain": 19.684542000000874,
-       "old-kernels": 37.256875000000036,
-       "js": 13.896208000000115
+       "new-kernels": 13.38787499999944,
+       "old-scalar": 13.483374999999796,
+       "new-scalar": 13.40795800000069,
+       "plain": 19.544167000000016,
+       "old-kernels": 36.481792000000496,
+       "js": 14.319541999999274
       },
       "calibration": {
-       "ratio": 1.0167968749999545,
+       "ratio": 1.0242656249999982,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "old-scalar": 13.410208000000239,
-       "new-scalar": 13.435375000000022,
-       "plain": 19.5836249999993,
-       "old-kernels": 36.56687500000044,
-       "new-kernels": 14.172959000000446,
-       "js": 14.19262499999968
+       "old-scalar": 13.416250000000218,
+       "new-scalar": 13.741874999999709,
+       "plain": 19.63799999999992,
+       "old-kernels": 36.56616699999995,
+       "new-kernels": 13.694999999999709,
+       "js": 14.4252919999999
       },
       "calibration": {
-       "ratio": 1.0222812499999918,
+       "ratio": 1.0304166250000435,
        "verdict": "healthy"
       }
      }
@@ -252,26 +252,26 @@
     "reps": 400,
     "checksum": "ck=4348939448320",
     "minMs": {
-     "old-kernels": 36.095,
-     "new-kernels": 11.577,
-     "old-scalar": 11.664,
-     "new-scalar": 11.591
+     "old-kernels": 36.216,
+     "new-kernels": 11.766,
+     "old-scalar": 11.697,
+     "new-scalar": 11.791
     },
     "rounds": [
      {
       "ms": {
-       "old-kernels": 36.095375,
-       "new-kernels": 12.111625,
-       "old-scalar": 11.664333,
-       "new-scalar": 11.591333
+       "old-kernels": 36.489042,
+       "new-kernels": 12.241291,
+       "old-scalar": 12.23375,
+       "new-scalar": 11.791292
       }
      },
      {
       "ms": {
-       "new-kernels": 11.577458,
-       "old-scalar": 12.29,
-       "new-scalar": 11.757666,
-       "old-kernels": 36.282166
+       "new-kernels": 11.765917,
+       "old-scalar": 11.696791,
+       "new-scalar": 12.17325,
+       "old-kernels": 36.216125
       }
      }
     ]
@@ -284,53 +284,53 @@
     "reps": 400,
     "checksum": "ck=4348939448320",
     "minMs": {
-     "old-kernels": 36.9237,
-     "new-kernels": 13.9225,
-     "old-scalar": 14.219,
-     "new-scalar": 13.8465,
-     "plain": 14.6103,
-     "js": 14.6506
+     "old-kernels": 37.0388,
+     "new-kernels": 13.9138,
+     "old-scalar": 13.7646,
+     "new-scalar": 13.636,
+     "plain": 14.6516,
+     "js": 14.7203
     },
     "rounds": [
      {
       "ms": {
-       "old-kernels": 36.92366700000002,
-       "new-kernels": 14.01941700000043,
-       "old-scalar": 14.75787500000024,
-       "new-scalar": 13.846457999999984,
-       "plain": 14.610332999999628,
-       "js": 14.71991700000035
+       "old-kernels": 37.04712500000005,
+       "new-kernels": 14.023124999999709,
+       "old-scalar": 13.764625000000706,
+       "new-scalar": 14.275916999999936,
+       "plain": 14.651625000000422,
+       "js": 14.720290999999634
       },
       "calibration": {
-       "ratio": 1.0105208749999974,
+       "ratio": 1.0244687499999827,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "new-kernels": 14.289958000000297,
-       "old-scalar": 14.219000000000051,
-       "new-scalar": 14.022334000000228,
-       "plain": 15.662083000000166,
-       "old-kernels": 37.178500000000895,
-       "js": 14.650625000000218
+       "new-kernels": 14.002416999999696,
+       "old-scalar": 13.920207999999548,
+       "new-scalar": 13.635959000001094,
+       "plain": 14.81170800000109,
+       "old-kernels": 37.049957999999606,
+       "js": 15.09583400000156
       },
       "calibration": {
-       "ratio": 1.0421718750000082,
+       "ratio": 1.0197136250000085,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "old-scalar": 14.987707999998747,
-       "new-scalar": 13.892124999998487,
-       "plain": 15.064125000000786,
-       "old-kernels": 37.21045799999956,
-       "new-kernels": 13.922500000000582,
-       "js": 15.001916999999594
+       "old-scalar": 13.870041000000128,
+       "new-scalar": 13.99487500000032,
+       "plain": 14.684500000001208,
+       "old-kernels": 37.03883300000052,
+       "new-kernels": 13.913750000001528,
+       "js": 14.898957999999766
       },
       "calibration": {
-       "ratio": 1.0424999999997908,
+       "ratio": 1.0238801250000051,
        "verdict": "healthy"
       }
      }
@@ -340,26 +340,26 @@
     "reps": 400,
     "checksum": "ck=4348939448320",
     "minMs": {
-     "old-kernels": 36.669,
-     "new-kernels": 12.807,
-     "old-scalar": 12.101,
-     "new-scalar": 11.953
+     "old-kernels": 36.95,
+     "new-kernels": 12.328,
+     "old-scalar": 12.227,
+     "new-scalar": 12.23
     },
     "rounds": [
      {
       "ms": {
-       "old-kernels": 36.868625,
-       "new-kernels": 12.807166,
-       "old-scalar": 12.101208,
-       "new-scalar": 11.952875
+       "old-kernels": 37.20875,
+       "new-kernels": 12.328,
+       "old-scalar": 12.2575,
+       "new-scalar": 12.230208
       }
      },
      {
       "ms": {
-       "new-kernels": 13.3785,
-       "old-scalar": 12.128083,
-       "new-scalar": 12.087959,
-       "old-kernels": 36.669417
+       "new-kernels": 12.529917,
+       "old-scalar": 12.227208,
+       "new-scalar": 12.274166,
+       "old-kernels": 36.950375
       }
      }
     ]
