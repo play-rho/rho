@@ -114,7 +114,20 @@ history carries them:
 A number in a superseded record answers nothing at the cut; the gate
 reads the numerics records only.
 
-## The one schema (`rho-numerics/1`, `schema.mjs`)
+## The one schema (`rho-numerics`, `schema.mjs`)
+
+The records carry one of two schema versions, and the gate and the guards
+judge both, each by its own rule: `rho-numerics/1` is the committed
+2026-12-29 census's version — its contract verdict vocabulary is
+{promise-holds, promise-miss, unmeasured} and an empty floors block always
+reads "unmeasured"; `rho-numerics/2` (what every fresh take stamps) adds
+the **`no-promise`** verdict — a measured row whose operation declares no
+promise floor (the section-20 range-parallel rows: the wired thresholds
+and the bit-for-bit equality law instead of floors 1 and 2) reads
+"no-promise" with its readings riding its sizes block, and "unmeasured"
+is reserved for a row whose arms have not landed. The one rule is
+`schema.mjs`'s `contractVerdict`; the law it implements is
+`spec/internals/numeric-surface.md` section 18's testable form.
 
 Every record carries: the schema name, the record kind, the date and
 machine, the load average at start, the `baselines` block naming every
@@ -294,10 +307,15 @@ rode.
 The rows carry no promise floor: the design record (section 20) holds
 the range-parallel arms to the wired thresholds and the bit-for-bit
 equality law, not to floor 2's SIMD-off speedup — no SIMD-off twin
-exists for a threads-build arm — so the contract verdict stays the
-honest "unmeasured" and the triple's readings ride the row's sizes
-block (the gate's verdict mode names them no-promise, the renderer
-says so beside them). The wasmtime leg cannot carry the tier at all: a
+exists for a threads-build arm. The rows are measured (the census leg
+records the triple), so under `rho-numerics/2` the contract verdict is
+"no-promise" — the triple's readings ride the row's sizes block, the
+gate's verdict mode names them no-promise, and the renderer says so
+beside them; "unmeasured" is reserved for a row whose arms have not
+landed. The committed `rho-numerics/1` census predates the
+classification: its threads rows read "unmeasured" under the /1 rule,
+the gate judges both versions each by its own rule, and the final
+matrix take replaces the record wholesale. The wasmtime leg cannot carry the tier at all: a
 plain wasmtime refuses a shared memory at instantiate
 (docs/engine-matrix.md's threads row), so the rows' readings are
 V8-row facts and the entry names that ceiling. The threshold queries

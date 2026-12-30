@@ -4,7 +4,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as osMod from "node:os";
-import { classifyGaps, gapDrift, unfiledFindings, brokenReadings } from "../lab/numerics/gapfile.mjs";
+import { classifyGaps, gapDrift, gapToRowsDrift, unfiledFindings, brokenReadings } from "../lab/numerics/gapfile.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -268,7 +268,12 @@ describe("numerics: the committed records are fresh and coherent", () => {
     ]) {
       assert.ok(existsSync(path), `the ${kind} record is missing at ${path} — take it with lab/numerics/numerics-run.mjs`);
       const record = JSON.parse(readFileSync(path, "utf8"));
-      assert.equal(record.schema, "rho-numerics/1", `${kind}: the schema name`);
+      // The accepted schema versions (the gate judges both; the committed
+      // records carry /1 until the final matrix take lands /2).
+      assert.ok(
+        record.schema === "rho-numerics/1" || record.schema === "rho-numerics/2",
+        `${kind}: the schema name ${JSON.stringify(record.schema)} is not a version the gate judges`,
+      );
       assert.equal(record.record, kind, `${kind}: the record kind`);
       assert.ok(record.baselines?.jsEngine?.version, `${kind}: the JS engine's version is named`);
       assert.ok(record.baselines?.compiler, `${kind}: the compiler build is named`);
@@ -293,14 +298,26 @@ describe("numerics: the committed records are fresh and coherent", () => {
         const holds = f.higherIsBetter ? f.ratio >= law.value : f.ratio <= law.value;
         verdicts.push({ promise: law.promise, holds });
       }
-      // The same empty-floors rule the generator and the gate use: an
-      // unmeasured row (the pending threads rows) reads "unmeasured",
-      // never a promise verdict nobody earned.
-      const verdict = verdicts.length === 0
-        ? "unmeasured"
-        : verdicts.every((v) => !v.promise || v.holds)
-          ? "promise-holds"
-          : "promise-miss";
+      // The same rule the generator and the gate use (`contractVerdict`),
+      // keyed on the record's own schema version: under rho-numerics/1 an
+      // empty floors block reads "unmeasured" (the committed threads
+      // rows); under rho-numerics/2 it splits by measuredness — a
+      // measured row whose operation declares no promise floor reads
+      // "no-promise", everything else "unmeasured". The promise flags
+      // read from the record's own floors block, never the live catalog.
+      let verdict;
+      if (verdicts.length === 0) {
+        if (record.schema === "rho-numerics/1") {
+          verdict = "unmeasured";
+        } else {
+          const src = record.rows?.[id] ?? {};
+          const declaresPromise = (src.floors ?? []).some((f) => schemaFloors[f]?.promise);
+          verdict =
+            Object.keys(src.sizes ?? {}).length > 0 && !declaresPromise ? "no-promise" : "unmeasured";
+        }
+      } else {
+        verdict = verdicts.every((v) => !v.promise || v.holds) ? "promise-holds" : "promise-miss";
+      }
       assert.equal(
         row.verdict,
         verdict,
@@ -329,6 +346,14 @@ describe("numerics: the committed records are fresh and coherent", () => {
       gapDrift(record),
       [],
       "the stored gap filings re-derive from the record's own arm deltas — a hand-edited or stale mapping reds here",
+    );
+    // The mapping-index drift law: the stored gapToRows index equals the
+    // mapping the table's own filings generate — a hand-edited index is
+    // the same drift class, named by the same guard.
+    assert.deepEqual(
+      gapToRowsDrift(record),
+      [],
+      "the stored gapToRows index re-derives from the table's own filings — a hand-edited or stale index reds here",
     );
     // The exit law over the committed take: every promise miss filed.
     assert.deepEqual(
@@ -519,6 +544,41 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
       assert.equal(run.status, 1, `the gate reds on the hand-edited filing:\n${run.stdout}\n${run.stderr}`);
       assert.match(run.stderr, /disagrees with the filing the arm deltas name/, "the gate's failure names the filing-drift law");
       assert.match(run.stderr, new RegExp(MISSED_ROW.replace(/[/.]/g, "\\$&")), "the gate's failure names the row");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a hand-edited gapToRows index reds the drift guard (pin: the mapping index is generated from the filings, never edited)", { timeout: 120_000 }, async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+    const { spawnSync } = await import("node:child_process");
+    const { tmpdir } = await import("node:os");
+    const record = JSON.parse(readFileSync(CENSUS, "utf8"));
+    // The committed index re-derives from the table's own filings.
+    assert.deepEqual(gapToRowsDrift(record), [], "the committed index re-derives from the filings");
+    // The plant, in a scratch copy: hand-widen one class with an entry
+    // the filings do not carry, and drop another class entirely — both
+    // edits leave the filings (and the deltas behind them) untouched,
+    // so ONLY the index check can catch them.
+    const planted = record.contract.gapToRows["wrapper-chain"].slice();
+    assert.ok(!planted.includes("kernels/gemm.matmulIntoF64-f64:acceleration:v8:m=64,k=64,n=64"), "the plant entry is genuinely absent from the committed index");
+    planted.push("kernels/gemm.matmulIntoF64-f64:acceleration:v8:m=64,k=64,n=64");
+    record.contract.gapToRows["wrapper-chain"] = planted;
+    const dropped = record.contract.gapToRows["field-path-access"];
+    delete record.contract.gapToRows["field-path-access"];
+    const drift = gapToRowsDrift(record);
+    assert.equal(drift.length, 2, "the two hand edits are the two drift failures");
+    assert.match(drift[0] + drift[1], /wrapper-chain/, "the drift names the widened class");
+    assert.match(drift[0] + drift[1], /field-path-access/, "the drift names the dropped class");
+    assert.match(drift[0] + drift[1], /generated from the measurements, never hand-edited/, "the drift names the law");
+    const dir = mkdtempSync(join(tmpdir(), "gapmap-pin-"));
+    try {
+      const fixture = join(dir, "handindexed-census.json");
+      writeFileSync(fixture, JSON.stringify(record));
+      // The gate's judge mode reds on the planted index.
+      const run = spawnSync(process.execPath, [GATE, "--record", fixture], { cwd: root, encoding: "utf8", timeout: 90_000 });
+      assert.equal(run.status, 1, `the gate reds on the hand-edited index:\n${run.stdout}\n${run.stderr}`);
+      assert.match(run.stderr, /disagrees with the mapping the table's own filings generate/, "the gate's failure names the mapping-drift law");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -962,7 +1022,7 @@ describe("numerics: the harness's own smoke (the pipeline end to end on a two-ro
       const smokePath = join(outDir, "numerics-census.json");
       assert.ok(existsSync(smokePath), "the smoke record was written");
       const smoke = JSON.parse(readFileSync(smokePath, "utf8"));
-      assert.equal(smoke.schema, "rho-numerics/1", "the smoke record carries the schema");
+      assert.equal(smoke.schema, "rho-numerics/2", "the smoke record carries the schema fresh takes stamp");
       assert.ok(smoke.baselines?.jsEngine?.version, "the smoke record names the JS engine");
       assert.ok(smoke.laws?.timing && smoke.laws?.ratioForm && smoke.laws?.exactness, "the smoke record carries the three laws");
       assert.ok(

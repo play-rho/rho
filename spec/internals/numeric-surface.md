@@ -1275,7 +1275,13 @@ reason no longer holds converts to `Accelerated` or states why not, and a
 never an excuse.
 
 **Testable form.** The contract table covers every exported operation
-with no unmeasured row; the two promise floors are met and the gate fails
+with no unmeasured row: a row whose arms are landed is measured. A
+measured row the design holds to no ratio floor — the section-20
+range-parallel arms, whose law is the wired thresholds and the bit-for-bit
+equality answer instead of floors 1 and 2 — carries the **`no-promise`**
+verdict, its readings riding its sizes block; `unmeasured` is reserved
+for a row whose arms have not landed, and the gate names one every run
+(it never skips a row). The two promise floors are met and the gate fails
 on a planted breach; each other floor is met or stated as a miss with its
 measured number in the owning package's README comparison; the review
 rule's re-test runs in the census and its verdict is a record.

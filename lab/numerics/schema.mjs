@@ -22,8 +22,22 @@
 import { createHash } from "node:crypto";
 import * as osMod from "node:os";
 
-/** The schema name the records carry; bump on a breaking shape change. */
-export const SCHEMA = "rho-numerics/1";
+/** The schema name fresh takes carry; bump on a breaking shape change.
+ * `rho-numerics/1` is the committed 2026-12-29 census's version: its
+ * contract verdict vocabulary is {promise-holds, promise-miss,
+ * unmeasured}, and an empty floors block always reads "unmeasured".
+ * `rho-numerics/2` adds the `no-promise` verdict — a measured row whose
+ * operation declares no promise floor (the section-20 range-parallel
+ * rows: the wired thresholds and the bit-for-bit equality law instead of
+ * floors 1 and 2) reads "no-promise" with its readings riding its sizes
+ * block, and "unmeasured" is reserved for a row whose arms have not
+ * landed. The gate and the guards accept both versions and judge each
+ * record by its own version's rule (`contractVerdict`), so the committed
+ * /1 record stays lawful while every fresh take carries /2. */
+export const SCHEMA = "rho-numerics/2";
+
+/** The schema versions the gate and the guards judge. */
+export const SCHEMAS = ["rho-numerics/1", SCHEMA];
 
 // ------------------------------------------------------------------
 // The floors, as numbers. The first three are the group's promise floors
@@ -318,6 +332,39 @@ export function ratioOf(a, b) {
 }
 
 /**
+ * The contract verdict for one row, from the row's own facts — the ONE
+ * rule the generator, the gate's drift check and the guard pins read:
+ *
+ * - a row with judged floor entries reads "promise-holds" when every
+ *   promise entry holds, "promise-miss" otherwise;
+ * - a row with an empty floors block is never a promise verdict nobody
+ *   earned. Under `rho-numerics/2` the split is measuredness: a row the
+ *   leg measured (a non-empty sizes block) whose operation declares no
+ *   promise floor reads "no-promise" — measured, holding no ratio
+ *   promise, its readings riding its sizes block (the section-20
+ *   range-parallel rows); everything else reads "unmeasured", the
+ *   reserved verdict for a row whose arms have not landed (`pendingArms`)
+ *   or whose declared floors produced no reading. Under `rho-numerics/1`
+ *   every empty floors block reads "unmeasured" — the committed 2026-12-29
+ *   census's rule, which its own stored table rode.
+ *
+ * `row.floors` is the operation table's floor declaration, `row.measured`
+ * whether the leg recorded any size for the row, and `floors` the judged
+ * floor entries keyed `floor:engine:sizeKey`. `schemaVersion` names the
+ * record's own schema version; the default is the current take's.
+ */
+export function contractVerdict(row, floors, schemaVersion = SCHEMA) {
+  const judged = Object.values(floors);
+  if (judged.length === 0) {
+    if (schemaVersion === "rho-numerics/1") return "unmeasured";
+    const declares = row.floors ?? [];
+    const measured = row.measured ?? false;
+    return measured && !declares.some((f) => FLOORS[f]?.promise) ? "no-promise" : "unmeasured";
+  }
+  return judged.every((f) => !f.promise || f.verdict === "holds") ? "promise-holds" : "promise-miss";
+}
+
+/**
  * The contract table: GENERATED from the measured rows. Each row lands
  * with its floors' readings and verdicts; every miss on a promise floor
  * must carry at least one filed gap, or the contract itself records the
@@ -366,15 +413,12 @@ export function buildContract(rows) {
       op: row.op,
       dtype: row.dtype,
       class: row.class,
-      // An empty floors block is never a pass: the pending rows (the
-      // threads arms' shapes, `pendingArms` on the table row) land
-      // unmeasured and say so — "promise-holds" on no readings would be
-      // a verdict nobody earned.
-      verdict: Object.keys(floors).length === 0
-        ? "unmeasured"
-        : Object.values(floors).every((f) => !f.promise || f.verdict === "holds")
-          ? "promise-holds"
-          : "promise-miss",
+      // An empty floors block is never a pass: a measured row carrying no
+      // promise floor reads "no-promise" (the section-20 threads rows), a
+      // row with no readings reads "unmeasured" — "promise-holds" on no
+      // readings would be a verdict nobody earned. The one rule lives in
+      // `contractVerdict`, where the gate's drift check reads it too.
+      verdict: contractVerdict(row, floors),
       floors,
       ...(row.note !== undefined ? { note: row.note } : {}),
     };
