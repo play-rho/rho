@@ -1,0 +1,396 @@
+[
+ {
+  "name": "hello-world",
+  "moduleBytes": 4696,
+  "codeSection": 3452,
+  "dataSection": 136,
+  "customSections": 2,
+  "memory": {
+   "min": 1,
+   "shared": false
+  },
+  "segments": 2,
+  "segmentBytes": 123,
+  "segmentSlack": 4037,
+  "heapStart": 4160,
+  "dataPagesNeeded": 1,
+  "pagesBefore": 1,
+  "pagesAfter": 1,
+  "liveBytes": 0,
+  "highWater": 0,
+  "allocs": 0,
+  "frees": 0,
+  "liveAfter": 0,
+  "reentryDeltaPages": 0,
+  "ms": 0.2,
+  "report": {
+   "codeSectionBytes": 3455,
+   "dataSectionBytes": 139,
+   "moduleBytes": 4696,
+   "stringPoolEntries": 1,
+   "stringPoolBytes": 36,
+   "stringPoolPruned": {
+    "entries": 1,
+    "bytes": 24
+   },
+   "dataBlocks": [
+    {
+     "kind": "string pool",
+     "addr": 4096,
+     "bytes": 36
+    },
+    {
+     "kind": "source name",
+     "addr": 3904,
+     "bytes": 87
+    }
+   ]
+  },
+  "stdoutHead": "hello, world\nhello, world\n"
+ },
+ {
+  "name": "example:collections",
+  "moduleBytes": 11221,
+  "codeSection": 9450,
+  "dataSection": 337,
+  "customSections": 2,
+  "memory": {
+   "min": 1,
+   "shared": false
+  },
+  "segments": 2,
+  "segmentBytes": 323,
+  "segmentSlack": 4045,
+  "heapStart": 4368,
+  "dataPagesNeeded": 1,
+  "pagesBefore": 1,
+  "pagesAfter": 1,
+  "liveBytes": 0,
+  "highWater": 176,
+  "allocs": 6,
+  "frees": 6,
+  "liveAfter": 0,
+  "reentryDeltaPages": 0,
+  "ms": 0.4,
+  "report": {
+   "codeSectionBytes": 9453,
+   "dataSectionBytes": 340,
+   "moduleBytes": 11221,
+   "stringPoolEntries": 6,
+   "stringPoolBytes": 236,
+   "stringPoolPruned": {
+    "entries": 1,
+    "bytes": 24
+   },
+   "dataBlocks": [
+    {
+     "kind": "string pool",
+     "addr": 4096,
+     "bytes": 236
+    },
+    {
+     "kind": "source name",
+     "addr": 3904,
+     "bytes": 87
+    }
+   ]
+  },
+  "stdoutHead": "scores looked up, misses at the default: 142\nindexed sum: 45, header bytes 7 and"
+ },
+ {
+  "name": "example:word-frequency",
+  "moduleBytes": 15957,
+  "codeSection": 13971,
+  "dataSection": 361,
+  "customSections": 2,
+  "memory": {
+   "min": 1,
+   "shared": false
+  },
+  "segments": 2,
+  "segmentBytes": 347,
+  "segmentSlack": 4021,
+  "heapStart": 4368,
+  "dataPagesNeeded": 1,
+  "pagesBefore": 1,
+  "pagesAfter": 1,
+  "liveBytes": 0,
+  "highWater": 520,
+  "allocs": 167,
+  "frees": 167,
+  "liveAfter": 0,
+  "reentryDeltaPages": 0,
+  "ms": 0.4,
+  "report": {
+   "codeSectionBytes": 13974,
+   "dataSectionBytes": 364,
+   "moduleBytes": 15957,
+   "stringPoolEntries": 6,
+   "stringPoolBytes": 260,
+   "dataBlocks": [
+    {
+     "kind": "string pool",
+     "addr": 4096,
+     "bytes": 260
+    },
+    {
+     "kind": "source name",
+     "addr": 3904,
+     "bytes": 87
+    }
+   ]
+  },
+  "stdoutHead": "#1 the × 4\n#2 fox × 2\n#3 quick × 1\n#1 the × 4\n#2 fox × 2\n#3 quick × 1\n"
+ },
+ {
+  "name": "example:json-walk",
+  "moduleBytes": 93437,
+  "codeSection": 87678,
+  "dataSection": 2406,
+  "customSections": 2,
+  "memory": {
+   "min": 1,
+   "shared": false
+  },
+  "segments": 4,
+  "segmentBytes": 2379,
+  "segmentSlack": 4549,
+  "heapStart": 6928,
+  "dataPagesNeeded": 1,
+  "pagesBefore": 1,
+  "pagesAfter": 1,
+  "liveBytes": 0,
+  "highWater": 840,
+  "allocs": 811,
+  "frees": 811,
+  "liveAfter": 0,
+  "reentryDeltaPages": 0,
+  "ms": 3.8,
+  "report": {
+   "codeSectionBytes": 87682,
+   "dataSectionBytes": 2409,
+   "moduleBytes": 93437,
+   "stringPoolEntries": 51,
+   "stringPoolBytes": 2292,
+   "stringPoolPruned": {
+    "entries": 13,
+    "bytes": 536
+   },
+   "dataBlocks": [
+    {
+     "kind": "string pool",
+     "addr": 4228,
+     "bytes": 1244
+    },
+    {
+     "kind": "string pool",
+     "addr": 5716,
+     "bytes": 1012
+    },
+    {
+     "kind": "string pool",
+     "addr": 6888,
+     "bytes": 36
+    },
+    {
+     "kind": "source name",
+     "addr": 3904,
+     "bytes": 87
+    }
+   ]
+  },
+  "stdoutHead": "keys come back sorted: readings, retry, v, zone\nreadings[1] = 22 (Int: true), re"
+ },
+ {
+  "name": "example:atomic-ledger",
+  "moduleBytes": 6730,
+  "codeSection": 5356,
+  "dataSection": 212,
+  "customSections": 2,
+  "memory": {
+   "min": 1,
+   "shared": false
+  },
+  "segments": 2,
+  "segmentBytes": 199,
+  "segmentSlack": 4041,
+  "heapStart": 4240,
+  "dataPagesNeeded": 1,
+  "pagesBefore": 1,
+  "pagesAfter": 1,
+  "liveBytes": 0,
+  "highWater": 80,
+  "allocs": 1,
+  "frees": 1,
+  "liveAfter": 0,
+  "reentryDeltaPages": 0,
+  "ms": 0.2,
+  "report": {
+   "codeSectionBytes": 5359,
+   "dataSectionBytes": 215,
+   "moduleBytes": 6730,
+   "stringPoolEntries": 3,
+   "stringPoolBytes": 112,
+   "stringPoolPruned": {
+    "entries": 1,
+    "bytes": 24
+   },
+   "dataBlocks": [
+    {
+     "kind": "string pool",
+     "addr": 4096,
+     "bytes": 112
+    },
+    {
+     "kind": "source name",
+     "addr": 3904,
+     "bytes": 87
+    }
+   ]
+  },
+  "stdoutHead": "ledger=ok tickets=400 balance=-711 replay=-711\nledger=ok tickets=400 balance=-71"
+ },
+ {
+  "name": "example:bigint-counting",
+  "moduleBytes": 23895,
+  "codeSection": 21427,
+  "dataSection": 641,
+  "customSections": 2,
+  "memory": {
+   "min": 1,
+   "shared": false
+  },
+  "segments": 2,
+  "segmentBytes": 627,
+  "segmentSlack": 4013,
+  "heapStart": 4640,
+  "dataPagesNeeded": 1,
+  "pagesBefore": 1,
+  "pagesAfter": 1,
+  "liveBytes": 0,
+  "highWater": 240,
+  "allocs": 197,
+  "frees": 197,
+  "liveAfter": 0,
+  "reentryDeltaPages": 0,
+  "ms": 0.7,
+  "report": {
+   "codeSectionBytes": 21431,
+   "dataSectionBytes": 644,
+   "moduleBytes": 23895,
+   "stringPoolEntries": 15,
+   "stringPoolBytes": 540,
+   "dataBlocks": [
+    {
+     "kind": "string pool",
+     "addr": 4096,
+     "bytes": 540
+    },
+    {
+     "kind": "source name",
+     "addr": 3904,
+     "bytes": 87
+    }
+   ]
+  },
+  "stdoutHead": "34! = 295232799039604140847618609643520000000\n20! fits an i64: true, 21! fits: f"
+ },
+ {
+  "name": "kernel:fir-small",
+  "moduleBytes": 10607,
+  "codeSection": 9228,
+  "dataSection": 136,
+  "customSections": 2,
+  "memory": {
+   "min": 1,
+   "shared": false
+  },
+  "segments": 2,
+  "segmentBytes": 123,
+  "segmentSlack": 4037,
+  "heapStart": 4160,
+  "dataPagesNeeded": 1,
+  "pagesBefore": 1,
+  "pagesAfter": 10,
+  "liveBytes": 0,
+  "highWater": 48,
+  "allocs": 3,
+  "frees": 3,
+  "liveAfter": 0,
+  "reentryDeltaPages": 0,
+  "ms": 5,
+  "report": {
+   "codeSectionBytes": 9231,
+   "dataSectionBytes": 139,
+   "moduleBytes": 10607,
+   "stringPoolEntries": 1,
+   "stringPoolBytes": 36,
+   "stringPoolPruned": {
+    "entries": 1,
+    "bytes": 24
+   },
+   "dataBlocks": [
+    {
+     "kind": "string pool",
+     "addr": 4096,
+     "bytes": 36
+    },
+    {
+     "kind": "source name",
+     "addr": 3904,
+     "bytes": 87
+    }
+   ]
+  },
+  "stdoutHead": "checksum 140155835816922\nchecksum 140155835816922\n"
+ },
+ {
+  "name": "kernel:luma-small",
+  "moduleBytes": 7666,
+  "codeSection": 6280,
+  "dataSection": 136,
+  "customSections": 2,
+  "memory": {
+   "min": 1,
+   "shared": false
+  },
+  "segments": 2,
+  "segmentBytes": 123,
+  "segmentSlack": 4037,
+  "heapStart": 4160,
+  "dataPagesNeeded": 1,
+  "pagesBefore": 1,
+  "pagesAfter": 10,
+  "liveBytes": 0,
+  "highWater": 48,
+  "allocs": 2,
+  "frees": 2,
+  "liveAfter": 0,
+  "reentryDeltaPages": 0,
+  "ms": 1.9,
+  "report": {
+   "codeSectionBytes": 6283,
+   "dataSectionBytes": 139,
+   "moduleBytes": 7666,
+   "stringPoolEntries": 1,
+   "stringPoolBytes": 36,
+   "stringPoolPruned": {
+    "entries": 1,
+    "bytes": 24
+   },
+   "dataBlocks": [
+    {
+     "kind": "string pool",
+     "addr": 4096,
+     "bytes": 36
+    },
+    {
+     "kind": "source name",
+     "addr": 3904,
+     "bytes": 87
+    }
+   ]
+  },
+  "stdoutHead": "checksum 32895964\nchecksum 32895964\n"
+ }
+]

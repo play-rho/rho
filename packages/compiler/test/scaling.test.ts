@@ -189,6 +189,23 @@ function stringHeavy(nLines: number): string {
   return parts.join("\n\n");
 }
 
+/** A string-scrutinee match whose every arm is a literal test: the wide
+ * chain whose per-arm pattern literals are heap-typed temps riding the i32
+ * lane — the shape the temp pool's heap gate and the repair's chain union
+ * are pinned against (see the string-chain pin below). */
+function stringChainMatch(nArms: number): string {
+  const arms = Array.from({ length: nArms }, (_, i) => `    "${i}" => { sink += ${i}; }`).join("\n");
+  return `fn main() -> i32 {
+  let mut sink = 0;
+  let nm = "7";
+  match nm {
+${arms}
+    _ => { sink += 0; }
+  }
+  sink
+}`;
+}
+
 /** A struct with n fields and one literal naming every field (plus 3 reads). */
 function wideStruct(nFields: number): string {
   const decl = `struct S { ${Array.from({ length: nFields }, (_, i) => `f${i}: i32`).join(", ")} }`;
@@ -519,5 +536,23 @@ describe("compile scaling cadence", () => {
     const gate = scalingWallGate(t);
     if (gate.skipped) return;
     assertScalingCadence(t, gate, "instance-heavy", manyInstances, 2000);
+  });
+
+  it("a 300-arm string-match chain compiles whole", () => {
+    // The wide string chain's law, not a wall claim: the chain's per-arm
+    // temps pool by wasm class, and `string` rides the i32 lane — the pool's
+    // mint must read the prim table's heap flag ("heap temps never pool" is
+    // the law's own letter), because a pooled heap row is re-minted per arm
+    // and the substrate then reconciles one multi-def heap slot at every
+    // join of the 300-deep chain. The pre-cure build compiled this shape to
+    // a repair whose chain merge doubled per join (2^depth site refs) —
+    // an OOM past the V8 default heap, measured 2026-12-31: 254 arms
+    // compiled in 215 MiB, 255 arms crossed 10.5 GiB. Completion itself is
+    // the assertion: any return of the doubling or the pooled heap row
+    // fails loudly here (the compile OOMs or the repair refuses), and the
+    // compile stays a fraction of a second on the cured build.
+    const result = compile(stringChainMatch(300));
+    assert.equal(result.ok, true, `compile failed:\n${result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`);
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
   });
 });
