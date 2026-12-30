@@ -1116,6 +1116,146 @@ gatedDescribe("std/math", () => {
       src += `  println(math.hypot(${x}, ${y}));\n`;
       expected.push(["hypot", `${x} ${y}`, Math.hypot(+x, +y)]);
     }
+    // The special-value sweep: the deterministic edge inputs the seeded
+    // grids can miss — the subnormal band (true subnormals through the
+    // max subnormal and the min normal, where a naive square or a
+    // sloppy promote/demote underflows or double-rounds), and the exact
+    // points where the algorithms' branches turn (exp's overflow and
+    // underflow cliffs, pow's exponent boundary, sinh/cosh's overflow
+    // edge, tan's asymptote band, asin/acos's ±1 ends, atan's and
+    // expm1's tiny-band identity, atan2's subnormal pair). The ±0 / ±inf
+    // / NaN rows of the mathsimd-contract functions ride the committed
+    // tables (tools/std-tests-mathsimd.test.mjs sweeps every row through
+    // both arms); this grid holds the scalar face at the edges those
+    // tables do not name. Every point is compared against the host libm
+    // under the same documented ulp bounds as the seeded grids above.
+    const SUBNORMALS = [
+      "4.9406564584124654e-324", // the min subnormal, 2^-1074
+      "1.0e-320",
+      "7.4e-323",
+      "2.2250738585072009e-308", // the max subnormal
+      "2.2250738585072014e-308", // the min normal
+    ];
+    // sin/cos/tan: the subnormal band (sin(x) and tan(x) must answer x,
+    // cos(x) must answer 1, no double rounding on the demote path) and
+    // tan's asymptote band at two depths (the reduction's amplified
+    // residual lives here; 1e-5 is the safe depth, 1e-8 the exposed one).
+    for (const v of SUBNORMALS) {
+      src += `  println(math.sin(${v}));\n  println(math.cos(${v}));\n  println(math.tan(${v}));\n`;
+      expected.push(["sin", v, Math.sin(+v)], ["cos", v, Math.cos(+v)], ["tan", v, Math.tan(+v)]);
+    }
+    const TAN_ASYM = [lit(Math.PI / 2 - 1e-5), lit(Math.PI / 2 - 1e-8), lit(-Math.PI / 2 + 1e-5)];
+    for (const v of TAN_ASYM) {
+      src += `  println(math.tan(${v}));\n`;
+      expected.push(["tan", v, Math.tan(+v)]);
+    }
+    // asin/acos: the subnormal band and the ±1 ends (the exact ±pi/2 and
+    // the 0.0/+pi answers, bound 0 by the doc's bit-identity).
+    for (const v of SUBNORMALS) {
+      src += `  println(math.asin(${v}));\n  println(math.acos(${v}));\n`;
+      expected.push(["asin", v, Math.asin(+v)], ["acos", v, Math.acos(+v)]);
+    }
+    for (const v of ["1.0", "-1.0"]) {
+      src += `  println(math.asin(${v}));\n  println(math.acos(${v}));\n`;
+      expected.push(["asin", v, Math.asin(+v)], ["acos", v, Math.acos(+v)]);
+    }
+    // atan: the subnormal identity band and the max-finite flat end.
+    for (const v of [...SUBNORMALS, "1.7976931348623157e308"]) {
+      src += `  println(math.atan(${v}));\n`;
+      expected.push(["atan", v, Math.atan(+v)]);
+    }
+    // exp: the overflow cliff (709.7827128933841 is the last finite
+    // double's log), the underflow cliff's band where the answer is a
+    // subnormal or the exact zero, and the subnormal inputs.
+    const EXP_CLIFFS = [
+      "709.0", "709.5", "709.78", "709.7827128933841",
+      "-744.4", "-744.9", "-745.0", "-745.13", "-745.5", "-746.0",
+    ];
+    for (const v of EXP_CLIFFS) {
+      src += `  println(math.exp(${v}));\n`;
+      expected.push(["exp", v, Math.exp(+v)]);
+    }
+    for (const v of SUBNORMALS) {
+      src += `  println(math.exp(${v}));\n`;
+      expected.push(["exp", v, Math.exp(+v)]);
+    }
+    // ln/log2/log10: the subnormal band, where the exponent walk's
+    // subnormal reading must keep the host's bits (the doc's
+    // bit-identity law for ln and log2).
+    for (const v of SUBNORMALS) {
+      src += `  println(math.ln(${v}));\n  println(math.log2(${v}));\n  println(math.log10(${v}));\n`;
+      expected.push(["ln", v, Math.log(+v)], ["log2", v, Math.log2(+v)], ["log10", v, Math.log10(+v)]);
+    }
+    // sqrt: the subnormal band, correctly rounded (the ISA's own sqrt).
+    for (const v of SUBNORMALS) {
+      src += `  println(math.sqrt(${v}));\n`;
+      expected.push(["sqrt", v, Math.sqrt(+v)]);
+    }
+    // sinh/cosh: the subnormal identity band and the overflow edge
+    // (710.4 is finite, 711.0 is inf — the cliff's own band).
+    for (const v of SUBNORMALS) {
+      src += `  println(math.sinh(${v}));\n  println(math.cosh(${v}));\n`;
+      expected.push(["sinh", v, Math.sinh(+v)], ["cosh", v, Math.cosh(+v)]);
+    }
+    for (const v of ["710.0", "710.4", "710.5"]) {
+      src += `  println(math.sinh(${v}));\n  println(math.cosh(${v}));\n`;
+      expected.push(["sinh", v, Math.sinh(+v)], ["cosh", v, Math.cosh(+v)]);
+    }
+    // tanh: the subnormal identity band.
+    for (const v of SUBNORMALS) {
+      src += `  println(math.tanh(${v}));\n`;
+      expected.push(["tanh", v, Math.tanh(+v)]);
+    }
+    // expm1: the subnormal precision law (expm1(x) = x exactly, where
+    // exp(x) would round to 1).
+    for (const v of SUBNORMALS) {
+      src += `  println(math.expm1(${v}));\n`;
+      expected.push(["expm1", v, Math.expm1(+v)]);
+    }
+    // pow: the exponent boundary's integer path (2^±1023/1024, the
+    // reciprocal's underflow band) and the subnormal-base rows (an
+    // exponent of 1 must carry the base whole, 2 must underflow to the
+    // exact zero).
+    const POW_EDGES = [
+      ["2.0", "1023.0"], ["2.0", "1024.0"], ["2.0", "-1023.0"], ["2.0", "-1074.0"],
+      ["0.5", "1074.0"], ["0.5", "1075.0"], ["1.0e-300", "2.0"], ["1.0e-300", "3.0"],
+      ["4.9406564584124654e-324", "1.0"], ["4.9406564584124654e-324", "2.0"],
+    ];
+    for (const [x, y] of POW_EDGES) {
+      src += `  println(math.pow(${x}, ${y}));\n`;
+      expected.push(["pow", `${x} ${y}`, Math.pow(+x, +y)]);
+    }
+    // atan2: the subnormal pairs and the mixed pair against the axis.
+    const ATAN2_EDGES = [
+      ["4.9406564584124654e-324", "4.9406564584124654e-324"],
+      ["1.0e-320", "1.0e-320"],
+      ["4.9406564584124654e-324", "1.0"], ["1.0", "4.9406564584124654e-324"],
+      ["4.9406564584124654e-324", "-1.0"], ["-4.9406564584124654e-324", "-1.0"],
+      ["1.7976931348623157e308", "-1.7976931348623157e308"],
+    ];
+    for (const [x, y] of ATAN2_EDGES) {
+      src += `  println(math.atan2(${x}, ${y}));\n`;
+      expected.push(["atan2", `${x} ${y}`, Math.atan2(+x, +y)]);
+    }
+    // hypot: the subnormal pairs (the scaled walk's own band) and the
+    // max-finite pair (the scaled walk must overflow where the truth
+    // does).
+    const HYPOT_EDGES = [
+      ["4.9406564584124654e-324", "4.9406564584124654e-324"],
+      ["1.0e-320", "1.0e-320"],
+      ["2.2250738585072014e-308", "2.2250738585072014e-308"],
+      ["1.7976931348623157e308", "1.7976931348623157e308"],
+    ];
+    for (const [x, y] of HYPOT_EDGES) {
+      src += `  println(math.hypot(${x}, ${y}));\n`;
+      expected.push(["hypot", `${x} ${y}`, Math.hypot(+x, +y)]);
+    }
+    // cbrt: the subnormal band, where the seed's exponent walk must not
+    // lose the magnitude.
+    for (const v of SUBNORMALS) {
+      src += `  println(math.cbrt(${v}));\n`;
+      expected.push(["cbrt", v, Math.cbrt(+v)]);
+    }
     src += "  0\n}";
 
     const out = await runDriver(src, join(testsDir, "math_grid_gen.rho"));
@@ -1895,6 +2035,21 @@ gatedDescribe("std/complex", () => {
   it("holds the value structs' laws, leak-free (complex_api.rho)", async () => {
     const run = await suiteDriver("complex_api.rho");
     assert.equal(run.rc, 0, `the complex suite failed:\n${run.stdout}`);
+    assert.equal(run.live, 0, "__rho_live_objects() must be 0 after main()");
+    assert.equal(run.stdout, "\n", "a green suite's report is the empty string");
+  });
+
+  // The specials driver holds the laws the integer-corner values cannot
+  // reach: NaN poisoning through every operator, the ±inf components'
+  // walk through the four-product form and Smith's branch, the scaling
+  // bands the module doc commits to, the signed zeros, the unordered
+  // equality, the argument's atan2 corners, and the Complex64 band.
+  // Judged by the suite's exit status like the basic driver above; the
+  // both-build-axes run (default and features = []) lives beside the
+  // twins' own in tools/std-tests-portable.test.mjs.
+  it("holds the special-value laws, leak-free (complex_specials.rho)", async () => {
+    const run = await suiteDriver("complex_specials.rho");
+    assert.equal(run.rc, 0, `the complex specials suite failed:\n${run.stdout}`);
     assert.equal(run.live, 0, "__rho_live_objects() must be 0 after main()");
     assert.equal(run.stdout, "\n", "a green suite's report is the empty string");
   });
