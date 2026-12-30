@@ -363,19 +363,29 @@ export const optimizer = [
   // gap-spelled `let n = s.len(); while i < n` loop over a view keeps the
   // UNCHECKED element read (the elision fired — the read rides without the
   // bounds load) and exactly the view creation's bounds check outside the
-  // loop. Re-recorded 2026-12-29 on the structured-SSA substrate: the
-  // per-iteration element CHECK GROUP now survives inside the while body
-  // (one guarded __rho_trap: the group reads the view's length word per
-  // iteration, and the window proof's row tie — the loop bound naming the
-  // same view binding as the group's own len word — refuses on the
-  // substrate's materialized group-row copies; bounds.ts proveSliceGroup's
-  // root-slot gate). The elision is therefore CONSERVATIVE here, not
-  // broken: the read stays unchecked and the values are exact. The full
-  // deletion is a reported perf regression for the bounds lane; this pin
-  // holds the current shape (one in-loop guard, the creation check, the
-  // unchecked read) so further drift either way reds. A red means the
-  // recognizer stopped firing entirely (the unchecked read vanished) or it
-  // deletes beyond its proof (the creation check vanished: a miscompile).
+  // loop. Re-recorded 2026-12-29 on the structured-SSA substrate with the
+  // elision CONSERVATIVE (one per-iteration element guard survived: the
+  // window proof's row tie — the loop bound naming the same view binding as
+  // the group's own len word — refused on the substrate's materialized
+  // group-row copies; bounds.ts proveSliceGroup's root-slot gate), and the
+  // full deletion filed as a perf regression for the bounds lane.
+  // Re-recorded again 2026-12-30 on the retake tree: the refusal is
+  // CURED — 32033963f (bounds: the whole-window proofs land the mixed
+  // window, the mirrored descending walk, and the fuzz findings' cures;
+  // the whole-window law's own merge) completed the proof and the elision is now
+  // COMPLETE here: no __rho_trap survives inside any loop, the creation
+  // check remains (totalTraps 1), and every element read rides unchecked
+  // (three rho_array_get_unchecked sites — the counting 2x unroll takes the
+  // now-fully-proved reduction as its group pair plus the verbatim tail's
+  // read, which is the unroll pins' shape, not this probe's). Attribution
+  // verified by compiling the probe at 4c583b294 (numcure2's route-B prelude
+  // precursor), where the guard still survived — the mover is the
+  // whole-window landing, not the compound-index cure that followed it; the
+  // probes read the pre-conversion IR, so converter-side cures do not move
+  // these counts. A red means the elision regressed to the conservative
+  // guard (a guard is back inside a loop), the recognizer stopped firing
+  // entirely (the unchecked read vanished), or it deletes beyond its proof
+  // (the creation check vanished: a miscompile).
   // The kept-check twin's live trap is bounds/slice-poststep-traps above.
   ["opt/slicebounds-irshape",
     'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(3); a.push(1); a.push(4); a.push(1);\n  let s = a[0..4];\n  let n = s.len();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    acc += s[i];\n    i += 1;\n  }\n  acc * 10 + s.len()\n}\n',
@@ -397,18 +407,22 @@ export const optimizer = [
           }
         };
         walk(main.body, false);
-        expect(loopTraps, 1, "exactly the per-iteration element guard inside the loop body");
+        expect(loopTraps, 0, "no per-iteration guard survives: the whole-window elision is complete");
         expect(uncheckedGets >= 1, true, "the unchecked element read remains");
-        expect(totalTraps, 2, "the view creation's bounds check plus the per-iteration guard remain");
+        expect(totalTraps, 1, "the view creation's bounds check remains");
       } }],
   // The field-path twin of opt/slicebounds-irshape: the view comes off a
   // struct field, and the elision fires on it the same way — the unchecked
   // read surviving, the field-path creation's bounds check outside the
-  // loop, and (re-recorded 2026-12-29 on the structured-SSA substrate, the
-  // same narrowed window proof as the plain-slice pin) exactly one
-  // per-iteration element guard inside the loop body. A red means
-  // field-path views lost the elision (the unchecked read vanished) or the
-  // creation check vanished (a miscompile). The kept-check twin's live
+  // loop. Re-recorded 2026-12-29 on the structured-SSA substrate with one
+  // per-iteration element guard surviving (the same narrowed window proof as
+  // the plain-slice pin), and re-recorded again 2026-12-30 on the
+  // retake tree for the same cure: 32033963f's completed whole-window
+  // proof elides the guard entirely here too (no in-loop __rho_trap, the
+  // creation check remains, the reads ride unchecked). A red means
+  // field-path views lost the elision (the unchecked read vanished), the
+  // elision regressed to the conservative guard, or the creation check
+  // vanished (a miscompile). The kept-check twin's live
   // trap is bounds/slice-fieldpath-poststep-traps above.
   ["opt/slicebounds-fieldpath-irshape",
     'struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let s = img.data[0..4];\n  let n = s.len();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    acc += s[i];\n    i += 1;\n  }\n  return acc * 10 + s.len();\n}\n',
@@ -430,9 +444,9 @@ export const optimizer = [
           }
         };
         walk(main.body, false);
-        expect(loopTraps, 1, "exactly the per-iteration element guard inside the loop body");
+        expect(loopTraps, 0, "no per-iteration guard survives: the whole-window elision is complete");
         expect(uncheckedGets >= 1, true, "the unchecked element read remains");
-        expect(totalTraps, 2, "the field-path creation's bounds check plus the per-iteration guard remain");
+        expect(totalTraps, 1, "the field-path creation's bounds check remains");
       } }],
   ["opt/lcg-coalesced-irshape",
     'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
