@@ -423,7 +423,7 @@ describe("numerics: the committed records are fresh and coherent", () => {
 });
 
 describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, exit-enforced)", () => {
-  // The mapping law (the item-169/173 design): the gap-to-row mapping
+  // The mapping law (the numerical design record): the gap-to-row mapping
   // lives in the census record, is GENERATED from the measurements by
   // the one classifier (lab/numerics/gapfile.mjs), and is drift-checked
   // like every generated table, so re-classifying a gap is a change to
