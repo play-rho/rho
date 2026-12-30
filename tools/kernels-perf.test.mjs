@@ -140,10 +140,11 @@ const CONFIGS = [
   },
   {
     name: "copy-f64",
-    reason: "the second headline gap (the superseded pre-explicit-core record read 1.00x on/off and ~2x slower than the plain loop): the F64x2 window copy against its own scalar arm — the re-take that set this floor read 3.0x on/off on V8 and 3.1x under wasmtime",
+    claim: "the window arm keeps the fused copy's pace",
+    reason: "the second headline gap (the superseded pre-explicit-core record read 1.00x on/off and ~2x slower than the plain loop): the F64x2 window copy against its own scalar arm — the re-take that set the old floor read 3.0x on/off on V8 and 3.1x under wasmtime. THE FUSION MOVED THE GOALPOSTS (the floor's re-record, 2026-12-31): the bulk-copy word-slot fusion turns the scalar arm's checked walk into one memory.copy, so the off arm reads 0.14-0.20ms against the window's own unchanged 0.24-0.25ms wall — the window cannot beat memory.copy, and the row's acceleration floor rode the unfused walk. The row now guards the window against DECAY: the on/off ratio's healthy face reads 0.59-0.76x across quiet re-runs (a decayed window at the checked walk's own pace would read about 0.3x), so the floor sits at 0.45x — under the healthy band with room, over the decayed face with room. The parity bound re-records the same way (the plain loop fuses too): the arm64 parityFactor 2.2 holds the 0.45x face",
     reps: 400,
-    floor: 1.4,
-    parityFactor: 1.35,
+    floor: 0.45,
+    parityFactor: 2.2,
     drivers: {
       kernels: [
         'import "kernels/vector";',
@@ -289,7 +290,7 @@ function calibrationClassGuards(stage) {
 
 describe("kernels performance gate: the Accelerated classes' regression detector", () => {
   for (const config of CONFIGS) {
-    it(`${config.name}: the window arm beats its own scalar arm (floor ${config.floor}x) and holds parity with the plain loop`, async (t) => {
+    it(`${config.name}: ${config.claim ?? "the window arm beats its own scalar arm"} (floor ${config.floor}x) and holds parity with the plain loop`, async (t) => {
       // Guard 1 + 5, opening: the calibration gate and the saturation bar.
       const openGuard = calibrationClassGuards("open");
       if (openGuard !== undefined && !FORCE) {
