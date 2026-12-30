@@ -35,6 +35,9 @@ lab/mathsimd-refgen-coefficients.txt for the sources to carry verbatim.
 Usage: python3 lab/mathsimd-refgen.py [--out DIR] [--quick]
   --out   where the fixtures land (default packages/std/tests/fixtures/mathsimd)
   --quick sweep sizes reduced (development only; never commit its tables)
+  --patch-subnormals
+          only append the denormal-band rows (see the patch section below)
+          to the tables already in --out and rewrite the manifest hashes
 """
 
 import argparse
@@ -1613,6 +1616,226 @@ def pow_ref(x, y):
         return D(0)
 
 
+# ------------------------------------------------- subnormal-band patch --
+
+# The committed tables' denormal-band rows (coverage wave three): the f32
+# lane tables' true-subnormal inputs (before the wave only cbrt, ln,
+# log10, log2, pow and sqrt carried any — the f64 grids' subnormal
+# spellings round below the f32 range and dedupe_f32 drops them) and the
+# erf/sigmoid bands whose only oracle is this evaluator (the host
+# languages name no erf or sigmoid). The rows are computed by the same
+# decimal evaluator that generated the tables, appended to the committed
+# files in the fixed order below, and the manifest's row counts and
+# SHA-256 digests rewritten; the contracts, the evaluator line and the
+# law carry verbatim. The law is unchanged — committed data, generated
+# once; the suite verifies the hashes and never regenerates. The
+# reference formulas are the mk_* closures of build_tables restated at
+# module level so the patch cannot drift from the generator, and a full
+# regeneration applies the same patch after writing its tables, so the
+# committed layout stays reproducible.
+
+F32_MIN_SUBNORMAL = 2.0 ** -149
+F32_MID_SUBNORMAL = 2.0 ** -131
+F32_MAX_SUBNORMAL = 2.0 ** -126 - 2.0 ** -149
+F64_MAX_SUBNORMAL = 2.2250738585072009e-308
+F64_MIN_NORMAL = 2.2250738585072014e-308
+# sigmoid's underflow tail: exp's own cliff band, where the t/(1+t)
+# branch keeps the subnormal outputs alive down to the zero cliff.
+SIGMOID_UNDERFLOW_BAND = [-744.4400739163213, -744.9, -745.1332191019411, -745.5, -746.0]
+SIGMOID_OVERFLOW_TWIN = 744.4400739163213
+ERF_SUBNORMAL_BAND = [5e-324, 1e-320, 7.4e-323, F64_MAX_SUBNORMAL, F64_MIN_NORMAL]
+
+
+def ref_scalar(name, v, wide):
+    """One appended row's committed reference: the build_tables closure
+    for `name` restated at module level. wide=True spells binary64
+    (fmt_f64); wide=False rounds straight from the decimal value to
+    binary32 (fmt_f32), never through an f64 intermediate."""
+    round_ref = correct_f64 if wide else correct_f32
+    spell = fmt_f64 if wide else fmt_f32
+    if name == "exp":
+        if v != v:
+            return "nan"
+        try:
+            return spell(round_ref(d(v).exp()))
+        except decimal_Overflow:
+            return "inf" if v > 0 else "0.0"
+    if name in ("sin", "cos"):
+        if v != v or v == math.inf or v == -math.inf:
+            return "nan"
+        val = d_sin(d(v)) if name == "sin" else d_cos(d(v))
+        return spell(round_ref(val))
+    if name == "tan":
+        if v != v or v == math.inf or v == -math.inf:
+            return "nan"
+        return spell(round_ref(d_sin(d(v)) / d_cos(d(v))))
+    if name == "asin":
+        if v != v or v == math.inf or v == -math.inf or v > 1 or v < -1:
+            return "nan"
+        if v == 1.0:
+            return spell(round_ref(pi() / 2))
+        if v == -1.0:
+            return spell(round_ref(-pi() / 2))
+        return spell(round_ref(d_asin(d(v))))
+    if name == "acos":
+        if v != v or v == math.inf or v == -math.inf or v > 1 or v < -1:
+            return "nan"
+        if v == 1.0:
+            return spell(round_ref(D(0)))
+        if v == -1.0:
+            return spell(round_ref(pi()))
+        return spell(round_ref(pi() / 2 - d_asin(d(v))))
+    if name == "atan":
+        if v != v:
+            return "nan"
+        if v == math.inf:
+            return spell(round_ref(pi() / 2))
+        if v == -math.inf:
+            return spell(round_ref(-pi() / 2))
+        return spell(round_ref(d_atan(d(v))))
+    if name == "expm1":
+        if v != v:
+            return "nan"
+        if v == math.inf:
+            return "inf"
+        if v == -math.inf:
+            return "-1.0"
+        xd = d(v)
+        if abs(xd) < D("1e-20"):
+            # exp(x) - 1 by the direct series (1 + x is not representable
+            # at the working precision for the smallest inputs).
+            val = xd + xd * xd / 2
+        else:
+            val = xd.exp() - 1
+        return spell(round_ref(val))
+    if name == "log1p":
+        if v != v:
+            return "nan"
+        if v == 0:
+            return spell(v)
+        if v == math.inf:
+            return "inf"
+        if v == -math.inf or v < -1:
+            return "nan"
+        if v == -1.0:
+            return "-inf"
+        return spell(round_ref(d_log1p(d(v))))
+    if name in ("sinh", "cosh"):
+        if v != v:
+            return "nan"
+        if v == math.inf:
+            return "inf"
+        if v == -math.inf:
+            return "-inf" if name == "sinh" else "inf"
+        xd = d(v)
+        e = xd.exp()
+        val = (e - 1 / e) / 2 if name == "sinh" else (e + 1 / e) / 2
+        return spell(round_ref(val))
+    if name == "tanh":
+        if v != v:
+            return "nan"
+        if v == math.inf:
+            return "1.0"
+        if v == -math.inf:
+            return "-1.0"
+        e2 = (2 * d(v)).exp()
+        return spell(round_ref((e2 - 1) / (e2 + 1)))
+    if name == "erf":
+        if v != v:
+            return "nan"
+        if v == math.inf:
+            return "1.0"
+        if v == -math.inf:
+            return "-1.0"
+        return spell(round_ref(d_erf(d(v))))
+    if name == "sigmoid":
+        if v != v:
+            return "nan"
+        if v == math.inf:
+            return "1.0"
+        if v == -math.inf:
+            return "0.0"
+        return spell(round_ref(d_sigmoid(d(v))))
+    raise SystemExit(f"ref_scalar: no reference formula for {name}")
+
+
+def ref_binary(name, vals, wide):
+    """The binary functions' appended-row references, the mk_hypot and
+    ref_atan2 closures restated."""
+    round_ref = correct_f64 if wide else correct_f32
+    spell = fmt_f64 if wide else fmt_f32
+    aa, bb = vals
+    if name == "hypot":
+        if aa != aa or bb != bb:
+            return "nan"
+        if aa == math.inf or bb == math.inf or aa == -math.inf or bb == -math.inf:
+            return "inf"
+        return spell(round_ref(d_hypot(d(aa), d(bb))))
+    if name == "atan2":
+        if aa != aa or bb != bb:
+            return "nan"
+        return spell(round_ref(d_atan2(d(aa), d(bb))))
+    raise SystemExit(f"ref_binary: no reference formula for {name}")
+
+
+def subnormal_patch_rows():
+    """(filename, inputs, reference) for every appended row, in append
+    order: the f32 lane tables' true-subnormal inputs first, then erf's
+    and sigmoid's f64 bands."""
+    rows = []
+    sub3 = [F32_MIN_SUBNORMAL, F32_MID_SUBNORMAL, F32_MAX_SUBNORMAL]
+    for fn in ("exp", "sin", "cos", "tan", "asin", "acos", "atan", "expm1",
+               "log1p", "sinh", "cosh", "tanh", "erf", "sigmoid"):
+        for v in sub3:
+            rows.append((f"{fn}_f32.txt", [v], ref_scalar(fn, v, False)))
+    for fn in ("hypot", "atan2"):
+        for pair in ((sub3[0], sub3[0]), (sub3[2], sub3[2]), (sub3[0], sub3[2])):
+            rows.append((f"{fn}_f32.txt", list(pair), ref_binary(fn, pair, False)))
+    # erf is odd: both signs of the band ride the table.
+    for v in ERF_SUBNORMAL_BAND:
+        rows.append(("erf_f64.txt", [v], ref_scalar("erf", v, True)))
+        rows.append(("erf_f64.txt", [-v], ref_scalar("erf", -v, True)))
+    # sigmoid: the input band's twins plus the underflow tail (and the
+    # overflow twin that answers 1/(1 + the same subnormal)). The
+    # committed grid already carries +5e-324, so only its odd twin rides
+    # the patch.
+    for v in (F64_MAX_SUBNORMAL,):
+        rows.append(("sigmoid_f64.txt", [v], ref_scalar("sigmoid", v, True)))
+        rows.append(("sigmoid_f64.txt", [-v], ref_scalar("sigmoid", -v, True)))
+    rows.append(("sigmoid_f64.txt", [-5e-324], ref_scalar("sigmoid", -5e-324, True)))
+    for v in SIGMOID_UNDERFLOW_BAND:
+        rows.append(("sigmoid_f64.txt", [v], ref_scalar("sigmoid", v, True)))
+    rows.append(("sigmoid_f64.txt", [SIGMOID_OVERFLOW_TWIN],
+                 ref_scalar("sigmoid", SIGMOID_OVERFLOW_TWIN, True)))
+    return rows
+
+
+def patch_subnormals(out):
+    """Append the subnormal-band rows to the committed tables and rewrite
+    the manifest's rows/sha256 entries. The row count uses the census's
+    own metric (the nonempty lines) and everything else in the manifest
+    carries verbatim."""
+    manifest_path = os.path.join(out, "manifest.json")
+    with open(manifest_path) as fh:
+        manifest = json.load(fh)
+    appended = {}
+    for fname, inputs, ref in subnormal_patch_rows():
+        line = " ".join([fmt_f64(v) for v in inputs] + [ref])
+        with open(os.path.join(out, fname), "a") as fh:
+            fh.write(line + "\n")
+        appended[fname] = appended.get(fname, 0) + 1
+    for fname in sorted(appended):
+        with open(os.path.join(out, fname)) as fh:
+            text = fh.read()
+        entry = manifest["tables"][fname]
+        entry["rows"] = sum(1 for l in text.split("\n") if l != "")
+        entry["sha256"] = hashlib.sha256(text.encode()).hexdigest()
+        print(f"  patched {fname}: +{appended[fname]} rows")
+    with open(manifest_path, "w") as fh:
+        json.dump(manifest, fh, indent=2, sort_keys=True)
+        fh.write("\n")
+
+
 # ------------------------------------------------------------------ main --
 
 
@@ -1621,11 +1844,20 @@ def main():
     ap.add_argument("--out", default=None)
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--tables-only", action="store_true")
+    ap.add_argument("--patch-subnormals", action="store_true",
+                    help="only append the subnormal-band rows to the tables "
+                         "already in --out and rewrite the manifest hashes")
     args = ap.parse_args()
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     out = args.out or os.path.join(root, "packages", "std", "tests", "fixtures", "mathsimd")
     os.makedirs(out, exist_ok=True)
+
+    if args.patch_subnormals:
+        print("appending the subnormal-band rows ...")
+        patch_subnormals(out)
+        print(f"subnormal-band rows appended in {out}")
+        return
 
     print("deriving erf branches ...")
     derive_erf(args.quick)
@@ -1655,7 +1887,9 @@ def main():
         digest = hashlib.sha256(text.encode()).hexdigest()
         manifest["tables"][f"{t.name}.txt"] = {
             "sha256": digest,
-            "rows": text.count("\n") - 1,
+            # The census's own metric (the nonempty lines) — the count the
+            # committed manifest and the patch's rewrite both carry.
+            "rows": sum(1 for l in text.split("\n") if l != ""),
         }
         print(f"  {t.name}.txt rows={manifest['tables'][f'{t.name}.txt']['rows']} sha256={digest[:16]}...")
 
@@ -1667,6 +1901,11 @@ def main():
     with open(os.path.join(out, "manifest.json"), "w") as fh:
         json.dump(manifest, fh, indent=2, sort_keys=True)
         fh.write("\n")
+    # The committed tables carry the subnormal-band rows, and the patch is
+    # part of the generation: a fresh full run reproduces the committed
+    # layout (fresh tables, then the same appended rows, then the same
+    # manifest hash rewrite).
+    patch_subnormals(out)
     print(f"manifest + {len(tables)} tables in {out}")
 
 
