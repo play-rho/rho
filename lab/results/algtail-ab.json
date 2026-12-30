@@ -1,0 +1,514 @@
+{
+  "schema": "algtail-ab/1",
+  "record": "the algtail lane's A/B and classification record for the item-173 census's tail promise-miss rows",
+  "date": "2026-12-30",
+  "machine": "darwin 25.2.0 arm64 (Apple M-series), 12-core, 24 GiB RAM; the legs rode sibling lanes' concurrent load \u2014 every ratio is read within one process and one interleaved round set (the census's ratioForm law), never across runs",
+  "method": "before: the committed census lab/results/numerics-census.json (master f96e951a9) plus same-day before runs of the harness's own arms (lab/numerics/harness.mjs takeV8, 3 healthy rounds, calibration interleaved) on the master tree; after: the same arms on the lane-algtail tree. The filtered re-take rides lab/results/algtail-retake/numerics-census.json (the take's own calibrated interleaved protocol, both engines, Rust reference included). Wasmtime rows: the clocked spawn protocol, min of 2 clocked rounds, wasmtime on PATH.",
+  "beforeTree": "master f96e951a9 (the matrix worktree, read-only reference)",
+  "afterTree": "lane-algtail (this tree)",
+  "rows": {
+    "kernels/conv.convolveF64-f64": {
+      "verdict": "cured (parity holds; acceleration lawfully re-filed)",
+      "diagnosis": "the parity miss (census 1.2514x, before-run 1.388x) rode the scalar twin's spelling: a `for`-in + indexed double loop paying checked doors per inner step. The cure re-spells the features=[] arm as explicit while loops over hoisted lengths with unchecked doors (the wrapper proves every bound: i < a.len(), j < b.len(), i+j < outLen) \u2014 identical taps, identical accumulation order, identical bits. Lane-covfill's NaN/inf payload finding against the padded SIMD walk is folded in: the default build now branches per tap on finiteness (`av - av == 0.0`) \u2014 finite taps ride the padded fast walk (their padded products are the exact \u00b10.0 the zero-sign law absorbs), a non-finite tap spills the accumulators to `out` and rides a scalar active-seat walk over real `b` cells, then re-seeds. The group width widened 8 -> 16 seats (eight F64x2 accumulators, ~40% fewer tap iterations at the census shape).",
+      "pinnedTests": "tests/kernels/conv.test.rho \u2014 the payload rows (NaN/inf taps at group middles and edges, signal-side payloads, remainder and tail shapes) held to naiveFir bit for bit; the pre-existing edge-shape and zero-sign pins",
+      "before": {
+        "v8": {
+          "kernels": 1.3102,
+          "scalar": 5.8686,
+          "plain": 7.1459,
+          "js": 4.2284,
+          "parity": 1.388,
+          "accel": 4.479
+        },
+        "census": {
+          "parity": 1.2514,
+          "accel": 4.5788
+        }
+      },
+      "after": {
+        "v8": {
+          "kernels": 1.2575,
+          "scalar": 2.6745,
+          "plain": 7.3283,
+          "js": 4.5439,
+          "parity": 0.589,
+          "accel": 2.127
+        }
+      },
+      "floors": {
+        "parity": "HOLDS 0.589 <= 1.1 (was 1.2514 miss)",
+        "acceleration": "MISS 2.127 < 2.5 \u2014 filed widened-below-bar: the honest scalar twin's cure moved parity inside the bar and shrank the ratio the floor reads; the accelerated arm reads 5.8x below its plain twin (no wrapper delta) and widened 8 -> 16 seats"
+      }
+    },
+    "kernels/bytes.interleave3Into-byte": {
+      "verdict": "cured (parity holds; memoryBound classified structurally; wasmtime memoryBound much improved)",
+      "diagnosis": "the parity miss (census 2.4038x) rode the scalar arm's checked doors over a stride-3 walk the bounds elision structurally refuses (route B admits bare-counter and base+counter windows only \u2014 a stride-3 store chain is neither, and the frame carries four receivers against the two-receiver prelude law). The cure rides the documented unchecked byte hatch in the scalar arm (the wrapper checked every length the walk touches \u2014 the same proof style the SIMD arm's comment spells). The SIMD arm's per-window branch (`weave3(w)`) went straight-line: the three windows' gathers and splices inline, one basic block per sixteen-pixel group.",
+      "pinnedTests": "tests/kernels/bytes.test.rho \u2014 the plane pair rides pixels 0, 1, 5, 15, 16, 17, 31, 32, 33, 47, 48, 49, 100, 255 (empty, singleton, tails, whole groups, remainders) against naive byte references",
+      "before": {
+        "v8": {
+          "kernels": 0.4839,
+          "scalar": 2.9862,
+          "plain": 2.934,
+          "js": 1.2423,
+          "parity": 2.4038,
+          "memoryBound": 3.9794
+        },
+        "wasmtime": {
+          "kernels": 27.276,
+          "scalar": 121.984,
+          "memoryBound": 8.4655
+        }
+      },
+      "after": {
+        "v8": {
+          "kernels": 0.4696,
+          "scalar": 0.7438,
+          "plain": 2.9525,
+          "js": 1.3232,
+          "parity": 0.562
+        },
+        "wasmtime": {
+          "kernels": 7.848,
+          "scalar": 28.001
+        }
+      },
+      "floors": {
+        "parity": "HOLDS 0.562 <= 1.1 (was 2.4038 miss)",
+        "memoryBound": "MISS (v8 ~3.86, wasmtime 2.51 after the cures, was 8.47) \u2014 CLASSIFIED STRUCTURALLY: the copy baseline moves n bytes (read n + write n) while the interleave moves 3n read + 3n write = 3x the traffic, so the same-per-byte physical floor reads ~3.0 against a 1.5 bar; the row's honest ceiling is three copies' worth of bytes, and no kernel spelling can take the ratio under the bar. The measured residual over 3.0 is the shuffle cost (v8 per-byte 19.8 GB/s vs the copy's 26.7 GB/s at n=4096). The baseline law's own method note ('the same bytes moved') is mis-scoped for the 3n-output rows; widening it is a harness-law change for the lead, not a lane cure."
+      }
+    },
+    "kernels/bytes.deinterleave3Into-byte": {
+      "verdict": "cured (bonus, the same-file twin)",
+      "diagnosis": "the same scalar-arm door cure as interleave3Into (the deinterleave pair shares the file and the structure).",
+      "after": {
+        "v8": {
+          "kernels": 0.4633,
+          "scalar": 0.7048,
+          "plain": 2.9335,
+          "js": 1.7472,
+          "parity": 0.403
+        },
+        "wasmtime": {
+          "kernels": 26.006,
+          "scalar": 27.743
+        }
+      },
+      "floors": {
+        "parity": "HOLDS 0.403 <= 1.1 (was census miss 2.4x-class)"
+      }
+    },
+    "ndarray/array.from-f32": {
+      "verdict": "classified with measured evidence (compiler-side residual)",
+      "diagnosis": "the parity miss (census 1.9767x) splits at features:[] (400 reps, n=4096 f32): alloc + zero-fill 0.548 ms of the 1.113 ms libPass total (1.37 us/pass \u2014 the language's initialization law: Array.new(n, v) fills, no uninitialized allocation exists, deterministic RC), the copy loop ~1.10 us/pass (0.27 ns/element \u2014 already bulk-grade), wrapper ~0.3 us/pass. The JS arm pays a lazily-zeroed allocation plus one native memcpy (1.33 us/pass). An unchecked-door re-spelling of the copy loop measured neutral (the loop is already past the doors' cost); reverted to keep the diff minimal. The two honest cures are compiler-side: (1) the bulk-copy rewrite is byte-slots-only (bulkcopy.ts's own header law) \u2014 generalizing it to 4/8-byte word slots would memory.copy the construction copy; (2) a fill-then-full-overwrite fusion would drop the dead zero fill (every cell the copy writes). Both are named findings; neither is a lane-safecure this pass.",
+      "before": {
+        "v8": {
+          "kernels": 0.7925,
+          "scalar": 1.0619,
+          "plain": 0.9495,
+          "js": 0.5392,
+          "parity": 1.969
+        }
+      },
+      "after": {
+        "v8": {
+          "kernels": 0.8132,
+          "scalar": 1.1395,
+          "plain": 0.9501,
+          "js": 0.5538,
+          "parity": 2.058
+        },
+        "note": "within cross-run noise of the before; the row is untouched by the lane"
+      },
+      "floors": {
+        "parity": "MISS ~1.97 \u2014 classified: the zero-fill is the language's initialization law (22-49% of the pass), the copy is already bulk-grade, and the remaining cure is the compiler's bulk-copy/fill-fusion passes; the miss files param-bound-checks per the arm deltas as before"
+      }
+    },
+    "ndarray/numeric.sort-f64": {
+      "verdict": "classified with measured evidence (algorithmic cure landed; the parity floor's bar is not reachable by a compiled sort today)",
+      "diagnosis": "the parity miss (census 6.4972x) reads the library's stable merge (lessCell's two NaN protocol doors per comparison, per-pass copy-backs, push-built vals) against V8's native typed sort. The cure strips the NaNs to a tail buffer first (one NaN question per cell, the flat order kept), merges the packed prefix under the plain strict less (one door per comparison, ties keeping the left run \u2014 the stability law unchanged), ping-pongs the merge passes between vals and one aux window (no per-pass copy-back; one final copy only when the pass count leaves the answer in the aux), and preallocates the vals build. All generic \u2014 every dtype row and the axis forms inherit it. The measured V8 baseline is NOT adaptive (constant-fill 9.57 us \u2248 shuffled 9.34 us \u2248 reversed 9.07 us per sort at n=4096, sort-only, min of 5 rounds), so no already-sorted prepass may dress the constant fill's answer \u2014 the census note forbids exactly that. The honest ceiling: even a perfect LSD radix (3 passes ping-pong + prescan + output copy + two allocations) reads ~1.7x of V8's single native call; the bar is 1.1x.",
+      "pinnedTests": "tests/ndarray/sort-axis.test.rho \u2014 the merge pass ladder at n = 24, 25, 47, 48, 49, 96, 97, 192, 200 (every pass-count parity, odd pass counts taking the copy home), the all-NaN row, the \u00b10 tie row; the pre-existing 20000-cell duplicate-heavy + NaN-sprinkled and adversarial-shape pins; tests/ndarray numeric/math NaN-law pins",
+      "before": {
+        "v8": {
+          "kernels": 29.4784,
+          "scalar": 29.5897,
+          "plain": 53.1609,
+          "js": 4.6861,
+          "parity": 6.314
+        },
+        "census": {
+          "parity": 6.4972
+        }
+      },
+      "after": {
+        "v8": {
+          "kernels": 25.6235,
+          "scalar": 25.618,
+          "plain": 52.1715,
+          "js": 4.396,
+          "parity": 5.828
+        }
+      },
+      "floors": {
+        "parity": "MISS 5.828 \u2014 classified with the measured ceiling: V8's native C++ typed sort is the baseline and it is non-adaptive; the compiled merge's honest best (the generic cure landed here, ~13%) cannot reach 1.1x at this size. The residual is the checked-door + protocol-door tax on the merge hot loop \u2014 a compiler-sized cure (word-slot bulkcopy, elision for compound-bound merge loops), named as a finding."
+      }
+    },
+    "lab/kernels.fft-f64": {
+      "verdict": "cured (rustBand holds at both sizes; parity holds; acceleration lawfully re-filed)",
+      "diagnosis": "the row carried three misses: acceleration ~1.0 (the kernel had no cfg(simd) spelling \u2014 the default and features=[] builds compiled the same scalar walk), rustBand 2.28/1.95 (the transform's checked doors and scalar butterflies), and the records' wasmtime legs rode the same. The cure adds cfg(simd)/cfg(not(simd)) build pairs at three seams \u2014 the butterfly stage (adjacent butterflies paired into F64x2 lanes: the twiddle pair rides splat/withLane, the top/bottom window pairs are adjacent cells, one window load/store each, every lane running the scalar line's own two muls and one add/sub in the same order), the LCG input fill (four state advances, two packed convertLowI32x4S lanes, two window stores), and the output checksum (I64x2 lane adds \u2014 wrapping addition commutes mod 2^64, the census checksum law's own statement). The small early stages no longer pay a call per block (one stage call per doubling), the bit-reversal swap rides the unchecked doors (j is a permutation index \u2014 the proof is the classic incremental form's), and the input fill preallocates instead of pushing. Bits: rho(simd) == rho(off) == the JS twin at 4096 and 65536, checksums identical to the committed census (8780261957463968641, 850971698150341554).",
+      "pinnedTests": "tools/lab.test.mjs \u2014 the golden checksum pins (small sizes, rho + JS twin + Rust) plus the new build-pair pin: the features=[] build answers the golden checksum and leaks nothing",
+      "before": {
+        "v8": {
+          "points=4096": {
+            "kernels": 0.9701,
+            "scalar": 0.9609,
+            "plain": 0.9768,
+            "js": 0.9217,
+            "rustV8": 0.419,
+            "parity": 1.043,
+            "accel": 0.991,
+            "rustBand": 2.315
+          },
+          "points=65536": {
+            "kernels": 2.8641,
+            "scalar": 2.8942,
+            "js": 2.9664,
+            "rustV8": 1.483,
+            "parity": 0.976,
+            "accel": 1.011,
+            "rustBand": 1.931
+          }
+        },
+        "census": {
+          "accel4096": 0.9987,
+          "accel65536": 0.9979,
+          "rustBand4096": 2.2823,
+          "rustBand65536": 1.9499,
+          "wasmtimeAccel4096": 0.998,
+          "wasmtimeAccel65536": 1.0113
+        }
+      },
+      "after": {
+        "v8": {
+          "points=4096": {
+            "kernels": 0.524,
+            "scalar": 0.9898,
+            "plain": 0.5068,
+            "js": 0.9703,
+            "rustV8": 0.418,
+            "parity": 1.02,
+            "accel": 1.889,
+            "rustBand": 1.254
+          },
+          "points=65536": {
+            "kernels": 1.5931,
+            "scalar": 2.6709,
+            "js": 2.9677,
+            "rustV8": 1.456,
+            "parity": 0.9,
+            "accel": 1.677,
+            "rustBand": 1.094
+          }
+        }
+      },
+      "floors": {
+        "parity": "HOLDS both sizes (1.02, 0.90)",
+        "rustBand": "HOLDS both sizes (1.254, 1.094 <= 1.5; was 2.315, 1.931 miss)",
+        "acceleration": "MISS 1.889 / 1.677 < 2.5 \u2014 filed widened-below-bar: the walk widened by hand where the vectorizer refuses (measured ~1.8x), and the f64 surface's two lanes are the width the face spells \u2014 the bar's remainder is the lane width, not a compiler refusal; the accelerated arm reads at its plain twin (the same spelling)"
+      }
+    }
+  },
+  "newGapClass": {
+    "widened-below-bar": "added to the census's gap catalog (lab/numerics/schema.mjs) with its filing predicate in deriveContract (lab/numerics/numerics-run.mjs): an acceleration miss with no refusal (the SIMD arm at or below its plain twin, speedup between 1.2x and the bar) whose same-size V8 parity holds. The two rows it files here are conv.convolveF64-f64 (the twin's cure shrank the ratio; before/after named above) and lab/kernels.fft-f64 (the f64x2 width ceiling). Lane-gapmap's classifier owns this filing at merge; the class and predicate are this lane's measured evidence for it."
+  },
+  "findings": [
+    "WORKTREE TEST ISOLATION: a lane worktree's root node_modules lacks the @rho-libs/kernels, ndarray and tensors links, so any `rho test` of a suite whose manifest declares those packages resolves the dependency by walking up to the MAIN checkout's node_modules and silently compiles the MAIN checkout's library sources \u2014 pinned tests green against the wrong tree (this lane's first pin runs tested master's code; the fix was linking node_modules/@rho-libs/{kernels,ndarray,tensors} into the worktree root). Every lane running tests/ or tools/ suite legs in a worktree should link its packages (or the lead should teach std-install/pnpm-install to link them for worktrees).",
+    "The census gate's banned-vocabulary test (tools/census.test.mjs) reds on master itself: lab/notes/errenum-audit-2026-12-30.md and lab/notes/testaudit-2026-12-30.md (landed lanes' notes) carry [work lane]/[TODO]/[FIXME] markers inside the sweep's scope.",
+    "Compiler cure candidates named by the classifications: (1) generalize the bulk-copy rewrite (bulkcopy.ts) from byte slots to 4/8-byte word slots \u2014 memory.copy for the word-row copy loops (ndarray's construction and copy faces); (2) a bulk fill-then-full-overwrite fusion (the constructor's dead zero fill before a full-range copy \u2014 array.from, filled-and-overwritten buffers generally). Both carry the measured evidence above.",
+    "deinterleave3Into-byte (not this lane's assignment) is cured by the same file's scalar-arm door fix; its memoryBound legs keep the same 3x-traffic structural classification as interleave3Into.",
+    "The harness's memoryBound baseline law ('the copyInto/copy row of the same module family and dtype at the same size \u2014 the same bytes moved') is structurally mis-scoped for the 3n-output interleave rows: their same-bytes baseline is a 3n-byte copy, so the floor as defined cannot hold for them at any kernel spelling. Widening the baseline law is a harness change for the lead; this lane classified instead of re-scoping it."
+  ],
+  "retake": {
+    "record": "lab/results/algtail-retake/numerics-census.json (the filtered census take on this tree \u2014 both engines, the Rust reference, the take's own calibrated interleaved protocol; the copyInto baselines rode the same take)",
+    "rows": {
+      "kernels/conv.convolveF64-f64": {
+        "verdict": "promise-miss",
+        "floors": {
+          "parity:v8:n=4096": {
+            "ratio": 0.5868,
+            "verdict": "holds",
+            "gaps": []
+          },
+          "acceleration:v8:n=4096": {
+            "ratio": 2.042,
+            "verdict": "miss",
+            "gaps": [
+              "widened-below-bar"
+            ]
+          },
+          "acceleration:wasmtime:n=4096": {
+            "ratio": 2.1501,
+            "verdict": "miss",
+            "gaps": [
+              "wrapper-chain"
+            ]
+          }
+        },
+        "sizes": {
+          "n=4096": {
+            "v8": {
+              "kernels": 1.2348,
+              "scalar": 2.5215,
+              "plain": 7.2032,
+              "js": 4.297
+            },
+            "wasmtime": {
+              "kernels": 22.943,
+              "scalar": 49.33
+            }
+          }
+        }
+      },
+      "kernels/bytes.interleave3Into-byte": {
+        "verdict": "promise-miss",
+        "floors": {
+          "parity:v8:n=4096": {
+            "ratio": 0.5828,
+            "verdict": "holds",
+            "gaps": []
+          },
+          "memoryBound:v8:n=4096": {
+            "ratio": 5.0244,
+            "verdict": "miss",
+            "gaps": [
+              "vectorizer-refusal"
+            ]
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "ratio": 3.8428,
+            "verdict": "miss",
+            "gaps": [
+              "vectorizer-refusal",
+              "wrapper-chain"
+            ]
+          }
+        },
+        "sizes": {
+          "n=4096": {
+            "v8": {
+              "kernels": 0.4537,
+              "scalar": 0.7252,
+              "plain": 2.9379,
+              "js": 1.2444
+            },
+            "wasmtime": {
+              "kernels": 7.455,
+              "scalar": 27.707
+            }
+          }
+        }
+      },
+      "kernels/bytes.deinterleave3Into-byte": {
+        "verdict": "promise-miss",
+        "floors": {
+          "parity:v8:n=4096": {
+            "ratio": 0.3912,
+            "verdict": "holds",
+            "gaps": []
+          },
+          "memoryBound:v8:n=4096": {
+            "ratio": 5.0443,
+            "verdict": "miss",
+            "gaps": [
+              "vectorizer-refusal"
+            ]
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "ratio": 13.1851,
+            "verdict": "miss",
+            "gaps": [
+              "vectorizer-refusal",
+              "wrapper-chain"
+            ]
+          }
+        },
+        "sizes": {
+          "n=4096": {
+            "v8": {
+              "kernels": 0.4555,
+              "scalar": 0.6975,
+              "plain": 3.041,
+              "js": 1.7828
+            },
+            "wasmtime": {
+              "kernels": 25.579,
+              "scalar": 27.36
+            }
+          }
+        }
+      },
+      "ndarray/array.from-f32": {
+        "verdict": "promise-miss",
+        "floors": {
+          "parity:v8:n=4096": {
+            "ratio": 2.0286,
+            "verdict": "miss",
+            "gaps": [
+              "param-bound-checks",
+              "wrapper-chain",
+              "field-path-access"
+            ]
+          }
+        },
+        "sizes": {
+          "n=4096": {
+            "v8": {
+              "kernels": 0.8104,
+              "scalar": 1.0646,
+              "plain": 0.9478,
+              "js": 0.5248
+            },
+            "wasmtime": {
+              "kernels": 31.941,
+              "scalar": 39.777
+            }
+          }
+        }
+      },
+      "ndarray/numeric.sort-f64": {
+        "verdict": "promise-miss",
+        "floors": {
+          "parity:v8:n=4096": {
+            "ratio": 4.9237,
+            "verdict": "miss",
+            "gaps": [
+              "param-bound-checks"
+            ]
+          },
+          "smallArray:v8:n=8": {
+            "ratio": 2.8204,
+            "verdict": "holds",
+            "gaps": []
+          }
+        },
+        "sizes": {
+          "n=4096": {
+            "v8": {
+              "kernels": 25.5424,
+              "scalar": 25.5296,
+              "plain": 53.2953,
+              "js": 5.185
+            },
+            "wasmtime": {
+              "kernels": 1099.274,
+              "scalar": 1092.119
+            }
+          }
+        }
+      },
+      "lab/kernels.fft-f64": {
+        "verdict": "promise-miss",
+        "floors": {
+          "parity:v8:points=4096": {
+            "ratio": 1.0546,
+            "verdict": "holds",
+            "gaps": []
+          },
+          "acceleration:v8:points=4096": {
+            "ratio": 1.8622,
+            "verdict": "miss",
+            "gaps": [
+              "widened-below-bar"
+            ]
+          },
+          "rustBand:v8:points=4096": {
+            "ratio": 1.266,
+            "verdict": "holds",
+            "gaps": []
+          },
+          "parity:v8:points=65536": {
+            "ratio": 0.9038,
+            "verdict": "holds",
+            "gaps": []
+          },
+          "acceleration:v8:points=65536": {
+            "ratio": 1.6909,
+            "verdict": "miss",
+            "gaps": [
+              "widened-below-bar"
+            ]
+          },
+          "rustBand:v8:points=65536": {
+            "ratio": 1.1264,
+            "verdict": "holds",
+            "gaps": []
+          },
+          "acceleration:wasmtime:points=4096": {
+            "ratio": 2.5975,
+            "verdict": "holds",
+            "gaps": []
+          },
+          "acceleration:wasmtime:points=65536": {
+            "ratio": 2.2816,
+            "verdict": "miss",
+            "gaps": [
+              "wrapper-chain"
+            ]
+          }
+        },
+        "sizes": {
+          "points=4096": {
+            "v8": {
+              "kernels": 0.5406,
+              "scalar": 1.0067,
+              "plain": 0.512,
+              "js": 0.9546
+            },
+            "rustV8": 0.427,
+            "wasmtime": {
+              "kernels": 13.586,
+              "scalar": 35.29,
+              "rust": 0.476
+            }
+          },
+          "points=65536": {
+            "v8": {
+              "kernels": 1.6243,
+              "scalar": 2.7465,
+              "plain": 1.7266,
+              "js": 3.0388
+            },
+            "rustV8": 1.442,
+            "wasmtime": {
+              "kernels": 3.057,
+              "scalar": 6.975,
+              "rust": 1.97
+            }
+          }
+        }
+      }
+    },
+    "tally": "6 promise misses, 0 unfiled findings \u2014 every remaining miss carries its lawful filing (widened-below-bar, wrapper-chain, vectorizer-refusal, param-bound-checks) or is the classified row (array.from, sort), whose gaps name the measured residual",
+    "wasmtimeBefore": {
+      "convolveF64": {
+        "kernels": 54.438,
+        "scalar": 160.61
+      },
+      "interleave3Into": {
+        "kernels": 26.514,
+        "scalar": 121.895
+      },
+      "deinterleave3Into": {
+        "kernels": 25.29,
+        "scalar": 118.471
+      },
+      "fft4096": {
+        "kernels": 37.861,
+        "scalar": 37.786
+      },
+      "fft65536": {
+        "kernels": 7.232,
+        "scalar": 7.314
+      }
+    }
+  }
+}

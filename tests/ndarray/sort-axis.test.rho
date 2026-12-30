@@ -543,6 +543,84 @@ fn main() -> i32 {
     s.isTrue("argsort 20000 all-equal body answers the identity", ok);
   }
 
+  // The merge pass ladder at the threshold sizes: the primed-run width is
+  // 24, so these sizes cross every pass-count parity of the bottom-up
+  // merge (25 rides one pass, 49..96 two, 97..192 three — an odd pass
+  // count ends in the aux window and takes the copy home). Each row rides
+  // the same O(n) law walk the 20000 pins spell: ascending under the
+  // NaN-last order with the NaN tail at the end.
+  let ladder: Array[i32] = [24, 25, 47, 48, 49, 96, 97, 192, 200];
+  let mut li = 0;
+  while li < ladder.len() {
+    let n = ladder[li];
+    let mut rowCells: Array[f64] = Array.new();
+    lcgF64(rowCells, n, 9, 7);
+    let row = build(rowCells, [n]);
+    let sorted = match numeric.sort(row) {
+      Ok(m) => m,
+      Err(_) => return 1,
+    };
+    let mut ok = true;
+    let mut nanStarted = false;
+    for i in 1..n {
+      if lessNan(sorted[i], sorted[i - 1]) {
+        ok = false;
+      }
+      if sorted[i] != sorted[i] {
+        nanStarted = true;
+      } else {
+        if nanStarted {
+          ok = false;
+        }
+      }
+    }
+    s.isTrue("sort ${n} ascends, NaN last (pass ladder)", ok);
+    li += 1;
+  }
+
+  // The all-NaN row: every cell ties, the answer is the row itself —
+  // the NaN tail law taken whole.
+  let mut allNanCells: Array[f64] = Array.new();
+  for k in 0..64 {
+    allNanCells.push(0.0 / 0.0);
+  }
+  let allNan = build(allNanCells, [64]);
+  match numeric.sort(allNan) {
+    Ok(v) => {
+      let mut ok = v.len() == 64;
+      for i in 0..64 {
+        if v[i] == v[i] {
+          ok = false;
+        }
+      }
+      s.isTrue("sort all-NaN row answers all NaN", ok);
+    },
+    Err(_) => s.isTrue("sort all-NaN row answered Ok", false),
+  }
+
+  // The ±0 tie row: minus zero and plus zero are one key under the row's
+  // order, so the answer's cells all read zero whatever their sign bit.
+  let mut zeroCells: Array[f64] = Array.new();
+  let negZero: f64 = 0.0 / (0.0 - 1.0);
+  let mut zb = 0;
+  while zb < 40 {
+    zeroCells.push(if zb % 2 == 0 { negZero } else { 0.0 });
+    zb += 1;
+  }
+  let zeros = build(zeroCells, [40]);
+  match numeric.sort(zeros) {
+    Ok(v) => {
+      let mut ok = v.len() == 40;
+      for i in 0..40 {
+        if v[i] != 0.0 {
+          ok = false;
+        }
+      }
+      s.isTrue("sort ±0 tie row answers all zero", ok);
+    },
+    Err(_) => s.isTrue("sort ±0 tie row answered Ok", false),
+  }
+
   // The i32 row beside: the same duplicate-heavy law, no NaN row.
   let mut i32Cells: Array[i32] = Array.new();
   lcgI32(i32Cells, 20000, 7);

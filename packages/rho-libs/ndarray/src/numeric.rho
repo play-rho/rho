@@ -3399,7 +3399,13 @@ fn insertionSortRangeValues[T: protocol.Dtype](mut vals: Array[T.Compute], lo: i
 }
 
 /// One stable merge of the value runs `[lo, mid)` and `[mid, hi)` from
-/// `src` into `dst`, under the family's NaN-last total order.
+/// `src` into `dst`, under the row's strict ascending order. The right
+/// run's head moves only when it sorts strictly before the left's, so a
+/// tie — equal cells, a ±0 pair — keeps the left's element: the
+/// stability law the merge preserves run to run. The walk's rows hold no
+/// NaNs (`mergeSortValues` strips them to the tail before merging), so
+/// the comparison is the plain strict less — one door per comparison
+/// instead of the NaN-checking pair the whole-row order spelled.
 fn mergeValueRun[T: protocol.Dtype](
   src: Array[T.Compute],
   mut dst: Array[T.Compute],
@@ -3411,7 +3417,7 @@ fn mergeValueRun[T: protocol.Dtype](
   let mut j = mid;
   let mut k = lo;
   while i < mid && j < hi {
-    if lessCell[T](src[j], src[i]) {
+    if opsK.lessT[T](src[j], src[i]) {
       dst[k] = src[j];
       j += 1;
     } else {
@@ -3432,11 +3438,76 @@ fn mergeValueRun[T: protocol.Dtype](
   }
 }
 
+/// One merge pass over the whole `[0, n)` body: every width-`w` run pair
+/// merges from `src` into `dst`, the unpaired tail window rides through.
+fn mergeValuePass[T: protocol.Dtype](
+  src: Array[T.Compute],
+  mut dst: Array[T.Compute],
+  n: i32,
+  w: i32,
+) {
+  let mut lo = 0;
+  while lo + w < n {
+    let mid = lo + w;
+    let hi = if mid + w < n { mid + w } else { n };
+    mergeValueRun[T](src, dst, lo, mid, hi);
+    lo = hi;
+  }
+  while lo < n {
+    dst[lo] = src[lo];
+    lo += 1;
+  }
+}
+
 /// The values sorted in place: runs up to SORT_INSERTION_MAX keep the
 /// in-place insertion walk; a wider body insertion-sorts its aligned
-/// runs first, then the bottom-up merge walks the doubling widths —
-/// each pass merging the width pairs into the aux window, riding the
-/// tail window through, and copying the pass's answer back.
+/// runs first, then the bottom-up merge passes ping-pong between `vals`
+/// and one aux window — each pass merges the width pairs straight into
+/// the other buffer, no per-pass copy-back — and the answer returns to
+/// `vals` with one final copy only when the pass count left it in the
+/// aux (the pass parity names it).
+fn mergeSortValuesN[T: protocol.Dtype](mut vals: Array[T.Compute], n: i32) {
+  let mut base = 0;
+  while base < n {
+    let stop = if base + SORT_INSERTION_MAX < n { base + SORT_INSERTION_MAX } else { n };
+    insertionSortRangeValues[T](vals, base, stop);
+    base = stop;
+  }
+  if n <= SORT_INSERTION_MAX {
+    return;
+  }
+  let mut aux: Array[T.Compute] = Array.new(n, T.Compute.zero());
+  let mut w = SORT_INSERTION_MAX;
+  let mut srcIsVals = true;
+  while w < n {
+    if srcIsVals {
+      mergeValuePass[T](vals, aux, n, w);
+    } else {
+      mergeValuePass[T](aux, vals, n, w);
+    }
+    srcIsVals = !srcIsVals;
+    w += w;
+  }
+  if !srcIsVals {
+    // An odd pass count: the answer sits in the aux — one copy home.
+    let mut k = 0;
+    while k < n {
+      vals[k] = aux[k];
+      k += 1;
+    }
+  }
+}
+
+/// The values sorted in place under the family's NaN-last total order
+/// (values ascending, NaN last, ties keeping their flat order). The
+/// wide-body shape strips the NaNs to a tail buffer first — one NaN
+/// question per cell instead of two per comparison — sorts the packed
+/// prefix with the plain strict less (`mergeSortValuesN`'s ping-pong
+/// merge), and appends the NaNs back in their flat order: the same
+/// answer the every-comparison NaN-checking order spelled, with the
+/// per-comparison doors moved out of the merge's hot loop. Runs up to
+/// SORT_INSERTION_MAX keep the in-place insertion walk whole (its own
+/// NaN-aware comparison), the axis forms' many small windows included.
 fn mergeSortValues[T: protocol.Dtype](mut vals: Array[T.Compute]) {
   let n = vals.len();
   if n <= SORT_INSERTION_MAX {
@@ -3445,35 +3516,27 @@ fn mergeSortValues[T: protocol.Dtype](mut vals: Array[T.Compute]) {
     }
     return;
   }
-  let mut base = 0;
-  while base < n {
-    let stop = if base + SORT_INSERTION_MAX < n { base + SORT_INSERTION_MAX } else { n };
-    insertionSortRangeValues[T](vals, base, stop);
-    base = stop;
+  let mut nanBuf: Array[T.Compute] = Array.new();
+  let mut m = 0;
+  let mut i = 0;
+  while i < n {
+    let v = vals[i];
+    if isNanVal[T](v) {
+      nanBuf.push(v);
+    } else {
+      if i != m {
+        vals[m] = v;
+      }
+      m += 1;
+    }
+    i += 1;
   }
-  let mut aux: Array[T.Compute] = Array.new(n, T.Compute.zero());
-  let mut w = SORT_INSERTION_MAX;
-  while w < n {
-    let mut lo = 0;
-    while lo + w < n {
-      let mid = lo + w;
-      let hi = if mid + w < n { mid + w } else { n };
-      mergeValueRun[T](vals, aux, lo, mid, hi);
-      lo = hi;
-    }
-    // The tail window past the last complete pair is already sorted —
-    // it rides through to the aux window so the copy-back stays one
-    // walk over the whole array.
-    while lo < n {
-      aux[lo] = vals[lo];
-      lo += 1;
-    }
-    let mut k = 0;
-    while k < n {
-      vals[k] = aux[k];
-      k += 1;
-    }
-    w += w;
+  mergeSortValuesN[T](vals, m);
+  let nans = nanBuf.len();
+  let mut k = 0;
+  while k < nans {
+    vals[m + k] = nanBuf[k];
+    k += 1;
   }
 }
 
@@ -3592,17 +3655,17 @@ fn sortedValues[T: protocol.Dtype](
   if n == 0 {
     return Err(storage.NdError.EmptyAxis);
   }
-  let mut vals: Array[T.Compute] = Array.new();
+  let mut vals: Array[T.Compute] = Array.new(n, T.Compute.zero());
   let mut i = 0;
   while i < n {
-    vals.push(T.loadScalar(cellsw, i));
+    vals.setUnchecked(i, T.loadScalar(cellsw, i));
     i += 1;
   }
   // The stable bottom-up merge over the values (mergeSortValues above):
-  // the comparison is the family's NaN-last total order (lessCell), not
-  // the raw IEEE greater-than — a NaN sorts to the end of a float row
-  // with its flat order kept, ties keeping theirs, the law the sort
-  // family's pins hold and the order the argsort walk spells.
+  // the NaN-last total order with ties keeping their flat order — the
+  // law the sort family's pins hold and the order the argsort walk
+  // spells. The cells read rides the unchecked door: `vals` was sized
+  // `n` here and every store below stays under it.
   mergeSortValues[T](vals);
   return Ok(vals);
 }

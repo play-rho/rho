@@ -45,7 +45,11 @@ fn points() -> i32 {
 // order to the JavaScript twin, butterfly by butterfly.
 fn fft(mut re: Array[f64], mut im: Array[f64], mut wRe: Array[f64], mut wIm: Array[f64]) {
   let n = re.len();
-  // Bit-reversal permutation (the classic incremental form).
+  // Bit-reversal permutation (the classic incremental form). `j` is the
+  // bit-reversal of `i - 1` within log2(n) bits throughout — a permutation
+  // index in [0, n) at every step, `i` in [1, n) — so the swap reads and
+  // writes ride the unchecked doors (the hatch's documented contract: the
+  // caller's own proof, out-of-range undefined and never taken).
   let mut j = 0;
   let mut i = 1;
   while i < n {
@@ -56,44 +60,136 @@ fn fft(mut re: Array[f64], mut im: Array[f64], mut wRe: Array[f64], mut wIm: Arr
     }
     j = j ^ bit;
     if i < j {
-      let tr = re.get(i);
-      re.set(i, re.get(j));
-      re.set(j, tr);
-      let ti = im.get(i);
-      im.set(i, im.get(j));
-      im.set(j, ti);
+      let tr = re.getUnchecked(i);
+      re.setUnchecked(i, re.getUnchecked(j));
+      re.setUnchecked(j, tr);
+      let ti = im.getUnchecked(i);
+      im.setUnchecked(i, im.getUnchecked(j));
+      im.setUnchecked(j, ti);
     }
     i += 1;
   }
   // Butterfly stages: len doubles each pass; wRe/wIm are read at stride
-  // n/len so every stage indexes the same n/2-entry table.
+  // n/len so every stage indexes the same n/2-entry table. One stage call
+  // per doubling — the build pair lives behind that seam, and the small
+  // early stages (len = 2 answers n/2 one-butterfly blocks) do not pay a
+  // call per block.
   let mut len = 2;
   while len <= n {
-    let half = len >> 1;
-    let step = n / len;
-    let mut i2 = 0;
-    while i2 < n {
-      let mut j2 = 0;
-      while j2 < half {
-        let k = j2 * step;
-        let wr = wRe.get(k);
-        let wi = wIm.get(k);
-        let ip = i2 + j2 + half;
-        let xr = re.get(ip);
-        let xi = im.get(ip);
-        let tr = xr * wr - xi * wi;
-        let ti = xr * wi + xi * wr;
-        let ar = re.get(i2 + j2);
-        let ai = im.get(i2 + j2);
-        re.set(ip, ar - tr);
-        im.set(ip, ai - ti);
-        re.set(i2 + j2, ar + tr);
-        im.set(i2 + j2, ai + ti);
-        j2 += 1;
-      }
-      i2 += len;
-    }
+    butterflyStage(re, im, wRe, wIm, n, len);
     len = len << 1;
+  }
+}
+
+// One stage's butterfly walk: every block of `half` butterflies at bases
+// i2 = 0, len, 2*len, ..., twiddles read at stride `step` from the shared
+// table. The build pair lives behind this seam — identical statements,
+// identical order, identical bits (the census checksum law holds the arms
+// to one integer and the kernel's own n=8 self-check rides every pass on
+// every build).
+//
+// The default build pairs adjacent butterflies (j2, j2+1) inside each
+// block into one F64x2 step: their top halves sit at ip and ip+1 and
+// their bottom halves at base and base+1 — adjacent cells, so one window
+// load/store each — while the twiddle pair reads its two table entries
+// and rides splat/withLane. Every lane runs the scalar line's own two
+// muls and one add/sub in the same order, so the bits cannot move. The
+// window accesses are unchecked by the caller's own lengths: ip+1 and
+// base+1 stay below `n` (j2+1 <= half-1, i2+len <= n) and k+step <=
+// n/2 - step <= n/2 - 1, all proven from the loop bounds — the unchecked
+// hatch's documented law.
+//
+// A `features = []` build answers with the checked scalar walk alone
+// (the honest twin the acceleration floor reads against).
+#[cfg(simd)]
+fn butterflyStage(
+  mut re: Array[f64],
+  mut im: Array[f64],
+  mut wRe: Array[f64],
+  mut wIm: Array[f64],
+  n: i32,
+  len: i32,
+) -> unit {
+  let half = len >> 1;
+  let step = n / len;
+  let mut i2 = 0;
+  while i2 < n {
+    let mut j2 = 0;
+    while j2 + 2 <= half {
+      let k = j2 * step;
+      let wr2 = F64x2.splat(wRe.get(k)).withLane(1, wRe.get(k + step));
+      let wi2 = F64x2.splat(wIm.get(k)).withLane(1, wIm.get(k + step));
+      let ip = i2 + j2 + half;
+      let xr2 = re.loadF64x2Unchecked(ip);
+      let xi2 = im.loadF64x2Unchecked(ip);
+      let tr2 = xr2 * wr2 - xi2 * wi2;
+      let ti2 = xr2 * wi2 + xi2 * wr2;
+      let base = i2 + j2;
+      let ar2 = re.loadF64x2Unchecked(base);
+      let ai2 = im.loadF64x2Unchecked(base);
+      re.storeF64x2Unchecked(ip, ar2 - tr2);
+      im.storeF64x2Unchecked(ip, ai2 - ti2);
+      re.storeF64x2Unchecked(base, ar2 + tr2);
+      im.storeF64x2Unchecked(base, ai2 + ti2);
+      j2 += 2;
+    }
+    while j2 < half {
+      // The tail's single butterflies ride the unchecked doors under the
+      // same proof the pair loop spells (the small early stages — len = 2
+      // answers n/2 one-butterfly blocks — land here).
+      let k = j2 * step;
+      let wr = wRe.getUnchecked(k);
+      let wi = wIm.getUnchecked(k);
+      let ip = i2 + j2 + half;
+      let xr = re.getUnchecked(ip);
+      let xi = im.getUnchecked(ip);
+      let tr = xr * wr - xi * wi;
+      let ti = xr * wi + xi * wr;
+      let ar = re.getUnchecked(i2 + j2);
+      let ai = im.getUnchecked(i2 + j2);
+      re.setUnchecked(ip, ar - tr);
+      im.setUnchecked(ip, ai - ti);
+      re.setUnchecked(i2 + j2, ar + tr);
+      im.setUnchecked(i2 + j2, ai + ti);
+      j2 += 1;
+    }
+    i2 += len;
+  }
+}
+
+// The scalar twin of the stage walk (see the pair's comment).
+#[cfg(not(simd))]
+fn butterflyStage(
+  mut re: Array[f64],
+  mut im: Array[f64],
+  mut wRe: Array[f64],
+  mut wIm: Array[f64],
+  n: i32,
+  len: i32,
+) -> unit {
+  let half = len >> 1;
+  let step = n / len;
+  let mut i2 = 0;
+  while i2 < n {
+    let mut j2 = 0;
+    while j2 < half {
+      let k = j2 * step;
+      let wr = wRe.get(k);
+      let wi = wIm.get(k);
+      let ip = i2 + j2 + half;
+      let xr = re.get(ip);
+      let xi = im.get(ip);
+      let tr = xr * wr - xi * wi;
+      let ti = xr * wi + xi * wr;
+      let ar = re.get(i2 + j2);
+      let ai = im.get(i2 + j2);
+      re.set(ip, ar - tr);
+      im.set(ip, ai - ti);
+      re.set(i2 + j2, ar + tr);
+      im.set(i2 + j2, ai + ti);
+      j2 += 1;
+    }
+    i2 += len;
   }
 }
 
@@ -148,28 +244,103 @@ fn fillTwiddles(n: i32, mut wRe: Array[f64], mut wIm: Array[f64]) {
 
 // The kernel: LCG input, the n = 8 self-check, the transform, the checksum.
 fn fft_checksum(n_points: i32) -> i64 {
-  let one: f64 = 1.0;
-  let sample_scale: f64 = one / 8388608.0;
-  let mut re: Array[f64] = Array.new();
-  let mut im: Array[f64] = Array.new();
-  let mut state: i32 = 20260117;
-  let mut i = 0;
-  while i < n_points {
-    state = state * 1664525 + 1013904223;
-    re.push((state >> 8 & 16777215) as f64 * sample_scale - one);
-    state = state * 1664525 + 1013904223;
-    im.push((state >> 8 & 16777215) as f64 * sample_scale - one);
-    i += 1;
-  }
+  let mut re: Array[f64] = Array.new(n_points, 0.0);
+  let mut im: Array[f64] = Array.new(n_points, 0.0);
+  fillLcgInput(n_points, re, im);
   fft_self_check();
   let half = n_points / 2;
   let mut wRe: Array[f64] = Array.new(half);
   let mut wIm: Array[f64] = Array.new(half);
   fillTwiddles(n_points, wRe, wIm);
   fft(re, im, wRe, wIm);
+  return outputChecksum(re, im, n_points);
+}
+
+// The LCG input fill: the same states in the same order, the same
+// `(state >> 8 & 16777215) as f64 * sample_scale - one` value line, into
+// preallocated cells (the growing-push walk's own array, less churn on
+// every build). The build pair rides one seam: the default build walks a
+// cell pair per step — four state advances, two packed converts, two
+// window stores — and every lane runs the scalar line's own convert,
+// multiply and subtract in the same order, so the bits cannot move; a
+// `features = []` build answers with the scalar walk.
+#[cfg(simd)]
+fn fillLcgInput(n_points: i32, mut re: Array[f64], mut im: Array[f64]) -> unit {
+  let one: f64 = 1.0;
+  let sample_scale: f64 = one / 8388608.0;
+  let scaleV = F64x2.splat(sample_scale);
+  let oneV = F64x2.splat(one);
+  let mut state: i32 = 20260117;
+  let mut i = 0;
+  while i + 2 <= n_points {
+    state = state * 1664525 + 1013904223;
+    let m0 = state >> 8 & 16777215;
+    state = state * 1664525 + 1013904223;
+    let m1 = state >> 8 & 16777215;
+    state = state * 1664525 + 1013904223;
+    let m2 = state >> 8 & 16777215;
+    state = state * 1664525 + 1013904223;
+    let m3 = state >> 8 & 16777215;
+    let reV = F64x2.convertLowI32x4S(I32x4.splat(m0).withLane(1, m2)) * scaleV - oneV;
+    let imV = F64x2.convertLowI32x4S(I32x4.splat(m1).withLane(1, m3)) * scaleV - oneV;
+    re.storeF64x2Unchecked(i, reV);
+    im.storeF64x2Unchecked(i, imV);
+    i += 2;
+  }
+  while i < n_points {
+    state = state * 1664525 + 1013904223;
+    re.set(i, (state >> 8 & 16777215) as f64 * sample_scale - one);
+    state = state * 1664525 + 1013904223;
+    im.set(i, (state >> 8 & 16777215) as f64 * sample_scale - one);
+    i += 1;
+  }
+}
+
+// The scalar twin of the input fill (see the pair's comment).
+#[cfg(not(simd))]
+fn fillLcgInput(n_points: i32, mut re: Array[f64], mut im: Array[f64]) -> unit {
+  let one: f64 = 1.0;
+  let sample_scale: f64 = one / 8388608.0;
+  let mut state: i32 = 20260117;
+  let mut i = 0;
+  while i < n_points {
+    state = state * 1664525 + 1013904223;
+    re.set(i, (state >> 8 & 16777215) as f64 * sample_scale - one);
+    state = state * 1664525 + 1013904223;
+    im.set(i, (state >> 8 & 16777215) as f64 * sample_scale - one);
+    i += 1;
+  }
+}
+
+// The output checksum: the wrapping i64 sum of every output cell's raw
+// bit pattern. Wrapping addition commutes modulo 2^64, so the paired
+// lanes' total answers the integer the scalar walk spells — one value
+// under every build, the census checksum law's own statement. The build
+// pair rides one seam beside the butterflies and the fill.
+#[cfg(simd)]
+fn outputChecksum(re: Array[f64], im: Array[f64], n: i32) -> i64 {
+  let mut acc = I64x2.splat(0i64);
+  let mut k = 0;
+  while k + 2 <= n {
+    acc = acc + re.loadF64x2Unchecked(k).bits().asI64x2();
+    acc = acc + im.loadF64x2Unchecked(k).bits().asI64x2();
+    k += 2;
+  }
+  let mut sum = acc.lane(0) + acc.lane(1);
+  while k < n {
+    sum += re.get(k).toBits();
+    sum += im.get(k).toBits();
+    k += 1;
+  }
+  sum
+}
+
+// The scalar twin of the output checksum (see the pair's comment).
+#[cfg(not(simd))]
+fn outputChecksum(re: Array[f64], im: Array[f64], n: i32) -> i64 {
   let mut sum: i64 = 0;
   let mut k = 0;
-  while k < n_points {
+  while k < n {
     sum += re.get(k).toBits();
     sum += im.get(k).toBits();
     k += 1;

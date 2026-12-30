@@ -682,6 +682,28 @@ function finalizeContract(record, readings, vecRemarks) {
     if (gaps.length === 0 && plainOf.plain !== undefined && ms.kernels !== undefined && ms.kernels / plainOf.plain > FLOORS.parity.value) {
       gaps.push("wrapper-chain");
     }
+    if (
+      gaps.length === 0 &&
+      r.floor === "acceleration" &&
+      plainOf.plain !== undefined &&
+      ms.kernels !== undefined &&
+      ms.kernels <= plainOf.plain * FLOORS.parity.value
+    ) {
+      // The walk widened (the accelerated arm reads at or below its
+      // plain-loop twin — not a refusal) with no wrapper delta, the
+      // speedup sits between 1.2x and the bar, and nothing else names it:
+      // the honest-speedup class. The class's own law demands the
+      // same-size V8 parity reading hold (the twin is honest); read it
+      // from the V8 leg when this reading rides wasmtime.
+      const v8Ms = readRow(r.row, r.sizeKey, "v8");
+      if (
+        v8Ms?.js !== undefined &&
+        v8Ms?.scalar !== undefined &&
+        v8Ms.scalar / v8Ms.js <= FLOORS.parity.value
+      ) {
+        gaps.push("widened-below-bar");
+      }
+    }
     r.gaps = gaps;
   }
 
