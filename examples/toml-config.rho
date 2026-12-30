@@ -46,14 +46,14 @@ fn main() {
   let mut zoneCount = 0;
   if let Some(zones) = doc.getOr("zones", toml.TomlValue.Null).asArray() {
     zoneCount = zones.len();
-    for z in 0..zones.len() {
+    for z, zone in zones {
       if z > 0 {
         names += ", ";
       }
-      names += zones[z].getOr("name", toml.TomlValue.Null).asText().unwrapOr("?");
-      if let Some(vs) = zones[z].getOr("valves", toml.TomlValue.Null).asArray() {
-        for v in 0..vs.len() {
-          valveSum += vs[v].asInt().unwrapOr(0i64);
+      names += zone.getOr("name", toml.TomlValue.Null).asText().unwrapOr("?");
+      if let Some(vs) = zone.getOr("valves", toml.TomlValue.Null).asArray() {
+        for v in vs {
+          valveSum += v.asInt().unwrapOr(0i64);
         }
       }
     }
