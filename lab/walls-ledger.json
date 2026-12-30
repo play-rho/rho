@@ -3109,6 +3109,30 @@
     "out": "results/walls-retake/compiletime-ab.json"
    },
    "note": "the compile-time margin's first retake, taken on a loaded window under the harness's --loaded-window operator override (the load-shaped refusals forced past, boundaries recorded, the clock calibration staying no-flag-forces-past; the min across rounds the load-robust estimator): whole-corpus 1.238x (33889ms over 510 joined programs against the recorded face's 27380ms, calibration 0.96-1.01x healthy at every read), the per-program worst 13.323x named tiny-wall ratio noise by the runner's own line — the comparison class is a cross-day face, never a same-machine A/B, and the ratio is advisory until the quiet-window take names the margin in the optimization record, which is exactly what this row's retake schedules"
+  },
+  {
+   "record": "numcure-compound-bounds.json",
+   "kind": "ab-eras",
+   "harness": "node lab/numcure2-ab.mjs (the lane's own interleaved compiler-state runner, numcure-ab conventions: both kernels states built from their trees, rotated rounds in one window, checksums identical, live objects zero, calibration guard between rounds; the compound shapes drive the gemm triple loop's a[i*k+p] indexing)",
+   "engines": "rho on V8 and wasmtime, interleaved arms, min of rounds, calibrations beside each",
+   "reason": "the cure is landed and pinned — five compound pins hold the prelude's chain trap-record differential against the opt-none oracle and the mutation pins stayed green (561880ac0); a re-take would re-measure a landed cure whose pins already answer the law; the gemm rows' floors ride the numerics census's own take on the final tree",
+   "note": "the gemm scalar arms 2.11-2.21x faster V8 and 3.29-3.38x wasmtime; parity 1.3034->0.5908 and 1.3137->0.6017 against the 1.10 bar (both flip); the acceleration collision the plan predicted on V8 (5.36->2.464 / 4.93->2.319) named in the record — the gemm re-land's headroom answers it"
+  },
+  {
+   "record": "numcure-pack-sandwich.json",
+   "kind": "ab-eras",
+   "harness": "node lab/numcure2-ab.mjs (the same interleaved compiler-state runner; the packInto rows drive the mixed-window clamp store through packCore)",
+   "engines": "rho on V8 and wasmtime, interleaved arms, min of rounds, calibrations beside each",
+   "reason": "the cure is landed and pinned — the displaced-borrow pin flipped green with its refusal twin added and the loops/escapes-keep-the-dup rows hold (bac3cb588); a re-take would re-measure a landed cure whose pins already answer the law",
+   "note": "packInto scalar 3.0628->0.4790 ms V8 (6.39x) and 222.808->28.071 ms wasmtime (7.94x); parity 2.9416->0.4600 against the 1.10 bar; the bounds pass exonerated by the record's WAT/IR evidence (the whole-window prelude already reached packCore's clamp walk)"
+  },
+  {
+   "record": "numcure-gemm.json",
+   "kind": "ab-eras",
+   "harness": "node lab/numcure2-ab.mjs (the same interleaved compiler-state runner, both-builds bit-identity leg riding the arms)",
+   "engines": "rho on V8 and wasmtime, interleaved arms, min of rounds, calibrations beside each",
+   "reason": "the cure is landed and pinned — the equality pins and the both-builds agreement leg hold the tile re-spell bit-identical (7ffb1d99c), and the gemm promise rows' floors are judged by the numerics census's own take on the final tree, where this record's numbers expect to reproduce",
+   "note": "matmulInto-f64 acceleration 2.4172->3.1028 V8 and 3.6052->6.2957 wasmtime, parity 0.4931->0.5291; matmul-f64 2.0966->2.8624 / 3.6192->5.8903, parity 0.6233->0.6560; the f32 twins unchanged and holding; the scalar re-spell's cost named honestly (0.93x V8, 0.77x wasmtime scalarSpeedup)"
   }
  ]
 }

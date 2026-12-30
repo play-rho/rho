@@ -329,12 +329,12 @@ fn matmulCore(mut out: Array[f64], a: Array[f64], b: Array[f64], m: i32, k: i32,
   let oRoot = out[0..out.len()];
   let mut i = 0;
   while i < m {
-    let aRow = aRoot[i * k .. i * k + k];
-    let mut oRow = oRoot[i * n .. i * n + n];
+    let aRow = aRoot[i * k..i * k + k];
+    let mut oRow = oRoot[i * n..i * n + n];
     let mut p = 0;
     while p < aRow.len() {
       let v = aRow[p];
-      let bRow = bRoot[p * n .. p * n + n];
+      let bRow = bRoot[p * n..p * n + n];
       let mut j = 0;
       while j < bRow.len() {
         oRow[j] = oRow[j] + v * bRow[j];
