@@ -50,6 +50,8 @@ import {
   locateDiagnostic,
   offsetToLineCol,
   type EmitOptions,
+  type ParsedModuleCache,
+  type ParsedModuleEntry,
   type ProjectCompileResult,
   type ProjectModuleInfo,
   type ProjectOptions,
@@ -58,6 +60,26 @@ import {
   CORE_RAW_ENTRY,
 } from "@play-rho/compiler";
 import { dependencyUnitsFor, resolverWithStdCure } from "./embed.js";
+
+/**
+ * A fresh parsed-module supply for one watch session (see the session's
+ * `parsedModules` field for the law): a map-backed `ParsedModuleCache`, the
+ * plain shape the compiler's project loader reads — entries keyed by display
+ * path, each validated against the exact source text it consumed before it
+ * can serve.
+ */
+function watchParsedModules(): ParsedModuleCache {
+  const entries = new Map<string, ParsedModuleEntry>();
+  return {
+    get: (path) => entries.get(path),
+    put: (path, entry) => {
+      // Bounded: a miss always parses fresh, so a clear costs time on the
+      // next rebuild, never correctness.
+      if (entries.size >= 512 && !entries.has(path)) entries.clear();
+      entries.set(path, entry);
+    },
+  };
+}
 import {
   entryPath,
   findManifest,
@@ -237,6 +259,17 @@ export async function runWatch(target: WatchTarget, cliEntry: string): Promise<n
    * verified. One cache per watch session; a fresh `rho watch` starts cold.
    */
   const reuse = new FunctionReuseCache();
+  /**
+   * The session's parsed-module supply (the compiler's `parsedModules`
+   * option): every rebuild re-lexes and re-parses the import closure's
+   * unchanged units — for a project importing std that is the largest
+   * fixed slice of a rebuild — and the supply answers them from the last
+   * build's parses. Each entry carries the exact source text it consumed
+   * and the loader revalidates it against the text it serves, so an edited
+   * file always parses fresh; the shared units parse once per session, not
+   * once per save.
+   */
+  const parsedModules = watchParsedModules();
 
   let stopping = false;
   let building = false;
@@ -499,6 +532,7 @@ export async function runWatch(target: WatchTarget, cliEntry: string): Promise<n
       scopes,
       dependencyUnits: dependencyUnitsFor(scopes),
       reuse,
+      parsedModules,
     });
     const ms = performance.now() - started;
     const result = project.result;

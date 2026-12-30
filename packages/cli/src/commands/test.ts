@@ -43,7 +43,7 @@ import {
   renderLcov,
   refuseWasmtimeOomHook,
   runTestPool,
-} from "../cli.js";
+} from "../cli-impl.js";
 import type { CommandContext } from "./context.js";
 
 export async function runTest({ args, cmd }: CommandContext): Promise<void> {

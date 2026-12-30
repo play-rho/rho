@@ -5,14 +5,14 @@
  * message per file with the file's outcome — the same `runOneTest` verdict
  * a serial run computed, through the same engines, on this worker's own
  * thread, so a hung test blocks only its worker while the parent's timers
- * keep ticking. Importing cli.js is safe here: its command runs only when
- * cli.js is the entry script, which a worker never is.
+ * keep ticking. Importing cli-impl.js is safe here: its command runs only
+ * from the thin bin entry (cli.ts), which a worker never is.
  */
 
 import { parentPort } from "node:worker_threads";
 import { relative } from "node:path";
 import type { EmitOptions, ProjectScope, EncoderTranscript, MidiTranscript, SerialTranscript, WebglTranscript, WebgpuTranscript } from "@play-rho/compiler";
-import { runOneTest, type TestOutcome } from "./cli.js";
+import { runOneTest, type TestOutcome } from "./cli-impl.js";
 
 /** One `run` message's payload: everything one file's run needs. */
 interface TestWorkerTask {

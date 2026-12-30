@@ -67,7 +67,7 @@ import {
   writeLibPackage,
   writeLinkedArtifacts,
   writeWebGlue,
-} from "../cli.js";
+} from "../cli-impl.js";
 import type { CommandContext } from "./context.js";
 
 /**

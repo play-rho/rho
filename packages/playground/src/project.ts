@@ -24,7 +24,44 @@ import {
   type LocatedDiagnostic,
   type RunResult,
 } from "./core.js";
-import type { Diagnostic, EmitOptions, ProjectModuleInfo, ProjectOptions } from "@play-rho/compiler";
+import type { Diagnostic, EmitOptions, ParsedModuleCache, ParsedModuleEntry, ProjectModuleInfo, ProjectOptions } from "@play-rho/compiler";
+
+/**
+ * The parsed-module supply the project calls share, keyed by the project's
+ * own file map: a page edits one map in place across keystrokes (the site's
+ * playground holds `files` for the session), so the supply carries each
+ * unit's parse from one check or compile to the next, and the type-check on
+ * every keystroke stops re-lexing and re-parsing the import closure's
+ * unchanged units — for a project importing std, the largest fixed slice of
+ * the debounced check. A caller that builds a fresh map per call simply
+ * misses and parses fresh, exactly the old shape.
+ *
+ * Correctness never rides the supply: each entry carries the exact source
+ * text it consumed, and the compiler's loader revalidates a candidate
+ * against the text it is about to serve (and the build's cfg vocabulary)
+ * before it may serve it — an edited file always parses fresh. One supply
+ * per file map (per playground session); the compiler's law lets one cache
+ * serve checks and compiles alike, and the map's death drops the ASTs.
+ */
+const parseSupplies = new WeakMap<ReadonlyMap<string, string>, ParsedModuleCache>();
+
+function parsedModulesFor(files: ReadonlyMap<string, string>): { parsedModules: ParsedModuleCache } {
+  let supply = parseSupplies.get(files);
+  if (supply === undefined) {
+    const entries = new Map<string, ParsedModuleEntry>();
+    supply = {
+      get: (path) => entries.get(path),
+      put: (path, entry) => {
+        // Bounded: a miss always parses fresh, so a clear costs time on the
+        // next keystroke, never correctness.
+        if (entries.size >= 512 && !entries.has(path)) entries.clear();
+        entries.set(path, entry);
+      },
+    };
+    parseSupplies.set(files, supply);
+  }
+  return { parsedModules: supply };
+}
 
 /** One multi-file playground project: tab name → source, and the root. */
 export interface PlaygroundProject {
@@ -233,6 +270,7 @@ export function checkProjectProgram(
     path: project.main,
     resolve: projectResolver(project.files, project.declaredPackages),
     ...(units !== undefined ? { dependencyUnits: units } : {}),
+    ...parsedModulesFor(project.files),
   });
   const { main, modules } = splitProjectDiagnostics(
     api,
@@ -278,6 +316,7 @@ export function compileProjectProgram(
     path: project.main,
     resolve: projectResolver(project.files, project.declaredPackages),
     ...(units !== undefined ? { dependencyUnits: units } : {}),
+    ...parsedModulesFor(project.files),
     // No lint voice and no primitive gate here: the memory statistics'
     // readers are public core builtins (callable bare anywhere), the raw
     // vocabulary answers only through the compiler's reserved `core/raw`

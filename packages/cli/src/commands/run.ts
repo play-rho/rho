@@ -21,7 +21,7 @@ import {
   RHO_ENV_NAMESPACE,
   RHO_PROCESS_NAMESPACE,
 } from "@play-rho/compiler/host";
-import type { TrapRecord } from "../cli.js";
+import type { TrapRecord } from "../cli-impl.js";
 import { rhoCacheLookup, rhoCachedProjectCompile } from "../cache.js";
 import { dependencyUnitsFor, manifestTextOf } from "../embed.js";
 import { renderRunReport } from "../report.js";
@@ -85,7 +85,7 @@ import {
   trapMessage,
   writeAll,
   processEnvVars,
-} from "../cli.js";
+} from "../cli-impl.js";
 import type { CommandContext } from "./context.js";
 
 export async function runRun({ args, cmd }: CommandContext): Promise<void> {

@@ -1,5 +1,12 @@
 # perf3 round findings — the hotspots this lane could not cure
 
+> Re-validated 2026-12-30 (perf-survey lane): the profile rows still hold on
+> the current tree — a fresh single-program profile through the real pipeline
+> (the `std/tests/unicode.rho` driver) reads `src/oir/form.js` as the top
+> compiler file ahead of `rc.js` and `oir/legalize.js`, with every named
+> owner still present at moved lines. The dispositions and the fresh
+> numbers live in `perf-survey-2026-12-30.md`.
+
 The perf3 round (compile-time and runtime profile sweep on
 1f663e198, the lane's base) ranked the whole-corpus compile profile
 (lab/results/perf3-profiles.json) and cured three targets OUTSIDE the

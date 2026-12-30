@@ -52,8 +52,8 @@ import { blockedNote, discoverBenchFiles, type UnreadableDir } from "./discover.
 import { compilerScopes, diskResolver, diskResolverFor, printProjectDiagnostics, readSource, resolverGuard, singleFileScopes } from "./project.js";
 import { USAGE_EXIT, compileProject, displayPath, loadCompiler, missingInputRefusal, parseArgs, withManifestErrors } from "./shared.js";
 import { isWasmPath } from "./wasm.js";
-import { runMainText, trapMessage } from "../cli.js";
-import type { MainRun, RunTimings } from "../cli.js";
+import { runMainText, trapMessage } from "../cli-impl.js";
+import type { MainRun, RunTimings } from "../cli-impl.js";
 import type { CommandContext } from "./context.js";
 
 export async function runBench({ args, cmd }: CommandContext): Promise<void> {
