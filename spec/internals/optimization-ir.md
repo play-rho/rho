@@ -446,7 +446,36 @@ slice that moves it") is executed.
   The diagnostic record that caught the layout artifact is
   `lab/results/oir-parity-2026-12-29-margin.json` — 281 none-level
   byte divergences with every behavioral row green, the artifact
-  proven and cured rather than absorbed.
+  proven and cured rather than absorbed. The fix's remaining seam
+  closed on 2026-12-31: the pins' compile spells no `modulePath`, so
+  their display path stayed the checkout's absolute path and a
+  trap-record-carrying module's hash still moved with the tree's
+  location (`lab/results/oir-nonebytes-checkout-path-2026-12-30.json`
+  proved it byte-exactly on pin/trap-div-zero@none). The gate's hash
+  is now the **normalized display-path law**
+  (`tools/oir-parity.mjs`'s `normalizedModuleHash`): the compile's
+  display path — the trap record's `[u32 LE length][path]` source-name
+  segment and the Result-err epilogue's ` at <file>:<line>:<col>` pool
+  suffix, the only places a path lands in the bytes — is masked to a
+  stable placeholder before the digest, with exactly the length fields
+  that cover it rewritten (the segment's vector LEB, the data
+  section's size LEB, the pool object's `len`/`capacity` words and
+  tail pad). ONE canonical transformation, applied identically to the
+  recorded face and the live compile; every other byte rides the hash
+  untouched, an unclassified spelling fails loudly, and a face whose
+  hash column predates the law migrates once through
+  `tools/oir-parity-hashmigrate.mjs` (the 2026-12-30-retake face
+  carried its observable columns through untouched; the wave's
+  library-source re-spells had legitimately moved the hash column of
+  the library-importing rows, which the migration re-derives — the
+  correction to that diagnosis's "all 117 were the path artifact"
+  reading is recorded in
+  `lab/results/oir-nonebytes-pathnorm-2026-12-31.json`). The full
+  differential leg reads green over the whole corpus on the migrated
+  face (`lab/results/oir-parity-2026-12-30-pathnorm.json`: 1092
+  comparisons, 1014 ok, 30 ok-trap, 24 simd-refused, 24 unbind,
+  0 divergences, 0 census reds, 0 compile errors, 0 baseline misses),
+  and the mask's pins ride the gate's own test file.
 
 ## Status
 
@@ -587,7 +616,10 @@ whole, and the substrate is the pipeline. The standing state:
   recorded-face gate (`tools/oir-parity.mjs --vs-baseline`) holds every
   observable output of the whole corpus at every opt level on both SIMD
   axes to those digests; the none level's module hash is pinned exactly
-  (no optimizing pass runs there on either side of the record). The
+  under the normalized display-path law (no optimizing pass runs there
+  on either side of the record; the digest rides the masked bytes the
+  law above defines, so the pin is byte-exact without pinning the
+  checkout's layout). The
   pre-flip green sweep ran 1044 comparisons with 0 divergences and 0
   census reds (`lab/results/oir-parity-2026-12-29-cure.json`); the
   flip's own sweep and the standing recheck read green beside it
@@ -595,10 +627,13 @@ whole, and the substrate is the pipeline. The standing state:
   `lab/results/oir-parity-2026-12-29-recheck.json`), and the baseline
   is re-taken whenever legitimate optimizer changes move the
   recorded face (the writer's `--baseline-out` mode refuses a red
-  run; the current record is
-  `lab/results/oir-baseline-2026-12-30.json`, re-taken after the
-  residue cures moved the last bailing functions onto the substrate,
-  the predecessor files carrying the supersededBy headers). The census
+  run and records the normalized hashes; the current record is
+  `lab/results/oir-baseline-2026-12-30-retake.json`, re-taken after the
+  residue cures moved the last bailing functions onto the substrate and
+  migrated once under the normalized display-path law
+  (`tools/oir-parity-hashmigrate.mjs`; the face's `hashLaw` field names
+  the migration, the predecessor files carrying the supersededBy
+  headers). The census
   is a gate of its own: the sweep's `census-red`
   verdict fails the gate on a decline of any spelling over the whole
   corpus at every opt level and SIMD axis — the comparison reads the

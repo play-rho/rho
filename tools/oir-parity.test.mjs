@@ -39,10 +39,14 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { loadGateSkip } from "./load-gate.mjs";
-import { differentialCorpus, baselineEntry } from "./oir-parity.mjs";
+import { compileProject } from "../packages/compiler/dist/src/index.js";
+import { diskResolver } from "./import-resolver.mjs";
+import { repoDependencyTable } from "./package-catalog.mjs";
+import { differentialCorpus, baselineEntry, normalizedModuleHash, parityPins } from "./oir-parity.mjs";
 
 // The legs compile and run real corpus programs; on a saturated machine
 // they skip with a named line rather than pile their compiles onto the
@@ -300,5 +304,107 @@ describe("the differential gate's self-test (a planted regression reds)", () => 
     const verdict = await baselineEntry(entryOf(label), "on", undefined, planted);
     assert.equal(verdict.class, "divergence", `moved none-level bytes must red the gate: ${verdict.class}`);
     assert.equal(verdict.kind, "none-level-bytes");
+  });
+});
+
+describe("the differential gate's display-path normalization (the checkout-bound hash's cure)", () => {
+  // The 2026-12-30 diagnosis (lab/results/oir-nonebytes-checkout-path-
+  // 2026-12-30.json): a trap-record-carrying module embeds the compile's
+  // display path — the pins compile without a modulePath, so their display
+  // path is the ROOT-derived absolute path and every recorded hash could
+  // never bind from another checkout. The cure is the normalized hash law
+  // (normalizedModuleHash): the display path's spelling is masked to a
+  // stable placeholder, the ONE canonical transformation applied
+  // identically to the recorded face and the live compile — byte-exact
+  // everywhere else, loud failure on an unclassified spelling. The pins
+  // below hold that law end to end.
+
+  const pin = parityPins.find((p) => p.label === "pin/trap-div-zero");
+  assert.ok(pin !== undefined, "the trap-div-zero pin must track the harness's pins");
+
+  /** The pin's module compiled with `path` as its display identity (the
+   * pins' own shape: no modulePath, so the display path IS the path). */
+  function compilePinAt(path, opt = "none") {
+    const compiled = compileProject(pin.source, {
+      path,
+      resolve: diskResolver(),
+      scopes: [{ dir: fileURLToPath(new URL("../", import.meta.url)), dependencies: repoDependencyTable() }],
+      opt,
+    });
+    assert.ok(compiled.result.ok === true, `the pin must compile: ${JSON.stringify(compiled.result.diagnostics?.slice(0, 2))}`);
+    return compiled.result.wasm;
+  }
+
+  it("the same source compiled at two different absolute paths hashes equal under the normalized law (the artifact cured)", { skip: loadSkip }, () => {
+    const shortRoot = "/tmp/rho-parity-pin-checkout-a/tools/.oir-parity-pin.rho";
+    const longRoot = "/mnt/deeper/checkout-root/worktrees/an-absolutely-different-lane-name/tools/.oir-parity-pin.rho";
+    const rawA = compilePinAt(shortRoot);
+    const rawB = compilePinAt(longRoot);
+    // The artifact, named: the raw bytes moved with the checkout layout.
+    assert.notEqual(
+      Buffer.from(rawA).toString("hex"),
+      Buffer.from(rawB).toString("hex"),
+      "the raw modules must differ across checkout spellings — the artifact this law cures (if they match, the pins' compile grew a modulePath and this pin needs its source)",
+    );
+    // The cure: the normalized law maps both spellings to one digest.
+    assert.equal(
+      normalizedModuleHash(rawA, shortRoot),
+      normalizedModuleHash(rawB, longRoot),
+      "the normalized hash must be checkout-independent — the display path's spelling is not part of the compared bytes",
+    );
+  });
+
+  it("a planted byte change elsewhere in the module still moves the normalized hash (the teeth stay)", { skip: loadSkip }, () => {
+    const path = "/tmp/rho-parity-pin-teeth/tools/.oir-parity-pin.rho";
+    const wasm = Buffer.from(compilePinAt(path));
+    const clean = normalizedModuleHash(wasm, path);
+    // A planted flip in the code section — as far from the masked regions
+    // as the module allows.
+    const codeFlip = Buffer.from(wasm);
+    codeFlip[500] ^= 0xff;
+    assert.notEqual(normalizedModuleHash(codeFlip, path), clean, "a code-section byte flip must move the normalized hash");
+    // A planted flip inside the data section but outside the path-carrying
+    // segment: the string pool's own bytes.
+    const dataFlip = Buffer.from(wasm);
+    const pathAt = wasm.indexOf(Buffer.from(path, "utf8"));
+    assert.ok(pathAt > 40, "the pin's display path must ride the module bytes");
+    dataFlip[pathAt - 40] ^= 0xff;
+    assert.notEqual(normalizedModuleHash(dataFlip, path), clean, "a data-section byte flip outside the masked regions must move the normalized hash");
+    // The masked regions themselves are the law's own: the same module at
+    // a different spelling normalizes onto the clean digest (covered by
+    // the two-path pin above).
+  });
+
+  it("an unclassified spelling of the display path is a loud failure, never a guess", { skip: loadSkip }, () => {
+    const path = "/tmp/rho-parity-pin-spelling/tools/.oir-parity-pin.rho";
+    const wasm = Buffer.from(compilePinAt(path));
+    // Splice a second occurrence into the code section: the mask's law
+    // knows exactly two spellings (the trap record's source-name segment
+    // and the Result-err site suffix) and refuses anything else.
+    const planted = Buffer.concat([wasm.subarray(0, 500), Buffer.from(path, "utf8"), wasm.subarray(500)]);
+    assert.throws(() => normalizedModuleHash(planted, path), /unclassified spelling/);
+  });
+
+  it("the recorded face binds from a different checkout spelling (the gate travels)", { skip: baselineSkip || loadSkip }, () => {
+    const label = "pin/trap-div-zero@none";
+    const row = baseline.rows[`${label}|on`];
+    assert.ok(row?.wasmSha !== undefined, "the face must carry the pin's none-level row");
+    // A synthetic checkout spelling this tree never ran in — different
+    // bytes on the raw law, one digest under the normalized law.
+    const synthetic = "/mnt/other-machine/somewhere-else/rho-checkout/tools/.oir-parity-pin.rho";
+    const wasm = compilePinAt(synthetic);
+    // The raw law would have red here: the raw bytes carry THIS synthetic
+    // spelling, not the recording checkout's — the pre-cure gate could not
+    // bind this row from anywhere but its own checkout.
+    assert.notEqual(
+      createHash("sha256").update(wasm).digest("hex"),
+      row.wasmSha,
+      "the raw module hash at a different checkout spelling must differ from the recorded row — the artifact the law cures",
+    );
+    assert.equal(
+      normalizedModuleHash(wasm, synthetic),
+      row.wasmSha,
+      "the migrated face's hash must bind from a different checkout's spelling — the normalized law on both sides",
+    );
   });
 });

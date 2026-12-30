@@ -17,7 +17,15 @@
  * agreeing; the predecessor files carry the supersededBy headers) —
  * the `--baseline-out` mode re-records it off a green run only, and the
  * corpus compiles with a fixed display path so the checkout layout
- * never lands in the bytes. There is no live legacy
+ * never lands in the bytes. The hash the gate compares is the NORMALIZED
+ * law (`normalizedModuleHash` below): the display path's spelling is
+ * masked to a stable placeholder before the digest — the ONE canonical
+ * transformation applied identically to the recorded face and the live
+ * compile, byte-exact everywhere else — so the face binds from any
+ * checkout spelling (the 2026-12-30 checkout-path artifact's cure; the
+ * masked hash makes the fixed display path checkout-independent in the
+ * compared domain, and a face whose hash column predates the law
+ * migrates once through `tools/oir-parity-hashmigrate.mjs`). There is no live legacy
  * engine to race — the seven legacy pass files are gone — so parity
  * rides the recorded oracle, and `--opt none` remains the live oracle
  * in the older sense: at the none level no optimizing pass runs on
@@ -113,7 +121,6 @@ import { compileProject, rhoClockImports } from "../packages/compiler/dist/src/i
 import { wasiByteImports } from "../packages/cli/dist/wasi.js";
 import { diskResolver, stdScopes } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
-import { hashWasm } from "./byteidentity.mjs";
 import { EXAMPLE_FS_INPUT, engineClass, findWasmtime, importsFsTier, wasmtimeLeg } from "./wasmparity.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -163,6 +170,8 @@ const TEST_FILES = ["basics.test.rho", "structs.test.rho", "collections.test.rho
  * join pin carries disagreeing if-arm values into block arguments, and
  * the wrap pin holds the integer fold's wrapping to the wasm semantics.
  */
+const PIN_DISPLAY_PATH = join(ROOT, "tools", ".oir-parity-pin.rho");
+
 const PINS = [
   {
     label: "pin/float-nan-and-negzero",
@@ -417,6 +426,19 @@ fn main() -> i32 {
   },
 ];
 
+/** The dedicated parity pins, exported for the gate's self-test (the
+ * display-path pins compile a pin's real source at synthetic paths). */
+export const parityPins = PINS;
+
+/** The display identity the standalone group compiles with (the compiler
+ * bakes `modulePath ?? path` — the fixed corpus/... spelling keeps the
+ * checkout's absolute layout out of the bytes; the normalized hash masks
+ * it out of the compared domain entirely). One formula, used by both the
+ * compile and the entry's `displayPath` field. */
+function standaloneDisplayPath(label) {
+  return `corpus/${label.replace(/@.*$/, "")}`;
+}
+
 /** A standalone program compiled at one axis spelling: the CLI's
  * single-file compile shape, the wasmparity corpus's own. `extra` rides
  * the axis runner (the SIMD-off build's features list) and the corpus
@@ -428,7 +450,7 @@ function standalone(label, file, extra) {
   const source = readFileSync(file, "utf8");
   const compiled = compileProject(source, {
     path: file,
-    modulePath: `corpus/${label.replace(/@.*$/, "")}`,
+    modulePath: standaloneDisplayPath(label),
     resolve: diskResolver(),
     scopes: [{ dir: dirname(file), dependencies: repoDependencyTable() }],
     ...extra,
@@ -509,15 +531,18 @@ const VEC_ZIP_SOURCE = `fn main() -> i32 {
  */
 function byteidentityEntries() {
   const entries = [];
-  const push = (label, compile) => entries.push({ label, compile });
+  // The fixture group's display identity: `corpus/${name}.rho` — the same
+  // string the compile spells (compileFixture's modulePath), carried on
+  // the entry so the normalized hash masks exactly what the module baked.
+  const push = (label, displayPath, compile) => entries.push({ label, displayPath, compile });
   for (const example of EXAMPLES) {
     for (const opt of ["speed", "size", "none"]) {
-      push(`fixture/examples/${example}@${opt}`, (extra) =>
+      push(`fixture/examples/${example}@${opt}`, `corpus/${example}.rho`, (extra) =>
         compileFixture(exampleSource(example), example, { opt }, extra));
     }
   }
   for (const opt of ["speed", "size", "none"]) {
-    push(`fixture/inline/vec-zip@${opt}`, (extra) =>
+    push(`fixture/inline/vec-zip@${opt}`, "corpus/vec-zip.rho", (extra) =>
       compileFixture(VEC_ZIP_SOURCE, "vec-zip", { opt }, extra));
   }
   const testsDir = join(ROOT, "tests", "examples");
@@ -528,6 +553,7 @@ function byteidentityEntries() {
     for (const opt of ["speed", "size", "none"]) {
       push(
         `fixture/tests/${file}@${opt}`,
+        `corpus/${file}`,
         (extra) => {
           const compiled = compileProject(source, {
             path,
@@ -543,11 +569,11 @@ function byteidentityEntries() {
       );
     }
   }
-  push("fixture/examples/arc-dial@speed+ab-off", (extra) =>
+  push("fixture/examples/arc-dial@speed+ab-off", "corpus/arc-dial.rho", (extra) =>
     compileFixture(exampleSource("arc-dial"), "arc-dial", { opt: "speed", ...ALL_AB_OFF }, extra));
-  push("fixture/examples/loops@speed+ab-off", (extra) =>
+  push("fixture/examples/loops@speed+ab-off", "corpus/loops.rho", (extra) =>
     compileFixture(exampleSource("loops"), "loops", { opt: "speed", ...ALL_AB_OFF }, extra));
-  push("fixture/examples/fibonacci@none+tailcall-off", (extra) =>
+  push("fixture/examples/fibonacci@none+tailcall-off", "corpus/fibonacci.rho", (extra) =>
     compileFixture(exampleSource("fibonacci"), "fibonacci", { opt: "none", tailCallOpt: false }, extra));
   return entries;
 }
@@ -604,6 +630,7 @@ export function differentialCorpus() {
         for (const opt of ["speed", "size", "none"]) {
           programs.push({
             label: `examples/${name}@${opt}`,
+            displayPath: standaloneDisplayPath(`examples/${name}`),
             compile: (extra) => standalone(`examples/${name}`, file, { opt, ...extra }),
           });
         }
@@ -617,6 +644,7 @@ export function differentialCorpus() {
       for (const opt of ["speed", "size", "none"]) {
         programs.push({
           label: `tests/examples/${name}@${opt}`,
+          displayPath: `corpus/${name}`,
           compile: (extra) => testSuite(name, file, { opt, ...extra }),
         });
       }
@@ -629,6 +657,7 @@ export function differentialCorpus() {
       for (const opt of ["speed", "size", "none"]) {
         programs.push({
           label: `kernels/${name}@${opt}`,
+          displayPath: standaloneDisplayPath(`kernels/${name}`),
           compile: (extra) => standalone(`kernels/${name}`, file, { opt, ...extra }),
         });
       }
@@ -638,9 +667,14 @@ export function differentialCorpus() {
     for (const opt of ["speed", "size", "none"]) {
       programs.push({
         label: `${pin.label}@${opt}`,
+        // The pins spell no modulePath: the display identity IS the
+        // ROOT-derived absolute path — the one group whose display path
+        // is checkout-bound, which is exactly why the normalized hash's
+        // source-name masking exists.
+        displayPath: PIN_DISPLAY_PATH,
         compile: (extra) => {
           const compiled = compileProject(pin.source, {
-            path: join(ROOT, "tools", ".oir-parity-pin.rho"),
+            path: PIN_DISPLAY_PATH,
             resolve: diskResolver(),
             scopes: [{ dir: ROOT, dependencies: repoDependencyTable() }],
             opt,
@@ -745,8 +779,10 @@ function head(buf, at = 0) {
  * The SIMD-off axis's build options: the baseline surface — a build
  * whose features list omits "simd" rejects every SIMD call at its site
  * (the checker's E0300) and stands the vectorizer down by capability.
+ * Exported for the face-hash migration (tools/oir-parity-hashmigrate.mjs),
+ * which re-runs the recorded rows' compiles on both axes.
  */
-const SIMD_OFF_BUILD = { build: { features: [] } };
+export const SIMD_OFF_BUILD = { build: { features: [] } };
 
 /** One diagnostic list's code sequence, for the refusal-agreement law. */
 function refusalCodes(diagnostics) {
@@ -787,6 +823,332 @@ function refusalCodes(diagnostics) {
 /** Hex sha256 of one byte buffer (the baseline rows' digest). */
 function shaOf(buf) {
   return createHash("sha256").update(buf).digest("hex");
+}
+
+/* ------------------------------------------------------------------ */
+/* The display-path normalization (the checkout-bound hash's cure)     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The one place a compile's display path lands in the module bytes is the
+ * trap record (datasection.ts's source-name segment, ir.ts's
+ * TRAP_SOURCE_NAME): `[u32 LE byte count][UTF-8 bytes]`, its own data
+ * segment at a fixed address inside a fixed-size reservation — plus the
+ * Result-main Err epilogue's ` at <file>:<line>:<col>` suffix
+ * (lower/returns.ts's siteSuffix), which rides a string-pool object whose
+ * `len`/`capacity` header words cover the whole message. Both spellings
+ * carry the path verbatim; a module compiled at a different checkout (the
+ * pins compile without a `modulePath`, so their display path is the
+ * ROOT-derived absolute path) hashes differently before any compiler or
+ * program change — the 2026-12-30 diagnosis
+ * (lab/results/oir-nonebytes-checkout-path-2026-12-30.json) proved the
+ * artifact byte-exactly on pin/trap-div-zero@none.
+ *
+ * The law here: ONE canonical transformation, applied identically to the
+ * recorded face and the live compile — find every occurrence of the
+ * display path this compile baked, mask its spelling to the placeholder
+ * below, rewrite exactly the length fields that cover it, and leave every
+ * other byte untouched. The digest then depends on the module's own bytes,
+ * never on where the checkout sits.
+ *
+ * - The source-name segment splices to `[u32 LE 16][<placeholder>]`, and
+ *   its vector-length LEB and the data section's size LEB re-encode (the
+ *   reservation is fixed-width — no address in any other segment or in
+ *   the code moves with the path's length, verified byte-exactly on the
+ *   diagnosis's own probe).
+ * - A site-suffix occurrence splices to `<placeholder>` and its pool
+ *   object's `len` and `capacity` words rewrite to the masked message
+ *   length. Rows whose display path is checkout-stable (every
+ *   `modulePath`-spelling group) mask deterministically; a row whose
+ *   CHECKOUT-BOUND path rode a site suffix would also shift the pool
+ *   layout addresses the code bakes — bytes no hash mask can equate — so
+ *   such a row reds as a finding and the row's display path is the fix
+ *   (the corpus's Result-main groups all spell a `modulePath` today).
+ * - An occurrence matching neither lawful spelling is a loud failure: the
+ *   mask is precise, never a broad fuzzy hash, and a new spelling must
+ *   update this law consciously.
+ *
+ * The placeholder's length is fixed (16 bytes), so the masked form is
+ * independent of the path's spelling and length alike; a module carrying
+ * no occurrence of its display path is returned untouched (identity —
+ * byte-exact everywhere else).
+ */
+const DISPLAY_PATH_PLACEHOLDER = Buffer.from("rho-display-path", "utf8"); // 16 bytes
+const PLACEHOLDER_LEN = DISPLAY_PATH_PLACEHOLDER.length;
+
+/** Unsigned LEB128 read: `{ value, start, end }` at `p`. */
+function readLebU32(buf, p) {
+  let result = 0;
+  let shift = 0;
+  const start = p;
+  for (;;) {
+    if (p >= buf.length) throw new Error("normalizeModuleForHash: LEB runs past the module end");
+    const b = buf[p++];
+    result |= (b & 0x7f) << shift;
+    if ((b & 0x80) === 0) break;
+    shift += 7;
+    if (shift > 28) throw new Error("normalizeModuleForHash: LEB exceeds the u32 range");
+  }
+  return { value: result >>> 0, start, end: p };
+}
+
+/** Signed LEB128 read (the data segments' i32.const addresses are s32). */
+function readLebS32(buf, p) {
+  let result = 0;
+  let shift = 0;
+  const start = p;
+  for (;;) {
+    if (p >= buf.length) throw new Error("normalizeModuleForHash: signed LEB runs past the module end");
+    const b = buf[p++];
+    result |= (b & 0x7f) << shift;
+    shift += 7;
+    if ((b & 0x80) === 0) {
+      if (shift < 32 && (b & 0x40) !== 0) result |= -1 << shift; // sign-extend
+      break;
+    }
+    if (shift > 34) throw new Error("normalizeModuleForHash: signed LEB exceeds the s32 range");
+  }
+  return { value: result | 0, start, end: p };
+}
+
+/** Minimal unsigned LEB128 encoding (the ByteWriter.u32 spelling). */
+function writeLebU32(value) {
+  const out = [];
+  let v = value >>> 0;
+  for (;;) {
+    let byte = v & 0x7f;
+    v >>>= 7;
+    if (v !== 0) byte |= 0x80;
+    out.push(byte);
+    if (v === 0) break;
+  }
+  return Buffer.from(out);
+}
+
+/** Fixed-width little-endian u32 (the ByteWriter.rawU32 spelling). */
+function writeRawU32(value) {
+  const v = value >>> 0;
+  return Buffer.from([v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff]);
+}
+
+/** Top-level section walk: `{ id, sizeLebStart, sizeLebEnd, size, bodyStart, bodyEnd }` each. */
+function walkSections(buf) {
+  const sections = [];
+  let p = 8; // magic + version
+  while (p < buf.length) {
+    const id = buf[p];
+    const size = readLebU32(buf, p + 1);
+    const bodyStart = size.end;
+    const bodyEnd = bodyStart + size.value;
+    if (bodyEnd > buf.length) throw new Error(`normalizeModuleForHash: section id ${id} runs past the module end`);
+    sections.push({ id, sizeLebStart: p + 1, sizeLebEnd: size.end, size: size.value, bodyStart, bodyEnd });
+    p = bodyEnd;
+  }
+  if (p !== buf.length) throw new Error("normalizeModuleForHash: sections do not tile the module");
+  return sections;
+}
+
+/**
+ * The data section's segment walk (serializeDataSection's exact shape:
+ * `u32 count`, then per segment `0x00` | `0x41 <s32 addr>` `0x0b` |
+ * `u32 len` | bytes). The segment's vector-length LEB start/end ride the
+ * row — the mask rewrites the LEB and the body together.
+ */
+function walkDataSegments(buf, sec) {
+  let p = sec.bodyStart;
+  const count = readLebU32(buf, p);
+  p = count.end;
+  const segs = [];
+  for (let i = 0; i < count.value; i++) {
+    const flags = buf[p++];
+    if (flags !== 0x00) throw new Error(`normalizeModuleForHash: data segment ${i} carries flags ${flags} — the emitter spells active-memory-0 only`);
+    const op = buf[p++];
+    if (op !== 0x41) throw new Error(`normalizeModuleForHash: data segment ${i}'s offset expr does not open with i32.const`);
+    const addr = readLebS32(buf, p);
+    p = addr.end;
+    if (buf[p++] !== 0x0b) throw new Error(`normalizeModuleForHash: data segment ${i}'s offset expr does not end`);
+    const vecLen = readLebU32(buf, p);
+    p = vecLen.end;
+    const dataStart = p;
+    const dataEnd = p + vecLen.value;
+    if (dataEnd > sec.bodyEnd) throw new Error(`normalizeModuleForHash: data segment ${i} runs past the section body`);
+    p = dataEnd;
+    segs.push({ index: i, addr: addr.value, vecLenStart: vecLen.start, vecLenEnd: vecLen.end, vecLen: vecLen.value, dataStart, dataEnd });
+  }
+  if (p !== sec.bodyEnd) throw new Error("normalizeModuleForHash: data segments do not tile the section body");
+  return segs;
+}
+
+/**
+ * The normalized module bytes: every occurrence of `displayPath` (the
+ * display identity this compile baked — the compiler's `modulePath ??
+ * path` choice) masked per the law above; identity when the module
+ * carries none. The transform is pure byte surgery with structural
+ * verification at every step — a spelling it cannot classify precisely
+ * throws, never guesses.
+ */
+export function normalizeModuleForHash(wasm, displayPath) {
+  if (displayPath === undefined || displayPath === null) return wasm;
+  const buf = Buffer.from(wasm.buffer, wasm.byteOffset, wasm.byteLength);
+  const needle = Buffer.from(displayPath, "utf8");
+  const pathLen = needle.length;
+  const occurrences = [];
+  let at = 0;
+  while ((at = buf.indexOf(needle, at)) !== -1) {
+    occurrences.push(at);
+    at += 1;
+  }
+  if (occurrences.length === 0) return wasm; // the module carries no path: identity
+
+  // Classify every occurrence against the two lawful spellings.
+  const kinds = occurrences.map((o) => {
+    if (o >= 4 && buf.readUInt32LE(o - 4) === pathLen) return { at: o, kind: "source-name" };
+    if (o >= 4 && buf.toString("latin1", o - 4, o) === " at ") return { at: o, kind: "site-suffix" };
+    throw new Error(
+      `normalizeModuleForHash: the display path appears in an unclassified spelling at ${o} — the mask's law is the trap record's source-name segment and the Result-err site suffix; a new spelling must update it consciously`,
+    );
+  });
+  const sourceNames = kinds.filter((k) => k.kind === "source-name");
+  const siteSuffixes = kinds.filter((k) => k.kind === "site-suffix");
+
+  // The data section and its segments: every classified occurrence must
+  // sit inside one, and the source-name spelling must be exactly a
+  // segment's whole body ([u32 len][path] — the emit side's shape).
+  const dataSec = walkSections(buf).filter((s) => s.id === 11);
+  if (dataSec.length !== 1) throw new Error(`normalizeModuleForHash: expected one data section, found ${dataSec.length}`);
+  const segs = walkDataSegments(buf, dataSec[0]);
+  const segOf = (start, end) => segs.find((s) => start >= s.dataStart && end <= s.dataEnd);
+
+  // The splices, in original offsets: [start, end, replacement].
+  const splices = [];
+
+  if (sourceNames.length > 0) {
+    // The source-name segment's whole body IS the spelling: verify, then
+    // splice vector-length LEB + length word + path together.
+    if (sourceNames.length !== 1) {
+      throw new Error(`normalizeModuleForHash: the source-name spelling appears ${sourceNames.length} times — the emit side writes one segment`);
+    }
+    const o = sourceNames[0].at;
+    const seg = segOf(o - 4, o + pathLen);
+    if (seg === undefined) throw new Error("normalizeModuleForHash: the source-name spelling does not sit inside one data segment");
+    if (seg.dataStart !== o - 4 || seg.dataEnd !== o + pathLen) {
+      throw new Error(`normalizeModuleForHash: the source-name segment is not exactly [u32 len][path] (body [${seg.dataStart},${seg.dataEnd}), spelling [${o - 4},${o + pathLen}))`);
+    }
+    if (seg.vecLen !== pathLen + 4) {
+      throw new Error(`normalizeModuleForHash: the source-name segment's vector length ${seg.vecLen} != 4 + ${pathLen}`);
+    }
+    const newSegLen = 4 + PLACEHOLDER_LEN;
+    splices.push({
+      start: seg.vecLenStart,
+      end: seg.dataEnd,
+      replacement: Buffer.concat([writeLebU32(newSegLen), writeRawU32(PLACEHOLDER_LEN), DISPLAY_PATH_PLACEHOLDER]),
+    });
+  }
+
+  for (const s of siteSuffixes) {
+    const o = s.at;
+    const seg = segOf(o, o + pathLen);
+    if (seg === undefined) throw new Error("normalizeModuleForHash: the site-suffix spelling does not sit inside one data segment");
+    // The pool object header rides 24 bytes before the message bytes; the
+    // message starts at `o - 4` (` at `), so `len` is at o-16 and
+    // `capacity` at o-12 (lower/core.ts's addString layout). The ASCII
+    // message's capacity word carries STR_ASCII_FLAG in bit 31 — the mask
+    // keeps the flag and rewrites the length bits; an unflagged (non-ASCII)
+    // message would ride a side-index block the splice cannot rewrite, so
+    // it is a loud failure, not a guess.
+    const lenWord = buf.readUInt32LE(o - 16);
+    const capWord = buf.readUInt32LE(o - 12);
+    const STR_ASCII_FLAG = 0x80000000;
+    const msgStart = o - 4;
+    const msgEnd = msgStart + lenWord;
+    if (lenWord <= pathLen || capWord !== ((lenWord | STR_ASCII_FLAG) >>> 0)) {
+      throw new Error(`normalizeModuleForHash: the site-suffix pool header reads len=${lenWord} cap=${capWord} — not the ASCII addString shape (or the path rides a non-ASCII message, which the mask does not normalize)`);
+    }
+    if (msgEnd > seg.dataEnd || msgEnd <= o + pathLen) {
+      throw new Error(`normalizeModuleForHash: the site-suffix message [${msgStart},${msgEnd}) does not stay inside its segment past the path`);
+    }
+    for (let i = o + pathLen; i < msgEnd; i++) {
+      const c = buf[i];
+      if (c < 0x20 || c >= 0x7f) {
+        throw new Error(`normalizeModuleForHash: the site-suffix message tail is not printable at ${i} — not the ':<line>:<col>' spelling`);
+      }
+    }
+    const newLen = lenWord - pathLen + PLACEHOLDER_LEN;
+    splices.push({ start: o - 16, end: o - 12, replacement: writeRawU32(newLen) }); // len
+    splices.push({ start: o - 12, end: o - 8, replacement: writeRawU32(newLen | STR_ASCII_FLAG) }); // capacity
+    splices.push({ start: o, end: o + pathLen, replacement: DISPLAY_PATH_PLACEHOLDER });
+    // The object's tail pad: addString pads the POOL total to 4 after each
+    // object (pool-relative — the segment's own data start is generally not
+    // module-aligned), so the pad is (4 - len%4) % 4. The splice above
+    // leaves the original pad in place (its size rides the ORIGINAL path
+    // length); re-pad canonically to the masked length so the data section
+    // carries no trace of the original spelling's length.
+    const originalPad = (4 - (lenWord % 4)) % 4;
+    const newPad = (4 - (newLen % 4)) % 4;
+    splices.push({ start: msgEnd, end: msgEnd + originalPad, replacement: Buffer.alloc(newPad) });
+  }
+
+  // The enclosing lengths: each touched segment's vector-length LEB, then
+  // the data section's size LEB. The source-name splice already rewrites
+  // its own segment's LEB (it spans the LEB and the body together), so
+  // only the other touched segments get a LEB rewrite here.
+  const bodyDeltaOf = (s) => s.replacement.length - (s.end - s.start);
+  const touchedSegs = [
+    ...new Set(
+      splices
+        .map((s) => segOf(s.start, s.end))
+        .filter((s) => s !== undefined)
+        .map((s) => s.index),
+    ),
+  ];
+  for (const idx of touchedSegs) {
+    const seg = segs[idx];
+    const delta = splices
+      .filter((s) => s.start >= seg.dataStart && s.end <= seg.dataEnd)
+      .reduce((acc, s) => acc + bodyDeltaOf(s), 0);
+    if (delta === 0) continue;
+    splices.push({ start: seg.vecLenStart, end: seg.vecLenEnd, replacement: writeLebU32(seg.vecLen + delta) });
+  }
+  // The section size: the body's net change across every splice inside it
+  // (the source-name splice's LEB rewrite included; the section-header
+  // splice added last is outside the body by construction).
+  const sectionDelta = splices
+    .filter((s) => s.start >= dataSec[0].bodyStart && s.end <= dataSec[0].bodyEnd)
+    .reduce((acc, s) => acc + bodyDeltaOf(s), 0);
+  if (sectionDelta !== 0) {
+    const newSize = dataSec[0].size + sectionDelta;
+    splices.push({ start: dataSec[0].sizeLebStart, end: dataSec[0].sizeLebEnd, replacement: writeLebU32(newSize) });
+  }
+
+  // Assemble: splices must be disjoint and ordered; everything outside
+  // them rides byte-exact.
+  splices.sort((a, b) => a.start - b.start);
+  for (let i = 1; i < splices.length; i++) {
+    if (splices[i].start < splices[i - 1].end) {
+      throw new Error(`normalizeModuleForHash: overlapping splices at ${splices[i].start} and [${splices[i - 1].start},${splices[i - 1].end})`);
+    }
+  }
+  const parts = [];
+  let cursor = 0;
+  for (const s of splices) {
+    if (s.start > cursor) parts.push(buf.subarray(cursor, s.start));
+    parts.push(s.replacement);
+    cursor = s.end;
+  }
+  if (cursor < buf.length) parts.push(buf.subarray(cursor));
+  return Buffer.concat(parts);
+}
+
+/**
+ * The gate's digest: sha256 over the normalized bytes. BOTH sides of every
+ * comparison run through this — the live compile right here, and the
+ * recorded face's hash column (written by `--baseline-out`, re-derived for
+ * a pre-law face by tools/oir-parity-hashmigrate.mjs) — so the none-level
+ * byte law stays byte-exact and only the display path's spelling leaves
+ * the domain.
+ */
+export function normalizedModuleHash(wasm, displayPath) {
+  return shaOf(normalizeModuleForHash(wasm, displayPath));
 }
 
 /**
@@ -893,10 +1255,13 @@ export async function baselineEntry(entry, simd = "on", wasmtimeBin = undefined,
   }
   // The none level's byte law: no optimizing pass runs there on either
   // side of the record — the bytes equal the recorded module exactly.
-  // The host-clock class is the named exemption: its compile folds the
+  // The digest is the NORMALIZED law: the display path's spelling is
+  // masked out of the compared domain (both sides identically), so the
+  // law stays byte-exact without pinning the checkout's layout. The
+  // host-clock class is the named exemption: its compile folds the
   // clock the module imports, so its bytes differ between any two runs
   // by construction; its behavior digests still hold against the record.
-  const hash = hashWasm(r.wasm);
+  const hash = normalizedModuleHash(r.wasm, entry.displayPath);
   const clockClass = engineClass(r.wasm) === "host-clock";
   if (/@none/.test(entry.label) && row.wasmSha !== undefined && hash !== row.wasmSha && !clockClass) {
     return {
@@ -1210,7 +1575,7 @@ export async function recordBaselineEntry(entry, simd, wasmtimeBin, sink) {
       detail: decline,
     };
   }
-  const wasmSha = hashWasm(r.wasm);
+  const wasmSha = normalizedModuleHash(r.wasm, entry.displayPath);
   const n = await nodeLeg(r.wasm);
   if (n.ended === "unbind") {
     sink.set(key, { class: "unbind-both", unbindError: n.error });
