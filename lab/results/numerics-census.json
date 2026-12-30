@@ -17,8 +17,8 @@
     "cpu": "Apple M4 Pro"
   },
   "loadAverageAtStart": "124.87 89.77 65.92",
-  "method": "lab/numerics/numerics-run.mjs — the census: every row of the operation table (the whole public kernel + ndarray surface in the tree today, plus the FFT compute row) measured as: the library call under the default build (the accelerated arm), the SAME driver under features:[] (the SIMD-off twin; the arms are bit-identical by construction and the run proves it), the in-driver plain-loop twin of the same work, the hand-written JS TypedArray arm riding the same V8 rounds (fround at every f32 rounding step — the conservative exact spelling: it can only make the JS baseline harder to beat), and for the compute rows the Rust-to-wasm reference (its own module and flags under baselines.rust; both engines). One timed run = one main() call = the fixed fill + reps passes + one checksum line; the checksum is the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output, byte-identical across every arm, build and engine. Sizes: the bulk shapes both engines (elementwise 4096; gemm 64^3; convolution 64^2; the FFT 4096 and 65536), the small/medium/tail sweep (8, 16, 64, 128, 1000, 2050, 4095) and the nonsquare/remainder shapes on the V8 leg for the family representatives (--sweep all widens to every row; the 2-D families' second bulk cube rides both engines). The V8-only shapes skip the wasmtime leg and say so",
-  "methodNote": "the copy multiple's baseline is the copyInto/copy row's own kernels arm at the same size and engine (the same bytes moved); the contract below is GENERATED from the rows' readings — every miss on a promise floor carries the gaps the arm deltas and the vectorizer's own refusal remarks name, filed from the gap catalog, and a promise miss with no gap filed is recorded as the finding it is",
+  "method": "lab/numerics/numerics-run.mjs — the census: every row of the operation table (the whole public kernel + ndarray surface in the tree today, plus the FFT compute row) measured as: the library call under the default build (the accelerated arm), the SAME driver under features:[] (the SIMD-off twin; the arms are bit-identical by construction and the run proves it), the in-driver plain-loop twin of the same work, the hand-written JS TypedArray arm riding the same V8 rounds (fround at every f32 rounding step — the conservative exact spelling: it can only make the JS baseline harder to beat), and for the compute rows the Rust-to-wasm reference (its own module and flags under baselines.rust; both engines). One timed run = one main() call = the fixed fill + reps passes + one checksum line; the checksum is the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output, byte-identical across every arm, build and engine. Sizes: the bulk shapes both engines (elementwise 4096; gemm 64^3; convolution 64^2; the FFT 4096 and 65536), the small/medium/tail sweep (8, 16, 64, 128, 1000, 2050, 4095) and the nonsquare/remainder shapes on the V8 leg for the family representatives (--sweep all widens to every row; the 2-D families' second bulk cube rides both engines). The V8-only shapes skip the wasmtime leg and say so The threads-path rows take their own leg: each family's serial / shared copy-free / copying-pool triple (numeric-surface section 20) in one threads module over the shared arena — instantiated in-process against one shared WebAssembly.Memory with two worker threads, the arms riding the same interleaved calibrated rounds at one rep count, the checksums read from the region cells against the JS replica of the kernel's exact association and re-proven at the config's rep count; the copying fold's per-worker order is that leg's own stated checksum; the wasmtime leg cannot carry a shared memory (the engine matrix's threads row), so these rows' readings are V8-row facts and the entries say so.",
+  "methodNote": "the copy multiple's baseline is the copyInto/copy row's own kernels arm at the same size and engine (the same bytes moved); the contract below is GENERATED from the rows' readings — every miss on a promise floor carries the gaps the arm deltas and the vectorizer's own refusal remarks name, filed from the gap catalog, and a promise miss with no gap filed is recorded as the finding it is. The threads-path rows' readings (the five rows the threads lane landed: ndarray/numeric.axpyShared-f32, kernels/reduce.sumSharedWorker-f64, kernels/reduce.sumSharedPooled-f64, kernels/gemm.matmulSharedF64-f64, kernels/gemm.matmulSharedF32-f32) ride a filtered take — lab/numerics/numerics-run.mjs --records census --only axpyShared,sumSharedWorker,sumSharedPooled,matmulSharedF64,matmulSharedF32 --skip-consumers --skip-rust — taken on tree f96e951a9459b932e04d68f78dbf58945db9a87f on 2026-12-30 at load 4.16 5.99 5.91 (the same machine block), every config 3/3 healthy calibration rounds with the per-round calibrations beside each entry's readings; the rows' contract verdicts stay the honest no-promise unmeasured (the design record holds the range-parallel arms to the wired thresholds and the bit-for-bit equality law, not to the SIMD-off floors — no SIMD-off twin exists for a threads-build arm) and the triples ride the rows' sizes blocks; the wasmtime ceiling re-verified on this machine's wasmtime v52.0.1 (unknown import: rho::memory has not been defined)",
   "laws": {
     "timing": "calibrated interleaved min-of-rounds: warm-ups, then healthy rounds with the order rotated per round and one calibration reading between rounds; a round whose calibration ratio passes the 1.8 burst bar is named poisoned in the record while its samples still ride the min (a burst only ever inflates a side's wall). The wasmtime leg runs the same round structure over clocked in-module runs (the module reads the WASI preview1 monotonic clock around its rep loop and prints ms= ahead of the checksum), one spawned process per round",
     "ratioForm": "a floor is judged by the ratio of the arms measured in the same process and the same rounds (V8) or the same clocked-spawn protocol (wasmtime), never by an absolute wall: a uniformly slowed machine moves both sides alike. Only within-record ratios are claims; every absolute wall is provisional under its load and the record carries the load average and the per-round calibration ratios beside the numbers",
@@ -102,7 +102,7 @@
       "flags": "cargo build --release --offline; opt-level = 3, no fast-math (the mul+add chain stays two IEEE operations, no FMA), std-only crate (no crates.io dependencies)",
       "crate": "lab/numerics/rust"
     },
-    "sizes": "per row: the bulk set on both engines (elementwise 4096 and the 2050 tail; matmul 64^3 and 128^3; convolution 64^2 and 128^2; the FFT 4096 and 65536), the small/medium sweep (8, 16, 64, 128, 1000) and the 4095 tail on the V8 leg for the family representatives; the sub-4096 wasmtime rows are skipped as spawn-dominated and say so",
+    "sizes": "per row: the bulk set on both engines (elementwise 4096 and the 2050 tail; matmul 64^3 and 128^3; convolution 64^2 and 128^2; the FFT 4096 and 65536), the small/medium sweep (8, 16, 64, 128, 1000) and the 4095 tail on the V8 leg for the family representatives; the sub-4096 wasmtime rows are skipped as spawn-dominated and say so; the threads-path rows ride their section 20 shapes on the V8 leg alone (a plain wasmtime refuses a shared memory at instantiate — the engine matrix's threads row)",
     "exactness": "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds — a divergence is a bug, not a rounding story — and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run"
   },
   "rows": {
@@ -13896,6 +13896,505 @@
           "repsWasmtime": 16000
         }
       }
+    },
+    "ndarray/numeric.axpyShared-f32": {
+      "family": "threads",
+      "module": "ndarray/numeric",
+      "op": "axpyShared",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": null,
+      "floors": [],
+      "pendingTake": "the census leg's wiring (lab/numerics/threads-leg.mjs) landed with the threads lane; the committed record predates the rows' measured form — the final matrix take carries them",
+      "note": "the elementwise arm's serial / copy-free / copying triple (axpySharedThreshold is the threshold query, never a timed operation; the accumulating output refills every pass, so the checksum is rep-independent)",
+      "sizes": {
+        "n=131072": {
+          "shape": {
+            "n": 131072
+          },
+          "sizeKey": "n=131072",
+          "bulk": true,
+          "leg": "v8",
+          "workload": "axpy",
+          "workers": 2,
+          "thresholdCells": 131072,
+          "thresholdQuery": "ndarray/numeric.axpySharedThreshold",
+          "engines": {},
+          "engineNote": "V8 only — a plain wasmtime refuses a shared memory at instantiate (docs/engine-matrix.md's threads row); the threads tier's readings are V8-row facts",
+          "reps": 40,
+          "checksum": "ck=99068299527840",
+          "equality": {
+            "serialPooled": true,
+            "copying": "same",
+            "replica": true,
+            "refillAtReps": true
+          },
+          "publication": {
+            "serial": -1,
+            "shared": 1
+          },
+          "minMs": {
+            "serial": 0.175,
+            "shared": 0.1678,
+            "copying": 1.3511
+          },
+          "ratios": {
+            "sharedVsSerial": 0.9589,
+            "copyingVsSerial": 7.7206,
+            "sharedVsCopying": 0.1242
+          },
+          "rounds": [
+            {
+              "ms": {
+                "shared": 0.1733,
+                "copying": 1.3591,
+                "serial": 0.1767
+              },
+              "cal": 0.989,
+              "counted": true
+            },
+            {
+              "ms": {
+                "copying": 1.4233,
+                "serial": 0.175,
+                "shared": 0.1693
+              },
+              "cal": 0.991,
+              "counted": true
+            },
+            {
+              "ms": {
+                "serial": 0.1757,
+                "shared": 0.1678,
+                "copying": 1.3511
+              },
+              "cal": 0.991,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 0.989,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 0.991,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 0.991,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "method": "the serial / shared copy-free / copying-pool triple of numeric-surface section 20, one threads module per family (the mode-cell shape), instantiated in-process against one shared WebAssembly.Memory with two worker threads (the CLI pool's shape in miniature); the arms ride the same interleaved calibrated rounds in that one process at one rep count; the checksums read from the region cells against the JS replica of the kernel's exact association, and re-proven at the config's rep count after the timed rounds"
+        }
+      }
+    },
+    "kernels/reduce.sumSharedWorker-f64": {
+      "family": "threads",
+      "module": "kernels/reduce",
+      "op": "sumSharedWorker",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": null,
+      "floors": [],
+      "pendingTake": "the census leg's wiring (lab/numerics/threads-leg.mjs) landed with the threads lane; the committed record predates the rows' measured form — the final matrix take carries them",
+      "note": "the reduction arm's serial-path leg over the arena span (sumSharedThreshold the threshold query, sumSharedFold the combine step the arms ride); the family's triple measured once and recorded on both rows",
+      "sizes": {
+        "n=98304": {
+          "shape": {
+            "n": 98304
+          },
+          "sizeKey": "n=98304",
+          "bulk": true,
+          "leg": "v8",
+          "workload": "sum",
+          "workers": 2,
+          "thresholdCells": 98304,
+          "thresholdQuery": "kernels/reduce.sumSharedThreshold",
+          "engines": {},
+          "engineNote": "V8 only — a plain wasmtime refuses a shared memory at instantiate (docs/engine-matrix.md's threads row); the threads tier's readings are V8-row facts",
+          "reps": 40,
+          "checksum": "ck=4676963553207386112",
+          "copyingChecksum": "ck=4676963553207386112",
+          "copyingChecksumNote": "the copying fold's per-worker order is the association the blocked order refuses — this leg's checksum is its own",
+          "equality": {
+            "serialPooled": true,
+            "copying": "own-fold-order",
+            "replica": true,
+            "refillAtReps": true
+          },
+          "publication": {
+            "serial": -1,
+            "shared": 2
+          },
+          "minMs": {
+            "serial": 0.0324,
+            "shared": 0.024,
+            "copying": 0.2587
+          },
+          "ratios": {
+            "sharedVsSerial": 0.7407,
+            "copyingVsSerial": 7.9846,
+            "sharedVsCopying": 0.0928
+          },
+          "rounds": [
+            {
+              "ms": {
+                "shared": 0.0303,
+                "copying": 0.2667,
+                "serial": 0.0379
+              },
+              "cal": 0.999,
+              "counted": true
+            },
+            {
+              "ms": {
+                "copying": 0.2613,
+                "serial": 0.0332,
+                "shared": 0.0249
+              },
+              "cal": 0.991,
+              "counted": true
+            },
+            {
+              "ms": {
+                "serial": 0.0324,
+                "shared": 0.024,
+                "copying": 0.2587
+              },
+              "cal": 0.988,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 0.999,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 0.991,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 0.988,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "method": "the serial / shared copy-free / copying-pool triple of numeric-surface section 20, one threads module per family (the mode-cell shape), instantiated in-process against one shared WebAssembly.Memory with two worker threads (the CLI pool's shape in miniature); the arms ride the same interleaved calibrated rounds in that one process at one rep count; the checksums read from the region cells against the JS replica of the kernel's exact association, and re-proven at the config's rep count after the timed rounds"
+        }
+      }
+    },
+    "kernels/reduce.sumSharedPooled-f64": {
+      "family": "threads",
+      "module": "kernels/reduce",
+      "op": "sumSharedPooled",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": null,
+      "floors": [],
+      "pendingTake": "the census leg's wiring (lab/numerics/threads-leg.mjs) landed with the threads lane; the committed record predates the rows' measured form — the final matrix take carries them",
+      "note": "the reduction arm's pooled copy-free leg — the workers compute per-block partials, the driver folds in block order (the blocked order's whole law); the family's triple measured once and recorded on both rows",
+      "sizes": {
+        "n=98304": {
+          "shape": {
+            "n": 98304
+          },
+          "sizeKey": "n=98304",
+          "bulk": true,
+          "leg": "v8",
+          "workload": "sum",
+          "workers": 2,
+          "thresholdCells": 98304,
+          "thresholdQuery": "kernels/reduce.sumSharedThreshold",
+          "engines": {},
+          "engineNote": "V8 only — a plain wasmtime refuses a shared memory at instantiate (docs/engine-matrix.md's threads row); the threads tier's readings are V8-row facts",
+          "reps": 40,
+          "checksum": "ck=4676963553207386112",
+          "copyingChecksum": "ck=4676963553207386112",
+          "copyingChecksumNote": "the copying fold's per-worker order is the association the blocked order refuses — this leg's checksum is its own",
+          "equality": {
+            "serialPooled": true,
+            "copying": "own-fold-order",
+            "replica": true,
+            "refillAtReps": true
+          },
+          "publication": {
+            "serial": -1,
+            "shared": 2
+          },
+          "minMs": {
+            "serial": 0.0324,
+            "shared": 0.024,
+            "copying": 0.2587
+          },
+          "ratios": {
+            "sharedVsSerial": 0.7407,
+            "copyingVsSerial": 7.9846,
+            "sharedVsCopying": 0.0928
+          },
+          "rounds": [
+            {
+              "ms": {
+                "shared": 0.0303,
+                "copying": 0.2667,
+                "serial": 0.0379
+              },
+              "cal": 0.999,
+              "counted": true
+            },
+            {
+              "ms": {
+                "copying": 0.2613,
+                "serial": 0.0332,
+                "shared": 0.0249
+              },
+              "cal": 0.991,
+              "counted": true
+            },
+            {
+              "ms": {
+                "serial": 0.0324,
+                "shared": 0.024,
+                "copying": 0.2587
+              },
+              "cal": 0.988,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 0.999,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 0.991,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 0.988,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "method": "the serial / shared copy-free / copying-pool triple of numeric-surface section 20, one threads module per family (the mode-cell shape), instantiated in-process against one shared WebAssembly.Memory with two worker threads (the CLI pool's shape in miniature); the arms ride the same interleaved calibrated rounds in that one process at one rep count; the checksums read from the region cells against the JS replica of the kernel's exact association, and re-proven at the config's rep count after the timed rounds",
+          "familyRide": "the family's triple measured once (one threads module, one process, one round set) and recorded on both rows of the family"
+        }
+      }
+    },
+    "kernels/gemm.matmulSharedF64-f64": {
+      "family": "threads",
+      "module": "kernels/gemm",
+      "op": "matmulSharedF64",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": null,
+      "floors": [],
+      "pendingTake": "the census leg's wiring (lab/numerics/threads-leg.mjs) landed with the threads lane; the committed record predates the rows' measured form — the final matrix take carries them",
+      "note": "the matmul arm's f64 shared GEMM (matmulSharedRowsF64 is the row-split variant beside it; matmulSharedThreshold the threshold query)",
+      "sizes": {
+        "m=48,k=64,n=48": {
+          "shape": {
+            "m": 48,
+            "k": 64,
+            "n": 48
+          },
+          "sizeKey": "m=48,k=64,n=48",
+          "bulk": true,
+          "leg": "v8",
+          "workload": "gemm",
+          "workers": 2,
+          "thresholdCells": 2304,
+          "thresholdQuery": "kernels/gemm.matmulSharedThreshold",
+          "engines": {},
+          "engineNote": "V8 only — a plain wasmtime refuses a shared memory at instantiate (docs/engine-matrix.md's threads row); the threads tier's readings are V8-row facts",
+          "reps": 40,
+          "checksum": "ck=1958949412938666924",
+          "equality": {
+            "serialPooled": true,
+            "copying": "same",
+            "replica": true,
+            "refillAtReps": true
+          },
+          "publication": {
+            "serial": -1,
+            "shared": 2
+          },
+          "minMs": {
+            "serial": 0.0518,
+            "shared": 0.0365,
+            "copying": 0.4108
+          },
+          "ratios": {
+            "sharedVsSerial": 0.7046,
+            "copyingVsSerial": 7.9305,
+            "sharedVsCopying": 0.0889
+          },
+          "rounds": [
+            {
+              "ms": {
+                "shared": 0.0365,
+                "copying": 0.413,
+                "serial": 0.0523
+              },
+              "cal": 0.99,
+              "counted": true
+            },
+            {
+              "ms": {
+                "copying": 0.4118,
+                "serial": 0.0518,
+                "shared": 0.0408
+              },
+              "cal": 0.996,
+              "counted": true
+            },
+            {
+              "ms": {
+                "serial": 0.0518,
+                "shared": 0.0404,
+                "copying": 0.4108
+              },
+              "cal": 0.988,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 0.99,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 0.996,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 0.988,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "method": "the serial / shared copy-free / copying-pool triple of numeric-surface section 20, one threads module per family (the mode-cell shape), instantiated in-process against one shared WebAssembly.Memory with two worker threads (the CLI pool's shape in miniature); the arms ride the same interleaved calibrated rounds in that one process at one rep count; the checksums read from the region cells against the JS replica of the kernel's exact association, and re-proven at the config's rep count after the timed rounds"
+        }
+      }
+    },
+    "kernels/gemm.matmulSharedF32-f32": {
+      "family": "threads",
+      "module": "kernels/gemm",
+      "op": "matmulSharedF32",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": null,
+      "floors": [],
+      "pendingTake": "the census leg's wiring (lab/numerics/threads-leg.mjs) landed with the threads lane; the committed record predates the rows' measured form — the final matrix take carries them",
+      "note": "the matmul arm's f32 shared GEMM (matmulSharedRowsF32 is the row-split variant beside it)",
+      "sizes": {
+        "m=48,k=64,n=48": {
+          "shape": {
+            "m": 48,
+            "k": 64,
+            "n": 48
+          },
+          "sizeKey": "m=48,k=64,n=48",
+          "bulk": true,
+          "leg": "v8",
+          "workload": "gemm",
+          "workers": 2,
+          "thresholdCells": 2304,
+          "thresholdQuery": "kernels/gemm.matmulSharedThreshold",
+          "engines": {},
+          "engineNote": "V8 only — a plain wasmtime refuses a shared memory at instantiate (docs/engine-matrix.md's threads row); the threads tier's readings are V8-row facts",
+          "reps": 40,
+          "checksum": "ck=2526942113879",
+          "equality": {
+            "serialPooled": true,
+            "copying": "same",
+            "replica": true,
+            "refillAtReps": true
+          },
+          "publication": {
+            "serial": -1,
+            "shared": 2
+          },
+          "minMs": {
+            "serial": 0.0501,
+            "shared": 0.0359,
+            "copying": 0.403
+          },
+          "ratios": {
+            "sharedVsSerial": 0.7166,
+            "copyingVsSerial": 8.0439,
+            "sharedVsCopying": 0.0891
+          },
+          "rounds": [
+            {
+              "ms": {
+                "shared": 0.038,
+                "copying": 0.4177,
+                "serial": 0.0501
+              },
+              "cal": 1.048,
+              "counted": true
+            },
+            {
+              "ms": {
+                "copying": 0.4455,
+                "serial": 0.0567,
+                "shared": 0.0398
+              },
+              "cal": 1.027,
+              "counted": true
+            },
+            {
+              "ms": {
+                "serial": 0.0514,
+                "shared": 0.0359,
+                "copying": 0.403
+              },
+              "cal": 1.027,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.048,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.027,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.027,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "method": "the serial / shared copy-free / copying-pool triple of numeric-surface section 20, one threads module per family (the mode-cell shape), instantiated in-process against one shared WebAssembly.Memory with two worker threads (the CLI pool's shape in miniature); the arms ride the same interleaved calibrated rounds in that one process at one rep count; the checksums read from the region cells against the JS replica of the kernel's exact association, and re-proven at the config's rep count after the timed rounds"
+        }
+      }
     }
   },
   "copyReferences": {
@@ -20324,6 +20823,51 @@
             "verdict": "holds"
           }
         }
+      },
+      "ndarray/numeric.axpyShared-f32": {
+        "family": "threads",
+        "module": "ndarray/numeric",
+        "op": "axpyShared",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "unmeasured",
+        "floors": {}
+      },
+      "kernels/reduce.sumSharedWorker-f64": {
+        "family": "threads",
+        "module": "kernels/reduce",
+        "op": "sumSharedWorker",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "unmeasured",
+        "floors": {}
+      },
+      "kernels/reduce.sumSharedPooled-f64": {
+        "family": "threads",
+        "module": "kernels/reduce",
+        "op": "sumSharedPooled",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "unmeasured",
+        "floors": {}
+      },
+      "kernels/gemm.matmulSharedF64-f64": {
+        "family": "threads",
+        "module": "kernels/gemm",
+        "op": "matmulSharedF64",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "unmeasured",
+        "floors": {}
+      },
+      "kernels/gemm.matmulSharedF32-f32": {
+        "family": "threads",
+        "module": "kernels/gemm",
+        "op": "matmulSharedF32",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "unmeasured",
+        "floors": {}
       }
     },
     "unfiledMisses": [],
