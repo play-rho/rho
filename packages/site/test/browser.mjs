@@ -486,13 +486,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     ["std-light", "/std/", 1280, 900, "light", undefined],
     ["std-dark", "/std/", 1280, 900, "dark", undefined],
     ["std-phone", "/std/", 390, 844, "light", phoneTop],
-    // The generated unit pages: json (the heaviest reference plus its
-    // source panel) and nn (the longest unit), light and phone.
+    // The generated unit page: json, the heaviest reference plus its
+    // source panel, light and phone.
     ["std-json-light", "/std/json/", 1280, 900, "light", undefined],
     ["std-json-dark", "/std/json/", 1280, 900, "dark", undefined],
     ["std-json-phone", "/std/json/", 390, 844, "light", phoneTop],
     ["std-json-source", "/std/json/", 1280, 900, "light", undefined],
-    ["std-nn-light", "/std/nn/", 1280, 900, "light", undefined],
+    // The nn package page (nn moved from /std/ to /libs/ with the library
+    // split): the neural-network kit's package index over its module.
+    ["libs-nn-light", "/libs/nn/", 1280, 900, "light", undefined],
     // The libraries' pages: the index, the web package (the host bindings'
     // home since siteplace55), a generated module reference (webgl, with
     // its source panel) and a sub-module reference (vec — the namespace
@@ -764,6 +766,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
           console.log(`${name}: page problems:\n  ${page.problems.join("\n  ")}`);
         }
         console.log(`${name}: ${join(out, `${name}.png`)}`);
+      } catch (error) {
+        // One shot's failure (a wait that raced a redirect page's
+        // navigation swap, a wedged engine) costs its picture only; the
+        // run continues — the same law the pages' loop above applies.
+        console.error(`${name}: ${error.message}`);
       } finally {
         await page.close();
         await browser.close();

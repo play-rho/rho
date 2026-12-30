@@ -35,7 +35,7 @@ export const COOKBOOK_COPY: Copy = {
 
     "cookbook.canvas.title": "Filter a canvas frame's pixels",
     "cookbook.canvas.body":
-      "The filter a canvas host runs a thousand times a frame: the host hands the module the RGBA8 bytes (an <code>ImageData</code> buffer, one byte four lanes), the filter is pure rho. BT.601 luma grayscales every pixel; alpha rides through untouched. The card's array stands in for the host's buffer — the same loop is what a <code>std/host</code> binding calls. The byte rule is on display: every lane reads through <code>as i32</code> for the luma math and writes back masked into a <code>byte</code>.",
+      "The filter a canvas host runs a thousand times a frame: the host hands the module the RGBA8 bytes (an <code>ImageData</code> buffer, one byte four lanes), the filter is pure rho. BT.601 luma grayscales every pixel; alpha rides through untouched. The card's array stands in for the host's buffer — the same loop is what a <code>web/canvas</code> binding calls. The byte rule is on display: every lane reads through <code>as i32</code> for the luma math and writes back masked into a <code>byte</code>.",
 
     "cookbook.audio.title": "Write an AudioWorklet filter's math, and verify it",
     "cookbook.audio.body":
@@ -85,7 +85,7 @@ export const COOKBOOK_COPY: Copy = {
 
     "cookbook.canvas.title": "给画布帧的像素上滤镜",
     "cookbook.canvas.body":
-      "画布宿主一帧跑上千次的那道滤镜：宿主把 RGBA8 字节递给模块（一个 <code>ImageData</code> 缓冲，一字节四条通道），滤镜本身是纯 rho。BT.601 亮度把每个像素灰度化；alpha 原样穿过。卡片里的数组替身就是宿主的缓冲——同一个循环正是 <code>std/host</code> 绑定要调用的东西。字节规则全程在场：每条通道经 <code>as i32</code> 读出参与亮度计算，再掩回 <code>byte</code> 写入。",
+      "画布宿主一帧跑上千次的那道滤镜：宿主把 RGBA8 字节递给模块（一个 <code>ImageData</code> 缓冲，一字节四条通道），滤镜本身是纯 rho。BT.601 亮度把每个像素灰度化；alpha 原样穿过。卡片里的数组替身就是宿主的缓冲——同一个循环正是 <code>web/canvas</code> 绑定要调用的东西。字节规则全程在场：每条通道经 <code>as i32</code> 读出参与亮度计算，再掩回 <code>byte</code> 写入。",
 
     "cookbook.audio.title": "写出 AudioWorklet 滤镜的运算，并验证它",
     "cookbook.audio.body":

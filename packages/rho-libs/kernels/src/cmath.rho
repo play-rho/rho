@@ -1,7 +1,7 @@
 /// cmath — the complex rows' dedicated kernels over `Array[Complex128]`
 /// and `Array[Complex64]`: the copy, conjugate, the real scale, the
-/// four-product multiply, the multiply-accumulate, and the magnitude/
-/// angle pair.
+/// four-product multiply, the multiply-accumulate, and the magnitude/angle
+/// pair.
 ///
 /// THE FORMULA LAW (the design record's complex rows, restated): the
 /// complex multiply and multiply-accumulate are dedicated kernels with

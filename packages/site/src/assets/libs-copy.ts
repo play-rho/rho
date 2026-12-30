@@ -142,7 +142,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.kernels/mixed":
       "the mixed-precision matrix multiply and convolution over the narrow storage formats: `f16`, `bf16`, `f8e4m3`, `f8e5m2`, `i8` and `i16` storage with the wider accumulator and the input format stored back.",
     "lib.tagline.kernels/cmath":
-      "the complex rows' dedicated kernels over `Array[Complex128]` and `Array[Complex64]`: conjugate, the real scale, the four-product multiply, the multiply-accumulate, and the magnitude/angle pair.",
+      "the complex rows' dedicated kernels over `Array[Complex128]` and `Array[Complex64]`: the copy, conjugate, the real scale, the four-product multiply, the multiply-accumulate, and the magnitude/angle pair.",
     "lib.tagline.ndarray/fft":
       "the mixed-radix FFT: forward and inverse, complex and real, over the plain arrays the dense array's package serves (`Array[Complex128]`, `Array[Complex64]`, `Array[f64]`, `Array[f32]`), the numeric surface record's FFT contracts carried whole.",
     "lib.tagline.ndarray/storage":
@@ -312,7 +312,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.kernels/mixed":
       "窄存储格式的混合精度矩阵乘法与卷积，宽累加并把输入格式存回。",
     "lib.tagline.kernels/cmath":
-      "复数行的专属内核：共轭、取负、实数缩放、四乘积复数乘法与乘加、模与辐角——标量与通道分支逐位一致。",
+      "复数行的专属内核：复制、共轭、实数缩放、四乘积复数乘法与乘加、模与辐角——标量与通道分支逐位一致。",
     "lib.tagline.ndarray/fft":
       "混合基 FFT：正/逆变换、复数与实数，作用于稠密数组包所服务的普通数组（`Array[Complex128]`、`Array[Complex64]`、`Array[f64]`、`Array[f32]`），数值表面记录的 FFT 契约整体落地。",
     "lib.tagline.ndarray/storage":
