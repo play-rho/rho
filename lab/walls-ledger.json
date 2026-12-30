@@ -39,14 +39,6 @@
    "note": "row exists so the coverage law sees the file; no independent re-take"
   },
   {
-   "record": "suggest-quadratic-ab.json",
-   "kind": "ab-eras",
-   "harness": "the paired interleaved driver of the did-you-mean cure (a scratch tree script, not kept)",
-   "engines": "rho on V8, both sides in one process",
-   "reason": "the pre-fix side was a scratch build of master a4091c253 and the driver lived in a scratch tree without being kept; the record's method block spells the recipe a re-take rebuilds (both dists, alternating legs, min-of-5)",
-   "note": "the did-you-mean error-path A/B: the budget gate, length-window prefilter and direct map iterables measured against the pre-fix compiler; the typo check wall's 35.4x is the headline"
-  },
-  {
    "record": "walls-retake.json",
    "kind": "absolute",
    "harness": "lab/run.mjs",
@@ -1757,30 +1749,6 @@
    "reason": "the refresh is the driver itself on a quiet window with the era worktree materialized per the driver header's recipe (worktree add --detach at the base commit, the fixture copied in, the three node_modules links): node lab/perfstd-ab.mjs --rounds 24 --out results/walls-retake/lib-cursors.json — without --force, so the quiet gate's refusal stands as the recipe's guard and a refreshed record carries its own .quiet.json sidecar"
   },
   {
-   "record": "cache-hit-stat.json",
-   "kind": "ab-eras",
-   "harness": "lab/cache-hit-ab.mjs",
-   "engines": "the compile-cache hit path on V8 (both sides interleaved, the sides alternating which runs first per round; the old side is the pristine cli build of master 6f5ba5b1c at lab/.cachestat-old-dist riding the working tree's compiler dist, the new side the working tree; hit and declaration-walk legs run in one process, the run leg spawns the two CLIs)",
-   "retake": {
-    "command": [
-     "node",
-     "lab/cache-hit-ab.mjs",
-     "--json",
-     "{out}"
-    ],
-    "cwd": "repo",
-    "out": "results/walls-retake/cache-hit-stat.json",
-    "headlines": [
-     "hit_wall.median_pair_ratio",
-     "dts_wall.median_pair_ratio",
-     "run_wall.median_pair_ratio",
-     "hit_wall.before_median_ms",
-     "hit_wall.after_median_ms"
-    ]
-   },
-   "note": "the compile-cache stat fast path A/B (the hit path validated the whole import closure by read+hash per lookup; the cure records a write-time-verified (mtimeMs, size, ctimeMs) side-record per closure file, trusts a matching stat without reading, and serves the unit texts lazily): hit lookups over the 57-file std closure 2.38 -> 0.27 ms per lookup (median pair ratio 0.128, 60 pairs), declaration-pass walks over 13 closure-pulling units 75.2 -> 30.8 ms per walk (0.401, 20 pairs), warm rho run spawns flat within churn (491 -> 500 ms, 1.017, 12 pairs — the ~2 ms lookup saving sits inside node boot). Every leg rides deterministic gates (per-side rhoCacheStats hit counters, each side's served wasm held to its priming bytes, unit layouts and materialized sources agreed across the sides, .d.ts bytes identical, run stdout identical). The committed session ran at 1-minute load ~123-150 on 12 cores with parallel lanes running; two confirmation sessions agreed (hit 0.123/0.124, dts 0.446/0.506), so the ratios are the claim and the walls are loaded-machine floors. The era snapshot is a build artifact outside the tree, re-creatable from the base commit per the harness header recipe, so the re-take owes that rebuild first, and the quiet re-take is owed the next time the machine sits under its saturation bar"
-  },
-  {
    "record": "inflate-bitreader.json",
    "kind": "ab-eras",
    "harness": "lab/inflate-bits-ab.mjs",
@@ -2178,7 +2146,7 @@
   {
    "record": "suggest-quadratic-ab.json",
    "kind": "ab-eras",
-   "reason": "the paired A/B harness was the landing's session tooling and never committed (the pre-fix side is master's tip a4091c253 built in a scratch tree per the record's provenance), so the row keeps the coverage law's hand on the record without a re-take plan until a harness lands",
+   "reason": "the paired A/B harness was the landing's session tooling and never committed (the pre-fix side is master's tip a4091c253 built in a scratch tree per the record's provenance), so the row keeps the coverage law's hand on the record without a re-take plan until a harness lands; the record's method block spells the recipe a re-take rebuilds (both dists, alternating legs, min-of-5)",
    "note": "the did-you-mean suggestion scan's quadratic-lever A/B: the pre-fix scan against the budget gate, length-window prefilter and direct map iterables fix, both compilers interleaved in one process so every leg samples the same load window, check-dominated legs carrying the lever; the ratios are the claim and the load caveat rides the record"
   },
   {
@@ -2677,13 +2645,6 @@
    "note": "the published shared-buffer surface's timing record (the arena leg rides kernels/shared's SharedArena, spans and typed family; the serial and copying legs are the probe's own committed sources): same shapes, same method, same ratio-only claim discipline as the probe's record beside it"
   },
   {
-   "record": "numerics-census.json",
-   "kind": "dated-copy",
-   "harness": "lab/numerics/numerics-run.mjs",
-   "reason": "the census record the harness re-takes with one command over the whole kernel and ndarray surface on both engines — the row exists so the coverage law sees the committed capture; the promise rows' verdicts are same-process ratios (the arms in one interleaved run) and the calibration and load blocks ride inside the record, so a re-take lands the same contract",
-   "note": "109 of 127 promise rows hold, all eighteen misses filed with the family counts (parameter-bounded checks, wrapper chains, vectorizer refusals, field-path access), the acceleration arms hold on both engines, and the unified consumer section replaces the kernelcons and nnmig definitions; the 2026-12-28 capture's one hold-count move from the capture before it (densef32.min-f32) flipped on that row's host JS baseline alone — the rho arms and every one of the 127 checksums are byte-identical across the two captures, and the field-path tax itself reads cured in the reference record while the harness's conservative attribution keeps naming it beside the wrapper chain on the two dense broadcast rows"
-  },
-  {
    "record": "numerics-reference.json",
    "kind": "dated-copy",
    "harness": "lab/numerics/numerics-run.mjs",
@@ -2887,13 +2848,6 @@
     ]
    },
    "note": "the range-parallel arms' threshold lab (the shared numeric buffers' measured record): the serial / pooled copy-free / copying ladder over the shared arena for the elementwise, reduction and matmul arms, each wired threshold taken at its ladder crossing (elementwise 131072 cells, reduction 98304 cells, matmul 2304 output cells), the untimed checksum pilot holding the answer-equality law at every measured point, burst-poisoned rounds riding no min and load-masked points neither establishing nor blocking a crossing; the committed run's gemm ladder above 16384 cells reads load-masked, so the matmul copy_rows ride the record's two clean low points"
-  },
-  {
-   "record": "oir-parity-2026-12-29-cure.json",
-   "kind": "dated-copy",
-   "harness": "node tools/oir-parity.mjs",
-   "reason": "the twice-converted-body cure's dated sweep record (the same differential gate widened over the corpus, both pipelines, both engines, the conversion census) — re-taken by the one command in the runner field; parity is bytes, so the only walls inside are the compile A/B's, load-labeled by the record's machine block",
-   "note": "GREEN: every comparison agrees (or refuses identically under the named law); the companion row beside names the pre-cure sweep the cure is judged by"
   },
   {
    "record": "numerics-census.json",
@@ -3221,6 +3175,14 @@
    "engines": "rho on V8 and wasmtime, three filtered takes across three load windows, checksums byte-identical across every arm, build and engine",
    "reason": "the record is the min/max fold-schedule cure's A/B verdict committed with the landing (the two-lane scalar schedule the 3/4-lane probes refused, the ndarray face folding the window on the handle's own fields); the census's take on the final tree judges the rows",
    "note": "vector.min/max-f64 1.25/1.25 miss -> 0.92-0.99 holds; ndarray numeric.min-f32 1.60 miss -> 0.84 holds (whole call 1.01 -> 0.55); collateral reduce/vectorf32 rows hold with wider margins; ridden at load avg 15.8 and held"
+  },
+  {
+   "record": "deinterleave-ab.json",
+   "kind": "ab-eras",
+   "harness": "lab/deinterleave-probe/ (V8, std/clock) and lab/deinterleave-probe-wt/ (wasmtime, the WASI clock seam) through `rho run`, plus the census harness's own filtered takes lab/results/deinterleave-before/ and lab/results/deinterleave-after/ through lab/numerics/numerics-run.mjs --only kernels/bytes --skip-rust --skip-boundary (the kept harness, so a re-take rides --only on the cured tree)",
+   "engines": "rho on V8 and wasmtime, before tree (master c7ca308cb) against the lane-deinterleave tree, min of calibrated interleaved healthy rounds, checksums byte-identical across every arm, build and engine",
+   "reason": "the record is the deinterleave3 spelling probe's verdict committed with the cure (the branchful splice retired for the straight-line zero-fill swizzle walk); the census's take on the final tree is where the row's floors are judged",
+   "note": "wasmtime kernels 25.335 -> 4.466ms (5.7x), V8 0.4636 -> 0.1567ms (3.0x), the row promise-miss -> promise-holds with memoryBound 1.40/1.44 inside the 1.5 bar; ck=1566720 byte-identical across every arm"
   }
  ]
 }
