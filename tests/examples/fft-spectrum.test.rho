@@ -1,0 +1,128 @@
+// title: examples — the mixed-tone spectrum's fft, magnitudes and peaks
+//
+// In-code pins for the fft-spectrum example: the suite rebuilds the
+// three-tone frame the example fills, runs the same plan-built real
+// forward transform, reads the magnitudes off the bins through
+// std/complex's modulus, and holds the peak bins, their magnitudes and
+// amplitudes, the rebuilt-frame round trip and every printed line the
+// example answers. The computation is pure f64 arithmetic over fixed
+// frequencies, so the pinned lines are the same on any host.
+
+import "ndarray/array";
+import "ndarray/fft";
+import "ndarray/storage";
+import "std/fmt";
+import "std/math";
+import "std/test";
+
+// --- fft-spectrum.rho: the frame, the transform, the peaks ---
+
+// The summary's columns, the example's own Specs.
+fn numCol() -> fmt.Spec {
+  return fmt.Spec { width: 4, ..fmt.spec() };
+}
+
+fn magCol() -> fmt.Spec {
+  return fmt.Spec { width: 9, prec: 1, ..fmt.spec() };
+}
+
+fn ampCol() -> fmt.Spec {
+  return fmt.Spec { width: 9, prec: 3, ..fmt.spec() };
+}
+
+// One summary row, built the way the example builds it: the peak bin,
+// its frequency (bin * rate / n), its magnitude — std/complex's
+// modulus — and the amplitude the tone was born with (twice the
+// modulus over n, for a real frame of n samples). The builder takes
+// the numbers, the suite reads them off the bins where the transform
+// answers them.
+fn rowText(k: i32, freq: i32, mag: f64, amp: f64) -> string {
+  let num = numCol();
+  return "${fmt.i32(k, num)} ${fmt.i32(freq, num)} ${fmt.f64(mag, magCol())} ${fmt.f64(amp, ampCol())}";
+}
+
+// The example's exact run: the frame, the forward transform, the peak
+// bins and the printed lines. Returns the peak bins with their
+// magnitudes, the round-trip verdict and the output text, so the
+// checks can hold all of it by name.
+fn spectrumRun() -> Result[(Array[i32], Array[f64], bool, string), storage.NdError] {
+  let rate = 1024;
+  let n = 256;
+  let mut frame = array.filled(0.0, [n])?;
+  for j in 0..n {
+    let t = j as f64 / rate as f64;
+    frame[j] = math.sin(2.0 * math.pi() * 32.0 * t) + 0.5 * math.sin(2.0 * math.pi() * 96.0 * t) +
+      0.25 * math.sin(2.0 * math.pi() * 160.0 * t);
+  }
+  let plan = fft.planR64(n, false)?;
+  let bins = fft.forwardR64(plan, array.toArray(frame)?)?;
+  let half = bins.len();
+  let mut peaks: Array[i32] = Array.new();
+  for k in 1..half - 1 {
+    let mag = bins[k].magnitude();
+    if mag > 1.0 && mag > bins[k - 1].magnitude() && mag >= bins[k + 1].magnitude() {
+      peaks.push(k);
+    }
+  }
+  let mut peakMags: Array[f64] = Array.new();
+  for k in peaks {
+    peakMags.push(bins[k].magnitude());
+  }
+  let head = numCol();
+  let mut out = "${n} samples of a three-tone frame at ${rate} Hz, the real FFT answers ${bins.len()} bins";
+  out += "\n${fmt.text("bin", head)} ${fmt.text("Hz", head)} ${fmt.text("magnitude", magCol())} ${fmt.text("amplitude", ampCol())}";
+  for k in peaks {
+    let mag = bins[k].magnitude();
+    out += "\n${rowText(k, k * rate / n, mag, 2.0 * mag / n as f64)}";
+  }
+  let invPlan = fft.planR64(n, true)?;
+  let back = fft.inverseR64(invPlan, bins)?;
+  let mut rebuilt = true;
+  for j in 0..n {
+    if (back[j] - frame[j]).abs() > 1e-9 {
+      rebuilt = false;
+    }
+  }
+  out += "\nthe inverse rebuilds the frame within 1e-9: ${rebuilt}";
+  return Ok((peaks, peakMags, rebuilt, out));
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  match spectrumRun() {
+    Ok(run) => {
+      let peaks = run.0;
+      let mags = run.1;
+      let rebuilt = run.2;
+      let out = run.3;
+      s.eq("fft-spectrum: exactly three peaks stand above the floor", 3, peaks.len());
+      s.eq("fft-spectrum: the shaft's 32 Hz tone lands on bin 8", 8, peaks[0]);
+      s.eq("fft-spectrum: the fan's 96 Hz tone lands on bin 24", 24, peaks[1]);
+      s.eq("fft-spectrum: the harmonic's 160 Hz tone lands on bin 40", 40, peaks[2]);
+      s.approx("fft-spectrum: the shaft's bin reads its full amplitude", 128.0, mags[0], 4, 1e-6);
+      s.approx("fft-spectrum: the fan's bin reads half of it", 64.0, mags[1], 4, 1e-6);
+      s.approx("fft-spectrum: the harmonic's bin reads a quarter", 32.0, mags[2], 4, 1e-6);
+      s.approx(
+        "fft-spectrum: the 96 Hz amplitude reads back 0.5",
+        0.5,
+        2.0 * mags[1] / 256.0,
+        4,
+        1e-9,
+      );
+      s.approx(
+        "fft-spectrum: the 160 Hz amplitude reads back 0.25",
+        0.25,
+        2.0 * mags[2] / 256.0,
+        4,
+        1e-9,
+      );
+      s.isTrue("fft-spectrum: the inverse rebuilds the frame", rebuilt);
+      s.eq("fft-spectrum: printed lines", "256 samples of a three-tone frame at 1024 Hz, the real FFT answers 129 bins\n bin   Hz magnitude amplitude\n   8   32     128.0     1.000\n  24   96      64.0     0.500\n  40  160      32.0     0.250\nthe inverse rebuilds the frame within 1e-9: true", out);
+    },
+    Err(_) => {
+      s.isTrue("fft-spectrum: the run refused", false);
+    },
+  }
+  println(s.report());
+  s.exitCode()
+}
