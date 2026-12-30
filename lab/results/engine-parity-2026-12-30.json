@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-30",
+  "what": "the engine-parity sweep over the whole corpus on the merged post-wave tree (group-window SIMD surface, FFT lane arms, conv/bytes/sort re-spells, mixed-GEMM decode-once, min/max fold schedules, hypot reorder all landed): every program the repo's own legs exercise compiled once through the real pipeline and run under Node's WebAssembly and `wasmtime run`, the oracle bytes and exit codes — the health check docs/engine-matrix.md names",
+  "adr": "docs/engine-matrix.md (the corpus legs section); the sweep's law pinned by tools/wasmparity.test.mjs",
+  "runner": "python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 3600 -- node tools/wasmparity.mjs  (unfiltered = the whole corpus; run alone)",
+  "verdict": "GREEN — 0 divergences, 0 nondeterministic, 0 compile errors over 348 corpus programs; every non-ok row is one of the sweep's own documented classes (excluded imports/library units, the trap-agreement class, the wasmtime status window), each named below",
+  "engines": {
+    "node": "v26.15.0 (the in-process WebAssembly leg: rho run's own engine path — the CLI's byte-exact WASI shim, stdin at end-of-input, main() called directly)",
+    "wasmtime": "wasmtime 52.0.1 (f2806c6e8 2026-12-22), /opt/homebrew/bin/wasmtime — the CI-pinned runtime version (the reference leg: `wasmtime run <module.wasm>`, no linker flags)"
+  },
+  "machine": {
+    "platform": "darwin arm64 25.2.0",
+    "cpu": "Apple M4 Pro, 12 cores",
+    "memory": "24 GiB",
+    "node": "v26.15.0",
+    "loadavg_before": [4.22, 5.11, 8.32],
+    "load_note": "the sweep ran alone (no other heavy work concurrent); the oracle is bytes and exit codes, never wall-clock, so load cannot bend the verdict",
+    "lane": "lane-parityrun (worktree off master 7864bfe43, tree clean at the sweep)"
+  },
+  "corpus": {
+    "programs": 348,
+    "elapsed_s": 107.1,
+    "memwatch": { "exit": 0, "peak_process_mib": 1526.2, "peak_tree_mib": 1581.5, "elapsed_s": 107.5, "budgets": "process 4096 MiB / tree 8192 MiB / wall 3600 s — none approached" }
+  },
+  "tally": {
+    "parity_ok": 318,
+    "failed_under_both": 1,
+    "status_refused": 1,
+    "excluded": 28,
+    "excluded_kinds": { "host-clock": 9, "extern": 15, "lib-unit": 4 },
+    "nondeterministic": 0,
+    "compile_errors": 0,
+    "divergences": 0
+  },
+  "non_ok_rows": [
+    "REFUSED examples/projects/binstore/src/main.rho [status-refused] — main's status 235 is outside wasmtime's accepted [0..126) window (the documented boundary the sweep pins; stdout 244B and stderr 0B agree bit-for-bit)",
+    "SKIP tests/examples/trap-record.rho [ok-trap] — both engines failed the run (trap: unreachable); wasmtime status 134, pre-trap stdout agrees (8 bytes) — the trap-agreement class, not a divergence",
+    "SKIP host-clock x9 — examples/async-timeout.rho, examples/clock-bench.rho, examples/extern-clock.rho, std/tests/bench_api.rho, std/tests/clock_api.rho, std/tests/future_api.rho, std/tests/regex_perf.rho, tests/examples/io-host.test.rho, tests/std-docs/time.test.rho (the rho_clock import wasmtime cannot bind; rho run --wasmtime refuses the same set)",
+    "SKIP extern x15 — examples/greet.rho, std/tests/canvas_api.rho, std/tests/env_api.rho, std/tests/midi_api.rho, std/tests/net_api.rho, std/tests/process_api.rho, std/tests/securerandom_api.rho, std/tests/serial_api.rho, std/tests/webaudio_api.rho, std/tests/webcodecs_api.rho, std/tests/webgl_api.rho, std/tests/webgpu_api.rho, tests/std-docs/codec.test.rho, tests/std-docs/graphics.test.rho, tests/std-docs/media.test.rho (host-extern import sets)",
+    "SKIP lib-unit x4 — tests/language/alias/a/vec.rho, tests/language/alias/b/vec.rho, tests/language/map-mutated-trap-record.rho, tests/language/typed-load-trap-record.rho (library units with no main; compile parity only)"
+  ],
+  "gate": "the tally line: divergences 0 and compile errors 0 — exit 0; the two deterministic-engine legs agreed on every stdout/stderr byte and every in-window exit status",
+  "supersedes": [],
+  "reading": "the merged tree's new SIMD surface (the group windows, the FFT lane arms, the conv/bytes/sort re-spells, the mixed-GEMM decode-once, the min/max fold schedules, the hypot reorder) emits plain deterministic wasm on every corpus path that reaches it: 318 of 348 programs answered bit-for-bit identically under V8 and wasmtime 52.0.1, the trap row agreed as recorded, the one status-refused row is wasmtime's documented [0..126) proc_exit window and not an engine disagreement — the determinism promise holds on the wave's tree"
+}

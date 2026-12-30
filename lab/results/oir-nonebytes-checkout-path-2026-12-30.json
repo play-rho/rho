@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-30",
+  "what": "the optimizer differential's 117 none-level-bytes reds diagnosed to their owner: the recorded oracle face pins module hashes that embed the compile's ABSOLUTE display path (the trap-record data segment carries the main unit's source path), so the gate reds from any checkout whose absolute path differs from the recording checkout's — the merged wave's cures moved none of these bytes",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64 25.2.0",
+    "cpu": "Apple M4 Pro, 12 cores",
+    "lane": "lane-parityrun worktree (/Users/ning/Developer/play-rho/rho/worktrees/parityrun) off master 7864bfe43, tree clean, sweeps run alone under the memory-bounded runner"
+  },
+  "flag": "the whole-corpus differential (node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-30-retake.json --record lab/results/oir-parity-2026-12-30-wave.json, 1092 comparisons = 546 programs x both SIMD axes) exits 1: 903 parity ok, 24 failed-as-recorded, 24 simd-refused-as-recorded, 24 unbindable-as-recorded, 0 compile errors, 0 census reds, 0 baseline misses, 117 divergences — every one kind none-level-bytes, every one a @none row, both SIMD axes, spanning all 11 parity pins, 28 examples, 13 tests/examples rows, 5 kernels and 4 byte-identity fixture programs (the record lab/results/oir-parity-2026-12-30-wave.json carries the verdict rows)",
+  "diagnosis": {
+    "mechanism": "the none level's byte law pins the module HASH; the hash covers the module's data segment, and a module that can raise a runtime trap carries its trap records as data — the records name the main unit's SOURCE PATH, which is the compile's display path. tools/oir-parity.mjs compiles the corpus with path: join(ROOT, \"tools/.oir-parity-pin.rho\") where ROOT derives from the harness file's own URL — fixed only RELATIVE to the checkout, absolute per checkout. The recorded face (lab/results/oir-baseline-2026-12-30-retake.json, written at c3bb1cb9e and carried through the lane-retake2 merge) pins the RECORDING checkout's absolute path; this lane's worktree path (/Users/ning/Developer/play-rho/rho/worktrees/parityrun/...) differs, so every path-carrying module hashes differently and the gate reds before the behavior leg runs",
+    "evidence": [
+      "byte diff of the same pin compiled at two checkouts: pin/trap-div-zero@none is 5134B from the /tmp/parityrun-probe/wt-retake checkout and 5150B from this worktree — 16 bytes, exactly the path-string length delta (/private/tmp/... vs /Users/.../worktrees/parityrun/...); all 738 differing byte positions sit in the data segment around the path; the strings sets of the two binaries differ ONLY in the path",
+      "section walk: the path bytes sit inside the DATA section (id 11), directly before the wasm `name` custom section — a runtime string (trap records / panic reporting), not metadata",
+      "clean-build bisect over the whole wave (c3bb1cb9e..7864bfe43, compiler+cli dists deleted and rebuilt fresh at every step): pin/trap-div-zero@none compiles to ONE identical hash (4ddf50d6...) at every commit when the checkout path is held constant — no commit in the wave moves an import-free pin's none bytes; the parityrun worktree's own fresh HEAD build differs (cfaf8627...) ONLY by its checkout path",
+      "the recorded hash bd057bdd... matches NO surviving checkout: 21 candidate display paths probed (the main checkout and every surviving worktree, nested lanes included) — each yields a distinct hash at HEAD; the recording worktree was removed after landing, so the face's path-bearing hashes are unreproducible anywhere today",
+      "behavior: all 117 red rows compiled at HEAD and run in-process (the harness's own node-leg shape) answer the recorded face EXACTLY — stdout sha, stderr sha, end class and status agree 117/117; the gate's hash check fires before the run leg, so none of the reds carried a behavior comparison — this probe supplies it",
+      "the split explained: the green @none rows' modules carry no path string (examples/cat.rho and examples/atomic-ledger.rho probed: no worktree path in the bytes, hashes MATCH the recorded face in this worktree) — exactly the trap-record-free modules are checkout-stable, exactly the trap-carrying ones red"
+    ],
+    "not_the_cure": "the wave's compiler diffs are byte-neutral for these rows (name-gated table additions for the group-window helpers, group-law-gated lowering paths, comment-only and env-read changes; proven by the constant-hash clean bisect) — the cmath group-window surface, the FFT lane arms, the conv/bytes/sort re-spells, the mixed-GEMM decode-once, the min/max fold schedules and the hypot reorder moved NO none-level byte on any path-constant compile",
+    "scope": "this is the differential gate's own checkout-boundness, not a compiler/kernel regression: the gate is only green in the checkout that recorded the face (each lane re-records and verifies in its own worktree, so the lane-local gate runs stayed green while the face kept every lane's path baked in)"
+  },
+  "verdict": "the GATE reds (117 none-level-bytes, exit 1) and the reds are REAL hash movement with ZERO behavior movement — a harness/provenance finding (the fixed-display-path law does not survive a checkout change), never a wave regression; both sweeps' behavioral truth is green (the engine-parity sweep 318/318 programs byte-identical under V8 and wasmtime 52.0.1; the differential's speed/size rows 903 ok with 0 divergences; the 117 hash-red rows' observables 117/117 identical to the recorded face)",
+  "repro": [
+    "cd /Users/ning/Developer/play-rho/rho/worktrees/parityrun   # any checkout whose absolute path differs from the face's recording checkout",
+    "pnpm install --frozen-lockfile && pnpm build",
+    "python3 tools/memwatch.py run --process-mib 8192 --tree-mib 24576 --timeout 3600 -- node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-30-retake.json   # 117 none-level-bytes divergences, exit 1",
+    "minimal: compile pin/trap-div-zero@none in two different checkouts of the SAME commit — the module hashes differ by exactly the embedded path string"
+  ],
+  "referral": [
+    "the cure belongs to the differential gate's owners (tools/oir-parity.mjs, with the oracle-face law in spec/internals/optimization-ir.md); the shape to decide: make the corpus compile's display path checkout-independent (e.g. compile against a fixed synthetic path outside the checkout tree — the wasm path string then constant across machines), or normalize the path-carrying data segment out of the none-level hash; either way the face then re-takes ONCE and verifies from every checkout",
+    "until cured, a --vs-baseline run from a fresh checkout (a new lane, CI, a contributor clone) reds on every trap-record-carrying row with zero compiler changes — the gate cannot travel"
+  ],
+  "pins": [
+    "this record's diagnosis is itself re-runnable: the behavior probe (compile each red row at HEAD, run in-process, digest against the recorded row) answers AGREE=117 on the day's tree",
+    "the clean-build bisect ladder (dist deleted per step) answers one constant pin hash across c3bb1cb9e..7864bfe43 for pin/trap-div-zero@none with the checkout path held fixed"
+  ],
+  "supersedes": [],
+  "reading": "the merged tree's optimizer is behaviorally clean over the whole corpus at every opt level on both SIMD axes; the differential gate's none-level hash law broke at the checkout seam, not at a compiler seam — the wave's cures moved no none-level byte, and the gate needs its display-path law cured before it can judge a tree from a different checkout than the face's"
+}
