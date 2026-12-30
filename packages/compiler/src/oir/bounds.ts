@@ -1185,6 +1185,21 @@ function analyzeAndRewrite(
     // tie + two foreign receivers still fits).
     if (checks.length === 0) return undefined;
     if (checks.length > 2) return undefined;
+    // The chain prices every check's base-side records off a base slot; a
+    // plain receiver's check carries none (its index word IS the walk's
+    // induction — no base to load). The across-receiver mix — one
+    // compound access beside a plain one, the regex VM's `caps[base + k]`
+    // beside `sc.mCaps[k]` — spans two chain shapes this speller does not
+    // price, and spelling it read `baseSlot` off the plain check's
+    // undefined: the prelude's `loadLocal` with no index word, whose
+    // re-walk refused `read-undefined` (the census's five loop passes
+    // rode it off the merged tree's regex faces). The mixed window keeps
+    // its checks whole: route A proves the tied receiver, and the plain
+    // and compound receivers ride their per-access groups, trap-exact —
+    // the conservative direction is always sound.
+    if (checks.some((c) => c.baseSlot !== undefined) && checks.some((c) => c.baseSlot === undefined)) {
+      return undefined;
+    }
     // A positive seed's exact chain names `max(seed, len)` per receiver;
     // across two receivers the checked spelling's first trap orders those
     // maxima, a decision tree this chain does not spell — refuse and keep
