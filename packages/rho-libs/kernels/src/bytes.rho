@@ -558,7 +558,7 @@ fn deinterleave3Core(mut r: Bytes, mut g: Bytes, mut b: Bytes, src: Bytes, pixel
 ///
 /// - **Accelerated** — the deinterleave's walk inverted: sixteen pixels
 ///   at a step (three plane loads, nine zero-fill swizzles and six ors,
-///   three interleaved stores — the pair's lane-shape comment; the scalar
+///   three interleaved stores — the pair's SIMD lane layout comment; the scalar
 ///   loop for the last `pixels % 16`); a `features = []` build answers
 ///   with the scalar loop alone. The bytes answered are identical under
 ///   every build.
@@ -629,7 +629,7 @@ pub fn interleave3Into(
 // spelling both engines read fastest, the deinterleave probe's own
 // verdict mirrored. The tables deliberately ride a struct: the
 // inline-local and helper-call spellings miscompile for these tables in
-// loop context (the pair's lane-shape comment; the probe's identity gate
+// loop context (the pair's SIMD lane layout comment; the probe's identity gate
 // caught both before any timing). The build's own per-call allocation
 // rides `buildInterleaveTables` — the bare core allocates nothing.
 #[cfg(simd)]

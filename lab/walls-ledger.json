@@ -39,14 +39,6 @@
    "note": "row exists so the coverage law sees the file; no independent re-take"
   },
   {
-   "record": "suggest-quadratic-ab.json",
-   "kind": "ab-eras",
-   "harness": "the paired interleaved driver of the did-you-mean cure (a scratch tree script, not kept)",
-   "engines": "rho on V8, both sides in one process",
-   "reason": "the pre-fix side was a scratch build of master a4091c253 and the driver lived in a scratch tree without being kept; the record's method block spells the recipe a re-take rebuilds (both dists, alternating legs, min-of-5)",
-   "note": "the did-you-mean error-path A/B: the budget gate, length-window prefilter and direct map iterables measured against the pre-fix compiler; the typo check wall's 35.4x is the headline"
-  },
-  {
    "record": "walls-retake.json",
    "kind": "absolute",
    "harness": "lab/run.mjs",
@@ -1691,30 +1683,6 @@
    "note": "the one-load-per-keystroke A/B (the merge 806e49a24, parent fd1913add: the analysis job hands the project check's own CheckResult to the query analysis instead of re-running the same load, the doc's tables and the project's tables are one object graph): the record's method says the verdict is the median of 24 interleaved paired ratios, never an absolute wall — the committed run rode load_1m 59.5 and the ratios cancel it. The row landed after the coverage law flagged the record rowless; the driver's old leg read HEAD when the record was taken (HEAD was then the pre-reuse tree) and the retake command pins the era explicitly with --old-ref fd1913add (the flag the follow-up added, default HEAD so the committed invocation is unchanged). The gc flags ride the record's own retention legs. Pins: packages/lsp/test/cache.test.ts's imported-unit overlay-edit refresh (the composition law the reuse serves)."
   },
   {
-   "record": "cache-hit-stat.json",
-   "kind": "ab-eras",
-   "harness": "lab/cache-hit-ab.mjs",
-   "engines": "the compile-cache hit path on V8 (both sides interleaved, the sides alternating which runs first per round; the old side is the pristine cli build of master 6f5ba5b1c at lab/.cachestat-old-dist riding the working tree's compiler dist, the new side the working tree; hit and declaration-walk legs run in one process, the run leg spawns the two CLIs)",
-   "retake": {
-    "command": [
-     "node",
-     "lab/cache-hit-ab.mjs",
-     "--json",
-     "{out}"
-    ],
-    "cwd": "repo",
-    "out": "results/walls-retake/cache-hit-stat.json",
-    "headlines": [
-     "hit_wall.median_pair_ratio",
-     "dts_wall.median_pair_ratio",
-     "run_wall.median_pair_ratio",
-     "hit_wall.before_median_ms",
-     "hit_wall.after_median_ms"
-    ]
-   },
-   "note": "the compile-cache stat fast path A/B (the hit path validated the whole import closure by read+hash per lookup; the cure records a write-time-verified (mtimeMs, size, ctimeMs) side-record per closure file, trusts a matching stat without reading, and serves the unit texts lazily): hit lookups over the 57-file std closure 2.38 -> 0.27 ms per lookup (median pair ratio 0.128, 60 pairs), declaration-pass walks over 13 closure-pulling units 75.2 -> 30.8 ms per walk (0.401, 20 pairs), warm rho run spawns flat within churn (491 -> 500 ms, 1.017, 12 pairs — the ~2 ms lookup saving sits inside node boot). Every leg rides deterministic gates (per-side rhoCacheStats hit counters, each side's served wasm held to its priming bytes, unit layouts and materialized sources agreed across the sides, .d.ts bytes identical, run stdout identical). The committed session ran at 1-minute load ~123-150 on 12 cores with parallel lanes running; two confirmation sessions agreed (hit 0.123/0.124, dts 0.446/0.506), so the ratios are the claim and the walls are loaded-machine floors. The era snapshot is a build artifact outside the tree, re-creatable from the base commit per the harness header recipe, so the re-take owes that rebuild first, and the quiet re-take is owed the next time the machine sits under its saturation bar"
-  },
-  {
    "record": "lsp-parsecache-ab.json",
    "kind": "ab-eras",
    "harness": "lab/lsp-parsecache-ab.mjs",
@@ -2677,13 +2645,6 @@
    "note": "the published shared-buffer surface's timing record (the arena leg rides kernels/shared's SharedArena, spans and typed family; the serial and copying legs are the probe's own committed sources): same shapes, same method, same ratio-only claim discipline as the probe's record beside it"
   },
   {
-   "record": "numerics-census.json",
-   "kind": "dated-copy",
-   "harness": "lab/numerics/numerics-run.mjs",
-   "reason": "the census record the harness re-takes with one command over the whole kernel and ndarray surface on both engines — the row exists so the coverage law sees the committed capture; the promise rows' verdicts are same-process ratios (the arms in one interleaved run) and the calibration and load blocks ride inside the record, so a re-take lands the same contract",
-   "note": "109 of 127 promise rows hold, all eighteen misses filed with the family counts (parameter-bounded checks, wrapper chains, vectorizer refusals, field-path access), the acceleration arms hold on both engines, and the unified consumer section replaces the kernelcons and nnmig definitions; the 2026-12-28 capture's one hold-count move from the capture before it (densef32.min-f32) flipped on that row's host JS baseline alone — the rho arms and every one of the 127 checksums are byte-identical across the two captures, and the field-path tax itself reads cured in the reference record while the harness's conservative attribution keeps naming it beside the wrapper chain on the two dense broadcast rows"
-  },
-  {
    "record": "numerics-reference.json",
    "kind": "dated-copy",
    "harness": "lab/numerics/numerics-run.mjs",
@@ -2785,13 +2746,6 @@
    "harness": "node tools/oir-parity.mjs",
    "reason": "the differential gate's dated sweep record (the whole corpus at every opt level, SIMD on and off, Node's WebAssembly and wasmtime, the conversion census and the compile-time A/B) — re-taken by the one command in the runner field; parity is bytes, so the only walls inside are the compile A/B's, load-labeled by the record's machine block",
    "note": "GREEN: every comparison agrees (or refuses identically under the named E0300 law), zero census reds, the none level's bytes equal the legacy bytes on both axes"
-  },
-  {
-   "record": "oir-parity-2026-12-29-cure.json",
-   "kind": "dated-copy",
-   "harness": "node tools/oir-parity.mjs",
-   "reason": "the differential gate's dated sweep record over the round-trip-cured substrate (the same whole-corpus, every-opt-level, both-SIMD-axis, both-engine sweep as the base record, re-run with --record after the cure) — re-taken by the one command in the runner field; parity is bytes, so the only walls inside are the compile A/B's, load-labeled by the record's machine block",
-   "note": "GREEN: zero divergences over the 1044 comparisons (978 agreeing runs, 18 agreeing traps, 24 identically-refused SIMD builds, 24 unbindable on both engines), zero census reds, the none level's bytes equal the legacy bytes on both axes"
   },
   {
    "record": "oirhoist-round1.json",
