@@ -111,21 +111,23 @@ whole-module storage format.
   parameter is a fresh slot, each incoming edge stores its value into it,
   and no phi-to-slot resolution pass is needed.
 
-Conversion bails to MIR wholesale and the pass stands down for that
-function whenever the region carries a shape the conversion does not
-model (an unsupported instruction kind, a slot read with no incoming
-definition on any path, a control shape outside `if`/`while`/
-`blockScope`/`break`/`continue`/`return`). A bail is the normal path for
-a body the substrate does not yet model — the original MIR body compiles
-unchanged, and widening the modeled surface is exactly the incremental
-introduction plan below. No partial conversion ever reaches legalization.
-The shapes the loop construction itself spells (`while` headers with
-block arguments, the brk exits' carrier spills, the continue edges)
-model whole — the residue cures proved the corpus converts with zero
-bails, and the lawful bails left are the function-level machinery the
-form cannot see: an extern has no body, the guarded-defer replays
-reference the body from outside it, and the substrate size cap and the
-locals ceiling gate bodies the conversion cost law refuses.
+Conversion bails wholesale — the pass stands down for that function and
+the function keeps its original MIR body — whenever the region carries a
+shape the conversion does not model (an unsupported instruction kind, a
+slot read with no incoming definition on any path, a control shape
+outside `if`/`while`/`blockScope`/`break`/`continue`/`return`). No
+partial conversion ever reaches legalization. A bail is a named
+decline-to-unoptimized, never a second pipeline: Decision 7's fallback
+retirement deleted the per-function MIR treatments, so a declined
+function compiles exactly as the level below the pass would compile it,
+and the decline names itself in the pass's census fields. The shapes
+the loop construction itself spells (`while` headers with block
+arguments, the brk exits' carrier spills, the continue edges) model
+whole — the residue cures proved the corpus converts with zero bails,
+and the lawful bails left are the function-level machinery the form
+cannot see: an extern has no body, the guarded-defer replays reference
+the body from outside it, and the substrate size cap and the locals
+ceiling gate bodies the conversion cost law refuses.
 
 ## Decision 2 — MIR stays; OIR is a projection
 
@@ -298,10 +300,11 @@ side until the gate clears:
 6. **Unrolling** (today `unroll.ts`, with the legacy LCG-recurrence
    pass beside it; both live on the substrate now —
    `oir/unroll.ts` carries `oirCountingUnrollLoops` and
-   `oirLcgUnrollLoops`, the MIR treatments `mirunroll.ts` and
-   `mirlcgunroll.ts` beside them). The counting-loop unroll reads trip
-   counts from the range analysis on the loop tree. The growth budget
-   and the size level's stand-down carry over unchanged.
+   `oirLcgUnrollLoops`; the MIR treatments that rode beside them were
+   deleted by Decision 7's fallback retirement). The counting-loop
+   unroll reads trip counts from the range analysis on the loop tree.
+   The growth budget and the size level's stand-down carry over
+   unchanged.
 7. **SIMD vectorization** (today `vec.ts`). Last, highest-risk, and
    the pass whose MIR form is most spelling-bound. Legality comes from
    the declared analyses (dependence distance on the loop tree, alias
@@ -370,10 +373,13 @@ slice that moves it") is executed.
   loop-pass drivers — `oir-constprop`, `oir-bounds`, `oir-lcgunroll`,
   `oir-vectorize`, `oir-unroll`, `oir-hoist`, `oir-strength` — with no
   engine gate anywhere. Each deleted legacy pass source (decision 4's
-  steps name them) survives as its driver's per-function MIR bail
-  treatment under `src/oir/mir*.ts`; the treatment a converted function
-  never double-runs. Decision 4's steps 1-7 are complete; the "(today
-  …)" pointers in its steps named the pre-move files.
+  steps name them) survived, at this amendment's date, as its driver's
+  per-function MIR bail treatment under `src/oir/mir*.ts`; the treatment
+  a converted function never double-runs. Decision 7 retires those
+  treatments — the mir* files are deleted and a bail keeps the original
+  body — the census record cited there being the evidence that they were
+  dead code. Decision 4's steps 1-7 are complete; the "(today …)"
+  pointers in its steps named the pre-move files.
 - **The surface is unchanged.** `optPipeline` — the internal
   configuration, its override-bag entry and its `"oir"` value — is
   removed from `CompileOptions` and `ProjectOptions`: it was never a
@@ -477,23 +483,74 @@ slice that moves it") is executed.
   0 divergences, 0 census reds, 0 compile errors, 0 baseline misses),
   and the mask's pins ride the gate's own test file.
 
+## Decision 7 — amendment: the fallback retirement (2026-12-31)
+
+Decision 6 kept each deleted legacy pass alive as its driver's
+per-function MIR bail treatment under `src/oir/mir*.ts` — the
+all-or-nothing law's second half, run only on a conversion bail. The
+census law turned that safety net into an auditable claim, and the
+census has now read zero bails long enough to make the second half dead
+code: the bail census over the repo's whole corpus — every example,
+every manifest project, every example-test suite, every measurement
+kernel, 186 programs, 32,417 functions at the default level — names
+ZERO bails across all seven substrate passes
+(`lab/results/bail-census-2026-12-31.json`: oir-constprop 32417/0,
+oir-bounds 32417/0, oir-lcgunroll 6201/0, oir-vectorize 32417/0,
+oir-unroll 6201/0, oir-hoist 8359/0, oir-strength 2132/0, converted
+over bailed). The census was run on the pre-deletion tree the same day
+and read the same zeros. This amendment executes the owner's
+clean-architecture directive: the structured-SSA substrate is THE
+optimizer — no hybrid, no fallback.
+
+- **One path per pass.** The seven mir* files under `src/oir/` — the
+  mirconstprop, mirbounds, mirlcgunroll, mirunroll, mirhoist,
+  mirstrength and mirvec modules — are deleted. On an `OirBail`, each of the seven drivers now keeps the
+  function's ORIGINAL body untouched, counts the bail reason in its
+  result's census fields, and moves on — the decline-to-unoptimized is
+  the whole treatment. A non-`OirBail` error is a real bug and rethrows,
+  as before. The lawful gates stay gates: the substrate size cap and
+  the substrate-locals-ceiling adoption gate remain named declines,
+  never a fallback pass.
+- **The vocabulary moves with the pass.** The vectorizer's shared lane
+  tables, the flavor/carrier classifiers, the budgets and the
+  window-call spellings moved verbatim from the retired MIR vector
+  module into
+  `src/oir/veclanes.ts` — the substrate vectorizer's own module —
+  before the deletion (the ADR's law: a pass's pins move with the
+  pass). The hoist's alias-key law moved into its driver the same way;
+  the unroll's clone helpers into theirs. `VectorizeRemark` and
+  `VectorizeReport` ride `veclanes.ts` now; the public barrel's spell
+  is unchanged.
+- **The evidence.** The bail census is the record: zero bails on the
+  pre-deletion tree, zero bails re-read on the post-deletion tree over
+  the same corpus (`lab/results/bail-census-2026-12-31.json`, re-taken
+  after the deletion landed). The differential gate holds the observable
+  face over that corpus against the recorded oracle
+  (`tools/oir-parity.mjs --vs-baseline`); the gate's own suite
+  (`tools/oir-parity.test.mjs`) rides green with the fallback gone, and
+  the compiler suite's conversion census
+  (`packages/compiler/test/bail-census.test.ts`) still holds the
+  zero-decline law. A future bail appearing in any census record is a
+  finding to widen the substrate for — the treatment side no longer
+  exists to absorb it.
+
 ## Status
 
 Accepted for the 0.1.x development cycle under the owner's 2026-12-28
 decision above; amended 2026-12-29 by Decision 6 — the optimizer moved
-whole, and the substrate is the pipeline. The standing state:
+whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
+— the fallback retirement: one path per pass. The standing state:
 
 - **The substrate is the pipeline; there is no engine axis.** The
   optimizing levels run the substrate's seven loop-pass drivers
   (`oir-constprop`, `oir-bounds`, `oir-lcgunroll`, `oir-vectorize`,
   `oir-unroll`, `oir-hoist`, `oir-strength`); the seven legacy pass
-  files are deleted from `src/`, each surviving as its driver's
-  per-function MIR bail treatment under `src/oir/mir*.ts` — the
-  treatment a converted function never double-runs. The slots and the
-  order are the legacy pipeline's: `oir-lcgunroll` judges at the growth
-  window's first rewrite, before the unswitch and the vectorizer, and
-  `oir-unroll` runs after the vectorizer — each judging only its own
-  shape, each bailing to its own MIR treatment (the order the
+  files are deleted from `src/`, and Decision 7 deleted the mir*
+  treatments that first carried them — there is no second pipeline
+  anywhere. The slots and the order are the legacy pipeline's:
+  `oir-lcgunroll` judges at the growth window's first rewrite, before
+  the unswitch and the vectorizer, and `oir-unroll` runs after the
+  vectorizer — each judging only its own shape (the order the
   unroll-slot pins hold). `optPipeline`, its override-bag entry and its
   `"oir"` value are gone from `CompileOptions` and `ProjectOptions` —
   never a CLI flag, a manifest key or an environment variable, and the
@@ -541,10 +598,13 @@ whole, and the substrate is the pipeline. The standing state:
   reads zero over the repo's whole corpus — every example, every
   manifest project, every example-test suite, every measurement kernel,
   at the default level (`lab/bail-census.mjs`,
-  `lab/results/bail-census-2026-12-30.json`) — and the lawful
-  function-level shapes remain the bail paths' only callers (the
+  `lab/results/bail-census-2026-12-30.json`, re-read zero with the
+  fallback gone in `lab/results/bail-census-2026-12-31.json`) — and the
+  lawful function-level shapes remain the bail paths' only callers (the
   guarded-defer replays ride the unwind build; an extern is skipped,
   never bailed; the size cap and the locals ceiling keep their gates).
+  Since Decision 7 a bail's whole treatment is the decline itself: the
+  original body kept, the reason counted.
 - **The construction's round-trip law is idempotent.** `legalize` is
   `lower`'s inverse plus the rewrites, and a twice-converted body
   answers as the once-converted one. Three construction laws carry it
@@ -600,8 +660,9 @@ whole, and the substrate is the pipeline. The standing state:
   dispatch windows (the counter-indexed member switch) fire whole. The
   emission spells the same hand-written std/simd MIR shapes into the
   same pre-insert slot — exactly one vectorizer per function — and the
-  lane vocabulary, the reason texts and the remark surface are shared
-  with the MIR vector module by export, not copied. Pinned by
+  lane vocabulary, the reason texts and the remark surface live in the
+  vectorizer's own module (`src/oir/veclanes.ts`, Decision 7's move),
+  read by export, never copied. Pinned by
   `packages/compiler/test/oir-vec.test.ts` (the induction-bound
   reduction suite: the width-2 `f64x2_mul` reduce over two computed
   bases, the bit-identity sweep at 11 sizes, the staying refusal, the
