@@ -446,14 +446,19 @@ fn deinterleave3Core(mut r: Bytes, mut g: Bytes, mut b: Bytes, src: Bytes, pixel
 }
 
 // The baseline arm of the deinterleave pair (see the core-arm comment).
+// The walk rides the unchecked byte doors under the wrapper's own checks:
+// `at + 2 < 3 * pixels <= src.len()` and `p < pixels <= each plane's
+// len()`, so every access is provably in bounds — the unchecked hatch's
+// documented law — and the per-element trap machinery leaves the hot loop
+// alone. The bytes answered are the checked spelling's own.
 #[cfg(not(simd))]
 fn deinterleave3Core(mut r: Bytes, mut g: Bytes, mut b: Bytes, src: Bytes, pixels: i32) -> unit {
   let mut p = 0;
   while p < pixels {
     let at = p * 3;
-    r[p] = src[at];
-    g[p] = src[at + 1];
-    b[p] = src[at + 2];
+    r.storeU8Unchecked(p, src.loadU8Unchecked(at));
+    g.storeU8Unchecked(p, src.loadU8Unchecked(at + 1));
+    b.storeU8Unchecked(p, src.loadU8Unchecked(at + 2));
     p += 1;
   }
 }
@@ -558,7 +563,10 @@ pub fn interleave3Into(
 // The two arms behind `interleave3Into`. The window reads touch
 // `p .. p + 16` of each plane and the stores write `3p .. 3p + 48` of
 // `dst`, with `p + 16 <= pixels` — the wrapper checked every length the
-// walk touches, so the unchecked accesses are provably in bounds.
+// walk touches, so the unchecked accesses are provably in bounds. The
+// default build spells the three windows straight-line (the gathers and
+// splices inline, no per-window branch or call): the same nine shuffles
+// per sixteen pixels, the same bytes, one basic block per group.
 #[cfg(simd)]
 fn interleave3Core(mut dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32) -> unit {
   let mut p = 0;
@@ -567,69 +575,55 @@ fn interleave3Core(mut dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32) ->
     let r0 = r.loadI8x16Unchecked(p);
     let g0 = g.loadI8x16Unchecked(p);
     let b0 = b.loadI8x16Unchecked(p);
-    dst.storeI8x16Unchecked(at, weave3(r0, g0, b0, 0));
-    dst.storeI8x16Unchecked(at + 16, weave3(r0, g0, b0, 1));
-    dst.storeI8x16Unchecked(at + 32, weave3(r0, g0, b0, 2));
+    // Window 0: bytes 0..15 — pixels 0..4 whole plus pixel 5's red.
+    let a0 = r0.shuffle(g0, 0, 16, 0, 1, 17, 0, 2, 18, 0, 3, 19, 0, 4, 20, 0, 5);
+    let d0 = b0.shuffle(r0, 0, 0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 0);
+    dst.storeI8x16Unchecked(
+      at,
+      a0.shuffle(d0, 0, 1, 18, 3, 4, 21, 6, 7, 24, 9, 10, 27, 12, 13, 30, 15),
+    );
+    // Window 1: bytes 16..31 — pixel 5's green and blue, pixels 6..10
+    // through pixel 10's green.
+    let a1 = r0.shuffle(g0, 21, 0, 6, 22, 0, 7, 23, 0, 8, 24, 0, 9, 25, 0, 10, 26);
+    let d1 = b0.shuffle(r0, 0, 5, 0, 0, 6, 0, 0, 7, 0, 0, 8, 0, 0, 9, 0, 0);
+    dst.storeI8x16Unchecked(
+      at + 16,
+      a1.shuffle(d1, 0, 17, 2, 3, 20, 5, 6, 23, 8, 9, 26, 11, 12, 29, 14, 15),
+    );
+    // Window 2: bytes 32..47 — pixel 10's blue, pixels 11..15 whole.
+    let a2 = g0.shuffle(b0, 26, 0, 11, 27, 0, 12, 28, 0, 13, 29, 0, 14, 30, 0, 15, 31);
+    let d2 = b0.shuffle(r0, 0, 27, 0, 0, 28, 0, 0, 29, 0, 0, 30, 0, 0, 31, 0, 0);
+    dst.storeI8x16Unchecked(
+      at + 32,
+      a2.shuffle(d2, 0, 17, 2, 3, 20, 5, 6, 23, 8, 9, 26, 11, 12, 29, 14, 15),
+    );
     p += 16;
   }
   while p < pixels {
     let at = p * 3;
-    dst[at] = r[p];
-    dst[at + 1] = g[p];
-    dst[at + 2] = b[p];
+    dst.storeU8Unchecked(at, r.loadU8Unchecked(p));
+    dst.storeU8Unchecked(at + 1, g.loadU8Unchecked(p));
+    dst.storeU8Unchecked(at + 2, b.loadU8Unchecked(p));
     p += 1;
   }
 }
 
 // The baseline arm of the interleave pair (see the core-arm comment).
+// The walk rides the unchecked byte doors under the wrapper's own checks:
+// `p < pixels <= each plane's len()` and `at + 2 < 3 * pixels <=
+// dst.len()`, so every access is provably in bounds — the unchecked
+// hatch's documented law — and the per-element trap machinery leaves the
+// hot loop alone. The bytes answered are the checked spelling's own.
 #[cfg(not(simd))]
 fn interleave3Core(mut dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32) -> unit {
   let mut p = 0;
   while p < pixels {
     let at = p * 3;
-    dst[at] = r[p];
-    dst[at + 1] = g[p];
-    dst[at + 2] = b[p];
+    dst.storeU8Unchecked(at, r.loadU8Unchecked(p));
+    dst.storeU8Unchecked(at + 1, g.loadU8Unchecked(p));
+    dst.storeU8Unchecked(at + 2, b.loadU8Unchecked(p));
     p += 1;
   }
-}
-
-// One interleaved window of the sixteen-pixel weave: `w` picks which of
-// the three output windows this call stores (output window `w` holds the
-// group's bytes `16w .. 16w + 16`; group byte `j` is pixel `j / 3`'s
-// channel `j % 3`). Two gathers prepare the window — `a` carries the
-// bytes two planes supply in their output slots (junk elsewhere), `d`
-// the bytes the third plane (and the next pixel's red) supply in the
-// remaining slots — and the third shuffle splices them: each output
-// slot takes `a`'s slot where `a` is valid, `d`'s slot (read at
-// `16 + slot`) where `d` is. The junk lanes are never selected, so their
-// gather indices are don't-care zeros. The index tables below are that
-// slot arithmetic spelled out, per window. `#[cfg(simd)]`-only, the
-// splice's own law.
-#[cfg(simd)]
-fn weave3(r0: I8x16, g0: I8x16, b0: I8x16, w: i32) -> I8x16 {
-  if w == 0 {
-    // Bytes 0..15: pixels 0..4 whole (r/g/b per pixel) plus pixel 5's
-    // red. Red and green ride the (r, g) concat (r0 at 0..15, g0 at
-    // 16..31); blue rides the (b, r) concat's low half.
-    let a = r0.shuffle(g0, 0, 16, 0, 1, 17, 0, 2, 18, 0, 3, 19, 0, 4, 20, 0, 5);
-    let d = b0.shuffle(r0, 0, 0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 0);
-    return a.shuffle(d, 0, 1, 18, 3, 4, 21, 6, 7, 24, 9, 10, 27, 12, 13, 30, 15);
-  }
-  if w == 1 {
-    // Bytes 16..31: pixel 5's green and blue, then pixels 6..10's r/g/b
-    // through pixel 10's green. Red and green ride (r, g); blue rides
-    // (b, r)'s low half (b5..b9 at 5..9).
-    let a = r0.shuffle(g0, 21, 0, 6, 22, 0, 7, 23, 0, 8, 24, 0, 9, 25, 0, 10, 26);
-    let d = b0.shuffle(r0, 0, 5, 0, 0, 6, 0, 0, 7, 0, 0, 8, 0, 0, 9, 0, 0);
-    return a.shuffle(d, 0, 17, 2, 3, 20, 5, 6, 23, 8, 9, 26, 11, 12, 29, 14, 15);
-  }
-  // Bytes 32..47: pixel 10's blue, then pixels 11..15's r/g/b. Green and
-  // blue ride (g, b) (b10..b15 at 26..31); red rides (b, r)'s high half
-  // (r11..r15 read at 27..31).
-  let a = g0.shuffle(b0, 26, 0, 11, 27, 0, 12, 28, 0, 13, 29, 0, 14, 30, 0, 15, 31);
-  let d = b0.shuffle(r0, 0, 27, 0, 0, 28, 0, 0, 29, 0, 0, 30, 0, 0, 31, 0, 0);
-  a.shuffle(d, 0, 17, 2, 3, 20, 5, 6, 23, 8, 9, 26, 11, 12, 29, 14, 15)
 }
 
 // --------------------------------------------------------------- pack --

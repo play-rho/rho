@@ -216,6 +216,32 @@ describe("performance lab compute kernels (lab/)", () => {
       assert.equal(checksumString(value), golden);
     });
 
+    // The build-pair law (the fft kernel's cfg(simd)/cfg(not(simd)) arms):
+    // a `features = []` build answers the same integer — the accelerated
+    // and scalar arms are bit-identical by construction, and the pin holds
+    // the pair to it (the census's checksum law names the same shape for
+    // the measured rows).
+    if (kernel.name === "fft") {
+      it(`${kernel.name}: the features=[] build answers the golden checksum`, async () => {
+        const source = applySmallSizes(readRhoKernel(kernel.name), kernel);
+        const compiled = compile(source, { features: [] });
+        assert.equal(
+          compiled.ok,
+          true,
+          `${kernel.name}.rho (small sizes, features=[]) failed to compile:\n${compiled.diagnostics
+            .map((d) => `${d.severity}: ${d.message}`)
+            .join("\n")}`,
+        );
+        const captured = { text: "" };
+        const instance = await instantiateRho(compiled.wasm.slice(), (chunk, fd) => {
+          if (fd === 1) captured.text += chunk;
+        });
+        instance.exports.main();
+        assert.equal(parseChecksum(captured.text), golden);
+        assert.equal(instance.exports.__rho_live_objects(), 0);
+      });
+    }
+
     it(`${kernel.name}: rho module stays within its size budget`, () => {
       const budget = Math.ceil((entry.bytes * 5) / 4);
       const compiled =

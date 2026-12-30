@@ -83,10 +83,9 @@ export function classifyGaps(record, reading) {
   if (floor === "acceleration" && ms.kernels !== undefined && ms.scalar !== undefined && ms.scalar / ms.kernels < 1.2) {
     // The accelerated arm sits near its scalar twin (the speedup under
     // 1.2x): the walk did not widen — the vectorizer's remarks name the
-    // refusal. A speedup at or over the 1.2 bar is a widened walk; if
-    // it still misses the promise bar and no wrapper delta rides it, no
-    // catalog class names the miss — the exit law turns that hole into
-    // the finding (the catalog's owners' cue), never a guessed filing.
+    // refusal. A speedup at or over the 1.2 bar is a widened walk; if it
+    // still misses the promise bar and no wrapper delta rides it, the
+    // widened walk files the widened-below-bar class below.
     gaps.push("vectorizer-refusal");
   }
   if (floor === "acceleration" && plainOf.plain !== undefined && ms.kernels / plainOf.plain > FLOORS.parity.value) {
@@ -108,6 +107,24 @@ export function classifyGaps(record, reading) {
   }
   if (gaps.length === 0 && plainOf.plain !== undefined && ms.kernels !== undefined && ms.kernels / plainOf.plain > FLOORS.parity.value) {
     gaps.push("wrapper-chain");
+  }
+  if (
+    gaps.length === 0 &&
+    floor === "acceleration" &&
+    plainOf.plain !== undefined &&
+    ms.kernels !== undefined &&
+    ms.kernels <= plainOf.plain * FLOORS.parity.value
+  ) {
+    // The walk widened (the accelerated arm reads at or below its
+    // plain-loop twin — not a refusal) with no wrapper delta, the
+    // speedup sits between 1.2x and the bar, and nothing else names it:
+    // the honest-speedup class. The class's own law demands the
+    // same-size V8 parity reading hold (the twin is honest); read it
+    // from the V8 leg when this reading rides wasmtime.
+    const v8Ms = readMs(record, rowId, sizeKey, "v8");
+    if (v8Ms?.js !== undefined && v8Ms?.scalar !== undefined && v8Ms.scalar / v8Ms.js <= FLOORS.parity.value) {
+      gaps.push("widened-below-bar");
+    }
   }
   return gaps;
 }

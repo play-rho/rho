@@ -506,7 +506,7 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
     }
   });
 
-  it("the four cmath magnitude rows' fresh deltas classify lawfully: a widened walk under the bar names no catalog class, so the take reds (pin: the classifier never guesses)", async () => {
+  it("the four cmath magnitude rows' fresh deltas classify lawfully: the widened walk under the bar files the widened-below-bar class (pin: the filing is the deltas' own answer)", async () => {
     // The fresh matrix take's arm deltas for the two complex-modulus
     // rows (lab/results/numerics-census.json, the 2026-12-30 take, both
     // engines at n=4096): the accelerated arm widened — the speedup
@@ -520,11 +520,11 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
     // remarks name the outer loop, not the measured walk). The
     // wrapper-chain class does NOT apply either: the library arm reads
     // BELOW its plain-loop twin (kernels/plain 0.29 and 0.57), the
-    // opposite of call overhead. No catalog class names this delta — a
-    // lane-width ceiling under the compute-heavy bar — so the lawful
-    // mapping files nothing and the take's exit law reds on the four
-    // findings: the catalog's owners' cue (a reviewed record change: a
-    // new class or a dtype-shaped bar), never a guessed filing.
+    // opposite of call overhead. The class that names this delta is the
+    // catalog's widened-below-bar — the lane-width ceiling under the
+    // compute-heavy bar, the reviewed record change the finding class
+    // called for — and the mapping files it on all four readings, so
+    // the take exits green with the misses stated and gap-filed.
     const { deriveContract } = await import(new URL("../lab/numerics/numerics-run.mjs", import.meta.url).href);
     const magnitudeInto = { kernels: 3.1945, scalar: 5.6842, plain: 10.8615, js: 763.189 };
     const magnitudeAlloc = { kernels: 3.957, scalar: 6.8835, plain: 6.9089, js: 762.5622 };
@@ -563,7 +563,7 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
       { row: "kernels/cmath.magnitudeC128-f64", floor: "acceleration", engine: "v8", sizeKey: "n=4096", ratio: 1.7396 },
       { row: "kernels/cmath.magnitudeC128-f64", floor: "acceleration", engine: "wasmtime", sizeKey: "n=4096", ratio: 1.7546 },
     ];
-    assert.deepEqual(regen.contract.unfiledMisses, expected, "the four widened-under-the-bar readings are the four findings");
+    assert.deepEqual(regen.contract.unfiledMisses, [], "the four widened-under-the-bar readings file the class — no finding remains");
     for (const [id, key] of [
       ["kernels/cmath.magnitudeIntoC128-f64", "acceleration:v8:n=4096"],
       ["kernels/cmath.magnitudeIntoC128-f64", "acceleration:wasmtime:n=4096"],
@@ -573,7 +573,7 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
       const f = table[id].floors[key];
       assert.equal(f.verdict, "miss", `${id}/${key}: the reading misses the 2.5 bar`);
       assert.equal(f.promise, true, `${id}/${key}: the acceleration floor is a promise`);
-      assert.equal(f.gaps, undefined, `${id}/${key}: no catalog class files the delta — the classifier never guesses`);
+      assert.deepEqual(f.gaps, ["widened-below-bar"], `${id}/${key}: the widened walk files the honest-speedup class`);
       assert.equal(table[id].verdict, "promise-miss", `${id}: the row's verdict is the miss`);
     }
     // The classification facts, pinned beside the fixture so the pin
@@ -587,8 +587,9 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
       assert.ok(ms.kernels / ms.plain <= 1.1, `no wrapper delta: kernels/plain ${(ms.kernels / ms.plain).toFixed(2)} sits under the plain twin`);
       assert.ok(wtMs.kernels / ms.plain <= 1.1, `no wrapper delta on the wasmtime leg either (the plain fallback)`);
     }
-    // The take's exit law over this record: four findings, exit red.
-    assert.equal(unfiledFindings(regen).length, 4, "the exit law names all four");
+    // The take's exit law over this record: every miss gap-filed, exit
+    // green.
+    assert.deepEqual(unfiledFindings(regen), [], "the exit law reads no finding");
     // The contrast that keeps the pin honest: the SAME rows whose
     // deltas sit at scalar parity on every leg (the C64 modulus rows'
     // signature in the same take) DO classify — vectorizer-refusal

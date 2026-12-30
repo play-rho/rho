@@ -1293,6 +1293,73 @@ fn main() -> i32 {
   s.isTrue("cancel [1] +0", isPosZero64(cancel[1]));
   s.approx("cancel [2]", 0.0 - 1.0, cancel[2], 0, 0.0);
 
+  // The payload law: a NaN or infinite cell in the FIRST argument must
+  // poison exactly the seats the scalar walk spells — never the seats
+  // whose own tap range excludes it (a padded-zero product would carry
+  // the payload there; the accelerated walk's non-finite branch exists
+  // for exactly this). Each row rides the naive walk bit for bit, NaN
+  // payloads included. Shapes land whole groups, remainder rows and
+  // single-pixel tails; the last row puts the payloads in the middle of
+  // a wide tap range and at its edges.
+  let infV: f64 = 1.0 / 0.0;
+  let nanV: f64 = 0.0 / 0.0;
+  let payloads: Array[Array[f64]] = [
+    [1.0, 0.0, infV, 0.0 - 0.0, nanV, 2.0],
+    [nanV, 1.0],
+    [1.0, 2.0, 3.0, infV],
+    [
+      1.0,
+      nanV,
+      3.0,
+      4.0,
+      5.0,
+      6.0,
+      7.0,
+      8.0,
+      9.0,
+      10.0,
+      11.0,
+      12.0,
+      13.0,
+      14.0,
+      15.0,
+      16.0,
+      17.0,
+      infV,
+      19.0,
+      20.0,
+    ],
+  ];
+  let payB: Array[i32] = [3, 40, 16, 40];
+  let mut pi = 0;
+  while pi < payloads.len() {
+    let want = naiveFir(payloads[pi], Array.new(payB[pi], 0.5));
+    let got = conv.convolveF64(payloads[pi], Array.new(payB[pi], 0.5));
+    let mut ok = want.len() == got.len();
+    if ok {
+      for i in 0..want.len() {
+        if !sameBits64(want[i], got[i]) {
+          ok = false;
+        }
+      }
+    }
+    s.isTrue("fir payload row ${pi} matches the naive walk bit for bit", ok);
+    pi += 1;
+  }
+  // The payload in the SIGNAL side (the second argument): a real cell on
+  // both walks — the answer must still match bit for bit.
+  let sigPayload = naiveFir(Array.new(6, 1.5), [0.5, nanV, infV, 1.0]);
+  let sigGot = conv.convolveF64(Array.new(6, 1.5), [0.5, nanV, infV, 1.0]);
+  let mut sigOk = sigPayload.len() == sigGot.len();
+  if sigOk {
+    for i in 0..sigPayload.len() {
+      if !sameBits64(sigPayload[i], sigGot[i]) {
+        sigOk = false;
+      }
+    }
+  }
+  s.isTrue("fir signal-side payload matches the naive walk bit for bit", sigOk);
+
   narrowConvChecks(s);
   intoConvChecks(s);
 
