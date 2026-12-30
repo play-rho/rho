@@ -159,11 +159,9 @@ pub fn shape(a: AnyArray) -> Array[i32] {
 pub fn strides(a: AnyArray) -> Array[i32] {
   let mut out: Array[i32] = Array.new(a.rank, 1);
   let mut acc = 1;
-  let mut k = a.rank - 1;
-  while k >= 0 {
+  for k in (0..a.rank).rev() {
     out[k] = acc;
     acc *= a.shapeInline[k];
-    k -= 1;
   }
   return out;
 }
@@ -175,8 +173,7 @@ pub fn isContiguous(a: AnyArray) -> bool {
     return true;
   }
   let mut acc = 1;
-  let mut k = a.rank - 1;
-  while k >= 0 {
+  for k in (0..a.rank).rev() {
     if k == a.rank - 1 {
       if a.stridesInline[k] != 1 {
         return false;
@@ -185,7 +182,6 @@ pub fn isContiguous(a: AnyArray) -> bool {
       return false;
     }
     acc *= a.shapeInline[k];
-    k -= 1;
   }
   return true;
 }
@@ -215,14 +211,14 @@ pub fn fromCellBytes(
     if shapeList[k] < 0 {
       return Err(storage.NdError.BadShape(k, shapeList[k]));
     }
-    total *= shapeList[k] as i64;
+    total *= shapeList[k];
     if total > 2147483647 {
       return Err(storage.NdError.BadShape(k, shapeList[k]));
     }
     k += 1;
   }
-  let want = total * widthOfTag(tag) as i64;
-  if bytes.len() as i64 != want {
+  let want = total * widthOfTag(tag);
+  if bytes.len() != want {
     return Err(storage.NdError.SizeMismatch(want as i32, bytes.len()));
   }
   let mut copied: Array[byte] = Array.new(bytes.len(), 0);
@@ -348,13 +344,13 @@ pub fn reshape(a: AnyArray, newShape: Array[i32]) -> Result[AnyArray, storage.Nd
     if newShape[k] < 0 {
       return Err(storage.NdError.BadShape(k, newShape[k]));
     }
-    want *= newShape[k] as i64;
+    want *= newShape[k];
     if want > 2147483647 {
       return Err(storage.NdError.BadShape(k, newShape[k]));
     }
     k += 1;
   }
-  if want != len(a) as i64 {
+  if want != len(a) {
     return Err(storage.NdError.SizeMismatch(want as i32, len(a)));
   }
   if !isContiguous(a) {

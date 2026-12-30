@@ -900,19 +900,13 @@ pub fn cfft128(
   mut data: Array[complex.Complex128],
 ) -> Result[unit, storage.NdError] {
   let key = cacheKey(data.len(), inverse, false);
-  match cache.c128.get(key) {
-    Some(plan) => {
-      return transformC128(plan, data);
-    },
-    None => {},
+  if let Some(plan) = cache.c128.get(key) {
+    return transformC128(plan, data);
   }
   let plan = planC128(data.len(), inverse)?;
   cache.c128 = cache.c128.insert(key, plan);
-  match cache.c128.get(key) {
-    Some(p) => {
-      return transformC128(p, data);
-    },
-    None => {},
+  if let Some(p) = cache.c128.get(key) {
+    return transformC128(p, data);
   }
   Err(storage.NdError.UnsupportedLength(data.len()))
 }
@@ -924,19 +918,13 @@ pub fn cfft64(
   mut data: Array[complex.Complex64],
 ) -> Result[unit, storage.NdError] {
   let key = cacheKey(data.len(), inverse, false);
-  match cache.c64.get(key) {
-    Some(plan) => {
-      return transformC64(plan, data);
-    },
-    None => {},
+  if let Some(plan) = cache.c64.get(key) {
+    return transformC64(plan, data);
   }
   let plan = planC64(data.len(), inverse)?;
   cache.c64 = cache.c64.insert(key, plan);
-  match cache.c64.get(key) {
-    Some(p) => {
-      return transformC64(p, data);
-    },
-    None => {},
+  if let Some(p) = cache.c64.get(key) {
+    return transformC64(p, data);
   }
   Err(storage.NdError.UnsupportedLength(data.len()))
 }
@@ -948,19 +936,13 @@ pub fn rfft64(
   x: Array[f64],
 ) -> Result[Array[complex.Complex128], storage.NdError] {
   let key = cacheKey(x.len(), false, true);
-  match cache.r64.get(key) {
-    Some(plan) => {
-      return forwardR64(plan, x);
-    },
-    None => {},
+  if let Some(plan) = cache.r64.get(key) {
+    return forwardR64(plan, x);
   }
   let plan = planR64(x.len(), false)?;
   cache.r64 = cache.r64.insert(key, plan);
-  match cache.r64.get(key) {
-    Some(p) => {
-      return forwardR64(p, x);
-    },
-    None => {},
+  if let Some(p) = cache.r64.get(key) {
+    return forwardR64(p, x);
   }
   Err(storage.NdError.UnsupportedLength(x.len()))
 }
@@ -972,19 +954,13 @@ pub fn irfft64(
   z: Array[complex.Complex128],
 ) -> Result[Array[f64], storage.NdError] {
   let key = cacheKey(2 * (z.len() - 1), true, true);
-  match cache.r64.get(key) {
-    Some(plan) => {
-      return inverseR64(plan, z);
-    },
-    None => {},
+  if let Some(plan) = cache.r64.get(key) {
+    return inverseR64(plan, z);
   }
   let plan = planR64(2 * (z.len() - 1), true)?;
   cache.r64 = cache.r64.insert(key, plan);
-  match cache.r64.get(key) {
-    Some(p) => {
-      return inverseR64(p, z);
-    },
-    None => {},
+  if let Some(p) = cache.r64.get(key) {
+    return inverseR64(p, z);
   }
   Err(storage.NdError.UnsupportedLength(2 * (z.len() - 1)))
 }
@@ -996,19 +972,13 @@ pub fn rfft32(
   x: Array[f32],
 ) -> Result[Array[complex.Complex64], storage.NdError] {
   let key = cacheKey(x.len(), false, true);
-  match cache.r32.get(key) {
-    Some(plan) => {
-      return forwardR32(plan, x);
-    },
-    None => {},
+  if let Some(plan) = cache.r32.get(key) {
+    return forwardR32(plan, x);
   }
   let plan = planR32(x.len(), false)?;
   cache.r32 = cache.r32.insert(key, plan);
-  match cache.r32.get(key) {
-    Some(p) => {
-      return forwardR32(p, x);
-    },
-    None => {},
+  if let Some(p) = cache.r32.get(key) {
+    return forwardR32(p, x);
   }
   Err(storage.NdError.UnsupportedLength(x.len()))
 }
@@ -1020,19 +990,13 @@ pub fn irfft32(
   z: Array[complex.Complex64],
 ) -> Result[Array[f32], storage.NdError] {
   let key = cacheKey(2 * (z.len() - 1), true, true);
-  match cache.r32.get(key) {
-    Some(plan) => {
-      return inverseR32(plan, z);
-    },
-    None => {},
+  if let Some(plan) = cache.r32.get(key) {
+    return inverseR32(plan, z);
   }
   let plan = planR32(2 * (z.len() - 1), true)?;
   cache.r32 = cache.r32.insert(key, plan);
-  match cache.r32.get(key) {
-    Some(p) => {
-      return inverseR32(p, z);
-    },
-    None => {},
+  if let Some(p) = cache.r32.get(key) {
+    return inverseR32(p, z);
   }
   Err(storage.NdError.UnsupportedLength(2 * (z.len() - 1)))
 }

@@ -116,16 +116,12 @@ fn owningFrame[T: protocol.Cell](cells: Array[T.Store], rank: i32, shape: Array[
     stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
   };
   let mut acc = 1;
-  let mut k = rank - 1;
-  while k >= 0 {
+  for k in (0..rank).rev() {
     h.stridesInline[k] = acc;
     acc *= shape[k];
-    k -= 1;
   }
-  k = 0;
-  while k < rank {
+  for k in 0..rank {
     h.shapeInline[k] = shape[k];
-    k += 1;
   }
   return h;
 }
@@ -280,9 +276,8 @@ pub fn isContiguous[T: protocol.Cell](a: NdArray[T]) -> bool {
   if hasEmptyAxis(a) {
     return true;
   }
-  let mut k = a.rank - 1;
   let mut acc = 1;
-  while k >= 0 {
+  for k in (0..a.rank).rev() {
     let d = a.shapeInline[k];
     if d > 1 {
       if a.stridesInline[k] != acc {
@@ -290,7 +285,6 @@ pub fn isContiguous[T: protocol.Cell](a: NdArray[T]) -> bool {
       }
       acc *= d;
     }
-    k -= 1;
   }
   return true;
 }
@@ -718,11 +712,9 @@ pub fn fill[T: protocol.Cell](mut a: NdArray[T], v: T) -> Result[unit, storage.N
       ax += 1;
     }
     T.store(cells, off, v);
-    let mut w = a.rank - 1;
     done = true;
-    while w >= 0 {
+    for w in (0..a.rank).rev() {
       if a.shapeInline[w] <= 0 {
-        w -= 1;
         continue;
       }
       idx[w] += 1;
@@ -731,7 +723,6 @@ pub fn fill[T: protocol.Cell](mut a: NdArray[T], v: T) -> Result[unit, storage.N
         break;
       }
       idx[w] = 0;
-      w -= 1;
     }
   }
   return Ok(());
@@ -794,11 +785,9 @@ pub fn assign[T: protocol.Cell](
       ax += 1;
     }
     T.store(cells, offA, T.load(srcCells, offS));
-    let mut w = a.rank - 1;
     done = true;
-    while w >= 0 {
+    for w in (0..a.rank).rev() {
       if a.shapeInline[w] <= 0 {
-        w -= 1;
         continue;
       }
       idx[w] += 1;
@@ -807,7 +796,6 @@ pub fn assign[T: protocol.Cell](
         break;
       }
       idx[w] = 0;
-      w -= 1;
     }
   }
   return Ok(());
@@ -975,8 +963,7 @@ pub fn broadcastTo[T: protocol.Cell](
     h.stridesInline[k] = 0;
     k += 1;
   }
-  let mut ax = a.rank - 1;
-  while ax >= 0 {
+  for ax in (0..a.rank).rev() {
     let t = lead + ax;
     let mine = a.shapeInline[ax];
     let want = shape[t];
@@ -991,7 +978,6 @@ pub fn broadcastTo[T: protocol.Cell](
         return Err(storage.NdError.ShapeMismatch(t, want, mine));
       }
     }
-    ax -= 1;
   }
   return Ok(h);
 }
@@ -1173,11 +1159,9 @@ fn materialize[T: protocol.Cell](
         }
         T.store(buf, wi, T.load(cells, off));
         wi += 1;
-        let mut w = a.rank - 1;
         done = true;
-        while w >= 0 {
+        for w in (0..a.rank).rev() {
           if a.shapeInline[w] <= 0 {
-            w -= 1;
             continue;
           }
           idx[w] += 1;
@@ -1186,7 +1170,6 @@ fn materialize[T: protocol.Cell](
             break;
           }
           idx[w] = 0;
-          w -= 1;
         }
       }
     }
@@ -1342,10 +1325,7 @@ pub fn concat[T: protocol.Cell](
   k = 0;
   let mut axisBase = 0;
   while k < list.len() {
-    let part = match materialize(list[k], shape(list[k])) {
-      Ok(v) => v,
-      Err(e) => return Err(e),
-    };
+    let part = materialize(list[k], shape(list[k]))?;
     let pc = cellsOf(part)?;
     let pn = cellTotal(part);
     let pShape = shape(part);
@@ -1452,10 +1432,7 @@ pub fn stack[T: protocol.Cell](
   let outStrides = contiguousOf(outShape);
   k = 0;
   while k < list.len() {
-    let part = match materialize(list[k], shape(list[k])) {
-      Ok(v) => v,
-      Err(e) => return Err(e),
-    };
+    let part = materialize(list[k], shape(list[k]))?;
     let pc = cellsOf(part)?;
     let pn = cellTotal(part);
     let pShape = shape(part);
@@ -1622,10 +1599,7 @@ pub fn tile[T: protocol.Cell](
     k += 1;
   }
   let srcShape = shape(a);
-  let src = match materialize(a, srcShape) {
-    Ok(v) => v,
-    Err(e) => return Err(e),
-  };
+  let src = materialize(a, srcShape)?;
   let sc = cellsOf(src)?;
   let mut outShape: Array[i32] = Array.new();
   let mut d = 0;
@@ -1649,16 +1623,14 @@ pub fn tile[T: protocol.Cell](
     }
     buf[wi] = sc[sf];
     wi += 1;
-    let mut b2 = a.rank - 1;
     done = true;
-    while b2 >= 0 {
+    for b2 in (0..a.rank).rev() {
       idx[b2] += 1;
       if idx[b2] < outShape[b2] {
         done = false;
         break;
       }
       idx[b2] = 0;
-      b2 -= 1;
     }
   }
   return Ok(owningFrame[T](buf, outShape.len(), outShape));
@@ -1674,10 +1646,7 @@ pub fn repeat[T: protocol.Cell](a: NdArray[T], n: i32) -> Result[NdArray[T], sto
   }
   let mut one: Array[i32] = Array.new();
   one.push(cellTotal(a));
-  let src = match materialize(a, one) {
-    Ok(v) => v,
-    Err(e) => return Err(e),
-  };
+  let src = materialize(a, one)?;
   let sc = cellsOf(src)?;
   let cells = cellTotal(a);
   let total = cells * n;
@@ -1716,10 +1685,7 @@ pub fn roll[T: protocol.Cell](
     return Err(storage.NdError.BadAxis(axis));
   }
   let srcShape = shape(a);
-  let src = match materialize(a, srcShape) {
-    Ok(v) => v,
-    Err(e) => return Err(e),
-  };
+  let src = materialize(a, srcShape)?;
   let sc = cellsOf(src)?;
   let dim = srcShape[ax];
   let n = cellTotal(a);
@@ -1753,16 +1719,14 @@ pub fn roll[T: protocol.Cell](
     }
     buf[wi] = sc[sf];
     wi += 1;
-    let mut b2 = a.rank - 1;
     done = true;
-    while b2 >= 0 {
+    for b2 in (0..a.rank).rev() {
       idx[b2] += 1;
       if idx[b2] < srcShape[b2] {
         done = false;
         break;
       }
       idx[b2] = 0;
-      b2 -= 1;
     }
   }
   return Ok(owningFrame[T](buf, srcShape.len(), srcShape));
@@ -1804,11 +1768,9 @@ pub fn toArray[T: protocol.Cell](a: NdArray[T]) -> Result[Array[T], storage.NdEr
       ax += 1;
     }
     out.push(T.load(cells, off));
-    let mut w = a.rank - 1;
     done = true;
-    while w >= 0 {
+    for w in (0..a.rank).rev() {
       if a.shapeInline[w] <= 0 {
-        w -= 1;
         continue;
       }
       idx[w] += 1;
@@ -1817,7 +1779,6 @@ pub fn toArray[T: protocol.Cell](a: NdArray[T]) -> Result[Array[T], storage.NdEr
         break;
       }
       idx[w] = 0;
-      w -= 1;
     }
   }
   return Ok(out);
@@ -2025,14 +1986,8 @@ impl[T: protocol.Cell] Eq for NdArray[T] {
       }
       k += 1;
     }
-    let selfCells = match cellsOf(self) {
-      Ok(c) => c,
-      Err(_) => return false,
-    };
-    let otherCells = match cellsOf(other) {
-      Ok(c) => c,
-      Err(_) => return false,
-    };
+    let Ok(selfCells) = cellsOf(self) else { return false; };
+    let Ok(otherCells) = cellsOf(other) else { return false; };
     if cellTotal(self) == 0 {
       return true;
     }
@@ -2062,11 +2017,9 @@ impl[T: protocol.Cell] Eq for NdArray[T] {
       if !(a == b) {
         return false;
       }
-      let mut w = self.rank - 1;
       done = true;
-      while w >= 0 {
+      for w in (0..self.rank).rev() {
         if self.shapeInline[w] <= 0 {
-          w -= 1;
           continue;
         }
         idx[w] += 1;
@@ -2075,7 +2028,6 @@ impl[T: protocol.Cell] Eq for NdArray[T] {
           break;
         }
         idx[w] = 0;
-        w -= 1;
       }
     }
     return true;
@@ -2129,10 +2081,7 @@ pub fn zeros[T: protocol.Cell](shape: Array[i32]) -> Result[NdArray[T], storage.
   if !rankInCap(shape.len()) {
     return Err(storage.NdError.BadShape(shape.len(), 8));
   }
-  let n = match cellCount(shape) {
-    Ok(v) => v,
-    Err(e) => return Err(e),
-  };
+  let n = cellCount(shape)?;
   let mut store: Array[T.Store] = Array.new(runSlots[T](n), T.zeroStore());
   // A zero storage cell loads as the row's zero element by the row's own
   // load law (the byte-stored rows widen their zero bytes, the mask row
@@ -2301,10 +2250,7 @@ pub fn fromBytes[T: protocol.Dtype](
 /// byte door: the cells are the bytes, and the door carries no dtype
 /// knowledge to refuse.
 pub fn maskToBytes(a: NdArray[bool]) -> Result[Array[byte], storage.NdError] {
-  let cells = match cellsOf(a) {
-    Ok(c) => c,
-    Err(e) => return Err(e),
-  };
+  let cells = cellsOf(a)?;
   let n = cellTotal(a);
   let mut out: Array[byte] = Array.new();
   let mut i = 0;
@@ -2814,10 +2760,7 @@ impl[T: protocol.Cell] Index for NdArray[T] {
 // typed pair never traps.
 
 fn optAt[T: protocol.Cell](a: NdArray[T], off: i32) -> Option[T] {
-  let cells = match cellsOf(a) {
-    Ok(c) => c,
-    Err(_) => return None,
-  };
+  let Ok(cells) = cellsOf(a) else { return None; };
   return Some(T.load(cells, a.offset + off));
 }
 
@@ -2881,37 +2824,25 @@ pub fn tryGet4[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32) 
 /// The fallback read: the element, or `fallback` where `tryGet` answers
 /// `None`. Allocates nothing at all.
 pub fn getOr1[T: protocol.Cell](a: NdArray[T], i: i32, fallback: T) -> T {
-  match tryGet1(a, i) {
-    Some(v) => return v,
-    None => return fallback,
-  }
+  return tryGet1(a, i).unwrapOr(fallback);
 }
 
 /// The rank-2 fallback read: the element, or `fallback` where
 /// `tryGet2` answers `None`. Allocates nothing at all.
 pub fn getOr2[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, fallback: T) -> T {
-  match tryGet2(a, i, j) {
-    Some(v) => return v,
-    None => return fallback,
-  }
+  return tryGet2(a, i, j).unwrapOr(fallback);
 }
 
 /// The rank-3 fallback read: the element, or `fallback` where
 /// `tryGet3` answers `None`. Allocates nothing at all.
 pub fn getOr3[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, fallback: T) -> T {
-  match tryGet3(a, i, j, k) {
-    Some(v) => return v,
-    None => return fallback,
-  }
+  return tryGet3(a, i, j, k).unwrapOr(fallback);
 }
 
 /// The rank-4 fallback read: the element, or `fallback` where
 /// `tryGet4` answers `None`. Allocates nothing at all.
 pub fn getOr4[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, fallback: T) -> T {
-  match tryGet4(a, i, j, k, l) {
-    Some(v) => return v,
-    None => return fallback,
-  }
+  return tryGet4(a, i, j, k, l).unwrapOr(fallback);
 }
 
 /// One axis index normalized for the typed pair: the negative law, `None`
@@ -3228,11 +3159,9 @@ pub fn maskedPick[T: protocol.Cell](
           T.store(buf, wi, T.load(cells, offA));
           wi += 1;
         }
-        let mut w = a.rank - 1;
         done = true;
-        while w >= 0 {
+        for w in (0..a.rank).rev() {
           if a.shapeInline[w] <= 0 {
-            w -= 1;
             continue;
           }
           idx[w] += 1;
@@ -3241,7 +3170,6 @@ pub fn maskedPick[T: protocol.Cell](
             break;
           }
           idx[w] = 0;
-          w -= 1;
         }
       }
     }
@@ -3300,11 +3228,9 @@ pub fn pickWhere[T: protocol.Cell](
         T.store(buf, wi, T.load(yc, offY));
       }
       wi += 1;
-      let mut w = mask.rank - 1;
       done = true;
-      while w >= 0 {
+      for w in (0..mask.rank).rev() {
         if mask.shapeInline[w] <= 0 {
-          w -= 1;
           continue;
         }
         idx[w] += 1;
@@ -3313,7 +3239,6 @@ pub fn pickWhere[T: protocol.Cell](
           break;
         }
         idx[w] = 0;
-        w -= 1;
       }
     }
   }
@@ -3453,14 +3378,12 @@ impl[T: protocol.Cell] iterStd.Iterator for NdWindows[T] {
     }
     // Advance the odometer, dropping the exhausted positions.
     self.left = self.left - 1;
-    let mut w = self.arr.rank - 1;
-    while w >= 0 {
+    for w in (0..self.arr.rank).rev() {
       self.at[w] += 1;
       if self.at[w] < self.arr.shapeInline[w] - self.size[w] + 1 {
         return Some(h);
       }
       self.at[w] = 0;
-      w -= 1;
     }
     return Some(h);
   }

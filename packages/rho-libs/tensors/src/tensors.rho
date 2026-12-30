@@ -111,12 +111,16 @@ pub const REC_TENSOR: i32 = 1;
 /// The quantization schemes, the record's fixed enumeration.
 pub const SCHEME_NONE: i32 = 0;
 
+/// One scale for the whole tensor, no zero points — the symmetric per-tensor scheme.
 pub const SCHEME_PER_TENSOR: i32 = 1;
 
+/// One scale (and zero point for the asymmetric rows) per channel along the record's axis.
 pub const SCHEME_PER_CHANNEL: i32 = 2;
 
+/// The packed signed 4-bit block scheme: the payload is `PackedI4`'s bytes, low nibble first.
 pub const SCHEME_PACKED_I4: i32 = 3;
 
+/// The packed unsigned 4-bit block scheme: the payload is `PackedU4`'s bytes, low nibble first.
 pub const SCHEME_PACKED_U4: i32 = 4;
 
 /// The rounding-law enumeration: 0 is round to nearest, ties to even —
@@ -140,38 +144,55 @@ const REC_FRAME_BYTES: i32 = 9;
 // The field ids the refusals name: `Truncated` and `OutOfBounds` carry
 // one, so a hostile file answers with the field that failed, matched by
 // const.
+/// The file opens with the magic bytes — the field a wrong or short magic names.
 pub const FLD_MAGIC: i32 = 0;
 
+/// The format version (major then minor) — the field a refused version names.
 pub const FLD_VERSION: i32 = 1;
 
+/// The header's CRC-32 field — the field a checksum mismatch names.
 pub const FLD_CHECKSUM: i32 = 2;
 
+/// The header's tensor count — the field a short header names.
 pub const FLD_COUNT: i32 = 3;
 
+/// A record's frame (the kind byte and the `u64` length) — the field a truncated or out-of-bounds record names.
 pub const FLD_RECORD: i32 = 4;
 
+/// A record's dtype tag — the field a truncated record or an unknown tag names.
 pub const FLD_TAG: i32 = 5;
 
+/// A record's rank byte — the field a truncated record or an over-cap rank names.
 pub const FLD_RANK: i32 = 6;
 
+/// A record's `u8`-prefixed name — the field a truncated or undecodable name names.
 pub const FLD_NAME: i32 = 7;
 
+/// A record's element count — the field a truncated record names.
 pub const FLD_ELEMENT_COUNT: i32 = 8;
 
+/// A record's shape (`rank` × `u32`, row-major dims) — the field truncated dims name.
 pub const FLD_SHAPE: i32 = 9;
 
+/// A record's payload offset and length (`u64` each) — the field an offset or length leaving the file names.
 pub const FLD_PAYLOAD: i32 = 10;
 
+/// The quantization block's scheme byte — the field a truncated block or an unknown scheme names.
 pub const FLD_SCHEME: i32 = 11;
 
+/// The quantization block's axis (`i32`) — the field the scheme's axis law names.
 pub const FLD_AXIS: i32 = 12;
 
+/// The quantization block's block size (`u32`) — the field a bad block size names.
 pub const FLD_BLOCK: i32 = 13;
 
+/// The scale payload's offset, length and count fields — the field a scale payload leaving the file names.
 pub const FLD_SCALE: i32 = 14;
 
+/// The zero-point payload's offset, length and count fields — the field a zero-point payload leaving the file names.
 pub const FLD_ZERO_POINT: i32 = 15;
 
+/// The quantization block's rounding-law byte — the field an unknown rounding law names.
 pub const FLD_ROUNDING: i32 = 16;
 
 // --------------------------------------------------------------- errors --
@@ -324,41 +345,36 @@ pub fn crc32From(b: Bytes, from: i32) -> i32 {
 
 // ------------------------------------------------------- little-endian --
 
-// The fixed-width readers over a file's bytes; the caller proves the read
-// inside the buffer. Each allocates nothing.
+// The fixed-width readers and writers over a file's bytes; the caller
+// proves the width inside the buffer. Each is one wasm load or store —
+// the typed loads' own little-endian law (a buffer's bytes read and
+// write little-endian at any offset) — and each allocates nothing.
 fn u8At(b: Bytes, at: i32) -> i32 {
-  return b[at] as i32;
+  return b[at];
 }
 
 fn u16At(b: Bytes, at: i32) -> i32 {
-  return b[at] as i32 | b[at + 1] as i32 << 8;
+  return b.loadU16(at);
 }
 
 fn u32At(b: Bytes, at: i32) -> i32 {
-  return b[at] as i32 | b[at + 1] as i32 << 8 | b[at + 2] as i32 << 16 | b[at + 3] as i32 << 24;
+  return b.loadI32(at);
 }
 
 fn u64At(b: Bytes, at: i32) -> i64 {
-  let lo = u32At(b, at) as i64 & 0xFFFFFFFF;
-  let hi = u32At(b, at + 4) as i64 & 0xFFFFFFFF;
-  return lo | hi << 32;
+  return b.loadI64(at);
 }
 
 fn putU16(mut b: Bytes, at: i32, v: i32) {
-  b[at] = v & 0xFF;
-  b[at + 1] = v >> 8 & 0xFF;
+  b.storeU16(at, v as u16);
 }
 
 fn putU32(mut b: Bytes, at: i32, v: i32) {
-  b[at] = v & 0xFF;
-  b[at + 1] = v >> 8 & 0xFF;
-  b[at + 2] = v >> 16 & 0xFF;
-  b[at + 3] = v >> 24 & 0xFF;
+  b.storeI32(at, v);
 }
 
 fn putU64(mut b: Bytes, at: i32, v: i64) {
-  putU32(b, at, (v & 0xFFFFFFFF) as i32);
-  putU32(b, at + 4, (v >> 32 & 0xFFFFFFFF) as i32);
+  b.storeI64(at, v);
 }
 
 fn align8(pos: i64) -> i64 {
@@ -399,11 +415,11 @@ impl TensorCell for f64 {
   }
 
   fn storeLE(v: f64, mut out: Bytes, at: i32) {
-    putU64(out, at, v.toBits());
+    out.storeF64(at, v);
   }
 
   fn loadLE(src: Bytes, at: i32) -> f64 {
-    return f64.fromBits(u64At(src, at));
+    return src.loadF64(at);
   }
 }
 
@@ -417,32 +433,30 @@ impl TensorCell for f32 {
   }
 
   fn storeLE(v: f32, mut out: Bytes, at: i32) {
-    putU32(out, at, v.toBits());
+    out.storeF32(at, v);
   }
 
   fn loadLE(src: Bytes, at: i32) -> f32 {
-    return f32.fromBits(u32At(src, at));
+    return src.loadF32(at);
   }
 }
 
 // ------------------------------------------------------------- f16 row ---
 
 /// The f16 row: the half-precision bit pattern little-endian over two
-/// bytes, one storage slot per cell — the bits are masked to the low 16
-/// before the two bytes go out.
+/// bytes, one storage slot per cell — the wrap cast carries the pattern's
+/// low 16 bits and the typed u16 store writes them whole.
 impl TensorCell for f16 {
   fn zeroSlot() -> f16 {
     return f16.fromF32(0.0);
   }
 
   fn storeLE(v: f16, mut out: Bytes, at: i32) {
-    let bits = v.toBits() & 0xFFFF;
-    out[at] = bits & 0xFF;
-    out[at + 1] = bits >> 8 & 0xFF;
+    out.storeU16(at, v.toBits() as u16);
   }
 
   fn loadLE(src: Bytes, at: i32) -> f16 {
-    return f16.fromBits(u16At(src, at) & 0xFFFF);
+    return f16.fromBits(src.loadU16(at) as i32);
   }
 }
 
@@ -456,13 +470,11 @@ impl TensorCell for bf16 {
   }
 
   fn storeLE(v: bf16, mut out: Bytes, at: i32) {
-    let bits = v.toBits() & 0xFFFF;
-    out[at] = bits & 0xFF;
-    out[at + 1] = bits >> 8 & 0xFF;
+    out.storeU16(at, v.toBits() as u16);
   }
 
   fn loadLE(src: Bytes, at: i32) -> bf16 {
-    return bf16.fromBits(u16At(src, at) & 0xFFFF);
+    return bf16.fromBits(src.loadU16(at) as i32);
   }
 }
 
@@ -512,11 +524,11 @@ impl TensorCell for i64 {
   }
 
   fn storeLE(v: i64, mut out: Bytes, at: i32) {
-    putU64(out, at, v);
+    out.storeI64(at, v);
   }
 
   fn loadLE(src: Bytes, at: i32) -> i64 {
-    return u64At(src, at);
+    return src.loadI64(at);
   }
 }
 
@@ -528,11 +540,11 @@ impl TensorCell for i32 {
   }
 
   fn storeLE(v: i32, mut out: Bytes, at: i32) {
-    putU32(out, at, v);
+    out.storeI32(at, v);
   }
 
   fn loadLE(src: Bytes, at: i32) -> i32 {
-    return u32At(src, at);
+    return src.loadI32(at);
   }
 }
 
@@ -544,17 +556,15 @@ impl TensorCell for i16 {
   }
 
   fn storeLE(v: i16, mut out: Bytes, at: i32) {
-    let w = v as i32 & 0xFFFF;
-    out[at] = w & 0xFF;
-    out[at + 1] = w >> 8 & 0xFF;
+    out.storeI16(at, v);
   }
 
   fn loadLE(src: Bytes, at: i32) -> i16 {
-    return u16At(src, at) as i16;
+    return src.loadI16(at);
   }
 }
 
-/// The i8 row: one byte, the read reinterpreted through the wrap cast,
+/// The i8 row: one byte, the read sign-extended by the typed load,
 /// one storage slot per cell.
 impl TensorCell for i8 {
   fn zeroSlot() -> byte {
@@ -562,11 +572,11 @@ impl TensorCell for i8 {
   }
 
   fn storeLE(v: i8, mut out: Bytes, at: i32) {
-    out[at] = v as i32 & 0xFF;
+    out.storeI8(at, v);
   }
 
   fn loadLE(src: Bytes, at: i32) -> i8 {
-    return (u8At(src, at) & 0xFF) as i8;
+    return src.loadI8(at);
   }
 }
 
@@ -578,11 +588,11 @@ impl TensorCell for u64 {
   }
 
   fn storeLE(v: u64, mut out: Bytes, at: i32) {
-    putU64(out, at, v as i64);
+    out.storeI64(at, v as i64);
   }
 
   fn loadLE(src: Bytes, at: i32) -> u64 {
-    return u64At(src, at) as u64;
+    return src.loadI64(at) as u64;
   }
 }
 
@@ -594,11 +604,11 @@ impl TensorCell for u32 {
   }
 
   fn storeLE(v: u32, mut out: Bytes, at: i32) {
-    putU32(out, at, v as i32);
+    out.storeI32(at, v as i32);
   }
 
   fn loadLE(src: Bytes, at: i32) -> u32 {
-    return u32At(src, at) as u32;
+    return src.loadU32(at);
   }
 }
 
@@ -610,13 +620,11 @@ impl TensorCell for u16 {
   }
 
   fn storeLE(v: u16, mut out: Bytes, at: i32) {
-    let w = v as i32 & 0xFFFF;
-    out[at] = w & 0xFF;
-    out[at + 1] = w >> 8 & 0xFF;
+    out.storeU16(at, v);
   }
 
   fn loadLE(src: Bytes, at: i32) -> u16 {
-    return u16At(src, at) as u16;
+    return src.loadU16(at);
   }
 }
 
@@ -647,15 +655,12 @@ impl TensorCell for complex.Complex128 {
   }
 
   fn storeLE(v: complex.Complex128, mut out: Bytes, at: i32) {
-    putU64(out, at, v.re.toBits());
-    putU64(out, at + 8, v.im.toBits());
+    out.storeF64(at, v.re);
+    out.storeF64(at + 8, v.im);
   }
 
   fn loadLE(src: Bytes, at: i32) -> complex.Complex128 {
-    return complex.Complex128 {
-      re: f64.fromBits(u64At(src, at)),
-      im: f64.fromBits(u64At(src, at + 8)),
-    };
+    return complex.Complex128 { re: src.loadF64(at), im: src.loadF64(at + 8) };
   }
 }
 
@@ -668,15 +673,12 @@ impl TensorCell for complex.Complex64 {
   }
 
   fn storeLE(v: complex.Complex64, mut out: Bytes, at: i32) {
-    putU32(out, at, v.re.toBits());
-    putU32(out, at + 4, v.im.toBits());
+    out.storeF32(at, v.re);
+    out.storeF32(at + 4, v.im);
   }
 
   fn loadLE(src: Bytes, at: i32) -> complex.Complex64 {
-    return complex.Complex64 {
-      re: f32.fromBits(u32At(src, at)),
-      im: f32.fromBits(u32At(src, at + 4)),
-    };
+    return complex.Complex64 { re: src.loadF32(at), im: src.loadF32(at + 4) };
   }
 }
 
@@ -698,7 +700,7 @@ impl TensorCell for bool {
   }
 
   fn loadLE(src: Bytes, at: i32) -> bool {
-    return src[at] as i32 != 0;
+    return src[at] != 0;
   }
 }
 
@@ -743,11 +745,9 @@ fn contiguousHandle[T: TensorCell](
     stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
   };
   let mut acc = 1;
-  let mut w = rank - 1;
-  while w >= 0 {
+  for w in (0..rank).rev() {
     h.stridesInline[w] = acc;
     acc *= shape[w];
-    w -= 1;
   }
   k = 0;
   while k < rank {
@@ -788,16 +788,14 @@ fn appendCellsCore[T: TensorCell](
     let v = T.load(cells, off);
     T.storeLE(v, out, cur);
     cur += T.WIDTH;
-    let mut w = a.rank - 1;
     done = true;
-    while w >= 0 {
+    for w in (0..a.rank).rev() {
       idx[w] += 1;
       if idx[w] < a.shapeInline[w] {
         done = false;
         break;
       }
       idx[w] = 0;
-      w -= 1;
     }
   }
 }
@@ -846,16 +844,14 @@ fn appendAnyCore(a: anyarray.AnyArray, mut out: Bytes, at: i32) {
     }
     copyAnyCell(a.bytes, cell * width, out, cur, width);
     cur += width;
-    let mut w = a.rank - 1;
     done = true;
-    while w >= 0 {
+    for w in (0..a.rank).rev() {
       idx[w] += 1;
       if idx[w] < a.shapeInline[w] {
         done = false;
         break;
       }
       idx[w] = 0;
-      w -= 1;
     }
   }
 }
@@ -867,7 +863,7 @@ fn encodeF32s(xs: Array[f32]) -> Bytes {
   let mut out = Bytes.new(n * 4, 0byte);
   let mut i = 0;
   while i < n {
-    putU32(out, i * 4, xs[i].toBits());
+    out.storeF32(i * 4, xs[i]);
     i += 1;
   }
   return out;
@@ -878,7 +874,7 @@ fn decodeF32s(src: Bytes, at: i32, count: i32) -> Array[f32] {
   let mut out: Array[f32] = Array.new(count, 0.0f32);
   let mut i = 0;
   while i < count {
-    out[i] = f32.fromBits(u32At(src, at + i * 4));
+    out[i] = src.loadF32(at + i * 4);
     i += 1;
   }
   return out;
@@ -1092,7 +1088,7 @@ pub fn addAnyTensor(
   strideCheck(a.rank, a.stridesInline, count)?;
   let payloadLen = count * width;
   if payloadLen < 0 {
-    return Err(TensorsErr.TooLarge(count as i64));
+    return Err(TensorsErr.TooLarge(count));
   }
   let plan = Plan {
     name: name,
@@ -1188,10 +1184,10 @@ pub fn addPackedI4(
 ) -> Result[unit, TensorsErr] {
   let packed = (p.count + 1) / 2;
   if p.bytes.len() != packed {
-    return Err(TensorsErr.PayloadMismatch(packed as i64, p.bytes.len() as i64));
+    return Err(TensorsErr.PayloadMismatch(packed, p.bytes.len()));
   }
   let product = productOf(shape)?;
-  if product != p.count as i64 {
+  if product != p.count {
     return Err(TensorsErr.CountMismatch(product, p.count));
   }
   if p.blockSize < 2 || p.blockSize & 1 == 1 || p.blockSize > p.count {
@@ -1229,10 +1225,10 @@ pub fn addPackedU4(
 ) -> Result[unit, TensorsErr] {
   let packed = (p.count + 1) / 2;
   if p.bytes.len() != packed {
-    return Err(TensorsErr.PayloadMismatch(packed as i64, p.bytes.len() as i64));
+    return Err(TensorsErr.PayloadMismatch(packed, p.bytes.len()));
   }
   let product = productOf(shape)?;
-  if product != p.count as i64 {
+  if product != p.count {
     return Err(TensorsErr.CountMismatch(product, p.count));
   }
   if p.blockSize < 2 || p.blockSize & 1 == 1 || p.blockSize > p.count {
@@ -1273,7 +1269,7 @@ fn productOf(shape: Array[i32]) -> Result[i64, TensorsErr] {
     if n > 2147483647 {
       return Err(TensorsErr.TooLarge(n));
     }
-    n *= d as i64;
+    n *= d;
     k += 1;
   }
   if n > 2147483647 {
@@ -1296,7 +1292,7 @@ fn bodyLenOf(nameBytes: i32, rank: i32) -> i32 {
 pub fn writeSet(mut b: SetBuilder) -> Bytes {
   let n = b.plans.len();
   // Pass 1: the records' sizes and the payload region's start.
-  let mut pos: i64 = HEADER_BYTES as i64;
+  let mut pos: i64 = HEADER_BYTES;
   let mut nameLens: Array[i32] = Array.new();
   let mut bodyLens: Array[i32] = Array.new();
   let mut nameBytes: Array[Bytes] = Array.new();
@@ -1307,7 +1303,7 @@ pub fn writeSet(mut b: SetBuilder) -> Bytes {
     nameLens.push(nb.len());
     bodyLens.push(body);
     nameBytes.push(nb);
-    pos += (REC_FRAME_BYTES + body) as i64;
+    pos += REC_FRAME_BYTES + body;
     k += 1;
   }
   // Pass 2: the payloads' offsets — tensor, scales, zero points, in that
@@ -1320,18 +1316,18 @@ pub fn writeSet(mut b: SetBuilder) -> Bytes {
     let p = b.plans[k];
     let at = align8(pos);
     payloadAt.push(at as i32);
-    pos = at + p.payloadLen as i64;
+    pos = at + p.payloadLen;
     if p.scales.len() > 0 {
       let sAt = align8(pos);
       scaleAt.push(sAt as i32);
-      pos = sAt + p.scales.len() as i64;
+      pos = sAt + p.scales.len();
     } else {
       scaleAt.push(0);
     }
     if p.zeroPoints.len() > 0 {
       let zAt = align8(pos);
       zpAt.push(zAt as i32);
-      pos = zAt + p.zeroPoints.len() as i64;
+      pos = zAt + p.zeroPoints.len();
     } else {
       zpAt.push(0);
     }
@@ -1358,7 +1354,7 @@ pub fn writeSet(mut b: SetBuilder) -> Bytes {
   while k < n {
     let p = b.plans[k];
     out[rp] = REC_TENSOR;
-    putU64(out, rp + 1, bodyLens[k] as i64);
+    putU64(out, rp + 1, bodyLens[k]);
     let mut q = rp + REC_FRAME_BYTES;
     out[q] = p.tag;
     q += 1;
@@ -1381,8 +1377,8 @@ pub fn writeSet(mut b: SetBuilder) -> Bytes {
       j += 1;
     }
     q += 4 * p.shape.len();
-    putU64(out, q, payloadAt[k] as i64);
-    putU64(out, q + 8, p.payloadLen as i64);
+    putU64(out, q, payloadAt[k]);
+    putU64(out, q + 8, p.payloadLen);
     q += 16;
     out[q] = p.scheme;
     q += 1;
@@ -1394,11 +1390,11 @@ pub fn writeSet(mut b: SetBuilder) -> Bytes {
     q += 1;
     out[q] = p.zeroPointTag;
     q += 1;
-    putU64(out, q, scaleAt[k] as i64);
-    putU64(out, q + 8, p.scales.len() as i64);
+    putU64(out, q, scaleAt[k]);
+    putU64(out, q + 8, p.scales.len());
     q += 16;
-    putU64(out, q, zpAt[k] as i64);
-    putU64(out, q + 8, p.zeroPoints.len() as i64);
+    putU64(out, q, zpAt[k]);
+    putU64(out, q + 8, p.zeroPoints.len());
     q += 16;
     putU32(out, q, p.scaleCount);
     q += 4;
@@ -1567,10 +1563,8 @@ fn decodeName(data: Bytes, at: i32, n: i32) -> Result[string, TensorsErr] {
     buf[i] = data[at + i] as i32;
     i += 1;
   }
-  match string.fromBytes(buf) {
-    Some(s) => return Ok(s),
-    None => return Err(TensorsErr.BadName),
-  }
+  let s = string.fromBytes(buf).okOr(TensorsErr.BadName)?;
+  return Ok(s);
 }
 
 // -------------------------------------------------------- validation ----
@@ -1612,7 +1606,7 @@ fn validateCore(data: Bytes) -> Result[unit, TensorsErr] {
   }
   let count = u32At(data, 16);
   if count < 0 {
-    return Err(TensorsErr.TooLarge(count as i64));
+    return Err(TensorsErr.TooLarge(count));
   }
   let mut pos: i32 = HEADER_BYTES;
   let mut k = 0;
@@ -1626,15 +1620,12 @@ fn validateCore(data: Bytes) -> Result[unit, TensorsErr] {
     }
     let recLen = u64At(data, pos + 1);
     let bodyRoom = len - pos - REC_FRAME_BYTES;
-    if recLen < 0 || recLen > bodyRoom as i64 {
-      return Err(TensorsErr.OutOfBounds(FLD_RECORD, recLen, bodyRoom as i64));
+    if recLen < 0 || recLen > bodyRoom {
+      return Err(TensorsErr.OutOfBounds(FLD_RECORD, recLen, bodyRoom));
     }
     let bodyEnd = pos + REC_FRAME_BYTES + recLen as i32;
     if kind == REC_TENSOR {
-      match validateTensorBody(data, pos + REC_FRAME_BYTES, bodyEnd) {
-        Err(e) => return Err(e),
-        Ok(_) => {},
-      }
+      validateTensorBody(data, pos + REC_FRAME_BYTES, bodyEnd)?;
     }
     pos = bodyEnd;
     k += 1;
@@ -1678,7 +1669,7 @@ fn validateTensorBody(data: Bytes, from: i32, end: i32) -> Result[unit, TensorsE
   }
   let count = u32At(data, p);
   if count < 0 {
-    return Err(TensorsErr.TooLarge(count as u32 as i64));
+    return Err(TensorsErr.TooLarge(count as u32));
   }
   p += 4;
   if p + 4 * rank > end {
@@ -1689,15 +1680,15 @@ fn validateTensorBody(data: Bytes, from: i32, end: i32) -> Result[unit, TensorsE
   while k < rank {
     let d = u32At(data, p + k * 4);
     if d < 0 {
-      return Err(TensorsErr.TooLarge(d as i64));
+      return Err(TensorsErr.TooLarge(d));
     }
     if product > 2147483647 {
       return Err(TensorsErr.CountMismatch(product, count));
     }
-    product *= d as i64;
+    product *= d;
     k += 1;
   }
-  if product != count as i64 {
+  if product != count {
     return Err(TensorsErr.CountMismatch(product, count));
   }
   p += 4 * rank;
@@ -1705,12 +1696,12 @@ fn validateTensorBody(data: Bytes, from: i32, end: i32) -> Result[unit, TensorsE
     return Err(TensorsErr.Truncated(FLD_PAYLOAD));
   }
   let off = u64At(data, p);
-  if off < 0 || off > len as i64 {
-    return Err(TensorsErr.OutOfBounds(FLD_PAYLOAD, off, len as i64));
+  if off < 0 || off > len {
+    return Err(TensorsErr.OutOfBounds(FLD_PAYLOAD, off, len));
   }
   let plen = u64At(data, p + 8);
-  if plen < 0 || plen > len as i64 - off {
-    return Err(TensorsErr.OutOfBounds(FLD_PAYLOAD, off + plen, len as i64));
+  if plen < 0 || plen > len - off {
+    return Err(TensorsErr.OutOfBounds(FLD_PAYLOAD, off + plen, len));
   }
   p += 16;
   if p + QUANT_BYTES > end {
@@ -1741,7 +1732,7 @@ fn validateTensorBody(data: Bytes, from: i32, end: i32) -> Result[unit, TensorsE
   }
   if scheme == SCHEME_NONE {
     if scaleTag != TAG_ABSENT || zpTag != TAG_ABSENT || sLen != 0 || zLen != 0 || sCount != 0 {
-      return Err(TensorsErr.PayloadMismatch(FLD_SCALE as i64, sLen));
+      return Err(TensorsErr.PayloadMismatch(FLD_SCALE, sLen));
     }
     // The dense payload law: the payload carries exactly the element
     // count times the row's cell width — a length that disagrees is the
@@ -1751,47 +1742,47 @@ fn validateTensorBody(data: Bytes, from: i32, end: i32) -> Result[unit, TensorsE
     }
   } else {
     if scaleTag == TAG_ABSENT {
-      return Err(TensorsErr.PayloadMismatch(FLD_SCALE as i64, -1));
+      return Err(TensorsErr.PayloadMismatch(FLD_SCALE, -1));
     }
     if sCount < 0 {
-      return Err(TensorsErr.TooLarge(sCount as i64));
+      return Err(TensorsErr.TooLarge(sCount));
     }
     if sLen != sCount as i64 * 4 {
       return Err(TensorsErr.PayloadMismatch(sCount as i64 * 4, sLen));
     }
-    if sOff < 0 || sOff > len as i64 {
-      return Err(TensorsErr.OutOfBounds(FLD_SCALE, sOff, len as i64));
+    if sOff < 0 || sOff > len {
+      return Err(TensorsErr.OutOfBounds(FLD_SCALE, sOff, len));
     }
-    if sLen > len as i64 - sOff {
-      return Err(TensorsErr.OutOfBounds(FLD_SCALE, sOff + sLen, len as i64));
+    if sLen > len - sOff {
+      return Err(TensorsErr.OutOfBounds(FLD_SCALE, sOff + sLen, len));
     }
     if zpTag != TAG_ABSENT {
       if zLen != sCount as i64 * 4 {
         return Err(TensorsErr.PayloadMismatch(sCount as i64 * 4, zLen));
       }
-      if zOff < 0 || zOff > len as i64 {
-        return Err(TensorsErr.OutOfBounds(FLD_ZERO_POINT, zOff, len as i64));
+      if zOff < 0 || zOff > len {
+        return Err(TensorsErr.OutOfBounds(FLD_ZERO_POINT, zOff, len));
       }
-      if zLen > len as i64 - zOff {
-        return Err(TensorsErr.OutOfBounds(FLD_ZERO_POINT, zOff + zLen, len as i64));
+      if zLen > len - zOff {
+        return Err(TensorsErr.OutOfBounds(FLD_ZERO_POINT, zOff + zLen, len));
       }
     }
   }
   if scheme == SCHEME_PER_CHANNEL {
     if axis < 0 || rank > 0 && axis >= rank {
-      return Err(TensorsErr.PayloadMismatch(FLD_AXIS as i64, axis as i64));
+      return Err(TensorsErr.PayloadMismatch(FLD_AXIS, axis));
     }
   }
   if scheme == SCHEME_PACKED_I4 || scheme == SCHEME_PACKED_U4 {
     if blockSize < 2 || blockSize & 1 == 1 || blockSize > count {
       return Err(TensorsErr.BadBlock(blockSize));
     }
-    if plen != ((count + 1) / 2) as i64 {
-      return Err(TensorsErr.PayloadMismatch(((count + 1) / 2) as i64, plen));
+    if plen != (count + 1) / 2 {
+      return Err(TensorsErr.PayloadMismatch((count + 1) / 2, plen));
     }
     let blocks = (count + blockSize - 1) / blockSize;
     if sCount != blocks {
-      return Err(TensorsErr.PayloadMismatch(blocks as i64, sCount as i64));
+      return Err(TensorsErr.PayloadMismatch(blocks, sCount));
     }
   }
   return Ok(());
