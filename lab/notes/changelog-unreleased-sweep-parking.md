@@ -346,3 +346,81 @@ stayed out, and why:
   byte ceiling regen with these entries at the cut's step 6; this sweep
   runs the census and doc-drift gates only and leaves the site regen to
   the cut.
+
+## The seventh sweep — the landings after the sixth sweep's merge
+
+The sweep read the tip's log from the sixth sweep's merge through the
+current tip and re-judged every landing against its own merge commit.
+The range carries the debug-face cure, the coverage fills with their
+continuations, the adoption-debt re-verification, the compile-time A/B
+harness, and the ready-cut note walks. Landed as entries: the debugger's
+two filed step-site classes (Fixed — one entry, the law the filed
+findings proposed covering both), and the editor's outline and
+workspace-symbol extern cures (Fixed — one entry over the shared symbol
+walks). What stayed out, and why:
+
+- **The scalar complex surface pins (the coverage-fill merge).** The
+  entire `Complex64` row's 95 checks beside `Complex128`'s, the operator
+  left-operand refusals' byte-exact E0207 rows for the f64-times-complex
+  and f32-times-complex shapes nothing had driven, the borrowing slice
+  doors' 23 trap-record assertions over the six raise paths, and
+  `std/test`'s `ulpDiff64` grid over a helper with zero callers tree-wide
+  — tests over surfaces that already shipped and are already described:
+  the std/complex Added entry carries the scalar face, the std/trap
+  Added entry carries the trap records, and every refusal the pins hold
+  byte-exact was already byte-exact. The standing class: tests are not
+  reader-facing.
+
+- **The std/complex ordering header's re-voice (the ordering-law
+  merge).** The header's refusal claim was the lie and the behavior
+  stands: `<` on the complex rows never refused — the compiler
+  synthesizes the structural walk over `(re, im)` for every value struct
+  whose members order, exactly as the spec spells, so the real parts
+  decide and the imaginary parts break a real tie — making this a
+  docs-truth fix with no behavior change, and the changelog documents
+  behavior changes: no entry. The lie did not stop at the header: the
+  std/complex Added bullet had copied the same claim (`<` refuses as it
+  does for every unordered type), so the bullet re-voices to the
+  structural ordering law in this sweep's commit rather than an entry
+  (the fourth and sixth sweeps' census-cure precedent — the artifact's
+  own text must state the truth even where no entry moves). The four
+  rows and nine export assertions riding the merge are pins over the
+  standing behavior, red against the old header voice then green.
+
+- **The refusal and editor-edge pins (the coverage-gaps merge).** The
+  CLI manifest unknown-key laws' exact stderr and exit classes in both
+  voices, the formatter's doc runs below the item level riding their
+  member's canonical line with the never-lose-a-comment trips untouched,
+  the interpolation's verbatim-interior law, the LSP hover answering
+  null inside comments and completion past the document end answering
+  the static fallback, and the outline's extern-fn/const/trait shapes'
+  first assertions — all pins over already-correct behavior; every
+  answer they hold was the answer before they were written. The one
+  live omission the merge's survey recorded (the extern class/type
+  outline) rode to its own cure and enters above.
+
+- **The adoption debts' re-verification (the adoption merge).** The
+  dogfood audit's remaining debts closed on re-verification: most cured
+  themselves since the audit rode the December waves, and the rest
+  re-spell library internals to the language's current forms (the
+  for-index sites, the `okOr` ladder) with no behavior change; the
+  byte-identity corpus rows that moved are fixture bookkeeping riding
+  the re-take wave. No reader-visible surface.
+
+- **The compile-time A/B harness (the compiletime-ab landing).** The lab
+  harness's 702 lines (gate, interleaved rounds, min-of-rounds
+  estimator, face join, record writer), its `--loaded-window` override
+  forcing past only the load-shaped gate refusals (the wall pins' own
+  force-flag precedent spelled for the harness), and the committed
+  margin record (the whole-corpus 1.238x advisory read over the joined
+  legacy-oracle face) — lab tooling and a record; no rho surface
+  changes.
+
+- **The ready-cut note walks (the survey commit and its re-walk).**
+  `lab/notes/ready-cut-remaining.md` written against the docs-redesign
+  playbook and re-walked fresh off the tree — planning prose over work
+  already entered or parked; the walls-ledger coverage red it records is
+  a finding for the cut's driver, not a tip cure.
+
+- **The queue still in flight.** The census cure and the numeric-cures
+  second wave ride their own lanes and are the eighth sweep's range.
