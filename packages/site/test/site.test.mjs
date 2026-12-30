@@ -1052,10 +1052,14 @@ describe("built website", () => {
     // showcase joined the gallery as one more single-file ?code= arrival:
     // unique 674 → 675, and the undo-journal showcase one more still:
     // unique 675 → 676. The fft-spectrum showcase joined the gallery as one
-    // more single-file ?code= arrival: unique 676 → 677.
-    assert.equal(stdPayloads, 108, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 677, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 111, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // more single-file ?code= arrival: unique 676 → 677. The tensors module
+    // joined the libs: its page's one door (a file module's own ?std=
+    // arrival) moves the ?std= doors 108 → 109 (44 std units + 65
+    // importable library modules), the unique sweep 677 → 678 and the
+    // multi-file arrivals 111 → 112.
+    assert.equal(stdPayloads, 109, "one ?std= arrival per shipped std unit and importable library module");
+    assert.equal(whereOf.size, 678, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 112, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
   it("carries no work-log or status-diary sections", () => {
@@ -3164,7 +3168,9 @@ describe("built website", () => {
     // 73 → 76 (linalg's page beside ndarray's numeric and anyarray),
     // then re-measures 76 → 72 once the retired ndarray faces' pages
     // leave the sources — a fresh build only routes the seven-module set,
-    // so the five faces' chunks stopped emitting with them.
+    // so the five faces' chunks stopped emitting with them — and the
+    // tensors package's page adoption moves it 72 → 73 (the tensors
+    // module's own reference chunk, measures 31.22).
     const libChunks = new Map();
     let libChunkTotal = 0;
     for (const name of readdirSync(assets)) {
@@ -3174,7 +3180,7 @@ describe("built website", () => {
       libChunks.set(match[1], kb);
       libChunkTotal += kb;
     }
-    assert.equal(libChunks.size, 72, "every library module carries its own route chunk");
+    assert.equal(libChunks.size, 73, "every library module carries its own route chunk");
     assert.ok(
       // Measures 1402.72 with numeric and anyarray's chunks in.
       libChunkTotal < 2900,
