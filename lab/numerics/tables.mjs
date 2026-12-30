@@ -275,7 +275,7 @@ export function renderPackage(contract, record, spec) {
         const measured = Object.keys(src.sizes ?? {}).length > 0;
         const why = src.pendingArms
           ?? (measured
-            ? "the range-parallel arms carry no design-record ratio floor (section 20 holds the thresholds and the bit-for-bit equality law instead) — the serial / copy-free / copying readings ride the row's sizes block"
+            ? "the range-parallel arms carry no design-record ratio floor (section 20 holds the thresholds and the bit-for-bit equality requirement instead) — the serial / copy-free / copying readings ride the row's sizes block"
             : (src.pendingTake ?? "the row's arms have not landed"));
         lines.push(`- \`${id}\` — ${measured ? "no promise floor" : "pending"}: ${why}`);
       }

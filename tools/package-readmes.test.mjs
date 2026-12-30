@@ -809,8 +809,10 @@ describe("@play-rho/lsp README", () => {
   });
 
   it("'this installs the rho-lsp executable': the bin entry exists in dist", () => {
-    assert.equal(manifest.bin["rho-lsp"], "./dist/src/server.js");
-    assert.ok(existsSync(join(ROOT, "packages/lsp/dist/src/server.js")), "the bin target is built");
+    assert.equal(manifest.bin["rho-lsp"], "./dist/src/bin.js");
+    assert.ok(existsSync(join(ROOT, "packages/lsp/dist/src/bin.js")), "the bin target is built");
+    assert.equal(manifest.bin["rho-dap"], "./dist/src/debug/bin.js");
+    assert.ok(existsSync(join(ROOT, "packages/lsp/dist/src/debug/bin.js")), "the dap bin target is built");
   });
 
   it("the runtime dependencies are exactly the compiler, the CLI and the shared resolver, as the prose claims", () => {
