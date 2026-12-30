@@ -490,6 +490,11 @@ export function workspaceSymbolsOf(doc: AnalysisDoc, query: string): WorkspaceSy
       case "ExternDecl":
         add(0, item.name, SymbolKind.Function, item.nameSpan);
         break;
+      case "ExternTypeDecl":
+        // The opaque host surfaces answer like the outline's entries do:
+        // the class form the Class kind, the bare type form Interface.
+        add(0, item.name, item.isClass ? SymbolKind.Class : SymbolKind.Interface, item.nameSpan);
+        break;
       case "ConstDecl":
         add(0, item.name, SymbolKind.Constant, item.nameSpan);
         break;
@@ -538,6 +543,15 @@ export function workspaceSymbolsOf(doc: AnalysisDoc, query: string): WorkspaceSy
           case "FnDecl":
           case "ExternDecl":
             add(moduleIndex, display(item.name), SymbolKind.Function, toLocal(item.nameSpan), module.name);
+            break;
+          case "ExternTypeDecl":
+            add(
+              moduleIndex,
+              display(item.name),
+              item.isClass ? SymbolKind.Class : SymbolKind.Interface,
+              toLocal(item.nameSpan),
+              module.name,
+            );
             break;
           case "StructDecl": {
             const structName = display(item.name);

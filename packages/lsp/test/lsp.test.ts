@@ -33,6 +33,7 @@ import {
   type PrepareRenameResult,
   type PublishDiagnosticsParams,
   type WorkspaceEdit,
+  type WorkspaceSymbolInfo,
 } from "../src/handlers.js";
 import {
   ContentLengthParser,
@@ -1335,6 +1336,79 @@ describe("LSP documentSymbol", () => {
       ],
       "the outline follows source order across the extern type and the fn",
     );
+  });
+});
+
+describe("LSP workspace symbol over the opaque host surfaces", () => {
+  it("answers an open document's extern class and type, and an imported module's extern class through the project tables", () => {
+    const h = createHarness();
+    const source = [
+      'extern "env" fn host(n: i32) -> i32;',
+      'extern "env" class Dom {',
+      "  new(w: i32);",
+      "  fn size(self) -> i32;",
+      "}",
+      'extern "ns" type W;',
+      "",
+      "fn f() -> i32 {",
+      "  0",
+      "}",
+    ].join("\n");
+    const uri = "file:///workspace/ws-extras.rho";
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri, languageId: "rho", version: 1, text: source },
+    });
+
+    // The gap this cures: the workspace answer listed the extern fn and
+    // the fn while the class and the bare type stayed out of it.
+    const doms = h.request("workspace/symbol", { query: "Dom" })
+      .result as WorkspaceSymbolInfo[];
+    const dom = doms.find((s) => s.name === "Dom");
+    assert.ok(dom !== undefined, JSON.stringify(doms.map((s) => s.name)));
+    assert.equal(dom.kind, SymbolKind.Class);
+    assert.equal(dom.location.uri, uri);
+    assert.equal(dom.location.range.start.line, 1, "the range sits on the class's name line");
+    assert.equal(dom.location.range.start.character, 19, "the range sits on the class's name");
+
+    const wis = h.request("workspace/symbol", { query: "W" })
+      .result as WorkspaceSymbolInfo[];
+    const w = wis.find((s) => s.name === "W");
+    assert.ok(w !== undefined, JSON.stringify(wis.map((s) => s.name)));
+    assert.equal(w.kind, SymbolKind.Interface);
+    assert.equal(w.location.uri, uri);
+
+    // The extern fn keeps its Function entry beside them.
+    const hosts = h.request("workspace/symbol", { query: "host" })
+      .result as WorkspaceSymbolInfo[];
+    assert.ok(
+      hosts.some((s) => s.name === "host" && s.kind === SymbolKind.Function),
+      JSON.stringify(hosts.map((s) => [s.name, s.kind])),
+    );
+
+    // An imported module's extern class answers through the project walk,
+    // located in the declaring file like every imported symbol.
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-ws-extern-"));
+    try {
+      writeFileSync(
+        join(dir, "vec.rho"),
+        'extern "env" class Card {\n  new(id: i32);\n  fn size(self) -> i32;\n}\n',
+      );
+      const main = 'import "vec";\n\nfn main() -> i32 {\n  0\n}\n';
+      const mainUri = pathToFileURL(join(dir, "main.rho")).href;
+      writeFileSync(join(dir, "main.rho"), main);
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri: mainUri, languageId: "rho", version: 1, text: main },
+      });
+      const cards = h.request("workspace/symbol", { query: "Card" })
+        .result as WorkspaceSymbolInfo[];
+      const card = cards.find((s) => s.name === "Card");
+      assert.ok(card !== undefined, JSON.stringify(cards.map((s) => s.name)));
+      assert.equal(card.kind, SymbolKind.Class);
+      assert.equal(card.location.uri, pathToFileURL(join(dir, "vec.rho")).href);
+      assert.equal(card.location.range.start.line, 0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
