@@ -506,6 +506,11 @@ class BodyMapper {
 
   private readonly paramSubst: Map<number, number>;
 
+  /** The callee slot's mapped caller slot, once the locals were appended. */
+  mappedSlotOf(calleeSlot: number): number | undefined {
+    return this.map.get(calleeSlot);
+  }
+
   constructor(
     callee: IrFunc,
     locals: IrLocal[],
@@ -583,7 +588,12 @@ class BodyMapper {
         argIndex++;
         continue;
       }
-      if (borrowPlan?.positions.has(position) === true) {
+      // A borrowedRecv parameter binds as a read unconditionally — the
+      // call site's own ABI says the argument enters borrowed (no dup at
+      // the site, no frame-end release in the mapped frame), a law older
+      // than and independent of the borrowed-binding plan. The plan's
+      // positions (the facts-vouched plain-heap arguments) ride beside it.
+      if (param.borrowedRecv === true || borrowPlan?.positions.has(position) === true) {
         bindings.push({
           k: "loadLocal",
           dst: this.map.get(param.index)!,
@@ -1032,6 +1042,17 @@ function borrowedBindingPlan(
   ctx: RewriteCtx,
 ): BorrowPlan | undefined {
   if (!ctx.borrowBindings) return undefined;
+  // The stale-face guard gates the FACTS-driven positions only (a function
+  // this iteration already rewrote keeps owned facts bindings — its cached
+  // summaries could name the pre-splice shape). The borrowedRecv ABI
+  // binding is NOT a facts decision and never rides the plan: the call
+  // site's own ABI says the argument enters as a read, so paramBindings
+  // emits the borrowed load for it unconditionally. (The plan once keyed
+  // the ABI binding too — and the mutated guard then stripped it, splicing
+  // a borrowRecv site's argument as an OWNED storeLocal whose region
+  // frame-end release killed the object the caller still holds: the
+  // use-after-free the differential sweep caught on tests/examples/
+  // logsum.test.rho@size as a runtime memory-access trap.)
   if (ctx.mutated.has(callee.name)) return undefined;
   const plan: BorrowPlan = { positions: new Set(), sources: new Map(), deletions: [] };
   let argIndex = 0;
@@ -1040,11 +1061,9 @@ function borrowedBindingPlan(
     if (param.wasm === "none") continue;
     const arg = call.args[argIndex]!;
     argIndex++;
-    if (param.borrowedRecv === true) {
-      plan.positions.add(position);
-      plan.sources.set(position, arg);
-      continue;
-    }
+    // The borrowedRecv parameters bind through the ABI law in paramBindings
+    // (unconditionally, master's shape — no fold, no read-alias rename).
+    if (param.borrowedRecv === true) continue;
     if (param.heap !== true) continue;
     if (caller.locals[arg]?.heap !== true) continue;
     if (!borrowScanAllows(callee, param.index, ctx)) continue;
@@ -1195,7 +1214,18 @@ function buildSiteBody(
   const plan =
     site !== undefined && ctx !== undefined ? borrowedBindingPlan(caller, call, callee, site, ctx) : undefined;
   const bindings = mapper.paramBindings(call, callee, plan);
-  const body = remapBorrowedReadTemps(mapper.mapList(callee.body), bindings, plan);
+  // The read-alias rename scopes to the PLAN's mapped slots: a
+  // borrowedRecv parameter's borrowed binding rides the ABI law (master's
+  // shape — the mapped body reads the slot and rc-insert never drops it),
+  // so its reads stay reads of the slot.
+  const planSlots = new Set<number>();
+  if (plan !== undefined) {
+    for (const p of plan.positions) {
+      const mapped = mapper.mappedSlotOf(callee.params[p]!.index);
+      if (mapped !== undefined) planSlots.add(mapped);
+    }
+  }
+  const body = remapBorrowedReadTemps(mapper.mapList(callee.body), bindings, planSlots);
 
   const pre: IrInstr[] = [];
   if (carrier !== undefined) {
@@ -1557,15 +1587,17 @@ function regionBorrowMention(instr: IrInstr, paramSlot: number): boolean {
 function remapBorrowedReadTemps(
   body: IrInstr[],
   bindings: IrInstr[],
-  plan: BorrowPlan | undefined,
+  planSlots: Set<number>,
 ): IrInstr[] {
-  if (plan === undefined || plan.positions.size === 0) return body;
+  if (planSlots.size === 0) return body;
   // The mapped parameter slot -> the plan's source, read off the bindings
-  // the mapper just emitted (each borrowed binding's dst IS the mapped
-  // slot; its src is the plan's — possibly temp-folded — source).
+  // the mapper just emitted (each plan-admitted borrowed binding's dst IS
+  // the mapped slot; its src is the plan's — possibly temp-folded —
+  // source). The ABI's borrowedRecv bindings carry no plan source and
+  // stay out of the map: their reads keep reading the slot.
   const slotToSource = new Map<number, number>();
   for (const b of bindings) {
-    if (b.k === "loadLocal" && b.borrow === true) slotToSource.set(b.dst, b.src);
+    if (b.k === "loadLocal" && b.borrow === true && planSlots.has(b.dst)) slotToSource.set(b.dst, b.src);
   }
   if (slotToSource.size === 0) return body;
   const stack: IrInstr[][] = [body];
