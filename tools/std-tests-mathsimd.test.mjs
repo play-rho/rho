@@ -311,6 +311,12 @@ function checkRef32(gotBits, refText, bound, where) {
 
 // The per-function sweep: every committed row through both arms in one
 // driver; identity is exact, accuracy rides the manifest's contract.
+// The identity assert below is BIT-exact on NaN rows deliberately — a
+// NaN answer whose payload or SIGN differs from the scalar's is a real
+// drift (CI run 52662106852, x86_64 node 26: the atan2 lane answered
+// +0x7FF8000000000000 where the scalar's fresh `0.0 / 0.0` answered the
+// x86 indefinite -0xFFF8000000000000), so relaxing this to a NaN-class
+// check would hide the whole class.
 async function sweepFunction(manifest, fn, dir = FIXTURES) {
   const rows64 = readTable(dir, `${fn}_f64.txt`);
   const rows32 = readTable(dir, `${fn}_f32.txt`);

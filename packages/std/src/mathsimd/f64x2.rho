@@ -932,9 +932,15 @@ pub fn acosF64x2(x: F64x2) -> F64x2 {
 // --------------------------------------------------------------- atan2 --
 
 /// Per-lane atan2 — the scalar atan2: the full quadrant table, the
-/// hi-words ratio bucket, the x == 1 fold into atan. The nan rows answer
-/// the GENERATED nan (`0.0 / 0.0`, the scalar's own first branch), never
-/// the propagated input payload — see the comment at the return.
+/// hi-words ratio bucket, the x == 1 fold into atan. A NaN in either
+/// argument answers the scalar's own spelled `0.0 / 0.0` — a FRESH
+/// division, never a computed lane value: the scalar's first case
+/// generates a new NaN, so a lane answer riding the input NaN's bits
+/// (or any computed NaN's) drifts from it wherever the engine signs a
+/// generated NaN differently from a propagated one (CI run 52662106852,
+/// x86_64 node 26: the lane's computed NaN answered +0x7FF8000000000000
+/// while the scalar's fresh `0.0 / 0.0` answered the x86 indefinite
+/// -0xFFF8000000000000, and the committed nan row reds the sweep).
 #[cfg(simd)]
 pub fn atan2F64x2(y: F64x2, x: F64x2) -> F64x2 {
   let nanMask = maskOr(x.ne(x), y.ne(y));
@@ -1001,18 +1007,7 @@ pub fn atan2F64x2(y: F64x2, x: F64x2) -> F64x2 {
   core = xZeroAns.select(core, xZero);
   core = yZeroAns.select(core, yZero);
   core = atanPath.select(core, xIsOne);
-  // The nan rows answer the GENERATED nan — `0.0 / 0.0`, exactly the
-  // scalar atan2's own spell (math.rho's first branch) — never the
-  // propagated input payload. The fold pass refuses non-finite results,
-  // so both spells stay runtime divisions whose quiet-nan payload is the
-  // executing engine's indefinite answer, and the two spells disagree on
-  // the bits wherever an engine generates and propagates differently
-  // (x86 answers 0/0 with the negative indefinite while a propagated
-  // input keeps the positive canonical payload — every hosted-x86 run of
-  // the committed-tables sweep red here before this carried the scalar's
-  // spell). pow's lane arm selects the same splat for the same reason,
-  // and atan2F32x4 inherits the answer through the promote/demote seam.
-  F64x2.splat(0.0 / 0.0).select(gen.select(core, nanMask), nanMask)
+  F64x2.splat(0.0 / 0.0).select(core, nanMask)
 }
 
 // ------------------------------------------------- hyperbolic and new --
