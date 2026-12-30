@@ -424,3 +424,104 @@ walks). What stayed out, and why:
 
 - **The queue still in flight.** The census cure and the numeric-cures
   second wave ride their own lanes and are the eighth sweep's range.
+
+## The eighth sweep — the landings after the seventh sweep's merge
+
+The sweep read the tip's log from the seventh sweep's merge through the
+current tip and re-judged every landing against its own merge commit. The
+range carries the numeric cures' second wave (three measured commits under
+one merge), the census cure, and three direct commits the lead landed on
+master — one of them (the pass-header voice commit) reached master just
+before the seventh sweep's merge and stood unjudged there, so it is judged
+here for the range's completeness. Landed as entries:
+
+- **The compound-index bounds windows** — folded into the entered
+  "More loops compile without their per-element bounds checks" entry
+  rather than standing as a fourth widening row: the entry is the bounds
+  pass's window surface and the third sweep already folds several
+  widenings into it (the zip tie, the mirrored descending window, the
+  non-zero seed), so the compound shape rides the same list. The fold
+  carries the fold's own obligation: the entry's refusal clause named the
+  stride-composed index among the shapes that keep their checks, and the
+  compound cure elides exactly that shape when the index word rides a
+  loop-invariant base beside the bare induction, so the clause re-voices
+  (the stride that multiplies the loop's own induction keeps its checks
+  by the step law; the base invariance, the constant base and the
+  two-axis flat window keep theirs) and the entry gains its first
+  measured face over `lab/results/numcure-compound-bounds.json` (the
+  gemm scalar arms 2.11–2.21x V8 / 3.29–3.38x wasmtime, the f64 parity
+  rows flipping 1.3034→0.5908 and 1.3137→0.6017 under the 1.10 bar — the
+  merge message's figures, which the record's ratio fields carry).
+
+- **The branch-join window** (Changed) — the rc-insert borrowed-receiver
+  selection pricing through a value-selection branch, the clamp-shaped
+  index assignment's per-element dup and ABI release leaving the pack
+  walk, the honest refusals pinned, and `lab/results/numcure-pack-sandwich.json`'s
+  row verbatim (packInto scalar 3.0628→0.4790 ms V8, 222.808→28.071 ms
+  wasmtime, parity 2.9416→0.4600). Its own row because the surface is
+  new: no entered entry describes the borrowed-receiver selection's
+  control-flow law.
+
+- **The f64 gemm re-land** (Changed) — the a-panel pair form and the
+  scalar row-window re-spell, bit-identical, with
+  `lab/results/numcure-gemm.json`'s floors verbatim (matmulInto-f64
+  2.4172→3.1028 V8 / 3.6052→6.2957 wasmtime, matmul-f64 2.0966→2.8624 /
+  3.6192→5.8903) and the scalar re-spell's honest cost named (0.93x
+  V8 / 0.77x wasmtime of its own prior wall). Its own row because the
+  library surface is distinct from the compiler cure that set up its
+  collision: the compound-index bounds cure made the honest scalar twin
+  fast, the acceleration floor fell under its bar, and the pair form
+  restores the headroom — the entry states that sequence so the two rows
+  read together.
+
+- **The census cure** (Fixed) — the match trap tail's residual zero store
+  converting again. The entry states the face honestly: the recorded
+  faces (grain-filter's and the ndarray test twin's `answerOf__f64`)
+  rode the pipeline's MIR-treatment fallback and their programs compiled
+  and ran throughout — the compile never refused — so the claim the entry
+  makes is the census-zero law restored (the spec's stated law: the
+  substrate refuses nothing), the passes riding the shapes again with
+  every emitted module byte-identical and the latent E0900 the
+  frame-kill carried named. Judged against the sixth sweep's
+  residue-legalization parking (the flip's own bails-to-converted move
+  took no entry because byte moves and verdict classes were the standing
+  standard): this cure enters anyway because the break was live on the
+  shipping tip — the bail-census pins red on the tip's converter, the
+  census harness reading 32465/2 on the pre-cure tree, the spec law
+  violated on master — where the legalization's refusal faces existed
+  only on the adoption tree, never on the tip.
+
+What stayed out, and why — the three direct commits:
+
+- **The pass-header voice commit.** The bounds, vectorizer, strength,
+  unroll, constprop, lcg and hoist steps' headers and the pipeline
+  comments drop their "since the flip" era narration — the exclusivity
+  each names is the standing law, and the pass-table generator reads the
+  headers, so the regenerated page carries the same voice. Prose only,
+  no behavior change: the same class the third sweep parked as the voice
+  waves, judged here because the seventh sweep's range closed before it
+  was read.
+
+- **The tools-batch budget re-name.** The root suite's tools-batch
+  process budget re-names to 24576 MiB on the elastic class's third
+  assertion, with the three readings cited in the AGENTS law's own line
+  per the re-name-with-its-measurement-cited precedent. Repo harness
+  bookkeeping — the runner's contract is unchanged and no rho surface
+  moves.
+
+- **The pre-batch read's two faces.** The gemm re-spell's formatter
+  canonicalization moves layout only (the token stream and the emitted
+  bits identical, the gemm gates green on the formatted source) —
+  bookkeeping over the gemm surface the Changed entry carries; and the
+  three numeric-cures records take their walls-ledger rows in the
+  ab-eras pattern — records bookkeeping over the same entered cures.
+
+- **The byte-identity fixture's re-take, still owned by the numeric
+  wave.** The compound-index and branch-join cures moved the corpus
+  bytes for the grain-filter and undo-journal rows at all three opt
+  levels and the cures' own commits name the re-take as the wave's debt;
+  it has not landed on the tip yet (the fixture still holds the
+  pre-cure hashes as of this sweep's read). Fixture bookkeeping over
+  entered cures — no entry — but the debt stands recorded here because
+  the sweep's read found the row red on the tip, and the owning wave or
+  the cut's driver takes it before the batch runs green again.
