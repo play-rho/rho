@@ -1149,8 +1149,26 @@ class RcInserter {
           if (instr.callee === recvSrc || instr.args.includes(recvSrc) || instr.dst === recvSrc) return -1;
           continue;
         }
+        if (instr.k === "if") {
+          // The branch-join window: a value-selection branch between the
+          // read and the call — the clamp chain an index assignment's RHS
+          // lowers to (`dst[i] = if v < 0 { 0 } else ...`, the pack walk's
+          // per-element shape) — sits wholly outside the temp's life when
+          // the arms never name the receiver temp and never write, consume
+          // or escape with the receiver local. The borrowed selection then
+          // prices through the join exactly as the flat stretch did: the
+          // rewrite re-points the call's receiver and the arms were never
+          // its business. An arm the law cannot price keeps the dup.
+          if (
+            instrMentions(instr, recvTmp) ||
+            !this.borrowArmTransparent(instr.then, recvTmp, recvSrc) ||
+            !this.borrowArmTransparent(instr.else, recvTmp, recvSrc)
+          ) {
+            return -1;
+          }
+          continue;
+        }
         if (
-          instr.k === "if" ||
           instr.k === "while" ||
           instr.k === "switch" ||
           instr.k === "return" ||
@@ -1180,6 +1198,62 @@ class RcInserter {
     };
     const hit = scan(instrs, from + 1, limit);
     return hit >= 0 ? hit : -1;
+  }
+
+  /**
+   * One branch arm of the branch-join window: whether the borrowed-receiver
+   * selection can price through it. The arm must hold no mention of the
+   * receiver temp (the temp's only ride is the outer call's receiver
+   * position), no write or consumption of the receiver local, and no
+   * escape — the same invalidation the flat scan prices per instruction,
+   * carried through nested `if` joins and `blockScope` groupings. A loop or
+   * switch inside refuses (the window's flat law); a refusing arm keeps the
+   * dup — the conservative direction costs traffic, never soundness.
+   */
+  private borrowArmTransparent(list: IrInstr[], recvTmp: number, recvSrc: number): boolean {
+    const armOk = (instrs: IrInstr[]): boolean => {
+      for (const ins of instrs) {
+        if (ins.k === "if") {
+          if (instrMentions(ins, recvTmp)) return false;
+          if (!armOk(ins.then) || !armOk(ins.else)) return false;
+          continue;
+        }
+        if (ins.k === "blockScope") {
+          // The region's own leaveBlock is its structural terminator, not an
+          // escape — the same reading the flat scan's blockScope case states;
+          // the walk descends the body minus that terminator.
+          const last = ins.body[ins.body.length - 1];
+          const bodyEnd = last !== undefined && last.k === "leaveBlock" ? ins.body.length - 1 : ins.body.length;
+          if (!armOk(ins.body.slice(0, bodyEnd))) return false;
+          continue;
+        }
+        if (ins.k === "call") {
+          if (instrMentions(ins, recvTmp)) return false;
+          if (ins.dst === recvSrc) return false;
+          if (ins.args.some((arg, idx) => !(ins.borrowRecv === true && idx === 0) && arg === recvSrc)) return false;
+          continue;
+        }
+        if (ins.k === "callIndirect") {
+          if (instrMentions(ins, recvTmp)) return false;
+          if (ins.callee === recvSrc || ins.args.includes(recvSrc) || ins.dst === recvSrc) return false;
+          continue;
+        }
+        if (
+          ins.k === "while" ||
+          ins.k === "switch" ||
+          ins.k === "return" ||
+          ins.k === "brk" ||
+          ins.k === "continue" ||
+          ins.k === "leaveBlock"
+        ) {
+          return false;
+        }
+        if (instrMentions(ins, recvTmp)) return false;
+        if (!instrBorrowsOnly(ins, recvSrc) && instrMentions(ins, recvSrc)) return false;
+      }
+      return true;
+    };
+    return armOk(list);
   }
 
   /**

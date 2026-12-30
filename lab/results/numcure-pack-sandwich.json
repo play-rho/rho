@@ -1,0 +1,129 @@
+{
+ "schema": "rho-numcure/1",
+ "record": "numcure2-ab",
+ "date": "2026-12-30",
+ "machine": "localhost arm64 Apple M4 Pro 12 cores",
+ "loadAverageAtStart": "1.63 1.81 2.37",
+ "baselines": {
+  "oldCompiler": "/tmp/bce-oldtree",
+  "newCompiler": "this tree's packages/compiler/dist",
+  "wasmtime": {
+   "version": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)",
+   "flags": "wasmtime run (the census's clocked protocol)"
+  }
+ },
+ "method": "lab/numcure2-ab.mjs — the compiler cures' A/B: the same census row drivers, arms, rep counts (from the committed census record) and interleaved rotated rounds ride TWO compilers in one load window (the --old-compiler tree's dist beside this tree's dist), min estimator, the checksum and leak laws over every arm; one calibration reading rides before each round (the burst named, the min estimator the claim)",
+ "oldTree": "/tmp/bce-oldtree",
+ "rows": {
+  "kernels/bytes.packInto-byte": {
+   "shape": "n=4096",
+   "v8": {
+    "reps": 400,
+    "checksum": "ck=399360",
+    "minMs": {
+     "off-kernels": 0.0972,
+     "on-kernels": 0.1,
+     "off-scalar": 3.0628,
+     "on-scalar": 0.479,
+     "off-plain": 3.4222,
+     "on-plain": 0.4751,
+     "js": 1.0412
+    },
+    "rounds": [
+     {
+      "ms": {
+       "off-kernels": 0.23149999999998272,
+       "on-kernels": 0.1997920000000022,
+       "off-scalar": 4.057457999999997,
+       "on-scalar": 0.5888340000000198,
+       "off-plain": 3.981292000000053,
+       "on-plain": 0.4751250000000482,
+       "js": 1.245916999999963
+      },
+      "calibration": {
+       "ratio": 0.943604250000007,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 0.20208400000001348,
+       "off-scalar": 3.0628330000000688,
+       "on-scalar": 0.5221659999999702,
+       "off-plain": 4.167667000000051,
+       "on-plain": 0.494083000000046,
+       "off-kernels": 0.10245800000006966,
+       "js": 1.2963330000000042
+      },
+      "calibration": {
+       "ratio": 0.9171771249999949,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "off-scalar": 4.073707999999897,
+       "on-scalar": 0.4790420000000495,
+       "off-plain": 3.4222499999999627,
+       "on-plain": 0.49058400000001257,
+       "off-kernels": 0.09724999999991724,
+       "on-kernels": 0.10000000000002274,
+       "js": 1.0412079999999833
+      },
+      "calibration": {
+       "ratio": 0.9422605000000033,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "checksum": "ck=399360",
+    "minMs": {
+     "off-kernels": 2.732,
+     "on-kernels": 2.547,
+     "off-scalar": 222.808,
+     "on-scalar": 28.071
+    },
+    "rounds": [
+     {
+      "ms": {
+       "off-kernels": 2.732125,
+       "on-kernels": 2.547,
+       "off-scalar": 222.807792,
+       "on-scalar": 28.438791
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 2.673375,
+       "off-scalar": 224.278625,
+       "on-scalar": 28.070625,
+       "off-kernels": 2.852
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "v8": {
+     "acceleration_off": 31.5103,
+     "acceleration_on": 4.79,
+     "kernelsSpeedup": 0.972,
+     "scalarSpeedup": 6.3942,
+     "parity_off": 2.9416,
+     "parity_on": 0.46,
+     "wrapper_off": 0.895,
+     "wrapper_on": 1.0082
+    },
+    "wasmtime": {
+     "acceleration_off": 81.5549,
+     "acceleration_on": 11.0212,
+     "kernelsSpeedup": 1.0726,
+     "scalarSpeedup": 7.9373
+    }
+   },
+   "sizeKeyNamed": "n=4096"
+  }
+ }
+}
