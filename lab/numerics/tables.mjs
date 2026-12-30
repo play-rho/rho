@@ -22,8 +22,16 @@
  * storage-conversion fraction, the Rust-wasm band) met or stated as a
  * miss with their measured numbers. Every cell carries the bar beside the
  * reading; an unmet floor appears as measured, beside its floor, with
- * the compiler gaps the census filed against it; an area the record
- * measures no rows for states exactly that instead of claiming anything.
+ * the compiler gaps the census filed against it; a reading whose ratio is
+ * non-positive (a broken arm measurement — a ratio of durations cannot be
+ * non-positive while both times are) renders as an invalid reading with
+ * its raw value, never as a bare negative "speedup"; a row measured at
+ * more than one bulk size renders one line per size — no promise floor a
+ * census measured is dropped from its table, and each line's verdict
+ * names that size's own misses; an area the record
+ * measures no rows for states exactly that instead of claiming anything,
+ * and the engine-absence note renders only when the record's floors
+ * actually carry no wasmtime readings.
  *
  *   node lab/numerics/tables.mjs              # regenerate into the READMEs
  *   node lab/numerics/tables.mjs --check      # the drift guard: exit 1 on drift
@@ -113,36 +121,70 @@ function fmtRatio(v) {
   return v >= 10 ? v.toFixed(1) : v >= 1 ? v.toFixed(2) : v.toFixed(3);
 }
 
-/** One floor reading cell: `0.047x holds` or `1.658x miss (wrapper-chain)`. */
-function cellOf(floors, floor, engine) {
+/** The reading's ratio as text: the speedup figure for a positive ratio,
+ * an explicitly invalid reading for a non-positive one. A ratio of
+ * durations cannot be non-positive while both times are, so a non-positive
+ * reading is a broken arm measurement — the renderer names it invalid with
+ * its raw value beside the verdict instead of printing a bare negative
+ * "speedup" a reader would misread (as slower or as faster). Exported
+ * for the drift guard's per-reading presence pin. */
+export function ratioText(f) {
+  return f.ratio > 0 ? `${fmtRatio(f.ratio)}x` : `invalid (ratio ${f.ratio})`;
+}
+
+/** One floor reading cell: `0.047x holds` or `1.658x miss (wrapper-chain)`.
+ * The floor keys are `floor:engine:sizeKey`; when a size is named the
+ * search scopes to that size's readings — a multi-size row (the FFT row
+ * rides two point counts) must not let the first matching key stand in
+ * for the size's own reading. Exported for the drift guard's
+ * per-reading presence pin. */
+export function cellOf(floors, floor, engine, size) {
   const key = Object.keys(floors).find((k) => {
-    const [f, e] = k.split(":");
-    return f === floor && (engine === undefined || e === engine);
+    const [f, e, s] = k.split(":");
+    return (
+      f === floor &&
+      (engine === undefined || e === engine) &&
+      (size === undefined || s === size)
+    );
   });
   if (key === undefined) return "no reading";
   const f = floors[key];
   const gaps = f.gaps?.length ? ` (${f.gaps.join(", ")})` : "";
-  return `${fmtRatio(f.ratio)}x ${f.verdict}${gaps}`;
+  return `${ratioText(f)} ${f.verdict}${gaps}`;
 }
 
 /** The other floors' cell: every non-promise, non-headline reading the
- * row carries, bar beside number, join named where the reading rode one. */
-function otherFloorsCell(floors) {
+ * row carries at the line's size, each engine named (the mixedFraction
+ * and storageConversion floors ride both engines — two bare numbers
+ * would leave the reader guessing which is which), bar beside number,
+ * join named where the reading rode one. */
+function otherFloorsCell(floors, size) {
   const parts = [];
   for (const [key, f] of Object.entries(floors)) {
     if (f.floor === "parity" || f.floor === "acceleration" || f.floor === "memoryBound") continue;
+    if (size !== undefined && (f.sizeKey ?? "n=4096") !== size) continue;
     const join = f.joinBase !== undefined ? ` via ${f.joinBase.split("@")[0]}` : "";
-    parts.push(`${f.floor}: ${fmtRatio(f.ratio)}x/${f.value} ${f.verdict}${join}`);
+    const engine = f.engine !== undefined ? ` ${f.engine}` : "";
+    parts.push(`${f.floor}${engine}: ${ratioText(f)}/${f.value} ${f.verdict}${join}`);
   }
   return parts.length > 0 ? parts.join("; ") : "n/a";
 }
 
-function verdictCell(row) {
-  if (row.verdict === "promise-holds") return "promise rows met";
-  const missed = Object.values(row.floors)
+/** The verdict cell for one size's line: the size's own promise floors
+ * judged, never the row's cross-size summary — a second size's miss must
+ * not ride a line whose readings all hold, and a holding size must not
+ * borrow another size's miss. A size carrying no promise floor states
+ * that instead of claiming the rows met. */
+function verdictCell(row, size) {
+  const atSize = Object.values(row.floors).filter(
+    (f) => size === undefined || (f.sizeKey ?? "n=4096") === size,
+  );
+  const missed = atSize
     .filter((f) => f.promise && f.verdict === "miss")
-    .map((f) => `${f.floor} ${fmtRatio(f.ratio)}x`);
-  return `promise miss (${missed.join(", ")})`;
+    .map((f) => `${f.floor} ${ratioText(f)}`);
+  if (missed.length > 0) return `promise miss (${missed.join(", ")})`;
+  if (!atSize.some((f) => f.promise)) return "no promise floor at this size";
+  return "promise rows met";
 }
 
 function moduleTable(module, rows) {
@@ -152,22 +194,28 @@ function moduleTable(module, rows) {
   lines.push("| row | bulk size | features=[] vs JS TypedArray (V8; bar <= 1.10x) | accelerated vs its SIMD-off twin / the memory-copy bar (every engine measured) | other floors (worked to, reported; bar/reading) | verdict |");
   lines.push("| --- | --- | --- | --- | --- | --- |");
   for (const [id, row] of rows) {
-    const firstV8 = Object.values(row.floors).find((f) => f.engine === "v8");
-    const size = firstV8?.sizeKey ?? "n=4096";
-    const gainFloor = Object.keys(row.floors).some((k) => row.floors[k].floor === "memoryBound")
-      ? "memoryBound"
-      : "acceleration";
-    // The gain column renders every engine the record carries a reading
-    // for (parity stays the V8 leg alone — its JS twin rides the JS
-    // host's rounds, so the wasmtime leg carries no parity reading by
-    // the schema's scope law).
-    const engines = [...new Set(Object.values(row.floors).filter((f) => f.floor === gainFloor).map((f) => f.engine))];
-    const gainCell = engines.length > 0
-      ? engines.map((e) => `${e} ${cellOf(row.floors, gainFloor, e)}`).join("; ")
-      : "no reading";
-    lines.push(
-      `| ${id} | ${size} | ${cellOf(row.floors, "parity", "v8")} | ${gainCell} | ${otherFloorsCell(row.floors)} | ${verdictCell(row)} |`,
-    );
+    // One line per measured size: a row measured at more than one bulk
+    // shape renders every size's readings, so no promise floor a census
+    // measured is dropped from its table — the previous single-line
+    // spelling let the first matching key stand for the whole row and
+    // the other sizes' readings survived only inside the verdict cell,
+    // detached from their floors.
+    const sizes = [...new Set(Object.values(row.floors).map((f) => f.sizeKey ?? "n=4096"))];
+    for (const size of sizes.length > 0 ? sizes : [undefined]) {
+      const atSize = size === undefined ? [] : Object.values(row.floors).filter((f) => (f.sizeKey ?? "n=4096") === size);
+      const gainFloor = atSize.some((f) => f.floor === "memoryBound") ? "memoryBound" : "acceleration";
+      // The gain column renders every engine the record carries a reading
+      // for at this size (parity stays the V8 leg alone — its JS twin rides the JS
+      // host's rounds, so the wasmtime leg carries no parity reading by
+      // the schema's scope law).
+      const engines = [...new Set(atSize.filter((f) => f.floor === gainFloor).map((f) => f.engine))];
+      const gainCell = engines.length > 0
+        ? engines.map((e) => `${e} ${cellOf(row.floors, gainFloor, e, size)}`).join("; ")
+        : "no reading";
+      lines.push(
+        `| ${id} | ${size ?? "n=4096"} | ${cellOf(row.floors, "parity", "v8", size)} | ${gainCell} | ${otherFloorsCell(row.floors, size)} | ${verdictCell(row, size)} |`,
+      );
+    }
   }
   lines.push("");
   return lines;
@@ -183,8 +231,13 @@ export function renderPackage(contract, record, spec) {
   lines.push(
     `Generated by \`lab/numerics/tables.mjs\` from \`lab/results/numerics-census.json\` — the record's own header carries the measurement's date, machine, method and baselines (the compiler build, the JS engine, wasmtime and the Rust toolchain where a leg ran); never hand-edited, the drift guard regenerates and compares. Ratios are the claims — the arms ride the same process and the same rounds, so a uniformly slower machine moves both sides alike; absolute walls are provisional under their load and stay in the record. The promise floors — scalar parity at most 1.10x of the JS TypedArray twin of the same work, and an accelerated row at least 2.5x over its own SIMD-off twin or, for the memory-bound band, within 1.5x of the memory copy — hold the cut (\`spec/internals/numeric-surface.md\`, section 18); the other floors are worked to and reported, and an unmet floor appears here as measured, beside its bar, with the compiler gaps the census filed against it. \`features=[]\` is the SIMD-off scalar build.`,
   );
+  // The absence question reads the floors' own engine values (the same
+  // property the gain column's per-engine rendering reads) — the floor
+  // keys carry a trailing size segment (`floor:engine:sizeKey`), so a key
+  // suffix test never matches and the absence line would render even
+  // while the tables above it carry wasmtime readings.
   const wtReadings = Object.values(contract.table).some((row) =>
-    Object.keys(row.floors).some((k) => k.endsWith(":wasmtime")),
+    Object.values(row.floors).some((f) => f.engine === "wasmtime"),
   );
   if (!wtReadings) {
     const reason = record.baselines?.wasmtime?.reason ?? "the wasmtime leg did not ride this take";

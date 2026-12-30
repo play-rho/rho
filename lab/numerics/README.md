@@ -364,7 +364,13 @@ dense-array paths (and the dense-linear-algebra, ndarray-FFT and
 threads areas as stated absences until their rows land),
 `@rho-libs/tensors`' read/write area and `@play-rho/std`'s math area
 the same way. Every cell carries the reading beside its bar; an unmet
-floor appears as measured; an area the record measures no rows for
-states exactly that. `--check` is the drift guard
+floor appears as measured; a row measured at several bulk sizes renders
+one line per size, so no reading a census measured drops from its
+table; a reading whose ratio is non-positive (a broken arm measurement)
+renders as an invalid reading with its raw value, never as a bare
+negative "speedup"; the other floors' cells name the engine each
+reading rode; an area the record measures no rows for states exactly
+that, and the engine-absence note renders only when the record's floors
+carry no wasmtime readings. `--check` is the drift guard
 (`tools/readme-tables.test.mjs` pins it); the root README gains no
 performance section.
