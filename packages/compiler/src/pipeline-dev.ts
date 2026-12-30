@@ -295,10 +295,14 @@ export function checkIrShape(module: IrModule): string | undefined {
 
 /**
  * The control-flow rewriters' extra shape check: the base invariants, plus
- * the loop-completeness law — every loop's condition survived the rewrite
- * with at least one instruction (its comparison). A loop rewrite that
- * dropped a condition would still walk (the base check sees lists), so the
- * completeness law is the one that names it.
+ * the loop-completeness law — every loop's condition survived the rewrite:
+ * either at least one condition instruction (its comparison) or the
+ * structured-SSA spelling, whose condition rides the carried header param
+ * (`cond` names a declared local — the entry edge stores it and the loop
+ * tail recomputes it, so the empty list is the legal shape the substrate
+ * spells after the conversion dissolves the cond-list computation). A loop
+ * rewrite that dropped a condition would still walk (the base check sees
+ * lists), so the completeness law is the one that names it.
  */
 export function checkControlShape(module: IrModule): string | undefined {
   const base = checkIrShape(module);
@@ -310,7 +314,10 @@ export function checkControlShape(module: IrModule): string | undefined {
       for (let i = 0; i < instrs.length; i++) {
         const instr = instrs[i]!;
         if (instr.k === "while") {
-          if (instr.condInstrs.length === 0) {
+          if (
+            instr.condInstrs.length === 0 &&
+            !(instr.cond >= 0 && instr.cond < fn.locals.length)
+          ) {
             return fail(fn.name, `${where}[${i}]`, "the loop's condition is empty — a control-flow rewrite dropped it");
           }
           const sub = visit(instr.condInstrs, `${where}[${i}].cond`) ?? visit(instr.body, `${where}[${i}].body`);
