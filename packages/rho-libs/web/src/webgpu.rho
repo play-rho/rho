@@ -791,10 +791,8 @@ fn adapterString(dev: Dev, field: i32) -> Result[string, WgpuErr] {
     return Err(fail(dev.h, 0 - n));
   }
   let mut out = Bytes.new(n, 0);
-  let mut i = 0;
-  while i < n {
+  for i in 0..n {
     out.set(i, scratch.get(i));
-    i += 1;
   }
   match string.fromBytes(out) {
     None => Err(fail(dev.h, 5)),

@@ -253,15 +253,6 @@ export interface ProjectOptions {
    */
   elementGetBorrowOpt?: boolean;
   /**
-   * Internal switch for the counting law's compound condition (default on):
-   * a `while` whose condition is `counter < end && REST` — the filter, take
-   * and search spellings, std/iter's terminals among them — matches the
-   * counting proof when the REST is a pure scalar spine (bounds.ts). Test
-   * code and the lab A/B harness pass false to keep those loops' per-element
-   * checks, so both sides of the record ride one compiler.
-   */
-  boundsCompoundOpt?: boolean;
-  /**
    * Internal switch for the bounds pass's one-time loop prelude (default
    * on): the pre-loop min-length chain that proves a parameter-bounded
    * loop's element windows and renames its per-element checks away
@@ -3104,11 +3095,11 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
     }
     return g;
   };
-  /** The target names one attribute run's `cfg(target(…))` selections spell. */
+  /** The target names one attribute run's `cfg(target(…))` selections spell — the names the parser accepted only (a refused name's refusal is the one diagnostic; the arm never arms a coverage group). */
   const targetArmsOf = (attrs: ImportDecl["attributes"]): string[] => {
     const out: string[] = [];
     for (const attr of attrs ?? []) {
-      if (attr.attr === "cfg" && attr.isTarget === true && !out.includes(attr.name)) out.push(attr.name);
+      if (attr.attr === "cfg" && attr.isTarget === true && attr.refused !== true && !out.includes(attr.name)) out.push(attr.name);
     }
     return out;
   };
@@ -3125,6 +3116,10 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
     const unmetContractNames: string[] = [];
     for (const attr of info.ast.attributes ?? []) {
       if (attr.attr !== "requires") continue;
+      // A name the parser refused (its E0100 is the one diagnostic) never
+      // re-judges here: the contract gate answers only for names the
+      // vocabulary accepted and this build actually lacks.
+      if (attr.refused === true) continue;
       if (!state.features.includes(attr.name)) {
         errorAt(
           state.diagnostics,

@@ -184,10 +184,7 @@ pub fn quantI8[T: protocol.Dtype](
   let n = qCellsT[T](xs)?;
   let mut out: Array[byte] = Array.new(n, 0byte);
   {
-    match quantI8Into[T](out[0..n], xs, scale) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    quantI8Into[T](out[0..n], xs, scale)?;
   }
   return Ok(out);
 }
@@ -252,10 +249,7 @@ pub fn dequantI8(q: Slice[byte], scale: f32) -> Result[Array[f32], vector.KerErr
   let n = q.len();
   let mut out: Array[f32] = Array.new(n, 0.0);
   {
-    match dequantI8Into(out[0..n], q, scale) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    dequantI8Into(out[0..n], q, scale)?;
   }
   return Ok(out);
 }
@@ -333,10 +327,7 @@ pub fn quantU8[T: protocol.Dtype](
   let n = qCellsT[T](xs)?;
   let mut out: Array[byte] = Array.new(n, 0byte);
   {
-    match quantU8Into[T](out[0..n], xs, scale, zeroPoint) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    quantU8Into[T](out[0..n], xs, scale, zeroPoint)?;
   }
   return Ok(out);
 }
@@ -405,10 +396,7 @@ pub fn dequantU8(q: Slice[byte], scale: f32, zeroPoint: byte) -> Result[Array[f3
   let n = q.len();
   let mut out: Array[f32] = Array.new(n, 0.0);
   {
-    match dequantU8Into(out[0..n], q, scale, zeroPoint) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    dequantU8Into(out[0..n], q, scale, zeroPoint)?;
   }
   return Ok(out);
 }
@@ -644,10 +632,7 @@ pub fn quantF8e4m3[T: protocol.Dtype](xs: Slice[T.Store]) -> Result[Array[byte],
   let n = qCellsT[T](xs)?;
   let mut out: Array[byte] = Array.new(n, 0byte);
   {
-    match quantF8e4m3Into[T](out[0..n], xs) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    quantF8e4m3Into[T](out[0..n], xs)?;
   }
   return Ok(out);
 }
@@ -709,10 +694,7 @@ pub fn quantF8e5m2[T: protocol.Dtype](xs: Slice[T.Store]) -> Result[Array[byte],
   let n = qCellsT[T](xs)?;
   let mut out: Array[byte] = Array.new(n, 0byte);
   {
-    match quantF8e5m2Into[T](out[0..n], xs) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    quantF8e5m2Into[T](out[0..n], xs)?;
   }
   return Ok(out);
 }
@@ -770,10 +752,7 @@ pub fn dequantF8e4m3(q: Slice[byte]) -> Result[Array[f32], vector.KerErr] {
   let n = q.len();
   let mut out: Array[f32] = Array.new(n, 0.0);
   {
-    match dequantF8e4m3Into(out[0..n], q) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    dequantF8e4m3Into(out[0..n], q)?;
   }
   return Ok(out);
 }
@@ -831,10 +810,7 @@ pub fn dequantF8e5m2(q: Slice[byte]) -> Result[Array[f32], vector.KerErr] {
   let n = q.len();
   let mut out: Array[f32] = Array.new(n, 0.0);
   {
-    match dequantF8e5m2Into(out[0..n], q) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    dequantF8e5m2Into(out[0..n], q)?;
   }
   return Ok(out);
 }
@@ -1085,10 +1061,7 @@ pub fn packI4Symmetric[T: protocol.Dtype](
   let packed = (count + 1) / 2;
   let mut out: Array[byte] = Array.new(packed, 0byte);
   {
-    match packI4SymmetricInto[T](out[0..packed], xs, scales[0..blocks], blockSize) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    packI4SymmetricInto[T](out[0..packed], xs, scales[0..blocks], blockSize)?;
   }
   return Ok(out);
 }
@@ -1197,10 +1170,7 @@ pub fn packU4Symmetric[T: protocol.Dtype](
   let packed = (count + 1) / 2;
   let mut out: Array[byte] = Array.new(packed, 0byte);
   {
-    match packU4SymmetricInto[T](out[0..packed], xs, scales[0..blocks], blockSize) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    packU4SymmetricInto[T](out[0..packed], xs, scales[0..blocks], blockSize)?;
   }
   return Ok(out);
 }
@@ -1316,16 +1286,7 @@ pub fn packI4Asym[T: protocol.Dtype](
   let packed = (count + 1) / 2;
   let mut out: Array[byte] = Array.new(packed, 0byte);
   {
-    match packI4AsymInto[T](
-      out[0..packed],
-      xs,
-      scales[0..blocks],
-      zeroPoints[0..blocks],
-      blockSize,
-    ) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    packI4AsymInto[T](out[0..packed], xs, scales[0..blocks], zeroPoints[0..blocks], blockSize)?;
   }
   return Ok(out);
 }
@@ -1417,10 +1378,7 @@ pub fn dequantI4Symmetric(
   let mut out: Array[f32] = Array.new(if count > 0 { count } else { 0 }, 0.0);
   let n = if count > 0 { count } else { 0 };
   {
-    match dequantI4SymmetricInto(out[0..n], q, scales, count, blockSize) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    dequantI4SymmetricInto(out[0..n], q, scales, count, blockSize)?;
   }
   return Ok(out);
 }
@@ -1502,10 +1460,7 @@ pub fn dequantU4Symmetric(
   let mut out: Array[f32] = Array.new(if count > 0 { count } else { 0 }, 0.0);
   let n = if count > 0 { count } else { 0 };
   {
-    match dequantU4SymmetricInto(out[0..n], q, scales, count, blockSize) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    dequantU4SymmetricInto(out[0..n], q, scales, count, blockSize)?;
   }
   return Ok(out);
 }
@@ -1591,10 +1546,7 @@ pub fn dequantI4Asym(
   let mut out: Array[f32] = Array.new(if count > 0 { count } else { 0 }, 0.0);
   let n = if count > 0 { count } else { 0 };
   {
-    match dequantI4AsymInto(out[0..n], q, scales, zeroPoints, count, blockSize) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    dequantI4AsymInto(out[0..n], q, scales, zeroPoints, count, blockSize)?;
   }
   return Ok(out);
 }

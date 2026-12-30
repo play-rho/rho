@@ -1204,8 +1204,7 @@ describe("bounds: the counting law's compound condition", () => {
   // digit-classifier spellings. The substrate's proofs do not yet read the
   // compound spine: the whole loop refuses and every read keeps its check
   // (the compound-conditions class of the named residue,
-  // spec/internals/optimization-ir.md's capability accounting). The switch
-  // below keeps its A/B spelling for the day the residue lifts.
+  // spec/internals/optimization-ir.md's capability accounting).
 
   it("a search loop's condition read keeps its check (while i < n && a.get(i) != t)", () => {
     const result = compile(
@@ -1371,31 +1370,7 @@ describe("bounds: the counting law's compound condition", () => {
     assert.ok(callsOf(probeFn).includes("rho_array_get_b"), "the probe's own site keeps its check");
   });
 
-  it("the switch off keeps the compound loop's checks (the A/B off-build law)", () => {
-    const result = compile(
-      `fn find(a: Array[i32], t: i32) -> i32 {
-        let n = a.len();
-        let mut i = 0;
-        while i < n && a.get(i) != t {
-          i += 1;
-        }
-        i
-      }
-      fn main() -> i32 {
-        let mut a: Array[i32] = Array.new();
-        a.push(4);
-        find(a, 4)
-      }`,
-      { boundsCompoundOpt: false },
-    );
-    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(
-      !allCalls(result.ir!).some((n) => n.includes("get_unchecked")),
-      "with the switch off the compound loop keeps its checks",
-    );
-  });
-
-  it("the elided search answers exactly what the checked spelling answers", async () => {
+  it("the compound search answers exactly what the checked spelling answers", async () => {
     const source = `fn find(a: Array[i32], t: i32) -> i32 {
       let n = a.len();
       let mut i = 0;
@@ -1423,7 +1398,7 @@ describe("bounds: the counting law's compound condition", () => {
     (instance.exports["main"] as () => unknown)();
     const live = (instance.exports["__rho_live_objects"] as () => number)();
     assert.equal(live, 0, "no live objects after main");
-    assert.equal(printed.trim(), "at=2 missing=3", "the elided search's answers are the checked spelling's");
+    assert.equal(printed.trim(), "at=2 missing=3", "the compound search's answers are the checked spelling's");
   });
 });
 

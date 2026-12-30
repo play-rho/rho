@@ -492,6 +492,75 @@ describe("oir-vec: the refusals name their reasons", () => {
     assert.equal(rem.reason, "body shape");
   });
 
+  it("the checked-slice guard chain fires through the check group", () => {
+    // The legalized slice spelling keeps each access's bounds check
+    // inline — one guard `if` per access, exit arm the runtime trap,
+    // fall-through the next block. The chain is one straight-line body
+    // with guard side-exits: the walk names it, plans the access calls,
+    // marks the guard computations as plumbing, and the windows ride the
+    // range conjuncts (the original loop, guards included, moves whole
+    // into the tail).
+    const rem = remarkFor(
+      remarksOf(
+        `fn vcopy(mut dst: Array[f64], src: Array[f64]) -> unit {
+  let n = src.len();
+  let mut v = dst[0..n];
+  let mut i = 0;
+  while i < n { v[i] = src[i] * 2.0; i += 1; }
+}
+fn main() -> i32 {
+  let d: Array[f64] = Array.new(64, 0.0);
+  vcopy(d, Array.new(64, 1.5));
+  print(d.get(3));
+  0
+}`,
+        OIR,
+      ),
+      "vcopy",
+    );
+    assert.equal(rem.vectorized, true);
+    assert.equal(rem.width, 2);
+    assert.equal(rem.shape, "map");
+  });
+
+  it("a guard-chain body of three views fires (the view phases state their distances)", () => {
+    // Two DISTINCT views in one body may overlap at different starts —
+    // but each view site's phase is its own start word, so every
+    // (write, op) pair across the views states the start difference as
+    // its distance: one runtime alignment conjunct in the main
+    // condition, computed once in the prelude off the view words. The
+    // per-view range conjuncts (`i + step <= len(V)`) keep every
+    // executed window inside its own view; the original loop (guards
+    // included) answers the rest. This is the kernels' Slice-carried
+    // core shape (`z[i] = a[i] + b[i]` over three slice parameters).
+    const rem = remarkFor(
+      remarksOf(
+        `fn vcore(mut dst: Slice[f64], src: Slice[f64], src2: Slice[f64]) -> unit {
+  let mut dv = dst[0..16];
+  let sv = src[0..16];
+  let tv = src2[0..16];
+  let n = dv.len();
+  let mut i = 0;
+  while i < n { dv[i] = sv[i] + tv[i]; i += 1; }
+}
+fn main() -> i32 {
+  let d: Array[f64] = Array.new(64, 0.0);
+  let s: Array[f64] = Array.new(64, 1.5);
+  let t: Array[f64] = Array.new(64, 2.5);
+  vcore(d[0..64], s[0..64], t[0..64]);
+  print(d.get(3));
+  0
+}`,
+        OIR,
+      ),
+      "vcore",
+    );
+    assert.equal(rem.vectorized, true);
+    assert.equal(rem.width, 2);
+    assert.equal(rem.family, "f64x2 f64x2_add");
+    assert.equal(rem.shape, "map");
+  });
+
   it("a call in the body the window vocabulary cannot spell refuses with unsupported call", () => {
     // `print` is the runtime's own extern — never inlined, never
     // length-preserving: the body scan names it.
@@ -786,5 +855,147 @@ describe("oir-vec: the unroll slots", () => {
     assert.ok(lcg >= 0 && vec >= 0 && unroll >= 0, `all three growth steps resolve: ${names.join(", ")}`);
     assert.ok(lcg < vec, "the LCG rewrite precedes the vectorizer (the growth window's first rewrite)");
     assert.ok(vec < unroll, "the counting unroll follows the vectorizer — a candidate loop must still step +1 when the counting law reads it");
+  });
+});
+
+// -- the view phases: the multi-view shapes answer the scalar twins -------
+
+describe("oir-vec: the view phases answer the scalar twins", () => {
+  const SIZES = [1, 2, 3, 4, 5, 7, 15, 16, 17, 31, 33, 63, 64, 65, 127, 129, 255, 257];
+
+  /** The three-view map (the kernels' Slice-carried core shape), both
+   * builds compiled and run; the printed lines must agree byte for byte
+   * (the identity law: the widened walk and the scalar twin answer the
+   * same bytes, load-independent). */
+  const map3Lines = async (n: number, opts?: Parameters<typeof compile>[1]): Promise<string> => {
+    const lines = await runMain(
+      `fn core(mut z: Slice[f64], a: Slice[f64], b: Slice[f64]) -> i32 {
+  let mut zv = z[0..${n}];
+  let av = a[0..${n}];
+  let bv = b[0..${n}];
+  let n = zv.len();
+  let mut i = 0;
+  while i < n { zv[i] = av[i] + bv[i]; i += 1; }
+  0
+}
+fn main() -> i32 {
+  let mut z: Array[f64] = Array.new(${n}, 0.0);
+  let a: Array[f64] = Array.new(${n}, 1.25);
+  let b: Array[f64] = Array.new(${n}, 2.5);
+  core(z[0..${n}], a[0..${n}], b[0..${n}]);
+  let mut acc: f64 = 0.0;
+  let mut j = 0;
+  while j < ${n} { acc += z.get(j); j += 1; }
+  println("sum=\${acc}");
+  0
+}`,
+      opts,
+    );
+    return lines.filter((l) => l.startsWith("sum=")).join("\n");
+  };
+
+  it("the f64 three-view map answers the scalar twin at every sweep size", async () => {
+    const on = await map3Lines(64);
+    assert.equal(on, "sum=240.0", "the map answers 64 * 3.75");
+    for (const n of SIZES) {
+      const onN = await map3Lines(n);
+      const offN = await map3Lines(n, { build: { features: [] } });
+      assert.equal(onN, offN, `n=${n}: the widened walk answers the scalar twin's bytes`);
+    }
+  });
+
+  it("the i32 three-view map (width 4) answers the scalar twin at every sweep size", async () => {
+    const coreOf = (n: number) => `fn core(mut z: Slice[i32], a: Slice[i32], b: Slice[i32]) -> i32 {
+  let mut zv = z[0..${n}];
+  let av = a[0..${n}];
+  let bv = b[0..${n}];
+  let n = zv.len();
+  let mut i = 0;
+  while i < n { zv[i] = av[i] * bv[i] + 3; i += 1; }
+  0
+}
+fn main() -> i32 {
+  let mut z: Array[i32] = Array.new(${n}, 0);
+  let a: Array[i32] = Array.new(${n}, 5);
+  let b: Array[i32] = Array.new(${n}, 7);
+  core(z[0..${n}], a[0..${n}], b[0..${n}]);
+  let mut acc: i64 = 0;
+  let mut j = 0;
+  while j < ${n} { acc += z.get(j) as i64; j += 1; }
+  println("sum=\${acc}");
+  0
+}`;
+    const rem = remarkFor(remarksOf(coreOf(64)), "core");
+    assert.equal(rem.vectorized, true);
+    assert.equal(rem.width, 4);
+    for (const n of SIZES) {
+      const onN = (await runMain(coreOf(n))).join("\n");
+      const offN = (await runMain(coreOf(n), { build: { features: [] } })).join("\n");
+      assert.equal(onN, offN, `n=${n}: the widened walk answers the scalar twin's bytes`);
+    }
+  });
+
+  it("the multi-view reduce accumulates the scalar order at every sweep size", async () => {
+    const coreOf = (n: number) => `fn core(a: Slice[f64], b: Slice[f64]) -> f64 {
+  let av = a[0..${n}];
+  let bv = b[0..${n}];
+  let n = av.len();
+  let mut i = 0;
+  let mut total = 0.0;
+  while i < n { total += av[i] + bv[i]; i += 1; }
+  total
+}
+fn main() -> i32 {
+  let a: Array[f64] = Array.new(${n}, 1.5);
+  let b: Array[f64] = Array.new(${n}, 2.25);
+  let ra = a[0..${n}];
+  let rb = b[0..${n}];
+  println("t=\${core(ra, rb)}");
+  0
+}`;
+    const rem = remarkFor(remarksOf(coreOf(64)), "core");
+    assert.equal(rem.vectorized, true);
+    assert.equal(rem.shape, "reduce");
+    for (const n of SIZES) {
+      const onN = (await runMain(coreOf(n))).join("\n");
+      const offN = (await runMain(coreOf(n), { build: { features: [] } })).join("\n");
+      assert.equal(onN, offN, `n=${n}: the lane-exact reduce answers the scalar twin's bytes`);
+    }
+  });
+
+  it("the aliased windows answer the scalar twin at every start pair (aligned rides the conjunct, misaligned rides the tail)", async () => {
+    // One root view re-sliced at two starts: the write and read windows
+    // overlap at runtime. The alignment conjunct (the start difference
+    // mod step) admits the aligned pairs into the main loop and hands
+    // the misaligned pairs whole to the tail — both answers are the
+    // scalar's own bytes, and both builds agree at every pair.
+    const coreOf = (n: number, wlo: number, rlo: number, len: number) => `fn core(mut dst: Slice[f64], src: Slice[f64]) -> i32 {
+  let mut wv = dst[0..${len}];
+  let rv = src[0..${len}];
+  let n = wv.len();
+  let mut i = 0;
+  while i < n { wv[i] = rv[i] * 2.0; i += 1; }
+  0
+}
+fn main() -> i32 {
+  let mut z: Array[f64] = Array.new(${n}, 0.0);
+  let mut j = 0;
+  while j < ${n} { z.set(j, (j % 7) as f64 + 1.0); j += 1; }
+  let root = z[0..${n}];
+  core(root[${wlo}..${wlo + len}], root[${rlo}..${rlo + len}]);
+  let mut acc: f64 = 0.0;
+  let mut k = 0;
+  while k < ${n} { acc += z.get(k); k += 1; }
+  println("sum=\${acc}");
+  0
+}`;
+    for (const n of [40, 64, 130]) {
+      for (const [wlo, rlo] of [[0, 0], [8, 0], [4, 0], [2, 0], [0, 4], [6, 2], [1, 3], [5, 5]] as const) {
+        const len = Math.floor(n / 2);
+        const onN = (await runMain(coreOf(n, wlo, rlo, len))).join("\n");
+        const offN = (await runMain(coreOf(n, wlo, rlo, len), { build: { features: [] } })).join("\n");
+        assert.equal(onN, offN, `n=${n} wlo=${wlo} rlo=${rlo}: the aliased windows answer the scalar twin's bytes`);
+      }
+    }
   });
 });

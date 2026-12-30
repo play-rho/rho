@@ -794,12 +794,10 @@ fn f16ToF32Core(mut out: Slice[f32], src: Slice[f16]) -> unit {
 pub fn f16ToF32(src: Slice[f16]) -> Result[Array[f32], vector.KerErr] {
   let n = src.len();
   let mut out: Array[f32] = Array.new(n, 0.0);
-  match {
-    f16ToF32Into(out[0..n], src)
-  } {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
+  {
+    f16ToF32Into(out[0..n], src)?;
   }
+  return Ok(out);
 }
 
 /// Convert an `f32` slice to an `f16` output: out[i] = f16.fromF32(src[i]),
@@ -886,12 +884,10 @@ fn f32ToF16Core(mut out: Slice[f16], src: Slice[f32]) -> unit {
 pub fn f32ToF16(src: Slice[f32]) -> Result[Array[f16], vector.KerErr] {
   let n = src.len();
   let mut out: Array[f16] = Array.new(n, f16.fromF32(0.0));
-  match {
-    f32ToF16Into(out[0..n], src)
-  } {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
+  {
+    f32ToF16Into(out[0..n], src)?;
   }
+  return Ok(out);
 }
 
 /// Convert a `bf16` slice to an `f32` output: out[i] = src[i].toF32(),
@@ -976,12 +972,10 @@ fn bf16ToF32Core(mut out: Slice[f32], src: Slice[bf16]) -> unit {
 pub fn bf16ToF32(src: Slice[bf16]) -> Result[Array[f32], vector.KerErr] {
   let n = src.len();
   let mut out: Array[f32] = Array.new(n, 0.0);
-  match {
-    bf16ToF32Into(out[0..n], src)
-  } {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
+  {
+    bf16ToF32Into(out[0..n], src)?;
   }
+  return Ok(out);
 }
 
 /// Convert an `f32` slice to a `bf16` output: out[i] =
@@ -1068,12 +1062,10 @@ fn f32ToBf16Core(mut out: Slice[bf16], src: Slice[f32]) -> unit {
 pub fn f32ToBf16(src: Slice[f32]) -> Result[Array[bf16], vector.KerErr] {
   let n = src.len();
   let mut out: Array[bf16] = Array.new(n, bf16.fromF32(0.0));
-  match {
-    f32ToBf16Into(out[0..n], src)
-  } {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
+  {
+    f32ToBf16Into(out[0..n], src)?;
   }
+  return Ok(out);
 }
 
 // ------------------------------------------------ 8-bit float buffers --
@@ -1161,12 +1153,10 @@ fn f8e4m3ToF32Core(mut out: Slice[f32], src: Slice[byte]) -> unit {
 pub fn f8e4m3ToF32(src: Slice[byte]) -> Result[Array[f32], vector.KerErr] {
   let n = src.len();
   let mut out: Array[f32] = Array.new(n, 0.0);
-  match {
-    f8e4m3ToF32Into(out[0..n], src)
-  } {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
+  {
+    f8e4m3ToF32Into(out[0..n], src)?;
   }
+  return Ok(out);
 }
 
 /// Encode an `f32` slice to `f8e4m3` bytes: out[i] =
@@ -1254,12 +1244,10 @@ fn f32ToF8e4m3Core(mut out: Slice[byte], src: Slice[f32]) -> unit {
 pub fn f32ToF8e4m3(src: Slice[f32]) -> Result[Array[byte], vector.KerErr] {
   let n = src.len();
   let mut out: Array[byte] = Array.new(n, 0);
-  match {
-    f32ToF8e4m3Into(out[0..n], src)
-  } {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
+  {
+    f32ToF8e4m3Into(out[0..n], src)?;
   }
+  return Ok(out);
 }
 
 /// Convert `f8e5m2` bytes to an `f32` output: out[i] =
@@ -1345,12 +1333,10 @@ fn f8e5m2ToF32Core(mut out: Slice[f32], src: Slice[byte]) -> unit {
 pub fn f8e5m2ToF32(src: Slice[byte]) -> Result[Array[f32], vector.KerErr] {
   let n = src.len();
   let mut out: Array[f32] = Array.new(n, 0.0);
-  match {
-    f8e5m2ToF32Into(out[0..n], src)
-  } {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
+  {
+    f8e5m2ToF32Into(out[0..n], src)?;
   }
+  return Ok(out);
 }
 
 /// Encode an `f32` slice to `f8e5m2` bytes: out[i] =
@@ -1437,12 +1423,10 @@ fn f32ToF8e5m2Core(mut out: Slice[byte], src: Slice[f32]) -> unit {
 pub fn f32ToF8e5m2(src: Slice[f32]) -> Result[Array[byte], vector.KerErr] {
   let n = src.len();
   let mut out: Array[byte] = Array.new(n, 0);
-  match {
-    f32ToF8e5m2Into(out[0..n], src)
-  } {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
+  {
+    f32ToF8e5m2Into(out[0..n], src)?;
   }
+  return Ok(out);
 }
 
 // ---------------------------------------------------- 4-bit nibble pack --
@@ -1508,12 +1492,10 @@ pub fn packNibbles(src: Slice[byte]) -> Result[Array[byte], vector.KerErr] {
   let n = src.len();
   let need = (n + 1) / 2;
   let mut out: Array[byte] = Array.new(need, 0);
-  match {
-    packNibblesInto(out[0..need], src)
-  } {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
+  {
+    packNibblesInto(out[0..need], src)?;
   }
+  return Ok(out);
 }
 
 /// Unpack `count` 4-bit values low nibble first: out[i] is src[i >> 1]'s
@@ -1591,10 +1573,8 @@ pub fn unpackNibbles(src: Slice[byte], count: i32) -> Result[Array[byte], vector
     return Err(vector.KerErr.NegativeDim(count));
   }
   let mut out: Array[byte] = Array.new(count, 0);
-  match {
-    unpackNibblesInto(out[0..count], src, count)
-  } {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
+  {
+    unpackNibblesInto(out[0..count], src, count)?;
   }
+  return Ok(out);
 }

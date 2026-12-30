@@ -393,10 +393,8 @@ pub fn zipMap(
     return Err(vector.KerErr.LengthMismatch(n, b.len()));
   }
   let mut out: Array[f32] = Array.new(n, 0.0);
-  match zipMapInto(out, a, b, f) {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
-  }
+  zipMapInto(out, a, b, f)?;
+  return Ok(out);
 }
 
 // -------------------------------------------------------- scale/axpy --
@@ -595,10 +593,8 @@ fn axpyCore(mut out: Array[f32], alpha: f32, x: Array[f32], y: Array[f32]) -> un
 /// - never
 pub fn axpy(alpha: f32, x: Array[f32], y: Array[f32]) -> Result[Array[f32], vector.KerErr] {
   let mut out: Array[f32] = Array.new(x.len(), 0.0);
-  match axpyInto(out, alpha, x, y) {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
-  }
+  axpyInto(out, alpha, x, y)?;
+  return Ok(out);
 }
 
 // ------------------------------------------------------ elementwise --
@@ -692,10 +688,8 @@ fn addCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
 /// - never
 pub fn add(a: Array[f32], b: Array[f32]) -> Result[Array[f32], vector.KerErr] {
   let mut out: Array[f32] = Array.new(a.len(), 0.0);
-  match addInto(out, a, b) {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
-  }
+  addInto(out, a, b)?;
+  return Ok(out);
 }
 
 /// `out[i] = a[i] - b[i]`, one IEEE subtract per cell. Allocates nothing;
@@ -783,10 +777,8 @@ fn subCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
 /// - never
 pub fn sub(a: Array[f32], b: Array[f32]) -> Result[Array[f32], vector.KerErr] {
   let mut out: Array[f32] = Array.new(a.len(), 0.0);
-  match subInto(out, a, b) {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
-  }
+  subInto(out, a, b)?;
+  return Ok(out);
 }
 
 /// `out[i] = a[i] * b[i]`, one IEEE multiply per cell. Allocates nothing;
@@ -874,10 +866,8 @@ fn mulCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
 /// - never
 pub fn mul(a: Array[f32], b: Array[f32]) -> Result[Array[f32], vector.KerErr] {
   let mut out: Array[f32] = Array.new(a.len(), 0.0);
-  match mulInto(out, a, b) {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
-  }
+  mulInto(out, a, b)?;
+  return Ok(out);
 }
 
 /// `out[i] = a[i] / b[i]`, one IEEE divide per cell. Division by zero is
@@ -968,10 +958,8 @@ fn divCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
 /// - never
 pub fn div(a: Array[f32], b: Array[f32]) -> Result[Array[f32], vector.KerErr] {
   let mut out: Array[f32] = Array.new(a.len(), 0.0);
-  match divInto(out, a, b) {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
-  }
+  divInto(out, a, b)?;
+  return Ok(out);
 }
 
 // ------------------------------------------------ scalar-operand forms --

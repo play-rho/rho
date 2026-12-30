@@ -177,12 +177,10 @@ fn isContigT(strides: Array[i32], shape: Array[i32]) -> bool {
 
 // Whether every stride is zero (a scalar stretched over the shape).
 fn isScalarStrides(strides: Array[i32]) -> bool {
-  let mut k = 0;
-  while k < strides.len() {
+  for k in 0..strides.len() {
     if strides[k] != 0 {
       return false;
     }
-    k += 1;
   }
   return true;
 }
@@ -367,10 +365,7 @@ pub fn add[T: protocol.Dtype](
   let sp = ops.cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match addInto[T](out[0..n * sp], a, aStrides, b, bStrides, shape) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    addInto[T](out[0..n * sp], a, aStrides, b, bStrides, shape)?;
   }
   return Ok(out);
 }
@@ -548,10 +543,7 @@ pub fn sub[T: protocol.Dtype](
   let sp = ops.cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match subInto[T](out[0..n * sp], a, aStrides, b, bStrides, shape) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    subInto[T](out[0..n * sp], a, aStrides, b, bStrides, shape)?;
   }
   return Ok(out);
 }
@@ -729,10 +721,7 @@ pub fn mul[T: protocol.Dtype](
   let sp = ops.cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match mulInto[T](out[0..n * sp], a, aStrides, b, bStrides, shape) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    mulInto[T](out[0..n * sp], a, aStrides, b, bStrides, shape)?;
   }
   return Ok(out);
 }
@@ -943,10 +932,7 @@ pub fn div[T: protocol.Dtype](
   let sp = ops.cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match divInto[T](out[0..n * sp], a, aStrides, b, bStrides, shape) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    divInto[T](out[0..n * sp], a, aStrides, b, bStrides, shape)?;
   }
   return Ok(out);
 }
@@ -1154,10 +1140,7 @@ pub fn rem[T: protocol.Dtype](
   let sp = ops.cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match remInto[T](out[0..n * sp], a, aStrides, b, bStrides, shape) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    remInto[T](out[0..n * sp], a, aStrides, b, bStrides, shape)?;
   }
   return Ok(out);
 }

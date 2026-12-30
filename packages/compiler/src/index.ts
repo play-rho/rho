@@ -181,11 +181,11 @@ export { CORE_NO_CORE_MOD_RHO } from "./core-no-core-src.js";
  * blocks have none, their methods key through the target type at the drop
  * site).
  */
-/** The target names one attribute run's `cfg(target(…))` selections spell. */
+/** The target names one attribute run's `cfg(target(…))` selections spell — the names the parser accepted only (a refused name's refusal is the one diagnostic; the arm never arms a coverage group). */
 function targetArmsOf(attrs: Item["attributes"]): string[] {
   const out: string[] = [];
   for (const attr of attrs ?? []) {
-    if (attr.attr === "cfg" && attr.isTarget === true && !out.includes(attr.name)) out.push(attr.name);
+    if (attr.attr === "cfg" && attr.isTarget === true && attr.refused !== true && !out.includes(attr.name)) out.push(attr.name);
   }
   return out;
 }
@@ -291,6 +291,10 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     const unmetContractNames: string[] = [];
     for (const attr of parsed.module.attributes ?? []) {
       if (attr.attr !== "requires") continue;
+      // A name the parser refused (its E0100 is the one diagnostic) never
+      // re-judges here: the contract gate answers only for names the
+      // vocabulary accepted and this build actually lacks.
+      if (attr.refused === true) continue;
       if (!features.includes(attr.name)) {
         parsed.diagnostics.push(
           makeError(
@@ -490,7 +494,6 @@ function pipelineSwitchesOf(opts: ProjectOptions | undefined): PipelineOverrides
   pick(opts.tailCallOpt, "tailCallOpt");
   pick(opts.borrowSandwichOpt, "borrowSandwichOpt");
   pick(opts.elementGetBorrowOpt, "elementGetBorrowOpt");
-  pick(opts.boundsCompoundOpt, "boundsCompoundOpt");
   pick(opts.boundsPreludeOpt, "boundsPreludeOpt");
   pick(opts.readOnlyCallOpt, "readOnlyCallOpt");
   pick(opts.readOnlyParamsOpt, "readOnlyParamsOpt");

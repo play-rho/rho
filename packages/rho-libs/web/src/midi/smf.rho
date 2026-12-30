@@ -563,8 +563,7 @@ pub fn read(b: Bytes) -> Result[Smf, MidiErr] {
   }
   let mut tracks: Array[Track] = Array.new();
   let mut at = 14;
-  let mut t = 0;
-  while t < ntrks {
+  for t in 0..ntrks {
     if at + 8 > b.len() || b[at] != 0x4D || b[at + 1] != 0x54 || b[at + 2] != 0x72 ||
       b[at + 3] != 0x6B {
       return Err(MidiErr.BadContainer(at));
@@ -578,7 +577,6 @@ pub fn read(b: Bytes) -> Result[Smf, MidiErr] {
     let trk = readTrack(b, start, end)?;
     tracks.push(trk);
     at = end;
-    t += 1;
   }
   if at != b.len() {
     return Err(MidiErr.Trailing(at));
@@ -708,8 +706,7 @@ fn readTrack(b: Bytes, start: i32, end: i32) -> Result[Track, MidiErr] {
 // the position after it.
 fn varlenAt(b: Bytes, at: i32) -> Result[(i32, i32), MidiErr] {
   let mut v: i32 = 0;
-  let mut i = 0;
-  while i < 4 {
+  for i in 0..4 {
     if at + i >= b.len() {
       return Err(MidiErr.Truncated(at));
     }
@@ -718,7 +715,6 @@ fn varlenAt(b: Bytes, at: i32) -> Result[(i32, i32), MidiErr] {
     if byte & 0x80 == 0 {
       return Ok((v, at + i + 1));
     }
-    i += 1;
   }
   Err(MidiErr.BadData(at))
 }

@@ -370,12 +370,10 @@ pub fn curveTo(
 ) -> Result[i32, PdfErr] {
   let p = pageOk(doc, page)?;
   let xs: Array[f64] = [c1x, c1y, c2x, c2y, x, y];
-  let mut i = 0;
-  while i < 6 {
+  for i in 0..6 {
     if !math.isFin(xs[i]) {
       return Err(PdfErr.BadArgs("coordinate ${i} must be finite", i));
     }
-    i += 1;
   }
   emit(doc, p, "${num(c1x)} ${num(c1y)} ${num(c2x)} ${num(c2y)} ${num(x)} ${num(y)} c\n");
   Ok(p)
@@ -395,12 +393,10 @@ pub fn closePath(doc: Pdf, page: i32) -> Result[i32, PdfErr] {
 pub fn rect(doc: Pdf, page: i32, x: f64, y: f64, w: f64, h: f64) -> Result[i32, PdfErr] {
   let p = pageOk(doc, page)?;
   let xs: Array[f64] = [x, y, w, h];
-  let mut i = 0;
-  while i < 4 {
+  for i in 0..4 {
     if !math.isFin(xs[i]) {
       return Err(PdfErr.BadArgs("coordinate ${i} must be finite", i));
     }
-    i += 1;
   }
   emit(doc, p, "${num(x)} ${num(y)} ${num(w)} ${num(h)} re\n");
   Ok(p)
@@ -581,17 +577,15 @@ pub fn drawTextGlyphs(
               );
             },
             Ok(poly) => {
-              let mut ring = 0;
               let rings = poly.ringEnds.len();
-              while ring < rings {
+              for ring in 0..rings {
                 let start = if ring == 0 {
                   0
                 } else {
                   poly.ringEnds[ring - 1]
                 };
                 let end = poly.ringEnds[ring];
-                let mut k = start;
-                while k < end {
+                for k in start..end {
                   let px = poly.xy[k * 2];
                   let py = poly.xy[k * 2 + 1];
                   if k == start {
@@ -599,10 +593,8 @@ pub fn drawTextGlyphs(
                   } else {
                     emit(doc, p, "${num(px)} ${num(py)} l\n");
                   }
-                  k += 1;
                 }
                 emit(doc, p, "h\n");
-                ring += 1;
               }
               emit(doc, p, "f\n");
             },
@@ -633,29 +625,23 @@ pub fn writePdf(doc: Pdf) -> Bytes {
   let total = 3 + 2 * n;
   // Object k's byte offset, 1-based; every byte of `doc` below is ASCII,
   // so the string length IS the byte offset (THE WRITER).
-  let mut offs: Array[i32] = Array.new(total + 1);
-  for _ in 0..total + 1 {
-    offs.push(0);
-  }
+  let mut offs: Array[i32] = Array.new(total + 1, 0);
   let mut out = "%PDF-1.4\n";
   offs[1] = out.len();
   out += "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
   // The page tree: every kid is its page object, 4 + 2k.
   let mut kids = "";
-  let mut k = 0;
-  while k < n {
+  for k in 0..n {
     if k > 0 {
       kids += " ";
     }
     kids += "${4 + 2 * k} 0 R";
-    k += 1;
   }
   offs[2] = out.len();
   out += "2 0 obj\n<< /Type /Pages /Kids [${kids}] /Count ${n} >>\nendobj\n";
   offs[3] = out.len();
   out += "3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n";
-  k = 0;
-  while k < n {
+  for k in 0..n {
     let po = 4 + 2 * k;
     let co = 5 + 2 * k;
     offs[po] = out.len();
@@ -664,13 +650,12 @@ pub fn writePdf(doc: Pdf) -> Bytes {
     out += "${co} 0 obj\n<< /Length ${doc.ops[k].len()} >>\nstream\n";
     out += doc.ops[k];
     out += "\nendstream\nendobj\n";
-    k += 1;
   }
   let xrefAt = out.len();
   out += "xref\n0 ${total + 1}\n";
   out += "0000000000 65535 f \n";
   for o in 1..total + 1 {
-    out += "${offs[o]}".padStart(10, '0');
+    out += "${offs[o]:010}";
     out += " 00000 n \n";
   }
   out += "trailer\n<< /Size ${total + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n";

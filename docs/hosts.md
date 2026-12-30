@@ -112,7 +112,7 @@ no copy — and the ownership transfers to the module for the call (the
 glue's registry drops the entry, so a later `release(view)` on the
 transferred wrapper is refused by name). A plain host typed array at a
 configured parameter still copies in once, exactly as before; `true`
-(whole-export) configurations keep that copy law too — the window path is
+(whole-export) configurations keep that copy rule too — the window path is
 the explicit table keys' alone. The loop a tensor-feeding consumer runs
 is then: make the window once (a view-mode result), write the round's
 bytes into it (`.set()` — a bulk memcpy into module memory), call the
@@ -123,7 +123,7 @@ consumes its input makes the window a one-call window — recreate it per
 call, never unsound.
 
 The boundary's own cost, measured over this surface (the record is
-`lab/results/hostboundary-2026-12-31.json`; every row is a within-record
+the boundary record under `lab/results/`, re-taken by its probe; every row is a within-record
 ratio of arms measured in the same process and rounds, V8, load ~8 on 12
 cores — quiet-machine re-takes precede quoting absolutes):
 

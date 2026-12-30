@@ -1014,8 +1014,7 @@ pub fn ellipsePoly(cx: f64, cy: f64, rx: f64, ry: f64, tol: f64) -> Result[geom.
     cy,
   ];
   let mut count = 0;
-  let mut q = 0;
-  while q < 4 {
+  for q in 0..4 {
     let base = q * 8;
     let pts = geom.flattenCubic(
       (quads[base], quads[base + 1]),
@@ -1033,7 +1032,6 @@ pub fn ellipsePoly(cx: f64, cy: f64, rx: f64, ry: f64, tol: f64) -> Result[geom.
       xy.push(v);
       count += 1;
     }
-    q += 1;
   }
   ends.push(count / 2);
   Ok(geom.Poly { xy, ringEnds: ends })

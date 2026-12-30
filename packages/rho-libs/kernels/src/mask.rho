@@ -114,10 +114,7 @@ pub fn eq[T: protocol.Dtype](
   let n = ops.binCells[T](a, b)?;
   let mut out: Array[byte] = Array.new(n, 0byte);
   {
-    match eqInto[T](out[0..n], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    eqInto[T](out[0..n], a, b)?;
   }
   return Ok(out);
 }
@@ -187,10 +184,7 @@ pub fn eqScalar[T: protocol.Dtype](
   let n = ops.unaryCells[T](a)?;
   let mut out: Array[byte] = Array.new(n, 0byte);
   {
-    match eqScalarInto[T](out[0..n], a, s) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    eqScalarInto[T](out[0..n], a, s)?;
   }
   return Ok(out);
 }
@@ -260,10 +254,7 @@ pub fn lt[T: protocol.Dtype](
   let n = ops.binCells[T](a, b)?;
   let mut out: Array[byte] = Array.new(n, 0byte);
   {
-    match ltInto[T](out[0..n], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    ltInto[T](out[0..n], a, b)?;
   }
   return Ok(out);
 }
@@ -333,10 +324,7 @@ pub fn ltScalar[T: protocol.Dtype](
   let n = ops.unaryCells[T](a)?;
   let mut out: Array[byte] = Array.new(n, 0byte);
   {
-    match ltScalarInto[T](out[0..n], a, s) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    ltScalarInto[T](out[0..n], a, s)?;
   }
   return Ok(out);
 }
@@ -406,10 +394,7 @@ pub fn le[T: protocol.Dtype](
   let n = ops.binCells[T](a, b)?;
   let mut out: Array[byte] = Array.new(n, 0byte);
   {
-    match leInto[T](out[0..n], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    leInto[T](out[0..n], a, b)?;
   }
   return Ok(out);
 }
@@ -479,10 +464,7 @@ pub fn leScalar[T: protocol.Dtype](
   let n = ops.unaryCells[T](a)?;
   let mut out: Array[byte] = Array.new(n, 0byte);
   {
-    match leScalarInto[T](out[0..n], a, s) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    leScalarInto[T](out[0..n], a, s)?;
   }
   return Ok(out);
 }
@@ -552,10 +534,7 @@ pub fn gt[T: protocol.Dtype](
   let n = ops.binCells[T](a, b)?;
   let mut out: Array[byte] = Array.new(n, 0byte);
   {
-    match gtInto[T](out[0..n], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    gtInto[T](out[0..n], a, b)?;
   }
   return Ok(out);
 }
@@ -625,10 +604,7 @@ pub fn gtScalar[T: protocol.Dtype](
   let n = ops.unaryCells[T](a)?;
   let mut out: Array[byte] = Array.new(n, 0byte);
   {
-    match gtScalarInto[T](out[0..n], a, s) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    gtScalarInto[T](out[0..n], a, s)?;
   }
   return Ok(out);
 }
@@ -698,10 +674,7 @@ pub fn ge[T: protocol.Dtype](
   let n = ops.binCells[T](a, b)?;
   let mut out: Array[byte] = Array.new(n, 0byte);
   {
-    match geInto[T](out[0..n], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    geInto[T](out[0..n], a, b)?;
   }
   return Ok(out);
 }
@@ -771,10 +744,7 @@ pub fn geScalar[T: protocol.Dtype](
   let n = ops.unaryCells[T](a)?;
   let mut out: Array[byte] = Array.new(n, 0byte);
   {
-    match geScalarInto[T](out[0..n], a, s) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    geScalarInto[T](out[0..n], a, s)?;
   }
   return Ok(out);
 }
@@ -852,10 +822,7 @@ pub fn select[T: protocol.Dtype](
   let sp = ops.cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match selectInto[T](out[0..n * sp], mask, a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    selectInto[T](out[0..n * sp], mask, a, b)?;
   }
   return Ok(out);
 }

@@ -913,10 +913,7 @@ pub fn gemmF16(
   }
   let mut out: Array[f16] = Array.new(total, f16.fromF32(0.0));
   {
-    match gemmMixedFloatInto[f16](out[0..total], a, b, m, n, k, lda, ldb, n, transA, transB) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    gemmMixedFloatInto[f16](out[0..total], a, b, m, n, k, lda, ldb, n, transA, transB)?;
   }
   return Ok(out);
 }
@@ -1158,10 +1155,7 @@ pub fn gemmBf16(
   }
   let mut out: Array[bf16] = Array.new(total, bf16.fromF32(0.0));
   {
-    match gemmMixedFloatInto[bf16](out[0..total], a, b, m, n, k, lda, ldb, n, transA, transB) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    gemmMixedFloatInto[bf16](out[0..total], a, b, m, n, k, lda, ldb, n, transA, transB)?;
   }
   return Ok(out);
 }
@@ -1403,22 +1397,7 @@ pub fn gemmF8e4m3(
   }
   let mut out: Array[byte] = Array.new(total, 0byte);
   {
-    match gemmMixedFloatInto[markers.F8e4m3](
-      out[0..total],
-      a,
-      b,
-      m,
-      n,
-      k,
-      lda,
-      ldb,
-      n,
-      transA,
-      transB,
-    ) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    gemmMixedFloatInto[markers.F8e4m3](out[0..total], a, b, m, n, k, lda, ldb, n, transA, transB)?;
   }
   return Ok(out);
 }
@@ -1660,22 +1639,7 @@ pub fn gemmF8e5m2(
   }
   let mut out: Array[byte] = Array.new(total, 0byte);
   {
-    match gemmMixedFloatInto[markers.F8e5m2](
-      out[0..total],
-      a,
-      b,
-      m,
-      n,
-      k,
-      lda,
-      ldb,
-      n,
-      transA,
-      transB,
-    ) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    gemmMixedFloatInto[markers.F8e5m2](out[0..total], a, b, m, n, k, lda, ldb, n, transA, transB)?;
   }
   return Ok(out);
 }
@@ -1968,10 +1932,7 @@ fn gemmSmall[T: smallint.SmallInt](
   let total = if m <= 0 || n <= 0 { 0 } else { m * n };
   let mut out: Array[byte] = Array.new(total * w, 0byte);
   {
-    match gemmSmallInto[T](out[0..total * w], a, b, m, n, k, lda, ldb, n, transA, transB) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    gemmSmallInto[T](out[0..total * w], a, b, m, n, k, lda, ldb, n, transA, transB)?;
   }
   return Ok(out);
 }
