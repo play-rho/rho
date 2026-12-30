@@ -1041,6 +1041,17 @@ describe("rho build --vectorize-report", () => {
    * which pins the discharge field's retirement the same way). The span
    * offset is a byte offset into THIS source text; the pin holds it
    * against the text below, byte for byte.
+   *
+   * The inliner's pass-entry body budget (30 -> 40) admits `dot` itself
+   * into `main`, so the module the vectorizer scans carries this loop
+   * twice: the standalone `dot`, whose remark below still vectorizes, and
+   * the splice inside `main` — a body the splice reshaped, so the bound's
+   * length read and the loop no longer sit in the call-free region the
+   * vectorizer's bound law requires, and the live copy stays scalar for
+   * `bounds`. Emit's tree-shaking afterwards drops the unreferenced
+   * original. Both lines are pinned exactly; an inliner move that
+   * re-materializes `dot` as a call (or admits the loop some other way)
+   * trips the line-count assertion first.
    */
   const DOT = `fn dot(a: Array[f32], w: Array[f32]) -> f32 {
   let n = a.len();
@@ -1093,14 +1104,21 @@ fn main() -> i32 { 0 }
       const result = rho("build", file, "-o", join(dir, "dot.wasm"), "--vectorize-report");
       assert.equal(result.status, 0, result.stderr);
       const lines = result.stdout.split("\n");
-      assert.equal(lines.length, 4, `stdout is the wrote line, two vec lines, the trailing newline: ${JSON.stringify(result.stdout)}`);
+      assert.equal(lines.length, 5, `stdout is the wrote line, three vec lines, the trailing newline: ${JSON.stringify(result.stdout)}`);
       assert.match(lines[0], /^wrote .*dot\.wasm \(\d+ bytes\)$/);
       assert.equal(
         lines[1],
         `vec dot @179 vectorized width=4 family="f32x4 f32x4_mul" shape=reduce`,
         `the vectorized line is exact: ${JSON.stringify(lines[1])}`,
       );
-      assert.match(lines[2], PANIC_HOOK_LINE);
+      // The splice's copy of the same loop rides main's remark: the same
+      // span, the bound law's refusal, spelled exactly.
+      assert.equal(
+        lines[2],
+        `vec main @179 scalar reason="bounds"`,
+        `the spliced copy's scalar line is exact: ${JSON.stringify(lines[2])}`,
+      );
+      assert.match(lines[3], PANIC_HOOK_LINE);
     }));
 
   it("the refused loop's exact scalar line names its reason and span", () =>
