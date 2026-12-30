@@ -1,39 +1,48 @@
 {
-  "cure": {
-    "mechanism": "the vectorizer's no-while candidate gate: oir/vec.ts's vectorizeOnOir skipped the per-function substrate conversion for bodies with no `while` (bodyBearsWhile, the hoist step's own gate). The rewrite zips MIR while-sites against the form's loop tree, and the construction creates loop blocks only at `while` visits, so a no-while body converts to an empty tree, the zip runs zero iterations, no plan can fire and the body is provably untouched — skipping the conversion is byte-identical. 64-70% of the corpus's functions carry no while (the probe in the profile record's method_detail), so roughly two-thirds of the vectorize pass's substrate conversions were spent on a provable no-op.",
-    "why_this_one": "the phase profile ranked the pass pipeline at 85.7% of compile phase time; inside it, the substrate's form conversion (lowerToOir) is 25.1% of the profile process across its 6-8 callers (constprop 737ms, vectorize 647ms, unroll 588ms, facts substrate 578ms, hoist 358ms in the 3-round cpu profile) — the known elastic class. The vectorizer's conversion is the largest single block spent on functions the pass provably cannot touch, and the cure is mechanically byte-identical (no shape judgment involved — the gate is the same pre-gate the hoist and unroll steps already carry).",
-    "scope": "oir/vec.ts vectorizeOnOir (the gate) + the pass header's shape sentence; no option, no behavior change, no census shape change (a skipped function was never judged on the form, so it counts nowhere — the same shape the unroll step's candidate gate takes)"
+ "cure": {
+  "mechanism": "the vectorizer's no-while candidate gate: oir/vec.ts's vectorizeOnOir skipped the per-function substrate conversion for bodies with no `while` (bodyBearsWhile, the hoist step's own gate). The rewrite zips MIR while-sites against the form's loop tree, and the construction creates loop blocks only at `while` visits, so a no-while body converts to an empty tree, the zip runs zero iterations, no plan can fire and the body is provably untouched \u2014 skipping the conversion is byte-identical. 64-70% of the corpus's functions carry no while (the probe in the profile record's method_detail), so roughly two-thirds of the vectorize pass's substrate conversions were spent on a provable no-op.",
+  "why_this_one": "the phase profile ranked the pass pipeline at 85.7% of compile phase time; inside it, the substrate's form conversion (lowerToOir) is 25.1% of the profile process across its 6-8 callers (constprop 737ms, vectorize 647ms, unroll 588ms, facts substrate 578ms, hoist 358ms in the 3-round cpu profile) \u2014 the known elastic class. The vectorizer's conversion is the largest single block spent on functions the pass provably cannot touch, and the cure is mechanically byte-identical (no shape judgment involved \u2014 the gate is the same pre-gate the hoist and unroll steps already carry).",
+  "scope": "oir/vec.ts vectorizeOnOir (the gate) + the pass header's shape sentence; no option, no behavior change, no census shape change (a skipped function was never judged on the form, so it counts nowhere \u2014 the same shape the unroll step's candidate gate takes)"
+ },
+ "ranked_remaining": [
+  {
+   "rank": 1,
+   "lever": "share one substrate conversion across the post-insert passes",
+   "detail": "hoist and strength each build a private lowerToOir form per function; the facts face's cached substrate rebuilds for every facts consumer (bounds, escape, devirt-inter, the rcborrow rewrites) after every mutating pass's wholesale analyses.invalidateAll. The 3-round cpu profile attributes 578ms of lowerToOir to the facts substrate, 358ms to hoist, and the strength pass's own conversion rides the same class; the bounds pass already walks the face's form, so the pattern exists. Cure shape: the passes adopt the face's cached form and/or the manager skips the wholesale invalidation when a pass's own report says it rewrote nothing.",
+   "why_not_landed": "the correctness surface is the whole invalidation law \u2014 the analysis cache's contract ('a fact a pass reads was computed against the module exactly as the pass sees it') means a missed changed-report is a wrong-answer hazard, not a slow compile; the verification burden (exact per-pass change reporting, then the differential corpus whole) is its own lane",
+   "estimated_class": "578ms (facts) + 358ms (hoist) of the profile's 11924ms process \u2014 same order as the landed cure, possibly more if the invalidation skips compose"
   },
-  "ranked_remaining": [
-    {
-      "rank": 1,
-      "lever": "share one substrate conversion across the post-insert passes",
-      "detail": "hoist and strength each build a private lowerToOir form per function; the facts face's cached substrate rebuilds for every facts consumer (bounds, escape, devirt-inter, the rcborrow rewrites) after every mutating pass's wholesale analyses.invalidateAll. The 3-round cpu profile attributes 578ms of lowerToOir to the facts substrate, 358ms to hoist, and the strength pass's own conversion rides the same class; the bounds pass already walks the face's form, so the pattern exists. Cure shape: the passes adopt the face's cached form and/or the manager skips the wholesale invalidation when a pass's own report says it rewrote nothing.",
-      "why_not_landed": "the correctness surface is the whole invalidation law — the analysis cache's contract ('a fact a pass reads was computed against the module exactly as the pass sees it') means a missed changed-report is a wrong-answer hazard, not a slow compile; the verification burden (exact per-pass change reporting, then the differential corpus whole) is its own lane",
-      "estimated_class": "578ms (facts) + 358ms (hoist) of the profile's 11924ms process — same order as the landed cure, possibly more if the invalidation skips compose"
-    },
-    {
-      "rank": 2,
-      "lever": "the substrate construction itself (lowerToOir + legalizeOir)",
-      "detail": "25.1% + 5.1% of the profile process across the 6-8 conversions every compile pays; the hot leaves (runAfter, seal, leaf, trieSet, entriesSince) are the persistent-env/join-delta machinery the soak record already re-tuned (the seal-markers cure, lab/results/soakmem-seal-markers.json).",
-      "why_not_landed": "no single algorithmic lever exposed by this profile — the cost is spread across the construction's core walk, and the machinery carries the join laws the whole corpus's behavior pins ride; re-tuning it is the substrate's own deep lane",
-      "estimated_class": "the compile-time margin's inherent form cost — watched, not cured"
-    },
-    {
-      "rank": 3,
-      "lever": "front end (6.1%) / emit (5.6%) / lower (2.6%)",
-      "detail": "flat across every corpus class — no single hot leaf, no lever today",
-      "why_not_landed": "the profile shows no concentration worth a lane"
-    }
-  ],
-  "findings": [
-    {
-      "finding": "the compiler fast suite breached an 8192 MiB process budget: killed exit 137 at 38.9s, peak process 8271.5 MiB, tree 10513.9 MiB (this lane's re-run at the tighter-than-suite name; the affected file is the AGENTS-recorded examples-file elastic class, whose measured breaches are 8195.1-8306.5 MiB). The re-run names the root suite's own 12288 MiB per process / 24576 MiB per tree for this leg, per the recorded law — the kill is recorded here, not re-budgeted silently.",
-      "datum": "memwatch KILL reason=process-footprint pid=92414 process=8271.5MiB processLimit=8192.0MiB tree=10513.9MiB treeLimit=16384.0MiB elapsed=38.91s, 2026-12-31"
-    },
-    {
-      "finding": "the vectorize step's admission set is a MID-PIPELINE state, not the lowered module's: the inline pass copies loop-bearing callee bodies into their callers (the pin's first slice saw main gain two inlined sumTo loops, +2 whiles at the inline step), so a gate-law pin must either read the vectorize-time module or hold its slice inline-stable. The landed pin (bail-census.test.ts) holds the slice inline-stable (main calls only loop-free helpers) and asserts the census's converted count equals the lowered module's loop-bearing functions AND sits under the whole function count — the reverted-gate reading is 4 against 1, the cured reading is exactly 1.",
-      "datum": "the pass-by-pass while-delta trace: inline +2, oir-unroll -1, every other pass 0 on the pin slice"
-    }
-  ]
+  {
+   "rank": 2,
+   "lever": "the substrate construction itself (lowerToOir + legalizeOir)",
+   "detail": "25.1% + 5.1% of the profile process across the 6-8 conversions every compile pays; the hot leaves (runAfter, seal, leaf, trieSet, entriesSince) are the persistent-env/join-delta machinery the soak record already re-tuned (the seal-markers cure, lab/results/soakmem-seal-markers.json).",
+   "why_not_landed": "no single algorithmic lever exposed by this profile \u2014 the cost is spread across the construction's core walk, and the machinery carries the join laws the whole corpus's behavior pins ride; re-tuning it is the substrate's own deep lane",
+   "estimated_class": "the compile-time margin's inherent form cost \u2014 watched, not cured"
+  },
+  {
+   "rank": 3,
+   "lever": "front end (6.1%) / emit (5.6%) / lower (2.6%)",
+   "detail": "flat across every corpus class \u2014 no single hot leaf, no lever today",
+   "why_not_landed": "the profile shows no concentration worth a lane"
+  }
+ ],
+ "findings": [
+  {
+   "finding": "the compiler fast suite breached an 8192 MiB process budget: killed exit 137 at 38.9s, peak process 8271.5 MiB, tree 10513.9 MiB (this lane's re-run at the tighter-than-suite name; the affected file is the AGENTS-recorded examples-file elastic class, whose measured breaches are 8195.1-8306.5 MiB). The re-run names the root suite's own 12288 MiB per process / 24576 MiB per tree for this leg, per the recorded law \u2014 the kill is recorded here, not re-budgeted silently.",
+   "datum": "memwatch KILL reason=process-footprint pid=92414 process=8271.5MiB processLimit=8192.0MiB tree=10513.9MiB treeLimit=16384.0MiB elapsed=38.91s, 2026-12-31"
+  },
+  {
+   "finding": "the vectorize step's admission set is a MID-PIPELINE state, not the lowered module's: the inline pass copies loop-bearing callee bodies into their callers (the pin's first slice saw main gain two inlined sumTo loops, +2 whiles at the inline step), so a gate-law pin must either read the vectorize-time module or hold its slice inline-stable. The landed pin (bail-census.test.ts) holds the slice inline-stable (main calls only loop-free helpers) and asserts the census's converted count equals the lowered module's loop-bearing functions AND sits under the whole function count \u2014 the reverted-gate reading is 4 against 1, the cured reading is exactly 1.",
+   "datum": "the pass-by-pass while-delta trace: inline +2, oir-unroll -1, every other pass 0 on the pin slice"
+  },
+  {
+   "finding": "the merged-tree fast suite's single failure is pre-existing on master: dist/test/split-layout.test.js's file-length pin reads packages/compiler/src/checker/mono.ts at 2933 lines against the 2925 ceiling ('the monolith is reforming') \u2014 the file is 2933 lines on master's own tip (commit 4dcf14835 grew it; the lane's base 7fd92725f held 2923) and the lane touches it nowhere. Recorded, not cured here \u2014 the file split is another lane's debt. The suite's verdict on the merged tree: 7741 tests, 7724 pass, 1 fail (this pin), 16 skipped (wall-pin and load skips, named).",
+   "datum": "packages/compiler/src/checker/mono.ts: 2933 lines on lane-ctime == 2933 lines on master tip; 2923 lines on the lane's merge base"
+  }
+ ],
+ "merge_dependency": {
+  "note": "master moved under the lane mid-take (lane-dogfood2's rho-libs source rewrites and lane-orphanadopt's example adoption landed after the lane branched): the lane merged master at 1e65b878a and re-took BOTH A/B sides on the merged substrate \u2014 the cure record's faces are the post-merge sides (lab/results/ctime-profile-postmerge-before-2026-12-31.json with the gate reverted to the merge-base vec.ts, lab/results/ctime-profile-postmerge-after-2026-12-31.json with it landed), the day's first pre-merge take (ctime-profile-2026-12-31.json / ctime-profile-after-2026-12-31.json) stands as history with the same verdict shape (vectorize 165ms -> 127ms, 0.770x, others in the +-3% band)",
+  "post_merge_ab": "oir-vectorize 161ms -> 124ms (0.770x), every other pass within the +-3% band, whole-compile walls 2433ms -> 2372ms summed min (0.975x), both sides' 1-minute load average comparable (4.1 against 4.5) \u2014 the gen/match-2000 face reads 9ms -> 0ms, the match chain's bodies carry no while at all",
+  "verification_after_merge": "byteidentity + kernelsbytes + vec-refusal-cure + the bail-census pin: 39 pass / 0 fail; the compiler fast suite re-run on the merged tree lands its verdict beside this record"
+ }
 }
