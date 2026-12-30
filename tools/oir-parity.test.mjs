@@ -2,7 +2,7 @@
  * The fast leg of the differential gate: a representative subset of the
  * corpus compiled by the one pipeline and held to the RECORDED
  * oracle face — the baseline rows of
- * lab/results/oir-baseline-2026-12-30.json (recorded by the
+ * lab/results/oir-baseline-2026-12-30-retake.json (recorded by the
  * flip-era green sweep, re-taken as the tree moved: after the counting
  * cures legitimately moved the none-level RC spelling, after the
  * day's backend cures and the facts-precision change legitimately
@@ -19,7 +19,7 @@
  * `tests/examples/*.test.rho` suite, the dedicated parity pins — each
  * at every opt level) over both SIMD axes, with the wasmtime leg and
  * the compile-time margin, is the explicit script:
- * `node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-30.json`
+ * `node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-30-retake.json`
  * (see that file's header for the oracle, the axes and the corpus
  * definition).
  *
@@ -50,7 +50,7 @@ import { differentialCorpus, baselineEntry } from "./oir-parity.mjs";
 // bytes, never time, but a dead runner is a dead run).
 const loadSkip = loadGateSkip();
 
-const BASELINE_PATH = fileURLToPath(new URL("../lab/results/oir-baseline-2026-12-30.json", import.meta.url));
+const BASELINE_PATH = fileURLToPath(new URL("../lab/results/oir-baseline-2026-12-30-retake.json", import.meta.url));
 const baseline = (() => {
   try {
     return JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
@@ -60,7 +60,7 @@ const baseline = (() => {
 })();
 const baselineSkip =
   baseline === undefined
-    ? "the recorded oracle's baseline is absent (lab/results/oir-baseline-2026-12-30.json) — land the differential gate's baseline record"
+    ? "the recorded oracle's baseline is absent (lab/results/oir-baseline-2026-12-30-retake.json) — land the differential gate's baseline record"
     : false;
 
 const corpus = loadSkip === false && baselineSkip === false ? differentialCorpus() : [];
