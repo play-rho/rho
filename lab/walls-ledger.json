@@ -2818,14 +2818,6 @@
    "note": "the mono-trait-call shape is the cure's own judgment: the inline lands at parity with the direct spelling on V8; the wasmtime scalar-fallback band is stated in the record and held by the numerics pin's named bar"
   },
   {
-   "record": "taxes-cure3.json",
-   "kind": "ab-eras",
-   "harness": "lab/taxescure3-ab.mjs",
-   "engines": "rho on V8 (in-process; the whole build x state x arm grid interleaved in one process, min-of-11 calibrated rounds) and wasmtime 40 (the clocked protocol, the same grid rotated across spawns, min-of-2)",
-   "reason": "the parameter-bound tax's cure judged: the bounds pass's one-time loop prelude (oir/bounds.ts route B, lever boundsPreludeOpt) — the checked state (prelude off, the per-element checks stay) against the shipped state in one load window, on two grids: the scalar grid (features:[] both sides, the census's SIMD-off convention) where the prelude's own delta isolates from the vectorizer, and the simd grid where the vectorizer's standing per-receiver min-bound conjunct (vec.ts) carries the walk in both states (the reference record's own reading re-taken); the arms are the param-bounded walk, the hoisted-length control and the unchecked hatch",
-   "note": "the scalar tax reads 2.2809 V8 / 2.001 wasmtime checked and 1.0278 / 0.9892 cured — the prelude-cured param loop lands at parity with the length-bounded control on both engines (the param arm itself 9.92 -> 3.56 ms V8, 26.7 -> 7.9 ms wasmtime); the simd grid reads parity in both states (0.99-1.00 V8, 0.97-1.08 wasmtime), the standing conjunct the numerics pin already holds; the checksums are byte-identical across every build, state, arm and engine and equal the reference record's own param-bound lines; the unchecked hatch spelling reads above the renamed loop on the scalar build (5.2 V8 / 10.0 wasmtime) — the hatch is the explicit author-invariant spelling, not a floor the renamed shape must reach"
-  },
-  {
    "record": "threads-arms.json",
    "kind": "absolute",
    "harness": "lab/threads-arms/run.mjs",
@@ -3214,6 +3206,22 @@
    "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-30-retake.json --record lab/results/oir-parity-2026-12-30-pathnorm.json",
    "reason": "the differential gate's path-normalization proof: the same recorded oracle face re-derived at a fresh checkout path, the display path masked to a stable placeholder on both the live compile and the recorded face (the trap record's source-name segment, the Result-err epilogue's site suffix, len/capacity and the pool-relative pad) — the checkout-bound artifact's cure proven at corpus scale",
    "note": "GREEN: 1092 comparisons (546 programs x both SIMD axes), every comparison agrees with the recorded face or refuses identically under the named law, zero census reds, zero divergences, zero bytes moved; no compile-time margin in this re-derivation (the recorded legacy walls are absent at the re-derivation path — the margin rides the dated sweep record)"
+  },
+  {
+   "record": "oir-parity-2026-12-31-fullmatrix.json",
+   "kind": "dated-copy",
+   "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-30-retake.json --record lab/results/oir-parity-2026-12-31-fullmatrix.json (the differential gate's own run, under the memory-bounded runner 4096/8192, peak 827.8MiB process / 851.5MiB tree, 107.1s on a loaded machine)",
+   "engines": "the whole-corpus leg over the full axis matrix — 546 program-level corpus entries (every base program at speed, size and none) x SIMD on/off = 1092 comparisons, V8's in-process leg (stdout/stderr/exit/trap/__rho_live_objects) and the wasmtime reference leg where the row carries a face (extern-clock's host-clock rows excluded by the standing classification)",
+   "reason": "the diffgate lane's whole-matrix sweep on today's tree — RED and kept honest: 137 none-level-bytes divergences diagnosed to the FACE seam, not a compiler seam (lab/results/oir-nonebytes-sourcedelta-2026-12-31.json names the owner, the attribution and the repro: the face's hash column was re-derived on the pathnorm lane's tree 4bd94d4b6, which predates three value-preserving source re-spell waves master absorbed — the interweave-era kernels bytes/cmath swizzle cure, the std dogfood re-spells, dogfood2's ndarray/tensors; the two-compiler attribution over all 137 red rows answers source-moved 137 / compiler-moved 0, and the five-case reverse matrix reproduces the recorded hashes under today's compiler over the old sources)",
+   "note": "RED: 879 parity ok, 28 failed-as-recorded (pre-failure stdout agrees), 24 simd-refused-as-recorded, 24 unbindable-as-recorded, 0 compile errors, 0 census reds, 0 baseline misses, 137 divergences (all none-level-bytes, all @none rows); 272 green rows carry the moved hashes as bytes_moved information; every behavior observable equals the recorded face on all 1092 comparisons (zero behavior drift); the compile-time margin leg skipped by its own law (loadavg 4.95 against the quiet bar; the recorded legacy walls absent at this baseline — no margin stated); the cure is the face's one-command hash-column re-derivation on the current tree (tools/oir-parity-hashmigrate.mjs) and belongs to the gate's owners — until it lands no fresh sweep reads green; the harness test gains two coverage pins (the corpus's level-completeness, the whole-corpus baseline tracking), both green"
+  },
+  {
+   "record": "taxes-cure3.json",
+   "kind": "ab-eras",
+   "harness": "lab/taxescure3-ab.mjs",
+   "engines": "rho on V8 (in-process; the whole build x state x arm grid interleaved in one process, min-of-11 calibrated rounds) and wasmtime 40 (the clocked protocol, the same grid rotated across spawns, min-of-2)",
+   "reason": "the parameter-bound tax's cure judged: the bounds pass's one-time loop prelude (oir/bounds.ts route B, lever boundsPreludeOpt) — the checked state (prelude off, the per-element checks stay) against the shipped state in one load window, on two grids: the scalar grid (features:[] both sides, the census's SIMD-off convention) where the prelude's own delta isolates from the vectorizer, and the simd grid where the vectorizer's standing per-receiver min-bound conjunct (vec.ts) carries the walk in both states (the reference record's own reading re-taken); the arms are the param-bounded walk, the hoisted-length control and the unchecked hatch",
+   "note": "the scalar tax reads 2.2809 V8 / 2.001 wasmtime checked and 1.0278 / 0.9892 cured — the prelude-cured param loop lands at parity with the length-bounded control on both engines (the param arm itself 9.92 -> 3.56 ms V8, 26.7 -> 7.9 ms wasmtime); the simd grid reads parity in both states (0.99-1.00 V8, 0.97-1.08 wasmtime), the standing conjunct the numerics pin already holds; the checksums are byte-identical across every build, state, arm and engine and equal the reference record's own param-bound lines; the unchecked hatch spelling reads above the renamed loop on the scalar build (5.2 V8 / 10.0 wasmtime) — the hatch is the explicit author-invariant spelling, not a floor the renamed shape must reach"
   },
   {
    "record": "taxes-cure1-2026-12-31.json",
