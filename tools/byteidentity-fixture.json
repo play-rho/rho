@@ -64,7 +64,7 @@
     "tests/basics.test.rho@speed": "2892172504d9b32510940488695de0f0b432033988809dd9c3d0e23bb6eec375",
     "tests/basics.test.rho@size": "2892172504d9b32510940488695de0f0b432033988809dd9c3d0e23bb6eec375",
     "tests/basics.test.rho@none": "8439e36be02bd33c3b1da4dc6122dbd0319700a991edf9a7c76aa40d83ba5d31",
-    "tests/structs.test.rho@speed": "5a52c5bd27d336e136eac6912da962babce87538529cd157ceb14827e5d5c4d5",
+    "tests/structs.test.rho@speed": "f6a094fe9f1ac2c3a9c100aeb6cd350aa45cd09b4741758b357c4d569c89fc95",
     "tests/structs.test.rho@size": "57453b056f029083c2c701a927cb42d3b631e7edd011bcb440c864f6296240f6",
     "tests/structs.test.rho@none": "40a3af1d234e64441ad35d95b73e730683f8946fccfd9382aaffc305b30ce119",
     "tests/collections.test.rho@speed": "67d390d13359c145958d2cf39857c08547634dd5d69a73baed85b1770d137abc",
