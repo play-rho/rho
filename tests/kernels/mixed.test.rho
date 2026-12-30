@@ -1,0 +1,688 @@
+// title: kernels — the mixed-precision float GEMMs' decode-once walk
+//
+// The mixed-precision float GEMM band's own pins, beside the wiring
+// checks the surface suite carries. The walk decodes every stored cell
+// once into compact f32 scratch and rides the f32 gemm core's machinery,
+// so its laws are held here by real checks: the answers match a naive
+// decode-chain reference bit for bit over the edge and tail shapes (the
+// k == 0 zero matrix, the singleton rows and columns, the m/n/k
+// remainders, padded leading dimensions, both transpose flags) on every
+// float format; the store's overflow and NaN payload laws hold through
+// the GEMM itself (overflow to the format's own infinity or NaN, a NaN
+// accumulator to the canonical quiet NaN, the subnormal band exact); and
+// the allocating twins answer their Into forms bit for bit.
+
+import "kernels/convert";
+import "kernels/mixed";
+import "std/test";
+
+// ------------------------------------------------- the naive reference --
+//
+// The decode-chain spelling: every stored cell decodes once, every
+// output cell accumulates its own p-ascending f32 chain over the decoded
+// values, the answers narrow once through the format's own rounding law.
+// The transposes read the documented layouts (a stored k x m at
+// `a[p * lda + i]` when transposed).
+
+fn naiveF16(
+  a: Slice[f16],
+  b: Slice[f16],
+  m: i32,
+  k: i32,
+  n: i32,
+  lda: i32,
+  ldb: i32,
+  ta: i32,
+  tb: i32,
+) -> Array[f16] {
+  let mut out: Array[f16] = Array.new(m * n, f16.fromF32(0.0));
+  let mut i = 0;
+  while i < m {
+    let mut j = 0;
+    while j < n {
+      let mut acc: f32 = 0.0;
+      let mut p = 0;
+      while p < k {
+        let av = if ta == 1 { a[p * lda + i].toF32() } else { a[i * lda + p].toF32() };
+        let bv = if tb == 1 { b[j * ldb + p].toF32() } else { b[p * ldb + j].toF32() };
+        acc = acc + av * bv;
+        p += 1;
+      }
+      out[i * n + j] = f16.fromF32(acc);
+      j += 1;
+    }
+    i += 1;
+  }
+  out
+}
+
+fn naiveBf16(
+  a: Slice[bf16],
+  b: Slice[bf16],
+  m: i32,
+  k: i32,
+  n: i32,
+  lda: i32,
+  ldb: i32,
+  ta: i32,
+  tb: i32,
+) -> Array[bf16] {
+  let mut out: Array[bf16] = Array.new(m * n, bf16.fromF32(0.0));
+  let mut i = 0;
+  while i < m {
+    let mut j = 0;
+    while j < n {
+      let mut acc: f32 = 0.0;
+      let mut p = 0;
+      while p < k {
+        let av = if ta == 1 { a[p * lda + i].toF32() } else { a[i * lda + p].toF32() };
+        let bv = if tb == 1 { b[j * ldb + p].toF32() } else { b[p * ldb + j].toF32() };
+        acc = acc + av * bv;
+        p += 1;
+      }
+      out[i * n + j] = bf16.fromF32(acc);
+      j += 1;
+    }
+    i += 1;
+  }
+  out
+}
+
+fn naiveF8e4m3(
+  a: Slice[byte],
+  b: Slice[byte],
+  m: i32,
+  k: i32,
+  n: i32,
+  lda: i32,
+  ldb: i32,
+  ta: i32,
+  tb: i32,
+) -> Array[byte] {
+  let mut out: Array[byte] = Array.new(m * n, 0byte);
+  let mut i = 0;
+  while i < m {
+    let mut j = 0;
+    while j < n {
+      let mut acc: f32 = 0.0;
+      let mut p = 0;
+      while p < k {
+        let av = if ta == 1 {
+          convert.decodeF8e4m3(a[p * lda + i])
+        } else {
+          convert.decodeF8e4m3(a[i * lda + p])
+        };
+        let bv = if tb == 1 {
+          convert.decodeF8e4m3(b[j * ldb + p])
+        } else {
+          convert.decodeF8e4m3(b[p * ldb + j])
+        };
+        acc = acc + av * bv;
+        p += 1;
+      }
+      out[i * n + j] = convert.encodeF8e4m3(acc);
+      j += 1;
+    }
+    i += 1;
+  }
+  out
+}
+
+fn naiveF8e5m2(
+  a: Slice[byte],
+  b: Slice[byte],
+  m: i32,
+  k: i32,
+  n: i32,
+  lda: i32,
+  ldb: i32,
+  ta: i32,
+  tb: i32,
+) -> Array[byte] {
+  let mut out: Array[byte] = Array.new(m * n, 0byte);
+  let mut i = 0;
+  while i < m {
+    let mut j = 0;
+    while j < n {
+      let mut acc: f32 = 0.0;
+      let mut p = 0;
+      while p < k {
+        let av = if ta == 1 {
+          convert.decodeF8e5m2(a[p * lda + i])
+        } else {
+          convert.decodeF8e5m2(a[i * lda + p])
+        };
+        let bv = if tb == 1 {
+          convert.decodeF8e5m2(b[j * ldb + p])
+        } else {
+          convert.decodeF8e5m2(b[p * ldb + j])
+        };
+        acc = acc + av * bv;
+        p += 1;
+      }
+      out[i * n + j] = convert.encodeF8e5m2(acc);
+      j += 1;
+    }
+    i += 1;
+  }
+  out
+}
+
+// ------------------------------------------------------ the diff walk --
+//
+// One shape against the naive reference: seeded finite fills (the
+// exponent-special bands fold to finite exponents, so the engine's own
+// NaN signs stay out of the comparison), every output cell compared by
+// its stored bits.
+
+fn fillF16(mut a: Array[f16], cells: i32, mut seed: i32) {
+  let mut i = 0;
+  while i < cells {
+    seed = seed * 1664525 + 1013904223;
+    let raw = seed & 65535;
+    let pat = if raw & 0x7C00 == 0x7C00 { raw ^ 0x4000 } else { raw };
+    a[i] = f16.fromBits(pat);
+    i += 1;
+  }
+}
+
+fn fillBf16(mut a: Array[bf16], cells: i32, mut seed: i32) {
+  let mut i = 0;
+  while i < cells {
+    seed = seed * 1664525 + 1013904223;
+    let raw = seed >> 7 & 65535;
+    let pat = if raw & 0x7F80 == 0x7F80 { raw ^ 0x4000 } else { raw };
+    a[i] = bf16.fromBits(pat);
+    i += 1;
+  }
+}
+
+fn fillF8e4m3(mut a: Array[byte], cells: i32, mut seed: i32) {
+  let mut i = 0;
+  while i < cells {
+    seed = seed * 1664525 + 1013904223;
+    let raw = seed >> 8 & 255;
+    let pat = if raw & 0x7F == 0x7F { raw ^ 0x08 } else { raw };
+    a[i] = pat as byte;
+    i += 1;
+  }
+}
+
+fn fillF8e5m2(mut a: Array[byte], cells: i32, mut seed: i32) {
+  let mut i = 0;
+  while i < cells {
+    seed = seed * 1664525 + 1013904223;
+    let raw = seed >> 4 & 255;
+    let pat = if raw & 0x7C == 0x7C { raw ^ 0x04 } else { raw };
+    a[i] = pat as byte;
+    i += 1;
+  }
+}
+
+fn diffF16(
+  mut s: test.Suite,
+  seed: i32,
+  m: i32,
+  k: i32,
+  n: i32,
+  lda: i32,
+  ldb: i32,
+  ta: i32,
+  tb: i32,
+) {
+  // The windows size by the extent law (the largest linear offset the
+  // layout names), so the reference reads what the wrapper admits.
+  let aCells = if ta == 1 { (k - 1) * lda + m } else { (m - 1) * lda + k };
+  let bCells = if tb == 1 { (n - 1) * ldb + k } else { (k - 1) * ldb + n };
+  let mut a: Array[f16] = Array.new(aCells, f16.fromF32(0.0));
+  let mut b: Array[f16] = Array.new(bCells, f16.fromF32(0.0));
+  fillF16(a, aCells, seed);
+  fillF16(b, bCells, seed + 7);
+  let asl = a[0..aCells];
+  let bsl = b[0..bCells];
+  let want = naiveF16(asl, bsl, m, k, n, lda, ldb, ta, tb);
+  let label = "f16 ${m}x${k}x${n} ld ${lda}/${ldb} t${ta}${tb}";
+  match mixed.gemmF16(asl, bsl, m, n, k, lda, ldb, ta, tb) {
+    Ok(c) => {
+      let mut bad = 0;
+      let mut j = 0;
+      while j < m * n {
+        if c[j].toBits() != want[j].toBits() {
+          bad += 1;
+        }
+        j += 1;
+      }
+      s.eq("${label}: matches the naive decode chain", 0, bad);
+    },
+    Err(_) => s.isTrue("${label}: refused", false),
+  }
+}
+
+fn diffBf16(
+  mut s: test.Suite,
+  seed: i32,
+  m: i32,
+  k: i32,
+  n: i32,
+  lda: i32,
+  ldb: i32,
+  ta: i32,
+  tb: i32,
+) {
+  // The windows size by the extent law (the largest linear offset the
+  // layout names), so the reference reads what the wrapper admits.
+  let aCells = if ta == 1 { (k - 1) * lda + m } else { (m - 1) * lda + k };
+  let bCells = if tb == 1 { (n - 1) * ldb + k } else { (k - 1) * ldb + n };
+  let mut a: Array[bf16] = Array.new(aCells, bf16.fromF32(0.0));
+  let mut b: Array[bf16] = Array.new(bCells, bf16.fromF32(0.0));
+  fillBf16(a, aCells, seed);
+  fillBf16(b, bCells, seed + 11);
+  let asl = a[0..aCells];
+  let bsl = b[0..bCells];
+  let want = naiveBf16(asl, bsl, m, k, n, lda, ldb, ta, tb);
+  let label = "bf16 ${m}x${k}x${n} ld ${lda}/${ldb} t${ta}${tb}";
+  match mixed.gemmBf16(asl, bsl, m, n, k, lda, ldb, ta, tb) {
+    Ok(c) => {
+      let mut bad = 0;
+      let mut j = 0;
+      while j < m * n {
+        if c[j].toBits() != want[j].toBits() {
+          bad += 1;
+        }
+        j += 1;
+      }
+      s.eq("${label}: matches the naive decode chain", 0, bad);
+    },
+    Err(_) => s.isTrue("${label}: refused", false),
+  }
+}
+
+fn diffF8e4m3(
+  mut s: test.Suite,
+  seed: i32,
+  m: i32,
+  k: i32,
+  n: i32,
+  lda: i32,
+  ldb: i32,
+  ta: i32,
+  tb: i32,
+) {
+  // The windows size by the extent law (the largest linear offset the
+  // layout names), so the reference reads what the wrapper admits.
+  let aCells = if ta == 1 { (k - 1) * lda + m } else { (m - 1) * lda + k };
+  let bCells = if tb == 1 { (n - 1) * ldb + k } else { (k - 1) * ldb + n };
+  let mut a: Array[byte] = Array.new(aCells, 0byte);
+  let mut b: Array[byte] = Array.new(bCells, 0byte);
+  fillF8e4m3(a, aCells, seed);
+  fillF8e4m3(b, bCells, seed + 13);
+  let asl = a[0..aCells];
+  let bsl = b[0..bCells];
+  let want = naiveF8e4m3(asl, bsl, m, k, n, lda, ldb, ta, tb);
+  let label = "f8e4m3 ${m}x${k}x${n} ld ${lda}/${ldb} t${ta}${tb}";
+  match mixed.gemmF8e4m3(asl, bsl, m, n, k, lda, ldb, ta, tb) {
+    Ok(c) => {
+      let mut bad = 0;
+      let mut j = 0;
+      while j < m * n {
+        if c[j] != want[j] {
+          bad += 1;
+        }
+        j += 1;
+      }
+      s.eq("${label}: matches the naive decode chain", 0, bad);
+    },
+    Err(_) => s.isTrue("${label}: refused", false),
+  }
+}
+
+fn diffF8e5m2(
+  mut s: test.Suite,
+  seed: i32,
+  m: i32,
+  k: i32,
+  n: i32,
+  lda: i32,
+  ldb: i32,
+  ta: i32,
+  tb: i32,
+) {
+  // The windows size by the extent law (the largest linear offset the
+  // layout names), so the reference reads what the wrapper admits.
+  let aCells = if ta == 1 { (k - 1) * lda + m } else { (m - 1) * lda + k };
+  let bCells = if tb == 1 { (n - 1) * ldb + k } else { (k - 1) * ldb + n };
+  let mut a: Array[byte] = Array.new(aCells, 0byte);
+  let mut b: Array[byte] = Array.new(bCells, 0byte);
+  fillF8e5m2(a, aCells, seed);
+  fillF8e5m2(b, bCells, seed + 17);
+  let asl = a[0..aCells];
+  let bsl = b[0..bCells];
+  let want = naiveF8e5m2(asl, bsl, m, k, n, lda, ldb, ta, tb);
+  let label = "f8e5m2 ${m}x${k}x${n} ld ${lda}/${ldb} t${ta}${tb}";
+  match mixed.gemmF8e5m2(asl, bsl, m, n, k, lda, ldb, ta, tb) {
+    Ok(c) => {
+      let mut bad = 0;
+      let mut j = 0;
+      while j < m * n {
+        if c[j] != want[j] {
+          bad += 1;
+        }
+        j += 1;
+      }
+      s.eq("${label}: matches the naive decode chain", 0, bad);
+    },
+    Err(_) => s.isTrue("${label}: refused", false),
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // The shape sweep on every format: the singleton rows and columns, the
+  // k == 0 zero matrix, the shape whose every remainder rides at once
+  // (m % 4 = 1, k % 4 = 3, n % 4 = 2), padded leading dimensions, and
+  // both transpose flags.
+  diffF16(s, 11, 1, 1, 1, 1, 1, 0, 0);
+  diffF16(s, 13, 2, 3, 1, 2, 3, 0, 0);
+  diffF16(s, 17, 1, 2, 4, 1, 2, 0, 0);
+  diffF16(s, 19, 5, 7, 6, 7, 6, 0, 0);
+  diffF16(s, 23, 4, 4, 8, 4, 8, 0, 0);
+  diffF16(s, 29, 3, 3, 3, 3, 3, 0, 0);
+  diffF16(s, 31, 2, 2, 4, 5, 9, 0, 0);
+  diffF16(s, 37, 4, 8, 5, 8, 5, 1, 0);
+  diffF16(s, 41, 6, 5, 9, 6, 9, 0, 1);
+  diffF16(s, 43, 3, 3, 3, 3, 3, 1, 1);
+
+  diffBf16(s, 47, 1, 1, 1, 1, 1, 0, 0);
+  diffBf16(s, 53, 2, 3, 1, 2, 3, 0, 0);
+  diffBf16(s, 59, 1, 2, 4, 1, 2, 0, 0);
+  diffBf16(s, 61, 5, 7, 6, 7, 6, 0, 0);
+  diffBf16(s, 67, 3, 3, 3, 3, 3, 0, 0);
+  diffBf16(s, 71, 2, 2, 4, 5, 9, 0, 0);
+  diffBf16(s, 73, 4, 8, 5, 8, 5, 1, 0);
+  diffBf16(s, 79, 6, 5, 9, 6, 9, 0, 1);
+  diffBf16(s, 83, 3, 3, 3, 3, 3, 1, 1);
+
+  diffF8e4m3(s, 89, 1, 1, 1, 1, 1, 0, 0);
+  diffF8e4m3(s, 97, 2, 3, 1, 2, 3, 0, 0);
+  diffF8e4m3(s, 101, 1, 2, 4, 1, 2, 0, 0);
+  diffF8e4m3(s, 103, 5, 7, 6, 7, 6, 0, 0);
+  diffF8e4m3(s, 107, 3, 3, 3, 3, 3, 0, 0);
+  diffF8e4m3(s, 109, 2, 2, 4, 5, 9, 0, 0);
+  diffF8e4m3(s, 113, 4, 8, 5, 8, 5, 1, 0);
+  diffF8e4m3(s, 127, 6, 5, 9, 6, 9, 0, 1);
+  diffF8e4m3(s, 131, 3, 3, 3, 3, 3, 1, 1);
+
+  diffF8e5m2(s, 137, 1, 1, 1, 1, 1, 0, 0);
+  diffF8e5m2(s, 139, 2, 3, 1, 2, 3, 0, 0);
+  diffF8e5m2(s, 149, 1, 2, 4, 1, 2, 0, 0);
+  diffF8e5m2(s, 151, 5, 7, 6, 7, 6, 0, 0);
+  diffF8e5m2(s, 157, 3, 3, 3, 3, 3, 0, 0);
+  diffF8e5m2(s, 163, 2, 2, 4, 5, 9, 0, 0);
+  diffF8e5m2(s, 167, 4, 8, 5, 8, 5, 1, 0);
+  diffF8e5m2(s, 173, 6, 5, 9, 6, 9, 0, 1);
+  diffF8e5m2(s, 179, 3, 3, 3, 3, 3, 1, 1);
+
+  // The k == 0 zero matrix on every format: the answer is the zero
+  // pattern in the format's own storage.
+  let one: Array[f16] = [f16.fromF32(1.0)];
+  let oneW = one[0..1];
+  match mixed.gemmF16(oneW, oneW, 2, 3, 0, 1, 1, 0, 0) {
+    Ok(c) => {
+      let mut bad = 0;
+      let mut j = 0;
+      while j < 6 {
+        if c[j].toBits() != 0 {
+          bad += 1;
+        }
+        j += 1;
+      }
+      s.eq("f16 k=0 answers the zero matrix", 0, bad);
+    },
+    Err(_) => s.isTrue("f16 k=0 refused", false),
+  }
+  let oneB: Array[bf16] = [bf16.fromF32(1.0)];
+  let oneBW = oneB[0..1];
+  match mixed.gemmBf16(oneBW, oneBW, 2, 3, 0, 1, 1, 0, 0) {
+    Ok(c) => {
+      let mut bad = 0;
+      let mut j = 0;
+      while j < 6 {
+        if c[j].toBits() != 0 {
+          bad += 1;
+        }
+        j += 1;
+      }
+      s.eq("bf16 k=0 answers the zero matrix", 0, bad);
+    },
+    Err(_) => s.isTrue("bf16 k=0 refused", false),
+  }
+  let one8: Array[byte] = [1byte];
+  let one8W = one8[0..1];
+  match mixed.gemmF8e4m3(one8W, one8W, 2, 3, 0, 1, 1, 0, 0) {
+    Ok(c) => {
+      let mut bad = 0;
+      let mut j = 0;
+      while j < 6 {
+        if c[j] != 0byte {
+          bad += 1;
+        }
+        j += 1;
+      }
+      s.eq("f8e4m3 k=0 answers the zero matrix", 0, bad);
+    },
+    Err(_) => s.isTrue("f8e4m3 k=0 refused", false),
+  }
+  match mixed.gemmF8e5m2(one8W, one8W, 2, 3, 0, 1, 1, 0, 0) {
+    Ok(c) => {
+      let mut bad = 0;
+      let mut j = 0;
+      while j < 6 {
+        if c[j] != 0byte {
+          bad += 1;
+        }
+        j += 1;
+      }
+      s.eq("f8e5m2 k=0 answers the zero matrix", 0, bad);
+    },
+    Err(_) => s.isTrue("f8e5m2 k=0 refused", false),
+  }
+
+  // The payload laws at the store, through the GEMM itself.
+  //
+  // f16: overflow past the largest normal answers the infinity of the
+  // sign; the subnormal band stores exactly; a NaN accumulator (an
+  // infinity minus itself) answers the canonical quiet NaN — the sign is
+  // the engine's own, so the comparison masks it.
+  let big: Array[f16] = [f16.fromF32(65504.0)];
+  let two: Array[f16] = [f16.fromF32(2.0)];
+  let twoW = two[0..1];
+  match mixed.gemmF16(big[0..1], twoW, 1, 1, 1, 1, 1, 0, 0) {
+    Ok(c) => s.eq("f16 overflow stores the sign's infinity", 0x7C00, c[0].toBits()),
+    Err(_) => s.isTrue("f16 overflow refused", false),
+  }
+  let nbig: Array[f16] = [f16.fromBits(0xFC00)];
+  let oneF: Array[f16] = [f16.fromF32(1.0)];
+  let oneFW = oneF[0..1];
+  match mixed.gemmF16(nbig[0..1], oneFW, 1, 1, 1, 1, 1, 0, 0) {
+    Ok(c) => s.eq("f16 negative overflow stores the sign's infinity", 0xFC00, c[0].toBits()),
+    Err(_) => s.isTrue("f16 negative overflow refused", false),
+  }
+  let tiny: Array[f16] = [f16.fromF32(0.000000059604644775390625)];
+  match mixed.gemmF16(tiny[0..1], oneFW, 1, 1, 1, 1, 1, 0, 0) {
+    Ok(c) => s.eq("f16 subnormal stores exactly", tiny[0].toBits(), c[0].toBits()),
+    Err(_) => s.isTrue("f16 subnormal refused", false),
+  }
+  let pmInf: Array[f16] = [f16.fromBits(0x7C00), f16.fromBits(0xFC00)];
+  let ones2: Array[f16] = [f16.fromF32(1.0), f16.fromF32(1.0)];
+  let pmInfW = pmInf[0..2];
+  let ones2W = ones2[0..2];
+  match mixed.gemmF16(pmInfW, ones2W, 1, 1, 2, 2, 1, 0, 0) {
+    Ok(c) => s.eq("f16 inf minus inf stores the quiet NaN", 0x7E00, c[0].toBits() & 0x7FFF),
+    Err(_) => s.isTrue("f16 inf minus inf refused", false),
+  }
+  let nanCell: Array[f16] = [f16.fromBits(0x7E00)];
+  match mixed.gemmF16(nanCell[0..1], oneFW, 1, 1, 1, 1, 1, 0, 0) {
+    Ok(c) => s.eq("f16 a NaN input stores the quiet NaN", 0x7E00, c[0].toBits() & 0x7FFF),
+    Err(_) => s.isTrue("f16 NaN input refused", false),
+  }
+
+  // bf16: the exponent range matches f32, so overflow answers the
+  // infinity of the sign the same way.
+  let bbig: Array[bf16] = [bf16.fromF32(3.0e38)];
+  let btwo: Array[bf16] = [bf16.fromF32(2.0)];
+  let btwoW = btwo[0..1];
+  match mixed.gemmBf16(bbig[0..1], btwoW, 1, 1, 1, 1, 1, 0, 0) {
+    Ok(c) => s.eq("bf16 overflow stores the sign's infinity", 0x7F80, c[0].toBits()),
+    Err(_) => s.isTrue("bf16 overflow refused", false),
+  }
+
+  // f8e4m3 has no infinities: everything past the largest finite 448
+  // answers the canonical NaN (the sign kept, the payload masked).
+  let f8max: Array[byte] = [0x7E as byte];
+  let f8two: Array[byte] = [convert.encodeF8e4m3(2.0)];
+  let f8maxW = f8max[0..1];
+  let f8twoW = f8two[0..1];
+  match mixed.gemmF8e4m3(f8maxW, f8twoW, 1, 1, 1, 1, 1, 0, 0) {
+    Ok(c) => s.eq("f8e4m3 overflow stores the canonical NaN", 0x7F, c[0] as i32 & 0x7F),
+    Err(_) => s.isTrue("f8e4m3 overflow refused", false),
+  }
+  let f8one: Array[byte] = [convert.encodeF8e4m3(1.0)];
+  let f8oneW = f8one[0..1];
+  match mixed.gemmF8e4m3(f8maxW, f8oneW, 1, 1, 1, 1, 1, 0, 0) {
+    Ok(c) => s.eq("f8e4m3 the largest finite stays finite", 0x7E, c[0] as i32),
+    Err(_) => s.isTrue("f8e4m3 largest finite refused", false),
+  }
+
+  // f8e5m2 is IEEE-shaped: overflow answers the infinity of the sign (the
+  // largest finite 57344 is the pattern 0x7B: exponent 30, mantissa full),
+  // an infinity times zero answers the quiet NaN.
+  let e5big: Array[byte] = [0x7B as byte];
+  match mixed.gemmF8e5m2(e5big[0..1], f8twoW, 1, 1, 1, 1, 1, 0, 0) {
+    Ok(c) => s.eq("f8e5m2 overflow stores the sign's infinity", 0x7C, c[0] as i32),
+    Err(_) => s.isTrue("f8e5m2 overflow refused", false),
+  }
+  let e5inf: Array[byte] = [0x7C as byte];
+  let e5zero: Array[byte] = [0byte];
+  match mixed.gemmF8e5m2(e5inf[0..1], e5zero[0..1], 1, 1, 1, 1, 1, 0, 0) {
+    Ok(c) => s.eq("f8e5m2 inf times zero stores the quiet NaN", 0x7E, c[0] as i32 & 0x7F),
+    Err(_) => s.isTrue("f8e5m2 inf times zero refused", false),
+  }
+
+  // The allocating twins answer their Into forms bit for bit: one shape
+  // per format, the same cells through both entry points.
+  let mut seed = 211;
+  let ta = 6;
+  let tk = 5;
+  let tb2 = 4;
+  let mut ta2: Array[f16] = Array.new(ta * tk, f16.fromF32(0.0));
+  let mut tb3: Array[f16] = Array.new(tk * tb2, f16.fromF32(0.0));
+  fillF16(ta2, ta * tk, seed);
+  fillF16(tb3, tk * tb2, seed + 3);
+  let ta2W = ta2[0..ta * tk];
+  let tb3W = tb3[0..tk * tb2];
+  match mixed.gemmF16(ta2W, tb3W, ta, tb2, tk, tk, tb2, 0, 0) {
+    Ok(c) => {
+      let mut out16: Array[f16] = Array.new(ta * tb2, f16.fromF32(9.0));
+      match mixed.gemmF16Into(out16[0..ta * tb2], ta2W, tb3W, ta, tb2, tk, tk, tb2, tb2, 0, 0) {
+        Ok(_) => {
+          let mut bad = 0;
+          let mut j = 0;
+          while j < ta * tb2 {
+            if c[j].toBits() != out16[j].toBits() {
+              bad += 1;
+            }
+            j += 1;
+          }
+          s.eq("f16 the allocating twin answers the Into form", 0, bad);
+        },
+        Err(_) => s.isTrue("f16 Into twin refused", false),
+      }
+    },
+    Err(_) => s.isTrue("f16 allocating twin refused", false),
+  }
+  seed = 307;
+  let mut ta3: Array[bf16] = Array.new(ta * tk, bf16.fromF32(0.0));
+  let mut tb4: Array[bf16] = Array.new(tk * tb2, bf16.fromF32(0.0));
+  fillBf16(ta3, ta * tk, seed);
+  fillBf16(tb4, tk * tb2, seed + 5);
+  let ta3W = ta3[0..ta * tk];
+  let tb4W = tb4[0..tk * tb2];
+  match mixed.gemmBf16(ta3W, tb4W, ta, tb2, tk, tk, tb2, 0, 0) {
+    Ok(c) => {
+      let mut outB: Array[bf16] = Array.new(ta * tb2, bf16.fromF32(9.0));
+      match mixed.gemmBf16Into(outB[0..ta * tb2], ta3W, tb4W, ta, tb2, tk, tk, tb2, tb2, 0, 0) {
+        Ok(_) => {
+          let mut bad = 0;
+          let mut j = 0;
+          while j < ta * tb2 {
+            if c[j].toBits() != outB[j].toBits() {
+              bad += 1;
+            }
+            j += 1;
+          }
+          s.eq("bf16 the allocating twin answers the Into form", 0, bad);
+        },
+        Err(_) => s.isTrue("bf16 Into twin refused", false),
+      }
+    },
+    Err(_) => s.isTrue("bf16 allocating twin refused", false),
+  }
+  seed = 401;
+  let mut ta4: Array[byte] = Array.new(ta * tk, 0byte);
+  let mut tb5: Array[byte] = Array.new(tk * tb2, 0byte);
+  fillF8e4m3(ta4, ta * tk, seed);
+  fillF8e4m3(tb5, tk * tb2, seed + 7);
+  let ta4W = ta4[0..ta * tk];
+  let tb5W = tb5[0..tk * tb2];
+  match mixed.gemmF8e4m3(ta4W, tb5W, ta, tb2, tk, tk, tb2, 0, 0) {
+    Ok(c) => {
+      let mut out8: Array[byte] = Array.new(ta * tb2, 9byte);
+      match mixed.gemmF8e4m3Into(out8[0..ta * tb2], ta4W, tb5W, ta, tb2, tk, tk, tb2, tb2, 0, 0) {
+        Ok(_) => {
+          let mut bad = 0;
+          let mut j = 0;
+          while j < ta * tb2 {
+            if c[j] != out8[j] {
+              bad += 1;
+            }
+            j += 1;
+          }
+          s.eq("f8e4m3 the allocating twin answers the Into form", 0, bad);
+        },
+        Err(_) => s.isTrue("f8e4m3 Into twin refused", false),
+      }
+    },
+    Err(_) => s.isTrue("f8e4m3 allocating twin refused", false),
+  }
+  seed = 503;
+  let mut ta5: Array[byte] = Array.new(ta * tk, 0byte);
+  let mut tb6: Array[byte] = Array.new(tk * tb2, 0byte);
+  fillF8e5m2(ta5, ta * tk, seed);
+  fillF8e5m2(tb6, tk * tb2, seed + 9);
+  let ta5W = ta5[0..ta * tk];
+  let tb6W = tb6[0..tk * tb2];
+  match mixed.gemmF8e5m2(ta5W, tb6W, ta, tb2, tk, tk, tb2, 0, 0) {
+    Ok(c) => {
+      let mut outE: Array[byte] = Array.new(ta * tb2, 9byte);
+      match mixed.gemmF8e5m2Into(outE[0..ta * tb2], ta5W, tb6W, ta, tb2, tk, tk, tb2, tb2, 0, 0) {
+        Ok(_) => {
+          let mut bad = 0;
+          let mut j = 0;
+          while j < ta * tb2 {
+            if c[j] != outE[j] {
+              bad += 1;
+            }
+            j += 1;
+          }
+          s.eq("f8e5m2 the allocating twin answers the Into form", 0, bad);
+        },
+        Err(_) => s.isTrue("f8e5m2 Into twin refused", false),
+      }
+    },
+    Err(_) => s.isTrue("f8e5m2 allocating twin refused", false),
+  }
+
+  println(s.report());
+  s.exitCode()
+}

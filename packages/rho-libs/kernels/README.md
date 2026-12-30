@@ -135,7 +135,7 @@ The wasmtime leg is absent from this record (the wasmtime leg did not ride this 
 | --- | --- | --- | --- | --- | --- |
 | kernels/gemm.matmulInto-f64 | m=64,k=64,n=64 | 1.48x miss (wrapper-chain) | v8 6.63x holds; wasmtime 26.9x holds | rustBand: 0.445x/1.5 holds | promise miss (parity 1.48x) |
 | kernels/gemm.matmul-f64 | m=64,k=64,n=64 | 1.41x miss (wrapper-chain) | v8 7.39x holds; wasmtime 10.8x holds | n/a | promise miss (parity 1.41x) |
-| kernels/gemm.matmulIntoF32-f32 | m=64,k=64,n=64 | 0.038x holds | v8 9.93x holds; wasmtime 40.1x holds | rustBand: 0.297x/1.5 holds | promise rows met |
+| kernels/gemm.matmulIntoF32-f32 | m=64,k=64,n=64 | 0.034x holds | v8 4.24x holds; wasmtime 7.70x holds | smallArray: 1.33x/2 holds | promise rows met |
 | kernels/gemm.matmulF32-f32 | m=64,k=64,n=64 | 0.048x holds | v8 8.98x holds; wasmtime 18.8x holds | n/a | promise rows met |
 
 #### `kernels/conv`
@@ -185,12 +185,12 @@ The wasmtime leg is absent from this record (the wasmtime leg did not ride this 
 
 | row | bulk size | features=[] vs JS TypedArray (V8; bar <= 1.10x) | accelerated vs its SIMD-off twin / the memory-copy bar (every engine measured) | other floors (worked to, reported; bar/reading) | verdict |
 | --- | --- | --- | --- | --- | --- |
-| kernels/mixed.gemmF16-f16 | m=64,k=64,n=64 | 2.14x miss (wrapper-chain) | v8 0.852x miss (vectorizer-refusal, wrapper-chain); wasmtime 1.62x miss (wrapper-chain) | mixedFraction: 13.0x/0.75 miss; mixedFraction: 18.3x/0.75 miss | promise miss (parity 2.14x, acceleration 0.852x, acceleration 1.62x) |
-| kernels/mixed.gemmBf16-bf16 | m=64,k=64,n=64 | 0.062x holds | v8 0.598x miss (vectorizer-refusal, wrapper-chain); wasmtime 0.682x miss (vectorizer-refusal, wrapper-chain) | mixedFraction: 8.81x/0.75 miss; mixedFraction: 13.1x/0.75 miss | promise miss (acceleration 0.598x, acceleration 0.682x) |
-| kernels/mixed.gemmF8e4m3-f8e4m3 | m=64,k=64,n=64 | 0.161x holds | v8 0.818x miss (vectorizer-refusal, wrapper-chain); wasmtime 1.17x miss (vectorizer-refusal, wrapper-chain) | mixedFraction: 14.9x/0.6 miss; mixedFraction: 20.3x/0.6 miss | promise miss (acceleration 0.818x, acceleration 1.17x) |
-| kernels/mixed.gemmF8e5m2-f8e5m2 | m=64,k=64,n=64 | 1.19x miss (wrapper-chain) | v8 0.712x miss (vectorizer-refusal, wrapper-chain); wasmtime 1.32x miss (wrapper-chain) | mixedFraction: 14.7x/0.6 miss; mixedFraction: 18.7x/0.6 miss | promise miss (parity 1.19x, acceleration 0.712x, acceleration 1.32x) |
-| kernels/mixed.gemmI8-i8 | m=64,k=64,n=64 | 0.347x holds | no reading | mixedFraction: 7.34x/0.5 miss; mixedFraction: 9.84x/0.5 miss | promise rows met |
-| kernels/mixed.gemmI16-i16 | m=64,k=64,n=64 | 0.058x holds | no reading | mixedFraction: 5.97x/0.6 miss; mixedFraction: 9.37x/0.6 miss | promise rows met |
+| kernels/mixed.gemmF16-f16 | m=64,k=64,n=64 | 0.840x holds | v8 3.11x holds; wasmtime 5.67x holds | mixedFraction: 1.71x/0.75 miss; mixedFraction: 1.81x/0.75 miss | promise rows met |
+| kernels/mixed.gemmBf16-bf16 | m=64,k=64,n=64 | 0.391x holds | v8 2.52x holds; wasmtime 6.15x holds | mixedFraction: 1.99x/0.75 miss; mixedFraction: 1.69x/0.75 miss | promise rows met |
+| kernels/mixed.gemmF8e4m3-f8e4m3 | m=64,k=64,n=64 | 0.477x holds | v8 3.33x holds; wasmtime 5.57x holds | mixedFraction: 1.73x/0.6 miss; mixedFraction: 1.96x/0.6 miss | promise rows met |
+| kernels/mixed.gemmF8e5m2-f8e5m2 | m=64,k=64,n=64 | 0.479x holds | v8 3.11x holds; wasmtime 5.46x holds | mixedFraction: 1.89x/0.6 miss; mixedFraction: 1.96x/0.6 miss | promise rows met |
+| kernels/mixed.gemmI8-i8 | m=64,k=64,n=64 | 0.347x holds | no reading | mixedFraction: 9.80x/0.5 miss; mixedFraction: 14.3x/0.5 miss | promise rows met |
+| kernels/mixed.gemmI16-i16 | m=64,k=64,n=64 | 0.058x holds | no reading | mixedFraction: 7.97x/0.6 miss; mixedFraction: 13.6x/0.6 miss | promise rows met |
 
 #### `kernels/vector`
 
