@@ -84,26 +84,33 @@ import "vector";
 /// so the arms are bit-identical by construction. Allocates nothing.
 ///
 /// THE TILES, and why they are these tiles for 128-bit lanes. The
-/// register tile is FOUR rows by one vector of columns — four F32x4 (or
-/// F64x2) accumulators, the k walk unrolled by the lane count: each group
-/// loads the panel's consecutive-k a values as one window per row, the B
-/// window once per k, and the lanes feed their own splats, so a group
-/// issues one a window load per row and one B window load per k, with the
-/// group's multiply-add pairs in flight over four independent add chains.
-/// That shape
+/// register tile is FOUR rows by TWO vectors of columns (the f64 walk;
+/// the f32 walk keeps the one-window step) — four F32x4 (or eight F64x2)
+/// accumulators, the k walk unrolled by the lane count: each group loads
+/// the panel's consecutive-k a values as one window per row, splats the
+/// lanes ONCE for both column windows, and the B windows ride their own
+/// rows, so a group issues one a window load and one splat set per row
+/// per TWO column windows, with the group's multiply-add pairs in flight
+/// over four (f32) or eight (f64) independent add chains. The a-panel
+/// reuse is the shape's point: the one-window form re-loaded and
+/// re-splatted the same row panel for every column window of the block —
+/// at the 64-cube that was 32 redundant a loads and 64 redundant splats
+/// per i-block — and the measured record rides
+/// `lab/results/numcure-gemm.json` (the A/B's kernelsSpeedup 1.20x V8 /
+/// 1.34x wasmtime on matmulInto). The shape still
 /// attacks the three costs the single-accumulator walk pays: the B
-/// traffic is amortized over four rows, the four accumulators are four
-/// independent add chains (a single F32x4 chain rounds once per k and
+/// traffic is amortized over four rows, the accumulators are independent
+/// add chains (a single F32x4 chain rounds once per k and
 /// waits for itself; four chains overlap), and the group spelling keeps
 /// every per-iteration instruction off the checked element path — the
 /// bounds facts live in the wrapper (`a.len() >= m*k` and friends) and a
 /// bare core cannot restate them, so the group's window loads carry the
 /// proof instead of paying four compare-and-trap branches per step. Four
 /// rows, not six or eight: the live register set is a handful of v128
-/// values (four accumulators, the row and B windows in flight), and that
-/// fits both of the engines' banks — arm64's thirty-two and x86's
-/// sixteen — without spills, where wider row tiles would spill on x86
-/// and give the win back. The column blocks exist for cache, not for
+/// values (the accumulators, the row panels and the B windows in
+/// flight), and that fits the engines' banks — arm64's thirty-two and
+/// x86's sixteen — without spills, where wider row tiles would spill on
+/// x86 and give the win back. The column blocks exist for cache, not for
 /// lanes: the walk visits B in blocks of `tileCols` columns, sized so
 /// the block (k * tileCols cells) stays near 32 KiB — L1-resident —
 /// across every row panel of the pass (8192 f32 cells / 4096 f64 cells,
@@ -149,17 +156,94 @@ fn matmulCore(mut out: Array[f64], a: Array[f64], b: Array[f64], m: i32, k: i32,
       let o1 = o0 + n;
       let o2 = o1 + n;
       let o3 = o2 + n;
+      // THE A-PANEL FORM: two column windows per step. Each row panel's
+      // consecutive-k a values load once and splat once for BOTH windows
+      // (the single-window form re-loaded and re-splatted the panel for
+      // every window of the same row panel — 32 redundant a loads and 64
+      // redundant splats per i-block at the 64-cube), the B windows ride
+      // their own rows, and every cell keeps its k-ascending chain (the p
+      // pair lands p then p+1, exactly the single-window form's order).
       let mut j = jb;
+      while j + 4 <= je {
+        let mut acc00 = F64x2.splat(0.0);
+        let mut acc01 = F64x2.splat(0.0);
+        let mut acc10 = F64x2.splat(0.0);
+        let mut acc11 = F64x2.splat(0.0);
+        let mut acc20 = F64x2.splat(0.0);
+        let mut acc21 = F64x2.splat(0.0);
+        let mut acc30 = F64x2.splat(0.0);
+        let mut acc31 = F64x2.splat(0.0);
+        let kVec = k / 2 * 2;
+        let mut p = 0;
+        while p < kVec {
+          let av0 = a.loadF64x2Unchecked(a0 + p);
+          let av1 = a.loadF64x2Unchecked(a1 + p);
+          let av2 = a.loadF64x2Unchecked(a2 + p);
+          let av3 = a.loadF64x2Unchecked(a3 + p);
+          let a00 = F64x2.splat(av0.lane(0));
+          let a01 = F64x2.splat(av0.lane(1));
+          let a10 = F64x2.splat(av1.lane(0));
+          let a11 = F64x2.splat(av1.lane(1));
+          let a20 = F64x2.splat(av2.lane(0));
+          let a21 = F64x2.splat(av2.lane(1));
+          let a30 = F64x2.splat(av3.lane(0));
+          let a31 = F64x2.splat(av3.lane(1));
+          let bv00 = b.loadF64x2Unchecked(p * n + j);
+          let bv01 = b.loadF64x2Unchecked(p * n + j + 2);
+          let bv10 = b.loadF64x2Unchecked((p + 1) * n + j);
+          let bv11 = b.loadF64x2Unchecked((p + 1) * n + j + 2);
+          acc00 = acc00 + a00 * bv00;
+          acc01 = acc01 + a00 * bv01;
+          acc10 = acc10 + a10 * bv00;
+          acc11 = acc11 + a10 * bv01;
+          acc20 = acc20 + a20 * bv00;
+          acc21 = acc21 + a20 * bv01;
+          acc30 = acc30 + a30 * bv00;
+          acc31 = acc31 + a30 * bv01;
+          acc00 = acc00 + a01 * bv10;
+          acc01 = acc01 + a01 * bv11;
+          acc10 = acc10 + a11 * bv10;
+          acc11 = acc11 + a11 * bv11;
+          acc20 = acc20 + a21 * bv10;
+          acc21 = acc21 + a21 * bv11;
+          acc30 = acc30 + a31 * bv10;
+          acc31 = acc31 + a31 * bv11;
+          p += 2;
+        }
+        while p < k {
+          let bv0 = b.loadF64x2Unchecked(p * n + j);
+          let bv1 = b.loadF64x2Unchecked(p * n + j + 2);
+          let w0 = F64x2.splat(a[a0 + p]);
+          let w1 = F64x2.splat(a[a1 + p]);
+          let w2 = F64x2.splat(a[a2 + p]);
+          let w3 = F64x2.splat(a[a3 + p]);
+          acc00 = acc00 + w0 * bv0;
+          acc01 = acc01 + w0 * bv1;
+          acc10 = acc10 + w1 * bv0;
+          acc11 = acc11 + w1 * bv1;
+          acc20 = acc20 + w2 * bv0;
+          acc21 = acc21 + w2 * bv1;
+          acc30 = acc30 + w3 * bv0;
+          acc31 = acc31 + w3 * bv1;
+          p += 1;
+        }
+        out.storeF64x2Unchecked(o0 + j, acc00);
+        out.storeF64x2Unchecked(o0 + j + 2, acc01);
+        out.storeF64x2Unchecked(o1 + j, acc10);
+        out.storeF64x2Unchecked(o1 + j + 2, acc11);
+        out.storeF64x2Unchecked(o2 + j, acc20);
+        out.storeF64x2Unchecked(o2 + j + 2, acc21);
+        out.storeF64x2Unchecked(o3 + j, acc30);
+        out.storeF64x2Unchecked(o3 + j + 2, acc31);
+        j += 4;
+      }
+      // The block's odd column window (a width one lane under the pair
+      // form's stride): the single-window walk, unchanged.
       while j < je {
         let mut acc0 = F64x2.splat(0.0);
         let mut acc1 = F64x2.splat(0.0);
         let mut acc2 = F64x2.splat(0.0);
         let mut acc3 = F64x2.splat(0.0);
-        // The k walk in pairs: each row's two consecutive a values ride one
-        // unchecked F64x2 window load, the lanes feed their own splats, and
-        // the terms land in k-ascending order — the exact scalar chain per
-        // cell, with no bounds check left in the loop (the k % 2 tail below
-        // carries the checked spellings).
         let kVec = k / 2 * 2;
         let mut p = 0;
         while p < kVec {
@@ -229,24 +313,31 @@ fn matmulCore(mut out: Array[f64], a: Array[f64], b: Array[f64], m: i32, k: i32,
 }
 
 // The baseline arm of the f64 core: under a build whose features list
-// omits `simd` this is the walk matmulInto runs — the plain i-k-j
-// spelling, every cell the k-ascending multiply-add chain in the
-// documented order. Bit-identical to the vector arm by construction
-// (same chain, same order); the equality pins are named on the pair's
-// accelerated arm.
+// omits `simd` this is the walk matmulInto runs — the row-window
+// spelling, every cell still the k-ascending multiply-add chain in the
+// documented order. The rows ride slice windows: each matrix is rooted
+// once, one window per row, the slice's own length the bound the
+// elision law reads — one bounds check per row instead of per element,
+// the library's own discipline that does not lean on the compiler
+// reaching a compound-index walk. Bit-identical to the vector arm by
+// construction (same chain, same order); the equality pins are named on
+// the pair's accelerated arm.
 #[cfg(not(simd))]
 fn matmulCore(mut out: Array[f64], a: Array[f64], b: Array[f64], m: i32, k: i32, n: i32) -> unit {
+  let aRoot = a[0..a.len()];
+  let bRoot = b[0..b.len()];
+  let oRoot = out[0..out.len()];
   let mut i = 0;
   while i < m {
-    let aBase = i * k;
-    let oBase = i * n;
+    let aRow = aRoot[i * k .. i * k + k];
+    let mut oRow = oRoot[i * n .. i * n + n];
     let mut p = 0;
-    while p < k {
-      let v = a[aBase + p];
-      let bBase = p * n;
+    while p < aRow.len() {
+      let v = aRow[p];
+      let bRow = bRoot[p * n .. p * n + n];
       let mut j = 0;
-      while j < n {
-        out[oBase + j] = out[oBase + j] + v * b[bBase + j];
+      while j < bRow.len() {
+        oRow[j] = oRow[j] + v * bRow[j];
         j += 1;
       }
       p += 1;
@@ -373,7 +464,11 @@ fn matmulF32Core(mut out: Array[f32], a: Array[f32], b: Array[f32], m: i32, k: i
 }
 
 // The baseline arm of the f32 core: the plain i-k-j spelling of the same
-// order (see the f64 baseline arm's comment).
+// order (see the f64 baseline arm's comment for the row-window spelling;
+// the f32 rows' floors hold on the plain spelling — the f64 re-spell's
+// row windows ride where the f64 face's margins needed them — and the
+// compound-index elision the bounds pass now carries prices this arm's
+// walks either way).
 #[cfg(not(simd))]
 fn matmulF32Core(mut out: Array[f32], a: Array[f32], b: Array[f32], m: i32, k: i32, n: i32) -> unit {
   let mut i = 0;
