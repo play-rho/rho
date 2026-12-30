@@ -3283,6 +3283,22 @@
    "engines": "rho on V8 (the library call, its features=[] twin, the in-driver plain twin and the JS TypedArray twin on the same interleaved calibrated rounds; 3 healthy rounds per row, calibrations 0.873-1.051)",
    "reason": "the six census rows the gap catalog files under field-path-access, re-taken in one healthy window (load 4.51 at start) on the cured tree — the evidence take the field-path lane's closing note cites; it does not supersede the census, whose committed readings stand",
    "note": "five of the six rows HOLD the parity floor outright on the fresh take (add-f32 0.81x, mulScalarInto-f32 0.78x, addBroadcast-f32 0.65x, addBroadcastInto-f32 0.43x, sum-f64 0.72x — the committed census read them 1.52x-21.2x in the 124.87-load landing window), and the sixth (array.from-f32, the construction copy) reads 1.17x against the 1.1 bar with wrapper-chain + field-path-access filed — its delta the wrapper's own shape-guard machinery, the wrapper-chain class's row to cure. The field-path class's measured multiple is the reference record's, and the dated cure records read it at parity"
+  },
+  {
+   "record": "memfoot-matchchain-ab-2026-12-31.json",
+   "kind": "ab-eras",
+   "harness": "node lab/memfoot-shapes.mjs <arms> under python3 tools/memwatch.py run --process-mib 8192 --tree-mib 12288 --timeout 240 -- node --max-old-space-size=6144 lab/memfoot-shapes.mjs <arms>; structural faces via node lab/memfoot-sizewalk.mjs 300; runtime audit via node lab/memfoot-audit.mjs --json lab/results/memfoot-runtime-audit.json",
+   "engines": "compile-time heap on V8 (node 26.15, --max-old-space-size named per run); behavior parity via instantiateRho + __rho_live_objects",
+   "reason": "the wide string-match chain's compile OOM: the temp pool's mint read only the wasm class and handed heap-typed temps (string pattern literals ride the i32 lane) reusable scalar rows, so every arm of a >=256-arm chain re-minted one heap row and the move-repair's chain union concatenated the two branches' site arrays — the shared ancestor sites doubled per join, 2^depth refs, past 20.5 GiB at 256 arms (254 arms compiled in 215 MiB; the cliff is the pool's own gate at 256)",
+   "note": "two-law cure: the pool gate reads the prim table's heap flag (the heap half of its own stated law; the armOk trio and integer chains pool exactly as before), and the repair's chain union dedupes the shared sites (the application's Set already did; the union is now O(depth), never 2^depth). After: 255/300/1000/2000/5000-arm string chains compile at 248 MiB-1.9 GiB, behavior-parity checksum identical where master compiles (main=3, live 0), the compiler fast suite 7706 tests 0 fail under the runner, and the scaling.test.ts string-chain pin passes in 231 ms and FAILS in 46 ms with the gate's heap half reverted. The soak leg's 2048 MiB breach is pre-existing on master (2087.0 master / 2070.3 cured, same kill) — recorded, not re-budgeted"
+  },
+  {
+   "record": "memfoot-runtime-audit.json",
+   "kind": "absolute",
+   "harness": "lab/memfoot-audit.mjs (kept) — seven programs through the real pipeline, the audit face re-derivable per program; the timings its rows carry are the run legs' page-growth readings, not wall baselines",
+   "engines": "rho on V8 (in-process instantiate+run), wasmtime CLI for the leak faces",
+   "reason": "the runtime linear-memory audit: module bytes, data segments, initial pages and peak pages per program, taken as the memory-footprint lane's evidence face — the audit is re-derivable by the one command; its findings (auto-fit initial pages exact, segments packed, the grow policy's documented slack, the pruned-pool tail reservation) are the ranked record",
+   "note": "runtime layout verdict: tight — 93% of hello-world page 1 is the fixed 4 KiB low region plus the wasm floor; prior lanes harvested the allocator wins; the compile-side exponential (the wide string-match chain) is the landing cure in memfoot-matchchain-ab-2026-12-31.json's row"
   }
  ]
 }
