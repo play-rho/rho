@@ -1,6 +1,6 @@
 // The fixed runtime's definition tables — signatures (runtimeDefs), the text/wide/borrow/inline-enum helper families, the call graph (RUNTIME_DEPS) and the fixed body list — held behind builders so emitWasm's table locals stay table locals.
 
-import { BYTE_SLOT, F64_SLOT, HALF_SLOT, WIDE_SLOT, WORD_SLOT, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitRhoArrayPopBody, emitRhoArrayPushBody, emitRhoBytesCopyBody, emitRhoBytesFillBody, emitRhoFillNewBody, emitRhoFillValBody, emitRhoFillValHeapBody } from "./collections.js";
+import { BYTE_SLOT, F64_SLOT, HALF_SLOT, WIDE_SLOT, WORD_SLOT, emitRhoArrayAllocNewBody, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitRhoArrayPopBody, emitRhoArrayPushBody, emitRhoBytesCopyBody, emitRhoBytesFillBody, emitRhoFillNewBody, emitRhoFillValBody, emitRhoFillValHeapBody, emitRhoWordsCopyBody } from "./collections.js";
 import { FN_RHO_ALLOC, FN_RHO_ALLOCLOG_PUT, FN_RHO_ARRAY_NEW, FN_RHO_ARRAY_PUSH, FN_RHO_DROP_PUSH, FN_RHO_GC_PUSH, FN_RHO_RAW_ALLOC, FN_RHO_STATS_ALLOC, FN_RHO_TRACE_PUSH } from "./ordinals.js";
 import { emitAsyncPushBody, emitAsyncTakeBody } from "./asyncrt.js";
 import { IrModule } from "../../ir.js";
@@ -302,6 +302,16 @@ export function buildRuntimeDefs() {
     // synthesizes call both).
     ["__rho_async_push", [I], [I], true],
     ["__rho_async_take", [I], [I], false],
+    // The word/wide-slot bulk copy twins and the no-fill construction
+    // allocation (bulkcopy.ts's word-slot generalization and the
+    // fill-then-overwrite fusion; ordinals 113..117, appended so the
+    // existing ordinals never move — the bodies and RUNTIME_DEPS rows
+    // appended at the same positions).
+    ["__rho_words_copy", [I, I, I, I, I], [], false],
+    ["__rho_wides_copy", [I, I, I, I, I], [], false],
+    ["__rho_array_alloc_new", [I, I], [I], true],
+    ["__rho_array_alloc_new8", [I, I], [I], true],
+    ["__rho_array_alloc_new1", [I, I], [I], true],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -990,6 +1000,14 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
     // the runtimeDefs entries above).
     emitAsyncPushBody,
     emitAsyncTakeBody,
+    // The word/wide-slot bulk copies and the no-fill construction
+    // allocation (ordinals 113..117, order-matched with the runtimeDefs
+    // entries above).
+    () => emitRhoWordsCopyBody(false), // __rho_words_copy (word slots)
+    () => emitRhoWordsCopyBody(true), // __rho_wides_copy (i64/f64 slots)
+    () => emitRhoArrayAllocNewBody(4), // __rho_array_alloc_new (word slots)
+    () => emitRhoArrayAllocNewBody(8), // __rho_array_alloc_new8 (i64/f64 slots)
+    () => emitRhoArrayAllocNewBody(1), // __rho_array_alloc_new1 (byte slots)
   ];
   return fixedBodyEmitters;
 }
@@ -1155,6 +1173,11 @@ export const RUNTIME_DEPS: number[][] = [
   /* 110 __rho_f64_array_from_raw */ [0, 5],
   /* 111 __rho_async_push */ [5], // the first push reserves the registry block (rho_raw_alloc), each doubling reserves the next
   /* 112 __rho_async_take */ [], // two cell loads, one slot read/clear; calls nothing
+  /* 113 __rho_words_copy */ [], // pure bulk-memory moves, calls nothing
+  /* 114 __rho_wides_copy */ [],
+  /* 115 __rho_array_alloc_new */ [0, 5], // rho_alloc (the object shell) + rho_raw_alloc (the data buffer)
+  /* 116 __rho_array_alloc_new8 */ [0, 5],
+  /* 117 __rho_array_alloc_new1 */ [0, 5],
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum

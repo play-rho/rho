@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile, instantiateRho } from "../src/index.js";
-import type { VectorizeRemark } from "../src/index.js";
+import type { IrInstr, IrModule, VectorizeRemark } from "../src/index.js";
 
 /**
  * The vectorizer's refusal vocabulary, pinned string for string: one minimal
@@ -83,6 +83,26 @@ function compileOk(source: string, opts?: Parameters<typeof compile>[1]) {
     `compile failed: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`,
   );
   return result;
+}
+
+/** Every runtime call name in the module, through nesting (the bulk-copy
+ * pins read the rewrite's helpers off the same IR). */
+function callsOf(ir: IrModule): string[] {
+  const out: string[] = [];
+  const walk = (instrs: IrInstr[]): void => {
+    for (const instr of instrs) {
+      if (instr.k === "call") out.push(instr.func);
+      else if (instr.k === "if") {
+        walk(instr.then);
+        walk(instr.else);
+      } else if (instr.k === "while") {
+        walk(instr.condInstrs);
+        walk(instr.body);
+      } else if (instr.k === "blockScope") walk(instr.body);
+    }
+  };
+  for (const fn of ir.funcs) walk(fn.body);
+  return out;
 }
 
 /** The remarks of a reported compile. */
@@ -848,8 +868,14 @@ fn main() -> i32 {
   it("offset alignment: the provably misaligned pair still replays element for element", async () => {
     // One receiver on both sides — the pair is may-alias by birth, so the
     // (write exact, read +1) phases take the distance law and the constant
-    // distance one short of the step refuses.
-    const src = `fn main() -> i32 {
+    // distance one short of the step refuses. The PURE copy spelling of
+    // this pair is the bulk-copy rewrite's shape now (bulkcopy.ts's
+    // word-slot law; the vectorizer never sees the loop, and the overlap
+    // twin's scalar replay answers the same smear), so the vectorizer's
+    // own offset-alignment refusal pins on the COMPUTED twin (`* 2`) —
+    // the same window pair, a body the bulk law refuses — and the run
+    // asserts the computed chain's answers.
+    const pureCopy = `fn main() -> i32 {
   let mut a: Array[i32] = [11, 12, 13, 14, 15, 16, 17, 18];
   let m = a.len() - 1;
   let mut j = 0;
@@ -860,8 +886,21 @@ fn main() -> i32 {
   println("\${a[0]} \${a[6]} \${a[7]}");
   0
 }`;
-    assertRefused(src, "main", "offset alignment");
-    assert.deepEqual(await runMain(src), ["12 18 18", ""], "the scalar element chain");
+    assert.ok(callsOf(compileOk(pureCopy).ir!).includes("__rho_words_copy"), "the pure pair rides the word copy");
+    assert.deepEqual(await runMain(pureCopy), ["12 18 18", ""], "the overlap twin's scalar replay");
+    const computed = `fn main() -> i32 {
+  let mut a: Array[i32] = [11, 12, 13, 14, 15, 16, 17, 18];
+  let m = a.len() - 1;
+  let mut j = 0;
+  while j < m {
+    a[j] = a[1 + j] * 2;
+    j += 1;
+  }
+  println("\${a[0]} \${a[6]} \${a[7]}");
+  0
+}`;
+    assertRefused(computed, "main", "offset alignment");
+    assert.deepEqual(await runMain(computed), ["24 36 18", ""], "the computed chain's answers");
   });
 
   it("fix element: the SIMD-vector member word still copies member for member", async () => {
