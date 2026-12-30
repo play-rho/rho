@@ -3199,6 +3199,13 @@
    "engines": "rho on V8 (interleaved rounds, one process) and wasmtime (clocked protocol), checksums and the leak law held on every round",
    "reason": "the record is the array-construction cures' A/B verdict committed with the landing (the word/wide bulk-copy recognition and the fill-then-overwrite fusion); the census's take on the final tree is where array.from's floors are judged",
    "note": "from-f32 2.58x, from-f64 2.69x, from-i32 2.67x, from-byte 3.63x on V8 (from-f32 ~2.0 -> ~0.78 us/pass at n=4096), wasmtime 1.7-2.3x; copy/fromElements flat where the bounds pass declines (conservatively); the checked-loop fusion variant probed and reverted — the vectorizer's stretch scan refuses the new helper call and loses the v128 windows; the wasmtime copy rows' ~0.84x rides a Cranelift layout artifact of structurally identical machine code (the wat normalized-local diff names it)"
+  },
+  {
+   "record": "oir-parity-2026-12-30-pathnorm.json",
+   "kind": "dated-copy",
+   "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-30-retake.json --record lab/results/oir-parity-2026-12-30-pathnorm.json",
+   "reason": "the differential gate's path-normalization proof: the same recorded oracle face re-derived at a fresh checkout path, the display path masked to a stable placeholder on both the live compile and the recorded face (the trap record's source-name segment, the Result-err epilogue's site suffix, len/capacity and the pool-relative pad) — the checkout-bound artifact's cure proven at corpus scale",
+   "note": "GREEN: 1092 comparisons (546 programs x both SIMD axes), every comparison agrees with the recorded face or refuses identically under the named law, zero census reds, zero divergences, zero bytes moved; no compile-time margin in this re-derivation (the recorded legacy walls are absent at the re-derivation path — the margin rides the dated sweep record)"
   }
  ]
 }
