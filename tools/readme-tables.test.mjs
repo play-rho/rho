@@ -7,16 +7,32 @@
  *
  * The pins:
  * - the committed blocks byte-match the record's regeneration (run
- *   through the generator's own `--check`);
- * - every contract row the record carries lands in exactly one
- *   package's areas — no row silently drops out of the user-facing
- *   comparisons — and every home README carries exactly one marker
- *   pair and one section per promised area;
+ *   through the generator's own `--check`) — so a stale block reds and
+ *   a block hand-edited away from the record reds, because any hand
+ *   edit breaks the byte identity and regeneration repairs it;
+ * - the contract covers every row the record carries — a row the
+ *   census measured cannot drop out at the record→contract seam;
+ * - every contract row renders in exactly one package's block (its
+ *   owning package's), at the committed-text level too — a family
+ *   missing from its owning README reds by name, and a family
+ *   duplicated into a second README reds;
+ * - every measured floor reading appears in its owning block beside
+ *   its floor (the guard re-derives each cell through the generator's
+ *   own `cellOf`) — no reading a census measured silently drops from
+ *   its table, and a row measured at several bulk sizes renders one
+ *   line per size;
+ * - every unmet promise floor names its measured number, and a
+ *   non-positive ratio (a broken arm reading) renders as an invalid
+ *   reading, never as a bare negative "speedup";
+ * - the engine-absence note renders only when the record's floors
+ *   actually carry no wasmtime readings (both directions pinned, the
+ *   negative on the committed record, the positive on a synthetic
+ *   record with the wasmtime floors stripped);
  * - the guard sees drift: a perturbed record regenerates to a
  *   different block, so a stale README cannot pass;
  * - the root README gains no performance section, and no other README
- *   grows a generated block — the comparison lives in the owning
- *   packages' READMEs and nowhere else;
+ *   grows a generated block or the section heading — the comparison
+ *   lives in the owning packages' READMEs and nowhere else;
  * - the splice law is idempotent: regenerating an up-to-date README
  *   writes nothing, and a hand-mangled block refuses instead of
  *   guessing.
@@ -34,10 +50,15 @@ const TABLES = join(REPO, "lab", "numerics", "tables.mjs");
 const RECORD = join(REPO, "lab", "results", "numerics-census.json");
 const BEGIN = "<!-- BEGIN GENERATED: perf-comparison";
 const END = "<!-- END GENERATED: perf-comparison -->";
+const ABSENCE_NOTE = "The wasmtime leg is absent from this record";
+// A bare negative speedup figure (`-33.907x miss`): the spelling the
+// renderer must never print — a non-positive ratio is not a speedup and
+// renders as `invalid (ratio <raw>)` instead.
+const BARE_NEGATIVE_FIGURE = /-\d+(\.\d+)?x (holds|miss)/;
 
 const record = JSON.parse(readFileSync(RECORD, "utf8"));
 const tablesMod = await import(pathToFileURL(TABLES).href);
-const { PACKAGES, renderPackage, spliceBlock, homeOf } = tablesMod;
+const { PACKAGES, renderPackage, spliceBlock, homeOf, cellOf, ratioText } = tablesMod;
 const contract = record.contract;
 
 /** Every README under packages/ (the top-level packages and the
@@ -58,6 +79,36 @@ function packageReadmes() {
     }
   }
   return found;
+}
+
+/** The committed generated block of a home README, as its exact text
+ * (null when the README carries no block — the marker pins above make
+ * that a red on its own for the homes). */
+function committedBlock(readmePath) {
+  const text = readFileSync(join(REPO, readmePath), "utf8");
+  const begin = text.indexOf(BEGIN);
+  if (begin < 0) return null;
+  const end = text.indexOf(END, begin);
+  return end < 0 ? null : text.slice(begin, end + END.length);
+}
+
+/** A floor key's segments — the record's keys are
+ * `floor:engine:sizeKey` (the size carries no colon). */
+function keyParts(k) {
+  const [floor, engine, size] = k.split(":");
+  return { floor, engine, size };
+}
+
+/** Every contract row id whose unique home is this package spec. */
+function ownedIds(spec) {
+  return Object.entries(contract.table)
+    .filter(([, row]) => homeOf(row)?.spec === spec)
+    .map(([id]) => id);
+}
+
+/** The committed block lines naming one row id. */
+function rowLines(block, id) {
+  return block.split("\n").filter((l) => l.includes(`| ${id} |`));
 }
 
 function escapeRegExp(s) {
@@ -147,19 +198,223 @@ describe("readme-tables: the generated comparison blocks match the record", () =
     }
   });
 
-  it("the root README gains no performance section, and no README outside the homes carries a block", () => {
+  it("the root README gains no performance section, and no README outside the homes carries a block or the section", () => {
     const root = readFileSync(join(REPO, "README.md"), "utf8");
     assert.ok(!root.includes(BEGIN), "the root README carries no generated comparison block");
     assert.ok(!/^## .*performance/im.test(root), "the root README carries no performance section heading");
     const homes = new Set(PACKAGES.map((p) => join(REPO, p.readme)));
     for (const readme of packageReadmes()) {
+      if (homes.has(readme)) continue;
       const text = readFileSync(readme, "utf8");
-      if (!text.includes(BEGIN)) continue;
       assert.ok(
-        homes.has(readme),
+        !text.includes(BEGIN),
         `${readme.slice(REPO.length + 1)} carries a generated comparison block but is not one of the comparison's homes`,
       );
+      assert.ok(
+        !text.includes("## Measured performance"),
+        `${readme.slice(REPO.length + 1)} carries the comparison section heading but is not one of the comparison's homes`,
+      );
     }
+  });
+});
+
+describe("readme-tables: no measured reading drops out of its owning table", () => {
+  it("the contract covers every row the record carries, and carries rows at all", () => {
+    assert.ok(Object.keys(contract.table).length > 0, "the contract carries rows — an empty contract passes every coverage pin vacuously");
+    const rowIds = new Set(Object.keys(record.rows ?? {}));
+    if (rowIds.size === 0) return; // a record without a rows block states nothing to cross-check
+    for (const id of rowIds) {
+      assert.ok(
+        id in contract.table,
+        `${id}: the record measures the row but the contract's table dropped it — the comparison would silently lose it`,
+      );
+    }
+    for (const id of Object.keys(contract.table)) {
+      assert.ok(rowIds.has(id), `${id}: the contract names a row the record does not carry`);
+    }
+  });
+
+  it("every contract row renders in its owning package's block and in no other package's", () => {
+    for (const spec of PACKAGES) {
+      const block = renderPackage(contract, record, spec);
+      for (const id of ownedIds(spec)) {
+        assert.ok(block.includes(`| ${id} |`), `${spec.pkg}: its owned row ${id} renders in its block`);
+      }
+      for (const other of PACKAGES) {
+        if (other === spec) continue;
+        for (const id of ownedIds(other)) {
+          assert.ok(!block.includes(`| ${id} |`), `${spec.pkg}: foreign row ${id} (${other.pkg}'s home) renders in its block — ownership must not duplicate`);
+        }
+      }
+    }
+  });
+
+  it("every committed home block carries every row that calls it home", () => {
+    for (const spec of PACKAGES) {
+      const block = committedBlock(spec.readme);
+      assert.ok(block, `${spec.readme} carries a committed generated block`);
+      for (const id of ownedIds(spec)) {
+        assert.ok(
+          block.includes(`| ${id} |`),
+          `${spec.readme}: its owned row ${id} is missing from the committed block — a family dropped from its owning README must red`,
+        );
+      }
+    }
+  });
+
+  it("every measured floor reading appears in its owning committed block beside its floor", () => {
+    for (const [id, row] of Object.entries(contract.table)) {
+      if (row.verdict === "unmeasured") continue;
+      const home = homeOf(row);
+      const block = committedBlock(home.spec.readme);
+      for (const [key, f] of Object.entries(row.floors)) {
+        // The expected cell text, per the renderer's two spellings: the
+        // headline promise floors render through `cellOf`, the other
+        // floors through the other-floors cell (`floor engine:
+        // ratio/value verdict`; the optional join suffix is appended
+        // after the verdict, so its absence here keeps the containment).
+        const { floor, engine, size } = keyParts(key);
+        const expected =
+          f.floor === "parity" || f.floor === "acceleration" || f.floor === "memoryBound"
+            ? cellOf(row.floors, floor, engine, size)
+            : `${floor}${f.engine !== undefined ? ` ${f.engine}` : ""}: ${ratioText(f)}/${f.value} ${f.verdict}`;
+        assert.ok(
+          block.includes(expected),
+          `${id}: its ${key} reading (${expected}) does not appear in ${home.spec.readme} — a measured reading dropped from its table`,
+        );
+      }
+    }
+  });
+
+  it("a row measured at several bulk sizes renders one line per size, each size's own readings", () => {
+    for (const [id, row] of Object.entries(contract.table)) {
+      if (row.verdict === "unmeasured") continue;
+      const sizes = [...new Set(Object.values(row.floors).map((f) => f.sizeKey ?? "n=4096"))];
+      const home = homeOf(row);
+      const block = committedBlock(home.spec.readme);
+      const lines = rowLines(block, id);
+      // The renderer's own fallback: a row with no floor readings still
+      // renders one line.
+      const expectedLines = sizes.length > 0 ? sizes.length : 1;
+      assert.equal(
+        lines.length,
+        expectedLines,
+        `${id}: ${expectedLines} measured size(s) must render ${expectedLines} line(s) in ${home.spec.readme}, found ${lines.length} — a merged line hides a size's floors, a split line hides nothing`,
+      );
+      for (const size of sizes) {
+        assert.ok(
+          lines.some((l) => l.includes(`| ${id} | ${size} |`)),
+          `${id}: no line names its ${size} readings in ${home.spec.readme}`,
+        );
+      }
+    }
+  });
+
+  it("a module family renders its heading in exactly one committed home", () => {
+    const headings = new Map(); // module -> readme
+    for (const spec of PACKAGES) {
+      const block = committedBlock(spec.readme);
+      assert.ok(block, `${spec.readme} carries a committed generated block`);
+      for (const match of block.matchAll(/^#### `([^`]+)`$/gm)) {
+        const module = match[1];
+        assert.ok(
+          !headings.has(module),
+          `${module}: its table heading renders in both ${headings.get(module)} and ${spec.readme} — a family in two READMEs is a finding`,
+        );
+        headings.set(module, spec.readme);
+      }
+    }
+    for (const [id, row] of Object.entries(contract.table)) {
+      if (row.verdict === "unmeasured") continue;
+      const home = homeOf(row);
+      assert.ok(
+        committedBlock(home.spec.readme).includes(`#### \`${row.module}\``),
+        `${row.module}: the measured module's table heading is missing from its owning ${home.spec.readme}`,
+      );
+    }
+  });
+});
+
+describe("readme-tables: the block's prose claims only what its tables show", () => {
+  it("the engine-absence note renders exactly when the record carries no wasmtime readings", () => {
+    const hasWt = Object.values(contract.table).some((row) =>
+      Object.values(row.floors).some((f) => f.engine === "wasmtime"),
+    );
+    for (const spec of PACKAGES) {
+      const committed = committedBlock(spec.readme);
+      assert.ok(committed, `${spec.readme} carries a committed generated block`);
+      if (hasWt) {
+        assert.ok(
+          !committed.includes(ABSENCE_NOTE),
+          `${spec.readme}: the record's floors carry wasmtime readings, so the absence note must not render — the prose would contradict its own tables`,
+        );
+      } else {
+        assert.ok(committed.includes(ABSENCE_NOTE), `${spec.readme}: an engine leg absent from the record is stated`);
+      }
+    }
+    // The other direction on a synthetic record: strip every wasmtime
+    // floor and the note must appear in every home's block.
+    const stripped = JSON.parse(readFileSync(RECORD, "utf8"));
+    for (const row of Object.values(stripped.contract.table)) {
+      for (const key of Object.keys(row.floors)) {
+        if (row.floors[key].engine === "wasmtime") delete row.floors[key];
+      }
+    }
+    for (const spec of PACKAGES) {
+      assert.ok(
+        renderPackage(stripped.contract, stripped, spec).includes(ABSENCE_NOTE),
+        `${spec.pkg}: with the wasmtime floors stripped, the block must state the leg's absence`,
+      );
+    }
+  });
+
+  it("a non-positive ratio renders as an invalid reading, never as a bare negative speedup", () => {
+    const invalid = [];
+    for (const [id, row] of Object.entries(contract.table)) {
+      for (const [key, f] of Object.entries(row.floors)) {
+        if (!(f.ratio > 0)) invalid.push({ id, key, f });
+      }
+    }
+    if (invalid.length === 0) return; // an all-positive record exercises nothing here
+    for (const { id, key, f } of invalid) {
+      const home = homeOf(contract.table[id]);
+      const block = committedBlock(home.spec.readme);
+      assert.ok(
+        block.includes(`invalid (ratio ${f.ratio})`),
+        `${id}: its ${key} reading carries the non-positive ratio ${f.ratio} and must render as an invalid reading with its raw value, not as a speedup figure`,
+      );
+    }
+    for (const spec of PACKAGES) {
+      const committed = committedBlock(spec.readme);
+      assert.ok(
+        !BARE_NEGATIVE_FIGURE.test(committed),
+        `${spec.readme}: a bare negative speedup figure (-N.NNx holds/miss) renders in its block — a non-positive ratio is not a speedup; the renderer must spell the invalid reading`,
+      );
+    }
+  });
+
+  it("a hand-edited block is repaired by regeneration (so the byte check reds on it)", () => {
+    const spec = PACKAGES[0];
+    const block = renderPackage(contract, record, spec);
+    const committedText = readFileSync(join(REPO, spec.readme), "utf8");
+    const beginIdx = committedText.indexOf(BEGIN);
+    assert.ok(beginIdx >= 0, `${spec.readme} carries a block to hand-edit`);
+    const endIdx = committedText.indexOf(END, beginIdx);
+    // Flip one digit inside the committed block — the same class of edit
+    // a stale or doctored number takes — and pin that regenerating over
+    // it restores the record's exact bytes.
+    const edited =
+      committedText.slice(0, beginIdx) +
+      committedText.slice(beginIdx, endIdx).replace("1.10x", "9.10x") +
+      committedText.slice(endIdx);
+    assert.notEqual(edited, committedText, "the hand edit changed the file");
+    const repaired = spliceBlock(edited, block, spec.insertBefore);
+    assert.equal(
+      repaired,
+      spliceBlock(committedText, block, spec.insertBefore),
+      "regeneration over a hand-edited block restores the record's bytes — a hand-edited block cannot survive the byte check",
+    );
+    assert.equal(repaired, committedText, "the committed state is the record's fixed point");
   });
 });
 
