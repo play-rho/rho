@@ -3060,6 +3060,55 @@
    "harness": "node lab/perf3-profiles-summary.mjs",
    "reason": "the third performance round's summarized evidence: the 13-entry compile-profile sweep's self-time trees (the inliner's walks and the facts sweep's sites the three cures answer, form.js's PEnv machinery the substrate owns, the GC share named) and the committed-shape runtime profiles' host-vs-wasm buckets (fft 89.4% / resize 95.0% / nndot-simd 84.6% wasm, the residual the profiled window's compile and driver setup, the warm calls 100% wasm) — raw captures live in the gitignored lab/profiles/perf3, re-taken by the drivers' own commands (lab/perf3-compile-prof.mjs, lab/perf3-run-prof.mjs)",
    "note": "row exists so the coverage law sees the file; no independent re-take"
+  },
+  {
+   "record": "numcure-cmath.json",
+   "kind": "ab-eras",
+   "harness": "node lab/numcure-ab.mjs --rows \"cmath.magnitude,cmath.phase\" --old <era tree> --out lab/results/numcure-cmath.json (kept; the record is the harness's own output, its method block spells the recipe a re-take rebuilds: both kernels states through the census's own row drivers, interleaved rotated rounds, min of rounds, the calibration guard between rounds, every arm's checksum agreeing and every arm reading zero live objects)",
+   "engines": "rho on V8 and wasmtime, four arms per row (old/new kernels/scalar) interleaved in one process, min of healthy rounds",
+   "reason": "the record is the verdict itself, committed with the cure-prep merge (eb028260e): the four magnitude rows' acceleration floors hold on both engines once the clock seam is corrected (31.2-31.5x V8, 45.1-49.0x wasmtime against the 2.5x bar — the committed census's negative wasmtime legs named the clocked driver's sign-extended low word, not a kernel fact), the four phase rows genuinely miss on both engines at 0.158-0.191x with the honest best case already measured (the atan2 transcription bit-identical to the scalar algorithm's operations, the C64 arm's two elements per call still ~5.5x per element behind std/math), and the sixteen elementwise rows are unreachable under the language's current lane surface with both arms at L1 bandwidth — an independent re-take re-measures a landed verdict the numerics gate already holds from the committed census",
+   "note": "an honest both-build reading with both kernels states identical (the same tree twice) — the purpose was the corrected clock seam, not a library delta: old/new arms agree within 0.92-1.04x on every row, so the ratios are the engine-side truths the census's V8 legs always carried"
+  },
+  {
+   "record": "numcure-conv.json",
+   "kind": "ab-eras",
+   "harness": "node lab/numcure-ab.mjs --rows \"conv.convolve\" --old <era tree> --out lab/results/numcure-conv.json (kept; the record is the harness's own output, its method block spells the recipe a re-take rebuilds: both kernels states through the census's own row driver, interleaved rotated rounds, min of rounds, the calibration guard between rounds, byte-identical checksums and zero live objects on every arm)",
+   "engines": "rho on V8 and wasmtime, four arms (old/new kernels/scalar) interleaved in one process, min of healthy rounds",
+   "reason": "the record is the FIR bounded-tap-walk cure's A/B verdict committed with the cure merge (42c65870b): acceleration 0.0635x -> 4.5292x on V8 and 0.0818x -> 3.1912x on wasmtime against the 2.5x bar, the kernels arm 70.3x (V8) and 39.0x (wasmtime) faster at byte-identical checksums and zero live objects — the old arm's whole-padded-range walk is the landed cure's before-state, and the suite pins the cure's behavior (the kernels suite's conv rows against naive tap-walk references plus the both-builds byte-identity leg), so a re-take re-measures a committed state",
+   "note": "convolveF64-f64 at the census shape (n=4096, 50 reps): old-kernels 84.4438ms -> new-kernels 1.1845ms while the scalar twin holds ~5.3-5.4ms on both builds — the cure moves only the accelerated arm, the honest-floor bar's reference is untouched"
+  },
+  {
+   "record": "numcure-ndarray.json",
+   "kind": "ab-eras",
+   "harness": "node lab/numcure-ab.mjs --rows \"ndarray/numeric.add\" --old <era tree> --out lab/results/numcure-ndarray.json (kept; the record is the harness's own output, its method block spells the recipe a re-take rebuilds: both kernels states through the census's own row drivers, interleaved rotated rounds, min of rounds, the calibration guard between rounds, byte-identical checksums and zero live objects on every arm)",
+   "engines": "rho on V8, four arms (old/new kernels/scalar) interleaved in one process, min of healthy rounds",
+   "reason": "the record is the broadcast-zip cure's A/B verdict committed with the cure merge (59c50118e): addBroadcast-f32's parity 7.8945x -> 0.7529x and addBroadcastInto-f32's 6.0911x -> 0.4679x against the 1.1x bar (the kernels arms 20.5x and 34.8x faster), the flat add row unchanged (parity 0.985 -> 0.990, kernels 0.976) — the old arm's packed-expand plan is the landed cure's before-state and the ndarray suite's broadcast-law and allocation-IR legs pin the cure, so a re-take re-measures a committed state",
+   "note": "the wraparound core reads the short operand in place instead of packing it: addBroadcast-f32 kernels 32.4192ms -> 1.5831ms, addBroadcastInto-f32 31.92ms -> 0.9178ms at n=4096, byte-identical checksums on every arm"
+  },
+  {
+   "record": "ndfin-sort-crosscheck.json",
+   "kind": "ab-eras",
+   "harness": "node lab/numerics/numerics-run.mjs --records census --only numeric.sort-f64 --skip-wasmtime --skip-rust --skip-boundary (the census's own single-row pilot; the cross-check's three trees are built and read in separate scratch worktrees off one machine window, the census-era compiler leg checking out the take commit and overlaying the current library source — the record's method block spells the recipe a re-take rebuilds)",
+   "engines": "rho on V8, interleaved arms in one process per tree, min of 3 healthy rounds with calibrations beside each",
+   "reason": "the record is the sort finding's answer, committed with the resolution (c91ceb2be): no compiler cure lands — the 2.7x reading was the sort family's own algorithm move (the census take rode the insertion walk whose constant fill is its best case; the stable bottom-up merge over 24-wide primed runs, 0ac430089, landed after the take and does its full merge work on any fill), and the decisive leg compiles the current library source on the census-era compiler at 35.5ms kernels against the current pipeline's 30.5ms on the identical source, so the range's substrate cures speeded the row and there is no admission to narrow and no spelling to re-cure — a re-take would re-measure a resolved question whose verdict rides the merge's honest number",
+   "note": "three trees, identical checksums per shape across all of them: census tree 6743f45f3 9.89ms (quiet re-read of the recorded 11.4832, which rode a 124.87 load average with one healthy round), census tree + current library 35.51ms, current tree 0860ee825 30.49ms at n=4096 — the plain in-driver twin and the js TypedArray.sort reference stable across all three trees, which is why the regression surfaced only in the kernels/scalar arms"
+  },
+  {
+   "record": "compiletime-ab-2026-12-30.json",
+   "kind": "absolute",
+   "harness": "node lab/compiletime-ab.mjs",
+   "engines": "rho on V8, one compile wall per corpus entry per round (the whole compileProject call, min across interleaved rounds), joined per label against the RECORDED legacy-oracle face",
+   "retake": {
+    "command": [
+     "node",
+     "lab/compiletime-ab.mjs",
+     "--out",
+     "results/walls-retake/compiletime-ab.json"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/compiletime-ab.json"
+   },
+   "note": "the compile-time margin's first retake, taken on a loaded window under the harness's --loaded-window operator override (the load-shaped refusals forced past, boundaries recorded, the clock calibration staying no-flag-forces-past; the min across rounds the load-robust estimator): whole-corpus 1.238x (33889ms over 510 joined programs against the recorded face's 27380ms, calibration 0.96-1.01x healthy at every read), the per-program worst 13.323x named tiny-wall ratio noise by the runner's own line — the comparison class is a cross-day face, never a same-machine A/B, and the ratio is advisory until the quiet-window take names the margin in the optimization record, which is exactly what this row's retake schedules"
   }
  ]
 }

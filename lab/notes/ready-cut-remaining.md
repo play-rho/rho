@@ -15,8 +15,9 @@ census 3/3, doc-drift 5/5, prose-audit 11/11 (the 19/19 trio), the doc-pin
 batch 49/49 (`adr-optimization-ir`, `release-gates.test`, `security-policy`,
 `roadmap`, `enginematrix`), the generated-page pins 35/35 (`errors-page`,
 `reference-pages`, `status-page`, `capabilities`), `readme-tables --check`
-exit 0. One gate is RED on master today and is a cut blocker: the
-walls-ledger coverage leg (§4 step 4 below).
+exit 0. One gate was RED on master at survey time and is now cured on this
+branch (2026-12-30): the walls-ledger coverage leg took its missing rows
+(§1 step 4 below).
 
 ---
 
@@ -32,7 +33,9 @@ the precondition (the working list is no longer empty — the numeric group's
 three items hold the cut until the full matrix take), one two-line spec
 re-voice residue, the stamp-bound publication flip, the cut-day retirements,
 the regen pass, the final gates, and the git-level fleet cleanup. One live
-gate red (four timing records without ledger rows) joins the list.
+gate red (four timing records without ledger rows) was cured on this branch
+the same day — five rows now (the survey's four plus the compile-time
+record the same-day master merge added), validator 20/20.
 
 ---
 
@@ -209,20 +212,25 @@ waves; the map's docs slice rode it:
 - The flip-inherited pin residue (§1d): re-recorded (the residue lane's
   re-takes, `bed635400` and the rerecord merges); zero residue expected of
   the suite at the cut.
-- **REMAINING (new finding, a live gate red on master today)**: the
-  walls-ledger coverage leg fails — four timing records have no ledger
-  rows: `lab/results/ndfin-sort-crosscheck.json` (written by the numerics
+- **CURED (2026-12-30, the survey's finding)**: the walls-ledger coverage
+  leg ran red on master — four timing records had no ledger rows:
+  `lab/results/ndfin-sort-crosscheck.json` (written by the numerics
   census's own single-row pilot, `lab/numerics/numerics-run.mjs`),
   `numcure-cmath.json`, `numcure-conv.json`, `numcure-ndarray.json`
   (written by `lab/numcure-ab.mjs`, the library-cures A/B runner). The
-  cure is four `ab-eras`-class rows in `lab/walls-ledger.json` in the
-  third round's pattern (`e8cdd4a6a`: harness string naming the kept
-  driver, method recipe per the record's own method block, a reason why no
+  cure landed in the third round's pattern (`e8cdd4a6a`): four
+  `ab-eras`-class rows in `lab/walls-ledger.json`, each harness string
+  naming the kept driver's own one-liner, each reason stating why no
   independent re-take is scheduled — these are landed cures' both-build
-  A/Bs whose re-take would re-measure committed states). Gates:
-  `node --test tools/walls-retake.test.mjs` → 20/20 after the rows land.
-  This red blocks the playbook's step-4 gate and must close before the cut
-  branch's final gate list runs.
+  A/Bs (or, for the sort cross-check, a resolved question's own answer)
+  whose re-take would re-measure committed states. The same-day master
+  merge added a fifth uncovered record — `compiletime-ab-2026-12-30.json`
+  (the compile-time margin's loaded-window take) — and it took an
+  `absolute` row whose retake schedules the quiet-window take the margin
+  law wants (`node lab/compiletime-ab.mjs --out results/walls-retake/
+  compiletime-ab.json`). Gate:
+  `node --test tools/walls-retake.test.mjs` → 20 pass, 0 fail (2026-12-30,
+  exit 0 under the runner); the step-4 gate reads green again.
 
 ### Step 5 — the cut-day retirements — REMAINING (three files + their pins)
 
@@ -394,9 +402,9 @@ is the ready-branch endgame itself (delete and re-cut, §2 above).
    three files with their census/doc-drift pins, the regen pass, the
    ordered final gate list on a quiet machine, the ledger's tally
    re-verified first (its counts and several evidence cells are stale).
-4. **The walls-ledger four rows** (step 4's finding): the live coverage
-   red; one focused hour in the third round's pattern, gate 20/20 after.
-5. **The fleet cleanup + the two-cell spec residue** (§2 and step 2):
+4. **The fleet cleanup + the two-cell spec residue** (§2 and step 2):
    merged-branch and worktree deletion, the placeholder branches, salvage/
    and scratch wipes, the ready re-cut, the release-side remote deletions,
-   and the two "since the flip" cell edits — a half day in total.
+   and the two "since the flip" cell edits — a half day in total. (The
+   survey's fifth-ranked item — the walls-ledger rows — left the list the
+   same day: five rows landed, validator 20/20, see §1 step 4.)
