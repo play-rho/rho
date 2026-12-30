@@ -17,7 +17,8 @@ Source (.rho)  — one file, or a project: the root plus every imported file
   -> Tail-Recursion Pass (self and mutual tail calls -> loops)
   -> User-Function Inlining (small callees splice into their callers)
   -> Constant Folding + Global Value Numbering (the substrate step; a
-     bailed function takes the MIR treatment inside it)
+     bailed function keeps its original body and the census names the
+     reason)
   -> Bounds-Check Elision, then the loop passes (bulk fill/copy, fill
      pre-sizing, LCG-group and 2x unrolling, access hoisting, address
      strength reduction, temp coalescing)
