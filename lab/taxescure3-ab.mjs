@@ -397,6 +397,7 @@ async function main() {
     date: new Date().toISOString().slice(0, 10),
     machine: `${os.platform()} ${os.arch()} ${os.cpus().length} cores ${((os.totalmem() / 2 ** 30) | 0)} GiB`,
     loadAverageAtStart: Number(loadAverageAtStart.toFixed(2)),
+    runner: `python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 2400 -- node lab/taxescure3-ab.mjs${SKIP_WASMTIME ? " --skip-wasmtime" : ""}`,
     baselines: {
       compiler:
         "workspace @play-rho/compiler (this checkout's build; the A/B sides ride one compiler through the internal switch and the features build)",

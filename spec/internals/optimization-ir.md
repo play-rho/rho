@@ -291,7 +291,33 @@ by side until the gate cleared:
 3. **Bounds and range elision** (today `bounds.ts`). The range analysis
    produces facts once; elision consumes them. The compound-condition
    proofs the MIR pass re-scans per shape become ordinary
-   dominating-condition queries.
+   dominating-condition queries. The parameter-bound tax's cure is the
+   range-fact law's route B: a loop whose bound the analysis cannot tie
+   to a length (a plain parameter, ascending step +1, natural latches
+   only, no break and no return, a constant seed — zero or a positive
+   equivalent range — a body holding nothing but element accesses,
+   length reads and scalar arithmetic) gains a ONE-TIME prelude at
+   entry — `bound <=_s recv.len()`, or the min-length decision chain
+   when the frame walks two receivers — proving every access in range
+   once, in place of the per-element check. The prelude preserves the
+   first-trapping-site law exactly: a trapping input traps with the
+   checked spelling's stdout bytes, exit face and trap record (the
+   chain spells the checked spelling's first out-of-range access —
+   index word, length word, span, the seeded window naming
+   `max(seed, len)` — decided where two receivers' lengths order it, a
+   tie breaking to the body-first access), and a non-trapping input's
+   results are bit-identical. The range fact dies — the checks come back — when the
+   length the prelude read could move across the window: any call that
+   could write the receiver through an aliasing parameter (the callee
+   summaries; an unknown callee and an indirect call count as writes),
+   any reassignment of a slice row. A bound the body itself redefines, a
+   non-monotone induction, a negative seed, a body holding any other
+   call — every shape whose first out-of-range access the chain cannot
+   spell — refuses the prelude whole and keeps the checks. When in doubt
+   the checks stay: a missed elimination is a missed optimization, a
+   wrong one is a miscompile — the facts layer's corruption seam plants
+   wrong facts and the mutation tests hold every plant observable at the
+   gates the pass feeds.
 4. **LICM / hoisting** (today `hoist.ts`). The hoist's allow-lists
    become effect declarations: an operation hoists out of a loop when
    its effect class allows it, its operands are loop-invariant values
