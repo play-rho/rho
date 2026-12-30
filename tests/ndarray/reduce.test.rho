@@ -7,7 +7,8 @@
 // cells: the exact folds, the singleton shape (the smallest array the
 // shape law admits), the rank-3 walk, the float order sentence (a NaN
 // at either end of the fold poisons the answer the same way), the float
-// min/max NaN and signed-zero laws, the count law riding the mask row
+// min/max NaN and signed-zero laws (the NaN placement-free, the zero-axis
+// refusal beside them), the count law riding the mask row
 // (countTrue over the comparisons' masks) with the nonzero positions
 // beside it on the f64 row, and the accumulator law per row — the i32
 // folds ride the row's own i32 compute width and wrap where the
@@ -205,6 +206,50 @@ fn main() -> i32 {
     Ok(v) => s.eq("f64 max zero law (-0, +0)", posZ.toBits(), v.toBits()),
     Err(_) => s.isTrue("f64 max zero law answered Ok", false),
   }
+  // The min/max edge laws: the empty axis refuses, an all-equal fill
+  // answers itself under both ops, and a NaN poisons the answer from any
+  // position — the selection's NaN law is placement-free.
+  let mut zShape: Array[i32] = Array.new();
+  zShape.push(0);
+  let z0 = match array.zeros[f64](zShape) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.min(z0) {
+    Err(storage.NdError.EmptyAxis) => s.isTrue("f64 min empty axis refused", true),
+    _ => s.isTrue("f64 min empty axis: wrong variant", false),
+  }
+  match numeric.max(z0) {
+    Err(storage.NdError.EmptyAxis) => s.isTrue("f64 max empty axis refused", true),
+    _ => s.isTrue("f64 max empty axis: wrong variant", false),
+  }
+  let eqNeg = build[f64]([-2.5, -2.5, -2.5, -2.5, -2.5, -2.5, -2.5, -2.5, -2.5], [9]);
+  match numeric.min(eqNeg) {
+    Ok(v) => s.eq("f64 min all-equal answers itself", -2.5, v),
+    Err(_) => s.isTrue("f64 min all-equal answered Ok", false),
+  }
+  match numeric.max(eqNeg) {
+    Ok(v) => s.eq("f64 max all-equal answers itself", -2.5, v),
+    Err(_) => s.isTrue("f64 max all-equal answered Ok", false),
+  }
+  let nanMid = build[f64]([1.0, 0.0 / 0.0, 2.0], [3]);
+  match numeric.min(nanMid) {
+    Ok(v) => s.isTrue("f64 NaN middle mins to NaN", v != v),
+    Err(_) => s.isTrue("f64 NaN middle mins answered Ok", false),
+  }
+  match numeric.max(nanMid) {
+    Ok(v) => s.isTrue("f64 NaN middle maxes to NaN", v != v),
+    Err(_) => s.isTrue("f64 NaN middle maxes answered Ok", false),
+  }
+  match numeric.min(nanN) {
+    Ok(v) => s.isTrue("f64 NaN last cell mins to NaN", v != v),
+    Err(_) => s.isTrue("f64 NaN last mins answered Ok", false),
+  }
+  match numeric.max(nan0) {
+    Ok(v) => s.isTrue("f64 NaN first cell maxes to NaN", v != v),
+    Err(_) => s.isTrue("f64 NaN first maxes answered Ok", false),
+  }
+
   // The norms' abs collapses the zeros: an all-zeros array answers +0.0.
   match numeric.normInf(z01) {
     Ok(v) => s.eq("f64 normInf zeros answer +0.0", posZ.toBits(), v.toBits()),
@@ -325,6 +370,57 @@ fn main() -> i32 {
   // not.
   let n32z = build[f32]([0.0 / 0.0, 0.0], [2]);
 
+  // The min/max edge laws at this width: a NaN poisons from the middle
+  // and from either end, an all-equal negative fill answers itself, and
+  // the signed-zero rule is the builtin's (min answers -0.0, max answers
+  // +0.0, both fold orders — pinned through the bit patterns).
+  let nan32mid = build[f32]([1.0, 0.0 / 0.0, 2.0], [3]);
+  match numeric.min(nan32mid) {
+    Ok(v) => s.isTrue("f32 NaN middle mins to NaN", v as f32 as f64 != v as f32 as f64),
+    Err(_) => s.isTrue("f32 NaN middle mins answered Ok", false),
+  }
+  match numeric.max(nan32mid) {
+    Ok(v) => s.isTrue("f32 NaN middle maxes to NaN", v as f32 as f64 != v as f32 as f64),
+    Err(_) => s.isTrue("f32 NaN middle maxes answered Ok", false),
+  }
+  match numeric.max(n32) {
+    Ok(v) => s.isTrue("f32 NaN first cell maxes to NaN", v as f32 as f64 != v as f32 as f64),
+    Err(_) => s.isTrue("f32 NaN first maxes answered Ok", false),
+  }
+  match numeric.min(n32e) {
+    Ok(v) => s.isTrue("f32 NaN last cell mins to NaN", v as f32 as f64 != v as f32 as f64),
+    Err(_) => s.isTrue("f32 NaN last mins answered Ok", false),
+  }
+  let eqNeg32 = build[f32]([-2.5, -2.5, -2.5, -2.5, -2.5, -2.5, -2.5, -2.5, -2.5], [9]);
+  match numeric.min(eqNeg32) {
+    Ok(v) => s.eq("f32 min all-equal answers itself", -2.5, v as f32 as f64),
+    Err(_) => s.isTrue("f32 min all-equal answered Ok", false),
+  }
+  match numeric.max(eqNeg32) {
+    Ok(v) => s.eq("f32 max all-equal answers itself", -2.5, v as f32 as f64),
+    Err(_) => s.isTrue("f32 max all-equal answered Ok", false),
+  }
+  let negZ32: f32 = -0.0 as f32;
+  let posZ32: f32 = 0.0 as f32;
+  let z0132 = build[f32]([0.0, -0.0], [2]);
+  let z1032 = build[f32]([-0.0, 0.0], [2]);
+  match numeric.min(z0132) {
+    Ok(v) => s.eq("f32 min zero law (+0, -0)", negZ32.toBits(), v.toBits()),
+    Err(_) => s.isTrue("f32 min zero law answered Ok", false),
+  }
+  match numeric.min(z1032) {
+    Ok(v) => s.eq("f32 min zero law (-0, +0)", negZ32.toBits(), v.toBits()),
+    Err(_) => s.isTrue("f32 min zero law answered Ok", false),
+  }
+  match numeric.max(z0132) {
+    Ok(v) => s.eq("f32 max zero law (+0, -0)", posZ32.toBits(), v.toBits()),
+    Err(_) => s.isTrue("f32 max zero law answered Ok", false),
+  }
+  match numeric.max(z1032) {
+    Ok(v) => s.eq("f32 max zero law (-0, +0)", posZ32.toBits(), v.toBits()),
+    Err(_) => s.isTrue("f32 max zero law answered Ok", false),
+  }
+
   let v3432 = build[f32]([3.0, 4.0], [2]);
   match numeric.norm(v3432) {
     Ok(v) => s.eq("f32 norm 3-4-5", 5.0, v as f32 as f64),
@@ -418,6 +514,15 @@ fn main() -> i32 {
   match numeric.min(oneI) {
     Ok(v) => s.eq("i32 singleton min", 7, v),
     Err(_) => s.isTrue("i32 singleton min answered Ok", false),
+  }
+  let eqNegI = build[i32]([-4, -4, -4, -4, -4, -4, -4, -4, -4], [9]);
+  match numeric.min(eqNegI) {
+    Ok(v) => s.eq("i32 min all-equal answers itself", -4, v),
+    Err(_) => s.isTrue("i32 min all-equal answered Ok", false),
+  }
+  match numeric.max(eqNegI) {
+    Ok(v) => s.eq("i32 max all-equal answers itself", -4, v),
+    Err(_) => s.isTrue("i32 max all-equal answered Ok", false),
   }
   match numeric.max(oneI) {
     Ok(v) => s.eq("i32 singleton max", 7, v),

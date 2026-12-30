@@ -54,6 +54,7 @@ import "std/parallel";
 import "std/random";
 import "std/trap";
 import "storage";
+import "storage";
 
 // ----------------------------------------------------------- helpers -----
 
@@ -81,20 +82,52 @@ fn slotsOf[T: protocol.Dtype](n: i32) -> i32 {
 /// materializes, and the copy is the arm's documented cost. The window's
 /// life is the helper's own binding — one door per call, the slice scope
 /// law's shape.
+///
+/// The zero-copy check reads the handle's own fields — the storage match,
+/// the rank product, the tight-stride walk, the offset and the slot width
+/// spelled here (the array faces' laws transcribed, one window definition
+/// for every reduction and elementwise face) — so the hot path pays no
+/// cross-module call: the census's wrapper-chain arm measured the face
+/// calls, not the walks, as the window's cost. Any other shape rides the
+/// stretch walk below; a shared-memory span keeps the array faces' own
+/// door.
 fn flatWindow[T: protocol.Cell](a: array.NdArray[T]) -> Result[Array[T.Store], storage.NdError] {
-  let cells = array.cellsOf(a)?;
-  let n = array.cellTotal(a);
-  if n == 0 {
-    return Ok(Array.new());
-  }
+  let cells: Array[T.Store] = match a.storage {
+    storage.NdStorage.Owning(buf) => buf.cells,
+    storage.NdStorage.Shared(_) => return array.cellsOf(a),
+  };
   let slotN2 = match T.TAG {
     8 | 12 => 2,
     _ => 1,
   };
   let slotW = slotN2;
+  let mut n = 1;
+  let mut k = 0;
+  while k < a.rank {
+    n *= a.shapeInline[k];
+    k += 1;
+  }
+  if n == 0 {
+    return Ok(Array.new());
+  }
+  // The tight-stride walk (array.isContiguous's law): a stride-1 run from
+  // the last axis up, the length-1 axes skipped.
+  let mut contig = true;
+  let mut acc = 1;
+  let mut k2 = a.rank - 1;
+  while k2 >= 0 {
+    let d = a.shapeInline[k2];
+    if d > 1 {
+      if a.stridesInline[k2] != acc {
+        contig = false;
+      }
+      acc *= d;
+    }
+    k2 -= 1;
+  }
   // The zero-copy arm: a contiguous handle over the whole buffer at
   // offset 0 — the construction arms' own shape — borrows the run.
-  if array.isContiguous(a) && a.offset == 0 && cells.len() == n * slotW {
+  if contig && a.offset == 0 && cells.len() == n * slotW {
     return Ok(cells);
   }
   let slots = n * slotW;
@@ -2709,21 +2742,59 @@ pub fn product[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, stor
 }
 
 /// The minimum (the float rows propagate NaN, the integer rows order).
+///
+/// The whole-call law judges this face's own walk, so the fold rides here
+/// on the two-lane scalar schedule (the reduce unit's core is the same
+/// schedule) without the kernels call's slice and Result layers: two
+/// independent min chains over the stride-2 window, closed once. The
+/// answer is the left-to-right fold's by the selection law — the float
+/// rows' builtin selection propagates a NaN through every full fold and
+/// its signed-zero rule is symmetric, and the integer rows order totally
+/// — so the fold order is free.
 pub fn min[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
-  let cells = reduceWindow[T](a)?;
-  match redK.min[T](cells[0..cells.len()]) {
-    Ok(v) => return Ok(v),
-    Err(e) => return Err(mapKer[T](e)),
+  let cells = flatWindow[T](a)?;
+  if cells.len() == 0 {
+    return Err(storage.NdError.EmptyAxis);
   }
+  let sl = cells[0..cells.len()];
+  let n = sl.len();
+  let mut c0 = T.loadScalar(sl, 0);
+  let mut c1 = c0;
+  let mut i = 1;
+  while i + 2 <= n {
+    c0 = opsK.minT[T](c0, T.loadScalar(sl, i));
+    c1 = opsK.minT[T](c1, T.loadScalar(sl, i + 1));
+    i += 2;
+  }
+  while i < n {
+    c0 = opsK.minT[T](c0, T.loadScalar(sl, i));
+    i += 1;
+  }
+  return Ok(opsK.minT[T](c0, c1));
 }
 
-/// The maximum.
+/// The maximum, `min`'s twin at `maxT` (the same two-lane schedule and
+/// the same order-free selection law).
 pub fn max[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
-  let cells = reduceWindow[T](a)?;
-  match redK.max[T](cells[0..cells.len()]) {
-    Ok(v) => return Ok(v),
-    Err(e) => return Err(mapKer[T](e)),
+  let cells = flatWindow[T](a)?;
+  if cells.len() == 0 {
+    return Err(storage.NdError.EmptyAxis);
   }
+  let sl = cells[0..cells.len()];
+  let n = sl.len();
+  let mut c0 = T.loadScalar(sl, 0);
+  let mut c1 = c0;
+  let mut i = 1;
+  while i + 2 <= n {
+    c0 = opsK.maxT[T](c0, T.loadScalar(sl, i));
+    c1 = opsK.maxT[T](c1, T.loadScalar(sl, i + 1));
+    i += 2;
+  }
+  while i < n {
+    c0 = opsK.maxT[T](c0, T.loadScalar(sl, i));
+    i += 1;
+  }
+  return Ok(opsK.maxT[T](c0, c1));
 }
 
 /// The arithmetic mean: the sum divided by the cell count in the

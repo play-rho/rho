@@ -1320,17 +1320,19 @@ pub fn sum(a: Array[f32]) -> f32 {
   acc
 }
 
-/// The smallest cell, folded left to right through the builtin float
-/// `.min()` — so a NaN anywhere answers NaN (the builtin's NaN law), and
-/// `-0.0` vs `0.0` answer whichever the fold meets under `.min()`'s own
-/// rule. The empty array answers `None` — an extreme of nothing is no
-/// value, not a trap.
+/// The smallest cell, folded through the builtin float `.min()` on the
+/// two-lane schedule (both arms walk every cell) — so a NaN anywhere
+/// answers NaN (the builtin's NaN law), and `-0.0` vs `0.0` answer
+/// whichever the fold meets under `.min()`'s own rule. The empty array
+/// answers `None` — an extreme of nothing is no value, not a trap.
 ///
 /// # Performance
 ///
 /// - **Accelerated** — the default build folds `F32x4` lane mins over
 ///   four-cell windows and finishes with the four lanes plus the scalar
-///   tail; a `features = []` build answers with the scalar fold alone.
+///   tail; a `features = []` build answers with the scalar two-lane fold
+///   alone (two independent min chains over the stride-2 window, closed
+///   once — the single-chain fold is latency-bound on its own answer).
 ///   The min of a cell set is a selection, not an arithmetic chain: the
 ///   wasm min law (NaN anywhere answers the canonical NaN; `-0.0` beats
 ///   `0.0` either way round) makes every fold order land the same bits,
@@ -1377,22 +1379,35 @@ fn minCore(a: Array[f32]) -> f32 {
 }
 
 // The baseline arm of the `min` pair: the plain scalar fold under a build
-// whose features list omits `simd`.
+// whose features list omits `simd`. The walk rides the two-lane scalar
+// schedule (two independent min chains over the stride-2 window, closed
+// once at the end): the single-chain fold is latency-bound on the fold's
+// own answer, and the second chain halves the per-cell chain cost the way
+// the SIMD arm's lane pairing does. The answer is the left-to-right
+// fold's by the selection law the doc states — a NaN anywhere propagates
+// through every full fold and the builtin's signed-zero rule is
+// symmetric, so the fold order is free.
 #[cfg(not(simd))]
 fn minCore(a: Array[f32]) -> f32 {
   let n = a.len();
-  let mut cur = a[0];
+  let mut c0 = a[0];
+  let mut c1 = a[0];
   let mut i = 1;
+  while i + 2 <= n {
+    c0 = c0.min(a[i]);
+    c1 = c1.min(a[i + 1]);
+    i += 2;
+  }
   while i < n {
-    cur = cur.min(a[i]);
+    c0 = c0.min(a[i]);
     i += 1;
   }
-  cur
+  c0.min(c1)
 }
 
-/// The largest cell, folded left to right through the builtin float
-/// `.max()` — so a NaN anywhere answers NaN (the builtin's NaN law). The
-/// empty array answers `None`.
+/// The largest cell, folded through the builtin float `.max()` on the
+/// two-lane schedule (both arms walk every cell) — so a NaN anywhere
+/// answers NaN (the builtin's NaN law). The empty array answers `None`.
 ///
 /// # Performance
 ///
@@ -1438,18 +1453,24 @@ fn maxCore(a: Array[f32]) -> f32 {
   cur
 }
 
-// The baseline arm of the `max` pair: the plain scalar fold under a build
-// whose features list omits `simd`.
+// The baseline arm of the `max` pair: the `min` fold's twin at `.max()`
+// (the same two-lane schedule and the same order-free selection law).
 #[cfg(not(simd))]
 fn maxCore(a: Array[f32]) -> f32 {
   let n = a.len();
-  let mut cur = a[0];
+  let mut c0 = a[0];
+  let mut c1 = a[0];
   let mut i = 1;
+  while i + 2 <= n {
+    c0 = c0.max(a[i]);
+    c1 = c1.max(a[i + 1]);
+    i += 2;
+  }
   while i < n {
-    cur = cur.max(a[i]);
+    c0 = c0.max(a[i]);
     i += 1;
   }
-  cur
+  c0.max(c1)
 }
 
 /// The cells exactly equal to `v`, counted — IEEE equality, so a NaN cell

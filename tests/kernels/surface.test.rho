@@ -359,6 +359,11 @@ fn errorChecks(mut s: test.Suite) {
     Err(vector.KerErr.EmptyAxis) => s.isTrue("empty argmin EmptyAxis", true),
     Err(_) => s.isTrue("empty argmin wrong variant", false),
   }
+  match reduce.max[f64](esl) {
+    Ok(_) => s.isTrue("empty max answered Ok", false),
+    Err(vector.KerErr.EmptyAxis) => s.isTrue("empty max EmptyAxis", true),
+    Err(_) => s.isTrue("empty max wrong variant", false),
+  }
   match reduce.count[f64](esl) {
     Ok(v) => s.eq("empty count", 0, v),
     Err(_) => s.isTrue("empty count refused", false),
@@ -510,6 +515,32 @@ fn nanChecks(mut s: test.Suite) {
   match reduce.min[f64](asl) {
     Ok(v) => s.isTrue("reduce min NaN", !(v == v)),
     Err(_) => s.isTrue("reduce min refused", false),
+  }
+  match reduce.max[f64](asl) {
+    Ok(v) => s.isTrue("reduce max NaN", !(v == v)),
+    Err(_) => s.isTrue("reduce max refused", false),
+  }
+  // The f32 row's selection NaN law, both ops, and the all-equal answer
+  // (the fold rides the same schedule at every width).
+  let a32: Array[f32] = [1.0, 0.0 / 0.0, 3.0, 2.0];
+  let a32sl = a32[0..4];
+  match reduce.min[f32](a32sl) {
+    Ok(v) => s.isTrue("f32 reduce min NaN", !(v == v)),
+    Err(_) => s.isTrue("f32 reduce min refused", false),
+  }
+  match reduce.max[f32](a32sl) {
+    Ok(v) => s.isTrue("f32 reduce max NaN", !(v == v)),
+    Err(_) => s.isTrue("f32 reduce max refused", false),
+  }
+  let eq32: Array[f32] = [-2.5, -2.5, -2.5, -2.5, -2.5, -2.5, -2.5, -2.5, -2.5];
+  let eq32sl = eq32[0..9];
+  match reduce.min[f32](eq32sl) {
+    Ok(v) => s.isTrue("f32 reduce min all-equal", ops.eqT[f32](v, -2.5)),
+    Err(_) => s.isTrue("f32 reduce min all-equal refused", false),
+  }
+  match reduce.max[f32](eq32sl) {
+    Ok(v) => s.isTrue("f32 reduce max all-equal", ops.eqT[f32](v, -2.5)),
+    Err(_) => s.isTrue("f32 reduce max all-equal refused", false),
   }
   match reduce.count[f64](asl) {
     Ok(v) => s.eq("count counts NaN and -0 not zero", 3, v),

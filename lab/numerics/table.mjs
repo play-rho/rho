@@ -540,7 +540,7 @@ function floatReductions({ module, prefix, ty, smallOps }) {
       }
       return m;
     },
-    note: "the compare-shaped arm: V8's scalar compare loop pairs with its own SLP, so the reading may sit near parity — the declared floor is the copy multiple and both engines' readings stand beside it",
+    note: "the compare-shaped arm: the features=[] twin rides the two-lane scalar schedule (the window fold's answer is the scalar fold's by the selection law — the builtin's NaN propagation covers every full fold and its signed-zero rule is symmetric, so the fold order is free), so the twin reads at the JS twin's level instead of the single-chain fold's latency-bound 1.25x; the declared floor is the copy multiple and both engines' readings stand beside it",
   });
   reductionRow({
     module,
