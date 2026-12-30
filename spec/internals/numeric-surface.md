@@ -641,6 +641,51 @@ width of one stored cell.
   as a byte payload with the quantization record naming the block scheme
   (section 22).
 
+**The group-element window law.** The window moves of section 11 lower
+through the element itself when the element is an inline group: an
+`Array`/`Slice` over an inline (unboxed, unpacked) value struct whose flat
+member list is exactly two of a lane family's own element scalar admits
+that family's window load/store methods beside the scalar element
+families — the element's packed bytes are the window's lane words in
+member order, so a load answers the element whole and a store writes it
+whole, no field walk. The four wide-word families admit carriers
+(`F64x2`/`I64x2` over two 8-byte members, `F32x4`/`I32x4` over two 4-byte
+members); the narrow families admit none. The shape table, the checked
+bound in the carrier's own element units:
+
+| Carriers | Lane family | Element stride | One window covers | Checked bound |
+| --- | --- | --- | --- | --- |
+| two `f64` or two `i64` members | `F64x2` / `I64x2` | 16 bytes | one element, whole | `i + 1 <= len` |
+| two `f32` or two `i32` members | `F32x4` / `I32x4` | 8 bytes | two elements, interleaved | `i + 2 <= len` |
+
+The lowering emits the `rho_simd_load_<lanes>_<suffix>` and
+`rho_simd_store_<lanes>_<suffix>` helpers, the suffix spelling the group
+layout the name carries (`gdd`/`gjj` the two-8-byte-word carriers, `gff`/
+`gii` the two-4-byte-word ones); each site expands in place — the bounds
+check at the carrier's own width, the whole-window move behind it — and
+no runtime body ships. The bounds, hoisting, strength-reduction, facts
+and RC passes read the window's width from the suffix, the same table the
+scalar families' helpers key; the `*Unchecked` spellings skip the check
+and nothing else, and the ordinary range analysis elides the check where
+a loop proves the whole window in range — the scalar families' exact
+element law, carried over. What stays refused is every element shape the
+admission rule misses — a mixed-member, a three-member, a packed and a
+heap struct — under the window methods' own E0230 voice: a scalar
+mismatch keeps the carrier message alone, a group-typed receiver names
+the group law it missed; the scalar element families, the half-storage
+carriers and the byte view keep their own laws unchanged (the diagnostics
+registry's traits-and-methods family holds the code; the compiler suite's
+group-element pins hold the voices). The complex rows are the published
+carriers — `complex128` rides an `F64x2` window whole, `complex64` an
+`F32x4` window as a pair, the integer twins identically under their own
+two-member structs — and the protocol's
+`loadVec`/`storeVec`/`loadWindow`/`storeWindow` members compile through
+this law at those rows, so a generic body bounded by the protocol
+inherits the windows. An elementwise walk over a carrier moves the same
+bytes its copy moves, so the complex rows' elementwise kernels classify
+memory-bound by floor 2's memory-bound half, the copy of the same bytes
+their baseline, as the vector families' elementwise rows are.
+
 **Testable form.** A pin per row holds the cell byte width and the total
 occupied bytes (a byte-stored row of n elements occupies n times its width
 in bytes within the allocator's rounding; a mask of n cells, n bytes); a
@@ -648,8 +693,10 @@ generic user function over `[T: Dtype]` compiles and runs for every
 compute row and the structural functions for the mask row; the mask row's
 cells are pinned at one byte each and its kernels agree with the scalar
 reference; the complex rows instantiate the generic window forms through
-their mapping; the accumulator edges above are pinned at their overflow
-boundaries; the tags are pinned by the golden round trip of section 22.
+their mapping; the group-element window pins hold the admitted carriers'
+answers, the carrier-width bounds and the refusals; the accumulator edges
+above are pinned at their overflow boundaries; the tags are pinned by the
+golden round trip of section 22.
 
 ## 11 The protocol traits and their names
 
@@ -775,6 +822,14 @@ trait Dtype: Cell {
   fn storeWindow(w: Slice[Self.Store], i: i32, v: Self.Compute.Vec); // narrowed by the row's store law
 }
 ```
+
+The window members lower per the row's carrier: the plain rows ride the
+scalar element families' windows, and the complex rows' `Store` is the
+inline group itself, so their `loadVec`/`storeVec`/`loadWindow`/
+`storeWindow` members compile through the group-element window law of
+section 10 — a generic body bounded by the protocol inherits the group
+windows at those rows, and the protocol carries no per-row window kernel
+beside the law.
 
 **The name law.** The member names are disjoint among the user traits one
 type implements — the checker's refusal of two user traits declaring one

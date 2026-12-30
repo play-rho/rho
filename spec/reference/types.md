@@ -142,6 +142,19 @@ analysis elides the check where a loop proves the whole window in range (sliding
 wrap-safety law, which is what the `*Unchecked` escape-hatch spellings — the
 element-access hatch's own law — are for).
 
+Beside the scalar element families, the group-element windows admit the
+two-scalar inline groups: an `Array` or slice view over a value struct
+whose flat members are exactly two of the family's own element scalar
+carries that family's window methods with the element's packed bytes as
+the lane words in member order — `F64x2`/`I64x2` over two 8-byte members
+(one element per window at stride 16, `i + 1 <= len`), `F32x4`/`I32x4`
+over two 4-byte members (two interleaved elements per window at stride 8,
+`i + 2 <= len`), the narrow families none — so a load answers the element
+whole and a store writes it whole; the complex rows' value structs in
+`std/complex` are the published carriers. Every other group shape — mixed
+members, a third member, `#[repr(packed)]`, a heap struct — refuses under
+the same E0230, and the scalar element families' voices are unchanged.
+
 A vector value — family-typed or raw — is a pure value type, like `f64`: never
 boxed, never holding or riding a reference, invisible to the reference counter.
 Field layout admits the 16-byte slot, so a vector rides the value placements:
@@ -1234,7 +1247,9 @@ index 16-byte windows, checked against the view's own length with the
 element check's record, riding the same unchecked helpers over the
 view's owner word (no new runtime functions) — a byte view carries both
 lane families (its elements are bytes), an element view wants its own
-(E0230 names the family), stores refuse through a `let` view (E0216)
+(E0230 names the family), a two-scalar group view carries its own
+family's windows whole or as the interleaved pair (the SIMD section's
+group-element law), stores refuse through a `let` view (E0216)
 and through a view whose root is moved (E0207), and the pinned bytes
 match the array twin's. The scope-end un-move above is the reset: the
 root is usable again after the view's scope, and still refused inside it.
