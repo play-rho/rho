@@ -763,13 +763,60 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   exit status, the exit leak count, the none-level module hash — and
   holds the same comparison path the gate runs to answer `divergence`
   with that kind.
-- **The compile-time margin is stated off the recorded retakes.** The
-  moved pipeline's whole-corpus compile wall reads 1.52-1.61x the
-  recorded legacy oracle's, the per-program worst 2.47-2.67x, on
-  retakes whose records name their load (Decision 6 cites them); the
-  quiet-window retake states the acceptance line's final form, and
-  every record carries its run's load so the number's machine context
-  travels with it.
+- **The recorded face is one re-record behind the tree, and the gap
+  reads at the face seam, not the compiler seam.** The whole-matrix
+  sweep on the tree reds 137 none-level byte rows
+  (`lab/results/oir-parity-2026-12-31-fullmatrix.json`: 1092
+  comparisons = 546 program-level corpus entries — every program at
+  every opt level — x both SIMD axes, 0 compile errors, 0 census
+  reds) with ZERO behavior
+  drift — every stdout/stderr digest, exit status, trap shape,
+  `__rho_live_objects` count and wasmtime face on all 1092 comparisons
+  equals the recorded oracle's. The two-compiler attribution answers
+  for every red row (`lab/results/oir-nonebytes-sourcedelta-2026-12-31.json`):
+  source-moved 137, compiler-moved 0 — the face's hash column was
+  re-derived on the pathnorm lane's tree and predates three
+  value-preserving source re-spell waves master absorbed afterwards
+  (the kernels bytes/cmath swizzle cure, the std dogfood re-spells,
+  dogfood2's ndarray/tensors re-spells), and the attribution's
+  five-case reverse matrix reproduces the recorded hashes digit for
+  digit, which is what proves the reconstruction exact. The corpus
+  then moved under the face again: the fft-spectrum adoption's two
+  programs are 12 rows the face does not carry (every opt level on
+  both SIMD axes for `examples/fft-spectrum.rho` and
+  `tests/examples/fft-spectrum.test.rho`) — the gate's coverage pin
+  reds naming them and a sweep on today's tree answers those rows
+  `baseline-miss`. The cure is the re-record law's own answer: one
+  `--baseline-out` re-record on the current tree (refusing a red run).
+  The hash-column migration alone cannot serve — it patches only the
+  rows the face already carries, and a corpus that grew needs its
+  missing rows recorded beside the change (the baseline-miss verdict's
+  own law). Until that lands, a gate red reads the face seam first:
+  the tree's optimizer itself shows zero behavior drift over the whole
+  corpus at every opt level on both SIMD axes under both engines.
+- **The compile-time margin is stated off the recorded retakes, by the
+  records' own fields.** The standing number is the 2026-12-29
+  retakes': `compile_ab.wholeCorpusRatio` reads 1.5183
+  (`lab/results/oir-parity-2026-12-29-flip-gate.json`), 1.5990
+  (`lab/results/oir-parity-2026-12-29-flip-vs-baseline.json`) and
+  1.6072 (`lab/results/oir-parity-2026-12-29-cure.json`); the
+  per-program worst, `compile_ab.worst.ratio`, reads 2.5419, 2.4731
+  and 2.6663 on the same three records. The margin those numbers
+  state — within **1.61x** whole-corpus and **2.67x** on the
+  per-program worst of the recorded legacy oracle's — is the
+  acceptance line, and every one of the three records' `machine`
+  blocks names its load (loadavg 6.3-11.7 on 12 cpus, all loaded
+  windows; the worst program's legacy wall is an 8 ms compile in the
+  flip-vs-baseline record, 320-334 ms in the other two). Every sweep
+  after those — `lab/results/oir-parity-2026-12-30-pathnorm.json`,
+  `lab/results/oir-parity-2026-12-30-wave.json`,
+  `lab/results/oir-parity-2026-12-31-fullmatrix.json` — answers its
+  `compile_ab` leg "the recorded legacy walls' path is missing — no
+  margin stated": the current face names no legacy-walls A/B record,
+  so no newer margin exists to cite and the quiet-window retake that
+  would re-state the line stays open. The margin is a record citation,
+  never a new measurement; a future re-record that names its A/B
+  record re-states the number off the same fields.
 - **The residue the records name.** The legacy pass suites'
   IR-fingerprint pins (~32 across the six moved files' surfaces) name
   shapes the substrate proves differently or does not yet prove; they
@@ -826,12 +873,15 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   GiB heap in the bounds-elision leg's writer Map after 116 s, a 12288
   MiB heap climbs to 13248 MiB RSS and is killed at 395 s. Until that
   cure lands, the soak leg (`pnpm test:soak`) stays red by measurement.
-- **The acceptance lines.** The gate line, the census line, the surface
-  pins and the per-pass table hold — Decision 6 is their citation; the
-  full-suite line reds on the fingerprint residue and the soak leg's
-  memory wall; the compile-margin line is stated under a named load
-  with the quiet window's re-read open. The residue's cure is substrate
-  work (the facts layer lifting the remaining shapes, or the honest
-  re-pointing of the fingerprint pins with the deltas this section
-  names), and the deep-match soak wall is the fold/GVN move's own
-  slice.
+- **The acceptance lines.** The census line, the surface pins and the
+  per-pass table hold — Decision 6 is their citation; the differential
+  gate's behavior legs hold over the whole corpus (zero drift on the
+  whole-matrix record) while its none-level byte law and its coverage
+  pin read the recorded face's one-re-record gap the bullet above
+  names; the full-suite line reds on the fingerprint residue and the
+  soak leg's memory wall; the compile-margin line is stated under a
+  named load with the quiet window's re-read open. The residue's cure
+  is substrate work (the facts layer lifting the remaining shapes, or
+  the honest re-pointing of the fingerprint pins with the deltas this
+  section names), and the deep-match soak wall is the fold/GVN move's
+  own slice.
