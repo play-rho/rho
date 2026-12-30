@@ -114,7 +114,20 @@ history carries them:
 A number in a superseded record answers nothing at the cut; the gate
 reads the numerics records only.
 
-## The one schema (`rho-numerics/1`, `schema.mjs`)
+## The one schema (`rho-numerics`, `schema.mjs`)
+
+The records carry one of two schema versions, and the gate and the guards
+judge both, each by its own rule: `rho-numerics/1` is the committed
+2026-12-29 census's version — its contract verdict vocabulary is
+{promise-holds, promise-miss, unmeasured} and an empty floors block always
+reads "unmeasured"; `rho-numerics/2` (what every fresh take stamps) adds
+the **`no-promise`** verdict — a measured row whose operation declares no
+promise floor (the section-20 range-parallel rows: the wired thresholds
+and the bit-for-bit equality law instead of floors 1 and 2) reads
+"no-promise" with its readings riding its sizes block, and "unmeasured"
+is reserved for a row whose arms have not landed. The one rule is
+`schema.mjs`'s `contractVerdict`; the law it implements is
+`spec/internals/numeric-surface.md` section 18's testable form.
 
 Every record carries: the schema name, the record kind, the date and
 machine, the load average at start, the `baselines` block naming every
@@ -294,10 +307,15 @@ rode.
 The rows carry no promise floor: the design record (section 20) holds
 the range-parallel arms to the wired thresholds and the bit-for-bit
 equality law, not to floor 2's SIMD-off speedup — no SIMD-off twin
-exists for a threads-build arm — so the contract verdict stays the
-honest "unmeasured" and the triple's readings ride the row's sizes
-block (the gate's verdict mode names them no-promise, the renderer
-says so beside them). The wasmtime leg cannot carry the tier at all: a
+exists for a threads-build arm. The rows are measured (the census leg
+records the triple), so under `rho-numerics/2` the contract verdict is
+"no-promise" — the triple's readings ride the row's sizes block, the
+gate's verdict mode names them no-promise, and the renderer says so
+beside them; "unmeasured" is reserved for a row whose arms have not
+landed. The committed `rho-numerics/1` census predates the
+classification: its threads rows read "unmeasured" under the /1 rule,
+the gate judges both versions each by its own rule, and the final
+matrix take replaces the record wholesale. The wasmtime leg cannot carry the tier at all: a
 plain wasmtime refuses a shared memory at instantiate
 (docs/engine-matrix.md's threads row), so the rows' readings are
 V8-row facts and the entry names that ceiling. The threshold queries
@@ -336,6 +354,28 @@ is the shape's baseline, not its cure's. On wasmtime the cured trait
 arm reads above its vectorized direct spelling (the inline is scalar
 where the direct loop vectorizes — the scalar-fallback class, stated in
 the records); the inline itself is what the bar holds.
+
+A re-take that proves the cures still hold lands as a dated file beside
+the canonical records (the originals are never overwritten): the
+2026-12-31 take (`taxes-cure1-2026-12-31.json`,
+`taxes-cure2-2026-12-31.json`, on the structured-SSA tree under
+wasmtime 52.0.1, every round's calibration healthy) re-read every cured
+row at parity — read-write 0.98x and read-only 1.01x on V8, 1.03x and
+1.02x on wasmtime, the trait call 1.03x and 1.00x — with every
+checksum byte-identical to the predecessor takes.
+
+The census's field-path-access gap class reads the same cure: the
+classifier files it mechanically on any ndarray row whose SIMD-off twin
+reads above the plain-loop twin (`lab/numerics/gapfile.mjs`), so the
+class's presence in a row's filing is not the tax being paid — its
+measured multiple is the reference record's, and the cure commit
+predates every take that produced the committed census. The six rows
+the census files under the class were re-taken in one healthy window
+(`numerics-census-fieldpath-six-2026-12-31.json`, the harness's
+`--only` subset): five hold the parity floor outright and the sixth
+(the construction copy, 1.17x against the 1.1 bar) misses on the
+wrapper-chain delta — the wrapper's own shape-guard machinery, that
+class's row to cure.
 
 ## The boundary record
 

@@ -670,6 +670,11 @@ function finalizeContract(record, readings, vecRemarks) {
       class: row.class,
       bound: row.bound,
       floors: row.floors,
+      // Whether the leg recorded any size for the row: the fact the
+      // verdict rule (`contractVerdict`) splits the empty-floors case on
+      // — a measured row carrying no promise floor is "no-promise", an
+      // unmeasured one is "unmeasured".
+      measured: Object.keys(row.sizes ?? {}).length > 0,
       floorsMeasured,
     };
   }

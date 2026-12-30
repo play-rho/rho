@@ -533,6 +533,58 @@ optimizer — no hybrid, no fallback.
   zero-decline law. A future bail appearing in any census record is a
   finding to widen the substrate for — the treatment side no longer
   exists to absorb it.
+## The per-pass table
+
+Generated from the source: `tools/per-pass-table.mjs` reads the oir
+directory listing (`packages/compiler/src/oir/`), each module's own
+header block, the pipeline wiring (`packages/compiler/src/pipeline.ts`'s
+value imports and the descriptors' step sites), and the record's
+decision-4 step list — the mapping the generator encodes, never a
+hand-listed row — and renders this section;
+`tools/per-pass-table.test.mjs` re-renders it and holds these bytes to
+the sources. The module set is the listing itself: a file deleted from
+`src/oir/` drops its row on the next render, a file added joins one,
+and a renamed entry re-names its row — re-render with `node
+tools/per-pass-table.mjs` (`--check` verifies without writing) and
+commit the result; the pin reds until then.
+
+The columns: the pass is the module's entry function — the descriptor
+that wires it named beside it when the registry carries one; a module
+the registry does not wire names the function its consumers call at
+the walked-function boundary, the bail-path adjacency breaking a tie
+(a function the conversion bails takes the per-function MIR
+treatment, and that treatment is the row's pass). The home is the
+file. The role is the header block's own first sentence. The owner is
+the record — the decision or the decision-4 step that owns the
+module's laws — taken from the generator's encoded step list and
+agreed by the module's own header citation where its header states
+one. The status is one word for every row, on purpose: decision 6
+left the substrate as the pipeline's only engine, so every module
+reads substrate, and `--opt none` runs no optimizing pass for any row
+to claim. A per-function MIR treatment row is the bail face of its
+step, not a second engine; it exists while its file does.
+
+| pass | home | role (the file's header) | owner (the record) | status |
+| --- | --- | --- | --- | --- |
+| `lowerToOir` | packages/compiler/src/oir/form.ts | The optimization IR: structured SSA with explicit block arguments, built one MIR function body at a time (spec/internals/optimization-ir.md, decisions 1 and 2). | decisions 1 and 2 — the structured-SSA form | substrate |
+| `loopTreeOf` | packages/compiler/src/oir/looptree.ts | The loop tree over the structured-SSA form: one query object per converted function answering the loop-shape questions the dataflow passes read — which loop a header names, where its exits, latches and breaks are, which values the loop carries (the header's block arguments — the inductions and accumulators), and how the loops nest. | decision 1 — the loop tree | substrate |
+| `legalizeOir` | packages/compiler/src/oir/legalize.ts | The optimization IR's materialization: SSA blocks back to the structured MIR the existing emitter spells (spec/internals/optimization-ir.md, decision 2). | decision 2 — the materialization to MIR | substrate |
+| `oirFacts` | packages/compiler/src/oir/facts.ts | The facts layer: the cross-pass facts computed ONCE over the structured-SSA substrate, behind one query interface every pass reads (numeric-surface.md §4, "The compiler's facts"). | decision 3 — the declared analyses | substrate |
+| `oir-constprop` (`oirConstprop`) | packages/compiler/src/oir/constprop.ts | The optimization IR's step-2 pass driver: constant propagation + GVN over the SSA form, per function, with the all-or-nothing bail (spec/internals/optimization-ir.md, decision 4, step 2). | decision 4, step 2 — constant propagation and GVN (the step's driver) | substrate |
+| `foldAndGvn` | packages/compiler/src/oir/fold.ts | The optimization IR's declared-law value rewrites: constant folding and global value numbering over the SSA form (form.ts). | decision 4, step 2 — constant propagation and GVN (the step's rewrite) | substrate |
+| `propagateConstantsInFunc` | packages/compiler/src/oir/mirconstprop.ts | Scalar constant folding/propagation plus block-local GVN: an IR pass between user-function inlining and bounds-check elision. | decision 4, step 2 — constant propagation and GVN (the step's per-function MIR treatment) | substrate |
+| `oir-bounds` (`oirBoundsElision`) | packages/compiler/src/oir/bounds.ts | Bounds and range elision over the structured-SSA form — the pipeline's only bounds step (spec/internals/optimization-ir.md, decision 4, step 3). | decision 4, step 3 — bounds and range elision (the step's driver) | substrate |
+| `elideBoundsChecks` | packages/compiler/src/oir/mirbounds.ts | Range-analysis elision of element-access bounds checks. | decision 4, step 3 — bounds and range elision (the step's per-function MIR treatment) | substrate |
+| `oir-hoist` (`oirHoistInvariantAccess`) | packages/compiler/src/oir/hoist.ts | The optimization IR's hoist pass: loop-invariant header-word hoisting, its PROOF on the structured-SSA form, its application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 4). | decision 4, step 4 — LICM / hoisting (the step's driver) | substrate |
+| `hoistInvariantAccessInFunc` | packages/compiler/src/oir/mirhoist.ts | Loop-invariant hoisting of element-access operands. | decision 4, step 4 — LICM / hoisting (the step's per-function MIR treatment) | substrate |
+| `oir-strength` (`oirReduceInductionAddresses`) | packages/compiler/src/oir/strength.ts | The optimization IR's strength pass: induction-variable strength reduction, its PROOF on the structured-SSA form, its application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 5). | decision 4, step 5 — strength reduction (the step's driver) | substrate |
+| `reduceInductionAddressesInFunc` | packages/compiler/src/oir/mirstrength.ts | Induction-variable strength reduction: per-access address arithmetic becomes loop-carried address registers. | decision 4, step 5 — strength reduction (the step's per-function MIR treatment) | substrate |
+| `oir-lcgunroll` (`oirLcgUnrollLoops`) | packages/compiler/src/oir/unroll.ts | The optimization IR's unroll pass: the counting-loop 2x/full unroll and the loop-carried recurrence (LCG) rewrite beside it, their PROOF on the structured-SSA form, their application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 6). | decision 4, step 6 — unrolling (the step's driver) | substrate |
+| `oir-unroll` (`oirCountingUnrollLoops`) | packages/compiler/src/oir/unroll.ts | The optimization IR's unroll pass: the counting-loop 2x/full unroll and the loop-carried recurrence (LCG) rewrite beside it, their PROOF on the structured-SSA form, their application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 6). | decision 4, step 6 — unrolling (the step's driver) | substrate |
+| `unrollLcgRecurrencesInFunc` | packages/compiler/src/oir/mirlcgunroll.ts | Loop-carried integer recurrence rewriting under a 4x unroll — the chain-breaking transform LLVM applies to wrapping recurrences (a^2/a^3/a^4 constants: s_k = A_k * s0 + C_k with A_k = a^k, C_k = c * (a^(k-1) + ... + 1), exact over the i32 ring because wasm i32 arithmetic is a ring). | decision 4, step 6 — unrolling (the step's per-function MIR treatment) | substrate |
+| `unrollCountingLoopsInFunc` | packages/compiler/src/oir/mirunroll.ts | Counting-loop 2x unroll with an amortized condition — the tap-loop lever the perf-attribution lab ranks second (lab/results/perf-attribution.json) | decision 4, step 6 — unrolling (the step's per-function MIR treatment) | substrate |
+| `oir-vectorize` (`vectorizeOnOir`) | packages/compiler/src/oir/vec.ts | The element-wise loop vectorizer on the structured-SSA substrate — the pipeline's only vectorizer (spec/internals/optimization-ir.md, decision 4, step 7). | decision 4, step 7 — SIMD vectorization (the step's driver) | substrate |
+| `rewriteFunc` | packages/compiler/src/oir/mirvec.ts | Element-wise loop vectorization — the auto-vectorizer for the shapes the language's own laws can prove, riding the std/simd tier's emitter machinery | decision 4, step 7 — SIMD vectorization (the step's per-function MIR treatment) | substrate |
 
 ## Status
 
