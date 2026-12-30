@@ -544,3 +544,151 @@ describe("oir-facts: the planted-wrong-fact mutation tests", () => {
     });
   });
 });
+
+describe("oir-facts: the queries' remaining true faces", () => {
+  /** A body whose consecutive scalar binops have no call in their open
+   * interval: the positive face `callFreeBetween`'s mutation oracle
+   * needs. */
+  const CALL_FREE_SPAN = `fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(4, 7);
+  let x = a.get(0);
+  let y = x * 3;
+  let z = y + 5;
+  print(z);
+  0
+}`;
+
+  /** Two fresh allocations: the facts layer must never prove them
+   * distinct — the sound answer is the conservative alias. */
+  const TWO_ALLOCATIONS = `fn main() -> i32 {
+  let a: Array[i32] = Array.new(4, 1);
+  let b: Array[i32] = Array.new(4, 2);
+  print(a.get(0) + b.get(0));
+  0
+}`;
+
+  /** A counter the loop's own condition binds to a PARAMETER, not to the
+   * receiver's length: the query must refuse the tie it cannot derive,
+   * and the access keeps the check the refusal owes. */
+  const PARAM_BOUND_WALK = `fn walk(a: Array[i32], n: i32) -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  while i < n {
+    s += a.get(i);
+    i += 1;
+  }
+  return s;
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(4, 3);
+  print(walk(a, 2));
+  0
+}`;
+
+  /** One function's call names through nesting. */
+  function callNames(fn: IrFunc): string[] {
+    const out: string[] = [];
+    const walk = (list: IrInstr[]): void => {
+      for (const instr of list) {
+        if (instr.k === "call") out.push(instr.func);
+        if (instr.k === "if") {
+          walk(instr.then);
+          walk(instr.else);
+        } else if (instr.k === "while") {
+          walk(instr.condInstrs);
+          walk(instr.body);
+        } else if (instr.k === "switch") {
+          for (const c of instr.cases) walk(c.body);
+          walk(instr.fallback);
+        } else if (instr.k === "blockScope") {
+          walk(instr.body);
+        }
+      }
+    };
+    walk(fn.body);
+    return out;
+  }
+
+  it("callFreeBetween answers true for a span no call crosses", () => {
+    const result = compile(CALL_FREE_SPAN, { opt: "speed" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const facts = oirFacts(result.ir!);
+    const main = result.ir!.funcs.find((f) => f.name === "main")!;
+    const form = facts.formOf(main)!;
+    let checked = false;
+    for (const b of form.blocks) {
+      for (let i = 0; i < b.instrs.length && !checked; i++) {
+        if (b.instrs[i]!.raw.k !== "binop") continue;
+        for (let j = i + 1; j < b.instrs.length && !checked; j++) {
+          if (b.instrs[j]!.raw.k !== "binop") continue;
+          let callBetween = false;
+          for (let k = i + 1; k < j; k++) {
+            if (b.instrs[k]!.raw.k === "call") callBetween = true;
+          }
+          if (callBetween) continue;
+          const o1 = facts.oirOf(main, b.instrs[i]!.raw);
+          const o2 = facts.oirOf(main, b.instrs[j]!.raw);
+          assert.ok(o1 !== undefined && o2 !== undefined, "both instructions sit in the substrate");
+          assert.equal(facts.callFreeBetween(o1!, o2!), true, "no call in the open interval: the span is call-free");
+          checked = true;
+        }
+      }
+    }
+    assert.ok(checked, "a call-free binop pair was found");
+  });
+
+  it("mayAlias answers the conservative alias for two distinct fresh allocations", () => {
+    const result = compile(TWO_ALLOCATIONS, { opt: "speed" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const facts = oirFacts(result.ir!);
+    const main = result.ir!.funcs.find((f) => f.name === "main")!;
+    const form = facts.formOf(main)!;
+    const heapValues: import("../src/oir/form.js").OirValue[] = [];
+    for (const b of form.blocks) {
+      for (const s of b.instrs) {
+        if (s.dst !== null && s.dst.heap) heapValues.push(s.dst);
+      }
+    }
+    assert.ok(heapValues.length >= 2, "both allocations carry heap destinations");
+    assert.equal(
+      facts.mayAlias(heapValues[0]!, heapValues[1]!),
+      true,
+      "two distinct births may alias: the facts layer refuses to prove distinctness",
+    );
+    assert.equal(facts.mayAlias(heapValues[0]!, heapValues[0]!), true, "a value still aliases itself");
+  });
+
+  it("boundedByLen refuses the tie it cannot derive: the param-bound counter keeps its check", () => {
+    const result = compile(PARAM_BOUND_WALK, { opt: "speed" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const facts = oirFacts(result.ir!);
+    const walk = result.ir!.funcs.find((f) => f.name === "walk")!;
+    const form = facts.formOf(walk)!;
+    let checked = false;
+    for (const b of form.blocks) {
+      for (const s of b.instrs) {
+        if (s.raw.k !== "call" || !s.raw.func.startsWith("rho_array_get")) continue;
+        const index = s.operands[1]!;
+        const recv = s.operands[0]!;
+        assert.equal(
+          facts.boundedByLen(index, recv),
+          false,
+          "the counter's cap is the caller's parameter: no length tie derives",
+        );
+        assert.equal(
+          facts.rangeOf(index)?.lo?.const,
+          undefined,
+          "the seed opens unknown: the interval derives nothing numeric at its low end",
+        );
+        checked = true;
+      }
+    }
+    assert.ok(checked, "the access was found");
+    // The refusal's face in the module: the check's own refusal branch
+    // stays in the walk — the rename the true facts refuse never fired.
+    assert.ok(
+      callNames(walk).some((n) => n === "__rho_trap"),
+      "the param-bound walk keeps the check's refusal branch",
+    );
+  });
+});
