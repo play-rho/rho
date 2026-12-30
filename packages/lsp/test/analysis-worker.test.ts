@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { LspServer } from "../src/handlers.js";
+import type { LogMessageParams } from "../src/handlers.js";
 import type { PublishDiagnosticsParams } from "../src/analysis/index.js";
 
 /**
@@ -430,6 +431,17 @@ describe("the analysis worker (the LSP's production floor)", () => {
       workerAnalysis: false,
     });
     server.handleMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    // The hatch announces itself: `initialized` logs one warning naming the
+    // synchronous mode and the env var / host option that pinned it — the
+    // inline session never runs silently (the explicit-fallback law's
+    // logging leg, applied to the debugging hatch).
+    server.handleMessage({ jsonrpc: "2.0", method: "initialized", params: {} });
+    const inlineLog = notifications.find(
+      (n) => n.method === "window/logMessage" && String((n.params as LogMessageParams).message).includes("runs INLINE"),
+    );
+    assert.ok(inlineLog !== undefined, "the inline session announces its mode at initialized");
+    assert.match((inlineLog.params as LogMessageParams).message, /RHO_LSP_INLINE/);
+    assert.match((inlineLog.params as LogMessageParams).message, /workerAnalysis/);
     server.handleMessage({
       jsonrpc: "2.0",
       method: "textDocument/didOpen",
@@ -442,6 +454,21 @@ describe("the analysis worker (the LSP's production floor)", () => {
       true,
       "the inline publish carries the same law the worker does",
     );
+    server.disposeWorker();
+  });
+
+  it("the worker mode announces no inline hatch: `initialized` stays quiet about the mode", async () => {
+    const notifications: Notification[] = [];
+    const server = new LspServer({
+      sendNotification: (method, params) => notifications.push({ method, params }),
+      workerAnalysis: true,
+    });
+    server.handleMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    server.handleMessage({ jsonrpc: "2.0", method: "initialized", params: {} });
+    const inlineLog = notifications.find(
+      (n) => n.method === "window/logMessage" && String((n.params as LogMessageParams).message).includes("runs INLINE"),
+    );
+    assert.ok(inlineLog === undefined, "the production mode announces nothing about inline");
     server.disposeWorker();
   });
 
