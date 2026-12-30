@@ -42,6 +42,19 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { performance } from "node:perf_hooks";
+import { execFileSync } from "node:child_process";
+
+/** The tree the take rode: the working tree's commit, named in the
+ * census record's method note (the schema carries no dedicated commit
+ * slot). The harness never fails the take over it — a tree without git
+ * states that instead of guessing a hash. */
+function treeCommit() {
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  } catch {
+    return "unknown (git unavailable)";
+  }
+}
 
 import { ROWS } from "./table.mjs";
 import { CONSUMERS } from "./consumers.mjs";
@@ -265,6 +278,7 @@ function clockedArms(row, shape, cfgWt, plant) {
 async function takeCensus(rows) {
   const record = makeRecord("census", {
     supersedes: [
+      "lab/results/numerics-census.json (the 2026-12-29 landing take — its --sweep none named the small/medium sweep's absence; this take carries the full sweep and the rows the committed record predates: the reduction family and the threads-path rows)",
       "lab/results/kernels.json (the kernels three-way V8 record)",
       "lab/results/kernels-engines.json (the kernels three-way both-engines record)",
       "lab/results/kernelsbytes.json, kernelsconv.json, kernelsgemm.json (the per-family records)",
@@ -275,7 +289,9 @@ async function takeCensus(rows) {
     method:
       "lab/numerics/numerics-run.mjs — the census: every row of the operation table (the whole public kernel + ndarray surface in the tree today, plus the FFT compute row) measured as: the library call under the default build (the accelerated arm), the SAME driver under features:[] (the SIMD-off twin; the arms are bit-identical by construction and the run proves it), the in-driver plain-loop twin of the same work, the hand-written JS TypedArray arm riding the same V8 rounds (fround at every f32 rounding step — the conservative exact spelling: it can only make the JS baseline harder to beat), and for the compute rows the Rust-to-wasm reference (its own module and flags under baselines.rust; both engines). One timed run = one main() call = the fixed fill + reps passes + one checksum line; the checksum is the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output, byte-identical across every arm, build and engine — and the cumulative rows (whose passes evolve their state across passes: the complex mac rows, the in-place decay, the defilter add) carry repsLocked so both engines' legs run the SAME rep count, the like-with-like clause the cross-engine law reads under. The threads-path rows take their own leg: each family's serial / shared copy-free / copying-pool triple (numeric-surface section 20) in one threads module over the shared arena — instantiated in-process against one shared WebAssembly.Memory with two worker threads, the arms riding the same interleaved calibrated rounds at one rep count, the checksums read from the region cells against the JS replica of the kernel's exact association and re-proven at the config's rep count; the copying fold's per-worker order is that leg's own stated checksum; the wasmtime leg cannot carry a shared memory (the engine matrix's threads row), so these rows' readings are V8-row facts and the entries say so. Sizes: the bulk shapes both engines (elementwise 4096; gemm 64^3; convolution 64^2; the FFT 4096 and 65536), the small/medium/tail sweep (8, 16, 64, 128, 1000, 2050, 4095) and the nonsquare/remainder shapes on the V8 leg for the family representatives (--sweep all widens to every row; the 2-D families' second bulk cube rides both engines); the threads rows ride their section 20 shapes on the V8 leg alone",
     methodNote:
-      "the copy multiple's baseline is the copyInto/copy row's own kernels arm at the same size and engine (the same bytes moved); the contract below is GENERATED from the rows' readings — every miss on a promise floor carries the gaps the arm deltas and the vectorizer's own refusal remarks name, filed from the gap catalog, and a promise miss with no gap filed is recorded as the finding it is",
+      "the copy multiple's baseline is the copyInto/copy row's own kernels arm at the same size and engine (the same bytes moved); the contract below is GENERATED from the rows' readings — every miss on a promise floor carries the gaps the arm deltas and the vectorizer's own refusal remarks name, filed from the gap catalog, and a promise miss with no gap filed is recorded as the finding it is. Taken on tree " +
+      treeCommit() +
+      " (the structured-SSA final pipeline — the schema carries no commit slot, so the method note names the tree; the harness's own header strings are the only edits beside it, none of them pipeline source)",
   });
   stampBaselines(record, {
     compilerVersion,
