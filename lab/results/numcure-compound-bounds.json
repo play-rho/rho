@@ -1,0 +1,459 @@
+{
+ "schema": "rho-numcure/1",
+ "record": "numcure2-ab",
+ "date": "2026-12-30",
+ "machine": "localhost arm64 Apple M4 Pro 12 cores",
+ "loadAverageAtStart": "1.85 2.99 3.63",
+ "baselines": {
+  "oldCompiler": "/tmp/bce-oldtree",
+  "newCompiler": "this tree's packages/compiler/dist",
+  "wasmtime": {
+   "version": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)",
+   "flags": "wasmtime run (the census's clocked protocol)"
+  }
+ },
+ "method": "lab/numcure2-ab.mjs — the compiler cures' A/B: the same census row drivers, arms, rep counts (from the committed census record) and interleaved rotated rounds ride TWO compilers in one load window (the --old-compiler tree's dist beside this tree's dist), min estimator, the checksum and leak laws over every arm; one calibration reading rides before each round (the burst named, the min estimator the claim)",
+ "oldTree": "/tmp/bce-oldtree",
+ "rows": {
+  "kernels/gemm.matmulInto-f64": {
+   "shape": "m=64,k=64,n=64",
+   "v8": {
+    "reps": 8,
+    "checksum": "ck=4611686018427387904",
+    "minMs": {
+     "off-kernels": 0.3169,
+     "on-kernels": 0.3125,
+     "off-scalar": 1.6988,
+     "on-scalar": 0.77,
+     "off-plain": 0.7044,
+     "on-plain": 0.6985,
+     "js": 1.3034
+    },
+    "rounds": [
+     {
+      "ms": {
+       "off-kernels": 0.3168749999999818,
+       "on-kernels": 0.3154590000000326,
+       "off-scalar": 1.7584580000000187,
+       "on-scalar": 0.8028749999999718,
+       "off-plain": 0.7072089999999207,
+       "on-plain": 0.711708999999928,
+       "js": 3.8217089999999416
+      },
+      "calibration": {
+       "ratio": 0.8743542500000103,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 0.3125,
+       "off-scalar": 1.6988340000000335,
+       "on-scalar": 0.7842919999999367,
+       "off-plain": 0.7055419999999231,
+       "on-plain": 0.698500000000081,
+       "off-kernels": 0.34091699999999037,
+       "js": 1.30337499999996
+      },
+      "calibration": {
+       "ratio": 0.8749479999999892,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "off-scalar": 1.7392089999999598,
+       "on-scalar": 0.7699590000000853,
+       "off-plain": 0.7043750000000273,
+       "on-plain": 0.7133329999999205,
+       "off-kernels": 0.32754099999999653,
+       "on-kernels": 0.3401659999999538,
+       "js": 2.188582999999994
+      },
+      "calibration": {
+       "ratio": 0.873974000000004,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 240,
+    "checksum": "ck=4611686018427387904",
+    "minMs": {
+     "off-kernels": 7.402,
+     "on-kernels": 7.425,
+     "off-scalar": 92.451,
+     "on-scalar": 27.564
+    },
+    "rounds": [
+     {
+      "ms": {
+       "off-kernels": 7.402417,
+       "on-kernels": 7.592041,
+       "off-scalar": 92.849792,
+       "on-scalar": 27.799583
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 7.425167,
+       "off-scalar": 92.451208,
+       "on-scalar": 27.563583,
+       "off-kernels": 7.417209
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "v8": {
+     "acceleration_off": 5.3607,
+     "acceleration_on": 2.464,
+     "kernelsSpeedup": 1.0141,
+     "scalarSpeedup": 2.2062,
+     "parity_off": 1.3034,
+     "parity_on": 0.5908,
+     "wrapper_off": 2.4117,
+     "wrapper_on": 1.1024
+    },
+    "wasmtime": {
+     "acceleration_off": 12.49,
+     "acceleration_on": 3.7123,
+     "kernelsSpeedup": 0.9969,
+     "scalarSpeedup": 3.354
+    }
+   },
+   "sizeKeyNamed": "m=64,k=64,n=64"
+  },
+  "kernels/gemm.matmul-f64": {
+   "shape": "m=64,k=64,n=64",
+   "v8": {
+    "reps": 8,
+    "checksum": "ck=4611686018427387904",
+    "minMs": {
+     "off-kernels": 0.3559,
+     "on-kernels": 0.3464,
+     "off-scalar": 1.7537,
+     "on-scalar": 0.8032,
+     "off-plain": 0.6985,
+     "on-plain": 0.6999,
+     "js": 1.3349
+    },
+    "rounds": [
+     {
+      "ms": {
+       "off-kernels": 0.3559170000000904,
+       "on-kernels": 0.3594999999997981,
+       "off-scalar": 1.7941249999998945,
+       "on-scalar": 0.8329590000000735,
+       "off-plain": 0.7162499999999454,
+       "on-plain": 0.7170000000000982,
+       "js": 1.3349170000001322
+      },
+      "calibration": {
+       "ratio": 0.8734531249999975,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 0.3709169999999631,
+       "off-scalar": 1.7557500000000346,
+       "on-scalar": 0.8349590000000262,
+       "off-plain": 0.6984579999998459,
+       "on-plain": 0.7150830000000497,
+       "off-kernels": 0.38025000000016007,
+       "js": 1.5409170000002632
+      },
+      "calibration": {
+       "ratio": 0.9165208750000033,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "off-scalar": 1.7537499999998545,
+       "on-scalar": 0.8032499999999345,
+       "off-plain": 0.70962499999996,
+       "on-plain": 0.699916999999914,
+       "off-kernels": 0.3925840000001699,
+       "on-kernels": 0.34637500000008004,
+       "js": 1.7265419999998812
+      },
+      "calibration": {
+       "ratio": 0.9093593750000082,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 240,
+    "checksum": "ck=4611686018427387904",
+    "minMs": {
+     "off-kernels": 7.583,
+     "on-kernels": 7.583,
+     "off-scalar": 91.966,
+     "on-scalar": 27.966
+    },
+    "rounds": [
+     {
+      "ms": {
+       "off-kernels": 7.756708,
+       "on-kernels": 7.801042,
+       "off-scalar": 91.966125,
+       "on-scalar": 28.353917
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 7.582958,
+       "off-scalar": 92.560167,
+       "on-scalar": 27.965875,
+       "off-kernels": 7.582916
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "v8": {
+     "acceleration_off": 4.9275,
+     "acceleration_on": 2.3187,
+     "kernelsSpeedup": 1.0274,
+     "scalarSpeedup": 2.1834,
+     "parity_off": 1.3137,
+     "parity_on": 0.6017,
+     "wrapper_off": 2.5107,
+     "wrapper_on": 1.1476
+    },
+    "wasmtime": {
+     "acceleration_off": 12.1279,
+     "acceleration_on": 3.688,
+     "kernelsSpeedup": 1,
+     "scalarSpeedup": 3.2885
+    }
+   },
+   "sizeKeyNamed": "m=64,k=64,n=64"
+  },
+  "kernels/gemm.matmulIntoF32-f32": {
+   "shape": "m=64,k=64,n=64",
+   "v8": {
+    "reps": 8,
+    "checksum": "ck=4544075399168",
+    "minMs": {
+     "off-kernels": 0.1995,
+     "on-kernels": 0.1938,
+     "off-scalar": 1.6865,
+     "on-scalar": 0.7898,
+     "off-plain": 0.3797,
+     "on-plain": 0.383,
+     "js": 20.2966
+    },
+    "rounds": [
+     {
+      "ms": {
+       "off-kernels": 0.19954199999983757,
+       "on-kernels": 0.19379099999969185,
+       "off-scalar": 1.729917000000114,
+       "on-scalar": 0.7898329999998168,
+       "off-plain": 0.3855830000002243,
+       "on-plain": 0.3897919999999431,
+       "js": 20.62270800000033
+      },
+      "calibration": {
+       "ratio": 0.891947875000028,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 0.2108330000000933,
+       "off-scalar": 1.8211670000000595,
+       "on-scalar": 0.7935840000000098,
+       "off-plain": 0.3801250000001346,
+       "on-plain": 0.3845000000001164,
+       "off-kernels": 0.21929199999976845,
+       "js": 20.35966600000029
+      },
+      "calibration": {
+       "ratio": 0.9155676249999942,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "off-scalar": 1.6864580000001297,
+       "on-scalar": 0.796291999999994,
+       "off-plain": 0.37966599999981554,
+       "on-plain": 0.3829999999998108,
+       "off-kernels": 0.213832999999795,
+       "on-kernels": 0.19624999999996362,
+       "js": 20.29662499999995
+      },
+      "calibration": {
+       "ratio": 0.910640624999985,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 240,
+    "checksum": "ck=4544075399168",
+    "minMs": {
+     "off-kernels": 3.572,
+     "on-kernels": 3.611,
+     "off-scalar": 91.995,
+     "on-scalar": 27.246
+    },
+    "rounds": [
+     {
+      "ms": {
+       "off-kernels": 3.929334,
+       "on-kernels": 3.698042,
+       "off-scalar": 92.728792,
+       "on-scalar": 27.245834
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 3.611,
+       "off-scalar": 91.994625,
+       "on-scalar": 27.577833,
+       "off-kernels": 3.571542
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "v8": {
+     "acceleration_off": 8.4536,
+     "acceleration_on": 4.0753,
+     "kernelsSpeedup": 1.0294,
+     "scalarSpeedup": 2.1354,
+     "parity_off": 0.0831,
+     "parity_on": 0.0389,
+     "wrapper_off": 4.4417,
+     "wrapper_on": 2.0621
+    },
+    "wasmtime": {
+     "acceleration_off": 25.7545,
+     "acceleration_on": 7.5453,
+     "kernelsSpeedup": 0.9892,
+     "scalarSpeedup": 3.3765
+    }
+   },
+   "sizeKeyNamed": "m=64,k=64,n=64"
+  },
+  "kernels/gemm.matmulF32-f32": {
+   "shape": "m=64,k=64,n=64",
+   "v8": {
+    "reps": 8,
+    "checksum": "ck=4544075399168",
+    "minMs": {
+     "off-kernels": 0.2181,
+     "on-kernels": 0.217,
+     "off-scalar": 1.714,
+     "on-scalar": 0.8137,
+     "off-plain": 0.3799,
+     "on-plain": 0.3807,
+     "js": 20.3228
+    },
+    "rounds": [
+     {
+      "ms": {
+       "off-kernels": 0.21808400000008987,
+       "on-kernels": 0.21700000000009823,
+       "off-scalar": 1.7139580000002752,
+       "on-scalar": 0.8137499999997999,
+       "off-plain": 0.3811670000000049,
+       "on-plain": 0.38070799999968585,
+       "js": 21.012665999999626
+      },
+      "calibration": {
+       "ratio": 0.8975677500000074,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 0.23145800000020245,
+       "off-scalar": 1.7333330000001297,
+       "on-scalar": 0.8438750000000255,
+       "off-plain": 0.379917000000205,
+       "on-plain": 0.3837499999999636,
+       "off-kernels": 0.24179099999992104,
+       "js": 20.32275000000027
+      },
+      "calibration": {
+       "ratio": 0.9102136250000399,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "off-scalar": 1.8417499999995925,
+       "on-scalar": 0.8228330000001733,
+       "off-plain": 0.3820840000003045,
+       "on-plain": 0.38675000000012005,
+       "off-kernels": 0.2513330000001588,
+       "on-kernels": 0.24041699999997945,
+       "js": 20.365000000000236
+      },
+      "calibration": {
+       "ratio": 0.9131823749999626,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 240,
+    "checksum": "ck=4544075399168",
+    "minMs": {
+     "off-kernels": 3.976,
+     "on-kernels": 3.865,
+     "off-scalar": 93.15,
+     "on-scalar": 27.67
+    },
+    "rounds": [
+     {
+      "ms": {
+       "off-kernels": 3.994333,
+       "on-kernels": 4.039541,
+       "off-scalar": 93.150417,
+       "on-scalar": 27.669709
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 3.86525,
+       "off-scalar": 93.266167,
+       "on-scalar": 28.158291,
+       "off-kernels": 3.976417
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "v8": {
+     "acceleration_off": 7.8588,
+     "acceleration_on": 3.7498,
+     "kernelsSpeedup": 1.0051,
+     "scalarSpeedup": 2.1064,
+     "parity_off": 0.0843,
+     "parity_on": 0.04,
+     "wrapper_off": 4.5117,
+     "wrapper_on": 2.1374
+    },
+    "wasmtime": {
+     "acceleration_off": 23.4281,
+     "acceleration_on": 7.1591,
+     "kernelsSpeedup": 1.0287,
+     "scalarSpeedup": 3.3665
+    }
+   },
+   "sizeKeyNamed": "m=64,k=64,n=64"
+  }
+ }
+}

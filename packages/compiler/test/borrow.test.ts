@@ -1146,10 +1146,13 @@ describe("borrow: runtime behavior per call shape", () => {
     assert.ok(dupCount(result.ir!) >= 1, "the owned path dups the receiver");
   });
 
-  it("control flow at scan offset 64 (the cutoff lands mid-argument-chain) bails to the owned path", async () => {
-    // An if-expression in the key argument puts an `if` instruction exactly at
-    // the last scanned slot: the scan hits control flow at the boundary and
-    // keeps the dup. (The consuming call itself is far past the window.)
+  it("a value-selection if between the read and the call prices through (the branch-join window)", async () => {
+    // An if-expression in the key argument puts an `if` instruction exactly
+    // at the last scanned slot. The branch-join law prices through it: the
+    // arms hold pure constants — nothing names the receiver temp, nothing
+    // moves the receiver local — so the borrowed selection fires across the
+    // join and the dup never happens. (The consuming call itself is far
+    // past the window.)
     const key = Array(30).fill("1").join("+");
     const source = `fn main() -> i32 {
       let mut m: Map[i32, i32] = Map.new();
@@ -1159,6 +1162,23 @@ describe("borrow: runtime behavior per call shape", () => {
     }
     `;
     await runMain(source, 2);
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(callsOf(result.ir!).some((c) => c.func === "rho_map_set_b"), true, "the borrowed twin across the join");
+    assert.equal(dupCount(result.ir!), 0, "the branch-join window needs no dup");
+  });
+
+  it("an arm the branch-join law cannot price keeps the owned path", async () => {
+    // A loop inside the arm re-runs whatever the window would have to
+    // cover; the scan refuses and the dup stays.
+    const source = `fn main() -> i32 {
+      let mut m: Map[i32, i32] = Map.new();
+      let c = 1;
+      m.set((if c > 0 { let mut q = 0; while q < 3 { q += 1; } q } else { 2 }), 2);
+      return match m.get(31) { Some(v) => v, None => 0 };
+    }
+    `;
+    await runMain(source, 0);
     const result = compile(source);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.equal(callsOf(result.ir!).some((c) => c.func === "rho_map_set"), true, "owned call kept");
