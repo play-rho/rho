@@ -11,20 +11,23 @@ import { diskResolver, stdScopes } from "./import-resolver.mjs";
  * `map`/`zipMap` pair the acceptance names) to it through the real
  * pipeline, the same compile the kernels suites ride.
  *
- * Three laws hold on this tree (probes measured 2026-12-29, one M-series
- * machine, the default pipeline at its default level):
+ * Three laws hold on this tree (probes re-measured 2026-12-31, one M-series
+ * machine, the default pipeline at its default level, the inliner's
+ * `INLINE_BODY_BUDGET` at 40 taken at pass entry):
  *
- *  - the `map` wrapper chain folds: `vector.map(a, closure)` flattens the
- *    wrapper into the caller (its IR body fits the inliner's per-callee
- *    budget) and the interprocedural devirtualizer clones the core with
- *    the closure spliced (`vector.mapInto$d0`), leaving the generic walk
- *    dead — no reachable `callIndirect`;
+ *  - the `map` wrapper chain folds ALL THE WAY into the caller:
+ *    `vector.map(a, closure)` flattens the wrapper (its IR body fits the
+ *    inliner's per-callee budget) and the core itself flattens beside it —
+ *    `vector.mapInto`'s own entry body fits the raised budget, so main
+ *    spells the core's element walk and its f64x2 window directly and the
+ *    interprocedural devirtualizer has no site left to clone (no
+ *    reachable `vector.mapInto`, no `mapInto$d` clone, no `callIndirect`);
  *  - a one-hop call of either core (`vector.mapInto`/`vector.zipMapInto`)
  *    with a known fn folds the same way — the construction meets the
  *    dispatch in the caller's own frame;
  *  - THE GAP: the `zipMap` wrapper chain does not fold. `vector.zipMap`'s
  *    IR body is 65 instructions against the inliner's `INLINE_BODY_BUDGET`
- *    of 30 (`packages/compiler/src/inline.ts`), so the wrapper never
+ *    of 40 (`packages/compiler/src/inline.ts`), so the wrapper never
  *    flattens into the caller; the closure construction stays in main's
  *    frame and the dispatching loop in `vector.zipMapInto`'s, and the
  *    interprocedural devirtualizer clones exactly one call site per run —
@@ -119,11 +122,29 @@ fn main() -> i32 {
       0,
       `every function reachable from main spells the callback's operations directly (the indirect carriers were: ${JSON.stringify(census.carriers)})`,
     );
+    // The raised body budget flattens the whole chain into main: the
+    // wrapper and the core both splice (the core's entry body fits
+    // INLINE_BODY_BUDGET), so main spells the core's element walk and its
+    // f64x2 window directly — the devirtualizer has no site left to clone.
+    const mainFn = result.ir.funcs.find((f) => f.name === "main" || f.name.endsWith(".main"));
+    const mainCalls = [];
+    const collect = (list) => {
+      for (const instr of list) {
+        if (instr.k === "call") mainCalls.push(instr.func);
+        if (instr.k === "if") collect(instr.then), collect(instr.else ?? []);
+        else if (instr.k === "while") collect(instr.condInstrs), collect(instr.body);
+        else if (instr.k === "blockScope") collect(instr.body);
+      }
+    };
+    collect(mainFn.body);
     assert.ok(
-      census.reachable.has("vector.mapInto$d0"),
-      "the devirtualizer's clone of the core with the closure spliced is what main executes",
+      mainCalls.includes("rho_array_set8f_unchecked_b") && mainCalls.includes("rho_array_get8f_unchecked_b"),
+      `main spells the map core's element walk directly (main's calls were: ${JSON.stringify(mainCalls)})`,
     );
-    assert.ok(!census.reachable.has("vector.mapInto"), "the generic walk is dead once the clone redirects the site");
+    assert.ok(
+      !census.reachable.has("vector.mapInto") && ![...census.reachable].some((n) => n.startsWith("vector.mapInto$d")),
+      "the generic walk is dead and no devirt-clone spelling executes — the whole chain flattened into the caller",
+    );
     await runMain(result, "24.0");
   });
 
