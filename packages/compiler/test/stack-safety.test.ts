@@ -188,7 +188,20 @@ describe("bounds elision: deep match trees", () => {
     return src;
   }
 
-  it("elides the bounds checks of a 20000-arm match inside a counting loop", () => {
+  it("compiles a 20000-arm match inside a counting loop past every walker", () => {
+    // The 20000-arm shape rides ABOVE the substrate's size cap (the lowered
+    // body is ~220k instructions; the facts layer's gate is 131072), so the
+    // elision is a named decline here — the bail census carries it — and
+    // the function keeps its checked accesses (optimization-ir.md
+    // Decision 7: the decline-to-unoptimized is the whole treatment, the
+    // fallback retirement). What this pin proves is the DEPTH face: the
+    // compile survives a 20000-deep nested chain through the lowerer, the
+    // conversion attempts, RC insertion and the emitter, balances, and the
+    // elision proof at depth rides the 7000-arm pin below, whose shape the
+    // substrate constructs. The rename-count assertions this pin once held
+    // pinned the retired per-function MIR bounds treatment (the bail
+    // census that retired it read its corpus, which carries no body this
+    // large); they moved with that law.
     const source = loopMatchSource(20000);
     const result = compile(source);
     assert.equal(
@@ -201,12 +214,14 @@ describe("bounds elision: deep match trees", () => {
     // The lowered chain really is one `if` per arm: the tree compile() just
     // survived is at least 20000 lists deep.
     assert.ok(nestingDepth(main.body) >= 20000, "the match must lower to a 20000-deep chain");
-    // The loop qualifies (snapshotted length, counter-indexed reads, nothing
-    // else touching the array), so the pass must have walked the whole deep
-    // body and renamed every access it found there — 200 arms carry one.
-    assert.equal(countCalls(main.body, "rho_array_get_unchecked_b"), 200, "every deep get elided");
-    assert.equal(countCalls(main.body, "rho_array_get"), 0, "no checked get left");
-    assert.equal(countCalls(main.body, "rho_array_get_b"), 0, "no borrowed checked get left");
+    // The elision's decline is named, not silent: the facts face refused
+    // the construction (the body is over the substrate's size cap) and the
+    // function keeps its checks.
+    assert.equal(
+      result.bailCensus?.["oir-bounds"]?.bailReasons?.["substrate-cap"],
+      1,
+      `the over-cap body's elision decline must be named in the census, got ${JSON.stringify(result.bailCensus?.["oir-bounds"])}`,
+    );
   });
 
   it("the structured-SSA conversion survives a 7000-arm match and keeps the elision", () => {
@@ -237,14 +252,17 @@ describe("bounds elision: deep match trees", () => {
     assert.equal(countCalls(main.body, "rho_array_get"), 0, "no checked get left");
   });
 
-  it("the interval analysis elides a 20000-arm match inside a build-law loop", () => {
-    // The counting-loop proof demands a length-call bound; a plain-local
-    // bound bounces the loop to the interval analysis, which then has to
-    // walk the whole deep body itself — recognition (the induction law), the
-    // site scan, and the knowledge scan — all iterative like the outer walk.
-    // The receiver's length comes from the build loop (the build law), the
-    // bound is the same plain local, and the reads are bare-counter, so the
-    // rename fires in the interval path: 200 arms carry one.
+  it("compiles a 20000-arm match inside a build-law loop past every walker", () => {
+    // The interval analysis's own walks (recognition, the site scan, the
+    // knowledge scan) are iterative like the outer walk, and this shape
+    // exercises the decline face instead of the interval path: the ~220k-
+    // instruction body sits above the substrate's size cap, the facts face
+    // declines it by name (the census carries it), and the function keeps
+    // its checks — Decision 7's decline-to-unoptimized. The depth proof
+    // (the compile survives the 20000-deep chain) is the pin's own; the
+    // interval-path rename proof rides the shapes the substrate constructs
+    // (the counting-loop pin's family in bounds.test.ts, the 7000-arm pin
+    // above).
     const arms = 20000;
     let src = `fn main() -> i32 {
   let n = 100;
@@ -274,9 +292,12 @@ describe("bounds elision: deep match trees", () => {
     assert.equal(result.ok, true, result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("; "));
     assert.ok(result.rcVerify?.ok, "RC balance must verify");
     const main = result.ir!.funcs.find((f) => f.name === "main")!;
-    assert.equal(countCalls(main.body, "rho_array_get_unchecked_b"), 200, "every deep get elided via the interval path");
-    assert.equal(countCalls(main.body, "rho_array_get"), 0, "no checked get left");
-    assert.equal(countCalls(main.body, "rho_array_get_b"), 0, "no borrowed checked get left");
+    assert.ok(nestingDepth(main.body) >= 20000, "the match must lower to a 20000-deep chain");
+    assert.equal(
+      result.bailCensus?.["oir-bounds"]?.bailReasons?.["substrate-cap"],
+      1,
+      `the over-cap body's elision decline must be named in the census, got ${JSON.stringify(result.bailCensus?.["oir-bounds"])}`,
+    );
   });
 
   it("a module whose 20000-arm match is dead code compiles, runs and leaks nothing", async () => {
