@@ -108,6 +108,14 @@ interface PipelineConfig {
   elementGetBorrowOpt: boolean;
   /** The counting law's compound-condition match's switch (default on). */
   boundsCompoundOpt: boolean;
+  /**
+   * The bounds pass's one-time loop prelude's switch (default on): the
+   * parameter-bounded loop's cure (oir/bounds.ts route B — the pre-loop
+   * min-length chain and every window proof that rides it). The off value
+   * exists for the param-bound tax's A/B record (lab/taxescure3-ab.mjs), so
+   * the checked side rides the same compiler.
+   */
+  boundsPreludeOpt: boolean;
   /** The read-only user call's borrowed rewrite's switch (default on). */
   readOnlyCallOpt: boolean;
   /** The read-only heap parameters' borrowed rewrite's switch (default on). */
@@ -497,7 +505,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // path per function.
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
-      const result = oirBoundsElision(ctx.module, ctx.analyses, ctx.config.boundsCompoundOpt);
+      const result = oirBoundsElision(ctx.module, ctx.analyses, ctx.config.boundsCompoundOpt, ctx.config.boundsPreludeOpt);
       recordCensus(ctx.outputs, "oir-bounds", {
         oirFuncs: result.oirFuncs,
         bailedFuncs: result.bailedFuncs,
@@ -1049,6 +1057,15 @@ export interface PipelineOverrides {
    */
   boundsCompoundOpt?: boolean;
   /**
+   * The bounds pass's one-time loop prelude (oir/bounds.ts route B): the
+   * pre-loop min-length chain that proves a parameter-bounded loop's
+   * windows and renames its per-element checks away, together with every
+   * window proof that rides the chain (the compound windows, the mixed
+   * tie). The off value keeps those loops' per-element checks — the
+   * param-bound tax's A/B record's checked side (lab/taxescure3-ab.mjs).
+   */
+  boundsPreludeOpt?: boolean;
+  /**
    * The read-only user call's borrowed rewrite (rcborrow.ts): the callee
    * whose first parameter the escape analysis proves never stored enters
    * `borrowedRecv`, every dup-shaped call site names the source local under
@@ -1118,6 +1135,7 @@ export function pipelineConfigOf(opts: PipelineOptions | undefined): PipelineCon
     borrowSandwichOpt: switches?.borrowSandwichOpt !== false,
     elementGetBorrowOpt: switches?.elementGetBorrowOpt !== false,
     boundsCompoundOpt: switches?.boundsCompoundOpt !== false,
+    boundsPreludeOpt: switches?.boundsPreludeOpt !== false,
     readOnlyCallOpt: switches?.readOnlyCallOpt !== false,
     readOnlyParamsOpt: switches?.readOnlyParamsOpt !== false,
     devirtInterOpt: switches?.devirtInterOpt !== false,
