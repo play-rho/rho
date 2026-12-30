@@ -124,11 +124,11 @@ export function legalizeOir(func: Pick<IrFunc, "name" | "locals" | "params">, oi
     const carrierOf =
       v.heap && headerBlocks.has(v.block.id) && !argSlots.has(v.carriedSlot!) ? v.carriedSlot : undefined;
     // A pass that invents block-argument-adjacent slots densifies the
-    // table first (oir/localtable.ts) — the row exists, the push would
-    // duplicate it. The guard is inert for construction-only forms (a
-    // fresh argument slot is never in the table there). The densified row
-    // carries the annotation in place (the copy replaces the row; the
-    // table is this materialization's own slice, never the caller's).
+    // table first — the row exists, the push would duplicate it. The
+    // guard is inert for construction-only forms (a fresh argument slot
+    // is never in the table there). The densified row carries the
+    // annotation in place (the copy replaces the row; the table is this
+    // materialization's own slice, never the caller's).
     if (localOf.has(v.slot)) {
       if (carrierOf !== undefined) {
         const at = locals.findIndex((l) => l.index === v.slot);
