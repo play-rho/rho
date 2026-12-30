@@ -337,6 +337,38 @@ describe("capabilities: the stated-contract law (E0300)", () => {
     compileOk("#[requires(simd)]\nstruct Wide { n: i32 }\nfn main() -> i32 { 0 }");
   });
 
+  it("an extern's stated contract gates its calls and records over the kept import", () => {
+    // The extern has no FnDecl node for the use sites to read — the
+    // signature's own `requires` row is the contract's carrier (types.ts's
+    // claim; the setter was the missing half of the wiring). A call under a
+    // build that lacks the tier refuses E0300 exactly like a body
+    // function's call does.
+    const off = compile('#[requires(simd)]\nextern "env" fn hostScale(x: f32) -> f32;\nfn main() -> i32 { let _ = hostScale(1.0); 0 }', {
+      build: { features: [] },
+    });
+    assert.equal(off.ok, false);
+    const diag = off.diagnostics.find((d) => d.code === "E0300");
+    assert.ok(diag, `expected an E0300, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
+    assert.match(diag.message, /'hostScale' states #\[requires\(simd\)\]/);
+    // Met: the build compiles, and the kept import's contract records into
+    // the section's feature list — the program's bodies stay baseline, so
+    // the recorded tier is the contract's own doing.
+    const met = compileOk(
+      '#[requires(simd)]\nextern "env" fn hostScale(x: f32) -> f32;\nfn main() -> i32 { let _ = hostScale(1.0); 0 }',
+      { features: ["simd"] },
+    );
+    assert.deepEqual(readRhoAbi(met.wasm!)!.features, ["simd"]);
+    // The never-called contracted extern stays defined under the lacking
+    // build (the item law) and contributes no import and no feature — the
+    // tree-shaking law the bodies ride.
+    const dead = compileOk('#[requires(simd)]\nextern "env" fn hostScale(x: f32) -> f32;\nfn main() -> i32 { 0 }', {
+      features: [],
+    });
+    const deadAbi = readRhoAbi(dead.wasm!)!;
+    assert.deepEqual(deadAbi.features, []);
+    assert.deepEqual(deadAbi.imports, []);
+  });
+
   it("a module contract (#![requires]) refuses the file before anything type-checks", () => {
     const off = compile("#![requires(threads)]\nfn helper() -> i32 { 1 }\nfn main() -> i32 { helper() }", {
       build: { features: [] },
