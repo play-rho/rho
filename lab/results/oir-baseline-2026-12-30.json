@@ -1,4 +1,10 @@
 {
+ "supersededBy": {
+  "record": "lab/results/oir-baseline-2026-12-30-retake.json",
+  "date": "2026-12-30",
+  "section": "every corpus program's recorded face at every opt level on both SIMD axes",
+  "reason": "the retake wave's cures legitimately moved the recorded face, every observable output agreeing: the structured-SSA residue legalization's re-spelled substrate bodies (the merge whose own fixture resolution rode a stale base), the numcure/regsfix/ndfin/dapfix lanes' compiler and library cures (the FIR bounded tap walk, the broadcast zip core, the unswitch's fresh-row remap, the step-site spill-reads cure, the sort family's algorithm move), the adopt3 dogfood re-spells of the examples, numcure2's compound-index bounds cure, rc-insert branch-join window and gemm re-spell, censusfix's match trap-tail converter cure, and censusfix2's mixed two-receiver window refusal spelling — plus the corpus moving under the record: the grain-filter and undo-journal showcases joined (12 rows the old face never carried) and tests/examples/ndarray.test.rho's printed lines grew the grain-filter section with its source (the four stdout-drift rows). The re-take reads 546 programs x 2 SIMD axes, 1092 rows, 0 failures, off a green sweep (0 compile errors, 0 census reds, 0 leaks), and the gate verifies 0 divergences, 0 baseline misses and 0 green entries' bytes moved against it. This file stays for its history; the gate's successors read the successor."
+ },
  "date": "2026-12-29",
  "what": "the differential gate's baseline: the one pipeline's observable face (stdout/stderr digests, exit status, trap shape, __rho_live_objects, module hashes, the wasmtime leg where it ran) for every corpus program at every opt level on both SIMD axes, recorded off a green sweep (a red run refuses to write)",
  "adr": "spec/internals/optimization-ir.md (the flip decision; the recorded-face gate)",
