@@ -104,6 +104,17 @@ fn naiveMin(a: Array[f64]) -> Option[f64] {
   Some(cur)
 }
 
+fn naiveMax(a: Array[f64]) -> Option[f64] {
+  if a.len() == 0 {
+    return None;
+  }
+  let mut cur = a[0];
+  for i in 1..a.len() {
+    cur = cur.max(a[i]);
+  }
+  Some(cur)
+}
+
 fn naiveCountEq(a: Array[f64], v: f64) -> i32 {
   let mut c = 0;
   for i in 0..a.len() {
@@ -325,6 +336,13 @@ fn main() -> i32 {
       },
       None => s.isTrue("min ${n} naive None", false),
     }
+    match naiveMax(a) {
+      Some(want) => match vector.max(a) {
+        Some(got) => s.isTrue("max ${n} bits", sameBits(want, got)),
+        None => s.isTrue("max ${n} answered None", false),
+      },
+      None => s.isTrue("max ${n} naive None", false),
+    }
     s.eq("countEq ${n}", naiveCountEq(a, a[0]), vector.countEq(a, a[0]));
   }
 
@@ -361,6 +379,67 @@ fn main() -> i32 {
     None => s.isTrue("max NaN answered None", false),
   }
   s.eq("countEq NaN never counts", 0, vector.countEq(nan, 0.0 / 0.0));
+
+  // The min/max edge laws, positive and negative: the singleton answers
+  // the cell, an all-equal fill answers itself under both ops, the
+  // signed-zero rule is the builtin's (min answers -0.0, max answers
+  // +0.0 when the two zeros meet, and an all-negative-zero fill answers
+  // -0.0 for both), and a NaN poisons the answer from any position — the
+  // fold's NaN law is placement-free.
+  let oneCell: Array[f64] = [-3.5];
+  match vector.min(oneCell) {
+    Some(m) => s.isTrue("min singleton bits", sameBits(-3.5, m)),
+    None => s.isTrue("min singleton answered None", false),
+  }
+  match vector.max(oneCell) {
+    Some(m) => s.isTrue("max singleton bits", sameBits(-3.5, m)),
+    None => s.isTrue("max singleton answered None", false),
+  }
+  let eqNeg: Array[f64] = Array.new(9, -2.5);
+  match vector.min(eqNeg) {
+    Some(m) => s.isTrue("min all-equal bits", sameBits(-2.5, m)),
+    None => s.isTrue("min all-equal answered None", false),
+  }
+  match vector.max(eqNeg) {
+    Some(m) => s.isTrue("max all-equal bits", sameBits(-2.5, m)),
+    None => s.isTrue("max all-equal answered None", false),
+  }
+  let negZ = -0.0;
+  let posZ = 0.0;
+  let zmix: Array[f64] = [-0.0, 0.0, -0.0];
+  match vector.min(zmix) {
+    Some(m) => s.isTrue("min zero law (-0,+0,-0)", sameBits(negZ, m)),
+    None => s.isTrue("min zero law answered None", false),
+  }
+  match vector.max(zmix) {
+    Some(m) => s.isTrue("max zero law (-0,+0,-0)", sameBits(posZ, m)),
+    None => s.isTrue("max zero law answered None", false),
+  }
+  let negZs: Array[f64] = Array.new(7, -0.0);
+  match vector.min(negZs) {
+    Some(m) => s.isTrue("min all-negative-zero answers -0.0", sameBits(negZ, m)),
+    None => s.isTrue("min all-negative-zero answered None", false),
+  }
+  match vector.max(negZs) {
+    Some(m) => s.isTrue("max all-negative-zero answers -0.0", sameBits(negZ, m)),
+    None => s.isTrue("max all-negative-zero answered None", false),
+  }
+  let mut nanRow: Array[f64] = Array.new(9, 0.0);
+  for p in 0..9 {
+    let mut j = 0;
+    while j < 9 {
+      nanRow[j] = if j == p { 0.0 / 0.0 } else { (j + 1) as f64 };
+      j += 1;
+    }
+    match vector.min(nanRow) {
+      Some(m) => s.isTrue("min NaN at ${p} poisons", m != m),
+      None => s.isTrue("min NaN at ${p} answered None", false),
+    }
+    match vector.max(nanRow) {
+      Some(m) => s.isTrue("max NaN at ${p} poisons", m != m),
+      None => s.isTrue("max NaN at ${p} answered None", false),
+    }
+  }
 
   // The aliasing law: out may be any input — each cell is computed from
   // same-index reads before its own write, so the in-place spellings are

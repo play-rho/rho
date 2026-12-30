@@ -250,6 +250,16 @@ fn main() -> i32 {
       },
       None => s.isTrue("f32 min ${n} answered None", false),
     }
+    match vectorf32.max(a) {
+      Some(got) => {
+        let mut cur = a[0];
+        for i in 1..n {
+          cur = cur.max(a[i]);
+        }
+        s.isTrue("f32 max ${n} bits", sameBitsF32(cur, got));
+      },
+      None => s.isTrue("f32 max ${n} answered None", false),
+    }
   }
 
   // The i32 sweep: add/sub/mul, checked division, the i64-accumulating
@@ -343,6 +353,10 @@ fn main() -> i32 {
     Some(_) => s.isTrue("f32 min empty answered Some", false),
     None => s.isTrue("f32 min empty is None", true),
   }
+  match vectorf32.max(ef) {
+    Some(_) => s.isTrue("f32 max empty answered Some", false),
+    None => s.isTrue("f32 max empty is None", true),
+  }
   let ei: Array[i32] = Array.new();
   s.eq("i32 sum empty", 0, intvector.sum(ei));
   match intvector.dot(ei, ei) {
@@ -352,6 +366,73 @@ fn main() -> i32 {
   match intvector.min(ei) {
     Some(_) => s.isTrue("i32 min empty answered Some", false),
     None => s.isTrue("i32 min empty is None", true),
+  }
+  match intvector.max(ei) {
+    Some(_) => s.isTrue("i32 max empty answered Some", false),
+    None => s.isTrue("i32 max empty is None", true),
+  }
+
+  // The f32 min/max edge laws: the singleton answers the cell, an
+  // all-equal fill answers itself under both ops, the signed-zero rule is
+  // the builtin's (min answers -0.0, max answers +0.0 when the two zeros
+  // meet, an all-negative-zero fill answers -0.0 for both), and a NaN
+  // poisons the answer from any position — the fold's NaN law is
+  // placement-free.
+  let f32One: Array[f32] = [-3.5];
+  let wantOne: f32 = -3.5 as f32;
+  match vectorf32.min(f32One) {
+    Some(m) => s.isTrue("f32 min singleton bits", sameBitsF32(wantOne, m)),
+    None => s.isTrue("f32 min singleton answered None", false),
+  }
+  match vectorf32.max(f32One) {
+    Some(m) => s.isTrue("f32 max singleton bits", sameBitsF32(wantOne, m)),
+    None => s.isTrue("f32 max singleton answered None", false),
+  }
+  let f32EqNeg: Array[f32] = Array.new(9, -2.5);
+  let wantEq: f32 = -2.5 as f32;
+  match vectorf32.min(f32EqNeg) {
+    Some(m) => s.isTrue("f32 min all-equal bits", sameBitsF32(wantEq, m)),
+    None => s.isTrue("f32 min all-equal answered None", false),
+  }
+  match vectorf32.max(f32EqNeg) {
+    Some(m) => s.isTrue("f32 max all-equal bits", sameBitsF32(wantEq, m)),
+    None => s.isTrue("f32 max all-equal answered None", false),
+  }
+  let f32NegZ: f32 = -0.0 as f32;
+  let f32PosZ: f32 = 0.0 as f32;
+  let f32Zmix: Array[f32] = [-0.0, 0.0, -0.0];
+  match vectorf32.min(f32Zmix) {
+    Some(m) => s.isTrue("f32 min zero law (-0,+0,-0)", sameBitsF32(f32NegZ, m)),
+    None => s.isTrue("f32 min zero law answered None", false),
+  }
+  match vectorf32.max(f32Zmix) {
+    Some(m) => s.isTrue("f32 max zero law (-0,+0,-0)", sameBitsF32(f32PosZ, m)),
+    None => s.isTrue("f32 max zero law answered None", false),
+  }
+  let f32NegZs: Array[f32] = Array.new(7, -0.0);
+  match vectorf32.min(f32NegZs) {
+    Some(m) => s.isTrue("f32 min all-negative-zero answers -0.0", sameBitsF32(f32NegZ, m)),
+    None => s.isTrue("f32 min all-negative-zero answered None", false),
+  }
+  match vectorf32.max(f32NegZs) {
+    Some(m) => s.isTrue("f32 max all-negative-zero answers -0.0", sameBitsF32(f32NegZ, m)),
+    None => s.isTrue("f32 max all-negative-zero answered None", false),
+  }
+  let mut f32NanRow: Array[f32] = Array.new(9, 0.0);
+  for p in 0..9 {
+    let mut j = 0;
+    while j < 9 {
+      f32NanRow[j] = if j == p { 0.0 / 0.0 } else { (j + 1) as f32 };
+      j += 1;
+    }
+    match vectorf32.min(f32NanRow) {
+      Some(m) => s.isTrue("f32 min NaN at ${p} poisons", m != m),
+      None => s.isTrue("f32 min NaN at ${p} answered None", false),
+    }
+    match vectorf32.max(f32NanRow) {
+      Some(m) => s.isTrue("f32 max NaN at ${p} poisons", m != m),
+      None => s.isTrue("f32 max NaN at ${p} answered None", false),
+    }
   }
 
   // The aliasing law, both widths: in-place is the naive answer.

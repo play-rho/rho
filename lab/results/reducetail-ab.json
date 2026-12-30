@@ -1,0 +1,556 @@
+{
+ "schema": "rho-reducetail-ab/1",
+ "date": "2026-12-30",
+ "machine": {
+  "node": "v26.15.0",
+  "platform": "darwin arm64",
+  "cpu": "Apple M4 Pro",
+  "cpus": 12
+ },
+ "loadAverageAtStart": {
+  "before": "7.35 9.73 7.69",
+  "after": "7.00 5.48 5.65",
+  "final": "15.83 17.77 16.69"
+ },
+ "tree": {
+  "before": "master f96e951a9459 (the lane's base commit, the sources clean \u2014 the take rode the pre-cure libraries)",
+  "after": "the same commit with the cure's working-tree edits (committed on lane-reducetail as the record's own commit; the final take rode the same sources)"
+ },
+ "protocol": "node lab/numerics/numerics-run.mjs --records census --only <rows> --skip-rust --skip-boundary --skip-consumers --sweep none --out-dir <dir>, under the memory-bounded runner (8192 MiB process / 12288 MiB tree, 3600 s): the calibrated interleaved min-of-rounds V8 leg (the JS twin and both rho arms in one process, one round set) plus the wasmtime clocked-spawn leg, both engines per take; the checksums are byte-identical across every arm, build and engine in every take",
+ "promise": "the item-173 census's three min/max promise misses cured: the features=[] twin's parity floor (1.10x the JS TypedArray loop) now holds on all three rows, both engines' readings beside them; the floors' law and the bar are the design record's (spec/internals/numeric-surface.md section 18), unchanged",
+ "cures": [
+  "packages/rho-libs/kernels/src/vector.rho \u2014 minCore/maxCore's features=[] arms ride the two-lane scalar schedule (two independent min/max chains over the stride-2 window, closed once): the single-chain fold was latency-bound on its own answer; the answer is the left-to-right fold's by the selection law (the builtin's NaN propagation covers every full fold, its signed-zero rule is symmetric), so the fold order is free",
+  "packages/rho-libs/kernels/src/vectorf32.rho \u2014 the same two-lane schedule on the f32 unit's minCore/maxCore baseline arms (the row held before on its slow Math.min JS twin; the twin's speed is process luck, the cure makes the row robust)",
+  "packages/rho-libs/kernels/src/reduce.rho \u2014 min/max's generic cores ride the same two-lane schedule through ops.minT/maxT (serves every dtype; the reduce family's own rows keep their held verdicts with wider margins, the ndarray face's core is the same schedule)",
+  "packages/rho-libs/ndarray/src/numeric.rho \u2014 the wrapper-chain cure: flatWindow's zero-copy check reads the handle's own fields (the storage match, the rank product, the tight-stride walk, the offset, the slot width \u2014 the array faces' laws transcribed, one window definition for every face) instead of paying the cross-module face calls the census's wrapper-chain arm measured, and numeric.min/max fold the window directly on the same two-lane schedule instead of paying reduceWindow's cellTotal, the slice and the kernels call's inner Result layer; the empty law (cells.len() == 0 iff cellTotal == 0, slots = n * slotW) and every shape law are unchanged"
+ ],
+ "laws": "the exactness law held in every take (the 64-bit wrapping bit-pattern checksum byte-identical across the arms, the builds and both engines; zero live objects after every V8 run); the reassociation the two-lane schedule introduces is answer-free by the selection law, and the pinned tests carry the edge sizes and the NaN and signed-zero laws (tests/kernels/api.test.rho, widths.test.rho, surface.test.rho, tests/ndarray/reduce.test.rho, each suite also run under features=[] and the fixed-memory build by the tools legs)",
+ "byteidentity": "the compiled corpus's library-linking members moved lawfully (the same mover class the ndarray window cure named: the corpus rides the libraries it imports \u2014 nn links kernels/vectorf32, the ndarray examples link numeric) and the fixture re-recorded deliberately: 16 rows, tools/byteidentity-fixture.json",
+ "rows": {
+  "kernels/vector.min-f64": {
+   "before": {
+    "verdict": "promise-miss",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.3857,
+     "scalar": 0.7958,
+     "plain": 0.8236,
+     "js": 0.637
+    },
+    "wasmtime": {
+     "kernels": 15.829,
+     "scalar": 31.636
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 1.2493,
+      "verdict": "miss"
+     }
+    }
+   },
+   "after": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.4149,
+     "scalar": 0.6463,
+     "plain": 0.8357,
+     "js": 0.6543
+    },
+    "wasmtime": {
+     "kernels": 15.912,
+     "scalar": 24.893
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.9878,
+      "verdict": "holds"
+     }
+    }
+   },
+   "final": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.4156,
+     "scalar": 0.6508,
+     "plain": 0.8281,
+     "js": 0.6822
+    },
+    "wasmtime": {
+     "kernels": 16.1,
+     "scalar": 25.104
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.954,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/vector.max-f64": {
+   "before": {
+    "verdict": "promise-miss",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.4026,
+     "scalar": 0.7855,
+     "plain": 0.8098,
+     "js": 0.6299
+    },
+    "wasmtime": {
+     "kernels": 15.821,
+     "scalar": 31.571
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 1.247,
+      "verdict": "miss"
+     }
+    }
+   },
+   "after": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.4083,
+     "scalar": 0.6476,
+     "plain": 0.8468,
+     "js": 0.6309
+    },
+    "wasmtime": {
+     "kernels": 16.085,
+     "scalar": 26.581
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 1.0265,
+      "verdict": "holds"
+     }
+    }
+   },
+   "final": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.4062,
+     "scalar": 0.655,
+     "plain": 0.8396,
+     "js": 0.7104
+    },
+    "wasmtime": {
+     "kernels": 16.235,
+     "scalar": 25.02
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.922,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "ndarray/numeric.min-f32": {
+   "before": {
+    "verdict": "promise-miss",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 1.0144,
+     "scalar": 1.0219,
+     "plain": 0.8452,
+     "js": 0.6392
+    },
+    "wasmtime": {
+     "kernels": 36.726,
+     "scalar": 36.699
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 1.5987,
+      "verdict": "miss"
+     }
+    }
+   },
+   "after": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.5494,
+     "scalar": 0.5737,
+     "plain": 0.8638,
+     "js": 0.6385
+    },
+    "wasmtime": {
+     "kernels": 25.392,
+     "scalar": 26.11
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.8985,
+      "verdict": "holds"
+     }
+    }
+   },
+   "final": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.5503,
+     "scalar": 0.5538,
+     "plain": 0.8367,
+     "js": 0.656
+    },
+    "wasmtime": {
+     "kernels": 25.268,
+     "scalar": 25.327
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.8442,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/reduce.min-f32": {
+   "before": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.8289,
+     "scalar": 0.8195,
+     "plain": 0.8178,
+     "js": 1.255
+    },
+    "wasmtime": {
+     "kernels": 33.559,
+     "scalar": 33.522
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.653,
+      "verdict": "holds"
+     }
+    }
+   },
+   "after": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.4684,
+     "scalar": 0.4735,
+     "plain": 0.8448,
+     "js": 1.265
+    },
+    "wasmtime": {
+     "kernels": 26.596,
+     "scalar": 26.841
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.3743,
+      "verdict": "holds"
+     }
+    }
+   },
+   "final": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.4759,
+     "scalar": 0.4666,
+     "plain": 0.82,
+     "js": 1.3954
+    },
+    "wasmtime": {
+     "kernels": 26.608,
+     "scalar": 26.593
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.3344,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/reduce.max-f32": {
+   "before": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.7864,
+     "scalar": 0.836,
+     "plain": 0.8271,
+     "js": 0.817
+    },
+    "wasmtime": {
+     "kernels": 33.626,
+     "scalar": 33.722
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 1.0233,
+      "verdict": "holds"
+     }
+    }
+   },
+   "after": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.4768,
+     "scalar": 0.4663,
+     "plain": 0.8304,
+     "js": 0.8607
+    },
+    "wasmtime": {
+     "kernels": 28.55,
+     "scalar": 27.589
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.5418,
+      "verdict": "holds"
+     }
+    }
+   },
+   "final": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.4682,
+     "scalar": 0.4652,
+     "plain": 0.8295,
+     "js": 0.8457
+    },
+    "wasmtime": {
+     "kernels": 26.425,
+     "scalar": 26.631
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.5501,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/vectorf32.min-f32": {
+   "before": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.1972,
+     "scalar": 0.805,
+     "plain": 0.8282,
+     "js": 1.7255
+    },
+    "wasmtime": {
+     "kernels": 7.801,
+     "scalar": 31.718
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.4665,
+      "verdict": "holds"
+     }
+    }
+   },
+   "after": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.209,
+     "scalar": 0.6348,
+     "plain": 0.8353,
+     "js": 1.7669
+    },
+    "wasmtime": {
+     "kernels": 7.791,
+     "scalar": 25.02
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.3593,
+      "verdict": "holds"
+     }
+    }
+   },
+   "final": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.2041,
+     "scalar": 0.6273,
+     "plain": 0.8192,
+     "js": 1.7412
+    },
+    "wasmtime": {
+     "kernels": 7.839,
+     "scalar": 25.306
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.3603,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/vectorf32.max-f32": {
+   "before": null,
+   "after": null,
+   "final": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.2153,
+     "scalar": 0.6346,
+     "plain": 0.8313,
+     "js": 1.7398
+    },
+    "wasmtime": {
+     "kernels": 7.803,
+     "scalar": 25.333
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.3648,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/intvector.min-i32": {
+   "before": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.2022,
+     "scalar": 0.495,
+     "plain": 0.8179,
+     "js": 0.7218
+    },
+    "wasmtime": {
+     "kernels": 7.858,
+     "scalar": 19.007
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.6858,
+      "verdict": "holds"
+     }
+    }
+   },
+   "after": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.2135,
+     "scalar": 0.5069,
+     "plain": 0.8297,
+     "js": 0.7594
+    },
+    "wasmtime": {
+     "kernels": 7.851,
+     "scalar": 24.277
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.6675,
+      "verdict": "holds"
+     }
+    }
+   },
+   "final": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.2029,
+     "scalar": 0.5233,
+     "plain": 0.8291,
+     "js": 0.696
+    },
+    "wasmtime": {
+     "kernels": 7.826,
+     "scalar": 20.762
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.7519,
+      "verdict": "holds"
+     }
+    }
+   }
+  },
+  "kernels/intvector.max-i32": {
+   "before": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.1996,
+     "scalar": 0.4985,
+     "plain": 0.8212,
+     "js": 0.7273
+    },
+    "wasmtime": {
+     "kernels": 7.747,
+     "scalar": 33.203
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.6854,
+      "verdict": "holds"
+     }
+    }
+   },
+   "after": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.2049,
+     "scalar": 0.513,
+     "plain": 0.8403,
+     "js": 0.6417
+    },
+    "wasmtime": {
+     "kernels": 8.081,
+     "scalar": 20.744
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.7994,
+      "verdict": "holds"
+     }
+    }
+   },
+   "final": {
+    "verdict": "promise-holds",
+    "sizeKey": "n=4096",
+    "v8": {
+     "kernels": 0.2199,
+     "scalar": 0.5039,
+     "plain": 0.821,
+     "js": 0.6818
+    },
+    "wasmtime": {
+     "kernels": 7.937,
+     "scalar": 17.334
+    },
+    "floors": {
+     "parity:v8:n=4096": {
+      "ratio": 0.7391,
+      "verdict": "holds"
+     }
+    }
+   }
+  }
+ },
+ "notes": [
+  "the committed lab/results/numerics-census.json on this tree predates the cure (the matrix take's record); the final matrix take refreshes the three rows and the contract's verdicts \u2014 this record's final take is the filtered proof the floor holds",
+  "the final take rode a heavily loaded window (load average 15.8 at start, the fleet's lanes churning) and every parity reading held anyway \u2014 the floors' ratio form (same process, same rounds) is the load-robust surface, as the method names",
+  "the SIMD arms (the default build) are untouched on the vector rows: their memoryBound floors held before (0.48-0.50 of the copy) and hold after; the ndarray and reduce rows' default-build arms read faster because the same two-lane schedule serves every build"
+ ]
+}
