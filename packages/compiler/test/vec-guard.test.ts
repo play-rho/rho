@@ -5,7 +5,7 @@ import type { IrInstr, IrModule, VectorizeRemark } from "../src/index.js";
 
 /**
  * The checked-wrapper spellings under the structured-SSA vectorizer (the
- * pipeline's one vectorizer step since the flip; the legacy walk survives
+ * pipeline's one vectorizer step; the legacy walk survives
  * only inside the step for a function the OIR conversion bails on).
  *
  * What changed with the substrate, and what this file now pins. The

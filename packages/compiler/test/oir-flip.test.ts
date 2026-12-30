@@ -8,8 +8,8 @@ import { buildPipeline, pipelineConfigOf, PIPELINE_PASSES } from "../src/pipelin
  * the flip decision): the optimizer's engine configuration is GONE, not
  * defaulted. `optPipeline` was internal configuration of the pass
  * manager during the gated migration — never a CLI flag, never a
- * manifest key, never an environment variable — and after the flip
- * there is one pipeline, so the field, its override-bag entry and its
+ * manifest key, never an environment variable — and there is one
+ * pipeline, so the field, its override-bag entry and its
  * "oir" value leave the surface entirely. These pins refuse each
  * spelling a caller might still reach for:
  *

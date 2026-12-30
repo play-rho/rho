@@ -212,6 +212,30 @@ fn main() -> i32 {
   }));
   s.eq("countTrue on an empty mask", 0, numeric.countTrue(none));
 
+  // The logical walks over a STRIDED view: a mask's column view answers
+  // its own cells — the walk reads the view in row-major order, never
+  // the buffer's contiguous run at the absolute offset (the pre-cure
+  // read answered the buffer's first cells here).
+  let vw = build([0.0, 0.0, 0.0, 6.0, 0.0, 0.0], [2, 3]);
+  let vz = build([0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [2, 3]);
+  let vm = match numeric.neMask(vw, vz) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  maskIs(s, "the view mask's own cells", vm, "000100");
+  let vc = match array.col(vm, 0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  maskIs(s, "the column view's cells", vc, "01");
+  s.eq("any over the column view", true, numeric.any(vc));
+  s.eq("all over the column view", false, numeric.all(vc));
+  s.eq("countTrue over the column view", 1, numeric.countTrue(vc));
+  maskIs(s, "notMask over the column view", match numeric.notMask(vc) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  }, "10");
+
   // -------------------------------------------------- the ordered twins --
   // a = [1,2,3,4] against b = [1,9,3,8]: lt holds where a's cell is
   // below, le where it does not exceed, ge where it stands at or above.

@@ -74,6 +74,7 @@
 /// the modulus of 3+4i.
 
 import "std/complex";
+import "std/math";
 import "std/mathsimd";
 import "vector";
 
@@ -215,13 +216,27 @@ fn macCore128(
 #[cfg(simd)]
 fn magnitudeCore128(mut dst: Slice[f64], src: Slice[complex.Complex128], n: i32) -> unit {
   let mut i = 0;
-  while i < n {
-    let w = F64x2.splat(src[i].re).withLane(1, src[i].im);
-    // The lane transcription of std/math's hypot: splat the component
-    // pair, take lane 0's answer — the scalar method's bits.
-    let m = mathsimd.hypotF64x2(F64x2.splat(w.lane(0)), F64x2.splat(w.lane(1)));
+  // Two cells per transcription: the first window carries the two cells'
+  // real parts, the second their imaginary parts — hypot pairs its two
+  // windows LANE-WISE (lane 0 answers hypot(re_i, im_i), lane 1 the next
+  // cell's), so one walk computes both moduli. The duplicated-lane
+  // spelling the first census caught splatted one cell across both
+  // windows' lanes and made the walk answer the same modulus twice per
+  // cell. The transcription's bits are the scalar method's either way
+  // (the lane arm's law), and an odd tail answers through std/math's
+  // scalar hypot, the spelling the SIMD-off arm rides.
+  while i + 2 <= n {
+    let z0 = src[i];
+    let z1 = src[i + 1];
+    let wa = F64x2.splat(z0.re).withLane(1, z1.re);
+    let wb = F64x2.splat(z0.im).withLane(1, z1.im);
+    let m = mathsimd.hypotF64x2(wa, wb);
     dst[i] = m.lane(0);
-    i += 1;
+    dst[i + 1] = m.lane(1);
+    i += 2;
+  }
+  if i < n {
+    dst[i] = math.hypot(src[i].re, src[i].im);
   }
 }
 
@@ -229,7 +244,11 @@ fn magnitudeCore128(mut dst: Slice[f64], src: Slice[complex.Complex128], n: i32)
 fn magnitudeCore128(mut dst: Slice[f64], src: Slice[complex.Complex128], n: i32) -> unit {
   let mut i = 0;
   while i < n {
-    dst[i] = src[i].magnitude();
+    // One bound cell per step: indexing the slice twice (once per field)
+    // re-walks the view's bounds check per read; the bound local reads
+    // both fields off one check.
+    let z = src[i];
+    dst[i] = z.magnitude();
     i += 1;
   }
 }

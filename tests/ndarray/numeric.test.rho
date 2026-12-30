@@ -204,6 +204,84 @@ fn main() -> i32 {
     Err(_) => s.isTrue("dot ok", false),
   }
 
+  // The reductions over the views: a row view (contiguous, nonzero
+  // offset) and a column view (strided) ride the same folds as the owning
+  // whole — every fold reads the view's own cells in row-major order,
+  // never the buffer's contiguous run at the absolute offset. The
+  // sequential fold, the norms and the arg twins answered that raw run
+  // before the cure: a nonzero offset trapped the program, and the
+  // width-2 byte-stored row at offset 0 answered half its cells.
+  let m23 = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  let r1 = match array.row(m23, 1) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.sum(r1) {
+    Ok(v) => s.eq("sum row view", 15.0, v),
+    Err(e) => s.isTrue("sum row view ok (${storage.errText(e)})", false),
+  }
+  match numeric.sumSequential(r1) {
+    Ok(v) => s.eq("sumSequential row view", 15.0, v),
+    Err(e) => s.isTrue("sumSequential row view ok (${storage.errText(e)})", false),
+  }
+  match numeric.norm1(r1) {
+    Ok(v) => s.eq("norm1 row view", 15.0, v),
+    Err(e) => s.isTrue("norm1 row view ok (${storage.errText(e)})", false),
+  }
+  match numeric.argmin(r1) {
+    Ok(v) => s.eq("argmin row view", 0, v),
+    Err(e) => s.isTrue("argmin row view ok (${storage.errText(e)})", false),
+  }
+  let c0 = match array.col(m23, 0) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.sumSequential(c0) {
+    Ok(v) => s.eq("sumSequential col view", 5.0, v),
+    Err(e) => s.isTrue("sumSequential col view ok (${storage.errText(e)})", false),
+  }
+  match numeric.normInf(c0) {
+    Ok(v) => s.eq("normInf col view", 4.0, v),
+    Err(e) => s.isTrue("normInf col view ok (${storage.errText(e)})", false),
+  }
+  match numeric.argmax(c0) {
+    Ok(v) => s.eq("argmax col view", 1, v),
+    Err(e) => s.isTrue("argmax col view ok (${storage.errText(e)})", false),
+  }
+  // The width-2 byte-stored row's own sequential fold: the two-slot
+  // cells' whole window, not its first half.
+  let w2 = match array.fromElements[i16]([1, 2, 3, 4], [4]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.sumSequential(w2) {
+    Ok(v) => s.eq("sumSequential i16 whole", 10, v),
+    Err(_) => s.isTrue("sumSequential i16 ok", false),
+  }
+
+  // The diagonal constructor: the owning rank-1 row and a strided column
+  // view spell the same square — the diagonal's own cells in order.
+  match numeric.diag(build([1.0, 2.0], [2])) {
+    Ok(v) => {
+      s.eq("diag owning [0,0]", 1.0, v[0, 0]);
+      s.eq("diag owning [1,1]", 2.0, v[1, 1]);
+      s.eq("diag owning off-diagonal", 0.0, v[0, 1]);
+    },
+    Err(e) => s.isTrue("diag owning ok (${storage.errText(e)})", false),
+  }
+  let dc = match array.col(build([9.0, 1.0, 2.0, 3.0, 4.0, 5.0], [2, 3]), 1) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.diag(dc) {
+    Ok(v) => {
+      s.eq("diag col view [0,0]", 1.0, v[0, 0]);
+      s.eq("diag col view [1,1]", 4.0, v[1, 1]);
+      s.eq("diag col view off-diagonal", 0.0, v[1, 0]);
+    },
+    Err(e) => s.isTrue("diag col view ok (${storage.errText(e)})", false),
+  }
+
   // The axis reductions: the negative axis normalizes, keepdims grows
   // the answer's shape back.
   let sa = match numeric.sumAxis(b, 0, false) {

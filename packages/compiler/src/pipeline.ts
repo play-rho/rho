@@ -645,8 +645,8 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     rewritesControlFlow: true,
     dialect: "pre-insert",
     // The counting-loop 2x/full unroll (the optimizer ADR's migration
-    // step 6's second half — the pipeline's only counting unroll since
-    // the flip). It sits AFTER the vectorizer, whose candidates must
+    // step 6's second half — the pipeline's only counting unroll). It
+    // sits AFTER the vectorizer, whose candidates must
     // meet the step-+1 spelling the counting law reads (an unroll-first
     // order re-spells the step, and every vectorization declines; the
     // differential gate's vectier legs pin the order), and before
@@ -736,8 +736,8 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     phase: "post-insert",
     dialect: "post-insert",
     // Induction-variable strength reduction (the optimizer ADR's
-    // migration step 5 — the pipeline's only strength pass since the
-    // flip): the judgment on the structured-SSA form (the induction is a
+    // migration step 5 — the pipeline's only strength pass): the
+    // judgment on the structured-SSA form (the induction is a
     // header block argument with a uniform affine latch step; the
     // frozen-value law dissolves into SSA identity). It reads the hoist's
     // annotations as its loop qualification and adds only plain non-heap

@@ -1,7 +1,7 @@
 /**
  * The differential gate (spec/internals/optimization-ir.md, decision 4
  * and the flip decision): every corpus program compiles through the ONE
- * pipeline — the structured-SSA substrate, the default since the flip —
+ * pipeline — the structured-SSA substrate —
  * and its module runs in-process (the `rho run` engine path: the CLI's
  * byte-exact WASI shim, the built-in clock, main() called directly),
  * judged against the RECORDED oracle face
@@ -17,11 +17,11 @@
  * agreeing; the predecessor files carry the supersededBy headers) —
  * the `--baseline-out` mode re-records it off a green run only, and the
  * corpus compiles with a fixed display path so the checkout layout
- * never lands in the bytes. After the flip there is no live legacy
+ * never lands in the bytes. There is no live legacy
  * engine to race — the seven legacy pass files are gone — so parity
  * rides the recorded oracle, and `--opt none` remains the live oracle
  * in the older sense: at the none level no optimizing pass runs on
- * either side of the record, so the flipped tree's none bytes must
+ * either side of the record, so the tree's none bytes must
  * equal the baseline's none bytes EXACTLY (the module hash pins it).
  * The gate compares:
  *
@@ -794,7 +794,7 @@ function shaOf(buf) {
  * corpus program on one SIMD axis): the run digests both the migrated
  * tree and its successors compare against. Recorded by the two-engine
  * sweep with `--baseline-out`; consumed by the single-pipeline gate's
- * `--vs-baseline` mode after the flip.
+ * `--vs-baseline` mode.
  */
 // (the shape is documented at the write site in parityEntry)
 
@@ -1356,7 +1356,7 @@ export async function sweepMain(argv) {
   }
   if (baselinePath === undefined) {
     console.error(
-      "oir-parity: the gate rides the recorded oracle since the flip — pass --vs-baseline <lab/results/oir-baseline-*.json>",
+      "oir-parity: the gate rides the recorded oracle — pass --vs-baseline <lab/results/oir-baseline-*.json>",
     );
     process.exit(2);
   }

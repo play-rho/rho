@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile } from "../src/index.js";
+import { compile, instantiateRho } from "../src/index.js";
 import type { BailCensus } from "../src/pipeline.js";
 
 /**
@@ -66,6 +66,65 @@ function assertNoDeclines(census: Record<string, PassSplit>, label: string): voi
     );
   assert.deepEqual(declines, [], `${label}: every function must ride its substrate pass — a decline is a construction bug, not a shape`);
 }
+
+// The degenerate shapes: a function with no body statements, a function
+// with a single straight-line block and no loop, a loop whose condition is
+// false on entry (the zero-trip walk), a nested loop whose inner body
+// breaks, and a labeled break out of the outer loop. Nothing here names a
+// candidate shape, yet every pass still walks the module — the census law
+// holds at the empty end of every shape class, where a mis-sealed join or
+// a mis-spelled exit edge would decline or miscompile rather than answer.
+const DEGENERATE_SHAPES = `
+fn nop() {}
+
+fn main() -> i32 {
+  nop();
+  let x = 2 + 3;
+  let mut total = 0;
+  let mut i = 0;
+  while i < 0 {
+    total += 1;
+    i += 1;
+  }
+  let mut j = 0;
+  outer: while j < 3 {
+    let mut k = 0;
+    while k < 10 {
+      if k == 2 {
+        break;
+      }
+      total += k;
+      k += 1;
+    }
+    if j == 1 {
+      break outer;
+    }
+    j += 1;
+  }
+  println(total);
+  println(x);
+  0
+}
+`;
+
+// The runtime zero-trip walk: the loop bound is an empty array's length,
+// so every pass's renames and elisions must stay honest when the trip
+// count answers zero (the window keeps its proof, the vectorizer's guard
+// keeps the scalar trap, the answers ride the oracle).
+const ZERO_TRIP_WINDOW = `
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(0, 0);
+  let mut sum = 0;
+  let mut i = 0;
+  let n = a.len();
+  while i < n {
+    sum += a[i];
+    i += 1;
+  }
+  println(sum);
+  0
+}
+`;
 
 const PROGRAMS: Record<string, string> = {
   // The match-result carrier: inline enums are group rows, the match arms'
@@ -301,6 +360,16 @@ fn main() -> i32 {
   0
 }
 `,
+
+  // The census law at the degenerate end of every shape class: the empty
+  // body, the single straight-line block, the false-on-entry loop, the
+  // nested loop whose inner body breaks, the labeled break out of the
+  // outer loop.
+  "degenerate-shapes": DEGENERATE_SHAPES,
+
+  // The runtime zero-trip walk: every rename and elision stays honest
+  // when the trip count answers zero.
+  "zero-trip-window": ZERO_TRIP_WINDOW,
 };
 
 describe("the conversion census (the substrate's zero-decline law)", () => {
@@ -342,4 +411,35 @@ describe("the conversion census (the substrate's zero-decline law)", () => {
     assert.equal(result.ok, true);
     assert.equal(result.bailCensus, undefined, "the none level records no conversion census");
   });
+});
+
+// The degenerate shapes' answer law: the same module compiles at every
+// level, runs, and answers the exact stdout with exit 0 and zero live
+// objects — the census's zero-decline law beside its observable twin (a
+// mis-sealed join or a mis-spelled exit edge would show here before any
+// census row moves).
+describe("the degenerate shapes' answers at every level", () => {
+  const EXPECTED: Record<string, string> = {
+    // The zero-trip walk adds nothing, each surviving outer pass adds the
+    // inner loop's 0 + 1 (the k == 2 break), and the labeled break fires
+    // on j == 1 — total 2, then the folded constant 5.
+    "degenerate-shapes": "2\n5\n",
+    "zero-trip-window": "0\n",
+  };
+
+  for (const [label, source] of Object.entries({ "degenerate-shapes": DEGENERATE_SHAPES, "zero-trip-window": ZERO_TRIP_WINDOW })) {
+    for (const opt of ["none", "speed", "size"] as const) {
+      it(`${label}@${opt}: compiles, runs, leaks nothing, answers the oracle`, async () => {
+        const result = compile(source, { opt });
+        assert.equal(result.ok, true, result.ok ? "" : result.diagnostics.map((d) => `${d.code} ${d.message}`).join("; "));
+        let out = "";
+        const instance = await instantiateRho(result.wasm!.slice(), (t) => {
+          out += t;
+        });
+        assert.equal((instance.exports["main"] as () => number)(), 0, `${label}@${opt}: exit 0`);
+        assert.equal(out, EXPECTED[label]!, `${label}@${opt}: the exact oracle stdout`);
+        assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0, `${label}@${opt}: leak-free`);
+      });
+    }
+  }
 });
