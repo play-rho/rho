@@ -1,0 +1,1113 @@
+{
+ "date": "2026-12-30",
+ "what": "the compile-time phase profile (after): where a compile's wall goes per phase (front/lower/pipeline/emit, the pipeline's interior per pass) over a representative corpus, min across interleaved rounds — the ranking the compile-time lane reads",
+ "runner": "node lab/ctime-profile.mjs --rounds 5 --label after --out lab/results/ctime-profile-after-2026-12-31.json",
+ "method": "5 interleaved rounds over 11 representative programs walked in corpus order; the four compile seams timed per compile exactly as compileProject wires them (buildProject front, lowerModule, runPassPipeline with the pipeline's own per-pass dev timing, emitWasm), the replication pinned by a self-check leg that asserts one seed program's instrumented bytes equal the shipped compileProject's; each program's phase time is the min across rounds (parallel load only inflates a reading, so the min is the load-robust estimator) and the RANKING within one run is the valid signal — absolute walls are floors only; the machine is loaded by design (the lane runs beside other lanes) and the run always rides the loaded-window form: the load-shaped gate readings are recorded at the start, at every round boundary and at the final re-read, never stopping the run; the clock calibration stays calibration-class; every program's bytes are asserted identical across rounds (the witness leg)",
+ "method_detail": {
+  "phases": {
+   "front": "buildProject — module load, lex, parse, rewrite, check",
+   "lower": "lowerModule — the checked program to IR",
+   "pipeline": "runPassPipeline — every registered pass; the per-pass times ride the pipeline's own dev controller (createPassDev, timing on, changed off)",
+   "emit": "emitWasm — the binary",
+   "wall": "the whole instrumented compile (the phase sum plus the replication's own overhead; reported, never ranked)"
+  },
+  "corpus": [
+   {
+    "name": "gen/hello",
+    "class": "hello-world floor"
+   },
+   {
+    "name": "examples/fibonacci",
+    "class": "small example"
+   },
+   {
+    "name": "examples/word-frequency",
+    "class": "feature-showcase example (traits, maps, tuples)"
+   },
+   {
+    "name": "examples/nn-train",
+    "class": "inline-heavy example (every helper a call)"
+   },
+   {
+    "name": "examples/json-walk",
+    "class": "feature-showcase example (json walk)"
+   },
+   {
+    "name": "tests/examples/collections",
+    "class": "std test driver (std imports ride the front end)"
+   },
+   {
+    "name": "kernels/json",
+    "class": "big single-file kernel (parser recursion, scanners)"
+   },
+   {
+    "name": "kernels/fir-simd",
+    "class": "SIMD kernel (vectorizer surface)"
+   },
+   {
+    "name": "showcase/imgkit",
+    "class": "heaviest multi-module showcase"
+   },
+   {
+    "name": "gen/match-2000",
+    "class": "2,000-arm match chain (big-body lowering)"
+   },
+   {
+    "name": "gen/inline-wide-600",
+    "class": "600-function inline-heavy program"
+   }
+  ],
+  "rounds": 5,
+  "estimator": "min across rounds per phase per program; corpus aggregate = summed mins; share of phase sum, never of wall",
+  "gate": {
+   "form": "loaded-window (always on for this profile): load-shaped readings recorded, never stopping; the clock calibration is calibration-class and a uniformly slow machine is a named skip",
+   "quiet_bar_named": "1-minute load average, quiet bar 1.5 (named beside every reading; the bar does not gate a loaded-window run)",
+   "compile_kernel": "a fixed benchmark module compiled 2 warm-up + 5 timed times, min against the pinned quiet anchor 7ms, churn factor 1.5",
+   "clock_calibration": "packages/compiler/src/calibration.ts's fixed kernel, healthy verdict required",
+   "witness": "every program's wasm sha256 must be identical across rounds"
+  },
+  "self_check": "examples/nn-train: instrumented tail bytes == shipped compileProject bytes (43dd36d08dd64265)"
+ },
+ "machine": {
+  "platform": "darwin arm64 25.2.0",
+  "model": "Apple M4 Pro",
+  "node": "v26.15.0",
+  "cpus": 12,
+  "loadavg_start": 8.1142578125,
+  "loadavg_end": 9.4052734375,
+  "load_note": "the machine is loaded by design (this lane runs beside other lanes): the load-shaped readings sit out of band at the start, at the boundaries and at the final re-read, and the loaded-window form rides them — the ranking within one run is the valid signal, absolute walls are floors only"
+ },
+ "gate": {
+  "start": {
+   "kernel_ratio": 1.005317749999989,
+   "compile_kernel": {
+    "min_ms": 7,
+    "ratio": 1,
+    "churning": false
+   },
+   "loadavg1m": 8.1142578125,
+   "out_of_band": true
+  },
+  "boundaries": [
+   {
+    "beforeRound": 2,
+    "kernelRatio": 1.167234375000021,
+    "compileKernelMinMs": 6.176583999999821,
+    "compileKernelRatio": 0.8823691428571172,
+    "compileKernelChurning": false,
+    "loadavg1m": 9.14599609375,
+    "outOfBand": true
+   },
+   {
+    "beforeRound": 3,
+    "kernelRatio": 1.0460677500000202,
+    "compileKernelMinMs": 4.697417000001224,
+    "compileKernelRatio": 0.6710595714287463,
+    "compileKernelChurning": false,
+    "loadavg1m": 9.61474609375,
+    "outOfBand": true
+   },
+   {
+    "beforeRound": 4,
+    "kernelRatio": 1.035708375000013,
+    "compileKernelMinMs": 4.999499999999898,
+    "compileKernelRatio": 0.7142142857142711,
+    "compileKernelChurning": false,
+    "loadavg1m": 9.61474609375,
+    "outOfBand": true
+   },
+   {
+    "beforeRound": 5,
+    "kernelRatio": 1.0327656249999109,
+    "compileKernelMinMs": 4.524459000000206,
+    "compileKernelRatio": 0.6463512857143152,
+    "compileKernelChurning": false,
+    "loadavg1m": 9.4052734375,
+    "outOfBand": true
+   }
+  ],
+  "final": {
+   "kernelRatio": 1.0245365000000675,
+   "compileKernelMinMs": 5.654916000003141,
+   "compileKernelRatio": 0.8078451428575916,
+   "compileKernelChurning": false,
+   "loadavg1m": 9.4052734375,
+   "outOfBand": true
+  }
+ },
+ "programs": [
+  {
+   "name": "gen/hello",
+   "class": "hello-world floor",
+   "wall_min_ms": 4,
+   "phase_min_ms": {
+    "front": 1,
+    "lower": 0,
+    "pipeline": 2,
+    "emit": 0
+   },
+   "phase_all_rounds_ms": {
+    "front": [
+     1,
+     2,
+     1,
+     1,
+     1
+    ],
+    "lower": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "pipeline": [
+     3,
+     3,
+     2,
+     2,
+     3
+    ],
+    "emit": [
+     1,
+     0,
+     1,
+     0,
+     0
+    ]
+   },
+   "phase_sum_ms": 4,
+   "phase_share": {
+    "front": 0.288,
+    "lower": 0.05,
+    "pipeline": 0.569,
+    "emit": 0.094
+   },
+   "passes_min_ms": {
+    "borrow-sandwich": 0,
+    "bulkcopy": 0,
+    "bulkfill": 0,
+    "coalesce": 0,
+    "devirt": 0,
+    "devirt-inter": 0,
+    "element-get-borrow": 0,
+    "escape": 0,
+    "inline": 0,
+    "oir-bounds": 0,
+    "oir-constprop": 0,
+    "oir-hoist": 0,
+    "oir-lcgunroll": 0,
+    "oir-strength": 0,
+    "oir-unroll": 0,
+    "oir-vectorize": 0,
+    "presize": 0,
+    "rc-insert": 0,
+    "rc-verify": 0,
+    "read-only-call": 0,
+    "read-only-params": 0,
+    "tailrec": 0,
+    "unswitch": 0
+   },
+   "pass_sum_ms": 2,
+   "wasm_sha256": "139cb804520085cc"
+  },
+  {
+   "name": "examples/fibonacci",
+   "class": "small example",
+   "wall_min_ms": 4,
+   "phase_min_ms": {
+    "front": 1,
+    "lower": 0,
+    "pipeline": 2,
+    "emit": 0
+   },
+   "phase_all_rounds_ms": {
+    "front": [
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    "lower": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "pipeline": [
+     3,
+     4,
+     2,
+     2,
+     2
+    ],
+    "emit": [
+     1,
+     1,
+     0,
+     0,
+     0
+    ]
+   },
+   "phase_sum_ms": 4,
+   "phase_share": {
+    "front": 0.261,
+    "lower": 0.045,
+    "pipeline": 0.582,
+    "emit": 0.113
+   },
+   "passes_min_ms": {
+    "borrow-sandwich": 0,
+    "bulkcopy": 0,
+    "bulkfill": 0,
+    "coalesce": 0,
+    "devirt": 0,
+    "devirt-inter": 0,
+    "element-get-borrow": 0,
+    "escape": 0,
+    "inline": 0,
+    "oir-bounds": 0,
+    "oir-constprop": 0,
+    "oir-hoist": 0,
+    "oir-lcgunroll": 0,
+    "oir-strength": 0,
+    "oir-unroll": 0,
+    "oir-vectorize": 0,
+    "presize": 0,
+    "rc-insert": 0,
+    "rc-verify": 0,
+    "read-only-call": 0,
+    "read-only-params": 0,
+    "tailrec": 0,
+    "unswitch": 0
+   },
+   "pass_sum_ms": 2,
+   "wasm_sha256": "e5a56f9adfc7a7d8"
+  },
+  {
+   "name": "examples/word-frequency",
+   "class": "feature-showcase example (traits, maps, tuples)",
+   "wall_min_ms": 28,
+   "phase_min_ms": {
+    "front": 4,
+    "lower": 1,
+    "pipeline": 22,
+    "emit": 2
+   },
+   "phase_all_rounds_ms": {
+    "front": [
+     10,
+     4,
+     5,
+     5,
+     4
+    ],
+    "lower": [
+     2,
+     6,
+     1,
+     1,
+     1
+    ],
+    "pipeline": [
+     39,
+     29,
+     26,
+     23,
+     22
+    ],
+    "emit": [
+     4,
+     2,
+     2,
+     2,
+     2
+    ]
+   },
+   "phase_sum_ms": 28,
+   "phase_share": {
+    "front": 0.126,
+    "lower": 0.027,
+    "pipeline": 0.789,
+    "emit": 0.058
+   },
+   "passes_min_ms": {
+    "borrow-sandwich": 0,
+    "bulkcopy": 0,
+    "bulkfill": 0,
+    "coalesce": 0,
+    "devirt": 0,
+    "devirt-inter": 4,
+    "element-get-borrow": 0,
+    "escape": 0,
+    "inline": 1,
+    "oir-bounds": 3,
+    "oir-constprop": 3,
+    "oir-hoist": 2,
+    "oir-lcgunroll": 1,
+    "oir-strength": 0,
+    "oir-unroll": 1,
+    "oir-vectorize": 1,
+    "presize": 0,
+    "rc-insert": 1,
+    "rc-verify": 0,
+    "read-only-call": 0,
+    "read-only-params": 0,
+    "tailrec": 0,
+    "unswitch": 0
+   },
+   "pass_sum_ms": 20,
+   "wasm_sha256": "95a7384c3ae8425b"
+  },
+  {
+   "name": "examples/nn-train",
+   "class": "inline-heavy example (every helper a call)",
+   "wall_min_ms": 381,
+   "phase_min_ms": {
+    "front": 24,
+    "lower": 9,
+    "pipeline": 336,
+    "emit": 12
+   },
+   "phase_all_rounds_ms": {
+    "front": [
+     38,
+     36,
+     29,
+     25,
+     24
+    ],
+    "lower": [
+     12,
+     20,
+     18,
+     13,
+     9
+    ],
+    "pipeline": [
+     408,
+     427,
+     468,
+     362,
+     336
+    ],
+    "emit": [
+     24,
+     17,
+     26,
+     15,
+     12
+    ]
+   },
+   "phase_sum_ms": 381,
+   "phase_share": {
+    "front": 0.063,
+    "lower": 0.023,
+    "pipeline": 0.881,
+    "emit": 0.033
+   },
+   "passes_min_ms": {
+    "borrow-sandwich": 1,
+    "bulkcopy": 3,
+    "bulkfill": 3,
+    "coalesce": 7,
+    "devirt": 9,
+    "devirt-inter": 44,
+    "element-get-borrow": 1,
+    "escape": 7,
+    "inline": 22,
+    "oir-bounds": 51,
+    "oir-constprop": 54,
+    "oir-hoist": 37,
+    "oir-lcgunroll": 16,
+    "oir-strength": 11,
+    "oir-unroll": 15,
+    "oir-vectorize": 18,
+    "presize": 3,
+    "rc-insert": 15,
+    "rc-verify": 11,
+    "read-only-call": 2,
+    "read-only-params": 1,
+    "tailrec": 1,
+    "unswitch": 3
+   },
+   "pass_sum_ms": 335,
+   "wasm_sha256": "43dd36d08dd64265"
+  },
+  {
+   "name": "examples/json-walk",
+   "class": "feature-showcase example (json walk)",
+   "wall_min_ms": 274,
+   "phase_min_ms": {
+    "front": 16,
+    "lower": 6,
+    "pipeline": 238,
+    "emit": 13
+   },
+   "phase_all_rounds_ms": {
+    "front": [
+     23,
+     16,
+     27,
+     16,
+     16
+    ],
+    "lower": [
+     12,
+     6,
+     15,
+     7,
+     6
+    ],
+    "pipeline": [
+     301,
+     289,
+     298,
+     238,
+     277
+    ],
+    "emit": [
+     23,
+     20,
+     27,
+     13,
+     15
+    ]
+   },
+   "phase_sum_ms": 273,
+   "phase_share": {
+    "front": 0.057,
+    "lower": 0.023,
+    "pipeline": 0.872,
+    "emit": 0.047
+   },
+   "passes_min_ms": {
+    "borrow-sandwich": 1,
+    "bulkcopy": 2,
+    "bulkfill": 2,
+    "coalesce": 5,
+    "devirt": 5,
+    "devirt-inter": 16,
+    "element-get-borrow": 1,
+    "escape": 5,
+    "inline": 13,
+    "oir-bounds": 42,
+    "oir-constprop": 45,
+    "oir-hoist": 30,
+    "oir-lcgunroll": 11,
+    "oir-strength": 3,
+    "oir-unroll": 11,
+    "oir-vectorize": 16,
+    "presize": 2,
+    "rc-insert": 11,
+    "rc-verify": 7,
+    "read-only-call": 1,
+    "read-only-params": 1,
+    "tailrec": 1,
+    "unswitch": 2
+   },
+   "pass_sum_ms": 233,
+   "wasm_sha256": "17ce4cf3f2b36cd5"
+  },
+  {
+   "name": "tests/examples/collections",
+   "class": "std test driver (std imports ride the front end)",
+   "wall_min_ms": 306,
+   "phase_min_ms": {
+    "front": 20,
+    "lower": 9,
+    "pipeline": 266,
+    "emit": 10
+   },
+   "phase_all_rounds_ms": {
+    "front": [
+     29,
+     20,
+     43,
+     20,
+     27
+    ],
+    "lower": [
+     12,
+     9,
+     14,
+     10,
+     13
+    ],
+    "pipeline": [
+     318,
+     334,
+     330,
+     266,
+     283
+    ],
+    "emit": [
+     18,
+     15,
+     15,
+     10,
+     12
+    ]
+   },
+   "phase_sum_ms": 305,
+   "phase_share": {
+    "front": 0.067,
+    "lower": 0.029,
+    "pipeline": 0.871,
+    "emit": 0.033
+   },
+   "passes_min_ms": {
+    "borrow-sandwich": 1,
+    "bulkcopy": 3,
+    "bulkfill": 2,
+    "coalesce": 5,
+    "devirt": 7,
+    "devirt-inter": 30,
+    "element-get-borrow": 1,
+    "escape": 4,
+    "inline": 10,
+    "oir-bounds": 39,
+    "oir-constprop": 48,
+    "oir-hoist": 28,
+    "oir-lcgunroll": 15,
+    "oir-strength": 8,
+    "oir-unroll": 14,
+    "oir-vectorize": 17,
+    "presize": 2,
+    "rc-insert": 11,
+    "rc-verify": 5,
+    "read-only-call": 1,
+    "read-only-params": 1,
+    "tailrec": 1,
+    "unswitch": 2
+   },
+   "pass_sum_ms": 254,
+   "wasm_sha256": "67d390d13359c145"
+  },
+  {
+   "name": "kernels/json",
+   "class": "big single-file kernel (parser recursion, scanners)",
+   "wall_min_ms": 289,
+   "phase_min_ms": {
+    "front": 16,
+    "lower": 9,
+    "pipeline": 243,
+    "emit": 11
+   },
+   "phase_all_rounds_ms": {
+    "front": [
+     24,
+     20,
+     21,
+     16,
+     21
+    ],
+    "lower": [
+     9,
+     9,
+     12,
+     9,
+     13
+    ],
+    "pipeline": [
+     322,
+     288,
+     254,
+     256,
+     243
+    ],
+    "emit": [
+     22,
+     15,
+     11,
+     12,
+     12
+    ]
+   },
+   "phase_sum_ms": 279,
+   "phase_share": {
+    "front": 0.057,
+    "lower": 0.031,
+    "pipeline": 0.872,
+    "emit": 0.041
+   },
+   "passes_min_ms": {
+    "borrow-sandwich": 1,
+    "bulkcopy": 2,
+    "bulkfill": 2,
+    "coalesce": 5,
+    "devirt": 5,
+    "devirt-inter": 16,
+    "element-get-borrow": 1,
+    "escape": 4,
+    "inline": 13,
+    "oir-bounds": 40,
+    "oir-constprop": 46,
+    "oir-hoist": 31,
+    "oir-lcgunroll": 11,
+    "oir-strength": 4,
+    "oir-unroll": 10,
+    "oir-vectorize": 16,
+    "presize": 2,
+    "rc-insert": 11,
+    "rc-verify": 4,
+    "read-only-call": 1,
+    "read-only-params": 1,
+    "tailrec": 1,
+    "unswitch": 2
+   },
+   "pass_sum_ms": 229,
+   "wasm_sha256": "93001456148ec0f2"
+  },
+  {
+   "name": "kernels/fir-simd",
+   "class": "SIMD kernel (vectorizer surface)",
+   "wall_min_ms": 11,
+   "phase_min_ms": {
+    "front": 2,
+    "lower": 0,
+    "pipeline": 7,
+    "emit": 2
+   },
+   "phase_all_rounds_ms": {
+    "front": [
+     3,
+     2,
+     2,
+     2,
+     2
+    ],
+    "lower": [
+     1,
+     0,
+     1,
+     0,
+     0
+    ],
+    "pipeline": [
+     10,
+     8,
+     7,
+     8,
+     7
+    ],
+    "emit": [
+     2,
+     2,
+     2,
+     3,
+     2
+    ]
+   },
+   "phase_sum_ms": 11,
+   "phase_share": {
+    "front": 0.155,
+    "lower": 0.03,
+    "pipeline": 0.661,
+    "emit": 0.154
+   },
+   "passes_min_ms": {
+    "borrow-sandwich": 0,
+    "bulkcopy": 0,
+    "bulkfill": 0,
+    "coalesce": 0,
+    "devirt": 0,
+    "devirt-inter": 0,
+    "element-get-borrow": 0,
+    "escape": 0,
+    "inline": 0,
+    "oir-bounds": 1,
+    "oir-constprop": 1,
+    "oir-hoist": 1,
+    "oir-lcgunroll": 0,
+    "oir-strength": 1,
+    "oir-unroll": 0,
+    "oir-vectorize": 0,
+    "presize": 0,
+    "rc-insert": 0,
+    "rc-verify": 0,
+    "read-only-call": 0,
+    "read-only-params": 0,
+    "tailrec": 0,
+    "unswitch": 0
+   },
+   "pass_sum_ms": 7,
+   "wasm_sha256": "0534f6d4653218fc"
+  },
+  {
+   "name": "showcase/imgkit",
+   "class": "heaviest multi-module showcase",
+   "wall_min_ms": 741,
+   "phase_min_ms": {
+    "front": 46,
+    "lower": 19,
+    "pipeline": 621,
+    "emit": 48
+   },
+   "phase_all_rounds_ms": {
+    "front": [
+     90,
+     46,
+     62,
+     50,
+     57
+    ],
+    "lower": [
+     37,
+     19,
+     19,
+     20,
+     21
+    ],
+    "pipeline": [
+     839,
+     752,
+     688,
+     621,
+     627
+    ],
+    "emit": [
+     77,
+     56,
+     68,
+     50,
+     48
+    ]
+   },
+   "phase_sum_ms": 733,
+   "phase_share": {
+    "front": 0.063,
+    "lower": 0.025,
+    "pipeline": 0.847,
+    "emit": 0.065
+   },
+   "passes_min_ms": {
+    "borrow-sandwich": 2,
+    "bulkcopy": 6,
+    "bulkfill": 5,
+    "coalesce": 12,
+    "devirt": 16,
+    "devirt-inter": 44,
+    "element-get-borrow": 1,
+    "escape": 14,
+    "inline": 34,
+    "oir-bounds": 97,
+    "oir-constprop": 103,
+    "oir-hoist": 69,
+    "oir-lcgunroll": 38,
+    "oir-strength": 20,
+    "oir-unroll": 38,
+    "oir-vectorize": 41,
+    "presize": 5,
+    "rc-insert": 28,
+    "rc-verify": 14,
+    "read-only-call": 4,
+    "read-only-params": 2,
+    "tailrec": 2,
+    "unswitch": 5
+   },
+   "pass_sum_ms": 601,
+   "wasm_sha256": "21245b46fc0f3dec"
+  },
+  {
+   "name": "gen/match-2000",
+   "class": "2,000-arm match chain (big-body lowering)",
+   "wall_min_ms": 92,
+   "phase_min_ms": {
+    "front": 6,
+    "lower": 3,
+    "pipeline": 68,
+    "emit": 11
+   },
+   "phase_all_rounds_ms": {
+    "front": [
+     14,
+     6,
+     13,
+     7,
+     6
+    ],
+    "lower": [
+     7,
+     3,
+     6,
+     4,
+     5
+    ],
+    "pipeline": [
+     109,
+     77,
+     89,
+     70,
+     68
+    ],
+    "emit": [
+     17,
+     14,
+     19,
+     11,
+     12
+    ]
+   },
+   "phase_sum_ms": 88,
+   "phase_share": {
+    "front": 0.066,
+    "lower": 0.035,
+    "pipeline": 0.774,
+    "emit": 0.125
+   },
+   "passes_min_ms": {
+    "borrow-sandwich": 0,
+    "bulkcopy": 1,
+    "bulkfill": 1,
+    "coalesce": 3,
+    "devirt": 2,
+    "devirt-inter": 7,
+    "element-get-borrow": 0,
+    "escape": 1,
+    "inline": 3,
+    "oir-bounds": 13,
+    "oir-constprop": 24,
+    "oir-hoist": 0,
+    "oir-lcgunroll": 0,
+    "oir-strength": 0,
+    "oir-unroll": 0,
+    "oir-vectorize": 0,
+    "presize": 1,
+    "rc-insert": 3,
+    "rc-verify": 1,
+    "read-only-call": 0,
+    "read-only-params": 0,
+    "tailrec": 1,
+    "unswitch": 1
+   },
+   "pass_sum_ms": 63,
+   "wasm_sha256": "e8b63c024ca13865"
+  },
+  {
+   "name": "gen/inline-wide-600",
+   "class": "600-function inline-heavy program",
+   "wall_min_ms": 277,
+   "phase_min_ms": {
+    "front": 17,
+    "lower": 9,
+    "pipeline": 219,
+    "emit": 32
+   },
+   "phase_all_rounds_ms": {
+    "front": [
+     26,
+     18,
+     24,
+     17,
+     18
+    ],
+    "lower": [
+     11,
+     9,
+     20,
+     10,
+     12
+    ],
+    "pipeline": [
+     253,
+     230,
+     238,
+     219,
+     243
+    ],
+    "emit": [
+     36,
+     58,
+     53,
+     32,
+     62
+    ]
+   },
+   "phase_sum_ms": 276,
+   "phase_share": {
+    "front": 0.06,
+    "lower": 0.033,
+    "pipeline": 0.792,
+    "emit": 0.115
+   },
+   "passes_min_ms": {
+    "borrow-sandwich": 0,
+    "bulkcopy": 3,
+    "bulkfill": 2,
+    "coalesce": 4,
+    "devirt": 8,
+    "devirt-inter": 22,
+    "element-get-borrow": 0,
+    "escape": 2,
+    "inline": 7,
+    "oir-bounds": 29,
+    "oir-constprop": 39,
+    "oir-hoist": 31,
+    "oir-lcgunroll": 18,
+    "oir-strength": 0,
+    "oir-unroll": 17,
+    "oir-vectorize": 17,
+    "presize": 2,
+    "rc-insert": 5,
+    "rc-verify": 1,
+    "read-only-call": 1,
+    "read-only-params": 1,
+    "tailrec": 2,
+    "unswitch": 3
+   },
+   "pass_sum_ms": 213,
+   "wasm_sha256": "c2dc111d1c345cb6"
+  }
+ ],
+ "aggregate": {
+  "phase_totals_ms": {
+   "front": 152,
+   "lower": 65,
+   "pipeline": 2025,
+   "emit": 141
+  },
+  "phase_total_ms": 2382,
+  "phase_ranking": [
+   {
+    "phase": "pipeline",
+    "ms": 2025,
+    "share": 0.85
+   },
+   {
+    "phase": "front",
+    "ms": 152,
+    "share": 0.064
+   },
+   {
+    "phase": "emit",
+    "ms": 141,
+    "share": 0.059
+   },
+   {
+    "phase": "lower",
+    "ms": 65,
+    "share": 0.027
+   }
+  ],
+  "pass_ranking": [
+   {
+    "pass": "oir-constprop",
+    "ms": 364,
+    "share_of_pipeline": 0.18
+   },
+   {
+    "pass": "oir-bounds",
+    "ms": 316,
+    "share_of_pipeline": 0.156
+   },
+   {
+    "pass": "oir-hoist",
+    "ms": 228,
+    "share_of_pipeline": 0.113
+   },
+   {
+    "pass": "devirt-inter",
+    "ms": 183,
+    "share_of_pipeline": 0.09
+   },
+   {
+    "pass": "oir-vectorize",
+    "ms": 127,
+    "share_of_pipeline": 0.063
+   },
+   {
+    "pass": "oir-lcgunroll",
+    "ms": 110,
+    "share_of_pipeline": 0.055
+   },
+   {
+    "pass": "oir-unroll",
+    "ms": 106,
+    "share_of_pipeline": 0.052
+   },
+   {
+    "pass": "inline",
+    "ms": 103,
+    "share_of_pipeline": 0.051
+   },
+   {
+    "pass": "rc-insert",
+    "ms": 85,
+    "share_of_pipeline": 0.042
+   },
+   {
+    "pass": "devirt",
+    "ms": 53,
+    "share_of_pipeline": 0.026
+   },
+   {
+    "pass": "oir-strength",
+    "ms": 49,
+    "share_of_pipeline": 0.024
+   },
+   {
+    "pass": "rc-verify",
+    "ms": 43,
+    "share_of_pipeline": 0.021
+   },
+   {
+    "pass": "coalesce",
+    "ms": 42,
+    "share_of_pipeline": 0.021
+   },
+   {
+    "pass": "escape",
+    "ms": 37,
+    "share_of_pipeline": 0.018
+   },
+   {
+    "pass": "bulkcopy",
+    "ms": 20,
+    "share_of_pipeline": 0.01
+   },
+   {
+    "pass": "bulkfill",
+    "ms": 19,
+    "share_of_pipeline": 0.009
+   },
+   {
+    "pass": "unswitch",
+    "ms": 18,
+    "share_of_pipeline": 0.009
+   },
+   {
+    "pass": "presize",
+    "ms": 16,
+    "share_of_pipeline": 0.008
+   },
+   {
+    "pass": "read-only-call",
+    "ms": 11,
+    "share_of_pipeline": 0.005
+   },
+   {
+    "pass": "tailrec",
+    "ms": 9,
+    "share_of_pipeline": 0.005
+   },
+   {
+    "pass": "borrow-sandwich",
+    "ms": 7,
+    "share_of_pipeline": 0.003
+   },
+   {
+    "pass": "read-only-params",
+    "ms": 6,
+    "share_of_pipeline": 0.003
+   },
+   {
+    "pass": "element-get-borrow",
+    "ms": 5,
+    "share_of_pipeline": 0.002
+   }
+  ]
+ }
+}

@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile, instantiateRho } from "../src/index.js";
+import { compile, instantiateRho, check, lowerCheckedForTest } from "../src/index.js";
+import { walkInstrs } from "../src/irwalk.js";
 import type { BailCensus } from "../src/pipeline.js";
 
 /**
@@ -370,6 +371,45 @@ fn main() -> i32 {
   // The runtime zero-trip walk: every rename and elision stays honest
   // when the trip count answers zero.
   "zero-trip-window": ZERO_TRIP_WINDOW,
+
+  // The vectorizer's candidate gate: one loop-bearing function beside
+  // loop-free helpers, and main calls only the loop-free ones (an inlined
+  // loop would copy the while into its caller and change the vectorize
+  // step's admission set mid-pipeline). The vectorize step converts only
+  // the bodies whose shape names a loop (the hoist step's gate; a
+  // no-while body's form is loop-free, so the rewrite's sites/tree zip
+  // could only run zero iterations and the conversion is provably a
+  // no-op). The split's converted count is the loop-bearing functions
+  // exactly, and under the whole function count — the two halves the
+  // gate's regression reds.
+  "vectorize-gate": `
+fn twice(x: i32) -> i32 {
+  return x * 2;
+}
+
+fn labelOf(n: i32) -> string {
+  if n > 0 {
+    return "pos";
+  }
+  "neg"
+}
+
+fn sumTo(n: i32) -> i32 {
+  let mut t = 0;
+  let mut i = 0;
+  while i < n {
+    t += i;
+    i += 1;
+  }
+  t
+}
+
+fn main() -> i32 {
+  println(twice(3));
+  println(labelOf(2));
+  0
+}
+`,
 };
 
 describe("the conversion census (the substrate's zero-decline law)", () => {
@@ -404,6 +444,39 @@ describe("the conversion census (the substrate's zero-decline law)", () => {
       assert.equal(e!.bailedFuncs, 0, `${pass} declined ${e!.bailedFuncs} function(s)`);
       assert.deepEqual(e!.bailReasons, {}, `${pass} named a bail reason — the census law reds`);
     }
+  });
+
+  it("the vectorizer's candidate gate: the split's converted count is the lowered module's loop-bearing functions exactly, and under the whole function count", () => {
+    // The lowered module's own loop-bearing count (the slice is
+    // inline-stable: main calls no loop-bearing function, so the inliner
+    // copies no while into a caller and the vectorize step's admission set
+    // is the lowered module's).
+    const checked = check(PROGRAMS["vectorize-gate"]!, { opt: "speed" });
+    assert.equal(checked.ok, true, "the gate slice must check");
+    const ir = lowerCheckedForTest(checked);
+    let loopBearing = 0;
+    let nonExtern = 0;
+    for (const fn of ir.funcs) {
+      if (fn.extern !== undefined) continue;
+      nonExtern++;
+      let has = false;
+      walkInstrs(fn.body, (instr) => {
+        if (instr.k === "while") has = true;
+      });
+      if (has) loopBearing++;
+    }
+    assert.ok(loopBearing >= 1, "the gate slice must carry at least one loop");
+    assert.ok(loopBearing < nonExtern, "the gate slice must carry loop-free functions beside the loop");
+    const census = censusOf(PROGRAMS["vectorize-gate"]!, "speed");
+    const e = census["oir-vectorize"];
+    assert.notEqual(e, undefined, "the vectorizer must record its split at the speed level");
+    assert.equal(
+      e!.oirFuncs,
+      loopBearing,
+      `the split's converted count is ${e!.oirFuncs} against ${loopBearing} loop-bearing functions — the candidate gate walks only the bodies whose shape names a loop (a no-while body converts to an empty loop tree, so its conversion is provably a no-op); a count above the loop-bearing functions means the gate regressed`,
+    );
+    assert.equal(e!.bailedFuncs, 0);
+    assert.deepEqual(e!.bailReasons, {});
   });
 
   it("the none level runs no substrate pass and carries no census", () => {
