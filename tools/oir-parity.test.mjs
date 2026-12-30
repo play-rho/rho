@@ -376,7 +376,7 @@ describe("the differential gate's display-path normalization (the checkout-bound
 
   it("the same source compiled at two different absolute paths hashes equal under the normalized law (the artifact cured)", { skip: loadSkip }, () => {
     const shortRoot = "/tmp/rho-parity-pin-checkout-a/tools/.oir-parity-pin.rho";
-    const longRoot = "/mnt/deeper/checkout-root/worktrees/an-absolutely-different-lane-name/tools/.oir-parity-pin.rho";
+    const longRoot = "/mnt/deeper/checkout-root/worktrees/an-absolutely-different-checkout-name/tools/.oir-parity-pin.rho";
     const rawA = compilePinAt(shortRoot);
     const rawB = compilePinAt(longRoot);
     // The artifact, named: the raw bytes moved with the checkout layout.

@@ -122,9 +122,9 @@ to `createCore({ bytes })` explicitly.
 ## The host boundary: copy vs view
 
 An array crosses the boundary one of two ways, in either direction. The
-copy law is the default and every view is an opt-in on top of it; the
-boundary's own measured cost (the record is
-`lab/results/hostboundary-2026-12-31.json`, taken over the generated glue
+copy rule is the default and every view is an opt-in on top of it; the
+boundary's own measured cost (the boundary record under
+`lab/results/`, re-taken by its probe), taken over the generated glue
 on V8, load ~8 on 12 cores — only the within-record ratios are claims):
 
 | | IN (host feeds the module) | OUT (module answers the host) |
@@ -147,10 +147,10 @@ reset that refuses while a view is live, the instance's disposal — is an
 explicit call. What still copies, and why: a plain host array, a
 kind-mismatched or foreign view, every position the manifest did not
 configure, and the shapes with no JS typed array (`Array[bool]`, the
-element-heap collections, strings). The lifetime law lives in
-`spec/abi.md`'s view-law block; the runtime's own face is
+element-heap collections, strings). The lifetime rules live in
+`spec/abi.md`'s view-rules block; the runtime's own face is
 `readBytes`/`readArray`'s `"view"`/`"copy"` modes and `checkSpan`, each
-pinned by this package's tests against real compiled modules
+held by this package's tests against real compiled modules
 (`test/views-boundary.test.mjs`).
 
 Everything here is exercised by tests that compile real modules and run
