@@ -190,12 +190,21 @@ perf-class manifest states them, and the table's coverage pin
 (`tools/numerics.test.mjs`) holds the manifest and the table together.
 The contract table is GENERATED from the measurements: each row's floor
 readings with their verdicts, and for every missed promise floor the
-compiler gaps the arm deltas name (the vectorizer's own refusal remarks
-are collected per row and cited; the wrapper-chain, field-path,
-trait-call and bounds predicates read the record's own numbers). A
-promise row that misses with no gap filed against it is itself a
-finding: the run names it and the gate fails on it. Re-classifying a
-gap is a change to the record's generated mapping, never a remark.
+compiler gaps the arm deltas name, filed by the one classifier
+(`lab/numerics/gapfile.mjs` — the vectorizer's own refusal remarks are
+collected per row, stored beside the readings and cited; the
+wrapper-chain, field-path, trait-call and bounds predicates read the
+record's own numbers). A promise row that misses and has no gap filed
+against it is itself a finding: the take names it and FAILS — a
+non-zero exit after the record is written (the record is the finding's
+evidence) — and the gate fails on it too. A miss the six-class catalog
+cannot classify is the finding's own message: the catalog grows by a
+reviewed record change (a new class or a bar refinement), never by a
+guessed filing. The mapping is drift-checked like every generated
+table: the gate re-derives every stored filing from the record's own
+arm deltas through the same classifier and reds when a stored class
+contradicts them, so re-classifying a gap is a change to the record's
+generated mapping, never a remark.
 
 The ndarray dense linear algebra, the ndarray plan-based FFT and the
 threads path state their absence this wave: their like-for-like
@@ -333,8 +342,11 @@ V8 only — the boundary is a host-language shape.
 
 `gate.mjs` fails on: a stale contract (the verdicts are recomputed from
 the readings through the same bar resolution the generator used), a
-promise miss with no gap filed, an unmeasured promise row, a missing
-record (an unrun gate reads red, never green). The live plant:
+promise miss with no gap filed, a gap filing the arm deltas contradict
+(the mapping re-derives through `lab/numerics/gapfile.mjs` — a
+hand-edited class is stale exactly as a stale verdict is), an
+unmeasured promise row, a missing record (an unrun gate reads red,
+never green). The live plant:
 `--plant <row>` forces the named row's scalar arm in place of its
 accelerated one (compiling the accelerated arm at `features: []`);
 `:reverse` forces the accelerated arm in place of the SIMD-off twin

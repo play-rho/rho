@@ -188,11 +188,14 @@ export const CALIBRATION_BURST_FACTOR = 1.8;
 /**
  * The gap catalog: the compiler gaps a missing floor can be filed
  * under, each with the measured predicate that files it. The mapping
- * from gaps to contract rows is GENERATED from the measurements (the
- * harness files every miss under the gaps its own arm deltas name, and a
- * promise row that misses with no gap filed against it is itself a
- * finding — the gate fails on it). Re-classifying a gap is a change to
- * the record's generated mapping, never a remark.
+ * from gaps to contract rows is GENERATED from the measurements by the
+ * one classifier (`lab/numerics/gapfile.mjs` — the harness files every
+ * miss under the gaps its own arm deltas name; a promise row that
+ * misses with no gap filed against it is itself a finding, and the
+ * take's exit status fails on it). The mapping is drift-checked like
+ * every generated table: the guard re-derives every stored filing
+ * through the same classifier. Re-classifying a gap is a change to the
+ * record's generated mapping, never a remark.
  */
 export const GAP_CATALOG = {
   "wrapper-chain": {

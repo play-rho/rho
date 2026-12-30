@@ -21,7 +21,12 @@
  *   2. THE PROMISE FLOORS: every promise row's reading on every engine
  *      it was measured on must hold, or the miss must carry the compiler
  *      gaps the record files against it — a promise miss with no gap
- *      filed is itself a finding and fails the gate.
+ *      filed is itself a finding and fails the gate. The filing itself
+ *      re-derives from the record's own arm deltas through the take's
+ *      own classifier (lab/numerics/gapfile.mjs): a hand-edited class
+ *      the deltas contradict is stale exactly as a stale verdict is, and
+ *      fails the gate — re-classifying a gap is a change to the record's
+ *      generated mapping, never a remark.
  *   3. NO UNMEASURED PROMISE ROW: a row that carries a promise floor and
  *      no measured reading for it on an engine that floor is defined on
  *      fails the gate (parity is a V8-leg floor — its baseline is the JS
@@ -46,6 +51,7 @@ import { parseArgs } from "node:util";
 
 import { ROWS } from "./table.mjs";
 import { buildContract, FLOORS, floorBarFor, SCHEMA } from "./schema.mjs";
+import { gapDrift } from "./gapfile.mjs";
 import { armSources, takeV8 } from "./harness.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -304,6 +310,15 @@ function driftCheck(record, name) {
         }
       }
     }
+  }
+  // The filing-drift law: the stored filing re-derives from the record's
+  // own arm deltas through the take's own classifier
+  // (lab/numerics/gapfile.mjs) and must equal it exactly — a hand-edited
+  // class the deltas contradict is stale exactly as a stale verdict is,
+  // so re-classifying a gap is a change to the record's generated
+  // mapping, never a remark.
+  for (const problem of gapDrift(record)) {
+    fail(`${name}/${problem}`);
   }
 }
 

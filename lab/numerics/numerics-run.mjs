@@ -23,9 +23,13 @@
  * GENERATED: each row's floors (parity, acceleration or the copy
  * multiple, the Rust band, the small-array ratio) with their readings,
  * verdicts, and — for every missed promise floor — the compiler gaps the
- * arm deltas name, filed from the gap catalog. A promise row that misses
- * with no gap filed against it is itself a finding and the run records
- * it as one (the gate fails on it).
+ * arm deltas name, filed from the gap catalog by the one classifier
+ * (lab/numerics/gapfile.mjs, the same function the drift guard
+ * re-derives with). A promise row that misses and has no gap filed
+ * against it is itself a finding: the take writes the record (the
+ * finding's evidence) and then FAILS — a non-zero exit naming the
+ * finding. An unclassifiable miss reds the take; it never passes
+ * silently as "unfiled".
  *
  * The reference record: the three abstraction-tax shapes on both
  * engines. The boundary record: the host boundary's copy and view
@@ -78,6 +82,7 @@ import {
   parseCk,
   REPO,
 } from "./harness.mjs";
+import { classifyGaps } from "./gapfile.mjs";
 import { takeThreadsRow, threadsWorkloadKey } from "./threads-leg.mjs";
 import { buildReference } from "./rustref.mjs";
 import { takeReference } from "./reference.mjs";
@@ -289,7 +294,7 @@ async function takeCensus(rows) {
     method:
       "lab/numerics/numerics-run.mjs — the census: every row of the operation table (the whole public kernel + ndarray surface in the tree today, plus the FFT compute row) measured as: the library call under the default build (the accelerated arm), the SAME driver under features:[] (the SIMD-off twin; the arms are bit-identical by construction and the run proves it), the in-driver plain-loop twin of the same work, the hand-written JS TypedArray arm riding the same V8 rounds (fround at every f32 rounding step — the conservative exact spelling: it can only make the JS baseline harder to beat), and for the compute rows the Rust-to-wasm reference (its own module and flags under baselines.rust; both engines). One timed run = one main() call = the fixed fill + reps passes + one checksum line; the checksum is the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output, byte-identical across every arm, build and engine — and the cumulative rows (whose passes evolve their state across passes: the complex mac rows, the in-place decay, the defilter add) carry repsLocked so both engines' legs run the SAME rep count, the like-with-like clause the cross-engine law reads under. The threads-path rows take their own leg: each family's serial / shared copy-free / copying-pool triple (numeric-surface section 20) in one threads module over the shared arena — instantiated in-process against one shared WebAssembly.Memory with two worker threads, the arms riding the same interleaved calibrated rounds at one rep count, the checksums read from the region cells against the JS replica of the kernel's exact association and re-proven at the config's rep count; the copying fold's per-worker order is that leg's own stated checksum; the wasmtime leg cannot carry a shared memory (the engine matrix's threads row), so these rows' readings are V8-row facts and the entries say so. Sizes: the bulk shapes both engines (elementwise 4096; gemm 64^3; convolution 64^2; the FFT 4096 and 65536), the small/medium/tail sweep (8, 16, 64, 128, 1000, 2050, 4095) and the nonsquare/remainder shapes on the V8 leg for the family representatives (--sweep all widens to every row; the 2-D families' second bulk cube rides both engines); the threads rows ride their section 20 shapes on the V8 leg alone",
     methodNote:
-      "the copy multiple's baseline is the copyInto/copy row's own kernels arm at the same size and engine (the same bytes moved); the contract below is GENERATED from the rows' readings — every miss on a promise floor carries the gaps the arm deltas and the vectorizer's own refusal remarks name, filed from the gap catalog, and a promise miss with no gap filed is recorded as the finding it is. Taken on tree " +
+      "the copy multiple's baseline is the copyInto/copy row's own kernels arm at the same size and engine (the same bytes moved); the contract below is GENERATED from the rows' readings — every miss on a promise floor carries the gaps the arm deltas and the vectorizer's own refusal remarks name, filed from the gap catalog by the one classifier (lab/numerics/gapfile.mjs), and a promise miss with no gap filed is the finding the take fails on (its exit status; the gate reds on it too). Taken on tree " +
       treeCommit() +
       " (the structured-SSA final pipeline — the schema carries no commit slot, so the method note names the tree; the harness's own header strings are the only edits beside it, none of them pipeline source)",
   });
@@ -489,9 +494,12 @@ async function takeCensus(rows) {
 
 /**
  * Derive every row's floor readings from the measured sizes, file the
- * gaps the arm deltas name (the vectorizer's own refusal remarks
- * beside), and build the contract table. Generated, never argued: each
- * predicate reads the record's own numbers.
+ * gaps the arm deltas name through the one classifier
+ * (lab/numerics/gapfile.mjs — the vectorizer's own refusal remarks ride
+ * the record beside), and build the contract table. Generated, never
+ * argued: each predicate reads the record's own numbers, and a miss the
+ * deltas classify under no catalog class lands in `unfiledMisses` for
+ * the take's exit law to fail on.
  */
 export function deriveContract(record, vecRemarks) {
   const readings = [];
@@ -520,10 +528,9 @@ export function deriveContract(record, vecRemarks) {
         const ms = engine === "v8" ? entry.minMs : entry.engines.wasmtime?.minMs;
         if (!ms) continue;
         const sizeKey = entry.sizeKey;
-        const remarks = vecRemarks.get(`${id}@${sizeKey}`) ?? [];
         for (const floor of row.floors) {
           if (floor === "parity" && ms.js !== undefined && ms.scalar !== undefined) {
-            readings.push({ row: id, floor, engine, sizeKey, ratio: ratioOf(ms.scalar, ms.js), remarks });
+            readings.push({ row: id, floor, engine, sizeKey, ratio: ratioOf(ms.scalar, ms.js) });
           }
           if (floor === "acceleration" && ms.kernels !== undefined && ms.scalar !== undefined) {
             readings.push({
@@ -537,7 +544,6 @@ export function deriveContract(record, vecRemarks) {
               // did not widen reads ~1.0 and misses.
               ratio: ratioOf(ms.scalar, ms.kernels),
               higherIsBetter: true,
-              remarks,
             });
           }
           if (floor === "memoryBound" && ms.kernels !== undefined) {
@@ -550,7 +556,6 @@ export function deriveContract(record, vecRemarks) {
                 sizeKey,
                 ratio: ratioOf(ms.kernels, copyMs),
                 copyBaseline: true,
-                remarks,
               });
             }
           }
@@ -595,6 +600,10 @@ export function deriveContract(record, vecRemarks) {
 }
 
 function finalizeContract(record, readings, vecRemarks) {
+  // The remarks land on the record BEFORE the filing: the classifier
+  // reads the record's own stored form (`vecRemarks`), so the take's
+  // filing and the drift guard's re-derivation read one source.
+  record.vecRemarks = Object.fromEntries(vecRemarks.entries());
   // The small-array ratios (reported, not held-on): per row at its
   // smallest SWEEP size, V8 leg — the whole public call against the plain
   // in-driver twin at that size, in the same rounds. A row whose census
@@ -616,73 +625,19 @@ function finalizeContract(record, readings, vecRemarks) {
     }
   }
 
-  // The gap filing for every miss. The wasmtime leg carries the floors'
-  // arms (kernels + scalar); the plain-loop predicates read the engine's
-  // own plain arm when it is present and fall back to the V8 leg's plain
-  // delta otherwise (the fallback names itself in the gap's engine).
-  const readRow = (id, sizeKey, engine) => {
-    const row = record.rows[id];
-    const entry = row.sizes[sizeKey];
-    return engine === "v8" ? entry.minMs : entry.engines.wasmtime?.minMs;
-  };
+  // The gap filing for every miss: the ONE classifier
+  // (lab/numerics/gapfile.mjs) reads the record's own arm deltas — the
+  // engine's own plain arm when it is present, the V8 leg's plain delta
+  // otherwise (the fallback names itself in the gap's engine) — and
+  // files the gap-catalog classes they name. A promise miss the deltas
+  // classify under no catalog class lands in `unfiledMisses` and the
+  // take FAILS on it (the exit law below): an unclassifiable miss is a
+  // finding, never a silent pass.
   for (const r of readings) {
     const floorLaw = FLOORS[r.floor];
     const holds = r.higherIsBetter ? r.ratio >= floorLaw.value : r.ratio <= floorLaw.value;
     if (holds) continue;
-    const gaps = [];
-    const ms = readRow(r.row, r.sizeKey, r.engine);
-    if (!ms) continue;
-    const plainOf = ms.plain !== undefined ? ms : readRow(r.row, r.sizeKey, "v8");
-    const remarks = r.remarks ?? [];
-    if (r.floor === "parity") {
-      if (plainOf.plain !== undefined && ms.js !== undefined && plainOf.plain / ms.js > FLOORS.parity.value) {
-        // The plain walk itself misses: the walk's shape is what the
-        // compiler cannot carry — the vectorizer's remarks name the
-        // refusal when the walk did not widen.
-        gaps.push(...(remarks.length ? ["vectorizer-refusal"] : ["param-bound-checks"]));
-      }
-      if (plainOf.plain !== undefined && ms.scalar / plainOf.plain > FLOORS.parity.value) {
-        // The gap value is always a catalog key; when the engine's own
-        // plain arm is absent (the wasmtime leg's cut), the delta rode
-        // the V8 leg's plain arm — the record's method text names that
-        // fallback.
-        gaps.push("wrapper-chain");
-      }
-      if (r.row.startsWith("ndarray/") && plainOf.plain !== undefined && ms.scalar / plainOf.plain > FLOORS.parity.value) {
-        // The dense faces' internals index through the NdArray's field
-        // path; the reference record measures what that access costs.
-        gaps.push("field-path-access");
-      }
-    }
-    if (r.floor === "acceleration" && ms.kernels !== undefined && ms.scalar !== undefined && ms.scalar / ms.kernels < 1.2) {
-      // The accelerated arm sits near its scalar twin (the speedup under
-      // 1.2x): the walk did not widen — the vectorizer's remarks name the
-      // refusal.
-      gaps.push("vectorizer-refusal");
-    }
-    if (r.floor === "acceleration" && plainOf.plain !== undefined && ms.kernels / plainOf.plain > FLOORS.parity.value) {
-      // The library arm reads above the plain-loop twin of the same
-      // work: the call's own overhead (or its accelerated path's shape)
-      // is part of the measured cost — the wrapper-chain delta. On the
-      // wasmtime leg the delta rides the V8 leg's plain arm (the
-      // record's method text names that fallback).
-      gaps.push("wrapper-chain");
-    }
-    if (r.floor === "memoryBound") {
-      if (ms.kernels !== undefined && ms.scalar !== undefined && ms.kernels / ms.scalar < 1.2) {
-        gaps.push("vectorizer-refusal");
-      }
-      if (plainOf.plain !== undefined && ms.kernels / plainOf.plain > FLOORS.memoryBound.value) {
-        gaps.push("wrapper-chain");
-      }
-    }
-    if (r.floor === "rustBand" && plainOf.plain !== undefined && ms.kernels / plainOf.plain > FLOORS.rustBand.value) {
-      gaps.push("wrapper-chain");
-    }
-    if (gaps.length === 0 && plainOf.plain !== undefined && ms.kernels !== undefined && ms.kernels / plainOf.plain > FLOORS.parity.value) {
-      gaps.push("wrapper-chain");
-    }
-    r.gaps = gaps;
+    r.gaps = classifyGaps(record, r);
   }
 
   const byRow = {};
@@ -712,7 +667,6 @@ function finalizeContract(record, readings, vecRemarks) {
     };
   }
   record.contract = buildContract(contractRows);
-  record.vecRemarks = Object.fromEntries([...vecRemarks.entries()].map(([k, v]) => [k, v]));
   return record;
 }
 
@@ -871,6 +825,22 @@ if (wanted.includes("census")) {
   deriveContract(record, vecRemarks);
   records["numerics-census.json"] = record;
   writeRecord("numerics-census.json", record);
+  // The unfiled-miss law, in the take's own exit status: a promise row
+  // that misses and has no gap filed against it is itself a finding.
+  // The record stays on disk (the finding's evidence); the exit is the
+  // verdict — an unclassifiable miss reds the take, it never passes
+  // silently as "unfiled". A class the deltas demand but the gap
+  // catalog does not carry is the finding's own message: the catalog
+  // grows by a reviewed record change, never by a silent filing.
+  if (record.contract.unfiledMisses.length) {
+    console.warn(`UNFILED PROMISE MISSES (findings): ${JSON.stringify(record.contract.unfiledMisses)}`);
+    console.warn(
+      "the take FAILS: every promise miss must carry the gap filing its arm deltas name " +
+        "(lab/numerics/gapfile.mjs, the gap catalog's six classes) — a miss no class names is a finding " +
+        "for the catalog's owners (a reviewed record change: a new class or a bar refinement), never a silent pass",
+    );
+    process.exit(1);
+  }
 }
 if (wanted.includes("reference")) {
   const record = makeRecord("reference", {
@@ -918,9 +888,6 @@ if (wanted.includes("boundary")) {
 const contract = records["numerics-census.json"]?.contract;
 if (contract) {
   const misses = Object.entries(contract.table).filter(([, r]) => r.verdict === "promise-miss");
-  console.log(`census: ${Object.keys(contract.table).length} rows, ${misses.length} promise misses, ${contract.unfiledMisses.length} unfiled findings`);
-  if (contract.unfiledMisses.length) {
-    console.warn(`UNFILED PROMISE MISSES (findings): ${JSON.stringify(contract.unfiledMisses)}`);
-  }
+  console.log(`census: ${Object.keys(contract.table).length} rows, ${misses.length} promise misses, ${contract.unfiledMisses.length} unfiled findings (an unfiled count above zero exited the take red at its census leg)`);
 }
 }
