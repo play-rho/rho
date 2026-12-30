@@ -1149,6 +1149,31 @@ gatedDescribe("std/math", () => {
       src += `  println(math.tan(${v}));\n`;
       expected.push(["tan", v, Math.tan(+v)]);
     }
+    // tan's half-integer-adjacent degradation zone (the module header's
+    // own statement): arguments whose x*2/pi lies within ~1e-12 of a
+    // half-integer can reduce with n off by one — the two reduction
+    // branches meet at tan = ±1, so the documented bound for the zone is
+    // the ABSOLUTE error (~3e-12), not an ulp count. Pinned at two depths
+    // of that band: the exact half-integer spellings (the deepest, where
+    // the n = floor(y + 0.5) selection genuinely rides the boundary) and
+    // the band's ~1e-12 edge, both signs, spread over the validated
+    // range's asymptote ladder (1.5 through 63.5; the 0.5 spelling sits
+    // below tan's reduction threshold and exercises the fast path).
+    const TAN_HALFINT = [];
+    for (const h of [1.5, 2.5, 3.5, 31.5, 63.5]) {
+      TAN_HALFINT.push(h * (Math.PI / 2));
+      TAN_HALFINT.push(-(h) * (Math.PI / 2));
+    }
+    for (const h of [1.5, 63.5]) {
+      for (const eps of [-1e-12, 1e-12]) {
+        TAN_HALFINT.push((h + eps) * (Math.PI / 2));
+      }
+    }
+    for (const v of TAN_HALFINT) {
+      const spelled = lit(v);
+      src += `  println(math.tan(${spelled}));\n`;
+      expected.push(["tan half-integer zone (abs bound)", spelled, Math.tan(+v), 3e-12]);
+    }
     // asin/acos: the subnormal band and the ±1 ends (the exact ±pi/2 and
     // the 0.0/+pi answers, bound 0 by the doc's bit-identity).
     for (const v of SUBNORMALS) {
@@ -1262,10 +1287,24 @@ gatedDescribe("std/math", () => {
     const lines = out.split("\n").filter((s) => s !== "");
     assert.equal(lines.length, expected.length, "one line per grid point");
     const stats = {};
+    // The tolerance rows (a 4th element names an ABSOLUTE bound): judged
+    // by that bound, never by the ulp metric — the zone's documented law
+    // is an absolute error, not an ulp count.
+    const tolStats = {};
     let oi = 0;
-    for (const [fn, input, exp] of expected) {
+    for (const [fn, input, exp, absTol] of expected) {
       const got = toNum(lines[oi]);
       oi++;
+      if (absTol !== undefined) {
+        if (!tolStats[fn]) tolStats[fn] = { n: 0, bound: absTol, max: 0, worst: "" };
+        tolStats[fn].n += 1;
+        const err = Math.abs(got - exp);
+        if (err > tolStats[fn].max) {
+          tolStats[fn].max = err;
+          tolStats[fn].worst = `${input}: rho=${got}, js=${exp}`;
+        }
+        continue;
+      }
       const ulp = ulpDiff(got, exp);
       if (!stats[fn]) stats[fn] = { n: 0, exact: 0, max: 0, worst: "" };
       stats[fn].n += 1;
@@ -1282,6 +1321,13 @@ gatedDescribe("std/math", () => {
       assert.ok(
         s.max <= bound,
         `${fn} exceeded its documented ulp bound (${s.max} > ${bound}) at ${s.worst}`,
+      );
+    }
+    for (const [fn, s] of Object.entries(tolStats)) {
+      report += `  ${fn}: n=${s.n} maxAbsErr=${s.max} (bound ${s.bound})\n`;
+      assert.ok(
+        s.max <= s.bound,
+        `${fn} exceeded its documented absolute bound (${s.max} > ${s.bound}) at ${s.worst}`,
       );
     }
     console.log("---- std/math grid vs host libm ----\n" + report);

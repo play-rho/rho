@@ -12,7 +12,14 @@
 // both directions, through == and !=), the argument's atan2 table
 // corners, and the Complex64 row's own band (the f32 scaling edge, the
 // promoted-hypot subnormal modulus the naive f32 square loses, the f32
-// signed zeros). The suite's exit status is the verdict.
+// signed zeros) — plus, since the ordering law's wave, the synthesized
+// structural ordering itself: the (re, im) lexicographic walk on both
+// rows, the real parts deciding, the imaginary parts breaking real ties,
+// the NaN placements tieing by the plain `<` chain on both components,
+// the signed zeros folding onto the positive zero's spot, the ±inf
+// orderings, the subnormal band, and the field order's disagreement with
+// the magnitude order the doc warns about. The suite's exit status is
+// the verdict.
 import "std/complex";
 import "std/math";
 import "std/test";
@@ -286,6 +293,135 @@ fn main() -> i32 {
   s.isTrue(
     "Complex64 Eq: the mixed zero spellings stay equal",
     complex.Complex64 { re: 0.0, im: -0.0 } == complex.Complex64 { re: 0.0, im: 0.0 },
+  );
+
+  // --------------------------------- the synthesized structural ordering --
+  // The doc's ordering law: `<`, `<=`, `>`, `>=` are the language's
+  // synthesized structural walk over (re, im) in declaration order — the
+  // real parts decide, the imaginary parts only break a real tie, and a
+  // NaN member ties by the plain `<` chain (NaN refuses every `<` in
+  // both directions, so the walk falls through to the next member). A
+  // field order, never the magnitude order and never a complex-order
+  // convention — the pin below holds the disagreement the doc warns
+  // about.
+  let ordEyeBig = complex.Complex128 { re: 1.0, im: 100.0 };
+  let ordThree = complex.Complex128 { re: 3.0, im: 4.0 };
+  s.isTrue("ordering: the real parts decide, the imaginary takes no part", ordEyeBig < ordThree);
+  s.isTrue("ordering: the mirror reads through `>`", ordThree > ordEyeBig);
+  let ordImLow = complex.Complex128 { re: 1.0, im: 2.0 };
+  let ordImHigh = complex.Complex128 { re: 1.0, im: 3.0 };
+  s.isTrue("ordering: the imaginary breaks a real tie", ordImLow < ordImHigh);
+  s.isTrue("ordering: the broken tie refuses the reverse", !(ordImHigh < ordImLow));
+  s.isTrue("ordering: the tie row answers <= and >=", ordImLow <= ordImHigh && !(ordImLow >= ordImHigh));
+  let ordTie = complex.Complex128 { re: 1.0, im: 2.0 };
+  s.isTrue("ordering: a full tie refuses < and >", !(ordTie < ordTie) && !(ordTie > ordTie));
+  s.isTrue("ordering: a full tie answers <= and >=", ordTie <= ordTie && ordTie >= ordTie);
+  s.isTrue(
+    "ordering: the negatives order by the real part alone",
+    complex.Complex128 { re: -2.0, im: 5.0 } < complex.Complex128 { re: -1.0, im: -5.0 },
+  );
+  // A NaN real ties by the plain `<` chain: the walk falls to the
+  // imaginary, so two NaN-real values order by their imaginaries — and a
+  // NaN real against a finite real does the same, the finite real
+  // refusing both `<` directions.
+  let ordNanLow = complex.Complex128 { re: nan, im: 5.0 };
+  let ordNanHigh = complex.Complex128 { re: nan, im: 7.0 };
+  s.isTrue("ordering: a NaN real ties, the imaginary decides (both NaN)", ordNanLow < ordNanHigh);
+  s.isTrue("ordering: the NaN tie refuses the reverse", !(ordNanHigh < ordNanLow));
+  s.isTrue(
+    "ordering: a NaN real against a finite real orders by the imaginary",
+    ordNanLow < complex.Complex128 { re: 2.0, im: 100.0 },
+  );
+  s.isTrue(
+    "ordering: the finite side refuses the reverse through the NaN real",
+    !(complex.Complex128 { re: 2.0, im: 100.0 } < ordNanLow),
+  );
+  s.isTrue(
+    "ordering: a NaN real pair's tie answers <= and >= but neither strict arm",
+    ordNanLow <= ordNanLow && ordNanLow >= ordNanLow && !(ordNanLow < ordNanLow) && !(ordNanLow > ordNanLow),
+  );
+  // A NaN imaginary: the real parts tie, and the NaN imaginary refuses
+  // both `<` directions — the pair is unordered for the strict arms,
+  // tied for <= and >=.
+  let ordImNan = complex.Complex128 { re: 1.0, im: nan };
+  s.isTrue(
+    "ordering: a NaN imaginary makes the strict arms refuse both ways",
+    !(ordImNan < ordImLow) && !(ordImLow < ordImNan),
+  );
+  s.isTrue(
+    "ordering: the NaN imaginary tie answers <= and >=",
+    ordImNan <= ordImNan && ordImNan >= ordImNan,
+  );
+  // The signed zeros: the plain `<` chain folds -0 onto the positive
+  // zero's spot, so the zeros tie exactly where Eq says they are equal
+  // and the imaginary decides across a zero spelling.
+  s.isTrue(
+    "ordering: the signed zeros tie like the equality law",
+    complex.Complex128 { re: -0.0, im: 1.0 } <= complex.Complex128 { re: 0.0, im: 1.0 } &&
+      complex.Complex128 { re: -0.0, im: 1.0 } >= complex.Complex128 { re: 0.0, im: 1.0 } &&
+      !(complex.Complex128 { re: -0.0, im: 1.0 } < complex.Complex128 { re: 0.0, im: 1.0 }),
+  );
+  s.isTrue(
+    "ordering: the imaginary decides across a zero spelling of the real",
+    complex.Complex128 { re: 0.0, im: 1.0 } < complex.Complex128 { re: -0.0, im: 9.0 },
+  );
+  s.isTrue(
+    "ordering: the negative zero side refuses the reverse",
+    !(complex.Complex128 { re: -0.0, im: 9.0 } < complex.Complex128 { re: 0.0, im: 1.0 }),
+  );
+  // The infinities order as the reals do: opposite signs compare, equal
+  // signs tie into the imaginary, and a NaN imaginary ties an infinite
+  // real pair.
+  s.isTrue(
+    "ordering: opposite infinities order by the real",
+    complex.Complex128 { re: -inf, im: 0.0 } < complex.Complex128 { re: inf, im: 0.0 },
+  );
+  s.isTrue(
+    "ordering: equal infinite reals tie into the imaginary",
+    complex.Complex128 { re: inf, im: 0.0 } < complex.Complex128 { re: inf, im: 5.0 },
+  );
+  s.isTrue(
+    "ordering: a NaN imaginary ties an infinite-real pair",
+    complex.Complex128 { re: inf, im: nan } <= complex.Complex128 { re: inf, im: 0.0 } &&
+      !(complex.Complex128 { re: inf, im: nan } < complex.Complex128 { re: inf, im: 0.0 }),
+  );
+  s.isTrue(
+    "ordering: a NaN real and an infinite real tie into the imaginary",
+    complex.Complex128 { re: nan, im: 1.0 } <= complex.Complex128 { re: inf, im: 1.0 } &&
+      complex.Complex128 { re: inf, im: 1.0 } >= complex.Complex128 { re: nan, im: 1.0 },
+  );
+  // The subnormal band orders whole: the smallest magnitudes compare by
+  // the walk like any other reals.
+  s.isTrue(
+    "ordering: the subnormal band orders by the real part",
+    complex.Complex128 { re: 4.9406564584124654e-324, im: 0.0 } < complex.Complex128 { re: 1.0e-320, im: 0.0 },
+  );
+  // The doc's own warning, pinned: the field order is NOT the magnitude
+  // order — (-1, 0) orders below (0.5, 0.5) by the walk while its
+  // magnitude is the larger one.
+  let ordNegAxis = complex.Complex128 { re: -1.0, im: 0.0 };
+  let ordHalfDiag = complex.Complex128 { re: 0.5, im: 0.5 };
+  s.isTrue(
+    "ordering: the field order is not the magnitude order",
+    ordNegAxis < ordHalfDiag && ordNegAxis.magnitude() > ordHalfDiag.magnitude(),
+  );
+  // The Complex64 twins carry the same law in f32.
+  let fNan = (0.0 / 0.0) as f32;
+  let fOrdReal = complex.Complex64 { re: 1.0, im: 100.0 };
+  s.isTrue("Complex64 ordering: the real parts decide", fOrdReal < complex.Complex64 { re: 3.0, im: 4.0 });
+  s.isTrue(
+    "Complex64 ordering: the imaginary breaks a real tie",
+    complex.Complex64 { re: 1.0, im: 2.0 } < complex.Complex64 { re: 1.0, im: 3.0 },
+  );
+  s.isTrue(
+    "Complex64 ordering: a NaN real ties, the imaginary decides",
+    complex.Complex64 { re: fNan, im: 5.0 } < complex.Complex64 { re: fNan, im: 7.0 } &&
+      complex.Complex64 { re: fNan, im: 5.0 } < complex.Complex64 { re: 2.0, im: 100.0 },
+  );
+  s.isTrue(
+    "Complex64 ordering: the signed zeros tie and the imaginary decides across the spelling",
+    complex.Complex64 { re: -0.0, im: 1.0 } <= complex.Complex64 { re: 0.0, im: 1.0 } &&
+      complex.Complex64 { re: 0.0, im: 1.0 } < complex.Complex64 { re: -0.0, im: 9.0 },
   );
 
   // ------------------------------------------------------- the report --
