@@ -38,7 +38,7 @@ import {
 import type { FnDecl } from "./ast.js";
 import { injectCanonicalThunks } from "./canonical.js";
 import { injectComponentThunks } from "./componentthunks.js";
-import type { ConstPropResult } from "./oir/constprop.js";
+import type { OirConstpropResult } from "./oir/constprop.js";
 import { coalesceTempLocals } from "./coalesce.js";
 import { rewriteBulkCopies } from "./bulkcopy.js";
 import { rewriteBulkFills } from "./bulkfill.js";
@@ -65,7 +65,7 @@ import { unswitchInvariantLoops } from "./unswitch.js";
 import { buildUnwindPads, type UnwindPadResult } from "./unwind.js";
 import type { EmitOptions } from "./wasm/emit.js";
 import type { IrModule } from "./ir.js";
-import type { VectorizeRemark } from "./oir/mirvec.js";
+import type { VectorizeRemark } from "./oir/veclanes.js";
 import { vectorizeOnOir } from "./oir/vec.js";
 
 /**
@@ -211,7 +211,7 @@ interface PassRunContext {
 /** The pipeline's carried outputs — the pieces `compileChecked` shapes its result from. */
 interface PassOutputs {
   /** The constant folder's counters, when the pass ran (the none level never runs it). */
-  constProp?: ConstPropResult;
+  constProp?: OirConstpropResult;
   /** The balance verifier's verdict, once the verify pass ran. */
   rcVerify?: RcVerifyResult;
   /** The unwind build's landing pads, when the compose pass ran. */
@@ -443,12 +443,15 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // spec/internals/optimization-ir.md — the pipeline's only constprop):
     // per function, lowerToOir -> foldAndGvn ->
     // legalizeOir, the legalized body spliced back in place of the
-    // original; a function the conversion bails on (an unmodeled kind, a
+    // original; a function whose conversion bails (an unmodeled kind, a
     // control shape outside the construction, a lawful function-level
-    // shape such as a guarded-defer replay) takes the MIR constprop's own
-    // per-function treatment inside this step (oir/mirconstprop.ts) — the
-    // ADR's all-or-nothing law, and exactly one constprop path per
-    // function. Sits after the inlining (which exposed the constants)
+    // shape such as a guarded-defer replay) keeps its original body and
+    // the step skips it, the reason counted in the census — the ADR's
+    // all-or-nothing law, exactly one constprop path per function, and
+    // no second pipeline (the fallback retirement: the bail census
+    // lab/results/bail-census-2026-12-31.json reads zero bails over the
+    // whole corpus, so the decline path is a counted no-op in practice).
+    // Sits after the inlining (which exposed the constants)
     // and before the range analysis that reads folded producers. Pure
     // value rewrites only: the legalize re-materializes the same
     // structured nesting the conversion preserved (no splice, no
@@ -499,13 +502,13 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // Per function: the face's own substrate (facts.formOf, whose
     // decline reason the driver reads instead of ever constructing a
     // refused form) -> prove and rewrite on the form -> legalizeOir; a
-    // function the conversion bails on takes the MIR bounds treatment's
-    // own per-function work inside this step (oir/mirbounds.ts, the
-    // `only` set) — the ADR's all-or-nothing law, exactly one bounds
-    // path per function.
+    // function whose conversion bails keeps its original body and the
+    // step skips it, the reason counted in the census — the ADR's
+    // all-or-nothing law, exactly one bounds path per function, and no
+    // second pipeline (the fallback retirement).
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
-      const result = oirBoundsElision(ctx.module, ctx.analyses, ctx.config.boundsCompoundOpt, ctx.config.boundsPreludeOpt);
+      const result = oirBoundsElision(ctx.module, ctx.analyses, ctx.config.boundsPreludeOpt);
       recordCensus(ctx.outputs, "oir-bounds", {
         oirFuncs: result.oirFuncs,
         bailedFuncs: result.bailedFuncs,
@@ -576,8 +579,9 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // growth window's first rewrite, before the unswitch and the
     // vectorizer, which meet the rewritten spelling. Recognition on the
     // structured-SSA form (the recurrence chain reads off the header
-    // arguments and the latch hand-offs); a bail takes the MIR
-    // treatment's own per-function work (oir/mirlcgunroll.ts). The
+    // arguments and the latch hand-offs); a bail keeps the function's
+    // original body and the census names the reason — no second
+    // pipeline (the fallback retirement). The
     // growth passes (this rewrite, the unswitch, the vectorizer, the
     // counting-loop unroll) are the size level's casualties: each
     // duplicates code for speed, so a size build runs without them.
@@ -622,10 +626,11 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // over may-alias receivers, the per-(receiver, base) range conjuncts,
     // THE COMPUTED BASE's hoisted chains; the legal scalar fallback
     // always emitted) -> the windowed main loop spliced before the
-    // original loop as the tail. A function the conversion bails on
-    // takes the MIR vectorizer walk's own per-function work inside this
-    // step (oir/mirvec.ts) — the all-or-nothing law, exactly one
-    // vectorizer path per function. The rewrite (a windowed main loop
+    // original loop as the tail. A function whose conversion bails
+    // keeps its original body and the step skips it, the reason counted
+    // in the census — the all-or-nothing law, exactly one vectorizer
+    // path per function, no second pipeline (the fallback retirement).
+    // The rewrite (a windowed main loop
     // plus the original scalar body as the tail) is ordinary code to
     // rc-insert like the rewrites above; the on-request remarks ride the
     // config's sink; a size/none build reports nothing (the pass stood
@@ -663,8 +668,9 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // coalescing passes annotate and fold each copy independently
     // afterwards. Recognition on the structured-SSA form (the counter is
     // a header block argument; the trip reads off the bound value; the
-    // clone laws answer by use enumeration); a bail takes the MIR
-    // treatment's own per-function work (oir/mirunroll.ts). The slot
+    // clone laws answer by use enumeration); a bail keeps the function's
+    // original body and the census names the reason — no second
+    // pipeline (the fallback retirement). The slot
     // runs at every optimizing level: the size level passes fullOnly —
     // the straight-line full unroll REPLACES the loop scaffolding, so
     // its spelling is at or under the rolled form's and the corpus's
@@ -726,9 +732,10 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // law's drop planning belongs to rc-insert, which has already run),
     // the proof computed over the value graph and the facts queries, and
     // the rewrite applied to the MIR body in the shapes rc-insert already
-    // saw. A function the conversion bails on takes the MIR hoist
-    // treatment's own per-function work (oir/mirhoist.ts) — the
-    // all-or-nothing law, exactly one hoist path per function.
+    // saw. A function whose conversion bails keeps its original body
+    // and the step skips it, the reason counted in the census — the
+    // all-or-nothing law, exactly one hoist path per function, no
+    // second pipeline (the fallback retirement).
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
       const result = oirHoistInvariantAccess(ctx.module, ctx.analyses);
@@ -752,7 +759,8 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // i32 computation, so the same verifier re-check covers it. Same
     // driver law as oir-hoist: per function, the proof on the form, the
     // rewrite on the MIR body (a post-insert body is never re-legalized),
-    // and a bail takes the MIR treatment's own work (oir/mirstrength.ts).
+    // and a bail keeps the function's original body, the reason counted
+    // in the census — no second pipeline (the fallback retirement).
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
       const result = oirReduceInductionAddresses(ctx.module);

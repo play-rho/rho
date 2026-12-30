@@ -4,11 +4,12 @@
  * (spec/internals/optimization-ir.md, decision 4, step 4).
  *
  * The invariant that shapes this driver is the one the constprop step
- * spelled: THIS PASS IS THE PIPELINE'S HOIST STEP — the only one since
- * the flip. Every function whose conversion the substrate can model rides
- * it; a function the conversion bails on falls back to the MIR hoist's
- * own per-function treatment (`mirhoist.ts`) — exactly one hoist path
- * touches any one function.
+ * spelled: THIS PASS IS THE PIPELINE'S HOIST STEP — the only one. Every
+ * function whose conversion the substrate can model rides it; a function
+ * whose conversion bails keeps its original body and the pass skips it,
+ * the reason counted in the result's census fields — exactly one hoist
+ * path touches any one function, and there is no second hoist (the
+ * fallback retirement).
  *
  * **Why the application stays on MIR.** The post-insert window cannot
  * take the constprop step's convert -> rewrite -> legalize -> splice
@@ -26,7 +27,7 @@
  * annotated len-shaped calls folded into copies of the hoisted word.
  *
  * What the move changes is the PROOF, not the rewrite. The rewrite is the
- * MIR hoist's own: for every loop whose per-iteration body provably
+ * hoist's own: for every loop whose per-iteration body provably
  * cannot write a collection header word (+12 length, +20 data pointer) of
  * any object, each accessed receiver's two words are loaded once before
  * the loop into fresh i32 rows and the access sites are annotated
@@ -61,8 +62,11 @@
  * Runs after rc-insert (the sites carry `borrowRecv`) and before the
  * balance verifier, which sees only the two plain non-heap `loadField`
  * reads per receiver and stays balanced — the same window and the same
- * shapes as the MIR pass. The bail is the normal path for a body the
- * substrate does not model; every bail names its reason.
+ * shapes the rc-insert saw. A function whose conversion bails KEEPS ITS
+ * ORIGINAL BODY and the pass skips it, the reason counted in the
+ * result's census fields — exactly one hoist path per function, and
+ * there is no second hoist (the fallback retirement: the substrate is
+ * the only optimizer).
  */
 
 import type { IrFunc, IrInstr, IrLocal, IrModule } from "../ir.js";
@@ -73,7 +77,7 @@ import { loopTreeOf } from "./looptree.js";
 import type { OirLoop } from "./looptree.js";
 import { oirFacts } from "./facts.js";
 import type { OirFacts } from "./facts.js";
-import { hoistInvariantAccessInFunc, aliasKey, WILDCARD_ALIAS_KEY } from "./mirhoist.js";
+
 import { rowWrittenBefore } from "./bounds.js";
 
 /** The pass's tally: the rewrite counts plus the conversion split. */
@@ -84,7 +88,7 @@ export interface OirHoistResult {
   collapsedLens: number;
   /** Functions whose judgment ran on the OIR form. */
   oirFuncs: number;
-  /** Functions whose conversion bailed (they took the MIR treatment). */
+  /** Functions whose conversion declined (the original body kept whole). */
   bailedFuncs: number;
   /** The per-reason bail tally (reason code -> function count). */
   bailReasons: Record<string, number>;
@@ -213,8 +217,8 @@ const I32_ROW = (index: number): IrLocal => ({
 
 /**
  * Run the pass over the whole module: per function, convert to the SSA
- * form, judge on the form, apply to the MIR body — or, on a bail, give
- * the function the MIR pass's own treatment. Mutates the module in place;
+ * form, judge on the form, apply to the MIR body — or, on a bail, keep
+ * the original body and count the reason. Mutates the module in place;
  * the counters are the caller's diagnostics.
  */
 export function oirHoistInvariantAccess(module: IrModule, analyses?: AnalysisCache): OirHoistResult {
@@ -227,7 +231,7 @@ export function oirHoistInvariantAccess(module: IrModule, analyses?: AnalysisCac
   };
   // A user function sharing a helper's name would make the scan treat a
   // mutating call as a header-neutral read; the judge routes such calls
-  // through the facts queries instead (the MIR pass's own law).
+  // through the facts queries instead (the scan's own law).
   const userFns = userFnNamesOf(module, analyses);
   const fnByName = new Map<string, IrFunc>(module.funcs.map((f) => [f.name, f]));
   for (const fn of module.funcs) {
@@ -236,14 +240,12 @@ export function oirHoistInvariantAccess(module: IrModule, analyses?: AnalysisCac
     if (countBodyInstrs(fn.body) > SUBSTRATE_INSTR_CAP) {
       // The facts layer's own size law: the construction's per-join env
       // copies make a huge body's conversion cost O(body x env) — above
-      // the cap the function takes the MIR treatment (named in the tally;
-      // never an unbounded conversion).
+      // the cap the conversion declines (named in the tally; never an
+      // unbounded conversion), and the function keeps its original body.
       result.bailReasons["substrate-cap"] = (result.bailReasons["substrate-cap"] ?? 0) + 1;
-      hoistInvariantAccessInFunc(fn, userFns);
       result.bailedFuncs++;
       continue;
     }
-    let converted = false;
     try {
       const oir = lowerToOir(fn);
       const plan = hoistOnForm(fn, oir, module, fnByName, analyses, userFns);
@@ -251,13 +253,11 @@ export function oirHoistInvariantAccess(module: IrModule, analyses?: AnalysisCac
       result.hoistedReceivers += applied.hoistedReceivers;
       result.collapsedLens += applied.collapsedLens;
       result.oirFuncs++;
-      converted = true;
     } catch (err) {
       if (!(err instanceof OirBail)) throw err; // a real bug is never a bail
+      // The all-or-nothing law: keep the original body whole and count
+      // the reason — never a half-converted shape, never a second hoist.
       result.bailReasons[err.reason] = (result.bailReasons[err.reason] ?? 0) + 1;
-    }
-    if (!converted) {
-      hoistInvariantAccessInFunc(fn, userFns);
       result.bailedFuncs++;
     }
   }
@@ -735,4 +735,70 @@ function applyHoistPlan(
     for (const e of entries) e.list.splice(e.at, 0, ...e.instrs);
   }
   return { hoistedReceivers, collapsedLens };
+}
+
+/** The alias-key law the judge reads (moved with the pass from the
+ * pre-rewrite hoist module): two heap-typed locals may alias iff their
+ * canonical keys are equal. */
+type RhoType = IrLocal["type"];
+
+/**
+ * Whether two heap-typed locals could name the same object: only values of
+ * compatible types can. The law is canonical-key equality — `aliasKey` below
+ * spells it (an Array[i32] can never alias a string or an Array[f32];
+ * structs and enums compare by their interned typeId; dyn by trait name; fn
+ * structurally; the error kind is the one wildcard, conservatively aliasing
+ * everything).
+ */
+const WILDCARD_ALIAS_KEY = "*";
+
+/** Memoization for `aliasKey` (types are shared objects; the loop judge's
+ * per-receiver reads hit the memo after each distinct type's first spell). */
+const ALIAS_KEYS = new WeakMap<RhoType, string>();
+
+/**
+ * The canonical alias key of a type: two types may alias iff their keys are
+ * equal, with the wildcard key (`*`) aliasing everything (the error kind and
+ * anything newer — the conservative direction). Recursion is safe: a type
+ * tree is inductive, no type contains itself.
+ */
+function aliasKey(type: RhoType): string {
+  const hit = ALIAS_KEYS.get(type);
+  if (hit !== undefined) return hit;
+  let key: string;
+  switch (type.kind) {
+    case "prim":
+      key = `p:${type.name}`;
+      break;
+    case "bytes":
+      key = "bytes"; // Bytes is a singleton type: two Bytes locals may alias
+      break;
+    case "array":
+      key = `[${aliasKey(type.elem)}]`;
+      break;
+    case "set":
+      key = `s{${aliasKey(type.elem)}}`;
+      break;
+    case "map":
+      key = `m{${aliasKey(type.key)}->${aliasKey(type.val)}}`;
+      break;
+    case "struct":
+    case "enum":
+      key = `t${type.def.typeId}`;
+      break;
+    case "weak":
+      key = `w${aliasKey(type.inner)}`;
+      break;
+    case "dyn":
+      key = `d${type.traitName}`;
+      break;
+    case "fn":
+      key = `f(${type.params.map(aliasKey).join(",")})->${aliasKey(type.ret)}`;
+      break;
+    default:
+      key = WILDCARD_ALIAS_KEY; // error and anything newer: conservative
+      break;
+  }
+  ALIAS_KEYS.set(type, key);
+  return key;
 }

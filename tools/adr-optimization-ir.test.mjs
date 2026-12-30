@@ -74,9 +74,12 @@ describe("the optimizer ADR's names are the tree's", () => {
 
   it("the migration order names the passes their modules carry", () => {
     // Each migration step's substrate driver must carry the function the
-    // pipeline calls and its MIR treatment must carry the per-function
-    // bail spelling, so the record's order stays the tree's order after
-    // the flip folded the seven legacy files under oir/.
+    // pipeline calls, so the record's order stays the tree's order. The
+    // fallback retirement deleted the per-function MIR treatments (the
+    // bail census reads zero declines over the whole corpus — the
+    // substrate is the only optimizer), so no mir* row belongs here any
+    // more; a mir* file returning to the tree reds the record's citation
+    // pin until this table and the record move with it.
     const expectations = [
       ["oir/constprop.ts", "export function oirConstprop"],
       ["oir/bounds.ts", "export function oirBoundsElision"],
@@ -85,13 +88,6 @@ describe("the optimizer ADR's names are the tree's", () => {
       ["oir/unroll.ts", "export function oirCountingUnrollLoops"],
       ["oir/unroll.ts", "export function oirLcgUnrollLoops"],
       ["oir/vec.ts", "export function vectorizeOnOir"],
-      ["oir/mirconstprop.ts", "export function propagateConstantsInFunc"],
-      ["oir/mirbounds.ts", "export function elideBoundsChecks"],
-      ["oir/mirhoist.ts", "export function hoistInvariantAccessInFunc"],
-      ["oir/mirstrength.ts", "export function reduceInductionAddressesInFunc"],
-      ["oir/mirunroll.ts", "export function unrollCountingLoopsInFunc"],
-      ["oir/mirlcgunroll.ts", "export function unrollLcgRecurrencesInFunc"],
-      ["oir/mirvec.ts", "export function rewriteFunc"],
       ["rc.ts", "export function insertRc"],
       ["rc.ts", "export function verifyRcBalance"],
     ];
@@ -99,6 +95,8 @@ describe("the optimizer ADR's names are the tree's", () => {
       const src = read(`packages/compiler/src/${file}`);
       assert.ok(src.includes(symbol), `${file} must carry ${symbol} (the record's migration order names it)`);
     }
+    const retired = readdirSync(join(ROOT, "packages", "compiler", "src", "oir")).filter((n) => n.startsWith("mir"));
+    assert.deepEqual(retired, [], "the retired MIR treatments must stay deleted (the fallback retirement)");
   });
 
   it("names the opt levels the gate rides on", () => {

@@ -4,9 +4,9 @@
  *
  * The table is the record's own face of the optimizer: every module in
  * packages/compiler/src/oir/ — the substrate's form, fold, legalize,
- * looptree and facts; the seven pass drivers; the per-function MIR bail
- * treatments beside them — with its entry function, its home, its role,
- * and the record's owner of its laws. Nothing about the row set is
+ * looptree and facts; the seven pass drivers and the modules beside them
+ * (the facts layer, the vectorizer's shared lane vocabulary) — with its
+ * entry function, its home, its role, and the record's owner of its laws. Nothing about the row set is
  * hand-listed: the derivation reads whatever exists when it runs, so a
  * lane that deletes or adds modules in src/oir/ re-derives the table by
  * re-running this script — no row is ever edited by hand.
@@ -24,10 +24,11 @@
  *   siblings) — a module the registry does not wire names the function
  *   its consumers import; when several functions qualify, the one a
  *   consumer calls at the walked-function boundary (`name(fn …)`) is the
- *   entry, and the bail-path adjacency (the nearest call at or after the
- *   consumer's `instanceof OirBail` test) breaks a tie — the law the
- *   drivers themselves spell: a function the conversion bails takes the
- *   per-function MIR treatment, and that treatment is the row's pass;
+ *   entry; the bail-path adjacency (the nearest call at or after the
+ *   consumer's `instanceof OirBail` test) breaks a tie — the decline
+ *   path is the driver's own census count site (since Decision 7's
+ *   fallback retirement a bail keeps the original body and counts its
+ *   reason; no treatment row rides beside a driver);
  * - each module's header block — its first sentence is the row's role,
  *   and an explicit `decision 4, step N` citation in it is cross-checked
  *   against the step list below;
@@ -87,7 +88,7 @@ const STEP_TITLES = {
 const KIND_PHRASE = {
   driver: "the step's driver",
   rewrite: "the step's rewrite",
-  treatment: "the step's per-function MIR treatment",
+  vocabulary: "the step's shared lane vocabulary",
 };
 
 /**
@@ -104,18 +105,12 @@ const MODULE_OWNERS = {
   "facts.ts": { decision: 3, label: "decision 3 — the declared analyses" },
   "constprop.ts": { step: 2, kind: "driver" },
   "fold.ts": { step: 2, kind: "rewrite" },
-  "mirconstprop.ts": { step: 2, kind: "treatment" },
   "bounds.ts": { step: 3, kind: "driver" },
-  "mirbounds.ts": { step: 3, kind: "treatment" },
   "hoist.ts": { step: 4, kind: "driver" },
-  "mirhoist.ts": { step: 4, kind: "treatment" },
   "strength.ts": { step: 5, kind: "driver" },
-  "mirstrength.ts": { step: 5, kind: "treatment" },
   "unroll.ts": { step: 6, kind: "driver" },
-  "mirlcgunroll.ts": { step: 6, kind: "treatment" },
-  "mirunroll.ts": { step: 6, kind: "treatment" },
   "vec.ts": { step: 7, kind: "driver" },
-  "mirvec.ts": { step: 7, kind: "treatment" },
+  "veclanes.ts": { step: 7, kind: "vocabulary" },
 };
 
 // ---------------------------------------------------------------------------
@@ -207,8 +202,9 @@ function consumerWiringOf(sources) {
 /**
  * The distance from the consumer's first `instanceof OirBail` test to the
  * nearest call site of `name` at or after it — Infinity when either is
- * absent. The bail path is the treatment's home: the drivers spell it
- * (a bailed function takes the per-function MIR treatment).
+ * absent. The bail path is the decline path: the driver counts the
+ * reason there (Decision 7's retirement removed the treatments that
+ * once lived on it).
  */
 function bailAdjacencyOf(src, name) {
   const bail = src.match(/instanceof OirBail/);
@@ -316,8 +312,9 @@ export function deriveRows() {
           [...sources.values()].some((s) => new RegExp(`\\b${fn}\\(fn`).test(s)),
         );
         const pool = boundary.length > 0 ? boundary : imported;
-        // Still several: the bail-path adjacency decides — the treatment
-        // is what the consumer calls at or after its OirBail test.
+        // Still several: the bail-path adjacency decides — the entry is
+        // what the consumer calls at or after its OirBail test (the
+        // decline path's own helper).
         let best = Infinity;
         for (const fn of pool) {
           for (const s of sources.values()) {
@@ -449,17 +446,17 @@ export function renderSection() {
     "that wires it named beside it when the registry carries one; a module",
     "the registry does not wire names the function its consumers call at",
     "the walked-function boundary, the bail-path adjacency breaking a tie",
-    "(a function the conversion bails takes the per-function MIR",
-    "treatment, and that treatment is the row's pass). The home is the",
+    "(the decline path is the driver's own census count site — Decision 7",
+    "retired the treatments that once lived on it). The home is the",
     "file. The role is the header block's own first sentence. The owner is",
     "the record — the decision or the decision-4 step that owns the",
     "module's laws — taken from the generator's encoded step list and",
     "agreed by the module's own header citation where its header states",
     "one. The status is one word for every row, on purpose: decision 6",
-    "left the substrate as the pipeline's only engine, so every module",
-    "reads substrate, and `--opt none` runs no optimizing pass for any row",
-    "to claim. A per-function MIR treatment row is the bail face of its",
-    "step, not a second engine; it exists while its file does.",
+    "left the substrate as the pipeline's only engine, and decision 7",
+    "retired the last second engine — the per-function MIR treatments —",
+    "so every module reads substrate, and `--opt none` runs no optimizing",
+    "pass for any row to claim.",
   );
   lines.push("");
   lines.push("| pass | home | role (the file's header) | owner (the record) | status |");

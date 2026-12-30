@@ -69,8 +69,8 @@ function isFiniteNum(v: number | bigint): boolean {
 }
 
 /**
- * Model the emitted value of one `const` instruction — the MIR pass's
- * boundConst law (mirconstprop.ts), which the substrate's constOf lost in
+ * Model the emitted value of one `const` instruction — the boundConst law
+ * the pre-rewrite constprop carried, which the substrate's constOf lost in
  * the move and the consts pin caught: an f32 word holds the ROUNDED value
  * (the emitted `f32.const` spells `Math.fround` of the stored double), so
  * every float computation below runs on exact f32 operands and rounds once
