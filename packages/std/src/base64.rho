@@ -118,24 +118,24 @@ pub fn encode(b: Bytes) -> string {
   let mut i = 0;
   while i + 3 <= n {
     let v = b[i] << 16 | b[i + 1] << 8 | b[i + 2] as i32;
-    out += "${alphabet(v >> 18 & 0x3F)}";
-    out += "${alphabet(v >> 12 & 0x3F)}";
-    out += "${alphabet(v >> 6 & 0x3F)}";
-    out += "${alphabet(v & 0x3F)}";
+    out += alphabet(v >> 18 & 0x3F);
+    out += alphabet(v >> 12 & 0x3F);
+    out += alphabet(v >> 6 & 0x3F);
+    out += alphabet(v & 0x3F);
     i += 3;
   }
   let rest = n - i;
   if rest == 1 {
     let v = b[i] << 16;
-    out += "${alphabet(v >> 18 & 0x3F)}";
-    out += "${alphabet(v >> 12 & 0x3F)}";
+    out += alphabet(v >> 18 & 0x3F);
+    out += alphabet(v >> 12 & 0x3F);
     out += "==";
   } else {
     if rest == 2 {
       let v = b[i] << 16 | b[i + 1] << 8;
-      out += "${alphabet(v >> 18 & 0x3F)}";
-      out += "${alphabet(v >> 12 & 0x3F)}";
-      out += "${alphabet(v >> 6 & 0x3F)}";
+      out += alphabet(v >> 18 & 0x3F);
+      out += alphabet(v >> 12 & 0x3F);
+      out += alphabet(v >> 6 & 0x3F);
       out += "=";
     }
   }
@@ -270,7 +270,7 @@ pub fn decodeToStr(s: string) -> Result[string, Base64Err] {
     if byte >= 0x80 {
       return Err(Base64Err { msg: "non-ascii content", pos: i });
     }
-    out += "${byte as byte as char}";
+    out += byte as byte as char;
   }
   Ok(out)
 }

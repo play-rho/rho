@@ -113,8 +113,8 @@ pub fn digitChar(d: i32, upper: bool = false) -> i32 {
 pub fn encode(b: Bytes, upper: bool) -> string {
   let mut out = "";
   for byte in b {
-    out += "${digitChar(byte >> 4 & 0xF, upper) as byte as char}";
-    out += "${digitChar(byte as i32 & 0xF, upper) as byte as char}";
+    out += digitChar(byte >> 4 & 0xF, upper) as byte as char;
+    out += digitChar(byte as i32 & 0xF, upper) as byte as char;
   }
   out
 }
@@ -178,7 +178,7 @@ pub fn encodeI32(v: i32, digits: i32 = 8, upper: bool = false) -> string {
   };
   let mut out = "";
   for k in (1..=top).rev() {
-    out += "${digitChar((v as u32 >> (k * 4 - 4)) as i32 & 0xF, upper) as byte as char}";
+    out += digitChar((v as u32 >> k * 4 - 4) as i32 & 0xF, upper) as byte as char;
   }
   out
 }
@@ -227,7 +227,7 @@ pub fn encodeI64(v: i64, digits: i32 = 16, upper: bool = false) -> string {
   };
   let mut out = "";
   for k in (1..=top).rev() {
-    out += "${digitChar((v as u64 >> ((k * 4 - 4) as i64)) as i32 & 0xF, upper) as byte as char}";
+    out += digitChar((v as u64 >> (k * 4 - 4) as i64) as i32 & 0xF, upper) as byte as char;
   }
   out
 }

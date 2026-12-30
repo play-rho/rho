@@ -231,7 +231,7 @@ fn readLn[R: Reader](mut r: R) -> Result[Option[string], IoError] {
   let mut out = Bytes.new();
   let mut one = buffer(1);
   let mut sawAny = false;
-  while true {
+  loop {
     let n = r.read(one)?;
     if n == 0 {
       break;
@@ -287,7 +287,7 @@ fn strLines() -> Array[string] {
 /// list; a host refusal stops it with the error.
 pub fn readLines[R: Reader](mut r: R) -> Result[Array[string], IoError] {
   let mut lines = strLines();
-  while true {
+  loop {
     let Some(line) = readLn(r)? else {
       return Ok(lines);
     };
@@ -308,7 +308,7 @@ pub fn readLines[R: Reader](mut r: R) -> Result[Array[string], IoError] {
 pub fn readAll[R: Reader](mut r: R, max: i32) -> Result[Bytes, IoError] {
   let mut out = Bytes.new();
   let mut chunk = buffer(8192);
-  while true {
+  loop {
     let n = r.read(chunk)?;
     if n == 0 {
       return Ok(out);
@@ -339,7 +339,7 @@ pub fn readAll[R: Reader](mut r: R, max: i32) -> Result[Bytes, IoError] {
 pub fn copy[Dst: Writer, Src: Reader](mut dst: Dst, mut src: Src, max: i64) -> Result[i64, IoError] {
   let mut total: i64 = 0;
   let mut chunk = buffer(8192);
-  while true {
+  loop {
     if max >= 0 && total >= max {
       return Ok(total);
     }

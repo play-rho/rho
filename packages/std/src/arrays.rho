@@ -358,7 +358,7 @@ pub fn joinChars(xs: Array[char], sep: string) -> string {
     if i > 0 {
       out += sep;
     }
-    out += "${x}";
+    out += x;
   }
   out
 }

@@ -176,7 +176,7 @@ pub fn genString() -> Gen[string] {
       st = c.0;
       // `+=` is the amortized in-place append; reassigning through
       // interpolation of the whole previous string would be quadratic.
-      out += "${c.1 as i32 as byte as char}";
+      out += c.1 as i32 as byte as char;
     }
     (st, out)
   }, shrink: fn(v: string) -> Array[string] {

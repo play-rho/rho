@@ -180,9 +180,9 @@ fn foldAscii(s: string) -> string {
   for c in s {
     if c >= 'A' && c <= 'Z' {
       let lower: char = (c as i32 + 32) as byte as char;
-      out += "${lower}";
+      out += lower;
     } else {
-      out += "${c}";
+      out += c;
     }
   }
   out

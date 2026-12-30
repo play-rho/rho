@@ -121,7 +121,7 @@ fn laneIlogbAbs(ax: F64x2) -> F64x2 {
 fn lanePow2(k: F64x2) -> F64x2 {
   let kA = k.select(F64x2.splat(0.0), k.gt(F64x2.splat(0.0)));
   let kB = k.select(F64x2.splat(0.0), k.lt(F64x2.splat(0.0)));
-  let p = kB.neg();
+  let p = -kB;
   // Positive part: 2^kA = 16^mA * 2^sA, mA in [0, 256], sA in [0, 4).
   let mA = (kA / F64x2.splat(4.0)).floor();
   let sA = kA - mA * F64x2.splat(4.0);
@@ -690,8 +690,8 @@ pub fn sinF64x2(x: F64x2) -> F64x2 {
   let nBit1 = laneBit1(n);
   let sinPos = laneSinKernel(r, tail, r.eq(r));
   let cosPos = laneCosKernel(r, tail);
-  let evenRow = sinPos.neg().select(sinPos, nBit1);
-  let oddRow = cosPos.neg().select(cosPos, nBit1);
+  let evenRow = (-sinPos).select(sinPos, nBit1);
+  let oddRow = (-cosPos).select(cosPos, nBit1);
   let reduced = oddRow.select(evenRow, nOdd);
   let mut core = smallAns.select(reduced, small);
   core = (x - x).select(core, bad);
@@ -714,8 +714,8 @@ pub fn cosF64x2(x: F64x2) -> F64x2 {
   let nBit1 = laneBit1(n);
   let sinPos = laneSinKernel(r, tail, r.eq(r));
   let cosPos = laneCosKernel(r, tail);
-  let evenRow = cosPos.neg().select(cosPos, nBit1);
-  let oddRow = sinPos.select(sinPos.neg(), nBit1);
+  let evenRow = (-cosPos).select(cosPos, nBit1);
+  let oddRow = sinPos.select(-sinPos, nBit1);
   let reduced = oddRow.select(evenRow, nOdd);
   let mut core = smallAns.select(reduced, small);
   core = (x - x).select(core, bad);
