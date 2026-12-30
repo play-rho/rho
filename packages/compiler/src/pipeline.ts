@@ -432,8 +432,8 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     dialect: "pre-insert",
     produces: ["constprop-counters"],
     // Constant propagation + GVN (the optimizer ADR's migration step 2,
-    // spec/internals/optimization-ir.md — the pipeline's only constprop
-    // since the flip): per function, lowerToOir -> foldAndGvn ->
+    // spec/internals/optimization-ir.md — the pipeline's only constprop):
+    // per function, lowerToOir -> foldAndGvn ->
     // legalizeOir, the legalized body spliced back in place of the
     // original; a function the conversion bails on (an unmodeled kind, a
     // control shape outside the construction, a lawful function-level
@@ -478,7 +478,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     dialect: "pre-insert",
     consumes: ["bounds-facts", "oir-facts"],
     // Bounds and range elision (the optimizer ADR's migration step 3 —
-    // the pipeline's only bounds pass since the flip). It runs before
+    // the pipeline's only bounds pass). It runs before
     // rc-insert, whose treatment of the renamed `*_unchecked` calls
     // (the borrowed variants) is why. The facts layer's one query
     // interface supplies every proof — the intervals, the induction
@@ -564,7 +564,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     rewritesControlFlow: true,
     dialect: "pre-insert",
     // The LCG recurrence rewrite (the optimizer ADR's migration step 6's
-    // first half — the pipeline's only LCG pass since the flip). The
+    // first half — the pipeline's only LCG pass). The
     // growth window's first rewrite, before the unswitch and the
     // vectorizer, which meet the rewritten spelling. Recognition on the
     // structured-SSA form (the recurrence chain reads off the header
@@ -604,7 +604,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     dialect: "pre-insert",
     requires: ["simd"],
     // Element-wise loop vectorization (the optimizer ADR's migration
-    // step 7 — the pipeline's only vectorizer since the flip). It rides
+    // step 7 — the pipeline's only vectorizer). It rides
     // the SIMD tier's own emitter machinery (the std/simd window calls
     // and v128 lane ops are ordinary IR to everything downstream), so it
     // runs only where the tier is on — an off-tier build is untouched,
@@ -709,7 +709,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     dialect: "post-insert",
     consumes: ["user-fn-names"],
     // Loop-invariant access hoisting (the optimizer ADR's migration step
-    // 4 — the pipeline's only hoist since the flip): the hoist's JUDGMENT
+    // 4 — the pipeline's only hoist): the hoist's JUDGMENT
     // on the structured-SSA form. It reads `borrowRecv`, so it sits after
     // rc-insert and before the balance verifier, which re-checks the
     // module including the hoists' two plain non-heap field loads per

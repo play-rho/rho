@@ -4,7 +4,7 @@
  * MIR body (spec/internals/optimization-ir.md, decision 4, step 5).
  *
  * The driver law is the hoist step's: THIS PASS IS THE PIPELINE'S
- * STRENGTH STEP — the only one since the flip. Every function the
+ * STRENGTH STEP — the only one. Every function the
  * substrate can model rides it; a function the conversion bails on falls
  * back to the MIR strength's own per-function treatment (`mirstrength.ts`)
  * — exactly one strength path touches any one function. The application stays on MIR for the reason the hoist step's

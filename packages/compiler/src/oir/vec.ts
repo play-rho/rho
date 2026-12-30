@@ -1,6 +1,6 @@
 /**
  * The element-wise loop vectorizer on the structured-SSA substrate —
- * the pipeline's only vectorizer since the flip
+ * the pipeline's only vectorizer
  * (spec/internals/optimization-ir.md, decision 4, step 7). This module is
  * the pass's LEGALITY half moved onto the declared analyses; the op
  * vocabulary and the emission shapes it spells are the shared vectorizer

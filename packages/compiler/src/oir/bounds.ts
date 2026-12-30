@@ -1,6 +1,6 @@
 /**
  * Bounds and range elision over the structured-SSA form — the
- * pipeline's only bounds step since the flip
+ * pipeline's only bounds step
  * (spec/internals/optimization-ir.md, decision 4, step 3). The range facts are the facts layer's (`facts.ts`), computed
  * once per function behind the one query interface; this pass CONSUMES
  * them — it never re-derives a callee summary, an alias answer or a

@@ -6,7 +6,7 @@
  *
  * The driver law is the hoist and strength steps': THIS PASS IS THE
  * PIPELINE'S UNROLL STEP (the counting-loop unroll and the LCG rewrite
- * beside it) — the only one since the flip. Every function the substrate
+ * beside it) — the only one. Every function the substrate
  * can model rides it; a function the conversion bails on falls back to
  * each MIR pass's own per-function treatment (`mirunroll.ts`,
  * `mirlcgunroll.ts`) — exactly one unroll path touches any one function. The application stays on MIR (the hoist
@@ -606,7 +606,7 @@ function planLoop(
       // HEADER_NEUTRAL set enumerates). Without the strip every borrow-
       // spelled get misses GET_BASES and the counting unroll refuses the
       // one loop shape it exists for (the tap/fir reductions: dead lever
-      // since the flip's spelling moved the suffix in).
+      // under the structural spelling's suffix).
       if (base.endsWith("_unchecked")) base = base.slice(0, -"_unchecked".length);
       if (base.endsWith("_b")) base = base.slice(0, -2);
       if (!GET_BASES.has(base)) {
