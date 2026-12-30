@@ -2818,6 +2818,14 @@
    "note": "the mono-trait-call shape is the cure's own judgment: the inline lands at parity with the direct spelling on V8; the wasmtime scalar-fallback band is stated in the record and held by the numerics pin's named bar"
   },
   {
+   "record": "taxes-cure3.json",
+   "kind": "ab-eras",
+   "harness": "lab/taxescure3-ab.mjs",
+   "engines": "rho on V8 (in-process; the whole build x state x arm grid interleaved in one process, min-of-11 calibrated rounds) and wasmtime 40 (the clocked protocol, the same grid rotated across spawns, min-of-2)",
+   "reason": "the parameter-bound tax's cure judged: the bounds pass's one-time loop prelude (oir/bounds.ts route B, lever boundsPreludeOpt) — the checked state (prelude off, the per-element checks stay) against the shipped state in one load window, on two grids: the scalar grid (features:[] both sides, the census's SIMD-off convention) where the prelude's own delta isolates from the vectorizer, and the simd grid where the vectorizer's standing per-receiver min-bound conjunct (vec.ts) carries the walk in both states (the reference record's own reading re-taken); the arms are the param-bounded walk, the hoisted-length control and the unchecked hatch",
+   "note": "the scalar tax reads 2.2809 V8 / 2.001 wasmtime checked and 1.0278 / 0.9892 cured — the prelude-cured param loop lands at parity with the length-bounded control on both engines (the param arm itself 9.92 -> 3.56 ms V8, 26.7 -> 7.9 ms wasmtime); the simd grid reads parity in both states (0.99-1.00 V8, 0.97-1.08 wasmtime), the standing conjunct the numerics pin already holds; the checksums are byte-identical across every build, state, arm and engine and equal the reference record's own param-bound lines; the unchecked hatch spelling reads above the renamed loop on the scalar build (5.2 V8 / 10.0 wasmtime) — the hatch is the explicit author-invariant spelling, not a floor the renamed shape must reach"
+  },
+  {
    "record": "threads-arms.json",
    "kind": "absolute",
    "harness": "lab/threads-arms/run.mjs",
