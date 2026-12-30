@@ -257,6 +257,50 @@ fn main() -> Result[i32, i32] {
   Ok(v)
 }
 `,
+  // The mixed two-receiver compound window (the merged tree's regex faces,
+  // the regex VM's route walker shape): one compound access with a product
+  // base the linear index algebra cannot carry — the compound prelude
+  // route — beside a plain one over ONE loop's frame, the plain receiver a
+  // struct's row. The compound chain priced every check's records off a
+  // base slot and read `baseSlot` off the plain check's undefined: the
+  // prelude spelled a `loadLocal` with no index word, and the re-walk the
+  // five loop passes run refused `read-undefined` — regex-log, logsum and
+  // parsing all bailed `read-undefined x1` per loop pass on the merged
+  // tip (15 bails, the census's vectorize split reading 32464/3). The cure
+  // refuses the across-receiver mix at the spec assembly — the plain
+  // receiver's check has no base to load, the two chain shapes are not
+  // priced together — and the mixed window keeps its checks whole,
+  // trap-exact. The pin holds the zero-decline law and, beside it, the
+  // conservative direction: the mixed loop's checks stay spelled (nothing
+  // renames), the run answers the oracle exactly.
+  "mixed-compound-window": `
+struct Box {
+  cell: Array[i32],
+}
+
+fn walk(mut box: Box, caps: Array[i32], pc: i32, nslots: i32) -> unit {
+  let base = pc * nslots;
+  let mut k = 0;
+  while k < nslots {
+    box.cell[k] = caps[base + k];
+    k += 1;
+  }
+}
+
+fn main() -> i32 {
+  let nslots = 4;
+  let mut caps: Array[i32] = Array.new(12, 0);
+  let mut i = 0;
+  while i < 12 { caps[i] = i; i += 1; }
+  let b: Box = Box { cell: Array.new(nslots, 0) };
+  walk(b, caps, 2, nslots);
+  let mut s = 0;
+  i = 0;
+  while i < nslots { s += b.cell[i]; i += 1; }
+  println(s);
+  0
+}
+`,
 };
 
 describe("the conversion census (the substrate's zero-decline law)", () => {
