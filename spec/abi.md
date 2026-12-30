@@ -1002,6 +1002,100 @@ NAMED at its position — an array's `[j]`, a tuple's `.j`, a table
 entry's `#N` with the key spelled `#N.key` before its value — so a
 wrong tree costs one `TypeError`, never a half-built table.
 
+**The view law.** The typed scalar arrays and the byte kinds have a
+zero-copy face under the manifest's per-export `[web.views]`
+configuration, and the face carries a lifetime law of its own — the
+copy law above stays the default and every rule here is the opt-in's.
+
+*The premise.* WebAssembly linear memory never moves: a region's
+address is stable for as long as its object lives, and no collector
+relocates it. A view is therefore always constructible while its
+region is alive, and a copy is never forced by memory motion — the
+only forced copies are shape-forced (`Array[bool]`, which has no
+JavaScript typed array to alias with, and the element-heap kinds the
+collection law keeps) or the parameter's own one copy in, which the
+in-direction rule below spells. Nothing in the view's lifetime reads
+a clock, a garbage collector's decision or any other nondeterminism:
+every event that ends a view is an explicit host- or module-side
+call, named in the law, and a program that makes the same calls sees
+the same views die at the same points.
+
+*The out face.* A view-mode result answers a typed array over the
+answer's payload region in linear memory — no copy out and no release
+at the call's end. The object stays HOST-OWNED (the registry the glue
+keeps is the steward of its one strong count) until `release(view)`,
+the one `rho_abi_free` the ordinary disposal walk serves; a second
+release refuses by name, and never calling it leaks the object into
+`__rho_live_objects`. The view reads validly until one of the named
+death events, and past any of them the region is simply no longer the
+host's:
+
+- **a growth** — the `ArrayBuffer` the view rode detaches
+  (`byteLength` reads 0; a detached view is refused by name at every
+  boundary that would use it, never read as empty and never read
+  wrong), and a view handed out after the call sits over the memory
+  current at that call's end;
+- **the release** — the region returns to the allocator and the next
+  same-class allocation takes it back, so a read past `release(view)`
+  names the new occupant's bytes (the recycling is observable by
+  design — it is the law's evidence, and the refusal at the second
+  release is its enforcement);
+- **a heap reset** — the reset frees the very memory every view
+  wraps, so the call refuses by name while any view is live;
+- **the instance's disposal** — the memory goes with the instance a
+  view wraps; a host holds the instance while any of its views lives.
+
+*The in face.* Host bytes and module bytes are two linear memories: a
+host `TypedArray` never aliases module memory, so a parameter pays
+one copy in — the allocation and the copy, the wasm model's floor for
+host-owned bytes — and the module owns the fresh object from the call
+on (the parameter law: the callee's frame releases it). The view
+configuration's explicit parameter keys — the `argN` entries a
+manifest spells in a table, never the blanket `true` form, whose
+parameters keep the copy law — open the window path beside that
+default: when a configured parameter receives one of THE MODULE'S OWN
+live views of the matching kind, the call passes the window itself —
+no allocation and no copy, the argument binding to the offset/length
+window the view already wraps. The window's lifetime is the call: the
+ownership TRANSFERS to the module at the boundary (the parameter law
+takes the object's one strong count; the glue drops its registry
+entry before the call, so a later `release(view)` on the transferred
+wrapper refuses by name), the host writes the round's bytes into the
+window before the call and reads nothing through that wrapper
+afterwards. An in-place kernel that hands the region back as a
+view-mode result returns the window — the steady-state loop writes
+the round's bytes into the view, calls, and receives the window as
+the answer, with no copy in either direction and no allocation after
+the first; a kernel that consumes its input (releasing the parameter
+without keeping the region alive) makes the window a one-call window,
+and the host recreates it per call at the copy path's cost — never
+unsound, only not free. The transfer is exact about what may pass:
+
+- the argument must be a live view THIS module handed out (the
+  registry answers it; a foreign instance's view, a copy, or a plain
+  host typed array takes the one-copy-in default);
+- the view's kind must equal the parameter's kind — a `Bytes` view at
+  an `Array[byte]` parameter, or a packed-array view at any parameter
+  (a packed region crosses out only, so no parameter kind ever
+  matches one), takes the copy default;
+- the same live view at two configured positions of one call
+  transfers at the first and copies at the second (deterministic,
+  left to right; the copy reads the still-live region, and the
+  transfer takes effect before the call);
+- a stale view — one a growth detached — is refused by the ordinary
+  detached probe before anything crosses.
+
+*A view passed as an extern door's parameter keeps the borrow law*:
+the calling rho code owns the object, the host reads the bytes for
+the call only, and the pointer dies with the call — the same
+three-word window a `Slice[T]` spells, which never itself crosses the
+export boundary (a slice is a borrowing view that never lives on the
+heap; the ABI carries single values and heap pointers, and the cure
+is exporting the array or flattening the bounds into scalar
+parameters). A worker-marked export carries no view mode at all: a
+view wraps the instance's memory, and the region crosses no
+postMessage.
+
 **The storage law** (the `array-ref` edges' module side): an
 `Array[S]` over a struct with unboxed inline storage — the lever that
 packs elements into the array's own buffer, one strided member group
