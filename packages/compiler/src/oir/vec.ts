@@ -56,11 +56,14 @@
  *   two distinct statically-known births never alias, everything else —
  *   parameters, call results, anything whose birth the walk cannot name
  *   — may alias, and a may-alias pair must state its distance or the
- *   loop stays scalar. A slice view and a plain receiver never alias
- *   while the view lives (the checker freezes the owner — the same fact
- *   the scalar slice elision bets on); two DISTINCT views in one body
- *   refuse (`alias` — different starts make same-index windows hit
- *   different absolute slots).
+ *   loop stays scalar. A slice view site's phase is its own start word:
+ *   a pair across two views (or across a view and a plain receiver)
+ *   states the start difference as its distance — one runtime alignment
+ *   conjunct the prelude reads off the view words — and never takes the
+ *   birth proof (two views of one array are distinct objects over
+ *   overlapping cells, so no birth chase may clear them); the per-view
+ *   range conjuncts (`i + step <= len(V)`, the view's own len word)
+ *   keep every executed window inside its own view.
  * - THE RANGE LAW emits, per widened receiver, one hoisted length read in
  *   the prelude and one `i + step <= len(Y)` conjunct in the main
  *   condition (an offset receiver's conjunct widens to
@@ -188,7 +191,8 @@ type SiteBase =
   | { kind: "exact" }
   | { kind: "const"; value: number }
   | { kind: "local"; value: OirValue; slot: number }
-  | { kind: "computed"; value: OirValue; key: string };
+  | { kind: "computed"; value: OirValue; key: string }
+  | { kind: "view"; value: OirValue; slot: number };
 
 /** Whether two site bases name the same window phase. */
 function sameBase(a: SiteBase, b: SiteBase): boolean {
@@ -196,6 +200,7 @@ function sameBase(a: SiteBase, b: SiteBase): boolean {
   if (a.kind === "const" && b.kind === "const") return a.value === b.value;
   if (a.kind === "local" && b.kind === "local") return a.value === b.value;
   if (a.kind === "computed" && b.kind === "computed") return a.key === b.key;
+  if (a.kind === "view" && b.kind === "view") return a.value === b.value;
   return true; // both exact
 }
 
@@ -1409,8 +1414,10 @@ function recognize(
   /** The slice sites' plumbing and the sites' index binops: marked
    * before the walk, skipped by it (the rewrite re-emits them). */
   const plumbing = new Set<OirInstr>();
-  const views = new Map<OirValue, number>(); // view value -> group slot
   const plainSites: MemSite[] = [];
+  /** The slice-window sites (the dependence pairs read them beside the
+   * plain sites — a view site's phase is its own start word). */
+  const sliceSites: MemSite[] = [];
 
   /** The window image plan of one scalar operand value: a planned
    * load/op, a constant splat, or an invariant scalar splat. */
@@ -1580,7 +1587,6 @@ function recognize(
     const plumbingInstrs = startDef !== undefined ? [recvDef, addrDef, startDef] : [recvDef, addrDef];
     if (record) {
       for (const p of plumbingInstrs) plumbing.add(p);
-      if (!views.has(view)) views.set(view, vSlot);
     }
     return { view, viewSlot: vSlot, plumbingInstrs };
   };
@@ -1675,6 +1681,11 @@ function recognize(
         // through the view's own words.
         const sliceHit = sliceSiteOf(s, true);
         if (sliceHit !== undefined) {
+          // The view phase: the window's absolute address rides the
+          // view's own start word (loop-stable, prelude-resolvable) —
+          // the dependence law's distance between two views is their
+          // start difference.
+          const viewBase: SiteBase = { kind: "view", value: sliceHit.view, slot: sliceHit.viewSlot };
           if (getFlavor !== undefined) {
             if (sawSet) {
               fail("alias"); // a get after a set refuses
@@ -1692,8 +1703,9 @@ function recognize(
               recvSlot: sliceHit.viewSlot,
               viewValue: sliceHit.view,
               viewSlot: sliceHit.viewSlot,
-              base: { kind: "exact" },
+              base: viewBase,
             });
+            sliceSites.push({ call: s, flavor: getFlavor, carrier: "array", recvValue: sliceHit.view, recvSlot: sliceHit.viewSlot, base: viewBase });
             return true;
           }
           sawSet = true;
@@ -1710,8 +1722,9 @@ function recognize(
             value,
             span: raw.span,
             carrier: carrierOf(raw),
-            base: { kind: "exact" },
+            base: viewBase,
           });
+          sliceSites.push({ call: s, flavor: setFlavor!, carrier: carrierOf(raw), recvValue: sliceHit.view, recvSlot: sliceHit.viewSlot, base: viewBase });
           return true;
         }
         // The plain memory site: receiver, index, flavor, carrier.
@@ -2059,10 +2072,6 @@ function recognize(
   // The byte reduction: the byte window's lanes are packed 4-byte groups
   // — chaining them onto the accumulator would reorder the elements.
   if (reduce !== undefined && flavor === "bytes") return fail("reassociation");
-  // The view-alias law: two DISTINCT views in one body can overlap with
-  // different starts; the same-index windows would hit different
-  // absolute slots. One view keeps the same-index law.
-  if (views.size > 1) return fail("alias");
 
   const step = flavor === "bytes" ? 16 : flavor === "f64" || flavor === "i64" ? 2 : 4;
 
@@ -2071,17 +2080,26 @@ function recognize(
   //    the same value and whose receivers are not proven distinct.
   //    Constant pairs fold: a provably misaligned pair refuses, a
   //    provably aligned pair needs no guard. Runtime pairs take one
-  //    conjunct `(w - r) mod step == 0` in the main condition.
+  //    conjunct `(w - r) mod step == 0` in the main condition. A view
+  //    site's phase is its own start word, so a pair across two views
+  //    (or across a view and a plain receiver) states the start
+  //    difference as its distance — never proven distinct by births
+  //    (two views of one array are distinct objects over overlapping
+  //    cells), always stated.
   const align: OirVecPlan["align"] = [];
   if (!sawFixSite) {
-    const writeSites = plainSites.filter((st) => flavorOfSet(st.call.raw as Extract<IrInstr, { k: "call" }>) !== undefined);
-    const readSites = plainSites.filter((st) => flavorOfGet(st.call.raw as Extract<IrInstr, { k: "call" }>) !== undefined);
+    const allSites = [...plainSites, ...sliceSites];
+    const writeSites = allSites.filter((st) => flavorOfSet(st.call.raw as Extract<IrInstr, { k: "call" }>) !== undefined);
+    const readSites = allSites.filter((st) => flavorOfGet(st.call.raw as Extract<IrInstr, { k: "call" }>) !== undefined);
     const constValueOf = (b: SiteBase): number | undefined => (b.kind === "const" ? b.value : b.kind === "exact" ? 0 : undefined);
     const pairs: { w: SiteBase; r: SiteBase }[] = [];
     const seen = new Set<string>();
     const consider = (w: SiteBase, r: SiteBase, wRecv: OirValue, rRecv: OirValue): string | undefined => {
       if (sameBase(w, r)) return undefined;
-      if (noAlias(wRecv, rRecv, ctx)) return undefined; // proven distinct: no dependence
+      // A view base may overlap any other receiver's cells whatever the
+      // births say (two views of one array are distinct objects): the
+      // distance path states the pair.
+      if (w.kind !== "view" && r.kind !== "view" && noAlias(wRecv, rRecv, ctx)) return undefined; // proven distinct: no dependence
       const wv = constValueOf(w);
       const rv = constValueOf(r);
       if (wv !== undefined && rv !== undefined) {
@@ -2163,6 +2181,7 @@ function recognize(
     }
     for (const pair of pairs) {
       const { recv, base } = pair;
+      if (base.kind === "view") continue; // unreachable: the pair lists skip the slice sites
       const info = recvInfo.get(recv)!;
       // X's own proof — `end == len(X)` at loop entry — covers only its
       // exact-index windows; an offset site on the bound's own receiver
@@ -2449,13 +2468,27 @@ function emitRewrite(fn: IrFunc, plan: OirVecPlan): IrInstr[] {
   //    main condition below. Aligned phases replay the scalar's element
   //    chain exactly (aliased receivers included); a misaligned pair
   //    fails the conjunct at the first iteration and the main loop
-  //    leaves the whole trip to the tail.
+  //    leaves the whole trip to the tail. Each base side resolves to its
+  //    phase constant: a hoisted base local's slot load, the computed
+  //    chain's materialized temp, or — THE VIEW PHASE — the view's own
+  //    start word (a member read of the view the loop entry holds; the
+  //    word is loop-stable, so the prelude read is the scalar's own).
   let alignCond: number | undefined;
   if (align.length > 0) {
     const maskT = newLocal("$vec.al", "i32");
     prelude.push({ k: "const", dst: maskT, wasm: "i32", value: step - 1 });
     const zeroT = newLocal("$vec.al", "i32");
     prelude.push({ k: "const", dst: zeroT, wasm: "i32", value: 0 });
+    const phaseOf = (b: SiteBase): { k: "const"; value: number } | { k: "temp"; slot: number } => {
+      if (b.kind === "const") return { k: "const", value: b.value };
+      if (b.kind === "exact") return { k: "const", value: 0 };
+      if (b.kind === "view") {
+        const t = newLocal("$vec.v", "i32");
+        prelude.push({ k: "groupGet", dst: t, src: b.slot, member: 1, wasm: "i32" });
+        return { k: "temp", slot: t };
+      }
+      return { k: "temp", slot: baseSlotOf(b) };
+    };
     for (const pair of align) {
       const loadOf = (slot: number): number => {
         const t = newLocal("$vec.b", "i32");
@@ -2467,26 +2500,15 @@ function emitRewrite(fn: IrFunc, plan: OirVecPlan): IrInstr[] {
         prelude.push({ k: "const", dst: t, wasm: "i32", value: v });
         return t;
       };
-      let dT: number;
-      if (pair.w.kind === "local" || pair.w.kind === "computed") {
-        const wT = loadOf(baseSlotOf(pair.w));
-        if (pair.r.kind === "local" || pair.r.kind === "computed") {
-          const rT = loadOf(baseSlotOf(pair.r));
-          dT = newLocal("$vec.al2", "i32");
-          prelude.push({ k: "binop", dst: dT, op: "sub", wasm: "i32", lhs: wT, rhs: rT });
-        } else {
-          const cT = constOf(pair.r.kind === "const" ? pair.r.value : 0);
-          dT = newLocal("$vec.al2", "i32");
-          prelude.push({ k: "binop", dst: dT, op: "sub", wasm: "i32", lhs: wT, rhs: cT });
-        }
-      } else if (pair.r.kind === "local" || pair.r.kind === "computed") {
-        const rT = loadOf(baseSlotOf(pair.r));
-        const cT = constOf(pair.w.kind === "const" ? pair.w.value : 0);
-        dT = newLocal("$vec.al2", "i32");
-        prelude.push({ k: "binop", dst: dT, op: "sub", wasm: "i32", lhs: rT, rhs: cT });
-      } else {
+      const wP = phaseOf(pair.w);
+      const rP = phaseOf(pair.r);
+      if (wP.k === "const" && rP.k === "const") {
         continue; // both sides fold to constants: statically checked at plan time
       }
+      const wT = wP.k === "const" ? constOf(wP.value) : loadOf(wP.slot);
+      const rT = rP.k === "const" ? constOf(rP.value) : loadOf(rP.slot);
+      const dT = newLocal("$vec.al2", "i32");
+      prelude.push({ k: "binop", dst: dT, op: "sub", wasm: "i32", lhs: wT, rhs: rT });
       const mT = newLocal("$vec.al3", "i32");
       prelude.push({ k: "binop", dst: mT, op: "and", wasm: "i32", lhs: dT, rhs: maskT });
       const eT = newLocal("$vec.al4", "i32");
@@ -2555,11 +2577,16 @@ function emitRewrite(fn: IrFunc, plan: OirVecPlan): IrInstr[] {
       return [rT, iT];
     }
     const bT = newLocal("$vec.b", "i32");
-    body.push(
+    // A view base never reaches here (a view site spells its own
+    // addressing through the view words); the last branch is the type's
+    // exhaustiveness arm, and its zero const never executes.
+    const baseInstr: IrInstr =
       base.kind === "local" || base.kind === "computed"
         ? { k: "loadLocal", dst: bT, src: baseSlotOf(base), wasm: "i32" }
-        : { k: "const", dst: bT, wasm: "i32", value: base.value },
-    );
+        : base.kind === "const"
+          ? { k: "const", dst: bT, wasm: "i32", value: base.value }
+          : { k: "const", dst: bT, wasm: "i32", value: 0 };
+    body.push(baseInstr);
     const iT = newLocal("$vec.i", "i32");
     body.push({ k: "loadLocal", dst: iT, src: kSlot, wasm: "i32" });
     const aT = newLocal("$vec.a", "i32");
