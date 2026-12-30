@@ -1,6 +1,12 @@
-/// math — floating-point functions, written in rho with NO wasm
-/// intrinsics: only f64 +, -, *, /, comparisons, and the integer/float
-/// casts.
+/// math — floating-point functions, written in rho with no soft-float
+/// emulation of what the ISA provides: the arithmetic rides f64 +, -, *,
+/// /, comparisons and the integer/float casts, and `sqrt` rides the ISA's
+/// own correctly rounded f64.sqrt (the one float function of the classic
+/// set the wasm instruction set carries; the retired software walk
+/// answered identical bits at three orders of magnitude more cost on the
+/// kernel census's transcendental rows). Every other function of the
+/// classic set (exp, ln, sin, ...) has no wasm instruction, so its port
+/// stays the pure-rho algorithm.
 ///
 /// THE TWO HALVES. The float functions below are the classic msun/fdlibm
 /// ports (the bulk of this file). Alongside them the unit
@@ -36,8 +42,9 @@
 ///   the unit's own ln on an EXACT two-part sum (the Knuth remainder of
 ///   1 + x rides alongside, so no bit of a small x is lost); cbrt seeds a
 ///   Newton iteration from a fitted cubic and closes with one exact
-///   Markstein-style residual (the same twoProduct sqrt uses); hypot
-///   scales by an exact power of two, squares, and calls sqrt; erf and
+///   Markstein-style residual (twoProduct keeps the residual exact); hypot
+///   answers the direct `sqrt(a*a + b*b)` inside its power-of-two band and
+///   the exact power-of-two scaled walk outside it; erf and
 ///   sigmoid are this module's own algorithms (erf: three polynomial
 ///   branches whose coefficients the reference generator fitted and
 ///   verified; sigmoid: the exp composition on the branch that keeps
@@ -45,11 +52,10 @@
 ///   below and enforced against the committed reference tables under
 ///   tests/fixtures/mathsimd (arbitrary-precision decimal evaluator
 ///   outside the tree; the suite verifies the hashes, never regenerates).
-/// - sqrt is Newton's iteration to a fixed point plus one Markstein
-///   correction with an EXACT residual (Dekker two-product), which is the
-///   correctly rounded result; inputs near the overflow boundary are
-///   scaled, and the correction is skipped where r*r would be subnormal
-///   (both cases are handled explicitly).
+/// - sqrt rides the ISA's own correctly rounded f64.sqrt (one wasm
+///   instruction whose rounding the wasm spec pins on every engine); the
+///   retired software walk (Newton to a fixed point plus one Markstein
+///   correction with an EXACT residual) answered the same bits.
 /// - pow(x, y) follows IEEE 754's special-case table, then uses exact
 ///   binary exponentiation for integer y, and exp(y * ln(x)) otherwise —
 ///   the composite path's error grows with |y * ln(x)| (one rounding of
@@ -60,10 +66,11 @@
 ///
 /// VALIDATED DOMAIN (stated honestly, enforced over seeded grids against
 /// the host libm with an ulp metric):
-/// - sqrt: correctly rounded. Newton + Markstein is proven correctly rounded
-///   with an exact residual, and the grid confirms it (63 of 64 grid points
-///   bit-identical to the host, one 1-ulp case), across subnormals through
-///   1.7976931348623157e308 (scaled internally near the overflow boundary).
+/// - sqrt: correctly rounded — the ISA's f64.sqrt itself, whose rounding
+///   the wasm spec pins on every engine; the retired software walk's grid
+///   (63 of 64 grid points bit-identical to the host, one 1-ulp case,
+///   subnormals through 1.7976931348623157e308) rode the same algorithm
+///   class and the tables still pin the answer bits.
 /// - exp, ln, log2: BIT-IDENTICAL to the host libm on the tested grids
 ///   (60/60 points each) - the classic algorithms and the host's agree here.
 /// - log10: within 1 ulp everywhere on the tested grid (45/60 bit-exact;
@@ -337,177 +344,26 @@ fn twoProduct(a: f64, b: f64) -> (f64, f64) {
   (p, err)
 }
 
-/// sqrt(x) with IEEE special cases. Newton's iteration is run to a fixed
-/// point (each pass halves the relative error; a fixed point is within one
-/// ulp), then ONE Markstein correction with the exact residual r*r - x
-/// (from twoProduct) divided by 2r yields the correctly rounded result.
-///
-/// # Example
-///
-/// Prints `1.4142135623730951` — correctly rounded.
-// The exact-neighbor finish: r is a Newton fixed point within one ulp of
-// the root; decide between r and its neighbor toward the root by their
-// EXACT residuals (twoProduct keeps c*c - x exact on both sides), an
-// exact tie rounding to even. Returns (answer, the answer's residual,
-// whether the decision tied).
-fn sqrtFinish(x: f64, r: f64) -> (f64, f64, bool) {
-  let sq = twoProduct(r, r);
-  let resid = sq.0 - x + sq.1;
-  if resid == 0.0 {
-    return (r, 0.0, false);
-  }
-  // The neighbor's step: the binade's own spacing, except below an exact
-  // power of two, where the ulp is the LOWER binade's spacing — half the
-  // step the binade's own exponent names (the DBL_MAX/4 row sits exactly
-  // there: its root is 2^511 minus a hair, and a plain 2^459 step would
-  // jump straight over the true neighbor 2^511-2^458).
-  let e = ilogbAbs(r);
-  let step = if resid > 0.0 {
-    let down = if r == pow2(e) {
-      pow2(e - 53)
-    } else {
-      pow2(e - 52)
-    };
-    r - down
-  } else {
-    r + pow2(e - 52)
-  };
-  let sq2 = twoProduct(step, step);
-  let resid2 = sq2.0 - x + sq2.1;
-  let mag = if resid < 0.0 {
-    0.0 - resid
-  } else {
-    resid
-  };
-  let mag2 = if resid2 < 0.0 {
-    0.0 - resid2
-  } else {
-    resid2
-  };
-  if mag2 < mag {
-    return (step, resid2, false);
-  }
-  if mag2 > mag {
-    return (r, resid, false);
-  }
-  if loBits(step) & 1 == 0 {
-    return (step, resid2, true);
-  }
-  (r, resid, true)
-}
-
-/// sqrt(x) with IEEE special cases. Newton's iteration is run to a fixed
-/// point (each pass halves the relative error; a fixed point is within one
-/// ulp), then the exact-neighbor finish: twoProduct keeps r*r - x exact on
-/// both candidates and the smaller residual wins, ties to even — the
-/// correctly rounded answer by construction, which is what the lane arm's
-/// f64x2.sqrt instruction answers bit for bit.
+/// sqrt(x), the IEEE 754 square root: the ISA's own correctly rounded
+/// operation, spelled through the builtin method surface (`f64.sqrt`, one
+/// wasm instruction whose rounding the wasm spec pins on every engine).
+/// The special cases are the standard's: sqrt(±0) = ±0 with the sign
+/// preserved, sqrt(negative) = NaN, sqrt(+inf) = +inf, sqrt(NaN) = NaN.
+/// The retired software walk (Newton to a fixed point, then an
+/// exact-neighbor twoProduct finish deciding between the last two
+/// candidates by their exact residuals, ties to even) answered these same
+/// bits — correctly rounded is correctly rounded, which is what let the
+/// lane arm's f64x2.sqrt instruction stand beside it bit for bit — but
+/// cost the kernel census's transcendental rows three orders of magnitude
+/// per element (the kernels-vector-f64/f32 sqrt rows in
+/// lab/results/perf-census.json), so the walk retired and the function
+/// rides the instruction.
 ///
 /// # Example
 ///
 /// Prints `1.4142135623730951` — correctly rounded.
 pub fn sqrt(x: f64) -> f64 {
-  if x != x {
-    return x;
-  }
-  if x == 1.0 / 0.0 {
-    return x;
-  }
-  if x < 0.0 {
-    return 0.0 / 0.0;
-  }
-  if x == 0.0 {
-    // Preserve the sign of zero: sqrt(-0.0) is -0.0.
-    if isNegZero(x) {
-      return -0.0;
-    }
-    return 0.0;
-  }
-  if x == 1.0 {
-    return 1.0;
-  }
-  // Subnormal x: the finish's residual r*r - x underflows below the min
-  // normal, so its exact comparison would run on zeros — scale x UP by
-  // 2^108 (exact: a subnormal's significand survives into the normal
-  // range), walk, and scale the answer back by 2^-54 (both exact powers
-  // of two, and sqrt(2^108) = 2^54, so the walk's answer is the
-  // correctly rounded root of the original).
-  if x < 2.2250738585072014e-308 {
-    let xs = x * pow2(108);
-    let ei = ilogbAbs(xs);
-    let mut ri = pow2(ei / 2);
-    let mut passes = 0;
-    let mut prev = 0.0;
-    while ri != prev && passes < 8 {
-      prev = ri;
-      ri = (ri + xs / ri) * 0.5;
-      passes += 1;
-    }
-    let done = sqrtFinish(xs, ri);
-    return done.0 * pow2(-54);
-  }
-  // Near the top of the range the residual r*r - x would overflow (r*r
-  // rounds to inf past ~1.3e154): run the whole walk on x/4 (an exact
-  // scaling), then scale the DECISION back. The outer candidates are the
-  // doubled inner pair and every outer residual is exactly 4x its inner
-  // twin, so the comparison carries untouched; the one case the doubling
-  // changes is the even tie — a bit shift moves the significand's low
-  // bit — so a tie re-decides at the OUTER scale between the two doubled
-  // candidates (whose residual magnitudes stay equal).
-  if x > 4.494232837157965e307 {
-    let xs = x * 0.25;
-    let ei = ilogbAbs(xs);
-    let mut ri = pow2(ei / 2);
-    let mut passes = 0;
-    let mut prev = 0.0;
-    while ri != prev && passes < 8 {
-      prev = ri;
-      ri = (ri + xs / ri) * 0.5;
-      passes += 1;
-    }
-    let done = sqrtFinish(xs, ri);
-    let c = done.0 * 2.0;
-    if !done.2 {
-      return c;
-    }
-    let eo = ilogbAbs(c);
-    let other = if done.1 > 0.0 {
-      let t = c - pow2(eo - 52);
-      if t == c {
-        c - pow2(eo - 53)
-      } else {
-        t
-      }
-    } else {
-      c + pow2(eo - 52)
-    };
-    if loBits(other) & 1 == 0 {
-      return other;
-    }
-    return c;
-  }
-  let e = ilogbAbs(x);
-  let mut r = pow2(e / 2);
-  // Newton to a fixed point (at most 8 passes; converges in ~6). prev
-  // starts at 0.0 so the first comparison always enters the loop (r - 1.0
-  // would equal r for huge r and skip the iteration entirely).
-  let mut passes = 0;
-  let mut prev = 0.0;
-  while r != prev && passes < 8 {
-    prev = r;
-    r = (r + x / r) * 0.5;
-    passes += 1;
-  }
-  // The exact-neighbor correction runs on every normal x: a subnormal
-  // product would quantize twoProduct's parts (the residual loses its
-  // exactness below the subnormal boundary), so there the Newton fixed
-  // point stands alone — verified correctly rounded on the subnormal grid
-  // and the committed tables.
-  if x >= 2.2250738585072014e-308 {
-    let done = sqrtFinish(x, r);
-    return done.0;
-  }
-  r
+  return x.sqrt();
 }
 
 // ----------------------------------------------------------------- exp --
@@ -1664,8 +1520,8 @@ pub fn log1p(x: f64) -> f64 {
 /// cbrt(±inf) = ±inf, cbrt(-x) = -cbrt(x). The argument reduces exactly by
 /// 2^(3q) (an exact power-of-two division) to m in [1, 4), a fitted cubic
 /// seeds Newton's iteration (y = (2y + m/y^2)/3, four fixed passes), and
-/// one Markstein-style correction with the EXACT residual y^3 - m (the
-/// same twoProduct sqrt uses) lands the double. The result scales back by
+/// one Markstein-style correction with the EXACT residual y^3 - m
+/// (twoProduct keeps it exact) lands the double. The result scales back by
 /// 2^q — exact, single rounding even into the subnormal range, though
 /// cbrt of a subnormal is itself normal (2^-358 and up). Validated bound:
 /// correctly rounded — 0 ulps on the committed table — and generator
@@ -1725,13 +1581,21 @@ pub fn cbrt(x: f64) -> f64 {
 // ------------------------------------------------------------- hypot --
 
 /// sqrt(a^2 + b^2) without overflow or underflow anywhere on finite
-/// inputs: both operands scale by an exact power of two (2^e with e the
-/// binary exponent of the larger magnitude), the squares and the sum run
-/// inside [1, 8), and sqrt scales back — the final multiply is exact,
-/// single rounding even into the subnormal range. hypot(±inf, anything)
-/// = +inf (the IEEE table's own answer even against a NaN), hypot(x, NaN)
-/// = NaN, hypot(±0, ±0) = +0. Validated bound: within 1 ulp of the
-/// correctly rounded reference on the committed table.
+/// inputs: inside the direct band (both magnitudes in [2^-511, 2^511],
+/// a zero smaller side carrying the larger's own bound) the plain
+/// `sqrt(a*a + b*b)` answers, outside it both operands scale by an exact
+/// power of two (2^e with e the binary exponent of the larger
+/// magnitude), the squares and the sum run inside [1, 8), and sqrt
+/// scales back — the final multiply is exact, single rounding even into
+/// the subnormal range. The band's spelling answers the scaled walk's
+/// bits: there every square and the sum stay normal in both forms, so
+/// scaling by an exact power of two commutes with each rounding and the
+/// two forms compute the same real sum up to that exact scaling — and
+/// the plain form carries the kernel census's magnitude row (2161x over
+/// the JS twin before the cure). hypot(±inf, anything) = +inf (the IEEE
+/// table's own answer even against a NaN), hypot(x, NaN) = NaN,
+/// hypot(±0, ±0) = +0. Validated bound: within 1 ulp of the correctly
+/// rounded reference on the committed table.
 ///
 /// # Example
 ///
@@ -1765,6 +1629,17 @@ pub fn hypot(a: f64, b: f64) -> f64 {
   }
   if ax == 0.0 {
     return 0.0;
+  }
+  // The direct band: 2^511 and 2^-511, the widest power-of-two edges
+  // whose squares stay in the normal range. Below the smaller edge the
+  // plain square goes subnormal (or underflows) while the scaled walk's
+  // square stays exact, so the spellings can round differently and the
+  // scaled walk stands; above the larger edge the plain square overflows
+  // where the walk survives. The smaller side being exactly zero is
+  // exact in both forms once the larger side is in range.
+  if ax <= 6.703903964971299e+153 &&
+    (bx >= 1.4916681462400413e-154 || bx == 0.0 && ax >= 1.4916681462400413e-154) {
+    return sqrt(ax * ax + bx * bx);
   }
   let e = ilogbAbs(ax);
   let sca = pow2(e);

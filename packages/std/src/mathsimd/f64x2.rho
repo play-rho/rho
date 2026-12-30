@@ -1139,9 +1139,20 @@ fn laneTwoProduct(a: F64x2, b: F64x2) -> (F64x2, F64x2) {
   (p, err)
 }
 
-/// Per-lane hypot — the scalar hypot: the exact power-of-two scaling,
-/// the squares in [1, 8), the correctly rounded sqrt, the exact scale
-/// back.
+/// Per-lane hypot — the scalar hypot: the direct band (both magnitudes in
+/// [2^-511, 2^511], a zero smaller side carrying the larger's own bound)
+/// answers `(big*big + lit*lit).sqrt()`, outside it the exact
+/// power-of-two scaling, the squares in [1, 8), the correctly rounded
+/// sqrt, the exact scale back. The band's form answers the scaled walk's
+/// bits lane for lane (every square and the sum stay normal in both
+/// spellings there, so the exact power-of-two scaling commutes with each
+/// rounding), the same law std/math's hypot carries; the committed
+/// mathsimd tables pin the two arms bit for bit across the sweep that
+/// rides both. A batch with BOTH lanes in band takes the direct form
+/// wholesale — the branch is uniform over the window, never
+/// data-dependent within a lane, and a mixed or special-valued batch
+/// (a NaN or infinite lane never compares in band) takes the full scaled
+/// walk whose mask selects stand unchanged.
 #[cfg(simd)]
 pub fn hypotF64x2(a: F64x2, b: F64x2) -> F64x2 {
   let nanA = a.ne(a);
@@ -1154,6 +1165,12 @@ pub fn hypotF64x2(a: F64x2, b: F64x2) -> F64x2 {
   let big = bx0.select(ax0, swap);
   let lit = ax0.select(bx0, swap);
   let bothZero = big.eq(F64x2.splat(0.0));
+  let inLo = lit.ge(F64x2.splat(1.4916681462400413e-154));
+  let zeroLo = maskAnd(lit.eq(F64x2.splat(0.0)), big.ge(F64x2.splat(1.4916681462400413e-154)));
+  let inBand = maskAnd(big.le(F64x2.splat(6.703903964971299e+153)), maskOr(inLo, zeroLo));
+  if inBand.lane(0).toBits() != 0 && inBand.lane(1).toBits() != 0 {
+    return (big * big + lit * lit).sqrt();
+  }
   let e = laneIlogbAbs(big);
   let sca = lanePow2(e);
   let ax1 = big / sca;
