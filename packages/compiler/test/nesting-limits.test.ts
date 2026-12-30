@@ -92,10 +92,41 @@ describe("parser limits and edges", () => {
     assert.equal(last.message, "too many diagnostics; stopped reporting after 100");
   });
 
+  it("the truncation note fires at the exact boundary: 100 reports ride bare, the 101st earns the note", () => {
+    // One unknown identifier per line, one diagnostic each, no recovery
+    // noise — so the diagnostic count IS the unknown count. Exactly at the
+    // cap every report lands and no note exists; one more unknown and the
+    // note rides at span [0,0) with the list held at 100 + note.
+    const sourceWith = (n: number): string =>
+      `fn main() -> i32 {\n${Array.from({ length: n }, (_, i) => `  let u${i} = zz${i};`).join("\n")}\n  return 0;\n}\n`;
+    const atCap = check(sourceWith(100));
+    assert.equal(atCap.diagnostics.length, 100, JSON.stringify(atCap.diagnostics.length));
+    assert.ok(!atCap.diagnostics.some((d) => d.code === "E0008"), "exactly at the cap nothing truncates");
+    const onePast = check(sourceWith(101).replace("return 0;", "return zzExtra;"));
+    assert.equal(onePast.diagnostics.length, 101, "the cap holds the list at 100 + the note");
+    const note = onePast.diagnostics[onePast.diagnostics.length - 1]!;
+    assert.equal(note.code, "E0008");
+    assert.equal(note.message, "too many diagnostics; stopped reporting after 100");
+    assert.deepEqual([note.start, note.end], [0, 0]);
+  });
+
   it("the empty program parses and checks clean (edge: empty)", () => {
     const result = check("");
     assert.deepEqual(result.diagnostics, [], "an empty file is a valid module");
     assert.equal(result.module.items.length, 0);
+  });
+
+  it("the empty and comment-only programs ship a valid module through the full pipeline", async () => {
+    // check() passing is the parser's view; the emitter's own edge is that
+    // a module with zero items still emits: a real (trivial) wasm, an RC
+    // balance that verifies, and no functions to fail.
+    for (const src of ["", "// only comment\n", "   \n\t\n"]) {
+      const result = compile(src);
+      assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+      assert.ok(result.wasm !== undefined && result.wasm.length > 0, "the empty module still emits bytes");
+      assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+      assert.equal(result.ir!.funcs.length, 0);
+    }
   });
 
   it("a lone closing brace at top level refuses with the item diagnostic (negative)", () => {

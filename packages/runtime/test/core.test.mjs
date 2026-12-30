@@ -43,9 +43,12 @@ describe("the core instance API", () => {
   it("the shipped core module's export surface is exactly the recorded set", async () => {
     // The census: every export the shipped core.wasm declares, by name and
     // kind, held to the recorded list in fixtures/core-exports.json — the
-    // compiled modules import these primitives by name, so a provider
-    // build that grows one (or drops one) must re-record the fixture in
-    // the same commit, and a build whose surface drifted refuses here.
+    // compiled modules import these primitives by name, so the record must
+    // be the shipped bytes' own surface. The runtime build derives the
+    // fixture from the module it writes, so a provider build that grows a
+    // helper (or drops one) lands the new record in the same commit, and
+    // this pin reds exactly when the shipped asset and its committed
+    // record disagree — a stale dist, a half-shipped surface change.
     // The loader's own accessor subset stays pinned beside it: memory,
     // the four globals, and the two __rho_core_* functions the tests and
     // the glue read directly.

@@ -267,6 +267,26 @@ describe("#[export]: the compiled surface reads back", () => {
     assert.ok(!dts.text.includes("hidden"), "explicit mode keeps the unannotated pub fn off the boundary");
   });
 
+  it("a doubled #[export] composes to exactly one export, not two", () => {
+    // The attribute run accepts the same mark twice (no diagnostic names a
+    // duplicate), and the composed boundary names the function once — the
+    // second mark is the first mark, so the export section carries one row.
+    const wasm = compileLib(
+      [
+        "#[export]",
+        "#[export]",
+        "pub fn twice() -> i32 { 2 }",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"),
+      "dbl",
+    );
+    const abi = readRhoAbi(wasm.slice());
+    assert.ok(abi !== undefined, "ABI section read back");
+    const rows = abi!.exports.filter((e) => e.name === "twice");
+    assert.equal(rows.length, 1, `exactly one 'twice' row: ${JSON.stringify(abi!.exports.map((e) => e.name))}`);
+  });
+
   it("the default mode without #[export] keeps today's rule: the root file's pub fns", () => {
     const wasm = compileLib(
       "pub fn visible() -> i32 { 1 }\nfn main() -> i32 { 0 }\n",

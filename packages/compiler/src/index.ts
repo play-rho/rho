@@ -490,7 +490,6 @@ function pipelineSwitchesOf(opts: ProjectOptions | undefined): PipelineOverrides
   pick(opts.tailCallOpt, "tailCallOpt");
   pick(opts.borrowSandwichOpt, "borrowSandwichOpt");
   pick(opts.elementGetBorrowOpt, "elementGetBorrowOpt");
-  pick(opts.boundsCompoundOpt, "boundsCompoundOpt");
   pick(opts.boundsPreludeOpt, "boundsPreludeOpt");
   pick(opts.readOnlyCallOpt, "readOnlyCallOpt");
   pick(opts.readOnlyParamsOpt, "readOnlyParamsOpt");
