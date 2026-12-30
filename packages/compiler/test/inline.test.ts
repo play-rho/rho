@@ -284,6 +284,95 @@ describe("inline: the budget law", () => {
   });
 });
 
+/** The entry-frozen eligibility: the body budget measures the pass-entry
+ * body, so the fixpoint's own cascade (a wrapper splicing into its callee)
+ * never un-admits a callee whose entry measured inside the gate. */
+describe("inline: the entry-frozen eligibility", () => {
+  it("a core callee the cascade grows past the gate still splices into the caller's loop", async () => {
+    // The measured shape that forced the law (the ndarray census driver):
+    // `core` enters within the budget, but iteration 1 splices `mix`'s
+    // sites into it — the re-measure would read it over the gate in
+    // iteration 2 and refuse the very splice into main the entry budget
+    // admitted, leaving the core call the chain exists to answer. The
+    // grown body stays bounded by the site-time gates (the caller's
+    // doubling cap, the global instruction budget, the locals ceiling),
+    // and the over-budget `big` helper inside core keeps its calls: the
+    // gate moves WHO is admitted (entry sizes), never the site-time cost
+    // accounting.
+    const source = `
+      fn mix(x: i32) -> i32 {
+        let a = x * 3;
+        let b = a + x;
+        let c = b - a / 2;
+        let d = c ^ (x + 5);
+        let e = d + c - b;
+        let f = e * 2 - d;
+        return f + e - c;
+      }
+      fn core(a: i32, b: i32) -> i32 {
+        let t = mix(a) + mix(b);
+        let u = t * 2 - a + mix(a + b);
+        let v = u ^ (b + 7) + mix(u - 1) + mix(t + 2);
+        return v + t - u;
+      }
+      fn wrap(a: i32, b: i32) -> i32 {
+        let p = core(a, b);
+        let q = p * 3 - a;
+        return q + p - b;
+      }
+      fn main() -> i32 {
+        let mut acc = 0;
+        let mut i = 0;
+        while i < 5 {
+          acc += wrap(i, 7);
+          i += 1;
+        }
+        acc
+      }
+    `;
+    const lowered = lowerOf(source);
+    const core = fnByName(lowered, "core");
+    const wrap = fnByName(lowered, "wrap");
+    // The preconditions: both chain callees measure within the gate at
+    // pass entry, and core's own body carries enough `mix` sites that
+    // their splices grow it past the gate mid-fixpoint (the measured
+    // cascade: the mapped mix bodies sum far over the gate).
+    const coreEntry = instrCount(core.body);
+    assert.ok(coreEntry <= INLINE_BODY_BUDGET, `the precondition: core enters within the gate (got ${coreEntry})`);
+    assert.ok(instrCount(wrap.body) <= INLINE_BODY_BUDGET, "the precondition: wrap enters within the gate");
+    assert.ok(callsTo(core, "mix") >= 4, "the precondition: core carries the cascade's food");
+    const ir = drive(source, ["inline"]);
+    const main = fnByName(ir, "main");
+    assert.equal(callsTo(main, "wrap"), 0, "the wrapper spliced into main's loop");
+    assert.equal(callsTo(main, "core"), 0, "the core call the entry budget admitted landed with it");
+    assert.equal(callsTo(main, "mix"), 0, "the helper's sites folded inside the spliced core");
+    const { value, live } = await runMain(source);
+    // The same sum, computed beside the pass: mix and core spelled out.
+    const mix = (x: number): number => {
+      const a = x * 3;
+      const b = a + x;
+      const c = b - Math.trunc(a / 2);
+      const d = (c ^ (x + 5)) | 0;
+      const e = d + c - b;
+      const f = e * 2 - d;
+      return f + e - c;
+    };
+    let expected = 0;
+    for (let i = 0; i < 5; i++) {
+      const t = mix(i) + mix(7);
+      const u = t * 2 - i + mix(i + 7);
+      // rho's `^` binds looser than `+` (the precedence probe named it):
+      // the source line groups as u ^ ((b + 7) + mix(u - 1) + mix(t + 2)).
+      const v = (u ^ ((7 + 7 + mix(u - 1) + mix(t + 2)) | 0)) | 0;
+      const core = v + t - u;
+      // wrap's own layer on core's answer: q = p * 3 - a; q + p - b.
+      expected += 4 * core - i - 7;
+    }
+    assert.equal(Number(value), expected, "the folded chain computes the wrapped sum");
+    assert.equal(live, 0);
+  });
+});
+
 /** The refusals: every declared reason the source can reach. */
 describe("inline: the refusals", () => {
   it("a self-recursive callee keeps its calls and the program runs", async () => {
