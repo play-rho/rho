@@ -1,0 +1,7 @@
+[package]
+name = "interweave-isolate"
+version = "0.1.0"
+description = "Minimal isolation of the inline-local swizzle-table miscompile the interweave probe's identity checks caught."
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }

@@ -55,9 +55,9 @@
     "examples/undo-journal@speed": "d33a0ddc52e2b37c08c731ec222b81390c54550d8fa30aeb69aed335e6201b59",
     "examples/undo-journal@size": "d33a0ddc52e2b37c08c731ec222b81390c54550d8fa30aeb69aed335e6201b59",
     "examples/undo-journal@none": "77efab957e6de2479177eb3e05ada6ed7f884a82d32ed09ecab800dc6b91f67f",
-    "examples/arc-dial@speed": "65eb638432ad5a1c139225ff2a7aff30e2507769587cd8883de4ef46ceaf1be8",
-    "examples/arc-dial@size": "8212afcc33ba04b411d9cf3a2b9bdc67f6b783be0a447a92e4de29064a584389",
-    "examples/arc-dial@none": "0017943c737f0753955ab6b28abbd6f17e83e69a2886a7b406255a42daa47b16",
+    "examples/arc-dial@speed": "c8668091b287a7b38e795b2b778a253f4c5bdfe412fe6e29e2c4d6522f0ec87a",
+    "examples/arc-dial@size": "3050405add7ab43a7c6d3492094d69d11ebff0a5a7f09d573da9170ea01ff1c9",
+    "examples/arc-dial@none": "e1bbc1fa58670170132473f8bd1b1715c7970a524e1be5b407a1906fa60634de",
     "inline/vec-zip@speed": "068d0432d94a94177a135d6e2a75ee51e702f6faea276e721973772ccae61df4",
     "inline/vec-zip@size": "12ab30753c669d3a091cfb842a68d62a54e699afcaa81009648c9c06442f1855",
     "inline/vec-zip@none": "8e3a17ed19db5b0849ba1075f46622a438797c90d2d7a3ac0e0b549a213704c6",
@@ -73,7 +73,7 @@
     "tests/ml-random.test.rho@speed": "195fcb3ed9de0bc7fd1d3c0ff5c9abe57d0f8d2056c14bb95e80229491db2c8a",
     "tests/ml-random.test.rho@size": "d2fb04d56a544ca2975382eeb8e31f8ce9dcf043137a00090d30e4583a6367d8",
     "tests/ml-random.test.rho@none": "46015a933bfa6b290c721c000a3bfd24175f9e314867d651adaf49b8943bb1e7",
-    "examples/arc-dial@speed+ab-off": "a6e6233dc4d981755d4f79d3bb2090d0e8292c40a8ecdcc7f6b42ba817525090",
+    "examples/arc-dial@speed+ab-off": "e426d9aa2a22b1bd1c867b5cc8990fd8671ac7bb55ee859e858214b7da6b26e0",
     "examples/loops@speed+ab-off": "b643174b41bc55f41f78f78088bfc19a8d73c9c8bdcc081519a0e1b3bab60d0d",
     "examples/fibonacci@none+tailcall-off": "3c03d49774e0d973018ed185bb47b55379086d33aa91ce38d687128fc160736e"
   }

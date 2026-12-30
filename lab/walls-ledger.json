@@ -3221,6 +3221,22 @@
    "engines": "rho on V8 and wasmtime, three filtered takes across three load windows, checksums byte-identical across every arm, build and engine",
    "reason": "the record is the min/max fold-schedule cure's A/B verdict committed with the landing (the two-lane scalar schedule the 3/4-lane probes refused, the ndarray face folding the window on the handle's own fields); the census's take on the final tree judges the rows",
    "note": "vector.min/max-f64 1.25/1.25 miss -> 0.92-0.99 holds; ndarray numeric.min-f32 1.60 miss -> 0.84 holds (whole call 1.01 -> 0.55); collateral reduce/vectorf32 rows hold with wider margins; ridden at load avg 15.8 and held"
+  },
+  {
+   "record": "deinterleave-ab.json",
+   "kind": "ab-eras",
+   "harness": "lab/deinterleave-probe/ (V8, std/clock) and lab/deinterleave-probe-wt/ (wasmtime, the WASI clock seam) through `rho run`, plus the census harness's own filtered takes lab/results/deinterleave-before/ and lab/results/deinterleave-after/ through lab/numerics/numerics-run.mjs --only kernels/bytes --skip-rust --skip-boundary (the kept harness, so a re-take rides --only on the cured tree)",
+   "engines": "rho on V8 and wasmtime, before tree (master c7ca308cb) against the lane-deinterleave tree, min of calibrated interleaved healthy rounds, checksums byte-identical across every arm, build and engine",
+   "reason": "the record is the deinterleave3 spelling probe's verdict committed with the cure (the branchful splice retired for the straight-line zero-fill swizzle walk); the census's take on the final tree is where the row's floors are judged",
+   "note": "wasmtime kernels 25.335 -> 4.466ms (5.7x), V8 0.4636 -> 0.1567ms (3.0x), the row promise-miss -> promise-holds with memoryBound 1.40/1.44 inside the 1.5 bar; ck=1566720 byte-identical across every arm"
+  },
+  {
+   "record": "interweave-ab.json",
+   "kind": "ab-eras",
+   "harness": "lab/interweave-probe/ (V8, std/clock) and lab/interweave-probe-wt/ (wasmtime, the WASI clock seam) through `rho run`, plus the census harness's own filtered takes lab/results/interweave-before/ and lab/results/interweave-after/ through lab/numerics/numerics-run.mjs --only kernels/bytes --skip-rust --skip-boundary (the kept harness, so a re-take rides --only on the cured tree)",
+   "engines": "rho on V8 and wasmtime, before tree (master 3abff8c55) against the lane-interweave tree, min of calibrated interleaved healthy rounds, checksums byte-identical across every arm, build and engine",
+   "reason": "the record is the interleave3 spelling probe's verdict committed with the cure (the straight-line shuffle arm retired for the struct-carried zero-fill swizzle walk; the probe's identity gate caught the inline-local miscompile before any timing and the finding rides the record for the compiler lane); the census's take on the final tree is where the row's floors are judged",
+   "note": "V8 kernels 0.4605 -> 0.2734ms (1.68x), wasmtime 7.737 -> 6.498ms (1.19x), parity holds, the memoryBound residuals 4.29/2.45 -> 2.45/2.13 now inside the structural ~3.0 ceiling; ck=1566720 byte-identical across every arm"
   }
  ]
 }

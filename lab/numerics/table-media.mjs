@@ -427,7 +427,7 @@ bytesAllocRow({
   cls: "Accelerated",
   bound: "memory",
   initOverride: INTER_INIT,
-  note: "the plane pair's reverse direction: the planes are filled once outside the rep loop (the deinterleave's own walk, the same fill every arm spells) and the pass rides on them",
+  note: "the plane pair's reverse direction: the planes are filled once outside the rep loop (the deinterleave's own walk, the same fill every arm spells) and the pass rides on them; the default build rides the same nine zero-fill swizzles and six ors per sixteen pixels as the deinterleave direction, its gather tables carried in a struct built once per call",
   sumLines: sumArray("dst", "3 * n", ckByte),
   plainBody: [
     "let mut i = 0;",

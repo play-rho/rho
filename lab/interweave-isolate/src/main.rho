@@ -1,0 +1,90 @@
+// Minimal isolation: the interweave probe's identity checks caught the
+// inline-local zero-fill swizzle spelling miscomputing on BOTH engines
+// while the struct-carried tables with identical literals answer exactly.
+// This program prints each spelling's answer over one 16-byte source so
+// the wrong lane indices are visible.
+//
+// The source bytes are 0..15. Each arm interleaves pixel planes the way
+// the probe's window-0 red table does — output lanes 0,3,6,9,12,15 gather
+// source lanes 0..5 (a STRIDED table: the named lanes are not contiguous),
+// the unnamed lanes stay at sixteen (the zero-fill). The struct arm reads
+// the same literal through a struct field; the local arm reads it as an
+// inline let; the contig arm is the deinterleave direction's landed table
+// shape (contiguous named lanes) as an inline let, for the known-good
+// reference.
+
+struct T {
+  v: I8x16,
+}
+
+fn mkStrided() -> I8x16 {
+  I8x16.splat(16).withLane(0, 0).withLane(3, 1).withLane(6, 2).withLane(9, 3).withLane(12, 4).withLane(
+    15,
+    5,
+  )
+}
+
+fn run(mut dst: Bytes, d: I8x16, t: I8x16) -> unit {
+  dst.storeI8x16Unchecked(0, d.swizzle(t));
+}
+
+fn show(mut dst: Bytes, label: string) -> unit {
+  let mut s = label;
+  s += " [";
+  let mut i = 0;
+  while i < 16 {
+    if i > 0 {
+      s += ",";
+    }
+    s += "${(dst[i] as i32) & 255}";
+    i += 1;
+  }
+  s += "]";
+  println(s);
+}
+
+fn main() -> i32 {
+  let mut src: Bytes = Bytes.new(16, 0byte);
+  let mut i = 0;
+  while i < 16 {
+    src[i] = i as byte;
+    i += 1;
+  }
+  let d = src.loadI8x16Unchecked(0);
+
+  // Arm 1: strided table through a struct field (the probe's passing arm).
+  let o1: Bytes = Bytes.new(16, 255byte);
+  let t1 = T { v: mkStrided() };
+  run(o1, d, t1.v);
+  show(o1, "struct");
+
+  // Arm 2: the same literal as an inline local (the probe's failing arm).
+  let o2: Bytes = Bytes.new(16, 255byte);
+  let t2 = I8x16.splat(16).withLane(0, 0).withLane(3, 1).withLane(6, 2).withLane(9, 3).withLane(12, 4).withLane(
+    15,
+    5,
+  );
+  run(o2, d, t2);
+  show(o2, "local ");
+
+  // Arm 3: the literal via a helper call (buildTables' passing shape).
+  let o3: Bytes = Bytes.new(16, 255byte);
+  let t3 = mkStrided();
+  run(o3, d, t3);
+  show(o3, "call  ");
+
+  // Arm 4: a CONTIGUOUS named-lane table as an inline local (the
+  // deinterleave direction's landed shape — the known-good reference).
+  let o4: Bytes = Bytes.new(16, 255byte);
+  let t4 = I8x16.splat(16).withLane(0, 0).withLane(1, 3).withLane(2, 6).withLane(3, 9).withLane(4, 12).withLane(
+    5,
+    15,
+  );
+  run(o4, d, t4);
+  show(o4, "contig");
+
+  // Expected window-0 red: lanes 0..5 carry src 0..5 (0,1,2,3,4,5) at
+  // lanes 0,3,6,9,12,15; every unnamed lane carries 0 (the zero-fill at
+  // index sixteen prints as 0, distinct from the 255 fill).
+  0
+}
