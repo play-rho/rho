@@ -526,8 +526,8 @@ pub fn lines(s: string) -> Array[string] {
   let cs = s.chars();
   let n = cs.len();
   let mut start = 0;
-  for i in 0..n {
-    if cs[i] == '\n' {
+  for i, c in cs {
+    if c == '\n' {
       let mut end = i;
       if end > start && cs[end - 1] == '\r' {
         end -= 1;

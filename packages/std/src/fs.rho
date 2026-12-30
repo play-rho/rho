@@ -630,8 +630,8 @@ pub fn mkdir(path: string) -> Result[unit, io.IoError] {
 pub fn mkdirAll(path: string) -> Result[unit, io.IoError] {
   let bytes = string.intoBytes(path);
   let mut made = 0;
-  for end in 0..bytes.len() {
-    if bytes[end] == 47 {
+  for end, b in bytes {
+    if b == 47 {
       let part = string.fromBytesLossy(sliceOf(bytes, 0, end));
       if part != "" {
         match mkdir(part) {

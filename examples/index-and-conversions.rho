@@ -68,10 +68,7 @@ impl From[Bytes] for string {
 
 impl TryFrom[Bytes] for string {
   fn tryFrom(b: Bytes) -> Result[string, DecodeErr] {
-    return match string.fromBytes(b) {
-      Some(s) => Ok(s),
-      None => Err(DecodeErr { at: 0 }),
-    };
+    return string.fromBytes(b).okOr(DecodeErr { at: 0 });
   }
 }
 
