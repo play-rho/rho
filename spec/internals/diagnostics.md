@@ -177,10 +177,8 @@ The allocation policy:
   fallback).
 - `E0008` is phase-wide, not a family: it is the truncation note any phase appends
   when it stops reporting. `W0200` is the warnings' fallback voice and `W0201` names
-  the naming-style lint (the deprecation lint that once held today's `W0212`
-  slot left with the bare constructor builtins it warned on — the block
-  renumbered), and a message
-  is pinned by at least one test. Lints keep landing in `W02xx` under the same
+  the naming-style lint, and a message is pinned by at least one test. Lints keep
+  landing in `W02xx` under the same
   rules — the next lint family takes the next free warning number. `rho lint`
   runs the `W02xx` set as a first-class command — `rho lint [paths] [--fix]
   [--list]`, the findings rendered for a person or, under `--format

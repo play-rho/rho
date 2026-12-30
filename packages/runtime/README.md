@@ -123,9 +123,11 @@ to `createCore({ bytes })` explicitly.
 
 An array crosses the boundary one of two ways, in either direction. The
 copy rule is the default and every view is an opt-in on top of it; the
-boundary's own measured cost (the boundary record under
-`lab/results/`, re-taken by its probe), taken over the generated glue
-on V8, load ~8 on 12 cores — only the within-record ratios are claims):
+boundary's own measured cost, taken over the generated glue (the record
+is the boundary probe's `lab/results/hostboundary-<date>.json` — the
+date in the name is the take's; only the within-record ratios are
+claims, and the machine, the load at the take's start and each arm's
+timed region are the record's own fields and method note):
 
 | | IN (host feeds the module) | OUT (module answers the host) |
 | --- | --- | --- |

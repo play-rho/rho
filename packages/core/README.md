@@ -10,13 +10,13 @@ service — I/O, time, randomness, graphics, audio — crosses a declared
 extern group or the WASI subset, never a core call, so a static build's
 import section names only the host surfaces the program's own shape needs.
 
-## What ships today
+## The runtime interface
 
-The runtime is a documented interface, not yet a separately linked library.
-Every compiled module embeds its own copy of the bodies — a static
-application build is one wasm whose imports are only the declared WASI
-subset and extern groups, loadable with a hand-written import object and
-nothing rho-specific (spec/abi.md chapters 6 and 9). The package's version
+The runtime is a documented interface. Every compiled module embeds its own
+copy of the bodies — a static application build is one wasm whose imports
+are only the declared WASI subset and extern groups, loadable with a
+hand-written import object and nothing rho-specific (spec/abi.md chapters
+6 and 9). The package's version
 is the toolchain's (spec/versions.md's one-version law), and the surface
 those embedded bodies implement is this package's documented surface:
 
@@ -48,18 +48,14 @@ import object and nothing rho-specific on the page
 (`tools/core-no-core.test.mjs`); `spec/internals/core-builtins.md` carries
 the census and the laws.
 
-## What lands next
+## The dynamic core shape
 
-The dynamic `rho.core` shape has landed: a library built with
-`rho build --lib` imports its runtime from a core instance — a build in
-the provider mode exports this surface (the registry helpers, the four
-runtime globals, the shared memory, and the `__rho_core_version() -> i64`
-identity), and the generated loader instantiates the library against it
-(spec/abi.md chapters 6, 9 and 10). The extraction is organizational — the
-emitted bytes of an ordinary build are unchanged. Still planned, keeping
-the same promise while the surface's home moves: the method dispatch
-lowering through this package's rho source (the instruction intrinsics it
-waits for are named in the internals census), the cross-module link, and
-the `[host]` build tiers. A loader does not live in this package and none
-is planned here: loading is the host's job, specced in spec/abi.md
-chapter 9.
+A library built with `rho build --lib` imports its runtime from a core
+instance — a build in the provider mode exports this surface (the registry
+helpers, the four runtime globals, the shared memory, and the
+`__rho_core_version() -> i64` identity), and the generated loader
+instantiates the library against it (spec/abi.md chapters 6, 9 and 10).
+The extraction is organizational — the emitted bytes of an ordinary build
+are unchanged. No loader lives in this package: loading is the host's job,
+specced in spec/abi.md chapter 9, and the toolchain's direction lives in
+spec/roadmap.md.
