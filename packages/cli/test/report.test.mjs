@@ -478,16 +478,23 @@ fn main() -> i32 {
   }
 }
 `);
-      const build = rho("build", dir, "--report=why:std/json.parse");
+      // The chain rides `parseValue`, not the `parse` entry: the inliner's
+      // pass-entry body budget (30 -> 40) admits the thin `parse` wrapper
+      // into `main`, the splice leaves nothing referencing the original,
+      // and the emit's tree-shaking then drops it — `why:std/json.parse`
+      // answers the tree-shaken line the next test pins for a local
+      // function. `parseValue` sits far over the budget and stays a real
+      // kept function, so the unit/leaf resolution pins against it.
+      const build = rho("build", dir, "--report=why:std/json.parseValue");
       assert.equal(build.status, 0, build.stderr);
-      assert.match(build.stdout, /^why std\/json\.parse$/m);
-      assert.match(build.stdout, /^fn std\/json\.parse \d+ bytes$/m);
-      assert.match(build.stdout, /^kept: main \(program entry\) -> json\.parse \(called by main\)$/m);
+      assert.match(build.stdout, /^why std\/json\.parseValue$/m);
+      assert.match(build.stdout, /^fn std\/json\.parseValue \d+ bytes$/m);
+      assert.match(build.stdout, /^kept: main \(program entry\) -> json\.parseValue \(called by main\)$/m);
       // The bare IR name spells the same answer; the answer is one item,
       // not the whole report.
-      const bare = rho("build", dir, "--report=why:json.parse");
+      const bare = rho("build", dir, "--report=why:json.parseValue");
       assert.equal(bare.status, 0, bare.stderr);
-      assert.match(bare.stdout, /^kept: main \(program entry\) -> json\.parse \(called by main\)$/m);
+      assert.match(bare.stdout, /^kept: main \(program entry\) -> json\.parseValue \(called by main\)$/m);
       assert.ok(!bare.stdout.includes("build report for"), "the whole report stays out of the why answer");
     });
   });
