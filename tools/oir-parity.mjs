@@ -134,7 +134,6 @@ const ALL_AB_OFF = {
   tailCallOpt: false,
   borrowSandwichOpt: false,
   elementGetBorrowOpt: false,
-  boundsCompoundOpt: false,
   readOnlyCallOpt: false,
   readOnlyParamsOpt: false,
   devirtInterOpt: false,
