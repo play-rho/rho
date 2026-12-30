@@ -520,6 +520,119 @@ export function emitRhoBytesFillBody(): Uint8Array {
 }
 
 /**
+ * Emit `__rho_words_copy(dst, src, dOff, sOff, n)` and its wide twin
+ * `__rho_wides_copy(...)` (`wide` picks the 8-byte slot's i64 moves): the
+ * word/wide-slot twins of `__rho_bytes_copy` (bulkcopy.ts's word-slot
+ * generalization). The offsets and count ride in ELEMENT units — the
+ * recognition's index forms are element indices, so the helper scales them
+ * by the slot stride once at entry (`d = data + dOff * stride`), and the
+ * bulk `memory.copy` moves `n * stride` bytes. Everything else is the byte
+ * helper's own law, restated for the wider slots:
+ *
+ * - The recognition fires only where the bounds law proved every touched
+ *   ELEMENT index in range, so with `n > 0` neither window leaves its
+ *   object's data region; `n <= 0` returns before any address is formed —
+ *   a zero-iteration scalar loop dereferenced nothing.
+ * - Overlap: `memory.copy` is a memmove while the scalar ascending loop
+ *   reads-then-writes element by element; they agree except where the
+ *   scalar's own earlier stores clobber its later reads — destination
+ *   window above the source window, overlapping — where the scalar SMEARS
+ *   and memmove does not. That exact case takes the scalar's own order
+ *   (whole slot loads/stores, the same addresses in the same sequence), so
+ *   every fire is element-exact against its scalar twin. The byte windows
+ *   of the two slots (d .. d + n*stride, s .. s + n*stride) are what the
+ *   unsigned compares name — both windows are live object ranges, so no
+ *   interval wraps.
+ * - The `8` and `8f` slot widths share the wide twin: the move carries the
+ *   slot's raw bits either way (an f64 slot rides i64 load/store bit-exact
+ *   — the same law the fill/fill-new bodies' shared strides keep).
+ */
+export function emitRhoWordsCopyBody(wide: boolean): Uint8Array {
+  // params: 0 = dst, 1 = src, 2 = dOff, 3 = sOff, 4 = n
+  // locals: 5 = d, 6 = s, 7 = i — all i32 (the wide slot's value moves
+  // stack-direct: one i64 load feeds one i64 store, no scratch local)
+  const stride = wide ? 8 : 4;
+  const ldst = loadOp(wide ? "i64" : "i32");
+  const sst = storeOp(wide ? "i64" : "i32");
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32]));
+  // if n > 0: d = dst.data + dOff * stride; s = src.data + sOff * stride
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(stride).byte(OP_I32_MUL).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_LOAD).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(stride).byte(OP_I32_MUL).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(6);
+  // The smear case: d > s && d < s + n * stride (unsigned — both windows
+  // are live object ranges, so the wrapped corner is unreachable).
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_GT_U);
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(stride).byte(OP_I32_MUL).byte(OP_I32_ADD);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_I32_AND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // The scalar twin's own order: for i in 0..n { mem[d + i*stride] =
+  // mem[s + i*stride] } — whole slot moves, the same addresses, the same
+  // sequence.
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_GE_U).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(stride).byte(OP_I32_MUL).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(stride).byte(OP_I32_MUL).byte(OP_I32_ADD);
+  w.byte(ldst.op).u32(ldst.align).u32(0);
+  w.byte(sst.op).u32(sst.align).u32(0);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+  w.byte(OP_ELSE);
+  // Disjoint or destination-below-source: memmove equals the scalar.
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(stride).byte(OP_I32_MUL);
+  w.byte(OP_PREFIX_0FC).u32(SUB_MEMORY_COPY).byte(0x00).byte(0x00); // memory 0 -> memory 0
+  w.byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `__rho_array_alloc_new{,8,1}(tag, n) -> i32`: `rho_array_new`'s
+ * object law with the length already set and NO data fill — the
+ * construction allocation the fill-then-overwrite fusion (bulkcopy.ts)
+ * emits when a copy provably writes every cell of the fresh buffer, so
+ * the zero fill the construction law paints is dead and skipping it
+ * loses nothing. The object state ({len, cap, data}, `cap = max(len, 4)`,
+ * `data = rho_raw_alloc(cap * stride)`) is exactly `rho_array_fill_val`'s
+ * modulo the data bytes: every cell is written by the fused copy before
+ * any read (the whole-window proof), a zero length leaves no cells, and
+ * the scalar slots moved are never heap-typed (the recognition refuses
+ * heap elements), so no ownership walks the uninit bytes either. The
+ * stride picks the twin: 4 word slots, 8 the wide (i64/f64 shared), 1 the
+ * byte-packed array.
+ */
+export function emitRhoArrayAllocNewBody(stride: number): Uint8Array {
+  // params: 0 = tag, 1 = n; locals: 2 = ptr, 3 = len, 4 = cap, 5 = data
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  // len = n > 0 ? n : 0
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S).byte(OP_SELECT).byte(OP_LOCAL_SET).u32(3);
+  // cap = len < 4 ? 4 : len
+  w.byte(OP_I32_CONST).s32(4).byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(4).byte(OP_I32_LT_S).byte(OP_SELECT).byte(OP_LOCAL_SET).u32(4);
+  // ptr = rho_alloc(24, tag); data = rho_raw_alloc(cap * stride)
+  w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_GET).u32(0);
+  emitAllocSiteArg(w, 0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(stride).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(5);
+  // len / cap / data into the object header. No fill: the fused copy
+  // writes every cell before any read (bulkcopy.ts's whole-window proof).
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_STORE).u32(2).u32(12);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_STORE).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
  * The array-buffer grow-to-class cap fill (the string lever's law,
  * generalized to every collection buffer): inside a push-growth branch, pick
  * the fresh buffer's capacity into `newCapL`.

@@ -36,10 +36,23 @@
  *   reader — and a bound row the structured-SSA spelling re-derives inside
  *   the condition rides the emitted fresh const (its value is
  *   position-independent).
- * - BYTE slots only (Bytes get/set or Array[byte] get1/set1): one byte per
- *   slot is what the bulk instructions move, and the store keeps exactly the
- *   value's low eight bits — the scalar `i32.store8`'s own law — so every
- *   byte moved or painted is bit-identical.
+ * - BYTE, WORD and WIDE slots (Bytes get/set, the Array[byte] get1/set1
+ *   twins, and the word/wide Array get/set family the `slotSuffix` table
+ *   spells: `rho_array_get`/`set` at 4-byte slots, `8`/`8f` at 8-byte
+ *   slots). One slot per step is what the bulk move scales by: the word
+ *   and wide twins move `n * stride` bytes in one `memory.copy` (the
+ *   offsets ride in ELEMENT units — the recognition's index forms are
+ *   element indices — and the helper scales once at entry), and the
+ *   overlap twin replays the scalar's own whole-slot loads and stores, so
+ *   every element moved is bit-identical. The fill recognition stays
+ *   byte-only: `memory.fill` paints one byte, and a word slot's stored
+ *   value is a full-width pattern the bulk instruction cannot express.
+ *   A heap-typed element moves with it a reference count the bulk
+ *   instruction cannot maintain, so every Array twin's trailing heap-flag
+ *   argument must chase to the constant 0 — a flag the lowerer only
+ *   writes as the element type's own `isHeap` constant, and 1 refuses.
+ *   The group/unboxed struct families and the half-packed `2` slots are
+ *   no part of the table and refuse by their names alone.
  * - Each site's index resolves to `1 * counter + off` — coefficient EXACTLY 1
  *   (0 is a repeated single-slot store, 2 is not the contiguous range), the
  *   offset over write-once add/sub chains of constants and loop-invariant
@@ -75,6 +88,22 @@
  *   dereferenced nothing. On `n > 0` the bounds law makes every touched byte
  *   in-bounds, so neither side traps.
  *
+ * The FILL-THEN-OVERWRITE fusion rides the copy recognition: a construction
+ * fill (`Array.new(n, v)`'s `rho_array_fill_val*` call) whose fresh buffer
+ * a recognized copy loop provably overwrites EVERY cell of becomes the
+ * no-fill allocation `__rho_array_alloc_new*`. The whole-window proof is
+ * the recognition's own: the loop's destination offset resolves to exactly
+ * 0 and its count is the fill's own count, so the copy writes cells
+ * [0, max(0, n)) — the fill's whole window — before any read; a partial
+ * overwrite (an offset, a smaller count, a second consumer of the fill) keeps
+ * the fill, and a self-copy (the source IS the fresh buffer) refuses, because
+ * an unfilled buffer's reads are the uninitialized cells themselves. The
+ * fill's receiver declare, its temp and its arguments are untouched apart
+ * from the one call swap, so rc-insert sees the ordinary shape (a heap
+ * producer consumed by a local) either way, and the scalar-slot law above
+ * (heap flag 0) already proves the fused buffer never holds a reference the
+ * disposal walk would have to find.
+ *
  * Runs after bounds elision (the `_unchecked` names ARE its proof, consumed
  * here) and after the bulk-fill rewrite, before rc-insert: the emitted calls
  * are ordinary `borrowArgs` runtime calls, so rc-insert and the balance
@@ -86,18 +115,40 @@ import { writeFactsOf, type AnalysisCache } from "./analyses.js";
 import { applyListEdits, collectWrites, readCount, scalarKind, walkInstrs, writerOf, type ListEdit } from "./irwalk.js";
 import { isSlice } from "./types.js";
 
-/** Byte-slot reads the pass may turn into one memory.copy source walk. */
-const BYTE_GETS: ReadonlySet<string> = new Set(["rho_bytes_get", "rho_array_get1"]);
-/** Byte-slot writes the pass may turn into one memory.copy / memory.fill. */
-const BYTE_SETS: ReadonlySet<string> = new Set(["rho_bytes_set", "rho_array_set1"]);
+/**
+ * The slot accesses the pass may turn into one bulk move, keyed by the
+ * access base name: the element byte width (`stride` — one byte, one word,
+ * or one wide slot), whether the overlap twin's replay moves i64 (`wide`,
+ * the `8`/`8f` families' raw bits) and whether the call carries the
+ * element heap flag (every Array twin — Bytes has no flag). A heap-typed
+ * element moves with it a reference count the bulk instruction cannot
+ * maintain, so the recognition refuses every Array flag that does not
+ * chase to the constant 0; the group/unboxed struct families and the
+ * half-packed `2` slots are no part of the table and refuse by their
+ * names alone.
+ */
+const SLOTS: ReadonlyMap<string, { stride: number; wide: boolean; isSet: boolean; heapFlag: boolean }> = new Map([
+  ["rho_bytes_get", { stride: 1, wide: false, isSet: false, heapFlag: false }],
+  ["rho_bytes_set", { stride: 1, wide: false, isSet: true, heapFlag: false }],
+  ["rho_array_get1", { stride: 1, wide: false, isSet: false, heapFlag: true }],
+  ["rho_array_set1", { stride: 1, wide: false, isSet: true, heapFlag: true }],
+  ["rho_array_get", { stride: 4, wide: false, isSet: false, heapFlag: true }],
+  ["rho_array_set", { stride: 4, wide: false, isSet: true, heapFlag: true }],
+  ["rho_array_get8", { stride: 8, wide: true, isSet: false, heapFlag: true }],
+  ["rho_array_set8", { stride: 8, wide: true, isSet: true, heapFlag: true }],
+  ["rho_array_get8f", { stride: 8, wide: true, isSet: false, heapFlag: true }],
+  ["rho_array_set8f", { stride: 8, wide: true, isSet: true, heapFlag: true }],
+]);
 
 /**
- * The byte-slot access base of an element-access call at this pipeline
- * position, with whether it carries the `_unchecked` proof suffix. A `_b`
- * suffix is stripped first for symmetry with the other pre-rc-insert
- * matchers (rc-insert has not run yet, so this is defensive only).
+ * The slot access of an element-access call at this pipeline position,
+ * with whether it carries the `_unchecked` proof suffix. A `_b` suffix is
+ * stripped first for symmetry with the other pre-rc-insert matchers
+ * (rc-insert has not run yet, so this is defensive only).
  */
-function byteAccessOf(func: string): { isSet: boolean; unchecked: boolean } | undefined {
+function slotAccessOf(
+  func: string,
+): { isSet: boolean; unchecked: boolean; stride: number; wide: boolean; heapFlag: boolean } | undefined {
   let base = func;
   let unchecked = false;
   if (base.endsWith("_unchecked")) {
@@ -105,10 +156,25 @@ function byteAccessOf(func: string): { isSet: boolean; unchecked: boolean } | un
     unchecked = true;
   }
   if (base.endsWith("_b")) base = base.slice(0, -2);
-  if (BYTE_GETS.has(base)) return { isSet: false, unchecked };
-  if (BYTE_SETS.has(base)) return { isSet: true, unchecked };
-  return undefined;
+  const slot = SLOTS.get(base);
+  if (slot === undefined) return undefined;
+  return { ...slot, unchecked };
 }
+
+/**
+ * The construction fill (`Array.new(n, v)`'s helper) each stride fuses,
+ * with the no-fill allocation twin that replaces it — the fill's object
+ * law without the dead zero fill (the whole-window proof above). The
+ * heap-typed `_h` twin and the half-packed `2` have no twin and refuse:
+ * heap slots carry reference counts, the `2` slots are not a width the
+ * bulk-copy family moves.
+ */
+const FUSE_OF_FILL: ReadonlyMap<string, { alloc: string; stride: number }> = new Map([
+  ["rho_array_fill_val", { alloc: "__rho_array_alloc_new", stride: 4 }],
+  ["rho_array_fill_val8", { alloc: "__rho_array_alloc_new8", stride: 8 }],
+  ["rho_array_fill_val8f", { alloc: "__rho_array_alloc_new8", stride: 8 }],
+  ["rho_array_fill_val1", { alloc: "__rho_array_alloc_new1", stride: 1 }],
+]);
 
 /** Numeric headroom for every constant that enters an emitted instruction. */
 const NUM_LIMIT = 1 << 30;
@@ -265,11 +331,163 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     return undefined;
   };
 
+  /**
+   * Chase write-once copies to an i32 constant's value: the heap flag (and
+   * the fusion's count compare) ride constants the lowerer and the
+   * materializer spell as fresh const rows. Undefined when the chain
+   * reaches a non-constant producer.
+   */
+  const chaseConst = (local: number): number | undefined => {
+    let node = local;
+    for (let s = 0; s <= counts.length + 1; s++) {
+      const ins = counts[node] === 1 ? producerOf.get(node) : undefined;
+      if (ins?.k === "const" && ins.wasm === "i32" && typeof ins.value === "number" && Number.isInteger(ins.value)) {
+        return ins.value;
+      }
+      if (ins?.k === "loadLocal") {
+        node = ins.src;
+      } else if (ins?.k === "storeLocal") {
+        node = ins.src;
+      } else if (ins?.k === "declareLocal" && ins.init !== undefined) {
+        node = ins.init;
+      } else {
+        return undefined;
+      }
+    }
+    return undefined;
+  };
+
+  /**
+   * The fill-then-overwrite fusion's proof: `dst`'s one producer must be
+   * the declare that moved a construction fill's result into the receiver,
+   * the fill must sit in this same list below the loop with only the
+   * declare and scalar writes between them, its temp read nowhere else,
+   * the stride the same slot width the copy moves, and its count the same
+   * value the copy's loop bounds — the whole-window law (the copy writes
+   * [0, max(0, n)) exactly). Undefined keeps the fill.
+   */
+  const fuseOf = (
+    dstRoot: number,
+    stride: number,
+    list: IrInstr[],
+    whilePos: number,
+    counter: number,
+    nLocal: number,
+    nConst: number | undefined,
+  ): Job["fuse"] => {
+    const declare = producerOf.get(dstRoot);
+    if (declare?.k !== "declareLocal" || declare.init === undefined) return undefined;
+    const temp = declare.init;
+    const fillIns = counts[temp] === 1 ? producerOf.get(temp) : undefined;
+    if (fillIns?.k !== "call" || fillIns.dst !== temp) return undefined;
+    const fuse = FUSE_OF_FILL.get(fillIns.func);
+    if (fuse === undefined || fuse.stride !== stride) return undefined;
+    // The span walk (fill -> loop): only the receiver's declare, scalar
+    // writes, and the bounds elision's one-time prelude may sit between.
+    // The prelude is pure header traffic — the length reads the first
+    // trapping site keeps (`rho_array_len`/`rho_bytes_len`, the borrowed
+    // twins included), compares over them, and the `__rho_trap` the
+    // elided checks preserved — and the no-fill allocation keeps the
+    // header words ({len, cap, data}) identical, so the prelude reads and
+    // reports exactly what it read before. Any other call (a data access,
+    // anything that could observe the cells) and a write of the receiver
+    // or its temp refuse: the receiver must stay the fill's own object.
+    // The negative-count guard and the fill's own arguments evaluate
+    // BEFORE the call, outside this span.
+    const isScalar = (ins: IrInstr): boolean =>
+      ins.k === "const" ||
+      ins.k === "loadLocal" ||
+      ins.k === "binop" ||
+      ins.k === "declareLocal" ||
+      ins.k === "storeLocal" ||
+      ins.k === "groupInit" ||
+      ins.k === "groupGet" ||
+      ins.k === "unop" ||
+      ins.k === "convert" ||
+      ins.k === "convertInt" ||
+      ins.k === "reinterpret";
+    const spanOk = (ins: IrInstr): boolean => {
+      if (ins.k === "call") {
+        return (
+          ins.func === "__rho_trap" ||
+          ins.func === "rho_array_len" ||
+          ins.func === "rho_array_len_b" ||
+          ins.func === "rho_bytes_len" ||
+          ins.func === "rho_bytes_len_b"
+        );
+      }
+      if (ins.k === "if") {
+        // The condition ROW is a value — reading it observes nothing; the
+        // walk's law is about the fresh buffer's cells, and those only a
+        // refused call could touch.
+        return ins.then.every(spanOk) && (ins.else ?? []).every(spanOk);
+      }
+      if (ins.k === "while" || ins.k === "switch" || ins.k === "blockScope") return false;
+      if (!isScalar(ins)) return false;
+      const w = writerOf(ins);
+      return w === undefined || (w !== dstRoot && w !== temp);
+    };
+    let fillPos = -1;
+    for (let p = whilePos - 1; p >= 0; p--) {
+      const ins = list[p]!;
+      if (ins === fillIns) {
+        fillPos = p;
+        break;
+      }
+      if (ins.k === "declareLocal" && ins.local === dstRoot && ins.init === temp) continue;
+      if (!spanOk(ins)) return undefined;
+    }
+    if (fillPos < 0) return undefined;
+    // The fill's result must feed nothing but the declare (a second
+    // consumer would observe the skipped fill through the temp's old
+    // object state — the object state is identical, but the law reads
+    // once and refuses anything else).
+    if (readCount(fn.body, temp) !== 1) return undefined;
+    // The counts must be the same value: the loop's bound and the fill's
+    // count chase to one const value or one local row (the source's own
+    // spelling — `Array.new(slots, v)` over `while i < slots` — rides the
+    // same local or the same const through the write-once commons).
+    // Anything else (a recomputed bound the chase cannot equate) refuses —
+    // a smaller count would leave painted cells the copy never writes.
+    const countRootOf = (local: number): { c: number } | { l: number } | undefined => {
+      let node = local;
+      for (let s = 0; s <= counts.length + 1; s++) {
+        if (node === counter) return undefined;
+        const ins = counts[node] === 1 ? producerOf.get(node) : undefined;
+        if (ins?.k === "const" && ins.wasm === "i32" && typeof ins.value === "number" && Number.isInteger(ins.value)) {
+          return { c: ins.value };
+        }
+        if (ins?.k === "loadLocal") {
+          node = ins.src;
+        } else if (ins?.k === "storeLocal") {
+          node = ins.src;
+        } else if (ins?.k === "declareLocal" && ins.init !== undefined) {
+          node = ins.init;
+        } else {
+          return { l: node };
+        }
+      }
+      return undefined;
+    };
+    const fillCount = countRootOf(fillIns.args[2]!);
+    const copyCount: { c: number } | { l: number } | undefined = nConst !== undefined ? { c: nConst } : countRootOf(nLocal);
+    if (fillCount === undefined || copyCount === undefined) return undefined;
+    const sameCount =
+      ("c" in fillCount && "c" in copyCount && fillCount.c === copyCount.c) ||
+      ("l" in fillCount && "l" in copyCount && fillCount.l === copyCount.l);
+    if (!sameCount) return undefined;
+    return { fillPos, fill: fillIns, alloc: fuse.alloc };
+  };
+
   type Job = {
     list: IrInstr[];
     whilePos: number;
     initPos: number; // the counter's init write, -1 when not found
     kind: "copy" | "fill";
+    /** The element slot width the loop moves (1, 4 or 8 bytes). */
+    stride: number;
+    /** The wide slot's i64 moves (the `8`/`8f` families). */
+    wide: boolean;
     /** The receiver: a collection root local, or a slice view's owner word. */
     dst: number | { slice: number };
     src: number | { slice: number }; // copy only
@@ -278,6 +496,9 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     val: number; // fill only
     n: number;
     nConst: number | undefined; // the const-bound spelling: the count is a fresh const temp
+    /** The fusion's fill: the construction call this copy provably
+     * overwrites whole, replaced by the no-fill allocation at apply time. */
+    fuse: { fillPos: number; fill: Extract<IrInstr, { k: "call" }>; alloc: string } | undefined;
   };
   const jobs: Job[] = [];
 
@@ -376,12 +597,15 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     const zero = resolveForm(initVal, counter, inLoopWrites, 0, loop);
     if (zero === undefined || zero.coef !== 0 || zero.atoms.length !== 0 || zero.c !== 0) return;
 
-    // -- body: flat scalar code, at most one get + one set (byte slots,
-    //    unchecked), one counter step. Everything else refuses. ---------------
+    // -- body: flat scalar code, at most one get + one set (slot accesses,
+    //    unchecked), one counter step. Everything else refuses. --------------
     let get: Extract<IrInstr, { k: "call" }> | undefined;
     let getPos = -1;
     let set: Extract<IrInstr, { k: "call" }> | undefined;
     let setPos = -1;
+    let slotStride = -1;
+    let getStride = -1;
+    let slotWide = false;
     let stepWrites = 0;
     let stepSrc = -1;
     let stepBinDirect: Extract<IrInstr, { k: "binop" }> | undefined;
@@ -389,18 +613,30 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     for (let b = 0; b < body.length; b++) {
       const instr = body[b]!;
       if (instr.k === "call") {
-        const access = byteAccessOf(instr.func);
+        const access = slotAccessOf(instr.func);
         if (access === undefined || !access.unchecked) return; // any other call: side effects — refuse
-        // Bytes access rides [recv, index(, value)]; the Array[byte] twins
-        // append one trailing heap-flag temp the inline expansion consumes.
+        // Bytes access rides [recv, index(, value)]; every Array twin
+        // appends the element heap flag the inline expansion consumes (a
+        // flag that does not chase to the constant 0 is a heap element —
+        // its reference count cannot survive a bulk move — and refuses).
+        const fixedArgs = access.isSet ? (access.heapFlag ? 4 : 3) : access.heapFlag ? 3 : 2;
+        if (instr.args.length !== fixedArgs && !(instr.args.length === fixedArgs + 1 && !access.heapFlag)) return;
+        if (access.heapFlag) {
+          const flag = instr.args[instr.args.length - 1]!;
+          const flagRoot = chaseConst(flag);
+          if (flagRoot === undefined || flagRoot !== 0) return;
+        }
         if (access.isSet) {
-          if (set !== undefined || (instr.args.length !== 3 && instr.args.length !== 4)) return;
+          if (set !== undefined) return;
           set = instr;
           setPos = b;
+          slotStride = access.stride;
+          slotWide = access.wide;
         } else {
-          if (get !== undefined || (instr.args.length !== 2 && instr.args.length !== 3)) return;
+          if (get !== undefined) return;
           get = instr;
           getPos = b;
+          getStride = access.stride;
         }
         continue;
       }
@@ -486,13 +722,17 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     const dst: Job["dst"] = chasedDst;
 
     if (get === undefined) {
-      // ---- FILL: the stored value must be fixed before the loop. The arg
+      // ---- FILL: byte slots only (`memory.fill` paints one byte; a word
+      // slot's stored value is a full-width pattern the bulk instruction
+      // cannot express — the word loops refuse here and keep their scalar
+      // walk). The stored value must be fixed before the loop. The arg
       // may be a per-iteration temp ONLY when every producer skipped on the
       // way out is an integer byte-width convert (from/to byte or i32): the
       // store keeps the low eight bits and so does memory.fill, so painting
       // the invariant source's low byte stores exactly what every scalar
       // iteration stored. Anything else (f32/f64 converts, arithmetic
       // recomputed per iteration) refuses.
+      if (slotStride !== 1) return;
       let val = set.args[2]!;
       let filled = false;
       for (let s = 0; s <= counts.length + 1; s++) {
@@ -519,12 +759,16 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
         val = next;
       }
       if (!filled) return;
-      jobs.push({ list, whilePos: loopPos, initPos, kind: "fill", dst, src: -1, dOff: setForm, sOff: undefined, val, n: nLocal, nConst });
+      jobs.push({ list, whilePos: loopPos, initPos, kind: "fill", stride: 1, wide: false, dst, src: -1, dOff: setForm, sOff: undefined, val, n: nLocal, nConst, fuse: undefined });
       return;
     }
 
-    // ---- COPY: the stored value must BE the loaded byte. -------------------
+    // ---- COPY: the stored value must BE the loaded element. ----------------
     if (getPos > setPos) return; // the load must run before the store
+    // The widths must agree: a mixed-width loop (`Bytes[i] = words[i]`,
+    // a word's low byte; the reverse widening) is a value CONVERSION the
+    // bulk move cannot reproduce — the slots refuse.
+    if (getStride !== slotStride) return;
     if (get.dst === undefined || counts[get.dst] !== 1) return;
     if (readCount(fn.body, get.dst) !== 1) return; // read nowhere but the set
     let val = set.args[2]!;
@@ -544,12 +788,35 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     const src: Job["src"] = chasedSrc;
     const getForm = resolveForm(get.args[1]!, counter, inLoopWrites, 0, loop);
     if (getForm === undefined || getForm.coef !== 1) return;
-    jobs.push({ list, whilePos: loopPos, initPos, kind: "copy", dst, src, dOff: setForm, sOff: getForm, val: -1, n: nLocal, nConst });
+
+    // ---- FILL-THEN-OVERWRITE fusion: the whole-window proof. The copy
+    // writes cells [dOff, dOff + max(0, n)); when dOff resolves to exactly
+    // 0 and the loop's count is the construction fill's own count, the
+    // copy overwrites the fill's whole window before any read, and the
+    // fill becomes the no-fill allocation. Everything else — an offset, a
+    // smaller count, a second consumer of the fill, a self-copy — keeps
+    // the fill (the conservative law: partial overwrite reads painted
+    // cells).
+    let fuse: Job["fuse"];
+    if (
+      typeof dst === "number" &&
+      typeof src === "number" &&
+      src !== dst &&
+      setForm.c === 0 &&
+      setForm.atoms.length === 0
+    ) {
+      fuse = fuseOf(dst, slotStride, list, loopPos, counter, nLocal, nConst);
+    }
+    jobs.push({ list, whilePos: loopPos, initPos, kind: "copy", stride: slotStride, wide: slotWide, dst, src, dOff: setForm, sOff: getForm, val: -1, n: nLocal, nConst, fuse });
   });
 
   // Collect each job's edits in original indices, then compact each touched
   // list once. Jobs never overlap: a rewritten region's body refuses every
   // nested loop shape, and jobs in different lists edit different arrays.
+  // One construction fill fuses once: two whole-window copies over one
+  // buffer each prove the fill dead on their own, and the first swap wins
+  // (the second job's copy still rewrites every cell).
+  const fusedFills = new Set<IrInstr>();
   jobs.sort((a, b) => (a.list === b.list ? b.whilePos - a.whilePos : 0));
   const listEdits = new Map<IrInstr[], ListEdit[]>();
   const editAt = (list: IrInstr[], edit: ListEdit): void => {
@@ -612,9 +879,13 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     if (job.kind === "copy" && job.sOff !== undefined) {
       const dOff = materialize(job.dOff);
       const sOff = materialize(job.sOff);
+      // The slot width picks the twin: bytes keep the byte helper (offsets
+      // in bytes), the word and wide slots move `n * stride` bytes through
+      // their own helpers, the offsets in element units.
+      const helper = job.stride === 1 ? "__rho_bytes_copy" : job.stride === 4 ? "__rho_words_copy" : "__rho_wides_copy";
       replacement.push({
         k: "call",
-        func: "__rho_bytes_copy",
+        func: helper,
         args: [recvOf(job.dst), recvOf(job.src), dOff, sOff, count],
         borrowArgs: true,
       });
@@ -631,6 +902,39 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     // per list; both positions are original-list indices.
     editAt(job.list, { pos: job.whilePos, deleteCount: 1, insert: replacement });
     if (job.initPos >= 0) editAt(job.list, { pos: job.initPos, deleteCount: 1 });
+    // The fusion's swap: the construction fill becomes the no-fill
+    // allocation. The fill's own args (tag, count) stay; the count rides a
+    // fresh const temp when the bound row's spelling rode the condition
+    // (the same position-independence law the copy's count keeps). One
+    // fill fuses once — two whole-window copies over one buffer keep the
+    // first job's swap and the second job's proof holds either way.
+    if (job.fuse !== undefined && !fusedFills.has(job.fuse.fill)) {
+      fusedFills.add(job.fuse.fill);
+      const fillSwap: IrInstr[] = [];
+      const countArg = (() => {
+        const nConst = job.nConst;
+        if (nConst === undefined) return job.n;
+        const t = fn.locals.length;
+        fn.locals.push({
+          index: t,
+          name: "$bulk.n",
+          type: { kind: "prim", name: "i32", wasm: "i32", heap: false },
+          wasm: "i32",
+          heap: false,
+          isParam: false,
+          isTemp: true,
+        });
+        fillSwap.push({ k: "const", dst: t, wasm: "i32", value: nConst });
+        return t;
+      })();
+      fillSwap.push({
+        k: "call",
+        dst: job.fuse.fill.dst!,
+        func: job.fuse.alloc,
+        args: [job.fuse.fill.args[0]!, countArg],
+      });
+      editAt(job.list, { pos: job.fuse.fillPos, deleteCount: 1, insert: fillSwap });
+    }
   }
   for (const [list, edits] of listEdits) applyListEdits(list, edits);
 }

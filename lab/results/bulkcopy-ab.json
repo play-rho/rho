@@ -1,0 +1,365 @@
+{
+ "schema": "bulkcopy-ab/1",
+ "record": "the bulkcopy lane's A/B for the array-construction cures: the word-slot bulkcopy generalization and the fill-then-overwrite fusion (whole-window proof, conservative)",
+ "date": "2026-12-30",
+ "machine": "Darwin 25.2.0 arm64, 12 cores, 24576 MiB RAM; loadavg at start 4.98/6.50/6.64",
+ "method": "both compilers compile the same ndarray kernels (array.from / array.copy / array.fromElements + cellsOf per pass, one checksum line per main); the V8 leg interleaves base/post rounds in one process (best-of-rounds per side), the wasmtime leg alternates clocked spawns (best-of-rounds); exit status, checksum line and live-objects==0 hold before any wall is recorded",
+ "baseTree": "/Users/ning/Developer/play-rho/rho/packages/compiler/dist",
+ "postTree": "/Users/ning/Developer/play-rho/rho/worktrees/bulkcopy/packages/compiler/dist",
+ "label": "word-slot bulkcopy + fill-then-overwrite fusion (unchecked proofs)",
+ "n": 4096,
+ "reps": 400,
+ "rounds": 9,
+ "wasmtimeRounds": 3,
+ "rows": {
+  "from-f32": {
+   "checksum": "495050535754515448495750495050535754515448495750495050535754515448495750",
+   "v8": {
+    "baseMs": 0.8088750000000573,
+    "postMs": 0.3135409999999865,
+    "baseRounds": [
+     0.842,
+     0.874,
+     0.859,
+     0.809,
+     0.856,
+     0.852,
+     0.818,
+     0.849,
+     0.832
+    ],
+    "postRounds": [
+     0.384,
+     0.359,
+     0.314,
+     0.341,
+     0.315,
+     0.354,
+     0.336,
+     0.386,
+     0.329
+    ],
+    "ratio": 2.5798061497542335,
+    "perPassPostNs": 783.8524999999662
+   },
+   "wasmtime": {
+    "baseMs": 11.351415999999972,
+    "postMs": 5.714165999999977,
+    "baseRounds": [
+     12.6,
+     11.4,
+     11.4
+    ],
+    "postRounds": [
+     6,
+     5.7,
+     6
+    ],
+    "ratio": 1.98653941800081,
+    "reps": 4000
+   }
+  },
+  "from-f64": {
+   "checksum": "494849565751575249535457505355525550494849565751575249535457505355525550494849565751575249535457505355525550",
+   "v8": {
+    "baseMs": 0.9139999999999873,
+    "postMs": 0.3396669999999631,
+    "baseRounds": [
+     0.943,
+     0.955,
+     0.952,
+     1.017,
+     0.947,
+     0.963,
+     0.914,
+     0.947,
+     0.925
+    ],
+    "postRounds": [
+     0.401,
+     0.355,
+     0.411,
+     0.34,
+     0.379,
+     0.377,
+     0.366,
+     0.381,
+     0.474
+    ],
+    "ratio": 2.690870764602056,
+    "perPassPostNs": 849.1674999999077
+   },
+   "wasmtime": {
+    "baseMs": 13.57608399999981,
+    "postMs": 6.018708999999944,
+    "baseRounds": [
+     15,
+     13.8,
+     13.6
+    ],
+    "postRounds": [
+     6.6,
+     6.2,
+     6
+    ],
+    "ratio": 2.255647182809459,
+    "reps": 4000
+   }
+  },
+  "from-i32": {
+   "checksum": "525354555151525354555151525354555151",
+   "v8": {
+    "baseMs": 0.7315840000001117,
+    "postMs": 0.2739999999998872,
+    "baseRounds": [
+     0.84,
+     0.848,
+     0.832,
+     0.836,
+     0.836,
+     0.732,
+     0.74,
+     0.764,
+     0.736
+    ],
+    "postRounds": [
+     0.392,
+     0.339,
+     0.36,
+     0.376,
+     0.313,
+     0.274,
+     0.326,
+     0.347,
+     0.343
+    ],
+    "ratio": 2.670014598541653,
+    "perPassPostNs": 684.9999999997179
+   },
+   "wasmtime": {
+    "baseMs": 10.934917000000041,
+    "postMs": 5.513249999999971,
+    "baseRounds": [
+     12.4,
+     11.7,
+     10.9
+    ],
+    "postRounds": [
+     5.9,
+     5.5,
+     5.5
+    ],
+    "ratio": 1.9833885639142246,
+    "reps": 4000
+   }
+  },
+  "from-byte": {
+   "checksum": "535050555451535050555451535050555451",
+   "v8": {
+    "baseMs": 0.5655839999999444,
+    "postMs": 0.15599999999994907,
+    "baseRounds": [
+     0.651,
+     0.6,
+     0.595,
+     0.607,
+     0.615,
+     0.601,
+     0.566,
+     0.566,
+     0.567
+    ],
+    "postRounds": [
+     0.237,
+     0.191,
+     0.194,
+     0.199,
+     0.195,
+     0.157,
+     0.156,
+     0.156,
+     0.156
+    ],
+    "ratio": 3.6255384615392887,
+    "perPassPostNs": 389.99999999987267
+   },
+   "wasmtime": {
+    "baseMs": 9.27062500000011,
+    "postMs": 5.426834000000326,
+    "baseRounds": [
+     10.1,
+     9.3,
+     9.3
+    ],
+    "postRounds": [
+     5.6,
+     5.5,
+     5.4
+    ],
+    "ratio": 1.7082934543418045,
+    "reps": 4000
+   }
+  },
+  "copy-f32": {
+   "checksum": "495050535754515448495750495050535754515448495750495050535754515448495750",
+   "v8": {
+    "baseMs": 1.6211659999999029,
+    "postMs": 1.6222920000000158,
+    "baseRounds": [
+     1.823,
+     1.649,
+     1.648,
+     1.668,
+     1.622,
+     1.621,
+     1.646,
+     1.641,
+     1.657
+    ],
+    "postRounds": [
+     1.708,
+     1.663,
+     1.669,
+     1.686,
+     1.643,
+     1.64,
+     1.637,
+     1.622,
+     1.636
+    ],
+    "ratio": 0.9993059202658258,
+    "perPassPostNs": 4055.7300000000396
+   },
+   "wasmtime": {
+    "baseMs": 21.714583000000857,
+    "postMs": 25.80424999999923,
+    "baseRounds": [
+     22.9,
+     21.8,
+     21.7
+    ],
+    "postRounds": [
+     26.2,
+     25.9,
+     25.8
+    ],
+    "ratio": 0.841511882732554,
+    "reps": 4000
+   }
+  },
+  "copy-f64": {
+   "checksum": "494849565751575249535457505355525550494849565751575249535457505355525550494849565751575249535457505355525550",
+   "v8": {
+    "baseMs": 1.7264170000007653,
+    "postMs": 1.7006670000000668,
+    "baseRounds": [
+     2.252,
+     1.726,
+     2.363,
+     2.282,
+     2.352,
+     1.895,
+     2.228,
+     2.336,
+     2.168
+    ],
+    "postRounds": [
+     1.85,
+     1.797,
+     1.701,
+     1.731,
+     2.144,
+     1.746,
+     1.885,
+     2.303,
+     2.295
+    ],
+    "ratio": 1.0151411181616963,
+    "perPassPostNs": 4251.667500000167
+   },
+   "wasmtime": {
+    "baseMs": 22.475083999999697,
+    "postMs": 26.444124999999985,
+    "baseRounds": [
+     24.1,
+     22.5,
+     22.6
+    ],
+    "postRounds": [
+     27.3,
+     26.4,
+     26.8
+    ],
+    "ratio": 0.8499084012044154,
+    "reps": 4000
+   }
+  },
+  "fromElements-f32": {
+   "checksum": "495050535754515448495750495050535754515448495750495050535754515448495750",
+   "v8": {
+    "baseMs": 0.7908749999996871,
+    "postMs": 0.7596250000005966,
+    "baseRounds": [
+     0.837,
+     0.81,
+     0.791,
+     0.845,
+     0.844,
+     0.848,
+     0.801,
+     0.8,
+     0.8
+    ],
+    "postRounds": [
+     0.848,
+     0.786,
+     0.786,
+     0.796,
+     0.839,
+     0.816,
+     0.782,
+     0.792,
+     0.76
+    ],
+    "ratio": 1.0411387197618114,
+    "perPassPostNs": 1899.0625000014916
+   },
+   "wasmtime": {
+    "baseMs": 11.31604200000038,
+    "postMs": 9.74604200000067,
+    "baseRounds": [
+     12.3,
+     11.3,
+     11.5
+    ],
+    "postRounds": [
+     9.7,
+     9.9,
+     9.9
+    ],
+    "ratio": 1.1610910357250257,
+    "reps": 4000
+   }
+  }
+ },
+ "loadavgEnd": [
+  "4.60",
+  "6.37",
+  "6.59"
+ ],
+ "findings": {
+  "cures": [
+   "word-slot bulkcopy: bulkcopy.ts's recognition generalizes from byte slots to the word (4-byte) and wide (8-byte) Array slot families (rho_array_get/set, the 8/8f twins); a bounds-proven counting loop moving whole slots becomes one __rho_words_copy / __rho_wides_copy call (memory.copy, the scalar-twin slot loop kept for the one overlap direction memmove would get wrong). Heap-typed elements refuse (the trailing heap flag must chase to the constant 0); mixed widths refuse (a word load feeding a byte store is a conversion, never a bit move); the fill recognition stays byte-only.",
+   "fill-then-overwrite fusion: a construction fill (Array.new(n, v)'s rho_array_fill_val*) whose fresh buffer a recognized copy loop provably overwrites WHOLE (the destination offset resolves to exactly 0 and the loop's count chases to the fill's own count \u2014 the whole-window proof) becomes the no-fill allocation __rho_array_alloc_new{,8,1}. A partial overwrite (smaller count, non-zero offset, second consumer, self-copy) keeps the fill; the negative pins in test/bulkcopy-words.test.ts hold the conservativeness (IR-level fill survival + the seeded-dirt run reading painted zeros) and a planted wrong-fact regression (count law disabled) reds them.",
+   "the proof is the bounds analysis's own (_unchecked names), per the mission law: an extension admitting CHECKED copy loops (fusion-only, loop kept) was probed and REVERTED \u2014 the vectorizer's stretch scan refuses the unfamiliar __rho_array_alloc_new call in the loop's stretch, so the pass loop lost its f32x4 window (main's v128 ops 2 -> 0): V8 flat, wasmtime -18% on ndarray/copy. The unchecked-only law keeps the vectorizer's firing set intact."
+  ],
+  "measured": {
+   "v8FromRows": "from-f32 2.58x, from-f64 2.69x, from-i32 2.67x, from-byte 3.63x (best-of-9 interleaved rounds, one process; per-pass from-f32 ~2.0us -> ~0.78us at n=4096, reps=400)",
+   "wasmtimeFromRows": "from rows 1.7-2.3x (clocked spawns, best-of-3, 10x-reps kernels)",
+   "copyRows": "copy-f32/copy-f64 V8 1.00x (flat: the ndarray materialize copy loop is bounds-CHECKED \u2014 the bounds pass declines, the vectorizer's own proof serves it \u2014 so neither cure fires; the construction fill's count chases to runSlots' result while the loop counts cells, and the chase refuses that equality conservatively for the packed rows).",
+   "fromElementsRow": "fromElements-f32 V8 ~1.0x, wasmtime ~1.2x (same checked loop law)."
+  },
+  "wasmtimeLayoutFinding": "the copy rows read ~0.84x on wasmtime while V8 reads 1.00x: the row kernel's init leg carries the fused from (one array.from call at init), so the module includes the two new helpers and main's init leg changes; the per-pass loop is STRUCTURALLY IDENTICAL (wat normalized-local diff over main: the only hunks are the init leg's window loop + fill_val -> words_copy + alloc_new), and alternated-order spawns reproduce the delta consistently. A padding function shifting user-function layout does not move it. Read it as a Cranelift code-layout class artifact of identical machine code, the same class the from rows' wasmtime wins (1.7-2.3x) ride; flagged for the numerics lanes.",
+  "numericsNote": "the algtail record's ndarray/array.from-f32 row named exactly these two cures (lab/results/algtail-ab.json): the zero-fill is gone (fused) and the construction copy moves in one memory.copy; the remaining parity-miss residual on the from rows is the wrapper + cellsOf, outside this lane."
+ }
+}

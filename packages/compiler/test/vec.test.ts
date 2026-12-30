@@ -2311,18 +2311,17 @@ fn main() -> i32 { 0 }`;
 
 describe("vec: the coverage extension's laws", () => {
   it("two distinct slice views stay scalar and the scalar run keeps its order", async () => {
-    // The second view's own bounds check survives elision (only the bound
-    // view's checks delete), so the loop keeps its checks and stays scalar —
-    // the vectorizer never widens a body it cannot prove check-free. (The
-    // alias belt behind it refuses any shape that reaches it with two
-    // recognized view bases: different starts make same-index windows hit
-    // different absolute slots.)
-    const rem = remarkFor(remarksOf(aliasedViewsKernel), "shift");
-    assert.equal(rem.vectorized, false);
-    assert.equal(rem.reason, "body shape");
-    // The scalar loop's carried dependency: dst[i] = src[i] shifts the
-    // window by two — each read sees the value the loop itself stored two
-    // iterations earlier.
+    // The pure word copy between two views of one root is the bulk-copy
+    // rewrite's shape now (bulkcopy.ts's word-slot law): the loop never
+    // reaches the vectorizer (no remark names the function any more), and
+    // the overlap twin's scalar replay answers the carried dependency the
+    // run below pins — the window shifts by two, each read seeing the
+    // value the loop itself stored two iterations earlier. (The alias
+    // belt behind the vectorizer keeps refusing any COMPUTED shape that
+    // reaches it with two recognized view bases — the alias rows above
+    // pin those.)
+    assert.equal(remarksOf(aliasedViewsKernel).filter((m) => m.fn === "shift").length, 0, "no vectorize remark: the loop rides the bulk copy");
+    assert.ok(callNames(compileOk(aliasedViewsKernel).ir!).includes("__rho_words_copy"), "the view pair rides the word copy");
     const lines = await runMain(aliasedViewsKernel);
     const values = lines.slice(0, 16).map((line) => Number(line.split("=")[1]!));
     assert.equal(values[0], 2);
@@ -2341,11 +2340,14 @@ describe("vec: the coverage extension's laws", () => {
   });
 
   it("trap parity: the windowed loop traps at the same element the scalar loop traps at", async () => {
-    // The shorter destination's own kept check traps at index 4 — the same
-    // record the scalar twin produces; the main loop's conjunct stopped the
-    // windows at 4 and the tail's check names the element.
-    const rem = remarkFor(remarksOf(trapKernel), "copyInto");
-    assert.equal(rem.vectorized, true, "the zip fires under the min-bound law");
+    // The bounds elision's first-trapping-site prelude traps at index 4
+    // before any element moves — the same record the scalar twin
+    // produces. The pure copy body is the bulk-copy rewrite's shape now
+    // (bulkcopy.ts's word-slot law: the loop never reaches the
+    // vectorizer, and the computed min-bound zip twins keep their own
+    // firing pins in vec-guard), so the pin is the prelude's trap parity
+    // over the word copy.
+    assert.ok(callNames(compileOk(trapKernel).ir!).includes("__rho_words_copy"), "the copy rides the word copy");
     const lines = await runUntilTrap(trapKernel);
     assert.equal(lines.filter((l) => l !== "").length, 0, "the trap precedes any completion output");
   });

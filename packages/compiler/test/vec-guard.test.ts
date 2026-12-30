@@ -287,6 +287,11 @@ fn main() -> i32 { 0 }`;
   });
 
   it("the mirrored `end > len(Y)` spelling fires under the emitted conjunct", () => {
+    // The body rides a COMPUTED step (`* 2.0`): the pure element copy this
+    // guard once rode is the bulk-copy rewrite's shape now (bulkcopy.ts's
+    // word-slot law takes it before the vectorizer sees the loop — the
+    // word-copy pins live in bulkcopy-words.test.ts), so the guard law
+    // pins on the computed twin.
     const src = `fn copyInto(mut dst: Array[f64], src: Array[f64]) -> bool {
   let n = src.len();
   if n > dst.len() {
@@ -294,7 +299,7 @@ fn main() -> i32 { 0 }`;
   }
   let mut i = 0;
   while i < n {
-    dst[i] = src[i];
+    dst[i] = src[i] * 2.0;
     i += 1;
   }
   true
@@ -303,6 +308,7 @@ fn main() -> i32 { 0 }`;
     const rem = remarkFor(remarksOf(src), "copyInto");
     assert.equal(rem.vectorized, true);
     assert.equal(rem.guardsDischarged, undefined, "the discharge field is retired");
+    assert.equal(simdNames(compileOk(src).ir!).length > 0, true, "the computed twin rides the window walk");
   });
 
   it("a hoisted guard length (`let m = y.len()`) fires", () => {
@@ -377,7 +383,10 @@ describe("vec-guard: the unread guards fire with their conjuncts", () => {
     // refused the loop when the condition proved no length (`guard is not
     // a length proof`). The substrate's scan reads the loop's own block —
     // the guard sits before it, is never read, and the range law's
-    // conjunct carries the safety instead.
+    // conjunct carries the safety instead. The body rides a COMPUTED step
+    // (`+ 1.0`): the pure element copy is the bulk-copy rewrite's shape
+    // now (bulkcopy.ts's word-slot law takes it before the vectorizer —
+    // the word-copy pins live in bulkcopy-words.test.ts).
     const src = `fn head(mut out: Array[f32], a: Array[f32]) -> bool {
   let n = a.len();
   if n == 0 {
@@ -385,7 +394,7 @@ describe("vec-guard: the unread guards fire with their conjuncts", () => {
   }
   let mut i = 0;
   while i < n {
-    out[i] = a[i];
+    out[i] = a[i] + 1.0;
     i += 1;
   }
   true
