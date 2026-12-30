@@ -264,10 +264,7 @@ fn windowCopy[T: linrow.Row](a: array.NdArray[T]) -> Result[Array[T.Store], LinE
   let n = a.shapeInline[1];
   let total = m * n;
   let mut out: Array[T.Store] = Array.new(total, T.zeroStore());
-  let cells = match array.cellsOf(a) {
-    Ok(c) => c,
-    Err(_) => return Err(LinErr.NotFinite),
-  };
+  let Ok(cells) = array.cellsOf(a) else { return Err(LinErr.NotFinite); };
   {
     let src = cells[0..cells.len()];
     let mut w = out[0..total];
@@ -934,10 +931,7 @@ pub fn lu[T: linrow.Row](a: array.NdArray[T], tol: Option[f64] = None) -> Result
   let n = a.shapeInline[1];
   let work = windowCopy[T](a)?;
   let mut piv: Array[i32] = Array.new(if m < n { m } else { n }, 0);
-  match luFactor[T](work, 0, m, n, piv, tol) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  luFactor[T](work, 0, m, n, piv, tol)?;
   return Ok(LuFac { lu: answerOf[T](work, shape2(m, n)), piv, m, n });
 }
 
@@ -978,24 +972,15 @@ pub fn luInto[T: linrow.Row](
     return Err(LinErr.ShapeMismatch(0, 1, 0));
   }
   let mut piv: Array[i32] = Array.new(if m < n { m } else { n }, 0);
-  let cells = match array.cellsOf(a) {
-    Ok(c) => c,
-    Err(_) => return Err(LinErr.NotFinite),
-  };
+  let Ok(cells) = array.cellsOf(a) else { return Err(LinErr.NotFinite); };
   if array.isContiguous(a) {
-    match luFactor[T](cells, a.offset, m, n, piv, tol) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    luFactor[T](cells, a.offset, m, n, piv, tol)?;
     return Ok(LuFac { lu: a, piv, m, n });
   }
   // The strided corner: factor a copy, write the factor back through
   // the window's strides.
   let work = windowCopy[T](a)?;
-  match luFactor[T](work, 0, m, n, piv, tol) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  luFactor[T](work, 0, m, n, piv, tol)?;
   {
     let src = work[0..m * n];
     let dst = cells[0..cells.len()];
@@ -1125,10 +1110,7 @@ pub fn luSolve[T: linrow.Row](f: LuFac[T], b: array.NdArray[T]) -> Result[array.
   let n = f.n;
   let k = b.shapeInline[1];
   let work = windowCopy[T](b)?;
-  match scanCells[T](work, 0, n * k) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  scanCells[T](work, 0, n * k)?;
   let luBuf = factorCells[T](f.lu)?;
   let luw = luBuf[0..n * n];
   solveFromLu[T](work, n, k, f.piv, luw);
@@ -1176,10 +1158,8 @@ pub fn solve[T: linrow.Row](
   if b.shapeInline[0] != a.shapeInline[0] {
     return Err(LinErr.ShapeMismatch(0, a.shapeInline[0], b.shapeInline[0]));
   }
-  match lu[T](a, tol) {
-    Ok(f) => return luSolve[T](f, b),
-    Err(e) => return Err(e),
-  }
+  let f = lu[T](a, tol)?;
+  return luSolve[T](f, b);
 }
 
 // ------------------------------------------------- Cholesky walks --
@@ -1308,10 +1288,7 @@ fn cholBlockedLower[T: linrow.Row](
       }
       i += 1;
     }
-    match cholLower[T](bw, kk, tol) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    cholLower[T](bw, kk, tol)?;
     let mut i = 0;
     while i < kk {
       let mut j = 0;
@@ -1423,10 +1400,7 @@ fn cholBlockedUpper[T: linrow.Row](
       }
       i += 1;
     }
-    match cholUpper[T](bw, kk, tol) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    cholUpper[T](bw, kk, tol)?;
     let mut i = 0;
     while i < kk {
       let mut j = i;
@@ -1537,10 +1511,7 @@ fn cholFactor[T: linrow.Row](
   zeroOther: bool,
   tolArg: Option[f64],
 ) -> Result[unit, LinErr] {
-  match scanCells[T](work, base, n * n) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  scanCells[T](work, base, n * n)?;
   if zeroOther {
     match uplo {
       Uplo.Lower => zeroUpper[T](work, n),
@@ -1613,10 +1584,7 @@ pub fn cholesky[T: linrow.Row](
   }
   let n = a.shapeInline[0];
   let work = windowCopy[T](a)?;
-  match cholFactor[T](work, 0, n, uplo, true, tol) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  cholFactor[T](work, 0, n, uplo, true, tol)?;
   return Ok(CholFac { t: answerOf[T](work, shape2(n, n)), uplo });
 }
 
@@ -1659,22 +1627,13 @@ pub fn choleskyInto[T: linrow.Row](
   if array.isBroadcast(a) {
     return Err(LinErr.ShapeMismatch(0, 1, 0));
   }
-  let cells = match array.cellsOf(a) {
-    Ok(c) => c,
-    Err(_) => return Err(LinErr.NotFinite),
-  };
+  let Ok(cells) = array.cellsOf(a) else { return Err(LinErr.NotFinite); };
   if array.isContiguous(a) {
-    match cholFactor[T](cells, a.offset, n, uplo, true, tol) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    cholFactor[T](cells, a.offset, n, uplo, true, tol)?;
     return Ok(CholFac { t: a, uplo });
   }
   let work = windowCopy[T](a)?;
-  match cholFactor[T](work, 0, n, uplo, true, tol) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  cholFactor[T](work, 0, n, uplo, true, tol)?;
   {
     let src = work[0..n * n];
     let dst = cells[0..cells.len()];
@@ -1864,10 +1823,7 @@ pub fn choSolve[T: linrow.Row](
   }
   let k = b.shapeInline[1];
   let work = windowCopy[T](b)?;
-  match scanCells[T](work, 0, n * k) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  scanCells[T](work, 0, n * k)?;
   let tBuf = factorCells[T](f.t)?;
   let tw = tBuf[0..n * n];
   match f.uplo {
@@ -2242,12 +2198,8 @@ pub fn qr[T: linrow.Row](a: array.NdArray[T], tol: Option[f64] = None) -> Result
   let work = windowCopy[T](a)?;
   let steps = if m < n { m } else { n };
   let mut tau: Array[T.Compute] = Array.new(steps, T.Compute.zero());
-  match qrFactor[T](work, 0, m, n, tau, tol) {
-    Ok(rank) => {
-      return Ok(QrFac { qr: answerOf[T](work, shape2(m, n)), tau, m, n, rank });
-    },
-    Err(e) => return Err(e),
-  }
+  let rank = qrFactor[T](work, 0, m, n, tau, tol)?;
+  return Ok(QrFac { qr: answerOf[T](work, shape2(m, n)), tau, m, n, rank });
 }
 
 /// The in-place twin of `qr`: the caller's handle factors its own
@@ -2283,21 +2235,13 @@ pub fn qrInto[T: linrow.Row](
   }
   let steps = if m < n { m } else { n };
   let mut tau: Array[T.Compute] = Array.new(steps, T.Compute.zero());
-  let cells = match array.cellsOf(a) {
-    Ok(c) => c,
-    Err(_) => return Err(LinErr.NotFinite),
-  };
+  let Ok(cells) = array.cellsOf(a) else { return Err(LinErr.NotFinite); };
   if array.isContiguous(a) {
-    match qrFactor[T](cells, a.offset, m, n, tau, tol) {
-      Ok(rank) => return Ok(QrFac { qr: a, tau, m, n, rank }),
-      Err(e) => return Err(e),
-    }
+    let rank = qrFactor[T](cells, a.offset, m, n, tau, tol)?;
+    return Ok(QrFac { qr: a, tau, m, n, rank });
   }
   let work = windowCopy[T](a)?;
-  let rank = match qrFactor[T](work, 0, m, n, tau, tol) {
-    Ok(rk) => rk,
-    Err(e) => return Err(e),
-  };
+  let rank = qrFactor[T](work, 0, m, n, tau, tol)?;
   {
     let src = work[0..m * n];
     let dst = cells[0..cells.len()];
@@ -2341,17 +2285,11 @@ pub fn qrQ[T: linrow.Row](f: QrFac[T]) -> Result[array.NdArray[T], LinErr] {
   let n = f.n;
   let k = if m < n { m } else { n };
   let qrBuf = factorCells[T](f.qr)?;
-  match scanCells[T](qrBuf, 0, m * n) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  scanCells[T](qrBuf, 0, m * n)?;
   let qBuf: Array[T.Store] = Array.new(m * k, T.zeroStore());
   let answer = answerOf[T](qBuf, shape2(m, k));
   {
-    let qc = match array.cellsOf(answer) {
-      Ok(c) => c,
-      Err(_) => return Err(LinErr.NotFinite),
-    };
+    let Ok(qc) = array.cellsOf(answer) else { return Err(LinErr.NotFinite); };
     let qw = qc[0..m * k];
     let qrCellsw = qrBuf[0..m * n];
     let mut j = 0;
@@ -2410,18 +2348,12 @@ pub fn qrR[T: linrow.Row](f: QrFac[T]) -> Result[array.NdArray[T], LinErr] {
   let m = f.m;
   let n = f.n;
   let qrBuf = factorCells[T](f.qr)?;
-  match scanCells[T](qrBuf, 0, m * n) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  scanCells[T](qrBuf, 0, m * n)?;
   let work: Array[T.Store] = Array.new(m * n, T.zeroStore());
   let answer = answerOf[T](work, shape2(m, n));
   {
     let src = qrBuf[0..m * n];
-    let wc = match array.cellsOf(answer) {
-      Ok(c) => c,
-      Err(_) => return Err(LinErr.NotFinite),
-    };
+    let Ok(wc) = array.cellsOf(answer) else { return Err(LinErr.NotFinite); };
     let mut w = wc[0..m * n];
     let mut i = 0;
     while i < m * n {
@@ -2654,10 +2586,7 @@ pub fn qrSolve[T: linrow.Row](f: QrFac[T], b: array.NdArray[T]) -> Result[array.
   }
   let kcols = b.shapeInline[1];
   let work = windowCopy[T](b)?;
-  match scanCells[T](work, 0, f.m * kcols) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  scanCells[T](work, 0, f.m * kcols)?;
   if f.m >= f.n {
     if f.rank < f.n {
       return Err(LinErr.RankDeficient(f.rank));
@@ -2715,15 +2644,9 @@ pub fn solveLower[T: linrow.Row](
   let n = t.shapeInline[0];
   let k = b.shapeInline[1];
   let work = windowCopy[T](b)?;
-  match scanCells[T](work, 0, n * k) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  scanCells[T](work, 0, n * k)?;
   let tBuf = factorCells[T](t)?;
-  match scanCells[T](tBuf, 0, n * n) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  scanCells[T](tBuf, 0, n * n)?;
   let tw = tBuf[0..n * n];
   cholForward[T](work, n, k, tw);
   return Ok(answerOf[T](work, shape2(n, k)));
@@ -2766,15 +2689,9 @@ pub fn solveUpper[T: linrow.Row](
   let n = t.shapeInline[0];
   let k = b.shapeInline[1];
   let work = windowCopy[T](b)?;
-  match scanCells[T](work, 0, n * k) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  scanCells[T](work, 0, n * k)?;
   let tBuf = factorCells[T](t)?;
-  match scanCells[T](tBuf, 0, n * n) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  scanCells[T](tBuf, 0, n * n)?;
   let tw = tBuf[0..n * n];
   cholBackUpper[T](work, n, k, tw);
   return Ok(answerOf[T](work, shape2(n, k)));
@@ -2878,10 +2795,7 @@ pub fn lstSq[T: linrow.Row](
       let m = f.m;
       if m >= n {
         let work = windowCopy[T](b)?;
-        match scanCells[T](work, 0, m * kcols) {
-          Ok(_) => {},
-          Err(e) => return Err(e),
-        }
+        scanCells[T](work, 0, m * kcols)?;
         let qrBuf = factorCells[T](f.qr)?;
         qrApplyQt[T](work, m, kcols, n, qrBuf, f.tau, n);
         let rw = qrBuf[0..m * n];
@@ -2893,20 +2807,15 @@ pub fn lstSq[T: linrow.Row](
         return Ok(LsSol { x: answerOf[T](x, shape2(n, kcols)), rank: f.rank });
       }
       let work = windowCopy[T](b)?;
-      match scanCells[T](work, 0, m * kcols) {
-        Ok(_) => {},
-        Err(e) => return Err(e),
-      }
+      scanCells[T](work, 0, m * kcols)?;
       if f.rank < m {
         // The wide basic solution: the minimum-norm path's window at
         // the leading rank, the rest zero.
         let basic = lstSqWideBasic[T](f, work, kcols)?;
         return Ok(LsSol { x: basic, rank: f.rank });
       }
-      match qrSolveWide[T](f, work, kcols) {
-        Ok(x) => return Ok(LsSol { x, rank: f.rank }),
-        Err(e) => return Err(e),
-      }
+      let x = qrSolveWide[T](f, work, kcols)?;
+      return Ok(LsSol { x, rank: f.rank });
     },
     Err(e) => return Err(e),
   }
@@ -2949,10 +2858,7 @@ pub fn inv[T: linrow.Row](
   let ident: Array[T.Store] = Array.new(n * n, T.zeroStore());
   let eye = answerOf[T](ident, shape2(n, n));
   {
-    let ic = match array.cellsOf(eye) {
-      Ok(c) => c,
-      Err(_) => return Err(LinErr.NotFinite),
-    };
+    let Ok(ic) = array.cellsOf(eye) else { return Err(LinErr.NotFinite); };
     let w = ic[0..n * n];
     let mut i = 0;
     while i < n {
@@ -2960,12 +2866,8 @@ pub fn inv[T: linrow.Row](
       i += 1;
     }
   }
-  match lu[T](a, tol) {
-    Ok(f) => {
-      return luSolve[T](f, eye);
-    },
-    Err(e) => return Err(e),
-  }
+  let f = lu[T](a, tol)?;
+  return luSolve[T](f, eye);
 }
 
 /// The determinant through the LU factorization: the signed product of
@@ -3002,10 +2904,7 @@ pub fn det[T: linrow.Row](a: array.NdArray[T]) -> Result[T.Compute, LinErr] {
   }
   let n = a.shapeInline[0];
   let work = windowCopy[T](a)?;
-  match scanCells[T](work, 0, n * n) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  scanCells[T](work, 0, n * n)?;
   let mut piv: Array[i32] = Array.new(n, 0);
   let w = work[0..n * n];
   return Ok(luProductWalk[T](w, n, n, piv));
@@ -3038,14 +2937,8 @@ pub fn isPositiveDefinite[T: linrow.Row](a: array.NdArray[T], tol: Option[f64] =
     return false;
   }
   let n = a.shapeInline[0];
-  let work = match windowCopy[T](a) {
-    Ok(w) => w,
-    Err(_) => return false,
-  };
-  match cholFactor[T](work, 0, n, Uplo.Lower, false, tol) {
-    Ok(_) => return true,
-    Err(_) => return false,
-  }
+  let Ok(work) = windowCopy[T](a) else { return false; };
+  return cholFactor[T](work, 0, n, Uplo.Lower, false, tol).isOk();
 }
 
 // -------------------------------------------------- the derived layer --
@@ -3131,10 +3024,7 @@ pub fn rank[T: linrow.Row](a: array.NdArray[T], tol: Option[f64] = None) -> Resu
   let m = a.shapeInline[0];
   let n = a.shapeInline[1];
   let work = windowCopy[T](a)?;
-  match scanCells[T](work, 0, m * n) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  scanCells[T](work, 0, m * n)?;
   let w = work[0..m * n];
   let tolV = effTol[T](tol, infNorm[T](w, m, n), m, n);
   let _ = rankWalk[T](w, m, n);
@@ -3374,16 +3264,11 @@ pub fn matrixPower[T: linrow.Row](a: array.NdArray[T], p: i32) -> Result[array.N
   }
   let n = a.shapeInline[0];
   if p < 0 {
-    match inv[T](a, None) {
-      Ok(ai) => return matrixPower[T](ai, -p),
-      Err(e) => return Err(e),
-    }
+    let ai = inv[T](a, None)?;
+    return matrixPower[T](ai, -p);
   }
   let work = windowCopy[T](a)?;
-  match scanCells[T](work, 0, n * n) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  scanCells[T](work, 0, n * n)?;
   // The binary exponentiation: the answer starts at I, the base squares
   // upward, each set bit multiplies the answer once — three fixed
   // buffers over the array doors, the answers copied back per product.
@@ -3393,10 +3278,7 @@ pub fn matrixPower[T: linrow.Row](a: array.NdArray[T], p: i32) -> Result[array.N
   let mut tempBuf: Array[T.Store] = Array.new(n * n, T.zeroStore());
   let answer = answerOf[T](resultBuf, shape2(n, n));
   {
-    let rc = match array.cellsOf(answer) {
-      Ok(c) => c,
-      Err(_) => return Err(LinErr.NotFinite),
-    };
+    let Ok(rc) = array.cellsOf(answer) else { return Err(LinErr.NotFinite); };
     let resultw = rc[0..n * n];
     let basew = baseBuf[0..n * n];
     let tempw = tempBuf[0..n * n];
@@ -3602,19 +3484,13 @@ pub fn qrPivot[T: linrow.Row](
   let m = a.shapeInline[0];
   let n = a.shapeInline[1];
   let work = windowCopy[T](a)?;
-  match scanCells[T](work, 0, m * n) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  scanCells[T](work, 0, m * n)?;
   let steps = if m < n { m } else { n };
   let mut tau: Array[T.Compute] = Array.new(steps, T.Compute.zero());
   let mut piv: Array[i32] = Array.new(n, 0);
   let answer = answerOf[T](work, shape2(m, n));
   let rank = {
-    let wc = match array.cellsOf(answer) {
-      Ok(c) => c,
-      Err(_) => return Err(LinErr.NotFinite),
-    };
+    let Ok(wc) = array.cellsOf(answer) else { return Err(LinErr.NotFinite); };
     let w = wc[0..m * n];
     let tolV = effTol[T](tol, infNorm[T](w, m, n), m, n);
     qrPivotWalk[T](w, m, n, tau, piv, tolV)
@@ -3654,10 +3530,7 @@ pub fn qrPivotSolve[T: linrow.Row](
   let n = f.n;
   let kcols = b.shapeInline[1];
   let work = windowCopy[T](b)?;
-  match scanCells[T](work, 0, f.m * kcols) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  scanCells[T](work, 0, f.m * kcols)?;
   let qrBuf = factorCells[T](f.qr)?;
   qrApplyQt[T](work, f.m, kcols, f.n, qrBuf, f.tau, n);
   let rw = qrBuf[0..f.m * n];
@@ -3670,10 +3543,7 @@ pub fn qrPivotSolve[T: linrow.Row](
   let xBuf: Array[T.Store] = Array.new(n * kcols, T.zeroStore());
   let answer = answerOf[T](xBuf, shape2(n, kcols));
   {
-    let xc = match array.cellsOf(answer) {
-      Ok(c) => c,
-      Err(_) => return Err(LinErr.NotFinite),
-    };
+    let Ok(xc) = array.cellsOf(answer) else { return Err(LinErr.NotFinite); };
     let xw = xc[0..n * kcols];
     let winw = win[0..n * kcols];
     let mut i = 0;

@@ -109,11 +109,11 @@ impl Row for f64 {
 /// root and absolute value widened for the decisions, ε = 2^-24.
 impl Row for f32 {
   fn mag(v: f32) -> f64 {
-    return v.abs() as f64;
+    return v.abs();
   }
 
   fn real(v: f32) -> f64 {
-    return v as f64;
+    return v;
   }
 
   fn ofF64(x: f64) -> f32 {
@@ -202,11 +202,11 @@ impl Row for complex.Complex128 {
 /// eliminations in the row's own `f32` pairs.
 impl Row for complex.Complex64 {
   fn mag(v: complex.Complex64) -> f64 {
-    return math.hypot(v.re as f64, v.im as f64);
+    return math.hypot(v.re, v.im);
   }
 
   fn real(v: complex.Complex64) -> f64 {
-    return v.re as f64;
+    return v.re;
   }
 
   fn ofF64(x: f64) -> complex.Complex64 {
@@ -234,14 +234,11 @@ impl Row for complex.Complex64 {
   }
 
   fn reflectAlpha(x0: complex.Complex64, normx: complex.Complex64) -> complex.Complex64 {
-    let m = math.hypot(x0.re as f64, x0.im as f64);
+    let m = math.hypot(x0.re, x0.im);
     if m == 0.0 {
-      return complex.Complex64 {
-        re: -math.hypot(normx.re as f64, normx.im as f64) as f32,
-        im: 0.0,
-      };
+      return complex.Complex64 { re: -math.hypot(normx.re, normx.im) as f32, im: 0.0 };
     }
-    let scale = -math.hypot(normx.re as f64, normx.im as f64) / m;
+    let scale = -math.hypot(normx.re, normx.im) / m;
     return complex.Complex64 { re: x0.re * scale as f32, im: x0.im * scale as f32 };
   }
 }
