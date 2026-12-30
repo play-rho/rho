@@ -40,16 +40,28 @@ fn main() -> i32 {
   let mulNan = complex.Complex128 { re: nan, im: 0.0 } * complex.Complex128 { re: 1.0, im: 1.0 };
   s.isTrue("NaN mul poisons both components", mulNan.re != mulNan.re && mulNan.im != mulNan.im);
   let mulNan2 = complex.Complex128 { re: 1.0, im: 0.0 } * complex.Complex128 { re: nan, im: 0.0 };
-  s.isTrue("NaN mul poisons both components from the divisor side", mulNan2.re != mulNan2.re && mulNan2.im != mulNan2.im);
+  s.isTrue(
+    "NaN mul poisons both components from the divisor side",
+    mulNan2.re != mulNan2.re && mulNan2.im != mulNan2.im,
+  );
   let scaled = complex.Complex128 { re: 1.0, im: 1.0 } * nan;
-  s.isTrue("the real scale by NaN poisons both components", scaled.re != scaled.re && scaled.im != scaled.im);
+  s.isTrue(
+    "the real scale by NaN poisons both components",
+    scaled.re != scaled.re && scaled.im != scaled.im,
+  );
   let narrowed = complex.Complex128 { re: 1.0, im: 1.0 } / nan;
-  s.isTrue("the real divide by NaN poisons both components", narrowed.re != narrowed.re && narrowed.im != narrowed.im);
+  s.isTrue(
+    "the real divide by NaN poisons both components",
+    narrowed.re != narrowed.re && narrowed.im != narrowed.im,
+  );
   // A NaN divisor component refuses the branch comparison (|c| >= |d| is
   // false against a NaN), so Smith's symmetric arm takes it — and every
   // component division answers NaN there all the same. Never a trap.
   let overNan = complex.Complex128 { re: 1.0, im: 1.0 } / complex.Complex128 { re: nan, im: 0.0 };
-  s.isTrue("Smith's branch: a NaN divisor answers all-NaN, never a trap", overNan.re != overNan.re && overNan.im != overNan.im);
+  s.isTrue(
+    "Smith's branch: a NaN divisor answers all-NaN, never a trap",
+    overNan.re != overNan.re && overNan.im != overNan.im,
+  );
 
   // --------------------------------------- the magnitude's hypot carry --
   // magnitude() is math.hypot(re, im) — std/math's contract carries
@@ -61,7 +73,10 @@ fn main() -> i32 {
     complex.Complex128 { re: inf, im: nan }.magnitude(),
     math.hypot(inf, nan),
   );
-  s.isTrue("magnitude: the infinite component answers inf", complex.Complex128 { re: inf, im: nan }.magnitude() == inf);
+  s.isTrue(
+    "magnitude: the infinite component answers inf",
+    complex.Complex128 { re: inf, im: nan }.magnitude() == inf,
+  );
   s.eq(
     "magnitude rides math.hypot bit for bit at the band edge",
     complex.Complex128 { re: 1.0e300, im: 1.0e300 }.magnitude(),
@@ -74,7 +89,8 @@ fn main() -> i32 {
   s.isTrue("argument of a NaN component is NaN", nanIm.argument() != nanIm.argument());
   s.isTrue(
     "argument with the NaN in the real slot is NaN",
-    complex.Complex128 { re: 1.0, im: nan }.argument() != complex.Complex128 { re: 1.0, im: nan }.argument(),
+    complex.Complex128 { re: 1.0, im: nan }.argument() !=
+      complex.Complex128 { re: 1.0, im: nan }.argument(),
   );
 
   // ------------------------------------------------ inf through add/sub --
@@ -86,9 +102,15 @@ fn main() -> i32 {
     complex.Complex128 { re: inf, im: 0.0 } + complex.Complex128 { re: 1.0, im: 1.0 },
   );
   let infSelf = complex.Complex128 { re: inf, im: 0.0 } - complex.Complex128 { re: inf, im: 0.0 };
-  s.isTrue("sub: inf - inf is NaN on that component alone", infSelf.re != infSelf.re && infSelf.im == 0.0);
+  s.isTrue(
+    "sub: inf - inf is NaN on that component alone",
+    infSelf.re != infSelf.re && infSelf.im == 0.0,
+  );
   let infOpp = complex.Complex128 { re: inf, im: 1.0 } + complex.Complex128 { re: -inf, im: 0.0 };
-  s.isTrue("add: opposite infinities are NaN on that component alone", infOpp.re != infOpp.re && infOpp.im == 1.0);
+  s.isTrue(
+    "add: opposite infinities are NaN on that component alone",
+    infOpp.re != infOpp.re && infOpp.im == 1.0,
+  );
 
   // ---------------------------------- the four-product's inf*0 products --
   // The four-product form names the pairings exactly: any inf*0 product
@@ -99,27 +121,45 @@ fn main() -> i32 {
   let one = complex.Complex128 { re: 1.0, im: 0.0 };
   let eye = complex.Complex128 { re: 0.0, im: 1.0 };
   let p1 = one * infAxis;
-  s.isTrue("four-product: (1+0i)*(inf+0i) keeps inf on the real, NaN on the imaginary", p1.re == inf && p1.im != p1.im);
+  s.isTrue(
+    "four-product: (1+0i)*(inf+0i) keeps inf on the real, NaN on the imaginary",
+    p1.re == inf && p1.im != p1.im,
+  );
   let p2 = eye * infAxis;
-  s.isTrue("four-product: i*(inf+0i) is NaN on the real, inf on the imaginary", p2.re != p2.re && p2.im == inf);
+  s.isTrue(
+    "four-product: i*(inf+0i) is NaN on the real, inf on the imaginary",
+    p2.re != p2.re && p2.im == inf,
+  );
   let p3 = eye * complex.Complex128 { re: 0.0, im: inf };
-  s.isTrue("four-product: i*(0+inf i) is -inf on the real, NaN on the imaginary", p3.re == -inf && p3.im != p3.im);
+  s.isTrue(
+    "four-product: i*(0+inf i) is -inf on the real, NaN on the imaginary",
+    p3.re == -inf && p3.im != p3.im,
+  );
   let p4 = infAxis * infAxis;
-  s.isTrue("four-product: (inf+0i)^2 keeps inf on the real, NaN on the imaginary", p4.re == inf && p4.im != p4.im);
+  s.isTrue(
+    "four-product: (inf+0i)^2 keeps inf on the real, NaN on the imaginary",
+    p4.re == inf && p4.im != p4.im,
+  );
   let p5 = complex.Complex128 { re: inf, im: 1.0 } * complex.Complex128 { re: 2.0, im: 0.0 };
-  s.isTrue("four-product: the finite imaginary's NaN rides the inf*0 pairing", p5.re == inf && p5.im != p5.im);
+  s.isTrue(
+    "four-product: the finite imaginary's NaN rides the inf*0 pairing",
+    p5.re == inf && p5.im != p5.im,
+  );
 
   // ------------------------------------------ Smith's branch at infinity --
   // Dividing by an infinite divisor answers the zero the scaling
   // produces, with the IEEE sign on each component; dividing by an
   // infinite EQUAL pair collapses t to NaN; an infinite numerator rides
   // its component's own law.
-  let overInfAxis = complex.Complex128 { re: 2.0, im: 2.0 } / complex.Complex128 { re: inf, im: 0.0 };
+  let overInfAxis = complex.Complex128 { re: 2.0, im: 2.0 } /
+    complex.Complex128 { re: inf, im: 0.0 };
   s.isTrue(
     "Smith: division by an infinite real answers +0 on both components",
-    overInfAxis.re == 0.0 && 1.0 / overInfAxis.re > 0.0 && overInfAxis.im == 0.0 && 1.0 / overInfAxis.im > 0.0,
+    overInfAxis.re == 0.0 && 1.0 / overInfAxis.re > 0.0 && overInfAxis.im == 0.0 &&
+      1.0 / overInfAxis.im > 0.0,
   );
-  let overInfEye = complex.Complex128 { re: 2.0, im: 2.0 } / complex.Complex128 { re: 0.0, im: inf };
+  let overInfEye = complex.Complex128 { re: 2.0, im: 2.0 } /
+    complex.Complex128 { re: 0.0, im: inf };
   s.isTrue(
     "Smith: division by an infinite imaginary keeps the quotient's sign on the zero imaginary",
     overInfEye.re == 0.0 && overInfEye.im == 0.0 && 1.0 / overInfEye.im < 0.0,
@@ -129,10 +169,17 @@ fn main() -> i32 {
     "Smith: an infinite numerator rides its own component's law (inf, NaN)",
     infOver.re == inf && infOver.im != infOver.im,
   );
-  let infOverInf = complex.Complex128 { re: 1.0, im: 1.0 } / complex.Complex128 { re: inf, im: inf };
-  s.isTrue("Smith: the infinite equal pair collapses t to all-NaN", infOverInf.re != infOverInf.re && infOverInf.im != infOverInf.im);
+  let infOverInf = complex.Complex128 { re: 1.0, im: 1.0 } /
+    complex.Complex128 { re: inf, im: inf };
+  s.isTrue(
+    "Smith: the infinite equal pair collapses t to all-NaN",
+    infOverInf.re != infOverInf.re && infOverInf.im != infOverInf.im,
+  );
   let infOverInfAxis = infAxis / infAxis;
-  s.isTrue("Smith: (inf+0i)/(inf+0i) answers all-NaN, never a trap", infOverInfAxis.re != infOverInfAxis.re && infOverInfAxis.im != infOverInfAxis.im);
+  s.isTrue(
+    "Smith: (inf+0i)/(inf+0i) answers all-NaN, never a trap",
+    infOverInfAxis.re != infOverInfAxis.re && infOverInfAxis.im != infOverInfAxis.im,
+  );
 
   // ------------------------------------------- Smith's scaling bands --
   // The doc's own commitment: the scaling keeps the denominator inside
@@ -143,13 +190,21 @@ fn main() -> i32 {
   // naive denominator would be 1e600.
   let scaledBig = complex.Complex128 { re: 1.0e300, im: 1.0e300 } /
     complex.Complex128 { re: 1.0e300, im: 1.0e-300 };
-  s.eq("Smith's scaling: the overflow band answers exactly", complex.Complex128 { re: 1.0, im: 1.0 }, scaledBig);
+  s.eq(
+    "Smith's scaling: the overflow band answers exactly",
+    complex.Complex128 { re: 1.0, im: 1.0 },
+    scaledBig,
+  );
   // The underflow band: dividing the tiny by the tiny answers (1, 0)
   // exactly — the naive denominator c^2 + d^2 underflows to zero and
   // would answer NaN there.
   let scaledTiny = complex.Complex128 { re: 1.0e-300, im: 1.0e-300 } /
     complex.Complex128 { re: 1.0e-300, im: 1.0e-300 };
-  s.eq("Smith's scaling: the underflow band answers exactly", complex.Complex128 { re: 1.0, im: 0.0 }, scaledTiny);
+  s.eq(
+    "Smith's scaling: the underflow band answers exactly",
+    complex.Complex128 { re: 1.0, im: 0.0 },
+    scaledTiny,
+  );
 
   // --------------------------------------- overflow and underflow bands --
   // Multiplication's own IEEE edges: a product past the top answers inf
@@ -161,19 +216,34 @@ fn main() -> i32 {
     complex.Complex128 { re: inf, im: inf },
     complex.Complex128 { re: 1.0e200, im: 1.0e200 } * complex.Complex128 { re: 1.0e200, im: 0.0 },
   );
-  let pCancel = complex.Complex128 { re: 1.0e308, im: 1.0e308 } * complex.Complex128 { re: 1.0e308, im: 1.0e308 };
-  s.isTrue("the four-product's inf - inf cancellation answers NaN real, inf imaginary", pCancel.re != pCancel.re && pCancel.im == inf);
+  let pCancel = complex.Complex128 { re: 1.0e308, im: 1.0e308 } *
+    complex.Complex128 { re: 1.0e308, im: 1.0e308 };
+  s.isTrue(
+    "the four-product's inf - inf cancellation answers NaN real, inf imaginary",
+    pCancel.re != pCancel.re && pCancel.im == inf,
+  );
   s.eq(
     "mul underflow answers the exact zeros",
     complex.Complex128 { re: 0.0, im: 0.0 },
-    complex.Complex128 { re: 1.0e-200, im: 1.0e-200 } * complex.Complex128 { re: 1.0e-200, im: 1.0e-200 },
+    complex.Complex128 { re: 1.0e-200, im: 1.0e-200 } *
+      complex.Complex128 { re: 1.0e-200, im: 1.0e-200 },
   );
   // The modulus' scaled walk survives the band the naive squares lose:
   // 1e300 stays finite (the doc names 1e300 -> 1e300 on the axis), the
   // 1e-300 pair does not collapse to zero.
-  s.isTrue("magnitude: the 1e300 pair stays finite above 1e300", complex.Complex128 { re: 1.0e300, im: 1.0e300 }.magnitude() > 1.0e300);
-  s.eq("magnitude: the 1e300 axis answers 1e300 whole", 1.0e300, complex.Complex128 { re: 1.0e300, im: 0.0 }.magnitude());
-  s.isTrue("magnitude: the 1e-300 pair does not collapse to zero", complex.Complex128 { re: 1.0e-300, im: 1.0e-300 }.magnitude() > 1.0e-300);
+  s.isTrue(
+    "magnitude: the 1e300 pair stays finite above 1e300",
+    complex.Complex128 { re: 1.0e300, im: 1.0e300 }.magnitude() > 1.0e300,
+  );
+  s.eq(
+    "magnitude: the 1e300 axis answers 1e300 whole",
+    1.0e300,
+    complex.Complex128 { re: 1.0e300, im: 0.0 }.magnitude(),
+  );
+  s.isTrue(
+    "magnitude: the 1e-300 pair does not collapse to zero",
+    complex.Complex128 { re: 1.0e-300, im: 1.0e-300 }.magnitude() > 1.0e-300,
+  );
 
   // -------------------------------------------- the argument's atan2 table --
   // argument() is math.atan2(im, re): the zero table's corners carry
@@ -187,37 +257,98 @@ fn main() -> i32 {
     complex.Complex128 { re: -0.0, im: 0.0 }.argument(),
   );
   let argNegZeroIm = complex.Complex128 { re: 0.0, im: -0.0 }.argument();
-  s.isTrue("argument: the positive real with the negative-zero imaginary answers -0", argNegZeroIm == 0.0 && 1.0 / argNegZeroIm < 0.0);
-  s.eq("argument: (-0, -0) answers -pi", 0.0 - math.pi(), complex.Complex128 { re: -0.0, im: -0.0 }.argument());
-  s.eq("argument: -i answers -pi/2", 0.0 - math.pi() / 2.0, complex.Complex128 { re: 0.0, im: -1.0 }.argument());
-  s.eq("argument: the positive infinite real answers +0", 0.0, complex.Complex128 { re: inf, im: 0.0 }.argument());
-  s.eq("argument: the negative infinite real answers pi", math.pi(), complex.Complex128 { re: -inf, im: 1.0 }.argument());
-  s.eq("argument: the infinite imaginary answers pi/2", math.pi() / 2.0, complex.Complex128 { re: 0.0, im: inf }.argument());
-  s.eq("argument: (1, inf) answers pi/2", math.pi() / 2.0, complex.Complex128 { re: 1.0, im: inf }.argument());
-  s.eq("argument: (inf, inf) answers pi/4", math.pi() / 4.0, complex.Complex128 { re: inf, im: inf }.argument());
-  s.eq("magnitude: the infinite axis answers inf", inf, complex.Complex128 { re: inf, im: 0.0 }.magnitude());
+  s.isTrue(
+    "argument: the positive real with the negative-zero imaginary answers -0",
+    argNegZeroIm == 0.0 && 1.0 / argNegZeroIm < 0.0,
+  );
+  s.eq(
+    "argument: (-0, -0) answers -pi",
+    0.0 - math.pi(),
+    complex.Complex128 { re: -0.0, im: -0.0 }.argument(),
+  );
+  s.eq(
+    "argument: -i answers -pi/2",
+    0.0 - math.pi() / 2.0,
+    complex.Complex128 { re: 0.0, im: -1.0 }.argument(),
+  );
+  s.eq(
+    "argument: the positive infinite real answers +0",
+    0.0,
+    complex.Complex128 { re: inf, im: 0.0 }.argument(),
+  );
+  s.eq(
+    "argument: the negative infinite real answers pi",
+    math.pi(),
+    complex.Complex128 { re: -inf, im: 1.0 }.argument(),
+  );
+  s.eq(
+    "argument: the infinite imaginary answers pi/2",
+    math.pi() / 2.0,
+    complex.Complex128 { re: 0.0, im: inf }.argument(),
+  );
+  s.eq(
+    "argument: (1, inf) answers pi/2",
+    math.pi() / 2.0,
+    complex.Complex128 { re: 1.0, im: inf }.argument(),
+  );
+  s.eq(
+    "argument: (inf, inf) answers pi/4",
+    math.pi() / 4.0,
+    complex.Complex128 { re: inf, im: inf }.argument(),
+  );
+  s.eq(
+    "magnitude: the infinite axis answers inf",
+    inf,
+    complex.Complex128 { re: inf, im: 0.0 }.magnitude(),
+  );
 
   // ------------------------------------------- signed zeros through ops --
   // The conjugate's sign flip, the four-product's zero spellings (i^2
   // vs (-i)^2 differ exactly in the imaginary zero's sign), negation,
   // the real scale and the quotient's own zero answers.
   let conjOther = complex.Complex128 { re: 1.0, im: -0.0 }.conjugate();
-  s.isTrue("conjugate: (1, -0) conjugates to the positive-zero imaginary", conjOther.im == 0.0 && 1.0 / conjOther.im > 0.0);
+  s.isTrue(
+    "conjugate: (1, -0) conjugates to the positive-zero imaginary",
+    conjOther.im == 0.0 && 1.0 / conjOther.im > 0.0,
+  );
   let conjNegReal = complex.Complex128 { re: -0.0, im: 1.0 }.conjugate();
-  s.isTrue("conjugate carries the negative-zero real whole", conjNegReal.re == 0.0 && 1.0 / conjNegReal.re < 0.0 && conjNegReal.im == -1.0);
+  s.isTrue(
+    "conjugate carries the negative-zero real whole",
+    conjNegReal.re == 0.0 && 1.0 / conjNegReal.re < 0.0 && conjNegReal.im == -1.0,
+  );
   let ii = eye * eye;
-  s.isTrue("four-product: i^2 is -1 with the positive-zero imaginary", ii.re == -1.0 && ii.im == 0.0 && 1.0 / ii.im > 0.0);
+  s.isTrue(
+    "four-product: i^2 is -1 with the positive-zero imaginary",
+    ii.re == -1.0 && ii.im == 0.0 && 1.0 / ii.im > 0.0,
+  );
   let negEye = complex.Complex128 { re: 0.0, im: -1.0 };
   let negEyeSq = negEye * negEye;
-  s.isTrue("four-product: (-i)^2 is -1 with the negative-zero imaginary", negEyeSq.re == -1.0 && negEyeSq.im == 0.0 && 1.0 / negEyeSq.im < 0.0);
+  s.isTrue(
+    "four-product: (-i)^2 is -1 with the negative-zero imaginary",
+    negEyeSq.re == -1.0 && negEyeSq.im == 0.0 && 1.0 / negEyeSq.im < 0.0,
+  );
   let negZ = -complex.Complex128 { re: 0.0, im: 0.0 };
-  s.isTrue("negation spells both zeros negative", negZ.re == 0.0 && 1.0 / negZ.re < 0.0 && negZ.im == 0.0 && 1.0 / negZ.im < 0.0);
+  s.isTrue(
+    "negation spells both zeros negative",
+    negZ.re == 0.0 && 1.0 / negZ.re < 0.0 && negZ.im == 0.0 && 1.0 / negZ.im < 0.0,
+  );
   let flipped = one * -1.0;
-  s.isTrue("the real scale by -1 spells the imaginary zero negative", flipped.re == -1.0 && flipped.im == 0.0 && 1.0 / flipped.im < 0.0);
-  let zeroOverNeg = complex.Complex128 { re: 0.0, im: 0.0 } / complex.Complex128 { re: -2.0, im: 0.0 };
-  s.isTrue("Smith: the zero pair over a negative real answers both zeros negative", zeroOverNeg.re == 0.0 && 1.0 / zeroOverNeg.re < 0.0 && zeroOverNeg.im == 0.0 && 1.0 / zeroOverNeg.im < 0.0);
+  s.isTrue(
+    "the real scale by -1 spells the imaginary zero negative",
+    flipped.re == -1.0 && flipped.im == 0.0 && 1.0 / flipped.im < 0.0,
+  );
+  let zeroOverNeg = complex.Complex128 { re: 0.0, im: 0.0 } /
+    complex.Complex128 { re: -2.0, im: 0.0 };
+  s.isTrue(
+    "Smith: the zero pair over a negative real answers both zeros negative",
+    zeroOverNeg.re == 0.0 && 1.0 / zeroOverNeg.re < 0.0 && zeroOverNeg.im == 0.0 &&
+      1.0 / zeroOverNeg.im < 0.0,
+  );
   let selfQuo = complex.Complex128 { re: 1.0, im: 1.0 } / complex.Complex128 { re: 1.0, im: 1.0 };
-  s.isTrue("Smith: an exact real quotient's imaginary answers the positive zero", selfQuo.re == 1.0 && selfQuo.im == 0.0 && 1.0 / selfQuo.im > 0.0);
+  s.isTrue(
+    "Smith: an exact real quotient's imaginary answers the positive zero",
+    selfQuo.re == 1.0 && selfQuo.im == 0.0 && 1.0 / selfQuo.im > 0.0,
+  );
 
   // ---------------------------------------------- the unordered equality --
   // A NaN component refuses every value — not only itself: both
@@ -247,11 +378,20 @@ fn main() -> i32 {
   // spells, and an infinite modulus keeps inf on the real while the
   // inf*0 imaginary answers NaN.
   let negRho = complex.fromPolar128(-1.0, 0.0);
-  s.isTrue("fromPolar: the negative modulus answers the rotated point with the signed zero", negRho.re == -1.0 && negRho.im == 0.0 && 1.0 / negRho.im < 0.0);
+  s.isTrue(
+    "fromPolar: the negative modulus answers the rotated point with the signed zero",
+    negRho.re == -1.0 && negRho.im == 0.0 && 1.0 / negRho.im < 0.0,
+  );
   let infRho = complex.fromPolar128(inf, 0.0);
-  s.isTrue("fromPolar: the infinite modulus keeps inf real, NaN imaginary", infRho.re == inf && infRho.im != infRho.im);
+  s.isTrue(
+    "fromPolar: the infinite modulus keeps inf real, NaN imaginary",
+    infRho.re == inf && infRho.im != infRho.im,
+  );
   let zeroRho = complex.fromPolar128(0.0, 0.0);
-  s.isTrue("fromPolar: the zero pair answers both zeros positive", zeroRho.re == 0.0 && 1.0 / zeroRho.re > 0.0 && zeroRho.im == 0.0 && 1.0 / zeroRho.im > 0.0);
+  s.isTrue(
+    "fromPolar: the zero pair answers both zeros positive",
+    zeroRho.re == 0.0 && 1.0 / zeroRho.re > 0.0 && zeroRho.im == 0.0 && 1.0 / zeroRho.im > 0.0,
+  );
 
   // ------------------------------------------------------- Complex64 --
   // The f32 row's own band at the f32 edges: the four-product's inf*0
@@ -262,11 +402,22 @@ fn main() -> i32 {
   let fInfAxis = complex.Complex64 { re: (1.0 / 0.0) as f32, im: 0.0 };
   let fOne = complex.Complex64 { re: 1.0, im: 0.0 };
   let fP = fOne * fInfAxis;
-  s.isTrue("Complex64 four-product: (1+0i)*(inf+0i) keeps inf real, NaN imaginary", fP.re == 1.0 / 0.0 && fP.im != fP.im);
+  s.isTrue(
+    "Complex64 four-product: (1+0i)*(inf+0i) keeps inf real, NaN imaginary",
+    fP.re == 1.0 / 0.0 && fP.im != fP.im,
+  );
   let fOverZ = fOne / complex.Complex64 { re: 0.0, im: 0.0 };
-  s.isTrue("Complex64 Smith: the zero divisor answers NaN, never a trap", fOverZ.re != fOverZ.re && fOverZ.im != fOverZ.im);
-  let fScaled = complex.Complex64 { re: 1.0e30, im: 1.0e30 } / complex.Complex64 { re: 1.0e30, im: 1.0e-30 };
-  s.eq("Complex64 Smith's scaling: the f32 overflow band answers exactly", complex.Complex64 { re: 1.0, im: 1.0 }, fScaled);
+  s.isTrue(
+    "Complex64 Smith: the zero divisor answers NaN, never a trap",
+    fOverZ.re != fOverZ.re && fOverZ.im != fOverZ.im,
+  );
+  let fScaled = complex.Complex64 { re: 1.0e30, im: 1.0e30 } /
+    complex.Complex64 { re: 1.0e30, im: 1.0e-30 };
+  s.eq(
+    "Complex64 Smith's scaling: the f32 overflow band answers exactly",
+    complex.Complex64 { re: 1.0, im: 1.0 },
+    fScaled,
+  );
   // The promoted-hypot modulus: the min-normal f32 components' naive
   // square underflows f32 to zero, but the promotion rides the f64 walk
   // and the demotion rounds once.
@@ -278,13 +429,14 @@ fn main() -> i32 {
     fNarrow * fNarrow == 0.0,
   );
   let fMag = fTiny.magnitude();
-  s.isTrue(
-    "Complex64 magnitude: the promoted hypot keeps the subnormal band off zero, bit-equal to the scalar route",
-    fMag != 0.0 && fMag == math.hypot(fMinNormal, fMinNormal) as f32,
-  );
+  s.isTrue("Complex64 magnitude: the promoted hypot keeps the subnormal band off zero, bit-equal to the scalar route", fMag != 0.0 && fMag == math.hypot(fMinNormal, fMinNormal) as f32);
   let fConj = complex.Complex64 { re: 1.0, im: 0.0 }.conjugate();
   s.isTrue("Complex64 conjugate flips the zero's sign", fConj.im == 0.0 && 1.0 / fConj.im < 0.0);
-  s.eq("Complex64 argument: -i answers -pi/2", math.atan2(-1.0, 0.0) as f32, complex.Complex64 { re: 0.0, im: -1.0 }.argument());
+  s.eq(
+    "Complex64 argument: -i answers -pi/2",
+    math.atan2(-1.0, 0.0) as f32,
+    complex.Complex64 { re: 0.0, im: -1.0 }.argument(),
+  );
   s.eq(
     "Complex64 magnitude: the infinite component beats the NaN",
     math.hypot(1.0 / 0.0, 0.0 / 0.0) as f32,
@@ -312,7 +464,10 @@ fn main() -> i32 {
   let ordImHigh = complex.Complex128 { re: 1.0, im: 3.0 };
   s.isTrue("ordering: the imaginary breaks a real tie", ordImLow < ordImHigh);
   s.isTrue("ordering: the broken tie refuses the reverse", !(ordImHigh < ordImLow));
-  s.isTrue("ordering: the tie row answers <= and >=", ordImLow <= ordImHigh && !(ordImLow >= ordImHigh));
+  s.isTrue(
+    "ordering: the tie row answers <= and >=",
+    ordImLow <= ordImHigh && !(ordImLow >= ordImHigh),
+  );
   let ordTie = complex.Complex128 { re: 1.0, im: 2.0 };
   s.isTrue("ordering: a full tie refuses < and >", !(ordTie < ordTie) && !(ordTie > ordTie));
   s.isTrue("ordering: a full tie answers <= and >=", ordTie <= ordTie && ordTie >= ordTie);
@@ -338,7 +493,8 @@ fn main() -> i32 {
   );
   s.isTrue(
     "ordering: a NaN real pair's tie answers <= and >= but neither strict arm",
-    ordNanLow <= ordNanLow && ordNanLow >= ordNanLow && !(ordNanLow < ordNanLow) && !(ordNanLow > ordNanLow),
+    ordNanLow <= ordNanLow && ordNanLow >= ordNanLow && !(ordNanLow < ordNanLow) &&
+      !(ordNanLow > ordNanLow),
   );
   // A NaN imaginary: the real parts tie, and the NaN imaginary refuses
   // both `<` directions — the pair is unordered for the strict arms,
@@ -394,7 +550,8 @@ fn main() -> i32 {
   // the walk like any other reals.
   s.isTrue(
     "ordering: the subnormal band orders by the real part",
-    complex.Complex128 { re: 4.9406564584124654e-324, im: 0.0 } < complex.Complex128 { re: 1.0e-320, im: 0.0 },
+    complex.Complex128 { re: 4.9406564584124654e-324, im: 0.0 } <
+      complex.Complex128 { re: 1.0e-320, im: 0.0 },
   );
   // The doc's own warning, pinned: the field order is NOT the magnitude
   // order — (-1, 0) orders below (0.5, 0.5) by the walk while its
@@ -408,7 +565,10 @@ fn main() -> i32 {
   // The Complex64 twins carry the same law in f32.
   let fNan = (0.0 / 0.0) as f32;
   let fOrdReal = complex.Complex64 { re: 1.0, im: 100.0 };
-  s.isTrue("Complex64 ordering: the real parts decide", fOrdReal < complex.Complex64 { re: 3.0, im: 4.0 });
+  s.isTrue(
+    "Complex64 ordering: the real parts decide",
+    fOrdReal < complex.Complex64 { re: 3.0, im: 4.0 },
+  );
   s.isTrue(
     "Complex64 ordering: the imaginary breaks a real tie",
     complex.Complex64 { re: 1.0, im: 2.0 } < complex.Complex64 { re: 1.0, im: 3.0 },

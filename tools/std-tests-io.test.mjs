@@ -905,13 +905,14 @@ fn main() -> i32 {
     ].join("\n"));
   });
 
-  it("runs the adapter-edge driver: bufReader's one-fill metering, limitReader's cut, countingReader's meter, multiWriter's fan-out, the cursors' aliasing, and writeAll's stalls (io_adapters.rho)", async () => {
+  it("runs the adapter-edge driver: bufReader's one-fill metering, limitReader's cut, countingReader's meter, multiWriter's fan-out, the cursors' aliasing, writeAll's stalls, and io.copy's count-and-cap laws (io_adapters.rho)", async () => {
     // The adapters the trait-seam and claim probes reach only on happy
     // paths: the buffer that drains instead of pulling, the prefix cut
     // and its idempotent end, the meter a refusal leaves where it was,
     // the fan-out a short sink stops before the later sinks, the cursor
     // copy that shares its position, the sink that hands out its own
-    // buffer, and the write loop that names the offset it stalled at.
+    // buffer, the write loop that names the offset it stalled at, and
+    // the pump whose cap cuts what moves, not just what it answers.
     const out = await driverLines("io_adapters.rho");
     assert.equal(out, [
       "l1=alpha:11",
@@ -943,6 +944,17 @@ fn main() -> i32 {
       "shortall=4:100",
       "stall=io error@2",
       "wfail=access denied@0",
+      // io.copy: the empty source answers 0 with nothing written; the cap
+      // cuts the CHUNK (a 5-byte source over max 2 moves exactly "01"),
+      // the unlimited walk rides a short-read source whole, a cap equal
+      // to the length moves everything, the stalled sink refuses with the
+      // count the copy had completed, and a refusing sink refuses at 0.
+      "copyempty=0:",
+      "copycap=2:3031",
+      "copytrickle=3:616263",
+      "copyexact=4:7778797a",
+      "copystall=io error@0",
+      "copyfail=access denied@0",
       "",
     ].join("\n"));
   });

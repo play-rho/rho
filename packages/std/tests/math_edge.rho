@@ -2,7 +2,8 @@
 // their printed forms (nan / inf / -inf / signed zero), plus the pow
 // special-case table — and, since 1.3, the scalar-integer family's exact
 // table (abs/min/max/clamp over i32 and i64, the f64 clamp's NaN and
-// signed-zero corners, the method-sugar seam). JS asserts the exact
+// signed-zero corners, the method-sugar seam). pow2's exact window and
+// sigmoid's logistic laws close the driver. JS asserts the exact
 // printed strings.
 import "std/math";
 
@@ -248,5 +249,29 @@ fn main() -> i32 {
   println(math.erf(0 - 1.0 / 0.0));
   println(math.erf(0.0 / (0 - 1.0)));
   println(math.erf(0.0 / 0.0));
+  // math.pow2 — the exact power-of-two walk the float paths share. The
+  // exact window's edges: 2^1023 the largest exact answer, 2^1024 the
+  // first overflow to inf, 2^-1074 the smallest subnormal, 2^-1075 the
+  // exact half rounds (even) to zero, 2^53 exact against its integer.
+  println(math.pow2(0));
+  println(math.pow2(1023));
+  println(math.pow2(1024));
+  println(math.pow2(2000));
+  println(math.pow2(-1074));
+  println(math.pow2(-1075));
+  println(math.pow2(-1080));
+  println("${math.pow2(53) == 9007199254740992.0}");
+  // math.sigmoid — the logistic: the 0.5 anchor, the infinities' 1 and 0,
+  // NaN through unchanged (it never answers itself), the deep negative
+  // tail that exp's underflow answers as a clean zero, and the symmetry
+  // law sigmoid(-x) + sigmoid(x) == 1.
+  println(math.sigmoid(0.0));
+  println(math.sigmoid(1.0 / 0.0));
+  println(math.sigmoid(0 - 1.0 / 0.0));
+  println("${math.sigmoid(0.0 / 0.0) != math.sigmoid(0.0 / 0.0)}");
+  println(math.sigmoid(0 - 700.0));
+  println(math.sigmoid(700.0));
+  println(math.sigmoid(2.0));
+  println(math.sigmoid(0 - 3.25) + math.sigmoid(3.25));
   0
 }

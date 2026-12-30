@@ -942,6 +942,18 @@ gatedDescribe("std/math", () => {
       "0.5204998778130465", "-0.5204998778130465",
       "0.9953222650189527", "-0.9953222650189527",
       "1.0", "-1.0", "-0.0", "nan",
+      // pow2: the exact window's edges — 2^1023 the largest exact answer,
+      // 2^1024 (and beyond) the first overflow to inf, 2^-1074 the
+      // smallest subnormal, 2^-1075 the exact half rounding (even) to
+      // zero, 2^53 exact against its integer (JS: 2 ** 53).
+      "1.0", "8.98846567431158e307", "inf", "inf",
+      "5e-324", "0.0", "0.0", "true",
+      // sigmoid: the 0.5 anchor, the infinities' 1 and 0, NaN never
+      // answering itself, the deep negative tail exp's underflow answers
+      // as a clean zero, the saturated 700, the midpoint, and the
+      // symmetry law's exact 1 (JS: 1 / (1 + Math.exp(-x)) twins).
+      "0.5", "1.0", "0.0", "true",
+      "9.85967654375977e-305", "1.0", "0.8807970779778823", "1.0",
       "",
     ];
     assert.deepEqual(out.split("\n"), expected);
@@ -2243,6 +2255,30 @@ gatedDescribe("std/fmt", () => {
       "inf",
       "-inf",
       "3.14159",
+      // text: the whole-string twin — prec ignored (no six-character cut
+      // under the default spec), the width in CODE POINTS (the emoji is
+      // one, so 7 chars over width 12 pad 5 spaces), zero-flag strings
+      // pad with spaces, width 0 passes whole.
+      "[glyphs!]",
+      "[     héllo 😀]",
+      "[héllo 😀     ]",
+      "[    +5]",
+      "[abc]",
+      // decimalToF64: the correctly-rounded seam — every spelling is the
+      // shortest form of the double nearest the decimal (the leg's
+      // oracles: Number("9007199254740993") is the tie's even round-down,
+      // the denormal pair lands apart, below half an ulp of the smallest
+      // subnormal rounds to zero, overflow inf, signed zeros keep sign).
+      "9007199254740992.0",
+      "2.225073858507201e-308",
+      "2.2250738585072014e-308",
+      "1e23",
+      "5e-324",
+      "0.0",
+      "inf",
+      "inf",
+      "-0.0",
+      "-0.0",
       "",
     ]);
   });
