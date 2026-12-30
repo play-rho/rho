@@ -10,9 +10,10 @@
  * f64 rows move per cell against a handful of lane ops — and their
  * floors ride the parity and copy-multiple pair, the family's own copy
  * row the baseline reads beside (floor 2's memory-bound half, the
- * vector families' own classification of the same shapes). The
- * modulus/argument rows are compute-bound and carry the acceleration
- * pair alone, for the reason their notes name.
+ * vector families' own classification of the same shapes). The modulus
+ * rows are compute-bound and carry the acceleration pair alone, for the
+ * reason their notes name; the argument rows carry no promise floor at
+ * all — the measured transcription refusal their notes name.
  *
  * THE FILLS are exact-value fills every arm answers identically: the
  * components are small exact binary values whose products and sums are
@@ -191,12 +192,15 @@ function rhoHypot(a, b) {
  * and the wasmtime leg ride different rep counts by design, and an
  * unre-filled accumulate answers a different integer per rep count).
  */
-function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = false, refill = false, repsLocked = false, pendingTake = false, argFill, libCall, plainBody, jsStep, note, floors, bound }) {
+function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = false, refill = false, repsLocked = false, pendingTake = false, argFill, libCall, plainBody, jsStep, note, floors, bound, cls }) {
   // The classification the measurements state: the elementwise walks are
   // memory-bound elementwise (two to four scalars of traffic per cell
   // against a handful of lane ops), so their floors ride the copy
-  // multiple against the family's own copy row; the transcendental
-  // real-output rows are compute-bound and ride the acceleration pair.
+  // multiple against the family's own copy row; the modulus rows are
+  // compute-bound and ride the acceleration pair; the argument rows
+  // carry no promise floor at all — the measured transcription refusal
+  // their notes name (rho-numerics/2's no-promise verdict, measured,
+  // the readings riding the sizes block).
   const rowBound = bound ?? (realOut ? "compute" : "memory");
   const rowFloors = floors ?? (realOut ? ["acceleration"] : ["parity", "memoryBound"]);
   const w = WIDTHS[width];
@@ -228,7 +232,7 @@ function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = 
     op,
     dtype: width,
     family: into ? "elementwise" : "elementwise-allocating",
-    class: "Accelerated",
+    class: cls ?? "Accelerated",
     bound: rowBound,
     floors: rowFloors,
     smalls: false,
@@ -681,8 +685,9 @@ for (const width of [F64, F32]) {
         z[i] = w2.round(Math.atan2(a[2 * i + 1], a[2 * i]));
       }
     },
-    floors: ["acceleration"],
-    note: `the complex${width === F64 ? "128" : "64"} argument: atan2(im, re) (the (1,1) fill rides the segment-constant tail, an exact answer every arm spells identically); the floors carry the acceleration pair alone, for the reason the modulus row's note names. The miss here is structural, not a spelling debt: the bit law pins the lane arm to std/math's atan2 algorithm per lane, and the branch-free transcription of that chain (every quadrant band computed, selects everywhere) costs more per cell than the branchy scalar walk whose branches predict — the pair walk already halves the wasted lanes the one-cell spelling paid`,
+    floors: [],
+    cls: "Scalar",
+    note: `the complex${width === F64 ? "128" : "64"} argument: atan2(im, re) (the (1,1) fill rides the segment-constant tail, an exact answer every arm spells identically). The row carries NO promise floor — the measured refusal, not a spelling debt: the bit law pins the lane spelling to std/math's atan2 algorithm per lane, and the branch-free transcription of that chain (every quadrant band computed, selects everywhere) measured about 2.7x slower per cell than the branchy scalar walk whose branches predict, on both engines (the lane's records carry the readings; the shipped kernel routes the scalar walk under every build since), so no acceleration promise can be stated; the parity band cannot ride either — the scalar walk's JS twin answers on the host Math.atan2's own native tier, an engine constant, not a library claim (the modulus row's note names the same class)`,
   });
 
   cmathRow({
@@ -705,7 +710,8 @@ for (const width of [F64, F32]) {
         out[i] = w2.round(Math.atan2(a[2 * i + 1], a[2 * i]));
       }
     },
-    floors: ["acceleration"],
-    note: `the allocating complex${width === F64 ? "128" : "64"} argument (the acceleration floor alone, for the reason the Into row's note names)`,
+    floors: [],
+    cls: "Scalar",
+    note: `the allocating complex${width === F64 ? "128" : "64"} argument (no promise floor, for the reason the Into row's note names — the measured transcription refusal)`,
   });
 }
