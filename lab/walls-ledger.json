@@ -3206,6 +3206,29 @@
    "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-30-retake.json --record lab/results/oir-parity-2026-12-30-pathnorm.json",
    "reason": "the differential gate's path-normalization proof: the same recorded oracle face re-derived at a fresh checkout path, the display path masked to a stable placeholder on both the live compile and the recorded face (the trap record's source-name segment, the Result-err epilogue's site suffix, len/capacity and the pool-relative pad) — the checkout-bound artifact's cure proven at corpus scale",
    "note": "GREEN: 1092 comparisons (546 programs x both SIMD axes), every comparison agrees with the recorded face or refuses identically under the named law, zero census reds, zero divergences, zero bytes moved; no compile-time margin in this re-derivation (the recorded legacy walls are absent at the re-derivation path — the margin rides the dated sweep record)"
+  },
+  {
+   "record": "hostboundary-2026-12-31.json",
+   "kind": "absolute",
+   "harness": "lab/hostboundary-probe.mjs",
+   "engines": "rho on V8 (the generated --web glue in-process: a plain host Float32Array crossing the default way beside a live view crossing the window path — the [web.views] table key's transfer; each probe module built through the CLI)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/hostboundary-probe.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/hostboundary-2026-12-31.json",
+    "headlines": [
+     "sizes.n=1048576.ratios.crossing.copyOverWindow",
+     "sizes.n=1048576.ratios.in.copyOverWindowCall",
+     "sizes.n=1048576.ratios.out.copyOverView",
+     "sizes.n=4096.ratios.crossing.copyOverWindow"
+    ]
+   },
+   "note": "the host-boundary copy-vs-view record at the consumer surface (the census gap law's own rows, beside the raw-ABI numerics-boundary.json): the one-cell crossing pair isolates the boundary's own cost — at one million cells the plain-host-array crossing pays 44.2x what a live view pays (the copy-in allocation and bulk set the window path does not carry); the memory-bound kernel reads 1.13x in and 1.57x out at the same size (the walk dominates the in direction, the 4 MiB copy-out does not); the 4096-cell shapes read near parity (1.45x crossing, 1.21x in, 0.98x out — the out view's reads and release ride inside its timing, the copy arm's ride outside, the record's method note spells the asymmetry). Only the within-record ratios are claims; taken on a shared machine (load ~8 on 12 cores) as calibrated interleaved min-of-rounds with no poisoned rounds, the quiet re-take precedes quoting absolutes"
   }
  ]
 }
