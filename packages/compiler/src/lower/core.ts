@@ -579,7 +579,14 @@ export class Lowerer {
     // slot.
     const pool = this.tempPool;
     const wasm = wasmOf(type);
-    if (pool !== undefined && type.kind === "prim" && wasm !== "none") {
+    // The heap half of the pool's own law: a prim whose row is an RC slot
+    // (`string`, heap=true in the prim table) never pools — the wasm class
+    // alone cannot name the difference (`string` rides the i32 lane), and a
+    // pooled heap row is re-minted per arm by the wide-chain lowering, so
+    // one local carries every arm's fresh string pointer: a multi-def heap
+    // row the substrate must reconcile at every join, and the RC slot's
+    // declare/drop law breaks with it.
+    if (pool !== undefined && type.kind === "prim" && wasm !== "none" && !type.heap) {
       const slot = pool.freeByClass.get(wasm)?.pop();
       if (slot !== undefined) {
         pool.taken.push(slot);

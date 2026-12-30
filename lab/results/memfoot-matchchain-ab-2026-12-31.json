@@ -1,0 +1,51 @@
+{
+ "date": "2026-12-31",
+ "what": "the compile-time memory cure this lane (memfoot) landed: the wide string-match chain's compile OOM — the temp pool's mint handed heap-typed temps (string pattern literals, prim table [\"string\",\"i32\",heap=true]) reusable scalar rows because the mint read only the wasm class, so every arm of a >=256-arm chain re-minted the SAME heap row and the structured-SSA substrate reconciled the multi-def heap slot at every join of the deep chain; the move-repair then engaged (its pre-walk finds a consumed read) and its chain union CONCATENATED the two branches' site arrays, which share every ancestor site — the shared prefix doubled at every enclosing join, 2^depth site references, and the compile crossed any named heap (measured past 20.5 GiB at 256 arms)",
+ "cures": [
+  {
+   "file": "packages/compiler/src/lower/core.ts",
+   "law": "newTemp's pool gate now reads the prim table's heap flag: `!type.heap` joins `type.kind === \"prim\" && wasm !== \"none\"` — the heap half of the pool's own stated law (\"heap temps never pool — an RC slot's declare/drop law is per-local\"), which the wasm-class check alone cannot spell (string rides the i32 lane). Scalar pooling is untouched: the armOk trio and the integer-arm chains pool exactly as before (the i32 20000-arm soak shapes are unchanged by the gate)"
+  },
+  {
+   "file": "packages/compiler/src/oir/legalize.ts",
+   "law": "the repair's chain union (`mergeChains`, and the blockScope leave merge beside it) dedupes the two sides' site lists by identity (`unionSites`) instead of concatenating them — the sides share every ancestor site through the entry snapshots, the application dedupes anyway (`fixedSites` is a Set of sites), so the dedupe changes nothing but the shape's size law: the chain of one move is O(depth) site refs, never 2^depth"
+  }
+ ],
+ "ab": {
+  "method": "the while-str shape of lab/memfoot-shapes-src.mjs (a string-scrutinee match whose every arm is a literal test with one distinct scalar let, inside a while loop) compiled at rising arm counts through the real pipeline, each run under tools/memwatch.py run with the V8 heap named at the call site; the BEFORE side is master 33094a864, the AFTER side is this tree",
+  "before_master": {
+   "254 arms": "215 MiB peak RSS, 270 ms — compiles (the repair never fires)",
+   "255 arms": "KILLED exit 137 at 10.5 GiB process (the runner's named 12288 MiB ceiling; the V8 heap 10240 MiB filled first)",
+   "256 arms": "KILLED exit 137 at 8.5 GiB (V8 heap 6144 MiB)",
+   "300 arms": "KILLED exit 137 at 8.4 GiB, 14 s (V8 heap 8192 MiB; the stage walk attributes the OOM to legalizeOir's repairMoves — matChain finishes at 43 MiB)",
+   "1000 arms": "KILLED exit 137 at 8.3 GiB",
+   "control while-i32 1000 arms": "326 MiB — integer chains lower to the same chain with scalar-only pooled temps and never explode",
+   "control seq 1000 lets": "97 MiB"
+  },
+  "mechanism_isolation_pool_disabled": {
+   "how": "MATCH_TEMP_POOL_MIN_ARMS raised past every size in a dist-only experiment (reverted before landing)",
+   "rows": "255 arms 227 MiB, 300 arms 253 MiB, 500 arms 329 MiB, 1000 arms 732 MiB / 1.9 s — linear; names the pool's re-minted heap row as the trigger"
+  },
+  "after_cured": {
+   "255 arms": "248 MiB peak RSS, 785 ms",
+   "300 arms": "260 MiB, 962 ms",
+   "1000 arms": "529 MiB, 5.1 s",
+   "2000 arms": "1862 MiB, 7.5 s",
+   "5000 arms": "1111 MiB, 61 s (GC-timing spread between the last two rows; both complete far inside the runner's ceiling)",
+   "runner": "node lab/memfoot-shapes.mjs <arms> under python3 tools/memwatch.py run --process-mib 8192 --tree-mib 12288 --timeout 240 -- node --max-old-space-size=6144 lab/memfoot-shapes.mjs <arms>"
+  },
+  "structural_faces": {
+   "at 300 arms, pool on, pre-cure vs post-cure vs pool off": "lowered locals 330 / 330+per-arm heap rows / 3320; oir values 4210 / per-arm rows / 3014; join params 2098 / ~902 / 902; the cure's compiled shape matches the pool-off substrate faces for the heap rows and keeps the scalar pooling win the integer chains need",
+   "runner": "node lab/memfoot-sizewalk.mjs 300"
+  },
+  "behavior_parity": {
+   "check": "the 100-arm string-chain program compiled and run on master and on the cured tree: main returns 3 both sides, __rho_live_objects 0 both sides — the leak/checksum face is identical where master compiles",
+   "runner": "node /tmp/memfoot-parity.mjs 100 against each build's dist"
+  }
+ },
+ "verification": {
+  "fast_suite": "packages/compiler test:fast under the runner (12288/24576 named): 7706 tests, 7691 pass, 0 fail, 15 skipped, exit 0, 107 s, peak 8316.4 MiB process",
+  "pin": "packages/compiler/test/scaling.test.ts \"a 300-arm string-match chain compiles whole\" — passes in 231 ms on the cured build; with the gate's heap half reverted in a dist-only experiment the pin FAILS in 46 ms (the repair's verify throw names the shape), so the pin reds on the regression it guards",
+  "soak_drift_preexisting": "packages/compiler test:soak's own wrapper (2048 MiB name) KILLS the file on MASTER too — measured the same day: master peak 2087.0 MiB, cured peak 2070.3 MiB (both exit 137 at the script's 2048 name); at an 8192 MiB V8 heap both sides die at 8218 MiB around the 20000-arm pins. The drift from the recorded 1398 MiB peak (AGENTS.md, 2026-12-29) predates this lane — recorded as a finding, never silently re-budgeted"
+ }
+}

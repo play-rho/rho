@@ -349,6 +349,21 @@ function repairMoves(
     for (const [k, v] of c) out.set(k, [...v]);
     return out;
   };
+  /** The union of two chains' site lists for one slot, with duplicates
+   * dropped. The sides routinely share every ancestor site — both descend
+   * from the same entry chains — and a plain concatenation DOUBLES that
+   * shared prefix at every enclosing join: 2^depth site references on a
+   * match chain deep enough (the 256+-arm string-match compile OOM this
+   * union cured; the shared sites enter both sides through the entry
+   * snapshots, so the duplicates carry no information). The application
+   * dedupes anyway (`fixedSites` is a Set of sites), so the dedupe changes
+   * nothing but the shape's size law. */
+  const unionSites = (sa: Site[] | undefined, sb: Site[] | undefined): Site[] => {
+    if (sa === undefined && sb === undefined) return [];
+    if (sb === undefined) return [...sa!];
+    if (sa === undefined) return [...sb!];
+    return [...new Set([...sa, ...sb])];
+  };
   /** The chains answer for a merged state: only slots whose join is solidly
    * `consumed` keep a chain (the union of both sides' sites); anything else
    * (owned, maybe, borrowed) makes the next read lawful and drops it. */
@@ -359,7 +374,7 @@ function repairMoves(
       const sa = a.get(slot);
       const sb = b.get(slot);
       if (sa === undefined && sb === undefined) continue;
-      out.set(slot, [...(sa ?? []), ...(sb ?? [])]);
+      out.set(slot, unionSites(sa, sb));
     }
     return out;
   };
@@ -604,8 +619,7 @@ function repairMoves(
                 } else {
                   for (const [k, v] of st.m) f.leaveState.set(k, mergeSlotState(f.leaveState.get(k), v));
                   for (const [k, v] of ch.m) {
-                    const prev = f.leaveChains.get(k);
-                    f.leaveChains.set(k, [...(prev ?? []), ...v]);
+                    f.leaveChains.set(k, unionSites(f.leaveChains.get(k), v));
                   }
                 }
               }
