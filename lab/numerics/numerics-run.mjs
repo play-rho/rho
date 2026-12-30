@@ -372,7 +372,6 @@ async function takeCensus(rows) {
         class: row.class,
         bound: row.bound,
         floors: row.floors,
-        ...(row.pendingTake !== undefined ? { pendingTake: row.pendingTake } : {}),
         ...(row.note !== undefined ? { note: row.note } : {}),
         sizes: {
           [entry.sizeKey]: rode

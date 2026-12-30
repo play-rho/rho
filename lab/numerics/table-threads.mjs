@@ -20,11 +20,6 @@
  * wasmtime refuses a shared memory at instantiate — the engine matrix's
  * threads row), so the rows' readings are V8-row facts.
  *
- * The rows carry `pendingTake`: measured-ready rows the committed census
- * record predates — the final matrix take carries them, and the surface
- * guard names the gap until then instead of reading staleness (the same
- * marker class the reduction family rides).
- *
  * The copying leg's fold order is its own stated checksum: the copying
  * elementwise and matmul maps are association-free and print the shared
  * arms' ONE checksum, but the reduction's copying leg folds per-worker
@@ -37,9 +32,6 @@
 
 import { defRow, F32, F64 } from "./table-base.mjs";
 
-const PENDING_TAKE =
-  "the census leg's wiring (lab/numerics/threads-leg.mjs) landed with the threads lane; the committed record predates the rows' measured form — the final matrix take carries them";
-
 function threadsRow({ module, op, dtype, workload, shape, thresholdCells, thresholdQuery, copyingChecksum, note }) {
   return defRow({
     module,
@@ -49,7 +41,6 @@ function threadsRow({ module, op, dtype, workload, shape, thresholdCells, thresh
     class: "Accelerated",
     bound: null,
     floors: [],
-    pendingTake: PENDING_TAKE,
     threadsArms: {
       workload,
       dtype,
