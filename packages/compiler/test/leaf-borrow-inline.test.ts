@@ -480,6 +480,42 @@ describe("leaf-borrow: the numeric loop's IR review", () => {
       "the write rides the borrowed twin",
     );
   });
+
+  it("the trait-leaf axpy loop — the numeric stack's own d.load/d.store spelling — spells no call, retain or release from the leaf per element", async () => {
+    // The reference record's shape-2 spelling (lab/results/taxes-cure2.json's
+    // mono-trait-call row, whose timed arms ride the same axpyD body): the
+    // per-element work must be exactly the element accesses and arithmetic —
+    // no F32D__load / F32D__store call, no argument dup (retain), no frame
+    // drop (release), no region — in the monomorphized instance's loop.
+    const result = compile(TRAIT_LEAF);
+    assert.equal(result.ok, true);
+    const axpy = result.ir!.funcs.find((f) => f.name.startsWith("axpyD"));
+    assert.ok(axpy !== undefined, "the monomorphized axpyD instance expected in the module");
+    const stats = loopStats(axpy);
+    assert.equal(stats.calls.get("F32D__load"), undefined, "the load leaf keeps no call in the loop");
+    assert.equal(stats.calls.get("F32D__store"), undefined, "the store leaf keeps no call in the loop");
+    const leafish = [...stats.calls.keys()].filter((f) => !/^(rho_|__rho_)/.test(f));
+    assert.deepEqual(leafish, [], "no user call of any name remains in the loop");
+    assert.equal(stats.dups, 0, "no retain per element (the array arguments ride borrowed)");
+    assert.equal(stats.drops, 0, "no release per element");
+    assert.equal(stats.regions, 0, "no region per element");
+    assert.equal(stats.indirect, 0, "no indirect call in the loop");
+    // The accesses themselves ride the borrowed twins — the caller's own
+    // rows, the same helpers the direct spelling calls.
+    assert.ok(
+      [...stats.calls.keys()].some((f) => /^rho_array_get(_unchecked)?_b$/.test(f)),
+      "the read rides the borrowed twin",
+    );
+    assert.ok(
+      [...stats.calls.keys()].some((f) => /^rho_array_set(_unchecked)?_b$/.test(f)),
+      "the write rides the borrowed twin",
+    );
+    // And the build stays runnable and leak-free (the IR shape is executed,
+    // not just spelled).
+    const { out, live } = await runMain(TRAIT_LEAF);
+    assert.equal(live, 0);
+    assert.match(out.trim(), /^[0-9.]+$/, "the trait axpy's run prints its checksum");
+  });
 });
 
 // ---------------------------------------------------------------------------

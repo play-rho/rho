@@ -51,6 +51,33 @@ function countAll(module: { funcs: IrFunc[] }, name: string): number {
   return n;
 }
 
+/** The call names spelled inside any `while` body of the function — the
+ * per-iteration shape the hot loop executes (the prelude's own guard sits
+ * OUTSIDE these bodies; the loop header's spelling counts as in-loop). */
+function loopBodyCalls(fn: IrFunc): string[] {
+  const names: string[] = [];
+  const walk = (list: IrInstr[], inLoop: boolean): void => {
+    for (const instr of list) {
+      const here = inLoop || instr.k === "while";
+      if (here && instr.k === "call") names.push(instr.func);
+      if (instr.k === "if") {
+        walk(instr.then, here);
+        walk(instr.else, here);
+      } else if (instr.k === "while") {
+        walk(instr.condInstrs, here);
+        walk(instr.body, here);
+      } else if (instr.k === "switch") {
+        for (const c of instr.cases) walk(c.body, here);
+        walk(instr.fallback, here);
+      } else if (instr.k === "blockScope") {
+        walk(instr.body, here);
+      }
+    }
+  };
+  walk(fn.body, false);
+  return names;
+}
+
 /** Run one compiled module in-process and answer its stdout, exit status,
  * leak count and — after a trap — the trap record's six words. */
 async function runModule(wasm: Uint8Array): Promise<{
@@ -489,6 +516,33 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
     const module = oir.ir!;
     assert.ok(countAll(module, "__rho_trap") >= 1, "the prelude's guard trap is spelled");
     assert.ok(countAll(module, "rho_array_get_unchecked") >= 1, "the bounded accesses renamed");
+    // The IR review's third row (the abstraction-taxes acceptance): the
+    // prelude is ONE-TIME and the per-element checks are gone. The guard
+    // trap sits outside the consumer loop's body — spelled once, never per
+    // element — and the loop's own calls are only the renamed (unchecked)
+    // twin and runtime helpers: no checked rho_array_get rides any
+    // iteration.
+    const sumTo = module.funcs.find((f) => f.name.startsWith("sumTo"));
+    assert.ok(sumTo !== undefined, "the parameter-bounded walker expected in the module");
+    const inLoop = loopBodyCalls(sumTo);
+    assert.ok(
+      inLoop.every((n) => /^(rho_|__rho_)/.test(n)),
+      `the loop spells only runtime accesses, not ${JSON.stringify(inLoop)}`,
+    );
+    assert.equal(
+      inLoop.filter((n) => n === "rho_array_get" || n === "rho_array_get_b").length,
+      0,
+      "no checked element read remains inside the loop",
+    );
+    assert.ok(
+      inLoop.some((n) => n.startsWith("rho_array_get_unchecked")),
+      "the loop's reads are the renamed unchecked twin",
+    );
+    assert.equal(
+      countCalls(sumTo, "__rho_trap"),
+      1,
+      "the walker spells exactly one guard trap — the prelude's — never one per element",
+    );
     // The in-range runs agree with the checked oracle: one pipeline
     // builds both sides, so the oracle is the `opt: "none"` twin
     // — no pass runs there and every access keeps its checked helper.
