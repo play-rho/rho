@@ -140,7 +140,7 @@ export const STD_COPY: Copy = {
     "std.unit.log":
       "levels and a pluggable sink: the small logging surface every long-running host program needs, written in rho with the sink behind an interface the caller chooses.",
     "std.unit.math":
-      "floating-point functions, written in rho with NO wasm intrinsics: only f64 +, -, *, /, comparisons, and the integer/float casts.",
+      "floating-point functions, written in rho with no soft-float emulation of what the ISA provides: the arithmetic rides f64 +, -, *, /, comparisons and the integer/float casts, and `sqrt` rides the ISA's own correctly rounded f64.sqrt (the one float function of the classic set the wasm instruction set carries; the retired software walk answered identical bits at three orders of magnitude more cost on the kernel census's transcendental rows).",
     "std.unit.mathsimd":
       "the lane arm of std/math: the unit the numeric surface's design record names for the float functions' SIMD transcription (the scalar names stay std/math's own; the lane arm lives here, one function per scalar function per float lane family).",
     "std.unit.complex":
@@ -302,7 +302,7 @@ export const STD_COPY: Copy = {
     "std.unit.log":
       "级别与可插拔 sink：每个长时运行的宿主程序都需要的小日志表面，以 rho 写成，sink 藏在调用方可选择的接口之后。",
     "std.unit.math":
-      "浮点函数，用 rho 写成、不含任何 wasm 内建指令：只有 f64 的加减乘除、比较，以及整数/浮点转换。",
+      "浮点函数，用 rho 写成、不为 ISA 已提供的运算做任何软浮点模拟：算术直接用 f64 的 +、-、*、/、比较与整数/浮点转换，`sqrt` 用 ISA 自带的正确舍入 f64.sqrt（经典函数集中唯一由 wasm 指令集携带的浮点函数；已退役的软件实现曾以三个数量级的代价给出逐位相同的答案）。",
     "std.unit.mathsimd":
       "std/math 的通道分支：浮点函数的 SIMD 转写单元——每个标量函数在每个浮点通道家族各有一个对应，逐位对齐标量答案。",
     "std.unit.complex":

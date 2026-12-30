@@ -410,7 +410,9 @@ describe("built website", () => {
     // The intro is the unit's module doc: math's first line is its tagline.
     const math = readFileSync(join(DIST, "std", "math", "index.html"), "utf8");
     assert.ok(
-      math.includes("floating-point functions, written in rho with NO wasm intrinsics"),
+      math.includes(
+        "floating-point functions, written in rho with no soft-float emulation of what the ISA provides",
+      ),
       "std/math's intro does not carry the module doc's first line",
     );
     // A fmt example block shows the example code plus the doc prose naming

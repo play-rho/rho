@@ -345,8 +345,8 @@ fn twoProduct(a: f64, b: f64) -> (f64, f64) {
 }
 
 /// sqrt(x), the IEEE 754 square root: the ISA's own correctly rounded
-/// operation, spelled through the builtin method surface (`f64.sqrt`, one
-/// wasm instruction whose rounding the wasm spec pins on every engine).
+/// operation, spelled through the builtin method surface (the wasm
+/// instruction itself, whose rounding the wasm spec pins on every engine).
 /// The special cases are the standard's: sqrt(±0) = ±0 with the sign
 /// preserved, sqrt(negative) = NaN, sqrt(+inf) = +inf, sqrt(NaN) = NaN.
 /// The retired software walk (Newton to a fixed point, then an

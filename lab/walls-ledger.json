@@ -3141,6 +3141,22 @@
    "engines": "rho on V8 and wasmtime, six arms per row (old/new kernels/scalar/plain) interleaved in one process, min of healthy rounds",
    "reason": "the record is the hypot band cure's A/B verdict committed with the adoption (lane taxw2, the unlanded WIP the salvage patch carried — the direct-band hypot in std/math, its per-lane mathsimd arm, cmath's two-cells-per-transcription magnitude walk, sqrt retired to the ISA's f64.sqrt): the four magnitude rows' checksums hold bit-identical across all six arms on both engines (ck=4611686018427387904 on the f64 rows, 4440996184064 on the f32 rows — the band answers the scaled walk's bits, the exactness law's own reading, so no numerics-census checksum row moves), the scalar spelling rides the direct-band hypot and the retired software sqrt 190-225x faster on V8 and 284-324x on wasmtime, the plain in-driver hypot loop 119-187x / 109-233x, the kernels walk 6.0-12.6x / 5.6-11.5x — and the acceleration ratio collapses (32-49x before -> 0.83-1.83x after) because both arms rode the same cure, the shape the matrix lane's census re-take adjudicates (the 2.5x Accelerated bar and these rows' classification are its call, named in the adoption commit)",
    "note": "magnitudeIntoC128 kernels 40.884->3.238ms scalar 1331.305->5.920ms plain 1329.919->11.209ms V8, wasmtime 45.909->4.002 / 2260.780->7.084 / 2277.397->20.841; magnitudeC128 41.385->3.890 / 1328.103->6.999 / 1323.901->7.339 V8, wasmtime 47.281->4.637 / 2274.576->7.995 / 2245.832->9.862; magnitudeIntoC64 41.334->5.946 / 1328.631->6.108 / 1344.654->11.006 V8, wasmtime 48.666->8.530 / 2303.686->7.109 / 2334.201->20.928; magnitudeC64 41.708->6.988 / 1314.379->6.458 / 1306.098->6.965 V8, wasmtime 49.651->8.901 / 2238.062->7.410 / 2247.837->9.661; all 12 V8 calibrations healthy, load 4.96 6.37 5.81 at the start, parity_new 0.0078-0.0092 (the scalar arm now ~110-130x under the JS twin's wall)"
+  },
+  {
+   "record": "perfsurvey-parse-supply.json",
+   "kind": "ab-eras",
+   "harness": "the perfsurvey lane's same-process A/B driver (a scratch-tree probe, not committed; the record's method and probe fields spell the recipe a re-take rebuilds — compileProject/checkProject from the built compiler, interleaved medians, every probe under the memory-bounded runner, the arm pair inside one process so the ratio shares the JIT)",
+   "engines": "rho on V8, both arms in one process",
+   "reason": "the before arm rode a git-stash round-trip of the exact cures so both arms share the machine session; the driver lived in the lane's scratch tree and was not kept, and the cure it measures is structural (a module supply held across calls), so the record is the landing's evidence rather than a record a scheduled re-take refreshes",
+   "note": "the parsed-module supply A/B (playground per-keystroke check 0.80x, rho watch 0.876x, rho test worker lanes 0.90x; the suite end-to-end's honest 1.00 also recorded) — the toolchain reuse cures' evidence beside perfsurvey-startup.json"
+  },
+  {
+   "record": "perfsurvey-startup.json",
+   "kind": "ab-eras",
+   "harness": "the perfsurvey lane's spawnSync wall harness (a scratch-tree probe, not committed; 2 warmup runs then 12 rounds per shape, one arm at a time, every run under the memory-bounded runner — the record's method block spells the recipe a re-take rebuilds)",
+   "engines": "the rho, rho-lsp and rho-dap bins on V8, one arm at a time",
+   "reason": "the before arm measured on a git-stash round-trip of the exact cures (stash push -u, pnpm build, measure, stash pop, pnpm build, measure) so both arms share the machine session; the driver was not kept and the cure it measures is the shipped thin-bin + V8-compile-cache structure itself, which every future startup wall re-measures directly",
+   "note": "the toolchain startup A/B: rho --version 0.84x, rho check 0.76x, LSP start 0.69x on 12-round medians — the thin-bin cures' evidence beside perfsurvey-parse-supply.json"
   }
  ]
 }
