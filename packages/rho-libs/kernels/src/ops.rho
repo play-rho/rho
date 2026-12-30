@@ -1196,10 +1196,7 @@ pub fn add[T: protocol.Dtype](
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match addInto[T](out[0..n * sp], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    addInto[T](out[0..n * sp], a, b)?;
   }
   return Ok(out);
 }
@@ -1291,10 +1288,7 @@ pub fn sub[T: protocol.Dtype](
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match subInto[T](out[0..n * sp], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    subInto[T](out[0..n * sp], a, b)?;
   }
   return Ok(out);
 }
@@ -1401,10 +1395,7 @@ pub fn mul[T: protocol.Dtype](
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match mulInto[T](out[0..n * sp], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    mulInto[T](out[0..n * sp], a, b)?;
   }
   return Ok(out);
 }
@@ -1487,10 +1478,7 @@ pub fn div[T: protocol.Dtype](
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match divInto[T](out[0..n * sp], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    divInto[T](out[0..n * sp], a, b)?;
   }
   return Ok(out);
 }
@@ -1572,10 +1560,7 @@ pub fn rem[T: protocol.Dtype](
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match remInto[T](out[0..n * sp], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    remInto[T](out[0..n * sp], a, b)?;
   }
   return Ok(out);
 }
@@ -1668,10 +1653,7 @@ pub fn addScalar[T: protocol.Dtype](
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match addScalarInto[T](out[0..n * sp], a, s) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    addScalarInto[T](out[0..n * sp], a, s)?;
   }
   return Ok(out);
 }
@@ -1764,10 +1746,7 @@ pub fn subScalar[T: protocol.Dtype](
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match subScalarInto[T](out[0..n * sp], a, s) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    subScalarInto[T](out[0..n * sp], a, s)?;
   }
   return Ok(out);
 }
@@ -1874,10 +1853,7 @@ pub fn mulScalar[T: protocol.Dtype](
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match mulScalarInto[T](out[0..n * sp], a, s) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    mulScalarInto[T](out[0..n * sp], a, s)?;
   }
   return Ok(out);
 }
@@ -1963,10 +1939,7 @@ pub fn divScalar[T: protocol.Dtype](
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match divScalarInto[T](out[0..n * sp], a, s) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    divScalarInto[T](out[0..n * sp], a, s)?;
   }
   return Ok(out);
 }
@@ -2044,10 +2017,7 @@ pub fn remScalar[T: protocol.Dtype](
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match remScalarInto[T](out[0..n * sp], a, s) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    remScalarInto[T](out[0..n * sp], a, s)?;
   }
   return Ok(out);
 }
@@ -2140,10 +2110,7 @@ pub fn scale[T: protocol.Dtype](
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match scaleInto[T](out[0..n * sp], src, k) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    scaleInto[T](out[0..n * sp], src, k)?;
   }
   return Ok(out);
 }
@@ -2242,10 +2209,7 @@ pub fn axpy[T: protocol.Dtype](
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match axpyInto[T](out[0..n * sp], alpha, x, y) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    axpyInto[T](out[0..n * sp], alpha, x, y)?;
   }
   return Ok(out);
 }
@@ -2378,10 +2342,7 @@ pub fn neg[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vecto
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match negInto[T](out[0..n * sp], a) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    negInto[T](out[0..n * sp], a)?;
   }
   return Ok(out);
 }
@@ -2439,10 +2400,7 @@ pub fn abs[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vecto
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match absInto[T](out[0..n * sp], a) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    absInto[T](out[0..n * sp], a)?;
   }
   return Ok(out);
 }
@@ -2500,10 +2458,7 @@ pub fn sqrt[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vect
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match sqrtInto[T](out[0..n * sp], a) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    sqrtInto[T](out[0..n * sp], a)?;
   }
   return Ok(out);
 }
@@ -2561,10 +2516,7 @@ pub fn exp[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vecto
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match expInto[T](out[0..n * sp], a) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    expInto[T](out[0..n * sp], a)?;
   }
   return Ok(out);
 }
@@ -2622,10 +2574,7 @@ pub fn ln[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vector
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match lnInto[T](out[0..n * sp], a) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    lnInto[T](out[0..n * sp], a)?;
   }
   return Ok(out);
 }
@@ -2683,10 +2632,7 @@ pub fn log2[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vect
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match log2Into[T](out[0..n * sp], a) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    log2Into[T](out[0..n * sp], a)?;
   }
   return Ok(out);
 }
@@ -2744,10 +2690,7 @@ pub fn log10[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vec
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match log10Into[T](out[0..n * sp], a) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    log10Into[T](out[0..n * sp], a)?;
   }
   return Ok(out);
 }
@@ -2805,10 +2748,7 @@ pub fn floor[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vec
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match floorInto[T](out[0..n * sp], a) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    floorInto[T](out[0..n * sp], a)?;
   }
   return Ok(out);
 }
@@ -2866,10 +2806,7 @@ pub fn ceil[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vect
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match ceilInto[T](out[0..n * sp], a) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    ceilInto[T](out[0..n * sp], a)?;
   }
   return Ok(out);
 }
@@ -2927,10 +2864,7 @@ pub fn round[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vec
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match roundInto[T](out[0..n * sp], a) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    roundInto[T](out[0..n * sp], a)?;
   }
   return Ok(out);
 }
@@ -2988,10 +2922,7 @@ pub fn relu[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vect
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match reluInto[T](out[0..n * sp], a) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    reluInto[T](out[0..n * sp], a)?;
   }
   return Ok(out);
 }
@@ -3049,10 +2980,7 @@ pub fn sigmoid[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], v
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match sigmoidInto[T](out[0..n * sp], a) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    sigmoidInto[T](out[0..n * sp], a)?;
   }
   return Ok(out);
 }
@@ -3110,10 +3038,7 @@ pub fn tanh[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vect
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match tanhInto[T](out[0..n * sp], a) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    tanhInto[T](out[0..n * sp], a)?;
   }
   return Ok(out);
 }
@@ -3177,10 +3102,7 @@ pub fn pow[T: protocol.Dtype](
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match powInto[T](out[0..n * sp], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    powInto[T](out[0..n * sp], a, b)?;
   }
   return Ok(out);
 }
@@ -3244,10 +3166,7 @@ pub fn powScalar[T: protocol.Dtype](
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match powScalarInto[T](out[0..n * sp], a, s) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    powScalarInto[T](out[0..n * sp], a, s)?;
   }
   return Ok(out);
 }
@@ -3311,10 +3230,7 @@ pub fn min[T: protocol.Dtype](
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match minInto[T](out[0..n * sp], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    minInto[T](out[0..n * sp], a, b)?;
   }
   return Ok(out);
 }
@@ -3378,10 +3294,7 @@ pub fn max[T: protocol.Dtype](
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match maxInto[T](out[0..n * sp], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    maxInto[T](out[0..n * sp], a, b)?;
   }
   return Ok(out);
 }
@@ -3449,10 +3362,7 @@ pub fn clip[T: protocol.Dtype](
   let sp = cellStride[T]();
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
-    match clipInto[T](out[0..n * sp], a, lo, hi) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    clipInto[T](out[0..n * sp], a, lo, hi)?;
   }
   return Ok(out);
 }

@@ -321,7 +321,7 @@ pub fn conv2dStrided[T: protocol.Dtype](
   let total = outRows * outCols;
   let mut out: Array[T.Store] = Array.new(total * sp, T.zeroStore());
   {
-    match conv2dStridedInto[T](
+    conv2dStridedInto[T](
       out[0..total * sp],
       input,
       kernel,
@@ -333,10 +333,7 @@ pub fn conv2dStrided[T: protocol.Dtype](
       strideCol,
       padRow,
       padCol,
-    ) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    )?;
   }
   return Ok(out);
 }
@@ -545,10 +542,7 @@ pub fn conv2dSame[T: protocol.Dtype](
   let total = inRows * inCols;
   let mut out: Array[T.Store] = Array.new(total * sp, T.zeroStore());
   {
-    match conv2dSameInto[T](out[0..total * sp], input, kernel, inRows, inCols, kRows, kCols) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    conv2dSameInto[T](out[0..total * sp], input, kernel, inRows, inCols, kRows, kCols)?;
   }
   return Ok(out);
 }
@@ -638,10 +632,7 @@ pub fn fir[T: protocol.Dtype](
   let sp = ops.cellStride[T]();
   let mut out: Array[T.Store] = Array.new(outLen * sp, T.zeroStore());
   {
-    match firInto[T](out[0..outLen * sp], taps, signal) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    firInto[T](out[0..outLen * sp], taps, signal)?;
   }
   return Ok(out);
 }

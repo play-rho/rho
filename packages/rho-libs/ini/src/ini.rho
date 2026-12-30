@@ -178,12 +178,10 @@ fn rangeEq(src: Bytes, a1: i32, b1: i32, a2: i32, b2: i32) -> bool {
   if b1 - a1 != b2 - a2 {
     return false;
   }
-  let mut i = 0;
-  while i < b1 - a1 {
+  for i in 0..b1 - a1 {
     if src[a1 + i] != src[a2 + i] {
       return false;
     }
-    i += 1;
   }
   true
 }
@@ -849,8 +847,7 @@ pub fn writeJson(src: Bytes, p: IniPlan) -> Bytes {
   // below run against one buffer.
   let mut out = Bytes.new(outCapHint(src, totalItems(p), sections));
   out.push(0x7B);
-  let mut s = 0;
-  while s < sections {
+  for s in 0..sections {
     if s > 0 {
       out.push(0x2C);
     }
@@ -870,7 +867,6 @@ pub fn writeJson(src: Bytes, p: IniPlan) -> Bytes {
       out.push(0x22);
     }
     out.push(0x7D);
-    s += 1;
   }
   out.push(0x7D);
   out.push(0x0A);
@@ -1042,8 +1038,7 @@ pub fn writeIni(src: Bytes, p: IniPlan) -> Bytes {
   // for what the hint covers and where it degenerates) and the appends
   // below run against one buffer.
   let mut out = Bytes.new(outCapHint(src, totalItems(p), sections));
-  let mut s = 0;
-  while s < sections {
+  for s in 0..sections {
     if p.secNameEnd[s] > p.secNameStart[s] {
       out.push(0x5B);
       pushRange(src, p.secNameStart[s], p.secNameEnd[s], out);
@@ -1056,7 +1051,6 @@ pub fn writeIni(src: Bytes, p: IniPlan) -> Bytes {
       pushValueIni(src, p, i, out);
       out.push(0x0A);
     }
-    s += 1;
   }
   out
 }

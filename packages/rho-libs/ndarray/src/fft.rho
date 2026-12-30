@@ -182,14 +182,12 @@ fn digitReverse128(j: i32, factors: Array[i32], n: i32) -> i32 {
   let mut v = j;
   let mut rev = 0;
   let mut weight = n;
-  let mut k = 0;
-  while k < factors.len() {
+  for k in 0..factors.len() {
     let radix = factors[k];
     let d = v % radix;
     v = v / radix;
     weight = weight / radix;
     rev += d * weight;
-    k += 1;
   }
   return rev;
 }
