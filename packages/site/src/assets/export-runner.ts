@@ -6,7 +6,7 @@
  * programs (the landing page) never bundles the export-call machinery.
  */
 
-import { callRhoExport, type ExecutionResult, type RhoExportSignature, type ScalarValue } from "@play-rho/playground/core";
+import type { ExecutionResult, RhoExportSignature, ScalarValue } from "@play-rho/playground/core";
 import { RUN_LIMIT_MS, viaWorker, type RunRequestMessage } from "./runner.js";
 
 /** One call of an exported function, as the panel builds it. */
@@ -26,5 +26,5 @@ export function runExportInWorker(
   sourceMap?: string,
 ): Promise<ExecutionResult> {
   const message: ExportRunMessage = { source, call, sourceMap };
-  return viaWorker(wasm, limitMs, message, () => callRhoExport(wasm, call, call.args, source, sourceMap));
+  return viaWorker(wasm, limitMs, message);
 }
