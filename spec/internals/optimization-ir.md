@@ -745,12 +745,17 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   is re-taken whenever legitimate optimizer changes move the
   recorded face (the writer's `--baseline-out` mode refuses a red
   run and records the normalized hashes; the current record is
-  `lab/results/oir-baseline-2026-12-30-retake.json`, re-taken after the
-  residue cures moved the last bailing functions onto the substrate and
-  migrated once under the normalized display-path law
-  (`tools/oir-parity-hashmigrate.mjs`; the face's `hashLaw` field names
-  the migration, the predecessor files carrying the supersededBy
-  headers). The census
+  `lab/results/oir-baseline-2026-12-31.json`, re-taken after the
+  counting cures moved the none-level RC spelling, the day's backend
+  cures and the facts-precision change moved the recorded module
+  hashes, the lowering cures re-spelled every compilable module's
+  bytes, and the corpus grew the fft-spectrum example and its test —
+  then re-recorded once more when the first re-take's hash column
+  turned out to ride a stale dist of a tree the lane does not contain
+  while every observable column agreed; the predecessor files carry
+  the supersededBy headers, and a face whose hash column predates the
+  normalized law migrates once through
+  `tools/oir-parity-hashmigrate.mjs`). The census
   is a gate of its own: the sweep's `census-red`
   verdict fails the gate on a decline of any spelling over the whole
   corpus at every opt level and SIMD axis — the comparison reads the
