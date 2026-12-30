@@ -386,7 +386,10 @@ pub fn diag[T: protocol.Dtype](
   if diagRank(diagonal) != 1 {
     return Err(storage.NdError.RankMismatch(1, diagRank(diagonal)));
   }
-  let cells = array.cellsOf(diagonal)?;
+  // The diagonal's cells in view order (a strided rank-1 handle — a
+  // column view — walks its own cells, never the buffer's contiguous run).
+  let cellsView = flatWindow[T](diagonal)?;
+  let cellsw = cellsView[0..cellsView.len()];
   let n = array.cellTotal(diagonal);
   let mut shape: Array[i32] = Array.new();
   shape.push(n);
@@ -396,7 +399,6 @@ pub fn diag[T: protocol.Dtype](
     _ => 1,
   } * (n * n);
   let mut out: Array[T.Store] = Array.new(slotN7, T.zeroStore());
-  let cellsw = cells[diagonal.offset..diagonal.offset + n];
   {
     let mut w = out[0..n * n];
     let mut i = 0;
@@ -2533,12 +2535,14 @@ pub fn notMask(mask: array.NdArray[bool]) -> Result[array.NdArray[bool], storage
     Ok(v) => v,
     Err(e) => return Err(e),
   };
-  let mc = array.cellsOf(mask)?;
+  // The mask's cells in view order (a strided view — a column — walks its
+  // own cells, never the buffer's contiguous run at the absolute offset).
+  let mc = flatWindow[bool](mask)?;
   let mut owCells = array.cellsOf(out)?;
   let n = array.cellTotal(mask);
   let mut i = 0;
   while i < n {
-    if mc[mask.offset + i] == 0 {
+    if mc[i] == 0 {
       owCells[i] = 1;
     }
     i += 1;
@@ -2548,32 +2552,35 @@ pub fn notMask(mask: array.NdArray[bool]) -> Result[array.NdArray[bool], storage
 
 /// Whether the mask holds anywhere; an empty mask answers false.
 pub fn any(mask: array.NdArray[bool]) -> bool {
-  let mc = match array.cellsOf(mask) {
+  // The mask's cells in view order — the read walks the view, not the
+  // buffer's contiguous run.
+  let mc = match flatWindow[bool](mask) {
     Ok(c) => c,
     Err(_) => return false,
   };
-  let n = array.cellTotal(mask);
-  return maskK.anyMask(mc[mask.offset..mask.offset + n]);
+  return maskK.anyMask(mc[0..mc.len()]);
 }
 
 /// Whether the mask holds everywhere; an empty mask answers true.
 pub fn all(mask: array.NdArray[bool]) -> bool {
-  let mc = match array.cellsOf(mask) {
+  // The mask's cells in view order — the read walks the view, not the
+  // buffer's contiguous run.
+  let mc = match flatWindow[bool](mask) {
     Ok(c) => c,
     Err(_) => return false,
   };
-  let n = array.cellTotal(mask);
-  return maskK.allMask(mc[mask.offset..mask.offset + n]);
+  return maskK.allMask(mc[0..mc.len()]);
 }
 
 /// The number of cells the mask holds: the kernels' byte count.
 pub fn countTrue(mask: array.NdArray[bool]) -> i32 {
-  let mc = match array.cellsOf(mask) {
+  // The mask's cells in view order — the read walks the view, not the
+  // buffer's contiguous run.
+  let mc = match flatWindow[bool](mask) {
     Ok(c) => c,
     Err(_) => return 0,
   };
-  let n = array.cellTotal(mask);
-  return maskK.countMask(mc[mask.offset..mask.offset + n]);
+  return maskK.countMask(mc[0..mc.len()]);
 }
 
 /// The selection family over the row: the mask picks `x`'s or `y`'s
@@ -2683,7 +2690,10 @@ pub fn sumSequential[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute
   if n == 0 {
     return Err(storage.NdError.EmptyAxis);
   }
-  match redK.sumSequential[T](cells[a.offset..a.offset + n]) {
+  // flatWindow answers the view's own cells in row-major order from 0
+  // (its zero-copy arm requires offset 0), so the window is the whole
+  // answer — never a slice at the handle's absolute offset.
+  match redK.sumSequential[T](cells[0..cells.len()]) {
     Ok(v) => return Ok(v),
     Err(e) => return Err(mapKer[T](e)),
   }
@@ -2742,7 +2752,8 @@ pub fn norm1[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storag
   if n == 0 {
     return Err(storage.NdError.EmptyAxis);
   }
-  match redK.norm1[T](cells[a.offset..a.offset + n]) {
+  // flatWindow's answer is view-ordered from 0 — the whole window.
+  match redK.norm1[T](cells[0..cells.len()]) {
     Ok(v) => return Ok(v),
     Err(e) => return Err(mapKer[T](e)),
   }
@@ -2755,7 +2766,8 @@ pub fn normInf[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, stor
   if n == 0 {
     return Err(storage.NdError.EmptyAxis);
   }
-  match redK.normInf[T](cells[a.offset..a.offset + n]) {
+  // flatWindow's answer is view-ordered from 0 — the whole window.
+  match redK.normInf[T](cells[0..cells.len()]) {
     Ok(v) => return Ok(v),
     Err(e) => return Err(mapKer[T](e)),
   }
@@ -2769,7 +2781,9 @@ pub fn argmin[T: protocol.Dtype](a: array.NdArray[T]) -> Result[i32, storage.NdE
   if n == 0 {
     return Err(storage.NdError.EmptyAxis);
   }
-  match redK.argmin[T](cells[a.offset..a.offset + n]) {
+  // flatWindow's answer is view-ordered from 0 — the whole window, and
+  // the answered index is the view's own flat index.
+  match redK.argmin[T](cells[0..cells.len()]) {
     Ok(v) => return Ok(v),
     Err(e) => return Err(mapKer[T](e)),
   }
@@ -2782,7 +2796,9 @@ pub fn argmax[T: protocol.Dtype](a: array.NdArray[T]) -> Result[i32, storage.NdE
   if n == 0 {
     return Err(storage.NdError.EmptyAxis);
   }
-  match redK.argmax[T](cells[a.offset..a.offset + n]) {
+  // flatWindow's answer is view-ordered from 0 — the whole window, and
+  // the answered index is the view's own flat index.
+  match redK.argmax[T](cells[0..cells.len()]) {
     Ok(v) => return Ok(v),
     Err(e) => return Err(mapKer[T](e)),
   }

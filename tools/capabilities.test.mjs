@@ -432,7 +432,11 @@ describe("capabilities: the empty-import-object instantiation law", () => {
     ["json", `import "std/json";\nfn main() -> i32 {\n  match json.parse("[1, 2, 3]".intoBytes()) {\n    Ok(v) => println("ok \${v.arrLen()}"),\n    Err(e) => println("err \${e.errMsg()}"),\n  }\n  0\n}`],
     ["math", `import "std/math";\nfn main() -> i32 {\n  println("\${math.abs(-4)} \${math.sqrt(4.0)}");\n  0\n}`],
     ["geom", `import "graphics/geom";\nfn main() -> i32 {\n  let m = geom.matTranslate(3.0, 4.0);\n  println("\${m.e} \${m.f}");\n  0\n}`],
-    ["simd", `import "std/simd";\nfn main() -> i32 { 0 }`],
+    // The simd driver imports the gated family whole — the front door
+    // beside both sub-modules and the mathsimd lane unit, the three faces
+    // the gate doc names: every one compiles to an empty module under a
+    // no-features build, and the import stays clean.
+    ["simd", `import "std/simd";\nimport "std/simd/typed";\nimport "std/simd/raw";\nimport "std/mathsimd";\nfn main() -> i32 { 0 }`],
   ];
 
   for (const [unit, driver] of DRIVERS) {
