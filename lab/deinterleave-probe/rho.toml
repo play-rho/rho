@@ -1,0 +1,7 @@
+[package]
+name = "deinterleave-probe"
+version = "0.1.0"
+description = "The deinterleave3 spelling probe: the committed branchful splice versus the straight-line and swizzle candidates, one interleaved round set, byte-identity checked against the scalar walk."
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }
