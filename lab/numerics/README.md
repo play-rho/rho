@@ -197,7 +197,11 @@ wrapper-chain, field-path, trait-call and bounds predicates read the
 record's own numbers). A promise row that misses and has no gap filed
 against it is itself a finding: the take names it and FAILS — a
 non-zero exit after the record is written (the record is the finding's
-evidence) — and the gate fails on it too. A miss the six-class catalog
+evidence) — and the gate fails on it too. The same exit law carries the
+wall law: a reading whose wall is not a positive finite number is a
+broken reading, never a data point — a negative wall is the clocked
+timestamp's sign seam speaking, a zero wall measured no time — and the
+take fails naming the row, engine, size, arm and reading. A miss the six-class catalog
 cannot classify is the finding's own message: the catalog grows by a
 reviewed record change (a new class or a bar refinement), never by a
 guessed filing. The mapping is drift-checked like every generated
@@ -344,9 +348,11 @@ V8 only — the boundary is a host-language shape.
 the readings through the same bar resolution the generator used), a
 promise miss with no gap filed, a gap filing the arm deltas contradict
 (the mapping re-derives through `lab/numerics/gapfile.mjs` — a
-hand-edited class is stale exactly as a stale verdict is), an
-unmeasured promise row, a missing record (an unrun gate reads red,
-never green). The live plant:
+hand-edited class is stale exactly as a stale verdict is), a stored
+record carrying a broken wall reading (a wall that is not a positive
+finite number — the judge names the row, engine, size, arm and
+reading), an unmeasured promise row, a missing record (an unrun gate
+reads red, never green). The live plant:
 `--plant <row>` forces the named row's scalar arm in place of its
 accelerated one (compiling the accelerated arm at `features: []`);
 `:reverse` forces the accelerated arm in place of the SIMD-off twin
@@ -360,9 +366,11 @@ in `tools/numerics.test.mjs`.
 The release gate's verdict path (`--verdict <record>`) recomputes the
 promise verdicts from the record's own readings — no measurement, no
 compiler build — and prints one line per promise miss and one tally
-line (`PROMISE rows=... pass=... miss=... unmeasured=... findings=...`);
-it exits 0 whenever the record judged (a miss is the tally's truth; the
-release gate's verify reds on it) and 1 when the record cannot be read.
+line (`PROMISE rows=... pass=... miss=... unmeasured=... findings=...`,
+the findings count carrying the broken wall readings beside the gapless
+misses, each broken reading named in its own line); it exits 0 whenever
+the record judged (a miss is the tally's truth; the release gate's
+verify reds on it) and 1 when the record cannot be read.
 `--plant <needle>` scales the named row's `features=[]` arm 1.5x in
 memory first and the planted miss names itself `(planted)`; the proof
 rides in `tools/release-gates.test.mjs`.

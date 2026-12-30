@@ -29,7 +29,11 @@
  * against it is itself a finding: the take writes the record (the
  * finding's evidence) and then FAILS — a non-zero exit naming the
  * finding. An unclassifiable miss reds the take; it never passes
- * silently as "unfiled".
+ * silently as "unfiled". The same exit law carries the wall law: a
+ * reading whose wall is not a positive finite number is a broken
+ * reading, never a data point (the clocked timestamp's sign-seam class
+ * — the census's wasmtime legs once rode negative scalar walls), and
+ * the take fails naming the row, engine, size, arm and reading.
  *
  * The reference record: the three abstraction-tax shapes on both
  * engines. The boundary record: the host boundary's copy and view
@@ -82,7 +86,7 @@ import {
   parseCk,
   REPO,
 } from "./harness.mjs";
-import { classifyGaps } from "./gapfile.mjs";
+import { classifyGaps, brokenReadings } from "./gapfile.mjs";
 import { takeThreadsRow, threadsWorkloadKey } from "./threads-leg.mjs";
 import { buildReference } from "./rustref.mjs";
 import { takeReference } from "./reference.mjs";
@@ -671,6 +675,12 @@ function finalizeContract(record, readings, vecRemarks) {
     };
   }
   record.contract = buildContract(contractRows);
+  // The wall law, at the derivation's own door: a wall that is not a
+  // positive finite number is a broken reading, never a data point —
+  // the findings ride the contract beside the unfiled misses, the
+  // take's exit law fails on them (main, below), and the gate's judge
+  // re-derives them from a stored record's own walls.
+  record.contract.brokenReadings = brokenReadings(record);
   return record;
 }
 
@@ -829,6 +839,23 @@ if (wanted.includes("census")) {
   deriveContract(record, vecRemarks);
   records["numerics-census.json"] = record;
   writeRecord("numerics-census.json", record);
+  // The wall law, in the take's own exit status (the same finding class
+  // as an unfiled miss): a reading whose wall is not a positive finite
+  // number measured nothing — a negative wall is the clock's seam
+  // speaking (the clocked timestamp's sign seam class), a zero wall
+  // measured no time. The record stays on disk (the finding's
+  // evidence); the exit is the verdict — a broken reading reds the
+  // take naming the row, engine, size, arm and reading, it never rides
+  // into the contract as a data point.
+  const broken = record.contract.brokenReadings ?? brokenReadings(record);
+  if (broken.length) {
+    for (const problem of broken) console.warn(`BROKEN READING: ${problem}`);
+    console.warn(
+      "the take FAILS: every wall must be a positive finite number — a negative or zero reading is a broken measurement, " +
+        "never a data point; re-take the named rows (the record above is the finding's evidence)",
+    );
+    process.exit(1);
+  }
   // The unfiled-miss law, in the take's own exit status: a promise row
   // that misses and has no gap filed against it is itself a finding.
   // The record stays on disk (the finding's evidence); the exit is the
