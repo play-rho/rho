@@ -1,0 +1,617 @@
+// title: kernels — the cmath lanes' special-payload laws against the scalar
+//        spellings
+//
+// The complex kernels' lane arms answer the scalar spellings' own BITS for
+// the payloads no seeded pattern reaches: phase's atan2 rows (the signed
+// zeros on both axes, the infinities, the NaN), magnitude's hypot rows
+// (an infinity beats a NaN, the near-overflow product stays finite, the
+// denormal pair scales), the four-product's NaN poisoning and signed-zero
+// carries, the real scale's -0/inf/NaN multipliers, and the conjugate's
+// sign-mask flip that keeps a payload NaN whole. Every row is held bit for
+// bit to std/complex's own method beside the hand values, over sizes that
+// ride the lane body and its tail. Expectations live in code, never in a
+// comment header.
+
+import "kernels/cmath";
+import "std/complex";
+import "std/math";
+import "std/test";
+
+fn isNan64(v: f64) -> bool {
+  v != v
+}
+
+fn isPosZero64(v: f64) -> bool {
+  v == 0.0 && 1.0 / v > 0.0
+}
+
+fn isNegZero64(v: f64) -> bool {
+  v == 0.0 && 1.0 / v < 0.0
+}
+
+fn isPosZero32(v: f32) -> bool {
+  v == 0.0 && 1.0 / v > 0.0
+}
+
+fn isNegZero32(v: f32) -> bool {
+  v == 0.0 && 1.0 / v < 0.0
+}
+
+// The payload NaN: the canonical quiet NaN plus one mantissa bit.
+fn nanPayload() -> f64 {
+  f64.fromBits(9221120237041090561i64)
+}
+
+// The four-product reference spelled from the record's formula.
+fn refMul128(a: complex.Complex128, b: complex.Complex128) -> complex.Complex128 {
+  complex.Complex128 { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ----------------------- phase: the atan2 rows at the lane width (n=7) --
+  // Every kernel cell answers the scalar argument() spelling's own bits;
+  // the classics carry their hand values on top.
+  {
+    let n = 7;
+    let re: Array[f64] = [
+      -1.0,
+      -1.0,
+      1.0,
+      -1.0 * 0.0,
+      0.0,
+      nanPayload(),
+      1.0 / 0.0,
+      1.0,
+      1.0 / 0.0,
+      -1.0 / 0.0,
+    ];
+    let im: Array[f64] = [
+      0.0,
+      -1.0 * 0.0,
+      -1.0 * 0.0,
+      0.0,
+      -1.0 * 0.0,
+      1.0,
+      1.0,
+      1.0 / 0.0,
+      1.0 / 0.0,
+      -1.0 / 0.0,
+    ];
+    let rows = 10;
+    let mut zs: Array[complex.Complex128] = Array.new(
+      rows,
+      complex.Complex128 { re: 0.0, im: 0.0 },
+    );
+    let mut i = 0;
+    while i < rows {
+      zs[i] = complex.Complex128 { re: re[i], im: im[i] };
+      i += 1;
+    }
+    let zv = zs[0..rows];
+    let mut ph: Array[f64] = Array.new(n, 0.0);
+    let phv = ph[0..n];
+    match cmath.phaseIntoC128(phv, zv[0..n]) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("phaseIntoC128 ran", false),
+    }
+    // The lanes ride every row: 7 through the body, rows 0..6. The tail
+    // rows 7..9 answer through the same transcription at n=10's size —
+    // spelled by the second call below.
+    let mut allParity = true;
+    i = 0;
+    while i < n {
+      let scalar = zs[i].argument();
+      if ph[i].toBits() != scalar.toBits() {
+        allParity = false;
+      }
+      i += 1;
+    }
+    s.isTrue("phaseIntoC128 every row answers argument()'s own bits", allParity);
+    s.isTrue("phase (-1, +0) answers +pi", ph[0] == math.pi());
+    s.isTrue("phase (-1, -0) answers -pi", ph[1] == 0.0 - math.pi());
+    s.isTrue("phase (+1, -0) answers -0", isNegZero64(ph[2]));
+    s.isTrue("phase (-0, +0) answers +pi", ph[3] == math.pi());
+    s.isTrue("phase (+0, -0) answers -0", isNegZero64(ph[4]));
+    s.isTrue("phase (NaN, 1) answers NaN", isNan64(ph[5]));
+    s.isTrue("phase (inf, 1) answers +0", isPosZero64(ph[6]));
+    s.isTrue("phase (payload NaN, 1) answers NaN", isNan64(ph[5]));
+
+    // The tail rows ride at n=10: the body's size covers 0..9 minus the
+    // last three; the pin spells them through their own window.
+    let mut ph10: Array[f64] = Array.new(rows, 0.0);
+    let ph10v = ph10[0..rows];
+    match cmath.phaseIntoC128(ph10v, zv) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("phaseIntoC128 n=10 ran", false),
+    }
+    let mut tailParity = true;
+    i = 7;
+    while i < rows {
+      if ph10[i].toBits() != zs[i].argument().toBits() {
+        tailParity = false;
+      }
+      i += 1;
+    }
+    s.isTrue("phase tail rows answer argument()'s own bits", tailParity);
+    s.isTrue("phase (1, inf) answers pi/2", ph10[7] == math.pi() / 2.0);
+    s.isTrue("phase (inf, inf) answers pi/4", ph10[8] == math.pi() / 4.0);
+    s.isTrue("phase (-inf, -inf) answers -3pi/4", ph10[9] == -2.356194490192345);
+  }
+
+  // ------------------------------------ magnitude: the hypot rows (n=7) --
+  {
+    let n = 7;
+    let re: Array[f64] = [1.0 / 0.0, 0.0 / 0.0, 0.0 / 0.0, 1e308, 0.0, 3.0, 5.0e-324];
+    let im: Array[f64] = [0.0 / 0.0, 1.0 / 0.0, 1.0, 1e308, -1.0 * 0.0, 4.0, 7.0e-324];
+    let mut zm: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let mut i = 0;
+    while i < n {
+      zm[i] = complex.Complex128 { re: re[i], im: im[i] };
+      i += 1;
+    }
+    let zmv = zm[0..n];
+    let mut mag: Array[f64] = Array.new(n, 0.0);
+    let magv = mag[0..n];
+    match cmath.magnitudeIntoC128(magv, zmv) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("magnitudeIntoC128 ran", false),
+    }
+    let mut allParity = true;
+    i = 0;
+    while i < n {
+      if mag[i].toBits() != zm[i].magnitude().toBits() {
+        allParity = false;
+      }
+      i += 1;
+    }
+    s.isTrue("magnitudeIntoC128 every row answers magnitude()'s own bits", allParity);
+    s.isTrue("magnitude (inf, NaN) is inf", mag[0] == 1.0 / 0.0);
+    s.isTrue("magnitude (NaN, inf) is inf", mag[1] == 1.0 / 0.0);
+    s.isTrue("magnitude (NaN, 1) is NaN", isNan64(mag[2]));
+    s.isTrue("magnitude (max, max) stays finite", !(mag[3] == 1.0 / 0.0));
+    s.isTrue("magnitude (max, max) parity holds", mag[3].toBits() == zm[3].magnitude().toBits());
+    s.isTrue("magnitude (+0, -0) is +0", isPosZero64(mag[4]));
+    s.isTrue("magnitude (3, 4) is 5", mag[5] == 5.0);
+    s.isTrue(
+      "magnitude (denorm, denorm) parity holds",
+      mag[6].toBits() == zm[6].magnitude().toBits(),
+    );
+  }
+
+  // ------------------------------- the four-product's payload rows (n=7) --
+  {
+    let n = 7;
+    let are: Array[f64] = [1.0 / 0.0, 1.5, -1.0 * 0.0, 0.0, -1.0 / 0.0, 1.0, 0.0];
+    let aim: Array[f64] = [0.0, -2.5, 1.0, 0.0, 0.0, 0.0, 0.0];
+    let bre: Array[f64] = [0.0, 3.0, 1.0, 1.0 / 0.0, 0.0, 1.0, 0.0];
+    let bim: Array[f64] = [1.0 / 0.0, 4.0, 0.0, 1.0 / 0.0, -1.0 * 0.0, 0.0, 0.0];
+    let mut za: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let mut zb: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let mut i = 0;
+    while i < n {
+      za[i] = complex.Complex128 { re: are[i], im: aim[i] };
+      zb[i] = complex.Complex128 { re: bre[i], im: bim[i] };
+      i += 1;
+    }
+    let zav = za[0..n];
+    let zbv = zb[0..n];
+    let mut mu: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let muv = mu[0..n];
+    match cmath.mulIntoC128(muv, zav, zbv) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("mulIntoC128 ran", false),
+    }
+    let mut allParity = true;
+    i = 0;
+    while i < n {
+      let want = refMul128(za[i], zb[i]);
+      if mu[i].re.toBits() != want.re.toBits() || mu[i].im.toBits() != want.im.toBits() {
+        allParity = false;
+      }
+      i += 1;
+    }
+    s.isTrue("mulIntoC128 every row answers the four-product's own bits", allParity);
+    s.isTrue("mul (inf, 0) x (0, inf) poisons the real lane", isNan64(mu[0].re));
+    s.isTrue("mul (inf, 0) x (0, inf) carries the imaginary's inf", mu[0].im == 1.0 / 0.0);
+    s.isTrue("mul (1.5, -2.5) x (3, 4) real", mu[1].re == 14.5);
+    s.isTrue("mul (1.5, -2.5) x (3, 4) imaginary", mu[1].im == -1.5);
+    s.isTrue("mul (-0, 1) x (1, 0) real keeps the -0", isNegZero64(mu[2].re));
+    s.isTrue("mul (-0, 1) x (1, 0) imaginary rides", mu[2].im == 1.0);
+    s.isTrue("mul (0, 0) x (inf, inf) poisons both lanes", isNan64(mu[3].re) && isNan64(mu[3].im));
+    s.isTrue("mul (-inf, 0) x (0, -0) poisons both lanes", isNan64(mu[4].re) && isNan64(mu[4].im));
+    s.isTrue("mul (1, 0) x (1, 0) real", mu[5].re == 1.0);
+    s.isTrue("mul (1, 0) x (1, 0) imaginary is +0", isPosZero64(mu[5].im));
+    s.isTrue("mul (0, 0) x (0, 0) is (+0, +0)", isPosZero64(mu[6].re) && isPosZero64(mu[6].im));
+  }
+
+  // --------------------------- the real scale's -0/inf/NaN rows (n=5 x 1) --
+  {
+    let n = 5;
+    let sre: Array[f64] = [1.5, 0.0, -1.0, 1.5, 1.0];
+    let sim: Array[f64] = [-2.5, 1.0, 2.5, 0.0, 1.0];
+    let scales: Array[f64] = [-1.0 * 0.0, -1.0 * 0.0, -1.0 * 0.0, 1.0 / 0.0, 0.0 / 0.0];
+    let mut zq: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let mut rs: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let mut i = 0;
+    while i < n {
+      zq[i] = complex.Complex128 { re: sre[i], im: sim[i] };
+      i += 1;
+    }
+    let zqv = zq[0..n];
+    let rsv = rs[0..n];
+    let mut qi = 0;
+    let mut allParity = true;
+    while qi < n {
+      let oneIn = zqv[qi..qi + 1];
+      let oneOut = rsv[qi..qi + 1];
+      match cmath.realScaleIntoC128(oneOut, oneIn, scales[qi]) {
+        Ok(_) => {},
+        Err(_) => s.isTrue("realScaleIntoC128 row ${qi} ran", false),
+      }
+      let wantRe = zq[qi].re * scales[qi];
+      let wantIm = zq[qi].im * scales[qi];
+      let wr = if wantRe != wantRe && rs[qi].re != rs[qi].re {
+        true
+      } else {
+        wantRe.toBits() == rs[qi].re.toBits()
+      };
+      let wi = if wantIm != wantIm && rs[qi].im != rs[qi].im {
+        true
+      } else {
+        wantIm.toBits() == rs[qi].im.toBits()
+      };
+      if !wr || !wi {
+        allParity = false;
+      }
+      qi += 1;
+    }
+    s.isTrue("realScaleIntoC128 every row answers the component product's own bits", allParity);
+    s.isTrue("realScale -0 flips (1.5, -2.5) real to -0", isNegZero64(rs[0].re));
+    s.isTrue("realScale -0 flips (1.5, -2.5) imaginary to +0", isPosZero64(rs[0].im));
+    s.isTrue(
+      "realScale -0 answers (-0, -0) for (0, 1)",
+      isNegZero64(rs[1].re) && isNegZero64(rs[1].im),
+    );
+    s.isTrue(
+      "realScale -0 answers (+0, -0) for (-1, 2.5)",
+      isPosZero64(rs[2].re) && isNegZero64(rs[2].im),
+    );
+    s.isTrue("realScale inf lifts the 1.5 real", rs[3].re == 1.0 / 0.0);
+    s.isTrue("realScale inf poisons the 0 imaginary", isNan64(rs[3].im));
+    s.isTrue("realScale NaN poisons both lanes", isNan64(rs[4].re) && isNan64(rs[4].im));
+  }
+
+  // ---------------------- the conjugate's sign-mask rows at the width (7) --
+  {
+    let n = 7;
+    let cre: Array[f64] = [nanPayload(), 0.0, -1.0 * 0.0, 1.5, 1.0 / 0.0, 0.0, 2.0];
+    let cim: Array[f64] = [-1.0 * 0.0, -1.0 * 0.0, 1.0, 2.5, 1.0, 0.0, -1.0 * 0.0];
+    let mut zc: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let mut i = 0;
+    while i < n {
+      zc[i] = complex.Complex128 { re: cre[i], im: cim[i] };
+      i += 1;
+    }
+    let zcv = zc[0..n];
+    let mut co: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let cov = co[0..n];
+    match cmath.conjugateIntoC128(cov, zcv) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("conjugateIntoC128 ran", false),
+    }
+    s.isTrue(
+      "conjugate keeps a payload NaN real part bit for bit",
+      co[0].re.toBits() == nanPayload().toBits(),
+    );
+    s.isTrue("conjugate flips -0 imaginary to +0", isPosZero64(co[0].im));
+    s.isTrue("conjugate flips -0 imaginary to +0 (row 1)", isPosZero64(co[1].im));
+    s.isTrue("conjugate keeps the -0 real part -0", isNegZero64(co[2].re));
+    s.isTrue("conjugate flips 1 imaginary to -1", co[2].im == -1.0);
+    s.isTrue("conjugate keeps +0 real part +0", isPosZero64(co[5].re));
+    s.isTrue("conjugate flips +0 imaginary to -0", isNegZero64(co[5].im));
+    s.isTrue("conjugate keeps an infinite real part", co[4].re == 1.0 / 0.0);
+    s.isTrue("conjugate flips a -0 imaginary to +0", isPosZero64(co[6].im));
+  }
+
+  // --------------------------------- phase64: the narrow lane's rows (n=7) --
+  {
+    let n = 7;
+    let re32: Array[f32] = [
+      -1.0f32,
+      -1.0f32,
+      1.0f32,
+      0.0f32,
+      0.0f32,
+      0.0f32 / 0.0f32,
+      1.0f32 / 0.0f32,
+    ];
+    let im32: Array[f32] = [
+      0.0f32,
+      -1.0f32 * 0.0f32,
+      -1.0f32 * 0.0f32,
+      0.0f32,
+      -1.0f32 * 0.0f32,
+      1.0f32,
+      1.0f32,
+    ];
+    let mut zw: Array[complex.Complex64] = Array.new(
+      n,
+      complex.Complex64 { re: 0.0f32, im: 0.0f32 },
+    );
+    let mut i = 0;
+    while i < n {
+      zw[i] = complex.Complex64 { re: re32[i], im: im32[i] };
+      i += 1;
+    }
+    let zwv = zw[0..n];
+    let mut phw: Array[f32] = Array.new(n, 0.0f32);
+    let phwv = phw[0..n];
+    match cmath.phaseIntoC64(phwv, zwv) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("phaseIntoC64 ran", false),
+    }
+    let mut allParity = true;
+    i = 0;
+    while i < n {
+      if phw[i].toBits() != zw[i].argument().toBits() {
+        allParity = false;
+      }
+      i += 1;
+    }
+    s.isTrue("phaseIntoC64 every row answers argument()'s own bits", allParity);
+    s.approx("phase64 (-1, +0) answers pi", 3.1415927410125732, phw[0] as f64, 2, 0.0);
+    s.approx("phase64 (-1, -0) answers -pi", -3.1415927410125732, phw[1] as f64, 2, 0.0);
+    s.isTrue("phase64 (+1, -0) answers -0", isNegZero32(phw[2]));
+    s.isTrue("phase64 (-0, +0) answers +0", isPosZero32(phw[3]));
+    s.isTrue("phase64 (+0, -0) answers -0", isNegZero32(phw[4]));
+    s.isTrue("phase64 (NaN, 1) answers NaN", phw[5] != phw[5]);
+    s.isTrue("phase64 (inf, 1) answers +0", isPosZero32(phw[6]));
+  }
+
+  // ---------------------------------- magnitude64: the narrow hypot rows --
+  {
+    let n = 3;
+    let mre: Array[f32] = [1.0f32 / 0.0f32, 0.0f32 / 0.0f32, 3.0f32];
+    let mim: Array[f32] = [0.0f32 / 0.0f32, 1.0f32, 4.0f32];
+    let mut zwm: Array[complex.Complex64] = Array.new(
+      n,
+      complex.Complex64 { re: 0.0f32, im: 0.0f32 },
+    );
+    let mut i = 0;
+    while i < n {
+      zwm[i] = complex.Complex64 { re: mre[i], im: mim[i] };
+      i += 1;
+    }
+    let zwmv = zwm[0..n];
+    let mut magw: Array[f32] = Array.new(n, 0.0f32);
+    let magwv = magw[0..n];
+    match cmath.magnitudeIntoC64(magwv, zwmv) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("magnitudeIntoC64 ran", false),
+    }
+    s.isTrue("magnitude64 (inf, NaN) is inf", magw[0] == 1.0f32 / 0.0f32);
+    s.isTrue("magnitude64 (NaN, 1) is NaN", magw[1] != magw[1]);
+    s.isTrue("magnitude64 (3, 4) is 5", magw[2] == 5.0f32);
+  }
+
+  // ------------------------------ the negate's sign-mask rows (n=7 each) --
+  // Negate flips exactly the two sign bits: a payload NaN keeps its
+  // payload with the sign flipped, a zero flips its sign, an infinity
+  // stays infinite.
+  {
+    let n = 7;
+    let nre: Array[f64] = [nanPayload(), -1.0 * 0.0, 1.0 / 0.0, 1.5, 0.0, -2.0, 3.0];
+    let nim: Array[f64] = [-1.0 * 0.0, 0.0, 1.0, -2.5, 1.0, 0.0, -1.0 * 0.0];
+    let mut zn: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let mut i = 0;
+    while i < n {
+      zn[i] = complex.Complex128 { re: nre[i], im: nim[i] };
+      i += 1;
+    }
+    let znv = zn[0..n];
+    let mut no: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let nov = no[0..n];
+    match cmath.negIntoC128(nov, znv) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("negIntoC128 ran", false),
+    }
+    let mut allParity = true;
+    i = 0;
+    while i < n {
+      let want = -zn[i];
+      if no[i].re.toBits() != want.re.toBits() || no[i].im.toBits() != want.im.toBits() {
+        allParity = false;
+      }
+      i += 1;
+    }
+    s.isTrue("negIntoC128 every row answers the scalar negate's own bits", allParity);
+    s.isTrue(
+      "negate flips the payload NaN's sign, keeps the payload",
+      no[0].re.toBits() == -2251799813685247i64,
+    );
+    s.isTrue("negate flips -0 real to +0", isPosZero64(no[1].re));
+    s.isTrue("negate flips +0 imaginary to -0", isNegZero64(no[1].im));
+    s.isTrue("negate flips an infinite real part", no[2].re == -1.0 / 0.0);
+  }
+  {
+    let n = 7;
+    let nre32: Array[f32] = [
+      f32.fromBits(2143289345),
+      -1.0f32 * 0.0f32,
+      1.0f32 / 0.0f32,
+      1.5f32,
+      0.0f32,
+      -2.0f32,
+      3.0f32,
+    ];
+    let nim32: Array[f32] = [
+      -1.0f32 * 0.0f32,
+      0.0f32,
+      1.0f32,
+      -2.5f32,
+      1.0f32,
+      0.0f32,
+      -1.0f32 * 0.0f32,
+    ];
+    let mut zn32: Array[complex.Complex64] = Array.new(
+      n,
+      complex.Complex64 { re: 0.0f32, im: 0.0f32 },
+    );
+    let mut i = 0;
+    while i < n {
+      zn32[i] = complex.Complex64 { re: nre32[i], im: nim32[i] };
+      i += 1;
+    }
+    let zn32v = zn32[0..n];
+    let mut no32: Array[complex.Complex64] = Array.new(
+      n,
+      complex.Complex64 { re: 0.0f32, im: 0.0f32 },
+    );
+    let no32v = no32[0..n];
+    match cmath.negIntoC64(no32v, zn32v) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("negIntoC64 ran", false),
+    }
+    let mut allParity32 = true;
+    i = 0;
+    while i < n {
+      let want = -zn32[i];
+      if no32[i].re.toBits() != want.re.toBits() || no32[i].im.toBits() != want.im.toBits() {
+        allParity32 = false;
+      }
+      i += 1;
+    }
+    s.isTrue("negIntoC64 every row answers the scalar negate's own bits", allParity32);
+    s.isTrue(
+      "narrow negate keeps the payload NaN's payload",
+      no32[0].re.toBits() == -2147483648 + 2143289345,
+    );
+    s.isTrue(
+      "narrow negate flips the signed zeros",
+      isPosZero32(no32[0].im) && isNegZero32(no32[1].im),
+    );
+  }
+
+  // -------------------------- the narrow real scale's payload rows (n=4) --
+  {
+    let n = 4;
+    let sre32: Array[f32] = [1.5f32, 0.0f32, -1.0f32, 1.5f32];
+    let sim32: Array[f32] = [-2.5f32, 1.0f32, 2.5f32, 0.0f32];
+    let scales32: Array[f32] = [
+      -1.0f32 * 0.0f32,
+      -1.0f32 * 0.0f32,
+      -1.0f32 * 0.0f32,
+      1.0f32 / 0.0f32,
+    ];
+    let mut zq32: Array[complex.Complex64] = Array.new(
+      n,
+      complex.Complex64 { re: 0.0f32, im: 0.0f32 },
+    );
+    let mut rs32: Array[complex.Complex64] = Array.new(
+      n,
+      complex.Complex64 { re: 0.0f32, im: 0.0f32 },
+    );
+    let mut i = 0;
+    while i < n {
+      zq32[i] = complex.Complex64 { re: sre32[i], im: sim32[i] };
+      i += 1;
+    }
+    let zq32v = zq32[0..n];
+    let rs32v = rs32[0..n];
+    let mut qi = 0;
+    while qi < n {
+      let oneIn = zq32v[qi..qi + 1];
+      let oneOut = rs32v[qi..qi + 1];
+      match cmath.realScaleIntoC64(oneOut, oneIn, scales32[qi]) {
+        Ok(_) => {},
+        Err(_) => s.isTrue("realScaleIntoC64 row ${qi} ran", false),
+      }
+      qi += 1;
+    }
+    s.isTrue(
+      "realScaleC64 -0 answers (-0, +0)",
+      isNegZero32(rs32[0].re) && isPosZero32(rs32[0].im),
+    );
+    s.isTrue(
+      "realScaleC64 -0 answers (-0, -0)",
+      isNegZero32(rs32[1].re) && isNegZero32(rs32[1].im),
+    );
+    s.isTrue(
+      "realScaleC64 -0 answers (+0, -0)",
+      isPosZero32(rs32[2].re) && isNegZero32(rs32[2].im),
+    );
+    s.isTrue("realScaleC64 inf lifts the 1.5 real", rs32[3].re == 1.0f32 / 0.0f32);
+    s.isTrue("realScaleC64 inf poisons the 0 imaginary", rs32[3].im != rs32[3].im);
+  }
+
+  // ------------------------------------- the mac's accumulate rows (n=5) --
+  // acc[i] + a[i] * b[i], the scalar arm's own expression order.
+  {
+    let n = 5;
+    let are: Array[f64] = [1.5, 1.0 / 0.0, 1.0 / 0.0, 1.7976931348623157e308, 0.0];
+    let aim: Array[f64] = [-2.5, 0.0, 0.0, 1.7976931348623157e308, 0.0];
+    let bre: Array[f64] = [3.0, 2.0, 0.0, 1.0, 0.0];
+    let bim: Array[f64] = [4.0, 1.0, 1.0 / 0.0, 0.0, 0.0];
+    let acre: Array[f64] = [1.0, 1.0 / 0.0, 1.0 / 0.0, 1.7976931348623157e308, 0.0];
+    let acim: Array[f64] = [1.0, 0.0, 0.0, 0.0, -1.0 * 0.0];
+    let mut za: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let mut zb: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let mut zacc: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let mut i = 0;
+    while i < n {
+      za[i] = complex.Complex128 { re: are[i], im: aim[i] };
+      zb[i] = complex.Complex128 { re: bre[i], im: bim[i] };
+      zacc[i] = complex.Complex128 { re: acre[i], im: acim[i] };
+      i += 1;
+    }
+    let zav = za[0..n];
+    let zbv = zb[0..n];
+    let accv = zacc[0..n];
+    // The seed's own copy: the kernel writes the accumulator in place, so
+    // the reference spell needs the values from before the call.
+    let mut seed: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    i = 0;
+    while i < n {
+      seed[i] = zacc[i];
+      i += 1;
+    }
+    match cmath.macIntoC128(accv, zav, zbv) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("macIntoC128 ran", false),
+    }
+    let mut allParity = true;
+    i = 0;
+    while i < n {
+      let want = seed[i] + za[i] * zb[i];
+      let wr = if want.re != want.re && zacc[i].re != zacc[i].re {
+        true
+      } else {
+        want.re.toBits() == zacc[i].re.toBits()
+      };
+      let wi = if want.im != want.im && zacc[i].im != zacc[i].im {
+        true
+      } else {
+        want.im.toBits() == zacc[i].im.toBits()
+      };
+      if !wr || !wi {
+        allParity = false;
+      }
+      i += 1;
+    }
+    s.isTrue("macIntoC128 every row answers the scalar expression's own bits", allParity);
+    s.isTrue("mac adds the product onto the seed", zacc[0].re == 15.5 && zacc[0].im == -0.5);
+    s.isTrue("mac an infinite accumulator rides", zacc[1].re == 1.0 / 0.0);
+    s.isTrue("mac inf + a NaN product is NaN", zacc[2].re != zacc[2].re);
+    s.isTrue("mac the max accumulator overflows to inf", zacc[3].re == 1.0 / 0.0);
+    s.isTrue("mac the max product's finite lane rides", zacc[3].im == 1.7976931348623157e308);
+    s.isTrue(
+      "mac the zero product carries the accumulator's -0 law",
+      isPosZero64(zacc[4].re) && isPosZero64(zacc[4].im),
+    );
+  }
+
+  println(s.report());
+  s.exitCode()
+}

@@ -1,0 +1,656 @@
+// title: kernels — the special-payload laws over the accelerated arms
+//
+// The elementwise SIMD arms and their scalar twins answer the same BITS
+// for the payloads no seeded pattern ever reaches: quiet and payload NaNs,
+// the signed zeros, the infinities, the denormals and the finite extremes.
+// Each kernel's answer is held bit for bit to the naive scalar spelling of
+// the same expression over a payload table tiled across an odd size (the
+// lane walk's body plus its tail both ride), and the IEEE row laws are
+// pinned exactly: x/0 answers the signed infinity, 0/0 the NaN, the
+// product of zeros carries the XOR sign, a NaN keeps its payload through
+// the folds, min(+0, -0) answers -0 and max answers +0, and the i32 lanes
+// wrap at every extreme the scalar arithmetic wraps at. Expectations live
+// in code, never in a comment header.
+
+import "kernels/intvector";
+import "kernels/ops";
+import "kernels/vector";
+import "kernels/vectorf32";
+import "std/test";
+
+// ------------------------------------------------------- the bit helpers --
+
+fn sameBits(a: f64, b: f64) -> bool {
+  a.toBits() == b.toBits()
+}
+
+fn sameBits32(a: f32, b: f32) -> bool {
+  a.toBits() == b.toBits()
+}
+
+// The payload NaN: the canonical quiet NaN plus one mantissa bit. Its
+// survival through a kernel is the payload-preservation law — a canonical
+// NaN here would silently lose the payload.
+fn nanPayload() -> f64 {
+  f64.fromBits(9221120237041090561i64)
+}
+
+fn isNan64(v: f64) -> bool {
+  v != v
+}
+
+fn isNan32(v: f32) -> bool {
+  v != v
+}
+
+fn isPosZero64(v: f64) -> bool {
+  v == 0.0 && 1.0 / v > 0.0
+}
+
+fn isNegZero64(v: f64) -> bool {
+  v == 0.0 && 1.0 / v < 0.0
+}
+
+fn isPosZero32(v: f32) -> bool {
+  v == 0.0 && 1.0 / v > 0.0
+}
+
+fn isNegZero32(v: f32) -> bool {
+  v == 0.0 && 1.0 / v < 0.0
+}
+
+// --------------------------------------------- the f64 payload table (9) --
+// Row laws, read pairwise (a[i], b[i]):
+//  0 (NaN, 1): arithmetic answers NaN, never a number.
+//  1 (payload NaN, -1): the payload NaN survives the lane whole.
+//  2 (inf, inf): add inf, sub NaN, mul inf, div NaN.
+//  3 (-inf, -inf): add -inf, sub inf, mul inf, div NaN.
+//  4 (+0, -0): add +0, sub +0, mul -0, div NaN.
+//  5 (-0, +0): add +0, sub -0, mul -0, div -inf.
+//  6 (min denormal, 2): the denormal product is exact.
+//  7 (-min denormal, -2): the signs cancel exactly.
+//  8 (max finite, max finite): add overflows to +inf, mul to +inf.
+fn tableA() -> Array[f64] {
+  [
+    0.0 / 0.0,
+    nanPayload(),
+    1.0 / 0.0,
+    -1.0 / 0.0,
+    0.0,
+    -1.0 * 0.0,
+    5.0e-324,
+    -1.0 * 5.0e-324,
+    1.7976931348623157e308,
+  ]
+}
+
+fn tableB() -> Array[f64] {
+  [1.0, -1.0, 1.0 / 0.0, -1.0 / 0.0, -1.0 * 0.0, 0.0, 2.0, -2.0, 1.7976931348623157e308]
+}
+
+// Tile the 9-row table across n cells (n rides the lane body and a tail).
+fn tiled64(n: i32, which: i32) -> Array[f64] {
+  let src = if which == 0 { tableA() } else { tableB() };
+  let mut out: Array[f64] = Array.new(n, 0.0);
+  let mut i = 0;
+  while i < n {
+    out[i] = src[i % 9];
+    i += 1;
+  }
+  out
+}
+
+// ------------------------------------------------- the naive references --
+
+fn naiveBin(a: Array[f64], b: Array[f64], which: i32) -> Array[f64] {
+  let mut out: Array[f64] = Array.new();
+  for i in 0..a.len() {
+    let v = if which == 0 {
+      a[i] + b[i]
+    } else if which == 1 {
+      a[i] - b[i]
+    } else if which == 2 {
+      a[i] * b[i]
+    } else {
+      a[i] / b[i]
+    };
+    out.push(v);
+  }
+  out
+}
+
+fn naiveScalar(a: Array[f64], s: f64, which: i32) -> Array[f64] {
+  let mut out: Array[f64] = Array.new();
+  for i in 0..a.len() {
+    let v = if which == 0 {
+      a[i] + s
+    } else if which == 1 {
+      a[i] - s
+    } else if which == 2 {
+      a[i] * s
+    } else {
+      a[i] / s
+    };
+    out.push(v);
+  }
+  out
+}
+
+fn naiveAxpy(alpha: f64, x: Array[f64], y: Array[f64]) -> Array[f64] {
+  let mut out: Array[f64] = Array.new();
+  for i in 0..x.len() {
+    out.push(alpha * x[i] + y[i]);
+  }
+  out
+}
+
+// The scalar arm's own fold order, spelled directly.
+fn naiveFold(a: Array[f64], wantMax: bool) -> f64 {
+  let mut cur = a[0];
+  let mut i = 1;
+  while i < a.len() {
+    if wantMax {
+      cur = cur.max(a[i]);
+    } else {
+      cur = cur.min(a[i]);
+    }
+    i += 1;
+  }
+  cur
+}
+
+// Cells bit-equal, one finding per array.
+fn cellsBitEq(mut s: test.Suite, label: string, want: Array[f64], got: Array[f64]) {
+  if want.len() != got.len() {
+    s.eq("${label}: len", want.len(), got.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..want.len() {
+    if !sameBits(want[i], got[i]) {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+fn runInto(mut s: test.Suite, label: string, r: Result[unit, vector.KerErr]) {
+  match r {
+    Ok(_) => {},
+    Err(e) => s.isTrue("${label}: refused (${vector.errMsg(e)})", false),
+  }
+}
+
+fn runInto32(mut s: test.Suite, label: string, r: Result[unit, vector.KerErr]) {
+  match r {
+    Ok(_) => {},
+    Err(e) => s.isTrue("${label}: refused (${vector.errMsg(e)})", false),
+  }
+}
+
+// ------------------------------------------------------------- the pins --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // --------------------- f64: every accelerated elementwise arm, n=7, 33 --
+  // The odd sizes ride the F64x2 body plus a 1- and a 5-cell tail; the
+  // payload table tiles across both. The answer is the naive spelling's
+  // own bits — the SIMD arm may not so much as canonicalize a NaN.
+  for n in [7, 33] {
+    let a = tiled64(n, 0);
+    let b = tiled64(n, 1);
+    let mut o: Array[f64] = Array.new(n, 0.0);
+    runInto(s, "addInto ${n}", vector.addInto(o, a, b));
+    cellsBitEq(s, "addInto ${n} payload bits", naiveBin(a, b, 0), o);
+    runInto(s, "subInto ${n}", vector.subInto(o, a, b));
+    cellsBitEq(s, "subInto ${n} payload bits", naiveBin(a, b, 1), o);
+    runInto(s, "mulInto ${n}", vector.mulInto(o, a, b));
+    cellsBitEq(s, "mulInto ${n} payload bits", naiveBin(a, b, 2), o);
+    runInto(s, "divInto ${n}", vector.divInto(o, a, b));
+    cellsBitEq(s, "divInto ${n} payload bits", naiveBin(a, b, 3), o);
+    runInto(s, "scaleInto ${n}", vector.scaleInto(o, a, -2.5));
+    cellsBitEq(s, "scaleInto ${n} payload bits", naiveScalar(a, -2.5, 2), o);
+    runInto(s, "axpyInto ${n}", vector.axpyInto(o, 2.0, a, b));
+    cellsBitEq(s, "axpyInto ${n} payload bits", naiveAxpy(2.0, a, b), o);
+    runInto(s, "addScalarInto ${n}", vector.addScalarInto(o, a, 1.0 / 0.0));
+    cellsBitEq(s, "addScalarInto ${n} payload bits", naiveScalar(a, 1.0 / 0.0, 0), o);
+    runInto(s, "subScalarInto ${n}", vector.subScalarInto(o, a, -1.0 * 0.0));
+    cellsBitEq(s, "subScalarInto ${n} payload bits", naiveScalar(a, -1.0 * 0.0, 1), o);
+    runInto(s, "mulScalarInto ${n}", vector.mulScalarInto(o, a, -1.0 * 0.0));
+    cellsBitEq(s, "mulScalarInto ${n} payload bits", naiveScalar(a, -1.0 * 0.0, 2), o);
+    runInto(s, "divScalarInto ${n}", vector.divScalarInto(o, a, 0.0));
+    cellsBitEq(s, "divScalarInto ${n} payload bits", naiveScalar(a, 0.0, 3), o);
+    runInto(s, "copyInto ${n}", vector.copyInto(o, a));
+    cellsBitEq(s, "copyInto ${n} payload bits", a, o);
+    vector.fillInto(o, nanPayload());
+    let mut allPayload = true;
+    let mut i = 0;
+    while i < n {
+      if o[i].toBits() != nanPayload().toBits() {
+        allPayload = false;
+      }
+      i += 1;
+    }
+    s.isTrue("fillInto ${n} carries the payload NaN whole", allPayload);
+  }
+
+  // ------------------------- f64: the exact IEEE row laws at one period --
+  // One full table period at n=9, each deterministic row pinned to its
+  // spelled value or bit pattern; the NaN rows pin NaN-ness (the payload
+  // the hardware answers for an arithmetic NaN is the engine's choice, the
+  // NaN itself is not).
+  {
+    let n = 9;
+    let a = tableA();
+    let b = tableB();
+    let mut o: Array[f64] = Array.new(n, 0.0);
+    runInto(s, "row laws add", vector.addInto(o, a, b));
+    s.isTrue("add (NaN, 1) is NaN", isNan64(o[0]));
+    s.isTrue("add (payload NaN, -1) keeps the payload", o[1].toBits() == nanPayload().toBits());
+    s.isTrue("add (inf, inf) is +inf", sameBits(o[2], 1.0 / 0.0));
+    s.isTrue("add (-inf, -inf) is -inf", sameBits(o[3], -1.0 / 0.0));
+    s.isTrue("add (+0, -0) is +0", isPosZero64(o[4]));
+    s.isTrue("add (-0, +0) is +0", isPosZero64(o[5]));
+    s.isTrue("add (denorm, 2) rounds to 2.0 whole", o[6] == 2.0);
+    s.isTrue("add (-denorm, -2) rounds to -2.0 whole", sameBits(o[7], -2.0));
+    s.isTrue("add (max, max) overflows to +inf", sameBits(o[8], 1.0 / 0.0));
+
+    runInto(s, "row laws sub", vector.subInto(o, a, b));
+    s.isTrue("sub (inf, inf) is NaN", isNan64(o[2]));
+    s.isTrue("sub (-inf, -inf) is NaN", isNan64(o[3]));
+    s.isTrue("sub (+0, -0) is +0", isPosZero64(o[4]));
+    s.isTrue("sub (-0, +0) is -0", isNegZero64(o[5]));
+    s.isTrue("sub (denorm, 2) is exact", sameBits(o[6], -2.0));
+    s.isTrue("sub (max, max) is +0", isPosZero64(o[8]));
+
+    runInto(s, "row laws mul", vector.mulInto(o, a, b));
+    s.isTrue("mul (payload NaN, -1) keeps the payload", o[1].toBits() == nanPayload().toBits());
+    s.isTrue("mul (inf, inf) is +inf", sameBits(o[2], 1.0 / 0.0));
+    s.isTrue("mul (+0, -0) is -0", isNegZero64(o[4]));
+    s.isTrue("mul (-0, +0) is -0", isNegZero64(o[5]));
+    s.isTrue("mul (denorm, 2) is exact", sameBits(o[6], 1.0e-323));
+    s.isTrue("mul (-denorm, -2) is exact", sameBits(o[7], 1.0e-323));
+    s.isTrue("mul (max, max) overflows to +inf", sameBits(o[8], 1.0 / 0.0));
+
+    runInto(s, "row laws div", vector.divInto(o, a, b));
+    s.isTrue("div (NaN, 1) is NaN", isNan64(o[0]));
+    s.isTrue("div (payload NaN, -1) keeps the payload", o[1].toBits() == nanPayload().toBits());
+    s.isTrue("div (inf, inf) is NaN", isNan64(o[2]));
+    s.isTrue("div (+0, -0) is NaN", isNan64(o[4]));
+    s.isTrue("div (-0, +0) is NaN", isNan64(o[5]));
+    s.isTrue("div (denorm, 2) rounds to the even zero", isPosZero64(o[6]));
+    s.isTrue("div (max, max) is 1", o[8] == 1.0);
+
+    runInto(s, "row laws mulScalar", vector.mulScalarInto(o, a, -1.0 * 0.0));
+    s.isTrue("mulScalar x * -0 flips the sign", isNegZero64(o[6]));
+    s.isTrue("mulScalar -denorm * -0 is +0", isPosZero64(o[7]));
+    s.isTrue("mulScalar inf * -0 is NaN", isNan64(o[2]));
+
+    runInto(s, "row laws divScalar", vector.divScalarInto(o, a, 0.0));
+    s.isTrue("divScalar (NaN)/0 is NaN", isNan64(o[0]));
+    s.isTrue("divScalar inf / 0 is +inf", sameBits(o[2], 1.0 / 0.0));
+    s.isTrue("divScalar -inf / 0 is -inf", sameBits(o[3], -1.0 / 0.0));
+    s.isTrue("divScalar +0 / 0 is NaN", isNan64(o[4]));
+    s.isTrue("divScalar -0 / 0 is NaN", isNan64(o[5]));
+    s.isTrue("divScalar denorm / 0 is +inf", sameBits(o[6], 1.0 / 0.0));
+
+    runInto(s, "row laws divScalar inf", vector.divScalarInto(o, a, 1.0 / 0.0));
+    s.isTrue("divScalar -inf / inf is NaN", isNan64(o[3]));
+    s.isTrue("divScalar denorm / inf is +0", isPosZero64(o[6]));
+  }
+
+  // --------------------------- f64: the min/max fold's payload selection --
+  {
+    let withNan: Array[f64] = [1.0, nanPayload(), 2.0, 3.0, 0.5];
+    match vector.min(withNan) {
+      Some(m) => {
+        s.isTrue("min over a NaN answers NaN", isNan64(m));
+        s.isTrue("min fold keeps the payload NaN's bits", sameBits(m, naiveFold(withNan, false)));
+      },
+      None => s.isTrue("min over a NaN answered Some", false),
+    }
+    match vector.max(withNan) {
+      Some(m) => {
+        s.isTrue("max over a NaN answers NaN", isNan64(m));
+        s.isTrue("max fold keeps the payload NaN's bits", sameBits(m, naiveFold(withNan, true)));
+      },
+      None => s.isTrue("max over a NaN answered Some", false),
+    }
+    let zeros: Array[f64] = [0.0, -1.0 * 0.0, 0.0];
+    match vector.min(zeros) {
+      Some(m) => s.isTrue("min(+0, -0) answers -0", isNegZero64(m)),
+      None => s.isTrue("min over zeros answered Some", false),
+    }
+    match vector.max(zeros) {
+      Some(m) => s.isTrue("max(+0, -0) answers +0", isPosZero64(m)),
+      None => s.isTrue("max over zeros answered Some", false),
+    }
+    let dens: Array[f64] = [2.2250738585072014e-308, 5.0e-324, 2.2250738585072014e-308];
+    match vector.min(dens) {
+      Some(m) => s.isTrue("min over denormals answers the min denormal", sameBits(m, 5.0e-324)),
+      None => s.isTrue("min over denormals answered Some", false),
+    }
+    let negDens: Array[f64] = [-5.0e-324, -2.2250738585072014e-308, -1.0];
+    match vector.max(negDens) {
+      Some(m) => s.isTrue("max over negative denormals answers -min-denormal", sameBits(m, -1.0 * 5.0e-324)),
+      None => s.isTrue("max over negative denormals answered Some", false),
+    }
+    let tail: Array[f64] = [3.0, 1.0, 2.0, 5.0, nanPayload()];
+    match vector.min(tail) {
+      Some(m) => s.isTrue("min with the NaN in the tail lane keeps the bits", sameBits(m, naiveFold(tail, false))),
+      None => s.isTrue("min tail NaN answered Some", false),
+    }
+    s.eq("countEq(+0, -0 cells, 0.0) counts both zeros", 3, vector.countEq(zeros, 0.0));
+    s.eq("countEq(-0 target) counts both zeros too", 3, vector.countEq(zeros, -1.0 * 0.0));
+    s.eq(
+      "countEq with the payload NaN target never counts",
+      0,
+      vector.countEq(withNan, nanPayload()),
+    );
+  }
+
+  // -------------------------------------------- f32: the same law at f32 --
+  // The F32x4 walk's body plus its 3-cell tail at n=7; the payload NaN is
+  // the canonical f32 quiet NaN plus one mantissa bit.
+  {
+    let nanP32 = f32.fromBits(2143289345);
+    let a32: Array[f32] = [
+      0.0f32 / 0.0f32,
+      nanP32,
+      1.0f32 / 0.0f32,
+      -1.0f32 / 0.0f32,
+      0.0f32,
+      -1.0f32 * 0.0f32,
+      f32.fromBits(1),
+    ];
+    let b32: Array[f32] = [
+      1.0f32,
+      -1.0f32,
+      1.0f32 / 0.0f32,
+      -1.0f32 / 0.0f32,
+      -1.0f32 * 0.0f32,
+      0.0f32,
+      2.0f32,
+    ];
+    let n32 = 7;
+    let mut o32: Array[f32] = Array.new(n32, 0.0f32);
+    let mut naive32: Array[f32] = Array.new();
+    for i in 0..n32 {
+      naive32.push(a32[i] + b32[i]);
+    }
+    runInto32(s, "f32 addInto", vectorf32.addInto(o32, a32, b32));
+    cellsBitEq32(s, "f32 addInto payload bits", naive32, o32);
+    let mut naiveMul: Array[f32] = Array.new();
+    for i in 0..n32 {
+      naiveMul.push(a32[i] * b32[i]);
+    }
+    runInto32(s, "f32 mulInto", vectorf32.mulInto(o32, a32, b32));
+    cellsBitEq32(s, "f32 mulInto payload bits", naiveMul, o32);
+    let mut naiveDiv: Array[f32] = Array.new();
+    for i in 0..n32 {
+      naiveDiv.push(a32[i] / b32[i]);
+    }
+    runInto32(s, "f32 divInto", vectorf32.divInto(o32, a32, b32));
+    cellsBitEq32(s, "f32 divInto payload bits", naiveDiv, o32);
+    let mut naiveAx32: Array[f32] = Array.new();
+    for i in 0..n32 {
+      naiveAx32.push(2.0f32 * a32[i] + b32[i]);
+    }
+    runInto32(s, "f32 axpyInto", vectorf32.axpyInto(o32, 2.0f32, a32, b32));
+    cellsBitEq32(s, "f32 axpyInto payload bits", naiveAx32, o32);
+    let mut naiveScale: Array[f32] = Array.new();
+    for i in 0..n32 {
+      naiveScale.push(a32[i] * -1.0f32 * 0.0f32);
+    }
+    runInto32(s, "f32 scaleInto", vectorf32.scaleInto(o32, a32, -1.0f32 * 0.0f32));
+    cellsBitEq32(s, "f32 scaleInto payload bits", naiveScale, o32);
+    runInto32(s, "f32 copyInto", vectorf32.copyInto(o32, a32));
+    let mut copyOk = true;
+    for i in 0..n32 {
+      if !sameBits32(a32[i], o32[i]) {
+        copyOk = false;
+      }
+    }
+    s.isTrue("f32 copyInto carries every payload bit whole", copyOk);
+
+    // The exact f32 row laws: the zero and infinity signs, the payload
+    // survival, the denormal product.
+    runInto32(s, "f32 row laws add", vectorf32.addInto(o32, a32, b32));
+    s.isTrue("f32 add (+0, -0) is +0", isPosZero32(o32[4]));
+    s.isTrue("f32 add (inf, inf) is +inf", o32[2].toBits() == 2139095040);
+    s.isTrue("f32 add (payload NaN, -1) keeps the payload", o32[1].toBits() == 2143289345);
+    runInto32(s, "f32 row laws mul", vectorf32.mulInto(o32, a32, b32));
+    s.isTrue("f32 mul (+0, -0) is -0", isNegZero32(o32[4]));
+    s.isTrue("f32 mul (denorm, 2) is exact", o32[6].toBits() == 2);
+    runInto32(s, "f32 row laws div", vectorf32.divInto(o32, a32, b32));
+    s.isTrue("f32 div (-0, +0) is NaN", isNan32(o32[5]));
+    s.isTrue("f32 div (+0, -0) is NaN", isNan32(o32[4]));
+
+    let zeros32: Array[f32] = [0.0f32, -1.0f32 * 0.0f32, 0.0f32];
+    match vectorf32.min(zeros32) {
+      Some(m) => s.isTrue("f32 min(+0, -0) answers -0", isNegZero32(m)),
+      None => s.isTrue("f32 min over zeros answered Some", false),
+    }
+    match vectorf32.max(zeros32) {
+      Some(m) => s.isTrue("f32 max(+0, -0) answers +0", isPosZero32(m)),
+      None => s.isTrue("f32 max over zeros answered Some", false),
+    }
+    let nanArr32: Array[f32] = [1.0f32, nanP32, 2.0f32, 3.0f32, 4.0f32, 5.0f32, 6.0f32];
+    match vectorf32.min(nanArr32) {
+      Some(m) => {
+        s.isTrue("f32 min over a NaN answers NaN", isNan32(m));
+        let mut cur = nanArr32[0];
+        let mut i = 1;
+        while i < 7 {
+          cur = cur.min(nanArr32[i]);
+          i += 1;
+        }
+        s.isTrue("f32 min fold keeps the payload NaN's bits", sameBits32(m, cur));
+      },
+      None => s.isTrue("f32 min over a NaN answered Some", false),
+    }
+    s.eq("f32 countEq(+0, -0 cells, 0.0) counts both zeros", 3, vectorf32.countEq(zeros32, 0.0f32));
+  }
+
+  // --------------------------------------- i32: the wrap laws at extremes --
+  // Every cell sits at an overflow boundary; the SIMD lane arithmetic must
+  // wrap exactly where the scalar arithmetic wraps.
+  {
+    let maxI = 2147483647;
+    let minI = 0 - 2147483647 - 1;
+    let a: Array[i32] = [maxI, minI, maxI, minI, maxI, minI, 1, 0 - 1, 123456789];
+    let b: Array[i32] = [1, 0 - 1, maxI, minI, 0 - 1, 1, 1, 1, 987654321];
+    let n = 9;
+    let mut o: Array[i32] = Array.new(n, 0);
+    match intvector.addInto(o, a, b) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("i32 addInto ran", false),
+    }
+    s.isTrue("i32 add MAX + 1 wraps to MIN", o[0] == minI);
+    s.isTrue("i32 add MIN - 1 wraps to MAX", o[1] == maxI);
+    s.isTrue("i32 add MAX + MAX wraps to -2", o[2] == -2);
+    s.isTrue("i32 add MIN + MIN wraps to 0", o[3] == 0);
+    let mut naive: Array[i32] = Array.new();
+    for i in 0..n {
+      naive.push(a[i] + b[i]);
+    }
+    let mut ok = true;
+    for i in 0..n {
+      if naive[i] != o[i] {
+        ok = false;
+      }
+    }
+    s.isTrue("i32 addInto wrap bits equal the scalar arithmetic", ok);
+
+    match intvector.subInto(o, a, b) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("i32 subInto ran", false),
+    }
+    s.isTrue("i32 sub MAX - (-1) wraps to MIN", o[4] == minI);
+    s.isTrue("i32 sub MIN - 1 wraps to MAX", o[5] == maxI);
+    s.isTrue("i32 sub MIN - MIN is 0", o[3] == 0);
+
+    match intvector.mulInto(o, a, b) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("i32 mulInto ran", false),
+    }
+    s.isTrue("i32 mul MAX * MAX wraps to 1", o[2] == 1);
+    s.isTrue("i32 mul MIN * MIN wraps to 0", o[3] == 0);
+    s.isTrue("i32 mul MIN * 1 rides", o[5] == minI);
+    s.isTrue("i32 mul MAX * -1 is -MAX", o[4] == 0 - maxI);
+
+    match intvector.mulScalarInto(o, a, 2) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("i32 mulScalarInto ran", false),
+    }
+    s.isTrue("i32 mulScalar MAX * 2 wraps to -2", o[0] == -2);
+    s.isTrue("i32 mulScalar MIN * 2 wraps to 0", o[1] == 0);
+
+    match intvector.addScalarInto(o, a, 1) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("i32 addScalarInto ran", false),
+    }
+    s.isTrue("i32 addScalar MAX + 1 wraps to MIN", o[0] == minI);
+    s.isTrue("i32 addScalar MIN + 1 rides", o[1] == minI + 1);
+
+    s.eq("i32 sum over the extremes accumulates exactly in i64", 123456789 - 3, intvector.sum(a));
+  }
+
+  // ------------------------- the generic ops rows over the same payloads --
+  // ops' own SIMD arms are separate spellings from vector's; the payload
+  // law rides them too, through the dtype-generic Instantiations.
+  {
+    let n = 7;
+    let a = tiled64(n, 0);
+    let b = tiled64(n, 1);
+    // The naive answers ride before any view takes the arrays (one root
+    // view per binding); the compares read the cells through the views.
+    let naiveAdd = naiveBin(a, b, 0);
+    let naiveMul = naiveBin(a, b, 2);
+    let naiveDiv = naiveBin(a, b, 3);
+    let naiveAx = naiveAxpy(-1.0 * 0.0, a, b);
+    let naiveMs = naiveScalar(a, -1.0 * 0.0, 2);
+    let av = a[0..n];
+    let bv = b[0..n];
+    let mut o: Array[f64] = Array.new(n, 0.0);
+    let ov = o[0..n];
+    match ops.addInto[f64](ov, av, bv) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("ops addInto[f64] ran", false),
+    }
+    let mut ok = true;
+    for i in 0..n {
+      if ov[i].toBits() != naiveAdd[i].toBits() {
+        ok = false;
+      }
+    }
+    s.isTrue("ops addInto[f64] payload bits", ok);
+    match ops.mulInto[f64](ov, av, bv) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("ops mulInto[f64] ran", false),
+    }
+    ok = true;
+    for i in 0..n {
+      if ov[i].toBits() != naiveMul[i].toBits() {
+        ok = false;
+      }
+    }
+    s.isTrue("ops mulInto[f64] payload bits", ok);
+    match ops.divInto[f64](ov, av, bv) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("ops divInto[f64] ran", false),
+    }
+    ok = true;
+    for i in 0..n {
+      if ov[i].toBits() != naiveDiv[i].toBits() {
+        ok = false;
+      }
+    }
+    s.isTrue("ops divInto[f64] payload bits", ok);
+    match ops.axpyInto[f64](ov, -1.0 * 0.0, av, bv) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("ops axpyInto[f64] ran", false),
+    }
+    ok = true;
+    for i in 0..n {
+      if ov[i].toBits() != naiveAx[i].toBits() {
+        ok = false;
+      }
+    }
+    s.isTrue("ops axpyInto[f64] payload bits", ok);
+    match ops.mulScalarInto[f64](ov, av, -1.0 * 0.0) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("ops mulScalarInto[f64] ran", false),
+    }
+    ok = true;
+    for i in 0..n {
+      if ov[i].toBits() != naiveMs[i].toBits() {
+        ok = false;
+      }
+    }
+    s.isTrue("ops mulScalarInto[f64] payload bits", ok);
+
+    let a32all: Array[f32] = [
+      0.0f32 / 0.0f32,
+      f32.fromBits(2143289345),
+      1.0f32 / 0.0f32,
+      -1.0f32 / 0.0f32,
+      0.0f32,
+      -1.0f32 * 0.0f32,
+      f32.fromBits(1),
+    ];
+    let b32all: Array[f32] = [
+      1.0f32,
+      -1.0f32,
+      1.0f32 / 0.0f32,
+      -1.0f32 / 0.0f32,
+      -1.0f32 * 0.0f32,
+      0.0f32,
+      2.0f32,
+    ];
+    let mut naiveAdd32: Array[f32] = Array.new();
+    for i in 0..7 {
+      naiveAdd32.push(a32all[i] + b32all[i]);
+    }
+    let a32v = a32all[0..7];
+    let b32v = b32all[0..7];
+    let mut o32: Array[f32] = Array.new(7, 0.0f32);
+    let o32v = o32[0..7];
+    match ops.addInto[f32](o32v, a32v, b32v) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("ops addInto[f32] ran", false),
+    }
+    ok = true;
+    for i in 0..7 {
+      if o32v[i].toBits() != naiveAdd32[i].toBits() {
+        ok = false;
+      }
+    }
+    s.isTrue("ops addInto[f32] payload bits", ok);
+    match ops.divInto[f32](o32v, a32v, b32v) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("ops divInto[f32] ran", false),
+    }
+    s.isTrue("ops divInto[f32] (+0, -0) is NaN", isNan32(o32[4]));
+    s.isTrue("ops divInto[f32] (-0, +0) is NaN", isNan32(o32[5]));
+  }
+
+  println(s.report());
+  s.exitCode()
+}
+
+// The f32 cells bit-equal helper (array types differ from the f64 walker).
+fn cellsBitEq32(mut s: test.Suite, label: string, want: Array[f32], got: Array[f32]) {
+  if want.len() != got.len() {
+    s.eq("${label}: len", want.len(), got.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..want.len() {
+    if !sameBits32(want[i], got[i]) {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}

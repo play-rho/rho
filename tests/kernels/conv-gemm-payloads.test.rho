@@ -1,0 +1,539 @@
+// title: kernels — the convolution and matmul lanes' special-payload laws
+//
+// The conv and gemm SIMD arms answer their naive scalar references' own
+// BITS for the payloads no seeded pattern reaches: a NaN cell in the
+// input, a kernel tap or an accumulator seat poisons exactly the cells it
+// reaches, an inf times a zero poisons the cell's sum, the signed zeros
+// ride the rim law, and the finite cells stay exact — over odd and even
+// shapes whose lane bodies and tails both ride. Every cell is held to the
+// in-suite scalar spelling beside the hand values. Expectations live in
+// code, never in a comment header.
+
+import "kernels/conv";
+import "kernels/gemm";
+import "kernels/matmul";
+import "std/test";
+
+fn isNan64(v: f64) -> bool {
+  v != v
+}
+
+fn isNan32(v: f32) -> bool {
+  v != v
+}
+
+fn nanPayload() -> f64 {
+  f64.fromBits(9221120237041090561i64)
+}
+
+// Cells bit-equal with the NaN law: both NaN passes (the payload the
+// arithmetic answers is the engine's own), one NaN alone fails.
+fn cellsBitEq64(mut s: test.Suite, label: string, want: Array[f64], got: Array[f64]) {
+  if want.len() != got.len() {
+    s.eq("${label}: len", want.len(), got.len());
+    return;
+  }
+  let mut ok = true;
+  let mut i = 0;
+  while i < want.len() {
+    let w = want[i];
+    let g = got[i];
+    if w != w && g != g {
+      i += 1;
+      continue;
+    }
+    if w.toBits() != g.toBits() {
+      ok = false;
+    }
+    i += 1;
+  }
+  s.isTrue(label, ok);
+}
+
+fn cellsBitEq32(mut s: test.Suite, label: string, want: Array[f32], got: Array[f32]) {
+  if want.len() != got.len() {
+    s.eq("${label}: len", want.len(), got.len());
+    return;
+  }
+  let mut ok = true;
+  let mut i = 0;
+  while i < want.len() {
+    let w = want[i];
+    let g = got[i];
+    if w != w && g != g {
+      i += 1;
+      continue;
+    }
+    if w.toBits() != g.toBits() {
+      ok = false;
+    }
+    i += 1;
+  }
+  s.isTrue(label, ok);
+}
+
+// The naive valid convolution, taps in ascending order.
+fn naiveValidF32(
+  input: Array[f32],
+  inRows: i32,
+  inCols: i32,
+  kernel: Array[f32],
+  k: i32,
+) -> Array[f32] {
+  let outRows = inRows - k + 1;
+  let outCols = inCols - k + 1;
+  let mut out: Array[f32] = Array.new(outRows * outCols, 0.0f32);
+  for r in 0..outRows {
+    for c in 0..outCols {
+      let mut acc = 0.0f32;
+      for kr in 0..k {
+        for kc in 0..k {
+          acc = acc + input[(r + kr) * inCols + (c + kc)] * kernel[kr * k + kc];
+        }
+      }
+      out[r * outCols + c] = acc;
+    }
+  }
+  out
+}
+
+// The naive same convolution, the rim cells zero-padded.
+fn naiveSameF32(
+  input: Array[f32],
+  inRows: i32,
+  inCols: i32,
+  kernel: Array[f32],
+  k: i32,
+) -> Array[f32] {
+  let mut out: Array[f32] = Array.new(inRows * inCols, 0.0f32);
+  let half = k / 2;
+  for r in 0..inRows {
+    for c in 0..inCols {
+      let mut acc = 0.0f32;
+      for kr in 0..k {
+        for kc in 0..k {
+          let ir = r + kr - half;
+          let ic = c + kc - half;
+          if ir >= 0 && ir < inRows && ic >= 0 && ic < inCols {
+            acc = acc + input[ir * inCols + ic] * kernel[kr * k + kc];
+          }
+        }
+      }
+      out[r * inCols + c] = acc;
+    }
+  }
+  out
+}
+
+// The naive full FIR in the kernel's own orientation: out[k] sums
+// a[t] * b[k - t] over the in-range taps, ascending.
+fn naiveFir(a: Array[f64], b: Array[f64]) -> Array[f64] {
+  let na = a.len();
+  let nb = b.len();
+  if na == 0 || nb == 0 {
+    return Array.new();
+  }
+  let n = na + nb - 1;
+  let mut out: Array[f64] = Array.new(n, 0.0);
+  let mut k = 0;
+  while k < n {
+    let mut acc = 0.0;
+    let mut t = 0;
+    while t < na {
+      if k - t >= 0 && k - t < nb {
+        acc = acc + a[t] * b[k - t];
+      }
+      t += 1;
+    }
+    out[k] = acc;
+    k += 1;
+  }
+  out
+}
+
+// The naive matmul: out[i * n + j] = the k-ascending dot of A's row i and
+// B's column j.
+fn naiveMatmul(a: Array[f64], b: Array[f64], m: i32, k: i32, n: i32) -> Array[f64] {
+  let mut out: Array[f64] = Array.new(m * n, 0.0);
+  for i in 0..m {
+    for j in 0..n {
+      let mut acc = 0.0;
+      for kk in 0..k {
+        acc = acc + a[i * k + kk] * b[kk * n + j];
+      }
+      out[i * n + j] = acc;
+    }
+  }
+  out
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ------------------ conv2d valid: the payload rows at two shapes (f32) --
+  {
+    // The kernel carries the payloads: a NaN tap poisons every cell it
+    // touches, the inf tap poisons the zero-input cells' products, the
+    // -0 tap keeps the sign law through the rim.
+    let inRows = 7;
+    let inCols = 7;
+    let k = 3;
+    let mut input: Array[f32] = Array.new(inRows * inCols, 1.0f32);
+    let mut i = 0;
+    while i < input.len() {
+      input[i] = if i % 5 == 3 { 0.0f32 } else if i % 7 == 2 { 2.0f32 } else { 1.0f32 };
+      i += 1;
+    }
+    let kernel: Array[f32] = [
+      1.0f32,
+      0.0f32 / 0.0f32,
+      -1.0f32,
+      1.0f32 / 0.0f32,
+      0.5f32,
+      -1.0f32 * 0.0f32,
+      f32.fromBits(1),
+      2.0f32,
+      -2.0f32,
+    ];
+    let outRows = inRows - k + 1;
+    let outCols = inCols - k + 1;
+    let mut out: Array[f32] = Array.new(outRows * outCols, 9.0f32);
+    match conv.conv2dValidIntoF32(out, input, inRows, inCols, kernel, k) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("validInto 7x7 k3 ran", false),
+    }
+    cellsBitEq32(
+      s,
+      "validInto 7x7 k3 payload bits",
+      naiveValidF32(input, inRows, inCols, kernel, k),
+      out,
+    );
+    // Every center cell seats the NaN tap: the whole output is poisoned —
+    // and the naive reference says the same.
+    let mut allNan = true;
+    i = 0;
+    while i < out.len() {
+      if !(out[i] != out[i]) {
+        allNan = false;
+      }
+      i += 1;
+    }
+    s.isTrue("validInto a NaN tap poisons every seat", allNan);
+
+    // The even shape 6x6 k3: the lane body and its tail both ride, the
+    // payload kernel again.
+    let inRows6 = 6;
+    let inCols6 = 6;
+    let mut input6: Array[f32] = Array.new(inRows6 * inCols6, 1.0f32);
+    i = 0;
+    while i < input6.len() {
+      input6[i] = if i % 4 == 1 { 0.0f32 } else { -2.0f32 };
+      i += 1;
+    }
+    let mut out6: Array[f32] = Array.new(16, 9.0f32);
+    match conv.conv2dValidIntoF32(out6, input6, inRows6, inCols6, kernel, k) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("validInto 6x6 k3 ran", false),
+    }
+    cellsBitEq32(
+      s,
+      "validInto 6x6 k3 payload bits",
+      naiveValidF32(input6, inRows6, inCols6, kernel, k),
+      out6,
+    );
+
+    // The singleton kernel k1: every cell is one product, the payload rows
+    // answer unpoisoned.
+    let k1: Array[f32] = [1.0f32 / 0.0f32];
+    let mut outK1: Array[f32] = Array.new(inRows6 * inCols6, 9.0f32);
+    match conv.conv2dValidIntoF32(outK1, input6, inRows6, inCols6, k1, 1) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("validInto 6x6 k1 ran", false),
+    }
+    cellsBitEq32(
+      s,
+      "validInto 6x6 k1 payload bits",
+      naiveValidF32(input6, inRows6, inCols6, k1, 1),
+      outK1,
+    );
+
+    // The NaN rides in the INPUT instead: only the seats over that cell
+    // poison; the rest stay exact.
+    let kernelClean: Array[f32] = [
+      1.0f32,
+      1.0f32,
+      1.0f32,
+      1.0f32,
+      1.0f32,
+      1.0f32,
+      1.0f32,
+      1.0f32,
+      1.0f32,
+    ];
+    let mut inputNan: Array[f32] = Array.new(inRows * inCols, 1.0f32);
+    i = 0;
+    while i < inputNan.len() {
+      inputNan[i] = if i == 24 { 0.0f32 / 0.0f32 } else { 1.0f32 };
+      i += 1;
+    }
+    let mut outNan: Array[f32] = Array.new(outRows * outCols, 9.0f32);
+    match conv.conv2dValidIntoF32(outNan, inputNan, inRows, inCols, kernelClean, k) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("validInto input-NaN ran", false),
+    }
+    cellsBitEq32(
+      s,
+      "validInto input-NaN bits",
+      naiveValidF32(inputNan, inRows, inCols, kernelClean, k),
+      outNan,
+    );
+    s.isTrue("validInto the NaN seat poisons", outNan[8] != outNan[8]);
+    s.isTrue("validInto a far seat stays exact", outNan[0] == 9.0f32);
+    let mut poisoned = 0;
+    i = 0;
+    while i < outNan.len() {
+      if outNan[i] != outNan[i] {
+        poisoned += 1;
+      }
+      i += 1;
+    }
+    s.eq("validInto exactly the seats over the NaN cell poison", 9, poisoned);
+  }
+
+  // ------------------------------------------ conv2d same: the rim law --
+  {
+    let inRows = 7;
+    let inCols = 7;
+    let k = 3;
+    let mut input: Array[f32] = Array.new(inRows * inCols, 1.0f32);
+    let mut i = 0;
+    while i < input.len() {
+      input[i] = if i % 6 == 4 { 0.0f32 } else { 1.5f32 };
+      i += 1;
+    }
+    let kernel: Array[f32] = [
+      0.5f32,
+      1.0f32 / 0.0f32,
+      -0.5f32,
+      0.0f32,
+      2.0f32,
+      0.0f32,
+      -1.0f32 * 0.0f32,
+      1.0f32,
+      0.25f32,
+    ];
+    let mut out: Array[f32] = Array.new(inRows * inCols, 9.0f32);
+    match conv.conv2dSameIntoF32(out, input, inRows, inCols, kernel, k) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("sameInto 7x7 k3 ran", false),
+    }
+    cellsBitEq32(
+      s,
+      "sameInto 7x7 k3 payload bits",
+      naiveSameF32(input, inRows, inCols, kernel, k),
+      out,
+    );
+    // The inf tap's rim skips: the corner seat never multiplies it against
+    // a padded zero (the window reads only in-bounds cells), the interior
+    // seat under it poisons, and the far rim seat accumulates the plain
+    // infinity the product answers.
+    s.isTrue("sameInto the corner seat skips the rim tap exactly", out[0] == 4.875f32);
+    s.isTrue("sameInto the seat under the inf tap accumulates inf", out[7] == 1.0f32 / 0.0f32);
+    s.isTrue(
+      "sameInto the 0*inf seats poison",
+      out[11] != out[11] && out[17] != out[17] && out[35] != out[35],
+    );
+    s.isTrue("sameInto the far rim seat accumulates inf", out[48] == 1.0f32 / 0.0f32);
+  }
+
+  // ---------------------------------------------- the FIR's payload rows --
+  // The FIR's payload pins ride the small shapes, whose every seat walks
+  // the per-cell exact tap range under BOTH builds; the answers are the
+  // naive skip-spelling's own bits, NaN seats and all.
+  {
+    let signal: Array[f64] = [1.0, 0.0, 1.0 / 0.0, -1.0 * 0.0, 0.0 / 0.0];
+    let taps: Array[f64] = [0.5, 1.0, -0.5];
+    let got = conv.convolveF64(signal, taps);
+    let want = naiveFir(signal, taps);
+    cellsBitEq64(s, "convolveF64 payload bits at the small shape", want, got);
+    s.eq("convolveF64 length", 7, got.len());
+    s.isTrue("convolveF64 the lead seat is exact", got[0] == 0.5);
+    s.isTrue(
+      "convolveF64 the inf cell's seats answer inf",
+      got[2] == 1.0 / 0.0 && got[3] == 1.0 / 0.0,
+    );
+    s.isTrue(
+      "convolveF64 the NaN cell's seats poison",
+      got[4] != got[4] && got[5] != got[5] && got[6] != got[6],
+    );
+
+    // The inf-times-zero seat: the inf cell over a zero tap poisons that
+    // seat's whole sum.
+    let zeroTaps: Array[f64] = [0.0, 1.0, -0.5];
+    let gotZero = conv.convolveF64(signal, zeroTaps);
+    cellsBitEq64(s, "convolveF64 zero-tap payload bits", naiveFir(signal, zeroTaps), gotZero);
+    s.isTrue("convolveF64 the inf*0 seat poisons", gotZero[2] != gotZero[2]);
+    s.isTrue("convolveF64 the clean seats stay exact", gotZero[0] == 0.0 && gotZero[1] == 1.0);
+
+    // The -0 law: negative signal cells over zero taps answer +0 (the
+    // product's signs cancel), never -0.
+    let negSignal: Array[f64] = [-1.0, -2.0];
+    let zeroTaps2: Array[f64] = [0.0, 0.0];
+    let gotNeg = conv.convolveF64(negSignal, zeroTaps2);
+    s.isTrue(
+      "convolveF64 -0 over zero answers +0 at the rim",
+      gotNeg[0] == 0.0 && 1.0 / gotNeg[0] > 0.0,
+    );
+    s.isTrue(
+      "convolveF64 -0 over zero answers +0 at the middle",
+      gotNeg[1] == 0.0 && 1.0 / gotNeg[1] > 0.0,
+    );
+    s.isTrue(
+      "convolveF64 -0 over zero answers +0 at the tail",
+      gotNeg[2] == 0.0 && 1.0 / gotNeg[2] > 0.0,
+    );
+  }
+
+  // ------------------------------------------- matmul: the payload rows --
+  {
+    let m = 5;
+    let kk = 6;
+    let n = 7;
+    // A's rows carry the payloads; B alternates a zero column so the
+    // inf*0 products poison the sums the reference names.
+    let mut a: Array[f64] = Array.new(m * kk, 1.0);
+    let mut i = 0;
+    while i < a.len() {
+      let r = i / kk;
+      let c = i % kk;
+      a[i] = if r == 0 && c == 2 {
+        0.0 / 0.0
+      } else if r == 1 && c == 1 {
+        nanPayload()
+      } else if r == 2 && c == 0 {
+        1.0 / 0.0
+      } else if r == 3 && c == 4 {
+        -1.0 * 0.0
+      } else if r == 4 && c == 3 {
+        5.0e-324
+      } else {
+        1.25
+      };
+      i += 1;
+    }
+    let mut b: Array[f64] = Array.new(kk * n, 1.0);
+    i = 0;
+    while i < b.len() {
+      let r = i / n;
+      let c = i % n;
+      b[i] = if c == 5 {
+        0.0
+      } else if r == 0 && c == 0 {
+        -2.0
+      } else if r == 2 && c == 2 {
+        1.0 / 0.0
+      } else {
+        0.5
+      };
+      i += 1;
+    }
+    let mut out: Array[f64] = Array.new(m * n, 9.0);
+    match gemm.matmulInto(out, a, b, m, kk, n) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("matmulInto 5x6x7 ran", false),
+    }
+    cellsBitEq64(s, "matmulInto 5x6x7 payload bits", naiveMatmul(a, b, m, kk, n), out);
+    // The NaN seat's row poisons every output cell of that row and no
+    // other row's.
+    s.isTrue("matmulInto the NaN row poisons its first seat", out[0] != out[0]);
+    s.isTrue("matmulInto the payload NaN keeps NaN-ness", out[7] != out[7]);
+    // The inf row: the zero column's inf*0 poisons that cell, the signed
+    // far column answers -inf, the rest answer +inf.
+    s.isTrue("matmulInto the inf row's zero column poisons", out[19] != out[19]);
+    s.isTrue("matmulInto the inf row's -2 column is -inf", out[14] == -1.0 / 0.0);
+    s.isTrue("matmulInto the inf row's finite column is +inf", out[20] == 1.0 / 0.0);
+
+    // The narrow width with a NaN cell: the lane walk poisons identically.
+    let mut a32: Array[f32] = Array.new(12, 1.0f32);
+    i = 0;
+    while i < 12 {
+      a32[i] = if i == 5 { 0.0f32 / 0.0f32 } else { 1.5f32 };
+      i += 1;
+    }
+    let mut b32: Array[f32] = Array.new(8, 0.5f32);
+    b32[3] = -1.0f32 * 0.0f32;
+    let mut out32: Array[f32] = Array.new(6, 9.0f32);
+    match gemm.matmulIntoF32(out32, a32, b32, 3, 4, 2) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("matmulIntoF32 3x4x2 ran", false),
+    }
+    let mut want32: Array[f32] = Array.new(6, 0.0f32);
+    for r in 0..3 {
+      for c in 0..2 {
+        let mut acc = 0.0f32;
+        for d in 0..4 {
+          acc = acc + a32[r * 4 + d] * b32[d * 2 + c];
+        }
+        want32[r * 2 + c] = acc;
+      }
+    }
+    cellsBitEq32(s, "matmulIntoF32 3x4x2 payload bits", want32, out32);
+    s.isTrue(
+      "matmulIntoF32 the NaN row's seats poison",
+      out32[2] != out32[2] && out32[3] != out32[3],
+    );
+    s.isTrue("matmulIntoF32 the -0 product rides as a zero", out32[1] == 2.25f32);
+    s.isTrue("matmulIntoF32 the clean seat rides", out32[4] == 3.0f32);
+
+    // The windowed generic path: 2x3x2 with a payload row.
+    let gm = 2;
+    let gn = 2;
+    let gk = 3;
+    let mut ga: Array[f64] = [1.0, 0.0 / 0.0, 2.0, 1.0, -1.0, 0.0];
+    let mut gb: Array[f64] = [1.0, 2.0, 1.0, -1.0, 1.0, 0.5];
+    let mut gout: Array[f64] = Array.new(gm * gn, 9.0);
+    let gav = ga[0..6];
+    let gbv = gb[0..6];
+    let goutv = gout[0..4];
+    match matmul.gemmInto[f64](goutv, gav, gbv, gm, gn, gk, gk, gn, gn, 0, 0) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("gemmInto[f64] 2x3x2 ran", false),
+    }
+    let mut wantG: Array[f64] = Array.new(gm * gn, 0.0);
+    for r in 0..gm {
+      for c in 0..gn {
+        let mut acc = 0.0;
+        for d in 0..gk {
+          acc = acc + ga[r * gk + d] * gb[d * gn + c];
+        }
+        wantG[r * gn + c] = acc;
+      }
+    }
+    // The reads go through the output's own view (the binding moved into
+    // it above); plain cell reads observe it.
+    let mut ok = true;
+    let mut gi = 0;
+    while gi < 4 {
+      let w = wantG[gi];
+      let g = goutv[gi];
+      if w != w && g != g {
+        gi += 1;
+        continue;
+      }
+      if w.toBits() != g.toBits() {
+        ok = false;
+      }
+      gi += 1;
+    }
+    s.isTrue("gemmInto[f64] 2x3x2 payload bits", ok);
+    s.isTrue(
+      "gemmInto[f64] the NaN row poisons both columns",
+      gout[0] != gout[0] && gout[1] != gout[1],
+    );
+    s.isTrue("gemmInto[f64] the clean row's zero seat rides", gout[2] == 0.0);
+    s.isTrue("gemmInto[f64] the clean row's sum rides", gout[3] == 3.0);
+  }
+
+  println(s.report());
+  s.exitCode()
+}
