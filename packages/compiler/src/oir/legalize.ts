@@ -40,6 +40,21 @@ export interface LegalizedOirBody {
 /** The repair's diagnostic step counter (gated by RHO_REPAIR_STEPS). */
 let repairSteps = 0;
 
+/**
+ * The repair pass's debug knobs (`RHO_REPAIR_*`), read through a guarded
+ * `globalThis` property: the compiler rides the site's browser bundle,
+ * where no `process` global exists, and the legalizer runs in every
+ * compile — a bare `process.env` read here threw on every page compile and
+ * killed the browser face whole (run 52662106927's site leg red, 43 page
+ * tests, every one "The compiler could not be loaded: process is not
+ * defined"). The same realm law the incremental layer's env reads live by;
+ * a Node host's environment answers unchanged.
+ */
+function repairEnvValue(name: string): string | undefined {
+  const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
+  return proc?.env?.[name];
+}
+
 /** Legalize a converted (and possibly rewritten) body back to the
  * structured MIR. Block arguments become fresh slots; each incoming
  * edge stores its hand-off value into the argument's slot before the
@@ -282,8 +297,8 @@ function repairMoves(
   // the function keeps its (honestly refused) spelling — the repair can
   // shrink the refused set, never grow it.
   const fnName = fnRef.name;
-  if (process.env.RHO_REPAIR_OFF !== undefined) return;
-  const skip = process.env.RHO_REPAIR_SKIP;
+  if (repairEnvValue("RHO_REPAIR_OFF") !== undefined) return;
+  const skip = repairEnvValue("RHO_REPAIR_SKIP");
   if (skip !== undefined && skip.split(",").includes(fnName)) return;
   const heap = new Set<number>(outLocals.filter((l) => l.heap).map((l) => l.index));
   if (heap.size === 0) return;
@@ -457,7 +472,7 @@ function repairMoves(
         }
         const sites = ch.m.get(slot) ?? [];
         if (verify) {
-          if (process.env.RHO_REPAIR_DEBUG !== undefined) {
+          if (repairEnvValue("RHO_REPAIR_DEBUG") !== undefined) {
             console.error(`legalize[${fnName}]: row ${slotName(slot)} still read after its move; body:`);
             dumpBody(body, "body", console.error, (s2) => slotName(s2));
           }
@@ -527,9 +542,9 @@ function repairMoves(
       if (f.stage === "instrs") {
         instrs: while (f.i < f.list.length) {
           const ins = f.list[f.i]!;
-          if (process.env.RHO_REPAIR_STEPS !== undefined) {
+          if (repairEnvValue("RHO_REPAIR_STEPS") !== undefined) {
             repairSteps++;
-            if (repairSteps > Number(process.env.RHO_REPAIR_STEPS)) {
+            if (repairSteps > Number(repairEnvValue("RHO_REPAIR_STEPS"))) {
               throw new Error(`repair step cap hit at ${f.ctx.list === body ? "root" : "child"}[${f.i}] ${ins.k}`);
             }
           }
@@ -1162,7 +1177,7 @@ function repairMoves(
   // Pass 0 — the state model alone: a function with no consumed read pays
   // the walk and nothing else. Pass 1 re-walks with the chain tracking
   // (maps, sites, collision records) only where pass 0 found a collision.
-  const trace = process.env.RHO_REPAIR_TRACE !== undefined;
+  const trace = repairEnvValue("RHO_REPAIR_TRACE") !== undefined;
   walk(body, { m: new Map() }, { m: new Map() }, new Map(), { list: body, parent: undefined, index: -1 }, undefined, undefined);
   if (found) {
     track = true;
