@@ -1,0 +1,421 @@
+{
+  "schema": "rho-taxes-ab/1",
+  "date": "2026-12-30",
+  "machine": "darwin arm64 12 cores 24 GiB",
+  "loadAverageAtStart": 4.21,
+  "baselines": {
+    "compiler": "workspace @play-rho/compiler (this checkout's build; the A/B sides ride one compiler through the internal switches)",
+    "node": "v26.15.0",
+    "wasmtime": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)",
+    "rust": {
+      "present": false
+    }
+  },
+  "method": {
+    "countingBasis": "one timed run = one main() call = the fixed fill + reps passes + one checksum line (the numerics harness's law)",
+    "interleaving": "every state's every arm rides the same rounds in one process, rotated per round; the JS twin rides them too; wasmtime arms rotate across clocked spawns",
+    "exactness": "every arm of a shape — every switch state, both engines — prints the same checksum integer; live objects 0 at exit",
+    "switchStates": {
+      "baseline": {
+        "fieldPathBindOpt": false,
+        "traitLeafInlineOpt": false
+      },
+      "cure1": {
+        "traitLeafInlineOpt": false
+      },
+      "cured": {}
+    },
+    "thirdTaxNote": "the parameter-bounded loop's row rides every state unchanged — its cure (the bounds pass's one-time min-length prelude, the per-element checks renamed under the proved window) is always on and carries no switch here; both of its rows measure the cured shape"
+  },
+  "shapes": {
+    "field-path-readwrite": {
+      "question": "an element access through a struct field path in the loop against the same access through a local binding",
+      "tax": "field-path",
+      "reps": {
+        "v8": 200,
+        "wasmtime": 400
+      },
+      "checksum": "ck=73652246675456",
+      "states": {
+        "baseline": {
+          "v8": {
+            "minMs": {
+              "fieldpath": 53.5334,
+              "local": 2.1206
+            },
+            "ratios": {
+              "tax": 25.2445
+            }
+          },
+          "wasmtime": {
+            "minMs": {
+              "fieldpath": 183.825,
+              "local": 3.509
+            },
+            "ratios": {
+              "tax": 52.3867
+            }
+          }
+        },
+        "cured": {
+          "v8": {
+            "minMs": {
+              "fieldpath": 1.9345,
+              "local": 1.979
+            },
+            "ratios": {
+              "tax": 0.9775
+            }
+          },
+          "wasmtime": {
+            "minMs": {
+              "fieldpath": 3.619,
+              "local": 3.515
+            },
+            "ratios": {
+              "tax": 1.0296
+            }
+          }
+        }
+      },
+      "v8": {
+        "jsMinMs": 8.4051,
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 0.931,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 0.878,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 0.956,
+            "verdict": "healthy"
+          }
+        ]
+      },
+      "wasmtime": {
+        "checksum": "ck=74196633780224",
+        "rounds": [
+          {
+            "ms": {
+              "baseline/fieldpath": 183.824916,
+              "baseline/local": 3.508541,
+              "cure1/fieldpath": 3.549875,
+              "cure1/local": 3.628292,
+              "cured/fieldpath": 3.619,
+              "cured/local": 3.636208
+            },
+            "counted": true
+          },
+          {
+            "ms": {
+              "baseline/local": 3.727625,
+              "cure1/fieldpath": 3.667625,
+              "cure1/local": 3.676958,
+              "cured/fieldpath": 3.669167,
+              "cured/local": 3.514625,
+              "baseline/fieldpath": 184.15825
+            },
+            "counted": true
+          }
+        ]
+      }
+    },
+    "field-path-readonly": {
+      "question": "a read-only access through a field path against a local binding (the accumulation reassigns per pass so the checksum stays reps-independent)",
+      "tax": "field-path",
+      "reps": {
+        "v8": 200,
+        "wasmtime": 400
+      },
+      "checksum": "ck=1201668096",
+      "states": {
+        "baseline": {
+          "v8": {
+            "minMs": {
+              "fieldpath": 23.7536,
+              "local": 7.7388
+            },
+            "ratios": {
+              "tax": 3.0694
+            }
+          },
+          "wasmtime": {
+            "minMs": {
+              "fieldpath": 94.768,
+              "local": 15.549
+            },
+            "ratios": {
+              "tax": 6.0948
+            }
+          }
+        },
+        "cured": {
+          "v8": {
+            "minMs": {
+              "fieldpath": 7.7769,
+              "local": 7.697
+            },
+            "ratios": {
+              "tax": 1.0104
+            }
+          },
+          "wasmtime": {
+            "minMs": {
+              "fieldpath": 15.111,
+              "local": 14.823
+            },
+            "ratios": {
+              "tax": 1.0194
+            }
+          }
+        }
+      },
+      "v8": {
+        "jsMinMs": 29.3196,
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 0.971,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 0.998,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.005,
+            "verdict": "healthy"
+          }
+        ]
+      },
+      "wasmtime": {
+        "checksum": "ck=1201668096",
+        "rounds": [
+          {
+            "ms": {
+              "baseline/fieldpath": 102.71925,
+              "baseline/local": 15.549042,
+              "cure1/fieldpath": 15.273417,
+              "cure1/local": 15.3275,
+              "cured/fieldpath": 15.111375,
+              "cured/local": 15.231792
+            },
+            "counted": true
+          },
+          {
+            "ms": {
+              "baseline/local": 15.616666,
+              "cure1/fieldpath": 15.369166,
+              "cure1/local": 14.6875,
+              "cured/fieldpath": 15.553542,
+              "cured/local": 14.822916,
+              "baseline/fieldpath": 94.767542
+            },
+            "counted": true
+          }
+        ]
+      }
+    },
+    "mono-trait-call": {
+      "question": "a per-element call through a monomorphized trait method with array arguments against direct access, the arrays bound to locals on both sides",
+      "tax": "mono-trait-call",
+      "reps": {
+        "v8": 200,
+        "wasmtime": 400
+      },
+      "checksum": "ck=73652246675456",
+      "states": {
+        "baseline": {
+          "v8": {
+            "minMs": {
+              "trait": 49.8097,
+              "direct": 2.0295
+            },
+            "ratios": {
+              "tax": 24.5428
+            }
+          },
+          "wasmtime": {
+            "minMs": {
+              "trait": 295.192,
+              "direct": 3.744
+            },
+            "ratios": {
+              "tax": 78.844
+            }
+          }
+        },
+        "cured": {
+          "v8": {
+            "minMs": {
+              "trait": 2.0517,
+              "direct": 1.986
+            },
+            "ratios": {
+              "tax": 1.0331
+            }
+          },
+          "wasmtime": {
+            "minMs": {
+              "trait": 3.75,
+              "direct": 3.746
+            },
+            "ratios": {
+              "tax": 1.0011
+            }
+          }
+        }
+      },
+      "v8": {
+        "jsMinMs": 8.327,
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 0.886,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 0.928,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 0.973,
+            "verdict": "healthy"
+          }
+        ]
+      },
+      "wasmtime": {
+        "checksum": "ck=74196633780224",
+        "rounds": [
+          {
+            "ms": {
+              "baseline/trait": 301.615917,
+              "baseline/direct": 3.845292,
+              "cure1/trait": 306.363208,
+              "cure1/direct": 3.747416,
+              "cured/trait": 3.752458,
+              "cured/direct": 3.745667
+            },
+            "counted": true
+          },
+          {
+            "ms": {
+              "baseline/direct": 3.744166,
+              "cure1/trait": 302.866667,
+              "cure1/direct": 3.738916,
+              "cured/trait": 3.75,
+              "cured/direct": 3.757167,
+              "baseline/trait": 295.192458
+            },
+            "counted": true
+          }
+        ]
+      }
+    },
+    "param-bound": {
+      "question": "a loop whose bound is a parameter (the bounds checks stay) against the same loop bounded by y.len() (the elision law's length shape)",
+      "tax": "param-bound",
+      "reps": {
+        "v8": 200,
+        "wasmtime": 400
+      },
+      "checksum": "ck=73652246675456",
+      "states": {
+        "baseline": {
+          "v8": {
+            "minMs": {
+              "param": 2.0257,
+              "len": 1.9707
+            },
+            "ratios": {
+              "tax": 1.0279
+            }
+          },
+          "wasmtime": {
+            "minMs": {
+              "param": 3.688,
+              "len": 3.613
+            },
+            "ratios": {
+              "tax": 1.0208
+            }
+          }
+        },
+        "cured": {
+          "v8": {
+            "minMs": {
+              "param": 2.0292,
+              "len": 2.0103
+            },
+            "ratios": {
+              "tax": 1.0094
+            }
+          },
+          "wasmtime": {
+            "minMs": {
+              "param": 3.693,
+              "len": 3.668
+            },
+            "ratios": {
+              "tax": 1.0068
+            }
+          }
+        }
+      },
+      "v8": {
+        "jsMinMs": 8.39,
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 0.912,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 0.919,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 0.887,
+            "verdict": "healthy"
+          }
+        ]
+      },
+      "wasmtime": {
+        "checksum": "ck=74196633780224",
+        "rounds": [
+          {
+            "ms": {
+              "baseline/param": 3.688083,
+              "baseline/len": 3.612791,
+              "cure1/param": 3.654583,
+              "cure1/len": 3.624,
+              "cured/param": 3.711667,
+              "cured/len": 3.667916
+            },
+            "counted": true
+          },
+          {
+            "ms": {
+              "baseline/len": 3.641208,
+              "cure1/param": 3.682917,
+              "cure1/len": 3.718541,
+              "cured/param": 3.692958,
+              "cured/len": 3.719875,
+              "baseline/param": 3.749209
+            },
+            "counted": true
+          }
+        ]
+      }
+    }
+  },
+  "record": "Cure 2 (the monomorphized trait leaf's flat inline with borrowed array arguments, inline.ts) judged: the baseline state (leaf off) against the shipped state (both cures on) in one load window. The mono-trait-call shape is the cure's row (cure 1 does not touch that loop)."
+}

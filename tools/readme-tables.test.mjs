@@ -61,23 +61,23 @@ const tablesMod = await import(pathToFileURL(TABLES).href);
 const { PACKAGES, renderPackage, spliceBlock, homeOf, cellOf, ratioText } = tablesMod;
 const contract = record.contract;
 
-/** Every README under packages/ (the top-level packages and the
- * rho-libs libraries), as repo-relative paths that exist. */
+/** Every README under packages/ at any nesting depth (the top-level
+ * packages, the rho-libs libraries, and nested ones such as
+ * packages/std/tests/README.md), as repo-relative paths that exist —
+ * the stray-block pin must not let a nested README escape its scan. */
 function packageReadmes() {
   const found = [];
-  const packagesDir = join(REPO, "packages");
-  for (const entry of readdirSync(packagesDir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const top = join(packagesDir, entry.name, "README.md");
-    if (existsSync(top)) found.push(top);
-    const libsDir = join(packagesDir, entry.name);
-    if (entry.name !== "rho-libs") continue;
-    for (const lib of readdirSync(libsDir, { withFileTypes: true })) {
-      if (!lib.isDirectory()) continue;
-      const readme = join(libsDir, lib.name, "README.md");
-      if (existsSync(readme)) found.push(readme);
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(path);
+      } else if (entry.name === "README.md") {
+        found.push(path);
+      }
     }
-  }
+  };
+  walk(join(REPO, "packages"));
   return found;
 }
 

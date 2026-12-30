@@ -13,11 +13,12 @@
  *   node lab/numerics/gate.mjs --plant ndarray/densef32.add-f32:regression
  *
  * The judgment (the release-gate law, scoped to this wave's records):
- *   1. THE SCHEMA: every record carries the rho-numerics/1 schema, its
- *      baselines block naming every baseline's version, and its
- *      contract block generated from the rows (the gate recomputes the
- *      verdicts from the readings and fails on a stale table — the same
- *      drift law every generated table carries).
+ *   1. THE SCHEMA: every record carries a rho-numerics schema (the
+ *      versions the gate accepts, `SCHEMAS` — each judged by its own
+ *      verdict rule), its baselines block naming every baseline's
+ *      version, and its contract block generated from the rows (the
+ *      gate recomputes the verdicts from the readings and fails on a
+ *      stale table — the same drift law every generated table carries).
  *   2. THE PROMISE FLOORS: every promise row's reading on every engine
  *      it was measured on must hold, or the miss must carry the compiler
  *      gaps the record files against it — a promise miss with no gap
@@ -61,8 +62,8 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { ROWS } from "./table.mjs";
-import { buildContract, FLOORS, floorBarFor, SCHEMA } from "./schema.mjs";
-import { gapDrift, brokenReadings } from "./gapfile.mjs";
+import { contractVerdict, FLOORS, floorBarFor, SCHEMAS } from "./schema.mjs";
+import { gapDrift, gapToRowsDrift, brokenReadings } from "./gapfile.mjs";
 import { armSources, takeV8 } from "./harness.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -109,8 +110,8 @@ function verdictMode() {
     process.stderr.write(`VERDICT-UNREADABLE: the record at ${path} cannot be read (${e.message}) — an unrun gate is red, never green\n`);
     process.exit(1);
   }
-  if (record.schema !== SCHEMA || record.record !== "census" || !record.rows) {
-    process.stderr.write(`VERDICT-UNREADABLE: the record at ${path} is not a rho-numerics/1 census — an unrun gate is red, never green\n`);
+  if (!SCHEMAS.includes(record.schema) || record.record !== "census" || !record.rows) {
+    process.stderr.write(`VERDICT-UNREADABLE: the record at ${path} is not a rho-numerics census (${SCHEMAS.join(" / ")}) — an unrun gate is red, never green\n`);
     process.exit(1);
   }
   const plant = args.values.plant;
@@ -271,8 +272,8 @@ function fail(msg) {
  * census carries a contract — the reference and boundary records are raw
  * readings whose coherence their own sections state. */
 function driftCheck(record, name) {
-  if (record.schema !== SCHEMA) {
-    fail(`${name}: the record's schema is ${JSON.stringify(record.schema)}, expected ${SCHEMA}`);
+  if (!SCHEMAS.includes(record.schema)) {
+    fail(`${name}: the record's schema is ${JSON.stringify(record.schema)}, expected one of ${SCHEMAS.join(", ")}`);
     return;
   }
   if (!record.baselines?.jsEngine?.version) {
@@ -312,14 +313,20 @@ function driftCheck(record, name) {
       const holds = f.higherIsBetter ? f.ratio >= bar : f.ratio <= bar;
       floors[key] = { ...f, verdict: holds ? "holds" : "miss" };
     }
-    // The verdict recomputes through the same empty-floors rule the
-    // generator uses: an unmeasured row reads "unmeasured", never a
-    // promise verdict nobody earned.
-    recomputed[id] = Object.keys(floors).length === 0
-      ? "unmeasured"
-      : Object.values(floors).every((f) => !f.promise || f.verdict === "holds")
-        ? "promise-holds"
-        : "promise-miss";
+    // The verdict recomputes through the same rule the generator used
+    // (`contractVerdict` — the record's own schema version names which
+    // empty-floors rule rode its take): a /1 record's empty floors block
+    // reads "unmeasured", a /2 record's splits it by measuredness (the
+    // measured no-promise rows against the unmeasured pending ones) —
+    // never a promise verdict nobody earned. The row facts are the
+    // record's own: the operation's declared floors and the sizes block
+    // the leg recorded.
+    const src = record.rows?.[id] ?? {};
+    recomputed[id] = contractVerdict(
+      { floors: src.floors, measured: Object.keys(src.sizes ?? {}).length > 0 },
+      floors,
+      record.schema,
+    );
     if (recomputed[id] !== row.verdict) {
       fail(`${name}/${id}: the stored verdict ${row.verdict} disagrees with the recomputed ${recomputed[id]} — the contract table is stale`);
     }
@@ -349,6 +356,12 @@ function driftCheck(record, name) {
   for (const problem of gapDrift(record)) {
     fail(`${name}/${problem}`);
   }
+  // The mapping-drift law: the stored gapToRows index equals the mapping
+  // the table's own filings generate — a hand-edited mapping is stale
+  // exactly as a hand-edited filing is.
+  for (const problem of gapToRowsDrift(record)) {
+    fail(`${name}/${problem}`);
+  }
 }
 
 /** The coverage check: every promise row the operation table declares
@@ -370,6 +383,16 @@ function coverageCheck(record, name) {
     if (!tableRow) {
       fail(`${name}/${id}: the contract names a row the operation table does not declare`);
       continue;
+    }
+    // The coverage law's own verdict form (rho-numerics/2): "unmeasured"
+    // is lawful only on a row whose arms have not landed — a measured
+    // no-promise row reads "no-promise", so a bare unmeasured verdict on
+    // a /2 record is a row the take skipped, and the gate names it. The
+    // committed /1 record predates the classification (its no-promise
+    // rows read "unmeasured" under the /1 rule), so the check is
+    // version-scoped to the takes the law governs.
+    if (record.schema !== "rho-numerics/1" && measured.verdict === "unmeasured" && !record.rows?.[id]?.pendingArms) {
+      fail(`${name}/${id}: the row reads unmeasured with no pendingArms marker — the coverage law: a row whose arms are landed is measured, never skipped`);
     }
     const promiseFloors = (tableRow.floors ?? []).filter((f) => FLOORS[f]?.promise);
     const measuredFloors = new Set(Object.values(measured.floors).filter((f) => f.promise).map((f) => `${f.floor}:${f.engine}`));

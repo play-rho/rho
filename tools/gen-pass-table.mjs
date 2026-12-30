@@ -8,8 +8,7 @@
  *   `packages/compiler/src/oir/` is a substrate pass, with the registry's
  *   own order as the table's row order (the order is the pipeline, and
  *   the row's `step` cell is that position); a descriptor chunk's
- *   `consumes` field names the row's declared analyses and the chunk's
- *   `oir/mir*.ts` mention names its per-function MIR bail treatment;
+ *   `consumes` field names the row's declared analyses;
  * - the facts layer (`packages/compiler/src/oir/facts.ts`) — the exported
  *   query functions and the `OirFacts` face's methods are the query
  *   vocabulary; the `reads facts` cell names the queries the pass file
@@ -97,8 +96,7 @@ export function factsQueriesOf() {
  * functions contributes two rows; a function imported from `./oir/` but
  * called by no descriptor contributes none (it is support code, not a
  * pass). Each row carries the chunk's own declarations: `consumes` (the
- * declared analyses) and the `oir/mir*.ts` mention (the per-function MIR
- * bail treatment the status cell names).
+ * declared analyses).
  */
 export function substratePassesOf() {
   const src = readFileSync(PIPELINE_SRC, "utf8");
@@ -120,8 +118,7 @@ export function substratePassesOf() {
     const consumes = [...chunk.matchAll(/consumes: \[([^\]]*)\]/g)].flatMap((m) =>
       [...m[1].matchAll(/"([^"]+)"/g)].map((s) => s[1]),
     );
-    const bail = chunk.match(/oir\/mir[A-Za-z]+\.ts/)?.[0];
-    for (const [, file] of oirCalls) rows.push({ name, file, consumes, bail });
+    for (const [, file] of oirCalls) rows.push({ name, file, consumes });
   }
   if (rows.length === 0) throw new Error("the registry wires no oir pass — the substrate table would be empty");
   return rows;
@@ -173,12 +170,13 @@ function readsFactsCellOf(file, consumes, queries) {
 
 /**
  * The status cell: the registry's own gate answer, in the table's
- * vocabulary, with the chunk's per-function MIR bail treatment named
- * after it. The switch-bearing gates read the absent defaults exactly
+ * vocabulary, with the bail law spelled after it (a bail keeps the
+ * original body — the fallback retirement left no second pipeline). The
+ * switch-bearing gates read the absent defaults exactly
  * as `tools/pipeline-passes.test.mjs` reads them, so a pass gated by an
  * A/B switch spells the switch's cell, never a level's.
  */
-function statusCellOf(pass, bail) {
+function statusCellOf(pass) {
   const features = new Set(["simd"]);
   const speed = { level: "speed", features };
   const size = { level: "size", features };
@@ -189,7 +187,7 @@ function statusCellOf(pass, bail) {
   if (runsSpeed && runsSize) cell = "runs at every optimizing level";
   else if (runsSpeed) cell = needsSimd ? "runs at the speed level on the SIMD tier" : "runs at the speed level";
   else cell = "runs behind its switch";
-  if (bail !== undefined) cell += `; a bail takes the per-function MIR treatment (\`${bail}\`)`;
+  cell += "; a bail keeps the original body and the census names the reason";
   return cell;
 }
 
@@ -229,16 +227,17 @@ export async function renderSubstrateTableSection() {
     "the pass file calls (the descriptor's declared analyses after them); the",
     "status cell is the registry's own gate answer — the levels the pass runs",
     "at, with the SIMD tier named where the descriptor's prerequisites require",
-    "it — and the per-function MIR bail treatment the descriptor names: every",
-    "row's proof runs on the structured-SSA form, and a function the",
-    "conversion bails takes that treatment, never a silent pass-through.",
+    "it — and the bail law every row rides: every row's proof runs on the",
+    "structured-SSA form, and a function whose conversion bails keeps its",
+    "original body while the census names the reason — no second pipeline",
+    "(spec/internals/optimization-ir.md, Decision 7's fallback retirement).",
     "`--opt none` remains the scalar oracle and runs no optimizing pass, so no",
     "row claims it.",
   );
   lines.push("");
   lines.push("| step | pass | home file | reads facts (facts.ts) | what it does | status |");
   lines.push("| --- | --- | --- | --- | --- | --- |");
-  for (const [i, { name, file, consumes, bail }] of rows.entries()) {
+  for (const [i, { name, file, consumes }] of rows.entries()) {
     if (seen.has(name)) throw new Error(`the registry wires '${name}' twice — the substrate table cannot publish it`);
     seen.add(name);
     const built = distByName.get(name);
@@ -248,7 +247,7 @@ export async function renderSubstrateTableSection() {
           "packages/compiler/src/pipeline.ts (run pnpm build, then re-render)",
       );
     }
-    lines.push(rowLine(i + 1, name, file, readsFactsCellOf(file, consumes, queries), whatItDoesOf(file), statusCellOf(built, bail)));
+    lines.push(rowLine(i + 1, name, file, readsFactsCellOf(file, consumes, queries), whatItDoesOf(file), statusCellOf(built)));
   }
   lines.push("");
   return lines.join("\n");

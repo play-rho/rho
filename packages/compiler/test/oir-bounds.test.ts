@@ -153,6 +153,23 @@ fn main() -> i32 {
  * `max(s, len)` as the first out-of-range index; the accesses rename
  * under it. The `len` parameter of the builder places the breach cases:
  * seed 2 over len 1 traps at the seed itself; over len 4 at the length. */
+const LEN_WALK = `fn lenWalk(a: Array[i32]) -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  let n = a.len();
+  while i < n {
+    s += a.get(i);
+    i += 1;
+  }
+  s
+}
+
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(16, 3);
+  print(lenWalk(a));
+  0
+}`;
+
 const SEED_FILL = (len: number, n: number): string => `fn fill(mut y: Array[i32], n: i32) -> i32 {
   for i in 2..n {
     y[i] = i * 2;
@@ -551,6 +568,42 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
     const a = await runModule(oracle.wasm!);
     const b = await runModule(oir.wasm!);
     assert.equal(a.out, b.out);
+    assert.equal(a.status, b.status);
+    assert.equal(b.live, 0);
+  });
+
+  it("the prelude's A/B lever off keeps the per-element checks and answers the cured build exactly", async () => {
+    // The lever's off spelling (ProjectOptions.boundsPreludeOpt) is the
+    // param-bound tax record's checked side: the same compiler, the chain
+    // refused, every prelude-riding proof refused — the loop's reads stay
+    // the checked helpers and nothing splices. The length-tie proofs that
+    // do not ride the chain are untouched (the length-bounded control
+    // still renames), and the in-range stdout is byte-identical.
+    const off = compile(PARAM_BOUND, { opt: "speed", boundsPreludeOpt: false });
+    assert.equal(off.ok, true, JSON.stringify(off.diagnostics));
+    const walker = off.ir!.funcs.find((f) => f.name.startsWith("sumTo"))!;
+    assert.equal(
+      countCalls(walker, "rho_array_get_unchecked"),
+      0,
+      "the lever off: no access renamed under the refused prelude",
+    );
+    assert.ok(countCalls(walker, "rho_array_get") >= 1, "the checked read stays in the loop");
+    assert.equal(countCalls(walker, "__rho_trap"), 0, "no prelude trap is spelled");
+    // The length-bounded control keeps its own route-A elision: the lever
+    // gates only the prelude route, never the window proof a length tie
+    // makes.
+    const control = compile(LEN_WALK, { opt: "speed", boundsPreludeOpt: false });
+    assert.equal(control.ok, true, JSON.stringify(control.diagnostics));
+    const controlFn = control.ir!.funcs.find((f) => f.name.startsWith("lenWalk"))!;
+    assert.ok(
+      countCalls(controlFn, "rho_array_get_unchecked") >= 1,
+      "the length-tied control loop still renames with the lever off",
+    );
+    const cured = compile(PARAM_BOUND, { opt: "speed" });
+    assert.equal(cured.ok, true);
+    const a = await runModule(off.wasm!);
+    const b = await runModule(cured.wasm!);
+    assert.equal(a.out, b.out, "the checked and cured sides print the same bytes");
     assert.equal(a.status, b.status);
     assert.equal(b.live, 0);
   });

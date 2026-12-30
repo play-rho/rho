@@ -2,9 +2,10 @@
  * The substrate migration's bail census (spec/internals/optimization-ir.md,
  * the conversion census law): compile a broad corpus at the default opt
  * level through the ONE pipeline and print, per substrate pass, the
- * functions whose judgment ran on the structured-SSA form, the ones that
- * bailed to the MIR treatment, and every distinct bail reason with its
- * count.
+ * functions whose judgment ran on the structured-SSA form, the ones
+ * whose conversion declined (the original body kept whole — since the
+ * fallback retirement there is no MIR treatment to hand them), and
+ * every distinct bail reason with its count.
  *
  * The law the census serves: NO function declines conversion for a loop.
  * The construction models `if`/`while`/`switch`/`blockScope` with block
@@ -236,7 +237,7 @@ console.log(bailedTotal === 0 ? "census: every function rode its substrate pass"
 if (OUT !== undefined) {
   const { loadavg } = await import("node:os");
   const record = {
-    record: "the substrate migration's bail census: per substrate pass, the functions converted and the ones that bailed to the MIR treatment, with every distinct bail reason and count, over the examples, the manifest projects, the example-test suites and the measurement kernels at the default opt level",
+    record: "the substrate migration's bail census: per substrate pass, the functions converted and the ones whose conversion declined (the original body kept whole — no second pipeline since the fallback retirement), with every distinct bail reason and count, over the examples, the manifest projects, the example-test suites and the measurement kernels at the default opt level",
     date: new Date().toISOString(),
     method: "node lab/bail-census.mjs --out results/bail-census-<date>.json — every corpus program compiles through the real pipeline (compileProject, the default speed level), the compile result's bailCensus (the pipeline's per-pass outputs) aggregated here; no instantiation, a compile-only census",
     machine: {

@@ -2124,8 +2124,8 @@ describe("checker: const-fold module — the constant initializer fold and the N
   // The fold (checker/const-fold.ts) evaluates a constant initializer once:
   // the arithmetic and bitwise operators, the leading '-', and the numeric
   // `as` cast over constants of scalar type, nested to any depth. What it
-  // folds composes with the constprop law (src/oir/mirconstprop.ts's float
-  // table, the one constprop): floats
+  // folds composes with the constprop law (the substrate fold's float
+  // table, src/oir/fold.ts — the one constprop): floats
   // fold only when every operand and the result are finite — an operation
   // that would answer NaN or +-Infinity keeps the instruction, and a
   // NaN/Infinity constant operand is never folded through.
