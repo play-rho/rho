@@ -491,6 +491,25 @@ here for the range's completeness. Landed as entries:
   violated on master — where the legalization's refusal faces existed
   only on the adoption tree, never on the tip.
 
+  Correction on the merged tree (the re-verdict's finding, cured in the
+  same lane): the entry's 32467/0 was taken on the pre-compound tree and
+  the shipping tip falsified it — numcure2's compound-index bounds cure
+  presented a second face of the census-zero law, the mixed two-receiver
+  compound window (the regex VM's `caps[pc * nslots + k]` beside
+  `sc.mCaps[k]`), whose prelude priced the plain receiver's check off a
+  base slot it does not carry and spelled a `loadLocal` with no index
+  word; the five loop passes' re-walk refused `read-undefined` and the
+  tip's census read 32464/3 per loop pass, 15 bails across the regex-log
+  example and its two test twins. The mixed-window cure refuses the
+  across-receiver mix at the spec assembly (the two chain shapes are
+  priced together nowhere; the window keeps its checks whole,
+  trap-exact), the bail-census pin joins with the shape (10 pass / 2 fail
+  on the uncured tip, 12/12 on the cure), and the census re-takes on the
+  merged cured tree at 32467/0 across all seven passes — the entry's
+  numbers now reading off the tree it ships on, with oir-parity 40/40
+  (census, differential, byte-identity) and the fast leg at 7673 tests /
+  0 fail behind it.
+
 What stayed out, and why — the three direct commits:
 
 - **The pass-header voice commit.** The bounds, vectorizer, strength,
