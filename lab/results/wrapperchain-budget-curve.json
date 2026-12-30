@@ -1,0 +1,1098 @@
+{
+ "schema": "rho-wrapperchain-curve/1",
+ "record": "wrapperchain-budget-curve",
+ "date": "2026-12-30",
+ "machine": "localhost arm64 Apple M4 Pro 12 cores",
+ "loadAverageAtStart": "5.29 8.78 9.77",
+ "baselines": {
+  "oldDist": "/tmp/wc-budget30-dist/dist",
+  "newDist": "this tree's packages/compiler/dist",
+  "oldFace": "INLINE_BODY_BUDGET = 30 with the per-iteration eligibility re-measure",
+  "newFace": "INLINE_BODY_BUDGET = 40 with the eligibility frozen at pass entry",
+  "wasmtime": {
+   "version": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)",
+   "flags": "wasmtime run (the census's clocked protocol)"
+  }
+ },
+ "method": "lab/wrapperchain-budget-curve.mjs — the body budget's re-measure curve: the same census row drivers, arms and rep counts (from the committed census record) compile and run under TWO dists of one compiler tree in one load window (the --old-dist copy beside this tree's dist), interleaved rotated rounds, min estimator, the checksum and leak laws over every arm; one calibration reading rides before each round (the burst named, the min estimator the claim, every verdict a ratio)",
+ "scaling": {
+  "many-functions(150)": {
+   "compileMs": {
+    "old": 89.7,
+    "new": 87.5
+   },
+   "rounds": [
+    {
+     "ms": {
+      "old": 176.964667,
+      "new": 168.96679199999994
+     },
+     "calibration": {
+      "ratio": 0.974067625,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "new": 105.99108299999989,
+      "old": 124.77637500000014
+     },
+     "calibration": {
+      "ratio": 1.0290104999999983,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "old": 89.74454100000003,
+      "new": 87.54079200000001
+     },
+     "calibration": {
+      "ratio": 0.9896355000000199,
+      "verdict": "healthy"
+     }
+    }
+   ],
+   "ratio": 0.9754
+  },
+  "many-functions(600)": {
+   "compileMs": {
+    "old": 277.5,
+    "new": 284.4
+   },
+   "rounds": [
+    {
+     "ms": {
+      "old": 300.267208,
+      "new": 322.4105420000001
+     },
+     "calibration": {
+      "ratio": 1.0328072499999905,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "new": 284.42545900000005,
+      "old": 316.00350000000026
+     },
+     "calibration": {
+      "ratio": 0.9976822500000253,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "old": 277.52866600000016,
+      "new": 288.56762500000013
+     },
+     "calibration": {
+      "ratio": 1.040442750000011,
+      "verdict": "healthy"
+     }
+    }
+   ],
+   "ratio": 1.0249
+  },
+  "big-match(500 arms)": {
+   "compileMs": {
+    "old": 30.5,
+    "new": 25.2
+   },
+   "rounds": [
+    {
+     "ms": {
+      "old": 37.789916000000176,
+      "new": 35.10145800000009
+     },
+     "calibration": {
+      "ratio": 1.0333853749999662,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "new": 28.24033399999962,
+      "old": 32.71054099999992
+     },
+     "calibration": {
+      "ratio": 1.0408124999999586,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "old": 30.50579199999993,
+      "new": 25.183624999999665
+     },
+     "calibration": {
+      "ratio": 1.0346406250000086,
+      "verdict": "healthy"
+     }
+    }
+   ],
+   "ratio": 0.8255
+  },
+  "big-match(400 arms)": {
+   "compileMs": {
+    "old": 19.2,
+    "new": 19.5
+   },
+   "rounds": [
+    {
+     "ms": {
+      "old": 19.95633299999963,
+      "new": 20.758582999999817
+     },
+     "calibration": {
+      "ratio": 1.0316771249999874,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "new": 19.46091699999988,
+      "old": 19.671875
+     },
+     "calibration": {
+      "ratio": 1.0229999999999677,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "old": 19.245540999999776,
+      "new": 19.720458999999664
+     },
+     "calibration": {
+      "ratio": 1.0370052499999929,
+      "verdict": "healthy"
+     }
+    }
+   ],
+   "ratio": 1.0112
+  }
+ },
+ "rows": {
+  "kernels/bytes.copyInto-byte": {
+   "shape": "n=4096",
+   "reps": 400,
+   "checksum": "ck=522240",
+   "compileMs": {
+    "old-lib": 50.1,
+    "new-lib": 55.7
+   },
+   "compileRounds": [
+    {
+     "ms": {
+      "old-lib": 83.25950000000057,
+      "new-lib": 94.66416599999957
+     },
+     "calibration": {
+      "ratio": 1.026442750000001,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "new-lib": 62.89770799999951,
+      "old-lib": 58.203833000000486
+     },
+     "calibration": {
+      "ratio": 0.9889739999999847,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "old-lib": 50.118916000000354,
+      "new-lib": 55.693999999999505
+     },
+     "calibration": {
+      "ratio": 1.001588624999954,
+      "verdict": "healthy"
+     }
+    }
+   ],
+   "v8": {
+    "minMs": {
+     "old-scalar": 0.0724,
+     "new-scalar": 0.0776,
+     "old-plain": 0.0705,
+     "new-plain": 0.0569
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-scalar": 0.19812499999989086,
+       "new-scalar": 0.15512499999931606,
+       "old-plain": 0.1266249999998763,
+       "new-plain": 0.12687499999992724
+      },
+      "calibration": {
+       "ratio": 1.0045417499999303,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "new-scalar": 0.08725000000049477,
+       "old-plain": 0.15308299999924202,
+       "new-plain": 0.1391249999996944,
+       "old-scalar": 0.07241599999997561
+      },
+      "calibration": {
+       "ratio": 1.0423489999999447,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "old-plain": 0.07050000000072032,
+       "new-plain": 0.056916999999884865,
+       "old-scalar": 0.07933299999967858,
+       "new-scalar": 0.07762500000080763
+      },
+      "calibration": {
+       "ratio": 1.0358750000000327,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "minMs": {
+     "old-lib": 1.987,
+     "new-lib": 1.746
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-lib": 1.986916,
+       "new-lib": 1.746125
+      }
+     },
+     {
+      "ms": {
+       "new-lib": 2.079084,
+       "old-lib": 2.009167
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "scalarSpeedup_v8": 0.933,
+    "wrapper_old": 1.027,
+    "wrapper_new": 1.3638,
+    "compileRatio": 1.1118,
+    "libSpeedup_wasmtime": 1.138
+   }
+  },
+  "ndarray/numeric.add-f32": {
+   "shape": "n=4096",
+   "reps": 400,
+   "checksum": "ck=4389456576512",
+   "compileMs": {
+    "old-lib": 505.2,
+    "new-lib": 574.7
+   },
+   "compileRounds": [
+    {
+     "ms": {
+      "old-lib": 608.1288750000003,
+      "new-lib": 770.8585000000003
+     },
+     "calibration": {
+      "ratio": 1.015677000000096,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "new-lib": 574.745167,
+      "old-lib": 580.7704169999997
+     },
+     "calibration": {
+      "ratio": 1.036151000000018,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "old-lib": 505.19725000000017,
+      "new-lib": 610.9433329999993
+     },
+     "calibration": {
+      "ratio": 1.023458249999976,
+      "verdict": "healthy"
+     }
+    }
+   ],
+   "v8": {
+    "minMs": {
+     "old-scalar": 3.2063,
+     "new-scalar": 2.6282,
+     "old-plain": 2.2233,
+     "new-plain": 2.1693
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-scalar": 3.636500000000524,
+       "new-scalar": 3.180957999999009,
+       "old-plain": 2.223290999998426,
+       "new-plain": 2.206791999999041
+      },
+      "calibration": {
+       "ratio": 1.0298906250000073,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "new-scalar": 3.0587909999994736,
+       "old-plain": 2.2637090000007447,
+       "new-plain": 2.205167000000074,
+       "old-scalar": 3.631333999999697
+      },
+      "calibration": {
+       "ratio": 1.0323332499999651,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "old-plain": 2.2330000000001746,
+       "new-plain": 2.169333000001643,
+       "old-scalar": 3.206292000000758,
+       "new-scalar": 2.6282499999997526
+      },
+      "calibration": {
+       "ratio": 1.0379374999999982,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "minMs": {
+     "old-lib": 47.587,
+     "new-lib": 45.946
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-lib": 47.927417,
+       "new-lib": 47.632
+      }
+     },
+     {
+      "ms": {
+       "new-lib": 45.94625,
+       "old-lib": 47.586875
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "scalarSpeedup_v8": 1.22,
+    "wrapper_old": 1.4421,
+    "wrapper_new": 1.2115,
+    "compileRatio": 1.1376,
+    "libSpeedup_wasmtime": 1.0357
+   }
+  },
+  "ndarray/numeric.addInto-f32": {
+   "shape": "n=4096",
+   "reps": 400,
+   "checksum": "ck=4389456576512",
+   "compileMs": {
+    "old-lib": 434.7,
+    "new-lib": 523.4
+   },
+   "compileRounds": [
+    {
+     "ms": {
+      "old-lib": 464.1231250000001,
+      "new-lib": 578.8461659999994
+     },
+     "calibration": {
+      "ratio": 1.0446249999999964,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "new-lib": 579.6592499999988,
+      "old-lib": 465.9269999999997
+     },
+     "calibration": {
+      "ratio": 0.9917291249998925,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "old-lib": 434.6813750000001,
+      "new-lib": 523.4415829999998
+     },
+     "calibration": {
+      "ratio": 1.049739624999802,
+      "verdict": "healthy"
+     }
+    }
+   ],
+   "v8": {
+    "minMs": {
+     "old-scalar": 2.7946,
+     "new-scalar": 2.2321,
+     "old-plain": 0.1947,
+     "new-plain": 0.1794
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-scalar": 2.8933340000003227,
+       "new-scalar": 2.3587080000033893,
+       "old-plain": 0.19474999999874854,
+       "new-plain": 0.18833299999823794
+      },
+      "calibration": {
+       "ratio": 1.0478542500000003,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "new-scalar": 2.232124999998632,
+       "old-plain": 0.2042089999995369,
+       "new-plain": 0.21229099999982282,
+       "old-scalar": 2.794624999998632
+      },
+      "calibration": {
+       "ratio": 1.0031197500002236,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "old-plain": 0.1983749999999418,
+       "new-plain": 0.179416000002675,
+       "old-scalar": 2.8369590000002063,
+       "new-scalar": 2.3208750000012515
+      },
+      "calibration": {
+       "ratio": 1.0296406249999563,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "minMs": {
+     "old-lib": 21.844,
+     "new-lib": 20.074
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-lib": 21.844375,
+       "new-lib": 20.548625
+      }
+     },
+     {
+      "ms": {
+       "new-lib": 20.074375,
+       "old-lib": 21.98025
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "scalarSpeedup_v8": 1.252,
+    "wrapper_old": 14.3534,
+    "wrapper_new": 12.442,
+    "compileRatio": 1.204,
+    "libSpeedup_wasmtime": 1.0882
+   }
+  },
+  "ndarray/numeric.dot-f32": {
+   "shape": "n=4096",
+   "reps": 400,
+   "checksum": "ck=1159725056",
+   "compileMs": {
+    "old-lib": 403.6,
+    "new-lib": 461
+   },
+   "compileRounds": [
+    {
+     "ms": {
+      "old-lib": 424.0655420000003,
+      "new-lib": 525.9847919999993
+     },
+     "calibration": {
+      "ratio": 1.0272187499999745,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "new-lib": 505.864375000001,
+      "old-lib": 429.6614580000023
+     },
+     "calibration": {
+      "ratio": 1.0290520000003198,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "old-lib": 403.6180000000022,
+      "new-lib": 461.0186670000003
+     },
+     "calibration": {
+      "ratio": 1.0352500000003602,
+      "verdict": "healthy"
+     }
+    }
+   ],
+   "v8": {
+    "minMs": {
+     "old-scalar": 1.2129,
+     "new-scalar": 1.2314,
+     "old-plain": 0.9263,
+     "new-plain": 0.9252
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-scalar": 1.2128750000010768,
+       "new-scalar": 1.2313749999993888,
+       "old-plain": 0.9320410000000265,
+       "new-plain": 0.9462500000008731
+      },
+      "calibration": {
+       "ratio": 1.0182968750000327,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "new-scalar": 1.268792000002577,
+       "old-plain": 0.9262909999997646,
+       "new-plain": 0.9287499999991269,
+       "old-scalar": 1.2544579999994312
+      },
+      "calibration": {
+       "ratio": 0.9905468749998363,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "old-plain": 0.9309580000008282,
+       "new-plain": 0.9252079999969283,
+       "old-scalar": 1.2591249999968568,
+       "new-scalar": 1.2862500000010186
+      },
+      "calibration": {
+       "ratio": 1.0168593749999673,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "minMs": {
+     "old-lib": 54.789,
+     "new-lib": 54.334
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-lib": 54.788791,
+       "new-lib": 54.333583
+      }
+     },
+     {
+      "ms": {
+       "new-lib": 55.264125,
+       "old-lib": 54.819875
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "scalarSpeedup_v8": 0.985,
+    "wrapper_old": 1.3094,
+    "wrapper_new": 1.331,
+    "compileRatio": 1.1422,
+    "libSpeedup_wasmtime": 1.0084
+   }
+  },
+  "ndarray/numeric.addBroadcast-f32": {
+   "shape": "n=4096",
+   "reps": 400,
+   "checksum": "ck=4389456576512",
+   "compileMs": {
+    "old-lib": 428,
+    "new-lib": 532.6
+   },
+   "compileRounds": [
+    {
+     "ms": {
+      "old-lib": 428.04791699999987,
+      "new-lib": 550.5546670000003
+     },
+     "calibration": {
+      "ratio": 1.0412031249998108,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "new-lib": 532.648583000002,
+      "old-lib": 445.0326660000028
+     },
+     "calibration": {
+      "ratio": 1.0197917499999676,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "old-lib": 438.9242079999967,
+      "new-lib": 575.6927919999944
+     },
+     "calibration": {
+      "ratio": 1.0348697500003254,
+      "verdict": "healthy"
+     }
+    }
+   ],
+   "v8": {
+    "minMs": {
+     "old-scalar": 3.3035,
+     "new-scalar": 3.1133,
+     "old-plain": 2.2787,
+     "new-plain": 2.2318
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-scalar": 3.952833000003011,
+       "new-scalar": 3.8760830000028363,
+       "old-plain": 2.3189170000041486,
+       "new-plain": 2.2693750000034925
+      },
+      "calibration": {
+       "ratio": 1.0096302499996455,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "new-scalar": 3.403707999998005,
+       "old-plain": 2.2787089999983436,
+       "new-plain": 2.231791999998677,
+       "old-scalar": 3.557915999997931
+      },
+      "calibration": {
+       "ratio": 1.035854124999787,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "old-plain": 2.284250000004249,
+       "new-plain": 2.3067499999961,
+       "old-scalar": 3.303541999994195,
+       "new-scalar": 3.113334000001487
+      },
+      "calibration": {
+       "ratio": 1.0369582499997705,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "minMs": {
+     "old-lib": 58.585,
+     "new-lib": 58.674
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-lib": 58.721292,
+       "new-lib": 58.8415
+      }
+     },
+     {
+      "ms": {
+       "new-lib": 58.674167,
+       "old-lib": 58.584875
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "scalarSpeedup_v8": 1.0611,
+    "wrapper_old": 1.4497,
+    "wrapper_new": 1.395,
+    "compileRatio": 1.2444,
+    "libSpeedup_wasmtime": 0.9985
+   }
+  },
+  "kernels/cmath.mulC64-f32": {
+   "shape": "n=4096",
+   "reps": 400,
+   "checksum": "ck=120259084288",
+   "compileMs": {
+    "old-lib": 112.5,
+    "new-lib": 124.2
+   },
+   "compileRounds": [
+    {
+     "ms": {
+      "old-lib": 112.45904199999495,
+      "new-lib": 135.7567909999998
+     },
+     "calibration": {
+      "ratio": 1.0194218749993524,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "new-lib": 133.4082500000004,
+      "old-lib": 124.65962500000023
+     },
+     "calibration": {
+      "ratio": 1.0128073750001931,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "old-lib": 114.39300000000367,
+      "new-lib": 124.21825000000536
+     },
+     "calibration": {
+      "ratio": 1.0003281250001237,
+      "verdict": "healthy"
+     }
+    }
+   ],
+   "v8": {
+    "minMs": {
+     "old-scalar": 3.2369,
+     "new-scalar": 3.2779,
+     "old-plain": 5.7798,
+     "new-plain": 5.7767
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-scalar": 3.348166999996465,
+       "new-scalar": 3.277874999999767,
+       "old-plain": 5.779833000000508,
+       "new-plain": 5.77666699999827
+      },
+      "calibration": {
+       "ratio": 1.0268697499996051,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "new-scalar": 3.3473329999978887,
+       "old-plain": 5.957875000000058,
+       "new-plain": 6.036957999996957,
+       "old-scalar": 3.3111250000001746
+      },
+      "calibration": {
+       "ratio": 1.0178228750000926,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "old-plain": 5.793541999999434,
+       "new-plain": 5.952582999998413,
+       "old-scalar": 3.2368749999950523,
+       "new-scalar": 3.2821249999979045
+      },
+      "calibration": {
+       "ratio": 1.0254843749999054,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "minMs": {
+     "old-lib": 59.137,
+     "new-lib": 58.825
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-lib": 60.658541,
+       "new-lib": 60.309042
+      }
+     },
+     {
+      "ms": {
+       "new-lib": 58.824958,
+       "old-lib": 59.136666
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "scalarSpeedup_v8": 0.9875,
+    "wrapper_old": 0.56,
+    "wrapper_new": 0.5674,
+    "compileRatio": 1.104,
+    "libSpeedup_wasmtime": 1.0053
+   }
+  },
+  "kernels/intvector.add-i32": {
+   "shape": "n=4096",
+   "reps": 400,
+   "checksum": "ck=32768",
+   "compileMs": {
+    "old-lib": 56.2,
+    "new-lib": 64.2
+   },
+   "compileRounds": [
+    {
+     "ms": {
+      "old-lib": 62.3179999999993,
+      "new-lib": 71.07325000000128
+     },
+     "calibration": {
+      "ratio": 1.0175728750000417,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "new-lib": 65.7412919999988,
+      "old-lib": 60.09766600000148
+     },
+     "calibration": {
+      "ratio": 1.0289167499995528,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "old-lib": 56.23266700000386,
+      "new-lib": 64.19645899999887
+     },
+     "calibration": {
+      "ratio": 1.037062500000502,
+      "verdict": "healthy"
+     }
+    }
+   ],
+   "v8": {
+    "minMs": {
+     "old-scalar": 1.0019,
+     "new-scalar": 1.0002,
+     "old-plain": 2.2866,
+     "new-plain": 2.2107
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-scalar": 1.022624999997788,
+       "new-scalar": 1.0001670000056038,
+       "old-plain": 2.2865830000009737,
+       "new-plain": 2.2107079999987036
+      },
+      "calibration": {
+       "ratio": 1.0261771249997764,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "new-scalar": 1.0407500000001164,
+       "old-plain": 2.3446249999979045,
+       "new-plain": 2.2982499999998254,
+       "old-scalar": 1.031541999996989
+      },
+      "calibration": {
+       "ratio": 1.0161302500000602,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "old-plain": 2.308500000006461,
+       "new-plain": 2.2280829999945126,
+       "old-scalar": 1.0018750000017462,
+       "new-scalar": 1.0421669999996084
+      },
+      "calibration": {
+       "ratio": 1.0334375000002183,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "minMs": {
+     "old-lib": 37.094,
+     "new-lib": 37.784
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-lib": 37.093625,
+       "new-lib": 37.784125
+      }
+     },
+     {
+      "ms": {
+       "new-lib": 37.846542,
+       "old-lib": 37.96975
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "scalarSpeedup_v8": 1.0017,
+    "wrapper_old": 0.4382,
+    "wrapper_new": 0.4524,
+    "compileRatio": 1.1423,
+    "libSpeedup_wasmtime": 0.9817
+   }
+  },
+  "kernels/vectorf32.zipMap-f32": {
+   "shape": "n=4096",
+   "reps": 400,
+   "checksum": "ck=4389456576512",
+   "compileMs": {
+    "old-lib": 56.6,
+    "new-lib": 67.3
+   },
+   "compileRounds": [
+    {
+     "ms": {
+      "old-lib": 67.72916599999735,
+      "new-lib": 77.5590000000011
+     },
+     "calibration": {
+      "ratio": 0.998411374999705,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "new-lib": 70.52679100000387,
+      "old-lib": 60.14712500000314
+     },
+     "calibration": {
+      "ratio": 1.0282968750007058,
+      "verdict": "healthy"
+     }
+    },
+    {
+     "ms": {
+      "old-lib": 56.55287500000122,
+      "new-lib": 67.28504200000316
+     },
+     "calibration": {
+      "ratio": 1.0223125000002256,
+      "verdict": "healthy"
+     }
+    }
+   ],
+   "v8": {
+    "minMs": {
+     "old-scalar": 3.5073,
+     "new-scalar": 3.5416,
+     "old-plain": 2.1568,
+     "new-plain": 2.224
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-scalar": 3.5886670000036247,
+       "new-scalar": 3.5953339999978198,
+       "old-plain": 2.188916999999492,
+       "new-plain": 2.2483330000031856
+      },
+      "calibration": {
+       "ratio": 1.02740625000024,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "new-scalar": 3.5587499999965075,
+       "old-plain": 2.242540999999619,
+       "new-plain": 2.224000000001979,
+       "old-scalar": 3.7943750000049477
+      },
+      "calibration": {
+       "ratio": 1.0315988749998724,
+       "verdict": "healthy"
+      }
+     },
+     {
+      "ms": {
+       "old-plain": 2.1567920000015874,
+       "new-plain": 2.273542000002635,
+       "old-scalar": 3.507292000002053,
+       "new-scalar": 3.5415829999983544
+      },
+      "calibration": {
+       "ratio": 1.027682249999998,
+       "verdict": "healthy"
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "minMs": {
+     "old-lib": 167.501,
+     "new-lib": 168.831
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-lib": 167.500708,
+       "new-lib": 168.831208
+      }
+     },
+     {
+      "ms": {
+       "new-lib": 173.10525,
+       "old-lib": 167.520291
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "scalarSpeedup_v8": 0.9903,
+    "wrapper_old": 1.6262,
+    "wrapper_new": 1.5924,
+    "compileRatio": 1.189,
+    "libSpeedup_wasmtime": 0.9921
+   }
+  }
+ }
+}

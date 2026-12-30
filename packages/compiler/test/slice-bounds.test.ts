@@ -58,6 +58,31 @@ function loopTrapCalls(ir: NonNullable<ReturnType<typeof compile>["ir"]>): numbe
   return n;
 }
 
+/** The same count scoped to one function: the body that actually runs the
+ * loop once a small helper spliced into its caller (the IR keeps the
+ * helper's own untouched copy beside the spliced one, and both carry the
+ * loop's checks — the caller's copy is the one the residue law names). */
+function loopTrapCallsIn(ir: NonNullable<ReturnType<typeof compile>["ir"]>, name: string): number {
+  let n = 0;
+  const walk = (instrs: any[], inLoop: boolean): void => {
+    for (const instr of instrs) {
+      if (instr.k === "call" && instr.func === "__rho_trap" && inLoop) n += 1;
+      else if (instr.k === "if") {
+        walk(instr.then, inLoop);
+        walk(instr.else, inLoop);
+      } else if (instr.k === "while") {
+        walk(instr.condInstrs, true);
+        walk(instr.body, true);
+      } else if (instr.k === "blockScope") {
+        walk(instr.body, inLoop);
+      }
+    }
+  };
+  const fn = ir.funcs.find((f) => f.name === name);
+  if (fn) walk(fn.body, false);
+  return n;
+}
+
 function allCalls(ir: IrModule): string[] {
   const out: string[] = [];
   const walk = (instrs: any[]): void => {
@@ -435,7 +460,10 @@ fn main() -> i32 {
 }
 `;
     const ir = compileOk(src);
-    assert.equal(loopTrapCalls(ir), 1, "the surviving check (the residue)");
+    // headSum's entry measures within the body budget, so the inliner splices
+    // it into main; the residue law names the copy that runs (main's), and
+    // the IR keeps headSum's own untouched copy beside it.
+    assert.equal(loopTrapCallsIn(ir, "main"), 1, "the surviving check (the residue)");
     const r = await run(src);
     assert.equal(r.ret, 8, "3 + 1 + 4, the last index excluded by the bound");
     assert.equal(r.live, 0);
@@ -729,11 +757,28 @@ describe("slice bounds: the refusals keep the check (and the trap)", () => {
     // foreign call could reach THAT receiver through an alias — the heap
     // rules refuse the loop and nothing elides. (The heap receiver is a
     // second array: one binding yields one root view, so the array the
-    // window borrows is moved and cannot be named here at all.)
+    // window borrows is moved and cannot be named here at all.) The value-
+    // neutral padding keeps `take` past the inliner's body budget: the law
+    // this pin names is the FOREIGN call's refusal, so the call must
+    // survive to the bounds pass.
     const src = `fn take(v: Slice[i32]) -> i32 {
   let mut t = 0;
   for x in v { t += x; }
-  t
+  let mut pad = 0;
+  let mut k = 0;
+  while k < 4 {
+    pad += k * 5 - k * 3 - k - k;
+    pad -= k * 5 - k * 3 - k - k;
+    k += 1;
+  }
+  let mut k2 = 0;
+  let mut pad2 = 0;
+  while k2 < 3 {
+    pad2 += k2 * 7 - k2 * 4 - k2 - k2 - k2;
+    pad2 -= k2 * 7 - k2 * 4 - k2 - k2 - k2;
+    k2 += 1;
+  }
+  t + pad + pad2
 }
 fn main() -> i32 {
   let mut a: Array[i32] = Array.new();

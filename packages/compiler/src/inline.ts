@@ -42,7 +42,13 @@
  *    self-edge qualify, so a function is never inlined into its own SCC
  *    chain.
  * 2. Body size (instructions counted recursively through nested block
- *    bodies, excluding `declareLocal`) <= INLINE_BODY_BUDGET.
+ *    bodies, excluding `declareLocal`) <= INLINE_BODY_BUDGET, measured at
+ *    PASS ENTRY: the fixpoint's own cascade grows an admitted callee past
+ *    the gate mid-run (its wrapper sites splice in), and re-measuring the
+ *    grown body would refuse the callee's own splice into its callers — the
+ *    admission the budget made at entry would never land. The grown body
+ *    stays bounded by the site-time gates (the caller's doubling cap, the
+ *    global instruction budget, the declared-locals ceiling).
  * 3. No `brk`/`continue` outside the callee's own `while`s (the
  *    tail-recursion interaction above).
  * 4. A non-unit callee produces its result through `return` instructions and
@@ -120,14 +126,22 @@ import { consumesLocal, mentionsLocal, oirFacts } from "./oir/facts.js";
 import type { OirFacts } from "./oir/facts.js";
 
 /**
- * Maximum mapped body size of an inlinable callee (instructions, counted
+ * Maximum PASS-ENTRY body size of an inlinable callee (instructions, counted
  * recursively through `if`/`while`/`blockScope` bodies, excluding
- * `declareLocal`). 30 sits just above the suite's small helpers and below the
- * scaling shapes' worker functions (40+ instructions): the compiler suite's
- * helpers all inline, `many-functions`/`big-match` workers stay calls, and
- * hot many-site callees inline completely under the caller allowance below.
+ * `declareLocal`; measured once at pass entry — the fixpoint's cascade may
+ * grow an admitted callee past it mid-run, and the grown splice rides the
+ * site-time gates). 40 sits between the library wrapper-chain callees the
+ * census measures (the ndarray/kernels small wrappers and shape checks —
+ * `array.cellsOf` at 31, `numeric.shapesEqual`/`vector.mapInto` at 35,
+ * `numeric.sameShapeInline` at 36, `numeric.addNew`/`ops.unaryIntoShape` at
+ * 37) and the scaling shapes' worker functions the compile-time gate rides
+ * (the `many-functions` worker measures 60 at entry, the `big-match`
+ * classifier thousands): the census wrapper chain splices, the scaling
+ * workers stay calls, and hot many-site callees inline completely under the
+ * caller allowance below (lab/results/wrapperchain-budget-curve.json holds
+ * the compile-time vs runtime curve behind the raise).
  */
-export const INLINE_BODY_BUDGET = 30;
+export const INLINE_BODY_BUDGET = 40;
 
 /** Hard cap on fixpoint iterations (call chains deeper than this stay calls). */
 const MAX_ITERATIONS = 6;
@@ -1656,6 +1670,20 @@ interface RewriteCtx {
    * the set is exact for the whole fixpoint.
    */
   stepStamped: Set<string>;
+  /**
+   * The functions whose PASS-ENTRY body measures within INLINE_BODY_BUDGET,
+   * computed ONCE at pass entry. The per-iteration eligibility loop reads
+   * this set instead of re-measuring the current body: the fixpoint's own
+   * cascade grows an admitted callee past the gate mid-run (its wrapper
+   * sites splice in during iteration 1), and a re-measure would then refuse
+   * the callee's own splice into ITS callers — the core call the budget
+   * admitted at entry would keep its call forever. The grown body stays
+   * bounded by the gates that re-measure at every site (the caller's
+   * doubling cap, the global instruction budget, the declared-locals
+   * ceiling), and entry sizes are pure functions of the input module, so
+   * the byte-identical-output law holds.
+   */
+  entryWithinBudget: Set<string>;
   /** The trait-leaf admission's switch (inlineFunctions's parameter). */
   traitLeaf: boolean;
   /** The plain-site leaf borrow's switch (inlineFunctions's parameter). */
@@ -1999,7 +2027,16 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
     // defers and frame slots run on the trap path, and an abort build
     // (padDefers undefined everywhere) never trips the guard.
     if (fn.padDefers !== undefined && fn.padDefers.length > 0) continue;
-    if (cyclic.has(fn.name) || instrCount(fn.body) > INLINE_BODY_BUDGET) continue;
+    // The body budget measures the PASS-ENTRY body (ctx.entryWithinBudget),
+    // never the current one: the fixpoint's own cascade grows a callee past
+    // the gate mid-run (measured on the ndarray census driver — addNew enters
+    // at 37, its wrapper sites splice in during iteration 1, and iteration 2
+    // re-measures it at 100 — so the re-measure refused the very splice the
+    // entry budget admitted, and the core call the census row names kept its
+    // call forever). The grown body stays bounded by the gates that re-measure
+    // at every site: the caller's doubling cap, the global instruction budget
+    // and the declared-locals ceiling all pay the splice's real cost.
+    if (cyclic.has(fn.name) || !ctx.entryWithinBudget.has(fn.name)) continue;
     // The instrumented build's step sites stay in their own frames (the
     // misattribution law on carriesStepSites); an unstamped body — every
     // plain debug and release build — is unaffected, and the walk is the
@@ -2085,11 +2122,13 @@ export function inlineFunctions(
   const startSizes = new Map<string, number>();
   const caps = new Map<string, number>();
   const currentSizes = new Map<string, number>();
+  const entryWithinBudget = new Set<string>();
   for (const fn of module.funcs) {
     const size = instrCount(fn.body);
     startSizes.set(fn.name, size);
     caps.set(fn.name, capGrowth * size);
     currentSizes.set(fn.name, size);
+    if (size <= INLINE_BODY_BUDGET) entryWithinBudget.add(fn.name);
   }
   const ctx: RewriteCtx = {
     eligible: new Map(),
@@ -2101,6 +2140,7 @@ export function inlineFunctions(
     budget: { remaining: globalBudget },
     sites: { count: 0 },
     stepStamped: new Set(module.funcs.filter((fn) => carriesStepSites(fn.body)).map((fn) => fn.name)),
+    entryWithinBudget,
     traitLeaf,
     leafBorrow,
     borrowBindings,
