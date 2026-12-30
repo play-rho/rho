@@ -3,11 +3,16 @@
  * rows' dedicated kernels over `complex128` (dtype f64) and `complex64`
  * (dtype f32), one census row per public operation, classes as the
  * packages' perf-class manifest states them. Every row is a uniform
- * stream of complex cells in, one stream out, and the floors ride the
- * parity and acceleration pair (kernels/cmath carries no copy-shaped
- * kernel, so the copy-multiple pair has no module row to read against);
- * the modulus/argument rows carry the acceleration pair alone, for the
- * reason their notes name.
+ * stream of complex cells in, one stream out. The elementwise rows
+ * (copy, negate, conjugate, the real scale, the multiply and the
+ * multiply-accumulate) are memory-bound elementwise walks — a cell is
+ * two scalars wide, so the walk moves two to four times the bytes the
+ * f64 rows move per cell against a handful of lane ops — and their
+ * floors ride the parity and copy-multiple pair, the family's own copy
+ * row the baseline reads beside (floor 2's memory-bound half, the
+ * vector families' own classification of the same shapes). The
+ * modulus/argument rows are compute-bound and carry the acceleration
+ * pair alone, for the reason their notes name.
  *
  * THE FILLS are exact-value fills every arm answers identically: the
  * components are small exact binary values whose products and sums are
@@ -186,7 +191,14 @@ function rhoHypot(a, b) {
  * and the wasmtime leg ride different rep counts by design, and an
  * unre-filled accumulate answers a different integer per rep count).
  */
-function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = false, refill = false, repsLocked = false, argFill, libCall, plainBody, jsStep, note, floors }) {
+function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = false, refill = false, repsLocked = false, pendingTake = false, argFill, libCall, plainBody, jsStep, note, floors, bound }) {
+  // The classification the measurements state: the elementwise walks are
+  // memory-bound elementwise (two to four scalars of traffic per cell
+  // against a handful of lane ops), so their floors ride the copy
+  // multiple against the family's own copy row; the transcendental
+  // real-output rows are compute-bound and ride the acceleration pair.
+  const rowBound = bound ?? (realOut ? "compute" : "memory");
+  const rowFloors = floors ?? (realOut ? ["acceleration"] : ["parity", "memoryBound"]);
   const w = WIDTHS[width];
   const s = w.suffix;
   const zDecl = realOut
@@ -217,8 +229,8 @@ function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = 
     dtype: width,
     family: into ? "elementwise" : "elementwise-allocating",
     class: "Accelerated",
-    bound: "compute",
-    floors: floors ?? ["parity", "acceleration"],
+    bound: rowBound,
+    floors: rowFloors,
     smalls: false,
     // The transcendental rows' lock: the call-heavy hypot/atan2 chains
     // cost milliseconds per pass at 400 reps on V8, so the wasmtime
@@ -228,6 +240,7 @@ function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = 
     // A locked row rides the same rep count on both engines; the
     // record's per-entry reps fields state what rode.
     ...(repsLocked ? { repsLocked: true } : {}),
+    ...(pendingTake ? { pendingTake: true } : {}),
     ...(note !== undefined ? { note } : {}),
     driver: {
       imports: ['import "kernels/cmath";', 'import "std/complex";', 'import "std/math";'],
@@ -307,6 +320,55 @@ function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = 
 for (const width of [F64, F32]) {
   const w = WIDTHS[width];
   const s = w.suffix;
+
+  // -- the copy: the family's same-bytes memory baseline (the copy
+  //    multiples read beside it; the harvested reference is the whole
+  //    ALLOCATING call — allocation included, the vector families' own
+  //    law, so copy rides after copyInto and its reading wins the key) --
+  cmathRow({
+    op: `copyInto${s}`,
+    width,
+    into: true,
+    pendingTake: true,
+    libCall: `copyInto${s}(zw, aw)`,
+    plainBody: (w2, at) => [
+      "let mut i = 0;",
+      "while i < n {",
+      `  ${at} = a[i];`,
+      "  i += 1;",
+      "}",
+    ],
+    jsStep: (n2, a, b, z, w2) => {
+      for (let i = 0; i < n2; i++) {
+        z[2 * i] = w2.round(a[2 * i]);
+        z[2 * i + 1] = w2.round(a[2 * i + 1]);
+      }
+    },
+    note: `the complex${width === F64 ? "128" : "64"} copy: the cells' interleaved words moved verbatim through the row's window moves — the same-bytes memory baseline the family's elementwise copy multiples read beside`,
+  });
+
+  cmathRow({
+    op: `copy${s}`,
+    width,
+    into: false,
+    pendingTake: true,
+    libCall: `copy${s}(aw)`,
+    plainBody: (w2, at) => [
+      "let mut i = 0;",
+      "while i < n {",
+      `  ${at} = a[i];`,
+      "  i += 1;",
+      "}",
+    ],
+    jsStep: (n2, a, b, out, w2) => {
+      for (let i = 0; i < n2; i++) {
+        out[2 * i] = w2.round(a[2 * i]);
+        out[2 * i + 1] = w2.round(a[2 * i + 1]);
+      }
+    },
+    note: `the allocating complex${width === F64 ? "128" : "64"} copy — the whole allocating call is the harvested memory reference for the ${width} cmath rows, allocation included (the vector families' own law)`,
+  });
+
   const set2 = (at, reExpr, imExpr) => `${at} = ${w.complex} { re: ${reExpr}, im: ${imExpr} };`;
   const mulRe = (A, B) => `${A}.re * ${B}.re - ${A}.im * ${B}.im`;
   const mulIm = (A, B) => `${A}.re * ${B}.im + ${A}.im * ${B}.re`;
@@ -336,7 +398,7 @@ for (const width of [F64, F32]) {
         z[2 * i + 1] = w2.round(-a[2 * i + 1]);
       }
     },
-    note: `the complex${width === F64 ? "128" : "64"} negation: the IEEE sign flip on both components through the row's lane shape`,
+    note: `the complex${width === F64 ? "128" : "64"} negation: the IEEE sign flip on both components through the row's lane shape — a memory-bound elementwise walk (two scalars per cell), so the floor is the copy multiple and the family's own copy row reads beside`,
   });
 
   cmathRow({
@@ -619,7 +681,7 @@ for (const width of [F64, F32]) {
       }
     },
     floors: ["acceleration"],
-    note: `the complex${width === F64 ? "128" : "64"} argument: atan2(im, re) (the (1,1) fill rides the segment-constant tail, an exact answer every arm spells identically); the floors carry the acceleration pair alone, for the reason the modulus row's note names`,
+    note: `the complex${width === F64 ? "128" : "64"} argument: atan2(im, re) (the (1,1) fill rides the segment-constant tail, an exact answer every arm spells identically); the floors carry the acceleration pair alone, for the reason the modulus row's note names. The miss here is structural, not a spelling debt: the bit law pins the lane arm to std/math's atan2 algorithm per lane, and the branch-free transcription of that chain (every quadrant band computed, selects everywhere) costs more per cell than the branchy scalar walk whose branches predict — the pair walk already halves the wasted lanes the one-cell spelling paid`,
   });
 
   cmathRow({

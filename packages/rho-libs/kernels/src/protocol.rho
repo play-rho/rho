@@ -65,8 +65,9 @@
 /// (`complex128`, `complex64`) are the interleaved value structs of
 /// std/complex: the store type is the struct, the window mapping is one
 /// element per `F64x2` and two per `F32x4` (the lanes carry `(re, im)`
-/// and `(re0, im0, re1, im1)`), the window forms read and write through
-/// the lane shuffles, `sumVec` closes per the reduction order's complex
+/// and `(re0, im0, re1, im1)`), the window forms ride the carriers' own
+/// group-element window moves (the element's packed words are the
+/// lanes), `sumVec` closes per the reduction order's complex
 /// law (`l0 + l2` real, `l1 + l3` imaginary on the narrow row; the wide
 /// row's window IS the element), and the rows implement `Numeric` and
 /// nothing ordered. The mask row (`bool`) is a
