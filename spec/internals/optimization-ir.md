@@ -215,9 +215,10 @@ dialect contract:
 
 ## Decision 4 — the migration order, gated
 
-The substrate lands first, then passes migrate in descending payoff.
-Each step is separately gated, and the pipeline runs old and new side by
-side until the gate clears:
+The substrate landed first, then the passes migrated in descending
+payoff — the order below, executed whole by Decision 6's amendment.
+Each step was separately gated, and the pipeline ran old and new side
+by side until the gate cleared:
 
 1. **The substrate.** `lower`/`legalize` over structured SSA with block
    arguments, the dominator tree, use-def chains, the loop tree, and the
@@ -237,19 +238,23 @@ side until the gate clears:
    with global value numbering over the def-use graph, with the
    join-merge law (a binding either arm killed joins as killed) falling
    out of block arguments instead of a special-case merge rule. *Wired
-   behind the gate:* the substrate is productionized under `src/oir/`
+   behind the gate — the wiring as the step landed; the engine gate died
+   with Decision 6's amendment, the bail treatment with Decision 7's:*
+   the substrate was productionized under `src/oir/`
    (`form.ts`, `fold.ts`, `legalize.ts`, `constprop.ts` — the test-tree
-   spike is that surface's compatibility spell), the pipeline carries
+   spike is that surface's compatibility spell), the pipeline carried
    the step as the `oir-constprop` descriptor registered directly after
-   the MIR `constprop` (which stands down under `optPipeline: "oir"` —
-   exactly one constprop path touches any one function; a function the
-   conversion bails on takes the MIR pass's own per-function treatment
-   inside the OIR step), the internal configuration
-   (`ProjectOptions.optPipeline`, carried in the pipeline overrides bag)
-   selects the engine, and `tools/oir-parity.mjs` is the differential
-   gate. The modeled surface is straight-line + `if` + `blockScope` over
-   the declared-pure leaves; a `while`-bearing body bails until the loop
-   passes themselves read this form (steps 3-6) — the step-2 A/B
+   the then-live MIR `constprop` (which stood down under
+   `optPipeline: "oir"` — exactly one constprop path touched any one
+   function; a function the conversion bailed on took the MIR pass's
+   own per-function treatment inside the OIR step), the internal
+   configuration (`ProjectOptions.optPipeline`, carried in the pipeline
+   overrides bag) selected the engine, and `tools/oir-parity.mjs`
+   remains the differential gate. The modeled surface at the step's
+   landing was straight-line + `if` + `blockScope` over the
+   declared-pure leaves; a `while`-bearing body bailed until the loop
+   passes themselves read this form (steps 3-6, landed since) — the
+   step-2 A/B
    (`lab/results/oirgvn-round1.json`, `oirgvn-round2.json`) measured the
    alternative as a cliff: a converted loop re-spells the update and
    condition the downstream loop passes match (the bounds elision, the
@@ -281,7 +286,8 @@ side until the gate clears:
    carried slot — the naive temp-plus-edge-store spelling is semantically
    identical but is a shape the loop rewrites' matchers never held, and
    the direct store keeps the legalized body at the spelling those
-   passes read when the loop surface returns with steps 3-6.
+   passes read — the loop surface returned with steps 3-6, and the
+   spelling held.
 3. **Bounds and range elision** (today `bounds.ts`). The range analysis
    produces facts once; elision consumes them. The compound-condition
    proofs the MIR pass re-scans per shape become ordinary
@@ -317,38 +323,42 @@ side until the gate clears:
    exactly as today. An off-tier build refuses by capability, before
    cost, byte for byte.
 
-**The gate, every step.** New and old run behind internal pipeline
-configuration (`optPipeline: "legacy" | "oir"`, default `legacy` —
-internal configuration of the pass manager, not a public flag). The
-differential harness compiles the whole corpus — the claimcheck probe
-set, the examples, the std test programs, the lab kernels — under both
-pipelines at every opt level and compares: stdout bytes, exit codes,
-trap records, `__rho_live_objects` at exit, and the bit patterns of
-every float answer (NaN payloads and `-0` included). The parity law is
-semantic, not byte-identical: an OIR pass may produce different bytes
-(its point is to), and when it does, the A/B record names the shape and
-the measured win or loss. Byte-identical refusal pins (a shape a pass
-deliberately does not take) stay pinned on the legacy pipeline, which
-keeps running until the last pass has migrated and soaked for one
-release cycle — then retirement of the legacy path is a deliberate
-amendment of this record with the differential gate's last green run
-cited. `--opt none` never changes: it remains the lowering-plus-RC
-scalar oracle both pipelines are debugged against.
+**The gate, every step.** While the migration ran, new and old ran
+behind internal pipeline configuration (`optPipeline: "legacy" | "oir"`,
+default `legacy` — internal configuration of the pass manager, not a
+public flag; the record then carried that override, and Decision 6's
+amendment removed it). The differential harness compiled the whole
+corpus — the claimcheck probe set, the examples, the std test programs,
+the lab kernels — under both pipelines at every opt level and compared:
+stdout bytes, exit codes, trap records, `__rho_live_objects` at exit,
+and the bit patterns of every float answer (NaN payloads and `-0`
+included). The parity law is semantic, not byte-identical: an OIR pass
+may produce different bytes (its point is to), and when it does, the
+A/B record names the shape and the measured win or loss. Byte-identical
+refusal pins (a shape a pass deliberately does not take) stayed pinned
+on the legacy pipeline, which kept running until the last pass had
+migrated and soaked for one release cycle — the retirement that law
+named is Decision 6's amendment, cited with the differential gate's
+last green run. `--opt none` never changed: it remains the
+lowering-plus-RC scalar oracle, the one both pipelines were debugged
+against.
 
 ## Decision 5 — ownership, surface, and what this record forbids
 
 - **OIR lives in the compiler package**, under `src/oir/`, and obeys the
   browser-compatibility law — no Node-only APIs, bundleable like the rest
-  of `@play-rho/compiler`. The first production pass ships on it at
-  migration step 2 (behind the gated configuration); nothing is exported
-  from the package's public barrel and nothing ships in the npm surface,
-  and the test-tree spike (`ssair.ts`) is the production modules'
-  compatibility spell, never an import of src/.
-- **The old pipeline is a semantic oracle, permanently for `none`, for
-  the migration's length for `speed`/`size`.** Differential evidence is
-  the acceptance bar of every step; a step whose gate has not cleared
-  does not flip the default, and the flag exists so the flip is a
-  configuration change, not a code event.
+  of `@play-rho/compiler`. The first production pass shipped on it at
+  migration step 2 (behind the then-gated configuration); nothing is
+  exported from the package's public barrel and nothing ships in the
+  npm surface, and the test-tree spike (`ssair.ts`) is the production
+  modules' compatibility spell, never an import of src/.
+- **The old pipeline was the semantic oracle — permanently for `none`,
+  for the migration's length for `speed`/`size`.** Differential evidence
+  was the acceptance bar of every step; a step whose gate had not
+  cleared did not flip the default, and the flag existed so the flip
+  was a configuration change, not a code event — the flip Decision 6
+  executed, which removed the flag with the legacy path. `--opt none`
+  never changed: it remains the lowering-plus-RC scalar oracle.
 - **No hidden rewrite after release.** After 0.1.0, the architecture
   this record names changes only by amending this record — a new
   decision section with its own evidence — never by a pass creeping
