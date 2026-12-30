@@ -360,19 +360,22 @@ fn addCore(mut cur: Bytes, prev: Bytes, n: i32) -> unit {
 // splice. Nine swizzles and six ors move forty-eight bytes; the scalar
 // twin moves them one at a time.
 //
-// THE TABLES' SHAPE. The deinterleave direction spells its nine gather
-// tables as inline local lets and compiles exactly. The interleave
-// direction deliberately carries the same-shaped tables in a private
-// struct built once per call: the inline-local (and helper-call) spellings
-// of THESE tables miscompile in loop context on both engines — the
-// withLane chain's materialized i32 constants for swizzle indices two and
-// three lose their stores, and the swizzle gathers read lane zero instead
-// (lab/interweave-isolate reproduces in two files; the spelling probe's
-// identity gate caught it before any timing, the finding rides
-// lab/results/interweave-ab.json for the compiler lane). The
-// table-as-field shape answers exactly at every probe size, so it is the
-// landed form; the builder is a separate function and carries the
-// struct's allocation — the bare core itself allocates nothing.
+// THE TABLES' SHAPE. Both directions spell their nine gather tables as
+// inline local lets. The interleave direction carried them in a private
+// struct for one window of the tree's history: the inline-local (and
+// helper-call) spellings of THESE tables miscompiled in loop context on
+// the 12-30 tree — the withLane chain's materialized i32 constants for
+// swizzle indices two and three lost their stores, and the swizzle
+// gathers read lane zero instead (lab/interweave-isolate reproduces in
+// two files; the spelling probe's identity gate caught it before any
+// timing, the finding rides lab/results/interweave-ab.json for the
+// compiler lane). The compiler answers the shape exactly since, and the
+// struct carrier itself cost the row its floor — its nine fields rode
+// the loop re-read every group (the residual probe reads the struct walk
+// at 1.49x the copy on V8 and 1.56x on wasmtime against the local walk's
+// 1.06x / 1.19x, lab/kernresid-interleave-probe) — so the tables are
+// locals again, the deinterleave direction's own landed shape, re-gated
+// through the probe's identity ladder on both engines before the landing.
 
 /// Split an interleaved RGB row into its three planes: `r[i] = src[3i]`,
 /// `g[i] = src[3i + 1]`, `b[i] = src[3i + 2]` for every pixel `i` below
@@ -618,93 +621,70 @@ pub fn interleave3Into(
 // walk touches, so the unchecked accesses are provably in bounds.
 //
 // The default build spells the three windows through the zero-fill
-// swizzle vocabulary over the nine tables of `InterleaveTables`, built
-// once per call above the walk: per window three zero-fill gathers
-// joined by `|` through the bitcast bridges, one basic block per
-// sixteen-pixel group, no branch and no call inside the loop. The
-// spelling probe (lab/results/interweave-ab.json) reads this form 0.33
-// us per rep on V8 and 0.32 on wasmtime against the straight-line
-// shuffle arm it replaced at 0.91/0.42 — V8 reads the immediate shuffle
-// vocabulary at over twice wasmtime's cost and the swizzle is the
-// spelling both engines read fastest, the deinterleave probe's own
-// verdict mirrored. The tables deliberately ride a struct: the
-// inline-local and helper-call spellings miscompile for these tables in
-// loop context (the pair's SIMD lane layout comment; the probe's identity gate
-// caught both before any timing). The build's own per-call allocation
-// rides `buildInterleaveTables` — the bare core allocates nothing.
+// swizzle vocabulary over the nine index tables, spelled as loop
+// invariants above the walk: per window three zero-fill gathers joined
+// by `|` through the bitcast bridges, one basic block per sixteen-pixel
+// group, no branch and no call inside the loop. The tables are plain
+// `let` locals — the deinterleave direction's own carrier, whose fields
+// the walk never re-reads: the struct-carried spelling this replaces
+// reloaded every table from the per-call struct on every group, and the
+// row paid for it (the residual probe, lab/kernresid-interleave-probe,
+// reads the struct walk at 1.49x the copy on V8 and 1.56x on wasmtime
+// against the local walk's 1.06x / 1.19x — the deinterleave direction's
+// own holding numbers). The local shape miscompiled on the 12-30 tree
+// (the compiler dropped materialized swizzle-index constants in loop
+// context; lab/interweave-isolate names the dropped lanes) and answers
+// exactly on today's tree: the probe's identity gate re-ran the whole
+// remainders-and-tails ladder on both engines before anything timed, and
+// the package's byteidentity pins hold the landed arm's answers under
+// both builds.
 #[cfg(simd)]
-struct InterleaveTables {
-  r0: I8x16,
-  g0: I8x16,
-  b0: I8x16,
-  r1: I8x16,
-  g1: I8x16,
-  b1: I8x16,
-  r2: I8x16,
-  g2: I8x16,
-  b2: I8x16,
-}
-
-// The nine zero-fill gather tables: output window 0 holds bytes 0..15
-// (pixels 0..4 whole plus pixel 5's red), window 1 holds bytes 16..31
-// (pixel 5's green and blue, pixels 6..10 through pixel 10's green),
-// window 2 holds bytes 32..47 (pixel 10's blue, pixels 11..15 whole). A
-// field's named (lane, source) pairs gather the plane window's bytes at
-// the output lanes their byte offsets name; every lane a chain never
-// names stays at sixteen (out of range, the zero-fill).
-#[cfg(simd)]
-fn buildInterleaveTables() -> InterleaveTables {
+fn interleave3Core(mut dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32) -> unit {
   // Window 0 red: out lanes 0,3,6,9,12,15 <- r lanes 0..5.
-  let r0 = I8x16.splat(16).withLane(0, 0).withLane(3, 1).withLane(6, 2).withLane(9, 3).withLane(12, 4).withLane(
+  let tr0 = I8x16.splat(16).withLane(0, 0).withLane(3, 1).withLane(6, 2).withLane(9, 3).withLane(12, 4).withLane(
     15,
     5,
   );
   // Window 0 green: out lanes 1,4,7,10,13 <- g lanes 0..4.
-  let g0 = I8x16.splat(16).withLane(1, 0).withLane(4, 1).withLane(7, 2).withLane(10, 3).withLane(
+  let tg0 = I8x16.splat(16).withLane(1, 0).withLane(4, 1).withLane(7, 2).withLane(10, 3).withLane(
     13,
     4,
   );
   // Window 0 blue: out lanes 2,5,8,11,14 <- b lanes 0..4.
-  let b0 = I8x16.splat(16).withLane(2, 0).withLane(5, 1).withLane(8, 2).withLane(11, 3).withLane(
+  let tb0 = I8x16.splat(16).withLane(2, 0).withLane(5, 1).withLane(8, 2).withLane(11, 3).withLane(
     14,
     4,
   );
   // Window 1 red: out lanes 2,5,8,11,14 <- r lanes 6..10.
-  let r1 = I8x16.splat(16).withLane(2, 6).withLane(5, 7).withLane(8, 8).withLane(11, 9).withLane(
+  let tr1 = I8x16.splat(16).withLane(2, 6).withLane(5, 7).withLane(8, 8).withLane(11, 9).withLane(
     14,
     10,
   );
   // Window 1 green: out lanes 0,3,6,9,12,15 <- g lanes 5..10.
-  let g1 = I8x16.splat(16).withLane(0, 5).withLane(3, 6).withLane(6, 7).withLane(9, 8).withLane(12, 9).withLane(
+  let tg1 = I8x16.splat(16).withLane(0, 5).withLane(3, 6).withLane(6, 7).withLane(9, 8).withLane(12, 9).withLane(
     15,
     10,
   );
   // Window 1 blue: out lanes 1,4,7,10,13 <- b lanes 5..9.
-  let b1 = I8x16.splat(16).withLane(1, 5).withLane(4, 6).withLane(7, 7).withLane(10, 8).withLane(
+  let tb1 = I8x16.splat(16).withLane(1, 5).withLane(4, 6).withLane(7, 7).withLane(10, 8).withLane(
     13,
     9,
   );
   // Window 2 red: out lanes 1,4,7,10,13 <- r lanes 11..15.
-  let r2 = I8x16.splat(16).withLane(1, 11).withLane(4, 12).withLane(7, 13).withLane(10, 14).withLane(
+  let tr2 = I8x16.splat(16).withLane(1, 11).withLane(4, 12).withLane(7, 13).withLane(10, 14).withLane(
     13,
     15,
   );
   // Window 2 green: out lanes 2,5,8,11,14 <- g lanes 11..15.
-  let g2 = I8x16.splat(16).withLane(2, 11).withLane(5, 12).withLane(8, 13).withLane(11, 14).withLane(
+  let tg2 = I8x16.splat(16).withLane(2, 11).withLane(5, 12).withLane(8, 13).withLane(11, 14).withLane(
     14,
     15,
   );
   // Window 2 blue: out lanes 0,3,6,9,12,15 <- b lanes 10..15.
-  let b2 = I8x16.splat(16).withLane(0, 10).withLane(3, 11).withLane(6, 12).withLane(9, 13).withLane(12, 14).withLane(
+  let tb2 = I8x16.splat(16).withLane(0, 10).withLane(3, 11).withLane(6, 12).withLane(9, 13).withLane(12, 14).withLane(
     15,
     15,
   );
-  InterleaveTables { r0: r0, g0: g0, b0: b0, r1: r1, g1: g1, b1: b1, r2: r2, g2: g2, b2: b2 }
-}
-
-#[cfg(simd)]
-fn interleave3Core(mut dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32) -> unit {
-  let t = buildInterleaveTables();
   let mut p = 0;
   while p + 16 <= pixels {
     let at = p * 3;
@@ -713,22 +693,22 @@ fn interleave3Core(mut dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32) ->
     let b0 = b.loadI8x16Unchecked(p);
     // Window 0: bytes 0..15 — red lanes 0,3,6,9,12,15 gather r 0..5;
     // green 1,4,7,10,13 gather g 0..4; blue 2,5,8,11,14 gather b 0..4.
-    let rv0 = r0.swizzle(t.r0).bits().asI32x4();
-    let gv0 = g0.swizzle(t.g0).bits().asI32x4();
-    let bv0 = b0.swizzle(t.b0).bits().asI32x4();
+    let rv0 = r0.swizzle(tr0).bits().asI32x4();
+    let gv0 = g0.swizzle(tg0).bits().asI32x4();
+    let bv0 = b0.swizzle(tb0).bits().asI32x4();
     dst.storeI8x16Unchecked(at, (rv0 | gv0 | bv0).bits().asI8x16());
     // Window 1: bytes 16..31 — red lanes 2,5,8,11,14 gather r 6..10;
     // green 0,3,6,9,12,15 gather g 5..10; blue 1,4,7,10,13 gather b 5..9.
-    let rv1 = r0.swizzle(t.r1).bits().asI32x4();
-    let gv1 = g0.swizzle(t.g1).bits().asI32x4();
-    let bv1 = b0.swizzle(t.b1).bits().asI32x4();
+    let rv1 = r0.swizzle(tr1).bits().asI32x4();
+    let gv1 = g0.swizzle(tg1).bits().asI32x4();
+    let bv1 = b0.swizzle(tb1).bits().asI32x4();
     dst.storeI8x16Unchecked(at + 16, (rv1 | gv1 | bv1).bits().asI8x16());
     // Window 2: bytes 32..47 — red lanes 1,4,7,10,13 gather r 11..15;
     // green 2,5,8,11,14 gather g 11..15; blue 0,3,6,9,12,15 gather b
     // 10..15.
-    let rv2 = r0.swizzle(t.r2).bits().asI32x4();
-    let gv2 = g0.swizzle(t.g2).bits().asI32x4();
-    let bv2 = b0.swizzle(t.b2).bits().asI32x4();
+    let rv2 = r0.swizzle(tr2).bits().asI32x4();
+    let gv2 = g0.swizzle(tg2).bits().asI32x4();
+    let bv2 = b0.swizzle(tb2).bits().asI32x4();
     dst.storeI8x16Unchecked(at + 32, (rv2 | gv2 | bv2).bits().asI8x16());
     p += 16;
   }

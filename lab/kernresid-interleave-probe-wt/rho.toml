@@ -1,0 +1,7 @@
+[package]
+name = "kernresid-interleave-probe-wt"
+version = "0.1.0"
+description = "The interleave3Into residual probe: the committed struct-carried zero-fill swizzle arm against the local-table and immediate-shuffle candidates and an unrolled variant, one interleaved round set, byte-identity checked against the scalar walk, with a v128 copy control beside (the memoryBound baseline's own shape)."
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }
