@@ -9,7 +9,11 @@
  * maps onto exactly the same lane surface and every refusal names exactly
  * the same reason text.
  *
- * THE SHAPE OF THE PASS. Per function: `lowerToOir` converts the body; a
+ * THE SHAPE OF THE PASS. Per function: the candidate gate first — a body
+ * with no `while` has no target and skips the conversion whole (the hoist
+ * step's gate; the form's loop tree is empty for such a body, so the
+ * rewrite's sites/tree zip could only run zero iterations, and skipping
+ * is byte-identical) — then `lowerToOir` converts the body; a
  * function whose conversion bails KEEPS ITS ORIGINAL BODY and the pass
  * declines it — the bail reason is counted in the returned census, and no
  * second vectorizer exists (the fallback retirement: the substrate is the
@@ -141,7 +145,7 @@
  */
 
 import { isOverflowCheckedBinop, type IrBinOp, type IrFunc, type IrInstr, type IrLocal, type IrModule } from "../ir.js";
-import { lowerToOir, OirBail, dominates } from "./form.js";
+import { bodyBearsWhile, lowerToOir, OirBail, dominates } from "./form.js";
 import type { OirBlock, OirFunc, OirInstr, OirTerm, OirValue } from "./form.js";
 import { loopTreeOf } from "./looptree.js";
 import type { LoopTree, OirLoop } from "./looptree.js";
@@ -532,6 +536,17 @@ export function vectorizeOnOir(module: IrModule, report?: VectorizeRemark[]): Oi
   const census: OirVecCensus = { oirFuncs: 0, bailedFuncs: 0, bailReasons: {} };
   for (const fn of module.funcs) {
     if (fn.extern !== undefined) continue; // no body to walk
+    // The candidate gate (the hoist step's own gate; unroll's candidate
+    // shape check is the same move): a body with no `while` cannot give
+    // the pass a target. The rewrite zips the MIR while sites against the
+    // form's loop tree, and the construction creates loop blocks only at
+    // `while` visits — a no-`while` body converts to an empty tree, the
+    // zip runs zero iterations, no plan can fire and the body is left
+    // untouched — so the conversion this gate skips was provably spent on
+    // a no-op, and skipping it is byte-identical. The skipped function was
+    // never judged on the form, so it counts nowhere in the split (the
+    // same shape the unroll step's candidate gate takes).
+    if (!bodyBearsWhile(fn.body)) continue; // no loop: the vectorizer has no target
     let oir: OirFunc;
     try {
       oir = lowerToOir(fn);
