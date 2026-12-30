@@ -106,6 +106,16 @@ export interface Attribute {
    * enum carrying it refuses at the placement law.
    */
   worker?: boolean;
+  /**
+   * True when the parser refused the attribute's name (an unknown capability
+   * or target name) with its pointed E0100 and kept the attribute only so
+   * recovery continues — the refusal is the one diagnostic for the name. Every
+   * downstream gate reads this mark and skips the spelling it cannot judge:
+   * the module contract's E0300, the target-arm coverage's E0303, the
+   * checker's stated-tier E0300 and the emitter's recorded set answer only
+   * for names the vocabulary accepted, so one root cause never reports twice.
+   */
+  refused?: true;
 
   span: Span;
 }

@@ -553,16 +553,18 @@ export function firstFailingCfg(
  * The wasm tier names an attribute run STATES: the `#[requires(...)]` /
  * `#![requires(...)]` names, in spelling order, deduplicated. `cfg`
  * attributes state nothing (they select). The names are the build's feature
- * set — the parser refused anything else — so the checker's E0300 and the
- * emitter's recorded set read them without revalidation.
+ * set — the parser refused anything else, and a refused name (the attribute
+ * carries the parser's mark) never reads as a stated tier: the refusal is
+ * the one diagnostic for it, and the checker's E0300 and the emitter's
+ * recorded set judge only names the vocabulary accepted.
  */
 export function statedRequires(
-  attrs: readonly Pick<Attribute, "attr" | "name">[] | undefined,
+  attrs: readonly Pick<Attribute, "attr" | "name" | "refused">[] | undefined,
 ): string[] {
   if (attrs === undefined) return [];
   const out: string[] = [];
   for (const attr of attrs) {
-    if (attr.attr === "requires" && !out.includes(attr.name)) out.push(attr.name);
+    if (attr.attr === "requires" && attr.refused !== true && !out.includes(attr.name)) out.push(attr.name);
   }
   return out;
 }
