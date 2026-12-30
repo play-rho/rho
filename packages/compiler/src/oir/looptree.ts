@@ -58,9 +58,13 @@ export interface LoopTree {
   loops: OirLoop[];
   /** The loop whose header is `header`. */
   loopOf(header: OirBlock): OirLoop | undefined;
-  /** Whether the block belongs to the loop's condition region (the
-   * header's own frame: the per-iteration machinery the loop rewrites
-   * own, never a body's inheritance). */
+  /** Whether the block belongs to the loop's own region — the condition
+   * region, the body chain, the exit and every nested construct's
+   * skeleton the region walk reaches (the query is broader than its
+   * historical name: a body block answers true, so a caller asking
+   * whether the block RUNS inside one iteration composes this with
+   * `inBodyFrame`, and a caller asking whether the block could sit on
+   * the loop's per-iteration paths needs no second query). */
   inConditionRegion(loop: OirLoop, block: OirBlock): boolean;
   /** Whether the block belongs to the loop's body chain (directly — the
    * chain's own blocks, nested loops' regions excluded). */
