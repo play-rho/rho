@@ -22,6 +22,7 @@ import {
 } from "../types.js";
 import { Checker, LocalVar } from "./core.js";
 import type { CheckerCtor } from "./core.js";
+import { groupWindowLaw } from "../grouparray.js";
 import { firstUnsupportedEqElem } from "./int-literals.js";
 import { isTypelessCollectionCtor } from "./mono.js";
 import { overloadMethodSigSpelling, overloadSigSpelling } from "./overload-types.js";
@@ -719,16 +720,25 @@ return class extends Base {
         const elem = recvType.elem;
         // The element law: the width families' own prim names, the i16x8
         // window both half-storage types (pattern-blind 2-byte slots, item
-        // 130 — the proposal has no f16x8).
+        // 130 — the proposal has no f16x8), and — the group-element law —
+        // the inline-group carriers whose flat member list is exactly two
+        // of the lane's own scalar (the complex rows: `Complex128` under
+        // the wide windows whole, `Complex64` under the narrow windows as
+        // a pair; groupWindowLaw names the bounds width and the helper
+        // suffix the lowering emits).
         const wantElem = simdArrayElemOf(shape.lanes);
         const elemOk =
           wantElem !== undefined
             ? elem.kind === "prim" && elem.name === wantElem
             : simdHalfElemOf(shape.lanes) && elem.kind === "prim" && isHalfFloat(elem);
-        if (!elemOk) {
+        const groupWindow = elemOk ? undefined : groupWindowLaw(shape.lanes, elem);
+        if (!elemOk && groupWindow === undefined) {
           const want = wantElem ?? "f16, bf16";
+          // The voice: a scalar mismatch keeps the carrier message alone;
+          // an inline-group receiver names the group law it missed.
+          const groupVoice = elem.kind === "prim" ? "" : " (and on arrays of the two-scalar inline groups the lane family's windows carry whole)";
           this.error(
-            `SIMD method '${methodName}' is only defined on Array[${want}], found '${typeName(recvType)}'`,
+            `SIMD method '${methodName}' is only defined on Array[${want}]${groupVoice}, found '${typeName(recvType)}'`,
             expr.span,
             "E0230",
           );
@@ -939,10 +949,14 @@ return class extends Base {
         // lane family (the extended loads are byte-view-only — they
         // reinterpret an 8-byte window, not the element's own window); a
         // byte view carries every family (the Bytes window's law — the 16
-        // bytes reinterpret as any family's lanes).
+        // bytes reinterpret as any family's lanes); and the group-element
+        // law admits the two-scalar inline-group views beside (the
+        // complex rows' `Slice[Complex128]`/`Slice[Complex64]`, the same
+        // shapes and widths the array carrier carries).
         const wantElem = simdArrayElemOf(shape.lanes);
         const byteView = elem.kind === "prim" && elem.name === "byte";
-        if (!byteView && (wantElem === undefined || !(elem.kind === "prim" && elem.name === wantElem))) {
+        const groupWindow = shape.ext === undefined ? groupWindowLaw(shape.lanes, elem) : undefined;
+        if (!byteView && groupWindow === undefined && (wantElem === undefined || !(elem.kind === "prim" && elem.name === wantElem))) {
           // The extended loads have no element family of their own — their
           // carrier is the byte view alone — so the message names just that
           // instead of spelling "Slice[byte] (and on Slice[byte], ...)".

@@ -181,6 +181,29 @@ export const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
         entries.push([`${base}_unchecked`, shape], [`${base}_unchecked_b`, shape]);
       }
     }
+    // The group-element windows (the complex rows' carriers): the element
+    // is an inline group of exactly two lane scalars, and the suffix after
+    // the lanes IS the group layout (grouparray.ts — the same suffix law
+    // the group family's own helpers carry). `Complex128` (`gdd`, stride
+    // 16) rides a wide window whole — one element per window, the bounds
+    // window 1; `Complex64` (`gff`, stride 8) rides a narrow window as a
+    // pair — two elements per window, the bounds window 2; the integer
+    // twins admit their own two-member structs identically.
+    for (const [lanes, suffix, stride, window] of [
+      ["f64x2", "gdd", 16, 1],
+      ["i64x2", "gjj", 16, 1],
+      ["f32x4", "gff", 8, 2],
+      ["i32x4", "gii", 8, 2],
+    ] as const) {
+      const groupEntries: [string, ElementAccessShape][] = [
+        [`rho_simd_load_${lanes}_${suffix}`, { kind: "loadV", lanes, over: "array", stride, window }],
+        [`rho_simd_store_${lanes}_${suffix}`, { kind: "storeV", lanes, over: "array", stride, window }],
+      ];
+      for (const [base, shape] of groupEntries) {
+        entries.push([base, shape], [`${base}_b`, shape]);
+        entries.push([`${base}_unchecked`, shape], [`${base}_unchecked_b`, shape]);
+      }
+    }
     for (const lanes of ["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"] as const) {
       const window = SIMD_WINDOW_OF[lanes].bytes;
       const simdEntries: [string, ElementAccessShape][] = [

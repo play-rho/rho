@@ -111,6 +111,7 @@ const CELL_ONLY_BASES: ReadonlySet<string> = new Set([
   // accesses — every family's array windows, the Bytes reinterpret windows
   // and the extended loads.
   ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8"].flatMap((l) => [`rho_simd_load_${l}`, `rho_simd_store_${l}`]),
+    ...["f64x2_gdd", "i64x2_gjj", "f32x4_gff", "i32x4_gii"].flatMap((l) => [`rho_simd_load_${l}`, `rho_simd_store_${l}`]),
   ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"].flatMap((l) => [
     `rho_simd_bytes_load_${l}`,
     `rho_simd_bytes_store_${l}`,

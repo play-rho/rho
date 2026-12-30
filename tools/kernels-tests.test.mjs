@@ -430,11 +430,13 @@ const PERF_CLASSES = {
   },
   cmath: {
     accelerated: [
+      "copyIntoC128", "copyC128",
       "negIntoC128", "negC128",
       "conjugateIntoC128", "conjugateC128",
       "realScaleIntoC128", "realScaleC128",
       "mulIntoC128", "mulC128", "macIntoC128", "macC128",
       "magnitudeIntoC128", "magnitudeC128", "phaseIntoC128", "phaseC128",
+      "copyIntoC64", "copyC64",
       "negIntoC64", "negC64",
       "conjugateIntoC64", "conjugateC64",
       "realScaleIntoC64", "realScaleC64",

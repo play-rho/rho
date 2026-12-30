@@ -97,6 +97,12 @@ const STRIDE_OF: ReadonlyMap<string, number> = new Map([
   // Bytes twins index bytes directly (stride 1), as do the extended loads.
   ...["f32x4", "i32x4"].flatMap((l) => [[`rho_simd_load_${l}`, 4], [`rho_simd_store_${l}`, 4]] as [string, number][]),
   ...["f64x2", "i64x2"].flatMap((l) => [[`rho_simd_load_${l}`, 8], [`rho_simd_store_${l}`, 8]] as [string, number][]),
+  // The group-element windows (the complex rows' carriers): the suffix
+  // IS the two-scalar group layout, the stride the layout's own (16 for
+  // the wide windows' one-element form, 8 for the narrow windows'
+  // two-element pair).
+  ...["f64x2_gdd", "i64x2_gjj"].flatMap((l) => [[`rho_simd_load_${l}`, 16], [`rho_simd_store_${l}`, 16]] as [string, number][]),
+  ...["f32x4_gff", "i32x4_gii"].flatMap((l) => [[`rho_simd_load_${l}`, 8], [`rho_simd_store_${l}`, 8]] as [string, number][]),
   ...["i16x8"].flatMap((l) => [[`rho_simd_load_${l}`, 2], [`rho_simd_store_${l}`, 2]] as [string, number][]),
   ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"].flatMap((l) => [
     [`rho_simd_bytes_load_${l}`, 1],

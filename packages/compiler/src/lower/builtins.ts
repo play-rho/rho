@@ -42,6 +42,7 @@ import {
 } from "./shared.js";
 import type { LowererCtor } from "./core.js";
 import { emitHalfToF32, emitHalfFromF32 } from "./halffloat.js";
+import { groupWindowLaw } from "../grouparray.js";
 import { SIMD_V128_METHODS, SimdOp, scalarMemFormWidth } from "../checker/surfaces.js";
 
 /**
@@ -832,6 +833,7 @@ return class extends Base {
       // twin leaves both the view's words and the owner's refcount alone.
       case "simd_load": {
         const args = evalArgs();
+        const lanes = info.simdLanes!;
         const unchecked =
           info.simdOver === "array_unchecked" || info.simdOver === "bytes_unchecked" || info.simdOver === "slice_unchecked";
         // The extended loads: an 8-byte window sign/zero-extended into the
@@ -842,14 +844,21 @@ return class extends Base {
         if (info.simdOver === "slice" || info.simdOver === "slice_unchecked") {
           const elem = info.typeArgs?.[0] ?? ({ kind: "error" } as RhoType);
           const byteView = isByteType(elem);
-          const width = info.simdExt !== undefined ? 8 : byteView ? 16 : info.simdLanes === "f64x2" || info.simdLanes === "i64x2" ? 2 : 4;
+          // The group-element windows: the suffix rides the helper name
+          // (`rho_simd_load_<lanes>_<suffix>`), the width is the window's
+          // element count in the view's own units (1 at stride 16, 2 at
+          // stride 8) — groupWindowLaw is the one law the checker read.
+          const group = info.simdExt === undefined ? groupWindowLaw(lanes, elem) : undefined;
+          const width = group !== undefined ? group.width : info.simdExt !== undefined ? 8 : byteView ? 16 : info.simdLanes === "f64x2" || info.simdLanes === "i64x2" ? 2 : 4;
           const { owner, addr } = this.emitSliceWindowParts(args[0]!, args[1]!, expr.span, width, !unchecked);
           const func =
             info.simdExt !== undefined
               ? `${extLoadName}_unchecked`
-              : byteView
-                ? `rho_simd_bytes_load_${info.simdLanes}_unchecked`
-                : `rho_simd_load_${info.simdLanes}_unchecked`;
+              : group !== undefined
+                ? `rho_simd_load_${info.simdLanes}_${group.suffix}_unchecked`
+                : byteView
+                  ? `rho_simd_bytes_load_${info.simdLanes}_unchecked`
+                  : `rho_simd_load_${info.simdLanes}_unchecked`;
           const call: IrInstr =
             dst !== undefined && dst.wasm !== "none"
               ? { k: "call", dst: dst.index, func, args: [owner.index, addr.index], borrowRecv: true, span: expr.span }
@@ -858,6 +867,19 @@ return class extends Base {
           return;
         }
         const over = info.simdOver === "array" || info.simdOver === "array_unchecked" ? "array" : "bytes";
+        if (over === "array" && extLoadName === undefined) {
+          const group = groupWindowLaw(lanes, info.typeArgs?.[0] ?? ({ kind: "error" } as RhoType));
+          if (group !== undefined) {
+            emitCall(
+              `rho_simd_load_${lanes}_${group.suffix}${unchecked ? "_unchecked" : ""}`,
+              [args[0]!.index, args[1]!.index],
+              undefined,
+              undefined,
+              expr.span,
+            );
+            return;
+          }
+        }
         emitCall(
           extLoadName !== undefined
             ? `${extLoadName}${unchecked ? "_unchecked" : ""}`
@@ -873,17 +895,37 @@ return class extends Base {
       }
       case "simd_store": {
         const args = evalArgs();
+        const lanes = info.simdLanes!;
         const unchecked =
           info.simdOver === "array_unchecked" || info.simdOver === "bytes_unchecked" || info.simdOver === "slice_unchecked";
         if (info.simdOver === "slice" || info.simdOver === "slice_unchecked") {
           const elem = info.typeArgs?.[0] ?? ({ kind: "error" } as RhoType);
           const byteView = isByteType(elem);
-          const { owner, addr } = this.emitSliceWindowParts(args[0]!, args[1]!, expr.span, byteView ? 16 : 4, !unchecked);
-          const func = byteView ? `rho_simd_bytes_store_${info.simdLanes}_unchecked` : `rho_simd_store_${info.simdLanes}_unchecked`;
+          const group = groupWindowLaw(lanes, elem);
+          const { owner, addr } = this.emitSliceWindowParts(args[0]!, args[1]!, expr.span, group !== undefined ? group.width : byteView ? 16 : 4, !unchecked);
+          const func =
+            group !== undefined
+              ? `rho_simd_store_${lanes}_${group.suffix}_unchecked`
+              : byteView
+                ? `rho_simd_bytes_store_${info.simdLanes}_unchecked`
+                : `rho_simd_store_${info.simdLanes}_unchecked`;
           this.emit({ k: "call", func, args: [owner.index, addr.index, args[2]!.index], borrowRecv: true, span: expr.span });
           return;
         }
         const over = info.simdOver === "array" || info.simdOver === "array_unchecked" ? "array" : "bytes";
+        if (over === "array") {
+          const group = groupWindowLaw(lanes, info.typeArgs?.[0] ?? ({ kind: "error" } as RhoType));
+          if (group !== undefined) {
+            emitCall(
+              `rho_simd_store_${lanes}_${group.suffix}${unchecked ? "_unchecked" : ""}`,
+              [args[0]!.index, args[1]!.index, args[2]!.index],
+              undefined,
+              undefined,
+              expr.span,
+            );
+            return;
+          }
+        }
         emitCall(
           over === "bytes"
             ? `rho_simd_bytes_store_${info.simdLanes}${unchecked ? "_unchecked" : ""}`

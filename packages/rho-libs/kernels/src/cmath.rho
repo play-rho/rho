@@ -1,6 +1,7 @@
 /// cmath — the complex rows' dedicated kernels over `Array[Complex128]`
-/// and `Array[Complex64]`: conjugate, the real scale, the four-product
-/// multiply, the multiply-accumulate, and the magnitude/angle pair.
+/// and `Array[Complex64]`: the copy, conjugate, the real scale, the
+/// four-product multiply, the multiply-accumulate, and the magnitude/
+/// angle pair.
 ///
 /// THE FORMULA LAW (the design record's complex rows, restated): the
 /// complex multiply and multiply-accumulate are dedicated kernels with
@@ -18,28 +19,38 @@
 /// THE LANE SHAPES. `complex128` maps one element per `F64x2` window
 /// (the lanes carry `(re, im)`); `complex64` maps two elements per
 /// `F32x4` (the lanes carry `(re0, im0, re1, im1)`, interleaved). The
+/// window loads and stores are the carriers' own group-element windows —
+/// the element's packed words ARE the window's lanes, so one window
+/// move replaces the field walk the first spelling paid per cell (the
+/// compiler's window law over the two-scalar inline groups). The
 /// conjugate flips the imaginary lanes' sign bits through the bitcast
 /// bridge — the xor with the sign mask is the exact IEEE negation,
 /// payload and zero signs included, which the scalar `-im` spelling
-/// produces too. The multiply gathers the component pairings with the
-/// lane extracts/replaces (the family's shuffle operations) and
-/// multiplies full width: eight narrow products serve both elements of a
-/// `complex64` window at once.
+/// produces too. The multiply and accumulate walk TWO elements per
+/// iteration over the deinterleaved lane pairs: two windows deinterleave
+/// into the real-parts and imaginary-parts lanes (the family's
+/// two-source shuffles pick the even and odd words out of the
+/// interleaved windows), the four products run lane-wise — the scalar
+/// operator's pairing per element, four real multiplications and the
+/// two additions each — and the answers interleave back into the
+/// windows the stores write. No product crosses lanes, so the lane arm
+/// answers the scalar operator's bits element for element.
 ///
 /// THE ROUTING. The elementwise walks whose lane shapes the generic
-/// Dtype kernels already serve — add, subtract, negate, fill, copy, the
-/// elementwise scale by a compute value — ride `ops`' generic kernels
-/// instantiated at the complex rows (componentwise lane arithmetic is
-/// the complex answer there, bit for bit); this unit carries what needs
-/// a complex-shaped core. The dense-array family routes here through the
-/// one row-major layout.
+/// Dtype kernels already serve — add, subtract, fill, the elementwise
+/// scale by a compute value — ride `ops`' generic kernels instantiated
+/// at the complex rows (componentwise lane arithmetic is the complex
+/// answer there, bit for bit); this unit carries what needs a
+/// complex-shaped core plus the family's own copy row (the memory
+/// baseline the census's copy multiple reads beside). The dense-array
+/// family routes here through the one row-major layout.
 ///
 /// THE REFUSALS. Every `*Into` core validates before its first write —
 /// the shape and buffer refusals are `KerErr` values naming the lengths,
 /// answered before any cell moves — and the allocating twins allocate
 /// the output array and nothing else. An aliasing `*Into` call (the
 /// output window the input's own) is the same-index elementwise form,
-/// legal; the walk reads its cell before writing it.
+/// legal; the walk reads its window before writing it.
 ///
 /// # Example
 ///
@@ -88,14 +99,21 @@ fn negMask128() -> I64x2 {
   return I64x2.splat(-9223372036854775808i64);
 }
 
+// The sign-flip walks ride the carrier's own windows: the element's
+// packed words are the F64x2 lanes, so one window xor answers one cell
+// and two windows move per iteration. Every spelling here is the scalar
+// walk's answer bit for bit (the xor is the IEEE sign flip).
 #[cfg(simd)]
 fn negCore128(mut dst: Slice[complex.Complex128], src: Slice[complex.Complex128], n: i32) -> unit {
   let mask = negMask128();
   let mut i = 0;
+  while i + 2 <= n {
+    dst.storeF64x2Unchecked(i, src.loadF64x2Unchecked(i).bits().asI64x2().xor(mask).bits().asF64x2());
+    dst.storeF64x2Unchecked(i + 1, src.loadF64x2Unchecked(i + 1).bits().asI64x2().xor(mask).bits().asF64x2());
+    i += 2;
+  }
   while i < n {
-    let w = F64x2.splat(src[i].re).withLane(1, src[i].im);
-    let c = w.bits().asI64x2().xor(mask).bits().asF64x2();
-    dst[i] = complex.Complex128 { re: c.lane(0), im: c.lane(1) };
+    dst.storeF64x2Unchecked(i, src.loadF64x2Unchecked(i).bits().asI64x2().xor(mask).bits().asF64x2());
     i += 1;
   }
 }
@@ -120,10 +138,13 @@ fn conjMask128() -> I64x2 {
 fn conjCore128(mut dst: Slice[complex.Complex128], src: Slice[complex.Complex128], n: i32) -> unit {
   let mask = conjMask128();
   let mut i = 0;
+  while i + 2 <= n {
+    dst.storeF64x2Unchecked(i, src.loadF64x2Unchecked(i).bits().asI64x2().xor(mask).bits().asF64x2());
+    dst.storeF64x2Unchecked(i + 1, src.loadF64x2Unchecked(i + 1).bits().asI64x2().xor(mask).bits().asF64x2());
+    i += 2;
+  }
   while i < n {
-    let w = F64x2.splat(src[i].re).withLane(1, src[i].im);
-    let c = w.bits().asI64x2().xor(mask).bits().asF64x2();
-    dst[i] = complex.Complex128 { re: c.lane(0), im: c.lane(1) };
+    dst.storeF64x2Unchecked(i, src.loadF64x2Unchecked(i).bits().asI64x2().xor(mask).bits().asF64x2());
     i += 1;
   }
 }
@@ -137,8 +158,57 @@ fn conjCore128(mut dst: Slice[complex.Complex128], src: Slice[complex.Complex128
   }
 }
 
+// The copy walk: the family's memory baseline, the same window moves the
+// sign-flip walks ride with no lane op between load and store.
+#[cfg(simd)]
+fn copyCore128(mut dst: Slice[complex.Complex128], src: Slice[complex.Complex128], n: i32) -> unit {
+  let mut i = 0;
+  while i + 2 <= n {
+    dst.storeF64x2Unchecked(i, src.loadF64x2Unchecked(i));
+    dst.storeF64x2Unchecked(i + 1, src.loadF64x2Unchecked(i + 1));
+    i += 2;
+  }
+  while i < n {
+    dst.storeF64x2Unchecked(i, src.loadF64x2Unchecked(i));
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn copyCore128(mut dst: Slice[complex.Complex128], src: Slice[complex.Complex128], n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    dst[i] = src[i];
+    i += 1;
+  }
+}
+
+// The deinterleave the pair walks share: two interleaved `(re, im)`
+// windows in, the real-parts lanes and the imaginary-parts lanes out —
+// the two-source shuffles pick the even and odd f64 words out of the
+// 32-byte pair. The reinterleave is the inverse pair.
+#[cfg(simd)]
+fn deinterleavePairs128(w0: F64x2, w1: F64x2) -> (F64x2, F64x2) {
+  let a = w0.bits().asI8x16();
+  let b = w1.bits().asI8x16();
+  let re = a.shuffle(b, 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23).bits().asF64x2();
+  let im = a.shuffle(b, 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31).bits().asF64x2();
+  return (re, im);
+}
+
+#[cfg(simd)]
+fn interleavePairs128(re: F64x2, im: F64x2) -> (F64x2, F64x2) {
+  let a = re.bits().asI8x16();
+  let b = im.bits().asI8x16();
+  let d0 = a.shuffle(b, 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23).bits().asF64x2();
+  let d1 = a.shuffle(b, 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31).bits().asF64x2();
+  return (d0, d1);
+}
+
 // The four-product multiply over one `complex128` window: the products
-// in the struct operator's pairing, the additions in its order.
+// in the struct operator's pairing, the additions in its order. The pair
+// walk's tail rides it (an odd last cell), the same bits the pair form
+// answers (the products never cross lanes).
 #[cfg(simd)]
 fn mulWindow128(w: F64x2, v: F64x2) -> F64x2 {
   let ar = w.lane(0);
@@ -150,6 +220,10 @@ fn mulWindow128(w: F64x2, v: F64x2) -> F64x2 {
   return F64x2.splat(re).withLane(1, im);
 }
 
+// The pair multiply: two cells per iteration over the deinterleaved
+// lanes — `(ar0-ar1, ai0-ai1)` against `(br0-br1, bi0-bi1)` gives the
+// scalar operator's four products per cell, the subtraction and the
+// addition in its order, all lane-wise.
 #[cfg(simd)]
 fn mulCore128(
   mut dst: Slice[complex.Complex128],
@@ -158,11 +232,19 @@ fn mulCore128(
   n: i32,
 ) -> unit {
   let mut i = 0;
+  while i + 2 <= n {
+    let (wa, wb) = deinterleavePairs128(a.loadF64x2Unchecked(i), a.loadF64x2Unchecked(i + 1));
+    let (va, vb) = deinterleavePairs128(b.loadF64x2Unchecked(i), b.loadF64x2Unchecked(i + 1));
+    let pr = wa * va - wb * vb;
+    let pi = wa * vb + wb * va;
+    let (d0, d1) = interleavePairs128(pr, pi);
+    dst.storeF64x2Unchecked(i, d0);
+    dst.storeF64x2Unchecked(i + 1, d1);
+    i += 2;
+  }
   while i < n {
-    let w = F64x2.splat(a[i].re).withLane(1, a[i].im);
-    let v = F64x2.splat(b[i].re).withLane(1, b[i].im);
-    let p = mulWindow128(w, v);
-    dst[i] = complex.Complex128 { re: p.lane(0), im: p.lane(1) };
+    let p = mulWindow128(a.loadF64x2Unchecked(i), b.loadF64x2Unchecked(i));
+    dst.storeF64x2Unchecked(i, p);
     i += 1;
   }
 }
@@ -181,6 +263,13 @@ fn mulCore128(
   }
 }
 
+// The pair multiply-accumulate: the product pairs above, then the
+// accumulator's windows added lane-wise — the complex addition is
+// componentwise, so the lane add IS the scalar add per component, the
+// accumulator the LEFT operand exactly as the scalar spelling reads
+// (`acc[i] + a[i] * b[i]`): a NaN accumulator keeps its propagation
+// order. Each index's read precedes its write, so an aliased
+// accumulator stays the same-index elementwise form.
 #[cfg(simd)]
 fn macCore128(
   mut acc: Slice[complex.Complex128],
@@ -189,12 +278,19 @@ fn macCore128(
   n: i32,
 ) -> unit {
   let mut i = 0;
+  while i + 2 <= n {
+    let (wa, wb) = deinterleavePairs128(a.loadF64x2Unchecked(i), a.loadF64x2Unchecked(i + 1));
+    let (va, vb) = deinterleavePairs128(b.loadF64x2Unchecked(i), b.loadF64x2Unchecked(i + 1));
+    let pr = wa * va - wb * vb;
+    let pi = wa * vb + wb * va;
+    let (d0, d1) = interleavePairs128(pr, pi);
+    acc.storeF64x2Unchecked(i, acc.loadF64x2Unchecked(i) + d0);
+    acc.storeF64x2Unchecked(i + 1, acc.loadF64x2Unchecked(i + 1) + d1);
+    i += 2;
+  }
   while i < n {
-    let w = F64x2.splat(a[i].re).withLane(1, a[i].im);
-    let v = F64x2.splat(b[i].re).withLane(1, b[i].im);
-    let q = F64x2.splat(acc[i].re).withLane(1, acc[i].im);
-    let p = mulWindow128(w, v) + q;
-    acc[i] = complex.Complex128 { re: p.lane(0), im: p.lane(1) };
+    let p = mulWindow128(a.loadF64x2Unchecked(i), b.loadF64x2Unchecked(i));
+    acc.storeF64x2Unchecked(i, acc.loadF64x2Unchecked(i) + p);
     i += 1;
   }
 }
@@ -216,23 +312,20 @@ fn macCore128(
 #[cfg(simd)]
 fn magnitudeCore128(mut dst: Slice[f64], src: Slice[complex.Complex128], n: i32) -> unit {
   let mut i = 0;
-  // Two cells per transcription: the first window carries the two cells'
-  // real parts, the second their imaginary parts — hypot pairs its two
-  // windows LANE-WISE (lane 0 answers hypot(re_i, im_i), lane 1 the next
-  // cell's), so one walk computes both moduli. The duplicated-lane
-  // spelling the first census caught splatted one cell across both
+  // Two cells per transcription: the pair walk deinterleaves the two
+  // windows into the cells' real parts (one window) and imaginary parts
+  // (the other) — hypot pairs its two windows LANE-WISE (lane 0 answers
+  // hypot(re_i, im_i), lane 1 the next cell's), so one walk computes both
+  // moduli, and the f64 output window stores them whole. The duplicated-
+  // lane spelling the first census caught splatted one cell across both
   // windows' lanes and made the walk answer the same modulus twice per
   // cell. The transcription's bits are the scalar method's either way
   // (the lane arm's law), and an odd tail answers through std/math's
   // scalar hypot, the spelling the SIMD-off arm rides.
   while i + 2 <= n {
-    let z0 = src[i];
-    let z1 = src[i + 1];
-    let wa = F64x2.splat(z0.re).withLane(1, z1.re);
-    let wb = F64x2.splat(z0.im).withLane(1, z1.im);
+    let (wa, wb) = deinterleavePairs128(src.loadF64x2Unchecked(i), src.loadF64x2Unchecked(i + 1));
     let m = mathsimd.hypotF64x2(wa, wb);
-    dst[i] = m.lane(0);
-    dst[i + 1] = m.lane(1);
+    dst.storeF64x2Unchecked(i, m);
     i += 2;
   }
   if i < n {
@@ -256,13 +349,19 @@ fn magnitudeCore128(mut dst: Slice[f64], src: Slice[complex.Complex128], n: i32)
 #[cfg(simd)]
 fn phaseCore128(mut dst: Slice[f64], src: Slice[complex.Complex128], n: i32) -> unit {
   let mut i = 0;
-  while i < n {
-    let w = F64x2.splat(src[i].re).withLane(1, src[i].im);
-    // atan2(y, x) with y the imaginary lane — the scalar method's
-    // argument order, the lane transcription's bits.
-    let m = mathsimd.atan2F64x2(F64x2.splat(w.lane(1)), F64x2.splat(w.lane(0)));
-    dst[i] = m.lane(0);
-    i += 1;
+  // Two cells per transcription: the deinterleaved pairs feed atan2 with
+  // y the imaginary lanes and x the real lanes — the scalar method's
+  // argument order, the lane transcription's bits; the f64 output window
+  // stores both answers whole. An odd tail answers through std/math's
+  // scalar atan2, the spelling the SIMD-off arm rides.
+  while i + 2 <= n {
+    let (wa, wb) = deinterleavePairs128(src.loadF64x2Unchecked(i), src.loadF64x2Unchecked(i + 1));
+    let m = mathsimd.atan2F64x2(wb, wa);
+    dst.storeF64x2Unchecked(i, m);
+    i += 2;
+  }
+  if i < n {
+    dst[i] = math.atan2(src[i].im, src[i].re);
   }
 }
 
@@ -282,13 +381,8 @@ fn negCore64(mut dst: Slice[complex.Complex64], src: Slice[complex.Complex64], n
   let mask = I32x4.splat(-2147483648);
   let mut i = 0;
   while i + 2 <= n {
-    let w = F32x4.splat(src[i].re).withLane(1, src[i].im).withLane(2, src[i + 1].re).withLane(
-      3,
-      src[i + 1].im,
-    );
-    let c = w.bits().asI32x4().xor(mask).bits().asF32x4();
-    dst[i] = complex.Complex64 { re: c.lane(0), im: c.lane(1) };
-    dst[i + 1] = complex.Complex64 { re: c.lane(2), im: c.lane(3) };
+    let c = src.loadF32x4Unchecked(i).bits().asI32x4().xor(mask).bits().asF32x4();
+    dst.storeF32x4Unchecked(i, c);
     i += 2;
   }
   while i < n {
@@ -318,13 +412,8 @@ fn conjCore64(mut dst: Slice[complex.Complex64], src: Slice[complex.Complex64], 
   let mask = conjMask64();
   let mut i = 0;
   while i + 2 <= n {
-    let w = F32x4.splat(src[i].re).withLane(1, src[i].im).withLane(2, src[i + 1].re).withLane(
-      3,
-      src[i + 1].im,
-    );
-    let c = w.bits().asI32x4().xor(mask).bits().asF32x4();
-    dst[i] = complex.Complex64 { re: c.lane(0), im: c.lane(1) };
-    dst[i + 1] = complex.Complex64 { re: c.lane(2), im: c.lane(3) };
+    let c = src.loadF32x4Unchecked(i).bits().asI32x4().xor(mask).bits().asF32x4();
+    dst.storeF32x4Unchecked(i, c);
     i += 2;
   }
   while i < n {
@@ -342,10 +431,35 @@ fn conjCore64(mut dst: Slice[complex.Complex64], src: Slice[complex.Complex64], 
   }
 }
 
+// The copy walk: the family's memory baseline, one interleaved pair per
+// window move.
+#[cfg(simd)]
+fn copyCore64(mut dst: Slice[complex.Complex64], src: Slice[complex.Complex64], n: i32) -> unit {
+  let mut i = 0;
+  while i + 2 <= n {
+    dst.storeF32x4Unchecked(i, src.loadF32x4Unchecked(i));
+    i += 2;
+  }
+  while i < n {
+    dst[i] = src[i];
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn copyCore64(mut dst: Slice[complex.Complex64], src: Slice[complex.Complex64], n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    dst[i] = src[i];
+    i += 1;
+  }
+}
+
 // The four-product multiply over one `complex64` window (two elements,
 // interleaved): the gathers pair the components per element, the four
 // full-width products run once for both, and the component sums land in
-// the struct operator's order per element.
+// the struct operator's order per element. The pair walk's odd tail and
+// the pair walk itself answer the same bits as the four-wide form.
 #[cfg(simd)]
 fn mulWindow64(w: F32x4, v: F32x4) -> F32x4 {
   let wv = F32x4.splat(w.lane(0)).withLane(1, w.lane(2)).withLane(2, w.lane(0)).withLane(
@@ -376,6 +490,33 @@ fn mulWindow64(w: F32x4, v: F32x4) -> F32x4 {
   );
 }
 
+// The deinterleave the four-wide walks share: two interleaved pair
+// windows in, the real-parts lanes `(re0, re1, re2, re3)` and the
+// imaginary-parts lanes `(im0, im1, im2, im3)` out — the two-source
+// shuffles pick the even and odd f32 words out of the 32-byte group.
+// The reinterleave is the inverse pair.
+#[cfg(simd)]
+fn deinterleavePairs64(w0: F32x4, w1: F32x4) -> (F32x4, F32x4) {
+  let a = w0.bits().asI8x16();
+  let b = w1.bits().asI8x16();
+  let re = a.shuffle(b, 0, 1, 2, 3, 8, 9, 10, 11, 16, 17, 18, 19, 24, 25, 26, 27).bits().asF32x4();
+  let im = a.shuffle(b, 4, 5, 6, 7, 12, 13, 14, 15, 20, 21, 22, 23, 28, 29, 30, 31).bits().asF32x4();
+  return (re, im);
+}
+
+#[cfg(simd)]
+fn interleavePairs64(re: F32x4, im: F32x4) -> (F32x4, F32x4) {
+  let a = re.bits().asI8x16();
+  let b = im.bits().asI8x16();
+  let d0 = a.shuffle(b, 0, 1, 2, 3, 16, 17, 18, 19, 4, 5, 6, 7, 20, 21, 22, 23).bits().asF32x4();
+  let d1 = a.shuffle(b, 8, 9, 10, 11, 24, 25, 26, 27, 12, 13, 14, 15, 28, 29, 30, 31).bits().asF32x4();
+  return (d0, d1);
+}
+
+// The four-wide multiply: four cells per iteration over the
+// deinterleaved lanes — the scalar operator's four products per cell in
+// its pairing, the subtraction and the addition in its order, all
+// lane-wise.
 #[cfg(simd)]
 fn mulCore64(
   mut dst: Slice[complex.Complex64],
@@ -384,24 +525,37 @@ fn mulCore64(
   n: i32,
 ) -> unit {
   let mut i = 0;
+  while i + 4 <= n {
+    let (wa, wb) = deinterleavePairs64(a.loadF32x4Unchecked(i), a.loadF32x4Unchecked(i + 2));
+    let (va, vb) = deinterleavePairs64(b.loadF32x4Unchecked(i), b.loadF32x4Unchecked(i + 2));
+    let pr = wa * va - wb * vb;
+    let pi = wa * vb + wb * va;
+    let (d0, d1) = interleavePairs64(pr, pi);
+    dst.storeF32x4Unchecked(i, d0);
+    dst.storeF32x4Unchecked(i + 2, d1);
+    i += 4;
+  }
   while i + 2 <= n {
-    let w = F32x4.splat(a[i].re).withLane(1, a[i].im).withLane(2, a[i + 1].re).withLane(
-      3,
-      a[i + 1].im,
-    );
-    let v = F32x4.splat(b[i].re).withLane(1, b[i].im).withLane(2, b[i + 1].re).withLane(
-      3,
-      b[i + 1].im,
-    );
+    let w = srcWindow64(a, i);
+    let v = srcWindow64(b, i);
     let p = mulWindow64(w, v);
-    dst[i] = complex.Complex64 { re: p.lane(0), im: p.lane(1) };
-    dst[i + 1] = complex.Complex64 { re: p.lane(2), im: p.lane(3) };
+    dst.storeF32x4Unchecked(i, p);
     i += 2;
   }
   while i < n {
     dst[i] = a[i] * b[i];
     i += 1;
   }
+}
+
+// The interleaved pair window one read gathers: the field walk the pair
+// shapes ride (the four-wide walk's tail and the accumulate twin).
+#[cfg(simd)]
+fn srcWindow64(w: Slice[complex.Complex64], i: i32) -> F32x4 {
+  return F32x4.splat(w[i].re).withLane(1, w[i].im).withLane(2, w[i + 1].re).withLane(
+    3,
+    w[i + 1].im,
+  );
 }
 
 #[cfg(not(simd))]
@@ -418,6 +572,11 @@ fn mulCore64(
   }
 }
 
+// The four-wide multiply-accumulate: the product groups above, then the
+// accumulator's windows added lane-wise, the accumulator the LEFT
+// operand exactly as the scalar spelling reads. Each index's read
+// precedes its write, so an aliased accumulator stays the same-index
+// elementwise form.
 #[cfg(simd)]
 fn macCore64(
   mut acc: Slice[complex.Complex64],
@@ -426,22 +585,21 @@ fn macCore64(
   n: i32,
 ) -> unit {
   let mut i = 0;
+  while i + 4 <= n {
+    let (wa, wb) = deinterleavePairs64(a.loadF32x4Unchecked(i), a.loadF32x4Unchecked(i + 2));
+    let (va, vb) = deinterleavePairs64(b.loadF32x4Unchecked(i), b.loadF32x4Unchecked(i + 2));
+    let pr = wa * va - wb * vb;
+    let pi = wa * vb + wb * va;
+    let (d0, d1) = interleavePairs64(pr, pi);
+    acc.storeF32x4Unchecked(i, acc.loadF32x4Unchecked(i) + d0);
+    acc.storeF32x4Unchecked(i + 2, acc.loadF32x4Unchecked(i + 2) + d1);
+    i += 4;
+  }
   while i + 2 <= n {
-    let w = F32x4.splat(a[i].re).withLane(1, a[i].im).withLane(2, a[i + 1].re).withLane(
-      3,
-      a[i + 1].im,
-    );
-    let v = F32x4.splat(b[i].re).withLane(1, b[i].im).withLane(2, b[i + 1].re).withLane(
-      3,
-      b[i + 1].im,
-    );
-    let q = F32x4.splat(acc[i].re).withLane(1, acc[i].im).withLane(2, acc[i + 1].re).withLane(
-      3,
-      acc[i + 1].im,
-    );
-    let p = mulWindow64(w, v) + q;
-    acc[i] = complex.Complex64 { re: p.lane(0), im: p.lane(1) };
-    acc[i + 1] = complex.Complex64 { re: p.lane(2), im: p.lane(3) };
+    let w = srcWindow64(a, i);
+    let v = srcWindow64(b, i);
+    let p = mulWindow64(w, v);
+    acc.storeF32x4Unchecked(i, acc.loadF32x4Unchecked(i) + p);
     i += 2;
   }
   while i < n {
@@ -467,15 +625,24 @@ fn macCore64(
 #[cfg(simd)]
 fn magnitudeCore64(mut dst: Slice[f32], src: Slice[complex.Complex64], n: i32) -> unit {
   let mut i = 0;
+  // Four cells per transcription: the deinterleaved groups carry the
+  // cells' real parts in one window and their imaginary parts in the
+  // other — hypot pairs the two windows LANE-WISE, so one walk computes
+  // four moduli and the f32 output window stores them whole. The narrow
+  // transcription's seam: promote, hypot in f64 per lane, demote once —
+  // the scalar method's route per element. Pairs and single cells ride
+  // the same transcription at their own widths (the bits are the scalar
+  // method's at every width), the odd tail through the scalar method.
+  while i + 4 <= n {
+    let (wa, wb) = deinterleavePairs64(src.loadF32x4Unchecked(i), src.loadF32x4Unchecked(i + 2));
+    let m = mathsimd.hypotF32x4(wa, wb);
+    dst.storeF32x4Unchecked(i, m);
+    i += 4;
+  }
   while i + 2 <= n {
-    let w = F32x4.splat(src[i].re).withLane(1, src[i].im).withLane(2, src[i + 1].re).withLane(
-      3,
-      src[i + 1].im,
-    );
+    let w = srcWindow64(src, i);
     let evens = F32x4.splat(w.lane(0)).withLane(1, w.lane(2));
     let odds = F32x4.splat(w.lane(1)).withLane(1, w.lane(3));
-    // The narrow transcription's seam: promote, hypot in f64 per lane,
-    // demote once — the scalar method's route per element, lanes 0 and 1.
     let m = mathsimd.hypotF32x4(evens, odds);
     dst[i] = m.lane(0);
     dst[i + 1] = m.lane(1);
@@ -499,15 +666,19 @@ fn magnitudeCore64(mut dst: Slice[f32], src: Slice[complex.Complex64], n: i32) -
 #[cfg(simd)]
 fn phaseCore64(mut dst: Slice[f32], src: Slice[complex.Complex64], n: i32) -> unit {
   let mut i = 0;
+  // atan2(y, x) with y the imaginary lanes — the scalar method's
+  // argument order, the narrow transcription's bits at every width; the
+  // odd tail through the scalar method.
+  while i + 4 <= n {
+    let (wa, wb) = deinterleavePairs64(src.loadF32x4Unchecked(i), src.loadF32x4Unchecked(i + 2));
+    let m = mathsimd.atan2F32x4(wb, wa);
+    dst.storeF32x4Unchecked(i, m);
+    i += 4;
+  }
   while i + 2 <= n {
-    let w = F32x4.splat(src[i].re).withLane(1, src[i].im).withLane(2, src[i + 1].re).withLane(
-      3,
-      src[i + 1].im,
-    );
+    let w = srcWindow64(src, i);
     let evens = F32x4.splat(w.lane(0)).withLane(1, w.lane(2));
     let odds = F32x4.splat(w.lane(1)).withLane(1, w.lane(3));
-    // atan2(y, x) with y the imaginary lanes — the scalar method's
-    // argument order, the narrow transcription's bits.
     let m = mathsimd.atan2F32x4(odds, evens);
     dst[i] = m.lane(0);
     dst[i + 1] = m.lane(1);
@@ -584,6 +755,126 @@ fn realPair[R](dst: Slice[R], n: i32) -> Result[i32, vector.KerErr] {
     return Err(vector.KerErr.BufferTooSmall(n, dst.len()));
   }
   return Ok(n);
+}
+
+// ------------------------------------------------ the complex128 copy ---
+
+/// Elementwise copy of a `complex128` array: `dst[i] = src[i]`, the cells'
+/// 16 interleaved bytes moved verbatim. Allocates nothing; `dst` may be
+/// the same window as `src`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks the `F64x2` windows (one
+///   cell per window, two per iteration); a `features = []` build answers
+///   with the scalar walk. The cells are identical under every build.
+///   This is the row the census's copy multiple reads beside — the
+///   memory-bound elementwise rows' baseline of the same bytes.
+///
+/// # Params
+///
+/// - dst: the output window, written
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn copyIntoC128(
+  mut dst: Slice[complex.Complex128],
+  src: Slice[complex.Complex128],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryPair(dst, src)?;
+  copyCore128(dst, src, n);
+  return Ok(());
+}
+
+/// A fresh `Array[Complex128]` holding `src`'s cells.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `copyIntoC128`.
+///
+/// # Params
+///
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - the fresh array of the input's length
+///
+/// # Panics
+///
+/// - never
+pub fn copyC128(src: Slice[complex.Complex128]) -> Result[Array[complex.Complex128], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+  {
+    copyCore128(out[0..n], src, n);
+  }
+  return Ok(out);
+}
+
+// ------------------------------------------------- the complex64 copy ---
+
+/// Elementwise copy of a `complex64` array: `dst[i] = src[i]`, the cells'
+/// 8 interleaved bytes moved verbatim. Allocates nothing; `dst` may be
+/// the same window as `src`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks the `F32x4` windows (two
+///   cells per window); a `features = []` build answers with the scalar
+///   walk. The cells are identical under every build.
+///
+/// # Params
+///
+/// - dst: the output window, written
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, or the shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn copyIntoC64(
+  mut dst: Slice[complex.Complex64],
+  src: Slice[complex.Complex64],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryPair(dst, src)?;
+  copyCore64(dst, src, n);
+  return Ok(());
+}
+
+/// A fresh `Array[Complex64]` holding `src`'s cells.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `copyIntoC64`.
+///
+/// # Params
+///
+/// - src: the input window, read only
+///
+/// # Returns
+///
+/// - the fresh array of the input's length
+///
+/// # Panics
+///
+/// - never
+pub fn copyC64(src: Slice[complex.Complex64]) -> Result[Array[complex.Complex64], vector.KerErr] {
+  let n = src.len();
+  let mut out: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+  {
+    copyCore64(out[0..n], src, n);
+  }
+  return Ok(out);
 }
 
 // ------------------------------------------------- complex128 conjugate ---
@@ -711,10 +1002,13 @@ fn scaleCore128(
 ) -> unit {
   let kv = F64x2.splat(k);
   let mut i = 0;
+  while i + 2 <= n {
+    dst.storeF64x2Unchecked(i, src.loadF64x2Unchecked(i) * kv);
+    dst.storeF64x2Unchecked(i + 1, src.loadF64x2Unchecked(i + 1) * kv);
+    i += 2;
+  }
   while i < n {
-    let w = F64x2.splat(src[i].re).withLane(1, src[i].im);
-    let p = w * kv;
-    dst[i] = complex.Complex128 { re: p.lane(0), im: p.lane(1) };
+    dst.storeF64x2Unchecked(i, src.loadF64x2Unchecked(i) * kv);
     i += 1;
   }
 }
@@ -1146,13 +1440,7 @@ fn scaleCore64(
   let kv = F32x4.splat(k);
   let mut i = 0;
   while i + 2 <= n {
-    let w = F32x4.splat(src[i].re).withLane(1, src[i].im).withLane(2, src[i + 1].re).withLane(
-      3,
-      src[i + 1].im,
-    );
-    let p = w * kv;
-    dst[i] = complex.Complex64 { re: p.lane(0), im: p.lane(1) };
-    dst[i + 1] = complex.Complex64 { re: p.lane(2), im: p.lane(3) };
+    dst.storeF32x4Unchecked(i, src.loadF32x4Unchecked(i) * kv);
     i += 2;
   }
   while i < n {

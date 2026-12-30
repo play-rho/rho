@@ -39,7 +39,7 @@
  * member words are variant-independent by construction.
  */
 
-import { TYPE_TAG_OFFSET, alignTo, groupTypeMembers, isVecValue, wasmOf, type RhoType, type WasmVal } from "./types.js";
+import { TYPE_TAG_OFFSET, alignTo, groupTypeMembers, isVecValue, wasmOf, type RhoType, type SimdLanes, type WasmVal } from "./types.js";
 
 /** One flattened member of a group element: its width and byte offset. */
 export interface GroupArrayMember {
@@ -295,6 +295,36 @@ function parseGroupArraySuffix(suffix: string): WasmVal[] | undefined {
     widths.push(letterWidth(letter));
   }
   return widths;
+}
+
+/**
+ * The group-element window law: an array or slice over an inline group
+ * element whose flat member list is exactly TWO of the lane family's
+ * element scalar admits the family's window load/store methods — the
+ * complex rows' carriers (`Complex128`, two f64 members, rides the wide
+ * windows whole: one interleaved element per 16-byte window at stride
+ * 16; `Complex64`, two f32 members, rides the narrow windows as a pair:
+ * two interleaved elements per window at stride 8; the integer twins
+ * admit their own two-member structs the same way). The element's packed
+ * bytes ARE the window's lane words in member order, so a window load
+ * answers the element whole and a window store writes it whole — no
+ * field walk. The answer names the group layout suffix the window
+ * helpers carry (the name law: `rho_simd_load_<lanes>_<suffix>`, the
+ * emitter re-deriving the stride from the same layout this returns) and
+ * the window's ELEMENT width for the carrier's bounds law (1 at stride
+ * 16, 2 at stride 8). Undefined for every other element type — the
+ * scalar element families keep their own window law, the half-storage
+ * and byte-view carriers theirs.
+ */
+export function groupWindowLaw(lanes: SimdLanes, elem: RhoType): { suffix: string; width: number } | undefined {
+  const wantWasm =
+    lanes === "f64x2" ? "f64" : lanes === "i64x2" ? "i64" : lanes === "f32x4" ? "f32" : lanes === "i32x4" ? "i32" : undefined;
+  if (wantWasm === undefined) return undefined;
+  const layout = groupArrayLayout(elem);
+  if (layout === undefined || layout.packed) return undefined;
+  if (layout.members.length !== 2) return undefined;
+  if (layout.members.some((m) => m.wasm !== wantWasm)) return undefined;
+  return { suffix: layout.suffix, width: layout.stride === 16 ? 1 : 2 };
 }
 
 /**

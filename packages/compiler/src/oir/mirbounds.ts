@@ -112,6 +112,9 @@ const ELIDABLE: ReadonlySet<string> = new Set([
 const SIMD_WINDOWS: ReadonlySet<string> = new Set(
   [
     ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8"].flatMap((l) => [`rho_simd_load_${l}`, `rho_simd_store_${l}`]),
+    // The group-element windows (the complex rows' carriers): the suffix
+    // IS the two-scalar group layout (grouparray.ts's window law).
+    ...["f64x2_gdd", "i64x2_gjj", "f32x4_gff", "i32x4_gii"].flatMap((l) => [`rho_simd_load_${l}`, `rho_simd_store_${l}`]),
     ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"].flatMap((l) => [
       `rho_simd_bytes_load_${l}`,
       `rho_simd_bytes_store_${l}`,
@@ -162,6 +165,11 @@ function simdWindowWidth(func: string): number | undefined {
   // 8 f16/bf16 half-slots — the i16x8 array window).
   if (base.includes("_ext")) return 8;
   if (base.includes("bytes_")) return 16;
+  // The group-element windows: the suffix's own width — one element per
+  // window at the wide families' 16-byte stride, two per window at the
+  // narrow families' 8-byte stride.
+  if (base.endsWith("_gdd") || base.endsWith("_gjj")) return 1;
+  if (base.endsWith("_gff") || base.endsWith("_gii")) return 2;
   if (base.includes("f64x2") || base.includes("i64x2")) return 2;
   return base.includes("i16x8") ? 8 : 4;
 }
