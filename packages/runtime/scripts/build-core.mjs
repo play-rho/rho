@@ -5,6 +5,11 @@
 // export's version pair is verified against the compiler's own constants
 // before the asset lands: the shipped bytes and the toolchain's core
 // counter move together, and a drift reds the build, never a load.
+// The export-surface record (`test/fixtures/core-exports.json`) is derived
+// here from the same module — the census the core test holds the shipped
+// bytes to is the shipped bytes' own surface, so a helper that joins the
+// provider lands in the record in the same build and the record can never
+// go stale behind the asset.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -65,6 +70,15 @@ if (pair.major !== RHO_CORE_MAJOR || pair.minor !== RHO_CORE_MINOR) {
   process.exit(1);
 }
 
+// The surface record, derived from the same module the asset came from:
+// every export by kind and name, sorted — the exact census the core test
+// reads. Committed beside the fixture's test, it turns a surface change
+// into a review-visible diff instead of a stale red.
+const exportSurface = WebAssembly.Module.exports(mod)
+  .map((e) => `${e.kind}:${e.name}`)
+  .sort();
+const fixturePath = join(here, "..", "test", "fixtures", "core-exports.json");
 mkdirSync(dirname(outPath), { recursive: true });
 writeFileSync(outPath, provider.wasm);
-console.log(`wrote dist/core.wasm (${provider.wasm.length} bytes, core ${pair.major}.${pair.minor}, wasi: ${wasiImports.join(", ") || "none"})`);
+writeFileSync(fixturePath, `${JSON.stringify(exportSurface, null, 1)}\n`);
+console.log(`wrote dist/core.wasm (${provider.wasm.length} bytes, core ${pair.major}.${pair.minor}, ${exportSurface.length} exports, wasi: ${wasiImports.join(", ") || "none"})`);
