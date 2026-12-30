@@ -10,10 +10,9 @@ import type { VectorizeRemark } from "../src/index.js";
  * optimization-ir.md, decision 4, step 7). These
  * pins drive the `oir-vectorize` descriptor through the MANAGER and hold:
  *
- * - the configuration law: the default (`legacy`) resolves the legacy
- *   pipeline's one vectorizer since the flip;
-   * engine swaps the slot (exactly one vectorizer path per function); the
- *   `none` level stands both down;
+ * - the configuration law: the pipeline's one vectorizer (exactly one
+ *   vectorizer path per function) runs at the speed level on the SIMD
+ *   tier; the `none` level and the size level stand the step down;
  * - the firing law on the substrate: the counting loop the loop tree
  *   names (one carried induction stepped +1, a constant seed, the bound
  *   stable through the loop) with a flat single-block body, unit-stride
@@ -124,8 +123,8 @@ async function runMain(source: string, opts?: Parameters<typeof compile>[1]): Pr
   return printed.split("\n");
 }
 
-// The one pipeline: the substrate vectorizer runs by default since the
-// flip; the OIR spelling and the default spelling compile identically.
+// The one pipeline: the substrate vectorizer runs by default; the
+// OIR spelling and the default spelling compile identically.
 const OIR: Parameters<typeof compile>[1] = { opt: "speed" };
 
 // -- the configuration law ------------------------------------------------
