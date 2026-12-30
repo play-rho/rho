@@ -389,7 +389,7 @@ bytesAllocRow({
   cls: "Accelerated",
   bound: "memory",
   initOverride: DEIN_INIT,
-  note: "the RGB plane pair: nine shuffles per sixteen pixels under the default build; the plain twin reads the stride-3 cells",
+  note: "the RGB plane pair: nine zero-fill swizzles and six ors per sixteen pixels under the default build; the plain twin reads the stride-3 cells",
   plainBody: [
     "let mut i = 0;",
     "while i < n {",

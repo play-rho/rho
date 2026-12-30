@@ -29,8 +29,9 @@
 /// beats the splat walk on both engines, so the scalar spelling IS the
 /// fast form and the window arm would rely on nothing. The rest ride the
 /// windows and win: the SWAR add and the window moves move 16 bytes a
-/// step over scalar byte loops that no bulk shape absorbs, and the plane
-/// pair and the pack ride the shuffle/narrow vocabulary. The classes are
+/// step over scalar byte loops that no bulk shape absorbs, the plane pair
+/// rides the shuffle/swizzle vocabulary, and the pack rides the narrow.
+/// The classes are
 /// pinned beside the rest of the package's laws in the repo's kernels
 /// pins (`tests/kernels/`, wired by the tools test), and the measured
 /// ratios live in the numerics census's bytes rows
@@ -350,12 +351,12 @@ fn addCore(mut cur: Bytes, prev: Bytes, n: i32) -> unit {
 // SIXTEEN PIXELS — forty-eight interleaved bytes ride three `I8x16`
 // windows in, and each plane answers one `I8x16` store out. A plane's
 // bytes live at every third source byte, so they span all three windows:
-// the first shuffle gathers the plane's bytes from windows 0 and 1
-// (eleven of them, the rest of the register zero), the second gathers the
-// remainder from windows 1 and 2 (five, the rest zero), and the two
-// combine with `|` — the supports are disjoint and the zero lanes never
-// carry a bit, so the or is the exact splice. Nine shuffles and three ors
-// move forty-eight bytes; the scalar twin moves them one at a time.
+// each channel gathers from each window with a zero-fill swizzle (an
+// `i8x16.swizzle` index at or above sixteen answers zero, so the table's
+// unnamed lanes carry nothing) and the three gathers combine with `|` —
+// the supports are disjoint and the zero lanes never carry a bit, so the
+// or is the exact splice. Nine swizzles and six ors move forty-eight
+// bytes; the scalar twin moves them one at a time.
 
 /// Split an interleaved RGB row into its three planes: `r[i] = src[3i]`,
 /// `g[i] = src[3i + 1]`, `b[i] = src[3i + 2]` for every pixel `i` below
@@ -365,9 +366,9 @@ fn addCore(mut cur: Bytes, prev: Bytes, n: i32) -> unit {
 /// # Performance
 ///
 /// - **Accelerated** — the default build walks sixteen pixels at a step
-///   (three `I8x16` loads, six shuffles and three ors per step — the
-///   splice law on the core pair's comment; the scalar loop for the last
-///   `pixels % 16`); a `features = []` build answers with the scalar
+///   (three `I8x16` loads, nine zero-fill swizzles and six ors per step —
+///   the splice law on the core pair's comment; the scalar loop for the
+///   last `pixels % 16`); a `features = []` build answers with the scalar
 ///   loop alone. The bytes answered are identical under every build.
 ///
 /// # Params
@@ -423,17 +424,87 @@ pub fn deinterleave3Into(
 // `3p .. 3p + 48` of `src` with `p + 16 <= pixels` (so `3p + 48 <=
 // 3 * pixels`); the stores write `p .. p + 16` of each plane, room the
 // wrapper checked — every unchecked access is provably in bounds.
+//
+// The default build spells the three channels straight-line: per channel
+// three zero-fill gathers (one per source window — an `i8x16.swizzle`
+// index at or above sixteen answers zero) joined by `|` through the
+// bitcast bridges, one basic block per sixteen-pixel group, no branch and
+// no call. The nine index tables are loop invariants spelled at the top
+// with compile-time literals (the withLane chains ride the constant fold
+// where it reaches them; the tables cost the same per call either way).
+// The spelling probe (lab/results/deinterleave-ab.json) reads this form
+// ~7x under the branchful splice helper it replaced on BOTH engines and
+// under the straight-line shuffle spelling too (V8 2.9x, wasmtime 1.3x) —
+// the swizzle is the spelling both engines read fastest, and its answers
+// are the scalar walk's own bytes.
 #[cfg(simd)]
 fn deinterleave3Core(mut r: Bytes, mut g: Bytes, mut b: Bytes, src: Bytes, pixels: i32) -> unit {
+  // Red gathers: window 0's bytes 0, 3, 6, 9, 12, 15 land in lanes 0..5;
+  // window 1's 18, 21, 24, 27, 30 (window-local 2, 5, 8, 11, 14) in lanes
+  // 6..10; window 2's 33, 36, 39, 42, 45 (window-local 1, 4, 7, 10, 13)
+  // in lanes 11..15.
+  let tr0 = I8x16.splat(16).withLane(0, 0).withLane(1, 3).withLane(2, 6).withLane(3, 9).withLane(4, 12).withLane(
+    5,
+    15,
+  );
+  let tr1 = I8x16.splat(16).withLane(6, 2).withLane(7, 5).withLane(8, 8).withLane(9, 11).withLane(
+    10,
+    14,
+  );
+  let tr2 = I8x16.splat(16).withLane(11, 1).withLane(12, 4).withLane(13, 7).withLane(14, 10).withLane(
+    15,
+    13,
+  );
+  // Green gathers: window 0's bytes 1, 4, 7, 10, 13 land in lanes 0..4;
+  // window 1's 16, 19, 22, 25, 28, 31 (window-local 0, 3, 6, 9, 12, 15) in
+  // lanes 5..10; window 2's 34, 37, 40, 43, 46 (window-local 2, 5, 8, 11,
+  // 14) in lanes 11..15.
+  let tg0 = I8x16.splat(16).withLane(0, 1).withLane(1, 4).withLane(2, 7).withLane(3, 10).withLane(
+    4,
+    13,
+  );
+  let tg1 = I8x16.splat(16).withLane(5, 0).withLane(6, 3).withLane(7, 6).withLane(8, 9).withLane(9, 12).withLane(
+    10,
+    15,
+  );
+  let tg2 = I8x16.splat(16).withLane(11, 2).withLane(12, 5).withLane(13, 8).withLane(14, 11).withLane(
+    15,
+    14,
+  );
+  // Blue gathers: window 0's bytes 2, 5, 8, 11, 14 land in lanes 0..4;
+  // window 1's 17, 20, 23, 26, 29 (window-local 1, 4, 7, 10, 13) in lanes
+  // 5..9; window 2's 32, 35, 38, 41, 44, 47 (window-local 0, 3, 6, 9, 12,
+  // 15) in lanes 10..15.
+  let tb0 = I8x16.splat(16).withLane(0, 2).withLane(1, 5).withLane(2, 8).withLane(3, 11).withLane(
+    4,
+    14,
+  );
+  let tb1 = I8x16.splat(16).withLane(5, 1).withLane(6, 4).withLane(7, 7).withLane(8, 10).withLane(
+    9,
+    13,
+  );
+  let tb2 = I8x16.splat(16).withLane(10, 0).withLane(11, 3).withLane(12, 6).withLane(13, 9).withLane(14, 12).withLane(
+    15,
+    15,
+  );
   let mut p = 0;
   while p + 16 <= pixels {
     let at = p * 3;
     let l0 = src.loadI8x16Unchecked(at);
     let l1 = src.loadI8x16Unchecked(at + 16);
     let l2 = src.loadI8x16Unchecked(at + 32);
-    r.storeI8x16Unchecked(p, splice3(l0, l1, l2, 0));
-    g.storeI8x16Unchecked(p, splice3(l0, l1, l2, 1));
-    b.storeI8x16Unchecked(p, splice3(l0, l1, l2, 2));
+    let rv0 = l0.swizzle(tr0).bits().asI32x4();
+    let rv1 = l1.swizzle(tr1).bits().asI32x4();
+    let rv2 = l2.swizzle(tr2).bits().asI32x4();
+    r.storeI8x16Unchecked(p, (rv0 | rv1 | rv2).bits().asI8x16());
+    let gv0 = l0.swizzle(tg0).bits().asI32x4();
+    let gv1 = l1.swizzle(tg1).bits().asI32x4();
+    let gv2 = l2.swizzle(tg2).bits().asI32x4();
+    g.storeI8x16Unchecked(p, (gv0 | gv1 | gv2).bits().asI8x16());
+    let bv0 = l0.swizzle(tb0).bits().asI32x4();
+    let bv1 = l1.swizzle(tb1).bits().asI32x4();
+    let bv2 = l2.swizzle(tb2).bits().asI32x4();
+    b.storeI8x16Unchecked(p, (bv0 | bv1 | bv2).bits().asI8x16());
     p += 16;
   }
   while p < pixels {
@@ -461,42 +532,6 @@ fn deinterleave3Core(mut r: Bytes, mut g: Bytes, mut b: Bytes, src: Bytes, pixel
     b.storeU8Unchecked(p, src.loadU8Unchecked(at + 2));
     p += 1;
   }
-}
-
-// One plane of the sixteen-pixel splice: the channel's bytes gathered
-// from the three source windows. `c` picks the channel (0 red, 1 green,
-// 2 blue): the plane's q-th byte sits at source offset `3q + c`, so it
-// spans all three windows. Two gathers prepare it — `a` holds the bytes
-// the first two windows carry in the plane's low slots (junk above),
-// `d` holds the remainder in the plane's high slots (junk below) — and
-// the third shuffle splices: the plane's first `k` bytes from `a`'s
-// first `k` slots, the rest from `d`'s slots `k..16` (a shuffle reads
-// its second operand at index `16 + slot`). The junk lanes are never
-// selected by the splice, so their gather indices are don't-care zeros.
-// (The helper is `#[cfg(simd)]`-only — its shuffles are lane calls the
-// pure build must not even name; the `#[cfg(not(simd))]` arms never
-// call it.)
-#[cfg(simd)]
-fn splice3(l0: I8x16, l1: I8x16, l2: I8x16, c: i32) -> I8x16 {
-  // Red: offsets 3q — eleven from windows 0+1 (0..30 step 3), five from
-  // window 2 (offsets 1, 4, 7, 10, 13; read at 17, 20, 23, 26, 29).
-  if c == 0 {
-    let a = l0.shuffle(l1, 0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 0, 0, 0, 0, 0);
-    let d = l1.shuffle(l2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17, 20, 23, 26, 29);
-    return a.shuffle(d, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 27, 28, 29, 30, 31);
-  }
-  // Green: offsets 3q + 1 — eleven from windows 0+1 (1..31 step 3), five
-  // from window 2 (offsets 2, 5, 8, 11, 14; read at 18, 21, 24, 27, 30).
-  if c == 1 {
-    let a = l0.shuffle(l1, 1, 4, 7, 10, 13, 16, 19, 22, 25, 28, 31, 0, 0, 0, 0, 0);
-    let d = l1.shuffle(l2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 21, 24, 27, 30);
-    return a.shuffle(d, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 27, 28, 29, 30, 31);
-  }
-  // Blue: offsets 3q + 2 — ten from windows 0+1 (2..29 step 3), six from
-  // window 2 (offsets 0, 3, 6, 9, 12, 15; read at 16, 19, 22, 25, 28, 31).
-  let a = l0.shuffle(l1, 2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 0, 0, 0, 0, 0, 0);
-  let d = l1.shuffle(l2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 19, 22, 25, 28, 31);
-  a.shuffle(d, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 26, 27, 28, 29, 30, 31)
 }
 
 /// Join three planes into an interleaved RGB row: `dst[3i] = r[i]`,
