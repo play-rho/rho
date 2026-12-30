@@ -489,8 +489,8 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
     const module = oir.ir!;
     assert.ok(countAll(module, "__rho_trap") >= 1, "the prelude's guard trap is spelled");
     assert.ok(countAll(module, "rho_array_get_unchecked") >= 1, "the bounded accesses renamed");
-    // The in-range runs agree with the checked oracle: since the flip one
-    // pipeline builds both sides, so the oracle is the `opt: "none"` twin
+    // The in-range runs agree with the checked oracle: one pipeline
+    // builds both sides, so the oracle is the `opt: "none"` twin
     // — no pass runs there and every access keeps its checked helper.
     const oracle = compile(PARAM_BOUND, { opt: "none" });
     assert.equal(oracle.ok, true);

@@ -934,7 +934,7 @@ const VOCABULARY: ReadonlyArray<{ reason: string; pinnedIn: string | null; note?
   { reason: "alias", pinnedIn: "vec-reasons.test.js" },
   { reason: "body shape", pinnedIn: "vec-guard.test.js" },
   { reason: "bound is not a length", pinnedIn: "vec-reasons.test.js" },
-  { reason: "bound receiver is unstable", pinnedIn: null, note: "the refusal site survives in both walks, but no source spelling reaches it since the substrate's move: the per-(receiver, base) range conjuncts prove the window the legacy law refused, or the site layer refuses the shape first" },
+  { reason: "bound receiver is unstable", pinnedIn: null, note: "the refusal site survives in both walks, but no source spelling reaches it: the per-(receiver, base) range conjuncts prove the window the legacy law refused, or the site layer refuses the shape first" },
   { reason: "bounds", pinnedIn: "vec-guard.test.js" },
   { reason: "counter start is not a constant", pinnedIn: "vec-reasons.test.js" },
   { reason: "emission bail", pinnedIn: null, note: "the rewrite's own defensive bail (oir/vec.ts, the application site): emitRewrite hands the original loop back alone when an image cannot be spelled — unreachable while the recognition walk's plan invariants hold (every consumed value is planned before the rewrite runs), recorded as the loop's refusal should it ever fire, and the plan then consumes no budget slot" },

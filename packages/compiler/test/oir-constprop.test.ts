@@ -1044,7 +1044,7 @@ describe("oir-constprop: a constant-zero divisor through the fold step", () => {
   });
 
   it("the trap record names the divisor's and dividend's bits", async () => {
-    // One pipeline since the flip: the pin compiles the divisor shape the
+    // One pipeline: the pin compiles the divisor shape the
     // way the program always runs and reads the record's fields.
     const result = compile(DIV_SOURCE, { opt: "speed" });
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
@@ -1086,8 +1086,8 @@ describe("oir-constprop: a constant-zero divisor through the fold step", () => {
  *   entry spelled a skipped store. The flag is frame-scoped now.
  */
 describe("oir-constprop: the twice-converted body's laws", () => {
-  /** The run face of one source through the pipeline (the one engine
-   * since the flip; the oracle face these pins compare against rides the
+  /** The run face of one source through the pipeline (the one engine;
+   * the oracle face these pins compare against rides the
    * recorded legacy answers in the asserts below and the differential
    * gate's baseline). */
   const facesOf = async (source: string, opt: "size" | "speed" = "speed") => {
