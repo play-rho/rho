@@ -2,7 +2,8 @@
   "schema": "rho-taxes-ab/1",
   "date": "2026-12-30",
   "machine": "darwin arm64 12 cores 24 GiB",
-  "loadAverageAtStart": 4.27,
+  "loadAverageAtStart": 29.02,
+  "runner": "python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 2400 -- node lab/taxescure3-ab.mjs",
   "baselines": {
     "compiler": "workspace @play-rho/compiler (this checkout's build; the A/B sides ride one compiler through the internal switch and the features build)",
     "node": "v26.15.0",
@@ -45,48 +46,48 @@
           "simd": {
             "checked": {
               "minMs": {
-                "param": 2.0267,
-                "len": 2.0415,
-                "unchecked": 2.0197
+                "param": 2.1866,
+                "len": 2.1593,
+                "unchecked": 2.1592
               },
               "ratios": {
-                "tax": 0.9928,
-                "floor": 1.0035
+                "tax": 1.0126,
+                "floor": 1.0127
               }
             },
             "cured": {
               "minMs": {
-                "param": 2.0413,
-                "len": 2.0405,
-                "unchecked": 2.0513
+                "param": 2.1536,
+                "len": 2.1468,
+                "unchecked": 2.16
               },
               "ratios": {
-                "tax": 1.0004,
-                "floor": 0.9951
+                "tax": 1.0032,
+                "floor": 0.997
               }
             }
           },
           "scalar": {
             "checked": {
               "minMs": {
-                "param": 9.9206,
-                "len": 4.3495,
-                "unchecked": 5.239
+                "param": 10.5595,
+                "len": 4.8757,
+                "unchecked": 5.4777
               },
               "ratios": {
-                "tax": 2.2809,
-                "floor": 1.8936
+                "tax": 2.1657,
+                "floor": 1.9277
               }
             },
             "cured": {
               "minMs": {
-                "param": 3.5604,
-                "len": 3.4642,
-                "unchecked": 5.2348
+                "param": 3.6901,
+                "len": 3.6623,
+                "unchecked": 5.5542
               },
               "ratios": {
-                "tax": 1.0278,
-                "floor": 0.6801
+                "tax": 1.0076,
+                "floor": 0.6644
               }
             }
           }
@@ -97,246 +98,246 @@
         "rounds": [
           {
             "ms": {
-              "simd/checked/len": 2.0414590000000317,
-              "simd/checked/unchecked": 2.019749999999931,
-              "simd/cured/param": 2.0412500000001046,
-              "simd/cured/len": 2.0404590000000553,
-              "simd/cured/unchecked": 2.0684170000000677,
-              "scalar/checked/param": 9.920583999999963,
-              "scalar/checked/len": 4.349458000000027,
-              "scalar/checked/unchecked": 5.238959000000023,
-              "scalar/cured/param": 3.560416000000032,
-              "scalar/cured/len": 3.517749999999978,
-              "scalar/cured/unchecked": 5.23479199999997,
-              "simd/checked/param": 2.0267089999999826
+              "simd/checked/len": 2.812417000000096,
+              "simd/checked/unchecked": 2.1953750000000127,
+              "simd/cured/param": 2.1819169999999986,
+              "simd/cured/len": 2.1810409999999365,
+              "simd/cured/unchecked": 2.207208000000037,
+              "scalar/checked/param": 10.896124999999984,
+              "scalar/checked/len": 4.974124999999958,
+              "scalar/checked/unchecked": 5.70108300000004,
+              "scalar/cured/param": 3.690291000000002,
+              "scalar/cured/len": 3.7722909999999956,
+              "scalar/cured/unchecked": 5.864082999999937,
+              "simd/checked/param": 2.191332999999986
             },
-            "cal": 0.905,
+            "cal": 1.049,
             "counted": true
           },
           {
             "ms": {
-              "simd/checked/unchecked": 2.032416000000012,
-              "simd/cured/param": 2.092958000000067,
-              "simd/cured/len": 2.091874999999959,
-              "simd/cured/unchecked": 2.110541000000012,
-              "scalar/checked/param": 10.07970899999998,
-              "scalar/checked/len": 5.076208000000065,
-              "scalar/checked/unchecked": 5.36708299999998,
-              "scalar/cured/param": 3.6047499999999673,
-              "scalar/cured/len": 3.464207999999985,
-              "scalar/cured/unchecked": 5.2374999999999545,
-              "simd/checked/param": 2.0339159999999765,
-              "simd/checked/len": 2.048375000000078
+              "simd/checked/unchecked": 2.2029170000000704,
+              "simd/cured/param": 2.181959000000006,
+              "simd/cured/len": 2.15954099999999,
+              "simd/cured/unchecked": 2.19983400000001,
+              "scalar/checked/param": 10.593417000000045,
+              "scalar/checked/len": 6.583624999999984,
+              "scalar/checked/unchecked": 6.48762499999998,
+              "scalar/cured/param": 3.7987080000000333,
+              "scalar/cured/len": 3.6645420000002105,
+              "scalar/cured/unchecked": 5.596416999999974,
+              "simd/checked/param": 2.2496249999999236,
+              "simd/checked/len": 2.2802500000000236
             },
-            "cal": 0.885,
+            "cal": 1.05,
             "counted": true
           },
           {
             "ms": {
-              "simd/cured/param": 2.10291600000005,
-              "simd/cured/len": 2.086332999999968,
-              "simd/cured/unchecked": 2.105583000000024,
-              "scalar/checked/param": 10.146040999999968,
-              "scalar/checked/len": 4.941749999999956,
-              "scalar/checked/unchecked": 5.366792000000032,
-              "scalar/cured/param": 3.708665999999994,
-              "scalar/cured/len": 3.602833000000146,
-              "scalar/cured/unchecked": 5.395583999999872,
-              "simd/checked/param": 2.077041999999892,
-              "simd/checked/len": 2.1063749999998436,
-              "simd/checked/unchecked": 2.064332999999806
+              "simd/cured/param": 2.1607919999999012,
+              "simd/cured/len": 2.146792000000005,
+              "simd/cured/unchecked": 2.1979169999999613,
+              "scalar/checked/param": 10.567583999999897,
+              "scalar/checked/len": 5.343166999999994,
+              "scalar/checked/unchecked": 5.595540999999912,
+              "scalar/cured/param": 3.8120830000000296,
+              "scalar/cured/len": 3.709040999999843,
+              "scalar/cured/unchecked": 5.585209000000077,
+              "simd/checked/param": 2.191624999999931,
+              "simd/checked/len": 2.1592909999999392,
+              "simd/checked/unchecked": 2.159249999999929
             },
-            "cal": 0.989,
+            "cal": 1.049,
             "counted": true
           },
           {
             "ms": {
-              "simd/cured/len": 2.0930829999999787,
-              "simd/cured/unchecked": 2.116792000000032,
-              "scalar/checked/param": 10.130333999999948,
-              "scalar/checked/len": 4.4382080000000315,
-              "scalar/checked/unchecked": 5.369457999999895,
-              "scalar/cured/param": 3.6418750000000273,
-              "scalar/cured/len": 3.543666999999914,
-              "scalar/cured/unchecked": 5.356083000000126,
-              "simd/checked/param": 2.110541999999896,
-              "simd/checked/len": 2.0638329999999314,
-              "simd/checked/unchecked": 2.0625840000000153,
-              "simd/cured/param": 2.1538329999998496
+              "simd/cured/len": 2.189000000000078,
+              "simd/cured/unchecked": 2.186374999999998,
+              "scalar/checked/param": 10.559458000000177,
+              "scalar/checked/len": 5.127250000000004,
+              "scalar/checked/unchecked": 6.589416000000028,
+              "scalar/cured/param": 4.9550839999999425,
+              "scalar/cured/len": 3.943457999999964,
+              "scalar/cured/unchecked": 5.798874999999953,
+              "simd/checked/param": 2.226750000000038,
+              "simd/checked/len": 2.2081660000001193,
+              "simd/checked/unchecked": 2.3197079999999914,
+              "simd/cured/param": 2.1937090000001263
             },
-            "cal": 1.004,
+            "cal": 1.049,
             "counted": true
           },
           {
             "ms": {
-              "simd/cured/unchecked": 2.6340829999999187,
-              "scalar/checked/param": 10.129374999999982,
-              "scalar/checked/len": 4.436042000000043,
-              "scalar/checked/unchecked": 5.370957999999973,
-              "scalar/cured/param": 3.622624999999971,
-              "scalar/cured/len": 3.5675830000000133,
-              "scalar/cured/unchecked": 5.385999999999967,
-              "simd/checked/param": 2.0897909999998774,
-              "simd/checked/len": 2.111709000000019,
-              "simd/checked/unchecked": 2.1002920000000813,
-              "simd/cured/param": 2.10349999999994,
-              "simd/cured/len": 2.114166999999952
+              "simd/cured/unchecked": 4.979416000000128,
+              "scalar/checked/param": 12.607124999999996,
+              "scalar/checked/len": 7.759291999999959,
+              "scalar/checked/unchecked": 5.743790999999874,
+              "scalar/cured/param": 5.899290999999948,
+              "scalar/cured/len": 3.7736660000000484,
+              "scalar/cured/unchecked": 16.485750000000053,
+              "simd/checked/param": 5.983417000000145,
+              "simd/checked/len": 4.207874999999831,
+              "simd/checked/unchecked": 7.869791999999961,
+              "simd/cured/param": 10.099041999999827,
+              "simd/cured/len": 2.6826250000001437
             },
-            "cal": 1.004,
+            "cal": 1.049,
             "counted": true
           },
           {
             "ms": {
-              "scalar/checked/param": 10.126125000000002,
-              "scalar/checked/len": 5.104749999999967,
-              "scalar/checked/unchecked": 5.361083000000008,
-              "scalar/cured/param": 3.62887499999988,
-              "scalar/cured/len": 3.559208000000126,
-              "scalar/cured/unchecked": 5.359707999999955,
-              "simd/checked/param": 2.105250000000069,
-              "simd/checked/len": 2.0681670000001304,
-              "simd/checked/unchecked": 2.054875000000038,
-              "simd/cured/param": 2.081457999999884,
-              "simd/cured/len": 2.09370899999999,
-              "simd/cured/unchecked": 2.0512919999998758
+              "scalar/checked/param": 30.684708,
+              "scalar/checked/len": 6.186124999999947,
+              "scalar/checked/unchecked": 11.076125000000047,
+              "scalar/cured/param": 4.176167000000078,
+              "scalar/cured/len": 3.670041000000083,
+              "scalar/cured/unchecked": 5.582791000000043,
+              "simd/checked/param": 2.203416999999945,
+              "simd/checked/len": 2.205500000000029,
+              "simd/checked/unchecked": 2.197458000000097,
+              "simd/cured/param": 35.787624999999935,
+              "simd/cured/len": 8.949292000000014,
+              "simd/cured/unchecked": 21.265041999999994
             },
-            "cal": 1.004,
+            "cal": 1.607,
             "counted": true
           },
           {
             "ms": {
-              "scalar/checked/len": 4.429709000000003,
-              "scalar/checked/unchecked": 5.384041000000025,
-              "scalar/cured/param": 3.6243329999999787,
-              "scalar/cured/len": 3.65625,
-              "scalar/cured/unchecked": 7.119875000000093,
-              "simd/checked/param": 2.097250000000031,
-              "simd/checked/len": 2.110500000000002,
-              "simd/checked/unchecked": 2.06837500000006,
-              "simd/cured/param": 2.1076250000000982,
-              "simd/cured/len": 2.089666999999963,
-              "simd/cured/unchecked": 2.096917000000076,
-              "scalar/checked/param": 10.111499999999978
+              "scalar/checked/len": 4.875709000000143,
+              "scalar/checked/unchecked": 5.47766700000011,
+              "scalar/cured/param": 6.3588750000001255,
+              "scalar/cured/len": 4.1920410000000174,
+              "scalar/cured/unchecked": 5.58379200000013,
+              "simd/checked/param": 2.2068749999998545,
+              "simd/checked/len": 2.40625,
+              "simd/checked/unchecked": 5.366791000000148,
+              "simd/cured/param": 8.299792000000025,
+              "simd/cured/len": 2.154125000000022,
+              "simd/cured/unchecked": 2.1949580000000424,
+              "scalar/checked/param": 23.573167000000012
             },
-            "cal": 1.004,
+            "cal": 1.049,
             "counted": true
           },
           {
             "ms": {
-              "scalar/checked/unchecked": 5.445083000000068,
-              "scalar/cured/param": 3.6460839999999735,
-              "scalar/cured/len": 3.549583999999868,
-              "scalar/cured/unchecked": 5.362040999999863,
-              "simd/checked/param": 2.0614579999999023,
-              "simd/checked/len": 2.109457999999904,
-              "simd/checked/unchecked": 2.057166999999936,
-              "simd/cured/param": 2.0890830000000733,
-              "simd/cured/len": 2.0882500000000164,
-              "simd/cured/unchecked": 2.0542500000001382,
-              "scalar/checked/param": 10.147290999999996,
-              "scalar/checked/len": 4.425625000000082
+              "scalar/checked/unchecked": 5.604792000000089,
+              "scalar/cured/param": 3.7000419999999394,
+              "scalar/cured/len": 3.6623329999997623,
+              "scalar/cured/unchecked": 5.591750000000047,
+              "simd/checked/param": 2.2018750000002,
+              "simd/checked/len": 2.1906669999998485,
+              "simd/checked/unchecked": 2.212459000000308,
+              "simd/cured/param": 2.1535830000002534,
+              "simd/cured/len": 2.1700409999998556,
+              "simd/cured/unchecked": 2.187167000000045,
+              "scalar/checked/param": 45.11570800000027,
+              "scalar/checked/len": 12.821249999999964
             },
-            "cal": 1.003,
+            "cal": 1.024,
             "counted": true
           },
           {
             "ms": {
-              "scalar/cured/param": 3.647958000000017,
-              "scalar/cured/len": 3.578999999999951,
-              "scalar/cured/unchecked": 5.366999999999962,
-              "simd/checked/param": 2.0966659999999138,
-              "simd/checked/len": 2.077624999999898,
-              "simd/checked/unchecked": 2.0720410000001266,
-              "simd/cured/param": 2.106667000000016,
-              "simd/cured/len": 2.0919159999998556,
-              "simd/cured/unchecked": 2.071999999999889,
-              "scalar/checked/param": 10.110124999999925,
-              "scalar/checked/len": 6.263750000000073,
-              "scalar/checked/unchecked": 5.524374999999964
+              "scalar/cured/param": 3.7676249999999527,
+              "scalar/cured/len": 3.6706250000002,
+              "scalar/cured/unchecked": 5.5542499999996835,
+              "simd/checked/param": 2.1959170000000086,
+              "simd/checked/len": 23.029125000000022,
+              "simd/checked/unchecked": 6.402082999999948,
+              "simd/cured/param": 3.4450000000001637,
+              "simd/cured/len": 2.1840000000001965,
+              "simd/cured/unchecked": 2.1600000000003092,
+              "scalar/checked/param": 44.60566599999993,
+              "scalar/checked/len": 5.348667000000205,
+              "scalar/checked/unchecked": 5.5936249999999745
             },
-            "cal": 1.005,
+            "cal": 1.05,
             "counted": true
           },
           {
             "ms": {
-              "scalar/cured/len": 3.6024170000000595,
-              "scalar/cured/unchecked": 5.352666999999883,
-              "simd/checked/param": 2.090041999999812,
-              "simd/checked/len": 2.0552500000001146,
-              "simd/checked/unchecked": 2.0741669999999885,
-              "simd/cured/param": 2.114417000000003,
-              "simd/cured/len": 2.087582999999995,
-              "simd/cured/unchecked": 2.071083000000044,
-              "scalar/checked/param": 10.147249999999985,
-              "scalar/checked/len": 5.098749999999882,
-              "scalar/checked/unchecked": 5.3789580000000115,
-              "scalar/cured/param": 3.6160409999999956
+              "scalar/cured/len": 3.8547920000000886,
+              "scalar/cured/unchecked": 14.634167000000161,
+              "simd/checked/param": 2.1965000000000146,
+              "simd/checked/len": 2.1827089999997042,
+              "simd/checked/unchecked": 2.1979160000000775,
+              "simd/cured/param": 27.44570900000008,
+              "simd/cured/len": 24.49437500000022,
+              "simd/cured/unchecked": 18.179665999999997,
+              "scalar/checked/param": 33.514832999999726,
+              "scalar/checked/len": 8.970416999999998,
+              "scalar/checked/unchecked": 8.995625000000018,
+              "scalar/cured/param": 3.6900829999999587
             },
-            "cal": 1.005,
+            "cal": 1.049,
             "counted": true
           },
           {
             "ms": {
-              "scalar/cured/unchecked": 6.261833000000024,
-              "simd/checked/param": 2.4057920000000195,
-              "simd/checked/len": 3.0316250000000764,
-              "simd/checked/unchecked": 2.12299999999982,
-              "simd/cured/param": 2.09824999999978,
-              "simd/cured/len": 2.107458000000179,
-              "simd/cured/unchecked": 2.099375000000009,
-              "scalar/checked/param": 10.121583999999984,
-              "scalar/checked/len": 4.427792000000181,
-              "scalar/checked/unchecked": 5.38408400000003,
-              "scalar/cured/param": 3.645040999999992,
-              "scalar/cured/len": 3.5419580000000224
+              "scalar/cured/unchecked": 5.632665999999972,
+              "simd/checked/param": 2.1866249999998217,
+              "simd/checked/len": 9.969958000000133,
+              "simd/checked/unchecked": 2.202291999999943,
+              "simd/cured/param": 2.193667000000005,
+              "simd/cured/len": 2.16399999999976,
+              "simd/cured/unchecked": 2.1978750000002947,
+              "scalar/checked/param": 39.407874999999876,
+              "scalar/checked/len": 5.162374999999884,
+              "scalar/checked/unchecked": 5.881417000000056,
+              "scalar/cured/param": 3.7145000000000437,
+              "scalar/cured/len": 3.751875000000382
             },
-            "cal": 1.004,
+            "cal": 1.05,
             "counted": true
           }
         ],
         "calibrationRatios": [
           {
-            "ratio": 0.905,
+            "ratio": 1.049,
             "verdict": "healthy"
           },
           {
-            "ratio": 0.885,
+            "ratio": 1.05,
             "verdict": "healthy"
           },
           {
-            "ratio": 0.989,
+            "ratio": 1.049,
             "verdict": "healthy"
           },
           {
-            "ratio": 1.004,
+            "ratio": 1.049,
             "verdict": "healthy"
           },
           {
-            "ratio": 1.004,
+            "ratio": 1.049,
             "verdict": "healthy"
           },
           {
-            "ratio": 1.004,
+            "ratio": 1.607,
             "verdict": "healthy"
           },
           {
-            "ratio": 1.004,
+            "ratio": 1.049,
             "verdict": "healthy"
           },
           {
-            "ratio": 1.003,
+            "ratio": 1.024,
             "verdict": "healthy"
           },
           {
-            "ratio": 1.005,
+            "ratio": 1.05,
             "verdict": "healthy"
           },
           {
-            "ratio": 1.005,
+            "ratio": 1.049,
             "verdict": "healthy"
           },
           {
-            "ratio": 1.004,
+            "ratio": 1.05,
             "verdict": "healthy"
           }
         ]
@@ -346,48 +347,48 @@
           "simd": {
             "checked": {
               "minMs": {
-                "param": 3.743,
-                "len": 3.454,
-                "unchecked": 3.746
+                "param": 3.921,
+                "len": 3.598,
+                "unchecked": 3.912
               },
               "ratios": {
-                "tax": 1.0837,
-                "floor": 0.9992
+                "tax": 1.0898,
+                "floor": 1.0023
               }
             },
             "cured": {
               "minMs": {
-                "param": 3.659,
-                "len": 3.791,
-                "unchecked": 3.749
+                "param": 3.913,
+                "len": 3.657,
+                "unchecked": 4.662
               },
               "ratios": {
-                "tax": 0.9652,
-                "floor": 0.976
+                "tax": 1.07,
+                "floor": 0.8393
               }
             }
           },
           "scalar": {
             "checked": {
               "minMs": {
-                "param": 26.722,
-                "len": 13.354,
-                "unchecked": 10.033
+                "param": 29.17,
+                "len": 15.958,
+                "unchecked": 10.532
               },
               "ratios": {
-                "tax": 2.001,
-                "floor": 2.6634
+                "tax": 1.8279,
+                "floor": 2.7697
               }
             },
             "cured": {
               "minMs": {
-                "param": 7.947,
-                "len": 8.034,
-                "unchecked": 10.032
+                "param": 8.398,
+                "len": 10.048,
+                "unchecked": 11.029
               },
               "ratios": {
-                "tax": 0.9892,
-                "floor": 0.7922
+                "tax": 0.8358,
+                "floor": 0.7614
               }
             }
           }
@@ -395,35 +396,35 @@
         "rounds": [
           {
             "ms": {
-              "simd/checked/param": 3.767416,
-              "simd/checked/len": 3.454042,
-              "simd/checked/unchecked": 3.746084,
-              "simd/cured/param": 3.747375,
-              "simd/cured/len": 3.838,
-              "simd/cured/unchecked": 3.749375,
-              "scalar/checked/param": 26.81,
-              "scalar/checked/len": 13.431208,
-              "scalar/checked/unchecked": 10.318166,
-              "scalar/cured/param": 7.946916,
-              "scalar/cured/len": 8.034,
-              "scalar/cured/unchecked": 10.050958
+              "simd/checked/param": 3.92075,
+              "simd/checked/len": 3.732833,
+              "simd/checked/unchecked": 3.912417,
+              "simd/cured/param": 4.042542,
+              "simd/cured/len": 4.673667,
+              "simd/cured/unchecked": 4.662209,
+              "scalar/checked/param": 29.6795,
+              "scalar/checked/len": 16.225292,
+              "scalar/checked/unchecked": 10.532375,
+              "scalar/cured/param": 8.398292,
+              "scalar/cured/len": 10.047791,
+              "scalar/cured/unchecked": 11.029083
             },
             "counted": true
           },
           {
             "ms": {
-              "simd/checked/len": 3.458625,
-              "simd/checked/unchecked": 3.752084,
-              "simd/cured/param": 3.659459,
-              "simd/cured/len": 3.7905,
-              "simd/cured/unchecked": 3.749541,
-              "scalar/checked/param": 26.72225,
-              "scalar/checked/len": 13.354208,
-              "scalar/checked/unchecked": 10.033125,
-              "scalar/cured/param": 8.148375,
-              "scalar/cured/len": 8.08175,
-              "scalar/cured/unchecked": 10.031958,
-              "simd/checked/param": 3.743458
+              "simd/checked/len": 3.598083,
+              "simd/checked/unchecked": 5.315667,
+              "simd/cured/param": 3.912584,
+              "simd/cured/len": 3.65725,
+              "simd/cured/unchecked": 6.378958,
+              "scalar/checked/param": 29.170458,
+              "scalar/checked/len": 15.95775,
+              "scalar/checked/unchecked": 10.643792,
+              "scalar/cured/param": 8.411625,
+              "scalar/cured/len": 18.169708,
+              "scalar/cured/unchecked": 13.227667,
+              "simd/checked/param": 5.593583
             },
             "counted": true
           }
