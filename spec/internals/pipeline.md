@@ -17,7 +17,8 @@ Source (.rho)  — one file, or a project: the root plus every imported file
   -> Tail-Recursion Pass (self and mutual tail calls -> loops)
   -> User-Function Inlining (small callees splice into their callers)
   -> Constant Folding + Global Value Numbering (the substrate step; a
-     bailed function takes the MIR treatment inside it)
+     bailed function keeps its original body and the census names the
+     reason)
   -> Bounds-Check Elision, then the loop passes (bulk fill/copy, fill
      pre-sizing, LCG-group and 2x unrolling, access hoisting, address
      strength reduction, temp coalescing)
@@ -74,7 +75,7 @@ prerequisites name the SIMD tier says so).
 | inline | pre-insert | pre-insert | both levels | this page — the small-callee splice; the abstraction-tax cure's records (`lab/results/taxes-cure2.json`) carry the monomorphized trait leaf's flat inline | landed; the leaf inline is the trait-call tax's cure, its switch default on |
 | devirt | pre-insert | pre-insert | both levels | §Interprocedural devirtualization (the intramodule devirtualizer) | landed |
 | devirt-inter | pre-insert | pre-insert | flag-gated | §Interprocedural devirtualization (the cross-module sweep) | landed (its switch default off — an explicit opt-in) |
-| oir-constprop | pre-insert | pre-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 2 (the compile-time A/B rides the recorded oracle face: `lab/results/oir-baseline-2026-12-30.json`) | the pipeline's constant folder and GVN; a bailed function takes the MIR treatment inside the step (`oir/mirconstprop.ts`) |
+| oir-constprop | pre-insert | pre-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 2 (the compile-time A/B rides the recorded oracle face: `lab/results/oir-baseline-2026-12-30.json`) | the pipeline's constant folder and GVN; a bailed function keeps its original body — no second pipeline (Decision 7's fallback retirement) |
 | oir-bounds | pre-insert | pre-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 3 — the range/effect facts once, the one-time parameter-bound prelude preserving the first-trapping-site law, the corruption seam's mutation tests | the pipeline's bounds and range elision; the parameter-bound tax's cure rides it |
 | bulkfill | pre-insert | pre-insert | both levels | the bulk fill rewrite (the fill shapes; §The pass widenings) | landed (the structured-SSA spelling beside the lowerer's form reverted; the pass itself stands) |
 | bulkcopy | pre-insert | pre-insert | both levels | the bulk copy rewrite (the copy shapes) | landed |
@@ -115,21 +116,22 @@ carries a row for each. The `reads facts` cell names the facts.ts queries
 the pass file calls (the descriptor's declared analyses after them); the
 status cell is the registry's own gate answer — the levels the pass runs
 at, with the SIMD tier named where the descriptor's prerequisites require
-it — and the per-function MIR bail treatment the descriptor names: every
-row's proof runs on the structured-SSA form, and a function the
-conversion bails takes that treatment, never a silent pass-through.
+it — and the bail law every row rides: every row's proof runs on the
+structured-SSA form, and a function whose conversion bails keeps its
+original body while the census names the reason — no second pipeline
+(spec/internals/optimization-ir.md, Decision 7's fallback retirement).
 `--opt none` remains the scalar oracle and runs no optimizing pass, so no
 row claims it.
 
 | step | pass | home file | reads facts (facts.ts) | what it does | status |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `oir-constprop` | `packages/compiler/src/oir/constprop.ts` | — | The optimization IR's step-2 pass driver: constant propagation + GVN over the SSA form, per function, with the all-or-nothing bail (spec/internals/optimization-ir.md, decision 4, step 2). | runs at every optimizing level; a bail takes the per-function MIR treatment (`oir/mirconstprop.ts`) |
-| 2 | `oir-bounds` | `packages/compiler/src/oir/bounds.ts` | `paramWrites`, `mayAlias`, `rangeOf`, `inductionOf`, `lenRecvOf`, `boundedByLen`, `formOf`, `formDeclineOf`, `oirFacts`; declared analyses: `bounds-facts`, `oir-facts` | Bounds and range elision over the structured-SSA form — the pipeline's only bounds step (spec/internals/optimization-ir.md, decision 4, step 3). | runs at every optimizing level; a bail takes the per-function MIR treatment (`oir/mirbounds.ts`) |
-| 3 | `oir-lcgunroll` | `packages/compiler/src/oir/unroll.ts` | — | The optimization IR's unroll pass: the counting-loop 2x/full unroll and the loop-carried recurrence (LCG) rewrite beside it, their PROOF on the structured-SSA form, their application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 6). | runs at the speed level; a bail takes the per-function MIR treatment (`oir/mirlcgunroll.ts`) |
-| 4 | `oir-vectorize` | `packages/compiler/src/oir/vec.ts` | — | The element-wise loop vectorizer on the structured-SSA substrate — the pipeline's only vectorizer (spec/internals/optimization-ir.md, decision 4, step 7). | runs at the speed level on the SIMD tier; a bail takes the per-function MIR treatment (`oir/mirvec.ts`) |
-| 5 | `oir-unroll` | `packages/compiler/src/oir/unroll.ts` | — | The optimization IR's unroll pass: the counting-loop 2x/full unroll and the loop-carried recurrence (LCG) rewrite beside it, their PROOF on the structured-SSA form, their application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 6). | runs at every optimizing level; a bail takes the per-function MIR treatment (`oir/mirunroll.ts`) |
-| 6 | `oir-hoist` | `packages/compiler/src/oir/hoist.ts` | `paramWrites`, `mayAlias`, `oirFacts`; declared analyses: `user-fn-names` | The optimization IR's hoist pass: loop-invariant header-word hoisting, its PROOF on the structured-SSA form, its application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 4). | runs at every optimizing level; a bail takes the per-function MIR treatment (`oir/mirhoist.ts`) |
-| 7 | `oir-strength` | `packages/compiler/src/oir/strength.ts` | — | The optimization IR's strength pass: induction-variable strength reduction, its PROOF on the structured-SSA form, its application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 5). | runs at every optimizing level; a bail takes the per-function MIR treatment (`oir/mirstrength.ts`) |
+| 1 | `oir-constprop` | `packages/compiler/src/oir/constprop.ts` | — | The optimization IR's step-2 pass driver: constant propagation + GVN over the SSA form, per function, with the all-or-nothing bail (spec/internals/optimization-ir.md, decision 4, step 2). | runs at every optimizing level; a bail keeps the original body and the census names the reason |
+| 2 | `oir-bounds` | `packages/compiler/src/oir/bounds.ts` | `paramWrites`, `mayAlias`, `rangeOf`, `inductionOf`, `lenRecvOf`, `boundedByLen`, `formOf`, `formDeclineOf`, `oirFacts`; declared analyses: `bounds-facts`, `oir-facts` | Bounds and range elision over the structured-SSA form — the pipeline's only bounds step (spec/internals/optimization-ir.md, decision 4, step 3). | runs at every optimizing level; a bail keeps the original body and the census names the reason |
+| 3 | `oir-lcgunroll` | `packages/compiler/src/oir/unroll.ts` | — | The optimization IR's unroll pass: the counting-loop 2x/full unroll and the loop-carried recurrence (LCG) rewrite beside it, their PROOF on the structured-SSA form, their application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 6). | runs at the speed level; a bail keeps the original body and the census names the reason |
+| 4 | `oir-vectorize` | `packages/compiler/src/oir/vec.ts` | — | The element-wise loop vectorizer on the structured-SSA substrate — the pipeline's only vectorizer (spec/internals/optimization-ir.md, decision 4, step 7). | runs at the speed level on the SIMD tier; a bail keeps the original body and the census names the reason |
+| 5 | `oir-unroll` | `packages/compiler/src/oir/unroll.ts` | — | The optimization IR's unroll pass: the counting-loop 2x/full unroll and the loop-carried recurrence (LCG) rewrite beside it, their PROOF on the structured-SSA form, their application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 6). | runs at every optimizing level; a bail keeps the original body and the census names the reason |
+| 6 | `oir-hoist` | `packages/compiler/src/oir/hoist.ts` | `paramWrites`, `mayAlias`, `oirFacts`; declared analyses: `user-fn-names` | The optimization IR's hoist pass: loop-invariant header-word hoisting, its PROOF on the structured-SSA form, its application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 4). | runs at every optimizing level; a bail keeps the original body and the census names the reason |
+| 7 | `oir-strength` | `packages/compiler/src/oir/strength.ts` | — | The optimization IR's strength pass: induction-variable strength reduction, its PROOF on the structured-SSA form, its application on the MIR body (spec/internals/optimization-ir.md, decision 4, step 5). | runs at every optimizing level; a bail keeps the original body and the census names the reason |
 
 ## The optimization levels
 
@@ -206,16 +208,13 @@ never as the pre-branch value, and a block argument every incoming edge
 hands the same constant folds as that constant (the `if-join merge laws`
 pins in `constprop.test.ts`; a stale pre-branch binding folding a later
 read is exactly the miscompile shape the claimcheck's std/checked digit
-probes hold). A function the conversion bails on takes the MIR treatment
-inside the step (`oir/mirconstprop.ts`) — the same four rewrites spelled
-per function over explicit per-region tables: locals bound to
-compile-time values (`const`, and the copies inlining leaves for literal
-arguments and literal returns), the fold, block-local GVN-lite, and the
-bounded, seeded orphan sweep; `if` arms run on clones of the entry table
-and merge at the join, where a local keeps a value only when both arms
-still carry the same one. The fold tables and the safety laws below are
-the one law both spellings hold; the suite pins them through the whole
-pipeline either way.
+probes hold). A function whose conversion bails keeps its original body
+and the step skips it, the reason counted in the step's census fields —
+there is no second constprop (the fallback retirement,
+spec/internals/optimization-ir.md Decision 7; the bail census
+`lab/results/bail-census-2026-12-31.json` reads zero declines over the
+whole corpus). The fold tables and the safety laws below are the one
+law the step holds; the suite pins them through the whole pipeline.
 
 The safety laws, each pinned: every folded value is bit-for-bit what the
 emitted wasm instruction answers — integers wrap, shift counts mask, byte

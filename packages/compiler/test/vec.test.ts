@@ -1901,28 +1901,34 @@ fn main() -> i32 {
 // -- the report ----------------------------------------------------------------
 
 describe("vec: the report names the decisions", () => {
-  it("the slice axpy stays scalar under the slice-window staged gap", () => {
-    // The slice-window vectorization is the substrate's named staged gap
+  it("the slice axpy widens through the checked-slice guard chain", () => {
+    // The slice-window vectorization was the substrate's named staged gap
     // (spec/internals/optimization-ir.md, the vectorizer slice): the
-    // bounds elision's per-shape chases do not follow the legalized slice
-    // spelling yet, the slice access keeps its check group, and the
-    // flat-body law refuses the multi-block body with `body shape`. The
-    // scalar loop answers the scalar twin exactly — the neighboring
-    // behavioral pins (the sweep sizes, the window offsets) hold, and
-    // this pin asserts today's refusal honestly.
+    // bounds elision's per-shape chases did not follow the legalized
+    // slice spelling, the slice access kept its check group, and the
+    // flat-body law refused the multi-block body with `body shape`. The
+    // guard-chain admission names the check-group shape whole — the walk
+    // plans the access calls off their own site pattern, marks the guard
+    // computations as plumbing, and the windows ride the range conjuncts
+    // while the original loop (guards included) moves whole into the
+    // tail. The behavioral pins beside this one (the sweep sizes, the
+    // window offsets) answer the scalar twin over every size.
     const rem = remarkFor(remarksOf(axpySlice(64, 0, 64)), "axpy");
-    assert.equal(rem.vectorized, false);
-    assert.equal(rem.reason, "body shape");
+    assert.equal(rem.vectorized, true);
+    assert.equal(rem.width, 4);
+    assert.ok(rem.family!.startsWith("f32x4"), `family: ${rem.family}`);
+    assert.equal(rem.shape, "map");
   });
 
-  it("the slice reduction stays scalar under the slice-window staged gap", () => {
-    // Same gap as the slice axpy: the view window's check group survives
-    // the bounds pass at this spelling, the flat-body law refuses, the
-    // scalar reduce keeps its exact order (the accumulation pin beside
-    // this one sweeps every window bit-identically).
+  it("the slice reduction widens reduce through the checked-slice guard chain", () => {
+    // Same admission as the slice axpy: the view window's check group is
+    // the guard chain the walk names whole, the reduce keeps its exact
+    // lane order (the accumulation pin beside this one sweeps every
+    // window bit-identically).
     const rem = remarkFor(remarksOf(sliceReduce(64)), "windowSum");
-    assert.equal(rem.vectorized, false);
-    assert.equal(rem.reason, "body shape");
+    assert.equal(rem.vectorized, true);
+    assert.equal(rem.width, 4);
+    assert.equal(rem.shape, "reduce");
   });
 
   it("the byte-packed carriers report width=16", () => {

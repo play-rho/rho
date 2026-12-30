@@ -108,12 +108,10 @@ pub fn gridMesh(cols: i32, rows: i32, size: f32) -> Mesh {
   let s: f32 = if size < 0.0 { 0.0 } else { size };
   let half: f32 = s * 0.5;
   let mut out = Mesh { pos: Array.new(), nrm: Array.new(), uv: Array.new(), idx: Array.new() };
-  let mut row = 0;
-  while row <= r {
+  for row in 0..=r {
     let z: f32 = 0.0 - half + s * row as f32 / r as f32;
     let v = row as f32 / r as f32;
-    let mut col = 0;
-    while col <= c {
+    for col in 0..=c {
       let x: f32 = 0.0 - half + s * col as f32 / c as f32;
       let u = col as f32 / c as f32;
       let zero: f32 = 0.0;
@@ -126,15 +124,11 @@ pub fn gridMesh(cols: i32, rows: i32, size: f32) -> Mesh {
       out.nrm.push(zero);
       out.uv.push(u);
       out.uv.push(v);
-      col += 1;
     }
-    row += 1;
   }
   let stride = c + 1;
-  let mut row2 = 0;
-  while row2 < r {
-    let mut col2 = 0;
-    while col2 < c {
+  for row2 in 0..r {
+    for col2 in 0..c {
       let a = row2 * stride + col2;
       let b = a + 1;
       let d = a + stride;
@@ -146,9 +140,7 @@ pub fn gridMesh(cols: i32, rows: i32, size: f32) -> Mesh {
       out.idx.push(b);
       out.idx.push(d);
       out.idx.push(e);
-      col2 += 1;
     }
-    row2 += 1;
   }
   out
 }
@@ -210,8 +202,7 @@ fn pushBoxFace(
   nz: f32,
 ) {
   let base = out.vertexCount();
-  let mut corner = 0;
-  while corner < 4 {
+  for corner in 0..4 {
     let cu = (corner % 2) as f32;
     let cv = (corner / 2) as f32;
     out.pos.push(ox + ux * cu + vx * cv);
@@ -222,7 +213,6 @@ fn pushBoxFace(
     out.nrm.push(nz);
     out.uv.push(cu);
     out.uv.push(cv);
-    corner += 1;
   }
   out.idx.push(base);
   out.idx.push(base + 1);
@@ -255,14 +245,12 @@ pub fn sphereMesh(radius: f32, lat: i32, lon: i32) -> Mesh {
   let lo = if lon < 3 { 3 } else { lon };
   let mut out = Mesh { pos: Array.new(), nrm: Array.new(), uv: Array.new(), idx: Array.new() };
   let pi = math.acos(-1.0);
-  let mut i = 0;
-  while i <= la {
+  for i in 0..=la {
     let v = i as f32 / la as f32;
     let theta = pi * v;
     let sinT = math.sin(theta);
     let cosT = math.cos(theta);
-    let mut j = 0;
-    while j <= lo {
+    for j in 0..=lo {
       let u = j as f32 / lo as f32;
       let phi = 2.0 * pi * (j as f64 / lo as f64);
       let sinP = math.sin(phi);
@@ -278,15 +266,11 @@ pub fn sphereMesh(radius: f32, lat: i32, lon: i32) -> Mesh {
       out.nrm.push(nz);
       out.uv.push(u);
       out.uv.push(v);
-      j += 1;
     }
-    i += 1;
   }
   let stride = lo + 1;
-  let mut i2 = 0;
-  while i2 < la {
-    let mut j2 = 0;
-    while j2 < lo {
+  for i2 in 0..la {
+    for j2 in 0..lo {
       let a = i2 * stride + j2;
       let b = a + 1;
       let c = a + stride;
@@ -297,9 +281,7 @@ pub fn sphereMesh(radius: f32, lat: i32, lon: i32) -> Mesh {
       out.idx.push(b);
       out.idx.push(c);
       out.idx.push(d);
-      j2 += 1;
     }
-    i2 += 1;
   }
   out
 }

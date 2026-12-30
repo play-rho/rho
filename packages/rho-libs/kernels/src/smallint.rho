@@ -64,7 +64,7 @@ impl SmallInt for i8 {
   const MAX: i32 = 127;
 
   fn loadSmall(w: Slice[byte], i: i32) -> i32 {
-    return w.loadI8(i) as i32;
+    return w.loadI8(i);
   }
 
   fn storeSmall(mut w: Slice[byte], i: i32, v: i32) {
@@ -81,7 +81,7 @@ impl SmallInt for byte {
   const MAX: i32 = 255;
 
   fn loadSmall(w: Slice[byte], i: i32) -> i32 {
-    return w.loadU8(i) as i32;
+    return w.loadU8(i);
   }
 
   fn storeSmall(mut w: Slice[byte], i: i32, v: i32) {
@@ -98,7 +98,7 @@ impl SmallInt for i16 {
   const MAX: i32 = 32767;
 
   fn loadSmall(w: Slice[byte], i: i32) -> i32 {
-    return w.loadI16(i * 2) as i32;
+    return w.loadI16(i * 2);
   }
 
   fn storeSmall(mut w: Slice[byte], i: i32, v: i32) {
@@ -115,7 +115,7 @@ impl SmallInt for u16 {
   const MAX: i32 = 65535;
 
   fn loadSmall(w: Slice[byte], i: i32) -> i32 {
-    return w.loadU16(i * 2) as i32;
+    return w.loadU16(i * 2);
   }
 
   fn storeSmall(mut w: Slice[byte], i: i32, v: i32) {
@@ -223,10 +223,7 @@ pub fn addWrap[T: SmallInt](a: Slice[byte], b: Slice[byte]) -> Result[Array[byte
   let n = smallBinCells[T](a, b)?;
   let mut out: Array[byte] = Array.new(n * T.BYTES, 0byte);
   {
-    match addWrapInto[T](out[0..n * T.BYTES], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    addWrapInto[T](out[0..n * T.BYTES], a, b)?;
   }
   return Ok(out);
 }
@@ -288,10 +285,7 @@ pub fn subWrap[T: SmallInt](a: Slice[byte], b: Slice[byte]) -> Result[Array[byte
   let n = smallBinCells[T](a, b)?;
   let mut out: Array[byte] = Array.new(n * T.BYTES, 0byte);
   {
-    match subWrapInto[T](out[0..n * T.BYTES], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    subWrapInto[T](out[0..n * T.BYTES], a, b)?;
   }
   return Ok(out);
 }
@@ -353,10 +347,7 @@ pub fn mulWrap[T: SmallInt](a: Slice[byte], b: Slice[byte]) -> Result[Array[byte
   let n = smallBinCells[T](a, b)?;
   let mut out: Array[byte] = Array.new(n * T.BYTES, 0byte);
   {
-    match mulWrapInto[T](out[0..n * T.BYTES], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    mulWrapInto[T](out[0..n * T.BYTES], a, b)?;
   }
   return Ok(out);
 }
@@ -418,10 +409,7 @@ pub fn satAdd[T: SmallInt](a: Slice[byte], b: Slice[byte]) -> Result[Array[byte]
   let n = smallBinCells[T](a, b)?;
   let mut out: Array[byte] = Array.new(n * T.BYTES, 0byte);
   {
-    match satAddInto[T](out[0..n * T.BYTES], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    satAddInto[T](out[0..n * T.BYTES], a, b)?;
   }
   return Ok(out);
 }
@@ -483,10 +471,7 @@ pub fn satSub[T: SmallInt](a: Slice[byte], b: Slice[byte]) -> Result[Array[byte]
   let n = smallBinCells[T](a, b)?;
   let mut out: Array[byte] = Array.new(n * T.BYTES, 0byte);
   {
-    match satSubInto[T](out[0..n * T.BYTES], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    satSubInto[T](out[0..n * T.BYTES], a, b)?;
   }
   return Ok(out);
 }
@@ -548,10 +533,7 @@ pub fn satMul[T: SmallInt](a: Slice[byte], b: Slice[byte]) -> Result[Array[byte]
   let n = smallBinCells[T](a, b)?;
   let mut out: Array[byte] = Array.new(n * T.BYTES, 0byte);
   {
-    match satMulInto[T](out[0..n * T.BYTES], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    satMulInto[T](out[0..n * T.BYTES], a, b)?;
   }
   return Ok(out);
 }
@@ -613,10 +595,7 @@ pub fn avg[T: SmallInt](a: Slice[byte], b: Slice[byte]) -> Result[Array[byte], v
   let n = smallBinCells[T](a, b)?;
   let mut out: Array[byte] = Array.new(n * T.BYTES, 0byte);
   {
-    match avgInto[T](out[0..n * T.BYTES], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    avgInto[T](out[0..n * T.BYTES], a, b)?;
   }
   return Ok(out);
 }
@@ -673,10 +652,7 @@ pub fn widen[T: SmallInt](src: Slice[byte]) -> Result[Array[i32], vector.KerErr]
   let n = smallCells[T](src)?;
   let mut out: Array[i32] = Array.new(n, 0);
   {
-    match widenInto[T](out[0..n], src) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    widenInto[T](out[0..n], src)?;
   }
   return Ok(out);
 }
@@ -736,10 +712,7 @@ pub fn narrowSat[T: SmallInt](src: Slice[i32]) -> Result[Array[byte], vector.Ker
   let n = src.len();
   let mut out: Array[byte] = Array.new(n * T.BYTES, 0byte);
   {
-    match narrowSatInto[T](out[0..n * T.BYTES], src) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    narrowSatInto[T](out[0..n * T.BYTES], src)?;
   }
   return Ok(out);
 }
@@ -822,10 +795,7 @@ pub fn q15Mul(a: Slice[byte], b: Slice[byte]) -> Result[Array[byte], vector.KerE
   let n = smallBinCells[i16](a, b)?;
   let mut out: Array[byte] = Array.new(n * 2, 0byte);
   {
-    match q15MulInto(out[0..n * 2], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    q15MulInto(out[0..n * 2], a, b)?;
   }
   return Ok(out);
 }
@@ -892,10 +862,7 @@ pub fn lt[T: SmallInt](a: Slice[byte], b: Slice[byte]) -> Result[Array[byte], ve
   let n = smallBinCells[T](a, b)?;
   let mut out: Array[byte] = Array.new(n, 0byte);
   {
-    match ltInto[T](out[0..n], a, b) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    ltInto[T](out[0..n], a, b)?;
   }
   return Ok(out);
 }

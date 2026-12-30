@@ -89,6 +89,47 @@ fn main() -> i32 { readConfig() }
     assert.match(cover.message, /the build's target is 'wasm'/);
   });
 
+  it("a refused target name arms no coverage group — the parse refusal is the one diagnostic", () => {
+    // The parser refused 'avr' with its pointed E0100 and kept the attribute
+    // for recovery; the coverage gate judges only names the vocabulary
+    // accepted, so the dropped arm never reports an E0303 twin (the item
+    // form and the module form both stay one diagnostic).
+    const single = compile("#[cfg(target(avr))]\nfn art() -> i32 { 1 }\nfn main() -> i32 { 0 }");
+    assert.equal(single.ok, false);
+    assert.equal(single.diagnostics.length, 1, single.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; "));
+    assert.equal(single.diagnostics[0]!.code, "E0100");
+    assert.match(single.diagnostics[0]!.message, /unknown target name 'avr'/);
+    const moduleForm = compile("#![cfg(target(avr))]\nfn main() -> i32 { 0 }");
+    assert.equal(moduleForm.ok, false);
+    assert.equal(moduleForm.diagnostics.length, 1, moduleForm.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; "));
+    assert.equal(moduleForm.diagnostics[0]!.code, "E0100");
+    // The project driver's coverage gate answers the same way.
+    const { result } = compileProject('import "s";\nfn main() -> i32 { 0 }', {
+      resolve: (p) => (p === "s.rho" ? "#[cfg(target(avr))]\npub fn make() -> i32 { 1 }" : null),
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.diagnostics.length, 1, result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; "));
+    assert.equal(result.diagnostics[0]!.code, "E0100");
+    // A refused arm beside an accepted one: the coverage gate judges the
+    // accepted spelling alone.
+    const mixed = compile(
+      "#[cfg(target(avr))]\nfn shim() -> i32 { 1 }\n#[cfg(target(node))]\nfn shim() -> i32 { 2 }\nfn main() -> i32 { 0 }",
+      { build: { target: "wasm" } },
+    );
+    assert.equal(mixed.ok, false);
+    const mixedCover = mixed.diagnostics.find((d) => d.code === "E0303");
+    assert.ok(mixedCover, mixed.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; "));
+    assert.match(mixedCover.message, /target\(node\)/);
+    assert.ok(!/avr/.test(mixedCover.message), "the refused name never rides the coverage refusal");
+    // The gate's own law stays: an accepted-but-unmet target on the same
+    // shape still refuses E0303.
+    const unmet = compile("#[cfg(target(browser))]\nfn art() -> i32 { 1 }\nfn main() -> i32 { 0 }");
+    assert.equal(unmet.ok, false);
+    const unmetCover = unmet.diagnostics.find((d) => d.code === "E0303");
+    assert.ok(unmetCover, unmet.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; "));
+    assert.match(unmetCover.message, /no arm of 'art' survives this build/);
+  });
+
   it("an unconditional fallback closes the target group", () => {
     const r = compile(
       "#[cfg(target(browser))]\nfn read() -> i32 { 1 }\nfn read() -> i32 { 2 }\nfn main() -> i32 { read() }",
@@ -296,6 +337,38 @@ describe("capabilities: the stated-contract law (E0300)", () => {
     compileOk("#[requires(simd)]\nstruct Wide { n: i32 }\nfn main() -> i32 { 0 }");
   });
 
+  it("an extern's stated contract gates its calls and records over the kept import", () => {
+    // The extern has no FnDecl node for the use sites to read — the
+    // signature's own `requires` row is the contract's carrier (types.ts's
+    // claim; the setter was the missing half of the wiring). A call under a
+    // build that lacks the tier refuses E0300 exactly like a body
+    // function's call does.
+    const off = compile('#[requires(simd)]\nextern "env" fn hostScale(x: f32) -> f32;\nfn main() -> i32 { let _ = hostScale(1.0); 0 }', {
+      build: { features: [] },
+    });
+    assert.equal(off.ok, false);
+    const diag = off.diagnostics.find((d) => d.code === "E0300");
+    assert.ok(diag, `expected an E0300, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
+    assert.match(diag.message, /'hostScale' states #\[requires\(simd\)\]/);
+    // Met: the build compiles, and the kept import's contract records into
+    // the section's feature list — the program's bodies stay baseline, so
+    // the recorded tier is the contract's own doing.
+    const met = compileOk(
+      '#[requires(simd)]\nextern "env" fn hostScale(x: f32) -> f32;\nfn main() -> i32 { let _ = hostScale(1.0); 0 }',
+      { features: ["simd"] },
+    );
+    assert.deepEqual(readRhoAbi(met.wasm!)!.features, ["simd"]);
+    // The never-called contracted extern stays defined under the lacking
+    // build (the item law) and contributes no import and no feature — the
+    // tree-shaking law the bodies ride.
+    const dead = compileOk('#[requires(simd)]\nextern "env" fn hostScale(x: f32) -> f32;\nfn main() -> i32 { 0 }', {
+      features: [],
+    });
+    const deadAbi = readRhoAbi(dead.wasm!)!;
+    assert.deepEqual(deadAbi.features, []);
+    assert.deepEqual(deadAbi.imports, []);
+  });
+
   it("a module contract (#![requires]) refuses the file before anything type-checks", () => {
     const off = compile("#![requires(threads)]\nfn helper() -> i32 { 1 }\nfn main() -> i32 { helper() }", {
       build: { features: [] },
@@ -311,6 +384,31 @@ describe("capabilities: the stated-contract law (E0300)", () => {
       { features: ["threads"] },
     );
     assert.deepEqual(readRhoAbi(met.wasm!)!.features, ["threads"]);
+  });
+
+  it("a module contract naming an unknown capability reports the parse refusal once", () => {
+    // The parser refused 'no-simd-ext' with its pointed E0100 and kept the
+    // attribute for recovery; the contract gate judges only names the
+    // vocabulary accepted, so the module form answers exactly like the item
+    // form — one E0100, no E0300 twin — on the single-file path and through
+    // the project driver alike. A use of the item's stated contract skips
+    // the refused spelling the same way.
+    const single = compile("#![requires(no-simd-ext)]\nfn main() -> i32 { 0 }");
+    assert.equal(single.ok, false);
+    assert.equal(single.diagnostics.length, 1, single.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; "));
+    assert.equal(single.diagnostics[0]!.code, "E0100");
+    assert.match(single.diagnostics[0]!.message, /unknown capability name 'no-simd-ext'/);
+    const used = compile("#[requires(no-simd-ext)]\nfn art() -> i32 { 1 }\nfn main() -> i32 { art() }");
+    assert.equal(used.ok, false);
+    assert.equal(used.diagnostics.length, 1, used.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; "));
+    assert.equal(used.diagnostics[0]!.code, "E0100");
+    const { result } = compileProject('import "s";\nfn main() -> i32 { 0 }', {
+      resolve: (p) => (p === "s.rho" ? "#![requires(no-simd-ext)]\npub fn make() -> i32 { 1 }" : null),
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.diagnostics.length, 1, result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; "));
+    assert.equal(result.diagnostics[0]!.code, "E0100");
+    assert.match(result.diagnostics[0]!.message, /unknown capability name 'no-simd-ext'/);
   });
 
   it("an imported module's contract refuses the project at the module's attribute", () => {

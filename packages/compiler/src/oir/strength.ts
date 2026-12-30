@@ -5,9 +5,11 @@
  *
  * The driver law is the hoist step's: THIS PASS IS THE PIPELINE'S
  * STRENGTH STEP — the only one. Every function the
- * substrate can model rides it; a function the conversion bails on falls
- * back to the MIR strength's own per-function treatment (`mirstrength.ts`)
- * — exactly one strength path touches any one function. The application stays on MIR for the reason the hoist step's
+ * substrate can model rides it; a function whose conversion bails KEEPS
+ * ITS ORIGINAL BODY and the pass skips it, the reason counted in the
+ * result's census fields — exactly one strength path touches any one
+ * function, and there is no second strength pass (the fallback
+ * retirement). The application stays on MIR for the reason the hoist step's
  * header records in full: a post-insert body cannot take the
  * convert -> legalize round-trip (the legalizer's homing law plans
  * carrier drops through rc-insert, which has already run). The form is
@@ -48,8 +50,8 @@
  * Runs after the OIR hoist (the sites carry `hoistedPtr` as the loop
  * qualification — the register inherits the hoist's pointer-freshness
  * proof) and before the balance verifier, which sees only plain non-heap
- * i32 computation. The bail is the normal path for a body the substrate
- * does not model; every bail names its reason.
+ * i32 computation. A bail keeps the function's original body whole —
+ * the pass skips it and the census names the reason.
  */
 
 import type { IrFunc, IrInstr, IrLocal, IrModule } from "../ir.js";
@@ -58,7 +60,6 @@ import { lowerToOir, OirBail } from "./form.js";
 import type { OirFunc, OirInstr, OirValue } from "./form.js";
 import { loopTreeOf } from "./looptree.js";
 import type { OirLoop } from "./looptree.js";
-import { reduceInductionAddressesInFunc } from "./mirstrength.js";
 
 /** The pass's tally: the rewrite counts plus the conversion split. */
 export interface OirStrengthResult {
@@ -72,7 +73,7 @@ export interface OirStrengthResult {
   dced: number;
   /** Functions whose judgment ran on the OIR form. */
   oirFuncs: number;
-  /** Functions whose conversion bailed (they took the MIR treatment). */
+  /** Functions whose conversion declined (the original body kept whole). */
   bailedFuncs: number;
   /** The per-reason bail tally (reason code -> function count). */
   bailReasons: Record<string, number>;
@@ -139,8 +140,8 @@ const I32_ROW = (index: number, isTemp: boolean): IrLocal => ({
 
 /**
  * Run the pass over the whole module: per function, convert to the SSA
- * form, judge on the form, apply to the MIR body — or, on a bail, give
- * the function the MIR pass's own treatment. Mutates the module in place.
+ * form, judge on the form, apply to the MIR body — or, on a bail, keep
+ * the original body and count the reason. Mutates the module in place.
  */
 export function oirReduceInductionAddresses(module: IrModule): OirStrengthResult {
   const result: OirStrengthResult = {
@@ -157,13 +158,12 @@ export function oirReduceInductionAddresses(module: IrModule): OirStrengthResult
     if (!bearsAnnotatedLoop(fn)) continue; // no hoisted sites: no target
     if (countBodyInstrs(fn.body) > SUBSTRATE_INSTR_CAP) {
       // The facts layer's own size law (the hoist step's gate carries the
-      // full argument): above the cap the function takes the MIR treatment.
+      // full argument): above the cap the conversion declines, and the
+      // function keeps its original body.
       result.bailReasons["substrate-cap"] = (result.bailReasons["substrate-cap"] ?? 0) + 1;
-      reduceInductionAddressesInFunc(fn);
       result.bailedFuncs++;
       continue;
     }
-    let converted = false;
     try {
       const oir = lowerToOir(fn);
       const plan = strengthOnForm(oir);
@@ -173,13 +173,11 @@ export function oirReduceInductionAddresses(module: IrModule): OirStrengthResult
       result.staticFolds += applied.staticFolds;
       result.dced += applied.dced;
       result.oirFuncs++;
-      converted = true;
     } catch (err) {
       if (!(err instanceof OirBail)) throw err; // a real bug is never a bail
+      // The all-or-nothing law: keep the original body whole and count
+      // the reason — never a half-converted shape, never a second pass.
       result.bailReasons[err.reason] = (result.bailReasons[err.reason] ?? 0) + 1;
-    }
-    if (!converted) {
-      reduceInductionAddressesInFunc(fn);
       result.bailedFuncs++;
     }
   }
@@ -869,10 +867,23 @@ function dceIndexChains(fn: IrFunc): number {
   const note = (l: number | undefined): void => {
     if (l !== undefined) reads[l] = (reads[l] ?? 0) + 1;
   };
+  // The census must be TOTAL over the kinds with a local operand — the same
+  // enumeration irwalk.ts's readCount spells (the callers of that count a
+  // producer's reads before rewriting; this one counts them before deleting).
+  // An earlier copy missed the SIMD kinds, so a scalar read ONLY by a
+  // simdReplaceLane/simdSplat/... appeared unread: once the cascade removed
+  // the address binop that shared the row (a GVN-commoned constant feeding
+  // both a withLane chain's replace_lane value and a `p * 3` index product),
+  // the const's def was deleted while the swizzle readers stayed — the wasm
+  // carried local.get of a local nothing ever stored, and every engine
+  // answered the zero-initialized slot. The group/packed/keep-alive kinds
+  // ride the same total law.
   walkInstrs(fn.body, (instr) => {
     switch (instr.k) {
       case "loadLocal":
       case "storeLocal":
+      case "dup":
+      case "closureKeepAlive":
         note(instr.src);
         break;
       case "declareLocal":
@@ -888,15 +899,42 @@ function dceIndexChains(fn: IrFunc): number {
       case "convertInt":
         note(instr.src);
         break;
+      case "simdSplat":
+      case "simdExtractLane":
+        note(instr.src);
+        break;
+      case "simdReplaceLane":
+        note(instr.src);
+        note(instr.value);
+        break;
+      case "simdBitSelect":
+        note(instr.a);
+        note(instr.b);
+        note(instr.mask);
+        break;
+      case "simdShuffle":
+        note(instr.a);
+        note(instr.b);
+        break;
       case "enumTag":
       case "loadField":
-      case "loadPayload":
       case "drop":
       case "dropField":
         note(instr.local);
         break;
+      case "loadPayload":
+        note(instr.local);
+        note(instr.slot);
+        break;
       case "storeField":
         note(instr.local);
+        note(instr.src);
+        break;
+      case "loadPacked":
+        note(instr.addr);
+        break;
+      case "storePacked":
+        note(instr.addr);
         note(instr.src);
         break;
       case "call":
@@ -936,6 +974,13 @@ function dceIndexChains(fn: IrFunc): number {
         break;
       case "allocDyn":
         note(instr.payload);
+        break;
+      case "groupInit":
+        for (const f of instr.fields) note(f.src);
+        break;
+      case "groupGet":
+      case "groupSet":
+        note(instr.src);
         break;
       default:
         break;

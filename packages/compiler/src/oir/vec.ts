@@ -4,17 +4,22 @@
  * (spec/internals/optimization-ir.md, decision 4, step 7). This module is
  * the pass's LEGALITY half moved onto the declared analyses; the op
  * vocabulary and the emission shapes it spells are the shared vectorizer
- * law it reads from `./mirvec.js` (the lane tables, the flavor/carrier
- * classifiers, the budgets, the window-call spellings), so the proof and
- * the emission map body ops onto exactly the same lane surface and refuse
- * with exactly the same reason texts.
+ * law it reads from `./veclanes.js` (the lane tables, the flavor/carrier
+ * classifiers, the budgets, the window-call spellings), so every body op
+ * maps onto exactly the same lane surface and every refusal names exactly
+ * the same reason text.
  *
- * THE SHAPE OF THE PASS. Per function: `lowerToOir` converts the body; a
- * function the conversion bails on takes the MIR vectorizer's own
- * per-function treatment (`mirvec.ts`) — the all-or-nothing law, exactly one
- * vectorizer per function, the same split the oir-constprop step spelled.
- * On the form, every `while` became a loop of the tree (no function
- * declines for a loop), and each loop is judged by the substrate queries:
+ * THE SHAPE OF THE PASS. Per function: the candidate gate first — a body
+ * with no `while` has no target and skips the conversion whole (the hoist
+ * step's gate; the form's loop tree is empty for such a body, so the
+ * rewrite's sites/tree zip could only run zero iterations, and skipping
+ * is byte-identical) — then `lowerToOir` converts the body; a
+ * function whose conversion bails KEEPS ITS ORIGINAL BODY and the pass
+ * declines it — the bail reason is counted in the returned census, and no
+ * second vectorizer exists (the fallback retirement: the substrate is the
+ * only optimizer). On the form, every `while` became a loop of the tree
+ * (no function declines for a loop), and each loop is judged by the
+ * substrate queries:
  *
  * - THE COUNTING LAW comes from the loop tree, not from a cond spelling:
  *   the loop's condition names one carried value (a header block
@@ -56,11 +61,14 @@
  *   two distinct statically-known births never alias, everything else —
  *   parameters, call results, anything whose birth the walk cannot name
  *   — may alias, and a may-alias pair must state its distance or the
- *   loop stays scalar. A slice view and a plain receiver never alias
- *   while the view lives (the checker freezes the owner — the same fact
- *   the scalar slice elision bets on); two DISTINCT views in one body
- *   refuse (`alias` — different starts make same-index windows hit
- *   different absolute slots).
+ *   loop stays scalar. A slice view site's phase is its own start word:
+ *   a pair across two views (or across a view and a plain receiver)
+ *   states the start difference as its distance — one runtime alignment
+ *   conjunct the prelude reads off the view words — and never takes the
+ *   birth proof (two views of one array are distinct objects over
+ *   overlapping cells, so no birth chase may clear them); the per-view
+ *   range conjuncts (`i + step <= len(V)`, the view's own len word)
+ *   keep every executed window inside its own view.
  * - THE RANGE LAW emits, per widened receiver, one hoisted length read in
  *   the prelude and one `i + step <= len(Y)` conjunct in the main
  *   condition (an offset receiver's conjunct widens to
@@ -84,8 +92,8 @@
  *   iterations but the counter's step and — under the reduction
  *   widening — the one accumulator (a header argument whose latch
  *   hand-off is one REDUCIBLE binop of itself and the iteration's image
- *   root; the exact-order chain the legacy pass spells, lane extracts
- *   chained onto the accumulator in the scalar order). A `switch` in the
+ *   root; the exact-order chain the pre-rewrite pass spelled, lane
+ *   extracts chained onto the accumulator in the scalar order). A `switch` in the
  *   body whose condition is the counter's affine form is the fixed-array
  *   frame-slot dispatch shape; the walk recognizes it whole (the
  *   frame-slot windows: member reads assembled into one v128, the lane
@@ -108,32 +116,36 @@
  * spliced before the original loop, which moves whole into the tail
  * slot.
  *
- * THE REMARKS ride the legacy report (`VectorizeRemark`): every
+ * THE REMARKS ride the on-request report (`VectorizeRemark`): every
  * candidate loop's decision lands there, vectorized loops with
- * width/family/shape, refused loops with the reason — and the reason
- * texts are the legacy texts wherever the same law refuses, so one
- * record reads both engines. A loop's first refusal is its record; the
- * pass never double-reports one loop. The recognition walk names every
- * refusal it takes; the one refusal outside it is the rewrite's own
- * defensive bail (`emission bail` — unreachable while the walk's plan
- * invariants hold, recorded honestly should it ever fire).
+ * width/family/shape, refused loops with the reason. A loop's first
+ * refusal is its record; the pass never double-reports one loop. The
+ * recognition walk names every refusal it takes; the one refusal outside
+ * it is the rewrite's own defensive bail (`emission bail` — unreachable
+ * while the walk's plan invariants hold, recorded honestly should it ever
+ * fire).
  *
- * THE STAGED GAP the record names (decision 4's status section): the
- * slice windows' scalar sites ride the bounds elision's `_unchecked`
- * rewrite, and under this pipeline the LEGALIZED loop spelling (the
- * carrier rows) is a shape the bounds pass's per-shape producer chases
- * do not yet follow — the elision declines, the slice access stays
- * checked, and the checked access is an `if` in the body the flat-body
- * law refuses (`body shape`). The windows come alive when the bounds
- * pass moves onto the facts interface (the migration's next slice); the
- * scalar tail keeps the loop exact until then, and the A/B record names
- * the decline.
+ * THE CHECKED-SLICE GUARD CHAIN (the record's former staged gap, cured
+ * at the walk): the LEGALIZED loop spelling over slice views keeps each
+ * access's bounds check inline — the unchecked accessor call beside one
+ * guard `if` whose exit arm is the runtime trap and whose fall-through
+ * arm is the next body block — and that multi-block body is the shape
+ * the flat-body law refused (`body shape`). The walk now names the
+ * guard chain whole: the access calls plan off their own site pattern,
+ * the guard computations mark as the sites' plumbing (the checks stay
+ * only in the tail, where the original loop moves whole), and the
+ * windows the main loop spells ride the range conjuncts instead — every
+ * executed window is in range by its own conjunct, so no window ever
+ * reaches a guard the scalar spelling carried. The word reads ride the
+ * reference the access block reloaded (a loadLocal of the view row);
+ * the copy names the source's row, so the stability and slot laws read
+ * the root.
  *
  * Deterministic like every pass: same IR in, same IR out.
  */
 
 import { isOverflowCheckedBinop, type IrBinOp, type IrFunc, type IrInstr, type IrLocal, type IrModule } from "../ir.js";
-import { lowerToOir, OirBail, dominates } from "./form.js";
+import { bodyBearsWhile, lowerToOir, OirBail, dominates } from "./form.js";
 import type { OirBlock, OirFunc, OirInstr, OirTerm, OirValue } from "./form.js";
 import { loopTreeOf } from "./looptree.js";
 import type { LoopTree, OirLoop } from "./looptree.js";
@@ -150,7 +162,6 @@ import {
   loopSpan,
   newTempLocal,
   REDUCIBLE,
-  rewriteFunc,
   scalarWasmOf,
   MAX_BODY,
   MAX_VECTORIZES_PER_FUNC,
@@ -159,7 +170,7 @@ import {
   type Flavor,
   type LaneFam,
   type VectorizeRemark,
-} from "./mirvec.js";
+} from "./veclanes.js";
 
 /* ------------------------------------------------------------------ */
 /* The plan                                                            */
@@ -183,7 +194,8 @@ type SiteBase =
   | { kind: "exact" }
   | { kind: "const"; value: number }
   | { kind: "local"; value: OirValue; slot: number }
-  | { kind: "computed"; value: OirValue; key: string };
+  | { kind: "computed"; value: OirValue; key: string }
+  | { kind: "view"; value: OirValue; slot: number };
 
 /** Whether two site bases name the same window phase. */
 function sameBase(a: SiteBase, b: SiteBase): boolean {
@@ -191,6 +203,7 @@ function sameBase(a: SiteBase, b: SiteBase): boolean {
   if (a.kind === "const" && b.kind === "const") return a.value === b.value;
   if (a.kind === "local" && b.kind === "local") return a.value === b.value;
   if (a.kind === "computed" && b.kind === "computed") return a.key === b.key;
+  if (a.kind === "view" && b.kind === "view") return a.value === b.value;
   return true; // both exact
 }
 
@@ -423,41 +436,125 @@ function isCopyChainHandOff(argDef: OirInstr | undefined): boolean {
   return false;
 }
 
+/**
+ * THE CHECKED-SLICE GUARD CHAIN: the legalized spelling of a body whose
+ * element accesses ride slice views keeps each access's bounds check
+ * inline — the unchecked accessor call beside one guard `if` whose exit
+ * arm is the runtime's trap and whose fall-through arm is the next body
+ * block. The whole chain is one straight-line computation with guard
+ * side-exits: no break, no continue, no join, the latch at the end. The
+ * walk plans the access calls off their own site pattern, marks the
+ * guard computations as plumbing (they stay only in the tail, where the
+ * original loop moves whole), and the windows the main loop spells ride
+ * the range conjuncts instead — every executed window is in range by its
+ * own conjunct, so no window ever reaches a guard the scalar spelling
+ * carried. Returns the chain's blocks, or `body shape` — the flat-body
+ * law's own legacy text — for a multi-block body the shape cannot name.
+ */
+function classifyGuardChain(loop: OirLoop): OirBlock[] | string {
+  const chain = loop.bodyChain;
+  for (let bi = 0; bi < chain.length; bi++) {
+    const b = chain[bi]!;
+    const t = b.term;
+    if (bi === chain.length - 1) {
+      // The last block ends at the latch — a jump to the header. A guard
+      // arm here would leave the counter's step conditional, so anything
+      // but the latch jump refuses.
+      if (t === null || t.k !== "jump" || t.edge.succ !== loop.header || t.edge.flow !== "latch") {
+        return "body shape";
+      }
+      continue;
+    }
+    // The guard block: one `if` whose exit arm is the trap and whose
+    // fall-through arm is the next chain block. A multi-block body the
+    // shape cannot name is nested control — the flat-body law's own
+    // refusal text names it (the same law, the legacy text the record
+    // reads on both engines).
+    if (t === null || t.k !== "branch" || t.shape !== "if") return "body shape";
+    if (t.thenChain.length !== 1 || t.elseChain.length !== 1) return "body shape";
+    const trap = t.thenChain[0]!;
+    if (trap.term === null || trap.term.k !== "unreachable") return "body shape";
+    for (const s of trap.instrs) {
+      if (s.raw.k !== "call" || s.raw.func !== "__rho_trap") return "body shape";
+    }
+    const fall = t.elseChain[0]!;
+    const ft = fall.term;
+    if (ft === null || ft.k !== "jump" || ft.edge.succ !== chain[bi + 1] || ft.edge.flow !== "fall") {
+      return "body shape";
+    }
+  }
+  return chain;
+}
+
+/**
+ * The instruction defs transitively reachable from `roots` through the
+ * def-use edges (the operands' own defs), into `into`. The guard-chain
+ * plumbing marking reads it both ways: the defs the branch conditions
+ * reach and the defs the planned values reach, the difference being the
+ * guards' own computations.
+ */
+function reachableDefs(roots: OirValue[], into: Set<OirInstr>): void {
+  const stack = [...roots];
+  const seen = new Set<number>();
+  while (stack.length > 0) {
+    const v = stack.pop()!;
+    if (seen.has(v.id)) continue;
+    seen.add(v.id);
+    const d = defOf(v);
+    if (d === undefined) continue;
+    into.add(d);
+    for (const o of d.operands) stack.push(o);
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* The pass                                                            */
 /* ------------------------------------------------------------------ */
 
 /** The vectorizer step's conversion split (the census's entry shape, the
  * other substrate passes' own): the functions whose judgment ran on the
- * form, the ones that bailed to the MIR walk, and every distinct bail
+ * form, the ones whose conversion declined, and every distinct bail
  * reason with its count — the census law: every reason names itself. */
 export interface OirVecCensus {
   /** Functions whose judgment ran on the OIR form. */
   oirFuncs: number;
-  /** Functions whose conversion bailed (they took the MIR walk). */
+  /** Functions whose conversion declined (the original body kept whole). */
   bailedFuncs: number;
   /** The per-reason bail tally (reason code -> function count). */
   bailReasons: Record<string, number>;
 }
 
 /**
- * Vectorize every module function on the substrate. A function the
- * conversion bails on takes the legacy vectorizer's own walk (the
- * all-or-nothing law; exactly one vectorizer per function). The caller
- * gates on the SIMD tier (an off-tier build is untouched, byte for
- * byte). The returned split is the census's entry for this step.
+ * Vectorize every module function on the substrate. A function whose
+ * conversion declines keeps its original body untouched — the pass
+ * skips it and the census names the reason; there is no second
+ * vectorizer (the fallback retirement). The caller gates on the SIMD
+ * tier (an off-tier build is untouched, byte for byte). The returned
+ * split is the census's entry for this step.
  */
 export function vectorizeOnOir(module: IrModule, report?: VectorizeRemark[]): OirVecCensus {
   const census: OirVecCensus = { oirFuncs: 0, bailedFuncs: 0, bailReasons: {} };
   for (const fn of module.funcs) {
     if (fn.extern !== undefined) continue; // no body to walk
+    // The candidate gate (the hoist step's own gate; unroll's candidate
+    // shape check is the same move): a body with no `while` cannot give
+    // the pass a target. The rewrite zips the MIR while sites against the
+    // form's loop tree, and the construction creates loop blocks only at
+    // `while` visits — a no-`while` body converts to an empty tree, the
+    // zip runs zero iterations, no plan can fire and the body is left
+    // untouched — so the conversion this gate skips was provably spent on
+    // a no-op, and skipping it is byte-identical. The skipped function was
+    // never judged on the form, so it counts nowhere in the split (the
+    // same shape the unroll step's candidate gate takes).
+    if (!bodyBearsWhile(fn.body)) continue; // no loop: the vectorizer has no target
     let oir: OirFunc;
     try {
       oir = lowerToOir(fn);
     } catch (err) {
       if (!(err instanceof OirBail)) throw err; // a real bug is never a bail
+      // The decline law: keep the original body whole and count the
+      // reason — never a half-converted shape, never a second walk.
       census.bailReasons[err.reason] = (census.bailReasons[err.reason] ?? 0) + 1;
-      rewriteFunc(fn, fn.name, report);
       census.bailedFuncs++;
       continue;
     }
@@ -516,12 +613,13 @@ function vectorizeFuncOnOir(fn: IrFunc, oir: OirFunc, report: VectorizeRemark[] 
   const sites: MirWhileSite[] = [];
   mirWhileSites(fn.body, fn.body, sites);
   // The tree's loops are in block-creation order, which is the same
-  // pre-order the MIR walk visits the `while` nodes in (the construction
-  // creates a loop's blocks at the visit). A defensive count check keeps
-  // the zip honest; on a mismatch (unreachable) the function falls back
-  // to the legacy walk rather than mis-splicing.
+  // pre-order the construction visits the `while` nodes in (it creates a
+  // loop's blocks at the visit). A defensive count check keeps the zip
+  // honest; on a mismatch (unreachable while the two orders agree) the
+  // function's body stays untouched rather than mis-spliced — the loop
+  // walk below would read past the sites list, so the early return is
+  // the safe direction.
   if (sites.length !== tree.loops.length) {
-    rewriteFunc(fn, fn.name, report);
     return;
   }
   const plans: OirVecPlan[] = [];
@@ -859,6 +957,21 @@ function recognize(
 
   const ctx: RecognizeCtx = { fn, oir, tree, loop, slotAtLoop, stableThroughLoop, storageRoot: storageRootOf, computedBaseOf };
 
+  /** The view a slice-word read names: the word's receiver chased through
+   * the reference-copy plumbing (the legalized spelling reloads the view
+   * row per access block — a loadLocal whose source is the loop-stable
+   * view value). The copy names the source's row, so the stability and
+   * slot laws read the root. */
+  const chaseViewCopy = (v: OirValue, depth = 0): OirValue => {
+    if (depth > 16) return v;
+    const def = defOf(v);
+    if (def !== undefined && def.raw.k === "loadLocal") {
+      const src = def.operands[0];
+      if (src !== undefined) return chaseViewCopy(src, depth + 1);
+    }
+    return v;
+  };
+
   // -- THE COMPUTED BASE's admission: an offset base the body spells
   //    inline (`i * n` under `a[i * n + t]` — the reduction walks'
   //    addressing) admits as a write-once pure i32 binop chain whose
@@ -1116,8 +1229,18 @@ function recognize(
   }
   // The flat-body law for the memory-window candidates: nested control is
   // not a flat body (the dispatch scan above names the fixed-array shape's
-  // own multi-block chains; anything else stays scalar).
-  if (!sawFixSite && loop.bodyChain.length !== 1) return fail("body shape");
+  // own multi-block chains; the guard-chain classification below names the
+  // checked-slice spelling's own; anything else stays scalar).
+  let guardChain: OirBlock[] | undefined;
+  if (!sawFixSite) {
+    if (loop.bodyChain.length > 1) {
+      const cls = classifyGuardChain(loop);
+      if (typeof cls === "string") return fail(cls);
+      guardChain = cls;
+    } else if (loop.bodyChain.length !== 1) {
+      return fail("body shape"); // unreachable: a chain is never empty
+    }
+  }
 
   // -- the bound: on the fixed-array candidates the compile-time trip
   //    count the dispatch windows measure (the receivers' lengths live in
@@ -1167,8 +1290,9 @@ function recognize(
       }
     }
     if (!boundIsLen && boundDef !== undefined && boundDef.raw.k === "groupGet" && boundDef.raw.member === 2 && boundDef.raw.wasm === "i32") {
-      // The slice-window bound: the view's own len word.
-      const view = boundDef.operands[0]!;
+      // The slice-window bound: the view's own len word (read off the
+      // reference the block reloaded — the copy chase names the root).
+      const view = chaseViewCopy(boundDef.operands[0]!);
       const l = rowOf(fn, view);
       if (l === undefined || l.heap || l.wasm !== "i32") return fail("bound receiver is unstable");
       if (!stableThroughLoop(view)) return fail("bound receiver is unstable");
@@ -1262,6 +1386,13 @@ function recognize(
       fixInstrs += b.instrs.length + (b.term !== null && b.term.k === "branch" && b.term.shape === "switch" ? 1 : 0);
     }
     if (fixInstrs + 1 > MAX_BODY) return fail("size budget");
+  } else if (guardChain !== undefined) {
+    // The rewrite spells the windows fresh and moves the original loop
+    // (guard blocks included) whole as the tail — the chain's own
+    // instruction count is the measure, as the fixed-array path's is.
+    let chainInstrs = 0;
+    for (const b of loop.bodyChain) chainInstrs += b.instrs.length;
+    if (chainInstrs + 1 > MAX_BODY) return fail("size budget");
   } else {
     if (bodyBlock.instrs.length + 1 > MAX_BODY) return fail("size budget"); // the rewrite duplicates the body
   }
@@ -1269,7 +1400,7 @@ function recognize(
   // The consumed set: every value some surviving instruction reads, plus
   // the latch hand-offs' own operands (the step, the accumulator's root).
   const used = new Set<OirValue>();
-  const usedSrc = sawFixSite ? loop.bodyChain : [bodyBlock];
+  const usedSrc = sawFixSite || guardChain !== undefined ? loop.bodyChain : [bodyBlock];
   for (const b of usedSrc) {
     for (const s of b.instrs) {
       for (const o of s.operands) used.add(o);
@@ -1300,8 +1431,10 @@ function recognize(
   /** The slice sites' plumbing and the sites' index binops: marked
    * before the walk, skipped by it (the rewrite re-emits them). */
   const plumbing = new Set<OirInstr>();
-  const views = new Map<OirValue, number>(); // view value -> group slot
   const plainSites: MemSite[] = [];
+  /** The slice-window sites (the dependence pairs read them beside the
+   * plain sites — a view site's phase is its own start word). */
+  const sliceSites: MemSite[] = [];
 
   /** The window image plan of one scalar operand value: a planned
    * load/op, a constant splat, or an invariant scalar splat. */
@@ -1436,7 +1569,12 @@ function recognize(
     if (call.operands.length < 2) return undefined;
     const recvDef = defOf(call.operands[0]!);
     if (recvDef === undefined || recvDef.raw.k !== "groupGet" || recvDef.raw.member !== 0) return undefined;
-    const view = recvDef.operands[0]!;
+    // The word reads ride the reference the access block reloaded (a
+    // loadLocal of the view row spelled inside the body) — the copy names
+    // the source's row, so the stability and slot laws read the ROOT,
+    // while the word-shape check reads the copy the block itself spelled.
+    const viewCopy = recvDef.operands[0]!;
+    const view = chaseViewCopy(viewCopy);
     const l = rowOf(fn, view);
     if (l === undefined || l.heap || l.wasm !== "i32") return undefined;
     const refuse = (reason: string): undefined => {
@@ -1452,7 +1590,7 @@ function recognize(
     }
     const isStartWord = (v: OirValue): boolean => {
       const d = defOf(v);
-      return d !== undefined && d.raw.k === "groupGet" && d.raw.member === 1 && d.operands[0] === view;
+      return d !== undefined && d.raw.k === "groupGet" && d.raw.member === 1 && d.operands[0] === viewCopy;
     };
     const a = addrDef.operands[0]!;
     const b = addrDef.operands[1]!;
@@ -1466,7 +1604,6 @@ function recognize(
     const plumbingInstrs = startDef !== undefined ? [recvDef, addrDef, startDef] : [recvDef, addrDef];
     if (record) {
       for (const p of plumbingInstrs) plumbing.add(p);
-      if (!views.has(view)) views.set(view, vSlot);
     }
     return { view, viewSlot: vSlot, plumbingInstrs };
   };
@@ -1474,28 +1611,68 @@ function recognize(
   // -- the marking pre-pass: run the slice pattern and the plain index
   //    forms over the body's calls in order so the plumbing instructions
   //    are known before the walk (producers precede their calls in the
-  //    flat body). No reasons recorded here — the walk's own
-  //    recognition names them.
-  for (const s of bodyBlock.instrs) {
-    if (s.raw.k !== "call") continue;
-    const gf = flavorOfGet(s.raw);
-    const sf = flavorOfSet(s.raw);
-    if (gf === undefined && sf === undefined) continue;
-    const sliceHit = sliceSiteOf(s, false);
-    if (sliceHit !== undefined) continue;
-    if (s.operands.length < 2) continue;
-    const idxDef = defOf(s.operands[1]!);
-    if (idxDef !== undefined && idxDef.raw.k === "binop") plumbing.add(idxDef);
-    // THE COMPUTED BASE: an inline chain under the index (`i * n` under
-    // `a[i * n + t]`) is the site's plumbing too — the rewrite re-emits
-    // the chain from the materialized prelude temp, so the body's own
-    // copies stay scalar in the tail and the walk never plans them as
-    // window ops. The admission's own nodes mark (the same chain the
-    // base law proved), never a wider sweep.
-    const form = indexFormOf(s.operands[1]!, counter);
-    if (form !== undefined && form.coef === 1 && form.localValue !== undefined && !stableThroughLoop(form.localValue)) {
-      const chain = computedBaseOf(form.localValue);
-      if (chain !== undefined) markChainDefs(chain.root);
+  //    flat body — and in a guard chain's blocks). No reasons recorded
+  //    here — the walk's own recognition names them.
+  const walkBlocks = guardChain !== undefined ? loop.bodyChain : [bodyBlock];
+  for (const wb of walkBlocks) {
+    for (const s of wb.instrs) {
+      if (s.raw.k !== "call") continue;
+      const gf = flavorOfGet(s.raw);
+      const sf = flavorOfSet(s.raw);
+      if (gf === undefined && sf === undefined) continue;
+      const sliceHit = sliceSiteOf(s, false);
+      if (sliceHit !== undefined) {
+        // The slice site's own plumbing (the owner/start word reads and
+        // the address add) is the rewrite's re-spelled addressing — the
+        // walk must neither plan nor refuse it. (The record=true call at
+        // the walk marks too, but a guard chain's groupGets precede the
+        // call in block order — the plumbing must be known first.)
+        for (const p of sliceHit.plumbingInstrs) plumbing.add(p);
+        continue;
+      }
+      if (s.operands.length < 2) continue;
+      const idxDef = defOf(s.operands[1]!);
+      if (idxDef !== undefined && idxDef.raw.k === "binop") plumbing.add(idxDef);
+      // THE COMPUTED BASE: an inline chain under the index (`i * n` under
+      // `a[i * n + t]`) is the site's plumbing too — the rewrite re-emits
+      // the chain from the materialized prelude temp, so the body's own
+      // copies stay scalar in the tail and the walk never plans them as
+      // window ops. The admission's own nodes mark (the same chain the
+      // base law proved), never a wider sweep.
+      const form = indexFormOf(s.operands[1]!, counter);
+      if (form !== undefined && form.coef === 1 && form.localValue !== undefined && !stableThroughLoop(form.localValue)) {
+        const chain = computedBaseOf(form.localValue);
+        if (chain !== undefined) markChainDefs(chain.root);
+      }
+    }
+  }
+  if (guardChain !== undefined) {
+    // THE GUARD PLUMBING: the defs the guard conditions reach are the
+    // checks' own computations (the len-word reads, the comparisons, the
+    // disjunctions) — the windows replace them and the tail carries
+    // them, so the walk must neither plan nor refuse them. A def the
+    // planned values also reach is dataflow, never plumbing: the
+    // difference of the two reachability sets marks exactly the checks.
+    const guardRoots: OirValue[] = [];
+    for (const b of loop.bodyChain) {
+      const t = b.term;
+      if (t !== null && t.k === "branch" && t.shape === "if") guardRoots.push(t.cond);
+    }
+    const guardReach = new Set<OirInstr>();
+    reachableDefs(guardRoots, guardReach);
+    const planRoots: OirValue[] = [];
+    for (const b of loop.bodyChain) {
+      for (const s of b.instrs) {
+        if (s.raw.k !== "call") continue;
+        if (flavorOfGet(s.raw) === undefined && flavorOfSet(s.raw) === undefined) continue;
+        if (sliceSiteOf(s, false) === undefined) continue;
+        for (const o of s.operands) planRoots.push(o);
+      }
+    }
+    const planReach = new Set<OirInstr>();
+    reachableDefs(planRoots, planReach);
+    for (const d of guardReach) {
+      if (!planReach.has(d)) plumbing.add(d);
     }
   }
 
@@ -1521,6 +1698,11 @@ function recognize(
         // through the view's own words.
         const sliceHit = sliceSiteOf(s, true);
         if (sliceHit !== undefined) {
+          // The view phase: the window's absolute address rides the
+          // view's own start word (loop-stable, prelude-resolvable) —
+          // the dependence law's distance between two views is their
+          // start difference.
+          const viewBase: SiteBase = { kind: "view", value: sliceHit.view, slot: sliceHit.viewSlot };
           if (getFlavor !== undefined) {
             if (sawSet) {
               fail("alias"); // a get after a set refuses
@@ -1538,8 +1720,9 @@ function recognize(
               recvSlot: sliceHit.viewSlot,
               viewValue: sliceHit.view,
               viewSlot: sliceHit.viewSlot,
-              base: { kind: "exact" },
+              base: viewBase,
             });
+            sliceSites.push({ call: s, flavor: getFlavor, carrier: "array", recvValue: sliceHit.view, recvSlot: sliceHit.viewSlot, base: viewBase });
             return true;
           }
           sawSet = true;
@@ -1556,8 +1739,9 @@ function recognize(
             value,
             span: raw.span,
             carrier: carrierOf(raw),
-            base: { kind: "exact" },
+            base: viewBase,
           });
+          sliceSites.push({ call: s, flavor: setFlavor!, carrier: carrierOf(raw), recvValue: sliceHit.view, recvSlot: sliceHit.viewSlot, base: viewBase });
           return true;
         }
         // The plain memory site: receiver, index, flavor, carrier.
@@ -1840,8 +2024,10 @@ function recognize(
       });
     }
   } else {
-    for (const s of bodyBlock.instrs) {
-      if (!planBodyInstr(s)) return undefined;
+    for (const wb of walkBlocks) {
+      for (const s of wb.instrs) {
+        if (!planBodyInstr(s)) return undefined;
+      }
     }
   }
 
@@ -1903,10 +2089,6 @@ function recognize(
   // The byte reduction: the byte window's lanes are packed 4-byte groups
   // — chaining them onto the accumulator would reorder the elements.
   if (reduce !== undefined && flavor === "bytes") return fail("reassociation");
-  // The view-alias law: two DISTINCT views in one body can overlap with
-  // different starts; the same-index windows would hit different
-  // absolute slots. One view keeps the same-index law.
-  if (views.size > 1) return fail("alias");
 
   const step = flavor === "bytes" ? 16 : flavor === "f64" || flavor === "i64" ? 2 : 4;
 
@@ -1915,22 +2097,36 @@ function recognize(
   //    the same value and whose receivers are not proven distinct.
   //    Constant pairs fold: a provably misaligned pair refuses, a
   //    provably aligned pair needs no guard. Runtime pairs take one
-  //    conjunct `(w - r) mod step == 0` in the main condition.
+  //    conjunct `(w - r) mod step == 0` in the main condition. A view
+  //    site's phase is its own start word, so a pair across two views
+  //    (or across a view and a plain receiver) states the start
+  //    difference as its distance — never proven distinct by births
+  //    (two views of one array are distinct objects over overlapping
+  //    cells), always stated.
   const align: OirVecPlan["align"] = [];
   if (!sawFixSite) {
-    const writeSites = plainSites.filter((st) => flavorOfSet(st.call.raw as Extract<IrInstr, { k: "call" }>) !== undefined);
-    const readSites = plainSites.filter((st) => flavorOfGet(st.call.raw as Extract<IrInstr, { k: "call" }>) !== undefined);
+    const allSites = [...plainSites, ...sliceSites];
+    const writeSites = allSites.filter((st) => flavorOfSet(st.call.raw as Extract<IrInstr, { k: "call" }>) !== undefined);
+    const readSites = allSites.filter((st) => flavorOfGet(st.call.raw as Extract<IrInstr, { k: "call" }>) !== undefined);
     const constValueOf = (b: SiteBase): number | undefined => (b.kind === "const" ? b.value : b.kind === "exact" ? 0 : undefined);
     const pairs: { w: SiteBase; r: SiteBase }[] = [];
     const seen = new Set<string>();
-    const consider = (w: SiteBase, r: SiteBase, wRecv: OirValue, rRecv: OirValue): string | undefined => {
+    const consider = (
+      w: SiteBase,
+      r: SiteBase,
+      wRecv: OirValue,
+      rRecv: OirValue,
+    ): { reason: string } | undefined => {
       if (sameBase(w, r)) return undefined;
-      if (noAlias(wRecv, rRecv, ctx)) return undefined; // proven distinct: no dependence
+      // A view base may overlap any other receiver's cells whatever the
+      // births say (two views of one array are distinct objects): the
+      // distance path states the pair.
+      if (w.kind !== "view" && r.kind !== "view" && noAlias(wRecv, rRecv, ctx)) return undefined; // proven distinct: no dependence
       const wv = constValueOf(w);
       const rv = constValueOf(r);
       if (wv !== undefined && rv !== undefined) {
         const d = (((wv - rv) % step) + step) % step;
-        if (d !== 0) return "offset alignment";
+        if (d !== 0) return { reason: "offset alignment" };
         return undefined;
       }
       const key = `${phaseKey(w)}>${phaseKey(r)}`;
@@ -1941,16 +2137,16 @@ function recognize(
     };
     for (const ws of writeSites) {
       for (const rs of readSites) {
-        const reason = consider(ws.base, rs.base, ws.recvValue, rs.recvValue);
-        if (reason !== undefined) return fail(reason);
+        const refusal = consider(ws.base, rs.base, ws.recvValue, rs.recvValue);
+        if (refusal !== undefined) return fail(refusal.reason);
       }
       // Store-store pairs: two write streams whose windows overlap
       // mid-window would interleave differently than the scalar's
       // element order — the same distance law the read pairs state.
       for (const os of writeSites) {
         if (os === ws) continue;
-        const reason = consider(ws.base, os.base, ws.recvValue, os.recvValue);
-        if (reason !== undefined) return fail(reason);
+        const refusal = consider(ws.base, os.base, ws.recvValue, os.recvValue);
+        if (refusal !== undefined) return fail(refusal.reason);
       }
     }
     align.push(...pairs);
@@ -2007,6 +2203,7 @@ function recognize(
     }
     for (const pair of pairs) {
       const { recv, base } = pair;
+      if (base.kind === "view") continue; // unreachable: the pair lists skip the slice sites
       const info = recvInfo.get(recv)!;
       // X's own proof — `end == len(X)` at loop entry — covers only its
       // exact-index windows; an offset site on the bound's own receiver
@@ -2293,13 +2490,27 @@ function emitRewrite(fn: IrFunc, plan: OirVecPlan): IrInstr[] {
   //    main condition below. Aligned phases replay the scalar's element
   //    chain exactly (aliased receivers included); a misaligned pair
   //    fails the conjunct at the first iteration and the main loop
-  //    leaves the whole trip to the tail.
+  //    leaves the whole trip to the tail. Each base side resolves to its
+  //    phase constant: a hoisted base local's slot load, the computed
+  //    chain's materialized temp, or — THE VIEW PHASE — the view's own
+  //    start word (a member read of the view the loop entry holds; the
+  //    word is loop-stable, so the prelude read is the scalar's own).
   let alignCond: number | undefined;
   if (align.length > 0) {
     const maskT = newLocal("$vec.al", "i32");
     prelude.push({ k: "const", dst: maskT, wasm: "i32", value: step - 1 });
     const zeroT = newLocal("$vec.al", "i32");
     prelude.push({ k: "const", dst: zeroT, wasm: "i32", value: 0 });
+    const phaseOf = (b: SiteBase): { k: "const"; value: number } | { k: "temp"; slot: number } => {
+      if (b.kind === "const") return { k: "const", value: b.value };
+      if (b.kind === "exact") return { k: "const", value: 0 };
+      if (b.kind === "view") {
+        const t = newLocal("$vec.v", "i32");
+        prelude.push({ k: "groupGet", dst: t, src: b.slot, member: 1, wasm: "i32" });
+        return { k: "temp", slot: t };
+      }
+      return { k: "temp", slot: baseSlotOf(b) };
+    };
     for (const pair of align) {
       const loadOf = (slot: number): number => {
         const t = newLocal("$vec.b", "i32");
@@ -2311,26 +2522,15 @@ function emitRewrite(fn: IrFunc, plan: OirVecPlan): IrInstr[] {
         prelude.push({ k: "const", dst: t, wasm: "i32", value: v });
         return t;
       };
-      let dT: number;
-      if (pair.w.kind === "local" || pair.w.kind === "computed") {
-        const wT = loadOf(baseSlotOf(pair.w));
-        if (pair.r.kind === "local" || pair.r.kind === "computed") {
-          const rT = loadOf(baseSlotOf(pair.r));
-          dT = newLocal("$vec.al2", "i32");
-          prelude.push({ k: "binop", dst: dT, op: "sub", wasm: "i32", lhs: wT, rhs: rT });
-        } else {
-          const cT = constOf(pair.r.kind === "const" ? pair.r.value : 0);
-          dT = newLocal("$vec.al2", "i32");
-          prelude.push({ k: "binop", dst: dT, op: "sub", wasm: "i32", lhs: wT, rhs: cT });
-        }
-      } else if (pair.r.kind === "local" || pair.r.kind === "computed") {
-        const rT = loadOf(baseSlotOf(pair.r));
-        const cT = constOf(pair.w.kind === "const" ? pair.w.value : 0);
-        dT = newLocal("$vec.al2", "i32");
-        prelude.push({ k: "binop", dst: dT, op: "sub", wasm: "i32", lhs: rT, rhs: cT });
-      } else {
+      const wP = phaseOf(pair.w);
+      const rP = phaseOf(pair.r);
+      if (wP.k === "const" && rP.k === "const") {
         continue; // both sides fold to constants: statically checked at plan time
       }
+      const wT = wP.k === "const" ? constOf(wP.value) : loadOf(wP.slot);
+      const rT = rP.k === "const" ? constOf(rP.value) : loadOf(rP.slot);
+      const dT = newLocal("$vec.al2", "i32");
+      prelude.push({ k: "binop", dst: dT, op: "sub", wasm: "i32", lhs: wT, rhs: rT });
       const mT = newLocal("$vec.al3", "i32");
       prelude.push({ k: "binop", dst: mT, op: "and", wasm: "i32", lhs: dT, rhs: maskT });
       const eT = newLocal("$vec.al4", "i32");
@@ -2399,11 +2599,16 @@ function emitRewrite(fn: IrFunc, plan: OirVecPlan): IrInstr[] {
       return [rT, iT];
     }
     const bT = newLocal("$vec.b", "i32");
-    body.push(
+    // A view base never reaches here (a view site spells its own
+    // addressing through the view words); the last branch is the type's
+    // exhaustiveness arm, and its zero const never executes.
+    const baseInstr: IrInstr =
       base.kind === "local" || base.kind === "computed"
         ? { k: "loadLocal", dst: bT, src: baseSlotOf(base), wasm: "i32" }
-        : { k: "const", dst: bT, wasm: "i32", value: base.value },
-    );
+        : base.kind === "const"
+          ? { k: "const", dst: bT, wasm: "i32", value: base.value }
+          : { k: "const", dst: bT, wasm: "i32", value: 0 };
+    body.push(baseInstr);
     const iT = newLocal("$vec.i", "i32");
     body.push({ k: "loadLocal", dst: iT, src: kSlot, wasm: "i32" });
     const aT = newLocal("$vec.a", "i32");

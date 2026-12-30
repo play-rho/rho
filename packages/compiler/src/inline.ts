@@ -17,9 +17,10 @@
  *   tail-recursive functions are excluded by the call-graph cycle rule below
  *   anyway (their self-calls are `continue`s, so most have no
  *   call edges).
- * - BEFORE `elideBoundsChecks`: inlined loop bodies present the canonical
- *   counting-loop shape to the range analysis exactly like hand-written code,
- *   so element accesses inside inlined callees elide their checks too.
+ * - BEFORE the bounds elision (`oir-bounds`): inlined loop bodies present the
+ *   canonical counting-loop shape to the range analysis exactly like
+ *   hand-written code, so element accesses inside inlined callees elide their
+ *   checks too.
  * - BEFORE `insertRc`: the merged body receives its RC operations exactly
  *   like hand-written code, and `verifyRcBalance` then checks every merged
  *   function for free. The mapping preserves the pre-RC shapes rc-insert and

@@ -103,6 +103,47 @@ memory cannot detach it; in a plain growing-memory build it answers
 rule the glue implements; the numeric surface record, section 17, states it
 for the numeric stack).
 
+### The window path: feeding a kernel from module memory, both directions
+
+The `[web.views]` table's `argN` keys open the IN direction: a parameter
+configured that way accepts one of the module's own live views as the
+window — the call passes the module-side region itself, no allocation and
+no copy — and the ownership transfers to the module for the call (the
+glue's registry drops the entry, so a later `release(view)` on the
+transferred wrapper is refused by name). A plain host typed array at a
+configured parameter still copies in once, exactly as before; `true`
+(whole-export) configurations keep that copy rule too — the window path is
+the explicit table keys' alone. The loop a tensor-feeding consumer runs
+is then: make the window once (a view-mode result), write the round's
+bytes into it (`.set()` — a bulk memcpy into module memory), call the
+kernel with the view. An in-place kernel that hands the region back as a
+view-mode result returns the window, and the steady state crosses with no
+copy in either direction and no allocation after the first. A kernel that
+consumes its input makes the window a one-call window — recreate it per
+call, never unsound.
+
+The boundary's own cost, measured over this surface (the record is
+the boundary record under `lab/results/`, re-taken by its probe; every row is a within-record
+ratio of arms measured in the same process and rounds, V8, load ~8 on 12
+cores — quiet-machine re-takes precede quoting absolutes):
+
+| pair (copy wall / view wall) | n = 1,048,576 | n = 4096 |
+| --- | --- | --- |
+| crossing (`head`, one cell) | 44.2x | 1.45x |
+| in (`total`, memory-bound sum) | 1.13x | 1.21x |
+| in, write+call (bytes change each round) | 1.03x | 1.18x |
+| out (`fill`, copy-out vs view) | 1.57x | 0.98x |
+
+Above 1.0 the view path is cheaper. The out row's view arm carries its
+strided reads and its release inside the timing while the copy arm reads
+outside its own — the honest reading at 4096 is parity, not a regression
+(the record's method note spells the asymmetry). What still copies, and
+why: a plain host array (two linear memories — the one copy the wasm
+model permits for host-owned bytes), a kind-mismatched view, a foreign
+instance's view, every position a manifest did not configure, and the
+shapes with no JS typed array (`Array[bool]`, the element-heap
+collections, strings).
+
 Every bundler consumes the installed package as a plain ESM dependency —
 no marker, no redirect: the import resolves through the package's ordinary
 `exports`, and the shipped entry IS the served flavor.

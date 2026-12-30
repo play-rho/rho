@@ -355,10 +355,8 @@ fn addCore(mut out: Array[i32], a: Array[i32], b: Array[i32]) -> unit {
 /// - never
 pub fn add(a: Array[i32], b: Array[i32]) -> Result[Array[i32], vector.KerErr] {
   let mut out: Array[i32] = Array.new(a.len(), 0);
-  match addInto(out, a, b) {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
-  }
+  addInto(out, a, b)?;
+  return Ok(out);
 }
 
 /// `out[i] = a[i] - b[i]`, exact i32 subtraction (the language's own build
@@ -449,10 +447,8 @@ fn subCore(mut out: Array[i32], a: Array[i32], b: Array[i32]) -> unit {
 /// - never
 pub fn sub(a: Array[i32], b: Array[i32]) -> Result[Array[i32], vector.KerErr] {
   let mut out: Array[i32] = Array.new(a.len(), 0);
-  match subInto(out, a, b) {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
-  }
+  subInto(out, a, b)?;
+  return Ok(out);
 }
 
 /// `out[i] = a[i] * b[i]`, exact i32 multiplication (the language's own
@@ -543,10 +539,8 @@ fn mulCore(mut out: Array[i32], a: Array[i32], b: Array[i32]) -> unit {
 /// - never
 pub fn mul(a: Array[i32], b: Array[i32]) -> Result[Array[i32], vector.KerErr] {
   let mut out: Array[i32] = Array.new(a.len(), 0);
-  match mulInto(out, a, b) {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
-  }
+  mulInto(out, a, b)?;
+  return Ok(out);
 }
 
 /// `out[i] = a[i] / b[i]`, i32 division truncating toward zero. The
@@ -644,10 +638,8 @@ pub fn div(a: Array[i32], b: Array[i32]) -> Result[Array[i32], vector.KerErr] {
     return Err(vector.KerErr.LengthMismatch(n, b.len()));
   }
   let mut out: Array[i32] = Array.new(n, 0);
-  match divInto(out, a, b) {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
-  }
+  divInto(out, a, b)?;
+  return Ok(out);
 }
 
 // ------------------------------------------------ scalar-operand forms --

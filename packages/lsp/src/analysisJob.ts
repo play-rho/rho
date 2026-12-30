@@ -299,6 +299,17 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
       lints: spec.lintAll === true ? { all: true } : { targets: [spec.rootPath] },
       ...(reuseProjectCheck && queryCheck !== undefined ? { analysis: queryCheck } : {}),
     });
+    // The reuse path assembles from the slimmed project check, so the
+    // generator-only tables never enter the document state. The standalone
+    // fallback's own check is slimmed here the same way: without it its
+    // full result — the lowerer-only tables and the compiler's
+    // thread-uncopyable `isRangeType` predicate closure — rides the state,
+    // and in worker mode the job's post dies with a DataCloneError the
+    // thread does not survive.
+    const analyzed: AnalysisDoc =
+      state.analysis !== undefined
+        ? { ...state, analysis: slimCheckResultForQueries(state.analysis) }
+        : state;
 
     // The language server's own lints (W0212 camelCase, W0213 discarded
     // results, W0214 float equality, W0215 direct reference cycles) are the
@@ -323,7 +334,7 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
     ];
 
     const finalState: AnalysisDoc =
-      project !== undefined ? { ...state, project } : state;
+      project !== undefined ? { ...analyzed, project } : analyzed;
     return {
       status: "ok",
       published,
@@ -369,6 +380,7 @@ const QUERY_UNREAD_CHECK_FIELDS: readonly string[] = [
   "fnOrder",
   "constUses",
   "loopValueTypes",
+  "isRangeType",
   "externClasses",
   "handleCalls",
   "handlePropReads",

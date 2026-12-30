@@ -7,9 +7,10 @@
  * The driver law is the hoist and strength steps': THIS PASS IS THE
  * PIPELINE'S UNROLL STEP (the counting-loop unroll and the LCG rewrite
  * beside it) — the only one. Every function the substrate
- * can model rides it; a function the conversion bails on falls back to
- * each MIR pass's own per-function treatment (`mirunroll.ts`,
- * `mirlcgunroll.ts`) — exactly one unroll path touches any one function. The application stays on MIR (the hoist
+ * can model rides it; a function whose conversion bails KEEPS ITS
+ * ORIGINAL BODY and the pass skips it, the reason counted in the
+ * result's census fields — exactly one unroll path touches any one
+ * function, and there is no second unroll (the fallback retirement). The application stays on MIR (the hoist
  * step's header carries the post-insert finding, and these rewrites'
  * outputs are whole-loop replacements the downstream MIR passes and the
  * emitter already read): the form is the pass's ANALYSIS substrate — the
@@ -54,18 +55,19 @@
  *   its own, and nothing remains in the body list to remove).
  *
  * Runs in the growth window before rc-insert, as TWO passes at the two
- * slots the MIR passes occupied: `oirLcgUnrollLoops` at the `lcgunroll`
+ * slots the pre-rewrite passes occupied: `oirLcgUnrollLoops` at the `lcgunroll`
  * slot (the growth window's first rewrite, before the unswitch and the
  * vectorizer) and `oirCountingUnrollLoops` at the `unroll` slot (after
  * the vectorizer, whose candidates must meet the step-+1 spelling — an
  * unroll-first order re-spells the step the vectorizer's counting law
  * reads, and every vectorization declines; the order the differential
- * gate's vectier legs pin). The emitted MIR is the legacy rewrites'
+ * gate's vectier legs pin). The emitted MIR is the recognized rewrites'
  * exact shapes (prelude + group loop + verbatim tail; the straight-line
  * full unroll; the four-advance LCG group), so rc-insert and the balance
- * verifier re-check it like any pre-insert output. The bail is the
- * normal path for a body the substrate does not model; every bail names
- * its reason.
+ * verifier re-check it like any pre-insert output. A bail keeps the
+ * function's ORIGINAL BODY whole — the pass skips it and the census names
+ * the reason; there is no second unroll (the fallback retirement: the
+ * substrate is the only optimizer).
  *
  * The counting slot's SIZE FACE: the slot runs at every optimizing level,
  * and the size level (`fullOnly`) keeps only the straight-line full
@@ -78,11 +80,10 @@
  * emission budget), so the corpus's size level compiles the admitted
  * loops no larger than speed's. The growth faces — the 2x group +
  * verbatim tail and the four-advance LCG group, each of which duplicates
- * the body — stand down at the size level, on the form's plans (a loop
- * whose trip does not resolve takes no plan) and in the MIR treatment
- * alike (a full-unroll budget refusal stays an ordinary loop); a bail at
- * the size level hands the function the same full-only MIR treatment, so
- * exactly one unroll path still touches any one function at every level.
+ * the body — stand down at the size level on the form's plans (a loop
+ * whose trip does not resolve takes no plan; a full-unroll budget
+ * refusal stays an ordinary loop), and a bail at any level leaves the
+ * function's original loop untouched.
  */
 
 import type { IrFunc, IrInstr, IrLocal, IrModule } from "../ir.js";
@@ -91,8 +92,6 @@ import { lowerToOir, OirBail } from "./form.js";
 import type { OirFunc, OirInstr, OirValue } from "./form.js";
 import { loopTreeOf } from "./looptree.js";
 import type { OirLoop } from "./looptree.js";
-import { cloneInstr, cloneInto, unrollCountingLoopsInFunc } from "./mirunroll.js";
-import { unrollLcgRecurrencesInFunc } from "./mirlcgunroll.js";
 
 /** The pass's tally: the rewrite counts plus the conversion split. */
 export interface OirUnrollResult {
@@ -102,14 +101,14 @@ export interface OirUnrollResult {
   lcg: number;
   /** Functions whose judgment ran on the OIR form. */
   oirFuncs: number;
-  /** Functions whose conversion bailed (they took the MIR treatments). */
+  /** Functions whose conversion declined (the original body kept whole). */
   bailedFuncs: number;
   /** The per-reason bail tally (reason code -> function count). */
   bailReasons: Record<string, number>;
 }
 
-/** Element-get base names the counting body's calls may have (the MIR
- * pass's own family — the runtime's bounds-proof-preserving reads). */
+/** Element-get base names the counting body's calls may have (the
+ * element-access family — the runtime's bounds-proof-preserving reads). */
 const GET_BASES: ReadonlySet<string> = new Set([
   "rho_array_get",
   "rho_array_get1",
@@ -154,7 +153,7 @@ const MAX_FULL_INSTRS = 512;
 /** The substrate's size cap: the facts layer's own law (raised with the measured curve, lab/results/facts-cap-curve.json). */
 const SUBSTRATE_INSTR_CAP = 131072;
 
-/** The LCG group's fixed element count (the MIR rewrite's constant). */
+/** The LCG group's fixed element count (the recognized rewrite's constant). */
 const LCG_GROUP = 4;
 
 const I32_ROW = (index: number, isTemp: boolean): IrLocal => ({
@@ -168,12 +167,12 @@ const I32_ROW = (index: number, isTemp: boolean): IrLocal => ({
 
 /**
  * Run the LCG recurrence rewrite over the whole module, at the growth
- * window's first slot — the slot the MIR `lcgunroll` pass occupied, so
- * the vectorizer and the counting unroll meet the rewritten spelling
- * exactly as they did on the legacy pipeline. Per function, convert to
- * the SSA form, judge the recurrence shape on the form, apply to the
- * MIR body — or, on a bail, give the function the MIR pass's own
- * treatment. Mutates the module in place; the counters are the caller's
+ * window's first slot — the slot the pre-rewrite `lcgunroll` pass
+ * occupied, so the vectorizer and the counting unroll meet the rewritten
+ * spelling exactly as they did on the legacy pipeline. Per function,
+ * convert to the SSA form, judge the recurrence shape on the form, apply
+ * to the MIR body — or, on a bail, keep the original body and count the
+ * reason. Mutates the module in place; the counters are the caller's
  * diagnostics.
  */
 export function oirLcgUnrollLoops(module: IrModule): OirUnrollResult {
@@ -182,17 +181,16 @@ export function oirLcgUnrollLoops(module: IrModule): OirUnrollResult {
 
 /**
  * Run the counting-loop 2x/full unroll over the whole module, at the
- * slot the MIR `unroll` pass occupied — AFTER the vectorizer, whose
- * candidates must meet the step-+1 spelling (an unroll-first order
+ * slot the pre-rewrite `unroll` pass occupied — AFTER the vectorizer,
+ * whose candidates must meet the step-+1 spelling (an unroll-first order
  * re-spells the step the counting law reads, and every vectorization
  * declines). Per function, convert to the SSA form, judge on the form,
- * apply to the MIR body — or, on a bail, give the function the MIR pass's
- * own treatment. `fullOnly` (the size level's face) keeps only the
+ * apply to the MIR body — or, on a bail, keep the original body and
+ * count the reason. `fullOnly` (the size level's face) keeps only the
  * straight-line full unroll: a plan whose trip does not resolve takes no
  * rewrite, a full-unroll budget refusal stays an ordinary loop, and the
- * 2x group stands down on the form's plans and in the MIR treatment
- * alike. Mutates the module in place; the counters are the caller's
- * diagnostics.
+ * 2x group stands down on the form's plans. Mutates the module in
+ * place; the counters are the caller's diagnostics.
  */
 export function oirCountingUnrollLoops(module: IrModule, fullOnly = false): OirUnrollResult {
   return unrollWalk(module, "counting", fullOnly);
@@ -201,8 +199,8 @@ export function oirCountingUnrollLoops(module: IrModule, fullOnly = false): OirU
 /**
  * The shared module walk behind both slots: per function, convert to the
  * SSA form, judge on the form, apply to the MIR body — or, on a bail,
- * give the function the MIR pass of this slot's own treatment. Mutates the module in place; the counters are the caller's
- * diagnostics.
+ * keep the original body and count the reason. Mutates the module in
+ * place; the counters are the caller's diagnostics.
  */
 function unrollWalk(module: IrModule, mode: "lcg" | "counting", fullOnly = false): OirUnrollResult {
   const result: OirUnrollResult = { counting: 0, lcg: 0, oirFuncs: 0, bailedFuncs: 0, bailReasons: {} };
@@ -211,15 +209,12 @@ function unrollWalk(module: IrModule, mode: "lcg" | "counting", fullOnly = false
     if (!bearsFlatCountingLoop(fn)) continue; // no candidate shape: no target
     if (countBodyInstrs(fn.body) > SUBSTRATE_INSTR_CAP) {
       // The facts layer's own size law (the hoist step's gate carries the
-      // full argument): above the cap the function takes this slot's MIR
-      // treatment alone — the slot's own pass, never its sibling's.
+      // full argument): above the cap the conversion declines — the
+      // function keeps its original body and the census names the reason.
       result.bailReasons["substrate-cap"] = (result.bailReasons["substrate-cap"] ?? 0) + 1;
-      if (mode === "lcg") unrollLcgRecurrencesInFunc(fn);
-      else unrollCountingLoopsInFunc(fn, fullOnly);
       result.bailedFuncs++;
       continue;
     }
-    let converted = false;
     try {
       const oir = lowerToOir(fn);
       const plans = unrollOnForm(fn, oir, mode, fullOnly);
@@ -227,16 +222,11 @@ function unrollWalk(module: IrModule, mode: "lcg" | "counting", fullOnly = false
       result.counting += applied.counting;
       result.lcg += applied.lcg;
       result.oirFuncs++;
-      converted = true;
     } catch (err) {
       if (!(err instanceof OirBail)) throw err; // a real bug is never a bail
+      // The all-or-nothing law: keep the original body whole and count
+      // the reason — never a half-converted shape, never a second unroll.
       result.bailReasons[err.reason] = (result.bailReasons[err.reason] ?? 0) + 1;
-    }
-    if (!converted) {
-      // The all-or-nothing law: this slot's MIR treatment alone — the
-      // sibling slot runs its own walk at its own place in the pipeline.
-      if (mode === "lcg") unrollLcgRecurrencesInFunc(fn);
-      else unrollCountingLoopsInFunc(fn, fullOnly);
       result.bailedFuncs++;
     }
   }
@@ -395,7 +385,7 @@ interface LoopPlan {
 /** The whole-form judgment, narrowed to one slot's shape: the LCG slot
  * judges the recurrence shape alone, the counting slot the flat counting
  * shape alone — the sibling slot's pass owns its shape at its own place
- * in the pipeline, exactly as the two MIR passes did. `fullOnly` (the
+ * in the pipeline, exactly as the two pre-rewrite passes did. `fullOnly` (the
  * size level's face) refuses the counting plans whose trip does not
  * resolve: the 2x group is the growth face the size level never runs. */
 function unrollOnForm(fn: IrFunc, oir: OirFunc, mode: "lcg" | "counting", fullOnly = false): LoopPlan[] {
@@ -588,14 +578,14 @@ function planLoop(
   const bodyInstrs = bodyBlock.instrs.filter((s) => !s.dead);
 
   // -- the counting shape's body gate: element-get calls only. ---------------
-  // The exhaustiveness law the MIR pass's own gate spells (the clone
+  // The exhaustiveness law the pre-rewrite pass's own gate spells (the clone
   // copier's handled set): every body instruction is a scalar kind the
   // clone maps, or an element-get call. A closure call's spelling —
   // `callIndirect` and its `loadField` fn-word read — maps no operands in
   // `cloneInto`, so a copy would keep reading the ORIGINAL temp rows its
   // producers never write (stale scalar reads, uninitialized heap reads
   // the balance verifier refuses); any other kind refuses the loop here,
-  // exactly as `unrollCountingLoopsInFunc` refused it.
+  // exactly as the pre-rewrite recognition refused it.
   let countingOk = true;
   for (const s of bodyInstrs) {
     if (s.raw.k === "call") {
@@ -633,7 +623,7 @@ function planLoop(
   //    the counting slot judges the flat counting shape alone — after the
   //    vectorizer, whose candidates must meet the step-+1 spelling. A
   //    loop this slot's sibling took reads here in its rewritten spelling
-  //    and is judged exactly as the MIR passes judged it, in the same
+  //    and is judged exactly as the pre-rewrite passes judged it, in the same
   //    order the legacy pipeline ran them.
   if (mode === "lcg") {
     return planLcgShape(fn, oir, loop, bodyBlock, bodyInstrs, frameIds, usesByValue, constOf, rowIsTemp, k, kRow, boundRow, start, stepChain);
@@ -1004,7 +994,7 @@ function chainStays(node: Extract<IrInstr, { k: "while" }>, chainRaws: Set<IrIns
 }
 
 /** Build the counting rewrite's replacement (the 2x group + verbatim tail,
- * or the straight-line full unroll). The shapes are the MIR pass's own
+ * or the straight-line full unroll). The shapes are the recognized
  * builders'. `fullOnly` (the size level's face) refuses the 2x group: a
  * full-unroll budget refusal stays an ordinary loop, the growth face the
  * size level never runs. */
@@ -1024,7 +1014,7 @@ function buildCounting(
   //    value resolved to the constant, the counter runs start..bound-1, and
   //    the exit state is `k = bound` because the trip is positive. The
   //    emission budget refuses the straight-line shape past its cap and the
-  //    2x group + verbatim tail carries the loop instead — the MIR pass's
+  //    2x group + verbatim tail carries the loop instead — the rewrite's
   //    own body-guard law (a budget refusal was a whole-rewrite refusal in
   //    the first cut, silently dropping the fallback).
   if (p.trip !== undefined && body1.length * (p.trip - p.start) <= MAX_FULL_INSTRS) {
@@ -1117,7 +1107,7 @@ function buildCounting(
 }
 
 /** Build the LCG rewrite's replacement (the 4x state-advance group +
- * verbatim tail). The shapes are the MIR pass's own builder's. */
+ * verbatim tail). The shapes are the recognized builders' own. */
 function buildLcg(
   fn: IrFunc,
   p: LoopPlan,
@@ -1325,4 +1315,199 @@ function buildLcg(
   const tailWhile: IrInstr = { k: "while", condInstrs: tailCond, cond: node.cond, body: tailBody };
 
   return [...prelude, groupWhile, tailWhile];
+}
+/**
+ * A clone of one IR instruction with every ARRAY field freshly copied. The
+ * shallow `{...instr}` pattern silently shares `args` / `pieces` / field-init
+ * arrays between the clone and the original — an operand rewrite on the clone
+ * then rewrites the original (and any other clone of it), which is exactly
+ * the aliasing that once desynchronized the tail loop's receivers here.
+ */
+function cloneInstr(instr: IrInstr): IrInstr {
+  const out = { ...instr } as IrInstr;
+  if (out.k === "call") {
+    out.args = [...out.args];
+    if (out.argConv !== undefined) out.argConv = [...out.argConv];
+  } else if (out.k === "callIndirect") {
+    out.args = [...out.args];
+  } else if (out.k === "concatN") {
+    out.pieces = [...out.pieces];
+  } else if (out.k === "allocStruct") {
+    out.fields = out.fields.map((f) => ({ ...f }));
+  } else if (out.k === "allocEnum" || out.k === "enumInit") {
+    out.payloads = out.payloads.map((p2) => ({ ...p2 }));
+  } else if (out.k === "allocClosure") {
+    out.captures = out.captures.map((c) => ({ ...c }));
+  } else if (out.k === "groupInit") {
+    out.fields = out.fields.map((f) => ({ ...f }));
+  }
+  return out;
+}
+
+/**
+ * A fresh local mirroring an existing one's type descriptor (temps only —
+ * non-temp writes are the accumulators and pass through unchanged).
+ */
+function cloneLocalOf(fn: IrFunc, orig: number): number {
+  const desc = fn.locals[orig]!;
+  const index = fn.locals.length;
+  fn.locals.push({ ...desc, index, isParam: false });
+  return index;
+}
+
+/**
+ * Clone `source` into `out`: operands first (a produced temp maps to this
+ * copy's fresh local; the counter maps to kSub when given; accumulators,
+ * receivers and the bound pass through), then a fresh local for the
+ * instruction's own write position when it is a temp.
+ *
+ * The read mapping is TOTAL over the instruction kinds a recognized loop
+ * body can carry (every pre-rc-insert kind with a local operand): the
+ * write side below renames any temp row's destination whatever its kind,
+ * so a kind whose reads skipped the map would leave the copy's reads
+ * pointing at the ORIGINAL's rows — rows the copy never writes. That
+ * mismatch was exactly the E0900 the oir counting unroll hit on a
+ * fn-value-call body (the substrate's recognition admits `loadField` and
+ * `callIndirect` where the legacy MIR recognition admitted only scalars
+ * and element gets, and this map predated them): the callee's loadLocal
+ * was renamed per copy while the loadField container and the callIndirect
+ * callee/slot kept reading the stale rows. The nested-flow kinds stay
+ * absent by law, not by omission — every recognition refuses a body with
+ * `if`/`while`/`switch`/`blockScope` (the oir shape demands one flat body
+ * block), and `dupReg` is rc-insert's own spelling, which runs after
+ * every unroll.
+ */
+function cloneInto(
+  fn: IrFunc,
+  source: IrInstr[],
+  kSub: number | undefined,
+  k: number,
+  out: IrInstr[],
+): void {
+  const map = new Map<number, number>();
+  const operand = (l: number): number => {
+    const hit = map.get(l);
+    if (hit !== undefined) return hit;
+    return kSub !== undefined && l === k ? kSub : l;
+  };
+  for (const ins of source) {
+    const clone = cloneInstr(ins);
+    switch (clone.k) {
+      case "loadLocal":
+      case "storeLocal":
+      case "dup":
+      case "closureKeepAlive":
+        clone.src = operand(clone.src);
+        break;
+      case "declareLocal":
+        if (clone.init !== undefined) clone.init = operand(clone.init);
+        break;
+      case "binop":
+        clone.lhs = operand(clone.lhs);
+        clone.rhs = operand(clone.rhs);
+        break;
+      case "unop":
+      case "convert":
+      case "reinterpret":
+      case "convertInt":
+        clone.src = operand(clone.src);
+        break;
+      case "call":
+        for (let i = 0; i < clone.args.length; i++) clone.args[i] = operand(clone.args[i]!);
+        break;
+      case "callIndirect":
+        clone.callee = operand(clone.callee);
+        clone.slot = operand(clone.slot);
+        for (let i = 0; i < clone.args.length; i++) clone.args[i] = operand(clone.args[i]!);
+        break;
+      case "enumTag":
+      case "loadField":
+      case "drop":
+      case "dropField":
+        clone.local = operand(clone.local);
+        break;
+      case "loadPayload":
+        clone.local = operand(clone.local);
+        clone.slot = operand(clone.slot);
+        break;
+      case "storeField":
+        clone.local = operand(clone.local);
+        clone.src = operand(clone.src);
+        break;
+      case "loadPacked":
+        clone.addr = operand(clone.addr);
+        break;
+      case "storePacked":
+        clone.addr = operand(clone.addr);
+        clone.src = operand(clone.src);
+        break;
+      case "allocDyn":
+        clone.payload = operand(clone.payload);
+        break;
+      case "concatN":
+        for (let i = 0; i < clone.pieces.length; i++) clone.pieces[i] = operand(clone.pieces[i]!);
+        break;
+      case "allocStruct":
+        for (const field of clone.fields) field.src = operand(field.src);
+        break;
+      case "allocEnum":
+      case "enumInit":
+        for (const payload of clone.payloads) payload.src = operand(payload.src);
+        break;
+      case "allocClosure":
+        for (const capture of clone.captures) capture.src = operand(capture.src);
+        break;
+      case "simdSplat":
+      case "simdExtractLane":
+        clone.src = operand(clone.src);
+        break;
+      case "simdReplaceLane":
+        clone.src = operand(clone.src);
+        clone.value = operand(clone.value);
+        break;
+      case "simdBitSelect":
+        clone.a = operand(clone.a);
+        clone.b = operand(clone.b);
+        clone.mask = operand(clone.mask);
+        break;
+      case "simdShuffle":
+        clone.a = operand(clone.a);
+        clone.b = operand(clone.b);
+        break;
+      case "groupInit":
+        // The assembled scalars move into the copy: a counter operand inside
+        // a member slot must map like any other read.
+        for (let i = 0; i < clone.fields.length; i++) clone.fields[i]!.src = operand(clone.fields[i]!.src);
+        break;
+      case "groupGet":
+        // The group itself is never a temp nor the counter; mapped for
+        // completeness only.
+        clone.src = operand(clone.src);
+        break;
+      case "groupSet":
+        // The written scalar moves; the group operand is a user binding.
+        clone.src = operand(clone.src);
+        break;
+      case "return":
+        // A recognized body is flat and never returns; mapped so the switch
+        // stays total over the kinds that can ever reach this walk.
+        if (clone.src !== undefined) clone.src = operand(clone.src);
+        break;
+      default:
+        break;
+    }
+    const w = writerOf(clone);
+    if (w !== undefined && fn.locals[w]!.isTemp) {
+      const fresh = cloneLocalOf(fn, w);
+      map.set(w, fresh);
+      writeDstOf(clone, fresh);
+    }
+    out.push(clone);
+  }
+}
+
+/** The dst field name per instruction kind (declareLocal writes `local`). */
+function writeDstOf(instr: IrInstr, fresh: number): void {
+  if (instr.k === "declareLocal") instr.local = fresh;
+  else (instr as { dst?: number }).dst = fresh;
 }

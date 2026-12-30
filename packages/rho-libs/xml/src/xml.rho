@@ -712,10 +712,8 @@ impl Tokenizer {
         out.push(0xBF);
         out.push(0xBD);
       } else {
-        let mut k = 0;
-        while k < w {
+        for k in 0..w {
           out.push(self.src.byteAt(i + k));
-          k += 1;
         }
       }
       i += w;
@@ -733,12 +731,10 @@ impl Tokenizer {
     if at + pn > self.n {
       return false;
     }
-    let mut j = 0;
-    while j < pn {
+    for j in 0..pn {
       if self.src.byteAt(at + j) != pat.byteAt(j) {
         return false;
       }
-      j += 1;
     }
     true
   }
@@ -751,13 +747,11 @@ impl Tokenizer {
   fn findSeq(mut self, seq: string) -> i32 {
     let sn = seq.byteLen();
     while self.b + sn <= self.n {
-      let mut j = 0;
       let mut ok = true;
-      while j < sn {
+      for j in 0..sn {
         if self.src.byteAt(self.b + j) != seq.byteAt(j) {
           ok = false;
         }
-        j += 1;
       }
       if ok {
         return self.b;

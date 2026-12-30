@@ -83,8 +83,7 @@ pub fn levels(
   let outSpan = whiteOut - blackOut;
   let exponent = 1000.0 / gammaMilli as f64;
   let mut lut: Array[i32] = Array.new(256);
-  let mut v = 0;
-  while v < 256 {
+  for v in 0..256 {
     let t = if v <= blackIn {
       0.0
     } else {
@@ -97,7 +96,6 @@ pub fn levels(
     let g = math.pow(t, exponent);
     let o = blackOut as f64 + g * outSpan as f64;
     lut.push(toneRound(o));
-    v += 1;
   }
   Ok(applyLut(img, lut))
 }
@@ -168,8 +166,7 @@ pub fn curves(img: Image, points: Array[i32]) -> Result[Image, ImageErr] {
   // ends hold their own output constant (the shoulder and the toe).
   let pairs = points.len() / 2;
   let mut lut: Array[i32] = Array.new(256);
-  let mut v = 0;
-  while v < 256 {
+  for v in 0..256 {
     let mut out: i32;
     if v <= points[0] {
       out = points[1];
@@ -199,7 +196,6 @@ pub fn curves(img: Image, points: Array[i32]) -> Result[Image, ImageErr] {
       }
     }
     lut.push(out);
-    v += 1;
   }
   Ok(applyLut(img, lut))
 }

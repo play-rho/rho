@@ -143,6 +143,45 @@ describe("the differential gate (fast subset vs the recorded oracle)", () => {
     }
   });
 
+  it("the corpus carries every base program at all three opt levels", { skip: loadSkip }, () => {
+    // The gate's axis law is the whole matrix: every corpus program
+    // compiles at speed, size and none — the level axis is the corpus's
+    // own shape, so a group missing a level narrows the gate without any
+    // rename to notice. The special-suffixed spellings (@speed+ab-off and
+    // friends) ride their base program's plain triple.
+    const levels = new Map();
+    for (const p of corpus) {
+      const base = p.label.replace(/@(speed|size|none)(\+.+)?$/, "");
+      const m = p.label.match(/@(speed|size|none)/);
+      assert.ok(m !== undefined, `corpus label '${p.label}' carries no opt level`);
+      if (!levels.has(base)) levels.set(base, new Set());
+      levels.get(base).add(m[1]);
+    }
+    const incomplete = [...levels].filter(([, set]) => !(set.has("speed") && set.has("size") && set.has("none")));
+    assert.deepEqual(
+      incomplete.map(([base, set]) => `${base}: ${[...set].join(",")}`),
+      [],
+      "every corpus program must be enumerated at speed, size and none — a missing level narrows the differential",
+    );
+  });
+
+  it("the recorded baseline carries every corpus label on both axes", { skip: baselineSkip }, () => {
+    // The sweep reds a baseline-miss per moved label; this pin holds the
+    // same law in the fast leg as pure row lookups (no compiles): the
+    // whole corpus — every program at every level — must track the
+    // recorded face on both SIMD axes, so a corpus growth without a
+    // baseline re-record cannot even reach the run leg.
+    const rows = baseline.rows ?? {};
+    const missing = corpus.flatMap((p) =>
+      ["on", "off"].filter((simd) => rows[`${p.label}|${simd}`] === undefined).map((simd) => `${p.label}|${simd}`),
+    );
+    assert.equal(
+      missing.length,
+      0,
+      `the baseline must track the whole corpus — missing ${missing.length} rows, first: ${JSON.stringify(missing.slice(0, 8))}`,
+    );
+  });
+
   it("the baseline covers every subset label on both axes", { skip: baselineSkip }, () => {
     const rows = baseline.rows ?? {};
     const missing = [...SUBSET, ...PIN_LABELS].flatMap((label) =>
@@ -337,7 +376,7 @@ describe("the differential gate's display-path normalization (the checkout-bound
 
   it("the same source compiled at two different absolute paths hashes equal under the normalized law (the artifact cured)", { skip: loadSkip }, () => {
     const shortRoot = "/tmp/rho-parity-pin-checkout-a/tools/.oir-parity-pin.rho";
-    const longRoot = "/mnt/deeper/checkout-root/worktrees/an-absolutely-different-lane-name/tools/.oir-parity-pin.rho";
+    const longRoot = "/mnt/deeper/checkout-root/worktrees/an-absolutely-different-checkout-name/tools/.oir-parity-pin.rho";
     const rawA = compilePinAt(shortRoot);
     const rawB = compilePinAt(longRoot);
     // The artifact, named: the raw bytes moved with the checkout layout.

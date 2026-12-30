@@ -37,6 +37,77 @@ import { I32_MAX, I32_RANGE_TEXT, intFits, intRangeMessage } from "./int-literal
  * in a decimal spelling, `p`/`P` in a hex one). A hex spelling answers on
  * its mantissa digits too (a-f are digits there).
  */
+/** The bit width of a primitive's value word (f32 rides the 32-bit lane). */
+function primBitWidth(name: PrimName): number {
+  switch (name) {
+    case "i8":
+    case "byte":
+      return 8;
+    case "i16":
+    case "u16":
+      return 16;
+    case "i32":
+    case "u32":
+    case "f32":
+      return 32;
+    default:
+      return 64; // i64, u64, f64
+  }
+}
+
+function isSignedPrimName(name: PrimName): boolean {
+  return name === "i8" || name === "i16" || name === "i32" || name === "i64";
+}
+
+function isUnsignedPrimName(name: PrimName): boolean {
+  return name === "byte" || name === "u16" || name === "u32" || name === "u64";
+}
+
+function isFloatPrimName(name: PrimName): boolean {
+  return name === "f32" || name === "f64";
+}
+
+/**
+ * The composition half of the W0203 redundancy proof (the direct-path guard
+ * is the caller's): whether removing the cast leaves every value's bits
+ * identical. The removed cast's result type can ride a FURTHER implicit
+ * conversion when it is not the slot's own type, and a chain whose first hop
+ * truncates or reinterprets answers different bytes than the direct widening
+ * — tensors' `count as u32` at an i64 payload is the record's shape: the
+ * cast's zero reading is load-bearing, and removing it lets the i32
+ * sign-extend to -1 where the pinned answer is 4294967295.
+ */
+function castRemovalKeepsTheBits(
+  inner: PrimType,
+  target: PrimType,
+  slot: PrimType,
+  directIsIdentity: boolean,
+): boolean {
+  if (typesEqual(target, slot)) {
+    // The cast IS the direct conversion (or the identity): an explicit
+    // widening on a lattice edge lowers exactly like the inserted one (the
+    // equivalence the W0203 pin holds), and an identity cast changes
+    // nothing.
+    return true;
+  }
+  const wi = primBitWidth(inner.name);
+  const wt = primBitWidth(target.name);
+  if (wt < wi) return false; // a narrower target truncates mid-path
+  if (wt === wi) {
+    // Same width: the cast is a reinterpret (or the identity). Exact only
+    // when it reinterprets nothing — the same type — because the slot's
+    // conversion then reads the re-read bits.
+    return typesEqual(target, inner);
+  }
+  // A widening cast whose result rides a further implicit conversion.
+  if (directIsIdentity) return false; // the direct path is the bare operand; a chain extends it
+  if (isFloatPrimName(inner.name) || isFloatPrimName(target.name)) return false;
+  if (isUnsignedPrimName(inner.name)) return true; // zero-extend composes into the direct zero-extend
+  // A signed operand: exact only under another signed target (the
+  // sign-extends compose); an unsigned target re-reads the bits first.
+  return isSignedPrimName(target.name);
+}
+
 function floatLiteralSpellsNonZero(raw: string): boolean {
   let s = raw;
   for (const suffix of ["f32", "f64"]) {
@@ -322,15 +393,13 @@ return class extends Base {
     if (expr.span.start === expr.span.end) return;
     const inner = this.typeOf.get(expr.expr);
     if (inner === undefined || inner.kind !== "prim") return;
-    const target = expr.targetType;
-    if (!typesEqual(inner, slot) && wideningTarget(inner, slot) === undefined) return;
-    const targetName = typeName(
-      this.resolveTypeExpr(target).kind !== "error" ? this.resolveTypeExpr(target) : slot,
-    );
+    const resolved = this.resolveTypeExpr(expr.targetType);
+    if (resolved.kind !== "prim") return;
+    if (!this.castRemovalProofHolds(inner, resolved, slot)) return;
     this.redundantCasts.push({
       cast: expr,
       from: typeName(inner),
-      to: targetName,
+      to: typeName(resolved),
     });
   }
 
@@ -344,7 +413,21 @@ return class extends Base {
     if (expr === undefined || expr.kind !== "CastExpr" || slot.kind !== "prim") return false;
     const inner = this.typeOf.get(expr.expr);
     if (inner === undefined || inner.kind !== "prim") return false;
-    return typesEqual(inner, slot) || wideningTarget(inner, slot) !== undefined;
+    const resolved = this.resolveTypeExpr(expr.targetType);
+    return resolved.kind === "prim" && this.castRemovalProofHolds(inner, resolved, slot);
+  }
+
+  /**
+   * The redundancy proof for one written cast: operand type `inner`, written
+   * target `target`, consumption slot `slot`. Removal is provable only when
+   * a direct implicit path exists (`inner` carries `slot`, or a lattice edge
+   * widens it there) AND the composed path keeps every value's bits — see
+   * `castRemovalKeepsTheBits`.
+   */
+  castRemovalProofHolds(inner: PrimType, target: PrimType, slot: PrimType): boolean {
+    const directIsIdentity = typesEqual(inner, slot);
+    if (!directIsIdentity && wideningTarget(inner, slot) === undefined) return false;
+    return castRemovalKeepsTheBits(inner, target, slot, directIsIdentity);
   }
 
   /** A cast operand's own primitive type, when `expr` is a cast carrying one. */

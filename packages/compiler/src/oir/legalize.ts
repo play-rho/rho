@@ -286,6 +286,44 @@ export function legalizeOir(func: Pick<IrFunc, "name" | "locals" | "params">, oi
  * take no copy at all: the repair only fires where the module would
  * otherwise refuse to compile.
  */
+/** The repair walk's size gate: the substrate size cap's own value (the
+ * facts layer's constant — one bounded-walk law across the slots), applied
+ * to the MATERIALIZED body the walk reads. The gate's comment at the call
+ * site carries the measurement. */
+const REPAIR_INSTR_CAP = 131072;
+
+/** The body's instruction count, counted iteratively (a deep match chain
+ * makes a recursive walk overflow), capped early at the repair's own gate. */
+function countBodyInstrsOf(body: IrInstr[]): number {
+  let n = 0;
+  const stack: IrInstr[][] = [body];
+  while (stack.length > 0 && n <= REPAIR_INSTR_CAP) {
+    const list = stack.pop()!;
+    for (const instr of list) {
+      n++;
+      if (n > REPAIR_INSTR_CAP) return n;
+      switch (instr.k) {
+        case "if":
+          stack.push(instr.then, instr.else);
+          break;
+        case "while":
+          stack.push(instr.condInstrs, instr.body);
+          break;
+        case "switch":
+          for (const c of instr.cases) stack.push(c.body);
+          stack.push(instr.fallback);
+          break;
+        case "blockScope":
+          stack.push(instr.body);
+          break;
+        default:
+          break;
+      }
+    }
+  }
+  return n;
+}
+
 function repairMoves(
   fnRef: Pick<IrFunc, "name" | "params" | "locals">,
   outBody: IrInstr[],
@@ -300,6 +338,22 @@ function repairMoves(
   if (repairEnvValue("RHO_REPAIR_OFF") !== undefined) return;
   const skip = repairEnvValue("RHO_REPAIR_SKIP");
   if (skip !== undefined && skip.split(",").includes(fnName)) return;
+  // The walk's own size gate — the same bounded-walk law the substrate's
+  // size cap spells (one constant, one law, the materialized body the face
+  // the walk reads). The walk's per-join state merges carry every slot the
+  // materialization has touched so far, and a deep match chain whose every
+  // arm mints one heap receiver temp (the lowering's own spelling) grows
+  // that carried state by one row per arm: the join unions are O(arms)
+  // each, O(arms^2) across the chain — measured on the soak leg's
+  // 20000-arm dead-match shape at 24503500 merged state entries for 7000
+  // arms (one merge per arm, the state map at arm k carrying k entries),
+  // an 8.2-8.8 GiB process against the 410 MiB the identical compile reads
+  // with the repair disabled. A balance-clean body loses nothing to the
+  // decline (the walk found nothing to cure); a body with a real second
+  // read refuses at the balance verifier after rc-insert — the same loud,
+  // named refusal this repair existed to preempt, and the exact behavior
+  // every pre-repair tree spelled for big bodies.
+  if (countBodyInstrsOf(outBody) > REPAIR_INSTR_CAP) return;
   const heap = new Set<number>(outLocals.filter((l) => l.heap).map((l) => l.index));
   if (heap.size === 0) return;
   const heapOf = (slot: number): boolean => heap.has(slot);
@@ -349,6 +403,21 @@ function repairMoves(
     for (const [k, v] of c) out.set(k, [...v]);
     return out;
   };
+  /** The union of two chains' site lists for one slot, with duplicates
+   * dropped. The sides routinely share every ancestor site — both descend
+   * from the same entry chains — and a plain concatenation DOUBLES that
+   * shared prefix at every enclosing join: 2^depth site references on a
+   * match chain deep enough (the 256+-arm string-match compile OOM this
+   * union cured; the shared sites enter both sides through the entry
+   * snapshots, so the duplicates carry no information). The application
+   * dedupes anyway (`fixedSites` is a Set of sites), so the dedupe changes
+   * nothing but the shape's size law. */
+  const unionSites = (sa: Site[] | undefined, sb: Site[] | undefined): Site[] => {
+    if (sa === undefined && sb === undefined) return [];
+    if (sb === undefined) return [...sa!];
+    if (sa === undefined) return [...sb!];
+    return [...new Set([...sa, ...sb])];
+  };
   /** The chains answer for a merged state: only slots whose join is solidly
    * `consumed` keep a chain (the union of both sides' sites); anything else
    * (owned, maybe, borrowed) makes the next read lawful and drops it. */
@@ -359,7 +428,7 @@ function repairMoves(
       const sa = a.get(slot);
       const sb = b.get(slot);
       if (sa === undefined && sb === undefined) continue;
-      out.set(slot, [...(sa ?? []), ...(sb ?? [])]);
+      out.set(slot, unionSites(sa, sb));
     }
     return out;
   };
@@ -604,8 +673,7 @@ function repairMoves(
                 } else {
                   for (const [k, v] of st.m) f.leaveState.set(k, mergeSlotState(f.leaveState.get(k), v));
                   for (const [k, v] of ch.m) {
-                    const prev = f.leaveChains.get(k);
-                    f.leaveChains.set(k, [...(prev ?? []), ...v]);
+                    f.leaveChains.set(k, unionSites(f.leaveChains.get(k), v));
                   }
                 }
               }

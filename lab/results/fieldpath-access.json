@@ -1,0 +1,249 @@
+{
+  "schema": "rho-fieldpath-ab/1",
+  "date": "2026-12-30",
+  "machine": "darwin arm64 12 cores 24 GiB",
+  "node": "v26.15.0",
+  "loadAverageAtStart": 17.83,
+  "runner": "python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 1200 -- node lab/fieldpath-access-ab.mjs",
+  "record": "The field-path element-access cure's fresh A/B take on this tree (the cure landed as lower/fieldbind.ts's loop-preheader binder; the IR-level and mutation pins live in packages/compiler/test/field-path-bind.test.ts and field-path-loopinvariant.test.ts, the parity pins in taxes-parity.test.ts, the original judgment in taxes-cure1.json and its dated retakes). Both switch states ride ONE compiler in ONE process — fieldPathBindOpt off is the before, the shipped defaults the after — the arms interleaved on the same rounds, min-of-rounds with the per-round calibration kernel; only the within-record ratios are claims.",
+  "method": {
+    "countingBasis": "one timed run = one main() call = the fixed fill + reps passes + one checksum line (the numerics harness's law)",
+    "interleaving": "every state's every arm rides the same rounds in one process, rotated per round; the JS twin rides them too",
+    "exactness": "every arm of a shape — every switch state — prints the same checksum integer; live objects 0 at exit; the JS twin's checksum agrees",
+    "switchStates": {
+      "baseline": {
+        "fieldPathBindOpt": false
+      },
+      "cured": {}
+    },
+    "calibration": "the per-round calibration kernel poisons bursty rounds (the samples still ride the min; a poisoned round never counts toward the wanted healthy rounds) — only within-record ratios are claims"
+  },
+  "shapes": {
+    "field-path-readwrite": {
+      "question": "an element access through a struct field path in the loop against the same access through a local binding",
+      "tax": "field-path",
+      "reps": 200,
+      "checksum": "ck=73652246675456",
+      "states": {
+        "baseline": {
+          "minMs": {
+            "fieldpath": 53.3935,
+            "local": 2.0378
+          },
+          "ratios": {
+            "tax": 26.2015
+          }
+        },
+        "cured": {
+          "minMs": {
+            "fieldpath": 2.0269,
+            "local": 2.018
+          },
+          "ratios": {
+            "tax": 1.0044
+          }
+        }
+      },
+      "jsMinMs": 8.667,
+      "healthyRounds": 5,
+      "attempts": 5,
+      "rounds": [
+        {
+          "ms": {
+            "baseline/local": 2.103541000000064,
+            "cured/fieldpath": 2.0268749999999045,
+            "cured/local": 2.0180409999999256,
+            "js": 8.753082999999947,
+            "baseline/fieldpath": 53.85954200000003
+          },
+          "cal": 0.994,
+          "counted": true
+        },
+        {
+          "ms": {
+            "cured/fieldpath": 2.1280839999999444,
+            "cured/local": 2.088792000000012,
+            "js": 8.69779200000005,
+            "baseline/fieldpath": 55.130709000000024,
+            "baseline/local": 2.0377919999999676
+          },
+          "cal": 0.993,
+          "counted": true
+        },
+        {
+          "ms": {
+            "cured/local": 2.109166999999843,
+            "js": 8.667000000000144,
+            "baseline/fieldpath": 53.393540999999914,
+            "baseline/local": 2.115624999999909,
+            "cured/fieldpath": 2.092040999999881
+          },
+          "cal": 0.996,
+          "counted": true
+        },
+        {
+          "ms": {
+            "js": 8.767624999999953,
+            "baseline/fieldpath": 53.82612499999982,
+            "baseline/local": 2.043792000000167,
+            "cured/fieldpath": 2.0326669999999467,
+            "cured/local": 2.060791999999992
+          },
+          "cal": 1.004,
+          "counted": true
+        },
+        {
+          "ms": {
+            "baseline/fieldpath": 59.1736249999999,
+            "baseline/local": 2.0948329999998805,
+            "cured/fieldpath": 2.1313330000000406,
+            "cured/local": 2.0627089999998134,
+            "js": 8.776708000000099
+          },
+          "cal": 0.98,
+          "counted": true
+        }
+      ],
+      "calibrationRatios": [
+        {
+          "ratio": 0.994,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 0.993,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 0.996,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.004,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 0.98,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ]
+    },
+    "field-path-readonly": {
+      "question": "a read-only access through a field path against a local binding (the accumulation reassigns per pass so the checksum stays reps-independent)",
+      "tax": "field-path",
+      "reps": 200,
+      "checksum": "ck=1201668096",
+      "states": {
+        "baseline": {
+          "minMs": {
+            "fieldpath": 24.0814,
+            "local": 7.7772
+          },
+          "ratios": {
+            "tax": 3.0964
+          }
+        },
+        "cured": {
+          "minMs": {
+            "fieldpath": 7.7219,
+            "local": 7.7761
+          },
+          "ratios": {
+            "tax": 0.993
+          }
+        }
+      },
+      "jsMinMs": 30.3383,
+      "healthyRounds": 5,
+      "attempts": 5,
+      "rounds": [
+        {
+          "ms": {
+            "baseline/local": 7.83054200000015,
+            "cured/fieldpath": 7.7219169999998485,
+            "cured/local": 7.789208000000144,
+            "js": 31.235832999999957,
+            "baseline/fieldpath": 34.54608300000018
+          },
+          "cal": 1.006,
+          "counted": true
+        },
+        {
+          "ms": {
+            "cured/fieldpath": 8.701332999999977,
+            "cured/local": 7.810042000000067,
+            "js": 30.338332999999693,
+            "baseline/fieldpath": 24.652500000000146,
+            "baseline/local": 7.777166000000307
+          },
+          "cal": 1.003,
+          "counted": true
+        },
+        {
+          "ms": {
+            "cured/local": 8.705458000000363,
+            "js": 33.98466700000017,
+            "baseline/fieldpath": 24.639458000000104,
+            "baseline/local": 8.080042000000049,
+            "cured/fieldpath": 9.133041999999932
+          },
+          "cal": 1.005,
+          "counted": true
+        },
+        {
+          "ms": {
+            "js": 30.415333000000373,
+            "baseline/fieldpath": 24.230584000000363,
+            "baseline/local": 7.828333000000384,
+            "cured/fieldpath": 7.778792000000067,
+            "cured/local": 7.776124999999865
+          },
+          "cal": 1.004,
+          "counted": true
+        },
+        {
+          "ms": {
+            "baseline/fieldpath": 24.081374999999753,
+            "baseline/local": 8.780125000000226,
+            "cured/fieldpath": 8.14599999999973,
+            "cured/local": 7.782749999999851,
+            "js": 31.39054199999964
+          },
+          "cal": 1.004,
+          "counted": true
+        }
+      ],
+      "calibrationRatios": [
+        {
+          "ratio": 1.006,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.003,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.005,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.004,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.004,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ]
+    }
+  }
+}

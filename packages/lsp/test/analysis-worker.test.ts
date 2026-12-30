@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { LspServer } from "../src/handlers.js";
+import type { LogMessageParams } from "../src/handlers.js";
 import type { PublishDiagnosticsParams } from "../src/analysis/index.js";
 
 /**
@@ -179,6 +180,36 @@ describe("the analysis worker (the LSP's production floor)", () => {
     );
     assert.equal(h.server.getDocument(aUri)?.version, 2, "the worker's state is the newest text");
     assert.ok(h.server.getDocument(aUri)?.project !== undefined, "the merged project tables ride the state");
+  });
+
+  it("the worker survives a completed job — the posted state stays structured-cloneable", async () => {
+    const h = createWorkerHarness();
+    h.requestSync("initialize", { processId: null, rootUri: null, capabilities: {} });
+
+    const workerLost = (): boolean =>
+      h.notifications.some(
+        (n) =>
+          n.method === "window/logMessage" &&
+          String((n.params as { message?: string }).message).includes("analysis worker lost"),
+      );
+    h.open(aUri, aClean);
+    await h.settle(aUri);
+    assert.deepEqual(h.lastPublish(aUri)?.diagnostics, [], "the clean project publishes nothing");
+    // A completed run posts its document state across the thread boundary:
+    // a value the structured clone refuses (a function the compiler's check
+    // result carries for the lowerer) throws a DataCloneError inside the
+    // worker, the thread dies, the log names the loss, and every later
+    // analysis quietly falls back to the server thread. The floor's law is
+    // that none of that happens — the same worker keeps serving dispatches.
+    assert.ok(!workerLost(), "the worker thread survived the job's completion post");
+    h.change(aUri, 2, aBroken);
+    await h.settle(aUri);
+    assert.ok(!workerLost(), "the worker thread still served the second dispatch");
+    const diags = h.lastPublish(aUri)?.diagnostics ?? [];
+    assert.ok(
+      diags.some((d) => d.message.includes("expected 'i32'")),
+      `the fresh analysis publishes the type error: ${JSON.stringify(diags)}`,
+    );
   });
 
   it("re-checks the changed file plus its importers per keystroke — nothing else", async () => {
@@ -400,6 +431,17 @@ describe("the analysis worker (the LSP's production floor)", () => {
       workerAnalysis: false,
     });
     server.handleMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    // The hatch announces itself: `initialized` logs one warning naming the
+    // synchronous mode and the env var / host option that pinned it — the
+    // inline session never runs silently (the explicit-fallback law's
+    // logging leg, applied to the debugging hatch).
+    server.handleMessage({ jsonrpc: "2.0", method: "initialized", params: {} });
+    const inlineLog = notifications.find(
+      (n) => n.method === "window/logMessage" && String((n.params as LogMessageParams).message).includes("runs INLINE"),
+    );
+    assert.ok(inlineLog !== undefined, "the inline session announces its mode at initialized");
+    assert.match((inlineLog.params as LogMessageParams).message, /RHO_LSP_INLINE/);
+    assert.match((inlineLog.params as LogMessageParams).message, /workerAnalysis/);
     server.handleMessage({
       jsonrpc: "2.0",
       method: "textDocument/didOpen",
@@ -412,6 +454,21 @@ describe("the analysis worker (the LSP's production floor)", () => {
       true,
       "the inline publish carries the same law the worker does",
     );
+    server.disposeWorker();
+  });
+
+  it("the worker mode announces no inline hatch: `initialized` stays quiet about the mode", async () => {
+    const notifications: Notification[] = [];
+    const server = new LspServer({
+      sendNotification: (method, params) => notifications.push({ method, params }),
+      workerAnalysis: true,
+    });
+    server.handleMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    server.handleMessage({ jsonrpc: "2.0", method: "initialized", params: {} });
+    const inlineLog = notifications.find(
+      (n) => n.method === "window/logMessage" && String((n.params as LogMessageParams).message).includes("runs INLINE"),
+    );
+    assert.ok(inlineLog === undefined, "the production mode announces nothing about inline");
     server.disposeWorker();
   });
 

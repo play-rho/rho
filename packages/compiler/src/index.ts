@@ -10,8 +10,8 @@ import { CORE_RAW_IMPORT_PATH } from "./core-raw.js";
 import { checkModule, CheckResult } from "./checker.js";
 import { lowerModule } from "./lower.js";
 import { incrementalDebugLevel } from "./incremental.js";
-import type { ConstPropResult } from "./oir/constprop.js";
-import { VectorizeReport } from "./oir/mirvec.js";
+import type { OirConstpropResult } from "./oir/constprop.js";
+import { VectorizeReport } from "./oir/veclanes.js";
 import { RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { displayDirnameOf, displayPathRelativeTo } from "./wasm/emit/sourcemap.js";
@@ -86,7 +86,7 @@ export interface CompileResult {
    * across arms, so it stays zero for every arm count — the arm-count
    * sharing law's pinnable number (constprop.test.ts).
    */
-  constProp?: ConstPropResult;
+  constProp?: OirConstpropResult;
   /**
    * The substrate conversion census (pipeline.ts's BailCensus), present on
    * optimized builds: per substrate pass that ran, the functions whose
@@ -181,11 +181,11 @@ export { CORE_NO_CORE_MOD_RHO } from "./core-no-core-src.js";
  * blocks have none, their methods key through the target type at the drop
  * site).
  */
-/** The target names one attribute run's `cfg(target(…))` selections spell. */
+/** The target names one attribute run's `cfg(target(…))` selections spell — the names the parser accepted only (a refused name's refusal is the one diagnostic; the arm never arms a coverage group). */
 function targetArmsOf(attrs: Item["attributes"]): string[] {
   const out: string[] = [];
   for (const attr of attrs ?? []) {
-    if (attr.attr === "cfg" && attr.isTarget === true && !out.includes(attr.name)) out.push(attr.name);
+    if (attr.attr === "cfg" && attr.isTarget === true && attr.refused !== true && !out.includes(attr.name)) out.push(attr.name);
   }
   return out;
 }
@@ -291,6 +291,10 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     const unmetContractNames: string[] = [];
     for (const attr of parsed.module.attributes ?? []) {
       if (attr.attr !== "requires") continue;
+      // A name the parser refused (its E0100 is the one diagnostic) never
+      // re-judges here: the contract gate answers only for names the
+      // vocabulary accepted and this build actually lacks.
+      if (attr.refused === true) continue;
       if (!features.includes(attr.name)) {
         parsed.diagnostics.push(
           makeError(
@@ -490,7 +494,7 @@ function pipelineSwitchesOf(opts: ProjectOptions | undefined): PipelineOverrides
   pick(opts.tailCallOpt, "tailCallOpt");
   pick(opts.borrowSandwichOpt, "borrowSandwichOpt");
   pick(opts.elementGetBorrowOpt, "elementGetBorrowOpt");
-  pick(opts.boundsCompoundOpt, "boundsCompoundOpt");
+  pick(opts.boundsPreludeOpt, "boundsPreludeOpt");
   pick(opts.readOnlyCallOpt, "readOnlyCallOpt");
   pick(opts.readOnlyParamsOpt, "readOnlyParamsOpt");
   pick(opts.devirtInterOpt, "devirtInterOpt");
@@ -1594,7 +1598,7 @@ export { RHO_MIDI_NAMESPACE, MIDI_ENOENT, MIDI_EBADF, MIDI_EINVAL, MIDI_EIO, MID
 export { RHO_WEBGPU_NAMESPACE, WEBGPU_ENOENT, WEBGPU_EBUSY, WEBGPU_EBADF, WEBGPU_ESTATE, WEBGPU_EINVAL, WEBGPU_EIO, WEBGPU_ADAPTER_VENDOR, WEBGPU_ADAPTER_ARCHITECTURE, WEBGPU_ADAPTER_DEVICE, WEBGPU_ADAPTER_DESCRIPTION, WEBGPU_LIMIT_MAX_BUFFER_SIZE, WEBGPU_LIMIT_MAX_STORAGE_BINDING, WEBGPU_LIMIT_MAX_WORKGROUPS, WEBGPU_FEATURE_SHADER_F16, WEBGPU_FEATURE_TIMESTAMP_QUERY, WEBGPU_FEATURE_NAMES, WEBGPU_USAGE_MAP_READ, WEBGPU_USAGE_MAP_WRITE, WEBGPU_USAGE_COPY_SRC, WEBGPU_USAGE_COPY_DST, WEBGPU_USAGE_INDEX, WEBGPU_USAGE_VERTEX, WEBGPU_USAGE_UNIFORM, WEBGPU_USAGE_STORAGE, WEBGPU_USAGE_INDIRECT, WEBGPU_USAGE_QUERY_RESOLVE, WEBGPU_USAGE_TEXTURE_BINDING, WEBGPU_USAGE_STORAGE_BINDING, WEBGPU_USAGE_RENDER_ATTACHMENT, WEBGPU_BUFFER_USAGES, WEBGPU_TEXTURE_USAGES, WEBGPU_MAP_READ, WEBGPU_MAP_WRITE, WEBGPU_TEXEL_BYTES, WEBGPU_MAX_TEXTURE_SIDE, WEBGPU_MAX_TEXTURE_AREA, WEBGPU_BYTES_PER_ROW_ALIGN, WebgpuReplay, rhoWebgpuGroupFor, replayDeviceMakerForWebgpu, emptyWebgpuDeviceMaker, parseWebgpuTranscript, layoutBytes } from "./webgpu.js";
 export type { RecordedWebgpuCommand, WebgpuTranscript, WebgpuDevice, WebgpuDeviceMaker } from "./webgpu.js";
 export { WASM_FEATURES, isWasmFeatureName, wasmFeatureTier, wasmFeatureProbe, missingWasmFeatures, simdSurfaceEnabled, recordedWasmFeatures } from "./features.js";
-export type { VectorizeRemark, VectorizeReport } from "./oir/mirvec.js";
+export type { VectorizeRemark, VectorizeReport } from "./oir/veclanes.js";
 export { HOST_GROUP_NAMES, WASI_TIERS, isWasiTierName, wasiTierForFunction, WASI_SETTINGS, DEFAULT_WASI_SETTING, isWasiSettingName, wasiSettingAllows, isHostGroupName, hostGroupLabel, BUILD_POLICY_NAMES, ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, OPTIONAL_EXTERNS_POLICY, enabledFeatures, cfgSelectionFeatures, CFG_MEMORY_FLAGS, DEFAULT_FEATURES, BUILD_TARGETS, DEFAULT_BUILD_TARGET, isBuildTargetName, buildTarget, buildTargetPolicyName, BUILD_TARGET_POLICY_PREFIX, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
 export type { HostGroupName, BuildPolicyName, WasiTierName, WasiSetting, BuildTargetName } from "./capabilities.js";
 export { SIMD_SURFACE_METHOD_NAMES } from "./checker.js";
@@ -1736,4 +1740,4 @@ export {
 } from "./ir.js";
 export type { IrModule, IrFunc, IrInstr, IrLocal, CoverageInfo, CoverageSite } from "./ir.js";
 // builtins-doc.ts is deliberately NOT re-exported into this barrel: the barrel rides every browser bundle of the compiler, and the builtin doc tables are pure data — consumers (lsp analysis, `rho doc`, the api page) import the zero-dependency subpath `@play-rho/compiler/builtins-doc` directly.
-// The barrel carries only re-exports with a consumer outside their defining module: `checkModule`, `AssignmentFlow`, `elideBoundsChecks`, `hoistInvariantAccess`, `FORMAT_WIDTH`, `DEFAULT_STACK_BUDGET` and `TRAP_RECORD_SIZE` keep no barrel line — each symbol stays exported from its own module for internal cross-file use, and consumers import it there. The pass-level exports that remain (`lowerModule`, `eliminateTailRecursion`, `inlineFunctions`, `insertRc`, `verifyRcBalance`, `emitWasm`, `emitMinimalModule`, the encoder encodings) are alive: single-pass tests drive them through this public surface.
+// The barrel carries only re-exports with a consumer outside their defining module: `checkModule`, `AssignmentFlow`, `FORMAT_WIDTH`, `DEFAULT_STACK_BUDGET` and `TRAP_RECORD_SIZE` keep no barrel line — each symbol stays exported from its own module for internal cross-file use, and consumers import it there. The pass-level exports that remain (`lowerModule`, `eliminateTailRecursion`, `inlineFunctions`, `insertRc`, `verifyRcBalance`, `emitWasm`, `emitMinimalModule`, the encoder encodings) are alive: single-pass tests drive them through this public surface.

@@ -915,8 +915,15 @@ class Parser {
       name = `${name}-${part.text}`;
       nameEnd = part.span;
     }
+    // A name outside the vocabulary refuses here and only here (E0100's
+    // pointed voice). The attribute survives recovery with `refused` marked
+    // so every downstream gate skips the spelling it cannot judge — the
+    // refusal stays the one diagnostic for the name, never doubled by a
+    // build gate re-reading what the parser just refused.
+    let refused = false;
     if (isTarget) {
       if (!(BUILD_TARGETS as readonly string[]).includes(name)) {
+        refused = true;
         this.error(
           `unknown target name '${name}' — the conditional-compilation targets are the build's targets: ${BUILD_TARGETS.join(", ")}; the manifest's [host].target names which one this build compiles for`,
           mergeSpans(nameTok.span, nameEnd),
@@ -927,6 +934,7 @@ class Parser {
       // manifest's [features] table declares; without a manifest context
       // (`knownFeatures` undefined) the message stays the tier table alone —
       // the single-file build's law, unchanged.
+      refused = true;
       const declared =
         this.knownFeatures !== undefined
           ? this.knownFeatures.length > 0
@@ -938,6 +946,7 @@ class Parser {
         mergeSpans(nameTok.span, nameEnd),
       );
     } else if (word === "requires" && !(WASM_FEATURES as readonly string[]).includes(name)) {
+      refused = true;
       this.error(
         `unknown capability name '${name}' — requires states a wasm tier contract: ${WASM_FEATURES.join(", ")}`,
         mergeSpans(nameTok.span, nameEnd),
@@ -953,6 +962,7 @@ class Parser {
       attr: word as Attribute["attr"],
       negated,
       ...(isTarget ? { isTarget: true } : {}),
+      ...(refused ? { refused: true } : {}),
       name,
       nameSpan: nameTok.span,
       span,

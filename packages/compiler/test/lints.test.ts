@@ -809,6 +809,85 @@ describe("W0203 redundant-widening-cast", () => {
     assert.equal(codeHits(result.diagnostics, REDUNDANT_CAST_LINT_CODE).length, 0);
   });
 
+  it("a cast whose result rides a further conversion is not flagged — the tensors count shape", async () => {
+    // The record's shape (the dogfood3 census's load-bearing twelfth):
+    // `count as u32` at an i64 payload. u32At answers an i32 carrying the
+    // unsigned reading; the cast's same-width re-read lets the implicit
+    // u32 -> i64 widening ZERO-extend, where the operand's own direct
+    // widening would SIGN-extend. The proof must chase the removed cast's
+    // value into its next conversion — flagging here would bless a mechanical
+    // fix that answers -1 where the pinned law reads 4294967295
+    // (tests/tensors/hostile.test.rho).
+    const source = [
+      "fn take(v: i64) -> i64 {",
+      "  v",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let count: i32 = -1;",
+      "  let _ = take(count as u32);",
+      "  0",
+      "}",
+    ].join("\n");
+    const result = check(source, { lints: LINTS });
+    assert.deepEqual(
+      codeHits(result.diagnostics, REDUNDANT_CAST_LINT_CODE),
+      [],
+      JSON.stringify(result.diagnostics),
+    );
+    // The value law the flag would have broken: the cast's composed widening
+    // and the operand's direct widening answer different i64 words.
+    const withCast = "fn take(v: i64) -> i64 { v }\nfn main() -> i64 {\n  let count: i32 = -1;\n  take(count as u32)\n}\n";
+    const compiled = compile(withCast);
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics.map((d) => d.message)));
+    const instance = await instantiateRho(compiled.wasm!.slice(), () => {});
+    const answer = (instance.exports.main as () => bigint)();
+    assert.equal(answer, 4294967295n);
+  });
+
+  it("a chain that truncates or re-reads mid-path is not flagged", () => {
+    // Three refused proofs, one describe: a narrower target truncates
+    // mid-path (`x as u16` at a u32 slot narrows then widens back); a
+    // same-width unsigned target re-reads the bits before the slot's
+    // conversion (`x as u32` over an i16 at an i64 slot); a narrower target
+    // from a wider operand truncates outright (`x as i16` at an i64 slot).
+    const shapes = [
+      "fn f(x: u32) -> u32 {\n  x as u16\n}\n",
+      "fn take(v: i64) -> i64 { v }\nfn main() -> i32 {\n  let x: i16 = 5;\n  let _ = take(x as u32);\n  0\n}\n",
+      "fn take(v: i64) -> i64 { v }\nfn main() -> i32 {\n  let x = 5;\n  let _ = take(x as i16);\n  0\n}\n",
+    ];
+    for (const source of shapes) {
+      const result = check(source, { lints: LINTS });
+      assert.deepEqual(
+        codeHits(result.diagnostics, REDUNDANT_CAST_LINT_CODE),
+        [],
+        `${JSON.stringify(result.diagnostics)} for:\n${source}`,
+      );
+    }
+  });
+
+  it("the chain shapes whose composition is exact stay flagged", () => {
+    // The sound chains the proof must keep serving: an unsigned operand's
+    // widening cast composes with the slot's widening into the same
+    // zero-extend (byte as u16 at an i32 slot), and every target-equals-slot
+    // cast stays the direct shape it always was (the i16 -> i32 typed-load
+    // twin, the u32 -> i64 widen twin).
+    const shapes = [
+      "fn take(v: i32) -> i32 { v }\nfn main() -> i32 {\n  let b: byte = 7;\n  let _ = take(b as u16);\n  0\n}\n",
+      "fn take(v: i32) -> i32 { v }\nfn main() -> i32 {\n  let x: i16 = 5;\n  let _ = take(x as i32);\n  0\n}\n",
+      "fn take(v: i64) -> i64 { v }\nfn main() -> i32 {\n  let x: u32 = 5;\n  let _ = take(x as i64);\n  0\n}\n",
+    ];
+    for (const source of shapes) {
+      const result = check(source, { lints: LINTS });
+      const hits = codeHits(result.diagnostics, REDUNDANT_CAST_LINT_CODE);
+      assert.equal(hits.length, 1, `${JSON.stringify(result.diagnostics)} for:\n${source}`);
+      // Every served fix compiles: the rewritten program is the same value.
+      const fixed = applyFix(source, hits[0]!);
+      const rerun = compile(fixed);
+      assert.equal(rerun.ok, true, JSON.stringify(rerun.diagnostics.map((d) => d.message)));
+    }
+  });
+
   it("a comment between operand and target keeps the warning and drops the fix", () => {
     const source = [
       "fn take(v: i64) -> i64 {",

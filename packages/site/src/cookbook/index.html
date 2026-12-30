@@ -262,7 +262,7 @@ fn main() -> i32 {
             module the RGBA8 bytes (an <code>ImageData</code> buffer, one byte four lanes),
             the filter is pure rho. BT.601 luma grayscales every pixel; alpha rides
             through untouched. The card's array stands in for the host's buffer — the
-            same loop is what a <code>std/host</code> binding calls. The byte rule is on
+            same loop is what a <code>web/canvas</code> binding calls. The byte rule is on
             display: every lane reads through <code>as i32</code> for the luma math and
             writes back masked into a <code>byte</code>.
           </p>

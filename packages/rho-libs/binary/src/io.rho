@@ -643,14 +643,12 @@ impl Reader {
   // The absolute index of the first `want` byte at or after the cursor,
   // pulling (host streams) until it appears or the source ends.
   fn scanPull(mut self, want: i32) -> Option[i32] {
-    while true {
+    loop {
       let total = self.unread();
-      let mut k = 0;
-      while k < total {
+      for k in 0..total {
         if self.byteAt(self.pos + k) == want {
           return Some(self.pos + k);
         }
-        k += 1;
       }
       if !self.pullMore() {
         return None;
