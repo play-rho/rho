@@ -492,6 +492,65 @@ describe("oir-vec: the refusals name their reasons", () => {
     assert.equal(rem.reason, "body shape");
   });
 
+  it("the checked-slice guard chain fires through the check group", () => {
+    // The legalized slice spelling keeps each access's bounds check
+    // inline — one guard `if` per access, exit arm the runtime trap,
+    // fall-through the next block. The chain is one straight-line body
+    // with guard side-exits: the walk names it, plans the access calls,
+    // marks the guard computations as plumbing, and the windows ride the
+    // range conjuncts (the original loop, guards included, moves whole
+    // into the tail).
+    const rem = remarkFor(
+      remarksOf(
+        `fn vcopy(mut dst: Array[f64], src: Array[f64]) -> unit {
+  let n = src.len();
+  let mut v = dst[0..n];
+  let mut i = 0;
+  while i < n { v[i] = src[i] * 2.0; i += 1; }
+}
+fn main() -> i32 {
+  let d: Array[f64] = Array.new(64, 0.0);
+  vcopy(d, Array.new(64, 1.5));
+  print(d.get(3));
+  0
+}`,
+        OIR,
+      ),
+      "vcopy",
+    );
+    assert.equal(rem.vectorized, true);
+    assert.equal(rem.width, 2);
+    assert.equal(rem.shape, "map");
+  });
+
+  it("a guard-chain body a second view refuses stays refused (one view per body)", () => {
+    // Two DISTINCT views in one body can overlap with different starts;
+    // the same-index windows would hit different absolute slots. The
+    // chain admission names the shape, the view law still holds the
+    // single-view line.
+    const rem = remarkFor(
+      remarksOf(
+        `fn vcopy2(mut dst: Array[f64], src: Array[f64]) -> unit {
+  let n = src.len();
+  let mut dv = dst[0..n];
+  let sv = src[0..n];
+  let mut i = 0;
+  while i < n { dv[i] = sv[i] * 2.0; i += 1; }
+}
+fn main() -> i32 {
+  let d: Array[f64] = Array.new(64, 0.0);
+  vcopy2(d, Array.new(64, 1.5));
+  print(d.get(3));
+  0
+}`,
+        OIR,
+      ),
+      "vcopy2",
+    );
+    assert.equal(rem.vectorized, false);
+    assert.equal(rem.reason, "alias");
+  });
+
   it("a call in the body the window vocabulary cannot spell refuses with unsupported call", () => {
     // `print` is the runtime's own extern — never inlined, never
     // length-preserving: the body scan names it.
