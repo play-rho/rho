@@ -7,7 +7,10 @@
 // in-order fan-out, its short-sink stop and its empty-fan success;
 // discard's counted swallow; bytesCursor's shared position and idempotent
 // end; bytesWriter's intoBytes aliasing; writeAll's short-write loop and
-// its stalled-write refusal at the offset it stalled at.
+// its stalled-write refusal at the offset it stalled at; and io.copy's
+// count-and-cap laws (the cap cuts the chunk, the stall names the count
+// the copy had completed).
+import "std/hex";
 import "std/io";
 
 // A reader serving ONE byte per read: a short chunk is a value, not the
@@ -314,6 +317,43 @@ fn main() -> i32 {
   match io.writeAll(fsink, "x".intoBytes()) {
     Err(e) => println("wfail=${io.errMsg(e)}@${io.errPos(e)}"),
     Ok(_) => println("wfail=BAD"),
+  }
+
+  // io.copy's laws: the empty source answers 0 with nothing written; the
+  // cap CUTS THE CHUNK — a read that comes back past what remains of max
+  // moves only the remaining count, so the sink never receives a byte the
+  // cap did not buy; the unlimited walk rides a short-read source whole;
+  // a cap equal to the length moves everything; and a stalled sink
+  // refuses with the count the copy had completed when the sink stalled
+  // (the bytes a partial write landed are the sink's own, not the count).
+  let mut emptySink = io.bytesWriter();
+  match io.copy(emptySink, io.bytesCursor(Bytes.new()), -1) {
+    Ok(n) => println("copyempty=${n}:${hex.encode(emptySink.intoBytes(), false)}"),
+    Err(e) => println("copyempty ERR ${io.errMsg(e)}"),
+  }
+  let mut capSink = io.bytesWriter();
+  match io.copy(capSink, io.bytesCursor("01234".intoBytes()), 2) {
+    Ok(n) => println("copycap=${n}:${hex.encode(capSink.intoBytes(), false)}"),
+    Err(e) => println("copycap ERR ${io.errMsg(e)}"),
+  }
+  let mut trSink = io.bytesWriter();
+  match io.copy(trSink, trickle("abc".intoBytes()), -1) {
+    Ok(n) => println("copytrickle=${n}:${hex.encode(trSink.intoBytes(), false)}"),
+    Err(e) => println("copytrickle ERR ${io.errMsg(e)}"),
+  }
+  let mut eqSink = io.bytesWriter();
+  match io.copy(eqSink, io.bytesCursor("wxyz".intoBytes()), 4) {
+    Ok(n) => println("copyexact=${n}:${hex.encode(eqSink.intoBytes(), false)}"),
+    Err(e) => println("copyexact ERR ${io.errMsg(e)}"),
+  }
+  let mut stallSrc = io.bytesCursor("abcd".intoBytes());
+  match io.copy(twoThenStall(), stallSrc, -1) {
+    Err(e) => println("copystall=${io.errMsg(e)}@${io.errPos(e)}"),
+    Ok(_) => println("copystall=BAD"),
+  }
+  match io.copy(failSink(), io.bytesCursor("q".intoBytes()), -1) {
+    Err(e) => println("copyfail=${io.errMsg(e)}@${io.errPos(e)}"),
+    Ok(_) => println("copyfail=BAD"),
   }
   0
 }
