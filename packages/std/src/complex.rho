@@ -6,11 +6,25 @@
 /// the real component, `im` the imaginary — stored interleaved wherever an
 /// array stores it (`Array[Complex128]` is the complex128 row's storage:
 /// 16 bytes per cell, and 8 bytes for `Complex64`), copying is field-wise,
-/// and no complex value ever sits on the heap. There is NO ordering: the
-/// complex field is unordered by law, so the types implement `Eq` and
-/// nothing ordered (`<` refuses as it does for every unordered type); the
-/// ordering role's comparisons a caller might want live on the magnitudes,
-/// computed in the component width.
+/// and no complex value ever sits on the heap.
+///
+/// THE ORDERING. The ordering operators on these types are the language's
+/// own structural law, not a complex-specific one: the compiler
+/// synthesizes the comparison on demand for every struct whose members
+/// themselves can order (the operator-trait law; a hand-written impl is
+/// for giving a type a different comparison, never for making comparison
+/// possible), and both floats order — so `<`, `<=`, `>`, `>=` walk
+/// `(re, im)` lexicographically in declaration order: the real parts
+/// decide, the imaginary parts only break a real tie, and a NaN real part
+/// ties by the plain `<` chain. That field order is NOT an ordering
+/// compatible with complex arithmetic — it is neither the magnitude order
+/// nor any complex-order convention — so the comparisons a caller
+/// actually wants live on the magnitudes (`magnitude()`, computed in the
+/// component width), and the numeric protocol keeps the rows unordered:
+/// `Numeric` without the `Cmp` supertrait, sort over the complex rows
+/// refused by absence (the design record's own law). The `Eq` impls below
+/// are the componentwise IEEE law: the two zeros equal, a NaN component
+/// refusing even its own value.
 ///
 /// THE ARITHMETIC FORMULAS (stated, because a formula a caller cannot
 /// name is a formula nobody can depend on):
@@ -72,8 +86,10 @@ import "math";
 /// The binary64 complex: `re + im*i`, a value struct of two `f64` words —
 /// the numeric stack's `complex128` row's storage and compute type. Build
 /// with a literal (`complex.Complex128 { re: 1.0, im: 2.0 }`), compute
-/// through the operators, the methods and the constructors below. No
-/// ordering exists for this type by law.
+/// through the operators, the methods and the constructors below. The
+/// ordering operators ride the synthesized structural walk over
+/// `(re, im)` — a field order, never the magnitude order; the magnitude
+/// comparisons spell through `magnitude()`.
 pub value struct Complex128 {
   re: f64,
   im: f64,
@@ -234,7 +250,9 @@ pub fn fromPolar128(rho: f64, theta: f64) -> Complex128 {
 /// The binary32 complex: `re + im*i`, a value struct of two `f32` words —
 /// the numeric stack's `complex64` row's storage and compute type (two
 /// elements per `F32x4` window, interleaved). The same laws as
-/// `Complex128`, computed in `f32`; no ordering exists for this type.
+/// `Complex128`, computed in `f32`; the synthesized structural ordering
+/// walks `(re, im)` at the row's own width, exactly as `Complex128`'s
+/// header states.
 pub value struct Complex64 {
   re: f32,
   im: f32,
