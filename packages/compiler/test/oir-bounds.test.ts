@@ -887,3 +887,213 @@ describe("oir-bounds: the planted-wrong-fact mutation tests", () => {
     });
   });
 });
+
+/* ------------------------------------------------------------------ */
+/* The compound-index class: the whole-window prelude's `base + counter` */
+/* windows (the gemm's row walks, `a[aBase + p]` with aBase = i * k).    */
+/* ------------------------------------------------------------------ */
+
+/** The gemm-shaped core: two nested compound windows. The inner j loop's
+ * three accesses ride two compound bases (oBase = i * n, bBase = p * n);
+ * the outer a read rides aBase = i * k but shares its frame with the
+ * nested loop, so its prelude refuses (the nested accesses are another
+ * window's) and its check stays. */
+const COMPOUND_CORE = `fn core(mut out: Array[f64], a: Array[f64], b: Array[f64], m: i32, k: i32, n: i32) -> unit {
+  let mut i = 0;
+  while i < m {
+    let aBase = i * k;
+    let oBase = i * n;
+    let mut p = 0;
+    while p < k {
+      let v = a[aBase + p];
+      let bBase = p * n;
+      let mut j = 0;
+      while j < n {
+        out[oBase + j] = out[oBase + j] + v * b[bBase + j];
+        j += 1;
+      }
+      p += 1;
+    }
+    i += 1;
+  }
+}
+
+fn fill(mut arr: Array[f64], n: i32, v: f64) -> unit {
+  let mut i = 0;
+  while i < n { arr[i] = v; i += 1; }
+}
+
+fn main() -> i32 {
+  let m = 3; let k = 4; let n = 5;
+  let a: Array[f64] = Array.new(m * k, 0.0);
+  fill(a, m * k, 1.5);
+  let b: Array[f64] = Array.new(k * n, 0.0);
+  fill(b, k * n, 0.5);
+  let mut out: Array[f64] = Array.new(m * n, 0.0);
+  core(out, a, b, m, k, n);
+  let mut s = 0.0;
+  let mut i = 0;
+  while i < m * n { s += out[i]; i += 1; }
+  println("\${s}");
+  0
+}`;
+
+/** The compound walk's inner loop elides under the compound prelude and
+ * answers the unchecked oracle bit for bit in range. */
+it("the compound-index walk (a[base + i], a symbolic stride) gains the prelude and renames", async () => {
+  const oir = compile(COMPOUND_CORE, { opt: "speed" });
+  assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
+  const core = oir.ir!.funcs.find((f) => f.name === "core")!;
+  // The inner j loop's three accesses renamed; the outer a read keeps its
+  // check (its loop's frame carries the nested loop's own windows).
+  // The f64 element twins carry the 8f width and the borrowed suffix.
+  assert.ok(countCalls(core, "rho_array_get8f_unchecked") >= 1, "the compound b read renamed");
+  assert.ok(countCalls(core, "rho_array_set8f_unchecked") >= 1, "the compound out store renamed");
+  assert.equal(countCalls(core, "rho_array_get8f"), 1, "the outer a read keeps its check (its loop's frame carries the nested loop's own windows)");
+  assert.ok(countCalls(core, "__rho_trap") >= 1, "the compound prelude's chain is spelled");
+  const oracle = compile(COMPOUND_CORE, { opt: "none" });
+  assert.equal(oracle.ok, true);
+  const a = await runModule(oracle.wasm!);
+  const b = await runModule(oir.wasm!);
+  assert.equal(a.out, b.out, "the compound walk answers the oracle's product");
+  assert.equal(a.status, b.status);
+  assert.equal(b.live, 0);
+});
+
+/** The compound prelude's trap parity: the b receiver's window crosses the
+ * length mid-walk (b one cell short of k * n) — the record names the
+ * length word (the cross shape). */
+const COMPOUND_CROSS = COMPOUND_CORE.replace(
+  "let b: Array[f64] = Array.new(k * n, 0.0);",
+  "let b: Array[f64] = Array.new(k * n - 2, 0.0);",
+).replace("fill(b, k * n, 0.5);", "fill(b, k * n - 2, 0.5);");
+
+it("the compound prelude reproduces the checked spelling's cross trap (record for record)", async () => {
+  const oracle = compile(COMPOUND_CROSS, { opt: "none" });
+  assert.equal(oracle.ok, true);
+  const oir = compile(COMPOUND_CROSS, { opt: "speed" });
+  assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
+  const a = await runModule(oracle.wasm!);
+  const b = await runModule(oir.wasm!);
+  assert.equal(a.ended, "trap");
+  assert.equal(b.ended, "trap");
+  assert.equal(a.out, b.out);
+  assert.deepEqual(b.record, a.record, "the cross trap's record agrees word for word");
+  assert.equal(a.record![0], 1);
+  assert.equal(a.record![1], a.record![2], "the cross's index word is the length itself");
+});
+
+/** The zero-fail shape: a zero-length receiver's first access is out of
+ * range with the base as the record's index word. */
+const COMPOUND_ZERO = COMPOUND_CORE.replace(
+  "let b: Array[f64] = Array.new(k * n, 0.0);",
+  "let b: Array[f64] = Array.new(0, 0.0);",
+).replace("fill(b, k * n, 0.5);", ";");
+
+it("the compound prelude names the base when the first access is out of range (the zero-fail shape)", async () => {
+  const oracle = compile(COMPOUND_ZERO, { opt: "none" });
+  assert.equal(oracle.ok, true);
+  const oir = compile(COMPOUND_ZERO, { opt: "speed" });
+  assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
+  const a = await runModule(oracle.wasm!);
+  const b = await runModule(oir.wasm!);
+  assert.equal(a.ended, "trap");
+  assert.equal(b.ended, "trap");
+  assert.deepEqual(b.record, a.record);
+  assert.equal(a.record![0], 1);
+  assert.equal(a.record![1], 0, "the first access's index word is the base (0 at the first row)");
+  assert.equal(a.record![2], 0, "the length word is the empty receiver's");
+});
+
+/** The empty range: k = 0 (and k negative) — the loop body never runs, the
+ * chain's run gate stays silent, and the answer is the exact empty product. */
+const COMPOUND_EMPTY = COMPOUND_CORE.replace("let k = 4;", "let k = 0;").replace(
+  "fill(a, m * k, 1.5);",
+  ";",
+).replace(
+  "fill(b, k * n, 0.5);",
+  ";",
+).replace("Array.new(m * k, 0.0)", "Array.new(1, 0.0)").replace("Array.new(k * n, 0.0)", "Array.new(1, 0.0)");
+
+it("the compound prelude never traps on an empty range (the run gate)", async () => {
+  const oir = compile(COMPOUND_EMPTY, { opt: "speed" });
+  assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
+  const oracle = compile(COMPOUND_EMPTY, { opt: "none" });
+  assert.equal(oracle.ok, true);
+  const a = await runModule(oracle.wasm!);
+  const b = await runModule(oir.wasm!);
+  assert.equal(a.ended, "returned");
+  assert.equal(b.ended, "returned");
+  assert.equal(a.out, b.out, "the empty product is the zero sum under both spellings");
+  assert.equal(b.live, 0);
+});
+
+/** The varying base: the base is re-derived inside the loop's own body —
+ * the window's invariance law refuses the prelude, the checks stay, and
+ * the run still answers the oracle. */
+const COMPOUND_VARYING = `fn walk(mut out: Array[i32], n: i32) -> unit {
+  let mut base = 0;
+  let mut i = 0;
+  while i < n {
+    out[base + i] = i;
+    base = base + 1;
+    i += 1;
+  }
+}
+
+fn main() -> i32 {
+  let n = 4;
+  let mut out: Array[i32] = Array.new(n * 2, 0);
+  walk(out, n);
+  let mut s = 0;
+  let mut i = 0;
+  while i < n * 2 { s += out[i]; i += 1; }
+  println("\${s}");
+  0
+}`;
+
+it("a base the loop re-derives keeps its checks (the compound window's invariance law)", async () => {
+  const oir = compile(COMPOUND_VARYING, { opt: "speed" });
+  assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
+  const walk = oir.ir!.funcs.find((f) => f.name === "walk")!;
+  assert.equal(countCalls(walk, "rho_array_set_unchecked"), 0, "the varying base refuses the rename");
+  const oracle = compile(COMPOUND_VARYING, { opt: "none" });
+  assert.equal(oracle.ok, true);
+  const a = await runModule(oracle.wasm!);
+  const b = await runModule(oir.wasm!);
+  assert.equal(a.out, b.out);
+  assert.equal(b.live, 0);
+});
+
+/** A constant base rides today's constant-offset refusal (the bare route's
+ * own law): the checks stay and the run is exact. */
+const COMPOUND_CONST_BASE = `fn walk(a: Array[i32], n: i32) -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  while i < n {
+    s += a[2 + i];
+    i += 1;
+  }
+  s
+}
+
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(16, 0);
+  let mut i = 0;
+  while i < 16 { a[i] = i; i += 1; }
+  print(walk(a, 8));
+  0
+}`;
+
+it("a constant base keeps today's constant-offset refusal (the checks stay, the run is exact)", async () => {
+  const oir = compile(COMPOUND_CONST_BASE, { opt: "speed" });
+  assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
+  const walk = oir.ir!.funcs.find((f) => f.name === "walk")!;
+  assert.equal(countCalls(walk, "rho_array_get_unchecked"), 0, "the constant base does not rename");
+  const oracle = compile(COMPOUND_CONST_BASE, { opt: "none" });
+  assert.equal(oracle.ok, true);
+  const a = await runModule(oracle.wasm!);
+  const b = await runModule(oir.wasm!);
+  assert.equal(a.out, b.out);
+  assert.equal(b.live, 0);
+});

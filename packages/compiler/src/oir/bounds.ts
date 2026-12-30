@@ -799,6 +799,60 @@ function analyzeAndRewrite(
   };
 
   /**
+   * The access index's window shape against one loop's bare induction: the
+   * bare counter (`"bare"` — today's chain), or the compound window
+   * `base + counter` (the gemm's `a[aBase + p]`, the stride `i * k` the
+   * linear form algebra cannot carry) answering the BASE value, or
+   * undefined when neither shape holds. The compound base must be a
+   * non-constant scalar whose def sits OUTSIDE the loop's condition region
+   * and body frame — the dominance law: a def outside the loop cannot name
+   * a value the loop carries, so the base is invariant across every
+   * iteration the window prices, and the splice-point law reads the same
+   * value the accesses chase. A constant base keeps today's refusal (the
+   * bare route's own constant-offset law).
+   */
+  const windowOf = (index: OirValue, loop: OirLoop, indParam: OirValue): OirValue | "bare" | undefined => {
+    const direct = chaseIndex(index, 0);
+    if (direct !== undefined) {
+      if (direct.atoms.size === 1 && direct.atoms.get(indParam) === 1 && direct.const === 0) return "bare";
+      return undefined;
+    }
+    if (index.kind !== "instr" || index.instr === undefined) return undefined;
+    const raw = index.instr.raw;
+    if (raw.k !== "binop" || raw.op !== "add" || (raw.wasm !== "i32" && raw.wasm !== "i64")) return undefined;
+    const a = index.instr.operands[0];
+    const b = index.instr.operands[1];
+    if (a === undefined || b === undefined) return undefined;
+    const bareSide = (v: OirValue): boolean => {
+      const f = chaseIndex(v, 0);
+      return f !== undefined && f.atoms.size === 1 && f.atoms.get(indParam) === 1 && f.const === 0;
+    };
+    for (const [baseSide, indSide] of [
+      [a, b],
+      [b, a],
+    ]) {
+      if (!bareSide(indSide!)) continue;
+      const base = rootValue(baseSide!);
+      if (base.kind === "undef") continue;
+      if (base.kind === "param") {
+        // A carried value of THIS loop's header moves per iteration; a
+        // carried value of an enclosing loop is invariant here.
+        if (base.block === loop.header) continue;
+        return base;
+      }
+      if (base.kind !== "instr" || base.instr === undefined) continue;
+      const defRaw = base.instr.raw;
+      if (defRaw.k === "const") continue; // the constant-offset law keeps its refusal
+      const defBlock = base.instr.block;
+      if (defBlock !== undefined && (tree.inConditionRegion(loop, defBlock) || tree.inBodyFrame(loop, defBlock))) {
+        continue;
+      }
+      return base;
+    }
+    return undefined;
+  };
+
+  /**
    * The len word a loop bound sits one constant add/sub below: the sliding
    * window's `while p < n - 4` spells its cap as the subtraction's own
    * value, and the tie the cap composes against is the len READ the
@@ -985,13 +1039,18 @@ function analyzeAndRewrite(
     if (rec.offset !== 0) return undefined;
 
     // The frame scan: every element access on the loop's receivers with a
-    // bare pre-step index in the direct body chain, no other calls but the
-    // safe ones, no returns, no indirect calls.
+    // bare pre-step index (or the compound `base + counter` window) in the
+    // direct body chain, no other calls but the safe ones, no returns, no
+    // indirect calls.
     interface FrameAccess {
       site: AccessSite | SliceGroupMatch;
       recv: OirValue;
       spanStart: number;
       order: number;
+      /** The compound window's base value (`base + induction`); undefined
+       * for the bare-counter window. One receiver's accesses must share the
+       * shape and the base — a mixed frame refuses. */
+      base?: OirValue;
     }
     const frameAccesses: FrameAccess[] = [];
     const bodyChainIds = new Set(loop.bodyChain.map((b) => b.id));
@@ -1026,13 +1085,25 @@ function analyzeAndRewrite(
           if (site !== undefined) {
             // The index must be the bare induction (coefficient 1, no
             // offset — the trap record's index word is then the length
-            // itself, and the prelude's single compare suffices).
-            const idxForm = chaseIndex(site.index, 0);
-            if (idxForm === undefined) return undefined;
+            // itself, and the prelude's single compare suffices) — or the
+            // compound `base + counter` window, whose base is invariant
+            // across the frame and whose chain spells the base-side records
+            // exactly. A windowed (multi-cell) access stays bare-only.
             const indParam = loop.header.params[rec.index]!;
-            if (!(idxForm.atoms.size === 1 && idxForm.atoms.get(indParam) === 1 && idxForm.const === 0)) return undefined;
+            const win = windowOf(site.index, loop, indParam);
+            if (win === undefined) return undefined;
+            if (win !== "bare") {
+              if (site.width !== 1) return undefined;
+              if (seedConst !== 0) return undefined; // the compound chain spells the seed-0 records only
+            }
             if (!bodyChainIds.has(block.id)) return undefined;
-            frameAccesses.push({ site, recv: site.recv, spanStart: raw.span?.start ?? 0, order: orderCounter++ });
+            frameAccesses.push({
+              site,
+              recv: site.recv,
+              spanStart: raw.span?.start ?? 0,
+              order: orderCounter++,
+              ...(win === "bare" ? {} : { base: win }),
+            });
             continue;
           }
           const base = baseNameSuffix(raw.func);
@@ -1069,6 +1140,16 @@ function analyzeAndRewrite(
     const checks: PreludeCheck[] = [];
     for (const [recv, list] of byRecv) {
       if (boundTieRoot !== undefined && rootValue(recv) === boundTieRoot) continue;
+      // One window shape per receiver: every access's index rides the bare
+      // induction, or every one rides the SAME compound base (`base +
+      // counter`). A mixed frame's first-trap ordering spans two chain
+      // shapes the speller does not price — refuse whole.
+      const head = list[0]!;
+      const compound = head.base;
+      for (const a of list) {
+        if (a.base === undefined !== (compound === undefined)) return undefined;
+        if (compound !== undefined && a.base !== compound) return undefined;
+      }
       // The per-access receiver is a temp copy (the heap load materializes
       // inside the body); the prelude reads the BINDING's length word, so
       // judge the home, the stability and the slot at the root. The temp
@@ -1092,6 +1173,7 @@ function analyzeAndRewrite(
         boundConst,
         spanStart: first.spanStart,
         order: first.order,
+        ...(compound !== undefined ? { baseSlot: rootValue(compound).slot } : {}),
       });
     }
     checks.sort((a, b) => a.order - b.order);
@@ -1110,6 +1192,10 @@ function analyzeAndRewrite(
     if (seedConst > 0 && checks.length > 1) return undefined;
     const term = loop.branch.term;
     if (term === null || term.k !== "branch" || term.shape !== "while") return undefined;
+    // The compound chain compares against the bound by slot or constant
+    // only — the mixed window's fresh per-iteration length read is the
+    // bare chain's shape (conservative refusal, never a wrong chain).
+    if (boundLen !== undefined && checks.some((c) => c.baseSlot !== undefined)) return undefined;
     const spec: PreludeSpec = { condSlot: term.cond.slot, strict: rec.strict, seedConst, checks };
     if (boundLen !== undefined) spec.boundLen = boundLen;
     return spec;
@@ -1154,7 +1240,36 @@ function analyzeAndRewrite(
   const proveAccess = (site: AccessSite): string | undefined => {
     const enclosing = loopsByBlock.get(site.instr.block.id) ?? [];
     const idxForm = chaseIndex(site.index, 0);
-    if (idxForm === undefined) return undefined;
+    if (idxForm === undefined) {
+      // The linear form algebra cannot carry this index (the compound
+      // `base + counter` walk's symbolic stride) — the compound prelude
+      // route is the one proof left: the innermost loop's one-time chain
+      // prices the whole window at runtime, record for record with the
+      // checked spelling, and the per-element check renames away.
+      const innermost = enclosing[0];
+      if (innermost === undefined) return undefined;
+      const spec = preludeSpecOf(innermost);
+      if (spec === undefined) return undefined;
+      if (spec.boundLen !== undefined) return undefined;
+      const rec = inductionOfLoop(innermost);
+      if (rec === undefined) return undefined;
+      if (site.width !== 1) return undefined; // the compound chain prices scalar windows only
+      const indParam = innermost.header.params[rec.index]!;
+      const win = windowOf(site.index, innermost, indParam);
+      if (win === undefined || win === "bare") return undefined;
+      const recvRoot = rootValue(site.recv);
+      const check = spec.checks.find((c) => c.recvSlot === recvRoot.slot);
+      if (check === undefined || check.baseSlot === undefined || check.baseSlot !== rootValue(win).slot) return undefined;
+      preludes.set(spec.condSlot, spec);
+      const rawC = site.instr.raw as Extract<IrInstr, { k: "call" }>;
+      if (rawC.func.includes("_unchecked")) return undefined;
+      const renamed = renameUnchecked(rawC.func);
+      if (userFns.has(renamed)) return undefined;
+      rawC.func = renamed;
+      rawC.elided = true;
+      result.renamed++;
+      return renamed;
+    }
     // The facts layer's independent interval: the seed cross-check below
     // refuses when it conflicts with this proof (the mutation gate).
     const factsRange = facts.rangeOf(site.index);
@@ -1760,6 +1875,11 @@ interface PreludeCheck {
   /** The receiver's first access position in the body's execution order
    * (the tie breaker when two receivers' lengths are equal). */
   order: number;
+  /** The compound window's base: the loop-invariant value the access's
+   * index adds to the bare induction (`a[base + i]`, the gemm's row walk
+   * `a[aBase + p]`), held by this row at the splice point. Undefined for
+   * the bare-counter window (today's chain, byte-identical). */
+  baseSlot?: number;
 }
 
 /**
@@ -1874,7 +1994,11 @@ function insertPreludes(fn: IrFunc, specs: PreludeSpec[]): number {
         // checks stay in-loop.
         if (
           spec !== undefined &&
-          spec.checks.every((c) => rowWrittenBefore(fn, instr, c.recvSlot)) &&
+          spec.checks.every(
+            (c) =>
+              rowWrittenBefore(fn, instr, c.recvSlot) &&
+              (c.baseSlot === undefined || rowWrittenBefore(fn, instr, c.baseSlot)),
+          ) &&
           (spec.boundLen === undefined || rowWrittenBefore(fn, instr, spec.boundLen.recvSlot))
         ) {
           const pre = spellPrelude(spec, fresh);
@@ -1977,6 +2101,119 @@ function spellPrelude(spec: PreludeSpec, fresh: (name: string) => number): IrIns
     ];
   };
   const cmpOp = spec.strict ? "lt" : "le";
+  // The compound windows (`a[base + i]`, the gemm's row walks): the
+  // checked spelling's first out-of-range access is decided by the base
+  // against the length, then by the walk crossing the length inside the
+  // bound — the chain spells exactly that decision, record for record.
+  // Per receiver: fail-at-zero = `base <_s 0 || base >=_u len` (the first
+  // access's own index word IS the base), else cross = `len - base` cmpOp
+  // bound (the walk reaches p = len - base, whose index word is the
+  // length). The whole decision is gated on the loop's own entry condition
+  // (0 cmpOp bound) — an empty range never traps, exactly the checked
+  // spelling's answer. The walk's unsigned arithmetic cannot wrap past the
+  // length first: the signed wrap needs p >= 2^31 - base, and the cross
+  // fires at p = len - base <= 2^31 - 1 - base, strictly earlier.
+  if (spec.checks.some((c) => c.baseSlot !== undefined)) {
+    const bases = spec.checks.map((c) => {
+      const tBase = fresh("cbase");
+      out.push({ k: "loadLocal", dst: tBase, src: c.baseSlot!, wasm: "i32" });
+      return tBase;
+    });
+    const dists: number[] = [];
+    const tRun = fresh("crun");
+    const z0 = fresh("czero");
+    out.push({ k: "const", dst: z0, wasm: "i32", value: 0 });
+    out.push({ k: "binop", dst: tRun, op: cmpOp, wasm: "i32", lhs: z0, rhs: boundOf(spec.checks[0]!) });
+    const za = spec.checks.map((c, i) => {
+      const tNeg = fresh("cneg");
+      const tZero = fresh("cz");
+      out.push({ k: "const", dst: tZero, wasm: "i32", value: 0 });
+      out.push({ k: "binop", dst: tNeg, op: "lt", wasm: "i32", lhs: bases[i]!, rhs: tZero });
+      const tHigh = fresh("chigh");
+      out.push({ k: "binop", dst: tHigh, op: "ge_u", wasm: "i32", lhs: bases[i]!, rhs: lens[i]!.tL });
+      const tZa = fresh("cza");
+      out.push({ k: "binop", dst: tZa, op: "or", wasm: "i32", lhs: tNeg, rhs: tHigh });
+      return tZa;
+    });
+    const cross = spec.checks.map((c, i) => {
+      const tD = fresh("cdst");
+      out.push({ k: "binop", dst: tD, op: "sub", wasm: "i32", lhs: lens[i]!.tL, rhs: bases[i]! });
+      const tC = fresh("ccross");
+      out.push({ k: "binop", dst: tC, op: cmpOp, wasm: "i32", lhs: tD, rhs: boundOf(c) });
+      dists[i] = tD;
+      return tC;
+    });
+    const fails = spec.checks.map((_, i) => {
+      const tF = fresh("cfail");
+      out.push({ k: "binop", dst: tF, op: "or", wasm: "i32", lhs: za[i]!, rhs: cross[i]! });
+      return tF;
+    });
+    const zeroArm = (i: number): IrInstr[] => trapArm(bases[i]!, lens[i]!.tL, spec.checks[i]!);
+    const crossArm = (i: number): IrInstr[] => trapArm(lens[i]!.tL, lens[i]!.tL, spec.checks[i]!);
+    if (spec.checks.length === 1) {
+      out.push({
+        k: "if",
+        cond: tRun,
+        then: [{ k: "if", cond: za[0]!, then: zeroArm(0), else: [{ k: "if", cond: cross[0]!, then: crossArm(0), else: [] }] }],
+        else: [],
+      });
+      return out;
+    }
+    // Two receivers: the checked spelling's first trap is the smaller
+    // first-failing p — fail-at-zero (p = 0) beats everything, the
+    // cross's p = len - base orders the rest, a tie breaks to the
+    // body-first receiver's access (the checks ride the sort's order).
+    const tAny = fresh("cany");
+    out.push({ k: "binop", dst: tAny, op: "or", wasm: "i32", lhs: fails[0]!, rhs: fails[1]! });
+    const tDlt = fresh("clt");
+    const tDgt = fresh("cgt");
+    out.push({ k: "binop", dst: tDlt, op: "lt", wasm: "i32", lhs: dists[0]!, rhs: dists[1]! });
+    out.push({ k: "binop", dst: tDgt, op: "gt", wasm: "i32", lhs: dists[0]!, rhs: dists[1]! });
+    out.push({
+      k: "if",
+      cond: tRun,
+      then: [
+        {
+          k: "if",
+          cond: tAny,
+          then: [
+            {
+              k: "if",
+              cond: za[0]!,
+              then: zeroArm(0),
+              else: [
+                {
+                  k: "if",
+                  cond: za[1]!,
+                  then: zeroArm(1),
+                  else: [
+                    {
+                      k: "if",
+                      cond: fails[0]!,
+                      then: [
+                        {
+                          k: "if",
+                          cond: fails[1]!,
+                          then: [
+                            { k: "if", cond: tDlt, then: crossArm(0), else: [{ k: "if", cond: tDgt, then: crossArm(1), else: crossArm(0) }] },
+                          ],
+                          else: crossArm(0),
+                        },
+                      ],
+                      else: crossArm(1),
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          else: [],
+        },
+      ],
+      else: [],
+    });
+    return out;
+  }
   if (spec.checks.length === 1) {
     const { tL, check } = lens[0]!;
     const tB = boundOf(check);
