@@ -1163,22 +1163,32 @@ fn laneTwoProduct(a: F64x2, b: F64x2) -> (F64x2, F64x2) {
 /// walk whose mask selects stand unchanged.
 #[cfg(simd)]
 pub fn hypotF64x2(a: F64x2, b: F64x2) -> F64x2 {
-  let nanA = a.ne(a);
-  let nanB = b.ne(b);
-  let infA = a.abs().eq(F64x2.splat(1.0 / 0.0));
-  let infB = b.abs().eq(F64x2.splat(1.0 / 0.0));
+  // THE BAND CHECK GOES FIRST. The direct band's answer is the same
+  // expression whether or not the special-value masks above the old
+  // branch were computed, so the band compare rides ahead of them: a
+  // batch with both lanes in band (the numeric stack's common case —
+  // the modulus walks) answers in the few ops the direct form costs,
+  // and the masks the scaled walk's selects need are built only on the
+  // path that runs it. The routing is unchanged: a NaN or infinite
+  // lane never compares in band (the compares refuse), so such a batch
+  // takes the full walk exactly as before — the committed tables pin
+  // the answers bit for bit either way.
   let ax0 = a.abs();
   let bx0 = b.abs();
   let swap = ax0.lt(bx0);
   let big = bx0.select(ax0, swap);
   let lit = ax0.select(bx0, swap);
-  let bothZero = big.eq(F64x2.splat(0.0));
   let inLo = lit.ge(F64x2.splat(1.4916681462400413e-154));
   let zeroLo = maskAnd(lit.eq(F64x2.splat(0.0)), big.ge(F64x2.splat(1.4916681462400413e-154)));
   let inBand = maskAnd(big.le(F64x2.splat(6.703903964971299e+153)), maskOr(inLo, zeroLo));
   if inBand.lane(0).toBits() != 0 && inBand.lane(1).toBits() != 0 {
     return (big * big + lit * lit).sqrt();
   }
+  let nanA = a.ne(a);
+  let nanB = b.ne(b);
+  let infA = a.abs().eq(F64x2.splat(1.0 / 0.0));
+  let infB = b.abs().eq(F64x2.splat(1.0 / 0.0));
+  let bothZero = big.eq(F64x2.splat(0.0));
   let e = laneIlogbAbs(big);
   let sca = lanePow2(e);
   let ax1 = big / sca;
