@@ -55,15 +55,17 @@ import type { IrInstr, IrModule, VectorizeRemark } from "../src/index.js";
  * spelling reaches any more (the registry's note carries its law).
  * vec-guard and vec-offset pin `body shape` too.
  *
- * One string retired with the substrate move: `guard is not a length
- * proof` belonged to the legacy stretch-guard admission, which the OIR
- * walk does not carry — the range law emits its per-receiver conjunct
- * instead and never scans the early-return guards, so no
- * default-pipeline source spelling names it any more. The string
- * survives in the legacy walk inside the vectorizer step (the
- * conversion-bail fallback's own scan, `oir/mirvec.ts`); the shapes that
- * used to name it are re-voiced in vec-guard as the firing pins they now
- * are.
+ * Two strings retired from the sources: `guard is not a length proof`
+ * belonged to the legacy stretch-guard admission, which the OIR walk
+ * does not carry — the range law emits its per-receiver conjunct instead
+ * and never scans the early-return guards; and `offset mismatch`
+ * belonged to the legacy one-base-per-receiver law, which the substrate
+ * replaced with one conjunct per (receiver, base) pair plus the
+ * dependence law's window-step alignment (vec-offset's runtime twin pins
+ * the fired window's exactness). Neither string is spelled in any
+ * source any more, so both rows left the registry; the shapes that used
+ * to name them are re-voiced in vec-guard and vec-offset as the firing
+ * pins they now are.
  *
  * The refusal is half of each row's law; the other half is the legal
  * scalar fallback, and the second describe below pins it: one
@@ -357,8 +359,8 @@ fn main() -> i32 { 0 }`,
     // walk. `x` is written twice (the init and the arm), so `x.len()`
     // could be read off one object while the loop iterates another — the
     // legacy law refused such a bound outright (`bound receiver is
-    // unstable`, a site the flip left spelled in both walks but no source
-    // spelling reaches any more). The substrate reads the SITE instead:
+    // unstable`, a site the walk still spells but no source program
+    // reaches any more). The substrate reads the SITE instead:
     // with the re-bound receiver out of the body, the window's per-
     // (receiver, base) range conjuncts prove the walk over the one array
     // the body names (the same law the two-receiver min-bound prelude
@@ -459,8 +461,8 @@ fn main() -> i32 { rewritten(Array.new(4, 0), 4) }`,
 // exact remark (`vectorized === false`, the reason string above), then runs
 // main and holds the printed bytes and the leak count (`__rho_live_objects`
 // === 0) — the trap-parity row runs its scalar twin to the trap the source
-// itself spells. The two registry rows no source spelling reaches
-// (`bound receiver is unstable`, `offset mismatch`) and the rewrite's own
+// itself spells. The one registry row no source spelling reaches
+// (`bound receiver is unstable`) and the rewrite's own
 // defensive bail (`emission bail`) have no run leg by the same record that
 // leaves them unpinned: no source program fires them.
 // ---------------------------------------------------------------------------
@@ -922,16 +924,15 @@ fn main() -> i32 {
 
 // ---------------------------------------------------------------------------
 // The enumeration pin: the refusal vocabulary is a machine-checked set.
-// The vectorizer's reasons live as string literals in the two vectorizer
-// sources — `oir/vec.ts`'s recognition walk (`fail("...")` calls and the
-// site-level `{ reason: "..." }` refusals it composes) and `oir/mirvec.ts`'s
-// per-function fallback walk (`fail("...")` — the all-or-nothing law gives
-// every function exactly one vectorizer path). This file is the registry:
-// the test reads the compiled sources, extracts every literal of those two
-// shapes, and holds the union to the table below string for string, both
+// The vectorizer's reasons live as string literals in the one vectorizer
+// source — `oir/vec.ts`'s recognition walk (`fail("...")` calls and the
+// site-level `{ reason: "..." }` refusals it composes; the fallback
+// retirement left no second walk). This file is the registry: the test
+// reads the compiled source, extracts every literal of those two shapes,
+// and holds the set to the table below string for string, both
 // directions —
 //
-//  - a new refusal site lands in either walk: the extraction finds a
+//  - a new refusal site lands in the walk: the extraction finds a
 //    string the table does not name, and this pin reds until a row lands
 //    here (with the minimal loop whose refusal spells it);
 //  - a refusal site is renamed or removed: the extraction misses a string
@@ -949,16 +950,13 @@ fn main() -> i32 {
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const VEC_SOURCE = readFileSync(join(HERE, "..", "src", "oir", "vec.js"), "utf8");
-const MIRVEC_SOURCE = readFileSync(join(HERE, "..", "src", "oir", "mirvec.js"), "utf8");
 
-/** Every reason string the two walks emit through the extracted shapes:
- * the `fail("...")` calls and the site-level `reason: "..."` literals. */
+/** Every reason string the walk emits through the extracted shapes: the
+ * `fail("...")` calls and the site-level `reason: "..."` literals. */
 function extractedReasons(): Set<string> {
   const found = new Set<string>();
-  for (const source of [VEC_SOURCE, MIRVEC_SOURCE]) {
-    for (const m of source.matchAll(/\bfail\("([^"]+)"\)/g)) found.add(m[1]!);
-    for (const m of source.matchAll(/\breason:\s*"([^"]+)"/g)) found.add(m[1]!);
-  }
+  for (const m of VEC_SOURCE.matchAll(/\bfail\("([^"]+)"\)/g)) found.add(m[1]!);
+  for (const m of VEC_SOURCE.matchAll(/\breason:\s*"([^"]+)"/g)) found.add(m[1]!);
   return found;
 }
 
@@ -973,7 +971,7 @@ const VOCABULARY: ReadonlyArray<{ reason: string; pinnedIn: string | null; note?
   { reason: "alias", pinnedIn: "vec-reasons.test.js" },
   { reason: "body shape", pinnedIn: "vec-guard.test.js" },
   { reason: "bound is not a length", pinnedIn: "vec-reasons.test.js" },
-  { reason: "bound receiver is unstable", pinnedIn: null, note: "the refusal site survives in both walks, but no source spelling reaches it: the per-(receiver, base) range conjuncts prove the window the legacy law refused, or the site layer refuses the shape first" },
+  { reason: "bound receiver is unstable", pinnedIn: null, note: "the refusal site survives in the walk, but no source spelling reaches it: the per-(receiver, base) range conjuncts prove the window the legacy law refused, or the site layer refuses the shape first" },
   { reason: "bounds", pinnedIn: "vec-guard.test.js" },
   { reason: "counter start is not a constant", pinnedIn: "vec-reasons.test.js" },
   { reason: "emission bail", pinnedIn: null, note: "the rewrite's own defensive bail (oir/vec.ts, the application site): emitRewrite hands the original loop back alone when an image cannot be spelled — unreachable while the recognition walk's plan invariants hold (every consumed value is planned before the rewrite runs), recorded as the loop's refusal should it ever fire, and the plan then consumes no budget slot" },
@@ -986,7 +984,6 @@ const VOCABULARY: ReadonlyArray<{ reason: string; pinnedIn: string | null; note?
   { reason: "not a counting loop", pinnedIn: "vec-reasons.test.js" },
   { reason: "offset alignment", pinnedIn: "vec-offset.test.js" },
   { reason: "offset base is not invariant", pinnedIn: "vec-offset.test.js" },
-  { reason: "offset mismatch", pinnedIn: null, note: "the refusal site survives in the legacy walk only (oir/mirvec.ts, the conversion-bail fallback): the substrate's range law carries one conjunct per (receiver, base) pair and the dependence law aligns a store-load pair whose distance is a window-step multiple, so the one-receiver-two-bases shape the legacy law refused fires under the substrate (vec-offset's runtime twin pins the fired window's exactness); no default-pipeline spelling reaches the refusal today" },
   { reason: "operand shape", pinnedIn: "vec-reasons.test.js" },
   { reason: "reassociation", pinnedIn: "vec-reasons.test.js" },
   { reason: "shift count", pinnedIn: "vec.test.js" },
@@ -1032,17 +1029,17 @@ describe("vec-reasons: the refusal vocabulary, enumerated against the vectorizer
     }
   });
 
-  it("every registry row's string is still spelled in a vectorizer source", () => {
-    // The belt over the braces: the registry names only strings the walks
-    // actually spell (the extraction law above holds the set equality;
-    // this re-reads the two sources directly, so a registry row whose
-    // literal vanished from both files reds even if the extraction shapes
-    // drift past it).
+  it("every registry row's string is still spelled in the vectorizer source", () => {
+    // The belt over the braces: the registry names only strings the walk
+    // actually spells (the extraction law above holds the set equality;
+    // this re-reads the source directly, so a registry row whose literal
+    // vanished from the file reds even if the extraction shapes drift
+    // past it).
     for (const row of VOCABULARY) {
-      const spelled = VEC_SOURCE.includes(`"${row.reason}"`) || MIRVEC_SOURCE.includes(`"${row.reason}"`);
+      const spelled = VEC_SOURCE.includes(`"${row.reason}"`);
       assert.ok(
         spelled,
-        `${row.reason}: neither oir/vec.ts nor oir/mirvec.ts spells this string any more — the refusal moved or was reworded; update the registry row and its behavioral pin together`,
+        `${row.reason}: oir/vec.ts no longer spells this string — the refusal moved or was reworded; update the registry row and its behavioral pin together`,
       );
     }
   });

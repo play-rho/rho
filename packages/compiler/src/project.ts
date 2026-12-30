@@ -253,14 +253,15 @@ export interface ProjectOptions {
    */
   elementGetBorrowOpt?: boolean;
   /**
-   * Internal switch for the counting law's compound condition (default on):
-   * a `while` whose condition is `counter < end && REST` — the filter, take
-   * and search spellings, std/iter's terminals among them — matches the
-   * counting proof when the REST is a pure scalar spine (bounds.ts). Test
-   * code and the lab A/B harness pass false to keep those loops' per-element
-   * checks, so both sides of the record ride one compiler.
+   * Internal switch for the bounds pass's one-time loop prelude (default
+   * on): the pre-loop min-length chain that proves a parameter-bounded
+   * loop's element windows and renames its per-element checks away
+   * (oir/bounds.ts route B), with every window proof that rides the chain.
+   * Test code and the lab A/B harness pass false to keep those loops'
+   * per-element checks, so both sides of the param-bound tax's A/B record
+   * ride one compiler.
    */
-  boundsCompoundOpt?: boolean;
+  boundsPreludeOpt?: boolean;
   /**
    * Internal switch for the read-only user call's borrowed rewrite (default
    * on): the callee whose first parameter the escape analysis proves never

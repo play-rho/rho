@@ -4,7 +4,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as osMod from "node:os";
-import { classifyGaps, gapDrift, unfiledFindings, brokenReadings } from "../lab/numerics/gapfile.mjs";
+import { classifyGaps, gapDrift, gapToRowsDrift, unfiledFindings, brokenReadings } from "../lab/numerics/gapfile.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -268,7 +268,12 @@ describe("numerics: the committed records are fresh and coherent", () => {
     ]) {
       assert.ok(existsSync(path), `the ${kind} record is missing at ${path} — take it with lab/numerics/numerics-run.mjs`);
       const record = JSON.parse(readFileSync(path, "utf8"));
-      assert.equal(record.schema, "rho-numerics/1", `${kind}: the schema name`);
+      // The accepted schema versions (the gate judges both; the committed
+      // records carry /1 until the final matrix take lands /2).
+      assert.ok(
+        record.schema === "rho-numerics/1" || record.schema === "rho-numerics/2",
+        `${kind}: the schema name ${JSON.stringify(record.schema)} is not a version the gate judges`,
+      );
       assert.equal(record.record, kind, `${kind}: the record kind`);
       assert.ok(record.baselines?.jsEngine?.version, `${kind}: the JS engine's version is named`);
       assert.ok(record.baselines?.compiler, `${kind}: the compiler build is named`);
@@ -293,14 +298,26 @@ describe("numerics: the committed records are fresh and coherent", () => {
         const holds = f.higherIsBetter ? f.ratio >= law.value : f.ratio <= law.value;
         verdicts.push({ promise: law.promise, holds });
       }
-      // The same empty-floors rule the generator and the gate use: an
-      // unmeasured row (the pending threads rows) reads "unmeasured",
-      // never a promise verdict nobody earned.
-      const verdict = verdicts.length === 0
-        ? "unmeasured"
-        : verdicts.every((v) => !v.promise || v.holds)
-          ? "promise-holds"
-          : "promise-miss";
+      // The same rule the generator and the gate use (`contractVerdict`),
+      // keyed on the record's own schema version: under rho-numerics/1 an
+      // empty floors block reads "unmeasured" (the committed threads
+      // rows); under rho-numerics/2 it splits by measuredness — a
+      // measured row whose operation declares no promise floor reads
+      // "no-promise", everything else "unmeasured". The promise flags
+      // read from the record's own floors block, never the live catalog.
+      let verdict;
+      if (verdicts.length === 0) {
+        if (record.schema === "rho-numerics/1") {
+          verdict = "unmeasured";
+        } else {
+          const src = record.rows?.[id] ?? {};
+          const declaresPromise = (src.floors ?? []).some((f) => schemaFloors[f]?.promise);
+          verdict =
+            Object.keys(src.sizes ?? {}).length > 0 && !declaresPromise ? "no-promise" : "unmeasured";
+        }
+      } else {
+        verdict = verdicts.every((v) => !v.promise || v.holds) ? "promise-holds" : "promise-miss";
+      }
       assert.equal(
         row.verdict,
         verdict,
@@ -329,6 +346,14 @@ describe("numerics: the committed records are fresh and coherent", () => {
       gapDrift(record),
       [],
       "the stored gap filings re-derive from the record's own arm deltas — a hand-edited or stale mapping reds here",
+    );
+    // The mapping-index drift law: the stored gapToRows index equals the
+    // mapping the table's own filings generate — a hand-edited index is
+    // the same drift class, named by the same guard.
+    assert.deepEqual(
+      gapToRowsDrift(record),
+      [],
+      "the stored gapToRows index re-derives from the table's own filings — a hand-edited or stale index reds here",
     );
     // The exit law over the committed take: every promise miss filed.
     assert.deepEqual(
@@ -427,6 +452,63 @@ describe("numerics: the committed records are fresh and coherent", () => {
     }
   });
 
+  it("the param-bound cure's own record holds: the checked state shows the tax, the cured state lands at parity", () => {
+    // lab/results/taxes-cure3.json (lab/taxescure3-ab.mjs): the bounds
+    // pass's one-time loop prelude judged through its own lever
+    // (boundsPreludeOpt), on the scalar grid (features:[] both sides,
+    // the census's SIMD-off convention) where the prelude's delta
+    // isolates from the vectorizer's standing min-bound conjunct, and
+    // the simd grid where that conjunct carries the walk in both
+    // states. The readings are committed numbers taken under the
+    // harness's calibration law (the per-round calibration kernel's
+    // ratios ride the record; poisoned rounds never count), so this pin
+    // needs no load gate of its own. The bars: the checked state must
+    // still SHOW the tax (a lever that stopped refusing would read
+    // parity here — the pin reds on the lever's death), the cured state
+    // must land at parity with the length-bounded control, and the
+    // wasmtime bars carry the min-of-2 clocked protocol's headroom.
+    const record = JSON.parse(readFileSync(join(root, "lab/results/taxes-cure3.json"), "utf8"));
+    assert.equal(record.schema, "rho-taxes-ab/1", "the cure record carries the taxes schema");
+    const shape = record.shapes?.["param-bound"];
+    assert.ok(shape, "the cure record carries no param-bound shape");
+    assert.ok(shape.v8?.builds?.scalar && shape.v8?.builds?.simd, "the record carries both build grids");
+    const readTax = (engine, build, state) => {
+      const entry = shape[engine]?.builds?.[build]?.[state];
+      assert.ok(entry?.ratios?.tax !== undefined, `the ${engine}/${build}/${state} tax reading is missing`);
+      return entry.ratios.tax;
+    };
+    // The scalar grid: the bounds prelude's own judgment.
+    const scChecked = readTax("v8", "scalar", "checked");
+    const scCured = readTax("v8", "scalar", "cured");
+    assert.ok(
+      scChecked >= 1.5,
+      `the scalar checked state reads tax ${scChecked} — the pre-cure shape no longer shows the tax (the lever refuses nothing; re-take the record)`,
+    );
+    assert.ok(
+      scCured <= 1.1,
+      `the scalar cured state reads tax ${scCured} — the prelude cure regressed above parity with the length-bounded control`,
+    );
+    // The simd grid: the standing conjunct in both states (the shipped
+    // reading the reference pin holds beside this one).
+    for (const state of ["checked", "cured"]) {
+      const t = readTax("v8", "simd", state);
+      assert.ok(t <= 1.1, `the simd ${state} state reads tax ${t} — the shipped walk regressed above parity`);
+    }
+    // The wasmtime legs, when the record carries them (the harness's
+    // --skip-wasmtime convention): the same judgment with the clocked
+    // protocol's headroom (min-of-2 short spawns on a shared machine).
+    if (shape.wasmtime?.builds?.scalar) {
+      const wtChecked = readTax("wasmtime", "scalar", "checked");
+      const wtCured = readTax("wasmtime", "scalar", "cured");
+      assert.ok(wtChecked >= 1.4, `the wasmtime scalar checked state reads tax ${wtChecked} — the pre-cure shape lost its tax`);
+      assert.ok(wtCured <= 1.2, `the wasmtime scalar cured state reads tax ${wtCured} — the cure regressed above parity`);
+      for (const state of ["checked", "cured"]) {
+        const t = readTax("wasmtime", "simd", state);
+        assert.ok(t <= 1.2, `the wasmtime simd ${state} state reads tax ${t} — the shipped walk regressed above parity`);
+      }
+    }
+  });
+
   it("the boundary record carries the copy and view directions, in and out, at a large size", () => {
     const record = JSON.parse(readFileSync(boundaryPath, "utf8"));
     const sizes = record.boundary?.sizes ?? {};
@@ -519,6 +601,41 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
       assert.equal(run.status, 1, `the gate reds on the hand-edited filing:\n${run.stdout}\n${run.stderr}`);
       assert.match(run.stderr, /disagrees with the filing the arm deltas name/, "the gate's failure names the filing-drift law");
       assert.match(run.stderr, new RegExp(MISSED_ROW.replace(/[/.]/g, "\\$&")), "the gate's failure names the row");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a hand-edited gapToRows index reds the drift guard (pin: the mapping index is generated from the filings, never edited)", { timeout: 120_000 }, async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+    const { spawnSync } = await import("node:child_process");
+    const { tmpdir } = await import("node:os");
+    const record = JSON.parse(readFileSync(CENSUS, "utf8"));
+    // The committed index re-derives from the table's own filings.
+    assert.deepEqual(gapToRowsDrift(record), [], "the committed index re-derives from the filings");
+    // The plant, in a scratch copy: hand-widen one class with an entry
+    // the filings do not carry, and drop another class entirely — both
+    // edits leave the filings (and the deltas behind them) untouched,
+    // so ONLY the index check can catch them.
+    const planted = record.contract.gapToRows["wrapper-chain"].slice();
+    assert.ok(!planted.includes("kernels/gemm.matmulIntoF64-f64:acceleration:v8:m=64,k=64,n=64"), "the plant entry is genuinely absent from the committed index");
+    planted.push("kernels/gemm.matmulIntoF64-f64:acceleration:v8:m=64,k=64,n=64");
+    record.contract.gapToRows["wrapper-chain"] = planted;
+    const dropped = record.contract.gapToRows["field-path-access"];
+    delete record.contract.gapToRows["field-path-access"];
+    const drift = gapToRowsDrift(record);
+    assert.equal(drift.length, 2, "the two hand edits are the two drift failures");
+    assert.match(drift[0] + drift[1], /wrapper-chain/, "the drift names the widened class");
+    assert.match(drift[0] + drift[1], /field-path-access/, "the drift names the dropped class");
+    assert.match(drift[0] + drift[1], /generated from the measurements, never hand-edited/, "the drift names the law");
+    const dir = mkdtempSync(join(tmpdir(), "gapmap-pin-"));
+    try {
+      const fixture = join(dir, "handindexed-census.json");
+      writeFileSync(fixture, JSON.stringify(record));
+      // The gate's judge mode reds on the planted index.
+      const run = spawnSync(process.execPath, [GATE, "--record", fixture], { cwd: root, encoding: "utf8", timeout: 90_000 });
+      assert.equal(run.status, 1, `the gate reds on the hand-edited index:\n${run.stdout}\n${run.stderr}`);
+      assert.match(run.stderr, /disagrees with the mapping the table's own filings generate/, "the gate's failure names the mapping-drift law");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -962,7 +1079,7 @@ describe("numerics: the harness's own smoke (the pipeline end to end on a two-ro
       const smokePath = join(outDir, "numerics-census.json");
       assert.ok(existsSync(smokePath), "the smoke record was written");
       const smoke = JSON.parse(readFileSync(smokePath, "utf8"));
-      assert.equal(smoke.schema, "rho-numerics/1", "the smoke record carries the schema");
+      assert.equal(smoke.schema, "rho-numerics/2", "the smoke record carries the schema fresh takes stamp");
       assert.ok(smoke.baselines?.jsEngine?.version, "the smoke record names the JS engine");
       assert.ok(smoke.laws?.timing && smoke.laws?.ratioForm && smoke.laws?.exactness, "the smoke record carries the three laws");
       assert.ok(

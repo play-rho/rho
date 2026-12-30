@@ -3230,6 +3230,69 @@
     ]
    },
    "note": "the vectorizer-refusal cure's A/B (the census's largest gap class): the Slice-carried kernel shapes the walk refused through the check group — the guard-chain admission and the view phases' distance law landed, the census rows' cure riding the compiler instead of hand-spelled arms — the speed build (widened) against the features=[] build (the scalar twin), same source both sides; the landing run's per-round calibrations read healthy (cal_max 1.03-1.07, load 1m 3.8-4.9 under the bar) so the V8 min-of-rounds ratios are claims: the three-view f64 map 0.67 (kernel-only 0.59), the width-4 i32 map 0.37 (kernel 0.28), the offset view axpy 0.70 (kernel 0.63), the tail-heavy 257 map 0.60, the two-view reduce 0.95 (the lane-exact extract chain's honest modest gain); the aliased overlapping-window pair reads 1.13 — the alignment conjunct plus window overhead eats the widening where every window's loads depend on the previous windows' stores, the honest negative the record names (the shape is rare — the checker freezes one root view per binding — and the tail stays exact); wasmtime spawn-inclusive floors ride beside (0.43-0.99)"
+  },
+  {
+   "record": "hostboundary-2026-12-31.json",
+   "kind": "absolute",
+   "harness": "lab/hostboundary-probe.mjs",
+   "engines": "rho on V8 (the generated --web glue in-process: a plain host Float32Array crossing the default way beside a live view crossing the window path — the [web.views] table key's transfer; each probe module built through the CLI)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/hostboundary-probe.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/hostboundary-2026-12-31.json",
+    "headlines": [
+     "sizes.n=1048576.ratios.crossing.copyOverWindow",
+     "sizes.n=1048576.ratios.in.copyOverWindowCall",
+     "sizes.n=1048576.ratios.out.copyOverView",
+     "sizes.n=4096.ratios.crossing.copyOverWindow"
+    ]
+   },
+   "note": "the host-boundary copy-vs-view record at the consumer surface (the census gap law's own rows, beside the raw-ABI numerics-boundary.json): the one-cell crossing pair isolates the boundary's own cost — at one million cells the plain-host-array crossing pays 44.2x what a live view pays (the copy-in allocation and bulk set the window path does not carry); the memory-bound kernel reads 1.13x in and 1.57x out at the same size (the walk dominates the in direction, the 4 MiB copy-out does not); the 4096-cell shapes read near parity (1.45x crossing, 1.21x in, 0.98x out — the out view's reads and release ride inside its timing, the copy arm's ride outside, the record's method note spells the asymmetry). Only the within-record ratios are claims; taken on a shared machine (load ~8 on 12 cores) as calibrated interleaved min-of-rounds with no poisoned rounds, the quiet re-take precedes quoting absolutes"
+  },
+  {
+   "record": "oir-parity-2026-12-31-fullmatrix.json",
+   "kind": "dated-copy",
+   "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-30-retake.json --record lab/results/oir-parity-2026-12-31-fullmatrix.json (the differential gate's own run, under the memory-bounded runner 4096/8192, peak 827.8MiB process / 851.5MiB tree, 107.1s on a loaded machine)",
+   "engines": "the whole-corpus leg over the full axis matrix — 546 program-level corpus entries (every base program at speed, size and none) x SIMD on/off = 1092 comparisons, V8's in-process leg (stdout/stderr/exit/trap/__rho_live_objects) and the wasmtime reference leg where the row carries a face (extern-clock's host-clock rows excluded by the standing classification)",
+   "reason": "the diffgate lane's whole-matrix sweep on today's tree — RED and kept honest: 137 none-level-bytes divergences diagnosed to the FACE seam, not a compiler seam (lab/results/oir-nonebytes-sourcedelta-2026-12-31.json names the owner, the attribution and the repro: the face's hash column was re-derived on the pathnorm lane's tree 4bd94d4b6, which predates three value-preserving source re-spell waves master absorbed — the interweave-era kernels bytes/cmath swizzle cure, the std dogfood re-spells, dogfood2's ndarray/tensors; the two-compiler attribution over all 137 red rows answers source-moved 137 / compiler-moved 0, and the five-case reverse matrix reproduces the recorded hashes under today's compiler over the old sources)",
+   "note": "RED: 879 parity ok, 28 failed-as-recorded (pre-failure stdout agrees), 24 simd-refused-as-recorded, 24 unbindable-as-recorded, 0 compile errors, 0 census reds, 0 baseline misses, 137 divergences (all none-level-bytes, all @none rows); 272 green rows carry the moved hashes as bytes_moved information; every behavior observable equals the recorded face on all 1092 comparisons (zero behavior drift); the compile-time margin leg skipped by its own law (loadavg 4.95 against the quiet bar; the recorded legacy walls absent at this baseline — no margin stated); the cure is the face's one-command hash-column re-derivation on the current tree (tools/oir-parity-hashmigrate.mjs) and belongs to the gate's owners — until it lands no fresh sweep reads green; the harness test gains two coverage pins (the corpus's level-completeness, the whole-corpus baseline tracking), both green"
+  },
+  {
+   "record": "taxes-cure3.json",
+   "kind": "ab-eras",
+   "harness": "lab/taxescure3-ab.mjs",
+   "engines": "rho on V8 (in-process; the whole build x state x arm grid interleaved in one process, min-of-11 calibrated rounds) and wasmtime 40 (the clocked protocol, the same grid rotated across spawns, min-of-2)",
+   "reason": "the parameter-bound tax's cure judged: the bounds pass's one-time loop prelude (oir/bounds.ts route B, lever boundsPreludeOpt) — the checked state (prelude off, the per-element checks stay) against the shipped state in one load window, on two grids: the scalar grid (features:[] both sides, the census's SIMD-off convention) where the prelude's own delta isolates from the vectorizer, and the simd grid where the vectorizer's standing per-receiver min-bound conjunct (vec.ts) carries the walk in both states (the reference record's own reading re-taken); the arms are the param-bounded walk, the hoisted-length control and the unchecked hatch",
+   "note": "the scalar tax reads 2.2809 V8 / 2.001 wasmtime checked and 1.0278 / 0.9892 cured — the prelude-cured param loop lands at parity with the length-bounded control on both engines (the param arm itself 9.92 -> 3.56 ms V8, 26.7 -> 7.9 ms wasmtime); the simd grid reads parity in both states (0.99-1.00 V8, 0.97-1.08 wasmtime), the standing conjunct the numerics pin already holds; the checksums are byte-identical across every build, state, arm and engine and equal the reference record's own param-bound lines; the unchecked hatch spelling reads above the renamed loop on the scalar build (5.2 V8 / 10.0 wasmtime) — the hatch is the explicit author-invariant spelling, not a floor the renamed shape must reach"
+  },
+  {
+   "record": "taxes-cure1-2026-12-31.json",
+   "kind": "ab-eras",
+   "harness": "lab/taxes-ab.mjs",
+   "engines": "rho on V8 (interleaved min-of-rounds in one process, per-round calibration) and wasmtime 52.0.1 (the clocked-spawn protocol), every switch state's every arm in one load window, one checksum integer per shape per leg across every state and engine, live objects 0 at exit",
+   "reason": "the field-path cure's re-take on today's tree (2026-12-31, load 4.21 at start, every round's calibration healthy 0.886-1.005): the loop-preheader field-path binder (lower/fieldbind.ts) judged on the tree that carries the structured-SSA substrate and the moved vectorizer — the dated proof the numerics census's six field-path-access rows asked the cure lanes for",
+   "note": "read-write 25.24x -> 0.97x (V8) and 52.39x -> 1.03x (wasmtime); read-only 3.07x -> 1.01x and 6.09x -> 1.02x; the cure1 state (binder on, trait leaf off) alone reads 0.97x/1.02x and 0.98x/1.04x — the lowering cure carries the shapes by itself. Every arm's checksum integer is byte-identical across the predecessor takes and this one, both engines: the V8 legs answer ck=73652246675456 (read-write, trait-call, param-bound) and ck=1201668096 (read-only); the wasmtime legs at their 400-rep count answer ck=74196633780224 and ck=1201668096. The canonical taxes-cure1.json stays at the 2026-12-29 take (the originals are never overwritten); this file is the dated proof beside it. The census mapping this closes: the six rows the census files under field-path-access carry the classifier's mechanical ndarray predicate (lab/numerics/gapfile.mjs — the SIMD-off twin over the plain twin above 1.1 on an ndarray row), and the cure commit (1f8d315a6) predates every take that produced the committed census, so the filed class was never an uncured tax; the rows' remaining parity deltas ride the wrapper-chain class (lab/results/numerics-census-fieldpath-six-2026-12-31.json re-takes the six rows)"
+  },
+  {
+   "record": "taxes-cure2-2026-12-31.json",
+   "kind": "ab-eras",
+   "harness": "lab/taxes-ab.mjs",
+   "engines": "rho on V8 (interleaved min-of-rounds in one process, per-round calibration) and wasmtime 52.0.1 (the clocked-spawn protocol), every switch state's every arm in one load window, one checksum integer per shape per leg across every state and engine, live objects 0 at exit",
+   "reason": "the mono-trait-call cure's re-take on the lane tree (2026-12-31, the same healthy window as taxes-cure1-2026-12-31.json): the monomorphized trait leaf's flat inline with borrowed array arguments (inline.ts) still holds parity with the direct spelling on the moved pipeline",
+   "note": "the trait shape reads 24.54x (baseline, leaf off) -> 1.03x (cured) on V8 and 78.84x -> 1.00x on wasmtime — the inline holds on wasmtime 52.0.1 too, inside the scalar-fallback band the numerics pin's 1.8 bar names. The parameter-bound row rides the states unchanged (its cure is the bounds pass's prelude, no switch): 1.03x -> 1.01x V8, 1.02x -> 1.01x wasmtime. The canonical taxes-cure2.json stays at the 2026-12-29 take"
+  },
+  {
+   "record": "numerics-census-fieldpath-six-2026-12-31.json",
+   "kind": "absolute",
+   "harness": "node lab/numerics/numerics-run.mjs --records census --only <the six ndarray row ids> --skip-rust --skip-consumers --skip-boundary (the harness's --only subset, its exit law green: 0 unfiled findings, every wall a positive finite number)",
+   "engines": "rho on V8 (the library call, its features=[] twin, the in-driver plain twin and the JS TypedArray twin on the same interleaved calibrated rounds; 3 healthy rounds per row, calibrations 0.873-1.051)",
+   "reason": "the six census rows the gap catalog files under field-path-access, re-taken in one healthy window (load 4.51 at start) on the cured tree — the evidence take the field-path lane's closing note cites; it does not supersede the census, whose committed readings stand",
+   "note": "five of the six rows HOLD the parity floor outright on the fresh take (add-f32 0.81x, mulScalarInto-f32 0.78x, addBroadcast-f32 0.65x, addBroadcastInto-f32 0.43x, sum-f64 0.72x — the committed census read them 1.52x-21.2x in the 124.87-load landing window), and the sixth (array.from-f32, the construction copy) reads 1.17x against the 1.1 bar with wrapper-chain + field-path-access filed — its delta the wrapper's own shape-guard machinery, the wrapper-chain class's row to cure. The field-path class's measured multiple is the reference record's, and the dated cure records read it at parity"
   }
  ]
 }

@@ -2118,14 +2118,101 @@ describe("checker: int-literals module — radix spellings and the narrow domain
     // 127 - (-128) = 255, 65535 % 100 = 35, the u32 domain's bottom holds.
     await runLawMain(src, 290);
   });
+
+  it("the unsigned domain's top reads from hex exactly as from decimal, and rides to the run", async () => {
+    // u64's top in hex and in decimal name the same value: the radix law
+    // range-checks identically at the widest domain too, and the accepted
+    // literal carries its exact value into the run (no bit-pattern window,
+    // no wrap window).
+    const src = `
+      fn main() -> i32 {
+        let h: u64 = 0xFFFFFFFFFFFFFFFF;
+        let d: u64 = 18446744073709551615u64;
+        if h == d { return 0; }
+        return -1;
+      }
+    `;
+    const res = check(src);
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+    await runLawMain(src, 0);
+  });
+
+  it("a negative literal under an unsigned domain refuses, the folded minus riding the message", () => {
+    // The leading '-' folds into the literal before the range law runs, so
+    // the refusal quotes the whole spelling ('-1u64') with the unsigned
+    // domain's own range text — there is no negative u64 for it to become.
+    expectCheckerError(
+      "fn main() -> i32 { let a: u64 = -1u64; return 0; }",
+      "integer literal -1u64 is out of range for u64 (0..18446744073709551615)",
+    );
+    expectCheckerError(
+      "fn main() -> i32 { let a: u32 = -1u32; return 0; }",
+      "integer literal -1u32 is out of range for u32 (0..4294967295)",
+    );
+  });
+
+  it("the folded minus reaches the narrow radix minimum: -0x80i8 runs, 0x80i8 refuses", async () => {
+    // i8's minimum spelled through hex and the folded '-': the acceptance
+    // carries the exact value -128 (the decimal twin -128i8 is the domain's
+    // own row above), and the same digits without the sign sit one past the
+    // domain and refuse naming the hex spelling.
+    const src = "fn main() -> i32 { let a: i8 = -0x80i8; return a as i32 + 128; }";
+    const ok = check(src);
+    assert.equal(ok.ok, true, JSON.stringify(ok.diagnostics));
+    await runLawMain(src, 0);
+    expectCheckerError(
+      "fn main() -> i32 { let a: i8 = 0x80i8; return 0; }",
+      "integer literal 0x80i8 is out of range for i8 (-128..127)",
+    );
+  });
+
+  it("one past i64's minimum through the folded minus refuses with the domain's full text", () => {
+    // The signed minimum's twin edge: -9223372036854775808i64 is the domain
+    // (pinned above), so its refusal boundary sits at ...809 — the folded
+    // minus does not widen the domain, and the message quotes the whole
+    // spelling with i64's exact range text.
+    expectCheckerError(
+      "fn main() -> i64 { let a = -9223372036854775809i64; return a; }",
+      "integer literal -9223372036854775809i64 is out of range for i64 (-9223372036854775808..9223372036854775807)",
+      "E0207",
+    );
+  });
+
+  it("a cast chain truncates through every narrowing hop, and the run holds the exact value", async () => {
+    // The scalar cast table chains: each `as` narrows on its own — 300 rides
+    // i64 whole, i16 whole, then byte truncates to 300 mod 256 = 44. No hop
+    // saturates; only a float->int hop does.
+    const src = "fn main() -> i32 { let b = 300 as i64 as i16 as byte; return b as i32; }";
+    const res = check(src);
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+    await runLawMain(src, 44);
+  });
+
+  it("char's cast rows: byte is char's bridge, and the wider hops refuse", async () => {
+    // The cast law's char row: byte <-> char is the sanctioned crossing
+    // (byte holds one Latin-1 code unit), while char to a wider integer has
+    // no row — the refusal names the bridge.
+    const src = `
+      fn main() -> i32 {
+        let c: char = 65byte as char;
+        let back: byte = 'A' as byte;
+        if c == 'A' && back == 65byte { return 0; }
+        return -1;
+      }
+    `;
+    const res = check(src);
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+    await runLawMain(src, 0);
+    expectCheckerError("fn main() -> i32 { let c = 'A' as u32; return 0; }", "cannot cast 'char' to 'u32'");
+  });
 });
 
 describe("checker: const-fold module — the constant initializer fold and the NaN operand law", () => {
   // The fold (checker/const-fold.ts) evaluates a constant initializer once:
   // the arithmetic and bitwise operators, the leading '-', and the numeric
   // `as` cast over constants of scalar type, nested to any depth. What it
-  // folds composes with the constprop law (src/oir/mirconstprop.ts's float
-  // table, the one constprop): floats
+  // folds composes with the constprop law (the substrate fold's float
+  // table, src/oir/fold.ts — the one constprop): floats
   // fold only when every operand and the result are finite — an operation
   // that would answer NaN or +-Infinity keeps the instruction, and a
   // NaN/Infinity constant operand is never folded through.

@@ -137,6 +137,33 @@ describe("consts: grammar and refusals, exactly worded", () => {
     );
   });
 
+  it("the initializer is required: a bare annotation refuses at the grammar", () => {
+    // A constant IS its initializer — there is no deferred form at the top
+    // level, so `const X: i32;` never parses: the '=' and a value are
+    // demanded right there.
+    expectDiag(
+      "const X: i32;\nfn main() -> i32 { 0 }\n",
+      "expected '=' and a literal initializer, found ';'",
+      "E0100",
+    );
+  });
+
+  it("a constant reads only the constants declared before it, exactly like a binding", () => {
+    // The constant expression over constants resolves names in declaration
+    // order: a forward reference to a later constant is an undefined name
+    // (E0207), while the same two constants in the reverse order compile —
+    // the fold reads B's initializer once and inlines it into A's.
+    expectDiag(
+      "const A: i32 = B;\nconst B: i32 = 1;\nfn main() -> i32 { A }\n",
+      "undefined variable 'B'",
+      "E0207",
+    );
+    const ordered = check("const B: i32 = 1;\nconst A: i32 = B;\nfn main() -> i32 { A }\n");
+    assert.equal(ordered.ok, true, JSON.stringify(ordered.diagnostics));
+    const run = compile("const B: i32 = 1;\nconst A: i32 = B;\nfn main() -> i32 { A }\n");
+    assert.equal(run.ok, true, JSON.stringify(run.diagnostics));
+  });
+
   it("a non-literal, non-constant-expression initializer is E0209, naming the law", () => {
     expectDiag(
       "fn one() -> i32 { 1 }\nconst X: i32 = one();\nfn main() -> i32 { 0 }\n",

@@ -1244,3 +1244,218 @@ describe("web glue: a JS callback driving a rho sort (the extern direction)", ()
     });
   });
 });
+
+describe("web glue: the window path ([web.views] table keys transfer live views)", () => {
+  // The kernels the window law needs: an in-place kernel that RETURNS its
+  // parameter (the region survives the call and comes back as the result
+  // view — the steady-state loop), a consuming kernel (the parameter's
+  // region dies with the call), and a two-parameter kernel (the same view
+  // at two configured positions).
+  const SOURCE = [
+    "pub fn make(n: i32) -> Array[i32] {",
+    "  let mut a: Array[i32] = Array.new();",
+    "  let mut i = 0;",
+    "  while i < n {",
+    "    a.push(i + 1);",
+    "    i += 1;",
+    "  }",
+    "  a",
+    "}",
+    "pub fn dblInPlace(mut xs: Array[i32]) -> Array[i32] {",
+    "  let n = xs.len();",
+    "  let mut i = 0;",
+    "  while i < n {",
+    "    xs.set(i, xs.get(i) * 2);",
+    "    i += 1;",
+    "  }",
+    "  xs",
+    "}",
+    "pub fn consume(xs: Array[i32]) -> i32 {",
+    "  let mut t = 0;",
+    "  let mut i = 0;",
+    "  while i < xs.len() {",
+    "    t += xs.get(i);",
+    "    i += 1;",
+    "  }",
+    "  t",
+    "}",
+    "pub fn pairSum(a: Array[i32], b: Array[i32]) -> Array[i32] {",
+    "  let n = a.len();",
+    "  let mut out: Array[i32] = Array.new();",
+    "  let mut i = 0;",
+    "  while i < n {",
+    "    out.push(a.get(i) + b.get(i));",
+    "    i += 1;",
+    "  }",
+    "  out",
+    "}",
+    "pub fn takeBytes(bs: Bytes) -> i32 { bs.len() }",
+    "pub fn byteSum(xs: Array[byte]) -> i32 {",
+    "  let mut t = 0;",
+    "  let mut i = 0;",
+    "  while i < xs.len() {",
+    "    t += xs.get(i) as i32;",
+    "    i += 1;",
+    "  }",
+    "  t",
+    "}",
+    "pub fn makeBytes() -> Bytes {",
+    "  let mut b = Bytes.new();",
+    "  b.push(1 as byte);",
+    "  b.push(2 as byte);",
+    "  b.push(3 as byte);",
+    "  b",
+    "}",
+    "fn main() -> i32 { 0 }",
+    "",
+  ].join("\n");
+
+  // The table form names the window positions explicitly; `ramp`'s blanket
+  // `true` is the contrast row (its parameters keep the copy law).
+  const TOML = [
+    "[package]",
+    'name = "windows"',
+    'version = "0.1.0"',
+    "",
+    "[web.views]",
+    "make = true",
+    "dblInPlace = { arg0 = true, result = true }",
+    "consume = { arg0 = true }",
+    "pairSum = { arg0 = true, arg1 = true, result = true }",
+    "takeBytes = { arg0 = true }",
+    "byteSum = { arg0 = true }",
+    "makeBytes = true",
+    "",
+  ].join("\n");
+
+  it("a window transfers: the in-place kernel reads the module-side region with no copy, and the region comes back as the result view", async () => {
+    await inScratch(async (dir) => {
+      buildWebProject(dir, TOML, SOURCE);
+      const m = await loadProjectGlue(dir);
+      // The window is born a view: make's result view over module memory.
+      const v0 = m.make(3); // [1, 2, 3]
+      assert.ok(v0 instanceof Int32Array);
+      // The steady-state round: the view passes as the window (no copy in),
+      // the kernel doubles it in place, and the same region comes back as
+      // the answer's view. Live objects hold at one across rounds — no
+      // allocation rides the loop, which is the zero-copy proof.
+      let v = v0;
+      for (let round = 0; round < 3; round++) {
+        const next = m.dblInPlace(v);
+        assert.ok(next instanceof Int32Array, "the answer is a view again");
+        assert.equal(m.liveObjects(), 1, "one region alive across the loop");
+        v = next;
+      }
+      assert.deepEqual([...v], [8, 16, 24], "1,2,3 doubled three times");
+      m.release(v);
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+
+  it("the transferred wrapper dies as a view: release on it refuses by name, the values ride the new wrapper", async () => {
+    await inScratch(async (dir) => {
+      buildWebProject(dir, TOML, SOURCE);
+      const m = await loadProjectGlue(dir);
+      const v0 = m.make(2); // [1, 2]
+      const v1 = m.dblInPlace(v0); // [2, 4] — v0 transferred here
+      assert.deepEqual([...v1], [2, 4]);
+      assert.throws(
+        () => m.release(v0),
+        /a live view this module handed out — a copy, or one already released, is refused/,
+        "the transferred wrapper is out of the registry: the second release refuses",
+      );
+      assert.equal(m.release(v1), undefined);
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+
+  it("a consuming kernel makes the window a one-call window: the region dies with the call, the registry answers the refusal", async () => {
+    await inScratch(async (dir) => {
+      buildWebProject(dir, TOML, SOURCE);
+      const m = await loadProjectGlue(dir);
+      const v = m.make(3); // [1, 2, 3]
+      assert.equal(m.consume(v), 6, "the kernel read the window's bytes");
+      assert.equal(m.liveObjects(), 0, "the consumed parameter is gone — no leak");
+      assert.throws(
+        () => m.release(v),
+        /a live view this module handed out — a copy, or one already released, is refused/,
+        "the consumed window is out of the registry",
+      );
+    });
+  });
+
+  it("the same view at two configured positions transfers at the first and copies at the second", async () => {
+    await inScratch(async (dir) => {
+      buildWebProject(dir, TOML, SOURCE);
+      const m = await loadProjectGlue(dir);
+      const v = m.make(2); // [1, 2]
+      const out = m.pairSum(v, v); // elementwise a+b — [2, 4]
+      assert.deepEqual([...out], [2, 4], "both positions read the same bytes");
+      // arg0 transferred (the region died with the call — pairSum's result
+      // is a fresh array), arg1 copied in before it: no leak, no double
+      // release, and the old wrapper is out of the registry either way.
+      assert.equal(m.liveObjects(), 1, "only the result's region stays alive");
+      assert.throws(() => m.release(v), /a live view this module handed out/);
+      m.release(out);
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+
+  it("a kind-mismatched view copies: a Bytes view at an Array[byte] window parameter leaves the view alive", async () => {
+    await inScratch(async (dir) => {
+      buildWebProject(dir, TOML, SOURCE);
+      const m = await loadProjectGlue(dir);
+      // A Bytes-kind view (byteSum's parameter is Array[byte]): the kinds
+      // differ, so the argument takes the one-copy-in default and the view
+      // SURVIVES the call — release still answers for it.
+      const b = m.makeBytes(); // a Bytes-kind view over module memory
+      assert.ok(b instanceof Uint8Array);
+      assert.equal(m.byteSum(b), 6, "the copy carried the bytes");
+      assert.equal(m.liveObjects(), 1, "the view survived; the copy died with the call");
+      m.release(b);
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+
+  it("a foreign instance's view and a plain host array keep the copy law at a window parameter", async () => {
+    await inScratch(async (dir) => {
+      buildWebProject(dir, TOML, SOURCE);
+      const bytes = readFileSync(join(dir, "out.wasm"));
+      const glue = await import(pathToFileURL(join(dir, "out.js")));
+      const a = await glue.loadOut(bytes);
+      const b = await glue.loadOut(bytes);
+      // A plain host array at a window parameter: copied in, the host's
+      // array untouched, nothing registered — the default law unchanged.
+      const host = new Int32Array([5, 6, 7]);
+      assert.equal(a.consume(host), 18);
+      assert.deepEqual([...host], [5, 6, 7], "the host array is untouched");
+      assert.equal(a.liveObjects(), 0);
+      // Instance B's view passed to instance A: A's registry does not hold
+      // it, so the argument copies — B's view survives A's call whole.
+      const bv = b.make(3);
+      assert.equal(a.consume(bv), 6);
+      assert.equal(b.liveObjects(), 1, "B's view is untouched by A's call");
+      b.release(bv);
+      assert.equal(b.liveObjects(), 0);
+    });
+  });
+
+  it("the blanket true form keeps the copy law at parameters: a live view passed to a true-configured export copies", async () => {
+    await inScratch(async (dir) => {
+      const toml = TOML.replace(
+        "dblInPlace = { arg0 = true, result = true }",
+        "dblInPlace = true",
+      );
+      buildWebProject(dir, toml, SOURCE);
+      const m = await loadProjectGlue(dir);
+      const v = m.make(2); // [1, 2]
+      const out = m.dblInPlace(v);
+      assert.deepEqual([...out], [2, 4], "the kernel doubled a COPY");
+      assert.equal(m.liveObjects(), 2, "the copy's region AND the view's region both alive");
+      assert.deepEqual([...v], [1, 2], "the view's own region untouched");
+      m.release(v);
+      m.release(out);
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+});

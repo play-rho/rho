@@ -4,17 +4,18 @@
  * (spec/internals/optimization-ir.md, decision 4, step 7). This module is
  * the pass's LEGALITY half moved onto the declared analyses; the op
  * vocabulary and the emission shapes it spells are the shared vectorizer
- * law it reads from `./mirvec.js` (the lane tables, the flavor/carrier
- * classifiers, the budgets, the window-call spellings), so the proof and
- * the emission map body ops onto exactly the same lane surface and refuse
- * with exactly the same reason texts.
+ * law it reads from `./veclanes.js` (the lane tables, the flavor/carrier
+ * classifiers, the budgets, the window-call spellings), so every body op
+ * maps onto exactly the same lane surface and every refusal names exactly
+ * the same reason text.
  *
  * THE SHAPE OF THE PASS. Per function: `lowerToOir` converts the body; a
- * function the conversion bails on takes the MIR vectorizer's own
- * per-function treatment (`mirvec.ts`) — the all-or-nothing law, exactly one
- * vectorizer per function, the same split the oir-constprop step spelled.
- * On the form, every `while` became a loop of the tree (no function
- * declines for a loop), and each loop is judged by the substrate queries:
+ * function whose conversion bails KEEPS ITS ORIGINAL BODY and the pass
+ * declines it — the bail reason is counted in the returned census, and no
+ * second vectorizer exists (the fallback retirement: the substrate is the
+ * only optimizer). On the form, every `while` became a loop of the tree
+ * (no function declines for a loop), and each loop is judged by the
+ * substrate queries:
  *
  * - THE COUNTING LAW comes from the loop tree, not from a cond spelling:
  *   the loop's condition names one carried value (a header block
@@ -87,8 +88,8 @@
  *   iterations but the counter's step and — under the reduction
  *   widening — the one accumulator (a header argument whose latch
  *   hand-off is one REDUCIBLE binop of itself and the iteration's image
- *   root; the exact-order chain the legacy pass spells, lane extracts
- *   chained onto the accumulator in the scalar order). A `switch` in the
+ *   root; the exact-order chain the pre-rewrite pass spelled, lane
+ *   extracts chained onto the accumulator in the scalar order). A `switch` in the
  *   body whose condition is the counter's affine form is the fixed-array
  *   frame-slot dispatch shape; the walk recognizes it whole (the
  *   frame-slot windows: member reads assembled into one v128, the lane
@@ -111,15 +112,14 @@
  * spliced before the original loop, which moves whole into the tail
  * slot.
  *
- * THE REMARKS ride the legacy report (`VectorizeRemark`): every
+ * THE REMARKS ride the on-request report (`VectorizeRemark`): every
  * candidate loop's decision lands there, vectorized loops with
- * width/family/shape, refused loops with the reason — and the reason
- * texts are the legacy texts wherever the same law refuses, so one
- * record reads both engines. A loop's first refusal is its record; the
- * pass never double-reports one loop. The recognition walk names every
- * refusal it takes; the one refusal outside it is the rewrite's own
- * defensive bail (`emission bail` — unreachable while the walk's plan
- * invariants hold, recorded honestly should it ever fire).
+ * width/family/shape, refused loops with the reason. A loop's first
+ * refusal is its record; the pass never double-reports one loop. The
+ * recognition walk names every refusal it takes; the one refusal outside
+ * it is the rewrite's own defensive bail (`emission bail` — unreachable
+ * while the walk's plan invariants hold, recorded honestly should it ever
+ * fire).
  *
  * THE CHECKED-SLICE GUARD CHAIN (the record's former staged gap, cured
  * at the walk): the LEGALIZED loop spelling over slice views keeps each
@@ -158,7 +158,6 @@ import {
   loopSpan,
   newTempLocal,
   REDUCIBLE,
-  rewriteFunc,
   scalarWasmOf,
   MAX_BODY,
   MAX_VECTORIZES_PER_FUNC,
@@ -167,7 +166,7 @@ import {
   type Flavor,
   type LaneFam,
   type VectorizeRemark,
-} from "./mirvec.js";
+} from "./veclanes.js";
 
 /* ------------------------------------------------------------------ */
 /* The plan                                                            */
@@ -510,23 +509,24 @@ function reachableDefs(roots: OirValue[], into: Set<OirInstr>): void {
 
 /** The vectorizer step's conversion split (the census's entry shape, the
  * other substrate passes' own): the functions whose judgment ran on the
- * form, the ones that bailed to the MIR walk, and every distinct bail
+ * form, the ones whose conversion declined, and every distinct bail
  * reason with its count — the census law: every reason names itself. */
 export interface OirVecCensus {
   /** Functions whose judgment ran on the OIR form. */
   oirFuncs: number;
-  /** Functions whose conversion bailed (they took the MIR walk). */
+  /** Functions whose conversion declined (the original body kept whole). */
   bailedFuncs: number;
   /** The per-reason bail tally (reason code -> function count). */
   bailReasons: Record<string, number>;
 }
 
 /**
- * Vectorize every module function on the substrate. A function the
- * conversion bails on takes the legacy vectorizer's own walk (the
- * all-or-nothing law; exactly one vectorizer per function). The caller
- * gates on the SIMD tier (an off-tier build is untouched, byte for
- * byte). The returned split is the census's entry for this step.
+ * Vectorize every module function on the substrate. A function whose
+ * conversion declines keeps its original body untouched — the pass
+ * skips it and the census names the reason; there is no second
+ * vectorizer (the fallback retirement). The caller gates on the SIMD
+ * tier (an off-tier build is untouched, byte for byte). The returned
+ * split is the census's entry for this step.
  */
 export function vectorizeOnOir(module: IrModule, report?: VectorizeRemark[]): OirVecCensus {
   const census: OirVecCensus = { oirFuncs: 0, bailedFuncs: 0, bailReasons: {} };
@@ -537,8 +537,9 @@ export function vectorizeOnOir(module: IrModule, report?: VectorizeRemark[]): Oi
       oir = lowerToOir(fn);
     } catch (err) {
       if (!(err instanceof OirBail)) throw err; // a real bug is never a bail
+      // The decline law: keep the original body whole and count the
+      // reason — never a half-converted shape, never a second walk.
       census.bailReasons[err.reason] = (census.bailReasons[err.reason] ?? 0) + 1;
-      rewriteFunc(fn, fn.name, report);
       census.bailedFuncs++;
       continue;
     }
@@ -597,12 +598,13 @@ function vectorizeFuncOnOir(fn: IrFunc, oir: OirFunc, report: VectorizeRemark[] 
   const sites: MirWhileSite[] = [];
   mirWhileSites(fn.body, fn.body, sites);
   // The tree's loops are in block-creation order, which is the same
-  // pre-order the MIR walk visits the `while` nodes in (the construction
-  // creates a loop's blocks at the visit). A defensive count check keeps
-  // the zip honest; on a mismatch (unreachable) the function falls back
-  // to the legacy walk rather than mis-splicing.
+  // pre-order the construction visits the `while` nodes in (it creates a
+  // loop's blocks at the visit). A defensive count check keeps the zip
+  // honest; on a mismatch (unreachable while the two orders agree) the
+  // function's body stays untouched rather than mis-spliced — the loop
+  // walk below would read past the sites list, so the early return is
+  // the safe direction.
   if (sites.length !== tree.loops.length) {
-    rewriteFunc(fn, fn.name, report);
     return;
   }
   const plans: OirVecPlan[] = [];
@@ -2094,7 +2096,12 @@ function recognize(
     const constValueOf = (b: SiteBase): number | undefined => (b.kind === "const" ? b.value : b.kind === "exact" ? 0 : undefined);
     const pairs: { w: SiteBase; r: SiteBase }[] = [];
     const seen = new Set<string>();
-    const consider = (w: SiteBase, r: SiteBase, wRecv: OirValue, rRecv: OirValue): string | undefined => {
+    const consider = (
+      w: SiteBase,
+      r: SiteBase,
+      wRecv: OirValue,
+      rRecv: OirValue,
+    ): { reason: string } | undefined => {
       if (sameBase(w, r)) return undefined;
       // A view base may overlap any other receiver's cells whatever the
       // births say (two views of one array are distinct objects): the
@@ -2104,7 +2111,7 @@ function recognize(
       const rv = constValueOf(r);
       if (wv !== undefined && rv !== undefined) {
         const d = (((wv - rv) % step) + step) % step;
-        if (d !== 0) return "offset alignment";
+        if (d !== 0) return { reason: "offset alignment" };
         return undefined;
       }
       const key = `${phaseKey(w)}>${phaseKey(r)}`;
@@ -2115,16 +2122,16 @@ function recognize(
     };
     for (const ws of writeSites) {
       for (const rs of readSites) {
-        const reason = consider(ws.base, rs.base, ws.recvValue, rs.recvValue);
-        if (reason !== undefined) return fail(reason);
+        const refusal = consider(ws.base, rs.base, ws.recvValue, rs.recvValue);
+        if (refusal !== undefined) return fail(refusal.reason);
       }
       // Store-store pairs: two write streams whose windows overlap
       // mid-window would interleave differently than the scalar's
       // element order — the same distance law the read pairs state.
       for (const os of writeSites) {
         if (os === ws) continue;
-        const reason = consider(ws.base, os.base, ws.recvValue, os.recvValue);
-        if (reason !== undefined) return fail(reason);
+        const refusal = consider(ws.base, os.base, ws.recvValue, os.recvValue);
+        if (refusal !== undefined) return fail(refusal.reason);
       }
     }
     align.push(...pairs);

@@ -13,12 +13,15 @@
  * A row carries NO promise floor: the design record holds the
  * range-parallel arms to the wired thresholds and the bit-for-bit
  * equality law (section 20), not to floor 2's SIMD-off speedup — no
- * SIMD-off twin exists for a threads-build arm. The contract verdict
- * stays the honest "unmeasured" (an empty floors block is never a
- * promise verdict) and the triple's readings ride the row's sizes
- * block. The wasmtime leg cannot carry the tier at all (a plain
- * wasmtime refuses a shared memory at instantiate — the engine matrix's
- * threads row), so the rows' readings are V8-row facts.
+ * SIMD-off twin exists for a threads-build arm. The rows are measured
+ * (the triple below), so under `rho-numerics/2` their contract verdict
+ * is "no-promise" — measured, holding no ratio floor, the triple's
+ * readings riding the row's sizes block; "unmeasured" is reserved for a
+ * row whose arms have not landed (the verdict rule is
+ * schema.mjs's `contractVerdict`, the law spec/internals/numeric-surface.md
+ * section 18's testable form). The wasmtime leg cannot carry the tier at
+ * all (a plain wasmtime refuses a shared memory at instantiate — the
+ * engine matrix's threads row), so the rows' readings are V8-row facts.
  *
  * The copying leg's fold order is its own stated checksum: the copying
  * elementwise and matmul maps are association-free and print the shared

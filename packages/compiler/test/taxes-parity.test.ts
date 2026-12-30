@@ -44,7 +44,12 @@ import {
  *    deltas live in the records: lab/results/taxes-baseline.json,
  *    taxes-cure1.json, taxes-cure2.json, taken by lab/taxes-ab.mjs (a
  *    2026-12-30 re-take on the shipped tree re-read every cured row at
- *    parity — 0.97x-1.06x per shape per engine — and the records held).
+ *    parity — 0.97x-1.06x per shape per engine — and the records held;
+ *    the 2026-12-31 dated re-takes beside them,
+ *    lab/results/taxes-cure1-2026-12-31.json and
+ *    taxes-cure2-2026-12-31.json, re-read the same on the
+ *    structured-SSA tree under wasmtime 52.0.1 — 0.98x-1.03x per shape
+ *    per engine, checksums byte-identical to the predecessor takes).
  *  - the WASMTIME RATIO pins: the same four shapes timed on the reference
  *    runtime when a `wasmtime` answers on PATH — the clocked-spawn
  *    protocol the records took (the module's own WASI monotonic clock

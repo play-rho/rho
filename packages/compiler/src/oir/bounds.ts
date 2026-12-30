@@ -12,9 +12,10 @@
  * the facts face's own substrate (the value identity the queries answer
  * by) -> analyze and rewrite on the form -> `legalizeOir`, the legalized
  * body spliced back in place of the original; a function whose conversion
- * bails takes the legacy bounds pass's own per-function treatment inside
- * this pass (`elideBoundsChecks` with the `only` set) — exactly one
- * bounds path ever touches a function.
+ * bails KEEPS ITS ORIGINAL BODY and the pass skips it, the bail reason
+ * counted in the result's census fields. There is no second bounds pass —
+ * the fallback retirement removed the legacy treatment; the substrate is
+ * the only optimizer.
  *
  * The proofs, per access site:
  *
@@ -101,7 +102,6 @@
 import { IrModule, TRAP_KIND_INDEX_OOB, type IrFunc, type IrInstr, type IrLocal } from "../ir.js";
 import { userFnNamesOf, type AnalysisCache } from "../analyses.js";
 import { parseFixArrayHelper, parseUnboxedArrayHelper } from "../grouparray.js";
-import { elideBoundsChecks } from "./mirbounds.js";
 import type { OirBlock, OirEdge, OirFunc, OirInstr, OirValue } from "./form.js";
 import { legalizeOir } from "./legalize.js";
 import { INLINE_LOCALS_CEILING, declaredSlotsOfRows } from "../inline.js";
@@ -123,7 +123,7 @@ export interface OirBoundsResult {
   preludes: number;
   /** Functions converted and rewritten on the OIR form. */
   oirFuncs: number;
-  /** Functions whose conversion bailed (the legacy per-function treatment). */
+  /** Functions whose conversion declined (the original body kept whole). */
   bailedFuncs: number;
   /** The per-reason bail tally (the census law: every reason names itself). */
   bailReasons: Record<string, number>;
@@ -350,7 +350,7 @@ const I32_MAX = 0x7fffffff;
 export function oirBoundsElision(
   module: IrModule,
   analyses?: AnalysisCache,
-  compoundConditions = true,
+  preludesEnabled = true,
 ): OirBoundsResult {
   const result: OirBoundsResult = {
     renamed: 0,
@@ -363,22 +363,22 @@ export function oirBoundsElision(
   };
   // A user function sharing a helper's name would make a rename redirect
   // the call into user code; such a module simply keeps its checks (the
-  // legacy pass's own guard).
+  // elision's own guard).
   const userFns = userFnNamesOf(module, analyses);
   // The facts face: the ONE query interface. Built once; the substrates
   // cache per function through the analysis cache.
   const facts = oirFacts(module, analyses);
   const fnByName = new Map<string, IrFunc>(module.funcs.map((f) => [f.name, f]));
-  const bailed: IrFunc[] = [];
 
   for (const fn of module.funcs) {
     if (fn.extern !== undefined) continue; // no body to walk
     // The substrate rides the face: the facts queries answer by value
     // identity against the face's own form, so the analysis and the
     // rewrites walk THAT form (a second lowerToOir would build a private
-    // copy whose values the face cannot see). A function the face declines
-    // takes the legacy treatment inside this pass — the reason names
-    // itself (the construction's bail, or the substrate's size cap).
+    // copy whose values the face cannot see). A function the face
+    // declines keeps its original body and the pass skips it — the
+    // reason names itself (the construction's bail, or the substrate's
+    // size cap).
     const form = facts.formOf(fn);
     if (form === undefined) {
       // The face declined this function and has CACHED the reason: above
@@ -388,34 +388,27 @@ export function oirBoundsElision(
       // is quadratic in the legalized body (facts.ts's cap comment).
       const reason = facts.formDeclineOf(fn) ?? "substrate-cap";
       result.bailReasons[reason] = (result.bailReasons[reason] ?? 0) + 1;
-      bailed.push(fn);
+      result.bailedFuncs++;
       continue;
     }
-    const preludes = analyzeAndRewrite(form, fn, facts, fnByName, userFns, result);
+    const preludes = analyzeAndRewrite(form, fn, facts, fnByName, userFns, result, preludesEnabled);
     const leg = legalizeOir(fn, form);
     // The adoption gate (the constprop adoption's own law): the legalized
     // table replaces the function's own wholesale, and its declared slot
     // count scales with the body's SSA values — above the inliner's
     // ceiling the emitted function would refuse at instantiate. The
-    // adoption declines with a named reason and the MIR treatment owns
-    // the function; the constructed form is discarded untouched.
+    // adoption declines with a named reason and the function keeps its
+    // original body; the constructed form is discarded untouched.
     if (declaredSlotsOfRows(leg.locals) > INLINE_LOCALS_CEILING) {
       result.bailReasons["substrate-locals-ceiling"] =
         (result.bailReasons["substrate-locals-ceiling"] ?? 0) + 1;
-      bailed.push(fn);
+      result.bailedFuncs++;
       continue;
     }
     fn.body = leg.body;
     fn.locals = leg.locals;
     result.preludes += insertPreludes(fn, preludes);
     result.oirFuncs++;
-  }
-  if (bailed.length > 0) {
-    // The all-or-nothing law: the bailed functions take the legacy pass's
-    // own treatment, keyed to exactly those functions (the converted ones
-    // are done — the legacy walk must never touch them).
-    elideBoundsChecks(module, compoundConditions, analyses, new Set(bailed));
-    result.bailedFuncs = bailed.length;
   }
   return result;
 }
@@ -507,6 +500,7 @@ function analyzeAndRewrite(
   fnByName: Map<string, IrFunc>,
   userFns: Set<string>,
   result: OirBoundsResult,
+  preludesEnabled = true,
 ): PreludeSpec[] {
   const tree = loopTreeOf(oir);
   const preludes = new Map<number, PreludeSpec>();
@@ -943,6 +937,14 @@ function analyzeAndRewrite(
   const preludeByLoop = new Map<OirLoop, PreludeSpec | undefined>();
 
   const preludeSpecOf = (loop: OirLoop): PreludeSpec | undefined => {
+    // The A/B lever's off spelling (ProjectOptions.boundsPreludeOpt): the
+    // prelude refuses whole — the plain route-B chain, the compound-window
+    // chain and the mixed-window tie chain (the three consultations below)
+    // all answer undefined, so every loop the one-time proof was the cure
+    // for keeps its per-element checks and nothing splices. The window
+    // proofs that do not ride the chain (route A's length tie, the
+    // dominating condition, the fixed lengths) are untouched.
+    if (!preludesEnabled) return undefined;
     if (preludeByLoop.has(loop)) return preludeByLoop.get(loop);
     const spec = computePrelude(loop);
     preludeByLoop.set(loop, spec);

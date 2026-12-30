@@ -17,7 +17,7 @@
  *
  * Soundness law — the rewrite fires only where the bounds analysis ALREADY
  * proved every scalar access in range: the recognized calls must carry the
- * `_unchecked` names `elideBoundsChecks` renames (or the user's explicit
+ * `_unchecked` names the bounds elision renames (or the user's explicit
  * get/setUnchecked hatch, whose documented law — out-of-range is undefined —
  * leaves no trap promise to keep). A checked call refuses silently, leaving
  * the scalar loop with its checks, so the pass can never add or remove a
