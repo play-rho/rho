@@ -337,6 +337,28 @@ arm reads above its vectorized direct spelling (the inline is scalar
 where the direct loop vectorizes — the scalar-fallback class, stated in
 the records); the inline itself is what the bar holds.
 
+A re-take that proves the cures still hold lands as a dated file beside
+the canonical records (the originals are never overwritten): the
+2026-12-31 take (`taxes-cure1-2026-12-31.json`,
+`taxes-cure2-2026-12-31.json`, on the structured-SSA tree under
+wasmtime 52.0.1, every round's calibration healthy) re-read every cured
+row at parity — read-write 0.98x and read-only 1.01x on V8, 1.03x and
+1.02x on wasmtime, the trait call 1.03x and 1.00x — with every
+checksum byte-identical to the predecessor takes.
+
+The census's field-path-access gap class reads the same cure: the
+classifier files it mechanically on any ndarray row whose SIMD-off twin
+reads above the plain-loop twin (`lab/numerics/gapfile.mjs`), so the
+class's presence in a row's filing is not the tax being paid — its
+measured multiple is the reference record's, and the cure commit
+predates every take that produced the committed census. The six rows
+the census files under the class were re-taken in one healthy window
+(`numerics-census-fieldpath-six-2026-12-31.json`, the harness's
+`--only` subset): five hold the parity floor outright and the sixth
+(the construction copy, 1.17x against the 1.1 bar) misses on the
+wrapper-chain delta — the wrapper's own shape-guard machinery, that
+class's row to cure.
+
 ## The boundary record
 
 A large array in and out by copy and by zero-copy view, over the
