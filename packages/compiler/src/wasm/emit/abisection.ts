@@ -574,9 +574,18 @@ export function emitAbiSection(input: AbiSectionInput): void {
   emitRecord(ABI_RECORD.identity, identity);
 
   // 2 features: the wasm feature tiers the module NEEDS (features.ts's
-  // canonical order; a baseline module records none).
+  // canonical order; a baseline module records none). The kept EXTERNS'
+  // stated `#[requires(...)]` contracts join the kept bodies': an extern is
+  // an import entry, never in `keptFuncs`, so its declaration's contract
+  // rides the signature and records through this walk — a host binding the
+  // extern provides the tier exactly as it would for a body that emits the
+  // bytes (a contracted extern whose every call died with the tree shaking
+  // is not kept, and records nothing — the kept law the bodies ride).
   const stated = new Set<string>();
   for (const fn of keptFuncs) {
+    for (const feature of fn.requires ?? []) stated.add(feature);
+  }
+  for (const fn of keptExterns) {
     for (const feature of fn.requires ?? []) stated.add(feature);
   }
   const recordedFeatures = recordedWasmFeatures(usedV128, input.usedTailCall, input.usedEH, opts?.features, [...stated]);

@@ -1968,6 +1968,16 @@ return class extends Base {
       params,
       returnType,
       declSpan: decl.span,
+      // The declaration's stated `#[requires(...)]` contract rides the
+      // signature — the extern has no AST node in `fnDecls` for the use
+      // sites to read, so the signature row IS the contract's carrier: the
+      // call sites' E0300 gate and the first-class uses read it through
+      // `statedRequiresOf`, and the lowered stub records it into the
+      // `rho_abi` section's feature list over the kept externs (the same
+      // law the body-carrying functions ride through `FnDecl.attributes`).
+      ...(statedRequires(decl.attributes).length > 0
+        ? { requires: statedRequires(decl.attributes) }
+        : {}),
       extern: {
         module: decl.module,
         name: decl.name,

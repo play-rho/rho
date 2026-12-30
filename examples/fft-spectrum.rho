@@ -1,0 +1,111 @@
+// title: A mixed-tone spectrum — the real FFT through ndarray
+
+// A sensor bolted to a small machine hears three things at once: the
+// shaft's 32 Hz hum, a fan blade passing at 96 Hz, and that blade's
+// second harmonic at 160. The frame — 256 samples at 1024 Hz — is one
+// NdArray[f64] the program fills by bracket writes, and every tone sits
+// exactly on a bin (one bin is rate / n = 4 Hz), so the spectrum has no
+// leakage to fight. ndarray/fft builds the plan once for the length and
+// direction, and the real forward answers the n/2 + 1 non-redundant
+// bins, each a std/complex Complex128 value struct: the modulus reads
+// the bin's magnitude, and the products inside the transform's
+// butterflies are std/complex's own four-product multiply. Three bins
+// stand above the noise floor, the summary reads their frequencies and
+// amplitudes back off the bins, and the inverse plan rebuilds the
+// frame — the round trip the module's own 1e-12 bound covers. Nothing
+// here reads a clock or draws a random number, so the run prints the
+// same bytes every time.
+import "ndarray/array";
+import "ndarray/fft";
+import "ndarray/storage";
+import "std/complex";
+import "std/fmt";
+import "std/math";
+
+// The summary's number column: width four, right-aligned, shared by the
+// bin and frequency columns so their digits end together.
+fn numCol() -> fmt.Spec {
+  return fmt.Spec { width: 4, ..fmt.spec() };
+}
+
+// The value columns: width nine; magnitudes one decimal, amplitudes
+// three, so 128.0 and 0.250 line up under their heads.
+fn magCol() -> fmt.Spec {
+  return fmt.Spec { width: 9, prec: 1, ..fmt.spec() };
+}
+
+fn ampCol() -> fmt.Spec {
+  return fmt.Spec { width: 9, prec: 3, ..fmt.spec() };
+}
+
+// One summary row: the peak bin, its frequency (bin * rate / n), its
+// magnitude — std/complex's modulus — and the amplitude the tone was
+// born with (twice the modulus over n, for a real frame of n samples).
+fn rowText(k: i32, rate: i32, n: i32, bins: Array[complex.Complex128]) -> string {
+  let mag = bins[k].magnitude();
+  let amp = 2.0 * mag / n as f64;
+  let num = numCol();
+  return "${fmt.i32(k, num)} ${fmt.i32(k * rate / n, num)} ${fmt.f64(mag, magCol())} ${fmt.f64(amp, ampCol())}";
+}
+
+fn main() -> Result[i32, storage.NdError] {
+  let rate = 1024;
+  let n = 256;
+
+  // The frame: one bracket write per sample — the shaft's full-scale
+  // sine, the fan at half, its harmonic at a quarter. Plain f64
+  // arithmetic, fixed frequencies, no randomness.
+  let mut frame = array.filled(0.0, [n])?;
+  for j in 0..n {
+    let t = j as f64 / rate as f64;
+    frame[j] = math.sin(2.0 * math.pi() * 32.0 * t) + 0.5 * math.sin(2.0 * math.pi() * 96.0 * t) +
+      0.25 * math.sin(2.0 * math.pi() * 160.0 * t);
+  }
+
+  // The transform: the plan built once for this length and direction,
+  // the real forward answering the 129 bins the Hermitian symmetry
+  // makes distinct. These shapes agree by construction, so `?` carries
+  // the Ok path and funnels any refusal straight to the failed run.
+  let plan = fft.planR64(n, false)?;
+  let bins = fft.forwardR64(plan, array.toArray(frame)?)?;
+  println(
+    "${n} samples of a three-tone frame at ${rate} Hz, the real FFT answers ${bins.len()} bins",
+  );
+
+  // The peaks: bins standing above the noise floor at or above both
+  // neighbours — with the tones on their exact bins, the floor sits
+  // orders of magnitude under the tones, so one magnitude suffices.
+  let half = bins.len();
+  let mut peaks: Array[i32] = Array.new();
+  for k in 1..half - 1 {
+    let mag = bins[k].magnitude();
+    if mag > 1.0 && mag > bins[k - 1].magnitude() && mag >= bins[k + 1].magnitude() {
+      peaks.push(k);
+    }
+  }
+
+  // The summary: one row per peak. The heads ride fmt.text, the
+  // whole-string padding — fmt.str would cut them at the column's
+  // precision.
+  let head = numCol();
+  println(
+    "${fmt.text("bin", head)} ${fmt.text("Hz", head)} ${fmt.text("magnitude", magCol())} ${fmt.text("amplitude", ampCol())}",
+  );
+  for k in peaks {
+    println(rowText(k, rate, n, bins));
+  }
+
+  // The round trip: the inverse plan — same length, the other
+  // direction — rebuilds the samples, and the check walks the ndarray's
+  // own cells against the answer.
+  let invPlan = fft.planR64(n, true)?;
+  let back = fft.inverseR64(invPlan, bins)?;
+  let mut rebuilt = true;
+  for j in 0..n {
+    if (back[j] - frame[j]).abs() > 1e-9 {
+      rebuilt = false;
+    }
+  }
+  println("the inverse rebuilds the frame within 1e-9: ${rebuilt}");
+  return Ok(0);
+}

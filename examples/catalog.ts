@@ -738,6 +738,14 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     },
   },
   {
+    file: "fft-spectrum.rho",
+    group: "science",
+    title: {
+      en: "A mixed-tone spectrum — the real FFT through ndarray",
+      zh: "混合正弦频谱：跑在 ndarray 上的实数 FFT",
+    },
+  },
+  {
     file: "property-testing.rho",
     group: "science",
     title: {
