@@ -243,12 +243,15 @@ machine-checked and both inert once the record carries the rows:
   promise verdict), the gate's verdict mode names it, and the renderer
   prints it as a pending line, never as an empty table. No row carries
   it today — the threads arms landed and their rows are measured-ready.
-- `pendingTake` (the reduction family's rows, and the threads rows) —
-  measured-ready rows the committed record predates (the reduction
-  family landed with the 2026-12-30 audit lane; the threads rows'
-  census leg landed with the threads lane, both piloted with the
-  checksum law held); the final matrix take carries them, and the
-  surface guard names the gap until then instead of reading staleness.
+- `pendingTake` (the 2026-12-30 audit lane's reduction family rows and
+  the cmath copy rows) — measured-ready rows the committed record
+  predates; the final matrix take carries them, and the surface guard
+  names the gap until then instead of reading staleness. The marker is
+  retired surface everywhere else: the threads rows' spelling, the
+  harness's copy-through and the renderer's read are gone (the record
+  carries the threads rows), and a marker on a row the record carries
+  reds the guard — the take landed it, so the same commit removes the
+  field, the drift guard's disjunct, and this paragraph's remainder.
 
 ## The threads-path rows' shape
 

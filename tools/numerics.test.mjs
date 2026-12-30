@@ -160,14 +160,12 @@ describe("numerics: the operation table covers the numeric surface", () => {
           // copying triple, not to floor 2's SIMD-off speedup — no
           // SIMD-off twin exists for a threads-build arm. The row names
           // its workload, its census shape and its arm's measured
-          // threshold, and carries pendingTake (measured-ready, the
-          // committed record predates it).
+          // threshold.
           assert.ok(row.threadsArms, `${row.id}: the range-parallel arm names no threadsArms workload (section 20's triple)`);
           assert.ok(
             Number.isFinite(row.threadsArms.thresholdCells) && row.threadsArms.thresholdCells > 0,
             `${row.id}: the range-parallel arm names no measured threshold`,
           );
-          assert.ok(row.pendingTake, `${row.id}: a measured-ready threads row carries no pendingTake marker`);
         } else {
           assert.ok(
             (row.floors ?? []).includes("acceleration") ||
@@ -348,10 +346,12 @@ describe("numerics: the committed records are fresh and coherent", () => {
     for (const id of tableIds) {
       if (censusIds.has(id)) continue;
       // Two named allowances keep the guard honest between takes: a
-      // pendingArms row (the threads arms' shapes — the arms have not
-      // landed) and a pendingTake row (measured-ready, added after the
-      // committed record — the final matrix take carries it). Every
-      // other row's absence is the staleness the guard exists to red.
+      // pendingArms row (the arms have not landed) and a pendingTake
+      // row — the disjunct's only remaining lawful meaning is a row the
+      // committed census predates; the final take removes both the
+      // row's gap and this clause (the retired-surface pin below names
+      // the cleanup). Every other row's absence is the staleness the
+      // guard exists to red.
       const tableRow = ROWS.find((r) => `${r.module}.${r.op}-${r.dtype}` === id);
       assert.ok(
         tableRow?.pendingArms || tableRow?.pendingTake,
@@ -360,6 +360,24 @@ describe("numerics: the committed records are fresh and coherent", () => {
     }
     for (const id of censusIds) {
       assert.ok(tableIds.has(id), `the census record carries ${id} but the table does not declare it`);
+    }
+  });
+
+  it("a pendingTake marker on a row the committed census carries reds (the marker is retired surface, like the retired optPipeline gate)", async () => {
+    const record = JSON.parse(readFileSync(censusPath, "utf8"));
+    const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
+    // The pendingTake machinery is retired: the threads rows' spelling,
+    // the harness copy-through and the renderer's read are gone, and
+    // the field survives only on a row the committed record predates
+    // (the drift guard's disjunct names that gap). A marker on a row
+    // the census carries is the forced follow-up, stated in the
+    // failure itself.
+    for (const row of ROWS) {
+      if (!row.pendingTake) continue;
+      assert.ok(
+        !record.rows[row.id],
+        `${row.id}: the pendingTake marker is retired surface — the take landed this row; remove the field, the drift guard's disjunct, and the README paragraph in the same commit`,
+      );
     }
   });
 

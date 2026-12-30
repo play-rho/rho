@@ -240,6 +240,7 @@ function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = 
     // A locked row rides the same rep count on both engines; the
     // record's per-entry reps fields state what rode.
     ...(repsLocked ? { repsLocked: true } : {}),
+    // pendingTake is retired surface kept only while the committed census predates the row — the final take lands it and the same commit removes the field (the guard pin names the cleanup).
     ...(pendingTake ? { pendingTake: true } : {}),
     ...(note !== undefined ? { note } : {}),
     driver: {
