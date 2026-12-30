@@ -502,6 +502,7 @@ function pipelineSwitchesOf(opts: ProjectOptions | undefined): PipelineOverrides
   pick(opts.fieldPathBindOpt, "fieldPathBindOpt");
   pick(opts.traitLeafInlineOpt, "traitLeafInlineOpt");
   pick(opts.leafBorrowInlineOpt, "leafBorrowInlineOpt");
+  pick(opts.borrowBindingsInlineOpt, "borrowBindingsInlineOpt");
   return any ? switches : undefined;
 }
 

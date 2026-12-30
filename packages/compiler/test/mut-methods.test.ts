@@ -1041,7 +1041,7 @@ describe("the borrowed-receiver surface: place chains and the read-only user cal
           let mut acc = 0;
           let mut i = 0;
           while i < 12 {
-            acc = acc + self.n + self.n + self.n + self.n + self.n + self.n + self.n + self.n + i;
+            acc = acc + self.n + self.n + self.n + self.n + self.n + self.n + self.n + self.n + self.n + self.n + self.n + self.n + self.n + self.n + self.n + self.n + self.n + self.n + self.n + self.n + self.n + self.n + self.n + self.n + i;
             i += 1;
           }
           return acc;

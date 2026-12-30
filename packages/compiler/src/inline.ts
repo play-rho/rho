@@ -43,7 +43,13 @@
  *    self-edge qualify, so a function is never inlined into its own SCC
  *    chain.
  * 2. Body size (instructions counted recursively through nested block
- *    bodies, excluding `declareLocal`) <= INLINE_BODY_BUDGET.
+ *    bodies, excluding `declareLocal`) <= INLINE_BODY_BUDGET, measured at
+ *    PASS ENTRY: the fixpoint's own cascade grows an admitted callee past
+ *    the gate mid-run (its wrapper sites splice in), and re-measuring the
+ *    grown body would refuse the callee's own splice into its callers — the
+ *    admission the budget made at entry would never land. The grown body
+ *    stays bounded by the site-time gates (the caller's doubling cap, the
+ *    global instruction budget, the declared-locals ceiling).
  * 3. No `brk`/`continue` outside the callee's own `while`s (the
  *    tail-recursion interaction above).
  * 4. A non-unit callee produces its result through `return` instructions and
@@ -121,14 +127,22 @@ import { consumesLocal, mentionsLocal, oirFacts } from "./oir/facts.js";
 import type { OirFacts } from "./oir/facts.js";
 
 /**
- * Maximum mapped body size of an inlinable callee (instructions, counted
+ * Maximum PASS-ENTRY body size of an inlinable callee (instructions, counted
  * recursively through `if`/`while`/`blockScope` bodies, excluding
- * `declareLocal`). 30 sits just above the suite's small helpers and below the
- * scaling shapes' worker functions (40+ instructions): the compiler suite's
- * helpers all inline, `many-functions`/`big-match` workers stay calls, and
- * hot many-site callees inline completely under the caller allowance below.
+ * `declareLocal`; measured once at pass entry — the fixpoint's cascade may
+ * grow an admitted callee past it mid-run, and the grown splice rides the
+ * site-time gates). 40 sits between the library wrapper-chain callees the
+ * census measures (the ndarray/kernels small wrappers and shape checks —
+ * `array.cellsOf` at 31, `numeric.shapesEqual`/`vector.mapInto` at 35,
+ * `numeric.sameShapeInline` at 36, `numeric.addNew`/`ops.unaryIntoShape` at
+ * 37) and the scaling shapes' worker functions the compile-time gate rides
+ * (the `many-functions` worker measures 60 at entry, the `big-match`
+ * classifier thousands): the census wrapper chain splices, the scaling
+ * workers stay calls, and hot many-site callees inline completely under the
+ * caller allowance below (lab/results/wrapperchain-budget-curve.json holds
+ * the compile-time vs runtime curve behind the raise).
  */
-export const INLINE_BODY_BUDGET = 30;
+export const INLINE_BODY_BUDGET = 40;
 
 /** Hard cap on fixpoint iterations (call chains deeper than this stay calls). */
 const MAX_ITERATIONS = 6;
@@ -307,6 +321,24 @@ interface CalleeShape {
   trailingOnly: boolean;
   /** `brk`/`continue` outside the callee's own `while`s (the tailrec interaction). */
   strayControl: boolean;
+  /** A `return` inside one of the callee's own `while`s beside a
+   * NON-loop, non-trailing return elsewhere in the body — the relay shape
+   * the OIR seal's loop-leave hand-off does not model yet. The evidence
+   * pair: examples/toml-config.rho's `TomlValue__findEntry` (a `return
+   * Some(...)` in a `for` beside a mid-body `return` in an arm's `if` and
+   * the trailing relay) refused the balance verifier with E0900 on its
+   * carrier the moment the raised body budget admitted it — and MASTER's
+   * own dist refuses identically at the same admission, so this is the
+   * splice machinery's latent edge, not this tree's — while the shapes
+   * without that second return splice and run (the tailrec-produced loop's
+   * single mid-loop return, inline.test.ts's pin, 50,000 deep; the
+   * find-loop-trailing-return shape, inline-enums.test.ts's boxed-layout
+   * pin). The verdict is the conjunction of two flags collected
+   * independently over the whole walk — never a mid-walk fold, which would
+   * key the refusal on the LIFO frame order rather than on the shape.
+   * Such callees keep their calls until the seal's hand-off is
+   * re-derived. */
+  loopReturnBesideMidBodyReturn: boolean;
 }
 
 /** One scan for everything eligibility needs to know about a callee body. */
@@ -314,6 +346,8 @@ function analyzeCalleeShape(list: IrInstr[]): CalleeShape {
   let returns = 0;
   let trailingOnly = true;
   let strayControl = false;
+  let loopReturn = false;
+  let midBodyReturn = false;
   const stack: { instrs: IrInstr[]; top: boolean; loops: number }[] = [
     { instrs: list, top: true, loops: 0 },
   ];
@@ -323,7 +357,14 @@ function analyzeCalleeShape(list: IrInstr[]): CalleeShape {
       const instr = frame.instrs[i]!;
       if (instr.k === "return") {
         returns++;
-        if (!(frame.top && i === frame.instrs.length - 1)) trailingOnly = false;
+        const trailing = frame.top && i === frame.instrs.length - 1;
+        if (!trailing) trailingOnly = false;
+        // The two conjuncts collect independently and combine at the return:
+        // folding one into the other mid-walk would make the verdict depend
+        // on which of the two returns the LIFO frame order happens to scan
+        // first.
+        if (frame.loops > 0) loopReturn = true;
+        else if (!trailing) midBodyReturn = true;
       } else if ((instr.k === "brk" || instr.k === "continue") && frame.loops === 0) {
         strayControl = true;
       }
@@ -350,7 +391,7 @@ function analyzeCalleeShape(list: IrInstr[]): CalleeShape {
       }
     }
   }
-  return { returns, trailingOnly, strayControl };
+  return { returns, trailingOnly, strayControl, loopReturnBesideMidBodyReturn: loopReturn && midBodyReturn };
 }
 
 /**
@@ -493,6 +534,11 @@ class BodyMapper {
 
   private readonly paramSubst: Map<number, number>;
 
+  /** The callee slot's mapped caller slot, once the locals were appended. */
+  mappedSlotOf(calleeSlot: number): number | undefined {
+    return this.map.get(calleeSlot);
+  }
+
   constructor(
     callee: IrFunc,
     locals: IrLocal[],
@@ -536,20 +582,46 @@ class BodyMapper {
    * the caller's local keeps its reference, and the mapped local records
    * borrowed for rc-insert (alive at exit, frame-end drop skipped) exactly
    * as the standalone callee's `$env` parameter was.
+   *
+   * The facts-vouched borrowed binding (`ctx` carrying the face) extends the
+   * same read shape to an ORDINARY heap parameter the callee summaries prove
+   * read-only: `paramWrites` answers "never" (nothing is written through the
+   * parameter beyond the cell accesses every consumer excuses) and
+   * `paramBorrowable` answers "never" (the parameter's reference never moves
+   * — every mention rides a borrow position, a dup bump or the ABI's own
+   * release). The binding then costs no retain/release pair: the caller's
+   * argument local keeps its own reference (no dup at the move), the mapped
+   * slot is a borrowed view alive for the region (no frame-end drop), and
+   * the region's body reads it exactly as the standalone callee read its
+   * parameter. Both summaries are the substrate's cached walks behind the
+   * one query interface; the stale-face guard is the caller's: a function
+   * this iteration already rewrote keeps owned bindings, because its cached
+   * summaries could name the pre-splice shape.
    */
-  paramBindings(call: Extract<IrInstr, { k: "call" }>, callee: IrFunc): IrInstr[] {
+  paramBindings(
+    call: Extract<IrInstr, { k: "call" }>,
+    callee: IrFunc,
+    borrowPlan?: BorrowPlan,
+  ): IrInstr[] {
     const bindings: IrInstr[] = [];
     let argIndex = 0;
-    for (const param of callee.params) {
+    for (let position = 0; position < callee.params.length; position++) {
+      const param = callee.params[position]!;
       if (param.wasm === "none") continue;
-      const src = call.args[argIndex]!;
+      const arg = call.args[argIndex]!;
+      const src = borrowPlan?.sources.get(position) ?? arg;
       if (this.paramSubst.has(param.index)) {
         // The parameter was substituted by a caller slot (the flat leaf
         // path): no binding store exists.
         argIndex++;
         continue;
       }
-      if (param.borrowedRecv === true) {
+      // A borrowedRecv parameter binds as a read unconditionally — the
+      // call site's own ABI says the argument enters borrowed (no dup at
+      // the site, no frame-end release in the mapped frame), a law older
+      // than and independent of the borrowed-binding plan. The plan's
+      // positions (the facts-vouched plain-heap arguments) ride beside it.
+      if (param.borrowedRecv === true || borrowPlan?.positions.has(position) === true) {
         bindings.push({
           k: "loadLocal",
           dst: this.map.get(param.index)!,
@@ -938,6 +1010,190 @@ function buildFlatSiteBody(
 }
 
 /**
+ * One position's borrowed-binding plan: the binding reads `src` (the
+ * argument itself, or — the temp fold — the argument temp's own source when
+ * the temp's only consumer is this call), and `deleteProducer` names the
+ * temp's producer instruction to remove from the site's output once the
+ * splice lands (the fold that keeps the read-alias chain from costing its
+ * dup/release pair).
+ */
+interface BorrowPlan {
+  positions: Set<number>;
+  /** Per position: the source the borrowed binding reads. */
+  sources: Map<number, number>;
+  /** The argument-temp producers the fold deletes (identity-searched in
+   * the site's output list, applied only after the splice lands). */
+  deletions: IrInstr[];
+}
+
+/**
+ * Which heap parameters of one spliced callee bind as BORROWED reads at
+ * this site, or undefined when the admission is stood down. Per position
+ * the admission needs all three legs:
+ *
+ * 1. **The structural mention law** (`borrowScanAllows`): every mention of
+ *    the parameter slot in the callee's body rides a role the borrowed
+ *    binding can honor — reads (plain or borrowed loads, field/payload/tag
+ *    reads), writes through the base, dup bumps, borrowed call operands.
+ *    Any consuming, writing-of-the-slot, dropping, capturing, returning or
+ *    moving role refuses. This is the binding's own proof — the reference
+ *    never moves out of the mapped region under a shape the RC discipline
+ *    cannot honor — and its fail-safe in one: a wrong summary elsewhere
+ *    cannot green-light the binding, because the law is walked on the
+ *    callee's body here, not trusted from a cache.
+ * 2. **The dup-shaped transfer** (`argumentTransferIsDup`): the argument's
+ *    own producer must be a read of a source that keeps living after it —
+ *    the shape rc-insert answers with a dup. A sole-ownership move (the
+ *    argument's producer consumed its source's last reference) delays the
+ *    object's death from the region end (where the standalone callee's
+ *    frame-end release fires) to the caller's frame end — observable
+ *    through `weak_upgrade`, the same witness law the region's frame-end
+ *    drops serve. The borrowed binding is admitted only where the
+ *    reference count and the death timing are both unchanged.
+ * 3. **The fresh face**: the callee must not be a function this pass
+ *    iteration already rewrote (its cached scans are stale until the next
+ *    iteration).
+ *
+ * When the argument is a write-once temp whose only consumer is this call
+ * (the lowerer's argument-evaluation spelling), the plan folds the temp
+ * away: the binding reads the temp's own source directly and the producer
+ * joins the deletions — one read-alias load where the owned path spelled a
+ * load, a dup and a release. The deletion is PENDING until the caller of
+ * the splice applies it after the site lands; a refused site keeps its
+ * call, its temp and its producer untouched.
+ */
+function borrowedBindingPlan(
+  caller: IrFunc,
+  call: Extract<IrInstr, { k: "call" }>,
+  callee: IrFunc,
+  site: { list: IrInstr[]; at: number; out: IrInstr[] },
+  ctx: RewriteCtx,
+): BorrowPlan | undefined {
+  if (!ctx.borrowBindings) return undefined;
+  // The stale-face guard gates the FACTS-driven positions only (a function
+  // this iteration already rewrote keeps owned facts bindings — its cached
+  // summaries could name the pre-splice shape). The borrowedRecv ABI
+  // binding is NOT a facts decision and never rides the plan: the call
+  // site's own ABI says the argument enters as a read, so paramBindings
+  // emits the borrowed load for it unconditionally. (The plan once keyed
+  // the ABI binding too — and the mutated guard then stripped it, splicing
+  // a borrowRecv site's argument as an OWNED storeLocal whose region
+  // frame-end release killed the object the caller still holds: the
+  // use-after-free the differential sweep caught on tests/examples/
+  // logsum.test.rho@size as a runtime memory-access trap.)
+  if (ctx.mutated.has(callee.name)) return undefined;
+  const plan: BorrowPlan = { positions: new Set(), sources: new Map(), deletions: [] };
+  let argIndex = 0;
+  for (let position = 0; position < callee.params.length; position++) {
+    const param = callee.params[position]!;
+    if (param.wasm === "none") continue;
+    const arg = call.args[argIndex]!;
+    argIndex++;
+    // The borrowedRecv parameters bind through the ABI law in paramBindings
+    // (unconditionally, master's shape — no fold, no read-alias rename).
+    if (param.borrowedRecv === true) continue;
+    if (param.heap !== true) continue;
+    if (caller.locals[arg]?.heap !== true) continue;
+    if (!borrowScanAllows(callee, param.index, ctx)) continue;
+    if (!argumentTransferIsDup(caller, arg, site)) continue;
+    plan.positions.add(position);
+    plan.sources.set(position, arg);
+    // The temp fold: the argument temp's producer, when the temp's only
+    // other mention is this call (the write-once argument spelling), is a
+    // pure rename away — the binding can read the producer's own source.
+    if (mentionsInBody(caller, arg) === 2) {
+      let producer: IrInstr | undefined;
+      for (let k = site.at - 1; k >= 0; k--) {
+        if (writerOf(site.list[k]!) === arg) {
+          producer = site.list[k]!;
+          break;
+        }
+      }
+      if (producer !== undefined && producer.k === "loadLocal" && producer.src !== arg) {
+        plan.sources.set(position, producer.src);
+        plan.deletions.push(producer);
+      }
+    }
+  }
+  return plan.positions.size > 0 ? plan : undefined;
+}
+
+/**
+ * The dup-shaped transfer test: the argument temp's producer must be a
+ * `loadLocal` whose source is mentioned again AFTER that load somewhere in
+ * the caller's body — the shape rc-insert answers with a dup (the source
+ * keeps its reference; the temp's own frame-end release cancels the dup's
+ * bump at the caller's frame end, so the borrowed binding leaves both the
+ * reference count and the death moment unchanged). A producer whose source
+ * names this load as its last use is a sole-ownership move: the temp would
+ * be the object's only holder, and the borrowed binding would delay its
+ * death to the caller's frame end — refused.
+ */
+function argumentTransferIsDup(
+  caller: IrFunc,
+  arg: number,
+  site: { list: IrInstr[]; at: number },
+): boolean {
+  let producer: Extract<IrInstr, { k: "loadLocal" }> | undefined;
+  for (let k = site.at - 1; k >= 0; k--) {
+    const instr = site.list[k]!;
+    if (writerOf(instr) === arg) {
+      if (instr.k !== "loadLocal" || instr.src === arg) return false;
+      producer = instr;
+      break;
+    }
+  }
+  if (producer === undefined) return false;
+  const src = producer.src;
+  // A mention of the source strictly after the producer, in TEXT order:
+  // the source keeps its reference past the transfer — the dup shape. The
+  // walk is the drive-loop form (a cursor frame per open list, the parent
+  // resuming after the child) — the only order-exact shape, because a
+  // LIFO list-of-lists walk visits sibling sublists back-to-front and
+  // would both miss later mentions and count earlier ones.
+  const frames: { list: IrInstr[]; i: number }[] = [{ list: caller.body, i: 0 }];
+  let passedProducer = false;
+  drive: while (frames.length > 0) {
+    const fr = frames[frames.length - 1]!;
+    if (fr.i >= fr.list.length) {
+      frames.pop();
+      continue;
+    }
+    const instr = fr.list[fr.i]!;
+    fr.i++;
+    if (instr === producer) {
+      passedProducer = true;
+      continue;
+    }
+    if (passedProducer && mentionsLocal(instr, src)) return true;
+    switch (instr.k) {
+      case "if":
+        // The frames' top is processed next: push reversed, so `then`
+        // walks before `else` and the parent resumes after both.
+        frames.push({ list: instr.else, i: 0 }, { list: instr.then, i: 0 });
+        continue drive;
+      case "while":
+        frames.push({ list: instr.body, i: 0 }, { list: instr.condInstrs, i: 0 });
+        continue drive;
+      case "switch": {
+        // Cases in order, then the fallback: push reversed.
+        frames.push({ list: instr.fallback, i: 0 });
+        for (let c = instr.cases.length - 1; c >= 0; c--) {
+          frames.push({ list: instr.cases[c]!.body, i: 0 });
+        }
+        continue drive;
+      }
+      case "blockScope":
+        frames.push({ list: instr.body, i: 0 });
+        continue drive;
+      default:
+        break;
+    }
+  }
+  return false;
+}
+
+/**
  * Build the instruction list that replaces one call site. Every site is a
  * `blockScope` region: rc-insert homes the mapped body's locals in the
  * region's frame, so the callee's frame-end drops fire at REGION end — the
@@ -953,6 +1209,12 @@ function buildFlatSiteBody(
  * (lowered control flow makes the region's static fall-through dead on some
  * paths; the null drop is a documented no-op and every dynamic path
  * overwrites the carrier first). Plain sites carry a single trailing store.
+ *
+ * The region path computes the borrowed binding's plan itself (the flat
+ * paths own their sites wholly and never mix), returning the plan's pending
+ * producer deletions beside the body: the caller applies them only after
+ * the splice lands, so a refused site keeps its call, its temps and its
+ * producers untouched.
  */
 function buildSiteBody(
   caller: IrFunc,
@@ -962,23 +1224,36 @@ function buildSiteBody(
   site?: { list: IrInstr[]; at: number; out: IrInstr[] },
   traitLeafAdmitted?: boolean,
   ctx?: RewriteCtx,
-): IrInstr[] {
+): { body: IrInstr[]; deletions: IrInstr[] } {
   if (site !== undefined) {
     const flat = buildFlatSiteBody(caller, call, callee, site, traitLeafAdmitted !== false);
-    if (flat !== undefined) return flat;
+    if (flat !== undefined) return { body: flat, deletions: [] };
     // The plain-site leaf borrow: a non-borrowRecv site of a monomorphized
     // generic (or plain) leaf whose heap arguments the facts' callee
     // summaries let borrow read-only. The trait leaf's own admission above
     // keeps its borrowed-receiver law; this dispatcher never mixes them.
     if (ctx !== undefined && ctx.leafBorrow === true && call.borrowRecv !== true) {
       const plain = buildPlainLeafBody(caller, call, callee, site, ctx);
-      if (plain !== undefined) return plain;
+      if (plain !== undefined) return { body: plain, deletions: [] };
     }
   }
   const carrier = call.dst;
   const mapper = new BodyMapper(callee, caller.locals, carrier, early);
-  const bindings = mapper.paramBindings(call, callee);
-  const body = mapper.mapList(callee.body);
+  const plan =
+    site !== undefined && ctx !== undefined ? borrowedBindingPlan(caller, call, callee, site, ctx) : undefined;
+  const bindings = mapper.paramBindings(call, callee, plan);
+  // The read-alias rename scopes to the PLAN's mapped slots: a
+  // borrowedRecv parameter's borrowed binding rides the ABI law (master's
+  // shape — the mapped body reads the slot and rc-insert never drops it),
+  // so its reads stay reads of the slot.
+  const planSlots = new Set<number>();
+  if (plan !== undefined) {
+    for (const p of plan.positions) {
+      const mapped = mapper.mappedSlotOf(callee.params[p]!.index);
+      if (mapped !== undefined) planSlots.add(mapped);
+    }
+  }
+  const body = remapBorrowedReadTemps(mapper.mapList(callee.body), bindings, planSlots);
 
   const pre: IrInstr[] = [];
   if (carrier !== undefined) {
@@ -993,7 +1268,7 @@ function buildSiteBody(
       }
     }
   }
-  return [...pre, { k: "blockScope", body: [...bindings, ...body] }];
+  return { body: [...pre, { k: "blockScope", body: [...bindings, ...body] }], deletions: plan?.deletions ?? [] };
 }
 
 
@@ -1276,6 +1551,130 @@ function substituteFlatParams(
 }
 
 /**
+ * One mention's role under the borrowed REGION binding's own law. The
+ * borrowed binding differs from the borrow passes' conversion (whose exact
+ * role set `paramMentionsAreBorrow` spells): the mapped region keeps the
+ * callee's own pre-RC body shape, whose reads of a heap parameter are plain
+ * `loadLocal` temps — rc-insert gives each temp its own dup/consume cycle
+ * and never touches the slot for them, so a plain read is a sound role
+ * HERE where the borrowed-ABI conversion (which rewrites the mentions
+ * themselves) cannot admit it. The full role set: reads (plain or borrowed
+ * loads, field/payload/tag reads), writes through the base (storeField —
+ * the standalone callee's own write-through, which the mapped body
+ * reproduces exactly as the owned binding did), dup bumps (an owned copy
+ * leaves; the slot keeps its reference), and borrowed call operands. Any
+ * consuming, writing-of-the-slot, dropping, capturing, returning or moving
+ * role refuses — a plain call argument, a `storeLocal` in either
+ * direction, a `return`, an `allocClosure` capture, a call result.
+ */
+function regionBorrowMention(instr: IrInstr, paramSlot: number): boolean {
+  switch (instr.k) {
+    case "loadLocal":
+      return instr.src === paramSlot && instr.dst !== paramSlot;
+    case "dup":
+      return instr.src === paramSlot && instr.dst !== paramSlot;
+    case "loadField":
+    case "loadPayload":
+    case "enumTag":
+      return instr.local === paramSlot && instr.dst !== paramSlot;
+    case "storeField":
+      return instr.local === paramSlot && instr.src !== paramSlot;
+    case "dropField":
+      return instr.local === paramSlot;
+    case "call":
+      if (instr.dst === paramSlot) return false;
+      if (instr.borrowRecv === true) {
+        return instr.args[0] === paramSlot && !instr.args.slice(1).includes(paramSlot);
+      }
+      if (instr.borrowArgs === true) return instr.args.includes(paramSlot);
+      return false;
+    case "callIndirect":
+      if (instr.borrowRecv === true) {
+        return instr.callee === paramSlot && !instr.args.includes(paramSlot);
+      }
+      return false;
+    default:
+      return false;
+  }
+}
+
+/**
+ * The borrowed binding's read-alias rename: the mapped body's plain read
+ * temps of a borrowed parameter slot re-point at the plan's own source (the
+ * caller's local the binding reads). The binding is a proven read alias
+ * (`regionBorrowMention` admits exactly the read roles, and
+ * `argumentTransferIsDup` proved the source keeps living), so a plain read
+ * of the slot and a plain read of the source name the same object — and the
+ * renamed shape is the one the escape promotion's read-temp law already
+ * dissolves (the binding slot ends up unmentioned: no role to judge, no
+ * frame slot to home, its load deleted as an empty read temp downstream).
+ * Without the rename, the spliced body's second-level temps name the
+ * binding slot and the promotion refuses the home — the wrapper-chain's own
+ * per-call allocs would ride back in through the clone-shaped callees.
+ */
+function remapBorrowedReadTemps(
+  body: IrInstr[],
+  bindings: IrInstr[],
+  planSlots: Set<number>,
+): IrInstr[] {
+  if (planSlots.size === 0) return body;
+  // The mapped parameter slot -> the plan's source, read off the bindings
+  // the mapper just emitted (each plan-admitted borrowed binding's dst IS
+  // the mapped slot; its src is the plan's — possibly temp-folded —
+  // source). The ABI's borrowedRecv bindings carry no plan source and
+  // stay out of the map: their reads keep reading the slot.
+  const slotToSource = new Map<number, number>();
+  for (const b of bindings) {
+    if (b.k === "loadLocal" && b.borrow === true && planSlots.has(b.dst)) slotToSource.set(b.dst, b.src);
+  }
+  if (slotToSource.size === 0) return body;
+  const stack: IrInstr[][] = [body];
+  while (stack.length > 0) {
+    for (const instr of stack.pop()!) {
+      if (instr.k === "loadLocal" && instr.borrow !== true && slotToSource.has(instr.src)) {
+        instr.src = slotToSource.get(instr.src)!;
+      }
+      pushSubLists(stack, instr);
+    }
+  }
+  return body;
+}
+
+/**
+ * The borrowed region binding's structural cross-check, per callee and
+ * parameter: every mention of the parameter slot in the callee's body rides
+ * a role the borrowed binding can honor (`regionBorrowMention`). The scan
+ * is the binding's own proof and its fail-safe in one: a consuming,
+ * moving, dropping or capturing shape refuses here — the owned binding
+ * stays and a wrong summary trusted elsewhere can never green-light a
+ * shape the RC discipline cannot honor. Cached per callee per iteration
+ * (the scan is bounded by the callee's own body budget; the cache keeps
+ * the per-site repeats free).
+ */
+function borrowScanAllows(callee: IrFunc, paramSlot: number, ctx: Pick<RewriteCtx, "borrowScan">): boolean {
+  let perParam = ctx.borrowScan.get(callee.name);
+  if (perParam === undefined) {
+    perParam = new Map();
+    ctx.borrowScan.set(callee.name, perParam);
+  }
+  const cached = perParam.get(paramSlot);
+  if (cached !== undefined) return cached;
+  let allowed = true;
+  const stack: IrInstr[][] = [callee.body];
+  walk: while (stack.length > 0) {
+    for (const instr of stack.pop()!) {
+      if (mentionsLocal(instr, paramSlot) && !regionBorrowMention(instr, paramSlot)) {
+        allowed = false;
+        break walk;
+      }
+      pushSubLists(stack, instr);
+    }
+  }
+  perParam.set(paramSlot, allowed);
+  return allowed;
+}
+
+/**
  * The plain-site admission's dispatcher: strict first (the exact case set),
  * then the summaries-vouched branch, then undefined (the region path).
  * Refuses a function this pass iteration already rewrote — its cached facts
@@ -1331,15 +1730,34 @@ interface RewriteCtx {
    * the set is exact for the whole fixpoint.
    */
   stepStamped: Set<string>;
+  /**
+   * The functions whose PASS-ENTRY body measures within INLINE_BODY_BUDGET,
+   * computed ONCE at pass entry. The per-iteration eligibility loop reads
+   * this set instead of re-measuring the current body: the fixpoint's own
+   * cascade grows an admitted callee past the gate mid-run (its wrapper
+   * sites splice in during iteration 1), and a re-measure would then refuse
+   * the callee's own splice into ITS callers — the core call the budget
+   * admitted at entry would keep its call forever. The grown body stays
+   * bounded by the gates that re-measure at every site (the caller's
+   * doubling cap, the global instruction budget, the declared-locals
+   * ceiling), and entry sizes are pure functions of the input module, so
+   * the byte-identical-output law holds.
+   */
+  entryWithinBudget: Set<string>;
   /** The trait-leaf admission's switch (inlineFunctions's parameter). */
   traitLeaf: boolean;
   /** The plain-site leaf borrow's switch (inlineFunctions's parameter). */
   leafBorrow: boolean;
+  /** The facts-vouched borrowed region binding's switch (inlineFunctions's
+   * parameter). */
+  borrowBindings: boolean;
   /**
    * The facts face over this iteration's module, rebuilt at every
    * inlineOnePass (the manager's invalidation law: this pass mutates caller
    * bodies, so a fact cached across iterations could name moved
-   * instructions). Undefined when the plain-site admission is stood down.
+   * instructions). Undefined when the plain-site leaf admission is stood
+   * down (the borrowed region binding walks its own structural law and
+   * consumes no cached face).
    */
   facts: OirFacts | undefined;
   /** The module's functions by name, refreshed per iteration (the
@@ -1349,6 +1767,9 @@ interface RewriteCtx {
    * stale (a splice can grow a parameter's alias set), so the plain-site
    * admission refuses them until the next iteration's fresh face. */
   mutated: Set<string>;
+  /** The borrowed binding's structural mention-scan cache, per callee name
+   * and parameter slot (the fail-safe walk's per-iteration memo). */
+  borrowScan: Map<string, Map<number, boolean>>;
 }
 
 /**
@@ -1507,7 +1928,8 @@ function transformList(list: IrInstr[], caller: IrFunc, ctx: RewriteCtx): IrInst
         }
         const early = ctx.earlyBy.get(instr.func)!;
         const localsMark = caller.locals.length;
-        const site = buildSiteBody(caller, instr, callee, early, { list: instrs, at: i, out }, ctx.traitLeaf, ctx);
+        const built = buildSiteBody(caller, instr, callee, early, { list: instrs, at: i, out }, ctx.traitLeaf, ctx);
+        const site = built.body;
         const size = instrCount(site);
         const cap = ctx.caps.get(caller.name) ?? Infinity;
         if (ctx.budget.remaining >= size && (ctx.currentSizes.get(caller.name) ?? 0) + size <= cap) {
@@ -1515,6 +1937,12 @@ function transformList(list: IrInstr[], caller: IrFunc, ctx: RewriteCtx): IrInst
           ctx.currentSizes.set(caller.name, (ctx.currentSizes.get(caller.name) ?? 0) + size);
           ctx.declaredSlots.set(caller.name, slotsNow + spliceCost);
           ctx.sites.count++;
+          // The borrowed binding's temp fold lands only now: a refused site
+          // kept its call, its temps and its producers untouched.
+          for (const producer of built.deletions) {
+            const at = out.lastIndexOf(producer);
+            if (at >= 0) out.splice(at, 1);
+          }
           out.push(...site);
           continue;
         }
@@ -1606,7 +2034,8 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
   // admission off the functions this iteration has already rewritten.
   ctx.funcsByName = funcs;
   ctx.mutated = new Set();
-  ctx.facts = ctx.leafBorrow ? oirFacts(module) : undefined;
+  ctx.borrowScan = new Map();
+  ctx.facts = ctx.leafBorrow || ctx.borrowBindings ? oirFacts(module) : undefined;
 
   // Call graph over every function, edges in module order (deterministic SCC).
   // Dead callers are NOT skipped: the emitter's reachability walk drops dead
@@ -1658,7 +2087,16 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
     // defers and frame slots run on the trap path, and an abort build
     // (padDefers undefined everywhere) never trips the guard.
     if (fn.padDefers !== undefined && fn.padDefers.length > 0) continue;
-    if (cyclic.has(fn.name) || instrCount(fn.body) > INLINE_BODY_BUDGET) continue;
+    // The body budget measures the PASS-ENTRY body (ctx.entryWithinBudget),
+    // never the current one: the fixpoint's own cascade grows a callee past
+    // the gate mid-run (measured on the ndarray census driver — addNew enters
+    // at 37, its wrapper sites splice in during iteration 1, and iteration 2
+    // re-measures it at 100 — so the re-measure refused the very splice the
+    // entry budget admitted, and the core call the census row names kept its
+    // call forever). The grown body stays bounded by the gates that re-measure
+    // at every site: the caller's doubling cap, the global instruction budget
+    // and the declared-locals ceiling all pay the splice's real cost.
+    if (cyclic.has(fn.name) || !ctx.entryWithinBudget.has(fn.name)) continue;
     // The instrumented build's step sites stay in their own frames (the
     // misattribution law on carriesStepSites); an unstamped body — every
     // plain debug and release build — is unaffected, and the walk is the
@@ -1666,6 +2104,21 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
     if (ctx.stepStamped.has(fn.name)) continue;
     const shape = analyzeCalleeShape(fn.body);
     if (shape.strayControl) continue;
+    // The loop-return-beside-mid-body-return relay shape keeps its call:
+    // the OIR seal's loop-leave hand-off mis-models it (the balance
+    // verifier refuses the spliced carrier with E0900 —
+    // examples/toml-config.rho's TomlValue__findEntry; master's own dist
+    // refuses identically at the same admission, so this is the splice
+    // machinery's latent edge, not this tree's). The refusal is the whole
+    // class, not one measured layout: any callee carrying both an in-loop
+    // return and a non-loop, non-trailing return stays a call until the
+    // hand-off is re-derived. The shapes without that second return splice
+    // and run (the tailrec-produced loop's single mid-loop return,
+    // inline.test.ts's pin; the loop-return-plus-trailing shape,
+    // inline-enums.test.ts's boxed-layout pin); the `?`-desugared returns
+    // sit outside loops and carry no in-loop return — the census wrapper
+    // chain's own shape stays admitted.
+    if (shape.loopReturnBesideMidBodyReturn) continue;
     if (fn.wasmRet !== "none") {
       // A value-returning callee must produce its result through a return
       // instruction; the lowerer ends every such body's top level with
@@ -1723,19 +2176,34 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
  * flat with no frame, no region and no per-element retain/release; false
  * refuses it, so every plain-call leaf site keeps the region path's
  * argument transfer — the pre-cure shape the generic-leaf tax's A/B
- * records take their baseline from.
+ * records take their baseline from. `borrowBindings` (default true)
+ * admits the borrowed region binding — a spliced callee's heap parameter
+ * whose body passes the structural mention law (`borrowScanAllows`) and
+ * whose argument transfer is the dup shape (`argumentTransferIsDup`) binds
+ * as a borrowed read: no argument dup, no region frame-end release, the
+ * reference count and the death moment both unchanged. False refuses it,
+ * so every region binding keeps the owned move — the pre-cure shape this
+ * admission's A/B records take their baseline from.
  */
-export function inlineFunctions(module: IrModule, budgetScale = 1, traitLeaf = true, leafBorrow = true): InlineResult {
+export function inlineFunctions(
+  module: IrModule,
+  budgetScale = 1,
+  traitLeaf = true,
+  leafBorrow = true,
+  borrowBindings = true,
+): InlineResult {
   const capGrowth = Math.floor(MAX_CALLER_GROWTH * budgetScale);
   const globalBudget = Math.floor(GLOBAL_INSTR_BUDGET * budgetScale);
   const startSizes = new Map<string, number>();
   const caps = new Map<string, number>();
   const currentSizes = new Map<string, number>();
+  const entryWithinBudget = new Set<string>();
   for (const fn of module.funcs) {
     const size = instrCount(fn.body);
     startSizes.set(fn.name, size);
     caps.set(fn.name, capGrowth * size);
     currentSizes.set(fn.name, size);
+    if (size <= INLINE_BODY_BUDGET) entryWithinBudget.add(fn.name);
   }
   const ctx: RewriteCtx = {
     eligible: new Map(),
@@ -1747,11 +2215,14 @@ export function inlineFunctions(module: IrModule, budgetScale = 1, traitLeaf = t
     budget: { remaining: globalBudget },
     sites: { count: 0 },
     stepStamped: new Set(module.funcs.filter((fn) => carriesStepSites(fn.body)).map((fn) => fn.name)),
+    entryWithinBudget,
     traitLeaf,
     leafBorrow,
+    borrowBindings,
     facts: undefined,
     funcsByName: new Map(),
     mutated: new Set(),
+    borrowScan: new Map(),
   };
   // The declared-slot counts the ceiling gates: computed once at pass entry
   // and advanced by every accepted splice (no function joins the module mid

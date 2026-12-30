@@ -364,7 +364,13 @@ async function runMain(
 
 describe("leaf-borrow: the plain-site leaf's A/B (the generic-leaf tax)", () => {
   it("the off switch keeps the region spelling: the leaf's transfer rides dup/drop/regions per element", () => {
-    const off = compile(GENERIC_LEAF, { leafBorrowInlineOpt: false });
+    // The pre-cure shape both A/B records take their baseline from needs
+    // BOTH region-path cures off: the leaf borrow's (leafBorrowInlineOpt)
+    // and the borrowed region binding's (borrowBindingsInlineOpt — the
+    // wrapper-chain cure, whose lever works on the same region path). With
+    // only the leaf borrow off, the region binding still borrows and the
+    // per-element transfer rides no dup/release pair — the next pin.
+    const off = compile(GENERIC_LEAF, { leafBorrowInlineOpt: false, borrowBindingsInlineOpt: false });
     assert.equal(off.ok, true, JSON.stringify(off.diagnostics));
     assert.ok(off.rcVerify?.ok);
     const main = off.ir!.funcs.find((f) => f.name === "main")!;
@@ -378,6 +384,23 @@ describe("leaf-borrow: the plain-site leaf's A/B (the generic-leaf tax)", () => 
     assert.equal(stats.drops, 2, "the off build keeps one parameter release per site");
     assert.equal(stats.calls.get("pick__f32"), undefined, "the region path already folded the pick call");
     assert.equal(stats.calls.get("scale__f32"), undefined, "the region path already folded the scale call");
+  });
+
+  it("the borrowed region binding folds the region path's transfer on its own switch", async () => {
+    // The wrapper-chain cure's lever, riding alone (the leaf borrow off):
+    // the same leaf sites splice through their regions with the heap
+    // parameters bound as borrowed reads — no argument dup, no parameter
+    // release. The run stays exact and leak-free.
+    const binding = compile(GENERIC_LEAF, { leafBorrowInlineOpt: false });
+    assert.equal(binding.ok, true, JSON.stringify(binding.diagnostics));
+    assert.ok(binding.rcVerify?.ok);
+    const main = binding.ir!.funcs.find((f) => f.name === "main")!;
+    const stats = loopStats(main);
+    assert.equal(stats.dups, 0, "the borrowed bindings need no argument dup");
+    assert.equal(stats.drops, 0, "the borrowed bindings need no parameter release");
+    const { out, live } = await runMain(GENERIC_LEAF, { leafBorrowInlineOpt: false });
+    assert.equal(live, 0);
+    assert.match(out.trim(), /^7168\.0$/, "4096 cells at 0.5 + 1.25 sum to 7168");
   });
 
   it("the on switch folds the leaf flat: no call, no region, no retain, no release in the loop", async () => {

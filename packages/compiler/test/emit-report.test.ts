@@ -428,7 +428,21 @@ describe("run report counters: the instrumented build counts a run's allocations
     total += a.get(j).len();
     j += 1;
   }
-  total
+  let mut pad = 0;
+  let mut k = 0;
+  while k < n {
+    pad += k * 5 - k * 3 - k - k;
+    pad -= k * 5 - k * 3 - k - k;
+    k += 1;
+  }
+  let mut pad2 = 0;
+  let mut k2 = 0;
+  while k2 < n {
+    pad2 += k2 * 7 - k2 * 4 - k2 - k2 - k2;
+    pad2 -= k2 * 7 - k2 * 4 - k2 - k2 - k2;
+    k2 += 1;
+  }
+  total + pad + pad2
 }
 fn main() -> i32 {
   fill(20)
