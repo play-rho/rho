@@ -343,19 +343,19 @@ pub fn copy[Dst: Writer, Src: Reader](mut dst: Dst, mut src: Src, max: i64) -> R
     if max >= 0 && total >= max {
       return Ok(total);
     }
-    let want = if max >= 0 && max - total < 8192 {
-      (max - total) as i32
-    } else {
-      8192
-    };
-    if want <= 0 {
-      return Ok(total);
-    }
     let n = src.read(chunk)?;
     if n == 0 {
       return Ok(total);
     }
-    let mut piece = sliceOf(chunk, 0, n);
+    // The cap cuts the CHUNK, not just the answer: a read that comes back
+    // past what remains of max moves only the remaining count, so the sink
+    // never receives a byte the cap did not buy.
+    let take = if max >= 0 && total + n as i64 > max {
+      (max - total) as i32
+    } else {
+      n
+    };
+    let mut piece = sliceOf(chunk, 0, take);
     while piece.len() > 0 {
       let took = dst.write(piece)?;
       if took == 0 {
@@ -363,7 +363,7 @@ pub fn copy[Dst: Writer, Src: Reader](mut dst: Dst, mut src: Src, max: i64) -> R
       }
       piece = sliceOf(piece, took, piece.len() - took);
     }
-    total += n as i64;
+    total += take as i64;
   }
   // Unreachable (see readLines' tail note).
   Err(IoError.Io(0))

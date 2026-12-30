@@ -331,6 +331,14 @@ function iterProducerLines() {
     `flatinfer-chain=${show(lxs.filter(isEven).map((v) => [v, v + 1]).slice(0, 2).flat())}`,
     `flatinfer-zip=${show(zipped.map(([v, name]) => [v, name.length]).flat())}`,
     `flatinfer-generic=${show([[10, 20], [30]].flat())}`,
+    // andThen: the option stage — None drops, Some unwraps; the earlier
+    // stages apply first (a map rides ahead of the option test) and take
+    // bounds the survivors after the option filter like after any stage.
+    "lazyandthen=2 1 4", // lxs's evens halve: 4->2, 2->1, 8->4; odds drop
+    "lazyandthen-empty=",
+    "lazyandthen-none=", // every element answers None: nothing survives
+    "lazyandthen-map=1 2 3 4", // the doubling rides AHEAD of the option test
+    "lazyandthen-take=2 1", // take bounds the survivors after the filter
     `producer-input=${show(lxs)}`, // the root untouched by every producer
   ];
 }
