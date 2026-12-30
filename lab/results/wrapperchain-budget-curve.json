@@ -3,7 +3,7 @@
  "record": "wrapperchain-budget-curve",
  "date": "2026-12-30",
  "machine": "localhost arm64 Apple M4 Pro 12 cores",
- "loadAverageAtStart": "5.29 8.78 9.77",
+ "loadAverageAtStart": "7.14 8.59 9.14",
  "baselines": {
   "oldDist": "/tmp/wc-budget30-dist/dist",
   "newDist": "this tree's packages/compiler/dist",
@@ -18,159 +18,159 @@
  "scaling": {
   "many-functions(150)": {
    "compileMs": {
-    "old": 89.7,
-    "new": 87.5
+    "old": 87.6,
+    "new": 88.8
    },
    "rounds": [
     {
      "ms": {
-      "old": 176.964667,
-      "new": 168.96679199999994
+      "old": 181.4185,
+      "new": 172.04066699999998
      },
      "calibration": {
-      "ratio": 0.974067625,
+      "ratio": 0.986291750000003,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "new": 105.99108299999989,
-      "old": 124.77637500000014
+      "new": 103.89308399999993,
+      "old": 107.24287499999991
      },
      "calibration": {
-      "ratio": 1.0290104999999983,
+      "ratio": 1.0469218750000095,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "old": 89.74454100000003,
-      "new": 87.54079200000001
+      "old": 87.55349999999999,
+      "new": 88.79270799999995
      },
      "calibration": {
-      "ratio": 0.9896355000000199,
+      "ratio": 1.0245312499999955,
       "verdict": "healthy"
      }
     }
    ],
-   "ratio": 0.9754
+   "ratio": 1.0142
   },
   "many-functions(600)": {
    "compileMs": {
-    "old": 277.5,
-    "new": 284.4
+    "old": 278,
+    "new": 271.6
    },
    "rounds": [
     {
      "ms": {
-      "old": 300.267208,
-      "new": 322.4105420000001
+      "old": 300.0977090000001,
+      "new": 328.3087499999999
      },
      "calibration": {
-      "ratio": 1.0328072499999905,
+      "ratio": 1.0401145000000156,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "new": 284.42545900000005,
-      "old": 316.00350000000026
+      "new": 271.5662080000002,
+      "old": 305.55262500000026
      },
      "calibration": {
-      "ratio": 0.9976822500000253,
+      "ratio": 1.0298229999999648,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "old": 277.52866600000016,
-      "new": 288.56762500000013
+      "old": 277.972084,
+      "new": 284.62266599999975
      },
      "calibration": {
-      "ratio": 1.040442750000011,
+      "ratio": 1.035786499999972,
       "verdict": "healthy"
      }
     }
    ],
-   "ratio": 1.0249
+   "ratio": 0.977
   },
   "big-match(500 arms)": {
    "compileMs": {
-    "old": 30.5,
-    "new": 25.2
+    "old": 36,
+    "new": 31.3
    },
    "rounds": [
     {
      "ms": {
-      "old": 37.789916000000176,
-      "new": 35.10145800000009
+      "old": 44.84162500000002,
+      "new": 37.08837500000027
      },
      "calibration": {
-      "ratio": 1.0333853749999662,
+      "ratio": 1.0343854999999849,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "new": 28.24033399999962,
-      "old": 32.71054099999992
+      "new": 40.93004199999996,
+      "old": 35.95533400000022
      },
      "calibration": {
-      "ratio": 1.0408124999999586,
+      "ratio": 1.0262603750000494,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "old": 30.50579199999993,
-      "new": 25.183624999999665
+      "old": 37.44662500000004,
+      "new": 31.33916700000009
      },
      "calibration": {
-      "ratio": 1.0346406250000086,
+      "ratio": 1.03385937500002,
       "verdict": "healthy"
      }
     }
    ],
-   "ratio": 0.8255
+   "ratio": 0.8716
   },
   "big-match(400 arms)": {
    "compileMs": {
-    "old": 19.2,
-    "new": 19.5
+    "old": 21.9,
+    "new": 21.6
    },
    "rounds": [
     {
      "ms": {
-      "old": 19.95633299999963,
-      "new": 20.758582999999817
+      "old": 28.30300000000034,
+      "new": 28.631792000000132
      },
      "calibration": {
-      "ratio": 1.0316771249999874,
+      "ratio": 1.027791749999949,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "new": 19.46091699999988,
-      "old": 19.671875
+      "new": 21.621458000000075,
+      "old": 24.426874999999654
      },
      "calibration": {
-      "ratio": 1.0229999999999677,
+      "ratio": 1.0399166249999894,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "old": 19.245540999999776,
-      "new": 19.720458999999664
+      "old": 21.87079200000062,
+      "new": 24.05708400000003
      },
      "calibration": {
-      "ratio": 1.0370052499999929,
+      "ratio": 1.0526978749999785,
       "verdict": "healthy"
      }
     }
    ],
-   "ratio": 1.0112
+   "ratio": 0.9886
   }
  },
  "rows": {
@@ -179,82 +179,82 @@
    "reps": 400,
    "checksum": "ck=522240",
    "compileMs": {
-    "old-lib": 50.1,
-    "new-lib": 55.7
+    "old-lib": 51.1,
+    "new-lib": 57.5
    },
    "compileRounds": [
     {
      "ms": {
-      "old-lib": 83.25950000000057,
-      "new-lib": 94.66416599999957
+      "old-lib": 91.15324999999939,
+      "new-lib": 99.72804199999973
      },
      "calibration": {
-      "ratio": 1.026442750000001,
+      "ratio": 1.0483853750000662,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "new-lib": 62.89770799999951,
-      "old-lib": 58.203833000000486
+      "new-lib": 65.7846669999999,
+      "old-lib": 63.14983399999983
      },
      "calibration": {
-      "ratio": 0.9889739999999847,
+      "ratio": 1.0379271250000102,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "old-lib": 50.118916000000354,
-      "new-lib": 55.693999999999505
+      "old-lib": 51.12079199999971,
+      "new-lib": 57.540750000000116
      },
      "calibration": {
-      "ratio": 1.001588624999954,
+      "ratio": 1.037666624999929,
       "verdict": "healthy"
      }
     }
    ],
    "v8": {
     "minMs": {
-     "old-scalar": 0.0724,
-     "new-scalar": 0.0776,
-     "old-plain": 0.0705,
-     "new-plain": 0.0569
+     "old-scalar": 0.0784,
+     "new-scalar": 0.0789,
+     "old-plain": 0.072,
+     "new-plain": 0.0689
     },
     "rounds": [
      {
       "ms": {
-       "old-scalar": 0.19812499999989086,
-       "new-scalar": 0.15512499999931606,
-       "old-plain": 0.1266249999998763,
-       "new-plain": 0.12687499999992724
+       "old-scalar": 0.2097090000006574,
+       "new-scalar": 0.16425000000072032,
+       "old-plain": 0.151042000000416,
+       "new-plain": 0.1435830000000351
       },
       "calibration": {
-       "ratio": 1.0045417499999303,
+       "ratio": 1.0473855000000185,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "new-scalar": 0.08725000000049477,
-       "old-plain": 0.15308299999924202,
-       "new-plain": 0.1391249999996944,
-       "old-scalar": 0.07241599999997561
+       "new-scalar": 0.09400000000005093,
+       "old-plain": 0.1804999999994834,
+       "new-plain": 0.14304200000060519,
+       "old-scalar": 0.08808300000055169
       },
       "calibration": {
-       "ratio": 1.0423489999999447,
+       "ratio": 1.02310937499999,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "old-plain": 0.07050000000072032,
-       "new-plain": 0.056916999999884865,
-       "old-scalar": 0.07933299999967858,
-       "new-scalar": 0.07762500000080763
+       "old-plain": 0.072041999999783,
+       "new-plain": 0.06887499999993452,
+       "old-scalar": 0.07837500000005093,
+       "new-scalar": 0.0788749999992433
       },
       "calibration": {
-       "ratio": 1.0358750000000327,
+       "ratio": 1.0492812500000355,
        "verdict": "healthy"
       }
      }
@@ -263,30 +263,30 @@
    "wasmtime": {
     "reps": 16000,
     "minMs": {
-     "old-lib": 1.987,
-     "new-lib": 1.746
+     "old-lib": 1.787,
+     "new-lib": 1.76
     },
     "rounds": [
      {
       "ms": {
-       "old-lib": 1.986916,
-       "new-lib": 1.746125
+       "old-lib": 2.115333,
+       "new-lib": 1.795083
       }
      },
      {
       "ms": {
-       "new-lib": 2.079084,
-       "old-lib": 2.009167
+       "new-lib": 1.759834,
+       "old-lib": 1.787208
       }
      }
     ]
    },
    "ratios": {
-    "scalarSpeedup_v8": 0.933,
-    "wrapper_old": 1.027,
-    "wrapper_new": 1.3638,
-    "compileRatio": 1.1118,
-    "libSpeedup_wasmtime": 1.138
+    "scalarSpeedup_v8": 0.9937,
+    "wrapper_old": 1.0889,
+    "wrapper_new": 1.1451,
+    "compileRatio": 1.1252,
+    "libSpeedup_wasmtime": 1.0153
    }
   },
   "ndarray/numeric.add-f32": {
@@ -294,82 +294,82 @@
    "reps": 400,
    "checksum": "ck=4389456576512",
    "compileMs": {
-    "old-lib": 505.2,
-    "new-lib": 574.7
+    "old-lib": 516.2,
+    "new-lib": 618.4
    },
    "compileRounds": [
     {
      "ms": {
-      "old-lib": 608.1288750000003,
-      "new-lib": 770.8585000000003
+      "old-lib": 686.4626670000007,
+      "new-lib": 791.3956660000003
      },
      "calibration": {
-      "ratio": 1.015677000000096,
+      "ratio": 1.042052124999941,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "new-lib": 574.745167,
-      "old-lib": 580.7704169999997
+      "new-lib": 618.4298330000001,
+      "old-lib": 572.0080829999997
      },
      "calibration": {
-      "ratio": 1.036151000000018,
+      "ratio": 1.0341406249999636,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "old-lib": 505.19725000000017,
-      "new-lib": 610.9433329999993
+      "old-lib": 516.1693329999998,
+      "new-lib": 637.143333
      },
      "calibration": {
-      "ratio": 1.023458249999976,
+      "ratio": 1.0420677499998874,
       "verdict": "healthy"
      }
     }
    ],
    "v8": {
     "minMs": {
-     "old-scalar": 3.2063,
-     "new-scalar": 2.6282,
-     "old-plain": 2.2233,
-     "new-plain": 2.1693
+     "old-scalar": 3.2952,
+     "new-scalar": 2.7324,
+     "old-plain": 2.1724,
+     "new-plain": 2.2025
     },
     "rounds": [
      {
       "ms": {
-       "old-scalar": 3.636500000000524,
-       "new-scalar": 3.180957999999009,
-       "old-plain": 2.223290999998426,
-       "new-plain": 2.206791999999041
+       "old-scalar": 3.7445840000000317,
+       "new-scalar": 3.2410409999993135,
+       "old-plain": 2.2477080000007845,
+       "new-plain": 2.2484170000006998
       },
       "calibration": {
-       "ratio": 1.0298906250000073,
+       "ratio": 1.0249269999999342,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "new-scalar": 3.0587909999994736,
-       "old-plain": 2.2637090000007447,
-       "new-plain": 2.205167000000074,
-       "old-scalar": 3.631333999999697
+       "new-scalar": 3.1560000000008586,
+       "old-plain": 2.262790999999197,
+       "new-plain": 2.2527499999996508,
+       "old-scalar": 3.692291999999725
       },
       "calibration": {
-       "ratio": 1.0323332499999651,
+       "ratio": 1.0387707500001397,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "old-plain": 2.2330000000001746,
-       "new-plain": 2.169333000001643,
-       "old-scalar": 3.206292000000758,
-       "new-scalar": 2.6282499999997526
+       "old-plain": 2.1724169999997684,
+       "new-plain": 2.2024579999997513,
+       "old-scalar": 3.295208999999886,
+       "new-scalar": 2.732417000001078
       },
       "calibration": {
-       "ratio": 1.0379374999999982,
+       "ratio": 1.0308906249999836,
        "verdict": "healthy"
       }
      }
@@ -378,30 +378,30 @@
    "wasmtime": {
     "reps": 16000,
     "minMs": {
-     "old-lib": 47.587,
-     "new-lib": 45.946
+     "old-lib": 47.729,
+     "new-lib": 45.837
     },
     "rounds": [
      {
       "ms": {
-       "old-lib": 47.927417,
-       "new-lib": 47.632
+       "old-lib": 48.646083,
+       "new-lib": 46.76575
       }
      },
      {
       "ms": {
-       "new-lib": 45.94625,
-       "old-lib": 47.586875
+       "new-lib": 45.83675,
+       "old-lib": 47.728708
       }
      }
     ]
    },
    "ratios": {
-    "scalarSpeedup_v8": 1.22,
-    "wrapper_old": 1.4421,
-    "wrapper_new": 1.2115,
-    "compileRatio": 1.1376,
-    "libSpeedup_wasmtime": 1.0357
+    "scalarSpeedup_v8": 1.206,
+    "wrapper_old": 1.5168,
+    "wrapper_new": 1.2406,
+    "compileRatio": 1.198,
+    "libSpeedup_wasmtime": 1.0413
    }
   },
   "ndarray/numeric.addInto-f32": {
@@ -409,82 +409,82 @@
    "reps": 400,
    "checksum": "ck=4389456576512",
    "compileMs": {
-    "old-lib": 434.7,
-    "new-lib": 523.4
+    "old-lib": 465.7,
+    "new-lib": 597.8
    },
    "compileRounds": [
     {
      "ms": {
-      "old-lib": 464.1231250000001,
-      "new-lib": 578.8461659999994
+      "old-lib": 465.68666699999994,
+      "new-lib": 623.0458330000001
      },
      "calibration": {
-      "ratio": 1.0446249999999964,
+      "ratio": 1.0205312499999764,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "new-lib": 579.6592499999988,
-      "old-lib": 465.9269999999997
+      "new-lib": 602.180624999999,
+      "old-lib": 505.0927499999998
      },
      "calibration": {
-      "ratio": 0.9917291249998925,
+      "ratio": 1.0481822499998543,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "old-lib": 434.6813750000001,
-      "new-lib": 523.4415829999998
+      "old-lib": 483.1389999999992,
+      "new-lib": 597.7731669999994
      },
      "calibration": {
-      "ratio": 1.049739624999802,
+      "ratio": 1.057026124999993,
       "verdict": "healthy"
      }
     }
    ],
    "v8": {
     "minMs": {
-     "old-scalar": 2.7946,
-     "new-scalar": 2.2321,
-     "old-plain": 0.1947,
-     "new-plain": 0.1794
+     "old-scalar": 2.8564,
+     "new-scalar": 2.3618,
+     "old-plain": 0.1983,
+     "new-plain": 0.183
     },
     "rounds": [
      {
       "ms": {
-       "old-scalar": 2.8933340000003227,
-       "new-scalar": 2.3587080000033893,
-       "old-plain": 0.19474999999874854,
-       "new-plain": 0.18833299999823794
+       "old-scalar": 2.8677500000012515,
+       "new-scalar": 2.361790999999357,
+       "old-plain": 0.1983330000002752,
+       "new-plain": 0.2035409999989497
       },
       "calibration": {
-       "ratio": 1.0478542500000003,
+       "ratio": 1.0491458750002494,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "new-scalar": 2.232124999998632,
-       "old-plain": 0.2042089999995369,
-       "new-plain": 0.21229099999982282,
-       "old-scalar": 2.794624999998632
+       "new-scalar": 2.3706249999995634,
+       "old-plain": 0.23699999999735155,
+       "new-plain": 0.20179099999950267,
+       "old-scalar": 2.8564169999990554
       },
       "calibration": {
-       "ratio": 1.0031197500002236,
+       "ratio": 1.0474531249997199,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "old-plain": 0.1983749999999418,
-       "new-plain": 0.179416000002675,
-       "old-scalar": 2.8369590000002063,
-       "new-scalar": 2.3208750000012515
+       "old-plain": 0.20254100000238395,
+       "new-plain": 0.18299999999726424,
+       "old-scalar": 2.9957920000015292,
+       "new-scalar": 2.911000000000058
       },
       "calibration": {
-       "ratio": 1.0296406249999563,
+       "ratio": 1.0109374999997272,
        "verdict": "healthy"
       }
      }
@@ -493,30 +493,30 @@
    "wasmtime": {
     "reps": 16000,
     "minMs": {
-     "old-lib": 21.844,
-     "new-lib": 20.074
+     "old-lib": 23.583,
+     "new-lib": 23.864
     },
     "rounds": [
      {
       "ms": {
-       "old-lib": 21.844375,
-       "new-lib": 20.548625
+       "old-lib": 23.656875,
+       "new-lib": 29.314625
       }
      },
      {
       "ms": {
-       "new-lib": 20.074375,
-       "old-lib": 21.98025
+       "new-lib": 23.864209,
+       "old-lib": 23.583042
       }
      }
     ]
    },
    "ratios": {
-    "scalarSpeedup_v8": 1.252,
-    "wrapper_old": 14.3534,
-    "wrapper_new": 12.442,
-    "compileRatio": 1.204,
-    "libSpeedup_wasmtime": 1.0882
+    "scalarSpeedup_v8": 1.2094,
+    "wrapper_old": 14.4044,
+    "wrapper_new": 12.906,
+    "compileRatio": 1.2837,
+    "libSpeedup_wasmtime": 0.9882
    }
   },
   "ndarray/numeric.dot-f32": {
@@ -524,82 +524,82 @@
    "reps": 400,
    "checksum": "ck=1159725056",
    "compileMs": {
-    "old-lib": 403.6,
-    "new-lib": 461
+    "old-lib": 426.8,
+    "new-lib": 542.1
    },
    "compileRounds": [
     {
      "ms": {
-      "old-lib": 424.0655420000003,
-      "new-lib": 525.9847919999993
+      "old-lib": 426.8174590000017,
+      "new-lib": 609.1340830000008
      },
      "calibration": {
-      "ratio": 1.0272187499999745,
+      "ratio": 1.0455207499999233,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "new-lib": 505.864375000001,
-      "old-lib": 429.6614580000023
+      "new-lib": 542.0726250000007,
+      "old-lib": 495.6211250000015
      },
      "calibration": {
-      "ratio": 1.0290520000003198,
+      "ratio": 1.0510676249996322,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "old-lib": 403.6180000000022,
-      "new-lib": 461.0186670000003
+      "old-lib": 510.3782500000016,
+      "new-lib": 597.2210830000004
      },
      "calibration": {
-      "ratio": 1.0352500000003602,
+      "ratio": 1.1073593750002146,
       "verdict": "healthy"
      }
     }
    ],
    "v8": {
     "minMs": {
-     "old-scalar": 1.2129,
-     "new-scalar": 1.2314,
-     "old-plain": 0.9263,
-     "new-plain": 0.9252
+     "old-scalar": 1.2708,
+     "new-scalar": 1.2741,
+     "old-plain": 0.956,
+     "new-plain": 0.958
     },
     "rounds": [
      {
       "ms": {
-       "old-scalar": 1.2128750000010768,
-       "new-scalar": 1.2313749999993888,
-       "old-plain": 0.9320410000000265,
-       "new-plain": 0.9462500000008731
+       "old-scalar": 1.3530830000017886,
+       "new-scalar": 1.2741250000035507,
+       "old-plain": 0.9581250000010186,
+       "new-plain": 0.9579589999993914
       },
       "calibration": {
-       "ratio": 1.0182968750000327,
+       "ratio": 1.0278229999998985,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "new-scalar": 1.268792000002577,
-       "old-plain": 0.9262909999997646,
-       "new-plain": 0.9287499999991269,
-       "old-scalar": 1.2544579999994312
+       "new-scalar": 1.364540999999008,
+       "old-plain": 0.955999999998312,
+       "new-plain": 0.9639170000009472,
+       "old-scalar": 1.2707919999993464
       },
       "calibration": {
-       "ratio": 0.9905468749998363,
+       "ratio": 1.1101302500001111,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "old-plain": 0.9309580000008282,
-       "new-plain": 0.9252079999969283,
-       "old-scalar": 1.2591249999968568,
-       "new-scalar": 1.2862500000010186
+       "old-plain": 0.9955840000002354,
+       "new-plain": 0.9767500000016298,
+       "old-scalar": 1.3166249999994761,
+       "new-scalar": 1.3293339999981981
       },
       "calibration": {
-       "ratio": 1.0168593749999673,
+       "ratio": 1.0475052500000857,
        "verdict": "healthy"
       }
      }
@@ -608,30 +608,30 @@
    "wasmtime": {
     "reps": 16000,
     "minMs": {
-     "old-lib": 54.789,
-     "new-lib": 54.334
+     "old-lib": 56.734,
+     "new-lib": 58.365
     },
     "rounds": [
      {
       "ms": {
-       "old-lib": 54.788791,
-       "new-lib": 54.333583
+       "old-lib": 60.553541,
+       "new-lib": 58.365084
       }
      },
      {
       "ms": {
-       "new-lib": 55.264125,
-       "old-lib": 54.819875
+       "new-lib": 59.195875,
+       "old-lib": 56.734042
       }
      }
     ]
    },
    "ratios": {
-    "scalarSpeedup_v8": 0.985,
-    "wrapper_old": 1.3094,
-    "wrapper_new": 1.331,
-    "compileRatio": 1.1422,
-    "libSpeedup_wasmtime": 1.0084
+    "scalarSpeedup_v8": 0.9974,
+    "wrapper_old": 1.3293,
+    "wrapper_new": 1.33,
+    "compileRatio": 1.2701,
+    "libSpeedup_wasmtime": 0.9721
    }
   },
   "ndarray/numeric.addBroadcast-f32": {
@@ -639,82 +639,82 @@
    "reps": 400,
    "checksum": "ck=4389456576512",
    "compileMs": {
-    "old-lib": 428,
-    "new-lib": 532.6
+    "old-lib": 442.3,
+    "new-lib": 545.9
    },
    "compileRounds": [
     {
      "ms": {
-      "old-lib": 428.04791699999987,
-      "new-lib": 550.5546670000003
+      "old-lib": 453.7730410000004,
+      "new-lib": 603.1535000000003
      },
      "calibration": {
-      "ratio": 1.0412031249998108,
+      "ratio": 1.0362447500001508,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "new-lib": 532.648583000002,
-      "old-lib": 445.0326660000028
+      "new-lib": 557.4927499999976,
+      "old-lib": 528.0373749999999
      },
      "calibration": {
-      "ratio": 1.0197917499999676,
+      "ratio": 1.0373646250000093,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "old-lib": 438.9242079999967,
-      "new-lib": 575.6927919999944
+      "old-lib": 442.2713340000046,
+      "new-lib": 545.9057499999981
      },
      "calibration": {
-      "ratio": 1.0348697500003254,
+      "ratio": 1.0390572500000417,
       "verdict": "healthy"
      }
     }
    ],
    "v8": {
     "minMs": {
-     "old-scalar": 3.3035,
-     "new-scalar": 3.1133,
-     "old-plain": 2.2787,
-     "new-plain": 2.2318
+     "old-scalar": 3.3728,
+     "new-scalar": 3.043,
+     "old-plain": 2.2521,
+     "new-plain": 2.1902
     },
     "rounds": [
      {
       "ms": {
-       "old-scalar": 3.952833000003011,
-       "new-scalar": 3.8760830000028363,
-       "old-plain": 2.3189170000041486,
-       "new-plain": 2.2693750000034925
+       "old-scalar": 3.867500000000291,
+       "new-scalar": 3.9174999999959255,
+       "old-plain": 2.366874999999709,
+       "new-plain": 2.238791999996465
       },
       "calibration": {
-       "ratio": 1.0096302499996455,
+       "ratio": 1.0370937500001673,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "new-scalar": 3.403707999998005,
-       "old-plain": 2.2787089999983436,
-       "new-plain": 2.231791999998677,
-       "old-scalar": 3.557915999997931
+       "new-scalar": 3.420083999997587,
+       "old-plain": 2.2556669999976293,
+       "new-plain": 2.1902499999996508,
+       "old-scalar": 3.583666999998968
       },
       "calibration": {
-       "ratio": 1.035854124999787,
+       "ratio": 1.0266093749996799,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "old-plain": 2.284250000004249,
-       "new-plain": 2.3067499999961,
-       "old-scalar": 3.303541999994195,
-       "new-scalar": 3.113334000001487
+       "old-plain": 2.2521249999990687,
+       "new-plain": 2.2758749999993597,
+       "old-scalar": 3.372832999993989,
+       "new-scalar": 3.0429589999985183
       },
       "calibration": {
-       "ratio": 1.0369582499997705,
+       "ratio": 1.038812499999949,
        "verdict": "healthy"
       }
      }
@@ -723,30 +723,30 @@
    "wasmtime": {
     "reps": 16000,
     "minMs": {
-     "old-lib": 58.585,
-     "new-lib": 58.674
+     "old-lib": 59.019,
+     "new-lib": 58.351
     },
     "rounds": [
      {
       "ms": {
-       "old-lib": 58.721292,
-       "new-lib": 58.8415
+       "old-lib": 59.018959,
+       "new-lib": 58.755042
       }
      },
      {
       "ms": {
-       "new-lib": 58.674167,
-       "old-lib": 58.584875
+       "new-lib": 58.35075,
+       "old-lib": 59.966334
       }
      }
     ]
    },
    "ratios": {
-    "scalarSpeedup_v8": 1.0611,
-    "wrapper_old": 1.4497,
-    "wrapper_new": 1.395,
-    "compileRatio": 1.2444,
-    "libSpeedup_wasmtime": 0.9985
+    "scalarSpeedup_v8": 1.1084,
+    "wrapper_old": 1.4976,
+    "wrapper_new": 1.3894,
+    "compileRatio": 1.2342,
+    "libSpeedup_wasmtime": 1.0114
    }
   },
   "kernels/cmath.mulC64-f32": {
@@ -754,82 +754,82 @@
    "reps": 400,
    "checksum": "ck=120259084288",
    "compileMs": {
-    "old-lib": 112.5,
-    "new-lib": 124.2
+    "old-lib": 131.7,
+    "new-lib": 133.1
    },
    "compileRounds": [
     {
      "ms": {
-      "old-lib": 112.45904199999495,
-      "new-lib": 135.7567909999998
+      "old-lib": 131.71820900000603,
+      "new-lib": 133.0552499999976
      },
      "calibration": {
-      "ratio": 1.0194218749993524,
+      "ratio": 1.0439687499992942,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "new-lib": 133.4082500000004,
-      "old-lib": 124.65962500000023
+      "new-lib": 154.63787500000035,
+      "old-lib": 145.5989580000023
      },
      "calibration": {
-      "ratio": 1.0128073750001931,
+      "ratio": 1.0325416250007038,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "old-lib": 114.39300000000367,
-      "new-lib": 124.21825000000536
+      "old-lib": 132.60704200000328,
+      "new-lib": 156.7815000000046
      },
      "calibration": {
-      "ratio": 1.0003281250001237,
+      "ratio": 1.0199583749999874,
       "verdict": "healthy"
      }
     }
    ],
    "v8": {
     "minMs": {
-     "old-scalar": 3.2369,
-     "new-scalar": 3.2779,
-     "old-plain": 5.7798,
-     "new-plain": 5.7767
+     "old-scalar": 3.4036,
+     "new-scalar": 3.4049,
+     "old-plain": 6.0388,
+     "new-plain": 6.0468
     },
     "rounds": [
      {
       "ms": {
-       "old-scalar": 3.348166999996465,
-       "new-scalar": 3.277874999999767,
-       "old-plain": 5.779833000000508,
-       "new-plain": 5.77666699999827
+       "old-scalar": 3.507833000003302,
+       "new-scalar": 3.446541999997862,
+       "old-plain": 6.038790999999037,
+       "new-plain": 6.2011249999995925
       },
       "calibration": {
-       "ratio": 1.0268697499996051,
+       "ratio": 1.0252447499997288,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "new-scalar": 3.3473329999978887,
-       "old-plain": 5.957875000000058,
-       "new-plain": 6.036957999996957,
-       "old-scalar": 3.3111250000001746
+       "new-scalar": 3.5947500000038417,
+       "old-plain": 6.331916999995883,
+       "new-plain": 6.046833000000333,
+       "old-scalar": 3.578708999993978
       },
       "calibration": {
-       "ratio": 1.0178228750000926,
+       "ratio": 1.019708375000846,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "old-plain": 5.793541999999434,
-       "new-plain": 5.952582999998413,
-       "old-scalar": 3.2368749999950523,
-       "new-scalar": 3.2821249999979045
+       "old-plain": 6.283708000002662,
+       "new-plain": 6.172207999996317,
+       "old-scalar": 3.4035839999996824,
+       "new-scalar": 3.4049159999995027
       },
       "calibration": {
-       "ratio": 1.0254843749999054,
+       "ratio": 1.0228906249994907,
        "verdict": "healthy"
       }
      }
@@ -838,30 +838,30 @@
    "wasmtime": {
     "reps": 16000,
     "minMs": {
-     "old-lib": 59.137,
-     "new-lib": 58.825
+     "old-lib": 63.832,
+     "new-lib": 65.284
     },
     "rounds": [
      {
       "ms": {
-       "old-lib": 60.658541,
-       "new-lib": 60.309042
+       "old-lib": 82.0305,
+       "new-lib": 65.861709
       }
      },
      {
       "ms": {
-       "new-lib": 58.824958,
-       "old-lib": 59.136666
+       "new-lib": 65.283875,
+       "old-lib": 63.832083
       }
      }
     ]
    },
    "ratios": {
-    "scalarSpeedup_v8": 0.9875,
-    "wrapper_old": 0.56,
-    "wrapper_new": 0.5674,
-    "compileRatio": 1.104,
-    "libSpeedup_wasmtime": 1.0053
+    "scalarSpeedup_v8": 0.9996,
+    "wrapper_old": 0.5636,
+    "wrapper_new": 0.5631,
+    "compileRatio": 1.0106,
+    "libSpeedup_wasmtime": 0.9778
    }
   },
   "kernels/intvector.add-i32": {
@@ -869,82 +869,82 @@
    "reps": 400,
    "checksum": "ck=32768",
    "compileMs": {
-    "old-lib": 56.2,
-    "new-lib": 64.2
+    "old-lib": 55.5,
+    "new-lib": 64
    },
    "compileRounds": [
     {
      "ms": {
-      "old-lib": 62.3179999999993,
-      "new-lib": 71.07325000000128
+      "old-lib": 69.58179199999722,
+      "new-lib": 72.43091700000514
      },
      "calibration": {
-      "ratio": 1.0175728750000417,
+      "ratio": 1.0465519999997923,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "new-lib": 65.7412919999988,
-      "old-lib": 60.09766600000148
+      "new-lib": 67.60787500000151,
+      "old-lib": 56.693042000006244
      },
      "calibration": {
-      "ratio": 1.0289167499995528,
+      "ratio": 1.0443750000004002,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "old-lib": 56.23266700000386,
-      "new-lib": 64.19645899999887
+      "old-lib": 55.5078330000033,
+      "new-lib": 63.956208000003244
      },
      "calibration": {
-      "ratio": 1.037062500000502,
+      "ratio": 1.010124999999789,
       "verdict": "healthy"
      }
     }
    ],
    "v8": {
     "minMs": {
-     "old-scalar": 1.0019,
-     "new-scalar": 1.0002,
-     "old-plain": 2.2866,
-     "new-plain": 2.2107
+     "old-scalar": 1.0169,
+     "new-scalar": 1.0155,
+     "old-plain": 2.2525,
+     "new-plain": 2.242
     },
     "rounds": [
      {
       "ms": {
-       "old-scalar": 1.022624999997788,
-       "new-scalar": 1.0001670000056038,
-       "old-plain": 2.2865830000009737,
-       "new-plain": 2.2107079999987036
+       "old-scalar": 1.0360409999993863,
+       "new-scalar": 1.0284170000013546,
+       "old-plain": 2.2788329999966663,
+       "new-plain": 2.3355000000010477
       },
       "calibration": {
-       "ratio": 1.0261771249997764,
+       "ratio": 1.0195988750001561,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "new-scalar": 1.0407500000001164,
-       "old-plain": 2.3446249999979045,
-       "new-plain": 2.2982499999998254,
-       "old-scalar": 1.031541999996989
+       "new-scalar": 1.0507500000021537,
+       "old-plain": 2.28125,
+       "new-plain": 2.242000000005646,
+       "old-scalar": 1.0184579999986454
       },
       "calibration": {
-       "ratio": 1.0161302500000602,
+       "ratio": 1.0354999999999563,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "old-plain": 2.308500000006461,
-       "new-plain": 2.2280829999945126,
-       "old-scalar": 1.0018750000017462,
-       "new-scalar": 1.0421669999996084
+       "old-plain": 2.2524580000026617,
+       "new-plain": 2.320416999995359,
+       "old-scalar": 1.0169160000004922,
+       "new-scalar": 1.0155420000010054
       },
       "calibration": {
-       "ratio": 1.0334375000002183,
+       "ratio": 1.0310156249997817,
        "verdict": "healthy"
       }
      }
@@ -953,30 +953,30 @@
    "wasmtime": {
     "reps": 16000,
     "minMs": {
-     "old-lib": 37.094,
-     "new-lib": 37.784
+     "old-lib": 37.689,
+     "new-lib": 38.274
     },
     "rounds": [
      {
       "ms": {
-       "old-lib": 37.093625,
-       "new-lib": 37.784125
+       "old-lib": 37.689208,
+       "new-lib": 38.523667
       }
      },
      {
       "ms": {
-       "new-lib": 37.846542,
-       "old-lib": 37.96975
+       "new-lib": 38.273916,
+       "old-lib": 39.245625
       }
      }
     ]
    },
    "ratios": {
-    "scalarSpeedup_v8": 1.0017,
-    "wrapper_old": 0.4382,
-    "wrapper_new": 0.4524,
-    "compileRatio": 1.1423,
-    "libSpeedup_wasmtime": 0.9817
+    "scalarSpeedup_v8": 1.0014,
+    "wrapper_old": 0.4515,
+    "wrapper_new": 0.4529,
+    "compileRatio": 1.1532,
+    "libSpeedup_wasmtime": 0.9847
    }
   },
   "kernels/vectorf32.zipMap-f32": {
@@ -984,82 +984,82 @@
    "reps": 400,
    "checksum": "ck=4389456576512",
    "compileMs": {
-    "old-lib": 56.6,
-    "new-lib": 67.3
+    "old-lib": 54.6,
+    "new-lib": 71.3
    },
    "compileRounds": [
     {
      "ms": {
-      "old-lib": 67.72916599999735,
-      "new-lib": 77.5590000000011
+      "old-lib": 65.79062500000146,
+      "new-lib": 82.3360840000023
      },
      "calibration": {
-      "ratio": 0.998411374999705,
+      "ratio": 1.0212240000000747,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "new-lib": 70.52679100000387,
-      "old-lib": 60.14712500000314
+      "new-lib": 71.34487499999523,
+      "old-lib": 58.57474999999977
      },
      "calibration": {
-      "ratio": 1.0282968750007058,
+      "ratio": 1.0480103749996488,
       "verdict": "healthy"
      }
     },
     {
      "ms": {
-      "old-lib": 56.55287500000122,
-      "new-lib": 67.28504200000316
+      "old-lib": 54.648458999996365,
+      "new-lib": 74.42666599999939
      },
      "calibration": {
-      "ratio": 1.0223125000002256,
+      "ratio": 1.0311041249997288,
       "verdict": "healthy"
      }
     }
    ],
    "v8": {
     "minMs": {
-     "old-scalar": 3.5073,
-     "new-scalar": 3.5416,
-     "old-plain": 2.1568,
-     "new-plain": 2.224
+     "old-scalar": 3.4702,
+     "new-scalar": 3.6353,
+     "old-plain": 2.2421,
+     "new-plain": 2.2123
     },
     "rounds": [
      {
       "ms": {
-       "old-scalar": 3.5886670000036247,
-       "new-scalar": 3.5953339999978198,
-       "old-plain": 2.188916999999492,
-       "new-plain": 2.2483330000031856
+       "old-scalar": 3.4702089999991586,
+       "new-scalar": 3.6353329999983544,
+       "old-plain": 2.2535829999978887,
+       "new-plain": 2.2122919999965234
       },
       "calibration": {
-       "ratio": 1.02740625000024,
+       "ratio": 1.0365052500001184,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "new-scalar": 3.5587499999965075,
-       "old-plain": 2.242540999999619,
-       "new-plain": 2.224000000001979,
-       "old-scalar": 3.7943750000049477
+       "new-scalar": 3.6963749999995343,
+       "old-plain": 2.2526250000009895,
+       "new-plain": 2.261583999999857,
+       "old-scalar": 3.7033339999979944
       },
       "calibration": {
-       "ratio": 1.0315988749998724,
+       "ratio": 1.0425052500004313,
        "verdict": "healthy"
       }
      },
      {
       "ms": {
-       "old-plain": 2.1567920000015874,
-       "new-plain": 2.273542000002635,
-       "old-scalar": 3.507292000002053,
-       "new-scalar": 3.5415829999983544
+       "old-plain": 2.242083000004641,
+       "new-plain": 2.2228329999998095,
+       "old-scalar": 3.604833999997936,
+       "new-scalar": 3.647499999999127
       },
       "calibration": {
-       "ratio": 1.027682249999998,
+       "ratio": 1.0350886249998439,
        "verdict": "healthy"
       }
      }
@@ -1068,30 +1068,30 @@
    "wasmtime": {
     "reps": 16000,
     "minMs": {
-     "old-lib": 167.501,
-     "new-lib": 168.831
+     "old-lib": 178.832,
+     "new-lib": 177.122
     },
     "rounds": [
      {
       "ms": {
-       "old-lib": 167.500708,
-       "new-lib": 168.831208
+       "old-lib": 182.151625,
+       "new-lib": 183.159667
       }
      },
      {
       "ms": {
-       "new-lib": 173.10525,
-       "old-lib": 167.520291
+       "new-lib": 177.122084,
+       "old-lib": 178.8315
       }
      }
     ]
    },
    "ratios": {
-    "scalarSpeedup_v8": 0.9903,
-    "wrapper_old": 1.6262,
-    "wrapper_new": 1.5924,
-    "compileRatio": 1.189,
-    "libSpeedup_wasmtime": 0.9921
+    "scalarSpeedup_v8": 0.9546,
+    "wrapper_old": 1.5477,
+    "wrapper_new": 1.6432,
+    "compileRatio": 1.3059,
+    "libSpeedup_wasmtime": 1.0097
    }
   }
  }
