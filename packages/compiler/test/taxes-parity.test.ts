@@ -36,9 +36,15 @@ import {
  *    machine class, so the bar bites a refused cure and never an honest
  *    run). The four shapes are the reference record's: the field-path
  *    access read-write and read-only, the monomorphized trait call, and
- *    the parameter-bound loop. The A/B deltas live in the records:
- *    lab/results/taxes-baseline.json, taxes-cure1.json, taxes-cure2.json,
- *    taken by lab/taxes-ab.mjs.
+ *    the parameter-bound loop. Each pin names the record it judges
+ *    against — the field-path shapes judge taxes-cure1.json's cured rows,
+ *    the trait shape taxes-cure2.json's, the parameter-bound row the
+ *    records carry unchanged (its cure, the bounds pass's prelude, has no
+ *    switch); the pre-cure family lives in taxes-baseline.json. The A/B
+ *    deltas live in the records: lab/results/taxes-baseline.json,
+ *    taxes-cure1.json, taxes-cure2.json, taken by lab/taxes-ab.mjs (a
+ *    2026-12-30 re-take on the shipped tree re-read every cured row at
+ *    parity — 0.97x-1.06x per shape per engine — and the records held).
  *  - the WASMTIME RATIO pins: the same four shapes timed on the reference
  *    runtime when a `wasmtime` answers on PATH — the clocked-spawn
  *    protocol the records took (the module's own WASI monotonic clock
@@ -51,6 +57,15 @@ import {
  *    value compiles the pre-cure shape (the leaf call stays, the field
  *    path re-walks per access) — so the records' baseline state is one
  *    this compiler can still produce.
+ *
+ * The IR-review rows (the acceptance's other half) live with their cures:
+ * the field-path access's one-load local spelling is field-path-bind.test.ts's
+ * instruction-sequence equality, the monomorphized leaf's no-call/no-retain/
+ * no-release review is leaf-borrow-inline.test.ts's IR-review describe (the
+ * generic leaf and the numeric stack's own trait spelling both), and the
+ * parameter-bounded loop's one-time prelude — the guard outside the loop,
+ * no checked access per element — is oir-bounds.test.ts's parameter-bound
+ * pin.
  *
  * The checksum law runs across every arm of a shape before any timing: the
  * arms answer one integer or the test reds — a divergence is a bug, never
@@ -409,7 +424,7 @@ async function pinShapeRatio(
   t: TestContext,
   taxArm: TimedArm,
   directArm: TimedArm,
-  law: { bar: number; preCure: string; failure: string },
+  law: { bar: number; preCure: string; failure: string; record: string },
 ): Promise<void> {
   assert.equal(taxArm.line(), directArm.line(), `${law.failure}: the tax arm must answer the direct arm's checksum`);
   assert.equal(taxArm.liveObjects(), 0, `${law.failure}: the tax arm runs leak-free`);
@@ -434,7 +449,7 @@ async function pinShapeRatio(
   }
   assert.ok(
     ratio <= law.bar,
-    `${law.failure} reads ${ratio.toFixed(2)}x its direct spelling (bar ${law.bar}; the pre-cure family reads ${law.preCure} — lab/results/taxes-baseline.json)`,
+    `${law.failure} reads ${ratio.toFixed(2)}x its direct spelling (bar ${law.bar}; the pre-cure family reads ${law.preCure} — lab/results/taxes-baseline.json; the cured reading this pin judges against lives in ${law.record})`,
   );
 }
 
@@ -450,6 +465,7 @@ describe("taxes: the cured shapes ride parity with their direct spellings", () =
         bar: PARITY_BAR,
         preCure: "5.7x",
         failure: "the field-path shape — the loop-preheader binder has stopped binding this shape",
+        record: "lab/results/taxes-cure1.json (the field-path shapes are cure 1's rows)",
       });
     },
   );
@@ -465,6 +481,7 @@ describe("taxes: the cured shapes ride parity with their direct spellings", () =
         bar: PARITY_BAR,
         preCure: "3.0x",
         failure: "the read-only field-path shape — the loop-preheader binder has stopped binding this shape",
+        record: "lab/results/taxes-cure1.json (the field-path shapes are cure 1's rows)",
       });
     },
   );
@@ -480,6 +497,7 @@ describe("taxes: the cured shapes ride parity with their direct spellings", () =
         bar: PARITY_BAR,
         preCure: "1.5x",
         failure: "the parameter-bound shape — the one-time min-length prelude has stopped proving this loop",
+        record: "lab/results/taxes-cure1.json's param-bound row (the prelude carries no switch; taxes-cure2.json holds the same row)",
       });
     },
   );
@@ -495,6 +513,7 @@ describe("taxes: the cured shapes ride parity with their direct spellings", () =
         bar: PARITY_BAR,
         preCure: "37x",
         failure: "the trait-call shape — the flat-leaf inline has stopped folding this shape",
+        record: "lab/results/taxes-cure2.json (the mono-trait-call shape is cure 2's row)",
       });
     },
   );
@@ -913,7 +932,7 @@ async function pinWasmtimeRatio(
   t: TestContext,
   shape: { tax: WasmtimeArmSource; direct: WasmtimeArmSource },
   helper: string,
-  law: { failure: string },
+  law: { failure: string; record: string },
 ): Promise<void> {
   const skip = wasmtimeSkipReason();
   if (skip !== false) {
@@ -966,7 +985,7 @@ async function pinWasmtimeRatio(
     }
     assert.ok(
       ratio <= 1.5,
-      `${law.failure} reads ${ratio.toFixed(2)}x its direct spelling on wasmtime (bar 1.5; the pre-cure family lives in lab/results/taxes-baseline.json's wasmtime leg)`,
+      `${law.failure} reads ${ratio.toFixed(2)}x its direct spelling on wasmtime (bar 1.5; the pre-cure family lives in lab/results/taxes-baseline.json's wasmtime leg; the cured reading this pin judges against lives in ${law.record})`,
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -979,6 +998,7 @@ describe("taxes: the cured shapes ride parity with their direct spellings on was
     async (t) => {
       await pinWasmtimeRatio(t, WT_FIELD_RW, WT_FIELD_STRUCT, {
         failure: "the wasmtime field-path shape — the loop-preheader binder has stopped binding this shape",
+        record: "lab/results/taxes-cure1.json's wasmtime leg (the field-path shapes are cure 1's rows)",
       });
     },
   );
@@ -988,6 +1008,7 @@ describe("taxes: the cured shapes ride parity with their direct spellings on was
     async (t) => {
       await pinWasmtimeRatio(t, WT_FIELD_RO, WT_FIELD_STRUCT, {
         failure: "the wasmtime read-only field-path shape — the loop-preheader binder has stopped binding this shape",
+        record: "lab/results/taxes-cure1.json's wasmtime leg (the field-path shapes are cure 1's rows)",
       });
     },
   );
@@ -997,6 +1018,7 @@ describe("taxes: the cured shapes ride parity with their direct spellings on was
     async (t) => {
       await pinWasmtimeRatio(t, WT_PARAM, "", {
         failure: "the wasmtime parameter-bound shape — the one-time min-length prelude has stopped proving this loop",
+        record: "lab/results/taxes-cure1.json's wasmtime leg, param-bound row (taxes-cure2.json holds the same row)",
       });
     },
   );
@@ -1006,6 +1028,7 @@ describe("taxes: the cured shapes ride parity with their direct spellings on was
     async (t) => {
       await pinWasmtimeRatio(t, WT_TRAIT, TRAIT_HELP, {
         failure: "the wasmtime trait-call shape — the flat-leaf inline has stopped folding this shape",
+        record: "lab/results/taxes-cure2.json's wasmtime leg (the mono-trait-call shape is cure 2's row)",
       });
     },
   );
