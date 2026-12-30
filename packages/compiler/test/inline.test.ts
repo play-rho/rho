@@ -505,6 +505,92 @@ ${pad}
     assert.ok(kept > 0, "the printer's call survived the pass: noInline callees are never spliced");
   });
 
+  it("a callee with a return inside its loop beside a mid-body return keeps its calls", async () => {
+    // The relay shape the OIR seal's loop-leave hand-off does not model:
+    // an in-loop `return` and a non-loop, non-trailing `return` elsewhere
+    // in the same body. Splicing the measured member of the class (the
+    // match-arm relay — std/toml's TomlValue__findEntry spelling) refuses
+    // the balance verifier with E0900, and master's own dist refuses
+    // identically at the same admission, so the refusal is the splice
+    // machinery's latent edge — such callees keep their calls until the
+    // hand-off is re-derived. The gate is the whole class, not one layout:
+    // the guard-first twin (its mid-body return before the loop) keeps its
+    // calls too, though a splice of that layout alone verifies clean
+    // today — the verdict reads the shape, never the scan order.
+    const source = `
+      enum Tag { Yes, No }
+      fn findTagged(t: Tag, xs: Array[Bytes], key: Bytes) -> Option[Bytes] {
+        match t {
+          Tag.Yes => {
+            for x in xs {
+              if x == key { return Some(x); }
+            }
+            None
+          },
+          _ => None,
+        }
+      }
+      fn findGuard(xs: Array[Bytes], key: Bytes) -> Option[Bytes] {
+        if key == "".intoBytes() { return None; }
+        for x in xs {
+          if x == key { return Some(x); }
+        }
+        None
+      }
+      fn main() -> i32 {
+        let xs = ["a".intoBytes(), "b".intoBytes()];
+        let mut hits = 0;
+        if findTagged(Tag.Yes, xs, "b".intoBytes()).isSome() { hits += 1; }
+        if findGuard(xs, "b".intoBytes()).isSome() { hits += 2; }
+        hits
+      }
+    `;
+    const lowered = lowerOf(source);
+    for (const name of ["findTagged", "findGuard"]) {
+      assert.ok(
+        instrCount(fnByName(lowered, name).body) <= INLINE_BODY_BUDGET,
+        `the precondition: ${name} measures inside the body budget, so only the shape gate keeps its call`,
+      );
+    }
+    const ir = drive(source, ["inline"]);
+    const main = fnByName(ir, "main");
+    assert.ok(callsTo(main, "findTagged") > 0, "the match-arm relay kept its calls");
+    assert.ok(callsTo(main, "findGuard") > 0, "the guard-first relay kept its calls");
+    assert.equal(regionCount(main), 0, "neither site spliced: no region anywhere in the caller");
+    const { value, live } = await runMain(source);
+    assert.equal(value, 3);
+    assert.equal(live, 0);
+  });
+
+  it("the twin shape stays admitted: a return inside its loop beside only the trailing return splices", async () => {
+    // The gate's boundary: the same find loop with nothing but the
+    // trailing return beside it — the one mid-loop return is not the
+    // refusal. This is the boxed-layout find's shape (inline-enums.test.ts
+    // pins its bytes); here the splice itself is the claim.
+    const source = `
+      fn find(xs: Array[Bytes], key: Bytes) -> Option[Bytes] {
+        for x in xs {
+          if x == key { return Some(x); }
+        }
+        None
+      }
+      fn main() -> i32 {
+        let xs = ["a".intoBytes(), "b".intoBytes()];
+        if find(xs, "b".intoBytes()).isSome() { 1 } else { 0 }
+      }
+    `;
+    const lowered = lowerOf(source);
+    assert.ok(
+      instrCount(fnByName(lowered, "find").body) <= INLINE_BODY_BUDGET,
+      "the precondition: the twin measures inside the body budget",
+    );
+    const ir = drive(source, ["inline"]);
+    assert.equal(callsTo(fnByName(ir, "main"), "find"), 0, "the trailing-only twin spliced");
+    const { value, live } = await runMain(source);
+    assert.equal(value, 1);
+    assert.equal(live, 0);
+  });
+
   it("the instrumented build's step-stamped callee keeps its call; the plain build splices it", () => {
     const source = `
       fn add2(x: i32) -> i32 {

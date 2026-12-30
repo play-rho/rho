@@ -320,6 +320,24 @@ interface CalleeShape {
   trailingOnly: boolean;
   /** `brk`/`continue` outside the callee's own `while`s (the tailrec interaction). */
   strayControl: boolean;
+  /** A `return` inside one of the callee's own `while`s beside a
+   * NON-loop, non-trailing return elsewhere in the body — the relay shape
+   * the OIR seal's loop-leave hand-off does not model yet. The evidence
+   * pair: examples/toml-config.rho's `TomlValue__findEntry` (a `return
+   * Some(...)` in a `for` beside a mid-body `return` in an arm's `if` and
+   * the trailing relay) refused the balance verifier with E0900 on its
+   * carrier the moment the raised body budget admitted it — and MASTER's
+   * own dist refuses identically at the same admission, so this is the
+   * splice machinery's latent edge, not this tree's — while the shapes
+   * without that second return splice and run (the tailrec-produced loop's
+   * single mid-loop return, inline.test.ts's pin, 50,000 deep; the
+   * find-loop-trailing-return shape, inline-enums.test.ts's boxed-layout
+   * pin). The verdict is the conjunction of two flags collected
+   * independently over the whole walk — never a mid-walk fold, which would
+   * key the refusal on the LIFO frame order rather than on the shape.
+   * Such callees keep their calls until the seal's hand-off is
+   * re-derived. */
+  loopReturnBesideMidBodyReturn: boolean;
 }
 
 /** One scan for everything eligibility needs to know about a callee body. */
@@ -327,6 +345,8 @@ function analyzeCalleeShape(list: IrInstr[]): CalleeShape {
   let returns = 0;
   let trailingOnly = true;
   let strayControl = false;
+  let loopReturn = false;
+  let midBodyReturn = false;
   const stack: { instrs: IrInstr[]; top: boolean; loops: number }[] = [
     { instrs: list, top: true, loops: 0 },
   ];
@@ -336,7 +356,14 @@ function analyzeCalleeShape(list: IrInstr[]): CalleeShape {
       const instr = frame.instrs[i]!;
       if (instr.k === "return") {
         returns++;
-        if (!(frame.top && i === frame.instrs.length - 1)) trailingOnly = false;
+        const trailing = frame.top && i === frame.instrs.length - 1;
+        if (!trailing) trailingOnly = false;
+        // The two conjuncts collect independently and combine at the return:
+        // folding one into the other mid-walk would make the verdict depend
+        // on which of the two returns the LIFO frame order happens to scan
+        // first.
+        if (frame.loops > 0) loopReturn = true;
+        else if (!trailing) midBodyReturn = true;
       } else if ((instr.k === "brk" || instr.k === "continue") && frame.loops === 0) {
         strayControl = true;
       }
@@ -363,7 +390,7 @@ function analyzeCalleeShape(list: IrInstr[]): CalleeShape {
       }
     }
   }
-  return { returns, trailingOnly, strayControl };
+  return { returns, trailingOnly, strayControl, loopReturnBesideMidBodyReturn: loopReturn && midBodyReturn };
 }
 
 /**
@@ -2076,6 +2103,21 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
     if (ctx.stepStamped.has(fn.name)) continue;
     const shape = analyzeCalleeShape(fn.body);
     if (shape.strayControl) continue;
+    // The loop-return-beside-mid-body-return relay shape keeps its call:
+    // the OIR seal's loop-leave hand-off mis-models it (the balance
+    // verifier refuses the spliced carrier with E0900 —
+    // examples/toml-config.rho's TomlValue__findEntry; master's own dist
+    // refuses identically at the same admission, so this is the splice
+    // machinery's latent edge, not this tree's). The refusal is the whole
+    // class, not one measured layout: any callee carrying both an in-loop
+    // return and a non-loop, non-trailing return stays a call until the
+    // hand-off is re-derived. The shapes without that second return splice
+    // and run (the tailrec-produced loop's single mid-loop return,
+    // inline.test.ts's pin; the loop-return-plus-trailing shape,
+    // inline-enums.test.ts's boxed-layout pin); the `?`-desugared returns
+    // sit outside loops and carry no in-loop return — the census wrapper
+    // chain's own shape stays admitted.
+    if (shape.loopReturnBesideMidBodyReturn) continue;
     if (fn.wasmRet !== "none") {
       // A value-returning callee must produce its result through a return
       // instruction; the lowerer ends every such body's top level with
