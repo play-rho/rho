@@ -1,0 +1,2022 @@
+{
+ "date": "2026-12-30",
+ "what": "the vectorizer's no-while candidate gate (oir/vec.ts vectorizeOnOir): a body with no while skips the substrate conversion whole — the rewrite zips MIR while-sites against the form's loop tree and the construction creates loop blocks only at while visits, so a no-while body converts to an empty tree, no plan can fire and the body is provably untouched; 64-70% of the corpus's functions carry no while, so roughly two-thirds of the vectorize pass's lowerToOir conversions were spent on a provable no-op. The cure mirrors the hoist step's own bodyBearsWhile gate and the unroll step's candidate-shape gate; the census counts a skipped function nowhere (the same shape the unroll gate takes), byte identity holds over the byteidentity fixture corpus, the compiler fast suite is green (7712 pass / 0 fail at the 12288 MiB name), and the bail-census pin holds the gate law (4-against-1 red with the gate reverted).",
+ "adr": "the compile-time lane's phase profile (lab/results/ctime-profile-<date>.json) ranked the pipeline's per-pass table; this record lands the cure at the top of the actionable ranking",
+ "runner": "node lab/ctime-cure-ab.mjs --before lab/results/ctime-profile-2026-12-31.json --after lab/results/ctime-profile-after-2026-12-31.json --out lab/results/ctime-cure-2026-12-31.json",
+ "method": "the two sides are the same harness (lab/ctime-profile.mjs) over the same 11-program corpus, 5 interleaved rounds per side, min-of-rounds per phase per program, one process per side, taken the same day on the same machine class; the ratio is the after side over the before side per phase per program and per corpus aggregate; both sides ride the loaded-window form (the lane runs beside other lanes — each record's gate block carries its start/boundary/final load readings, and the record names them here) — the ratio rides the same noise floor both sides, and a quiet re-take is the walls ledger's retake command",
+ "method_detail": {
+  "estimator": "min across interleaved rounds per phase per program; corpus aggregate = summed mins; ratio = after/before",
+  "comparison_class": "same-day, same-harness, same-machine-class A/B under the loaded-window form — never a quiet-window absolute; absolute walls are floors only",
+  "before_record": "lab/results/ctime-profile-2026-12-31.json",
+  "after_record": "lab/results/ctime-profile-after-2026-12-31.json"
+ },
+ "machine": {
+  "before": {
+   "platform": "darwin arm64 25.2.0",
+   "cpus": 12,
+   "node": "v26.15.0",
+   "loadavg_start": 5.4072265625,
+   "loadavg_end": 5.49560546875,
+   "gate_start": {
+    "kernel_ratio": 0.9990677500000231,
+    "compile_kernel": {
+     "min_ms": 6.1,
+     "ratio": 0.87,
+     "churning": false
+    },
+    "loadavg1m": 5.4072265625,
+    "out_of_band": true
+   },
+   "gate_final": {
+    "kernelRatio": 1.033145875000173,
+    "compileKernelMinMs": 4.93775000000096,
+    "compileKernelRatio": 0.7053928571429944,
+    "compileKernelChurning": false,
+    "loadavg1m": 5.49560546875,
+    "outOfBand": true
+   }
+  },
+  "after": {
+   "platform": "darwin arm64 25.2.0",
+   "cpus": 12,
+   "node": "v26.15.0",
+   "loadavg_start": 8.1142578125,
+   "loadavg_end": 9.4052734375,
+   "gate_start": {
+    "kernel_ratio": 1.005317749999989,
+    "compile_kernel": {
+     "min_ms": 7,
+     "ratio": 1,
+     "churning": false
+    },
+    "loadavg1m": 8.1142578125,
+    "out_of_band": true
+   },
+   "gate_final": {
+    "kernelRatio": 1.0245365000000675,
+    "compileKernelMinMs": 5.654916000003141,
+    "compileKernelRatio": 0.8078451428575916,
+    "compileKernelChurning": false,
+    "loadavg1m": 9.4052734375,
+    "outOfBand": true
+   }
+  }
+ },
+ "ab": {
+  "phases": [
+   {
+    "phase": "front",
+    "before_ms": 153,
+    "after_ms": 152,
+    "ratio": 0.993
+   },
+   {
+    "phase": "lower",
+    "before_ms": 64,
+    "after_ms": 65,
+    "ratio": 1.016
+   },
+   {
+    "phase": "pipeline",
+    "before_ms": 2130,
+    "after_ms": 2025,
+    "ratio": 0.951
+   },
+   {
+    "phase": "emit",
+    "before_ms": 138,
+    "after_ms": 141,
+    "ratio": 1.022
+   }
+  ],
+  "phase_total": {
+   "before_ms": 2484,
+   "after_ms": 2382,
+   "ratio": 0.959
+  },
+  "whole_walls": {
+   "summed_min": {
+    "before_ms": 2506,
+    "after_ms": 2407,
+    "ratio": 0.96
+   },
+   "per_program_worst": {
+    "name": "gen/match-2000",
+    "class": "2,000-arm match chain (big-body lowering)",
+    "wall": {
+     "before_ms": 114,
+     "after_ms": 92,
+     "ratio": 0.807
+    },
+    "phases": {
+     "front": {
+      "before_ms": 5,
+      "after_ms": 6,
+      "ratio": 1.2
+     },
+     "lower": {
+      "before_ms": 3,
+      "after_ms": 3,
+      "ratio": 1
+     },
+     "pipeline": {
+      "before_ms": 94,
+      "after_ms": 68,
+      "ratio": 0.723
+     },
+     "emit": {
+      "before_ms": 10,
+      "after_ms": 11,
+      "ratio": 1.1
+     }
+    },
+    "passes": {
+     "borrow-sandwich": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "bulkcopy": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "bulkfill": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "coalesce": {
+      "before_ms": 2,
+      "after_ms": 3,
+      "ratio": 1.5
+     },
+     "devirt": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "devirt-inter": {
+      "before_ms": 8,
+      "after_ms": 7,
+      "ratio": 0.875
+     },
+     "element-get-borrow": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "escape": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "inline": {
+      "before_ms": 3,
+      "after_ms": 3,
+      "ratio": 1
+     },
+     "oir-bounds": {
+      "before_ms": 16,
+      "after_ms": 13,
+      "ratio": 0.813
+     },
+     "oir-constprop": {
+      "before_ms": 30,
+      "after_ms": 24,
+      "ratio": 0.8
+     },
+     "oir-hoist": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-lcgunroll": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-strength": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-unroll": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-vectorize": {
+      "before_ms": 9,
+      "after_ms": 0
+     },
+     "presize": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "rc-insert": {
+      "before_ms": 3,
+      "after_ms": 3,
+      "ratio": 1
+     },
+     "rc-verify": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "read-only-call": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "read-only-params": {
+      "before_ms": 1,
+      "after_ms": 0
+     },
+     "tailrec": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "unswitch": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     }
+    },
+    "wasm_sha256": {
+     "before": "e8b63c024ca13865",
+     "after": "e8b63c024ca13865",
+     "identical": true
+    }
+   }
+  },
+  "passes": [
+   {
+    "pass": "oir-constprop",
+    "before_ms": 373,
+    "after_ms": 364,
+    "ratio": 0.976
+   },
+   {
+    "pass": "oir-bounds",
+    "before_ms": 324,
+    "after_ms": 316,
+    "ratio": 0.975
+   },
+   {
+    "pass": "oir-hoist",
+    "before_ms": 234,
+    "after_ms": 228,
+    "ratio": 0.974
+   },
+   {
+    "pass": "devirt-inter",
+    "before_ms": 190,
+    "after_ms": 183,
+    "ratio": 0.963
+   },
+   {
+    "pass": "oir-vectorize",
+    "before_ms": 165,
+    "after_ms": 127,
+    "ratio": 0.77
+   },
+   {
+    "pass": "oir-lcgunroll",
+    "before_ms": 111,
+    "after_ms": 110,
+    "ratio": 0.991
+   },
+   {
+    "pass": "inline",
+    "before_ms": 108,
+    "after_ms": 103,
+    "ratio": 0.954
+   },
+   {
+    "pass": "oir-unroll",
+    "before_ms": 106,
+    "after_ms": 106,
+    "ratio": 1
+   },
+   {
+    "pass": "rc-insert",
+    "before_ms": 88,
+    "after_ms": 85,
+    "ratio": 0.966
+   },
+   {
+    "pass": "devirt",
+    "before_ms": 54,
+    "after_ms": 53,
+    "ratio": 0.981
+   },
+   {
+    "pass": "oir-strength",
+    "before_ms": 47,
+    "after_ms": 49,
+    "ratio": 1.043
+   },
+   {
+    "pass": "rc-verify",
+    "before_ms": 43,
+    "after_ms": 43,
+    "ratio": 1
+   },
+   {
+    "pass": "escape",
+    "before_ms": 40,
+    "after_ms": 37,
+    "ratio": 0.925
+   },
+   {
+    "pass": "coalesce",
+    "before_ms": 40,
+    "after_ms": 42,
+    "ratio": 1.05
+   },
+   {
+    "pass": "bulkcopy",
+    "before_ms": 21,
+    "after_ms": 20,
+    "ratio": 0.952
+   },
+   {
+    "pass": "bulkfill",
+    "before_ms": 20,
+    "after_ms": 19,
+    "ratio": 0.95
+   },
+   {
+    "pass": "unswitch",
+    "before_ms": 18,
+    "after_ms": 18,
+    "ratio": 1
+   },
+   {
+    "pass": "presize",
+    "before_ms": 16,
+    "after_ms": 16,
+    "ratio": 1
+   },
+   {
+    "pass": "read-only-call",
+    "before_ms": 12,
+    "after_ms": 11,
+    "ratio": 0.917
+   },
+   {
+    "pass": "tailrec",
+    "before_ms": 10,
+    "after_ms": 9,
+    "ratio": 0.9
+   },
+   {
+    "pass": "borrow-sandwich",
+    "before_ms": 7,
+    "after_ms": 7,
+    "ratio": 1
+   },
+   {
+    "pass": "read-only-params",
+    "before_ms": 7,
+    "after_ms": 6,
+    "ratio": 0.857
+   },
+   {
+    "pass": "element-get-borrow",
+    "before_ms": 4,
+    "after_ms": 5,
+    "ratio": 1.25
+   }
+  ],
+  "programs": [
+   {
+    "name": "gen/match-2000",
+    "class": "2,000-arm match chain (big-body lowering)",
+    "wall": {
+     "before_ms": 114,
+     "after_ms": 92,
+     "ratio": 0.807
+    },
+    "phases": {
+     "front": {
+      "before_ms": 5,
+      "after_ms": 6,
+      "ratio": 1.2
+     },
+     "lower": {
+      "before_ms": 3,
+      "after_ms": 3,
+      "ratio": 1
+     },
+     "pipeline": {
+      "before_ms": 94,
+      "after_ms": 68,
+      "ratio": 0.723
+     },
+     "emit": {
+      "before_ms": 10,
+      "after_ms": 11,
+      "ratio": 1.1
+     }
+    },
+    "passes": {
+     "borrow-sandwich": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "bulkcopy": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "bulkfill": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "coalesce": {
+      "before_ms": 2,
+      "after_ms": 3,
+      "ratio": 1.5
+     },
+     "devirt": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "devirt-inter": {
+      "before_ms": 8,
+      "after_ms": 7,
+      "ratio": 0.875
+     },
+     "element-get-borrow": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "escape": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "inline": {
+      "before_ms": 3,
+      "after_ms": 3,
+      "ratio": 1
+     },
+     "oir-bounds": {
+      "before_ms": 16,
+      "after_ms": 13,
+      "ratio": 0.813
+     },
+     "oir-constprop": {
+      "before_ms": 30,
+      "after_ms": 24,
+      "ratio": 0.8
+     },
+     "oir-hoist": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-lcgunroll": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-strength": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-unroll": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-vectorize": {
+      "before_ms": 9,
+      "after_ms": 0
+     },
+     "presize": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "rc-insert": {
+      "before_ms": 3,
+      "after_ms": 3,
+      "ratio": 1
+     },
+     "rc-verify": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "read-only-call": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "read-only-params": {
+      "before_ms": 1,
+      "after_ms": 0
+     },
+     "tailrec": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "unswitch": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     }
+    },
+    "wasm_sha256": {
+     "before": "e8b63c024ca13865",
+     "after": "e8b63c024ca13865",
+     "identical": true
+    }
+   },
+   {
+    "name": "examples/nn-train",
+    "class": "inline-heavy example (every helper a call)",
+    "wall": {
+     "before_ms": 469,
+     "after_ms": 381,
+     "ratio": 0.812
+    },
+    "phases": {
+     "front": {
+      "before_ms": 24,
+      "after_ms": 24,
+      "ratio": 1
+     },
+     "lower": {
+      "before_ms": 9,
+      "after_ms": 9,
+      "ratio": 1
+     },
+     "pipeline": {
+      "before_ms": 411,
+      "after_ms": 336,
+      "ratio": 0.818
+     },
+     "emit": {
+      "before_ms": 16,
+      "after_ms": 12,
+      "ratio": 0.75
+     }
+    },
+    "passes": {
+     "borrow-sandwich": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "bulkcopy": {
+      "before_ms": 3,
+      "after_ms": 3,
+      "ratio": 1
+     },
+     "bulkfill": {
+      "before_ms": 3,
+      "after_ms": 3,
+      "ratio": 1
+     },
+     "coalesce": {
+      "before_ms": 7,
+      "after_ms": 7,
+      "ratio": 1
+     },
+     "devirt": {
+      "before_ms": 10,
+      "after_ms": 9,
+      "ratio": 0.9
+     },
+     "devirt-inter": {
+      "before_ms": 45,
+      "after_ms": 44,
+      "ratio": 0.978
+     },
+     "element-get-borrow": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "escape": {
+      "before_ms": 10,
+      "after_ms": 7,
+      "ratio": 0.7
+     },
+     "inline": {
+      "before_ms": 25,
+      "after_ms": 22,
+      "ratio": 0.88
+     },
+     "oir-bounds": {
+      "before_ms": 53,
+      "after_ms": 51,
+      "ratio": 0.962
+     },
+     "oir-constprop": {
+      "before_ms": 59,
+      "after_ms": 54,
+      "ratio": 0.915
+     },
+     "oir-hoist": {
+      "before_ms": 41,
+      "after_ms": 37,
+      "ratio": 0.902
+     },
+     "oir-lcgunroll": {
+      "before_ms": 16,
+      "after_ms": 16,
+      "ratio": 1
+     },
+     "oir-strength": {
+      "before_ms": 11,
+      "after_ms": 11,
+      "ratio": 1
+     },
+     "oir-unroll": {
+      "before_ms": 15,
+      "after_ms": 15,
+      "ratio": 1
+     },
+     "oir-vectorize": {
+      "before_ms": 26,
+      "after_ms": 18,
+      "ratio": 0.692
+     },
+     "presize": {
+      "before_ms": 3,
+      "after_ms": 3,
+      "ratio": 1
+     },
+     "rc-insert": {
+      "before_ms": 17,
+      "after_ms": 15,
+      "ratio": 0.882
+     },
+     "rc-verify": {
+      "before_ms": 11,
+      "after_ms": 11,
+      "ratio": 1
+     },
+     "read-only-call": {
+      "before_ms": 3,
+      "after_ms": 2,
+      "ratio": 0.667
+     },
+     "read-only-params": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "tailrec": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "unswitch": {
+      "before_ms": 3,
+      "after_ms": 3,
+      "ratio": 1
+     }
+    },
+    "wasm_sha256": {
+     "before": "43dd36d08dd64265",
+     "after": "43dd36d08dd64265",
+     "identical": true
+    }
+   },
+   {
+    "name": "examples/word-frequency",
+    "class": "feature-showcase example (traits, maps, tuples)",
+    "wall": {
+     "before_ms": 34,
+     "after_ms": 28,
+     "ratio": 0.824
+    },
+    "phases": {
+     "front": {
+      "before_ms": 4,
+      "after_ms": 4,
+      "ratio": 1
+     },
+     "lower": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "pipeline": {
+      "before_ms": 28,
+      "after_ms": 22,
+      "ratio": 0.786
+     },
+     "emit": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     }
+    },
+    "passes": {
+     "borrow-sandwich": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "bulkcopy": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "bulkfill": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "coalesce": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "devirt": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "devirt-inter": {
+      "before_ms": 5,
+      "after_ms": 4,
+      "ratio": 0.8
+     },
+     "element-get-borrow": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "escape": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "inline": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "oir-bounds": {
+      "before_ms": 4,
+      "after_ms": 3,
+      "ratio": 0.75
+     },
+     "oir-constprop": {
+      "before_ms": 4,
+      "after_ms": 3,
+      "ratio": 0.75
+     },
+     "oir-hoist": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "oir-lcgunroll": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "oir-strength": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-unroll": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "oir-vectorize": {
+      "before_ms": 2,
+      "after_ms": 1,
+      "ratio": 0.5
+     },
+     "presize": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "rc-insert": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "rc-verify": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "read-only-call": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "read-only-params": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "tailrec": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "unswitch": {
+      "before_ms": 0,
+      "after_ms": 0
+     }
+    },
+    "wasm_sha256": {
+     "before": "95a7384c3ae8425b",
+     "after": "95a7384c3ae8425b",
+     "identical": true
+    }
+   },
+   {
+    "name": "examples/json-walk",
+    "class": "feature-showcase example (json walk)",
+    "wall": {
+     "before_ms": 299,
+     "after_ms": 274,
+     "ratio": 0.916
+    },
+    "phases": {
+     "front": {
+      "before_ms": 16,
+      "after_ms": 16,
+      "ratio": 1
+     },
+     "lower": {
+      "before_ms": 9,
+      "after_ms": 6,
+      "ratio": 0.667
+     },
+     "pipeline": {
+      "before_ms": 255,
+      "after_ms": 238,
+      "ratio": 0.933
+     },
+     "emit": {
+      "before_ms": 15,
+      "after_ms": 13,
+      "ratio": 0.867
+     }
+    },
+    "passes": {
+     "borrow-sandwich": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "bulkcopy": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "bulkfill": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "coalesce": {
+      "before_ms": 5,
+      "after_ms": 5,
+      "ratio": 1
+     },
+     "devirt": {
+      "before_ms": 7,
+      "after_ms": 5,
+      "ratio": 0.714
+     },
+     "devirt-inter": {
+      "before_ms": 16,
+      "after_ms": 16,
+      "ratio": 1
+     },
+     "element-get-borrow": {
+      "before_ms": 0,
+      "after_ms": 1
+     },
+     "escape": {
+      "before_ms": 4,
+      "after_ms": 5,
+      "ratio": 1.25
+     },
+     "inline": {
+      "before_ms": 13,
+      "after_ms": 13,
+      "ratio": 1
+     },
+     "oir-bounds": {
+      "before_ms": 44,
+      "after_ms": 42,
+      "ratio": 0.955
+     },
+     "oir-constprop": {
+      "before_ms": 48,
+      "after_ms": 45,
+      "ratio": 0.938
+     },
+     "oir-hoist": {
+      "before_ms": 30,
+      "after_ms": 30,
+      "ratio": 1
+     },
+     "oir-lcgunroll": {
+      "before_ms": 11,
+      "after_ms": 11,
+      "ratio": 1
+     },
+     "oir-strength": {
+      "before_ms": 3,
+      "after_ms": 3,
+      "ratio": 1
+     },
+     "oir-unroll": {
+      "before_ms": 11,
+      "after_ms": 11,
+      "ratio": 1
+     },
+     "oir-vectorize": {
+      "before_ms": 21,
+      "after_ms": 16,
+      "ratio": 0.762
+     },
+     "presize": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "rc-insert": {
+      "before_ms": 14,
+      "after_ms": 11,
+      "ratio": 0.786
+     },
+     "rc-verify": {
+      "before_ms": 7,
+      "after_ms": 7,
+      "ratio": 1
+     },
+     "read-only-call": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "read-only-params": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "tailrec": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "unswitch": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     }
+    },
+    "wasm_sha256": {
+     "before": "17ce4cf3f2b36cd5",
+     "after": "17ce4cf3f2b36cd5",
+     "identical": true
+    }
+   },
+   {
+    "name": "gen/inline-wide-600",
+    "class": "600-function inline-heavy program",
+    "wall": {
+     "before_ms": 287,
+     "after_ms": 277,
+     "ratio": 0.965
+    },
+    "phases": {
+     "front": {
+      "before_ms": 16,
+      "after_ms": 17,
+      "ratio": 1.063
+     },
+     "lower": {
+      "before_ms": 9,
+      "after_ms": 9,
+      "ratio": 1
+     },
+     "pipeline": {
+      "before_ms": 224,
+      "after_ms": 219,
+      "ratio": 0.978
+     },
+     "emit": {
+      "before_ms": 33,
+      "after_ms": 32,
+      "ratio": 0.97
+     }
+    },
+    "passes": {
+     "borrow-sandwich": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "bulkcopy": {
+      "before_ms": 3,
+      "after_ms": 3,
+      "ratio": 1
+     },
+     "bulkfill": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "coalesce": {
+      "before_ms": 4,
+      "after_ms": 4,
+      "ratio": 1
+     },
+     "devirt": {
+      "before_ms": 9,
+      "after_ms": 8,
+      "ratio": 0.889
+     },
+     "devirt-inter": {
+      "before_ms": 21,
+      "after_ms": 22,
+      "ratio": 1.048
+     },
+     "element-get-borrow": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "escape": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "inline": {
+      "before_ms": 7,
+      "after_ms": 7,
+      "ratio": 1
+     },
+     "oir-bounds": {
+      "before_ms": 30,
+      "after_ms": 29,
+      "ratio": 0.967
+     },
+     "oir-constprop": {
+      "before_ms": 40,
+      "after_ms": 39,
+      "ratio": 0.975
+     },
+     "oir-hoist": {
+      "before_ms": 31,
+      "after_ms": 31,
+      "ratio": 1
+     },
+     "oir-lcgunroll": {
+      "before_ms": 19,
+      "after_ms": 18,
+      "ratio": 0.947
+     },
+     "oir-strength": {
+      "before_ms": 1,
+      "after_ms": 0
+     },
+     "oir-unroll": {
+      "before_ms": 17,
+      "after_ms": 17,
+      "ratio": 1
+     },
+     "oir-vectorize": {
+      "before_ms": 17,
+      "after_ms": 17,
+      "ratio": 1
+     },
+     "presize": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "rc-insert": {
+      "before_ms": 6,
+      "after_ms": 5,
+      "ratio": 0.833
+     },
+     "rc-verify": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "read-only-call": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "read-only-params": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "tailrec": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "unswitch": {
+      "before_ms": 3,
+      "after_ms": 3,
+      "ratio": 1
+     }
+    },
+    "wasm_sha256": {
+     "before": "c2dc111d1c345cb6",
+     "after": "c2dc111d1c345cb6",
+     "identical": true
+    }
+   },
+   {
+    "name": "gen/hello",
+    "class": "hello-world floor",
+    "wall": {
+     "before_ms": 4,
+     "after_ms": 4,
+     "ratio": 1
+    },
+    "phases": {
+     "front": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "lower": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "pipeline": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "emit": {
+      "before_ms": 0,
+      "after_ms": 0
+     }
+    },
+    "passes": {
+     "borrow-sandwich": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "bulkcopy": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "bulkfill": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "coalesce": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "devirt": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "devirt-inter": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "element-get-borrow": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "escape": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "inline": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-bounds": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-constprop": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-hoist": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-lcgunroll": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-strength": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-unroll": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-vectorize": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "presize": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "rc-insert": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "rc-verify": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "read-only-call": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "read-only-params": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "tailrec": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "unswitch": {
+      "before_ms": 0,
+      "after_ms": 0
+     }
+    },
+    "wasm_sha256": {
+     "before": "139cb804520085cc",
+     "after": "139cb804520085cc",
+     "identical": true
+    }
+   },
+   {
+    "name": "examples/fibonacci",
+    "class": "small example",
+    "wall": {
+     "before_ms": 4,
+     "after_ms": 4,
+     "ratio": 1
+    },
+    "phases": {
+     "front": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "lower": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "pipeline": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "emit": {
+      "before_ms": 0,
+      "after_ms": 0
+     }
+    },
+    "passes": {
+     "borrow-sandwich": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "bulkcopy": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "bulkfill": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "coalesce": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "devirt": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "devirt-inter": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "element-get-borrow": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "escape": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "inline": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-bounds": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-constprop": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-hoist": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-lcgunroll": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-strength": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-unroll": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-vectorize": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "presize": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "rc-insert": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "rc-verify": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "read-only-call": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "read-only-params": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "tailrec": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "unswitch": {
+      "before_ms": 0,
+      "after_ms": 0
+     }
+    },
+    "wasm_sha256": {
+     "before": "e5a56f9adfc7a7d8",
+     "after": "e5a56f9adfc7a7d8",
+     "identical": true
+    }
+   },
+   {
+    "name": "tests/examples/collections",
+    "class": "std test driver (std imports ride the front end)",
+    "wall": {
+     "before_ms": 304,
+     "after_ms": 306,
+     "ratio": 1.007
+    },
+    "phases": {
+     "front": {
+      "before_ms": 21,
+      "after_ms": 20,
+      "ratio": 0.952
+     },
+     "lower": {
+      "before_ms": 9,
+      "after_ms": 9,
+      "ratio": 1
+     },
+     "pipeline": {
+      "before_ms": 261,
+      "after_ms": 266,
+      "ratio": 1.019
+     },
+     "emit": {
+      "before_ms": 11,
+      "after_ms": 10,
+      "ratio": 0.909
+     }
+    },
+    "passes": {
+     "borrow-sandwich": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "bulkcopy": {
+      "before_ms": 3,
+      "after_ms": 3,
+      "ratio": 1
+     },
+     "bulkfill": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "coalesce": {
+      "before_ms": 5,
+      "after_ms": 5,
+      "ratio": 1
+     },
+     "devirt": {
+      "before_ms": 5,
+      "after_ms": 7,
+      "ratio": 1.4
+     },
+     "devirt-inter": {
+      "before_ms": 34,
+      "after_ms": 30,
+      "ratio": 0.882
+     },
+     "element-get-borrow": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "escape": {
+      "before_ms": 5,
+      "after_ms": 4,
+      "ratio": 0.8
+     },
+     "inline": {
+      "before_ms": 11,
+      "after_ms": 10,
+      "ratio": 0.909
+     },
+     "oir-bounds": {
+      "before_ms": 38,
+      "after_ms": 39,
+      "ratio": 1.026
+     },
+     "oir-constprop": {
+      "before_ms": 44,
+      "after_ms": 48,
+      "ratio": 1.091
+     },
+     "oir-hoist": {
+      "before_ms": 27,
+      "after_ms": 28,
+      "ratio": 1.037
+     },
+     "oir-lcgunroll": {
+      "before_ms": 14,
+      "after_ms": 15,
+      "ratio": 1.071
+     },
+     "oir-strength": {
+      "before_ms": 8,
+      "after_ms": 8,
+      "ratio": 1
+     },
+     "oir-unroll": {
+      "before_ms": 14,
+      "after_ms": 14,
+      "ratio": 1
+     },
+     "oir-vectorize": {
+      "before_ms": 20,
+      "after_ms": 17,
+      "ratio": 0.85
+     },
+     "presize": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "rc-insert": {
+      "before_ms": 11,
+      "after_ms": 11,
+      "ratio": 1
+     },
+     "rc-verify": {
+      "before_ms": 5,
+      "after_ms": 5,
+      "ratio": 1
+     },
+     "read-only-call": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "read-only-params": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "tailrec": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "unswitch": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     }
+    },
+    "wasm_sha256": {
+     "before": "67d390d13359c145",
+     "after": "67d390d13359c145",
+     "identical": true
+    }
+   },
+   {
+    "name": "showcase/imgkit",
+    "class": "heaviest multi-module showcase",
+    "wall": {
+     "before_ms": 706,
+     "after_ms": 741,
+     "ratio": 1.05
+    },
+    "phases": {
+     "front": {
+      "before_ms": 46,
+      "after_ms": 46,
+      "ratio": 1
+     },
+     "lower": {
+      "before_ms": 17,
+      "after_ms": 19,
+      "ratio": 1.118
+     },
+     "pipeline": {
+      "before_ms": 605,
+      "after_ms": 621,
+      "ratio": 1.026
+     },
+     "emit": {
+      "before_ms": 38,
+      "after_ms": 48,
+      "ratio": 1.263
+     }
+    },
+    "passes": {
+     "borrow-sandwich": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "bulkcopy": {
+      "before_ms": 6,
+      "after_ms": 6,
+      "ratio": 1
+     },
+     "bulkfill": {
+      "before_ms": 6,
+      "after_ms": 5,
+      "ratio": 0.833
+     },
+     "coalesce": {
+      "before_ms": 12,
+      "after_ms": 12,
+      "ratio": 1
+     },
+     "devirt": {
+      "before_ms": 16,
+      "after_ms": 16,
+      "ratio": 1
+     },
+     "devirt-inter": {
+      "before_ms": 43,
+      "after_ms": 44,
+      "ratio": 1.023
+     },
+     "element-get-borrow": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "escape": {
+      "before_ms": 14,
+      "after_ms": 14,
+      "ratio": 1
+     },
+     "inline": {
+      "before_ms": 34,
+      "after_ms": 34,
+      "ratio": 1
+     },
+     "oir-bounds": {
+      "before_ms": 96,
+      "after_ms": 97,
+      "ratio": 1.01
+     },
+     "oir-constprop": {
+      "before_ms": 101,
+      "after_ms": 103,
+      "ratio": 1.02
+     },
+     "oir-hoist": {
+      "before_ms": 69,
+      "after_ms": 69,
+      "ratio": 1
+     },
+     "oir-lcgunroll": {
+      "before_ms": 38,
+      "after_ms": 38,
+      "ratio": 1
+     },
+     "oir-strength": {
+      "before_ms": 20,
+      "after_ms": 20,
+      "ratio": 1
+     },
+     "oir-unroll": {
+      "before_ms": 38,
+      "after_ms": 38,
+      "ratio": 1
+     },
+     "oir-vectorize": {
+      "before_ms": 48,
+      "after_ms": 41,
+      "ratio": 0.854
+     },
+     "presize": {
+      "before_ms": 5,
+      "after_ms": 5,
+      "ratio": 1
+     },
+     "rc-insert": {
+      "before_ms": 26,
+      "after_ms": 28,
+      "ratio": 1.077
+     },
+     "rc-verify": {
+      "before_ms": 12,
+      "after_ms": 14,
+      "ratio": 1.167
+     },
+     "read-only-call": {
+      "before_ms": 4,
+      "after_ms": 4,
+      "ratio": 1
+     },
+     "read-only-params": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "tailrec": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "unswitch": {
+      "before_ms": 5,
+      "after_ms": 5,
+      "ratio": 1
+     }
+    },
+    "wasm_sha256": {
+     "before": "21245b46fc0f3dec",
+     "after": "21245b46fc0f3dec",
+     "identical": true
+    }
+   },
+   {
+    "name": "kernels/json",
+    "class": "big single-file kernel (parser recursion, scanners)",
+    "wall": {
+     "before_ms": 275,
+     "after_ms": 289,
+     "ratio": 1.051
+    },
+    "phases": {
+     "front": {
+      "before_ms": 17,
+      "after_ms": 16,
+      "ratio": 0.941
+     },
+     "lower": {
+      "before_ms": 7,
+      "after_ms": 9,
+      "ratio": 1.286
+     },
+     "pipeline": {
+      "before_ms": 240,
+      "after_ms": 243,
+      "ratio": 1.013
+     },
+     "emit": {
+      "before_ms": 10,
+      "after_ms": 11,
+      "ratio": 1.1
+     }
+    },
+    "passes": {
+     "borrow-sandwich": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "bulkcopy": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "bulkfill": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "coalesce": {
+      "before_ms": 4,
+      "after_ms": 5,
+      "ratio": 1.25
+     },
+     "devirt": {
+      "before_ms": 5,
+      "after_ms": 5,
+      "ratio": 1
+     },
+     "devirt-inter": {
+      "before_ms": 17,
+      "after_ms": 16,
+      "ratio": 0.941
+     },
+     "element-get-borrow": {
+      "before_ms": 0,
+      "after_ms": 1
+     },
+     "escape": {
+      "before_ms": 4,
+      "after_ms": 4,
+      "ratio": 1
+     },
+     "inline": {
+      "before_ms": 14,
+      "after_ms": 13,
+      "ratio": 0.929
+     },
+     "oir-bounds": {
+      "before_ms": 41,
+      "after_ms": 40,
+      "ratio": 0.976
+     },
+     "oir-constprop": {
+      "before_ms": 45,
+      "after_ms": 46,
+      "ratio": 1.022
+     },
+     "oir-hoist": {
+      "before_ms": 31,
+      "after_ms": 31,
+      "ratio": 1
+     },
+     "oir-lcgunroll": {
+      "before_ms": 11,
+      "after_ms": 11,
+      "ratio": 1
+     },
+     "oir-strength": {
+      "before_ms": 3,
+      "after_ms": 4,
+      "ratio": 1.333
+     },
+     "oir-unroll": {
+      "before_ms": 10,
+      "after_ms": 10,
+      "ratio": 1
+     },
+     "oir-vectorize": {
+      "before_ms": 21,
+      "after_ms": 16,
+      "ratio": 0.762
+     },
+     "presize": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     },
+     "rc-insert": {
+      "before_ms": 10,
+      "after_ms": 11,
+      "ratio": 1.1
+     },
+     "rc-verify": {
+      "before_ms": 4,
+      "after_ms": 4,
+      "ratio": 1
+     },
+     "read-only-call": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "read-only-params": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "tailrec": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "unswitch": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     }
+    },
+    "wasm_sha256": {
+     "before": "93001456148ec0f2",
+     "after": "93001456148ec0f2",
+     "identical": true
+    }
+   },
+   {
+    "name": "kernels/fir-simd",
+    "class": "SIMD kernel (vectorizer surface)",
+    "wall": {
+     "before_ms": 10,
+     "after_ms": 11,
+     "ratio": 1.1
+    },
+    "phases": {
+     "front": {
+      "before_ms": 1,
+      "after_ms": 2,
+      "ratio": 2
+     },
+     "lower": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "pipeline": {
+      "before_ms": 7,
+      "after_ms": 7,
+      "ratio": 1
+     },
+     "emit": {
+      "before_ms": 2,
+      "after_ms": 2,
+      "ratio": 1
+     }
+    },
+    "passes": {
+     "borrow-sandwich": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "bulkcopy": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "bulkfill": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "coalesce": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "devirt": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "devirt-inter": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "element-get-borrow": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "escape": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "inline": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-bounds": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "oir-constprop": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "oir-hoist": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "oir-lcgunroll": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-strength": {
+      "before_ms": 1,
+      "after_ms": 1,
+      "ratio": 1
+     },
+     "oir-unroll": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "oir-vectorize": {
+      "before_ms": 1,
+      "after_ms": 0
+     },
+     "presize": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "rc-insert": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "rc-verify": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "read-only-call": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "read-only-params": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "tailrec": {
+      "before_ms": 0,
+      "after_ms": 0
+     },
+     "unswitch": {
+      "before_ms": 0,
+      "after_ms": 0
+     }
+    },
+    "wasm_sha256": {
+     "before": "0534f6d4653218fc",
+     "after": "0534f6d4653218fc",
+     "identical": true
+    }
+   }
+  ]
+ },
+ "verification": {
+  "faces": [
+   "tools/byteidentity.test.mjs + tools/kernelsbytes.test.mjs + tools/vec-refusal-cure.test.mjs: 14 pass / 0 fail — the compiled bytes are identical over the fixture corpus with the gate landed",
+   "pnpm --filter @play-rho/compiler test:fast: 7712 pass / 0 fail / 18 skipped (wall-pin and load skips, named) under memwatch 12288 MiB process / 24576 MiB tree; first attempt at an 8192 MiB process name was killed exit 137 at 8271.5 MiB — the AGENTS-recorded examples-file elastic class, recorded as a finding",
+   "the bail-census pin (the vectorizer candidate gate): green with the cure (the split converted count is exactly the lowered module loop-bearing functions), red with the gate reverted (4 against 1)"
+  ]
+ },
+ "notes": {
+  "cure": {
+   "mechanism": "the vectorizer's no-while candidate gate: oir/vec.ts's vectorizeOnOir skipped the per-function substrate conversion for bodies with no `while` (bodyBearsWhile, the hoist step's own gate). The rewrite zips MIR while-sites against the form's loop tree, and the construction creates loop blocks only at `while` visits, so a no-while body converts to an empty tree, the zip runs zero iterations, no plan can fire and the body is provably untouched — skipping the conversion is byte-identical. 64-70% of the corpus's functions carry no while (the probe in the profile record's method_detail), so roughly two-thirds of the vectorize pass's substrate conversions were spent on a provable no-op.",
+   "why_this_one": "the phase profile ranked the pass pipeline at 85.7% of compile phase time; inside it, the substrate's form conversion (lowerToOir) is 25.1% of the profile process across its 6-8 callers (constprop 737ms, vectorize 647ms, unroll 588ms, facts substrate 578ms, hoist 358ms in the 3-round cpu profile) — the known elastic class. The vectorizer's conversion is the largest single block spent on functions the pass provably cannot touch, and the cure is mechanically byte-identical (no shape judgment involved — the gate is the same pre-gate the hoist and unroll steps already carry).",
+   "scope": "oir/vec.ts vectorizeOnOir (the gate) + the pass header's shape sentence; no option, no behavior change, no census shape change (a skipped function was never judged on the form, so it counts nowhere — the same shape the unroll step's candidate gate takes)"
+  },
+  "ranked_remaining": [
+   {
+    "rank": 1,
+    "lever": "share one substrate conversion across the post-insert passes",
+    "detail": "hoist and strength each build a private lowerToOir form per function; the facts face's cached substrate rebuilds for every facts consumer (bounds, escape, devirt-inter, the rcborrow rewrites) after every mutating pass's wholesale analyses.invalidateAll. The 3-round cpu profile attributes 578ms of lowerToOir to the facts substrate, 358ms to hoist, and the strength pass's own conversion rides the same class; the bounds pass already walks the face's form, so the pattern exists. Cure shape: the passes adopt the face's cached form and/or the manager skips the wholesale invalidation when a pass's own report says it rewrote nothing.",
+    "why_not_landed": "the correctness surface is the whole invalidation law — the analysis cache's contract ('a fact a pass reads was computed against the module exactly as the pass sees it') means a missed changed-report is a wrong-answer hazard, not a slow compile; the verification burden (exact per-pass change reporting, then the differential corpus whole) is its own lane",
+    "estimated_class": "578ms (facts) + 358ms (hoist) of the profile's 11924ms process — same order as the landed cure, possibly more if the invalidation skips compose"
+   },
+   {
+    "rank": 2,
+    "lever": "the substrate construction itself (lowerToOir + legalizeOir)",
+    "detail": "25.1% + 5.1% of the profile process across the 6-8 conversions every compile pays; the hot leaves (runAfter, seal, leaf, trieSet, entriesSince) are the persistent-env/join-delta machinery the soak record already re-tuned (the seal-markers cure, lab/results/soakmem-seal-markers.json).",
+    "why_not_landed": "no single algorithmic lever exposed by this profile — the cost is spread across the construction's core walk, and the machinery carries the join laws the whole corpus's behavior pins ride; re-tuning it is the substrate's own deep lane",
+    "estimated_class": "the compile-time margin's inherent form cost — watched, not cured"
+   },
+   {
+    "rank": 3,
+    "lever": "front end (6.1%) / emit (5.6%) / lower (2.6%)",
+    "detail": "flat across every corpus class — no single hot leaf, no lever today",
+    "why_not_landed": "the profile shows no concentration worth a lane"
+   }
+  ],
+  "findings": [
+   {
+    "finding": "the compiler fast suite breached an 8192 MiB process budget: killed exit 137 at 38.9s, peak process 8271.5 MiB, tree 10513.9 MiB (this lane's re-run at the tighter-than-suite name; the affected file is the AGENTS-recorded examples-file elastic class, whose measured breaches are 8195.1-8306.5 MiB). The re-run names the root suite's own 12288 MiB per process / 24576 MiB per tree for this leg, per the recorded law — the kill is recorded here, not re-budgeted silently.",
+    "datum": "memwatch KILL reason=process-footprint pid=92414 process=8271.5MiB processLimit=8192.0MiB tree=10513.9MiB treeLimit=16384.0MiB elapsed=38.91s, 2026-12-31"
+   },
+   {
+    "finding": "the vectorize step's admission set is a MID-PIPELINE state, not the lowered module's: the inline pass copies loop-bearing callee bodies into their callers (the pin's first slice saw main gain two inlined sumTo loops, +2 whiles at the inline step), so a gate-law pin must either read the vectorize-time module or hold its slice inline-stable. The landed pin (bail-census.test.ts) holds the slice inline-stable (main calls only loop-free helpers) and asserts the census's converted count equals the lowered module's loop-bearing functions AND sits under the whole function count — the reverted-gate reading is 4 against 1, the cured reading is exactly 1.",
+    "datum": "the pass-by-pass while-delta trace: inline +2, oir-unroll -1, every other pass 0 on the pin slice"
+   }
+  ]
+ }
+}
