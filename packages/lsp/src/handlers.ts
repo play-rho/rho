@@ -2661,7 +2661,12 @@ export class LspServer {
       });
       worker.unref();
       worker.on("message", (msg: WorkerOutbound) => this.onWorkerMessage(msg));
-      worker.on("error", (err: Error) => this.onWorkerLost(`worker error: ${err.message}`));
+      worker.on("error", (err: Error) =>
+        // A thread error's `message` can arrive empty (the DataCloneError
+        // class does), so the reason carries the stack's own headline when
+        // the message has nothing — the log must name the cause.
+        this.onWorkerLost(`worker error: ${err.message || err.stack?.split("\n")[0] || "unknown"}`),
+      );
       worker.on("exit", () => {
         if (this.workerThread !== undefined && this.workerThread.worker === worker) {
           this.onWorkerLost("worker exited");

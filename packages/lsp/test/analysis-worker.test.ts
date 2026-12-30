@@ -181,6 +181,36 @@ describe("the analysis worker (the LSP's production floor)", () => {
     assert.ok(h.server.getDocument(aUri)?.project !== undefined, "the merged project tables ride the state");
   });
 
+  it("the worker survives a completed job — the posted state stays structured-cloneable", async () => {
+    const h = createWorkerHarness();
+    h.requestSync("initialize", { processId: null, rootUri: null, capabilities: {} });
+
+    const workerLost = (): boolean =>
+      h.notifications.some(
+        (n) =>
+          n.method === "window/logMessage" &&
+          String((n.params as { message?: string }).message).includes("analysis worker lost"),
+      );
+    h.open(aUri, aClean);
+    await h.settle(aUri);
+    assert.deepEqual(h.lastPublish(aUri)?.diagnostics, [], "the clean project publishes nothing");
+    // A completed run posts its document state across the thread boundary:
+    // a value the structured clone refuses (a function the compiler's check
+    // result carries for the lowerer) throws a DataCloneError inside the
+    // worker, the thread dies, the log names the loss, and every later
+    // analysis quietly falls back to the server thread. The floor's law is
+    // that none of that happens — the same worker keeps serving dispatches.
+    assert.ok(!workerLost(), "the worker thread survived the job's completion post");
+    h.change(aUri, 2, aBroken);
+    await h.settle(aUri);
+    assert.ok(!workerLost(), "the worker thread still served the second dispatch");
+    const diags = h.lastPublish(aUri)?.diagnostics ?? [];
+    assert.ok(
+      diags.some((d) => d.message.includes("expected 'i32'")),
+      `the fresh analysis publishes the type error: ${JSON.stringify(diags)}`,
+    );
+  });
+
   it("re-checks the changed file plus its importers per keystroke — nothing else", async () => {
     const h = createWorkerHarness();
     h.requestSync("initialize", { processId: null, rootUri: null, capabilities: {} });
