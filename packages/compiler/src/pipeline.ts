@@ -141,6 +141,16 @@ interface PipelineConfig {
    */
   leafBorrowInlineOpt: boolean;
   /**
+   * The facts-vouched borrowed region binding's switch (default on):
+   * inline.ts's extension of the borrowed binding to an ordinary spliced
+   * callee's heap parameter — both callee summaries answer "never", so
+   * the binding is a borrowed read (no argument dup, no region frame-end
+   * release) instead of the owned move. The off value exists for the
+   * wrapper-chain cure's A/B records (lab/wrapperchain-ab.mjs), so both
+   * sides ride one compiler.
+   */
+  borrowBindingsInlineOpt: boolean;
+  /**
    * The feature tiers the build carries (features.ts): the prerequisite
    * names a descriptor's `requires` names ("simd" among them). An included
    * pass with an unsatisfied prerequisite is a configuration error — the
@@ -380,7 +390,13 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // function).
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
-      inlineFunctions(ctx.module, ctx.config.level === "size" ? 0.5 : 1, ctx.config.traitLeafInlineOpt, ctx.config.leafBorrowInlineOpt);
+      inlineFunctions(
+        ctx.module,
+        ctx.config.level === "size" ? 0.5 : 1,
+        ctx.config.traitLeafInlineOpt,
+        ctx.config.leafBorrowInlineOpt,
+        ctx.config.borrowBindingsInlineOpt,
+      );
     },
   },
   {
@@ -423,7 +439,13 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     included: (config) => levelRunsOptimizing(config) && config.devirtInterOpt,
     run: (ctx) => {
       devirtualizeAcrossCalls(ctx.module, ctx.config.level === "size" ? 0.5 : 1);
-      inlineFunctions(ctx.module, ctx.config.level === "size" ? 0.5 : 1, ctx.config.traitLeafInlineOpt, ctx.config.leafBorrowInlineOpt);
+      inlineFunctions(
+        ctx.module,
+        ctx.config.level === "size" ? 0.5 : 1,
+        ctx.config.traitLeafInlineOpt,
+        ctx.config.leafBorrowInlineOpt,
+        ctx.config.borrowBindingsInlineOpt,
+      );
     },
   },
   {
@@ -1097,6 +1119,12 @@ export interface PipelineOverrides {
    * shape the generic-leaf tax's A/B baseline records.
    */
   leafBorrowInlineOpt?: boolean;
+  /**
+   * The facts-vouched borrowed region binding (inline.ts): the off value
+   * keeps every spliced region's heap-parameter binding the owned move —
+   * the pre-cure shape the wrapper-chain A/B baseline records.
+   */
+  borrowBindingsInlineOpt?: boolean;
 }
 
 /**
@@ -1124,6 +1152,7 @@ export function pipelineConfigOf(opts: PipelineOptions | undefined): PipelineCon
     fieldPathBindOpt: switches?.fieldPathBindOpt !== false,
     traitLeafInlineOpt: switches?.traitLeafInlineOpt !== false,
     leafBorrowInlineOpt: switches?.leafBorrowInlineOpt !== false,
+    borrowBindingsInlineOpt: switches?.borrowBindingsInlineOpt !== false,
     features,
     ...(build?.canonical === "flat" ? { canonical: "flat" as const } : {}),
     ...(build?.component === true &&

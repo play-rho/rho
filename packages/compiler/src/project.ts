@@ -318,6 +318,16 @@ export interface ProjectOptions {
    */
   leafBorrowInlineOpt?: boolean;
   /**
+   * Internal switch for the borrowed region binding (default on): the
+   * spliced callee's heap parameter whose structural mention law and
+   * dup-shaped transfer both hold binds as a borrowed read — no argument
+   * dup, no region frame-end release (inline.ts, the wrapper-chain cure's
+   * lever). Test code and the lab A/B harness pass false to keep the
+   * region path's owned move at every spliced site, so both sides of the
+   * wrapper-chain A/B record ride one compiler.
+   */
+  borrowBindingsInlineOpt?: boolean;
+  /**
    * Internal switch for the interprocedural devirtualization pass (default
    * on): the callee whose provable arguments the caller-side facts carry is
    * specialized per argument set and the clone's dispatches rewrite direct

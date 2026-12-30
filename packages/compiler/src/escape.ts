@@ -352,11 +352,18 @@ function checkEnum(
   if (def.inline === true) return undefined;
   const slotKeys = new Map<number, VariantSlotLayout>();
   for (const variant of def.variants) {
-    for (const slot of variant.slots) {
+    // The unit variants' phantom slot: the ABI spells every variant's
+    // payload area from offset 12, so a payload-less variant still names a
+    // `unit` slot there — a placeholder carrying no word. It takes no
+    // frame slot, no key and no seed; the real (word-carrying) slots are
+    // what the union layout keys.
+    const real = variant.slots.filter((slot) => wasmOf(slot.type) !== "none");
+    for (const slot of real) {
       if (slot.weak === true) return undefined;
       if (groupTypeMembers(slot.type) !== undefined) return undefined;
       const w = wasmOf(slot.type);
-      if (w === "none" || w === "v128") return undefined;
+      if (w === "v128") return undefined;
+      if (w === "none") continue; // unreachable past the filter; keeps the key's type a word
       const key = enumKey(slot.offset, slot.heap, w);
       const seen = slotKeys.get(key);
       if (seen !== undefined && wasmOf(seen.type) !== w) return undefined;
@@ -371,10 +378,11 @@ function checkEnum(
     if (pair.alloc.typeId !== def.typeId) return undefined;
     const variant = def.variants[pair.alloc.variantTag];
     if (variant === undefined) return undefined;
-    if (pair.alloc.payloads.length !== variant.slots.length) return undefined;
+    const real = variant.slots.filter((slot) => wasmOf(slot.type) !== "none");
+    if (pair.alloc.payloads.length !== real.length) return undefined;
     for (let i = 0; i < pair.alloc.payloads.length; i++) {
       const payload = pair.alloc.payloads[i]!;
-      const slot = variant.slots[i]!;
+      const slot = real[i]!;
       if (payload.slot !== i) return undefined;
       if (payload.offset !== slot.offset) return undefined;
       if (payload.wasm !== wasmOf(slot.type)) return undefined;
@@ -575,6 +583,16 @@ interface Promoted {
    */
   bareDeclares: Set<IrInstr>;
   /**
+   * The phantom null-seed writes (`const home <- 0`): the early-return
+   * carrier's dead-path initialization the inliner spells before its
+   * spliced region — a null box word the promoted shape has no slot for.
+   * The rewrite deletes them (every dynamic path overwrites the carrier
+   * before any read, or the original spelling would read the null box and
+   * trap; the tag/payload slots' definedness rides the pairings' own
+   * null-seed law, never this write).
+   */
+  nullSeeds: Set<IrInstr>;
+  /**
    * The plain read temps (`loadLocal t <- home`) whose every mention is a
    * base role — the rewrite deletes their loadLocal and points the bases
    * at the field slots. The mut receiver's borrow temps and the dispatch's
@@ -738,6 +756,7 @@ function promoteFunc(fn: IrFunc): void {
       allocs: new Set(pairs.map((p) => p.alloc)),
       kinds,
       bareDeclares: new Set(),
+      nullSeeds: new Set(),
       readTemps: new Set(),
       merge: undefined,
     });
@@ -766,6 +785,7 @@ function promoteFunc(fn: IrFunc): void {
       allocs: new Set(merge.allocs),
       kinds,
       bareDeclares: new Set(),
+      nullSeeds: new Set(),
       readTemps: new Set(),
       merge,
     });
@@ -809,8 +829,33 @@ function promoteFunc(fn: IrFunc): void {
   // whole-value copy would carry the inactive variants' unwritten slots.
   // A chain the target side cannot qualify leaves nothing registered and
   // the mention walk refuses exactly as it did before this walk existed.
+  // The phantom null seeds, collected before the chain walk reads them:
+  // the early-return carrier's dead-path initialization (`const home <- 0`
+  // after its bare declare) is a KNOWN write of the promoted enum carrier,
+  // not a surviving read.
+  for (const p of promoted) {
+    if (p.kind !== "enum") continue;
+    for (const list of lists) {
+      for (const instr of list) {
+        if (instr.k === "const" && instr.dst === p.home && instr.value === 0) p.nullSeeds.add(instr);
+      }
+    }
+  }
   const chainHeadStores = new Set<IrInstr>();
   const chainMoveTemps = new Set<number>();
+  // The head stores whose source is a promoted candidate, per source: the
+  // early-return carrier's survival check reads it (the carrier's other
+  // arm's store is a KNOWN mention — a consuming move on an exclusive
+  // path — not a surviving read).
+  const headStoresBySource = new Map<number, IrInstr[]>();
+  for (const list of lists) {
+    for (const instr of list) {
+      if (instr.k !== "storeLocal") continue;
+      const all = headStoresBySource.get(instr.src);
+      if (all === undefined) headStoresBySource.set(instr.src, [instr]);
+      else all.push(instr);
+    }
+  }
   if (promoted.length > 0) {
     // One indexed walk over the mentions: per local, how often it is
     // mentioned at all, and the one binding that reads it as a plain
@@ -906,6 +951,7 @@ function promoteFunc(fn: IrFunc): void {
             allocs: new Set(),
             kinds: new Map(),
             bareDeclares: new Set(),
+            nullSeeds: new Set(),
             readTemps: new Set(),
             merge: undefined,
           };
@@ -945,6 +991,18 @@ function promoteFunc(fn: IrFunc): void {
           // bare slot declarations (collected here, replaced in step 4).
           if (instr.k === "declareLocal" && instr.local === home && instr.init === undefined) {
             p.bareDeclares.add(instr);
+            continue;
+          }
+          // The phantom null seed (enum candidates): the early-return
+          // carrier's dead-path initialization the inliner spells before
+          // its spliced region — `const home <- 0`, a null box word the
+          // promoted shape has no slot for. Every dynamic path overwrites
+          // the carrier before any read (a read of the null box would trap
+          // the original spelling), so the rewrite deletes the write; the
+          // tag/payload slots' definedness rides the pairings' own
+          // null-seed law, never this instruction.
+          if (p.kind === "enum" && instr.k === "const" && instr.dst === home && instr.value === 0) {
+            p.nullSeeds.add(instr);
             continue;
           }
           // The mut receiver's borrow read (the field-read receiver):
@@ -1066,6 +1124,7 @@ function promoteFunc(fn: IrFunc): void {
                     allocs: new Set(),
                     kinds: new Map(),
                     bareDeclares: new Set(),
+      nullSeeds: new Set(),
                     readTemps: new Set(),
                     merge: undefined,
                   };
@@ -1076,7 +1135,7 @@ function promoteFunc(fn: IrFunc): void {
                 } else {
                   // The target cannot dissolve: the source's value would
                   // have to become a real reference again. Refuse.
-                  for (const home of claimants) ok.delete(home);
+                  for (const home of claimants) { ok.delete(home); }
                 }
               }
             }
@@ -1084,11 +1143,11 @@ function promoteFunc(fn: IrFunc): void {
           }
           if ((tempWriteCount.get(local) ?? 0) !== 1) {
             // A multi-write carrier: every candidate that claimed it refuses.
-            for (const home of claimants) ok.delete(home);
+            for (const home of claimants) { ok.delete(home); }
             continue;
           }
           if (isBaseRole(instr, local, promotedByHome.get([...claimants][0]!)!.kind)) continue;
-          for (const home of claimants) ok.delete(home);
+          for (const home of claimants) { ok.delete(home); }
         }
       }
     }
@@ -1126,7 +1185,7 @@ function promoteFunc(fn: IrFunc): void {
           if (!borrowBaseOf.has(local)) borrowBaseOf.set(local, instr.dst);
           continue;
         }
-        for (const home of claims) ok.delete(home);
+        for (const home of claims) { ok.delete(home); }
       }
     }
   }
@@ -1146,7 +1205,7 @@ function promoteFunc(fn: IrFunc): void {
         if (instr.k === "loadField" && instr.dst === local) continue; // the read itself
         const good = instr.k === "call" && instr.args[0] === local && instr.borrowRecv === true;
         if (good) continue;
-        for (const home of claims) ok.delete(home);
+        for (const home of claims) { ok.delete(home); }
       }
     }
   }
@@ -1228,7 +1287,18 @@ function promoteFunc(fn: IrFunc): void {
   for (const p of live) {
     p.slots = p.kind === "struct" ? buildSlots(fn, p.layouts) : buildEnumSlots(fn, p.enumLayout!);
   }
-  // 4. Rewrite. First the constructor pairings: one forward walk per list,
+  // 4. Rewrite. The live enum candidates' phantom null seeds delete first
+  //    (the dead-path initializations the slot shape has no word for —
+  //    every dynamic path overwrites the carrier before any read).
+  for (const p of live) {
+    if (p.nullSeeds.size === 0) continue;
+    for (const list of lists) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (p.nullSeeds.has(list[i]!)) list.splice(i, 1);
+      }
+    }
+  }
+  // 4b. Then the constructor pairings: one forward walk per list,
   //    each paired allocation spliced into its per-field initializations
   //    (the binding instruction goes with it — the two are adjacent; a
   //    merge arm carries no adjacent binding and expands alone). The field

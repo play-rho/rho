@@ -138,6 +138,7 @@ const ALL_AB_OFF = {
   readOnlyCallOpt: false,
   readOnlyParamsOpt: false,
   devirtInterOpt: false,
+  borrowBindingsInlineOpt: false,
   strengthDivRemOpt: false,
 };
 
