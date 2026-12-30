@@ -351,6 +351,7 @@ export function oirBoundsElision(
   module: IrModule,
   analyses?: AnalysisCache,
   compoundConditions = true,
+  preludesEnabled = true,
 ): OirBoundsResult {
   const result: OirBoundsResult = {
     renamed: 0,
@@ -391,7 +392,7 @@ export function oirBoundsElision(
       bailed.push(fn);
       continue;
     }
-    const preludes = analyzeAndRewrite(form, fn, facts, fnByName, userFns, result);
+    const preludes = analyzeAndRewrite(form, fn, facts, fnByName, userFns, result, preludesEnabled);
     const leg = legalizeOir(fn, form);
     // The adoption gate (the constprop adoption's own law): the legalized
     // table replaces the function's own wholesale, and its declared slot
@@ -507,6 +508,7 @@ function analyzeAndRewrite(
   fnByName: Map<string, IrFunc>,
   userFns: Set<string>,
   result: OirBoundsResult,
+  preludesEnabled = true,
 ): PreludeSpec[] {
   const tree = loopTreeOf(oir);
   const preludes = new Map<number, PreludeSpec>();
@@ -943,6 +945,14 @@ function analyzeAndRewrite(
   const preludeByLoop = new Map<OirLoop, PreludeSpec | undefined>();
 
   const preludeSpecOf = (loop: OirLoop): PreludeSpec | undefined => {
+    // The A/B lever's off spelling (ProjectOptions.boundsPreludeOpt): the
+    // prelude refuses whole — the plain route-B chain, the compound-window
+    // chain and the mixed-window tie chain (the three consultations below)
+    // all answer undefined, so every loop the one-time proof was the cure
+    // for keeps its per-element checks and nothing splices. The window
+    // proofs that do not ride the chain (route A's length tie, the
+    // dominating condition, the fixed lengths) are untouched.
+    if (!preludesEnabled) return undefined;
     if (preludeByLoop.has(loop)) return preludeByLoop.get(loop);
     const spec = computePrelude(loop);
     preludeByLoop.set(loop, spec);
