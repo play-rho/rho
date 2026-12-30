@@ -3157,6 +3157,70 @@
    "engines": "the rho, rho-lsp and rho-dap bins on V8, one arm at a time",
    "reason": "the before arm measured on a git-stash round-trip of the exact cures (stash push -u, pnpm build, measure, stash pop, pnpm build, measure) so both arms share the machine session; the driver was not kept and the cure it measures is the shipped thin-bin + V8-compile-cache structure itself, which every future startup wall re-measures directly",
    "note": "the toolchain startup A/B: rho --version 0.84x, rho check 0.76x, LSP start 0.69x on 12-round medians — the thin-bin cures' evidence beside perfsurvey-parse-supply.json"
+  },
+  {
+   "record": "algtail-ab.json",
+   "kind": "ab-eras",
+   "harness": "lab/numerics/harness.mjs's own takeV8 arms (3 healthy rounds, calibration interleaved) over the census row drivers, plus the filtered census take lab/results/algtail-retake/numerics-census.json — the kept harness, so a re-take rides lab/numerics/numerics-run.mjs --only on the cured tree",
+   "engines": "rho on V8 and wasmtime, before tree (master f96e951a9) against the lane's after tree, min of healthy rounds",
+   "reason": "the record is the algorithm tail's A/B verdict committed with the cure — convolveF64's scalar re-spell and masked SIMD arm, the FFT's cfg(simd) lane arm, the interleave3 weave, the sort merge cure, array.from's measured split — the census's own take on the final tree is where these rows' floors are judged",
+   "note": "parity rows 1.25-2.40 miss -> 0.39-0.59 holds; rustBand 2.32/1.93 -> 1.27/1.13 holds; the widened-below-bar class and the memoryBound structural classification land with the filing evidence"
+  },
+  {
+   "record": "cmath-simd-ab.json",
+   "kind": "ab-eras",
+   "harness": "the census harness's own filtered takes through lab/numerics/numerics-run.mjs (before lab/results/cmath-ab/before on master dbee9554b, after4 lab/results/cmath-ab/after4 on the lane tree; the kept harness takes again with --only)",
+   "engines": "rho on V8 and wasmtime, same-window before/after takes, checksums bit-identical across arms, engines and builds",
+   "reason": "the record is the group-window cure's A/B verdict committed with the landing (the compiler's group-element window law + cmath re-spelled through the windows); the census's take on the final tree judges the family's floors",
+   "note": "elementwise Into rows 1.4-5.6ms -> 0.4-2.0ms V8 (wasmtime negIntoC64 170->13ms, mulIntoC128 419->38ms); magnitudeInto holds acceleration outright 2.76x/2.95x over the 2.5 bar; 25 of 32 rows promise-holds where the census read 0 of 28"
+  },
+  {
+   "record": "engine-parity-2026-12-30.json",
+   "kind": "dated-copy",
+   "harness": "node tools/wasmparity.mjs under the memory-bounded runner (the documented sweep; docs/engine-matrix.md)",
+   "engines": "the whole 348-program corpus on Node v26.15.0's WebAssembly and wasmtime 52.0.1",
+   "reason": "the wave's health sweep on the merged tree — a dated run whose verdict (318 parity rows, zero divergences, zero compile errors, the documented ok-trap/status-refused/exclusion rows named) is the record; the standing gate rides the sweep's own script, not this copy",
+   "note": "107.1s, peak 1526.2 MiB process; run alone; the wave's new SIMD surface compiles plain deterministic wasm everywhere it fires"
+  },
+  {
+   "record": "mixedgemm-ab.json",
+   "kind": "ab-eras",
+   "harness": "lab/numerics/table-mixed.mjs's drivers through lab/numerics/numerics-run.mjs (the kept harness), taken twice over the same bulk shape m=64,k=64,n=64",
+   "engines": "rho on V8 and wasmtime, before at the per-cell decode-convert spelling against the after decode-once tree",
+   "reason": "the record is the mixed-precision band's A/B verdict committed with the decode-once cure; the census's take on the final tree judges the rows' floors",
+   "note": "all four rows promise-holds: acceleration 3.11-3.33 V8 / 5.46-6.15 wasmtime over the 2.5 bar, parity 0.39-0.84, mixedFraction 0.06-0.09 -> 0.50-0.59 with the codec-bookend ceiling stated; one checksum integer per row across cure, builds and engines"
+  },
+  {
+   "record": "mixedgemm-before.json",
+   "kind": "dated-copy",
+   "harness": "lab/numerics/numerics-run.mjs (the kept census harness) — the before arm's full filtered take, kept beside mixedgemm-ab.json",
+   "engines": "the mixed rows' surface on V8 and wasmtime at the pre-cure spelling",
+   "reason": "the before arm's own take, kept so the A/B's before side is reproducible without a stash round-trip; the after side rides the committed census take on the cured tree",
+   "note": "superseded by the census take on the cured tree; the row exists so the coverage law sees the file"
+  },
+  {
+   "record": "mixedgemm-after.json",
+   "kind": "dated-copy",
+   "harness": "lab/numerics/numerics-run.mjs (the kept census harness) — the after arm's full filtered take on the lane tree, kept beside mixedgemm-ab.json",
+   "engines": "the mixed rows' surface on V8 and wasmtime at the decode-once spelling",
+   "reason": "the after arm's own take on the lane tree; the merged tree's census take supersedes it",
+   "note": "the row exists so the coverage law sees the file"
+  },
+  {
+   "record": "oir-parity-2026-12-30-wave.json",
+   "kind": "dated-copy",
+   "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-30-retake.json --record (the differential gate's own run)",
+   "engines": "the full corpus leg, 546 programs x three opt levels x SIMD on/off = 1092 comparisons, on V8",
+   "reason": "the wave's optimizer health sweep — its 117 divergences diagnose fully as the gate's display-path artifact (trap-record modules embed the compile's absolute display path; the recorded oracle face rode a since-deleted worktree; the bisect with the path held fixed shows the wave moved zero none-level bytes and the behavior probe agrees 117/117) — the diagnosis record oir-nonebytes-checkout-path-2026-12-30.json names the harness owner and the repro",
+   "note": "903 parity ok, 24 failed-as-recorded, 24 simd-refused-as-recorded, 24 unbindable-as-recorded, 0 compile errors, 0 census reds, speed/size rows all green; the gate's path normalization is the standing cure"
+  },
+  {
+   "record": "reducetail-ab.json",
+   "kind": "ab-eras",
+   "harness": "the census harness's own filtered takes through lab/numerics/numerics-run.mjs --only (before tree master f96e951a9 against the lane tree; the kept harness takes again with --only)",
+   "engines": "rho on V8 and wasmtime, three filtered takes across three load windows, checksums byte-identical across every arm, build and engine",
+   "reason": "the record is the min/max fold-schedule cure's A/B verdict committed with the landing (the two-lane scalar schedule the 3/4-lane probes refused, the ndarray face folding the window on the handle's own fields); the census's take on the final tree judges the rows",
+   "note": "vector.min/max-f64 1.25/1.25 miss -> 0.92-0.99 holds; ndarray numeric.min-f32 1.60 miss -> 0.84 holds (whole call 1.01 -> 0.55); collateral reduce/vectorf32 rows hold with wider margins; ridden at load avg 15.8 and held"
   }
  ]
 }
