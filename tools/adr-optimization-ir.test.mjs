@@ -91,6 +91,7 @@ describe("the optimizer ADR's names are the tree's", () => {
       ["oir/mirstrength.ts", "export function reduceInductionAddressesInFunc"],
       ["oir/mirunroll.ts", "export function unrollCountingLoopsInFunc"],
       ["oir/mirlcgunroll.ts", "export function unrollLcgRecurrencesInFunc"],
+      ["oir/mirvec.ts", "export function rewriteFunc"],
       ["rc.ts", "export function insertRc"],
       ["rc.ts", "export function verifyRcBalance"],
     ];

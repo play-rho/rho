@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { compile } from "../src/index.js";
 import { buildPipeline, pipelineConfigOf, PIPELINE_PASSES } from "../src/pipeline.js";
 
@@ -27,6 +28,28 @@ import { buildPipeline, pipelineConfigOf, PIPELINE_PASSES } from "../src/pipelin
  */
 
 describe("the flip's removed surface", () => {
+  it("the seven legacy pass files stay deleted from src/", () => {
+    // The flip moved the seven legacy pass files under oir/ as their
+    // driver's per-function MIR bail treatments (spec/internals/
+    // optimization-ir.md's Status: "the seven legacy pass files are
+    // deleted from src/"). A file resurrected at a pre-flip path is a
+    // second engine the registry pins above cannot see — this pin fails
+    // on the resurrection itself. The pin reads the SOURCE tree: run
+    // compiled (`node --test dist/test/*.test.js`) the source root is
+    // two levels above this file, run from the test sources one — each
+    // layout makes one spelling the real src/ path, and the `.ts`
+    // spelling never collides with a compiled `dist/src/*.js` file.
+    for (const rel of ["../../src", "../src"]) {
+      for (const legacy of ["constprop", "bounds", "hoist", "strength", "unroll", "lcgunroll", "vec"]) {
+        assert.equal(
+          existsSync(new URL(`${rel}/${legacy}.ts`, import.meta.url)),
+          false,
+          `the legacy pass file '${rel}/${legacy}.ts' must stay deleted (its MIR treatment lives at src/oir/mir${legacy}.ts)`,
+        );
+      }
+    }
+  });
+
   it("the seven legacy pass names resolve to no descriptor", () => {
     const names = PIPELINE_PASSES.map((p) => p.name);
     for (const legacy of ["constprop", "bounds", "lcgunroll", "vectorize", "unroll", "hoist", "strength"]) {
