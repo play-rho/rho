@@ -8,7 +8,10 @@
  * through `WebAssembly.instantiateStreaming`, compiling and instantiating
  * while the bytes download, with the buffered path as the fallback for an
  * engine without streaming support or a response whose content type is not
- * `application/wasm`. Every source kind passes the `rho_abi` identity gate
+ * `application/wasm` — the explicit-fallback law's one remaining leg: the
+ * fallback is named here, LOGGED when it is taken (the cause and the cure,
+ * on the console), and pinned by the runtime suite. Every source kind
+ * passes the `rho_abi` identity gate
  * before the caller can reach a wrapper: raw bytes are gated off the bytes
  * themselves (the cheap refusal, before the engine sees the module at all),
  * a compiled module off its own custom section before instantiation, and a
@@ -145,7 +148,8 @@ export async function instantiateModule(
   // answers — a mismatch refuses before the caller's first wrapper call,
   // which is the contract the wrappers care about (instantiation itself
   // runs no rho code: a rho module carries no start section).
-  if (typeof WebAssembly.instantiateStreaming === "function" && resolved.ok) {
+  const canStream = typeof WebAssembly.instantiateStreaming === "function" && resolved.ok;
+  if (canStream) {
     try {
       const { module, instance } = await WebAssembly.instantiateStreaming(resolved.clone(), imports);
       gate(moduleAbiVersion(module), expected, required);
@@ -155,8 +159,23 @@ export async function instantiateModule(
       if (err instanceof RhoAbiMismatch) throw err;
       if (err instanceof RhoFsUnavailable) throw err;
       // Any other streaming refusal — the content type, a mid-stream
-      // engine error — falls through to the buffered path below.
+      // engine error — falls through to the buffered path below, NAMED:
+      // the buffered read is the capability-difference fallback (a server
+      // that mislabels the module's content type, an engine whose stream
+      // broke), and the explicit-fallback law logs the cause when it is
+      // taken instead of silently paying a second read. The warn names the
+      // cure: `application/wasm` keeps the compile on the stream.
+      console.warn(
+        `rho runtime: the streaming instantiate fell back to the buffered read (${err instanceof Error ? err.message : String(err)}) — serve the module as 'application/wasm' to keep the compile on the stream`,
+      );
     }
+  } else if (resolved.ok && typeof Response === "function" && resolved instanceof Response) {
+    // The other fallback trigger, equally named: an engine without
+    // instantiateStreaming at all loads every Response through the
+    // buffered read — one warn per load, the cause in the console.
+    console.warn(
+      "rho runtime: this engine offers no instantiateStreaming — the module loads through the buffered read",
+    );
   }
   if (!resolved.ok) {
     throw new Error(`the module's fetch answered ${resolved.status} — the wasm was not found where the glue reads it`);

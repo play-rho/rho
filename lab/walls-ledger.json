@@ -3153,7 +3153,7 @@
   {
    "record": "oir-parity-2026-12-30-wave.json",
    "kind": "dated-copy",
-   "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-30-retake.json --record (the differential gate's own run)",
+   "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-31.json --record (the differential gate's own run)",
    "engines": "the full corpus leg, 546 programs x three opt levels x SIMD on/off = 1092 comparisons, on V8",
    "reason": "the wave's optimizer health sweep \u2014 its 117 divergences diagnose fully as the gate's display-path artifact (trap-record modules embed the compile's absolute display path; the recorded oracle face rode a since-deleted worktree; the bisect with the path held fixed shows the wave moved zero none-level bytes and the behavior probe agrees 117/117) \u2014 the diagnosis record oir-nonebytes-checkout-path-2026-12-30.json names the harness owner and the repro",
    "note": "903 parity ok, 24 failed-as-recorded, 24 simd-refused-as-recorded, 24 unbindable-as-recorded, 0 compile errors, 0 census reds, speed/size rows all green; the gate's path normalization is the standing cure"
@@ -3193,9 +3193,17 @@
   {
    "record": "oir-parity-2026-12-30-pathnorm.json",
    "kind": "dated-copy",
-   "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-30-retake.json --record lab/results/oir-parity-2026-12-30-pathnorm.json",
+   "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-31.json --record lab/results/oir-parity-2026-12-30-pathnorm.json",
    "reason": "the differential gate's path-normalization proof: the same recorded oracle face re-derived at a fresh checkout path, the display path masked to a stable placeholder on both the live compile and the recorded face (the trap record's source-name segment, the Result-err epilogue's site suffix, len/capacity and the pool-relative pad) \u2014 the checkout-bound artifact's cure proven at corpus scale",
    "note": "GREEN: 1092 comparisons (546 programs x both SIMD axes), every comparison agrees with the recorded face or refuses identically under the named law, zero census reds, zero divergences, zero bytes moved; no compile-time margin in this re-derivation (the recorded legacy walls are absent at the re-derivation path \u2014 the margin rides the dated sweep record)"
+  },
+  {
+   "record": "wrapperchain-cure.json",
+   "kind": "ab-eras",
+   "harness": "node lab/wrapperchain-ab.mjs --rows \"numeric.add-f32,numeric.addInto-f32,numeric.dot-f32,numeric.addBroadcast-f32,bytes.copyInto-byte,cmath.mulC64-f32,intvector.add-i32,kernels/vectorf32.zipMap-f32,kernels/vectorf32.mapInto-f32,intvector.copyInto-i32\" --old-compiler /tmp/wc-master-era/packages/compiler --out lab/results/wrapperchain-cure.json (kept; the record is the harness's own output, its method block spells the recipe a re-take rebuilds: both trees through the census's own row drivers, arms and rep counts, interleaved rotated rounds in one load window, min of rounds, a calibration reading before each round, byte-identical checksums and zero live objects on every arm; the old side is the lane's base built fresh \u2014 master 9b6185c0c's compiler dist, the moved-argument dup/release chain intact, the 30-instruction gate re-measuring eligibility per fixpoint iteration)",
+   "engines": "rho on V8 (the census's Scalar face, features:[]) and wasmtime (the census's clocked protocol at the default build), interleaved arms, min of rounds, calibrations beside each",
+   "reason": "the record is the inline lane's A/B verdict committed with the cures (2ebb297e2 the borrowed region binding, 29dda4479 the body budget at 40 with entry-frozen eligibility, 5704a7e2b the borrowedRecv ABI binding's plan-riding regression the differential sweep caught on tests/examples/logsum.test.rho@size): numeric.add-f32's kernels arm 1.198x faster V8 / 1.092x wasmtime and numeric.addInto-f32's 1.260x V8 / 1.133x wasmtime at byte-identical checksums and zero live objects, the flat rows within the loaded machine's noise band on both engines (dot 0.986, mulC64 1.002, wasmtime 0.986-1.106 across), the fold itself pinned by wrapperchain-parity.test.ts's no-walls leg and the entry-frozen admission by inline.test.ts's cascade pin \u2014 a re-take re-measures landed cures the pins already answer",
+   "note": "one load window at loadavg ~7-12 (concurrent lanes): the verdicts are the ratios, the min estimator the claim. bytes.copyInto-byte's V8 leg reads 0.729 at 0.06-0.08 ms walls (timer-resolution territory; the row's bulk-fill arm is the census's own) while its wasmtime leg \u2014 the module's own clock \u2014 reads 0.964, within the band; the budget curve (wrapperchain-budget-curve.json) carries the same rows' compile-time vs runtime readings against the old gate (its old face = the pre-fix borrowed-binding build at constant 30, whose borrowRecv-mutated miscompile slightly favors it \u2014 the bias reads in the honest direction, understating the budget lever), and the guard corpus reads flat (0.87-1.01)"
   },
   {
    "record": "vec-refusal-cure.json",
@@ -3247,7 +3255,7 @@
   {
    "record": "oir-parity-2026-12-31-fullmatrix.json",
    "kind": "dated-copy",
-   "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-30-retake.json --record lab/results/oir-parity-2026-12-31-fullmatrix.json (the differential gate's own run, under the memory-bounded runner 4096/8192, peak 827.8MiB process / 851.5MiB tree, 107.1s on a loaded machine)",
+   "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-31.json --record lab/results/oir-parity-2026-12-31-fullmatrix.json (the differential gate's own run, under the memory-bounded runner 4096/8192, peak 827.8MiB process / 851.5MiB tree, 107.1s on a loaded machine)",
    "engines": "the whole-corpus leg over the full axis matrix \u2014 546 program-level corpus entries (every base program at speed, size and none) x SIMD on/off = 1092 comparisons, V8's in-process leg (stdout/stderr/exit/trap/__rho_live_objects) and the wasmtime reference leg where the row carries a face (extern-clock's host-clock rows excluded by the standing classification)",
    "reason": "the diffgate lane's whole-matrix sweep on today's tree \u2014 RED and kept honest: 137 none-level-bytes divergences diagnosed to the FACE seam, not a compiler seam (lab/results/oir-nonebytes-sourcedelta-2026-12-31.json names the owner, the attribution and the repro: the face's hash column was re-derived on the pathnorm lane's tree 4bd94d4b6, which predates three value-preserving source re-spell waves master absorbed \u2014 the interweave-era kernels bytes/cmath swizzle cure, the std dogfood re-spells, dogfood2's ndarray/tensors; the two-compiler attribution over all 137 red rows answers source-moved 137 / compiler-moved 0, and the five-case reverse matrix reproduces the recorded hashes under today's compiler over the old sources)",
    "note": "RED: 879 parity ok, 28 failed-as-recorded (pre-failure stdout agrees), 24 simd-refused-as-recorded, 24 unbindable-as-recorded, 0 compile errors, 0 census reds, 0 baseline misses, 137 divergences (all none-level-bytes, all @none rows); 272 green rows carry the moved hashes as bytes_moved information; every behavior observable equals the recorded face on all 1092 comparisons (zero behavior drift); the compile-time margin leg skipped by its own law (loadavg 4.95 against the quiet bar; the recorded legacy walls absent at this baseline \u2014 no margin stated); the cure is the face's one-command hash-column re-derivation on the current tree (tools/oir-parity-hashmigrate.mjs) and belongs to the gate's owners \u2014 until it lands no fresh sweep reads green; the harness test gains two coverage pins (the corpus's level-completeness, the whole-corpus baseline tracking), both green"
@@ -3307,6 +3315,72 @@
    "engines": "compile-time only (no wasm run): the four compile seams (buildProject, lowerModule, runPassPipeline with the pipeline's own per-pass dev timing, emitWasm) timed per program per round, min across 5 interleaved rounds, one process per side under python3 tools/memwatch.py run --process-mib 12288 --tree-mib 24576",
    "reason": "the compile-time lane's phase profile ranked the pass pipeline at 85.7% of compile phase time and the substrate's form conversion (lowerToOir, 25.1% of the profile process across its 6-8 callers) as the elastic class; the vectorizer's conversion was the largest single block spent on functions the pass provably cannot touch (64-70% of the corpus's functions carry no while, and a no-while body converts to an empty loop tree the rewrite's sites/tree zip can only read as zero candidates)",
    "note": "the vectorizer's no-while candidate gate (oir/vec.ts, the hoist step's own bodyBearsWhile gate and the unroll step's candidate-shape gate carried one step over): the cured pass's corpus min-sum dropped 161ms -> 124ms (0.770x) on the merged substrate with every other pass moving within the +-3% load band; whole-compile walls 2433ms -> 2372ms summed min (0.975x), both sides' 1-minute load average comparable (4.1 against 4.5) \u2014 the gen/match-2000 face reads 9ms -> 0ms, the match chain's bodies carry no while at all, and the inline-heavy 600-function shape reads flat because every one of its functions carries a loop (the gate's honest boundary). Byte identity holds over the byteidentity fixture corpus (39 pass / 0 fail across byteidentity, kernelsbytes, vec-refusal-cure and the bail-census pin on the merged tree), the compiler fast suite reads 7712 pass / 0 fail / 18 skipped at the 12288 MiB process name on the pre-merge tree and 7724 pass / 1 fail / 16 skipped on the merged tree \u2014 the one failure the split-layout file-length pin on checker/mono.ts at 2933 lines, pre-existing on master's own tip (the lane base held 2923; master commit 4dcf14835 grew it) and touched by this lane nowhere, recorded in the cure record's findings; a first attempt at an 8192 MiB process name was killed exit 137 at 8271.5 MiB \u2014 the AGENTS-recorded examples-file elastic class, recorded in the same findings, and the bail-census pin holds the gate law: 4-against-1 red with the gate reverted, exactly the loop-bearing count with it landed. The record's ranked_remaining names the next levers (the post-insert form sharing / invalidation-granularity class, then the substrate construction itself); both sides rode the loaded-window form, so a quiet re-take is the walls ledger's retake command"
+  },
+  {
+   "record": "ctime-profile-2026-12-31.json",
+   "kind": "absolute",
+   "harness": "lab/ctime-profile.mjs (kept) \u2014 wraps the four exported compile seams exactly as compileProject wires them, self-checked against the shipped compileProject's bytes, 11 representative programs x 5 interleaved min-of-rounds in one process",
+   "reason": "the compile-time profile's pre-cure face: per-phase and per-pass shares over the corpus classes, taken on a 4-lane load window the record names honestly (the ranking signal is the within-run share, not the absolute wall)",
+   "note": "pipeline 85.7% of corpus phase time, lowerToOir 25.1% of process time across its callers \u2014 the substrate's fresh per-pass conversion the ranked first lever"
+  },
+  {
+   "record": "ctime-profile-after-2026-12-31.json",
+   "kind": "absolute",
+   "harness": "lab/ctime-profile.mjs (kept) \u2014 wraps the four exported compile seams exactly as compileProject wires them, self-checked against the shipped compileProject's bytes, 11 representative programs x 5 interleaved min-of-rounds in one process",
+   "reason": "the compile-time profile's post-cure face on the lane's tree, same harness and method as the pre-cure face",
+   "note": "oir-vectorize 161 to 124 ms at 0.770x, every other pass inside the band"
+  },
+  {
+   "record": "ctime-profile-postmerge-before-2026-12-31.json",
+   "kind": "absolute",
+   "harness": "lab/ctime-profile.mjs (kept) \u2014 wraps the four exported compile seams exactly as compileProject wires them, self-checked against the shipped compileProject's bytes, 11 representative programs x 5 interleaved min-of-rounds in one process",
+   "reason": "the A/B's before side re-taken on the merged master substrate after the lane absorbed master mid-flight, so both sides read one tree",
+   "note": "the pre-merge take agreed; the re-take makes the A/B honest across the merge"
+  },
+  {
+   "record": "ctime-profile-postmerge-after-2026-12-31.json",
+   "kind": "absolute",
+   "harness": "lab/ctime-profile.mjs (kept) \u2014 wraps the four exported compile seams exactly as compileProject wires them, self-checked against the shipped compileProject's bytes, 11 representative programs x 5 interleaved min-of-rounds in one process",
+   "reason": "the A/B's after side on the same merged substrate, the cure's landing face",
+   "note": "whole walls 2433 to 2372 ms summed min at 0.975x, match-2000's vectorize leg reading zero"
+  },
+  {
+   "record": "oir-parity-2026-12-31-face-migrate-old-face.json",
+   "kind": "dated-copy",
+   "harness": "node tools/oir-parity-hashmigrate.mjs then node tools/oir-parity.mjs --vs-baseline <face> --record",
+   "reason": "the oracle face's migration sweep against the predecessor face: the hash column re-derived under the normalized law (409 rows moved, 635 already equal) and the confirming comparison run against the migrated face \u2014 which read honestly RED on 12 baselineMiss rows, the corpus having grown the fft-spectrum example and its test past the face's 546-program coverage, zero divergences and zero bytes moved anywhere (1014 ok, 30 failed-as-recorded, 24 simd-refused, 24 unbind)",
+   "note": "the finding's home: the GREEN sweep that cured it re-recorded the same-named file, so the RED record is preserved verbatim under the -old-face name; the cure is the --baseline-out face re-record off the green sweep (lab/results/oir-baseline-2026-12-31.json, 1104 rows over 552 programs); the predecessor face carries the supersededBy header and the pins name the new file"
+  },
+  {
+   "record": "oir-parity-2026-12-31-face-migrate.json",
+   "kind": "dated-copy",
+   "harness": "node tools/oir-parity.mjs --baseline-out <face> then node tools/oir-parity.mjs --vs-baseline <face> --record",
+   "reason": "the migration's landing sweep: the first run against the re-taken face held every observable bit-for-bit (1026 ok, 30 failed-as-recorded, 24 simd-refused, 24 unbind, zero divergences) while 8 speed-axis module hashes moved \u2014 the face's re-take had ridden a dist built from the diffgate landing's in-flight tree (master's dde31c012 state reproduces 7 of the 8 recorded hashes under its own compiler; the lane's d1fe0dd2f base predates that landing and the gitignored dist kept the stale build through the source reset), a face-seam staleness of the same class the diffgate diagnosis named, never a compiler seam",
+   "note": "the cure is the harness's own law: --baseline-out re-recorded the face off the lane's green tree (0 failures, 1104 rows; every observable column byte-identical, the 8 hash cells taking the lane's compiles), and the confirming sweep reads GREEN at 0 divergences and 0 bytes moved \u2014 the predecessor face carries the supersededBy header, the era attribution verified by clean-era builds (f130bf253 and 748a417c0 both reproduce the lane's hashes, so the movement is the landing's, not the vec cure's)"
+  },
+  {
+   "record": "abstraction-taxes.json",
+   "kind": "ab-eras",
+   "harness": "node lab/abstraction-taxes.mjs",
+   "engines": "rho on V8 (in-process, 11 calibration-gated interleaved rounds per shape, min-of-rounds, order rotated) and wasmtime 52.0.1 (the clocked protocol, 3 rounds), one checksum integer per shape per engine leg across every arm and the JS twin, live objects 0 at exit",
+   "reason": "the three abstraction-tax families re-taken as shipped on the flipped tree (field-path access against a local binding, the per-element monomorphized trait call, the parameter-bounded loop against its length-bounded and unchecked twins), the calm-window citation the record's own acceptance asks for \u2014 every family reads inside the parity band of its direct spelling on both engines and every rho arm sits at 0.227-0.260 of the hand-written JS TypedArray twin on the same rounds",
+   "note": "the dated counterpart of taxes-cure1/2/3's switch-state judgments: this record takes the shipped tree only (no binder/leaf/prelude switches) and corroborates them against the motivating 2026-12-27 reading that predates the cures"
+  },
+  {
+   "record": "fieldpath-access.json",
+   "kind": "ab-eras",
+   "harness": "node lab/fieldpath-access-ab.mjs",
+   "engines": "rho on V8 (in-process, both binder switch states' both saxpy shapes in one process, rotated interleaved rounds, min of 5 healthy rounds with per-round calibration)",
+   "reason": "the field-path element-access cure's fresh same-process A/B on the merged tree: the read-write shape reads 26.20x the local binding's loop with the preheader binder off and 1.0044x with it shipped, the read-only path 3.10x to 0.993x",
+   "note": "checksums byte-identical across every state and arm and the JS twin, live objects 0; corroborates taxes-cure1.json's judgment with a one-compiler two-state take"
+  },
+  {
+   "record": "wrapperchain-budget-curve.json",
+   "kind": "ab-eras",
+   "harness": "lab/wrapperchain-budget-curve.mjs",
+   "engines": "compile-and-run grid under two dists of one tree in one load window (the census's own row drivers, arms and rep counts)",
+   "reason": "the inline body budget's re-measure curve: the budget that stops the wrapper-chain splices re-measured across the corpus's row drivers, the curve the cure's budget shape cites",
+   "note": "the companion of wrapperchain-cure.json (the cure's own judgment row); the curve is the budget's measured basis, not a new default"
   }
  ]
 }

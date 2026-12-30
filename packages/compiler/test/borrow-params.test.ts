@@ -772,7 +772,10 @@ describe("borrow-params: the run laws", () => {
     // (the argument is still the dup temp, never the source binding) —
     // while g and f convert beside it, and g, now a converted caller of an
     // owned callee, keeps exactly one argument dup: the one the owned h is
-    // defined by. The refused link alone is a pure refusal — byte-identical
+    // defined by. The value-neutral loop padding keeps g and f past the
+    // inliner's body budget: the pin names the exact chain shapes (one h
+    // site inside g, one g site inside f), and unspliced callers keep them
+    // stable. The refused link alone is a pure refusal — byte-identical
     // on both switch states — and the whole chain answers identically,
     // leak-free.
     const H_BODY = `
@@ -815,6 +818,8 @@ describe("borrow-params: the run laws", () => {
         let mut j = 0;
         while j < 2 {
           acc += score(j, t);
+          acc += j as i64 * 5 - j as i64 * 3 - j as i64 - j as i64;
+          acc -= j as i64 * 5 - j as i64 * 3 - j as i64 - j as i64;
           j += 1;
         }
         rest + acc
@@ -829,6 +834,8 @@ describe("borrow-params: the run laws", () => {
         let mut j = 0;
         while j < 2 {
           acc += score(j, t);
+          acc += j as i64 * 7 - j as i64 * 4 - j as i64 - j as i64 - j as i64;
+          acc -= j as i64 * 7 - j as i64 * 4 - j as i64 - j as i64 - j as i64;
           j += 1;
         }
         rest + acc

@@ -284,6 +284,95 @@ describe("inline: the budget law", () => {
   });
 });
 
+/** The entry-frozen eligibility: the body budget measures the pass-entry
+ * body, so the fixpoint's own cascade (a wrapper splicing into its callee)
+ * never un-admits a callee whose entry measured inside the gate. */
+describe("inline: the entry-frozen eligibility", () => {
+  it("a core callee the cascade grows past the gate still splices into the caller's loop", async () => {
+    // The measured shape that forced the law (the ndarray census driver):
+    // `core` enters within the budget, but iteration 1 splices `mix`'s
+    // sites into it — the re-measure would read it over the gate in
+    // iteration 2 and refuse the very splice into main the entry budget
+    // admitted, leaving the core call the chain exists to answer. The
+    // grown body stays bounded by the site-time gates (the caller's
+    // doubling cap, the global instruction budget, the locals ceiling),
+    // and the over-budget `big` helper inside core keeps its calls: the
+    // gate moves WHO is admitted (entry sizes), never the site-time cost
+    // accounting.
+    const source = `
+      fn mix(x: i32) -> i32 {
+        let a = x * 3;
+        let b = a + x;
+        let c = b - a / 2;
+        let d = c ^ (x + 5);
+        let e = d + c - b;
+        let f = e * 2 - d;
+        return f + e - c;
+      }
+      fn core(a: i32, b: i32) -> i32 {
+        let t = mix(a) + mix(b);
+        let u = t * 2 - a + mix(a + b);
+        let v = u ^ (b + 7) + mix(u - 1) + mix(t + 2);
+        return v + t - u;
+      }
+      fn wrap(a: i32, b: i32) -> i32 {
+        let p = core(a, b);
+        let q = p * 3 - a;
+        return q + p - b;
+      }
+      fn main() -> i32 {
+        let mut acc = 0;
+        let mut i = 0;
+        while i < 5 {
+          acc += wrap(i, 7);
+          i += 1;
+        }
+        acc
+      }
+    `;
+    const lowered = lowerOf(source);
+    const core = fnByName(lowered, "core");
+    const wrap = fnByName(lowered, "wrap");
+    // The preconditions: both chain callees measure within the gate at
+    // pass entry, and core's own body carries enough `mix` sites that
+    // their splices grow it past the gate mid-fixpoint (the measured
+    // cascade: the mapped mix bodies sum far over the gate).
+    const coreEntry = instrCount(core.body);
+    assert.ok(coreEntry <= INLINE_BODY_BUDGET, `the precondition: core enters within the gate (got ${coreEntry})`);
+    assert.ok(instrCount(wrap.body) <= INLINE_BODY_BUDGET, "the precondition: wrap enters within the gate");
+    assert.ok(callsTo(core, "mix") >= 4, "the precondition: core carries the cascade's food");
+    const ir = drive(source, ["inline"]);
+    const main = fnByName(ir, "main");
+    assert.equal(callsTo(main, "wrap"), 0, "the wrapper spliced into main's loop");
+    assert.equal(callsTo(main, "core"), 0, "the core call the entry budget admitted landed with it");
+    assert.equal(callsTo(main, "mix"), 0, "the helper's sites folded inside the spliced core");
+    const { value, live } = await runMain(source);
+    // The same sum, computed beside the pass: mix and core spelled out.
+    const mix = (x: number): number => {
+      const a = x * 3;
+      const b = a + x;
+      const c = b - Math.trunc(a / 2);
+      const d = (c ^ (x + 5)) | 0;
+      const e = d + c - b;
+      const f = e * 2 - d;
+      return f + e - c;
+    };
+    let expected = 0;
+    for (let i = 0; i < 5; i++) {
+      const t = mix(i) + mix(7);
+      const u = t * 2 - i + mix(i + 7);
+      // rho's `^` binds looser than `+` (the precedence probe named it):
+      // the source line groups as u ^ ((b + 7) + mix(u - 1) + mix(t + 2)).
+      const v = (u ^ ((7 + 7 + mix(u - 1) + mix(t + 2)) | 0)) | 0;
+      const core = v + t - u;
+      // wrap's own layer on core's answer: q = p * 3 - a; q + p - b.
+      expected += 4 * core - i - 7;
+    }
+    assert.equal(Number(value), expected, "the folded chain computes the wrapped sum");
+    assert.equal(live, 0);
+  });
+});
+
 /** The refusals: every declared reason the source can reach. */
 describe("inline: the refusals", () => {
   it("a self-recursive callee keeps its calls and the program runs", async () => {
@@ -414,6 +503,92 @@ ${pad}
     let kept = 0;
     for (const fn of ir.funcs) kept += callsTo(fn, printer.name);
     assert.ok(kept > 0, "the printer's call survived the pass: noInline callees are never spliced");
+  });
+
+  it("a callee with a return inside its loop beside a mid-body return keeps its calls", async () => {
+    // The relay shape the OIR seal's loop-leave hand-off does not model:
+    // an in-loop `return` and a non-loop, non-trailing `return` elsewhere
+    // in the same body. Splicing the measured member of the class (the
+    // match-arm relay — std/toml's TomlValue__findEntry spelling) refuses
+    // the balance verifier with E0900, and master's own dist refuses
+    // identically at the same admission, so the refusal is the splice
+    // machinery's latent edge — such callees keep their calls until the
+    // hand-off is re-derived. The gate is the whole class, not one layout:
+    // the guard-first twin (its mid-body return before the loop) keeps its
+    // calls too, though a splice of that layout alone verifies clean
+    // today — the verdict reads the shape, never the scan order.
+    const source = `
+      enum Tag { Yes, No }
+      fn findTagged(t: Tag, xs: Array[Bytes], key: Bytes) -> Option[Bytes] {
+        match t {
+          Tag.Yes => {
+            for x in xs {
+              if x == key { return Some(x); }
+            }
+            None
+          },
+          _ => None,
+        }
+      }
+      fn findGuard(xs: Array[Bytes], key: Bytes) -> Option[Bytes] {
+        if key == "".intoBytes() { return None; }
+        for x in xs {
+          if x == key { return Some(x); }
+        }
+        None
+      }
+      fn main() -> i32 {
+        let xs = ["a".intoBytes(), "b".intoBytes()];
+        let mut hits = 0;
+        if findTagged(Tag.Yes, xs, "b".intoBytes()).isSome() { hits += 1; }
+        if findGuard(xs, "b".intoBytes()).isSome() { hits += 2; }
+        hits
+      }
+    `;
+    const lowered = lowerOf(source);
+    for (const name of ["findTagged", "findGuard"]) {
+      assert.ok(
+        instrCount(fnByName(lowered, name).body) <= INLINE_BODY_BUDGET,
+        `the precondition: ${name} measures inside the body budget, so only the shape gate keeps its call`,
+      );
+    }
+    const ir = drive(source, ["inline"]);
+    const main = fnByName(ir, "main");
+    assert.ok(callsTo(main, "findTagged") > 0, "the match-arm relay kept its calls");
+    assert.ok(callsTo(main, "findGuard") > 0, "the guard-first relay kept its calls");
+    assert.equal(regionCount(main), 0, "neither site spliced: no region anywhere in the caller");
+    const { value, live } = await runMain(source);
+    assert.equal(value, 3);
+    assert.equal(live, 0);
+  });
+
+  it("the twin shape stays admitted: a return inside its loop beside only the trailing return splices", async () => {
+    // The gate's boundary: the same find loop with nothing but the
+    // trailing return beside it — the one mid-loop return is not the
+    // refusal. This is the boxed-layout find's shape (inline-enums.test.ts
+    // pins its bytes); here the splice itself is the claim.
+    const source = `
+      fn find(xs: Array[Bytes], key: Bytes) -> Option[Bytes] {
+        for x in xs {
+          if x == key { return Some(x); }
+        }
+        None
+      }
+      fn main() -> i32 {
+        let xs = ["a".intoBytes(), "b".intoBytes()];
+        if find(xs, "b".intoBytes()).isSome() { 1 } else { 0 }
+      }
+    `;
+    const lowered = lowerOf(source);
+    assert.ok(
+      instrCount(fnByName(lowered, "find").body) <= INLINE_BODY_BUDGET,
+      "the precondition: the twin measures inside the body budget",
+    );
+    const ir = drive(source, ["inline"]);
+    assert.equal(callsTo(fnByName(ir, "main"), "find"), 0, "the trailing-only twin spliced");
+    const { value, live } = await runMain(source);
+    assert.equal(value, 1);
+    assert.equal(live, 0);
   });
 
   it("the instrumented build's step-stamped callee keeps its call; the plain build splices it", () => {

@@ -406,7 +406,10 @@ describe("bulkcopy: the refusals are silent and exact", () => {
     // min-length decision chain preserving the first-trapping-site law)
     // and renames the checks, so the rewrite fires the helper with the
     // size and offsets at runtime — the same proof shape the runtime-
-    // offset fire's twin carries above.
+    // offset fire's twin carries above. The value-neutral padding keeps
+    // `copy` past the inliner's body budget: the pin names the fire in
+    // copy's own parameter-bounded body, and an unspliced callee keeps
+    // that shape stable.
     const source = `fn copy(mut dst: Bytes, src: Bytes, n: i32) -> i64 {
   let mut i = 0;
   while i < n {
@@ -419,7 +422,21 @@ describe("bulkcopy: the refusals are silent and exact", () => {
     s += dst[j] as i64;
     j += 1;
   }
-  s
+  let mut pad = 0;
+  let mut k = 0;
+  while k < n {
+    pad += k * 5 - k * 3 - k - k;
+    pad -= k * 5 - k * 3 - k - k;
+    k += 1;
+  }
+  let mut pad2 = 0;
+  let mut k2 = 0;
+  while k2 < n {
+    pad2 += k2 * 7 - k2 * 4 - k2 - k2 - k2;
+    pad2 -= k2 * 7 - k2 * 4 - k2 - k2 - k2;
+    k2 += 1;
+  }
+  s + pad + pad2
 }
 fn main() -> i32 {
   let mut a = Bytes.new();

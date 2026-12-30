@@ -2029,6 +2029,18 @@ export class LspServer {
           // channels — initializationOptions and didChangeConfiguration —
           // work without this; a host with no request channel loses nothing.
           this.pullClientConfiguration();
+          // The inline hatch announces itself: the worker is the
+          // production architecture, and a session pinned to the
+          // synchronous inline mode (RHO_LSP_INLINE=1, or a host passing
+          // workerAnalysis: false) must say so — the explicit-fallback
+          // law's logging leg, applied to the debugging hatch.
+          if (!this.workerAnalysis) {
+            this.sendNotification("window/logMessage", {
+              type: MessageType.Warning,
+              message:
+                "rho-lsp analysis runs INLINE on the server thread (the worker mode is the default; RHO_LSP_INLINE=1 or a workerAnalysis:false host option pinned the debugging hatch, and no analysis budget can interrupt a run here)",
+            } satisfies LogMessageParams);
+          }
           // The startup self-check rides the initialized moment (the first
           // moment the protocol allows server-to-client traffic): the
           // artifact's recorded compiler hash against the compiler this

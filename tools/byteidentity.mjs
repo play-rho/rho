@@ -89,6 +89,7 @@ const ALL_AB_OFF = {
   devirtInterOpt: false,
   strengthDivRemOpt: false,
   leafBorrowInlineOpt: false,
+  borrowBindingsInlineOpt: false,
 };
 
 /** One compile of one corpus source at one option set: the wasm bytes. */

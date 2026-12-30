@@ -1,0 +1,908 @@
+{
+  "schema": "rho-taxes-ab/1",
+  "date": "2026-12-31",
+  "what": "The abstraction-taxes reference record: the current tree's reading of the three abstraction-tax families, taken as shipped — family A, the field-path element access (read-write and read-only) against a local binding; family B, the per-element monomorphized trait-method call with array arguments against direct indexing; family C, the parameter-bounded loop against the hoisted-length control and the explicit unchecked hatch. Every shape carries its JS TypedArray twin. This is the baseline every later cure is judged against; the cures' own A/B judgments ride the taxes-cure*.json records.",
+  "runner": {
+    "command": "python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 1200 -- node lab/abstraction-taxes.mjs",
+    "rounds": {
+      "v8": 11,
+      "wasmtime": 3
+    }
+  },
+  "machine": "darwin arm64 12 cores 24 GiB Apple M4 Pro",
+  "loadAverageAtStart": 5.05,
+  "tree": {
+    "commit": "d1fe0dd2fbdd96f5a3c65f76bf48ad33b603ad9c",
+    "short": "d1fe0dd2fbdd",
+    "branch": "lane-perfab",
+    "note": "the commit the take rode; the record and its harness land in the commit that adds them (lab/ files only, the compiler untouched)"
+  },
+  "baselines": {
+    "compiler": "workspace @play-rho/compiler (this checkout's build, the shipped state — no switch or build overrides)",
+    "node": "v26.15.0",
+    "wasmtime": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)",
+    "rust": {
+      "present": false
+    }
+  },
+  "motivating": {
+    "reading": "the 2026-12-27 one-off pre-cure take (one machine's reading, not a lab/results record) whose ratios motivated the shapes",
+    "fieldPathReadWrite": 11.7,
+    "fieldPathReadOnly": 4.8,
+    "monoTraitCall": 10.1,
+    "paramBound": 1.5,
+    "jsTwin": {
+      "lengthBounded": 0.85,
+      "unchecked": 0.56,
+      "paramBounded": 1.27
+    }
+  },
+  "method": {
+    "countingBasis": "one timed run = one main() call = the fixed fill + reps passes + one checksum line (the numerics harness's law)",
+    "interleaving": "a shape's whole arm set plus its JS twin rides the same rounds in one process, rotated per round; wasmtime arms rotate across clocked spawns",
+    "exactness": "every rho arm of a shape — and the shape's JS twin — prints the same checksum integer; live objects 0 at exit; the differential law is per engine leg (the legs ride their own rep counts, 200/400)",
+    "calibration": "the per-round calibration kernel poisons bursty rounds (the samples still ride the min; the round never counts toward the wanted healthy rounds) — only within-record ratios are claims, and every absolute wall rides its round's calibrations and the 1-minute load at start",
+    "arms": {
+      "field-path-*": "fieldpath (the access through the struct field path) vs local (the same access through a local binding of the array)",
+      "mono-trait-call": "trait (d.load/d.store through the monomorphized Dtype impl) vs direct (inline indexing), arrays bound to locals on both sides",
+      "param-bound": "param (the walk bounded by a parameter) vs len (the hoisted-length control) vs unchecked (the getUnchecked/setUnchecked hatch — the no-checks floor)"
+    }
+  },
+  "shapes": {
+    "field-path-readwrite": {
+      "question": "an element access through a struct field path in the loop against the same access through a local binding",
+      "tax": "field-path",
+      "reps": {
+        "v8": 200,
+        "wasmtime": 400
+      },
+      "checksum": "ck=73652246675456",
+      "v8": {
+        "minMs": {
+          "fieldpath": 2.0745,
+          "local": 2.0587,
+          "js": 8.7565
+        },
+        "ratios": {
+          "tax": 1.0077,
+          "jsTwin": {
+            "fieldpath": 0.2369,
+            "local": 0.2351
+          }
+        },
+        "jsMinMs": 8.7565,
+        "healthyRounds": 11,
+        "roundsWanted": 11,
+        "attempts": 11,
+        "rounds": [
+          {
+            "ms": {
+              "local": 2.1495409999999993,
+              "js": 8.805791,
+              "fieldpath": 2.1150839999999675
+            },
+            "cal": 1.005,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 8.794582999999989,
+              "fieldpath": 2.1297499999999445,
+              "local": 2.089917000000014
+            },
+            "cal": 1.005,
+            "counted": true
+          },
+          {
+            "ms": {
+              "fieldpath": 2.0993330000000014,
+              "local": 2.2023329999999532,
+              "js": 9.10633299999995
+            },
+            "cal": 1.004,
+            "counted": true
+          },
+          {
+            "ms": {
+              "local": 2.1065830000000005,
+              "js": 8.762624999999957,
+              "fieldpath": 2.107499999999959
+            },
+            "cal": 1.006,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 8.815000000000055,
+              "fieldpath": 2.3319999999999936,
+              "local": 2.3139169999999467
+            },
+            "cal": 1.007,
+            "counted": true
+          },
+          {
+            "ms": {
+              "fieldpath": 2.0745410000000675,
+              "local": 2.0828330000000506,
+              "js": 8.771624999999972
+            },
+            "cal": 1.002,
+            "counted": true
+          },
+          {
+            "ms": {
+              "local": 2.1112090000000308,
+              "js": 8.756457999999952,
+              "fieldpath": 2.2032910000000356
+            },
+            "cal": 1,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 8.826250000000073,
+              "fieldpath": 2.2222920000000386,
+              "local": 2.0665420000000267
+            },
+            "cal": 1.005,
+            "counted": true
+          },
+          {
+            "ms": {
+              "fieldpath": 3.2312500000000455,
+              "local": 2.058708999999908,
+              "js": 8.780166999999892
+            },
+            "cal": 1.005,
+            "counted": true
+          },
+          {
+            "ms": {
+              "local": 2.111499999999978,
+              "js": 8.760125000000016,
+              "fieldpath": 2.257417000000032
+            },
+            "cal": 1.007,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 8.805082999999968,
+              "fieldpath": 2.0950840000000426,
+              "local": 2.083165999999892
+            },
+            "cal": 0.999,
+            "counted": true
+          }
+        ],
+        "calibrationRatios": [
+          {
+            "ratio": 1.005,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.005,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.004,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.006,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.007,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.002,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.005,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.005,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.007,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 0.999,
+            "verdict": "healthy"
+          }
+        ]
+      },
+      "wasmtime": {
+        "minMs": {
+          "fieldpath": 3.741,
+          "local": 3.751
+        },
+        "ratios": {
+          "tax": 0.9973
+        },
+        "healthyRounds": 3,
+        "roundsWanted": 3,
+        "rounds": [
+          {
+            "ms": {
+              "fieldpath": 3.741375,
+              "local": 3.782625
+            },
+            "counted": true
+          },
+          {
+            "ms": {
+              "local": 3.915292,
+              "fieldpath": 4.088875
+            },
+            "counted": true
+          },
+          {
+            "ms": {
+              "fieldpath": 4.150041,
+              "local": 3.750875
+            },
+            "counted": true
+          }
+        ],
+        "checksum": "ck=74196633780224"
+      }
+    },
+    "field-path-readonly": {
+      "question": "a read-only access through a field path against a local binding (the accumulation reassigns per pass so the checksum stays reps-independent)",
+      "tax": "field-path",
+      "reps": {
+        "v8": 200,
+        "wasmtime": 400
+      },
+      "checksum": "ck=1201668096",
+      "v8": {
+        "minMs": {
+          "fieldpath": 7.7333,
+          "local": 7.8167,
+          "js": 30.0918
+        },
+        "ratios": {
+          "tax": 0.9893,
+          "jsTwin": {
+            "fieldpath": 0.257,
+            "local": 0.2598
+          }
+        },
+        "jsMinMs": 30.0918,
+        "healthyRounds": 11,
+        "roundsWanted": 11,
+        "attempts": 11,
+        "rounds": [
+          {
+            "ms": {
+              "local": 8.671499999999924,
+              "js": 33.242750000000115,
+              "fieldpath": 8.372416999999814
+            },
+            "cal": 1.004,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 31.60437500000012,
+              "fieldpath": 10.420208000000002,
+              "local": 19.04362500000002
+            },
+            "cal": 1.021,
+            "counted": true
+          },
+          {
+            "ms": {
+              "fieldpath": 8.515625,
+              "local": 10.916542000000163,
+              "js": 55.6837079999998
+            },
+            "cal": 1.013,
+            "counted": true
+          },
+          {
+            "ms": {
+              "local": 7.876749999999902,
+              "js": 31.728791999999885,
+              "fieldpath": 7.791125000000193
+            },
+            "cal": 1.054,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 30.189750000000004,
+              "fieldpath": 7.802374999999756,
+              "local": 8.391875000000255
+            },
+            "cal": 1.051,
+            "counted": true
+          },
+          {
+            "ms": {
+              "fieldpath": 7.850292000000081,
+              "local": 8.051082999999835,
+              "js": 31.49154099999987
+            },
+            "cal": 1.044,
+            "counted": true
+          },
+          {
+            "ms": {
+              "local": 7.816666000000168,
+              "js": 30.091750000000047,
+              "fieldpath": 7.7333340000000135
+            },
+            "cal": 1.048,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 31.42462499999965,
+              "fieldpath": 7.968290999999681,
+              "local": 7.977332999999817
+            },
+            "cal": 1.06,
+            "counted": true
+          },
+          {
+            "ms": {
+              "fieldpath": 7.872125000000324,
+              "local": 7.843917000000147,
+              "js": 32.458665999999994
+            },
+            "cal": 1.086,
+            "counted": true
+          },
+          {
+            "ms": {
+              "local": 8.236916999999721,
+              "js": 33.878291999999874,
+              "fieldpath": 8.504415999999765
+            },
+            "cal": 1.099,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 44.745792000000165,
+              "fieldpath": 8.570374999999785,
+              "local": 24.885125000000244
+            },
+            "cal": 1.049,
+            "counted": true
+          }
+        ],
+        "calibrationRatios": [
+          {
+            "ratio": 1.004,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.021,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.013,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.054,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.051,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.044,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.048,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.06,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.086,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.099,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.049,
+            "verdict": "healthy"
+          }
+        ]
+      },
+      "wasmtime": {
+        "minMs": {
+          "fieldpath": 15.598,
+          "local": 16.687
+        },
+        "ratios": {
+          "tax": 0.9347
+        },
+        "healthyRounds": 3,
+        "roundsWanted": 3,
+        "rounds": [
+          {
+            "ms": {
+              "fieldpath": 15.598167,
+              "local": 17.124666
+            },
+            "counted": true
+          },
+          {
+            "ms": {
+              "local": 16.837292,
+              "fieldpath": 17.111417
+            },
+            "counted": true
+          },
+          {
+            "ms": {
+              "fieldpath": 20.824291,
+              "local": 16.687375
+            },
+            "counted": true
+          }
+        ],
+        "checksum": "ck=1201668096"
+      }
+    },
+    "mono-trait-call": {
+      "question": "a per-element call through a monomorphized trait method with array arguments against direct access, the arrays bound to locals on both sides",
+      "tax": "mono-trait-call",
+      "reps": {
+        "v8": 200,
+        "wasmtime": 400
+      },
+      "checksum": "ck=73652246675456",
+      "v8": {
+        "minMs": {
+          "trait": 2.0715,
+          "direct": 2.0838,
+          "js": 8.7574
+        },
+        "ratios": {
+          "tax": 0.9941,
+          "jsTwin": {
+            "trait": 0.2365,
+            "direct": 0.2379
+          }
+        },
+        "jsMinMs": 8.7574,
+        "healthyRounds": 11,
+        "roundsWanted": 11,
+        "attempts": 11,
+        "rounds": [
+          {
+            "ms": {
+              "direct": 2.11462500000016,
+              "js": 11.940584000000399,
+              "trait": 4.096457999999984
+            },
+            "cal": 1.03,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 9.45495800000026,
+              "trait": 2.287500000000364,
+              "direct": 2.260415999999168
+            },
+            "cal": 1.049,
+            "counted": true
+          },
+          {
+            "ms": {
+              "trait": 2.0963330000004134,
+              "direct": 2.0838340000000244,
+              "js": 8.921291999999994
+            },
+            "cal": 1.075,
+            "counted": true
+          },
+          {
+            "ms": {
+              "direct": 2.1471670000000813,
+              "js": 9.198166999999557,
+              "trait": 2.112833000000137
+            },
+            "cal": 1.05,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 10.964415999999801,
+              "trait": 3.268583000000035,
+              "direct": 2.783041000000594
+            },
+            "cal": 1.043,
+            "counted": true
+          },
+          {
+            "ms": {
+              "trait": 2.1074170000001686,
+              "direct": 2.0845420000005106,
+              "js": 10.920124999999643
+            },
+            "cal": 1.052,
+            "counted": true
+          },
+          {
+            "ms": {
+              "direct": 2.108208000000559,
+              "js": 10.16387500000019,
+              "trait": 2.115625000000364
+            },
+            "cal": 1.043,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 8.77862499999992,
+              "trait": 2.643750000000182,
+              "direct": 2.9153329999999187
+            },
+            "cal": 1.051,
+            "counted": true
+          },
+          {
+            "ms": {
+              "trait": 2.1035000000001673,
+              "direct": 2.0884160000005068,
+              "js": 8.789041999999426
+            },
+            "cal": 1.025,
+            "counted": true
+          },
+          {
+            "ms": {
+              "direct": 2.092540999999983,
+              "js": 8.757375000000138,
+              "trait": 2.076125000000502
+            },
+            "cal": 1.045,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 8.919875000000502,
+              "trait": 2.071458000000348,
+              "direct": 2.0932080000002316
+            },
+            "cal": 1.043,
+            "counted": true
+          }
+        ],
+        "calibrationRatios": [
+          {
+            "ratio": 1.03,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.049,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.075,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.05,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.043,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.052,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.043,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.051,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.025,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.045,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.043,
+            "verdict": "healthy"
+          }
+        ]
+      },
+      "wasmtime": {
+        "minMs": {
+          "trait": 3.749,
+          "direct": 3.744
+        },
+        "ratios": {
+          "tax": 1.0013
+        },
+        "healthyRounds": 3,
+        "roundsWanted": 3,
+        "rounds": [
+          {
+            "ms": {
+              "trait": 3.74925,
+              "direct": 3.743541
+            },
+            "counted": true
+          },
+          {
+            "ms": {
+              "direct": 3.764042,
+              "trait": 8.563625
+            },
+            "counted": true
+          },
+          {
+            "ms": {
+              "trait": 4.0865,
+              "direct": 4.061584
+            },
+            "counted": true
+          }
+        ],
+        "checksum": "ck=74196633780224"
+      }
+    },
+    "param-bound": {
+      "question": "a loop whose bound is a parameter (the bounds checks stay) against the same loop bounded by y.len() (the elision law's length shape)",
+      "tax": "param-bound",
+      "reps": {
+        "v8": 200,
+        "wasmtime": 400
+      },
+      "checksum": "ck=73652246675456",
+      "v8": {
+        "minMs": {
+          "param": 2.2223,
+          "len": 2.0881,
+          "unchecked": 2.0919,
+          "js": 9.181
+        },
+        "ratios": {
+          "tax": 1.0643,
+          "jsTwin": {
+            "param": 0.2421,
+            "len": 0.2274,
+            "unchecked": 0.2279
+          },
+          "floor": 1.0623
+        },
+        "jsMinMs": 9.181,
+        "healthyRounds": 11,
+        "roundsWanted": 11,
+        "attempts": 11,
+        "rounds": [
+          {
+            "ms": {
+              "len": 2.117957999999817,
+              "unchecked": 2.498000000000502,
+              "js": 13.436625000000276,
+              "param": 2.464958000000479
+            },
+            "cal": 1.03,
+            "counted": true
+          },
+          {
+            "ms": {
+              "unchecked": 2.0919160000003103,
+              "js": 10.293792000000394,
+              "param": 3.2787500000004,
+              "len": 2.431749999999738
+            },
+            "cal": 1.04,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 9.850125000000844,
+              "param": 2.3545840000006137,
+              "len": 2.0880839999999807,
+              "unchecked": 2.149416000000201
+            },
+            "cal": 1.112,
+            "counted": true
+          },
+          {
+            "ms": {
+              "param": 2.2223329999997077,
+              "len": 2.1181249999999636,
+              "unchecked": 2.1189159999994445,
+              "js": 9.467583000000559
+            },
+            "cal": 1.1,
+            "counted": true
+          },
+          {
+            "ms": {
+              "len": 2.248083000000406,
+              "unchecked": 2.252582999999504,
+              "js": 9.180999999999585,
+              "param": 5.547042000000147
+            },
+            "cal": 1.049,
+            "counted": true
+          },
+          {
+            "ms": {
+              "unchecked": 2.2626659999996264,
+              "js": 16.752291000000696,
+              "param": 2.6965839999993477,
+              "len": 2.453417000000627
+            },
+            "cal": 1.066,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 9.586209000000053,
+              "param": 2.3090000000001965,
+              "len": 2.324916999999914,
+              "unchecked": 2.4245419999997466
+            },
+            "cal": 1.05,
+            "counted": true
+          },
+          {
+            "ms": {
+              "param": 2.276042000000416,
+              "len": 2.2302499999996144,
+              "unchecked": 2.2871669999994992,
+              "js": 10.039625000000342
+            },
+            "cal": 1.048,
+            "counted": true
+          },
+          {
+            "ms": {
+              "len": 3.3897920000008526,
+              "unchecked": 3.6036659999999756,
+              "js": 9.475250000000415,
+              "param": 2.2830409999996846
+            },
+            "cal": 1.075,
+            "counted": true
+          },
+          {
+            "ms": {
+              "unchecked": 2.1784999999999854,
+              "js": 9.341374999999971,
+              "param": 2.247292000000016,
+              "len": 2.2504589999998643
+            },
+            "cal": 1.099,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 9.521499999999833,
+              "param": 2.6170830000000933,
+              "len": 2.1641669999999067,
+              "unchecked": 2.1982910000006086
+            },
+            "cal": 1.098,
+            "counted": true
+          }
+        ],
+        "calibrationRatios": [
+          {
+            "ratio": 1.03,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.04,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.112,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.1,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.049,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.066,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.05,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.048,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.075,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.099,
+            "verdict": "healthy"
+          },
+          {
+            "ratio": 1.098,
+            "verdict": "healthy"
+          }
+        ]
+      },
+      "wasmtime": {
+        "minMs": {
+          "param": 3.932,
+          "len": 3.746,
+          "unchecked": 3.75
+        },
+        "ratios": {
+          "tax": 1.0497,
+          "floor": 1.0485
+        },
+        "healthyRounds": 3,
+        "roundsWanted": 3,
+        "rounds": [
+          {
+            "ms": {
+              "param": 3.932416,
+              "len": 4.103375,
+              "unchecked": 3.75
+            },
+            "counted": true
+          },
+          {
+            "ms": {
+              "len": 3.747334,
+              "unchecked": 4.508,
+              "param": 3.944416
+            },
+            "counted": true
+          },
+          {
+            "ms": {
+              "unchecked": 3.833542,
+              "param": 7.667375,
+              "len": 3.74575
+            },
+            "counted": true
+          }
+        ],
+        "checksum": "ck=74196633780224"
+      }
+    }
+  }
+}

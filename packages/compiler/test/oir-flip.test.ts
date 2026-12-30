@@ -29,12 +29,14 @@ import { buildPipeline, pipelineConfigOf, PIPELINE_PASSES } from "../src/pipelin
 
 describe("the flip's removed surface", () => {
   it("the seven legacy pass files stay deleted from src/", () => {
-    // The flip moved the seven legacy pass files under oir/ as their
-    // driver's per-function MIR bail treatments (spec/internals/
-    // optimization-ir.md's Status: "the seven legacy pass files are
-    // deleted from src/"). A file resurrected at a pre-flip path is a
-    // second engine the registry pins above cannot see — this pin fails
-    // on the resurrection itself. The pin reads the SOURCE tree: run
+    // The flip deleted the seven legacy pass files from src/ (the
+    // substrate's oir/ drivers are the pipeline's only spellings —
+    // spec/internals/optimization-ir.md, Decision 6), and the fallback
+    // retirement (Decision 7) then deleted the per-function MIR bail
+    // treatments the flip had first kept beside them — a bail keeps the
+    // original body, so neither spelling of a second engine survives: a
+    // legacy pass file OR a mir* treatment file returning to src/ is a
+    // resurrection this pin fails on. The pin reads the SOURCE tree: run
     // compiled (`node --test dist/test/*.test.js`) the source root is
     // two levels above this file, run from the test sources one — each
     // layout makes one spelling the real src/ path, and the `.ts`
@@ -44,7 +46,12 @@ describe("the flip's removed surface", () => {
         assert.equal(
           existsSync(new URL(`${rel}/${legacy}.ts`, import.meta.url)),
           false,
-          `the legacy pass file '${rel}/${legacy}.ts' must stay deleted (its MIR treatment lives at src/oir/mir${legacy}.ts)`,
+          `the legacy pass file '${rel}/${legacy}.ts' must stay deleted (the substrate's oir/${legacy}.ts driver is the pipeline's only spelling of the step)`,
+        );
+        assert.equal(
+          existsSync(new URL(`${rel}/oir/mir${legacy}.ts`, import.meta.url)),
+          false,
+          `the retired MIR treatment 'src/oir/mir${legacy}.ts' must stay deleted (the fallback retirement: a bail keeps the original body)`,
         );
       }
     }
