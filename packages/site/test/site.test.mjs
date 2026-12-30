@@ -570,8 +570,10 @@ describe("built website", () => {
       // (grain-filter.rho, the science group's ndarray median stencil)
       // joined beside it, so the gallery went 104 → 105; the undo-journal
       // showcase (undo-journal.rho, the collections group's rev() carrier)
-      // joined beside it, so the gallery went 105 → 106.
-      "docs/examples/index.html": 106,
+      // joined beside it, so the gallery went 105 → 106; the fft-spectrum
+      // showcase (fft-spectrum.rho, the science group's real-FFT tone
+      // frame) joined beside it, so the gallery went 106 → 107.
+      "docs/examples/index.html": 107,
       "docs/interop/index.html": 3,
     };
 
@@ -1049,9 +1051,10 @@ describe("built website", () => {
     // single-file ?code= arrival: unique 673 → 674. The grain-filter
     // showcase joined the gallery as one more single-file ?code= arrival:
     // unique 674 → 675, and the undo-journal showcase one more still:
-    // unique 675 → 676.
+    // unique 675 → 676. The fft-spectrum showcase joined the gallery as one
+    // more single-file ?code= arrival: unique 676 → 677.
     assert.equal(stdPayloads, 108, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 676, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 677, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 111, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
