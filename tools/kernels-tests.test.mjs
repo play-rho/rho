@@ -435,15 +435,20 @@ const PERF_CLASSES = {
       "conjugateIntoC128", "conjugateC128",
       "realScaleIntoC128", "realScaleC128",
       "mulIntoC128", "mulC128", "macIntoC128", "macC128",
-      "magnitudeIntoC128", "magnitudeC128", "phaseIntoC128", "phaseC128",
+      "magnitudeIntoC128", "magnitudeC128",
       "copyIntoC64", "copyC64",
       "negIntoC64", "negC64",
       "conjugateIntoC64", "conjugateC64",
       "realScaleIntoC64", "realScaleC64",
       "mulIntoC64", "mulC64", "macIntoC64", "macC64",
-      "magnitudeIntoC64", "magnitudeC64", "phaseIntoC64", "phaseC64",
+      "magnitudeIntoC64", "magnitudeC64",
     ],
-    scalar: {},
+    scalar: {
+      phaseIntoC128: "the transcription law pins the lane spelling to the scalar atan2 algorithm per lane, and the branch-free transcription loses to the branchy scalar walk on both engines",
+      phaseC128: "the transcription law pins the lane spelling to the scalar atan2 algorithm per lane, and the branch-free transcription loses to the branchy scalar walk on both engines",
+      phaseIntoC64: "the transcription law pins the lane spelling to the scalar atan2 algorithm per lane, and the branch-free transcription loses to the branchy scalar walk on both engines",
+      phaseC64: "the transcription law pins the lane spelling to the scalar atan2 algorithm per lane, and the branch-free transcription loses to the branchy scalar walk on both engines",
+    },
   },
 };
 
@@ -517,12 +522,14 @@ describe("kernels acceleration contract: the perf-class manifest", () => {
           "wide face": "wide face",
           "integer divide": "integer divide",
           "bulk-store": "bulk-store",
+          "transcription": "transcription",
         };
         const key = reason.includes("closure") ? "closure"
           : reason.includes("left-to-right") ? "left-to-right"
             : reason.includes("wide face") ? "wide face"
               : reason.includes("bulk-store") ? "bulk-store"
-                : "integer divide";
+                : reason.includes("transcription") ? "transcription"
+                  : "integer divide";
         assert.ok(
           perfText.includes(heads[key]),
           `${module}.${fn}: the Scalar doc must name its reason (${heads[key]})`,
