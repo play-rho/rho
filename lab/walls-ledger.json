@@ -3110,6 +3110,14 @@
    "reason": "the record is the group-window cure's A/B verdict committed with the landing (the compiler's group-element window law + cmath re-spelled through the windows); the census's take on the final tree judges the family's floors",
    "note": "elementwise Into rows 1.4-5.6ms -> 0.4-2.0ms V8 (wasmtime negIntoC64 170->13ms, mulIntoC128 419->38ms); magnitudeInto holds acceleration outright 2.76x/2.95x over the 2.5 bar; 25 of 32 rows promise-holds where the census read 0 of 28"
   },
+{
+  "record": "cmath-arms-2026-12-31.json",
+  "kind": "ab-eras",
+  "harness": "node lab/numcure-ab.mjs --rows \"cmath.phase\" --old <base tree> --out lab/results/cmath-arms-2026-12-31.json (kept; the record is the harness's own output, its method block spells the recipe a re-take rebuilds: both kernels states through the census's own row drivers, arms and rep counts read from the committed census, interleaved rotated rounds, min of rounds, the calibration guard between rounds, every arm's checksum agreeing and every arm reading zero live objects) — beside it the family's filtered re-take rides the census harness itself (lab/numerics/numerics-run.mjs --records census --only cmath --skip-consumers --skip-rust --sweep none, both engines, kept under lab/results/cmath-ab/retake-2026-12-31/), the 32-row take the census wave's merge consumes",
+  "engines": "rho on V8 and wasmtime, four arms per phase row (old/new kernels/scalar) interleaved in one process, min of healthy rounds, calibrations beside each",
+  "reason": "the record is the phase transcription refusal's landing verdict, committed with the re-classification that routes the shipped kernel's scalar walk under every build: the transcription default arm read 35.5-36.9 ms per pass on both engines while the scalar walk answers the same bits in 11.6-14.0 ms — the cure 2.63-2.74x on V8 and 2.8-3.1x on wasmtime at checksums identical across every arm, both builds and both engines — so the four phase rows state no acceleration promise honestly (docs, perf-class manifest and the operation table carry the Scalar class and the no-promise verdict; the transcription law pins the lane spelling to std/math's atan2 algorithm per lane, and the branch-free chain loses to the branchy walk whose branches predict); the magnitude rows keep their acceleration floor — the hypot band cure shrank the SIMD-off twin's wall about 200x, so the allocating rows' speedup reads 1.7-2.4x and the census's own classifier files widened-below-bar where the reading sits under the 2.5x bar",
+  "note": "phaseIntoC128/phaseC128/phaseIntoC64/phaseC64 default arms 35.8-36.9 ms -> 13.2-13.9 ms V8 and 35.5-36.7 -> 11.6-12.8 ms wasmtime per pass at ck equal on every arm; under the runner (8192/12288 named, peak 528.3 MiB); the re-take's 32-row verdicts ride the census wave's merge"
+},
   {
    "record": "engine-parity-2026-12-30.json",
    "kind": "dated-copy",

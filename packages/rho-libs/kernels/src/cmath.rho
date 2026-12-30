@@ -11,10 +11,17 @@
 /// bit-identical between its scalar and lane arms: the lane arm runs the
 /// same operations in the same order per element, so any drift is a bug.
 /// The scalar arms call std/complex's own methods (the formulas' home);
-/// the magnitude and phase lane arms call std/mathsimd's transcriptions
-/// of std/math's hypot and atan2 (the transcription law: the scalar
-/// algorithm's operations in the scalar's order, so the narrow arm's
+/// the magnitude lane arm calls std/mathsimd's transcription of
+/// std/math's hypot (the transcription law: the scalar algorithm's
+/// operations in the scalar's order, so the narrow arm's
 /// promote/transcribe/demote seam answers the scalar spelling's bits).
+/// The phase rows spell no lane arm: the transcription law pins the lane
+/// spelling to std/math's atan2 algorithm per lane, and the branch-free
+/// transcription of that chain — every quadrant band computed, selects
+/// everywhere — measured about 2.7x slower per cell than the branchy scalar
+/// walk whose branches predict, on both engines (the lane's A/B and
+/// filtered-take records carry the readings), so the scalar walk is the
+/// answer under every build and the rows carry no acceleration promise.
 ///
 /// THE LANE SHAPES. `complex128` maps one element per `F64x2` window
 /// (the lanes carry `(re, im)`); `complex64` maps two elements per
@@ -387,31 +394,14 @@ fn magnitudeCore128(mut dst: Slice[f64], src: Slice[complex.Complex128], n: i32)
   }
 }
 
-#[cfg(simd)]
-fn phaseCore128(mut dst: Slice[f64], src: Slice[complex.Complex128], n: i32) -> unit {
-  let mut i = 0;
-  // Two cells per transcription: the deinterleaved pairs feed atan2 with
-  // y the imaginary lanes and x the real lanes — the scalar method's
-  // argument order, the lane transcription's bits; the f64 output window
-  // stores both answers whole. An odd tail answers through std/math's
-  // scalar atan2, the spelling the SIMD-off arm rides.
-  while i + 2 <= n {
-    let sw0 = src.loadF64x2Unchecked(i);
-    let sw1 = src.loadF64x2Unchecked(i + 1);
-    let wa = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23).bits().asF64x2(
-    );
-    let wb = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31).bits().asF64x2(
-    );
-    let m = mathsimd.atan2F64x2(wb, wa);
-    dst.storeF64x2Unchecked(i, m);
-    i += 2;
-  }
-  if i < n {
-    dst[i] = math.atan2(src[i].im, src[i].re);
-  }
-}
-
-#[cfg(not(simd))]
+// The phase walk spells no lane arm: the transcription law pins the lane
+// spelling to std/math's atan2 algorithm per lane, and the branch-free
+// transcription of that chain (every quadrant band computed, selects
+// everywhere) measured about 2.7x slower per cell than this branchy
+// scalar walk whose branches predict, on both engines — the A/B and
+// filtered-take records carry the readings. The scalar walk is the
+// answer under every build, so both builds answer identical bits by
+// construction.
 fn phaseCore128(mut dst: Slice[f64], src: Slice[complex.Complex128], n: i32) -> unit {
   let mut i = 0;
   while i < n {
@@ -730,39 +720,10 @@ fn magnitudeCore64(mut dst: Slice[f32], src: Slice[complex.Complex64], n: i32) -
   }
 }
 
-#[cfg(simd)]
-fn phaseCore64(mut dst: Slice[f32], src: Slice[complex.Complex64], n: i32) -> unit {
-  let mut i = 0;
-  // atan2(y, x) with y the imaginary lanes — the scalar method's
-  // argument order, the narrow transcription's bits at every width; the
-  // odd tail through the scalar method.
-  while i + 4 <= n {
-    let sw0 = src.loadF32x4Unchecked(i);
-    let sw1 = src.loadF32x4Unchecked(i + 2);
-    let wa = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 0, 1, 2, 3, 8, 9, 10, 11, 16, 17, 18, 19, 24, 25, 26, 27).bits().asF32x4(
-    );
-    let wb = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 4, 5, 6, 7, 12, 13, 14, 15, 20, 21, 22, 23, 28, 29, 30, 31).bits().asF32x4(
-    );
-    let m = mathsimd.atan2F32x4(wb, wa);
-    dst.storeF32x4Unchecked(i, m);
-    i += 4;
-  }
-  while i + 2 <= n {
-    let w = srcWindow64(src, i);
-    let evens = F32x4.splat(w.lane(0)).withLane(1, w.lane(2));
-    let odds = F32x4.splat(w.lane(1)).withLane(1, w.lane(3));
-    let m = mathsimd.atan2F32x4(odds, evens);
-    dst[i] = m.lane(0);
-    dst[i + 1] = m.lane(1);
-    i += 2;
-  }
-  while i < n {
-    dst[i] = src[i].argument();
-    i += 1;
-  }
-}
-
-#[cfg(not(simd))]
+// The narrow phase walk rides the same scalar answer (the transcription
+// refusal named at the f64 walk holds at every width — the promote/
+// transcribe/demote seam multiplies the lanes the branchy walk never
+// pays), so both builds answer identical bits by construction.
 fn phaseCore64(mut dst: Slice[f32], src: Slice[complex.Complex64], n: i32) -> unit {
   let mut i = 0;
   while i < n {
@@ -1341,7 +1302,7 @@ pub fn magnitudeC128(src: Slice[complex.Complex128]) -> Result[Array[f64], vecto
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the default build rides std/mathsimd's atan2 transcription over window pairs (two cells per call, the deinterleaved lane pairs); a `features = []` build answers with the scalar walk. The cells are identical under every build.
+/// - **Scalar** — the transcription refusal: the bit-identity law pins the lane spelling to std/math's atan2 algorithm per lane, and the branch-free transcription of that chain (every quadrant band computed, selects everywhere) measured about 2.7x slower per cell than the branchy scalar walk whose branches predict, on both engines; the scalar walk is the answer under every build, so the row carries no acceleration promise.
 ///
 /// # Params
 ///
@@ -1368,7 +1329,7 @@ pub fn phaseIntoC128(
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the allocating layer of `phaseIntoC128`.
+/// - **Scalar** — the allocating layer of `phaseIntoC128` (the same transcription refusal; the scalar walk rides under every build).
 ///
 /// # Params
 ///
@@ -1777,7 +1738,7 @@ pub fn magnitudeC64(src: Slice[complex.Complex64]) -> Result[Array[f32], vector.
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the default build rides std/mathsimd's narrow atan2 transcription over the interleaved windows, four cells per call at the four-wide walk; a `features = []` build answers with the scalar walk. The cells are identical under every build.
+/// - **Scalar** — the same transcription refusal at the narrow width: the promote/transcribe/demote seam multiplies the lane work the branchy scalar walk never pays, and the measured best case (two elements per transcription) still read about 2.7x behind std/math's atan2 per cell on both engines; the scalar walk is the answer under every build, so the row carries no acceleration promise.
 ///
 /// # Params
 ///
@@ -1804,7 +1765,7 @@ pub fn phaseIntoC64(
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the allocating layer of `phaseIntoC64`.
+/// - **Scalar** — the allocating layer of `phaseIntoC64` (the same transcription refusal; the scalar walk rides under every build).
 ///
 /// # Params
 ///
