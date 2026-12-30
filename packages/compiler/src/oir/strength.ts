@@ -867,10 +867,23 @@ function dceIndexChains(fn: IrFunc): number {
   const note = (l: number | undefined): void => {
     if (l !== undefined) reads[l] = (reads[l] ?? 0) + 1;
   };
+  // The census must be TOTAL over the kinds with a local operand — the same
+  // enumeration irwalk.ts's readCount spells (the callers of that count a
+  // producer's reads before rewriting; this one counts them before deleting).
+  // An earlier copy missed the SIMD kinds, so a scalar read ONLY by a
+  // simdReplaceLane/simdSplat/... appeared unread: once the cascade removed
+  // the address binop that shared the row (a GVN-commoned constant feeding
+  // both a withLane chain's replace_lane value and a `p * 3` index product),
+  // the const's def was deleted while the swizzle readers stayed — the wasm
+  // carried local.get of a local nothing ever stored, and every engine
+  // answered the zero-initialized slot. The group/packed/keep-alive kinds
+  // ride the same total law.
   walkInstrs(fn.body, (instr) => {
     switch (instr.k) {
       case "loadLocal":
       case "storeLocal":
+      case "dup":
+      case "closureKeepAlive":
         note(instr.src);
         break;
       case "declareLocal":
@@ -886,15 +899,42 @@ function dceIndexChains(fn: IrFunc): number {
       case "convertInt":
         note(instr.src);
         break;
+      case "simdSplat":
+      case "simdExtractLane":
+        note(instr.src);
+        break;
+      case "simdReplaceLane":
+        note(instr.src);
+        note(instr.value);
+        break;
+      case "simdBitSelect":
+        note(instr.a);
+        note(instr.b);
+        note(instr.mask);
+        break;
+      case "simdShuffle":
+        note(instr.a);
+        note(instr.b);
+        break;
       case "enumTag":
       case "loadField":
-      case "loadPayload":
       case "drop":
       case "dropField":
         note(instr.local);
         break;
+      case "loadPayload":
+        note(instr.local);
+        note(instr.slot);
+        break;
       case "storeField":
         note(instr.local);
+        note(instr.src);
+        break;
+      case "loadPacked":
+        note(instr.addr);
+        break;
+      case "storePacked":
+        note(instr.addr);
         note(instr.src);
         break;
       case "call":
@@ -934,6 +974,13 @@ function dceIndexChains(fn: IrFunc): number {
         break;
       case "allocDyn":
         note(instr.payload);
+        break;
+      case "groupInit":
+        for (const f of instr.fields) note(f.src);
+        break;
+      case "groupGet":
+      case "groupSet":
+        note(instr.src);
         break;
       default:
         break;
