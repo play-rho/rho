@@ -1,0 +1,423 @@
+{
+  "schema": "rho-numcure/1",
+  "record": "numcure-ab",
+  "date": "2026-12-30",
+  "machine": "localhost arm64 Apple M4 Pro 12 cores",
+  "loadAverageAtStart": "4.82 9.5 11.2",
+  "baselines": {
+    "compiler": "@play-rho/compiler workspace",
+    "wasmtime": {
+      "version": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)",
+      "flags": "wasmtime run (the census's clocked protocol)"
+    }
+  },
+  "method": "lab/numcure-ab.mjs \u2014 the library cures' A/B: both kernels states (the --old tree beside the tree as it stands) ride the census's own row drivers, arms, rep counts (from the committed census record), interleaved rotated rounds and min estimator in one load window; every arm's checksum must agree with every other and every arm reads zero live objects; one calibration reading rides before each round (the census's own kernel, the burst named, the min estimator the claim)",
+  "oldTree": "/tmp/kernresid-old",
+  "rows": {
+    "kernels/cmath.magnitudeIntoC128-f64": {
+      "shape": "n=4096",
+      "v8": {
+        "reps": 400,
+        "checksum": "ck=4611686018427387904",
+        "minMs": {
+          "old-kernels": 2.0775,
+          "new-kernels": 2.1068,
+          "old-scalar": 6.3085,
+          "new-scalar": 6.1692,
+          "plain": 11.2616,
+          "js": 754.91
+        },
+        "rounds": [
+          {
+            "ms": {
+              "old-kernels": 2.1573329999998805,
+              "new-kernels": 2.139499999999998,
+              "old-scalar": 6.312917000000198,
+              "new-scalar": 6.169208000000026,
+              "plain": 11.81245899999999,
+              "js": 756.0591249999998
+            },
+            "calibration": {
+              "ratio": 0.9852395000000058,
+              "verdict": "healthy"
+            }
+          },
+          {
+            "ms": {
+              "new-kernels": 2.185707999999977,
+              "old-scalar": 6.310417000000143,
+              "new-scalar": 6.321125000000393,
+              "plain": 11.261583999999857,
+              "old-kernels": 2.1557080000002316,
+              "js": 756.670208
+            },
+            "calibration": {
+              "ratio": 0.9855364999999665,
+              "verdict": "healthy"
+            }
+          },
+          {
+            "ms": {
+              "old-scalar": 6.308542000000216,
+              "new-scalar": 6.294417000000067,
+              "plain": 11.27645799999982,
+              "old-kernels": 2.0774999999998727,
+              "new-kernels": 2.1068340000001626,
+              "js": 754.9099580000002
+            },
+            "calibration": {
+              "ratio": 0.9775937500000396,
+              "verdict": "healthy"
+            }
+          }
+        ]
+      },
+      "wasmtime": {
+        "reps": 400,
+        "checksum": "ck=4611686018427387904",
+        "minMs": {
+          "old-kernels": 2.381,
+          "new-kernels": 2.334,
+          "old-scalar": 7.056,
+          "new-scalar": 7
+        },
+        "rounds": [
+          {
+            "ms": {
+              "old-kernels": 2.381042,
+              "new-kernels": 2.334208,
+              "old-scalar": 7.055542,
+              "new-scalar": 6.999708
+            }
+          },
+          {
+            "ms": {
+              "new-kernels": 2.409291,
+              "old-scalar": 7.122667,
+              "new-scalar": 7.110209,
+              "old-kernels": 2.40325
+            }
+          }
+        ]
+      },
+      "ratios": {
+        "v8": {
+          "acceleration_old": 3.0366,
+          "acceleration_new": 2.9282,
+          "kernelsSpeedup": 0.9861,
+          "scalarSpeedup": 1.0226
+        },
+        "wasmtime": {
+          "acceleration_old": 2.9635,
+          "acceleration_new": 2.9991,
+          "kernelsSpeedup": 1.0201,
+          "scalarSpeedup": 1.008
+        }
+      }
+    },
+    "kernels/cmath.magnitudeC128-f64": {
+      "shape": "n=4096",
+      "v8": {
+        "reps": 400,
+        "checksum": "ck=4611686018427387904",
+        "minMs": {
+          "old-kernels": 2.8285,
+          "new-kernels": 2.8312,
+          "old-scalar": 6.8922,
+          "new-scalar": 6.4572,
+          "plain": 7.2619,
+          "js": 754.9742
+        },
+        "rounds": [
+          {
+            "ms": {
+              "old-kernels": 2.851749999999811,
+              "new-kernels": 2.8575840000003154,
+              "old-scalar": 6.8922079999993,
+              "new-scalar": 6.9637919999995574,
+              "plain": 7.370750000000044,
+              "js": 757.7237910000003
+            },
+            "calibration": {
+              "ratio": 1.0154635000000098,
+              "verdict": "healthy"
+            }
+          },
+          {
+            "ms": {
+              "new-kernels": 2.8346250000004147,
+              "old-scalar": 6.9812080000001515,
+              "new-scalar": 6.516791000000012,
+              "plain": 7.273167000000285,
+              "old-kernels": 2.828500000000531,
+              "js": 754.9741669999994
+            },
+            "calibration": {
+              "ratio": 1.0327864999999292,
+              "verdict": "healthy"
+            }
+          },
+          {
+            "ms": {
+              "old-scalar": 6.989125000000058,
+              "new-scalar": 6.4572079999998095,
+              "plain": 7.261916999999812,
+              "old-kernels": 2.83179200000086,
+              "new-kernels": 2.8311670000002778,
+              "js": 756.8742499999989
+            },
+            "calibration": {
+              "ratio": 1.0299635000001217,
+              "verdict": "healthy"
+            }
+          }
+        ]
+      },
+      "wasmtime": {
+        "reps": 400,
+        "checksum": "ck=4611686018427387904",
+        "minMs": {
+          "old-kernels": 3.06,
+          "new-kernels": 3.071,
+          "old-scalar": 7.972,
+          "new-scalar": 7.6
+        },
+        "rounds": [
+          {
+            "ms": {
+              "old-kernels": 3.059667,
+              "new-kernels": 3.173125,
+              "old-scalar": 7.97175,
+              "new-scalar": 7.599959
+            }
+          },
+          {
+            "ms": {
+              "new-kernels": 3.071125,
+              "old-scalar": 8.132125,
+              "new-scalar": 8.086917,
+              "old-kernels": 3.105584
+            }
+          }
+        ]
+      },
+      "ratios": {
+        "v8": {
+          "acceleration_old": 2.4367,
+          "acceleration_new": 2.2807,
+          "kernelsSpeedup": 0.999,
+          "scalarSpeedup": 1.0674
+        },
+        "wasmtime": {
+          "acceleration_old": 2.6052,
+          "acceleration_new": 2.4748,
+          "kernelsSpeedup": 0.9964,
+          "scalarSpeedup": 1.0489
+        }
+      }
+    },
+    "kernels/cmath.magnitudeIntoC64-f32": {
+      "shape": "n=4096",
+      "v8": {
+        "reps": 400,
+        "checksum": "ck=4440996184064",
+        "minMs": {
+          "old-kernels": 2.7639,
+          "new-kernels": 1.893,
+          "old-scalar": 6.222,
+          "new-scalar": 6.2143,
+          "plain": 11.1467,
+          "js": 765.982
+        },
+        "rounds": [
+          {
+            "ms": {
+              "old-kernels": 2.763874999998734,
+              "new-kernels": 1.9388330000001588,
+              "old-scalar": 6.236167000000933,
+              "new-scalar": 6.214290999998411,
+              "plain": 11.146749999999884,
+              "js": 766.6449160000011
+            },
+            "calibration": {
+              "ratio": 1.0211249999999836,
+              "verdict": "healthy"
+            }
+          },
+          {
+            "ms": {
+              "new-kernels": 1.933958999999959,
+              "old-scalar": 6.222041999999419,
+              "new-scalar": 6.302166999999827,
+              "plain": 11.20679200000086,
+              "old-kernels": 3.4184170000007725,
+              "js": 765.9819580000003
+            },
+            "calibration": {
+              "ratio": 1.0213384999999562,
+              "verdict": "healthy"
+            }
+          },
+          {
+            "ms": {
+              "old-scalar": 6.249249999998938,
+              "new-scalar": 6.250625000000582,
+              "plain": 11.16175000000112,
+              "old-kernels": 3.3142079999997804,
+              "new-kernels": 1.8930420000015147,
+              "js": 771.8517090000005
+            },
+            "calibration": {
+              "ratio": 1.0337396250001802,
+              "verdict": "healthy"
+            }
+          }
+        ]
+      },
+      "wasmtime": {
+        "reps": 400,
+        "checksum": "ck=4440996184064",
+        "minMs": {
+          "old-kernels": 2.917,
+          "new-kernels": 2.385,
+          "old-scalar": 6.961,
+          "new-scalar": 6.944
+        },
+        "rounds": [
+          {
+            "ms": {
+              "old-kernels": 2.917166,
+              "new-kernels": 2.42425,
+              "old-scalar": 7.024708,
+              "new-scalar": 7.032875
+            }
+          },
+          {
+            "ms": {
+              "new-kernels": 2.385084,
+              "old-scalar": 6.961166,
+              "new-scalar": 6.944209,
+              "old-kernels": 2.93075
+            }
+          }
+        ]
+      },
+      "ratios": {
+        "v8": {
+          "acceleration_old": 2.2512,
+          "acceleration_new": 3.2828,
+          "kernelsSpeedup": 1.4601,
+          "scalarSpeedup": 1.0012
+        },
+        "wasmtime": {
+          "acceleration_old": 2.3864,
+          "acceleration_new": 2.9115,
+          "kernelsSpeedup": 1.2231,
+          "scalarSpeedup": 1.0024
+        }
+      }
+    },
+    "kernels/cmath.magnitudeC64-f32": {
+      "shape": "n=4096",
+      "v8": {
+        "reps": 400,
+        "checksum": "ck=4440996184064",
+        "minMs": {
+          "old-kernels": 3.7503,
+          "new-kernels": 2.5189,
+          "old-scalar": 6.7562,
+          "new-scalar": 6.8165,
+          "plain": 6.7568,
+          "js": 761.4553
+        },
+        "rounds": [
+          {
+            "ms": {
+              "old-kernels": 3.764082999998209,
+              "new-kernels": 2.5188750000015716,
+              "old-scalar": 6.818333999999595,
+              "new-scalar": 6.816459000001487,
+              "plain": 6.756833999999799,
+              "js": 766.0401659999989
+            },
+            "calibration": {
+              "ratio": 1.0295676250002543,
+              "verdict": "healthy"
+            }
+          },
+          {
+            "ms": {
+              "new-kernels": 2.5962089999993623,
+              "old-scalar": 6.75616699999955,
+              "new-scalar": 6.858374999999796,
+              "plain": 7.092416999999841,
+              "old-kernels": 3.750291999996989,
+              "js": 764.7867499999993
+            },
+            "calibration": {
+              "ratio": 0.9929843750001055,
+              "verdict": "healthy"
+            }
+          },
+          {
+            "ms": {
+              "old-scalar": 6.859875000001921,
+              "new-scalar": 6.829541999999492,
+              "plain": 7.022375000000466,
+              "old-kernels": 3.832624999999098,
+              "new-kernels": 2.5828330000003916,
+              "js": 761.4552500000027
+            },
+            "calibration": {
+              "ratio": 1.0249792499998875,
+              "verdict": "healthy"
+            }
+          }
+        ]
+      },
+      "wasmtime": {
+        "reps": 400,
+        "checksum": "ck=4440996184064",
+        "minMs": {
+          "old-kernels": 3.539,
+          "new-kernels": 2.824,
+          "old-scalar": 7.488,
+          "new-scalar": 7.485
+        },
+        "rounds": [
+          {
+            "ms": {
+              "old-kernels": 3.552167,
+              "new-kernels": 2.824417,
+              "old-scalar": 7.487792,
+              "new-scalar": 7.48525
+            }
+          },
+          {
+            "ms": {
+              "new-kernels": 2.892209,
+              "old-scalar": 7.627291,
+              "new-scalar": 7.526,
+              "old-kernels": 3.538875
+            }
+          }
+        ]
+      },
+      "ratios": {
+        "v8": {
+          "acceleration_old": 1.8015,
+          "acceleration_new": 2.7061,
+          "kernelsSpeedup": 1.4889,
+          "scalarSpeedup": 0.9912
+        },
+        "wasmtime": {
+          "acceleration_old": 2.1159,
+          "acceleration_new": 2.6505,
+          "kernelsSpeedup": 1.2532,
+          "scalarSpeedup": 1.0004
+        }
+      }
+    }
+  },
+  "oldTreeNote": "master 88979c4f3's packages/rho-libs snapshot (git archive to a temp root), the pre-cure spellings: the bytes walk's struct-carried tables and the C64 modulus walk's splat/withLane seam"
+}

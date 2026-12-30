@@ -1,0 +1,7 @@
+[package]
+name = "kernresid-magnitude-probe"
+version = "0.1.0"
+description = "The magnitude trio's spelling probe: the committed C64/C128 modulus arms against the shuffle-seam and interleaved-chain candidates, one interleaved round set, bit-identity checked against the scalar walks under the census fill and a varied special-value fill."
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }

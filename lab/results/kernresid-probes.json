@@ -1,0 +1,44 @@
+{
+  "schema": "kernresid-probes/1",
+  "record": "the kernresid lane's spelling probes: the interleave3Into memory residual (the bytes family's one below-bar row) and the magnitude trio (the three cmath modulus rows whose SIMD speedup read below the 2.5x acceleration bar on the lane's base) — one rho program per residual, every candidate arm byte/bit-identity-checked against the scalar walk before anything is timed, calibrated interleaved min-of-9-rounds rotated per round at the census bulk shapes, V8 in-process through std/clock via `rho run` and wasmtime through the WASI preview1 clock (the harness's masked clocked spelling, the -wt probe twins, `rho run --wasmtime`)",
+  "date": "2026-12-31",
+  "machine": "darwin 25.2.0 arm64 (Apple M4 Pro), 12-core, 24 GiB RAM; both probes' windows read healthy — every round's calibration ratio is printed beside the readings and stayed in 1.00-1.08 (the 1.8 burst bar never fired), the runs riding the fleet's own working band with the calibration kernel naming each round's weather",
+  "method": "probe first, then the landed row: each probe compiles every candidate arm plus the committed arm in ONE program, runs the whole remainders-and-tails identity ladder (14 sizes for the byte arms including 1/15/16/17/31/33/47/48/49/255 and the bulk 4096; 18 sizes under two fills — the census (1,1) fill and a varied LCG fill with pinned zero/inf/max/min/subnormal/NaN pairs — for the float arms) before anything is timed, then reads calibrated interleaved min-of-9-rounds at the census shape (n=4096 pixels for the interleave arms at 1200 reps, n=4096 cells at 400 reps for the modulus arms — the census row's own V8 rep count and the locked wasmtime count), the arm order rotated per round, one calibration reading at every round boundary. The checksum rides the last pass's output; the V8 and wasmtime legs answered the same integers",
+  "interleave": {
+    "rows": ["kernels/bytes.interleave3Into-byte"],
+    "question": "the row reads 2.45x (V8) / 2.13x (wasmtime) the copy against the 1.5x memoryBound bar while the deinterleave direction — the same op counts (three loads, nine zero-fill swizzles, six ors, three stores per sixteen pixels) — holds at ~1.42x / ~1.47x; the one structural difference was the index-table carrier: deinterleave's tables are loop-invariant locals, interleave's rode a per-call struct whose nine fields the walk re-reads every group. The local shape MISCOMPILED on the 12-30 tree (lab/interweave-isolate: the withLane chain's materialized swizzle-index constants lost their stores in loop context) — the isolate answers exactly on today's tree, so the local arm re-entered under the identity gate",
+    "arms": {
+      "struct": "the committed swizzleStruct arm verbatim (the nine tables riding InterleaveTables, built once per call by buildInterleaveTables)",
+      "local": "the same nine tables as inline `let` locals — the deinterleave direction's own carrier, identity-gated at all 14 sizes on both engines",
+      "localX2": "the local walk unrolled two groups per iteration",
+      "structX2": "the committed struct walk unrolled the same way",
+      "shuffleZero": "the zero-fill gather through the SHUFFLE vocabulary (immediate offsets over a hoisted zero)",
+      "copyCtl": "a v128 window copy moving the same 3*pixels output bytes — the memoryBound baseline's own shape, in-probe",
+      "deinCtl": "the deinterleave direction's committed walk over the same buffers — the direction's own cost in the same window",
+      "scalar": "the checked scalar walk (identity reference, reduced reps)"
+    },
+    "identity": "bad=0 at every size on both engines (the local and unrolled arms included); the V8 and wasmtime legs answered ck=1566720",
+    "v8ms": { "struct": 0.4206, "local": 0.299, "localX2": 0.2955, "structX2": 0.3994, "shuffleZero": 1.1577, "copyCtl": 0.2817, "scalar": 2.3034 },
+    "wasmtimems": { "struct": 0.393, "local": 0.3008, "localX2": 0.2994, "structX2": 0.3871, "shuffleZero": 0.5744, "copyCtl": 0.2518, "scalar": 2.7053 },
+    "verdict": "the local tables land the walk at the copy's own bandwidth: 1.06x the copy control on V8 and 1.19x on wasmtime (the committed struct arm reads 1.49x / 1.56x in the same windows) — the unroll buys nothing after the carrier (localX2 within 1%), the shuffleZero vocabulary repeats the interweave probe's verdict (V8 reads immediate shuffles at several times the swizzle's cost), and the deinCtl control reads 0.2993 V8 / 0.2763 wasmtime against the local arm's 0.2990 / 0.3008 — the two directions are EQUAL in isolation, so the census rows' remaining direction delta is the drivers' own buffer layout (INTER_INIT builds 12n of buffers where DEIN_INIT builds 7n), not the kernel. The landed cure is the local-table arm, the deinterleave direction's own spelling",
+    "censusAfter": "the filtered take (lab/results/kernresid-bytes-after-calm/numerics-census.json) carries the row's fresh readings; the first post-cure take rode a 25.7 load spike and reads the wasmtime cell at 1.5664 (named in the take's own load fields, kept beside this record at lab/results/kernresid-bytes-after/)"
+  },
+  "magnitude": {
+    "rows": ["kernels/cmath.magnitudeC64-f32", "kernels/cmath.magnitudeIntoC64-f32", "kernels/cmath.magnitudeIntoC128-f64", "kernels/cmath.magnitudeC128-f64"],
+    "question": "the three below-bar modulus rows read acceleration 1.77-2.24x against the 2.5x bar (the cmath lane's retake, lab/results/cmath-ab/retake-2026-12-31/numerics-census.json; the C128 Into row's wasmtime cell read 1.89 there under a 7.9-12.9 load window) while magnitudeC128 held — the C64 transcription pays the promote/transcribe/demote seam at the splat/withLane spelling and one four-cell chain rides each iteration",
+    "arms": {
+      "cur64": "the committed magnitudeCore64 spelling verbatim (deinterleave shuffles, mathsimd.hypotF32x4, the splat/withLane high-half promote and the withLane result join)",
+      "seam64": "the same transcription with the seam spelled through the shuffle vocabulary: the high halves ride one i8x16 shuffle + promoteLow (promoteLow reads the low two lanes alone), the results demote and join through one shuffle, the per-pair answers mathsimd.hypotF64x2's own",
+      "wide8seam": "seam64's group spelled twice per iteration (eight cells, two independent chains interleaved)",
+      "scalar64": "the checked scalar walk through std/complex's magnitude method",
+      "cur128": "the committed magnitudeCore128 spelling verbatim",
+      "wide128": "two independent two-cell groups per iteration (four cells, chains interleaved)",
+      "scalar128": "the checked scalar walk"
+    },
+    "identity": "bad=0 at all 18 sizes under BOTH fills on both engines — the census (1,1) fill and a varied LCG fill with pinned zero, infinity, the f32/f64 maxima and minima, subnormals and NaN pairs; the V8 and wasmtime legs answered ck64=4377919041536 and ck128=7640891576956014592",
+    "v8ms": { "cur64": 2.7275, "seam64": 1.8745, "wide8seam": 1.8, "scalar64": 5.7029, "cur128": 2.0099, "wide128": 1.929, "scalar128": 5.7217 },
+    "wasmtimems": { "cur64": 2.9022, "seam64": 2.279, "wide8seam": 2.3923, "scalar64": 6.9487, "cur128": 2.143, "wide128": 2.1727, "scalar128": 6.5437 },
+    "verdict": "the seam spelling is the cure: the C64 speedup moves 2.09x -> 3.04x on V8 and 2.39x -> 3.05x on wasmtime (the committed arm reads 2.09 / 2.39 in the same windows), both over the 2.5 bar; the eight-cell unroll adds ~4% on V8 and SUBTRACTS on wasmtime (2.91x) — the balanced arm is seam64. The C128 rows: the committed arm already reads 2.85x (V8) / 3.05x (wasmtime) in this calm window — the retake's 1.89 wasmtime cell was its loaded window's reading, not the walk — so no C128 kernel change lands; the row re-takes its own reading",
+    "censusAfter": "the filtered take (lab/results/kernresid-magnitude-after/numerics-census.json) carries the four rows' fresh readings on the cured tree"
+  }
+}
