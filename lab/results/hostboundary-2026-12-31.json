@@ -1,0 +1,81 @@
+{
+ "schema": "rho-hostboundary/1",
+ "record": "hostboundary-2026-12-31.json",
+ "supersedes": [],
+ "date": "2026-12-31",
+ "machine": {
+  "node": "v26.15.0",
+  "platform": "darwin",
+  "cpus": 12,
+  "cpu": "Apple M4 Pro"
+ },
+ "loadAverageAtStart": "7.97 19.01 16.29",
+ "surface": "the generated --web glue (packages/cli), the consumer's [web.views] surface — the window path (a table argN key transfers a live view; no allocation, no copy) beside the default one-copy-in and the view-mode result",
+ "method": "lab/hostboundary-probe.mjs — a large f32 array in and out of the module by copy and by zero-copy view, over the generated glue: in-copy crosses a plain host Float32Array the default way (validation, alloc, copy-in, call — the whole glue call timed); in-window-call makes and writes the module-side window outside timing (a view-mode fill, then the host's .set of the round's bytes) and times the glue call with a live view (registry lookup, transfer, call — no allocation, no copy); in-window-write+call times the whole producer pass (the .set AND the call) a consumer pays per round when its bytes change; crossing-copy and crossing-window run the same pair against a one-cell kernel (head answers element 0), isolating the boundary's own cost from any kernel walk; out-copy answers through an unconfigured twin export (the glue copies out, releases; the host samples after the timed region); out-view hands the zero-copy view (the strided reads and the release ride INSIDE the timing — conservative, the copy arm's reads ride outside). The transfer law in the timed arms: every pass hands the window over (a rich parameter is the callee's from the call on), so each rep makes a fresh window — no pointer is ever re-passed",
+ "laws": {
+  "timing": "calibrated interleaved min-of-rounds: two warm-up passes per arm, then five rounds with the arms run in rotated order inside each round, and one calibration reading (a fixed JS spin kernel) before the rounds and between them; a between-rounds calibration ratio above the 1.8 burst bar names the round poisoned in the record while its samples still ride the min (a burst only ever inflates a wall)",
+  "ratioForm": "a claim is the ratio of arms measured in the same process and the same rounds, never an absolute wall: a uniformly slowed machine moves both sides alike. Only within-record ratios are claims; every absolute wall is provisional under its load, and the record carries the load average and the calibration ratios beside the numbers",
+  "exactness": "every arm's scalar reading agrees with the arithmetic expectation (n cells of 1.25 summed by the module — exact in f32 at both sizes, every partial under 2^24; the out arms sample strided and their expectation is the sample count times the fill). A divergent reading is a bug — a view over the wrong bytes, a double release — never a rounding story. Live objects read 0 after every size's arms"
+ },
+ "sizes": {
+  "n=1048576": {
+   "sizeKey": "n=1048576",
+   "size": 1048576,
+   "armsMs": {
+    "in-copy": 0.7053,
+    "in-window-call": 0.6218,
+    "in-window-write+call": 0.6839,
+    "crossing-copy": 0.0829,
+    "crossing-window": 0.0019,
+    "out-copy": 0.5775,
+    "out-view": 0.369
+   },
+   "ratios": {
+    "in.copyOverWindowCall": 1.1342,
+    "in.copyOverWindowWriteCall": 1.0313,
+    "crossing.copyOverWindow": 44.2,
+    "out.copyOverView": 1.565
+   },
+   "checksum": 1310720,
+   "rounds": 5,
+   "calibrationMs": [
+    12.439,
+    10.016,
+    9.935,
+    9.979,
+    13.564
+   ],
+   "poisonedRounds": []
+  },
+  "n=4096": {
+   "sizeKey": "n=4096",
+   "size": 4096,
+   "armsMs": {
+    "in-copy": 0.0036,
+    "in-window-call": 0.003,
+    "in-window-write+call": 0.003,
+    "crossing-copy": 0.0019,
+    "crossing-window": 0.0013,
+    "out-copy": 0.005,
+    "out-view": 0.0051
+   },
+   "ratios": {
+    "in.copyOverWindowCall": 1.2113,
+    "in.copyOverWindowWriteCall": 1.1778,
+    "crossing.copyOverWindow": 1.4524,
+    "out.copyOverView": 0.9754
+   },
+   "checksum": 5120,
+   "rounds": 5,
+   "calibrationMs": [
+    9.965,
+    9.991,
+    10.082,
+    10.461,
+    9.955
+   ],
+   "poisonedRounds": []
+  }
+ },
+ "notes": "the view path's win stated as the measured ratio (copy wall / view wall; below 1.0 means the view paid more): crossing-copy vs crossing-window is the boundary's own cost isolated from any kernel walk — the copy-in allocation and bulk set a plain host array pays per call and a live view does not; in-copy vs in-window-call reads the same against a memory-bound kernel (the walk dominates at a million cells, the crossing is the small residual); in-copy vs in-window-write+call reads the honest consumer loop whose bytes change every round (the write leg is a bulk memcpy into module memory, shared by any feed); out-copy vs out-view reads the copy-out the default answer pays. The transfer makes a consuming kernel's window a one-call window (the fresh-window alloc rides outside the in arms' timing — the steady zero-copy loop is the in-place kernel that returns the region, which the glue tests pin); wasmtime is out of scope by the surface itself — the glue is the V8/host-language face, a wasmtime host would measure its own ABI"
+}

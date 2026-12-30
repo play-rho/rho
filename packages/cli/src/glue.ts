@@ -50,11 +50,25 @@
  * is valid until a call that may grow memory — a growth detaches every
  * `ArrayBuffer` the old memory backed — and until `release(view)`, which
  * frees the region. Every view handed out is created over the memory current
- * at that call's end, never over a detached buffer. A view-mode buffer or
- * typed-array parameter allocates in module memory exactly once (one copy
- * in — the only copy the wasm model permits) and the module owns it from
- * the call on, view or not; a kernel that transforms it in place and
- * returns it hands the same region back through the result view.
+ * at that call's end, never over a detached buffer.
+ *
+ * The view mode's TABLE keys for parameters (arg0, arg1, ... spelled in a
+ * table, never the `true` form) open the WINDOW path in: a configured
+ * parameter that receives one of THIS module's own live views of the
+ * matching kind passes the window itself — no allocation, no copy — and
+ * the ownership transfers to the module for the call (the parameter law:
+ * the callee's frame releases the object), so the view dies as a view and
+ * a later release(view) on the transferred wrapper is refused by name.
+ * The host writes the round's bytes into the window before the call; an
+ * in-place kernel that hands the region back as a view-mode result returns
+ * the window, and the steady-state loop (write, call, receive) crosses
+ * with no copy in either direction and no allocation after the first.
+ * Anything else at a configured parameter — a plain host typed array, a
+ * foreign view, a kind-mismatched view — allocates in module memory
+ * exactly once (one copy in — the only copy the wasm model permits for
+ * host-owned bytes) and the module owns it from the call on, view or not;
+ * the same live view at two configured positions of one call transfers at
+ * the first and copies at the second.
  *
  * The whole-heap reset ([build] heap-reset in the manifest): when the module
  * exports `rho_abi_reset`, the object gains `reset()` — it drops every heap
@@ -313,7 +327,15 @@ export interface GlueResult {
  * that take the mode, keyed `arg0`, `arg1`, ... (parameter positions
  * — the manifest's keys stay positional even though ABI v2 now carries the
  * source names, so a manifest keeps meaning the same slot whatever its
- * parameters are later renamed to in the source) and `result`.
+ * parameters are later renamed to in the source) and `result`. A
+ * view-mode RESULT crosses as the zero-copy view. A parameter whose key is
+ * spelled IN A TABLE accepts one of this module's own live views of the
+ * matching kind as the window itself — no allocation, no copy, the
+ * ownership transferring to the module for the call — and everything else
+ * there (a host typed array, a foreign view, a kind-mismatched view) takes
+ * the one-copy-in default; `true` keeps the copy law at every parameter
+ * (the window path is the explicit keys' alone, so a manifest that only
+ * wanted the result view never changes a parameter's crossing).
  */
 export type GlueViewSpec = Record<string, true | Record<string, boolean>>;
 
@@ -1087,6 +1109,15 @@ function needsImportWrapper(imp: RhoAbiImport): boolean {
 export interface GlueResolvedViews {
   /** Parameter positions in view mode (validated viewable parameters). */
   params: number[];
+  /**
+   * Parameter positions whose manifest keys are spelled in a table
+   * (`argN: true` entries): these accept one of the module's own live
+   * views as the window — no allocation, no copy, the ownership
+   * transferring to the module for the call. `true`-form exports keep
+   * the copy law at every parameter; only the explicit keys open the
+   * window path.
+   */
+  windows: number[];
   /** True when the export's result takes the mode. */
   result: boolean;
   /** The result's kind, when the result takes the mode. */
@@ -1155,6 +1186,7 @@ function resolveBoundaryConfig(
         }
         resolved.set(name, {
           params,
+          windows: [],
           result,
           ...(result ? { resultKind: exp.result!.kind as ViewResultKind } : {}),
         });
@@ -1217,6 +1249,7 @@ function resolveBoundaryConfig(
         }
         resolved.set(name, {
           params,
+          windows: [...params],
           result,
           ...(result ? { resultKind: exp.result!.kind as ViewResultKind } : {}),
         });
@@ -1788,6 +1821,18 @@ export function generateGlueDeclarations(
         "  /** Zero-copy view over module memory: valid until a call that may grow memory",
         "   *  (a growth detaches it — byteLength then reads 0) or until release(view).",
         "   *  Copy out (slice()) to keep the values past either.",
+        "   */",
+      );
+    }
+    if (viewInfo !== undefined && viewInfo.windows.length > 0) {
+      docs.push(
+        "  /** Window parameters (arg" +
+          viewInfo.windows.join(", arg") +
+          "): passing one of this module's own live views of the",
+        "   *  matching kind hands the window over — no allocation, no copy; the",
+        "   *  ownership transfers to the module for the call, and the view dies as",
+        "   *  a view (a later release(view) on it is refused). Anything else — a",
+        "   *  host typed array, a foreign view — copies in once as before.",
         "   */",
       );
     }
@@ -5255,12 +5300,21 @@ export function generateGlue(
   }
   if (hasViews) {
     emit(
-      "  // The live view results, keyed by the view object, valued by the result",
+      "  // The live view results, keyed by the view object, valued by the",
     );
     emit(
-      "  // object each wraps. The objects stay host-owned until release(view) —",
+      "  // result object each wraps (o) and the kind it crossed as (k) — the",
     );
-    emit("  // never releasing leaks, and the leak shows in liveObjects().");
+    emit(
+      "  // kind a configured parameter reads when one of these views is",
+    );
+    emit(
+      "  // passed back as the window (the transfer law: matching kind only).",
+    );
+    emit(
+      "  // The objects stay host-owned until release(view) — never releasing",
+    );
+    emit("  // leaks, and the leak shows in liveObjects().");
     emit("  const VIEWS = new Map();");
     emit("  const release = (view) => {");
     emit("    if (!ArrayBuffer.isView(view)) {");
@@ -5268,14 +5322,14 @@ export function generateGlue(
       `      fail("release", "view", "a live view this module handed out (a typed array over module memory)");`,
     );
     emit("    }");
-    emit("    const obj = VIEWS.get(view);");
-    emit("    if (obj === undefined) {");
+    emit("    const e = VIEWS.get(view);");
+    emit("    if (e === undefined) {");
     emit(
       `      fail("release", "view", "a live view this module handed out — a copy, or one already released, is refused");`,
     );
     emit("    }");
     emit("    VIEWS.delete(view);");
-    emit("    FREE(obj);");
+    emit("    FREE(e.o);");
     emit("  };");
     emit("");
   }
@@ -5758,19 +5812,49 @@ export function generateGlue(
     // the data pointer at obj+20, byte-packed; an Array[byte] payload is
     // byte-packed the same way — one byte per element behind the same
     // pointer (the allocator zeroed the slots, so the host writes each
-    // byte into place). A
-    // view-mode buffer parameter takes the same pathway — one copy in, then
-    // the module owns it.
+    // byte into place). A view-mode buffer parameter takes the window
+    // path when the argument is one of this module's own live views of
+    // the matching kind: the call passes the window itself — no
+    // allocation, no copy — and the ownership transfers to the module
+    // (the registry entry drops before the call, so a later release on
+    // the transferred wrapper refuses). Anything else there — a host
+    // typed array, a foreign view, a kind-mismatched view — takes the
+    // one-copy-in default: allocate once, the module owns it from the
+    // call on. The same live view at two configured positions of one
+    // call transfers at the first and copies at the second (the won-set
+    // sees the first; the copy reads the still-live region).
+    const windowArgs =
+      hasViews && conf !== undefined && conf.windows.length > 0
+        ? new Set(conf.windows.filter((i) => isViewableValue(exp.params[i])))
+        : null;
+    if (windowArgs !== null && windowArgs.size > 0) {
+      emit(`    const __rhoWon = new Set();`);
+    }
     for (const b of buffers) {
       const param = exp.params[b.arg]!;
       // The allocator's kind parameter is the section's own kind code.
       const kindCode = ABI_VALUE_KIND_CODES[param.kind];
-      emit(`    const ${b.ptr} = ALLOC(${b.len}, ${kindCode});`);
+      const isWindow = windowArgs !== null && windowArgs.has(b.arg);
+      if (isWindow) {
+        emit(`    const w${b.arg} = VIEWS.get(arg${b.arg});`);
+        emit(`    let ${b.ptr};`);
+        emit(
+          `    if (w${b.arg} !== undefined && w${b.arg}.k === ${JSON.stringify(param.kind)} && !__rhoWon.has(arg${b.arg})) {`,
+        );
+        emit(
+          `      __rhoWon.add(arg${b.arg}); ${b.ptr} = w${b.arg}.o;`,
+        );
+        emit(`    } else {`);
+        emit(`      ${b.ptr} = ALLOC(${b.len}, ${kindCode});`);
+      } else {
+        emit(`    const ${b.ptr} = ALLOC(${b.len}, ${kindCode});`);
+      }
+      const pad = isWindow ? "  " : "";
       if (param.kind === "string") {
-        emit(`    V().bytes.set(${b.encoded}, ${b.ptr} + 24);`);
+        emit(`${pad}    V().bytes.set(${b.encoded}, ${b.ptr} + 24);`);
       } else if (param.kind === "bytes") {
         emit(
-          `    { const v = V(); v.bytes.set(${b.encoded}, v.view.getUint32(${b.ptr} + 20, true)); }`,
+          `${pad}    { const v = V(); v.bytes.set(${b.encoded}, v.view.getUint32(${b.ptr} + 20, true)); }`,
         );
       } else if (isArrayValue(param)) {
         // A typed scalar-array payload sits behind the data pointer at
@@ -5782,18 +5866,28 @@ export function generateGlue(
         const ctor = ARRAY_ELEM_INFO[param.kind].ctor;
         if (ctor !== null) {
           emit(
-            `    { const v = V(); const d = v.view.getUint32(${b.ptr} + 20, true); new ${ctor}(v.bytes.buffer, d, ${b.encoded}.length).set(${b.encoded}); }`,
+            `${pad}    { const v = V(); const d = v.view.getUint32(${b.ptr} + 20, true); new ${ctor}(v.bytes.buffer, d, ${b.encoded}.length).set(${b.encoded}); }`,
           );
         } else {
           emit(
-            `    { const v = V(); const d = v.view.getUint32(${b.ptr} + 20, true); for (let j = 0; j < ${b.encoded}.length; j++) v.view.setUint32(d + 4 * j, ${b.encoded}[j] ? 1 : 0, true); }`,
+            `${pad}    { const v = V(); const d = v.view.getUint32(${b.ptr} + 20, true); for (let j = 0; j < ${b.encoded}.length; j++) v.view.setUint32(d + 4 * j, ${b.encoded}[j] ? 1 : 0, true); }`,
           );
         }
       } else {
         emit(
-          `    { const v = V(); const d = v.view.getUint32(${b.ptr} + 20, true); v.bytes.set(${b.encoded}, d); }`,
+          `${pad}    { const v = V(); const d = v.view.getUint32(${b.ptr} + 20, true); v.bytes.set(${b.encoded}, d); }`,
         );
       }
+      if (isWindow) {
+        emit(`    }`);
+      }
+    }
+    // The transferred windows' registry entries drop before the call: the
+    // module owns those objects from the call on (the parameter law), and
+    // a later release on a transferred wrapper is the named refusal, not a
+    // double free.
+    if (windowArgs !== null && windowArgs.size > 0) {
+      emit(`    for (const __wv of __rhoWon) VIEWS.delete(__wv);`);
     }
     // Call with the boundary arguments: one pointer per rich value; a char
     // in the string mapping rides its code point; a flat shape spreads its
@@ -6080,7 +6174,9 @@ export function generateGlue(
           `    checkSpan(rs, data, len * ${unit}, ${JSON.stringify(`${exp.name}: the returned ${exp.result!.kind}'s payload`)});`,
         );
         emit(`    const out = new ${viewCtor}(MEM.buffer, data, ${viewLen});`);
-        emit("    VIEWS.set(out, r);");
+        emit(
+          `    VIEWS.set(out, { o: r, k: ${JSON.stringify(exp.result!.kind)} });`,
+        );
         emit("    return out;");
       } else if (exp.result !== undefined && isArrayValue(exp.result)) {
         // Copy mode for a typed scalar array, the default: the elements
