@@ -344,15 +344,14 @@ function repairMoves(
   // materialization has touched so far, and a deep match chain whose every
   // arm mints one heap receiver temp (the lowering's own spelling) grows
   // that carried state by one row per arm: the join unions are O(arms)
-  // each, O(arms^2) across the chain — measured on the soak leg's
-  // 20000-arm dead-match shape at 24503500 merged state entries for 7000
-  // arms (one merge per arm, the state map at arm k carrying k entries),
-  // an 8.2-8.8 GiB process against the 410 MiB the identical compile reads
-  // with the repair disabled. A balance-clean body loses nothing to the
-  // decline (the walk found nothing to cure); a body with a real second
-  // read refuses at the balance verifier after rc-insert — the same loud,
-  // named refusal this repair existed to preempt, and the exact behavior
-  // every pre-repair tree spelled for big bodies.
+  // each, O(arms^2) across the chain (one merge per arm, the state map at
+  // arm k carrying k entries), so an uncapped walk over a big chain's
+  // materialized body is quadratic in the carried state. A balance-clean
+  // body loses nothing to the decline (the walk found nothing to cure); a
+  // body with a real second read refuses at the balance verifier after
+  // rc-insert — the same loud, named refusal this repair existed to
+  // preempt, and the exact behavior every pre-repair tree spelled for big
+  // bodies.
   if (countBodyInstrsOf(outBody) > REPAIR_INSTR_CAP) return;
   const heap = new Set<number>(outLocals.filter((l) => l.heap).map((l) => l.index));
   if (heap.size === 0) return;

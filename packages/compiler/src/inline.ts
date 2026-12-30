@@ -43,7 +43,7 @@
  *    self-edge qualify, so a function is never inlined into its own SCC
  *    chain.
  * 2. Body size (instructions counted recursively through nested block
- *    bodies, excluding `declareLocal`) <= INLINE_BODY_BUDGET, measured at
+ *    bodies, excluding `declareLocal`) <= INLINE_BODY_BUDGET, taken at
  *    PASS ENTRY: the fixpoint's own cascade grows an admitted callee past
  *    the gate mid-run (its wrapper sites splice in), and re-measuring the
  *    grown body would refuse the callee's own splice into its callers — the
@@ -2089,13 +2089,13 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
     if (fn.padDefers !== undefined && fn.padDefers.length > 0) continue;
     // The body budget measures the PASS-ENTRY body (ctx.entryWithinBudget),
     // never the current one: the fixpoint's own cascade grows a callee past
-    // the gate mid-run (measured on the ndarray census driver — addNew enters
-    // at 37, its wrapper sites splice in during iteration 1, and iteration 2
-    // re-measures it at 100 — so the re-measure refused the very splice the
-    // entry budget admitted, and the core call the census row names kept its
-    // call forever). The grown body stays bounded by the gates that re-measure
-    // at every site: the caller's doubling cap, the global instruction budget
-    // and the declared-locals ceiling all pay the splice's real cost.
+    // the gate mid-run — a callee admitted at entry has its wrapper sites
+    // splice in during the first iteration, so a mid-run re-measure would
+    // refuse the very splice the entry budget admitted, and the callee's
+    // own call sites would keep their calls forever. The grown body stays
+    // bounded by the gates that re-measure at every site: the caller's
+    // doubling cap, the global instruction budget and the declared-locals
+    // ceiling all pay the splice's real cost.
     if (cyclic.has(fn.name) || !ctx.entryWithinBudget.has(fn.name)) continue;
     // The instrumented build's step sites stay in their own frames (the
     // misattribution law on carriesStepSites); an unstamped body — every
