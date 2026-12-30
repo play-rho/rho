@@ -1,12 +1,12 @@
 {
- "record": "the substrate migration's bail census: per substrate pass, the functions converted and the ones that bailed to the MIR treatment, with every distinct bail reason and count, over the examples, the manifest projects, the example-test suites and the measurement kernels at the default opt level",
- "date": "2026-12-30T17:04:35.911Z",
+ "record": "the substrate migration's bail census: per substrate pass, the functions converted and the ones whose conversion declined (the original body kept whole — no second pipeline since the fallback retirement), with every distinct bail reason and count, over the examples, the manifest projects, the example-test suites and the measurement kernels at the default opt level",
+ "date": "2026-12-30T17:27:44.355Z",
  "method": "node lab/bail-census.mjs --out results/bail-census-<date>.json — every corpus program compiles through the real pipeline (compileProject, the default speed level), the compile result's bailCensus (the pipeline's per-pass outputs) aggregated here; no instantiation, a compile-only census",
  "machine": {
   "node": "v26.15.0",
   "platform": "darwin arm64"
  },
- "load_1m": 11.01611328125,
+ "load_1m": 10.2333984375,
  "corpus": {
   "total": 186,
   "groups": {
