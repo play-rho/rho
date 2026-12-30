@@ -4,20 +4,24 @@ import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as osMod from "node:os";
+import { classifyGaps, gapDrift, unfiledFindings } from "../lab/numerics/gapfile.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /**
  * The unified numerical harness's pins: the operation table's coverage
  * against the packages' own perf-class manifest and exported surface,
- * the committed records' schema and contract coherence, and the plant —
- * the gate must red on every planted arm substitution, live.
+ * the committed records' schema and contract coherence, the gap-filing
+ * mapping's law (generated from the arm deltas, drift-checked, enforced
+ * in the take's exit status), and the plant — the gate must red on
+ * every planted arm substitution, live.
  *
  * The full records are taken by `lab/numerics/numerics-run.mjs` under
  * the memory-bounded runner (minutes; the coordinator's gates run it);
  * these pins keep the harness honest between takes: the surface can't
  * drift from the census rows, a committed record can't go stale against
- * its own readings, and the plant can't stop breaching.
+ * its own readings, a stored gap filing can't contradict the deltas it
+ * was generated from, and the plant can't stop breaching.
  *
  * The live plant pins judge ratios between arms measured interleaved in
  * one process with the repo's calibration guard (a round past the burst
@@ -319,6 +323,21 @@ describe("numerics: the committed records are fresh and coherent", () => {
         }
       }
     }
+    // The filing-drift law: the stored mapping re-derives from the
+    // record's own arm deltas through the take's own classifier — a
+    // hand-edited class the deltas contradict is the drift this guard
+    // reds on, exactly as a stale verdict is.
+    assert.deepEqual(
+      gapDrift(record),
+      [],
+      "the stored gap filings re-derive from the record's own arm deltas — a hand-edited or stale mapping reds here",
+    );
+    // The exit law over the committed take: every promise miss filed.
+    assert.deepEqual(
+      unfiledFindings(record),
+      [],
+      "the committed record carries an unfiled promise miss — the finding class the take exits red on",
+    );
   });
 
   it("every census row's surface key matches the operation table (the drift guard)", async () => {
@@ -400,6 +419,210 @@ describe("numerics: the committed records are fresh and coherent", () => {
       }
       assert.ok(entry.size >= 4096, `${name}: the boundary size ${entry.size} is not a large array`);
     }
+  });
+});
+
+describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, exit-enforced)", () => {
+  // The mapping law (the item-169/173 design): the gap-to-row mapping
+  // lives in the census record, is GENERATED from the measurements by
+  // the one classifier (lab/numerics/gapfile.mjs), and is drift-checked
+  // like every generated table, so re-classifying a gap is a change to
+  // a record and not a remark. A promise row that misses and has no gap
+  // filed against it is itself a finding, enforced in the take's exit
+  // status. These pins plant the three breaches the law exists for:
+  // an unfiled miss, a hand-edited class, and the unclassifiable delta.
+  const GATE = join(root, "lab", "numerics", "gate.mjs");
+  const CENSUS = join(root, "lab", "results", "numerics-census.json");
+  const MISSED_ROW = "kernels/cmath.negIntoC128-f64";
+  const MISSED_KEY = "acceleration:v8:n=4096";
+
+  it("an unfiled promise miss reds the verdict path and the take's exit law (pin: the finding is named, never passed)", { timeout: 120_000 }, async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+    const { spawnSync } = await import("node:child_process");
+    const { tmpdir } = await import("node:os");
+    const record = JSON.parse(readFileSync(CENSUS, "utf8"));
+    // The committed take's law holds: every promise miss filed.
+    assert.deepEqual(unfiledFindings(record), [], "the committed record files every promise miss");
+    // The plant: strip the filing from a missed promise floor. The
+    // deltas still name vectorizer-refusal (the recorded ratio sits at
+    // scalar parity); without the filing the row IS the finding.
+    const entry = record.contract.table[MISSED_ROW].floors[MISSED_KEY];
+    assert.equal(entry.verdict, "miss", "the fixture row misses in the committed record");
+    assert.ok((entry.gaps ?? []).length > 0, "the fixture row files a gap in the committed record");
+    delete entry.gaps;
+    const findings = unfiledFindings(record);
+    assert.equal(findings.length, 1, "the planted unfiled miss is the one finding");
+    assert.match(findings[0], new RegExp(`${MISSED_ROW} ${MISSED_KEY.replace(/[:]/g, "\\:")}`), "the finding names the row and the floor entry");
+    const dir = mkdtempSync(join(tmpdir(), "gapmap-pin-"));
+    try {
+      const fixture = join(dir, "unfiled-census.json");
+      writeFileSync(fixture, JSON.stringify(record));
+      // The verdict path (the release gate's consumption): the unfiled
+      // miss reads as a gapless miss line and the tally's findings
+      // count names it — a verdict that stayed green here would be
+      // reading filings, not deltas.
+      const run = spawnSync(process.execPath, [GATE, "--verdict", fixture], { cwd: root, encoding: "utf8", timeout: 90_000 });
+      assert.equal(run.status, 0, `the verdict run exits 0 (the tally is the truth):\n${run.stderr}`);
+      const line = run.stdout.split("\n").find((l) => l.includes(`promise-miss ${MISSED_ROW}/${MISSED_KEY}`));
+      assert.ok(line, "the planted row's miss line prints");
+      assert.ok(!line.includes("(gaps:"), "the unfiled miss carries no gap text — the line states the finding");
+      const tally = /findings=(\d+)/.exec(run.stdout);
+      assert.ok(tally && Number(tally[1]) >= 1, `the tally's findings count names the unfiled miss:\n${run.stdout.slice(-500)}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a hand-edited gap class the arm deltas contradict reds the drift guard (pin: re-classifying is a record change, never a remark)", { timeout: 120_000 }, async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+    const { spawnSync } = await import("node:child_process");
+    const { tmpdir } = await import("node:os");
+    const record = JSON.parse(readFileSync(CENSUS, "utf8"));
+    // The committed mapping re-derives: the guard is green on the truth.
+    assert.deepEqual(gapDrift(record), [], "the committed mapping re-derives from its own deltas");
+    // The plant: swap the recorded class for one the deltas do not
+    // name. The recorded ratio (0.836 — the SIMD arm at its scalar
+    // twin) files vectorizer-refusal; host-boundary-copy's law is the
+    // boundary record's crossing, which this row never rides.
+    const entry = record.contract.table[MISSED_ROW].floors[MISSED_KEY];
+    assert.deepEqual(entry.gaps, ["vectorizer-refusal"], "the committed filing is the refusal class");
+    entry.gaps = ["host-boundary-copy"];
+    const drift = gapDrift(record);
+    assert.equal(drift.length, 1, "the planted class is the one drift failure");
+    assert.match(drift[0], new RegExp(MISSED_ROW.replace(/[/.]/g, "\\$&")), "the drift names the row");
+    assert.match(drift[0], /disagrees with the filing the arm deltas name/, "the drift names the law");
+    assert.match(drift[0], /vectorizer-refusal/, "the drift names the filing the deltas demand");
+    const dir = mkdtempSync(join(tmpdir(), "gapmap-pin-"));
+    try {
+      const fixture = join(dir, "handfiled-census.json");
+      writeFileSync(fixture, JSON.stringify(record));
+      // The gate's judge mode reds on the planted mapping.
+      const run = spawnSync(process.execPath, [GATE, "--record", fixture], { cwd: root, encoding: "utf8", timeout: 90_000 });
+      assert.equal(run.status, 1, `the gate reds on the hand-edited filing:\n${run.stdout}\n${run.stderr}`);
+      assert.match(run.stderr, /disagrees with the filing the arm deltas name/, "the gate's failure names the filing-drift law");
+      assert.match(run.stderr, new RegExp(MISSED_ROW.replace(/[/.]/g, "\\$&")), "the gate's failure names the row");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the four cmath magnitude rows' fresh deltas classify lawfully: a widened walk under the bar names no catalog class, so the take reds (pin: the classifier never guesses)", async () => {
+    // The fresh matrix take's arm deltas for the two complex-modulus
+    // rows (lab/results/numerics-census.json, the 2026-12-30 take, both
+    // engines at n=4096): the accelerated arm widened — the speedup
+    // sits at 1.74-1.78x, the f64 two-lane ceiling for an elementwise
+    // walk — but the acceleration floor's promise bar is 2.5x, the
+    // compute-heavy bar the matmul-class kernels work to. The vectorizer
+    // refusal class does NOT apply: its own applies-clause is the
+    // simd-at-scalar-parity signature (speedup under 1.2), and 1.78x is
+    // not parity — the walk DID widen (the cfg(simd) library lane's
+    // hand-written v128 hypot spelling; the auto-vectorizer's refusal
+    // remarks name the outer loop, not the measured walk). The
+    // wrapper-chain class does NOT apply either: the library arm reads
+    // BELOW its plain-loop twin (kernels/plain 0.29 and 0.57), the
+    // opposite of call overhead. No catalog class names this delta — a
+    // lane-width ceiling under the compute-heavy bar — so the lawful
+    // mapping files nothing and the take's exit law reds on the four
+    // findings: the catalog's owners' cue (a reviewed record change: a
+    // new class or a dtype-shaped bar), never a guessed filing.
+    const { deriveContract } = await import(new URL("../lab/numerics/numerics-run.mjs", import.meta.url).href);
+    const magnitudeInto = { kernels: 3.1945, scalar: 5.6842, plain: 10.8615, js: 763.189 };
+    const magnitudeAlloc = { kernels: 3.957, scalar: 6.8835, plain: 6.9089, js: 762.5622 };
+    const mkRow = (module, op, ms, wtMs) => ({
+      family: "complex",
+      module,
+      op,
+      dtype: "f64",
+      class: "Accelerated",
+      floors: ["acceleration"],
+      sizes: {
+        "n=4096": {
+          sizeKey: "n=4096",
+          bulk: true,
+          leg: "both",
+          minMs: ms,
+          engines: { wasmtime: { minMs: wtMs } },
+        },
+      },
+    });
+    const fixture = {
+      schema: "rho-numerics/1",
+      record: "census",
+      rows: {
+        "kernels/cmath.magnitudeIntoC128-f64": mkRow("kernels/cmath", "magnitudeIntoC128", magnitudeInto, { kernels: 4.107, scalar: 7.167 }),
+        "kernels/cmath.magnitudeC128-f64": mkRow("kernels/cmath", "magnitudeC128", magnitudeAlloc, { kernels: 4.552, scalar: 7.987 }),
+      },
+      copyReferences: {},
+    };
+    const regen = deriveContract(fixture, new Map());
+    const table = regen.contract.table;
+    // The four readings miss exactly as the fresh take recorded them.
+    const expected = [
+      { row: "kernels/cmath.magnitudeIntoC128-f64", floor: "acceleration", engine: "v8", sizeKey: "n=4096", ratio: 1.7794 },
+      { row: "kernels/cmath.magnitudeIntoC128-f64", floor: "acceleration", engine: "wasmtime", sizeKey: "n=4096", ratio: 1.7451 },
+      { row: "kernels/cmath.magnitudeC128-f64", floor: "acceleration", engine: "v8", sizeKey: "n=4096", ratio: 1.7396 },
+      { row: "kernels/cmath.magnitudeC128-f64", floor: "acceleration", engine: "wasmtime", sizeKey: "n=4096", ratio: 1.7546 },
+    ];
+    assert.deepEqual(regen.contract.unfiledMisses, expected, "the four widened-under-the-bar readings are the four findings");
+    for (const [id, key] of [
+      ["kernels/cmath.magnitudeIntoC128-f64", "acceleration:v8:n=4096"],
+      ["kernels/cmath.magnitudeIntoC128-f64", "acceleration:wasmtime:n=4096"],
+      ["kernels/cmath.magnitudeC128-f64", "acceleration:v8:n=4096"],
+      ["kernels/cmath.magnitudeC128-f64", "acceleration:wasmtime:n=4096"],
+    ]) {
+      const f = table[id].floors[key];
+      assert.equal(f.verdict, "miss", `${id}/${key}: the reading misses the 2.5 bar`);
+      assert.equal(f.promise, true, `${id}/${key}: the acceleration floor is a promise`);
+      assert.equal(f.gaps, undefined, `${id}/${key}: no catalog class files the delta — the classifier never guesses`);
+      assert.equal(table[id].verdict, "promise-miss", `${id}: the row's verdict is the miss`);
+    }
+    // The classification facts, pinned beside the fixture so the pin
+    // states WHY no class fires: the walk widened (speedup at or over
+    // the 1.2 parity bar — refusal's applies-clause names parity) and
+    // the library arm sits under its plain twin (no wrapper delta; the
+    // wasmtime legs ride the V8 leg's plain arm, the fallback the
+    // classifier spells).
+    for (const [ms, wtMs] of [[magnitudeInto, { kernels: 4.107 }], [magnitudeAlloc, { kernels: 4.552 }]]) {
+      assert.ok(ms.scalar / ms.kernels >= 1.2, `the walk widened: speedup ${(ms.scalar / ms.kernels).toFixed(2)}x is not scalar parity`);
+      assert.ok(ms.kernels / ms.plain <= 1.1, `no wrapper delta: kernels/plain ${(ms.kernels / ms.plain).toFixed(2)} sits under the plain twin`);
+      assert.ok(wtMs.kernels / ms.plain <= 1.1, `no wrapper delta on the wasmtime leg either (the plain fallback)`);
+    }
+    // The take's exit law over this record: four findings, exit red.
+    assert.equal(unfiledFindings(regen).length, 4, "the exit law names all four");
+    // The contrast that keeps the pin honest: the SAME rows whose
+    // deltas sit at scalar parity on every leg (the C64 modulus rows'
+    // signature in the same take) DO classify — vectorizer-refusal
+    // fires, the filings land, and no finding remains. The magnitude
+    // rows' non-classification is the deltas' honest answer, not a dead
+    // classifier.
+    const parityFixture = JSON.parse(JSON.stringify(fixture));
+    for (const row of Object.values(parityFixture.rows)) {
+      const entry = row.sizes["n=4096"];
+      const kernels = entry.minMs.kernels;
+      entry.minMs.scalar = Number((kernels * 1.05).toFixed(4));
+      entry.minMs.js = Number((entry.minMs.scalar * 2).toFixed(4));
+      entry.engines.wasmtime.minMs.scalar = Number((kernels * 1.05).toFixed(4));
+    }
+    const parityRegen = deriveContract(parityFixture, new Map());
+    assert.deepEqual(
+      parityRegen.contract.table["kernels/cmath.magnitudeIntoC128-f64"].floors["acceleration:v8:n=4096"].gaps,
+      ["vectorizer-refusal"],
+      "the parity-speedup delta files the refusal class",
+    );
+    assert.deepEqual(parityRegen.contract.unfiledMisses, [], "the parity deltas leave no finding");
+    assert.deepEqual(unfiledFindings(parityRegen), [], "the parity record's take exits green");
+    // The classifier reads the record's stored remarks: a parity miss
+    // whose plain walk itself misses files the refusal class when the
+    // vectorizer's own remarks name it, and param-bound-checks when they
+    // do not (the predicate the reference record's taxes ground).
+    const remarksFixture = JSON.parse(JSON.stringify(parityFixture));
+    remarksFixture.rows["kernels/cmath.magnitudeIntoC128-f64"].sizes["n=4096"].minMs.js = 2.0;
+    remarksFixture.vecRemarks = { "kernels/cmath.magnitudeIntoC128-f64@n=4096": [{ fn: "main", reason: "body shape" }] };
+    const filed = classifyGaps(remarksFixture, { row: "kernels/cmath.magnitudeIntoC128-f64", floor: "parity", engine: "v8", sizeKey: "n=4096" });
+    assert.deepEqual(filed, ["vectorizer-refusal"], "the remarks name the refusal");
+    delete remarksFixture.vecRemarks;
+    const boundFiled = classifyGaps(remarksFixture, { row: "kernels/cmath.magnitudeIntoC128-f64", floor: "parity", engine: "v8", sizeKey: "n=4096" });
+    assert.deepEqual(boundFiled, ["param-bound-checks"], "the remarkless delta files the bounds class");
   });
 });
 

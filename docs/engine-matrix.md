@@ -278,8 +278,13 @@ stays wall-clock-free and browser-free. The workflow runs:
   rides once `rustup target add` names the wasm targets — an engine or
   toolchain that cannot ride is stamped absent with its reason in the
   record, never a faked column. The gate judges the fresh records in the
-  same job: the drift, coverage (a promise floor unmeasured on an engine
-  the record covers) and unfiled-miss laws red the job; a promise MISS is
+  same job: the drift (the verdicts and the gap filings, the latter
+  re-derived from the arm deltas through `lab/numerics/gapfile.mjs`),
+  coverage (a promise floor unmeasured on an engine the record covers)
+  and unfiled-miss laws red the job — and the take itself now exits red
+  when a promise miss files under no gap-catalog class (an
+  unclassifiable miss is a finding for the catalog's owners, never a
+  silent pass); a promise MISS is
   the tally's truth, printed into the job summary and left to the release
   gate. The three records upload as an artifact named
   `numerics-records-<commit sha>`, one take per commit. This is the
