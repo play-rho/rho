@@ -1162,15 +1162,11 @@ pub fn sumSharedPooled[T: protocol.Dtype + protocol.Real](
     if verdict != 0 {
       return Err(vector.KerErr.SpanStale);
     }
-    match sumSharedFold[T](n, partials) {
-      Ok(v) => return Ok((-1, v)),
-      Err(e) => return Err(e),
-    }
+    let v = sumSharedFold[T](n, partials)?;
+    return Ok((-1, v));
   }
   parallel.publishChunk(seq, n);
   parallel.waitChunk();
-  match sumSharedFold[T](n, partials) {
-    Ok(v) => return Ok((seq, v)),
-    Err(e) => return Err(e),
-  }
+  let v = sumSharedFold[T](n, partials)?;
+  return Ok((seq, v));
 }

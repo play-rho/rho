@@ -693,10 +693,8 @@ pub fn matmul(
     return Err(vector.KerErr.NegativeDim(n));
   }
   let mut out: Array[f64] = Array.new(m * n, 0.0);
-  match matmulInto(out, a, b, m, k, n) {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
-  }
+  matmulInto(out, a, b, m, k, n)?;
+  return Ok(out);
 }
 
 /// The f32 twin of matmulInto: the same shapes, the same i-k-j walk, the
@@ -803,10 +801,8 @@ pub fn matmulF32(
     return Err(vector.KerErr.NegativeDim(n));
   }
   let mut out: Array[f32] = Array.new(m * n, 0.0);
-  match matmulIntoF32(out, a, b, m, k, n) {
-    Ok(_) => Ok(out),
-    Err(e) => Err(e),
-  }
+  matmulIntoF32(out, a, b, m, k, n)?;
+  return Ok(out);
 }
 
 // ---------------------------------------------- the range-parallel arms ---
@@ -1069,10 +1065,7 @@ pub fn matmulSharedF64(
   workers: i32,
   seq: i32,
 ) -> Result[i32, vector.KerErr] {
-  match matmulSharedChecks(outSpan, aSpan, bSpan, m, k, n, 8) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  matmulSharedChecks(outSpan, aSpan, bSpan, m, k, n, 8)?;
   let outCells = m * n;
   if outCells < MATMUL_SHARED_CELLS || workers < 2 {
     let verdict = rowsSharedF64(outSpan, aSpan, bSpan, m, k, n, 0, m);
@@ -1098,10 +1091,7 @@ pub fn matmulSharedF32(
   workers: i32,
   seq: i32,
 ) -> Result[i32, vector.KerErr] {
-  match matmulSharedChecks(outSpan, aSpan, bSpan, m, k, n, 4) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
+  matmulSharedChecks(outSpan, aSpan, bSpan, m, k, n, 4)?;
   let outCells = m * n;
   if outCells < MATMUL_SHARED_CELLS || workers < 2 {
     let verdict = rowsSharedF32(outSpan, aSpan, bSpan, m, k, n, 0, m);

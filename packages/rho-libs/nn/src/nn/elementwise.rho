@@ -149,12 +149,7 @@ impl Matrix {
   pub fn softmax(self) -> Matrix {
     let mut out = built(self.rows, self.cols);
     // The scratch row of max-shifted exponentials, allocated once per call.
-    let mut expRow: Array[f64] = Array.new();
-    let mut c = 0;
-    while c < self.cols {
-      expRow.push(0.0);
-      c += 1;
-    }
+    let mut expRow: Array[f64] = Array.new(self.cols, 0.0);
     let mut r = 0;
     while r < self.rows {
       let base = r * self.cols;

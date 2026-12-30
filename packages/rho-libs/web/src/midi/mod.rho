@@ -411,10 +411,8 @@ impl Input {
     let mut scratch = Bytes.new(max, 0);
     let n = self.read(scratch, max)?;
     let mut out = Bytes.new(n);
-    let mut i = 0;
-    while i < n {
+    for i in 0..n {
       out.push(scratch[i]);
-      i += 1;
     }
     Ok(out)
   }

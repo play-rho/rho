@@ -293,13 +293,7 @@ fn checkDims(rows: i32, cols: i32) -> Result[unit, NnErr] {
 // A fresh zero-filled matrix over dimensions already validated by
 // checkDims.
 fn built(rows: i32, cols: i32) -> Matrix {
-  let mut data: Array[f32] = Array.new();
-  let n = rows * cols;
-  let mut i = 0;
-  while i < n {
-    data.push(0.0);
-    i += 1;
-  }
+  let data: Array[f32] = Array.new(rows * cols, 0.0);
   Matrix { rows, cols, data }
 }
 

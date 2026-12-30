@@ -509,8 +509,7 @@ fn parseHex(s: string) -> Result[Rgba, ColorErr] {
     }
   } else {
     // #RRGGBB / #RRGGBBAA: two digits per channel, high nibble first.
-    let mut i = 0;
-    while i < digits {
+    for i in (0..digits).step(2) {
       let hi = hex.digitVal(cs[i + 1] as i32);
       if hi < 0 {
         return Err(ColorErr { msg: "invalid hex digit", pos: i + 1 });
@@ -520,7 +519,6 @@ fn parseHex(s: string) -> Result[Rgba, ColorErr] {
         return Err(ColorErr { msg: "invalid hex digit", pos: i + 2 });
       }
       vals.push(hi << 4 | lo);
-      i += 2;
     }
   }
   let a = if digits == 8 {

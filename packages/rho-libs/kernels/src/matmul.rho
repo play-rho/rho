@@ -314,10 +314,7 @@ pub fn gemm[T: protocol.Dtype](
   let sp = ops.cellStride[T]();
   let mut out: Array[T.Store] = Array.new(total * sp, T.zeroStore());
   {
-    match gemmInto[T](out[0..total * sp], a, b, m, n, k, lda, ldb, n, transA, transB) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    gemmInto[T](out[0..total * sp], a, b, m, n, k, lda, ldb, n, transA, transB)?;
   }
   return Ok(out);
 }
@@ -505,7 +502,7 @@ pub fn gemmBatch[T: protocol.Dtype](
   let sp = ops.cellStride[T]();
   let mut out: Array[T.Store] = Array.new(total * sp, T.zeroStore());
   {
-    match gemmBatchInto[T](
+    gemmBatchInto[T](
       out[0..total * sp],
       a,
       b,
@@ -521,10 +518,7 @@ pub fn gemmBatch[T: protocol.Dtype](
       strideA,
       strideB,
       per,
-    ) {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    )?;
   }
   return Ok(out);
 }
