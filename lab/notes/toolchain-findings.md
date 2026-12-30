@@ -1,5 +1,13 @@
 # The 0.1.0 toolchain-friendliness audit — what the new-user walk found, and what it filed
 
+> Row dispositions, 2026-12-30 (perf-survey lane): row 0 (the vectorize-report
+> pins) is RESOLVED — the pins pass on the current tree, re-taken without the
+> ` guards=1` suffix. Rows 1 and 2 are re-confirmed still open on the current
+> tree (the dts note still names no files; the nested-`fn` refusal still
+> names no cure). A new small row joined them: `rho dts <dir>` silently
+> ignores a bare positional instead of refusing. Details and exact lines in
+> `perf-survey-2026-12-30.md`.
+
 The audit walked the toolchain the way a new user's hands would: install
 and first run per `docs/hosts.md` and the site's start page on this
 machine (`rho init` → `rho run` → `rho test` → `rho fmt` → `rho check`

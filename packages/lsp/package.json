@@ -48,8 +48,8 @@
     }
   },
   "bin": {
-    "rho-lsp": "./dist/src/server.js",
-    "rho-dap": "./dist/src/debug/main.js"
+    "rho-lsp": "./dist/src/bin.js",
+    "rho-dap": "./dist/src/debug/bin.js"
   },
   "files": [
     "dist/src",

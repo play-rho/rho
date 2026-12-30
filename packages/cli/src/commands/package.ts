@@ -23,7 +23,7 @@ import {
 } from "./buildopts.js";
 import { enclosingManifest, isProjectInput, manifestFromInput } from "./project.js";
 import { USAGE_EXIT, displayPath, loadCompiler, parseArgs, withManifestErrors } from "./shared.js";
-import { compileManifestEntry } from "../cli.js";
+import { compileManifestEntry } from "../cli-impl.js";
 import type { CommandContext } from "./context.js";
 
 export async function runPackage({ args, cmd }: CommandContext): Promise<void> {

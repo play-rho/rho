@@ -1,0 +1,21 @@
+{
+ "date": "2026-12-30",
+ "what": "the parsed-module supply cures: hosts that compile repeatedly against a shared import closure now pass the compiler's parsedModules supply (ProjectOptions.parsedModules) so unchanged units replay their recorded parse instead of re-lexing and re-parsing — the loader revalidates every candidate against the exact text it serves and the build's cfg vocabulary, so an edited file always parses fresh and correctness never rides the supply. Cured: the playground's checkProjectProgram/compileProjectProgram (per-keystroke check, per-run compile; one supply per file map, WeakMap-held), rho watch (one supply per session, beside the existing FunctionReuseCache), and the rho test lane (one supply per worker thread, beside the per-file compile).",
+ "files": [
+  "packages/playground/src/project.ts (parseSupplies WeakMap + parsedModulesFor, threaded into checkProjectProgram and compileProjectProgram)",
+  "packages/cli/src/watch.ts (watchParsedModules per session, threaded into the rebuild compile)",
+  "packages/cli/src/cli-impl.ts (parsedModulesForTests per thread, threaded into runOneTest's compile)"
+ ],
+ "method": "same-process A/B medians through the real pipeline (compileProject/checkProject from the built compiler), every probe under the memory-bounded runner; the arm pair inside one process shares the JIT so the ratio reads clean; the playground shapes ran through the built checkProjectProgram/compileProjectProgram with the site's own embedded std layer (the page's exact data, std-sources.ts via stdLayerOf's keying) and the main file edited per round (the keystroke shape); the disk-closure shape (the watch/manifest shape) compiled packages/std/tests/unicode.rho through diskResolver + repoDependencyTable, root edited per round; the lane shape compiled 8 different root files sharing one closure, supply absent vs shared",
+ "machine": "darwin 25.2.0 arm64, node v26.15.0, 12-core M-series, 24 GiB RAM, near-idle",
+ "ab": {
+  "playground keystroke check (std/text + std/unicode closure)": { "before_median_ms": 9.8, "after_median_ms": 7.8, "ratio": 0.8 },
+  "playground project compile (same closure)": { "before_median_ms": 76.4, "after_median_ms": 74.0, "ratio": 0.97, "reading": "no measurable win at this closure size — the supply replay saves the import parse but the fresh root parse now pays the loader's file-local-to-composite span walk, and check+lower+emit dominate; the win scales with the closure's parse share" },
+  "manifest/disk-closure rebuild (std/tests/unicode.rho driver, root edited per round)": { "before_median_ms": 160.4, "after_median_ms": 140.5, "ratio": 0.876 },
+  "rho test lane, per repeated file (8 roots, one closure, supply absent vs shared)": { "before_median_ms": 71.4, "after_median_ms": 64.3, "ratio": 0.9 },
+  "rho test end-to-end (30-file scratch suite, 12 lanes, command wall)": { "before_median_ms": 1700.3, "after_median_ms": 1699.9, "reading": "no visible win at this suite shape — 30 tiny files ride ~12 lanes so each lane repeats the closure only 2-3 times and the suite wall is dominated by the runs and 12-way compile contention; the mechanism number above is the honest size of the lever" }
+ },
+ "loader_law": "the compiler's own comment (project.ts): a supply's presence moves every fresh parse of the load to file-local birth coordinates with a post-parse span walk, so the supply's win is the imports' parse minus the walk — biggest where the import closure is largest (std-heavy projects), near zero on tiny closures",
+ "safety": "the loader never trusts an entry blindly: suppliedParseMatches rejects a candidate whose recorded source text differs from the served text or whose cfg vocabulary differs; the loader never mutates an entry it was given (the run's AST is a structural copy); a bounded Map (clear at 512 entries) keeps long watch sessions and lanes from holding every root AST they ever served — a miss always parses fresh, so the clear costs time, never correctness",
+ "probe": "/tmp scripts (not committed); reproducible from the method line"
+}

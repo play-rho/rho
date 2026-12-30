@@ -1,0 +1,26 @@
+{
+ "date": "2026-12-30",
+ "what": "the CLI/LSP startup cures: Node's on-disk V8 compile cache (module.enableCompileCache()) enabled before the module graph compiles. The graph is the compiler's ~500-file ESM tree and V8 re-parsed it on every invocation; the profile read that load as the largest item of a fresh process's startup (compileSourceTextModule ~19 ms + (vm) ~18.9 ms of a 51.7 ms sampled rho --version run). The cure splits each bin into a thin entry that enables the cache then dynamically imports the body (cli.ts -> cli-impl.ts; new lsp bin.ts and debug/bin.ts), because a static import chain compiles the graph before the entry's body — and the cache call — could run.",
+ "files": [
+  "packages/cli/src/cli.ts (thin entry: enableCompileCache + the realpath entry gate + dynamic import)",
+  "packages/cli/src/cli-impl.ts (the former cli.ts body; runCommand exported; entry block moved out)",
+  "packages/cli/src/commands/{bench,build,package,run,test}.ts and packages/cli/src/test-worker.ts (imports repointed to cli-impl.js)",
+  "packages/lsp/src/bin.ts (new rho-lsp entry) and packages/lsp/src/debug/bin.ts (new rho-dap entry); packages/lsp/package.json bins repointed",
+  "the vscode dev layout is unchanged: serverCommand.ts still runs lsp/dist/src/server.js directly, so that path keeps the old cost (filed as a recommendation in lab/notes/perf-survey-2026-12-30.md)"
+ ],
+ "method": "spawnSync wall medians, 2 warmup runs then 12 rounds per shape, every run under the memory-bounded runner, one arm at a time; the before arm measured on a git-stash round-trip of the exact cures (stash push -u, pnpm build, measure, stash pop, pnpm build, measure) so both arms share the machine session; NODE_COMPILE_CACHE unset in both arms (the landed code enables the cache itself; a set NODE_COMPILE_CACHE takes precedence and behaves identically — spot-checked: enableCompileCache() answers ALREADY_ENABLED under the env var, ENABLED without it); the LSP shape spawns the bin target (server.js before, bin.js after)",
+ "machine": "darwin 25.2.0 arm64, node v26.15.0, 12-core M-series, 24 GiB RAM, near-idle",
+ "ab_median_ms": {
+  "rho --version": { "before": 58.1, "after": 48.7, "ratio": 0.84 },
+  "rho check examples/projects/linalg": { "before": 137.3, "after": 104.0, "ratio": 0.76 },
+  "rho-lsp bin spawn (stdin closed)": { "before": 112.7, "after": 77.4, "ratio": 0.69 }
+ },
+ "ab_min_ms": {
+  "rho --version": { "before": 56.9, "after": 47.1 },
+  "rho check examples/projects/linalg": { "before": 135.7, "after": 99.9 },
+  "rho-lsp bin spawn (stdin closed)": { "before": 110.9, "after": 75.7 }
+ },
+ "independent_confirmation": "an earlier NODE_COMPILE_CACHE env-var probe (before any code change) read the same effect: rho --version 61.6 -> 53.5 (0.87), rho check examples/projects/linalg 142.1 -> 104.8 (0.737), rho-lsp server.js 116.1 -> 77.8 (0.67); the two channels agree within machine noise",
+ "safety": "enableCompileCache returns a status object and never throws (a read-only or unwritable cache directory degrades to the old cost silently); it defers to NODE_COMPILE_CACHE when the environment set one; cache entries key on the source text, so a stale cache after a compiler rebuild is a miss, never wrong bytes — the same identity law the project compile cache (cache.ts) states for its own key hash",
+ "probe": "spawn wall medians; the probe script ran from /tmp (not committed); the shape is reproducible from the method line above"
+}
