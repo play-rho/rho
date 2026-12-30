@@ -1215,7 +1215,6 @@ registry disagree, so the page cannot drift from the probes.
 ## imgkit
 
 - `imgkit/pipeline-law`
-- `imgkit/pipeline-law`
 - `imgkit/site-art-no-leak`
 
 ## toml
@@ -1502,13 +1501,13 @@ registry disagree, so the page cannot drift from the probes.
 ## simdoff
 
 - `simdoff/scalar-baseline-abi-empty`
-- `simdoff/e0213-typed-splat-reject`
-- `simdoff/e0213-typed-operator-reject`
-- `simdoff/e0213-typed-window-load-reject`
-- `simdoff/e0213-typed-window-store-reject`
-- `simdoff/e0213-typed-conversion-reject`
-- `simdoff/e0213-raw-type-reject`
-- `simdoff/e0213-raw-method-reject`
+- `simdoff/typed-splat-reject`
+- `simdoff/typed-operator-reject`
+- `simdoff/typed-window-load-reject`
+- `simdoff/typed-window-store-reject`
+- `simdoff/typed-conversion-reject`
+- `simdoff/raw-type-reject`
+- `simdoff/raw-method-reject`
 
 ## submod
 

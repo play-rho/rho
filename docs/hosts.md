@@ -122,10 +122,12 @@ copy in either direction and no allocation after the first. A kernel that
 consumes its input makes the window a one-call window — recreate it per
 call, never unsound.
 
-The boundary's own cost, measured over this surface (the record is
-the boundary record under `lab/results/`, re-taken by its probe; every row is a within-record
-ratio of arms measured in the same process and rounds, V8, load ~8 on 12
-cores — quiet-machine re-takes precede quoting absolutes):
+The boundary's own cost, measured over this surface (the record is the
+boundary probe's `lab/results/hostboundary-<date>.json` — the date in the
+name is the take's; every row is a within-record ratio of arms measured in
+the same process and rounds, and the machine, the load at the take's start
+and each arm's timed region are the record's own fields and method note —
+quiet-machine re-takes precede quoting absolutes):
 
 | pair (copy wall / view wall) | n = 1,048,576 | n = 4096 |
 | --- | --- | --- |

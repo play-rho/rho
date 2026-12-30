@@ -60,8 +60,8 @@ export interface LoopTree {
   loopOf(header: OirBlock): OirLoop | undefined;
   /** Whether the block belongs to the loop's own region — the condition
    * region, the body chain, the exit and every nested construct's
-   * skeleton the region walk reaches (the query is broader than its
-   * historical name: a body block answers true, so a caller asking
+   * skeleton the region walk reaches (the query is broader than the
+   * name's condition arm: a body block answers true, so a caller asking
    * whether the block RUNS inside one iteration composes this with
    * `inBodyFrame`, and a caller asking whether the block could sit on
    * the loop's per-iteration paths needs no second query). */
