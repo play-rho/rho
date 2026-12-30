@@ -1033,6 +1033,168 @@ describe("the transitive walk's route isolation", () => {
 });
 
 /**
+ * The graph's one-tree-per-package law, over a mixed-install shape (the
+ * node_modules laid out by hand): the project's own install carries std but
+ * not the dependency, so the nearest-match walk answers the dependency from
+ * a parent tree, and that tree's copy carries its OWN nested std — two
+ * installs stitched into one graph. One compile cannot honor two instances
+ * of one package: the loader registered the package's units once per tree
+ * under colliding module stems (`complex`, then `complex$2`), and the
+ * checker's per-module type identity refused every type that crossed the
+ * seam (E0207/E0230) where one shared instance compiles. The walk shares:
+ * the first resolution of a package name — the consuming project's own
+ * install, the one this compile is for — stands for every later one, and a
+ * later scope whose own resolution answers a different tree keeps its route
+ * but rides the first tree's root. A name the first scope never resolved
+ * keeps the declaring package's own install (the nested-layout and store
+ * laws above are untouched), and a path dependency is authored in place —
+ * it never shares.
+ */
+describe("the dependency graph's one-tree-per-package law", () => {
+  /**
+   * The mixed install: a parent tree carries `@rho-libs/kernelsim` (the
+   * project's own install does not), whose table declares std and whose own
+   * node_modules carries a nested `@play-rho/std` — the second install's
+   * copy. Both std copies define the same-published struct and a marker
+   * function that answers differently, so the run's output names the tree
+   * the graph shared; the dependency's exported call takes and returns the
+   * std struct, the type that crosses the seam.
+   */
+  function writeMixedInstallTree(dir) {
+    const stdRho = ['[package]', 'name = "@play-rho/std"', 'version = "0.1.0"', "", ""].join("\n");
+    // The parent tree's dependency, with its own nested std install.
+    put(
+      dir,
+      join("node_modules", "@rho-libs", "kernelsim", "rho.toml"),
+      [
+        "[package]",
+        'name = "@rho-libs/kernelsim"',
+        'version = "0.1.0"',
+        'source = "src"',
+        "",
+        "[dependencies]",
+        'std = { package = "@play-rho/std", version = "^0.1.0" }',
+        "",
+        "",
+      ].join("\n"),
+    );
+    put(
+      dir,
+      join("node_modules", "@rho-libs", "kernelsim", "src", "lib.rho"),
+      [
+        'import "std/complex";',
+        "",
+        "pub fn scale(c: complex.C, k: f64) -> complex.C {",
+        "  return complex.C { re: c.re * k, im: c.im * k };",
+        "}",
+        "",
+        "pub fn whichStd() -> string {",
+        "  return complex.tag();",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    put(dir, join("node_modules", "@rho-libs", "kernelsim", "node_modules", "@play-rho", "std", "rho.toml"), stdRho);
+    put(
+      dir,
+      join("node_modules", "@rho-libs", "kernelsim", "node_modules", "@play-rho", "std", "src", "complex.rho"),
+      [
+        "pub struct C { re: f64, im: f64 }",
+        "",
+        'pub fn tag() -> string { return "nested-std"; }',
+        "",
+      ].join("\n"),
+    );
+    // The project: std resolves from its own tree (the graph's first
+    // resolution of the name); the kernelsim route is missing locally — the
+    // walk answers it from the parent tree above.
+    put(
+      dir,
+      join("project", "rho.toml"),
+      [
+        "[package]",
+        'name = "app"',
+        'version = "0.1.0"',
+        "",
+        "[dependencies]",
+        'std = { package = "@play-rho/std", version = "^0.1.0" }',
+        'kernelsim = { package = "@rho-libs/kernelsim", version = "^0.1.0" }',
+        "",
+        "",
+      ].join("\n"),
+    );
+    put(dir, join("project", "node_modules", "@play-rho", "std", "rho.toml"), stdRho);
+    put(
+      dir,
+      join("project", "node_modules", "@play-rho", "std", "src", "complex.rho"),
+      [
+        "pub struct C { re: f64, im: f64 }",
+        "",
+        'pub fn tag() -> string { return "root-std"; }',
+        "",
+      ].join("\n"),
+    );
+    put(
+      dir,
+      join("project", "src", "main.rho"),
+      [
+        'import "kernelsim/lib";',
+        'import "std/complex";',
+        "",
+        "fn main() -> i32 {",
+        "  let c = complex.C { re: 3.0, im: 4.0 };",
+        "  let s = lib.scale(c, 2.0);",
+        "  println(lib.whichStd());",
+        "  if s.re == 6.0 && s.im == 8.0 { return 0; }",
+        "  return 1;",
+        "}",
+        "",
+      ].join("\n"),
+    );
+  }
+
+  it("a mixed-install graph shares the one std tree the project resolved", () =>
+    inScratch((dir) => {
+      writeMixedInstallTree(dir);
+      const run = rhoIn(join(dir, "project"), "run");
+      assert.equal(run.status, 0, run.stderr);
+      // The struct crosses the seam (the dependency's parameter names the
+      // std struct the project's own import spells, the exact shape that
+      // read `expected 'Slice[complex.Complex128]', found
+      // 'Slice[complex$2.Complex128]'` before the share), and the marker
+      // names the tree the graph shared: the project's own std — one
+      // instance — never the dependency's nested copy.
+      assert.equal(run.stdout, "root-std\n");
+    }));
+
+  it("the same graph compiles through `rho test`'s per-file programs", () =>
+    inScratch((dir) => {
+      writeMixedInstallTree(dir);
+      put(
+        dir,
+        join("project", "src", "graph.test.rho"),
+        [
+          "// title: the mixed install's one shared std instance",
+          "",
+          'import "kernelsim/lib";',
+          'import "std/complex";',
+          "",
+          "fn main() -> i32 {",
+          "  let c = complex.C { re: 3.0, im: 4.0 };",
+          "  let s = lib.scale(c, 2.0);",
+          "  if s.re == 6.0 && s.im == 8.0 { return 0; }",
+          "  return 1;",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const run = rhoIn(join(dir, "project"), "test");
+      assert.equal(run.status, 0, run.stderr);
+      assert.match(run.stdout, /1 passed/);
+    }));
+});
+
+/**
  * The std node_modules leg: an npm-installed `@play-rho/std` answers
  * `import "std/x";` in preference to the std this CLI package bundles —
  * the pinned-version law, proven where a user would meet it, with a unit

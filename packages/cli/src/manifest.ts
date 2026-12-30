@@ -1619,6 +1619,36 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
   const scopeDirByCanonical = new Map<string, string>();
   /** Each pushed scope with its own resolved table, for the final spelling pass. */
   const pushed: Array<{ scope: DependencyScope; resolved: Array<{ one: ResolvedDependency; name: string }> }> = [];
+  /**
+   * One physical tree per package name, across the whole graph: the first
+   * resolution of a registry package's npm name stands for every later one.
+   * The nearest-match walk answers each declaring project from its own Node
+   * tree, so a graph whose edges were laid by DIFFERENT installs can answer
+   * one package name from two disjoint trees — a project whose own install
+   * lacks a route walks up into a parent tree that has it, and that tree's
+   * transitive dependencies resolve inside the parent tree, not the
+   * project's. One compile cannot honor two instances of one package: the
+   * loader registers the package's units once per tree under colliding
+   * module stems (`complex`, then `complex$2`), and the checker's per-module
+   * type identity refuses every type that crosses the seam — the E0207 wall
+   * a mixed-install graph produces where one shared instance compiles. So
+   * the graph shares: the first resolution's tree (the consuming project's
+   * own install, the one this compile is for) stands for the name
+   * everywhere, and a later scope whose own resolution answers a different
+   * tree keeps its route but rides the first tree's root. A name the first
+   * scope never resolved keeps the declaring package's own install — the
+   * nested-layout law (the pnpm store walk below) is untouched. A path
+   * dependency is authored in place, never an install: it keeps its spelled
+   * tree. rho never satisfies semver, so no range negotiation rides the
+   * share — a shared tree that lacks units the declaring scope's own tree
+   * carried fails with the ordinary cannot-resolve diagnostic naming the
+   * declared root, the visible face of a graph that genuinely needed two
+   * versions of one package.
+   */
+  const rootByPackage = new Map<
+    string,
+    { root: string; canonicalRoot: string; sourceRoot: string; origin: ResolvedDependency["origin"]; readonly: boolean }
+  >();
 
   /**
    * `scopeDir` overrides the dir the visited project's scope carries — the
@@ -1651,6 +1681,32 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
       });
       return { one, name: routeName(d.name) };
     });
+    // The one-tree-per-package pass: a registry dependency whose npm name
+    // the graph already resolved rides the first resolution's tree when the
+    // two answers differ — the seam a mixed-install graph would otherwise
+    // load twice under colliding module stems (the map's comment carries
+    // the law). The first resolution's own entry records the tree; a same-
+    // tree re-answer is the ordinary hoisted/nested layout and stays as
+    // resolved.
+    for (let i = 0; i < resolved.length; i++) {
+      const one = resolved[i]!.one;
+      if (one.packageName === "") continue;
+      const first = rootByPackage.get(one.packageName);
+      if (first === undefined) {
+        rootByPackage.set(one.packageName, {
+          root: one.root,
+          canonicalRoot: one.canonicalRoot,
+          sourceRoot: one.sourceRoot,
+          origin: one.origin,
+          readonly: one.readonly,
+        });
+      } else if (first.canonicalRoot !== one.canonicalRoot) {
+        resolved[i] = {
+          one: { ...one, root: first.root, canonicalRoot: first.canonicalRoot, sourceRoot: first.sourceRoot, origin: first.origin, readonly: first.readonly },
+          name: resolved[i]!.name,
+        };
+      }
+    }
     const dir = scopeDir ?? projectSourceRoot(m.dir, m.source);
     scopeDirByCanonical.set(dirKey, dir);
     const scope: DependencyScope = {
