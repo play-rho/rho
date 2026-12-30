@@ -249,21 +249,21 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
           i = t.i;
           wantValue = false;
         } else if c == 0x74 {
-          if lit4(b, i, n, 't', 'r', 'u', 'e') < 0 {
+          if lit(b, i, n, 't', 'r', 'u', 'e') < 0 {
             return Err(errJErr(13, i));
           }
           v = Json.Bool(true);
           i += 4;
           wantValue = false;
         } else if c == 0x66 {
-          if lit5(b, i, n, 'f', 'a', 'l', 's', 'e') < 0 {
+          if lit(b, i, n, 'f', 'a', 'l', 's', 'e') < 0 {
             return Err(errJErr(13, i));
           }
           v = Json.Bool(false);
           i += 5;
           wantValue = false;
         } else if c == 0x6E {
-          if lit4(b, i, n, 'n', 'u', 'l', 'l') < 0 {
+          if lit(b, i, n, 'n', 'u', 'l', 'l') < 0 {
             return Err(errJErr(13, i));
           }
           v = Json.Null;
