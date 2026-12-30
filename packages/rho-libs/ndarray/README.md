@@ -907,10 +907,13 @@ handover where a byte-store owner exists).
 
 Every bulk path rides the kernels' vector cores one layer down, and the
 package's own promise is parity-or-better against the naive loop a
-consumer could hand-roll, at or under the parity bar on both engines —
-the parity bar's readings live in the numerics census's dense rows
-(`lab/results/numerics-census.json`: the library call against the naive
-rho loop, the plain loop and the naive JS on the same rounds). The
+consumer could hand-roll — the parity floor is at most 1.10x of the JS
+TypedArray twin of the same work. The readings stand in the generated
+block below, holds and misses alike, each beside its bar, exactly as the
+numerics census measured them (`lab/results/numerics-census.json`: the
+library call against the naive rho loop, the plain loop and the naive JS
+on the same rounds; the parity leg is V8's — the JS twin rides the JS
+host's rounds, so the record carries no wasmtime parity reading). The
 generic surface's
 whole-program legs and their calibration are recorded in
 the repository's `lab/results/` beside the other dated records. The
