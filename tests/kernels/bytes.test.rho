@@ -205,7 +205,7 @@ fn main() -> i32 {
 
   // The plane pair: pixels counts that land whole sixteen-pixel groups,
   // remainder rows and single-pixel tails, plus the round trip.
-  let pcounts: Array[i32] = [0, 1, 5, 15, 16, 17, 31, 32, 33, 47, 48, 49, 100, 255];
+  let pcounts: Array[i32] = [0, 1, 5, 15, 16, 17, 31, 32, 33, 47, 48, 49, 100, 255, 1000, 4096];
   let mut pk = 0;
   while pk < pcounts.len() {
     let px = pcounts[pk];

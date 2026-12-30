@@ -1,0 +1,2394 @@
+{
+  "schema": "rho-numerics/1",
+  "record": "census",
+  "supersedes": [
+    "lab/results/numerics-census.json (the 2026-12-29 landing take — its --sweep none named the small/medium sweep's absence; this take carries the full sweep and the rows the committed record predates: the reduction family and the threads-path rows)",
+    "lab/results/kernels.json (the kernels three-way V8 record)",
+    "lab/results/kernels-engines.json (the kernels three-way both-engines record)",
+    "lab/results/kernelsbytes.json, kernelsconv.json, kernelsgemm.json (the per-family records)",
+    "lab/results/ndarray.json (the ndarray convenience record)",
+    "lab/results/simd-library.json (the audio/dsp pair record)",
+    "lab/results/kernelcons.json, lab/results/nnmig.json (the two divergent consumer records)"
+  ],
+  "date": "2026-12-30",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpus": 12,
+    "cpu": "Apple M4 Pro"
+  },
+  "loadAverageAtStart": "6.81 7.04 6.82",
+  "method": "lab/numerics/numerics-run.mjs — the census: every row of the operation table (the whole public kernel + ndarray surface in the tree today, plus the FFT compute row) measured as: the library call under the default build (the accelerated arm), the SAME driver under features:[] (the SIMD-off twin; the arms are bit-identical by construction and the run proves it), the in-driver plain-loop twin of the same work, the hand-written JS TypedArray arm riding the same V8 rounds (fround at every f32 rounding step — the conservative exact spelling: it can only make the JS baseline harder to beat), and for the compute rows the Rust-to-wasm reference (its own module and flags under baselines.rust; both engines). One timed run = one main() call = the fixed fill + reps passes + one checksum line; the checksum is the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output, byte-identical across every arm, build and engine — and the cumulative rows (whose passes evolve their state across passes: the complex mac rows, the in-place decay, the defilter add) carry repsLocked so both engines' legs run the SAME rep count, the like-with-like clause the cross-engine law reads under. The threads-path rows take their own leg: each family's serial / shared copy-free / copying-pool triple (numeric-surface section 20) in one threads module over the shared arena — instantiated in-process against one shared WebAssembly.Memory with two worker threads, the arms riding the same interleaved calibrated rounds at one rep count, the checksums read from the region cells against the JS replica of the kernel's exact association and re-proven at the config's rep count; the copying fold's per-worker order is that leg's own stated checksum; the wasmtime leg cannot carry a shared memory (the engine matrix's threads row), so these rows' readings are V8-row facts and the entries say so. Sizes: the bulk shapes both engines (elementwise 4096; gemm 64^3; convolution 64^2; the FFT 4096 and 65536), the small/medium/tail sweep (8, 16, 64, 128, 1000, 2050, 4095) and the nonsquare/remainder shapes on the V8 leg for the family representatives (--sweep all widens to every row; the 2-D families' second bulk cube rides both engines); the threads rows ride their section 20 shapes on the V8 leg alone",
+  "methodNote": "the copy multiple's baseline is the copyInto/copy row's own kernels arm at the same size and engine (the same bytes moved); the contract below is GENERATED from the rows' readings — every miss on a promise floor carries the gaps the arm deltas and the vectorizer's own refusal remarks name, filed from the gap catalog by the one classifier (lab/numerics/gapfile.mjs), and a promise miss with no gap filed is the finding the take fails on (its exit status; the gate reds on it too). Taken on tree 3abff8c55327556c18cda3bb7a9d8addda578f0a (the structured-SSA final pipeline — the schema carries no commit slot, so the method note names the tree; the harness's own header strings are the only edits beside it, none of them pipeline source)",
+  "laws": {
+    "timing": "calibrated interleaved min-of-rounds: warm-ups, then healthy rounds with the order rotated per round and one calibration reading between rounds; a round whose calibration ratio passes the 1.8 burst bar is named poisoned in the record while its samples still ride the min (a burst only ever inflates a side's wall). The wasmtime leg runs the same round structure over clocked in-module runs (the module reads the WASI preview1 monotonic clock around its rep loop and prints ms= ahead of the checksum), one spawned process per round",
+    "ratioForm": "a floor is judged by the ratio of the arms measured in the same process and the same rounds (V8) or the same clocked-spawn protocol (wasmtime), never by an absolute wall: a uniformly slowed machine moves both sides alike. Only within-record ratios are claims; every absolute wall is provisional under its load and the record carries the load average and the per-round calibration ratios beside the numbers",
+    "exactness": "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds — a divergence is a bug, not a rounding story — and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run. The cross-engine comparison reads like with like: a pass whose state evolves cumulatively (an accumulate or an in-place decay) makes the last pass's output a function of the rep count, so such rows carry repsLocked and their legs run the SAME rep count on both engines — a rep-count mismatch between the legs is a protocol artifact, never an engine divergence"
+  },
+  "floors": {
+    "parity": {
+      "value": 1.1,
+      "promise": true
+    },
+    "acceleration": {
+      "value": 2.5,
+      "promise": true,
+      "higherIsBetter": true
+    },
+    "memoryBound": {
+      "value": 1.5,
+      "promise": true
+    },
+    "rustBand": {
+      "value": 1.5,
+      "promise": false
+    },
+    "smallArray": {
+      "value": 3,
+      "promise": false
+    },
+    "mixedFraction": {
+      "value": 0.75,
+      "promise": false
+    },
+    "storageConversion": {
+      "value": 2,
+      "promise": false
+    }
+  },
+  "gapCatalog": {
+    "wrapper-chain": {
+      "law": "the library call's own overhead (the wrapper's shape checks, the boxed Result the *Into spelling answers, the moved-argument drop chain, a core call the inliner declined) is the measured cost — the row's library arm reads above its in-driver plain-loop twin of the same work on the same build",
+      "applies": "rows whose rho arms read above the plain-loop twin while the plain twin itself meets its baseline"
+    },
+    "field-path-access": {
+      "law": "an element access whose receiver is a struct field path inside a hot loop costs the measured multiple of the same access through a local binding of the array (the reference record measures the multiple) — the row's spelling (or the library internals it calls) indexes through field paths",
+      "applies": "high-level dense-array rows and consumer rows whose walks index through a field path"
+    },
+    "mono-trait-call": {
+      "law": "a per-element call through a monomized trait method with array arguments costs the measured multiple of direct access even with the arrays bound to locals (the reference record measures the multiple) — the row's spelling routes its element traffic through such calls",
+      "applies": "closure map/zipMap rows and generic-spine rows whose per-element work rides trait-method calls"
+    },
+    "param-bound-checks": {
+      "law": "a loop whose bound is a parameter keeps its per-element bounds checks where the elision law recognizes only a length-shaped bound — the row's walk is parameter-bounded",
+      "applies": "rows whose rho arms miss with the plain loop also missing and the walk bound a parameter names"
+    },
+    "vectorizer-refusal": {
+      "law": "the loop vectorizer refuses every shape through a handle (bound is not a length, body shape, unsupported call) — an Accelerated row whose SIMD arm reads at its scalar twin shows the walk did not widen",
+      "applies": "Accelerated rows whose simd/scalar reading sits at parity"
+    },
+    "widened-below-bar": {
+      "law": "the walk widened and the row's parity holds, yet the speedup reads below the acceleration bar — the measured speedup is the honest one and the bar's remainder is named by the arm deltas, not by a compiler refusal: either the f64 surface's two lanes are the width the hand SIMD face spells (the FFT's butterfly pair widening ~1.8x against a 2.5x bar), or the SIMD-off twin's own door/spelling cure moved its parity inside the bar and shrank the very ratio the floor reads (the twin's before/after readings name that delta; the accelerated arm still reads at or below its plain-loop twin)",
+      "applies": "acceleration misses with no refusal (the SIMD arm reads at or below its plain twin, the speedup between 1.2x and the bar) whose same-size V8 parity reading holds"
+    },
+    "host-boundary-copy": {
+      "law": "arrays cross the host boundary by copy today; a consumer that feeds a kernel from host-owned TypedArray bytes pays the crossing the view path would not",
+      "applies": "the boundary record's copy-vs-view rows and any row measured across the boundary"
+    }
+  },
+  "baselines": {
+    "compiler": "@play-rho/compiler workspace",
+    "jsEngine": {
+      "name": "V8 (Node)",
+      "version": "v26.15.0",
+      "flags": "default (no V8 flags; tier-up on; one instance per arm held across every timed call)"
+    },
+    "wasmtime": {
+      "version": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)",
+      "flags": "wasmtime run (the clocked protocol: the module reads the WASI preview1 monotonic clock around its rep loop and prints ms= ahead of the checksum; the process spawn never enters the reading)"
+    },
+    "rust": {
+      "present": false,
+      "reason": "--skip-rust"
+    },
+    "sizes": "per row: the bulk set on both engines (elementwise 4096 and the 2050 tail; matmul 64^3 and 128^3; convolution 64^2 and 128^2; the FFT 4096 and 65536), the small/medium sweep (8, 16, 64, 128, 1000) and the 4095 tail on the V8 leg for the family representatives; the sub-4096 wasmtime rows are skipped as spawn-dominated and say so; the threads-path rows ride their section 20 shapes on the V8 leg alone (a plain wasmtime refuses a shared memory at instantiate — the engine matrix's threads row)",
+    "exactness": "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds — a divergence is a bug, not a rounding story — and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run. The cross-engine comparison reads like with like: a pass whose state evolves cumulatively (an accumulate or an in-place decay) makes the last pass's output a function of the rep count, so such rows carry repsLocked and their legs run the SAME rep count on both engines — a rep-count mismatch between the legs is a protocol artifact, never an engine divergence"
+  },
+  "rows": {
+    "kernels/bytes.fillInto-byte": {
+      "family": "bytes",
+      "module": "kernels/bytes",
+      "op": "fillInto",
+      "dtype": "byte",
+      "class": "Scalar",
+      "bound": "memory",
+      "floors": [
+        "parity"
+      ],
+      "reason": "the byte-set loop is the language's bulk-store shape — the compiler's deterministic bulk-fill lowering answers it with a memset that beats the splat walk on both engines",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 0.604,
+                "scalar": 0.618
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 0.604208,
+                    "scalar": 0.617708
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 0.619625,
+                    "kernels": 0.618833
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=28672",
+          "minMs": {
+            "kernels": 0.0368,
+            "scalar": 0.0365,
+            "plain": 0.4392,
+            "js": 0.5219
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.058667000000014013,
+                "plain": 0.4400420000000622,
+                "js": 0.5763339999999744,
+                "kernels": 0.036750000000097316
+              },
+              "cal": 0.99,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.4538750000000391,
+                "js": 0.6679589999999962,
+                "kernels": 0.0390829999998914,
+                "scalar": 0.0367909999999938
+              },
+              "cal": 0.988,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.5218750000000227,
+                "kernels": 0.05162499999994452,
+                "scalar": 0.0364999999999327,
+                "plain": 0.4392080000000078
+              },
+              "cal": 0.983,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 0.99,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 0.988,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 0.983,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/bytes.fill-byte": {
+      "family": "bytes",
+      "module": "kernels/bytes",
+      "op": "fill",
+      "dtype": "byte",
+      "class": "Scalar",
+      "bound": "memory",
+      "floors": [
+        "parity"
+      ],
+      "reason": "the byte-set loop is the language's bulk-store shape — the compiler's deterministic bulk-fill lowering answers it with a memset that beats the splat walk on both engines",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 1.451,
+                "scalar": 1.437
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 1.450875,
+                    "scalar": 1.470208
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 1.436625,
+                    "kernels": 1.555416
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=28672",
+          "minMs": {
+            "kernels": 0.0846,
+            "scalar": 0.0813,
+            "plain": 1.7419,
+            "js": 0.6931
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.10083400000007714,
+                "plain": 1.7419170000000577,
+                "js": 0.7546669999999267,
+                "kernels": 0.08550000000013824
+              },
+              "cal": 0.988,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 1.7576670000000831,
+                "js": 0.6930830000001151,
+                "kernels": 0.08458300000006602,
+                "scalar": 0.08170799999993505
+              },
+              "cal": 0.993,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.7767499999999927,
+                "kernels": 0.10366599999997561,
+                "scalar": 0.0812500000001819,
+                "plain": 1.7419169999998303
+              },
+              "cal": 0.999,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 0.988,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 0.993,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 0.999,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/bytes.copyInto-byte": {
+      "family": "bytes",
+      "module": "kernels/bytes",
+      "op": "copyInto",
+      "dtype": "byte",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 1.786,
+                "scalar": 1.081
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 1.786292,
+                    "scalar": 1.080792
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 1.369417,
+                    "kernels": 2.143333
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=522240",
+          "minMs": {
+            "kernels": 0.077,
+            "scalar": 0.067,
+            "plain": 0.0561,
+            "js": 0.6803
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.07970799999975497,
+                "plain": 0.056124999999610736,
+                "js": 0.6811250000000655,
+                "kernels": 0.07699999999977081
+              },
+              "cal": 1.03,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.07387500000004366,
+                "js": 0.8312079999996058,
+                "kernels": 0.08104199999979755,
+                "scalar": 0.06791699999985212
+              },
+              "cal": 1.033,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.6803330000002461,
+                "kernels": 0.08558399999992616,
+                "scalar": 0.06695799999988594,
+                "plain": 0.057374999999865395
+              },
+              "cal": 1.021,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.03,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.033,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.021,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        },
+        "n=8": {
+          "shape": {
+            "n": 8,
+            "leg": "v8"
+          },
+          "sizeKey": "n=8",
+          "bulk": false,
+          "leg": "v8",
+          "engines": {},
+          "reps": 20000,
+          "checksum": "ck=220",
+          "minMs": {
+            "kernels": 0.3034,
+            "scalar": 0.2207,
+            "plain": 0.0244,
+            "js": 0.0955
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.24024999999983265,
+                "plain": 0.026582999999845924,
+                "js": 0.09920800000008967,
+                "kernels": 0.30337499999996
+              },
+              "cal": 1.047,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.0444590000001881,
+                "js": 0.1119579999999587,
+                "kernels": 0.30358399999977337,
+                "scalar": 0.22158400000034817
+              },
+              "cal": 1.035,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.09549999999990177,
+                "kernels": 0.31358399999999165,
+                "scalar": 0.22066600000016479,
+                "plain": 0.024416000000201166
+              },
+              "cal": 1.017,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.047,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.035,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.017,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ]
+        },
+        "n=16": {
+          "shape": {
+            "n": 16,
+            "leg": "v8"
+          },
+          "sizeKey": "n=16",
+          "bulk": false,
+          "leg": "v8",
+          "engines": {},
+          "reps": 20000,
+          "checksum": "ck=888",
+          "minMs": {
+            "kernels": 0.2013,
+            "scalar": 0.2163,
+            "plain": 0.026,
+            "js": 0.1479
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.24091600000019753,
+                "plain": 0.02641700000003766,
+                "js": 0.14787500000011278,
+                "kernels": 0.20125000000007276
+              },
+              "cal": 1.035,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.04570800000010422,
+                "js": 0.1586250000000291,
+                "kernels": 0.21800000000030195,
+                "scalar": 0.23529199999984485
+              },
+              "cal": 1.035,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.15004099999987375,
+                "kernels": 0.21258399999987887,
+                "scalar": 0.2163340000001881,
+                "plain": 0.026041000000077474
+              },
+              "cal": 1.017,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.035,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.035,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.017,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ]
+        },
+        "n=64": {
+          "shape": {
+            "n": 64,
+            "leg": "v8"
+          },
+          "sizeKey": "n=64",
+          "bulk": false,
+          "leg": "v8",
+          "engines": {},
+          "reps": 20000,
+          "checksum": "ck=7392",
+          "minMs": {
+            "kernels": 0.2184,
+            "scalar": 0.2267,
+            "plain": 0.0279,
+            "js": 0.4971
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.24604199999976117,
+                "plain": 0.028791000000182976,
+                "js": 0.602458000000297,
+                "kernels": 0.2197919999998703
+              },
+              "cal": 1.023,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.04820899999958783,
+                "js": 0.5496670000002268,
+                "kernels": 0.2183749999999236,
+                "scalar": 0.22712500000034197
+              },
+              "cal": 1.038,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.49708400000008623,
+                "kernels": 0.23233399999980975,
+                "scalar": 0.22674999999981083,
+                "plain": 0.027916999999888503
+              },
+              "cal": 1.036,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.023,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.038,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.036,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ]
+        },
+        "n=128": {
+          "shape": {
+            "n": 128,
+            "leg": "v8"
+          },
+          "sizeKey": "n=128",
+          "bulk": false,
+          "leg": "v8",
+          "engines": {},
+          "reps": 12800,
+          "checksum": "ck=15296",
+          "minMs": {
+            "kernels": 0.1585,
+            "scalar": 0.176,
+            "plain": 0.0497,
+            "js": 0.7572
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.19333300000016607,
+                "plain": 0.049790999999913765,
+                "js": 0.8608330000001843,
+                "kernels": 0.15850000000000364
+              },
+              "cal": 1.039,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.05191700000023047,
+                "js": 0.7571669999997539,
+                "kernels": 0.16979200000014316,
+                "scalar": 0.17974999999978536
+              },
+              "cal": 1.048,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.9236670000000231,
+                "kernels": 0.17504100000041944,
+                "scalar": 0.17595800000071904,
+                "plain": 0.04970899999989342
+              },
+              "cal": 1.028,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.039,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.048,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.028,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ]
+        },
+        "n=1000": {
+          "shape": {
+            "n": 1000,
+            "leg": "v8"
+          },
+          "sizeKey": "n=1000",
+          "bulk": false,
+          "leg": "v8",
+          "engines": {},
+          "reps": 1638,
+          "checksum": "ck=126444",
+          "minMs": {
+            "kernels": 0.0647,
+            "scalar": 0.0471,
+            "plain": 0.034,
+            "js": 0.6423
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.0702499999997599,
+                "plain": 0.07595799999944575,
+                "js": 0.8270840000004682,
+                "kernels": 0.06741700000020501
+              },
+              "cal": 1.039,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.03775000000041473,
+                "js": 0.6582079999998314,
+                "kernels": 0.06474999999954889,
+                "scalar": 0.04987500000061118
+              },
+              "cal": 1.037,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.6422920000004524,
+                "kernels": 0.06808300000011513,
+                "scalar": 0.047083999999813386,
+                "plain": 0.033999999999650754
+              },
+              "cal": 1.03,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.039,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.037,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.03,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ]
+        },
+        "n=2050": {
+          "shape": {
+            "n": 2050,
+            "leg": "v8"
+          },
+          "sizeKey": "n=2050",
+          "bulk": false,
+          "leg": "v8",
+          "engines": {},
+          "reps": 799,
+          "checksum": "ck=261133",
+          "minMs": {
+            "kernels": 0.0725,
+            "scalar": 0.0588,
+            "plain": 0.0411,
+            "js": 0.6899
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.0759170000001177,
+                "plain": 0.04258300000037707,
+                "js": 0.6899170000006052,
+                "kernels": 0.07254100000045582
+              },
+              "cal": 1.036,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.05854200000067067,
+                "js": 0.7749590000003082,
+                "kernels": 0.07295799999974406,
+                "scalar": 0.05916700000034325
+              },
+              "cal": 1.034,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.9370419999995647,
+                "kernels": 0.08620799999971496,
+                "scalar": 0.05875000000014552,
+                "plain": 0.04112500000064756
+              },
+              "cal": 1.036,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.036,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.034,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.036,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ]
+        },
+        "n=4095": {
+          "shape": {
+            "n": 4095,
+            "leg": "v8"
+          },
+          "sizeKey": "n=4095",
+          "bulk": false,
+          "leg": "v8",
+          "engines": {},
+          "reps": 400,
+          "checksum": "ck=521988",
+          "minMs": {
+            "kernels": 0.0804,
+            "scalar": 0.059,
+            "plain": 0.059,
+            "js": 0.6803
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.0839590000005046,
+                "plain": 0.06474999999954889,
+                "js": 1.3219170000002123,
+                "kernels": 0.08374999999978172
+              },
+              "cal": 1.04,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.07083400000010442,
+                "js": 0.728874999999789,
+                "kernels": 0.08041700000012497,
+                "scalar": 0.058999999999286956
+              },
+              "cal": 1.002,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.6802920000000086,
+                "kernels": 0.10079200000018318,
+                "scalar": 0.06420799999978044,
+                "plain": 0.058958000000529864
+              },
+              "cal": 1.029,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.04,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.002,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.029,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ]
+        }
+      }
+    },
+    "kernels/bytes.copy-byte": {
+      "family": "bytes",
+      "module": "kernels/bytes",
+      "op": "copy",
+      "dtype": "byte",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 3.054,
+                "scalar": 2.365
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 3.054459,
+                    "scalar": 2.423583
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 2.364917,
+                    "kernels": 3.213708
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=522240",
+          "minMs": {
+            "kernels": 0.1115,
+            "scalar": 0.1061,
+            "plain": 1.2876,
+            "js": 0.8684
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.12537499999962165,
+                "plain": 1.3166250000003856,
+                "js": 0.8853339999996024,
+                "kernels": 0.11841700000059063
+              },
+              "cal": 1.025,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 1.3248750000002474,
+                "js": 0.8684169999996811,
+                "kernels": 0.11154099999930622,
+                "scalar": 0.10612500000024738
+              },
+              "cal": 1.021,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 1.0626660000007178,
+                "kernels": 0.11854100000073231,
+                "scalar": 0.11345799999980954,
+                "plain": 1.2876249999999345
+              },
+              "cal": 1.038,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.025,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.021,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.038,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/bytes.addInto-byte": {
+      "family": "bytes",
+      "module": "kernels/bytes",
+      "op": "addInto",
+      "dtype": "byte",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the pass evolves cur cumulatively (the defilter's Up filter across the reps), so the checksum is a function of the rep count — the row's legs run the SAME rep count and the cross-engine law compares like with like",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 400,
+              "minMs": {
+                "kernels": 0.072,
+                "scalar": 0.519
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 0.072166,
+                    "scalar": 0.51925
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 0.52,
+                    "kernels": 0.076792
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=491520",
+          "minMs": {
+            "kernels": 0.0918,
+            "scalar": 0.5046,
+            "plain": 0.0768,
+            "js": 0.7159
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.504624999999578,
+                "plain": 0.08550000000013824,
+                "js": 0.7159169999995356,
+                "kernels": 0.09175000000050204
+              },
+              "cal": 1.027,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.09312499999941792,
+                "js": 0.7345000000004802,
+                "kernels": 0.09525000000030559,
+                "scalar": 0.5123750000002474
+              },
+              "cal": 1.027,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.7797090000003664,
+                "kernels": 0.11383300000034069,
+                "scalar": 0.511000000000422,
+                "plain": 0.07683300000007875
+              },
+              "cal": 1.029,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.027,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.027,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.029,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 400
+        },
+        "n=8": {
+          "shape": {
+            "n": 8,
+            "leg": "v8"
+          },
+          "sizeKey": "n=8",
+          "bulk": false,
+          "leg": "v8",
+          "engines": {},
+          "reps": 20000,
+          "checksum": "ck=896",
+          "minMs": {
+            "kernels": 0.429,
+            "scalar": 0.3107,
+            "plain": 0.0653,
+            "js": 0.0872
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.3228750000007494,
+                "plain": 0.06525000000056025,
+                "js": 0.09075000000029831,
+                "kernels": 0.44266700000025594
+              },
+              "cal": 1.023,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.083625000000211,
+                "js": 0.09437499999967258,
+                "kernels": 0.4290000000000873,
+                "scalar": 0.31687500000043656
+              },
+              "cal": 1.032,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.08724999999958527,
+                "kernels": 0.4432910000004995,
+                "scalar": 0.31070899999940593,
+                "plain": 0.0699159999994663
+              },
+              "cal": 1.031,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.023,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.032,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.031,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ]
+        },
+        "n=16": {
+          "shape": {
+            "n": 16,
+            "leg": "v8"
+          },
+          "sizeKey": "n=16",
+          "bulk": false,
+          "leg": "v8",
+          "engines": {},
+          "reps": 20000,
+          "checksum": "ck=1792",
+          "minMs": {
+            "kernels": 0.238,
+            "scalar": 0.3521,
+            "plain": 0.0303,
+            "js": 0.1755
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.3748749999995198,
+                "plain": 0.03087500000037835,
+                "js": 0.17549999999937427,
+                "kernels": 0.25525000000016007
+              },
+              "cal": 1.018,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.042040999999699125,
+                "js": 0.1766669999997248,
+                "kernels": 0.23795800000061718,
+                "scalar": 0.3649999999997817
+              },
+              "cal": 1.026,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.19366699999955017,
+                "kernels": 0.25516699999934644,
+                "scalar": 0.35212500000034197,
+                "plain": 0.030332999999700405
+              },
+              "cal": 0.997,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.018,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.026,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 0.997,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ]
+        },
+        "n=64": {
+          "shape": {
+            "n": 64,
+            "leg": "v8"
+          },
+          "sizeKey": "n=64",
+          "bulk": false,
+          "leg": "v8",
+          "engines": {},
+          "reps": 20000,
+          "checksum": "ck=7168",
+          "minMs": {
+            "kernels": 0.2667,
+            "scalar": 0.5648,
+            "plain": 0.0717,
+            "js": 0.5605
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.6028749999995853,
+                "plain": 0.07175000000006548,
+                "js": 0.5767919999998412,
+                "kernels": 0.28312499999992724
+              },
+              "cal": 1.024,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.08474999999998545,
+                "js": 0.6302919999998267,
+                "kernels": 0.27162500000031287,
+                "scalar": 0.5792920000003505
+              },
+              "cal": 1.023,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.560457999999926,
+                "kernels": 0.2666669999998703,
+                "scalar": 0.5647500000004584,
+                "plain": 0.0717080000003989
+              },
+              "cal": 1.028,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.024,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.023,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.028,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ]
+        },
+        "n=128": {
+          "shape": {
+            "n": 128,
+            "leg": "v8"
+          },
+          "sizeKey": "n=128",
+          "bulk": false,
+          "leg": "v8",
+          "engines": {},
+          "reps": 12800,
+          "checksum": "ck=0",
+          "minMs": {
+            "kernels": 0.1943,
+            "scalar": 0.5983,
+            "plain": 0.0548,
+            "js": 0.7512
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.6132920000000013,
+                "plain": 0.055832999998528976,
+                "js": 2.496791999999914,
+                "kernels": 0.1946250000000873
+              },
+              "cal": 1.029,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.06962500000008731,
+                "js": 0.7512080000014976,
+                "kernels": 0.1943329999994603,
+                "scalar": 0.607957999998689
+              },
+              "cal": 1.022,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 1.5820839999996679,
+                "kernels": 0.19766599999820755,
+                "scalar": 0.5983329999999114,
+                "plain": 0.0547919999989972
+              },
+              "cal": 1.03,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.029,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.022,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.03,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ]
+        },
+        "n=1000": {
+          "shape": {
+            "n": 1000,
+            "leg": "v8"
+          },
+          "sizeKey": "n=1000",
+          "bulk": false,
+          "leg": "v8",
+          "engines": {},
+          "reps": 1638,
+          "checksum": "ck=127000",
+          "minMs": {
+            "kernels": 0.0907,
+            "scalar": 0.4964,
+            "plain": 0.0491,
+            "js": 0.6944
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.5136249999995925,
+                "plain": 0.05216699999982666,
+                "js": 0.7755830000005517,
+                "kernels": 0.09637500000098953
+              },
+              "cal": 1.021,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.06295799999861629,
+                "js": 0.913749999999709,
+                "kernels": 0.09066600000005565,
+                "scalar": 0.5126250000012078
+              },
+              "cal": 1.011,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.6943750000009459,
+                "kernels": 0.10020799999983865,
+                "scalar": 0.49637500000062573,
+                "plain": 0.049082999999882304
+              },
+              "cal": 1.029,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.021,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.011,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.029,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ]
+        },
+        "n=2050": {
+          "shape": {
+            "n": 2050,
+            "leg": "v8"
+          },
+          "sizeKey": "n=2050",
+          "bulk": false,
+          "leg": "v8",
+          "engines": {},
+          "reps": 799,
+          "checksum": "ck=261321",
+          "minMs": {
+            "kernels": 0.0803,
+            "scalar": 0.4919,
+            "plain": 0.0554,
+            "js": 0.678
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.5072500000005675,
+                "plain": 0.05620900000030815,
+                "js": 0.7416250000005675,
+                "kernels": 0.08029199999873526
+              },
+              "cal": 1.017,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.06437499999992724,
+                "js": 0.677958000000217,
+                "kernels": 0.08087499999965075,
+                "scalar": 0.5267500000009022
+              },
+              "cal": 1.027,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.7305830000004789,
+                "kernels": 0.08174999999937427,
+                "scalar": 0.49187499999970896,
+                "plain": 0.05537499999991269
+              },
+              "cal": 1.027,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.017,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.027,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.027,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ]
+        },
+        "n=4095": {
+          "shape": {
+            "n": 4095,
+            "leg": "v8"
+          },
+          "sizeKey": "n=4095",
+          "bulk": false,
+          "leg": "v8",
+          "engines": {},
+          "reps": 400,
+          "checksum": "ck=491392",
+          "minMs": {
+            "kernels": 0.0886,
+            "scalar": 0.4978,
+            "plain": 0.0777,
+            "js": 0.6762
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.5149580000015703,
+                "plain": 0.07766699999956472,
+                "js": 0.6761670000014419,
+                "kernels": 0.09737500000119326
+              },
+              "cal": 1.01,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.08962500000052387,
+                "js": 0.9076660000009724,
+                "kernels": 0.08858300000065356,
+                "scalar": 0.5040840000001481
+              },
+              "cal": 1.029,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.7863340000003518,
+                "kernels": 0.10641600000053586,
+                "scalar": 0.49779099999977916,
+                "plain": 0.07850000000144064
+              },
+              "cal": 1.026,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.01,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.029,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.026,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ]
+        }
+      }
+    },
+    "kernels/bytes.deinterleave3Into-byte": {
+      "family": "bytes",
+      "module": "kernels/bytes",
+      "op": "deinterleave3Into",
+      "dtype": "byte",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the RGB plane pair: nine zero-fill swizzles and six ors per sixteen pixels under the default build; the plain twin reads the stride-3 cells",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 4.486,
+                "scalar": 27.406
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 4.526375,
+                    "scalar": 27.484417
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 27.406208,
+                    "kernels": 4.485667
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=1566720",
+          "minMs": {
+            "kernels": 0.1587,
+            "scalar": 0.7135,
+            "plain": 2.9051,
+            "js": 1.7239
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.7326670000002196,
+                "plain": 2.9050829999996495,
+                "js": 1.7239169999993464,
+                "kernels": 0.15870800000084273
+              },
+              "cal": 1.026,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 2.9677500000016153,
+                "js": 2.1488750000007713,
+                "kernels": 0.16262499999902502,
+                "scalar": 0.7172499999996944
+              },
+              "cal": 1.022,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 2.5304999999989377,
+                "kernels": 0.17250000000058208,
+                "scalar": 0.7135419999995065,
+                "plain": 2.907042000000729
+              },
+              "cal": 1.022,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.026,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.022,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.022,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/bytes.interleave3Into-byte": {
+      "family": "bytes",
+      "module": "kernels/bytes",
+      "op": "interleave3Into",
+      "dtype": "byte",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the plane pair's reverse direction: the planes are filled once outside the rep loop (the deinterleave's own walk, the same fill every arm spells) and the pass rides on them; the default build rides the same nine zero-fill swizzles and six ors per sixteen pixels as the deinterleave direction, its gather tables carried in a struct built once per call",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 6.498,
+                "scalar": 27.379
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 6.696625,
+                    "scalar": 27.379416
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 27.739375,
+                    "kernels": 6.49775
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=1566720",
+          "minMs": {
+            "kernels": 0.2734,
+            "scalar": 0.7311,
+            "plain": 2.9472,
+            "js": 1.2564
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.7544589999997697,
+                "plain": 2.947249999999258,
+                "js": 1.5162919999984297,
+                "kernels": 0.27954200000021956
+              },
+              "cal": 1.033,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 2.9835000000002765,
+                "js": 1.256416000000172,
+                "kernels": 0.2733749999988504,
+                "scalar": 0.7311250000002474
+              },
+              "cal": 1.03,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 1.5424170000005688,
+                "kernels": 0.33045900000070105,
+                "scalar": 0.7337499999994179,
+                "plain": 2.9722920000003796
+              },
+              "cal": 1.034,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.033,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.03,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.034,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/bytes.packInto-byte": {
+      "family": "bytes",
+      "module": "kernels/bytes",
+      "op": "packInto",
+      "dtype": "byte",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the saturating pack: the i32 pattern carries an over-range and an under-range member so the clamp is exercised",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 2.69,
+                "scalar": 29.722
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 4.113125,
+                    "scalar": 29.777875
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 29.721584,
+                    "kernels": 2.690334
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=399360",
+          "minMs": {
+            "kernels": 0.0973,
+            "scalar": 0.4935,
+            "plain": 0.5018,
+            "js": 1.2563
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.5745409999999538,
+                "plain": 0.6136669999996229,
+                "js": 1.4026670000002923,
+                "kernels": 0.09841699999924458
+              },
+              "cal": 1.011,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.5666669999991427,
+                "js": 1.2563329999993584,
+                "kernels": 0.09733400000004622,
+                "scalar": 0.6664170000003651
+              },
+              "cal": 1.03,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 1.4437920000000304,
+                "kernels": 0.10466700000142737,
+                "scalar": 0.49354200000016135,
+                "plain": 0.5017919999991136
+              },
+              "cal": 1.028,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.011,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.03,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.028,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    }
+  },
+  "copyReferences": {
+    "kernels/bytes@byte@n=4096": {
+      "v8": 0.1115,
+      "wt": 3.054
+    },
+    "kernels/bytes@byte@n=8": {
+      "v8": 0.3034
+    },
+    "kernels/bytes@byte@n=16": {
+      "v8": 0.2013
+    },
+    "kernels/bytes@byte@n=64": {
+      "v8": 0.2184
+    },
+    "kernels/bytes@byte@n=128": {
+      "v8": 0.1585
+    },
+    "kernels/bytes@byte@n=1000": {
+      "v8": 0.0647
+    },
+    "kernels/bytes@byte@n=2050": {
+      "v8": 0.0725
+    },
+    "kernels/bytes@byte@n=4095": {
+      "v8": 0.0804
+    }
+  },
+  "consumers": {
+    "definition": "ONE consumer definition: the whole public call a consumer library spells today (its own shape guards, its own result construction, the substrate call it delegates to) against the whole pre-migration hand arm it replaced, spelled verbatim from the pre-migration unit sources (the #[cfg(simd)] walk and its #[cfg(not(simd))] twin), around the same public-call shape; both sides under both builds; the JS TypedArray twin of the whole call's work riding the same V8 rounds. Floors: the whole public call at or under the 1.10 parity bar against the JS loop that does the whole call's work, per engine, and at or under 1.10 against the hand arm it replaced. The older records' divergent consumer shapes (kernelcons' bare-core rows, the nn migration's whole-call rows) are superseded by this section's one definition",
+    "entries": {
+      "consumer-nn-matmul-64": {
+        "unit": "@rho-libs/nn",
+        "path": "Matrix.matmul",
+        "replaced": "the pre-migration nn/product.rho matmulImpl pair (the #[cfg(simd)] column walk and its scalar twin)",
+        "shape": {
+          "m": 64,
+          "k": 64,
+          "n": 64
+        },
+        "checksum": "ck=4544075399168",
+        "minMs": {
+          "migrated": 0.2564,
+          "hand": 2.8744,
+          "js": 2.7012
+        },
+        "rounds": [
+          {
+            "ms": {
+              "hand": 2.9463749999995343,
+              "js": 2.7468750000007276,
+              "migrated": 0.2564169999986916
+            },
+            "cal": 1.03,
+            "counted": true
+          },
+          {
+            "ms": {
+              "js": 2.8706249999995634,
+              "migrated": 0.2614160000011907,
+              "hand": 2.874375000001237
+            },
+            "cal": 1.019,
+            "counted": true
+          },
+          {
+            "ms": {
+              "migrated": 0.2968330000003334,
+              "hand": 2.929167000000234,
+              "js": 2.7012499999982538
+            },
+            "cal": 1.022,
+            "counted": true
+          }
+        ],
+        "calibrationRatios": [
+          {
+            "ratio": 1.03,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.019,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.022,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ],
+        "ratios": {
+          "migrated over hand (default build)": 0.0892,
+          "migrated over js": 0.0949,
+          "hand over js": 1.0641
+        },
+        "wasmtime": {
+          "reps": 240,
+          "minMs": {
+            "migrated": 4.27,
+            "hand": 113.309
+          },
+          "rounds": [
+            {
+              "ms": {
+                "migrated": 4.317875,
+                "hand": 113.603875
+              },
+              "counted": true
+            },
+            {
+              "ms": {
+                "hand": 113.308791,
+                "migrated": 4.270042
+              },
+              "counted": true
+            }
+          ]
+        }
+      }
+    }
+  },
+  "vecRemarks": {},
+  "contract": {
+    "table": {
+      "kernels/bytes.fillInto-byte": {
+        "family": "bytes",
+        "module": "kernels/bytes",
+        "op": "fillInto",
+        "dtype": "byte",
+        "class": "Scalar",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.0699,
+            "verdict": "holds"
+          }
+        }
+      },
+      "kernels/bytes.fill-byte": {
+        "family": "bytes",
+        "module": "kernels/bytes",
+        "op": "fill",
+        "dtype": "byte",
+        "class": "Scalar",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.1173,
+            "verdict": "holds"
+          }
+        }
+      },
+      "kernels/bytes.copyInto-byte": {
+        "family": "bytes",
+        "module": "kernels/bytes",
+        "op": "copyInto",
+        "dtype": "byte",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.0985,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.6906,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.5848,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "smallArray:v8:n=8": {
+            "value": 3,
+            "promise": false,
+            "floor": "smallArray",
+            "engine": "v8",
+            "sizeKey": "n=8",
+            "ratio": 12.4344,
+            "verdict": "miss",
+            "gaps": [
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/bytes.copy-byte": {
+        "family": "bytes",
+        "module": "kernels/bytes",
+        "op": "copy",
+        "dtype": "byte",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.1222,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 1,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 1,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      },
+      "kernels/bytes.addInto-byte": {
+        "family": "bytes",
+        "module": "kernels/bytes",
+        "op": "addInto",
+        "dtype": "byte",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.7048,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.8233,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.0236,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "smallArray:v8:n=8": {
+            "value": 3,
+            "promise": false,
+            "floor": "smallArray",
+            "engine": "v8",
+            "sizeKey": "n=8",
+            "ratio": 6.5697,
+            "verdict": "miss",
+            "gaps": [
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/bytes.deinterleave3Into-byte": {
+        "family": "bytes",
+        "module": "kernels/bytes",
+        "op": "deinterleave3Into",
+        "dtype": "byte",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.4139,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 1.4233,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 1.4689,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      },
+      "kernels/bytes.interleave3Into-byte": {
+        "family": "bytes",
+        "module": "kernels/bytes",
+        "op": "interleave3Into",
+        "dtype": "byte",
+        "class": "Accelerated",
+        "verdict": "promise-miss",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.5819,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 2.452,
+            "verdict": "miss",
+            "copyBaseline": true,
+            "gaps": [
+              "vectorizer-refusal"
+            ]
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 2.1277,
+            "verdict": "miss",
+            "copyBaseline": true,
+            "gaps": [
+              "vectorizer-refusal",
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/bytes.packInto-byte": {
+        "family": "bytes",
+        "module": "kernels/bytes",
+        "op": "packInto",
+        "dtype": "byte",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.3928,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.8726,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.8808,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      }
+    },
+    "unfiledMisses": [],
+    "gapToRows": {
+      "wrapper-chain": [
+        "kernels/bytes.copyInto-byte:smallArray:v8:n=8",
+        "kernels/bytes.addInto-byte:smallArray:v8:n=8",
+        "kernels/bytes.interleave3Into-byte:memoryBound:wasmtime:n=4096"
+      ],
+      "vectorizer-refusal": [
+        "kernels/bytes.interleave3Into-byte:memoryBound:v8:n=4096",
+        "kernels/bytes.interleave3Into-byte:memoryBound:wasmtime:n=4096"
+      ]
+    },
+    "brokenReadings": []
+  }
+}

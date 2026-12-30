@@ -1,0 +1,7 @@
+[package]
+name = "interweave-probe-lin"
+version = "0.1.0"
+description = "The interleave3 spelling probe, the 4x-reps linearity leg: the committed straight-line shuffle arm versus the zero-fill swizzle candidates, one interleaved round set, byte-identity checked against the scalar walk."
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }

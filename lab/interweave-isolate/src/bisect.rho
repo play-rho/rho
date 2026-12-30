@@ -1,0 +1,230 @@
+// Bisect isolation: the probe's failing arm (nine inline zero-fill table
+// lets over the three-window walk) at one whole group, window by window,
+// against the scalar walk. Prints each window's bytes for the SIMD arm
+// and the scalar reference so the first divergent lane names the window.
+//
+// src bytes: (i*7+3)&255 over 48 bytes; planes ride the scalar
+// deinterleave; dst holds 48+7 bytes filled with 9s so extras show.
+
+fn fillSrc(mut src: Bytes) -> unit {
+  let n = src.len();
+  let mut i = 0;
+  while i < n {
+    src[i] = (i * 7 + 3 & 255) as byte;
+    i += 1;
+  }
+}
+
+fn armScalar(mut dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32) -> unit {
+  let mut p = 0;
+  while p < pixels {
+    let at = p * 3;
+    dst[at] = r[p];
+    dst[at + 1] = g[p];
+    dst[at + 2] = b[p];
+    p += 1;
+  }
+}
+
+// Window 0 only: three lets, one store.
+fn armW0(mut dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32) -> unit {
+  let tr0 = I8x16.splat(16).withLane(0, 0).withLane(3, 1).withLane(6, 2).withLane(9, 3).withLane(12, 4).withLane(
+    15,
+    5,
+  );
+  let tg0 = I8x16.splat(16).withLane(1, 0).withLane(4, 1).withLane(7, 2).withLane(10, 3).withLane(
+    13,
+    4,
+  );
+  let tb0 = I8x16.splat(16).withLane(2, 0).withLane(5, 1).withLane(8, 2).withLane(11, 3).withLane(
+    14,
+    4,
+  );
+  let mut p = 0;
+  while p + 16 <= pixels {
+    let at = p * 3;
+    let r0 = r.loadI8x16Unchecked(p);
+    let g0 = g.loadI8x16Unchecked(p);
+    let b0 = b.loadI8x16Unchecked(p);
+    let rv0 = r0.swizzle(tr0).bits().asI32x4();
+    let gv0 = g0.swizzle(tg0).bits().asI32x4();
+    let bv0 = b0.swizzle(tb0).bits().asI32x4();
+    dst.storeI8x16Unchecked(at, (rv0 | gv0 | bv0).bits().asI8x16());
+    p += 16;
+  }
+  while p < pixels {
+    let at = p * 3;
+    dst.storeU8Unchecked(at, r.loadU8Unchecked(p));
+    dst.storeU8Unchecked(at + 1, g.loadU8Unchecked(p));
+    dst.storeU8Unchecked(at + 2, b.loadU8Unchecked(p));
+    p += 1;
+  }
+}
+
+// Windows 0+1: six lets, two stores.
+fn armW01(mut dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32) -> unit {
+  let tr0 = I8x16.splat(16).withLane(0, 0).withLane(3, 1).withLane(6, 2).withLane(9, 3).withLane(12, 4).withLane(
+    15,
+    5,
+  );
+  let tg0 = I8x16.splat(16).withLane(1, 0).withLane(4, 1).withLane(7, 2).withLane(10, 3).withLane(
+    13,
+    4,
+  );
+  let tb0 = I8x16.splat(16).withLane(2, 0).withLane(5, 1).withLane(8, 2).withLane(11, 3).withLane(
+    14,
+    4,
+  );
+  let tr1 = I8x16.splat(16).withLane(2, 6).withLane(5, 7).withLane(8, 8).withLane(11, 9).withLane(
+    14,
+    10,
+  );
+  let tg1 = I8x16.splat(16).withLane(0, 5).withLane(3, 6).withLane(6, 7).withLane(9, 8).withLane(12, 9).withLane(
+    15,
+    10,
+  );
+  let tb1 = I8x16.splat(16).withLane(1, 5).withLane(4, 6).withLane(7, 7).withLane(10, 8).withLane(
+    13,
+    9,
+  );
+  let mut p = 0;
+  while p + 16 <= pixels {
+    let at = p * 3;
+    let r0 = r.loadI8x16Unchecked(p);
+    let g0 = g.loadI8x16Unchecked(p);
+    let b0 = b.loadI8x16Unchecked(p);
+    let rv0 = r0.swizzle(tr0).bits().asI32x4();
+    let gv0 = g0.swizzle(tg0).bits().asI32x4();
+    let bv0 = b0.swizzle(tb0).bits().asI32x4();
+    dst.storeI8x16Unchecked(at, (rv0 | gv0 | bv0).bits().asI8x16());
+    let rv1 = r0.swizzle(tr1).bits().asI32x4();
+    let gv1 = g0.swizzle(tg1).bits().asI32x4();
+    let bv1 = b0.swizzle(tb1).bits().asI32x4();
+    dst.storeI8x16Unchecked(at + 16, (rv1 | gv1 | bv1).bits().asI8x16());
+    p += 16;
+  }
+  while p < pixels {
+    let at = p * 3;
+    dst.storeU8Unchecked(at, r.loadU8Unchecked(p));
+    dst.storeU8Unchecked(at + 1, g.loadU8Unchecked(p));
+    dst.storeU8Unchecked(at + 2, b.loadU8Unchecked(p));
+    p += 1;
+  }
+}
+
+// All nine lets, three stores — the probe's armSwizzleLocal verbatim.
+fn armAll(mut dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32) -> unit {
+  let tr0 = I8x16.splat(16).withLane(0, 0).withLane(3, 1).withLane(6, 2).withLane(9, 3).withLane(12, 4).withLane(
+    15,
+    5,
+  );
+  let tg0 = I8x16.splat(16).withLane(1, 0).withLane(4, 1).withLane(7, 2).withLane(10, 3).withLane(
+    13,
+    4,
+  );
+  let tb0 = I8x16.splat(16).withLane(2, 0).withLane(5, 1).withLane(8, 2).withLane(11, 3).withLane(
+    14,
+    4,
+  );
+  let tr1 = I8x16.splat(16).withLane(2, 6).withLane(5, 7).withLane(8, 8).withLane(11, 9).withLane(
+    14,
+    10,
+  );
+  let tg1 = I8x16.splat(16).withLane(0, 5).withLane(3, 6).withLane(6, 7).withLane(9, 8).withLane(12, 9).withLane(
+    15,
+    10,
+  );
+  let tb1 = I8x16.splat(16).withLane(1, 5).withLane(4, 6).withLane(7, 7).withLane(10, 8).withLane(
+    13,
+    9,
+  );
+  let tr2 = I8x16.splat(16).withLane(1, 11).withLane(4, 12).withLane(7, 13).withLane(10, 14).withLane(
+    13,
+    15,
+  );
+  let tg2 = I8x16.splat(16).withLane(2, 11).withLane(5, 12).withLane(8, 13).withLane(11, 14).withLane(
+    14,
+    15,
+  );
+  let tb2 = I8x16.splat(16).withLane(0, 10).withLane(3, 11).withLane(6, 12).withLane(9, 13).withLane(12, 14).withLane(
+    15,
+    15,
+  );
+  let mut p = 0;
+  while p + 16 <= pixels {
+    let at = p * 3;
+    let r0 = r.loadI8x16Unchecked(p);
+    let g0 = g.loadI8x16Unchecked(p);
+    let b0 = b.loadI8x16Unchecked(p);
+    let rv0 = r0.swizzle(tr0).bits().asI32x4();
+    let gv0 = g0.swizzle(tg0).bits().asI32x4();
+    let bv0 = b0.swizzle(tb0).bits().asI32x4();
+    dst.storeI8x16Unchecked(at, (rv0 | gv0 | bv0).bits().asI8x16());
+    let rv1 = r0.swizzle(tr1).bits().asI32x4();
+    let gv1 = g0.swizzle(tg1).bits().asI32x4();
+    let bv1 = b0.swizzle(tb1).bits().asI32x4();
+    dst.storeI8x16Unchecked(at + 16, (rv1 | gv1 | bv1).bits().asI8x16());
+    let rv2 = r0.swizzle(tr2).bits().asI32x4();
+    let gv2 = g0.swizzle(tg2).bits().asI32x4();
+    let bv2 = b0.swizzle(tb2).bits().asI32x4();
+    dst.storeI8x16Unchecked(at + 32, (rv2 | gv2 | bv2).bits().asI8x16());
+    p += 16;
+  }
+  while p < pixels {
+    let at = p * 3;
+    dst.storeU8Unchecked(at, r.loadU8Unchecked(p));
+    dst.storeU8Unchecked(at + 1, g.loadU8Unchecked(p));
+    dst.storeU8Unchecked(at + 2, b.loadU8Unchecked(p));
+    p += 1;
+  }
+}
+
+fn show(mut dst: Bytes, label: string, from: i32) -> unit {
+  let mut s = label;
+  s += " [";
+  let mut i = from;
+  while i < from + 16 {
+    if i > from {
+      s += ",";
+    }
+    s += "${(dst[i] as i32) & 255}";
+    i += 1;
+  }
+  s += "]";
+  println(s);
+}
+
+fn main() -> i32 {
+  let pixels = 16;
+  let mut src: Bytes = Bytes.new(pixels * 3, 0byte);
+  fillSrc(src);
+  let mut r: Bytes = Bytes.new(pixels, 0byte);
+  let mut g: Bytes = Bytes.new(pixels, 0byte);
+  let mut b: Bytes = Bytes.new(pixels, 0byte);
+  let mut p = 0;
+  while p < pixels {
+    let at = p * 3;
+    r[p] = src[at];
+    g[p] = src[at + 1];
+    b[p] = src[at + 2];
+    p += 1;
+  }
+  let refd: Bytes = Bytes.new(pixels * 3 + 7, 9byte);
+  armScalar(refd, r, g, b, pixels);
+  let o0: Bytes = Bytes.new(pixels * 3 + 7, 9byte);
+  armW0(o0, r, g, b, pixels);
+  let o01: Bytes = Bytes.new(pixels * 3 + 7, 9byte);
+  armW01(o01, r, g, b, pixels);
+  let oa: Bytes = Bytes.new(pixels * 3 + 7, 9byte);
+  armAll(oa, r, g, b, pixels);
+  show(refd, "scalar w0 ", 0);
+  show(o0, "armW0  w0 ", 0);
+  show(o01, "armW01 w0 ", 0);
+  show(o01, "armW01 w1 ", 16);
+  show(oa, "armAll w0 ", 0);
+  show(oa, "armAll w1 ", 16);
+  show(oa, "armAll w2 ", 32);
+  show(refd, "scalar w1 ", 16);
+  show(refd, "scalar w2 ", 32);
+  0
+}

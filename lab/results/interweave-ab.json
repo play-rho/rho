@@ -1,0 +1,142 @@
+{
+  "schema": "interweave-ab/1",
+  "record": "the interweave lane's spelling-probe verdict and A/B for the bytes plane pair's interleave3 arm (the deinterleave cure's named follow-up: the same swizzle widening, probed for this direction before anything landed)",
+  "date": "2026-12-31",
+  "machine": "darwin 25.2.0 arm64 (Apple M4 Pro), 12-core, 24 GiB RAM; every reading's calibration ratios are named beside it — the takes' V8 legs read 1.02-1.043 (healthy, counted), the kept probe rounds 1.00-1.037 (the 1.8 burst bar never fired in a kept run; one diagnostic run rode sibling load to 1.69/1.68/1.91 and its readings still could not set a false min, min-of-rounds), no run rode a poisoned round's min",
+  "method": "probe first: a four-arm spelling probe (lab/interweave-probe — one rho program, every arm byte-identity-checked against the scalar walk at 14 sizes including 1/5/15/16/17/31/32/33/47/48/49/255/1000/4096 — whole groups, remainders, tails, the bulk shape — before anything is timed, the check buffers sharing the reference's 9-fill so a stray write past the walk shows, calibrated interleaved min-of-9-rounds rotated per round, 1200-rep passes at the census bulk shape n=4096, V8 in-process through std/clock via `rho run` and wasmtime through the WASI preview1 clock (the harness's clocked-driver spelling, lab/interweave-probe-wt/, `rho run --wasmtime`), warm-ups 4x2000 reps per arm past every tier-up threshold; linearity re-read at 4x the reps — every arm scaled 3.92-4.15x, V8 straight 3.94x swizzleStruct 3.96x shuffleZero 3.96x scalar 3.94x, wasmtime straight 3.94x swizzleStruct 3.92x shuffleZero 4.15x scalar 3.97x). then the landed row: the numerics harness's own filtered census take of the bytes rows, same command both sides (--records census --only kernels/bytes --skip-rust --skip-boundary), before on the pristine tree and after on the cured tree",
+  "beforeTree": "master 3abff8c55 (this lane's base; the deinterleave cure's zero-fill swizzle arm and the algtail cure's straight-line interleave3 arm already in)",
+  "afterTree": "lane-interweave (the struct-carried zero-fill swizzle interleave3 arm landed; the only other tree changes are the byteidentity fixture's lawful re-record for the graphics-linked arc-dial entries, the plane-pair pin sizes extended with the probe's bulk/odd sizes, and the census note)",
+  "probe": {
+    "arms": {
+      "straight": "the committed spelling verbatim — this direction's current arm IS the straight-line shuffle spelling (the algtail cure landed it: the three output windows' gathers and splices inline, nine i8x16.shuffle immediates per sixteen pixels, one basic block per group), so the probe's 'current' and 'straight' names ride one arm",
+      "swizzleStruct": "the zero-fill swizzle candidate mirrored from the deinterleave direction's law — per output window three gathers (an i8x16.swizzle index at or above sixteen answers zero) joined by `|` through the bitcast bridges, the nine index tables carried in a private struct built once per call; this is the shape that landed",
+      "shuffleZero": "the same zero-fill gather through the SHUFFLE vocabulary — each output window gathers from (plane, zero) with the byte offsets as instruction immediates over a hoisted zero vector; no tables, no struct, no call, no allocation, and immune by construction to the miscompile finding below",
+      "swizzleLocal": "DIAGNOSTIC, not landable — the deinterleave direction's exact spelling (the nine tables as inline local lets at the walk's top): MISCOMPILES for these tables, see the finding; its readings below carry identity bad=11 on both engines",
+      "swizzleCalls": "DIAGNOSTIC, not landable — the nine tables as per-table helper functions the walk calls once: the calls inline back into the loop function and the corruption re-fires (V8 run only; identity bad=11)",
+      "swizzleParam": "DIAGNOSTIC, clean — the struct built by the caller and passed in (the wrapper-builds library shape): identity clean everywhere, readings recorded as the shape family's second member; not landed because the wrapper stays thin by the shape law and the core-builds form reads within noise of it",
+      "scalar": "the checked scalar walk (every build's answers)"
+    },
+    "identity": "bad=0 at every size on BOTH engines (V8 and wasmtime) for straight, swizzleStruct and shuffleZero before any timing was read; the miscompiling swizzleLocal and swizzleCalls arms FAILED identity at every whole-group size (16, 17, 31, 32, 33, 47, 48, 49, 255, 1000, 4096 — bad=11 of 14; sizes below one whole group pass because the SIMD walk never executes) and their probe runs exited 1 — the identity gate caught both before any timing was trusted; the extras of every check buffer share the reference's fill so a stray write past the walk shows",
+    "miscompileFinding": {
+      "what": "the nine zero-fill gather tables spelled as inline local lets (or as per-table helper calls, which the inliner folds back into the walk) miscompute whenever the walk executes at least one whole sixteen-pixel group, identically on V8 and wasmtime — a compile-time miscompile, not an engine behavior",
+      "symptom": "in each of the three window-0 tables the entries whose VALUES are 2 and 3 read source lane zero: the window-0 red gather answers dst[6]=r[0],dst[9]=r[0] instead of r[2],r[3] (green lanes 7,10 and blue lanes 8,11 likewise), so the swizzle index vector's lanes 6,7,8,9,10,11 carry zero where the chains name 2,2,2,3,3,3",
+      "evidence": "disassembling the miscompiled function shows the withLane chain's lowering materializes the lane-VALUE i32 constants through locals: the constants 0, 1 and 4 carry their i32.const/local.set pairs, but the pairs for 2 and 3 are ABSENT while the local.get reads remain (tr0 reads locals 19 and 16 three times each across the three window-0 tables' chains — the constant CSE working — with no store to either local anywhere in the function; wasm zeroes unwritten locals, so the replace_lane calls write zero). Reproduction: lab/interweave-isolate/src/bisect.rho prints the wrong window-0 bytes on both engines; lab/interweave-isolate/src/main.rho prints the same table spelled once in a loop-free function answering exactly — the trigger needs the chains feeding swizzles inside a loop-containing function",
+      "cleanShapes": "the table-as-struct-field shape compiles exactly in every context probed (struct param, struct built per call); the deinterleave direction's landed inline-local spelling compiles exactly and stays; one chain alone in a loop-free function compiles exactly",
+      "ownership": "the compiler lane's to cure — this record carries the seed, the symptom and the disassembly evidence; the library lands the identity-clean struct-carried shape meanwhile, and the probe's identity-first order is what caught the corruption before any timing was read"
+    },
+    "minutesMsPerPass": {
+      "v8": {
+        "straight": 1.1031,
+        "swizzleStruct": 0.3988,
+        "shuffleZero": 1.1446,
+        "scalar": 9.1231
+      },
+      "wasmtime": {
+        "straight": 0.5038,
+        "swizzleStruct": 0.377,
+        "shuffleZero": 0.5576,
+        "scalar": 10.7389
+      },
+      "diagnosticArmsMiscompiling": {
+        "swizzleLocal": {
+          "v8": 0.2979,
+          "wasmtime": 0.2971,
+          "identity": "FAILED bad=11 on both engines"
+        },
+        "swizzleCalls": {
+          "v8": 0.3042,
+          "identity": "FAILED bad=11 (V8 run only)"
+        }
+      },
+      "diagnosticArmsClean": {
+        "swizzleParam": {
+          "v8": 0.3795,
+          "wasmtime": 0.3429,
+          "identity": "clean everywhere"
+        },
+        "swizzleBuild": {
+          "v8": 0.3945,
+          "wasmtime": 0.3753,
+          "identity": "clean everywhere"
+        }
+      },
+      "shape": "1200 reps of interleave3 over n=4096 pixels per pass (24 KiB read from the three planes, 48 KiB written per rep); swizzleStruct reads 0.332 us/rep on V8 and 0.314 on wasmtime",
+      "linearity": "reps=4800 take: V8 straight 4.283 (3.94x), swizzleStruct 1.569 (3.96x), shuffleZero 4.414 (3.96x), scalar 35.752 (3.94x); wasmtime straight 1.961 (3.94x), swizzleStruct 1.484 (3.92x), shuffleZero 2.177 (4.15x), scalar 41.861 (3.97x) — the readings are real work, no artifact"
+    },
+    "verdict": "the struct-carried swizzle beats the committed straight-line shuffle arm on BOTH engines (V8 0.332 vs 0.919 us/rep, 2.8x; wasmtime 0.314 vs 0.420, 1.3x) and it is the only identity-clean spelling both engines read fastest — the deinterleave probe's verdict mirrored: V8 reads the immediate shuffle vocabulary at over twice wasmtime's cost (shuffleZero reads 0.954 on V8 against the swizzle's 0.332, and 0.465 on wasmtime against 0.314, so the shuffle spelling wins nowhere), and the swizzle is the spelling both engines read fastest. The faster inline-local forms (0.248 us/rep on both engines) are the miscompiling ones — the struct carry is the measured price of compiling exactly, and it lands. Both engines now read the interleave direction under the deinterleave direction's own cured numbers' neighborhood (0.31-0.33 us/rep), where the direction read 1.15 us/rep on V8 before the cure"
+  },
+  "rows": {
+    "kernels/bytes.interleave3Into-byte": {
+      "verdict": "cured (the straight-line shuffle arm retired for the struct-carried zero-fill swizzle walk; parity holds; the memoryBound miss shrinks hard and keeps the algtail record's structural classification — the row moves 3x the copy's traffic, the honest ceiling is three copies' worth of bytes, and the after residuals read inside it)",
+      "diagnosis": "the algtail cure straight-lined this arm's shuffles but V8 reads the immediate shuffle vocabulary at over twice wasmtime's cost (0.919 us/rep here vs wasmtime's 0.420) — the same shape the deinterleave probe measured as its branchful arm's cure-but-not-keeper. The zero-fill swizzle walk over the nine gather tables answers in nine swizzles and six ors per sixteen pixels with no branch and no call in the loop; the tables ride a private struct built once per call because the inline-local and helper-call spellings of these tables miscompile (the probe's finding, above) — the deinterleave direction's own spelling, mirrored, lands only in the struct-carried form here. The per-call struct build allocates (the builder is a separate function; the bare core allocates nothing, the allocation pin stays green) and still reads 2.8x/1.3x under the shuffle arm it replaced",
+      "pinnedTests": "tests/kernels/bytes.test.rho (the plane pair rides pixels 0, 1, 5, 15, 16, 17, 31, 32, 33, 47, 48, 49, 100, 255 — extended this lane with 1000 and 4096, the probe's identity set's bulk and odd members — against naive byte references, plus the round trip and the refusals-by-variant); tools/kernels-tests.test.mjs's identical-results sweep (the plane pair rides n/3 for sizes 0, 1, 3, 7, 37, 4095, 4096 under the default build AND features: [], byte-identical — the landed struct spelling compiles exactly there too), the tier law, the perf-class manifest and the zero-allocation core law (44 checks green); tools/kernelsbytes.test.mjs's both-builds agreement and tier law (3 checks green); tools/byteidentity-fixture.json re-recorded for the graphics-linked arc-dial entries the library cure lawfully moves (the reducetail precedent; exactly the four arc-dial hashes moved)",
+      "aliasingLaw": "no new aliasing surface: the SIMD arm's unchecked doors still touch exactly the ranges the wrapper proves (each plane p..p+16 with p+16<=pixels, dst 3p..3p+48), and the pair's caller obligation stands as documented — deinterleave3Into/interleave3Into take THIRD buffers, never the source or a window of it (rho has no identity test, so the header states the obligation rather than branching for it); the suite pins the third-buffer flow and the nothing-written-on-error law",
+      "before": {
+        "v8": {
+          "kernels": 0.4605,
+          "scalar": 0.7325,
+          "plain": 2.9657,
+          "js": 1.2562,
+          "parity": 0.5831,
+          "memoryBound": 4.2917
+        },
+        "wasmtime": {
+          "kernels": 7.737,
+          "scalar": 28.816,
+          "memoryBound": 2.4539
+        },
+        "censusRow": "lab/results/interweave-before/numerics-census.json (ck=1566720, reps 400 V8 / 16000 wasmtime, all rounds healthy)"
+      },
+      "after": {
+        "v8": {
+          "kernels": 0.2734,
+          "scalar": 0.7311,
+          "plain": 2.9472,
+          "js": 1.2564,
+          "parity": 0.5819,
+          "memoryBound": 2.452
+        },
+        "wasmtime": {
+          "kernels": 6.498,
+          "scalar": 27.379,
+          "memoryBound": 2.1277
+        },
+        "censusRow": "lab/results/interweave-after/numerics-census.json (ck=1566720 — byte-identical to the before take's checksum across every arm, build and engine; all rounds healthy)"
+      },
+      "floors": {
+        "parity": "HOLDS on both engines (census parity floor v8 0.5819 against the 1.1 bar; the SIMD arm now reads 1.68x under its own before reading and the scalar twin's ratio is unchanged — the cure moved the accelerated arm, not the twin)",
+        "memoryBound": "MISS, structurally classified (the algtail record owns the classification; the census note carries it): v8 2.452 / wasmtime 2.1277 against the 1.5 bar, down from 4.2917 / 2.4539 — both readings now sit INSIDE the row's honest ~3.0 ceiling (the row moves three copies' traffic: 3n read + 3n write against the copy baseline's n+n), so the residual over the copy's per-byte rate is no longer splice overhead, it is the three-source gather's own cost; widening the memoryBound floor's method for the 3n-output rows stays the lead's harness-law change, not this lane's"
+      }
+    },
+    "kernels/bytes.deinterleave3Into-byte": {
+      "verdict": "collateral hold (untouched by the cure; re-read to prove the same-file twin did not move)",
+      "before": {
+        "v8": {
+          "kernels": 0.1579,
+          "scalar": 0.7109
+        },
+        "wasmtime": {
+          "kernels": 4.515,
+          "scalar": 29.366
+        }
+      },
+      "after": {
+        "v8": {
+          "kernels": 0.1587,
+          "scalar": 0.7135
+        },
+        "wasmtime": {
+          "kernels": 4.486,
+          "scalar": 27.406
+        }
+      },
+      "note": "the pair now reads symmetric (v8 0.159/0.273, wasmtime 4.49/6.50 — the deinterleave direction stays the faster walk; its source is one interleaved stream against the interleave's three separate plane buffers, and the interleave direction now reads the swizzle neighborhood too instead of twice it)"
+    }
+  },
+  "takes": {
+    "before": "lab/results/interweave-before/numerics-census.json",
+    "after": "lab/results/interweave-after/numerics-census.json",
+    "command": "python3 tools/memwatch.py run --process-mib 8192 --tree-mib 12288 --timeout 3600 -- node lab/numerics/numerics-run.mjs --records census --only kernels/bytes --out-dir <dir> --skip-rust --skip-boundary",
+    "probeSource": "lab/interweave-probe/ (V8, std/clock) and lab/interweave-probe-wt/ (wasmtime, the WASI clock seam) — one spelling set, byte-identity checked at 14 sizes on both engines before timing; lab/interweave-probe-linearity/ the 4x-reps linearity leg; lab/interweave-isolate/ the miscompile finding's two-file reproduction"
+  }
+}

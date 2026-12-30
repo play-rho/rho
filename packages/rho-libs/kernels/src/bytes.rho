@@ -347,16 +347,32 @@ fn addCore(mut cur: Bytes, prev: Bytes, n: i32) -> unit {
 
 // ------------------------------------------------- the plane pair ------
 
-// The deinterleave's lane shape, stated once for the pair: one step moves
-// SIXTEEN PIXELS — forty-eight interleaved bytes ride three `I8x16`
-// windows in, and each plane answers one `I8x16` store out. A plane's
-// bytes live at every third source byte, so they span all three windows:
-// each channel gathers from each window with a zero-fill swizzle (an
-// `i8x16.swizzle` index at or above sixteen answers zero, so the table's
-// unnamed lanes carry nothing) and the three gathers combine with `|` —
-// the supports are disjoint and the zero lanes never carry a bit, so the
-// or is the exact splice. Nine swizzles and six ors move forty-eight
-// bytes; the scalar twin moves them one at a time.
+// The plane pair's lane shape, stated once for both directions: one step
+// moves SIXTEEN PIXELS — three `I8x16` windows ride in and three `I8x16`
+// windows ride out, forty-eight bytes either way. A plane's bytes live at
+// every third byte of the row (the deinterleave direction) and an output
+// window's bytes live at every third byte across the three planes (the
+// interleave direction), so each window gathers from each of the three
+// source windows with a zero-fill swizzle (an `i8x16.swizzle` index at or
+// above sixteen answers zero, so the table's unnamed lanes carry
+// nothing) and the three gathers combine with `|` — the supports are
+// disjoint and the zero lanes never carry a bit, so the or is the exact
+// splice. Nine swizzles and six ors move forty-eight bytes; the scalar
+// twin moves them one at a time.
+//
+// THE TABLES' SHAPE. The deinterleave direction spells its nine gather
+// tables as inline local lets and compiles exactly. The interleave
+// direction deliberately carries the same-shaped tables in a private
+// struct built once per call: the inline-local (and helper-call) spellings
+// of THESE tables miscompile in loop context on both engines — the
+// withLane chain's materialized i32 constants for swizzle indices two and
+// three lose their stores, and the swizzle gathers read lane zero instead
+// (lab/interweave-isolate reproduces in two files; the spelling probe's
+// identity gate caught it before any timing, the finding rides
+// lab/results/interweave-ab.json for the compiler lane). The
+// table-as-field shape answers exactly at every probe size, so it is the
+// landed form; the builder is a separate function and carries the
+// struct's allocation — the bare core itself allocates nothing.
 
 /// Split an interleaved RGB row into its three planes: `r[i] = src[3i]`,
 /// `g[i] = src[3i + 1]`, `b[i] = src[3i + 2]` for every pixel `i` below
@@ -541,10 +557,11 @@ fn deinterleave3Core(mut r: Bytes, mut g: Bytes, mut b: Bytes, src: Bytes, pixel
 /// # Performance
 ///
 /// - **Accelerated** — the deinterleave's walk inverted: sixteen pixels
-///   at a step (three plane loads, the same six-shuffles-and-three-ors
-///   splice law, three interleaved stores; the scalar loop for the last
-///   `pixels % 16`); a `features = []` build answers with the scalar
-///   loop alone. The bytes answered are identical under every build.
+///   at a step (three plane loads, nine zero-fill swizzles and six ors,
+///   three interleaved stores — the pair's lane-shape comment; the scalar
+///   loop for the last `pixels % 16`); a `features = []` build answers
+///   with the scalar loop alone. The bytes answered are identical under
+///   every build.
 ///
 /// # Params
 ///
@@ -598,40 +615,121 @@ pub fn interleave3Into(
 // The two arms behind `interleave3Into`. The window reads touch
 // `p .. p + 16` of each plane and the stores write `3p .. 3p + 48` of
 // `dst`, with `p + 16 <= pixels` — the wrapper checked every length the
-// walk touches, so the unchecked accesses are provably in bounds. The
-// default build spells the three windows straight-line (the gathers and
-// splices inline, no per-window branch or call): the same nine shuffles
-// per sixteen pixels, the same bytes, one basic block per group.
+// walk touches, so the unchecked accesses are provably in bounds.
+//
+// The default build spells the three windows through the zero-fill
+// swizzle vocabulary over the nine tables of `InterleaveTables`, built
+// once per call above the walk: per window three zero-fill gathers
+// joined by `|` through the bitcast bridges, one basic block per
+// sixteen-pixel group, no branch and no call inside the loop. The
+// spelling probe (lab/results/interweave-ab.json) reads this form 0.33
+// us per rep on V8 and 0.32 on wasmtime against the straight-line
+// shuffle arm it replaced at 0.91/0.42 — V8 reads the immediate shuffle
+// vocabulary at over twice wasmtime's cost and the swizzle is the
+// spelling both engines read fastest, the deinterleave probe's own
+// verdict mirrored. The tables deliberately ride a struct: the
+// inline-local and helper-call spellings miscompile for these tables in
+// loop context (the pair's lane-shape comment; the probe's identity gate
+// caught both before any timing). The build's own per-call allocation
+// rides `buildInterleaveTables` — the bare core allocates nothing.
+#[cfg(simd)]
+struct InterleaveTables {
+  r0: I8x16,
+  g0: I8x16,
+  b0: I8x16,
+  r1: I8x16,
+  g1: I8x16,
+  b1: I8x16,
+  r2: I8x16,
+  g2: I8x16,
+  b2: I8x16,
+}
+
+// The nine zero-fill gather tables: output window 0 holds bytes 0..15
+// (pixels 0..4 whole plus pixel 5's red), window 1 holds bytes 16..31
+// (pixel 5's green and blue, pixels 6..10 through pixel 10's green),
+// window 2 holds bytes 32..47 (pixel 10's blue, pixels 11..15 whole). A
+// field's named (lane, source) pairs gather the plane window's bytes at
+// the output lanes their byte offsets name; every lane a chain never
+// names stays at sixteen (out of range, the zero-fill).
+#[cfg(simd)]
+fn buildInterleaveTables() -> InterleaveTables {
+  // Window 0 red: out lanes 0,3,6,9,12,15 <- r lanes 0..5.
+  let r0 = I8x16.splat(16).withLane(0, 0).withLane(3, 1).withLane(6, 2).withLane(9, 3).withLane(12, 4).withLane(
+    15,
+    5,
+  );
+  // Window 0 green: out lanes 1,4,7,10,13 <- g lanes 0..4.
+  let g0 = I8x16.splat(16).withLane(1, 0).withLane(4, 1).withLane(7, 2).withLane(10, 3).withLane(
+    13,
+    4,
+  );
+  // Window 0 blue: out lanes 2,5,8,11,14 <- b lanes 0..4.
+  let b0 = I8x16.splat(16).withLane(2, 0).withLane(5, 1).withLane(8, 2).withLane(11, 3).withLane(
+    14,
+    4,
+  );
+  // Window 1 red: out lanes 2,5,8,11,14 <- r lanes 6..10.
+  let r1 = I8x16.splat(16).withLane(2, 6).withLane(5, 7).withLane(8, 8).withLane(11, 9).withLane(
+    14,
+    10,
+  );
+  // Window 1 green: out lanes 0,3,6,9,12,15 <- g lanes 5..10.
+  let g1 = I8x16.splat(16).withLane(0, 5).withLane(3, 6).withLane(6, 7).withLane(9, 8).withLane(12, 9).withLane(
+    15,
+    10,
+  );
+  // Window 1 blue: out lanes 1,4,7,10,13 <- b lanes 5..9.
+  let b1 = I8x16.splat(16).withLane(1, 5).withLane(4, 6).withLane(7, 7).withLane(10, 8).withLane(
+    13,
+    9,
+  );
+  // Window 2 red: out lanes 1,4,7,10,13 <- r lanes 11..15.
+  let r2 = I8x16.splat(16).withLane(1, 11).withLane(4, 12).withLane(7, 13).withLane(10, 14).withLane(
+    13,
+    15,
+  );
+  // Window 2 green: out lanes 2,5,8,11,14 <- g lanes 11..15.
+  let g2 = I8x16.splat(16).withLane(2, 11).withLane(5, 12).withLane(8, 13).withLane(11, 14).withLane(
+    14,
+    15,
+  );
+  // Window 2 blue: out lanes 0,3,6,9,12,15 <- b lanes 10..15.
+  let b2 = I8x16.splat(16).withLane(0, 10).withLane(3, 11).withLane(6, 12).withLane(9, 13).withLane(12, 14).withLane(
+    15,
+    15,
+  );
+  InterleaveTables { r0: r0, g0: g0, b0: b0, r1: r1, g1: g1, b1: b1, r2: r2, g2: g2, b2: b2 }
+}
+
 #[cfg(simd)]
 fn interleave3Core(mut dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32) -> unit {
+  let t = buildInterleaveTables();
   let mut p = 0;
   while p + 16 <= pixels {
     let at = p * 3;
     let r0 = r.loadI8x16Unchecked(p);
     let g0 = g.loadI8x16Unchecked(p);
     let b0 = b.loadI8x16Unchecked(p);
-    // Window 0: bytes 0..15 — pixels 0..4 whole plus pixel 5's red.
-    let a0 = r0.shuffle(g0, 0, 16, 0, 1, 17, 0, 2, 18, 0, 3, 19, 0, 4, 20, 0, 5);
-    let d0 = b0.shuffle(r0, 0, 0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 0);
-    dst.storeI8x16Unchecked(
-      at,
-      a0.shuffle(d0, 0, 1, 18, 3, 4, 21, 6, 7, 24, 9, 10, 27, 12, 13, 30, 15),
-    );
-    // Window 1: bytes 16..31 — pixel 5's green and blue, pixels 6..10
-    // through pixel 10's green.
-    let a1 = r0.shuffle(g0, 21, 0, 6, 22, 0, 7, 23, 0, 8, 24, 0, 9, 25, 0, 10, 26);
-    let d1 = b0.shuffle(r0, 0, 5, 0, 0, 6, 0, 0, 7, 0, 0, 8, 0, 0, 9, 0, 0);
-    dst.storeI8x16Unchecked(
-      at + 16,
-      a1.shuffle(d1, 0, 17, 2, 3, 20, 5, 6, 23, 8, 9, 26, 11, 12, 29, 14, 15),
-    );
-    // Window 2: bytes 32..47 — pixel 10's blue, pixels 11..15 whole.
-    let a2 = g0.shuffle(b0, 26, 0, 11, 27, 0, 12, 28, 0, 13, 29, 0, 14, 30, 0, 15, 31);
-    let d2 = b0.shuffle(r0, 0, 27, 0, 0, 28, 0, 0, 29, 0, 0, 30, 0, 0, 31, 0, 0);
-    dst.storeI8x16Unchecked(
-      at + 32,
-      a2.shuffle(d2, 0, 17, 2, 3, 20, 5, 6, 23, 8, 9, 26, 11, 12, 29, 14, 15),
-    );
+    // Window 0: bytes 0..15 — red lanes 0,3,6,9,12,15 gather r 0..5;
+    // green 1,4,7,10,13 gather g 0..4; blue 2,5,8,11,14 gather b 0..4.
+    let rv0 = r0.swizzle(t.r0).bits().asI32x4();
+    let gv0 = g0.swizzle(t.g0).bits().asI32x4();
+    let bv0 = b0.swizzle(t.b0).bits().asI32x4();
+    dst.storeI8x16Unchecked(at, (rv0 | gv0 | bv0).bits().asI8x16());
+    // Window 1: bytes 16..31 — red lanes 2,5,8,11,14 gather r 6..10;
+    // green 0,3,6,9,12,15 gather g 5..10; blue 1,4,7,10,13 gather b 5..9.
+    let rv1 = r0.swizzle(t.r1).bits().asI32x4();
+    let gv1 = g0.swizzle(t.g1).bits().asI32x4();
+    let bv1 = b0.swizzle(t.b1).bits().asI32x4();
+    dst.storeI8x16Unchecked(at + 16, (rv1 | gv1 | bv1).bits().asI8x16());
+    // Window 2: bytes 32..47 — red lanes 1,4,7,10,13 gather r 11..15;
+    // green 2,5,8,11,14 gather g 11..15; blue 0,3,6,9,12,15 gather b
+    // 10..15.
+    let rv2 = r0.swizzle(t.r2).bits().asI32x4();
+    let gv2 = g0.swizzle(t.g2).bits().asI32x4();
+    let bv2 = b0.swizzle(t.b2).bits().asI32x4();
+    dst.storeI8x16Unchecked(at + 32, (rv2 | gv2 | bv2).bits().asI8x16());
     p += 16;
   }
   while p < pixels {

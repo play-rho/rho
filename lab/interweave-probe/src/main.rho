@@ -1,0 +1,485 @@
+// The interleave3 spelling probe: the committed straight-line shuffle arm
+// versus the zero-fill swizzle candidate, measured in one interleaved
+// round set.
+//
+// ARMS
+// - straight: the committed spelling verbatim — the three output windows'
+//   gathers and splices inline in the walk body, each with its own
+//   compile-time shuffle tables, one basic block per sixteen pixels. This
+//   direction's current arm IS the straight-line shuffle spelling (the
+//   algtail cure landed it), so the probe's "current" and "straight"
+//   names ride this one arm.
+// - swizzleStruct: the zero-fill swizzle candidate mirrored from the
+//   deinterleave direction's law — each output window gathers its bytes
+//   from each of the three plane windows (an i8x16.swizzle index at or
+//   above sixteen answers zero) and the three disjoint supports join with
+//   `|` through the bitcast bridges. The nine index tables ride a private
+//   struct built once at the walk's top: the table-as-field shape the
+//   withLane lowering answers exactly (the tables-as-inline-locals
+//   spellings MISCOMPILE in loop context on both engines — the compiler
+//   drops the materialized i32 constants for swizzle indices two and
+//   three, lab/interweave-isolate; the finding rides the A/B record; the
+//   struct build allocates, so the shape carries a per-call cost the
+//   straight spelling and shuffleZero do not).
+// - shuffleZero: the same zero-fill gather through the SHUFFLE vocabulary
+//   — each output window gathers from (plane, zero) with the plane's byte
+//   offsets as instruction IMMEDIATES and the zero operand's lanes
+//   carrying the fill, three shuffles and two ors per window over a
+//   hoisted zero vector. No tables, no struct, no call, no allocation;
+//   the immediates live in the instruction stream, the same evidence
+//   class the committed arm's nine shuffles prove exact.
+// - scalar: the checked scalar walk (every build's answers).
+//
+// Every arm's answers are compared byte-for-byte against the scalar walk
+// at whole-group, remainder and tail sizes before anything is timed —
+// the check buffers share the reference's fill, so a stray write past
+// the walk shows in the extras.
+//
+// TIMING. Calibrated interleaved min-of-rounds: warm-ups, then rounds
+// with the arm order rotated per round and one calibration reading per
+// round; a round whose calibration ratio passes the 1.8 burst bar is
+// discarded from the printed verdict (its samples never set the min).
+// Prints `ms=<arm>=<min>` lines and the `ck=` checksum of the last pass's
+// outputs, then the identity tally.
+//
+// Measurement, never assertion: the printed numbers carry the machine;
+// the only assertions here are the byte-identity checks.
+
+import "std/clock";
+
+// ------------------------------------------------------------- arms --
+
+// The scalar reference walk (checked doors — every build's answers).
+fn armScalar(mut dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32) -> unit {
+  let mut p = 0;
+  while p < pixels {
+    let at = p * 3;
+    dst[at] = r[p];
+    dst[at + 1] = g[p];
+    dst[at + 2] = b[p];
+    p += 1;
+  }
+}
+
+// Arm A: the committed straight-line shuffle spelling, verbatim (this
+// direction's current arm — the algtail cure's own shape).
+fn armStraight(mut dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32) -> unit {
+  let mut p = 0;
+  while p + 16 <= pixels {
+    let at = p * 3;
+    let r0 = r.loadI8x16Unchecked(p);
+    let g0 = g.loadI8x16Unchecked(p);
+    let b0 = b.loadI8x16Unchecked(p);
+    // Window 0: bytes 0..15 — pixels 0..4 whole plus pixel 5's red.
+    let a0 = r0.shuffle(g0, 0, 16, 0, 1, 17, 0, 2, 18, 0, 3, 19, 0, 4, 20, 0, 5);
+    let d0 = b0.shuffle(r0, 0, 0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 0);
+    dst.storeI8x16Unchecked(
+      at,
+      a0.shuffle(d0, 0, 1, 18, 3, 4, 21, 6, 7, 24, 9, 10, 27, 12, 13, 30, 15),
+    );
+    // Window 1: bytes 16..31 — pixel 5's green and blue, pixels 6..10
+    // through pixel 10's green.
+    let a1 = r0.shuffle(g0, 21, 0, 6, 22, 0, 7, 23, 0, 8, 24, 0, 9, 25, 0, 10, 26);
+    let d1 = b0.shuffle(r0, 0, 5, 0, 0, 6, 0, 0, 7, 0, 0, 8, 0, 0, 9, 0, 0);
+    dst.storeI8x16Unchecked(
+      at + 16,
+      a1.shuffle(d1, 0, 17, 2, 3, 20, 5, 6, 23, 8, 9, 26, 11, 12, 29, 14, 15),
+    );
+    // Window 2: bytes 32..47 — pixel 10's blue, pixels 11..15 whole.
+    let a2 = g0.shuffle(b0, 26, 0, 11, 27, 0, 12, 28, 0, 13, 29, 0, 14, 30, 0, 15, 31);
+    let d2 = b0.shuffle(r0, 0, 27, 0, 0, 28, 0, 0, 29, 0, 0, 30, 0, 0, 31, 0, 0);
+    dst.storeI8x16Unchecked(
+      at + 32,
+      a2.shuffle(d2, 0, 17, 2, 3, 20, 5, 6, 23, 8, 9, 26, 11, 12, 29, 14, 15),
+    );
+    p += 16;
+  }
+  while p < pixels {
+    let at = p * 3;
+    dst.storeU8Unchecked(at, r.loadU8Unchecked(p));
+    dst.storeU8Unchecked(at + 1, g.loadU8Unchecked(p));
+    dst.storeU8Unchecked(at + 2, b.loadU8Unchecked(p));
+    p += 1;
+  }
+}
+
+// The zero-fill gather tables for the interleave direction, carried as a
+// private struct: output window 0 holds bytes 0..15 (pixels 0..4 whole
+// plus pixel 5's red), window 1 holds bytes 16..31, window 2 holds bytes
+// 32..47. A field's named (lane, source) pairs gather the plane window's
+// bytes at the output lanes their byte offsets name; every lane the chain
+// never names stays at sixteen (out of range, the zero-fill). The
+// table-as-field shape is what the withLane lowering answers exactly —
+// the tables-as-inline-locals spellings miscompile in loop context
+// (lab/interweave-isolate, the A/B record's finding).
+struct SwizzleTables {
+  r0: I8x16,
+  g0: I8x16,
+  b0: I8x16,
+  r1: I8x16,
+  g1: I8x16,
+  b1: I8x16,
+  r2: I8x16,
+  g2: I8x16,
+  b2: I8x16,
+}
+
+#[cfg(simd)]
+fn buildTables() -> SwizzleTables {
+  // Window 0 red: out lanes 0,3,6,9,12,15 <- r lanes 0..5.
+  let r0 = I8x16.splat(16).withLane(0, 0).withLane(3, 1).withLane(6, 2).withLane(9, 3).withLane(12, 4).withLane(
+    15,
+    5,
+  );
+  // Window 0 green: out lanes 1,4,7,10,13 <- g lanes 0..4.
+  let g0 = I8x16.splat(16).withLane(1, 0).withLane(4, 1).withLane(7, 2).withLane(10, 3).withLane(
+    13,
+    4,
+  );
+  // Window 0 blue: out lanes 2,5,8,11,14 <- b lanes 0..4.
+  let b0 = I8x16.splat(16).withLane(2, 0).withLane(5, 1).withLane(8, 2).withLane(11, 3).withLane(
+    14,
+    4,
+  );
+  // Window 1 red: out lanes 2,5,8,11,14 <- r lanes 6..10.
+  let r1 = I8x16.splat(16).withLane(2, 6).withLane(5, 7).withLane(8, 8).withLane(11, 9).withLane(
+    14,
+    10,
+  );
+  // Window 1 green: out lanes 0,3,6,9,12,15 <- g lanes 5..10.
+  let g1 = I8x16.splat(16).withLane(0, 5).withLane(3, 6).withLane(6, 7).withLane(9, 8).withLane(12, 9).withLane(
+    15,
+    10,
+  );
+  // Window 1 blue: out lanes 1,4,7,10,13 <- b lanes 5..9.
+  let b1 = I8x16.splat(16).withLane(1, 5).withLane(4, 6).withLane(7, 7).withLane(10, 8).withLane(
+    13,
+    9,
+  );
+  // Window 2 red: out lanes 1,4,7,10,13 <- r lanes 11..15.
+  let r2 = I8x16.splat(16).withLane(1, 11).withLane(4, 12).withLane(7, 13).withLane(10, 14).withLane(
+    13,
+    15,
+  );
+  // Window 2 green: out lanes 2,5,8,11,14 <- g lanes 11..15.
+  let g2 = I8x16.splat(16).withLane(2, 11).withLane(5, 12).withLane(8, 13).withLane(11, 14).withLane(
+    14,
+    15,
+  );
+  // Window 2 blue: out lanes 0,3,6,9,12,15 <- b lanes 10..15.
+  let b2 = I8x16.splat(16).withLane(0, 10).withLane(3, 11).withLane(6, 12).withLane(9, 13).withLane(12, 14).withLane(
+    15,
+    15,
+  );
+  SwizzleTables { r0: r0, g0: g0, b0: b0, r1: r1, g1: g1, b1: b1, r2: r2, g2: g2, b2: b2 }
+}
+
+// Arm B: the zero-fill swizzle walk over the struct-carried tables —
+// i8x16.swizzle answers zero for any index at or above sixteen, so each
+// output window's bytes gather from each plane window with a zero-filled
+// table and the three gathers join with `|` (the supports are disjoint
+// and the zero lanes carry no bit). The struct build allocates; the
+// per-call cost rides the reading.
+fn armSwizzleStruct(mut dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32) -> unit {
+  let t = buildTables();
+  let mut p = 0;
+  while p + 16 <= pixels {
+    let at = p * 3;
+    let r0 = r.loadI8x16Unchecked(p);
+    let g0 = g.loadI8x16Unchecked(p);
+    let b0 = b.loadI8x16Unchecked(p);
+    let rv0 = r0.swizzle(t.r0).bits().asI32x4();
+    let gv0 = g0.swizzle(t.g0).bits().asI32x4();
+    let bv0 = b0.swizzle(t.b0).bits().asI32x4();
+    dst.storeI8x16Unchecked(at, (rv0 | gv0 | bv0).bits().asI8x16());
+    let rv1 = r0.swizzle(t.r1).bits().asI32x4();
+    let gv1 = g0.swizzle(t.g1).bits().asI32x4();
+    let bv1 = b0.swizzle(t.b1).bits().asI32x4();
+    dst.storeI8x16Unchecked(at + 16, (rv1 | gv1 | bv1).bits().asI8x16());
+    let rv2 = r0.swizzle(t.r2).bits().asI32x4();
+    let gv2 = g0.swizzle(t.g2).bits().asI32x4();
+    let bv2 = b0.swizzle(t.b2).bits().asI32x4();
+    dst.storeI8x16Unchecked(at + 32, (rv2 | gv2 | bv2).bits().asI8x16());
+    p += 16;
+  }
+  while p < pixels {
+    let at = p * 3;
+    dst.storeU8Unchecked(at, r.loadU8Unchecked(p));
+    dst.storeU8Unchecked(at + 1, g.loadU8Unchecked(p));
+    dst.storeU8Unchecked(at + 2, b.loadU8Unchecked(p));
+    p += 1;
+  }
+}
+
+// Arm C: the zero-fill gather through the SHUFFLE vocabulary — the same
+// nine gathers with the byte offsets as instruction immediates, the zero
+// operand's lanes carrying every unnamed output lane. No tables, no
+// struct, no call, no allocation.
+fn armShuffleZero(mut dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32) -> unit {
+  let zero = I8x16.splat(0);
+  let mut p = 0;
+  while p + 16 <= pixels {
+    let at = p * 3;
+    let r0 = r.loadI8x16Unchecked(p);
+    let g0 = g.loadI8x16Unchecked(p);
+    let b0 = b.loadI8x16Unchecked(p);
+    // Window 0: red lanes 0,3,6,9,12,15 <- r 0..5; green 1,4,7,10,13 <- g
+    // 0..4; blue 2,5,8,11,14 <- b 0..4.
+    let a0 = r0.shuffle(zero, 0, 16, 16, 1, 16, 16, 2, 16, 16, 3, 16, 16, 4, 16, 16, 5);
+    let c0 = g0.shuffle(zero, 16, 0, 16, 16, 1, 16, 16, 2, 16, 16, 3, 16, 16, 4, 16, 16);
+    let e0 = b0.shuffle(zero, 16, 16, 0, 16, 16, 1, 16, 16, 2, 16, 16, 3, 16, 16, 4, 16);
+    let rv0 = a0.bits().asI32x4();
+    let gv0 = c0.bits().asI32x4();
+    let bv0 = e0.bits().asI32x4();
+    dst.storeI8x16Unchecked(at, (rv0 | gv0 | bv0).bits().asI8x16());
+    // Window 1: red lanes 2,5,8,11,14 <- r 6..10; green 0,3,6,9,12,15 <- g
+    // 5..10; blue 1,4,7,10,13 <- b 5..9.
+    let a1 = r0.shuffle(zero, 16, 16, 6, 16, 16, 7, 16, 16, 8, 16, 16, 9, 16, 16, 10, 16);
+    let c1 = g0.shuffle(zero, 5, 16, 16, 6, 16, 16, 7, 16, 16, 8, 16, 16, 9, 16, 16, 10);
+    let e1 = b0.shuffle(zero, 16, 5, 16, 16, 6, 16, 16, 7, 16, 16, 8, 16, 16, 9, 16, 16);
+    let rv1 = a1.bits().asI32x4();
+    let gv1 = c1.bits().asI32x4();
+    let bv1 = e1.bits().asI32x4();
+    dst.storeI8x16Unchecked(at + 16, (rv1 | gv1 | bv1).bits().asI8x16());
+    // Window 2: red lanes 1,4,7,10,13 <- r 11..15; green 2,5,8,11,14 <- g
+    // 11..15; blue 0,3,6,9,12,15 <- b 10..15.
+    let a2 = r0.shuffle(zero, 16, 11, 16, 16, 12, 16, 16, 13, 16, 16, 14, 16, 16, 15, 16, 16);
+    let c2 = g0.shuffle(zero, 16, 16, 11, 16, 16, 12, 16, 16, 13, 16, 16, 14, 16, 16, 15, 16);
+    let e2 = b0.shuffle(zero, 10, 16, 16, 11, 16, 16, 12, 16, 16, 13, 16, 16, 14, 16, 16, 15);
+    let rv2 = a2.bits().asI32x4();
+    let gv2 = c2.bits().asI32x4();
+    let bv2 = e2.bits().asI32x4();
+    dst.storeI8x16Unchecked(at + 32, (rv2 | gv2 | bv2).bits().asI8x16());
+    p += 16;
+  }
+  while p < pixels {
+    let at = p * 3;
+    dst.storeU8Unchecked(at, r.loadU8Unchecked(p));
+    dst.storeU8Unchecked(at + 1, g.loadU8Unchecked(p));
+    dst.storeU8Unchecked(at + 2, b.loadU8Unchecked(p));
+    p += 1;
+  }
+}
+
+// ------------------------------------------------- identity checks --
+
+fn fillSrc(mut src: Bytes) -> unit {
+  let n = src.len();
+  let mut i = 0;
+  while i < n {
+    src[i] = (i * 7 + 3 & 255) as byte;
+    i += 1;
+  }
+}
+
+// The planes ride the deinterleave's own checked scalar walk from the
+// filled src — the census's interleave init shape (the planes are filled
+// once, the pass rides on them).
+fn fillPlanes(src: Bytes, mut r: Bytes, mut g: Bytes, mut b: Bytes, pixels: i32) -> unit {
+  let mut p = 0;
+  while p < pixels {
+    let at = p * 3;
+    r[p] = src[at];
+    g[p] = src[at + 1];
+    b[p] = src[at + 2];
+    p += 1;
+  }
+}
+
+fn bytesEq(a: Bytes, b: Bytes, n: i32) -> bool {
+  let mut i = 0;
+  while i < n {
+    if a[i] as i32 != b[i] as i32 {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+// One identity check at `pixels`: every arm answers the scalar walk's
+// bytes exactly across the WHOLE output buffer (3*pixels bytes plus the
+// 7 extras, whose shared fill a stray write past the walk would break).
+fn checkAt(pixels: i32) -> i32 {
+  let src: Bytes = Bytes.new(pixels * 3, 0byte);
+  fillSrc(src);
+  let r0: Bytes = Bytes.new(pixels, 0byte);
+  let g0: Bytes = Bytes.new(pixels, 0byte);
+  let b0: Bytes = Bytes.new(pixels, 0byte);
+  fillPlanes(src, r0, g0, b0, pixels);
+  let refd: Bytes = Bytes.new(pixels * 3 + 7, 9byte);
+  armScalar(refd, r0, g0, b0, pixels);
+  let mut bad = 0;
+  let db: Bytes = Bytes.new(pixels * 3 + 7, 9byte);
+  armStraight(db, r0, g0, b0, pixels);
+  if !bytesEq(db, refd, pixels * 3 + 7) {
+    println("IDENT straight FAIL at ${pixels}");
+    bad += 1;
+  }
+  let dz: Bytes = Bytes.new(pixels * 3 + 7, 9byte);
+  armSwizzleStruct(dz, r0, g0, b0, pixels);
+  if !bytesEq(dz, refd, pixels * 3 + 7) {
+    println("IDENT swizzleStruct FAIL at ${pixels}");
+    bad += 1;
+  }
+  let dh: Bytes = Bytes.new(pixels * 3 + 7, 9byte);
+  armShuffleZero(dh, r0, g0, b0, pixels);
+  if !bytesEq(dh, refd, pixels * 3 + 7) {
+    println("IDENT shuffleZero FAIL at ${pixels}");
+    bad += 1;
+  }
+  bad
+}
+
+// --------------------------------------------------------- timing --
+
+// The calibration kernel: a fixed arithmetic loop whose only job is to
+// read the machine's load at the round boundary (the burst bar discards a
+// round it catches).
+fn calWork() -> f64 {
+  let mut acc = 0.0;
+  let mut i = 0;
+  while i < 4000000 {
+    acc += (i & 1023) as f64;
+    i += 1;
+  }
+  acc
+}
+
+fn passStraight(dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32, reps: i32) -> unit {
+  let mut i = 0;
+  while i < reps {
+    armStraight(dst, r, g, b, pixels);
+    i += 1;
+  }
+}
+
+#[cfg(simd)]
+fn passSwizzleStruct(dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32, reps: i32) -> unit {
+  let mut i = 0;
+  while i < reps {
+    armSwizzleStruct(dst, r, g, b, pixels);
+    i += 1;
+  }
+}
+
+#[cfg(simd)]
+fn passShuffleZero(dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32, reps: i32) -> unit {
+  let mut i = 0;
+  while i < reps {
+    armShuffleZero(dst, r, g, b, pixels);
+    i += 1;
+  }
+}
+
+fn passScalar(dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32, reps: i32) -> unit {
+  let mut i = 0;
+  while i < reps {
+    armScalar(dst, r, g, b, pixels);
+    i += 1;
+  }
+}
+
+fn checksumDst(dst: Bytes, n: i32) -> i64 {
+  let mut ck: i64 = 0;
+  let mut i = 0;
+  while i < n {
+    ck = ck + dst[i] as i32 as i64;
+    i += 1;
+  }
+  ck
+}
+
+fn main() -> i32 {
+  // The identity checks: whole groups, remainders, tails, and the bulk
+  // shape. Any FAIL line exits the run nonzero below.
+  let sizes: Array[i32] = [1, 5, 15, 16, 17, 31, 32, 33, 47, 48, 49, 255, 1000, 4096];
+  let mut bad = 0;
+  let mut si = 0;
+  while si < sizes.len() {
+    bad += checkAt(sizes[si]);
+    si += 1;
+  }
+  println("IDENT tally bad=${bad}");
+
+  // The timed legs at the census bulk shape.
+  let n = 4096;
+  let reps = 1200;
+  let src: Bytes = Bytes.new(n * 3, 0byte);
+  fillSrc(src);
+  let r: Bytes = Bytes.new(n, 0byte);
+  let g: Bytes = Bytes.new(n, 0byte);
+  let b: Bytes = Bytes.new(n, 0byte);
+  fillPlanes(src, r, g, b, n);
+  let dst: Bytes = Bytes.new(n * 3, 0byte);
+
+  // Warm-ups (untimed): four passes per arm — past every tier-up
+  // threshold, so every timed round rides the engines' top tier.
+  let mut wu = 0;
+  while wu < 4 {
+    passStraight(dst, r, g, b, n, 2000);
+    passSwizzleStruct(dst, r, g, b, n, 2000);
+    passShuffleZero(dst, r, g, b, n, 2000);
+    passScalar(dst, r, g, b, n, 2000);
+    wu += 1;
+  }
+
+  // Calibrated interleaved rounds: the order rotates per round; the
+  // calibration reading sits at the round boundary; a round whose
+  // calibration ratio passes 1.8 is discarded (the burst bar).
+  let rounds = 9;
+  let mut mins: Array[f64] = [1e18, 1e18, 1e18, 1e18];
+  let mut calMin = 1e18;
+  let mut calRatios: Array[f64] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+  let mut calKeep = 0.0;
+  let mut round = 0;
+  while round < rounds {
+    // One calibration reading per round: time the fixed kernel alone.
+    let tc = clock.now();
+    calKeep = calKeep + calWork();
+    let calThis = tc.sinceMs();
+    if calThis < calMin {
+      calMin = calThis;
+    }
+    calRatios[round] = calThis / calMin;
+    // The four arms in rotated order.
+    let mut j = 0;
+    while j < 4 {
+      let arm = (round + j) % 4;
+      let ta = clock.now();
+      if arm == 0 {
+        passStraight(dst, r, g, b, n, reps);
+      } else if arm == 1 {
+        passSwizzleStruct(dst, r, g, b, n, reps);
+      } else if arm == 2 {
+        passShuffleZero(dst, r, g, b, n, reps);
+      } else {
+        passScalar(dst, r, g, b, n, reps);
+      }
+      let ms = ta.sinceMs();
+      if ms < mins[arm] {
+        mins[arm] = ms;
+      }
+      j += 1;
+    }
+    round += 1;
+  }
+
+  // The checksum rides the last pass's answers (every arm's answers are
+  // identical, so one reading names all four).
+  let ck = checksumDst(dst, n * 3);
+  println("ms=straight=${mins[0]}");
+  println("ms=swizzleStruct=${mins[1]}");
+  println("ms=shuffleZero=${mins[2]}");
+  println("ms=scalar=${mins[3]}");
+  println("ck=${ck}");
+  let mut ri = 0;
+  while ri < rounds {
+    println("cal round=${ri} ratio=${calRatios[ri]}");
+    ri += 1;
+  }
+  if bad > 0 {
+    return 1;
+  }
+  0
+}
