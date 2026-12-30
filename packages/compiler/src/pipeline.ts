@@ -106,8 +106,6 @@ interface PipelineConfig {
   borrowSandwichOpt: boolean;
   /** The indexed-element read's retained-window elision's switch (default on). */
   elementGetBorrowOpt: boolean;
-  /** The counting law's compound-condition match's switch (default on). */
-  boundsCompoundOpt: boolean;
   /**
    * The bounds pass's one-time loop prelude's switch (default on): the
    * parameter-bounded loop's cure (oir/bounds.ts route B — the pre-loop
@@ -122,14 +120,6 @@ interface PipelineConfig {
   readOnlyParamsOpt: boolean;
   /** The interprocedural devirtualization pass's switch (default on). */
   devirtInterOpt: boolean;
-  /**
-   * The field-path element-access binding's switch (default on): the
-   * loop-preheader binder (lower/fieldbind.ts) that gives `y.data[i]` the
-   * lowering of the local-binding spelling. The off value exists for the
-   * field-path tax's A/B records (lab/taxes-ab.mjs), so both sides of the
-   * field-path tax ride one compiler.
-   */
-  fieldPathBindOpt: boolean;
   /**
    * The monomorphized trait leaf's flat inline's switch (default on):
    * inline.ts's borrowed-ABI admission and no-frame substitution for
@@ -1058,13 +1048,6 @@ export interface PipelineOverrides {
    */
   elementGetBorrowOpt?: boolean;
   /**
-   * The counting law's compound condition (bounds.ts): a `while` whose
-   * condition is `counter < end && REST` — the filter, take and search
-   * spellings, std/iter's terminals among them — matches the counting proof
-   * when the REST is a pure scalar spine.
-   */
-  boundsCompoundOpt?: boolean;
-  /**
    * The bounds pass's one-time loop prelude (oir/bounds.ts route B): the
    * pre-loop min-length chain that proves a parameter-bounded loop's
    * windows and renames its per-element checks away, together with every
@@ -1142,12 +1125,10 @@ export function pipelineConfigOf(opts: PipelineOptions | undefined): PipelineCon
     tailCallOpt: switches?.tailCallOpt !== false,
     borrowSandwichOpt: switches?.borrowSandwichOpt !== false,
     elementGetBorrowOpt: switches?.elementGetBorrowOpt !== false,
-    boundsCompoundOpt: switches?.boundsCompoundOpt !== false,
     boundsPreludeOpt: switches?.boundsPreludeOpt !== false,
     readOnlyCallOpt: switches?.readOnlyCallOpt !== false,
     readOnlyParamsOpt: switches?.readOnlyParamsOpt !== false,
     devirtInterOpt: switches?.devirtInterOpt !== false,
-    fieldPathBindOpt: switches?.fieldPathBindOpt !== false,
     traitLeafInlineOpt: switches?.traitLeafInlineOpt !== false,
     leafBorrowInlineOpt: switches?.leafBorrowInlineOpt !== false,
     features,
