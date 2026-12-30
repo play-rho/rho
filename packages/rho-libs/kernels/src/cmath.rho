@@ -682,9 +682,19 @@ fn magnitudeCore64(mut dst: Slice[f32], src: Slice[complex.Complex64], n: i32) -
   // other — hypot pairs the two windows LANE-WISE, so one walk computes
   // four moduli and the f32 output window stores them whole. The narrow
   // transcription's seam: promote, hypot in f64 per lane, demote once —
-  // the scalar method's route per element. Pairs and single cells ride
-  // the same transcription at their own widths (the bits are the scalar
-  // method's at every width), the odd tail through the scalar method.
+  // the scalar method's route per element. The seam is spelled through
+  // the shuffle vocabulary: the low halves promote directly, the high
+  // halves ride one shuffle each (promoteLow reads the low two lanes
+  // alone, so the moved-in upper bytes are never read — the bits are the
+  // splat/withLane spelling's own), the two hypot windows answer through
+  // `hypotF64x2` and their demoted results join through one shuffle.
+  // The splat/withLane spelling this replaced cost the row its floor
+  // (the residual probe reads it at 2.09x the scalar walk on V8 and
+  // 2.39x on wasmtime against the shuffle seam's 3.04x / 3.05x — the
+  // lane-extract and lane-insert chains dominated the group).
+  // Pairs and single cells ride the same transcription at their own
+  // widths (the bits are the scalar method's at every width), the odd
+  // tail through the scalar method.
   while i + 4 <= n {
     let sw0 = src.loadF32x4Unchecked(i);
     let sw1 = src.loadF32x4Unchecked(i + 2);
@@ -692,7 +702,20 @@ fn magnitudeCore64(mut dst: Slice[f32], src: Slice[complex.Complex64], n: i32) -
     );
     let wb = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 4, 5, 6, 7, 12, 13, 14, 15, 20, 21, 22, 23, 28, 29, 30, 31).bits().asF32x4(
     );
-    let m = mathsimd.hypotF32x4(wa, wb);
+    let xa = F64x2.promoteLowF32x4(wa);
+    let ya = F64x2.promoteLowF32x4(wb);
+    let waHi = wa.bits().asI8x16().shuffle(wa.bits().asI8x16(), 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7).bits().asF32x4(
+    );
+    let wbHi = wb.bits().asI8x16().shuffle(wb.bits().asI8x16(), 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7).bits().asF32x4(
+    );
+    let xb = F64x2.promoteLowF32x4(waHi);
+    let yb = F64x2.promoteLowF32x4(wbHi);
+    let r0 = mathsimd.hypotF64x2(xa, ya);
+    let r1 = mathsimd.hypotF64x2(xb, yb);
+    let d0 = F32x4.demoteF64x2Zero(r0);
+    let d1 = F32x4.demoteF64x2Zero(r1);
+    let m = d0.bits().asI8x16().shuffle(d1.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23).bits().asF32x4(
+    );
     dst.storeF32x4Unchecked(i, m);
     i += 4;
   }
@@ -1685,7 +1708,7 @@ pub fn macC64(
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the default build rides std/mathsimd's narrow hypot transcription (the promote/transcribe/demote seam) over the interleaved windows, four cells per call at the four-wide walk; a `features = []` build answers with the scalar walk. The cells are identical under every build.
+/// - **Accelerated** — the default build rides std/mathsimd's narrow hypot transcription (the promote/transcribe/demote seam, spelled through the shuffle vocabulary over the interleaved windows) four cells per call at the four-wide walk; a `features = []` build answers with the scalar walk. The cells are identical under every build.
 ///
 /// # Params
 ///

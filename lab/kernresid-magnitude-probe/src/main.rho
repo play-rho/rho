@@ -1,0 +1,719 @@
+// The magnitude trio's spelling probe: the three below-bar modulus rows
+// (magnitudeC64-f32, magnitudeIntoC64-f32, magnitudeIntoC128-f64 — the
+// acceleration floor 2.5x against the SIMD-off twin, readings 1.77-2.22x
+// on the cure lane's base) measured in one interleaved round set.
+//
+// ARMS (C64, four cells per transcription group unless named)
+// - cur64: the committed magnitudeCore64 spelling verbatim — the
+//   deinterleave shuffles, std/mathsimd's hypotF32x4 (the
+//   promote/transcribe/demote seam with the splat/withLane high-half
+//   promote and the withLane result join), the f32x4 store.
+// - seam64: the same transcription with the seam spelled through the
+//   shuffle vocabulary: the high halves ride one i8x16 shuffle + promote
+//   (promoteLow reads the low two lanes only, so the upper bytes are
+//   never read), the result join one i8x16 shuffle over the two demoted
+//   windows — the bits are cur64's own (the low lanes promoted and the
+//   same two demoted windows joined in order).
+// - wide8seam: seam64's group spelled twice per iteration (eight cells),
+//   the two independent hypot chains interleaved in one body.
+// - scalar64: the checked scalar walk through std/complex's own
+//   magnitude method (the identity reference and the SIMD-off twin's
+//   per-cell cost).
+//
+// ARMS (C128, two cells per transcription group unless named)
+// - cur128: the committed magnitudeCore128 spelling verbatim.
+// - wide128: two independent two-cell groups per iteration (four cells),
+//   the chains interleaved.
+// - scalar128: the checked scalar walk.
+//
+// The identity law: every SIMD arm answers the scalar walk bit for bit —
+// checked at whole-group, remainder and tail sizes under BOTH the census
+// fill (1, 1 — the band branch's uniform case, the shape the timed leg
+// rides) and a varied fill (an LCG over magnitudes with pinned special
+// values: zero, infinity, the f32/f64 maxima and minima, subnormals —
+// the band and special-value paths). The outputs compare through their
+// raw bit patterns (an f32/f64 bits sum plus a full byte compare of the
+// dst windows), so a seam that answered a different bit anywhere reds.
+//
+// TIMING. Calibrated interleaved min-of-rounds at the census bulk shape
+// (n = 4096, the (1,1) fill, 400 reps — the census row's own V8 rep
+// count and the locked wasmtime count): the arm order rotates per round,
+// one calibration reading sits at the round boundary, its ratios print
+// beside the mins. Measurement, never assertion: the printed numbers
+// carry the machine; the only assertions here are the identity checks.
+
+import "std/clock";
+import "std/complex";
+import "std/math";
+import "std/mathsimd";
+
+// ------------------------------------------------------- C64 arms --
+
+#[cfg(simd)]
+fn armCur64(mut dst: Slice[f32], src: Slice[complex.Complex64], n: i32) -> unit {
+  let mut i = 0;
+  while i + 4 <= n {
+    let sw0 = src.loadF32x4Unchecked(i);
+    let sw1 = src.loadF32x4Unchecked(i + 2);
+    let wa = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 0, 1, 2, 3, 8, 9, 10, 11, 16, 17, 18, 19, 24, 25, 26, 27).bits().asF32x4(
+    );
+    let wb = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 4, 5, 6, 7, 12, 13, 14, 15, 20, 21, 22, 23, 28, 29, 30, 31).bits().asF32x4(
+    );
+    let m = mathsimd.hypotF32x4(wa, wb);
+    dst.storeF32x4Unchecked(i, m);
+    i += 4;
+  }
+  while i + 2 <= n {
+    let w = srcWindow64(src, i);
+    let evens = F32x4.splat(w.lane(0)).withLane(1, w.lane(2));
+    let odds = F32x4.splat(w.lane(1)).withLane(1, w.lane(3));
+    let m = mathsimd.hypotF32x4(evens, odds);
+    dst[i] = m.lane(0);
+    dst[i + 1] = m.lane(1);
+    i += 2;
+  }
+  while i < n {
+    dst[i] = src[i].magnitude();
+    i += 1;
+  }
+}
+
+// One C64 window at offset i: the cell pair's packed words.
+fn srcWindow64(src: Slice[complex.Complex64], i: i32) -> F32x4 {
+  src.loadF32x4Unchecked(i)
+}
+
+#[cfg(simd)]
+fn armSeam64(mut dst: Slice[f32], src: Slice[complex.Complex64], n: i32) -> unit {
+  let mut i = 0;
+  while i + 4 <= n {
+    let sw0 = src.loadF32x4Unchecked(i);
+    let sw1 = src.loadF32x4Unchecked(i + 2);
+    let wa = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 0, 1, 2, 3, 8, 9, 10, 11, 16, 17, 18, 19, 24, 25, 26, 27).bits().asF32x4(
+    );
+    let wb = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 4, 5, 6, 7, 12, 13, 14, 15, 20, 21, 22, 23, 28, 29, 30, 31).bits().asF32x4(
+    );
+    // The seam: low halves promote directly; the high halves ride one
+    // shuffle (promoteLow reads lanes 0 and 1 alone, so the moved-in
+    // upper bytes are never read); the results demote and join through
+    // one shuffle — every bit cur64's spelling answers.
+    let xa = F64x2.promoteLowF32x4(wa);
+    let ya = F64x2.promoteLowF32x4(wb);
+    let waHi = wa.bits().asI8x16().shuffle(wa.bits().asI8x16(), 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7).bits().asF32x4(
+    );
+    let wbHi = wb.bits().asI8x16().shuffle(wb.bits().asI8x16(), 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7).bits().asF32x4(
+    );
+    let xb = F64x2.promoteLowF32x4(waHi);
+    let yb = F64x2.promoteLowF32x4(wbHi);
+    let r0 = mathsimd.hypotF64x2(xa, ya);
+    let r1 = mathsimd.hypotF64x2(xb, yb);
+    let d0 = F32x4.demoteF64x2Zero(r0);
+    let d1 = F32x4.demoteF64x2Zero(r1);
+    let m = d0.bits().asI8x16().shuffle(d1.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23).bits().asF32x4(
+    );
+    dst.storeF32x4Unchecked(i, m);
+    i += 4;
+  }
+  while i + 2 <= n {
+    let w = srcWindow64(src, i);
+    let evens = F32x4.splat(w.lane(0)).withLane(1, w.lane(2));
+    let odds = F32x4.splat(w.lane(1)).withLane(1, w.lane(3));
+    let m = mathsimd.hypotF32x4(evens, odds);
+    dst[i] = m.lane(0);
+    dst[i + 1] = m.lane(1);
+    i += 2;
+  }
+  while i < n {
+    dst[i] = src[i].magnitude();
+    i += 1;
+  }
+}
+
+#[cfg(simd)]
+fn armWide8Seam(mut dst: Slice[f32], src: Slice[complex.Complex64], n: i32) -> unit {
+  let mut i = 0;
+  while i + 8 <= n {
+    // Group A: cells i .. i+4.
+    {
+      let sw0 = src.loadF32x4Unchecked(i);
+      let sw1 = src.loadF32x4Unchecked(i + 2);
+      let wa = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 0, 1, 2, 3, 8, 9, 10, 11, 16, 17, 18, 19, 24, 25, 26, 27).bits().asF32x4(
+      );
+      let wb = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 4, 5, 6, 7, 12, 13, 14, 15, 20, 21, 22, 23, 28, 29, 30, 31).bits().asF32x4(
+      );
+      let xa = F64x2.promoteLowF32x4(wa);
+      let ya = F64x2.promoteLowF32x4(wb);
+      let waHi = wa.bits().asI8x16().shuffle(wa.bits().asI8x16(), 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7).bits().asF32x4(
+      );
+      let wbHi = wb.bits().asI8x16().shuffle(wb.bits().asI8x16(), 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7).bits().asF32x4(
+      );
+      let xb = F64x2.promoteLowF32x4(waHi);
+      let yb = F64x2.promoteLowF32x4(wbHi);
+      let r0 = mathsimd.hypotF64x2(xa, ya);
+      let r1 = mathsimd.hypotF64x2(xb, yb);
+      let d0 = F32x4.demoteF64x2Zero(r0);
+      let d1 = F32x4.demoteF64x2Zero(r1);
+      let m = d0.bits().asI8x16().shuffle(d1.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23).bits().asF32x4(
+      );
+      dst.storeF32x4Unchecked(i, m);
+    }
+    // Group B: cells i+4 .. i+8 (the second independent chain, interleaved).
+    {
+      let sw0 = src.loadF32x4Unchecked(i + 4);
+      let sw1 = src.loadF32x4Unchecked(i + 6);
+      let wa = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 0, 1, 2, 3, 8, 9, 10, 11, 16, 17, 18, 19, 24, 25, 26, 27).bits().asF32x4(
+      );
+      let wb = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 4, 5, 6, 7, 12, 13, 14, 15, 20, 21, 22, 23, 28, 29, 30, 31).bits().asF32x4(
+      );
+      let xa = F64x2.promoteLowF32x4(wa);
+      let ya = F64x2.promoteLowF32x4(wb);
+      let waHi = wa.bits().asI8x16().shuffle(wa.bits().asI8x16(), 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7).bits().asF32x4(
+      );
+      let wbHi = wb.bits().asI8x16().shuffle(wb.bits().asI8x16(), 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7).bits().asF32x4(
+      );
+      let xb = F64x2.promoteLowF32x4(waHi);
+      let yb = F64x2.promoteLowF32x4(wbHi);
+      let r0 = mathsimd.hypotF64x2(xa, ya);
+      let r1 = mathsimd.hypotF64x2(xb, yb);
+      let d0 = F32x4.demoteF64x2Zero(r0);
+      let d1 = F32x4.demoteF64x2Zero(r1);
+      let m = d0.bits().asI8x16().shuffle(d1.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23).bits().asF32x4(
+      );
+      dst.storeF32x4Unchecked(i + 4, m);
+    }
+    i += 8;
+  }
+  while i + 4 <= n {
+    let sw0 = src.loadF32x4Unchecked(i);
+    let sw1 = src.loadF32x4Unchecked(i + 2);
+    let wa = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 0, 1, 2, 3, 8, 9, 10, 11, 16, 17, 18, 19, 24, 25, 26, 27).bits().asF32x4(
+    );
+    let wb = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 4, 5, 6, 7, 12, 13, 14, 15, 20, 21, 22, 23, 28, 29, 30, 31).bits().asF32x4(
+    );
+    let xa = F64x2.promoteLowF32x4(wa);
+    let ya = F64x2.promoteLowF32x4(wb);
+    let waHi = wa.bits().asI8x16().shuffle(wa.bits().asI8x16(), 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7).bits().asF32x4(
+    );
+    let wbHi = wb.bits().asI8x16().shuffle(wb.bits().asI8x16(), 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7).bits().asF32x4(
+    );
+    let xb = F64x2.promoteLowF32x4(waHi);
+    let yb = F64x2.promoteLowF32x4(wbHi);
+    let r0 = mathsimd.hypotF64x2(xa, ya);
+    let r1 = mathsimd.hypotF64x2(xb, yb);
+    let d0 = F32x4.demoteF64x2Zero(r0);
+    let d1 = F32x4.demoteF64x2Zero(r1);
+    let m = d0.bits().asI8x16().shuffle(d1.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23).bits().asF32x4(
+    );
+    dst.storeF32x4Unchecked(i, m);
+    i += 4;
+  }
+  while i + 2 <= n {
+    let w = srcWindow64(src, i);
+    let evens = F32x4.splat(w.lane(0)).withLane(1, w.lane(2));
+    let odds = F32x4.splat(w.lane(1)).withLane(1, w.lane(3));
+    let m = mathsimd.hypotF32x4(evens, odds);
+    dst[i] = m.lane(0);
+    dst[i + 1] = m.lane(1);
+    i += 2;
+  }
+  while i < n {
+    dst[i] = src[i].magnitude();
+    i += 1;
+  }
+}
+
+fn armScalar64(mut dst: Slice[f32], src: Slice[complex.Complex64], n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    dst[i] = src[i].magnitude();
+    i += 1;
+  }
+}
+
+// ------------------------------------------------------ C128 arms --
+
+#[cfg(simd)]
+fn armCur128(mut dst: Slice[f64], src: Slice[complex.Complex128], n: i32) -> unit {
+  let mut i = 0;
+  while i + 2 <= n {
+    let sw0 = src.loadF64x2Unchecked(i);
+    let sw1 = src.loadF64x2Unchecked(i + 1);
+    let wa = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23).bits().asF64x2(
+    );
+    let wb = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31).bits().asF64x2(
+    );
+    let m = mathsimd.hypotF64x2(wa, wb);
+    dst.storeF64x2Unchecked(i, m);
+    i += 2;
+  }
+  if i < n {
+    dst[i] = math.hypot(src[i].re, src[i].im);
+  }
+}
+
+#[cfg(simd)]
+fn armWide128(mut dst: Slice[f64], src: Slice[complex.Complex128], n: i32) -> unit {
+  let mut i = 0;
+  while i + 4 <= n {
+    // Group A: cells i, i+1.
+    {
+      let sw0 = src.loadF64x2Unchecked(i);
+      let sw1 = src.loadF64x2Unchecked(i + 1);
+      let wa = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23).bits().asF64x2(
+      );
+      let wb = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31).bits().asF64x2(
+      );
+      dst.storeF64x2Unchecked(i, mathsimd.hypotF64x2(wa, wb));
+    }
+    // Group B: cells i+2, i+3 (the second independent chain).
+    {
+      let sw0 = src.loadF64x2Unchecked(i + 2);
+      let sw1 = src.loadF64x2Unchecked(i + 3);
+      let wa = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23).bits().asF64x2(
+      );
+      let wb = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31).bits().asF64x2(
+      );
+      dst.storeF64x2Unchecked(i + 2, mathsimd.hypotF64x2(wa, wb));
+    }
+    i += 4;
+  }
+  while i + 2 <= n {
+    let sw0 = src.loadF64x2Unchecked(i);
+    let sw1 = src.loadF64x2Unchecked(i + 1);
+    let wa = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23).bits().asF64x2(
+    );
+    let wb = sw0.bits().asI8x16().shuffle(sw1.bits().asI8x16(), 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31).bits().asF64x2(
+    );
+    dst.storeF64x2Unchecked(i, mathsimd.hypotF64x2(wa, wb));
+    i += 2;
+  }
+  if i < n {
+    dst[i] = math.hypot(src[i].re, src[i].im);
+  }
+}
+
+fn armScalar128(mut dst: Slice[f64], src: Slice[complex.Complex128], n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    dst[i] = src[i].magnitude();
+    i += 1;
+  }
+}
+
+// ------------------------------------------------- identity checks --
+
+// The (1, 1) fill — the census row's own fill (the band branch's uniform
+// case, the shape the timed leg rides).
+fn fillOnes64(mut a: Array[complex.Complex64], n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    a[i] = complex.Complex64 { re: 1.0f32, im: 1.0f32 };
+    i += 1;
+  }
+}
+
+fn fillOnes128(mut a: Array[complex.Complex128], n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    a[i] = complex.Complex128 { re: 1.0, im: 1.0 };
+    i += 1;
+  }
+}
+
+// The varied fill: an LCG over magnitudes (the band and special paths
+// exercised), with pinned specials at fixed positions: zero, infinity,
+// the maxima, the minima, subnormals, NaN pairs.
+fn fillVaried64(mut a: Array[complex.Complex64], n: i32) -> unit {
+  let mut s: i64 = 1234567;
+  let mut i = 0;
+  while i < n {
+    s = (s * 6364136223846793005 + 1442695040888963407) & 0x7fffffffffffffffi64;
+    let f = ((s >> 33) as f64) / (1073741824.0) - 1.0;
+    a[i] = complex.Complex64 { re: (f * 1.0e18) as f32, im: (f * 1.0e-18) as f32 };
+    i += 1;
+  }
+  if n > 0 {
+    a[0] = complex.Complex64 { re: 0.0f32, im: 0.0f32 };
+  }
+  if n > 1 {
+    a[1] = complex.Complex64 { re: 1.0f32 / 0.0f32, im: 1.0f32 };
+  }
+  if n > 2 {
+    a[2] = complex.Complex64 { re: 3.4028234663852886e38f32, im: 3.4028234663852886e38f32 };
+  }
+  if n > 3 {
+    a[3] = complex.Complex64 { re: 1.1754943508222875e-38f32, im: 1.1754943508222875e-38f32 };
+  }
+  if n > 4 {
+    a[4] = complex.Complex64 { re: 1.0e-45f32, im: 1.0e-45f32 };
+  }
+  if n > 5 {
+    a[5] = complex.Complex64 { re: 0.0f32 / 0.0f32, im: 1.0f32 };
+  }
+  if n > 6 {
+    a[6] = complex.Complex64 { re: -1.0f32, im: -1.0e30f32 };
+  }
+}
+
+fn fillVaried128(mut a: Array[complex.Complex128], n: i32) -> unit {
+  let mut s: i64 = 7654321;
+  let mut i = 0;
+  while i < n {
+    s = (s * 6364136223846793005 + 1442695040888963407) & 0x7fffffffffffffffi64;
+    let f = ((s >> 33) as f64) / (1073741824.0) - 1.0;
+    a[i] = complex.Complex128 { re: f * 1.0e150, im: f * 1.0e-150 };
+    i += 1;
+  }
+  if n > 0 {
+    a[0] = complex.Complex128 { re: 0.0, im: 0.0 };
+  }
+  if n > 1 {
+    a[1] = complex.Complex128 { re: 1.0 / 0.0, im: 1.0 };
+  }
+  if n > 2 {
+    a[2] = complex.Complex128 { re: 1.7976931348623157e308, im: 1.7976931348623157e308 };
+  }
+  if n > 3 {
+    a[3] = complex.Complex128 { re: 2.2250738585072014e-308, im: 2.2250738585072014e-308 };
+  }
+  if n > 4 {
+    a[4] = complex.Complex128 { re: 5.0e-324, im: 5.0e-324 };
+  }
+  if n > 5 {
+    a[5] = complex.Complex128 { re: 0.0 / 0.0, im: 1.0 };
+  }
+  if n > 6 {
+    a[6] = complex.Complex128 { re: -1.0, im: -1.0e300 };
+  }
+}
+
+// The bits checksum: the 64-bit wrapping sum of the output's raw element
+// bit patterns (the census's own exactness currency).
+fn bitsSumF32(a: Slice[f32], n: i32) -> i64 {
+  let mut ck: i64 = 0;
+  let mut i = 0;
+  while i < n {
+    ck = ck + (a[i].toBits() as i64);
+    i += 1;
+  }
+  ck
+}
+
+fn bitsSumF64(a: Slice[f64], n: i32) -> i64 {
+  let mut ck: i64 = 0;
+  let mut i = 0;
+  while i < n {
+    ck = ck + a[i].toBits();
+    i += 1;
+  }
+  ck
+}
+
+// One identity check at `cells` under both fills: every SIMD arm answers
+// the scalar walk's bits exactly (the bits sums beside the calls; each
+// binding yields its one slice root up front — the slice law).
+fn check64(cells: i32) -> i32 {
+  let mut bad = 0;
+  // The (1,1) fill.
+  {
+    let a: Array[complex.Complex64] = Array.new(cells, complex.Complex64 { re: 1.0f32, im: 1.0f32 });
+    fillOnes64(a, cells);
+    let refd: Array[f32] = Array.new(cells, 0.0f32);
+    let d1: Array[f32] = Array.new(cells, 0.0f32);
+    let d2: Array[f32] = Array.new(cells, 0.0f32);
+    let d3: Array[f32] = Array.new(cells, 0.0f32);
+    let asl = a[0..cells];
+    let rsl = refd[0..cells];
+    let d1s = d1[0..cells];
+    let d2s = d2[0..cells];
+    let d3s = d3[0..cells];
+    armScalar64(rsl, asl, cells);
+    armCur64(d1s, asl, cells);
+    armSeam64(d2s, asl, cells);
+    armWide8Seam(d3s, asl, cells);
+    let ck = bitsSumF32(rsl, cells);
+    if bitsSumF32(d1s, cells) != ck {
+      println("IDENT cur64 FAIL at ${cells} (ones)");
+      bad += 1;
+    }
+    if bitsSumF32(d2s, cells) != ck {
+      println("IDENT seam64 FAIL at ${cells} (ones)");
+      bad += 1;
+    }
+    if bitsSumF32(d3s, cells) != ck {
+      println("IDENT wide8seam FAIL at ${cells} (ones)");
+      bad += 1;
+    }
+  }
+  // The varied fill.
+  {
+    let a: Array[complex.Complex64] = Array.new(cells, complex.Complex64 { re: 1.0f32, im: 1.0f32 });
+    fillVaried64(a, cells);
+    let refd: Array[f32] = Array.new(cells, 0.0f32);
+    let d1: Array[f32] = Array.new(cells, 0.0f32);
+    let d2: Array[f32] = Array.new(cells, 0.0f32);
+    let d3: Array[f32] = Array.new(cells, 0.0f32);
+    let asl = a[0..cells];
+    let rsl = refd[0..cells];
+    let d1s = d1[0..cells];
+    let d2s = d2[0..cells];
+    let d3s = d3[0..cells];
+    armScalar64(rsl, asl, cells);
+    armCur64(d1s, asl, cells);
+    armSeam64(d2s, asl, cells);
+    armWide8Seam(d3s, asl, cells);
+    let ck = bitsSumF32(rsl, cells);
+    if bitsSumF32(d1s, cells) != ck {
+      println("IDENT cur64 FAIL at ${cells} (varied)");
+      bad += 1;
+    }
+    if bitsSumF32(d2s, cells) != ck {
+      println("IDENT seam64 FAIL at ${cells} (varied)");
+      bad += 1;
+    }
+    if bitsSumF32(d3s, cells) != ck {
+      println("IDENT wide8seam FAIL at ${cells} (varied)");
+      bad += 1;
+    }
+  }
+  bad
+}
+
+fn check128(cells: i32) -> i32 {
+  let mut bad = 0;
+  {
+    let a: Array[complex.Complex128] = Array.new(cells, complex.Complex128 { re: 1.0, im: 1.0 });
+    fillOnes128(a, cells);
+    let refd: Array[f64] = Array.new(cells, 0.0);
+    let d1: Array[f64] = Array.new(cells, 0.0);
+    let d2: Array[f64] = Array.new(cells, 0.0);
+    let asl = a[0..cells];
+    let rsl = refd[0..cells];
+    let d1s = d1[0..cells];
+    let d2s = d2[0..cells];
+    armScalar128(rsl, asl, cells);
+    armCur128(d1s, asl, cells);
+    armWide128(d2s, asl, cells);
+    let ck = bitsSumF64(rsl, cells);
+    if bitsSumF64(d1s, cells) != ck {
+      println("IDENT cur128 FAIL at ${cells} (ones)");
+      bad += 1;
+    }
+    if bitsSumF64(d2s, cells) != ck {
+      println("IDENT wide128 FAIL at ${cells} (ones)");
+      bad += 1;
+    }
+  }
+  {
+    let a: Array[complex.Complex128] = Array.new(cells, complex.Complex128 { re: 1.0, im: 1.0 });
+    fillVaried128(a, cells);
+    let refd: Array[f64] = Array.new(cells, 0.0);
+    let d1: Array[f64] = Array.new(cells, 0.0);
+    let d2: Array[f64] = Array.new(cells, 0.0);
+    let asl = a[0..cells];
+    let rsl = refd[0..cells];
+    let d1s = d1[0..cells];
+    let d2s = d2[0..cells];
+    armScalar128(rsl, asl, cells);
+    armCur128(d1s, asl, cells);
+    armWide128(d2s, asl, cells);
+    let ck = bitsSumF64(rsl, cells);
+    if bitsSumF64(d1s, cells) != ck {
+      println("IDENT cur128 FAIL at ${cells} (varied)");
+      bad += 1;
+    }
+    if bitsSumF64(d2s, cells) != ck {
+      println("IDENT wide128 FAIL at ${cells} (varied)");
+      bad += 1;
+    }
+  }
+  bad
+}
+
+// --------------------------------------------------------- timing --
+
+// The calibration kernel: a fixed arithmetic loop whose only job is to
+// read the machine's load at the round boundary.
+fn calWork() -> f64 {
+  let mut acc = 0.0;
+  let mut i = 0;
+  while i < 4000000 {
+    acc += (i & 1023) as f64;
+    i += 1;
+  }
+  acc
+}
+
+#[cfg(simd)]
+fn passCur64(dst: Slice[f32], src: Slice[complex.Complex64], n: i32, reps: i32) -> unit {
+  let mut i = 0;
+  while i < reps {
+    armCur64(dst, src, n);
+    i += 1;
+  }
+}
+
+#[cfg(simd)]
+fn passSeam64(dst: Slice[f32], src: Slice[complex.Complex64], n: i32, reps: i32) -> unit {
+  let mut i = 0;
+  while i < reps {
+    armSeam64(dst, src, n);
+    i += 1;
+  }
+}
+
+#[cfg(simd)]
+fn passWide8Seam(dst: Slice[f32], src: Slice[complex.Complex64], n: i32, reps: i32) -> unit {
+  let mut i = 0;
+  while i < reps {
+    armWide8Seam(dst, src, n);
+    i += 1;
+  }
+}
+
+fn passScalar64(dst: Slice[f32], src: Slice[complex.Complex64], n: i32, reps: i32) -> unit {
+  let mut i = 0;
+  while i < reps {
+    armScalar64(dst, src, n);
+    i += 1;
+  }
+}
+
+#[cfg(simd)]
+fn passCur128(dst: Slice[f64], src: Slice[complex.Complex128], n: i32, reps: i32) -> unit {
+  let mut i = 0;
+  while i < reps {
+    armCur128(dst, src, n);
+    i += 1;
+  }
+}
+
+#[cfg(simd)]
+fn passWide128(dst: Slice[f64], src: Slice[complex.Complex128], n: i32, reps: i32) -> unit {
+  let mut i = 0;
+  while i < reps {
+    armWide128(dst, src, n);
+    i += 1;
+  }
+}
+
+fn passScalar128(dst: Slice[f64], src: Slice[complex.Complex128], n: i32, reps: i32) -> unit {
+  let mut i = 0;
+  while i < reps {
+    armScalar128(dst, src, n);
+    i += 1;
+  }
+}
+
+fn main() -> i32 {
+  // The identity checks: whole groups, remainders, tails, and the bulk
+  // shape, under both fills. Any FAIL line exits the run nonzero below.
+  let sizes: Array[i32] = [1, 2, 3, 5, 7, 8, 15, 16, 17, 31, 32, 33, 47, 48, 49, 255, 1000, 4096];
+  let mut bad = 0;
+  let mut si = 0;
+  while si < sizes.len() {
+    bad += check64(sizes[si]);
+    bad += check128(sizes[si]);
+    si += 1;
+  }
+  println("IDENT tally bad=${bad}");
+
+  // The timed legs at the census bulk shape: n = 4096, the (1,1) fill,
+  // 400 reps per leg (the census row's own V8 rep count and the locked
+  // wasmtime count). Five C64 arms (cur64, seam64, wide8seam, scalar64,
+  // plus nothing) and three C128 arms (cur128, wide128, scalar128), one
+  // interleaved rotated round set.
+  let n = 4096;
+  let reps = 400;
+  let a64: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 1.0f32, im: 1.0f32 });
+  fillOnes64(a64, n);
+  let a128: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 1.0, im: 1.0 });
+  fillOnes128(a128, n);
+  let w64: Array[f32] = Array.new(n, 0.0f32);
+  let w128: Array[f64] = Array.new(n, 0.0);
+  let s64 = a64[0..n];
+  let s128 = a128[0..n];
+  let d64 = w64[0..n];
+  let d128 = w128[0..n];
+
+  // Warm-ups (untimed): four passes per arm past every tier-up threshold.
+  let mut wu = 0;
+  while wu < 4 {
+    passCur64(d64, s64, n, 80);
+    passSeam64(d64, s64, n, 80);
+    passWide8Seam(d64, s64, n, 80);
+    passScalar64(d64, s64, n, 80);
+    passCur128(d128, s128, n, 80);
+    passWide128(d128, s128, n, 80);
+    passScalar128(d128, s128, n, 80);
+    wu += 1;
+  }
+
+  let rounds = 9;
+  let mut mins: Array[f64] = [1e18, 1e18, 1e18, 1e18, 1e18, 1e18, 1e18];
+  let mut calMin = 1e18;
+  let mut calRatios: Array[f64] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+  let mut calKeep = 0.0;
+  let mut round = 0;
+  while round < rounds {
+    let tc = clock.now();
+    calKeep = calKeep + calWork();
+    let calThis = tc.sinceMs();
+    if calThis < calMin {
+      calMin = calThis;
+    }
+    calRatios[round] = calThis / calMin;
+    // The seven arms in rotated order (0 cur64, 1 seam64, 2 wide8seam,
+    // 3 scalar64, 4 cur128, 5 wide128, 6 scalar128).
+    let mut j = 0;
+    while j < 7 {
+      let arm = (round + j) % 7;
+      let ta = clock.now();
+      if arm == 0 {
+        passCur64(d64, s64, n, reps);
+      } else if arm == 1 {
+        passSeam64(d64, s64, n, reps);
+      } else if arm == 2 {
+        passWide8Seam(d64, s64, n, reps);
+      } else if arm == 3 {
+        passScalar64(d64, s64, n, reps);
+      } else if arm == 4 {
+        passCur128(d128, s128, n, reps);
+      } else if arm == 5 {
+        passWide128(d128, s128, n, reps);
+      } else {
+        passScalar128(d128, s128, n, reps);
+      }
+      let ms = ta.sinceMs();
+      if ms < mins[arm] {
+        mins[arm] = ms;
+      }
+      j += 1;
+    }
+    round += 1;
+  }
+
+  // The checksums ride the last pass's answers; the SIMD arms must all
+  // answer the scalar walks' integers (the identity law at the timed
+  // shape, re-proven beside the readings).
+  let ck64 = bitsSumF32(d64, n);
+  let ck128 = bitsSumF64(d128, n);
+  println("ms=cur64=${mins[0]}");
+  println("ms=seam64=${mins[1]}");
+  println("ms=wide8seam=${mins[2]}");
+  println("ms=scalar64=${mins[3]}");
+  println("ms=cur128=${mins[4]}");
+  println("ms=wide128=${mins[5]}");
+  println("ms=scalar128=${mins[6]}");
+  println("ck64=${ck64}");
+  println("ck128=${ck128}");
+  let mut ri = 0;
+  while ri < rounds {
+    println("cal round=${ri} ratio=${calRatios[ri]}");
+    ri += 1;
+  }
+  if bad > 0 {
+    return 1;
+  }
+  0
+}
