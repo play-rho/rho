@@ -2,8 +2,9 @@
 // order laws included (stability of first-of-equal maxima, fold's
 // left-to-right shape, position's first index), plus the leak-freedom of a
 // chained pipeline (map of filter of map) through the real compiler.
-// std/arrays rides along only as flatMap's expansion vocabulary
-// (range/repeat building each element's run).
+// andThen's option stage (None drops, Some unwraps) rides beside the lazy
+// view's stages. std/arrays rides along only as flatMap's expansion
+// vocabulary (range/repeat building each element's run).
 import "std/arrays";
 import "std/iter";
 
@@ -47,6 +48,15 @@ fn optF64(v: Option[f64]) -> string {
 
 fn double(x: i32) -> i32 {
   x * 2
+}
+
+// andThen's option mapper: the evens halve, the odds answer None.
+fn halfIfEven(x: i32) -> Option[i32] {
+  if x % 2 == 0 {
+    Some(x / 2)
+  } else {
+    None
+  }
 }
 
 // The producers' showers: runs joined with |, (index, element) pairs and
@@ -632,6 +642,19 @@ fn main() -> i32 {
   );
   line("flatinfer-zip", show(iter.lazyFlatten(iter.lazy(zipped).map(fn(p) => [p.0, p.1.len()]))));
   line("flatinfer-generic", show(glue([[10, 20], [30]])));
+
+  // andThen: the option-mapping stage. None drops the element, Some
+  // carries the unwrapped answer on; the earlier stages apply first (a
+  // map rides ahead of the option test), and take bounds the survivors
+  // after the option filter like after any other stage.
+  line("lazyandthen", show(iter.lazy(lxs).andThen(halfIfEven).collect()));
+  line("lazyandthen-empty", show(iter.lazy(emptyI).andThen(halfIfEven).collect()));
+  line("lazyandthen-none", show(iter.lazy([1, 3, 5]).andThen(halfIfEven).collect()));
+  line(
+    "lazyandthen-map",
+    show(iter.lazy([1, 2, 3, 4]).map(fn(v) => v * 2).andThen(halfIfEven).collect()),
+  );
+  line("lazyandthen-take", show(iter.lazy(lxs).andThen(halfIfEven).take(2).collect()));
 
   // The root untouched by every producer (the view holds it alive and
   // never mutates it — the same law every wrap and terminal obeys).

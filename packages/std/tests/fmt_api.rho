@@ -2,7 +2,9 @@
 // f64 tie and sign laws pinned against Node's toFixed spellings, the
 // exponent form pinned against Node's toExponential spellings, string
 // truncation/alignment, nan/inf handling, and the 1e21 divergence; then
-// fixed, the emitter's fixed-decimal form with the -0 snap. JS asserts
+// fixed, the emitter's fixed-decimal form with the -0 snap; text, the
+// whole-string pad that cannot cut; and decimalToF64, the correctly
+// rounded decimal -> double seam, over the hard decimals. JS asserts
 // every line; the seeded grids in the harness carry the exactness sweeps.
 import "std/fmt";
 
@@ -231,5 +233,33 @@ fn main() -> i32 {
   println(fmt.roundHalfAway(1.0 / 0.0, 2)); // inf
   println(fmt.roundHalfAway(-1.0 / 0.0, 2)); // -inf
   println(fmt.roundHalfAway(3.14159, 30)); // the clamped domain's top
+
+  // text: the whole-string twin that cannot cut — prec is ignored
+  // outright (the default spec's prec 6 would be str's six-character
+  // cut), the width measures CODE POINTS (the emoji is one), and a
+  // string never zero-pads even under the zero flag.
+  println("[${fmt.text("glyphs!", fmt.spec())}]");
+  println("[${fmt.text("héllo 😀", fmt.Spec { width: 12, ..fmt.spec() })}]");
+  println("[${fmt.text("héllo 😀", fmt.Spec { width: 12, left: true, ..fmt.spec() })}]");
+  println("[${fmt.text("+5", fmt.Spec { width: 6, zero: true, ..fmt.spec() })}]");
+  println("[${fmt.text("abc", fmt.Spec { width: 0, ..fmt.spec() })}]");
+
+  // decimalToF64: the correctly-rounded decimal -> double seam the fixed
+  // and exponent forms run on (std/parse, std/json and decimal's toF64
+  // share it). The f64 NEAREST to dec * 10^e10 at every magnitude: the
+  // 2^53+1 exact tie rounds even, the denormal neighbors land apart,
+  // a magnitude below half an ulp of the smallest subnormal rounds to
+  // zero, overflow answers inf, and a signed zero keeps its sign — the
+  // empty digit string is the signed zero too.
+  println(fmt.decimalToF64("9007199254740993", 0, false));
+  println(fmt.decimalToF64("22250738585072011", -324, false));
+  println(fmt.decimalToF64("22250738585072012", -324, false));
+  println(fmt.decimalToF64("1", 23, false));
+  println(fmt.decimalToF64("5", -324, false));
+  println(fmt.decimalToF64("247", -326, false));
+  println(fmt.decimalToF64("1", 309, false));
+  println(fmt.decimalToF64("9", 400, false));
+  println(fmt.decimalToF64("0", 0, true));
+  println(fmt.decimalToF64("", -3, true));
   0
 }
