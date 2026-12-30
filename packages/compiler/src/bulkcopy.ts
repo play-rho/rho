@@ -299,14 +299,23 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
   /**
    * Chase `local` through write-once copies to the local the emitted call
    * should name. Per-iteration reload temps die with the region, so the chase
-   * passes THROUGH loadLocal/storeLocal producers regardless of their
-   * position. A declareLocal STOPS the chase: the declare MOVES the init
-   * temp's reference into its own local, so the declared local is the live
-   * owner the call must name (chasing to the init would be a use after
-   * move). The chain's root — a local whose producer is missing or not a
-   * chase edge — must be fixed for the whole loop: never written inside the
+   * passes THROUGH loadLocal producers and through SCALAR storeLocal staging
+   * regardless of their position. A declareLocal STOPS the chase: the declare
+   * MOVES the init temp's reference into its own local, so the declared local
+   * is the live owner the call must name (chasing to the init would be a use
+   * after move). A storeLocal whose SOURCE is a heap local stops the same way:
+   * that store is the argument-transfer move rc-insert spells (consume
+   * source, own destination — the law the inliner's binding and every
+   * parameter copy follow), so the stored row is the live owner and the
+   * moved-from source is dead to every reader after it — the fused call
+   * naming the source would read a consumed slot (E0900, use after move).
+   * The chain's root — a local whose producer is missing or not a chase
+   * edge — must be fixed for the whole loop: never written inside the
    * loop's body or condition and, when a single producer exists, that
-   * producer outside both. Undefined when no such root exists.
+   * producer outside both (the value-correct chain's producers all run
+   * before the loop's first read — a binding that followed the loop would
+   * have the source program reading an unbound variable). Undefined when no
+   * such root exists.
    */
   const chaseOut = (local: number, loop: Extract<IrInstr, { k: "while" }>, inLoopWrites: Set<number>): number | undefined => {
     let node = local;
@@ -314,7 +323,7 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
       const ins = counts[node] === 1 ? producerOf.get(node) : undefined;
       let next: number | undefined;
       if (ins?.k === "loadLocal") next = ins.src;
-      else if (ins?.k === "storeLocal") next = ins.src;
+      else if (ins?.k === "storeLocal" && fn.locals[ins.src]?.heap !== true) next = ins.src;
       if (next === undefined) {
         // The root: a declared local (its declare moved the reference here),
         // a parameter, a multi-write local, or a producer that is not a chase
