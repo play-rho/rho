@@ -1,0 +1,832 @@
+{
+ "schema": "rho-wrapperchain-ab/1",
+ "date": "2026-12-30",
+ "machine": "localhost arm64 Apple M4 Pro 12 cores 24 GiB",
+ "loadAverageAtStart": "10.16 12.59 10.78",
+ "baselines": {
+  "oldCompiler": "/tmp/wc-master-era/packages/compiler",
+  "newCompiler": "this tree's packages/compiler/dist",
+  "oldFace": "the pre-lane pipeline at the lane's base (master 9b6185c0c): the moved-argument dup/release chain intact, INLINE_BODY_BUDGET 30 with the per-iteration eligibility re-measure, no borrowed region binding",
+  "newFace": "this lane: the borrowed region binding + the body budget at 40 with the eligibility frozen at pass entry",
+  "node": "v26.15.0",
+  "wasmtime": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)"
+ },
+ "method": {
+  "countingBasis": "one timed run = one main() call = the fixed init + reps passes + one checksum line (the numerics harness's law); the compile sides ride the census's rep counts read from the committed census record",
+  "interleaving": "every state's every arm rides the same rounds in one process, rotated per round; the JS twin rides them too; wasmtime arms rotate across clocked spawns (the module's own ms reading, the spawn never enters it)",
+  "exactness": "every arm of a row — both trees, both engines — prints the same checksum integer and reads zero live objects at exit; a divergence is a bug, never a rounding story",
+  "estimator": "min across rounds, one calibration reading before each round (a burst only ever inflates a wall); every verdict the record carries is a ratio"
+ },
+ "shapes": {
+  "kernels/bytes.copyInto-byte": {
+   "question": "the wrapper chain the census's wrapper-chain gap names: the library call's own overhead (the shape checks, the boxed Result the *Into spelling answers, the moved-argument drop chain, a core call the inliner declined) against the in-driver plain loop of the same work",
+   "tax": "wrapper-chain",
+   "shapeKey": "n=4096",
+   "reps": 400,
+   "checksum": "ck=522240",
+   "v8": {
+    "minMs": {
+     "old-kernels": 0.0713,
+     "on-kernels": 0.0946,
+     "old-plain": 0.0902,
+     "on-plain": 0.0622,
+     "js": 0.796
+    },
+    "healthyRounds": 3,
+    "attempts": 3,
+    "calibrationRatios": [
+     1.0227187499999957,
+     1.014119750000006,
+     1.0087865000000136
+    ],
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 0.22079199999996035,
+       "on-kernels": 0.16845899999998437,
+       "old-plain": 0.13308299999994233,
+       "on-plain": 0.12854199999992488,
+       "js": 0.9142910000000484
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 0.09662500000001728,
+       "old-plain": 0.1581660000000511,
+       "on-plain": 0.14162499999997635,
+       "old-kernels": 0.07133399999997891,
+       "js": 0.9672920000000431
+      }
+     },
+     {
+      "ms": {
+       "old-plain": 0.09020800000007512,
+       "on-plain": 0.06224999999994907,
+       "old-kernels": 0.10558300000002419,
+       "on-kernels": 0.09458399999994072,
+       "js": 0.7959579999999278
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "checksum": "ck=522240",
+    "minMs": {
+     "old-kernels": 1.783,
+     "on-kernels": 1.914
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 2.070292,
+       "on-kernels": 2.048167
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 1.91375,
+       "old-kernels": 1.782625
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "wrapper_baseline": 1.2651,
+    "wrapper_cured": 0.6575,
+    "kernelsSpeedup_v8": 0.7537,
+    "plainSpeedup_v8": 1.4502,
+    "kernelsSpeedup_wasmtime": 0.9316
+   }
+  },
+  "ndarray/numeric.add-f32": {
+   "question": "the wrapper chain the census's wrapper-chain gap names: the library call's own overhead (the shape checks, the boxed Result the *Into spelling answers, the moved-argument drop chain, a core call the inliner declined) against the in-driver plain loop of the same work",
+   "tax": "wrapper-chain",
+   "shapeKey": "n=4096",
+   "reps": 400,
+   "checksum": "ck=4389456576512",
+   "v8": {
+    "minMs": {
+     "old-kernels": 3.6674,
+     "on-kernels": 2.7887,
+     "old-plain": 2.2302,
+     "on-plain": 2.2541,
+     "js": 3.599
+    },
+    "healthyRounds": 3,
+    "attempts": 3,
+    "calibrationRatios": [
+     1.0522656249999045,
+     1.0496146250000038,
+     1.048151125000004
+    ],
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 3.7244160000000193,
+       "on-kernels": 3.9321249999993597,
+       "old-plain": 2.944083000000319,
+       "on-plain": 2.8195839999998498,
+       "js": 4.743916999999783
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 3.105916999999863,
+       "old-plain": 2.230207999999948,
+       "on-plain": 2.3012500000004366,
+       "old-kernels": 3.667417000000569,
+       "js": 3.59900000000016
+      }
+     },
+     {
+      "ms": {
+       "old-plain": 2.320082999999613,
+       "on-plain": 2.254124999999476,
+       "old-kernels": 3.7700830000003407,
+       "on-kernels": 2.788666000000376,
+       "js": 4.027082999999948
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "checksum": "ck=4389456576512",
+    "minMs": {
+     "old-kernels": 49.395,
+     "on-kernels": 48.816
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 55.887958,
+       "on-kernels": 48.815625
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 65.742292,
+       "old-kernels": 49.395333
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "wrapper_baseline": 0.6081,
+    "wrapper_cured": 0.8083,
+    "kernelsSpeedup_v8": 1.3151,
+    "plainSpeedup_v8": 0.9894,
+    "kernelsSpeedup_wasmtime": 1.0119
+   }
+  },
+  "ndarray/numeric.addInto-f32": {
+   "question": "the wrapper chain the census's wrapper-chain gap names: the library call's own overhead (the shape checks, the boxed Result the *Into spelling answers, the moved-argument drop chain, a core call the inliner declined) against the in-driver plain loop of the same work",
+   "tax": "wrapper-chain",
+   "shapeKey": "n=4096",
+   "reps": 400,
+   "checksum": "ck=4389456576512",
+   "v8": {
+    "minMs": {
+     "old-kernels": 2.782,
+     "on-kernels": 2.1849,
+     "old-plain": 0.1939,
+     "on-plain": 0.183,
+     "js": 2.7274
+    },
+    "healthyRounds": 3,
+    "attempts": 3,
+    "calibrationRatios": [
+     1.0284374999998818,
+     1.0292031250000946,
+     1.0312759999999344
+    ],
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 2.807542000000467,
+       "on-kernels": 2.251750000001266,
+       "old-plain": 0.1939170000005106,
+       "on-plain": 0.1939170000005106,
+       "js": 2.7838339999998425
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 2.220832999999402,
+       "old-plain": 0.2007080000003043,
+       "on-plain": 0.19425000000046566,
+       "old-kernels": 2.7819579999995767,
+       "js": 2.7574170000007143
+      }
+     },
+     {
+      "ms": {
+       "old-plain": 0.19845900000109395,
+       "on-plain": 0.18299999999908323,
+       "old-kernels": 2.8119580000002316,
+       "on-kernels": 2.1848750000008295,
+       "js": 2.727374999998574
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "checksum": "ck=4389456576512",
+    "minMs": {
+     "old-kernels": 23.461,
+     "on-kernels": 20.163
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 23.460708,
+       "on-kernels": 20.288584
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 20.163416,
+       "old-kernels": 24.664542
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "wrapper_baseline": 0.0697,
+    "wrapper_cured": 0.0838,
+    "kernelsSpeedup_v8": 1.2733,
+    "plainSpeedup_v8": 1.0596,
+    "kernelsSpeedup_wasmtime": 1.1636
+   }
+  },
+  "ndarray/numeric.dot-f32": {
+   "question": "the wrapper chain the census's wrapper-chain gap names: the library call's own overhead (the shape checks, the boxed Result the *Into spelling answers, the moved-argument drop chain, a core call the inliner declined) against the in-driver plain loop of the same work",
+   "tax": "wrapper-chain",
+   "shapeKey": "n=4096",
+   "reps": 400,
+   "checksum": "ck=1159725056",
+   "v8": {
+    "minMs": {
+     "old-kernels": 1.2553,
+     "on-kernels": 1.253,
+     "old-plain": 0.941,
+     "on-plain": 0.9464,
+     "js": 3.682
+    },
+    "healthyRounds": 3,
+    "attempts": 3,
+    "calibrationRatios": [
+     1.0229167500001495,
+     1.019583374999911,
+     1.0271146250001948
+    ],
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 1.256667000001471,
+       "on-kernels": 1.2529999999969732,
+       "old-plain": 0.941000000002532,
+       "on-plain": 0.9463749999995343,
+       "js": 3.7024579999997513
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 1.2971250000009604,
+       "old-plain": 0.953125,
+       "on-plain": 0.9483330000002752,
+       "old-kernels": 1.2732500000020082,
+       "js": 3.6820410000000265
+      }
+     },
+     {
+      "ms": {
+       "old-plain": 0.9775840000002063,
+       "on-plain": 0.9920420000016748,
+       "old-kernels": 1.2552920000016456,
+       "on-kernels": 1.3527089999988675,
+       "js": 3.7041250000002037
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "checksum": "ck=1159725056",
+    "minMs": {
+     "old-kernels": 55.384,
+     "on-kernels": 55.47
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 55.946625,
+       "on-kernels": 55.470125
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 56.306084,
+       "old-kernels": 55.383917
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "wrapper_baseline": 0.7496,
+    "wrapper_cured": 0.7553,
+    "kernelsSpeedup_v8": 1.0018,
+    "plainSpeedup_v8": 0.9943,
+    "kernelsSpeedup_wasmtime": 0.9984
+   }
+  },
+  "ndarray/numeric.addBroadcast-f32": {
+   "question": "the wrapper chain the census's wrapper-chain gap names: the library call's own overhead (the shape checks, the boxed Result the *Into spelling answers, the moved-argument drop chain, a core call the inliner declined) against the in-driver plain loop of the same work",
+   "tax": "wrapper-chain",
+   "shapeKey": "n=4096",
+   "reps": 400,
+   "checksum": "ck=4389456576512",
+   "v8": {
+    "minMs": {
+     "old-kernels": 3.2575,
+     "on-kernels": 3.1492,
+     "old-plain": 2.2365,
+     "on-plain": 2.2552,
+     "js": 4.8151
+    },
+    "healthyRounds": 3,
+    "attempts": 3,
+    "calibrationRatios": [
+     1.0306562499999927,
+     1.0330990000002203,
+     1.014901000000009
+    ],
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 3.9361250000001746,
+       "on-kernels": 3.957791000000725,
+       "old-plain": 2.2364999999990687,
+       "on-plain": 2.2867500000029395,
+       "js": 4.852583000003506
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 3.464458000002196,
+       "old-plain": 2.3836670000018785,
+       "on-plain": 2.256916000002093,
+       "old-kernels": 3.66962500000227,
+       "js": 4.8151250000009895
+      }
+     },
+     {
+      "ms": {
+       "old-plain": 2.333542000000307,
+       "on-plain": 2.2552079999986745,
+       "old-kernels": 3.257499999999709,
+       "on-kernels": 3.1492079999989073,
+       "js": 7.174584000000323
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "checksum": "ck=4389456576512",
+    "minMs": {
+     "old-kernels": 59.621,
+     "on-kernels": 58.253
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 59.62125,
+       "on-kernels": 63.889458
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 58.25325,
+       "old-kernels": 64.452
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "wrapper_baseline": 0.6866,
+    "wrapper_cured": 0.7161,
+    "kernelsSpeedup_v8": 1.0344,
+    "plainSpeedup_v8": 0.9917,
+    "kernelsSpeedup_wasmtime": 1.0235
+   }
+  },
+  "kernels/cmath.mulC64-f32": {
+   "question": "the wrapper chain the census's wrapper-chain gap names: the library call's own overhead (the shape checks, the boxed Result the *Into spelling answers, the moved-argument drop chain, a core call the inliner declined) against the in-driver plain loop of the same work",
+   "tax": "wrapper-chain",
+   "shapeKey": "n=4096",
+   "reps": 400,
+   "checksum": "ck=120259084288",
+   "v8": {
+    "minMs": {
+     "old-kernels": 3.2048,
+     "on-kernels": 3.3464,
+     "old-plain": 5.7595,
+     "on-plain": 5.8124,
+     "js": 7.443
+    },
+    "healthyRounds": 3,
+    "attempts": 3,
+    "calibrationRatios": [
+     1.0293384999999944,
+     1.032203125000251,
+     1.0062864999999874
+    ],
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 3.4435000000012224,
+       "on-kernels": 3.391124999998283,
+       "old-plain": 5.759457999996812,
+       "on-plain": 5.812374999997701,
+       "js": 9.484333000000333
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 3.4092080000009446,
+       "old-plain": 5.809625000001688,
+       "on-plain": 5.875917000001209,
+       "old-kernels": 3.377375000000029,
+       "js": 7.442957999999635
+      }
+     },
+     {
+      "ms": {
+       "old-plain": 5.887750000001688,
+       "on-plain": 5.956707999997889,
+       "old-kernels": 3.204834000000119,
+       "on-kernels": 3.346417000000656,
+       "js": 7.7323340000002645
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "checksum": "ck=120259084288",
+    "minMs": {
+     "old-kernels": 62.212,
+     "on-kernels": 62.421
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 62.2125,
+       "on-kernels": 63.863375
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 62.420583,
+       "old-kernels": 75.113125
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "wrapper_baseline": 1.7971,
+    "wrapper_cured": 1.7369,
+    "kernelsSpeedup_v8": 0.9577,
+    "plainSpeedup_v8": 0.9909,
+    "kernelsSpeedup_wasmtime": 0.9967
+   }
+  },
+  "kernels/intvector.copyInto-i32": {
+   "question": "the wrapper chain the census's wrapper-chain gap names: the library call's own overhead (the shape checks, the boxed Result the *Into spelling answers, the moved-argument drop chain, a core call the inliner declined) against the in-driver plain loop of the same work",
+   "tax": "wrapper-chain",
+   "shapeKey": "n=4096",
+   "reps": 400,
+   "checksum": "ck=12288",
+   "v8": {
+    "minMs": {
+     "old-kernels": 0.0987,
+     "on-kernels": 0.0948,
+     "old-plain": 0.0797,
+     "on-plain": 0.0796,
+     "js": 1.0798
+    },
+    "healthyRounds": 3,
+    "attempts": 3,
+    "calibrationRatios": [
+     1.0277552500001548,
+     1.033541624999998,
+     1.00326562500004
+    ],
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 0.1892919999991136,
+       "on-kernels": 0.11183399999936228,
+       "old-plain": 0.07966699999815319,
+       "on-plain": 0.08179200000085984,
+       "js": 1.1052500000005239
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 0.12366699999984121,
+       "old-plain": 0.08116700000027777,
+       "on-plain": 0.09333399999741232,
+       "old-kernels": 0.09866599999804748,
+       "js": 1.0936249999977008
+      }
+     },
+     {
+      "ms": {
+       "old-plain": 0.09954199999992852,
+       "on-plain": 0.07962500000212458,
+       "old-kernels": 0.09904100000130711,
+       "on-kernels": 0.09483300000283634,
+       "js": 1.0797500000007858
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "checksum": "ck=12288",
+    "minMs": {
+     "old-kernels": 4.806,
+     "on-kernels": 4.96
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 4.806,
+       "on-kernels": 4.959792
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 5.039042,
+       "old-kernels": 4.905167
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "wrapper_baseline": 0.8075,
+    "wrapper_cured": 0.8397,
+    "kernelsSpeedup_v8": 1.0411,
+    "plainSpeedup_v8": 1.0013,
+    "kernelsSpeedup_wasmtime": 0.969
+   }
+  },
+  "kernels/intvector.add-i32": {
+   "question": "the wrapper chain the census's wrapper-chain gap names: the library call's own overhead (the shape checks, the boxed Result the *Into spelling answers, the moved-argument drop chain, a core call the inliner declined) against the in-driver plain loop of the same work",
+   "tax": "wrapper-chain",
+   "shapeKey": "n=4096",
+   "reps": 400,
+   "checksum": "ck=32768",
+   "v8": {
+    "minMs": {
+     "old-kernels": 1.0168,
+     "on-kernels": 1.039,
+     "old-plain": 2.2625,
+     "on-plain": 2.239,
+     "js": 1.7633
+    },
+    "healthyRounds": 3,
+    "attempts": 3,
+    "calibrationRatios": [
+     1.0405781250001382,
+     1.0211978749998707,
+     1.028374999999869
+    ],
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 1.0278749999997672,
+       "on-kernels": 1.0432499999988067,
+       "old-plain": 2.262458000001061,
+       "on-plain": 2.2552079999986745,
+       "js": 1.9215000000003783
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 1.0625839999993332,
+       "old-plain": 2.298624999999447,
+       "on-plain": 2.244709000002331,
+       "old-kernels": 1.0167919999985315,
+       "js": 1.7633330000026035
+      }
+     },
+     {
+      "ms": {
+       "old-plain": 2.3065419999984442,
+       "on-plain": 2.238999999997759,
+       "old-kernels": 1.0339170000006561,
+       "on-kernels": 1.0389590000013413,
+       "js": 1.7817089999989548
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "checksum": "ck=32768",
+    "minMs": {
+     "old-kernels": 38.869,
+     "on-kernels": 38.047
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 40.637,
+       "on-kernels": 38.047458
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 38.457459,
+       "old-kernels": 38.868542
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "wrapper_baseline": 2.2251,
+    "wrapper_cured": 2.155,
+    "kernelsSpeedup_v8": 0.9786,
+    "plainSpeedup_v8": 1.0105,
+    "kernelsSpeedup_wasmtime": 1.0216
+   }
+  },
+  "kernels/vectorf32.zipMap-f32": {
+   "question": "the wrapper chain the census's wrapper-chain gap names: the library call's own overhead (the shape checks, the boxed Result the *Into spelling answers, the moved-argument drop chain, a core call the inliner declined) against the in-driver plain loop of the same work",
+   "tax": "wrapper-chain",
+   "shapeKey": "n=4096",
+   "reps": 400,
+   "checksum": "ck=4389456576512",
+   "v8": {
+    "minMs": {
+     "old-kernels": 3.369,
+     "on-kernels": 3.5591,
+     "old-plain": 2.165,
+     "on-plain": 2.154,
+     "js": 4.4137
+    },
+    "healthyRounds": 3,
+    "attempts": 3,
+    "calibrationRatios": [
+     1.047458375000133,
+     1.0429582500000834,
+     1.0236250000002656
+    ],
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 3.619874999996682,
+       "on-kernels": 4.729542000000947,
+       "old-plain": 3.0414590000000317,
+       "on-plain": 2.2142080000012356,
+       "js": 5.917124999999942
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 3.825417000000016,
+       "old-plain": 2.2412920000024315,
+       "on-plain": 2.2336249999971187,
+       "old-kernels": 3.6754169999985606,
+       "js": 4.446665999999823
+      }
+     },
+     {
+      "ms": {
+       "old-plain": 2.165041000000201,
+       "on-plain": 2.153958999999304,
+       "old-kernels": 3.3690419999984442,
+       "on-kernels": 3.5590829999964626,
+       "js": 4.413749999999709
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "checksum": "ck=4389456576512",
+    "minMs": {
+     "old-kernels": 174.711,
+     "on-kernels": 170.076
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 176.573709,
+       "on-kernels": 170.075792
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 176.058792,
+       "old-kernels": 174.711
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "wrapper_baseline": 0.6426,
+    "wrapper_cured": 0.6052,
+    "kernelsSpeedup_v8": 0.9466,
+    "plainSpeedup_v8": 1.0051,
+    "kernelsSpeedup_wasmtime": 1.0273
+   }
+  },
+  "kernels/vectorf32.mapInto-f32": {
+   "question": "the wrapper chain the census's wrapper-chain gap names: the library call's own overhead (the shape checks, the boxed Result the *Into spelling answers, the moved-argument drop chain, a core call the inliner declined) against the in-driver plain loop of the same work",
+   "tax": "wrapper-chain",
+   "shapeKey": "n=4096",
+   "reps": 400,
+   "checksum": "ck=-4423816314880",
+   "v8": {
+    "minMs": {
+     "old-kernels": 0.4758,
+     "on-kernels": 0.4713,
+     "old-plain": 1.0135,
+     "on-plain": 0.989,
+     "js": 12.917
+    },
+    "healthyRounds": 3,
+    "attempts": 3,
+    "calibrationRatios": [
+     1.0416822500001217,
+     1.041354124999998,
+     1.0476144999997814
+    ],
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 0.5270420000015292,
+       "on-kernels": 0.47133299999768496,
+       "old-plain": 1.339124999998603,
+       "on-plain": 0.9890420000010636,
+       "js": 12.916959000001953
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 0.4752090000001772,
+       "old-plain": 1.0135000000009313,
+       "on-plain": 1.0206250000010186,
+       "old-kernels": 0.4758330000004207,
+       "js": 15.739042000001064
+      }
+     },
+     {
+      "ms": {
+       "old-plain": 1.368665999998484,
+       "on-plain": 1.194207999997161,
+       "old-kernels": 1.007499999999709,
+       "on-kernels": 1.2244160000009288,
+       "js": 13.891958000000159
+      }
+     }
+    ]
+   },
+   "wasmtime": {
+    "reps": 16000,
+    "checksum": "ck=-4423816314880",
+    "minMs": {
+     "old-kernels": 19.54,
+     "on-kernels": 18.242
+    },
+    "rounds": [
+     {
+      "ms": {
+       "old-kernels": 19.539625,
+       "on-kernels": 18.832791
+      }
+     },
+     {
+      "ms": {
+       "on-kernels": 18.242083,
+       "old-kernels": 21.145
+      }
+     }
+    ]
+   },
+   "ratios": {
+    "wrapper_baseline": 2.1301,
+    "wrapper_cured": 2.0985,
+    "kernelsSpeedup_v8": 1.0095,
+    "plainSpeedup_v8": 1.0248,
+    "kernelsSpeedup_wasmtime": 1.0712
+   }
+  }
+ }
+}
