@@ -31,11 +31,12 @@ export class WorkerPool {
 
   /**
    * Take a worker for one call: the warm spare when there is one, a fresh
-   * spawn otherwise. `undefined` when the spawn threw — the caller falls
-   * back to its in-place path, exactly as a bare `new Worker` throw did
-   * before the pool existed. The caller owns the handlers from here: it
-   * installs its own onmessage/onerror for the run and decides this
-   * worker's end (`release` when the run is clean, `kill` when it is not).
+   * spawn otherwise. `undefined` when the spawn threw — the caller refuses
+   * by name (its run's `runtimeError`), never an in-place rerun: the
+   * visitor program does not execute on the page thread. The caller owns
+   * the handlers from here: it installs its own onmessage/onerror for the
+   * run and decides this worker's end (`release` when the run is clean,
+   * `kill` when it is not).
    */
   acquire(): Worker | undefined {
     const spare = this.#spare;

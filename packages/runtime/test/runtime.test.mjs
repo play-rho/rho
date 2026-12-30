@@ -232,9 +232,25 @@ describe("compile once, instantiate many", () => {
     );
     assert.equal(streamed.exports.one(), 1);
     // A missing/wrong content type must not lose the module: the buffered
-    // fallback instantiates the same bytes.
-    const buffered = await instantiateModule(new Response(wasm, {}), {}, { requiredAbi: { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR } });
+    // fallback instantiates the same bytes — and NAMES itself: the
+    // explicit-fallback law logs the cause and the cure when the fallback
+    // is taken, so a mislabeling server is not hidden by a quiet second
+    // read. The streamed (non-fallback) leg warns nothing.
+    const warns = [];
+    const originalWarn = console.warn;
+    console.warn = (message) => {
+      warns.push(String(message));
+    };
+    let buffered;
+    try {
+      buffered = await instantiateModule(new Response(wasm, {}), {}, { requiredAbi: { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR } });
+    } finally {
+      console.warn = originalWarn;
+    }
     assert.equal(buffered.exports.one(), 1);
+    assert.equal(warns.length, 1, "the fallback logs exactly one line");
+    assert.match(warns[0], /streaming instantiate fell back to the buffered read/, "the line names the fallback");
+    assert.match(warns[0], /application\/wasm/, "the line names the cure");
     // A failed fetch answer is refused with the fetch named, not a bare
     // engine error.
     await assert.rejects(

@@ -21,7 +21,7 @@
  * worker becomes the next run's spare.
  */
 
-import { executeProgram, type ExecutionResult } from "@play-rho/playground/core";
+import type { ExecutionResult } from "@play-rho/playground/core";
 import { WorkerPool } from "./worker-pool.js";
 
 // The worker file is referenced by URL so the bundler (vite, since the
@@ -158,31 +158,32 @@ type WorkerDisposition = "recycle" | "kill";
  * One worker round trip: post a request, take the result back, and stop the
  * whole thing after `limitMs` with `timedOut`. The worker comes from the
  * page's pool — the warm spare when one waits, a fresh spawn otherwise —
- * and a clean answer hands it back. `runInPlace` covers the pages without
- * workers (and a worker script that fails to load) — each caller supplies
- * its own, so this module never pulls the export-call machinery in. The
- * fallback races the same `limitMs` (a fresh window from its own start),
- * so a run answers within the limit on either path. `M` lets the export
- * runner extend the message with its call.
+ * and a clean answer hands it back. The worker is the ONLY execution path:
+ * a host without workers, a spawn that threw, or a worker script that
+ * fails to load is a named refusal (`runtimeError`), never an in-place run
+ * — the visitor program never runs on the page thread, where no timer can
+ * preempt a synchronous infinite `main` and the time-limit law would be
+ * silently lost. `M` lets the export runner extend the message with its
+ * call.
  */
 export function viaWorker<M extends RunRequestMessage>(
   wasm: Uint8Array,
   limitMs: number,
   message: M,
-  runInPlace: () => Promise<ExecutionResult>,
 ): Promise<ExecutionResult> {
-  // Without workers (or on a protocol that refuses them) run in place.
+  // Without workers (or on a protocol that refuses them) the run refuses:
+  // the same law the interactive flavor keeps, named for the runner.
   if (typeof Worker === "undefined") {
-    return runInPlace();
+    return Promise.resolve({ ok: false, runtimeError: "the run needs workers, which this page does not have" });
   }
 
   return new Promise((resolve) => {
     const worker = runWorkerPool.acquire();
     if (worker === undefined) {
       // The spawn threw (no worker support here, or the constructor
-      // refused): the page can still run in place, with no race — the same
-      // shape a bare `new Worker` throw had before the pool.
-      resolve(runInPlace());
+      // refused): the run refuses by name — the page never executes the
+      // program on its own thread.
+      resolve({ ok: false, runtimeError: "the run's worker could not start" });
       return;
     }
 
@@ -202,23 +203,14 @@ export function viaWorker<M extends RunRequestMessage>(
       finish(event.data.result, "recycle");
     };
     worker.onerror = (event) => {
-      // The worker script itself failed to load: the worker is done — the
-      // killability law stops it here, never to be recycled — but the page
-      // can still run in place, with the same limit the worker would have
-      // had. The failed attempt has already spent part of the window, so
-      // the stale timer is retired and the limit restarts from the
-      // fallback's first tick: the fallback is raced against limitMs, and
-      // a fallback that never settles reports timedOut like a worker run
-      // would. (A fallback blocked inside a synchronous infinite `main`
-      // cannot be preempted on the page thread — no timer can fire while
-      // wasm holds the thread — so this race bounds every case the event
-      // loop can serve.) The restarted limit's own finish kills again,
-      // harmlessly: the worker died at the error.
+      // The worker script itself failed to load: the run refuses by name —
+      // the killability law stops the worker here, never to be recycled,
+      // and the page reports the failure like any other runtime error
+      // instead of silently losing the time-limit guarantee to an in-place
+      // rerun.
       event.preventDefault();
       runWorkerPool.kill(worker);
-      clearTimeout(timer);
-      timer = setTimeout(() => finish({ ok: false, timedOut: true }, "kill"), limitMs);
-      void runInPlace().then((result) => finish(result, "kill"));
+      finish({ ok: false, runtimeError: "the run's worker failed to load" }, "kill");
     };
     worker.postMessage({ id: 0, wasm, ...message });
   });
@@ -233,9 +225,7 @@ export function runInWorker(
   sourceMap?: string,
   memory?: WebAssembly.Memory,
 ): Promise<ExecutionResult> {
-  return viaWorker(wasm, limitMs, { input, source, fsFiles, sourceMap, memory }, () =>
-    executeProgram(wasm, input, source, fsFiles, sourceMap, memory),
-  );
+  return viaWorker(wasm, limitMs, { input, source, fsFiles, sourceMap, memory });
 }
 
 /**

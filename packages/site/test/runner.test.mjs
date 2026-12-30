@@ -29,13 +29,14 @@ registerHooks({
  * run spawns, a clean run's worker becomes the pool's spare and the next
  * run rides it, and the killability law stops a worker that hit its time
  * limit or errored — that worker is terminated and never recycled. The
- * worker path answers the posted result; a worker whose script fails falls
- * back to `runInPlace` with its OWN full limit — the failed attempt's stale
- * timer is retired, the fallback is raced against `limitMs`, and a fallback
- * that never settles reports `timedOut` like a worker run would. Dispose
- * answers only the spare slot — a run still in flight settles normally and
- * its worker re-parks — and `kill` is idempotent on an already-stopped
- * worker: the second call finds it stopped, changes nothing, throws nothing.
+ * worker is the ONLY execution path: a page without workers, a spawn that
+ * threw, or a worker whose script fails is a named refusal
+ * (`runtimeError`), never an in-place run — the visitor program never runs
+ * on the page thread, where no timer can preempt a synchronous infinite
+ * `main`. Dispose answers only the spare slot — a run still in flight
+ * settles normally and its worker re-parks — and `kill` is idempotent on an
+ * already-stopped worker: the second call finds it stopped, changes
+ * nothing, throws nothing.
  */
 
 /** The fake Worker: records the post, answers through test-driven events. */
@@ -146,9 +147,7 @@ describe("viaWorker: the run worker round trip", () => {
   it("a working worker answers the posted result and is recycled, not stopped", async () => {
     const { viaWorker } = await import("../src/assets/runner.ts");
     await withFakeWorker(async () => {
-      const run = viaWorker(WASM, 5000, { source: "fn main() -> i32 { 7 }" }, async () => {
-        throw new Error("the fallback must not run when the worker answers");
-      });
+      const run = viaWorker(WASM, 5000, { source: "fn main() -> i32 { 7 }" });
       const worker = FakeWorker.last;
       assert.ok(worker !== null, "the worker was constructed");
       assert.equal(worker.posted.id, 0, "the request carries id 0");
@@ -163,31 +162,27 @@ describe("viaWorker: the run worker round trip", () => {
     });
   });
 
-  it("a failed worker script falls back in place and publishes the in-place result", async () => {
+  it("a worker whose script fails refuses by name — the page never runs the program in place", async () => {
     const { viaWorker } = await import("../src/assets/runner.ts");
     await withFakeWorker(async () => {
-      const run = viaWorker(WASM, 5000, {}, async () => OK);
+      const run = viaWorker(WASM, 5000, {});
       FakeWorker.last.failScript();
-      assert.deepEqual(await run, OK, "the in-place result rides through");
+      const result = await run;
+      assert.equal(result.ok, false, "the run does not answer ok");
+      assert.match(result.runtimeError, /worker failed to load/, "the refusal names the failed worker");
       assert.equal(FakeWorker.last.terminated, true, "the failed worker is stopped");
     });
   });
 
-  it("a never-settling fallback reports timedOut at the limit", async () => {
+  it("a host without workers refuses by name, no worker constructed", async () => {
     const { viaWorker } = await import("../src/assets/runner.ts");
-    await withFakeWorker(async () => {
-      const clock = mockTimers();
-      try {
-        const run = viaWorker(WASM, 1000, {}, () => new Promise(() => {}));
-        FakeWorker.last.failScript();
-        clock.tick(2000);
-        assert.deepEqual(await run, TIMED_OUT, "the raced limit answers timedOut");
-        assert.equal(FakeWorker.last.terminated, true);
-        assert.equal(clock.pending(), 0, "no timer dangles past the answer");
-      } finally {
-        clock.restore();
-      }
-    });
+    // No Worker global at all (the real global is restored by withFakeWorker;
+    // here the test runs without it — Node carries no Worker, the browser
+    // floor's absence).
+    const run = viaWorker(WASM, 5000, {});
+    const result = await run;
+    assert.equal(result.ok, false, "the run does not answer ok");
+    assert.match(result.runtimeError, /needs workers/, "the refusal names the missing worker support");
   });
 
   it("a worker answer arriving after the timed-out limit is ignored", async () => {
@@ -200,9 +195,7 @@ describe("viaWorker: the run worker round trip", () => {
     await withFakeWorker(async () => {
       const clock = mockTimers();
       try {
-        const run = viaWorker(WASM, 1000, {}, async () => {
-          throw new Error("the fallback must not run after a worker timeout");
-        });
+        const run = viaWorker(WASM, 1000, {});
         const worker = FakeWorker.last;
         clock.tick(1000);
         assert.deepEqual(await run, TIMED_OUT, "the limit answers first");
@@ -210,45 +203,6 @@ describe("viaWorker: the run worker round trip", () => {
         worker.answer(OK);
         assert.deepEqual(await run, TIMED_OUT, "the promise keeps the timed-out result");
         assert.equal(clock.pending(), 0, "no timer dangles after the late answer");
-      } finally {
-        clock.restore();
-      }
-    });
-  });
-
-  it("the fallback is raced against its OWN full limit: the failed attempt's stale timer cannot cut the window short", async () => {
-    const { viaWorker } = await import("../src/assets/runner.ts");
-    await withFakeWorker(async () => {
-      const clock = mockTimers();
-      try {
-        // The script fails at tick 150 — the attempt spent 150 of the 1000 —
-        // and the in-place run needs 900 ticks from its own start. Under the
-        // fresh window it finishes at tick 1050, before the restarted limit
-        // at 1150; a stale timer would have fired at 1000 and answered
-        // timedOut while the run was still going.
-        let resolveFallback;
-        const run = viaWorker(
-          WASM,
-          1000,
-          {},
-          () =>
-            new Promise((resolve) => {
-              setTimeout(() => {
-                resolveFallback = resolve;
-              }, 900);
-            }),
-        );
-        const worker = FakeWorker.last;
-        setTimeout(() => worker.failScript(), 150);
-        clock.tick(1000); // the stale limit is retired at 150; the fallback clock starts
-        clock.tick(50); // the fallback's own 900-tick timer is due at 1050
-        assert.ok(resolveFallback !== undefined, "the fallback window was not cut short");
-        resolveFallback(OK);
-        await Promise.resolve(); // the finish microtask retires the restarted limit
-        clock.tick(2000);
-        assert.deepEqual(await run, OK, "the in-place result beats the restarted limit");
-        assert.equal(worker.terminated, true);
-        assert.equal(clock.pending(), 0, "the restarted limit timer was retired with the answer");
       } finally {
         clock.restore();
       }
@@ -265,18 +219,14 @@ describe("the run worker pool: one spare, the killability law over it", () => {
   it("a clean run's worker becomes the spare and the next run rides it without a new spawn", async () => {
     const { viaWorker } = await import("../src/assets/runner.ts");
     await withFakeWorker(async () => {
-      const first = viaWorker(WASM, 5000, {}, async () => {
-        throw new Error("the worker must answer");
-      });
+      const first = viaWorker(WASM, 5000, {});
       const firstWorker = FakeWorker.last;
       assert.equal(FakeWorker.constructed, 1, "the cold pool spawned once");
       firstWorker.answer(OK);
       assert.deepEqual(await first, OK);
       assert.equal(firstWorker.terminated, false, "the clean worker is kept");
 
-      const second = viaWorker(WASM, 5000, {}, async () => {
-        throw new Error("the worker must answer");
-      });
+      const second = viaWorker(WASM, 5000, {});
       assert.equal(FakeWorker.constructed, 1, "the spare was handed out — no second spawn");
       assert.equal(FakeWorker.last, firstWorker, "the next run rides the same worker");
       const OK2 = { ok: true, value: "8" };
@@ -291,15 +241,13 @@ describe("the run worker pool: one spare, the killability law over it", () => {
     await withFakeWorker(async () => {
       const clock = mockTimers();
       try {
-        const run = viaWorker(WASM, 1000, {}, async () => {
-          throw new Error("the fallback must not run after a worker timeout");
-        });
+        const run = viaWorker(WASM, 1000, {});
         const deadWorker = FakeWorker.last;
         clock.tick(1000);
         assert.deepEqual(await run, TIMED_OUT, "the limit answers");
         assert.equal(deadWorker.terminated, true, "the timed-out worker is stopped");
 
-        const next = viaWorker(WASM, 5000, {}, async () => OK);
+        const next = viaWorker(WASM, 5000, {});
         assert.equal(FakeWorker.constructed, 2, "the pool spawned fresh — the dead worker is not handed out");
         assert.notEqual(FakeWorker.last, deadWorker, "no later run inherits the worker that ignored its limit");
         FakeWorker.last.answer(OK);
@@ -313,13 +261,13 @@ describe("the run worker pool: one spare, the killability law over it", () => {
   it("the killability law: a worker whose script failed is stopped and never enters the spare", async () => {
     const { viaWorker } = await import("../src/assets/runner.ts");
     await withFakeWorker(async () => {
-      const failed = viaWorker(WASM, 5000, {}, async () => OK);
+      const failed = viaWorker(WASM, 5000, {});
       const deadWorker = FakeWorker.last;
       deadWorker.failScript();
       await failed;
       assert.equal(deadWorker.terminated, true, "the errored worker is stopped at the error");
 
-      const next = viaWorker(WASM, 5000, {}, async () => OK);
+      const next = viaWorker(WASM, 5000, {});
       assert.equal(FakeWorker.constructed, 2, "the pool spawned fresh — an errored worker is not recycled");
       assert.notEqual(FakeWorker.last, deadWorker);
       FakeWorker.last.answer(OK);
@@ -330,7 +278,7 @@ describe("the run worker pool: one spare, the killability law over it", () => {
   it("a clean spare that dies while idle is dropped: the next run spawns fresh", async () => {
     const { viaWorker } = await import("../src/assets/runner.ts");
     await withFakeWorker(async () => {
-      const first = viaWorker(WASM, 5000, {}, async () => OK);
+      const first = viaWorker(WASM, 5000, {});
       const spare = FakeWorker.last;
       spare.answer(OK);
       await first;
@@ -340,7 +288,7 @@ describe("the run worker pool: one spare, the killability law over it", () => {
       // error handler): the pool must not hand it to a later run.
       spare.failScript();
       assert.equal(spare.terminated, true, "the dead spare is stopped");
-      const next = viaWorker(WASM, 5000, {}, async () => OK);
+      const next = viaWorker(WASM, 5000, {});
       assert.equal(FakeWorker.constructed, 2, "the pool rebuilt the spare lazily");
       assert.notEqual(FakeWorker.last, spare);
       FakeWorker.last.answer(OK);
@@ -351,9 +299,9 @@ describe("the run worker pool: one spare, the killability law over it", () => {
   it("two overlapping clean runs leave one spare; the surplus clean worker stops", async () => {
     const { viaWorker } = await import("../src/assets/runner.ts");
     await withFakeWorker(async () => {
-      const a = viaWorker(WASM, 5000, {}, async () => OK);
+      const a = viaWorker(WASM, 5000, {});
       const workerA = FakeWorker.last;
-      const b = viaWorker(WASM, 5000, {}, async () => OK);
+      const b = viaWorker(WASM, 5000, {});
       const workerB = FakeWorker.last;
       assert.equal(FakeWorker.constructed, 2, "no spare at hand-out time: two spawns");
       assert.notEqual(workerA, workerB);
@@ -367,7 +315,7 @@ describe("the run worker pool: one spare, the killability law over it", () => {
       assert.equal(workerA.terminated, false, "the spare survives the surplus's stop");
 
       const firstPost = workerA.posted;
-      const third = viaWorker(WASM, 5000, {}, async () => OK);
+      const third = viaWorker(WASM, 5000, {});
       assert.equal(FakeWorker.constructed, 2, "the third run rides the spare — no third spawn");
       // The spare is handed out, not constructed: the request lands on the
       // worker that came back clean, and only its answer settles the run.
@@ -380,14 +328,14 @@ describe("the run worker pool: one spare, the killability law over it", () => {
   it("dispose stops the idle spare and the next run spawns fresh", async () => {
     const { viaWorker, runWorkerPool } = await import("../src/assets/runner.ts");
     await withFakeWorker(async () => {
-      const first = viaWorker(WASM, 5000, {}, async () => OK);
+      const first = viaWorker(WASM, 5000, {});
       const spare = FakeWorker.last;
       spare.answer(OK);
       await first;
 
       runWorkerPool.dispose();
       assert.equal(spare.terminated, true, "dispose stops the parked worker");
-      const next = viaWorker(WASM, 5000, {}, async () => OK);
+      const next = viaWorker(WASM, 5000, {});
       assert.equal(FakeWorker.constructed, 2, "the pool is cold after dispose");
       FakeWorker.last.answer(OK);
       await next;
@@ -404,7 +352,7 @@ describe("the run worker pool: one spare, the killability law over it", () => {
     // next run rides it without a new spawn.
     const { viaWorker, runWorkerPool } = await import("../src/assets/runner.ts");
     await withFakeWorker(async () => {
-      const first = viaWorker(WASM, 5000, {}, async () => OK);
+      const first = viaWorker(WASM, 5000, {});
       const workerA = FakeWorker.last;
       workerA.answer(OK);
       assert.deepEqual(await first, OK);
@@ -413,10 +361,10 @@ describe("the run worker pool: one spare, the killability law over it", () => {
       // workerA leaves the spare slot for the second run (in flight); a
       // third run spawns fresh and its clean answer parks it — one worker
       // in flight, one parked, two spawns in the pool's whole life.
-      const second = viaWorker(WASM, 5000, {}, async () => OK);
+      const second = viaWorker(WASM, 5000, {});
       assert.equal(FakeWorker.last, workerA, "the second run rode the spare — no second spawn");
       const secondPost = workerA.posted;
-      const third = viaWorker(WASM, 5000, {}, async () => OK);
+      const third = viaWorker(WASM, 5000, {});
       const workerC = FakeWorker.last;
       assert.equal(FakeWorker.constructed, 2, "no spare at hand-out time: the third run spawned fresh");
       assert.notEqual(workerC, workerA);
@@ -432,7 +380,7 @@ describe("the run worker pool: one spare, the killability law over it", () => {
       workerA.answer(OK);
       assert.deepEqual(await second, OK, "the pending run settles resolved with its worker's answer");
 
-      const next = viaWorker(WASM, 5000, {}, async () => OK);
+      const next = viaWorker(WASM, 5000, {});
       assert.equal(FakeWorker.constructed, 2, "no new spawn: the settled run's worker re-parked as the spare");
       assert.notEqual(workerA.posted, secondPost, "the next run's request landed on the re-parked worker");
       workerA.answer(OK);
