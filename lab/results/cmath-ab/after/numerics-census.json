@@ -1,0 +1,4990 @@
+{
+  "schema": "rho-numerics/1",
+  "record": "census",
+  "supersedes": [
+    "lab/results/numerics-census.json (the 2026-12-29 landing take — its --sweep none named the small/medium sweep's absence; this take carries the full sweep and the rows the committed record predates: the reduction family and the threads-path rows)",
+    "lab/results/kernels.json (the kernels three-way V8 record)",
+    "lab/results/kernels-engines.json (the kernels three-way both-engines record)",
+    "lab/results/kernelsbytes.json, kernelsconv.json, kernelsgemm.json (the per-family records)",
+    "lab/results/ndarray.json (the ndarray convenience record)",
+    "lab/results/simd-library.json (the audio/dsp pair record)",
+    "lab/results/kernelcons.json, lab/results/nnmig.json (the two divergent consumer records)"
+  ],
+  "date": "2026-12-30",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpus": 12,
+    "cpu": "Apple M4 Pro"
+  },
+  "loadAverageAtStart": "25.16 19.03 17.00",
+  "method": "lab/numerics/numerics-run.mjs — the census: every row of the operation table (the whole public kernel + ndarray surface in the tree today, plus the FFT compute row) measured as: the library call under the default build (the accelerated arm), the SAME driver under features:[] (the SIMD-off twin; the arms are bit-identical by construction and the run proves it), the in-driver plain-loop twin of the same work, the hand-written JS TypedArray arm riding the same V8 rounds (fround at every f32 rounding step — the conservative exact spelling: it can only make the JS baseline harder to beat), and for the compute rows the Rust-to-wasm reference (its own module and flags under baselines.rust; both engines). One timed run = one main() call = the fixed fill + reps passes + one checksum line; the checksum is the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output, byte-identical across every arm, build and engine — and the cumulative rows (whose passes evolve their state across passes: the complex mac rows, the in-place decay, the defilter add) carry repsLocked so both engines' legs run the SAME rep count, the like-with-like clause the cross-engine law reads under. The threads-path rows take their own leg: each family's serial / shared copy-free / copying-pool triple (numeric-surface section 20) in one threads module over the shared arena — instantiated in-process against one shared WebAssembly.Memory with two worker threads, the arms riding the same interleaved calibrated rounds at one rep count, the checksums read from the region cells against the JS replica of the kernel's exact association and re-proven at the config's rep count; the copying fold's per-worker order is that leg's own stated checksum; the wasmtime leg cannot carry a shared memory (the engine matrix's threads row), so these rows' readings are V8-row facts and the entries say so. Sizes: the bulk shapes both engines (elementwise 4096; gemm 64^3; convolution 64^2; the FFT 4096 and 65536), the small/medium/tail sweep (8, 16, 64, 128, 1000, 2050, 4095) and the nonsquare/remainder shapes on the V8 leg for the family representatives (--sweep all widens to every row; the 2-D families' second bulk cube rides both engines); the threads rows ride their section 20 shapes on the V8 leg alone",
+  "methodNote": "the copy multiple's baseline is the copyInto/copy row's own kernels arm at the same size and engine (the same bytes moved); the contract below is GENERATED from the rows' readings — every miss on a promise floor carries the gaps the arm deltas and the vectorizer's own refusal remarks name, filed from the gap catalog, and a promise miss with no gap filed is recorded as the finding it is. Taken on tree aa8e6aff0ce759aade6e58bfb319af3a0af5c1b6 (the structured-SSA final pipeline — the schema carries no commit slot, so the method note names the tree; the harness's own header strings are the only edits beside it, none of them pipeline source)",
+  "laws": {
+    "timing": "calibrated interleaved min-of-rounds: warm-ups, then healthy rounds with the order rotated per round and one calibration reading between rounds; a round whose calibration ratio passes the 1.8 burst bar is named poisoned in the record while its samples still ride the min (a burst only ever inflates a side's wall). The wasmtime leg runs the same round structure over clocked in-module runs (the module reads the WASI preview1 monotonic clock around its rep loop and prints ms= ahead of the checksum), one spawned process per round",
+    "ratioForm": "a floor is judged by the ratio of the arms measured in the same process and the same rounds (V8) or the same clocked-spawn protocol (wasmtime), never by an absolute wall: a uniformly slowed machine moves both sides alike. Only within-record ratios are claims; every absolute wall is provisional under its load and the record carries the load average and the per-round calibration ratios beside the numbers",
+    "exactness": "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds — a divergence is a bug, not a rounding story — and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run. The cross-engine comparison reads like with like: a pass whose state evolves cumulatively (an accumulate or an in-place decay) makes the last pass's output a function of the rep count, so such rows carry repsLocked and their legs run the SAME rep count on both engines — a rep-count mismatch between the legs is a protocol artifact, never an engine divergence"
+  },
+  "floors": {
+    "parity": {
+      "value": 1.1,
+      "promise": true
+    },
+    "acceleration": {
+      "value": 2.5,
+      "promise": true,
+      "higherIsBetter": true
+    },
+    "memoryBound": {
+      "value": 1.5,
+      "promise": true
+    },
+    "rustBand": {
+      "value": 1.5,
+      "promise": false
+    },
+    "smallArray": {
+      "value": 3,
+      "promise": false
+    },
+    "mixedFraction": {
+      "value": 0.75,
+      "promise": false
+    },
+    "storageConversion": {
+      "value": 2,
+      "promise": false
+    }
+  },
+  "gapCatalog": {
+    "wrapper-chain": {
+      "law": "the library call's own overhead (the wrapper's shape checks, the boxed Result the *Into spelling answers, the moved-argument drop chain, a core call the inliner declined) is the measured cost — the row's library arm reads above its in-driver plain-loop twin of the same work on the same build",
+      "applies": "rows whose rho arms read above the plain-loop twin while the plain twin itself meets its baseline"
+    },
+    "field-path-access": {
+      "law": "an element access whose receiver is a struct field path inside a hot loop costs the measured multiple of the same access through a local binding of the array (the reference record measures the multiple) — the row's spelling (or the library internals it calls) indexes through field paths",
+      "applies": "high-level dense-array rows and consumer rows whose walks index through a field path"
+    },
+    "mono-trait-call": {
+      "law": "a per-element call through a monomized trait method with array arguments costs the measured multiple of direct access even with the arrays bound to locals (the reference record measures the multiple) — the row's spelling routes its element traffic through such calls",
+      "applies": "closure map/zipMap rows and generic-spine rows whose per-element work rides trait-method calls"
+    },
+    "param-bound-checks": {
+      "law": "a loop whose bound is a parameter keeps its per-element bounds checks where the elision law recognizes only a length-shaped bound — the row's walk is parameter-bounded",
+      "applies": "rows whose rho arms miss with the plain loop also missing and the walk bound a parameter names"
+    },
+    "vectorizer-refusal": {
+      "law": "the loop vectorizer refuses every shape through a handle (bound is not a length, body shape, unsupported call) — an Accelerated row whose SIMD arm reads at its scalar twin shows the walk did not widen",
+      "applies": "Accelerated rows whose simd/scalar reading sits at parity"
+    },
+    "host-boundary-copy": {
+      "law": "arrays cross the host boundary by copy today; a consumer that feeds a kernel from host-owned TypedArray bytes pays the crossing the view path would not",
+      "applies": "the boundary record's copy-vs-view rows and any row measured across the boundary"
+    }
+  },
+  "baselines": {
+    "compiler": "@play-rho/compiler workspace",
+    "jsEngine": {
+      "name": "V8 (Node)",
+      "version": "v26.15.0",
+      "flags": "default (no V8 flags; tier-up on; one instance per arm held across every timed call)"
+    },
+    "wasmtime": {
+      "version": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)",
+      "flags": "wasmtime run (the clocked protocol: the module reads the WASI preview1 monotonic clock around its rep loop and prints ms= ahead of the checksum; the process spawn never enters the reading)"
+    },
+    "rust": {
+      "present": false,
+      "reason": "--skip-rust"
+    },
+    "sizes": "per row: the bulk set on both engines (elementwise 4096 and the 2050 tail; matmul 64^3 and 128^3; convolution 64^2 and 128^2; the FFT 4096 and 65536), the small/medium sweep (8, 16, 64, 128, 1000) and the 4095 tail on the V8 leg for the family representatives; the sub-4096 wasmtime rows are skipped as spawn-dominated and say so; the threads-path rows ride their section 20 shapes on the V8 leg alone (a plain wasmtime refuses a shared memory at instantiate — the engine matrix's threads row)",
+    "exactness": "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds — a divergence is a bug, not a rounding story — and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run. The cross-engine comparison reads like with like: a pass whose state evolves cumulatively (an accumulate or an in-place decay) makes the last pass's output a function of the rep count, so such rows carry repsLocked and their legs run the SAME rep count on both engines — a rep-count mismatch between the legs is a protocol artifact, never an engine divergence"
+  },
+  "rows": {
+    "kernels/cmath.copyIntoC128-f64": {
+      "family": "elementwise",
+      "module": "kernels/cmath",
+      "op": "copyIntoC128",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the complex128 copy: the cells' interleaved words moved verbatim through the row's window moves — the same-bytes memory baseline the family's elementwise copy multiples read beside",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 23.75,
+                "scalar": 136.432
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 23.750333,
+                    "scalar": 136.432417
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 145.510292,
+                    "kernels": 28.198625
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=-9223372036854775808",
+          "minMs": {
+            "kernels": 0.7834,
+            "scalar": 1.6272,
+            "plain": 3.9444,
+            "js": 1.7033
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 1.627249999999549,
+                "plain": 3.9472079999995913,
+                "js": 1.7032910000007178,
+                "kernels": 0.7834159999993062
+              },
+              "cal": 1.138,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 17.12145800000053,
+                "js": 2.1743329999999332,
+                "kernels": 0.8091660000000047,
+                "scalar": 1.641458000000057
+              },
+              "cal": 1.138,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 2.17450000000008,
+                "kernels": 0.8069589999995515,
+                "scalar": 1.654167000000598,
+                "plain": 3.9443750000000364
+              },
+              "cal": 1.137,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.138,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.138,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.137,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.copyC128-f64": {
+      "family": "elementwise-allocating",
+      "module": "kernels/cmath",
+      "op": "copyC128",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the allocating complex128 copy — the whole allocating call is the harvested memory reference for the f64 cmath rows, allocation included (the vector families' own law)",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 108.901,
+                "scalar": 376.716
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 108.900833,
+                    "scalar": 420.921834
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 376.716333,
+                    "kernels": 129.374083
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=-9223372036854775808",
+          "minMs": {
+            "kernels": 3.0462,
+            "scalar": 3.6945,
+            "plain": 6.247,
+            "js": 4.0015
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 4.004166000000623,
+                "plain": 6.247000000001208,
+                "js": 5.58087500000147,
+                "kernels": 3.046249999999418
+              },
+              "cal": 1.191,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 6.388708000000406,
+                "js": 53.07158299999901,
+                "kernels": 3.0996670000004087,
+                "scalar": 3.876416999999492
+              },
+              "cal": 1.187,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 4.001500000000306,
+                "kernels": 3.117374999999811,
+                "scalar": 31.07799999999952,
+                "plain": 11.795208000001367
+              },
+              "cal": 2.408,
+              "counted": false
+            },
+            {
+              "ms": {
+                "kernels": 3.0575840000001335,
+                "scalar": 3.694499999999607,
+                "plain": 56.27116700000079,
+                "js": 4.969875000000684
+              },
+              "cal": 1.155,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 4,
+          "calibrationRatios": [
+            {
+              "ratio": 1.191,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.187,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 2.408,
+              "verdict": "poisoned",
+              "counted": false
+            },
+            {
+              "ratio": 1.155,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.negIntoC128-f64": {
+      "family": "elementwise",
+      "module": "kernels/cmath",
+      "op": "negIntoC128",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the complex128 negation: the IEEE sign flip on both components through the row's lane shape — a memory-bound elementwise walk (two scalars per cell), so the floor is the copy multiple and the family's own copy row reads beside",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 25.556,
+                "scalar": 177.265
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 30.187417,
+                    "scalar": 181.633792
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 177.264959,
+                    "kernels": 25.5565
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=-9223372036854775808",
+          "minMs": {
+            "kernels": 0.799,
+            "scalar": 1.6403,
+            "plain": 3.9475,
+            "js": 1.4562
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 1.6402909999997064,
+                "plain": 4.065500000000611,
+                "js": 1.7097080000003189,
+                "kernels": 0.7990419999987353
+              },
+              "cal": 1.127,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 9.493500000000495,
+                "js": 3.097291000000041,
+                "kernels": 1.1980419999999867,
+                "scalar": 1.6420840000009775
+              },
+              "cal": 1.143,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 1.4561670000002778,
+                "kernels": 1.0163330000013957,
+                "scalar": 1.71783300000061,
+                "plain": 3.9474999999983993
+              },
+              "cal": 1.195,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.127,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.143,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.195,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.negC128-f64": {
+      "family": "elementwise-allocating",
+      "module": "kernels/cmath",
+      "op": "negC128",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the allocating complex128 negation",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 120.397,
+                "scalar": 248.659
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 126.018209,
+                    "scalar": 278.385
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 248.658666,
+                    "kernels": 120.397333
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=-9223372036854775808",
+          "minMs": {
+            "kernels": 3.1072,
+            "scalar": 3.8167,
+            "plain": 6.3109,
+            "js": 4.6717
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 13.07970800000112,
+                "plain": 7.816709000002447,
+                "js": 4.671708000001672,
+                "kernels": 3.1072090000016033
+              },
+              "cal": 1.19,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 6.310874999999214,
+                "js": 8.897165999998833,
+                "kernels": 3.165583999998489,
+                "scalar": 3.816665999998804
+              },
+              "cal": 1.191,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 10.498750000002474,
+                "kernels": 4.657583000000159,
+                "scalar": 13.60008299999754,
+                "plain": 7.217249999997875
+              },
+              "cal": 1.141,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.19,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.191,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.141,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.conjugateIntoC128-f64": {
+      "family": "elementwise",
+      "module": "kernels/cmath",
+      "op": "conjugateIntoC128",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the complex128 conjugation: the imaginary lanes' sign flip through the bitcast bridge",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 31.311,
+                "scalar": 139.986
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 31.311041,
+                    "scalar": 154.137708
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 139.985583,
+                    "kernels": 41.668417
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=-9223372036854775808",
+          "minMs": {
+            "kernels": 0.7936,
+            "scalar": 1.6339,
+            "plain": 3.9135,
+            "js": 1.7075
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 2.9600829999981215,
+                "plain": 8.023958000001585,
+                "js": 8.425082999998267,
+                "kernels": 2.0039579999975103
+              },
+              "cal": 1.135,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 3.9134589999994205,
+                "js": 2.081584000003204,
+                "kernels": 0.7936250000020664,
+                "scalar": 1.633916999999201
+              },
+              "cal": 1.143,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 1.7075000000004366,
+                "kernels": 0.8225829999973939,
+                "scalar": 1.6465829999979178,
+                "plain": 3.9991249999984575
+              },
+              "cal": 1.165,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.135,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.143,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.165,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.conjugateC128-f64": {
+      "family": "elementwise-allocating",
+      "module": "kernels/cmath",
+      "op": "conjugateC128",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the allocating complex128 conjugation",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 109.803,
+                "scalar": 270.728
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 109.803041,
+                    "scalar": 270.727875
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 300.523666,
+                    "kernels": 119.051541
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=-9223372036854775808",
+          "minMs": {
+            "kernels": 3.0691,
+            "scalar": 3.8175,
+            "plain": 8.6339,
+            "js": 4.3584
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 3.836083999998664,
+                "plain": 9.252333000000363,
+                "js": 4.358374999999796,
+                "kernels": 3.0691249999981665
+              },
+              "cal": 1.138,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 10.287292000000889,
+                "js": 6.963917000000947,
+                "kernels": 3.1512080000029528,
+                "scalar": 3.9680000000007567
+              },
+              "cal": 1.135,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 20.289749999999913,
+                "kernels": 3.167042000000947,
+                "scalar": 3.817542000000685,
+                "plain": 8.633916999999201
+              },
+              "cal": 1.151,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.138,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.135,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.151,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.realScaleIntoC128-f64": {
+      "family": "elementwise",
+      "module": "kernels/cmath",
+      "op": "realScaleIntoC128",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the complex128 real scale (an exact doubling at the fill)",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 24.855,
+                "scalar": 157.278
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 39.074667,
+                    "scalar": 157.278083
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 164.899167,
+                    "kernels": 24.8545
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=-9223372036854775808",
+          "minMs": {
+            "kernels": 0.7876,
+            "scalar": 1.5497,
+            "plain": 6.4609,
+            "js": 1.805
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 1.6184170000015001,
+                "plain": 8.13275000000067,
+                "js": 2.0791660000031698,
+                "kernels": 0.8154170000016165
+              },
+              "cal": 1.134,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 9.238625000001775,
+                "js": 3.670666000001802,
+                "kernels": 22.92108300000109,
+                "scalar": 2.3069159999977273
+              },
+              "cal": 1.241,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 1.8050419999999576,
+                "kernels": 0.7875829999975394,
+                "scalar": 1.549709000002622,
+                "plain": 6.460875000000669
+              },
+              "cal": 1.136,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.134,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.241,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.136,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.realScaleC128-f64": {
+      "family": "elementwise-allocating",
+      "module": "kernels/cmath",
+      "op": "realScaleC128",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the allocating complex128 real scale",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 113.962,
+                "scalar": 261.892
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 113.961708,
+                    "scalar": 263.698417
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 261.891875,
+                    "kernels": 117.206334
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=-9223372036854775808",
+          "minMs": {
+            "kernels": 3.0608,
+            "scalar": 3.898,
+            "plain": 6.592,
+            "js": 4.1584
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 4.315207999999984,
+                "plain": 7.335000000002765,
+                "js": 4.158374999999069,
+                "kernels": 3.060833999999886
+              },
+              "cal": 1.137,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 7.358917000001384,
+                "js": 14.683999999997468,
+                "kernels": 10.862582999998267,
+                "scalar": 3.897957999997743
+              },
+              "cal": 1.137,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 7.656166999997367,
+                "kernels": 4.69366699999955,
+                "scalar": 6.32079099999828,
+                "plain": 6.592000000000553
+              },
+              "cal": 1.139,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.137,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.137,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.139,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.mulIntoC128-f64": {
+      "family": "elementwise",
+      "module": "kernels/cmath",
+      "op": "mulIntoC128",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the complex128 four-product multiply (the pairings the lane arms multiply full width)",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 2071.097,
+                "scalar": 217.93
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 2491.963583,
+                    "scalar": 218.865583
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 217.930333,
+                    "kernels": 2071.096542
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=-9223372036854775808",
+          "minMs": {
+            "kernels": 34.5826,
+            "scalar": 1.4816,
+            "plain": 7.4315,
+            "js": 4.3351
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 2.364291999998386,
+                "plain": 7.431541000001744,
+                "js": 4.335124999997788,
+                "kernels": 34.5826249999991
+              },
+              "cal": 1.136,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 8.224459000000934,
+                "js": 7.015082999998413,
+                "kernels": 79.01995900000111,
+                "scalar": 3.573082999999315
+              },
+              "cal": 1.239,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 4.8116249999984575,
+                "kernels": 51.345375000000786,
+                "scalar": 1.4815840000010212,
+                "plain": 12.308874999998807
+              },
+              "cal": 1.142,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.136,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.239,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.142,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.mulC128-f64": {
+      "family": "elementwise-allocating",
+      "module": "kernels/cmath",
+      "op": "mulC128",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the allocating complex128 multiply",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 2075.286,
+                "scalar": 292.827
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 2075.285792,
+                    "scalar": 294.322625
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 292.826667,
+                    "kernels": 2925.030459
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=-9223372036854775808",
+          "minMs": {
+            "kernels": 34.6532,
+            "scalar": 4.2773,
+            "plain": 6.7114,
+            "js": 6.1105
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 4.664709000004223,
+                "plain": 6.711416999998619,
+                "js": 6.1105420000021695,
+                "kernels": 34.65320899999642
+              },
+              "cal": 1.05,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 6.949000000000524,
+                "js": 6.211625000003551,
+                "kernels": 35.327250000002095,
+                "scalar": 4.27733299999818
+              },
+              "cal": 1.074,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 6.171167000000423,
+                "kernels": 37.695583000000624,
+                "scalar": 4.296834000000672,
+                "plain": 6.929667000003974
+              },
+              "cal": 1.07,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.05,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.074,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.07,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.macIntoC128-f64": {
+      "family": "elementwise",
+      "module": "kernels/cmath",
+      "op": "macIntoC128",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the complex128 multiply-accumulate (the accumulator refilled every pass)",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 2062.015,
+                "scalar": 358.859
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 2183.542792,
+                    "scalar": 358.859
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 367.920208,
+                    "kernels": 2062.015375
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=6917529027641081856",
+          "minMs": {
+            "kernels": 27.0476,
+            "scalar": 3.3582,
+            "plain": 8.2135,
+            "js": 5.4516
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 4.525958999998693,
+                "plain": 8.213499999998021,
+                "js": 6.1432500000009895,
+                "kernels": 29.129791999999725
+              },
+              "cal": 1.218,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 8.528542000000016,
+                "js": 5.451625000001513,
+                "kernels": 30.739125000000058,
+                "scalar": 3.5173330000034184
+              },
+              "cal": 1.135,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 5.608375000003434,
+                "kernels": 27.047582999999577,
+                "scalar": 3.3581669999985024,
+                "plain": 8.26445799999783
+              },
+              "cal": 1.123,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.218,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.135,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.123,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.macC128-f64": {
+      "family": "elementwise-allocating",
+      "module": "kernels/cmath",
+      "op": "macC128",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the allocating complex128 multiply-accumulate (the fresh accumulator starts at zero every pass, the answer the products)",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 1894.419,
+                "scalar": 311.101
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 1931.467708,
+                    "scalar": 325.08
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 311.100583,
+                    "kernels": 1894.4195
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=-9223372036854775808",
+          "minMs": {
+            "kernels": 33.8173,
+            "scalar": 4.3719,
+            "plain": 6.5035,
+            "js": 5.1787
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 4.371875000004366,
+                "plain": 6.5034579999992275,
+                "js": 5.178749999999127,
+                "kernels": 34.04337499999383
+              },
+              "cal": 1.043,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 6.615790999996534,
+                "js": 5.250124999998661,
+                "kernels": 34.34900000000198,
+                "scalar": 4.578792000000249
+              },
+              "cal": 1.042,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 5.272707999996783,
+                "kernels": 33.817291999999725,
+                "scalar": 4.48516699999891,
+                "plain": 6.6446670000004815
+              },
+              "cal": 1.036,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.043,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.042,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.036,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.magnitudeIntoC128-f64": {
+      "family": "elementwise",
+      "module": "kernels/cmath",
+      "op": "magnitudeIntoC128",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": "compute",
+      "floors": [
+        "acceleration"
+      ],
+      "note": "the complex128 modulus: the scaled hypot (the 3-4-5 triple's exact walk at the fill), the promote-demote seam on the narrow row; the floors carry the acceleration pair alone — the scalar spelling is std/math's portable hypot, a call-heavy transcendental whose JS twin (the same algorithm, the JIT's own tier) outpaces the wasm scalar walk by an engine constant, not a library claim",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 400,
+              "minMs": {
+                "kernels": 15.994,
+                "scalar": 7.144
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 16.507583,
+                    "scalar": 7.150792
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 7.143958,
+                    "kernels": 15.993834
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=4611686018427387904",
+          "minMs": {
+            "kernels": 10.7507,
+            "scalar": 6.0008,
+            "plain": 11.1357,
+            "js": 765.815
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 6.0008339999985765,
+                "plain": 11.368125000000873,
+                "js": 767.1142919999984,
+                "kernels": 10.886957999995502
+              },
+              "cal": 1.033,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 11.13566699999501,
+                "js": 765.815042000002,
+                "kernels": 10.750667000000249,
+                "scalar": 6.057832999998936
+              },
+              "cal": 1.028,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 769.9342079999988,
+                "kernels": 10.886583999999857,
+                "scalar": 6.163332999996783,
+                "plain": 11.246249999996508
+              },
+              "cal": 1.031,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.033,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.028,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.031,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 400
+        }
+      }
+    },
+    "kernels/cmath.magnitudeC128-f64": {
+      "family": "elementwise-allocating",
+      "module": "kernels/cmath",
+      "op": "magnitudeC128",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": "compute",
+      "floors": [
+        "acceleration"
+      ],
+      "note": "the allocating complex128 modulus (the same hypot walk; the acceleration floor alone, for the reason the Into row's note names)",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 400,
+              "minMs": {
+                "kernels": 16.962,
+                "scalar": 8.118
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 17.517125,
+                    "scalar": 8.11825
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 8.936083,
+                    "kernels": 16.96225
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=4611686018427387904",
+          "minMs": {
+            "kernels": 11.6902,
+            "scalar": 6.9985,
+            "plain": 6.8374,
+            "js": 763.5499
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 6.998541000008117,
+                "plain": 7.05595799999719,
+                "js": 765.0806660000089,
+                "kernels": 11.69016699999338
+              },
+              "cal": 1.027,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 6.837374999988242,
+                "js": 768.4544999999925,
+                "kernels": 11.69825000000128,
+                "scalar": 7.035834000009345
+              },
+              "cal": 1.056,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 763.549874999997,
+                "kernels": 11.800291000006837,
+                "scalar": 7.063292000006186,
+                "plain": 7.43729099999473
+              },
+              "cal": 1.016,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.027,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.056,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.016,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 400
+        }
+      }
+    },
+    "kernels/cmath.phaseIntoC128-f64": {
+      "family": "elementwise",
+      "module": "kernels/cmath",
+      "op": "phaseIntoC128",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": "compute",
+      "floors": [
+        "acceleration"
+      ],
+      "note": "the complex128 argument: atan2(im, re) (the (1,1) fill rides the segment-constant tail, an exact answer every arm spells identically); the floors carry the acceleration pair alone, for the reason the modulus row's note names",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 400,
+              "minMs": {
+                "kernels": 49.026,
+                "scalar": 11.812
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 49.026375,
+                    "scalar": 11.8115
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 11.994375,
+                    "kernels": 50.783792
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=-7917410315110612992",
+          "minMs": {
+            "kernels": 42.4094,
+            "scalar": 13.3273,
+            "plain": 18.5581,
+            "js": 6.6086
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 13.327292000001762,
+                "plain": 18.55808299999626,
+                "js": 6.610165999998571,
+                "kernels": 42.597833000007086
+              },
+              "cal": 1.045,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 19.373666999992565,
+                "js": 6.608582999993814,
+                "kernels": 42.40941700000258,
+                "scalar": 13.784249999996973
+              },
+              "cal": 1,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 6.700041000003694,
+                "kernels": 42.73945900000399,
+                "scalar": 13.452917000002344,
+                "plain": 19.155916999996407
+              },
+              "cal": 1.041,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.045,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.041,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 400
+        }
+      }
+    },
+    "kernels/cmath.phaseC128-f64": {
+      "family": "elementwise-allocating",
+      "module": "kernels/cmath",
+      "op": "phaseC128",
+      "dtype": "f64",
+      "class": "Accelerated",
+      "bound": "compute",
+      "floors": [
+        "acceleration"
+      ],
+      "note": "the allocating complex128 argument (the acceleration floor alone, for the reason the Into row's note names)",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 400,
+              "minMs": {
+                "kernels": 51.007,
+                "scalar": 12.397
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 51.006625,
+                    "scalar": 12.397166
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 12.480792,
+                    "kernels": 51.420792
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=-7917410315110612992",
+          "minMs": {
+            "kernels": 43.2159,
+            "scalar": 14.2419,
+            "plain": 14.4677,
+            "js": 6.8284
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 14.241917000006652,
+                "plain": 14.467707999996492,
+                "js": 7.27362500000163,
+                "kernels": 43.215915999986464
+              },
+              "cal": 1.031,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 14.532416999994894,
+                "js": 6.8283749999973224,
+                "kernels": 43.4151669999992,
+                "scalar": 14.47637499999837
+              },
+              "cal": 1.035,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 7.174082999990787,
+                "kernels": 44.61495800000557,
+                "scalar": 15.775750000000698,
+                "plain": 14.510084000008646
+              },
+              "cal": 1.044,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.031,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.035,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.044,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 400
+        }
+      }
+    },
+    "kernels/cmath.copyIntoC64-f32": {
+      "family": "elementwise",
+      "module": "kernels/cmath",
+      "op": "copyIntoC64",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the complex64 copy: the cells' interleaved words moved verbatim through the row's window moves — the same-bytes memory baseline the family's elementwise copy multiples read beside",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 13.038,
+                "scalar": 114.187
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 13.038458,
+                    "scalar": 114.987125
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 114.187042,
+                    "kernels": 13.097416
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=8847632629760",
+          "minMs": {
+            "kernels": 0.412,
+            "scalar": 1.4045,
+            "plain": 3.3325,
+            "js": 15.4212
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 1.4685840000020107,
+                "plain": 3.3757080000068527,
+                "js": 15.460707999998704,
+                "kernels": 0.41199999999662396
+              },
+              "cal": 1.02,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 3.33879199999501,
+                "js": 15.421166000000085,
+                "kernels": 0.41658299999835435,
+                "scalar": 1.4144590000069002
+              },
+              "cal": 1.034,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 15.744290999995428,
+                "kernels": 0.48608400000375696,
+                "scalar": 1.404500000004191,
+                "plain": 3.332542000003741
+              },
+              "cal": 1.033,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.02,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.034,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.033,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.copyC64-f32": {
+      "family": "elementwise-allocating",
+      "module": "kernels/cmath",
+      "op": "copyC64",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the allocating complex64 copy — the whole allocating call is the harvested memory reference for the f32 cmath rows, allocation included (the vector families' own law)",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 56.685,
+                "scalar": 160.462
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 57.041416,
+                    "scalar": 160.461958
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 161.199583,
+                    "kernels": 56.684667
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=8847632629760",
+          "minMs": {
+            "kernels": 1.4977,
+            "scalar": 2.4325,
+            "plain": 4.9801,
+            "js": 16.5058
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 2.5011669999948936,
+                "plain": 5.107957999993232,
+                "js": 16.505791000003228,
+                "kernels": 1.748875000004773
+              },
+              "cal": 1.046,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 4.980083999995259,
+                "js": 18.9586249999993,
+                "kernels": 1.5090840000048047,
+                "scalar": 2.487250000005588
+              },
+              "cal": 1.029,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 16.720832999999402,
+                "kernels": 1.497665999995661,
+                "scalar": 2.4324590000032913,
+                "plain": 5.129625000001397
+              },
+              "cal": 1.02,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.046,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.029,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.02,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.negIntoC64-f32": {
+      "family": "elementwise",
+      "module": "kernels/cmath",
+      "op": "negIntoC64",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the complex64 negation: the IEEE sign flip on both components through the row's lane shape — a memory-bound elementwise walk (two scalars per cell), so the floor is the copy multiple and the family's own copy row reads beside",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 12.792,
+                "scalar": 117.201
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 12.791667,
+                    "scalar": 117.201125
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 117.704625,
+                    "kernels": 13.065333
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=-8744553414656",
+          "minMs": {
+            "kernels": 0.3977,
+            "scalar": 1.395,
+            "plain": 3.301,
+            "js": 15.2633
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 1.4073340000031749,
+                "plain": 3.3565830000006827,
+                "js": 15.802916999993613,
+                "kernels": 0.40291699999943376
+              },
+              "cal": 1.053,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 3.3511659999931,
+                "js": 15.53108400000201,
+                "kernels": 0.4404999999969732,
+                "scalar": 1.3950420000037411
+              },
+              "cal": 1.026,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 15.263292000003275,
+                "kernels": 0.3977080000040587,
+                "scalar": 1.5197080000070855,
+                "plain": 3.3010420000064187
+              },
+              "cal": 1.025,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.053,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.026,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.025,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.negC64-f32": {
+      "family": "elementwise-allocating",
+      "module": "kernels/cmath",
+      "op": "negC64",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the allocating complex64 negation",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 55.981,
+                "scalar": 160.443
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 57.124458,
+                    "scalar": 164.856584
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 160.443084,
+                    "kernels": 55.980875
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=-8744553414656",
+          "minMs": {
+            "kernels": 1.5458,
+            "scalar": 2.472,
+            "plain": 4.6067,
+            "js": 16.7678
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 2.511333000002196,
+                "plain": 4.750333000003593,
+                "js": 16.911208999998053,
+                "kernels": 1.5569170000089798
+              },
+              "cal": 1.02,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 4.606707999992068,
+                "js": 19.089416999995592,
+                "kernels": 1.6361670000042068,
+                "scalar": 2.5902079999941634
+              },
+              "cal": 1.024,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 16.767791000005673,
+                "kernels": 1.5457909999968251,
+                "scalar": 2.4720000000088476,
+                "plain": 4.645499999998719
+              },
+              "cal": 1.033,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.02,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.024,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.033,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.conjugateIntoC64-f32": {
+      "family": "elementwise",
+      "module": "kernels/cmath",
+      "op": "conjugateIntoC64",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the complex64 conjugation: the imaginary lanes' sign flip through the bitcast bridge",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 13.058,
+                "scalar": 114.944
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 13.058375,
+                    "scalar": 115.28225
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 114.943833,
+                    "kernels": 13.298167
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=51539607552",
+          "minMs": {
+            "kernels": 0.4128,
+            "scalar": 1.4002,
+            "plain": 3.3154,
+            "js": 15.024
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 1.403041999990819,
+                "plain": 3.5003750000032596,
+                "js": 15.024042000004556,
+                "kernels": 0.4128330000094138
+              },
+              "cal": 1.061,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 3.357457999998587,
+                "js": 15.376166999994894,
+                "kernels": 0.5352920000004815,
+                "scalar": 1.4698340000031749
+              },
+              "cal": 1.026,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 15.250125000005937,
+                "kernels": 0.4277920000022277,
+                "scalar": 1.400208000006387,
+                "plain": 3.3154170000052545
+              },
+              "cal": 1.017,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.061,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.026,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.017,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.conjugateC64-f32": {
+      "family": "elementwise-allocating",
+      "module": "kernels/cmath",
+      "op": "conjugateC64",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the allocating complex64 conjugation",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 55.627,
+                "scalar": 158.963
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 56.5465,
+                    "scalar": 159.46975
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 158.963,
+                    "kernels": 55.627375
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=51539607552",
+          "minMs": {
+            "kernels": 1.4676,
+            "scalar": 2.427,
+            "plain": 6.6836,
+            "js": 16.381
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 2.7802499999961583,
+                "plain": 6.815833000000566,
+                "js": 16.517250000004424,
+                "kernels": 1.502874999991036
+              },
+              "cal": 1.059,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 6.73787500000617,
+                "js": 18.576583000001847,
+                "kernels": 1.4676249999902211,
+                "scalar": 2.717458999992232
+              },
+              "cal": 1.024,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 16.38104100000055,
+                "kernels": 1.504333000004408,
+                "scalar": 2.426999999996042,
+                "plain": 6.683625000005122
+              },
+              "cal": 1.021,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.059,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.024,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.021,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.realScaleIntoC64-f32": {
+      "family": "elementwise",
+      "module": "kernels/cmath",
+      "op": "realScaleIntoC64",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the complex64 real scale (an exact doubling at the fill)",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 12.892,
+                "scalar": 134.337
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 12.891625,
+                    "scalar": 139.717583
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 134.336792,
+                    "kernels": 13.021333
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=8916352106496",
+          "minMs": {
+            "kernels": 0.4025,
+            "scalar": 1.3903,
+            "plain": 3.3529,
+            "js": 15.4933
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 1.529500000004191,
+                "plain": 3.364583999995375,
+                "js": 15.739499999996042,
+                "kernels": 0.4025419999961741
+              },
+              "cal": 1.064,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 3.352874999996857,
+                "js": 15.493333000005805,
+                "kernels": 0.4273749999993015,
+                "scalar": 1.3903339999960735
+              },
+              "cal": 1.021,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 15.877250000005006,
+                "kernels": 0.4308339999988675,
+                "scalar": 1.3956659999967087,
+                "plain": 3.4751670000114245
+              },
+              "cal": 1.03,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.064,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.021,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.03,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.realScaleC64-f32": {
+      "family": "elementwise-allocating",
+      "module": "kernels/cmath",
+      "op": "realScaleC64",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the allocating complex64 real scale",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 55.353,
+                "scalar": 195.038
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 56.837417,
+                    "scalar": 199.071834
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 195.038375,
+                    "kernels": 55.353458
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=8916352106496",
+          "minMs": {
+            "kernels": 1.5818,
+            "scalar": 2.4424,
+            "plain": 4.4937,
+            "js": 16.8883
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 2.4822500000009313,
+                "plain": 4.768582999997307,
+                "js": 16.88825000000361,
+                "kernels": 1.5817920000117738
+              },
+              "cal": 1.028,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 4.4936670000024606,
+                "js": 19.829832999996142,
+                "kernels": 1.70662500000617,
+                "scalar": 2.442416999998386
+              },
+              "cal": 1.024,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 17.386665999991237,
+                "kernels": 1.6220829999947455,
+                "scalar": 2.5969999999942956,
+                "plain": 4.723666999998386
+              },
+              "cal": 1.026,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.028,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.024,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.026,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.mulIntoC64-f32": {
+      "family": "elementwise",
+      "module": "kernels/cmath",
+      "op": "mulIntoC64",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the complex64 four-product multiply (the pairings the lane arms multiply full width)",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 889.568,
+                "scalar": 182.981
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 889.568166,
+                    "scalar": 184.033167
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 182.980792,
+                    "kernels": 901.228
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=120259084288",
+          "minMs": {
+            "kernels": 11.2701,
+            "scalar": 1.288,
+            "plain": 6.7436,
+            "js": 45.993
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 2.1029169999965234,
+                "plain": 6.854500000001281,
+                "js": 46.98199999998906,
+                "kernels": 11.705333999998402
+              },
+              "cal": 1.041,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 6.934083000000101,
+                "js": 46.204833000010694,
+                "kernels": 11.402166999992914,
+                "scalar": 2.2253749999945285
+              },
+              "cal": 1.032,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 45.99304199998733,
+                "kernels": 11.27012499999546,
+                "scalar": 1.287958000000799,
+                "plain": 6.743625000002794
+              },
+              "cal": 1.021,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.041,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.032,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.021,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.mulC64-f32": {
+      "family": "elementwise-allocating",
+      "module": "kernels/cmath",
+      "op": "mulC64",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the allocating complex64 multiply",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 961.975,
+                "scalar": 247.242
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 961.9745,
+                    "scalar": 247.241583
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 247.283583,
+                    "kernels": 966.185875
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=120259084288",
+          "minMs": {
+            "kernels": 12.8438,
+            "scalar": 3.2156,
+            "plain": 5.6777,
+            "js": 47.0389
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 3.331500000000233,
+                "plain": 5.9195420000032755,
+                "js": 47.03887499999837,
+                "kernels": 13.052999999999884
+              },
+              "cal": 1.047,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 5.677666000003228,
+                "js": 47.320458999995026,
+                "kernels": 12.84375,
+                "scalar": 3.399375000008149
+              },
+              "cal": 1.027,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 47.483124999998836,
+                "kernels": 12.976999999998952,
+                "scalar": 3.2156249999970896,
+                "plain": 6.138833000004524
+              },
+              "cal": 1.032,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.047,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.027,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.032,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.macIntoC64-f32": {
+      "family": "elementwise",
+      "module": "kernels/cmath",
+      "op": "macIntoC64",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the complex64 multiply-accumulate (the accumulator refilled every pass)",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 973.233,
+                "scalar": 303.056
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 979.137041,
+                    "scalar": 305.787292
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 303.056292,
+                    "kernels": 973.232916
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=115964116992",
+          "minMs": {
+            "kernels": 12.122,
+            "scalar": 2.9623,
+            "plain": 7.1488,
+            "js": 64.2319
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 2.9942079999891575,
+                "plain": 7.180417000010493,
+                "js": 66.36100000000442,
+                "kernels": 12.767749999999069
+              },
+              "cal": 1.089,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 7.148833999992348,
+                "js": 64.27183300000615,
+                "kernels": 12.417707999993581,
+                "scalar": 2.9622919999965234
+              },
+              "cal": 1.027,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 64.23191699999734,
+                "kernels": 12.122042000002693,
+                "scalar": 3.003667000011774,
+                "plain": 7.84679199999664
+              },
+              "cal": 1.022,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.089,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.027,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.022,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.macC64-f32": {
+      "family": "elementwise-allocating",
+      "module": "kernels/cmath",
+      "op": "macC64",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": "memory",
+      "floors": [
+        "parity",
+        "memoryBound"
+      ],
+      "note": "the allocating complex64 multiply-accumulate (the fresh accumulator starts at zero every pass, the answer the products)",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 2595.925,
+                "scalar": 701.121
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 2684.150958,
+                    "scalar": 797.559625
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 701.120625,
+                    "kernels": 2595.9245
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=120259084288",
+          "minMs": {
+            "kernels": 13.4868,
+            "scalar": 3.5378,
+            "plain": 6.0578,
+            "js": 103.432
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 3.653083000011975,
+                "plain": 6.057832999998936,
+                "js": 103.43195800000103,
+                "kernels": 14.542458999989321
+              },
+              "cal": 1.048,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 12.77229099998658,
+                "js": 128.2600839999941,
+                "kernels": 17.87050000000454,
+                "scalar": 3.537750000003143
+              },
+              "cal": 1.053,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 154.5316249999887,
+                "kernels": 13.486790999988443,
+                "scalar": 3.6667079999897396,
+                "plain": 43.48770899999363
+              },
+              "cal": 1.05,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.048,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.053,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.05,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "kernels/cmath.magnitudeIntoC64-f32": {
+      "family": "elementwise",
+      "module": "kernels/cmath",
+      "op": "magnitudeIntoC64",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": "compute",
+      "floors": [
+        "acceleration"
+      ],
+      "note": "the complex64 modulus: the scaled hypot (the 3-4-5 triple's exact walk at the fill), the promote-demote seam on the narrow row; the floors carry the acceleration pair alone — the scalar spelling is std/math's portable hypot, a call-heavy transcendental whose JS twin (the same algorithm, the JIT's own tier) outpaces the wasm scalar walk by an engine constant, not a library claim",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 400,
+              "minMs": {
+                "kernels": 11.389,
+                "scalar": 7.247
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 11.534833,
+                    "scalar": 7.589833
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 7.2475,
+                    "kernels": 11.389166
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=4440996184064",
+          "minMs": {
+            "kernels": 35.7398,
+            "scalar": 6.3063,
+            "plain": 12.1844,
+            "js": 2059.8597
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 6.30633300000045,
+                "plain": 12.782625000007101,
+                "js": 2059.8597499999887,
+                "kernels": 42.253333000000566
+              },
+              "cal": 1.131,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 48.944083000009414,
+                "js": 2817.3844170000084,
+                "kernels": 35.73979099999997,
+                "scalar": 10.262291000006371
+              },
+              "cal": 1.01,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 2460.199499999988,
+                "kernels": 57.65204200000153,
+                "scalar": 7.05904099997133,
+                "plain": 12.18441599997459
+              },
+              "cal": 1.166,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.131,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.01,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.166,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 400
+        }
+      }
+    },
+    "kernels/cmath.magnitudeC64-f32": {
+      "family": "elementwise-allocating",
+      "module": "kernels/cmath",
+      "op": "magnitudeC64",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": "compute",
+      "floors": [
+        "acceleration"
+      ],
+      "note": "the allocating complex64 modulus (the same hypot walk; the acceleration floor alone, for the reason the Into row's note names)",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 400,
+              "minMs": {
+                "kernels": 11.915,
+                "scalar": 8.882
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 11.915292,
+                    "scalar": 13.689416
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 8.882333,
+                    "kernels": 12.2585
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=4440996184064",
+          "minMs": {
+            "kernels": 7.9697,
+            "scalar": 7.65,
+            "plain": 7.8085,
+            "js": 1214.1663
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 7.842624999990221,
+                "plain": 8.18316600000253,
+                "js": 1380.5165419999976,
+                "kernels": 7.96974999998929
+              },
+              "cal": 1.087,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 7.808457999984967,
+                "js": 1700.3031250000058,
+                "kernels": 8.942917000007583,
+                "scalar": 12.524124999996275
+              },
+              "cal": 1.602,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 1214.166333000001,
+                "kernels": 8.174417000001995,
+                "scalar": 7.649957999994513,
+                "plain": 10.167209000006551
+              },
+              "cal": 1.446,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.087,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.602,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.446,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 400
+        }
+      }
+    },
+    "kernels/cmath.phaseIntoC64-f32": {
+      "family": "elementwise",
+      "module": "kernels/cmath",
+      "op": "phaseIntoC64",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": "compute",
+      "floors": [
+        "acceleration"
+      ],
+      "note": "the complex64 argument: atan2(im, re) (the (1,1) fill rides the segment-constant tail, an exact answer every arm spells identically); the floors carry the acceleration pair alone, for the reason the modulus row's note names",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 400,
+              "minMs": {
+                "kernels": 54.465,
+                "scalar": 15.727
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 54.464625,
+                    "scalar": 31.471041
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 15.726917,
+                    "kernels": 71.413667
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=4348939448320",
+          "minMs": {
+            "kernels": 73.4108,
+            "scalar": 15.346,
+            "plain": 22.4252,
+            "js": 18.7447
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 15.345958999998402,
+                "plain": 22.425208999979077,
+                "js": 27.36854100000346,
+                "kernels": 73.41083300000173
+              },
+              "cal": 1.085,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 35.93400000000838,
+                "js": 18.744667000020854,
+                "kernels": 78.56099999998696,
+                "scalar": 34.310708000004524
+              },
+              "cal": 1.439,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 35.58583299999009,
+                "kernels": 132.49324999999953,
+                "scalar": 23.94016699999338,
+                "plain": 71.53141699999105
+              },
+              "cal": 1.084,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.085,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.439,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.084,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 400
+        }
+      }
+    },
+    "kernels/cmath.phaseC64-f32": {
+      "family": "elementwise-allocating",
+      "module": "kernels/cmath",
+      "op": "phaseC64",
+      "dtype": "f32",
+      "class": "Accelerated",
+      "bound": "compute",
+      "floors": [
+        "acceleration"
+      ],
+      "note": "the allocating complex64 argument (the acceleration floor alone, for the reason the Into row's note names)",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 400,
+              "minMs": {
+                "kernels": 92.382,
+                "scalar": 15.613
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 92.381833,
+                    "scalar": 15.613208
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 16.778416,
+                    "kernels": 143.045041
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=4348939448320",
+          "minMs": {
+            "kernels": 80.8657,
+            "scalar": 28.0326,
+            "plain": 31.7758,
+            "js": 39.067
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 28.032582999992883,
+                "plain": 31.775832999992417,
+                "js": 44.94083299997146,
+                "kernels": 123.331749999983
+              },
+              "cal": 1.1,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 45.0848330000008,
+                "js": 39.067041000002064,
+                "kernels": 80.86570900000515,
+                "scalar": 79.69158300000709
+              },
+              "cal": 1.137,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 75.62333299999591,
+                "kernels": 92.35754199998337,
+                "scalar": 37.203125,
+                "plain": 51.11237499999697
+              },
+              "cal": 1.112,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.1,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.137,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.112,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 400
+        }
+      }
+    }
+  },
+  "copyReferences": {
+    "kernels/cmath@f64@n=4096": {
+      "v8": 3.0462,
+      "wt": 108.901
+    },
+    "kernels/cmath@f32@n=4096": {
+      "v8": 1.4977,
+      "wt": 56.685
+    }
+  },
+  "contract": {
+    "table": {
+      "kernels/cmath.copyIntoC128-f64": {
+        "family": "elementwise",
+        "module": "kernels/cmath",
+        "op": "copyIntoC128",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.9553,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.2572,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.2181,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      },
+      "kernels/cmath.copyC128-f64": {
+        "family": "elementwise-allocating",
+        "module": "kernels/cmath",
+        "op": "copyC128",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.9233,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 1,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 1,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      },
+      "kernels/cmath.negIntoC128-f64": {
+        "family": "elementwise",
+        "module": "kernels/cmath",
+        "op": "negIntoC128",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "promise-miss",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 1.1264,
+            "verdict": "miss",
+            "gaps": [
+              "param-bound-checks"
+            ]
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.2623,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.2347,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      },
+      "kernels/cmath.negC128-f64": {
+        "family": "elementwise-allocating",
+        "module": "kernels/cmath",
+        "op": "negC128",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.817,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 1.02,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 1.1056,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      },
+      "kernels/cmath.conjugateIntoC128-f64": {
+        "family": "elementwise",
+        "module": "kernels/cmath",
+        "op": "conjugateIntoC128",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.9569,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.2605,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.2875,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      },
+      "kernels/cmath.conjugateC128-f64": {
+        "family": "elementwise-allocating",
+        "module": "kernels/cmath",
+        "op": "conjugateC128",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.8759,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 1.0075,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 1.0083,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      },
+      "kernels/cmath.realScaleIntoC128-f64": {
+        "family": "elementwise",
+        "module": "kernels/cmath",
+        "op": "realScaleIntoC128",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.8586,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.2586,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.2282,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      },
+      "kernels/cmath.realScaleC128-f64": {
+        "family": "elementwise-allocating",
+        "module": "kernels/cmath",
+        "op": "realScaleC128",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.9374,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 1.0048,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 1.0465,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      },
+      "kernels/cmath.mulIntoC128-f64": {
+        "family": "elementwise",
+        "module": "kernels/cmath",
+        "op": "mulIntoC128",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "promise-miss",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.3418,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 11.3527,
+            "verdict": "miss",
+            "copyBaseline": true,
+            "gaps": [
+              "wrapper-chain"
+            ]
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 19.0182,
+            "verdict": "miss",
+            "copyBaseline": true,
+            "gaps": [
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/cmath.mulC128-f64": {
+        "family": "elementwise-allocating",
+        "module": "kernels/cmath",
+        "op": "mulC128",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "promise-miss",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.7,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 11.3759,
+            "verdict": "miss",
+            "copyBaseline": true,
+            "gaps": [
+              "wrapper-chain"
+            ]
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 19.0566,
+            "verdict": "miss",
+            "copyBaseline": true,
+            "gaps": [
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/cmath.macIntoC128-f64": {
+        "family": "elementwise",
+        "module": "kernels/cmath",
+        "op": "macIntoC128",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "promise-miss",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.616,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 8.8791,
+            "verdict": "miss",
+            "copyBaseline": true,
+            "gaps": [
+              "wrapper-chain"
+            ]
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 18.9348,
+            "verdict": "miss",
+            "copyBaseline": true,
+            "gaps": [
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/cmath.macC128-f64": {
+        "family": "elementwise-allocating",
+        "module": "kernels/cmath",
+        "op": "macC128",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "promise-miss",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.8442,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 11.1015,
+            "verdict": "miss",
+            "copyBaseline": true,
+            "gaps": [
+              "wrapper-chain"
+            ]
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 17.3958,
+            "verdict": "miss",
+            "copyBaseline": true,
+            "gaps": [
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/cmath.magnitudeIntoC128-f64": {
+        "family": "elementwise",
+        "module": "kernels/cmath",
+        "op": "magnitudeIntoC128",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "promise-miss",
+        "floors": {
+          "acceleration:v8:n=4096": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.5582,
+            "verdict": "miss",
+            "higherIsBetter": true,
+            "gaps": [
+              "vectorizer-refusal"
+            ]
+          },
+          "acceleration:wasmtime:n=4096": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.4467,
+            "verdict": "miss",
+            "higherIsBetter": true,
+            "gaps": [
+              "vectorizer-refusal",
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/cmath.magnitudeC128-f64": {
+        "family": "elementwise-allocating",
+        "module": "kernels/cmath",
+        "op": "magnitudeC128",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "promise-miss",
+        "floors": {
+          "acceleration:v8:n=4096": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.5987,
+            "verdict": "miss",
+            "higherIsBetter": true,
+            "gaps": [
+              "vectorizer-refusal",
+              "wrapper-chain"
+            ]
+          },
+          "acceleration:wasmtime:n=4096": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.4786,
+            "verdict": "miss",
+            "higherIsBetter": true,
+            "gaps": [
+              "vectorizer-refusal",
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/cmath.phaseIntoC128-f64": {
+        "family": "elementwise",
+        "module": "kernels/cmath",
+        "op": "phaseIntoC128",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "promise-miss",
+        "floors": {
+          "acceleration:v8:n=4096": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.3143,
+            "verdict": "miss",
+            "higherIsBetter": true,
+            "gaps": [
+              "vectorizer-refusal",
+              "wrapper-chain"
+            ]
+          },
+          "acceleration:wasmtime:n=4096": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.2409,
+            "verdict": "miss",
+            "higherIsBetter": true,
+            "gaps": [
+              "vectorizer-refusal",
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/cmath.phaseC128-f64": {
+        "family": "elementwise-allocating",
+        "module": "kernels/cmath",
+        "op": "phaseC128",
+        "dtype": "f64",
+        "class": "Accelerated",
+        "verdict": "promise-miss",
+        "floors": {
+          "acceleration:v8:n=4096": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.3296,
+            "verdict": "miss",
+            "higherIsBetter": true,
+            "gaps": [
+              "vectorizer-refusal",
+              "wrapper-chain"
+            ]
+          },
+          "acceleration:wasmtime:n=4096": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.243,
+            "verdict": "miss",
+            "higherIsBetter": true,
+            "gaps": [
+              "vectorizer-refusal",
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/cmath.copyIntoC64-f32": {
+        "family": "elementwise",
+        "module": "kernels/cmath",
+        "op": "copyIntoC64",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.0911,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.2751,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.23,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      },
+      "kernels/cmath.copyC64-f32": {
+        "family": "elementwise-allocating",
+        "module": "kernels/cmath",
+        "op": "copyC64",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.1474,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 1,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 1,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      },
+      "kernels/cmath.negIntoC64-f32": {
+        "family": "elementwise",
+        "module": "kernels/cmath",
+        "op": "negIntoC64",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.0914,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.2655,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.2257,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      },
+      "kernels/cmath.negC64-f32": {
+        "family": "elementwise-allocating",
+        "module": "kernels/cmath",
+        "op": "negC64",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.1474,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 1.0321,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.9876,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      },
+      "kernels/cmath.conjugateIntoC64-f32": {
+        "family": "elementwise",
+        "module": "kernels/cmath",
+        "op": "conjugateIntoC64",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.0932,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.2756,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.2304,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      },
+      "kernels/cmath.conjugateC64-f32": {
+        "family": "elementwise-allocating",
+        "module": "kernels/cmath",
+        "op": "conjugateC64",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.1482,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.9799,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.9813,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      },
+      "kernels/cmath.realScaleIntoC64-f32": {
+        "family": "elementwise",
+        "module": "kernels/cmath",
+        "op": "realScaleIntoC64",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.0897,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.2687,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.2274,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      },
+      "kernels/cmath.realScaleC64-f32": {
+        "family": "elementwise-allocating",
+        "module": "kernels/cmath",
+        "op": "realScaleC64",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.1446,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 1.0562,
+            "verdict": "holds",
+            "copyBaseline": true
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.9765,
+            "verdict": "holds",
+            "copyBaseline": true
+          }
+        }
+      },
+      "kernels/cmath.mulIntoC64-f32": {
+        "family": "elementwise",
+        "module": "kernels/cmath",
+        "op": "mulIntoC64",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "promise-miss",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.028,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 7.5249,
+            "verdict": "miss",
+            "copyBaseline": true,
+            "gaps": [
+              "wrapper-chain"
+            ]
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 15.6932,
+            "verdict": "miss",
+            "copyBaseline": true,
+            "gaps": [
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/cmath.mulC64-f32": {
+        "family": "elementwise-allocating",
+        "module": "kernels/cmath",
+        "op": "mulC64",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "promise-miss",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.0684,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 8.5757,
+            "verdict": "miss",
+            "copyBaseline": true,
+            "gaps": [
+              "wrapper-chain"
+            ]
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 16.9705,
+            "verdict": "miss",
+            "copyBaseline": true,
+            "gaps": [
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/cmath.macIntoC64-f32": {
+        "family": "elementwise",
+        "module": "kernels/cmath",
+        "op": "macIntoC64",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "promise-miss",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.0461,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 8.0937,
+            "verdict": "miss",
+            "copyBaseline": true,
+            "gaps": [
+              "wrapper-chain"
+            ]
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 17.1691,
+            "verdict": "miss",
+            "copyBaseline": true,
+            "gaps": [
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/cmath.macC64-f32": {
+        "family": "elementwise-allocating",
+        "module": "kernels/cmath",
+        "op": "macC64",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "promise-miss",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.0342,
+            "verdict": "holds"
+          },
+          "memoryBound:v8:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 9.005,
+            "verdict": "miss",
+            "copyBaseline": true,
+            "gaps": [
+              "wrapper-chain"
+            ]
+          },
+          "memoryBound:wasmtime:n=4096": {
+            "value": 1.5,
+            "promise": true,
+            "floor": "memoryBound",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 45.7956,
+            "verdict": "miss",
+            "copyBaseline": true,
+            "gaps": [
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/cmath.magnitudeIntoC64-f32": {
+        "family": "elementwise",
+        "module": "kernels/cmath",
+        "op": "magnitudeIntoC64",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "promise-miss",
+        "floors": {
+          "acceleration:v8:n=4096": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.1765,
+            "verdict": "miss",
+            "higherIsBetter": true,
+            "gaps": [
+              "vectorizer-refusal",
+              "wrapper-chain"
+            ]
+          },
+          "acceleration:wasmtime:n=4096": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.6363,
+            "verdict": "miss",
+            "higherIsBetter": true,
+            "gaps": [
+              "vectorizer-refusal"
+            ]
+          }
+        }
+      },
+      "kernels/cmath.magnitudeC64-f32": {
+        "family": "elementwise-allocating",
+        "module": "kernels/cmath",
+        "op": "magnitudeC64",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "promise-miss",
+        "floors": {
+          "acceleration:v8:n=4096": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.9599,
+            "verdict": "miss",
+            "higherIsBetter": true,
+            "gaps": [
+              "vectorizer-refusal"
+            ]
+          },
+          "acceleration:wasmtime:n=4096": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.7454,
+            "verdict": "miss",
+            "higherIsBetter": true,
+            "gaps": [
+              "vectorizer-refusal",
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/cmath.phaseIntoC64-f32": {
+        "family": "elementwise",
+        "module": "kernels/cmath",
+        "op": "phaseIntoC64",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "promise-miss",
+        "floors": {
+          "acceleration:v8:n=4096": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.209,
+            "verdict": "miss",
+            "higherIsBetter": true,
+            "gaps": [
+              "vectorizer-refusal",
+              "wrapper-chain"
+            ]
+          },
+          "acceleration:wasmtime:n=4096": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.2888,
+            "verdict": "miss",
+            "higherIsBetter": true,
+            "gaps": [
+              "vectorizer-refusal",
+              "wrapper-chain"
+            ]
+          }
+        }
+      },
+      "kernels/cmath.phaseC64-f32": {
+        "family": "elementwise-allocating",
+        "module": "kernels/cmath",
+        "op": "phaseC64",
+        "dtype": "f32",
+        "class": "Accelerated",
+        "verdict": "promise-miss",
+        "floors": {
+          "acceleration:v8:n=4096": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.3467,
+            "verdict": "miss",
+            "higherIsBetter": true,
+            "gaps": [
+              "vectorizer-refusal",
+              "wrapper-chain"
+            ]
+          },
+          "acceleration:wasmtime:n=4096": {
+            "value": 2.5,
+            "promise": true,
+            "floor": "acceleration",
+            "engine": "wasmtime",
+            "sizeKey": "n=4096",
+            "ratio": 0.169,
+            "verdict": "miss",
+            "higherIsBetter": true,
+            "gaps": [
+              "vectorizer-refusal",
+              "wrapper-chain"
+            ]
+          }
+        }
+      }
+    },
+    "unfiledMisses": [],
+    "gapToRows": {
+      "param-bound-checks": [
+        "kernels/cmath.negIntoC128-f64:parity:v8:n=4096"
+      ],
+      "wrapper-chain": [
+        "kernels/cmath.mulIntoC128-f64:memoryBound:v8:n=4096",
+        "kernels/cmath.mulIntoC128-f64:memoryBound:wasmtime:n=4096",
+        "kernels/cmath.mulC128-f64:memoryBound:v8:n=4096",
+        "kernels/cmath.mulC128-f64:memoryBound:wasmtime:n=4096",
+        "kernels/cmath.macIntoC128-f64:memoryBound:v8:n=4096",
+        "kernels/cmath.macIntoC128-f64:memoryBound:wasmtime:n=4096",
+        "kernels/cmath.macC128-f64:memoryBound:v8:n=4096",
+        "kernels/cmath.macC128-f64:memoryBound:wasmtime:n=4096",
+        "kernels/cmath.magnitudeIntoC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.magnitudeC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.magnitudeC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.phaseIntoC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.phaseIntoC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.phaseC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.phaseC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.mulIntoC64-f32:memoryBound:v8:n=4096",
+        "kernels/cmath.mulIntoC64-f32:memoryBound:wasmtime:n=4096",
+        "kernels/cmath.mulC64-f32:memoryBound:v8:n=4096",
+        "kernels/cmath.mulC64-f32:memoryBound:wasmtime:n=4096",
+        "kernels/cmath.macIntoC64-f32:memoryBound:v8:n=4096",
+        "kernels/cmath.macIntoC64-f32:memoryBound:wasmtime:n=4096",
+        "kernels/cmath.macC64-f32:memoryBound:v8:n=4096",
+        "kernels/cmath.macC64-f32:memoryBound:wasmtime:n=4096",
+        "kernels/cmath.magnitudeIntoC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.magnitudeC64-f32:acceleration:wasmtime:n=4096",
+        "kernels/cmath.phaseIntoC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.phaseIntoC64-f32:acceleration:wasmtime:n=4096",
+        "kernels/cmath.phaseC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.phaseC64-f32:acceleration:wasmtime:n=4096"
+      ],
+      "vectorizer-refusal": [
+        "kernels/cmath.magnitudeIntoC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.magnitudeIntoC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.magnitudeC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.magnitudeC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.phaseIntoC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.phaseIntoC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.phaseC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.phaseC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.magnitudeIntoC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.magnitudeIntoC64-f32:acceleration:wasmtime:n=4096",
+        "kernels/cmath.magnitudeC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.magnitudeC64-f32:acceleration:wasmtime:n=4096",
+        "kernels/cmath.phaseIntoC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.phaseIntoC64-f32:acceleration:wasmtime:n=4096",
+        "kernels/cmath.phaseC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.phaseC64-f32:acceleration:wasmtime:n=4096"
+      ]
+    }
+  },
+  "vecRemarks": {}
+}
