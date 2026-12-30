@@ -3,7 +3,7 @@
  * ranges and the workspace symbol query.
  */
 
-import type { BlockExpr, EnumDecl, FnDecl, ImplDecl, Span, StructDecl, TraitDecl } from "./compiler-types.js";
+import type { BlockExpr, EnumDecl, ExternTypeDecl, FnDecl, ImplDecl, Param, Span, StructDecl, TraitDecl, TypeExpr } from "./compiler-types.js";
 import {
   ensureSelectionInsideRange,
   formatExternSignature,
@@ -149,6 +149,97 @@ export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
           range,
           selectionRange,
         });
+        break;
+      }
+      case "ExternTypeDecl": {
+        if (item.name === "<error>") break;
+        const range = lines.rangeOf(item.span);
+        const selectionRange = ensureSelectionInsideRange(
+          lines.rangeOf(item.nameSpan),
+          range,
+        );
+        // The extern family's detail carries the namespace like the extern
+        // fn's signature does: the bare `type` form is the opaque handle
+        // the host owns (an interface whose surface is spelled elsewhere),
+        // the `class` form the container of its member doors — the same
+        // container reading that renders an impl block as Class.
+        const symbol: DocumentSymbol = {
+          name: item.name,
+          detail: `extern "${item.ns}" ${item.isClass ? "class" : "type"} ${item.name}`,
+          kind: item.isClass ? SymbolKind.Class : SymbolKind.Interface,
+          range,
+          selectionRange,
+        };
+        if (item.isClass && item.members.length > 0) {
+          // The member doors as written: the constructor's door name with
+          // its parameters, the statics and methods spelled `(params) -> ret`
+          // like the trait's method signatures (the return only when
+          // written), the accessors as the Property kind.
+          const paramsOf = (list: Param[]): string =>
+            list.map((p) => `${p.name}: ${formatTypeExpr(p.type)}`).join(", ");
+          const retOf = (ret: TypeExpr | undefined): string =>
+            ret !== undefined ? ` -> ${formatTypeExpr(ret)}` : "";
+          symbol.children = item.members.map((member) => {
+            const memberRange = ensureSelectionInsideRange(
+              lines.rangeOf(member.span),
+              range,
+            );
+            switch (member.kind) {
+              case "constructor": {
+                // The door has no separate name token to select: `new` is
+                // the door's name, so the member's own range selects.
+                return {
+                  name: "new",
+                  detail: `(${paramsOf(member.params)})`,
+                  kind: SymbolKind.Constructor,
+                  range: memberRange,
+                  selectionRange: memberRange,
+                };
+              }
+              case "static":
+              case "method": {
+                const memberSel = ensureSelectionInsideRange(
+                  lines.rangeOf(member.nameSpan),
+                  memberRange,
+                );
+                return {
+                  name: member.name,
+                  detail: `(${paramsOf(member.params)})${retOf(member.returnType)}`,
+                  kind: SymbolKind.Method,
+                  range: memberRange,
+                  selectionRange: memberSel,
+                };
+              }
+              case "getter": {
+                const memberSel = ensureSelectionInsideRange(
+                  lines.rangeOf(member.nameSpan),
+                  memberRange,
+                );
+                return {
+                  name: member.name,
+                  detail: `()${retOf(member.returnType)}`,
+                  kind: SymbolKind.Property,
+                  range: memberRange,
+                  selectionRange: memberSel,
+                };
+              }
+              case "setter": {
+                const memberSel = ensureSelectionInsideRange(
+                  lines.rangeOf(member.nameSpan),
+                  memberRange,
+                );
+                return {
+                  name: member.name,
+                  detail: `(${paramsOf([member.param])})`,
+                  kind: SymbolKind.Property,
+                  range: memberRange,
+                  selectionRange: memberSel,
+                };
+              }
+            }
+          });
+        }
+        symbols.push(symbol);
         break;
       }
       case "ConstDecl": {

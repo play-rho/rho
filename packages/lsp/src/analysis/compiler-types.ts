@@ -25,6 +25,7 @@ export type EnumVariant = Compiler.EnumVariant;
 export type Expr = Compiler.Expr;
 export type ExprStmt = Compiler.ExprStmt;
 export type ExternDecl = Compiler.ExternDecl;
+export type ExternTypeDecl = Compiler.ExternTypeDecl;
 export type FnDecl = Compiler.FnDecl;
 export type IfExpr = Compiler.IfExpr;
 export type SliceExpr = Compiler.SliceExpr;

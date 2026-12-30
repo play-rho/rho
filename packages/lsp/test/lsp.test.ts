@@ -1259,6 +1259,83 @@ describe("LSP documentSymbol", () => {
       [["area", SymbolKind.Method, "(self: Self) -> Item"]],
     );
   });
+
+  it("outlines the opaque host surfaces: an extern-class-only document answers its entry, an extern type rides the item order", () => {
+    const h = createHarness();
+    // The gap's own shape: a document holding ONLY an extern class. The
+    // outline used to answer [] here — the entry now carries the namespace
+    // in its detail (the extern fn's convention) and its member doors as
+    // children spelled as written.
+    const onlyClass = [
+      'extern "env" class Dom {',
+      "  new(w: i32);",
+      "  static fn make() -> Dom;",
+      "  fn size(self) -> i32;",
+      "  get len() -> i32;",
+      "  set len(v: i32);",
+      "}",
+    ].join("\n");
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: "file:///workspace/extern-class-only.rho",
+        languageId: "rho",
+        version: 1,
+        text: onlyClass,
+      },
+    });
+    const symbols = h.request("textDocument/documentSymbol", {
+      textDocument: { uri: "file:///workspace/extern-class-only.rho" },
+    }).result as DocumentSymbol[];
+
+    assert.equal(
+      symbols.length,
+      1,
+      `the class-only document outlines its entry: ${JSON.stringify(symbols)}`,
+    );
+    const dom = symbols[0]!;
+    assert.equal(dom.name, "Dom");
+    assert.equal(dom.kind, SymbolKind.Class);
+    assert.equal(dom.detail, 'extern "env" class Dom');
+    assert.deepEqual(
+      dom.children?.map((child) => [child.name, child.kind, child.detail]),
+      [
+        ["new", SymbolKind.Constructor, "(w: i32)"],
+        ["make", SymbolKind.Method, "() -> Dom"],
+        ["size", SymbolKind.Method, "(self: Self) -> i32"],
+        ["len", SymbolKind.Property, "() -> i32"],
+        ["len", SymbolKind.Property, "(v: i32)"],
+      ],
+    );
+
+    // The bare `type` form is an outline entry too, ordered by source
+    // beside the regular declarations around it.
+    const withType = [
+      'extern "ns" type W;',
+      "",
+      "fn f() -> i32 {",
+      "  0",
+      "}",
+    ].join("\n");
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: "file:///workspace/extern-type-order.rho",
+        languageId: "rho",
+        version: 1,
+        text: withType,
+      },
+    });
+    const ordered = h.request("textDocument/documentSymbol", {
+      textDocument: { uri: "file:///workspace/extern-type-order.rho" },
+    }).result as DocumentSymbol[];
+    assert.deepEqual(
+      ordered.map((s) => [s.name, s.kind, s.detail]),
+      [
+        ["W", SymbolKind.Interface, 'extern "ns" type W'],
+        ["f", SymbolKind.Function, "() -> i32"],
+      ],
+      "the outline follows source order across the extern type and the fn",
+    );
+  });
 });
 
 // A document exercising the whole current language: generic declarations with
