@@ -452,6 +452,63 @@ describe("numerics: the committed records are fresh and coherent", () => {
     }
   });
 
+  it("the param-bound cure's own record holds: the checked state shows the tax, the cured state lands at parity", () => {
+    // lab/results/taxes-cure3.json (lab/taxescure3-ab.mjs): the bounds
+    // pass's one-time loop prelude judged through its own lever
+    // (boundsPreludeOpt), on the scalar grid (features:[] both sides,
+    // the census's SIMD-off convention) where the prelude's delta
+    // isolates from the vectorizer's standing min-bound conjunct, and
+    // the simd grid where that conjunct carries the walk in both
+    // states. The readings are committed numbers taken under the
+    // harness's calibration law (the per-round calibration kernel's
+    // ratios ride the record; poisoned rounds never count), so this pin
+    // needs no load gate of its own. The bars: the checked state must
+    // still SHOW the tax (a lever that stopped refusing would read
+    // parity here — the pin reds on the lever's death), the cured state
+    // must land at parity with the length-bounded control, and the
+    // wasmtime bars carry the min-of-2 clocked protocol's headroom.
+    const record = JSON.parse(readFileSync(join(root, "lab/results/taxes-cure3.json"), "utf8"));
+    assert.equal(record.schema, "rho-taxes-ab/1", "the cure record carries the taxes schema");
+    const shape = record.shapes?.["param-bound"];
+    assert.ok(shape, "the cure record carries no param-bound shape");
+    assert.ok(shape.v8?.builds?.scalar && shape.v8?.builds?.simd, "the record carries both build grids");
+    const readTax = (engine, build, state) => {
+      const entry = shape[engine]?.builds?.[build]?.[state];
+      assert.ok(entry?.ratios?.tax !== undefined, `the ${engine}/${build}/${state} tax reading is missing`);
+      return entry.ratios.tax;
+    };
+    // The scalar grid: the bounds prelude's own judgment.
+    const scChecked = readTax("v8", "scalar", "checked");
+    const scCured = readTax("v8", "scalar", "cured");
+    assert.ok(
+      scChecked >= 1.5,
+      `the scalar checked state reads tax ${scChecked} — the pre-cure shape no longer shows the tax (the lever refuses nothing; re-take the record)`,
+    );
+    assert.ok(
+      scCured <= 1.1,
+      `the scalar cured state reads tax ${scCured} — the prelude cure regressed above parity with the length-bounded control`,
+    );
+    // The simd grid: the standing conjunct in both states (the shipped
+    // reading the reference pin holds beside this one).
+    for (const state of ["checked", "cured"]) {
+      const t = readTax("v8", "simd", state);
+      assert.ok(t <= 1.1, `the simd ${state} state reads tax ${t} — the shipped walk regressed above parity`);
+    }
+    // The wasmtime legs, when the record carries them (the harness's
+    // --skip-wasmtime convention): the same judgment with the clocked
+    // protocol's headroom (min-of-2 short spawns on a shared machine).
+    if (shape.wasmtime?.builds?.scalar) {
+      const wtChecked = readTax("wasmtime", "scalar", "checked");
+      const wtCured = readTax("wasmtime", "scalar", "cured");
+      assert.ok(wtChecked >= 1.4, `the wasmtime scalar checked state reads tax ${wtChecked} — the pre-cure shape lost its tax`);
+      assert.ok(wtCured <= 1.2, `the wasmtime scalar cured state reads tax ${wtCured} — the cure regressed above parity`);
+      for (const state of ["checked", "cured"]) {
+        const t = readTax("wasmtime", "simd", state);
+        assert.ok(t <= 1.2, `the wasmtime simd ${state} state reads tax ${t} — the shipped walk regressed above parity`);
+      }
+    }
+  });
+
   it("the boundary record carries the copy and view directions, in and out, at a large size", () => {
     const record = JSON.parse(readFileSync(boundaryPath, "utf8"));
     const sizes = record.boundary?.sizes ?? {};
