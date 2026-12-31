@@ -3421,6 +3421,22 @@
    "engines": "rho on V8 and wasmtime 52.0.1, the walk and its same-bytes 3n copy reference in one take, the row's own rep counts (400 V8 / 16000 wasmtime), calibrations 0.978-0.993 healthy, load 3.38 4.45 5.43 at start",
    "reason": "the bytes family's filed residual closed at the reference join: the interleave3Into row's memoryBound floor joined the n-byte copy (a third of the row's bytes each way) where its law names the memory copy of the same bytes \u2014 3n; the take measures the family copy op at 3n through the harness's new copyAt declaration and the row re-judges against the corrected baseline; the evidence take the lane's record cites, not a supersession of the census (the splice is surgical: one row's sizes block, the widened reference, the row's contract entry, the mappings)",
    "note": "the row HOLDS the copy floor on both engines with the corrected baseline: memoryBound 0.6044 V8 / 0.5806 wasmtime against the 1.5 bar (the committed readings were 1.6995 / 1.6152 miss against the n-byte key), verdict promise-miss -> promise-holds, the committed tally 132 -> 133 pass and 43 -> 42 miss with the finding count unchanged; the widened reference scales per-byte linearly from the n-byte copy (15.7-15.8 GB/s V8, 20.9-21.4 GB/s wasmtime), ck=1566720 byte-identical across every arm, build, engine and every prior take of the row"
+  },
+  {
+   "record": "oir-parity-2026-12-31-corpuswiden.json",
+   "kind": "absolute",
+   "harness": "tools/oir-parity.mjs (the sweep against the recorded oracle face, --record writing the A/B face beside it)",
+   "engines": "the single pipeline over the whole corpus at speed, size and none with SIMD on and off, under Node's WebAssembly and wasmtime, every observable output held to the recorded oracle",
+   "reason": "the widened corpus's differential face: the corpora grew to 1110 oir-parity programs (552 before) and 468 wasmparity programs, 2220 comparisons read zero divergences, zero compile errors, zero census reds, and the compile-time margin line states no legacy-walls path so no margin is claimed",
+   "note": "the oracle face and the sweep's A/B face commit beside it (oir-baseline-2026-12-31-corpuswiden.json); the fast leg's census compiles the whole 1110-program corpus and the wall line owes its re-measure at the next full gate"
+  },
+  {
+   "record": "perfscan-ladders-2026-12-31.json",
+   "kind": "absolute",
+   "harness": "lab/perfscan-ladders.mjs (the body-size ladders' compile walls and peak RSS with the phase-attribution legs, every rung under the named bounded budgets)",
+   "engines": "compile-time only (in-process V8 compiles of the ladder rungs), one tree, RSS peaks load-independent",
+   "reason": "the optimization-space scan's ladder evidence: the many-functions, match-arm, statement, depth and nesting ladders with per-pass phase attribution — the measurement that names oir-hoist superlinear (exponent ~2.0 in module size), the substrate cap a cliff at the 131072-instruction gate, and memory growth sublinear everywhere",
+   "note": "measurement-only scan record; the cures it motivates carry their own A/B records, and the depth ladders' refusal at the parser's 600-nesting cap is the recorded language limit"
   }
  ]
 }
