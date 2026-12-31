@@ -1180,8 +1180,17 @@ function enumQualifiesInline(variants: { payloads?: RhoType[] }[], selfTypeId: n
         // The single-guarded-slot law: every heap payload rides the FIRST
         // payload slot, the one word the runtime guard masks — and the one
         // position whose guard the nested splices can derive (the nested
-        // group's tag word precedes the handle by construction).
-        if (heapSlot >= 0) return false;
+        // group's tag word precedes the handle by construction). The law
+        // names the SLOT, never the declaring-variant count: the slot index
+        // is one across the whole enum, and the guard's mask carries one
+        // bit per declaring variant (`inlineEnumGuardSlots`' `1 << vi` —
+        // every consumer shifts the full mask by the runtime tag), so a
+        // second variant declaring the SAME first slot qualifies — the
+        // json-tree shape (`Word(string)` beside `Kids(Array[N])`). A heap
+        // payload on any later slot refuses (the slot would need a second
+        // masked word). The first heap payload fixes the slot; every later
+        // one must name it.
+        if (heapSlot >= 0 && heapSlot !== s) return false;
         if (s !== 0) return false;
         heapSlot = s;
         // The handle word takes the scalar width class at its position: a
@@ -1988,10 +1997,17 @@ export function flattenWasmParams(types: RhoType[]): WasmVal[] {
   const walk = (type: RhoType): void => {
     // A group (a value struct or fixed array, or an inline enum) flattens to
     // its member widths: tag first for an enum, field order for a struct.
+    // The members' DECLARED spellings ride the list — the same law
+    // `flattenWasmResults` keeps. The guarded wide slot's word spells i64
+    // (the guard ops' read width, `inlineEnumMembers`' cure) while its
+    // member's type stays the f64 the payload read/write reinterprets, so
+    // re-deriving the width from the member's TYPE hands the signature f64
+    // where every body op reads i64 — an invalid module. The member lists
+    // are flat scalar leaves, so the declared spelling IS the answer.
     const members = groupTypeMembers(type);
     if (members !== undefined) {
       if (members.length === 0) return; // an empty group passes nothing
-      for (const m of members) walk(m.type);
+      for (const m of members) out.push(m.wasm);
       return;
     }
     const wasm = wasmOf(type);

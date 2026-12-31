@@ -10,7 +10,7 @@
 // alarm for the lever's reason to exist, not a benchmark.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile, instantiateRho } from "../src/index.js";
+import { compile, EnumDef, instantiateRho } from "../src/index.js";
 import { performance } from "node:perf_hooks";
 import { churnReading, revalidateWallPin, skipOnLoadedMachine, skipOnSaturatedMachine, skipWallPin } from "./wall-pins.js";
 
@@ -93,6 +93,24 @@ async function timedMain(source: string): Promise<() => number> {
     return performance.now() - t0 + (v === answer ? 0 : Number.NaN);
   };
 }
+
+describe("guarded enum: the ratio wall's arm layouts", () => {
+  it("names both arms: the guarded tree qualifies inline, the boxed twin stays boxed", () => {
+    // The wall compares the two trees' wall clock; if the qualifier's
+    // answer ever flips (a silent misqualification), the wall would time
+    // boxed against boxed and stay green. These asserts name the arms so
+    // the flip reds here first (the audit's chosen-layout law; the full
+    // pin lives in guarded-enum-qualification.test.ts).
+    const g = compile(guarded);
+    assert.equal(g.ok, true, JSON.stringify(g.diagnostics));
+    const gDef = g.ir!.enums.find((e: EnumDef) => e.name === "N")!;
+    assert.equal(gDef.inline, true, "the guarded arm rides the guarded inline layout");
+    const b = compile(boxed);
+    assert.equal(b.ok, true, JSON.stringify(b.diagnostics));
+    const bDef = b.ir!.enums.find((e: EnumDef) => e.name === "B")!;
+    assert.equal(bDef.inline, undefined, "the boxed arm keeps the boxed layout (the sweep deletes the refused flag)");
+  });
+});
 
 describe("guarded enum: the perf pin (the json-tree lever's ratio law)", () => {
   it("the guarded tree spelling stays within 1.15x of the boxed twin", async (t) => {

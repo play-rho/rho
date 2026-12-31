@@ -910,8 +910,10 @@ function emitUnboxedArrayPushBody(layout: UnboxedStructLayout): Uint8Array {
       // The guarded word dups under the incoming struct's own embedded tag
       // word (the variant lives in the struct's boxed field words — read it
       // straight off param 1 at the tag member's boxed offset). The word
-      // parks in the width-matched scratch while the guard block runs, and
-      // the store re-reads it from there.
+      // parks in the width-matched scratch while the guard block runs; the
+      // tee's own copy feeds the store (see the get body's note — a re-read
+      // here doubled the value and the store's address operand ate the
+      // scratch word).
       const g = layout.nestedGuards!.find((ng) => ng.handleMember === layout.members.indexOf(m))!;
       const tagM = layout.members[g.tagMember]!;
       const scratch = m.wasm === "i64" ? SCRATCH64 : SCRATCH;
@@ -927,7 +929,6 @@ function emitUnboxedArrayPushBody(layout: UnboxedStructLayout): Uint8Array {
       if (m.wasm === "i64") w.byte(OP_I32_WRAP_I64);
       w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
       w.byte(OP_END);
-      w.byte(OP_LOCAL_GET).u32(scratch);
     }
     emitSlotStore(w, unboxedElementSlot(m), m.offset);
   }
@@ -991,7 +992,11 @@ function emitUnboxedArrayGetBody(layout: UnboxedStructLayout, structSize: number
       if (m.wasm === "i64") w.byte(OP_I32_WRAP_I64);
       w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
       w.byte(OP_END);
-      w.byte(OP_LOCAL_GET).u32(scratch);
+      // The tee's own copy feeds the store (the handle twin's shape): the
+      // guard block is VOID and balanced, so no re-read follows it — a
+      // second push here left the store's ADDRESS operand holding the
+      // scratch word (invalid wasm for the wide slot, a wild store for the
+      // narrow one).
     }
     emitSlotStore(w, unboxedBoxedSlot(m), m.boxedOffset);
   }
@@ -1076,7 +1081,9 @@ function emitUnboxedArraySetBody(layout: UnboxedStructLayout, checked: boolean):
       if (m.wasm === "i64") w.byte(OP_I32_WRAP_I64);
       w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
       w.byte(OP_END);
-      w.byte(OP_LOCAL_GET).u32(scratch);
+      // The tee's own copy feeds the store (see the get body's note): a
+      // re-read here doubled the value and the store's address operand ate
+      // the scratch word.
     }
     emitSlotStore(w, unboxedElementSlot(m), m.offset);
   }

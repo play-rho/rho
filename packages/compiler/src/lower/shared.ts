@@ -385,8 +385,15 @@ export function arrayElemTag(elem: RhoType | undefined, elemHeap: boolean): numb
   }
   // A GUARDED group element carries its own minted tag: the disposal walk's
   // per-shape branch releases each element's guarded handle words under the
-  // element tag's guard and recycles the buffer at cap * stride.
-  if (elem !== undefined && elemHeap && elem.kind === "enum" && elem.def.guardedArrayTag !== undefined) {
+  // element tag's guard and recycles the buffer at cap * stride. The gate
+  // is the MINT, never the heap flag: a guarded inline enum is a pure VALUE
+  // (isHeap answers false — the whole guarded lever's point), so gating on
+  // `elemHeap` here skipped this branch for exactly the enums it names and
+  // every Array[E] allocated under the plain scalar tag — the walk's
+  // guarded arm was dead code and a guard-array death released no element
+  // word (every payload leaked; the buffer also recycled at cap * 4, one
+  // class below the true cap * stride).
+  if (elem !== undefined && elem.kind === "enum" && elem.def.guardedArrayTag !== undefined) {
     return elem.def.guardedArrayTag;
   }
   if (elem !== undefined && elemHeap) return ARRAY_HEAP_TYPE_TAG;
