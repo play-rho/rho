@@ -941,6 +941,204 @@ describe("tailrec: mutual recursion (behavior)", () => {
   });
 });
 
+describe("tailrec: guarded inline-enum cycles (the GVN may not common the null seeds)", () => {
+  // A guarded inline enum (an inline enum whose layout carries heap
+  // handles) is a GROUP row the RC machine manages (rc.ts's isManagedSlot)
+  // while its `heap` flag stays false — it is never a heap pointer. The
+  // trampoline entry wrappers seed the other members' slots with null
+  // `const` temps (`$tco.seed`), and several seeds share the `const|i32|0`
+  // key the GVN commons on: folding them into the guarded row's const made
+  // the wrapper's trampoline call name that row at two argument positions,
+  // and the balance verifier refused the module with E9000 ("slot
+  // '$tco.seed#...' is consumed after being consumed"). The cure is the
+  // GVN's own law (oir/fold.ts pureKey): a const writing a managed row is
+  // refused on both faces, exactly the refusal the heap flag already
+  // spelled for the plain heap rows. These pins hold the runs (the default
+  // speed level, the GVN on) and the shape family.
+  it("carries a guarded inline enum around the cycle leak-free at the speed level", async () => {
+    const { value } = await runMain(`
+      enum Opt {
+        None,
+        Some(string)
+      }
+      fn a(o: Opt, n: i32) -> i32 {
+        match o {
+          Opt.None => 0,
+          Opt.Some(s) => b(n, s)
+        }
+      }
+      fn b(n: i32, s: string) -> i32 {
+        if n <= 0 {
+          s.len()
+        } else {
+          a(Opt.Some(s), n - 1)
+        }
+      }
+      fn main() -> i32 {
+        a(Opt.Some("hi"), 5)
+      }
+    `);
+    // The string payload crosses the cycle five times; the base face
+    // answers its length.
+    assert.equal(value, 2);
+  });
+
+  it("keeps one seed const per managed slot: both members transform and the trampoline forms", () => {
+    const { ir, transformed } = tcoIr(`
+      enum Opt {
+        None,
+        Some(string)
+      }
+      fn a(o: Opt, n: i32) -> i32 {
+        match o {
+          Opt.None => 0,
+          Opt.Some(s) => b(n, s)
+        }
+      }
+      fn b(n: i32, s: string) -> i32 {
+        if n <= 0 {
+          s.len()
+        } else {
+          a(Opt.Some(s), n - 1)
+        }
+      }
+      fn main() -> i32 {
+        a(Opt.Some("hi"), 5)
+      }
+    `);
+    assert.deepEqual(
+      ir.funcs.filter((f) => f.name.startsWith("$tco$")).map((f) => f.name),
+      ["$tco$0$1"],
+      "one trampoline for the two-member component",
+    );
+    assert.ok(transformed.includes("a") && transformed.includes("b"));
+  });
+
+  it("two guarded enums of different types in one component stay apart, leak-free", async () => {
+    // The refusal is per row, not per key: two distinct guarded enum
+    // params seed two distinct managed rows whose consts share the same
+    // `const|i32|0` key, and each keeps its own def.
+    const { value } = await runMain(`
+      enum OptA {
+        Na,
+        Sa(string)
+      }
+      enum OptB {
+        Nb,
+        Sb(string)
+      }
+      fn a(x: OptA, k: i32) -> i32 {
+        match x {
+          OptA.Na => b(k, OptB.Sb("q")),
+          OptA.Sa(s) => { if k <= 0 { s.len() } else { b(k - 1, OptB.Nb) } }
+        }
+      }
+      fn b(k: i32, y: OptB) -> i32 {
+        match y {
+          OptB.Nb => a(OptA.Na, k),
+          OptB.Sb(s) => k + s.len()
+        }
+      }
+      fn main() -> i32 {
+        a(OptA.Sa("hi"), 5)
+      }
+    `);
+    // a: Sa arm with k=5 > 0 -> b(4, Nb) -> a(Na, 4) -> b(4, Sb("q")) -> 4 + 1.
+    assert.equal(value, 5);
+  });
+
+  it("a guarded enum whose first variant carries the payload runs deep, leak-free", async () => {
+    // The wrapper seeds read tag 0 — here that names the heap-payload
+    // variant, so the seeds' payload word must stay a null the guarded
+    // drop releases as a no-op while the cycle runs 300,001 cross-calls.
+    const { value } = await runMain(`
+      enum Opt2 {
+        S(string),
+        N
+      }
+      fn a(o: Opt2, k: i32) -> i32 {
+        match o {
+          Opt2.S(s) => { if k <= 0 { s.len() } else { b(k - 1, s) } }
+          Opt2.N => 0 - 1
+        }
+      }
+      fn b(k: i32, s: string) -> i32 {
+        a(Opt2.S(s), k)
+      }
+      fn main() -> i32 {
+        a(Opt2.S("xyz"), 300000)
+      }
+    `);
+    assert.equal(value, 3);
+  });
+
+  it("value-struct parameters around the cycle stay balanced (untracked group seeds)", async () => {
+    // A value struct's group row is untracked (its words are plain
+    // scalars), so its seeds still commons freely — the pin holds the
+    // other face: the untracked commoning stays balanced.
+    const { value } = await runMain(`
+      struct P {
+        x: i32,
+        y: i32
+      }
+      fn a(p: P, k: i32) -> i32 {
+        if k <= 0 { p.x + p.y } else { b(p, k - 1) }
+      }
+      fn b(p: P, k: i32) -> i32 {
+        if k <= 0 { p.x * p.y } else { a(P { x: p.x + 1, y: p.y }, k - 1) }
+      }
+      fn main() -> i32 {
+        a(P { x: 2, y: 3 }, 4)
+      }
+    `);
+    // The x field increments on every a-iteration (2 -> 4 across the four
+    // cross-calls); the base face reads the final x + y = 4 + 3.
+    assert.equal(value, 7);
+  });
+
+  it("mixed guarded-enum and heap-string seeds in one wrapper stay balanced, leak-free", async () => {
+    const { value } = await runMain(`
+      enum Opt {
+        N,
+        S(string)
+      }
+      fn a(o: Opt, s: string, k: i32) -> i32 {
+        match o {
+          Opt.N => { if k <= 0 { s.len() } else { b("z", s, k - 1) } },
+          Opt.S(t) => b(t, s, k - 1)
+        }
+      }
+      fn b(t: string, s: string, k: i32) -> i32 {
+        if k <= 0 { t.len() + s.len() } else { a(Opt.S(t), s, k - 1) }
+      }
+      fn main() -> i32 {
+        a(Opt.N, "hi", 3)
+      }
+    `);
+    // a(N,"hi",3) -> b("z","hi",2) -> a(S("z"),"hi",1) -> b("z","hi",0) -> 1 + 2.
+    assert.equal(value, 3);
+  });
+
+  it("self tail recursion over a guarded enum (the singleton path) runs deep, leak-free", async () => {
+    const { value } = await runMain(`
+      enum Opt {
+        N,
+        S(string)
+      }
+      fn depth(o: Opt, k: i32) -> i32 {
+        match o {
+          Opt.N => 0 - 1,
+          Opt.S(s) => { if k <= 0 { s.len() } else { depth(Opt.S(s), k - 1) } }
+        }
+      }
+      fn main() -> i32 {
+        depth(Opt.S("abc"), 100000)
+      }
+    `);
+    assert.equal(value, 3);
+  });
+});
+
 describe("tailrec: mutual recursion (fallback walls)", () => {
   it("keeps a component with a call inside a member's while body depth-bound and correct", async () => {
     // A call inside a loop body is not a tail position: the component
