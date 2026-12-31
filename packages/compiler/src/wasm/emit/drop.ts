@@ -584,12 +584,32 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
 
   // Enums with payload slots: every arm records its layout size for the
   // recycle push (scalar-only enums like Option[i32] cells recycle too);
-  // only variants with heap slots walk children (the variant rides the tag
-  // word's high half — allocEnum packed it; one compare per heap variant).
+  // only variants with something to release walk children (the variant rides
+  // the tag word's high half — allocEnum packed it; one compare per walking
+  // variant). A NICHE enum def skips the table entirely: its repr allocates
+  // no object (the word IS the payload pointer, 0 = None), so no dying
+  // object ever carries its tag — the arm is dead density, not a walk law.
+  // Beyond the plain heap slots, a variant slot may EMBED a guarded inline
+  // enum's group member-wise (a boxed enum over a guarded payload — the
+  // nested-enum shapes the slot model carries): each embedded group's handle
+  // words release under the embedded enum's OWN tag word ((mask >> tag) & 1,
+  // the struct-field law's twin — the tag sits at the slot's start, the
+  // guarded words at the slot's start plus the guard's member offset).
   for (const e of module.enums) {
-    const heapVariants = e.variants
-      .map((v, idx) => ({ v, idx }))
-      .filter((item) => item.v.slots.some((s) => s.heap));
+    if (e.niche === true) continue;
+    const walkingVariants = e.variants
+      .map((v, idx) => {
+        const heapSlots = v.slots.filter((s) => s.heap);
+        const embeddedGuarded: { slot: (typeof v.slots)[number]; slots: ReturnType<typeof inlineEnumGuardSlots> }[] = [];
+        for (const slot of v.slots) {
+          if (slot.heap || slot.type.kind !== "enum" || slot.type.def.inline !== true) continue;
+          const guards = inlineEnumGuardSlots((slot.type as EnumType).def);
+          if (guards.length === 0) continue;
+          embeddedGuarded.push({ slot, slots: guards });
+        }
+        return { v, idx, heapSlots, embeddedGuarded };
+      })
+      .filter((item) => item.heapSlots.length > 0 || item.embeddedGuarded.length > 0);
 
     arms.push({
       tag: e.typeId,
@@ -600,16 +620,35 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
         w.byte(OP_I32_CONST).s32(16);
         w.byte(OP_I32_SHR_U);
         w.byte(OP_LOCAL_SET).u32(3);
-        for (const { v, idx } of heapVariants) {
+        for (const { v, idx, heapSlots, embeddedGuarded } of walkingVariants) {
           w.byte(OP_LOCAL_GET).u32(3);
           w.byte(OP_I32_CONST).s32(idx);
           w.byte(OP_I32_EQ);
           w.byte(OP_IF).byte(BLOCK_VOID);
-          for (const slot of v.slots) {
-            if (!slot.heap) continue;
+          for (const slot of heapSlots) {
             w.byte(OP_LOCAL_GET).u32(10);
             w.byte(OP_I32_LOAD).u32(2).u32(slot.offset);
             w.byte(OP_CALL).u32(rt(slot.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
+          }
+          for (const { slot, slots } of embeddedGuarded) {
+            for (const g of slots) {
+              w.byte(OP_I32_CONST).s32(g.mask);
+              w.byte(OP_LOCAL_GET).u32(10);
+              w.byte(OP_I32_LOAD).u32(2).u32(slot.offset >>> 0);
+              w.byte(OP_I32_SHR_U);
+              w.byte(OP_I32_CONST).s32(1);
+              w.byte(OP_I32_AND);
+              w.byte(OP_IF).byte(BLOCK_VOID);
+              w.byte(OP_LOCAL_GET).u32(10);
+              if (g.wide) {
+                w.byte(OP_I64_LOAD).u32(3).u32((slot.offset + g.offset) >>> 0);
+                w.byte(OP_I32_WRAP_I64);
+              } else {
+                w.byte(OP_I32_LOAD).u32(2).u32((slot.offset + g.offset) >>> 0);
+              }
+              w.byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
+              w.byte(OP_END);
+            }
           }
           w.byte(OP_END);
         }

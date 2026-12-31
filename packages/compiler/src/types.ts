@@ -356,6 +356,28 @@ export interface EnumDef {
    */
   inline?: boolean;
   /**
+   * The nullable-pointer niche law (`lab/notes/option-niche-design.md`): set
+   * ONLY on a compiler-provided `Option[heapT]` instantiation whose payload
+   * type's own value domain excludes 0 — see `enumNicheQualifies`. The word
+   * that carried the wrapper pointer carries the PAYLOAD pointer instead:
+   * 0 is None, the bare pointee is Some. Every position keeps its word
+   * width and `isHeap` stays true (the value is a counted pointer-or-null
+   * word — every slot-walk law keeps walking it, and the RC helpers are
+   * already null-safe end to end), so nothing outside the three IR-op emit
+   * cases (`allocEnum`/`enumTag`/`loadPayload`), the static-pool Some fold,
+   * the weak-upgrade twin and the boundary declension reads this flag. A
+   * niche def never allocates: its drop-walk arm and `rho_weak_drop` size
+   * entry are dead density the emitter skips. Computed at the instantiation's
+   * own definition site (`getOrCreateOption`), the one place the Option
+   * framing is minted — a user generic enum never stamps, and the payload
+   * def is laid out before the Option instantiates, so the recursion reads
+   * only already-complete defs. The guarded-enum lever never sees this flag
+   * on a qualifying shape: `Option`/`Result` instances (niche or boxed) stay
+   * outside the guarded inline families through the machinery knob, so the
+   * niche repr and the guarded inline layout never share a def.
+   */
+  niche?: boolean;
+  /**
    * The runtime type tag of the `Array[E]` objects whose element E is a
    * GUARDED inline enum — an inline layout whose payload slots include heap
    * handles (`inlineEnumGuardSlots` answers non-empty): every element's
@@ -690,6 +712,21 @@ export function isValueStruct(type: RhoType): type is StructType {
  */
 export function isInlineEnum(type: RhoType): type is EnumType {
   return type.kind === "enum" && type.def.inline === true;
+}
+
+/**
+ * Whether this is an enum on the nullable-pointer NICHE layout
+ * (`EnumDef.niche`): its boxed i32 word IS the payload pointer, 0 spelling
+ * None — the value is still a heap pointer-or-null under RC (`isHeap` stays
+ * true), so every slot-walk and RC law treats it exactly like the boxed
+ * pointer it replaced. Only the compiler-provided `Option[heapT]`
+ * instantiations whose payload domain excludes 0 stamp it (see
+ * `enumNicheQualifies`); the emit consults are `allocEnum`/`enumTag`/
+ * `loadPayload`, the static-pool Some fold, the weak-upgrade twin and the
+ * boundary declension.
+ */
+export function isNicheEnum(type: RhoType): type is EnumType {
+  return type.kind === "enum" && type.def.niche === true;
 }
 
 /**
@@ -1072,6 +1109,49 @@ export function isFixArray(type: RhoType): type is FixArrayType {
  * `rho_fix_setg` family, whose per-element cost does not grow with N.
  */
 export const FIX_INDEX_SWITCH_MAX = 16;
+
+/**
+ * The most total members (elements, nested fixed arrays flattened
+ * depth-first) one fixed array may hold. The honest ceiling is the
+ * function frame the array lands in, measured in the engines' declared
+ * wasm locals: an `[i32; N]` literal spelling lowers its array into three
+ * group locals (the binding, the literal's init temp, the move temp — a
+ * `[0i32; 30000]` main measured 90002 declared slots, three per element
+ * plus two), and the engines cap one function at 50000 declared locals —
+ * V8 instantiates 50000 and refuses 50001 with `local count too large`
+ * (the empirical cliff for the plain spelling sits at N=16666, exactly
+ * 3N+2 = 50000; every added copy or second array moves it lower). The
+ * substrate's own frame budget is lower still — the lowerer refuses a
+ * function past `INLINE_LOCALS_CEILING` (45000) slots so the bounded
+ * additions of the later passes can never bridge to the engine cliff — so
+ * the per-array ceiling keeps ONE declaration's plain spelling well inside
+ * that budget: 3 x 8192 + 2 = 24578 slots, barely half of it, leaving the
+ * rest of the frame for everything else the function spells. 8192 also
+ * stays above the widths the wild legitimately spells (`[f64; 4096]`
+ * programs) and below the first width whose plain spelling would crowd
+ * the budget. Past it the checker refuses with E0219 (the value-type
+ * placements family — the same inline-group law as `[v; 0]` and the
+ * heap-element refusal); a frame over the budget through SEVERAL lawful
+ * arrays refuses at the lowerer with E0400 (the function frame budget).
+ * Bulk data belongs on the heap: `Array.new(N, v)` or `Bytes`.
+ */
+export const FIXED_ARRAY_MAX_ELEMENTS = 8192;
+
+/**
+ * The total member count a `[T; N]` type will lay out — N times the
+ * element's own member width, nested fixed arrays flattening depth-first
+ * (`[[i32; 2]; 3]` is six i32 members). The checker's fixed-array width
+ * law (`FIXED_ARRAY_MAX_ELEMENTS`) judges a spelling by this total, so a
+ * nested spelling cannot sneak a wide array past the per-array ceiling
+ * through a small outer count. `unit`-shaped elements contribute their
+ * laid-out width (a zero-width element lays out nothing, exactly as the
+ * field layout spells it); the callers run the element law first, so the
+ * recursion only ever walks lawful element types.
+ */
+export function fixArrayTotalMembers(elem: RhoType, n: number): number {
+  const inner = isFixArray(elem) ? fixArrayTotalMembers(elem.def.fixArray.elem, elem.def.fixArray.n) : 1;
+  return n * inner;
+}
 
 /**
  * A slice type `Slice[T]` — the narrowed view `isSlice` guards to. It names
@@ -1928,6 +2008,50 @@ export function enumVariantIndex(def: EnumDef, name: string): number {
 }
 
 /**
+ * The niche qualification (`EnumDef.niche`, the nullable-pointer design
+ * note's law): ALL of — the compiler-provided Option framing (`genericBase`
+ * === "Option"; a user generic enum never stamps), exactly two variants
+ * where the carrying one (`Some`) holds exactly one slot and the nullary
+ * one (`None`) holds zero, the slot's type is heap (a non-heap payload
+ * already rides the inline layout — no wrapper exists to delete), and the
+ * slot type's own value domain excludes 0. Every heap type's values are
+ * non-null pointers, so the ONE exception is a niche-Option type itself,
+ * whose None IS 0 — a nested `Option[Option[heapT]]` refuses the niche
+ * (the inner's 0 would collide with the outer None: `Some(None)` and
+ * `None` must stay distinguishable, which needs the outer wrapper).
+ * `Result` never satisfies the nullary rule (both variants carry
+ * payloads), so it stays boxed by structure alone.
+ *
+ * A WEAK payload refuses too, and the reason is the disposal walk's own
+ * law: every walk arm dispatches strong-vs-weak per SLOT TYPE (`slot.weak`,
+ * the `__rho_drop_child` / `rho_weak_drop` pick), and the boxed form's
+ * second hop is what carried the payload's weak flag to the walk — the
+ * wrapper's own slot layout stamps `weak: isWeak(payload)`. The niche erases
+ * that hop: the word holding the weak pointer would sit in a slot whose type
+ * is the Option (heap, not weak), and the walk would release a weak
+ * reference as a strong child — an over-drop of the pointee's strong count.
+ * Growing the walk arms repr-aware is the design's refusal condition, so
+ * `Option[weak[T]]` keeps the boxed wrapper exactly as it is today.
+ *
+ * Read against the LAID-OUT def: the payload's own def is laid out before
+ * the Option instantiates, so the recursion reads only already-complete
+ * defs — the same well-foundedness the inline stamp beside it rides.
+ */
+function enumNicheQualifies(def: EnumDef): boolean {
+  if (def.genericBase !== "Option") return false;
+  if (def.variants.length !== 2) return false;
+  const some = def.variants.find((v) => v.name === "Some");
+  const none = def.variants.find((v) => v.name === "None");
+  if (some === undefined || none === undefined) return false;
+  if (some.slots.length !== 1 || none.slots.length !== 0) return false;
+  const slotType = some.slots[0]!.type;
+  if (!isHeap(slotType)) return false;
+  if (isWeak(slotType)) return false;
+  if (isNicheEnum(slotType)) return false;
+  return true;
+}
+
+/**
  * Lay out enum variants. Layout: header (8) + type tag word (4) — which packs
  * the variant into its high half, `typeId | (variant << ENUM_VARIANT_SHIFT)`
  * — then the payload slots packed one after another from +12 (each aligned by
@@ -2316,6 +2440,12 @@ export class TypeContext {
     ]);
     t.def.genericBase = "Option";
     t.def.typeArgs = [inner];
+    // The niche stamp rides the layout's completion: the payload's own def
+    // is laid out before this instantiation (a nested Option went through
+    // this same site first), so the qualification's recursion reads only
+    // already-complete defs. Stamped HERE — the one site the Option framing
+    // is minted — a user generic enum never stamps, whatever its shape.
+    t.def.niche = enumNicheQualifies(t.def);
     if (isInternedTypeObject(inner)) this.optionMemos.set(inner, t);
     return t;
   }

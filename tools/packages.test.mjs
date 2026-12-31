@@ -244,7 +244,7 @@ describe("the acceptance projects", () => {
           '  let mut prices: Map[string, i64] = Map.new();',
           '  prices.set("sku-1", 250i64);',
           '  prices.set("sku-2", 140i64);',
-          "  let total = iter.sumI64(prices.values()) + iter.sum(xs) as i64;",
+          "  let total = iter.sum(prices.values()) + iter.sum(xs) as i64;",
           "  if total != 400i64 {",
           "    return 1;",
           "  }",

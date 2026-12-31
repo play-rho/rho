@@ -1052,3 +1052,61 @@ describe("collections: iteration compiles to balanced RC", () => {
     assert.ok(result.rcVerify?.ok, JSON.stringify(result.rcVerify));
   });
 });
+
+describe("collections: three-deep jagged arrays build and iterate", () => {
+  it("Array[Array[Array[i32]]] builds layer by layer, iterates nested, and stays leak-free", async () => {
+    // The nesting no suite spells: a heap array of heap arrays of heap
+    // arrays, where every level's for-in takes its own snapshot and each
+    // inner array must drop once per outer iteration. The shape sums to
+    // 1605 — each cell contributes layer*100 + row*10 + cell.
+    await runMain(
+      `
+      fn main() -> i32 {
+        let mut grid: Array[Array[Array[i32]]] = [];
+        for layer in 0..3 {
+          let mut rows: Array[Array[i32]] = [];
+          for row in 0..layer + 1 {
+            let mut cells: Array[i32] = [];
+            for cell in 0..row + 1 {
+              cells.push(layer * 100 + row * 10 + cell);
+            }
+            rows.push(cells);
+          }
+          grid.push(rows);
+        }
+        let mut acc = 0;
+        for layerRows in grid {
+          for rowCells in layerRows {
+            for cell in rowCells {
+              acc += cell;
+            }
+          }
+        }
+        return acc;
+      }
+    `,
+      1605,
+    );
+  });
+
+  it("a single-cell three-deep chain reads and writes through every hop", async () => {
+    // The single-element edge of the same nesting: one layer, one row, one
+    // cell, written through the full path expression and read back.
+    await runMain(
+      `
+      fn main() -> i32 {
+        let mut grid: Array[Array[Array[i32]]] = [];
+        let mut rows: Array[Array[i32]] = [];
+        let mut cells: Array[i32] = [];
+        cells.push(7);
+        rows.push(cells);
+        grid.push(rows);
+        grid[0][0][0] = 9;
+        if grid[0][0][0] == 9 { return 0; }
+        return 1;
+      }
+    `,
+      0,
+    );
+  });
+});

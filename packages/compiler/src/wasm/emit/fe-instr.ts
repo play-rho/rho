@@ -1,8 +1,8 @@
 // FuncEmitter's instruction dispatcher (emitInstr) as a mixin fragment over funcemitter.ts's core; the SIMD narrowing helpers ride it as module-level functions.
 
-import { BLOCK_VOID, CLOSURE_FN_SLOT_OFFSET, OP_BR, OP_CALL, OP_THROW, OP_CALL_INDIRECT, OP_DROP, OP_END, OP_F32_ABS, OP_F32_CEIL, OP_F32_CONST, OP_F32_CONVERT_I32_S, OP_F32_CONVERT_I32_U, OP_F32_CONVERT_I64_S, OP_F32_CONVERT_I64_U, OP_F32_DEMOTE_F64, OP_F32_FLOOR, OP_F32_NEAREST, OP_F32_NEG, OP_F32_REINTERPRET_I32, OP_F32_SQRT, OP_F32_TRUNC, OP_F64_ABS, OP_F64_CEIL, OP_F64_CONST, OP_F64_CONVERT_I32_S, OP_F64_CONVERT_I32_U, OP_F64_CONVERT_I64_S, OP_F64_CONVERT_I64_U, OP_F64_FLOOR, OP_F64_NEAREST, OP_F64_NEG, OP_F64_PROMOTE_F32, OP_F64_REINTERPRET_I64, OP_F64_SQRT, OP_F64_TRUNC, OP_GLOBAL_SET, OP_I32_AND, OP_I32_CLZ, OP_I32_CONST, OP_I32_CTZ, OP_I32_EQZ, OP_I32_GT_S, OP_I32_LOAD, OP_I32_LT_S, OP_I32_POPCNT, OP_I32_REINTERPRET_F32, OP_I32_EXTEND8_S, OP_I32_EXTEND16_S, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CLZ, OP_I64_CONST, OP_I64_CTZ, OP_I64_EXTEND_I32_S, OP_I64_EXTEND_I32_U, OP_I64_POPCNT, OP_I64_REINTERPRET_F64, OP_I64_SHR_U, OP_I64_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_PREFIX_0FC, OP_PREFIX_0FD, OP_RETURN, OP_RETURN_CALL, OP_SELECT, OP_UNREACHABLE, SUB_F32X4_NEG, SUB_I32_TRUNC_SAT_F32_S, SUB_I32_TRUNC_SAT_F32_U, SUB_I32_TRUNC_SAT_F64_S, SUB_I32_TRUNC_SAT_F64_U, SUB_I64_TRUNC_SAT_F32_S, SUB_I64_TRUNC_SAT_F32_U, SUB_I64_TRUNC_SAT_F64_S, SUB_I64_TRUNC_SAT_F64_U, SUB_I8X16_SHUFFLE, SUB_V128_BITSELECT, SUB_V128_CONST, binOpOpcode, emitMemLoad, emitMemStore, simdBinOpEnc, simdLaneOpEnc, simdSplatEnc, simdUnOpEnc } from "./ops.js";
+import { BLOCK_VOID, CLOSURE_FN_SLOT_OFFSET, OP_BR, OP_CALL, OP_THROW, OP_CALL_INDIRECT, OP_DROP, OP_END, OP_F32_ABS, OP_F32_CEIL, OP_F32_CONST, OP_F32_CONVERT_I32_S, OP_F32_CONVERT_I32_U, OP_F32_CONVERT_I64_S, OP_F32_CONVERT_I64_U, OP_F32_DEMOTE_F64, OP_F32_FLOOR, OP_F32_NEAREST, OP_F32_NEG, OP_F32_REINTERPRET_I32, OP_F32_SQRT, OP_F32_TRUNC, OP_F64_ABS, OP_F64_CEIL, OP_F64_CONST, OP_F64_CONVERT_I32_S, OP_F64_CONVERT_I32_U, OP_F64_CONVERT_I64_S, OP_F64_CONVERT_I64_U, OP_F64_FLOOR, OP_F64_NEAREST, OP_F64_NEG, OP_F64_PROMOTE_F32, OP_F64_REINTERPRET_I64, OP_F64_SQRT, OP_F64_TRUNC, OP_GLOBAL_SET, OP_I32_AND, OP_I32_CLZ, OP_I32_CONST, OP_I32_CTZ, OP_I32_EQZ, OP_I32_GT_S, OP_I32_LOAD, OP_I32_LT_S, OP_I32_POPCNT, OP_I32_REINTERPRET_F32, OP_I32_EXTEND8_S, OP_I32_EXTEND16_S, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CLZ, OP_I64_CONST, OP_I64_CTZ, OP_I64_EXTEND_I32_S, OP_I64_EXTEND_I32_U, OP_I64_LOAD, OP_I64_POPCNT, OP_I64_REINTERPRET_F64, OP_I64_SHR_U, OP_I64_STORE, OP_I64_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_PREFIX_0FC, OP_PREFIX_0FD, OP_RETURN, OP_RETURN_CALL, OP_SELECT, OP_UNREACHABLE, SUB_F32X4_NEG, SUB_I32_TRUNC_SAT_F32_S, SUB_I32_TRUNC_SAT_F32_U, SUB_I32_TRUNC_SAT_F64_S, SUB_I32_TRUNC_SAT_F64_U, SUB_I64_TRUNC_SAT_F32_S, SUB_I64_TRUNC_SAT_F32_U, SUB_I64_TRUNC_SAT_F64_S, SUB_I64_TRUNC_SAT_F64_U, SUB_I8X16_SHUFFLE, SUB_V128_BITSELECT, SUB_V128_CONST, binOpOpcode, emitMemLoad, emitMemStore, simdBinOpEnc, simdLaneOpEnc, simdSplatEnc, simdUnOpEnc } from "./ops.js";
 import { ByteWriter, ValType, valTypeByte } from "../encoder.js";
-import { EnumType, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET, WasmVal, flattenWasmResults, groupTypeMembers, inlineEnumSlotSpan, isInlineEnum, isWeak } from "../../types.js";
+import { EnumType, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET, WasmVal, fieldAtOffset, flattenWasmResults, groupTypeMembers, inlineEnumGuardSlots, inlineEnumSlotSpan, isInlineEnum, isNicheEnum, isWeak } from "../../types.js";
 import { FN_CLOSURE_REGISTER, FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_TRAP, FN_RHO_WEAK_DROP, FN_RHO_WEAK_DUP } from "./ordinals.js";
 import { FuncEmitterCtor } from "./funcemitter.js";
 import { GLOBAL_TRAP_OFFSET } from "./layout.js";
@@ -382,6 +382,32 @@ return class extends Base {
       case "allocEnum": {
         const dst = this.wIdx(instr.dst);
         if (dst === undefined) return;
+        // A NICHE enum destination (`EnumDef.niche`) allocates nothing: the
+        // dst word IS the value. The carrying variant (Some) moves the
+        // payload temp's pointer in — the same consume-then-zero move the
+        // boxed path spells after its allocation ("allocation consumes every
+        // payload value it stores", the rc pass's law; zeroIfHeap zeroes the
+        // consumed source). The nullary variant (None) is the constant 0 —
+        // strictly cheaper than the boxed None, which allocated a 16 B shell
+        // here. No FN_RHO_ALLOC call, no counter bump: nothing was created.
+        const dstType = this.fn.locals[instr.dst]?.type;
+        if (dstType !== undefined && isNicheEnum(dstType)) {
+          const variant = dstType.def.variants[instr.variantTag];
+          const payload = instr.payloads[0];
+          const src = payload !== undefined ? this.wIdx(payload.src) : undefined;
+          if (variant !== undefined && variant.slots.length === 1 && payload !== undefined && src !== undefined) {
+            w.byte(OP_LOCAL_GET).u32(src);
+            w.byte(OP_LOCAL_SET).u32(dst);
+            this.zeroIfHeap(payload.src);
+          } else {
+            // The nullary variant — or a carrying arm whose payload temp the
+            // plan folded away (unreachable for a niche def, whose slot is
+            // heap and never zero-width): 0, which is None's repr.
+            w.byte(OP_I32_CONST).s32(0);
+            w.byte(OP_LOCAL_SET).u32(dst);
+          }
+          return;
+        }
         // The variant rides the type-tag word's high half (`typeId | (variant
         // << 16)`, see ENUM_VARIANT_SHIFT in types.ts) — one store lays the
         // whole discriminant down and payload slots start at +12, so an
@@ -1210,8 +1236,34 @@ return class extends Base {
         if (dst === undefined || loc === undefined) return;
         // An INLINE enum local keeps its variant in member 0 (the group's
         // tag word): the read is one local.get — no memory, no shift.
-        if (isInlineEnum(this.fn.locals[instr.local]?.type ?? { kind: "error" })) {
+        const localType = this.fn.locals[instr.local]?.type;
+        if (localType !== undefined && isInlineEnum(localType)) {
           w.byte(OP_LOCAL_GET).u32(loc);
+          this.endDst(instr, dst);
+          return;
+        }
+        // A NICHE enum local: the word IS the value — 0 is the nullary
+        // variant (None), the payload pointer the carrying one (Some). Two
+        // instructions replace the boxed load+shift: `local.get; i32.eqz`
+        // answers exactly None's index (1) when null and Some's index (0)
+        // when not — getOrCreateOption declares Some first, so the niche
+        // def's nullary variant sits at index 1. The defensive general form
+        // (a select mapping the null test onto the def's actual indices)
+        // covers a future producer that declares the nullary variant first;
+        // no niche def today takes it.
+        if (localType !== undefined && isNicheEnum(localType)) {
+          const def = (localType as EnumType).def;
+          const nullaryIdx = def.variants.findIndex((v) => v.slots.length === 0);
+          const carryingIdx = def.variants.findIndex((v) => v.slots.length === 1);
+          w.byte(OP_LOCAL_GET).u32(loc);
+          if (nullaryIdx !== 1 || carryingIdx !== 0) {
+            w.byte(OP_I32_CONST).s32(nullaryIdx);
+            w.byte(OP_I32_CONST).s32(carryingIdx);
+            w.byte(OP_I32_EQZ);
+            w.byte(OP_SELECT);
+          } else {
+            w.byte(OP_I32_EQZ);
+          }
           this.endDst(instr, dst);
           return;
         }
@@ -1236,8 +1288,7 @@ return class extends Base {
         // destination (a value-struct or nested-enum payload) receives the
         // words member-wise.
         const srcMembers = this.groupMembers(instr.local);
-        if (srcMembers !== undefined && instr.k === "loadPayload") {
-          const srcType = this.fn.locals[instr.local]!.type;
+        if (srcMembers !== undefined && instr.k === "loadPayload") {          const srcType = this.fn.locals[instr.local]!.type;
           const span = inlineEnumSlotSpan((srcType as EnumType).def, instr.slot);
           const dstMembers = this.groupMembers(instr.dst);
           if (dstMembers !== undefined) {
@@ -1262,6 +1313,19 @@ return class extends Base {
           const srcWasm = srcMembers[span.start]?.wasm ?? instr.wasm;
           w.byte(OP_LOCAL_GET).u32(loc + span.start);
           this.emitWidthCast(srcWasm, instr.wasm);
+          this.endDst(instr, dst);
+          return;
+        }
+        // A loadPayload whose SOURCE local is a NICHE enum: the payload IS
+        // the local — the word moves with one local.get (no memory, no
+        // offset). The RC plumbing around it is repr-blind: the rc pass
+        // spelled the dup (heap slot) or the borrow rewrite, and the
+        // container's own reference releases through the same null-safe
+        // `rho_drop` a boxed container's word took — for the niche word that
+        // call releases the pointee directly, which is exactly the value's
+        // one object.
+        if (instr.k === "loadPayload" && isNicheEnum(this.fn.locals[instr.local]?.type ?? { kind: "error" })) {
+          w.byte(OP_LOCAL_GET).u32(loc);
           this.endDst(instr, dst);
           return;
         }
@@ -1376,6 +1440,49 @@ return class extends Base {
         w.byte(OP_I32_LOAD).u32(2).u32(instr.offset);
         w.byte(OP_CALL).u32(rt(instr.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP));
         this.bumpCounters(2);
+        return;
+      }
+
+      case "dropFieldGuarded": {
+        // The field's embedded guarded group releases under the field's own
+        // tag word ((mask >> tag) & 1 — the tag sits at the field's start,
+        // each handle word at the field's start plus the guard's member
+        // offset), then the released word zeroes. The drop walk's
+        // struct-field law, spelled at an overwrite site.
+        const loc = this.wIdx(instr.local);
+        if (loc === undefined) return;
+        const baseType = this.fn.locals[instr.local]?.type;
+        if (baseType === undefined || baseType.kind !== "struct") return;
+        const field = fieldAtOffset(baseType.def, instr.offset);
+        if (field === undefined || field.type.kind !== "enum" || field.type.def.inline !== true) return;
+        const guards = inlineEnumGuardSlots((field.type as EnumType).def);
+        for (const g of guards) {
+          w.byte(OP_I32_CONST).s32(g.mask);
+          w.byte(OP_LOCAL_GET).u32(loc);
+          w.byte(OP_I32_LOAD).u32(2).u32(instr.offset >>> 0);
+          w.byte(OP_I32_SHR_U);
+          w.byte(OP_I32_CONST).s32(1);
+          w.byte(OP_I32_AND);
+          w.byte(OP_IF).byte(BLOCK_VOID);
+          w.byte(OP_LOCAL_GET).u32(loc);
+          if (g.wide) {
+            w.byte(OP_I64_LOAD).u32(3).u32((instr.offset + g.offset) >>> 0);
+            w.byte(OP_I32_WRAP_I64);
+          } else {
+            w.byte(OP_I32_LOAD).u32(2).u32((instr.offset + g.offset) >>> 0);
+          }
+          w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+          w.byte(OP_LOCAL_GET).u32(loc);
+          if (g.wide) {
+            w.byte(OP_I64_CONST).s32(0);
+            w.byte(OP_I64_STORE).u32(3).u32((instr.offset + g.offset) >>> 0);
+          } else {
+            w.byte(OP_I32_CONST).s32(0);
+            w.byte(OP_I32_STORE).u32(2).u32((instr.offset + g.offset) >>> 0);
+          }
+          w.byte(OP_END);
+          this.bumpCounters(2);
+        }
         return;
       }
 

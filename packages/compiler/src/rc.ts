@@ -549,6 +549,8 @@ function instrMentions(instr: IrInstr, local: number): boolean {
     case "dropGuarded":
     case "dropField":
       return instr.local === local;
+    case "dropFieldGuarded":
+      return instr.local === local;
     case "call": {
       if (instr.dst !== undefined && instr.dst === local) return true;
       const args = instr.args;
@@ -736,6 +738,8 @@ function instrLocalMentions(instr: IrInstr): number[] {
     case "drop":
     case "dropGuarded":
     case "dropField":
+      return [instr.local];
+    case "dropFieldGuarded":
       return [instr.local];
     case "call":
       return instr.dst !== undefined ? [instr.dst, ...instr.args] : [...instr.args];
@@ -1864,6 +1868,17 @@ class RcInserter {
             out.push({ k: "dupReg", reg: instr.dst });
           } else {
             out.push(instr);
+            // The destination is a GUARDED group: the load copied an
+            // embedded group's words member-wise out of a boxed enum's slot
+            // (a group-typed payload whose slot is non-heap), so the copy
+            // takes its own count — the whole-group bump under dst's own
+            // tag. The container keeps ownership of its own embedded word
+            // (its disposal releases it); without the bump the copy's
+            // release would consume the container's reference out from
+            // under any other holder of the box.
+            if (this.isGuardedGroupSlot(instr.dst)) {
+              out.push({ k: "dupGuarded", reg: instr.dst });
+            }
           }
           if (this.isDeadTempContainer(instr.local, state)) {
             this.dropDeadContainer(instr.local, out, state);
@@ -2171,6 +2186,13 @@ class RcInserter {
             } else {
               out.push({ k: "dropField", local: instr.local, offset: instr.offset });
             }
+          }
+          // Overwriting a field whose type is a GUARDED inline enum releases
+          // the old embedded handle words under the field's own tag first —
+          // the dropField law's guarded twin (the embedded words are
+          // non-heap slots the heap law never walks).
+          if (field !== undefined && field.type.kind === "enum" && field.type.def.inline === true && isGuardedInlineEnum(field.type)) {
+            out.push({ k: "dropFieldGuarded", local: instr.local, offset: instr.offset });
           }
           out.push(instr);
           // A container temp is dead after its last mention (unique index,
@@ -2982,10 +3004,15 @@ export class RcVerifier {
           const fs = this.fieldState.get(this.fieldKey(instr.local, instr.offset));
           // Only a HEAP field holds a reference that must be released before
           // an overwrite (scalar fields are freely assignable; this is what
-          // lets a mutable-capture cell take repeated stores in place).
+          // lets a mutable-capture cell take repeated stores in place). A
+          // GUARDED-embedded field holds the same kind of reference in its
+          // embedded handle words — the dropFieldGuarded law tracks it the
+          // same way.
           const def = this.structDefOfSlot(instr.local);
           const field = def === undefined ? undefined : fieldAtOffset(def, instr.offset);
-          if (fs === "owned" && field?.heap) {
+          const guardedEmbedded =
+            field !== undefined && field.type.kind === "enum" && field.type.def.inline === true && isGuardedInlineEnum(field.type);
+          if (fs === "owned" && (field?.heap || guardedEmbedded)) {
             this.error(`field overwritten without dropField in '${this.slotName(instr.local)}'`);
           }
           // A base with no struct def (an enum's borrowed receiver receiving a
@@ -2994,12 +3021,13 @@ export class RcVerifier {
           // offsets stay untracked so a second cycle at the same offset is
           // judged on its own drops, never on a stale key.
           if (def !== undefined) {
-            this.fieldState.set(this.fieldKey(instr.local, instr.offset), field?.heap ? "owned" : "consumed");
+            this.fieldState.set(this.fieldKey(instr.local, instr.offset), field?.heap || guardedEmbedded ? "owned" : "consumed");
           }
           break;
         }
 
-        case "dropField": {
+        case "dropField":
+        case "dropFieldGuarded": {
           if (this.structDefOfSlot(instr.local) === undefined) break;
           const fs = this.fieldState.get(this.fieldKey(instr.local, instr.offset));
           if (fs === "consumed") {

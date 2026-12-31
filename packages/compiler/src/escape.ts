@@ -526,6 +526,7 @@ function mentionedLocals(instr: IrInstr): number[] {
     case "drop":
     case "dropGuarded":
     case "dropField":
+    case "dropFieldGuarded":
       return [instr.local];
     case "call":
       return instr.dst !== undefined ? [instr.dst, ...instr.args] : [...instr.args];

@@ -345,8 +345,12 @@ export class FuncEmitter {
       if (member !== undefined && g.member !== member) continue;
       const wordSlot = base + g.member;
       // (if ((mask >> tag) & 1) ... end) — mask is the def's variant set.
-      w.byte(OP_LOCAL_GET).u32(tagSlot);
+      // The mask pushes FIRST: i32.shr_u's shift count is the stack top, so
+      // the operand order is mask, then the tag word (the drop walk's own
+      // guarded arms push the same order — funcemitter and the walk must
+      // spell one guard).
       w.byte(OP_I32_CONST).s32(g.mask);
+      w.byte(OP_LOCAL_GET).u32(tagSlot);
       w.byte(OP_I32_SHR_U);
       w.byte(OP_I32_CONST).s32(1);
       w.byte(OP_I32_AND);

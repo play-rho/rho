@@ -236,43 +236,44 @@ fn main() -> i32 {
   println("i32=${i32Sum},${i32Low} i64=${i64Sum}");
 
   // Wrapping: the mathematical result reduced into the width, at both
-  // boundaries, in every operation.
-  let w1 = checked.wrappingAdd(max, 1);
-  let w2 = checked.wrappingSub(min, 1);
-  let w3 = checked.wrappingMul(max, 2);
-  let w4 = checked.wrappingMul(min, min);
-  let w5 = checked.wrappingAdd64(iMax, 1i64);
-  let w6 = checked.wrappingSub64(iMin, 1i64);
-  let w7 = checked.wrappingMul64(iMax, 2i64);
+  // boundaries, in every operation — the receiver spellings the checked
+  // traits register on the widths.
+  let w1 = max.wrappingAdd(1);
+  let w2 = min.wrappingSub(1);
+  let w3 = max.wrappingMul(2);
+  let w4 = min.wrappingMul(min);
+  let w5 = iMax.wrappingAdd(1i64);
+  let w6 = iMin.wrappingSub(1i64);
+  let w7 = iMax.wrappingMul(2i64);
   println("wrap=${w1},${w2},${w3},${w4 == 0},${w5 == -9223372036854775807i64 - 1},${w6 == 9223372036854775807i64},${w7 == -2i64}");
 
   // Saturating: in-range answers stay mathematical; overflow clamps to the
   // edge the operands' signs point at.
-  let s1 = checked.saturatingAdd(max, 1);
-  let s2 = checked.saturatingSub(min, 1);
-  let s3 = checked.saturatingMul(min, -1);
-  let s4 = checked.saturatingMul(max, 2);
-  let s5 = checked.saturatingAdd(2147483000, 1000);
-  let s6 = checked.saturatingSub(min, 2);
-  let s7 = checked.saturatingAdd64(iMax, 1i64);
-  let s8 = checked.saturatingSub64(iMin, 1i64);
-  let s9 = checked.saturatingMul64(iMin, -1i64);
+  let s1 = max.saturatingAdd(1);
+  let s2 = min.saturatingSub(1);
+  let s3 = min.saturatingMul(-1);
+  let s4 = max.saturatingMul(2);
+  let s5 = 2147483000.saturatingAdd(1000);
+  let s6 = min.saturatingSub(2);
+  let s7 = iMax.saturatingAdd(1i64);
+  let s8 = iMin.saturatingSub(1i64);
+  let s9 = iMin.saturatingMul(-1i64);
   println("sat=${s1 == max},${s2 == min},${s3 == max},${s4 == max},${s5 == max},${s6 == min},${s7 == 9223372036854775807i64},${s8 == -9223372036854775807i64 - 1},${s9 == 9223372036854775807i64}");
 
   // Saturating in-range answers stay mathematical: every clamping case above
   // has an in-range twin that must pass through untouched.
-  println("sat-mid=${checked.saturatingAdd(1, 2)},${checked.saturatingSub(2, 5)},${checked.saturatingMul(3, -4)},${checked.saturatingAdd64(1i64, 2i64)},${checked.saturatingSub64(2i64, 5i64)},${checked.saturatingMul64(3i64, -4i64)}");
+  println("sat-mid=${1.saturatingAdd(2)},${2.saturatingSub(5)},${3.saturatingMul(-4)},${1i64.saturatingAdd(2i64)},${2i64.saturatingSub(5i64)},${3i64.saturatingMul(-4i64)}");
   // The other clamp direction: a negative operand overflowing the floor,
   // a subtracted negative overflowing the ceiling, and i64.MAX squared.
-  println("sat-low=${checked.saturatingAdd(min, -1)},${checked.saturatingSub(max, -1)},${checked.saturatingMul64(iMax, iMax)}");
+  println("sat-low=${min.saturatingAdd(-1)},${max.saturatingSub(-1)},${iMax.saturatingMul(iMax)}");
 
   // Wrapping in range is the plain arithmetic, and the two's-complement
   // corners wrap back onto themselves: MIN * -1 stays MIN at both widths,
   // and MIN + MIN zeroes out.
-  let w8 = checked.wrappingAdd(2, 3);
-  let w9 = checked.wrappingMul(min, -1);
-  let w10 = checked.wrappingMul64(iMin, -1i64);
-  let w11 = checked.wrappingAdd64(iMin, iMin);
+  let w8 = 2.wrappingAdd(3);
+  let w9 = min.wrappingMul(-1);
+  let w10 = iMin.wrappingMul(-1i64);
+  let w11 = iMin.wrappingAdd(iMin);
   println("wrap-mid=${w8},${w9},${w10 == iMin},${w11 == 0}");
   return 0;
 }

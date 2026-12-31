@@ -764,6 +764,7 @@ export function planFunc(fn: IrFunc): FnPlan {
         noteRead(instr.src);
         break;
       case "dropField":
+      case "dropFieldGuarded":
       case "drop":
         noteRead(instr.local);
         break;

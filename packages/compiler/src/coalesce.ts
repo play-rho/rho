@@ -251,6 +251,9 @@ function renameReads(instr: IrInstr, from: number, to: number): number {
     case "dropGuarded":
       instr.local = r(instr.local);
       break;
+    case "dropFieldGuarded":
+      instr.local = r(instr.local);
+      break;
 
     default:
       break;
@@ -304,6 +307,9 @@ function coalesceFunc(fn: IrFunc): void {
         if (instr.src !== undefined) bump(instr.src);
         break;
       case "dropGuarded":
+        bump(instr.local);
+        break;
+      case "dropFieldGuarded":
         bump(instr.local);
         break;
       case "binop":

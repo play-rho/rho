@@ -168,6 +168,10 @@ export function emitRhoWeakDropBody(module: IrModule): Uint8Array {
     w.byte(OP_END);
   }
   for (const e of module.enums) {
+    // A NICHE enum def allocates no object (the word IS the payload pointer,
+    // 0 = None), so no retiring block ever carries its tag — the size entry
+    // is dead density, skipped like the drop walk's arm.
+    if (e.niche === true) continue;
     w.byte(OP_LOCAL_GET).u32(2);
     w.byte(OP_I32_CONST).s32(e.typeId);
     w.byte(OP_I32_EQ);
@@ -254,5 +258,35 @@ export function emitRhoWeakUpgradeBody(): Uint8Array {
 
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_WEAK_DROP));
   w.byte(OP_LOCAL_GET).u32(3).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_weak_upgrade_niche(ptr: i32) -> i32`: the nullable-pointer
+ * Option's twin of `rho_weak_upgrade`. The niche repr carries the Option AS
+ * the word — 0 is None, the payload pointer is Some — so the upgrade is no
+ * allocation and no tag arithmetic: a live strong count dups the pointer and
+ * answers it (Some IS the pointer), anything else answers 0 (None). Always
+ * calls rho_weak_drop(ptr) to consume the argument, exactly like the boxed
+ * body. The call site picks this twin by the Option def's niche flag
+ * (lower/builtins.ts's weak_upgrade case); the boxed twin stays for every
+ * boxed instantiation (Result-adjacent shapes, boundary-declensed modules).
+ */
+export function emitRhoWeakUpgradeNicheBody(): Uint8Array {
+  // params: 0 = ptr; local: 1 = the answer (0 = None, the default)
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  // if ptr != 0 && *(ptr + 0) > 0: rho_dup(ptr); answer = ptr
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_CONST).s32(0).byte(OP_I32_NE);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DUP));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  // consume the argument (the same law the boxed body keeps)
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_WEAK_DROP));
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_END);
   return w.bytes;
 }

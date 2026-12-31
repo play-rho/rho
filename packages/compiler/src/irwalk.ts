@@ -262,6 +262,7 @@ export function readCount(instrs: IrInstr[], target: number): number {
         note(instr.local);
         break;
       case "dropField":
+      case "dropFieldGuarded":
         note(instr.local);
         break;
       default:

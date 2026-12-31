@@ -14,7 +14,7 @@ import {
   IrModule,
   STRING_POOL_BASE,
 } from "./ir.js";
-import { FnSignature, RhoType, wasmOf } from "./types.js";
+import { EnumType, FnSignature, RhoType, isNicheEnum, wasmOf } from "./types.js";
 import {
   DEBUG_STEP_FIELD,
   DEBUG_STEP_FUNC,
@@ -22,6 +22,7 @@ import {
   STATIC_STRING_DATA_OFFSET,
   align16,
 } from "./lower/shared.js";
+export { FrameBudgetAbort } from "./lower/shared.js";
 import { Lowerer } from "./lower/core.js";
 import type { FunctionReuseCache, ReuseFile, ReuseLowerOptions } from "./incremental.js";
 import { ReuseSession } from "./incremental.js";
@@ -182,6 +183,111 @@ function externStub(sig: FnSignature, lowerer: Lowerer): IrFunc {
 }
 
 /**
+ * The niche declension (`lab/notes/option-niche-design.md`, section 2): the
+ * nullable-pointer Option repr is INTERNAL — a module whose boundary
+ * surfaces carry an `Option[heapT]` instantiation keeps that instantiation
+ * BOXED, because the host reads the crossing through the `rho_abi` section's
+ * boxed option record (size/tag/payload offset; `boundaryAbiValue`) and the
+ * ABI wrappers build the shell object. Serving a niche repr at a crossing
+ * would hand a JS host payload pointers where it reads wrappers — the R1
+ * corruption — so every `genericBase === "Option"` def reachable from a
+ * crossing signature or an exported type clears its stamp here, after check
+ * and before any lower-time reader (the const-pool builder, the weak-upgrade
+ * call site) consults the flag. The walk descends the same composite shapes
+ * the checker's boundary walks classify (struct fields, enum payloads,
+ * Result arms, Option inners, array elements, table values); over-descending
+ * is sound — it only clears more — while under-descending is the refusal
+ * condition. The stamp is per-instantiation and modules never share heap
+ * objects, so two modules may represent `Option[String]` differently without
+ * ever observing each other's bytes.
+ *
+ * The same principle covers the RUNTIME HELPERS that construct an Option
+ * object inside their own bodies — the construction the lowerer hands over
+ * as (optTypeId, optSize) for the helper to build the boxed shell: the
+ * table lookups' `rho_map_get` (its plain and composite-key twins, reached
+ * by `get`/`getOr`/`getOrInit`), `rho_read_line` (Option[string], None at
+ * end-of-file) and the strict `rho_str_from_bytes`. Those helpers bake the
+ * boxed repr, so an instantiation answering through one declines here — the
+ * note's three-op surface holds for every construction spelled through the
+ * IR (`allocEnum`; the checked-arith and array first/last sites all emit
+ * it), and the helper-baked sites are this pass's own boundary faces. The
+ * weak upgrade is the one construction site with a niche twin (the repr IS
+ * the word), so it keeps its flag.
+ */
+const HELPER_BUILT_OPTIONS = new Set([
+  "map_get",
+  "map_get_or",
+  "map_get_or_init",
+  "read_line",
+  "str_from_bytes",
+]);
+
+function declenseBoundaryOptions(check: CheckResult): void {
+  const visited = new Set<object>();
+  const visit = (type: RhoType): void => {
+    if (type.kind === "error") return;
+    if (visited.has(type)) return;
+    visited.add(type);
+    if (type.kind === "enum") {
+      if (type.def.genericBase === "Option") {
+        // The crossing's Option: the boxed record is the wire law.
+        type.def.niche = false;
+      }
+      if (type.def.genericBase === "Result") {
+        for (const t of type.def.typeArgs ?? []) visit(t);
+        return;
+      }
+      // A user enum's payloads descend too (an Option payload slot inside a
+      // crossing enum is the boxed record's inner edge).
+      for (const variant of type.def.variants) {
+        for (const slot of variant.slots) visit(slot.type);
+      }
+      return;
+    }
+    if (type.kind === "struct" && type.def.value !== true) {
+      for (const field of type.def.fields) visit(field.type);
+      return;
+    }
+    if (type.kind === "array") visit(type.elem);
+    if (type.kind === "map") {
+      visit(type.val);
+      return;
+    }
+    if (type.kind === "set") visit(type.elem);
+    if (type.kind === "weak") visit(type.inner);
+  };
+  // The crossing signatures: the module's exports (the host calls in) and
+  // the externs (the host provides the results; the dynamic face's doors and
+  // the extern-class methods ride the same mark).
+  for (const name of check.fnOrder) {
+    const sig = check.functions.get(name)!;
+    if (sig.isExport !== true && sig.extern === undefined) continue;
+    for (const param of sig.params) visit(param.type);
+    visit(sig.returnType);
+  }
+  // The `#[export]`-annotated types: the `rho_abi_types` section records
+  // their shapes for host construction, so every field and payload edge is
+  // host-readable exactly like a signature's.
+  for (const def of check.ctx.structDefs()) {
+    if (def.exported !== true) continue;
+    for (const field of def.fields) visit(field.type);
+  }
+  for (const def of check.ctx.enumDefs()) {
+    if (def.exported !== true) continue;
+    for (const variant of def.variants) {
+      for (const slot of variant.slots) visit(slot.type);
+    }
+  }
+  // The helper-built Options: every builtin call site whose answer's Option
+  // object the runtime helper allocates itself (see HELPER_BUILT_OPTIONS).
+  for (const info of check.builtinCalls.values()) {
+    if (!HELPER_BUILT_OPTIONS.has(info.kind)) continue;
+    const opt = info.optionType;
+    if (opt !== undefined && opt.def.genericBase === "Option") opt.def.niche = false;
+  }
+}
+
+/**
  * Lower a checked module into IR.
  */
 export function lowerModule(
@@ -244,6 +350,11 @@ export function lowerModule(
     files?: ReuseFile[];
   },
 ): IrModule {
+  // The niche declension runs FIRST — the boundary surfaces' boxed law is
+  // fixed by the checked signatures, and every lower-time reader of the
+  // flag (the const-pool builder at emit, the weak-upgrade call site below)
+  // must see the declensed state.
+  declenseBoundaryOptions(check);
   const debugFull = opts?.debug === "full";
   const debugOn = opts?.debug === true || debugFull;
   const covOn = opts?.coverage === true;

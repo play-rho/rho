@@ -14,6 +14,7 @@ import {
 } from "../ast.js";
 import { ClosureCapture } from "../checker.js";
 import { boundaryAbiValue } from "../abi.js";
+import type { Span } from "../span.js";
 import {
   InterpPieceKind,
   IrBinOp,
@@ -56,6 +57,38 @@ export function fixArrayElementStride(def: StructDef): number {
   const last = members[members.length - 1];
   if (last === undefined) return 4;
   return last.offset + last.size;
+}
+
+/**
+ * The lowering's named frame-budget refusal (E0400): a function the checker
+ * admitted whose own spelling lowers to a frame past the substrate's
+ * declared-local budget (`INLINE_LOCALS_CEILING`, 45000 slots — the engines
+ * cap one function at 50000 declared locals and the pass pipeline's bounded
+ * additions reserve the 5000-slot gap, the same product law the inliner's
+ * splice gate enforces on its own growth). Before this refusal the frame
+ * the LOWERER hands the pipeline from the source's own spelling was the one
+ * uncovered face of that product law — the splice gates covered the
+ * inliner's, escape's and OIR adoption's growth only, so a perfectly typed
+ * program (`let a = [0i32; 30000]`, 90002 declared slots in `main`) died at
+ * the engine's own validation with no rho diagnostic, span or cure. The
+ * abort carries the declaration's name span and the measured count; the
+ * compile driver (`compileChecked`) maps it to the E0400 diagnostic. The
+ * checker's per-array width law (E0219, `FIXED_ARRAY_MAX_ELEMENTS`) names
+ * the single-huge-array face first; this refusal is the class's backstop —
+ * several lawful arrays whose frames sum past the budget.
+ */
+export class FrameBudgetAbort extends Error {
+  constructor(
+    /** The refused function's name (`main`, the impl method's spelling). */
+    readonly fnName: string,
+    /** The declaration's name span — the diagnostic's location. */
+    readonly declSpan: Span,
+    /** The frame's measured declared-local slot count (params excluded). */
+    readonly slots: number,
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
 

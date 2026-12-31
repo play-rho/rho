@@ -570,6 +570,7 @@ describe("const-at-use: the reader index enumerates exactly what the predicate r
       loadPayload: { instr: { k: "loadPayload", dst: 9, local: 3, slot: 0, offset: 8, wasm: "i32", heap: true }, reads: [3] },
       storeField: { instr: { k: "storeField", local: 3, offset: 8, wasm: "i32", src: 1 }, reads: [1] },
       dropField: { instr: { k: "dropField", local: 3, offset: 8 }, reads: [] },
+      dropFieldGuarded: { instr: { k: "dropFieldGuarded", local: 3, offset: 8 }, reads: [] },
       drop: { instr: { k: "drop", local: 3 }, reads: [] },
       dropGuarded: { instr: { k: "dropGuarded", local: 4 }, reads: [] },
       dupGuarded: { instr: { k: "dupGuarded", reg: 5, src: 6, member: 1 }, reads: [6] },

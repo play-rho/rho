@@ -776,6 +776,18 @@ export type IrInstr =
   /** Drop a heap field of a borrowed local before an overwriting storeField. */
   | { k: "dropField"; local: number; offset: number; weak?: boolean }
   /**
+   * Tag-GUARDED release of a STRUCT field's embedded guarded inline enum's
+   * handle words (rc-insert spells it before an overwriting storeField whose
+   * target field's type carries a guarded layout): the emitter expands to
+   * `rho_drop` under `(mask >> tag) & 1` — the tag read from the field's own
+   * first word at `offset`, the handle words at `offset` plus each guard's
+   * member offset — and zeroes the released word. The `dropField` law
+   * guarded per variant, for the fields the plain drop cannot name (the
+   * embedded group's words are non-heap slots the heap field law never
+   * walks).
+   */
+  | { k: "dropFieldGuarded"; local: number; offset: number }
+  /**
    * Direct call. Every argument transfers to the callee — except when
    * `borrowRecv` is set, which marks a borrowed-receiver call: args[0] is
    * only read, the callee neither takes nor drops the reference, and the

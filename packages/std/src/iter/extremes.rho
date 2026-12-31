@@ -9,7 +9,9 @@
 // (the operator traits' primitive half, the checker's bound-satisfaction
 // law) — so `max`/`min` order i32, i64, f64 and `char` arrays through one
 // walk, and an array of anything else orders through maxBy/minBy with the
-// caller's `less`. The former per-width spellings (`maxI64`/`minI64`,
+// caller's `less` (the one exception: an eligible struct or enum carries
+// the compiler's synthesized structural comparison, and the bound
+// materializes it — `max`/`min` walk such arrays directly). The former per-width spellings (`maxI64`/`minI64`,
 // `maxF64`/`minF64`) are retired: the generic answers bit-for-bit what the
 // concrete walks answered, because the bound's body keeps the machine
 // comparison ops.

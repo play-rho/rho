@@ -127,6 +127,7 @@ function rewriteWindow(list: IrInstr[], i: number, j: number, t: number, x: numb
       case "loadPayload":
       case "enumTag":
       case "dropField":
+      case "dropFieldGuarded":
       case "storeField":
         if (instr.local === t) list[k] = { ...instr, local: x };
         break;
