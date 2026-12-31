@@ -13895,5 +13895,6 @@
    4.54150390625
   ],
   "load_note": "the verdicts are bytes, never time — a loaded machine cannot bend them"
- }
+ },
+ "supersededBy": "lab/results/oir-baseline-2026-12-31-corpuswiden.json (the face re-recorded off the corpuswiden wave's green sweep: the corpus grew 552 -> 1110 programs — the tests/ tree's own suite groups (tensors, language, kernels, ndarray, std-docs, syntax) at every opt level and the core-builtins concat pin, the widening the batch gate's speed-level tensors miscompile asked for) — every predecessor row re-recorded under the same tree, 2220 rows, 0 failures"
 }

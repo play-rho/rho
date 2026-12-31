@@ -2,24 +2,22 @@
  * The fast leg of the differential gate: a representative subset of the
  * corpus compiled by the one pipeline and held to the RECORDED
  * oracle face — the baseline rows of
- * lab/results/oir-baseline-2026-12-31.json (recorded by the
- * flip-era green sweep, re-taken as the tree moved: after the counting
- * cures legitimately moved the none-level RC spelling, after the
- * day's backend cures and the facts-precision change legitimately
- * moved the recorded module hashes, after the lowering cures re-spelled
- * every compilable module's bytes while the edited examples moved their
- * printed lines, and after the residue cures moved the last bailing
- * functions onto the substrate — every observable output agreeing, the
- * module hashes following — the predecessor file carries the
- * supersededBy header; the file's `what` block names the
+ * lab/results/oir-baseline-2026-12-31-corpuswiden.json (recorded by the
+ * corpuswiden wave's green sweep over the widened corpus — every
+ * `tests/` suite group the tree ships beside the earlier corpus, the
+ * wave whose precursor saw a speed-level tensors miscompile slip past a
+ * corpus that carried no tensors shapes; the predecessor files carry
+ * the supersededBy headers; the file's `what` block names the
  * recording run), judged on stdout bytes,
  * stderr bytes, exit status, trap behavior and the exit leak count —
  * never on wall-clock. The full sweep over every corpus program (the
  * byte-identity fixture's enumeration, every `examples/*.rho`, every
- * `tests/examples/*.test.rho` suite, the dedicated parity pins — each
- * at every opt level) over both SIMD axes, with the wasmtime leg and
+ * `tests/` program suite — examples, tensors, language, kernels,
+ * ndarray, std-docs, syntax — the core-builtins concat pin, and the
+ * dedicated parity pins — each at every opt level) over both SIMD
+ * axes, with the wasmtime leg and
  * the compile-time margin, is the explicit script:
- * `node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-31.json`
+ * `node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-31-corpuswiden.json`
  * (see that file's header for the oracle, the axes and the corpus
  * definition).
  *
@@ -54,7 +52,7 @@ import { differentialCorpus, baselineEntry, normalizedModuleHash, parityPins } f
 // bytes, never time, but a dead runner is a dead run).
 const loadSkip = loadGateSkip();
 
-const BASELINE_PATH = fileURLToPath(new URL("../lab/results/oir-baseline-2026-12-31.json", import.meta.url));
+const BASELINE_PATH = fileURLToPath(new URL("../lab/results/oir-baseline-2026-12-31-corpuswiden.json", import.meta.url));
 const baseline = (() => {
   try {
     return JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
@@ -64,7 +62,7 @@ const baseline = (() => {
 })();
 const baselineSkip =
   baseline === undefined
-    ? "the recorded oracle's baseline is absent (lab/results/oir-baseline-2026-12-31.json) — land the differential gate's baseline record"
+    ? "the recorded oracle's baseline is absent (lab/results/oir-baseline-2026-12-31-corpuswiden.json) — land the differential gate's baseline record"
     : false;
 
 const corpus = loadSkip === false && baselineSkip === false ? differentialCorpus() : [];
@@ -105,6 +103,23 @@ const SUBSET = [
   "examples/collections.rho@speed",
   "tests/examples/basics.test.rho@speed",
   "tests/examples/numbers-bits.test.rho@speed",
+  // The corpuswiden groups' representatives — the tensors suites first:
+  // the hostile-reader, roundtrip and versions shapes are the class the
+  // batch gate's speed-level tensors miscompile rode, which the corpus
+  // never carried before the widening, and the fast leg must catch that
+  // class beside the full sweep. golden.test.rho itself joins when its
+  // live speed-level trap is cured (the harness's group comment names
+  // the evidence) — until then the corpus's tensors face is the five
+  // clean suites.
+  "tests/tensors/hostile.test.rho@speed",
+  "tests/tensors/roundtrip.test.rho@speed",
+  "tests/tensors/versions.test.rho@speed",
+  "tests/language/int-wrap.test.rho@speed",
+  "tests/ndarray/linalg.test.rho@speed",
+  "tests/kernels/gemm.test.rho@speed",
+  "tests/std-docs/numeric.test.rho@speed",
+  "tests/syntax/float-bits.rho@speed",
+  "tests/core-builtins/core-builtins.test.rho@speed",
 ];
 
 /**
@@ -128,13 +143,22 @@ const PIN_LABELS = [
 ];
 
 describe("the differential gate (fast subset vs the recorded oracle)", () => {
-  it("the corpus exists and covers all five program sources", () => {
+  it("the corpus exists and covers every program source", () => {
     if (loadSkip !== false) return assert.ok(true, loadSkip);
-    assert.ok(corpus.length >= 280, `expected the full corpus (>= 280 programs), found ${corpus.length}`);
+    assert.ok(corpus.length >= 560, `expected the full corpus (>= 560 programs), found ${corpus.length}`);
     for (const [prefix, floor] of [
       ["fixture/", 60],
       ["examples/", 80],
       ["tests/examples/", 15],
+      // The corpuswiden groups: the tests/ tree's own suite shapes, the
+      // class the batch gate's speed-level tensors miscompile rode.
+      ["tests/tensors/", 15],
+      ["tests/language/", 48],
+      ["tests/kernels/", 21],
+      ["tests/ndarray/", 42],
+      ["tests/std-docs/", 15],
+      ["tests/syntax/", 96],
+      ["tests/core-builtins/", 3],
       ["kernels/", 30],
       ["pin/", 10],
     ]) {
@@ -239,7 +263,7 @@ describe("the differential gate (the SIMD-off axis)", () => {
   // drives here are the axis's representative slice; the full sweep
   // runs the whole corpus on both axes.
   it("a loop-bearing program's off build answers as recorded", { skip: baselineSkip || loadSkip }, async () => {
-    for (const label of ["fixture/examples/loops@speed", "fixture/inline/vec-zip@speed"]) {
+    for (const label of ["fixture/examples/loops@speed", "fixture/inline/vec-zip@speed", "tests/tensors/hostile.test.rho@speed"]) {
       const verdict = await baselineEntry(entryOf(label), "off", undefined, baseline);
       assert.equal(verdict.class, "ok", `${label}: ${verdict.class} ${verdict.detail}`);
     }
@@ -294,8 +318,8 @@ describe("the conversion census (the whole corpus, compile-only)", () => {
       if (parts.length > 0) declines.push(`${entry.label}: ${parts.join("; ")}`);
     }
     assert.ok(
-      compiled >= 250,
-      `the census compiled ${compiled} corpus programs — expected the whole corpus (>= 250); a compile regression narrows the census`,
+      compiled >= 560,
+      `the census compiled ${compiled} corpus programs — expected the whole corpus (>= 560); a compile regression narrows the census`,
     );
     assert.deepEqual(declines, [], "every function of every corpus program must convert — a decline is a construction bug, not a shape");
   });

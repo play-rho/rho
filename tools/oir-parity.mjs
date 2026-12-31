@@ -5,7 +5,9 @@
  * and its module runs in-process (the `rho run` engine path: the CLI's
  * byte-exact WASI shim, the built-in clock, main() called directly),
  * judged against the RECORDED oracle face
- * (lab/results/oir-baseline-2026-12-31.json): the observable outputs
+ * (lab/results/oir-baseline-2026-12-31-corpuswiden.json — the
+ * corpuswiden wave's re-recorded face; the predecessor faces carry the
+ * supersededBy headers): the observable outputs
  * the flip-era green sweep recorded, re-taken as the tree moved — after
  * the counting cures legitimately moved the none-level RC spelling,
  * after the day's backend cures and the facts-precision change
@@ -90,7 +92,32 @@
  * tests corpora slice, the switch variants), the whole `examples/`
  * directory at every opt level, the whole `tests/examples/*.test.rho`
  * set at every opt level, every `lab/kernels/*.rho` at every opt level,
- * and the dedicated parity pins at every opt level.
+ * the dedicated parity pins at every opt level, and — since the
+ * corpuswiden wave (the batch gate's speed-level tensors miscompile
+ * slipped past a corpus that carried no tests/ shape beyond
+ * tests/examples) — every suite the `tests/` tree ships at every opt
+ * level: `tests/tensors`, `tests/language`, `tests/kernels`,
+ * `tests/ndarray`, `tests/std-docs` and `tests/syntax` compiled the way
+ * their own fast-suite legs compile them, the core-builtins pin suite
+ * in its concat shape (the module source + the suite, one namespace —
+ * the shape tools/core-builtins.test.mjs compiles), and the two
+ * main-less language trap-record fixtures riding the named no-main
+ * class. The tensors group names its directory as the run legs' fs
+ * seed — the same preopen root `rho test tests/tensors` spells — so a
+ * fixtures-reading suite's recorded face carries the real computation,
+ * never a fixtures-absent skip path. Two named exclusions keep the
+ * corpus's rows runnable at every level: `tests/threads` (the threads
+ * tier is a THIRD build axis — the manifest's `features = ["threads"]`
+ * plus a worker-pool host — not a shape the opt-level x SIMD axes can
+ * carry; its coverage rides tools/threads.test.mjs and
+ * tools/parallel.test.mjs), `tests/syntax/const-generics.rho` (its
+ * none-level spelling carries a 4096-parameter function the host
+ * engines refuse to construct — the group's comment names it), and
+ * `tests/tensors/golden.test.rho`, whose speed-level face on this tree
+ * is a deterministic raw out-of-bounds trap — the live speed-pass
+ * miscompile the batch gate's tensors leg found, the bug the goldsplice
+ * lane owns the cure for; the row joins the corpus beside that cure's
+ * re-record (the group's comment names the evidence).
  *
  * This module is both the harness the fast leg (tools/oir-parity.test.mjs)
  * drives over a representative subset and the full-sweep runner:
@@ -112,10 +139,10 @@
  * time; the A/B margins are read only off quiet-machine runs).
  */
 
-import { readFileSync, readdirSync, statSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { readFileSync, readdirSync, statSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, cpSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileProject, rhoClockImports } from "../packages/compiler/dist/src/index.js";
 import { wasiByteImports } from "../packages/cli/dist/wasi.js";
@@ -485,6 +512,56 @@ function testSuite(label, file, extra) {
   };
 }
 
+/** One `tests/<group>/*.rho` program compiled the way its own fast-suite
+ * leg compiles it: the group directory as the scope (the manifest's
+ * declared routes resolve through the repo dependency table), the disk
+ * resolver, and no dependency-unit hints beyond what the legs spell.
+ * The display identity is `corpus/tests/<group>/<name>` — stable per
+ * file across the opt levels, the same law the fixture group's spelling
+ * follows. */
+function dirSuite(group, file, extra) {
+  const source = readFileSync(file, "utf8");
+  const compiled = compileProject(source, {
+    path: file,
+    modulePath: `corpus/tests/${group}/${basename(file)}`,
+    scopes: [{ dir: join(ROOT, "tests", group), dependencies: repoDependencyTable() }],
+    resolve: diskResolver(),
+    ...extra,
+  });
+  return {
+    ok: compiled.result.ok === true,
+    wasm: compiled.result.wasm,
+    diagnostics: compiled.result.diagnostics ?? [],
+    counter: compiled.result.constProp,
+    census: compiled.result.bailCensus,
+  };
+}
+
+/** The core-builtins pin suite's lawful compile shape
+ * (tools/core-builtins.test.mjs): the core.builtins module's source with
+ * the suite text appended after it — one namespace, no std dependency
+ * and no manifest (the suite drives the module's functions with the
+ * language's own vocabulary alone; the module's one import is the
+ * compiler's own `core/raw` door). The suite file alone refuses (E0224 —
+ * its checks call the module's functions), so the corpus carries the
+ * CONCAT, the shape its leg runs green and leak-free. */
+function coreBuiltinsConcat(extra) {
+  const modSource = readFileSync(join(ROOT, "packages", "core", "builtins", "mod.rho"), "utf8");
+  const suiteSource = readFileSync(join(ROOT, "tests", "core-builtins", "core-builtins.test.rho"), "utf8");
+  const compiled = compileProject(`${modSource}\n${suiteSource}`, {
+    path: join(ROOT, "packages", "core", "builtins", "mod.rho"),
+    modulePath: "corpus/tests/core-builtins/core-builtins.test.rho",
+    ...extra,
+  });
+  return {
+    ok: compiled.result.ok === true,
+    wasm: compiled.result.wasm,
+    diagnostics: compiled.result.diagnostics ?? [],
+    counter: compiled.result.constProp,
+    census: compiled.result.bailCensus,
+  };
+}
+
 /**
  * One byte-identity fixture shape compiled at one engine spelling: the
  * same compileProject call the fixture harness makes (the fixed
@@ -523,11 +600,14 @@ const VEC_ZIP_SOURCE = `fn main() -> i32 {
 }`;
 
 /**
- * One corpus entry: `{ label, compile(extra) }` — `extra` is the axis
- * runner's build option (the SIMD-off axis's features list), never a
- * level override. Compilation happens at most once per axis per entry
- * per run (the caller caches nothing; each axis compiles its own
- * modules).
+ * One corpus entry: `{ label, compile(extra), fsSeed? }` — `extra` is
+ * the axis runner's build option (the SIMD-off axis's features list),
+ * never a level override, and an entry may name `fsSeed`: a directory
+ * whose committed files the run legs copy beside their seeded
+ * input.txt (the fixtures a suite reads through its preopen root —
+ * `rho test` spells the same root). Compilation happens at most once
+ * per axis per entry per run (the caller caches nothing; each axis
+ * compiles its own modules).
  */
 function byteidentityEntries() {
   const entries = [];
@@ -615,9 +695,13 @@ function censusDeclineOf(r) {
  * The whole differential corpus, in a stable order: the byte-identity
  * fixture's enumeration, then every `examples/*.rho` at every opt
  * level, then the `tests/examples/*.test.rho` suites at every opt
- * level, then the dedicated pins at every opt level. Each entry's label
- * carries its level (`@speed` / `@size` / `@none`); the SIMD axis rides
- * the comparison, not the label.
+ * level, then the rest of the `tests/` tree's program suites (tensors,
+ * language, kernels, ndarray, std-docs, syntax — the corpuswiden
+ * widening) and the core-builtins concat pin, then every
+ * `lab/kernels/*.rho` at every opt level, then the dedicated pins at
+ * every opt level. Each entry's label carries its level (`@speed` /
+ * `@size` / `@none`); the SIMD axis rides the comparison, not the
+ * label.
  */
 export function differentialCorpus() {
   const programs = [];
@@ -649,6 +733,76 @@ export function differentialCorpus() {
         });
       }
     }
+  }
+  // The tests/ tree's remaining program suites, one group per directory —
+  // the widening the corpuswiden wave landed (the shapes the batch gate's
+  // speed-level tensors miscompile would have exercised had the corpus
+  // carried them). Every group compiles the way its own fast-suite leg
+  // compiles (dirSuite's scope-dir law); the tensors group names its own
+  // directory as the run legs' fs seed because the golden bytes suite
+  // reads its committed fixtures through the preopen root (`rho test
+  // tests/tensors` spells the same root) — without the seed the row
+  // would carry the suite's fixtures-absent skip face, not the
+  // computation the gate exists to watch. The two main-less language
+  // trap-record fixtures ride the named no-main class (compile parity
+  // only), exactly as the class names them. `tests/threads` stays out:
+  // the threads tier is a third build axis (features = ["threads"] plus
+  // a worker-pool host), not a shape the opt-level x SIMD axes carry.
+  for (const group of ["tensors", "language", "kernels", "ndarray", "std-docs", "syntax"]) {
+    const groupDir = join(ROOT, "tests", group);
+    // The fs seed is the group directory itself: a run leg that binds an
+    // fs tier copies the group's committed files (the golden fixtures)
+    // beside its input.txt, and a program's writes land in the leg's own
+    // temp root, never in the tree.
+    const fsSeed = group === "tensors" ? groupDir : undefined;
+    for (const name of readdirSync(groupDir).sort()) {
+      const file = join(groupDir, name);
+      if (!name.endsWith(".rho") || !statSync(file).isFile()) continue;
+      // const-generics.rho stays out, named: its `sumTo[4096]`
+      // instantiation passes `[f64; 4096]` by value, and at the none
+      // level — where no optimizing pass runs to dissolve the call — the
+      // lowered module carries a 4096-parameter function the host
+      // engines refuse to CONSTRUCT (V8: "param count of 4096 exceeds
+      // internal limit of 1000"; the speed and size levels re-spell the
+      // call and construct fine). A corpus row needs a runnable face at
+      // every level, so the file cannot ride the matrix until the
+      // lowerer spells big by-value arrays some engine-constructible
+      // way; its coverage rides the syntax leg at the default level.
+      if (group === "syntax" && name === "const-generics.rho") continue;
+      // golden.test.rho stays out, named: the golden-bytes verification
+      // suite TRAPS at the speed level on this tree — "memory access out
+      // of bounds", deterministically, on BOTH SIMD axes, with no trap
+      // record written (a raw OOB past the checked path), while the same
+      // suite with the same committed fixtures runs clean and leak-free
+      // at size and none. A level-dependent face over identical inputs is
+      // a speed-pass miscompile — the batch gate's own tensors finding
+      // (tools/tensors-tests.test.mjs compiles at the default speed and
+      // traps the same way), the live bug the goldsplice lane owns the
+      // cure for. Recording the trap as the row's face would green-light
+      // the miscompile forever, and recording anything else would be a
+      // face the tree does not answer — so the row joins the corpus only
+      // when the suite's checks pass again at every level, and the
+      // re-record beside that cure carries it.
+      if (group === "tensors" && name === "golden.test.rho") continue;
+      for (const opt of ["speed", "size", "none"]) {
+        programs.push({
+          label: `tests/${group}/${name}@${opt}`,
+          displayPath: `corpus/tests/${group}/${name}`,
+          ...(fsSeed !== undefined ? { fsSeed } : {}),
+          compile: (extra) => dirSuite(group, file, { opt, ...extra }),
+        });
+      }
+    }
+  }
+  // The core-builtins pin suite in its concat shape — the suite file
+  // alone refuses (E0224); its leg's lawful shape is the module source
+  // with the suite appended (coreBuiltinsConcat's doc names it).
+  for (const opt of ["speed", "size", "none"]) {
+    programs.push({
+      label: `tests/core-builtins/core-builtins.test.rho@${opt}`,
+      displayPath: "corpus/tests/core-builtins/core-builtins.test.rho",
+      compile: (extra) => coreBuiltinsConcat({ opt, ...extra }),
+    });
   }
   const kernelsDir = join(ROOT, "lab", "kernels");
   for (const name of readdirSync(kernelsDir).sort()) {
@@ -696,16 +850,21 @@ export function differentialCorpus() {
  * One module through the in-process engine. The live-object count is
  * sampled AFTER main returns (the leak check the parity law names); a
  * trapped run has no meaningful live count (the in-flight frames were
- * never dropped), so `live` stays undefined there.
+ * never dropped), so `live` stays undefined there. `fsSeed` names a
+ * directory whose committed files the leg copies into its temp root
+ * beside the seeded input.txt — a corpus entry's fs seed, the fixtures
+ * a suite reads through its preopen root; the program's own writes land
+ * in the temp root, never in the tree.
  */
 export { nodeLeg };
-async function nodeLeg(wasm) {
+async function nodeLeg(wasm, fsSeed = undefined) {
   const stdout = [];
   const stderr = [];
   let fsDir = null;
   if (importsFsTier(new WebAssembly.Module(wasm))) {
     fsDir = mkdtempSync(join(tmpdir(), "rho-oir-parity-fs-"));
     writeFileSync(join(fsDir, "input.txt"), EXAMPLE_FS_INPUT, "utf8");
+    if (fsSeed !== undefined) cpSync(fsSeed, fsDir, { recursive: true });
   }
   try {
     const host = wasiByteImports(
@@ -1273,7 +1432,7 @@ export async function baselineEntry(entry, simd = "on", wasmtimeBin = undefined,
       compileMs: ms,
     };
   }
-  const n = await nodeLeg(r.wasm);
+  const n = await nodeLeg(r.wasm, entry.fsSeed);
   if (row.class === "unbind-both") {
     if (n.ended === "unbind" && n.error === row.unbindError) {
       return { label: entry.label, simd, class: "unbind", detail: `excluded — the import set the host does not carry, as recorded (${n.error})` };
@@ -1389,7 +1548,7 @@ export async function baselineEntry(entry, simd = "on", wasmtimeBin = undefined,
   if (wasmtimeBin !== undefined) {
     const c = engineClass(r.wasm);
     if (c === "eligible" && row.wasmtime !== null && row.wasmtime !== undefined) {
-      const w = wasmtimeLeg(r.wasm, wasmtimeBin);
+      const w = wasmtimeLeg(r.wasm, wasmtimeBin, entry.fsSeed);
       if (w.spawnError !== null) {
         wasmtimeNote = `; wasmtime unavailable (${w.spawnError})`;
       } else {
@@ -1576,7 +1735,7 @@ export async function recordBaselineEntry(entry, simd, wasmtimeBin, sink) {
     };
   }
   const wasmSha = normalizedModuleHash(r.wasm, entry.displayPath);
-  const n = await nodeLeg(r.wasm);
+  const n = await nodeLeg(r.wasm, entry.fsSeed);
   if (n.ended === "unbind") {
     sink.set(key, { class: "unbind-both", unbindError: n.error });
     return { label: entry.label, simd, class: "unbind", detail: `the import set the host does not carry (${n.error})` };
@@ -1605,7 +1764,7 @@ export async function recordBaselineEntry(entry, simd, wasmtimeBin, sink) {
     wasmtime: null,
   };
   if (wasmtimeBin !== undefined && engineClass(r.wasm) === "eligible") {
-    const w = wasmtimeLeg(r.wasm, wasmtimeBin);
+    const w = wasmtimeLeg(r.wasm, wasmtimeBin, entry.fsSeed);
     if (w.spawnError === null) {
       row.wasmtime = { status: w.status, stdoutSha: shaOf(w.stdout) };
     }
@@ -1835,7 +1994,7 @@ function writeRecord(path, { loadStart, loadEnd, all, programs, tally, kinds, ve
     date: new Date().toISOString().slice(0, 10),
     what: "the differential gate's post-flip sweep: the single pipeline (the flip left one optimizer, on the structured-SSA substrate) over the whole corpus at every opt level (speed, size, none) with SIMD on and off under Node's WebAssembly and wasmtime, every observable output held to the RECORDED legacy-oracle face (lab/results/oir-baseline-*.json), with the conversion census (zero declined functions) and the compile-time margin against the recorded legacy walls",
     adr: "spec/internals/optimization-ir.md (decision 4, the differential gate; the flip's law)",
-    runner: "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-31.json --record " + path,
+    runner: "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-31-corpuswiden.json --record " + path,
     verdict: diverged ? "RED — the gate broke" : "GREEN — every comparison agrees with the recorded oracle's face (or refuses identically under the named law)",
     pipeline: {
       the_pipeline: "one optimizer since the flip: the structured-SSA substrate's passes are the pipeline — the legacy pass files and the optPipeline engine switch are gone (the stale spellings refuse: tools/oir-flip pins, the CLI and manifest refusal pins)",

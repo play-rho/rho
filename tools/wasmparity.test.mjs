@@ -111,6 +111,12 @@ const SUBSET = [
   "tests/language/bare-none.test.rho",
   "tests/std-docs/numeric.test.rho",
   "tests/ndarray/linalg-engines.test.rho",
+  // The corpuswiden groups' representative: the tensors suite shapes ride
+  // the fast leg too — the fixture-reading suite class the widening
+  // carries, whose fs seed both engines must see identically. (golden
+  // .test.rho itself joins beside the goldsplice cure; the corpus's
+  // comment names the evidence.)
+  "tests/tensors/hostile.test.rho",
 ];
 
 describe("wasm engine parity (fast subset, both engines)", () => {
