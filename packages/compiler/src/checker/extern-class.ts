@@ -35,21 +35,21 @@ export function registerExternTypeDecl(checker: { lintName(name: string, span: S
       checker.error(
         `'${item.name}' carries #[export] — an extern declaration imports the host surface, it never exports this module's; drop the attribute`,
         item.nameSpan,
-        "E0304",
+        "E0322",
       );
     }
     if (item.ns === "") {
       checker.error(
         `extern type '${item.name}' names an empty namespace — spell the host module the handle's doors live in (for example extern "dom" type ${item.name};)`,
         item.nameSpan,
-        "E0304",
+        "E0322",
       );
     }
     if (item.ns === "wasi_snapshot_preview1") {
       checker.error(
         `extern type '${item.name}' declares the 'wasi_snapshot_preview1' namespace — the preview1 vocabulary is the fixed WASI seam the host tier gate serves, not a host-object namespace; pick the host's own namespace`,
         item.nameSpan,
-        "E0304",
+        "E0322",
       );
     }
     if (checker.typeNameTaken(item.name)) {
@@ -108,7 +108,7 @@ return class extends Base {
         this.error(
           `class '${decl.name}' declares '${mname}' twice${seen.has(key) ? ` at arity ${marity}` : " across kinds"} — a member name binds one host door per shape; overloads live at distinct arities of the same kind`,
           member.span,
-          "E0251",
+          "E0315",
         );
         continue;
       }
@@ -152,7 +152,7 @@ return class extends Base {
     nextOrdinal: (mangled: string) => number,
   ): ExternClassMemberSig | undefined {
     const refuse = (message: string, span: Span): undefined => {
-      this.error(message, span, "E0251");
+      this.error(message, span, "E0315");
       return undefined;
     };
     let kind: ExternClassMemberSig["kind"];

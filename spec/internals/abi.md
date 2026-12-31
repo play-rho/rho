@@ -85,7 +85,7 @@ with `#[export]`, which replaces that rule for the whole module (below):
     directly or through other composites — stays outside too: a boundary
     record spells its shape inline (every field and payload slot with its
     absolute offset), so a cycle has no finite record to write, and the
-    boundary walk refuses the type with the standard E0236/E0237 instead of
+    boundary walk refuses the type with the standard E0300/E0301 instead of
     recursing. A heap-element array (`Array[string]`), a `Map` or `Set`, a
     fn type, a trait object (`dyn Trait` crosses no host boundary in 0.1 —
     the export refusal names the supported types, so the `.d.ts` of such an
@@ -121,20 +121,20 @@ A module with at least one `#[export]` is in **explicit mode**: only the
 annotated items cross, and the unannotated `pub fn`s keep only their module
 surface. A module with none keeps the default rule above — the root file's
 `pub fn`s — so existing projects change nothing. `#[export]` on a non-pub
-item is E0238 (only a pub item may cross), and two exports resolving to one
-JavaScript name is E0239 naming both.
+item is E0302 (only a pub item may cross), and two exports resolving to one
+JavaScript name is E0303 naming both.
 
 The **export closure** walks every type an export's signature reaches — a
 parameter, a result, a field, an enum payload, an Option/Result inner, the
 generic arguments, transitively — and exports it automatically: the closure's
 own law, not a second annotation. Two refusals name the path
 (`decode → Image.pixels → Slice[byte]`): a reached type that is not `pub`
-(E0240 — the private-in-public law holds on the whole path, since the ABI
+(E0304 — the private-in-public law holds on the whole path, since the ABI
 names and shapes it), and a reached type carrying a member that cannot cross
 the host boundary — a closure or fn value, a trait object, a slice view, a
 `Map`/`Set`, a weak reference, an array over heap values, a nested `Result`,
 an `Option` inside an `Option`, an inline group, or a type reaching itself
-(E0241, each with its shape's own workaround). `.d.ts` and `abi.json`
+(E0305, each with its shape's own workaround). `.d.ts` and `abi.json`
 generate only after these pass. The language server shows the same
 diagnostics while typing, with the fixes "add `#[export]` to 'T'" and
 "make 'T' pub".

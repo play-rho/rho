@@ -1,6 +1,6 @@
 /**
  * The compiled module's export law: which items cross the host boundary.
- * The `#[export]` attribute's placement walk (E0238), the predicate that
+ * The `#[export]` attribute's placement walk (E0302), the predicate that
  * decides a function's export registration, and the shared message voices —
  * the placement half of checker/mono.ts's signature collection
  * (`collectFnSignatures` calls in).
@@ -60,7 +60,7 @@ export function fnWantsExport(checker: Checker, decl: FnDecl): boolean {
 }
 
 /**
- * The `#[export]` attribute's placement law (E0238), run before anything
+ * The `#[export]` attribute's placement law (E0302), run before anything
  * registers: the mode is explicit once any root item carries the mark, the
  * item kinds with no export slot (a trait, a constant, an extern, an impl
  * or trait method) refuse it, and a non-pub fn or type carrying it
@@ -77,7 +77,7 @@ export function collectExportLaw(checker: Checker, module: Module): Map<string, 
     if (item.kind === "ImplDecl") {
       for (const method of item.methods) {
         if (exportAttrOf(method) !== undefined) {
-          checker.error(exportMethodMessage(method.name), method.nameSpan, "E0238");
+          checker.error(exportMethodMessage(method.name), method.nameSpan, "E0302");
         }
       }
       continue;
@@ -91,18 +91,18 @@ export function collectExportLaw(checker: Checker, module: Module): Map<string, 
       // requirements, dispatched inside the module — the grammar gives
       // trait methods no attribute position at all, so the item-level mark
       // is the only spelling to refuse).
-      checker.error(exportKindMessage(item.name, "a trait"), item.nameSpan, "E0238");
+      checker.error(exportKindMessage(item.name, "a trait"), item.nameSpan, "E0302");
       continue;
     }
     if (item.kind === "ConstDecl") {
-      checker.error(exportKindMessage(item.name, "a constant"), item.nameSpan, "E0238");
+      checker.error(exportKindMessage(item.name, "a constant"), item.nameSpan, "E0302");
       continue;
     }
     if (item.kind === "ExternDecl") {
       checker.error(
         `'${item.name}' carries #[export] — an extern imports a host function; the host boundary is this module's own surface — drop the attribute`,
         item.nameSpan,
-        "E0238",
+        "E0302",
       );
       continue;
     }
@@ -121,11 +121,11 @@ export function collectExportLaw(checker: Checker, module: Module): Map<string, 
         checker.error(
           `#[export(${attr.mode})] on '${item.name}' — the face form names a TYPE's crossing (how an annotated struct's instances cross the boundary); a function export has one form — drop the parentheses, or rename with #[export("jsName")]`,
           item.nameSpan,
-          "E0238",
+          "E0302",
         );
       }
       if (!item.isPub) {
-        checker.error(exportNotPubMessage(item.name, "function"), item.nameSpan, "E0238", {
+        checker.error(exportNotPubMessage(item.name, "function"), item.nameSpan, "E0302", {
           data: { fix: "make-pub", name: item.name, kind: "function" },
         });
       }
@@ -139,7 +139,7 @@ export function collectExportLaw(checker: Checker, module: Module): Map<string, 
       checker.error(
         `#[export("${attr.rename}")] on '${item.name}' — the rename form names a function export; a type's JavaScript name is its own declared name — use the bare #[export]`,
         item.nameSpan,
-        "E0238",
+        "E0302",
       );
     }
     // The handle face is a heap struct's face: an enum's instances are
@@ -151,13 +151,13 @@ export function collectExportLaw(checker: Checker, module: Module): Map<string, 
         checker.error(
           `#[export(handle)] on '${item.name}' — the handle face is a struct's face: an enum's instances are tagged values with no identity to hold, so an enum always crosses by value; drop the parentheses for the value face`,
           item.nameSpan,
-          "E0238",
+          "E0302",
         );
       } else if (item.kind === "StructDecl" && (item as StructDecl).isValue === true) {
         checker.error(
           `#[export(handle)] on '${item.name}' — the handle face is a heap struct's face: a value struct's instances are inline member groups with no pointer to hold; drop the parentheses for the flat-wire value face`,
           item.nameSpan,
-          "E0238",
+          "E0302",
         );
       }
     }
@@ -167,19 +167,19 @@ export function collectExportLaw(checker: Checker, module: Module): Map<string, 
       checker.error(
         `#[export(worker)] on '${item.name}' — the worker form names a function export (the long-running call a worker instance answers); a type crosses by value and carries no worker mode — drop the mark`,
         item.nameSpan,
-        "E0238",
+        "E0302",
       );
     }
     if (item.kind === "StructDecl" || item.kind === "EnumDecl") {
       if (!item.isPub) {
-        checker.error(exportNotPubMessage(item.name, "type"), item.nameSpan, "E0238", {
+        checker.error(exportNotPubMessage(item.name, "type"), item.nameSpan, "E0302", {
           data: { fix: "make-pub", name: item.name, kind: "type" },
         });
       } else if (checker.isGenericDecl(item.typeParams)) {
         checker.error(
           `'${item.name}' carries #[export] but is generic — an export carries one concrete shape the host ABI records, and a generic type has none until its call sites instantiate it: export a concrete struct or enum instead`,
           item.nameSpan,
-          "E0238",
+          "E0302",
         );
       }
     }

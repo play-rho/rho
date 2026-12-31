@@ -2,7 +2,7 @@
 // SAME 100k-particle population in a PREALLOCATED array (Array.new(100000)),
 // so no keep-array doubling chain and no retired buffers share the peak.
 // Written in the boxed era against the get/mutate/set dance; the
-// unboxed-element landing turned that dance into the E0217 lost write (a
+// unboxed-element landing turned that dance into the E0218 lost write (a
 // get boxes a fresh twin per read), and the refusal's own cure is this
 // spelling: the element written in place. This is the page number the
 // unboxed-elements lever championed against: the inline law replaces

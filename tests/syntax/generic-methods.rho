@@ -32,7 +32,7 @@ impl View[T, U] {
 // Impl ownership: an inherent impl may fix some of the type's parameters —
 // `impl View[T, i32]` beside the all-parameter impl — and a call resolves
 // to the most specific matching impl. Two equally specific impls of one
-// pattern are refused (E0207, naming both).
+// pattern are refused (E0208, naming both).
 impl View[T, i32] {
   fn sum(self) -> i32 {
     let data = self.data;

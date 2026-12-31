@@ -103,7 +103,7 @@ taxes' cures (the field-path binding and the generic-leaf borrow inline,
 one Changed entry over the committed taxes record), the disposal walk's
 jump table (Changed, over its A/B record), the orphan prune's dead
 integer division, the flat-boundary tag mint, the escape chain's false
-E0900 and the regex emitter's depth cost (Fixed), and the cooling-plate
+E9000 and the regex emitter's depth cost (Fixed), and the cooling-plate
 showcase (Added; the catalog's science group). The none oracle's
 narrow-cast cure entered itself at its own merge and is not duplicated.
 What stayed out, and why:
@@ -264,7 +264,7 @@ entries: the FIR convolution's bounded tap walk and the broadcast add's
 wraparound core (Changed, the committed `lab/results/numcure-conv.json`
 and `lab/results/numcure-ndarray.json` records' own ratios), the in-loop
 string interpolation's compile refusal (Fixed — the unswitch's fresh-row
-table missing the interpolation concat's write target, E0900 at the
+table missing the interpolation concat's write target, E9000 at the
 speed level, the mathpaper showcase's golden driver the recorded red
 face), and the value-struct twin of the carried-reassignment leak folded
 into the entered array-form entry (the reference-counting pass's
@@ -361,7 +361,7 @@ walks). What stayed out, and why:
 
 - **The scalar complex surface pins (the coverage-fill merge).** The
   entire `Complex64` row's 95 checks beside `Complex128`'s, the operator
-  left-operand refusals' byte-exact E0207 rows for the f64-times-complex
+  left-operand refusals' byte-exact E0208 rows for the f64-times-complex
   and f32-times-complex shapes nothing had driven, the borrowing slice
   doors' 23 trap-record assertions over the six raise paths, and
   `std/test`'s `ulpDiff64` grid over a helper with zero callers tree-wide
@@ -481,7 +481,7 @@ here for the range's completeness. Landed as entries:
   and ran throughout — the compile never refused — so the claim the entry
   makes is the census-zero law restored (the spec's stated law: the
   substrate refuses nothing), the passes riding the shapes again with
-  every emitted module byte-identical and the latent E0900 the
+  every emitted module byte-identical and the latent E9000 the
   frame-kill carried named. Judged against the sixth sweep's
   residue-legalization parking (the flip's own bails-to-converted move
   took no entry because byte moves and verdict classes were the standing

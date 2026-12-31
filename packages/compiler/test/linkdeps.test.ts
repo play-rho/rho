@@ -573,7 +573,7 @@ describe("the door law: a rho.link.* extern's signature carries the export bound
     assert.equal(r.ok, true, r.text);
   });
 
-  it("an fn value refuses at either position (E0248) — the invoke set never runs at a door", () => {
+  it("an fn value refuses at either position (E0312) — the invoke set never runs at a door", () => {
     // `(i32) -> i32` is inside the invoke set the HOST extern's fn
     // parameters check (that face accepts it); the door refuses the KIND:
     // no table the two modules share carries a callable either way.
@@ -581,7 +581,7 @@ describe("the door law: a rho.link.* extern's signature carries the export bound
       'extern "rho.link.util" fn cb(f: (i32) -> i32) -> i32;\nfn main() -> i32 { 0 }',
     );
     assert.equal(param.ok, false, param.text);
-    assert.match(param.text, /E0248/);
+    assert.match(param.text, /E0312/);
     assert.match(param.text, /takes an 'fn' parameter/);
     assert.match(param.text, /no shared table/);
 
@@ -589,16 +589,16 @@ describe("the door law: a rho.link.* extern's signature carries the export bound
       'extern "rho.link.util" fn get() -> (i32) -> i32;\nfn main() -> i32 { 0 }',
     );
     assert.equal(result.ok, false, result.text);
-    assert.match(result.text, /E0248/);
+    assert.match(result.text, /E0312/);
     assert.match(result.text, /returns an 'fn' value/);
   });
 
-  it("a value struct refuses with the door's own voice (E0219) — the flat wire is the host boundary's, never a door's", () => {
+  it("a value struct refuses with the door's own voice (E0220) — the flat wire is the host boundary's, never a door's", () => {
     const r = doorDiagnostics(
       "value struct V { x: i32 }\nextern \"rho.link.util\" fn take(v: V) -> i32;\nfn main() -> i32 { 0 }",
     );
     assert.equal(r.ok, false, r.text);
-    assert.match(r.text, /E0219/);
+    assert.match(r.text, /E0220/);
     assert.match(r.text, /link doors cannot take or return 'V'/);
     assert.match(r.text, /narrow the door to a plain struct's shape/);
     assert.match(
@@ -610,18 +610,18 @@ describe("the door law: a rho.link.* extern's signature carries the export bound
     assert.doesNotMatch(r.text, /canonical = "flat"/);
   });
 
-  it("an inline enum refuses with the door's own voice (E0222)", () => {
+  it("an inline enum refuses with the door's own voice (E0223)", () => {
     const r = doorDiagnostics(
       'extern "rho.link.util" fn find(x: i32) -> Option[i32];\nfn main() -> i32 { 0 }',
     );
     assert.equal(r.ok, false, r.text);
-    assert.match(r.text, /E0222/);
+    assert.match(r.text, /E0223/);
     assert.match(r.text, /link doors cannot take or return 'Option\[i32\]'/);
     assert.match(r.text, /narrow the door to a plain struct's shape/);
     assert.doesNotMatch(r.text, /canonical = "flat"/);
   });
 
-  it("a packed-element array parameter refuses: the kind crosses OUT only (E0237)", () => {
+  it("a packed-element array parameter refuses: the kind crosses OUT only (E0301)", () => {
     // Direct, and through a shape the parameter builds — the closure walk
     // below would admit the member, so the gate runs first.
     const direct = doorDiagnostics(
@@ -633,7 +633,7 @@ describe("the door law: a rho.link.* extern's signature carries the export bound
       ].join("\n"),
     );
     assert.equal(direct.ok, false, direct.text);
-    assert.match(direct.text, /E0237/);
+    assert.match(direct.text, /E0301/);
     assert.match(direct.text, /takes a 'Array\[Packed\]' parameter/);
     assert.match(direct.text, /crosses OUT only/);
 
@@ -647,12 +647,12 @@ describe("the door law: a rho.link.* extern's signature carries the export bound
       ].join("\n"),
     );
     assert.equal(nested.ok, false, nested.text);
-    assert.match(nested.text, /E0237/);
+    assert.match(nested.text, /E0301/);
     assert.match(nested.text, /takes a 'Wrap' parameter/);
     assert.match(nested.text, /crosses OUT only/);
   });
 
-  it("the table edge refuses with the door voice (E0237)", () => {
+  it("the table edge refuses with the door voice (E0301)", () => {
     const r = doorDiagnostics(
       [
         "pub struct Day { high: i32, low: i32 }",
@@ -661,12 +661,12 @@ describe("the door law: a rho.link.* extern's signature carries the export bound
       ].join("\n"),
     );
     assert.equal(r.ok, false, r.text);
-    assert.match(r.text, /E0237/);
+    assert.match(r.text, /E0301/);
     assert.match(r.text, /Map or Set whose values reach an Array over a struct/);
     assert.match(r.text, /gather the rows as an Array of structs/);
   });
 
-  it("the closure walk runs at the door: privacy (E0240) and the member law (E0241)", () => {
+  it("the closure walk runs at the door: privacy (E0304) and the member law (E0305)", () => {
     const privacy = doorDiagnostics(
       [
         "struct Inner { x: i32 }",
@@ -676,7 +676,7 @@ describe("the door law: a rho.link.* extern's signature carries the export bound
       ].join("\n"),
     );
     assert.equal(privacy.ok, false, privacy.text);
-    assert.match(privacy.text, /E0240/);
+    assert.match(privacy.text, /E0304/);
     assert.match(privacy.text, /reaches 'Inner', which is not pub/);
 
     const member = doorDiagnostics(
@@ -687,16 +687,16 @@ describe("the door law: a rho.link.* extern's signature carries the export bound
       ].join("\n"),
     );
     assert.equal(member.ok, false, member.text);
-    assert.match(member.text, /E0241/);
+    assert.match(member.text, /E0305/);
     assert.match(member.text, /S\.v → V128/);
   });
 
-  it("a shape outside the boundary set refuses with the door voice (E0237)", () => {
+  it("a shape outside the boundary set refuses with the door voice (E0301)", () => {
     const r = doorDiagnostics(
       'extern "rho.link.util" fn take(v: V128) -> i32;\nfn main() -> i32 { 0 }',
     );
     assert.equal(r.ok, false, r.text);
-    assert.match(r.text, /E0237/);
+    assert.match(r.text, /E0301/);
     assert.match(r.text, /a link door's signature carries the export boundary's own set/);
   });
 
@@ -707,7 +707,7 @@ describe("the door law: a rho.link.* extern's signature carries the export bound
       "pub struct P { x: i32, y: i32 }\nextern \"env\" fn make() -> P;\nfn main() -> i32 { 0 }",
     );
     assert.equal(host.ok, false, host.text);
-    assert.match(host.text, /E0237/);
+    assert.match(host.text, /E0301/);
     assert.match(host.text, /extern results support/);
 
     const door = doorDiagnostics(

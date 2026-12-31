@@ -174,7 +174,7 @@ exist.
   graphics/image's `copyRow16`/`addPrevRow16` and nn's kernels — are
   stage-8 platform-library units that are **not built**. There is no
   std kernel today whose calls could move to a relaxed op.
-- The capabilities page's E0213 story (`import std/simd` under a build
+- The capabilities page's E0214 story (`import std/simd` under a build
   without the `simd` feature) is about the existing surface, unchanged
   by this probe.
 

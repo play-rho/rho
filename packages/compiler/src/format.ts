@@ -493,7 +493,7 @@ function formatParams(params: Param[]): string {
 /**
  * The text of a default parameter value, `= expr`'s expression. Defaults are
  * constant expressions (literals, `const` names, enum constructors — the
- * checker's E0207 law), and every one of those forms prints from the node's
+ * checker's E0208 law), and every one of those forms prints from the node's
  * own fields, with no comment placement involved: a comment written inside a
  * default expression has no slot here, and the ordinary never-lose-a-comment
  * law responds by leaving the whole source untouched. Shared with the LSP's
@@ -526,7 +526,7 @@ export function formatConstDefault(expr: Expr): string {
       return `${formatConstDefault(expr.callee)}${tyArgs}(${expr.args.map(formatConstDefault).join(", ")})`;
     }
     default:
-      // Unreachable for a checked module (E0207 refuses every other shape).
+      // Unreachable for a checked module (E0208 refuses every other shape).
       // A recovery parse that reaches this arm prints the <error> marker,
       // which cannot re-parse — formatResult's safety net answers the source
       // untouched, so the never-lose-a-comment law holds by that bail.

@@ -176,7 +176,7 @@ describe("Array.new(count, fill): the fill constructor", () => {
   });
 
   it("an inline enum fill paints every slot (the element law's lift)", async () => {
-    // The element boxing law answers the old E0222: an inline enum element
+    // The element boxing law answers the old E0223: an inline enum element
     // rides the group array, so the fill constructor paints the packed
     // member words into every slot — one allocation, the array's own.
     await runMain(
@@ -241,7 +241,7 @@ describe("Array.new(count, fn(i) => …): the tabulate overload", () => {
   it("the slots are DISTINCT objects: a get's twin is a copy, the element write spelling persists", async () => {
     // The struct-array lever moved the read law (unboxing a qualifying
     // struct's elements makes them values): a get boxes a fresh twin, and
-    // the twin write law (E0217) refuses a field write through the held
+    // the twin write law (E0218) refuses a field write through the held
     // read — the copy's own mutation is spelled as the explicit `.clone()`
     // copy, whose write the element never sees, while the element-level
     // spelling `a[1].x = 7` is the write that persists (the round-trip
@@ -312,7 +312,7 @@ describe("Array.new(count, fn(i) => …): the tabulate overload", () => {
         return 0;
       }`,
       "takes a one-parameter function",
-      "E0224",
+      "E0225",
     );
     reject(
       `value struct V { x: i32 }
@@ -321,11 +321,11 @@ describe("Array.new(count, fn(i) => …): the tabulate overload", () => {
         return 0;
       }`,
       "expected 'Array[i32]', found 'Array[V]'",
-      "E0207",
+      "E0208",
     );
   });
 
-  it("pins the tabulate form's exact type law, on the closure and the fn value alike (E0224)", () => {
+  it("pins the tabulate form's exact type law, on the closure and the fn value alike (E0225)", () => {
     // The message names the one-parameter shape and the count it found; the
     // span is the fill argument itself — both spellings the tabulate reading
     // covers (a typed closure literal, a first-class fn value).
@@ -333,7 +333,7 @@ describe("Array.new(count, fn(i) => …): the tabulate overload", () => {
     const closure = "fn main() -> i32 { let a = Array.new(3, fn(a: i32, b: i32) -> i32 { return a; }); return 0; }";
     const hit = check(closure).diagnostics.find((d) => d.message === message);
     assert.ok(hit !== undefined, `expected '${message}' in: ${JSON.stringify(check(closure).diagnostics)}`);
-    assert.equal(hit.code, "E0224");
+    assert.equal(hit.code, "E0225");
     const fill = "fn(a: i32, b: i32) -> i32 { return a; }";
     const fillStart = closure.indexOf(fill);
     assert.equal(hit.start, fillStart);
@@ -342,7 +342,7 @@ describe("Array.new(count, fn(i) => …): the tabulate overload", () => {
     const fnValue = "fn pick(a: i32, b: i32) -> i32 { return a; }\nfn main() -> i32 { let a = Array.new(3, pick); return 0; }";
     const hit2 = check(fnValue).diagnostics.find((d) => d.message === message);
     assert.ok(hit2 !== undefined, `expected '${message}' in: ${JSON.stringify(check(fnValue).diagnostics)}`);
-    assert.equal(hit2.code, "E0224");
+    assert.equal(hit2.code, "E0225");
     assert.equal(hit2.start, fnValue.indexOf("pick)"));
     assert.equal(hit2.end, fnValue.indexOf("pick)") + "pick".length);
   });
@@ -386,7 +386,7 @@ describe("the sharing law: mutable reference fills refuse", () => {
       }`,
     );
     assert.equal(result.ok, false);
-    const hit = result.diagnostics.find((d) => d.code === "E0219");
+    const hit = result.diagnostics.find((d) => d.code === "E0220");
     assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
     assert.equal(
       hit.message,
@@ -398,22 +398,22 @@ describe("the sharing law: mutable reference fills refuse", () => {
     reject(
       `fn main() -> i32 { let a: Array[Array[i32]] = Array.new(3, Array.new()); return 0; }`,
       "'Array[i32]' is a mutable reference type",
-      "E0219",
+      "E0220",
     );
     reject(
       `fn main() -> i32 { let a: Array[Map[string, i32]] = Array.new(3, Map.new()); return 0; }`,
       "'Map[string, i32]' is a mutable reference type",
-      "E0219",
+      "E0220",
     );
     reject(
       `fn main() -> i32 { let a: Array[Set[i32]] = Array.new(3, Set.new()); return 0; }`,
       "'Set[i32]' is a mutable reference type",
-      "E0219",
+      "E0220",
     );
     reject(
       `fn main() -> i32 { let a: Array[Bytes] = Array.new(3, Bytes.new()); return 0; }`,
       "'Bytes' is a mutable reference type",
-      "E0219",
+      "E0220",
     );
     reject(
       `trait Sh { fn show(self) -> string }
@@ -425,7 +425,7 @@ describe("the sharing law: mutable reference fills refuse", () => {
         return 0;
       }`,
       "is a mutable reference type",
-      "E0219",
+      "E0220",
     );
   });
 
@@ -474,7 +474,7 @@ describe("the fixed-array repeat literal [v; N]", () => {
       }`,
     );
     assert.equal(result.ok, false);
-    const hit = result.diagnostics.find((d) => d.code === "E0219");
+    const hit = result.diagnostics.find((d) => d.code === "E0220");
     assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
     assert.equal(
       hit.message,
@@ -490,12 +490,12 @@ describe("the fixed-array repeat literal [v; N]", () => {
         return 0;
       }`,
       "'[string; 4]' is refused: a fixed array's element type must be non-heap",
-      "E0219",
+      "E0220",
     );
   });
 
   it("a zero count refuses; the count is part of the type under a [T; N] expectation", () => {
-    reject(`fn main() -> i32 { let a = [0; 0]; return 0; }`, "'[v; 0]' is refused", "E0219");
+    reject(`fn main() -> i32 { let a = [0; 0]; return 0; }`, "'[v; 0]' is refused", "E0220");
     reject(
       `fn main() -> i32 { let a: [i32; 3] = [0; 4]; return 0; }`,
       "repeats the wrong count",
@@ -519,7 +519,7 @@ describe("the fixed-array repeat literal [v; N]", () => {
     // carries (the const-generic-argument family's bound).
     reject(
       `fn main() -> i32 { let a = [0; -1]; return 0; }`,
-      "the repeat count folds to -1 — a fixed array holds at least one element (E0212)",
+      "the repeat count folds to -1 — a fixed array holds at least one element (E0213)",
     );
   });
 });

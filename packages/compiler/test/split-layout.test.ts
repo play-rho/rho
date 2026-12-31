@@ -219,7 +219,7 @@ describe("the split packages' layout law", () => {
           // +36 more (2810 → 2846): the bounded-impl landing grew
           // checker/items.ts with the block's own bounds riding collection
           // and the members' bound-carry resolution — the candidate gate's
-          // pure predicate and the E0254 refusal beside it (2845 lines
+          // pure predicate and the E0237 refusal beside it (2845 lines
           // measured on this union).
           // both landings grew the file: the receiverless why-voice's clause
           // and the operator voice's first position in the dyn chain (2856 lines

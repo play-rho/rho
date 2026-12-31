@@ -6,7 +6,7 @@ import type { Diagnostic } from "../src/span.js";
 /**
  * Negative tests for diagnostics that no other suite ever fires. Each case
  * pins the exact message AND the diagnostic code (the checker's default
- * E0207 for errors, W0200 for warnings, E0100 for parser errors), and pins
+ * E0208 for errors, W0001 for warnings, E0100 for parser errors), and pins
  * the span where the audit flagged accuracy. A diagnostic that never fires
  * in tests is one typo away from silently disappearing.
  */
@@ -14,7 +14,7 @@ import type { Diagnostic } from "../src/span.js";
 interface Expected {
   /** Exact diagnostic message. */
   message: string;
-  /** Exact diagnostic code (E0207 checker error, W0200 warning, E0100 parser). */
+  /** Exact diagnostic code (E0208 checker error, W0001 warning, E0100 parser). */
   code: string;
   severity?: "error" | "warning";
   /** Exact span, where the audit flagged span accuracy. */
@@ -88,7 +88,7 @@ describe("never-fired declaration diagnostics", () => {
   it("warns when a generic struct has no fields", () => {
     expectDiag("struct Box[T] {}\nfn main() -> i32 { 0 }", {
       message: "struct 'Box' has no fields",
-      code: "W0200",
+      code: "W0001",
       severity: "warning",
     });
   });
@@ -96,14 +96,14 @@ describe("never-fired declaration diagnostics", () => {
   it("rejects a generic enum with no variants", () => {
     expectDiag("enum E[T] {}\nfn main() -> i32 { 0 }", {
       message: "enum 'E' has no variants",
-      code: "E0207",
+      code: "E0208",
     });
   });
 
   it("rejects a generic whose name shadows a known type", () => {
     expectDiag("struct Option[T] {}\nfn main() -> i32 { 0 }", {
       message: "type 'Option' is already defined",
-      code: "E0207",
+      code: "E0208",
       start: 7,
       end: 13,
     });
@@ -112,21 +112,21 @@ describe("never-fired declaration diagnostics", () => {
   it("rejects a type parameter that shadows a known type name", () => {
     expectDiag("struct P[i32] {}\nfn main() -> i32 { 0 }", {
       message: "type parameter 'i32' shadows a known type name; choose another name",
-      code: "E0227",
+      code: "E0228",
     });
   });
 
   it("rejects duplicate type parameters", () => {
     expectDiag("struct P[T, T] {}\nfn main() -> i32 { 0 }", {
       message: "duplicate type parameter 'T'",
-      code: "E0227",
+      code: "E0228",
     });
   });
 
   it("rejects an unknown trait in a dyn field type, naming the field", () => {
     expectDiag("struct S[T] { f: dyn Nope }\nfn main() -> i32 { 0 }", {
       message: "unknown trait 'Nope' in 'dyn Nope' in field 'f' of struct 'S'",
-      code: "E0230",
+      code: "E0231",
       start: 17,
       end: 25,
     });
@@ -139,14 +139,14 @@ describe("never-fired declaration diagnostics", () => {
     // ...and the generic-arity check inside the same walk must fire.
     expectDiag("struct S[T] { f: Option[T, T] }\nfn main() -> i32 { 0 }", {
       message: "type 'Option' expects 1 type argument(s), found 2",
-      code: "E0226",
+      code: "E0227",
     });
   });
 
   it("rejects a duplicate enum variant, spanned on the second copy", () => {
     expectDiag("enum E { A, A }\nfn main() -> i32 { 0 }", {
       message: "duplicate variant 'A' in enum 'E'",
-      code: "E0207",
+      code: "E0208",
       start: 12,
       end: 13,
     });
@@ -156,18 +156,18 @@ describe("never-fired declaration diagnostics", () => {
     expectDiag("fn f() -> i32 { 1 }\nfn f() -> i32 { 2 }\nfn main() -> i32 { 0 }", {
       message:
         "function 'f' is already defined with the same parameter types () -> i32; an overload must differ in arity or parameter types",
-      code: "E0224",
+      code: "E0225",
     });
     expectDiag("fn rho_x() -> i32 { 1 }\nfn main() -> i32 { 0 }", {
       message: "function name 'rho_x' is reserved",
-      code: "E0207",
+      code: "E0208",
     });
   });
 
   it("rejects duplicate parameter names, spanned on the second copy", () => {
     expectDiag("fn f(a: i32, a: i32) -> i32 { a }\nfn main() -> i32 { 0 }", {
       message: "duplicate parameter name 'a'",
-      code: "E0207",
+      code: "E0208",
       start: 13,
       end: 14,
     });
@@ -176,7 +176,7 @@ describe("never-fired declaration diagnostics", () => {
   it("rejects an impl of an unknown trait, spanned on the trait name", () => {
     expectDiag("struct S { x: i32 }\nimpl Nope for S {}\nfn main() -> i32 { 0 }", {
       message: "unknown trait 'Nope'",
-      code: "E0230",
+      code: "E0231",
       start: 25,
       end: 29,
     });
@@ -189,7 +189,7 @@ describe("never-fired declaration diagnostics", () => {
     const result = check("struct A[T] { x: A[A[T]] }\nfn main() -> i32 { let a = A[i32] { x: 1 }; 0 }");
     const hit = result.diagnostics.find((d) => d.message.startsWith("generic instantiation depth limit"));
     assert.ok(hit !== undefined, JSON.stringify(result.diagnostics.map((d) => d.message)));
-    assert.equal(hit.code, "E0227");
+    assert.equal(hit.code, "E0228");
     assert.ok(
       hit.message.startsWith("generic instantiation depth limit (64) exceeded while instantiating 'A["),
       hit.message.slice(0, 120),
@@ -201,7 +201,7 @@ describe("never-fired declaration diagnostics", () => {
     const result = check("fn f[T](x: T) -> i32 { f((x, x)) }\nfn main() -> i32 { f(1) }");
     const hit = result.diagnostics.find((d) => d.message.startsWith("generic instantiation is runaway"));
     assert.ok(hit !== undefined, JSON.stringify(result.diagnostics.map((d) => d.message)));
-    assert.equal(hit.code, "E0227");
+    assert.equal(hit.code, "E0228");
     assert.equal(
       hit.message,
       "generic instantiation is runaway: the instance name of 'f' exceeds 4096 characters, so a generic type or function recurses without converging",
@@ -215,7 +215,7 @@ describe("never-fired expression diagnostics", () => {
       "trait T { fn m(self) -> i32 }\nstruct S { x: i32 }\nfn main() -> i32 { let s = S { x: 1 }; let d = s as dyn T; d.m() }",
       {
         message: "cannot cast 'S' to 'dyn T': 'S' does not implement 'T'",
-        code: "E0230",
+        code: "E0231",
         start: 97,
         end: 107,
       },
@@ -227,7 +227,7 @@ describe("never-fired expression diagnostics", () => {
       "trait T { fn m(self) -> i32 }\nfn main() -> i32 { let d = 5 as dyn T; d.m() }",
       {
         message: "cannot cast 'i32' to 'dyn T': only a value whose type implements 'T' can become a trait object",
-        code: "E0230",
+        code: "E0231",
       },
     );
   });
@@ -240,7 +240,7 @@ describe("never-fired expression diagnostics", () => {
       {
         message:
           "method 'f' of the impl 'A for S' does not match the trait's parameter types; the trait object's vtable would forward the wrong types",
-        code: "E0230",
+        code: "E0231",
         start: 159,
         end: 169,
       },
@@ -250,7 +250,7 @@ describe("never-fired expression diagnostics", () => {
   it("rejects a mismatched comparison with ==, spanned on the operation", () => {
     expectDiag('fn main() -> i32 { let a = 1 == "x"; if a { 1 } else { 0 } }', {
       message: "cannot compare values of type 'i32' and 'string' with '=='",
-      code: "E0207",
+      code: "E0208",
       start: 27,
       end: 35,
     });
@@ -261,7 +261,7 @@ describe("never-fired expression diagnostics", () => {
       "trait Greeter { fn greet(self, who: string) -> i32 }\nstruct S { x: i32 }\nimpl Greeter for S { fn greet(self, who: string) -> i32 { self.x } }\nfn main() -> i32 { let s = S { x: 1 }; let d = s as dyn Greeter; d.greet() }",
       {
         message: "method 'Greeter.greet' expects 1 argument(s), found 0",
-        code: "E0230",
+        code: "E0231",
       },
     );
   });
@@ -271,7 +271,7 @@ describe("never-fired expression diagnostics", () => {
       "trait A { fn f(self) -> i32 }\ntrait B { fn g(self) -> i32 }\nstruct S { x: i32 }\nimpl A for S { fn f(self) -> i32 { self.x } }\nimpl B for S { fn g(self) -> i32 { self.x } }\nfn main() -> i32 { let s = S { x: 1 }; let d = s as dyn A; d.g() }",
       {
         message: "trait 'A' has no method 'g'",
-        code: "E0230",
+        code: "E0231",
       },
     );
   });
@@ -282,7 +282,7 @@ describe("never-fired expression diagnostics", () => {
       {
         message:
           "method 'f' is already defined on 'S'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type",
-        code: "E0230",
+        code: "E0231",
       },
     );
   });
@@ -292,7 +292,7 @@ describe("never-fired expression diagnostics", () => {
       "enum E { A(i32), B }\nfn f(e: E) -> i32 { match e { A => 1, B => 2 } }\nfn main() -> i32 { 0 }",
       {
         message: "variant 'E.A' has a payload; use 'A(binding)'",
-        code: "E0215",
+        code: "E0216",
       },
     );
   });
@@ -302,7 +302,7 @@ describe("never-fired expression diagnostics", () => {
       "enum C { R }\nenum E { A }\nfn f(c: C) -> i32 { match c { E.A => 1, C.R => 2 } }\nfn main() -> i32 { 0 }",
       {
         message: "pattern refers to enum 'E' but scrutinee is 'C'",
-        code: "E0215",
+        code: "E0216",
       },
     );
   });
@@ -312,7 +312,7 @@ describe("never-fired expression diagnostics", () => {
       "enum E { A }\nfn f(e: E) -> i32 { match e { E.A => 1, E.B => 2 } }\nfn main() -> i32 { 0 }",
       {
         message: "enum 'E' has no variant 'B'",
-        code: "E0215",
+        code: "E0216",
         start: 53,
         end: 56,
       },
@@ -324,16 +324,16 @@ describe("never-fired expression diagnostics", () => {
       "struct P { x: i32 }\nfn main() -> i32 { let mut p = P { x: 1 }; p.q = 3; p.x }",
       {
         message: "struct 'P' has no field 'q'",
-        code: "E0207",
+        code: "E0208",
       },
     );
     expectDiag("fn main() -> i32 { let mut x = 1; x.f = 2; 0 }", {
       message: "cannot access field 'f' on non-struct type 'i32'",
-      code: "E0207",
+      code: "E0208",
     });
     expectDiag("fn main() -> i32 { let x = 1; let y = x.f; 0 }", {
       message: "cannot access field 'f' on non-struct type 'i32'",
-      code: "E0207",
+      code: "E0208",
     });
   });
 });
@@ -356,13 +356,13 @@ describe("never-fired builtin free-call diagnostics", () => {
     ] as [string, string][]) {
       const bare = check(`fn main() -> i32 { ${snippet} }`);
       const hit = bare.diagnostics.find(
-        (d) => d.code === "E0224" && d.message.includes("resolve only through the compiler's 'core/raw' intrinsic module") && d.message.includes(`write '${twin}'`),
+        (d) => d.code === "E0225" && d.message.includes("resolve only through the compiler's 'core/raw' intrinsic module") && d.message.includes(`write '${twin}'`),
       );
       assert.ok(hit !== undefined, `${snippet}: ${JSON.stringify(bare.diagnostics.map((d) => d.message))}`);
     }
     const inStd = checkInStd("fn main() -> i32 { array_pop(0) }");
     assert.ok(
-      inStd.some((d) => d.code === "E0224" && d.message.includes("'core/raw'")),
+      inStd.some((d) => d.code === "E0225" && d.message.includes("'core/raw'")),
       `a std-routed file must gain nothing: ${JSON.stringify(inStd.map((d) => d.message))}`,
     );
   });
@@ -371,7 +371,7 @@ describe("never-fired builtin free-call diagnostics", () => {
     for (const snippet of ["raw_load32(0)", "raw_bytes_ptr(Bytes.new())", "rho_alloc(8, 1)"]) {
       const bare = check(`fn main() -> i32 { ${snippet}; 0 }`);
       const hit = bare.diagnostics.find(
-        (d) => d.code === "E0224" && d.message.includes("the raw implementation vocabulary resolves only through the compiler's 'core/raw' intrinsic module"),
+        (d) => d.code === "E0225" && d.message.includes("the raw implementation vocabulary resolves only through the compiler's 'core/raw' intrinsic module"),
       );
       assert.ok(hit !== undefined, `${snippet}: ${JSON.stringify(bare.diagnostics.map((d) => d.message))}`);
     }
@@ -409,7 +409,7 @@ describe("never-fired parser diagnostics", () => {
   it("parses a multi-segment dyn name and fails in the checker with the joined name", () => {
     expectDiag("fn f(d: dyn A.B) -> i32 { 0 }\nfn main() -> i32 { 0 }", {
       message: "unknown trait 'A.B' in 'dyn A.B'",
-      code: "E0230",
+      code: "E0231",
       start: 8,
       end: 15,
     });
@@ -496,7 +496,7 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
       {
         message:
           "Map.getOrInit's second argument is a 'fn() -> i32' evaluated only on a miss, found 'i32' — write the closure spelling ('fn() => …' or 'fn() -> V { … }'); the eager fallback is getOr's",
-        code: "E0224",
+        code: "E0225",
       },
     );
     expectDiag(
@@ -504,7 +504,7 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
       {
         message:
           "Map.getOrInit's second argument is a 'fn() -> i32' evaluated only on a miss, found '(i32) -> i32' — write the closure spelling ('fn() => …' or 'fn() -> V { … }'); the eager fallback is getOr's",
-        code: "E0224",
+        code: "E0225",
       },
     );
     expectDiag(
@@ -512,7 +512,7 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
       {
         message:
           "receiver of a mut call must be a mutable place: 'm' is immutable, and 'getOrInit' writes through the caller's object — change its declaration to 'let mut m'",
-        code: "E0216",
+        code: "E0217",
       },
     );
   });
@@ -520,39 +520,39 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
   it("rejects a call whose callee value is not a function", () => {
     expectDiag("fn main() -> i32 { let x = 5; x() }", {
       message: "value of type 'i32' is not callable",
-      code: "E0224",
+      code: "E0225",
     });
   });
 
   it("rejects a tuple comparison whose sides have different shapes", () => {
     expectDiag("fn main() -> i32 { let _e = (1, 2) == (1, 2, 3); 0 }", {
       message: "cannot compare values of type '(i32, i32)' and '(i32, i32, i32)' with '=='",
-      code: "E0207",
+      code: "E0208",
     });
   });
 
   it("rejects a variant payload count mismatch in both directions", () => {
     expectDiag("enum E { V(i32) }\nfn main() -> i32 { let _e = E.V(1, 2); 0 }", {
       message: "variant 'E.V' expects 1 payload value(s), found 2",
-      code: "E0224",
+      code: "E0225",
     });
     expectDiag("enum E { V(i32) }\nfn main() -> i32 { let _e = E.V(); 0 }", {
       message: "variant 'E.V' expects 1 payload value(s), found 0",
-      code: "E0224",
+      code: "E0225",
     });
   });
 
   it("rejects calling a method of a dyn trait that the trait never declared", () => {
     expectDiag(
       "trait T { fn a(self) -> i32; }\nfn f(d: dyn T) -> i32 { d.b() }\nfn main() -> i32 { 0 }",
-      { message: "trait 'T' has no method 'b'", code: "E0230" },
+      { message: "trait 'T' has no method 'b'", code: "E0231" },
     );
   });
 
   it("rejects a dyn method call with the wrong argument count", () => {
     expectDiag(
       "trait T { fn a(self, x: i32) -> i32; }\nstruct S {}\nimpl T for S { fn a(self, x: i32) -> i32 { x } }\nfn f(d: dyn T) -> i32 { d.a(1, 2) }\nfn main() -> i32 { 0 }",
-      { message: "method 'T.a' expects 1 argument(s), found 2", code: "E0230" },
+      { message: "method 'T.a' expects 1 argument(s), found 2", code: "E0231" },
     );
   });
 
@@ -562,7 +562,7 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
     // body runs.
     expectDiag('import "core/raw";\nfn main() -> i32 { raw.arrayPop(5) }', {
       message: "argument 1 of 'raw.arrayPop': expected 'Array[...]', found 'i32'",
-      code: "E0225",
+      code: "E0226",
     });
   });
 
@@ -572,7 +572,7 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
       {
         message:
           "method 'm' is already defined on 'S'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type",
-        code: "E0230",
+        code: "E0231",
       },
     );
     // The same message covers two trait impls colliding on one type.
@@ -581,7 +581,7 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
       {
         message:
           "method 'm' is already defined on 'S'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type",
-        code: "E0230",
+        code: "E0231",
       },
     );
   });
@@ -592,7 +592,7 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
       {
         message:
           "method 'm' must take 'self' as its first parameter — an inherent impl's method is a method on the type, and a receiverless member belongs to a trait impl (the trait declares 'fn m(...)', and the call resolves through the bounded type parameter)",
-        code: "E0230",
+        code: "E0231",
       },
     );
   });
@@ -600,28 +600,28 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
   it("rejects a non-function where a function type is declared, naming both types", () => {
     expectDiag("fn g(f: (i32) -> i32) -> i32 { f(1) }\nfn main() -> i32 { g(5) }", {
       message: "argument 1 of 'g': expected '(i32) -> i32', found 'i32'",
-      code: "E0207",
+      code: "E0208",
     });
   });
 
   it("rejects a non-trait-object where a dyn type is declared, naming both types", () => {
     expectDiag(
       "trait T { fn a(self) -> i32; }\nstruct S {}\nimpl T for S { fn a(self) -> i32 { 1 } }\nfn f(d: dyn T) -> i32 { 0 }\nfn main() -> i32 { f(5) }",
-      { message: "argument 1 of 'f': expected 'dyn T', found 'i32'", code: "E0207" },
+      { message: "argument 1 of 'f': expected 'dyn T', found 'i32'", code: "E0208" },
     );
   });
 
   it("rejects a generic struct literal whose field contradicts the written type arguments", () => {
     expectDiag('struct P[T] { v: T }\nfn main() -> i32 { let _p = P[i32] { v: "s" }; 0 }', {
       message: "field 'v': expected 'i32', found 'string'",
-      code: "E0207",
+      code: "E0208",
     });
   });
 
   it("rejects a bare return in a Result function", () => {
     expectDiag("fn f() -> Result[i32, string] { return; }\nfn main() -> i32 { 0 }", {
       message: "return in function 'f' must return a value of type 'Result[i32, string]'",
-      code: "E0207",
+      code: "E0208",
     });
   });
 
@@ -631,7 +631,7 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
       {
         message:
           "cannot move 's' into a method value: 's' is a mutable capture held in a shared cell",
-        code: "E0229",
+        code: "E0230",
       },
     );
   });
@@ -644,7 +644,7 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
     );
     const hit = result.diagnostics.find((d) => d.message.includes("'Nope'"));
     assert.ok(hit !== undefined, "expected a diagnostic naming the unresolved type argument");
-    assert.equal(hit.code, "E0207");
+    assert.equal(hit.code, "E0208");
   });
 });
 
@@ -664,7 +664,7 @@ describe("never-pinned diagnostic edges (2026-12 audit)", () => {
     // closure body is the edge no other suite feeds.
     expectDiag("fn main() -> i32 { let g = fn() -> f64 { 5.0 % 2.0 }; 0 }", {
       message: "operator '%' requires integer operands (i32, i64 or byte), found 'f64' and 'f64'",
-      code: "E0207",
+      code: "E0208",
       start: 41,
       end: 50,
     });
@@ -678,7 +678,7 @@ describe("never-pinned diagnostic edges (2026-12 audit)", () => {
       {
         message:
           "'while let' pattern is irrefutable: it matches every value of 'P', so the loop can only exit through 'break'; write 'while true' instead",
-        code: "E0215",
+        code: "E0216",
         start: 69,
         end: 76,
       },
@@ -691,7 +691,7 @@ describe("never-pinned diagnostic edges (2026-12 audit)", () => {
     // binding appears only in alternative 2.
     expectDiag("enum E { A(i32), B }\nfn f(e: E) -> i32 { match e { B | A(n) => n, } }\nfn main() -> i32 { f(E.B) }", {
       message: "or-pattern alternatives must bind the same names: 'n' is only bound by alternative 2",
-      code: "E0215",
+      code: "E0216",
       start: 55,
       end: 59,
     });
@@ -703,7 +703,7 @@ describe("never-pinned diagnostic edges (2026-12 audit)", () => {
       {
         message:
           "cannot slice 'a' inside a loop; 'a' is declared outside the loop body and would be read again after being moved — make one root slice before the loop and re-slice it per iteration ('s[a..b]')",
-        code: "E0221",
+        code: "E0222",
         start: 93,
         end: 94,
       },
@@ -716,7 +716,7 @@ describe("never-pinned diagnostic edges (2026-12 audit)", () => {
       {
         message:
           "cannot slice 'a' while a closure shares it: a mutably captured binding lives in a heap cell no one scope owns — take an owning snapshot first: 'let snap = a;' and slice 'snap[a..b]'",
-        code: "E0221",
+        code: "E0222",
         start: 112,
         end: 113,
       },
@@ -724,14 +724,14 @@ describe("never-pinned diagnostic edges (2026-12 audit)", () => {
   });
 
   it("the slice law refuses a view assigned outside the owner's scope", () => {
-    // The companion E0214 (the binding can never be validly assigned) is
+    // The companion E0215 (the binding can never be validly assigned) is
     // the point of the refusal; the slice diagnostic names the outlive law.
     expectDiag(
       "fn main() -> i32 { let s: Slice[i32]; if true { let a: Array[i32] = Array.new(); a.push(1); s = a[0..1]; } let _ = s; 0 }",
       {
         message:
           "this slice would outlive the region it views: 's' is declared outside the owner's scope, and the view holds no reference of its own — the owner drops at its scope end while 's' lives on. Declare the binding where the owner is in scope, or take the view inside that scope",
-        code: "E0221",
+        code: "E0222",
         start: 96,
         end: 103,
       },
@@ -744,7 +744,7 @@ describe("never-pinned diagnostic edges (2026-12 audit)", () => {
     // span is the call's own spelling (`Weak.new()`, 10 characters).
     expectDiag("fn main() -> i32 { let w = Weak.new(); let _ = w; 0 }", {
       message: "Weak.new expects 1 argument, found 0",
-      code: "E0224",
+      code: "E0225",
       start: 27,
       end: 37,
     });
@@ -763,7 +763,7 @@ describe("never-pinned diagnostic edges (2026-12 audit)", () => {
     expectDiag("fn main() -> i32 { let a: [i32; 0] = []; let _ = a; 0 }", {
       message:
         "'[T; 0]' is refused: a fixed array holds at least one element — a zero-length inline group has no layout and no element to copy; use 'Array[T]' (which starts empty) or declare at least one element",
-      code: "E0219",
+      code: "E0220",
       start: 26,
       end: 34,
     });
@@ -774,14 +774,14 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
   // The generic-instantiation mismatch arm inside inferFromArg: a generic
   // function's parameter annotation names one user generic, the argument
   // carries a DIFFERENT user generic's instantiation, and the arity/shape
-  // checks both pass on the way in. The E0225 wall (not a plain E0207
+  // checks both pass on the way in. The E0226 wall (not a plain E0208
   // expected/found) names the instantiation mismatch.
-  it("E0225: a generic fn's argument instantiates a different user generic", () => {
+  it("E0226: a generic fn's argument instantiates a different user generic", () => {
     expectDiag(
       "struct Box[T] { v: T }\nstruct Pair[T] { a: T }\nfn take[T](b: Box[T]) -> T { return b.v; }\nfn main() -> i32 { let p: Pair[i32] = Pair { a: 1 }; return take(p); }",
       {
         message: "argument 1 of 'take': expected an instantiation of 'Box', found 'Pair[i32]'",
-        code: "E0225",
+        code: "E0226",
         start: 155,
         end: 156,
       },
@@ -792,13 +792,13 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
   // method spells `mut self`. Concrete operator impls refuse mut self at
   // their own covered site; this arm evaluates the law on the generic
   // template.
-  it("E0216: an operator impl over a generic struct refuses 'mut self'", () => {
+  it("E0217: an operator impl over a generic struct refuses 'mut self'", () => {
     expectDiag(
       "struct P[T] { x: T }\nimpl Add for P[T] {\n  fn add(mut self, other: P[T]) -> P[T] { return other; }\n}\nfn main() -> i32 { 0 }",
       {
         message:
           "method 'add' cannot declare 'mut self': an operator impl keeps the operator laws' by-value 'self' — implement 'add' with the plain 'self' the operator dispatcher forwards",
-        code: "E0216",
+        code: "E0217",
         start: 46,
         end: 49,
       },
@@ -851,39 +851,39 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
   });
 
   // The range law's compile-time refusals: a literal unset endpoint has no
-  // sized reading as a value (E0207 naming the law), and the literal step
+  // sized reading as a value (E0208 naming the law), and the literal step
   // zero / step minimum refuse where the walk would never move or overflow
-  // (E0230). The computed twins raise the invariant trap at the walk —
+  // (E0231). The computed twins raise the invariant trap at the walk —
   // pinned in range.test.ts.
-  it("E0207/E0230: the range law's literal refusals name the law", () => {
+  it("E0208/E0231: the range law's literal refusals name the law", () => {
     const unsetMsg =
       "a range with an unset endpoint has no iteration and no length outside a sized bracket — write both bounds ('a..b' or 'a..=b') as a value, or slice a sized collection with the open form ('xs[a..]')";
     expectDiag("fn main() -> i32 { let r = 0..; return 0; }", {
       message: unsetMsg,
-      code: "E0207",
+      code: "E0208",
     });
     expectDiag("fn main() -> i32 { let r = ..5; return 0; }", {
       message: unsetMsg,
-      code: "E0207",
+      code: "E0208",
     });
     expectDiag("fn main() -> i32 { let n = (0..).len(); return n; }", {
       message: unsetMsg,
-      code: "E0207",
+      code: "E0208",
     });
     expectDiag("fn main() -> i32 { for x in 0.. { } return 0; }", {
       message:
         "a range with an unset endpoint has no iteration outside a sized bracket — write both bounds ('for x in a..b' or 'for x in a..=b')",
-      code: "E0207",
+      code: "E0208",
     });
     expectDiag("fn main() -> i32 { let r = (0..6).step(0); return 0; }", {
       message:
         "a step of zero is refused at compile time: the walk would never move (the design record's step law) — spell the step you mean; a computed zero raises the invariant trap at the walk",
-      code: "E0230",
+      code: "E0231",
     });
     expectDiag("fn main() -> i32 { let r = (0..6).step(-2147483648); return 0; }", {
       message:
         "a step of -2147483648 is refused at compile time: its negation would overflow the reversed walk (the design record's step law) — a computed minimum raises the invariant trap at the walk",
-      code: "E0230",
+      code: "E0231",
     });
   });
 
@@ -913,22 +913,22 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
 
   // The compiler-provided Range type: a user declaration of the name refuses
   // as the duplicate it is, before any range value is written.
-  it("E0207: a user 'struct Range' refuses — the name is the compiler's", () => {
+  it("E0208: a user 'struct Range' refuses — the name is the compiler's", () => {
     expectDiag("struct Range { x: i32 }\nfn main() -> i32 { return 0; }", {
       message: "type 'Range' is already defined",
-      code: "E0207",
+      code: "E0208",
     });
   });
 
   // A stepped range in a builtin bracket is not a slice: the refusal names
   // the two-bound spelling, the for-walk and the impl-Index overload.
-  it("E0221: a stepped range as a builtin slice refuses naming the cures", () => {
+  it("E0222: a stepped range as a builtin slice refuses naming the cures", () => {
     expectDiag(
       "fn main() -> i32 { let mut xs: Array[i32] = Array.new(); let s = xs[(0..4).step(2)]; let _ = s; return 0; }",
       {
         message:
           "a range value does not take a builtin index reading on an Array — the borrowing view is the two-bound spelling ('xs[start..end]', the open ends 'xs[..end]', 'xs[start..]', 'xs[..]' included), a stepped or reversed walk spells 'for v in <the range>' over the indices, and a bracket that answers a range value is the impl-Index overload surface ('fn get(self, r: Range) -> Item')",
-        code: "E0221",
+        code: "E0222",
       },
     );
   });
@@ -936,11 +936,11 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
   // The bare builtin variant constructors resolve by the expected type;
   // explicit type arguments on the bare spelling are refused toward the
   // qualified spelling.
-  it("E0226: explicit type arguments on a bare builtin variant ctor go to the qualified spelling", () => {
+  it("E0227: explicit type arguments on a bare builtin variant ctor go to the qualified spelling", () => {
     expectDiag("fn main() -> i32 { let o = Some[i32](1); if let Some(v) = o { if v == 1 { return 1; } } 0 }", {
       message:
         "'Some' resolves by the expected type here; explicit type arguments go on the qualified spelling — write 'Option.Some[...](...)'",
-      code: "E0226",
+      code: "E0227",
       start: 32,
       end: 35,
     });
@@ -949,19 +949,19 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
   // Variant/struct patterns against a non-enum/non-struct scrutinee: the
   // match checker's expected-kind arms (the variant-pattern arm names the
   // qualified spelling the user wrote).
-  it("E0215: a variant pattern requires an enum scrutinee", () => {
+  it("E0216: a variant pattern requires an enum scrutinee", () => {
     expectDiag("enum E { A(i32), B }\nfn main() -> i32 { match 1 { E.A(x) => 1, _ => 0 } }", {
       message: "variant pattern 'E.A' requires an enum scrutinee, found 'i32'",
-      code: "E0215",
+      code: "E0216",
       start: 50,
       end: 56,
     });
   });
 
-  it("E0215: a struct pattern requires a struct scrutinee", () => {
+  it("E0216: a struct pattern requires a struct scrutinee", () => {
     expectDiag("value struct P { x: i32 }\nfn main() -> i32 { match 1 { P { x } => 1, _ => 0 } }", {
       message: "struct pattern 'P' requires a struct scrutinee, found 'i32'",
-      code: "E0215",
+      code: "E0216",
       start: 55,
       end: 62,
     });
@@ -970,15 +970,15 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
   // The capture law under the group-capture lift: an INLINE GROUP capture rides
   // the env object member-wise (value structs and inline enums), so the
   // group-capture refusals are gone — the slice view's capture keeps the
-  // refusal (E0221): the env object may outlive the owner's scope, and the
+  // refusal (E0222): the env object may outlive the owner's scope, and the
   // captured view would dangle.
-  it("E0221: a slice capture is refused where the group captures ride", () => {
+  it("E0222: a slice capture is refused where the group captures ride", () => {
     expectDiag(
       'fn main() -> i32 { let a: Array[i32] = Array.new(3, 1); let s = a[0..2]; let f = fn() -> i32 { s.len() }; return f(); }',
       {
         message:
           "cannot capture a 'Slice[i32]' value in a closure: a slice is a borrowing three-i32 view that never lives on the heap and the closure object may outlive the owner's scope, so the captured view would dangle; slice inside the closure, or pass the view as a closure parameter",
-        code: "E0221",
+        code: "E0222",
         start: 95,
         end: 96,
       },
@@ -986,12 +986,12 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
   });
 
   // Slice.getUnchecked's index unify: the span lands on the index argument.
-  it("E0207: Slice.getUnchecked refuses a non-i32 index, at the index argument", () => {
+  it("E0208: Slice.getUnchecked refuses a non-i32 index, at the index argument", () => {
     expectDiag(
       "fn main() -> i32 { let a: Array[i32] = [1,2,3]; let s = a[0..2]; let x = s.getUnchecked(true); return x; }",
       {
         message: "Slice.getUnchecked index: expected 'i32', found 'bool'",
-        code: "E0207",
+        code: "E0208",
         start: 88,
         end: 92,
       },
@@ -1001,58 +1001,58 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
   // The explicit-type-args constructor sugar's capacity unify: `Array.new[T](cap)`
   // pins the instantiation at the site, so the capacity law evaluates there
   // (the type-inferred spelling's own unify arm is covered elsewhere).
-  it("E0207: Array.new[T](cap) refuses a non-i32 capacity, at the capacity argument", () => {
+  it("E0208: Array.new[T](cap) refuses a non-i32 capacity, at the capacity argument", () => {
     expectDiag("fn main() -> i32 { let a = Array.new[i32](true); let _ = a; 0 }", {
       message: "Array.new capacity: expected 'i32', found 'bool'",
-      code: "E0207",
+      code: "E0208",
       start: 42,
       end: 46,
     });
   });
 
   // The Option/Result method vocabulary's arity and shape arms.
-  it("E0230: Option.map arity — zero arguments", () => {
+  it("E0231: Option.map arity — zero arguments", () => {
     expectDiag("fn main() -> i32 { let o = Some(1); let p = o.map(); if p.isSome() { return p.unwrap(); } return 0; }", {
       message: "method 'map' expects 1 argument(s), found 0",
-      code: "E0230",
+      code: "E0231",
       start: 44,
       end: 51,
     });
   });
 
-  it("E0230: Option.map arity — Result.mapErr with zero arguments", () => {
+  it("E0231: Option.map arity — Result.mapErr with zero arguments", () => {
     expectDiag("fn main() -> i32 { let r = Ok(1); let p = r.mapErr(); if p.isOk() { return 1; } return 0; }", {
       message: "method 'mapErr' expects 1 argument(s), found 0",
-      code: "E0230",
+      code: "E0231",
       start: 42,
       end: 52,
     });
   });
 
-  it("E0230: Option.map refuses a non-function argument", () => {
+  it("E0231: Option.map refuses a non-function argument", () => {
     expectDiag("fn main() -> i32 { let o = Some(1); let p = o.map(3); if p.isSome() { return p.unwrap(); } return 0; }", {
       message: "method 'map' takes a function 'i32 -> R' (a closure or a first-class fn), found 'i32'",
-      code: "E0230",
+      code: "E0231",
       start: 50,
       end: 51,
     });
   });
 
-  it("E0230: Result.andThen arity — zero arguments", () => {
+  it("E0231: Result.andThen arity — zero arguments", () => {
     expectDiag("fn main() -> i32 { let r = Ok(1); let p = r.andThen(); if p.isOk() { return 1; } return 0; }", {
       message: "method 'andThen' expects 1 argument(s), found 0",
-      code: "E0230",
+      code: "E0231",
       start: 42,
       end: 53,
     });
   });
 
-  it("E0230: Result.andThen refuses a function whose return is not the same enum", () => {
+  it("E0231: Result.andThen refuses a function whose return is not the same enum", () => {
     expectDiag(
       "fn main() -> i32 { let r = Ok(1); let p = r.andThen(fn(x: i32) -> i32 { return x + 1; }); if p.isOk() { return 1; } return 0; }",
       {
         message: "method 'andThen' takes a function returning Result[U, E], found a function returning 'i32'",
-        code: "E0230",
+        code: "E0231",
         start: 52,
         end: 87,
       },
@@ -1072,7 +1072,7 @@ describe("the scrutinee family's unpinned twins", () => {
   it("'let ... else' refuses a non-matchable scrutinee, spanned on the scrutinee", () => {
     expectDiag("fn f(b: Bytes) -> i32 { let Some(v) = b else { return 0; }; return 1; }\nfn main() -> i32 { return 0; }", {
       message: "'let ... else' scrutinee must be an enum, a struct or a matchable primitive type, found 'Bytes'",
-      code: "E0215",
+      code: "E0216",
       start: 38,
       end: 39,
     });
@@ -1086,7 +1086,7 @@ describe("the scrutinee family's unpinned twins", () => {
       {
         message:
           "'let ... else' pattern is irrefutable: it matches every value of 'P', so the 'else' block can never run; bind with 'let' instead",
-        code: "E0215",
+        code: "E0216",
         start: 44,
         end: 51,
       },
@@ -1098,7 +1098,7 @@ describe("the scrutinee family's unpinned twins", () => {
       "fn f(m: Map[i32, i32]) -> i32 { if let Some(v) = m { return v; } return 0; }\nfn main() -> i32 { return 0; }",
       {
         message: "'if let' scrutinee must be an enum, a struct or a matchable primitive type, found 'Map[i32, i32]'",
-        code: "E0215",
+        code: "E0216",
         start: 49,
         end: 50,
       },
@@ -1110,7 +1110,7 @@ describe("the scrutinee family's unpinned twins", () => {
       "fn f(s: Set[i32]) -> i32 { while let Some(v) = s { return v; } return 0; }\nfn main() -> i32 { return 0; }",
       {
         message: "'while let' scrutinee must be an enum, a struct or a matchable primitive type, found 'Set[i32]'",
-        code: "E0215",
+        code: "E0216",
         start: 47,
         end: 48,
       },
@@ -1125,7 +1125,7 @@ describe("the scrutinee family's unpinned twins", () => {
       {
         message:
           "'while let' pattern is irrefutable: it matches every value of 'Two', so the loop can only exit through 'break'; write 'while true' instead",
-        code: "E0215",
+        code: "E0216",
         start: 50,
         end: 63,
       },

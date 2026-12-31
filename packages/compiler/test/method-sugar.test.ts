@@ -302,7 +302,7 @@ describe("method sugar over imported units", () => {
       }
       `,
       { "a.rho": TWICE_A, "b.rho": TWICE_B },
-      ["ambiguous between", "'a.twice(i32) -> i32'", "'b.twice(i32) -> i32'", "E0224"],
+      ["ambiguous between", "'a.twice(i32) -> i32'", "'b.twice(i32) -> i32'", "E0225"],
     );
   });
 
@@ -373,7 +373,7 @@ impl Beta for i32 {
       }
       `,
       { "a.rho": greetA, "b.rho": greetB },
-      ["E0230", "method 'greet' is already defined on 'i32'", "impl methods are not overloadable"],
+      ["E0231", "method 'greet' is already defined on 'i32'", "impl methods are not overloadable"],
     );
   });
 
@@ -393,7 +393,7 @@ impl Beta for i32 {
         "has no method 'substring'",
         "'util.substring' is a free function of an imported unit",
         "call it qualified with the receiver first: 'util.substring(n, ...)'",
-        "E0230",
+        "E0231",
       ],
     );
   });
@@ -650,8 +650,8 @@ describe("method sugar on a generic call's result", () => {
 
   it("a dirty closure argument keeps the hint and fires its own error once", () => {
     // The closure's check refused (capturing `self` inside a mut method,
-    // E0216) but the receiver's type is still Array[string]: the replay is
-    // refused, so the E0216 fires once and the E0230 keeps the qualified
+    // E0217) but the receiver's type is still Array[string]: the replay is
+    // refused, so the E0217 fires once and the E0231 keeps the qualified
     // hint — one diagnostic per root cause on each carrier.
     const project = compileProject(
       `
@@ -673,13 +673,13 @@ describe("method sugar on a generic call's result", () => {
     );
     assert.equal(project.result.ok, false, "the self capture must refuse");
     const selfCapture = project.result.diagnostics.filter(
-      (d) => d.severity === "error" && d.code === "E0216" && d.message.includes("cannot capture 'self'"),
+      (d) => d.severity === "error" && d.code === "E0217" && d.message.includes("cannot capture 'self'"),
     );
-    assert.equal(selfCapture.length, 1, `E0216 fires once, got ${JSON.stringify(selfCapture)}`);
+    assert.equal(selfCapture.length, 1, `E0217 fires once, got ${JSON.stringify(selfCapture)}`);
     const hints = project.result.diagnostics.filter(
       (d) => d.severity === "error" && d.message.includes("'text.join' is a free function"),
     );
-    assert.equal(hints.length, 1, `the E0230 hint keeps the qualified spelling, got ${JSON.stringify(hints)}`);
+    assert.equal(hints.length, 1, `the E0231 hint keeps the qualified spelling, got ${JSON.stringify(hints)}`);
   });
 
   it("two units fitting the generic result are an ambiguity naming both", () => {
@@ -700,7 +700,7 @@ describe("method sugar on a generic call's result", () => {
           return parts.get(0);
         }`,
       },
-      ["ambiguous between", "'text.join(Array[string], string) -> string'", "'dup.join(Array[string], string) -> string'", "E0224"],
+      ["ambiguous between", "'text.join(Array[string], string) -> string'", "'dup.join(Array[string], string) -> string'", "E0225"],
     );
   });
 
@@ -747,7 +747,7 @@ describe("method sugar when the receiver call's closure carries only a warning",
    * naming lint keys its parameter sites; the unreachable-arm lint keys its
    * arms the same way), so a body whose only mark is a style lint
    * replays silently. Counting warnings here refused well-typed programs —
-   * `iter.map(xs, fn(snake_x) => snake_x * 2).sum()` failed with E0230
+   * `iter.map(xs, fn(snake_x) => snake_x * 2).sum()` failed with E0231
    * while `iter.sum(iter.map(xs, fn(snake_x) => snake_x * 2))` compiled.
    */
 
@@ -769,8 +769,8 @@ describe("method sugar when the receiver call's closure carries only a warning",
       { "std/iter.rho": STD_ITER },
     );
     assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
-    const warnings = result.diagnostics.filter((d) => d.code === "W0201");
-    assert.equal(warnings.length, 1, `exactly one W0201, got ${JSON.stringify(warnings)}`);
+    const warnings = result.diagnostics.filter((d) => d.code === "W0002");
+    assert.equal(warnings.length, 1, `exactly one W0002, got ${JSON.stringify(warnings)}`);
     assert.equal(result.diagnostics.filter((d) => d.severity === "error").length, 0);
     const { value, live } = await runProject(
       `
@@ -834,7 +834,7 @@ describe("method sugar when the receiver call's closure carries only a warning",
     assert.equal(result.diagnostics.filter((d) => d.severity === "error").length, 0);
   });
 
-  it("a genuinely mismatched receiver keeps the E0230 hint (the banked repro's spelling)", () => {
+  it("a genuinely mismatched receiver keeps the E0231 hint (the banked repro's spelling)", () => {
     // `iter.map` over i32 yields Array[i32]; text.join's first parameter is
     // Array[string], so nothing takes the receiver — the no-method error and
     // its qualified-call hint are the designed carriers, warning or not.
@@ -854,7 +854,7 @@ describe("method sugar when the receiver call's closure carries only a warning",
   });
 
   it("a closure whose check adds an ERROR still refuses the replay (its error fires once)", () => {
-    // The E0207 mismatch inside the closure makes the replay unsafe: the
+    // The E0208 mismatch inside the closure makes the replay unsafe: the
     // closure's error must fire exactly once and the sugar keeps its hint.
     const result = diagnosticsOf(
       `
@@ -872,10 +872,10 @@ describe("method sugar when the receiver call's closure carries only a warning",
     const mismatches = result.diagnostics.filter(
       (d) => d.severity === "error" && d.message.includes("expected 'string', found 'i32'"),
     );
-    assert.equal(mismatches.length, 1, `exactly one E0207, got ${JSON.stringify(mismatches)}`);
+    assert.equal(mismatches.length, 1, `exactly one E0208, got ${JSON.stringify(mismatches)}`);
     const hints = result.diagnostics.filter(
       (d) => d.severity === "error" && d.message.includes("'text.join' is a free function"),
     );
-    assert.equal(hints.length, 1, `the E0230 hint survives, got ${JSON.stringify(hints)}`);
+    assert.equal(hints.length, 1, `the E0231 hint survives, got ${JSON.stringify(hints)}`);
   });
 });

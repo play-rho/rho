@@ -863,7 +863,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     dialect: "any",
     // The balance verifier — the internal-bug tripwire: every level runs it
     // over whatever shape its passes left, and its failure branch maps to
-    // the E0900 diagnostics. A failed verdict stops the pipeline (the
+    // the E9000 diagnostics. A failed verdict stops the pipeline (the
     // manager's law): nothing downstream may run on unbalanced IR.
     mutating: false,
     run: (ctx) => {
@@ -877,7 +877,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // The unwind build's landing pads: composed after the balance verifier
     // (the pad's drop walk is the recorded frames' walk; the pad's defer
     // bodies were rc-inserted as a second body) and verified — the
-    // composition's own law, E0901. An abort build never reaches this: no
+    // composition's own law, E9001. An abort build never reaches this: no
     // function carries pad facts.
     included: (config) => config.panic === "unwind",
     run: (ctx) => {

@@ -130,7 +130,7 @@ export function exprDiverges(expr: Expr): boolean {
  * string literal with no interpolations. (An interpolation always carries at
  * least one embedded expression by construction, so an InterpStringExpr never
  * counts — it takes the template path the assertion-builtin cases of
- * tryCheckBuiltinFn record; any other expression is the E0207 refusal.)
+ * tryCheckBuiltinFn record; any other expression is the E0208 refusal.)
  */
 export function staticStringLiteral(expr: Expr): string | undefined {
   return expr.kind === "StringLitExpr" ? expr.value : undefined;
@@ -151,7 +151,7 @@ export function containsReturn(block: BlockExpr): boolean {
   // that ends a `while true`'s body, the same if that ends a nested for's
   // body — never reach the statement scan (a block's trailing `if` is its
   // tail, not an ExprStmt), so the must-return gate read such a body as
-  // return-free and refused E0207 while the hand-while twin, whose return
+  // return-free and refused E0208 while the hand-while twin, whose return
   // sat mid-body beside a following statement, compiled.
   return block.tail !== undefined && exprContainsReturn(block.tail);
 }

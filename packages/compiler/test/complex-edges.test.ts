@@ -12,7 +12,7 @@ import { diskModuleResolver } from "./disk-module-resolver.js";
  * impl, and the reversed spelling `2.0 * z` is a compile refusal naming
  * both operand types — for both complex rows, `*` and `/` alike. The
  * positive twins compile (the language suites run their answers), the
- * reversed spellings refuse byte-exact with E0207.
+ * reversed spellings refuse byte-exact with E0208.
  */
 
 const STD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../packages/std/src");
@@ -81,7 +81,7 @@ describe("the complex rows' operator left-operand rule", () => {
         "  return 0;",
       ]),
       "operator '*' requires numeric operands, found 'f64' and 'complex.Complex128'",
-      "E0207",
+      "E0208",
     );
   });
 
@@ -94,7 +94,7 @@ describe("the complex rows' operator left-operand rule", () => {
         "  return 0;",
       ]),
       "operator '/' requires numeric operands, found 'f64' and 'complex.Complex128'",
-      "E0207",
+      "E0208",
     );
   });
 
@@ -107,7 +107,7 @@ describe("the complex rows' operator left-operand rule", () => {
         "  return 0;",
       ]),
       "operator '*' requires numeric operands, found 'f32' and 'complex.Complex64'",
-      "E0207",
+      "E0208",
     );
   });
 
@@ -120,7 +120,7 @@ describe("the complex rows' operator left-operand rule", () => {
         "  return 0;",
       ]),
       "operator '/' requires numeric operands, found 'f32' and 'complex.Complex64'",
-      "E0207",
+      "E0208",
     );
   });
 });

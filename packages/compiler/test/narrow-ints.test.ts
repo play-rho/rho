@@ -54,7 +54,7 @@ async function runStr(source: string): Promise<string> {
   return out;
 }
 
-const rejects = (source: string, needle: string, code = "E0207"): void => {
+const rejects = (source: string, needle: string, code = "E0208"): void => {
   const result = compile(source);
   assert.equal(result.ok, false, `expected rejection, compiled fine:\n${source}`);
   const all = result.diagnostics.map((d) => `${d.code}: ${d.message}`).join(" | ");

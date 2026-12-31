@@ -157,7 +157,7 @@ describe("the types section's float literal fit law", () => {
 
   it("the section states the fit law beside the float literals' bullet", () => {
     assert.ok(
-      states(types, "a literal that rounds to infinity, or a non-zero literal that rounds to zero, is a compile error (E0208)"),
+      states(types, "a literal that rounds to infinity, or a non-zero literal that rounds to zero, is a compile error (E0209)"),
       "the float literals' bullet must state the fit law with its code",
     );
   });
@@ -167,8 +167,8 @@ describe("the types section's float literal fit law", () => {
       const result = compile(program("f64", literal), { path: `preambles-fit${literal}.rho` });
       assert.equal(result.ok, ok, `the f64 literal ${literal} must ${ok ? "compile" : "refuse"}`);
       if (!result.ok) {
-        const diag = result.diagnostics.find((d) => d.code === "E0208");
-        assert.ok(diag, `the ${literal} refusal is E0208`);
+        const diag = result.diagnostics.find((d) => d.code === "E0209");
+        assert.ok(diag, `the ${literal} refusal is E0209`);
         assert.match(diag.message, /nearest representable neighbors/, "the refusal names the two neighbors");
       }
     }
@@ -179,7 +179,7 @@ describe("the types section's float literal fit law", () => {
     // neighbors, not the f64 ones — the precision law the bullet states.
     const result = compile(program("f32", "1e999"), { path: "preambles-fit-f32.rho" });
     assert.ok(!result.ok, "the f32 literal 1e999 refuses");
-    const diag = result.diagnostics.find((d) => d.code === "E0208");
+    const diag = result.diagnostics.find((d) => d.code === "E0209");
     assert.ok(diag && diag.message.includes("in f32"), "the refusal names f32's precision");
     const okFit = compile(program("f32", "1e38"), { path: "preambles-fit-f32-ok.rho" });
     assert.ok(okFit.ok, "1e38 fits f32 (it overflows nothing at f32's precision)");

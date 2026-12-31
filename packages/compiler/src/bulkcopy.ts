@@ -308,7 +308,7 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
    * source, own destination — the law the inliner's binding and every
    * parameter copy follow), so the stored row is the live owner and the
    * moved-from source is dead to every reader after it — the fused call
-   * naming the source would read a consumed slot (E0900, use after move).
+   * naming the source would read a consumed slot (E9000, use after move).
    * The chain's root — a local whose producer is missing or not a chase
    * edge — must be fixed for the whole loop: never written inside the
    * loop's body or condition and, when a single producer exists, that

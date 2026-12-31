@@ -102,7 +102,7 @@ fn main() -> i32 {
 }
 `);
     assert.equal(clone.ok, false);
-    assert.equal(clone.code, "E0304", "the clone refusal carries the capability code");
+    assert.equal(clone.code, "E0322", "the clone refusal carries the capability code");
     assert.match(clone.message, /a dynamic is a capability/);
 
     const prop = compileOr(`extern "host" fn load() -> dynamic;
@@ -136,7 +136,7 @@ fn main() -> i32 {
 }
 `);
     assert.equal(bad.ok, false);
-    assert.equal(bad.code, "E0237", "a non-crossing value refuses with the boundary voice");
+    assert.equal(bad.code, "E0301", "a non-crossing value refuses with the boundary voice");
     assert.match(bad.message, /the bridge serves the boundary set only/);
   });
 
@@ -266,7 +266,7 @@ fn main() -> i32 {
 }
 `);
     assert.equal(fallible.ok, false);
-    assert.equal(fallible.code, "E0237");
+    assert.equal(fallible.code, "E0301");
     assert.match(fallible.message, /converts a boundary leaf only/, "the fallible cast to a non-leaf names the leaf set");
 
     const infallible = compileOr(`extern "host" fn load() -> dynamic;
@@ -276,7 +276,7 @@ fn main() -> i32 {
 }
 `);
     assert.equal(infallible.ok, false);
-    assert.equal(infallible.code, "E0237");
+    assert.equal(infallible.code, "E0301");
     assert.match(infallible.message, /spell 'as\?' to a boundary leaf/, "the infallible cast names the as? cure");
   });
 
@@ -310,7 +310,7 @@ pub fn probe() -> i32 {
 fn main() -> i32 { return probe(); }
 `);
     assert.equal(c.ok, false, "Option[dynamic] refuses: the walk trio reads composites by shape records, and the dynamic is a table row");
-    assert.equal(c.code, "E0241", "the member law's code");
+    assert.equal(c.code, "E0305", "the member law's code");
     assert.match(c.message, /signature's own position only/, "the clause names the working spelling");
   });
 

@@ -4,8 +4,8 @@
  * wasm entry per REACHABLE extern declaration and nothing for an uncalled
  * one, so the host supplies `imports` under the same (module, field) names
  * and a module whose only extern is dead still loads with an empty import
- * object. Scalar-only signatures mirror the export surface (E0236) with
- * their own rejection diagnostics (E0237).
+ * object. Scalar-only signatures mirror the export surface (E0300) with
+ * their own rejection diagnostics (E0301).
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -219,7 +219,7 @@ describe("extern: formatting", () => {
   });
 });
 
-describe("extern: checking (E0237)", () => {
+describe("extern: checking (E0301)", () => {
   it("accepts exactly the boundary set: rich kinds, char, typed arrays and pub composites", () => {
     const result = check(
       [
@@ -249,13 +249,13 @@ describe("extern: checking (E0237)", () => {
     expectDiagnostic(
       "pub enum E { A(string) }\nextern \"env\" fn g(xs: Array[E]);",
       "extern 'g' takes a 'Array[E]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option and Map/Set so far",
-      "E0237",
+      "E0301",
       "xs",
     );
     expectDiagnostic(
       "trait T {}\nextern \"env\" fn d(obj: dyn T);",
       "extern 'd' takes a 'dyn T' parameter ('obj') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option and Map/Set so far",
-      "E0237",
+      "E0301",
       "obj",
     );
     // A closure / fn-typed parameter never reaches the checker: the grammar
@@ -272,7 +272,7 @@ describe("extern: checking (E0237)", () => {
     expectDiagnostic(
       "struct P { x: i32 }\nextern \"env\" fn p(val: P);",
       "extern 'p' takes a 'P' parameter whose boundary closure reaches 'P', which is not pub — every type an extern's signature crosses the host ABI with is named and shaped there, so it must be pub (the path P): make 'P' pub",
-      "E0240",
+      "E0304",
       "val",
     );
   });
@@ -282,7 +282,7 @@ describe("extern: checking (E0237)", () => {
     expectDiagnostic(
       src,
       "extern 'r' takes a 'Result[i32, E]' parameter ('v') — a Result has no receiving mapping on the extern side: the error-throwing mapping only answers a module export's own result, so the host cannot read an Err arm here; pass the Ok type directly, or carry the arms in a plain struct",
-      "E0237",
+      "E0301",
       "v",
       src.indexOf("(v:"),
     );
@@ -293,23 +293,23 @@ describe("extern: checking (E0237)", () => {
     expectDiagnostic(
       structRet,
       "extern 'p' returns 'P' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only, and Array over a '#[repr(packed)]' struct crosses OUT of a module only — this side has no builder door for the packed-element array shape)",
-      "E0237",
+      "E0301",
       "P",
       structRet.indexOf("-> "),
     );
     expectDiagnostic(
       // A heap payload keeps E boxed so the plain boundary-set refusal
       // carries the pin; the inline-enum spelling (payload-less E) refuses
-      // first with the E0222 boundary wording.
+      // first with the E0223 boundary wording.
       "enum E { Bad(string) }\nextern \"env\" fn r() -> Result[i32, E];",
       "extern 'r' returns 'Result[i32, E]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only, and Array over a '#[repr(packed)]' struct crosses OUT of a module only — this side has no builder door for the packed-element array shape)",
-      "E0237",
+      "E0301",
       "Result[i32, E]",
     );
     expectDiagnostic(
       'extern "env" fn m() -> Map[string, i32];',
       "extern 'm' returns 'Map[string, i32]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only, and Array over a '#[repr(packed)]' struct crosses OUT of a module only — this side has no builder door for the packed-element array shape)",
-      "E0237",
+      "E0301",
       "Map[string, i32]",
     );
   });
@@ -318,7 +318,7 @@ describe("extern: checking (E0237)", () => {
     expectDiagnostic(
       "extern \"env\" fn pick[T](x: T) -> T;",
       "extern 'pick' must not take type parameters — a generic extern has no host function to monomorphize to",
-      "E0237",
+      "E0301",
       "pick",
     );
   });
@@ -328,7 +328,7 @@ describe("extern: checking (E0237)", () => {
     expectDiagnostic(
       externExtern,
       "function 'probe' is already defined",
-      "E0207",
+      "E0208",
       "probe",
       externExtern.indexOf("probe") + 1,
     );
@@ -336,7 +336,7 @@ describe("extern: checking (E0237)", () => {
     expectDiagnostic(
       fnExtern,
       "extern 'probe' cannot join an overload set: an extern imports a single fixed host function, so same-named functions cannot overload it",
-      "E0224",
+      "E0225",
       "probe",
       fnExtern.indexOf("probe") + 1,
     );
@@ -353,25 +353,25 @@ describe("extern: checking (E0237)", () => {
     expectDiagnostic(
       'extern "env" fn main();',
       "extern 'main' collides with a name the module itself defines (main, _start, __rho_live_objects, __rho_trap_leaked, the __rho_stats_* getters); pick another",
-      "E0237",
+      "E0301",
       "main",
     );
     expectDiagnostic(
       'extern "env" fn _start();',
       "extern '_start' collides with a name the module itself defines (main, _start, __rho_live_objects, __rho_trap_leaked, the __rho_stats_* getters); pick another",
-      "E0237",
+      "E0301",
       "_start",
     );
     expectDiagnostic(
       'extern "env" fn __rho_live_objects();',
       "extern '__rho_live_objects' collides with a name the module itself defines (main, _start, __rho_live_objects, __rho_trap_leaked, the __rho_stats_* getters); pick another",
-      "E0237",
+      "E0301",
       "__rho_live_objects",
     );
     expectDiagnostic(
       'extern "env" fn rho_alloc();',
       "function name 'rho_alloc' is reserved",
-      "E0207",
+      "E0208",
       "rho_alloc",
     );
   });
@@ -421,38 +421,38 @@ describe("extern: the throws mark (the boundary catch law)", () => {
     assert.ok(both.includes('extern "dom" throws optional fn f() -> i32;'), both);
   });
 
-  it("refuses the double wrap: a throws extern whose return is already a Result (E0245)", () => {
+  it("refuses the double wrap: a throws extern whose return is already a Result (E0309)", () => {
     expectDiagnostic(
       'extern "dom" throws fn parse(s: string) -> Result[i32, string];\nfn main() -> i32 { 0 }',
       "extern 'parse' already returns 'Result[i32, string]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result",
-      "E0245",
+      "E0309",
       "Result[i32, string]",
     );
   });
 
-  it("refuses the mark on an optional extern: no boundary exists to catch at (E0246)", () => {
+  it("refuses the mark on an optional extern: no boundary exists to catch at (E0310)", () => {
     expectDiagnostic(
       'extern "dom" optional throws fn parse(s: string) -> i32;\nfn main() -> i32 { 0 }',
       "extern 'parse' cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks",
-      "E0246",
+      "E0310",
       "parse",
     );
   });
 
-  it("refuses a unit-returning throws extern: the wrap has no Ok payload to spell (E0247)", () => {
+  it("refuses a unit-returning throws extern: the wrap has no Ok payload to spell (E0311)", () => {
     expectDiagnostic(
       'extern "dom" throws fn ping();\nfn main() -> i32 { 0 }',
       "extern 'ping' returns unit — the 'throws' mark wraps the return into Result[T, JsError], and a unit Ok arm has no boundary spelling; declare a value return (-> bool, answering true) or drop the mark",
-      "E0247",
+      "E0311",
       "ping",
     );
   });
 
-  it("keeps the declared return's own boundary law: a non-flat T still refuses (E0237)", () => {
+  it("keeps the declared return's own boundary law: a non-flat T still refuses (E0301)", () => {
     expectDiagnostic(
       'pub enum E { A(string) }\nextern "dom" throws fn f(xs: Array[E]) -> i32;\nfn main() -> i32 { 0 }',
       "extern 'f' takes a 'Array[E]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option and Map/Set so far",
-      "E0237",
+      "E0301",
       "xs",
     );
   });
@@ -1404,20 +1404,20 @@ describe("extern: optional externs", () => {
     expectDiagnostic(
       'extern "env" fn f(x: i32);\nfn main() { externBound("env", "f"); }',
       "externBound answers whether an OPTIONAL extern is bound, and this module declares none — mark a declaration `optional` (`extern \"env\" optional fn …;`) before probing it",
-      "E0207",
+      "E0208",
       'externBound("env", "f")',
     );
     expectDiagnostic(
       'extern "env" optional fn f(x: i32);\nfn main() { externBound("env"); }',
       "externBound expects 2 arguments, found 1",
-      "E0224",
+      "E0225",
       'externBound("env")',
     );
     const probeSrc = 'extern "env" optional fn f(x: i32);\nfn main() { externBound("env", 3); }';
     expectDiagnostic(
       probeSrc,
       "externBound name: expected 'string', found 'i32'",
-      "E0207",
+      "E0208",
       "3",
       probeSrc.indexOf('externBound("env", 3)'),
     );
@@ -1627,7 +1627,7 @@ describe("extern: composite and typed-array parameters", () => {
   });
 });
 
-describe("extern: the invoke-set law (E0249)", () => {
+describe("extern: the invoke-set law (E0313)", () => {
   // The registry row carries the code's cause and fix; these legs hold the
   // row's own arms to the checker — a callback member outside the invoke
   // set refuses at the declaration with the member named, and the over-area
@@ -1647,7 +1647,7 @@ describe("extern: the invoke-set law (E0249)", () => {
       ].join("\n"),
     );
     assert.ok(
-      param.some((e) => e.code === "E0249" && e.message.includes("parameter is a 'Point'")),
+      param.some((e) => e.code === "E0313" && e.message.includes("parameter is a 'Point'")),
       JSON.stringify(param),
     );
     const result = errorsOf(
@@ -1658,7 +1658,7 @@ describe("extern: the invoke-set law (E0249)", () => {
       ].join("\n"),
     );
     assert.ok(
-      result.some((e) => e.code === "E0249" && e.message.includes("result is a 'Point'")),
+      result.some((e) => e.code === "E0313" && e.message.includes("result is a 'Point'")),
       JSON.stringify(result),
     );
   });
@@ -1668,13 +1668,13 @@ describe("extern: the invoke-set law (E0249)", () => {
       ['extern "env" fn fire(cb: (Array[i32]) -> i32);\nfn main() -> i32 { 0 }'].join("\n"),
     );
     assert.ok(
-      typed.some((e) => e.code === "E0249" && e.message.includes("parameter is a 'Array[i32]'")),
+      typed.some((e) => e.code === "E0313" && e.message.includes("parameter is a 'Array[i32]'")),
       JSON.stringify(typed),
     );
     const nested = errorsOf(
       ['extern "env" fn fire(cb: ((i32) -> i32) -> i32);\nfn main() -> i32 { 0 }'].join("\n"),
     );
-    assert.ok(nested.some((e) => e.code === "E0249"), JSON.stringify(nested));
+    assert.ok(nested.some((e) => e.code === "E0313"), JSON.stringify(nested));
   });
 
   it("a callback whose packed arguments pass the invoke area refuses with both byte counts", () => {
@@ -1687,7 +1687,7 @@ describe("extern: the invoke-set law (E0249)", () => {
       [`extern "env" fn fire(cb: (${params}) -> i32);`, "fn main() -> i32 { 0 }"].join("\n"),
     );
     assert.ok(
-      over.some((e) => e.code === "E0249" && e.message.includes("524 bytes") && e.message.includes("512")),
+      over.some((e) => e.code === "E0313" && e.message.includes("524 bytes") && e.message.includes("512")),
       JSON.stringify(over),
     );
   });
@@ -1715,9 +1715,9 @@ describe("extern: the invoke-set law (E0249)", () => {
   });
 });
 
-describe("extern: the extern-class member law (E0251)", () => {
+describe("extern: the extern-class member law (E0315)", () => {
   // The member law's arms beside the census's one repro (the duplicate
-  // getter): each shape the row's summary names refuses with E0251 and the
+  // getter): each shape the row's summary names refuses with E0315 and the
   // arm's own cure spelled, and the accessor pair — the one legal same-name
   // pair — compiles with both doors in the import table.
   const errorsOf = (source: string): { code: string; message: string }[] =>
@@ -1730,14 +1730,14 @@ describe("extern: the extern-class member law (E0251)", () => {
       ['extern "dom" class El {\n  get tag;\n}\nfn main() -> i32 { 0 }'].join("\n"),
     );
     assert.ok(
-      getter.some((e) => e.code === "E0251" && e.message.includes("declares no result type")),
+      getter.some((e) => e.code === "E0315" && e.message.includes("declares no result type")),
       JSON.stringify(getter),
     );
     const receiver = errorsOf(
       ['extern "dom" class El {\n  fn tag() -> string;\n}\nfn main() -> i32 { 0 }'].join("\n"),
     );
     assert.ok(
-      receiver.some((e) => e.code === "E0251" && e.message.includes("takes no receiver")),
+      receiver.some((e) => e.code === "E0315" && e.message.includes("takes no receiver")),
       JSON.stringify(receiver),
     );
   });
@@ -1747,21 +1747,21 @@ describe("extern: the extern-class member law (E0251)", () => {
       ['extern "dom" class El {\n  fn tag(self, other: El, self: i32) -> string;\n}\nfn main() -> i32 { 0 }'].join("\n"),
     );
     assert.ok(
-      selfTwice.some((e) => e.code === "E0251" && e.message.includes("'self' twice")),
+      selfTwice.some((e) => e.code === "E0315" && e.message.includes("'self' twice")),
       JSON.stringify(selfTwice),
     );
     const staticSelf = errorsOf(
       ['extern "dom" class El {\n  static fn make(self) -> El;\n}\nfn main() -> i32 { 0 }'].join("\n"),
     );
     assert.ok(
-      staticSelf.some((e) => e.code === "E0251" && e.message.includes("takes no receiver")),
+      staticSelf.some((e) => e.code === "E0315" && e.message.includes("takes no receiver")),
       JSON.stringify(staticSelf),
     );
     const ctorSelf = errorsOf(
       ['extern "dom" class El {\n  new(self);\n}\nfn main() -> i32 { 0 }'].join("\n"),
     );
     assert.ok(
-      ctorSelf.some((e) => e.code === "E0251" && e.message.includes("takes no receiver")),
+      ctorSelf.some((e) => e.code === "E0315" && e.message.includes("takes no receiver")),
       JSON.stringify(ctorSelf),
     );
   });
@@ -1777,7 +1777,7 @@ describe("extern: the extern-class member law (E0251)", () => {
       ].join("\n"),
     );
     assert.ok(
-      across.some((e) => e.code === "E0251" && e.message.includes("across kinds")),
+      across.some((e) => e.code === "E0315" && e.message.includes("across kinds")),
       JSON.stringify(across),
     );
     // The legal pair: a getter and a setter share the name by law (the
@@ -1819,21 +1819,21 @@ describe("extern: the extern-class member resolution matrix", () => {
       ['extern "dom" class El {', "  get x() -> i32;", "}", "fn main() -> i32 { let e = El.new(); 0 }"].join("\n"),
     );
     assert.deepEqual(noCtor[0], {
-      code: "E0230",
+      code: "E0231",
       message: "class 'El' declares no constructor — its companion surface is: (none)",
     });
     const noStatic = errorsOf(
       ['extern "dom" class El {', "  new();", "  fn ping(self) -> i32;", "}", "fn main() -> i32 { let e = El.make(); 0 }"].join("\n"),
     );
     assert.deepEqual(noStatic[0], {
-      code: "E0230",
+      code: "E0231",
       message: "class 'El' has no static 'make' — its companion surface is: new(0 args)",
     });
     const ctorArity = errorsOf(
       ['extern "dom" class El {', "  new();", "  new(a: i32);", "}", "fn main() -> i32 { let e = El.new(1, 2); 0 }"].join("\n"),
     );
     assert.deepEqual(ctorArity[0], {
-      code: "E0230",
+      code: "E0231",
       message: "class 'El' member 'new' takes 0, 1 argument(s), found 2 — overloads resolve by arity",
     });
     const staticArity = errorsOf(
@@ -1847,18 +1847,18 @@ describe("extern: the extern-class member resolution matrix", () => {
       ].join("\n"),
     );
     assert.deepEqual(staticArity[0], {
-      code: "E0230",
+      code: "E0231",
       message: "class 'El' member 'make' takes 0, 1 argument(s), found 2 — overloads resolve by arity",
     });
     const ctorArg = errorsOf(
       ['extern "dom" class El {', "  new(label: string);", "}", "fn main() -> i32 { let e = El.new(5); 0 }"].join("\n"),
     );
-    assert.equal(ctorArg[0]?.code, "E0207");
+    assert.equal(ctorArg[0]?.code, "E0208");
     assert.match(ctorArg[0]!.message, /argument 1 of 'El\.new': expected 'string', found 'i32'/);
     const staticArg = errorsOf(
       ['extern "dom" class El {', "  new();", "  static fn make(n: i32) -> El;", "}", 'fn main() -> i32 { let e = El.make("x"); 0 }'].join("\n"),
     );
-    assert.equal(staticArg[0]?.code, "E0207");
+    assert.equal(staticArg[0]?.code, "E0208");
     assert.match(staticArg[0]!.message, /argument 1 of 'El\.make': expected 'i32', found 'string'/);
   });
 
@@ -1867,7 +1867,7 @@ describe("extern: the extern-class member resolution matrix", () => {
       ['extern "dom" class El {', "  new();", "  get label() -> string;", "}", "fn main() -> i32 { let e = El.new(); let s = e.label(); 0 }"].join("\n"),
     );
     assert.deepEqual(getterCall[0], {
-      code: "E0230",
+      code: "E0231",
       message: "'El.label' is a getter — read it as a property ('el.label'), not a call",
     });
     const noMethod = errorsOf(
@@ -1882,14 +1882,14 @@ describe("extern: the extern-class member resolution matrix", () => {
       ].join("\n"),
     );
     assert.deepEqual(noMethod[0], {
-      code: "E0230",
+      code: "E0231",
       message: "type 'El' has no method 'nope' — the declared surface is: ping(0), label (get), label (set)",
     });
     const noMethodNone = errorsOf(
       ['extern "dom" class El {', "  new();", "}", "fn main() -> i32 { let e = El.new(); e.nope() }"].join("\n"),
     );
     assert.deepEqual(noMethodNone[0], {
-      code: "E0230",
+      code: "E0231",
       message: "type 'El' has no method 'nope' — the declared surface is: (none)",
     });
     const methodArity = errorsOf(
@@ -1903,19 +1903,19 @@ describe("extern: the extern-class member resolution matrix", () => {
       ].join("\n"),
     );
     assert.deepEqual(methodArity[0], {
-      code: "E0230",
+      code: "E0231",
       message: "class 'El' method 'put' takes 1, 2 argument(s) beside the receiver, found 3 — overloads resolve by arity",
     });
     const methodArg = errorsOf(
       ['extern "dom" class El {', "  new();", "  fn put(self, s: string) -> i32;", "}", "fn main() -> i32 { let e = El.new(); e.put(5) }"].join("\n"),
     );
-    assert.equal(methodArg[0]?.code, "E0207");
+    assert.equal(methodArg[0]?.code, "E0208");
     assert.match(methodArg[0]!.message, /argument 1 of 'El\.put': expected 'string', found 'i32'/);
     const methodValue = errorsOf(
       ['extern "dom" class El {', "  new();", "  fn ping(self) -> i32;", "}", "fn main() -> i32 { let e = El.new(); let f = e.ping; 0 }"].join("\n"),
     );
     assert.deepEqual(methodValue[0], {
-      code: "E0230",
+      code: "E0231",
       message: "method values are not supported for extern class members: 'ping' must be called, not referenced",
     });
   });
@@ -1933,35 +1933,35 @@ describe("extern: the extern-class member resolution matrix", () => {
       ].join("\n"),
     );
     assert.deepEqual(noProp[0], {
-      code: "E0207",
+      code: "E0208",
       message: "type 'El' has no property 'nope' — the declared surface is: ping(0), label (get), label (set)",
     });
     const noPropNone = errorsOf(
       ['extern "dom" class El {', "  new();", "}", "fn main() -> i32 { let e = El.new(); let x = e.nope; 0 }"].join("\n"),
     );
     assert.deepEqual(noPropNone[0], {
-      code: "E0207",
+      code: "E0208",
       message: "type 'El' has no property 'nope' — the declared surface is: (none)",
     });
     const readOnly = errorsOf(
       ['extern "dom" class El {', "  new();", "  get label() -> string;", "}", 'fn main() -> i32 { let mut e = El.new(); e.label = "x"; 0 }'].join("\n"),
     );
     assert.deepEqual(readOnly[0], {
-      code: "E0251",
+      code: "E0315",
       message: "'El.label' declares no setter — the property is read-only (the getter 'El__get_label' answers reads only)",
     });
     const noPropWrite = errorsOf(
       ['extern "dom" class El {', "  new();", "  get label() -> string;", "  set label(v: string);", "}", 'fn main() -> i32 { let mut e = El.new(); e.nope = "x"; 0 }'].join("\n"),
     );
     assert.deepEqual(noPropWrite[0], {
-      code: "E0207",
+      code: "E0208",
       message: "type 'El' has no property 'nope' to write — the declared surface is: label (get), label (set)",
     });
     const noPropWriteNone = errorsOf(
       ['extern "dom" class El {', "  new();", "}", 'fn main() -> i32 { let mut e = El.new(); e.nope = "x"; 0 }'].join("\n"),
     );
     assert.deepEqual(noPropWriteNone[0], {
-      code: "E0207",
+      code: "E0208",
       message: "type 'El' has no property 'nope' to write — the declared surface is: (none)",
     });
     const compoundProp = errorsOf(
@@ -1975,20 +1975,20 @@ describe("extern: the extern-class member resolution matrix", () => {
       ].join("\n"),
     );
     assert.deepEqual(compoundProp[0], {
-      code: "E0251",
+      code: "E0315",
       message: "cannot '+=' a property of 'El': the setter door writes whole values — read the property into a local first, then write it back",
     });
     const compoundUnknown = errorsOf(
       ['extern "dom" class El {', "  new();", "}", "fn main() -> i32 { let mut e = El.new(); e.x += 1; 0 }"].join("\n"),
     );
     assert.deepEqual(compoundUnknown[0], {
-      code: "E0207",
+      code: "E0208",
       message: "type 'El' has no property 'x' to write — the declared surface is: (none)",
     });
     const setterType = errorsOf(
       ['extern "dom" class El {', "  new();", "  set n(v: i32);", "}", 'fn main() -> i32 { let mut e = El.new(); e.n = "x"; 0 }'].join("\n"),
     );
-    assert.equal(setterType[0]?.code, "E0207");
+    assert.equal(setterType[0]?.code, "E0208");
     assert.match(setterType[0]!.message, /assigning to property 'El\.n': expected 'i32', found 'string'/);
     const cloneHandle = errorsOf(
       [
@@ -2000,9 +2000,9 @@ describe("extern: the extern-class member resolution matrix", () => {
       ].join("\n"),
     );
     assert.deepEqual(cloneHandle[0], {
-      code: "E0304",
+      code: "E0322",
       message:
-        "cannot clone a value of type 'El' — an extern handle is a capability (E0304): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members",
+        "cannot clone a value of type 'El' — an extern handle is a capability (E0322): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members",
     });
   });
 

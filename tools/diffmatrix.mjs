@@ -13,7 +13,7 @@
  *     pure, pass-free build),
  *   - the pairwise axes the law names: speed-vs-size (on each SIMD axis)
  *     and simd-on-vs-off (at each opt level; a program the off build
- *     lawfully refuses — the E0300 surface refusal — is a named,
+ *     lawfully refuses — the E0318 surface refusal — is a named,
  *     non-comparable config, never a silent green and never a failure),
  *
  * judging each comparison on exactly the observables oir-parity's
@@ -85,7 +85,7 @@ const ORACLE = "none|on";
 
 /** The compile options one axis spelling rides: the opt level, and the
  * baseline feature surface for the SIMD-off axis (the checker refuses
- * every SIMD call there with E0300 and the vectorizer stands down). */
+ * every SIMD call there with E0318 and the vectorizer stands down). */
 function axisOptions(config) {
   const [opt, simd] = config.split("|");
   return simd === "off" ? { opt, build: { features: [] } } : { opt };
@@ -110,7 +110,7 @@ function head(buf, at = 0) {
   return JSON.stringify(buf.toString("utf8", at, at + 100));
 }
 
-/** One diagnostic list's code sequence, for the E0300 refusal law. */
+/** One diagnostic list's code sequence, for the E0318 refusal law. */
 function refusalCodes(diagnostics) {
   return diagnostics.map((d) => `${d.code ?? d.severity}`).join(",");
 }
@@ -319,7 +319,7 @@ async function configFace(entry, config, wasmtimeBin) {
   if (!r.ok) {
     const codes = refusalCodes(r.diagnostics);
     return {
-      state: codes.includes("E0300") ? "simd-refused" : "compile-refused",
+      state: codes.includes("E0318") ? "simd-refused" : "compile-refused",
       codes,
       compileMs,
       detail: r.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("; ").slice(0, 300),
@@ -556,7 +556,7 @@ export async function matrixEntry(entry, wasmtimeBin) {
   }
   if (ranConfigs.length === 0) {
     // Every axis refused: a pure SIMD-surface program under the off
-    // builds, and the on axis... the on axis never refuses E0300, so this
+    // builds, and the on axis... the on axis never refuses E0318, so this
     // is unreachable unless the on-axis module could not run at all.
     return finish(entry, "compile-error", faces, comparisons, divergences, "no configuration produced a runnable module", oracleClass);
   }
@@ -633,7 +633,7 @@ export async function matrixEntry(entry, wasmtimeBin) {
   const bytesMoved = ranConfigs.filter((c) => faces[c].moduleSha !== oracle.moduleSha).length;
   return finish(entry, "identical", faces, comparisons, divergences,
     `${ranConfigs.length} configs ran, ${comparisons.filter((c) => c.verdict === "agree").length} comparisons agree` +
-      `${offRefused.length > 0 ? `, ${offRefused.length} off-axis configs lawfully refused (E0300)` : ""}` +
+      `${offRefused.length > 0 ? `, ${offRefused.length} off-axis configs lawfully refused (E0318)` : ""}` +
       `${bytesMoved > 0 ? `, ${bytesMoved} config(s) with different module bytes than the oracle (behavior identical)` : ""}` +
       `${censusNote.length > 0 ? `, CENSUS bails under ${censusNote.join("/")}` : ""}`,
     oracleClass);
@@ -803,7 +803,7 @@ function writeRecord(path, { loadStart, loadEnd, load, tally, kinds, verdicts, s
       comparisons_per_program: comparisonPairs().length,
       comparison_axes: ["vs-oracle (each config vs none|on)", "speed-vs-size (per simd axis)", "simd-on-vs-off (per opt level)", "engine (each config's node face vs wasmtime, where eligible)"],
       named_exclusions: [
-        "simd-refused: the off build's E0300 surface refusal — lawful, the pair is not comparable",
+        "simd-refused: the off build's E0318 surface refusal — lawful, the pair is not comparable",
         "status-refused: wasmtime's [0..126) exit-status window refusal — the documented boundary, named per config",
         "lib-unit / host-clock / oom-hook / extern: no main to run, or an import set the engines cannot share",
         "nondeterministic: the oracle configuration disagreed with itself across two in-process runs",
@@ -904,7 +904,7 @@ async function sweepMain(argv) {
   console.log(
       `diffmatrix: ${tally.programs} programs x ${tally.configsPerProgram} configs = ${tally.compiles} compiles — ` +
       `${tally.identical} identical, ${tally.diverged} diverged, ${tally.compileError} compile errors, ${tally.invalidWasm} invalid-wasm, ${tally.nondeterministic} nondeterministic, ` +
-      `${tally.simdRefusedOff} simd-refused configs (the off builds' lawful E0300), ${tally.libUnit} lib units, ${tally.hostClock} host-clock, ${tally.oomHook} oom-hook, ${tally.extern} extern, ${tally.excluded} other-excluded — ` +
+      `${tally.simdRefusedOff} simd-refused configs (the off builds' lawful E0318), ${tally.libUnit} lib units, ${tally.hostClock} host-clock, ${tally.oomHook} oom-hook, ${tally.extern} extern, ${tally.excluded} other-excluded — ` +
       `${tally.comparisonsAgree} comparisons agree, ${tally.comparisonsDiverge} diverge, ${tally.comparisonsNotComparable} not-comparable — ` +
       `${seconds}s${wasmtimeBin === undefined ? " (wasmtime absent — the reference-runtime leg did not run)" : ""}`,
   );

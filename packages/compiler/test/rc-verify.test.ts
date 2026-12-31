@@ -16,7 +16,7 @@ import type { RcVerifyResult } from "../src/index.js";
  * The RC balance verifier is the internal invariant check over the deterministic
  * RC pass: for a program that went through `insertRc` it must stay silent, and
  * when it does fire it must produce usable diagnostics — a function name, a
- * message, and an `E0900` diagnostic with a whole-module span through
+ * message, and an `E9000` diagnostic with a whole-module span through
  * `rcBalanceDiagnostics`. These tests exercise the failure side by feeding the
  * verifier IR that deliberately did not go through RC insertion (every heap
  * load is then missing its dup), so the contract is pinned without waiting for
@@ -53,16 +53,16 @@ describe("rc: balance verifier failure contract", () => {
     );
   });
 
-  it("rcBalanceDiagnostics maps verifier failures to E0900 errors at the function's span", () => {
+  it("rcBalanceDiagnostics maps verifier failures to E9000 errors at the function's span", () => {
     const res = check('fn main() -> i32 { let s = "x"; return s.len(); }');
     const ir = lowerModule(res);
     const verify = verifyRcBalance(ir);
     const mapped = rcBalanceDiagnostics(verify);
-    assert.equal(mapped.length, verify.diagnostics.length, "one E0900 per verifier diagnostic");
+    assert.equal(mapped.length, verify.diagnostics.length, "one E9000 per verifier diagnostic");
     for (let i = 0; i < mapped.length; i++) {
       const d = mapped[i]!;
       const v = verify.diagnostics[i]!;
-      assert.equal(d.code, "E0900");
+      assert.equal(d.code, "E9000");
       assert.equal(d.severity, "error");
       // The lowerer records each function's declaration span, so the mapped
       // diagnostic points at the offending function; the (0, 0) file-start
@@ -75,7 +75,7 @@ describe("rc: balance verifier failure contract", () => {
     }
   });
 
-  it("compile's tripwire branch returns ok:false with E0900 diagnostics merged in", () => {
+  it("compile's tripwire branch returns ok:false with E9000 diagnostics merged in", () => {
     // No rho source can drive `compile` into the tripwire: the deterministic
     // RC pass must balance, so the verifier firing means a compiler bug. The
     // failure shape is pinned through the test-only injection point, using a
@@ -101,9 +101,9 @@ describe("rc: balance verifier failure contract", () => {
     assert.ok(result.ir, "the IR is still returned for debugging");
 
     // The checker's own diagnostics (here: the warning) come first, then one
-    // E0900 per verifier diagnostic, with the documented message shape.
+    // E9000 per verifier diagnostic, with the documented message shape.
     assert.equal(result.diagnostics.length, checked.diagnostics.length + failing.diagnostics.length);
-    const e0900 = result.diagnostics.filter((d) => d.code === "E0900");
+    const e0900 = result.diagnostics.filter((d) => d.code === "E9000");
     assert.equal(e0900.length, failing.diagnostics.length);
     for (const d of e0900) {
       assert.equal(d.severity, "error");
@@ -113,9 +113,9 @@ describe("rc: balance verifier failure contract", () => {
       result.diagnostics
         .slice(0, checked.diagnostics.length)
         .every((d, i) => d === checked.diagnostics[i]),
-      "the checker's own diagnostics precede the E0900s, in order",
+      "the checker's own diagnostics precede the E9000s, in order",
     );
-    assert.equal(result.diagnostics[checked.diagnostics.length]!.code, "E0900");
+    assert.equal(result.diagnostics[checked.diagnostics.length]!.code, "E9000");
   });
 });
 

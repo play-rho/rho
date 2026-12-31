@@ -34,7 +34,7 @@ rho.
   (`core/builtins/mod.rho`) is synthetic — no host resolver can answer it —
   so the eager load cannot deduplicate against a project's own file.
 - Nothing dispatches into the module yet. Every function is generic and
-  none is pub (E0236 agrees: an export has no call site to specialize at),
+  none is pub (E0300 agrees: an export has no call site to specialize at),
   so no instance monomorphizes, the reachability walk tree-shakes the
   module whole, and a build's emitted bytes are unchanged. The std suite
   (`std/tests/*.rho`) stays the behavioral test set of the method surface

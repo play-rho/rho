@@ -290,14 +290,14 @@ process.exit(0);
       // used to die of (the `[T; N]` repeat twin's frame lowers 3 locals
       // per element, crossing the engines' 50,000-local function limit at
       // N = 16,666) — refuses at COMPILE time now under the named
-      // diagnostics (E0219 the fixed array's width law, E0400 the lowering's
+      // diagnostics (E0220 the fixed array's width law, E0400 the lowering's
       // function frame budget; the compiler suite pins both faces' exact
       // messages and spans in frame-budget.test.ts), so a source spelling no
       // longer reaches the gate this test pins. What still does: a heap
       // spelling whose EMITTED FUNCTION BYTES pass an engine wall the
       // compiler imposes no budget on — the function-size limit
       // (7,654,321 bytes), which answers a 140,000-element heap literal
-      // (width-independent locals, so E0219 and E0400 hold their silence
+      // (width-independent locals, so E0220 and E0400 hold their silence
       // exactly as the heap-literal law intends) with the same
       // CompileError class and the same CLI voice: exit 1, the engine's own
       // complaint named under the artifact's path — never the raw Node

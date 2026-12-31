@@ -1,6 +1,6 @@
 /**
- * The lint voice: the documentation-coverage lints (W0208 missing-doc,
- * W0209 missing-module-example) and the manual-index-loop lint (W0210),
+ * The lint voice: the documentation-coverage lints (W0010 missing-doc,
+ * W0011 missing-module-example) and the manual-index-loop lint (W0012),
  * with the mechanical edits `rho lint --fix` and the language server's
  * quick fixes apply.
  *
@@ -26,7 +26,7 @@
  * fix) — the formatter's never-lose-a-comment law, applied to mechanical
  * edits. A fix that cannot be proven semantics-preserving is refused the
  * same way: a lint without a safe mechanical fix reports but does not fix.
- * W0210 never carries one (see `matchIndexLoop`); its range-loop
+ * W0012 never carries one (see `matchIndexLoop`); its range-loop
  * conversion is the rule table's editor-only fix, offered under the
  * stricter `rangeLoopConversionEdits` proof and never applied in batch.
  *
@@ -80,10 +80,10 @@ export interface LintOptions {
   targets?: readonly string[];
   /**
    * The std profile's display-path roots — the units whose module-example
-   * law (W0209) this run judges. Set ONLY by the lint command's explicit
+   * law (W0011) this run judges. Set ONLY by the lint command's explicit
    * `--std-profile` flag (std's CI and release tooling passes it); no
    * directory or route name selects the profile by itself, and a compile
-   * without it never runs W0209. W0208 and the style lints stay general:
+   * without it never runs W0011. W0010 and the style lints stay general:
    * they follow the eye the caller asked for, profile or not.
    */
   stdProfile?: readonly string[];
@@ -92,13 +92,13 @@ export interface LintOptions {
 /** Which of the lint voices run over one module of a compile. */
 export interface LintVoice {
   /**
-   * The missing-doc lint (W0208, the pub item's `///` paragraph). General:
+   * The missing-doc lint (W0010, the pub item's `///` paragraph). General:
    * any module in the lint eye carries it, whatever its path or route.
    */
   doc: boolean;
-  /** The style lints (W0210) — strictly the lint voice, never a plain compile. */
+  /** The style lints (W0012) — strictly the lint voice, never a plain compile. */
   indexLoop: boolean;
-  /** The manual-unwrap-or style lint (W0211) — the same lint-only voice. */
+  /** The manual-unwrap-or style lint (W0013) — the same lint-only voice. */
   unwrapOr: boolean;
 }
 
@@ -106,7 +106,7 @@ export interface LintVoice {
  * The voices for one module of a compile, under `options`: exactly the eye
  * the caller asked for. No path, route or directory name turns a voice on
  * by itself — the std profile's module-example lint rides the explicit
- * profile roots (the W0209 input's `isProfiledUnit`), never the voice.
+ * profile roots (the W0011 input's `isProfiledUnit`), never the voice.
  */
 export function lintVoiceFor(
   options: LintOptions | undefined,
@@ -130,7 +130,7 @@ export interface LintModuleInput {
   module: Module;
   /** The composite offset of this file's first character (0 for the root). */
   base: number;
-  /** The module's display path (the W0209 message names its stem). */
+  /** The module's display path (the W0011 message names its stem). */
   path: string;
   /** True when the module sits under a std-profile root (see LintOptions.stdProfile). */
   isProfiledUnit: boolean;
@@ -138,14 +138,14 @@ export interface LintModuleInput {
    * True when the module is one of the profiled tree's own documented
    * units — a file directly inside a profile root (`<root>/<unit>.rho`).
    * The tree's nested drivers (`<root>/tests/*.rho`) are programs, not
-   * documentation surface, so the module-example law (W0209) is theirs
+   * documentation surface, so the module-example law (W0011) is theirs
    * alone to satisfy.
    */
   isTopLevelProfiledUnit: boolean;
   /** The voices the caller resolved for this module (see `lintVoiceFor`). */
   voice: LintVoice;
   /**
-   * The checker's resolved expression types. W0210 reads the sequence's type
+   * The checker's resolved expression types. W0012 reads the sequence's type
    * to report only built-in indexable sequences; a user-defined `len` or
    * `Index` implementation is code, not a walk the lint may prescribe over.
    */
@@ -161,11 +161,11 @@ export function lintModule(input: LintModuleInput): Diagnostic[] {
 }
 
 // ---------------------------------------------------------------------------
-// The redundant-widening-cast lint (W0203)
+// The redundant-widening-cast lint (W0004)
 // ---------------------------------------------------------------------------
 
 /**
- * The W0203 diagnostics for one module: the checker recorded the scalar
+ * The W0004 diagnostics for one module: the checker recorded the scalar
  * casts whose removal the implicit widening absorbs (see
  * `CheckResult.redundantCasts`); this pass attaches the file's coordinates,
  * the message, and the mechanical fix — delete the ` as T` text. A fix whose
@@ -278,11 +278,11 @@ function castRegionStart(source: string, operandEnd: number, typeStart: number):
 }
 
 // ---------------------------------------------------------------------------
-// The manual-unwrap-or lint (W0211)
+// The manual-unwrap-or lint (W0013)
 // ---------------------------------------------------------------------------
 
 /**
- * The W0211 diagnostics for one module: the checker recorded the matches it
+ * The W0013 diagnostics for one module: the checker recorded the matches it
  * resolved over the builtin Option/Result in the exact `unwrapOr` shape (see
  * `CheckResult.unwrapOrMatches`); this pass attaches the file's coordinates,
  * the message, and — where the rewrite is provably behavior-identical — the
@@ -552,7 +552,7 @@ function withData(diag: Diagnostic, data: NonNullable<Diagnostic["data"]>): Diag
   return diag;
 }
 
-/** The doc-coverage lints over one module: W0208 per undocumented pub item, W0209 for a profiled unit. */
+/** The doc-coverage lints over one module: W0010 per undocumented pub item, W0011 for a profiled unit. */
 function missingDocLints(input: LintModuleInput): Diagnostic[] {
   const { source, module, base } = input;
   // The module arrives in the driver's composite coordinates (its spans
@@ -624,7 +624,7 @@ function stemOf(path: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// The manual-index-loop lint (W0210)
+// The manual-index-loop lint (W0012)
 // ---------------------------------------------------------------------------
 
 /**
@@ -680,7 +680,7 @@ function isBuiltinIndexSequence(type: RhoType | undefined): boolean {
 /**
  * The manual-index-loop lint over one module: every
  * `let mut i = 0; while i < E.len() { ... E[i] ...; i += 1 }` shape in every
- * statement block, as a report-only W0210 hint at the rule table's declared
+ * statement block, as a report-only W0012 hint at the rule table's declared
  * severity. The checker's types must say the sequence is a compiler-owned
  * `Array`, `Bytes` or `string`: a user-defined `len` or `Index.get`/`set`
  * is code with effects this pass cannot bound, so it stays silent.

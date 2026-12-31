@@ -15,7 +15,7 @@ and pins exactly its code, under the severity law (E refuses, W warns) —
 a code with a repro carries its negative pin by construction. The
 positive twins (the accepted spelling compiles) live in the phase suites
 (the lexer/parser/checker tests compile the accepted shapes). The server
-lints (W0203-W0206) pin where they fire, in the LSP suites
+lints (W0004-W0007) pin where they fire, in the LSP suites
 (`lints-inlays.test.ts`, `completion-insertion.test.ts`), with the
 code-block contiguity law pinned beside. Three laws any registry change
 must keep:

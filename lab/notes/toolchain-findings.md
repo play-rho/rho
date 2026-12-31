@@ -17,7 +17,7 @@ machine (`rho init` → `rho run` → `rho test` → `rho fmt` → `rho check`
 deliberately-wrong programs: a type error, an unresolved import inside
 and outside a project, a missing separator, a bad manifest key, an
 unknown CLI flag, a missing file), five `--explain` codes end-to-end
-(E0207, E0100, E0224, E0300, W0210), the formatter on a
+(E0208, E0100, E0225, E0318, W0012), the formatter on a
 deliberately-odd file (comment placement, tight braces, long lines),
 and every command's exit status against its own manual's table.
 

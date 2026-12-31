@@ -102,7 +102,7 @@
 /// std/atomic's module doc); `rho run --workers N` provides the pool this
 /// unit's protocol choreographs. A program that states
 /// `#![requires(threads)]` refuses cleanly on a threads-off build with
-/// E0300 at the attribute.
+/// E0318 at the attribute.
 ///
 /// Deterministic behavior: `regionPlan` / `sliceStart` / `sliceLen` /
 /// `chunkCount` / `chunkLen` are pure functions of their arguments; the

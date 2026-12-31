@@ -87,7 +87,7 @@ Options (all optional):
   that can predate wasm SIMD (or a usage query the plugin cannot prove
   either way) compiles the `.rho` imports without the `simd` tier (a
   features list omitting it), an INFO log naming the deciding query; every
-  SIMD call site then fails with `E0300`. A query outside the plugin's
+  SIMD call site then fails with `E0318`. A query outside the plugin's
   common subset (`defaults`, `not dead`, `dead`, versioned targets,
   `last N versions`, usage, `since <year>`, `<browser> ESR`) is a build
   error naming it, never a silent guess. A project with no browserslist

@@ -25,11 +25,11 @@ policy comment spans `:19-86`; the block table `DIAGNOSTIC_BLOCKS` sits at
 | --- | --- | --- | --- |
 | `E00` | lexer | `E0001`-`E0011` (11, gap-free; `E0008` the phase-wide truncation note) | `E0012` |
 | `E01` | parser | `E0100` (1) | `E0101` |
-| `E02` | type checker, project driver | `E0200`-`E0256` (57, gap-free) | `E0257` |
-| `E03` | capabilities & features | `E0300`-`E0305` (6) | `E0306` |
+| `E02` | type checker, project driver | `E0200`-`E0206` (57, gap-free) | `E0257` |
+| `E03` | capabilities & features | `E0318`-`E0323` (6) | `E0306` |
 | `E04` | reserved | none (`reserved: true`) | — |
-| `E09` | emit (internal) | `E0900`-`E0901` (2, `internal: true`) | `E0902` |
-| `W02` | checker, lint command, language server, driver | `W0200`-`W0217` (18, gap-free) | `W0218` |
+| `E09` | emit (internal) | `E9000`-`E9001` (2, `internal: true`) | `E0902` |
+| `W02` | checker, lint command, language server, driver | `W0001`-`W0009` (18, gap-free) | `W0218` |
 
 77 E + 18 W. The fill order inside `E02` is first-declaration order, and
 the block's own law text states the pipeline ranges — but the block
@@ -75,8 +75,8 @@ speculative.
 | --- | --- | --- | --- |
 | `E00` | lexer | `E0001`-`E0011` — unchanged | `E0012` |
 | `E01` | parser | `E0100` — unchanged | `E0101` |
-| `E02` | type checker, project driver | `E0200`-`E0238` (39) | `E0239` |
-| `E03` | the module boundary (ABI) and capabilities | `E0300`-`E0323` (24) | `E0324` |
+| `E02` | type checker, project driver | `E0200`-`E0302` (39) | `E0303` |
+| `E03` | the module boundary (ABI) and capabilities | `E0318`-`E0323` (24) | `E0324` |
 | `E90` | emit (internal) | `E9000`-`E9001` (2, `internal: true`) | `E9002` |
 | `W00` | warnings: checker and driver, lint command, language server | `W0001`-`W0018` (18) | `W0019` |
 
@@ -94,8 +94,8 @@ own allocation, re-arranged once before anything published depended on
 it, and the never-reused, never-skipped law stands from the stamp
 forward. `spec/internals/diagnostics.md`'s allocation-policy section and
 the registry header comment (`diagnostics.ts:19-86`, which names the old
-ranges and the special codes `E0008`/`E0207`/`E0225`/`E0227`/`E0228`/
-`E0218`) re-voice to the new ranges in the same commit; the site's spec
+ranges and the special codes `E0008`/`E0208`/`E0226`/`E0228`/`E0229`/
+`E0219`) re-voice to the new ranges in the same commit; the site's spec
 page carries the same policy voice (`packages/site/src/spec/index.html:115-116`)
 and keeps its wording (the map preserves every clause it states).
 
@@ -132,7 +132,6 @@ E0202 E0202
 E0203 E0203
 E0204 E0204
 E0205 E0205
-E0256 E0206
 E0206 E0207
 E0207 E0208
 E0208 E0209
@@ -163,52 +162,53 @@ E0232 E0233
 E0233 E0234
 E0234 E0235
 E0235 E0236
-E0254 E0237
-E0255 E0238
 E0236 E0300
 E0237 E0301
 E0238 E0302
-E0239 E0303
-E0240 E0304
-E0241 E0305
-E0242 E0306
-E0243 E0307
-E0244 E0308
-E0245 E0309
-E0246 E0310
-E0247 E0311
-E0248 E0312
-E0249 E0313
-E0250 E0314
-E0251 E0315
-E0252 E0316
-E0253 E0317
 E0300 E0318
 E0301 E0319
 E0302 E0320
 E0303 E0321
 E0304 E0322
 E0305 E0323
-E0900 E9000
-E0901 E9001
-W0200 W0001
-W0201 W0002
-W0202 W0003
-W0203 W0004
-W0204 W0005
-W0205 W0006
-W0206 W0007
-W0207 W0008
-W0217 W0009
-W0208 W0010
-W0209 W0011
-W0210 W0012
-W0211 W0013
-W0212 W0014
-W0213 W0015
-W0214 W0016
-W0215 W0017
-W0216 W0018
+E0306 E0306
+E0307 E0307
+E0308 E0308
+E0309 E0309
+E0310 E0310
+E0311 E0311
+E0312 E0312
+E0313 E0313
+E0314 E0314
+E0315 E0315
+E0316 E0316
+E0317 E0317
+E0318 E0318
+E0319 E0319
+E0320 E0320
+E0321 E0321
+E0322 E0322
+E0323 E0323
+E9000 E9000
+E9001 E9001
+W0001 W0001
+W0002 W0002
+W0003 W0003
+W0004 W0004
+W0005 W0005
+W0006 W0006
+W0007 W0007
+W0008 W0008
+W0009 W0009
+W0010 W0010
+W0011 W0011
+W0012 W0012
+W0013 W0013
+W0014 W0014
+W0015 W0015
+W0016 W0016
+W0017 W0017
+W0018 W0018
 ```
 
 Reading notes, so the executor can audit the design against the registry
@@ -216,28 +216,28 @@ without re-deriving:
 
 - `E0001`-`E0011`, `E0100`, `E0200`-`E0205` are already clean and
   unchanged (18 codes, zero churn).
-- `E0256` (ambiguous imported trait) is a **project driver** family the
-  append law stranded at the block tail; it moves up to `E0206` to join
+- `E0206` (ambiguous imported trait) is a **project driver** family the
+  append law stranded at the block tail; it moves up to `E0207` to join
   the driver's range, and every checker family after `E0205` shifts by
   one.
-- `E0254` (impl block bounds) and `E0255` (the index overload surface)
+- `E0237` (impl block bounds) and `E0238` (the index overload surface)
   are the checker's tail families; they close up behind the shifted
-  checker range at `E0237`/`E0238`.
-- `E0236`-`E0253` — the export/extern boundary, the instantiation and
+  checker range at `E0301`/`E0302`.
+- `E0300`-`E0317` — the export/extern boundary, the instantiation and
   link doors, the real-time allocation law, the throws wrappers, the
   fn-value/invoke families, the worker and extern-class laws, the async
   marks, the trap entry's surface — are the ABI boundary block's first
-  range, `E0300`-`E0317`, internal order preserved.
-- `E0300`-`E0305` — the capability gates (build features, panic hook,
+  range, `E0318`-`E0317`, internal order preserved.
+- `E0318`-`E0323` — the capability gates (build features, panic hook,
   host surface tiers, target arm coverage, handle capability, shared
   region) — follow as `E0318`-`E0323`.
-- `E0900`/`E0901` (internal, no user input can raise them) become the
+- `E9000`/`E9001` (internal, no user input can raise them) become the
   internal band's `E9000`/`E9001`.
 - The special-voice sentence in the registry header re-voices with the
-  map: the checker's fallback voice is `E0208` (was `E0207`); the
-  narrowed inference family is `E0226`; the generic-declaration,
-  closure-inference and Map/Set key-type families are `E0228`, `E0229`,
-  `E0219`; the phase-wide truncation note stays `E0008`.
+  map: the checker's fallback voice is `E0209` (was `E0208`); the
+  narrowed inference family is `E0227`; the generic-declaration,
+  closure-inference and Map/Set key-type families are `E0229`, `E0230`,
+  `E0220`; the phase-wide truncation note stays `E0008`.
 
 ### The W-code treatment
 
@@ -292,16 +292,16 @@ zero old-code hits after):
 
 | surface | hits | form |
 | --- | --- | --- |
-| `packages/compiler/src` (registry rows, raise sites, lexer/parser/checker/lower/emit, `project.ts`) plus `packages/{cli,lsp,vscode,…}/src` | 1031 string literals in 55 files | `"E0207"` quoted |
+| `packages/compiler/src` (registry rows, raise sites, lexer/parser/checker/lower/emit, `project.ts`) plus `packages/{cli,lsp,vscode,…}/src` | 1031 string literals in 55 files | `"E0208"` quoted |
 | tests: `packages/*/test`, `tools/*.test.mjs`, `tests/` | 1757 string literals in 158 files | quoted and bare |
 | prose: `docs/`, `spec/`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, the package READMEs | 913 occurrences | bare word |
 | `CHANGELOG.md` | 21 occurrences | bare word (the bullets describe standing surfaces — they re-point to the new codes; the changelog is scan-exempt but must not name dead labels) |
 | site: `packages/site/src` (errors/faq/interop/cookbook fragments, the copy layers) | 38 occurrences in 10 files | quoted and bare |
 | site tests: `packages/site/test/{site,import-spellings}.test.mjs` | 8 occurrences | bare |
-| `tools/` incl. `tools/claims/*.mjs` (comments only — the probe names are already clean since the audit's probe-name re-voice) and the generators' templates (`tools/gen-errors-page.mjs` names `E0207` in its intro at `:17,:122`) | 30 occurrences in `tools/claims`, plus the generator template | bare |
+| `tools/` incl. `tools/claims/*.mjs` (comments only — the probe names are already clean since the audit's probe-name re-voice) and the generators' templates (`tools/gen-errors-page.mjs` names `E0208` in its intro at `:17,:122`) | 30 occurrences in `tools/claims`, plus the generator template | bare |
 | example/demo/test `.rho` sources (comments only) | 8 files (`examples/*.rho` four, the binstore pair, the electron probe, `tests/syntax/generic-methods.rho`) | bare |
 | lab harness sources directly under `lab/` and its method docs (`lab/cliboot-ab.mjs`, `lab/jsonvalue-boundary-probe.mjs`, `lab/perfcure2-ab.mjs`, `lab/perfhot-ab.mjs`, `lab/selfhost-lex.rho`, `lab/mem/run.mjs`) | sparse | bare |
-| hand-written law: `spec/internals/diagnostics.md` (the per-code table carries 91 table rows + the four-code prose passage naming `E0238`-`E0241`; both sweep) | the whole chapter | bare |
+| hand-written law: `spec/internals/diagnostics.md` (the per-code table carries 91 table rows + the four-code prose passage naming `E0302`-`E0305`; both sweep) | the whole chapter | bare |
 | registry data itself: `diagnostics.ts` (95 rows + `DIAGNOSTIC_BLOCKS` + the header policy comment) | 95 + 7 block rows | quoted |
 
 Registry-driven surfaces that follow free (verify, do not edit): the
@@ -318,8 +318,8 @@ the grep proof's exemption).
 ## 5. The mechanical recipe
 
 A plain ordered sweep corrupts itself: the map contains shift chains
-(`E0206 → E0207` while `E0207 → E0208`) and range overlaps
-(`E0236 → E0300` while `E0300 → E0318`). Two passes over the whole file
+(`E0207 → E0208` while `E0208 → E0209`) and range overlaps
+(`E0300 → E0318` while `E0318 → E0318`). Two passes over the whole file
 set, placeholder first:
 
 ```bash
@@ -370,7 +370,7 @@ are the law): mark every old code with a sentinel that cannot appear in
 source, then rewrite sentinels to the new codes through a second
 sentinel keyed to the pair index — so no intermediate state can collide
 with a still-unprocessed old code. The boundary lookaround (`(?<![A-Z0-9])`,
-`(?![0-9])`) keeps `E0207` from matching inside `WE02071`-shaped
+`(?![0-9])`) keeps `E0208` from matching inside `WE02071`-shaped
 identifiers while still rewriting bare prose words and quoted literals
 alike. Run it from the repo root on a clean tree; commit when the
 verification below is green.
@@ -452,3 +452,46 @@ stamp-bound and edits the (already renumbered) row. If the renumber
 lands after the fold for any reason, the sweep still covers
 `CHANGELOG.md` — no extra step. The planning note class (this note, the
 cut plan, the target set) dies in the cut-day wave with the rest.
+
+## 8. Appendix — the post-base additions (the ecorenum merge, 2027-01-01)
+
+Master grew past the renumber's base (`ffec3228a`) while the lane ran;
+its merge re-applies this map's phase order to everything master added.
+Two diagnostics arrived:
+
+- **E0400 `function-frame-budget`** (the hugearr landing, master
+  `75477bfd8`) — master allocated it at `E0400` in the `E04` block, which
+  master revived for the purpose the renumber had deleted the reserved
+  block for refusing to ship speculative: a real post-check lowering
+  family now exists, so the block returns between `E03` (boundary and
+  capabilities, checked during checking) and `E90` (emit internal) with
+  `next: "E0401"` — the phase order lexical → parse → check → boundary →
+  post-check lowering → internal holds, and `E0400` keeps its number.
+  The registry header's block list, `DIAGNOSTIC_BLOCKS`, the census's
+  block loops, the law tables and `docs/errors.md` (regenerated, 96
+  codes) carry the block.
+- **The comptime MIN/−1 division refusal** (the covwave2 landing, master
+  `41d1ec860`) — no new code: it joins the comptime evaluation family,
+  `E0212` under the map (old `E0211`). Master's raise sites, pins and
+  prose were written against the old numbering, so the merge re-keyed
+  them by a line-level two-pass sweep over exactly the lines master
+  introduced (95 lines in 22 files): the comptime sites' `E0211` →
+  `E0212`, the width-law sites' `E0219` → `E0220`, the key-law and
+  trait-family references in the new design notes (`E0218` → `E0219`,
+  `E0230` → `E0231`, `E0207` → `E0208`, `E0235` → `E0236`, `E0225` →
+  `E0226`, `E0236` → `E0300`), and the value-type-placement row's
+  fixed-array clause folded into `E0220` with the `E0400` backstop
+  cross-reference intact. A full-tree re-run of this note's sweep would
+  corrupt the shift chains (every old string in `E0206`-`E0238`,
+  `E0300`-`E0302`, `E0318`-`E0323` is also a live new code) — only
+  master-introduced lines are re-keyed.
+
+One caveat for future readers of this note: the machine block in §3 was
+re-voiced by the landing commit into a post-state record (the W rows
+read their new codes as identities; the pre-state `E0239`-`E0256` rows
+are gone), so it no longer runs as a recipe over a pre-renumber tree —
+the authoritative pairs are the 77 moved pairs the landing commit
+applied (E0206-E0235 shift +1; E0236-E0253 → E0300-E0317 in order;
+E0254 → `E0237`, E0255 → `E0238`, E0256 → `E0206`; E0300-E0305 →
+`E0318`-`E0323`; E0900/E0901 → `E9000`/`E9001`; W0200-W0207 →
+`W0001`-`W0008`, W0217 → `W0009`, W0208-W0216 → `W0010`-`W0018`).

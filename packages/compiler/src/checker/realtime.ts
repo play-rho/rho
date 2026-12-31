@@ -1,6 +1,6 @@
 // The #[real_time] check: the transitive allocation proof over the call
 // graph — a marked function and everything it calls must allocate nothing
-// and grow nothing, refused at the first allocating call (E0244).
+// and grow nothing, refused at the first allocating call (E0308).
 
 import {
   CallExpr,
@@ -229,7 +229,7 @@ export function WithRealtime<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
   /**
   /**
-   * The worker export's discarded-output warning (W0205): every resolved
+   * The worker export's discarded-output warning (W0006): every resolved
    * print-family call that lies inside a `#[export(worker)]` function's
    * body warns — a worker instance's `fd_write` discards its bytes, so the
    * text never reaches the caller. One warning per call site, at the call.
@@ -255,7 +255,7 @@ return class extends Base {
       this.warning(
         `#[export(worker)] on '${home.name}': this print writes to a worker instance's stdout, which is discarded — the words never reach the caller (a worker's fd_write throws its bytes away); return the text instead, or drop the worker mark`,
         expr.span,
-        "W0205",
+        "W0006",
       );
     }
   }
@@ -317,7 +317,7 @@ return class extends Base {
       this.error(
         `#[real_time] rides functions, not ${what} — the mark states a function's runtime law (the body and everything it calls allocate nothing), and only a function's body can carry it`,
         attr.span,
-        "E0244",
+        "E0308",
       );
     }
 
@@ -381,14 +381,14 @@ return class extends Base {
         this.error(
           `#[real_time] function '${decl.name}' allocates: its own body builds ${bad.what} — a real-time function and everything it calls must allocate nothing and grow nothing (the audio-callback law: the audio thread cannot construct, grow or build a string; compute into preallocated buffers instead)`,
           bad.span,
-          "E0244",
+          "E0308",
         );
       } else {
         const chain = this.realTimeChain(bad.target!, sites, dirty);
         this.error(
           `#[real_time] function '${decl.name}' allocates: this call to '${bad.written}' ${chain} — a real-time function and everything it calls must allocate nothing and grow nothing (the audio-callback law: the audio thread cannot construct, grow or build a string; compute into preallocated buffers instead)`,
           bad.span,
-          "E0244",
+          "E0308",
         );
       }
     }

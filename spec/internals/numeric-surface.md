@@ -670,7 +670,7 @@ and nothing else, and the ordinary range analysis elides the check where
 a loop proves the whole window in range — the scalar families' exact
 element law, carried over. What stays refused is every element shape the
 admission rule misses — a mixed-member, a three-member, a packed and a
-heap struct — under the window methods' own E0230 voice: a scalar
+heap struct — under the window methods' own E0231 voice: a scalar
 mismatch keeps the carrier message alone, a group-typed receiver names
 the group law it missed; the scalar element families, the half-storage
 carriers and the byte view keep their own laws unchanged (the diagnostics
@@ -899,8 +899,8 @@ overload). A bound an impl block adds resolves its members only where the
 instance's type argument carries it; the refusal names the missing bound
 and the block, and takes the diagnostics block's next free family code at
 its landing (the library trap entry's closed-set refusal landed first and
-took `E0253`; the missing-bound refusal takes the block's next free code
-then, `E0254` as of this amendment).
+took `E0317`; the missing-bound refusal takes the block's next free code
+then, `E0237` as of this amendment).
 
 **Testable form.** One generic source implements the arithmetic,
 reductions and GEMM for every compute row; the IR review shows no
@@ -910,7 +910,7 @@ arm per instantiation and no tag branch in a monomorphized kernel; the
 compiler-suite pins hold the language facts (a user trait implemented for
 a primitive and used through a bound; the operator traits as supertraits
 with the operators admitted in the bounded body; an associated type bound
-to a lane family; operators on projection-typed values; the E0230 refusal;
+to a lane family; operators on projection-typed values; the E0231 refusal;
 a pin per compute type that no protocol member collides with an operator
 trait method or a builtin method; a receiverless member called through a
 bounded parameter); a diagnostic for a missing bound names the trait and

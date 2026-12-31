@@ -15,7 +15,7 @@
  * serves `core/other` while `core/raw` still binds the intrinsics: the
  * reserved spelling is answered before any dependency lookup, so the
  * route's own raw.rho never loads. The std profile's
- * module-example lint (W0209) runs only under the lint command's explicit
+ * module-example lint (W0011) runs only under the lint command's explicit
  * `--std-profile` flag.
  * Each run starts the built CLI as a new process, exactly the way a user does.
  */
@@ -328,7 +328,7 @@ describe("the capability boundary: no name, route or filename grants anything", 
         1,
         `the threads-off build must refuse:\n${off.stdout}\n${off.stderr}`,
       );
-      assert.match(off.stderr, /E0300/);
+      assert.match(off.stderr, /E0318/);
       assert.match(off.stderr, /'threads' feature is off/);
       assert.match(off.stderr, /add 'threads' to the build's features/);
       // The feature named is the one cure: the same sources under the tier
@@ -385,7 +385,7 @@ describe("the capability boundary: no name, route or filename grants anything", 
       // The refusal sits at the unit's own intrinsic sites — lines of the
       // dependency file — with the same pointed feature and cure, and the
       // caller's line in the root file stays clean.
-      assert.match(off.stderr, /vendor\/mylibs\/atomic\.rho:\d+:\d+: error\[E0300\]/);
+      assert.match(off.stderr, /vendor\/mylibs\/atomic\.rho:\d+:\d+: error\[E0318\]/);
       assert.match(off.stderr, /atomic primitive 'atomic_region_base' is disabled/);
       assert.match(off.stderr, /'threads' feature is off/);
       assert.match(off.stderr, /add 'threads' to the build's features/);
@@ -470,7 +470,7 @@ describe("the capability boundary: no name, route or filename grants anything", 
     });
   });
 
-  it("W0209 runs only under --std-profile: absent without the flag, present with it", async () => {
+  it("W0011 runs only under --std-profile: absent without the flag, present with it", async () => {
     await inScratch(async (dir) => {
       // A minimal vendored rho source package: the profile selection is the
       // flag's, not the tree's, so the law pins on one unit. (The full std
@@ -497,9 +497,9 @@ describe("the capability boundary: no name, route or filename grants anything", 
         `the bare lint must pass:\n${bare.stdout}\n${bare.stderr}`,
       );
       assert.deepEqual(
-        bare.stderr.split("\n").filter((l) => l.includes("W0209")),
+        bare.stderr.split("\n").filter((l) => l.includes("W0011")),
         [],
-        `the bare run raises no W0209:\n${bare.stderr}`,
+        `the bare run raises no W0011:\n${bare.stderr}`,
       );
       const profiled = rhoIn(dir, "lint", "--std-profile", "vendor/mylibs");
       assert.equal(
@@ -507,7 +507,7 @@ describe("the capability boundary: no name, route or filename grants anything", 
         1,
         `the profiled lint must report the finding:\n${profiled.stdout}\n${profiled.stderr}`,
       );
-      assert.match(profiled.stderr, /W0209/);
+      assert.match(profiled.stderr, /W0011/);
       assert.match(
         profiled.stderr,
         /std-profile unit 'probe' documents no example/,

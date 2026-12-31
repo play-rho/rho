@@ -104,21 +104,21 @@ describe("the range-list door: the audit's remaining negative spellings", () => 
     expectExactError(
       "fn main() -> i32 {\n  let mut n = 0;\n  for v in (0..=6).step(0) { n += 1; }\n  return n;\n}\n",
       STEP_ZERO_MSG,
-      "E0230",
+      "E0231",
     );
     expectExactError(
       "fn main() -> i32 {\n  return (0..6).step(0).len();\n}\n",
       STEP_ZERO_MSG,
-      "E0230",
+      "E0231",
     );
   });
 
   it("the both-unset and stepped-unset value spellings keep the unset law, byte-identical", () => {
-    expectExactError("fn main() -> i32 {\n  let r = ..;\n  return 0;\n}\n", UNSET_MSG, "E0207");
+    expectExactError("fn main() -> i32 {\n  let r = ..;\n  return 0;\n}\n", UNSET_MSG, "E0208");
     expectExactError(
       "fn main() -> i32 {\n  let r = (1..).step(2);\n  return 0;\n}\n",
       UNSET_MSG,
-      "E0207",
+      "E0208",
     );
   });
 
@@ -151,7 +151,7 @@ describe("the range-list door: the audit's remaining negative spellings", () => 
     expectExactError(
       `${impl}\nfn main() -> i32 {\n  let g = Grid { cells: [1, 2, 3] };\n  return g[..];\n}\n`,
       UNSET_MSG,
-      "E0207",
+      "E0208",
     );
   });
 
@@ -162,25 +162,25 @@ describe("the range-list door: the audit's remaining negative spellings", () => 
     const literal = check(
       "fn main() -> i32 {\n  let xs: Array[i32] = [1, 2, 3, 4];\n  let _v = xs[(0..4).step(2)];\n  return 0;\n}\n",
     );
-    const literalHit = literal.diagnostics.find((d) => d.code === "E0221");
+    const literalHit = literal.diagnostics.find((d) => d.code === "E0222");
     assert.ok(literalHit !== undefined, "expected the stepped literal refusal");
     expectExactError(
       "fn main() -> i32 {\n  let xs: Array[i32] = [1, 2, 3, 4];\n  let r = (0..4).step(2);\n  let _v = xs[r];\n  return 0;\n}\n",
       literalHit.message,
-      "E0221",
+      "E0222",
     );
     // A plain range binding refuses the same voice — the slice is the
     // two-bound spelling, not a range value's reading.
     expectExactError(
       "fn main() -> i32 {\n  let xs: Array[i32] = [1, 2, 3, 4];\n  let r = 0..2;\n  let _v = xs[r];\n  return 0;\n}\n",
       ARRAY_BOUND_MSG,
-      "E0221",
+      "E0222",
     );
     // The inclusive binding rides the same refusal.
     expectExactError(
       "fn main() -> i32 {\n  let xs: Array[i32] = [1, 2, 3, 4];\n  let r = 0..=2;\n  let _v = xs[r];\n  return 0;\n}\n",
       ARRAY_BOUND_MSG,
-      "E0221",
+      "E0222",
     );
   });
 
@@ -188,12 +188,12 @@ describe("the range-list door: the audit's remaining negative spellings", () => 
     expectExactError(
       "fn main() -> i32 {\n  let b = Bytes.new(4, 1);\n  let r = (0..4).step(2);\n  let _v = b[r];\n  return 0;\n}\n",
       BYTES_BOUND_MSG,
-      "E0221",
+      "E0222",
     );
     expectExactError(
       "fn main() -> i32 {\n  let b = Bytes.new(4, 1);\n  let r = 0..2;\n  let _v = b[r];\n  return 0;\n}\n",
       BYTES_BOUND_MSG,
-      "E0221",
+      "E0222",
     );
   });
 
@@ -309,7 +309,7 @@ describe("the write through the impl-Index door: the overload surface's own law"
     expectExactError(
       `${erasedSetter}\nfn main() -> i32 {\n  let mut w = ErasedWriter { cells: [1, 2, 3] };\n  w[0..1, 1..2] = 7;\n  return 0;\n}\n`,
       "no overload of 'ErasedWriter.set' takes 3 argument(s) beside the receiver; declared as 'ErasedWriter.set(i32, i32) -> unit', 'ErasedWriter.set(Array[Range], i32) -> unit' — give the arguments types one member takes, or declare the missing overload in the impl",
-      "E0224",
+      "E0225",
     );
   });
 
@@ -339,7 +339,7 @@ describe("operator impls on V128: the coherence and compound edges", () => {
       fn main() -> i32 { return 0; }
       `,
       "two impls of trait 'Add' for 'V128' overlap — coherence: one trait has one impl per type, so the second block never dispatches and the bound reads twice",
-      "E0207",
+      "E0208",
     );
   });
 
@@ -354,7 +354,7 @@ describe("operator impls on V128: the coherence and compound edges", () => {
       }
       `,
       "type 'V128' has no impl of 'Mul'; 'x *= y' needs one",
-      "E0230",
+      "E0231",
     );
     expectExactError(
       `fn main() -> i32 {
@@ -366,7 +366,7 @@ describe("operator impls on V128: the coherence and compound edges", () => {
       }
       `,
       "type 'V128' has no impl of 'Sub'; 'x -= y' needs one",
-      "E0230",
+      "E0231",
     );
   });
 
@@ -380,7 +380,7 @@ describe("operator impls on V128: the coherence and compound edges", () => {
       fn main() -> i32 { return 0; }
       `,
       "cannot impl 'Neg' for 'i32': primitives keep their built-in operators",
-      "E0230",
+      "E0231",
     );
     expectExactError(
       `impl Neg for f32 {
@@ -391,7 +391,7 @@ describe("operator impls on V128: the coherence and compound edges", () => {
       fn main() -> i32 { return 0; }
       `,
       "cannot impl 'Neg' for 'f32': primitives keep their built-in operators",
-      "E0230",
+      "E0231",
     );
   });
 });
@@ -407,7 +407,7 @@ describe("ext blocks: the target the law does not name", () => {
       fn main() -> i32 { return 0; }
       `,
       "an ext block extends a user struct or enum, or a builtin container ('Array', 'Map', 'Set', 'Bytes') — 'Range' names neither: the primitives and string keep their operator surfaces, Option/Result and Slice carry the compiler's own method vocabularies, and a user type must be declared before a block extends it",
-      "E0235",
+      "E0236",
     );
   });
 
@@ -420,7 +420,7 @@ describe("ext blocks: the target the law does not name", () => {
       }
       fn main() -> i32 { return 0; }
       `,
-      "E0235",
+      "E0236",
       "already defined on 'Bytes' by the builtin surface",
     );
   });

@@ -72,7 +72,7 @@ export function parseLinkInstantiationKey(key: string): { name: string; args: st
  * and the checker's own type resolver — the same resolution a written type
  * annotation gets. Undefined (with the seed module's diagnostics rolled
  * back) when the spelling does not parse or names nothing; the seeding
- * emits its own pointed E0211 instead of a mislabeled one.
+ * emits its own pointed E0212 instead of a mislabeled one.
  */
 export function resolveSpellingToType(
   spelling: string,

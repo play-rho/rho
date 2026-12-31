@@ -615,11 +615,11 @@ describe("the boundary crosses unboxed-array edges exactly as the rows spell", (
     assert.equal(result.ok, false, "the table edge refuses");
     const text = JSON.stringify(result.diagnostics);
     assert.match(text, /Map or Set whose values reach an Array over a struct/, "the refusal names the table edge");
-    assert.match(text, /E0236/, "the export restriction's own code");
+    assert.match(text, /E0300/, "the export restriction's own code");
     assert.match(text, /gather the rows as an Array of structs/, "the cure is named");
   });
 
-  it("an extern carrying the same table edge refuses with E0237", async () => {
+  it("an extern carrying the same table edge refuses with E0301", async () => {
     const src =
       DAY +
       'extern "host" fn takeTable(t: Map[i32, Array[Day]]) -> i32;\n' +
@@ -627,7 +627,7 @@ describe("the boundary crosses unboxed-array edges exactly as the rows spell", (
     const result = compile(src, { path: "boundary-table-extern-refusal.rho" });
     assert.equal(result.ok, false, "the extern's table edge refuses");
     const text = JSON.stringify(result.diagnostics);
-    assert.match(text, /E0237/, "the extern restriction's own code");
+    assert.match(text, /E0301/, "the extern restriction's own code");
     assert.match(text, /Map or Set whose values reach an Array over a struct/, "the refusal names the table edge");
   });
 });

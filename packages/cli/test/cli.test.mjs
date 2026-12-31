@@ -179,8 +179,8 @@ describe("rho CLI", () => {
       const result = rho("check", file);
       assert.equal(result.status, 1);
       assert.equal(result.stdout, "");
-      assert.match(result.stderr, /(?:^|\/)broken\.rho:2:16: error\[E0207\]: initializing 'x': expected 'i32', found 'string'$/m);
-      assert.match(result.stderr, /(?:^|\/)broken\.rho:3:17: error\[E0207\]: initializing 'y': expected 'bool', found 'i32'$/m);
+      assert.match(result.stderr, /(?:^|\/)broken\.rho:2:16: error\[E0208\]: initializing 'x': expected 'i32', found 'string'$/m);
+      assert.match(result.stderr, /(?:^|\/)broken\.rho:3:17: error\[E0208\]: initializing 'y': expected 'bool', found 'i32'$/m);
       assert.match(result.stderr, /\n2 \| {3}let x: i32 = "text";\n  \| {16}\^{6}\n/);
     }));
 
@@ -194,7 +194,7 @@ describe("rho CLI", () => {
       const result = rho("check", file);
       assert.equal(result.status, 0, "a naming warning is a warning, never an error");
       assert.equal(result.stdout, `${file}: ok\n`);
-      assert.match(result.stderr, /warning\[W0201\]: 'text_sub' carries an underscore/);
+      assert.match(result.stderr, /warning\[W0002\]: 'text_sub' carries an underscore/);
       assert.match(result.stderr, /spec\/style\.md's naming laws/);
     }));
 
@@ -217,7 +217,7 @@ describe("rho CLI", () => {
       const out = join(dir, "out.wasm");
       const result = rho("build", file, "-o", out);
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /error\[E0207\]: function body: expected 'i32', found 'string'/);
+      assert.match(result.stderr, /error\[E0208\]: function body: expected 'i32', found 'string'/);
       assert.equal(existsSync(out), false, "no module should be written");
     }));
 
@@ -1147,7 +1147,7 @@ describe("rho CLI", () => {
       // directory, like `rho check` reports it.
       assert.match(
         result.stderr,
-        /(?:^|\n)broken\.test\.rho:2:16: error\[E0207\]: initializing 'x': expected 'i32', found 'string'/,
+        /(?:^|\n)broken\.test\.rho:2:16: error\[E0208\]: initializing 'x': expected 'i32', found 'string'/,
       );
     }));
 
@@ -1736,7 +1736,7 @@ describe("rho CLI", () => {
           line: 2,
           col: 16,
           severity: "error",
-          code: "E0207",
+          code: "E0208",
           message: "initializing 'x': expected 'i32', found 'string'",
           // The structured fields travel verbatim: this mismatch carries the
           // annotation it came from as a note, at its own file coordinates.
@@ -1753,7 +1753,7 @@ describe("rho CLI", () => {
           line: 3,
           col: 17,
           severity: "error",
-          code: "E0207",
+          code: "E0208",
           message: "initializing 'y': expected 'bool', found 'i32'",
           notes: [
             {
@@ -1765,7 +1765,7 @@ describe("rho CLI", () => {
         },
       ]);
       // The human diagnostics stay on stderr for the person running the command.
-      assert.match(result.stderr, /broken\.rho:2:16: error\[E0207\]/);
+      assert.match(result.stderr, /broken\.rho:2:16: error\[E0208\]/);
 
       // On success the command's output is unchanged: no JSON, the usual line.
       const good = join(dir, "good.rho");
@@ -1794,7 +1794,7 @@ describe("rho CLI", () => {
       assert.equal(list[0].line, 2);
       assert.equal(list[0].col, 16);
       assert.equal(list[0].severity, "error");
-      assert.equal(list[0].code, "E0207");
+      assert.equal(list[0].code, "E0208");
       assert.equal(existsSync(out), false, "no module should be written");
     }));
 
@@ -1822,7 +1822,7 @@ describe("rho CLI", () => {
           line: 6,
           col: 18,
           severity: "error",
-          code: "E0207",
+          code: "E0208",
           message: "unknown type 'Evnt'",
           // The unknown type's rename family travels as data.
           data: { fix: "rename", name: "Evnt" },
@@ -1832,7 +1832,7 @@ describe("rho CLI", () => {
           line: 5,
           col: 27,
           severity: "error",
-          code: "E0207",
+          code: "E0208",
           message:
             "undefined variable 'evs'; the match scrutinee failed to check, so this arm's pattern did not bind 'evs' — fix that error first",
           downstream: true,
@@ -1866,7 +1866,7 @@ describe("rho CLI", () => {
           line: 2,
           col: 14,
           severity: "error",
-          code: "E0207",
+          code: "E0208",
           message: "unknown type 'Bogus'",
           data: { fix: "rename", name: "Bogus" },
         },
@@ -1875,7 +1875,7 @@ describe("rho CLI", () => {
           line: 7,
           col: 3,
           severity: "error",
-          code: "E0207",
+          code: "E0208",
           message:
             "undefined variable 'a'; the destructuring 'let' initializer failed to check, so the pattern did not bind 'a' — fix that error first",
           downstream: true,
@@ -1892,7 +1892,7 @@ describe("rho CLI", () => {
           line: 7,
           col: 7,
           severity: "error",
-          code: "E0207",
+          code: "E0208",
           message:
             "undefined variable 'b'; the destructuring 'let' initializer failed to check, so the pattern did not bind 'b' — fix that error first",
           downstream: true,

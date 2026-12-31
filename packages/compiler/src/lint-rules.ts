@@ -1,5 +1,5 @@
 /**
- * The lint rule table: one row per rule the W02xx warning block's lint
+ * The lint rule table: one row per rule the W00xx warning block's lint
  * voices run, with the rule's whole disposition — the severity it reports
  * at, whether `rho lint` gates on it, whether a source site may acknowledge
  * it, and the safe quick fixes it offers. This module is the single source
@@ -79,7 +79,7 @@ export type LintFixProof =
    * loop (the `while` form's `continue` skips the step, the `for` form's
    * advances); and no comment sits in a rewritten region (the
    * formatter's never-lose-a-comment law). The proof is the same
-   * predicate that makes the W0210 finding a finding — the conversion is
+   * predicate that makes the W0012 finding a finding — the conversion is
    * offered only over a diagnostic the lint actually raised, re-derived
    * against the current buffer at action time.
    */
@@ -112,9 +112,9 @@ export interface LintRuleFix {
  */
 export type LintAcknowledgement = "none";
 
-/** One lint rule of the W02xx block, with its declared disposition. */
+/** One lint rule of the W00xx block, with its declared disposition. */
 export interface LintRule {
-  /** The rule id — the registry's code (`W0208`). */
+  /** The rule id — the registry's code (`W0010`). */
   code: string;
   /** The stable short name (kebab-case), the registry row's `name`. */
   name: string;
@@ -141,7 +141,7 @@ export interface LintRule {
 
 export const LINT_RULES: readonly LintRule[] = [
   {
-    code: "W0203",
+    code: "W0004",
     name: "redundant-widening-cast",
     voice: "compiler",
     severity: "warning",
@@ -152,7 +152,7 @@ export const LINT_RULES: readonly LintRule[] = [
     ],
   },
   {
-    code: "W0208",
+    code: "W0010",
     name: "missing-doc",
     voice: "compiler",
     severity: "warning",
@@ -168,7 +168,7 @@ export const LINT_RULES: readonly LintRule[] = [
     ],
   },
   {
-    code: "W0209",
+    code: "W0011",
     name: "missing-module-example",
     voice: "compiler",
     severity: "warning",
@@ -177,7 +177,7 @@ export const LINT_RULES: readonly LintRule[] = [
     fixes: [],
   },
   {
-    code: "W0210",
+    code: "W0012",
     name: "manual-index-loop",
     voice: "compiler",
     severity: "hint",
@@ -193,7 +193,7 @@ export const LINT_RULES: readonly LintRule[] = [
     ],
   },
   {
-    code: "W0211",
+    code: "W0013",
     name: "manual-unwrap-or",
     voice: "compiler",
     severity: "warning",
@@ -204,7 +204,7 @@ export const LINT_RULES: readonly LintRule[] = [
     ],
   },
   {
-    code: "W0212",
+    code: "W0014",
     name: "camelcase-law",
     voice: "language-server",
     severity: "warning",
@@ -220,7 +220,7 @@ export const LINT_RULES: readonly LintRule[] = [
     ],
   },
   {
-    code: "W0213",
+    code: "W0015",
     name: "discarded-result",
     voice: "language-server",
     severity: "warning",
@@ -229,7 +229,7 @@ export const LINT_RULES: readonly LintRule[] = [
     fixes: [],
   },
   {
-    code: "W0214",
+    code: "W0016",
     name: "float-equality",
     voice: "language-server",
     severity: "warning",
@@ -238,7 +238,7 @@ export const LINT_RULES: readonly LintRule[] = [
     fixes: [],
   },
   {
-    code: "W0215",
+    code: "W0017",
     name: "reference-cycle",
     voice: "language-server",
     severity: "warning",
@@ -279,7 +279,7 @@ export function lintSeverity(code: string): LintSeverity {
 /**
  * The rule's carried fix, when one applies outside the editor: the fix
  * whose edits ride the diagnostic and that `rho lint --fix` applies.
- * Editor-only fixes (W0210's range-loop conversion, W0212's rename) are
+ * Editor-only fixes (W0012's range-loop conversion, W0014's rename) are
  * not carried — the lint command never applies them.
  */
 export function lintCarriedFix(code: string): LintRuleFix | undefined {

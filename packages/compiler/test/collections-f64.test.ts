@@ -345,7 +345,7 @@ describe("f64 values in collections", () => {
   describe("boxed f64 payloads inside collections", () => {
     expectMain(`
       // a heap payload keeps the enum boxed (the array holds pointers): the
-      // inline law refuses collection slots for a qualifying enum (E0222)
+      // inline law refuses collection slots for a qualifying enum (E0223)
       enum Hold {
         Wide(f64),
         Tagged(string),
@@ -370,7 +370,7 @@ describe("f64 values in collections", () => {
     expectMain(`
       // Option[f64] itself: Some's payload rides the 8-byte slot unchanged.
       // The collection row moved to the boxed-wrapper spelling — the inline
-      // law refuses Option[f64] slots (E0222), so the wrapper holds the
+      // law refuses Option[f64] slots (E0223), so the wrapper holds the
       // values and 'get' composes the inline Option over the read.
       struct WideOpt { v: Option[f64] }
       fn pick(o: Option[f64]) -> f64 {

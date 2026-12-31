@@ -1182,7 +1182,7 @@ return class extends Base {
         // zero-store the value path would emit sits after the body's `return`,
         // where the RC verifier skips it as unreachable — a later arm's
         // completed path or the code after the match would then read a
-        // carrier that is uninitialized on every merged live path (E0900).
+        // carrier that is uninitialized on every merged live path (E9000).
         this.evalExpr(arm.body, undefined);
       } else {
         const bodyTemp = this.evalToTemp(arm.body, "armBody");

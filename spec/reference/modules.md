@@ -6,11 +6,11 @@ hook, the leak report and the cycle lint, the documentation conventions,
 and top-level constants. The headings the syntax index does not cover (the
 build modes, the tooling sections) are tooling laws, not language
 constructs — their pins live in the compiler and CLI suites. The section's
-rules name their diagnostic families inline — E0236 (export boundary),
-E0237 (extern boundary), E0206 (modules and paths), E0200 (import paths and
+rules name their diagnostic families inline — E0300 (export boundary),
+E0301 (extern boundary), E0207 (modules and paths), E0200 (import paths and
 module names), E0201 (unresolved imports), E0202 (ambiguous imports),
-E0209 (top-level constants), E0232 (the drop hook's impl law), W0202
-(the struct cycle lint), W0217 (module shadowing); the registry — one row
+E0210 (top-level constants), E0233 (the drop hook's impl law), W0003
+(the struct cycle lint), W0009 (module shadowing); the registry — one row
 per code, the single source of truth — is `spec/internals/diagnostics.md`.
 
 A program is a root file that exports a `main` function; its return value — an `i32`, an
@@ -119,7 +119,7 @@ The law:
   import the module boundary itself owns — the wasm import table keys it under
   the module-qualified field name and the host binds one import per
   (namespace, field) pair, so the qualified call reaches it), and an overload
-  set's name (the set is one name the module offers; E0236 keeps a `pub fn` name
+  set's name (the set is one name the module offers; E0300 keeps a `pub fn` name
   unique — an export is one ABI row — so a set carries no mark of its own, and
   the set resolution picks the member per call site). The root file owns no
   import surface: nothing imports it, and its `pub` stays the export law's
@@ -136,7 +136,7 @@ The law:
   infers from the receiver like any argument (`xs.map(fn(x) => x * 2)` over std/iter)
   — and the receiver's own surface always wins over the sugar. When several units'
   functions take the receiver, the call is an ambiguity naming both signatures
-  (E0224, the `calls & overloads` family; the qualified spelling is the
+  (E0225, the `calls & overloads` family; the qualified spelling is the
   disambiguator). The ambiguity is a property of the import set, not of the call
   site: with `std/text` and `std/arrays` both imported, `"ab".repeat(3)` is one,
   and the diagnostic answers with both spellings (`text.repeat`,
@@ -146,7 +146,7 @@ The law:
   receiver — the receiver's type refuses it, or the receiver is a shape the sugar
   does not handle (a slice view's creation, `?`, a block; a binding, a literal, a
   field or index chain over one, a call result, and collection literals it does) —
-  the no-method error (E0230) keeps its wording and names the qualified call:
+  the no-method error (E0231) keeps its wording and names the qualified call:
   `'util.substring' is a free function of an imported unit; call it qualified with
   the receiver first: 'util.substring(s, ...)'`. A name no imported unit offers
   keeps the plain no-method error.
@@ -258,7 +258,7 @@ fn readConfig() -> i32 {
 
 The fallback law: a name armed with target declarations keeps at least one arm
 under the build's target — an arm that selects, or an unconditional
-declaration of the name as the fallback — or the build refuses by name (E0303,
+declaration of the name as the fallback — or the build refuses by name (E0321,
 naming the arms the source spells, the build's own target, and the two fixes).
 Feature cfgs keep the drop-to-nothing law (a build without `threads` compiles
 a wholly cfg'd-out unit to nothing); the fallback law is the target arms'
@@ -717,7 +717,7 @@ helpers`; a prebuilt module without the log reports the live count and names the
 build flags. Types resolve by name for the modules the run compiled;
 `--wasmtime` cannot read the table, so the pair refuses.
 
-The **cycle lint** (W0202) catches the shape at the declaration. The checker
+The **cycle lint** (W0003) catches the shape at the declaration. The checker
 builds the struct field-type graph — an edge from struct `S` to struct `T` when
 `S` declares a field whose type is the heap struct `T` — and a strongly connected
 component of size > 1 whose every edge is a strong field is a possible leak: the
@@ -725,7 +725,7 @@ diagnostic names the back edge and the `Weak[T]` spelling that breaks it. The
 exempt shapes stay quiet: a `Weak[T]` back edge (the fix itself), enum payload
 references (the payload spine is the data shape — the standard `List` enum
 self-references), a struct whose field is its own type (a size-1 component can
-still build acyclic chains, and the write-site lint W0215 catches the actual
+still build acyclic chains, and the write-site lint W0017 catches the actual
 self-store), collections (an `Array[T]` field's element type is not a field
 edge), tuples, fixed arrays, and generic instantiations. A lint, never an error:
 the shape permits leaks, it does not force them.
@@ -781,7 +781,7 @@ type error.
 
 The initializer is a **literal of the declared type**, or a **constant expression**
 over constants of scalar type. Three families, one compile-time-value law (anything
-else is E0209):
+else is E0210):
 
 - A scalar literal — an integer, float, bool, char or string, or a number with a
   leading `-`. Scalars keep the source-inlining law: every use site produces exactly
@@ -809,7 +809,7 @@ else is E0209):
   heap aggregate or a Bytes buffer in the static pool, a scalar the folded
   family carries —
   so the mention and lowering paths are the aggregate family's, byte for
-  byte. The law it evaluates under (every refusal is E0211, naming the
+  byte. The law it evaluates under (every refusal is E0212, naming the
   offending function or site):
 
   - **Purity.** The callee is a function whose body this compile holds — a

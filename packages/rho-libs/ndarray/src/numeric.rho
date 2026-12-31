@@ -3489,7 +3489,7 @@ fn lessCell[T: protocol.Dtype](x: T.Compute, y: T.Compute) -> bool {
 
 // The sort's shape is the stable bottom-up merge, not the comparator-
 // argument sort a general library would spell: the checker refuses a
-// generic fn value (E0226 — a generic fn name has no single type as a
+// generic fn value (E0227 — a generic fn name has no single type as a
 // bare name, and a `T`-parameterized value has no instantiation inside
 // the generic body), so the comparison walks inside the generic body
 // with lessCell called directly and the monomorphizer instantiates the
@@ -4236,7 +4236,7 @@ fn matvec[T: protocol.Dtype](
   // The a-window's storage at function scope: the strided corner's
   // materialized copy must outlive the slice the GEMM walks. The natural
   // spelling — materializing inside the else arm and slicing it out of the
-  // arm — is the compile-time refusal now (E0221, the slice-value escape
+  // arm — is the compile-time refusal now (E0222, the slice-value escape
   // law: the view roots at the arm's own binding, and the arm ends when the
   // if/else value is produced), so the storage declares here and both arms
   // view it at this scope.

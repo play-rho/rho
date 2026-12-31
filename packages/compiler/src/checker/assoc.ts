@@ -49,7 +49,7 @@ return class extends Base {
         this.error(
           `associated member '${member.name}' is already declared in trait '${trait.name}' — one name, one member`,
           member.nameSpan,
-          "E0234",
+          "E0235",
         );
         continue;
       }
@@ -63,7 +63,7 @@ return class extends Base {
           this.error(
             `unknown trait '${bound.name}' in the bound of associated type '${member.name}' of '${trait.name}'`,
             bound.nameSpan,
-            "E0230",
+            "E0231",
           );
           continue;
         }
@@ -71,7 +71,7 @@ return class extends Base {
           this.error(
             `duplicate trait '${bound.name}' in the bound of associated type '${member.name}' of '${trait.name}'`,
             bound.nameSpan,
-            "E0230",
+            "E0231",
           );
           continue;
         }
@@ -85,7 +85,7 @@ return class extends Base {
         this.error(
           `associated member '${member.name}' is already declared in trait '${trait.name}' — one name, one member`,
           member.nameSpan,
-          "E0234",
+          "E0235",
         );
         continue;
       }
@@ -96,7 +96,7 @@ return class extends Base {
         this.error(
           `associated const '${member.name}' must declare an integer type — i32, i64, byte, u32, u64, u16, i8 or i16: its value inlines into every type position that reads it (a fixed-array length needs an integer), so '${typeName(type)}' has no law to answer`,
           member.type.span,
-          "E0234",
+          "E0235",
         );
       }
     }
@@ -149,7 +149,7 @@ return class extends Base {
         this.error(
           `'type Rhs = ...;' is not the spelling that binds a binary operator trait's right-hand type — the binding rides the impl header's type argument: write 'impl ${traitName}[<type>] for <the type>' (omitting the argument binds 'Rhs' to 'Self')`,
           binding.nameSpan,
-          "E0234",
+          "E0235",
         );
         continue;
       }
@@ -158,7 +158,7 @@ return class extends Base {
         this.error(
           `'${binding.name}' is not an associated member of trait '${traitDecl.name}' — the trait declares (${[...(traitDecl.assocTypes ?? []).map((m) => `type ${m.name}`), ...(traitDecl.assocConsts ?? []).map((m) => `const ${m.name}`)].join(", ") || "no associated members"}); an impl binds exactly its trait's members`,
           binding.nameSpan,
-          "E0234",
+          "E0235",
         );
         continue;
       }
@@ -166,7 +166,7 @@ return class extends Base {
         this.error(
           `associated member '${binding.name}' is already bound in this impl — one binding per member`,
           binding.nameSpan,
-          "E0234",
+          "E0235",
         );
         continue;
       }
@@ -215,7 +215,7 @@ return class extends Base {
           this.error(
             `the binding of associated const '${binding.name}' declares '${typeName(bindingType)}', but trait '${traitDecl.name}' declares '${typeName(traitDeclared)}' — the impl must spell the trait's type`,
             declared.type.span,
-            "E0234",
+            "E0235",
           );
           continue;
         }
@@ -235,7 +235,7 @@ return class extends Base {
       }
     }
     // Completeness: every member the trait declares must be bound. This is
-    // the unbound-associated-member refusal (E0234) — an impl that omits a
+    // the unbound-associated-member refusal (E0235) — an impl that omits a
     // binding leaves the trait's requirements unspellable at every use site
     // that reads the projection, so the omission refuses at the impl, naming
     // the missing member and the binding spelling. The binary operator
@@ -261,7 +261,7 @@ return class extends Base {
         this.error(
           `unbound associated type '${member.name}' in impl '${traitName}' — the trait requires it, so every impl binds it: write 'type ${member.name} = <the type>;' in this impl`,
           decl.traitNameSpan ?? decl.span,
-          "E0234",
+          "E0235",
         );
       }
     }
@@ -270,7 +270,7 @@ return class extends Base {
         this.error(
           `unbound associated const '${member.name}' in impl '${traitName}' — the trait requires it, so every impl binds it: write 'const ${member.name}: <type> = <value>;' in this impl`,
           decl.traitNameSpan ?? decl.span,
-          "E0234",
+          "E0235",
         );
       }
     }
@@ -282,14 +282,14 @@ return class extends Base {
       this.error(
         `'type ${binding.name} = ...;' binds an associated type, and this impl declares no trait — associated bindings answer a trait's requirements; write 'impl <Trait> for ${decl.targetType.kind === "NamedType" ? decl.targetType.name : "<type>"}'`,
         binding.nameSpan,
-        "E0234",
+        "E0235",
       );
     }
     for (const binding of decl.assocConsts ?? []) {
       this.error(
         `'const ${binding.name} = ...;' binds an associated const, and this impl declares no trait — associated bindings answer a trait's requirements; write 'impl <Trait> for ${decl.targetType.kind === "NamedType" ? decl.targetType.name : "<type>"}'`,
         binding.nameSpan,
-        "E0234",
+        "E0235",
       );
     }
   }
@@ -368,7 +368,7 @@ return class extends Base {
         this.error(
           `'Self.${member}' is ambiguous: traits ${supers.map((t) => `'${t}'`).join(" and ")} each declare an associated type '${member}' and '${selfName}' implements them all — spell the trait's own signature's member through its context instead`,
           span,
-          "E0230",
+          "E0231",
         );
         return undefined;
       }
@@ -398,7 +398,7 @@ return class extends Base {
         this.error(
           `'Self.${member}' names no associated type of '${selfName}' — the projections resolve through a trait impl of the type that declares the member`,
           span,
-          "E0230",
+          "E0231",
         );
         return undefined;
       }
@@ -406,7 +406,7 @@ return class extends Base {
         this.error(
           `'Self.${member}' is ambiguous: traits ${candidates.map((t) => `'${t}'`).join(" and ")} each declare an associated type '${member}' and '${selfName}' implements them all — spell the trait's own signature's member through its context instead`,
           span,
-          "E0230",
+          "E0231",
         );
         return undefined;
       }
@@ -455,7 +455,7 @@ return class extends Base {
             ? `the projection '${member}.${nextMember}' names no bound: the associated type '${member}' declares no trait bounds, so '${nextMember}' names nothing through it — write the bounds on the declaration ('type ${member}: <Trait>;') and read the members those traits declare`
             : `no bound of associated type '${member}' declares an associated type '${nextMember}' — the projection reads the bounds the declaration carries (${boundTraits.map((t) => `'${t}'`).join(", ")})`,
           span,
-          "E0230",
+          "E0231",
         );
         return undefined;
       }
@@ -463,7 +463,7 @@ return class extends Base {
         this.error(
           `the projection '${member}.${nextMember}' is ambiguous: bound traits ${declaring.map((t) => `'${t}'`).join(" and ")} each declare an associated type '${nextMember}'`,
           span,
-          "E0230",
+          "E0231",
         );
         return undefined;
       }
@@ -495,7 +495,7 @@ return class extends Base {
         this.error(
           `the binding of associated type '${memberName}' answers '${typeName(boundType)}', which does not implement '${bound.name}' — the member declares '${bound.name}' as a bound, so every binding carries it`,
           span,
-          "E0230",
+          "E0231",
         );
       }
     }
@@ -549,7 +549,7 @@ return class extends Base {
       this.error(
         `no bound of '${head}' declares an associated type '${first}' — the bound traits (${closureTraits.map((t) => `'${t}'`).join(", ")}) declare their associated types on the trait body, and a projection reads one of those`,
         te.span,
-        "E0230",
+        "E0231",
       );
       return { kind: "error" };
     }
@@ -557,7 +557,7 @@ return class extends Base {
       this.error(
         `the projection '${te.name}' is ambiguous: bound traits ${declaring.map((t) => `'${t}'`).join(" and ")} each declare an associated type '${first}' — a bound may carry the member on one trait only, or constrain them apart with 'Iter[${first} = ...]'`,
         te.span,
-        "E0230",
+        "E0231",
       );
       return { kind: "error" };
     }
@@ -568,7 +568,7 @@ return class extends Base {
       this.error(
         `the projection '${te.name}' resolves at an instantiation of the generic declaration; no concrete type is bound to '${head}' here`,
         te.span,
-        "E0230",
+        "E0231",
       );
       return { kind: "error" };
     }
@@ -652,7 +652,7 @@ return class extends Base {
       templates.find((t) => (t.assocTypes ?? []).some((b) => b.name === member)) ?? templates[0]!;
     const binding = (template.assocTypes ?? []).find((b) => b.name === member);
     if (binding === undefined) {
-      // The impl exists but omits the binding: E0234 already refused the
+      // The impl exists but omits the binding: E0235 already refused the
       // omission at the impl, so the projection site stays silent (one
       // report per root cause, the poison law).
       return undefined;
@@ -695,13 +695,13 @@ return class extends Base {
   /** The projection refusal when no impl of the trait answers for the type. */
   noImplForProjection(traitName: string, member: string, concrete: RhoType, span: Span): void {
     // A concrete impl that exists but omits the binding already took the
-    // unbound-associated-member refusal (E0234) at the impl; the projection
+    // unbound-associated-member refusal (E0235) at the impl; the projection
     // site stays silent — one report per root cause.
     if (this.traitImpls.get(traitName)?.has(typeName(concrete))) return;
     this.error(
       `the projection '${member}' has no answer: no impl of '${traitName}' binds it for '${typeName(concrete)}' — the projection reads the binding the impl of '${traitName}' for '${typeName(concrete)}' makes`,
       span,
-      "E0230",
+      "E0231",
     );
   }
 
@@ -710,7 +710,7 @@ return class extends Base {
    * declaration's type position (`T.Item`, `T.Compute.Vec`): the first hop
    * reads the bound traits of `head` (supertraits included), and each further
    * hop reads the bounds the previous hop's associated-type declaration
-   * carries. A hop naming nothing refuses with the declaration voice (E0207);
+   * carries. A hop naming nothing refuses with the declaration voice (E0208);
    * an ambiguous hop is left to the resolution-time ambiguity voice.
    */
   validateProjectionInScope(
@@ -745,7 +745,7 @@ return class extends Base {
               : `no bound of '${head}' declares an associated type '${hop}' — the bound traits (${closure.map((t) => `'${t}'`).join(", ")}) declare theirs on the trait body, and a projection reads one of those`
             : `no bound of associated type '${hops[i - 1]!}' declares an associated type '${hop}' — the projection reads the bounds the declaration carries (${closure.map((t) => `'${t}'`).join(", ")})`,
           span,
-          "E0207",
+          "E0208",
         );
         return;
       }
@@ -771,7 +771,7 @@ return class extends Base {
             ? `the projection '${hop}.${hops[i + 1]!}' names no bound: the associated type '${hop}' declares no trait bounds, so '${hops[i + 1]!}' names nothing through it — write the bounds on the declaration ('type ${hop}: <Trait>;') and read the members those traits declare`
             : `no bound of associated type '${hop}' declares an associated type '${hops[i + 1]!}' — the projection reads the bounds the declaration carries (${next.map((t) => `'${t}'`).join(", ")})`,
           span,
-          "E0207",
+          "E0208",
         );
         return;
       }
@@ -835,7 +835,7 @@ return class extends Base {
           this.error(
             `type parameter '${head}' has no bound providing the associated const '${member}'; a const of a type parameter must come from one of its trait bounds${hint}`,
             expr.span,
-            "E0230",
+            "E0231",
           );
           return { kind: "error" };
         }
@@ -843,7 +843,7 @@ return class extends Base {
           this.error(
             `the projection '${expr.segments.join(".")}' needs a bound: type parameter '${head}' names no trait, and a projection reads a bound trait's associated const — add ': <the trait>' to '${head}' on the declaration`,
             expr.span,
-            "E0230",
+            "E0231",
           );
           return { kind: "error" };
         }
@@ -880,7 +880,7 @@ return class extends Base {
         this.error(
           `no bound of '${hopMember}' declares an associated const '${constMember}' — the projection reads the bounds the declaration carries (${chainTraits.map((t) => `'${t}'`).join(", ")})`,
           expr.span,
-          "E0230",
+          "E0231",
         );
         return { kind: "error" };
       }
@@ -888,7 +888,7 @@ return class extends Base {
         this.error(
           `the associated const '${constMember}' is ambiguous: bound traits ${declaring.map((t) => `'${t}'`).join(" and ")} each declare one`,
           expr.span,
-          "E0230",
+          "E0231",
         );
         return { kind: "error" };
       }
@@ -912,7 +912,7 @@ return class extends Base {
       this.error(
         `type parameter '${head}' has no bound providing the associated const '${member}'; a const of a type parameter must come from one of its trait bounds`,
         expr.span,
-        "E0230",
+        "E0231",
       );
       return { kind: "error" };
     }
@@ -922,7 +922,7 @@ return class extends Base {
           .map((t) => `'${t}'`)
           .join(" and ")} each declare one`,
         expr.span,
-        "E0230",
+        "E0231",
       );
       return { kind: "error" };
     }
@@ -988,7 +988,7 @@ return class extends Base {
       this.error(
         `'Self.${member}' names nothing here — 'Self' resolves inside an impl block, and a plain function's body reads a bound trait's const through its own type parameter: write '[T: Buf]' on the declaration and 'T.${member}' at the site`,
         span,
-        "E0230",
+        "E0231",
       );
       return undefined;
     }
@@ -998,7 +998,7 @@ return class extends Base {
       this.error(
         `'Self.${member}' names no implementing type here — the projection reads the binding of the impl being checked`,
         span,
-        "E0230",
+        "E0231",
       );
       return undefined;
     }
@@ -1020,7 +1020,7 @@ return class extends Base {
         this.error(
           `'Self.${member}' is ambiguous: traits ${supers.map((t) => `'${t}'`).join(" and ")} each declare an associated const '${member}'`,
           span,
-          "E0230",
+          "E0231",
         );
         return undefined;
       }
@@ -1040,7 +1040,7 @@ return class extends Base {
             ? `'Self.${member}' names no associated const of '${selfName}' — the projections resolve through a trait impl of the type that declares the member`
             : `'Self.${member}' is ambiguous: traits ${candidates.map((t) => `'${t}'`).join(" and ")} each declare an associated const '${member}'`,
           span,
-          "E0230",
+          "E0231",
         );
         return undefined;
       }
@@ -1090,7 +1090,7 @@ return class extends Base {
         this.error(
           `'${head}.${member}' reads no associated const here — a fixed-array length takes a plain integer literal, or a bound trait's const through a type parameter of the generic declaration ('T.${member}' with 'T: <the trait>' on the declaration)`,
           span,
-          "E0230",
+          "E0231",
         );
         return undefined;
       }
@@ -1104,7 +1104,7 @@ return class extends Base {
             ? `no bound of '${head}' declares an associated const '${member}' — a fixed-array length reads a bound trait's const (a supertrait's included), and none of (${closureTraits.map((t) => `'${t}'`).join(", ")}) declares it`
             : `the length '${head}.${member}' is ambiguous: bound traits ${declaring.map((t) => `'${t}'`).join(" and ")} each declare an associated const '${member}'`,
           span,
-          "E0230",
+          "E0231",
         );
         return undefined;
       }
@@ -1114,7 +1114,7 @@ return class extends Base {
         this.error(
           `the length '${head}.${member}' resolves at an instantiation of the generic declaration; no concrete type is bound to '${head}' here`,
           span,
-          "E0230",
+          "E0231",
         );
         return undefined;
       }
@@ -1187,7 +1187,7 @@ return class extends Base {
     }
     if (bindingType.kind === "error") return undefined;
     // The binding must spell the trait's declared type exactly — the same
-    // law the concrete collection enforces at the impl (E0234) — and the
+    // law the concrete collection enforces at the impl (E0235) — and the
     // initializer must be expression-checked before the fold reads it: the
     // fold's literal arms answer through the checked per-expression types,
     // so an unchecked initializer would refuse every read with the fold's
@@ -1199,7 +1199,7 @@ return class extends Base {
         this.error(
           `the binding of associated const '${member}' declares '${typeName(bindingType)}', but trait '${traitName}' declares '${typeName(traitDeclared)}' — the impl must spell the trait's type`,
           binding.type.span,
-          "E0234",
+          "E0235",
         );
         return undefined;
       }
@@ -1239,7 +1239,7 @@ return class extends Base {
         this.error(
           `the binding of associated const '${member}' must fold to a compile-time value — a literal of the declared type, or a constant expression over constants of scalar type`,
           entry.init.span,
-          "E0234",
+          "E0235",
         );
       }
       return undefined;
@@ -1250,7 +1250,7 @@ return class extends Base {
       this.error(
         `the binding of associated const '${member}' must fold to a scalar — its type declares an integer, and every projection reads the value into a type position`,
         entry.init.span,
-        "E0234",
+        "E0235",
       );
       return undefined;
     }
@@ -1270,7 +1270,7 @@ return class extends Base {
           ? `a fixed-array length needs an integer: associated const '${member}' folds to a non-integer value, and the length reads an integer binding`
           : `the associated const '${member}' folds to a non-integer value '${value.k}' — a use reads the declared integer scalar`,
         span,
-        "E0234",
+        "E0235",
       );
       return undefined;
     }
@@ -1281,7 +1281,7 @@ return class extends Base {
           ? `the associated const '${member}' answers ${value.value}, which is not a legal fixed-array length — a length is a positive integer the machine's memory can lay out`
           : `the associated const '${member}' answers ${value.value}, which does not fit a machine integer`,
         span,
-        "E0234",
+        "E0235",
       );
       return undefined;
     }
@@ -1319,7 +1319,7 @@ return class extends Base {
             this.error(
               `'Rhs' is not a constraint on a '${trait.name}' bound — a type may carry several impls of the trait binding different right-hand types ('impl ${trait.name}[f64] for T' beside the un-named one), so the constraint names one binding of many; the operator resolves by the operand pair, and a right-hand-specific algorithm bounds nothing — write the impl block over the type`,
               constraint.nameSpan,
-              "E0234",
+              "E0235",
             );
             continue;
           }
@@ -1327,7 +1327,7 @@ return class extends Base {
             this.error(
               `'${constraint.name}' is not an associated type of trait '${trait.name}' — a bound's constraint pins a member the trait declares with 'type ${constraint.name};'`,
               constraint.nameSpan,
-              "E0234",
+              "E0235",
             );
             continue;
           }
@@ -1373,7 +1373,7 @@ return class extends Base {
             this.error(
               `the impl of '${trait.name}' for '${typeName(concrete)}' binds '${constraint.name}' as '${typeName(actual)}', but the bound of '${bound.param}' in '${declName}' requires '${typeName(required)}' — a use site that constrains the associated type only accepts impls binding exactly that type`,
               span,
-              "E0230",
+              "E0231",
             );
           }
         }

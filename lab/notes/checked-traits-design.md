@@ -180,7 +180,7 @@ scoped to the thirteen compiler-predeclared operator traits:
 2. `fn twice[T: WrappingAdd](a: T) -> T { a.wrappingAdd(a) }` called with
    `i32` — **compiles and runs**; the bound holds through the registered
    impl, dispatch is monomorphized static dispatch.
-3. `impl Add for i32` — **refused**: `E0230 cannot impl 'Add' for 'i32':
+3. `impl Add for i32` — **refused**: `E0231 cannot impl 'Add' for 'i32':
    primitives keep their built-in operators`. The operator-trait refusal
    law is intact and untouched by Route A.
 4. The i64 and `byte` impls — **compile clean**; the per-width surface is
@@ -235,11 +235,11 @@ never enter it. Each leg verified by probe:
    `i32` answers `primOperatorTraitSupport`, whose default branch is
    `false` for every non-operator trait. Probe: the same `combo[T:
    WrappingAdd]` body called with `i32` WITHOUT the impl refuses —
-   `E0230 'i32' does not implement 'WrappingAdd' (bound of parameter 'T'
+   `E0231 'i32' does not implement 'WrappingAdd' (bound of parameter 'T'
    in 'combo')` — and with `f64` likewise. The trapping/wrapping builtin
    never satisfies the checked bound.
 2. **The reverse direction is the operator-trait refusal law.** `impl Add
-   for i32` refuses (`E0230 ... primitives keep their built-in operators`),
+   for i32` refuses (`E0231 ... primitives keep their built-in operators`),
    so nobody can register the machine ops under ANY trait name — the
    wrap/trap semantics of `+` are unnameable, and therefore unconfusable,
    by construction. A user trait named `WrappingAdd` cannot collide with
@@ -251,23 +251,23 @@ never enter it. Each leg verified by probe:
    spelling `a + b` resolves through the operator traits (user impls) or
    the builtin operand rules per instantiation. A struct with only `impl
    WrappingAdd for Wrap2` and no `Add` impl refuses `a + b` in a bounded
-   generic body — `E0230 operator '+' is not defined for 'Wrap2'; write
+   generic body — `E0231 operator '+' is not defined for 'Wrap2'; write
    'impl Add for Wrap2'` (probe). The bound does not leak the operator.
 4. **Coherence caps the meaning at one per pair.** A second `impl
-   WrappingAdd for i32` refuses — `E0207 two impls of trait 'WrappingAdd'
+   WrappingAdd for i32` refuses — `E0208 two impls of trait 'WrappingAdd'
    for 'i32' overlap — coherence: one trait has one impl per type`
    (probe). Nobody can add a second meaning to the bound after std's.
 5. **The orphan rule makes std the impl authority.** For a primitive
    target, `moduleOfName` answers the root module
    (`packages/compiler/src/checker/records.ts` line 1453), so the orphan
    check accepts only the trait's own module and the root module; a named
-   third module refuses — `E0235 the impl of trait 'traits.WrappingAdd'
+   third module refuses — `E0236 the impl of trait 'traits.WrappingAdd'
    for 'i32' must be written in the trait's module ('traits') or the
    type's ('the root module')` (probe, named module `consumer`). std/checked
    owns the trait, so std/checked registers the only impl a program can
    also get through coherence (leg 4); a user's root module cannot add a
    second one.
-6. **No dyn route.** `dyn WrappingAdd` refuses — `E0230 'dyn WrappingAdd'
+6. **No dyn route.** `dyn WrappingAdd` refuses — `E0231 'dyn WrappingAdd'
    has no trait-object form: a method takes a 'Self' parameter ... bound a
    type parameter with '[T: WrappingAdd]' instead` (probe) — the same
    static-only form the operator traits keep. Exactness has no dynamic
@@ -291,7 +291,7 @@ satisfaction direction, which is the boundary the mission names.
 **One load-law note.** Trait impls register from modules the program
 includes, the same law ext blocks spell: a program bounded by
 `WrappingAdd` must have `import "std/checked";` (directly or through its
-own unit) in the compile, or the bound misses with the plain E0230
+own unit) in the compile, or the bound misses with the plain E0231
 wording. That is the dependency a generic library states in its docs, not
 a new mechanism.
 
@@ -322,7 +322,7 @@ impl WrappingMul for i64 { fn wrappingMul(self, other: i64) -> i64 { wrapMul64(s
 // The saturating family: one trait per operation; the edge selection
 // spelled once per operation in a generic helper, the widths passing
 // their edges as values (associated consts typed `Self` refuse today —
-// E0207, probe — so the constants ride the impl's delegation line).
+// E0208, probe — so the constants ride the impl's delegation line).
 pub trait SaturatingAdd { fn saturatingAdd(self, other: Self) -> Self; }
 pub trait SaturatingSub { fn saturatingSub(self, other: Self) -> Self; }
 pub trait SaturatingMul { fn saturatingMul(self, other: Self) -> Self; }
@@ -428,7 +428,7 @@ would break this design) reds immediately.
 **No new diagnostic codes; no registry rows change.** The design runs on
 the existing families, each already named in `spec/internals/diagnostics.md`:
 
-- `E0230` (traits, impls & methods): the bound miss keeps its plain
+- `E0231` (traits, impls & methods): the bound miss keeps its plain
   wording for user traits on primitives — `'i32' does not implement
   'WrappingAdd' (bound of parameter 'T' in 'combo')`. The primitive note
   (`primitiveBoundNote`, `packages/compiler/src/checker/items.ts` line
@@ -438,14 +438,14 @@ the existing families, each already named in `spec/internals/diagnostics.md`:
   `WrappingAdd`; the plain wording is the correct voice for a bound whose
   answer is "import the unit / the impl is std's". The `dyn` refusal for
   the Self-parameter traits is the same family's existing record.
-- `E0207` (coherence): the one-impl-per-type cap on prim targets, and the
+- `E0208` (coherence): the one-impl-per-type cap on prim targets, and the
   duplicate-definition cap on `trait Add`-style collisions.
-- `E0235` (impl ownership): the orphan rule's prim case — the trait's
+- `E0236` (impl ownership): the orphan rule's prim case — the trait's
   module or the root module, named third modules refuse — is the wording
   the probe captured, already the family's documented shape.
 
 The one wording worth a look during landing (optional, cosmetic, no code
-change required): the E0235 message says "the type's ('the root module')"
+change required): the E0236 message says "the type's ('the root module')"
 for a prim target, which is accurate but easy to misread as advice to impl
 in the consumer's root. Leaving it alone is fine — the refusal is correct
 and the design's docs name the trait's module as the impl home.
@@ -489,7 +489,7 @@ The suite legs that hold the design honest, in landing order:
      `sumWrap[T: WrappingAdd]` over `[2147483647, 5, 5]` prints
      `-2147483639` (run probe — measured in this lane: the generic
      bound-driven accumulator answers the two's-complement wrap exactly);
-   - coherence: a second `impl WrappingAdd for i32` refuses E0207
+   - coherence: a second `impl WrappingAdd for i32` refuses E0208
      (compile-refusal probe);
    - the `dyn` refusal for a Self-parameter checked trait
      (compile-refusal probe).
@@ -546,14 +546,14 @@ All probes run under `RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry` and
 |---|---|---|
 | prim impl | `impl WrappingAdd for i32` + `2147483647.wrappingAdd(1)` | compiles clean |
 | bound dispatch | `twice[T: WrappingAdd](2147483647)` | compiles, dispatches through the impl |
-| operator refusal | `impl Add for i32` | E0230 "primitives keep their built-in operators" |
+| operator refusal | `impl Add for i32` | E0231 "primitives keep their built-in operators" |
 | i64/byte impls | `impl SaturatingAdd for i64` and `for byte` | compile clean |
-| bound miss | bound without impl, called with `i32` / `f64` | E0230 names the trait and the parameter |
-| struct under checked bound | `a + b` on `[T: WrappingAdd]`, struct without `Add` | E0230 "operator '+' is not defined for 'Wrap2'" |
+| bound miss | bound without impl, called with `i32` / `f64` | E0231 names the trait and the parameter |
+| struct under checked bound | `a + b` on `[T: WrappingAdd]`, struct without `Add` | E0231 "operator '+' is not defined for 'Wrap2'" |
 | prim under checked bound | `a + b` on `[T: WrappingAdd]`, `T = i32` | compiles (per-instantiation machine op — the honest boundary) |
 | wrap accumulator run | `sumWrap[T: WrappingAdd]([2147483647, 5, 5])` | prints `-2147483639` (bit-exact two's-complement wrap) |
-| dyn refusal | `x as dyn WrappingAdd` | E0230, the bound spelling named |
-| coherence | second `impl WrappingAdd for i32` | E0207 overlap |
-| orphan, named module | impl in third module `consumer` | E0235, trait's module or the root module |
+| dyn refusal | `x as dyn WrappingAdd` | E0231, the bound spelling named |
+| coherence | second `impl WrappingAdd for i32` | E0208 overlap |
+| orphan, named module | impl in third module `consumer` | E0236, trait's module or the root module |
 | orphan, root module | impl in the root file | passes (today's law; coherence still caps one impl) |
-| assoc const `Self` | `const MAX: Self;` in a trait | E0207 today — the design passes edges as values, not associated consts |
+| assoc const `Self` | `const MAX: Self;` in a trait | E0208 today — the design passes edges as values, not associated consts |

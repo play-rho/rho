@@ -367,7 +367,7 @@ describe("rho-lsp stdio handshake", { skip: loadSkip }, () => {
     }
   });
 
-  it("announces the healthy latch and the identity at initialized, and skips an oversized document with W0216", async (t) => {
+  it("announces the healthy latch and the identity at initialized, and skips an oversized document with W0018", async (t) => {
     // Every wait below is a wall clock, so the repo's wall-clock law
     // applies: on a uniformly slow machine the reading proves nothing, and
     // the leg skips cleanly (calibration-class — no force flag bypasses
@@ -485,7 +485,7 @@ describe("rho-lsp stdio handshake", { skip: loadSkip }, () => {
       if (diags === undefined) return;
       assert.equal(diags.params.uri, uri);
       assert.equal(diags.params.diagnostics.length, 1, "the skip publishes exactly one diagnostic");
-      assert.equal(diags.params.diagnostics[0].code, "W0216");
+      assert.equal(diags.params.diagnostics[0].code, "W0018");
       assert.match(diags.params.diagnostics[0].message, /too large to analyze/);
       assert.equal(diags.params.diagnostics[0].severity, 2, "the skip is a warning, not an error");
 
@@ -501,7 +501,7 @@ describe("rho-lsp stdio handshake", { skip: loadSkip }, () => {
       );
       if (fixed === undefined) return;
       assert.equal(fixed.params.diagnostics.length, 1);
-      assert.equal(fixed.params.diagnostics[0].code, "E0207");
+      assert.equal(fixed.params.diagnostics[0].code, "E0208");
 
       const shutdown = server.request("shutdown", null);
       const verdict = await guardedWait(t, "the shutdown response", shutdown.response);

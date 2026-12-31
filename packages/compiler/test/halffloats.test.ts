@@ -279,49 +279,49 @@ describe("f16/bf16: the conversion surface", () => {
   it("the surface refusals: no arithmetic, no ordering, no formatting, no casts, no hashing, no boundary", () => {
     expectError(
       "fn main() -> i32 { let h: f16 = f16.fromBits(0x3C00); let x = h + 1.0; 0 }",
-      "E0207",
+      "E0208",
       "requires numeric operands",
     );
     expectError(
       "fn main() -> i32 { let h: f16 = f16.fromBits(0x3C00); let x = h < 1.0; 0 }",
-      "E0207",
+      "E0208",
       "cannot compare",
     );
     expectError(
       "fn main() -> i32 { let h: f16 = f16.fromBits(0x3C00); println(h); 0 }",
-      "E0224",
+      "E0225",
       "cannot write a value of type 'f16'",
     );
     expectError(
       "fn main() -> i32 { let h: f16 = f16.fromBits(0x3C00); let x = h as f64; 0 }",
-      "E0207",
+      "E0208",
       "cannot cast 'f16'",
     );
     expectError(
       "fn main() -> i32 { let mut m: Map[f16, i32] = Map.new(); 0 }",
-      "E0218",
+      "E0219",
       "cannot be hashed",
     );
     // The boundary: no ABI kind exists for the half arrays, every direction.
     expectError(
       "pub fn take(xs: Array[f16]) -> i32 { xs.len() }\nfn main() -> i32 { 0 }",
-      "E0236",
+      "E0300",
       "exported function 'take' takes a 'Array[f16]' parameter",
     );
     expectError(
       "pub fn give() -> Array[f16] { let xs: Array[f16] = []; xs }\nfn main() -> i32 { 0 }",
-      "E0236",
+      "E0300",
       "exported function 'give' returns 'Array[f16]'",
     );
     expectError(
       'extern "env" fn host(xs: Array[f16]) -> i32;\nfn main() -> i32 { 0 }',
-      "E0237",
+      "E0301",
       "extern 'host' takes a 'Array[f16]' parameter",
     );
     // The i16x8 window acts on the half arrays, not on the wide ones.
     expectError(
       "fn main() -> i32 { let xs: Array[i32] = []; let v = xs.loadI16x8(0); 0 }",
-      "E0230",
+      "E0231",
       "only defined on Array[f16, bf16]",
     );
   });

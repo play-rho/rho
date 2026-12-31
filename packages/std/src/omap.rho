@@ -211,7 +211,7 @@ impl Omap[K, V] {
     let mut ks: Array[K] = Array.new(n + 1);
     let mut vs: Array[V] = Array.new(n + 1);
     // The parallel-array copy keeps the indexed walk: the zip over two
-    // field slices is refused (E0221 — one field path yields one root
+    // field slices is refused (E0222 — one field path yields one root
     // view, and a second zip re-slicing the same fields collides with the
     // first zip's still-live views), so the indices stay.
     for i in 0..idx {

@@ -142,7 +142,7 @@ export interface RhoEsbuildPluginOptions {
   /**
    * The wasm feature tiers the build declares, spelled exactly. The list is
    * handed to the compiler as `build.features`: omitting `"simd"` rejects
-   * every SIMD call at its site with a pointed E0300 diagnostic. Unknown
+   * every SIMD call at its site with a pointed E0318 diagnostic. Unknown
    * names are a build error naming the known set (`WASM_FEATURES`). Unlike
    * the vite plugin there is no browserslist reading here: absent, the
    * manifest's `[build] features` (or the compiler's default) applies —
@@ -169,7 +169,7 @@ export interface RhoEsbuildPluginOptions {
    * build — the same seam the vite plugin's `define` and the CLI's `--set`
    * spell, layered OVER the manifest's `[build.define]` per key. Each value
    * is the raw text the compiler parses against the constant's declared
-   * type at compile time (E0210 on a mismatch, W0204 for a name nothing
+   * type at compile time (E0211 on a mismatch, W0005 for a name nothing
    * declares); the defines are identity inputs, so two builds of one
    * source with the same table are byte-identical.
    */

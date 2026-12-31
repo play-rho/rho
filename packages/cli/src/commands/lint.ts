@@ -1,5 +1,5 @@
 /** The `rho lint` arm — every `*.rho` under the given roots compiled as the
- * module it ships as, the W02xx findings printed, fixed (`--fix`) or
+ * module it ships as, the W00xx findings printed, fixed (`--fix`) or
  * serialized (`--format sarif|json`), every finding reported at its rule's
  * honored and stale keeps refusing the run. Beside the arm live its two
  * private machineries: the `lint-keeps.toml` reader and the repo-library
@@ -31,7 +31,7 @@ import type { CommandContext } from "./context.js";
  * the library's own sources must route every dependency at those SOURCE
  * trees, never at an installed copy: a driver that imports a std unit by
  * its climb and a package by its route would otherwise load one unit twice
- * from two spellings of the same tree, and the types would clash (E0207 on
+ * from two spellings of the same tree, and the types would clash (E0208 on
  * two `random.Xo`s). Null outside such a tree.
  */
 function repoLibraryRootsFor(absDisplay: string): { std: string; libs: Array<{ name: string; root: string }> } | null {
@@ -153,12 +153,12 @@ export async function runLint({ args, cmd }: CommandContext): Promise<void> {
   }
   const lintMachine = lintFormat !== "human";
 
-  // --list is the registry: the W02xx rows in the shape the errors page
+  // --list is the registry: the W00xx rows in the shape the errors page
   // and `rho --explain` print, read straight from the compiler's table so
   // the lint command's own self-description can never drift from it.
   if (flags.has("--list")) {
-    console.log("rho lint runs the W02xx lints — the warning block the diagnostic registry allocates:");
-    for (const row of DIAGNOSTIC_CODES.filter((row) => row.code.startsWith("W02"))) {
+    console.log("rho lint runs the W00xx lints — the warning block the diagnostic registry allocates:");
+    for (const row of DIAGNOSTIC_CODES.filter((row) => row.code.startsWith("W00"))) {
       console.log("");
       console.log(`${row.code} ${row.name} — ${row.phase} · ${row.family}`);
         console.log(`  ${row.summary}`);
@@ -182,7 +182,7 @@ export async function runLint({ args, cmd }: CommandContext): Promise<void> {
   }
 
   // The std profile, when the run asked for it: `--std-profile <root>`
-  // names the tree whose units the module-example lint (W0209) judges —
+  // names the tree whose units the module-example lint (W0011) judges —
   // the spelling std's CI and release tooling passes. The root joins the
   // lint inputs, and a bare `rho lint --std-profile std` lints the
   // profiled tree alone; no directory or route name selects the profile
@@ -261,7 +261,7 @@ export async function runLint({ args, cmd }: CommandContext): Promise<void> {
   let firstLeft: string | undefined;
   let failedFiles = 0;
   // The hint tallies: findings the rule table declares non-gating
-  // (W0210). They report and count, never gate the exit status.
+  // (W0012). They report and count, never gate the exit status.
   let hintTotal = 0;
   let hintFiles = 0;
   // The machine reporters' rows, in sweep order: one entry per lint
@@ -392,7 +392,7 @@ export async function runLint({ args, cmd }: CommandContext): Promise<void> {
       ({ d }) =>
         (d.severity === "warning" || d.severity === "hint") &&
         d.code !== undefined &&
-        d.code.startsWith("W02"),
+        d.code.startsWith("W00"),
     );
     const printDiagnostic = ({ module, local }: { module: ProjectModuleInfo; local: Diagnostic }): void => {
       console.error(formatDiagnostic(module.source, local, label));
@@ -415,7 +415,7 @@ export async function runLint({ args, cmd }: CommandContext): Promise<void> {
     if (lintFindings.length === 0) continue;
     // Every finding is reported. There is no suppression list: a warning
     // is either fixed in the source or the lint must not raise it. The
-    // rule table's declared gate splits the row's effects: a hint (W0210)
+    // rule table's declared gate splits the row's effects: a hint (W0012)
     // reports and never fails the run or blocks --fix; a warning counts
     // and gates.
     const reportedFindings = lintFindings;
@@ -450,7 +450,7 @@ export async function runLint({ args, cmd }: CommandContext): Promise<void> {
       // re-check the rewritten file the same way: a rewrite that does not
       // compile reverts byte-for-byte, and the file counts as failed.
       // Only the gating findings' edits apply — a hint never blocks a fix
-      // run and never contributes an edit (W0210 carries none: the
+      // run and never contributes an edit (W0012 carries none: the
       // conversion is the editor's opt-in action).
       const target = project.modules.find((m) => m.path === absDisplay)!;
       const edits = gatingFindings

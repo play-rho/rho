@@ -129,7 +129,7 @@ Reading the numbers honestly:
 implementation would ride the existing feature-tier law
 (`packages/compiler/src/features.ts`: reserved tiers recorded in the
 `rho_abi` section, one `WebAssembly.validate` probe module per tier, hosts
-refuse by name — the same shape an E0213 gate takes; `funcrefs` would join
+refuse by name — the same shape an E0214 gate takes; `funcrefs` would join
 the reserved list with a probe module shaped like the microbench B module):
 
 - `typetable.ts` and `reach.ts` are unchanged (the indirect signatures are

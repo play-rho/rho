@@ -288,7 +288,7 @@ describe("core.no_core — the bootstrap core (packages/core/no_core)", () => {
     assert.ok(
       user.result.diagnostics.some(
         (d) =>
-          d.code === "E0224" &&
+          d.code === "E0225" &&
           d.message.includes("the raw implementation vocabulary resolves only through the compiler's 'core/raw' intrinsic module"),
       ),
       "the refusal must name the intrinsic module as the only door",
@@ -297,7 +297,7 @@ describe("core.no_core — the bootstrap core (packages/core/no_core)", () => {
     const alloc = compileProject("fn main() -> i32 { rho_alloc(24, 3) }", { path: "user.rho" });
     assert.equal(alloc.result.ok, false, "a plain user file must refuse rho_alloc");
     assert.ok(
-      alloc.result.diagnostics.some((d) => d.code === "E0224"),
+      alloc.result.diagnostics.some((d) => d.code === "E0225"),
       "the allocator-entry names refuse without the import like the rest",
     );
 
@@ -326,7 +326,7 @@ describe("core.no_core — the bootstrap core (packages/core/no_core)", () => {
     assert.ok(
       stdSite.result.diagnostics.some(
         (d) =>
-          d.code === "E0224" &&
+          d.code === "E0225" &&
           d.message.includes("the raw implementation vocabulary resolves only through the compiler's 'core/raw' intrinsic module"),
       ),
       "raw_load32 must refuse at the std site with the intrinsic module named",
@@ -335,10 +335,10 @@ describe("core.no_core — the bootstrap core (packages/core/no_core)", () => {
     // At an intrinsic site the ordinary laws hold: arity and types.
     const arity = compileStandalone('import "core/raw";\nfn f() -> i32 { raw.load32(1, 2) }', "probe.rho");
     assert.equal(arity.result.ok, false, "arity errors still report at an intrinsic site");
-    assert.ok(arity.result.diagnostics.some((d) => d.code === "E0224" && d.message.includes("expects 1 argument")));
+    assert.ok(arity.result.diagnostics.some((d) => d.code === "E0225" && d.message.includes("expects 1 argument")));
 
     const types = compileStandalone('import "core/raw";\nfn f() -> i32 { raw.load32("x") }', "probe.rho");
     assert.equal(types.result.ok, false, "type errors still report at an intrinsic site");
-    assert.ok(types.result.diagnostics.some((d) => d.code === "E0207" && d.message.includes("expected 'i32'")));
+    assert.ok(types.result.diagnostics.some((d) => d.code === "E0208" && d.message.includes("expected 'i32'")));
   });
 });

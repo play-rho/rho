@@ -22,7 +22,7 @@ export interface EmitOptions {
    * undefined: the default surface applies — the SIMD tier available,
    * everything else baseline). A spelled list is the law for this build:
    * a tier it omits is refused at its use sites (`"simd"` omitted rejects
-   * every SIMD method, splat and window load/store with a pointed E0300
+   * every SIMD method, splat and window load/store with a pointed E0318
    * diagnostic — the gate cannot be defeated by program code), every
    * RESERVED tier it spells is recorded into the module's `rho_abi` section,
    * declaring the run target: hosts probe each recorded feature with
@@ -553,8 +553,8 @@ export interface EmitOptions {
    * type at compile time: an int, float or bool constant takes the matching
    * literal spelling, a string constant takes the text verbatim, and a
    * mismatch is a compile error naming both the constant and the value
-   * (E0210); an override naming a constant the source does not declare is a
-   * warning (W0204). The overridden initializer is the synthesized literal —
+   * (E0211); an override naming a constant the source does not declare is a
+   * warning (W0005). The overridden initializer is the synthesized literal —
    * both const families (the source-inlined scalar literal and the folded
    * aggregate/expression family) read it, so every use site sees the build's
    * value and the module stays deterministic: the defines are identity
@@ -583,7 +583,7 @@ export interface EmitOptions {
    * checker enforces the named surface at every need: a `print`/`readLine`
    * call, a status-returning `main` (its `_start` wrapper imports
    * `proc_exit`), a `wasi_snapshot_preview1` extern declaration — anything
-   * whose tier the setting withholds refuses with E0302, naming the
+   * whose tier the setting withholds refuses with E0320, naming the
    * setting, so a module built under `none` instantiates from the empty
    * import object and a module built under `streams` never carries an fs
    * import. The emitter's capability recording reads the same need: the
@@ -597,7 +597,7 @@ export interface EmitOptions {
    * ceilings one `const NAME: T = comptime f(args);` evaluation may spend —
    * `maxSteps` over the evaluator's statement/expression steps and
    * `maxDepth` over its call frames. The checker enforces them where the
-   * evaluation runs; exceeding either refuses with E0211 naming the budget
+   * evaluation runs; exceeding either refuses with E0212 naming the budget
    * and the raise. Absent: the defaults the checker states (4,000,000
    * steps, 128 frames) — the std range tables build well inside them.
    */

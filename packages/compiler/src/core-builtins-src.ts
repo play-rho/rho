@@ -47,7 +47,7 @@ export const CORE_BUILTINS_MOD_RHO = `/// core.builtins — the builtin method s
 /// compiler, not the library.
 ///
 /// THE MONOMORPHIZATION LAW (why the module is byte-invisible): every
-/// function is generic — and, the export-boundary law E0236 agreeing, none
+/// function is generic — and, the export-boundary law E0300 agreeing, none
 /// is pub: an export has no call site to specialize at — and no call site
 /// in a user program names these spellings, so no instance monomorphizes and
 /// the reachability walk tree-shakes the module whole. A build's emitted

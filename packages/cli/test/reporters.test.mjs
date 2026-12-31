@@ -2,7 +2,7 @@
  * The machine reporters' schema pins: `rho test --reporter junit|json`,
  * `rho lint --format sarif|json` and `rho fmt --format json`, asserted
  * field by field on the committed fixture project
- * (test/fixtures/reporters — one clean module, one deliberate W0210
+ * (test/fixtures/reporters — one clean module, one deliberate W0012
  * finding, and five test files: passing, failing a check, not compiling,
  * trapping at runtime, leaking at exit — one fixture per failure family,
  * so every evidence field the reporters carry is populated by some
@@ -69,7 +69,7 @@ function xmlEscape(text) {
  */
 const TYPO_AT = "at tests/typo.test.rho:7:20";
 const TYPO_DIAGNOSTIC = [
-  "tests/typo.test.rho:7:20: error[E0207]: initializing 'count': expected 'i32', found 'string'",
+  "tests/typo.test.rho:7:20: error[E0208]: initializing 'count': expected 'i32', found 'string'",
   "  |",
   '7 |   let count: i32 = "four";',
   "  |                    ^^^^^^",
@@ -288,22 +288,22 @@ describe("rho lint --format sarif — the SARIF 2.1.0 document's schema", { skip
       // The rules are the diagnostics registry's rows, serialized — never a
       // hand-maintained copy.
       assert.equal(run.tool.driver.rules.length, DIAGNOSTIC_CODES.length);
-      const w0210Row = DIAGNOSTIC_CODES.find((row) => row.code === "W0210");
-      assert.match(w0210Row.summary, /hint/, "the registry names W0210's declared severity");
-      const w0210Rule = run.tool.driver.rules.find((rule) => rule.id === "W0210");
+      const w0210Row = DIAGNOSTIC_CODES.find((row) => row.code === "W0012");
+      assert.match(w0210Row.summary, /hint/, "the registry names W0012's declared severity");
+      const w0210Rule = run.tool.driver.rules.find((rule) => rule.id === "W0012");
       assert.deepEqual(w0210Rule, {
         id: w0210Row.code,
         name: w0210Row.name,
         shortDescription: { text: w0210Row.summary },
         fullDescription: { text: w0210Row.cause },
         help: { text: w0210Row.fix },
-        helpUri: errorsUrl("W0210"),
+        helpUri: errorsUrl("W0012"),
       });
       // One result: the fixture's deliberate advisory, the SARIF note level
       // (the spelling a hint takes), located.
       assert.equal(run.results.length, 1);
       assert.deepEqual(run.results[0], {
-        ruleId: "W0210",
+        ruleId: "W0012",
         level: "note",
         message: {
           text: "'i' paces the loop by hand — 'let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }' is the manual index loop (consider 'for i in 0..xs.len()' only after checking that the sequence length, the counter's lifetime and the indexed reads keep their meaning; 'rho lint --fix' does not rewrite it)",
@@ -331,7 +331,7 @@ describe("rho lint --format sarif — the SARIF 2.1.0 document's schema", { skip
         join(dir, "broken.rho"),
         'fn main() -> i32 {\n  let count: i32 = "four";\n  0\n}\n',
       );
-      // A gating warning beside them: an undocumented pub fn's W0208 rides
+      // A gating warning beside them: an undocumented pub fn's W0010 rides
       // at the warning level, the level a standing finding fails the run on.
       writeFileSync(join(dir, "bare.rho"), "pub fn area(w: i32, h: i32) -> i32 { w * h }\nfn main() -> i32 { 0 }\n");
       writeFileSync(join(dir, "clean.rho"), "fn main() -> i32 {\n  0\n}\n");
@@ -349,7 +349,7 @@ describe("rho lint --format sarif — the SARIF 2.1.0 document's schema", { skip
       assert.match(first.message.text, /expected 'i32', found 'string'/);
       const warning = doc.runs[0].results.find((row) => row.level === "warning");
       assert.ok(warning !== undefined, "a gating warning rides at the warning level");
-      assert.equal(warning.ruleId, "W0208");
+      assert.equal(warning.ruleId, "W0010");
       assert.equal(warning.locations[0].physicalLocation.artifactLocation.uri, "bare.rho");
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -399,7 +399,7 @@ describe("rho lint --format json — the plain JSON document's schema", { skip: 
         findings: [],
         hints: [
           {
-            code: "W0210",
+            code: "W0012",
             message: w0210Message,
             file: "src/loop.rho",
             line: 8,

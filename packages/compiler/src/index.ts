@@ -121,7 +121,7 @@ export interface CompileResult {
 }
 
 /**
- * Map RC-balance verification failures to user-facing E0900 diagnostics.
+ * Map RC-balance verification failures to user-facing E9000 diagnostics.
  * A failure is an internal invariant break (the deterministic RC pass must
  * balance), so the diagnostic carries the IR function and the verifier's own
  * explanation, spanning the offending function's name when the IR was lowered
@@ -134,7 +134,7 @@ export function rcBalanceDiagnostics(rcVerify: RcVerifyResult): Diagnostic[] {
     makeError(
       `internal RC balance error in '${d.func}': ${d.message}`,
       d.span ?? makeSpan(0, 0),
-      "E0900",
+      "E9000",
     ),
   );
 }
@@ -268,7 +268,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     attachDocRuns(source, parsed.module.items, 0, comments);
     // The build's selection law rides the single-file path exactly as the
     // project driver applies it: a `#![requires(name)]` contract the build
-    // does not provide refuses the file (E0300 at the attribute), and a
+    // does not provide refuses the file (E0318 at the attribute), and a
     // cfg'd-out item drops before anything type-checks, its name joining
     // the dropped table so a use is the ordinary undefined-name error
     // naming the variant.
@@ -279,14 +279,14 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     const target = buildTarget(opts?.build);
     const cfgDropped = new Map<string, string>();
     let fileRefused = false;
-    // The shared region's build contract (E0305): the manifest loader
+    // The shared region's build contract (E0323): the manifest loader
     // passes `shared-region-bytes` through on purpose (a profile may layer
     // the feature in), so the check judges the pairing here — the orphan
     // build refuses before anything type-checks, with the cure named. The
     // project driver's twin sits in buildProject; the emitter keeps its own
     // refusal as the direct-API backstop.
     if (opts?.build?.sharedRegionBytes !== undefined && !features.includes("threads")) {
-      parsed.diagnostics.push(makeError(SHARED_REGION_ORPHAN_MESSAGE, makeSpan(0, 0), "E0305"));
+      parsed.diagnostics.push(makeError(SHARED_REGION_ORPHAN_MESSAGE, makeSpan(0, 0), "E0323"));
       fileRefused = true;
     }
     const unmetContractNames: string[] = [];
@@ -301,7 +301,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
           makeError(
             `this module states #![requires(${attr.name})] and this build does not provide it — add "${attr.name}" to the build's [build].features list, or drop the contract`,
             attr.span,
-            "E0300",
+            "E0318",
           ),
         );
         fileRefused = true;
@@ -316,7 +316,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
         if (name !== undefined) cfgDropped.set(name, note);
       }
     } else {
-      // The target-arm coverage law (E0303), the single-file twin of the
+      // The target-arm coverage law (E0321), the single-file twin of the
       // project driver's pass: one file is one module, so the same groups
       // answer — a name armed with `cfg(target(…))` declarations keeps at
       // least one surviving arm or an unconditional fallback, or the build
@@ -386,7 +386,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
           makeError(
             `no arm of '${name}' survives this build: its declarations are target-selected (${entry.targets.map((t) => `target(${t})`).join(", ")}) and the build's target is '${target}' — add an unconditional fallback declaration, or an arm for target '${target}' (the manifest's [host].target names the build's target)`,
             entry.span,
-            "E0303",
+            "E0321",
           ),
         );
       }
@@ -544,7 +544,7 @@ export function compile(source: string, opts?: ProjectOptions): CompileResult {
  * `runPassPipeline`, and shapes the result from the outputs bag. The
  * verifier must stay silent on anything that just went through the RC
  * insertion — its failure branch is the internal-bug tripwire that maps to
- * E0900 diagnostics.
+ * E9000 diagnostics.
  */
 function compileChecked(
   checked: CheckResult,
@@ -720,7 +720,7 @@ function compileChecked(
   // The unwind build's landing pads: the compose pass produced them after
   // the verifier held (an abort build never reaches it — no function
   // carries pad facts); its failure branch is the composition's own law,
-  // E0901.
+  // E9001.
   const unwindPads = forcedUnwindPads ?? outputs.unwindPads;
   if (unwindPads !== undefined && !unwindPads.ok) {
     return {
@@ -730,7 +730,7 @@ function compileChecked(
       diagnostics: [
         ...checked.diagnostics,
         ...unwindPads.diagnostics.map((d) =>
-          makeError(`unwind landing pad in '${d.func}': ${d.message}`, makeSpan(0, 0), "E0901"),
+          makeError(`unwind landing pad in '${d.func}': ${d.message}`, makeSpan(0, 0), "E9001"),
         ),
       ],
     };
@@ -797,7 +797,7 @@ function compileChecked(
  * No rho source can reach `compile`'s tripwire branch: the deterministic RC
  * pass must balance, so the verifier firing means a compiler bug. The test
  * suite drives the branch through this injection point instead, pinning the
- * failure shape (`ok: false`, E0900 diagnostics merged in). Not part of the
+ * failure shape (`ok: false`, E9000 diagnostics merged in). Not part of the
  * supported API; do not call from production code.
  */
 export function compileWithForcedRcVerify(
@@ -812,13 +812,13 @@ export function compileWithForcedRcVerify(
  * module, with the landing-pad composition's result replaced by
  * `forcedUnwindPads`. `opts` rides through, so the caller compiles with
  * `panic: "unwind"` — the only build whose pipeline carries pad facts — and
- * the forced failure shape is what the emit tail's E0901 branch reads.
+ * the forced failure shape is what the emit tail's E9001 branch reads.
  *
  * // test-only
  * No rho source can reach `compile`'s landing-pad refusal branch: the pads
  * compose from rc-insert's own recorded facts, so the verification firing
  * means a compiler bug. The test suite drives the branch through this
- * injection point instead, pinning the failure shape (`ok: false`, E0901
+ * injection point instead, pinning the failure shape (`ok: false`, E9001
  * diagnostics merged in). Not part of the supported API; do not call from
  * production code.
  */

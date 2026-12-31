@@ -108,11 +108,11 @@ fn main() -> i32 {
   ["lint/missing-doc-warns",
     'pub fn area(w: i32, h: i32) -> i32 { w * h }\nfn main() -> i32 { 0 }\n',
     "WARN-RUN",
-    { code: "W0208", message: "carries no doc paragraph", want: 0 }],
+    { code: "W0010", message: "carries no doc paragraph", want: 0 }],
   ["lint/manual-index-loop-warns",
     'fn main() -> i32 {\n  let xs: Array[i32] = [3, 1, 4];\n  let mut total = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    total += xs[i];\n    i += 1;\n  }\n  total\n}\n',
     "WARN-RUN",
-    { code: "W0210", message: "paces the loop by hand", want: 8 }],
+    { code: "W0012", message: "paces the loop by hand", want: 8 }],
   // ---- graphics/linalg ----
   // The unit compiled as a real multi-file program through the std scope:
   // the acceptance loop's zero-allocation claim (the checksum pins the

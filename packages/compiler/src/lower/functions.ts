@@ -187,7 +187,7 @@ return class extends Base {
     // 16667 refuses), and three lawful 8000-element arrays measure 72008 —
     // every shape over the ceiling refuses here with the named E0400
     // diagnostic instead of dying at the engine's validation with no span
-    // and no cure. The checker's per-array width law (E0219,
+    // and no cure. The checker's per-array width law (E0220,
     // FIXED_ARRAY_MAX_ELEMENTS) names the single-huge-array face first.
     const frameSlots = declaredSlotsOfRows(this.locals);
     if (frameSlots > INLINE_LOCALS_CEILING) {
@@ -1218,7 +1218,7 @@ return class extends Base {
     for (const param of fnType.params) {
       const value = invokeSetValue(param);
       if (value === undefined) {
-        // The checker refuses this shape (E0249); the lowering still builds
+        // The checker refuses this shape (E0313); the lowering still builds
         // a body the walk keeps whole — read the parameter as its plain
         // wasm width so every later stage sees a consistent function.
         values.push({ kind: "scalar", name: "i32" });

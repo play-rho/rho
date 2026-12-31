@@ -37,7 +37,7 @@ async function runMain(source: string, expected: number | bigint): Promise<void>
 function expectCheckerError(
   source: string,
   message: string,
-  code = "E0207",
+  code = "E0208",
 ): void {
   const result = check(source);
   assert.equal(result.ok, false, "expected the program to be rejected");
@@ -113,7 +113,7 @@ describe("overload precedence: arity first, then exact types", () => {
       fn f(a: string) -> i32 { 2 }
       fn f(a: bool) -> i32 { 3 }
       fn main() -> i32 { f(1.5) }`,
-      "no overload of 'f' matches the argument types (f64); declared as 'f(i32) -> i32', 'f(string) -> i32', 'f(bool) -> i32'", "E0224",
+      "no overload of 'f' matches the argument types (f64); declared as 'f(i32) -> i32', 'f(string) -> i32', 'f(bool) -> i32'", "E0225",
     );
   });
 
@@ -122,7 +122,7 @@ describe("overload precedence: arity first, then exact types", () => {
       `fn f(a: i32) -> i32 { 1 }
       fn f(a: string, b: string) -> i32 { 2 }
       fn main() -> i32 { f(1, 2, 3) }`,
-      "no overload of 'f' takes 3 argument(s); declared as 'f(i32) -> i32', 'f(string, string) -> i32'", "E0224",
+      "no overload of 'f' takes 3 argument(s); declared as 'f(i32) -> i32', 'f(string, string) -> i32'", "E0225",
     );
   });
 
@@ -227,7 +227,7 @@ describe("overloads: boundaries on imported and project surfaces", () => {
     // the ROOT file's pub fns cross the ABI, so an imported module's `pub`
     // is surface notation only and its names carry the `lib.` prefix. A set
     // there is an ordinary private set: resolved per call site, exported to
-    // nobody. (The root file's own pub overload is still E0236 — pinned
+    // nobody. (The root file's own pub overload is still E0300 — pinned
     // right below.)
     const project = compileProject(
       'import "lib";\nfn main() -> i32 { return lib.mix(1i32) + lib.mix("ab") * 10; }',
@@ -254,7 +254,7 @@ describe("overloads: boundaries on imported and project surfaces", () => {
     );
   });
 
-  it("the ROOT file's own pub overload is still E0236 in a project", () => {
+  it("the ROOT file's own pub overload is still E0300 in a project", () => {
     const project = compileProject(
       "pub fn mix(a: i32) -> i32 { a }\nfn mix(a: string) -> i32 { 1 }\nfn main() -> i32 { return mix(1); }",
       { resolve: files({}) },
@@ -262,7 +262,7 @@ describe("overloads: boundaries on imported and project surfaces", () => {
     assert.equal(project.result.ok, false);
     assert.ok(
       project.result.diagnostics.some(
-        (d) => d.code === "E0236" && d.message.includes("cannot join an overload set"),
+        (d) => d.code === "E0300" && d.message.includes("cannot join an overload set"),
       ),
       JSON.stringify(project.result.diagnostics),
     );
@@ -331,7 +331,7 @@ describe("overloads inside a generic function body", () => {
       fn width(x: Array[i32]) -> i32 { x.len() * 100 }
       fn drive[T](v: T) -> i32 { width(v) }
       fn main() -> i32 { return drive(true); }`,
-      "no overload of 'width' matches the argument types (bool); declared as 'width(i32) -> i32', 'width(Array[i32]) -> i32'", "E0224",
+      "no overload of 'width' matches the argument types (bool); declared as 'width(i32) -> i32', 'width(Array[i32]) -> i32'", "E0225",
     );
   });
 
@@ -357,14 +357,14 @@ describe("overloads: boundary diagnostics keep their pointed shape", () => {
   it("the generic boundary fires whichever declaration comes second", () => {
     expectCheckerError(
       "fn j(a: i32) -> i32 { a }\nfn j[T](x: T) -> T { x }\nfn main() -> i32 { 0 }",
-      "cannot overload a generic function: 'j' takes type parameters and compiles one specialized copy per call site, so its name must stay unique", "E0224",
+      "cannot overload a generic function: 'j' takes type parameters and compiles one specialized copy per call site, so its name must stay unique", "E0225",
     );
   });
 
   it("an extern boundary names the extern, not the fn", () => {
     expectCheckerError(
       'extern "env" fn probe(a: string) -> i32;\nfn probe(a: i32) -> i32 { a }\nfn main() -> i32 { 0 }',
-      "function 'probe' cannot overload 'extern probe': an extern imports a single fixed host function and cannot join an overload set", "E0224",
+      "function 'probe' cannot overload 'extern probe': an extern imports a single fixed host function and cannot join an overload set", "E0225",
     );
   });
 
@@ -372,14 +372,14 @@ describe("overloads: boundary diagnostics keep their pointed shape", () => {
     // Only the parameter NAMES differ: the set reads them as identical.
     expectCheckerError(
       "fn f(value: i32) -> i32 { value }\nfn f(other: i32) -> i32 { other }\nfn main() -> i32 { 0 }",
-      "function 'f' is already defined with the same parameter types (i32) -> i32; an overload must differ in arity or parameter types", "E0224",
+      "function 'f' is already defined with the same parameter types (i32) -> i32; an overload must differ in arity or parameter types", "E0225",
     );
   });
 
   it("an overloaded name stays a call target only — passing it bare is the pick error", () => {
     expectCheckerError(
       "fn f(a: i32) -> i32 { a }\nfn f(a: f64) -> i32 { 1 }\nfn main() -> i32 { let g = f; return 0; }",
-      "function 'f' is overloaded ('f(i32) -> i32', 'f(f64) -> i32'); a bare function name cannot pick one — call 'f' with arguments so a member resolves", "E0224",
+      "function 'f' is overloaded ('f(i32) -> i32', 'f(f64) -> i32'); a bare function name cannot pick one — call 'f' with arguments so a member resolves", "E0225",
     );
   });
 });

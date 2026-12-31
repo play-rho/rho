@@ -32,7 +32,7 @@ import type { PublishDiagnosticsParams } from "../src/analysis/index.js";
  *   failure shape publishes, the worker thread is terminated, and the
  *   document recovers on its next dispatch;
  * - the size law — a document above the budget publishes exactly the
- *   single W0216 diagnostic, serves no analysis state, clears its imported
+ *   single W0018 diagnostic, serves no analysis state, clears its imported
  *   publishes, does not move the degraded streak, and resumes normal
  *   analysis under the budget again (0 disables the skip).
  *
@@ -407,7 +407,7 @@ describe("the LSP's degrade laws", () => {
     assert.equal(h.server.degradedState.failures, 0, "the recovered analysis reset the streak");
   });
 
-  it("the size law: a document above the budget publishes the single W0216 diagnostic and serves no analysis", () => {
+  it("the size law: a document above the budget publishes the single W0018 diagnostic and serves no analysis", () => {
     const h = createInlineHarness({ maxDocumentBytes: 200 });
     h.requestSync("initialize", { processId: null, rootUri: null, capabilities: {} });
 
@@ -418,7 +418,7 @@ describe("the LSP's degrade laws", () => {
     assert.ok(publish !== undefined, "the skip publishes");
     assert.equal(publish.diagnostics.length, 1, "exactly one diagnostic");
     const d = publish.diagnostics[0]!;
-    assert.equal(d.code, "W0216", "the skip diagnostic carries the registry code");
+    assert.equal(d.code, "W0018", "the skip diagnostic carries the registry code");
     assert.match(d.message, /too large to analyze/, "the message names the skip");
     assert.match(d.message, /1048576|200/, "the message names the budget");
     assert.equal(h.server.getDocument(aUri), undefined, "no analysis state was served half-way");
@@ -441,7 +441,7 @@ describe("the LSP's degrade laws", () => {
     h.change(aUri, 2, big);
     const skip = h.lastPublish(aUri);
     assert.equal(skip?.diagnostics.length, 1, "the skip publishes its one diagnostic");
-    assert.equal(skip?.diagnostics[0]?.code, "W0216", "the skip diagnostic is W0216");
+    assert.equal(skip?.diagnostics[0]?.code, "W0018", "the skip diagnostic is W0018");
     assert.deepEqual(h.lastPublish(bUri)?.diagnostics, [], "the imported file's publish went dark with the skip");
 
     // 0 disables the skip: the same oversized text analyzes normally.
@@ -452,7 +452,7 @@ describe("the LSP's degrade laws", () => {
     await h2.settle(aUri);
     const normal = h2.lastPublish(aUri);
     assert.ok(normal !== undefined, "the disabled budget still publishes");
-    assert.equal(normal.diagnostics.filter((d) => d.code === "W0216").length, 0, "no skip diagnostic");
+    assert.equal(normal.diagnostics.filter((d) => d.code === "W0018").length, 0, "no skip diagnostic");
   });
 
   it("the size law rides the worker dispatch too", async () => {
@@ -463,7 +463,7 @@ describe("the LSP's degrade laws", () => {
     await h.settle(aUri);
     const publish = h.lastPublish(aUri);
     assert.equal(publish?.diagnostics.length, 1, "the skip rode the dispatch before any job");
-    assert.equal(publish?.diagnostics[0]?.code, "W0216", "the skip diagnostic is W0216");
+    assert.equal(publish?.diagnostics[0]?.code, "W0018", "the skip diagnostic is W0018");
     assert.equal(h.server.getDocument(aUri), undefined, "no analysis state was served");
   });
 

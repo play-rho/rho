@@ -27,13 +27,13 @@ import { BUILTIN_EXT_SURFACE_NAMES } from "../src/checker/surfaces.js";
  *   the call site, and a non-mut method is an observing read under a live
  *   slice view exactly like `get`/`len` are.
  * - NEGATIVE: the refusals that must stay — Option/Result, the primitives,
- *   string and Slice refuse the ext target (E0235); a fixed-argument ext of
+ *   string and Slice refuse the ext target (E0236); a fixed-argument ext of
  *   a builtin container (`ext Array[i32]`) refuses as the specialization it
- *   is (E0235, the parameter form named); an ext method naming a builtin
- *   method of the family refuses (E0235 — the builtin surface wins the
+ *   is (E0236, the parameter form named); an ext method naming a builtin
+ *   method of the family refuses (E0236 — the builtin surface wins the
  *   lookup, so the ext method would sit behind it and never dispatch); a
  *   mismatched parameter header refuses; two ext blocks adding the same
- *   name refuse as the equally-specific ambiguity they are (E0207); and the
+ *   name refuse as the equally-specific ambiguity they are (E0208); and the
  *   load law holds — a block whose module nothing imports contributes
  *   nothing.
  */
@@ -228,7 +228,7 @@ describe("ext blocks on the builtin containers: the law", () => {
     assert.equal(value, 31);
   });
 
-  it("the mut call on an immutable binding refuses (E0216, the one mutability law)", () => {
+  it("the mut call on an immutable binding refuses (E0217, the one mutability law)", () => {
     expectCode(
       `ext[T] Array[T] {
         pub fn swapEnds(mut self) -> unit {
@@ -240,7 +240,7 @@ describe("ext blocks on the builtin containers: the law", () => {
         return 0;
       }
       `,
-      "E0216",
+      "E0217",
       "must be a mutable place",
     );
   });
@@ -280,7 +280,7 @@ describe("ext blocks on the builtin containers: the law", () => {
         return s[0];
       }
       `,
-      "E0221",
+      "E0222",
       "a slice view is live over this region",
     );
   });
@@ -313,7 +313,7 @@ describe("ext blocks on the builtin containers: the law", () => {
       `;
     const without = check(main);
     assert.ok(
-      without.diagnostics.some((d) => d.code === "E0230" && d.message.includes("has no method 'first2'")),
+      without.diagnostics.some((d) => d.code === "E0231" && d.message.includes("has no method 'first2'")),
       `expected the plain no-method refusal\n Got:\n${without.diagnostics.map((d) => `  ${d.code}: ${d.message}`).join("\n")}`,
     );
     const withLoad = checkProject(`import "exts";\n${main}`, {
@@ -348,7 +348,7 @@ describe("ext blocks on the builtin containers: the law", () => {
 });
 
 describe("the refusals that must stay, and the new collision law", () => {
-  it("Option refuses the ext target (E0235, the new voice names the law)", () => {
+  it("Option refuses the ext target (E0236, the new voice names the law)", () => {
     expectExact(
       `ext[T] Option[T] {
         pub fn getOr2(self, fb: T) -> T {
@@ -360,12 +360,12 @@ describe("the refusals that must stay, and the new collision law", () => {
       {
         message:
           "an ext block extends a user struct or enum, or a builtin container ('Array', 'Map', 'Set', 'Bytes') — 'Option' names neither: the primitives and string keep their operator surfaces, Option/Result and Slice carry the compiler's own method vocabularies, and a user type must be declared before a block extends it",
-        code: "E0235",
+        code: "E0236",
       },
     );
   });
 
-  it("a primitive refuses the ext target (E0235)", () => {
+  it("a primitive refuses the ext target (E0236)", () => {
     expectExact(
       `ext i32 {
         pub fn twice(self) -> i32 {
@@ -377,12 +377,12 @@ describe("the refusals that must stay, and the new collision law", () => {
       {
         message:
           "an ext block extends a user struct or enum, or a builtin container ('Array', 'Map', 'Set', 'Bytes') — 'i32' names neither: the primitives and string keep their operator surfaces, Option/Result and Slice carry the compiler's own method vocabularies, and a user type must be declared before a block extends it",
-        code: "E0235",
+        code: "E0236",
       },
     );
   });
 
-  it("string refuses the ext target (E0235)", () => {
+  it("string refuses the ext target (E0236)", () => {
     expectCode(
       `ext string {
         pub fn twice(self) -> string {
@@ -391,12 +391,12 @@ describe("the refusals that must stay, and the new collision law", () => {
       }
       fn main() -> i32 { return 0; }
       `,
-      "E0235",
+      "E0236",
       "'string' names neither",
     );
   });
 
-  it("Slice refuses the ext target (E0235)", () => {
+  it("Slice refuses the ext target (E0236)", () => {
     expectCode(
       `ext[T] Slice[T] {
         pub fn twice(self) -> i32 {
@@ -405,7 +405,7 @@ describe("the refusals that must stay, and the new collision law", () => {
       }
       fn main() -> i32 { return 0; }
       `,
-      "E0235",
+      "E0236",
       "'Slice' names neither",
     );
   });
@@ -422,7 +422,7 @@ describe("the refusals that must stay, and the new collision law", () => {
       {
         message:
           "an ext block over 'Array' takes the type's parameter form whole: this header fixes a parameter with a concrete type — a specialization, and specialization belongs to the inherent impls only the type's own module writes; to add a method for every instantiation, write 'ext[P1] Array[P1]'",
-        code: "E0235",
+        code: "E0236",
       },
     );
   });
@@ -439,12 +439,12 @@ describe("the refusals that must stay, and the new collision law", () => {
       {
         message:
           "an ext block over 'Map' takes the type's parameter form whole: this header fixes a parameter with a concrete type — a specialization, and specialization belongs to the inherent impls only the type's own module writes; to add a method for every instantiation, write 'ext[P1, P2] Map[P1, P2]'",
-        code: "E0235",
+        code: "E0236",
       },
     );
   });
 
-  it("an ext method naming a builtin method of the family refuses (E0235)", () => {
+  it("an ext method naming a builtin method of the family refuses (E0236)", () => {
     expectExact(
       `ext[T] Array[T] {
         pub fn push(self, v: T) -> unit {
@@ -456,7 +456,7 @@ describe("the refusals that must stay, and the new collision law", () => {
       {
         message:
           "method 'push' of this ext block is already defined on 'Array' by the builtin surface — the container's own method vocabulary wins the lookup, so an ext method of the name would sit behind it and never dispatch; rename the ext method",
-        code: "E0235",
+        code: "E0236",
       },
     );
     expectCode(
@@ -467,7 +467,7 @@ describe("the refusals that must stay, and the new collision law", () => {
       }
       fn main() -> i32 { return 0; }
       `,
-      "E0235",
+      "E0236",
       "already defined on 'Map' by the builtin surface",
     );
     expectCode(
@@ -478,7 +478,7 @@ describe("the refusals that must stay, and the new collision law", () => {
       }
       fn main() -> i32 { return 0; }
       `,
-      "E0235",
+      "E0236",
       "already defined on 'Bytes' by the builtin surface",
     );
     // The compiler-provided impl names join the vocabulary.
@@ -490,7 +490,7 @@ describe("the refusals that must stay, and the new collision law", () => {
       }
       fn main() -> i32 { return 0; }
       `,
-      "E0235",
+      "E0236",
       "already defined on 'Array' by the builtin surface",
     );
   });
@@ -511,7 +511,7 @@ describe("the refusals that must stay, and the new collision law", () => {
       `,
     );
     const hit = result.diagnostics.find(
-      (d) => d.code === "E0207" && d.message.includes("two ext blocks add 'bump' to 'Array'"),
+      (d) => d.code === "E0208" && d.message.includes("two ext blocks add 'bump' to 'Array'"),
     );
     assert.ok(hit, `expected the ext-vs-ext ambiguity refusal\n Got:\n${result.diagnostics.map((d) => `  ${d.code}: ${d.message}`).join("\n")}`);
   });
@@ -528,7 +528,7 @@ describe("the refusals that must stay, and the new collision law", () => {
         return xs.takeApart(1);
       }
       `,
-      "E0230",
+      "E0231",
       "takeApart",
     );
   });

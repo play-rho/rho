@@ -371,7 +371,7 @@ return class extends Base {
           break;
         case "ForStmt":
           if (stmt.iterable.kind === "range") {
-            // The checker refuses unset for-head endpoints (E0207), so both
+            // The checker refuses unset for-head endpoints (E0208), so both
             // are present by lowering time; the type stays optional for the
             // value spellings that refuse earlier.
             if (stmt.iterable.start !== undefined) {

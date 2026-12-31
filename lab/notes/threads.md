@@ -110,7 +110,7 @@ variant (the std/simd law verbatim). The primitives themselves are
 std-only (`STD_ONLY_PRIMITIVES`: user code cannot spell
 `atomic_load_i32`; std/atomic is their only home, and the free
 functions are its public surface). A stated `#![requires(threads)]`
-contract refuses on a threads-off build with E0213 at the attribute —
+contract refuses on a threads-off build with E0214 at the attribute —
 the machinery that predates the codegen, backed by it.
 
 **Atomics are emit-time inlines, one instruction per site.** The
@@ -153,7 +153,7 @@ half is the browser-embedding section's law below).
   every import line already carries.
 - The gate: a threads-off use of std/atomic refuses naming the
   `#[cfg(threads)]` variant; the same use compiles under the tier;
-  `#![requires(threads)]` on an off build is E0213.
+  `#![requires(threads)]` on an off build is E0214.
 - The API: `std/tests/atomic_api.rho` drives every primitive and
   handle at its documented boundary single-threaded (store/load, the
   add chain's old values, cas hit and miss, the i64 family, poll's

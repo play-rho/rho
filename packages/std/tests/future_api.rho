@@ -10,7 +10,7 @@
 // member resolves per the span (a short span delivers, a long one holds),
 // so every decision is a scripted turn order, never a wall reading.
 // The awaited `sleep` face needs an async caller, which a plain program
-// cannot spell (async main is refused, E0252); the race composes the same
+// cannot spell (async main is refused, E0316); the race composes the same
 // host member directly, exactly the face the async-timeout example pins.
 import "std/future";
 

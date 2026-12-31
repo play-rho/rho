@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { check, format } from "../src/index.js";
 
 /**
- * The qualified-builtin-constructor style lint (W0207): the checker's warning
+ * The qualified-builtin-constructor style lint (W0008): the checker's warning
  * voice for spec/style.md's constructor law. The bare `Some`/`None`/`Ok`/`Err`
  * spellings are the canonical form; the qualified `Option.Some`/`Result.Ok`
  * (and their kin) are the fallbacks for explicit type arguments,
@@ -18,7 +18,7 @@ function ctorWarnings(source: string) {
   const result = check(source);
   return {
     result,
-    hits: result.diagnostics.filter((d) => d.code === "W0207"),
+    hits: result.diagnostics.filter((d) => d.code === "W0008"),
   };
 }
 
@@ -27,7 +27,7 @@ function expectOneWarning(source: string, base: string, variant: string): void {
   assert.equal(
     hits.length,
     1,
-    `expected exactly one W0207 in: ${JSON.stringify(
+    `expected exactly one W0008 in: ${JSON.stringify(
       result.diagnostics.map((d) => `[${d.code}] ${d.message}`),
     )}`,
   );
@@ -68,7 +68,7 @@ function applyFixes(source: string): string {
   return out;
 }
 
-describe("qualified-builtin-constructor lint W0207: the warning fires", () => {
+describe("qualified-builtin-constructor lint W0008: the warning fires", () => {
   it("a qualified Option.Some call warns", () => {
     expectOneWarning(
       "fn f(n: i32) -> Option[i32] { Option.Some(n) }\nfn main() -> i32 { 0 }",
@@ -133,7 +133,7 @@ describe("qualified-builtin-constructor lint W0207: the warning fires", () => {
   });
 });
 
-describe("qualified-builtin-constructor lint W0207: the exceptions stay silent", () => {
+describe("qualified-builtin-constructor lint W0008: the exceptions stay silent", () => {
   it("explicit type arguments keep the qualified spelling quiet", () => {
     expectSilent(
       "fn main() -> i32 { let x: Option[i32] = Option.Some[i32](3); match x { Some(v) => v, None => 0 } }",
@@ -232,7 +232,7 @@ describe("qualified-builtin-constructor lint W0207: the exceptions stay silent",
   });
 });
 
-describe("qualified-builtin-constructor lint W0207: the quick fix", () => {
+describe("qualified-builtin-constructor lint W0008: the quick fix", () => {
   it("applying every fix yields formatter-clean, compiling source with no warning left", () => {
     const source = [
       "fn find(n: i32) -> Option[i32] {",
@@ -258,7 +258,7 @@ describe("qualified-builtin-constructor lint W0207: the quick fix", () => {
     const after = check(patched);
     assert.equal(after.ok, true, JSON.stringify(after.diagnostics));
     assert.equal(
-      after.diagnostics.filter((d) => d.code === "W0207").length,
+      after.diagnostics.filter((d) => d.code === "W0008").length,
       0,
       "no warning survives the rewrite",
     );
@@ -281,7 +281,7 @@ describe("qualified-builtin-constructor lint W0207: the quick fix", () => {
   });
 });
 
-describe("qualified-builtin-constructor lint W0207: the formatter never rewrites identifiers", () => {
+describe("qualified-builtin-constructor lint W0008: the formatter never rewrites identifiers", () => {
   it("format prints qualified and bare constructor paths exactly as written", () => {
     // The formatter is an AST printer over the written segments — no
     // canonicalizing pass may turn `Option.Some[T](x)` into `Some(x)` or

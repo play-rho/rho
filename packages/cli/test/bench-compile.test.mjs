@@ -88,7 +88,7 @@ describe("rho bench — a file that does not compile", () => {
       writeFileSync(join(dir, "sick.bench.rho"), 'fn main() -> i32 {\n  let x: i32 = "no";\n  0\n}\n');
       const result = rhoIn(dir, "bench");
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /sick\.bench\.rho:2:16: error\[E0207\]: initializing 'x': expected 'i32', found 'string'/);
+      assert.match(result.stderr, /sick\.bench\.rho:2:16: error\[E0208\]: initializing 'x': expected 'i32', found 'string'/);
       assert.equal(
         result.stderr.split("\n").find((line) => line.startsWith("error: ")),
         "error: 'sick.bench.rho' does not compile — nothing measured beyond this point, and no record is written",

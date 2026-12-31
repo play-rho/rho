@@ -94,7 +94,7 @@ export interface TestRunSummary {
 export interface LintFindingRow {
   /**
    * The diagnostic's severity: warning (a gating lint finding), hint (a
-   * non-gating advisory, W0210) or error (a diagnostic that refused the
+   * non-gating advisory, W0012) or error (a diagnostic that refused the
    * file).
    */
   severity: "warning" | "hint" | "error";
@@ -115,7 +115,7 @@ export interface LintRunSummary {
   files: number;
   /** Gating findings (warnings) the sweep raised. */
   findings: number;
-  /** Non-gating hints (W0210) the sweep raised; they never fail the run. */
+  /** Non-gating hints (W0012) the sweep raised; they never fail the run. */
   hints: number;
   errors: number;
   /** Files the pass could not read, check or fix. */

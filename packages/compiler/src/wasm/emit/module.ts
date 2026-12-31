@@ -1121,7 +1121,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     if (s.exported !== true) return false;
     // The compiler-provided Range def materializes on any checked range
     // value — a dead function's included — and is no user #[export]
-    // annotation: a value struct cannot cross the host boundary (E0219).
+    // annotation: a value struct cannot cross the host boundary (E0220).
     // Root its exported-type row and boundary helpers only while reachable
     // code still names the type, so a dead `.rev()` user retains none.
     if (s.kind === "struct" && s.provided === true) {

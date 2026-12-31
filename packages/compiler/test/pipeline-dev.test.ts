@@ -174,7 +174,7 @@ describe("pass dev: verify-each", () => {
 
   it("the checks off, the same planted bug reaches the shipped verifier's verdict instead", () => {
     // No verify-each: no throw mid-pipeline — the shipped final verifier is
-    // the verdict (its failure branch is the E0900 tripwire). Verify-each's
+    // the verdict (its failure branch is the E9000 tripwire). Verify-each's
     // value is the narrowing, not a different law.
     const outputs = runPassPipeline(
       loweredOf(RC_SOURCE),

@@ -25,7 +25,7 @@ The law is transitive and exact, not advisory: the checker walks every
 function the marked one reaches — directly or through any chain of calls —
 and refuses the FIRST allocating call it finds, located at the call site
 inside the marked function, naming the allocating callee and the hops that
-reach it (`E0244`). A clean proof compiles silently; the program carries no
+reach it (`E0308`). A clean proof compiles silently; the program carries no
 runtime check, because there is nothing left to catch.
 
 ## What counts as allocating
@@ -91,7 +91,7 @@ and a generic function is proven where the module carries code — at its
 instantiations; an uncalled template compiles to nothing and has no law to
 keep.
 
-The refusal is `E0244` (`rho --explain E0244`), and the compile carries it
+The refusal is `E0308` (`rho --explain E0308`), and the compile carries it
 at the first allocating call. The cure is in the message: make the refused
 callee allocate nothing — compute into preallocated buffers, answer raw
 words, spell callbacks as named functions — or drop the mark from a function

@@ -19,8 +19,8 @@ import {
 import { INLAY_HINT_KIND_PARAMETER, INLAY_HINT_KIND_TYPE } from "../src/analysis/index.js";
 
 /**
- * The language server's own style lints — W0213 (discarded results), W0214
- * (float equality) and W0215 (direct reference cycles), beside W0212
+ * The language server's own style lints — W0015 (discarded results), W0016
+ * (float equality) and W0017 (direct reference cycles), beside W0014
  * (camelCase) — and the inferred-type inlay hints. Every warning is driven
  * through the real server's publish path (didOpen -> publishDiagnostics),
  * every hint through the `textDocument/inlayHint` request, all off the real
@@ -102,10 +102,10 @@ function codeDiagnostics(
 }
 
 // ---------------------------------------------------------------------------
-// W0213 — discarded results
+// W0015 — discarded results
 // ---------------------------------------------------------------------------
 
-describe("the discarded-result lint (W0213)", () => {
+describe("the discarded-result lint (W0015)", () => {
   const URI = "file:///workspace/discarded.rho";
 
   it("warns on a statement that computes a kept value and drops it", () => {
@@ -245,10 +245,10 @@ describe("the discarded-result lint (W0213)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// W0214 — float equality
+// W0016 — float equality
 // ---------------------------------------------------------------------------
 
-describe("the float-equality lint (W0214)", () => {
+describe("the float-equality lint (W0016)", () => {
   const URI = "file:///workspace/floats.rho";
 
   it("warns on `==` between two computed floats, pointing at the operator", () => {
@@ -348,10 +348,10 @@ describe("the float-equality lint (W0214)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// W0215 — the direct reference cycle
+// W0017 — the direct reference cycle
 // ---------------------------------------------------------------------------
 
-describe("the reference-cycle lint (W0215)", () => {
+describe("the reference-cycle lint (W0017)", () => {
   const URI = "file:///workspace/cycles.rho";
 
   it("warns on an assignment that stores an object into its own field", () => {
@@ -545,13 +545,13 @@ describe("the reference-cycle lint (W0215)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// W0203 — redundant widening casts (the compiler's lint voice, published here)
+// W0004 — redundant widening casts (the compiler's lint voice, published here)
 // ---------------------------------------------------------------------------
 
-describe("the redundant-widening-cast lint (W0203)", () => {
+describe("the redundant-widening-cast lint (W0004)", () => {
   const URI = "file:///workspace/redundant-cast.rho";
 
-  it("publishes the compiler's W0203 and the fix deletes the cast", () => {
+  it("publishes the compiler's W0004 and the fix deletes the cast", () => {
     const h = createHarness();
     const source = [
       "fn take(v: i64) -> i64 {",
@@ -565,7 +565,7 @@ describe("the redundant-widening-cast lint (W0203)", () => {
       "}",
     ].join("\n");
     h.open(URI, source);
-    const hits = codeDiagnostics(h, URI, "W0203");
+    const hits = codeDiagnostics(h, URI, "W0004");
     assert.equal(hits.length, 1, JSON.stringify(hits));
     assert.equal(hits[0]!.startLine, 6, "the warning points at the widened argument");
     assert.match(hits[0]!.message, /redundant/);
@@ -591,7 +591,7 @@ describe("the redundant-widening-cast lint (W0203)", () => {
     assert.match(patched, /take\(x\)/, "the call loses its cast");
     // Re-opened, the patched source warns nothing: the widening is implicit.
     h.open(URI, patched);
-    const after = codeDiagnostics(h, URI, "W0203");
+    const after = codeDiagnostics(h, URI, "W0004");
     assert.equal(after.length, 0, JSON.stringify(after));
   });
 
@@ -605,7 +605,7 @@ describe("the redundant-widening-cast lint (W0203)", () => {
       "}",
     ].join("\n");
     h.open(URI, source);
-    const hits = codeDiagnostics(h, URI, "W0203");
+    const hits = codeDiagnostics(h, URI, "W0004");
     assert.equal(hits.length, 0, JSON.stringify(hits));
   });
 });
@@ -619,38 +619,38 @@ describe("the lint codes' allocation law", () => {
     // spec/style.md: the warnings block is one append-only table the checker
     // and the language server share — a family takes the next free code
     // whichever voice owns it. The registry carries both voices' rows: the
-    // checker opens the block at W0200-W0201 (the fallback voice, the
+    // checker opens the block at W0001-W0002 (the fallback voice, the
     // naming-style lint), the server's rows (phase `language server`) take
-    // W0212-W0215 (the camelCase, discarded-result, float-equality and
+    // W0014-W0017 (the camelCase, discarded-result, float-equality and
     // reference-cycle lints), the checker's struct-reference-cycle lint
-    // took the next free code, W0202, and the lint command's voice took
-    // W0208-W0210 (the two documentation-coverage lints and the
+    // took the next free code, W0003, and the lint command's voice took
+    // W0010-W0012 (the two documentation-coverage lints and the
     // manual-index-loop lint), the project driver's module-shadowing
-    // warning took W0217, the redundant-widening-cast lint took the next
-    // free code, W0203, the manual-unwrap-or style lint took W0211, the
+    // warning took W0009, the redundant-widening-cast lint took the next
+    // free code, W0004, the manual-unwrap-or style lint took W0013, the
     // build-define override's unknown-key warning took the next free
-    // code, W0204, the server's too-large-document skip (the degrade
-    // law's one diagnostic) takes the next free code, W0216, and the worker
-    // mark's discarded-output warning takes W0205, the async face's
-    // future-never-awaited warning takes W0206, and the checker's
-    // qualified-builtin-constructor style lint takes W0207.
+    // code, W0005, the server's too-large-document skip (the degrade
+    // law's one diagnostic) takes the next free code, W0018, and the worker
+    // mark's discarded-output warning takes W0006, the async face's
+    // future-never-awaited warning takes W0007, and the checker's
+    // qualified-builtin-constructor style lint takes W0008.
     const compilerWarnings = DIAGNOSTIC_CODES.filter(
       (row) => row.code.startsWith("W") && row.phase !== "language server",
     ).map((row) => Number(row.code.slice(1)));
     assert.deepEqual(
       compilerWarnings,
-      [200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 217],
-      "the checker's warning rows are W0200-W0201, the struct-reference-cycle lint continues at W0202, rho lint's rows take W0208-W0210, the driver's module-shadowing warning takes W0217, the redundant-widening-cast lint takes W0203, the manual-unwrap-or lint takes W0211, the unknown-build-define warning takes W0204, the worker export's discarded-output warning takes W0205, the async future-never-awaited warning takes W0206, and the qualified-builtin-constructor lint takes W0207",
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+      "the checker's warning rows are W0001-W0002, the struct-reference-cycle lint continues at W0003, rho lint's rows take W0010-W0012, the driver's module-shadowing warning takes W0009, the redundant-widening-cast lint takes W0004, the manual-unwrap-or lint takes W0013, the unknown-build-define warning takes W0005, the worker export's discarded-output warning takes W0006, the async future-never-awaited warning takes W0007, and the qualified-builtin-constructor lint takes W0008",
     );
     const serverLints = DIAGNOSTIC_CODES.filter((row) => row.phase === "language server").map((row) =>
       Number(row.code.slice(1)),
     );
     assert.deepEqual(
       serverLints,
-      [212, 213, 214, 215, 216],
-      "the server's registered rows are the W0212-W0215 lint run and the degrade law's W0216 skip",
+      [14, 15, 16, 17, 18],
+      "the server's registered rows are the W0014-W0017 lint run and the degrade law's W0018 skip",
     );
-    const expected = ["W0212", "W0213", "W0214", "W0215"].map((code) => Number(code.slice(1)));
+    const expected = [14, 15, 16, 17];
     const actual = [
       CAMELCASE_LINT_CODE,
       DISCARDED_RESULT_LINT_CODE,
@@ -661,7 +661,7 @@ describe("the lint codes' allocation law", () => {
     for (let i = 1; i < actual.length; i++) {
       assert.equal(actual[i]!, actual[i - 1]! + 1, `no gap between the lint codes ${i - 1} and ${i}`);
     }
-    assert.equal(actual[0]!, 212, "the server's voice starts at W0212, the first code its allocation saw");
+    assert.equal(actual[0]!, 14, "the server's voice starts at W0014, the first code its allocation saw");
   });
 });
 
@@ -986,12 +986,12 @@ describe("inlay hints (parameter names at call sites)", () => {
       "}",
     ].join("\n");
     h.open(URI, source);
-    // The literal call refuses as ambiguous (the E0224 the checker names);
+    // The literal call refuses as ambiguous (the E0225 the checker names);
     // the annotated call resolves, and the resolution is the checker's own
     // per-call record.
     const published = h.lastDiagnostics(URI)?.diagnostics ?? [];
     assert.ok(
-      published.some((d) => d.code === "E0224"),
+      published.some((d) => d.code === "E0225"),
       `the literal call is ambiguous: ${JSON.stringify(published.map((d) => d.code))}`,
     );
     const hints = paramsOf(h, URI);
@@ -1044,14 +1044,14 @@ describe("inlay hints (parameter names at call sites)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// W0207 — redundant qualified constructors (the compiler's voice, published
+// W0008 — redundant qualified constructors (the compiler's voice, published
 // here with the path-only quick fix)
 // ---------------------------------------------------------------------------
 
-describe("the qualified-builtin-constructor lint (W0207)", () => {
+describe("the qualified-builtin-constructor lint (W0008)", () => {
   const URI = "file:///workspace/bare-ctor.rho";
 
-  it("publishes the compiler's W0207 and the fix rewrites the path only", () => {
+  it("publishes the compiler's W0008 and the fix rewrites the path only", () => {
     const h = createHarness();
     const source = [
       "fn find(n: i32) -> Option[i32] {",
@@ -1066,7 +1066,7 @@ describe("the qualified-builtin-constructor lint (W0207)", () => {
       "}",
     ].join("\n");
     h.open(URI, source);
-    const hits = codeDiagnostics(h, URI, "W0207");
+    const hits = codeDiagnostics(h, URI, "W0008");
     assert.equal(hits.length, 4, JSON.stringify(hits.map((d) => d.message)));
     // Each warning spans exactly the written qualified path.
     const lines = source.split("\n");
@@ -1081,7 +1081,7 @@ describe("the qualified-builtin-constructor lint (W0207)", () => {
       textDocument: { uri: URI },
       range: { start: { line: 1, character: 0 }, end: { line: 7, character: 40 } },
       context: {
-        diagnostics: h.lastDiagnostics(URI)!.diagnostics.filter((d) => d.code === "W0207"),
+        diagnostics: h.lastDiagnostics(URI)!.diagnostics.filter((d) => d.code === "W0008"),
       },
     }) as CodeAction[];
     const fixes = actions.filter((a) => /^Write the bare constructor/.test(a.title));
@@ -1121,7 +1121,7 @@ describe("the qualified-builtin-constructor lint (W0207)", () => {
     );
     // Re-opened, the patched source warns nothing.
     h.open(URI, patched);
-    const after = codeDiagnostics(h, URI, "W0207");
+    const after = codeDiagnostics(h, URI, "W0008");
     assert.equal(after.length, 0, JSON.stringify(after));
   });
 
@@ -1130,6 +1130,6 @@ describe("the qualified-builtin-constructor lint (W0207)", () => {
     const source =
       "fn main() -> i32 { let x: Option[i32] = Option.Some[i32](3); match x { Some(v) => v, None => 0 } }";
     h.open(URI, source);
-    assert.deepEqual(codeDiagnostics(h, URI, "W0207"), []);
+    assert.deepEqual(codeDiagnostics(h, URI, "W0008"), []);
   });
 });

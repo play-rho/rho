@@ -787,7 +787,7 @@ interface LoaderState {
   moduleOf: Map<ProjectModuleInfo, ModuleRecord>;
   /**
    * The names a file declared that an EARLIER file of the same module
-   * already declared (the cross-file duplicate law's drops): the E0207 is
+   * already declared (the cross-file duplicate law's drops): the E0208 is
    * the loader's, and the later declaration never reaches the merge.
    */
   duplicateNames: Map<ProjectModuleInfo, Set<string>>;
@@ -832,7 +832,7 @@ interface LoaderState {
   /**
    * The build's target (the `[host].target` name; `wasm` when the build
    * spells none). The selection law reads it: `#[cfg(target(name))]`
-   * attributes select against it, and the target-arm fallback law (E0302)
+   * attributes select against it, and the target-arm fallback law (E0320)
    * names it in the refusal.
    */
   target: string;
@@ -865,7 +865,7 @@ interface ModuleRecord {
   /**
    * The first declaration of each top-level name across the module's files,
    * for the cross-file duplicate law: a second file declaring the name is
-   * E0207 naming both files, and its declaration drops.
+   * E0208 naming both files, and its declaration drops.
    */
   firstDecl: Map<string, { file: ProjectModuleInfo; kind: string; nameSpan: Span }>;
   /**
@@ -1012,7 +1012,7 @@ function internalNameFor(state: LoaderState, stem: string): string {
  * a circular import. Every file parses into its own ProjectModuleInfo (its
  * own composite base, its own per-file diagnostics), and the files share one
  * namespace: the top-level names all land in the module's scope, and a name
- * a LATER file declares again is E0207 naming both files, its declaration
+ * a LATER file declares again is E0208 naming both files, its declaration
  * dropped.
  *
  * Returns the module's record — the existing one for a repeat load — or
@@ -1272,7 +1272,7 @@ function loadModuleFile(
   // This file's top-level names join the MODULE's shared namespace, for the
   // reference rewriter — a sibling file's bare call site resolves the same
   // name without an import (a split is cut and paste). A name a LATER file
-  // declares again is the cross-file duplicate law: E0207 naming both files
+  // declares again is the cross-file duplicate law: E0208 naming both files
   // with their per-file positions, the later declaration dropped so the
   // checker sees one definition — the law reading only what this build
   // keeps, so opposite cfg variants across the files are one definition
@@ -1302,7 +1302,7 @@ function loadModuleFile(
       else if (item.kind === "TraitDecl") scope.traits.add(name);
       // The pub registration rides the namespace registration (both run
       // pre-selection): a use of a dropped variant's name must reach the
-      // checker's dropped-variant voice (E0224), not the boundary's.
+      // checker's dropped-variant voice (E0225), not the boundary's.
       if (topLevelIsPub(item)) scope.pubItems.add(name);
       continue;
     }
@@ -1321,7 +1321,7 @@ function loadModuleFile(
         state.diagnostics,
         `duplicate name '${name}' in module '${record.stem}': '${displayPath}:${here}' and '${earlier.file.path}:${there}' both declare it — the files of a directory module share one namespace; rename one or move the item`,
         nameSpan,
-        "E0207",
+        "E0208",
       );
       let drops = state.duplicateNames.get(info);
       if (drops === undefined) {
@@ -1334,7 +1334,7 @@ function loadModuleFile(
     if (item.kind === "StructDecl" || item.kind === "EnumDecl") scope.types.add(name);
     else if (item.kind === "FnDecl") {
       // An overload set publishes its name: the set is one name the module
-      // offers, and the export law (E0236) keeps a `pub fn` name unique — an
+      // offers, and the export law (E0300) keeps a `pub fn` name unique — an
       // export is one ABI row — so a set can carry no `pub` mark of its own.
       // The repeated name is the surface registration; the set resolution
       // picks the member per call site.
@@ -2025,7 +2025,7 @@ interface RewriteContext {
   /**
    * Bindings of this file whose name is also an imported module's local
    * name, with the binding's own name span (first declaration wins). The
-   * shadowing lint (W0208) reads it: a local binding wins the fixed
+   * shadowing lint (W0010) reads it: a local binding wins the fixed
    * resolution order over the module, so every later `mod.` use in the file
    * silently reads the binding — the lint points at the import alias fix.
    */
@@ -2150,7 +2150,7 @@ function rewriteModule(
 }
 
 /**
- * The module-shadowing lint (W0208). `.` is the one path separator and the
+ * The module-shadowing lint (W0010). `.` is the one path separator and the
  * fixed resolution order answers a local binding before any type or module,
  * so a binding named like an imported module quietly captures every later
  * `mod.` chain in its scope. One warning per name, pointed at the binding:
@@ -2169,7 +2169,7 @@ function emitShadowLints(ctx: RewriteContext): void {
       ctx.diagnostics,
       `'${name}' shadows the imported module '${name}' — ${usesWord} of '${name}.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "${name}" as ${name}Mod') and spell its uses through the alias`,
       bindingSpan,
-      "W0217",
+      "W0009",
     );
   }
 }
@@ -2203,7 +2203,7 @@ function rewriteQualifiedHead(name: string, ctx: RewriteContext, span: Span): st
  * declaring module, the declaration and the fix; the name still rewrites,
  * so the merged checker resolves it and the report stays one line. A name
  * the module declares nowhere keeps its own diagnostic (the checker's
- * unknown-member voice, E0224) — the boundary speaks only about names the
+ * unknown-member voice, E0225) — the boundary speaks only about names the
  * module declares without the mark. A module's own files read every name
  * bare (the prefix path never routes through an import map), so the law
  * never fires inside the declaring module.
@@ -2353,7 +2353,7 @@ function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
             ctx.diagnostics,
             `bare trait '${decl.traitName}' is ambiguous: the imported modules ${named} each declare a pub trait '${decl.traitName}' — spell the trait with its module qualifier (${picks}) so the impl names one trait`,
             decl.traitNameSpan ?? decl.targetType.span,
-            "E0256",
+            "E0206",
           );
           decl.traitName = `${ctx.file.imports.get(heads[0]!)}.${decl.traitName}`;
         } else if (owned !== undefined) {
@@ -2428,7 +2428,7 @@ function rewriteFnDecl(decl: FnDecl, ctx: RewriteContext, isMethod: boolean): vo
 
 /**
  * Record bindings that may shadow an imported module's local name, for the
- * W0208 shadowing lint: `name -> span` pairs, first declaration wins.
+ * W0010 shadowing lint: `name -> span` pairs, first declaration wins.
  */
 function noteShadowBindings(ctx: RewriteContext, pairs: Array<[string, Span]>): void {
   for (const [name, span] of pairs) {
@@ -2703,7 +2703,7 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       // The await's operand is an ordinary call position (`await sleepMs(ms)`
       // — the async extern's completion-form read): the callee rewrites like
       // any other call's, or a prefixed module's own async extern is
-      // invisible to its own await (the E0224 names the unrewritten name).
+      // invisible to its own await (the E0225 names the unrewritten name).
       rewriteExpr(expr.expr, ctx, shadowed);
       return;
     case "StructLitExpr":
@@ -2807,7 +2807,7 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       // The for header's own range iterable rewrites its endpoints at the
       // statement, but an expression-position RangeExpr reached the default
       // and its bounds kept the bare name — the merged checker read
-      // `bitLen` where only `w.bitLen` is registered (E0224) while the same
+      // `bitLen` where only `w.bitLen` is registered (E0225) while the same
       // module as the entry compiled clean.
       if (expr.start !== undefined) rewriteExpr(expr.start, ctx, shadowed);
       if (expr.end !== undefined) rewriteExpr(expr.end, ctx, shadowed);
@@ -2939,7 +2939,7 @@ function rewritePattern(pattern: Pattern, ctx: RewriteContext): void {
  * WRITES, alias or stem — decides, under the fixed resolution order:
  * - a local binding of the head wins FIRST (the checker reads the chain as a
  *   field walk); when the head is also an imported module's name the shadow
- *   is recorded for the W0208 lint, because every such use silently reads
+ *   is recorded for the W0010 lint, because every such use silently reads
  *   the binding;
  * - a module this file imports → resolve through the import map and join
  *   into the mangled item name (`vector.helper` used as a value,
@@ -3090,7 +3090,7 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
    * The target-arm bookkeeping, per module: the names whose declarations
    * carry a `cfg(target(…))` selection (the arm groups the fallback law
    * checks), whether any declaration of the name SURVIVED selection, and
-   * whether the load-time duplicate law already dropped the name (E0207
+   * whether the load-time duplicate law already dropped the name (E0208
    * refused the build; the coverage refusal would only cascade). One entry
    * per module record.
    */
@@ -3119,7 +3119,7 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
     const file = state.fileScopes.get(info)!;
     // The module-level contract gate, before anything else: a
     // `#![requires(name)]` whose capability the build does not provide
-    // refuses the module (E0300 at the attribute) and every name it declares
+    // refuses the module (E0318 at the attribute) and every name it declares
     // joins the dropped table — the whole file is one variant this build
     // does not select.
     let fileRefused = false;
@@ -3135,7 +3135,7 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
           state.diagnostics,
           `this module states #![requires(${attr.name})] and this build does not provide it — add "${attr.name}" to the build's [build].features list, or drop the contract`,
           attr.span,
-          "E0300",
+          "E0318",
         );
         fileRefused = true;
         if (!unmetContractNames.includes(attr.name)) unmetContractNames.push(attr.name);
@@ -3157,7 +3157,7 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
     const drops = state.duplicateNames.get(info);
     const arms = armGroupOf(record);
     for (const item of info.ast.items) {
-      // A cross-file duplicate (E0207 named both files at load time) never
+      // A cross-file duplicate (E0208 named both files at load time) never
       // reaches the merge: the earlier file's declaration is the namespace's.
       if (drops !== undefined) {
         const name = selectionItemName(item);
@@ -3274,7 +3274,7 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
         state.diagnostics,
         `no arm of '${name}' survives this build: its declarations are target-selected (${entry.targets.map((t) => `target(${t})`).join(", ")}) and the build's target is '${state.target}' — add an unconditional fallback declaration, or an arm for target '${state.target}' (the manifest's [host].target names the build's target)`,
         entry.span,
-        "E0303",
+        "E0321",
       );
     }
   }
@@ -3424,14 +3424,14 @@ export function unitImportHints(
 export function buildProject(source: string, options: ProjectOptions = {}): ProjectCheck {
   const state = loadModules(source, options);
 
-  // The shared region's build contract (E0305): the manifest loader passes
+  // The shared region's build contract (E0323): the manifest loader passes
   // `shared-region-bytes` through on purpose (a profile may layer the
   // feature in), so the project check judges the pairing here — the orphan
   // build refuses before anything else reports, with the cure named. The
   // single-file driver's twin sits in check(); the emitter keeps its own
   // refusal as the direct-API backstop.
   if (options.build?.sharedRegionBytes !== undefined && !state.features.includes("threads")) {
-    errorAt(state.diagnostics, SHARED_REGION_ORPHAN_MESSAGE, makeSpan(0, 0), "E0305");
+    errorAt(state.diagnostics, SHARED_REGION_ORPHAN_MESSAGE, makeSpan(0, 0), "E0323");
   }
 
   // Composite source: the root file first (spans unshifted), then each
@@ -3565,7 +3565,7 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
       const isDependency = isUnderAny(info.path, depRoots);
       // A profiled top-level unit is the FILE module `<root>/<unit>.rho` —
       // or the DIRECTORY module `<root>/<unit>/` through its entry: the
-      // entry's own header run is the module doc the W0209 law reads (the
+      // entry's own header run is the module doc the W0011 law reads (the
       // module doc's law puts the doc on the entry, so the law follows it).
       // A sibling unit's file never carries the unit's example law, and a
       // nested directory (`<root>/tests/...`) stays outside: the segment

@@ -12,14 +12,14 @@ import {
 // The opt-in compile-time evaluation: `const NAME: T = comptime f(args);`
 // The wrapped call evaluates after every function body has
 // checked, under the build's stated budgets (steps and call depth); the
-// laws, each refused by name with E0211:
+// laws, each refused by name with E0212:
 // - PURITY: the callee is a function this compile holds the source of, and
 //   everything it reaches stays inside that world — no extern (the
 //   binary-package law), no I/O, no clocks;
 // - BUDGET: `[build.comptime]` max-steps / max-depth (defaults 4,000,000 / 128;
 //   the depth default is the measured honest ceiling — see
 //   COMPTIME_DEFAULT_MAX_DEPTH's comment — and where the host's stack runs
-//   out before any budget, the drain answers the standard E0211 instead of
+//   out before any budget, the drain answers the standard E0212 instead of
 //   crashing);
 // - DETERMINISM: the wrap semantics and the IEEE float semantics match the
 //   runtime's, and every trap-shaped failure refuses at compile time.
@@ -151,7 +151,7 @@ fn main() -> i64 { F20 }`,
 }
 const T: i32 = comptime spin(100000);
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "exceeded the call-depth budget" }],
+      [{ code: "E0212", fragment: "exceeded the call-depth budget" }],
       { maxDepth: 64 },
     );
   });
@@ -211,7 +211,7 @@ fn main() -> i32 { T }`,
       `fn id(x: i32) -> i32 { x }
 const T: i32 = comptime id(x);
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "not a compile-time value" }],
+      [{ code: "E0212", fragment: "not a compile-time value" }],
     );
   });
 
@@ -235,7 +235,7 @@ fn useLater() -> i32 { LATER }
 const EARLY: i32 = comptime useLater();
 const LATER: i32 = comptime id(2);
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "declaration order" }],
+      [{ code: "E0212", fragment: "declaration order" }],
     );
   });
 
@@ -244,7 +244,7 @@ fn main() -> i32 { 0 }`,
       `fn id() -> i32 { 1 }
 const T: i32 = comptime id() + 1;
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "constant-initializer form" }],
+      [{ code: "E0212", fragment: "constant-initializer form" }],
     );
     // `comptime` with nothing after it is the parser's refusal (an expression
     // is expected); the checker's shape law answers a wrapped non-call.
@@ -252,12 +252,12 @@ fn main() -> i32 { 0 }`,
       `fn id() -> i32 { 1 }
 const T: i32 = comptime id;
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "wraps one call" }],
+      [{ code: "E0212", fragment: "wraps one call" }],
     );
     expectDiags(
       `fn id(x: i32) -> i32 { x }
 fn main() -> i32 { comptime id(1) }`,
-      [{ code: "E0211", fragment: "constant-initializer form" }],
+      [{ code: "E0212", fragment: "constant-initializer form" }],
     );
   });
 
@@ -269,7 +269,7 @@ fn main() -> i32 { comptime id(1) }`,
 }
 const T: i32 = comptime boom();
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "the builtin 'print'" }],
+      [{ code: "E0212", fragment: "the builtin 'print'" }],
     );
     expectDiags(
       `fn boom() -> i32 {
@@ -279,7 +279,7 @@ fn main() -> i32 { 0 }`,
 }
 const T: i32 = comptime boom();
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "Map.new" }],
+      [{ code: "E0212", fragment: "Map.new" }],
     );
   });
 
@@ -288,7 +288,7 @@ fn main() -> i32 { 0 }`,
       `extern "rho_clock" fn now() -> f64;
 const T: f64 = comptime now();
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "whose body the compiler does not hold" }],
+      [{ code: "E0212", fragment: "whose body the compiler does not hold" }],
     );
   });
 
@@ -297,7 +297,7 @@ fn main() -> i32 { 0 }`,
       `fn boom() -> i32 { 1 / 0 }
 const T: i32 = comptime boom();
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "divided by zero" }],
+      [{ code: "E0212", fragment: "divided by zero" }],
     );
     expectDiags(
       `fn boom() -> i32 {
@@ -306,7 +306,7 @@ fn main() -> i32 { 0 }`,
 }
 const T: i32 = comptime boom();
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "indexed out of bounds" }],
+      [{ code: "E0212", fragment: "indexed out of bounds" }],
     );
     expectDiags(
       `fn boom() -> i32 {
@@ -315,7 +315,7 @@ fn main() -> i32 { 0 }`,
 }
 const T: i32 = comptime boom();
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "the assertion 'math broke' failed" }],
+      [{ code: "E0212", fragment: "the assertion 'math broke' failed" }],
     );
   });
 
@@ -332,7 +332,7 @@ fn main() -> i32 { 0 }`,
 const T: i32 = comptime spin(500);
 fn main() -> i32 { T }`;
     // 500 iterations refuse under a 1,000-step ceiling...
-    expectDiags(source, [{ code: "E0211", fragment: "exceeded the step budget" }], { maxSteps: 1000 });
+    expectDiags(source, [{ code: "E0212", fragment: "exceeded the step budget" }], { maxSteps: 1000 });
     // ...and compile under a raised one (the [build.comptime] max-steps law).
     await expectMain(source, 124750, { maxSteps: 100000 });
   });
@@ -345,7 +345,7 @@ fn main() -> i32 { T }`;
 }
 const T: i32 = comptime boom();
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "a closure" }],
+      [{ code: "E0212", fragment: "a closure" }],
     );
     expectDiags(
       `fn boom() -> i32 {
@@ -356,7 +356,7 @@ fn main() -> i32 { 0 }`,
 }
 const T: i32 = comptime boom();
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "a loop expression" }],
+      [{ code: "E0212", fragment: "a loop expression" }],
     );
   });
 
@@ -471,16 +471,16 @@ fn main() -> i32 { 0 }
     assert.equal(res.unplacedComments, 0, "no comment placement loss");
   });
 
-  it("refuses the statement form: comptime names a whole constant initializer (E0211)", () => {
+  it("refuses the statement form: comptime names a whole constant initializer (E0212)", () => {
     // A comptime prefix reached inside a body is the form-misuse refusal,
     // spanned on the whole wrapped expression — the wrap's own spelling is
     // the whole initializer, never a statement's evaluation.
     const source = "fn build() -> i32 { return 7; }\nfn main() -> i32 { comptime build(); return 0; }";
     const message =
-      "comptime is a constant-initializer form — write the whole initializer as 'const NAME: T = comptime f(...);' (E0211)";
+      "comptime is a constant-initializer form — write the whole initializer as 'const NAME: T = comptime f(...);' (E0212)";
     const hit = check(source).diagnostics.find((d) => d.message === message);
     assert.ok(hit !== undefined, `expected '${message}' in: ${JSON.stringify(check(source).diagnostics)}`);
-    assert.equal(hit.code, "E0211");
+    assert.equal(hit.code, "E0212");
     const start = source.indexOf("comptime build()");
     assert.equal(hit.start, start);
     assert.equal(hit.end, start + "comptime build()".length);
@@ -568,7 +568,7 @@ fn isOdd(n: i32) -> bool {
 }
 const E: bool = comptime isEven(100000);
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "exceeded the call-depth budget" }],
+      [{ code: "E0212", fragment: "exceeded the call-depth budget" }],
       { maxDepth: 64 },
     );
   });
@@ -581,7 +581,7 @@ fn main() -> i32 { 0 }`,
 // fired. The default is now 128 (the measured ceiling with margin), and a
 // program that outgrows the host's stack anyway — an operator-raised depth
 // budget, or the depth-x-nesting multiplication no pair of independent
-// budgets can bound — gets the standard E0211 from the drain's RangeError
+// budgets can bound — gets the standard E0212 from the drain's RangeError
 // conversion, never an escaping crash.
 describe("comptime: the depth budget's honest default", () => {
   const recur = (n: number, main = "0"): string => `fn count(n: i32) -> i32 {
@@ -595,7 +595,7 @@ const D: i32 = comptime count(${n});
 fn main() -> i32 { ${main} }`;
 
   it("the default budget refuses at its boundary, naming the ceiling", () => {
-    expectDiags(recur(128), [{ code: "E0211", fragment: "exceeded the call-depth budget (128 frames" }]);
+    expectDiags(recur(128), [{ code: "E0212", fragment: "exceeded the call-depth budget (128 frames" }]);
   });
 
   it("just under the boundary the recursion answers", async () => {
@@ -606,14 +606,14 @@ fn main() -> i32 { ${main} }`;
     // 230 frames crashed with an uncaught RangeError under the old nominal
     // default; the honest budget refuses the same program at frame 129,
     // far inside what any host carries.
-    expectDiags(recur(230), [{ code: "E0211", fragment: "exceeded the call-depth budget (128 frames" }]);
+    expectDiags(recur(230), [{ code: "E0212", fragment: "exceeded the call-depth budget (128 frames" }]);
   });
 
   it("an operator-raised budget past the host's stack still refuses named, never crashing", () => {
     // Depth 20,000 costs ~200,000 host frames — no host carries the walk,
     // whatever its stack, so the drain's RangeError conversion answers on
     // every host the same way.
-    expectDiags(recur(20000), [{ code: "E0211", fragment: "exceeded the comptime evaluation depth budget" }], {
+    expectDiags(recur(20000), [{ code: "E0212", fragment: "exceeded the comptime evaluation depth budget" }], {
       maxDepth: 1_000_000,
     });
   });
@@ -623,7 +623,7 @@ fn main() -> i32 { ${main} }`;
     // 100-deep right-nested chain with the call at its bottom, so the live
     // host cost is depth x nesting (30 such frames already outgrew a
     // default stack). Recursion 3,000 deep is past every host; the refusal
-    // is the standard E0211.
+    // is the standard E0212.
     let expr = "f(n - 1)";
     for (let i = 0; i < 100; i++) expr = `1 + (${expr})`;
     expectDiags(
@@ -636,7 +636,7 @@ fn main() -> i32 { ${main} }`;
 }
 const D: i32 = comptime f(3000);
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "exceeded the comptime evaluation depth budget" }],
+      [{ code: "E0212", fragment: "exceeded the comptime evaluation depth budget" }],
       { maxDepth: 1_000_000 },
     );
   });
@@ -676,7 +676,7 @@ fn main() -> i32 { T }`;
     // No [build.comptime] section anywhere: the checker's own default is
     // the wall. 600,000 passes ride past 4,000,000 steps and the refusal
     // carries the shipped number in its text.
-    expectDiags(spin(600000), [{ code: "E0211", fragment: "exceeded the step budget (4000000 steps" }]);
+    expectDiags(spin(600000), [{ code: "E0212", fragment: "exceeded the step budget (4000000 steps" }]);
   });
 
   it("half a million passes stay under the same default and answer", async () => {
@@ -803,7 +803,7 @@ fn main() -> i32 { if T == byteSum("é") { T } else { -1 } }`,
       `fn boom(s: string) -> i32 { s.byteAt(9) as i32 }
 const T: i32 = comptime boom("abc");
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "indexed out of bounds (index 9, length 3)" }],
+      [{ code: "E0212", fragment: "indexed out of bounds (index 9, length 3)" }],
     );
   });
 
@@ -916,7 +916,7 @@ fn main() -> i32 { T }`,
       `fn boom() -> i32 { Bytes.new(2, 1).get(5) as i32 }
 const T: i32 = comptime boom();
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "indexed out of bounds (index 5, length 2)" }],
+      [{ code: "E0212", fragment: "indexed out of bounds (index 5, length 2)" }],
     );
     expectDiags(
       `fn boom() -> Bytes {
@@ -926,7 +926,7 @@ fn main() -> i32 { 0 }`,
 }
 const T: Bytes = comptime boom();
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "indexed out of bounds (index 9, length 2)" }],
+      [{ code: "E0212", fragment: "indexed out of bounds (index 9, length 2)" }],
     );
   });
 
@@ -935,7 +935,7 @@ fn main() -> i32 { 0 }`,
       `fn boom() -> Bytes { Bytes.new(-1, 0) }
 const T: Bytes = comptime boom();
 fn main() -> i32 { 0 }`,
-      [{ code: "E0211", fragment: "negative count" }],
+      [{ code: "E0212", fragment: "negative count" }],
     );
   });
 
@@ -1170,10 +1170,10 @@ fn main() -> i32 { T[255] }`;
   it("one step under each threshold refuses naming the budget and the constant", () => {
     // The refusal names the ceiling that was exceeded — the configured
     // budget, not the threshold computed here.
-    expectDiags(FOR_TABLE, [{ code: "E0211", fragment: "exceeded the step budget (1542 steps" }], {
+    expectDiags(FOR_TABLE, [{ code: "E0212", fragment: "exceeded the step budget (1542 steps" }], {
       maxSteps: 1542,
     });
-    expectDiags(WHILE_TABLE, [{ code: "E0211", fragment: "exceeded the step budget (2825 steps" }], {
+    expectDiags(WHILE_TABLE, [{ code: "E0212", fragment: "exceeded the step budget (2825 steps" }], {
       maxSteps: 2825,
     });
   });
@@ -1198,7 +1198,7 @@ fn main() -> i32 { 0 }`;
     const result = check(src, { build: { comptime: { maxSteps: 1000 } } });
     assert.equal(result.ok, false);
     const named = result.diagnostics.find(
-      (d) => d.code === "E0211" && d.message.includes("comptime evaluation of 'B' exceeded the step budget (1000 steps"),
+      (d) => d.code === "E0212" && d.message.includes("comptime evaluation of 'B' exceeded the step budget (1000 steps"),
     );
     assert.ok(named !== undefined, `expected the budget refusal naming 'B', got: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`);
   });
@@ -1329,7 +1329,7 @@ fn main() -> i32 { T }`,
     );
   });
 
-  it("while let, defer and let-else refuse with their exact E0211 voices", () => {
+  it("while let, defer and let-else refuse with their exact E0212 voices", () => {
     expectDiags(
       `fn build() -> i32 {
   let mut i = 0;
@@ -1342,9 +1342,9 @@ const T: i32 = comptime build();
 fn main() -> i32 { 0 }`,
       [
         {
-          code: "E0211",
+          code: "E0212",
           fragment:
-            "comptime evaluation of 'T' reached a `while let` loop, which the compile-time evaluator does not carry — spell the loop as `while` over a bool, or a `match` (E0211); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets",
+            "comptime evaluation of 'T' reached a `while let` loop, which the compile-time evaluator does not carry — spell the loop as `while` over a bool, or a `match` (E0212); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets",
         },
       ],
     );
@@ -1357,9 +1357,9 @@ const T: i32 = comptime build();
 fn main() -> i32 { 0 }`,
       [
         {
-          code: "E0211",
+          code: "E0212",
           fragment:
-            "comptime evaluation of 'T' reached a `defer`, which the compile-time evaluator does not carry — a comptime callee spells its cleanup where it happens (E0211); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets",
+            "comptime evaluation of 'T' reached a `defer`, which the compile-time evaluator does not carry — a comptime callee spells its cleanup where it happens (E0212); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets",
         },
       ],
     );
@@ -1372,9 +1372,9 @@ const T: i32 = comptime build();
 fn main() -> i32 { 0 }`,
       [
         {
-          code: "E0211",
+          code: "E0212",
           fragment:
-            "comptime evaluation of 'T' reached a `let ... else` binding, which the compile-time evaluator does not carry — unwrap with a `match`, or compute the value directly (E0211); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets",
+            "comptime evaluation of 'T' reached a `let ... else` binding, which the compile-time evaluator does not carry — unwrap with a `match`, or compute the value directly (E0212); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets",
         },
       ],
     );
@@ -1388,7 +1388,7 @@ describe("comptime: the range-method headers", () => {
   // comptime.ts's execRangeHeader carries: the layers apply in evaluation
   // order, `step(n)` sets the step, `rev()` negates it; the descent visits
   // the ascending twin's indices in reverse, floored at the start). Before
-  // the cure every such header aborted E0211 naming the RangeExpr it
+  // the cure every such header aborted E0212 naming the RangeExpr it
   // carries, while the literal range iterable `for n in 0..256` evaluated.
   // Each positive pin computes the same walk at comptime and at runtime and
   // holds the two answers equal — the walk law is the runtime's.
@@ -1491,7 +1491,7 @@ fn walk(n: i32) -> i32 {
 }
 const T: i32 = comptime walk(4);
 fn main() -> i32 { T }`,
-      [{ code: "E0211", fragment: "a computed step of zero in a range header" }],
+      [{ code: "E0212", fragment: "a computed step of zero in a range header" }],
     );
   });
 
@@ -1637,13 +1637,13 @@ fn main() -> i32 {
       `fn f() -> i32 { let m = -2147483648; return m / -1; }
 const A: i32 = comptime f();
 fn main() -> i32 { return 0; }`,
-      [{ code: "E0211", fragment: "divided the i32 minimum by -1" }],
+      [{ code: "E0212", fragment: "divided the i32 minimum by -1" }],
     );
     expectDiags(
       `fn f() -> i64 { let m: i64 = -9223372036854775807i64 - 1; return m / -1; }
 const A: i64 = comptime f();
 fn main() -> i32 { return 0; }`,
-      [{ code: "E0211", fragment: "divided the i64 minimum by -1" }],
+      [{ code: "E0212", fragment: "divided the i64 minimum by -1" }],
     );
   });
 

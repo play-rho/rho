@@ -96,7 +96,7 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
 
   it("a type named `ext` checks like any lowercase type name: the naming lint, not a refusal", () => {
     // The type position accepts the word too. What answers is the ordinary
-    // W0201 naming-style voice (a lowercase type name), the same warning a
+    // W0002 naming-style voice (a lowercase type name), the same warning a
     // type named `pair` earns — never the reserved-word pin, which is gone.
     const result = check("struct ext { x: i32 }\nfn main() -> i32 {\n  let e = ext { x: 1 };\n  return e.x;\n}");
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
@@ -106,8 +106,8 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
       JSON.stringify(result.diagnostics),
     );
     assert.deepEqual(
-      result.diagnostics.filter((d) => d.code === "W0201").map((d) => d.code),
-      ["W0201"],
+      result.diagnostics.filter((d) => d.code === "W0002").map((d) => d.code),
+      ["W0002"],
       JSON.stringify(result.diagnostics),
     );
   });
@@ -165,12 +165,12 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
     // accepts the async fn declaration and the await prefix expression,
     // and the position law holds them inside async fn
     // bodies only — outside one the refusal names the enclosing function
-    // (E0252), not a reserved-word pin.
+    // (E0316), not a reserved-word pin.
     const outside = check('extern "env" async fn fetch(url: string) -> string;\nfn main() -> i32 { let x = await fetch("u"); return 0; }');
     assert.equal(outside.ok, false);
     assert.deepEqual(
       outside.diagnostics.map((d) => d.code),
-      ["E0252"],
+      ["E0316"],
       JSON.stringify(outside.diagnostics),
     );
     assert.ok(outside.diagnostics[0]!.message.includes("'main' is not async"), JSON.stringify(outside.diagnostics));

@@ -112,7 +112,7 @@ export function genericTraitMethodConformance(
     return {
       kind: "refusal",
       refusal: {
-        code: "E0230",
+        code: "E0231",
         message: `method '${impl.name}' must declare its own type parameters: trait '${traitName}' spells the generic requirement 'fn ${req.name}[${reqParams.join(", ")}](...)' — the impl's method declares one parameter per requirement parameter (its own local names), and the call infers them from its arguments`,
       },
     };
@@ -121,7 +121,7 @@ export function genericTraitMethodConformance(
     return {
       kind: "refusal",
       refusal: {
-        code: "E0230",
+        code: "E0231",
         message: `method '${impl.name}' declares ${implParams.length} own type parameter(s), but trait '${traitName}' spells ${reqParams.length} on its requirement 'fn ${req.name}[${reqParams.join(", ")}](...)' — the impl's list maps onto the requirement's positionally`,
       },
     };
@@ -147,7 +147,7 @@ export function genericTraitMethodConformance(
     return {
       kind: "refusal",
       refusal: {
-        code: "E0216",
+        code: "E0217",
         message: reqMut
           ? `method '${impl.name}' must declare 'mut self': trait '${traitName}' spells the mutating receiver, and every dispatch through the bound hands the impl the borrowed place — write 'fn ${impl.name}[${implParams.join(", ")}](mut self)'`
           : `method '${impl.name}' cannot declare 'mut self': trait '${traitName}' spells the plain by-value 'self', so the dispatcher hands an owned copy whose mutation would be lost — write 'fn ${impl.name}[${implParams.join(", ")}](self)'`,
@@ -158,7 +158,7 @@ export function genericTraitMethodConformance(
     return {
       kind: "refusal",
       refusal: {
-        code: "E0230",
+        code: "E0231",
         message: `method '${impl.name}' has ${impl.params.length} parameter(s), but trait '${traitName}' expects ${req.params.length}`,
       },
     };
@@ -171,7 +171,7 @@ export function genericTraitMethodConformance(
       return {
         kind: "refusal",
         refusal: {
-          code: "E0230",
+          code: "E0231",
           message: `method '${impl.name}' parameter '${implParam.name}' does not match the requirement's shape: trait '${traitName}' spells 'fn ${req.name}[${reqParams.join(", ")}]' with parameter '${reqParam.name}', and the impl's signature must match it (each requirement parameter reads the impl method's corresponding own parameter) — align the signature of '${impl.name}' on '${implTargetSpelling}' with the trait's`,
         },
       };
@@ -181,7 +181,7 @@ export function genericTraitMethodConformance(
     return {
       kind: "refusal",
       refusal: {
-        code: "E0230",
+        code: "E0231",
         message: `method '${impl.name}' disagrees with the requirement on the return type: trait '${traitName}' spells 'fn ${req.name}' ${req.returnType !== undefined ? "with" : "without"} a '->' — the impl spells it ${impl.returnType !== undefined ? "with" : "without"} one`,
       },
     };
@@ -190,7 +190,7 @@ export function genericTraitMethodConformance(
     return {
       kind: "refusal",
       refusal: {
-        code: "E0230",
+        code: "E0231",
         message: `method '${impl.name}' return type does not match the requirement's shape: trait '${traitName}' spells 'fn ${req.name}[${reqParams.join(", ")}]' answering under its own parameters, and the impl's answer must read the same with its own parameters in the requirement's positions`,
       },
     };
@@ -209,7 +209,7 @@ export function genericTraitMethodConformance(
       return {
         kind: "refusal",
         refusal: {
-          code: "E0230",
+          code: "E0231",
           message: `method '${impl.name}' declares parameter '${implParams[i]}' without the bound${missing.length > 1 ? "s" : ""} '${missing.join("', '")}' the requirement spells: trait '${traitName}' bounds '${reqParams[i]}' with ${required.map((t) => `'${t}'`).join(" + ")}, and the impl must satisfy the requirement's bounds at the impl site — write 'fn ${impl.name}[${implParams.map((p, j) => (j === i ? `${p}: ${required.join(" + ")}` : p)).join(", ")}](...)'`,
         },
       };
