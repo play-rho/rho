@@ -3640,6 +3640,42 @@
       "harness": "the diagnosis harness (lab/perffollow-boundstax-ab.mjs) taken twice over the same walks \u2014 BEFORE on the uncured tree's recorded take, AFTER on the strided-grid cured tree",
       "reason": "the strided lane's twin take rode the lane's own renamed output edit, which did not survive the merge (the committed harness re-takes under the perffollow-gemmi8 row's command); the record's supersedes field and its A/B rows pin the 1.38-1.48x-to-1.010/1.006x closure the lane landed \u2014 no re-take of its own",
       "note": "row exists so the coverage law sees the file; no independent re-take"
+    },
+    {
+      "record": "arrayfrom-cure-2027-01-01.json",
+      "kind": "absolute",
+      "harness": "lab/arrayfrom-cure-ab.mjs — the from-row cure's A/B (the BEFORE arm compiles packages/rho-libs/ndarray/src at the master spelling out of the script's own shadow tree, the AFTER arm the worktree's spelling; interleaved calibrated rounds A/B/B/A, the per-arm checksum lines held byte-identical, live objects 0)",
+      "engines": "rho on V8, both arms in one interleaved run; the walls advisory by the header's own law — the claims the cure files are the alloc census per pass and the refusal-equivalence checksums (lab/arrayfrom-refusals-ab.mjs, identical before/after)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/arrayfrom-cure-ab.mjs"
+        ],
+        "cwd": "repo",
+        "out": "results/arrayfrom-cure-2027-01-01.json",
+        "headlines": [
+          "rows[0].afterVsBefore",
+          "rows[0].allocsPerPassAfter",
+          "rows[2].afterVsBefore"
+        ]
+      },
+      "note": "the library re-spelling cure (no compiler change): owningFrame's walks while-spelled over the rank and from's cell count spelled in the body — from-cellsOf 0.82x with per-pass heap traffic 7 -> 6 allocations, the plain twin control 1.04x (its weather), zeros-cellsOf 1.00x; the census row the cure answers reads 0.46x scalar/js on the post-cure take (numerics-census-fieldpath-six-2027-01-01.json) where the 2026-12-31 take read 1.17x"
+    },
+    {
+      "record": "numerics-census-fieldpath-six-2027-01-01.json",
+      "kind": "absolute",
+      "harness": "node lab/numerics/numerics-run.mjs --records census --only <the six ndarray row ids> --skip-rust --skip-consumers --skip-boundary (the harness's --only subset, its exit law green: 0 unfiled findings, every wall a positive finite number)",
+      "engines": "rho on V8 (the library call, its features=[] twin, the in-driver plain twin and the JS TypedArray twin on the same interleaved calibrated rounds; 3 healthy rounds per row)",
+      "reason": "the six field-path rows re-taken on the arrayfrom-cure tree (packages/rho-libs/ndarray/src/array.rho's while-spelled walks and inlined cell count, lab/results/arrayfrom-cure-2027-01-01.json carries the A/B) — the post-cure face of the evidence take; it supersedes numerics-census-fieldpath-six-2026-12-31.json by the record's own supersedes line",
+      "note": "all six rows HOLD the parity floor outright on the fresh take — array.from-f32 0.46x (the cure's own row, 1.17x on the 2026-12-31 take), add-f32 0.63x, mulScalarInto-f32 0.78x, addBroadcast-f32 0.69x, addBroadcastInto-f32 0.43x, sum-f64 0.70x — taken under concurrent lane load (18.57 at start), like with like with the miss's own loaded window"
+    },
+    {
+      "record": "oir-parity-2027-01-01-rerecord.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2027-01-01.json --record lab/results/oir-parity-2027-01-01-rerecord.json",
+      "engines": "the full corpus leg, 1131 programs x SIMD on/off = 2262 comparisons, on V8 (the wasmtime mirror where the binary answers)",
+      "reason": "the lane-parityface merge's recorded-face confirmation sweep — its verdict (2139 parity ok, 30 ok-trap, 33 simd-refused, 48 unbind, 12 no-main, 0 compile errors, 0 census reds, 0 baseline misses, 0 diverged, 0 bytes moved) is the record; the standing gate rides the sweep's own script, not this copy",
+      "note": "GREEN: every comparison agrees with the recorded oracle's face or refuses identically under the named law — the sweep beside the 2027-01-01 oracle face the lane took; the batch gate's merged-tree re-record supersedes that face afterward"
     }
   ]
 }
