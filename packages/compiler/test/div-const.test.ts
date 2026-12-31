@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { compile } from "../src/index.js";
+import type { IrInstr } from "../src/index.js";
 
 /**
  * Differential tests for division/remainder by a constant divisor.
@@ -470,5 +471,121 @@ describe("div by constant: spellings and scoping", () => {
       `fn main() -> i32 { let a = -987654321; return (a / -1) * 2 + (a % -1); }`,
     );
     assert.equal(got, (987654321 * 2) | 0);
+  });
+});
+
+// ---- the strength-reduction lever's off position --------------------------------
+//
+// The reduction's switch (`ProjectOptions.strengthDivRemOpt`, the lab A/B
+// harness's side of the i64-division record — one compiler, both sides)
+// gates the whole constant-divisor rewrite. These tests pin the OFF
+// position, which no other test spells: the fallback lowering itself —
+// the native runtime div/rem binop at every site the on lever would have
+// rewritten — answering the exact truncated quotient and dividend-signed
+// remainder, balanced (rcVerify clean) and leak-free.
+
+/** Signed native binops the fallback lowering spells, nested flow included. */
+function countNativeDivRem(ir: NonNullable<ReturnType<typeof compile>["ir"]>, fnName: string): Record<string, number> {
+  const fn = ir.funcs.find((f) => f.name === fnName);
+  assert.ok(fn, `expected a function named '${fnName}'`);
+  const counts: Record<string, number> = {};
+  const walk = (instrs: IrInstr[]): void => {
+    for (const instr of instrs) {
+      if (instr.k === "binop" && (instr.op === "div" || instr.op === "rem") && (instr.wasm === "i32" || instr.wasm === "i64")) {
+        const key = `${instr.wasm}.${instr.op}`;
+        counts[key] = (counts[key] ?? 0) + 1;
+      }
+      if (instr.k === "if") {
+        walk(instr.then);
+        walk(instr.else);
+      } else if (instr.k === "while") {
+        walk(instr.condInstrs);
+        walk(instr.body);
+      } else if (instr.k === "blockScope") {
+        walk(instr.body);
+      }
+    }
+  };
+  walk(fn.body);
+  return counts;
+}
+
+describe("div by constant: the strength-reduction lever's off position", () => {
+  /** Compile with the lever off, run main, hold the exact value and the leak law. */
+  async function expectExact(source: string, expected: number): Promise<void> {
+    const result = compile(source, { strengthDivRemOpt: false });
+    assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
+    assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+    const { instance } = await WebAssembly.instantiate(result.wasm!.slice(), I32_IMPORTS);
+    const v = (instance.exports["main"] as () => number)();
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0, "leak check");
+    assert.equal(v, expected);
+  }
+
+  it("strengthDivRemOpt: false answers the exact quotient and remainder values", async () => {
+    // The dividends ride array elements so no folder can fold the site:
+    // what runs is the fallback lowering itself. Every divisor here is a
+    // power of two — exactly the window the on lever rewrites to the
+    // shift-plus-bias form — so the off build is the rewrite's skipped
+    // control, not an unreachable shape.
+    await expectExact(`fn main() -> i32 { let a = [100]; return a[0] / 8; }`, 12);
+    await expectExact(`fn main() -> i32 { let a = [100]; return a[0] % 8; }`, 4);
+    await expectExact(`fn main() -> i32 { let a = [-100]; return a[0] / 8; }`, -12);
+    await expectExact(`fn main() -> i32 { let a = [-100]; return a[0] % 8; }`, -4);
+    // i32.MIN with a power-of-two divisor: no trap (only -1 traps), the
+    // quotient stays in range, the remainder is zero.
+    await expectExact(`fn main() -> i32 { let a = [-2147483648]; return a[0] / 4; }`, -536870912);
+    await expectExact(`fn main() -> i32 { let a = [-2147483648]; return a[0] % 4; }`, 0);
+    // i64: the truncated quotient and the dividend-signed remainder, both
+    // dividend signs, and one quotient too wide for i32 to keep the width
+    // law honest.
+    await expectExact(`fn main() -> i32 { let big: i64 = 250; let arr = [big]; return (arr[0] / 16) as i32; }`, 15);
+    await expectExact(`fn main() -> i32 { let big: i64 = 250; let arr = [big]; return (arr[0] % 16) as i32; }`, 10);
+    await expectExact(`fn main() -> i32 { let deep: i64 = -250; let arr = [deep]; return (arr[0] / 16) as i32; }`, -15);
+    await expectExact(`fn main() -> i32 { let deep: i64 = -250; let arr = [deep]; return (arr[0] % 16) as i32; }`, -10);
+    await expectExact(
+      `fn main() -> i32 { let big: i64 = 1000000000; let arr = [big]; return (arr[0] / 2) as i32; }`,
+      500000000,
+    );
+    await expectExact(
+      `fn main() -> i32 { let odd: i64 = 1000000001; let arr = [odd]; return (arr[0] / 2) as i32; }`,
+      500000000,
+    );
+    await expectExact(`fn main() -> i32 { let odd: i64 = 1000000001; let arr = [odd]; return (arr[0] % 2) as i32; }`, 1);
+  });
+
+  it("strengthDivRemOpt: false keeps the native div/rem binops the on build rewrites away", () => {
+    const source = `fn main() -> i32 {
+  let a = [100, -100];
+  let mut acc = 0;
+  acc += a[0] / 8;
+  acc += a[0] % 8;
+  acc += a[1] / 8;
+  acc += a[1] % 8;
+  let big: i64 = 250;
+  let deep: i64 = -250;
+  let arr2 = [big, deep];
+  acc += (arr2[0] / 16) as i32;
+  acc += (arr2[0] % 16) as i32;
+  acc += (arr2[1] / 16) as i32;
+  acc += (arr2[1] % 16) as i32;
+  acc
+}`;
+    const off = compile(source, { strengthDivRemOpt: false });
+    assert.equal(off.ok, true, JSON.stringify(off.diagnostics));
+    assert.ok(off.rcVerify?.ok, `RC verify failed: ${JSON.stringify(off.rcVerify)}`);
+    assert.deepEqual(
+      countNativeDivRem(off.ir!, "main"),
+      { "i32.div": 2, "i32.rem": 2, "i64.div": 2, "i64.rem": 2 },
+      "the lever off: every constant-divisor site keeps its native binop",
+    );
+    const on = compile(source);
+    assert.equal(on.ok, true, JSON.stringify(on.diagnostics));
+    assert.ok(on.rcVerify?.ok, `RC verify failed: ${JSON.stringify(on.rcVerify)}`);
+    assert.deepEqual(
+      countNativeDivRem(on.ir!, "main"),
+      {},
+      "the lever on: the same sites ride the shift-plus-bias rewrite, no native binop remains",
+    );
   });
 });
