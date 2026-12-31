@@ -1,0 +1,49 @@
+{
+  "schema": "resid3into-copyref/1",
+  "record": "the resid3into lane's adjudication and copy-floor closure for the bytes family's filed residual — kernels/bytes.interleave3Into-byte: which floor governs the row, what the residual was (the census reference join's n->3n mis-scoping, not kernel debt), the corrected reference join's fresh both-engine readings, and the verdict",
+  "date": "2026-12-31",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpus": 12,
+    "cpu": "Apple M4 Pro",
+    "wasmtime": "wasmtime 52.0.1 (f2806c6e8 2026-12-22) on PATH, the census's clocked protocol"
+  },
+  "adjudication": {
+    "governingFloor": "memoryBound (the copy floor, 1.5x), NOT the 2.5x acceleration bar — the committed contract judges the row by parity + memoryBound at n=4096 on both engines (lab/results/numerics-census.json's contract.table entry carries floors [parity, memoryBound] and bound: memory; the acceleration floor is not among the row's judged floors)",
+    "theResidual": "the kernresid lane's filed residual — the interleave3Into reference join's n->3n correction, a reference-join reviewed correction, not kernel debt — is exactly the floor's baseline mis-scoping: the pair reads n pixels (3n bytes in) and writes 3n bytes out, while the same-size join (copyRefKeyFor before the correction) read the n-byte copy row's kernels arm, a copy of a THIRD of the row's bytes. The algtail record (lab/results/algtail-ab.json) classified the same mis-scoping structurally ('the row's honest ceiling is three copies' worth of bytes') and named widening the baseline law a harness change; the kernresid merge (c3cbd7f8a) filed it for review. The harness's own memoryBound law text — 'the memory copy of the same bytes' (lab/numerics/README.md's floor table) — already named the correct baseline; the join now measures it",
+    "theCorrection": "the row declares copyAt: 3 (lab/numerics/table-media.mjs, both plane rows — the deinterleave twin declares the same 3n baseline and picks the widened join up at its own next re-take); the take measures the family copy op at 3n bytes into the record's copy references under the census's own protocols at the row's own rep counts, and the floor's join reads the widened key through lab/numerics/schema.mjs's copyRefKeyFor — the take's derivation, the gate's re-derivation and the lane's merge all share the one helper; rows recorded before the declaration carry no copyAt and keep the same-size join their take rode",
+    "kernelUntouched": "the kernresid lane's local-table walk stands verbatim; no .rho source changed in this lane (the byteidentity fixture and the kernels byteidentity pins are unaffected)"
+  },
+  "method": {
+    "identityBeforeTiming": "the take's own checksum law is the identity gate: every arm (the default-build walk, its features=[] twin, the in-driver plain twin, the JS TypedArray twin) and the wasmtime leg answer one checksum line, byte-identical across arms, builds and engines, or the take throws — ck=1566720, the same integer every prior take of the row answered (the kernresid takes, the interweave and deinterleave records). The kernel itself is unchanged and its byte ladder (tests/kernels/bytes.test.rho: pixels 0, 1, 5, 15, 16, 17, 31, 32, 33, 47, 48, 49, 100, 255, 1000, 4096 against naive byte references, plus the refusals and the short-buffer laws) rides the targeted suites below",
+    "harnessPilot": "RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 600 -- node lab/numerics/numerics-run.mjs --records census --only kernels/bytes.interleave3Into --out-dir <tmp> --skip-rust --skip-consumers --skip-wasmtime --rounds 1 (the wiring pilot: the widened reference measured, the take's contract deriving green; load 3.47 5.91 6.28)",
+    "theTake": "RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 1800 -- node lab/numerics/numerics-run.mjs --records census --only kernels/bytes.interleave3Into --out-dir lab/results/resid3into-after --skip-rust --skip-consumers (defaults: 3 healthy calibrated V8 rounds, 2 clocked wasmtime rounds, the arms interleaved and rotated per round, one calibration reading per round boundary); wall 1.7 s, peak 261.5 MiB process / 265.4 MiB tree",
+    "loadWindow": "loadAverageAtStart 3.38 4.45 5.43 at 19:06 local (12 cores), taken alone; every V8 round's calibration ratio healthy (0.983, 0.993, 0.978 — the burst bar never fired); the window's first take attempt rode the un-rep-matched reference and was discarded whole (the take directory removed before the retake; nothing landed from it)",
+    "theMerge": "RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 600 -- node lab/resid3into-merge-census.mjs (the surgical splice of one row's sizes block, the widened copy reference, the re-judged contract entry, the regenerated mappings and the lane note; every other row byte for byte the committed take's own)"
+  },
+  "readings": {
+    "before": {
+      "committed": "the committed record (the kernresid splice) read the row kernels 0.1776 ms V8 / 4.957 ms wasmtime against the n-byte copy reference 0.1045 / 3.069: memoryBound 1.6995 miss (vectorizer-refusal) on V8 and 1.6152 miss (vectorizer-refusal, wrapper-chain) on wasmtime — verdict promise-miss",
+      "theSameWalk": "the walk's fresh readings in this window: 0.1885 ms V8 (3 rounds, calibrations healthy) and 5.462 ms wasmtime (2 clocked rounds) — within 6-10 percent of the committed window's readings of the same untouched walk, the windows' own jitter"
+    },
+    "after": {
+      "widenedReference": "kernels/bytes@byte@n=12288 = { v8: 0.3119, wt: 9.407 } — the family's committed copy arm (bytes.copy, the last copy row in table order, the same precedence the same-size keys fill) measured at 3n bytes at the ROW's rep counts (400 V8 / 16000 wasmtime), interleaved calibrated rounds on V8, the clocked spawn protocol on wasmtime, the cross-engine bit law enforced",
+      "v8": "memoryBound 0.6044 holds — the walk reads 60 percent of the same-bytes copy's time",
+      "wasmtime": "memoryBound 0.5806 holds",
+      "perByteLinearity": "the widened reference scales linearly from the n-byte copy the old join read: a 12288-byte pass reads 0.78 us against the n-byte copy's 0.26 us (15.8 vs 15.7 GB/s on V8), and 0.588 us against 0.192 us (20.9 vs 21.4 GB/s on wasmtime) — the 3n baseline is exactly three copies' worth, the baseline the algtail classification asked for",
+      "probeCrossCheck": "the kernresid probe's in-probe window copy control read the walk at 1.06x V8 / 1.19x wasmtime (lab/results/kernresid-probes.json) — a conservative same-process control; the census-grade baseline gives the same verdict with more room"
+    },
+    "parity": "0.5759 holds (the SIMD-off twin against the JS TypedArray twin, one process, one round set)"
+  },
+  "verdict": "kernels/bytes.interleave3Into-byte closes: the copy-floor row HOLDS its memoryBound floor on both engines with the corrected same-bytes baseline (V8 0.6044, wasmtime 0.5806 against the 1.5 bar), verdict promise-miss -> promise-holds in the committed record (lab/results/numerics-census.json, spliced surgically), the kernels README block regenerated through lab/numerics/tables.mjs; the committed record's verdict tally moves 132 -> 133 pass and 43 -> 42 miss with the finding count unchanged (the gate's failure set on the committed record is byte-identical pre and post splice — the 41 pre-existing judge lines name rows this lane never touched)",
+  "identity": {
+    "checksum": "ck=1566720",
+    "law": "byte-identical across every arm, build and engine, and identical to every prior take of the row (kernresid-bytes-after-calm, the kernresid A/B, the interweave and deinterleave records)",
+    "liveObjects": "0 after every V8 arm run (the take's own law)"
+  },
+  "openRisks": [
+    "the deinterleave twin still reads the old same-size join (its committed entry predates the declaration) — its V8 memoryBound cell sits at the razor (1.5569 miss, vectorizer-refusal filed by the kernresid window); its next re-take through the corrected harness picks the 3n baseline up automatically (the stored row will carry copyAt then)",
+    "the committed record's judge mode carries 41 pre-existing lines (the cmath mac rows' unmeasured memoryBound floors and the FFT's unfiled rustBand band) — identical pre and post splice, out of this lane's scope"
+  ]
+}

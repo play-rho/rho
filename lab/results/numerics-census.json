@@ -1743,6 +1743,7 @@
         "parity",
         "memoryBound"
       ],
+      "copyAt": 3,
       "note": "the plane pair's reverse direction: the planes are filled once outside the rep loop (the deinterleave's own walk, the same fill every arm spells) and the pass rides on them; the default build rides the same nine zero-fill swizzles and six ors per sixteen pixels as the deinterleave direction, its gather tables carried in a struct built once per call",
       "sizes": {
         "n=4096": {
@@ -1758,21 +1759,21 @@
             "wasmtime": {
               "reps": 16000,
               "minMs": {
-                "kernels": 4.957,
-                "scalar": 27.765
+                "kernels": 5.462,
+                "scalar": 27.661
               },
               "rounds": [
                 {
                   "ms": {
-                    "kernels": 4.957041,
-                    "scalar": 27.764916
+                    "kernels": 5.462167,
+                    "scalar": 27.913959
                   },
                   "counted": true
                 },
                 {
                   "ms": {
-                    "scalar": 27.954458,
-                    "kernels": 5.750042
+                    "scalar": 27.66075,
+                    "kernels": 5.595583
                   },
                   "counted": true
                 }
@@ -1782,40 +1783,40 @@
           "reps": 400,
           "checksum": "ck=1566720",
           "minMs": {
-            "kernels": 0.1776,
-            "scalar": 0.7169,
-            "plain": 2.8976,
-            "js": 1.2252
+            "kernels": 0.1885,
+            "scalar": 0.7252,
+            "plain": 2.9427,
+            "js": 1.2593
           },
           "rounds": [
             {
               "ms": {
-                "scalar": 0.7577909999999974,
-                "plain": 2.922167000000627,
-                "js": 1.3109590000003664,
-                "kernels": 0.184040999998615
+                "scalar": 0.787290999999982,
+                "plain": 2.9524579999999787,
+                "js": 1.501875000000041,
+                "kernels": 0.18845899999996618
               },
-              "cal": 1.042,
+              "cal": 0.983,
               "counted": true
             },
             {
               "ms": {
-                "plain": 2.902416999999332,
-                "js": 1.228332999999111,
-                "kernels": 0.17762500000026193,
-                "scalar": 0.7306250000001455
+                "plain": 2.97199999999998,
+                "js": 1.321374999999989,
+                "kernels": 0.20079199999997854,
+                "scalar": 0.725208000000066
               },
-              "cal": 1.018,
+              "cal": 0.993,
               "counted": true
             },
             {
               "ms": {
-                "js": 1.2252499999995052,
-                "kernels": 0.17808400000103575,
-                "scalar": 0.7168750000000728,
-                "plain": 2.897624999999607
+                "js": 1.2592920000000731,
+                "kernels": 0.1962909999999738,
+                "scalar": 0.7310420000000022,
+                "plain": 2.9427080000000387
               },
-              "cal": 1.006,
+              "cal": 0.978,
               "counted": true
             }
           ],
@@ -1823,17 +1824,17 @@
           "attempts": 3,
           "calibrationRatios": [
             {
-              "ratio": 1.042,
+              "ratio": 0.983,
               "verdict": "healthy",
               "counted": true
             },
             {
-              "ratio": 1.018,
+              "ratio": 0.993,
               "verdict": "healthy",
               "counted": true
             },
             {
-              "ratio": 1.006,
+              "ratio": 0.978,
               "verdict": "healthy",
               "counted": true
             }
@@ -16265,6 +16266,10 @@
     },
     "kernels/bytes@byte@n=4095": {
       "v8": 0.0724
+    },
+    "kernels/bytes@byte@n=12288": {
+      "v8": 0.3119,
+      "wt": 9.407
     }
   },
   "consumers": {
@@ -16587,7 +16592,7 @@
         "op": "interleave3Into",
         "dtype": "byte",
         "class": "Accelerated",
-        "verdict": "promise-miss",
+        "verdict": "promise-holds",
         "floors": {
           "parity:v8:n=4096": {
             "value": 1.1,
@@ -16595,7 +16600,7 @@
             "floor": "parity",
             "engine": "v8",
             "sizeKey": "n=4096",
-            "ratio": 0.5851,
+            "ratio": 0.5759,
             "verdict": "holds",
             "gaps": []
           },
@@ -16605,12 +16610,10 @@
             "floor": "memoryBound",
             "engine": "v8",
             "sizeKey": "n=4096",
-            "ratio": 1.6995,
-            "verdict": "miss",
+            "ratio": 0.6044,
+            "verdict": "holds",
             "copyBaseline": true,
-            "gaps": [
-              "vectorizer-refusal"
-            ]
+            "gaps": []
           },
           "memoryBound:wasmtime:n=4096": {
             "value": 1.5,
@@ -16618,13 +16621,10 @@
             "floor": "memoryBound",
             "engine": "wasmtime",
             "sizeKey": "n=4096",
-            "ratio": 1.6152,
-            "verdict": "miss",
+            "ratio": 0.5806,
+            "verdict": "holds",
             "copyBaseline": true,
-            "gaps": [
-              "vectorizer-refusal",
-              "wrapper-chain"
-            ]
+            "gaps": []
           }
         }
       },
@@ -22672,8 +22672,6 @@
     "gapToRows": {
       "vectorizer-refusal": [
         "kernels/bytes.deinterleave3Into-byte:memoryBound:v8:n=4096",
-        "kernels/bytes.interleave3Into-byte:memoryBound:v8:n=4096",
-        "kernels/bytes.interleave3Into-byte:memoryBound:wasmtime:n=4096",
         "kernels/conv.convolveF64-f64:acceleration:v8:n=4096",
         "kernels/conv.convolveF64-f64:acceleration:wasmtime:n=4096",
         "kernels/cmath.negIntoC128-f64:acceleration:v8:n=4096",
@@ -22732,7 +22730,6 @@
         "kernels/intvector.mul-i32:memoryBound:wasmtime:n=4096"
       ],
       "wrapper-chain": [
-        "kernels/bytes.interleave3Into-byte:memoryBound:wasmtime:n=4096",
         "kernels/gemm.matmulInto-f64:parity:v8:m=64,k=64,n=64",
         "kernels/gemm.matmul-f64:parity:v8:m=64,k=64,n=64",
         "kernels/conv.conv2dValidF32-f32:parity:v8:h=64,w=64,k=3",
@@ -22851,6 +22848,15 @@
       "note": "the interleave3 memory residual and the magnitude trio cured at the kernels' own spellings — the bytes walk's nine gather index tables carried as loop-invariant locals (the deinterleave direction's own carrier) in place of the per-call struct whose nine fields rode the loop re-read every group (the inline-local shape miscompiled on the 12-30 tree, lab/interweave-isolate, and answers exactly on this one — the probe's identity ladder re-gated it on both engines before the landing), and the C64 modulus walk's promote/transcribe/demote seam spelled through the shuffle vocabulary calling hypotF64x2 per pair (the A/B, lab/results/kernresid-ab-interleave.json and kernresid-ab-magnitude.json, reads the same-window cure: interleave3Into kernels 0.2814->0.1790 V8 and 5.586->4.480 wasmtime with the scalar twins unchanged, magnitudeC64 3.7503->2.5189 and 3.539->2.824, magnitudeIntoC64 2.7639->1.893 and 2.917->2.385); the probes (lab/results/kernresid-probes.json) prove the local walk rides the same-bytes copy's own bandwidth (1.06x V8, 1.19x wasmtime) and equals the deinterleave direction in isolation. The whole bytes family and the four magnitude rows re-taken on the cured tree through the harness's filtered takes (lab/results/kernresid-bytes-after-calm/ and kernresid-magnitude-after/, one load window each, the window's own load fields and per-round calibrations riding the records; the wasmtime leg rode wasmtime 52.0.1 and the masked clock seam these takes predate the committed one's 40.0.0 readings, so the spliced families' stale negative walls read positive here — packInto's wasmtime scalar arm and the magnitude rows' wasmtime scalar arms among them). The take's window reads two untouched rows at the razor: deinterleave3Into's V8 cell flips to 1.5569 (its walk within 2.5 percent of the predecessor take's, the allocating copy reference 6 percent faster — the window's own jitter) and magnitudeC128's V8 cell to 2.3356 (its SIMD arm within 0.6 percent of the predecessor's; the call-heavy scalar numerator read 6.61-9.76 ms across the take's own rounds) — both kernels untouched by this lane, both readings kept as measured, the filings the classifier's own",
       "filteredRecord": "lab/results/kernresid-bytes-after-calm/numerics-census.json",
       "abRecord": "lab/results/kernresid-ab-interleave.json"
+    },
+    "kernels/bytes.interleave3Into-byte copy-reference join": {
+      "date": "2026-12-31",
+      "lane": "lane-resid3into",
+      "rows": [
+        "kernels/bytes.interleave3Into-byte"
+      ],
+      "note": "the bytes family's filed residual closed at the reference join, not the kernel: the interleave3Into row is judged by the memoryBound copy floor (the committed contract's own floors for the row — parity + memoryBound, never the 2.5x acceleration bar), and its same-bytes baseline is a 3n-byte copy (the pair reads n pixels and writes 3n bytes), while the same-size key joined the n-byte copy row's reading — a third of the row's traffic, the mis-scoping the algtail record classified structurally and the kernresid lane filed for review. The correction is the harness's copyAt row declaration (the pair declares copyAt: 3): the take measures the family copy op at 3n bytes into the record's copy references under the census's own protocols (the calibrated interleaved rounds on V8, the clocked spawn on wasmtime, the cross-engine bit law enforced), and the floor's join reads the widened key through schema.mjs's copyRefKeyFor — the take's derivation, the gate's re-derivation and this merge all share the one helper. Rows recorded before the declaration carry no copyAt and keep the same-size join their take rode, so the splice re-judges this row alone. The kernel is untouched (the kernresid lane's local-table walk stands; its byteidentity pins hold). The fresh take (lab/results/resid3into-after/numerics-census.json, the command and load window in lab/results/resid3into-copyref.json) reads the walk at the same-bytes copy's own bandwidth — the row's memoryBound floor HOLDS on both engines and the row's verdict moves promise-miss to promise-holds; the probe's in-probe window copy control (lab/results/kernresid-probes.json, 1.06x V8 / 1.19x wasmtime) named this landing before the join existed",
+      "filteredRecord": "lab/results/resid3into-after/numerics-census.json"
     }
   }
 }

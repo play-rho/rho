@@ -72,6 +72,7 @@ import {
   buildContract,
   rowId,
   ratioOf,
+  copyRefKeyFor,
   FLOORS,
 } from "./schema.mjs";
 import {
@@ -298,7 +299,7 @@ async function takeCensus(rows) {
     method:
       "lab/numerics/numerics-run.mjs — the census: every row of the operation table (the whole public kernel + ndarray surface in the tree today, plus the FFT compute row) measured as: the library call under the default build (the accelerated arm), the SAME driver under features:[] (the SIMD-off twin; the arms are bit-identical by construction and the run proves it), the in-driver plain-loop twin of the same work, the hand-written JS TypedArray arm riding the same V8 rounds (fround at every f32 rounding step — the conservative exact spelling: it can only make the JS baseline harder to beat), and for the compute rows the Rust-to-wasm reference (its own module and flags under baselines.rust; both engines). One timed run = one main() call = the fixed fill + reps passes + one checksum line; the checksum is the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output, byte-identical across every arm, build and engine — and the cumulative rows (whose passes evolve their state across passes: the complex mac rows, the in-place decay, the defilter add) carry repsLocked so both engines' legs run the SAME rep count, the like-with-like clause the cross-engine law reads under. The threads-path rows take their own leg: each family's serial / shared copy-free / copying-pool triple (numeric-surface section 20) in one threads module over the shared arena — instantiated in-process against one shared WebAssembly.Memory with two worker threads, the arms riding the same interleaved calibrated rounds at one rep count, the checksums read from the region cells against the JS replica of the kernel's exact association and re-proven at the config's rep count; the copying fold's per-worker order is that leg's own stated checksum; the wasmtime leg cannot carry a shared memory (the engine matrix's threads row), so these rows' readings are V8-row facts and the entries say so. Sizes: the bulk shapes both engines (elementwise 4096; gemm 64^3; convolution 64^2; the FFT 4096 and 65536), the small/medium/tail sweep (8, 16, 64, 128, 1000, 2050, 4095) and the nonsquare/remainder shapes on the V8 leg for the family representatives (--sweep all widens to every row; the 2-D families' second bulk cube rides both engines); the threads rows ride their section 20 shapes on the V8 leg alone",
     methodNote:
-      "the copy multiple's baseline is the copyInto/copy row's own kernels arm at the same size and engine (the same bytes moved); the contract below is GENERATED from the rows' readings — every miss on a promise floor carries the gaps the arm deltas and the vectorizer's own refusal remarks name, filed from the gap catalog by the one classifier (lab/numerics/gapfile.mjs), and a promise miss with no gap filed is the finding the take fails on (its exit status; the gate reds on it too). Taken on tree " +
+      "the copy multiple's baseline is the copyInto/copy row's own kernels arm at the same size and engine (the same bytes moved; a memory-bound row whose one pass moves a declared multiple of the size's bytes each way — the RGB plane pair's copyAt: 3, n pixels read and 3n bytes written — joins the copy measured at that width, the same take and protocols, so the baseline moves what the row moves); the contract below is GENERATED from the rows' readings — every miss on a promise floor carries the gaps the arm deltas and the vectorizer's own refusal remarks name, filed from the gap catalog by the one classifier (lab/numerics/gapfile.mjs), and a promise miss with no gap filed is the finding the take fails on (its exit status; the gate reds on it too). Taken on tree " +
       treeCommit() +
       " (the structured-SSA final pipeline — the schema carries no commit slot, so the method note names the tree; the harness's own header strings are the only edits beside it, none of them pipeline source)",
   });
@@ -476,6 +477,26 @@ async function takeCensus(rows) {
           wt: entry.engines.wasmtime?.minMs?.kernels,
         };
       }
+      // The declared widened reference: a memory-bound row whose one pass
+      // moves `copyAt` times the size's bytes each way (the RGB plane
+      // pair: n pixels read, 3n bytes written) declares the multiple on
+      // the row, and its same-bytes baseline is the family copy op
+      // measured at that width — same take, same protocols, and the
+      // row's own rep counts, so the floor's ratio compares the same
+      // reps of work on both sides exactly as the same-size keys do.
+      // Without the widening the join reads a copy of a third of the
+      // row's bytes and the floor's bar cannot hold for any spelling
+      // (the algtail record's structural classification, now corrected
+      // at the join).
+      if (row.copyAt !== undefined && row.copyAt > 1 && row.floors?.includes("memoryBound") && shape.bulk) {
+        const refKey = copyRefKeyFor(row, sizeKey);
+        if (copyRefs[refKey] === undefined) {
+          // The full table, not the take's filtered subset: a pilot leg
+          // re-taking one plane row still finds the family's copy op to
+          // measure its baseline from.
+          copyRefs[refKey] = await measureWidenedCopyReference(ROWS, row, shape, repsV8, repsFor(row, shape, "wasmtime"), ROUNDS, WT_ROUNDS);
+        }
+      }
       console.log(`[${index}/${rows.length}] ${id}@${sizeKey}: ${JSON.stringify(v8.minMs)}`);
     }
     rowsOut[id] = {
@@ -486,6 +507,11 @@ async function takeCensus(rows) {
       class: row.class,
       bound: row.bound,
       floors: row.floors,
+      // The declaration rides the stored row: the gate's re-derivation
+      // and every merge template join the same widened reference the
+      // take measured; rows recorded before the declaration stay on the
+      // same-size join their take rode.
+      ...(row.copyAt !== undefined ? { copyAt: row.copyAt } : {}),
       ...(row.reason !== undefined ? { reason: row.reason } : {}),
       ...(row.note !== undefined ? { note: row.note } : {}),
       sizes,
@@ -495,6 +521,48 @@ async function takeCensus(rows) {
   record.rows = rowsOut;
   record.copyReferences = copyRefs;
   return record;
+}
+
+/**
+ * The family copy op's kernels arm at the row's declared widened width —
+ * the same bytes the row moves — measured under the census's own
+ * protocols at the ROW's rep counts (the same reps the row's arms ride
+ * on each engine, the like-with-like clause every memoryBound ratio
+ * reads under): the V8 leg rides the calibrated interleaved rounds (the
+ * SIMD and SIMD-off twins, their checksums agreeing), the wasmtime leg
+ * the clocked spawn protocol, the cross-engine bit law enforced between
+ * the legs. The last copy row in table order is the baseline, the same
+ * precedence the same-size keys fill by.
+ */
+async function measureWidenedCopyReference(rows, row, shape, repsV8, repsWt, rounds, wtRounds) {
+  const copyRow = [...rows]
+    .reverse()
+    .find((r) => r.module === row.module && r.dtype === row.dtype && (r.op === "copy" || r.op.startsWith("copy")));
+  if (!copyRow) throw new Error(`${rowId(row)}: ${row.module} carries no copy op for the widened reference to measure`);
+  const wide = { n: row.copyAt * shape.n, bulk: true, leg: "both" };
+  const refKey = `${copyRow.module}@${copyRow.dtype}@${sizeKeyOf(wide)}`;
+  const cfg = {
+    name: `${rowId(copyRow)}@${sizeKeyOf(wide)} widened-ref`,
+    reps: repsV8,
+    ...wide,
+  };
+  const arms = armSources(copyRow, wide, undefined);
+  const v8 = await takeV8(cfg, { kernels: arms.kernelsArm, scalar: arms.scalarArm }, { rounds, warmups: 3 });
+  const ref = { v8: v8.minMs.kernels };
+  if (!SKIP_WASMTIME && wasmtimeBin) {
+    const prepared = clockedArms(copyRow, wide, { ...cfg, reps: repsWt }, undefined);
+    const wt = await takeWasmtime(cfg, prepared, { rounds: wtRounds });
+    if (parseCk(v8.checksum) !== parseCk(wt.checksum)) {
+      throw new Error(
+        `${cfg.name}: the widened copy reference's cross-engine bit law fails — V8 ${v8.checksum} vs wasmtime ${wt.checksum}`,
+      );
+    }
+    ref.wt = wt.minMs.kernels;
+  }
+  console.log(
+    `[widened-ref] ${refKey}: the same-bytes copy reference (copyAt=${row.copyAt}, the row's own reps ${repsV8}/${repsWt}) ${JSON.stringify(ref)}`,
+  );
+  return ref;
 }
 
 // ------------------------------------------------------- the contract --
@@ -554,7 +622,11 @@ export function deriveContract(record, vecRemarks) {
             });
           }
           if (floor === "memoryBound" && ms.kernels !== undefined) {
-            const copyMs = copyBaseOf(`${row.module}@${row.dtype}@${sizeKey}`, engine);
+            // The declared widened baseline: a row carrying `copyAt` joins
+            // the copy measured at that multiple of its size — the same
+            // bytes the row moves — and a row without the declaration
+            // joins the same-size reference exactly as before.
+            const copyMs = copyBaseOf(copyRefKeyFor(row, sizeKey), engine);
             if (copyMs) {
               readings.push({
                 row: id,

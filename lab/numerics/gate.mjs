@@ -62,7 +62,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { ROWS } from "./table.mjs";
-import { contractVerdict, FLOORS, floorBarFor, SCHEMAS } from "./schema.mjs";
+import { contractVerdict, copyRefKeyFor, FLOORS, floorBarFor, SCHEMAS } from "./schema.mjs";
 import { gapDrift, gapToRowsDrift, brokenReadings } from "./gapfile.mjs";
 import { armSources, takeV8 } from "./harness.mjs";
 
@@ -211,7 +211,11 @@ function verdictMode() {
                   : undefined;
           if (ratio === undefined && floor !== "memoryBound") continue;
           if (floor === "memoryBound") {
-            const copyRef = record.copyReferences?.[`${row.module}@${row.dtype}@${entry.sizeKey}`];
+            // The declared widened baseline: a stored row carrying
+            // `copyAt` joins the copy measured at that multiple of its
+            // size — the same bytes it moves; rows recorded before the
+            // declaration keep the same-size join their take rode.
+            const copyRef = record.copyReferences?.[copyRefKeyFor(row, entry.sizeKey)];
             const copyMs = engine === "v8" ? copyRef?.v8 : copyRef?.wt;
             if (!copyMs || ms.kernels === undefined) continue;
             readings.push({ floor, engine, sizeKey: entry.sizeKey, ratio: ms.kernels / copyMs, bar, higherIsBetter: false, copy: true, planted: plantedRows.has(id) });
