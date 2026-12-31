@@ -332,6 +332,24 @@ export function ratioOf(a, b) {
 }
 
 /**
+ * The copy reference key a memory-bound row's floor joins: the row's own
+ * size key, widened by the row's declared `copyAt` multiple when it
+ * declares one (the RGB plane pair's `copyAt: 3` joins `n=<3 * n>` — the
+ * same bytes the row moves), the same-size key otherwise. Rows recorded
+ * before the declaration carry no `copyAt` and keep the same-size join
+ * their take rode. One helper for the take's contract derivation, the
+ * gate's re-derivation and the merge templates, so every reader joins
+ * the reference the take measured.
+ */
+export function copyRefKeyFor(row, sizeKey) {
+  const wide = row.copyAt;
+  if (wide === undefined || wide <= 1 || !/^n=\d+$/.test(sizeKey)) {
+    return `${row.module}@${row.dtype}@${sizeKey}`;
+  }
+  return `${row.module}@${row.dtype}@n=${wide * Number(sizeKey.slice(2))}`;
+}
+
+/**
  * The contract verdict for one row, from the row's own facts — the ONE
  * rule the generator, the gate's drift check and the guard pins read:
  *

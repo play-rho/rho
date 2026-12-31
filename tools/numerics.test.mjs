@@ -762,6 +762,76 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
   });
 });
 
+describe("numerics: the declared widened copy baseline (copyAt)", () => {
+  // The memoryBound floor's law names the memory copy of the SAME BYTES,
+  // and for the RGB plane pair the same bytes are 3n — the pair reads n
+  // pixels and writes 3n bytes, so the same-size key's n-byte copy moves
+  // a third of the traffic and no spelling can hold the bar against it
+  // (the algtail record's structural classification). The correction
+  // rides the row: a memory-bound row declares `copyAt` (the multiple of
+  // the size's bytes its one pass moves each way), the take measures the
+  // family copy op at that width into the record's copy references, and
+  // the floor's join — the take's derivation, the gate's re-derivation,
+  // the merge templates — reads the widened key. Rows recorded before
+  // the declaration carry no `copyAt` and keep the same-size join their
+  // take rode, so splicing a corrected row never re-judges a stored
+  // sibling.
+  it("a row declaring copyAt joins the widened reference; a row without it joins the same-size key", async () => {
+    const { deriveContract } = await import(new URL("../lab/numerics/numerics-run.mjs", import.meta.url).href);
+    const { copyRefKeyFor } = await import(new URL("../lab/numerics/schema.mjs", import.meta.url).href);
+    // The key helper's law: the declaration widens an `n=` key by the
+    // multiple, everything else joins the same-size key verbatim.
+    const plane = { module: "kernels/bytes", dtype: "byte", copyAt: 3 };
+    assert.equal(copyRefKeyFor(plane, "n=4096"), "kernels/bytes@byte@n=12288", "the declared row widens the key by the multiple");
+    assert.equal(copyRefKeyFor({ module: "kernels/bytes", dtype: "byte" }, "n=4096"), "kernels/bytes@byte@n=4096", "no declaration, no widening");
+    assert.equal(copyRefKeyFor({ ...plane, copyAt: 1 }, "n=4096"), "kernels/bytes@byte@n=4096", "a unit multiple widens nothing");
+    assert.equal(copyRefKeyFor(plane, "m=64,k=64,n=64"), "kernels/bytes@byte@m=64,k=64,n=64", "a composite key stays verbatim");
+    // The contract derivation against the same readings and the two
+    // references: the declared row reads the 3n copy and holds, the
+    // undeclared row reads the n-byte copy and misses — the same walk,
+    // the bar answered by the baseline's width.
+    const mkRow = (copyAt) => ({
+      family: "bytes",
+      module: "kernels/bytes",
+      op: "interleave3Into",
+      dtype: "byte",
+      class: "Accelerated",
+      bound: "memory",
+      floors: ["parity", "memoryBound"],
+      ...(copyAt !== undefined ? { copyAt } : {}),
+      sizes: {
+        "n=4096": {
+          sizeKey: "n=4096",
+          bulk: true,
+          leg: "both",
+          minMs: { kernels: 0.1776, scalar: 0.7169, plain: 2.8976, js: 1.2252 },
+          engines: {},
+        },
+      },
+    });
+    const refs = {
+      "kernels/bytes@byte@n=4096": { v8: 0.1045 },
+      "kernels/bytes@byte@n=12288": { v8: 0.281 },
+    };
+    const wide = deriveContract(
+      { schema: "rho-numerics/1", record: "census", rows: { "kernels/bytes.interleave3Into-byte": mkRow(3) }, copyReferences: refs },
+      new Map(),
+    );
+    const narrow = deriveContract(
+      { schema: "rho-numerics/1", record: "census", rows: { "kernels/bytes.interleave3Into-byte": mkRow() }, copyReferences: refs },
+      new Map(),
+    );
+    const wideFloor = wide.contract.table["kernels/bytes.interleave3Into-byte"].floors["memoryBound:v8:n=4096"];
+    const narrowFloor = narrow.contract.table["kernels/bytes.interleave3Into-byte"].floors["memoryBound:v8:n=4096"];
+    assert.equal(wideFloor.ratio, 0.632, "the declared row joins the 3n reference (0.1776/0.2810)");
+    assert.equal(wideFloor.verdict, "holds", "against the same-bytes copy the walk holds the 1.5 bar");
+    assert.equal(wide.contract.table["kernels/bytes.interleave3Into-byte"].verdict, "promise-holds", "the declared row's verdict holds");
+    assert.equal(narrowFloor.ratio, 1.6995, "the undeclared row joins the same-size reference exactly as the stored rows rode");
+    assert.equal(narrowFloor.verdict, "miss", "against the third-of-the-bytes copy the same walk misses");
+    assert.equal(narrow.contract.table["kernels/bytes.interleave3Into-byte"].verdict, "promise-miss", "the undeclared row's verdict misses");
+  });
+});
+
 describe("numerics: the wall law (a reading that is not a positive finite number is a broken reading, never a data point)", () => {
   // The clock seam's lesson, held at the record's own doors: the
   // committed census's wasmtime legs once carried negative scalar walls

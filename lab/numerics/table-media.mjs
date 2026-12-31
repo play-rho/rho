@@ -77,7 +77,7 @@ function bytesFillIntoRow() {
   });
 }
 
-function bytesAllocRow({ op, call, plainBody, jsRun, cls, bound, reason, sumLines, note, smalls, extraInit, initOverride, repsLocked }) {
+function bytesAllocRow({ op, call, plainBody, jsRun, cls, bound, reason, sumLines, note, smalls, extraInit, initOverride, repsLocked, copyAt }) {
   return defRow({
     module: "kernels/bytes",
     op,
@@ -88,6 +88,15 @@ function bytesAllocRow({ op, call, plainBody, jsRun, cls, bound, reason, sumLine
     floors: cls === "Accelerated" ? ["parity", bound === "compute" ? "acceleration" : "memoryBound"] : ["parity"],
     smalls: smalls ?? false,
     repsLocked: repsLocked ?? false,
+    // The declared widened copy baseline: a memory-bound row whose one
+    // pass moves `copyAt` times the size's bytes each way (the RGB plane
+    // pair: n pixels read, 3n bytes written) names the multiple here, and
+    // its memoryBound floor joins the family copy op measured at
+    // `copyAt * n` — the harness's "the memory copy of the same bytes"
+    // with the same bytes actually moved. The declaration rides the
+    // stored row, so the gate's re-derivation and the merge templates
+    // join the same reference the take measured.
+    ...(copyAt !== undefined ? { copyAt } : {}),
     ...(reason !== undefined ? { reason } : {}),
     ...(note !== undefined ? { note } : {}),
     driver: {
@@ -295,7 +304,11 @@ bytesAllocRow({
 
 // The RGB plane rows: n pixels, the interleaved source is 3n bytes (the
 // same LCG-pattern fill), the planes n bytes each. Dedicated inits — the
-// shared one sizes its buffers for the flat members.
+// shared one sizes its buffers for the flat members. Both directions
+// move 3n bytes each way per pass, so both declare `copyAt: 3`: their
+// memoryBound floor joins the family copy op measured at 3n bytes — the
+// same bytes the pair moves — never the n-byte copy the same-size key
+// would name.
 const DEIN_INIT = [
   "let n = ${n};",
   "let mut src = Bytes.new(3 * n);",
@@ -388,6 +401,7 @@ bytesAllocRow({
   call: { spelling: "bytes.deinterleave3Into(r2, g2, b2, src, n)", kind: "result" },
   cls: "Accelerated",
   bound: "memory",
+  copyAt: 3,
   initOverride: DEIN_INIT,
   note: "the RGB plane pair: nine zero-fill swizzles and six ors per sixteen pixels under the default build; the plain twin reads the stride-3 cells",
   plainBody: [
@@ -426,6 +440,7 @@ bytesAllocRow({
   call: { spelling: "bytes.interleave3Into(dst, r2, g2, b2, n)", kind: "result" },
   cls: "Accelerated",
   bound: "memory",
+  copyAt: 3,
   initOverride: INTER_INIT,
   note: "the plane pair's reverse direction: the planes are filled once outside the rep loop (the deinterleave's own walk, the same fill every arm spells) and the pass rides on them; the default build rides the same nine zero-fill swizzles and six ors per sixteen pixels as the deinterleave direction, its gather tables carried in a struct built once per call",
   sumLines: sumArray("dst", "3 * n", ckByte),
