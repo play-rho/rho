@@ -1,0 +1,129 @@
+{
+ "date": "2026-12-31",
+ "tree": "lane-optniche (the nullable-pointer Option repr landed on master 351f8a8e8)",
+ "machine": {
+  "node": "localhost",
+  "cpu": "arm",
+  "os": "Darwin 25.2.0 arm64",
+  "cores": 12,
+  "load_1m": "the run legs rode a quiet machine (probe page/live columns are load-independent; the wall ms are context only)"
+ },
+ "what": "the nullable-pointer Option repr's gate: probe 20 re-measured twice consecutively against the design note's <=78-page law (the audit's -25% floor on the 105p basis), the Option/Result family's faces re-voiced, the differential face run against the recorded oir oracle, and the adversarial probe net landed",
+ "gate": {
+  "law": "probe 20 at 78 pages or less, two consecutive clean runs (the note's section 6; expected landing 72-76)",
+  "verdict": "PASS \u2014 74 pages on both runs, live 0, ret 0 (in the predicted band; -29.5% against the 105p basis, over the -25% floor)",
+  "lawBytes": {
+   "before": 40,
+   "after": 24,
+   "perElement": "the wrapper's 16 B never allocate: one object per element"
+  },
+  "basis": "105 pages (lab/results/memfoot-face-retake-2026-12-31.json's record, re-confirmed by the design note)"
+ },
+ "faces": {
+  "13-option1-100k": {
+   "run1": {
+    "peakPages": 46,
+    "peakMiB": 2.88,
+    "live": 0,
+    "ret": 0,
+    "moduleBytes": 6244,
+    "wallMs": 2.5
+   },
+   "run2": {
+    "peakPages": 46,
+    "peakMiB": 2.88,
+    "live": 0,
+    "ret": 0,
+    "moduleBytes": 6244,
+    "wallMs": 3.2
+   }
+  },
+  "14-option3-100k": {
+   "run1": {
+    "peakPages": 74,
+    "peakMiB": 4.63,
+    "live": 0,
+    "ret": 0,
+    "moduleBytes": 6900,
+    "wallMs": 7.2
+   },
+   "run2": {
+    "peakPages": 74,
+    "peakMiB": 4.63,
+    "live": 0,
+    "ret": 0,
+    "moduleBytes": 6900,
+    "wallMs": 16.9
+   }
+  },
+  "15-result1-100k": {
+   "run1": {
+    "peakPages": 46,
+    "peakMiB": 2.88,
+    "live": 0,
+    "ret": 0,
+    "moduleBytes": 6257,
+    "wallMs": 3
+   },
+   "run2": {
+    "peakPages": 46,
+    "peakMiB": 2.88,
+    "live": 0,
+    "ret": 0,
+    "moduleBytes": 6257,
+    "wallMs": 2.6
+   }
+  },
+  "20-option-struct-100k": {
+   "run1": {
+    "peakPages": 74,
+    "peakMiB": 4.63,
+    "live": 0,
+    "ret": 0,
+    "moduleBytes": 6262,
+    "wallMs": 3.8
+   },
+   "run2": {
+    "peakPages": 74,
+    "peakMiB": 4.63,
+    "live": 0,
+    "ret": 0,
+    "moduleBytes": 6262,
+    "wallMs": 7.2
+   }
+  }
+ },
+ "commands": [
+  "python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 900 -- node lab/mem/run.mjs --only option  (x2 consecutive, plus --only 15-result beside each)",
+  "python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 900 -- node lab/mem/run.mjs --save <run>.json  (the two full-suite runs this record rides)",
+  "python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 1800 -- node tools/claimcheck.mjs",
+  "python3 tools/memwatch.py run --process-mib 12288 --tree-mib 24576 --timeout 900 -- pnpm --filter @play-rho/compiler test:fast",
+  "python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 3600 -- node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-31-corpuswiden.json --record lab/results/oir-parity-optniche.json --no-wasmtime"
+ ],
+ "suites": {
+  "compilerFast": "7842 tests, 0 fail, 21-24 load-gated skips (two runs; the first run's one red was a load-window wall pin, clean on the re-run)",
+  "claimcheck": "GREEN=1091 RED=0 (1090 pre-landing rows re-voiced where the repr moved their committed numbers, + mem/opt-niche-struct-100k and mem/opt-niche-nested-somenone)",
+  "nicheProbes": "packages/compiler/test/option-niche-probes.test.ts \u2014 21 tests green (the stamp law, the position matrix, the discrimination net, the method family, the weak twin, the boundary declension)"
+ },
+ "differential": {
+  "runner": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-31-corpuswiden.json --record lab/results/oir-parity-optniche.json --no-wasmtime",
+  "tally": "2220 comparisons (1110 programs x on/off): 1818 parity ok, 29 failed-as-recorded (pre-failure stdout agrees), 33 simd-refused-as-recorded, 48 unbindable-as-recorded, 12 library units, 0 compile errors, 0 census reds, 0 baseline misses",
+  "divergences": "280, every one kind none-level-bytes (the recorded oracle's module hash predates the repr): the OUTPUT faces are clean everywhere \u2014 no stdout, stderr, exit-status, trap or live-object divergence on any row",
+  "attribution": "every corpus program compiles the std library into its module, and std's Option-bearing sources (std/io's Result reads, std/json, std/regex, the collections) lower differently under the niche \u2014 a no-import control program (struct + loop, no std) compiles BYTE-IDENTICAL on the landing tree and master (bytes 1476, sha 0cc5fbcf75524dbb59ab80f6691cf8f50ca97648e9a783cd15672a79cfb0684d on both)",
+  "baseline": "the shared baseline file is deliberately NOT re-recorded from this lane \u2014 the none-level hash re-record is the batch gate owner's call (other lanes ride the same file); the A/B evidence rides lab/results/oir-parity-optniche.json"
+ },
+ "findings": [
+  "the note's three-op surface held for every construction spelled through the IR (allocEnum covers the method family, checked arith, array first/last), but the RUNTIME HELPERS that construct an Option object inside their own bodies (rho_map_get + its composite-key twin, rho_read_line, the strict rho_str_from_bytes) bake the boxed repr \u2014 the declension covers their call sites (the R2-class discovery, answered inside the note's own declension mechanism, no RC-pass or walk-arm change)",
+  "the note's claim that Option[weak[T]] takes the niche was WRONG and is refused: the disposal walk dispatches strong-vs-weak per slot type, and the boxed form's second hop is what carried the payload's weak flag to the walk \u2014 the niche would erase it and the walk would release a weak reference as a strong child (caught by e2e's weak-cycle and deep-chain pins; the fix keeps Option[weak[T]] boxed, R2-compliant)",
+  "the targeted 4096/8192 runner name for the full compiler fast suite is below the documented elastic compile peak: exit 137 at 4296.2 MiB process (10.6 s) and 8346.1 MiB (27.2 s) \u2014 the suite runs green at the AGENTS.md package-suite name 12288/24576 (peak 8670.5 MiB process / 11800.7 MiB tree, 98.6 s)"
+ ],
+ "repr": {
+  "stamp": "EnumDef.niche beside inline, computed at getOrCreateOption (the one site the Option framing is minted) over the laid-out def",
+  "emits": "allocEnum (move payload / const 0), enumTag (local.get + i32.eqz, def-derived select fallback), loadPayload (the word IS the local)",
+  "constpool": "a niche Some folds to the payload object alone; a niche None mention answers the constant 0 (defensive \u2014 the const law refuses None initializers at E0209)",
+  "weakUpgrade": "rho_weak_upgrade_niche (ordinal 118, appended) \u2014 one dup, no shell; the call site picks by the def's flag",
+  "deadArms": "the niche def's drop-walk br_table arm and rho_weak_drop size entry skip",
+  "declension": "lowerModule entry walks the crossing signatures (isExport, extern \u2014 the dynamic doors and extern-class methods ride the same mark), the #[export]-annotated types and the helper-built builtin call sites; RHO_ABI_MAJOR/MINOR do not move",
+  "fingerprint": "version.ts's VERSION folded into reuseOptionsKey \u2014 a cross-version function-reuse cache drops wholesale"
+ }
+}
