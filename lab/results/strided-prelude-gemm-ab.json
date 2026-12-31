@@ -1,0 +1,144 @@
+{
+ "schema": "rho-boundstax-ab/1",
+ "record": "strided-prelude-gemm-ab.json",
+ "date": "2026-12-31",
+ "machine": "darwin arm64 (Apple M4 Pro class), node v26.15.0",
+ "loadavg1m": 29.884765625,
+ "advisory": true,
+ "supersedes": [],
+ "method": "the diagnosis lane's harness (lab/perffollow-boundstax-ab.mjs) taken twice over the same walks \u2014 BEFORE on the uncured tree (the perffollow lane's recorded take, advisory-labeled: concurrent lane load in both windows), AFTER on the strided-grid cured tree (this lane) \u2014 the checked arm compiled with the cure (the load ladders elide under the route-B strided-grid prelude), the unchecked arm unchanged. Interleaved min-of-rounds with rotation, in-process on V8; the checksum law held across every arm before timing (ck=11520, both dtypes, both takes); the leak law on both arms (0 live objects).",
+ "cure": {
+  "summary": "the route-B strided-grid window law (packages/compiler/src/oir/bounds.ts): windowOf parses the index into base*scale + (c + counter)*stride with numeric stride >= 1 and scale != 0 (the bare counter and the plain compound base + counter are the degenerate members), the base invariant by the loop tree's frame membership (an enclosing loop's header argument rides the body-frame enclosure), the receiver's accesses at consecutive grid positions 0..C ascending in execution order (repeated positions = the same window re-read, the record's span the first access's); the slice check groups join through proveSliceGroup's spec-first consult (the method surface's gt(idx, lenWord - K) ladders, K the window width); the spelled chain prices q = ceil((threshold - base*scale)/stride) \u2014 the unsigned ceil the per-element ladder's first failure computes \u2014 and names the record words the checked spelling's own wrapping multiply-add computes (the negative-base, all-fail, first-crossing-at-zero and mid-walk-cross arms; the per-access signed decision chains over the grid positions for the first-failing position, exact in every wrap regime). Declines kept lawful: a stride not provably a numeric positive constant (the parameter-borne strides \u2014 the named callee-guard-summary remainder), off-grid offsets (the co-fail law), mixed grids across receivers, nested-loop frames (the composition law), positive seeds over compound windows.",
+  "files": [
+   "packages/compiler/src/oir/bounds.ts"
+  ],
+  "tests": [
+   "packages/compiler/test/oir-bounds.test.ts (the strided-grid class: the elision pins, the record-for-record trap parity over the crossing/all-fail/width-2-overshoot regimes, the parameter-stride and off-grid declines)",
+   "packages/compiler/test/gemm-wrapper-chain.test.ts (the harness-shaped walk pin: 12 -> 5/4 ladders; the real kernel's 12 held lawfully)",
+   "packages/compiler/test/bounds.test.ts, slice-bounds.test.ts, bulkcopy-words/edges, bail-census (all green)"
+  ]
+ },
+ "before": {
+  "date": "2026-12-31",
+  "loadavg1m": 28.04541015625,
+  "advisory": true,
+  "shapes": [
+   {
+    "shape": "gemm-i8-walk (checked vs unchecked), m=n=k=64, 30 reps",
+    "checksum": "ck=11520",
+    "checkedMinMs": 3.9027080000000183,
+    "uncheckedMinMs": 2.636915999999985,
+    "ratio": 1.480027425977938
+   },
+   {
+    "shape": "gemm-i16-walk (checked vs unchecked), m=n=k=64, 30 reps",
+    "checksum": "ck=11520",
+    "checkedMinMs": 3.953375000000051,
+    "uncheckedMinMs": 2.817250000000058,
+    "ratio": 1.4032744697843533
+   }
+  ]
+ },
+ "after": {
+  "date": "2026-12-31",
+  "loadavg1m": 29.884765625,
+  "advisory": true,
+  "shapes": [
+   {
+    "shape": "gemm-i8-walk (checked vs unchecked), m=n=k=64, 30 reps",
+    "checksum": "ck=11520",
+    "checkedMinMs": 2.8626669999999876,
+    "uncheckedMinMs": 2.835207999999966,
+    "ratio": 1.0096850037104939,
+    "checkedReadings": [
+     2.8647079999999505,
+     2.8626669999999876,
+     2.9480419999999867,
+     2.9867080000000215,
+     2.986833000000047,
+     2.9861669999999094,
+     7.421583999999939,
+     2.970874999999978,
+     3.001166999999896
+    ],
+    "uncheckedReadings": [
+     2.835207999999966,
+     2.8390829999999596,
+     2.966583000000014,
+     2.962707999999907,
+     2.963957999999934,
+     2.9599170000000186,
+     2.854249999999979,
+     2.847582999999986,
+     2.98012499999993
+    ]
+   },
+   {
+    "shape": "gemm-i16-walk (checked vs unchecked), m=n=k=64, 30 reps",
+    "checksum": "ck=11520",
+    "checkedMinMs": 3.0337500000000546,
+    "uncheckedMinMs": 3.016750000000002,
+    "ratio": 1.005635203447436,
+    "checkedReadings": [
+     3.090249999999969,
+     5.158667000000037,
+     3.313874999999939,
+     3.0628339999999525,
+     3.0337500000000546,
+     3.0366659999999683,
+     55.787124999999946,
+     3.069250000000011,
+     3.071042000000034
+    ],
+    "uncheckedReadings": [
+     4.900040999999987,
+     6.362375000000043,
+     4.168291999999951,
+     3.0727909999999383,
+     3.0277090000000726,
+     3.0234159999999974,
+     3.026666999999975,
+     3.019999999999982,
+     3.016750000000002
+    ]
+   }
+  ]
+ },
+ "rows": [
+  {
+   "shape": "gemm-i8-walk (checked vs unchecked), m=n=k=64, 30 reps",
+   "checksum": "ck=11520",
+   "before": {
+    "ratio": 1.480027425977938,
+    "checkedMinMs": 3.9027080000000183,
+    "uncheckedMinMs": 2.636915999999985,
+    "loadavg1m": 28.04541015625
+   },
+   "after": {
+    "ratio": 1.0096850037104939,
+    "checkedMinMs": 2.8626669999999876,
+    "uncheckedMinMs": 2.835207999999966,
+    "loadavg1m": 29.884765625
+   },
+   "ratioMove": 0.6822069550794558
+  },
+  {
+   "shape": "gemm-i16-walk (checked vs unchecked), m=n=k=64, 30 reps",
+   "checksum": "ck=11520",
+   "before": {
+    "ratio": 1.4032744697843533,
+    "checkedMinMs": 3.953375000000051,
+    "uncheckedMinMs": 2.817250000000058,
+    "loadavg1m": 28.04541015625
+   },
+   "after": {
+    "ratio": 1.005635203447436,
+    "checkedMinMs": 3.0337500000000546,
+    "uncheckedMinMs": 3.016750000000002,
+    "loadavg1m": 29.884765625
+   },
+   "ratioMove": 0.7166347176557527
+  }
+ ],
+ "note": "two confirming takes rode the after arm (both advisory: the machine carried concurrent lane builds in the window; the ratio's arms ride the same window, and the readings were stable across takes): take one i8 1.005 / i16 1.014, take two (the recorded one) i8 1.010 / i16 1.006. The ladder the diagnosis priced at 1.38-1.48x is closed to within noise of 1.0x on both rows. The remaining room on both rows is the store ladders (5 of the i8 walk's ladders, 4 of the i16 walk's): the stores' loop frame carries the nested p loop's own windows \u2014 the first-trap ordering across the nested loop's accesses is a decision the per-loop prelude does not price, and the refusal is the composition law's. The named remainder: the nested-frame composition (the cross-loop first-trap ordering) and the callee-guard-summary facts family (the real kernels/mixed rows' lda/ldb strides behind mixExtent's non-inlined call \u2014 the kernel keeps its 12 ladders lawfully, pinned in gemm-wrapper-chain.test.ts)."
+}
