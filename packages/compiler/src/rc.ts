@@ -2814,6 +2814,40 @@ export class RcVerifier {
   }
 
   /**
+   * The allocation family's consume of a source whose WORD the allocation
+   * stores member-wise (a boxed enum's group payload, a heap struct's
+   * value-struct field, a closure environment's member captures — the
+   * emitter's groupMember stores, which `continue` past `zeroIfHeap`, and
+   * whose plain-word path's `zeroIfHeap` itself no-ops on a non-heap group
+   * row). The row's ownership claim transfers to the allocation — the
+   * allocation's own drop releases it — but the row's word stays bit-valid,
+   * so a LATER read of the row is not a use after move: the second member
+   * capture naming the same row, and the guarded carrier copy the
+   * conversion's join spelling rides (the From-conversion `?` lift's
+   * Result.Err build consumes the converted group, then the join hands the
+   * group's words to the next carrier under the guarded copy law). Those
+   * rows transition to "borrowed" — the state every read accepts and no
+   * frame-end drop expects, exactly the shape the inserter's always-copy
+   * guarded law minted. A row already CONSUMED keeps "consumed" and still
+   * refuses (a call-moved row the emitter zeroed; a second allocation of
+   * the same consumed row). The residual the single state cannot name: a
+   * second allocation naming an ALLOCATION-MOVED row would also pass — no
+   * known producer (the language's own move checker refuses user-level
+   * double moves and temps are single-use), and the borrowed state's read
+   * acceptance is the model's existing law for borrowed receiver views.
+   */
+  private consumeAllocatedGroup(index: number): void {
+    if (this.isGuardedGroupSlot(index)) {
+      const s = this.state.get(index) ?? "uninit";
+      if (s === "owned" || s === "maybe" || s === "borrowed") {
+        this.state.set(index, "borrowed");
+        return;
+      }
+    }
+    this.consumeSlot(index);
+  }
+
+  /**
    * Walk `instrs` with an explicit frame stack (see `RcInserter.walk`):
    * lowered match arms nest one `if` per arm, so the recursive form overflowed
    * the compiler stack on very large matches. Slot/field state lives in the
@@ -2868,7 +2902,7 @@ export class RcVerifier {
 
         case "allocStruct": {
           for (const field of instr.fields) {
-            this.consumeSlot(field.src);
+            this.consumeAllocatedGroup(field.src);
             this.fieldState.set(this.fieldKey(instr.dst, field.offset), "owned");
           }
           this.writeSlot(instr.dst);
@@ -2877,7 +2911,7 @@ export class RcVerifier {
 
         case "allocEnum": {
           for (const payload of instr.payloads) {
-            this.consumeSlot(payload.src);
+            this.consumeAllocatedGroup(payload.src);
             this.fieldState.set(this.fieldKey(instr.dst, payload.offset), "owned");
           }
           this.writeSlot(instr.dst);
@@ -2894,14 +2928,14 @@ export class RcVerifier {
 
         case "allocClosure": {
           for (const capture of instr.captures) {
-            this.consumeSlot(capture.src);
+            this.consumeAllocatedGroup(capture.src);
           }
           this.writeSlot(instr.dst);
           break;
         }
 
         case "allocDyn": {
-          this.consumeSlot(instr.payload);
+          this.consumeAllocatedGroup(instr.payload);
           this.writeSlot(instr.dst);
           break;
         }
