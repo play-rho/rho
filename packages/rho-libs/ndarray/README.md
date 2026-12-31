@@ -191,7 +191,7 @@ repository's
 | `ndarray/array` | all `Cell` rows | the generic `NdArray[T: Cell]` handle: construction, bracket indexing and the typed reads, the O(1) views, slicing, gather/scatter, the shape surgery, the iterators, the byte access, the pin entry point, the `Show` display, the operator impls' structural side |
 | `ndarray/numeric` | all `Dtype` rows | the numeric surface — the constructors, `astype`, the elementwise family with broadcasting in the shape gate and the no-temporary `*Into` twins, the unary math, the masks, the reductions and axis reductions, the median/quantile family and its NaN twins, sort/search, `dot`/`matmul`, `allClose` — as free functions and the operator impls, bounded `[T: Dtype]` |
 | `ndarray/anyarray` | all rows + the mask | the erased `AnyArray`: bytes + shape + tag under the kernels' protocol encoding, the checked `asArray[T]` and `asMask`, the dtype-free shape/stride/bytes names and O(1) views |
-| `ndarray/linalggeneric` | `f64` + `f32` + `complex128` + `complex64` | the dense factorizations and solvers over `NdArray[T: linrow.Row]`: `lu`/`cholesky`/`qr`/`qrPivot` handles with their `*Into` in-place forms, `solve`, `solveLower`/`solveUpper`, `choSolve`, `qrSolve`, `qrPivotSolve`, `lstSq`, `inv`, `det`, `rank`, `cond`, `matrixPower`, `isPositiveDefinite`, all `Result`-typed over `LinErr`; the complex rows under the Hermitian convention |
+| `ndarray/linalggeneric` | `f64` + `f32` + `complex128` + `complex64` | the dense factorizations and solvers over `NdArray[T: linrow.Row]`: `lu`/`cholesky`/`qr`/`qrPivot` handles with their `*Into` in-place forms, `solve`, `solveLower`/`solveUpper`, `choSolve`, `qrSolve`, `qrPivotSolve`, `lstSq`, `inv`, `det`, `rank`, `cond`, `matrixPower`, `isPositiveDefinite`, the decompositions `svd` (the thin singular-value decomposition) and `eigh` (the Hermitian eigensolve), all `Result`-typed over `LinErr`; the complex rows under the Hermitian convention |
 | `ndarray/fft` | `complex128` / `complex64` / `f64` / `f32` | the mixed-radix FFT: forward and inverse, complex and real, radix 2, 3 and 5, plans and twiddle tables built once per length, unsupported lengths answered by `NdError.UnsupportedLength` |
 
 ## The dtype table
@@ -765,7 +765,16 @@ the rank reported. The derived functions are `inv`, `det`, `rank`,
 healthy run, `Singular` on an exactly singular input),
 `matrixPower` (zero, negative — through the LU — and the binary
 square-and-multiply), and `isPositiveDefinite` (a Cholesky attempt,
-no factor built). Every `*Into` form factors the caller's buffer in
+no factor built). The decompositions answer the eigenvalue-class
+doors: `svd` (the thin singular-value decomposition `A = U · Σ · Vᴴ`
+by the one-sided Jacobi walk — the descending singular values at the
+row's own width, the `m × k` and `k × n` thin factors, the exactly
+zero column completed orthonormally) and `eigh` (the Hermitian
+eigensolve by the two-sided Jacobi walk — the ascending eigenvalues at
+the `f64` decision width, the named triangle read alone, the
+accumulator's columns the eigenvectors); neither makes a rank
+decision, so neither takes a tolerance. Every `*Into` form factors the
+caller's buffer in
 place: `luInto`'s answer and the caller's handle share the one buffer
 (assignment shares), and a factorization
 refusal leaves the buffer's cells exactly as the walk abandoned them.
@@ -799,7 +808,12 @@ contract: the partial-pivoting LU family names `c = 2·g` with `g` the
 pivoting growth factor the factorization's own pivot magnitudes bound
 (partial pivoting's growth on real systems is modest — the tests hold
 a growth-2 system), the Householder QR and Cholesky families name the
-growth-free `c = 12`, and `det` names the pivot product's `c = 2·g`.
+growth-free `c = 12`, `det` names the pivot product's `c = 2·g`, and
+the Jacobi decompositions (`svd`, `eigh`) name the cyclic walk's own
+rounding form — `||δA||_F ≤ 6·s·ε·||A||_F` with `s` the sweeps the
+walk spent, the recorded cap bounding `s` at 60 — and hold the
+reconstruction and the orthogonality laws within the stated multiples
+of `ε`.
 The reference tests hold every solver's relative residual
 `||Ax − b|| / (||A||·||x|| + ||b||)` within `100 · ε · max(m, n)`
 against systems with known solutions and against an
@@ -892,9 +906,10 @@ The surface above is the whole 0.1 surface. Deliberately absent, each a
 named future direction rather than an oversight: `einsum` and
 `tensordot` (spell `matmul` over reshaped views, or an explicit axis
 loop); sparse, banded and structured storage (the handle is dense
-row-major only); eigenvalues, singular values and eigenvectors (the
-linalg layer serves factorizations and solvers; decompositions beyond
-LU/Cholesky/QR are not provided); masked arrays with a stored mask
+row-major only); eigenvalues and eigenvectors of a general
+non-Hermitian matrix (the decompositions answer the Hermitian-class
+doors `svd` and `eigh`; the general eigenproblem is not provided);
+masked arrays with a stored mask
 (the mask family composes explicit masks; no operation carries one
 implicitly); structured or object dtypes (a row is one `Cell` type;
 a user struct joins whole as a cell, not field-wise); a `base` link on
