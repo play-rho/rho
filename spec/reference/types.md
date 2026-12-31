@@ -305,6 +305,9 @@ dispatch.
   `fn draw[T: Shape](x: T)` (several traits with `T: Draw + Hashable`), and a generic
   struct or enum bounds its own parameters the same way (`struct Box[T: Draw]`). At each
   instantiation the concrete type argument must have an `impl` of every bounded trait —
+  the predefined operator traits counting the compiler's own builtin half as that impl
+  for the primitive types, exactly where the trait's operator is defined (the generics
+  section's satisfaction law) —
   re-checked at every call site, so recursion and generic-calling-generic re-check the
   bound per instantiation. Inside the body, a method call on a parameter declared with a
   bare type parameter must be provided by one of that parameter's bounds, and it dispatches

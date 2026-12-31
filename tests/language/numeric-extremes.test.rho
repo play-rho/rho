@@ -49,7 +49,8 @@ fn main() -> i32 {
   s.eq("clampI64 at the wide bounds answers the value", iMin, math.clampI64(iMin, iMin, iMax));
 
   // ---- std/iter's generic extremes (one T: Cmp walk) and sums at the
-  // same bounds: the walk answers the concrete spellings' exact values.
+  // same bounds: the walk answers the concrete spellings' exact values,
+  // every ordered width and char through the one bound.
   let pair: Array[i64] = [iMin, iMax];
   s.eq("max over the wide extremes answers i64::MAX", iMax, iter.max(pair).unwrapOr(0i64));
   s.eq("min over the wide extremes answers i64::MIN", iMin, iter.min(pair).unwrapOr(0i64));
@@ -57,6 +58,28 @@ fn main() -> i32 {
   s.eq("max over the lone MIN answers MIN", iMin, iter.max(minOnly).unwrapOr(0i64));
   let emptyWide: Array[i64] = Array.new();
   s.isTrue("max over the empty answers None", iter.max(emptyWide).isNone());
+  let pair32: Array[i32] = [i32Min, i32Max];
+  s.eq("max over the i32 extremes answers i32::MAX", i32Max, iter.max(pair32).unwrapOr(0));
+  s.eq("min over the i32 extremes answers i32::MIN", i32Min, iter.min(pair32).unwrapOr(0));
+  s.eq("min at the tied extreme answers the value", i32Min, iter.min([i32Min, i32Min]).unwrapOr(0));
+  let chars: Array[char] = ['m', 'a', 'z'];
+  s.eq("min over char answers the lowest code point", 'a', iter.min(chars).unwrapOr('a'));
+  s.eq("max over char answers the highest code point", 'z', iter.max(chars).unwrapOr('z'));
+  s.eq(
+    "max over the inf ladder answers +Inf",
+    1.0 / 0.0,
+    iter.max([1.5, 1.0 / 0.0, 2.5]).unwrapOr(0.0),
+  );
+  s.eq(
+    "min over the -inf ladder answers -Inf",
+    -1.0 / 0.0,
+    iter.min([-1.0 / 0.0, 1.5]).unwrapOr(0.0),
+  );
+  let nanFirst: Array[f64] = [0.0 / 0.0, 7.5];
+  let poisonedMin = iter.min(nanFirst).unwrapOr(0.0);
+  s.isTrue("a NaN at index 0 poisons min (the builtin comparison law)", poisonedMin != poisonedMin);
+  s.eq("a later NaN never takes max's seat", 7.5, iter.max([7.5, 0.0 / 0.0]).unwrapOr(0.0));
+  s.eq("a later NaN never takes min's seat", 7.5, iter.min([7.5, 0.0 / 0.0]).unwrapOr(0.0));
   let withNan: Array[f64] = [1.5, nan, 2.5];
   s.isTrue("sumF64 propagates a NaN payload", iter.sumF64(withNan) != iter.sumF64(withNan));
   s.eq("sumF64 propagates +Inf", 1.0 / 0.0, iter.sumF64([1.5, 1.0 / 0.0, 2.5]));

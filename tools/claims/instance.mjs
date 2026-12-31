@@ -133,11 +133,16 @@ const ITER_OUT = [
   "maxc64=3000000000",
   "minc64=1",
   "maxc64-empty=none",
+  "maxc64-tie=7",
+  "minc64-tie=3",
   "maxf=2.25",
   "minf=-1.0",
   "maxf-nan-late=3.5",
   "minf-nan-late=1.5",
   "maxf-nan-first=nan",
+  "maxch=z",
+  "minch=a",
+  "minch-empty=none",
   "count=1",
   "count-empty=0",
   "any=true",
@@ -249,6 +254,14 @@ const ITER_OUT = [
   "flatinfer-chain=4 5 2 3",
   "flatinfer-zip=4 1 2 1 8 1",
   "flatinfer-generic=10 20 30",
+  // andThen's option stage: None drops, Some unwraps, the earlier stages
+  // ride ahead, take bounds the survivors (the same legs the core suite
+  // pins — this table was missing them since the andThen edge pins landed)
+  "lazyandthen=2 1 4",
+  "lazyandthen-empty=",
+  "lazyandthen-none=",
+  "lazyandthen-map=1 2 3 4",
+  "lazyandthen-take=2 1",
   "producer-input=3 1 4 1 5 2 8", // the root untouched by every producer
 ];
 
