@@ -1035,12 +1035,26 @@ describe("ndarray test suites under the other builds", () => {
     // blocked floors are widths', not rows'). The build's allocation law
     // never reuses freed cells — the envelope covers a suite's total
     // allocation volume, not its live peak — and the extended engines
-    // driver measured 208 pages minimum under it (probed 2026-12-29);
-    // named at the envelope's 1.5x convention. The law pinned is "fixed"
+    // driver (the svd/eigh walks, the record doors, the norms and the
+    // FFT families beside) measured 209 pages minimum under it (probed
+    // 2027-01-01; 208 before the extension, 2026-12-29); named at the
+    // envelope's 1.5x convention. The law pinned is "fixed"
     // (no growth), not a tightness contest, so the envelope names the
     // numeric suites' measured need.
     ["the fixed-memory build", { fixedMemory: true, initialPages: 320 }],
-    ["the threads build", { features: ["threads"] }],
+    // The threads build's shared memory requires a declared maximum (the
+    // threads proposal's validation rule), and the default — layout.ts's
+    // THREADS_DEFAULT_MAX_PAGES, 256 pages — is its own envelope: the
+    // allocator grows to size classes, so a run whose next class target
+    // passes the maximum refuses the grow and traps mid-allocation. The
+    // extended engines driver's grow-class target measured 297 pages
+    // (probed 2027-01-01: maxPages 288 traps at 189, 297 passes and the
+    // memory lands at 297; the pre-extension file fit the 256 default),
+    // so the variant names its own ceiling at the envelope's 1.5x
+    // convention. The law pinned stays "fixed" (the cfg the threads tier
+    // selects) — the named maximum is the host-side hand, not a
+    // tightness contest.
+    ["the threads build", { features: ["threads"], maxPages: 448 }],
   ];
 
   for (const [name, build] of variants) {
