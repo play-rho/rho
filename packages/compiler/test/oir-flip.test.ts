@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { compile } from "../src/index.js";
 import { buildPipeline, pipelineConfigOf, PIPELINE_PASSES } from "../src/pipeline.js";
+import { passDevFromEnv } from "../src/pipeline-dev.js";
 
 /**
  * The flip's removed-surface pins (spec/internals/optimization-ir.md,
@@ -23,6 +24,10 @@ import { buildPipeline, pipelineConfigOf, PIPELINE_PASSES } from "../src/pipelin
  *   (a stale lab script, a JS caller TS cannot check) compiles
  *   IDENTICALLY to one that does not, which is the refusal that
  *   matters: the key selects nothing;
+ * - no environment spelling reaches the engine switch: a shell carrying
+ *   `RHO_OPT_PIPELINE=oir` leaves the compile byte-identical and the dev
+ *   controller unset (the compiler's only env reads are pipeline-dev.ts's
+ *   two instrumentation switches, both defaulting off);
  * - `--opt none` never changed: the scalar oracle's bytes are exactly
  *   the lowering-plus-RC module both engines were debugged against.
  */
@@ -97,6 +102,45 @@ describe("the flip's removed surface", () => {
     const stale = compile(source, { opt: "speed", optPipeline: "oir" } as never);
     assert.equal(stale.ok, true);
     assert.equal(Buffer.from(plain.wasm!).equals(Buffer.from(stale.wasm!)), true, "the removed field changes nothing");
+  });
+
+  it("no environment spelling reaches the engine switch: RHO_OPT_PIPELINE=oir compiles identically to an unset one", () => {
+    const source = `fn main() -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  while i < 64 { s += i; i += 1; }
+  print(s);
+  0
+}`;
+    const plain = compile(source, { opt: "speed" });
+    assert.equal(plain.ok, true);
+    // The environment refusal the header names: the compiler's only env
+    // reads are pipeline-dev.ts's two instrumentation switches
+    // (RHO_PIPELINE_TRACE / RHO_PIPELINE_VERIFY_EACH, both defaulting
+    // off), so a shell carrying the removed switch's name configures
+    // nothing — the compile is byte-identical to one without it and no
+    // dev controller rises. A future re-addition of an env-driven engine
+    // selection reds here: the substrate's bytes are the only face, and
+    // a second pipeline cannot reproduce them.
+    const prior = process.env.RHO_OPT_PIPELINE;
+    process.env.RHO_OPT_PIPELINE = "oir";
+    try {
+      const selected = compile(source, { opt: "speed" });
+      assert.equal(selected.ok, true);
+      assert.equal(
+        Buffer.from(plain.wasm!).equals(Buffer.from(selected.wasm!)),
+        true,
+        "RHO_OPT_PIPELINE=oir must stay inert — the one pipeline has no environment spelling to reach",
+      );
+      assert.equal(
+        passDevFromEnv(),
+        undefined,
+        "the removed switch's env name must configure no instrumentation either",
+      );
+    } finally {
+      if (prior === undefined) delete process.env.RHO_OPT_PIPELINE;
+      else process.env.RHO_OPT_PIPELINE = prior;
+    }
   });
 
   it("--opt none never changed: the scalar oracle's module stands", () => {
