@@ -2136,14 +2136,19 @@ return class extends Base {
   /**
    * The E0223 refusal set: the placements an INLINE enum cannot travel to.
    * An inline enum is a group of scalar wasm locals — a tag word plus payload
-   * words — so every carrier that would box it or embed it in an RC-managed
-   * slot is refused here, each diagnostic naming the carrier and the boxing
-   * alternative. The allowed placements — locals, parameters, returns (the
-   * multi-value ABI flattens the group), heap-struct fields (embedded words),
-   * enum payloads (a boxed enum's slots embed the group member-wise, the
-   * disposal walk releases an embedded GUARDED group's words under the
-   * embedded enum's own tag), tuples, fixed arrays and value structs — never
-   * call this. Function returns are not carriers, exactly like the
+   * words — so every carrier that would box it into a reference-sized slot
+   * or embed it in an RC-managed word is refused here, each diagnostic naming
+   * the carrier and the boxing alternative. The allowed placements — locals,
+   * parameters, returns (the multi-value ABI flattens the group), heap-struct
+   * fields (embedded words), enum payloads (a boxed enum's slots embed the
+   * group member-wise, the disposal walk releases an embedded GUARDED group's
+   * words under the embedded enum's own tag), tuples, fixed arrays, value
+   * structs, the closure environment (the capture span packs the member
+   * words), and the `dyn` box (the box-at-the-cast lever spells the group
+   * into the carrier's capture span — the closure env's own law; a mut
+   * requirement refuses at the vtable's materialization, the borrowed
+   * dispatch having no place to write a group's mutation back to) — never
+   * refuse here. Function returns are not carriers, exactly like the
    * value-struct law above. The boundary checks reach this through
    * `refuseValueStructPlacement`'s shared dispatch.
    */
@@ -2158,18 +2163,26 @@ return class extends Base {
       // them in. The carrier is lawful for the guarded shapes too.
       return true;
     }
+    if (carrier === "dyn box") {
+      // The box-at-the-cast lever: a trait-object box spells the inline
+      // enum's group into the carrier's capture span member-wise (the method
+      // value env's own closure-capture shape), the vtable thunk reads it
+      // back member-wise, and the box's disposal releases a guarded handle
+      // word under the captured group's own tag. Lawful on both layouts.
+      return true;
+    }
     // A GUARDED inline enum (a payload slot with heap-handle variants) rides
     // the guarded RC laws only where the tag guard exists: plain bindings,
-    // `Array[E]` elements, heap-struct fields and enum payload slots. Every
-    // carrier this dispatch names boxes the group into a reference-sized
-    // slot whose disposal walks speak no tag guard (the map/set tuple cell,
-    // the weak entry, the dyn box, the closure env, the boundary wire) —
-    // refused here, each message naming the boxing workaround.
+    // `Array[E]` elements, heap-struct fields, enum payload slots, closure
+    // capture spans and `dyn` boxes (the group's own tag gates the handle in
+    // each). Every carrier the dispatch below names boxes the group into a
+    // reference-sized slot whose disposal walks speak no tag guard (the
+    // map/set tuple cell, the weak entry, the boundary wire) — refused
+    // here, each message naming the boxing workaround.
     if (isGuardedInlineEnum(t)) {
       const name = typeName(t);
-      const what: Record<Exclude<ValueStructCarrier, "enum payload">, string> = {
+      const what: Record<Exclude<ValueStructCarrier, "enum payload" | "dyn box">, string> = {
         "closure capture": `cannot capture a '${name}' value in a closure: its payload slots carry heap handles, and the closure environment stores reference-sized slots — hold it in a plain struct and capture that`,
-        "dyn box": `cannot box '${name}' into a trait object: its payload slots carry heap handles, and a dyn box stores one reference — box a plain struct instead`,
         "collection element": `collections cannot hold '${name}' here: the value slot stores a boxed tuple whose disposal speaks no tag guard — map the raw heap value and wrap at the read, or hold the payload in a plain struct`,
         weak: `Weak[${name}] is refused: a weak reference points at a heap object and '${name}' rides inline — Weak[T] takes heap-typed T`,
         "export boundary": `exported functions cannot take or return '${name}' yet: the boundary wire spells no tag guard for its handle words — wrap the payload in a plain (heap) struct`,
@@ -2200,13 +2213,6 @@ return class extends Base {
       case "closure capture":
         this.error(
           `cannot capture a '${name}' value in a closure: ${inline}, and the closure environment stores reference-sized slots — pass the value as a closure parameter instead, or hold it in a plain struct and capture that`,
-          span,
-          "E0223",
-        );
-        return false;
-      case "dyn box":
-        this.error(
-          `cannot box '${name}' into a trait object: ${inline} and a dyn box stores one reference — box a plain struct instead`,
           span,
           "E0223",
         );
