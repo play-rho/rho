@@ -52,10 +52,18 @@ fn hex4(b: Bytes, i: i32, n: i32) -> i32 {
 // (`n`): the loop bounds carry the range proof, so the per-byte reads are
 // unchecked loads, and EOF is the position itself (`i == n`) — the same
 // answers bytesio.peek's -1 produced, without the per-byte bounds work.
+// The whitespace test reads the raw byte (the four RFC-8259 layout bytes,
+// the same set text.isAsciiWhitespace accepts — spelled directly so the
+// hot walk classifies without the per-byte char conversion and call).
 fn skipWs(b: Bytes, pos: i32, n: i32) -> i32 {
   let mut p = pos;
-  while p < n && text.isAsciiWhitespace(b.getUnchecked(p) as byte as char) {
-    p += 1;
+  while p < n {
+    let c = b.getUnchecked(p);
+    if c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D {
+      p += 1;
+    } else {
+      break;
+    }
   }
   p
 }

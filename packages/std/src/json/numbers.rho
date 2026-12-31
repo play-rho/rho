@@ -99,8 +99,15 @@ fn scanNum(b: Bytes, pos: i32, n: i32) -> NumTok {
     }
     i += 1;
   } else {
-    while i < n && b.getUnchecked(i) as byte as char.isAsciiDigit() {
-      let d = b.getUnchecked(i) - 0x30;
+    // The digit walks classify the raw byte (0x30..0x39 — the same set
+    // text.isAsciiDigit accepts) so the hot loop reads each byte once
+    // without the per-byte char conversion and call.
+    while i < n {
+      let cb = b.getUnchecked(i);
+      if cb < 0x30 || cb > 0x39 {
+        break;
+      }
+      let d = cb - 0x30;
       seenNonZero = true;
       if d == 0 {
         trailZeros += 1;
@@ -120,8 +127,12 @@ fn scanNum(b: Bytes, pos: i32, n: i32) -> NumTok {
     if i >= n || !b.getUnchecked(i) as byte as char.isAsciiDigit() {
       return numErr(i, 16, i);
     }
-    while i < n && b.getUnchecked(i) as byte as char.isAsciiDigit() {
-      let d = b.getUnchecked(i) - 0x30;
+    while i < n {
+      let cb = b.getUnchecked(i);
+      if cb < 0x30 || cb > 0x39 {
+        break;
+      }
+      let d = cb - 0x30;
       if d != 0 {
         seenNonZero = true;
       }
@@ -157,8 +168,12 @@ fn scanNum(b: Bytes, pos: i32, n: i32) -> NumTok {
       return numErr(i, 17, i);
     }
     let mut e: i64 = 0;
-    while i < n && b.getUnchecked(i) as byte as char.isAsciiDigit() {
-      e = e * 10 + (b.getUnchecked(i) - 0x30);
+    while i < n {
+      let cb = b.getUnchecked(i);
+      if cb < 0x30 || cb > 0x39 {
+        break;
+      }
+      e = e * 10 + (cb - 0x30);
       if e > 1000000 {
         e = 1000000; // saturate: beyond every exponent this format keeps
       }
