@@ -187,6 +187,11 @@ drop-stack, trace-stack and alloc-log reservations — reports through
 | 110 | `__rho_f64_array_from_raw` | (i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
 | 111 | `__rho_async_push` | (i32) -> i32 | `rho_raw_alloc` |
 | 112 | `__rho_async_take` | (i32) -> i32 | — |
+| 113 | `__rho_words_copy` | (i32, i32, i32, i32, i32) -> () | — |
+| 114 | `__rho_wides_copy` | (i32, i32, i32, i32, i32) -> () | — |
+| 115 | `__rho_array_alloc_new` | (i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
+| 116 | `__rho_array_alloc_new8` | (i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
+| 117 | `__rho_array_alloc_new1` | (i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
 
 ### The demand-included families
 
