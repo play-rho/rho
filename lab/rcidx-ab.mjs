@@ -5,7 +5,7 @@
  * retains the element inside the get (the emitter's inline expansion emits
  * one rho_dup; the array keeps its own reference) and releases the read temp
  * right after (one rho_drop per read). The pass
- * (packages/compiler/src/rcborrow.ts, `elideIndexedElementRetains`) marks
+ * (packages/compiler/src/oir/borrow.ts, `elideIndexedElementRetains`) marks
  * the get `borrowResult` and deletes the drop where the window law can prove
  * the array's slot pins the element — zero RC operations per read. This
  * script measures what that buys on the particle-frame census kernel the
@@ -248,7 +248,7 @@ const load1 = osMod.loadavg();
 // --- Record -------------------------------------------------------------------
 
 const record = {
-  record: "indexed-element read A/B: the retained-window elision (rcborrow.ts's elideIndexedElementRetains) measured through its own off switch — one compiler, both sides",
+  record: "indexed-element read A/B: the retained-window elision (oir/borrow.ts's elideIndexedElementRetains) measured through its own off switch — one compiler, both sides",
   date: new Date().toISOString(),
   lever: "the indexed-element read's RC elision — the get's internal retain plus the per-read release deleted where the window law pins the array slot (borrowResult gets, the drops deleted); measured on the particle-frame census kernel the arena probe measured (lab/arena/today-structs.rho + reuse twin)",
   method: `House timing per leg: ${WARMUPS} warm-ups, min of ${TIMED} timed runs, ${CHURN}-run churn re-check within 1.5x, ${ROUNDS} rounds; the sides alternate inside every phase so both sample the same load window; min-of-mins across rounds is the floor. Every run asserts leak-freedom and byte-identical stdout across sides and rounds — the printed checksum is the bit-identity proof. Traffic from separate counters builds (EmitOptions.counters): exact reads of every rho_dup/rho_drop executed, the get's internal bump included.`,

@@ -103,6 +103,7 @@ const MODULE_OWNERS = {
   "looptree.ts": { decision: 1, label: "decision 1 — the loop tree" },
   "legalize.ts": { decision: 2, label: "decision 2 — the materialization to MIR" },
   "facts.ts": { decision: 3, label: "decision 3 — the declared analyses" },
+  "borrow.ts": { decision: 3, label: "decision 3 — the declared analyses (the RC elisions riding them)" },
   "constprop.ts": { step: 2, kind: "driver" },
   "fold.ts": { step: 2, kind: "rewrite" },
   "bounds.ts": { step: 3, kind: "driver" },
@@ -111,6 +112,19 @@ const MODULE_OWNERS = {
   "unroll.ts": { step: 6, kind: "driver" },
   "vec.ts": { step: 7, kind: "driver" },
   "veclanes.ts": { step: 7, kind: "vocabulary" },
+};
+
+/**
+ * The entries the derivation cannot name: basename -> the entry function.
+ * The facts layer's entry is the face constructor `oirFacts(module …)` — a
+ * per-module boundary the walked-FUNCTION heuristic (`name(fn …)`) cannot
+ * see, and the RC elisions beside it now value-import the layer's shared
+ * role helpers, so the consumer-import heuristic would settle on a walk
+ * helper instead of the face. Named here by hand, per the derivation's own
+ * escape ("derive it by hand or widen the law").
+ */
+const ENTRY_OVERRIDES = {
+  "facts.ts": "oirFacts",
 };
 
 // ---------------------------------------------------------------------------
@@ -293,6 +307,14 @@ export function deriveRows() {
       // The registry wires this module: one row per wired entry, in the
       // module's own declaration order.
       for (const fn of exportFns) if (wired.includes(fn)) entries.push(fn);
+    } else if (ENTRY_OVERRIDES[base] !== undefined) {
+      // The named entry (see the map's comment): the derivation's
+      // by-hand escape, held to an exported function like every path.
+      const named = ENTRY_OVERRIDES[base];
+      if (!exportFns.includes(named)) {
+        throw new Error(`${base}: the entry override names "${named}", which the module does not export`);
+      }
+      entries.push(named);
     } else {
       const imported = [...(namesByBase.get(base) ?? [])].filter((fn) => exportFns.includes(fn));
       if (imported.length === 0) {

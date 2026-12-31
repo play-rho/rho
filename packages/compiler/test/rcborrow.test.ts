@@ -10,7 +10,7 @@ import {
 import type { IrInstr, IrModule } from "../src/index.js";
 
 /**
- * Borrow-sandwich elision (rcborrow.ts): the paired increment/decrement
+ * Borrow-sandwich elision (oir/borrow.ts): the paired increment/decrement
  * rc-insert leaves around borrow-only reads of heap locals — `dup t, x`
  * feeding only field/tag reads, `storeField` bases and borrowed call
  * arguments before `drop t` — is deleted and the reads point at `x`. These

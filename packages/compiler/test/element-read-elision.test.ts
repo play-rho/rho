@@ -2,11 +2,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { check, compile, instantiateRho, lowerModule, verifyRcBalance } from "../src/index.js";
 import { pipelineConfigOf, runPassPipeline } from "../src/pipeline.js";
-import { elideIndexedElementRetains } from "../src/rcborrow.js";
+import { elideIndexedElementRetains } from "../src/oir/borrow.js";
 import type { IrInstr, IrModule } from "../src/ir.js";
 
 /**
- * The indexed-element read's retained-window elision (rcborrow.ts's
+ * The indexed-element read's retained-window elision (oir/borrow.ts's
  * `elideIndexedElementRetains`): a read `ps[j].f` of a heap element lowers to
  * a borrowed-receiver get whose result arrives RETAINED (the element's strong
  * bump happens inside the get) plus a caller-side drop of the read temp. The

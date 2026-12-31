@@ -73,8 +73,8 @@ import type { CommandContext } from "./context.js";
 /**
  * The built module's engine validation, once per module artifact this arm
  * writes: one engine compile of the final bytes before anything lands. The
- * frame-budget class — the one size cliff a source spelling used to die of
- * at instantiate (`local count too large`) — now refuses at compile time
+ * frame-budget class — the one size cliff a source spelling dies of at
+ * instantiate (`local count too large`) — refuses at compile time
  * under named rho diagnostics (E0219 the fixed array's width law, E0400 the
  * function frame budget), but the engines bound other shapes no rho budget
  * names, and this gate stays the catch-all over them: a module past an
