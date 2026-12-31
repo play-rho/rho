@@ -111,11 +111,28 @@ export function collectDirectHelpers(fn: IrFunc, called: Set<string>, staticClos
         case "dupReg":
           called.add(isWeak(fn.locals[instr.reg!]!.type) ? "rho_weak_dup" : "rho_dup");
           break;
+        case "dupGuarded":
+          // The guarded word op expands to the plain rho_dup/rho_drop pair
+          // under the tag guard (emitGuardedWordOp), so the demand-driven
+          // inclusion must seed both helpers exactly like the plain ops —
+          // a module whose only heap traffic is guarded (build a guarded
+          // enum, pass it, drop it) excludes the pair and the emitter's
+          // `rt` lookup refuses the reference.
+          called.add("rho_dup");
+          break;
         case "dropField":
           called.add(instr.weak ? "rho_weak_drop" : "rho_drop");
           break;
+        case "dropFieldGuarded":
+          // The guarded field release expands to rho_drop under the tag
+          // guard (the dropGuarded law at a field offset).
+          called.add("rho_drop");
+          break;
         case "drop":
           called.add(isWeak(fn.locals[instr.local!]!.type) ? "rho_weak_drop" : "rho_drop");
+          break;
+        case "dropGuarded":
+          called.add("rho_drop");
           break;
         case "if":
           stack.push(instr.else, instr.then);

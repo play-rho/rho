@@ -159,9 +159,15 @@ describe("enum tag packing: the audit's consumer probes", () => {
     // this pins) hands an undersized block to a later alloc and clobbers the
     // heap; a correct one reuses it with a fresh packed tag word.
     const { value, liveObjects } = await runMain(`
-      enum Shape { Dot, Bar(string, i32), Wide(i64) }
+      // Bar carries its heap payload in the SECOND slot: a heap payload
+      // beyond the first slot refuses the guarded inline layout, so the
+      // enum stays boxed — the weak machinery's shape (the weak[T] law
+      // points at heap objects, and a guarded inline enum lives in
+      // locals). The audit pins the masked-tag class recovery, not the
+      // field order.
+      enum Shape { Dot, Bar(i32, string), Wide(i64) }
       fn makeBig() -> Shape { return Shape.Wide(9_000_000_000i64); }
-      fn makeDead() -> Shape { return Shape.Bar("abc", 5); }
+      fn makeDead() -> Shape { return Shape.Bar(5, "abc"); }
       fn main() -> i32 {
         // Alive: the strong stays owned, upgrade sees Some, the wide slot reads.
         let s = Shape.Wide(8_500_000_000i64);
@@ -169,7 +175,7 @@ describe("enum tag packing: the audit's consumer probes", () => {
         let mut acc = match w.upgrade() {
           Some(shape) => match shape {
             Shape.Dot => 1,
-            Shape.Bar(t, n) => n + t.len() * 10,
+            Shape.Bar(n, t) => n + t.len() * 10,
             Shape.Wide(v) => if v > 8_000_000_000i64 { 3 + 10 } else { 3 + 20 },
           },
           None => 99,

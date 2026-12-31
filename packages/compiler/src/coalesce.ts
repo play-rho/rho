@@ -51,6 +51,7 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
+import { isGuardedInlineEnum } from "./types.js";
 import { writerOf, walkInstrs } from "./irwalk.js";
 
 /**
@@ -241,6 +242,19 @@ function renameReads(instr: IrInstr, from: number, to: number): number {
     case "groupInit":
       for (const f of instr.fields) f.src = r(f.src);
       break;
+    case "dupGuarded":
+      // The guarded bump reads the copy temp it bumps (the whole-group
+      // form's reg); the member form names the source group too.
+      instr.reg = r(instr.reg);
+      if (instr.src !== undefined) instr.src = r(instr.src);
+      break;
+    case "dropGuarded":
+      instr.local = r(instr.local);
+      break;
+    case "dropFieldGuarded":
+      instr.local = r(instr.local);
+      break;
+
     default:
       break;
   }
@@ -287,6 +301,16 @@ function coalesceFunc(fn: IrFunc): void {
         break;
       case "declareLocal":
         if (instr.init !== undefined) bump(instr.init);
+        break;
+      case "dupGuarded":
+        bump(instr.reg);
+        if (instr.src !== undefined) bump(instr.src);
+        break;
+      case "dropGuarded":
+        bump(instr.local);
+        break;
+      case "dropFieldGuarded":
+        bump(instr.local);
         break;
       case "binop":
         bump(instr.lhs);
@@ -486,6 +510,14 @@ function coalesceFunc(fn: IrFunc): void {
       // cheap, sound side.
       let renamed = 0;
       let vetoed = false;
+      // A GUARDED copy (an inline enum whose layout carries heap handles —
+      // rc-insert's dupGuarded bump rides the copy and the temp's death
+      // rides dropGuarded) NEVER folds: renaming a read past the chain
+      // temps' deaths reads a released word, and the group's answer rows
+      // legitimately outlive the arm frames that fill them. The insert
+      // pass's own output is already balanced (the assignment law's
+      // last-use move / copy bump); the fold has nothing to add here.
+      if (isGuardedInlineEnum(tl.type) || isGuardedInlineEnum(sl.type)) continue;
       // Explicit frame stack (rc.ts WalkFrame pattern: deep match nesting
       // must not throw RangeError). Frames preserve execution order: a
       // control instruction's sub-lists run before the outer list continues.

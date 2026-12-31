@@ -41,6 +41,7 @@ import {
   isV128,
   groupTypeMembers,
   isFixArray,
+  isGuardedInlineEnum,
   isHeap,
   isPackedView,
   isValueStruct,
@@ -1541,9 +1542,17 @@ return class extends Base {
     }
 
     // 2. The old variant's heap payloads release, dispatched on the tag.
+    // A slot EMBEDDING a guarded inline enum's group releases the same way
+    // under the embedded enum's own tag (`dropFieldGuarded` — the disposal
+    // walk's per-variant guarded arm at an overwrite site): the embedded
+    // words are non-heap slots the plain dropField never names.
     const heapCarrying = ctor.def.variants
       .map((v, idx) => ({ v, idx }))
-      .filter((item) => item.v.slots.some((s) => s.heap));
+      .filter(
+        (item) =>
+          item.v.slots.some((s) => s.heap) ||
+          item.v.slots.some((s) => !s.heap && s.type.kind === "enum" && s.type.def.inline === true && isGuardedInlineEnum(s.type)),
+      );
     if (heapCarrying.length > 0) {
       const tag = this.newTemp(this.check.ctx.i32, "replaceTag");
       this.emit({ k: "enumTag", dst: tag.index, local: selfLocal.index });
@@ -1560,8 +1569,11 @@ return class extends Base {
         });
         const then: IrInstr[] = [];
         for (const slot of v.slots) {
-          if (!slot.heap) continue;
-          then.push({ k: "dropField", local: selfLocal.index, offset: slot.offset, ...(slot.weak ? { weak: true } : {}) });
+          if (slot.heap) {
+            then.push({ k: "dropField", local: selfLocal.index, offset: slot.offset, ...(slot.weak ? { weak: true } : {}) });
+          } else if (slot.type.kind === "enum" && slot.type.def.inline === true && isGuardedInlineEnum(slot.type)) {
+            then.push({ k: "dropFieldGuarded", local: selfLocal.index, offset: slot.offset });
+          }
         }
         this.emit({ k: "if", cond: cond.index, then, else: [] });
       }

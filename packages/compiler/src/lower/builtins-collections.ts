@@ -26,6 +26,7 @@ import {
   I32_TYPE,
   arrayElemSuffix,
   arrayElemTag,
+  guardedGroupElemMask,
   isByteType,
   mapValueSuffix,
   slotSuffix,
@@ -105,11 +106,16 @@ return class extends Base {
         const heapFill = elem !== undefined && isHeap(elem);
         const zero = value !== undefined ? value.index : this.emitZeroOf("i32", "fill.zero").index;
         if (elem !== undefined && groupArrayLayout(elem) !== undefined) {
-          // The group fill: (tag, members..., n) — one allocation, every slot
-          // painted member-wise. The value's members ride the call flattened.
+          // The group fill: (tag, members..., n[, mask]) — one allocation,
+          // every slot painted member-wise. The value's members ride the
+          // call flattened; a GUARDED element appends its variant mask (the
+          // body dups the painted word per element under the element tag's
+          // guard).
+          const maskConst = guardedGroupElemMask(elem);
+          const maskArg = maskConst !== undefined ? this.emitConstI32(maskConst, "fill.mask") : undefined;
           emitCall(
             `rho_array_fill_val${arrayElemSuffix(elem)}`,
-            [tag.index, zero, count.index],
+            maskArg !== undefined ? [tag.index, zero, count.index, maskArg.index] : [tag.index, zero, count.index],
           );
           return;
         }

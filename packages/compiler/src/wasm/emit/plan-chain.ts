@@ -102,6 +102,12 @@ export function instrReadsLocal(instr: IrInstr, local: number): boolean {
     case "storeField":
     case "closureKeepAlive":
       return instr.src === local;
+    case "dupGuarded":
+      // The MEMBER form reads the source group's tag word (the guard reads
+      // the tag off the source's member 0 and bumps the freshly loaded word
+      // in `reg`); the whole-group form reads nothing (its own slot's tag
+      // is the emit's own read, not an operand).
+      return instr.src !== undefined && instr.src === local;
     default:
       return false;
   }
@@ -172,6 +178,10 @@ export function instrReadLocals(instr: IrInstr): number[] {
       return instr.captures.map((c) => c.src);
     case "allocDyn":
       return [instr.payload];
+    case "dupGuarded":
+      // The member form's one read: the source group whose tag the guard
+      // reads (the twin of instrReadsLocal's dupGuarded arm).
+      return instr.src !== undefined ? [instr.src] : [];
     default:
       return [];
   }

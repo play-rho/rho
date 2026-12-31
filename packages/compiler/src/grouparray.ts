@@ -39,7 +39,25 @@
  * member words are variant-independent by construction.
  */
 
-import { TYPE_TAG_OFFSET, alignTo, groupTypeMembers, isVecValue, wasmOf, type RhoType, type SimdLanes, type WasmVal } from "./types.js";
+import { TYPE_TAG_OFFSET, alignTo, groupTypeMembers, inlineEnumGuardSlots, inlineEnumMembers, isVecValue, wasmOf, type EnumDef, type RhoType, type SimdLanes, type WasmVal } from "./types.js";
+
+/**
+ * The guarded member indexes of one inline enum (memoized): the payload
+ * slots `inlineEnumGuardSlots` names, as FLAT member indexes. The layout
+ * law reads the set to mark the member's word guarded (the O/Q suffix
+ * letters); the memo follows the module's WeakMap law — defs are per-compile
+ * objects, the memo dies with its def.
+ */
+const guardedMemberSets = new WeakMap<EnumDef, Set<number>>();
+
+function guardedMemberSet(def: EnumDef): Set<number> {
+  let set = guardedMemberSets.get(def);
+  if (set === undefined) {
+    set = new Set(inlineEnumGuardSlots(def).map((g) => g.member));
+    guardedMemberSets.set(def, set);
+  }
+  return set;
+}
 
 /** One flattened member of a group element: its width and byte offset. */
 export interface GroupArrayMember {
@@ -60,6 +78,18 @@ export interface GroupArrayMember {
    * byte/u16/bool and the full-width scalars.
    */
   signed?: boolean;
+  /**
+   * True for a TAG-GUARDED handle word: the member holds a heap pointer for
+   * the variants whose mask bit the element tag names and raw scalar bits
+   * for the others (a guarded inline enum's payload slot — see
+   * `inlineEnumGuardSlots`). The pointer rides the member's LOW word. The
+   * suffix letter is the UPPERCASE width pair (`O` a 4-byte slot, `Q` an
+   * 8-byte slot), and every copy/drop of the word guards on the element's
+   * tag: the get body dups, the set body releases the overwritten word, the
+   * fill body dups per element — each under `(mask >> tag) & 1`, the mask
+   * the call site passes where the plain family carries its no-op heap flag.
+   */
+  guarded?: boolean;
 }
 
 /** The inline layout of one group element type. */
@@ -77,7 +107,7 @@ export interface GroupArrayLayout {
   packed: boolean;
 }
 
-/** The width letter one member width contributes to the suffix. */
+/** The width letter one member width contributes to the suffix (unguarded members). */
 function widthLetter(wasm: WasmVal): string {
   switch (wasm) {
     case "i64":
@@ -93,10 +123,23 @@ function widthLetter(wasm: WasmVal): string {
   }
 }
 
+/** The width letter one member width contributes to the suffix, guards included. */
+function widthLetterOf(m: { wasm: WasmVal; guarded?: boolean }): string {
+  if (m.guarded === true) {
+    // The guarded letters are the uppercase width pair: `O` a 4-byte slot,
+    // `Q` an 8-byte slot (a heap pointer always rides an i32 lane — the
+    // slot's own width is the widest variant's word, so an 8-byte slot's
+    // pointer occupies its low word).
+    return m.wasm === "i32" ? "O" : "Q";
+  }
+  return widthLetter(m.wasm);
+}
+
 /** The member width one suffix letter names. */
 function letterWidth(letter: string): WasmVal {
   switch (letter) {
     case "j":
+    case "Q":
       return "i64";
     case "f":
       return "f32";
@@ -107,6 +150,11 @@ function letterWidth(letter: string): WasmVal {
     default:
       return "i32";
   }
+}
+
+/** Whether one suffix letter names a GUARDED handle word (the uppercase pair). */
+function letterGuarded(letter: string): boolean {
+  return letter === "O" || letter === "Q";
 }
 
 /**
@@ -123,7 +171,7 @@ function letterWidth(letter: string): WasmVal {
  */
 function isGroupArrayElem(elem: RhoType): boolean {
   if (isVecValue(elem)) return true;
-  if (elem.kind === "enum") return elem.def.inline === true;
+  if (elem.kind === "enum") return elem.def.inline === true; // guarded slots ride as O/Q words
   return (
     elem.kind === "struct" &&
     elem.def.value === true &&
@@ -146,7 +194,24 @@ export function groupArrayLayout(elem: RhoType): GroupArrayLayout | undefined {
   if (elem.kind === "struct" && elem.def.packed === true) {
     return packedLayoutFromMembers(group.map((m) => memberWithSign(m)));
   }
+  if (elem.kind === "enum") return groupArrayLayoutOfEnum(elem.def);
   return layoutFromWidths(group.map((m) => m.wasm));
+}
+
+/**
+ * The inline layout of an inline ENUM def, or `undefined` for anything else
+ * (a boxed enum included). The tag word rides member 0; every payload slot
+ * `inlineEnumGuardSlots` names rides its member word as a TAG-GUARDED handle
+ * (the uppercase O/Q letters, the suffix's own guard facts) so the helper
+ * parser, the emitter and the lowering's masks all re-derive the same guard
+ * facts from the name or the shape alone.
+ */
+export function groupArrayLayoutOfEnum(def: EnumDef): GroupArrayLayout | undefined {
+  if (def.inline !== true) return undefined;
+  const group = inlineEnumMembers(def);
+  if (group.length === 0) return undefined;
+  const guards = guardedMemberSet(def);
+  return layoutFromMembers(group.map((m, i) => (guards.has(i) ? { wasm: m.wasm, guarded: true as const } : { wasm: m.wasm })));
 }
 
 /**
@@ -176,18 +241,32 @@ function memberWithSign(m: { wasm: WasmVal; offset?: number; size?: number; byte
  * relies on that floor).
  */
 export function layoutFromWidths(widths: WasmVal[]): GroupArrayLayout {
+  return layoutFromMembers(widths.map((wasm) => ({ wasm })));
+}
+
+/**
+ * The layout one flat member list speaks — `layoutFromWidths`' general form,
+ * carrying each member's GUARDED flag beside its width: a guarded member
+ * rides its word with the uppercase O/Q letter (the width pair) and the
+ * member row carries `guarded: true`, the flag the runtime bodies, the
+ * disposal walk and the lowering's masks read. Offsets, stride and the
+ * alignment floor are exactly the width law's — a guard is a property of the
+ * WORD, never of the slot geometry.
+ */
+export function layoutFromMembers(membersIn: readonly { wasm: WasmVal; guarded?: boolean }[]): GroupArrayLayout {
   const members: GroupArrayMember[] = [];
   let cursor = 0;
-  for (const wasm of widths) {
+  for (const m of membersIn) {
+    const wasm = m.wasm;
     const slot = wasm === "v128" ? 16 : wasm === "i64" || wasm === "f64" ? 8 : 4;
     const offset = alignTo(cursor, slot);
-    members.push({ wasm, offset, bytes: slot });
+    members.push({ wasm, offset, bytes: slot, ...(m.guarded === true ? { guarded: true } : {}) });
     cursor = offset + slot;
   }
   const align = members.some((m) => m.wasm === "v128") ? 16 : members.some((m) => m.wasm === "i64" || m.wasm === "f64") ? 8 : 4;
   const stride = Math.max(4, alignTo(cursor, align));
   return {
-    suffix: "g" + members.map((m) => widthLetter(m.wasm)).join(""),
+    suffix: "g" + members.map((m) => widthLetterOf(m)).join(""),
     members,
     stride,
     packed: false,
@@ -291,7 +370,9 @@ function parseGroupArraySuffix(suffix: string): WasmVal[] | undefined {
   if (!suffix.startsWith("g") || suffix.length < 2) return undefined;
   const widths: WasmVal[] = [];
   for (const letter of suffix.slice(1)) {
-    if (!"ijfdvoh".includes(letter)) return undefined;
+    // The uppercase O/Q pair names a TAG-GUARDED handle word (4/8-byte
+    // slot, pointer in the low word) — the guarded g-family's letters.
+    if (!"ijfdvohOQ".includes(letter)) return undefined;
     widths.push(letterWidth(letter));
   }
   return widths;
@@ -511,7 +592,20 @@ export function parseGroupArrayHelper(
   const suffix = body.slice(matched.spelling.length);
   if (suffix === "") return undefined; // the scalar families carry no letter suffix
   const widths = parseGroupArraySuffix(suffix);
-  if (widths !== undefined) return { kind: head, widths, unchecked, borrowed: borrowed && (head === "get" || head === "set") };
+  if (widths !== undefined) {
+    // A GUARDED suffix (any uppercase letter) answers the whole LAYOUT
+    // through the members law so the body builder reads the guarded flags —
+    // the packed family's one-parse-one-layout law under the guard. The
+    // plain suffixes keep the width-list form (their bodies derive nothing
+    // per member beyond the widths).
+    if ([...suffix.slice(1)].some(letterGuarded)) {
+      const layout = layoutFromMembers(
+        [...suffix.slice(1)].map((letter) => ({ wasm: letterWidth(letter), guarded: letterGuarded(letter) })),
+      );
+      return { kind: head, widths, unchecked, borrowed: borrowed && (head === "get" || head === "set"), layout };
+    }
+    return { kind: head, widths, unchecked, borrowed: borrowed && (head === "get" || head === "set") };
+  }
   // The packed family: `p` + byte-width letters. The parse answers the
   // whole packed LAYOUT (offsets and stride derived from the letters) so
   // the body builder never re-derives it — the same law
@@ -657,10 +751,36 @@ export interface UnboxedMember {
   slotBytes: number;
   /** True when the word is a heap handle (the element-level RC law reads it). */
   handle: boolean;
+  /**
+   * True when the word is a TAG-GUARDED handle (a spliced inline enum's
+   * guarded payload slot — the uppercase O/Q letter): the word carries a
+   * heap pointer for the element tag's masked variants and raw scalar bits
+   * for the others. `handle` stays false — the plain handle law (always a
+   * pointer) does not serve a guarded word; the guard laws do.
+   */
+  guarded?: boolean;
   /** The member's byte offset in the BOXED struct object (fields from +12). */
   boxedOffset: number;
   /** The boxed field's byte width (the boxing store's width). */
   boxedBytes: number;
+}
+
+/**
+ * One guarded word of a spliced inline enum inside an unboxed element: the
+ * word's member index, its tag word's member index (the splice order puts
+ * the tag immediately before the slot — the qualification's first-slot
+ * law), and the variant mask. The layout walk knows the mask from the enum
+ * def; the NAME parse records the positions only (the mask rides the
+ * call-site parameter the lowering passes — the body never reads it from
+ * the name).
+ */
+export interface NestedGuardSpan {
+  /** The guarded word's flat member index (the members list order). */
+  handleMember: number;
+  /** The element tag word's flat member index. */
+  tagMember: number;
+  /** One bit per variant whose payload at this slot is a heap handle (-1 until a caller with the def fills it). */
+  mask: number;
 }
 
 /** The unboxed element layout of one qualifying heap struct. */
@@ -673,6 +793,8 @@ export interface UnboxedStructLayout {
   members: UnboxedMember[];
   /** The member indexes whose words are heap handles (the RC law's member list). */
   handleMembers: number[];
+  /** The spliced enum's guarded words (present only when a field embeds a guarded inline enum). */
+  nestedGuards?: NestedGuardSpan[];
 }
 
 /** The element slot width one wasm lane speaks (the layoutFromWidths law). */
@@ -710,6 +832,7 @@ export function unboxedStructLayout(elem: RhoType): UnboxedStructLayout | undefi
   if (def.slice !== undefined || def.view !== undefined) return undefined;
   if (def.dropFunc !== undefined) return undefined;
   const members: UnboxedMember[] = [];
+  const nestedGuards: NestedGuardSpan[] = [];
   let elementCursor = 0;
   let boxedCursor = TYPE_TAG_OFFSET + 4;
   const pushMember = (wasm: WasmVal, boxedOverride?: { bytes: number; align: number }, handle = false): void => {
@@ -726,7 +849,12 @@ export function unboxedStructLayout(elem: RhoType): UnboxedStructLayout | undefi
     const nested = groupTypeMembers(f.type);
     if (nested !== undefined) {
       // A nested inline group flattens: its own member list splices in, each
-      // member's boxed home at the field's offset plus the member's own.
+      // member's boxed home at the field's offset plus the member's own. A
+      // nested inline enum's GUARDED payload slots mark their spliced words
+      // guarded (the O/Q letters) and ride the nestedGuards spans — the tag
+      // word is the enum's FIRST member, so it splices at the field's start.
+      const spliceStart = members.length;
+      const guards = f.type.kind === "enum" ? inlineEnumGuardSlots(f.type.def) : [];
       for (const m of nested) {
         const slot = unboxedSlotBytes(m.wasm);
         const offset = alignTo(elementCursor, slot);
@@ -739,6 +867,13 @@ export function unboxedStructLayout(elem: RhoType): UnboxedStructLayout | undefi
           boxedOffset: f.offset + m.offset,
           boxedBytes: m.size,
         });
+      }
+      for (const g of guards) {
+        const idx = spliceStart + g.member;
+        const m = members[idx];
+        if (m === undefined) return undefined;
+        m.guarded = true;
+        nestedGuards.push({ handleMember: idx, tagMember: spliceStart, mask: g.mask });
       }
       continue;
     }
@@ -765,6 +900,7 @@ export function unboxedStructLayout(elem: RhoType): UnboxedStructLayout | undefi
       handleMembers.push(i);
       return "o";
     }
+    if (m.guarded === true) return widthLetterOf(m); // the O/Q pair
     if (m.boxedBytes === 2) return "h"; // the half-float storage span
     return widthLetter(m.wasm);
   });
@@ -788,7 +924,13 @@ export function unboxedStructLayout(elem: RhoType): UnboxedStructLayout | undefi
     if (derivedOffset !== m.boxedOffset || law.bytes !== m.boxedBytes) return undefined;
     derivedCursor = derivedOffset + law.bytes;
   }
-  return { suffix: "g" + letters.join(""), stride, members, handleMembers };
+  return {
+    suffix: "g" + letters.join(""),
+    stride,
+    members,
+    handleMembers,
+    ...(nestedGuards.length > 0 ? { nestedGuards } : {}),
+  };
 }
 
 /**
@@ -810,14 +952,16 @@ interface ParsedUnboxedArrayHelper {
   boxedSize: number;
 }
 
-/** One suffix letter's member lane; `o` marks the handle word. */
+/** One suffix letter's member lane; `o` marks the handle word, O/Q the guarded pair. */
 function unboxedLetterWidth(letter: string): WasmVal | undefined {
   switch (letter) {
     case "i":
     case "o":
     case "h":
+    case "O":
       return "i32";
     case "j":
+    case "Q":
       return "i64";
     case "f":
       return "f32";
@@ -830,12 +974,25 @@ function unboxedLetterWidth(letter: string): WasmVal | undefined {
   }
 }
 
+/** Whether one unboxed-family letter names a TAG-GUARDED handle word. */
+function unboxedLetterGuarded(letter: string): boolean {
+  return letter === "O" || letter === "Q";
+}
+
 export function parseUnboxedArrayHelper(name: string): ParsedUnboxedArrayHelper | undefined {
   const rest = name.startsWith("rho_array_") ? name.slice("rho_array_".length) : undefined;
   if (rest === undefined) return undefined;
   let body = rest;
   const unchecked = body.endsWith("_unchecked");
   if (unchecked) body = body.slice(0, -"_unchecked".length);
+  // The GUARDED family's mask segment (`_m<num>`): the variant mask the
+  // name law spells — -1 stays the placeholder for a name without one.
+  let nameMask = -1;
+  const mMatch = /_m(\d+)$/.exec(body);
+  if (mMatch !== null) {
+    nameMask = Number.parseInt(mMatch[1]!, 10);
+    body = body.slice(0, -mMatch[0].length);
+  }
   const matched: { kind: UnboxedArrayHelperKind; spelling: string } | undefined =
     body.startsWith("pushs") ? { kind: "push", spelling: "pushs" }
     : body.startsWith("pops") ? { kind: "pop", spelling: "pops" }
@@ -848,6 +1005,7 @@ export function parseUnboxedArrayHelper(name: string): ParsedUnboxedArrayHelper 
   const letters = sig.slice(1);
   const members: UnboxedMember[] = [];
   const handleMembers: number[] = [];
+  const nestedGuards: NestedGuardSpan[] = [];
   let elementCursor = 0;
   let boxedCursor = TYPE_TAG_OFFSET + 4;
   for (const letter of letters) {
@@ -860,15 +1018,37 @@ export function parseUnboxedArrayHelper(name: string): ParsedUnboxedArrayHelper 
     const boxedOffset = alignTo(boxedCursor, law.align);
     boxedCursor = boxedOffset + law.bytes;
     if (letter === "o") handleMembers.push(members.length);
-    members.push({ wasm, offset, slotBytes: slot, handle: letter === "o", boxedOffset, boxedBytes: law.bytes });
+    const guarded = unboxedLetterGuarded(letter);
+    if (guarded) {
+      // The tag word splices immediately before the slot (the first-slot
+      // qualification law), so its member index is this word's minus one.
+      // The mask rides the name's `_m<num>` segment (the name law spells
+      // it; -1 refuses the body — a guarded suffix without the segment
+      // names nothing runnable).
+      if (members.length === 0) return undefined;
+      nestedGuards.push({ handleMember: members.length, tagMember: members.length - 1, mask: nameMask });
+    }
+    members.push({
+      wasm,
+      offset,
+      slotBytes: slot,
+      handle: letter === "o",
+      ...(guarded ? { guarded: true } : {}),
+      boxedOffset,
+      boxedBytes: law.bytes,
+    });
   }
   if (members.length === 0) return undefined;
+  // A guarded suffix without its mask segment names nothing runnable — the
+  // parse refuses (the name law spells the mask; a missing one is a
+  // lowering bug, loud here, never a silent body).
+  if (nestedGuards.length > 0 && nameMask < 0) return undefined;
   const align = members.some((m) => m.wasm === "v128") ? 16 : members.some((m) => m.wasm === "i64" || m.wasm === "f64") ? 8 : 4;
   const stride = Math.max(4, alignTo(elementCursor, align));
   return {
     kind: matched.kind,
     unchecked,
-    layout: { suffix: sig, stride, members, handleMembers },
+    layout: { suffix: sig, stride, members, handleMembers, ...(nestedGuards.length > 0 ? { nestedGuards } : {}) },
     boxedSize: alignTo(boxedCursor, 8),
   };
 }

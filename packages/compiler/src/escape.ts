@@ -521,8 +521,12 @@ function mentionedLocals(instr: IrInstr): number[] {
       return [instr.local, instr.src];
     case "dupReg":
       return [instr.reg];
+    case "dupGuarded":
+      return instr.src !== undefined ? [instr.reg, instr.src] : [instr.reg];
     case "drop":
+    case "dropGuarded":
     case "dropField":
+    case "dropFieldGuarded":
       return [instr.local];
     case "call":
       return instr.dst !== undefined ? [instr.dst, ...instr.args] : [...instr.args];

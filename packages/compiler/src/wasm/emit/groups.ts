@@ -1,6 +1,6 @@
 // The inline value-struct array family (the group bodies) and the collection length body.
 
-import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LT_S, OP_I32_LT_U, OP_I32_MUL, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_PREFIX_0FC, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY } from "./ops.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_GE_S, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LT_S, OP_I32_LT_U, OP_I32_MUL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_I32_WRAP_I64, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_PREFIX_0FC, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY } from "./ops.js";
 import { BYTES_TYPE_TAG, WasmVal } from "../../types.js";
 import { ByteWriter, encodeLocals, ValType, valTypeByte } from "../encoder.js";
 import { BYTE_SLOT, F32_SLOT, F64_SLOT, HALF_SLOT, SlotWidth, V128_SLOT, WIDE_SLOT, WORD_SLOT, emitGrowBufferCapToClass, emitPackedLoadInto, emitPackedStoreFrom, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitSlotLoad, emitSlotStore, packedMemberAligned } from "./collections.js";
@@ -93,6 +93,79 @@ function emitGroupMemStore(w: ByteWriter, baseLocal: number, valueLocal: number,
 /** The group family's alignment predicate: the data buffer is an 8-aligned raw allocation, so the member offset and the stride decide it. */
 function groupLayoutAligned(layout: GroupArrayLayout, member: GroupArrayMember): boolean {
   return packedMemberAligned(member.offset, layout.stride, member.bytes);
+}
+
+/** Whether one layout member is a TAG-GUARDED handle word (the O/Q letters). */
+function isGuardedMember(m: GroupArrayMember): boolean {
+  return m.guarded === true;
+}
+
+/**
+ * One guarded word's tag-guarded RC op over an ELEMENT in memory: read the
+ * element's tag word at `base + tagOffset`, and when `(MASK >> tag) & 1` —
+ * the `MASK` local holds the variant mask the call site passed — run `body`
+ * (everything it pushes it pops; the block stays balanced). Stack order:
+ * `i32.shr_u` pops the shift amount first, so the mask pushes before the
+ * tag loads.
+ */
+function emitElementGuardedOp(
+  w: ByteWriter,
+  MASK: number,
+  tagOffset: number,
+  basePush: () => void,
+  body: () => void,
+): void {
+  w.byte(OP_LOCAL_GET).u32(MASK);
+  basePush();
+  w.byte(OP_I32_LOAD).u32(2).u32(tagOffset >>> 0);
+  w.byte(OP_I32_SHR_U);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_AND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  body();
+  w.byte(OP_END);
+}
+
+/**
+ * The guarded word's DUP, in place: bump the element's handle word at
+ * `base + m.offset` under the element tag's guard (the get law — the array
+ * keeps its own reference, the returned copy owns the new one). The wide
+ * slot's pointer rides its low word (the i64 load wraps for the call).
+ */
+function emitElementGuardedDup(
+  w: ByteWriter,
+  MASK: number,
+  tagOffset: number,
+  m: GroupArrayMember,
+  basePush: () => void,
+): void {
+  emitElementGuardedOp(w, MASK, tagOffset, basePush, () => {
+    basePush();
+    emitSlotLoad(w, groupMemberSlot(m), m.offset);
+    if (m.wasm === "i64") w.byte(OP_I32_WRAP_I64);
+    w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+  });
+}
+
+/**
+ * The guarded word's RELEASE, in place: drop the element's OLD handle word
+ * at `base + m.offset` under the element tag's guard (the set law — the
+ * overwritten word leaves), then the caller's store replaces it. The wide
+ * slot's pointer rides its low word.
+ */
+function emitElementGuardedDrop(
+  w: ByteWriter,
+  MASK: number,
+  tagOffset: number,
+  m: GroupArrayMember,
+  basePush: () => void,
+): void {
+  emitElementGuardedOp(w, MASK, tagOffset, basePush, () => {
+    basePush();
+    emitSlotLoad(w, groupMemberSlot(m), m.offset);
+    if (m.wasm === "i64") w.byte(OP_I32_WRAP_I64);
+    w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  });
 }
 
 /** Emit `rho_array_newg<sig>(tag: i32) -> i32` — the scalar object law at the group stride. */
@@ -214,7 +287,9 @@ function emitGroupArrayPopBody(layout: GroupArrayLayout, checked = true): Uint8A
  */
 function emitGroupArrayFillValBody(layout: GroupArrayLayout): Uint8Array {
   const n = layout.members.length;
-  // params: 0 = tag, 1..n = members, n+1 = len; locals: ptr, len, cap, data, i, base
+  const hasGuarded = layout.members.some(isGuardedMember);
+  // params: 0 = tag, 1..n = members, n+1 = len (n+2 = MASK when guarded);
+  // locals: ptr, len, cap, data, i, base
   const LEN = n + 1;
   const PTR = n + 2;
   const LENL = n + 3;
@@ -222,6 +297,7 @@ function emitGroupArrayFillValBody(layout: GroupArrayLayout): Uint8Array {
   const DATA = n + 5;
   const I = n + 6;
   const BASE = n + 7;
+  const MASKP = n + 2;
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
   // len = n > 0 ? n : 0 (mirrors the scalar fill's clamp)
@@ -241,6 +317,21 @@ function emitGroupArrayFillValBody(layout: GroupArrayLayout): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(DATA).byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(BASE);
   for (let k = 0; k < n; k++) {
     const m = layout.members[k]!;
+    // A guarded word dups PER PAINTED element (each slot owns a reference;
+    // the caller's own value keeps its count) — under the element tag's
+    // guard, the tag read straight off the member-0 param.
+    if (m.guarded === true) {
+      w.byte(OP_LOCAL_GET).u32(MASKP);
+      w.byte(OP_LOCAL_GET).u32(1); // the element tag word (member 0's param)
+      w.byte(OP_I32_SHR_U);
+      w.byte(OP_I32_CONST).s32(1);
+      w.byte(OP_I32_AND);
+      w.byte(OP_IF).byte(BLOCK_VOID);
+      w.byte(OP_LOCAL_GET).u32(k + 1);
+      if (m.wasm === "i64") w.byte(OP_I32_WRAP_I64);
+      w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+      w.byte(OP_END);
+    }
     emitGroupMemStore(w, BASE, k + 1, m, groupLayoutAligned(layout, m));
   }
   w.byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(I);
@@ -254,16 +345,25 @@ function emitGroupArrayFillValBody(layout: GroupArrayLayout): Uint8Array {
   return w.bytes;
 }
 
-/** Emit `rho_array_getg<sig>(a: i32, i: i32) -> <members>` — one element, member-wise. */
+/** Emit `rho_array_getg<sig>(a: i32, i: i32[, mask]) -> <members>` — one element, member-wise. A GUARDED element's handle words dup under the element tag's guard (param 2 carries the variant mask; the plain family's no-op heap flag word is the same slot). */
 function emitGroupArrayGetBody(layout: GroupArrayLayout, checked: boolean, dropReceiver: boolean): Uint8Array {
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32]));
-  // param: 0 = a, 1 = idx; local: 2 = base
+  // param: 0 = a, 1 = idx, 2 = mask (guarded family); local: 2 = base
+  const MASK = 2;
+  const tagOffset = layout.members[0]?.offset ?? 0;
   if (checked) {
     emitBoundsCheck(w, 1, 0, "staged");
   }
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(2);
   for (const m of layout.members) {
+    // The guarded dup rides BEFORE the member's result load: the bump needs
+    // the base address local, which stays intact across the block.
+    if (m.guarded === true) {
+      emitElementGuardedDup(w, MASK, tagOffset, m, () => {
+        w.byte(OP_LOCAL_GET).u32(2);
+      });
+    }
     emitGroupMemLoad(w, 2, m, groupLayoutAligned(layout, m));
   }
   if (dropReceiver) {
@@ -278,17 +378,30 @@ function emitGroupArrayGetBody(layout: GroupArrayLayout, checked: boolean, dropR
   return w.bytes;
 }
 
-/** Emit `rho_array_setg<sig>(a: i32, i: i32, <members>)` — one element write, member-wise (the `_b` twin skips the release). */
+/** Emit `rho_array_setg<sig>(a: i32, i: i32, <members>[, mask])` — one element write, member-wise (the `_b` twin skips the release). A GUARDED element's overwritten handle words release under the OLD element tag's guard BEFORE any store (the new tag word would clobber the guard's read). */
 function emitGroupArraySetBody(layout: GroupArrayLayout, checked: boolean, dropReceiver = true): Uint8Array {
   const n = layout.members.length;
-  // params: 0 = a, 1 = idx, 2..2+n = members; local: 2+n = base
+  // params: 0 = a, 1 = idx, 2..2+n = members, 2+n = mask (guarded family);
+  // local: 2+n = base
   const BASE = n + 2;
+  const MASK = n + 2;
+  const tagOffset = layout.members[0]?.offset ?? 0;
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32]));
   if (checked) {
     emitBoundsCheck(w, 1, 0, "staged");
   }
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(BASE);
+  // The old words' release pass: every guarded member's word drops under
+  // the tag still in memory (this pass runs before ANY store, so the old
+  // element's variant decides the mask's read).
+  for (const m of layout.members) {
+    if (m.guarded === true) {
+      emitElementGuardedDrop(w, MASK, tagOffset, m, () => {
+        w.byte(OP_LOCAL_GET).u32(BASE);
+      });
+    }
+  }
   for (let k = 0; k < n; k++) {
     const m = layout.members[k]!;
     emitGroupMemStore(w, BASE, k + 2, m, groupLayoutAligned(layout, m));
@@ -432,9 +545,11 @@ export function buildGroupArrayHelper(name: string): {
     case "new_cap":
       return { name, params: [GROUP_I32, GROUP_I32], results: [GROUP_I32], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitGroupArrayNewCapBody(layout) };
     case "fill":
+      // The GUARDED family carries the variant mask in a trailing word (the
+      // plain family has no trailing word, so the guarded fill ADDS one).
       return {
         name,
-        params: [GROUP_I32, ...memberParams, GROUP_I32],
+        params: [GROUP_I32, ...memberParams, GROUP_I32, ...(layout.members.some(isGuardedMember) ? [GROUP_I32] : [])],
         results: [GROUP_I32],
         calls: ["rho_alloc", "rho_raw_alloc"],
         body: () => emitGroupArrayFillValBody(layout),
@@ -455,6 +570,9 @@ export function buildGroupArrayHelper(name: string): {
       // element is a group read freed memory.
       return {
         name,
+        // The trailing word IS the mask for a guarded element (the plain
+        // family passes its no-op heap flag there — the lowerer's one call
+        // shape covers both).
         params: [GROUP_I32, GROUP_I32, GROUP_I32],
         results: memberParams,
         calls: parsed.unchecked || parsed.borrowed ? [] : ["__rho_trap"],
@@ -700,10 +818,15 @@ function emitUnboxedElementLoad(w: ByteWriter, baseL: number, m: UnboxedMember):
   emitSlotLoad(w, unboxedElementSlot(m), m.offset);
 }
 
-/** Emit `rho_array_pushs<sig>(a: i32, ptr: i32)`: the group growth law, then the boxed struct's fields decompose member-wise (handles dup). */
+/** Emit `rho_array_pushs<sig>(a: i32, ptr: i32[, mask])`: the group growth law, then the boxed struct's fields decompose member-wise (handles dup; GUARDED words dup under the incoming struct's own embedded tag word's guard — `mask` rides the trailing param when the layout splices a guarded enum). */
 function emitUnboxedArrayPushBody(layout: UnboxedStructLayout): Uint8Array {
   // params: 0 = a, 1 = ptr; locals: 2 = len, 3 = cap, 4 = data, 5 = newCap,
-  // 6 = newData, 7 = i, 8 = base, 9 = dup scratch
+  // 6 = newData, 7 = i, 8 = base, 9 = dup scratch (10 = wide dup scratch
+  // when a guarded member is wide). The GUARDED mask rides the name's
+  // `_m<num>` segment — a compile-time constant here.
+  const hasGuarded = layout.nestedGuards !== undefined && layout.nestedGuards.length > 0;
+  const MASK = hasGuarded ? layout.nestedGuards![0]!.mask : -1;
+  const wideGuarded = hasGuarded && layout.members.some((m) => m.guarded === true && m.wasm === "i64");
   const LEN = 2;
   const CAP = 3;
   const DATA = 4;
@@ -712,8 +835,9 @@ function emitUnboxedArrayPushBody(layout: UnboxedStructLayout): Uint8Array {
   const I = 7;
   const BASE = 8;
   const SCRATCH = 9;
+  const SCRATCH64 = 10;
   const w = new ByteWriter();
-  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ...(wideGuarded ? [ValType.I64] : [])]));
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(LEN);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(16).byte(OP_LOCAL_SET).u32(CAP);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(DATA);
@@ -782,6 +906,29 @@ function emitUnboxedArrayPushBody(layout: UnboxedStructLayout): Uint8Array {
       w.byte(OP_LOCAL_GET).u32(SCRATCH);
       w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
     }
+    if (m.guarded === true) {
+      // The guarded word dups under the incoming struct's own embedded tag
+      // word (the variant lives in the struct's boxed field words — read it
+      // straight off param 1 at the tag member's boxed offset). The word
+      // parks in the width-matched scratch while the guard block runs, and
+      // the store re-reads it from there.
+      const g = layout.nestedGuards!.find((ng) => ng.handleMember === layout.members.indexOf(m))!;
+      const tagM = layout.members[g.tagMember]!;
+      const scratch = m.wasm === "i64" ? SCRATCH64 : SCRATCH;
+      w.byte(OP_LOCAL_TEE).u32(scratch);
+      w.byte(OP_I32_CONST).s32(MASK);
+      w.byte(OP_LOCAL_GET).u32(1);
+      emitSlotLoad(w, unboxedBoxedSlot(tagM), tagM.boxedOffset);
+      w.byte(OP_I32_SHR_U);
+      w.byte(OP_I32_CONST).s32(1);
+      w.byte(OP_I32_AND);
+      w.byte(OP_IF).byte(BLOCK_VOID);
+      w.byte(OP_LOCAL_GET).u32(scratch);
+      if (m.wasm === "i64") w.byte(OP_I32_WRAP_I64);
+      w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+      w.byte(OP_END);
+      w.byte(OP_LOCAL_GET).u32(scratch);
+    }
     emitSlotStore(w, unboxedElementSlot(m), m.offset);
   }
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_I32_STORE).u32(2).u32(12);
@@ -791,68 +938,145 @@ function emitUnboxedArrayPushBody(layout: UnboxedStructLayout): Uint8Array {
   return w.bytes;
 }
 
-/** Emit `rho_array_gets<sig>(a: i32, idx: i32, tag: i32) -> i32`: box one element — a fresh struct, the members copied in, handle members DUP'd (the element keeps its own; the fresh copy owns its dups). The receiver rides borrowed (no release). */
+/** Emit `rho_array_gets<sig>(a: i32, idx: i32, tag: i32[, mask]) -> i32`: box one element — a fresh struct, the members copied in, handle members DUP'd (the element keeps its own; the fresh copy owns its dups), GUARDED words dup under the element tag's guard (the embedded enum's tag word, read off the element base). The receiver rides borrowed (no release). */
 function emitUnboxedArrayGetBody(layout: UnboxedStructLayout, structSize: number, checked: boolean): Uint8Array {
-  // params: 0 = a, 1 = idx, 2 = tag; locals: 3 = base, 4 = ptr, 5 = dup scratch
+  // params: 0 = a, 1 = idx, 2 = tag; locals: 3 = base, 4 = ptr, 5 = dup
+  // scratch (6 = wide dup scratch when a guarded member is wide). The
+  // GUARDED mask rides the name's `_m<num>` segment — a constant here.
+  const hasGuarded = layout.nestedGuards !== undefined && layout.nestedGuards.length > 0;
+  const MASK = hasGuarded ? layout.nestedGuards![0]!.mask : -1;
+  const wideGuarded = hasGuarded && layout.members.some((m) => m.guarded === true && m.wasm === "i64");
+  const BASE = 3;
+  const PTR = 4;
+  const SCRATCH = 5;
+  const SCRATCH64 = 6;
+  const g0 = hasGuarded ? layout.nestedGuards![0]! : undefined;
+  const tagM = g0 !== undefined ? layout.members[g0.tagMember]! : undefined;
   const w = new ByteWriter();
-  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32]));
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ...(wideGuarded ? [ValType.I64] : [])]));
   if (checked) {
     emitBoundsCheck(w, 1, 0, "staged");
   }
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20);
-  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(BASE);
   // ptr = rho_alloc(structSize, tag)
   w.byte(OP_I32_CONST).s32(structSize).byte(OP_LOCAL_GET).u32(2);
   emitAllocSiteArg(w, 0);
-  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(PTR);
   for (const m of layout.members) {
     // address first, value on top (the store's operand order). rho_dup is
     // VOID (the count increment): the loaded word tees into the scratch
     // local, the dup reads it there, and the stack's own copy feeds the
-    // store.
-    w.byte(OP_LOCAL_GET).u32(4);
-    emitUnboxedElementLoad(w, 3, m);
+    // store. A GUARDED word dups under the element's own tag (read off the
+    // element base at the tag member's offset — the fresh copy owns the
+    // dup, the element keeps its reference).
+    w.byte(OP_LOCAL_GET).u32(PTR);
+    emitUnboxedElementLoad(w, BASE, m);
     if (m.handle) {
-      w.byte(OP_LOCAL_TEE).u32(5);
-      w.byte(OP_LOCAL_GET).u32(5);
+      w.byte(OP_LOCAL_TEE).u32(SCRATCH);
+      w.byte(OP_LOCAL_GET).u32(SCRATCH);
       w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    }
+    if (m.guarded === true) {
+      const scratch = m.wasm === "i64" ? SCRATCH64 : SCRATCH;
+      w.byte(OP_LOCAL_TEE).u32(scratch);
+      w.byte(OP_I32_CONST).s32(MASK);
+      w.byte(OP_LOCAL_GET).u32(BASE);
+      emitSlotLoad(w, unboxedElementSlot(tagM!), tagM!.offset);
+      w.byte(OP_I32_SHR_U);
+      w.byte(OP_I32_CONST).s32(1);
+      w.byte(OP_I32_AND);
+      w.byte(OP_IF).byte(BLOCK_VOID);
+      w.byte(OP_LOCAL_GET).u32(scratch);
+      if (m.wasm === "i64") w.byte(OP_I32_WRAP_I64);
+      w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+      w.byte(OP_END);
+      w.byte(OP_LOCAL_GET).u32(scratch);
     }
     emitSlotStore(w, unboxedBoxedSlot(m), m.boxedOffset);
   }
-  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_LOCAL_GET).u32(PTR);
   w.byte(OP_END);
   return w.bytes;
 }
 
-/** Emit `rho_array_sets<sig>(a: i32, idx: i32, ptr: i32)`: release the old element's handle words, decompose the new struct member-wise (handles dup), release the struct. The receiver rides borrowed. */
+/** Emit `rho_array_sets<sig>(a: i32, idx: i32, ptr: i32[, mask])`: release the old element's handle words (GUARDED words under the OLD element tag's guard — the release pass runs before any store), decompose the new struct member-wise (handles dup; GUARDED words dup under the incoming struct's own embedded tag word), release the struct. The receiver rides borrowed. */
 function emitUnboxedArraySetBody(layout: UnboxedStructLayout, checked: boolean): Uint8Array {
   // params: 0 = a, 1 = idx, 2 = ptr; locals: 3 = base, 4 = dup scratch
+  // (5 = wide dup scratch when a guarded member is wide). The GUARDED mask
+  // rides the name's `_m<num>` segment — a constant here.
+  const hasGuarded = layout.nestedGuards !== undefined && layout.nestedGuards.length > 0;
+  const MASK = hasGuarded ? layout.nestedGuards![0]!.mask : -1;
+  const wideGuarded = hasGuarded && layout.members.some((m) => m.guarded === true && m.wasm === "i64");
+  const BASE = 3;
+  const SCRATCH = 4;
+  const SCRATCH64 = 5;
+  const g0 = hasGuarded ? layout.nestedGuards![0]! : undefined;
+  const tagM = g0 !== undefined ? layout.members[g0.tagMember]! : undefined;
   const w = new ByteWriter();
-  w.raw(encodeLocals([ValType.I32, ValType.I32]));
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ...(wideGuarded ? [ValType.I64] : [])]));
   if (checked) {
     emitBoundsCheck(w, 1, 0, "staged");
   }
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20);
-  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(BASE);
   // The overwritten element's handle words release first (the field-level
   // overwrite law — the same story a boxed struct-field overwrite keeps).
+  // A GUARDED word releases under the element tag STILL IN MEMORY (this
+  // pass runs before any store, so the old element's variant decides).
   for (const h of layout.handleMembers) {
     const m = layout.members[h]!;
-    w.byte(OP_LOCAL_GET).u32(3);
+    w.byte(OP_LOCAL_GET).u32(BASE);
     emitSlotLoad(w, unboxedElementSlot(m), m.offset);
     w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  for (const m of layout.members) {
+    if (m.guarded === true) {
+      w.byte(OP_I32_CONST).s32(MASK);
+      w.byte(OP_LOCAL_GET).u32(BASE);
+      emitSlotLoad(w, unboxedElementSlot(tagM!), tagM!.offset);
+      w.byte(OP_I32_SHR_U);
+      w.byte(OP_I32_CONST).s32(1);
+      w.byte(OP_I32_AND);
+      w.byte(OP_IF).byte(BLOCK_VOID);
+      w.byte(OP_LOCAL_GET).u32(BASE);
+      emitSlotLoad(w, unboxedElementSlot(m), m.offset);
+      if (m.wasm === "i64") w.byte(OP_I32_WRAP_I64);
+      w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+      w.byte(OP_END);
+    }
   }
   for (const m of layout.members) {
     // address first, value on top (the store's operand order). rho_dup is
     // VOID and must read the FIELD WORD itself (the pointee's count is the
     // one that grows): the loaded word tees into the scratch local, the dup
-    // reads it there, and the stack's own copy feeds the store.
-    w.byte(OP_LOCAL_GET).u32(3);
+    // reads it there, and the stack's own copy feeds the store. A GUARDED
+    // word dups under the incoming struct's own embedded tag word (read off
+    // param 2 — the variant the NEW value carries).
+    w.byte(OP_LOCAL_GET).u32(BASE);
     emitUnboxedBoxedLoad(w, 2, m);
     if (m.handle) {
-      w.byte(OP_LOCAL_TEE).u32(4);
-      w.byte(OP_LOCAL_GET).u32(4);
+      w.byte(OP_LOCAL_TEE).u32(SCRATCH);
+      w.byte(OP_LOCAL_GET).u32(SCRATCH);
       w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    }
+    if (m.guarded === true) {
+      const g = layout.nestedGuards!.find((ng) => ng.handleMember === layout.members.indexOf(m))!;
+      const newTagM = layout.members[g.tagMember]!;
+      const scratch = m.wasm === "i64" ? SCRATCH64 : SCRATCH;
+      w.byte(OP_LOCAL_TEE).u32(scratch);
+      w.byte(OP_I32_CONST).s32(MASK);
+      w.byte(OP_LOCAL_GET).u32(2);
+      emitSlotLoad(w, unboxedBoxedSlot(newTagM), newTagM.boxedOffset);
+      w.byte(OP_I32_SHR_U);
+      w.byte(OP_I32_CONST).s32(1);
+      w.byte(OP_I32_AND);
+      w.byte(OP_IF).byte(BLOCK_VOID);
+      w.byte(OP_LOCAL_GET).u32(scratch);
+      if (m.wasm === "i64") w.byte(OP_I32_WRAP_I64);
+      w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+      w.byte(OP_END);
+      w.byte(OP_LOCAL_GET).u32(scratch);
     }
     emitSlotStore(w, unboxedElementSlot(m), m.offset);
   }
@@ -910,6 +1134,7 @@ export function buildUnboxedArrayHelper(name: string): {
   const layout = parsed.layout;
   const boxedSize = parsed.boxedSize;
   const hasHandles = layout.handleMembers.length > 0;
+  const hasGuarded = layout.nestedGuards !== undefined && layout.nestedGuards.length > 0;
   switch (parsed.kind) {
     case "push":
       return {
@@ -930,6 +1155,8 @@ export function buildUnboxedArrayHelper(name: string): {
     case "get":
       return {
         name,
+        // The GUARDED family reads its variant mask from the name's
+        // `_m<num>` segment — the signature is the plain family's.
         params: [GROUP_I32, GROUP_I32, GROUP_I32],
         results: [GROUP_I32],
         calls: hasHandles ? ["rho_alloc", "rho_dup"] : ["rho_alloc"],

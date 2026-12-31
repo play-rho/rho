@@ -85,7 +85,9 @@ fn main() -> i32 {
     // nothing reaches zero. The `Some(...)` values ride the nullable-pointer
     // repr (Option[Node] takes the niche — 0 is None, the payload pointer is
     // Some), so no wrapper object is ever allocated and the cycle strands
-    // exactly the two pointees.
+    // exactly the two pointees. The guarded inline enum lever never reaches
+    // here: its machinery knob refuses Option/Result instances outright, so
+    // the Option def keeps master's niche repr and the niche law stands.
     assert.equal(live, 2);
     assert.equal(used, 2, "the table's live entries count what the leak counter counts");
     const ids = typeIds((await compile(LEAK, { build: { allocLog: true } })).ir);

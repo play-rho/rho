@@ -19,7 +19,7 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
-import { EnumDef, StructType, fieldAtOffset, typeName } from "./types.js";
+import { EnumDef, EnumType, StructType, fieldAtOffset, inlineEnumGuardSlots, isGuardedInlineEnum, typeName } from "./types.js";
 import { Span } from "./span.js";
 import { walkInstrs } from "./irwalk.js";
 
@@ -541,8 +541,15 @@ function instrMentions(instr: IrInstr, local: number): boolean {
       return instr.local === local || instr.src === local;
     case "dupReg":
       return instr.reg === local;
+    case "dupGuarded":
+      return instr.src !== undefined
+        ? instr.reg === local || instr.src === local
+        : instr.reg === local;
     case "drop":
+    case "dropGuarded":
     case "dropField":
+      return instr.local === local;
+    case "dropFieldGuarded":
       return instr.local === local;
     case "call": {
       if (instr.dst !== undefined && instr.dst === local) return true;
@@ -726,8 +733,13 @@ function instrLocalMentions(instr: IrInstr): number[] {
       return [instr.local, instr.src];
     case "dupReg":
       return [instr.reg];
+    case "dupGuarded":
+      return instr.src !== undefined ? [instr.reg, instr.src] : [instr.reg];
     case "drop":
+    case "dropGuarded":
     case "dropField":
+      return [instr.local];
+    case "dropFieldGuarded":
       return [instr.local];
     case "call":
       return instr.dst !== undefined ? [instr.dst, ...instr.args] : [...instr.args];
@@ -891,7 +903,7 @@ class RcInserter {
   private isDeadTempContainer(local: number, state: Map<number, SlotState>): boolean {
     return (
       this.fn.locals[local]?.isTemp === true &&
-      this.isHeapSlot(local) &&
+      this.isManagedSlot(local) &&
       state.get(local) === "owned" &&
       (this.remainingMentions.get(local) ?? 0) === 0
     );
@@ -899,12 +911,51 @@ class RcInserter {
 
   /** Drop a dead container now and mark the slot consumed for this frame. */
   private dropDeadContainer(local: number, out: IrInstr[], state: Map<number, SlotState>): void {
-    out.push({ k: "drop", local });
+    out.push(this.slotDrop(local));
     state.set(local, "consumed");
   }
 
   private isHeapSlot(index: number): boolean {
     return this.fn.locals[index]?.heap === true;
+  }
+
+  /**
+   * Whether the group-typed slot at `index` carries a GUARDED inline enum's
+   * layout (a tag word plus payload words with one heap-handle payload slot
+   * — `inlineEnumGuardSlots`). Its lifecycle words ride the guarded op forms
+   * (dupGuarded/dropGuarded), never the plain heap forms.
+   */
+  private isGuardedGroupSlot(index: number): boolean {
+    const local = this.fn.locals[index];
+    return local !== undefined && isGuardedInlineEnum(local.type);
+  }
+
+  /**
+   * Whether the slot participates in the RC state machine at all: the plain
+   * heap slots (one owned reference, the drop/dup forms) AND the guarded
+   * group slots (the same state machine over the guarded word, the guarded
+   * op forms). Every slot-law site reads this instead of `isHeapSlot` so a
+   * guarded slot joins the machine with its own op spellings.
+   */
+  private isManagedSlot(index: number): boolean {
+    return this.isHeapSlot(index) || this.isGuardedGroupSlot(index);
+  }
+
+  /** The drop op the slot's law speaks: guarded groups release under the tag guard. */
+  private slotDrop(index: number): IrInstr {
+    return this.isGuardedGroupSlot(index) ? { k: "dropGuarded", local: index } : { k: "drop", local: index };
+  }
+
+  /**
+   * The copy law's bump: after a member-wise copy lands a guarded group in
+   * slot `dst`, the whole-group bump adds the handle count under `dst`'s own
+   * tag word (the copy carried tag and payload together). Plain scalar heap
+   * words keep the `dup` pair.
+   */
+  private slotDup(dst: number, src: number): IrInstr {
+    const local = this.fn.locals[dst];
+    if (local !== undefined && isGuardedInlineEnum(local.type)) return { k: "dupGuarded", reg: dst };
+    return { k: "dup", dst, src };
   }
 
   private structDefOfSlot(index: number) {
@@ -918,10 +969,10 @@ class RcInserter {
    * slot may already hold an owned reference.
    */
   private initSlot(index: number, out: IrInstr[], state: Map<number, SlotState>, newState: SlotState): void {
-    if (!this.isHeapSlot(index)) return;
+    if (!this.isManagedSlot(index)) return;
     const prev = state.get(index) ?? "uninit";
     if (prev === "owned" || prev === "maybe") {
-      out.push({ k: "drop", local: index });
+      out.push(this.slotDrop(index));
     }
     if (!this.homeHas(index)) {
       this.setHome(index);
@@ -931,7 +982,7 @@ class RcInserter {
 
   /** Record ownership transfer out of a slot (consumption). */
   private consumeSlot(index: number, state: Map<number, SlotState>): void {
-    if (!this.isHeapSlot(index)) return;
+    if (!this.isManagedSlot(index)) return;
     state.set(index, "consumed");
   }
 
@@ -977,7 +1028,17 @@ class RcInserter {
   }
 
   private setHome(index: number): void {
-    const frame = this.frames[this.frames.length - 1]!;
+    // A GUARDED group slot homes at the FUNCTION frame: its handle word
+    // legitimately crosses the arm frames that fill it (a match's answer
+    // row is filled inside an arm and read at the merge — the group rows
+    // the guarded lowering spells are non-heap temps the lowering never
+    // pre-declares, unlike their heap twins). A per-frame home would
+    // release the row at the fill arm's end — a consumed row the merge
+    // then reads. The fn frame's own end drop (and dropAllFrames at a
+    // return) is the release point; a loop iteration's re-store releases
+    // the previous iteration's word through the overwrite drop.
+    const frame = this.isGuardedGroupSlot(index) ? this.frames[0]! : this.frames[this.frames.length - 1]!;
+    if (frame.slots.includes(index)) return;
     frame.slots.push(index);
     if (frame.slots.length === 1) this.framesWithSlots.push(frame);
   }
@@ -1011,7 +1072,7 @@ class RcInserter {
       const slot = frame.slots[i]!;
       const s = state.get(slot) ?? "uninit";
       if (s === "owned" || s === "maybe") {
-        drops.push({ k: "drop", local: slot });
+        drops.push(this.slotDrop(slot));
         state.set(slot, "consumed");
       }
     }
@@ -1034,7 +1095,7 @@ class RcInserter {
         const slot = frame.slots[i]!;
         const s = state.get(slot) ?? "uninit";
         if (s === "owned" || s === "maybe") {
-          out.push({ k: "drop", local: slot });
+          out.push(this.slotDrop(slot));
           state.set(slot, "consumed");
         }
       }
@@ -1087,7 +1148,7 @@ class RcInserter {
         const slot = frame.slots[i]!;
         const s = state.get(slot) ?? "uninit";
         if (s === "owned" || s === "maybe") {
-          out.push({ k: "drop", local: slot });
+          out.push(this.slotDrop(slot));
           state.set(slot, "consumed");
         }
       }
@@ -1522,7 +1583,7 @@ class RcInserter {
     // frame-end drop skips it and the object's one drop stays exactly where
     // it was, at the caller's scope end.
     for (const param of this.fn.params) {
-      if (this.isHeapSlot(param.index)) {
+      if (this.isManagedSlot(param.index)) {
         state.set(param.index, param.borrowedRecv === true ? "borrowed" : "owned");
         this.setHome(param.index);
       }
@@ -1549,7 +1610,7 @@ class RcInserter {
       this.resetFrames();
       const padState = new Map<number, SlotState>();
       for (const local of this.fn.locals) {
-        if (local.heap === true) padState.set(local.index, "maybe");
+        if (local.heap === true || this.isGuardedGroupSlot(local.index)) padState.set(local.index, "maybe");
       }
       const padResult = this.walk(this.fn.padDefers, padState);
       const padOut = [...padResult.instrs];
@@ -1649,7 +1710,11 @@ class RcInserter {
           // bookkeeping follows the scalar slots' law — consumeSlot and
           // initSlot are no-ops here. Nothing is allocated, nothing to dup,
           // nothing to drop: the zero-heap performance law means the RC
-          // pass has nothing to balance for an inline enum.
+          // pass has nothing to balance for an inline enum. A GUARDED
+          // payload (a guarded group spliced member-wise) is the one
+          // exception: its handle word is COPIED into the assembled group,
+          // so the source keeps ownership and the assembled group's own
+          // whole-group bump (after the init) adds the count.
           for (const payload of instr.payloads) {
             this.consumeSlot(payload.src, state);
           }
@@ -1803,6 +1868,17 @@ class RcInserter {
             out.push({ k: "dupReg", reg: instr.dst });
           } else {
             out.push(instr);
+            // The destination is a GUARDED group: the load copied an
+            // embedded group's words member-wise out of a boxed enum's slot
+            // (a group-typed payload whose slot is non-heap), so the copy
+            // takes its own count — the whole-group bump under dst's own
+            // tag. The container keeps ownership of its own embedded word
+            // (its disposal releases it); without the bump the copy's
+            // release would consume the container's reference out from
+            // under any other holder of the box.
+            if (this.isGuardedGroupSlot(instr.dst)) {
+              out.push({ k: "dupGuarded", reg: instr.dst });
+            }
           }
           if (this.isDeadTempContainer(instr.local, state)) {
             this.dropDeadContainer(instr.local, out, state);
@@ -1820,12 +1896,22 @@ class RcInserter {
           // it as alive-at-exit by design, a scalar destination stays
           // untracked as ever.
           if (instr.borrow === true) {
-            if (this.isHeapSlot(instr.src)) {
+            if (this.isHeapSlot(instr.src) || this.isGuardedGroupSlot(instr.src)) {
               state.set(instr.dst, "borrowed");
             } else {
               this.initSlot(instr.dst, out, state, "owned");
             }
             out.push(instr);
+            break;
+          }
+          if (this.isGuardedGroupSlot(instr.src)) {
+            // A guarded group read is a member-wise COPY whose handle word
+            // needs the count: the copy fills dst's slots (tag included),
+            // then the whole-group bump adds the reference under dst's own
+            // tag. The source keeps ownership — a read never consumes.
+            this.initSlot(instr.dst, out, state, "owned");
+            out.push(instr);
+            out.push({ k: "dupGuarded", reg: instr.dst });
             break;
           }
           if (this.isHeapSlot(instr.src)) {
@@ -1884,7 +1970,8 @@ class RcInserter {
         }
 
         case "dupReg":
-        case "drop": {
+        case "drop":
+        case "dropGuarded": {
           out.push(instr);
           // An explicit lowerer drop releases the slot's reference here:
           // mark it consumed so the frame-end walks emit no second
@@ -1892,8 +1979,10 @@ class RcInserter {
           // stranded the sandwich's pair elision, whose window closes at
           // the FIRST drop and left the later one naming a deleted dup.
           // A dupReg is its own in-place bump (released with the source
-          // slot) and keeps its bookkeeping untouched.
-          if (instr.k === "drop") {
+          // slot) and keeps its bookkeeping untouched. A dropGuarded is
+          // the drop law's guarded spelling (the release bookkeeping is
+          // identical; the emitter guards it on the slot's tag).
+          if (instr.k === "drop" || instr.k === "dropGuarded") {
             const dropped = state.get(instr.local) ?? "uninit";
             if (dropped === "owned" || dropped === "maybe") {
               state.set(instr.local, "consumed");
@@ -1922,6 +2011,21 @@ class RcInserter {
           // scalar slots' law and stays a no-op. Nothing is allocated,
           // nothing to dup, nothing to drop: the zero-heap performance law
           // means the RC pass has nothing to balance for a value struct.
+          if (instr.k === "groupGet" && this.isGuardedGroupSlot(instr.src)) {
+            // The guarded member read: the freshly loaded word owns a NEW
+            // reference — the member-form bump adds it under the source's
+            // tag — and the source slot keeps its own (a member read never
+            // consumes the group). A read into a group destination's member
+            // span lands on that group's guarded word: the whole-group bump
+            // (the layouts match by the assignment law).
+            out.push(instr);
+            if (instr.dstMember === undefined) {
+              out.push({ k: "dupGuarded", reg: instr.dst, src: instr.src, member: instr.member });
+            } else {
+              out.push({ k: "dupGuarded", reg: instr.dst });
+            }
+            break;
+          }
           if (instr.k === "groupInit") {
             for (const field of instr.fields) this.consumeSlot(field.src, state);
           } else {
@@ -1934,6 +2038,30 @@ class RcInserter {
 
         case "storeLocal": {
           // Drop the old value of the destination before overwriting.
+          if (this.isGuardedGroupSlot(instr.dst) || (instr.src !== undefined && this.isGuardedGroupSlot(instr.src))) {
+            // A guarded group's assignment is the COPY law, always: the
+            // destination's own word bumps under its tag (the count the
+            // copy holds) and the source keeps ownership — its frame-end
+            // release fires as usual. The destination's previous word
+            // releases BEFORE the store overwrites it. The move/copy
+            // distinction cannot serve here: the later passes CLONE
+            // guarded-arm subtrees (the async resolver's regions), and a
+            // shared instruction object walked at two sites would carry one
+            // move-or-copy mark for two different dataflow facts — a count
+            // skew the copy law cannot produce (every +1 rides its own -1).
+            const prevG = state.get(instr.dst) ?? "uninit";
+            if (prevG === "owned" || prevG === "maybe") {
+              out.push(this.slotDrop(instr.dst));
+            }
+            if (!this.homeHas(instr.dst)) {
+              this.setHome(instr.dst);
+            }
+            instr.guardedCopy = true;
+            out.push(instr);
+            out.push({ k: "dupGuarded", reg: instr.dst });
+            state.set(instr.dst, "owned");
+            break;
+          }
           this.consumeSlot(instr.src, state);
           if (this.isHeapSlot(instr.dst)) {
             // The overwrite law across the legalizer's carrier rows: a
@@ -1952,7 +2080,7 @@ class RcInserter {
             const killCarrier = (row: number): void => {
               const cs = state.get(row) ?? "uninit";
               if (cs === "owned" || cs === "maybe") {
-                out.push({ k: "drop", local: row });
+                out.push(this.slotDrop(row));
                 out.push({ k: "declareLocal", local: row });
                 state.set(row, "uninit");
               }
@@ -1988,13 +2116,42 @@ class RcInserter {
           // proved that chain frozen across the loop before it bound.
           const initState =
             instr.init !== undefined ? (state.get(instr.init) ?? "uninit") : undefined;
+          const guardedInit =
+            instr.init !== undefined &&
+            (this.isGuardedGroupSlot(instr.local) || this.isGuardedGroupSlot(instr.init));
+          if (guardedInit) {
+            // The guarded assignment law, declare form: the init COPIES
+            // (the row's word bumps under its tag; the init keeps ownership
+            // — the same always-copy law storeLocal's branch spells, for
+            // the same cloned-subtree reason). The row's previous word (a
+            // redeclared loop row) releases BEFORE the init overwrites it,
+            // and a borrowed init stays the view law's word.
+            const prev = state.get(instr.local) ?? "uninit";
+            if (prev === "owned" || prev === "maybe") {
+              out.push(this.slotDrop(instr.local));
+              state.set(instr.local, "consumed");
+            }
+            if (!this.homeHas(instr.local)) {
+              this.setHome(instr.local);
+            }
+            instr.guardedCopy = initState !== "borrowed";
+            out.push(instr);
+            if (instr.init !== undefined && initState !== "borrowed") {
+              out.push({ k: "dupGuarded", reg: instr.local });
+            }
+            state.set(
+              instr.local,
+              instr.init !== undefined ? (initState === "borrowed" ? "borrowed" : "owned") : "uninit",
+            );
+            break;
+          }
           if (instr.init !== undefined) {
             this.consumeSlot(instr.init, state);
           }
-          if (this.isHeapSlot(instr.local)) {
+          if (this.isHeapSlot(instr.local) || this.isGuardedGroupSlot(instr.local)) {
             const prev = state.get(instr.local) ?? "uninit";
             if (prev === "owned" || prev === "maybe") {
-              out.push({ k: "drop", local: instr.local });
+              out.push(this.slotDrop(instr.local));
               state.set(instr.local, "consumed");
             }
             if (!this.homeHas(instr.local)) {
@@ -2029,6 +2186,13 @@ class RcInserter {
             } else {
               out.push({ k: "dropField", local: instr.local, offset: instr.offset });
             }
+          }
+          // Overwriting a field whose type is a GUARDED inline enum releases
+          // the old embedded handle words under the field's own tag first —
+          // the dropField law's guarded twin (the embedded words are
+          // non-heap slots the heap law never walks).
+          if (field !== undefined && field.type.kind === "enum" && field.type.def.inline === true && isGuardedInlineEnum(field.type)) {
+            out.push({ k: "dropFieldGuarded", local: instr.local, offset: instr.offset });
           }
           out.push(instr);
           // A container temp is dead after its last mention (unique index,
@@ -2440,6 +2604,17 @@ export class RcVerifier {
     return this.fn.locals[index]?.heap === true;
   }
 
+  /** The guarded group slot predicate (the inserter's twin). */
+  private isGuardedGroupSlot(index: number): boolean {
+    const local = this.fn.locals[index];
+    return local !== undefined && isGuardedInlineEnum(local.type);
+  }
+
+  /** Managed slots: the plain heap slots AND the guarded group slots. */
+  private isManagedSlot(index: number): boolean {
+    return this.isHeapSlot(index) || this.isGuardedGroupSlot(index);
+  }
+
   private structDefOfSlot(index: number) {
     const local = this.fn.locals[index];
     if (local === undefined || local.type.kind !== "struct") return undefined;
@@ -2447,8 +2622,22 @@ export class RcVerifier {
   }
 
   private slotName(index: number): string {
-    return this.fn.locals[index]?.name ?? `local${index}`;
+    // Duplicated names (the inliner's per-site arg rows share the
+    // `oir$arg<k>` spelling) disambiguate with the slot index — a
+    // diagnostic that names two different slots identically cannot be
+    // acted on. Unique names keep their bare spelling (every message pin).
+    const name = this.fn.locals[index]?.name ?? `local${index}`;
+    if (this.dupNames === undefined) {
+      const seen = new Map<string, number>();
+      for (const l of this.fn.locals) {
+        if (l?.name !== undefined) seen.set(l.name, (seen.get(l.name) ?? 0) + 1);
+      }
+      this.dupNames = new Set([...seen.entries()].filter(([, n]) => n > 1).map(([nm]) => nm));
+    }
+    return this.dupNames.has(name) ? `${name}#${index}` : name;
   }
+
+  private dupNames: Set<string> | undefined = undefined;
 
   private error(message: string): void {
     const diag: RcVerifyDiagnostic =
@@ -2479,7 +2668,7 @@ export class RcVerifier {
   }
 
   private writeSlot(index: number): void {
-    if (!this.isHeapSlot(index)) return;
+    if (!this.isManagedSlot(index)) return;
     const s = this.state.get(index) ?? "uninit";
     if (s === "owned") {
       this.error(
@@ -2490,7 +2679,7 @@ export class RcVerifier {
   }
 
   private consumeSlot(index: number): void {
-    if (!this.isHeapSlot(index)) return;
+    if (!this.isManagedSlot(index)) return;
     this.requireOwned(index, "consumed");
     this.state.set(index, "consumed");
   }
@@ -2671,11 +2860,33 @@ export class RcVerifier {
             // receiver or a slice view's owner word): the destination is a
             // non-owning view of the source; a heap destination records
             // "borrowed" so no drop is expected of it.
-            if (this.isHeapSlot(instr.src)) this.state.set(instr.dst, "borrowed");
+            if (this.isHeapSlot(instr.src) || this.isGuardedGroupSlot(instr.src)) {
+              this.state.set(instr.dst, "borrowed");
+            }
+            break;
+          }
+          if (this.isGuardedGroupSlot(instr.src)) {
+            // The guarded copy law's mirror: the copy landed dst (owned),
+            // and the whole-group bump that follows holds the count.
+            this.writeSlot(instr.dst);
             break;
           }
           if (this.isHeapSlot(instr.src)) {
             this.error(`heap loadLocal survived rc-insert (should be dup)`);
+          }
+          break;
+        }
+
+        case "dupGuarded": {
+          if (instr.src !== undefined && instr.member !== undefined) {
+            // The member form: the source group stays owned (a member read
+            // borrows it), and the freshly loaded word owns the new count.
+            this.requireOwned(instr.src, "member-read");
+            this.writeSlot(instr.reg);
+          } else {
+            // The whole-group form: a count-only bump on the group slot's
+            // shared word — the slot must be owned, nothing transfers.
+            this.requireOwned(instr.reg, "duplicated");
           }
           break;
         }
@@ -2695,6 +2906,28 @@ export class RcVerifier {
         }
 
         case "storeLocal": {
+          if (this.isGuardedGroupSlot(instr.dst) || (instr.src !== undefined && this.isGuardedGroupSlot(instr.src))) {
+            // The guarded assignment law's mirror, gated on the same
+            // last-use fact the inserter read: a whole-group bump naming
+            // the destination rides IMMEDIATELY after a COPY (the source
+            // keeps ownership), its absence marks a MOVE (the source is
+            // consumed here). The destination's previous word released
+            // before the store (its dropGuarded already walked).
+            const isCopy = instr.guardedCopy === true;
+            if (!isCopy) {
+              this.consumeSlot(instr.src);
+            } else {
+              this.requireOwned(instr.src, "copied");
+            }
+            const g = this.state.get(instr.dst) ?? "uninit";
+            if (g === "owned") {
+              this.error(
+                `slot '${this.slotName(instr.dst)}' is overwritten while still owned (missing drop)`,
+              );
+            }
+            this.state.set(instr.dst, "owned");
+            break;
+          }
           this.consumeSlot(instr.src);
           if (this.isHeapSlot(instr.dst)) {
             const s = this.state.get(instr.dst) ?? "uninit";
@@ -2715,10 +2948,38 @@ export class RcVerifier {
           // expected, the same accounting a borrowed parameter rides.
           const initState =
             instr.init !== undefined ? (this.state.get(instr.init) ?? "uninit") : undefined;
+          if (
+            instr.init !== undefined &&
+            (this.isGuardedGroupSlot(instr.local) || this.isGuardedGroupSlot(instr.init))
+          ) {
+            // The guarded assignment law's declare mirror, gated the same
+            // way: a whole-group bump naming the row rides immediately
+            // after a COPY (the init keeps ownership); its absence marks a
+            // MOVE (the init is consumed here). A borrowed init stays the
+            // view law's word.
+            const dIsCopy = instr.guardedCopy === true;
+            if (!dIsCopy) {
+              this.consumeSlot(instr.init);
+            } else {
+              this.requireOwned(instr.init, "copied");
+            }
+            if (initState === "borrowed") {
+              this.state.set(instr.local, "borrowed");
+            } else {
+              const prev = this.state.get(instr.local) ?? "uninit";
+              if (prev === "owned") {
+                this.error(
+                  `slot '${this.slotName(instr.local)}' re-declared while still owned (missing drop)`,
+                );
+              }
+              this.state.set(instr.local, "owned");
+            }
+            break;
+          }
           if (instr.init !== undefined) {
             this.consumeSlot(instr.init);
           }
-          if (this.isHeapSlot(instr.local)) {
+          if (this.isHeapSlot(instr.local) || this.isGuardedGroupSlot(instr.local)) {
             if (instr.init !== undefined) {
               this.state.set(instr.local, initState === "borrowed" ? "borrowed" : "owned");
             } else {
@@ -2743,10 +3004,15 @@ export class RcVerifier {
           const fs = this.fieldState.get(this.fieldKey(instr.local, instr.offset));
           // Only a HEAP field holds a reference that must be released before
           // an overwrite (scalar fields are freely assignable; this is what
-          // lets a mutable-capture cell take repeated stores in place).
+          // lets a mutable-capture cell take repeated stores in place). A
+          // GUARDED-embedded field holds the same kind of reference in its
+          // embedded handle words — the dropFieldGuarded law tracks it the
+          // same way.
           const def = this.structDefOfSlot(instr.local);
           const field = def === undefined ? undefined : fieldAtOffset(def, instr.offset);
-          if (fs === "owned" && field?.heap) {
+          const guardedEmbedded =
+            field !== undefined && field.type.kind === "enum" && field.type.def.inline === true && isGuardedInlineEnum(field.type);
+          if (fs === "owned" && (field?.heap || guardedEmbedded)) {
             this.error(`field overwritten without dropField in '${this.slotName(instr.local)}'`);
           }
           // A base with no struct def (an enum's borrowed receiver receiving a
@@ -2755,12 +3021,13 @@ export class RcVerifier {
           // offsets stay untracked so a second cycle at the same offset is
           // judged on its own drops, never on a stale key.
           if (def !== undefined) {
-            this.fieldState.set(this.fieldKey(instr.local, instr.offset), field?.heap ? "owned" : "consumed");
+            this.fieldState.set(this.fieldKey(instr.local, instr.offset), field?.heap || guardedEmbedded ? "owned" : "consumed");
           }
           break;
         }
 
-        case "dropField": {
+        case "dropField":
+        case "dropFieldGuarded": {
           if (this.structDefOfSlot(instr.local) === undefined) break;
           const fs = this.fieldState.get(this.fieldKey(instr.local, instr.offset));
           if (fs === "consumed") {
@@ -2770,7 +3037,8 @@ export class RcVerifier {
           break;
         }
 
-        case "drop": {
+        case "drop":
+        case "dropGuarded": {
           const s = this.state.get(instr.local) ?? "uninit";
           if (s === "uninit") {
             this.error(`drop of never-initialized slot '${this.slotName(instr.local)}'`);
@@ -2981,7 +3249,15 @@ export class RcVerifier {
           // The value-struct group shapes: every operand is a non-heap
           // scalar or a group (the eligibility law), so the bookkeeping is
           // the scalar no-op — nothing owned, nothing to balance. A group
-          // destination slot is written like any scalar slot.
+          // destination slot is written like any scalar slot. The GUARDED
+          // reads mirror the inserter: a guarded member read borrows its
+          // source and lands the fresh word owned; a guarded group init
+          // copies its guarded fields (required owned, never consumed).
+          if (instr.k === "groupGet" && this.isGuardedGroupSlot(instr.src)) {
+            this.requireOwned(instr.src, "member-read");
+            this.writeSlot(instr.dst);
+            break;
+          }
           if (instr.k === "groupInit") {
             for (const field of instr.fields) this.consumeSlot(field.src);
           } else {
@@ -3259,7 +3535,7 @@ export class RcVerifier {
       for (const [slot, st] of this.seedState) this.state.set(slot, st);
     }
     for (const param of this.fn.params) {
-      if (this.isHeapSlot(param.index)) {
+      if (this.isManagedSlot(param.index)) {
         // A mut method's borrowed receiver enters as it will leave: the
         // borrowed state is balanced alive at exit (the caller owns the
         // object), the same law the inserter's frame-end drop applies.

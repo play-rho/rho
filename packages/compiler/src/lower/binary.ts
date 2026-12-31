@@ -37,6 +37,7 @@ import {
   I32_TYPE,
   I64_TYPE,
   arrayElemSuffix,
+  guardedGroupElemMask,
   irOpForCompare,
   irOpForDivRem,
   irOpForRightShift,
@@ -862,7 +863,10 @@ return class extends Base {
       });
       return out;
     }
-    const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, `${hint}Heap`);
+    // The trailing word: the plain family's no-op heap flag, or a GUARDED
+    // group element's variant mask (the body reads it under the element
+    // tag's guard).
+    const heapFlag = this.emitConstI32(guardedGroupElemMask(elem) ?? (isHeap(elem) ? 1 : 0), `${hint}Heap`);
     // A group element rides the get family's `_b` twin: the view's owner
     // word is a kept reference, and the owned body's release freed the array
     // under the live view (the audit's phantom-release finding).
@@ -933,7 +937,9 @@ return class extends Base {
     this.emit({ k: "loadLocal", dst: recv.index, src: arr.index, wasm: "i32" });
     const idxArg = this.newTemp(I32_TYPE, `${hint}Idx`);
     this.emit({ k: "loadLocal", dst: idxArg.index, src: idx.index, wasm: "i32" });
-    const heapFlag = this.emitConstI32(isHeap(t) ? 1 : 0, `${hint}Heap`);
+    // The trailing word: the plain family's no-op heap flag, or a GUARDED
+    // group element's variant mask.
+    const heapFlag = this.emitConstI32(guardedGroupElemMask(t) ?? (isHeap(t) ? 1 : 0), `${hint}Heap`);
     const out = this.newTemp(t, hint);
     if (out.wasm === "none") {
       this.emit({
@@ -989,7 +995,10 @@ return class extends Base {
     this.emit({ k: "loadLocal", dst: recv.index, src: arr.index, wasm: "i32" });
     const idxArg = this.newTemp(I32_TYPE, `${hint}Idx`);
     this.emit({ k: "loadLocal", dst: idxArg.index, src: idx.index, wasm: "i32" });
-    const heapFlag = this.emitConstI32(isHeap(t) ? 1 : 0, `${hint}Heap`);
+    // The trailing word: the plain family's no-op heap flag, or a GUARDED
+    // group element's variant mask (the body releases the overwritten word
+    // under the old element tag's guard).
+    const heapFlag = this.emitConstI32(guardedGroupElemMask(t) ?? (isHeap(t) ? 1 : 0), `${hint}Heap`);
     const valArg = value ?? idxArg; // zero-width element: any i32 word fills the slot
     this.emit({
       k: "call",

@@ -245,6 +245,7 @@ export function mentionsLocal(instr: IrInstr, local: number): boolean {
     case "enumTag":
       return instr.local === local || instr.dst === local;
     case "dropField":
+    case "dropFieldGuarded":
       return instr.local === local;
     case "storeField":
       return instr.local === local || instr.src === local;
@@ -420,6 +421,7 @@ export function allMentionsAreBorrow(instr: IrInstr, local: number): boolean {
     case "loadPayload":
     case "enumTag":
     case "dropField":
+    case "dropFieldGuarded":
       return instr.local === local;
     case "storeField":
       // The base borrows; the stored value is a consumption and may not be
@@ -471,6 +473,7 @@ export function paramMentionsAreBorrow(instr: IrInstr, param: number): boolean {
     case "enumTag":
       return instr.local === param && instr.dst !== param;
     case "dropField":
+    case "dropFieldGuarded":
       return instr.local === param;
     case "storeField":
       return instr.local === param && instr.src !== param;
@@ -1036,7 +1039,8 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       for (const instr of list) {
         switch (instr.k) {
           case "storeField":
-          case "dropField": {
+          case "dropField":
+          case "dropFieldGuarded": {
             // A store (or destructive release) THROUGH the base: the
             // object the parameter names mutates.
             for (let pos = 0; pos < aliasSets.length; pos++) {
@@ -1586,6 +1590,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       // an alias the walk cannot name.
       if (s.raw.k === "call" || s.raw.k === "callIndirect") return true;
       if (s.raw.k === "storeField" || s.raw.k === "dropField") return true;
+      if (s.raw.k === "dropFieldGuarded") return true;
       if (s.raw.k === "groupSet") return true;
       return false;
     };
