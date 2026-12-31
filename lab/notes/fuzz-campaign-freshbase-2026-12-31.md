@@ -1,11 +1,11 @@
-# Fuzz campaign 2026-12-31 — the fresh-base sweep (lane fuzzcamp)
+# Fuzz campaign 2026-12-31 — the fresh-base sweep
 
 A fresh-seed campaign disjoint from every prior window: the default campaign
 had covered seeds 1–4000 (`lab/notes/fuzz-campaign-2026-12-31.md`), the
 release-gate dry run smoked 9100000000–9100000149, and a single replay seed
 rode 9000002103 (`lab/results/wide-literal-liftoff-ab.json`). This campaign
-rode **9120000000** upward — no overlap with any of those — on the
-`lane-fuzzcamp` worktree at `ffec3228a` (master's surface-record landing).
+rode **9120000000** upward — no overlap with any of those — on a fresh
+worktree at `ffec3228a` (master's surface-record landing).
 
 Every window ran through the memory-bounded runner with its own named
 budget:

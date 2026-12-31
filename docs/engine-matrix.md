@@ -28,8 +28,8 @@ error.
 Determinism law: a tier that can change results across engines is opt-in
 and gives up bit-identity by declaration. `relaxed-simd` is the standing
 example — its relaxed multiply-add and truncation instructions let the
-engine pick the instruction shape, so results are engine-defined; when its
-codegen lands, its docs will say exactly that path gives up bit-identity.
+engine pick the instruction shape, so results are engine-defined; its
+codegen, when it lands, gives up bit-identity by the same declaration.
 Two measured caveats, recorded by the tier probe
 (`lab/relaxsimd-probe.mjs`, record `lab/results/relaxsimd.json`, note
 `lab/notes/relaxsimd.md`): first, the proposal's spec change also
@@ -151,7 +151,7 @@ What this means per tier:
   time; indirect dispatches (fn values, trait objects) keep the plain bytes
   because a live reference's release sits between the call and the return,
   so the depth wall stands there.
-- **`relaxed-simd`** just closed its browser row: Safari 27.3 and Firefox 145
+- **`relaxed-simd`** has its browser row closed: Safari 27.3 and Firefox 145
   are the floors, and the pre-27.3 iOS installed base is why the
   `#[cfg(not(relaxed-simd))]` bit-identical arm is permanent. Wasmer and
   wasm3 refuse the tier outright, so a relaxed artifact never ships to a

@@ -765,8 +765,8 @@ the rank reported. The derived functions are `inv`, `det`, `rank`,
 healthy run, `Singular` on an exactly singular input),
 `matrixPower` (zero, negative — through the LU — and the binary
 square-and-multiply), and `isPositiveDefinite` (a Cholesky attempt,
-no factor built). The decompositions answer the eigenvalue-class
-doors: `svd` (the thin singular-value decomposition `A = U · Σ · Vᴴ`
+no factor built). The eigenvalue-class decompositions are
+`svd` (the thin singular-value decomposition `A = U · Σ · Vᴴ`
 by the one-sided Jacobi walk — the descending singular values at the
 row's own width, the `m × k` and `k × n` thin factors, the exactly
 zero column completed orthonormally) and `eigh` (the Hermitian
@@ -812,7 +812,7 @@ growth-free `c = 12`, `det` names the pivot product's `c = 2·g`, and
 the Jacobi decompositions (`svd`, `eigh`) name the cyclic walk's own
 rounding form — `||δA||_F ≤ 6·s·ε·||A||_F` with `s` the sweeps the
 walk spent, the recorded cap bounding `s` at 60 — and hold the
-reconstruction and the orthogonality laws within the stated multiples
+reconstruction and the orthogonality relations within the stated multiples
 of `ε`.
 The reference tests hold every solver's relative residual
 `||Ax − b|| / (||A||·||x|| + ||b||)` within `100 · ε · max(m, n)`
@@ -907,8 +907,8 @@ named future direction rather than an oversight: `einsum` and
 `tensordot` (spell `matmul` over reshaped views, or an explicit axis
 loop); sparse, banded and structured storage (the handle is dense
 row-major only); eigenvalues and eigenvectors of a general
-non-Hermitian matrix (the decompositions answer the Hermitian-class
-doors `svd` and `eigh`; the general eigenproblem is not provided);
+non-Hermitian matrix (the decompositions `svd` and `eigh` answer the
+Hermitian class; the general eigenproblem is not provided);
 masked arrays with a stored mask
 (the mask family composes explicit masks; no operation carries one
 implicitly); structured or object dtypes (a row is one `Cell` type;
