@@ -240,6 +240,7 @@
  "function:rho_weak_dup",
  "function:rho_weak_new",
  "function:rho_weak_upgrade",
+ "function:rho_weak_upgrade_niche",
  "global:g_heap_ptr",
  "global:g_live_objects",
  "global:g_stack",

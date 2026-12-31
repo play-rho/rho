@@ -101,10 +101,10 @@ fn main() -> i32 {
     3.5.copysign(-1.0).toBits(),
   );
   s.eq("copysign(3.5, +0) is +3.5 bit for bit", 4615063718147915776i64, 3.5.copysign(0.0).toBits());
-  // clampF64's infinity rows (the NaN rows ride the math_edge driver):
-  // the infinities clamp like any out-of-range value.
-  s.eq("clamp(inf, 0, 1) is the high bound", 1.0, math.clampF64(1.0 / 0.0, 0.0, 1.0));
-  s.eq("clamp(-inf, 0, 1) is the low bound", 0.0, math.clampF64(-1.0 / 0.0, 0.0, 1.0));
+  // clamp's infinity rows at the f64 instantiation (the NaN rows ride the
+  // math_edge driver): the infinities clamp like any out-of-range value.
+  s.eq("clamp(inf, 0, 1) is the high bound", 1.0, math.clamp(1.0 / 0.0, 0.0, 1.0));
+  s.eq("clamp(-inf, 0, 1) is the low bound", 0.0, math.clamp(-1.0 / 0.0, 0.0, 1.0));
 
   // ----------------------------- the complex rows' zero and NaN carries --
   let negOnePlus = complex.Complex128 { re: -1.0, im: 0.0 };

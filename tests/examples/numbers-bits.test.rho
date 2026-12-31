@@ -275,8 +275,8 @@ fn checkedLines() -> string {
     }
   }
   out += "\n13^${steps} = ${p} fits; one more multiply is None";
-  let wrapped = checked.wrappingMul(p, 13);
-  let clamped = checked.saturatingMul(p, 13);
+  let wrapped = p.wrappingMul(13);
+  let clamped = p.saturatingMul(13);
   out += "\nsame product, wrapping: ${wrapped}, saturating: ${clamped}";
   let divOk = checked.div(min, -1).isNone();
   let remOk = match checked.rem(min, -1) {
@@ -305,8 +305,8 @@ fn checkedWalk() -> i32 {
       },
     }
   }
-  let wrapped = checked.wrappingMul(p, 13);
-  let clamped = checked.saturatingMul(p, 13);
+  let wrapped = p.wrappingMul(13);
+  let clamped = p.saturatingMul(13);
   let divOk = checked.div(min, -1).isNone();
   let remOk = match checked.rem(min, -1) {
     Some(r) => r == 0,

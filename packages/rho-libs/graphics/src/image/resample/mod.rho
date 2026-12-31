@@ -616,7 +616,8 @@ pub fn resizeArea(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
     // [dy * sh, (dy + 1) * sh); source row sy covers [sy * dh,
     // (sy + 1) * dh) and weighs its overlap. The overlaps' sum over the
     // window is exactly sh, the axis law the denominator reads. The edge
-    // products live in i64 (math.minI64/maxI64), so the exactness never
+    // products live in i64 (math.min/math.max's one generic walk
+    // instantiated at i64), so the exactness never
     // leans on the sides staying small.
     let yTop = dy as i64 * sh as i64;
     let yEdge = (dy as i64 + 1) * sh;
@@ -639,12 +640,12 @@ pub fn resizeArea(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
       let mut acc2: i64 = 0;
       let mut sy = y0;
       while sy < y1 {
-        let oy = math.minI64((sy + 1) as i64 * dh as i64, yEdge) -
-          math.maxI64(sy as i64 * dh as i64, yTop);
+        let oy = math.min((sy + 1) as i64 * dh as i64, yEdge) -
+          math.max(sy as i64 * dh as i64, yTop);
         let mut sx = x0;
         while sx < x1 {
-          let ox = math.minI64((sx + 1) as i64 * dw as i64, xEdge) -
-            math.maxI64(sx as i64 * dw as i64, xLeft);
+          let ox = math.min((sx + 1) as i64 * dw as i64, xEdge) -
+            math.max(sx as i64 * dw as i64, xLeft);
           let wt = ox * oy;
           let at = (sy * sw + sx) * 3;
           acc0 += img.pixels[at] * wt;

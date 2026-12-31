@@ -104,7 +104,7 @@ export const STD_COPY: Copy = {
     "std.unit.bytesio":
       "little- and big-endian binary readers and writers over `Bytes`, written in rho.",
     "std.unit.checked":
-      'Option-returning and wrapping integer arithmetic for i32 and i64, the "explicit overflow forms" of the language plan.',
+      'Option-returning, wrapping and saturating integer arithmetic for i32 and i64, the "explicit overflow forms" of the language plan.',
     "std.unit.arrays":
       "array construction and combination helpers, written in rho.",
     "std.unit.atomic":
@@ -268,7 +268,7 @@ export const STD_COPY: Copy = {
     "std.unit.bytesio":
       "架在 `Bytes` 上的小端/大端二进制读取器与写入器，用 rho 写成。",
     "std.unit.checked":
-      "为 i32 与 i64 提供 Option 返回与回绕的整数算术——语言计划中的“显式溢出形式”。",
+      "为 i32 与 i64 提供 Option 返回、回绕与饱和的整数算术——语言计划中的“显式溢出形式”。",
     "std.unit.arrays": "数组构造与组合辅助函数，用 rho 写成。",
     "std.unit.atomic":
       "threads 层的协调面：共享内存区中原始字的类型化操作，每个操作就是一条 wasm 原子指令。",

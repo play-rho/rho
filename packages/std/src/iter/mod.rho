@@ -83,18 +83,24 @@
 /// `sort.reverse` — reversing is an ordering change, and this unit
 /// carries no second spelling of it.
 ///
-/// SUM AND THE EXTREMES, scoped honestly: the extremes are one generic
-/// pair — a `T: Cmp` bound holds for every numeric width and `char`
-/// (the operator traits' primitive half: the builtin `<`/`>` ARE the impl
-/// there), so `max`/`min` walk every ordered element type directly, and
-/// the former width-named twins (`maxI64`/`minI64`, `maxF64`/`minF64`)
-/// are retired. The SUMS keep their width names (`sum` (i32), `sumI64`,
-/// `sumF64`) for a different reason: a generic `sum[T: Add]` needs a zero
-/// of T to start the fold from, and a type parameter carries no default
-/// value — until that story lands, another numeric element type folds by
-/// hand: fold(xs, 0.0, fn(acc, v) => acc + v). An ordering-carrying
-/// extreme — the longest string, the record with the best key — is
-/// maxBy/minBy's job, with the same `less` predicate std/sort takes.
+/// SUM AND THE EXTREMES, scoped honestly: both families are one generic
+/// walk apiece, and the former width-named twins of both are retired. The
+/// extremes are a `T: Cmp` pair — the bound holds for every numeric width
+/// and `char` (the operator traits' primitive half: the builtin `<`/`>`
+/// ARE the impl there), so `max`/`min` walk every ordered element type
+/// directly (`maxI64`/`minI64`, `maxF64`/`minF64` are gone). The sums are
+/// the same story with two bounds: `sum[T: Zero + Add]` starts the fold
+/// from `T.zero()` and steps with the machine `+`, and the `Zero` impl
+/// set below is written from the operator table's `Add` row — every
+/// numeric width plus `string`, whose zero is `""` — so `sum` covers
+/// exactly where `Add` holds (`sumI64`/`sumF64` are gone; a user type
+/// with `Add` and `Zero` impls joins the same walk). String `+=` rebinds
+/// a fresh concatenation, so a string sum is quadratic in the total
+/// length — `join` stays the linear tool. A fold whose init is not the
+/// additive identity (a product, an accumulator of a different type) is
+/// still `fold`'s job; an ordering-carrying extreme — the longest string,
+/// the record with the best key — is maxBy/minBy's, with the same `less`
+/// predicate std/sort takes.
 ///
 /// # Example
 ///
@@ -235,33 +241,130 @@ pub fn fold[T, A](xs: Array[T], init: A, combine: (A, T) -> A) -> A {
   xs.fold(init, combine)
 }
 
-/// The elements' sum, i32 spelling. Empty in, 0 out. sumI64 and sumF64 are
-/// the wide and floating spellings; any other numeric element type folds by
-/// hand (the unit header shows the shape).
-pub fn sum(xs: Array[i32]) -> i32 {
-  let mut total = 0;
-  for v in xs {
-    total += v;
-  }
-  total
+/// The additive identity of the type: the value `zeroValue()` answers is
+/// the one the fold law needs — `total = T.zeroValue(); for v in xs {
+/// total += v; }` answers the same value the width walk always answered.
+/// The impl set is written from the Add row of the operator-trait table
+/// (the checker's primitive-operator support: the ten numeric widths plus
+/// `string`), so `Zero` holds exactly where `Add` holds; the pins
+/// (tests/language/sum-zero.test.rho, the iter_api driver's width rows,
+/// and the std suite's coverage cross-pin against the checker's own Add
+/// row) hold the two coverages together — a type that starts carrying
+/// `Add` without a `Zero` impl (or a `Zero` impl whose type does not
+/// carry `Add`) reds there.
+///
+/// THE MEMBER'S NAME, stated because it is a law and not a taste: a
+/// receiverless member mangles per-type-per-name (`i32__zeroValue`), and
+/// the name is global across every trait's receiverless members on that
+/// type — the same uniqueness the impl law already enforces. The numeric
+/// protocol in the kernels library (@rho-libs/kernels, the ndarray
+/// foundation) declares `Numeric::zero` on six of the widths above, so
+/// this trait's member spells `zeroValue` — `zero` is taken, one member
+/// per type, program-wide. A user type joins the same law with its own
+/// `Zero` impl beside its own `Add` impl, and the generic `sum` below
+/// walks it like any width.
+pub trait Zero {
+  fn zeroValue() -> Self;
 }
 
-/// The elements' sum, i64 spelling (the i32 walk's exact wide twin; the
-/// additions wrap like i64 arithmetic wraps, silently, per the language's
-/// integer law). Empty in, 0 out.
-pub fn sumI64(xs: Array[i64]) -> i64 {
-  let mut total = 0i64;
-  for v in xs {
-    total += v;
+/// `i32`'s zero is `0` — the additive identity `sum` starts from.
+impl Zero for i32 {
+  fn zeroValue() -> i32 {
+    0
   }
-  total
 }
 
-/// The elements' sum, f64 spelling — plain left-to-right `+`, so the
-/// rounding is the language's own float law (not pairwise summation). Empty
-/// in, 0.0 out.
-pub fn sumF64(xs: Array[f64]) -> f64 {
-  let mut total = 0.0;
+/// `i64`'s zero is `0i64` — the additive identity `sum` starts from.
+impl Zero for i64 {
+  fn zeroValue() -> i64 {
+    0i64
+  }
+}
+
+/// `i8`'s zero is `0i8` — the additive identity `sum` starts from.
+impl Zero for i8 {
+  fn zeroValue() -> i8 {
+    0i8
+  }
+}
+
+/// `i16`'s zero is `0i16` — the additive identity `sum` starts from.
+impl Zero for i16 {
+  fn zeroValue() -> i16 {
+    0i16
+  }
+}
+
+/// `u16`'s zero is `0u16` — the additive identity `sum` starts from.
+impl Zero for u16 {
+  fn zeroValue() -> u16 {
+    0u16
+  }
+}
+
+/// `u32`'s zero is `0u32` — the additive identity `sum` starts from.
+impl Zero for u32 {
+  fn zeroValue() -> u32 {
+    0u32
+  }
+}
+
+/// `u64`'s zero is `0u64` — the additive identity `sum` starts from.
+impl Zero for u64 {
+  fn zeroValue() -> u64 {
+    0u64
+  }
+}
+
+/// `byte`'s zero is `0byte` — the additive identity `sum` starts from.
+impl Zero for byte {
+  fn zeroValue() -> byte {
+    0byte
+  }
+}
+
+/// `f32`'s zero is `0.0f32` — the additive identity `sum` starts from.
+impl Zero for f32 {
+  fn zeroValue() -> f32 {
+    0.0f32
+  }
+}
+
+/// `f64`'s zero is `0.0` — the additive identity `sum` starts from.
+impl Zero for f64 {
+  fn zeroValue() -> f64 {
+    0.0
+  }
+}
+
+/// string's zero is `""` — concatenation's two-sided identity. One caveat,
+/// stated here where the impl lives: string `+=` rebinds a freshly
+/// allocated concatenation, so `sum` over strings is quadratic in the
+/// total length, and `join("")` (the lazy view's terminal or std/text's)
+/// stays the linear tool for the hot path.
+impl Zero for string {
+  fn zeroValue() -> string {
+    ""
+  }
+}
+
+/// The elements' sum: left-to-right `+=` from `T.zeroValue()`, the value
+/// the width walks always answered, one bound pair for every covered
+/// type. Empty in, the type's zero out — per instantiation (`0`, `0i64`,
+/// `0.0`, `""`, and the other widths' zeros). The integers ride the
+/// machine `+=`'s own release-wrap law (the additions wrap like the width
+/// wraps, silently, per the language's integer law); the floats keep
+/// plain left-to-right `+`, so the rounding is the language's own float
+/// law (not pairwise summation). The bounds name the two facts the body
+/// needs — `Zero` for the init, `Add` for the step — and each checks
+/// independently at the instantiation, so an element type missing either
+/// refuses at the call naming the missed trait (`Zero`'s miss keeps the
+/// plain wording — it is not an operator trait; `Add`'s miss carries the
+/// primitive-operator note). A user type with `Add` and `Zero` impls
+/// sums through the same walk; `fold` remains the tool for folds whose
+/// init is not the additive identity.
+pub fn sum[T: Zero + Add](xs: Array[T]) -> T {
+  let mut total = T.zeroValue();
   for v in xs {
     total += v;
   }

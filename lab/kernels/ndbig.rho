@@ -1,4 +1,4 @@
-// Lab kernel (lane-rcalloc): the ALLOCATION-HEAVY, drop-light ndarray shape.
+// Lab kernel (rcalloc): the ALLOCATION-HEAVY, drop-light ndarray shape.
 //
 // A few big f64 buffers live for the whole run; the loop spends its time in
 // the elementwise and reduction kernels over 65536 cells (addInto, mulInto,

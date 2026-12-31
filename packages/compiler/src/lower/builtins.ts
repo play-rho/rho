@@ -27,6 +27,7 @@ import {
   WasmVal,
   fieldAt,
   isHeap,
+  isNicheEnum,
   wasmOf,
 } from "../types.js";
 import {
@@ -560,6 +561,15 @@ return class extends Base {
       case "weak_upgrade": {
         const args = evalArgs();
         const opt = info.optionType!;
+        // The NICHE Option's twin: the repr carries the Option AS the word
+        // (0 = None, the payload pointer = Some), so the upgrade is one dup
+        // — no None shell to allocate, no tag to rewrite. The boxed
+        // instantiation keeps the allocating body (typeId/size pack the
+        // shell's tag and class).
+        if (opt.def.niche === true) {
+          emitCall("rho_weak_upgrade_niche", args.map((a) => a.index));
+          return;
+        }
         const typeId = this.emitConstI32(opt.def.typeId, "optTypeId");
         const size = this.emitConstI32(opt.def.size, "optSize");
         emitCall("rho_weak_upgrade", [...args.map((a) => a.index), typeId.index, size.index]);

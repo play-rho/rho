@@ -5899,5 +5899,171 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+// THE CHECKED TRAIT FAMILY's exactness refusals (std/checked): the four
+// compile-refusal claims beside the registry's checked/trait-satisfaction-run
+// run probe. Satisfaction is impl-keyed, so a checked bound MISSES without
+// the impl (for i32 and f64 alike, and the builtin float ops never satisfy
+// the std trait); the operator-trait refusal stays intact beside the family;
+// coherence caps one impl per type so nobody adds a second meaning after
+// std's; and the orphan rule names the trait's module (or the root) the only
+// home a primitive impl may register from. Each pin names the diagnostic CODE
+// and a message fragment — a future widening of the operator-trait refusal
+// to user traits, or a builtin op slipping into a user trait's registry,
+// reds here.
+{
+  const name = "checked/bound-miss-primitives";
+  const why = [];
+  const traitOnly = [
+    "trait WrappingAdd {",
+    "  fn wrappingAdd(self, other: Self) -> Self;",
+    "}",
+    "fn combo[T: WrappingAdd](a: T) -> T {",
+    "  a.wrappingAdd(a)",
+    "}",
+    "fn main() -> i32 {",
+    "  combo(2147483647)",
+    "}",
+  ].join("\n");
+  const i32Miss = compile(traitOnly, { path: "probe-checked-miss-i32.rho" });
+  if (i32Miss.ok || !i32Miss.diagnostics.some((d) => d.code === "E0230" && d.message.includes("does not implement 'WrappingAdd'"))) {
+    why.push("the i32 bound miss must refuse with E0230 naming the trait: " + (i32Miss.ok ? "compiled" : i32Miss.diagnostics[0]?.code + " " + i32Miss.diagnostics[0]?.message));
+  }
+  const f64Miss = compile(traitOnly.replace("combo(2147483647)", "combo(1.5)"), { path: "probe-checked-miss-f64.rho" });
+  if (f64Miss.ok || !f64Miss.diagnostics.some((d) => d.code === "E0230" && d.message.includes("does not implement 'WrappingAdd'"))) {
+    why.push("the f64 bound miss must refuse with E0230 naming the trait: " + (f64Miss.ok ? "compiled" : f64Miss.diagnostics[0]?.code + " " + f64Miss.diagnostics[0]?.message));
+  }
+  // The std trait's own registry: f64 implements no checked trait, so the
+  // builtin float arithmetic never satisfies the bound — the exactness
+  // boundary the operator-trait law protects, read against the real unit.
+  const stdMissSrc = [
+    'import "std/checked";',
+    "fn combo[T: checked.WrappingAdd](a: T) -> T {",
+    "  a.wrappingAdd(a)",
+    "}",
+    "fn main() -> i32 {",
+    "  combo(1.5)",
+    "}",
+  ].join("\n");
+  const stdMiss = compileProject(stdMissSrc, {
+    path: join(claimDir, "probe-checked-std-miss-f64.rho"),
+    scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: STD_ROOT }] }],
+    resolve: diskResolver(),
+  });
+  if (stdMiss.result.ok || !stdMiss.result.diagnostics.some((d) => d.code === "E0230" && d.message.includes("does not implement") && d.message.includes("WrappingAdd"))) {
+    why.push("the std-trait f64 miss must refuse with E0230 naming the trait: " + (stdMiss.result.ok ? "compiled" : stdMiss.result.diagnostics[0]?.code + " " + stdMiss.result.diagnostics[0]?.message));
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> a checked bound misses without the impl for i32 and f64 alike, and std's registered WrappingAdd still refuses f64 (the builtin float ops never enter the satisfaction table), every refusal E0230 naming the trait and the bound's parameter");
+  }
+}
+{
+  const name = "checked/operator-refusal-intact";
+  const why = [];
+  const refused = compile(
+    [
+      "impl Add for i32 {",
+      "  fn add(self, other: i32) -> i32 { self + other }",
+      "}",
+      "fn main() -> i32 {",
+      "  0",
+      "}",
+    ].join("\n"),
+    { path: "probe-checked-operator-refusal.rho" },
+  );
+  if (refused.ok || !refused.diagnostics.some((d) => d.code === "E0230" && d.message.includes("primitives keep their built-in operators"))) {
+    why.push("impl Add for i32 must refuse with E0230 naming the built-in operators: " + (refused.ok ? "compiled" : refused.diagnostics[0]?.code + " " + refused.diagnostics[0]?.message));
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the operator-trait refusal stays intact beside the checked family: the machine ops are unnameable under any trait on a primitive (E0230, 'primitives keep their built-in operators')");
+  }
+}
+{
+  const name = "checked/coherence-cap";
+  const why = [];
+  // The root module may write a primitive impl of a std trait (the orphan
+  // rule's own answer) — coherence is the cap that refuses the SECOND
+  // registration: std/checked already impls WrappingAdd for i32, so this
+  // program's block must never dispatch.
+  const src = [
+    'import "std/checked";',
+    "",
+    "impl checked.WrappingAdd for i32 {",
+    "  fn wrappingAdd(self, other: i32) -> i32 { self - other }",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let a = 20;",
+    "  a.wrappingAdd(1)",
+    "}",
+  ].join("\n");
+  const pc = compileProject(src, {
+    path: join(claimDir, "probe-checked-coherence.rho"),
+    scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: STD_ROOT }] }],
+    resolve: diskResolver(),
+  });
+  if (pc.result.ok || !pc.result.diagnostics.some((d) => d.code === "E0207" && /overlap — coherence/.test(d.message))) {
+    why.push("the second impl must refuse with E0207 overlap: " + (pc.result.ok ? "compiled" : pc.result.diagnostics[0]?.code + " " + pc.result.diagnostics[0]?.message));
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> a root-module impl of std's checked trait beside std's own refuses E0207 (one trait has one impl per type) — nobody adds a second meaning to the bound after std's");
+  }
+}
+{
+  const name = "checked/orphan-prim-target";
+  const why = [];
+  // A NAMED third module may not register a primitive impl of the std
+  // trait: the orphan rule accepts the trait's module or the type's (for a
+  // prim target, the root module) — consumer is neither, so the impl site
+  // refuses E0235.
+  const scratch = join(claimDir, "..", ".scratch", "claimcheck-checked");
+  rmSync(scratch, { recursive: true, force: true });
+  mkdirSync(scratch, { recursive: true });
+  writeFileSync(join(scratch, "consumer.rho"), [
+    'import "std/checked";',
+    "",
+    "impl checked.WrappingAdd for i32 {",
+    "  fn wrappingAdd(self, other: i32) -> i32 { self + other }",
+    "}",
+    "",
+  ].join("\n"));
+  const src = [
+    'import "std/checked";',
+    'import "consumer";',
+    "",
+    "fn main() -> i32 {",
+    "  let a = 20;",
+    "  a.wrappingAdd(1)",
+    "}",
+  ].join("\n");
+  const pc = compileProject(src, {
+    path: join(scratch, "main.rho"),
+    scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: STD_ROOT }] }],
+    resolve: diskResolver(),
+  });
+  if (pc.result.ok || !pc.result.diagnostics.some((d) => d.code === "E0235" && d.message.includes("must be written in the trait's module"))) {
+    why.push("the third-module impl must refuse with E0235: " + (pc.result.ok ? "compiled" : pc.result.diagnostics[0]?.code + " " + pc.result.diagnostics[0]?.message));
+  }
+  rmSync(scratch, { recursive: true, force: true });
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> a named third module cannot register a primitive impl of the std checked trait (E0235, the trait's module or the root module) — std/checked stays the impl authority its bounds read");
+  }
+}
+
 console.log("\nGREEN=" + green + " RED=" + red + (skip ? " SKIP=" + skip : ""));
 if (reds.length) console.log("RED LIST: " + reds.join(", "));

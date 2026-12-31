@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { check, checkProject } from "../src/index.js";
+import { check, checkProject, compile } from "../src/index.js";
 import {
   DIAGNOSTIC_CODES,
   DIAGNOSTIC_BLOCKS,
@@ -62,6 +62,16 @@ function tableCodes(): string[] {
  * dependency roots, `features` the `[build]` gate and `lint` the lint voice.
  */
 function compileRepro(repro: DiagnosticRepro): { ok: boolean; diagnostics: CoreDiagnostic[] } {
+  // The post-check rows (`compile: true`) type-check clean — their refusal
+  // fires when the lowering names a shape the checker admits — so the
+  // repro rides the full compile and the diagnostic comes out of the
+  // lowering stage's driver (E0400's frame-budget abort), not the checker.
+  if (repro.compile === true) {
+    return compile(repro.source, {
+      ...(repro.path !== undefined ? { path: repro.path } : {}),
+      ...(repro.features !== undefined ? { build: { features: repro.features } } : {}),
+    });
+  }
   const gate = repro.features !== undefined ? { features: repro.features } : {};
   const build = {
     ...gate,
@@ -365,8 +375,14 @@ describe("diagnostics code census", () => {
     // region's build contract (a shared-region-bytes build without the
     // threads tier — the manifest loader's deliberate pass-through judged
     // at the compile boundary); the next capability family takes E0306.
+    // The post-check lowering block is contiguous E0400..E0400 — E0400 the
+    // function frame budget (the lowering's named refusal for a source frame
+    // past the substrate's 45000-slot ceiling, the sibling law the inliner's
+    // splice gate already enforced on its own growth); the next post-check
+    // family takes E0401.
     for (let n = 200; n <= 256; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     for (let n = 300; n <= 305; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    assert.ok(codes.has("E0400"), "E0400 must be allocated");
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0217: W0200 is the fallback
     // voice and W0201 the naming-style lint (the deprecation lint that once

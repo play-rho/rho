@@ -276,10 +276,12 @@ describe("drop hooks: the release law", () => {
       { build: { allocLog: true } },
     );
     assert.equal(ret, 0);
-    // A count that never reaches zero: no hook output, four stranded
-    // objects — the leak report's `[Drop]` rows name them.
+    // A count that never reaches zero: no hook output, two stranded
+    // objects — the leak report's `[Drop]` rows name them. The Some
+    // wrappers never allocate (the nullable-pointer repr), so the cycle
+    // strands exactly the two Nodes.
     assert.equal(out, "");
-    assert.equal(liveObjects, 4);
+    assert.equal(liveObjects, 2);
   });
 });
 
@@ -734,7 +736,12 @@ describe("drop hooks: the byte-identity law", () => {
   // arm abandons via objSize 0), so the chain's compare-and-branch
   // ladder leaves and each walk-carrying pin shrinks by its
   // registered-layout count. Both movers ride this composite; hashes
-  // recomputed on it with both named.
+  // recomputed on it with both named. The nullable-pointer Option repr
+  // (EnumDef.niche) is the current mover: the structs pin's
+  // Option[Node] Some sites lose their rho_alloc calls and the niche
+  // enum def's drop-walk arm skips the br_table (6889 -> 6845), and the
+  // weak pin's upgrade takes the niche twin (5450 -> 5373) — trivial and
+  // strings hold byte-for-byte (no niche Option in either).
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "d4131ba933163931b17f0ac8bc88f0bf56e2d14a3a046564c22d126e633446db" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
@@ -754,7 +761,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 6889, sha256: "a71bcecafa600d7ae09380d14a531aa5c606db8edc0fe741984d5bf4c99ba138" },
+`, bytes: 6845, sha256: "b608d84faaee7848a65c024079159bcabcedf45b99c7020e077e615d50fdd7c3" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -765,7 +772,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 5450, sha256: "c482408f87fb1ac84e2c6aecfddf953a3779579e195a9c6b27e7ce6484185e7c" },
+`, bytes: 5373, sha256: "5e403f1b371993db2b1c00947762610c9b1c8a48d2668cf03736edc1798b812e" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
