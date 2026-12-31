@@ -6,9 +6,9 @@
 // min/max/clamp walked at the width's own edges — the extreme arguments
 // answering the other extreme, the clamp bounds firing at the width's
 // own edges), std/iter's generic extremes (the one T: Cmp walk)
-// and sums at the same bounds (max/min answering MIN and MAX over i64,
-// sumF64 propagating NaN and
-// +Inf through the fold, sumI64 riding the language's release-wrap law
+// and the generic sum at the same bounds (max/min answering MIN and MAX
+// over i64, sum propagating NaN and
+// +Inf through the fold, riding the language's release-wrap law
 // past MAX), and std/fmt's digit walks at the most negative values every
 // radix answers (the accumulator that negates nothing at i64::MIN), plus
 // the width law's edges (zero padding keeps the sign first, a width below
@@ -142,13 +142,13 @@ fn main() -> i32 {
   s.eq("a later NaN never takes max's seat", 7.5, iter.max([7.5, 0.0 / 0.0]).unwrapOr(0.0));
   s.eq("a later NaN never takes min's seat", 7.5, iter.min([7.5, 0.0 / 0.0]).unwrapOr(0.0));
   let withNan: Array[f64] = [1.5, nan, 2.5];
-  s.isTrue("sumF64 propagates a NaN payload", iter.sumF64(withNan) != iter.sumF64(withNan));
-  s.eq("sumF64 propagates +Inf", 1.0 / 0.0, iter.sumF64([1.5, 1.0 / 0.0, 2.5]));
+  s.isTrue("sum propagates a NaN payload", iter.sum(withNan) != iter.sum(withNan));
+  s.eq("sum propagates +Inf", 1.0 / 0.0, iter.sum([1.5, 1.0 / 0.0, 2.5]));
   let emptyFloats: Array[f64] = Array.new();
-  s.eq("sumF64 over the empty answers 0.0", 0.0, iter.sumF64(emptyFloats));
-  s.eq("sumF64 answers its exact accumulation", 4.25, iter.sumF64([0.5, 0.25, 3.5]));
+  s.eq("sum over the empty answers 0.0", 0.0, iter.sum(emptyFloats));
+  s.eq("sum answers its exact accumulation", 4.25, iter.sum([0.5, 0.25, 3.5]));
   let wrapPair: Array[i64] = [iMax, 1i64];
-  s.eq("sumI64 rides the wrap law past i64::MAX", iMin, iter.sumI64(wrapPair));
+  s.eq("sum rides the wrap law past i64::MAX", iMin, iter.sum(wrapPair));
 
   // ---- std/fmt's digit walks at the most negative values, every radix:
   // the accumulator works on the value itself, so MIN needs no negating —
