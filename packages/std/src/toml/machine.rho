@@ -390,14 +390,14 @@ fn writeFrameEntry(mut st: TableState, mut states: Map[string, i32], v: TomlValu
   let n = st.keys.len();
   let mut path: Array[Seg] = pathCopy(st.base);
   let mut ents = st.ents;
-  for i in 0..n - 1 {
-    let seg = Seg { key: st.keys[i], idx: 0 - 1 };
+  for _, key in st.keys[0..n - 1] {
+    let seg = Seg { key: key, idx: 0 - 1 };
     path.push(seg);
     let sk = stateKey(path);
     let cur = states.getOr(sk, 0);
     if cur == 0 {
-      if entrySlot(ents, st.keys[i]) < 0 {
-        insertEntry(ents, st.keys[i], TomlValue.Table(Array.new()));
+      if entrySlot(ents, key) < 0 {
+        insertEntry(ents, key, TomlValue.Table(Array.new()));
       }
       states.set(sk, 3);
     } else {
@@ -407,11 +407,11 @@ fn writeFrameEntry(mut st: TableState, mut states: Map[string, i32], v: TomlValu
         }
         return 20;
       }
-      if entrySlot(ents, st.keys[i]) < 0 {
+      if entrySlot(ents, key) < 0 {
         return 20;
       }
     }
-    let slot = entrySlot(ents, st.keys[i]);
+    let slot = entrySlot(ents, key);
     match ents[slot].val {
       TomlValue.Table(inner) => {
         ents = inner;

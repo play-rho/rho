@@ -513,9 +513,8 @@ impl io.Seek for File {
 /// `Io(max)`. Assembles into `Bytes`, never into a string by `+`.
 pub fn readFile(path: string, max: i32) -> Result[Bytes, io.IoError] {
   let mut f = openRead(path)?;
-  let r = io.readAll[File](f, max);
-  f.close();
-  r
+  defer f.close();
+  io.readAll[File](f, max)
 }
 
 /// The whole of `path` as text, UTF-8 VALIDATED: `None` from the strict

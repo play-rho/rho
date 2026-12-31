@@ -534,8 +534,8 @@ fn numAt(s: string, i: i32, n: i32) -> i64 {
     return -1;
   }
   let mut v: i64 = 0;
-  for k in 0..n {
-    let d = digit(cs[i + k] as i32);
+  for c in cs[i..i + n] {
+    let d = digit(c as i32);
     if d < 0 {
       return -1;
     }
