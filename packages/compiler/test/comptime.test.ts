@@ -1527,3 +1527,222 @@ fn main() -> i32 {
     );
   });
 });
+
+describe("comptime at the width edges: the wrap and fault laws agree with the runtime", () => {
+  // The header's DETERMINISM law at its numeric corners: the evaluator
+  // computes in unbounded host integers, so every corner where the runtime's
+  // bounded instruction differs from school arithmetic must either wrap to
+  // the same answer or refuse by name. The runtime faces these edges pin in
+  // e2e.test.ts (the wrap rows), traps.test.ts (the fault rows) and
+  // unsigned-words.test.ts (the unsigned rows); each pin here is the
+  // comptime twin, asserted against the runtime's answer in the same run.
+
+  it("an i64 wrap rides the comptime answer: MAX + 1 reads the runtime's MIN", async () => {
+    await expectMain(
+      `fn f() -> i64 {
+  let mut x = 9223372036854775807i64;
+  x += 1;
+  return x;
+}
+const A: i64 = comptime f();
+fn main() -> i64 {
+  let mut y = 9223372036854775807i64;
+  y += 1;
+  return y - A;
+}`,
+      0n,
+    );
+  });
+
+  it("a u64 wrap answers both ends: MAX + 1 reads 0, 0 - 1 reads MAX, like the runtime", async () => {
+    await expectMain(
+      `fn top() -> u64 {
+  let mut x = 18446744073709551615u64;
+  x += 1;
+  return x;
+}
+fn bottom() -> u64 {
+  let mut x = 0u64;
+  x -= 1;
+  return x;
+}
+const A: u64 = comptime top();
+const B: u64 = comptime bottom();
+fn main() -> i32 {
+  let mut y = 18446744073709551615u64;
+  y += 1;
+  let mut z = 0u64;
+  z -= 1;
+  if A != y { return 1; }
+  if B != z { return 2; }
+  if y != 0 { return 3; }
+  if z != 18446744073709551615u64 { return 4; }
+  return 0;
+}`,
+      0,
+    );
+  });
+
+  it("the narrow widths wrap at comptime like the runtime: byte, u16, i8, i16", async () => {
+    // The runtime row is the wasm wrap law every narrow build pins; the
+    // evaluator's constIntLeaf carries the same mask per width.
+    await expectMain(
+      `fn f() -> i32 {
+  let mut b: byte = 255; b += 1;
+  let mut u: u16 = 65535; u += 1;
+  let mut s: i8 = 127; s += 1;
+  let mut t: i16 = 32767; t += 1;
+  if b != 0 { return 1; }
+  if u != 0 { return 2; }
+  if s != -128 { return 3; }
+  if t != -32768 { return 4; }
+  return 0;
+}
+const A: i32 = comptime f();
+fn main() -> i32 {
+  let mut b: byte = 255; b += 1;
+  let mut s: i8 = 127; s += 1;
+  if A != 0 { return A + 10; }
+  if b != 0 || s != -128 { return 5; }
+  return 0;
+}`,
+      0,
+    );
+  });
+
+  it("MIN % -1 is the clean corner at both faces: comptime answers the runtime's 0", async () => {
+    await expectMain(
+      `fn f() -> i32 {
+  let m = -2147483648;
+  return m % -1;
+}
+const A: i32 = comptime f();
+fn main() -> i32 {
+  let m = -2147483648;
+  if A != m % -1 { return 1; }
+  if A != 0 { return 2; }
+  return 0;
+}`,
+      0,
+    );
+  });
+
+  it("the i32 and i64 MIN / -1 fault corners refuse at comptime, naming the width", () => {
+    // The runtime faults on this division before the raw instruction can
+    // answer (traps.test.ts pins the fault record at both widths). The
+    // evaluator computes in unbounded integers — school arithmetic reads
+    // 2^31 — so it must refuse the same corner by name, the same way it
+    // refuses division by zero, never fold it to the wrapped value.
+    expectDiags(
+      `fn f() -> i32 { let m = -2147483648; return m / -1; }
+const A: i32 = comptime f();
+fn main() -> i32 { return 0; }`,
+      [{ code: "E0211", fragment: "divided the i32 minimum by -1" }],
+    );
+    expectDiags(
+      `fn f() -> i64 { let m: i64 = -9223372036854775807i64 - 1; return m / -1; }
+const A: i64 = comptime f();
+fn main() -> i32 { return 0; }`,
+      [{ code: "E0211", fragment: "divided the i64 minimum by -1" }],
+    );
+  });
+
+  it("the i8 MIN / -1 corner answers -128 at both faces — narrow widths promote, so nothing faults", async () => {
+    // The fault is a property of the raw i32/i64 division instruction. A
+    // narrow width's division promotes to i32, where -128 / -1 = 128 fits,
+    // and the conversion home wraps: the runtime answers -128, and the
+    // evaluator — whose only fault corners are the two raw widths — agrees.
+    await expectMain(
+      `fn f() -> i32 {
+  let m: i8 = -128;
+  let q = m / -1;
+  return q as i32;
+}
+const A: i32 = comptime f();
+fn main() -> i32 {
+  let m: i8 = -128;
+  let r = m / -1;
+  if A != r as i32 { return 1; }
+  if A != -128 { return 2; }
+  return 0;
+}`,
+      0,
+    );
+  });
+
+  it("float division at comptime carries the IEEE answers: inf equals the runtime's, nan != nan holds", async () => {
+    // A float division by zero is not a trap — the IEEE result (inf, or the
+    // nan the run face pins in e2e.test.ts) is the deterministic answer both
+    // faces must read. The equality pins the comptime inf against the
+    // runtime's; the nan rows pin the propagation and the unordered self.
+    await expectMain(
+      `fn f() -> f64 { return 1.0 / 0.0; }
+const A: f64 = comptime f();
+fn nanSelf() -> bool { let n = 0.0 / 0.0; return n == n; }
+const N: bool = comptime nanSelf();
+fn nanProp() -> f64 { let n = 0.0 / 0.0; return n + 1.0; }
+const P: f64 = comptime nanProp();
+fn main() -> i32 {
+  let r = 1.0 / 0.0;
+  if A != r { return 1; }
+  if A <= 1e308 { return 2; }
+  if N { return 3; }
+  if P == P { return 4; }
+  return 0;
+}`,
+      0,
+    );
+  });
+
+  it("short-circuit operands stay unevaluated: a trapping rhs never aborts the comptime evaluation", async () => {
+    // The runtime pins the same short-circuit in e2e.test.ts with the same
+    // trapping rhs; the evaluator must read the identical law — the
+    // unevaluated operand's refusal would be a divergence, not a purity win.
+    await expectMain(
+      `fn f() -> i32 {
+  if false && 1 / 0 == 1 { return 1; }
+  if true || 1 / 0 == 1 { return 2; }
+  return 0;
+}
+const A: i32 = comptime f();
+fn main() -> i32 {
+  let mut r = 0;
+  if false && 1 / 0 == 1 { r += 1; }
+  if true || 1 / 0 == 1 { r += 2; }
+  if A != r { return A; }
+  return A;
+}`,
+      2,
+    );
+  });
+
+  it("chars order by scalar value at comptime like the runtime's ladder", async () => {
+    // char-value-edges.test.ts pins the runtime ladder (ASCII, Latin-1,
+    // astral, the top scalar); the evaluator reads the same scalars, so the
+    // comptime answer must ride the identical comparison — not the
+    // internal-gap refusal a non-char operand read would spell.
+    await expectMain(
+      `fn ladder() -> i32 {
+  let a = 'A';
+  let z = 'z';
+  let em = '\\u{00E9}';
+  let ast = '𝄞';
+  let top = '\\u{10FFFF}';
+  let mut h = 0;
+  if a < z { h += 1; }
+  if z < em { h += 10; }
+  if em < ast { h += 100; }
+  if ast < top { h += 1000; }
+  if top >= top { h += 10000; }
+  if 'a' > 'A' { h += 100000; }
+  return h;
+}
+const A: i32 = comptime ladder();
+fn main() -> i32 {
+  if A != ladder() { return 1; }
+  return A;
+}`,
+      111111,
+    );
+  });
+});
