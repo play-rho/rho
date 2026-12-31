@@ -96,42 +96,36 @@ fn main() -> i64 {
 }`;
 
 describe("guarded enum qualification: the flagship's chosen layout", () => {
-  it("the json-tree rides the GUARDED inline layout: two declaring variants, one mask, the group-array shape", () => {
+  it("the json-tree BOXES: two heap-declaring variants refuse the single-guarded-slot law", () => {
     const res = compile(FLAGSHIP);
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
     assert.ok(res.ir, "the compile answers its IR");
     const def = enumByName(res.ir, "N");
-    // THE pin: the flagship qualifies inline. On the pre-cure qualifier the
-    // second heap-declaring variant (Kids) refused on the single-variant
-    // reading of the single-guarded-slot law and the whole tree boxed
-    // silently — the ratio wall then timed boxed against boxed.
-    assert.equal(def.inline, true, "the flagship tree qualifies for the guarded inline layout");
-    // The guarded slot facts: ONE guarded slot (the first payload slot),
-    // declared by Word (variant 1) and Kids (variant 2) — mask 0b110 — and
-    // wide (Num's f64 wins the width union; the pointer rides the low word
-    // and the word itself spells i64 for the guard ops).
-    const guards = inlineEnumGuardSlots(def);
-    assert.equal(guards.length, 1, "one guarded slot: the first payload slot");
-    assert.equal(guards[0]!.slot, 0);
-    assert.equal(guards[0]!.member, 1, "the handle is the group's member 1 (after the tag)");
-    assert.equal(guards[0]!.mask, 0b110, "one mask bit per declaring variant: Word and Kids");
-    assert.equal(guards[0]!.wide, true, "Num's f64 makes the guarded slot wide");
-    // The per-variant slot heaps: the payloads the mask names.
+    // Master's law is the swept single-variant reading: ONE variant may
+    // declare the guarded slot, so the flagship's second heap-declaring
+    // variant (Kids) boxes the whole tree. The slot-identity reading (a
+    // second variant declaring the same first slot qualifies — the
+    // qualpins line's activation) reds the differential sweep's
+    // json/toml tree rows at the balance verifier, on the lane's own tree
+    // as well as the merged one; the guarded layout returns when that
+    // activation lands complete over the corpus.
+    assert.equal(def.inline, undefined, "the flagship tree keeps the boxed layout");
+    // The boxed face reads `inline: undefined` — the layout sweep DELETES
+    // the flag when the qualification refuses (`def.inline !== true` is
+    // the law every consumer's predicate consults), so the consumer-facing
+    // guarded predicate answers false however many would-be slots the
+    // def's payloads name.
+    assert.equal(
+      isGuardedInlineEnum({ kind: "enum", def } as never),
+      false,
+      "the consumer-facing predicate answers the boxed face",
+    );
+    assert.equal(res.ir.guardedGroupArrays?.length ?? 0, 0, "no guarded group array shape mints while the tree boxes");
+    // The per-variant slots stay plain (the boxed model's per-variant
+    // slot heaps carry no guard facts).
     assert.equal(def.variants[0]!.slots[0]!.heap, false, "Num's f64 is raw scalar bits");
     assert.equal(def.variants[1]!.slots[0]!.heap, true, "Word's string is the handle");
     assert.equal(def.variants[2]!.slots[0]!.heap, true, "Kids' array is the handle");
-    // The guarded group array's shape row minted (the disposal walk's
-    // branch key): the element's tag word at 0, the guarded wide word at 8
-    // (the i64 member 8-aligns: tag 4 + pad 4 + word 8 = stride 16), the
-    // same mask.
-    assert.equal(res.ir.guardedGroupArrays?.length, 1, "one guarded group array shape mints for Array[N]");
-    const shape = res.ir.guardedGroupArrays![0]!;
-    assert.equal(shape.stride, 16, "the wide slot's stride: tag 4 + pad 4 + word 8");
-    assert.deepEqual(
-      shape.guardMembers,
-      [{ offset: 8, mask: 0b110, wide: true }],
-      "the shape's guard facts match the def's",
-    );
   });
 
   it("the flagship computes exactly and drains leak-free at depth 10", async () => {

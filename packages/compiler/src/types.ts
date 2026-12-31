@@ -1281,17 +1281,18 @@ function enumQualifiesInline(variants: { payloads?: RhoType[] }[], selfTypeId: n
         // The single-guarded-slot law: every heap payload rides the FIRST
         // payload slot, the one word the runtime guard masks — and the one
         // position whose guard the nested splices can derive (the nested
-        // group's tag word precedes the handle by construction). The law
-        // names the SLOT, never the declaring-variant count: the slot index
-        // is one across the whole enum, and the guard's mask carries one
-        // bit per declaring variant (`inlineEnumGuardSlots`' `1 << vi` —
-        // every consumer shifts the full mask by the runtime tag), so a
-        // second variant declaring the SAME first slot qualifies — the
-        // json-tree shape (`Word(string)` beside `Kids(Array[N])`). A heap
-        // payload on any later slot refuses (the slot would need a second
-        // masked word). The first heap payload fixes the slot; every later
-        // one must name it.
-        if (heapSlot >= 0 && heapSlot !== s) return false;
+        // group's tag word precedes the handle by construction) — and ONE
+        // variant may declare it: a SECOND heap-declaring variant boxes the
+        // enum. The slot-identity reading (a second variant declaring the
+        // same first slot qualifies — the json-tree shape) is the
+        // qualpins line's unproven activation: on that reading the whole
+        // corpus's json/toml tree shapes stamp guarded and the post-insert
+        // machinery refuses them at the balance verifier (the batch gate's
+        // 20-row sweep red, json-walk/toml-config/data-formats/codec), on
+        // the lane's own tree as well as the merged one. Master keeps the
+        // swept law — the one both sides of the merge recorded green over
+        // the full corpus — until the activation lands complete.
+        if (heapSlot >= 0) return false;
         if (s !== 0) return false;
         heapSlot = s;
         // The handle word takes the scalar width class at its position: a
