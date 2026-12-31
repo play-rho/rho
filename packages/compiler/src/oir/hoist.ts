@@ -381,7 +381,7 @@ function hoistOnForm(
   // Per-loop frame block sets: the tree's own precomputed frames (the
   // per-iteration blocks the scan and every def-location query read —
   // looptree.ts's frameIdsOf spells the same membership the local scans
-  // used to rebuild per loop, one distribution pass per FORM instead of
+  // rebuilt per loop, one distribution pass per FORM instead of
   // one all-blocks scan per LOOP). The tree's own region and body-frame
   // sets include the loop's EXIT block (the parent-resolution and homing
   // walks need it there); the hoist's frame is the per-iteration code

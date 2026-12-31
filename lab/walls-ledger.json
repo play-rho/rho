@@ -3445,6 +3445,62 @@
    "engines": "rho on V8 and wasmtime 52.0.1, the walk and its same-bytes 3n copy reference in one take, the row's own rep counts (400 V8 / 16000 wasmtime), calibrations 0.995-1.001 healthy, load 6.36 5.80 5.56 at start",
    "reason": "the deinterleave3Into twin's own re-take, promised by the resid3into landing: the stored row predating the copyAt declaration kept the same-size join its take rode (the n-byte copy, a third of the row's bytes, the V8 memoryBound cell at the razor 1.5569 miss), and this take measures the family copy op at 3n bytes through the declared baseline and re-judges the row against the corrected join; the evidence take the lane's record cites, not a supersession of the census (the splice is surgical: one row's sizes block, the widened reference, the row's contract entry, the mappings)",
    "note": "the row HOLDS the copy floor on both engines with the corrected baseline: memoryBound 0.5202 V8 / 0.5222 wasmtime against the 1.5 bar (the committed readings were 1.5569 miss V8 and 1.4438 holds wasmtime against the n-byte key), verdict promise-miss -> promise-holds, the committed tally 133 -> 134 pass and 42 -> 41 miss with the judge's failure set byte-identical apart from the row's own line; the widened reference scales per-byte linearly from the n-byte copy (15.6 vs 15.7 GB/s V8, 22.6 vs 21.4 GB/s wasmtime), ck=1566720 byte-identical across every arm, build, engine and every prior take of the row"
+   },
+  {
+   "record": "hoistfacts-ab-2026-12-31.json",
+   "kind": "ab-eras",
+   "harness": "the perf-opportunities note's own ladder command (node lab/perfscan-ladders.mjs --phase fns <rung>, every rung under the named bounded budgets) over the lane's before/after dist builds, plus the interleaved same-window leg at 8000 functions \u2014 the record's commands block names each exact bounded command",
+   "engines": "rho on V8 (node v26.15.0), the pre-cure and cured compiler dist builds side by side, medians of 3 per rung, the interleaved leg the load-controlled claim (the record names the window's weather: BEFORE rode the higher band, so the speedups are if anything understated)",
+   "reason": "the record is the oir-hoist facts-hoist cure's A/B verdict committed with the cure (the facts face built once in oirHoistInvariantAccess and passed into hoistOnForm, facts.ts untouched, outputs and emitted module bytes byte-identical); the census and the perf notes' ranking judge the final tree, not this verdict",
+   "note": "oir-hoist 173.5/673.7/2759.3 ms at 2000/4000/8000 functions before -> 47.4/103.5/264.2 after (3.6x/6.4x/11.2x), the interleaved same-window leg at 8000 reads 9.9x, the whole compile's totals scale 1.85-1.93 per 2x after the cure (record: the ladder's legs and lab/results/hoistfacts-ab-2026-12-31.json's cure block)"
+  },
+  {
+   "record": "jsonkern-ab-2026-12-31.json",
+   "kind": "ab-eras",
+   "harness": "lab/jsonkern-ab.mjs \u2014 calibrated interleaved min-of-12-rounds in one process on V8 and 5 interleaved spawn rounds through the CLI on wasmtime, the checksum re-verified every run and both sides must agree, the calibration kernel machine-fit, the commits of both sides named in the record",
+   "engines": "rho on V8 (node v26.15.0) and wasmtime 52.0.1, beforeCommit 871c04cc0 against afterCommit 550fa5c68, the JS twin (lab/kernels/json.mjs) measured in the same window for the ratio context",
+   "reason": "the record is the std/json parse cure's A/B verdict committed with the cure (the flat tree build, the fused member close, the byte-direct scans); the window is named loaded honestly (loadavg 2.58 against the 1.5 quiet bar, calibration healthy 0.99x), so the ratio rides advisory per the loaded-window law until a quiet re-take re-states it",
+   "note": "json 1 MiB: V8 27.81 -> 22.13 ms (0.80x), wasmtime 49.21 -> 40.19 ms (0.82x), the same-window JS-twin ratio 1.47x -> 1.17x, checksums identical every round on both engines; the residual 1.17x over the 1.10x parity bar is gap-filed to the parsed tree's per-node allocation and RC traffic (the phase mirror's after face)"
+  },
+  {
+   "record": "jsonphase-profile-2026-12-31.json",
+   "kind": "absolute",
+   "harness": "lab/jsonphase-profile.mjs \u2014 six rho compilations of lab/kernels/json.rho differing only in the phase() selector, the generation block spliced verbatim, 3 warm-ups, min-of-9 per phase, checksum re-verified every run, the JS twin's phases timed in-process over the same document",
+   "engines": "rho on V8 over the committed std tree and the scratch instrumented copy, the JS twin beside (node v26.15.0)",
+   "reason": "the json kernel's pre-cure phase attribution: the subtraction splits the parse into scan, materialize, arenas+close+node allocation and member sort+dedup, aiming the cure lane at the tree build rather than the byte scanning; walls carry weather (loadavg 4.47 at start), the shares are the within-run signal",
+   "note": "full 28.74 ms with gen 7.06 and parse 18.86 split scan 5.01 / materialize 2.05 / arenas+close+Json allocs 9.27 / member sort+dedup 2.53; the JS twin's parse reads 8.04 ms \u2014 the tree build is the family's cost, not the byte scanning"
+  },
+  {
+   "record": "jsonphase-profile-after-2026-12-31.json",
+   "kind": "absolute",
+   "harness": "lab/jsonphase-profile.mjs, same harness and method as the pre-cure face (the instrument walks now carry the no-close container patch)",
+   "engines": "rho on V8 over the cured std tree, the JS twin beside",
+   "reason": "the json kernel's post-cure phase attribution on the lane's tree; the residual's shares are the gap filing's evidence (loadavg 6.62 at start, walls carry weather)",
+   "note": "full 22.99 ms with gen 7.1 and parse 13.08 split scan 3.85 / materialize 2.02 / member close 0.14 / node arrays and allocation 7.07 \u2014 the ~129k Json nodes' per-node allocation is the family's residual floor, the compiler lever the gap filing names"
+  },
+  {
+   "record": "capsmooth-diff-before.json",
+   "kind": "absolute",
+   "harness": "RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 1800 -- node lab/capsmooth-diff.mjs lab/results/capsmooth-diff-before.json",
+   "engines": "compile-time + in-process V8 runs (the wasmparity corpus and the match-ladder rungs on the node engine leg, wasmparity's nodeLeg verbatim), one tree, the runner's footprint peaks load-independent",
+   "reason": "the capmove lane's before-face differential: every corpus program compiled at the 131072 substrate cap, run twice per program for the determinism control, recording exit status, stdout/stderr sha256 and live-object counts — the face the raised-cap face must reproduce",
+   "note": "the A/B's before side; the after side (capsmooth-diff-after2.json, on the cured tree) compares byte-identical per program"
+  },
+  {
+   "record": "capsmooth-diff-after.json",
+   "kind": "absolute",
+   "harness": "RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 1800 -- node lab/capsmooth-diff.mjs lab/results/capsmooth-diff-after.json",
+   "engines": "compile-time + in-process V8 runs, one tree, the runner's footprint peaks load-independent",
+   "reason": "the capmove lane's after-face differential on the raised cap before the rescan cures landed (the intermediate state); the record's twin after2 is the landed face",
+   "note": "superseded by capsmooth-diff-after2.json for the landed face; kept as the intermediate's own reading"
+  },
+  {
+   "record": "capsmooth-diff-after2.json",
+   "kind": "absolute",
+   "harness": "RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 1800 -- node lab/capsmooth-diff.mjs lab/results/capsmooth-diff-after2.json",
+   "engines": "compile-time + in-process V8 runs, one tree, the runner's footprint peaks load-independent",
+   "reason": "the capmove lane's landed-face differential: the corpus compiled at the 262144 substrate budget with the rescan cures, run twice per program — 354 programs, zero behavior drift against the before face (exit status, stdout sha, stderr sha, trap class, live-object counts), zero self-nondeterminism",
+   "note": "the differential statement the lane's A/B record cites; behavior-preserving includes the match-20000 rung whose optimization face the raise changed"
   }
  ]
 }
