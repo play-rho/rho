@@ -90,8 +90,9 @@ export interface CompileResult {
   /**
    * The substrate conversion census (pipeline.ts's BailCensus), present on
    * optimized builds: per substrate pass that ran, the functions whose
-   * judgment ran on the structured-SSA form, the ones that bailed to the
-   * MIR treatment, and every distinct bail reason with its count. A
+   * judgment ran on the structured-SSA form, the ones whose conversion
+   * bailed (the original body kept whole, the pass skipped them), and every
+   * distinct bail reason with its count. A
    * diagnostic surface only: the compiled bytes are identical with and
    * without it. The conversion law it serves: NO function declines
    * conversion for a loop — a loop-shaped reason here is a bug.

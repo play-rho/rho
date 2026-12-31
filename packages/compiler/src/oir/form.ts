@@ -2446,7 +2446,9 @@ function leafOperandSlots(raw: IrInstr): number[] {
 
 /** Convert one MIR function body to the SSA form. Throws `OirBail` on any
  * shape the modeled surface does not carry — the caller keeps the original
- * body and runs it through the ordinary (legacy) treatment. */
+ * body and the pass skips the function, the reason counted in the census
+ * (after the fallback retirement there is no second treatment to hand a
+ * bail to; the substrate is the only optimizer). */
 export function lowerToOir(func: Pick<IrFunc, "params" | "locals" | "body"> & Partial<Pick<IrFunc, "extern" | "extraResult" | "padDefers">>): OirFunc {
   // The function-level guards: shapes whose out-of-body machinery the
   // conversion cannot see. An extern has no body; the guarded-defer

@@ -221,14 +221,16 @@ interface PassOutputs {
 }
 
 /** One substrate pass's conversion split: the functions whose judgment ran
- * on the structured-SSA form and the ones that bailed to the MIR treatment,
- * with every distinct bail reason and its count — the census law: a bail
- * set that only shrinks must not hide inside one aggregate number, every
- * reason names itself. */
+ * on the structured-SSA form and the ones whose conversion bailed (the
+ * original body kept whole, the pass skipped them), with every distinct
+ * bail reason and its count — the census law: a bail set that only shrinks
+ * must not hide inside one aggregate number, every reason names itself. */
 export interface BailCensusEntry {
   /** Functions whose judgment ran on the form. */
   oirFuncs: number;
-  /** Functions whose conversion bailed (they took the MIR treatment). */
+  /** Functions whose conversion bailed (the original body kept whole;
+   * after the fallback retirement there is no second treatment to hand
+   * a bail to). */
   bailedFuncs: number;
   /** The per-reason bail tally (reason code -> function count). */
   bailReasons: Record<string, number>;
@@ -491,7 +493,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
         .map(([k, v]) => `${k} ${v}`)
         .join(", ");
       ctx.remark(
-        `oir: ${result.oirFuncs} function(s) converted, ${result.bailedFuncs} bailed to the MIR treatment${reasons.length > 0 ? ` (${reasons})` : ""}`,
+        `oir: ${result.oirFuncs} function(s) converted, ${result.bailedFuncs} bailed, the original body kept${reasons.length > 0 ? ` (${reasons})` : ""}`,
       );
     },
   },
@@ -532,7 +534,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
       ctx.remark(
         `oir-bounds: ${result.renamed} renamed, ${result.sliceChecksDeleted} slice checks deleted, ` +
           `${result.fixChecksDropped} fixed checks dropped, ${result.preludes} prelude(s); ` +
-          `${result.oirFuncs} converted, ${result.bailedFuncs} bailed to the MIR treatment` +
+          `${result.oirFuncs} converted, ${result.bailedFuncs} bailed, the original body kept` +
           `${boundsReasons.length > 0 ? ` (${boundsReasons})` : ""}`,
       );
     },

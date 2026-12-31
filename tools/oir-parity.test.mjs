@@ -263,8 +263,9 @@ describe("the conversion census (the whole corpus, compile-only)", () => {
   // The census law at full width: every program the differential corpus
   // carries compiles through the one pipeline and declines NO function
   // — the bail tally of any spelling reds with its program and reason.
-  // A declined function rides its MIR treatment and could drift from
-  // the converted ones without the differential ever seeing the seam,
+  // A declined function rides its unoptimized original body and could
+  // drift from the converted ones without the differential ever seeing
+  // the seam,
   // so the census is its own gate leg, beside the parity the sweep
   // judges. The leg is compile-only (one level — the full sweep
   // re-checks the census at every level and SIMD axis, with the record
