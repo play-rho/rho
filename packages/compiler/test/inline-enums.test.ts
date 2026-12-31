@@ -1061,4 +1061,215 @@ describe("inline enums: the guarded slot's word spells i64", () => {
     assert.ok(dupGuarded >= 1, "the guarded copies bump through dupGuarded");
     assert.ok(dropGuarded >= 1, "the guarded releases walk through dropGuarded");
   });
+
+  // The f32 twin of the width law: the guard letters carry no f32 word (a
+  // guarded member rides O, the 4-byte i32 slot, or Q, the 8-byte i64
+  // slot), so an f32 width-union winner spelling the guarded slot's first
+  // word f32 handed the group-array helpers a Q (i64) signature over f32
+  // member rows and locals — the module refused at the engine (`call
+  // expected type i64, found local.get of type f32`). The law's own width:
+  // the first word spells i64 whenever the slot guards and a float won the
+  // union. The order law: NO ordering spells f32 — the f32-first ordering's
+  // winner rides the i64 rewrite (wide), and the string-first ordering's
+  // i32 tie winner keeps the 4-byte O slot whose one word the handle fills
+  // exactly (both orderings construct and run green — the original bug was
+  // order-dependent: only the f32-first spelling emitted).
+  it("the guarded slot's first word spells i64 for an f32 width-union winner, no ordering spells f32", () => {
+    for (const [decl, expectedMask, expectedWord, expectedWide] of [
+      ["enum Hold { Wide(f32), Tagged(string) }", 2, "i64", true],
+      ["enum Hold { Tagged(string), Wide(f32) }", 1, "i32", false],
+    ] as const) {
+      const res = check(`${decl} fn main() -> i32 { let a = Hold.Wide(1.5); return 0; }`);
+      assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+      const ir = lowerModule(res);
+      let def: EnumDef | undefined;
+      for (const f of ir.funcs) {
+        for (const l of f.locals) {
+          const t = l.type;
+          if (t !== undefined && t.kind === "enum" && t.def.name === "Hold") def = t.def;
+        }
+      }
+      assert.ok(def !== undefined, "the compiled IR carries the Hold def");
+      assert.equal(def.inline, true, "Hold qualifies for the inline layout");
+      const words = inlineEnumMembers(def).map((m) => m.wasm);
+      assert.ok(!words.includes("f32"), `no word spells f32 in either ordering, got: ${words.join(", ")}`);
+      assert.equal(words[1], expectedWord, `the guarded slot's word spells ${expectedWord}`);
+      const guards = inlineEnumGuardSlots(def);
+      assert.equal(guards.length, 1, "one guarded slot");
+      assert.equal(guards[0]!.slot, 0, "the payload slot is guarded");
+      assert.equal(guards[0]!.mask, expectedMask, "the heap variant carries the guard mask's own bit");
+      assert.equal(guards[0]!.wide, expectedWide, `the slot rides the ${expectedWord} word's own width class`);
+    }
+  });
+
+  it("enum Hold { Wide(f32), Tagged(string) } runs both variants leak-free with every f32 payload bit-exact", async () => {
+    // The f32 twin's gate red's face, end to end: both variants constructed,
+    // the f32 payloads read back through the i64-spelled guarded word and
+    // compared against their exact bit patterns — ±0 (the sign word
+    // survives the i64 round trip), ±inf, the canonical NaN, the subnormal
+    // extremes, and a negative non-power value by value equality. The bit
+    // pins ride the f32-exact integer constants (the same convention the
+    // f64 twin's pins keep). Before the cure this shape compiled but the
+    // group-array helpers refused the module (an i64 slot over f32 rows).
+    await runMain(
+      `
+      enum Hold { Wide(f32), Tagged(string) }
+      fn main() -> i32 {
+        let mut ok = 0;
+        let a = Hold.Wide(1.5);
+        match a { Hold.Wide(v) => { if v.toBits() == 1069547520 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let b = Hold.Wide(-2.25);
+        match b { Hold.Wide(v) => { if v == -2.25 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let c = Hold.Wide(0.0);
+        match c { Hold.Wide(v) => { if v.toBits() == 0 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let d = Hold.Wide(-0.0);
+        match d { Hold.Wide(v) => { if v.toBits() == -2147483648 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let e = Hold.Wide(1.0 / 0.0);
+        match e { Hold.Wide(v) => { if v.toBits() == 2139095040 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let f = Hold.Wide(-1.0 / 0.0);
+        match f { Hold.Wide(v) => { if v.toBits() == -8388608 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let g = Hold.Wide(0.0 / 0.0);
+        match g { Hold.Wide(v) => { if v.toBits() == 2143289344 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let h = Hold.Wide(1.0e-45);
+        match h { Hold.Wide(v) => { if v.toBits() == 1 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let i = Hold.Wide(-1.0e-45);
+        match i { Hold.Wide(v) => { if v.toBits() == -2147483647 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let t = Hold.Tagged("guard");
+        match t { Hold.Wide(v) => {}, Hold.Tagged(s) => { if s == "guard" { ok += 1; } } }
+        ok
+      }
+    `,
+      10,
+    );
+  });
+
+  it("enum Hold { Tagged(string), Wide(f32) } runs both variants leak-free with every f32 payload bit-exact", async () => {
+    // The order twin: the string declared FIRST, the f32 winner second —
+    // the same bits through the same i64-spelled word, the order law's
+    // other face.
+    await runMain(
+      `
+      enum Hold { Tagged(string), Wide(f32) }
+      fn main() -> i32 {
+        let mut ok = 0;
+        let a = Hold.Wide(1.5);
+        match a { Hold.Wide(v) => { if v.toBits() == 1069547520 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let b = Hold.Wide(-2.25);
+        match b { Hold.Wide(v) => { if v == -2.25 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let c = Hold.Wide(0.0);
+        match c { Hold.Wide(v) => { if v.toBits() == 0 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let d = Hold.Wide(-0.0);
+        match d { Hold.Wide(v) => { if v.toBits() == -2147483648 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let e = Hold.Wide(1.0 / 0.0);
+        match e { Hold.Wide(v) => { if v.toBits() == 2139095040 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let f = Hold.Wide(-1.0 / 0.0);
+        match f { Hold.Wide(v) => { if v.toBits() == -8388608 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let g = Hold.Wide(0.0 / 0.0);
+        match g { Hold.Wide(v) => { if v.toBits() == 2143289344 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let h = Hold.Wide(1.0e-45);
+        match h { Hold.Wide(v) => { if v.toBits() == 1 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let i = Hold.Wide(-1.0e-45);
+        match i { Hold.Wide(v) => { if v.toBits() == -2147483647 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let t = Hold.Tagged("guard");
+        match t { Hold.Wide(v) => {}, Hold.Tagged(s) => { if s == "guard" { ok += 1; } } }
+        ok
+      }
+    `,
+      10,
+    );
+  });
+
+  it("the f32 payloads round-trip bit-exact through a guarded group array", async () => {
+    // The array element law's face — the engine refusal's own: Array[Hold]
+    // stores the guarded groups inline, the f32 word rides the guarded
+    // element copy through the Q (i64) slot, leak-free with the string
+    // variant stored beside the float ones.
+    await runMain(
+      `
+      enum Hold { Wide(f32), Tagged(string) }
+      fn main() -> i32 {
+        let mut arr: Array[Hold] = Array.new();
+        arr.push(Hold.Wide(1.5));
+        arr.push(Hold.Wide(-0.0));
+        arr.push(Hold.Wide(0.0 / 0.0));
+        arr.push(Hold.Tagged("kept"));
+        let mut ok = 0;
+        match arr[0] { Hold.Wide(v) => { if v.toBits() == 1069547520 { ok += 1; } }, Hold.Tagged(s) => {} }
+        match arr[1] { Hold.Wide(v) => { if v.toBits() == -2147483648 { ok += 1; } }, Hold.Tagged(s) => {} }
+        match arr[2] { Hold.Wide(v) => { if v.toBits() == 2143289344 { ok += 1; } }, Hold.Tagged(s) => {} }
+        match arr[3] { Hold.Wide(v) => {}, Hold.Tagged(s) => { if s == "kept" { ok += 1; } } }
+        ok
+      }
+    `,
+      4,
+    );
+  });
+
+  it("the f32 payloads survive a value-struct embed and a call boundary", async () => {
+    // The copy law's faces the width casts ride: a value struct embeds the
+    // guarded enum (its members splice the i64 word beside the struct's own
+    // — the groupGet/groupInit reinterprets), and a call flattens the group
+    // over the declared i64 spelling both ways. The negative payload pins
+    // value equality (the exact bit word the i64 spelling carries); the
+    // string variant rides along so the guard's masks stay live.
+    await runMain(
+      `
+      enum Hold { Wide(f32), Tagged(string) }
+      value struct Cap { e: Hold, n: i32 }
+      fn widen(a: Hold) -> Hold { return a; }
+      fn main() -> i32 {
+        let cap = Cap { e: Hold.Wide(1.5), n: 3 };
+        let mut ok = 0;
+        match cap.e { Hold.Wide(v) => { if v.toBits() == 1069547520 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let b = widen(Hold.Wide(-2.25));
+        match b { Hold.Wide(v) => { if v == -2.25 { ok += 1; } }, Hold.Tagged(s) => {} }
+        let u = widen(Hold.Tagged("call"));
+        match u { Hold.Wide(v) => {}, Hold.Tagged(s) => { if s == "call" { ok += 1; } } }
+        ok
+      }
+    `,
+      3,
+    );
+  });
+
+  it("the f32 guarded word's copies and releases ride the guarded ops", async () => {
+    // The rc-traffic pin, the f32 twin's spelling: the guarded layout's
+    // dup/drop pair speaks the tag guard, the balance verifier holds, and
+    // the run is leak-free.
+    const result = compile(
+      `
+      enum Hold { Wide(f32), Tagged(string) }
+      fn main() -> i32 {
+        let a = Hold.Wide(1.5);
+        let t = Hold.Tagged("guard");
+        let mut ok = 0;
+        match a { Hold.Wide(v) => { if v.toBits() == 1069547520 { ok += 1; } }, Hold.Tagged(s) => {} }
+        match t { Hold.Wide(v) => {}, Hold.Tagged(s) => { if s == "guard" { ok += 1; } } }
+        ok
+      }
+    `,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+    const main = result.ir!.funcs.find((f) => f.name === "main");
+    assert.ok(main !== undefined, "expected main in the IR");
+    let dupGuarded = 0;
+    let dropGuarded = 0;
+    const walk = (instrs: { k: string }[]): void => {
+      for (const ins of instrs) {
+        if (ins.k === "dupGuarded") dupGuarded += 1;
+        if (ins.k === "dropGuarded") dropGuarded += 1;
+        for (const key of ["then", "else", "body", "condInstrs"] as const) {
+          const sub = (ins as unknown as Record<string, { k: string }[] | undefined>)[key];
+          if (sub !== undefined) walk(sub);
+        }
+      }
+    };
+    walk(main.body);
+    assert.ok(dupGuarded >= 1, "the guarded copies bump through dupGuarded");
+    assert.ok(dropGuarded >= 1, "the guarded releases walk through dropGuarded");
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    assert.equal((instance.exports["main"] as () => number)(), 2);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
 });

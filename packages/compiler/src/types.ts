@@ -890,9 +890,29 @@ export function inlineEnumMembers(def: EnumDef): ValueStructMember[] {
         if (best === undefined || m.size > best.size) best = m;
       }
       // The guarded slot's first word is the guarded one (the
-      // single-guarded-slot law): its spelling is the i64 the guard ops
-      // read, never the f64 a wider scalar union winner spelled.
-      if (guarded && k === 0 && best!.wasm === "f64") best = { ...best!, wasm: "i64" };
+      // single-guarded-slot law): its spelling is the i64 the guard ops and
+      // every memory walker read — the guard law's canonical spelling (the
+      // pointer sits in the wide word's low half and every guarded load
+      // wraps) — never the f64 a same-width scalar union winner spelled, and
+      // never the f32 a narrower one. The f32 winner's own face: the
+      // group-array guard letters carry no f32 word (a guarded member rides
+      // O, the 4-byte i32 slot, or Q, the 8-byte i64 slot), so an f32
+      // spelling handed the helpers a Q (i64) signature over f32 member rows
+      // and locals — the module refused at the engine (`call expected type
+      // i64, found local.get of type f32`). The member's rho type stays the
+      // payload's own: the constructor stores and the payload reads/writes
+      // ride the emitter's width casts (reinterpret + extend over, wrap +
+      // reinterpret back — bit-exact both ways, the same route every
+      // narrower union word rides), and the word's geometry widens to the
+      // i64 class (8 bytes, 8-aligned) so the slot's offsets, the
+      // value-struct embeds, the ABI flattening and the group-array strides
+      // all spell the same 8-byte word the guard law walks (`g.wide` reads
+      // the widened word true). The f64 winner's cure keeps its spread form
+      // — the member already carried the 8-byte geometry, only the spelling
+      // moved.
+      if (guarded && k === 0 && (best!.wasm === "f64" || best!.wasm === "f32")) {
+        best = { type: best!.type, wasm: "i64", offset: best!.offset, align: 8, size: 8, index: best!.index };
+      }
       words.push(best!);
     }
     const align = Math.max(4, ...words.map((m) => m.align));
