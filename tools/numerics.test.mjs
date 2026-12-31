@@ -1023,6 +1023,31 @@ describe("numerics: the gate reds on every planted arm substitution (live)", () 
     );
   });
 
+  it("the regression plant reds the parity floor (every rho arm planted at opt none)", async (t) => {
+    if (skipIfSaturated(t)) return;
+    const { armSources, takeV8 } = await import(new URL("../lab/numerics/harness.mjs", import.meta.url).href);
+    const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
+    // The whole-call dense row is the regression plant's row class: the
+    // healthy call rides at parity, and with every rho arm at opt "none"
+    // the whole call's own overhead (the shape gate, the fresh NdArray,
+    // its data allocation) rides unoptimized too — the parity ratio
+    // reads far past the 1.10x bar (measured 3x on this machine). A
+    // lean kernel row keeps beating the fround-free JS twin even at opt
+    // none, so the pin plants the row class whose parity actually reds;
+    // a plant that failed to plant (the optimized walk in the label)
+    // reads at or under the bar and reds the pin.
+    const row = ROWS.find((r) => r.id === "ndarray/numeric.add-f64");
+    const shape = { n: 4096 };
+    const cfg = { name: "plant-test-regression", reps: 400, ...shape };
+    const arms = armSources(row, shape, "scalar-regression");
+    const v8 = await takeV8(cfg, { kernels: arms.kernelsArm, scalar: arms.scalarArm, js: { js: row.jsRun(cfg) } }, { rounds: 2, warmups: 2 });
+    const parity = v8.minMs.scalar / v8.minMs.js;
+    assert.ok(
+      parity > FLOORS.parity.value,
+      `the regression-planted row's parity read ${parity.toFixed(2)}x — the plant did not red the parity floor`,
+    );
+  });
+
   it("the unplanted row holds its acceleration floor (the plant's contrast)", async (t) => {
     if (skipIfSaturated(t)) return;
     const { armSources, takeV8 } = await import(new URL("../lab/numerics/harness.mjs", import.meta.url).href);

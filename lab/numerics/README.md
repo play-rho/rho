@@ -399,12 +399,26 @@ reads red, never green). The live plant:
 `--plant <row>` forces the named row's scalar arm in place of its
 accelerated one (compiling the accelerated arm at `features: []`);
 `:reverse` forces the accelerated arm in place of the SIMD-off twin
-(the twin compiles at the default build); `:small` measures the row at
-its smallest size while the labels claim the large-input parity floor.
-The gate re-measures the row live and must red on the plant — a gate
-that stayed green under a planted breach is a gate that reads labels,
-not measurements, and it fails itself. The plant directions are tested
-in `tools/numerics.test.mjs`.
+(the twin compiles at the default build); `:regression` plants a
+scalar regression — every rho arm of the row compiles at `opt: "none"`
+and the parity floor reds; `:small` measures the row at its smallest
+size while the labels claim the large-input parity floor. The gate
+re-measures the row live and must red on the plant — a gate that
+stayed green under a planted breach is a gate that reads labels, not
+measurements, and it fails itself. The plant directions are tested in
+`tools/numerics.test.mjs`; the proven invocations on the M-series
+machine are `--plant kernels/vectorf32.axpyInto-f32` (scalar) and the
+same row with `:reverse`, `ndarray/numeric.add-f64:regression` (the
+whole public call at `opt: "none"` reads 3x parity against the 1.10
+bar) and `ndarray/numeric.add-f32:small` (the 8-cell whole call reads
+15x parity) — the small plant needs a row whose whole-call overhead
+breaches the parity floor at the smallest size, the allocating
+whole-call rows being its class; a buffer-reusing Into row can hold
+parity at n=8 and the plant says so with the same loud self-fail
+instead of a fake red. The regression plant detects on any red verdict
+the planted arms produce: the same-binary acceleration collapse reds
+whenever the row carries an acceleration-family floor, and the parity
+floor reds on the whole-call rows.
 
 The release gate's verdict path (`--verdict <record>`) recomputes the
 promise verdicts from the record's own readings — no measurement, no
