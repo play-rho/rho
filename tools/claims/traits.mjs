@@ -463,6 +463,34 @@ fn main() -> i32 {
   ["op/string-result-no-leak", 'struct Name {\n  first: string,\n  last: string\n}\nimpl Add for Name {\n  fn add(self, other: Name) -> Name {\n    return Name {\n      first: self.first + other.first,\n      last: self.last + other.last\n    };\n  }\n}\nfn main() -> i32 {\n  let c = Name {\n    first: "ada",\n    last: "lovelace"\n  } + Name {\n    first: "grace",\n    last: "hopper"\n  };\n  return c.first.len() * 100 + c.last.len();\n}\n', "", 814],
   ["op/primitive-reject", 'impl Add for i32 {\n  fn add(self, other: i32) -> i32 {\n    return self + other;\n  }\n}\nfn main() -> i32 {\n  return 0;\n}\n', "COMPILE-REJECT", 0],
 
+  // ---- the checked trait family (std/checked): the wrap/saturate bounds' ----
+  // ---- exactness law. Satisfaction is impl-keyed, so the builtin machine ----
+  // ---- ops never answer a checked bound; the bound-driven dispatch is    ----
+  // ---- bit-exact two's complement; the refusal laws stay intact beside   ----
+  // ---- the family (the E0230/E0207/E0235 refusals pin in the runner's    ----
+  // ---- inline probes, which carry the diagnostic codes).                 ----
+  // The bound-driven wrap accumulator: one generic body, dispatched through
+  // std/checked's registered impl, answering the exact two's-complement wrap
+  // of 2147483647 + 5 + 5 — the bound means the wrap law and delivers it.
+  ["checked/trait-satisfaction-run", `STDDEP import "std/checked";
+
+fn sumWrap[T: checked.WrappingAdd](xs: Array[T]) -> T {
+  let mut acc = xs.get(0);
+  let mut i = 1;
+  while i < xs.len() {
+    acc = acc.wrappingAdd(xs.get(i));
+    i += 1;
+  }
+  acc
+}
+
+fn main() -> i32 {
+  let xs: Array[i32] = [2147483647, 5, 5];
+  println(sumWrap(xs));
+  0
+}
+`, "-2147483639\n", 0],
+
   // ---- Cmp: ordering operators through impl Cmp (cmp returns i32; the ----
   // ---- operators read only its sign), plus the rejections of the law. ----
   // All four ordering operators from one cmp method, leak-checked.
