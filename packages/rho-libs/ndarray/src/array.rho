@@ -107,6 +107,14 @@ fn frame[T: protocol.Cell](
 /// The frame's inline form: the caller's shape table, fresh contiguous
 /// strides computed straight into the tables. The owning constructors
 /// ride this after the buffer is built.
+///
+/// The walks are `while`-spelled over the rank (the `frame` spelling
+/// above): the range-iterator form pulled a `Range__next` protocol call
+/// per axis inside each walk and kept the checked element get on the
+/// caller's shape table (the iterator's bound is no counting shape the
+/// bounds pass reads), and the from row's census arm carried that tax
+/// per construction. Same indices, same order — the answers are
+/// bit-identical.
 fn owningFrame[T: protocol.Cell](cells: Array[T.Store], rank: i32, shape: Array[i32]) -> NdArray[T] {
   let mut h = NdArray[T] {
     storage: storage.NdStorage.Owning(storage.makeOwning[T](cells)),
@@ -116,12 +124,16 @@ fn owningFrame[T: protocol.Cell](cells: Array[T.Store], rank: i32, shape: Array[
     stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
   };
   let mut acc = 1;
-  for k in (0..rank).rev() {
+  let mut k = rank;
+  while k > 0 {
+    k -= 1;
     h.stridesInline[k] = acc;
     acc *= shape[k];
   }
-  for k in 0..rank {
-    h.shapeInline[k] = shape[k];
+  let mut k2 = 0;
+  while k2 < rank {
+    h.shapeInline[k2] = shape[k2];
+    k2 += 1;
   }
   return h;
 }
@@ -336,7 +348,32 @@ pub fn from[T: protocol.Cell](
   if !rankInCap(shape.len()) {
     return Err(storage.NdError.BadShape(shape.len(), 8));
   }
-  let n = cellCount(shape)?;
+  // The cell count, spelled here: the cellCount law transcribed (the
+  // flatWindow precedent — the hot face reads its own fields so the
+  // hot path pays no cross-module call and no answer box). A negative
+  // dimension or an overflowing product answers the same BadShape, the
+  // same position and value, the shared name answers; the loop bounds
+  // on `shape.len()`, so the dimension reads ride elided accesses.
+  let mut n = 1;
+  let mut k = 0;
+  while k < shape.len() {
+    let d = shape[k];
+    if d < 0 {
+      return Err(storage.NdError.BadShape(k, d));
+    }
+    // A zero axis multiplies to an empty handle: the record's EmptyAxis
+    // answers where an operation needs its cells, never here.
+    if d != 0 {
+      let next = n * d;
+      if next / d != n {
+        return Err(storage.NdError.BadShape(k, n));
+      }
+      n = next;
+    } else {
+      n = 0;
+    }
+    k += 1;
+  }
   let slots = runSlots[T](n);
   if slots != cells.len() {
     return Err(storage.NdError.SizeMismatch(slots, cells.len()));
