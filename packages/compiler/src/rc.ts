@@ -19,7 +19,7 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
-import { EnumDef, EnumType, StructType, fieldAtOffset, groupTypeMembers, inlineEnumGuardSlots, isGuardedInlineEnum, typeName } from "./types.js";
+import { EnumDef, EnumType, RhoType, StructType, fieldAtOffset, groupReachesGuardedEnum, groupTypeMembers, inlineEnumGuardSlots, isGuardedInlineEnum, isGuardedSpanRowType, typeName, valueStructFieldSpan } from "./types.js";
 import { Span } from "./span.js";
 import { walkInstrs } from "./irwalk.js";
 
@@ -950,30 +950,69 @@ class RcInserter {
   }
 
   /**
+   * Whether the slot at `index` is a VALUE STRUCT row whose layout reaches a
+   * guarded inline enum (`isGuardedSpanRowType`): the row's own member words
+   * carry embedded handle words, so the row joins the state machine — the
+   * frame's owner of the embedded counts. Its lifecycle rides the guarded op
+   * forms' ROW spellings (dropGuarded over the row's sites, the whole-row
+   * dupGuarded bump on a copy); a member-overwrite pre-releases the span's
+   * words under the span's own tag (the `member` form).
+   */
+  private isGuardedSpanSlot(index: number): boolean {
+    const local = this.fn.locals[index];
+    return local !== undefined && isGuardedSpanRowType(local.type);
+  }
+
+  /** Either guarded shape: a guarded enum slot or a guarded span row. */
+  private isGuardedSlot(index: number): boolean {
+    return this.isGuardedGroupSlot(index) || this.isGuardedSpanSlot(index);
+  }
+
+  /**
+   * Whether the row-member index `member` names the span START of a field
+   * whose type reaches a guarded inline enum — the first fill of that
+   * field's member-wise overwrite, where the span's pre-release fires (the
+   * later fills of the same span name their own indexes and must not
+   * re-release).
+   */
+  private groupMemberIsGuardedSpanStart(type: RhoType, member: number): boolean {
+    if (type.kind !== "struct" || type.def.value !== true) return false;
+    for (const field of type.def.fields) {
+      if (!groupReachesGuardedEnum(field.type, new Set())) continue;
+      const span = valueStructFieldSpan(type.def, field.name);
+      if (span !== undefined && span.start === member) return true;
+    }
+    return false;
+  }
+
+  /**
    * Whether the slot participates in the RC state machine at all: the plain
-   * heap slots (one owned reference, the drop/dup forms) AND the guarded
+   * heap slots (one owned reference, the drop/dup forms), the guarded
    * group slots (the same state machine over the guarded word, the guarded
-   * op forms). Every slot-law site reads this instead of `isHeapSlot` so a
-   * guarded slot joins the machine with its own op spellings.
+   * op forms), AND the guarded span rows (the same machine over every
+   * embedded handle word — the row is the frame's owner of those counts).
+   * Every slot-law site reads this instead of `isHeapSlot` so a guarded
+   * slot joins the machine with its own op spellings.
    */
   private isManagedSlot(index: number): boolean {
-    return this.isHeapSlot(index) || this.isGuardedGroupSlot(index);
+    return this.isHeapSlot(index) || this.isGuardedSlot(index);
   }
 
   /** The drop op the slot's law speaks: guarded groups release under the tag guard. */
   private slotDrop(index: number): IrInstr {
-    return this.isGuardedGroupSlot(index) ? { k: "dropGuarded", local: index } : { k: "drop", local: index };
+    return this.isGuardedSlot(index) ? { k: "dropGuarded", local: index } : { k: "drop", local: index };
   }
 
   /**
    * The copy law's bump: after a member-wise copy lands a guarded group in
    * slot `dst`, the whole-group bump adds the handle count under `dst`'s own
-   * tag word (the copy carried tag and payload together). Plain scalar heap
-   * words keep the `dup` pair.
+   * tag word (the copy carried tag and payload together) — and a guarded
+   * span row's copy bumps every embedded handle word under its own
+   * embedding's tag. Plain scalar heap words keep the `dup` pair.
    */
   private slotDup(dst: number, src: number): IrInstr {
     const local = this.fn.locals[dst];
-    if (local !== undefined && isGuardedInlineEnum(local.type)) return { k: "dupGuarded", reg: dst };
+    if (local !== undefined && this.isGuardedSlot(dst)) return { k: "dupGuarded", reg: dst };
     return { k: "dup", dst, src };
   }
 
@@ -1003,6 +1042,29 @@ class RcInserter {
   private consumeSlot(index: number, state: Map<number, SlotState>): void {
     if (!this.isManagedSlot(index)) return;
     state.set(index, "consumed");
+  }
+
+  /**
+   * The allocation family's consume of a source whose WORD the allocation
+   * stores member-wise (a heap struct's value-struct field, a boxed enum's
+   * group payload splice, a closure environment's member captures). The
+   * row's ownership claim transfers to the allocation — the allocation's own
+   * disposal releases it — but the emitter's group stores never zero a
+   * non-heap group row, so the row's words stay bit-valid and a LATER read
+   * of the row is not a use after move: the row transitions to "borrowed"
+   * (no frame-end drop expects it, every read accepts it), the verifier's
+   * `consumeAllocatedGroup` twin. A plain heap source keeps the plain
+   * consumption (its word is zeroed at emission).
+   */
+  private consumeStoredGroup(index: number, state: Map<number, SlotState>): void {
+    if (this.isGuardedSlot(index)) {
+      const s = state.get(index) ?? "uninit";
+      if (s === "owned" || s === "maybe" || s === "borrowed") {
+        state.set(index, "borrowed");
+        return;
+      }
+    }
+    this.consumeSlot(index, state);
   }
 
   private homeHas(index: number): boolean {
@@ -1692,7 +1754,7 @@ class RcInserter {
       this.resetFrames();
       const padState = new Map<number, SlotState>();
       for (const local of this.fn.locals) {
-        if (local.heap === true || this.isGuardedGroupSlot(local.index)) padState.set(local.index, "maybe");
+        if (local.heap === true || this.isGuardedSlot(local.index)) padState.set(local.index, "maybe");
       }
       const padResult = this.walk(this.fn.padDefers, padState);
       const padOut = [...padResult.instrs];
@@ -1769,7 +1831,7 @@ class RcInserter {
 
         case "allocStruct": {
           for (const field of instr.fields) {
-            this.consumeSlot(field.src, state);
+            this.consumeStoredGroup(field.src, state);
           }
           this.initSlot(instr.dst, out, state, "owned");
           out.push(instr);
@@ -1779,7 +1841,7 @@ class RcInserter {
         case "allocEnum": {
           // Allocation consumes every payload value it stores.
           for (const payload of instr.payloads) {
-            this.consumeSlot(payload.src, state);
+            this.consumeStoredGroup(payload.src, state);
           }
           this.initSlot(instr.dst, out, state, "owned");
           out.push(instr);
@@ -1796,9 +1858,13 @@ class RcInserter {
           // payload (a guarded group spliced member-wise) is the one
           // exception: its handle word is COPIED into the assembled group,
           // so the source keeps ownership and the assembled group's own
-          // whole-group bump (after the init) adds the count.
+          // whole-group bump (after the init) adds the count. A guarded
+          // span row payload (the assembled group stores the row's words
+          // member-wise) rides the borrowed transition — the assembled
+          // enum's own disposal releases the embedded words (the drop
+          // walk's enum arm), the row's words stay bit-valid.
           for (const payload of instr.payloads) {
-            this.consumeSlot(payload.src, state);
+            this.consumeStoredGroup(payload.src, state);
           }
           this.initSlot(instr.dst, out, state, "owned");
           out.push(instr);
@@ -1810,12 +1876,16 @@ class RcInserter {
           // capture (a value struct or inline enum receiver) expands to one
           // entry per member word, all naming the SAME source temp — the
           // group moves whole, so the source consumes exactly once no
-          // matter how many member entries carry it.
+          // matter how many member entries carry it. A guarded span row
+          // capture moves to "borrowed": the env span owns the words now
+          // (the env's disposal walk releases the embedded handles), the
+          // frame's row no longer drops, and the envBits-stamped read-back
+          // law handles the reads.
           const consumed = new Set<number>();
           for (const capture of instr.captures) {
             if (consumed.has(capture.src)) continue;
             consumed.add(capture.src);
-            this.consumeSlot(capture.src, state);
+            this.consumeStoredGroup(capture.src, state);
           }
           this.initSlot(instr.dst, out, state, "owned");
           out.push(instr);
@@ -1940,8 +2010,17 @@ class RcInserter {
             // groupGet case below) instead of consuming the owner's
             // reference. The mark rides the RC pass only; the emitter is
             // untouched (the load spells the same member-wise copy either
-            // way).
+            // way). A GUARDED destination (a span row read whole out of the
+            // env — the captured struct's own row shape) records BORROWED,
+            // never owned: the env's disposal releases those words, and an
+            // owned row's frame-end release would spend them a second time
+            // (live_objects read -1 after the loop-closure pin).
             this.envBitSlots.add(instr.dst);
+            if (this.isGuardedSlot(instr.dst)) {
+              state.set(instr.dst, "borrowed");
+              out.push(instr);
+              break;
+            }
           }
           if (instr.borrowed === true) {
             // A mut call's receiver step: the destination holds a non-owning
@@ -1995,7 +2074,7 @@ class RcInserter {
           // it as alive-at-exit by design, a scalar destination stays
           // untracked as ever.
           if (instr.borrow === true) {
-            if (this.isHeapSlot(instr.src) || this.isGuardedGroupSlot(instr.src)) {
+            if (this.isHeapSlot(instr.src) || this.isGuardedSlot(instr.src)) {
               state.set(instr.dst, "borrowed");
             } else {
               this.initSlot(instr.dst, out, state, "owned");
@@ -2107,9 +2186,9 @@ class RcInserter {
           // The value-struct group shapes: every operand is a non-heap
           // scalar or a group (isHeap is false — the eligibility law
           // guarantees it), so the consume/init bookkeeping follows the
-          // scalar slots' law and stays a no-op. Nothing is allocated,
-          // nothing to dup, nothing to drop: the zero-heap performance law
-          // means the RC pass has nothing to balance for a value struct.
+          // scalar slots' law for PLAIN rows. A GUARDED row's own member
+          // words carry handle counts — the guarded shapes below spell its
+          // law (the read bump, the overwrite pre-release).
           if (instr.k === "groupGet" && this.isGuardedGroupSlot(instr.src)) {
             // The guarded member read: the freshly loaded word owns a NEW
             // reference — the member-form bump adds it under the source's
@@ -2123,6 +2202,70 @@ class RcInserter {
             } else {
               out.push({ k: "dupGuarded", reg: instr.dst });
             }
+            break;
+          }
+          if (instr.k === "groupGet" && this.isGuardedSpanSlot(instr.src)) {
+            // The SPAN ROW read: the row keeps ownership (a member read
+            // never consumes it — the row's embedded words die under their
+            // group's tag at the row's own frame end), and a read that
+            // lands a whole GROUP (a guarded enum temp, or another span
+            // row) takes its own count under the destination's freshly
+            // filled tag — the read-side twin of the row's frame-end law.
+            // Without the bump the copy would hold the row's count only as
+            // a bit copy: the temp's release would consume the row's
+            // reference out from under the row (the read-steal face — the
+            // second read answered freed memory). The envBits-stamped
+            // sources sit outside this law (their bump below is the same
+            // insertion for the env-span face; the two never stack).
+            // Scalar destinations read one word — no count of its own
+            // rides a tag/scalar word, so no bump and no state.
+            //
+            // The destination's fill law: ONE init for the whole fill
+            // sequence, at the FIRST member (a reused temp's old words
+            // release under their own — still valid — tags before the
+            // first fill overwrites them), never between the fills: a
+            // mid-sequence release would guard-test the NEW tag word over
+            // a LATER fill's live payload word and consume a count the
+            // temp holds only as the copy (the depth-3 read answered the
+            // zeroed word).
+            if (this.isGuardedSlot(instr.dst)) {
+              const firstFill = instr.dstMember === undefined || instr.dstMember === 0;
+              if (firstFill) this.initSlot(instr.dst, out, state, "owned");
+            }
+            out.push(instr);
+            // The copy's own count, under the destination's freshly filled
+            // tag. This branch INTERCEPTS the groupGet walk (the plain path
+            // and the envBits law below never run for a span-row source),
+            // so it carries BOTH faces' insertion: the frame-owned row
+            // reads bump under this law, and the envBits-stamped sources
+            // keep THEIR law's shape here (a guarded GROUP destination —
+            // the enum temp the match fills — bumps exactly as the envBits
+            // law spelled before this branch existed; skipping it lost the
+            // read's count while its release still fired, and live_objects
+            // read -1 after the loop-closure pin).
+            const frameOwnedBump = this.isGuardedSlot(instr.dst) && !this.envBitSlots.has(instr.src);
+            const envBitsBump = this.envBitSlots.has(instr.src) && this.isGuardedGroupSlot(instr.dst);
+            if (frameOwnedBump || envBitsBump) {
+              const members = groupTypeMembers(this.fn.locals[instr.dst]!.type);
+              if (instr.dstMember === undefined || (members !== undefined && instr.dstMember === members.length - 1)) {
+                out.push({ k: "dupGuarded", reg: instr.dst });
+              }
+            }
+            break;
+          }
+          if (instr.k === "groupSet" && this.isGuardedSpanSlot(instr.dst)) {
+            // The SPAN ROW member overwrite: the span's old embedded words
+            // release under their own tag BEFORE the first fill overwrites
+            // the tag word (the dropFieldGuarded law's row twin — the
+            // member form names the span's start so the row's OTHER
+            // members' words stay untouched). The row keeps ownership: a
+            // member write never re-initializes the row.
+            const rowType = this.fn.locals[instr.dst]!.type;
+            if (instr.member !== undefined && this.groupMemberIsGuardedSpanStart(rowType, instr.member)) {
+              out.push({ k: "dropGuarded", local: instr.dst, member: instr.member });
+            }
+            this.consumeSlot(instr.src, state);
+            out.push(instr);
             break;
           }
           if (instr.k === "groupInit") {
@@ -2161,7 +2304,7 @@ class RcInserter {
 
         case "storeLocal": {
           // Drop the old value of the destination before overwriting.
-          if (this.isGuardedGroupSlot(instr.dst) || (instr.src !== undefined && this.isGuardedGroupSlot(instr.src))) {
+          if (this.isGuardedSlot(instr.dst) || (instr.src !== undefined && this.isGuardedSlot(instr.src))) {
             // A guarded group's assignment is the COPY law, always: the
             // destination's own word bumps under its tag (the count the
             // copy holds) and the source keeps ownership — its frame-end
@@ -2241,7 +2384,7 @@ class RcInserter {
             instr.init !== undefined ? (state.get(instr.init) ?? "uninit") : undefined;
           const guardedInit =
             instr.init !== undefined &&
-            (this.isGuardedGroupSlot(instr.local) || this.isGuardedGroupSlot(instr.init));
+            (this.isGuardedSlot(instr.local) || this.isGuardedSlot(instr.init));
           if (guardedInit) {
             // The guarded assignment law, declare form: the init COPIES
             // (the row's word bumps under its tag; the init keeps ownership
@@ -2271,7 +2414,12 @@ class RcInserter {
           if (instr.init !== undefined) {
             this.consumeSlot(instr.init, state);
           }
-          if (this.isHeapSlot(instr.local) || this.isGuardedGroupSlot(instr.local)) {
+          // A guarded span row joins the heap slots here too: the no-init
+          // declare is the INLINER'S CARRIER law (the call's destination row
+          // declared before the blockScope region so its home is the
+          // caller's frame — a block-exit drop would release the return
+          // value before the continuation reads it).
+          if (this.isHeapSlot(instr.local) || this.isGuardedSlot(instr.local)) {
             const prev = state.get(instr.local) ?? "uninit";
             if (prev === "owned" || prev === "maybe") {
               out.push(this.slotDrop(instr.local));
@@ -2313,8 +2461,14 @@ class RcInserter {
           // Overwriting a field whose type is a GUARDED inline enum releases
           // the old embedded handle words under the field's own tag first —
           // the dropField law's guarded twin (the embedded words are
-          // non-heap slots the heap law never walks).
-          if (field !== undefined && field.type.kind === "enum" && field.type.def.inline === true && isGuardedInlineEnum(field.type)) {
+          // non-heap slots the heap law never walks). A field whose VALUE
+          // STRUCT layout reaches a guarded enum releases depth-first under
+          // each embedding's tag — the same walk the drop runtime spells.
+          if (
+            field !== undefined &&
+            ((field.type.kind === "enum" && field.type.def.inline === true && isGuardedInlineEnum(field.type)) ||
+              isGuardedSpanRowType(field.type))
+          ) {
             out.push({ k: "dropFieldGuarded", local: instr.local, offset: instr.offset });
           }
           out.push(instr);
@@ -2788,9 +2942,24 @@ export class RcVerifier {
     return local !== undefined && isGuardedInlineEnum(local.type);
   }
 
-  /** Managed slots: the plain heap slots AND the guarded group slots. */
+  /**
+   * The guarded span row predicate (the inserter's twin): a VALUE STRUCT row
+   * whose layout reaches a guarded inline enum — the row's embedded handle
+   * words join the balance the same state machine tracks.
+   */
+  private isGuardedSpanSlot(index: number): boolean {
+    const local = this.fn.locals[index];
+    return local !== undefined && isGuardedSpanRowType(local.type);
+  }
+
+  /** Either guarded shape: a guarded enum slot or a guarded span row. */
+  private isGuardedSlot(index: number): boolean {
+    return this.isGuardedGroupSlot(index) || this.isGuardedSpanSlot(index);
+  }
+
+  /** Managed slots: the plain heap slots AND the guarded group slots AND the guarded span rows. */
   private isManagedSlot(index: number): boolean {
-    return this.isHeapSlot(index) || this.isGuardedGroupSlot(index);
+    return this.isHeapSlot(index) || this.isGuardedSlot(index);
   }
 
   private structDefOfSlot(index: number) {
@@ -2886,7 +3055,7 @@ export class RcVerifier {
    * acceptance is the model's existing law for borrowed receiver views.
    */
   private consumeAllocatedGroup(index: number): void {
-    if (this.isGuardedGroupSlot(index)) {
+    if (this.isGuardedSlot(index)) {
       const s = this.state.get(index) ?? "uninit";
       if (s === "owned" || s === "maybe" || s === "borrowed") {
         this.state.set(index, "borrowed");
@@ -3055,6 +3224,11 @@ export class RcVerifier {
             // A mut call's receiver step: the destination holds a non-owning
             // copy — record it borrowed, not owned, so no drop is expected.
             this.state.set(instr.dst, "borrowed");
+          } else if (instr.k === "loadField" && instr.envBits === true && this.isGuardedSlot(instr.dst)) {
+            // The envBits read-back's guarded destination mirrors the
+            // inserter's borrowed record: the env/cell owns the words, the
+            // row's frame-end release must not expect them.
+            this.state.set(instr.dst, "borrowed");
           } else {
             this.writeSlot(instr.dst);
           }
@@ -3080,7 +3254,7 @@ export class RcVerifier {
             // receiver or a slice view's owner word): the destination is a
             // non-owning view of the source; a heap destination records
             // "borrowed" so no drop is expected of it.
-            if (this.isHeapSlot(instr.src) || this.isGuardedGroupSlot(instr.src)) {
+            if (this.isHeapSlot(instr.src) || this.isGuardedSlot(instr.src)) {
               this.state.set(instr.dst, "borrowed");
             }
             break;
@@ -3126,7 +3300,7 @@ export class RcVerifier {
         }
 
         case "storeLocal": {
-          if (this.isGuardedGroupSlot(instr.dst) || (instr.src !== undefined && this.isGuardedGroupSlot(instr.src))) {
+          if (this.isGuardedSlot(instr.dst) || (instr.src !== undefined && this.isGuardedSlot(instr.src))) {
             // The guarded assignment law's mirror, gated on the same
             // last-use fact the inserter read: a whole-group bump naming
             // the destination rides IMMEDIATELY after a COPY (the source
@@ -3170,7 +3344,7 @@ export class RcVerifier {
             instr.init !== undefined ? (this.state.get(instr.init) ?? "uninit") : undefined;
           if (
             instr.init !== undefined &&
-            (this.isGuardedGroupSlot(instr.local) || this.isGuardedGroupSlot(instr.init))
+            (this.isGuardedSlot(instr.local) || this.isGuardedSlot(instr.init))
           ) {
             // The guarded assignment law's declare mirror, gated the same
             // way: a whole-group bump naming the row rides immediately
@@ -3199,7 +3373,7 @@ export class RcVerifier {
           if (instr.init !== undefined) {
             this.consumeSlot(instr.init);
           }
-          if (this.isHeapSlot(instr.local) || this.isGuardedGroupSlot(instr.local)) {
+          if (this.isHeapSlot(instr.local) || this.isGuardedSlot(instr.local)) {
             if (instr.init !== undefined) {
               this.state.set(instr.local, initState === "borrowed" ? "borrowed" : "owned");
             } else {
@@ -3231,7 +3405,9 @@ export class RcVerifier {
           const def = this.structDefOfSlot(instr.local);
           const field = def === undefined ? undefined : fieldAtOffset(def, instr.offset);
           const guardedEmbedded =
-            field !== undefined && field.type.kind === "enum" && field.type.def.inline === true && isGuardedInlineEnum(field.type);
+            field !== undefined &&
+            ((field.type.kind === "enum" && field.type.def.inline === true && isGuardedInlineEnum(field.type)) ||
+              isGuardedSpanRowType(field.type));
           if (fs === "owned" && (field?.heap || guardedEmbedded)) {
             this.error(`field overwritten without dropField in '${this.slotName(instr.local)}'`);
           }
@@ -3262,6 +3438,16 @@ export class RcVerifier {
           const s = this.state.get(instr.local) ?? "uninit";
           if (s === "uninit") {
             this.error(`drop of never-initialized slot '${this.slotName(instr.local)}'`);
+          }
+          if (instr.k === "dropGuarded" && instr.member !== undefined) {
+            // The MEMBER form: a span's partial pre-release (the member
+            // overwrite law) — the row keeps ownership (its other members'
+            // words are untouched), but the span itself must still be live:
+            // a second release of the same span is a double drop.
+            if (s === "consumed") {
+              this.error(`slot '${this.slotName(instr.local)}' is released after being consumed (double drop)`);
+            }
+            break;
           }
           this.state.set(instr.local, "consumed");
           break;
@@ -3475,14 +3661,36 @@ export class RcVerifier {
         case "groupSet":
           // The value-struct group shapes: every operand is a non-heap
           // scalar or a group (the eligibility law), so the bookkeeping is
-          // the scalar no-op — nothing owned, nothing to balance. A group
-          // destination slot is written like any scalar slot. The GUARDED
-          // reads mirror the inserter: a guarded member read borrows its
-          // source and lands the fresh word owned; a guarded group init
-          // copies its guarded fields (required owned, never consumed).
+          // the scalar no-op for PLAIN rows — nothing owned, nothing to
+          // balance. The GUARDED shapes mirror the inserter: a guarded
+          // member read borrows its source and lands the fresh word owned;
+          // a span-row read keeps the row owned (the row's embedded words
+          // die at the row's own frame end) and the copy's whole-group bump
+          // holds the fresh count; a span-row member overwrite rides the
+          // member-form pre-release (the dropGuarded case keeps the row
+          // owned) and never re-initializes the row.
           if (instr.k === "groupGet" && this.isGuardedGroupSlot(instr.src)) {
             this.requireOwned(instr.src, "member-read");
             this.writeSlot(instr.dst);
+            break;
+          }
+          if (instr.k === "groupGet" && this.isGuardedSpanSlot(instr.src)) {
+            this.requireOwned(instr.src, "member-read");
+            if (this.isGuardedSlot(instr.dst)) {
+              // The fill law's mirror: the FIRST member writes the slot
+              // (the inserter's single init, whose defensive release
+              // walked ahead of the fill); the later members ride the
+              // owned state that write established.
+              const firstFill = instr.dstMember === undefined || instr.dstMember === 0;
+              if (firstFill) this.writeSlot(instr.dst);
+            }
+            break;
+          }
+          if (instr.k === "groupSet" && this.isGuardedSlot(instr.dst)) {
+            // A member overwrite preserves the row's ownership: the
+            // pre-release (the member-form dropGuarded the inserter spelled
+            // ahead) released one span's words, the row itself stays owned.
+            if (instr.src !== undefined) this.consumeSlot(instr.src);
             break;
           }
           if (instr.k === "groupInit") {

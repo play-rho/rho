@@ -776,8 +776,15 @@ export type IrInstr =
    * then zeroes the word (the dropped slot must not keep a stale pointer the
    * next variant's scalar write would look like). The plain `drop`'s law
    * guarded per variant.
+   *
+   * The ROW form names a VALUE STRUCT local whose layout reaches a guarded
+   * enum (the whole-slot release: every embedded handle word under its own
+   * embedding's tag). The MEMBER form (`member` present) names the row
+   * member index of one field's span start: the release walks only the
+   * embedded sites within that field's span — the member-overwrite law's
+   * pre-release, which must not touch the other members' words.
    */
-  | { k: "dropGuarded"; local: number }
+  | { k: "dropGuarded"; local: number; member?: number }
   /** Drop a heap field of a borrowed local before an overwriting storeField. */
   | { k: "dropField"; local: number; offset: number; weak?: boolean }
   /**

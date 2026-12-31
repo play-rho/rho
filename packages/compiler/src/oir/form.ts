@@ -88,7 +88,7 @@
  */
 
 import { IrFunc, IrInstr, IrLocal } from "../ir.js";
-import { groupTypeMembers, type WasmVal } from "../types.js";
+import { groupTypeMembers, isGuardedSpanRowType, type WasmVal } from "../types.js";
 import { walkInstrs, writerOf } from "../irwalk.js";
 
 /** Thrown by the construction on any shape the modeled surface does not carry.
@@ -1491,13 +1491,18 @@ class Builder {
         if (raw.init === undefined) {
           const l = this.slotType(raw.local);
           const v = this.newValue(this.cur, raw.local, l.wasm === "none" ? "i32" : l.wasm, l.heap, "undef");
-          if (l.heap) {
+          if (l.heap || isGuardedSpanRowType(l.type)) {
             // A heap slot's uninitialized declaration is the slot's HOMING
             // record — the inliner declares every call-site carrier before
             // its region exactly so the RC pass homes it outside the
             // region's frame (the region exit's drop walk reads it). Heap
-            // traffic materializes verbatim, homing included; only a
-            // scalar declaration dissolves (a scalar owns nothing).
+            // traffic materializes verbatim, homing included; a GUARDED
+            // span row's declaration materializes too — the row's embedded
+            // handle counts ride the same homing law (a dissolved record
+            // would home the carrier inside the region and the region exit
+            // would release the return value before the continuation reads
+            // it). Only a scalar declaration dissolves (a scalar owns
+            // nothing).
             push([], v);
           }
           this.envWrite(raw.local, v);
