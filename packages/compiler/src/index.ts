@@ -1572,7 +1572,7 @@ export type { InlineResult } from "./inline.js";
 export { devirtualizeCalls } from "./devirt.js";
 export { devirtualizeAcrossCalls } from "./devirt-inter.js";
 export { insertRc, verifyRcBalance } from "./rc.js";
-export { elideReadOnlyCallRetains, elideReadOnlyParamRetains } from "./rcborrow.js";
+export { elideReadOnlyCallRetains, elideReadOnlyParamRetains } from "./oir/borrow.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
 export type { UnwindPadResult } from "./unwind.js";
 export type { BailCensus, BailCensusEntry } from "./pipeline.js";

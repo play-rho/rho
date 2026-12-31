@@ -146,6 +146,7 @@
 
 import { isOverflowCheckedBinop, type IrBinOp, type IrFunc, type IrInstr, type IrLocal, type IrModule } from "../ir.js";
 import { bodyBearsWhile, lowerToOir, OirBail, dominates } from "./form.js";
+import { regionWalkBetween } from "./facts.js";
 import type { OirBlock, OirFunc, OirInstr, OirTerm, OirValue } from "./form.js";
 import { loopTreeOf } from "./looptree.js";
 import type { LoopTree, OirLoop } from "./looptree.js";
@@ -1282,7 +1283,7 @@ function recognize(
         // region — no call and no store through a possibly-aliasing
         // reference between the len call and the loop's own condition.
         const firstCond = loop.header.instrs.find((s) => !s.dead);
-        if (firstCond !== undefined && !callFreeBetweenOnForm(oir, boundDef, firstCond)) return fail("bounds");
+        if (firstCond !== undefined && !lengthStableOnForm(oir, boundDef, firstCond)) return fail("bounds");
         x = recv;
         xRoot = ctx.storageRoot(recv);
         boundIsLen = true;
@@ -2315,24 +2316,21 @@ function phaseKey(b: SiteBase): string {
 /** One plain receiver's site base (its sites all share one base — the
  * same-base law already refused the mismatch). */
 /**
- * The facts layer's call-free region, read directly off the form (no
- * module-wide face needed for this one query): no call and no store
- * through a possibly-aliasing reference intervenes between `a` and `b`.
- * `a` must dominate `b`'s block; the reachable-without-b walk
- * over-approximates the interval (a block that cannot reach `b` does not
- * intervene but is scanned anyway) — conservative, never unsound.
+ * The region walk is the facts layer's (`regionWalkBetween` — the same
+ * machinery the call-free fact's query runs). The predicate is THIS pass's
+ * declared length law: what can move a length between the len read and the
+ * loop — a call of any kind (a push, a pop, a user call) and destructive
+ * field writes — EXCEPT the length reads, the length-preserving element
+ * accessors and the std/simd window twins, the FRESH-object constructors (a
+ * new object is length-neutral for every existing one), the runtime's
+ * noreturn trap, and the pre-sized builder's one post-loop length write at
+ * the length word (offset 12 — the store the source ordered before the len
+ * read that bounds the fill loop over it). No region scan is re-derived
+ * beside the facts layer's.
  */
-function callFreeBetweenOnForm(oir: OirFunc, a: OirInstr, b: OirInstr): boolean {
-  // What can move a length between the len read and the loop: a call of
-  // any kind (a push, a pop, a user call) and destructive field writes —
-  // EXCEPT the length reads, the length-preserving element accessors and
-  // the std/simd window twins, the FRESH-object constructors (a new
-  // object is length-neutral for every existing one), the runtime's
-  // noreturn trap, and the pre-sized builder's one post-loop length
-  // write at the length word (offset 12 — the store the source ordered
-  // before the len read that bounds the fill loop over it).
+function lengthStableOnForm(oir: OirFunc, a: OirInstr, b: OirInstr): boolean {
   const lengthMoving = (s: OirInstr): boolean => {
-    if (s.dead) return false;
+    if (s.dead) return false; // a dead instruction runs nowhere
     switch (s.raw.k) {
       case "call": {
         const f = s.raw.func;
@@ -2361,62 +2359,8 @@ function callFreeBetweenOnForm(oir: OirFunc, a: OirInstr, b: OirInstr): boolean 
         return false;
     }
   };
-  if (a.block === b.block) {
-    let between = false;
-    for (const s of a.block.instrs) {
-      if (s === a) {
-        between = true;
-        continue;
-      }
-      if (s === b) return between;
-      if (between && lengthMoving(s)) return false;
-    }
-    return false;
-  }
-  if (!dominates(oir, a.block, b.block)) return false;
-  const seen = new Set<number>([b.block.id]);
-  const stack: OirBlock[] = [];
-  const pushBlocks = (edges: { succ: OirBlock }[]): void => {
-    for (const e of edges) {
-      if (seen.has(e.succ.id)) continue;
-      seen.add(e.succ.id);
-      stack.push(e.succ);
-    }
-  };
-  let pastA = false;
-  for (const s of a.block.instrs) {
-    if (s === a) {
-      pastA = true;
-      continue;
-    }
-    if (pastA && lengthMoving(s)) return false;
-  }
-  pushBlocks(termEdges(a.block));
-  while (stack.length > 0) {
-    const block = stack.pop()!;
-    for (const s of block.instrs) {
-      if (lengthMoving(s)) return false;
-    }
-    pushBlocks(termEdges(block));
-  }
-  for (const s of b.block.instrs) {
-    if (s === b) return true;
-    if (lengthMoving(s)) return false;
-  }
-  return true;
+  return regionWalkBetween(oir, a, b, lengthMoving);
 }
-
-function termEdges(block: OirBlock): { succ: OirBlock }[] {
-  const t = block.term;
-  if (t === null) return [];
-  if (t.k === "jump") return [t.edge];
-  if (t.k === "branch") {
-    if (t.shape === "switch") return t.edges;
-    return [t.t, t.f];
-  }
-  return [];
-}
-
 /* ------------------------------------------------------------------ */
 /* The rewrite (the emission half)                                     */
 /* ------------------------------------------------------------------ */

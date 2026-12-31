@@ -69,7 +69,7 @@
 import type { IrFunc, IrInstr, IrModule } from "../ir.js";
 import type { AnalysisCache } from "../analyses.js";
 import { parseFixArrayHelper } from "../grouparray.js";
-import { lowerToOir, OirBail } from "./form.js";
+import { lowerToOir, OirBail, dominates } from "./form.js";
 import type { OirBlock, OirFunc, OirInstr, OirValue } from "./form.js";
 import { loopTreeOf } from "./looptree.js";
 import type { LoopTree, OirLoop } from "./looptree.js";
@@ -137,6 +137,28 @@ const cellOnlyExtern = (func: string): boolean => {
   if (stem.endsWith("_unchecked")) stem = stem.slice(0, -"_unchecked".length);
   if (CELL_ONLY_BASES.has(stem)) return true;
   return parseFixArrayHelper(func) !== undefined;
+};
+
+/**
+ * The retained-element-get facet, the runtime ABI's own declaration: the
+ * heap-word element get returns the element RETAINED — the callee (or the
+ * emitter's inline expansion) bumps the element's strong count before
+ * returning it, and the caller's release drops the copy. Only the word-slot
+ * spelling qualifies — the `8`/`8f`/`1` widths carry scalar elements (no
+ * bump exists to save) and a non-word result never rides the window. The
+ * bounds-elided names are the same sites (the range analysis renames them
+ * before rc-insert runs) and the borrowed-receiver suffix composes with the
+ * unchecked twin, so the facet answers all four spellings
+ * (`rho_array_get`, `_b`, `_unchecked`, `_unchecked_b`). Declared here
+ * beside the family's other facets so every consumer reads the one
+ * declaration — the element-window elision's window opener is this fact,
+ * not a pass-local name list.
+ */
+export const retainedElementGet = (func: string): boolean => {
+  let stem = func;
+  if (stem.endsWith("_b")) stem = stem.slice(0, -2);
+  if (stem.endsWith("_unchecked")) stem = stem.slice(0, -"_unchecked".length);
+  return stem === "rho_array_get";
 };
 
 // ---------------------------------------------------------------------------
@@ -505,6 +527,101 @@ export function paramMentionAbiChecked(
     }
   }
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// The region walk: the call-free fact's machinery, one implementation for
+// the face and for the passes' declared stability questions. The FACE's
+// fact fixes its own blocker (`storeThrough` — the possibly-aliasing
+// store/call law above); a pass with a narrower declared effect facet (the
+// vectorizer's length law, say) names its own predicate and walks the same
+// machinery — no pass re-derives the region scan beside it.
+// ---------------------------------------------------------------------------
+
+/**
+ * Whether NO instruction `moves` names true intervenes between `a` and `b`
+ * (every path the program can take from one to the other). `a` must
+ * dominate `b`'s block — a dominated pair only; any other question is open
+ * and refuses. The interval: `a`'s block's suffix, then every block
+ * reachable from it WITHOUT passing b's block (each scanned whole), then
+ * b's block's prefix up to b. The reachable-without-b walk
+ * over-approximates the interval (a block that cannot reach b does not
+ * intervene but is scanned anyway) — conservative, never unsound.
+ */
+export function regionWalkBetween(
+  form: OirFunc,
+  a: OirInstr,
+  b: OirInstr,
+  moves: (s: OirInstr) => boolean,
+): boolean {
+  if (a.block === b.block) {
+    // The same block: the straight stretch between the two.
+    let between = false;
+    for (const s of a.block.instrs) {
+      if (s === a) {
+        between = true;
+        continue;
+      }
+      if (s === b) return between; // b must follow a
+      if (between && moves(s)) return false;
+    }
+    return false;
+  }
+  if (!dominates(form, a.block, b.block)) {
+    // Not a dominated pair: every path question is open — refuse.
+    return false;
+  }
+  const seen = new Set<number>();
+  const stack: OirBlock[] = [];
+  const pushBlocks = (edges: { succ: OirBlock }[]): void => {
+    for (const e of edges) {
+      if (e.succ.id === b.block.id) continue; // the interval's end
+      if (!seen.has(e.succ.id)) {
+        seen.add(e.succ.id);
+        stack.push(e.succ);
+      }
+    }
+  };
+  let pastA = false;
+  for (const s of a.block.instrs) {
+    if (s === a) {
+      pastA = true;
+      continue;
+    }
+    if (pastA && moves(s)) return false;
+  }
+  pushBlocks(termEdgesOf(a.block));
+  while (stack.length > 0) {
+    const block = stack.pop()!;
+    for (const s of block.instrs) {
+      if (moves(s)) return false;
+    }
+    const term = block.term;
+    if (term !== null && term.k === "jump") pushBlocks([term.edge]);
+    else if (term !== null && term.k === "branch") {
+      if (term.shape === "switch") pushBlocks(term.edges);
+      else pushBlocks([term.t, term.f]);
+    }
+    // return/unreachable end their path: nothing to push.
+  }
+  // b's block's prefix up to b.
+  for (const s of b.block.instrs) {
+    if (s === b) return true;
+    if (moves(s)) return false;
+  }
+  return true;
+}
+
+/** The terminator's successor edges (return/unreachable end their path). */
+function termEdgesOf(block: OirBlock): { succ: OirBlock }[] {
+  const term = block.term;
+  if (term === null) return [];
+  if (term.k === "jump") return [term.edge];
+  if (term.k === "branch") {
+    if (term.shape === "switch") return term.edges;
+    return [term.t, term.f];
+  }
+  return [];
 }
 
 // ---------------------------------------------------------------------------
@@ -1503,89 +1620,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       if (s.raw.k === "groupSet") return true;
       return false;
     };
-    if (a.block === b.block) {
-      // The same block: the straight stretch between the two.
-      let between = false;
-      for (const s of a.block.instrs) {
-        if (s === a) {
-          between = true;
-          continue;
-        }
-        if (s === b) return between; // b must follow a
-        if (between && storeThrough(s)) return false;
-      }
-      return false;
-    }
-    if (!dominatesBlock(sub, a.block, b.block)) {
-      // Not a dominated pair: every path question is open — refuse.
-      return false;
-    }
-    // Collect the interval's blocks: `a`'s block's suffix, then every block
-    // reachable from it WITHOUT passing b's block (each scanned whole),
-    // then b's block's prefix up to b. The reachable-without-b walk
-    // over-approximates the interval (a block that cannot reach b does not
-    // intervene but is scanned anyway) — conservative, never unsound.
-    const seen = new Set<number>();
-    const stack: OirBlock[] = [];
-    const pushBlocks = (edges: { succ: OirBlock }[]): void => {
-      for (const e of edges) {
-        if (e.succ.id === b.block.id) continue; // the interval's end
-        if (!seen.has(e.succ.id)) {
-          seen.add(e.succ.id);
-          stack.push(e.succ);
-        }
-      }
-    };
-    let pastA = false;
-    for (const s of a.block.instrs) {
-      if (s === a) {
-        pastA = true;
-        continue;
-      }
-      if (pastA && storeThrough(s)) return false;
-    }
-    pushBlocks(termEdges(a.block));
-    while (stack.length > 0) {
-      const block = stack.pop()!;
-      for (const s of block.instrs) {
-        if (storeThrough(s)) return false;
-      }
-      const term = block.term;
-      if (term !== null && term.k === "jump") pushBlocks([term.edge]);
-      else if (term !== null && term.k === "branch") {
-        if (term.shape === "switch") pushBlocks(term.edges);
-        else pushBlocks([term.t, term.f]);
-      }
-      // return/unreachable end their path: nothing to push.
-    }
-    // b's block's prefix up to b.
-    for (const s of b.block.instrs) {
-      if (s === b) return true;
-      if (storeThrough(s)) return false;
-    }
-    return true;
-  };
-
-  const termEdges = (block: OirBlock): { succ: OirBlock }[] => {
-    const term = block.term;
-    if (term === null) return [];
-    if (term.k === "jump") return [term.edge];
-    if (term.k === "branch") {
-      if (term.shape === "switch") return term.edges;
-      return [term.t, term.f];
-    }
-    return [];
-  };
-
-  const dominatesBlock = (sub: FnSubstrate, a: OirBlock, b: OirBlock): boolean => {
-    let cur: OirBlock | undefined = b;
-    let guard = 0;
-    while (cur !== undefined && guard++ < 4096) {
-      if (cur === a) return true;
-      if (cur === sub.form.entry) return false;
-      cur = sub.form.idom.get(cur.id);
-    }
-    return false;
+    return regionWalkBetween(sub.form, a, b, storeThrough);
   };
 
   // -- the face. -----------------------------------------------------------

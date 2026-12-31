@@ -5,7 +5,7 @@ import type { IrInstr, IrModule } from "../src/index.js";
 import { Buffer } from "node:buffer";
 
 /**
- * The read-only heap parameters above position 0 (rcborrow.ts's
+ * The read-only heap parameters above position 0 (oir/borrow.ts's
  * `elideReadOnlyParamRetains`, behind `readOnlyParamsOpt`): a heap parameter
  * the callee only READS — never stored, never captured, never
  * dropped-to-zero-while-borrowed — is borrowed at the call site instead of
