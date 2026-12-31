@@ -538,6 +538,26 @@ class PEnv {
     return undefined;
   }
 
+  /** Whether the nearest entry for `key` is the delete marker — the path
+   * held a value and consumed it (a move's source, a call argument's
+   * hand-off, an earlier release). Only the drop path consults it: a
+   * whole-row release of a consumed row is the row's own null-cell
+   * release (see the drop case), while a value read of the same state
+   * still refuses. */
+  consumedOf(key: number): boolean {
+    let n: PEnv | null = this;
+    while (n !== null) {
+      const chunks = n.chunks;
+      for (let i = chunks.length - 1; i >= 0; i--) {
+        const c = chunks[i]!;
+        if (c.has(key)) return c.get(key) === ENV_DELETED;
+      }
+      if (n.trie !== null) return trieGet(n.trie, key) === ENV_DELETED;
+      n = n.parent;
+    }
+    return false;
+  }
+
   /** The chain state with one more frozen chunk. The chunk is ADOPTED
    * (not copied) — the caller hands over a map it discards. */
   consedChunk(chunk: EnvChunk): PEnv {
@@ -886,6 +906,27 @@ class Builder {
     const v = this.envOver.get(slot);
     if (v !== undefined) return v === ENV_ROWCELL ? ENV_ROWCELL : undefined;
     return this.envNode.markOf(slot);
+  }
+
+  /** Whether the working environment's nearest entry for `slot` is the
+   * delete marker (the consumed state — see `PEnv.consumedOf`). The drop
+   * path consults it after the value read came back empty. */
+  private envConsumed(slot: number): boolean {
+    const v = this.envOver.get(slot);
+    if (v !== undefined) return v === ENV_DELETED;
+    return this.envNode.consumedOf(slot);
+  }
+
+  /** The whole-row release read (the `drop` law): a release of a consumed
+   * row reads the row's zeroed cell — the null-cell release — while every
+   * other state rides `readSlot` unchanged (see the drop case for the
+   * full law; the guarded `dropGuarded` carries its own broader null-safe
+   * read). */
+  private releaseRead(slot: number): OirValue {
+    if (this.envRead(slot) === undefined && this.envConsumed(slot)) {
+      return this.deadValue(slot, true);
+    }
+    return this.readSlot(slot);
   }
 
   envWrite(slot: number, v: OirValue): void {
@@ -1599,9 +1640,80 @@ class Builder {
         return;
       }
       case "drop": {
-        const v = this.readSlot(raw.local);
+        // The release reads the ROW CELL, not the value. When the path has
+        // already consumed the row's value — the delete marker, spelled by
+        // a move's source, a call argument's hand-off, an earlier release,
+        // or by the join whose incoming paths all consumed the row (the
+        // marker rides that join's env out) — the release is the row's own
+        // null-cell release: the emitter's move-out law zeroes the cell
+        // behind every consume (`zeroIfHeap` at every spill of a consumed
+        // heap row) and `rho_drop(null)` is the runtime's documented
+        // no-op, so the materialized release releases nothing, exactly
+        // what the executed body does. The post-RC bodies spell this on
+        // every writeback reassignment: the frame-end drop of a temp every
+        // path moved onward (the enum mut-call writeback's string temps —
+        // the shape the bail census caught on the arc-dial corpus). The
+        // zeroInit mark keeps the value never-folded, never-commoned, its
+        // hand-offs spelling the row copy — the same synthesis the
+        // row-cell re-derivation spells. Every other state rides
+        // `readSlot` unchanged: a value read of a consumed row still
+        // refuses (reading the null as a value is the use-after-move the
+        // language never spells), a declared-never-stored heap row's drop
+        // keeps its read-before-write refusal, and a `dropField` still
+        // refuses on the consumed state too (it dereferences the object to
+        // reach the field — a null object has no field to release).
+        const v = this.releaseRead(raw.local);
         push([v], null);
         this.envConsume(raw.local);
+        return;
+      }
+      case "dupGuarded": {
+        // The guarded inline enum's handle-word bump (rc-insert's guarded
+        // twin of `dupReg`): under the variant tag's guard the call bumps
+        // the pointee's count — a +0 strong-count write on the object the
+        // handle names, no slot traffic in the row, no SSA value defined
+        // or consumed. The whole-group form's `reg` names a guarded group
+        // row every producer (loadLocal/storeLocal/declareLocal's group
+        // paths) materializes verbatim — the spelling rides row identity,
+        // like dupReg's. The member form (rc-insert's guarded member read,
+        // spelled right after the `groupGet` it bumps) reads the SOURCE
+        // group's tag word under its guard, so the source rides the
+        // def-use edge like any other memory reader's base — a rehomed
+        // source (the handing-block patch) patches the raw `src` exactly
+        // as the `groupGet` beside it does.
+        if (raw.src !== undefined) {
+          push([this.readSlot(raw.src)], null);
+        } else {
+          push([], null);
+        }
+        return;
+      }
+      case "dropGuarded": {
+        // The guarded twin of `drop`, and the NULL-SAFE release form by
+        // design: the op expands `rho_drop` under the variant tag's guard
+        // — `(mask >> tag) & 1` — then zeroes the word, so every env
+        // state reads the row's own cell and releases nothing stale. A
+        // live value rides the real release; a consumed row's zeroed cell
+        // (the move-out law's zero behind the delete marker) and a row
+        // the path never wrote (the wasm zero — the guard expands over
+        // tag zero and releases null) both spell the same null face.
+        // `rho_drop(null)` is the runtime's documented no-op. The plain
+        // `drop` keeps its stricter laws (the decision-1 net: a
+        // never-defined heap row's read is a bug, not a cell) — the
+        // guarded form's guard IS its own init check.
+        const v = this.envRead(raw.local) ?? this.deadValue(raw.local, true);
+        push([v], null);
+        this.envConsume(raw.local);
+        return;
+      }
+      case "dropFieldGuarded": {
+        // The guarded twin of `dropField`: the field's embedded group
+        // releases under the field's own tag word — the release
+        // dereferences the object, so the object must be live (the plain
+        // `readSlot` law, no consume — the object survives its field's
+        // release).
+        const operands = [this.readSlot(raw.local)];
+        push(operands, null);
         return;
       }
       case "const": {

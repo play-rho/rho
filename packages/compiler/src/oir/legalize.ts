@@ -1653,9 +1653,18 @@ function matInstr(s: OirInstr): IrInstr | null {
     case "storePacked":
       return { ...raw, addr: op(0), src: op(1) };
     case "dropField":
+    case "dropFieldGuarded":
       return { ...raw, local: op(0) };
     case "closureKeepAlive":
       return { ...raw, src: op(0) };
+    case "dupGuarded":
+      // The whole-group form is verbatim (its `reg` names a guarded group
+      // row the conversion materializes — the dupReg row-identity law);
+      // the member form patches its source group (the tag word the guard
+      // reads rides the def-use edge, exactly the `groupGet` beside it).
+      return raw.src !== undefined ? { ...raw, src: op(0) } : { ...raw };
+    case "dropGuarded":
+      return { ...raw, local: op(0) };
     case "dupReg":
       return { ...raw };
     default:
