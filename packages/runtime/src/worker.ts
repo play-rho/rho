@@ -10,7 +10,7 @@
  * postMessage as the structured clone of the plain value the method
  * returned. A trap rejects with the same `RhoError` the main instance
  * throws (the worker posts its words and its `at`), and the worker's stdout
- * is the glue's own default write — discarded, the law the compiler's W0205
+ * is the glue's own default write — discarded, the law the compiler's W0006
  * warns about at the print call sites.
  *
  * All of one glue's worker-marked calls run against ONE worker instance,
@@ -23,7 +23,7 @@
  * table: the WASI shims (proc_exit ends the worker the way it ends a run —
  * posted as the call's failure, never a hang), the built-in groups'
  * defaults, optional externs left null. A REQUIRED extern is refused at the
- * compiler (E0250) — a JS function cannot cross postMessage — and a threads
+ * compiler (E0314) — a JS function cannot cross postMessage — and a threads
  * module refuses here by name before the spawn (a worker instance shares no
  * memory pool).
  *

@@ -823,7 +823,7 @@ describe("tailrec: mutual recursion (behavior)", () => {
     // writes loads the row into a fresh temp before the sequence runs) keeps
     // every hand-off reading the value its SSA row named, so the module
     // balances and the run answers the source program's sum — the earlier
-    // E0900 seed-law refusal named a spelling the materialization cured.
+    // E9000 seed-law refusal named a spelling the materialization cured.
     const { value } = await runMain(`
       enum Chain {
         End(i32),

@@ -29,7 +29,7 @@
  * way with the same pre-trap stdout the record holds), the i64
  * wrap-and-relay pin, the block-argument join pin, and the
  * tests/examples suites. The SIMD-off axis's representative drives run
- * in their own block: the baseline surface, and the E0300 refusal law
+ * in their own block: the baseline surface, and the E0318 refusal law
  * for a SIMD-calling program. When the baseline record is absent the
  * leg skips with a named line — like the Chrome legs without a browser
  * — never a silent pass.
@@ -277,7 +277,7 @@ describe("the differential gate (the SIMD-off axis)", () => {
 
   it("a SIMD-calling program refuses as recorded (the surface law)", { skip: baselineSkip || loadSkip }, async () => {
     const verdict = await baselineEntry(entryOf("examples/simd-lanes.rho@speed"), "off", undefined, baseline);
-    assert.equal(verdict.class, "simd-refused", `the off build's E0300 refusal is the surface law: ${verdict.class} ${verdict.detail}`);
+    assert.equal(verdict.class, "simd-refused", `the off build's E0318 refusal is the surface law: ${verdict.class} ${verdict.detail}`);
     const suiteVerdict = await baselineEntry(entryOf("tests/examples/numbers-bits.test.rho@speed"), "off", undefined, baseline);
     assert.equal(suiteVerdict.class, "simd-refused", `the raw-intrinsic suite refuses the same way: ${suiteVerdict.class}`);
   });
@@ -302,7 +302,7 @@ describe("the conversion census (the whole corpus, compile-only)", () => {
     let compiled = 0;
     for (const entry of entries) {
       const result = entry.compile(undefined);
-      if (!result.ok) continue; // a refusing program (E0300 under the off build, a project-only unit) is the sweep's own law
+      if (!result.ok) continue; // a refusing program (E0318 under the off build, a project-only unit) is the sweep's own law
       compiled++;
       const parts = [];
       const bailed = result.counter?.bailedFuncs ?? 0;

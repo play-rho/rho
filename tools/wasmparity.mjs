@@ -664,7 +664,7 @@ export function collectCorpus() {
     }
   }
   // The core-builtins pin suite in its concat shape (tools/core-builtins
-  // .test.mjs's lawful compile): the suite file alone refuses (E0224 — its
+  // .test.mjs's lawful compile): the suite file alone refuses (E0225 — its
   // checks call the module's functions), so the corpus carries the module
   // source with the suite appended — one namespace, no std dependency and
   // no manifest. Whatever import face the concat carries, the sweep names

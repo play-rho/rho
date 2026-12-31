@@ -467,7 +467,7 @@ describe("the run cache's key law: every identity input moves the key", { skip: 
 
   it("a warning-bearing compile is never recorded: every run recompiles and reprints the warning", async () => {
     await inScratch(async (dir) => {
-      // W0205's print-in-a-worker-export warning: a successful compile with
+      // W0006's print-in-a-worker-export warning: a successful compile with
       // diagnostics must never memoize — a hit carries no diagnostics, so
       // serving one would silence a warning the run owes its caller on
       // every invocation.
@@ -485,7 +485,7 @@ describe("the run cache's key law: every identity input moves the key", { skip: 
         "",
       ].join("\n");
       const project = makeProject(dir, main, LIB);
-      const warning = /warning\[W0205\].*print/;
+      const warning = /warning\[W0006\].*print/;
       const first = rhoIn(project, "run");
       assert.equal(first.status, 0, first.stderr);
       assert.equal(first.stdout, "tick 33\n", "the print's words and the returned value both reached stdout");

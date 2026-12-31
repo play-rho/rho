@@ -3,7 +3,7 @@
  * Borrow-params A/B (lab/results/borrowparams-ab.json) — the read-only heap
  * parameters above position 0, the lever `lab/borrowparams-census.mjs`
  * sized (18 convertible pairs on 2026-12-24's master). The pass
- * (`elideReadOnlyParamRetains`, rcborrow.ts, behind `readOnlyParamsOpt`)
+ * (`elideReadOnlyParamRetains`, oir/borrow.ts, behind `readOnlyParamsOpt`)
  * marks every provably read-only heap parameter of a callee `borrowedRecv`
  * and every dup-shaped call site `borrowArgs`, deleting the caller's
  * argument dup and the callee's frame-end release. This script measures what
@@ -321,7 +321,7 @@ const load1 = osMod.loadavg();
 // --- Record ---------------------------------------------------------------------
 
 const record = {
-  record: "borrow-params A/B: the read-only heap parameters above position 0 (rcborrow.ts's elideReadOnlyParamRetains), measured through its own off switch — one compiler, both sides",
+  record: "borrow-params A/B: the read-only heap parameters above position 0 (oir/borrow.ts's elideReadOnlyParamRetains), measured through its own off switch — one compiler, both sides",
   date: new Date().toISOString(),
   lever: "the callee's provably read-only heap params enter borrowedRecv and every dup-shaped site marks borrowArgs, deleting the caller's argument dup and the callee's frame-end release; the receiver rewrite (readOnlyCallOpt) keeps position 0 and this pass composes with it",
   method: `Static leg: every corpus unit compiled off/on; converted params (positions >= 1 in borrowedRecv) and sites (borrowArgs calls to module bodies) counted from the final IR; a unit with no conversion must compile byte-identical (the refusal law). Wall leg: house timing per leg — ${WARMUPS} warm-ups, min of ${TIMED} timed runs in one process, ${CHURN}-run churn re-check within 1.5x per round; legs interleaved (off/on alternating) inside every phase and ${ROUNDS} rounds total, so both sides sample the same load. Every timed run asserts leak-freedom and identical stdout; the checksum line rides the record.`,

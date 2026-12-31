@@ -1,5 +1,8 @@
-// The optimizers: sgd, its momentum form and adam, each state-passing
-// and deterministic.
+// The optimizers and the learning-rate schedules: sgd with its momentum
+// and Nesterov forms, adam and its decoupled-decay form (adamW), rmsprop
+// — each state-passing and deterministic — and the three schedules
+// (step decay, cosine, warmup+cosine) trainLoopScheduled feeds a
+// closure.
 
 // The SGD pair rides @rho-libs/kernels' public axpy (`vectorf32.axpy` /
 // `axpyInto`) — no lane-typed vector surface and no `#[cfg]` pair lives in
@@ -144,6 +147,140 @@ impl Matrix {
     }
     Ok((nextP, nextM, nextV2))
   }
+
+  /// One AdamW step (Loshchilov & Hutter 2019, the decoupled form), the
+  /// state passed in and out: the weight decay lands FIRST — the decayed
+  /// parameter `self * (1 - lr * wd)` with the f32 factor `1 - lr * wd`
+  /// rounded once per call — and the Adam step then reads the decayed
+  /// parameter: m' = beta1*m + (1-beta1)*grad and v' = beta2*v +
+  /// (1-beta2)*grad^2 from the GRADIENT (the decay never enters the
+  /// moments), the bias corrections computed ONCE per call (betaPow's f64
+  /// loop, rounded to f32), and p' = decayed - lr * (mHat /
+  /// (sqrt(vHat) + eps)) — the epsilon OUTSIDE the square root, adam's
+  /// own placement. A zero weight decay answers adamStep's exact bits:
+  /// `1 - lr * 0` is exactly 1 and the f32 product `self * 1` is `self`
+  /// unchanged, so the whole chain collapses onto adamStep's walk. t is
+  /// the 1-based step count. The answers (self', m', v') are fresh
+  /// matrices; the five arguments are untouched, and a saved copy
+  /// replays the identical trajectory. The weight decay itself has no
+  /// invalid value (the learning rate's own law).
+  ///
+  /// Errors: the same domain adamStep enforces — a step count below 1, a
+  /// beta outside [0, 1), or a negative epsilon is a `BadParams`;
+  /// disagreeing shapes are a `ShapeMismatch`.
+  pub fn adamWStep(
+    self,
+    grad: Matrix,
+    m: Matrix,
+    v: Matrix,
+    lr: f32,
+    beta1: f32,
+    beta2: f32,
+    eps: f32,
+    t: i32,
+    wd: f32,
+  ) -> Result[(Matrix, Matrix, Matrix), NnErr] {
+    if t < 1 {
+      return paramsP("step count must be at least 1");
+    }
+    if beta1 < 0.0 || beta1 >= 1.0 || beta2 < 0.0 || beta2 >= 1.0 {
+      return paramsP("betas must lie in [0, 1)");
+    }
+    if eps < 0.0 {
+      return paramsP("epsilon must not be negative");
+    }
+    if !sameShape(self, grad) || !sameShape(self, m) || !sameShape(self, v) {
+      return shapePM("shapes differ");
+    }
+    let decayK: f32 = 1.0 - lr * wd;
+    let oneMinusB1: f32 = 1.0 - beta1;
+    let oneMinusB2: f32 = 1.0 - beta2;
+    let corrM = (1.0 - betaPow(beta1, t)) as f32;
+    let corrV = (1.0 - betaPow(beta2, t)) as f32;
+    let mut nextM = built(self.rows, self.cols);
+    let mut nextV2 = built(self.rows, self.cols);
+    let mut nextP = built(self.rows, self.cols);
+    let n = self.rows * self.cols;
+    let mut i = 0;
+    while i < n {
+      let decayed = self.data[i] * decayK;
+      let mNew = beta1 * m.data[i] + oneMinusB1 * grad.data[i];
+      let g2 = grad.data[i] * grad.data[i];
+      let vNew = beta2 * v.data[i] + oneMinusB2 * g2;
+      let mHat = mNew / corrM;
+      let vHat = vNew / corrV;
+      let denom = (math.sqrt(vHat) + eps) as f32;
+      nextM.data[i] = mNew;
+      nextV2.data[i] = vNew;
+      nextP.data[i] = decayed - lr * (mHat / denom);
+      i += 1;
+    }
+    Ok((nextP, nextM, nextV2))
+  }
+
+  /// One RMSProp step (Hinton's lecture 6e form), the state passed in and
+  /// out: v' = decay*v + (1-decay)*grad^2 (the f32 elementwise products
+  /// in that order, adam's v-update law with decay in beta2's seat) and
+  /// the step landing on self' = self - lr * (grad / (sqrt(v') + eps)) —
+  /// the CURRENT gradient over the averaged square, the epsilon OUTSIDE
+  /// the square root (the transcendental law: sqrt widens to f64, adds
+  /// eps there, and rounds to f32 once per element). The answers (self',
+  /// v') are fresh matrices; the four arguments are untouched, and a
+  /// saved copy replays the identical trajectory.
+  ///
+  /// Errors: a decay outside [0, 1) or a negative epsilon is a
+  /// `BadParams`; disagreeing shapes are a `ShapeMismatch`.
+  pub fn rmspropStep(
+    self,
+    grad: Matrix,
+    v: Matrix,
+    lr: f32,
+    decay: f32,
+    eps: f32,
+  ) -> Result[(Matrix, Matrix), NnErr] {
+    if decay < 0.0 || decay >= 1.0 {
+      return paramsDD("decay must lie in [0, 1)");
+    }
+    if eps < 0.0 {
+      return paramsDD("epsilon must not be negative");
+    }
+    if !sameShape(self, grad) || !sameShape(self, v) {
+      return shapeDD("shapes differ");
+    }
+    let oneMinusD: f32 = 1.0 - decay;
+    let mut nextV2 = built(self.rows, self.cols);
+    let mut nextP = built(self.rows, self.cols);
+    let n = self.rows * self.cols;
+    let mut i = 0;
+    while i < n {
+      let g2 = grad.data[i] * grad.data[i];
+      let vNew = decay * v.data[i] + oneMinusD * g2;
+      let denom = (math.sqrt(vNew) + eps) as f32;
+      nextV2.data[i] = vNew;
+      nextP.data[i] = self.data[i] - lr * (grad.data[i] / denom);
+      i += 1;
+    }
+    Ok((nextP, nextV2))
+  }
+
+  /// One Nesterov-momentum SGD step, the state passed in and out (the
+  /// TRAINING LAW, PyTorch's spelling): velocity' = mu * velocity + grad
+  /// (the full velocity' lands first, the momentum step's own law), then
+  /// the LOOKAHEAD delta = grad + mu * velocity' — the gradient at the
+  /// extrapolated point — and self' = self - lr * delta. The answers
+  /// (self', velocity') are fresh matrices, the four arguments
+  /// untouched; a saved copy of (self', velocity') replays the identical
+  /// trajectory. The four shapes must agree (`ShapeMismatch`); mu and lr
+  /// have no invalid value.
+  pub fn sgdNesterovStep(
+    self,
+    grad: Matrix,
+    velocity: Matrix,
+    lr: f32,
+    mu: f32,
+  ) -> Result[(Matrix, Matrix), NnErr] {
+    sgdNesterovStepImpl(self, grad, velocity, lr, mu)
+  }
 }
 
 // The kernel behind `sgdStep` (the capability pair lives in the
@@ -191,4 +328,129 @@ fn sgdMomentumStepImpl(
     Err(_) => return shapeDD("step buffers do not fill their shapes"),
   };
   Ok((nextP, nextV))
+}
+
+// The kernel behind `sgdNesterovStep`: three chained `vectorf32.axpy`
+// passes in PyTorch's order — the FULL velocity' lands first
+// (`mu * velocity + grad`, the momentum step's own pass), then the
+// lookahead delta (`mu * velocity' + grad`, axpy verbatim — the same
+// `grad + mu * velocity'` sum with the negation-exact operand order the
+// momentum doc spells), then the step (`-lr * delta + param`). Each pass
+// is the same two IEEE operations per cell in the scalar order and reads
+// only already-written buffers, so the pass boundaries preserve the
+// formula's data dependencies exactly: the fused walk's bits, every
+// build, every engine.
+fn sgdNesterovStepImpl(
+  param: Matrix,
+  grad: Matrix,
+  velocity: Matrix,
+  lr: f32,
+  mu: f32,
+) -> Result[(Matrix, Matrix), NnErr] {
+  if !sameShape(param, grad) || !sameShape(param, velocity) {
+    return shapeDD("shapes differ");
+  }
+  let nextV = match vectorf32.axpy(mu, velocity.data, grad.data) {
+    Ok(data) => Matrix { rows: param.rows, cols: param.cols, data },
+    Err(_) => return shapeDD("step buffers do not fill their shapes"),
+  };
+  let delta = match vectorf32.axpy(mu, nextV.data, grad.data) {
+    Ok(data) => data,
+    Err(_) => return shapeDD("step buffers do not fill their shapes"),
+  };
+  let nextP = match vectorf32.axpy(0.0 - lr, delta, param.data) {
+    Ok(data) => Matrix { rows: param.rows, cols: param.cols, data },
+    Err(_) => return shapeDD("step buffers do not fill their shapes"),
+  };
+  Ok((nextP, nextV))
+}
+
+// ------------------------------------------------------------ schedules --
+
+// The learning-rate schedules: pure functions of the epoch index, total
+// (no Result — a schedule is a formula, and every argument has its
+// documented degenerate answer, the error law's total claim). Each
+// schedule computes in f64 where a transcendental enters and rounds to
+// f32 once, on store — the NUMBER LAW's transcendental rule.
+
+/// The learning-rate schedule family: pure `(i32) -> f32` values of the
+/// epoch index, the shapes trainLoopScheduled takes (build one with a
+/// closure that captures the hyperparameters — `fn(e: i32) -> f32 {
+/// nn.lrCosine(0.05, e, 200) }` — and pass it straight in).
+///
+/// The laws the three share: an epoch index outside the schedule's
+/// window takes the endpoint answer (a negative epoch answers the base
+/// rate, an epoch at or past the end answers the floor), the cosine
+/// answers never go below zero (the f64 formula is clamped before the
+/// one f32 rounding), and the two annealing shapes answer exactly `base`
+/// at their zero points (step decay's exponent 0, cosine's epoch 0; the
+/// warmup ramp starts at its own 0.0 floor and only reaches `base` at
+/// the warmup boundary).
+///
+/// Step decay: lr = base * drop^(epoch / every) — the integer
+/// quotient's power, the f64 loop the bias corrections share (betaPow),
+/// rounded to f32 once, then one f32 multiply. `every` below 1 never
+/// steps: the answer is `base` for every epoch (and a negative epoch
+/// answers `base` the same way — drop^0 is 1).
+pub fn lrStepDecay(base: f32, drop: f32, every: i32, epoch: i32) -> f32 {
+  if every < 1 || epoch < 0 {
+    return base;
+  }
+  let steps = epoch / every;
+  base * betaPow(drop, steps) as f32
+}
+
+/// Cosine annealing over the whole run: lr = 0.5 * base * (1 +
+/// cos(pi * epoch / total)), computed f64 over acos(-1)'s pi, clamped at
+/// zero before the one f32 rounding. Epoch 0 answers `base` exactly
+/// (cos(0) = 1, 0.5 * base * 2); the epoch at `total` answers 0.0;
+/// `total` below 1 never anneals — every epoch answers `base`.
+pub fn lrCosine(base: f32, epoch: i32, total: i32) -> f32 {
+  if total < 1 {
+    return base;
+  }
+  let e = if epoch < 0 {
+    0
+  } else if epoch > total {
+    total
+  } else {
+    epoch
+  };
+  let pi = math.acos(-1.0);
+  let c = math.cos(pi * e as f64 / total as f64);
+  let lr = 0.5 * base * (1.0 + c);
+  if lr < 0.0 {
+    0.0
+  } else {
+    lr as f32
+  }
+}
+
+/// Warmup over the first `warmup` epochs (the linear ramp base * epoch /
+/// warmup — epoch 0 answers 0.0, the ramp's own floor), then cosine
+/// annealing over the remaining total - warmup epochs. `warmup` below 1
+/// is the plain cosine (the ramp is empty); an epoch at or past `total`
+/// answers 0.0; the ramp branch's division is guarded by construction —
+/// it only runs for epochs below `total`, so a `warmup` at or past
+/// `total` keeps every in-window epoch on the ramp and never divides by
+/// the non-positive remainder.
+pub fn lrWarmupCosine(base: f32, epoch: i32, total: i32, warmup: i32) -> f32 {
+  if warmup < 1 {
+    return lrCosine(base, epoch, total);
+  }
+  if epoch >= total {
+    return 0.0;
+  }
+  if epoch < warmup {
+    (base * (epoch as f64 / warmup as f64)) as f32
+  } else {
+    let t = (epoch - warmup) as f64 / (total - warmup) as f64;
+    let pi = math.acos(-1.0);
+    let lr = 0.5 * base * (1.0 + math.cos(pi * t));
+    if lr < 0.0 {
+      0.0
+    } else {
+      lr as f32
+    }
+  }
 }

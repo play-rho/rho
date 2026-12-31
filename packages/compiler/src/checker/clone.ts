@@ -155,10 +155,10 @@ return class extends Base {
    * member-naming refusal) speaks for those.
    */
   cloneReceiverNote(recvType: RhoType): string | undefined {
-    // The handle's own voice (the E0304 sibling law): a handle is a
-    // capability — the E0304 code, the wording naming the one-object law.
+    // The handle's own voice (the E0322 sibling law): a handle is a
+    // capability — the E0322 code, the wording naming the one-object law.
     if (recvType.kind === "handle") {
-      return `an extern handle is a capability (E0304): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members`;
+      return `an extern handle is a capability (E0322): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members`;
     }
     if (recvType.kind === "fn") {
       return "closures and function values never copy — the value is its environment, and assignment already shares it; write the closure you mean at the use site";
@@ -220,13 +220,13 @@ return class extends Base {
   resolveCloneCall(recvType: RhoType, tName: string, span: Span, args: Expr[]): FnSignature | undefined {
     const neverCopies = this.cloneReceiverNote(recvType);
     if (neverCopies !== undefined) {
-      this.error(`type '${tName}' has no '.clone()': ${neverCopies}`, span, "E0230");
+      this.error(`type '${tName}' has no '.clone()': ${neverCopies}`, span, "E0231");
       for (const a of args) this.checkExpr(a, undefined);
       return undefined;
     }
     const sig = this.ensureCloneDefault(recvType, span);
     if (sig === undefined) {
-      this.error(this.cloneRefusalMessage(recvType, tName), span, "E0230");
+      this.error(this.cloneRefusalMessage(recvType, tName), span, "E0231");
       for (const a of args) this.checkExpr(a, undefined);
       return undefined;
     }
@@ -252,7 +252,7 @@ return class extends Base {
         ? `type '${tName}' has no '.clone()' of its own — clone through the object form: the trait requires Clone as a supertrait, so write '(d as dyn Clone).clone()' and the vtable's boxed-result entry answers a fresh 'dyn Clone'`
         : `type '${tName}' has no '.clone()' — a trait object is Clone only when its trait declares Clone as a supertrait ('trait ${recvType.traitName}: Clone'), so the upcast '(d as dyn Clone).clone()' has an impl to dispatch to; clone the concrete value before the 'as dyn' cast`,
       span,
-      "E0230",
+      "E0231",
     );
     for (const a of args) this.checkExpr(a, undefined);
     return true;
@@ -270,7 +270,7 @@ return class extends Base {
     this.error(
       `type '${tName}' has no '.clone()' — a fixed array is an inline group of non-heap members, and the member-wise copy every assignment and binding makes already shares nothing; 'toArray()' is the explicit copy to a heap 'Array[${elemName}]'`,
       span,
-      "E0230",
+      "E0231",
     );
     for (const a of args) this.checkExpr(a, undefined);
     return true;

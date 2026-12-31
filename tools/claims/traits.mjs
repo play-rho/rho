@@ -60,8 +60,8 @@ export const traits = [
   ["widen/overload-widening-only", 'fn only(v: i64) -> i64 { v + 1i64 }\nfn main() -> i64 {\n  let n: i32 = 5;\n  return only(n);\n}\n', "", 6n],
   ["widen/overload-two-widening-reject", 'fn f(v: i32) -> i32 { 1 }\nfn f(v: i64) -> i32 { 2 }\nfn main() -> i32 {\n  let b: byte = 200;\n  return f(b);\n}\n', "DIAG", { message: "ambiguous between 'f(i32) -> i32' and 'f(i64) -> i32'" }],
   // The audit's lint: an explicit `as T` the widening already does is the
-  // W0203 warning, and the program still runs clean.
-  ["lint/redundant-widening-cast", 'fn take(v: i64) -> i64 {\n  v\n}\nfn main() -> i32 {\n  let x = 7;\n  let _ = take(x as i64);\n  return 0;\n}\n', "WARN-RUN", { code: "W0203", message: "cast to 'i64' is redundant", want: 0 }],
+  // W0004 warning, and the program still runs clean.
+  ["lint/redundant-widening-cast", 'fn take(v: i64) -> i64 {\n  v\n}\nfn main() -> i32 {\n  let x = 7;\n  let _ = take(x as i64);\n  return 0;\n}\n', "WARN-RUN", { code: "W0004", message: "cast to 'i64' is redundant", want: 0 }],
   ["byte/edge-wrap", 'fn main() -> i32 {\n  let mut b: byte = 255;\n  b += 1;\n  let up = b as i32;\n  b = 0;\n  b -= 1;\n  let down = b as i32;\n  return up * 1000 + down;\n}\n', "", 255],
 
   // ---- adversarial audit: weak cycles & drop timing ----
@@ -70,7 +70,7 @@ export const traits = [
   ["weak/read-then-reassign-none", 'struct S {\n  x: i32\n}\nfn main() -> i32 {\n  let mut s = S { x: 5 };\n  let w = Weak.new(s);\n  let r = s.x + 1;\n  s = S { x: 6 };\n  let up = match w.upgrade() { Some(v) => v.x, None => 0 };\n  return up * 100 + r;\n}\n', "", 6],
   // The cycle lint's exemption holds at runtime: a self-referential ENUM
   // (the standard cons spine) is the data shape — the struct-graph lint
-  // (W0202) stays silent, the program compiles warning-free, and the list
+  // (W0003) stays silent, the program compiles warning-free, and the list
   // builds and drops leak-free.
   ["lint/enum-spine-silent", 'enum List { Cons(i32, List), Nil }\nfn sum(xs: List) -> i32 {\n  match xs {\n    Cons(v, rest) => v + sum(rest),\n    Nil => 0\n  }\n}\nfn main() -> i32 {\n  let l = List.Cons(1, List.Cons(2, List.Cons(3, List.Nil)));\n  return sum(l);\n}\n', "", 6],
   // The alloc-log side table (the leak report's data): a leaking mutual
@@ -367,7 +367,7 @@ fn main() -> i32 {
   ["drop/deep-20k-hook-chain", 'struct Ledger {\n  total: i32,\n}\nimpl Ledger {\n  fn bump(mut self, d: i32) {\n    self.total = self.total + d;\n  }\n}\nstruct Node {\n  next: Option[Node],\n  ledger: Ledger,\n}\nimpl Drop for Node {\n  fn drop(mut self) {\n    self.ledger.bump(1);\n  }\n}\nfn main() -> i32 {\n  let ledger = Ledger { total: 0 };\n  let mut node: Option[Node] = None;\n  let mut i = 0;\n  while i < 20000 {\n    node = Some(Node { next: node, ledger: ledger });\n    i += 1;\n  }\n  node = None;\n  if ledger.total != 20000 {\n    return 1;\n  }\n  0\n}\n', "", 0],
   ["drop/cycle-stranded", 'struct Node {\n  peer: Option[Node],\n  name: string,\n}\nimpl Drop for Node {\n  fn drop(mut self) {\n    println("never");\n  }\n}\nfn main() -> i32 {\n  let mut a = Node { peer: None, name: "a" };\n  let mut b = Node { peer: None, name: "b" };\n  a.peer = Some(b);\n  b.peer = Some(a);\n  0\n}\n', "ALLOCLOG", { want: 0, out: "", live: 2, sites: [158, 204] }],
 
-  // The E0232 refusals: the hook's header law, one probe per pointed carrier.
+  // The E0233 refusals: the hook's header law, one probe per pointed carrier.
   ["drop/value-struct-refused", 'value struct P { x: i32 }\nimpl Drop for P {\n  fn drop(mut self) {\n    println("gone");\n  }\n}\nfn main() -> i32 {\n  0\n}\n', "DIAG", { message: "cannot impl 'Drop' for value struct 'P': a value struct is an inline group of scalars — it is never on the heap, so its strong count never reaches zero and no hook can run" }],
   ["drop/enum-refused", 'enum E {\n  A,\n  B,\n}\nimpl Drop for E {\n  fn drop(mut self) {\n    println("gone");\n  }\n}\nfn main() -> i32 {\n  0\n}\n', "DIAG", { message: "cannot impl 'Drop' for 'E': the drop hook rides a heap struct's release — a struct's 'fn drop(mut self)' runs when its strong count reaches zero, and 'E' has no such death to hook" }],
   ["drop/plain-self-refused", 'struct S { n: i32 }\nimpl Drop for S {\n  fn drop(self) {\n    println("gone");\n  }\n}\nfn main() -> i32 {\n  0\n}\n', "DIAG", { message: "the drop hook's receiver must be mutable: write 'fn drop(mut self)' — the plain 'self' spelling would hand the hook an owned reference and release the object the disposal walk still owns" }],
@@ -470,7 +470,7 @@ fn main() -> i32 {
   // ---- exactness law. Satisfaction is impl-keyed, so the builtin machine ----
   // ---- ops never answer a checked bound; the bound-driven dispatch is    ----
   // ---- bit-exact two's complement; the refusal laws stay intact beside   ----
-  // ---- the family (the E0230/E0207/E0235 refusals pin in the runner's    ----
+  // ---- the family (the E0231/E0208/E0236 refusals pin in the runner's    ----
   // ---- inline probes, which carry the diagnostic codes).                 ----
   // The bound-driven wrap accumulator: one generic body, dispatched through
   // std/checked's registered impl, answering the exact two's-complement wrap

@@ -1137,7 +1137,7 @@ export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): 
  * recovered out of malformed source by the parser) has no finite payload to
  * record: the walk carries the set of composite defs on the current path
  * and a second arrival refuses the whole composite the same way any
- * non-boundary type does (`undefined` — the checker's E0236/E0237 voice
+ * non-boundary type does (`undefined` — the checker's E0300/E0301 voice
  * names it). This ONE table is the whole boundary value set — the checker's
  * export and extern signature rules, the emitter's rich-boundary detection
  * and the section writer all read it, so the two crossing surfaces can
@@ -1212,7 +1212,7 @@ function boundaryAbiValueWalk(
   // The dynamic kind crosses at a signature's OWN position only — inside
   // a composite it stays refused (the walk trio reads composites by
   // shape records, and the dynamic's identity is the host table's row,
-  // not a shape a descriptor can spell; E0237's wording names it).
+  // not a shape a descriptor can spell; E0301's wording names it).
   if (type.kind === "handle" && type.def.dynamic === true) {
     if (nested) return undefined;
     return { kind: "dynamic", size: type.def.size, tag: type.def.typeId, ns: type.def.ns, nsIndex: -1 };
@@ -1230,9 +1230,9 @@ function boundaryAbiValueWalk(
   // An fn value crosses OUT only as an extern's fn-valued PARAMETER — the
   // one placement where the host boundary hands a callable over (an
   // exported function's own signature refuses the kind, and so does an
-  // extern's result — the checker's E0248 clause names both). Inside a
+  // extern's result — the checker's E0312 clause names both). Inside a
   // composite it stays refused — the walk reaches the `nested` branch and
-  // returns undefined there, the checker's E0241 clause naming it.
+  // returns undefined there, the checker's E0305 clause naming it.
   if (!nested && type.kind === "fn") {
     const paramValues: RhoAbiValueType[] = [];
     for (const param of type.params) {
@@ -1251,7 +1251,7 @@ function boundaryAbiValueWalk(
       ...(result !== undefined ? { result, resultOffset: layout.resultOffset } : {}),
     };
   }
-  // A value struct INSIDE a composite never crosses (E0219): it is an inline
+  // A value struct INSIDE a composite never crosses (E0220): it is an inline
   // group of wasm locals whose members embed in place — the wire has no
   // embed-vs-pointer spelling for a nested group yet, so the transitive
   // refusal keeps naming it. The TOP-LEVEL value struct crosses on the flat

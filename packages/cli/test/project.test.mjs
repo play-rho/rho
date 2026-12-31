@@ -372,7 +372,7 @@ describe("rho projects", () => {
       for (const command of ["build", "run"]) {
         const result = rhoIn(project, command);
         assert.equal(result.status, 1);
-        assert.match(result.stderr, /(?:^|\/)src\/main\.rho:2:16: error\[E0207\]/, command);
+        assert.match(result.stderr, /(?:^|\/)src\/main\.rho:2:16: error\[E0208\]/, command);
       }
     }));
 
@@ -525,7 +525,7 @@ describe("rho projects", () => {
       assert.equal(list[0].line, 2);
       assert.equal(list[0].col, 16);
       assert.equal(list[0].severity, "error");
-      assert.equal(list[0].code, "E0207");
+      assert.equal(list[0].code, "E0208");
       assert.equal(list[1].line, 3);
       assert.equal(existsSync(join(project, "target")), false, "nothing is built on failure");
     }));
@@ -757,7 +757,7 @@ describe("rho check's file-argument shapes", () => {
       assert.equal(broken.status, 1);
       assert.match(
         broken.stderr,
-        new RegExp(`${join("src", "lonemod\\.rho")}:6:\\d+: error\\[E0207\\]: struct 'lonemod.Gadget' has no field 'extra'`),
+        new RegExp(`${join("src", "lonemod\\.rho")}:6:\\d+: error\\[E0208\\]: struct 'lonemod.Gadget' has no field 'extra'`),
       );
       assert.match(broken.stderr, new RegExp(`1 error in 1 file:\\n  ${join("src", "lonemod.rho")}: 1\\n`));
       // --diagnostics json reports the same shape, addressed to the module.
@@ -767,7 +767,7 @@ describe("rho check's file-argument shapes", () => {
       assert.equal(reported.length, 1);
       assert.equal(reported[0].file, join("src", "lonemod.rho"));
       assert.equal(reported[0].line, 6);
-      assert.equal(reported[0].code, "E0207");
+      assert.equal(reported[0].code, "E0208");
       // Fixed, it checks clean — still with nothing importing it.
       writeFileSync(
         join(project, "src", "lonemod.rho"),
@@ -794,7 +794,7 @@ describe("rho check's file-argument shapes", () => {
       const result = rho("check", lone);
       assert.equal(result.status, 1);
       assert.doesNotMatch(result.stderr, /'pub' on a/);
-      assert.match(result.stderr, /error\[E0241\]: exported function 'index' takes a 'Map\[Item, i32\]'/);
+      assert.match(result.stderr, /error\[E0305\]: exported function 'index' takes a 'Map\[Item, i32\]'/);
     }));
 
   it("a compiled module refuses as before — in a project too, before any manifest is read", () =>

@@ -117,7 +117,7 @@ pub struct Member {
 extern "env" fn take(v: Json) -> i32;
 fn main() -> i32 { 0 }
 `,
-  { code: "E0233", phrase: "an array over enum values has no section kind" },
+  { code: "E0234", phrase: "an array over enum values has no section kind" },
 );
 
 // The element-walking kinds on a result side: a module cannot pull a host

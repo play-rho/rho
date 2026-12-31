@@ -56,7 +56,7 @@ describe("impl ownership: the duplicate-impl conflicts", () => {
     expectExact(src, {
       message:
         "two inherent impls of 'Pair' spell the same pattern ('impl Pair[T, U]') — the call on a matching instance cannot pick between them (equally specific); the second block never dispatches — merge the blocks or fix a different subset of the parameters in one",
-      code: "E0207",
+      code: "E0208",
       start,
       end: start + secondBlock.length,
     });
@@ -72,7 +72,7 @@ describe("impl ownership: the duplicate-impl conflicts", () => {
     const diagnostics = expectExact(src, {
       message:
         "the call on this instance matches two equally specific inherent impls of 'Pair' that both declare 'get' — 'impl Pair[i32, U]' and 'impl Pair[T, i32]' — and neither outranks the other; fix another subset of the parameters in one of them, or rename one method",
-      code: "E0207",
+      code: "E0208",
       // The method name's own span ('get' inside 'p.get()').
       start: src.indexOf("p.get()") + 2,
       end: src.indexOf("p.get()") + 5,
@@ -122,7 +122,7 @@ describe("impl ownership: the duplicate-impl conflicts", () => {
     const diagnostics = expectExact(src, {
       message:
         "the call on this instance matches two equally specific inherent impls of 'Pair' that both declare 'get' — 'impl Pair[i32, U]' and 'impl Pair[T, i32]' — and neither outranks the other; fix another subset of the parameters in one of them, or rename one method",
-      code: "E0207",
+      code: "E0208",
       start: src.indexOf("p.get;") + 2,
       end: src.indexOf("p.get;") + 5,
     });
@@ -148,7 +148,7 @@ describe("impl ownership: the duplicate-impl conflicts", () => {
     expectExact(src, {
       message:
         "two impls of trait 'Draw' for 'Box[i32]' overlap — coherence: the template 'impl Draw for Box[T]' already makes every instantiation of 'Box' satisfy the trait, and this concrete impl names one of them twice",
-      code: "E0207",
+      code: "E0208",
       start,
       end: start + concreteBlock.length,
     });
@@ -159,7 +159,7 @@ describe("impl ownership: the duplicate-impl conflicts", () => {
     expectExact(src, {
       message:
         "cannot impl for 'Slice[i32]': a slice exposes no user-method surface — the view's spellings (s.len(), s[i], s[a..b]) are the compiler's own",
-      code: "E0221",
+      code: "E0222",
       start: src.indexOf("Slice[i32]"),
       end: src.indexOf("Slice[i32]") + "Slice[i32]".length,
     });
@@ -170,7 +170,7 @@ describe("impl ownership: the duplicate-impl conflicts", () => {
       "impl Add for i32 { fn add(self, other: i32) -> i32 { return self + other; } }\nfn main() -> i32 { return 0; }";
     expectExact(src, {
       message: "cannot impl 'Add' for 'i32': primitives keep their built-in operators",
-      code: "E0230",
+      code: "E0231",
       start: src.indexOf("Add for"),
       end: src.indexOf("Add for") + "Add".length,
     });
@@ -186,7 +186,7 @@ describe("impl ownership: the duplicate-impl conflicts", () => {
     expectExact(src, {
       message:
         "two ext blocks add 'get2' to 'Pair' — the call would not resolve (both sit equally close), so the second never dispatches; merge the blocks or rename one method",
-      code: "E0207",
+      code: "E0208",
       // The second ext's method name is the report's span.
       start: src.lastIndexOf("get2"),
       end: src.lastIndexOf("get2") + "get2".length,

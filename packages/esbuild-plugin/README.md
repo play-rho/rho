@@ -75,7 +75,7 @@ Options (all optional):
 - `dts` — write the generated `.d.ts` beside each source (default `true`).
 - `link` — overrides the manifest's `[link]` table.
 - `simd` — compile with the compiler's SIMD builtin surface available (the
-  default). `false` rejects every SIMD call at its site with `E0300` — the
+  default). `false` rejects every SIMD call at its site with `E0318` — the
   build for engines without wasm SIMD wants it off. Unlike
   `@play-rho/vite-plugin` there is no browserslist reading here: the app
   (or a wrapper plugin) owns its target decision.

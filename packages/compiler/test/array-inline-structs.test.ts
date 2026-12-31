@@ -404,7 +404,7 @@ describe("inline value-struct arrays: the layout law", () => {
 });
 
 describe("inline value-struct arrays: the refusals keep their named reasons", () => {
-  it("a Map value side refuses the value struct (E0219, the carrier named)", () => {
+  it("a Map value side refuses the value struct (E0220, the carrier named)", () => {
     const errs = errorsOf(`
       value struct Vec2 { x: f32, y: f32 }
       fn main() -> i32 {
@@ -412,7 +412,7 @@ describe("inline value-struct arrays: the refusals keep their named reasons", ()
         return 0;
       }
     `);
-    const hit = errs.find((e) => e.code === "E0219" && e.message.includes("collections cannot hold 'Vec2'"));
+    const hit = errs.find((e) => e.code === "E0220" && e.message.includes("collections cannot hold 'Vec2'"));
     assert.ok(hit !== undefined, `expected the Map-values refusal, got: ${JSON.stringify(errs)}`);
     assert.ok(hit!.message.includes("collection slots are reference-sized words"));
     assert.ok(hit!.message.includes("use a plain struct, or store the fields separately"));
@@ -421,7 +421,7 @@ describe("inline value-struct arrays: the refusals keep their named reasons", ()
   it("a payload-less inline enum rides the array slot (the element law's lift)", async () => {
     // The element boxing law: an inline enum rides the group array under
     // the same packed-element layout a value struct does (the tag word is
-    // member 0 of the same flat list), so the old E0222
+    // member 0 of the same flat list), so the old E0223
     // collection-element refusal turned into acceptance.
     const src = `
       enum E { A, B }
@@ -448,14 +448,14 @@ describe("inline value-struct arrays: the refusals keep their named reasons", ()
         return 0;
       }
     `);
-    const hit = errs.find((e) => e.code === "E0221");
+    const hit = errs.find((e) => e.code === "E0222");
     assert.ok(hit !== undefined, `expected the slice-element refusal, got: ${JSON.stringify(errs)}`);
   });
 
   it("a vector element rides the group array; the Map value side keeps its refusal", () => {
     // The layout widening: Array[V128] compiles (the vector rides the
     // one-member group slot at stride 16), the reference-sized Map slot
-    // keeps its E0219 refusal.
+    // keeps its E0220 refusal.
     const ok = compile(`
       fn main() -> i32 {
         let mut vs: Array[V128] = [];
@@ -471,7 +471,7 @@ describe("inline value-struct arrays: the refusals keep their named reasons", ()
         return 0;
       }
     `);
-    const hit = errs.find((e) => e.code === "E0219" && e.message.includes("values cannot hold V128"));
+    const hit = errs.find((e) => e.code === "E0220" && e.message.includes("values cannot hold V128"));
     assert.ok(hit !== undefined, `expected the Map-values refusal, got: ${JSON.stringify(errs)}`);
   });
 });

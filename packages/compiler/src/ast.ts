@@ -50,7 +50,7 @@ export interface Module {
  * construct), and `#[export("jsName")]` renames the JS-facing export;
  * `#[real_time]` marks a function whose body — and everything it calls —
  * must allocate nothing and grow nothing (the audio-callback law; the
- * checker's transitive proof refuses the first allocating call, E0244). The
+ * checker's transitive proof refuses the first allocating call, E0308). The
  * name inside cfg/requires' parentheses is one of the build's wasm feature
  * names — or, spelled `cfg(target(name))`, one of the build's targets (`wasm`,
  * `browser`, `node`, the manifest's `[host].target` names it); an unknown
@@ -111,8 +111,8 @@ export interface Attribute {
    * or target name) with its pointed E0100 and kept the attribute only so
    * recovery continues — the refusal is the one diagnostic for the name. Every
    * downstream gate reads this mark and skips the spelling it cannot judge:
-   * the module contract's E0300, the target-arm coverage's E0303, the
-   * checker's stated-tier E0300 and the emitter's recorded set answer only
+   * the module contract's E0318, the target-arm coverage's E0321, the
+   * checker's stated-tier E0318 and the emitter's recorded set answer only
    * for names the vocabulary accepted, so one root cause never reports twice.
    */
   refused?: true;
@@ -170,7 +170,7 @@ export interface ConstDecl {
 export interface ConstParamDecl {
   name: string;
   nameSpan: Span;
-  /** The declared scalar type (`i32`); a non-scalar or float/string type refuses (E0303). */
+  /** The declared scalar type (`i32`); a non-scalar or float/string type refuses (E0321). */
   type: TypeExpr;
 }
 
@@ -197,7 +197,7 @@ export interface Param {
    * default, every parameter after it must too), and the checker holds the
    * expression to the constant law: literals, `const` items and enum
    * constructors — anything with a side effect or a runtime-only name is
-   * E0207. Defaults are a declaration's own surface: trait requirements and
+   * E0208. Defaults are a declaration's own surface: trait requirements and
    * externs refuse them, and they never take part in overload resolution.
    */
   defaultValue?: Expr;
@@ -406,7 +406,7 @@ export interface TraitMethodSig {
    * trait-object form (a flat vtable cannot spell a generic signature).
    */
   typeParams?: string[];
-  /** The requirement method's own const parameters — parsed so the checker can refuse the form (E0212). */
+  /** The requirement method's own const parameters — parsed so the checker can refuse the form (E0213). */
   constParams?: ConstParamDecl[];
   /** Trait bounds of the requirement method's type parameters, as written. */
   typeParamBounds?: TypeParamBound[];
@@ -665,7 +665,7 @@ export interface ExternDecl {
    * resolves. The section's import row carries the mark with the resolve
    * export's ordinal (chapter 8); the boundary's glue drives the Promise the
    * host function answers. Refused beside `optional` and beside `throws`
-   * (E0248).
+   * (E0312).
    */
   async?: boolean;
   name: string;
@@ -855,7 +855,7 @@ export interface ErrorType {
  * no operator stays a `NamedType`, because the same spelling names a type
  * (`Pair[T]`) and a constant (`Row[SIZE]`) and only the checker can tell
  * them apart. The checker folds the expression under the const-argument
- * law (E0303) — literals, `const` items and the enclosing declaration's own
+ * law (E0321) — literals, `const` items and the enclosing declaration's own
  * `const` parameters, arithmetic over them — and the value lands in the
  * instantiation; anything runtime-shaped (a call, a mutable binding) is
  * refused by name.
@@ -1298,7 +1298,7 @@ export interface SpreadExpr {
  * The parser accepts `comptime` before any prefix expression; the checker
  * confines the form — a ComptimeExpr is legal ONLY as a whole top-level
  * constant's initializer, and the expression it wraps must be one call — so
- * `comptime` everywhere else refuses with the pointed spelling (E0303). The
+ * `comptime` everywhere else refuses with the pointed spelling (E0321). The
  * wrapped call evaluates at compile time under the build's stated budgets
  * (steps and depth): the callee must be a function whose body the compiler
  * holds and whose evaluation stays pure (no externs, no I/O, no clocks), and

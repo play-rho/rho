@@ -6,9 +6,9 @@ precedence, casts, `match` and the pattern grammar, `if let`/`while let`,
 closures and function values, and the string and printing laws. Every `###`
 heading here is covered by one runnable index program under `tests/syntax/`
 (compiled, run and leak-checked by `tools/syntax-index.test.mjs`). The
-section's rules name their diagnostic families inline — E0214 (deferred
-init), E0215 (match and patterns), E0224 (calls), E0229 (closures and
-captures), E0005 (string escapes), E0100/E0207 (format specs); the registry
+section's rules name their diagnostic families inline — E0215 (deferred
+init), E0216 (match and patterns), E0225 (calls), E0230 (closures and
+captures), E0005 (string escapes), E0100/E0208 (format specs); the registry
 — one row per code, the single source of truth — is
 `spec/internals/diagnostics.md`.
 
@@ -117,7 +117,7 @@ captures), E0005 (string escapes), E0100/E0207 (format specs); the registry
     their law. An iterator yielding a value type and one yielding a reference type
     (a string, a struct) both drive; an iterator yielding a view is refused by the
     ordinary slice and scope laws, never relaxed for `for` — the trait's own
-    requirement signatures refuse slice returns at the impl (the E0221 family), and
+    requirement signatures refuse slice returns at the impl (the E0222 family), and
     a view rooted inside the iterator's fields refuses at the return site that would
     let it outlive its owner. A generic body bounded by `T: Iterator` drives any
     implementing type through the bound, the loop variable reading the bound's
@@ -126,7 +126,7 @@ captures), E0005 (string escapes), E0100/E0207 (format specs); the registry
     zip form is not extended to iterators: a zip side whose type implements the
     trait refuses with the zip voice (an iterator pulls values with no index), and
     the index bind (`for i, v in it`) refuses the same way the streaming dynamic
-    does — an iterator binds the element alone (E0215). A value iterator's struct
+    does — an iterator binds the element alone (E0216). A value iterator's struct
     literal cannot sit in the iterable position (the parser reads the `{` as the
     loop body's own): bind it (`let c = Counter { n: 0 }; for v in c`) or build it
     in a call. The trait carries an associated member, so it has no `dyn` form —
@@ -138,7 +138,7 @@ captures), E0005 (string escapes), E0100/E0207 (format specs); the registry
   - *Decision record — the iterator-yields-view refusal stands (assessed, not
     landed).* The adoption re-audit named the shape the row iter wants — `type
     Item = Slice[i32]` with `next` answering `Option[Slice[i32]]`, so `for row
-    in m.rows()` binds a view per iteration — and the refusal stands (E0221,
+    in m.rows()` binds a view per iteration — and the refusal stands (E0222,
     the enum-payload carrier at `next`'s signature; a slice-typed `next`
     return refuses at the trait-method carrier beside it). The assessment:
     the view's borrow discipline is scope-based over root-owner BINDINGS — at
@@ -796,7 +796,7 @@ section's `mut self` law). Heap receivers (`string`,
   type — in Rust's order; a misplaced flag, an unknown letter (`:z`), an empty spec (`:`
   with nothing after it) or a `.` with no digits are compile-time errors (E0100) that
   name the problem, and a spec that does not apply to the expression's type is too
-  (E0207: a radix on `f64`, a `+` or `.` on `bool`/`char`, `,` on a `bool`, `#` without
+  (E0208: a radix on `f64`, a `+` or `.` on `bool`/`char`, `,` on a `bool`, `#` without
   a radix type, a dynamic width or precision whose expression is not `i32`). The literal
   numeric knobs are bounded — a width digit run past 1024
   or a precision run past 27 (std/fmt's fixed-form domain) is refused at its digits with

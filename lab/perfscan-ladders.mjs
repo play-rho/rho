@@ -214,7 +214,7 @@ async function phaseMode(shape, rung) {
   const { oirReduceInductionAddresses } = await load("oir/strength.js");
   const { coalesceTempLocals } = await load("coalesce.js");
   const { elideBorrowSandwiches, elideIndexedElementRetains, elideReadOnlyCallRetains, elideReadOnlyParamRetains } =
-    await load("rcborrow.js");
+    await load("oir/borrow.js");
   const { emitWasm } = await load("wasm/emit.js");
   const { AnalysisCache } = await load("analyses.js");
 

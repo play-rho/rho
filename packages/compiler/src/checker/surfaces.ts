@@ -943,7 +943,7 @@ export const SLICE_METHOD_NAMES: ReadonlySet<string> = new Set(["len", "getUnche
  * (`ext[T] Array[T] { ... }`), and their builtin method vocabulary stays the
  * compiler's own — an ext method of one of these names would sit BEHIND the
  * builtin dispatch forever (the type's own surface wins the lookup), a silent
- * trap, so the collection refuses it by name (E0235) instead. The names are
+ * trap, so the collection refuses it by name (E0236) instead. The names are
  * duplicated here rather than derived from builtins-doc's documentation
  * tables so the checker's bundle does not grow by the whole doc census; the
  * builtins-doc census asserts the sets agree (the BARE_BUILTIN_NAMES
@@ -1049,7 +1049,7 @@ export const BUILTIN_METHOD_NAMES = new Set([
  * The builtin mutator methods per receiver type — the writes through a
  * binding the one mutability law names. Every entry mutates the object the
  * receiver references (an element write, a table entry, the byte buffer),
- * so a `let` root binding refuses exactly like a `mut self` call (E0216):
+ * so a `let` root binding refuses exactly like a `mut self` call (E0217):
  * mutability is a property of the binding, and "immutable by default" must
  * be true for collections the way it already is for fields. `getOrInit`
  * rides the map's set: it inserts on a miss, so a `let` map refuses it too. The readers of

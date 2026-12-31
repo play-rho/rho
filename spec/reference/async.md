@@ -37,7 +37,7 @@ The delivered value is `Result[T, JsError]` — the Ok arm carries the
 host's answer, the Err arm the host's refusal facts (the `JsError`'s
 `name` and `message`). The completion is the call's LAST argument and
 there is exactly one spelling per arity: the checker holds the call to
-the declared parameters plus the one closure (`E0207` names the
+the declared parameters plus the one closure (`E0208` names the
 expected shape). `JsError` is spellable from the first `async` or
 `throws` extern's declaration on — a helper may take the completion
 type as its own parameter.
@@ -67,14 +67,14 @@ async fn compute(n: i32) -> i32 {
 `await` is legal only as a **statement shape** inside an `async fn` —
 a `let` initializer (`let r = await e;`), an assignment, or an
 expression statement; the refusal outside one names the enclosing
-function (`E0252`). The awaited operation is an async extern's call or
+function (`E0316`). The awaited operation is an async extern's call or
 a **future** — an async fn's call value, which is an ordinary value you
 can hold, pass and move:
 
 - **one delivery per future.** The first `await` consumes the binding;
-  a second `await` of the same future refuses by name (`E0229`'s move
+  a second `await` of the same future refuses by name (`E0230`'s move
   machinery, with the message naming the await that consumed it).
-- **a never-awaited future warns** (`W0206`): the state-machine frame
+- **a never-awaited future warns** (`W0007`): the state-machine frame
   stays alive to the run's end and the leak check reports it — await
   the binding, or let it drop.
 - **`?` crosses an await of a Result future**: `let v = await
@@ -90,7 +90,7 @@ its type inlay, and every diagnostic that names the type spell
 `Future[i32]` for a `-> i32` async fn, never the frame's internal
 mangled form. The frame's fields (the state word, the delivery closure,
 the buffered answer) are the machine's own representation, not surface:
-a field access on a future refuses (`E0207`, the same voice a slice's
+a field access on a future refuses (`E0208`, the same voice a slice's
 words refuse with), and the member completion lists nothing — the
 async vocabulary is the await and `cancelled(f)`.
 
@@ -104,7 +104,7 @@ balance checker and the leak check like any other heap object: a chain
 of awaits compiles leak-free, and a future dropped before its delivery
 frees whole (its buffered answer drops with the frame).
 
-Laws the frame's one-per-source-function shape imposes (`E0252` names
+Laws the frame's one-per-source-function shape imposes (`E0316` names
 each): no generic async fn, no `main`, no deferred statements in the
 body, the loop forms the frame's spill layout cannot carry yet
 (`while let`, the zip `for`, an index binding), and an `await` under a
@@ -137,7 +137,7 @@ await) fires the done call on the watch call itself.
 
 The face's answer set — the **Promise face** — is the scalars, string
 and unit: the shapes whose boundary value is one word the done call
-hands natively. Anything else refuses (`E0252` names the set); the
+hands natively. Anything else refuses (`E0316` names the set); the
 callback form stays the boundary's answer for those.
 
 `cancelled(f)` reads a future's frame: `true` while its machine is

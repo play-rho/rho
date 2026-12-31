@@ -442,7 +442,7 @@ function mergeSlotState(a: SlotState | undefined, b: SlotState | undefined): Slo
   // exit folded (absent, uninit) — absent meaning "predates the slot's
   // declare", uninit meaning "declared, never assigned". Reading that pair
   // as "present on one path only" minted a false `maybe` that survived to
-  // the function's exit and refused the program (E0900) although neither
+  // the function's exit and refused the program (E9000) although neither
   // path holds a reference. The owned-versus-no-knowledge pairs keep the
   // fall-through "maybe": there one path really does hold a reference.
   if (absent(a) && absent(b)) return "uninit";

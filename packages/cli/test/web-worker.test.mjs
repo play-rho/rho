@@ -6,8 +6,8 @@
  * spawn; these legs drive the runner's BODY seam in-process — the same
  * protocol (import the glue at its URL, load the compiled module, answer
  * call messages, post results by value, post a trap's RhoError facts) —
- * beside the checker's laws: E0250 (a required extern beside the mark, an
- * optional one accepted), W0205 (the discarded stdout a direct print rides),
+ * beside the checker's laws: E0314 (a required extern beside the mark, an
+ * optional one accepted), W0006 (the discarded stdout a direct print rides),
  * the comma rename form's rows, the optional extern's worker-side
  * absent-binding trap (the record naming the extern), the Promise rows in
  * the declarations, and the view configuration's refusal.
@@ -144,7 +144,7 @@ describe("web glue: the worker export's runner protocol", () => {
 
   it("an optional extern's worker-side slot stays null: the call traps naming the extern", async () => {
     await inScratch(async (dir) => {
-      // The E0250 law's other half: an optional extern compiles beside the
+      // The E0314 law's other half: an optional extern compiles beside the
       // mark (the checker accepts it), but the worker instance binds no
       // host functions — the optional's dispatch slot stays null — so the
       // call traps with the declaration's own words naming the extern.
@@ -265,7 +265,7 @@ describe("web glue: the worker export's runner protocol", () => {
 });
 
 describe("web glue: the worker mark's checker laws", () => {
-  it("E0250: a worker export beside a required extern refuses by name", () => {
+  it("E0314: a worker export beside a required extern refuses by name", () => {
     const result = compile([
       'extern "env" fn fetch(s: string) -> i32;',
       "#[export(worker)]",
@@ -277,14 +277,14 @@ describe("web glue: the worker mark's checker laws", () => {
       "",
     ].join("\n"));
     assert.equal(result.ok, false);
-    const e = result.diagnostics.find((d) => d.code === "E0250");
-    assert.ok(e !== undefined, `the refusal carries E0250: ${result.diagnostics.map((d) => d.code).join(",")}`);
+    const e = result.diagnostics.find((d) => d.code === "E0314");
+    assert.ok(e !== undefined, `the refusal carries E0314: ${result.diagnostics.map((d) => d.code).join(",")}`);
     assert.match(e.message, /#\[export\(worker\)\] on 'crunch'/);
     assert.match(e.message, /'env\.fetch'/, "the extern is named");
     assert.match(e.message, /optional/, "the fix names the optional spelling");
   });
 
-  it("E0250 accepts an optional extern: the worker leaves its slot null", () => {
+  it("E0314 accepts an optional extern: the worker leaves its slot null", () => {
     const result = compile([
       'extern "env" optional fn fetch(s: string) -> i32;',
       "#[export(worker)]",
@@ -298,7 +298,7 @@ describe("web glue: the worker mark's checker laws", () => {
     assert.equal(result.ok, true, `an optional extern is legal: ${result.diagnostics.map((d) => d.message).join("; ")}`);
   });
 
-  it("W0205: a direct print in a worker export warns — the worker's stdout is discarded", () => {
+  it("W0006: a direct print in a worker export warns — the worker's stdout is discarded", () => {
     const result = compile([
       "#[export(worker)]",
       "pub fn crunch(n: i32) -> i32 {",
@@ -310,13 +310,13 @@ describe("web glue: the worker mark's checker laws", () => {
       "",
     ].join("\n"));
     assert.equal(result.ok, true, "a warning compiles");
-    const w = result.diagnostics.find((d) => d.code === "W0205");
+    const w = result.diagnostics.find((d) => d.code === "W0006");
     assert.ok(w !== undefined, `the warning fired: ${result.diagnostics.map((d) => d.code).join(",")}`);
     assert.match(w.message, /#\[export\(worker\)\] on 'crunch'/);
     assert.match(w.message, /stdout, which is discarded/);
   });
 
-  it("W0205 stays quiet without the mark, and fires once per print call", () => {
+  it("W0006 stays quiet without the mark, and fires once per print call", () => {
     const result = compile([
       "pub fn loud(n: i32) -> i32 {",
       '  print("a", n);',
@@ -334,7 +334,7 @@ describe("web glue: the worker mark's checker laws", () => {
       "",
     ].join("\n"));
     assert.equal(result.ok, true);
-    const ws = result.diagnostics.filter((d) => d.code === "W0205");
+    const ws = result.diagnostics.filter((d) => d.code === "W0006");
     assert.equal(ws.length, 2, `one warning per print call site in the worker export: ${ws.length}`);
   });
 

@@ -6,9 +6,9 @@
  * unprofiled walk that expands to every @rho-libs package's source root
  * beside it — plus `rho lint packages/std/tests` for the std test drivers where
  * they live. Every style finding the lints raise is either rewritten by the
- * tool (the redundant-cast singles, the unwrap-or matches W0211 rewrote) or
+ * tool (the redundant-cast singles, the unwrap-or matches W0013 rewrote) or
  * absent: there is no suppression file or allowlist, so the exit status is
- * the whole-library verdict. W0210 is report-only and deliberately silent on
+ * the whole-library verdict. W0012 is report-only and deliberately silent on
  * every walk with behavior beyond a plain local index read, which is why a
  * clean result here needs no exemptions.
  *
@@ -16,8 +16,8 @@
  * `rho lint --std-profile packages/std/src` from the repository root, and
  * no directory, route or package name grants compiler behavior — the same
  * tree under a plain `rho lint packages/std` runs the general lints and no
- * W0209, which this suite pins beside the gate. The profiled files lint as
- * the modules they ship as, so the W0209 law applies to the units. This
+ * W0011, which this suite pins beside the gate. The profiled files lint as
+ * the modules they ship as, so the W0011 law applies to the units. This
  * test reads the same reports the human sees and pins every lint family to
  * zero: a finding is a failure to fix in source, never a candidate for
  * suppression.
@@ -55,9 +55,9 @@ describe("the std library's lint gate", () => {
     assert.match(run.stdout, /clean \(\d+ files?\)/, `the lint summary is missing:\n${run.stdout}\n${run.stderr}`);
   });
 
-  it("the same tree without the profile runs no W0209", () => {
+  it("the same tree without the profile runs no W0011", () => {
     // No directory or route name selects the profile: `rho lint
-    // packages/std` runs the general lints, and W0209 is out of that run's
+    // packages/std` runs the general lints, and W0011 is out of that run's
     // scope.
     assert.equal(
       unprofiled.status,
@@ -65,41 +65,41 @@ describe("the std library's lint gate", () => {
       `rho lint packages/std must pass:\n${unprofiled.stdout}\n${unprofiled.stderr}`,
     );
     assert.deepEqual(
-      unprofiled.stderr.split("\n").filter((line) => line.includes("warning[W0209]")),
+      unprofiled.stderr.split("\n").filter((line) => line.includes("warning[W0011]")),
       [],
-      "the unprofiled run must raise no W0209",
+      "the unprofiled run must raise no W0011",
     );
     assert.match(unprofiled.stdout, /clean \(\d+ files?\)/, unprofiled.stdout);
   });
 
-  it("every pub item of every unit carries a /// paragraph (W0208: zero)", () => {
-    const hits = run.stderr.split("\n").filter((line) => line.includes("warning[W0208]"));
+  it("every pub item of every unit carries a /// paragraph (W0010: zero)", () => {
+    const hits = run.stderr.split("\n").filter((line) => line.includes("warning[W0010]"));
     assert.deepEqual(hits, [], `undocumented pub items in the library:\n${hits.join("\n")}`);
   });
 
-  it("every unit's header run carries a fenced rho example (W0209: zero)", () => {
-    const hits = run.stderr.split("\n").filter((line) => line.includes("warning[W0209]"));
+  it("every unit's header run carries a fenced rho example (W0011: zero)", () => {
+    const hits = run.stderr.split("\n").filter((line) => line.includes("warning[W0011]"));
     assert.deepEqual(hits, [], `units without a module example:\n${hits.join("\n")}`);
   });
 
   it("the conservative manual-index-loop lint raises nothing for the library's deliberate walks", () => {
-    const printed = run.stderr.split("\n").filter((line) => line.includes("[W0210]"));
+    const printed = run.stderr.split("\n").filter((line) => line.includes("[W0012]"));
     assert.deepEqual(printed, [], `manual-index-loop findings (warnings or hints) in the library:\n${printed.join("\n")}`);
   });
 
-  it("no manual-unwrap-or match stands in the library (W0211: zero)", () => {
+  it("no manual-unwrap-or match stands in the library (W0013: zero)", () => {
     // The unwrapOr census this landing ran over the library found the
     // two-arm shape only in forms the mechanical fix rewrites (plain-value
     // fallbacks), and --fix applied every one; the tree carries none, and a
     // new one fails this gate until it is spelled as `.unwrapOr(...)` or the
     // fix's law refuses it and the shape reports without an automatic edit.
-    const hits = run.stderr.split("\n").filter((line) => line.includes("warning[W0211]"));
+    const hits = run.stderr.split("\n").filter((line) => line.includes("warning[W0013]"));
     assert.deepEqual(hits, [], `manual unwrap-or matches in the library:\n${hits.join("\n")}`);
-    console.log("library manual-unwrap-or matches (W0211): 0 (the census shapes were rewritten)");
+    console.log("library manual-unwrap-or matches (W0013): 0 (the census shapes were rewritten)");
   });
 
-  it("the redundant-widening-cast singles are rewritten (W0203: zero)", () => {
-    const hits = run.stderr.split("\n").filter((line) => line.includes("warning[W0203]"));
+  it("the redundant-widening-cast singles are rewritten (W0004: zero)", () => {
+    const hits = run.stderr.split("\n").filter((line) => line.includes("warning[W0004]"));
     assert.deepEqual(hits, [], `redundant widening casts in the library:\n${hits.join("\n")}`);
   });
 

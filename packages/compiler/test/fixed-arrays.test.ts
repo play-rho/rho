@@ -9,21 +9,21 @@ function errorsOf(source: string): { code: string; message: string }[] {
     .map((d) => ({ code: d.code ?? "", message: d.message }));
 }
 
-function expectE0214(source: string, fragment: string): void {
-  const errs = errorsOf(source);
-  const hit = errs.find((e) => e.code === "E0219" && e.message.includes(fragment));
-  assert.ok(
-    hit !== undefined,
-    `expected an E0219 naming '${fragment}', got: ${JSON.stringify(errs)}`,
-  );
-}
-
 function expectE0215(source: string, fragment: string): void {
   const errs = errorsOf(source);
   const hit = errs.find((e) => e.code === "E0220" && e.message.includes(fragment));
   assert.ok(
     hit !== undefined,
     `expected an E0220 naming '${fragment}', got: ${JSON.stringify(errs)}`,
+  );
+}
+
+function expectE0216(source: string, fragment: string): void {
+  const errs = errorsOf(source);
+  const hit = errs.find((e) => e.code === "E0221" && e.message.includes(fragment));
+  assert.ok(
+    hit !== undefined,
+    `expected an E0221 naming '${fragment}', got: ${JSON.stringify(errs)}`,
   );
 }
 
@@ -523,16 +523,16 @@ describe("fixed arrays: toArray", () => {
   });
 });
 
-describe("fixed arrays: the E0220 index law", () => {
+describe("fixed arrays: the E0221 index law", () => {
   it("refuses an out-of-range literal index on a read", () => {
-    expectE0215(
+    expectE0216(
       "fn main() -> i32 { let a: [i32; 3] = [1, 2, 3]; a[3] }",
       "out of range for '[i32; 3]'",
     );
   });
 
   it("refuses an out-of-range literal index on a write", () => {
-    expectE0215(
+    expectE0216(
       "fn main() -> i32 { let mut a: [i32; 2] = [1, 2]; a[2] = 3; a[0] }",
       "out of range for '[i32; 2]'",
     );
@@ -564,7 +564,7 @@ describe("fixed arrays: the E0220 index law", () => {
     );
     // A negative LITERAL is still the compile-time law: the compiler knows
     // the answer before anything runs.
-    expectE0215(
+    expectE0216(
       "fn main() -> i32 { let a: [i32; 2] = [1, 2]; a[-1] }",
       "fixed-array index -1 is out of range",
     );
@@ -586,22 +586,22 @@ describe("fixed arrays: the E0220 index law", () => {
     // Past the dispatch budget a group of locals has no address to compute
     // and no compact dispatch: the refusal names the by-index for, the
     // heap-object route and toArray().
-    expectE0215(
+    expectE0216(
       "fn main() -> i32 { let a: [f64; 100] = [0.0; 100]; let i = 3; a[i] as i32 }",
       "needs a receiver the compiler can address",
     );
-    expectE0215(
+    expectE0216(
       "fn main() -> i32 { let mut a: [f64; 100] = [0.0; 100]; let i = 3; a[i] = 1.0; 0 }",
       "needs a receiver the compiler can address",
     );
   });
 });
 
-describe("fixed arrays: the E0219 refusal set", () => {
+describe("fixed arrays: the E0220 refusal set", () => {
   it("a closure capture moves the group into the env (the capture law's lift)", async () => {
     // The capture-span law: a fixed array is an anonymous value struct
     // whose member words pack into the env object's capture span, so the
-    // old E0219 capture refusal turned into acceptance — the capture moves
+    // old E0220 capture refusal turned into acceptance — the capture moves
     // (the aggregate law), and the original binding is invalidated.
     const { ret, liveObjects } = await run(
       "fn main() -> i32 {\n  let a: [i32; 2] = [7, 9];\n  let c = fn() -> i32 { a[0] * 10 + a[1] };\n  let v = c();\n  v\n}",
@@ -612,7 +612,7 @@ describe("fixed arrays: the E0219 refusal set", () => {
       "fn main() -> i32 {\n  let a: [i32; 2] = [1, 2];\n  let c = fn() -> i32 { a[0] };\n  if a[0] == 1 { return 1; }\n  return c()\n}",
     );
     assert.ok(
-      errs.some((e) => e.code === "E0229" && e.message.includes("moved into a closure")),
+      errs.some((e) => e.code === "E0230" && e.message.includes("moved into a closure")),
       `the capture moves: a later use is the moved error, got: ${JSON.stringify(errs)}`,
     );
   });
@@ -620,8 +620,8 @@ describe("fixed arrays: the E0219 refusal set", () => {
   it("refuses dyn boxing of a composite carrying a fixed array", () => {
     // The printed '[T; N]' spelling reaches no impl header, so a fixed array
     // implements no trait directly; the boxable route is a composite whose
-    // field carries one — the same E0219, naming the outer carrier.
-    expectE0214(
+    // field carries one — the same E0220, naming the outer carrier.
+    expectE0215(
       "trait T { fn m(self) -> i32 }\nvalue struct Wrap[T] { v: T }\nimpl T for Wrap[T] { fn m(self) -> i32 { self.v[0] } }\nfn take(v: dyn T) -> i32 { v.m() }\nfn main() -> i32 { let w = Wrap[[i32; 2]] { v: [9, 9] }; take(w) }",
       "cannot box 'Wrap[[i32; 2]]' into a trait object",
     );
@@ -631,7 +631,7 @@ describe("fixed arrays: the E0219 refusal set", () => {
     // The inline-array law: an Array slot holds the group, so
     // Array[[i32; 2]] is a legal inline layout — the collection refusal
     // stays on the table sides, which deep-copy keys and refuse group
-    // values (the E0219 law's remaining home).
+    // values (the E0220 law's remaining home).
     const arrElem = check(
       "fn main() -> i32 { let a: Array[[i32; 2]] = Array.new(); a.len() as i32 }",
     );
@@ -663,7 +663,7 @@ describe("fixed arrays: the E0219 refusal set", () => {
   });
 
   it("refuses Weak[T] over a fixed array", () => {
-    expectE0214(
+    expectE0215(
       "fn main() -> i32 { let w: Weak[[i32; 2]] = weak(nil); if w.isNil() { 1 } else { 0 } }",
       "Weak[[i32; 2]] is refused",
     );
@@ -673,7 +673,7 @@ describe("fixed arrays: the E0219 refusal set", () => {
     // The default (pointer) wire keeps the refusal, its wording naming the
     // `[abi] canonical = "flat"` cure; the flat build carries the fixed
     // array both directions — the two member words ARE the flat expansion.
-    expectE0214(
+    expectE0215(
       "pub fn exported(a: [i32; 2]) -> i32 { a[0] }\nfn main() -> i32 { 0 }",
       "exported functions cannot take or return '[i32; 2]'",
     );
@@ -693,18 +693,18 @@ describe("fixed arrays: the E0219 refusal set", () => {
   });
 
   it("refuses [T; 0] — an inline group with no element to copy", () => {
-    expectE0214(
+    expectE0215(
       "fn main() -> i32 { let a: [i32; 0] = []; a.len() as i32 }",
       "'[T; 0]' is refused",
     );
   });
 
   it("refuses heap-typed elements, naming Array[T]", () => {
-    expectE0214(
+    expectE0215(
       'fn main() -> i32 { let a: [string; 2] = ["x", "y"]; a[0].len() as i32 }',
       "element type must be non-heap",
     );
-    expectE0214(
+    expectE0215(
       "fn main() -> i32 { let a: [Array[i32]; 1] = [Array.new()]; a[0].len() as i32 }",
       "element type must be non-heap",
     );
@@ -717,14 +717,14 @@ describe("fixed arrays: the E0219 refusal set", () => {
       "fn main() -> i32 { let a: [V128; 2] = [(0.0f32).f32x4Splat(), (1.0f32).f32x4Splat()]; return if a[1].f32x4ExtractLane(0) == 1.0 { 1 } else { 0 }; }",
     );
     assert.equal(ok.ok, true, ok.diagnostics.map((d) => `${d.code} ${d.message}`).join("; "));
-    // The view's own law fires first (E0221, the slice voice) — the
+    // The view's own law fires first (E0222, the slice voice) — the
     // element cannot ride the slot it would outlive.
     expectError(
       "fn main() -> i32 { let owner: Array[i32] = Array.new(); let a: [Slice[i32]; 1] = [owner[0..1]]; 0 }",
       "fixed arrays cannot hold",
     );
     const errs = errorsOf("fn main() -> i32 { let owner: Array[i32] = Array.new(); let a: [Slice[i32]; 1] = [owner[0..1]]; 0 }");
-    assert.ok(errs.some((e) => e.code === "E0221"), JSON.stringify(errs));
+    assert.ok(errs.some((e) => e.code === "E0222"), JSON.stringify(errs));
   });
 
   it("refuses whole-group compound assignment — no arithmetic on '[T; N]'", () => {

@@ -18,7 +18,7 @@ import { declareStdDependency } from "./std-fixture.js";
  * the two seams that round closes: dot completion for a receiver the parser
  * dropped (a dot followed by `,` or `)` inside an argument list recovers
  * nothing — the server's repair re-check types the receiver through the
- * checker's own tables), and the E0230 qualified-call hint as a code action
+ * checker's own tables), and the E0231 qualified-call hint as a code action
  * that rewrites the dot call. Everything runs through the real server over
  * real files.
  */
@@ -480,7 +480,7 @@ describe("dot completion survives a parse-dropped receiver", () => {
 });
 
 describe("the qualified-call quick fix", () => {
-  it("the singular E0230 hint offers the dot call rewritten as the qualified call", () => {
+  it("the singular E0231 hint offers the dot call rewritten as the qualified call", () => {
     const h = createHarness();
     const source = [
       'import "std/text";',

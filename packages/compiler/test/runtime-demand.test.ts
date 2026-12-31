@@ -462,7 +462,7 @@ describe("emit: a dead range-method user retains no core helper", () => {
     // The checker materializes the compiler-provided Range on any checked
     // range value, a dead function's included; the emitter must not treat
     // that def as a user #[export] type (value structs cannot cross the
-    // boundary, E0219) and seed rho_abi_alloc_obj / rho_drop / rho_alloc.
+    // boundary, E0220) and seed rho_abi_alloc_obj / rho_drop / rho_alloc.
     const compiled = compile(
       [
         "fn dead(n: i32) -> i32 {",

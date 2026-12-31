@@ -2,7 +2,7 @@
 // over Array[P]: 100k live 4 x f64 structs, push-built, then integrated one
 // step through the in-place field write a real physics step uses. Written
 // in the boxed era against the get/mutate/set dance; the unboxed-element
-// landing turned that dance into the E0217 lost write (a get boxes a fresh
+// landing turned that dance into the E0218 lost write (a get boxes a fresh
 // twin per read, so the write mutates the twin), and the refusal's own cure
 // is this spelling: the element written in place. The integration is
 // representation-neutral again — it compiles under the boxed law (the twin

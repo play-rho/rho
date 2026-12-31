@@ -68,7 +68,7 @@ function isFloatPrimName(name: PrimName): boolean {
 }
 
 /**
- * The composition half of the W0203 redundancy proof (the direct-path guard
+ * The composition half of the W0004 redundancy proof (the direct-path guard
  * is the caller's): whether removing the cast leaves every value's bits
  * identical. The removed cast's result type can ride a FURTHER implicit
  * conversion when it is not the slot's own type, and a chain whose first hop
@@ -86,7 +86,7 @@ function castRemovalKeepsTheBits(
   if (typesEqual(target, slot)) {
     // The cast IS the direct conversion (or the identity): an explicit
     // widening on a lattice edge lowers exactly like the inserted one (the
-    // equivalence the W0203 pin holds), and an identity cast changes
+    // equivalence the W0004 pin holds), and an identity cast changes
     // nothing.
     return true;
   }
@@ -241,7 +241,7 @@ return class extends Base {
    * width (`1.5f32` is f32), an expected `f32`/`f64` types an unsuffixed
    * literal, and without either the literal is f64 — the same answer the
    * float case of checkExprInner spells. The fit
-   * law (E0208): the digits must round — IEEE round-to-nearest, ties to
+   * law (E0209): the digits must round — IEEE round-to-nearest, ties to
    * even — to a value the width can represent; a literal that rounds to
    * infinity, or a non-zero literal that rounds to zero, refuses instead of
    * silently carrying `inf` or `0.0`.
@@ -298,7 +298,7 @@ return class extends Base {
     this.error(
       `float literal '${lit.raw}' rounds to ${fate} in ${width} — the nearest representable neighbors are '${neighbors[0]}' and '${neighbors[1]}'`,
       lit.span,
-      "E0208",
+      "E0209",
     );
   }
 
@@ -376,7 +376,7 @@ return class extends Base {
   }
 
   /**
-   * The W0203 note, fired where the checker PROVES a written cast redundant:
+   * The W0004 note, fired where the checker PROVES a written cast redundant:
    * `expr` sits in a slot (or under an operator) of type `slot`, and the
    * cast's operand already widens to — or already carries — that type, so
    * removing the cast leaves a program the implicit law types identically.
@@ -470,7 +470,7 @@ return class extends Base {
   }
 
   /**
-   * The W0203 notes for a binary operator's two operands, both carried at
+   * The W0004 notes for a binary operator's two operands, both carried at
    * `slot`. The recording's premise — the operand widens to the slot, so
    * removing the cast leaves the operator typed identically — holds on its
    * own only when the operator's width is not the cast's doing alone. A

@@ -1160,7 +1160,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
   /**
    * Open one std unit — or one @rho-libs module, spelled as its import
    * route (`web/webgl`) — as its own project: a main.rho that imports it
-   * (a bare unit as the root would compile its pub fns as exports, E0236),
+   * (a bare unit as the root would compile its pub fns as exports, E0300),
    * the unit's tab showing, the unit's own imports resolving against the
    * embedded layer — the `?std=` door, one click deep from the sidebar
    * (the picker's rows carry bare std stems; the libraries' pages' source
@@ -2603,7 +2603,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
     // as a tab under its real path and the root is the toolchain's own
     // reading shape — a `main.rho` that imports the unit (a bare unit as
     // the root would compile its `pub fn`s as exports, and a generic export
-    // is refused, E0236); the visitor calls the unit's functions from main.
+    // is refused, E0300); the visitor calls the unit's functions from main.
     // The unit's own imports — std-spelled or the bare sibling spelling a
     // unit's source uses — resolve against the embedded layer, which the
     // door loads eagerly (ensureProjectStd only loads it once a std-spelled

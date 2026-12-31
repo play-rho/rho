@@ -304,8 +304,8 @@ describe("the host's mode decides debug", () => {
       const test = rhoIn(project, "test", "--list");
       assert.equal(test.status, 0, test.stderr);
       const run = rhoIn(project, "test");
-      assert.equal(run.status, 1, "the dev profile's features = [] rejects the SIMD call at its site (E0300)");
-      assert.match(run.stderr, /E0300/, "the refusal names the feature-disabled code");
+      assert.equal(run.status, 1, "the dev profile's features = [] rejects the SIMD call at its site (E0318)");
+      assert.match(run.stderr, /E0318/, "the refusal names the feature-disabled code");
       const build = rhoIn(project, "build");
       assert.equal(build.status, 0, build.stderr, "the release-defaulting build keeps the SIMD surface");
     }));

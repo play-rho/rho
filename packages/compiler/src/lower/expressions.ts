@@ -530,7 +530,7 @@ return class extends Base {
         // The comptime prefix never lowers: a constant whose evaluation
         // succeeded carries its folded value (the mention path reads
         // `cnst.value` and never the initializer), and a refused
-        // evaluation already failed the compile with E0303. This case
+        // evaluation already failed the compile with E0321. This case
         // exists so an error-recovery walk (a value-less def whose
         // mentions lower defensively) evaluates the wrapped call as the
         // ordinary runtime call it types as.

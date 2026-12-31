@@ -42,7 +42,7 @@ import { BUILTIN_EXT_SURFACE_NAMES } from "./surfaces.js";
  * builtin vocabulary misses, and a name the vocabulary already owns refuses
  * at the collection (BUILTIN_EXT_SURFACE_NAMES). `Slice` stays out: the
  * view exposes no user-method surface (its spellings are the compiler's
- * own, E0221's law), and the primitives, string, `Option` and `Result`
+ * own, E0222's law), and the primitives, string, `Option` and `Result`
  * keep the refusal — their surfaces are total and compiler-owned, so an
  * ext method there would promise a shadow no dispatch honors.
  */
@@ -114,7 +114,7 @@ return class extends Base {
       this.error(
         `an inherent impl of '${baseName}' must be written in the type's own module '${ownerModule}' — this block sits in ${originModule === "" ? "the root module" : `module '${originModule}'`}; move the block into ${ownerModule === "" ? "the root file" : `${ownerModule}'s source`}, or spell the method as an 'ext' block (an ext adds methods to a type from any module)`,
         decl.targetType.span,
-        "E0235",
+        "E0236",
       );
       return;
     }
@@ -127,7 +127,7 @@ return class extends Base {
       this.error(
         `a ${decl.traitName} impl cannot target a generic type's parameter form — write 'impl ${decl.traitName}[S] for ConcreteType' with a concrete target type; a generic body that needs the conversion names its own concrete conversions at each instantiation`,
         decl.targetType.span,
-        "E0231",
+        "E0232",
       );
       return;
     }
@@ -139,7 +139,7 @@ return class extends Base {
       this.error(
         `a Drop impl cannot target a generic type's parameter form — the hook is recorded per concrete struct, so write 'impl Drop for ${baseName}[<concrete types>]' (one impl per instantiation you need released)`,
         decl.targetType.span,
-        "E0232",
+        "E0233",
       );
       return;
     }
@@ -169,7 +169,7 @@ return class extends Base {
         this.error(
           `the impl block's parameter list binds the type's parameters: write 'impl[${params.join(", ")}] ${baseName}[${params.join(", ")}]' — the block's parameters are the type's own, in order, and the target spells them whole; a bounded block is a template over every carrying instance, and fixing a subset of the parameters keeps the unbounded spelling ('impl ${baseName}[i32, U]')`,
           decl.targetType.span,
-          "E0230",
+          "E0231",
         );
         return;
       }
@@ -225,7 +225,7 @@ return class extends Base {
           this.error(
             `method '${method.name}' must take 'self' as its first parameter — an inherent impl's method is a method on the type, and a receiverless member belongs to a trait impl (the trait declares 'fn ${method.name}(...)', and the call resolves through the bounded type parameter)`,
             method.nameSpan,
-            "E0230",
+            "E0231",
           );
           continue;
         }
@@ -235,7 +235,7 @@ return class extends Base {
         this.error(
           `method '${method.name}' must not take a receiver — trait '${decl.traitName}' spells '${method.name}' receiverless, and the impl spells the member the same way: write 'fn ${method.name}(${method.params.slice(1).map((p) => `${p.name}: <the type>`).join(", ")})' with no 'self' (the call resolves through the bounded type parameter: 'T.${method.name}(...)')`,
           method.nameSpan,
-          "E0230",
+          "E0231",
         );
         continue;
       }
@@ -243,7 +243,7 @@ return class extends Base {
         this.error(
           `method '${method.name}' must take 'self' as its first parameter`,
           method.nameSpan,
-          "E0230",
+          "E0231",
         );
         continue;
       }
@@ -258,7 +258,7 @@ return class extends Base {
             this.error(
               `method '${method.name}' cannot declare 'mut self': an operator impl keeps the operator laws' by-value 'self' — implement '${method.name}' with the plain 'self' the operator dispatcher forwards`,
               method.nameSpan,
-              "E0216",
+              "E0217",
             );
             continue;
           }
@@ -281,7 +281,7 @@ return class extends Base {
           this.error(
             `an Index impl's '${method.name}' cannot answer ${writtenAnswer}: no overload of an index form answers ${writtenAnswer} — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')`,
             method.returnType.span,
-            "E0255",
+            "E0238",
           );
           continue;
         }
@@ -291,7 +291,7 @@ return class extends Base {
     if (decl.traitName !== undefined) {
       const traitDecl = this.traits.get(decl.traitName);
       if (traitDecl === undefined) {
-        this.error(`unknown trait '${decl.traitName}'`, decl.traitNameSpan ?? decl.span, "E0230");
+        this.error(`unknown trait '${decl.traitName}'`, decl.traitNameSpan ?? decl.span, "E0231");
         return;
       }
       // The header's `Rhs` binding, on the binary operator traits: at most
@@ -305,7 +305,7 @@ return class extends Base {
           this.error(
             `trait '${traitDecl.name}' takes at most one type argument on the impl header — the right-hand operand type its associated 'Rhs' binds to: write 'impl[${params.join(", ")}] ${traitDecl.name}[<type>] for ${baseName}[${params.join(", ")}]' (omitting the list binds 'Rhs' to 'Self')`,
             decl.traitNameSpan ?? decl.span,
-            "E0230",
+            "E0231",
           );
           return;
         }
@@ -345,7 +345,7 @@ return class extends Base {
           this.error(
             `missing method '${req.name}' in impl '${traitDecl.name}' for '${baseName}[${params.join(", ")}]'`,
             decl.span,
-            "E0230",
+            "E0231",
           );
           continue;
         }
@@ -364,7 +364,7 @@ return class extends Base {
           this.error(
             `method '${req.name}' has ${impl.params.length} parameter(s), but trait '${traitDecl.name}' expects ${req.params.length}`,
             impl.nameSpan,
-            "E0230",
+            "E0231",
           );
         }
         // The receiver-mutability agreement, on the template: the same law
@@ -377,7 +377,7 @@ return class extends Base {
               ? `method '${req.name}' must declare 'mut self': trait '${traitDecl.name}' spells the mutating receiver, and every dispatch through the bound hands the impl the borrowed place — write 'fn ${req.name}(mut self)'`
               : `method '${req.name}' cannot declare 'mut self': trait '${traitDecl.name}' spells the plain by-value 'self', so the dispatcher hands an owned copy whose mutation would be lost — write 'fn ${req.name}(self)'`,
             impl.nameSpan,
-            "E0216",
+            "E0217",
           );
         }
       }
@@ -393,12 +393,12 @@ return class extends Base {
           this.error(
             `method '${method.name}' is not a requirement of trait '${traitDecl.name}'; a trait impl carries exactly its trait's requirements (${requiredNames.map((n) => `'${n}'`).join(", ")}) — move '${method.name}' into an inherent 'impl ${baseName}[${params.join(", ")}]'`,
             method.nameSpan,
-            "E0233",
+            "E0234",
           );
         }
         // A trait impl method conforms to one requirement signature: a
         // method declaring its own type parameters against a CONCRETE
-        // requirement refuses (E0227) — the signature is fixed and the impl
+        // requirement refuses (E0228) — the signature is fixed and the impl
         // must match it exactly; against a generic requirement the own
         // parameters are the conformance's subject (checked above). The
         // genuinely-wrong spellings keep the generic-declaration law.
@@ -410,7 +410,7 @@ return class extends Base {
           this.error(
             `method '${method.name}' of a trait impl cannot declare its own type parameters — the requirement signature of '${traitDecl.name}.${method.name}' is concrete, and the impl must match it exactly; the own-parameter form belongs to an inherent 'impl ${baseName}[...]' method or an 'ext' block`,
             method.nameSpan,
-            "E0227",
+            "E0228",
           );
         }
         // The template's own-parameter method validates its annotations
@@ -425,7 +425,7 @@ return class extends Base {
       }
       // Coherence, template half: a second template of the same trait over
       // the same base never registers — two blanket impls would make every
-      // instantiation satisfy the trait twice (E0207, naming both). On the
+      // instantiation satisfy the trait twice (E0208, naming both). On the
       // binary operator traits the key gains the `Rhs` binding: two
       // templates whose WRITTEN bindings differ both register (each covers
       // its binding for every instantiation); a coincidence refuses, and a
@@ -452,7 +452,7 @@ return class extends Base {
               ? `two impls of trait '${traitDecl.name}' for '${baseName}[${params.join(", ")}]' overlap — coherence: one trait has one impl per type; the template already registered at this impl makes every instantiation of '${baseName}' satisfy the trait`
               : `two impls of trait '${traitDecl.name}' for '${baseName}[${params.join(", ")}]' bind 'Rhs' to the same type — coherence keys an impl by trait, type head and right-hand type: one binding has one impl per type; give one a different right-hand type (write it in the trait's type-argument list) or remove one`,
             decl.span,
-            "E0207",
+            "E0208",
             { data: { fix: "remove-impl" } },
           );
           this.noteOn(diag, prior.span, "the earlier template impl sits here");
@@ -490,7 +490,7 @@ return class extends Base {
       this.error(
         `impl blocks for generic type '${baseName}' spell every parameter position: write 'impl ${baseName}[${params.join(", ")}]', fixing any subset of the parameters with concrete types ('impl ${baseName}[i32, U]')`,
         targetTe.span,
-        "E0230",
+        "E0231",
       );
       return;
     }
@@ -524,7 +524,7 @@ return class extends Base {
           this.error(
             `impl blocks for generic type '${baseName}' spell its parameters positionally: parameter '${arg.name}' stands at position ${params.indexOf(arg.name)}, so write it there ('impl ${baseName}[${params.join(", ")}]') or fix this position with a constant`,
             arg.span,
-            "E0230",
+            "E0231",
           );
           fixedConst.push(undefined);
           patternOk = false;
@@ -532,9 +532,9 @@ return class extends Base {
         }
         if (arg.kind !== "ConstArgTypeExpr") {
           this.error(
-            `the slot fills '${params[i]}', a const parameter of '${baseName}', and takes a constant expression — a type names nothing there (E0212)`,
+            `the slot fills '${params[i]}', a const parameter of '${baseName}', and takes a constant expression — a type names nothing there (E0213)`,
             arg.span,
-            "E0212",
+            "E0213",
           );
           fixedConst.push(undefined);
           patternOk = false;
@@ -572,7 +572,7 @@ return class extends Base {
         this.error(
           `impl blocks for generic type '${baseName}' spell its parameters positionally: parameter '${arg.name}' stands at position ${params.indexOf(arg.name)}, so write it there ('impl ${baseName}[${params.join(", ")}]') or fix this position with a concrete type`,
           arg.span,
-          "E0230",
+          "E0231",
         );
         patternOk = false;
       }
@@ -582,11 +582,11 @@ return class extends Base {
 
     // A duplicate pattern is the ambiguity the resolution law refuses:
     // identical fixed sets are equally specific at every instance they
-    // match, so the second block never dispatches (E0207, naming both).
+    // match, so the second block never dispatches (E0208, naming both).
     // The bounds soften exactly one case: two blocks of one pattern whose
     // BOUNDS differ keep disjoint candidate sets only while their method
     // names stay disjoint — blocks do not overload, so a name both declare
-    // refuses on the second declaration (E0230, naming both headers), and
+    // refuses on the second declaration (E0231, naming both headers), and
     // the refused method never registers.
     const entries = this.genericImpls.get(baseName) ?? [];
     for (const entry of entries) {
@@ -613,7 +613,7 @@ return class extends Base {
         this.error(
           `two inherent impls of '${baseName}' spell the same pattern ('${this.implHeaderSpelling(baseName, free, fixed, params, fixedConst)}') — the call on a matching instance cannot pick between them (equally specific); the second block never dispatches — merge the blocks or fix a different subset of the parameters in one`,
           decl.span,
-          "E0207",
+          "E0208",
           { data: { fix: "remove-impl" } },
         );
         this.noteOn(this.diagnostics[this.diagnostics.length - 1], entry.decl.span, "the earlier impl of the same pattern sits here");
@@ -626,7 +626,7 @@ return class extends Base {
         const diag = this.error(
           `method '${method.name}' is declared by two impl blocks of '${baseName}' whose bounds differ ('${implBlockHeaderSpelling(entry.decl, baseName)}' and '${implBlockHeaderSpelling(decl, baseName)}') — impl methods are not overloadable: a call on an instance carrying both bounds matches both blocks equally, so the second declaration refuses; rename one method`,
           method.nameSpan,
-          "E0230",
+          "E0231",
         );
         this.noteOn(diag, prior.nameSpan, "the first declaration sits here");
         decl.methods = decl.methods.filter((m: FnDecl) => m !== method);
@@ -644,7 +644,7 @@ return class extends Base {
       // the declaration's in the walk.
       this.validateOwnTypeParams(method, params, "impl", undefined, blockBounds !== undefined ? [...(genericDecl.typeParamBounds ?? []), ...blockBounds] : undefined);
       if (seen.has(method.name)) {
-        this.error(`duplicate method '${method.name}' in impl of '${baseName}'`, method.nameSpan, "E0230");
+        this.error(`duplicate method '${method.name}' in impl of '${baseName}'`, method.nameSpan, "E0231");
       }
       seen.add(method.name);
     }
@@ -691,12 +691,12 @@ return class extends Base {
     // A method's own CONST parameter is not in this release: the method's
     // own parameters infer from the call's arguments (the generic-method
     // law), and a constant is a value no runtime argument can infer — the
-    // declaration refuses the form outright (E0212).
+    // declaration refuses the form outright (E0213).
     for (const c of method.constParams ?? []) {
       this.error(
         `method '${method.name}' cannot declare its own const parameter '${c.name}' — a method's own parameters infer from the call's arguments, and a constant is a value no runtime argument carries; put the const parameter on the type the impl (or the ext block) targets, or fix the constant at the call site`,
         c.nameSpan,
-        "E0212",
+        "E0213",
       );
     }
     if (method.typeParams === undefined || method.typeParams.length === 0) return;
@@ -704,14 +704,14 @@ return class extends Base {
     const seenOwn = new Set<string>();
     for (const tp of method.typeParams) {
       if (seenOwn.has(tp)) {
-        this.error(`duplicate type parameter '${tp}' on method '${method.name}'`, method.nameSpan, "E0227");
+        this.error(`duplicate type parameter '${tp}' on method '${method.name}'`, method.nameSpan, "E0228");
       }
       seenOwn.add(tp);
       if (ownerParams.includes(tp)) {
         this.error(
           `method '${method.name}' declares type parameter '${tp}', shadowing ${ownerLabel === "ext block" ? "the ext block's" : "the impl's"} own parameter of the same name — the two families must stay nameable apart; rename the method's parameter`,
           method.nameSpan,
-          "E0227",
+          "E0228",
         );
       }
     }
@@ -769,7 +769,7 @@ return class extends Base {
       this.error(
         `the impl block's parameter list binds a generic type's parameters — this target names no parameter form, so the list binds nothing; write the block over the type's parameter form ('impl[${decl.typeParams.join(", ")}] <Type>[${decl.typeParams.join(", ")}]') or drop the list`,
         decl.targetType.span,
-        "E0230",
+        "E0231",
       );
       return;
     }
@@ -801,7 +801,7 @@ return class extends Base {
           this.error(
             `trait '${decl.traitName}' takes at most one type argument on the impl header — the right-hand operand type its associated 'Rhs' binds to: write 'impl ${decl.traitName}[<type>] for <the type>' (omitting the list binds 'Rhs' to 'Self')`,
             decl.traitNameSpan ?? decl.span,
-            "E0230",
+            "E0231",
           );
           return;
         }
@@ -809,12 +809,12 @@ return class extends Base {
         this.error(
           `trait '${decl.traitName}' takes no type arguments on the impl header — only the binary operator traits (Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr) name their right-hand operand type there, and only 'From[E]' and 'TryFrom[S]' name a source type`,
           decl.traitNameSpan ?? decl.span,
-          "E0230",
+          "E0231",
         );
         return;
       }
     }
-    // `impl Drop for S`: the destructor hook's own header law (E0232). The
+    // `impl Drop for S`: the destructor hook's own header law (E0233). The
     // runtime's disposal walk calls the hook — no user call site dispatches
     // it — so the whole impl is one shape: a concrete heap struct carrying
     // exactly one method `fn drop(mut self)` with no return value.
@@ -833,12 +833,12 @@ return class extends Base {
         this.error(
           `cannot impl for a slice type: a slice exposes no user-method surface — the view's spellings (s.len(), s[i], s[a..b]) are the compiler's own`,
           decl.targetType.span,
-          "E0221",
+          "E0222",
         );
       }
       return;
     }
-    // An impl on a slice view is refused (E0221): the view's surface is the
+    // An impl on a slice view is refused (E0222): the view's surface is the
     // builtin spellings (len/getUnchecked/setUnchecked, s[i], s[a..b], for)
     // — there is no user-method dispatch to extend, and the receiver's
     // borrowed-by-construction ABI has no user entry point.
@@ -846,7 +846,7 @@ return class extends Base {
       this.error(
         `cannot impl for '${typeName(targetType)}': a slice exposes no user-method surface — the view's spellings (s.len(), s[i], s[a..b]) are the compiler's own`,
         decl.targetType.span,
-        "E0221",
+        "E0222",
       );
       return;
     }
@@ -893,7 +893,7 @@ return class extends Base {
         this.error(
           `an inherent impl of '${tName}' must be written in the type's own module '${ownerModule}' — this block sits in ${originModule === "" ? "the root module" : `module '${originModule}'`}; move the block into ${ownerModule === "" ? "the root file" : `${ownerModule}'s source`}, or spell the method as an 'ext' block (an ext adds methods to a type from any module)`,
           decl.targetType.span,
-          "E0235",
+          "E0236",
         );
         return;
       }
@@ -903,7 +903,7 @@ return class extends Base {
         this.error(
           `the impl of trait '${decl.traitName}' for '${tName}' must be written in the trait's module ('${traitModule}') or the type's ('${moduleOfName(tName) || "the root module"}') — this block sits in ${originModule === "" ? "the root module" : `module '${originModule}'`}, a third module: move it, or add the method as an 'ext' block, which any module may write`,
           decl.span,
-          "E0235",
+          "E0236",
         );
         return;
       }
@@ -926,7 +926,7 @@ return class extends Base {
               ? `two impls of trait '${decl.traitName}' for '${tName}' overlap — coherence: one trait has one impl per type, so the second block never dispatches and the bound reads twice`
               : `two impls of trait '${decl.traitName}' for '${tName}' bind 'Rhs' to the same type ('${typeName(binding)}') — coherence keys an impl by trait, type and right-hand type: one binding has one impl; give one a different right-hand type (write it in the trait's type-argument list, 'impl ${decl.traitName}[<type>] for ${tName}') or remove one`,
             decl.span,
-            "E0207",
+            "E0208",
             { data: { fix: "remove-impl" } },
           );
           this.noteOn(diag, prior.span, "the earlier impl of the same pair sits here");
@@ -938,7 +938,7 @@ return class extends Base {
           const diag = this.error(
             `two impls of trait '${decl.traitName}' for '${tName}' overlap — coherence: one trait has one impl per type, so the second block never dispatches and the bound reads twice`,
             decl.span,
-            "E0207",
+            "E0208",
             { data: { fix: "remove-impl" } },
           );
           this.noteOn(diag, priorSpan, "the earlier impl of the same pair sits here");
@@ -953,7 +953,7 @@ return class extends Base {
             const diag = this.error(
               `two impls of trait '${decl.traitName}' for '${tName}' overlap — coherence: the template 'impl ${decl.traitName} for ${base}[T]' already makes every instantiation of '${base}' satisfy the trait, and this concrete impl names one of them twice`,
               decl.span,
-              "E0207",
+              "E0208",
               { data: { fix: "remove-impl" } },
             );
             this.noteOn(diag, template.span, "the template impl sits here");
@@ -988,7 +988,7 @@ return class extends Base {
               ? `two impls of trait '${decl.traitName}' for '${tName}' overlap — coherence: the template 'impl ${decl.traitName} for ${base}[T]' already makes every instantiation of '${base}' satisfy the trait, and this concrete impl names one of them twice`
               : `two impls of trait '${decl.traitName}' for '${tName}' bind 'Rhs' to the same type ('${typeName(binding)}') — coherence keys an impl by trait, type and right-hand type: the template ${implBlockHeaderSpelling(template, base)} already answers the pair; give one a different right-hand type or remove one`,
             decl.span,
-            "E0207",
+            "E0208",
             { data: { fix: "remove-impl" } },
           );
           this.noteOn(diag, template.span, "the template impl sits here");
@@ -1001,7 +1001,7 @@ return class extends Base {
     if (decl.traitName !== undefined) {
       traitDecl = this.traits.get(decl.traitName);
       if (traitDecl === undefined) {
-        this.error(`unknown trait '${decl.traitName}'`, decl.traitNameSpan ?? decl.span, "E0230");
+        this.error(`unknown trait '${decl.traitName}'`, decl.traitNameSpan ?? decl.span, "E0231");
       }
     } else if ((decl.assocTypes?.length ?? 0) > 0 || (decl.assocConsts?.length ?? 0) > 0) {
       // Associated bindings live in trait impls: an inherent impl declares
@@ -1038,7 +1038,7 @@ return class extends Base {
           this.error(
             `cannot impl '${traitDecl.name}' for '${tName}': a SIMD compare answers the family's lane mask, not bool — the masks are the methods ('a.eq(b)', 'a.ltS(b)'/'a.ltU(b)' on the integer families, 'a.lt(b)' on the floats), and 'a.select(b, mask)' blends through one, so the compare operators have no impl shape for a vector`,
             decl.traitNameSpan ?? decl.span,
-            "E0230",
+            "E0231",
           );
           return;
         }
@@ -1059,14 +1059,14 @@ return class extends Base {
         this.error(
           `cannot impl '${traitDecl.name}' for '${tName}': the builtin containers keep the compiler's own operator surface — '==' and the arithmetic on a container answer by the language's law, and an impl would promise a shadow the dispatcher never honors (the record that moves this law must answer aliasing and the deep-compare question first: '==' on a Map must not deep-compare invisibly)`,
           decl.traitNameSpan ?? decl.span,
-          "E0230",
+          "E0231",
         );
         return;
       } else {
         this.error(
           `cannot impl '${traitDecl.name}' for '${tName}': primitives keep their built-in operators`,
           decl.traitNameSpan ?? decl.span,
-          "E0230",
+          "E0231",
         );
         return;
       }
@@ -1088,7 +1088,7 @@ return class extends Base {
         this.error(
           `cannot impl 'Index' for '${tName}': the built-in index surface is the compiler's own — 't[i]' and 't[i] = v' already answer for this type, and a user impl could only shadow them (Map.get stays a lookup answering Option[V], never an index form)`,
           decl.traitNameSpan ?? decl.span,
-          "E0230",
+          "E0231",
         );
         return;
       }
@@ -1128,7 +1128,7 @@ return class extends Base {
           this.error(
             `an Index impl cannot bind 'type Item = ${typeName(item)}': indexing never answers Option — 't[i]' is the trapping read, and the non-trapping one is an ordinary method the type's author writes ('tryGet(i) -> ${typeName(item)}', 'getOr(i, fallback)')`,
             decl.assocTypes?.find((b) => b.name === "Item")?.span ?? decl.span,
-            "E0230",
+            "E0231",
           );
         }
       }
@@ -1155,7 +1155,7 @@ return class extends Base {
         this.error(
           `method '${method.name}' is not a requirement of trait '${traitDecl.name}'; a trait impl carries exactly its trait's requirements (${requiredNames.map((n) => `'${n}'`).join(", ")}) — move '${method.name}' into an inherent 'impl ${tName}'`,
           method.nameSpan,
-          "E0233",
+          "E0234",
         );
         continue;
       }
@@ -1168,7 +1168,7 @@ return class extends Base {
       // table, the trait's name riding every materialized signature so a
       // call through a bound reads the static-dispatch law unchanged. A
       // method declaring its own parameters against a CONCRETE requirement
-      // still refuses (E0227) — the requirement's signature is fixed, and
+      // still refuses (E0228) — the requirement's signature is fixed, and
       // the impl must match it exactly. An inherent method may declare its
       // own: the declaration validates against the empty owner scope here (a
       // concrete impl has no parameters of its own), and the method joins
@@ -1189,7 +1189,7 @@ return class extends Base {
             this.error(
               `method '${method.name}' is already defined on '${tName}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
               method.nameSpan,
-              "E0230",
+              "E0231",
             );
             continue;
           }
@@ -1204,7 +1204,7 @@ return class extends Base {
             this.error(
               `method '${method.name}' of a trait impl cannot declare its own type parameters — the trait's requirement signature is concrete, and the impl must match it exactly; the own-parameter form belongs to an inherent 'impl ${tName}' method or an 'ext' block`,
               method.nameSpan,
-              "E0227",
+              "E0228",
             );
           }
           continue;
@@ -1213,7 +1213,7 @@ return class extends Base {
           this.error(
             `method '${method.name}' of a trait impl cannot declare its own type parameters — the requirement signature of '${traitDecl.name}.${method.name}' is concrete, and the impl must match it exactly; the own-parameter form belongs to an inherent 'impl ${tName}' method or an 'ext' block`,
             method.nameSpan,
-            "E0227",
+            "E0228",
           );
           continue;
         }
@@ -1233,7 +1233,7 @@ return class extends Base {
           this.error(
             `method '${method.name}' is already defined on '${tName}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
             method.nameSpan,
-            "E0230",
+            "E0231",
           );
           continue;
         }
@@ -1262,7 +1262,7 @@ return class extends Base {
           this.error(
             `method '${method.name}' must take 'self' as its first parameter — an inherent impl's method is a method on the type, and a receiverless member belongs to a trait impl (the trait declares 'fn ${method.name}(...)', and the call resolves through the bounded type parameter)`,
             method.nameSpan,
-            "E0230",
+            "E0231",
           );
           continue;
         }
@@ -1271,7 +1271,7 @@ return class extends Base {
           this.error(
             `method '${method.name}' must take 'self' as its first parameter — trait '${traitDecl.name}' spells '${method.name}' with a receiver, and the impl spells the member the same way`,
             method.nameSpan,
-            "E0230",
+            "E0231",
           );
           continue;
         }
@@ -1285,7 +1285,7 @@ return class extends Base {
           this.error(
             `method '${method.name}' is already defined on '${tName}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
             method.nameSpan,
-            "E0230",
+            "E0231",
           );
           continue;
         }
@@ -1293,10 +1293,10 @@ return class extends Base {
           this.error(
             `'${method.name}' cannot be 'async' — an async fn is a top-level state machine; impl and trait methods have no async form`,
             method.nameSpan,
-            "E0213",
+            "E0214",
           );
         }
-        this.refuseVariadicCarrier(method.params, "an impl method", method.nameSpan, "E0230");
+        this.refuseVariadicCarrier(method.params, "an impl method", method.nameSpan, "E0231");
         const params: FnSignature["params"] = [];
         const paramNames = new Set<string>();
         for (const param of method.params) {
@@ -1347,7 +1347,7 @@ return class extends Base {
         this.error(
           `method '${method.name}' must not take a receiver — trait '${traitDecl.name}' spells '${method.name}' receiverless, and the impl spells the member the same way: write 'fn ${method.name}(${method.params.slice(1).map((p) => `${p.name}: <the type>`).join(", ")})' with no 'self' (the call resolves through the bounded type parameter: 'T.${method.name}(...)')`,
           method.nameSpan,
-          "E0230",
+          "E0231",
         );
         continue;
       }
@@ -1358,7 +1358,7 @@ return class extends Base {
         this.error(
           `method '${method.name}' must take 'self' as its first parameter`,
           method.nameSpan,
-          "E0230",
+          "E0231",
         );
         continue;
       }
@@ -1371,7 +1371,7 @@ return class extends Base {
           this.error(
             `method '${method.name}' cannot declare 'mut self' in an impl of operator trait '${traitDecl.name}': the operator laws pin by-value 'self' (the dispatcher owns the operands it forwards) — implement '${method.name}' with the plain 'self'`,
             method.nameSpan,
-            "E0216",
+            "E0217",
           );
           continue;
         }
@@ -1447,7 +1447,7 @@ return class extends Base {
         this.error(
           `method '${method.name}' is already defined on '${tName}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
           method.nameSpan,
-          "E0230",
+          "E0231",
         );
         continue;
       }
@@ -1455,7 +1455,7 @@ return class extends Base {
         this.error(
           `cannot overload '${tName}.${method.name}' while default parameters are in play: resolution reads only the written arguments, so a default inside a set would never fill — write one method whose trailing parameters carry '= expr' and every call omits them there`,
           method.nameSpan,
-          "E0224",
+          "E0225",
         );
         continue;
       }
@@ -1468,14 +1468,14 @@ return class extends Base {
         this.error(
           `'${method.name}' cannot be 'async' — an async fn is a top-level state machine; impl and trait methods have no async form`,
           method.nameSpan,
-          "E0213",
+          "E0214",
         );
       }
       const params: FnSignature["params"] = [];
       // A method dispatches on its receiver's type through one fixed
       // signature; the variadic parameter is the free function's trailing
       // shape only.
-      this.refuseVariadicCarrier(method.params, "an impl method", method.nameSpan, "E0230");
+      this.refuseVariadicCarrier(method.params, "an impl method", method.nameSpan, "E0231");
       for (const param of method.params) {
         if (paramNames.has(param.name)) {
           this.error(`duplicate parameter name '${param.name}'`, param.nameSpan);
@@ -1509,14 +1509,14 @@ return class extends Base {
           this.error(
             `an Index impl's '${method.name}' cannot answer '${typeName(returnType)}': no overload of an index form answers ${trapAnswer} — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')`,
             method.returnType?.span ?? method.nameSpan,
-            "E0255",
+            "E0238",
           );
           continue;
         }
       }
       // A slice return is legal on an INHERENT method under the slice-return law
       // (the body enforces the parameter rule); a trait impl's method keeps
-      // the refusal — a trait requirement never spells one (E0221), because
+      // the refusal — a trait requirement never spells one (E0222), because
       // the view would cross the dyn vtable, whose indirect call carries no
       // borrow marks, and an impl cannot return what its requirement forbids.
       if (traitDecl !== undefined) {
@@ -1544,7 +1544,7 @@ return class extends Base {
       // methods implement their contract and never cross; an imported
       // module's surface is that module's own (a program build never
       // re-exports it). The face's own `dispose` member is reserved — one
-      // JavaScript name, one meaning (E0239).
+      // JavaScript name, one meaning (E0303).
       if (
         traitDecl === undefined &&
         moduleOfName(tName) === "" &&
@@ -1554,20 +1554,20 @@ return class extends Base {
         // The class's member namespace: the face's own `dispose` and a field
         // of the same name (the class spells the fields as accessors) each
         // take one JavaScript name — a method spelled the same refuses
-        // (E0239's one-name law).
+        // (E0303's one-name law).
         const fieldCollision =
           targetType.kind === "struct" && targetType.def.fields.some((f) => f.name === method.name);
         if (method.name === "dispose") {
           this.error(
             `method 'dispose' on '${tName}' collides with the handle face's own member — #[export] marks '${tName}' as a handle export, and the host class's dispose() (and [Symbol.dispose]) is the release the face installs; rename the method`,
             method.nameSpan,
-            "E0239",
+            "E0303",
           );
         } else if (fieldCollision) {
           this.error(
             `method '${method.name}' on '${tName}' collides with the struct's own field — the handle face's class spells the fields as accessors and the \`pub\` methods as members, and one JavaScript name carries one member; rename the method or the field`,
             method.nameSpan,
-            "E0239",
+            "E0303",
           );
         } else {
           exportSignatureDiagnostics(this, `${tName}.${method.name}`, method.nameSpan, params, returnType);
@@ -1612,7 +1612,7 @@ return class extends Base {
           this.error(
             `missing method '${req.name}' in impl '${traitDecl.name}' for '${tName}'`,
             decl.span,
-            "E0230",
+            "E0231",
           );
           continue;
         }
@@ -1632,7 +1632,7 @@ return class extends Base {
               this.error(
                 `method '${req.name}' has ${rlSig.params.length} parameter(s), but trait '${traitDecl.name}' expects ${req.params.length}`,
                 rlSig.nameSpan,
-                "E0230",
+                "E0231",
               );
             }
             const reqRet = this.withAssocTraitContext(traitDecl.name, () =>
@@ -1643,7 +1643,7 @@ return class extends Base {
               this.error(
                 `method '${req.name}' returns '${typeName(rlSig.returnType)}', but trait '${traitDecl.name}' expects '${typeName(reqRet)}'`,
                 rlSig.nameSpan,
-                "E0230",
+                "E0231",
               );
             }
           }
@@ -1654,7 +1654,7 @@ return class extends Base {
             this.error(
               `method '${req.name}' has ${implSig.params.length} parameter(s), but trait '${traitDecl.name}' expects ${req.params.length}`,
               implSig.nameSpan,
-              "E0230",
+              "E0231",
             );
           }
           // The receiver-mutability agreement: the requirement's spelling is
@@ -1670,7 +1670,7 @@ return class extends Base {
                 ? `method '${req.name}' must declare 'mut self': trait '${traitDecl.name}' spells the mutating receiver, and every dispatch through the bound hands the impl the borrowed place — write 'fn ${req.name}(mut self)'`
                 : `method '${req.name}' cannot declare 'mut self': trait '${traitDecl.name}' spells the plain by-value 'self', so the dispatcher hands an owned copy whose mutation would be lost — write 'fn ${req.name}(self)'`,
               implSig.nameSpan,
-              "E0216",
+              "E0217",
             );
           }
           // The requirement's signature resolves under the trait's
@@ -1684,7 +1684,7 @@ return class extends Base {
             this.error(
               `method '${req.name}' returns '${typeName(implSig.returnType)}', but trait '${traitDecl.name}' expects '${typeName(reqRet)}'`,
               implSig.nameSpan,
-              "E0230",
+              "E0231",
             );
           }
         }
@@ -1706,7 +1706,7 @@ return class extends Base {
               ? `method '${req.name}' takes its right operand by '${typeName(rhsParamType)}', but this impl's header binds 'Rhs' to '${typeName(binding)}' — the impl of a binary operator trait takes the right operand by the binding its header spells: take the parameter by '${typeName(binding)}', or change the header to 'impl ${decl.traitName}[${typeName(rhsParamType)}] for ${tName}'`
               : `method '${req.name}' takes its right operand by '${typeName(rhsParamType)}', but this impl binds 'Rhs' to 'Self' — an impl that names no right-hand type in its header takes the right operand by the implementing type ('${typeName(binding)}'): take the parameter by '${typeName(binding)}', or spell the binding ('impl ${decl.traitName}[${typeName(rhsParamType)}] for ${tName}')`,
             implSig!.nameSpan,
-            "E0230",
+            "E0231",
           );
         }
         // The operator resolution's registry entry: one row per impl, keyed
@@ -1750,9 +1750,9 @@ return class extends Base {
    * `#[export]`), and a method name is unique per type across the inherent
    * impls, the builtin surface, and every ext block: an ext that names a
    * method the type already declares — a builtin method of the family
-   * included (BUILTIN_EXT_SURFACE_NAMES) — refuses (E0235), and two ext
+   * included (BUILTIN_EXT_SURFACE_NAMES) — refuses (E0236), and two ext
    * blocks adding the same name refuse as the equally-specific ambiguity
-   * they are (E0207, naming both).
+   * they are (E0208, naming both).
    */
   collectExtDecls(module: Module): void {
     for (const item of module.items) {
@@ -1763,7 +1763,7 @@ return class extends Base {
         this.error(
           `an ext block's target must name a struct or an enum — the block adds methods to one type, spelled like an impl header's target`,
           decl.targetType.span,
-          "E0235",
+          "E0236",
         );
         continue;
       }
@@ -1783,7 +1783,7 @@ return class extends Base {
         this.error(
           `an ext block extends a user struct or enum, or a builtin container ('Array', 'Map', 'Set', 'Bytes') — '${baseName}' names neither: the primitives and string keep their operator surfaces, Option/Result and Slice carry the compiler's own method vocabularies, and a user type must be declared before a block extends it`,
           decl.targetType.span,
-          "E0235",
+          "E0236",
         );
         continue;
       }
@@ -1806,7 +1806,7 @@ return class extends Base {
           this.error(
             `'${baseName}' takes no type parameters, so the ext block spells none: write 'ext ${baseName} { ... }' — a bracketed list here would name type arguments, and an ext never specializes`,
             decl.targetType.span,
-            "E0235",
+            "E0236",
           );
           continue;
         }
@@ -1828,7 +1828,7 @@ return class extends Base {
           this.error(
             `an ext block over '${baseName}' takes the type's parameter form whole: ${fixedNote}; to add a method for every instantiation, write 'ext[${syntheticParams.join(", ")}] ${baseName}[${syntheticParams.join(", ")}]'`,
             decl.targetType.span,
-            "E0235",
+            "E0236",
           );
           continue;
         }
@@ -1841,7 +1841,7 @@ return class extends Base {
       const seenParams = new Set<string>();
       for (const tp of blockParams) {
         if (seenParams.has(tp)) {
-          this.error(`duplicate type parameter '${tp}' on the ext block of '${baseName}'`, decl.targetType.span, "E0227");
+          this.error(`duplicate type parameter '${tp}' on the ext block of '${baseName}'`, decl.targetType.span, "E0228");
         }
         seenParams.add(tp);
       }
@@ -1859,23 +1859,23 @@ return class extends Base {
           this.error(
             `method '${method.name}' must take 'self' as its first parameter`,
             method.nameSpan,
-            "E0230",
+            "E0231",
           );
           continue;
         }
-        this.refuseVariadicCarrier(method.params, "an ext method", method.nameSpan, "E0230");
+        this.refuseVariadicCarrier(method.params, "an ext method", method.nameSpan, "E0231");
         if (methodAttributesIncludeExport(method)) {
           this.error(
             `'${method.name}' carries #[export] — ext methods are call targets dispatched through the ordinary method lookup, never host exports; the attribute belongs on a top-level pub fn — drop it here`,
             method.nameSpan,
-            "E0238",
+            "E0302",
           );
         }
         if (methodNames.has(method.name)) {
           this.error(
             `duplicate method '${method.name}' in the ext block of '${baseName}'`,
             method.nameSpan,
-            "E0230",
+            "E0231",
           );
           continue;
         }
@@ -1884,9 +1884,9 @@ return class extends Base {
 
       // The uniqueness law across the type's whole surface: an inherent
       // method (eager or template, concrete or generic) of the same name
-      // refuses the ext method outright (E0235), and a name another ext
+      // refuses the ext method outright (E0236), and a name another ext
       // block already added refuses as the equally-specific ambiguity it is
-      // (E0207, naming both blocks). On a builtin container the builtin
+      // (E0208, naming both blocks). On a builtin container the builtin
       // method vocabulary counts as the type's own: those names dispatch
       // before the ext surface ever reads, so an ext method of one refuses
       // by name instead of registering a method that can never answer.
@@ -1896,7 +1896,7 @@ return class extends Base {
           this.error(
             `method '${methodName}' of this ext block is already defined on '${baseName}' by the builtin surface — the container's own method vocabulary wins the lookup, so an ext method of the name would sit behind it and never dispatch; rename the ext method`,
             method.nameSpan,
-            "E0235",
+            "E0236",
           );
           methodNames.delete(methodName); // refused: never registers, never dispatches
           continue;
@@ -1911,7 +1911,7 @@ return class extends Base {
           const diag = this.error(
             `method '${methodName}' of this ext block is already defined on '${baseName}' by the type's own impl — a method name is unique per type across its impls and exts, and the inherent method wins the lookup; rename the ext method`,
             method.nameSpan,
-            "E0235",
+            "E0236",
           );
           this.noteOn(diag, inherentSpan, "the type's own method sits here");
           methodNames.delete(methodName); // refused: never registers, never dispatches
@@ -1921,7 +1921,7 @@ return class extends Base {
           const diag = this.error(
             `two ext blocks add '${methodName}' to '${baseName}' — the call would not resolve (both sit equally close), so the second never dispatches; merge the blocks or rename one method`,
             method.nameSpan,
-            "E0207",
+            "E0208",
             { data: { fix: "remove-impl" } },
           );
           this.noteOn(diag, extOwner.declSpan, "the other ext method sits here");
@@ -1971,7 +1971,7 @@ return class extends Base {
         this.error(
           `type parameter '${tp}' of the ext block shadows the type '${tp}' — rename the block's parameter, or the header's binding ('ext[${tp}] ${baseName}[${tp}]') reads as two types`,
           decl.targetType.span,
-          "E0227",
+          "E0228",
         );
         refused = true;
       }
@@ -2020,7 +2020,7 @@ return class extends Base {
       this.error(
         `method '${method.name}' is already defined on '${tName}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
         method.nameSpan,
-        "E0230",
+        "E0231",
       );
       return;
     }
@@ -2059,9 +2059,9 @@ return class extends Base {
 
   /**
    * `impl Drop for S { fn drop(mut self) { ... } }`: the destructor hook's
-   * header law (E0232). The impl must target a concrete HEAP struct — a
+   * header law (E0233). The impl must target a concrete HEAP struct — a
    * value struct has no heap identity, so no release moment exists to hook
-   * (E0232), an enum is refused the same way its other `mut self` methods
+   * (E0233), an enum is refused the same way its other `mut self` methods
    * are (variants rebuild, they do not mutate in place), and a primitive or
    * a slice never had a hook surface. The block carries exactly one method
    * spelled `fn drop(mut self)` — the plain-`self` spelling is refused with
@@ -2072,7 +2072,7 @@ return class extends Base {
    * a borrowed view the disposal walk owns — and the struct's def records
    * the mangled hook name for the emit stage's disposal walk and dead-code
    * walk. A second `impl Drop for S` collides with the first at the method
-   * registry (E0230, "already defined"), one hook per struct.
+   * registry (E0231, "already defined"), one hook per struct.
    */
   collectDropImpl(decl: ImplDecl): void {
     const traitSpan = decl.traitNameSpan ?? decl.span;
@@ -2088,7 +2088,7 @@ return class extends Base {
       this.error(
         `cannot impl 'Drop' for '${typeName(targetType)}': the drop hook rides a heap struct's release — a struct's 'fn drop(mut self)' runs when its strong count reaches zero, and '${typeName(targetType)}' has no such death to hook`,
         decl.targetType.span,
-        "E0232",
+        "E0233",
       );
       return;
     }
@@ -2097,7 +2097,7 @@ return class extends Base {
       this.error(
         `cannot impl 'Drop' for value struct '${typeName(targetType)}': a value struct is an inline group of scalars — it is never on the heap, so its strong count never reaches zero and no hook can run; make '${typeName(targetType)}' a plain (heap) struct, or move the cleanup into a method the code calls explicitly`,
         decl.targetType.span,
-        "E0232",
+        "E0233",
       );
       return;
     }
@@ -2107,7 +2107,7 @@ return class extends Base {
       this.error(
         `an impl 'Drop' for '${tName}' carries exactly one method 'fn drop(mut self)' — the runtime's disposal walk calls it when a '${tName}' value's strong count reaches zero`,
         decl.methods.length > 0 ? decl.methods[0]!.nameSpan : decl.span,
-        "E0232",
+        "E0233",
       );
       return;
     }
@@ -2116,7 +2116,7 @@ return class extends Base {
       this.error(
         `the drop hook takes exactly the receiver: write 'fn drop(mut self)' — no other parameters, and no return value`,
         method.params.length > 0 ? method.params[0]!.nameSpan : method.nameSpan,
-        "E0232",
+        "E0233",
       );
       return;
     }
@@ -2124,7 +2124,7 @@ return class extends Base {
       this.error(
         `the drop hook's receiver must be mutable: write 'fn drop(mut self)' — the plain 'self' spelling would hand the hook an owned reference and release the object the disposal walk still owns`,
         selfParam.nameSpan,
-        "E0232",
+        "E0233",
       );
       return;
     }
@@ -2132,7 +2132,7 @@ return class extends Base {
       this.error(
         `the drop hook returns nothing: write 'fn drop(mut self)' without a '-> T' — the walk calls it for its effect, and its value has no reader`,
         method.returnType.span,
-        "E0232",
+        "E0233",
       );
       return;
     }
@@ -2142,7 +2142,7 @@ return class extends Base {
       this.error(
         `method 'drop' is already defined on '${tName}'; impl methods are not overloadable — a method name is unique per type, and one struct carries one drop hook`,
         method.nameSpan,
-        "E0230",
+        "E0231",
       );
       return;
     }
@@ -2230,7 +2230,7 @@ return class extends Base {
       this.error(
         `a From impl names the source type on the trait's header: write 'impl From[S] for T' with one type argument, and one method 'fn from(s: S) -> T'`,
         traitSpan,
-        "E0231",
+        "E0232",
       );
       return;
     }
@@ -2240,7 +2240,7 @@ return class extends Base {
     if (srcType.kind === "error") return;
     const targetLaw = this.conversionImplTargetLaw("From", targetType, srcType);
     if (targetLaw !== undefined) {
-      this.error(targetLaw, decl.targetType.span, "E0231");
+      this.error(targetLaw, decl.targetType.span, "E0232");
       return;
     }
     const tName = typeName(targetType);
@@ -2251,7 +2251,7 @@ return class extends Base {
       this.error(
         `a From impl carries exactly one method 'fn from(e: ${sName}) -> ${tName}'`,
         decl.methods.length > 0 ? decl.methods[0]!.nameSpan : decl.span,
-        "E0231",
+        "E0232",
       );
       return;
     }
@@ -2259,7 +2259,7 @@ return class extends Base {
       this.error(
         `the 'from' method takes exactly one non-self parameter: write 'fn from(e: ${sName}) -> ${tName}' — it is a conversion function, not a method call`,
         method.nameSpan,
-        "E0231",
+        "E0232",
       );
       return;
     }
@@ -2272,7 +2272,7 @@ return class extends Base {
       this.error(
         `the 'from' method must convert '${sName}' into '${tName}': write 'fn from(e: ${sName}) -> ${tName}'`,
         method.nameSpan,
-        "E0231",
+        "E0232",
       );
       return;
     }
@@ -2283,7 +2283,7 @@ return class extends Base {
       this.error(
         `duplicate From impl: 'From[${sName}] for ${tName}' is already defined — one conversion per pair`,
         traitSpan,
-        "E0231",
+        "E0232",
       );
       return;
     }
@@ -2335,7 +2335,7 @@ return class extends Base {
       this.error(
         `a TryFrom impl names the source type on the trait's header: write 'impl TryFrom[S] for T' with one type argument, and one method 'fn tryFrom(s: S) -> Result[T, E]'`,
         traitSpan,
-        "E0231",
+        "E0232",
       );
       return;
     }
@@ -2345,7 +2345,7 @@ return class extends Base {
     if (srcType.kind === "error") return;
     const targetLaw = this.conversionImplTargetLaw("TryFrom", targetType, srcType);
     if (targetLaw !== undefined) {
-      this.error(targetLaw, decl.targetType.span, "E0231");
+      this.error(targetLaw, decl.targetType.span, "E0232");
       return;
     }
     const tName = typeName(targetType);
@@ -2356,7 +2356,7 @@ return class extends Base {
       this.error(
         `a TryFrom impl carries exactly one method 'fn tryFrom(s: ${sName}) -> Result[${tName}, E]'`,
         decl.methods.length > 0 ? decl.methods[0]!.nameSpan : decl.span,
-        "E0231",
+        "E0232",
       );
       return;
     }
@@ -2364,7 +2364,7 @@ return class extends Base {
       this.error(
         `the 'tryFrom' method takes exactly one non-self parameter: write 'fn tryFrom(s: ${sName}) -> Result[${tName}, E]' — it is a conversion function, not a method call`,
         method.nameSpan,
-        "E0231",
+        "E0232",
       );
       return;
     }
@@ -2382,7 +2382,7 @@ return class extends Base {
       this.error(
         `the 'tryFrom' method answers 'Result[${tName}, E]' — the fallible conversion's own shape; write 'fn tryFrom(s: ${sName}) -> Result[${tName}, E]' with the error type the conversion fails with`,
         method.returnType?.span ?? method.nameSpan,
-        "E0231",
+        "E0232",
       );
       return;
     }
@@ -2393,7 +2393,7 @@ return class extends Base {
       this.error(
         `duplicate TryFrom impl: 'TryFrom[${sName}] for ${tName}' is already defined — one conversion per pair`,
         traitSpan,
-        "E0231",
+        "E0232",
       );
       return;
     }
@@ -2463,7 +2463,7 @@ return class extends Base {
       this.error(
         `the FromJson trait must declare one method 'fn fromJson(v: JSON) -> Result[_, JERR]' over the module's Json shape enum`,
         traitSpan,
-        "E0230",
+        "E0231",
       );
       return;
     }
@@ -2471,7 +2471,7 @@ return class extends Base {
       this.error(
         `a FromJson impl cannot target a generic type's parameter form — the compiler provides a generic type's conversions per instantiation; write the impl for a concrete type or take the synthesized one`,
         traitSpan,
-        "E0230",
+        "E0231",
       );
       return;
     }
@@ -2481,7 +2481,7 @@ return class extends Base {
       this.error(
         `a FromJson impl decodes into a user struct or enum — '${typeName(targetType)}' has no tree decoding to join`,
         decl.targetType.span,
-        "E0230",
+        "E0231",
       );
       return;
     }
@@ -2489,7 +2489,7 @@ return class extends Base {
       this.error(
         `cannot impl for '${typeName(targetType)}': a slice exposes no user-method surface`,
         decl.targetType.span,
-        "E0221",
+        "E0222",
       );
       return;
     }
@@ -2499,7 +2499,7 @@ return class extends Base {
       this.error(
         `a FromJson impl carries exactly one method 'fn fromJson(v: JSON) -> Result[${tName}, JERR]'`,
         decl.methods.length > 0 ? decl.methods[0]!.nameSpan : decl.span,
-        "E0230",
+        "E0231",
       );
       return;
     }
@@ -2507,7 +2507,7 @@ return class extends Base {
       this.error(
         `the 'fromJson' method takes exactly one non-self parameter: write 'fn fromJson(v: JSON) -> Result[${tName}, JERR]' — it is a conversion function, not a method call`,
         method.nameSpan,
-        "E0230",
+        "E0231",
       );
       return;
     }
@@ -2518,7 +2518,7 @@ return class extends Base {
       this.error(
         `the 'fromJson' method must decode the tree into '${tName}': write 'fn fromJson(v: JSON) -> Result[${tName}, JERR]'`,
         method.nameSpan,
-        "E0230",
+        "E0231",
       );
       return;
     }
@@ -2529,7 +2529,7 @@ return class extends Base {
       this.error(
         `duplicate FromJson impl: 'FromJson for ${tName}' is already defined — one conversion per type (the compiler-provided one is a fallback, never a collision)`,
         traitSpan,
-        "E0230",
+        "E0231",
       );
       return;
     }

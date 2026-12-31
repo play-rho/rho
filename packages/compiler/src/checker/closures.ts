@@ -38,7 +38,7 @@ return class extends Base {
     const params: FnSignature["params"] = [];
     for (const param of expr.params) {
       if (seenParams.has(param.name)) {
-        this.error(`duplicate parameter name '${param.name}' in closure`, param.nameSpan, "E0229");
+        this.error(`duplicate parameter name '${param.name}' in closure`, param.nameSpan, "E0230");
         continue;
       }
       seenParams.add(param.name);
@@ -53,7 +53,7 @@ return class extends Base {
     // A closure body is a hoisted wasm function: the multi-value ABI
     // flattens a value-struct return into one wasm result per member (the
     // call_indirect sites collect them), so a closure may answer a value
-    // struct or a fixed array. A slice return stays refused (E0221) — a
+    // struct or a fixed array. A slice return stays refused (E0222) — a
     // returned view outlives the owner the frame protected. Closure
     // PARAMETERS of value-struct type stay allowed the same way — the
     // body's signature flattens them, like any rho function's.
@@ -109,7 +109,7 @@ return class extends Base {
       this.error(
         `expected '${typeName(expected)}', found a '=>' closure — the expected type is no fn type, so the closure has no parameter types to take; write the typed form 'fn(x: T) -> R { ... }'`,
         expr.span,
-        "E0228",
+        "E0229",
       );
       return { kind: "error" };
     }
@@ -119,7 +119,7 @@ return class extends Base {
           ? `the '=>' closure takes ${expr.params.length} parameter(s), but the expected fn parameter list takes ${expected.params.length}`
           : `the '=>' closure takes ${expr.params.length} parameter(s), but the expected fn type '${typeName(expected)}' takes ${expected.params.length}`,
         expr.span,
-        "E0229",
+        "E0230",
       );
       return { kind: "error" };
     }
@@ -128,7 +128,7 @@ return class extends Base {
     for (let i = 0; i < expr.params.length; i++) {
       const param = expr.params[i]!;
       if (seenParams.has(param.name)) {
-        this.error(`duplicate parameter name '${param.name}' in closure`, param.nameSpan, "E0229");
+        this.error(`duplicate parameter name '${param.name}' in closure`, param.nameSpan, "E0230");
         continue;
       }
       seenParams.add(param.name);
@@ -155,7 +155,7 @@ return class extends Base {
    * exactly "the callee resolution is in an error state". When it holds, the
    * closure's parameter sites register as an open expectation keyed to the
    * primary (the first error inside the frame — the diagnostic that owns the
-   * root cause) and the caller checks on without the closure wall (E0228): the site
+   * root cause) and the caller checks on without the closure wall (E0229): the site
    * answers to that diagnostic, which fixing the primary re-opens on the
    * retry. Warnings never count (a deprecation lint is not a refusal), and a
    * call with no error in its frame returns false — the honest wall path.
@@ -284,7 +284,7 @@ return class extends Base {
       this.error(
         `closure must return a value of type '${typeName(returnType)}'`,
         expr.body.span,
-        "E0229",
+        "E0230",
       );
     }
 

@@ -79,6 +79,18 @@ export interface LoopTree {
    * nesting proxy). The homing walk takes the first frame containing the
    * join, which is the innermost loop whose iteration the join runs in. */
   bodyFrameSets: [OirLoop, Set<number>][];
+  /** The loop's frame blocks — every block whose answer to
+   * `inConditionRegion` or `inBodyFrame` is true, the loop's own exit
+   * excluded (it runs after its accesses) — in BLOCK ORDER, the same
+   * order a scan over `oir.blocks` filtered by that membership produces.
+   * Precomputed once per tree (one pass over the blocks distributing each
+   * block to its loops' frames, off the sets the tree's own walks built),
+   * so a per-loop scan reads the frame's blocks directly: linear in the
+   * frame, never O(blocks) per loop over the whole form. */
+  frameBlocksOf(loop: OirLoop): OirBlock[];
+  /** The frame's block-id set (the same membership `frameBlocksOf`
+   * spells, for the callers that test by id). */
+  frameIdsOf(loop: OirLoop): Set<number>;
 }
 
 /** Index one converted function's loops. */
@@ -217,6 +229,48 @@ export function loopTreeOf(oir: OirFunc): LoopTree {
   }
   const regionSets = regions;
   const bodyFrameSets = [...bodyFrames.entries()].sort((a, b) => a[1].size - b[1].size);
+
+  // The per-loop frames, precomputed: the frame is the condition region ∪
+  // the body frame minus the loop's own exit (the exact membership the
+  // passes' frame scans spell). One distribution pass off the sets the
+  // walks above already built — each block lands in every loop whose frame
+  // contains it — then one pass over the blocks in block order fills each
+  // loop's list, so the per-loop lists carry the scans' own block order.
+  const frameBlockLists = new Map<OirLoop, OirBlock[]>();
+  const frameIdSets = new Map<OirLoop, Set<number>>();
+  {
+    const loopsByFrameBlock = new Map<number, OirLoop[]>();
+    for (const loop of loops) {
+      const region = regionSets.get(loop)!;
+      const frame = bodyFrames.get(loop)!;
+      const exitId = loop.exit.id;
+      for (const id of region.keys()) {
+        if (id === exitId) continue;
+        let list = loopsByFrameBlock.get(id);
+        if (list === undefined) loopsByFrameBlock.set(id, (list = []));
+        list.push(loop);
+      }
+      for (const id of frame.keys()) {
+        if (id === exitId || region.has(id)) continue;
+        let list = loopsByFrameBlock.get(id);
+        if (list === undefined) loopsByFrameBlock.set(id, (list = []));
+        list.push(loop);
+      }
+    }
+    for (const b of oir.blocks) {
+      const owners = loopsByFrameBlock.get(b.id);
+      if (owners === undefined) continue;
+      for (const loop of owners) {
+        let list = frameBlockLists.get(loop);
+        if (list === undefined) frameBlockLists.set(loop, (list = []));
+        list.push(b);
+      }
+    }
+    for (const [loop, list] of frameBlockLists) {
+      frameIdSets.set(loop, new Set(list.map((b) => b.id)));
+    }
+  }
+
   return {
     loops,
     loopOf: (header) => byHeader.get(header.id),
@@ -224,5 +278,7 @@ export function loopTreeOf(oir: OirFunc): LoopTree {
     inBodyChain: (loop, block) => bodyChains.get(loop)?.has(block.id) ?? false,
     inBodyFrame: (loop, block) => bodyFrames.get(loop)?.has(block.id) ?? false,
     bodyFrameSets,
+    frameBlocksOf: (loop) => frameBlockLists.get(loop) ?? [],
+    frameIdsOf: (loop) => frameIdSets.get(loop) ?? new Set(),
   };
 }

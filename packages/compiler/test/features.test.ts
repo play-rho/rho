@@ -25,7 +25,7 @@ import {
  *   calls — the empty set is what the glue probes);
  * - a SIMD-using program records exactly `["simd"]`, spelled or not;
  * - `features = []` is the portable fallback: the SIMD surface is refused
- *   at its call sites (E0300) — every raw builtin family, and the raw
+ *   at its call sites (E0318) — every raw builtin family, and the raw
  *   surface's own `V128` type spelling in any type position — and the
  *   scalar twin of the kernel builds baseline and runs. The off build IS
  *   the scalar build: an ordinary scalar program's bytes are identical to
@@ -172,18 +172,18 @@ fn main() -> i32 { if even(6) { 1 } else { 0 } }
 });
 
 describe("feature tiers: the fallback path", () => {
-  it("features = [] refuses every SIMD surface at its call site (E0300)", () => {
+  it("features = [] refuses every SIMD surface at its call site (E0318)", () => {
     for (const source of [
       `fn main() -> i32 { let v = 1.0f32.f32x4Splat(); 0 }`,
       `fn main() -> i32 { let mut a: Array[f32] = Array.new(); a.push(1.0); let v = a.loadF32x4(0); 0 }`,
     ]) {
       const result = compile(source, { build: { features: [] } });
       assert.equal(result.ok, false, "the baseline build must refuse SIMD calls");
-      assert.ok(result.diagnostics.some((d) => d.code === "E0300"), "the gate names E0300");
+      assert.ok(result.diagnostics.some((d) => d.code === "E0318"), "the gate names E0318");
     }
   });
 
-  it("features = [] refuses every raw builtin family by name (E0300): splats, V128 ops, the Array/Bytes/Slice windows", () => {
+  it("features = [] refuses every raw builtin family by name (E0318): splats, V128 ops, the Array/Bytes/Slice windows", () => {
     // The whole raw builtin surface answers to one gate; every family's
     // entry point is refused with the same code naming the tier.
     const sources = [
@@ -201,13 +201,13 @@ describe("feature tiers: the fallback path", () => {
       const result = compile(source, { build: { features: [] } });
       assert.equal(result.ok, false, `the off build must refuse: ${source}`);
       assert.ok(
-        result.diagnostics.some((d) => d.code === "E0300"),
-        `the gate must name E0300 for: ${source} — got ${JSON.stringify(result.diagnostics.map((d) => d.code))}`,
+        result.diagnostics.some((d) => d.code === "E0318"),
+        `the gate must name E0318 for: ${source} — got ${JSON.stringify(result.diagnostics.map((d) => d.code))}`,
       );
     }
   });
 
-  it("the V128 type spelling refuses by name (E0300) in the off build, in every type position", () => {
+  it("the V128 type spelling refuses by name (E0318) in the off build, in every type position", () => {
     // The raw surface's type is the surface: an accepted annotation would
     // put a v128 slot into the emitted module and record the tier the build
     // asked to omit. Every position the name can appear in refuses.
@@ -221,8 +221,8 @@ describe("feature tiers: the fallback path", () => {
     for (const source of sources) {
       const result = compile(source, off);
       assert.equal(result.ok, false, `the off build must refuse the V128 spelling: ${source}`);
-      const gate = result.diagnostics.find((d) => d.code === "E0300");
-      assert.ok(gate, `the gate must name E0300 for: ${source}`);
+      const gate = result.diagnostics.find((d) => d.code === "E0318");
+      assert.ok(gate, `the gate must name E0318 for: ${source}`);
       assert.match(gate.message, /SIMD vector type 'V128'/, "the refusal names the type spelling");
     }
     // On the default build the same shapes compile (the surface is on), and

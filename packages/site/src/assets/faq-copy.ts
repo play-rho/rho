@@ -34,7 +34,7 @@ export const FAQ_COPY: Copy = {
 
     "faq.cycles.title": "Why does a reference cycle leak — and how do I break it?",
     "faq.cycles.body":
-      "Objects free the moment their last strong reference drops — so two objects holding each other strongly never reach zero, and the cycle survives to the exit, where the leak check catches it: <code>rho run</code> and <code>rho test</code> fail by default when objects are still alive (<code>--leak-report</code> prints the same per-type histogram with the allocation sites on demand). The fix is one <code>Weak[T]</code> edge: the field rides <code>Option[Weak[T]]</code>, stores <code>Some(Weak.new(x))</code>, reads back through <code>.upgrade()</code> as an <code>Option</code>. The compile-time voice is the W0202 lint: two structs whose every connecting field is strong get named, with the weak spelling as the fix.",
+      "Objects free the moment their last strong reference drops — so two objects holding each other strongly never reach zero, and the cycle survives to the exit, where the leak check catches it: <code>rho run</code> and <code>rho test</code> fail by default when objects are still alive (<code>--leak-report</code> prints the same per-type histogram with the allocation sites on demand). The fix is one <code>Weak[T]</code> edge: the field rides <code>Option[Weak[T]]</code>, stores <code>Some(Weak.new(x))</code>, reads back through <code>.upgrade()</code> as an <code>Option</code>. The compile-time voice is the W0003 lint: two structs whose every connecting field is strong get named, with the weak spelling as the fix.",
 
     "faq.i64.title": "What does an i64 look like from JavaScript?",
     "faq.i64.body":
@@ -46,7 +46,7 @@ export const FAQ_COPY: Copy = {
 
     "faq.mut.title": "When does a binding need mut?",
     "faq.mut.body":
-      "Every write <em>through a binding</em> — assignment, compound assignment, or a mutating method call — needs a mutable root: the binding is spelled <code>let mut</code>. A plain <code>let</code> binding that receives a write is refused with E0216 naming the fix (change its declaration). The receiver of a <code>mut self</code> method must be exactly that: a <code>let mut</code> binding, or a field chain over one. Reads stay legal through anything — immutability binds the name, not the object graph behind it.",
+      "Every write <em>through a binding</em> — assignment, compound assignment, or a mutating method call — needs a mutable root: the binding is spelled <code>let mut</code>. A plain <code>let</code> binding that receives a write is refused with E0217 naming the fix (change its declaration). The receiver of a <code>mut self</code> method must be exactly that: a <code>let mut</code> binding, or a field chain over one. Reads stay legal through anything — immutability binds the name, not the object graph behind it.",
   },
 
   zh: {
@@ -76,7 +76,7 @@ export const FAQ_COPY: Copy = {
 
     "faq.cycles.title": "引用循环为什么会泄漏——又该怎么断开？",
     "faq.cycles.body":
-      "对象在最后一个强引用落下的那一刻释放——两个互持强引用的对象永远到不了零，循环活到程序退出，而退出检查就在那里等着：<code>rho run</code> 和 <code>rho test</code> 默认会在仍有对象存活时判为失败（<code>--leak-report</code> 按需打印同样的按类型分桶直方图，带分配位置）。修法是让一条边变 <code>Weak[T]</code>：字段用 <code>Option[Weak[T]]</code>，存入 <code>Some(Weak.new(x))</code>，经 <code>.upgrade()</code> 以 <code>Option</code> 读回。编译期的声音是 W0202 lint：两个结构体若每条相连字段都是强引用，会被点名，并给出 weak 写法作修法。",
+      "对象在最后一个强引用落下的那一刻释放——两个互持强引用的对象永远到不了零，循环活到程序退出，而退出检查就在那里等着：<code>rho run</code> 和 <code>rho test</code> 默认会在仍有对象存活时判为失败（<code>--leak-report</code> 按需打印同样的按类型分桶直方图，带分配位置）。修法是让一条边变 <code>Weak[T]</code>：字段用 <code>Option[Weak[T]]</code>，存入 <code>Some(Weak.new(x))</code>，经 <code>.upgrade()</code> 以 <code>Option</code> 读回。编译期的声音是 W0003 lint：两个结构体若每条相连字段都是强引用，会被点名，并给出 weak 写法作修法。",
 
     "faq.i64.title": "从 JavaScript 看，i64 是什么？",
     "faq.i64.body":
@@ -88,6 +88,6 @@ export const FAQ_COPY: Copy = {
 
     "faq.mut.title": "绑定什么时候需要 mut？",
     "faq.mut.body":
-      "任何<em>穿过绑定的写入</em>——赋值、复合赋值、可变方法调用——都需要可变根：绑定写成 <code>let mut</code>。plain <code>let</code> 绑定收到写入会被 E0216 拒绝，并点名修法（改它的声明）。<code>mut self</code> 方法的接收者必须正是这样的位置：<code>let mut</code> 绑定，或架在它之上的字段链。读取穿什么都合法——不可变约束的是名字，不是名字背后的对象图。",
+      "任何<em>穿过绑定的写入</em>——赋值、复合赋值、可变方法调用——都需要可变根：绑定写成 <code>let mut</code>。plain <code>let</code> 绑定收到写入会被 E0217 拒绝，并点名修法（改它的声明）。<code>mut self</code> 方法的接收者必须正是这样的位置：<code>let mut</code> 绑定，或架在它之上的字段链。读取穿什么都合法——不可变约束的是名字，不是名字背后的对象图。",
   },
 };

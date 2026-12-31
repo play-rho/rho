@@ -12,7 +12,7 @@ import { diskModuleResolver } from "./disk-module-resolver.js";
  * The mut-self pins: a mut method (`fn bump(mut self)`) hands the
  * callee a BORROWED view of the caller's object — no retain at the site, no
  * drop in the callee, the caller's binding fully usable after the call — and
- * refuses every carrier the design reserves under E0216, one diagnostic per
+ * refuses every carrier the design reserves under E0217, one diagnostic per
  * site. The IR-level pins hold the lowering to its two-fewer-RC-ops law.
  */
 
@@ -22,12 +22,12 @@ function errorsOf(source: string): { code: string; message: string }[] {
     .map((d) => ({ code: d.code ?? "", message: d.message }));
 }
 
-/** Assert the ONLY error is an E0216 whose message is exactly `text`. */
-function expectE0218(source: string, text: string): void {
+/** Assert the ONLY error is an E0217 whose message is exactly `text`. */
+function expectE0219(source: string, text: string): void {
   const errs = errorsOf(source);
   assert.ok(
-    errs.length === 1 && errs[0]!.code === "E0216" && errs[0]!.message === text,
-    `expected exactly one E0216 '${text}', got: ${JSON.stringify(errs)}`,
+    errs.length === 1 && errs[0]!.code === "E0217" && errs[0]!.message === text,
+    `expected exactly one E0217 '${text}', got: ${JSON.stringify(errs)}`,
   );
 }
 
@@ -352,7 +352,7 @@ describe("mut methods: the IR-level pins (two fewer RC ops)", () => {
   });
 });
 
-describe("mut methods: the formatter and the E0216 refusal family", () => {
+describe("mut methods: the formatter and the E0217 refusal family", () => {
   it("the formatter prints `mut self` back and stays idempotent", () => {
     const src = `struct C { n: i32 }\nimpl C {\n  fn bump(mut self) {\n    self.n = self.n + 1;\n  }\n}\n`;
     const once = format(src);
@@ -367,16 +367,16 @@ describe("mut methods: the formatter and the E0216 refusal family", () => {
     assert.equal(format(once), once);
   });
 
-  it("an immutable root is refused with the `let mut` fix (E0216)", () => {
-    expectE0218(
+  it("an immutable root is refused with the `let mut` fix (E0217)", () => {
+    expectE0219(
       `${COUNTER}
        fn main() -> i32 { let c = Counter { n: 0, step: 1 }; c.bump(); return 0; }`,
       "receiver of a mut call must be a mutable place: 'c' is immutable, and the method writes through the caller's object — change its declaration to 'let mut c'",
     );
   });
 
-  it("a call-result receiver is refused with the bind-first fix (E0216)", () => {
-    expectE0218(
+  it("a call-result receiver is refused with the bind-first fix (E0217)", () => {
+    expectE0219(
       `struct C { n: i32 }
        impl C { fn bump(mut self) { self.n = self.n + 1; } }
        fn mk() -> C { return C { n: 0 }; }
@@ -427,10 +427,10 @@ describe("mut methods: the formatter and the E0216 refusal family", () => {
     assert.equal(checked.ok, true, checked.diagnostics.map((d) => d.message).join("; "));
   });
 
-  it("a trait impl's receiver mutability must agree with the requirement (E0216)", () => {
+  it("a trait impl's receiver mutability must agree with the requirement (E0217)", () => {
     // The requirement's spelling is the contract: a plain-`self` requirement
     // hands every impl an owned copy, so a mut impl spelling refuses.
-    expectE0218(
+    expectE0219(
       `trait G { fn grow(self); }
        struct C { n: i32 }
        impl G for C { fn grow(mut self) { self.n = 0; } }
@@ -438,7 +438,7 @@ describe("mut methods: the formatter and the E0216 refusal family", () => {
       "method 'grow' cannot declare 'mut self': trait 'G' spells the plain by-value 'self', so the dispatcher hands an owned copy whose mutation would be lost — write 'fn grow(self)'",
     );
     // And the mirror: a mut requirement demands the mut impl spelling.
-    expectE0218(
+    expectE0219(
       `trait G { fn grow(mut self); }
        struct C { n: i32 }
        impl G for C { fn grow(self) { let _ = C { n: 0 }; } }
@@ -447,8 +447,8 @@ describe("mut methods: the formatter and the E0216 refusal family", () => {
     );
   });
 
-  it("`mut self` on an operator-trait method is refused (E0216)", () => {
-    expectE0218(
+  it("`mut self` on an operator-trait method is refused (E0217)", () => {
+    expectE0219(
       `struct V { x: i32 }
        impl Add for V { fn add(mut self, other: V) -> V { return V { x: self.x + other.x }; } }
        fn main() -> i32 { return 0; }`,
@@ -540,12 +540,12 @@ describe("mut methods: the formatter and the E0216 refusal family", () => {
     assert.equal(liveObjects, 0);
   });
 
-  it("a const root of a value struct refuses the mut call with the bind-first fix (E0216)", () => {
+  it("a const root of a value struct refuses the mut call with the bind-first fix (E0217)", () => {
     // The group walker's root laws are the pointer walker's: a constant is
     // not a place, so the write-back through the receiver's name would be
     // silently lost. The pointed fix binds the constant into a `let mut`
     // and calls through the binding.
-    expectE0218(
+    expectE0219(
       `value struct P { x: i32, y: i32 }
        impl P { fn bump(mut self, k: i32) { self.x = self.x + k; } }
        const P0: P = P { x: 1, y: 2 };
@@ -554,10 +554,10 @@ describe("mut methods: the formatter and the E0216 refusal family", () => {
     );
   });
 
-  it("a const root of an inline enum refuses the mut call with the bind-first fix (E0216)", () => {
+  it("a const root of an inline enum refuses the mut call with the bind-first fix (E0217)", () => {
     // The same walker carries the inline-enum receiver, so the const law
     // refuses it identically.
-    expectE0218(
+    expectE0219(
       `enum St { Idle, Run(i32) }
        impl St { fn advance(mut self) { self = St.Run(7); } }
        const S0: St = St.Idle;
@@ -566,11 +566,11 @@ describe("mut methods: the formatter and the E0216 refusal family", () => {
     );
   });
 
-  it("an immutable root of a value struct refuses with the let-mut fix (E0216)", () => {
+  it("an immutable root of a value struct refuses with the let-mut fix (E0217)", () => {
     // The group walker's immutable-root voice, beside the const one: the
     // neighboring root laws hold for the group ABI exactly as for the
     // pointer.
-    expectE0218(
+    expectE0219(
       `value struct P { x: i32, y: i32 }
        impl P { fn bump(mut self, k: i32) { self.x = self.x + k; } }
        fn main() -> i32 { let p = P { x: 1, y: 2 }; p.bump(10); return 0; }`,
@@ -578,11 +578,11 @@ describe("mut methods: the formatter and the E0216 refusal family", () => {
     );
   });
 
-  it("a const receiver's method value keeps the group refusal: no cell to capture (E0216)", () => {
+  it("a const receiver's method value keeps the group refusal: no cell to capture (E0217)", () => {
     // The method-value law refuses every group receiver before the root
     // check runs, so a const root rides the same voice — the law's
     // agreement holds without a const-specific branch there.
-    expectE0218(
+    expectE0219(
       `value struct P { x: i32, y: i32 }
        impl P { fn bump(mut self) { self.x = self.x + 1; } }
        const P0: P = P { x: 1, y: 2 };
@@ -638,8 +638,8 @@ describe("mut methods: the formatter and the E0216 refusal family", () => {
     assert.equal(liveObjects, 0);
   });
 
-  it("a mut method value on a non-binding receiver is refused with the bind-first fix (E0216)", () => {
-    expectE0218(
+  it("a mut method value on a non-binding receiver is refused with the bind-first fix (E0217)", () => {
+    expectE0219(
       `struct C { n: i32 }
        impl C { fn bump(mut self) { self.n = self.n + 1; } }
        fn mk() -> C { return C { n: 0 }; }
@@ -648,8 +648,8 @@ describe("mut methods: the formatter and the E0216 refusal family", () => {
     );
   });
 
-  it("a mut method value on an immutable binding is refused with the let-mut fix (E0216)", () => {
-    expectE0218(
+  it("a mut method value on an immutable binding is refused with the let-mut fix (E0217)", () => {
+    expectE0219(
       `struct C { n: i32 }
        impl C { fn bump(mut self) { self.n = self.n + 1; } }
        fn main() -> i32 { let c = C { n: 0 }; let f = c.bump; return 0; }`,
@@ -657,8 +657,8 @@ describe("mut methods: the formatter and the E0216 refusal family", () => {
     );
   });
 
-  it("capturing `self` in a closure inside a mut body is refused: struct captures move (E0216)", () => {
-    expectE0218(
+  it("capturing `self` in a closure inside a mut body is refused: struct captures move (E0217)", () => {
+    expectE0219(
       `struct C { n: i32 }
        impl C { fn bump(mut self) -> i32 { let f = fn() -> i32 { return self.n; }; return f(); } }
        fn main() -> i32 { let mut c = C { n: 0 }; c.bump(); return c.n; }`,
@@ -666,8 +666,8 @@ describe("mut methods: the formatter and the E0216 refusal family", () => {
     );
   });
 
-  it("an assignment to the `self` binding itself is refused: the borrowed view is never moveable (E0216)", () => {
-    expectE0218(
+  it("an assignment to the `self` binding itself is refused: the borrowed view is never moveable (E0217)", () => {
+    expectE0219(
       `struct C { n: i32 }
        impl C { fn bump(mut self) { self = C { n: 0 }; } }
        fn main() -> i32 { return 0; }`,
@@ -675,7 +675,7 @@ describe("mut methods: the formatter and the E0216 refusal family", () => {
     );
   });
 
-  it("a mut call on a bare type parameter needs the bound to provide it (E0230)", () => {
+  it("a mut call on a bare type parameter needs the bound to provide it (E0231)", () => {
     const errs = errorsOf(
       `struct C { n: i32 }
        impl C { fn bump(mut self) { self.n = self.n + 1; } }
@@ -685,8 +685,8 @@ describe("mut methods: the formatter and the E0216 refusal family", () => {
        fn main() -> i32 { let c = C { n: 0 }; return useIt(c); }`,
     );
     assert.ok(
-      errs.length === 1 && errs[0]!.code === "E0230",
-      `expected the bound-missing E0230, got: ${JSON.stringify(errs)}`,
+      errs.length === 1 && errs[0]!.code === "E0231",
+      `expected the bound-missing E0231, got: ${JSON.stringify(errs)}`,
     );
     assert.match(
       errs[0]!.message,
@@ -726,8 +726,8 @@ describe("mut methods: the formatter and the E0216 refusal family", () => {
     assert.equal(liveObjects, 0);
   });
 
-  it("a bound dispatch's receiver must be a mutable place (E0216)", () => {
-    expectE0218(
+  it("a bound dispatch's receiver must be a mutable place (E0217)", () => {
+    expectE0219(
       `trait W { fn write(mut self); }
        struct L { n: i32 }
        impl W for L { fn write(mut self) { self.n = self.n + 1; } }
@@ -786,8 +786,8 @@ describe("mut methods: the formatter and the E0216 refusal family", () => {
     );
   });
 
-  /** Same shape as expectE0218 but for the parser's misplaced-mut error (E0100). */
-  function expectE0218noCascade(source: string, text: string): void {
+  /** Same shape as expectE0219 but for the parser's misplaced-mut error (E0100). */
+  function expectE0219noCascade(source: string, text: string): void {
     const errs = errorsOf(source);
     assert.ok(
       errs.length === 1 && errs[0]!.message === text,
@@ -878,7 +878,7 @@ describe("the borrowed-receiver surface: dyn dispatch and the whole-variant repl
     assert.equal(liveObjects, 0);
   });
 
-  it("a dyn mut dispatch's box must be a mutable place (E0216)", () => {
+  it("a dyn mut dispatch's box must be a mutable place (E0217)", () => {
     const errs = errorsOf(`trait W { fn write(mut self); }
      struct L { n: i32 }
      impl W for L { fn write(mut self) { self.n = self.n + 1; } }
@@ -888,17 +888,17 @@ describe("the borrowed-receiver surface: dyn dispatch and the whole-variant repl
        return 0;
      }`);
     assert.ok(
-      errs.length === 1 && errs[0]!.code === "E0216",
-      `expected exactly one E0216, got: ${JSON.stringify(errs)}`,
+      errs.length === 1 && errs[0]!.code === "E0217",
+      `expected exactly one E0217, got: ${JSON.stringify(errs)}`,
     );
     assert.match(errs[0]!.message, /'w' is immutable/);
   });
 
-  it("the whole-variant replace refuses a computed value: the variant must be constructed (E0216)", () => {
+  it("the whole-variant replace refuses a computed value: the variant must be constructed (E0217)", () => {
     // A boxed enum (a heap payload makes the layout): the replace writes
     // through the borrowed pointer, so only a constructor spelling is
     // expressible — a computed value has no slot-by-slot route.
-    expectE0218(
+    expectE0219(
       `enum E { A(i32), Done(string) }
        impl E { fn swap(mut self, other: E) { self = other; } }
        fn main() -> i32 { return 0; }`,
@@ -983,8 +983,8 @@ describe("the borrowed-receiver surface: place chains and the read-only user cal
     assert.equal(liveObjects, 0);
   });
 
-  it("a slice view's element read refuses the receiver path with the bind-first fix (E0216)", () => {
-    expectE0218(
+  it("a slice view's element read refuses the receiver path with the bind-first fix (E0217)", () => {
+    expectE0219(
       `struct C { n: i32 }
        impl C { fn bump(mut self) { self.n = self.n + 1; } }
        fn main() -> i32 {
@@ -998,7 +998,7 @@ describe("the borrowed-receiver surface: place chains and the read-only user cal
     );
   });
 
-  it("a mut call whose root was moved into a closure keeps its one diagnostic: the read's E0229 names the move", () => {
+  it("a mut call whose root was moved into a closure keeps its one diagnostic: the read's E0230 names the move", () => {
     // The place walk meets a moved root and stands aside (`local.moved`
     // returns undefined there) — the receiver read has already fired the
     // move law's own refusal with its own fix. The site must NOT add a
@@ -1012,8 +1012,8 @@ describe("the borrowed-receiver surface: place chains and the read-only user cal
          return f().n;
        }`);
     assert.ok(
-      errs.length === 1 && errs[0]!.code === "E0229",
-      `expected exactly one E0229 at the receiver read, got: ${JSON.stringify(errs)}`,
+      errs.length === 1 && errs[0]!.code === "E0230",
+      `expected exactly one E0230 at the receiver read, got: ${JSON.stringify(errs)}`,
     );
     assert.match(
       errs[0]!.message,
@@ -1191,7 +1191,7 @@ describe("mut methods: the std/random Rng object (the law at a shipped unit)", (
       .map((d) => ({ code: d.code ?? "", message: d.message }));
   }
 
-  it("a `let` (non-mut) Rng is refused at its first mutating call with the `let mut` fix (E0216)", () => {
+  it("a `let` (non-mut) Rng is refused at its first mutating call with the `let mut` fix (E0217)", () => {
     const errs = stdErrors(`
       import "std/random";
       fn main() -> i32 {
@@ -1202,10 +1202,10 @@ describe("mut methods: the std/random Rng object (the law at a shipped unit)", (
     `);
     assert.ok(
       errs.length === 1 &&
-        errs[0]!.code === "E0216" &&
+        errs[0]!.code === "E0217" &&
         errs[0]!.message ===
           "receiver of a mut call must be a mutable place: 'r' is immutable, and the method writes through the caller's object — change its declaration to 'let mut r'",
-      `expected exactly one E0216 at the first mutating call, got: ${JSON.stringify(errs)}`,
+      `expected exactly one E0217 at the first mutating call, got: ${JSON.stringify(errs)}`,
     );
   });
 });

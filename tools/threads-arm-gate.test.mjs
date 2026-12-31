@@ -38,6 +38,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
+import { spawnSync } from "node:child_process";
 import os from "node:os";
 import { performance } from "node:perf_hooks";
 import { calibrationReading, CALIBRATION_LOAD_FACTOR, SATURATION_LOADAVG_PER_CORE } from "../packages/compiler/dist/src/calibration.js";
@@ -47,6 +48,7 @@ import { diskResolver, stdScopes } from "./import-resolver.mjs";
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const DRIVER = join(rootDir, "lab", "threads-arms", "axpy.rho");
 const WATCHDOG = join(rootDir, "lab", "threads-arms", "watchdog.mjs");
+const WATCHDOG_SELFTEST = join(rootDir, "lab", "threads-arms", "watchdog-selftest.mjs");
 const WORKER_GLUE = new URL("./hostview-worker.mjs", new URL("file://" + join(rootDir, "lab", "sharedbuf-probe") + "/"));
 
 /** The churn probe's spread bar and the burst bar (kernels-perf's own). */
@@ -284,5 +286,38 @@ describe("threads arms gate: the elementwise arm's calibrated ratio pin", () => 
     } finally {
       await dropPool(p);
     }
+  });
+});
+
+// The watchdog's own spawn pin: the wedge law's teeth. The gate's history
+// carries the failure shape this pins — a pooled arm parked its main
+// thread inside the wasm wait forever, and the watchdog worker answered
+// process.exit(9), which inside a worker_threads worker terminates only
+// THAT worker: the dump printed, the worker died, the process stayed, and
+// the suite hung silently past every outer wall. The fixed force-exit is
+// process.kill(process.pid, "SIGKILL") after a synchronous stderr dump,
+// and the scene lab/threads-arms/watchdog-selftest.mjs plants the wedge by
+// construction (the gate's exact wiring, a seq nobody advances, the main
+// thread parked beside it). The pin holds the planted wedge to its death:
+// the child must die by the WATCHDOG's SIGKILL well inside the outer
+// timeout — a watchdog that merely exits its own worker leaves the child
+// parked until the outer timeout's SIGTERM lands, which is exactly the
+// silent-hang shape this refuses.
+describe("the arms harness's hang watchdog", () => {
+  it("force-exits a planted wedge by its own SIGKILL, the dump on stderr", () => {
+    const proc = spawnSync(process.execPath, [WATCHDOG_SELFTEST], {
+      timeout: 45000,
+      encoding: "utf8",
+    });
+    assert.match(
+      proc.stderr ?? "",
+      /\[watchdog\] HANG: seq frozen/,
+      "the watchdog's protocol dump never reached stderr",
+    );
+    assert.equal(
+      proc.signal,
+      "SIGKILL",
+      `the child died by ${proc.signal ?? `exit ${proc.status}`} — not the watchdog's SIGKILL (the outer wall kills by SIGTERM; stderr: ${proc.stderr?.slice(0, 400)})`,
+    );
   });
 });

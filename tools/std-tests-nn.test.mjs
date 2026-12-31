@@ -456,9 +456,12 @@ gatedDescribe("std/nn training", () => {
       "denseB devW=0 devB=0 devX=0 tiny=8.0,4.0,12.0 errs=inner dimensions do not match;upstream gradient does not match the output shape",
       "convB devK=0 devX=0 tiny=12.0,16.0,24.0,28.0|1.0,3.0,2.0,4.0,10.0,6.0,3.0,7.0,4.0 errs=kernel must be square;ok",
       "poolB 1.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0 twin=0 tieTopleft=7.0,0.0,0.0,0.0 errs=height must be even;upstream gradient does not match the pooled shape",
-      "fd mse=0.0000129 sce=0.0000070 dw=0.0001106 db=0.0000916 dx=0.0001221 dk=0.0006409 convx=0.0004272 pool=0.0002136 ok=true",
+      "fd mse=0.0000129 sce=0.0000070 dw=0.0001106 db=0.0000916 dx=0.0001221 dk=0.0006409 convx=0.0004272 pool=0.0002136 bce=0.0007796 l1=0.0000003 huber=0.0000116 ok=true",
       "opt sgd=0.95,-2.05 twin=0 fresh=0 mom=0.855,-2.145|0.95,0.95 mdev=00 adam m=0.0500000 v=0.0002500 p=0.9000000 adev=000 two=0.8000000 errs=step count must be at least 1;betas must lie in [0, 1);epsilon must not be negative;shapes differ",
       "train first=0.7977763 last=0.0024282 preds=0.0013174157,0.99768466,0.99757016,0.0036279955 hit=4 replay=true",
+      "losses2 bce=100.0,100.0,0.0,0.6931472 dev=00 sat=1,1,0.0 l1=1.8333334|0.33333334,-0.33333334,0.33333334 l1dev=00 tie=0.0|0.0,0.0,0.0 huber=1.3750000|0.16666667,0.33333334,-0.33333334 bnd=0.5 hdev=00 errs=shapes differ;probabilities and targets must lie in [0, 1];probabilities and targets must lie in [0, 1];probabilities and targets must lie in [0, 1];shapes differ;delta must be positive;delta must be positive;shapes differ",
+      "opt2 collapse=000 adamW m=0.0500000 p=0.8990000 wdev=000000 still=000 rms v=0.0250000 p=0.6837723 rdev=00000 nest=0.76949996,-2.2305|0.95,0.95 ndev=00 still=00 replay=00 errs=shapes differ;step count must be at least 1;betas must lie in [0, 1);epsilon must not be negative;shapes differ;decay must lie in [0, 1);epsilon must not be negative;shapes differ",
+      "sched sd=1.0,1.0,0.5,0.25,1.0,1.0 cos=0.08,0.0400000,0.0,0.08,0.0 warm=0.0,0.0400000,0.08,0.0,0.08 loop=2.0000000,0.5000000 lrs=1.0,0.5,0.25 none=0.0,0.0",
       "",
     ]);
     // JS recomputation of the pinned numbers: the mse pair (loss 2/3, 9/4,
@@ -514,6 +517,66 @@ gatedDescribe("std/nn training", () => {
       }
     }
     assert.deepEqual(din, [1, 3, 2, 4, 10, 6, 3, 7, 4]);
+    // The new losses: the BCE endpoints (a perfectly-wrong cell costs
+    // exactly 100 through the -100 clamp, the midpoint ln 2), the l1 pair
+    // ((0.5 + 2.5 + 2.5)/3 and sign/n), and the Huber pair at delta 1
+    // (0.125 + 1.5 + 2.5 over 3, the boundary riding the squared branch).
+    assert.equal(Math.fround(-(0 * Math.log(1) + 1 * -100)), 100);
+    assert.equal(Math.fround(-(0.5 * Math.log(0.5) + 0.5 * Math.log(0.5))), Math.fround(Math.log(2)));
+    assert.equal(Math.fround(Math.fround(Math.fround(0.5 + 2.5) + 2.5) / 3).toFixed(7), "1.8333334");
+    assert.equal(Math.fround(Math.fround(Math.fround(0.125 + 1.5) + 2.5) / 3).toFixed(7), "1.3750000");
+    // The new optimizers: adamW's decay-then-step chain (the f32 factor
+    // 1 - lr*wd rounds once, the decayed start carries the step), rmsprop's
+    // averaged square, and the Nesterov lookahead's two steps — each value
+    // the same f32-rounded chain the unit spells, each printed string the
+    // f32 it parses back to.
+    const betaPow = (b, t) => {
+      let r = 1;
+      for (let i = 0; i < t; i++) r = r * b;
+      return r;
+    };
+    const b1 = Math.fround(0.9);
+    const b2 = Math.fround(0.999);
+    const adamW = (() => {
+      const lr = Math.fround(0.1);
+      const decayK = Math.fround(1 - Math.fround(lr * Math.fround(0.01)));
+      const mNew = Math.fround(Math.fround(1 - b1) * 0.5);
+      const vNew = Math.fround(Math.fround(1 - b2) * Math.fround(0.25));
+      const mHat = Math.fround(mNew / Math.fround(1 - betaPow(b1, 1)));
+      const vHat = Math.fround(vNew / Math.fround(1 - betaPow(b2, 1)));
+      const step = Math.fround(lr * Math.fround(mHat / Math.fround(Math.sqrt(vHat) + 1e-8)));
+      return Math.fround(decayK - step);
+    })();
+    assert.equal(adamW.toFixed(7), "0.8990000");
+    const rmsV = Math.fround(Math.fround(1 - Math.fround(0.9)) * 0.25);
+    const rmsDenom = Math.fround(Math.sqrt(rmsV) + 1e-8);
+    const rmsP = Math.fround(1 - Math.fround(Math.fround(0.1) * Math.fround(0.5 / rmsDenom)));
+    assert.equal(rmsV.toFixed(7), "0.0250000");
+    assert.equal(rmsP.toFixed(7), "0.6837723");
+    const mu = Math.fround(0.9);
+    const negLr = Math.fround(-0.1);
+    const nV1 = Math.fround(Math.fround(mu * 0) + 0.5);
+    const nD1 = Math.fround(Math.fround(mu * nV1) + 0.5);
+    const nP1a = Math.fround(1 + Math.fround(negLr * nD1));
+    const nP1b = Math.fround(-2 + Math.fround(negLr * nD1));
+    const nV2 = Math.fround(Math.fround(mu * nV1) + 0.5);
+    const nD2 = Math.fround(Math.fround(mu * nV2) + 0.5);
+    const nP2a = Math.fround(nP1a + Math.fround(negLr * nD2));
+    const nP2b = Math.fround(nP1b + Math.fround(negLr * nD2));
+    assert.equal(nV2, Math.fround(parseFloat("0.95")));
+    assert.equal(nP2a, Math.fround(parseFloat("0.76949996")));
+    assert.equal(nP2b, Math.fround(parseFloat("-2.2305")));
+    // The schedules: step decay's drops at the quotient's boundaries, the
+    // cosine's exact base and floor endpoints (cos of the f64 pi is -1),
+    // the warmup ramp's midpoint, and the scheduled loop's own endpoints
+    // (drop 0.5 every epoch over three epochs: rates 1, 0.5, 0.25).
+    assert.equal(Math.fround(1 * betaPow(Math.fround(0.5), 1)), 0.5);
+    assert.equal(Math.fround(1 * betaPow(Math.fround(0.5), 2)), 0.25);
+    assert.equal(Math.fround(0.5 * 0.08 * (1 + Math.cos(Math.PI / 2))), Math.fround(0.04));
+    assert.equal(Math.fround(0.5 * 0.08 * (1 + Math.cos(Math.PI))), 0);
+    assert.equal(Math.fround(Math.fround(0.08) * (5 / 10)), Math.fround(0.04));
+    assert.equal(Math.fround(1.0 * 2), 2);
+    assert.equal(Math.fround(0.25 * 2), 0.5);
   });
 });
 

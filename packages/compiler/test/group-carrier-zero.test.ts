@@ -306,7 +306,7 @@ describe("the method spelling over a surface that answers: the resolution order"
   it("the method spelling resolves to the Index surface and refuses the list argument", () => {
     const c = check(src);
     assert.equal(c.ok, false, "expected the surface's own refusal");
-    const hit = c.diagnostics.find((d) => d.severity === "error" && d.code === "E0207");
+    const hit = c.diagnostics.find((d) => d.severity === "error" && d.code === "E0208");
     assert.ok(
       hit !== undefined && hit.message.includes("argument 1 of 'get'") && hit.message.includes("expected 'i32'"),
       `expected the bracket door's argument refusal, got: ${JSON.stringify(c.diagnostics)}`,

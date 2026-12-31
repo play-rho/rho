@@ -4,7 +4,7 @@
 // module's entry, the alias riding a target arm), and the
 // `cfg(target(…))` selection law — the build's target picking one arm of a
 // pair, the complement arms covering the targets the program does not arm,
-// and the fallback refusal (E0303) naming the arms, the build's target and
+// and the fallback refusal (E0321) naming the arms, the build's target and
 // the two fixes. The alias rides the import machinery, so it participates
 // in the module law end to end.
 //

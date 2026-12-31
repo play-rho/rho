@@ -510,7 +510,7 @@ ${pad}
     // an in-loop `return` and a non-loop, non-trailing `return` elsewhere
     // in the same body. Splicing the measured member of the class (the
     // match-arm relay — std/toml's TomlValue__findEntry spelling) refuses
-    // the balance verifier with E0900, and master's own dist refuses
+    // the balance verifier with E9000, and master's own dist refuses
     // identically at the same admission, so the refusal is the splice
     // machinery's latent edge — such callees keep their calls until the
     // hand-off is re-derived. The gate is the whole class, not one layout:

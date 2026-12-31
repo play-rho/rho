@@ -31,7 +31,7 @@ import { DIAGNOSTIC_CODES } from "@play-rho/compiler";
  *   (from `checkProject` with the lint voice aimed at the file) and the
  *   LSP's published diagnostic agree on id, severity and message, and the
  *   offered code action's edits equal the compiler's `Diagnostic.fix.edits`,
- * - W0210 publishes as the LSP's Hint severity, carries no carried fix, and
+ * - W0012 publishes as the LSP's Hint severity, carries no carried fix, and
  *   its one offer — the opt-in range-loop conversion — appears exactly
  *   where the strict proof holds: the growing-array walk gets no action
  *   and still answers 21; the proven scalar sum gets one that recompiles,
@@ -116,10 +116,10 @@ describe("the lint rule table: CLI/LSP parity", () => {
   });
 
   it("every row declares its disposition, and the declarations are coherent", () => {
-    // The W02xx table is exactly these rows, and nothing outside it.
+    // The W00xx table is exactly these rows, and nothing outside it.
     assert.deepEqual(
       LINT_RULES.map((rule) => rule.code),
-      ["W0203", "W0208", "W0209", "W0210", "W0211", "W0212", "W0213", "W0214", "W0215"],
+      ["W0004", "W0010", "W0011", "W0012", "W0013", "W0014", "W0015", "W0016", "W0017"],
     );
     for (const rule of LINT_RULES) {
       assert.ok(
@@ -148,31 +148,31 @@ describe("the lint rule table: CLI/LSP parity", () => {
       }
       // Per-row shape: the disposition table's declared rows.
       const byCode = new Map(LINT_RULES.map((r) => [r.code, r]));
-      assert.deepEqual(byCode.get("W0203")!.fixes.map((f) => f.surface), ["carried"]);
-      assert.deepEqual(byCode.get("W0208")!.fixes.map((f) => f.surface), ["carried"]);
-      assert.deepEqual(byCode.get("W0209")!.fixes, [], "W0209 is the non-ignorable documentation gate, no fix");
-      assert.deepEqual(byCode.get("W0210")!.fixes, [
+      assert.deepEqual(byCode.get("W0004")!.fixes.map((f) => f.surface), ["carried"]);
+      assert.deepEqual(byCode.get("W0010")!.fixes.map((f) => f.surface), ["carried"]);
+      assert.deepEqual(byCode.get("W0011")!.fixes, [], "W0011 is the non-ignorable documentation gate, no fix");
+      assert.deepEqual(byCode.get("W0012")!.fixes, [
         { family: "range-loop", title: "Convert the walk into the range loop", surface: "lsp", proof: "range-loop" },
-      ], "W0210's one offer is the editor-only opt-in conversion");
-      assert.deepEqual(byCode.get("W0211")!.fixes.map((f) => f.surface), ["carried"]);
-      assert.deepEqual(byCode.get("W0212")!.fixes.map((f) => [f.surface, f.proof]), [["lsp", "shape"]]);
-      assert.deepEqual(byCode.get("W0213")!.fixes, []);
-      assert.deepEqual(byCode.get("W0214")!.fixes, []);
-      assert.deepEqual(byCode.get("W0215")!.fixes, []);
+      ], "W0012's one offer is the editor-only opt-in conversion");
+      assert.deepEqual(byCode.get("W0013")!.fixes.map((f) => f.surface), ["carried"]);
+      assert.deepEqual(byCode.get("W0014")!.fixes.map((f) => [f.surface, f.proof]), [["lsp", "shape"]]);
+      assert.deepEqual(byCode.get("W0015")!.fixes, []);
+      assert.deepEqual(byCode.get("W0016")!.fixes, []);
+      assert.deepEqual(byCode.get("W0017")!.fixes, []);
     }
   });
 
-  it("the compiler-voice rules with a carried fix agree with the LSP over the same fixture (W0208)", () => {
+  it("the compiler-voice rules with a carried fix agree with the LSP over the same fixture (W0010)", () => {
     // A workspace-style URI (no disk file) keeps the server's analysis
     // synchronous, the way every in-process fixture harness reads its
     // publish; the compiler side compiles the same source text directly.
     const source = "pub fn f(n: i32) -> i32 {\n  return n;\n}\n\nfn main() -> i32 {\n  return f(1);\n}\n";
     const compiler = compilerLints(source);
-    const compilerHit = compiler.find((d) => d.code === "W0208");
+    const compilerHit = compiler.find((d) => d.code === "W0010");
     assert.ok(compilerHit !== undefined, JSON.stringify(compiler));
     assert.ok(compilerHit.fix !== undefined, "the compiler attaches the mechanical fix");
-    const rule = lintRuleFor("W0208")!;
-    const carried = lintCarriedFix("W0208")!;
+    const rule = lintRuleFor("W0010")!;
+    const carried = lintCarriedFix("W0010")!;
     assert.equal(compilerHit.data?.fix, carried.family);
     assert.equal(compilerHit.severity, rule.severity, "the CLI severity is the declared one");
 
@@ -180,7 +180,7 @@ describe("the lint rule table: CLI/LSP parity", () => {
     const h = createHarness();
     h.open(uri, source);
     const published = h.diagnostics(uri);
-    const lspHit = published.find((d) => d.code === "W0208");
+    const lspHit = published.find((d) => d.code === "W0010");
     assert.ok(lspHit !== undefined, JSON.stringify(published));
     assert.equal(lspHit.code, compilerHit.code, "the same rule id");
     assert.equal(lspHit.severity, 2, "the declared warning severity publishes as the LSP's warning");
@@ -195,7 +195,7 @@ describe("the lint rule table: CLI/LSP parity", () => {
     assert.equal(edit.newText, compilerEdit.text);
   });
 
-  it("the manual index loop publishes as the declared hint, with no carried fix (W0210)", () => {
+  it("the manual index loop publishes as the declared hint, with no carried fix (W0012)", () => {
     const source = [
       "fn main() -> i32 {",
       "  let mut xs = Array.new[i32]();",
@@ -212,16 +212,16 @@ describe("the lint rule table: CLI/LSP parity", () => {
       "}",
     ].join("\n");
     const compiler = compilerLints(source);
-    const compilerHit = compiler.find((d) => d.code === "W0210");
+    const compilerHit = compiler.find((d) => d.code === "W0012");
     assert.ok(compilerHit !== undefined, JSON.stringify(compiler));
-    assert.equal(compilerHit.severity, "hint", "the rule table declares W0210 a hint");
-    assert.equal(compilerHit.fix, undefined, "W0210 never carries automatic edits");
+    assert.equal(compilerHit.severity, "hint", "the rule table declares W0012 a hint");
+    assert.equal(compilerHit.fix, undefined, "W0012 never carries automatic edits");
 
     const uri = "file:///workspace/lint-parity-w0210/main.rho";
     const h = createHarness();
     h.open(uri, source);
     const published = h.diagnostics(uri);
-    const lspHit = published.find((d) => d.code === "W0210");
+    const lspHit = published.find((d) => d.code === "W0012");
     assert.ok(lspHit !== undefined, JSON.stringify(published));
     assert.equal(lspHit.severity, 4, "the declared hint publishes as the LSP's Hint severity");
     assert.equal(lspHit.message, compilerHit.message, "the same message");
@@ -263,27 +263,27 @@ describe("the lint rule table: CLI/LSP parity", () => {
 
     // The growing walk: the lint stays silent (the callee's alias escape
     // fails the proof), so no diagnostic and no action exists at all.
-    const growingHits = compilerLints(growing).filter((d) => d.code === "W0210");
+    const growingHits = compilerLints(growing).filter((d) => d.code === "W0012");
     assert.deepEqual(growingHits, [], "the growing-array walk is not a finding");
     const growingUri = "file:///workspace/lint-parity-w0210-growing/main.rho";
     const growingHarness = createHarness();
     growingHarness.open(growingUri, growing);
     const growingPublished = growingHarness.diagnostics(growingUri);
     assert.deepEqual(
-      growingPublished.filter((d) => d.code === "W0210"),
+      growingPublished.filter((d) => d.code === "W0012"),
       [],
       JSON.stringify(growingPublished),
     );
 
     // The proven scalar sum: the hint publishes, and the one action is the
     // table's conversion under its own title.
-    const rule = lintRuleFor("W0210")!;
+    const rule = lintRuleFor("W0012")!;
     const declared = rule.fixes.find((fix) => fix.proof === "range-loop")!;
     const uri = "file:///workspace/lint-parity-w0210-convert/main.rho";
     const h = createHarness();
     h.open(uri, proven);
     const published = h.diagnostics(uri);
-    const lspHit = published.find((d) => d.code === "W0210");
+    const lspHit = published.find((d) => d.code === "W0012");
     assert.ok(lspHit !== undefined, JSON.stringify(published));
     const actions = h.codeActions(uri, lspHit);
     const conversion = actions.find((a) => a.title.startsWith(declared.title));
@@ -304,7 +304,7 @@ describe("the lint rule table: CLI/LSP parity", () => {
     assert.ok(converted.includes("for i in 0..xs.len()"), converted);
     const recompiled = compilerLints(converted);
     assert.deepEqual(
-      recompiled.filter((d) => d.code === "W0210" || d.severity === "error"),
+      recompiled.filter((d) => d.code === "W0012" || d.severity === "error"),
       [],
       `the converted program compiles clean:\\n${converted}\\n${JSON.stringify(recompiled)}`,
     );
@@ -337,21 +337,21 @@ describe("the lint rule table: CLI/LSP parity", () => {
     const h = createHarness();
     h.open(uri, source);
     const published = h.diagnostics(uri);
-    const lspHit = published.find((d) => d.code === "W0210");
+    const lspHit = published.find((d) => d.code === "W0012");
     assert.ok(lspHit !== undefined, JSON.stringify(published));
     const actions = h.codeActions(uri, lspHit);
-    const rule = lintRuleFor("W0210")!;
+    const rule = lintRuleFor("W0012")!;
     const conversion = actions.find((a) => a.title.startsWith(rule.fixes[0]!.title));
     assert.equal(conversion, undefined, `no conversion beside a rewritten comment: ${JSON.stringify(actions.map((a) => a.title))}`);
   });
 
-  it("the language-server-voice rules publish under their table id (W0212)", () => {
+  it("the language-server-voice rules publish under their table id (W0014)", () => {
     const source = "fn Double(n: i32) -> i32 {\n  return n;\n}\n\nfn main() -> i32 {\n  return Double(1);\n}\n";
     const uri = "file:///workspace/lint-parity-w0212/main.rho";
     const h = createHarness();
     h.open(uri, source);
     const published = h.diagnostics(uri);
-    const rule = lintRuleFor("W0212")!;
+    const rule = lintRuleFor("W0014")!;
     const hit = published.find((d) => d.code === rule.code);
     assert.ok(hit !== undefined, JSON.stringify(published));
     assert.equal(hit.severity, 2, "the declared warning severity publishes as the LSP's warning");

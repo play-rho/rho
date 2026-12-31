@@ -1,14 +1,14 @@
 /**
- * Black-box tests of `rho lint`: the W02xx set as a first-class command.
+ * Black-box tests of `rho lint`: the W00xx set as a first-class command.
  * Each run starts the built CLI as a new process, exactly the way a user
  * does, in a scratch directory. The laws under test
  * among them):
  *
- * - the manual index loop (W0210) is a hint, the rule table's one
+ * - the manual index loop (W0012) is a hint, the rule table's one
  *   non-gating disposition: `rho lint` reports it and exits 0, `--fix`
  *   never rewrites it, and the original still runs;
  * - `rho lint` reports warnings, exits 1, and names each code's anchor;
- * - a file carrying any warning without a mechanical fix (W0209 among
+ * - a file carrying any warning without a mechanical fix (W0011 among
  *   them: an example must compile, so no skeleton inserts) is left
  *   untouched byte-for-byte and the run still exits 1;
  * - the fixed file's bytes never lose a comment;
@@ -70,14 +70,14 @@ describe("rho lint never rewrites the manual index loop", () => {
       writeFileSync(file, LOOP_SOURCE, "utf8");
       const before = rhoIn(dir, "lint", "loops.rho");
       assert.equal(before.status, 0, `a hint never fails the run:\n${before.stdout}\n${before.stderr}`);
-      assert.match(before.stderr, /hint\[W0210\]/, "the hint reports at the declared severity");
-      assert.ok(!before.stderr.includes("warning[W0210]"), before.stderr);
+      assert.match(before.stderr, /hint\[W0012\]/, "the hint reports at the declared severity");
+      assert.ok(!before.stderr.includes("warning[W0012]"), before.stderr);
       assert.equal(before.stdout, "", "a single named file keeps the quiet shape");
 
       const fixed = rhoIn(dir, "lint", "--fix", "loops.rho");
       assert.equal(fixed.status, 0, `a hint never blocks --fix:\n${fixed.stdout}\n${fixed.stderr}`);
-      assert.match(fixed.stderr, /hint\[W0210\]/, "the hint still reports beside a fix run");
-      assert.equal(readFileSync(file, "utf8"), LOOP_SOURCE, "W0210 leaves every byte untouched");
+      assert.match(fixed.stderr, /hint\[W0012\]/, "the hint still reports beside a fix run");
+      assert.equal(readFileSync(file, "utf8"), LOOP_SOURCE, "W0012 leaves every byte untouched");
 
       // The original while loop still compiles and answers 3+1+4+1+5.
       const run = rhoIn(dir, "run", "loops.rho");
@@ -115,7 +115,7 @@ describe("rho lint never rewrites the manual index loop", () => {
       writeFileSync(file, growing, "utf8");
       const fixed = rhoIn(dir, "lint", "--fix", "grow.rho");
       assert.equal(fixed.status, 0, `a deliberate growing walk is not a lint finding:\n${fixed.stdout}\n${fixed.stderr}`);
-      assert.doesNotMatch(fixed.stdout + fixed.stderr, /W0210|warning|finding/);
+      assert.doesNotMatch(fixed.stdout + fixed.stderr, /W0012|warning|finding/);
       assert.equal(fixed.stdout, "", "a clean single-file run stays quiet");
       assert.equal(readFileSync(file, "utf8"), growing, "the aliased-mutation loop is never rewritten");
       const run = rhoIn(dir, "run", "grow.rho");
@@ -142,7 +142,7 @@ describe("rho lint's hints and gates come from the declared dispositions", () =>
       writeFileSync(file, LOOP_SOURCE, "utf8");
       const run = rhoIn(dir, "lint");
       assert.equal(run.status, 0, `a hint never fails the run:\n${run.stdout}\n${run.stderr}`);
-      assert.match(run.stderr, /hint\[W0210\]/);
+      assert.match(run.stderr, /hint\[W0012\]/);
       assert.match(run.stdout, /1 hint in 1 file, clean \(1 file\)/);
       const fixed = rhoIn(dir, "lint", "--fix");
       assert.equal(fixed.status, 0, fixed.stderr);
@@ -152,9 +152,9 @@ describe("rho lint's hints and gates come from the declared dispositions", () =>
 
   it("no ignore directive exists: any comment spelling reports the hint as before", async () => {
     const shapes = [
-      LOOP_SOURCE.replace("  let mut i = 0;", "  // rho-lint-ignore W0210: this cursor mirrors the C kernel's layout\n  let mut i = 0;"),
-      LOOP_SOURCE.replace("  let mut i = 0;", "  let mut i = 0; // rho-lint-ignore W0210: trailing form\n  let mut i = 0;"),
-      LOOP_SOURCE.replace("  let mut i = 0;", "  // rho-lint-ignore W0211: the wrong rule\n  let mut i = 0;"),
+      LOOP_SOURCE.replace("  let mut i = 0;", "  // rho-lint-ignore W0012: this cursor mirrors the C kernel's layout\n  let mut i = 0;"),
+      LOOP_SOURCE.replace("  let mut i = 0;", "  let mut i = 0; // rho-lint-ignore W0012: trailing form\n  let mut i = 0;"),
+      LOOP_SOURCE.replace("  let mut i = 0;", "  // rho-lint-ignore W0013: the wrong rule\n  let mut i = 0;"),
       LOOP_SOURCE.replace("  let mut i = 0;", "  // rho-lint-ignore-all: no wildcard form exists\n  let mut i = 0;"),
     ];
     for (const [i, source] of shapes.entries()) {
@@ -162,7 +162,7 @@ describe("rho lint's hints and gates come from the declared dispositions", () =>
         writeFileSync(join(dir, "kept.rho"), source, "utf8");
         const run = rhoIn(dir, "lint");
         assert.equal(run.status, 0, `case ${i}: a hint reports and still never fails:\n${run.stdout}\n${run.stderr}`);
-        assert.match(run.stderr, /hint\[W0210\]/, `case ${i}: the comment suppresses nothing:\n${run.stderr}`);
+        assert.match(run.stderr, /hint\[W0012\]/, `case ${i}: the comment suppresses nothing:\n${run.stderr}`);
         assert.match(run.stdout, /1 hint in 1 file/);
       });
     }
@@ -170,8 +170,8 @@ describe("rho lint's hints and gates come from the declared dispositions", () =>
 
   it("a warning still gates beside a hint: the exit is 1 and both report", async () => {
     await inScratch((dir) => {
-      // The undocumented pub fn carries the gating warning (W0208); the
-      // manual loop under it carries the hint (W0210).
+      // The undocumented pub fn carries the gating warning (W0010); the
+      // manual loop under it carries the hint (W0012).
       writeFileSync(
         join(dir, "mixed.rho"),
         `pub fn area(w: i32, h: i32) -> i32 { w * h }\n${LOOP_SOURCE}`,
@@ -179,8 +179,8 @@ describe("rho lint's hints and gates come from the declared dispositions", () =>
       );
       const run = rhoIn(dir, "lint");
       assert.equal(run.status, 1, `the warning gates:\n${run.stdout}\n${run.stderr}`);
-      assert.match(run.stderr, /warning\[W0208\]/);
-      assert.match(run.stderr, /hint\[W0210\]/);
+      assert.match(run.stderr, /warning\[W0010\]/);
+      assert.match(run.stderr, /hint\[W0012\]/);
       assert.match(run.stdout, /1 finding in 1 file, 1 hint in 1 file/);
       assert.ok(!run.stdout.includes("clean"), run.stdout);
     });
@@ -218,7 +218,7 @@ describe("rho lint --fix keeps a fixed file really compiling", () => {
       writeFileSync(file, PROGRAM_CASTS, "utf8");
       const before = rhoIn(dir, "lint", "casts.rho");
       assert.equal(before.status, 1, `lint must report findings:\n${before.stderr}`);
-      assert.match(before.stderr, /W0203/);
+      assert.match(before.stderr, /W0004/);
 
       const fixed = rhoIn(dir, "lint", "--fix", "casts.rho");
       assert.equal(fixed.status, 0, `--fix must clear the file:\n${fixed.stderr}`);
@@ -342,8 +342,8 @@ describe("rho lint leaves the unfixable untouched", () => {
         "utf8",
       );
       const fixed = rhoIn(dir, "lint", "--fix", "--std-profile", "std");
-      assert.equal(fixed.status, 1, `W0209 has no mechanical fix:\n${fixed.stdout}`);
-      assert.match(fixed.stderr, /W0209/);
+      assert.equal(fixed.status, 1, `W0011 has no mechanical fix:\n${fixed.stdout}`);
+      assert.match(fixed.stderr, /W0011/);
       assert.match(fixed.stderr, /left unchanged/);
       assert.equal(
         readFileSync(file, "utf8"),
@@ -353,7 +353,7 @@ describe("rho lint leaves the unfixable untouched", () => {
     });
   });
 
-  it("a mixed file (fixable W0208 beside unfixable W0209) is never half-edited", async () => {
+  it("a mixed file (fixable W0010 beside unfixable W0011) is never half-edited", async () => {
     await inScratch((dir) => {
       const unitDir = join(dir, "std");
       mkdirSync(unitDir, { recursive: true });
@@ -390,8 +390,8 @@ describe("rho lint reports and exits", () => {
       writeFileSync(join(dir, "bare.rho"), "pub fn area(w: i32, h: i32) -> i32 { w * h }\nfn main() -> i32 { 0 }\n", "utf8");
       const run = rhoIn(dir, "lint");
       assert.equal(run.status, 1);
-      assert.match(run.stderr, /warning\[W0208\]/);
-      assert.match(run.stderr, /docs\/errors\.md#W0208/);
+      assert.match(run.stderr, /warning\[W0010\]/);
+      assert.match(run.stderr, /docs\/errors\.md#W0010/);
       assert.match(run.stdout, /1 finding in 1 file/);
     });
   });
@@ -409,16 +409,16 @@ describe("rho lint reports and exits", () => {
   it("--list prints the lint registry and every row's declared disposition", () => {
     const run = rhoIn(process.cwd(), "lint", "--list");
     assert.equal(run.status, 0);
-    for (const code of ["W0200", "W0201", "W0212", "W0213", "W0214", "W0215", "W0202", "W0208", "W0209", "W0210"]) {
+    for (const code of ["W0001", "W0002", "W0014", "W0015", "W0016", "W0017", "W0003", "W0010", "W0011", "W0012"]) {
       assert.ok(run.stdout.includes(code), `the registry lists ${code}`);
     }
     assert.ok(run.stdout.includes("missing-doc"));
     assert.ok(run.stdout.includes("manual-index-loop"));
-    // W0210's declared disposition: the one hint, non-gating, with an
+    // W0012's declared disposition: the one hint, non-gating, with an
     // editor-only conversion under the range-loop proof.
     const w0210 = run.stdout
-      .slice(run.stdout.indexOf("W0210 manual-index-loop"))
-      .slice(0, run.stdout.indexOf("W0211") - run.stdout.indexOf("W0210 manual-index-loop"));
+      .slice(run.stdout.indexOf("W0012 manual-index-loop"))
+      .slice(0, run.stdout.indexOf("W0013") - run.stdout.indexOf("W0012 manual-index-loop"));
     assert.match(w0210, /severity hint/);
     assert.match(w0210, /a standing hint never fails rho lint \(exit 0\)/);
     assert.match(w0210, /source acknowledgement: none; no suppression file exists/);
@@ -426,11 +426,11 @@ describe("rho lint reports and exits", () => {
     assert.match(w0210, /the editor offers it as a quick fix only; 'rho lint --fix' never applies it/);
     assert.match(w0210, /proof: range-loop/);
     // A gating row names its gate and its carried surface.
-    const w0208 = run.stdout.slice(run.stdout.indexOf("W0208 missing-doc"));
+    const w0208 = run.stdout.slice(run.stdout.indexOf("W0010 missing-doc"));
     assert.match(w0208, /a standing finding fails rho lint \(exit 1\)/);
     assert.match(w0208, /'rho lint --fix' applies it and the editor offers the same edits/);
     // The language-server rows never gate and never ride this command.
-    const w0212 = run.stdout.slice(run.stdout.indexOf("W0212 camelcase-law"));
+    const w0212 = run.stdout.slice(run.stdout.indexOf("W0014 camelcase-law"));
     assert.match(w0212, /reported by the language server's lint voice; rho lint never computes it/);
   });
 

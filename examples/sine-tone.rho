@@ -18,7 +18,7 @@ import "std/math";
 // the program ever runs: the body constructs nothing, writes in bounds
 // into the buffer the caller laid out, and math.sin's own proof (pure
 // scalar computation, no construction anywhere it reaches) holds. An
-// allocating shape anywhere below this mark refuses the build (E0244).
+// allocating shape anywhere below this mark refuses the build (E0308).
 #[real_time]
 fn render(mut out: Array[i32], frames: i32, rate: i32, norm: f64) -> i32 {
   let twoPi = 2.0 * math.pi();

@@ -1,7 +1,7 @@
 // The checker, the slice-view successor: the owner resolver every slice law
 // shares (the slice-return law, the caller-side owner-scope and freeze law,
 // the slice-value escape law), the escape law itself — the value-channel half
-// of E0221's outlives family — and the root-naming diagnostic voice.
+// of E0222's outlives family — and the root-naming diagnostic voice.
 
 import { Expr } from "../ast.js";
 import { Span } from "../span.js";
@@ -148,9 +148,9 @@ return class extends Base {
     const law = "a slice borrows the owner's buffer, and the borrow may not outlive the owner's scope";
     if (info === undefined || info.roots.length === 0) {
       this.error(
-        `cannot carry this slice value out of its block: the checker cannot prove the view's root owner — a slice value leaving a ${construct} must root at a binding declared outside it, since the block's own bindings die when the expression ends (E0221: ${law})`,
+        `cannot carry this slice value out of its block: the checker cannot prove the view's root owner — a slice value leaving a ${construct} must root at a binding declared outside it, since the block's own bindings die when the expression ends (E0222: ${law})`,
         span,
-        "E0221",
+        "E0222",
       );
       return { kind: "error" };
     }
@@ -167,9 +167,9 @@ return class extends Base {
         ? `a binding of the block this ${construct} value leaves`
         : `bindings of the block this ${construct} value leaves`;
     this.error(
-      `cannot carry this slice value out of its block: the view roots at ${who}, ${owner} — the block ends when the expression ends, and the view holds no reference of its own, so the borrow would outlive the region it views (E0221: ${law}). Take the view inside that block, or declare the owner binding outside it so the storage outlives the value`,
+      `cannot carry this slice value out of its block: the view roots at ${who}, ${owner} — the block ends when the expression ends, and the view holds no reference of its own, so the borrow would outlive the region it views (E0222: ${law}). Take the view inside that block, or declare the owner binding outside it so the storage outlives the value`,
       span,
-      "E0221",
+      "E0222",
     );
     return { kind: "error" };
   }

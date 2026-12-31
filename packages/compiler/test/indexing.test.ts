@@ -518,7 +518,7 @@ describe("indexing: rejected shapes", () => {
     assert.equal(refused.ok, false, "a let root must refuse");
     assert.deepEqual(
       refused.diagnostics.filter((d) => d.severity === "error").map((d) => d.code),
-      ["E0216"],
+      ["E0217"],
     );
     const ok = check(
       "fn main() -> i32 { let mut a: Array[i32] = Array.new(); a[0] = 1; return a[0]; }",
@@ -578,7 +578,7 @@ describe("indexing: field writes through indexed places", () => {
   // index) yields a PLACE — the field write lowers as a bounds-checked
   // borrowed element read (zero RC operations on the chain) with the store
   // into the shared element object, so every alias sees it and nothing
-  // leaks. Refusals keep the E0207 assignment family with the cause named.
+  // leaks. Refusals keep the E0208 assignment family with the cause named.
 
   expectMain(`
     struct Item { n: i32 }

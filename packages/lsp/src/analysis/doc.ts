@@ -180,7 +180,7 @@ export function createAnalysisDoc(
  * appended in source order after the checker's own diagnostics. Both analysis
  * paths — the checker's and the parse fallback's — carry an AST, so both
  * lint; a lint warning never displaces or reorders the checker's
- * diagnostics. The type-reading lints (W0213, W0214, W0215) answer only when
+ * diagnostics. The type-reading lints (W0015, W0016, W0017) answer only when
  * the checker's tables exist: without them the analysis stays silent rather
  * than guess.
  */
@@ -798,7 +798,7 @@ export function isIdentCharCode(ch: number): boolean {
  * The text of a default parameter value, `= expr`'s expression, for the
  * hover/completion lines that mirror a written declaration. Defaults are
  * constant expressions (literals, `const` names, enum constructors — the
- * checker's E0207 law), and each of those forms renders from its own node
+ * checker's E0208 law), and each of those forms renders from its own node
  * fields, so this local renderer spells exactly what the compiler's
  * formatter (`formatConstDefault` in the compiler's format.js) would — kept
  * local because this module references no compiler value at run time (see

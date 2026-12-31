@@ -22,7 +22,8 @@ every row including the mask and the user's own cells. The numeric half
 is bounded `[T: Dtype]`: construction (`ones`/`arange`/`linspace`/
 `eye`/`identity`/`diag`/`rand`/`randn`/`randInt`), `astype`, the
 elementwise family — broadcasting built into the shape gate, with the
-no-temporary `*Into` twins — the unary math and activations,
+no-temporary `*Into` twins — the unary math and activations
+(`sin`/`cos` beside the rest of the family),
 `pow`/`minimum`/`maximum`/`clip`, the boolean mask family, the
 reductions (the blocked fixed order the kernels pin, the sequential
 spellings beside them), the axis reductions with keepdims and negative
@@ -30,7 +31,11 @@ axes, `var`/`std`, the median/percentile/quantile family and its
 NaN-skipping twins, `sort`/`argsort`/`searchsorted`/`unique`/
 `nonzero`/`flatnonzero`, `cumsum`/`cumprod` and their axis forms,
 `dot`/`outer`/`trace`/`norm`/`norm1`/`normInf`, `matmul` (1-D
-promotion, batching, strided views served by the strided walk), and
+promotion, batching, strided views served by the strided walk), the
+inference families — the stable `softmax`/`logSoftmax` axis walk, the
+`oneHot` of the labels, the 2-D `conv2d` over `[N,C,H,W]` input and
+`[O,C,kh,kw]` kernel at stride and zero padding riding the kernels'
+strided walk, and the `maxPool2d`/`avgPool2d` windows — and
 `allClose`. The operators (`+ - * / %` and unary `-`) are impls on the
 handle for every numeric row. The mask row and a compute-less user cell
 are refused by the numeric half with the missing bound named — a

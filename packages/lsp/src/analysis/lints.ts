@@ -1,7 +1,7 @@
 /**
  * The language server's own lint warnings: the camelCase, discarded-result,
  * float-equality and cycle-assignment checks behind `withLints` and the
- * `W02xx` codes the diagnostics page documents.
+ * `W00xx` codes the diagnostics page documents.
  */
 
 import type { AssignStmt, BinaryExpr, BlockExpr, CallExpr, DestructurePattern, Diagnostic, Expr, ExprStmt, FnDecl, IdentExpr, Param, Pattern, RhoType, Span, Stmt, StructDef, Token } from "./compiler-types.js";
@@ -10,15 +10,15 @@ import { lintCode, lintSeverity } from "@play-rho/compiler/lint-rules";
 import { validateRenameName } from "./rename.js";
 
 // ---------------------------------------------------------------------------
-// The camelCase lint (W0212, the language server's naming voice)
+// The camelCase lint (W0014, the language server's naming voice)
 // ---------------------------------------------------------------------------
 
 /**
- * The camelCase lint (W0212): the language server's WARNING for a declared
+ * The camelCase lint (W0014): the language server's WARNING for a declared
  * function, method, parameter or local binding whose name does not start
  * lowercase — `fn Double(...)`, `let Total = ...` — the camelCase half of
  * spec/style.md's naming laws that no checker diagnostic names. The checker's
- * naming lint (W0201) owns the underscore shapes (`text_sub`) and the
+ * naming lint (W0002) owns the underscore shapes (`text_sub`) and the
  * non-PascalCase type names (`csvPlan`); a name that merely starts uppercase
  * trips neither, so this lint is the missing voice. It is LSP-side analysis
  * over the same parsed AST every query walks — deliberately not a checker
@@ -26,7 +26,7 @@ import { validateRenameName } from "./rename.js";
  * stays fixed for the tools that enumerate it) — and every message ends with
  * the checker-shaped trailing `(write '...')` clause carrying the style-guide
  * spelling, so the rename quick fix keys on the message exactly as it does
- * for W0201.
+ * for W0002.
  *
  * Reported once per declaration span, never on uses. The walk mirrors the
  * checker's local-coverage law: function, method and trait-method names,
@@ -36,8 +36,8 @@ import { validateRenameName } from "./rename.js";
  * renamed fields, nested tuple and variant fields).
  *
  * Not linted here, each for the reason another owner states: type, trait and
- * enum-member names (W0201's PascalCase law), names carrying an underscore
- * anywhere (W0201's own warning — reporting the same span twice would
+ * enum-member names (W0002's PascalCase law), names carrying an underscore
+ * anywhere (W0002's own warning — reporting the same span twice would
  * double-squiggle one declaration), `extern` names (they mirror the host
  * ABI's own spellings, WASI's included), file and module names (the project
  * driver owns module names under E0200), and type parameters (`T`, `K` —
@@ -63,7 +63,7 @@ function isCamelCaseName(name: string): boolean {
  * shouting acronym members fold (`CSVParser` -> `csvParser` through
  * `CsvParser`), the first character lowercases (`Total` -> `total`). The
  * underscore word-splitting never applies — the lint skips underscore names,
- * which are W0201's to report.
+ * which are W0002's to report.
  */
 function camelCaseSpelling(name: string): string {
   let out = "";
@@ -281,7 +281,7 @@ function lintBindingsInExpr(expr: Expr, out: LintBinding[]): void {
 /**
  * The camelCase lint's warnings over the document's own declarations: one
  * WARNING per function, method, parameter or local binding whose name starts
- * uppercase (with the allowlist and the W0201 boundary applied), in source
+ * uppercase (with the allowlist and the W0002 boundary applied), in source
  * order — ready to append to the checker's own diagnostics.
  */
 export function camelCaseLint(doc: AnalysisDoc): Diagnostic[] {
@@ -312,7 +312,7 @@ export function camelCaseLint(doc: AnalysisDoc): Diagnostic[] {
       ? binding.name.slice(binding.name.lastIndexOf(".") + 1)
       : binding.name;
     if (bare === "<error>" || bare === "self" || bare === "_") continue;
-    // An underscore anywhere is W0201's declaration, not this lint's.
+    // An underscore anywhere is W0002's declaration, not this lint's.
     if (bare.includes("_")) continue;
     // The allowlist: single-letter names of either case.
     if (bare.length === 1) continue;
@@ -341,18 +341,18 @@ export function camelCaseLint(doc: AnalysisDoc): Diagnostic[] {
 }
 
 // ---------------------------------------------------------------------------
-// Style lints: discarded results (W0213), float equality (W0214) and the
-// direct reference cycle (W0215)
+// Style lints: discarded results (W0015), float equality (W0016) and the
+// direct reference cycle (W0017)
 // ---------------------------------------------------------------------------
 
 /**
- * The discarded-result lint (W0213): an expression statement that computes a
+ * The discarded-result lint (W0015): an expression statement that computes a
  * value of a kept type and drops it on the floor — `1 + 2;`, `n;`,
  * `point.name;` — a value no call could hand back later. A statement whose
  * expression is a call (or a `?` unwrap of one) stays silent: acting through
  * side effects and ignoring the return is rho's own idiom (`a.pop();` in a
  * shrink loop), and the analysis cannot know a call's intent. The checker
- * already warns on the `if`-without-else shape (W0200); this lint continues
+ * already warns on the `if`-without-else shape (W0001); this lint continues
  * that voice over the other statement shapes, answered from the checker's
  * own `typeOf` table. `error`-typed and unresolved expressions stay silent —
  * a broken program is the checker's voice, not the lint's.
@@ -360,7 +360,7 @@ export function camelCaseLint(doc: AnalysisDoc): Diagnostic[] {
 export const DISCARDED_RESULT_LINT_CODE = lintCode("discarded-result");
 
 /**
- * The float-equality lint (W0214): `==` / `!=` between two computed
+ * The float-equality lint (W0016): `==` / `!=` between two computed
  * `f32`/`f64` operands — two values rounding built on the way to each other,
  * where exact equality almost never holds. rho's exact comparisons that ARE
  * deliberate stay quiet: a written constant anchors one side (`x == 0.0`,
@@ -372,7 +372,7 @@ export const DISCARDED_RESULT_LINT_CODE = lintCode("discarded-result");
 export const FLOAT_EQUALITY_LINT_CODE = lintCode("float-equality");
 
 /**
- * The reference-cycle lint (W0215): an assignment or push that stores an
+ * The reference-cycle lint (W0017): an assignment or push that stores an
  * object into a slot of itself — `a.next = Some(a);`,
  * `a.kids.push(a);` — the one self-reference the language can check at the
  * write. Reference counting cannot free a cycle (no cycle collector; the
@@ -401,9 +401,9 @@ export const CYCLE_LINT_CODE = lintCode("reference-cycle");
 
 /**
  * The lint codes the language server allocates, in order. The compiler's
- * checker-side warning rows end at W0201 — the deprecation lint that held
- * W0212 left with the bare constructors it warned on, and the block
- * renumbered — so the server's lint voice starts at W0212 and continues
+ * checker-side warning rows end at W0002 — the deprecation lint that held
+ * W0014 left with the bare constructors it warned on, and the block
+ * renumbered — so the server's lint voice starts at W0014 and continues
  * append-only: no gap, no re-use (spec/internals/diagnostics.md's
  * allocation law; pinned by the lsp test suites).
  */

@@ -172,7 +172,7 @@ export interface RhoWebpackPluginOptions {
    * The wasm feature tiers the build declares, spelled exactly — the
    * override that beats both the project's browserslist and the manifest's
    * `[build] features`: omitting `"simd"` rejects every SIMD call at its
-   * site with a pointed E0300 diagnostic (the baseline build for engines
+   * site with a pointed E0318 diagnostic (the baseline build for engines
    * without wasm SIMD — a module carrying v128 instructions does not even
    * load in one); naming a reserved tier records it into every compiled
    * module's `rho_abi` section so hosts probe for it. Unknown names are a
@@ -209,7 +209,7 @@ export interface RhoWebpackPluginOptions {
    * build — the same seam the vite and esbuild plugins' `define` and the
    * CLI's `--set` spell, layered OVER the manifest's `[build.define]` per
    * key. Each value is the raw text the compiler parses against the
-   * constant's declared type at compile time (E0210 on a mismatch, W0204
+   * constant's declared type at compile time (E0211 on a mismatch, W0005
    * for a name nothing declares); the defines are identity inputs, so two
    * builds of one source with the same table are byte-identical.
    */

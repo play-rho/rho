@@ -140,7 +140,7 @@ describe("@play-rho/webpack-plugin", () => {
       const text = json.errors.map((e) => e.message).join("\n");
       assert.match(text, /bad\.rho does not compile:/);
       // The diagnostic names the file, the line:col and the caret line.
-      assert.match(text, /bad\.rho:6:3: error\[E0207\]: undefined variable 'nope'/);
+      assert.match(text, /bad\.rho:6:3: error\[E0208\]: undefined variable 'nope'/);
       assert.match(text, /6 \|   nope\n/);
       // And it is the loader's refusal family, surfaced as webpack's own
       // module build failure — not a thrown plugin crash.

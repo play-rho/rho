@@ -492,7 +492,7 @@ describe("slice patterns: [a, b, ..rest]", () => {
     assert.equal(res.ok, false, JSON.stringify(res.diagnostics));
     const hit = res.diagnostics.find((d) => d.message.includes("not exhaustive"));
     assert.ok(hit !== undefined, JSON.stringify(res.diagnostics));
-    assert.equal(hit.code, "E0215");
+    assert.equal(hit.code, "E0216");
     assert.match(hit.message, /match on \[bool; 2\] is not exhaustive/);
     assert.match(hit.message, /no arm covers \[true, true\]/);
   });

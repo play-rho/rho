@@ -4,7 +4,7 @@ version = "0.1.0"
 
 # The reporters fixture: the small real project the machine reporters'
 # pins run against (packages/cli/test/reporters.test.mjs). One clean
-# module, one module that trips the manual-index-loop lint (W0210), and
+# module, one module that trips the manual-index-loop lint (W0012), and
 # five test files — one passing, one failing a check, one that does not
 # compile, one trapping at runtime, one leaking at exit — so the JUnit,
 # JSON and SARIF outputs carry pass, failure, location and rule rows to

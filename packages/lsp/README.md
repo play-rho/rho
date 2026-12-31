@@ -28,12 +28,12 @@ highlights, references, rename (with `prepareRename`, across the project's
 files) and whole-document formatting that follows the same contract as
 `rho fmt`: a comment the formatter cannot place leaves the text untouched.
 
-The lint warnings (the `W02xx` block) publish at the rule table's declared
-severity — the style advice (W0210) as the editor's Hint, the rest as
+The lint warnings (the `W00xx` block) publish at the rule table's declared
+severity — the style advice (W0012) as the editor's Hint, the rest as
 warnings — and none of them can be silenced from the source: no ignore
 directive, suppression file or baseline exists, and `rho.lint.disabled`
 (hiding whole codes globally) is the only knob. Where the rule table declares
-a fix, the code action applies exactly what `rho lint --fix` applies; W0210's
+a fix, the code action applies exactly what `rho lint --fix` applies; W0012's
 one offer is the opt-in range-loop conversion, shown only where the strict
 proof holds over the current buffer and never applied by the batch fixer.
 

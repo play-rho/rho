@@ -3033,9 +3033,9 @@ describe("built website", () => {
     assert.ok(gzipKb("examples") < 440, "examples grew past its budget");
     // The spec overview: its section copy (SIMD, collection literals,
     // function overloads, doc, formatter, Modules×WASI, the host clock,
-    // chapters, the const-generics chapters, the registry's E0212 row and
+    // chapters, the const-generics chapters, the registry's E0213 row and
     // the packed structs, views and half-float storage section beside the
-    // E0213 registry row; the chunk carries no toml bytes). Measures 84.89.
+    // E0214 registry row; the chunk carries no toml bytes). Measures 84.89.
     assert.ok(gzipKb("spec-alias") < 190, "spec-alias grew past its budget");
     // The spec pages' style chunk carries the rendered style guide's
     // sections (the errors-convention wording and the formatter laws the
@@ -3057,9 +3057,9 @@ describe("built website", () => {
     // law, the char-access byte-surface and side-index sections, the
     // associated-types and generic-methods sections, the trait-system,
     // comptime, path-alias/cfg(target) and flat-boundary value-struct
-    // chapters, the const-generics chapters, the registry's E0212 row and
+    // chapters, the const-generics chapters, the registry's E0213 row and
     // the packed structs, views and half-float storage section beside the
-    // E0213 registry row; the chunk carries no toml bytes) — the same
+    // E0214 registry row; the chunk carries no toml bytes) — the same
     // chunk file the overview pin above measures, both pages' bodies riding
     // one chunk.
     assert.ok(gzipKb("spec-alias") < 190, "spec-alias grew past its budget");
@@ -6673,11 +6673,11 @@ describe("website in a real browser", () => {
       await page.waitFor(
         "document.querySelector('#diagnostics').textContent.includes('vec.rho:')",
       );
-      // The entry leads with its code chip (E0207 — the checker's
+      // The entry leads with its code chip (E0208 — the checker's
       // type-error voice under the renumbered registry, the mismatch
       // family's home since the E02 recluster) before the where span; the
       // button's textContent concatenates chip, span and severity with no
-      // separators, so the chip reads E0207 + 1:1. The checker's message
+      // separators, so the chip reads E0208 + 1:1. The checker's message
       // names the binding the mismatch initializes.
       assert.match(
         await page.evaluate("document.querySelector('#diagnostics button').textContent"),
@@ -7264,7 +7264,7 @@ describe("website in a real browser", () => {
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
       // The typed call a non-generic fn cannot take: the one mechanical fix
-      // the E0226 refusal carries (the bracket group deletes and the call
+      // the E0227 refusal carries (the bracket group deletes and the call
       // compiles).
       const program = [
         "fn fib(n: i32) -> i32 {",

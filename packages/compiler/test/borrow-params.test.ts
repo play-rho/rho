@@ -5,7 +5,7 @@ import type { IrInstr, IrModule } from "../src/index.js";
 import { Buffer } from "node:buffer";
 
 /**
- * The read-only heap parameters above position 0 (rcborrow.ts's
+ * The read-only heap parameters above position 0 (oir/borrow.ts's
  * `elideReadOnlyParamRetains`, behind `readOnlyParamsOpt`): a heap parameter
  * the callee only READS — never stored, never captured, never
  * dropped-to-zero-while-borrowed — is borrowed at the call site instead of
@@ -973,7 +973,7 @@ describe("borrow-params: the run laws", () => {
 
   it("an array element bound through the converted call stays alias-correct", async () => {
     // The 18-particles idiom, on the spelling the unboxed twin write law
-    // (E0217) leaves: the element is bound per iteration (a fresh owned
+    // (E0218) leaves: the element is bound per iteration (a fresh owned
     // copy from the borrowed get), the call borrows the binding, and the
     // mutation lands through the round-trip place (the get/set pair the
     // bound-then-set spelling spelled by hand — a write through the get's

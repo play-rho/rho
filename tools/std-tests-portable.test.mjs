@@ -28,8 +28,8 @@
 //   under `features = []` they compile to EMPTY modules, by law: importing
 //   any of the three stays clean, retains no FEATURE in the abi, and
 //   instantiates from the empty import object, while a use refuses by name
-//   (the raw mnemonic through E0224 naming the #[cfg(simd)] declaration,
-//   the family type spelling through E0300 naming the disabled 'simd'
+//   (the raw mnemonic through E0225 naming the #[cfg(simd)] declaration,
+//   the family type spelling through E0318 naming the disabled 'simd'
 //   feature). simd_raw_api.rho and simd_typed_api.rho therefore have no
 //   `features: []` run — their wrapper inventory (every column 1, checked
 //   per lane against the hand-built scalar twins) is pinned under the
@@ -195,7 +195,7 @@ gatedDescribe("std portable: the simd trio's gate law under features = []", () =
     assert.equal(Number(instance.exports.main()), 0);
   });
 
-  it("a raw mnemonic use refuses through the gate (E0224 naming the #[cfg(simd)] declaration)", () => {
+  it("a raw mnemonic use refuses through the gate (E0225 naming the #[cfg(simd)] declaration)", () => {
     const project = compileProbe(
       `import "std/simd/raw";\n\nfn main() -> i32 {\n  let v = raw.f32x4Splat(1.0);\n  0\n}\n`,
       "simdoff-gate-raw.rho",
@@ -203,7 +203,7 @@ gatedDescribe("std portable: the simd trio's gate law under features = []", () =
     );
     assert.equal(project.result.ok, false, "the gated use must refuse");
     const codes = project.result.diagnostics.map((d) => d.code);
-    assert.ok(codes.includes("E0224"), `expected E0224 among ${codes.join(", ")}`);
+    assert.ok(codes.includes("E0225"), `expected E0225 among ${codes.join(", ")}`);
     assert.match(
       project.result.diagnostics.map((d) => d.message).join("\n"),
       /#\[cfg\(simd\)\]/,
@@ -211,7 +211,7 @@ gatedDescribe("std portable: the simd trio's gate law under features = []", () =
     );
   });
 
-  it("a family type spelling refuses through the gate (E0300 naming the disabled simd feature)", () => {
+  it("a family type spelling refuses through the gate (E0318 naming the disabled simd feature)", () => {
     const project = compileProbe(
       `import "std/simd/typed";\n\nfn main() -> i32 {\n  let v = F32x4.splat(1.0);\n  0\n}\n`,
       "simdoff-gate-typed.rho",
@@ -219,7 +219,7 @@ gatedDescribe("std portable: the simd trio's gate law under features = []", () =
     );
     assert.equal(project.result.ok, false, "the gated use must refuse");
     const codes = project.result.diagnostics.map((d) => d.code);
-    assert.ok(codes.includes("E0300"), `expected E0300 among ${codes.join(", ")}`);
+    assert.ok(codes.includes("E0318"), `expected E0318 among ${codes.join(", ")}`);
   });
 
   it("the same spellings compile under the default build, and the abi records the tier", () => {

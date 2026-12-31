@@ -85,7 +85,7 @@ describe("string views: the no-view refusals", () => {
   it("s[1..3] refuses with the no-slice-view law, span on the sliced value", () => {
     const src = `fn main() -> i32 { let s = "hello"; return s[1..3].len(); }`;
     // The refusal's span is the sliced value itself: 's' at offset 43.
-    expectExactDiag(src, "E0221", STRING_SLICE_MSG, [43, 44]);
+    expectExactDiag(src, "E0222", STRING_SLICE_MSG, [43, 44]);
   });
 
   it("s[0] refuses with the index law naming the three readers", () => {
@@ -93,18 +93,18 @@ describe("string views: the no-view refusals", () => {
     const diags = errorsOf(src);
     const hit = diags.find((d) => d.message === STRING_INDEX_MSG);
     assert.ok(hit !== undefined, `expected the index refusal in: ${JSON.stringify(diags)}`);
-    assert.equal(hit.code, "E0207");
+    assert.equal(hit.code, "E0208");
   });
 
   it("both refusals fire from the language law, not one shape: a parameter string too", () => {
     const slice = errorsOf(
       `fn f(s: string) -> i32 { return s[0..1].len(); }\nfn main() -> i32 { return 0; }`,
     );
-    assert.ok(slice.some((d) => d.message === STRING_SLICE_MSG && d.code === "E0221"));
+    assert.ok(slice.some((d) => d.message === STRING_SLICE_MSG && d.code === "E0222"));
     const index = errorsOf(
       `fn f(s: string) -> i32 { return s[0] as i32; }\nfn main() -> i32 { return 0; }`,
     );
-    assert.ok(index.some((d) => d.message === STRING_INDEX_MSG && d.code === "E0207"));
+    assert.ok(index.some((d) => d.message === STRING_INDEX_MSG && d.code === "E0208"));
   });
 });
 
@@ -186,7 +186,7 @@ describe("the collection sharing law", () => {
       d.message.startsWith("receiver of a mut call must be a mutable place: 'b' is immutable"),
     );
     assert.ok(hit !== undefined, `expected the alias refusal in: ${JSON.stringify(diags)}`);
-    assert.equal(hit.code, "E0216");
+    assert.equal(hit.code, "E0217");
   });
 
   it("clone breaks the sharing: the copy grows alone and the original keeps its own length", async () => {

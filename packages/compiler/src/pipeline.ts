@@ -53,13 +53,13 @@ import { oirBoundsElision } from "./oir/bounds.js";
 import { oirHoistInvariantAccess } from "./oir/hoist.js";
 import { oirReduceInductionAddresses } from "./oir/strength.js";
 import { oirCountingUnrollLoops, oirLcgUnrollLoops } from "./oir/unroll.js";
-import { insertRc, verifyRcBalance, type RcVerifyResult } from "./rc.js";
 import {
   elideBorrowSandwiches,
   elideIndexedElementRetains,
   elideReadOnlyCallRetains,
   elideReadOnlyParamRetains,
-} from "./rcborrow.js";
+} from "./oir/borrow.js";
+import { insertRc, verifyRcBalance, type RcVerifyResult } from "./rc.js";
 import { eliminateTailRecursion } from "./tailrec.js";
 import { unswitchInvariantLoops } from "./unswitch.js";
 import { buildUnwindPads, type UnwindPadResult } from "./unwind.js";
@@ -863,7 +863,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     dialect: "any",
     // The balance verifier — the internal-bug tripwire: every level runs it
     // over whatever shape its passes left, and its failure branch maps to
-    // the E0900 diagnostics. A failed verdict stops the pipeline (the
+    // the E9000 diagnostics. A failed verdict stops the pipeline (the
     // manager's law): nothing downstream may run on unbalanced IR.
     mutating: false,
     run: (ctx) => {
@@ -877,7 +877,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // The unwind build's landing pads: composed after the balance verifier
     // (the pad's drop walk is the recorded frames' walk; the pad's defer
     // bodies were rc-inserted as a second body) and verified — the
-    // composition's own law, E0901. An abort build never reaches this: no
+    // composition's own law, E9001. An abort build never reaches this: no
     // function carries pad facts.
     included: (config) => config.panic === "unwind",
     run: (ctx) => {
@@ -1061,12 +1061,12 @@ export interface PipelineOverrides {
    */
   tailCallOpt?: boolean;
   /**
-   * The borrow-sandwich elision (rcborrow.ts): the paired dup/drop deletion
+   * The borrow-sandwich elision (oir/borrow.ts): the paired dup/drop deletion
    * around borrow-only reads of heap locals.
    */
   borrowSandwichOpt?: boolean;
   /**
-   * The indexed-element read's retained-window elision (rcborrow.ts): the
+   * The indexed-element read's retained-window elision (oir/borrow.ts): the
    * element get marked `borrowResult`, the read temp's drop deleted where
    * the window law pins the array slot.
    */
@@ -1081,7 +1081,7 @@ export interface PipelineOverrides {
    */
   boundsPreludeOpt?: boolean;
   /**
-   * The read-only user call's borrowed rewrite (rcborrow.ts): the callee
+   * The read-only user call's borrowed rewrite (oir/borrow.ts): the callee
    * whose first parameter the escape analysis proves never stored enters
    * `borrowedRecv`, every dup-shaped call site names the source local under
    * `borrowRecv`.
@@ -1089,7 +1089,7 @@ export interface PipelineOverrides {
   readOnlyCallOpt?: boolean;
   /**
    * The read-only heap parameters' borrowed rewrite above position 0
-   * (rcborrow.ts): the callee whose every heap parameter the escape
+   * (oir/borrow.ts): the callee whose every heap parameter the escape
    * analysis proves never stored enters `borrowedRecv` on all of them.
    */
   readOnlyParamsOpt?: boolean;

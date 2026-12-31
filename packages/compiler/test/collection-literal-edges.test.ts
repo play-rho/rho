@@ -81,14 +81,14 @@ describe("literals: the empty spellings", () => {
     );
   });
 
-  it("[] under no annotation refuses with the type-information error (E0223)", async () => {
+  it("[] under no annotation refuses with the type-information error (E0224)", async () => {
     // Nothing defaults silently to i32: the empty literal needs the
     // annotation (or the constructor spellings' type arguments) to build.
     const diag = reject(
       `fn main() -> i32 { let mut a = []; return 0; }`,
       "an empty array literal has no element type",
     );
-    assert.equal(diag.code, "E0223", JSON.stringify(diag));
+    assert.equal(diag.code, "E0224", JSON.stringify(diag));
     // The annotation names it, and the push then takes an i32 and refuses a
     // string — the spelled type is the law, not a fallback.
     await runMain(
@@ -138,14 +138,14 @@ describe("literals: the empty spellings", () => {
     );
   });
 
-  it("{} under no annotation refuses with the type-information error (E0223)", async () => {
+  it("{} under no annotation refuses with the type-information error (E0224)", async () => {
     // The empty braces are the empty map once an annotation types it — and
     // nothing is chosen for the author without one.
     const diag = reject(
       `fn main() -> i32 { let mut m = {}; return 0; }`,
       "an empty map literal has no key or value type",
     );
-    assert.equal(diag.code, "E0223", JSON.stringify(diag));
+    assert.equal(diag.code, "E0224", JSON.stringify(diag));
     await runMain(
       `fn main() -> i32 {
         let mut m: Map[i32, i32] = {};
@@ -177,7 +177,7 @@ describe("literals: pointed heterogeneity diagnostics", () => {
   it("the array element error underlines the offending element", () => {
     const diag = reject(ARRAY_SRC, "array literal element: expected 'i32', found 'string'");
     assert.equal(spanText(ARRAY_SRC, diag), '"s"');
-    assert.equal(diag.code, "E0207");
+    assert.equal(diag.code, "E0208");
   });
 
   it("the set element error underlines the offending element", () => {
@@ -494,7 +494,7 @@ describe("literals: malformed shapes", () => {
 describe("literals: the fixed-array literal type laws, pinned exactly", () => {
   // The repeat spelling's count is part of the type: under a `[T; N]`
   // expectation the wrong count refuses on the literal, the zero and the
-  // heap-typed fill refuse with the E0219 law, and every pin here holds the
+  // heap-typed fill refuse with the E0220 law, and every pin here holds the
   // exact message, code and span so a reword or a widened range fails.
   interface Expected {
     message: string;
@@ -527,7 +527,7 @@ describe("literals: the fixed-array literal type laws, pinned exactly", () => {
     expectDiag(src, {
       message:
         "a '[v; 4]' literal for '[i32; 3]' repeats the wrong count: the element count is part of the type — write '[v; 3]'",
-      code: "E0207",
+      code: "E0208",
       start: 38,
       end: 44,
     });
@@ -538,29 +538,29 @@ describe("literals: the fixed-array literal type laws, pinned exactly", () => {
     expectDiag(src, {
       message:
         "a fixed-array literal for '[i32; 3]' needs exactly 3 element(s), found 4 — the element count is part of the type",
-      code: "E0207",
+      code: "E0208",
       start: 38,
       end: 50,
     });
   });
 
-  it("'[v; 0]' refuses with the zero-length law (E0219)", () => {
+  it("'[v; 0]' refuses with the zero-length law (E0220)", () => {
     const src = `fn main() -> i32 { let fa: [i32; 3] = [7; 0]; return 0; }`;
     expectDiag(src, {
       message:
         "'[v; 0]' is refused: a fixed array holds at least one element — a zero-length inline group has no layout and no element to copy; use 'Array[T]' (which starts empty) or repeat at least once",
-      code: "E0219",
+      code: "E0220",
       start: 38,
       end: 44,
     });
   });
 
-  it("a heap-typed fill refuses with the element-type law (E0219)", () => {
+  it("a heap-typed fill refuses with the element-type law (E0220)", () => {
     const src = `fn main() -> i32 { let fa = ["a"; 2]; return 0; }`;
     expectDiag(src, {
       message:
         "'[string; 2]' is refused: a fixed array's element type must be non-heap — i32, i64, f32, f64, bool, byte, char, a value struct, or another fixed array — because the whole array is stored inline without a heap object; use 'Array.new(2, v)' for heap-typed fills",
-      code: "E0219",
+      code: "E0220",
       start: 29,
       end: 32,
     });

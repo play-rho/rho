@@ -50,7 +50,7 @@ const OK_MAIN = "fn main() -> i32 {\n  0\n}\n";
  * The frame-budget twin: `[f64; 100000]` lowers 3 declared locals per
  * element — 300,003 in main, far past the engines' 50,000-local function
  * limit — and it used to compile green (no rho diagnostic named a size),
- * dying at the engine's own validation. The width law (E0219: a fixed
+ * dying at the engine's own validation. The width law (E0220: a fixed
  * array holds at most 8192 laid-out elements — one declared wasm local per
  * element per copy) now refuses it at the spelling, with the span and the
  * heap cures; the frame-budget backstop (E0400) refuses what several
@@ -172,7 +172,7 @@ describe("CLI refusal paths", () => {
       // The failing file's first diagnostic prints under the result line,
       // addressed exactly the way `rho check` addresses it.
       assert.match(result.stderr, /expected 'i32', found 'string'/);
-      assert.match(result.stderr, /sick\.test\.rho:2:16: error\[E0207\]/);
+      assert.match(result.stderr, /sick\.test\.rho:2:16: error\[E0208\]/);
       assert.match(result.stdout, /0 passed, 1 failed/);
     }));
 
@@ -528,7 +528,7 @@ describe("CLI entry-point refusals and the test verdict's exact law (round four)
       assert.equal(sig.status, 1);
       assert.match(
         sig.stderr,
-        /wrong\.rho:1:4: error\[E0207\]: main must take no parameters and return i32, i64, unit or a Result over one of those, found \(i32\) -> i32/,
+        /wrong\.rho:1:4: error\[E0208\]: main must take no parameters and return i32, i64, unit or a Result over one of those, found \(i32\) -> i32/,
       );
       assert.match(sig.stderr, /fn main\(x: i32\)/, "the diagnostic quotes the offending line");
     }));
@@ -604,13 +604,16 @@ describe("CLI entry-point refusals and the test verdict's exact law (round four)
       assert.equal(leaky.status, 1);
       const errLines = leaky.stderr.split("\n");
       assert.equal(errLines[0], `error: integer division fault (divisor 0) at ${file}:7:10`);
-      assert.equal(errLines[1], "leak report: 4 live objects at exit");
+      assert.equal(errLines[1], "leak report: 2 live objects at exit");
       assert.equal(
         errLines[2],
         `  2 × Node (allocated at ${file}:3, ${file}:4)`,
         "the histogram's first row, sites in source order",
       );
-      assert.match(leaky.stderr, /2 × Option\[Node\] \(allocated at/);
+      // Option[Node] rides the nullable-pointer repr — the Some link stores
+      // the payload pointer itself, so the cycle allocates no wrapper
+      // objects and the histogram is exactly the two Nodes' row.
+      assert.ok(!/Option\[Node\] \(allocated at/.test(leaky.stderr));
 
       const report = rho("run", "--report", file);
       assert.equal(report.status, 1);
@@ -628,18 +631,18 @@ describe("CLI entry-point refusals and the test verdict's exact law (round four)
   // A source whose functions used to pass the compiler and fail the
   // engine's own local budget at instantiate — 50,000 declared locals
   // instantiate, the 50,001st refuses — now refuses at COMPILE time under
-  // the named frame-budget diagnostics: the width law E0219 fires at the
+  // the named frame-budget diagnostics: the width law E0220 fires at the
   // offending literal, with the span and the heap cures (E0400, the
   // lowering's function frame budget, refuses what several lawful arrays
   // sum to). The shape is the engineBudgetTwin above; see its note for why
   // the boundary sits there now.
-  it("run: a source past the frame budget is a named compile-time refusal (E0219), not an engine death", () =>
+  it("run: a source past the frame budget is a named compile-time refusal (E0220), not an engine death", () =>
     inScratch((dir) => {
       const file = join(dir, "over.rho");
       writeFileSync(file, engineBudgetTwin());
       const result = rho("run", file);
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /error\[E0219\]/);
+      assert.match(result.stderr, /error\[E0220\]/);
       assert.match(result.stderr, /at most 8192 laid-out elements/);
       assert.doesNotMatch(result.stderr, /node:internal/);
     }));
@@ -654,7 +657,7 @@ describe("CLI entry-point refusals and the test verdict's exact law (round four)
       const out = join(dir, "over.wasm");
       const refused = rho("build", file, "-o", out);
       assert.equal(refused.status, 1);
-      assert.match(refused.stderr, /error\[E0219\]/);
+      assert.match(refused.stderr, /error\[E0220\]/);
       assert.match(refused.stderr, /at most 8192 laid-out elements/);
       assert.equal(existsSync(out), false, "no artifact lands from a refused compile");
 

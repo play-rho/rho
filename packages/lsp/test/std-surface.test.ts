@@ -567,7 +567,7 @@ describe("the preferred code action", () => {
     ].join("\n");
     h.open(uri, source);
     const published = h.lastDiagnostics(uri)!.diagnostics;
-    assert.ok(published.some((d) => d.code === "W0201"), "the naming warning publishes");
+    assert.ok(published.some((d) => d.code === "W0002"), "the naming warning publishes");
     const actions = h.request("textDocument/codeAction", {
       textDocument: { uri },
       // The range covers the warning's line (the type used in the impl

@@ -7,7 +7,7 @@ import {
 } from "../src/builtins-doc.js";
 
 /**
- * The naming lint (W0201): the checker's warning voice for spec/style.md's
+ * The naming lint (W0002): the checker's warning voice for spec/style.md's
  * naming laws. Each case pins the exact message AND the code, one warning
  * per declaration. The laws under test:
  * - functions, methods, parameters and local bindings carry no underscore;
@@ -23,7 +23,7 @@ import {
  */
 
 function namingWarnings<T extends { severity: string; code?: string }>(diagnostics: readonly T[]): T[] {
-  return diagnostics.filter((d) => d.severity === "warning" && d.code === "W0201");
+  return diagnostics.filter((d) => d.severity === "warning" && d.code === "W0002");
 }
 
 function expectWarning(source: string, message: string): void {
@@ -37,7 +37,7 @@ function expectWarning(source: string, message: string): void {
   );
 }
 
-describe("naming lint W0201: the warning fires", () => {
+describe("naming lint W0002: the warning fires", () => {
   it("a snake_case function warns, citing the guide", () => {
     expectWarning(
       "fn text_sub(s: string, k: i32) -> string { return s; }\nfn main() -> i32 { text_sub(\"a\", 1); return 0; }",
@@ -218,7 +218,7 @@ describe("naming lint W0201: the warning fires", () => {
   });
 });
 
-describe("naming lint W0201: clean code stays silent", () => {
+describe("naming lint W0002: clean code stays silent", () => {
   it("camelCase functions, locals, types and members produce no naming warning", () => {
     const source = `
       struct CsvParser { id: i32 }
@@ -318,7 +318,7 @@ describe("naming lint W0201: clean code stays silent", () => {
 
   it("the legacy spellings of the three renamed names warn like any underscore name", () => {
     // is_finite, is_normal and read_line do not answer, and a declaration
-    // with one of those spellings is just an underscore name — W0201,
+    // with one of those spellings is just an underscore name — W0002,
     // like spec/style.md says for every one.
     expectWarning(
       "fn is_finite(x: f64) -> bool { return true; }\nfn main() -> i32 { if is_finite(1.0) { 1 } else { 0 } }",

@@ -277,7 +277,7 @@ describe("option niche: the position matrix", () => {
     `);
     assert.equal(value, 0);
     // The const law itself: a variant-1 initializer never folds (the
-    // checker's E0209 voice names the literal families) — the repr's
+    // checker's E0210 voice names the literal families) — the repr's
     // constant-None face is the defensive path, never the surface.
     const refused = compile(`
       struct S3 { a: i32 }
@@ -285,7 +285,7 @@ describe("option niche: the position matrix", () => {
       fn main() -> i32 { 0 }
     `);
     assert.equal(refused.ok, false);
-    assert.ok(refused.diagnostics.some((d) => d.message.includes("E0209") || d.message.includes("constant initializer")));
+    assert.ok(refused.diagnostics.some((d) => d.message.includes("E0210") || d.message.includes("constant initializer")));
   });
 });
 

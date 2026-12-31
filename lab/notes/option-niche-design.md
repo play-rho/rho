@@ -327,7 +327,7 @@ What stays untouched (the audit surface, verified repr-blind):
   collection walk refuses boxed-enum and heap-struct elements outright
   (`firstUnsupportedEqElem`, `int-literals.ts:148-186`: "the builtin
   walk never dereferences"; verified: `Array[Option[S3]] ==` and
-  `Array[S3] ==` both refuse E0207, `Array[Option[i32]] ==` compiles
+  `Array[S3] ==` both refuse E0208, `Array[Option[i32]] ==` compiles
   member-wise through the inline law). `Option[heapT]` stays boxed at
   the type level, so the refusal set is identical before and after.
 - **unwrap on None — the trap law unchanged.** The None arm traps with
@@ -343,9 +343,9 @@ What stays untouched (the audit surface, verified repr-blind):
   127`), and the dynamic face crosses values through the boundary walk
   the declension covers. Nothing else to settle.
 - **Checker diagnostics that must not change** — and don't, because
-  the type system is untouched: the E0207 equality refusals (same
-  elements refuse before and after), E0209 (const-initializer law),
-  E0217 (the inline-array lost-write refusal), E0230 (no `unwrap` on
+  the type system is untouched: the E0208 equality refusals (same
+  elements refuse before and after), E0210 (const-initializer law),
+  E0218 (the inline-array lost-write refusal), E0231 (no `unwrap` on
   Result; SIMD compare wording), the inline-eligibility refusals, match
   exhaustiveness (`checker/coverage.ts`, tag-based), and every
   `typeName` string.
@@ -485,7 +485,7 @@ All compiled with the built compiler and run under
    `Option[S3]` with two distinct wrappers over equal payloads: ret 0 —
    the Eq law is structural (`eqcmp.ts` synthesis), not identity.
 3. `eq3`/`eq4`: `Array[Option[S3]] ==` and `Array[S3] ==` refuse with
-   E0207 — the builtin element walk never dereferences
+   E0208 — the builtin element walk never dereferences
    (`int-literals.ts:148-186`).
 4. `eq5`: `Array[Option[i32]] ==` compiles and answers structurally —
    `Option[i32]` rides the inline law.

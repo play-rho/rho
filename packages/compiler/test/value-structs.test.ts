@@ -9,12 +9,12 @@ function errorsOf(source: string): { code: string; message: string }[] {
     .map((d) => ({ code: d.code ?? "", message: d.message }));
 }
 
-function expectE0214(source: string, fragment: string): void {
+function expectE0215(source: string, fragment: string): void {
   const errs = errorsOf(source);
-  const hit = errs.find((e) => e.code === "E0219" && e.message.includes(fragment));
+  const hit = errs.find((e) => e.code === "E0220" && e.message.includes(fragment));
   assert.ok(
     hit !== undefined,
-    `expected an E0219 naming '${fragment}', got: ${JSON.stringify(errs)}`,
+    `expected an E0220 naming '${fragment}', got: ${JSON.stringify(errs)}`,
   );
 }
 
@@ -468,19 +468,19 @@ describe("value structs: the formatter", () => {
   });
 });
 
-describe("value structs: the E0219 refusal set", () => {
+describe("value structs: the E0220 refusal set", () => {
   it("a closure capture moves the group into the env (the capture law's lift)", async () => {
     // The capture-span law: the env object's capture span packs the
     // group's member words (one slot per member, the same alignment struct
     // fields keep), the creation stores them member-wise, and every read
-    // copies them back out — the old E0219 capture refusal turned into
+    // copies them back out — the old E0220 capture refusal turned into
     // acceptance. The capture moves: a later use of the binding is the
-    // moved error (E0229).
+    // moved error (E0230).
     const errs = errorsOf(
       "value struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = P { x: 1, y: 2 };\n  let c = fn() -> i32 { p.x + p.y };\n  let v = c();\n  if p.x == 1 { return 1; }\n  v\n}",
     );
     assert.ok(
-      errs.some((e) => e.code === "E0229" && e.message.includes("moved into a closure")),
+      errs.some((e) => e.code === "E0230" && e.message.includes("moved into a closure")),
       `the capture moves, got: ${JSON.stringify(errs)}`,
     );
     const { ret, liveObjects } = await run(
@@ -509,11 +509,11 @@ describe("value structs: the E0219 refusal set", () => {
   });
 
   it("refuses dyn boxing, explicit and implicit, naming the one-reference box", () => {
-    expectE0214(
+    expectE0215(
       "trait T { fn m(self) -> i32 }\nvalue struct P { x: i32 }\nimpl T for P { fn m(self) -> i32 { self.x } }\nfn main() -> i32 { let d = P { x: 1 } as dyn T; d.m() }",
       "cannot box 'P' into a trait object",
     );
-    expectE0214(
+    expectE0215(
       "trait T { fn m(self) -> i32 }\nvalue struct P { x: i32 }\nimpl T for P { fn m(self) -> i32 { self.x } }\nfn take(v: dyn T) -> i32 { v.m() }\nfn main() -> i32 { take(P { x: 1 }) }",
       "cannot box 'P' into a trait object",
     );
@@ -537,7 +537,7 @@ describe("value structs: the E0219 refusal set", () => {
     // As a KEY the group is fine: every table operation boxes it into the
     // equivalent anonymous tuple the slot stores (structural-keys.test.ts
     // runs the whole law). As a VALUE it would ride an Array slot — the
-    // snapshot arrays and the heap value slots — so the E0219 law holds.
+    // snapshot arrays and the heap value slots — so the E0220 law holds.
     const key = check(
       "value struct P { x: i32 }\nfn main() -> i32 { let m: Map[P, i32] = Map.new(); 0 }",
     );
@@ -546,7 +546,7 @@ describe("value structs: the E0219 refusal set", () => {
       "value struct P { x: i32 }\nfn main() -> i32 { let s: Set[P] = Set.new(); 0 }",
     );
     assert.equal(setElem.ok, true, JSON.stringify(setElem.diagnostics));
-    expectE0214(
+    expectE0215(
       "value struct P { x: i32 }\nfn main() -> i32 { let m: Map[i32, P] = Map.new(); 0 }",
       "collections cannot hold 'P'",
     );
@@ -568,46 +568,46 @@ describe("value structs: the E0219 refusal set", () => {
   });
 
   it("refuses Weak[T] over a value struct", () => {
-    expectE0214(
+    expectE0215(
       "value struct P { x: i32 }\nfn read(observer: Weak[P]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
       "Weak[P] is refused",
     );
-    expectE0214(
+    expectE0215(
       "value struct P { x: i32 }\nfn main() -> i32 { let u: Weak[P] = 0; 0 }",
       "Weak[P] is refused",
     );
   });
 
   it("refuses the export boundary for parameters and returns", () => {
-    expectE0214(
+    expectE0215(
       "value struct P { x: i32 }\npub fn go(p: P) -> i32 { p.x }\nfn main() -> i32 { 0 }",
       "exported functions cannot take or return 'P'",
     );
     const errs = errorsOf("value struct P { x: i32 }\npub fn go() -> P { P { x: 1 } }");
     assert.equal(
-      errs.filter((e) => e.code === "E0219").length,
+      errs.filter((e) => e.code === "E0220").length,
       1,
       "one diagnostic per site, not a cascade",
     );
   });
 
   it("refuses the extern boundary", () => {
-    expectE0214(
+    expectE0215(
       'value struct P { x: i32 }\nextern "h" fn take(p: P) -> i32;\nfn main() -> i32 { 0 }',
       "externs cannot take or return 'P'",
     );
   });
 
   it("refuses heap-typed fields at the declaration, naming the field", () => {
-    expectE0214(
+    expectE0215(
       "value struct P { name: string }\nfn main() -> i32 { 0 }",
       "field 'name' of value struct 'P' cannot hold 'string'",
     );
-    expectE0214(
+    expectE0215(
       "value struct P { xs: Array[i32] }\nfn main() -> i32 { 0 }",
       "field 'xs' of value struct 'P' cannot hold 'Array[i32]'",
     );
-    expectE0214(
+    expectE0215(
       "struct H { y: i32 }\nvalue struct P { h: H }\nfn main() -> i32 { 0 }",
       "field 'h' of value struct 'P' cannot hold 'H'",
     );
@@ -626,24 +626,24 @@ describe("value structs: the E0219 refusal set", () => {
   });
 
   it("refuses self-containment, direct and mutual, before layout", () => {
-    expectE0214(
+    expectE0215(
       "value struct P { p: P }\nfn main() -> i32 { 0 }",
       "a value struct cannot contain itself",
     );
-    expectE0214(
+    expectE0215(
       "value struct A { b: B }\nvalue struct B { a: A }\nfn main() -> i32 { 0 }",
       "a value struct cannot contain itself",
     );
   });
 
   it("refuses a generic value struct instantiated at a heap argument, naming the field AT the instantiation", () => {
-    expectE0214(
+    expectE0215(
       "value struct W[T] { v: T }\nstruct H { y: i32 }\nfn main() -> i32 { let w: W[H] = W { v: H { y: 1 } }; 0 }",
       "field 'v' of value struct 'W[H]' cannot hold 'H'",
     );
   });
 
-  it("a slice return rides the same group return as a value struct: legal over a parameter, refused over a local (E0221)", () => {
+  it("a slice return rides the same group return as a value struct: legal over a parameter, refused over a local (E0222)", () => {
     // The phase-2 law: the view leaving the function must root at a
     // PARAMETER (the caller's argument owns the region). The legal shape
     // compiles through the same multi-value return the value structs use.
@@ -658,7 +658,7 @@ describe("value structs: the E0219 refusal set", () => {
       "fn f() -> Slice[i32] {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  return xs[0..1];\n}\nfn main() -> i32 { 0 }",
     );
     assert.ok(
-      errs.some((e) => e.code === "E0221" && e.message.includes("root owner is one of its PARAMETERS")),
+      errs.some((e) => e.code === "E0222" && e.message.includes("root owner is one of its PARAMETERS")),
       JSON.stringify(errs),
     );
   });
@@ -811,7 +811,7 @@ describe("value structs: the multi-value return ABI", () => {
 
   it("the host boundary keeps its refusal: a `pub fn` export returning a value struct", () => {
     const errs = errorsOf("value struct V { x: i32 }\npub fn go() -> V { V { x: 1 } }\nfn main() -> i32 { 0 }");
-    const hit = errs.find((e) => e.code === "E0219" && e.message.includes("exported functions cannot take or return 'V'"));
+    const hit = errs.find((e) => e.code === "E0220" && e.message.includes("exported functions cannot take or return 'V'"));
     assert.ok(hit !== undefined, JSON.stringify(errs));
     assert.ok(
       hit!.message.includes("the host ABI carries single values and heap pointers"),
@@ -819,7 +819,7 @@ describe("value structs: the multi-value return ABI", () => {
     );
     const externErrs = errorsOf('value struct V { x: i32 }\nextern "h" fn host() -> V;\nfn main() -> i32 { 0 }');
     assert.ok(
-      externErrs.some((e) => e.code === "E0219" && e.message.includes("externs cannot take or return 'V'")),
+      externErrs.some((e) => e.code === "E0220" && e.message.includes("externs cannot take or return 'V'")),
       JSON.stringify(externErrs),
     );
   });

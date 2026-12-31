@@ -1830,6 +1830,194 @@ fn opsBlock(mut s: test.Suite) {
     Err(_) => s.isTrue("tanh twin refused", false),
   }
 
+  // The trig breadth, the accurate log family, the sign row and the two
+  // fused activations beside their Into twins — the same route law: the
+  // Into form answers the allocating twin bit for bit on the same input,
+  // with the family's exact answers named where the cells carry them
+  // (acos(1) = 0, cbrt(8) = 2, the sign cells, atan2's quadrants).
+  match ops.tan[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.tanInto[f64](ow, xsW) {
+        Ok(_) => s.isTrue("tanInto cells", f64EqN(wl, ow, n)),
+        Err(_) => s.isTrue("tanInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("tan twin refused", false),
+  }
+  match ops.asin[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.asinInto[f64](ow, xsW) {
+        Ok(_) => s.isTrue("asinInto cells", f64EqN(wl, ow, n)),
+        Err(_) => s.isTrue("asinInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("asin twin refused", false),
+  }
+  match ops.acos[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.acosInto[f64](ow, xsW) {
+        Ok(_) => {
+          s.isTrue("acosInto cells", f64EqN(wl, ow, n));
+          s.approx("acosInto 1 answers 0", 0.0, out[1] as f64, 0, 0.0);
+        },
+        Err(_) => s.isTrue("acosInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("acos twin refused", false),
+  }
+  match ops.atan[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.atanInto[f64](ow, xsW) {
+        Ok(_) => s.isTrue("atanInto cells", f64EqN(wl, ow, n)),
+        Err(_) => s.isTrue("atanInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("atan twin refused", false),
+  }
+  match ops.expm1[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.expm1Into[f64](ow, xsW) {
+        Ok(_) => s.isTrue("expm1Into cells", f64EqN(wl, ow, n)),
+        Err(_) => s.isTrue("expm1Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("expm1 twin refused", false),
+  }
+  match ops.log1p[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.log1pInto[f64](ow, xsW) {
+        Ok(_) => s.isTrue("log1pInto cells", f64EqN(wl, ow, n)),
+        Err(_) => s.isTrue("log1pInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("log1p twin refused", false),
+  }
+  match ops.cbrt[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.cbrtInto[f64](ow, xsW) {
+        Ok(_) => {
+          s.isTrue("cbrtInto cells", f64EqN(wl, ow, n));
+          s.approx("cbrtInto 8 answers 2", 2.0, out[3] as f64, 0, 0.0);
+        },
+        Err(_) => s.isTrue("cbrtInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("cbrt twin refused", false),
+  }
+  match ops.sign[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.signInto[f64](ow, xsW) {
+        Ok(_) => {
+          s.isTrue("signInto cells", f64EqN(wl, ow, n));
+          s.approx("signInto positive", 1.0, out[0] as f64, 0, 0.0);
+          s.approx("signInto negative", -1.0, out[7] as f64, 0, 0.0);
+        },
+        Err(_) => s.isTrue("signInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("sign twin refused", false),
+  }
+  match ops.gelu[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.geluInto[f64](ow, xsW) {
+        Ok(_) => {
+          s.isTrue("geluInto cells", f64EqN(wl, ow, n));
+          s.approx("geluInto 1", 0.8413447460685429, out[1] as f64, 0, 1.0e-12);
+        },
+        Err(_) => s.isTrue("geluInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("gelu twin refused", false),
+  }
+  match ops.silu[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.siluInto[f64](ow, xsW) {
+        Ok(_) => {
+          s.isTrue("siluInto cells", f64EqN(wl, ow, n));
+          s.approx("siluInto 1", 0.7310585786300049, out[1] as f64, 0, 1.0e-12);
+        },
+        Err(_) => s.isTrue("siluInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("silu twin refused", false),
+  }
+  // The binary trig row beside its twin, `pow`'s own routes.
+  let ya: Array[f64] = [1.0, -1.0, 0.0];
+  let xa: Array[f64] = [1.0, -1.0, -0.0];
+  let yaW = ya[0..3];
+  let xaW = xa[0..3];
+  match ops.atan2[f64](yaW, xaW) {
+    Ok(want) => {
+      let wl = want[0..3];
+      let mut out: Array[f64] = Array.new(3, 0.0);
+      let ow = out[0..3];
+      match ops.atan2Into[f64](ow, yaW, xaW) {
+        Ok(_) => {
+          s.isTrue("atan2Into cells", f64EqN(wl, ow, 3));
+          s.approx("atan2Into (1, 1) answers pi/4", 0.7853981633974483, out[0] as f64, 0, 1.0e-15);
+          s.approx("atan2Into (0, -0) answers pi", 3.141592653589793, out[2] as f64, 0, 1.0e-15);
+        },
+        Err(_) => s.isTrue("atan2Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("atan2 twin refused", false),
+  }
+  // The family's store refusals: the short output and the mismatched
+  // binary inputs answer before any write.
+  let mut shortOut: Array[f64] = Array.new(1, 5.5);
+  let soW = shortOut[0..1];
+  match ops.geluInto[f64](soW, xsW) {
+    Ok(_) => s.isTrue("geluInto short output answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("geluInto short output need", 8, need);
+      s.eq("geluInto short output have", 1, have);
+    },
+    Err(_) => s.isTrue("geluInto short output wrong variant", false),
+  }
+  s.isTrue("geluInto short output wrote nothing", shortOut[0].toBits() == 5.5.toBits());
+  let mut smallAt: Array[f64] = Array.new(3, 5.5);
+  let saW = smallAt[0..3];
+  let fourW = xsW[0..4];
+  match ops.atan2Into[f64](saW, fourW, yaW) {
+    Ok(_) => s.isTrue("atan2Into mismatch answered Ok", false),
+    Err(vector.KerErr.LengthMismatch(want, got)) => {
+      s.eq("atan2Into mismatch want", 4, want);
+      s.eq("atan2Into mismatch got", 3, got);
+    },
+    Err(_) => s.isTrue("atan2Into mismatch wrong variant", false),
+  }
+  s.isTrue("atan2Into mismatch wrote nothing", smallAt[0].toBits() == 5.5.toBits());
+
   // The power forms beside their twins with the exact cells spelled.
   let pa: Array[f64] = [2.0, 9.0, -2.0];
   let pb: Array[f64] = [10.0, 0.5, 2.0];

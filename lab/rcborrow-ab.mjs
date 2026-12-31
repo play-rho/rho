@@ -2,7 +2,7 @@
 /**
  * Borrow-sandwich A/B (lab/results/rcborrow.json) — the allocation-and-RC
  * row, the paired increment/decrement elision measured where it
- * landed. The pass (packages/compiler/src/rcborrow.ts) deletes the dup/drop
+ * landed. The pass (packages/compiler/src/oir/borrow.ts) deletes the dup/drop
  * pair rc-insert leaves around borrow-only reads of heap locals; this
  * script measures what the delete buys (or costs) per kernel with ONE
  * compiler and the pass's own off switch (`borrowSandwichOpt: false`), so
@@ -369,7 +369,7 @@ const load1 = osMod.loadavg();
 // --- Record ------------------------------------------------------------------
 
 const record = {
-  record: "rcborrow A/B: the paired increment/decrement elision and the read-only user call (rcborrow.ts), each measured through its own off switch — one compiler, both sides",
+  record: "rcborrow A/B: the paired increment/decrement elision and the read-only user call (oir/borrow.ts), each measured through its own off switch — one compiler, both sides",
   date: new Date().toISOString(),
   lever: "the borrow-sandwich pass landed default-on; the read-only user-call rewrite rides the same pass file behind readOnlyCallOpt — each kernel names its lever",
   method: `House timing per leg: ${WARMUPS} warm-ups, min of ${TIMED} timed runs in one process, ${CHURN}-run churn re-check within 1.5x per round; legs interleaved (off/on alternating) inside every phase and ${ROUNDS} rounds total, so both sides sample the same load. Every timed run asserts leak-freedom and identical stdout; the checksum line rides the record.`,

@@ -23,7 +23,7 @@ loops where a Map answers, quadratic dedup/intersection, repeated
 sort-inside-loop. A python sweep cross-checked mechanically: every
 self-rebind assignment whose left side reappears in its right side, every
 nested-while function, every `Array.new()`/`.chars()`/blob-build inside a
-loop body, every `contains(`/`indexOf(` call site. The W0210 keep list
+loop body, every `contains(`/`indexOf(` call site. The W0012 keep list
 (`std/lint-keeps.toml`) named the remaining manual-index loops and each was
 read in place.
 
@@ -134,7 +134,7 @@ the document the parser already walks. The per-key scan `findKey` keeps
 - `geom`'s scanline fill (`crossingsOf` per scanline + the per-line
   insertion sort) — O(H x E) total, the classic simple algorithm; the
   active-edge redesign risks the pinned fill/sort laws for a win only
-  wide sparse paths would see. The W0210 keeps here are the same loops.
+  wide sparse paths would see. The W0012 keeps here are the same loops.
 - `decimal.longDivide`'s trial-digit loop (up to 9 `mulSmall` allocations
   per quotient digit) — bounded by the 5-limb `Dec`, ~17k ops worst case
   per division.

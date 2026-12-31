@@ -1102,7 +1102,7 @@ return class extends Base {
     // if-expression lowerings do. Without this, a heap payload written into
     // `dst` only on the Ok path makes the RC inserter home `dst` to the
     // then-branch frame, which drops it at branch end — before the statement
-    // after the `?` consumes it (E0900, use after move). A pre-declared slot
+    // after the `?` consumes it (E9000, use after move). A pre-declared slot
     // keeps its home in the enclosing frame, so exactly one owner survives
     // the join: the Ok path's dup is consumed by the next read, and the Err
     // path returns without ever touching `dst`.
