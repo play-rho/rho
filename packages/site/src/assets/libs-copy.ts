@@ -148,7 +148,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.ndarray/storage":
       "the ndarray package's storage slot: the error vocabulary the typed errors name, the owning buffer, and the two-case storage enum the handle holds its cells through.",
     "lib.tagline.ndarray/numeric":
-      "the ndarray package's numeric half: arithmetic, the unary math and activation families, the comparison masks, the axis-aware reductions and statistics, the linear algebra and the sort/search surface, one implementation for every row of the dtype table.",
+      "the ndarray package's numeric half: arithmetic, the unary math and activation families, the comparison masks, the axis-aware reductions and statistics, the linear algebra and the sort/search surface, the ML inference families (the stable softmax walk, the one-hot, the 2-D convolution and the two pools), one implementation for every row of the dtype table.",
     "lib.tagline.ndarray/anyarray":
       "the erased handle: one byte buffer with a shape and a dtype tag and no type parameter, for data whose dtype is known only at run time (a file's header, a host's message).",
     "lib.tagline.ndarray/array":
@@ -320,7 +320,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.ndarray/array":
       "ndarray 包的句柄：架在存储槽之上的一个结构体，带元素偏移与内联形状、步长表，以 O(1) 共享缓冲的视图名，借用访问器，相等与克隆规则，以及固定入口。",
     "lib.tagline.ndarray/numeric":
-      "ndarray 包的数值半面：算术、一元数学与激活函数族、比较掩码、感知轴的归约与统计、线性代数与排序/搜索表面，dtype 表的每一行各一份实现。",
+      "ndarray 包的数值半面：算术、一元数学与激活函数族、比较掩码、感知轴的归约与统计、线性代数与排序/搜索表面、机器学习推理族（稳定的 softmax 遍历、独热、二维卷积与两个池化），dtype 表的每一行各一份实现。",
     "lib.tagline.ndarray/anyarray":
       "擦除句柄：一个字节缓冲、一个形状与一个 dtype 标签，无类型参数，服务于运行时才知道 dtype 的数据（文件的头部、宿主的消息）。",
     "lib.tagline.ndarray/linrow":
