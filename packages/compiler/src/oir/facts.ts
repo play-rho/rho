@@ -201,7 +201,9 @@ export const __factsCorruption: {
   /** Force `accessShape`'s answer for every (loop, receiver). */
   accessShape?: () => "contiguous" | { stride: number } | "unknown" | undefined;
   /** Lie about every parameter's entry region: the hook's answer replaces
-   * `paramValueRegionOf`'s (undefined means "no region", never a bypass). */
+   * `paramValueRegionOf`'s whenever the hook is PRESENT — an interval
+   * plants a wrong region, `undefined` plants "no region" (the region
+   * removed, the A/B lever's before face). Absent, the true answer runs. */
   paramValueRegion?: () => FactsInterval | undefined;
 } = {};
 
@@ -1300,15 +1302,17 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
    * caller's own parameter (its region, narrowed by the call site's
    * dominating guards). A leaf the chase cannot range is a poison; a leaf
    * whose region the fixpoint has not resolved yet defers to the next
-   * round. */
-  const chaseArgRange = (sub: FnSubstrate, fn: IrFunc, v: OirValue, depth: number, callBlock: OirBlock, state: RegionState[]): ArgRange => {
+   * round — and at the settled fixpoint (`final`) poisons, because an
+   * unresolved caller region means the caller's entry value could be
+   * anything and the hull may not claim the known sites alone. */
+  const chaseArgRange = (sub: FnSubstrate, fn: IrFunc, v: OirValue, depth: number, callBlock: OirBlock, state: RegionState[], final: boolean): ArgRange => {
     if (depth > 8) return { kind: "poison" };
     if (v.instr === undefined) {
       const pos = fnParamPosOf(sub, fn, v);
       if (pos === undefined) return { kind: "poison" };
       const st = state[pos]!;
       if (st.kind === "poisoned") return { kind: "poison" };
-      if (st.kind === "unresolved") return { kind: "defer" };
+      if (st.kind === "unresolved") return final ? { kind: "poison" } : { kind: "defer" };
       const gr = guardRegionAt(sub, callBlock, v);
       return { kind: "range", lo: Math.max(st.lo, gr.lo), hi: Math.min(st.hi, gr.hi) };
     }
@@ -1321,14 +1325,14 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     }
     if (raw.k === "loadLocal" || raw.k === "dup") {
       const src = v.instr.operands[0];
-      return src !== undefined ? chaseArgRange(sub, fn, src, depth + 1, callBlock, state) : { kind: "poison" };
+      return src !== undefined ? chaseArgRange(sub, fn, src, depth + 1, callBlock, state, final) : { kind: "poison" };
     }
     if (raw.k === "binop" && !v.heap && (raw.wasm === "i32" || raw.wasm === "i64")) {
       const a = v.instr.operands[0];
       const b = v.instr.operands[1];
       if (a === undefined || b === undefined) return { kind: "poison" };
-      const ra = chaseArgRange(sub, fn, a, depth + 1, callBlock, state);
-      const rb = chaseArgRange(sub, fn, b, depth + 1, callBlock, state);
+      const ra = chaseArgRange(sub, fn, a, depth + 1, callBlock, state, final);
+      const rb = chaseArgRange(sub, fn, b, depth + 1, callBlock, state, final);
       if (ra.kind === "poison" || rb.kind === "poison") return { kind: "poison" };
       if (ra.kind === "defer" || rb.kind === "defer") return { kind: "defer" };
       const wide = raw.wasm === "i64" ? 0x4000000000000000 : I32_MAX + 1;
@@ -1369,14 +1373,20 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
    * Each site constrains the CALLEE's position (the hull over the sites
    * that reach it), so the sweep writes through to the callees' states,
    * immediately and monotonically — every refinement narrows a row from
-   * above, and a round that changes nothing is the fixpoint. */
-  const regionRound = (): boolean => {
+   * above, and a round that changes nothing is the fixpoint.
+   *
+   * The site walk reads the SUBSTRATE's own form for a caller whose
+   * conversion built (the OIR instrs carry their raws by reference, the
+   * form is frozen at construction — the consuming pass legalizes the MIR
+   * bodies as it goes, so a MIR-list walk would read bodies the cached
+   * substrates no longer name); a declined caller keeps the MIR-list
+   * fallback (its body never legalizes — the pass skips it whole). */
+  const regionRound = (final: boolean): boolean => {
     let changed = false;
     for (const fn of module.funcs) {
       if (fn.extern !== undefined) continue;
       const state = regionStateOf(fn);
       const sub = cachedSubstrate(fn);
-      const bodies = allListsOf(fn);
       // The per-callee accumulation for this caller's sites.
       const acc = new Map<IrFunc, RegionState[]>();
       const accOf = (callee: IrFunc): RegionState[] => {
@@ -1387,50 +1397,64 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
         }
         return rows;
       };
-      for (const list of bodies) {
-        for (const instr of list) {
-          if (instr.k !== "call") continue;
-          const callee = fnByName.get(instr.func);
-          if (callee === undefined || callee.extern !== undefined) continue;
-          const rows = accOf(callee);
-          for (let a = 0; a < callee.params.length; a++) {
-            if (a >= instr.args.length) break;
-            const cp = callee.params[a]!;
-            if (cp.heap) continue; // numeric regions are scalar-only
-            const argSlot = instr.args[a]!;
-            let arg: ArgRange;
-            if (sub !== undefined) {
-              const oirCall = sub.byRaw.get(instr);
-              // A site the substrate proves unreachable never executes: it
-              // contributes no constraint (its range would only widen the
-              // hull, but its unrangeable arguments must not poison).
-              if (oirCall !== undefined && !oirCall.block.reachable) continue;
-              const operand = oirCall !== undefined ? oirCall.operands[a] : undefined;
-              arg = operand !== undefined ? chaseArgRange(sub, fn, operand, 0, oirCall!.block, state) : { kind: "poison" };
-            } else {
-              // A declined caller substrate: the MIR lists still spell the
-              // sites, but neither liveness nor value ranges derive there —
-              // a plain parameter slot defers to the caller's own region,
-              // everything else is unknown.
-              const pos = fn.params.findIndex((p) => p.index === argSlot);
-              if (pos < 0) {
-                arg = { kind: "poison" };
-              } else {
-                const st = state[pos]!;
-                arg = st.kind === "poisoned" ? { kind: "poison" } : st.kind === "unresolved" ? { kind: "defer" } : { kind: "range", lo: st.lo, hi: st.hi };
-              }
-            }
-            const cur = rows[a]!;
-            if (arg.kind === "defer") continue;
-            if (arg.kind === "poison") {
-              if (cur.kind !== "poisoned") rows[a] = { kind: "poisoned" };
-              continue;
-            }
-            if (cur.kind === "unresolved") {
-              rows[a] = { kind: "interval", lo: arg.lo, hi: arg.hi };
-            } else if (cur.kind === "interval") {
-              rows[a] = { kind: "interval", lo: Math.min(cur.lo, arg.lo), hi: Math.max(cur.hi, arg.hi) };
-            }
+      /** One site's argument range for callee position `a`, or undefined
+       * when the site skips the position (heap callee parameter). The
+       * call's own shape is the narrowed call type; the OIR pair rides
+       * only for a substrate-backed caller. */
+      const siteArgRange = (call: Extract<IrInstr, { k: "call" }>, callee: IrFunc, a: number, oirOperands: OirValue[] | undefined, oirBlock: OirBlock | undefined): ArgRange | undefined => {
+        const cp = callee.params[a]!;
+        if (cp.heap) return undefined; // numeric regions are scalar-only
+        if (sub !== undefined && oirOperands !== undefined) {
+          const operand = oirOperands[a];
+          return operand !== undefined ? chaseArgRange(sub, fn, operand, 0, oirBlock!, state, final) : { kind: "poison" };
+        }
+        // A declined caller substrate: the MIR lists still spell the
+        // sites, but neither liveness nor value ranges derive there — a
+        // plain parameter slot defers to the caller's own region,
+        // everything else is unknown.
+        const argSlot = call.args[a]!;
+        const pos = fn.params.findIndex((p) => p.index === argSlot);
+        if (pos < 0) return { kind: "poison" };
+        const st = state[pos]!;
+        return st.kind === "poisoned" ? { kind: "poison" } : st.kind === "unresolved" ? (final ? { kind: "poison" } : { kind: "defer" }) : { kind: "range", lo: st.lo, hi: st.hi };
+      };
+      const applySite = (call: Extract<IrInstr, { k: "call" }>, oirOperands: OirValue[] | undefined, oirBlock: OirBlock | undefined): void => {
+        const callee = fnByName.get(call.func);
+        if (callee === undefined || callee.extern !== undefined) return;
+        const rows = accOf(callee);
+        for (let a = 0; a < callee.params.length; a++) {
+          if (a >= call.args.length) break;
+          const arg = siteArgRange(call, callee, a, oirOperands, oirBlock);
+          if (arg === undefined) continue;
+          const cur = rows[a]!;
+          if (arg.kind === "defer") continue;
+          if (arg.kind === "poison") {
+            if (cur.kind !== "poisoned") rows[a] = { kind: "poisoned" };
+            continue;
+          }
+          if (cur.kind === "unresolved") {
+            rows[a] = { kind: "interval", lo: arg.lo, hi: arg.hi };
+          } else if (cur.kind === "interval") {
+            rows[a] = { kind: "interval", lo: Math.min(cur.lo, arg.lo), hi: Math.max(cur.hi, arg.hi) };
+          }
+        }
+      };
+      if (sub !== undefined) {
+        for (const b of sub.form.blocks) {
+          // A site the substrate proves unreachable never executes: it
+          // contributes no constraint (its range would only widen the
+          // hull, but its unrangeable arguments must not poison).
+          if (!b.reachable) continue;
+          for (const s of b.instrs) {
+            if (s.raw.k !== "call") continue;
+            applySite(s.raw, s.operands, b);
+          }
+        }
+      } else {
+        for (const list of allListsOf(fn)) {
+          for (const instr of list) {
+            if (instr.k !== "call") continue;
+            applySite(instr, undefined, undefined);
           }
         }
       }
@@ -1466,8 +1490,21 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       if (fn.extern !== undefined) continue;
       regionStateOf(fn);
     }
+    // The rounds, then the settle law: when a round changes nothing the
+    // deferred leaves have stopped moving — one final sweep runs with the
+    // poison rule (an unresolved caller region at the settled fixpoint
+    // means anything), and its changes re-open the normal rounds. The
+    // loop exits only when the settled-final sweep changes nothing: every
+    // surviving interval then rests on sites whose arguments all ranged,
+    // the hull sound for the whole static call graph.
+    let settled = false;
     for (let round = 0; round < REGION_ROUNDS; round++) {
-      if (!regionRound()) break;
+      if (!regionRound(false)) {
+        if (settled) break;
+        settled = true;
+        if (!regionRound(true)) break;
+        settled = false;
+      }
     }
     regionsFixed = true;
   };
@@ -1974,8 +2011,8 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       return cachedParamFacts(fn).borrowable[position] ? "never" : "maybe";
     },
     paramValueRegionOf(fn, position) {
-      const planted = corruption.paramValueRegion?.();
-      if (planted !== undefined) return planted;
+      const plantedHook = corruption.paramValueRegion;
+      if (plantedHook !== undefined) return plantedHook();
       if (fn.extern !== undefined) return undefined;
       if (position >= fn.params.length) return undefined;
       if (fn.params[position]!.heap) return undefined; // numeric regions are scalar-only

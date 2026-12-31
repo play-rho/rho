@@ -857,11 +857,14 @@ function analyzeAndRewrite(
    * window (`base + counter` — scale 1, stride 1, c 0) are the degenerate
    * members; every spelled record the chain prices is exact on the whole
    * class. A stride that is not a numeric positive constant refuses — a
-   * parameter-borne stride needs the callee-guard value facts the facts
-   * layer does not carry yet (the `ld >= 0` region behind mixExtent's
-   * non-inlined call, whose own acceptance of `ld == 0` keeps `>= 1`
-   * unprovable there), and a stride not provably positive keeps the
-   * per-element check (the decline is lawful).
+   * parameter-borne stride composes through the facts layer's parameter
+   * value regions (`paramValueRegionOf`: the caller's literals reach the
+   * callee's entry as an exact number, and the if-join spellings resolve
+   * through the regions' dead-branch law — the composed facts the
+   * callee-guard-summary family landed), and a stride the call graph
+   * cannot range keeps the per-element check (the decline is lawful; the
+   * inequality-shaped guard regions — mixExtent's `ld >= 0` accepting
+   * `ld == 0` — prove no stride, exactly as the survey named).
    */
   interface GridWin {
     base: OirValue;
@@ -904,11 +907,167 @@ function analyzeAndRewrite(
     return { base: rootValue(v), scale: 1, stride: 0, off: 0 };
   };
 
+  // -- the composed regions' stride facts -----------------------------------
+  //
+  // The facts layer's parameter value regions close the named decline: a
+  // parameter whose composed entry region pins one exact number IS that
+  // number (the caller's literals compose across the call graph), and an
+  // if-join of strides resolves through its live edges when the regions
+  // prove the dead branch impossible. Both facts feed parseWindowTerm
+  // below; a parameter the call graph cannot range keeps today's decline.
+
+  /** The function-parameter position a param-def value names, when it
+   * does (the entry block's pre-seeded rows; a reassigned row's later
+   * reads are different values, so the identity needs no walk). */
+  const fnParamPosOf = (v: OirValue): number | undefined => {
+    if (v.kind !== "instr" || v.instr !== undefined) return undefined;
+    if (v.block !== oir.entry) return undefined;
+    for (let i = 0; i < fn.params.length; i++) {
+      if (fn.params[i]!.index === v.slot) return i;
+    }
+    return undefined;
+  };
+
+  /** The parameter's exact numeric entry value, when the composed region
+   * pins one. */
+  const exactRegionConstOf = (v: OirValue): number | undefined => {
+    const pos = fnParamPosOf(v);
+    if (pos === undefined) return undefined;
+    const iv = facts.paramValueRegionOf(fn, pos);
+
+    if (iv === undefined) return undefined;
+    if (iv.lo.atoms.size !== 0 || iv.hi.atoms.size !== 0) return undefined;
+    if (iv.lo.const !== iv.hi.const) return undefined;
+    const n = iv.lo.const;
+    if (!Number.isSafeInteger(n) || n < I32_MIN || n > I32_MAX) return undefined;
+    return n;
+  };
+
+  /** An exact numeric leaf for the region verdicts: a constant, the
+   * arithmetic the chase composes, or a region-pinned parameter. */
+  const exactNumericOf = (v: OirValue, depth: number): number | undefined => {
+    if (depth > 8) return undefined;
+    const rc = exactRegionConstOf(v);
+    if (rc !== undefined) return rc;
+    if (v.kind !== "instr" || v.instr === undefined) return undefined;
+    const raw = v.instr.raw;
+    if (raw.k === "const" && (raw.wasm === "i32" || raw.wasm === "i64")) {
+      const n = Number(raw.value);
+      return Number.isSafeInteger(n) && n >= I32_MIN && n <= I32_MAX ? n : undefined;
+    }
+    if (raw.k === "binop" && !v.heap && (raw.wasm === "i32" || raw.wasm === "i64")) {
+      const a = v.instr.operands[0];
+      const b = v.instr.operands[1];
+      if (a === undefined || b === undefined) return undefined;
+      const na = exactNumericOf(a, depth + 1);
+      const nb = exactNumericOf(b, depth + 1);
+      if (na === undefined || nb === undefined) return undefined;
+      if (raw.op === "add") return Number.isSafeInteger(na + nb) ? na + nb : undefined;
+      if (raw.op === "sub") return Number.isSafeInteger(na - nb) ? na - nb : undefined;
+      if (raw.op === "mul") return Number.isSafeInteger(na * nb) ? na * nb : undefined;
+    }
+    return undefined;
+  };
+
+  /** The branch condition's certainly-decided verdict under the composed
+   * regions: both sides exact and the comparison constant — the dead-arm
+   * law the join chase skips an edge by. Anything else is undecided (the
+   * edge stays live, the conservative direction). */
+  const branchVerdictUnderRegions = (cond: OirValue): boolean | undefined => {
+    const def = cond.kind === "instr" ? cond.instr : undefined;
+    if (def === undefined || def.raw.k !== "binop") return undefined;
+    const cmp = def.raw;
+    if (cmp.wasm !== "i32" && cmp.wasm !== "i64") return undefined;
+    const l = def.operands[0];
+    const r = def.operands[1];
+    if (l === undefined || r === undefined) return undefined;
+    const nl = exactNumericOf(l, 0);
+    const nr = exactNumericOf(r, 0);
+    if (nl === undefined || nr === undefined) return undefined;
+    switch (cmp.op) {
+      case "eq":
+        return nl === nr;
+      case "lt":
+        return nl < nr;
+      case "le":
+        return nl <= nr;
+      case "gt":
+        return nl > nr;
+      case "ge":
+        return nl >= nr;
+      default:
+        return undefined;
+    }
+  };
+
+  /** Whether `pred` is provably dead under the composed regions: the
+   * idom chain, edge-exact — a branch whose certainly-impossible side the
+   * chain descends proves the block unreachable. Unreachable blocks the
+   * substrate already marked answer dead directly. */
+  const blockDeadUnderRegions = (pred: OirBlock): boolean => {
+    if (!pred.reachable) return true;
+    let cur: OirBlock | undefined = pred;
+    let guard = 0;
+    while (cur !== undefined && cur !== oir.entry && guard++ < 4096) {
+      const parent = oir.idom.get(cur.id);
+      if (parent === undefined || parent === cur) break;
+      const term = parent.term;
+      if (term !== null && term.k === "branch" && term.shape !== "switch") {
+        const onTrue = term.t.succ === cur;
+        const onFalse = term.f.succ === cur;
+        if (onTrue !== onFalse) {
+          const verdict = branchVerdictUnderRegions(term.cond);
+          if (verdict !== undefined) {
+            if (onTrue && !verdict) return true;
+            if (onFalse && verdict) return true;
+          }
+        }
+      }
+      cur = parent;
+    }
+    return false;
+  };
+
+  const termEquals = (a: WindowTerm, b: WindowTerm): boolean =>
+    a.scale === b.scale && a.stride === b.stride && a.off === b.off && a.base === b.base;
+
+  /** The carried block argument's term through its join: each incoming
+   * edge's argument parses to the same term, with the edges the composed
+   * regions prove dead (`trans == 1` under a region that excludes 1)
+   * skipped. All live edges must agree; one disagreement or one
+   * unparseable live edge refuses (the join keeps today's base
+   * candidate). */
+  const joinTermOf = (v: OirValue, depth: number, loop: OirLoop, indParam: OirValue): WindowTerm | undefined => {
+    if (depth > 8) return undefined;
+    if (v.kind !== "param") return undefined;
+    const idx = v.block.params.indexOf(v);
+    if (idx < 0 || v.block.edgesIn.length === 0) return undefined;
+    let term: WindowTerm | undefined;
+    for (const edge of v.block.edgesIn) {
+      const arg = edge.args?.[idx];
+      if (arg === undefined) return undefined;
+      if (blockDeadUnderRegions(edge.pred)) continue;
+      const t = parseWindowTerm(arg, depth + 1, loop, indParam);
+      if (t === undefined) return undefined;
+      if (term === undefined) term = t;
+      else if (!termEquals(term, t)) return undefined;
+    }
+    return term;
+  };
+
   const parseWindowTerm = (v: OirValue, depth: number, loop: OirLoop, indParam: OirValue): WindowTerm | undefined => {
     if (depth > 8) return undefined;
     if (v.kind === "instr") {
       const def = v.instr;
-      if (def === undefined) return undefined;
+      if (def === undefined) {
+        // A function parameter's own value: the composed entry region
+        // pins its exact number where the call graph proves one (the
+        // stride's fact); anything else is the base candidate the
+        // invariance check judges (today's shape).
+        const rc = exactRegionConstOf(v);
+        if (rc !== undefined) return { base: undefined, scale: 0, stride: 0, off: rc };
+        return baseCandidateOf(v);
+      }
       const raw = def.raw;
       if (raw.k === "const" && (raw.wasm === "i32" || raw.wasm === "i64")) {
         const n = Number(raw.value);
@@ -944,8 +1103,9 @@ function analyzeAndRewrite(
           case "mul": {
             // Scaling the whole composition by an exact constant (the
             // packed walk's `(aRow + p) * 2`): scale, stride and offset
-            // multiply together. A parameter-borne factor refuses (the
-            // named decline above).
+            // multiply together. A parameter-borne factor refuses unless
+            // the composed regions pin its exact number (the named
+            // decline's composed cure above).
             const ta = parseWindowTerm(a, depth + 1, loop, indParam) ?? baseCandidateOf(a);
             const tb = parseWindowTerm(b, depth + 1, loop, indParam) ?? baseCandidateOf(b);
             if (ta === undefined || tb === undefined) return undefined;
@@ -969,6 +1129,13 @@ function analyzeAndRewrite(
     if (v.kind === "param") {
       // The loop's own bare induction: the counter (coefficient 1).
       if (v === indParam) return { base: undefined, scale: 1, stride: 1, off: 0 };
+      // The join chase: an if-join whose live edges agree names its term
+      // directly (the gemm strides' `if trans == 1 { 1 } else { ld }`
+      // spellings resolve through the composed regions' dead-branch law);
+      // the chase's own refusals and the term's base flow through the
+      // same checks and invariance judgments as before.
+      const joined = joinTermOf(v, depth, loop, indParam);
+      if (joined !== undefined) return joined;
       // Any other carried value: the base candidate — but only when the
       // carrier's home is OUTSIDE this loop's iteration (a function
       // parameter, or a header argument of an enclosing loop). A carrier

@@ -877,35 +877,51 @@ fn main() -> i32 {
     // fallback ranges a parameter slot only.
   });
 
-  it("the planted-wrong-region lie is visible at the query and leaks no byte (no consumer yet)", async () => {
-    const src = `fn leaf(a: Array[i32], k: i32, lda: i32) -> i32 {
-  let mut s = 0;
-  let mut p = 0;
-  while p < k {
-    s += a.get(p * lda);
-    p += 1;
+  it("the planted-wrong-region lie is visible at the query and moves the consumer's bytes", async () => {
+    // The composed walk: the true region [8, 8] prices the spelled chain
+    // with stride 8; the lie plants [1, 1] — the elision fires under both
+    // (the consumer exists, the slice-2 wiring), and the spelled chain's
+    // own constants differ, so the compiled module's bytes differ. The
+    // query's law (the hook present = replace) rides the same seam.
+    const src = `fn walk(mut out: Slice[byte], b: Slice[byte], n: i32, k: i32, ldb: i32, trans: i32) {
+  let mut j = 0;
+  while j < n {
+    let bCol = j;
+    let stride = if trans == 1 { 1 } else { ldb };
+    let mut acc = 0;
+    let mut p = 0;
+    while p < k {
+      acc = acc + b.loadI8(bCol + p * stride);
+      p += 1;
+    }
+    out.storeI8(j, acc as i8);
+    j += 1;
   }
-  return s;
 }
 fn main() -> i32 {
-  let a: Array[i32] = Array.new(64, 3);
-  print(leaf(a, 8, 2));
+  let b: Array[byte] = Array.new(64, 5);
+  let mut out: Array[byte] = Array.new(8, 0);
+  let bw = b[0..64];
+  let ow = out[0..8];
+  walk(ow, bw, 8, 8, 8, 0);
+  print(ow[0]);
   0
 }`;
     const clean = compile(src, { opt: "speed" });
     assert.equal(clean.ok, true);
-    // The query's truth rides the lowered call graph (the none-level face:
-    // the speed pipeline's inliner may fold the small callee, and then the
-    // region has no sites left to compose from — the fact's law is the
-    // same either way; its consumer, the bounds pass, reads it
-    // mid-pipeline). The byte law rides the full speed pipeline, where no
-    // pass reads the region yet.
+    // The query's truth rides the lowered call graph (the none-level
+    // face; the speed pipeline's inliner may fold the small callee — the
+    // fact's law is the same either way; its consumer, the bounds pass,
+    // reads it mid-pipeline).
     const regionAt = (level: "none" | "speed"): [number, number] | undefined => {
       const m = compile(src, { opt: level }).ir!;
-      const leaf = m.funcs.find((f) => f.name === "leaf")!;
-      return regionPair(oirFacts(m).paramValueRegionOf(leaf, 2));
+      const walk = m.funcs.find((f) => f.name === "walk")!;
+      const iv = oirFacts(m).paramValueRegionOf(walk, 4);
+      return iv !== undefined && iv.lo.atoms.size === 0 && iv.hi.atoms.size === 0 && iv.lo.const === iv.hi.const
+        ? [iv.lo.const, iv.hi.const]
+        : undefined;
     };
-    assert.deepEqual(regionAt("none"), [2, 2], "the true region");
+    assert.deepEqual(regionAt("none"), [8, 8], "the true region");
     const LIE = (): FactsInterval => ({ lo: { atoms: new Map(), const: 1 }, hi: { atoms: new Map(), const: 1 } });
     await withCorruption(() => {
       __factsCorruption.paramValueRegion = LIE;
@@ -913,8 +929,11 @@ fn main() -> i32 {
       assert.deepEqual(regionAt("none"), [1, 1], "the lie is planted at the query");
       const lied = compile(src, { opt: "speed" });
       assert.equal(lied.ok, true);
-      assert.equal(lied.wasm!.length, clean.wasm!.length, "no pass reads the region yet: no byte changes");
+      assert.ok(
+        !Buffer.from(lied.wasm!).equals(Buffer.from(clean.wasm!)),
+        "the bounds pass reads the region: the lie's chain spells different constants",
+      );
     });
-    assert.deepEqual(regionAt("none"), [2, 2], "the hook's cleanup restores the true answer");
+    assert.deepEqual(regionAt("none"), [8, 8], "the hook's cleanup restores the true answer");
   });
 });
