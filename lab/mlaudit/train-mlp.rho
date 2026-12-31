@@ -1,0 +1,236 @@
+// title: mlaudit probe — an ndarray f32 MLP trained by hand-rolled Adam
+//
+// The training-loop probe: a 2 -> 16 -> 3 MLP over three deterministic
+// point clouds, the full backward pass spelled with the ndarray surface
+// alone (matmul over transposed views, broadcasting adds, the elementwise
+// families, the axis reductions), and Adam hand-rolled per parameter
+// tensor. Every call's documented-success fallback is the 1 x 1 bad()
+// matrix — a shape drift would surface as a wrong answer, and main's
+// first checks would fail. Exits non-zero on the first wrong answer.
+
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/fmt";
+import "std/math";
+
+fn spec() -> fmt.Spec {
+  return fmt.Spec { prec: 4, ..fmt.spec() };
+}
+
+fn die(msg: string) -> i32 {
+  println("FAIL ${msg}");
+  return 1;
+}
+
+// The documented-success fallback for the helpers: positive dimensions
+// and agreed shapes cannot refuse here.
+fn bad() -> array.NdArray[f32] {
+  array.zeros[f32]([1, 1]).unwrapOr(array.scalar[f32](0.0))
+}
+
+fn badMask() -> array.NdArray[bool] {
+  match array.zeros[bool]([1]) {
+    Ok(v) => v,
+    Err(_) => badMask(),
+  }
+}
+
+fn badI32() -> array.NdArray[i32] {
+  match array.zeros[i32]([1]) {
+    Ok(v) => v,
+    Err(_) => badI32(),
+  }
+}
+
+// ------------------------------------------------------------ the dataset --
+
+// Three arcs at 120 degrees, twelve points each, deterministic. Class k's
+// points sit on a tight angular spread around k * 120deg at radius 2.
+fn buildData() -> (array.NdArray[f32], array.NdArray[i32]) {
+  let n = 36;
+  let mut xs: Array[f32] = Array.new(n * 2, 0.0);
+  let mut ys: Array[i32] = Array.new(n, 0);
+  for c in 0..3 {
+    for i in 0..12 {
+      let k = c * 12 + i;
+      let t = i as f32 / 11.0;
+      let ang = 2.0943951 * c as f32 + 0.5 * (t - 0.5);
+      xs[k * 2] = 2.0 * math.cos(ang as f64) as f32 + 0.15 * (t - 0.5);
+      xs[k * 2 + 1] = 2.0 * math.sin(ang as f64) as f32 + 0.15 * (t - 0.5);
+      ys[k] = c;
+    }
+  }
+  let x = array.fromElements[f32](xs, [n, 2]).unwrapOr(bad());
+  let y = array.fromElements[i32](ys, [n]).unwrapOr(badI32());
+  return (x, y);
+}
+
+// The deterministic init: small sinusoids, reproducible everywhere.
+fn initMat(rows: i32, cols: i32, phase: f32) -> array.NdArray[f32] {
+  let mut cells: Array[f32] = Array.new(rows * cols, 0.0);
+  for i in 0..rows {
+    for j in 0..cols {
+      let s = math.sin(1.7 * i as f64 + 2.3 * j as f64 + phase as f64) as f32;
+      cells[i * cols + j] = 0.4 * s;
+    }
+  }
+  return array.fromElements[f32](cells, [rows, cols]).unwrapOr(bad());
+}
+
+fn ones(shape: Array[i32]) -> array.NdArray[f32] {
+  return numeric.ones[f32](shape).unwrapOr(bad());
+}
+
+fn zeros(shape: Array[i32]) -> array.NdArray[f32] {
+  return array.zeros[f32](shape).unwrapOr(bad());
+}
+
+// The one-hot of the labels: the surface's own oneHot, the labels row
+// painted straight to the classes axis.
+fn oneHot(y: array.NdArray[i32], n: i32, classes: i32) -> array.NdArray[f32] {
+  return numeric.oneHot[f32](y, classes).unwrapOr(bad());
+}
+
+// ------------------------------------------------------------ the Adam step --
+
+// Adam over one parameter tensor, element ops only. m/v are the moments,
+// step the 1-based counter; the bias corrections ride the closed forms.
+fn adamStep(
+  w: array.NdArray[f32],
+  g: array.NdArray[f32],
+  m: array.NdArray[f32],
+  v: array.NdArray[f32],
+  step: i32,
+  lr: f32,
+) -> (array.NdArray[f32], array.NdArray[f32], array.NdArray[f32]) {
+  let g2 = numeric.mul(g, g).unwrapOr(bad());
+  let mut m1 = numeric.addScalar(numeric.mulScalar(m, 0.9).unwrapOr(bad()), 0.1).unwrapOr(bad());
+  let _ = numeric.addInto(m1, m1, g).unwrapOr(());
+  let mut v1 = numeric.addScalar(numeric.mulScalar(v, 0.999).unwrapOr(bad()), 0.001).unwrapOr(
+    bad(),
+  );
+  let _ = numeric.addInto(v1, v1, g2).unwrapOr(());
+  let bc1: f32 = (1.0 - math.pow(0.9, step as f64)) as f32;
+  let bc2: f32 = (1.0 - math.pow(0.999, step as f64)) as f32;
+  let mh = numeric.divScalar(m1, bc1).unwrapOr(bad());
+  let vh = numeric.addScalar(numeric.sqrt(numeric.divScalar(v1, bc2).unwrapOr(bad())).unwrapOr(bad()), 0.00000001).unwrapOr(
+    bad(),
+  );
+  let dirv = numeric.mulScalar(numeric.div(mh, vh).unwrapOr(bad()), lr).unwrapOr(bad());
+  let w1 = numeric.sub(w, dirv).unwrapOr(bad());
+  return (w1, m1, v1);
+}
+
+// ---------------------------------------------------------------- the loop --
+
+fn main() -> i32 {
+  let built = buildData();
+  let x = built.0;
+  let y = built.1;
+  let n = 36;
+  let classes = 3;
+  let yh = oneHot(y, n, classes);
+
+  let mut w1 = initMat(2, 16, 0.1);
+  let mut b1 = zeros([1, 16]);
+  let mut w2 = initMat(16, 3, 1.7);
+  let mut b2 = zeros([1, 3]);
+  let mut m1 = zeros([2, 16]);
+  let mut v1 = zeros([2, 16]);
+  let mut mb1 = zeros([1, 16]);
+  let mut vb1 = zeros([1, 16]);
+  let mut m2 = zeros([16, 3]);
+  let mut v2 = zeros([16, 3]);
+  let mut mb2 = zeros([1, 3]);
+  let mut vb2 = zeros([1, 3]);
+
+  let lr: f32 = 0.02;
+  let epochs = 400;
+  let mut firstLoss = 0.0;
+  let mut lastLoss = 0.0;
+  let mut correct = 0;
+
+  let yCells = array.toArray(y).unwrapOr(Array.new(n, 0));
+
+  for epoch in 0..epochs {
+    // Forward: h = tanh(x@w1 + b1); logits = h@w2 + b2; softmax over axis 1.
+    let z1 = numeric.add(numeric.matmul(x, w1).unwrapOr(bad()), b1).unwrapOr(bad());
+    let h = numeric.tanh(z1).unwrapOr(bad());
+    let logits = numeric.add(numeric.matmul(h, w2).unwrapOr(bad()), b2).unwrapOr(bad());
+    // The softmax: the surface's own stable walk (the max-shift, the
+    // exponential sum and the divide in one pass).
+    let p = numeric.softmax(logits, 1).unwrapOr(bad());
+    // Loss: -(1/n) * sum ln(p[k, label]); the label's cell is p's flat
+    // index k*3 + y[k].
+    let pCells = array.toArray(p).unwrapOr(Array.new(n * classes, 0.0));
+    let mut loss = 0.0;
+    for k in 0..n {
+      let pk = pCells[k * classes + yCells[k]];
+      loss -= math.ln(math.max(pk as f64, 1.0e-12));
+    }
+    loss = loss / n as f64;
+    if epoch == 0 {
+      firstLoss = loss;
+    }
+    lastLoss = loss;
+
+    // Backward: dz = (p - onehot)/n.
+    let pn = numeric.divScalar(numeric.sub(p, yh).unwrapOr(bad()), n as f32).unwrapOr(bad());
+    // dh = dz @ w2^T  o  (1 - h*h)
+    let w2t = array.transpose(w2);
+    let hsq = numeric.mul(h, h).unwrapOr(bad());
+    let gate = numeric.sub(ones([n, 16]), hsq).unwrapOr(bad());
+    let dh = numeric.mul(numeric.matmul(pn, w2t).unwrapOr(bad()), gate).unwrapOr(bad());
+    // dw2 = h^T @ dz; db2 = sum(dz, axis 0); dw1 = x^T @ dh; db1 = sum(dh, 0)
+    let ht = array.transpose(h);
+    let dw2 = numeric.matmul(ht, pn).unwrapOr(bad());
+    let db2 = numeric.sumAxis(pn, 0, true).unwrapOr(bad());
+    let xt = array.transpose(x);
+    let dw1 = numeric.matmul(xt, dh).unwrapOr(bad());
+    let db1 = numeric.sumAxis(dh, 0, true).unwrapOr(bad());
+
+    // Adam on all four tensors.
+    let a2 = adamStep(w2, dw2, m2, v2, epoch + 1, lr);
+    w2 = a2.0;
+    m2 = a2.1;
+    v2 = a2.2;
+    let ab2 = adamStep(b2, db2, mb2, vb2, epoch + 1, lr);
+    b2 = ab2.0;
+    mb2 = ab2.1;
+    vb2 = ab2.2;
+    let a1 = adamStep(w1, dw1, m1, v1, epoch + 1, lr);
+    w1 = a1.0;
+    m1 = a1.1;
+    v1 = a1.2;
+    let ab1 = adamStep(b1, db1, mb1, vb1, epoch + 1, lr);
+    b1 = ab1.0;
+    mb1 = ab1.1;
+    vb1 = ab1.2;
+
+    if epoch == epochs - 1 {
+      let pred = numeric.argmaxAxis(logits, 1, false).unwrapOr(bad());
+      let pCells2 = array.toArray(pred).unwrapOr(Array.new(n, 0.0));
+      for k in 0..n {
+        if pCells2[k] == yCells[k] as f32 {
+          correct += 1;
+        }
+      }
+    }
+  }
+
+  println(
+    "loss ${fmt.f64(firstLoss, spec())} -> ${fmt.f64(lastLoss, spec())}, correct ${correct}/${n}",
+  );
+  if !(lastLoss < firstLoss) {
+    return die("loss did not decrease");
+  }
+  if !(lastLoss < 0.2) {
+    return die("loss did not converge");
+  }
+  if correct != n {
+    return die("accuracy not 36/36");
+  }
+  println("train-mlp OK");
+  return 0;
+}
