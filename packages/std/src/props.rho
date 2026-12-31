@@ -181,7 +181,7 @@ pub fn genString() -> Gen[string] {
     (st, out)
   }, shrink: fn(v: string) -> Array[string] {
     let mut out: Array[string] = Array.new();
-    let n = v.chars().len();
+    let n = v.charsCount();
     if n > 1 {
       out.push("a");
     }

@@ -551,7 +551,7 @@ fn bad(msg: string, pos: i32) -> Result[(i64, i32), TimeErr] {
 /// Strict RFC 3339 parse. The result is the absolute instant (the offset,
 /// if any, already subtracted) plus the millisecond fraction 0..999.
 pub fn parseRfc3339(s: string) -> Result[(i64, i32), TimeErr] {
-  let n = s.chars().len();
+  let n = s.charsCount();
   if numAt(s, 0, 4) < 0 {
     return bad("bad year", 0);
   }
