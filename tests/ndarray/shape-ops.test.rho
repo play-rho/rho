@@ -430,6 +430,12 @@ fn main() -> i32 {
     Err(storage.NdError.BadAxis(ba)) => s.eq("roll bad axis", 9, ba),
     _ => s.isTrue("roll bad axis: wrong variant", false),
   }
+  // Rank 0 has no axes: the refusal comes before the caller's spelling
+  // is even read, so the payload names axis 0 whatever was passed.
+  match array.roll[f64](array.scalar[f64](2.5), 1, 9) {
+    Err(storage.NdError.BadAxis(ba)) => s.eq("roll over rank 0 names axis 0", 0, ba),
+    _ => s.isTrue("roll over rank 0: wrong variant", false),
+  }
   // The copy law: rolling leaves the source whole.
   s23[0, 0] = 500.0;
   let mut rolled = match array.roll[f64](s23, 1, 0) {

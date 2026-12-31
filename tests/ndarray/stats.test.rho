@@ -6,8 +6,9 @@
 // and `maxAxis` the window's extremes (NaN propagates), `anyAxis`,
 // `allAxis` and `countAxis` read the windows as numbers (nonzero is
 // true), the negative axis counts from the far end, `keepdims` holds the
-// axis at length 1, an axis of length zero answers `EmptyAxis` and an
-// axis outside the rank answers `BadAxis` carrying the caller's axis.
+// axis at length 1, an axis of length zero answers `EmptyAxis`, an
+// axis outside the rank answers `BadAxis` carrying the caller's axis,
+// and rank 0 — no axes at all — refuses every spelling.
 // The whole-array sample spread divides by n − 1 and refuses a
 // one-element array (`varSample`, `stdSample`); `cumprod` walks the
 // running products left to right in the accumulator's width, keeping the
@@ -193,6 +194,12 @@ fn main() -> i32 {
   match numeric.minAxis(a, -3, false) {
     Err(storage.NdError.BadAxis(bad)) => s.eq("minAxis bad negative axis payload", -3, bad),
     _ => s.isTrue("minAxis bad axis: wrong variant", false),
+  }
+  // Rank 0 has no axes at all: the reduction family refuses the only
+  // spelling there is, still carrying the caller's axis.
+  match numeric.sumAxis(array.scalar[f64](2.5), 0, false) {
+    Err(storage.NdError.BadAxis(bad)) => s.eq("sumAxis over rank 0 names axis 0", 0, bad),
+    _ => s.isTrue("sumAxis over rank 0: wrong variant", false),
   }
 
   // ---------------------------------------------- varSample stdSample --

@@ -34,7 +34,11 @@
  *   comment-only, tab-indented, multi-statement lines, trailing whitespace;
  * - comments at odd offsets through the plugin entry: at EOF without a
  *   trailing newline, before the first import, at column 0 inside a block,
- *   stacked, between items — parity, fixpoint, survival every time;
+ *   stacked, between items, inside a match arm's block and between two
+ *   arms — parity, fixpoint, survival every time; a comment with no slot
+ *   in any unit (an arm's value position, between the generics, between
+ *   the parameters, in a type position) rides back byte for byte under
+ *   the unplacedComments law;
  * - the extern host surfaces: the extern class's member kinds (the
  *   constructor, a static, the methods, the accessor pair) and the bare
  *   extern type; a comment between the members places like any member
@@ -308,6 +312,10 @@ describe("comments at odd offsets through the plugin entry", () => {
     "in a block comment after the closing brace": "fn main() -> i32 {\n  0\n}\n/* last */",
     "between two items": "fn a() -> i32 {\n  1\n}\n// between\nfn b() -> i32 {\n  2\n}\n",
     "in a doc comment on a function": "/// docs on f\nfn f() -> i32 {\n  1\n}\n",
+    "inside a match arm's block":
+      "fn main() -> i32 {\n  let x = match 0 {\n    0 => {\n      // c\n      1\n    },\n    _ => 2,\n  };\n  x\n}\n",
+    "between two match arms":
+      "fn main() -> i32 {\n  let x = match 0 {\n    0 => 1,\n    // c\n    _ => 2,\n  };\n  x\n}\n",
   };
   for (const [name, source] of Object.entries(shapes)) {
     it(`keeps a comment ${name} — parity, fixpoint, survival`, async () => {
@@ -321,6 +329,30 @@ describe("comments at odd offsets through the plugin entry", () => {
       assert.equal(await format(once), once, "fmt∘fmt is fmt");
     });
   }
+
+  it("a comment with no slot in any unit rides back byte for byte — the unplacedComments law", async () => {
+    // The characterized refusals: the interiors no placement walk offers
+    // a line to — an arm's value position, the space between two generic
+    // arguments, the space between two parameters, and a type position —
+    // parse clean, place nowhere, and come back exactly as they arrived
+    // through both faces (the same verdict every declaration header's
+    // interior comment gets).
+    const interiors = {
+      "in an arm's value position":
+        "fn main() -> i32 {\n  let x = match 0 {\n    0 => /* c */ 1,\n    _ => 2,\n  };\n  x\n}\n",
+      "between the generics":
+        "fn main() -> i32 {\n  let m: Map[i32, /* c */ string] = Map.new();\n  m\n}\n",
+      "between the parameters": "fn f(a: i32, /* c */ b: i32) -> i32 {\n  a + b\n}\n",
+      "in a type position": "fn main() -> i32 {\n  let x: /* c */ i32 = 1;\n  x\n}\n",
+    };
+    for (const [name, source] of Object.entries(interiors)) {
+      const result = formatResult(source);
+      assert.equal(result.diagnostics.length, 0, `${name}: the program parses`);
+      assert.ok(result.unplacedComments > 0, `${name}: the formatter cannot place the comment`);
+      assert.equal(result.text, source, `${name}: the formatter answers the source untouched`);
+      assert.equal(await format(source), source, `${name}: the plugin answers the same bytes`);
+    }
+  });
 });
 
 describe("the extern host surfaces through the plugin", () => {
