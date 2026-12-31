@@ -1,8 +1,8 @@
 /// bench — a tiny benchmarking harness on the host clock: run a closure in
 /// batches, time each batch with std/clock's monotonic reading, and answer
 /// the batch statistics (min, lower median, total) plus the ns-per-op forms.
-/// Written in rho on top of std/clock and std/sort; no host machinery beyond
-/// the clock std/clock already declares.
+/// Written in rho on top of std/clock, std/iter and std/sort; no host
+/// machinery beyond the clock std/clock already declares.
 ///
 /// THE SHAPE. `bench(name, iters, body)` runs `body()` `iters` times per
 /// batch, for a fixed five batches; `benchBatches` spells the batch count.
@@ -66,6 +66,7 @@
 /// ```
 
 import "clock";
+import "iter";
 import "sort";
 
 /// One finished benchmark: the counts as requested, and the batch spans the
@@ -118,10 +119,7 @@ pub fn benchBatches(name: string, batches: i32, iters: i32, body: () -> unit) ->
     times.push(t0.betweenMs(t1));
   }
   let ordered = times.sortBy(fn(a, b) => a < b);
-  let mut total = 0.0;
-  for t in ordered {
-    total += t;
-  }
+  let total = iter.sum(ordered);
   BenchResult {
     name,
     batches: batchCount,

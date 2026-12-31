@@ -243,8 +243,14 @@ pub fn sleep(ms: i64) -> Result[unit, io.IoError] {
   raw.store8(raw.bytesPtr(s) + 8, 1);
   raw.store32(raw.bytesPtr(s) + 16, 1);
   // The span in nanoseconds: negative and zero wait nothing; past the
-  // nanosecond range (about 9.2e12 ms) the span saturates — the host's
-  // longest wait — before the multiply could wrap.
+  // nanosecond range the span saturates — the host's longest wait —
+  // before the multiply could wrap. The threshold below is
+  // floor(i64::MAX / 1e9), three orders of magnitude tighter than the
+  // multiply's own boundary floor(i64::MAX / 1e6) = 9223372036854 that
+  // the "9.2e12 ms" phrasing describes — the recorded face, kept: the
+  // `checked.SaturatingMul` spelling answers the exact product in the
+  // band between the two boundaries and so widens the clamp (the
+  // dogfood4 probe read 9223372037000000 where this ladder stores MAX).
   let ns = if ms <= 0 {
     0i64
   } else if ms > 9223372036i64 {
