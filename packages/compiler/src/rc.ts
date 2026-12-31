@@ -19,7 +19,7 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
-import { EnumDef, EnumType, StructType, fieldAtOffset, inlineEnumGuardSlots, isGuardedInlineEnum, typeName } from "./types.js";
+import { EnumDef, EnumType, StructType, fieldAtOffset, groupTypeMembers, inlineEnumGuardSlots, isGuardedInlineEnum, typeName } from "./types.js";
 import { Span } from "./span.js";
 import { walkInstrs } from "./irwalk.js";
 
@@ -1083,6 +1083,14 @@ class RcInserter {
   /** Whether frame pops record (the body walk only — see popFrameRecording). */
   private recordingFrames = true;
 
+  /**
+   * The slots whose words are untracked bit copies of an ENV/CELL span (the
+   * `envBits` loadField stamp): a guarded group read out of one bumps its
+   * own count instead of consuming the owner's reference. Group temps are
+   * per-function declarations, so the indices are unique for the walk.
+   */
+  private readonly envBitSlots = new Set<number>();
+
   /** Insert drops for all initialized slots whose home is the current frame. */
   private collectFrameEndDrops(state: Map<number, SlotState>): IrInstr[] {
     const frame = this.frames[this.frames.length - 1]!;
@@ -1925,6 +1933,16 @@ class RcInserter {
 
         case "loadField":
         case "loadPayload": {
+          if (instr.k === "loadField" && instr.envBits === true) {
+            // The env/cell read-back mark: this destination's words are bit
+            // copies whose owning count lives in the env span or the cell —
+            // a guarded group read out of it must bump its own count (the
+            // groupGet case below) instead of consuming the owner's
+            // reference. The mark rides the RC pass only; the emitter is
+            // untouched (the load spells the same member-wise copy either
+            // way).
+            this.envBitSlots.add(instr.dst);
+          }
           if (instr.borrowed === true) {
             // A mut call's receiver step: the destination holds a non-owning
             // copy of the field's pointer — the reference belongs to the
@@ -2114,6 +2132,30 @@ class RcInserter {
           }
           this.initSlot(instr.dst, out, state, "owned");
           out.push(instr);
+          // The EMBEDDED copy bump, capture-span face: a groupGet whose
+          // SOURCE was stamped `envBits` (a group read back out of a
+          // closure env's capture span or a mut-capture cell — the words
+          // are bit copies whose owning count lives in the env/cell, and
+          // the env/cell's disposal walk releases it) lands a GUARDED group
+          // destination. The copy takes its own count under its own tag;
+          // without it the copy's release would consume the env's reference
+          // out from under the span that owns it — the captured struct's
+          // first enum read dropped the captured object while the env still
+          // carried its handle. Reads whose source bits have a FRAME owner
+          // (a plain local's member slots, a heap struct's field read
+          // chain) keep the existing law untouched — their accounting is a
+          // separate face, not this one. The bump rides the copy's LAST
+          // member instruction: the member-wise fill spells one groupGet
+          // per word (dstMember 0, 1, ...), and the tag word is valid only
+          // once its own fill has run — bumping earlier would guard-test a
+          // half-filled slot (the first fill lands the tag, the second the
+          // handle word).
+          if (instr.k === "groupGet" && this.envBitSlots.has(instr.src) && this.isGuardedGroupSlot(instr.dst)) {
+            const members = groupTypeMembers(this.fn.locals[instr.dst]!.type);
+            if (instr.dstMember === undefined || (members !== undefined && instr.dstMember === members.length - 1)) {
+              out.push({ k: "dupGuarded", reg: instr.dst });
+            }
+          }
           break;
         }
 

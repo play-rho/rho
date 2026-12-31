@@ -2040,9 +2040,14 @@ return class extends Base {
     // A value struct RIDES an enum payload slot since the slot model went
     // group-aware: a qualifying enum flattens the struct's members beside
     // the tag, a boxed one embeds them in the slot's span (the old
-    // single-word-slot refusal is gone). The other carriers keep their
-    // refusals below.
+    // single-word-slot refusal is gone). The CLOSURE CAPTURE span packs the
+    // group's member words the same way (the group-capture layout — the env
+    // object's capture span, the body's reads copying back out member-wise),
+    // so a value struct rides it too: the env's disposal releases every
+    // embedded guarded handle word depth-first (the closure drop arm's
+    // walk). The other carriers keep their refusals below.
     if (carrier === "enum payload") return true;
+    if (carrier === "closure capture") return true;
     // The flat-boundary lift: under `[abi] canonical = "flat"` the inline
     // group crosses the export and extern boundaries on the flat wire — the
     // group's whole representation IS the flat expansion — when the
@@ -2064,16 +2069,12 @@ return class extends Base {
     const forArray = isFixArray(t);
     const flatCure =
       "or build with '[abi] canonical = \"flat\"' so the signature crosses as its flat member expansion (scalar members, sixteen words or fewer)";
-    const messages: Record<ValueStructCarrier, string> = {
-      "closure capture":
-        `cannot capture a '${name}' value in a closure: ${inline} that never lives on the heap, so the closure object has nowhere to store it — pass the value as a closure parameter instead`,
+    const messages: Record<Exclude<ValueStructCarrier, "enum payload" | "closure capture">, string> = {
       "dyn box":
         `cannot box '${name}' into a trait object: ${inline} and a dyn box stores one reference — box a plain struct instead`,
       "collection element": forArray
         ? `collections cannot hold '${name}': ${inline} and collection slots are reference-sized words — store the array's 'toArray()' copy instead, or a plain struct`
         : `collections cannot hold '${name}': ${inline} and collection slots are reference-sized words — use a plain struct, or store the fields separately`,
-      "enum payload":
-        `enum variants cannot carry '${name}': ${inline} and payload slots live inside a heap object's tagged layout — give the variant a plain-struct payload instead`,
       weak: `Weak[${name}] is refused: a weak reference points at a heap object and ${inline} — there is nothing to point at; Weak[T] takes heap-typed T`,
       "export boundary":
         `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct, ${flatCure}`,
@@ -2171,6 +2172,17 @@ return class extends Base {
       // word under the captured group's own tag. Lawful on both layouts.
       return true;
     }
+    if (carrier === "closure capture") {
+      // The closure capture span: the env object packs the group's member
+      // words (the group-capture layout), the body's reads copy back out
+      // member-wise with the embedded copy bump, and the env's disposal
+      // releases every guarded handle word under its own group tag,
+      // depth-first (the closure drop arm's walk — the value-struct capture
+      // span's own law). Lawful for plain and guarded inline enums alike;
+      // the old reference-sized-slot refusal predates the group-capture
+      // layout and never fired through any call site.
+      return true;
+    }
     // A GUARDED inline enum (a payload slot with heap-handle variants) rides
     // the guarded RC laws only where the tag guard exists: plain bindings,
     // `Array[E]` elements, heap-struct fields, enum payload slots, closure
@@ -2181,8 +2193,7 @@ return class extends Base {
     // here, each message naming the boxing workaround.
     if (isGuardedInlineEnum(t)) {
       const name = typeName(t);
-      const what: Record<Exclude<ValueStructCarrier, "enum payload" | "dyn box">, string> = {
-        "closure capture": `cannot capture a '${name}' value in a closure: its payload slots carry heap handles, and the closure environment stores reference-sized slots — hold it in a plain struct and capture that`,
+      const what: Record<Exclude<ValueStructCarrier, "enum payload" | "dyn box" | "closure capture">, string> = {
         "collection element": `collections cannot hold '${name}' here: the value slot stores a boxed tuple whose disposal speaks no tag guard — map the raw heap value and wrap at the read, or hold the payload in a plain struct`,
         weak: `Weak[${name}] is refused: a weak reference points at a heap object and '${name}' rides inline — Weak[T] takes heap-typed T`,
         "export boundary": `exported functions cannot take or return '${name}' yet: the boundary wire spells no tag guard for its handle words — wrap the payload in a plain (heap) struct`,
@@ -2210,13 +2221,6 @@ return class extends Base {
     const flatCure =
       "or build with '[abi] canonical = \"flat\"' so the signature crosses as its flat member expansion (the variant tag plus the payload words)";
     switch (carrier) {
-      case "closure capture":
-        this.error(
-          `cannot capture a '${name}' value in a closure: ${inline}, and the closure environment stores reference-sized slots — pass the value as a closure parameter instead, or hold it in a plain struct and capture that`,
-          span,
-          "E0223",
-        );
-        return false;
       case "collection element":
         this.error(
           `collections cannot hold '${name}': ${inline} and collection slots are reference-sized words — store a plain struct that holds the value instead ('Map[i32, BoxedOpt]' over 'struct BoxedOpt { v: ${name} }'; an Array slot rides the inline element layout)`,
