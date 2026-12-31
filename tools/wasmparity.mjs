@@ -16,9 +16,13 @@
  * `examples/*.rho`, every `examples/projects/*` entry compiled through its
  * manifest (plus each project's own `src/*.test.rho` suites), the std
  * drivers under `std/tests/*.rho`, and the language pin programs under
- * `tests/` (`tests/examples`, `tests/language`, `tests/std-docs`, and
- * the ndarray suites — the linalg engine-parity checksum driver rides
- * the fast subset). Each
+ * `tests/` — since the corpuswiden wave not just `tests/examples`,
+ * `tests/language`, `tests/std-docs` and the ndarray suites but also the
+ * tensors, kernels and syntax suites and the core-builtins pin suite in
+ * its concat shape (the widening that carries the language surface the
+ * differential gate's corpus never had when the batch gate's speed-level
+ * tensors miscompile slipped past it; the tensors group seeds its
+ * committed fixtures into both engines' preopen roots). Each
  * program compiles ONCE through the real pipeline (the same compile shapes
  * `tools/examples.test.mjs` and `tools/claimcheck.mjs` use), then runs under
  * both engines.
@@ -74,7 +78,7 @@
 import { spawnSync } from "node:child_process";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { diskResolver as sharedDiskResolver } from "./import-resolver.mjs";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -123,13 +127,19 @@ export function importsFsTier(mod) {
  * can quote each engine's raw answer.
  */
 export { nodeLeg };
-async function nodeLeg(wasm) {
+async function nodeLeg(wasm, fsSeed = undefined) {
   const stdout = [];
   const stderr = [];
   let fsDir = null;
   if (importsFsTier(new WebAssembly.Module(wasm))) {
     fsDir = mkdtempSync(join(tmpdir(), "rho-wasmparity-fs-"));
     writeFileSync(join(fsDir, "input.txt"), EXAMPLE_FS_INPUT, "utf8");
+    // A corpus entry's fs seed: the committed fixtures a suite reads
+    // through its preopen root (`rho test tests/tensors` spells the same
+    // root), copied beside input.txt so the in-process leg sees exactly
+    // what the wasmtime leg sees. The program's own writes land in this
+    // temp root, never in the tree.
+    if (fsSeed !== undefined) cpSync(fsSeed, fsDir, { recursive: true });
   }
   try {
     const host = wasiByteImports(
@@ -191,20 +201,23 @@ async function nodeLeg(wasm) {
 
 /** `rho run --wasmtime`'s engine, mirrored: `wasmtime run` on the module bytes. Exported for the fast leg's boundary pins. */
 export { wasmtimeLeg };
-function wasmtimeLeg(wasm, bin) {
+function wasmtimeLeg(wasm, bin, fsSeed = undefined) {
   const dir = mkdtempSync(join(tmpdir(), "rho-wasmparity-"));
   const wasmPath = join(dir, "module.wasm");
   // An fs-tier module preopens a root of its own — the same law the CLI's
   // runWithWasmtime keeps (`--dir` on the root the paths resolve against) —
-  // seeded with the same input.txt the in-process leg writes. The root is
-  // a SECOND temp dir, the module file never inside it: the program's
-  // listDir and friends must see exactly the files both legs seed, never
-  // the module binary the wasmtime leg happens to carry.
+  // seeded with the same input.txt the in-process leg writes, plus a
+  // corpus entry's fs seed when one is named (a suite's committed fixtures,
+  // copied beside input.txt so both legs see exactly the same root). The
+  // root is a SECOND temp dir, the module file never inside it: the
+  // program's listDir and friends must see exactly the files both legs
+  // seed, never the module binary the wasmtime leg happens to carry.
   let spawnArgs = ["run"];
   let fsDir = null;
   if (importsFsTier(new WebAssembly.Module(wasm))) {
     fsDir = mkdtempSync(join(tmpdir(), "rho-wasmparity-fs-"));
     writeFileSync(join(fsDir, "input.txt"), EXAMPLE_FS_INPUT, "utf8");
+    if (fsSeed !== undefined) cpSync(fsSeed, fsDir, { recursive: true });
     spawnArgs = ["run", "--dir", fsDir];
   }
   try {
@@ -307,7 +320,7 @@ export async function parityEntry(entry, bin) {
   }
   // The determinism guard: the Node leg twice, bytes and status. A program
   // that disagrees with ITSELF has no parity verdict to give.
-  const n1 = await nodeLeg(wasm);
+  const n1 = await nodeLeg(wasm, entry.fsSeed);
   if (n1.ended === "no-main") {
     // A library unit: no `main` export, so there is no program to run under
     // either engine (in-process refuses, wasmtime's _start-less module is a
@@ -321,7 +334,7 @@ export async function parityEntry(entry, bin) {
       detail: "excluded — the unit defines no main; it is a library (compile parity only)",
     };
   }
-  const n2 = await nodeLeg(wasm);
+  const n2 = await nodeLeg(wasm, entry.fsSeed);
   const selfDiff =
     firstDiff(n1.stdout, n2.stdout) >= 0 ||
     firstDiff(n1.stderr, n2.stderr) >= 0 ||
@@ -335,7 +348,7 @@ export async function parityEntry(entry, bin) {
       node: n1,
     };
   }
-  const w = wasmtimeLeg(wasm, bin);
+  const w = wasmtimeLeg(wasm, bin, entry.fsSeed);
   if (w.spawnError !== null) {
     return {
       label: entry.label,
@@ -476,10 +489,14 @@ function builtinStdScope(dir) {
   return [{ dir, dependencies: repoDependencyTable() }];
 }
 
-/** A standalone program: one file, the CLI's single-file compile shape. */
-function standalone(label, file) {
+/** A standalone program: one file, the CLI's single-file compile shape.
+ * `fsSeed` optionally names a directory of committed files the run legs
+ * copy beside their seeded input.txt (the fixtures a suite reads through
+ * its preopen root — `rho test` spells the same root). */
+function standalone(label, file, fsSeed = undefined) {
   return {
     label,
+    ...(fsSeed !== undefined ? { fsSeed } : {}),
     compile() {
       const source = readFileSync(file, "utf8");
       const compiled = compileProject(source, {
@@ -571,7 +588,9 @@ function rhoFiles(root) {
 /**
  * The whole parity corpus, lazily compiled. Order is stable: examples, then
  * example projects (entries and their suites), then the std drivers, then
- * the tests/ programs.
+ * the tests/ programs — the four recursive groups the sweep has always
+ * carried, then the corpuswiden groups (tensors, kernels, syntax, each
+ * top-level only) and the core-builtins concat pin.
  */
 export function collectCorpus() {
   const programs = [];
@@ -624,6 +643,55 @@ export function collectCorpus() {
     for (const file of rhoFiles(dir)) {
       programs.push(standalone(relative(ROOT, file).split(sep).join("/"), file));
     }
+  }
+  // The corpuswiden groups: the tests/ tree's remaining suite shapes — the
+  // tensors, kernels and syntax suites, enumerated TOP-LEVEL only (the same
+  // law the differential gate's corpus spells for the same groups). The
+  // subdirectory sources the syntax group carries (tests/syntax/dirunit,
+  // tests/syntax/modules) are library modules their top-level programs
+  // import — they ride every sweep through those importers' compiles, never
+  // as standalone rows. The tensors group names its own directory as the
+  // run legs' fs seed: its committed fixtures ride the preopen root both
+  // engines see (`rho test tests/tensors` spells the same root), so the
+  // recorded face is the real computation, never a fixtures-absent skip.
+  for (const group of ["tensors", "kernels", "syntax"]) {
+    const dir = join(ROOT, "tests", group);
+    if (!existsSync(dir)) continue;
+    for (const name of readdirSync(dir).sort()) {
+      const file = join(dir, name);
+      if (!name.endsWith(".rho") || !statSync(file).isFile()) continue;
+      // golden.test.rho stays out, named: the golden-bytes verification
+      // suite TRAPS at the default (speed) compile on this tree — a
+      // deterministic raw out-of-bounds trap on BOTH engines' compiles of
+      // the same module, with no trap record written. That is the live
+      // speed-pass miscompile the batch gate's tensors leg found (the bug
+      // the goldsplice lane owns the cure for); this sweep compiles at the
+      // default level only, so the row's only face here is the miscompile's
+      // own — both engines failing identically would green-light it forever.
+      // The row joins beside that cure's landing, exactly as the
+      // differential gate's corpus names.
+      if (group === "tensors" && name === "golden.test.rho") continue;
+      programs.push(standalone(`tests/${group}/${name}`, file, group === "tensors" ? dir : undefined));
+    }
+  }
+  // The core-builtins pin suite in its concat shape (tools/core-builtins
+  // .test.mjs's lawful compile): the suite file alone refuses (E0224 — its
+  // checks call the module's functions), so the corpus carries the module
+  // source with the suite appended — one namespace, no std dependency and
+  // no manifest. Whatever import face the concat carries, the sweep names
+  // it (an extern group the plain WASI engines cannot share is the named
+  // exclusion class, never a silent green).
+  {
+    const modPath = join(ROOT, "packages", "core", "builtins", "mod.rho");
+    const suitePath = join(ROOT, "tests", "core-builtins", "core-builtins.test.rho");
+    programs.push({
+      label: "tests/core-builtins/core-builtins.test.rho (concat)",
+      compile() {
+        const concat = `${readFileSync(modPath, "utf8")}\n${readFileSync(suitePath, "utf8")}`;
+        const compiled = compileProject(concat, { path: "packages/core/builtins/mod.rho" });
+        return { ok: compiled.result.ok === true, wasm: compiled.result.wasm, diagnostics: compiled.result.diagnostics ?? [] };
+      },
+    });
   }
   return programs;
 }
