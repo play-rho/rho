@@ -262,13 +262,15 @@ by side until the gate cleared:
    strength reduction, the vectorizer — every one a MIR pass keyed to
    the lowerer's spelling), so the function kept the GVN's intrabody win
    and lost those passes' whole payoff, up to 30x on the fir kernel.
-   The OIR fold table is the conservative subset (integers wrap and
-   fold, comparisons fold; floats fold under the MIR table's finiteness
-   law — finite operands and result, f32 per operation (`Math.fround` on
-   the emitted values the fold's constants already are, never one
-   rounding over an f64 chain) — while
-   the order-sensitive float ops never common; the NaN/-0 law) until a
-   widening carries its own gate evidence. The gate forced two
+   The OIR fold table landed as the conservative subset (integers wrap
+   and fold, comparisons fold; floats fold under the MIR table's
+   finiteness law — finite operands and result, f32 per operation
+   (`Math.fround` on the emitted values the fold's constants already
+   are, never one rounding over an f64 chain) — while the
+   order-sensitive float ops never common; the NaN/-0 law); a widening
+   carries its own gate evidence, and the widening to the MIR set
+   landed under that law with the differential sweep green — the
+   Status section's size-pin accounting names its measured face. The gate forced two
    materialization laws the legalize owns, both pre-RC spelling
    contracts rc-insert already reads elsewhere: a brk-bearing loop's
    exit takes no block arguments — its values route through the loop's
@@ -601,8 +603,9 @@ the budget's VALUE, not a caller gating wrong.
   body's where the work is measured-linear, not a discontinuity. The
   move-repair path keeps its own gate (`legalize.ts`'s REPAIR_INSTR_CAP
   = 131072 on the MATERIALIZED body): the repair's per-join state
-  unions are the one genuinely quadratic shape in the layer (decision
-  7's soak cure carries the measurement), so its decline stays the hard
+  unions are the one genuinely quadratic shape in the layer (the
+  Status section's soak bullet carries the cure and its records), so
+  its decline stays the hard
   law at its own value — one bounded-walk principle, two constants,
   each citing its own record.
 - **The rescans the raise forced live.** Raising the budget turned the
@@ -930,26 +933,36 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
 - **The residue the records name.** The legacy pass suites'
   IR-fingerprint pins (~32 across the six moved files' surfaces) name
   shapes the substrate proves differently or does not yet prove; they
-  fail IDENTICALLY under the substrate engine (37 of the 179 fingerprint
-  tests, measured by inverting the engine gates on a throwaway copy),
-  so the residue predates the default flip — the port slices gated
-  those suites on the legacy engine and the differential gate (behavior)
-  never reads IR shapes. The named classes: the snapshotted-length
-  `while` bound (`let n = a.len(); while i < n`), `Bytes` write
-  renames, compound conditions (`&&`/`||` spines over reads), the
-  build-law voiding edges (a foreign call, an alias parked in a
-  multi-write local, a second build loop), affine-offset details; the
-  downstream strength/unroll misses ride these (the register claims
-  sites the bounds pass did not elide). Two measured size pins ride the
-  same accounting: `const-use.test.ts`'s luma-fill push probe (recorded
-  6191 against the legacy pass's output; the substrate answers 6161 —
-  it folds the push shape 30 bytes tighter) and its set-fill probe
-  (recorded 5834; the substrate answers 5974 — the set-value
-  reposition does not yet lift the four-channel byte-set shape). Both
-  pins' value and refusal neighbors pass and the differential gate
-  holds the observable face corpus-wide, so the deltas are size, not
-  behavior; the pins stay red pending the substrate cure exactly like
-  the fingerprints, and this bullet is their record. The measured
+  failed IDENTICALLY under the substrate engine (37 of the 179
+  fingerprint tests, measured by inverting the engine gates on a
+  throwaway copy), so the residue predates the default flip — the port
+  slices gated those suites on the legacy engine and the differential
+  gate (behavior) never reads IR shapes. The pins are re-pointed at
+  the substrate's own proofs now, and the suites hold them green: the
+  named classes are lawful refusals the pins state as such — the
+  rename gate refuses the compound `&&`/`||` condition spines and the
+  affine-offset spellings and the sites keep their checks
+  (`bounds.test.ts`'s compound-spine and affine-offset describes), the
+  snapshotted-length bound keeps its check with the register riding
+  the checked get, and the scan loops' conditions refuse the reducer's
+  condition law (`strength.test.ts`). The named classes: the
+  snapshotted-length `while` bound (`let n = a.len(); while i < n`),
+  `Bytes` write renames, compound conditions (`&&`/`||` spines over
+  reads), the build-law voiding edges (a foreign call, an alias parked
+  in a multi-write local, a second build loop), affine-offset details;
+  the downstream strength/unroll pins ride these (the register claims
+  sites the bounds pass did not elide, pinned as the kept checks they
+  are). The two measured size pins hold the substrate's own spelling:
+  `const-use.test.ts` pins 6143 for the luma-fill push probe and 5928
+  for the set-fill probe, every move named in the file's ledger
+  comments (6155 -> 6191 under the grow-to-class cap fill, then 6161
+  under the substrate's legalized loop spelling and 6143 under the
+  disposal walk's dense jump table; 5834 -> 5974 under the substrate's
+  set-fill spelling, then 5956 under the same jump-table cure and 5928
+  under the escape pass's carrier hand-off chain). The pins' value and
+  refusal neighbors pass and the differential gate holds the
+  observable face corpus-wide, so every delta along the way was size,
+  never behavior. The measured
   run-cost of the biggest named miss: the snapshot-bound loop answers
   ~1.28x the recorded legacy pipeline's at best-of-interleaved-rounds
   (the len-bound and param-bound shapes hold at ~1.03-1.04x). Where the
@@ -962,36 +975,76 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   re-measured on the flipped tree against the pre-flip tree hold within
   run-to-run noise (best-of-5, minimum across interleaved rounds,
   65536-element f32 loops): the field-path access 1.02x, the
-  parameter-bound loop 1.04x, the length-bound loop 1.03x; the
-  trait-method shape's probe did not reproduce the reference program's
-  spelling and is unmeasured — the inliner and devirtualizer are not
-  moved passes.
-- **The conversion's memory growth on big bodies is the deep-match
-  leg's wall.** The substrate holds a function's form, MIR body and
+  parameter-bound loop 1.04x, the length-bound loop 1.03x. The
+  trait-method shape measures on the standing reference record
+  (`lab/results/abstraction-taxes.json`, taken as shipped, every shape
+  beside its JS twin): the exact reference spelling — `d.load(a, i)` /
+  `d.store(a, i, v)` through the monomorphized impl against inline
+  indexing, arrays bound to locals on both sides, 65536-element f32
+  loops, best-of-11 calibration-gated interleaved rounds on V8,
+  clocked spawns under wasmtime, equal checksums, live 0 at exit —
+  reads 0.9941 V8 / 1.0013 wasmtime against its direct twin, and the
+  record's whole surface answers at that parity (field-path 1.0077
+  read-write and 0.9893 read-only, parameter-bound 1.0643 on V8;
+  0.9347-1.0497 across the families under wasmtime): the motivating
+  reading's 10.1x trait-call tax no longer reads anywhere on the
+  shipped tree.
+- **The deep-match leg's compile-time memory wall is cured, in named
+  slices.** The substrate holds a function's form, MIR body and
   legalized output together through its pass, so a body whose
-  legalization is huge costs the whole span of it: compiling the soak
-  shape (the 20000-arm match in a counting loop) SIGABRTs at 4.5 GiB
-  after 53 s against the recorded legacy face's 460 MiB in 1.8 s,
-  because the GVN's per-commons `replaceUses` walk is superlinear in
-  the arm count (the file's own comment names the incremental use-list
-  as the cure). Per file (2026-12-29, each under the runner, alone):
-  `strength.test.ts` completes (75 s, peak 4330 MiB process under an
-  8192 MiB name) and reds only on the named residue above;
-  `locals-ceiling.test.ts` passes its three pins with an 8192 MiB V8
-  heap named (peak 7010 MiB process, 56 s); `stack-safety.test.ts`
-  cannot complete on a 24 GiB machine — an 8192 MiB heap OOMs at 7.7
-  GiB heap in the bounds-elision leg's writer Map after 116 s, a 12288
-  MiB heap climbs to 13248 MiB RSS and is killed at 395 s. Until that
-  cure lands, the soak leg (`pnpm test:soak`) stays red by measurement.
+  legalization is huge costs the whole span of it — compiling the soak
+  shape (the 20000-arm match in a counting loop) first SIGABRT'd at
+  4.5 GiB against the recorded legacy face's 460 MiB — and the wall
+  came off one cure at a time, each with its measurement. The GVN's
+  per-commons replacement walk was the first named owner and the use
+  index cured it: form.ts's incremental `OirUseIndex` (the use record
+  list riding each value) and the keyed-stack scope lookup made the
+  fold-and-GVN linear in the arm count — the 20000-arm compile fell
+  from 764 s to 2.94 s at a 1.36 GiB peak, the differential sweep
+  reading 201 programs with 0 divergences. The memory wall behind it
+  was the construction's seal, re-recording ENV_DELETED markers for
+  fork-absent dead slots — resolved chunks that grew with the arm
+  position and rode every later join's delta (the profile exonerated
+  the fold/GVN, self 0.1%, and named the seal path); the cure drops
+  the base-absent markers, byte-identical in behavior, and the file
+  reads 9/9 at 11.5 s / 1398 MiB where the uncured tree OOM'd at
+  8865 MiB after 69 s (`lab/results/soakmem-seal-markers.json` — the
+  diagnosis, the profile naming the owner and the before/after). The
+  third slice was the legalizer's move-repair walk, which carried one
+  consumed state per arm and never retired it — every join's state
+  union carried the whole accumulated history, O(arms²) merges on a
+  deep match chain — cured by the walk's own size gate (Decision 8's
+  second constant, `legalize.ts`'s REPAIR_INSTR_CAP on the
+  MATERIALIZED body: a balance-clean body loses nothing, a real second
+  read refuses at the balance verifier exactly as every pre-repair
+  tree spelled), and the wide string-match chain's compile OOM cured
+  beside it — the temp pool's mint handed heap-typed temps reusable
+  scalar rows (255 arms crossed 10.5 GiB); the mint reads the prim
+  table's heap flag with scalar pooling untouched and the repair's
+  chain union dedupes by site identity (255 arms 248 MiB, 5000 arms
+  compile whole, behavior parity with live 0 both sides —
+  `lab/results/memfoot-matchchain-ab-2026-12-31.json`). The two
+  20000-arm rename pins sit at the decline face now: the
+  ~220k-instruction bodies refuse at the constraint that binds them
+  (the substrate-locals-ceiling adoption gate, the decline named in
+  the bail census) and the elision-at-depth proof rides the 7000-arm
+  pin the substrate constructs. The soak leg (`pnpm test:soak`, the
+  only suite that runs `stack-safety.test.ts`) reads 9/9 green —
+  re-taken twice on the moved substrate, exit 0, peak 1555.0 MiB
+  process at the standing default 2048/4096 runner name, no bump
+  (`lab/results/memfoot-face-ssaresid-2026-12-31.json`'s
+  soakLegRetake); `locals-ceiling.test.ts` keeps its three pins green
+  under the 8192 MiB V8 heap name it has always named.
 - **The acceptance lines.** The census line, the surface pins and the
   per-pass table hold — Decision 6 is their citation; the differential
   gate's behavior legs hold over the whole corpus (zero drift on the
   whole-matrix record) while its none-level byte law and its coverage
   pin read the recorded face's one-re-record gap the bullet above
-  names; the full-suite line reds on the fingerprint residue and the
-  soak leg's memory wall; the compile-margin line is stated under a
-  named load with the quiet window's re-read open. The residue's cure
-  is substrate work (the facts layer lifting the remaining shapes, or
-  the honest re-pointing of the fingerprint pins with the deltas this
-  section names), and the deep-match soak wall is the fold/GVN move's
-  own slice.
+  names; the full-suite line holds on the re-pointed fingerprint pins
+  and the cured soak leg (the two bullets above are their record); the
+  compile-margin line is stated under a named load with the quiet
+  window's re-read open. The re-pointing landed — the pins hold the
+  substrate's lawful refusals, the size deltas named in the residue
+  bullet — and lifting the remaining classes stays the facts layer's
+  own substrate work; the deep-match soak wall is cured with its
+  slices' records cited.

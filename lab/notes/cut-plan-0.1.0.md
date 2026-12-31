@@ -81,6 +81,27 @@ is the cut-day retirement wave.
 
 ### Step 1 — the optimizer record's residue re-voice
 
+**Cured on the tree (found landed 2027-01-01; this row is the record of
+it, not open work).** The narration this step named is gone: the line
+cites below pointed at the pre-re-voice tree, and Decision 4's intro,
+its step-2 wiring span and its gate paragraph, and Decision 5's oracle
+bullet were re-voiced to the past-voiced history the amendments
+executed (standing facts present; headings and every module citation
+byte-kept, so no pin moved), with the pipeline page's diagram line
+moving beside them. The Status section's residue and soak bullets now
+state the cured truth: the fingerprint pins re-pointed at the
+substrate's own proofs as lawful refusals (`bounds.test.ts`,
+`strength.test.ts`), the size pins re-derived to 6143/5928 with the
+movers named in `const-use.test.ts`'s ledger comments, the soak leg
+9/9 green twice at the standing default runner name (the seal,
+move-repair-gate and temp-pool-mint cure records cited), and the
+trait-method tax measured on the standing reference record
+(`lab/results/abstraction-taxes.json`). The step's one open choice —
+mark-and-keep versus fold-forward — resolved in practice as the first
+shape's spirit with the superseded clauses re-voiced past tense;
+Decision 2's heading was NOT retitled, so the fold-forward unlock of
+step 6's deletable faces stays closed unless the owner re-opens it.
+
 `spec/internals/optimization-ir.md` still narrates the retired second
 pipeline in operational present tense: the pre-amendment decision bodies
 at `:240-259` (the gate paragraph's wiring voice), `:320-336` (the
