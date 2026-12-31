@@ -3381,6 +3381,30 @@
    "engines": "compile-and-run grid under two dists of one tree in one load window (the census's own row drivers, arms and rep counts)",
    "reason": "the inline body budget's re-measure curve: the budget that stops the wrapper-chain splices re-measured across the corpus's row drivers, the curve the cure's budget shape cites",
    "note": "the companion of wrapperchain-cure.json (the cure's own judgment row); the curve is the budget's measured basis, not a new default"
+  },
+  {
+   "record": "kernresid-ab-interleave.json",
+   "kind": "ab-eras",
+   "harness": "lab/numcure-ab.mjs",
+   "engines": "rho on V8 (in-process, both trees' every arm on the same interleaved calibrated rounds, min of healthy rounds with per-round calibration) and wasmtime 52.0.1 (the clocked-spawn protocol), one checksum integer per row across both trees and both engines, live objects 0",
+   "reason": "the kernresid lane's A/B for the bytes family's interleave3Into memory residual: the pre-cure spellings (master 88979c4f3's packages/rho-libs snapshot, the bytes walk's struct-carried index tables) beside the cured tree in one load window — the sides are a tree-vs-snapshot comparison the lane's own scratch recipe produced, not a standing harness invocation",
+   "note": "the residual's shape-guard cure holds: interleave3Into old-kernels 0.2814 -> new-kernels 0.1790 ms on V8 and 5.586 -> 4.480 ms on wasmtime (the scalar arms unchanged, the copyInto/copy baseline rows riding beside), the gather tables' fold the probes record names; the probe evidence rides kernresid-probes.json"
+  },
+  {
+   "record": "kernresid-ab-magnitude.json",
+   "kind": "ab-eras",
+   "harness": "lab/numcure-ab.mjs",
+   "engines": "rho on V8 (in-process, both trees' every arm on the same interleaved calibrated rounds, min of healthy rounds with per-round calibration) and wasmtime 52.0.1 (the clocked-spawn protocol), one checksum integer per row across both trees and both engines, live objects 0",
+   "reason": "the kernresid lane's A/B for the cmath magnitude trio's below-bar acceleration (the promote/transcribe/demote seam's splat/withLane spelling cured to the shuffle vocabulary): the pre-cure spellings (the same 88979c4f3 snapshot) beside the cured tree in one load window — the lane's own scratch recipe, not a standing harness invocation",
+   "note": "the C64 rows' cure holds: magnitudeC64-f32 old-kernels 3.7503 -> new-kernels 2.5189 ms on V8 (2.824 on wasmtime), magnitudeIntoC64-f32 2.7639 -> 1.8930 ms (2.385 on wasmtime); the C128 rows ride essentially unchanged (2.8285 -> 2.8312 ms), the trio's honest widened-below-bar state the census files — the seam was the dominant term, not the hypot chain"
+  },
+  {
+   "record": "kernresid-probes.json",
+   "kind": "absolute",
+   "harness": "the kernresid lane's probe programs under lab/kernresid-interleave-probe and lab/kernresid-magnitude-probe (rho run through the CLI, the -wt twins on wasmtime)",
+   "engines": "rho on V8 through std/clock via rho run and wasmtime through the WASI preview1 clock, calibrated interleaved min-of-9-rounds rotated per round at the census bulk shapes, every candidate arm byte/bit-identity-checked against the scalar walk before anything is timed",
+   "reason": "the lane's probe-first evidence for its two residuals: the interleave3Into direction asymmetry (the index-table carrier — deinterleave's loop-invariant locals against interleave's per-call struct the walk re-reads) and the magnitude trio's seam-vs-hypot split, the questions the A/B records and the landed cures answer",
+   "note": "the interleave row read 2.45x (V8) / 2.13x (wasmtime) the copy against the 1.5x memoryBound bar while the deinterleave direction held ~1.42x/~1.47x at the same op counts; the magnitude probes isolated the promote/transcribe/demote seam as the dominant term over the hypot chain — the cures the kernresid-ab records judge hold"
   }
  ]
 }
