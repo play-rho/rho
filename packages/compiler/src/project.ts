@@ -239,7 +239,7 @@ export interface ProjectOptions {
   /**
    * Internal switch for the borrow-sandwich IR pass (default on): the paired
    * increment/decrement elision around borrow-only reads of heap locals
-   * (rcborrow.ts). Test code and the lab A/B harness pass false to keep the
+   * (oir/borrow.ts). Test code and the lab A/B harness pass false to keep the
    * `dup`/`drop` pairs the pass would delete, so both sides of the record
    * ride one compiler.
    */
@@ -247,7 +247,7 @@ export interface ProjectOptions {
   /**
    * Internal switch for the indexed-element read's retained-window elision
    * (default on): the element get marked `borrowResult` and the read temp's
-   * drop deleted where the window law pins the array slot (rcborrow.ts).
+   * drop deleted where the window law pins the array slot (oir/borrow.ts).
    * Test code and the lab A/B harness pass false to keep the get's
    * retain/release pair, so both sides of the record ride one compiler.
    */
@@ -266,7 +266,7 @@ export interface ProjectOptions {
    * Internal switch for the read-only user call's borrowed rewrite (default
    * on): the callee whose first parameter the escape analysis proves never
    * stored enters `borrowedRecv` and every dup-shaped call site names the
-   * source local under `borrowRecv` (rcborrow.ts) — `self.report()` inside
+   * source local under `borrowRecv` (oir/borrow.ts) — `self.report()` inside
    * a mut body costs no retain/release pair. Test code and the lab A/B
    * harness pass false to keep the owned pairs, so both sides of the record
    * ride one compiler.
@@ -277,7 +277,7 @@ export interface ProjectOptions {
    * above position 0 (default on): the callee whose every heap parameter
    * the escape analysis proves never stored enters `borrowedRecv` on all of
    * them and every dup-shaped call site names the source locals under
-   * `borrowArgs` (rcborrow.ts) — a read-only cross-call parameter costs no
+   * `borrowArgs` (oir/borrow.ts) — a read-only cross-call parameter costs no
    * retain/release pair. Test code and the lab A/B harness pass false to
    * keep the owned pairs, so both sides of the record ride one compiler.
    */

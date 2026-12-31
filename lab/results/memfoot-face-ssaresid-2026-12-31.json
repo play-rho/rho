@@ -1,0 +1,544 @@
+{
+ "date": "2026-12-31",
+ "what": "the memory-law staleness re-take (the ssaresid lane): the compiler moved after the 18:26 face retake landed \u2014 the hoist facts-face build moved to the driver (19:29-19:31) and the inline borrowed-producer kept-site cure landed (19:47-19:48) \u2014 so the seven-program linear-memory face re-takes on the lane's tree before the lane reports; the lane's own changes are refactors (rcborrow.ts moved to oir/borrow.ts whole, the facts layer's regionWalkBetween now the one region walk, vec's private walk copy deleted) and move no allocation shape",
+ "predecessor": "lab/results/memfoot-face-retake-2026-12-31.json (this take CONFIRMS it; nothing superseded \u2014 every layout/live/leak fact reproduces)",
+ "tree": "master + lane-ssaresid ed76a761a",
+ "machine": {
+  "platform": "darwin arm64 ",
+  "node": "v26.15.0",
+  "cores": 12,
+  "load_note": "NOT a quiet window: the lead's full batch suite (pnpm test at its 12288/24576 name) rode concurrently with this take; the face's pinned columns are bytes, pages and leak counts \u2014 load-independent \u2014 and the wall ms are context only (the recorded takes say the same)"
+ },
+ "sevenProgramFace": {
+  "method": "node lab/memfoot-audit.mjs (the kept harness, unchanged) under python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 300; the record is re-derivable by that one command",
+  "verdict": "every recorded layout fact reproduces on the moved substrate: initial pages 1 everywhere, segments packed, fir/luma peak 10 pages, leak law live 0 and reentry delta 0 on all eight rows; the only movement is the module/segment byte wiggle the tree's own compiler and std carry (hello-world +1 B, json-walk +376 B riding today's std/json kernel cure, the rest +-1 B) \u2014 the same +-40-70 B class the recorded take named, wider on json-walk because std/json moved today, none of it a layout or accounting change",
+  "rows": [
+   {
+    "name": "hello-world",
+    "moduleBytes": 4697,
+    "codeSection": 3452,
+    "dataSection": 137,
+    "customSections": 2,
+    "memory": {
+     "min": 1,
+     "shared": false
+    },
+    "segments": 2,
+    "segmentBytes": 124,
+    "segmentSlack": 4036,
+    "heapStart": 4160,
+    "dataPagesNeeded": 1,
+    "pagesBefore": 1,
+    "pagesAfter": 1,
+    "liveBytes": 0,
+    "highWater": 0,
+    "allocs": 0,
+    "frees": 0,
+    "liveAfter": 0,
+    "reentryDeltaPages": 0,
+    "ms": 0.4,
+    "report": {
+     "codeSectionBytes": 3455,
+     "dataSectionBytes": 140,
+     "moduleBytes": 4697,
+     "stringPoolEntries": 1,
+     "stringPoolBytes": 36,
+     "stringPoolPruned": {
+      "entries": 1,
+      "bytes": 24
+     },
+     "dataBlocks": [
+      {
+       "kind": "string pool",
+       "addr": 4096,
+       "bytes": 36
+      },
+      {
+       "kind": "source name",
+       "addr": 3904,
+       "bytes": 88
+      }
+     ]
+    },
+    "stdoutHead": "hello, world\nhello, world\n"
+   },
+   {
+    "name": "example:collections",
+    "moduleBytes": 11222,
+    "codeSection": 9450,
+    "dataSection": 338,
+    "customSections": 2,
+    "memory": {
+     "min": 1,
+     "shared": false
+    },
+    "segments": 2,
+    "segmentBytes": 324,
+    "segmentSlack": 4044,
+    "heapStart": 4368,
+    "dataPagesNeeded": 1,
+    "pagesBefore": 1,
+    "pagesAfter": 1,
+    "liveBytes": 0,
+    "highWater": 176,
+    "allocs": 6,
+    "frees": 6,
+    "liveAfter": 0,
+    "reentryDeltaPages": 0,
+    "ms": 0.4,
+    "report": {
+     "codeSectionBytes": 9453,
+     "dataSectionBytes": 341,
+     "moduleBytes": 11222,
+     "stringPoolEntries": 6,
+     "stringPoolBytes": 236,
+     "stringPoolPruned": {
+      "entries": 1,
+      "bytes": 24
+     },
+     "dataBlocks": [
+      {
+       "kind": "string pool",
+       "addr": 4096,
+       "bytes": 236
+      },
+      {
+       "kind": "source name",
+       "addr": 3904,
+       "bytes": 88
+      }
+     ]
+    },
+    "stdoutHead": "scores looked up, misses at the default: 142\nindexed sum: 45, header bytes 7 and"
+   },
+   {
+    "name": "example:word-frequency",
+    "moduleBytes": 15849,
+    "codeSection": 13862,
+    "dataSection": 362,
+    "customSections": 2,
+    "memory": {
+     "min": 1,
+     "shared": false
+    },
+    "segments": 2,
+    "segmentBytes": 348,
+    "segmentSlack": 4020,
+    "heapStart": 4368,
+    "dataPagesNeeded": 1,
+    "pagesBefore": 1,
+    "pagesAfter": 1,
+    "liveBytes": 0,
+    "highWater": 520,
+    "allocs": 167,
+    "frees": 167,
+    "liveAfter": 0,
+    "reentryDeltaPages": 0,
+    "ms": 14.7,
+    "report": {
+     "codeSectionBytes": 13865,
+     "dataSectionBytes": 365,
+     "moduleBytes": 15849,
+     "stringPoolEntries": 6,
+     "stringPoolBytes": 260,
+     "dataBlocks": [
+      {
+       "kind": "string pool",
+       "addr": 4096,
+       "bytes": 260
+      },
+      {
+       "kind": "source name",
+       "addr": 3904,
+       "bytes": 88
+      }
+     ]
+    },
+    "stdoutHead": "#1 the \u00d7 4\n#2 fox \u00d7 2\n#3 quick \u00d7 1\n#1 the \u00d7 4\n#2 fox \u00d7 2\n#3 quick \u00d7 1\n"
+   },
+   {
+    "name": "example:json-walk",
+    "moduleBytes": 94000,
+    "codeSection": 88368,
+    "dataSection": 2407,
+    "customSections": 2,
+    "memory": {
+     "min": 1,
+     "shared": false
+    },
+    "segments": 4,
+    "segmentBytes": 2380,
+    "segmentSlack": 4548,
+    "heapStart": 6928,
+    "dataPagesNeeded": 1,
+    "pagesBefore": 1,
+    "pagesAfter": 1,
+    "liveBytes": 0,
+    "highWater": 904,
+    "allocs": 804,
+    "frees": 804,
+    "liveAfter": 0,
+    "reentryDeltaPages": 0,
+    "ms": 276.9,
+    "report": {
+     "codeSectionBytes": 88372,
+     "dataSectionBytes": 2410,
+     "moduleBytes": 94000,
+     "stringPoolEntries": 51,
+     "stringPoolBytes": 2292,
+     "stringPoolPruned": {
+      "entries": 13,
+      "bytes": 536
+     },
+     "dataBlocks": [
+      {
+       "kind": "string pool",
+       "addr": 4228,
+       "bytes": 1244
+      },
+      {
+       "kind": "string pool",
+       "addr": 5716,
+       "bytes": 1012
+      },
+      {
+       "kind": "string pool",
+       "addr": 6888,
+       "bytes": 36
+      },
+      {
+       "kind": "source name",
+       "addr": 3904,
+       "bytes": 88
+      }
+     ]
+    },
+    "stdoutHead": "keys come back sorted: readings, retry, v, zone\nreadings[1] = 22 (Int: true), re"
+   },
+   {
+    "name": "example:atomic-ledger",
+    "moduleBytes": 6647,
+    "codeSection": 5278,
+    "dataSection": 213,
+    "customSections": 2,
+    "memory": {
+     "min": 1,
+     "shared": false
+    },
+    "segments": 2,
+    "segmentBytes": 200,
+    "segmentSlack": 4040,
+    "heapStart": 4240,
+    "dataPagesNeeded": 1,
+    "pagesBefore": 1,
+    "pagesAfter": 1,
+    "liveBytes": 0,
+    "highWater": 80,
+    "allocs": 1,
+    "frees": 1,
+    "liveAfter": 0,
+    "reentryDeltaPages": 0,
+    "ms": 0.3,
+    "report": {
+     "codeSectionBytes": 5281,
+     "dataSectionBytes": 216,
+     "moduleBytes": 6647,
+     "stringPoolEntries": 3,
+     "stringPoolBytes": 112,
+     "stringPoolPruned": {
+      "entries": 1,
+      "bytes": 24
+     },
+     "dataBlocks": [
+      {
+       "kind": "string pool",
+       "addr": 4096,
+       "bytes": 112
+      },
+      {
+       "kind": "source name",
+       "addr": 3904,
+       "bytes": 88
+      }
+     ]
+    },
+    "stdoutHead": "ledger=ok tickets=400 balance=-711 replay=-711\nledger=ok tickets=400 balance=-71"
+   },
+   {
+    "name": "example:bigint-counting",
+    "moduleBytes": 23813,
+    "codeSection": 21344,
+    "dataSection": 642,
+    "customSections": 2,
+    "memory": {
+     "min": 1,
+     "shared": false
+    },
+    "segments": 2,
+    "segmentBytes": 628,
+    "segmentSlack": 4012,
+    "heapStart": 4640,
+    "dataPagesNeeded": 1,
+    "pagesBefore": 1,
+    "pagesAfter": 1,
+    "liveBytes": 0,
+    "highWater": 240,
+    "allocs": 197,
+    "frees": 197,
+    "liveAfter": 0,
+    "reentryDeltaPages": 0,
+    "ms": 1.1,
+    "report": {
+     "codeSectionBytes": 21348,
+     "dataSectionBytes": 645,
+     "moduleBytes": 23813,
+     "stringPoolEntries": 15,
+     "stringPoolBytes": 540,
+     "dataBlocks": [
+      {
+       "kind": "string pool",
+       "addr": 4096,
+       "bytes": 540
+      },
+      {
+       "kind": "source name",
+       "addr": 3904,
+       "bytes": 88
+      }
+     ]
+    },
+    "stdoutHead": "34! = 295232799039604140847618609643520000000\n20! fits an i64: true, 21! fits: f"
+   },
+   {
+    "name": "kernel:fir-small",
+    "moduleBytes": 10608,
+    "codeSection": 9228,
+    "dataSection": 137,
+    "customSections": 2,
+    "memory": {
+     "min": 1,
+     "shared": false
+    },
+    "segments": 2,
+    "segmentBytes": 124,
+    "segmentSlack": 4036,
+    "heapStart": 4160,
+    "dataPagesNeeded": 1,
+    "pagesBefore": 1,
+    "pagesAfter": 10,
+    "liveBytes": 0,
+    "highWater": 48,
+    "allocs": 3,
+    "frees": 3,
+    "liveAfter": 0,
+    "reentryDeltaPages": 0,
+    "ms": 7,
+    "report": {
+     "codeSectionBytes": 9231,
+     "dataSectionBytes": 140,
+     "moduleBytes": 10608,
+     "stringPoolEntries": 1,
+     "stringPoolBytes": 36,
+     "stringPoolPruned": {
+      "entries": 1,
+      "bytes": 24
+     },
+     "dataBlocks": [
+      {
+       "kind": "string pool",
+       "addr": 4096,
+       "bytes": 36
+      },
+      {
+       "kind": "source name",
+       "addr": 3904,
+       "bytes": 88
+      }
+     ]
+    },
+    "stdoutHead": "checksum 140155835816922\nchecksum 140155835816922\n"
+   },
+   {
+    "name": "kernel:luma-small",
+    "moduleBytes": 7667,
+    "codeSection": 6280,
+    "dataSection": 137,
+    "customSections": 2,
+    "memory": {
+     "min": 1,
+     "shared": false
+    },
+    "segments": 2,
+    "segmentBytes": 124,
+    "segmentSlack": 4036,
+    "heapStart": 4160,
+    "dataPagesNeeded": 1,
+    "pagesBefore": 1,
+    "pagesAfter": 10,
+    "liveBytes": 0,
+    "highWater": 48,
+    "allocs": 2,
+    "frees": 2,
+    "liveAfter": 0,
+    "reentryDeltaPages": 0,
+    "ms": 2.1,
+    "report": {
+     "codeSectionBytes": 6283,
+     "dataSectionBytes": 140,
+     "moduleBytes": 7667,
+     "stringPoolEntries": 1,
+     "stringPoolBytes": 36,
+     "stringPoolPruned": {
+      "entries": 1,
+      "bytes": 24
+     },
+     "dataBlocks": [
+      {
+       "kind": "string pool",
+       "addr": 4096,
+       "bytes": 36
+      },
+      {
+       "kind": "source name",
+       "addr": 3904,
+       "bytes": 88
+      }
+     ]
+    },
+    "stdoutHead": "checksum 32895964\nchecksum 32895964\n"
+   }
+  ]
+ },
+ "byteDeltasVsRecordedFace": [
+  {
+   "program": "hello-world",
+   "column": "moduleBytes",
+   "recorded": 4696,
+   "thisTake": 4697,
+   "delta": 1
+  },
+  {
+   "program": "hello-world",
+   "column": "segmentBytes",
+   "recorded": 123,
+   "thisTake": 124,
+   "delta": 1
+  },
+  {
+   "program": "example:collections",
+   "column": "moduleBytes",
+   "recorded": 11221,
+   "thisTake": 11222,
+   "delta": 1
+  },
+  {
+   "program": "example:collections",
+   "column": "segmentBytes",
+   "recorded": 323,
+   "thisTake": 324,
+   "delta": 1
+  },
+  {
+   "program": "example:word-frequency",
+   "column": "moduleBytes",
+   "recorded": 15918,
+   "thisTake": 15849,
+   "delta": -69
+  },
+  {
+   "program": "example:word-frequency",
+   "column": "segmentBytes",
+   "recorded": 347,
+   "thisTake": 348,
+   "delta": 1
+  },
+  {
+   "program": "example:json-walk",
+   "column": "moduleBytes",
+   "recorded": 93624,
+   "thisTake": 94000,
+   "delta": 376
+  },
+  {
+   "program": "example:json-walk",
+   "column": "segmentBytes",
+   "recorded": 2379,
+   "thisTake": 2380,
+   "delta": 1
+  },
+  {
+   "program": "example:atomic-ledger",
+   "column": "moduleBytes",
+   "recorded": 6646,
+   "thisTake": 6647,
+   "delta": 1
+  },
+  {
+   "program": "example:atomic-ledger",
+   "column": "segmentBytes",
+   "recorded": 199,
+   "thisTake": 200,
+   "delta": 1
+  },
+  {
+   "program": "example:bigint-counting",
+   "column": "moduleBytes",
+   "recorded": 23812,
+   "thisTake": 23813,
+   "delta": 1
+  },
+  {
+   "program": "example:bigint-counting",
+   "column": "segmentBytes",
+   "recorded": 627,
+   "thisTake": 628,
+   "delta": 1
+  },
+  {
+   "program": "kernel:fir-small",
+   "column": "moduleBytes",
+   "recorded": 10607,
+   "thisTake": 10608,
+   "delta": 1
+  },
+  {
+   "program": "kernel:fir-small",
+   "column": "segmentBytes",
+   "recorded": 123,
+   "thisTake": 124,
+   "delta": 1
+  },
+  {
+   "program": "kernel:luma-small",
+   "column": "moduleBytes",
+   "recorded": 7666,
+   "thisTake": 7667,
+   "delta": 1
+  },
+  {
+   "program": "kernel:luma-small",
+   "column": "segmentBytes",
+   "recorded": 123,
+   "thisTake": 124,
+   "delta": 1
+  }
+ ],
+ "commands": {
+  "sevenProgramFace": "python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 300 -- node lab/memfoot-audit.mjs --json lab/results/memfoot-face-ssaresid-2026-12-31.json"
+ },
+ "soakLegRetake": {
+  "what": "the soak leg re-taken on the lane's tree (stack-safety.test.ts \u2014 the ONLY suite that file's pins ride): the standing name holds",
+  "commands": [
+   "pnpm test:soak (the root script's own wrapper: python3 tools/memwatch.py run --timeout 600 --quiet -- pnpm --filter @play-rho/compiler test:soak \u2014 the default 2048/4096 runner name, the package's 8192 MiB V8 heap)",
+   "python3 tools/memwatch.py run --timeout 600 -- pnpm --filter @play-rho/compiler test:soak (the evidence take, non-quiet, same budget)"
+  ],
+  "verdict": "9/9 green on both takes, exit 0; the evidence take reads peakProcess 1555.0 MiB / peakTree 1646.1 MiB at the default 2048/4096 name \u2014 the standing name holds, no bump (the AGENTS-recorded quiet reading 1324 MiB at ~8 s wall; this take's wall 29.5 s rode the sibling lanes' concurrent runs \u2014 the peaks are the elastic class, and 1555 sits 493 MiB under the name)",
+  "load_note": "sibling lanes ran throughout (the batch gate, a fuzzcamp lane); the suite legitimately rides working-day load, and the budget enforcement is the runner's, not the machine's"
+ },
+ "parityFastLegRetake": {
+  "what": "the differential gate's fast leg re-taken on the lane's final tree (56/56, exit 0): the fast subset holds the recorded oracle's face at every opt level on both SIMD axes, the none-level byte law holds, the SIMD-off refusal law holds, the conversion census reads zero declines over the whole corpus, and the gate's planted-regression self-test keeps its teeth; the first re-take attempt of this lane hit its named 900 s wall (exit 124, a finding recorded in the lane's report \u2014 it rode the lead's batch gate and a fuzz lane at load 105) and this take names the heavier 1800 s wall in advance, per the runner's law",
+  "command": "python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 1800 --quiet -- node --test tools/oir-parity.test.mjs",
+  "verdict": "56/56 pass, 0 fail, 0 skipped; peakProcess 1180.0 MiB class at the 2048 name (the earlier attempt's reading; the wall was the only pressure)",
+  "load_note": "sibling lanes still riding (load 34-58 during the run); the verdicts are bytes, never time"
+ }
+}

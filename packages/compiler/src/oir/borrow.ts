@@ -1,4 +1,16 @@
 /**
+ * The RC-traffic elisions over the post-insert IR — the pass family beside
+ * the facts layer (decision 3's declared analyses are these passes'
+ * summaries): the borrow-sandwich, indexed-element and read-only
+ * call/parameter rewrites that delete the `dup`/`drop` pairs rc-insert's
+ * owned ABI adds where the reads never need them. The instruction-role law
+ * the windows walk under is the facts layer's one enumeration
+ * (`facts.ts`'s mention/write/consume/borrow classes); the callee-side
+ * escape summaries ride the facts interface (`paramBorrowable`,
+ * `paramDropsOf`); the retained-element-get window opener reads the
+ * runtime's declared ABI facet (`retainedElementGet`). No summary or ABI
+ * list is kept beside the facts layer.
+ *
  * `borrow-sandwich` pass: paired increment/decrement elision for the RC
  * traffic rc-insert leaves around borrow-only reads of heap locals.
  *
@@ -54,8 +66,8 @@
  *   it deletes a balanced pair).
  *
  * Composition with the borrowed-env calling convention (a fn-value call's
- * `callIndirect borrowRecv` callee): rc-insert skips the consumption and the
- * verifier requires a live reference, so the consumption enumeration here
+ * `callIndirect borrowRecv` callee): rc-insert skips the consumption and
+ * the verifier requires a live reference, so the consumption enumeration here
  * mirrors that law — a window source riding an indirect callee is a read and
  * does not refuse the window. The window TEMP side refuses `callIndirect`
  * outright (see `allMentionsAreBorrow`): the lowering never dups a callee
@@ -88,17 +100,17 @@
  * its own reference — and the read's temp is released by the drop. That is
  * the read's whole extra cost: one retain and one release per indexed read,
  * on top of the load itself, paid again on every field of the same element
- * read in the same expression. `elideIndexedElementRetains` (bottom of this
- * file) applies the sandwich's shape to this window: where the law can prove
+ * read in the same expression. `elideIndexedElementRetains` (below)
+ * applies the sandwich's shape to this window: where the law can prove
  * the array's slot pins the element for the whole window, the call is marked
  * `borrowResult` (the emitter then skips the `rho_dup`, exactly as it already
  * does for the indexed-place writes the lowerer emits directly) and the drop
  * is deleted — zero RC operations per read, the count never rising.
  */
 
-import { IrFunc, IrInstr, IrModule } from "./ir.js";
-import type { AnalysisCache } from "./analyses.js";
-import { applyListEdits, type ListEdit } from "./irwalk.js";
+import { IrFunc, IrInstr, IrModule } from "../ir.js";
+import type { AnalysisCache } from "../analyses.js";
+import { applyListEdits, type ListEdit } from "../irwalk.js";
 import {
   allLists,
   allMentionsAreBorrow,
@@ -106,9 +118,10 @@ import {
   isControl,
   mentionsLocal,
   oirFacts,
+  retainedElementGet,
   subListsOf,
   writesLocal,
-} from "./oir/facts.js";
+} from "./facts.js";
 
 
 /**
@@ -193,23 +206,6 @@ export function elideBorrowSandwiches(module: IrModule): void {
 }
 
 /**
- * The heap-word element gets whose result arrives RETAINED: the callee (or
- * the inline expansion) bumps the element's strong count before returning
- * it, and the caller's drop releases the copy. Only the four word-slot
- * spellings qualify — the `8`/`8f`/`1` widths carry scalar elements (no bump
- * exists to save) and a non-word result never rides this window. The
- * bounds-elided names are the same sites: the range analysis renames them
- * before rc-insert runs, and the borrowed-receiver suffix composes with both
- * base names, so all four spellings are listed.
- */
-const RETAINING_ELEMENT_GETS: ReadonlySet<string> = new Set([
-  "rho_array_get",
-  "rho_array_get_b",
-  "rho_array_get_unchecked",
-  "rho_array_get_unchecked_b",
-]);
-
-/**
  * The indexed-element read's retained-window elision — the sandwich's shape
  * applied to the element slot a `dup`-opened window cannot reach (the
  * element reference is materialized by a call, not a local read).
@@ -223,6 +219,9 @@ const RETAINING_ELEMENT_GETS: ReadonlySet<string> = new Set([
  * heap local without `borrowResult` — the indexed-place writes the lowerer
  * emits directly (`items[0].n = v`) already carry the flag and have no drop
  * to delete — and the element must be heap (a scalar element has no bump).
+ * The opener is the facts layer's declared ABI facet
+ * (`retainedElementGet`): the heap-word element get returns the element
+ * retained under all four spellings.
  *
  * The window closes at the first `drop t`; between the ends the same
  * mention law as the sandwich holds for `t` (field/payload/tag reads,
@@ -264,7 +263,7 @@ function elideFuncElementWindows(fn: IrFunc): void {
       const open = list[i]!;
       if (open.k !== "call") continue;
       if (open.borrowRecv !== true || open.borrowResult === true) continue;
-      if (!RETAINING_ELEMENT_GETS.has(open.func)) continue;
+      if (!retainedElementGet(open.func)) continue;
       if (open.dst === undefined || open.args.length !== 3) continue;
       const t = open.dst;
       const recv = open.args[0]!;
@@ -320,14 +319,15 @@ export function elideIndexedElementRetains(module: IrModule): void {
 // f(t)` at the site, the callee's frame-end drop of its parameter at exit —
 // where a known builtin would take the borrowed path. When the callee never
 // STORES, RETURNS or DROPS the parameter inside its own body (the escape
-// analysis below proves it over the whole post-RC body: every mention rides
-// a borrow position or a dup bump, and the only release is the trailing
-// frame-end drop the ABI itself added), the pair is the read sandwich's
-// pure overhead moved across the call boundary, and the rewrite deletes it
-// from BOTH ends: the callee's parameter enters `borrowedRecv` (the same
-// marking a `mut self` receiver carries — no frame-end drop, balanced alive
-// at exit) and each qualifying site names the source local directly under
-// `borrowRecv`, the dup and the callee-side drop gone.
+// analysis — the facts interface's `paramBorrowable` classification, one
+// walk per function, cached — proves it over the whole post-RC body: every
+// mention rides a borrow position or a dup bump, and the only release is
+// the trailing frame-end drop the ABI itself added), the pair is the read
+// sandwich's pure overhead moved across the call boundary, and the rewrite
+// deletes it from BOTH ends: the callee's parameter enters `borrowedRecv`
+// (the same marking a `mut self` receiver carries — no frame-end drop,
+// balanced alive at exit) and each qualifying site names the source local
+// directly under `borrowRecv`, the dup and the callee-side drop gone.
 //
 // The law is all-or-nothing per callee parameter: every call site of the
 // function must be convertible, because the parameter's ABI is shared. A
@@ -397,7 +397,7 @@ function padHeapArgCallees(module: IrModule): { pos0: Set<string>; above0: Set<s
  * scans — the callee-side half is what was missing).
  */
 export function elideReadOnlyCallRetains(module: IrModule, analyses?: AnalysisCache): void {
-  // The escape summary is the facts layer's now: one classification walk
+  // The escape summary is the facts layer's: one classification walk
   // per function (all positions at once), cached through the pass's
   // analysis cache; the pass reads the verdict and the ABI's release list
   // and keeps only the site windows and the deletion machinery.

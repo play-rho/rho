@@ -174,7 +174,7 @@ const rc_mod = await import(join(DIST, "rc.js"));
 const oirhoist_mod = await import(join(DIST, "oir/hoist.js"));
 const oirstrength_mod = await import(join(DIST, "oir/strength.js"));
 const coalesce_mod = await import(join(DIST, "coalesce.js"));
-const rcborrow_mod = await import(join(DIST, "rcborrow.js"));
+const rcborrow_mod = await import(join(DIST, "oir/borrow.js"));
 const emit_mod = await import(join(DIST, "wasm/emit.js"));
 const analyses_mod = await import(join(DIST, "analyses.js"));
 
@@ -377,7 +377,7 @@ async function wasmLeg(names, repeat) {
     elideIndexedElementRetains,
     elideReadOnlyCallRetains,
     elideReadOnlyParamRetains,
-  } = await import(join(DIST, "rcborrow.js"));
+  } = await import(join(DIST, "oir/borrow.js"));
   const { emitWasm } = await import(join(DIST, "wasm/emit.js"));
   const { instantiateRho } = await import(join(DIST, "host.js"));
   const { AnalysisCache } = await import(join(DIST, "analyses.js"));
