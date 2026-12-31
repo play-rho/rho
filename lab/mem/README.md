@@ -203,15 +203,20 @@ regardless of shape:
 |---|---:|---|
 | ~1.2 MB | 51p | 04, 09 |
 | ~1.6-2.4 MB | 72-74p | 13/15 (R2, 1.6 MB) = 13/15 (R1, 2.4 MB) = 05 (2.4 MB) |
-| ~4.8-5.0 MB | 99-113p | 19 (4.96 MB prealloc, 99p), 20 (4.4 MB, 105p), 01/14/18 (4.8 MB, 113p) |
+| ~4.8-5.0 MB | 105-113p | 20 (4.4 MB, 105p), 01/14 (4.8 MB, 113p) |
+| 4 MiB single inline-stride buffer | 66p | 19 (the unboxed arena champion, 3.2 MB buffer + 1 MiB class waste) |
+| push-built inline chain | 174p | 18 (the doubling chain's own step — chain bytes, not population bytes) |
 
-Three different shapes (48 B strings, 16 B wrappers, 48 B structs) share
-the 113p step at the same population bytes; a 33% object-byte band shares
-one 74p step. Consequence for every future lever: quote law bytes for the
-per-object win, but size the champion population so the predicted win
-crosses a step — otherwise the landing will measure +0 pages and look
-like a regression. (The page-grow law that makes the steps stays REFUSED;
-its slack is the documented wall/pages trade.)
+Three different boxed shapes (48 B strings, 16 B wrappers, 48 B structs)
+share the 113p step at the same population bytes; a 33% object-byte band
+shares one 74p step; the unboxed landing moved the arena champion down to
+its own 66p step and gave the push-built twin its own 174p step (the
+chain's bytes, exactly the risk the landing scoped out). Consequence for
+every future lever: quote law bytes for the per-object win, but size the
+champion population so the predicted win crosses a step — otherwise the
+landing will measure +0 pages and look like a regression. (The page-grow
+law that makes the steps stays REFUSED; its slack is the documented
+wall/pages trade.)
 
 ## What the landed levers bought
 
@@ -237,21 +242,30 @@ and every heap lever below is prospective.
 
 ## The champions: probes 18, 19, 20
 
-- **18-particles-struct-100k** (113p, live 0) — the workload champion for
-  unboxed struct-array elements: 100k live 4 x f64 structs in `Array[P]`,
-  push-built, then integrated one step through get/mutate/set. The shape is
-  deliberately representation-neutral (get/mutate/set is legal under boxing
-  and inline alike). Cost: 4 B slot + 48 B object = 52 B/element effective;
-  law column 48 B/obj, measured 73.40 B/obj (chain + reserve on top).
-- **19-particles-prealloc-100k** (99p, live 0) — the champion's controlled
-  twin: the same population in `Array.new(100000)` (the arena idiom), so
-  no keep-array doubling chain shares the peak; measured 64.23 B/obj. This
-  is the page number the lever champions against: 99p.
-- **20-option-struct-100k** (105p, live 0) — the measured basis the
-  nullable-pointer `Option` design note lacked: 100k live `Option[S3]` =
-  Some. Effective cost 44 B/element (16 B wrapper + 24 B pointee + 4 B slot;
-  law column 40 B for the two objects); measured 68.16 B/obj. The wrapper is
-  36% of the element's bytes.
+- **18-particles-struct-100k** (174p on the inline face, live 0) — 100k
+  live 4 x f64 structs in `Array[P]`, push-built, integrated one step
+  through the in-place element write (`ps[k].x = ...` — deliberately
+  representation-neutral: legal under boxing and inline alike; the old
+  get/mutate/set dance is the lost-write refusal under inline elements,
+  because a `get` boxes a fresh twin per read). This is the measured face
+  of the scoped-out push-built class: the inline doubling chain moves full
+  32 B elements (at 100k the chain walks ~8 MB of buffer copies vs the
+  boxed era's 0.5 MB of pointer slots), so the push-built twin does not
+  share the champion's win — 174p against the boxed era's 113p. The
+  element-law column reads 32 B; the peak is the chain's, not the
+  population's.
+- **19-particles-prealloc-100k** (66p, live 0) — the champion: the same
+  population in `Array.new(100000)` (the arena idiom), so no doubling
+  chain shares the peak. The unboxed-element landing's gate numbers read
+  here: 99p boxed → 66p inline, **-33% pages against the -25% gate**, the
+  ~65-66p prediction paid exactly; the one 32 B-stride buffer fills the
+  4 MiB class (the in-block waste is 1 MiB — class sizes are landed law).
+- **20-option-struct-100k** (105p, live 0, unchanged by the landing) —
+  the measured basis the nullable-pointer `Option` design note lacks:
+  100k live `Option[S3]` = Some still boxes. Effective cost 44 B/element
+  (16 B wrapper + 24 B pointee + 4 B slot; law column 40 B for the two
+  objects). The wrapper is 36% of the element's bytes — this row is the
+  ranked lever still open.
 
 ## Standing lever verdicts
 
@@ -289,48 +303,31 @@ overshoot at 32 KiB on pre-fine-band classes; the shape persists above
 224 B, hence this law). Its measured deltas ride the changelog and the
 harness's law columns.
 
-### Next: unboxed struct-array elements (champion exists)
+### Landed: unboxed struct-array elements
 
-**The shape it targets.** `Array[heapStructT]`: one 4 B pointer slot plus
-one class-rounded object per element. The probes quantify the
-waste per element: 1 x i32 field 20 B vs 4 inline (5.0x), 3 x i32 28 vs 12
-(2.3x), 8 x i32 52 vs 32 (1.6x); the champion's 4 x f64: 52 vs 32 (1.6x).
+`Array[heapStructT]` holds one stride-wide inline buffer instead of a 4 B
+pointer slot plus one class-rounded object per element. The waste it
+deletes, per element: 1 x i32 field 20 B vs 4 inline (5.0x), 3 x i32 28
+vs 12 (2.3x), 8 x i32 52 vs 32 (1.6x), the champion's 4 x f64 52 vs 32
+(1.6x). The landing's gate read paid on its champion (probe 19): 99p
+boxed → 66p inline, **-33% pages against the -25% gate**, the ~65-66p
+prediction paid exactly (one 32 B-stride buffer, 3,200,000 B, riding the
+4 MiB class; the in-block waste is 1 MiB and a class fix cannot shrink
+it — size classes are landed law). Law bytes: -38%/element.
 
-**Measured cost and estimated win (the gate numbers).** Probe 19 measures
-99p for 100k boxed particles; the inline law replaces slot+object with one
-32 B-stride buffer — 3,200,000 B, which the pow2 class band rounds into a
-4 MiB block: predicted peak ~65-66p, **-33% pages** (the in-block waste is
-1 MiB; a class fix cannot shrink it, size classes are landed law). Law
-bytes: -38%/element. On the push-built twin (18, 113p) the win is NOT
-predicted: the inline doubling chain moves full elements (at 100k the
-chain walks ~8 MB of buffer copies vs 0.5 MB of pointer slots today) and
-can erase or reverse the page win — see the risk below.
+The scoped-out class is measured, not predicted: the push-built twin
+(probe 18) reads 174p against the boxed era's 113p. Inline elements make
+every array grow copy stride bytes instead of pointer bytes — at 100k the
+doubling chain walks ~8 MB of buffer copies vs 0.5 MB of pointer slots —
+so the unboxed win's claim stays scoped to arena/exact-size populations
+(`Type.new(n)`, the documented constructor idiom). The probes' integration
+step is the in-place element write (`ps[k].x = ...`), representation-neutral
+by construction; the get/mutate/set dance on an inline array is the
+lost-write refusal (a `get` boxes a fresh twin per read) and the checker
+says so at E0217.
 
-**Risk / gate.**
-- *Push-built regression*: unboxed elements make every array grow copy
-  stride bytes instead of pointer bytes. The lever's claim must be scoped
-  to arena/exact-size populations (19's idiom — `Type.new(n)` is a real,
-  documented constructor) unless the landing also adds the array
-  grow-to-class cap fill (below); even then the chain's byte volume is
-  stride-proportional — a wall-time cost the performance side must sign off.
-- *Straddle arithmetic*: for pow2 strides, cap doubling and class filling
-  coincide (stride x pow2-cap is always pow2-aligned — no straddle, the
-  string lever's law is a no-op there). Non-pow2 strides (the 3 x i32
-  struct = stride 12) DO straddle: cap 65537 x 12 B = 786,444 B lands in
-  the 1 MiB class under fill, but doubling asks 1,572,864 B -> the 2 MiB
-  class — 2x the block. Bundle the array cap-fill law for non-pow2
-  strides, or scope the claim to pow2 strides.
-- *Soundness*: stride-aware push/pop/grow/copy/bulkfill; the drop walk
-  recycles the buffer at `cap * stride`; NO RC changes (scalar-member
-  value structs are heap-free by law — the eligibility refusal list in
-  `examples/value-structs.rho` stays).
-- *Gate*: the workload champion exists and is measured (19: 99p /
-  predicted ~65p are the numbers the landing re-measures). Do not
-  land if the re-measured 19 shows less than -25% pages.
-
-**Surface.** checker (element eligibility law), `lower.ts` (array instrs
-group-aware), `emit.ts` (array helpers' strides, drop walk, fill/copy),
-`types.ts` layout.
+The non-pow2-straddle answer rides with the enabler below (the array
+grow-to-class cap fill); the landing scoped its claim without it.
 
 ### Design note first: nullable-pointer `Option[heapT]` (niche optimization)
 
@@ -366,9 +363,11 @@ lever's enabler (the push-built regression note above).
 **Risk / gate.** Low and guarded by pattern: the exact guards
 (`mem/str-grow-to-class-64k` with its PAGECAP mode, `mem/reentry-reuse`)
 are the templates; the capacity-unobservability law (`emit.ts:5045`)
-covers arrays the way it covered strings. Land only together with the
-unboxed struct-array lever (or behind a measured non-pow2-stride workload
-if landed alone).
+covers arrays the way it covered strings. The unboxed struct-array lever
+landed without it, scoped to arena populations; this enabler is the
+standing answer for push-built non-pow2-stride populations (probe 18's
+174p chain step) — rank it behind the nullable-pointer `Option` note
+until a measured workload asks for it.
 
 ### Refused: header packing (12 -> 8 B) — the standing verdict
 
@@ -414,8 +413,9 @@ struct1 and struct3 do not move classes at all, struct8 48 -> 40 — while
 weak counts need their word, the tag word is the disposal walk's
 discriminator, and a packed header couples all three; `examples/weak.rho`
 exercises the weak counts.) The levers worth taking remain the ones ranked
-above: unboxed struct-array elements (champion 19 at 99p) and the
-nullable-pointer `Option` design note (basis 20).
+above: the nullable-pointer `Option` design note (basis 20, the ranked
+lever still open) and the array cap-fill enabler for the measured
+push-built chain class.
 
 ### Refused on the record
 
@@ -565,16 +565,15 @@ fact.
 
 ## Recommendation
 
-Land **unboxed struct-array elements** next — it is the biggest measured
-per-object waste remaining (up to 5x on scalar-field structs), its workload
-champion exists and is measured (19: 99p, ~65p predicted), and its two hard
-edges (push-built chain volume, non-pow2-stride straddle) have concrete,
-small answers: scope the claim to arena-built populations and bundle the
-array cap-fill law. Carry **the nullable-pointer `Option` design note** in
-the same effort (probe 20 is its measured basis; the note must settle the
-ABI split before any code). The staircase law is the standing gift to every
-effort after this: page steps, not page deltas, are what a heap landing
-must clear.
+The unboxed struct-array lever is landed and its gate read paid (probe
+19: 99p → 66p, -33%); the biggest measured per-object waste still
+standing is the **nullable-pointer `Option[heapT]`** (probe 20 unchanged
+at 105p — the wrapper is 36% of the element's bytes): design note first,
+the ABI split settled before any code, the landing judged by probe 20's
+re-measurement. The push-built chain class (probe 18's 174p step) waits
+for a measured workload; its enabler (the array cap-fill law) is ranked
+beside it. The staircase law is the standing gift to every effort after
+this: page steps, not page deltas, are what a heap landing must clear.
 
 ## Files
 
@@ -590,4 +589,8 @@ must clear.
   re-measurement's two runs.
 - `lab/mem/results/round3-run-1.json`, `round3-run-2.json` — the
   new-surface probes' two runs.
+- `lab/results/memfoot-face-retake-2026-12-31.json` — the unboxed-face
+  retake (the champions' current numbers; names its runner and load
+  window) and `lab/memfoot-poolscan.mjs` — the pruned string-pool tail
+  scan (the refusal's record rides the retake).
 - Reproduce: `pnpm build`, then `node lab/mem/run.mjs --save /tmp/r.json`.

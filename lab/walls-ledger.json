@@ -3314,7 +3314,7 @@
    "harness": "lab/memfoot-audit.mjs (the seven-program face, unchanged), lab/memfoot-poolscan.mjs (the corpus pruned-tail scan, kept) and lab/mem/run.mjs (the probe suite) under tools/memwatch.py run",
    "engines": "rho on V8 (in-process instantiate+run); page/live/byte columns load-independent, wall context only",
    "reason": "the runtime linear-memory audit's remaining faces re-derived on the 12-31 tree: the seven-program face reproduces exactly (auto-fit initial pages, packed segments, the grow policy's documented slack), the pruned-pool tail measures 12172 B corpus-wide with zero page crossings and closes as a refusal (address space below the page floor is free; the only cure is the full compaction machine), and the unboxed-elements lever's gate re-measures on its repaired probes - champion 19 reads 66p against the boxed era's 99p (-33%, the prediction paid), the push-built twin 18 reads 174p against 113p (the scoped-out class's cost, now measured), 20 reads 105p unchanged (the nullable-pointer Option design note is the ranked lever still open)",
-   "note": "the lab/mem/README.md ranking's Next/champion rows predate the unboxed-element landing and now read stale - this record is the current face; the README's owners re-voice it on their next pass"
+   "note": "the lab/mem/README.md ranking's Next/champion rows were re-voiced to this record the same day (the champions section, the staircase members and the Recommendation all read the unboxed face: 19 at 66p, 18's 174p chain step, 20 unchanged at 105p); this record stays the current face"
   },
   {
    "record": "ctime-cure-2026-12-31.json",
