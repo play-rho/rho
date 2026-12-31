@@ -2781,11 +2781,10 @@ return class extends Base {
         const updated = layoutEnumVariants(
           variantTypes,
           registered.def.typeId,
-          // A generic declaration's instances stay boxed (the knob's law);
-          // the declaration's own template def re-lays here too. A
-          // boundary-named enum keeps the boxed layout (the carve-out).
+          // A generic declaration's instances stay boxed (the knob's law); the template def re-lays here too; a boundary-named enum keeps the boxed layout (the carve-out).
           forceBoxedIfGuardedName(item.name) || (item.typeParams?.length ?? 0) > 0 ||
             boundaryBoxedName(this, item.name),
+          registered.def,
         );
         registered.def.variants = updated.variants;
         registered.def.size = updated.size;
@@ -2823,10 +2822,9 @@ return class extends Base {
       const relaid = layoutEnumVariants(
         def.variants.map((v) => ({ name: v.name, payloads: v.payloads, nameSpan: { start: 0, end: 0 } })),
         def.typeId,
-        // A generic instance (its genericBase set) stays boxed — the knob's
-        // law; a boundary-named enum keeps the boxed layout (the carve-out);
-        // a non-generic user enum rides the guarded lever.
+        // A generic instance (its genericBase set) stays boxed — the knob's law; a boundary-named enum keeps the boxed layout (the carve-out); a non-generic user enum rides the guarded lever.
         forceBoxedIfGuardedName(def.name) || def.genericBase !== undefined || boundaryBoxedName(this, def.name),
+        def,
       );
       def.variants = relaid.variants;
       def.size = relaid.size;

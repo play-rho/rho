@@ -362,7 +362,7 @@ return class extends Base {
         }
       // EVERY generic instance stays boxed (the knob's law — Option/Result
       // are just the machinery spellings of it).
-      const updated = layoutEnumVariants(variantTypes, target.def.typeId, true);
+      const updated = layoutEnumVariants(variantTypes, target.def.typeId, true, target.def);
       target.def.variants = updated.variants;
       target.def.size = updated.size;
       if (updated.inline === true) target.def.inline = true;

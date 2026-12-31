@@ -810,10 +810,19 @@ export function inlineEnumMembers(def: EnumDef): ValueStructMember[] {
   const slotCount = Math.max(0, ...def.variants.map((v) => v.slots.length));
   for (let s = 0; s < slotCount; s++) {
     let wordCount = 0;
+    // The slot GUARDS: some variant puts a heap payload at this slot — the
+    // word the guard masks rides one canonical integer spelling (the guard
+    // law's own: the pointer sits in the wide word's low half and every
+    // guarded load wraps), so a scalar f64 winning the width union may not
+    // spell the slot's first word f64 while the dup/drop expansions read
+    // it i64. The f64 variant's stores and loads ride the emitter's width
+    // casts (bit-exact both ways), exactly like every narrower union word.
+    let guarded = false;
     for (const spans of slotSpans) {
       const span = spans[s];
       if (span === undefined) continue;
       wordCount = Math.max(wordCount, span.members.length);
+      if (isHeap(span.type)) guarded = true;
     }
     if (wordCount === 0) continue;
     const words: ValueStructMember[] = [];
@@ -824,6 +833,10 @@ export function inlineEnumMembers(def: EnumDef): ValueStructMember[] {
         if (m === undefined) continue;
         if (best === undefined || m.size > best.size) best = m;
       }
+      // The guarded slot's first word is the guarded one (the
+      // single-guarded-slot law): its spelling is the i64 the guard ops
+      // read, never the f64 a wider scalar union winner spelled.
+      if (guarded && k === 0 && best!.wasm === "f64") best = { ...best!, wasm: "i64" };
       words.push(best!);
     }
     const align = Math.max(4, ...words.map((m) => m.align));
@@ -1004,11 +1017,59 @@ export function forceBoxedIfGuarded(name: string): boolean {
   return name === "Option" || name === "Result" || name.startsWith("Option[") || name.startsWith("Result[");
 }
 
-function enumQualifiesInline(variants: { payloads?: RhoType[] }[]): boolean {
+/**
+ * Whether the enum's payload flattening TERMINATES: a value-group payload
+ * whose flat walk re-meets the enum being qualified (directly or through
+ * intermediate value groups) has an infinite member list — the recursive
+ * spine cannot spell as a flat group of wasm locals — so the enum keeps the
+ * boxed layout, whose slot holds a pointer to the spine's heap record
+ * instead of the spine's own words. The qualification's self-payload
+ * re-entry used to hide behind the member walk's in-progress stub (the
+ * cyclic walk answered [] and the slot under-counted its words), so a
+ * recursive enum rode the inline layout with a slot one word short and the
+ * deep payload's storage vanished. The walk recurses through value groups
+ * only (a heap group's slot is one pointer word — terminal), keeps the
+ * active path for cycle detection, and a shared visited set so a diamond
+ * payload (the same non-recursive group under two slots) stays legal.
+ */
+function flatPayloadTerminates(
+  type: RhoType,
+  selfDef: EnumDef | undefined,
+  active: Set<RhoType>,
+  visited: Set<RhoType>,
+): boolean {
+  if (type.kind === "enum" && type.def === selfDef) return false;
+  if (active.has(type)) return false;
+  if (visited.has(type)) return true;
+  visited.add(type);
+  if (type.kind === "enum") {
+    if (type.def.inline !== true) return true;
+    const next = new Set(active);
+    next.add(type);
+    for (const v of type.def.variants) {
+      for (const s of v.slots) if (!flatPayloadTerminates(s.type, selfDef, next, visited)) return false;
+    }
+    return true;
+  }
+  if (type.kind === "struct" && type.def.value === true) {
+    const next = new Set(active);
+    next.add(type);
+    const elem = type.def.fixArray?.elem;
+    if (elem !== undefined) return flatPayloadTerminates(elem, selfDef, next, visited);
+    for (const f of type.def.fields) if (!flatPayloadTerminates(f.type, selfDef, next, visited)) return false;
+    return true;
+  }
+  return true;
+}
+
+function enumQualifiesInline(variants: { payloads?: RhoType[] }[], selfDef?: EnumDef): boolean {
   // The slot positions' width classes, keyed `slot:member`: a position whose
   // first fill is a v128 member refuses a later scalar fill (and vice
   // versa) — the enum keeps the boxed layout, whose slots are per-variant.
   const positionClass = new Map<string, "v128" | "scalar">();
+  // The flattening-termination walk's shared visited set: a group payload
+  // proven terminating in one variant is terminating everywhere.
+  const visited = new Set<RhoType>();
   // A GUARDED enum's runtime guard is one i32 mask bit per variant index
   // (`(mask >> tag) & 1` at every guarded copy and death), so an enum whose
   // guarded layouts would spill the 32-bit mask keeps the boxed layout. An
@@ -1020,6 +1081,9 @@ function enumQualifiesInline(variants: { payloads?: RhoType[] }[]): boolean {
     const payloads = variant.payloads ?? [];
     for (let s = 0; s < payloads.length; s++) {
       const payload = payloads[s]!;
+      // The recursive spine refuses the inline layout before any span
+      // arithmetic runs on it (see flatPayloadTerminates).
+      if (selfDef !== undefined && !flatPayloadTerminates(payload, selfDef, new Set(), visited)) return false;
       // A HEAP payload rides the inline layout as one GUARDED handle word:
       // the slot holds a real pointer for the variants that declare it and
       // raw scalar bits for the others, so every copy and every death of
@@ -2063,6 +2127,12 @@ export function layoutEnumVariants(
   typeId: number,
   /** The MACHINERY spellings' knob: `Option[T]`/`Result[T, E]` stay boxed when the layout would guard (see the forceBoxed sites). */
   forceBoxedIfGuarded = false,
+  /** The def being (re-)laid out: the self-referential payload type's own
+   * def, when the caller knows it — the recursion check in the inline
+   * qualification needs the identity, since a re-layout's payload types name
+   * the registered def the sweep mutates. Absent at the first registration
+   * (a body-collection stub cannot resolve its own name yet). */
+  selfDef?: EnumDef,
 ): EnumDef {
   const layouts: VariantLayout[] = [];
   const payloadBase = TYPE_TAG_OFFSET + 4; // payloads from +12: the variant rides the +8 word
@@ -2121,7 +2191,7 @@ export function layoutEnumVariants(
     inline:
       variants.length === 0
         ? false
-        : enumQualifiesInline(variants) && !(forceBoxedIfGuarded && layouts.some((l) => l.slots.some((slot) => slot.heap))),
+        : enumQualifiesInline(variants, selfDef) && !(forceBoxedIfGuarded && layouts.some((l) => l.slots.some((slot) => slot.heap))),
   };
 }
 
