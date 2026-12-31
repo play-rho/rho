@@ -10,7 +10,7 @@
  *   node lab/numerics/gate.mjs --record lab/results/numerics-census.json
  *   node lab/numerics/gate.mjs --plant kernels/vectorf32.axpyInto-f32
  *   node lab/numerics/gate.mjs --plant kernels/vectorf32.axpyInto-f32:reverse
- *   node lab/numerics/gate.mjs --plant ndarray/densef32.add-f32:regression
+ *   node lab/numerics/gate.mjs --plant ndarray/numeric.add-f32:regression
  *
  * The judgment (the release-gate law, scoped to this wave's records):
  *   1. THE SCHEMA: every record carries a rho-numerics schema (the
@@ -457,11 +457,13 @@ async function plantCheck() {
       ? "scalar-for-accelerated"
       : direction === "reverse" || direction === "accelerated"
         ? "accelerated-for-scalar"
-        : direction === "small"
-          ? "small-size-parity"
-          : null;
+        : direction === "regression"
+          ? "scalar-regression"
+          : direction === "small"
+            ? "small-size-parity"
+            : null;
   if (!directionName) {
-    fail(`the plant direction ${direction} is not one of scalar|reverse|regression`);
+    fail(`the plant direction ${direction} is not one of scalar|reverse|accelerated|regression|small`);
     return;
   }
   const row = ROWS.find((r) => `${r.module}.${r.op}-${r.dtype}` === rowId);
@@ -469,12 +471,19 @@ async function plantCheck() {
     fail(`the plant names ${rowId} but the operation table does not declare it`);
     return;
   }
-  if (directionName !== "small-size-parity" && !(row.floors ?? []).some((f) => f === "acceleration" || f === "memoryBound")) {
-    fail(`the plant direction ${directionName} targets a row (${rowId}) that carries no acceleration floor — the scalar/reverse plants plant an accelerated arm; the small plant plants a parity row`);
+  if (
+    directionName !== "small-size-parity" &&
+    directionName !== "scalar-regression" &&
+    !(row.floors ?? []).some((f) => f === "acceleration" || f === "memoryBound")
+  ) {
+    fail(`the plant direction ${directionName} targets a row (${rowId}) that carries no acceleration floor — the scalar/reverse plants plant an accelerated arm; the small and regression plants plant a parity row`);
     return;
   }
-  if (directionName === "small-size-parity" && !(row.floors ?? []).includes("parity")) {
-    fail(`the small plant targets a row (${rowId}) that carries no parity floor`);
+  if (
+    (directionName === "small-size-parity" || directionName === "scalar-regression") &&
+    !(row.floors ?? []).includes("parity")
+  ) {
+    fail(`the ${directionName === "small-size-parity" ? "small" : "regression"} plant targets a row (${rowId}) that carries no parity floor`);
     return;
   }
   // The small plant measures at the smallest size (the labels claim the
@@ -544,7 +553,9 @@ async function plantCheck() {
   const detected =
     directionName === "small-size-parity"
       ? verdicts.some((v) => v.floor === "parity" && !v.holds)
-      : verdicts.some((v) => (v.floor === "acceleration" || v.floor === "acceleration-collapse") && !v.holds);
+      : directionName === "scalar-regression"
+        ? verdicts.some((v) => !v.holds)
+        : verdicts.some((v) => (v.floor === "acceleration" || v.floor === "acceleration-collapse") && !v.holds);
   notes.push(
     `plant ${rowId}:${directionName} — arms ${JSON.stringify(ms)}; verdicts ${JSON.stringify(
       verdicts.map((v) => ({ floor: v.floor, ratio: Number(v.ratio.toFixed(3)), holds: v.holds })),

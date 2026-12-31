@@ -61,12 +61,18 @@ export const repoResolve = RESOLVE;
 export const OFF_BUILD = { features: [] };
 
 /** Compile a rho driver source into wasm bytes. `build` rides through to
- * CompileOptions (the features=[] baseline is `{ features: [] }`). */
+ * CompileOptions (the features=[] baseline is `{ features: [] }`). The
+ * optimization level is a TOP-LEVEL ProjectOptions field in the compiler
+ * (`opt`, beside `build` — see ProjectOptions), so a build that carries
+ * `opt` hoists it: the scalar-regression plant spells `{ opt: "none" }`
+ * in its arm build and the level must actually ride, not sit unread in
+ * the EmitOptions bag. */
 export function compileDriver(source, name, build) {
   const project = compiler.compileProject(source, {
     path: `/numerics/${name}.rho`,
     scopes: SCOPES,
     resolve: RESOLVE,
+    ...(build !== undefined && build.opt !== undefined ? { opt: build.opt } : {}),
     ...(build !== undefined ? { build } : {}),
   });
   if (!project.result.ok) {
