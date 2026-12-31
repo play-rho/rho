@@ -35,7 +35,14 @@ packages/site/test/out-site-rewrite/
 backup/
 scratch/
 .scratch/
+.lane-scratch/
 worktrees/
+
+# Agent tooling's runtime state (the coding agents' own session dirs and the
+# package store they share), never content of the repository.
+.agents/
+.pnpm-store/
+.memwatch-registry-laneprobe/
 
 # Era build snapshots the lab A/B drivers compare against (the perfhot,
 # cachestat, packcrc, methodscan and memdiet recipes; each driver's header
